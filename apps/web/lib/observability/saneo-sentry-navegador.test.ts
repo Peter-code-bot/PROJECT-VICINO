@@ -125,7 +125,7 @@ test("el SDK de navegador manda breadcrumbs, errores y transacciones sin coorden
       (evento.breadcrumbs as Miga[]).map((miga) => [miga.category, miga.data?.to ?? miga.data?.url]),
       [
         ["navigation", "/rankings"],
-        ["fetch", "/api/session/home#vicino_radius=10000"],
+        ["fetch", "/api/session/home"],
         ["xhr", "https://api.apple-mapkit.com/v1/reverseGeocode"],
       ],
     );
@@ -151,6 +151,141 @@ test("el SDK de navegador manda breadcrumbs, errores y transacciones sin coorden
     for (const huella of ["19.04", "98.20", UNIVERSIDAD]) {
       assert.ok(!todo.includes(huella), `quedo ${huella} en lo que se mandaria a Sentry`);
     }
+  } finally {
+    await SentryNavegador.close(2_000);
+  }
+});
+
+/**
+ * Los filtros de PostgREST no pasan por sanitizeBody: la integracion los pone
+ * en db.query (span) y en contexts.supabase.query (error). Y el fetch del
+ * navegador a *.supabase.co deja su URL completa en la miga y en el span
+ * http.client. Mismo SDK real, transporte falso.
+ */
+test("el navegador manda los filtros, las URL de Supabase y el p_query del mapa sin coordenadas", async () => {
+  const sobres: Sobre[] = [];
+  SentryNavegador.init({
+    dsn: "https://sintetico@sintetico.invalid/4",
+    transport: () => ({
+      send: async (sobre) => {
+        sobres.push(sobre as unknown as Sobre);
+        return { statusCode: 200 };
+      },
+      flush: async () => true,
+    }),
+    tracesSampleRate: 1,
+    defaultIntegrations: false,
+    integrations: [
+      supabaseIntegration(SupabaseClient, SentryNavegador, {
+        tracing: true,
+        breadcrumbs: true,
+        errors: true,
+        sanitizeBody: sanitizeBodySupabase,
+      }),
+    ],
+    beforeBreadcrumb: sanearBreadcrumb,
+    beforeSend: (evento) => sanearEvento(evento),
+    beforeSendTransaction: sanearEvento,
+  });
+  const peticiones: string[] = [];
+  const fetchFalso: typeof fetch = async (entrada) => {
+    peticiones.push(String(entrada));
+    return new Response(JSON.stringify({ code: "57014", message: "sintetico", details: "sintetico", hint: null }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  const supabase = createClient(SUPABASE_SINTETICO, "llave-anonima-sintetica", {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: fetchFalso },
+  });
+  const urlConFiltros = `${SUPABASE_SINTETICO}/rest/v1/products_services?select=id&ubicacion_lat=gte.${LAT}&ubicacion_lng=lte.${LNG}`;
+
+  try {
+    await SentryNavegador.startSpan({ name: "/mapa", op: "navigation", forceTransaction: true }, async () => {
+      // Una caja alrededor de la zona, como filtros de PostgREST.
+      const { error } = await supabase
+        .from("products_services")
+        .select("id")
+        .gte("ubicacion_lat", Number(LAT))
+        .lte("ubicacion_lng", Number(LNG));
+      assert.equal(error?.code, "57014");
+      // Una RPC con las coordenadas anidadas en su unico argumento.
+      await supabase.rpc("search_map_publications_v1", {
+        p_query: { center: { lat: Number(LAT), lng: Number(LNG) }, radius_meters: 5000, q: "pan" },
+      });
+    });
+    // Lo que deja la instrumentacion de fetch del navegador para esa misma peticion.
+    SentryNavegador.addBreadcrumb({
+      category: "fetch",
+      type: "http",
+      data: { method: "GET", url: urlConFiltros, status_code: 500 },
+    });
+    SentryNavegador.startSpan(
+      {
+        name: `GET ${urlConFiltros}`,
+        op: "http.client",
+        forceTransaction: true,
+        attributes: {
+          url: urlConFiltros,
+          "http.url": urlConFiltros,
+          "url.full": urlConFiltros,
+          "http.query": `?select=id&ubicacion_lat=gte.${LAT}`,
+          "server.address": "sintetico.supabase.invalid",
+        },
+      },
+      () => {},
+    );
+    SentryNavegador.captureException(new Error("sintetico-despues-del-fetch"));
+    await SentryNavegador.flush(3_000);
+    assert.ok(peticiones.some((peticion) => peticion.includes(`ubicacion_lat=gte.${LAT}`)), "la consulta no llevaba el filtro");
+
+    const errores = itemsDe(sobres, "event");
+    assert.equal(errores.length, 3);
+    const supabaseDe = (evento: Record<string, unknown>) =>
+      (evento.contexts as { supabase?: { query?: unknown; body?: unknown } } | undefined)?.supabase;
+    const conConsulta = errores.find((evento) => supabaseDe(evento)?.query !== undefined);
+    assert.deepEqual(supabaseDe(conConsulta ?? {})?.query, [
+      "select(id)",
+      `gte(ubicacion_lat, ${REDACTADO})`,
+      `lte(ubicacion_lng, ${REDACTADO})`,
+    ]);
+    // El SDK normaliza el error a profundidad 3, asi que aqui p_query llega como "[Object]";
+    // la forma completa ya redactada la prueba saneo-supabase.test.ts. Lo que importa: sin coordenadas.
+    assert.ok(errores.some((evento) => supabaseDe(evento)?.body !== undefined), "falta el error de la RPC del mapa");
+    const ultimo = errores.find((evento) => JSON.stringify(evento.exception).includes("sintetico-despues-del-fetch"));
+    // Las migas de la prueba anterior siguen en el scope: la de este fetch es la ultima.
+    const migaFetch = ((ultimo?.breadcrumbs as Miga[] | undefined) ?? []).filter((miga) => miga.category === "fetch").at(-1);
+    assert.equal(migaFetch?.data?.url, `${SUPABASE_SINTETICO}/rest/v1/products_services`);
+
+    // En Node el SDK de navegador pierde el span activo tras un await: cada span puede ser su propia transaccion.
+    const transacciones = itemsDe(sobres, "transaction");
+    const datos = transacciones.flatMap((transaccion) => [
+      (transaccion.contexts as { trace?: { data?: Record<string, unknown> } }).trace?.data ?? {},
+      ...((transaccion.spans as Array<{ data?: Record<string, unknown> }> | undefined) ?? []).map((span) => span.data ?? {}),
+    ]);
+    const consulta = datos.find((dato) => dato["db.table"] === "products_services");
+    assert.deepEqual(consulta?.["db.query"], [
+      "select(id)",
+      `gte(ubicacion_lat, ${REDACTADO})`,
+      `lte(ubicacion_lng, ${REDACTADO})`,
+    ]);
+    const fetchSpan = datos.find((dato) => dato["server.address"] === "sintetico.supabase.invalid");
+    assert.equal(fetchSpan?.["url.full"], `${SUPABASE_SINTETICO}/rest/v1/products_services`);
+    assert.equal(fetchSpan?.url, `${SUPABASE_SINTETICO}/rest/v1/products_services`);
+    assert.equal(fetchSpan?.["http.query"], undefined);
+    assert.ok(
+      transacciones.some((transaccion) => transaccion.transaction === `GET ${SUPABASE_SINTETICO}/rest/v1/products_services`),
+      "falta la transaccion del fetch con su nombre sin query",
+    );
+
+    const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+    for (const huella of ["19.04", "98.20"]) {
+      assert.ok(!todo.includes(huella), `quedo ${huella} en lo que se mandaria a Sentry`);
+    }
+    // La cabecera del sobre lleva el contexto de muestreo (trace.transaction): el nombre del span raiz.
+    const cabeceras = sobres.map((sobre) => sobre[0] as { trace?: { transaction?: string } });
+    assert.ok(cabeceras.some((cabecera) => cabecera.trace?.transaction === `GET ${SUPABASE_SINTETICO}/rest/v1/products_services`));
   } finally {
     await SentryNavegador.close(2_000);
   }

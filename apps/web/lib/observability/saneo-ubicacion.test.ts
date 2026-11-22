@@ -40,9 +40,11 @@ test("sanearUrl quita lat, lng y radio de la query y conserva lo demas", () => {
 });
 
 test("sanearUrl limpia el fragmento con ; que arma la cache de sesion", () => {
+  // El radio tambien sale: junto al centro describe la zona exacta que se miraba.
+  assert.equal(sanearUrl(`/api/session/home?#vicino_location=${COOKIE_ZONA};vicino_radius=10000`), "/api/session/home");
   assert.equal(
-    sanearUrl(`/api/session/home?#vicino_location=${COOKIE_ZONA};vicino_radius=10000`),
-    "/api/session/home#vicino_radius=10000",
+    sanearUrl(`/api/session/home?#vicino_location=${COOKIE_ZONA};vicino_radius=10000;feed=following`),
+    "/api/session/home#feed=following",
   );
   assert.equal(
     sanearUrl(`/api/session/home?feed=following#vicino_location=${COOKIE_ZONA}`),
@@ -77,7 +79,8 @@ test("sanearUrl reconoce claves en mayusculas o codificadas y no revienta con un
 test("sanearParametros acepta query o fragmento sueltos", () => {
   assert.equal(sanearParametros(`?center=${CENTER_CODIFICADO}&size=640x360`), "?size=640x360");
   assert.equal(sanearParametros(`lat=${LAT}&lng=${LNG}`), "");
-  assert.equal(sanearParametros(`#vicino_location=${COOKIE_ZONA};vicino_radius=10000`), "#vicino_radius=10000");
+  assert.equal(sanearParametros(`#vicino_location=${COOKIE_ZONA};vicino_radius=10000`), "");
+  assert.equal(sanearParametros(`#vicino_location=${COOKIE_ZONA};feed=following`), "#feed=following");
   assert.equal(sanearParametros("?page=2"), "?page=2");
 });
 
@@ -97,7 +100,7 @@ test("sanearBreadcrumb deja sin coordenadas navigation, fetch, xhr y el http del
       status_code: 200,
     },
   });
-  assert.deepEqual(fetch?.data, { method: "GET", url: "/api/session/home#vicino_radius=10000", status_code: 200 });
+  assert.deepEqual(fetch?.data, { method: "GET", url: "/api/session/home", status_code: 200 });
 
   const xhr = sanearBreadcrumb({
     category: "xhr",
@@ -306,11 +309,7 @@ test("sanearEvento limpia la transaccion: span raiz, fetch con fragmento y el sn
     "url.full": "https://vicinomarket.com/rankings",
     "url.path": "/rankings",
   });
-  assert.deepEqual(limpia.spans[0]?.data, {
-    type: "fetch",
-    url: "/api/session/home#vicino_radius=10000",
-    "http.fragment": "#vicino_radius=10000",
-  });
+  assert.deepEqual(limpia.spans[0]?.data, { type: "fetch", url: "/api/session/home" });
   assert.deepEqual(limpia.spans[1]?.data, {
     "url.full": "https://snapshot.apple-mapkit.com/api/v1/snapshot",
     url: "https://snapshot.apple-mapkit.com/api/v1/snapshot",

@@ -7,6 +7,7 @@ import {
   redactarCoordenadas,
   sanearConsultaPostgrest,
 } from "./saneo-coordenadas";
+import { sanearEvento } from "./saneo-ubicacion";
 
 // Centro de Puebla (zona por defecto de la app): coordenada de ciudad, no de una persona.
 const LAT = 19.0414;
@@ -194,6 +195,40 @@ test("sanearConsultaPostgrest redacta el valor de los filtros de ubicacion y dej
   const sinUbicacion = congelar(["select(*)", "eq(id, 00000000-0000-4000-8000-000000000000)"]);
   assert.equal(sanearConsultaPostgrest(sinUbicacion), sinUbicacion);
   assert.equal(sanearConsultaPostgrest("no es lista"), "no es lista");
+});
+
+/**
+ * Next 16 envuelve cada fetch del servidor en su propio span (server/lib/patch-fetch.js):
+ * nombre "fetch GET <URL completa>" y http.url con la query. Asi viajan las consultas a
+ * PostgREST de los Server Components, filtros y arboles or() incluidos.
+ */
+test("el span de fetch de Next hacia PostgREST sale sin la query en la descripcion ni en http.url", () => {
+  const url = `https://abcdefghijklmnop.supabase.co/rest/v1/products_services?select=*&or=(ubicacion_lat.gte.${LAT},ubicacion_lat.lte.${LAT + 1})&status=eq.active`;
+  const evento = congelar({
+    type: "transaction" as const,
+    spans: [
+      {
+        description: `fetch GET ${url}`,
+        data: {
+          "http.url": url,
+          "http.method": "GET",
+          "net.peer.name": "abcdefghijklmnop.supabase.co",
+          "next.span_type": "AppRender.fetch",
+        },
+      },
+    ],
+  });
+  const limpio = sanearEvento(evento);
+  sinCoordenadas(limpio);
+  assert.deepEqual(limpio.spans[0], {
+    description: "fetch GET https://abcdefghijklmnop.supabase.co/rest/v1/products_services",
+    data: {
+      "http.url": "https://abcdefghijklmnop.supabase.co/rest/v1/products_services",
+      "http.method": "GET",
+      "net.peer.name": "abcdefghijklmnop.supabase.co",
+      "next.span_type": "AppRender.fetch",
+    },
+  });
 });
 
 test("tambien cuentan geohash, viewport, zona, region y las esquinas; y un par de grados bajo cualquier clave", () => {

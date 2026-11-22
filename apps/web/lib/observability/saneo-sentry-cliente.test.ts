@@ -3,7 +3,7 @@ import test from "node:test";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@supabase/supabase-js";
 import { REDACTADO } from "./saneo-supabase";
-import { sanearBreadcrumb, sanearEvento } from "./saneo-ubicacion";
+import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./saneo-ubicacion";
 
 // Datos sinteticos. Centro de Puebla (zona por defecto de la app): coordenada de ciudad.
 const LAT = "19.0414";
@@ -31,6 +31,8 @@ test("instrumentation-client.ts sanea ubicacion y cuerpos sin perder su filtro d
   const opciones = cliente.getOptions();
   assert.equal(opciones.beforeBreadcrumb, sanearBreadcrumb);
   assert.equal(opciones.beforeSendTransaction, sanearEvento);
+  // Y los spans sueltos (INP), que no pasan por beforeSendTransaction.
+  assert.equal(opciones.beforeSendSpan, sanearSpanEnviado);
 
   const beforeSend = opciones.beforeSend as Gancho | undefined;
   assert.ok(beforeSend, "falta beforeSend");

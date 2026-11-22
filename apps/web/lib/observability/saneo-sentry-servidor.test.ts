@@ -28,6 +28,9 @@ const CABECERAS_GEO_VERCEL = {
 /** Cookie de sesion de Supabase (access y refresh token) y argumentos de un login. */
 const COOKIE_SESION = "sb-sintetico-auth-token=base64-SINTETICO";
 const CUERPO_LOGIN = '["persona@sintetico.invalid","CONTRASENA_SINTETICA"]';
+/** La busqueda del panel de admin: correo de otra persona (sintetico). */
+const BUSQUEDA_ADMIN = "/admin/users?q=buscada%40ejemplo.invalid&role=seller";
+const TOKEN_FIRMADO = "TOKEN_FIRMADO_SINTETICO";
 const HUELLAS = [
   "19.04",
   "98.20",
@@ -39,6 +42,8 @@ const HUELLAS = [
   "base64-SINTETICO",
   "persona@sintetico.invalid",
   "CONTRASENA_SINTETICA",
+  "buscada",
+  TOKEN_FIRMADO,
 ];
 
 type Item = [{ type: string }, Record<string, unknown>];
@@ -339,5 +344,153 @@ test("un POST real no deja en Sentry ni su cuerpo ni las cookies de sesion", asy
     assert.equal(request.headers?.cookie, undefined);
   }
 
+  sinHuellas(sobres);
+});
+
+
+/**
+ * Una URL firmada de Storage y una consulta con filtros de ubicacion, en el
+ * servidor real. nativeNodeFetch ignora /rest y /auth de Supabase pero NO
+ * /storage ni /functions: esos dejan miga y span con el token en la query. Y
+ * db.query (los filtros) es un arreglo de textos, que OpenTelemetry SI
+ * conserva como atributo.
+ */
+test("el servidor manda Storage sin el token y los filtros de PostgREST sin coordenadas", async () => {
+  const sobres = interceptarEnvios();
+  const fetchFalso: typeof fetch = async () =>
+    new Response(JSON.stringify({ code: "57014", message: "sintetico", details: "sintetico", hint: null }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
+  const supabase = createClient(SUPABASE_SINTETICO, "llave-anonima-sintetica", {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: fetchFalso },
+  });
+  const urlFirmada = `${SUPABASE_SINTETICO}/storage/v1/object/sign/product-media/u/foto.webp?token=${TOKEN_FIRMADO}`;
+
+  await Sentry.withIsolationScope(async () => {
+    // La miga que deja @sentry/node-core al terminar el fetch de la URL firmada.
+    Sentry.addBreadcrumb({
+      category: "http",
+      type: "http",
+      data: {
+        status_code: 200,
+        url: `${SUPABASE_SINTETICO}/storage/v1/object/sign/product-media/u/foto.webp`,
+        "http.method": "GET",
+        "http.query": `?token=${TOKEN_FIRMADO}`,
+      },
+    });
+    await Sentry.startSpan({ name: "GET /mapa", op: "http.server", forceTransaction: true }, async () => {
+      await Sentry.startSpan(
+        {
+          name: `GET ${urlFirmada}`,
+          op: "http.client",
+          attributes: { "url.full": urlFirmada, "url.query": `?token=${TOKEN_FIRMADO}`, "server.address": "sintetico.supabase.invalid" },
+        },
+        async () => {},
+      );
+      const { error } = await supabase
+        .from("products_services")
+        .select("id")
+        .gte("ubicacion_lat", Number(LAT))
+        .lte("ubicacion_lng", Number(LNG));
+      assert.equal(error?.code, "57014");
+    });
+  });
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 1);
+  const error = errores[0] ?? {};
+  assert.deepEqual((error.contexts as { supabase?: { query?: unknown } }).supabase?.query, [
+    "select(id)",
+    `gte(ubicacion_lat, ${REDACTADO})`,
+    `lte(ubicacion_lng, ${REDACTADO})`,
+  ]);
+  const migas = error.breadcrumbs as Array<{ data?: Record<string, unknown> }>;
+  const migaStorage = migas.find((miga) => String(miga.data?.url).includes("/storage/v1/"));
+  assert.ok(migaStorage, "falta la miga de Storage");
+  assert.equal(migaStorage.data?.["http.query"], undefined);
+
+  const transacciones = itemsDe(sobres, "transaction");
+  assert.equal(transacciones.length, 1);
+  const spans = (transacciones[0]?.spans ?? []) as Array<{ description?: string; data?: Record<string, unknown> }>;
+  const spanStorage = spans.find((span) => span.data?.["server.address"] === "sintetico.supabase.invalid");
+  assert.ok(spanStorage, "falta el span de Storage");
+  assert.equal(spanStorage.data?.["url.full"], `${SUPABASE_SINTETICO}/storage/v1/object/sign/product-media/u/foto.webp`);
+  assert.equal(spanStorage.data?.["url.query"], undefined);
+  assert.equal(spanStorage.description, `GET ${SUPABASE_SINTETICO}/storage/v1/object/sign/product-media/u/foto.webp`);
+  const consulta = spans.find((span) => span.data?.["db.table"] === "products_services");
+  assert.ok(consulta, "falta el span de la consulta de Supabase");
+  assert.deepEqual(consulta.data?.["db.query"], [
+    "select(id)",
+    `gte(ubicacion_lat, ${REDACTADO})`,
+    `lte(ubicacion_lng, ${REDACTADO})`,
+  ]);
+
+  sinHuellas(sobres);
+});
+
+/** La pagina del panel con su busqueda (/admin/users?q=...), en el servidor real. */
+test("el servidor manda las paginas del panel de admin sin su busqueda", async () => {
+  const sobres = interceptarEnvios();
+  await Sentry.withIsolationScope(async (scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: `https://vicinomarket.com${BUSQUEDA_ADMIN}`,
+        method: "GET",
+        query_string: "q=buscada%40ejemplo.invalid&role=seller",
+        headers: { host: "vicinomarket.com", referer: `https://vicinomarket.com${BUSQUEDA_ADMIN}` },
+      },
+    });
+    await Sentry.startSpan(
+      {
+        name: "GET /admin/users",
+        op: "http.server",
+        forceTransaction: true,
+        attributes: { "http.target": BUSQUEDA_ADMIN, "url.path": "/admin/users", "url.query": "?q=buscada%40ejemplo.invalid" },
+      },
+      async () => {
+        Sentry.captureException(new Error("sintetico-panel"));
+      },
+    );
+  });
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 1);
+  const request = errores[0]?.request as Request;
+  assert.equal(request.url, "https://vicinomarket.com/admin/users");
+  assert.equal(request.query_string, undefined);
+  assert.equal(request.headers?.referer, "https://vicinomarket.com/admin/users");
+
+  const transacciones = itemsDe(sobres, "transaction");
+  assert.equal(transacciones.length, 1);
+  const transaccion = transacciones[0] ?? {};
+  assert.equal((transaccion.request as Request | undefined)?.query_string, undefined);
+  const traza = (transaccion.contexts as { trace?: { data?: Record<string, unknown> } }).trace;
+  assert.equal(traza?.data?.["http.target"], "/admin/users");
+  assert.equal(traza?.data?.["url.query"], undefined);
+
+  sinHuellas(sobres);
+});
+
+test("onRequestError de una pagina del panel no deja la busqueda en request_path ni en la query", async () => {
+  const { onRequestError } = await import("../../instrumentation");
+  const sobres = interceptarEnvios();
+  onRequestError(
+    new Error("sintetico-panel"),
+    { path: BUSQUEDA_ADMIN, method: "GET", headers: { host: "vicinomarket.com", referer: `https://vicinomarket.com${BUSQUEDA_ADMIN}` } },
+    { routerKind: "App Router", routePath: "/admin/users", routeType: "render" },
+  );
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 1);
+  const error = errores[0] ?? {};
+  const nextjs = (error.contexts as { nextjs?: Record<string, unknown> }).nextjs;
+  assert.equal(nextjs?.request_path, "/admin/users");
+  assert.equal(error.transaction, "GET /admin/users");
+  assert.equal((error.request as Request).headers?.referer, "https://vicinomarket.com/admin/users");
   sinHuellas(sobres);
 });

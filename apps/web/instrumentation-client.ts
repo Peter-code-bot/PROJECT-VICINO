@@ -3,7 +3,7 @@ import { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseIntegration } from "@supabase/sentry-js-integration";
 import { iniciarSentryNativo, empezarRutaNativa } from "./lib/observability/sentry-nativo";
 import { sanitizeBodySupabase } from "./lib/observability/saneo-supabase";
-import { sanearBreadcrumb, sanearEvento } from "./lib/observability/saneo-ubicacion";
+import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./lib/observability/saneo-ubicacion";
 
 // Anti-double-counting gate (D2): when the Next.js bundle runs inside the
 // Capacitor Android WebView, we let @sentry/capacitor handle init instead.
@@ -58,9 +58,13 @@ if (!isCapacitor) {
     // Coordenadas fuera de Sentry: /rankings, /mapa y /buscar llevan lat/lng en
     // la URL, y la cache de sesion pide /api/session/home con la cookie de zona
     // en el fragmento. Llegarian en los breadcrumbs, en request.url y en los
-    // spans de cada transaccion. Solo cambia lo que llevan, no que se reporta.
+    // spans de cada transaccion. Lo mismo la busqueda del panel de admin
+    // (/admin/users?q=...). Solo cambia lo que llevan, no que se reporta.
     beforeBreadcrumb: sanearBreadcrumb,
     beforeSendTransaction: sanearEvento,
+    // Los spans que salen sueltos (INP y otros web vitals) no pasan por
+    // beforeSendTransaction; los de una transaccion pasan por los dos.
+    beforeSendSpan: sanearSpanEnviado,
     beforeSend(event: Sentry.ErrorEvent, hint: Sentry.EventHint) {
       // Drop known noise that does not represent real bugs.
       const exception = hint?.originalException;

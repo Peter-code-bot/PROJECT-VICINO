@@ -79,7 +79,7 @@ test("la app nativa manda los breadcrumbs sin coordenadas (SDK React 10.43 real)
       migas.map((miga) => [miga.category, miga.data]),
       [
         ["navigation", { from: "/", to: "/rankings" }],
-        ["fetch", { method: "GET", url: "/api/session/home#vicino_radius=10000", status_code: 200 }],
+        ["fetch", { method: "GET", url: "/api/session/home", status_code: 200 }],
       ],
     );
     const todo = JSON.stringify(sobres);
