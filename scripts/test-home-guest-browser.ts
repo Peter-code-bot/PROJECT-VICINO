@@ -133,15 +133,15 @@ async function main() {
       await page.getByRole("link", { name: "Siguiendo", exact: true }).click();
       await assertLogin("/?feed=following"); pass("primary Following tab stays private");
       await mount("/?feed=comunidades");
-      await page.getByRole("tab", { name: "Descubrir", exact: true }).click();
+      await page.getByRole("radio", { name: "Descubrir", exact: true }).click();
       await expect(page).toHaveURL(origin + "/?feed=comunidades&tab=descubrir");
-      await expect(page.getByRole("tab", { name: "Descubrir", exact: true })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("radio", { name: "Descubrir", exact: true })).toHaveAttribute("aria-checked", "true");
       await expect(page.locator("[data-guest-preview] article").getByRole("heading", { name: "A", exact: true })).toBeVisible();
-      await page.getByRole("tab", { name: "Muro", exact: true }).click();
+      await page.getByRole("radio", { name: "Muro", exact: true }).click();
       await expect(page).toHaveURL(origin + "/?feed=comunidades");
       await expect(page.getByText("Hola", { exact: true })).toBeVisible();
       assert.deepEqual(await page.evaluate(() => (window as any).f.routes), []); pass("Muro/Descubrir change real content through history without login or effects");
-      await page.getByRole("tab", { name: "Mis comunidades", exact: true }).click();
+      await page.getByRole("radio", { name: "Mis comunidades", exact: true }).click();
       await assertLogin("/?feed=comunidades&tab=mias");
       await expect(page.getByRole("link", { name: "Volver a Inicio", exact: true })).toHaveAttribute("href", "/?feed=comunidades"); pass("Mis comunidades goes to login and auth logo preserves public preview");
 
@@ -191,7 +191,7 @@ async function main() {
       await expect(page).toHaveURL(origin + "/?feed=comunidades&tab=descubrir");
       await expect.poll(() => page.evaluate(() => scrollY)).toBe(exactY);
       await page.waitForTimeout(1000); assert.equal(await page.evaluate(() => scrollY), exactY);
-      await expect(page.getByRole("tab", { name: "Descubrir", exact: true })).toHaveAttribute("aria-selected", "true"); pass("keyboard detail/login/Home return preserves tab and actual captured scroll after settling");
+      await expect(page.getByRole("radio", { name: "Descubrir", exact: true })).toHaveAttribute("aria-checked", "true"); pass("keyboard detail/login/Home return preserves tab and actual captured scroll after settling");
 
       for (const dark of [false, true]) {
         for (const route of ["/?feed=solicitudes", "/?feed=comunidades", "/?feed=comunidades&tab=descubrir"]) {

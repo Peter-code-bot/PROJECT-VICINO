@@ -3,14 +3,14 @@
 import { publicProfileName } from "@vicino/shared";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BotonRegresar } from "@/components/ui/boton-regresar";
+import { Button, Glass } from "glisse";
 import { createClient } from "@/lib/supabase/client";
 import { canalesGestionados, refrescoCoalescido } from "@/lib/realtime/canales-gestionados";
 import { recuperacionConexion } from "@/lib/realtime/recuperacion-conexion";
 import { reconciliarChat, recuperarVentasChat, fusionarMensajes, ultimoConfirmado, type Cursor, type Intervalo } from "@/lib/realtime/reconciliar-chat";
 import { formatPrice, formatRelativeTime, cleanDisplayName } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
-import { Send, Handshake, Check, CheckCheck, Loader2, Clock } from "lucide-react";
+import { ArrowUp, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { sendMessage, getMessagesBefore } from "../actions";
 import { hapticMedium } from "@/lib/haptics";
@@ -204,6 +204,24 @@ export function ChatWindow({
   //   Used to discriminate "new message at bottom" (auto-scroll) from
   //   "older messages prepended at top" (do NOT auto-scroll).
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  // El composer flota sobre la lista (spec Liquid Glass, «iOS 26 Flotante»):
+  // se mide para que el final de la lista deje su hueco. Si la lista estaba
+  // abajo del todo y el composer crece (llega la tira de fotos), se sigue
+  // abajo, o la ultima burbuja quedaria escondida detras.
+  const composerRef = useRef<HTMLDivElement>(null);
+  const [altoComposer, setAltoComposer] = useState(64);
+  useEffect(() => {
+    const composer = composerRef.current;
+    if (!composer || typeof ResizeObserver === "undefined") return;
+    const observador = new ResizeObserver(() => {
+      const lista = scrollContainerRef.current;
+      const abajo = !!lista && lista.scrollHeight - lista.scrollTop - lista.clientHeight < 24;
+      setAltoComposer(Math.ceil(composer.getBoundingClientRect().height));
+      if (abajo) requestAnimationFrame(() => { if (lista) lista.scrollTop = lista.scrollHeight; });
+    });
+    observador.observe(composer);
+    return () => observador.disconnect();
+  }, []);
   const restoredViewRef = useRef(false);
   const saveView = () => saveChatViewState(currentUserId, chatId, {
     draft: input, expanded: [...expandedOperations], scrollTop: scrollContainerRef.current?.scrollTop ?? 0,
@@ -734,29 +752,39 @@ export function ChatWindow({
 
   return (
     <div data-navigation-kind="chat_detail" data-navigation-ready={readinessToken} className="flex flex-col h-full min-h-0">
-      {/* Header */}
-      <div className="flex shrink-0 items-center gap-3 border-b border-border/10 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
-        <BotonRegresar href="/chat" aria-label="Volver a mensajes" className="md:hidden" />
-        <Link
-          href={`/vendedor/${otherUser?.id ?? ""}`}
-          className="-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1 transition-colors hover:bg-[color:var(--bg-elev-2)]/60"
-          aria-label={publicProfileName(otherUser) ? `Ver perfil de ${cleanDisplayName(publicProfileName(otherUser))}` : "Perfil de usuario"}
-        >
-          <UserAvatar src={otherUser?.foto} name={cleanDisplayName(publicProfileName(otherUser))} size="sm" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-[color:var(--fg)]">
-              {cleanDisplayName(publicProfileName(otherUser))}
-            </p>
-            {product && (
-              <p className="truncate text-xs text-[color:var(--fg-muted)]">
-                {product.titulo}
-              </p>
-            )}
-          </div>
+      {/* Header, «iOS 26 Flotante» (spec Liquid Glass, elemento 9): regreso
+          redondo, capsula con contacto y producto, y Confirmar venta compacto,
+          en vidrio de glisse. Va sobre el fondo de la pagina y no sobre los
+          mensajes (debajo viven el formulario de Confirmar venta, el selector
+          de producto y el Historial, que no deben irse con el scroll), asi
+          que su vidrio no desenfoca: .vidrio-plano. */}
+      <div className="vidrio-plano flex shrink-0 items-center gap-2 px-3 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+        <Link href="/chat" aria-label="Volver a mensajes" className="regresar shrink-0 rounded-full md:hidden">
+          <Glass className="flex h-11 w-11 items-center justify-center rounded-full text-[color:var(--vidrio-tinta)]">
+            <ChevronLeft aria-hidden="true" className="h-[22px] w-[22px]" strokeWidth={2.4} />
+          </Glass>
         </Link>
+        <Glass className="flex min-w-0 flex-1 items-center rounded-full">
+          <Link
+            href={`/vendedor/${otherUser?.id ?? ""}`}
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full py-1 pl-1 pr-4"
+            aria-label={publicProfileName(otherUser) ? `Ver perfil de ${cleanDisplayName(publicProfileName(otherUser))}` : "Perfil de usuario"}
+          >
+            <UserAvatar src={otherUser?.foto} name={cleanDisplayName(publicProfileName(otherUser))} size="sm" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-[color:var(--fg)]">
+                {cleanDisplayName(publicProfileName(otherUser))}
+              </p>
+              {product && (
+                <p className="truncate text-xs text-[color:var(--fg-muted)]">
+                  {product.titulo}
+                </p>
+              )}
+            </div>
+          </Link>
+        </Glass>
         {(hayQueVender || pendingOperation) && (
-          <button
-            type="button"
+          <Button
             disabled={!operations.ready}
             onClick={(event) => {
               if (pendingOperation) {
@@ -768,11 +796,13 @@ export function ChatWindow({
               if (!eligibleProduct || !product) { setShowProductSelector(true); return; }
               setSaleDraft(showSaleForm ? null : { productId: product.id, revision: activeProduct.revision });
             }}
-            className="inline-flex min-h-12 items-center gap-1.5 rounded-lg bg-[color:var(--brand)] px-3 py-1.5 text-sm font-semibold text-white shadow-[var(--shadow-glow)] transition-colors hover:bg-[color:var(--brand-dark)] disabled:opacity-50"
+            icon={<Handshake aria-hidden="true" />}
+            // Tinta del vidrio y no el verde de marca: nada de verde dentro
+            // del vidrio (guardrail de la spec).
+            className="boton-venta-vidrio shrink-0"
           >
-            <Handshake className="h-3.5 w-3.5" />
             Confirmar venta
-          </button>
+          </Button>
         )}
       </div>
 
@@ -881,8 +911,11 @@ export function ChatWindow({
       {operations.error && <div role="alert" className="mx-4 text-sm text-fg-muted">
         {operations.error} <button type="button" className="min-h-12 font-semibold text-brand-hi" onClick={() => void operations.refresh()}>Actualizar operaciones</button>
       </div>}
-      {/* Messages */}
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto min-h-0 px-4 py-3 space-y-2">
+      {/* Mensajes y composer flotante. Las burbujas pasan por detras del
+          composer (vidrio que si desenfoca); el hueco final las deja asomar
+          completas cuando se baja del todo. */}
+      <div className="relative min-h-0 flex-1">
+      <div ref={scrollContainerRef} className="absolute inset-0 overflow-y-auto px-4 py-3 space-y-2">
         {/* A5.1: top sentinel + load-older indicator. The sentinel is a
             1px target the IntersectionObserver watches; when the user
             scrolls up far enough, loadOlder fires and the spinner shows
@@ -987,49 +1020,62 @@ export function ChatWindow({
             </button>}
           </div>
         )}
-        <div ref={messagesEndRef} />
+        {/* El final de la lista mide lo que el composer flotante: al bajar
+            del todo (y al llegar un mensaje), la ultima burbuja queda entera
+            por encima de el y no detras. */}
+        <div ref={messagesEndRef} aria-hidden="true" style={{ height: altoComposer }} />
       </div>
 
-      {/* Send error */}
-      {sendError && (
-        <p className="px-4 pt-2 text-xs text-[color:var(--danger)]">
-          {sendError}
-        </p>
-      )}
-
-      {/* Input */}
-      <PhotoTray
-        fotos={fotos}
-        onQuitar={(i) => setFotos((prev) => prev.filter((_, j) => j !== i))}
-        ocupado={subiendo}
-      />
-      <form
-        onSubmit={handleSend}
-        className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-card [.keyboard-open_&]:!pb-3"
-      >
-        <PhotoPickerButton
-          onElegir={elegirFotos}
-          restantes={MAX_ADJUNTOS_POR_MENSAJE - fotos.length}
-          disabled={subiendo || recovery === "denied"}
-        />
-        <input
-          type="text"
-          value={input}
-          disabled={recovery === "denied"}
-          onChange={(e) => setInput(e.target.value)}
-          maxLength={2000}
-          placeholder="Escribe un mensaje..."
-          className="flex-1 rounded-full bg-[color:var(--card-2)] px-4 py-2.5 text-sm text-[color:var(--fg)] outline-none placeholder:text-[color:var(--fg-dim)] focus:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
-        />
-        <button
-          type="submit"
-          disabled={(!input.trim() && fotos.length === 0) || subiendo || recovery === "denied"}
-          aria-label="Enviar mensaje"
-          className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[color:var(--brand)] text-white shadow-[var(--shadow-glow)] transition-all hover:bg-[color:var(--brand-dark)] disabled:opacity-50 disabled:shadow-none"
+      {/* Composer flotante, «iOS 26 Flotante»: el boton de fotos en su
+          circulo y, aparte, la capsula de escribir con el enviar (↑) dentro.
+          Sin fondo propio: entre los dos se ven los mensajes. */}
+      <div ref={composerRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col">
+        {sendError && (
+          <p className="pointer-events-auto mx-4 mb-1 self-start rounded-xl bg-[color:var(--card)] px-3 py-1.5 text-xs text-[color:var(--danger)] shadow-[var(--shadow-sm)]">
+            {sendError}
+          </p>
+        )}
+        <div className="pointer-events-auto">
+          <PhotoTray
+            fotos={fotos}
+            onQuitar={(i) => setFotos((prev) => prev.filter((_, j) => j !== i))}
+            ocupado={subiendo}
+          />
+        </div>
+        <form
+          onSubmit={handleSend}
+          className="pointer-events-auto flex items-end gap-2 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] [.keyboard-open_&]:!pb-2"
         >
-          {subiendo ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-        </button>
-      </form>
+          <PhotoPickerButton
+            onElegir={elegirFotos}
+            restantes={MAX_ADJUNTOS_POR_MENSAJE - fotos.length}
+            disabled={subiendo || recovery === "denied"}
+            vidrio
+          />
+          <Glass className="flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-[22px] py-1 pl-4 pr-1">
+            <input
+              type="text"
+              value={input}
+              disabled={recovery === "denied"}
+              onChange={(e) => setInput(e.target.value)}
+              maxLength={2000}
+              placeholder="Escribe un mensaje..."
+              className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[color:var(--fg)] outline-none placeholder:text-[color:var(--fg-muted)]"
+            />
+            <button
+              type="submit"
+              disabled={(!input.trim() && fotos.length === 0) || subiendo || recovery === "denied"}
+              aria-label="Enviar mensaje"
+              // Tinta del vidrio, no el verde de marca: nada de verde dentro
+              // de la capsula (guardrail de la spec).
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--vidrio-tinta)] text-[color:var(--bg)] transition-opacity active:opacity-80 disabled:opacity-30"
+            >
+              {subiendo ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <ArrowUp className="h-[18px] w-[18px]" strokeWidth={2.6} aria-hidden="true" />}
+            </button>
+          </Glass>
+        </form>
+      </div>
+      </div>
       <ChatSalesHistoryDrawer
         open={showHistoryModal}
         onClose={() => setShowHistoryModal(false)}

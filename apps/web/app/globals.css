@@ -391,76 +391,6 @@ h1, h2, h3, h4, h5, h6 {
   background: rgba(10,10,10,0.8);
   border: 1px solid rgba(255,255,255,0.06);
 }
-/* ─── LIQUID NAVIGATION ──────────────────────────────────────
-   La barra inferior del movil. Ver openspec/changes/2026-08-27-liquid-navigation.
-
-   Las cuatro capas van SEPARADAS a proposito, porque cada una hace un trabajo
-   distinto y se pueden leer una por una:
-     1. difusion  -> backdrop-filter
-     2. cuerpo    -> el gradiente, para que no se lea plano
-     3. canto     -> las dos sombras interiores, que es lo que lo vuelve vidrio
-                     y no plastico: el borde de arriba recoge luz, el de abajo
-                     la pierde
-     4. contacto  -> la sombra exterior, que la separa del contenido
-
-   NINGUNA depende de filtros SVG, asi que las cuatro renderizan igual en el
-   WebView de iOS (WebKit) y en el de Android (Chromium). Es la decision de
-   fondo de este cambio: backdrop-filter: url(#svg) NO existe en WebKit, y las
-   librerias de "liquid glass" que circulan construyen el efecto encima de eso.
-   Aqui la refraccion es un matiz opcional, no el diseno. */
-.liquid-nav {
-  background: linear-gradient(
-    to bottom,
-    rgba(255, 255, 255, 0.82),
-    rgba(255, 255, 255, 0.68)
-  );
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.75),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.06),
-    0 1px 0 rgba(0, 0, 0, 0.04),
-    0 12px 32px -8px rgba(0, 0, 0, 0.28);
-}
-
-.dark .liquid-nav {
-  background: linear-gradient(
-    to bottom,
-    rgba(28, 30, 29, 0.86),
-    rgba(14, 16, 15, 0.78)
-  );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.10),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.40),
-    0 1px 0 rgba(0, 0, 0, 0.30),
-    0 14px 36px -8px rgba(0, 0, 0, 0.55);
-}
-
-/* El anillo que separa el boton central de la pildora.
-
-   Se dibuja con un box-shadow del color del FONDO DE PAGINA, no con un
-   clip-path con muesca sobre la barra: recortar el elemento que lleva el
-   backdrop-filter deja el borde del desenfoque mordido, y se nota en cuanto
-   hay algo con contraste por detras. */
-.liquid-nav-fab {
-  box-shadow:
-    0 0 0 5px var(--bg),
-    0 8px 20px -4px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28);
-}
-
-/* El indicador del item activo. Se DESPLAZA en vez de aparecer y desaparecer:
-   una sola propiedad compuesta, que es lo barato en movil. */
-.liquid-nav-indicador {
-  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .liquid-nav-indicador {
-    transition: none;
-  }
-}
-
 /* ─── REGRESAR (familia "Regreso", piloto BB03) ─────────────
    Ver components/ui/boton-regresar.tsx. La respuesta va en :active, o sea al
    tocar y no al soltar, y dura 100ms: es lo que hace que se sienta directo. */
@@ -481,9 +411,11 @@ h1, h2, h3, h4, h5, h6 {
 .regresar-solido { background: var(--bg-elev-2); }
 .regresar-solido:hover { background: var(--card-2); }
 
-/* Sobre contenido: el mismo material de cuatro capas que .liquid-nav. */
-/* .vidrio: el mismo material para superficies que no son un regreso
-   (barra de Mi tienda, hamburguesa, cierre de drawers). */
+/* Sobre contenido: vidrio de cuatro capas hecho solo con CSS (la receta que
+   tuvo la barra inferior antes de glisse).
+   .vidrio: el mismo material para superficies que no son un regreso (cierre
+   de drawers). La barra, el header, la ficha, Mi tienda y el chat ya usan el
+   vidrio de glisse: ver LIQUID GLASS mas abajo. */
 .regresar-flotante, .vidrio {
   background: linear-gradient(to bottom, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.68));
   backdrop-filter: blur(20px) saturate(180%);
@@ -506,7 +438,7 @@ h1, h2, h3, h4, h5, h6 {
 /* Con transparencia reducida el vidrio pasa a superficie opaca; con contraste
    alto, ademas, lleva un borde definido. Se repite el selector .dark porque
    .dark .regresar-flotante pesa mas que una sola clase y ganaria al fallback.
-   (.liquid-nav tampoco respeta estas preferencias: pendiente aparte, BB06.) */
+   El vidrio de glisse tiene su propio respaldo en LIQUID GLASS. */
 @media (prefers-reduced-transparency: reduce) {
   .regresar-flotante, .dark .regresar-flotante, .vidrio, .dark .vidrio {
     background: var(--card);
@@ -527,6 +459,215 @@ h1, h2, h3, h4, h5, h6 {
 @media (prefers-reduced-motion: reduce) {
   .regresar { transition: none; }
   .regresar:active { transform: none; }
+}
+
+/* ─── LIQUID GLASS (glisse 0.5.0) ────────────────────────────
+   Spec aprobada por Javier el 22-nov-2026 (Notion del equipo, pagina
+   «2026-11-22-liquid-glass-web-glisse-para-pedro»). Es la receta unica del
+   vidrio en la barra inferior, el header, la ficha, el chip de zona, Mi
+   tienda, las sub-tabs de comunidades, los FAB, los interruptores y los
+   composer de chat e hilos.
+
+   1. glisse pone su CSS SIN capa. Una utilidad de Tailwind vive en
+      @layer utilities y PIERDE contra el en cuanto tocan la misma propiedad
+      (alto, padding, display, fondo). Lo que ajusta un componente de glisse
+      va aqui, sin capa y con dos clases de peso; en el className de React
+      solo van utilidades que glisse no toca (margen, posicion, flex).
+   2. Maximo 3 capas con backdrop-filter visibles por pantalla. El vidrio
+      que va sobre el fondo liso de la pagina (cabecera, sub-tabs, cabecera
+      del chat) lleva .vidrio-plano: conserva el material (relleno, canto,
+      borde) sin pagar la capa, porque detras no hay nada que desenfocar.
+      Desenfocan solo los que flotan sobre contenido que se mueve.
+   3. Paleta de iOS V6 (ios/App/App/CromoNativo.swift): tinta #121212 en
+      claro y #FFFFFF en oscuro, inactivos en el gris del sistema y nada de
+      verde dentro de una capsula. glisse sigue el tema por [data-theme] en
+      <html> (app/layout.tsx y public/theme-init.js).
+
+   WebKit (Safari y la app iOS) no aplica filtros SVG al fondo: ahi glisse
+   se queda con el desenfoque y el canto iluminado, sin la refraccion. */
+:root { --vidrio-tinta: #121212; }
+.dark { --vidrio-tinta: #ffffff; }
+
+/* Vidrio sobre fondo liso: el material sin el desenfoque. La lente de una
+   barra no entra: solo desenfoca mientras se sostiene. */
+.vidrio-plano.lg-glass,
+.vidrio-plano .lg-glass:not(.lg-tab-lens) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Barra inferior (components/layout/bottom-nav.tsx): pestañas de 72 px como
+   en iOS, que se estrechan en telefonos de menos de 375 px de ancho. */
+.lg-tab-bar.barra-vidrio {
+  --lg-tab-width: min(72px, calc((100vw - 32px) / var(--lg-tabs, 5)));
+  --lg-tab-height: 54px;
+  --lg-tab-selected: var(--vidrio-tinta);
+}
+.lg-tab-bar.barra-vidrio .lg-tab { color: var(--lg-muted); }
+.lg-tab-bar.barra-vidrio .lg-tab-icon > svg { width: 24px; height: 24px; }
+.lg-tab-bar.barra-vidrio .lg-tab-tint .lg-tab-copy { font-weight: 600; }
+
+/* Cabecera (components/layout/header.tsx): una capsula de 44 px con 46 px
+   por boton, las medidas de la capsula nativa de iOS. Sin texto: cada
+   accion se nombra con su aria-label. */
+.lg-tab-bar.cabecera-vidrio {
+  --lg-tab-width: 46px;
+  --lg-tab-height: 36px;
+  --lg-tab-inset: 4px;
+  --lg-lens-grow-x: 14px;
+  --lg-lens-grow-y: 10px;
+  --lg-tab-selected: var(--vidrio-tinta);
+}
+.lg-tab-bar.cabecera-vidrio .lg-tab { color: var(--vidrio-tinta); }
+.lg-tab-bar.cabecera-vidrio .lg-tab-label { display: none; }
+.lg-tab-bar.cabecera-vidrio .lg-tab-icon > svg { width: 21px; height: 21px; }
+
+/* Botones redondos de 44 px (el minimo tactil de Apple). */
+.lg-button.boton-vidrio-44 {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 22px;
+}
+.lg-button.boton-vidrio-44 > svg { width: 22px; height: 22px; }
+
+/* El regreso de la ficha conserva la clase regresar-flotante: es como lo
+   busca la app iOS ([data-cromo-galeria] button.regresar-flotante, en
+   CromoNativo.swift). El material es el de glisse, asi que aqui se deshace
+   el de .regresar-flotante, que pesa una clase menos. */
+.lg-glass.regresar-flotante,
+.dark .lg-glass.regresar-flotante {
+  background-color: var(--lg-glass);
+  background-image: var(--lg-rim, none);
+  background-size: 100% 100%;
+  -webkit-backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-filter, saturate(1.5));
+  backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-filter, saturate(1.5));
+  box-shadow: inset 0 0 0 0.5px var(--lg-edge), 0 1px 3px var(--lg-drop);
+  color: var(--lg-foreground);
+}
+.lg-glass.regresar-flotante:is(:active, [data-pressed]),
+.dark .lg-glass.regresar-flotante:is(:active, [data-pressed]) {
+  background-color: var(--lg-glass-active);
+}
+
+/* Ficha: la capsula [favorito | mas opciones]. El disparador del menu de
+   glisse es un boton de vidrio; dentro de la capsula no lleva vidrio propio,
+   o serian dos capas una encima de otra. */
+.capsula-vidrio .lg-menu > .lg-button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 22px;
+  background-color: transparent;
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.capsula-vidrio .lg-menu > .lg-button:is(:active, [data-pressed]) {
+  background-color: var(--lg-selection);
+}
+.capsula-vidrio .lg-menu > .lg-button > svg { width: 20px; height: 20px; }
+.capsula-vidrio .lg-menu-card { width: 224px; }
+
+/* En la app iOS, CromoNativo.swift oculta la fila de la galeria
+   ([data-cromo-fila]) y dibuja la suya. Dos ajustes para su puente:
+   - La fila ya no se va con el scroll (cuelga de la franja fija de la
+     ficha), asi que el translateY(scrollY) con el que el puente la seguia
+     la mandaria hacia abajo: se anula.
+   - El menu de opciones de glisse se abre DENTRO de la fila oculta; la
+     tarjeta se hace visible para que el «⋯» nativo siga abriendo algo. */
+[data-cromo-fila] { transform: none !important; }
+[data-cromo-fila] .lg-menu-card { visibility: visible; }
+
+/* Chip de zona sobre el mapa del Home (components/home/zone-card.tsx). */
+.lg-button.chip-zona-vidrio {
+  height: 44px;
+  gap: 6px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.lg-button.chip-zona-vidrio > svg { width: 14px; height: 14px; }
+
+/* Sub-tabs de comunidades (components/comunidades/sub-tabs.tsx): tres
+   segmentos que reparten el ancho. Las unidades cqw miden el propio control
+   para que la lente de glisse caiga exacta en cada tercio. */
+.lg-segmented.segmentos-vidrio {
+  container-type: inline-size;
+  width: calc(100% - 2rem);
+  margin: 0 1rem;
+  --lg-tab-width: calc(100cqw / var(--lg-tabs, 3));
+  --lg-tab-height: 36px;
+}
+.lg-segmented.segmentos-vidrio.segmentos-grandes { --lg-tab-height: 48px; }
+.lg-segmented.segmentos-vidrio :is(.lg-tab, .lg-tab-copy) {
+  font-size: 13px;
+  white-space: nowrap;
+}
+@supports not (width: 1cqw) {
+  .lg-segmented.segmentos-vidrio { --lg-tab-width: 104px; width: auto; }
+}
+
+/* FAB de solicitudes y comunidades: el mismo sitio y los mismos 56 px que
+   tenian. Con la cuota de fundar agotada se alarga para el reloj. */
+.lg-button.boton-flotante-vidrio {
+  position: fixed;
+  right: 1.25rem;
+  bottom: calc(env(safe-area-inset-bottom) + 5.5rem);
+  z-index: 40;
+  width: 56px;
+  height: 56px;
+  gap: 8px;
+  padding: 0;
+  border-radius: 28px;
+}
+.lg-button.boton-flotante-vidrio > svg { width: 24px; height: 24px; }
+.lg-button.boton-flotante-vidrio[data-extendido] {
+  width: auto;
+  padding: 0 16px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.lg-button.boton-flotante-vidrio[data-extendido] > svg { width: 20px; height: 20px; }
+
+/* Confirmar venta, compacto, en la cabecera del chat. */
+.lg-button.boton-venta-vidrio {
+  height: 44px;
+  gap: 6px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lg-button.boton-venta-vidrio > svg { width: 16px; height: 16px; }
+
+/* Con «Reducir transparencia» o «Aumentar contraste», el vidrio pasa a
+   superficie opaca, como el resto de la app (.vidrio, arriba). glisse no lo
+   hace por su cuenta. Van al final y con :root para ganarle a todo lo de
+   arriba. La lente de las barras queda fuera: es transparente a proposito. */
+@media (prefers-reduced-transparency: reduce) {
+  :root .lg-glass:not(.lg-tab-lens),
+  :root .lg-menu-surface {
+    background-color: var(--card);
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :root .lg-switch-thumb {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-contrast: more) {
+  :root .lg-glass:not(.lg-tab-lens),
+  :root .lg-menu-surface {
+    background-color: var(--card);
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: inset 0 0 0 1.5px var(--fg);
+  }
 }
 
 /* NO HAY MEJORA PROGRESIVA POR DESPLAZAMIENTO, y se explica porque la

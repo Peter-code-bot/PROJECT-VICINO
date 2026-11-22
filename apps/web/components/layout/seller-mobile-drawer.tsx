@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Button } from "glisse";
 import { Menu, X, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
@@ -41,14 +42,16 @@ export function SellerMobileDrawer({ storeName }: SellerMobileDrawerProps) {
 
   return (
     <>
-      {/* Hamburger trigger — mobile only */}
-      <button
-        onClick={() => setOpen(true)}
-        className="regresar vidrio inline-flex h-11 w-11 items-center justify-center rounded-full md:hidden"
-        aria-label="Abrir menú de tienda"
-      >
-        <Menu className="h-5 w-5" />
-      </button>
+      {/* Hamburger trigger — mobile only. El md:hidden va en el envoltorio:
+          en el boton de glisse lo pisaria su display (CSS sin capa). */}
+      <div className="md:hidden">
+        <Button
+          onClick={() => setOpen(true)}
+          icon={<Menu aria-hidden="true" />}
+          aria-label="Abrir menú de tienda"
+          className="boton-vidrio-44"
+        />
+      </div>
 
       {/* Drawer + backdrop */}
       {open && (

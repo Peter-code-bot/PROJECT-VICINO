@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { X, Loader2, Lock, Globe, Clock } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Switch } from "glisse";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import LocationPicker, { type LocationSelection } from "@/components/map/location-picker";
 import { readLocation } from "@/lib/geo/location-storage";
@@ -58,6 +58,7 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
   const [creationId] = useState(() => crypto.randomUUID());
   const [descripcion, setDescripcion] = useState("");
   const [privada, setPrivada] = useState(false);
+  const idPrivada = useId();
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cuota, setCuota] = useState<EstadoCuotaFundacion>(cuotaInicial);
@@ -242,38 +243,31 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
             />
           </div>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={privada}
-            onClick={() => setPrivada((p) => !p)}
-            className="flex w-full items-center gap-3 rounded-2xl bg-[color:var(--card-2)] px-4 py-3 text-left shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)]"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
-              {privada ? <Lock className="h-4 w-4" /> : <Globe className="h-4 w-4" />}
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="font-heading text-sm font-semibold text-[color:var(--fg)]">Comunidad privada</span>
-              <span className="text-xs text-[color:var(--fg-muted)]">
-                {privada
-                  ? "Solo entra quien tú o tus moderadores aprueben."
-                  : "Cualquiera cerca puede ver el muro y unirse."}
+          {/* Toda la fila enciende y apaga (es la <label> del interruptor);
+              el interruptor es el de glisse, con su gota de vidrio al
+              sostenerlo o arrastrarlo (spec Liquid Glass, elemento 8). */}
+          <div className="flex w-full items-center gap-3 rounded-2xl bg-[color:var(--card-2)] px-4 py-3 shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)]">
+            <label htmlFor={idPrivada} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+                {privada ? <Lock className="h-4 w-4" aria-hidden="true" /> : <Globe className="h-4 w-4" aria-hidden="true" />}
               </span>
-            </span>
-            <span
-              className={cn(
-                "relative h-6 w-11 shrink-0 rounded-full transition-colors",
-                privada ? "bg-[color:var(--brand)]" : "bg-[color:var(--fg-dim)]/40",
-              )}
-            >
-              <span
-                className={cn(
-                  "absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform",
-                  privada ? "translate-x-5" : "translate-x-0.5",
-                )}
-              />
-            </span>
-          </button>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="font-heading text-sm font-semibold text-[color:var(--fg)]">Comunidad privada</span>
+                <span id={`${idPrivada}-ayuda`} className="text-xs text-[color:var(--fg-muted)]">
+                  {privada
+                    ? "Solo entra quien tú o tus moderadores aprueben."
+                    : "Cualquiera cerca puede ver el muro y unirse."}
+                </span>
+              </span>
+            </label>
+            <Switch
+              id={idPrivada}
+              checked={privada}
+              onCheckedChange={setPrivada}
+              aria-label="Comunidad privada"
+              aria-describedby={`${idPrivada}-ayuda`}
+            />
+          </div>
 
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-foreground/80">Centro de la comunidad</label>

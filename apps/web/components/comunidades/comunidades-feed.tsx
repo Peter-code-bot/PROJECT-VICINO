@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Clock, LocateFixed, Loader2, Plus, Users, MapPin } from "lucide-react";
+import { Button } from "glisse";
 import { formatRelativeTime } from "@vicino/shared";
-import { cn } from "@/lib/utils";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { cargarDescubrir, cancelarSolicitud } from "@/app/(marketplace)/comunidades/actions";
 import { tiempoQueFalta } from "@/lib/comunidades/errores";
@@ -393,10 +393,10 @@ export function ComunidadesFeed({
         )}
       </div>
 
-      {/* FAB de fundar: mismo sitio y tamano que el de solicitudes. Con la cuota
-          agotada se queda visible pero deshabilitado (decision 10). */}
-      <button
-        type="button"
+      {/* FAB de fundar: mismo sitio y tamano que el de solicitudes, en vidrio
+          de glisse. Con la cuota agotada se queda visible pero deshabilitado
+          (decision 10) y se alarga para el reloj (data-extendido). */}
+      <Button
         onClick={() => setFundar(true)}
         disabled={fundarBloqueado}
         aria-label={
@@ -407,20 +407,12 @@ export function ComunidadesFeed({
             : "Fundar comunidad"
         }
         title={fundarBloqueado ? cuota.motivo ?? undefined : "Fundar comunidad"}
-        className={cn(
-          "fixed bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] right-5 z-40 flex h-14 items-center justify-center gap-2 rounded-full bg-foreground text-background shadow-lg shadow-foreground/20 transition-transform hover:scale-105 active:scale-95 disabled:scale-100 disabled:opacity-60",
-          fundarBloqueado ? "px-4" : "w-14",
-        )}
+        icon={fundarBloqueado ? <Clock aria-hidden="true" /> : <Plus aria-hidden="true" strokeWidth={2.5} />}
+        className="boton-flotante-vidrio"
+        data-extendido={fundarBloqueado ? "" : undefined}
       >
-        {fundarBloqueado ? (
-          <>
-            <Clock className="h-5 w-5" />
-            <span className="text-xs font-semibold">{falta ? `En ${falta}` : "Sin cupo"}</span>
-          </>
-        ) : (
-          <Plus className="h-6 w-6" strokeWidth={2.5} />
-        )}
-      </button>
+        {fundarBloqueado ? (falta ? `En ${falta}` : "Sin cupo") : undefined}
+      </Button>
 
       {fundar && (
         <FundarDrawer onClose={() => setFundar(false)} lat={lat} lng={lng} cuotaInicial={cuota} />

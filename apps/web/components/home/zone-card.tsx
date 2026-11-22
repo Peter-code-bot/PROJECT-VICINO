@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "glisse";
 import { useMuroSesion } from "@/components/auth/muro-sesion";
 import { MapPin, ChevronDown } from "lucide-react";
 import { useGeolocation } from "@/hooks/useGeolocation";
@@ -38,9 +39,16 @@ interface ZoneCardProps {
   /** Explicit URL centers must not display the name of a different saved zone. */
   positionOverride?: Pick<GeoPosition, "lat" | "lng"> | null;
   selected?: boolean;
+  /**
+   * "vidrio": capsula de vidrio de glisse, para cuando el chip flota sobre el
+   * mapa del Home (location-map-preview). "tarjeta" (por defecto): el chip de
+   * siempre, el de /mapa, que va sobre el fondo de la pagina y marca la zona
+   * elegida con `selected`.
+   */
+  superficie?: "tarjeta" | "vidrio";
 }
 
-export function ZoneCard({ hayUbicacionEnServidor = false, resolveName = true, positionOverride, selected = false }: ZoneCardProps) {
+export function ZoneCard({ hayUbicacionEnServidor = false, resolveName = true, positionOverride, selected = false, superficie = "tarjeta" }: ZoneCardProps) {
   const { state } = useGeolocation();
   const stored = state.status === "success" ? state.position : null;
   const position = positionOverride === undefined ? stored : positionOverride;
@@ -51,22 +59,38 @@ export function ZoneCard({ hayUbicacionEnServidor = false, resolveName = true, p
   const { pedirSesion } = useMuroSesion();
 
   const hayUbicacion = position !== null || hayUbicacionEnServidor;
+  const abrir = () => { if (!pedirSesion("Inicia sesión para cambiar ubicación")) return; setOpen(true); };
+  const etiqueta = hayUbicacion ? `Cambiar ubicación: ${cachedName ?? name ?? "Tu ubicación"}` : "Activar ubicación";
+  const texto = cachedName ?? name ?? (hayUbicacion ? "Tu ubicación" : "Activar ubicación");
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => { if (!pedirSesion("Inicia sesión para cambiar ubicación")) return; setOpen(true); }}
-        aria-expanded={open}
-        aria-label={hayUbicacion ? `Cambiar ubicación: ${cachedName ?? name ?? "Tu ubicación"}` : "Activar ubicación"}
-        className={`inline-flex min-h-11 items-center gap-1.5 rounded-2xl px-3 py-2 transition-colors hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--fg)] ${selected ? "discovery-active" : "product-card-custom product-card-text"}`}
-      >
-        <MapPin className="h-[13px] w-[13px]" strokeWidth={2} />
-        <span className="font-heading text-[13px] font-semibold whitespace-nowrap">
-          {cachedName ?? name ?? (hayUbicacion ? "Tu ubicación" : "Activar ubicación")}
-        </span>
-        <ChevronDown className="h-3 w-3" strokeWidth={2} />
-      </button>
+      {superficie === "vidrio" ? (
+        <Button
+          onClick={abrir}
+          aria-expanded={open}
+          aria-label={etiqueta}
+          icon={<MapPin aria-hidden="true" strokeWidth={2.2} />}
+          className="chip-zona-vidrio"
+        >
+          <span className="font-heading whitespace-nowrap">{texto}</span>
+          <ChevronDown aria-hidden="true" strokeWidth={2.2} />
+        </Button>
+      ) : (
+        <button
+          type="button"
+          onClick={abrir}
+          aria-expanded={open}
+          aria-label={etiqueta}
+          className={`inline-flex min-h-11 items-center gap-1.5 rounded-2xl px-3 py-2 transition-colors hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--fg)] ${selected ? "discovery-active" : "product-card-custom product-card-text"}`}
+        >
+          <MapPin className="h-[13px] w-[13px]" strokeWidth={2} />
+          <span className="font-heading text-[13px] font-semibold whitespace-nowrap">
+            {texto}
+          </span>
+          <ChevronDown className="h-3 w-3" strokeWidth={2} />
+        </button>
+      )}
 
       <ChangeLocationSheet open={open} onClose={() => setOpen(false)} initialPositionOverride={positionOverride} />
     </>
