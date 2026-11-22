@@ -4,6 +4,7 @@ import test from "node:test";
 import { inflateSync } from "node:zlib";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@supabase/supabase-js";
+import { antesDeEnviarError } from "./ruido-conocido";
 import { REDACTADO } from "./saneo-supabase";
 import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./saneo-ubicacion";
 
@@ -46,6 +47,8 @@ test("instrumentation-client.ts sanea ubicacion y cuerpos sin perder su filtro d
   const opciones = cliente.getOptions();
   assert.equal(opciones.beforeBreadcrumb, sanearBreadcrumb);
   assert.equal(opciones.beforeSendTransaction, sanearEvento);
+  // El mismo beforeSend que la app nativa: filtro de ruido y saneo.
+  assert.equal(opciones.beforeSend, antesDeEnviarError);
   // Y los spans sueltos (INP), que no pasan por beforeSendTransaction.
   assert.equal(opciones.beforeSendSpan, sanearSpanEnviado);
   assert.ok(cliente.getIntegrationByName("SaneoDeReplay"), "falta la integracion que limpia el replay_event");

@@ -1,9 +1,33 @@
-import { sanearBreadcrumb } from "./saneo-ubicacion";
+import { antesDeEnviarError } from "./ruido-conocido";
+import { sanearBreadcrumb, sanearEvento, type EventoSaneable } from "./saneo-ubicacion";
 
 type Modules = [typeof import("@sentry/capacitor"), typeof import("@sentry/react")];
 type Estado = "idle" | "initializing" | "ready" | "failed";
 type EstadoNativo = { state: Estado; jsClient: boolean; nativeBridge: "unverified" | "unavailable" };
 type PlataformaNativa = "android" | "ios";
+
+/** Lo que la metrica de ruta deja de su evento: nada de la pagina ni de la persona. */
+interface MetricaDeRuta extends EventoSaneable {
+  user?: unknown;
+  contexts?: { trace?: unknown } & Record<string, unknown>;
+}
+
+/**
+ * Las metricas manuales no deben heredar URL, query ni breadcrumbs con datos
+ * de chats: salen sin request, usuario, migas ni spans, y de los contextos
+ * solo la traza. Copia nueva: el evento recibido no se toca.
+ */
+function metricaSinContexto<T extends MetricaDeRuta>(evento: T): T {
+  const traza = evento.contexts?.trace;
+  return {
+    ...evento,
+    request: undefined,
+    user: undefined,
+    breadcrumbs: undefined,
+    contexts: traza ? { trace: traza } : undefined,
+    spans: [],
+  };
+}
 
 /** Plataforma nativa con SDK de Sentry enlazado, o undefined en web y SSR. */
 export function plataformaNativa(): PlataformaNativa | undefined {
@@ -89,20 +113,23 @@ export function crearInicializadorSentry(load: () => Promise<Modules>) {
               traceFetch: false, traceXHR: false, enableLongTask: false,
               enableLongAnimationFrame: false, enableInp: false,
             })],
-            // Coordenadas fuera de los breadcrumbs (navigation, fetch, xhr). El
-            // SDK nativo recibe la miga ya saneada: @sentry/capacitor la copia
-            // al puente desde el scope, despues de este gancho (scopeSync.js).
+            // Coordenadas y la busqueda del panel fuera de los breadcrumbs
+            // (navigation, fetch, xhr). El SDK nativo recibe la miga ya
+            // saneada: @sentry/capacitor la copia al puente desde el scope,
+            // despues de este gancho (scopeSync.js).
             beforeBreadcrumb: sanearBreadcrumb,
+            // Los errores de JS de la app (los del WebView) salen como en la
+            // web: sin el ruido conocido y saneados (request, Referer, migas,
+            // contextos). OJO: los crashes nativos puros (Java/Kotlin y NDK en
+            // Android, Objective-C/Swift en iOS) los captura y manda el SDK
+            // nativo y NO pasan por ningun gancho de JS: @sentry/capacitor no
+            // le pasa funciones al puente (nativeOptions.js excluye beforeSend
+            // y beforeBreadcrumb). Lo que llevan de JS son las migas, que ya
+            // llegan saneadas por beforeBreadcrumb.
+            beforeSend: antesDeEnviarError,
             // Las metricas manuales no deben heredar URL, query ni breadcrumbs
-            // con datos de chats. La captura de errores mantiene su SDK nativo.
-            beforeSendTransaction(event) {
-              event.request = undefined;
-              event.user = undefined;
-              event.breadcrumbs = undefined;
-              event.contexts = event.contexts?.trace ? { trace: event.contexts.trace } : undefined;
-              event.spans = [];
-              return event;
-            },
+            // con datos de chats (metricaSinContexto); y lo que quede, saneado.
+            beforeSendTransaction: (event) => sanearEvento(metricaSinContexto(event)),
           }, (options) => {
             // Capacitor llama asincronamente a este callback, incluso tras
             // fallback del puente. No arrojar hacia su cadena interna de promesas.

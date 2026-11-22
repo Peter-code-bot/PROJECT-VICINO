@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseIntegration } from "@supabase/sentry-js-integration";
 import { iniciarSentryNativo, empezarRutaNativa } from "./lib/observability/sentry-nativo";
+import { antesDeEnviarError } from "./lib/observability/ruido-conocido";
 import {
   integracionSaneoDeReplay,
   opcionesDeReplay,
@@ -79,18 +80,9 @@ if (!isCapacitor) {
     // Los spans que salen sueltos (INP y otros web vitals) no pasan por
     // beforeSendTransaction; los de una transaccion pasan por los dos.
     beforeSendSpan: sanearSpanEnviado,
-    beforeSend(event: Sentry.ErrorEvent, hint: Sentry.EventHint) {
-      // Drop known noise that does not represent real bugs.
-      const exception = hint?.originalException;
-      const msg =
-        exception instanceof Error
-          ? exception.message
-          : String(exception ?? "");
-      if (/ResizeObserver loop|Non-Error promise rejection captured/.test(msg)) {
-        return null;
-      }
-      return sanearEvento(event);
-    },
+    // Drop known noise that does not represent real bugs; lo demas, saneado.
+    // Es el mismo beforeSend de la app nativa (lib/observability/ruido-conocido.ts).
+    beforeSend: antesDeEnviarError,
   });
   void cargarReplay();
 } else {
