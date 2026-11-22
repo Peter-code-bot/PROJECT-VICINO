@@ -467,3 +467,43 @@ test("el respaldo tampoco deja la ruta de onRequestError, los datos de la traza 
     runtime: { name: "node" },
   });
 });
+
+test("sanearBreadcrumb y sanearEvento redactan el data de migas y spans bajo claves de ubicacion o con URLs sueltas", () => {
+  const SNAPSHOT = `https://snapshot.apple-mapkit.com/api/v1/snapshot?center=${LAT},${LNG}&signature=firma`;
+  const miga = congelar({
+    category: "app",
+    message: "posicion del vendedor",
+    data: {
+      latitude: Number(LAT),
+      longitude: Number(LNG),
+      center: `${LAT},${LNG}`,
+      zona: { lat: Number(LAT), lng: Number(LNG) },
+      punto: [Number(LNG), Number(LAT)],
+      vicino_location: COOKIE_ZONA,
+      radio: 5000,
+      geolocalizacion_permitida: true,
+      pantalla: `/buscar?lat=${LAT}&lng=${LNG}&orden=reciente`,
+      estado: "ok",
+      intentos: 2,
+    },
+  });
+  const limpia = sanearBreadcrumb(miga);
+  sinCoordenadas(limpia);
+  assert.ok(!JSON.stringify(limpia).includes("5000"), "el radio tambien se redacta");
+  assert.equal(limpia?.data.estado, "ok");
+  assert.equal(limpia?.data.intentos, 2);
+  assert.equal(limpia?.data.geolocalizacion_permitida, true, "un booleano no lleva posicion");
+  assert.equal(limpia?.data.pantalla, "/buscar?orden=reciente");
+
+  const evento = congelar({
+    type: "transaction",
+    transaction: "/comida/pan-dulce",
+    spans: [{ op: "ui.webvital.lcp", data: { "lcp.url": SNAPSHOT, "lcp.size": 1200, "app.center": `${LAT},${LNG}` } }],
+    contexts: { trace: { data: { "lcp.url": SNAPSHOT, lng: Number(LNG), "sentry.op": "pageload" } } },
+  });
+  const limpio = sanearEvento(evento);
+  sinCoordenadas(limpio);
+  assert.ok(!JSON.stringify(limpio).includes("firma"), "el snapshot de Apple sale sin query");
+  assert.equal(limpio.spans[0]?.data["lcp.size"], 1200);
+  assert.equal(limpio.contexts.trace.data["sentry.op"], "pageload");
+});

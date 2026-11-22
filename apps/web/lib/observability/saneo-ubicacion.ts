@@ -206,6 +206,23 @@ function sanearTextoDeDatos(clave: string, valor: string, ambito: Ambito): strin
   return CABECERA_EN_ATRIBUTO.test(clave) && pareceUrl(valor) ? sanearUrl(valor) : valor;
 }
 
+/** Un booleano, null o undefined no puede llevar una posicion: se conserva para diagnosticar. */
+function llevaPosicion(valor: unknown): boolean {
+  return valor !== null && valor !== undefined && typeof valor !== "boolean";
+}
+
+/**
+ * Un texto de `data` que no es de una clave de URL ni de query: si parece una
+ * coordenada se redacta, y si es una URL (lcp.url con el snapshot de Apple,
+ * una ruta con lat/lng guardada por la app) se sanea como cualquier otra.
+ */
+function sanearTextoLibre(clave: string, valor: string, ambito: Ambito): string | undefined {
+  const limpio = sanearTextoDeDatos(clave, valor, ambito);
+  if (limpio === undefined) return undefined;
+  if (pareceCoordenada(limpio)) return REDACTADO;
+  return pareceUrl(limpio) ? sanearUrl(limpio) : limpio;
+}
+
 function sanearValor(clave: string, valor: unknown, ambito: Ambito): unknown {
   if (CABECERA_GEO_EN_ATRIBUTO.test(clave) || COOKIE_EN_ATRIBUTO.test(clave) || CUERPO_EN_ATRIBUTO.test(clave)) {
     return undefined;
@@ -213,7 +230,18 @@ function sanearValor(clave: string, valor: unknown, ambito: Ambito): unknown {
   if (CLAVES_DE_CONSULTA.has(clave)) return sanearConsultaPostgrest(valor, { todos: ambito.delPanel });
   if (CLAVES_DE_CUERPO.has(clave)) return redactarCoordenadas(valor);
   if (clave === "arguments") return sanearArgumentos(valor);
-  return typeof valor === "string" ? sanearTextoDeDatos(clave, valor, ambito) : valor;
+  // Las URLs y queries conocidas se sanean por su regla (Location de una
+  // redireccion lleva la palabra "location" y debe conservar su ruta).
+  if (typeof valor === "string" && (CLAVES_URL.has(clave) || CLAVES_QUERY.has(clave))) {
+    return sanearTextoDeDatos(clave, valor, ambito);
+  }
+  // Cualquier otra clave de ubicacion (latitude, center, vicino_location,
+  // radio, zona...) pierde su valor: numero, texto, objeto o lista. Asi
+  // tambien lo que la app o una integracion ponga en una miga o un span.
+  if (esClaveDeUbicacion(clave) && llevaPosicion(valor)) return REDACTADO;
+  if (typeof valor === "string") return sanearTextoLibre(clave, valor, ambito);
+  // Objetos y listas anidados: las mismas reglas que un cuerpo de peticion.
+  return redactarCoordenadas(valor);
 }
 
 /**
