@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test from "node:test";
+import { inflateSync } from "node:zlib";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@supabase/supabase-js";
 import { REDACTADO } from "./saneo-supabase";
 import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./saneo-ubicacion";
+
+const requerir = createRequire(import.meta.url);
 
 // Datos sinteticos. Centro de Puebla (zona por defecto de la app): coordenada de ciudad.
 const LAT = "19.0414";
@@ -24,6 +28,17 @@ type Gancho = (evento: Sentry.ErrorEvent, pista: Sentry.EventHint) => unknown;
  */
 test("instrumentation-client.ts sanea ubicacion y cuerpos sin perder su filtro de ruido", async () => {
   process.env.NEXT_PUBLIC_SENTRY_DSN = "https://sintetico@sintetico.invalid/2";
+  // makeFetchTransport solo existe en el build de navegador de @sentry/nextjs, que es el que
+  // Next empaqueta para este archivo. En Node se presta uno de mentira que guarda los sobres.
+  const recibidos: unknown[] = [];
+  const sdk = requerir("@sentry/nextjs") as Record<string, unknown>;
+  sdk.makeFetchTransport = () => ({
+    send: async (sobre: unknown) => {
+      recibidos.push(sobre);
+      return { statusCode: 200 };
+    },
+    flush: async () => true,
+  });
   await import("../../instrumentation-client");
 
   const cliente = Sentry.getClient();
@@ -33,6 +48,32 @@ test("instrumentation-client.ts sanea ubicacion y cuerpos sin perder su filtro d
   assert.equal(opciones.beforeSendTransaction, sanearEvento);
   // Y los spans sueltos (INP), que no pasan por beforeSendTransaction.
   assert.equal(opciones.beforeSendSpan, sanearSpanEnviado);
+  assert.ok(cliente.getIntegrationByName("SaneoDeReplay"), "falta la integracion que limpia el replay_event");
+
+  // El transporte con el que quedo el cliente limpia los sobres de Replay antes de mandarlos.
+  const transporteReal = cliente.getTransport();
+  assert.ok(transporteReal);
+  const grabacion = `{"segment_id":0}\n${JSON.stringify([
+    { type: 4, timestamp: 1, data: { href: `https://vicinomarket.com/admin/users?q=correo%40ejemplo.com`, width: 1, height: 1 } },
+  ])}`;
+  const sobreDeReplay = [
+    { event_id: "r".repeat(32) },
+    [
+      [{ type: "replay_event" }, { type: "replay_event", urls: [`https://vicinomarket.com/mapa?lat=${LAT}&lng=${LNG}`] }],
+      [{ type: "replay_recording", length: grabacion.length }, grabacion],
+    ],
+  ];
+  await transporteReal.send(sobreDeReplay as unknown as Parameters<typeof transporteReal.send>[0]);
+  assert.equal(recibidos.length, 1);
+  // La grabacion sale comprimida (zlib) tras su cabecera: se descomprime para mirarla.
+  const enviado = JSON.stringify(recibidos[0], (_clave, valor: unknown) => {
+    if (!(valor instanceof Uint8Array)) return valor;
+    const salto = valor.indexOf(10);
+    return Buffer.from(valor.subarray(0, salto + 1)).toString("utf8") + inflateSync(valor.subarray(salto + 1)).toString("utf8");
+  });
+  assert.ok(enviado.includes('"href\\":\\"https://vicinomarket.com/admin/users\\"'), "no se ve la grabacion limpia");
+  assert.ok(!enviado.includes("19.04") && !enviado.includes("98.20"), "el replay_event salio con coordenadas");
+  assert.ok(!enviado.includes("correo"), "la grabacion salio con la busqueda del panel");
 
   const beforeSend = opciones.beforeSend as Gancho | undefined;
   assert.ok(beforeSend, "falta beforeSend");

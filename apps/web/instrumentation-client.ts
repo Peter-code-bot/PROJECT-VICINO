@@ -2,6 +2,11 @@ import * as Sentry from "@sentry/nextjs";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseIntegration } from "@supabase/sentry-js-integration";
 import { iniciarSentryNativo, empezarRutaNativa } from "./lib/observability/sentry-nativo";
+import {
+  integracionSaneoDeReplay,
+  opcionesDeReplay,
+  transporteConSaneoDeReplay,
+} from "./lib/observability/saneo-replay";
 import { sanitizeBodySupabase } from "./lib/observability/saneo-supabase";
 import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./lib/observability/saneo-ubicacion";
 
@@ -41,6 +46,12 @@ if (!isCapacitor) {
     // SESSION REPLAY: do NOT record idle sessions; only when an error fires.
     replaysSessionSampleRate: 0,
     replaysOnErrorSampleRate: 1.0,
+    // El href del evento Meta de rrweb y los atributos del DOM de cada
+    // grabacion no pasan por ningun gancho de Replay: el unico punto
+    // soportado que los ve es el transporte. Este limpia el sobre de Replay
+    // (grabacion y replay_event) y manda igual todo lo demas
+    // (lib/observability/saneo-replay.ts explica por que).
+    transport: transporteConSaneoDeReplay(Sentry.makeFetchTransport),
     integrations: [
       // Replay NO va aqui: se carga despues del arranque (cargarReplay, abajo).
       // NO pasar el namespace `Sentry` entero: un `import * as` usado como VALOR
@@ -54,6 +65,9 @@ if (!isCapacitor) {
         // y en el error: la subida de la verificacion lleva university_name.
         sanitizeBody: sanitizeBodySupabase,
       }),
+      // El replay_event (urls visitadas, request.url) no pasa por beforeSend,
+      // pero si por los procesadores de las integraciones (prepareEvent).
+      integracionSaneoDeReplay(),
     ],
     // Coordenadas fuera de Sentry: /rankings, /mapa y /buscar llevan lat/lng en
     // la URL, y la cache de sesion pide /api/session/home con la cookie de zona
@@ -103,14 +117,12 @@ export function onRouterTransitionStart(url: string, navigationType: "push" | "r
 async function cargarReplay(): Promise<void> {
   try {
     const { replayIntegration } = await import("@sentry/nextjs");
-    Sentry.addIntegration(
-      replayIntegration({
-        // Marketplace data is PII-heavy (names, addresses, prices, messages).
-        // Keep aggressive defaults — D4 in the integration plan.
-        maskAllText: true,
-        blockAllMedia: true,
-      }),
-    );
+    // Marketplace data is PII-heavy (names, addresses, prices, messages).
+    // Keep aggressive defaults — D4 in the integration plan. Ademas:
+    // beforeAddRecordingEvent limpia los spans y migas propios de Replay, sin
+    // cabeceras ni cuerpos de red, y sin compresion del SDK para que el
+    // transporte pueda limpiar la grabacion (opcionesDeReplay).
+    Sentry.addIntegration(replayIntegration(opcionesDeReplay()));
   } catch {
     // Sin Replay los errores se siguen reportando; no vale la pena tirar nada.
   }
