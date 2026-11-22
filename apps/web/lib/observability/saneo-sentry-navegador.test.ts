@@ -144,7 +144,7 @@ test("el SDK de navegador manda breadcrumbs, errores y transacciones sin coorden
       university_name: REDACTADO,
     });
     const rpc = datos.find((dato) => dato["db.table"] === "feed_nearby_requests_v2");
-    assert.deepEqual(rpc?.["db.body"], { user_lat: REDACTADO, user_lng: REDACTADO, radius_meters: 5000 });
+    assert.deepEqual(rpc?.["db.body"], { user_lat: REDACTADO, user_lng: REDACTADO, radius_meters: REDACTADO });
 
     // Fuera stacktrace: son lineas de codigo fuente de este archivo, no datos del evento.
     const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));

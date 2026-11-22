@@ -8,7 +8,9 @@
  * - La opcion es `sanitizeBody(table, key, value)`. Se llama una vez por cada
  *   clave de PRIMER nivel del cuerpo, y solo si el cuerpo es un objeto plano
  *   (v8.js:125-133; un insert de varias filas, que es un array, no se adjunta
- *   nunca). Lo que devuelve sustituye al valor en la copia que se manda.
+ *   nunca). Lo que devuelve sustituye al valor en la copia que se manda. Por
+ *   eso el valor se recorre entero: search_map_publications_v1 recibe un solo
+ *   argumento, p_query, con bounds y center DENTRO.
  * - `table` es el ultimo segmento de la ruta de PostgREST (v8.js:115): el
  *   nombre de la tabla en .from(), y el de la funcion en .rpc(), cuyos
  *   argumentos tambien llegan aqui como cuerpo.
@@ -20,11 +22,18 @@
  *   a profundidad 3: un texto de primer nivel (como university_name) llega
  *   completo y un objeto (como ai_analysis_raw) llega como "[Object]" mientras
  *   nadie suba normalizeDepth.
+ * - Los FILTROS no pasan por aqui: van en `db.query` ("gte(ubicacion_lat,
+ *   19.04)") y los sanea saneo-ubicacion.ts en beforeSend y
+ *   beforeSendTransaction, que ademas vuelve a pasar `db.body` por
+ *   redactarCoordenadas por si alguna integracion llega sin este sanitizeBody.
  *
- * Un null o undefined pasa tal cual: no lleva dato y sirve para diagnosticar.
+ * Un null, undefined o booleano pasa tal cual: no lleva dato y sirve para
+ * diagnosticar.
  */
 
-export const REDACTADO = "[redactado]";
+import { REDACTADO, esClaveDeUbicacion, redactarCoordenadas } from "./saneo-coordenadas";
+
+export { REDACTADO } from "./saneo-coordenadas";
 
 /** Para tablas en las que ninguna columna debe viajar (p. ej. la futura del OCR). */
 export const TODAS_LAS_COLUMNAS = "*";
@@ -46,42 +55,34 @@ export const COLUMNAS_REDACTADAS: ReglasDeRedaccion = {
 };
 
 /**
- * Coordenadas, en CUALQUIER tabla o RPC. Son argumentos de RPC que hoy viajan
- * como cuerpo: user_lat/user_lng de search_nearby_products_v4 y de
- * feed_nearby_requests_v2 (esta se llama desde el navegador,
- * hooks/use-request-page.ts, y su db.body iria en cada transaccion), p_lat/p_lng
- * de descubrir_comunidades, fundar_comunidad_v2 y editar_centro_comunidad, y
- * ubicacion_geo ("SRID=4326;POINT(lng lat)") al guardar una publicacion.
+ * Coordenadas, en CUALQUIER tabla o RPC y a cualquier profundidad. Ya no es una
+ * lista cerrada: la clave se reconoce por sus palabras (esClaveDeUbicacion),
+ * asi que user_lat/user_lng (search_nearby_products_v4,
+ * feed_nearby_requests_v2, nearby_request_categories, count_nearby_vendors),
+ * p_lat/p_lng (descubrir_comunidades, fundar_comunidad_v2,
+ * editar_centro_comunidad), p_user_lat (get_ranking_hiperlocal), request_lat
+ * (create_purchase_request_v2), ubicacion_geo, bounds, center y los radios
+ * salen sin tener que acordarse de cada RPC nueva.
  */
-export const COORDENADAS_EN_CUALQUIER_TABLA: readonly string[] = [
-  "lat",
-  "lng",
-  "user_lat",
-  "user_lng",
-  "p_lat",
-  "p_lng",
-  "ubicacion_lat",
-  "ubicacion_lng",
-  "ubicacion_geo",
-  "centro_lat",
-  "centro_lng",
-];
+export type EsClaveGlobal = (clave: string) => boolean;
 
 export type SanitizeBody = (tabla: string, clave: string, valor: unknown) => unknown;
 
 export function crearSanitizeBody(
   reglas: ReglasDeRedaccion,
-  enCualquierTabla: readonly string[] = COORDENADAS_EN_CUALQUIER_TABLA,
+  esClaveGlobal: EsClaveGlobal = esClaveDeUbicacion,
 ): SanitizeBody {
   // Map y no indexar el objeto: una tabla llamada "constructor" no debe leer Object.prototype.
   const porTabla = new Map<string, Regla>(Object.entries(reglas));
-  const globales = new Set(enCualquierTabla);
   return (tabla, clave, valor) => {
     if (valor === null || valor === undefined) return valor;
-    if (globales.has(clave)) return REDACTADO;
+    // La regla de una tabla redacta todo, booleanos incluidos ("curp_valida" ya dice algo).
     const regla = porTabla.get(tabla);
-    if (regla === undefined) return valor;
-    return regla === TODAS_LAS_COLUMNAS || regla.includes(clave) ? REDACTADO : valor;
+    if (regla !== undefined && (regla === TODAS_LAS_COLUMNAS || regla.includes(clave))) return REDACTADO;
+    // Un booleano no puede llevar una posicion (ubicacion_publica: true sirve para diagnosticar).
+    if (typeof valor === "boolean") return valor;
+    if (esClaveGlobal(clave)) return REDACTADO;
+    return redactarCoordenadas(valor);
   };
 }
 

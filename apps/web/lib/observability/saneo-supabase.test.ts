@@ -29,7 +29,7 @@ test("deja pasar el resto de columnas, otras tablas y los valores nulos", () => 
   assert.equal(sanitizeBodySupabase("seller_verification", "ai_analysis_raw", undefined), undefined);
 });
 
-test("redacta coordenadas en cualquier tabla o RPC y deja el radio", () => {
+test("redacta coordenadas y el radio en cualquier tabla o RPC, con cualquier prefijo", () => {
   // Centro de Puebla (zona por defecto de la app): coordenada de ciudad, no de una persona.
   assert.equal(sanitizeBodySupabase("feed_nearby_requests_v2", "user_lat", 19.0414), REDACTADO);
   assert.equal(sanitizeBodySupabase("search_nearby_products_v4", "user_lng", -98.2063), REDACTADO);
@@ -38,8 +38,41 @@ test("redacta coordenadas en cualquier tabla o RPC y deja el radio", () => {
     sanitizeBodySupabase("products_services", "ubicacion_geo", "SRID=4326;POINT(-98.2063 19.0414)"),
     REDACTADO,
   );
-  assert.equal(sanitizeBodySupabase("feed_nearby_requests_v2", "radius_meters", 5000), 5000);
+  // Los que la lista cerrada de la primera version dejaba pasar.
+  assert.equal(sanitizeBodySupabase("get_ranking_hiperlocal", "p_user_lat", 19.0414), REDACTADO);
+  assert.equal(sanitizeBodySupabase("create_purchase_request_v2", "request_lng", -98.2063), REDACTADO);
+  assert.equal(sanitizeBodySupabase("communities", "coverage_center", "SRID=4326;POINT(-98.2 19.0)"), REDACTADO);
+  // El radio, junto al centro, describe la zona exacta que la persona miraba.
+  assert.equal(sanitizeBodySupabase("feed_nearby_requests_v2", "radius_meters", 5000), REDACTADO);
   assert.equal(sanitizeBodySupabase("feed_nearby_requests_v2", "cat_slug", "comida"), "comida");
+  // Una coordenada en texto bajo un nombre cualquiera tambien.
+  assert.equal(sanitizeBodySupabase("products_services", "nota", "SRID=4326;POINT(-98.2063 19.0414)"), REDACTADO);
+});
+
+test("redacta coordenadas anidadas: el p_query de search_map_publications_v1", () => {
+  // Lo que app/api/publications/map/route.ts manda: mapQuerySchema de packages/shared.
+  const pQuery = {
+    bounds: { west: -98.3063, south: 18.9414, east: -98.1063, north: 19.1414 },
+    center: { lat: 19.0414, lng: -98.2063 },
+    mode: "nearby",
+    radius_meters: 5000,
+    q: "tacos",
+    categories: ["comida"],
+  };
+  const limpio = sanitizeBodySupabase("search_map_publications_v1", "p_query", Object.freeze(pQuery));
+  assert.deepEqual(limpio, {
+    bounds: REDACTADO,
+    center: REDACTADO,
+    mode: "nearby",
+    radius_meters: REDACTADO,
+    q: "tacos",
+    categories: ["comida"],
+  });
+  assert.ok(!JSON.stringify(limpio).match(/19\.|98\./));
+  // Lo demas de la consulta se queda igual que antes.
+  assert.equal(pQuery.center.lat, 19.0414);
+  const sinCoordenadas = { status: "active", ids: [1, 2] };
+  assert.equal(sanitizeBodySupabase("products_services", "filtro", sinCoordenadas), sinCoordenadas);
 });
 
 test("una tabla nueva, como la futura del OCR, se agrega con una linea", () => {
@@ -118,9 +151,19 @@ test("la integracion real manda db.body y contexts.supabase.body ya redactados",
     // Los argumentos de una RPC llegan por el mismo camino (tabla = nombre de la funcion).
     await cliente.rpc("feed_nearby_requests_v2", { user_lat: 19.0414, user_lng: -98.2063, radius_meters: 5000 });
     assert.ok(peticiones.at(-1)?.endsWith("/rest/v1/rpc/feed_nearby_requests_v2"));
-    const esperadoRpc = { user_lat: REDACTADO, user_lng: REDACTADO, radius_meters: 5000 };
+    const esperadoRpc = { user_lat: REDACTADO, user_lng: REDACTADO, radius_meters: REDACTADO };
     assert.deepEqual(captura.span?.["db.body"], esperadoRpc);
     assert.deepEqual((captura.contexto?.supabase as { body?: unknown } | undefined)?.body, esperadoRpc);
+
+    // Y los anidados: la integracion solo llama a sanitizeBody con las claves de primer nivel.
+    await cliente.rpc("search_map_publications_v1", {
+      p_query: { center: { lat: 19.0414, lng: -98.2063 }, bounds: { west: -98.3, south: 18.9, east: -98.1, north: 19.1 }, q: "pan" },
+    });
+    const esperadoMapa = { p_query: { center: REDACTADO, bounds: REDACTADO, q: "pan" } };
+    assert.deepEqual(captura.span?.["db.body"], esperadoMapa);
+    assert.deepEqual((captura.contexto?.supabase as { body?: unknown } | undefined)?.body, esperadoMapa);
+    const todoRpc = JSON.stringify(captura);
+    for (const huella of ["19.04", "98.20", "18.9", "98.3"]) assert.ok(!todoRpc.includes(huella), `quedo ${huella}`);
   } finally {
     integracion._restore?.();
   }
