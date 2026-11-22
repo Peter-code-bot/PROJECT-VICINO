@@ -2,6 +2,14 @@ import * as Sentry from "@sentry/nextjs";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseIntegration } from "@supabase/sentry-js-integration";
 import { iniciarSentryNativo, empezarRutaNativa } from "./lib/observability/sentry-nativo";
+import { antesDeEnviarError } from "./lib/observability/ruido-conocido";
+import {
+  integracionSaneoDeReplay,
+  opcionesDeReplay,
+  transporteConSaneoDeReplay,
+} from "./lib/observability/saneo-replay";
+import { sanitizeBodySupabase } from "./lib/observability/saneo-supabase";
+import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./lib/observability/saneo-ubicacion";
 
 // Anti-double-counting gate (D2): when the Next.js bundle runs inside the
 // Capacitor Android WebView, we let @sentry/capacitor handle init instead.
@@ -39,6 +47,12 @@ if (!isCapacitor) {
     // SESSION REPLAY: do NOT record idle sessions; only when an error fires.
     replaysSessionSampleRate: 0,
     replaysOnErrorSampleRate: 1.0,
+    // El href del evento Meta de rrweb y los atributos del DOM de cada
+    // grabacion no pasan por ningun gancho de Replay: el unico punto
+    // soportado que los ve es el transporte. Este limpia el sobre de Replay
+    // (grabacion y replay_event) y manda igual todo lo demas
+    // (lib/observability/saneo-replay.ts explica por que).
+    transport: transporteConSaneoDeReplay(Sentry.makeFetchTransport),
     integrations: [
       // Replay NO va aqui: se carga despues del arranque (cargarReplay, abajo).
       // NO pasar el namespace `Sentry` entero: un `import * as` usado como VALOR
@@ -48,20 +62,27 @@ if (!isCapacitor) {
         tracing: true,
         breadcrumbs: false,
         errors: true,
+        // En el navegador el cuerpo de la escritura viaja en el span (db.body)
+        // y en el error: la subida de la verificacion lleva university_name.
+        sanitizeBody: sanitizeBodySupabase,
       }),
+      // El replay_event (urls visitadas, request.url) no pasa por beforeSend,
+      // pero si por los procesadores de las integraciones (prepareEvent).
+      integracionSaneoDeReplay(),
     ],
-    beforeSend(event: Sentry.ErrorEvent, hint: Sentry.EventHint) {
-      // Drop known noise that does not represent real bugs.
-      const exception = hint?.originalException;
-      const msg =
-        exception instanceof Error
-          ? exception.message
-          : String(exception ?? "");
-      if (/ResizeObserver loop|Non-Error promise rejection captured/.test(msg)) {
-        return null;
-      }
-      return event;
-    },
+    // Coordenadas fuera de Sentry: /rankings, /mapa y /buscar llevan lat/lng en
+    // la URL, y la cache de sesion pide /api/session/home con la cookie de zona
+    // en el fragmento. Llegarian en los breadcrumbs, en request.url y en los
+    // spans de cada transaccion. Lo mismo la busqueda del panel de admin
+    // (/admin/users?q=...). Solo cambia lo que llevan, no que se reporta.
+    beforeBreadcrumb: sanearBreadcrumb,
+    beforeSendTransaction: sanearEvento,
+    // Los spans que salen sueltos (INP y otros web vitals) no pasan por
+    // beforeSendTransaction; los de una transaccion pasan por los dos.
+    beforeSendSpan: sanearSpanEnviado,
+    // Drop known noise that does not represent real bugs; lo demas, saneado.
+    // Es el mismo beforeSend de la app nativa (lib/observability/ruido-conocido.ts).
+    beforeSend: antesDeEnviarError,
   });
   void cargarReplay();
 } else {
@@ -88,14 +109,12 @@ export function onRouterTransitionStart(url: string, navigationType: "push" | "r
 async function cargarReplay(): Promise<void> {
   try {
     const { replayIntegration } = await import("@sentry/nextjs");
-    Sentry.addIntegration(
-      replayIntegration({
-        // Marketplace data is PII-heavy (names, addresses, prices, messages).
-        // Keep aggressive defaults — D4 in the integration plan.
-        maskAllText: true,
-        blockAllMedia: true,
-      }),
-    );
+    // Marketplace data is PII-heavy (names, addresses, prices, messages).
+    // Keep aggressive defaults — D4 in the integration plan. Ademas:
+    // beforeAddRecordingEvent limpia los spans y migas propios de Replay, sin
+    // cabeceras ni cuerpos de red, y sin compresion del SDK para que el
+    // transporte pueda limpiar la grabacion (opcionesDeReplay).
+    Sentry.addIntegration(replayIntegration(opcionesDeReplay()));
   } catch {
     // Sin Replay los errores se siguen reportando; no vale la pena tirar nada.
   }

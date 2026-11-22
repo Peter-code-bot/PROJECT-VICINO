@@ -228,6 +228,16 @@ jobs:
       - name: Panel de admin, lista de usuarios y contador
         run: cd apps/web && node --import tsx --test lib/admin/busqueda-usuarios.test.ts lib/admin/cuentas-fuera-de-metricas.test.ts
 
+      # Saneo de privacidad de Sentry (PR #87): coordenadas, la busqueda del
+      # panel de admin (/admin/users?q=...), cuerpos, cookies y credenciales
+      # fuera de errores, transacciones, migas y Session Replay, en la web, el
+      # servidor, edge y la app nativa. Usan los SDK reales con transporte
+      # falso y DSN .invalid: nada sale a la red. Hasta ahora solo se corrian a
+      # mano. Van por patron para que un archivo nuevo de saneo no se quede
+      # fuera, y de uno en uno: cada archivo inicia el SDK de su proceso.
+      - name: Saneo de privacidad de Sentry
+        run: cd apps/web && node --import tsx --test --test-concurrency=1 "lib/observability/*.test.ts"
+
       # Actividad diaria (20261102120300): el proxy marca un dia por cuenta y
       # dispositivo, con el corte en hora de Ciudad de Mexico y sin perder a la
       # segunda cuenta de un mismo telefono. Hasta ahora solo se corria a mano.
