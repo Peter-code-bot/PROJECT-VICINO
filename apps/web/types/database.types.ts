@@ -63,6 +63,24 @@ export type Database = {
         }
         Relationships: []
       }
+      actividad_diaria: {
+        Row: {
+          dia: string
+          primera_vez: string
+          user_id: string
+        }
+        Insert: {
+          dia: string
+          primera_vez?: string
+          user_id: string
+        }
+        Update: {
+          dia?: string
+          primera_vez?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       apple_device_registrations: {
         Row: {
           created_at: string
@@ -801,6 +819,27 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      cuentas_internas: {
+        Row: {
+          marcada_en: string
+          motivo: string
+          tipo: string
+          user_id: string
+        }
+        Insert: {
+          marcada_en?: string
+          motivo: string
+          tipo: string
+          user_id: string
+        }
+        Update: {
+          marcada_en?: string
+          motivo?: string
+          tipo?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       disputes: {
         Row: {
@@ -1844,6 +1883,8 @@ export type Database = {
           display_name: string | null
           email: string
           es_vendedor: boolean | null
+          facebook_messenger: boolean
+          facebook_ruta: string | null
           fcm_token: string | null
           foto: string | null
           google_maps_url: string | null
@@ -1855,6 +1896,7 @@ export type Database = {
           is_hidden: boolean
           is_verified: boolean | null
           last_seen_at: string | null
+          linkedin_ruta: string | null
           metodos_pago_aceptados: string | null
           nombre: string
           nombre_negocio: string | null
@@ -1862,6 +1904,7 @@ export type Database = {
           onboarding_camino: string | null
           onboarding_paso: string | null
           onboarding_revision: number
+          pinterest_usuario: string | null
           reviews_count: number | null
           reviews_count_as_buyer: number | null
           reviews_count_as_seller: number | null
@@ -1870,6 +1913,9 @@ export type Database = {
           seller_visibility_confirmed_at: string | null
           seller_visibility_version: string | null
           telefono: string | null
+          telegram_usuario: string | null
+          threads_usuario: string | null
+          tiktok_usuario: string | null
           total_sales: number | null
           trust_level: Database["public"]["Enums"]["trust_level"] | null
           trust_points: number | null
@@ -1881,6 +1927,8 @@ export type Database = {
           username: string
           verified_at: string | null
           whatsapp_numero: string | null
+          x_usuario: string | null
+          youtube_ruta: string | null
         }
         Insert: {
           alta_vendedor_paso?: string | null
@@ -1894,6 +1942,8 @@ export type Database = {
           display_name?: string | null
           email: string
           es_vendedor?: boolean | null
+          facebook_messenger?: boolean
+          facebook_ruta?: string | null
           fcm_token?: string | null
           foto?: string | null
           google_maps_url?: string | null
@@ -1905,6 +1955,7 @@ export type Database = {
           is_hidden?: boolean
           is_verified?: boolean | null
           last_seen_at?: string | null
+          linkedin_ruta?: string | null
           metodos_pago_aceptados?: string | null
           nombre?: string
           nombre_negocio?: string | null
@@ -1912,6 +1963,7 @@ export type Database = {
           onboarding_camino?: string | null
           onboarding_paso?: string | null
           onboarding_revision?: number
+          pinterest_usuario?: string | null
           reviews_count?: number | null
           reviews_count_as_buyer?: number | null
           reviews_count_as_seller?: number | null
@@ -1920,6 +1972,9 @@ export type Database = {
           seller_visibility_confirmed_at?: string | null
           seller_visibility_version?: string | null
           telefono?: string | null
+          telegram_usuario?: string | null
+          threads_usuario?: string | null
+          tiktok_usuario?: string | null
           total_sales?: number | null
           trust_level?: Database["public"]["Enums"]["trust_level"] | null
           trust_points?: number | null
@@ -1931,6 +1986,8 @@ export type Database = {
           username: string
           verified_at?: string | null
           whatsapp_numero?: string | null
+          x_usuario?: string | null
+          youtube_ruta?: string | null
         }
         Update: {
           alta_vendedor_paso?: string | null
@@ -1944,6 +2001,8 @@ export type Database = {
           display_name?: string | null
           email?: string
           es_vendedor?: boolean | null
+          facebook_messenger?: boolean
+          facebook_ruta?: string | null
           fcm_token?: string | null
           foto?: string | null
           google_maps_url?: string | null
@@ -1955,6 +2014,7 @@ export type Database = {
           is_hidden?: boolean
           is_verified?: boolean | null
           last_seen_at?: string | null
+          linkedin_ruta?: string | null
           metodos_pago_aceptados?: string | null
           nombre?: string
           nombre_negocio?: string | null
@@ -1962,6 +2022,7 @@ export type Database = {
           onboarding_camino?: string | null
           onboarding_paso?: string | null
           onboarding_revision?: number
+          pinterest_usuario?: string | null
           reviews_count?: number | null
           reviews_count_as_buyer?: number | null
           reviews_count_as_seller?: number | null
@@ -1970,6 +2031,9 @@ export type Database = {
           seller_visibility_confirmed_at?: string | null
           seller_visibility_version?: string | null
           telefono?: string | null
+          telegram_usuario?: string | null
+          threads_usuario?: string | null
+          tiktok_usuario?: string | null
           total_sales?: number | null
           trust_level?: Database["public"]["Enums"]["trust_level"] | null
           trust_points?: number | null
@@ -1981,6 +2045,8 @@ export type Database = {
           username?: string
           verified_at?: string | null
           whatsapp_numero?: string | null
+          x_usuario?: string | null
+          youtube_ruta?: string | null
         }
         Relationships: []
       }
@@ -3217,6 +3283,8 @@ export type Database = {
           display_name: string | null
           email: string
           es_vendedor: boolean | null
+          facebook_messenger: boolean
+          facebook_ruta: string | null
           fcm_token: string | null
           foto: string | null
           google_maps_url: string | null
@@ -3228,6 +3296,7 @@ export type Database = {
           is_hidden: boolean
           is_verified: boolean | null
           last_seen_at: string | null
+          linkedin_ruta: string | null
           metodos_pago_aceptados: string | null
           nombre: string
           nombre_negocio: string | null
@@ -3235,6 +3304,7 @@ export type Database = {
           onboarding_camino: string | null
           onboarding_paso: string | null
           onboarding_revision: number
+          pinterest_usuario: string | null
           reviews_count: number | null
           reviews_count_as_buyer: number | null
           reviews_count_as_seller: number | null
@@ -3243,6 +3313,9 @@ export type Database = {
           seller_visibility_confirmed_at: string | null
           seller_visibility_version: string | null
           telefono: string | null
+          telegram_usuario: string | null
+          threads_usuario: string | null
+          tiktok_usuario: string | null
           total_sales: number | null
           trust_level: Database["public"]["Enums"]["trust_level"] | null
           trust_points: number | null
@@ -3254,6 +3327,8 @@ export type Database = {
           username: string
           verified_at: string | null
           whatsapp_numero: string | null
+          x_usuario: string | null
+          youtube_ruta: string | null
         }
         SetofOptions: {
           from: "*"
@@ -3276,6 +3351,8 @@ export type Database = {
           display_name: string | null
           email: string
           es_vendedor: boolean | null
+          facebook_messenger: boolean
+          facebook_ruta: string | null
           fcm_token: string | null
           foto: string | null
           google_maps_url: string | null
@@ -3287,6 +3364,7 @@ export type Database = {
           is_hidden: boolean
           is_verified: boolean | null
           last_seen_at: string | null
+          linkedin_ruta: string | null
           metodos_pago_aceptados: string | null
           nombre: string
           nombre_negocio: string | null
@@ -3294,6 +3372,7 @@ export type Database = {
           onboarding_camino: string | null
           onboarding_paso: string | null
           onboarding_revision: number
+          pinterest_usuario: string | null
           reviews_count: number | null
           reviews_count_as_buyer: number | null
           reviews_count_as_seller: number | null
@@ -3302,6 +3381,9 @@ export type Database = {
           seller_visibility_confirmed_at: string | null
           seller_visibility_version: string | null
           telefono: string | null
+          telegram_usuario: string | null
+          threads_usuario: string | null
+          tiktok_usuario: string | null
           total_sales: number | null
           trust_level: Database["public"]["Enums"]["trust_level"] | null
           trust_points: number | null
@@ -3313,6 +3395,8 @@ export type Database = {
           username: string
           verified_at: string | null
           whatsapp_numero: string | null
+          x_usuario: string | null
+          youtube_ruta: string | null
         }[]
         SetofOptions: {
           from: "*"
@@ -3386,6 +3470,13 @@ export type Database = {
       }
       claim_product_video_job: { Args: never; Returns: Json }
       cleanup_old_deletion_logs: { Args: never; Returns: number }
+      clics_enlaces_negocio_por_canal: {
+        Args: { p_dias?: number }
+        Returns: {
+          canal: string
+          clics: number
+        }[]
+      }
       comentarios_de_publicacion: {
         Args: {
           cursor_id?: string
@@ -3874,6 +3965,8 @@ export type Database = {
           display_name: string | null
           email: string
           es_vendedor: boolean | null
+          facebook_messenger: boolean
+          facebook_ruta: string | null
           fcm_token: string | null
           foto: string | null
           google_maps_url: string | null
@@ -3885,6 +3978,7 @@ export type Database = {
           is_hidden: boolean
           is_verified: boolean | null
           last_seen_at: string | null
+          linkedin_ruta: string | null
           metodos_pago_aceptados: string | null
           nombre: string
           nombre_negocio: string | null
@@ -3892,6 +3986,7 @@ export type Database = {
           onboarding_camino: string | null
           onboarding_paso: string | null
           onboarding_revision: number
+          pinterest_usuario: string | null
           reviews_count: number | null
           reviews_count_as_buyer: number | null
           reviews_count_as_seller: number | null
@@ -3900,6 +3995,9 @@ export type Database = {
           seller_visibility_confirmed_at: string | null
           seller_visibility_version: string | null
           telefono: string | null
+          telegram_usuario: string | null
+          threads_usuario: string | null
+          tiktok_usuario: string | null
           total_sales: number | null
           trust_level: Database["public"]["Enums"]["trust_level"] | null
           trust_points: number | null
@@ -3911,6 +4009,8 @@ export type Database = {
           username: string
           verified_at: string | null
           whatsapp_numero: string | null
+          x_usuario: string | null
+          youtube_ruta: string | null
         }
         SetofOptions: {
           from: "*"
@@ -3966,6 +4066,7 @@ export type Database = {
         }
         Returns: Json
       }
+      guardar_enlaces_negocio: { Args: { p_enlaces: Json }; Returns: Json }
       guardar_paso_onboarding: {
         Args: {
           p_bio?: string
@@ -4176,6 +4277,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      marcar_visto: { Args: never; Returns: undefined }
       mark_messages_as_read: {
         Args: { p_chat_id: string; p_user_id: string }
         Returns: undefined
@@ -4189,6 +4291,41 @@ export type Database = {
         Returns: boolean
       }
       mark_product_video_uploaded: { Args: { p_job_id: string }; Returns: Json }
+      metricas_resumen_externas: {
+        Args: never
+        Returns: {
+          chats_calificados: number
+          cuentas_externas: number
+          gmv_mxn: number
+          miembros_de_comunidades: number
+          publicaciones_visibles: number
+          solicitudes_abiertas: number
+          usuarios_con_visita_30d: number
+          usuarios_con_visita_7d: number
+          vendedores_con_publicacion: number
+          ventas_entre_independientes: number
+        }[]
+      }
+      metricas_semanales_externas: {
+        Args: { p_semanas?: number }
+        Returns: {
+          chats_calificados: number
+          chats_iniciados: number
+          compradores_activos: number
+          cuentas_acumuladas: number
+          cuentas_nuevas: number
+          gmv_mxn: number
+          publicaciones_nuevas: number
+          resenas: number
+          semana: string
+          solicitudes_nuevas: number
+          usuarios_activos: number
+          usuarios_con_visita: number
+          vendedores_activos: number
+          vendedores_nuevos: number
+          ventas_completadas: number
+        }[]
+      }
       mis_comunidades: {
         Args: never
         Returns: {
