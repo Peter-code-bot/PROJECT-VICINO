@@ -38,11 +38,76 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Antes esto era `curl -sSL ... | tar`. Sin --fail, curl le pasaba a tar
+      # cualquier pagina de error de GitHub, y el job caia en segundos con
+      # "gzip: stdin: not in gzip format" sin haber escaneado un solo commit.
+      # Paso el 8-nov-2026 en los PR #86 y #91, en pleno incidente de GitHub
+      # con timeouts para las peticiones sin autenticar. Ese rojo no dice nada
+      # de secretos, y un rojo que no dice nada es el que se aprende a ignorar.
+      #
+      # Ahora baja con gh y el token del job, asi que no cuenta como anonimo, y
+      # gh falla ante una respuesta HTTP de error en vez de guardarla como si
+      # fuera el tarball. Son cinco intentos con espera creciente y un tope de
+      # dos minutos cada uno. Y ANTES de extraer, el sha256 del tarball se
+      # compara con su linea en el archivo de checksums del mismo release: si
+      # no cuadra, no se ejecuta nada de lo descargado.
+      #
+      # Eso ataja descargas rotas, truncadas o equivocadas, no un release
+      # alterado a proposito: quien pueda cambiar el tarball puede cambiar
+      # tambien el checksums. Para eso habria que fijar el hash aqui.
+      #
+      # Para subir de version, cambia VERSION y comprueba en el release que los
+      # dos archivos se sigan llamando asi: gitleaks ya cambio sus nombres
+      # entre versiones mayores.
       - name: Instalar gitleaks
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           VERSION=8.28.0
-          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" \
-            | tar -xz -C /usr/local/bin gitleaks
+          TARBALL="gitleaks_${VERSION}_linux_x64.tar.gz"
+          CHECKSUMS="gitleaks_${VERSION}_checksums.txt"
+          DIR="$RUNNER_TEMP/gitleaks"
+          INTENTOS=5
+          mkdir -p "$DIR"
+
+          for intento in $(seq "$INTENTOS"); do
+            if timeout 120 gh release download "v${VERSION}" --repo gitleaks/gitleaks \
+                 --pattern "$TARBALL" --pattern "$CHECKSUMS" --dir "$DIR" --clobber; then
+              break
+            fi
+            if [ "$intento" -eq "$INTENTOS" ]; then
+              echo "::error title=gitleaks sin descargar::Fallaron los ${INTENTOS} intentos de bajar gitleaks v${VERSION} (el error de gh esta arriba). Este job NO escaneo nada; si fue la red, relanzalo."
+              exit 1
+            fi
+            echo "Intento ${intento} fallido; se reintenta en $((intento * 15)) s."
+            sleep $((intento * 15))
+          done
+
+          # Si el release cambiara un nombre, gh podria bajar solo el otro
+          # archivo y salir con 0. Mejor decirlo aqui que con un error suelto.
+          for archivo in "$TARBALL" "$CHECKSUMS"; do
+            if [ ! -s "$DIR/$archivo" ]; then
+              echo "::error title=gitleaks incompleto::El release v${VERSION} no trajo $archivo. Revisa si cambiaron los nombres de los archivos."
+              exit 1
+            fi
+          done
+
+          # Una sola linea, exacta, para el tarball. Si falta o se repite, no
+          # hay contra que comparar y se falla.
+          ESPERADO="$(awk -v f="$TARBALL" '$2 == f { print $1 }' "$DIR/$CHECKSUMS")"
+          if ! [[ "$ESPERADO" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error title=Checksum de gitleaks ausente::$CHECKSUMS no trae una linea unica y valida para $TARBALL."
+            exit 1
+          fi
+          OBTENIDO="$(sha256sum "$DIR/$TARBALL" | awk '{ print $1 }')"
+          if [ "$OBTENIDO" != "$ESPERADO" ]; then
+            echo "::error title=gitleaks sin verificar::El sha256 de $TARBALL es $OBTENIDO, pero $CHECKSUMS dice $ESPERADO. No se extrae nada."
+            exit 1
+          fi
+          echo "sha256 verificado: $OBTENIDO  $TARBALL"
+
+          tar -xzf "$DIR/$TARBALL" -C /usr/local/bin gitleaks
           gitleaks version
 
       - name: Determinar el rango a escanear
@@ -149,6 +214,42 @@ jobs:
       - name: Ubicacion exacta por publicacion
         run: |
           cd apps/web && node --import tsx --test lib/geo/escritura-ubicacion.test.ts lib/geo/ubicacion-publica.test.ts lib/geo/map-coverage.exacta.test.ts app/api/products/location-map.route.test.ts app/api/publications/map/coverage/route.v4.test.ts
+
+      # Enlaces de contacto y redes del negocio (20261108120000 y 20261108230000):
+      # normalizadores de cada red, el chip desplegable, la Server Action del
+      # perfil con su modulo real y el conteo de clics. Hasta el PR de las redes
+      # estos casos solo se corrian a mano.
+      - name: Enlaces y redes del negocio
+        run: |
+          cd apps/web && node --import tsx --test lib/perfil/enlaces-negocio.test.ts lib/perfil/redes-negocio.test.ts lib/perfil/abrir-enlace-externo.test.ts app/actions/enlaces-negocio.test.ts "app/(marketplace)/perfil/actions.enlaces.test.ts"
+
+      # Galeria de la publicacion en el servidor: tope de archivos, URLs del
+      # dueno, decodificacion real de imagenes con sharp y lecturas acotadas.
+      # 0971ea0 subio el tope de 5 a 10 y esta prueba siguio esperando el viejo
+      # sin que nadie lo viera, porque solo se corria a mano.
+      - name: Galeria de fotos y videos del producto
+        run: cd apps/web && node --test scripts/test-product-media-server.cjs
+
+      # Panel de admin (18-nov-2026): la lista de usuarios tenia un tope de 50
+      # sin paginas y un buscador que solo miraba dos campos. Aqui van la
+      # busqueda sin acentos en todos los campos, las paginas y el criterio del
+      # contador de la comunidad (cuentas de prueba fuera de las metricas).
+      - name: Panel de admin, lista de usuarios y contador
+        run: cd apps/web && node --import tsx --test lib/admin/busqueda-usuarios.test.ts lib/admin/cuentas-fuera-de-metricas.test.ts
+
+      # Actividad diaria (20261102120300): el proxy marca un dia por cuenta y
+      # dispositivo, con el corte en hora de Ciudad de Mexico y sin perder a la
+      # segunda cuenta de un mismo telefono. Hasta ahora solo se corria a mano.
+      - name: Actividad diaria del proxy
+        run: cd apps/web && node --import tsx --test lib/actividad/marcar-visto.test.ts
+
+      # Y en la base: las dos funciones viejas que cambiaban roles con solo una
+      # sesion de admin ya no se pueden llamar desde un cliente; el unico
+      # camino es la Server Action que exige la clave del panel, y ese camino
+      # (admin_set_user_role_secure) ya no depende del has_role de produccion,
+      # que sin sesion rechazaba al admin real.
+      - name: Roles solo con la clave del panel
+        run: pnpm exec tsx scripts/test-roles-sin-atajos.ts
 
       # Lint no estaba en ningun job, asi que sus errores no los miraba nadie.
       # Llevaba 27, y el dia que se revisaron ninguno era un bug: doce `any` que
