@@ -237,11 +237,29 @@ jobs:
       - name: Panel de admin, lista de usuarios y contador
         run: cd apps/web && node --import tsx --test lib/admin/busqueda-usuarios.test.ts lib/admin/cuentas-fuera-de-metricas.test.ts
 
+      # Saneo de privacidad de Sentry (PR #87): coordenadas, la busqueda del
+      # panel de admin (/admin/users?q=...), cuerpos, cookies y credenciales
+      # fuera de errores, transacciones, migas y Session Replay, en la web, el
+      # servidor, edge y la app nativa. Usan los SDK reales con transporte
+      # falso y DSN .invalid: nada sale a la red. Hasta ahora solo se corrian a
+      # mano. Van por patron para que un archivo nuevo de saneo no se quede
+      # fuera, y de uno en uno: cada archivo inicia el SDK de su proceso.
+      - name: Saneo de privacidad de Sentry
+        run: cd apps/web && node --import tsx --test --test-concurrency=1 "lib/observability/*.test.ts"
+
       # Actividad diaria (20261102120300): el proxy marca un dia por cuenta y
       # dispositivo, con el corte en hora de Ciudad de Mexico y sin perder a la
       # segunda cuenta de un mismo telefono. Hasta ahora solo se corria a mano.
       - name: Actividad diaria del proxy
         run: cd apps/web && node --import tsx --test lib/actividad/marcar-visto.test.ts
+
+      # Liquid Glass web (glisse 0.5.0, spec de Javier del 22-nov-2026): la
+      # barra inferior y el header siguen dando a la app iOS (CromoNativo.swift)
+      # el marcado que lee para dibujar los suyos; el Switch y el control
+      # segmentado se anuncian bien; y la cuenta del tope de 3 capas de vidrio.
+      # sin-server-only resuelve "server-only" a un modulo vacio (node 22.15+).
+      - name: Vidrio de glisse y contrato con la app iOS
+        run: cd apps/web && node --import tsx --import ./lib/vidrio/pruebas/sin-server-only.mjs --test components/vidrio/vidrio.test.tsx
 
       # Y en la base: las dos funciones viejas que cambiaban roles con solo una
       # sesion de admin ya no se pueden llamar desde un cliente; el unico

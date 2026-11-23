@@ -1,0 +1,241 @@
+/**
+ * URLs para Sentry sin coordenadas, sin la busqueda del panel de admin y sin
+ * la query de las APIs que la usan para filtros o firmas. Funciones puras: no
+ * leen el entorno ni tocan la red, y devuelven el MISMO texto si no habia nada
+ * que quitar.
+ *
+ * Que se quita y por que:
+ *
+ * - Los parametros de ubicacion (lat, lng, radio, center, vicino_location,
+ *   bounds...; ver esClaveDeUbicacion) de la query y del fragmento de
+ *   cualquier URL. El fragmento importa: la cache de sesion pide
+ *   `/api/session/home?#vicino_location=<lat>,<lng>;vicino_radius=<m>`.
+ * - La query y el fragmento ENTEROS de toda ruta /admin o /admin/... (y de
+ *   sus APIs, /api/admin/...): el buscador del panel
+ *   (/admin/users?q=<nombre, correo o codigo>) es lo que un administrador
+ *   escribe sobre otra persona, y cualquier otro parametro del panel apunta a
+ *   una cuenta concreta. Se reconoce codificada (/%61dmin),
+ *   en mayusculas, con barras invertidas, con // o con segmentos de punto, y
+ *   con el metodo delante ("GET /admin/users?q=...", el nombre de una
+ *   transaccion o la descripcion de un span).
+ * - La query y el fragmento enteros de las APIs de Supabase (PostgREST,
+ *   Storage, Functions, Auth, Realtime), por host (*.supabase.co) y por ruta
+ *   (/rest/v1/...): ahi viajan los filtros con coordenadas
+ *   (?ubicacion_lat=gte.19.0), los argumentos de una RPC por GET, el token de
+ *   una URL firmada de Storage y la apikey del websocket. Y las de
+ *   *.apple-mapkit.com (el snapshot lleva center y la firma).
+ * - Lo mismo DENTRO del valor de un parametro que sea otra URL: el middleware
+ *   manda a /login?next=<ruta con su query codificada>, asi que una sesion de
+ *   admin que caduca en /admin/users?q=... deja la busqueda en el next.
+ */
+
+import { esClaveDeUbicacion } from "./saneo-coordenadas";
+
+/**
+ * Hosts que llevan coordenadas, firmas o filtros en la query: se mandan sin
+ * query ni fragmento. MapKit JS pide mosaicos y datos a *.apple-mapkit.com y a
+ * *.apple.com (por eso estan en img-src y connect-src de la CSP), con las
+ * coordenadas del mosaico (x, y, z) de la zona que se mira.
+ */
+const HOST_SIN_QUERY = /(?:^|\.)(?:apple-mapkit\.com|apple\.com|supabase\.co|supabase\.in)$/;
+/** Las APIs de Supabase por su ruta, valga el host que valga (local, dominio propio). */
+const RUTA_DE_SUPABASE = /^\/(?:rest|storage|functions|auth|realtime|graphql)\/v1(?:\/|$)/;
+/** El panel y sus rutas de API, sobre la ruta ya normalizada. */
+const RUTA_DE_ADMIN = /^\/(?:api\/)?admin(?:\/|$)/;
+/**
+ * "GET /ruta": nombre de transaccion o descripcion de span. Y "fetch GET <url>",
+ * el nombre que Next 16 da al span de cada fetch del servidor
+ * (server/lib/patch-fetch.js), con la URL completa: asi viajan las consultas a
+ * PostgREST de los Server Components.
+ */
+const METODO_HTTP = /^((?:fetch\s+)?(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|CONNECT|TRACE)\s+)([\s\S]*)$/;
+const ESQUEMA_Y_AUTORIDAD = /^[a-z][a-z\d+.-]*:\/\/[^/?#]*/i;
+/** Lo que parece una URL o una ruta: el valor de un parametro como next=, o un atributo href. */
+const PARECE_URL = /^(?:(?:fetch\s+)?(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)\s+)?(?:[a-z][a-z\d+.-]*:\/\/|\/)/i;
+/** El grupo de captura hace que split() conserve los separadores originales. */
+const SEPARADORES_DE_QUERY = /([&;])/;
+/**
+ * URLs anidadas en parametros que se desanidan. Pasado este nivel, la URL se
+ * manda sin query: mas vale perder un parametro que dejar uno sin revisar.
+ */
+const PROFUNDIDAD_MAXIMA = 4;
+
+function decodificarSeguro(texto: string): string {
+  try {
+    return decodeURIComponent(texto);
+  } catch {
+    // Un `%` suelto no es motivo para dejar pasar lo demas: se decodifica lo que se pueda.
+    return texto.replace(/%[\da-f]{2}/gi, (secuencia) => {
+      try {
+        return decodeURIComponent(secuencia);
+      } catch {
+        return secuencia;
+      }
+    });
+  }
+}
+
+function claveDelPar(par: string): string {
+  const igual = par.indexOf("=");
+  return decodificarSeguro((igual === -1 ? par : par.slice(0, igual)).replace(/\+/g, " "));
+}
+
+function hostDe(url: string): string | undefined {
+  const autoridad = /^(?:[a-z][a-z\d+.-]*:)?\/\/([^/?#]*)/i.exec(url.trim().replace(/\\/g, "/"))?.[1];
+  if (autoridad === undefined) return undefined;
+  return autoridad
+    .replace(/^.*@/, "")
+    .replace(/:\d*$/, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
+}
+
+/** Host de Apple MapKit o de Supabase; acepta el `server.address` de un span (host o host:puerto). */
+export function esHostSinQuery(host: string | undefined): boolean {
+  if (host === undefined) return false;
+  return HOST_SIN_QUERY.test(host.toLowerCase().replace(/:\d*$/, "").replace(/\.$/, ""));
+}
+
+/**
+ * La ruta como la ve el router: decodificada (hasta dos veces), en minusculas,
+ * con \ como /, sin // repetidas, sin segmentos . y .. y sin barra final.
+ */
+function normalizarRuta(ruta: string): string {
+  let decodificada = ruta;
+  for (let vuelta = 0; vuelta < 2; vuelta++) {
+    const siguiente = decodificarSeguro(decodificada);
+    if (siguiente === decodificada) break;
+    decodificada = siguiente;
+  }
+  const segmentos: string[] = [];
+  for (const segmento of decodificada.replace(/\\/g, "/").toLowerCase().split("/")) {
+    if (segmento === "" || segmento === ".") continue;
+    if (segmento === "..") segmentos.pop();
+    else segmentos.push(segmento);
+  }
+  return `/${segmentos.join("/")}`;
+}
+
+/**
+ * Las rutas que puede significar `base` (lo de antes de ? y #). Una URL que
+ * empieza con // es ambigua: para el navegador es otro host, pero un nombre de
+ * transaccion o una ruta mal formada dicen lo mismo con una barra de mas. Se
+ * revisan las dos lecturas: quitar la query de mas no cuesta nada.
+ */
+function rutasDe(base: string): string[] {
+  const sinMetodo = METODO_HTTP.exec(base)?.[2] ?? base;
+  const conBarras = sinMetodo.trim().replace(/\\/g, "/");
+  if (ESQUEMA_Y_AUTORIDAD.test(conBarras)) return [conBarras.replace(ESQUEMA_Y_AUTORIDAD, "")];
+  if (conBarras.startsWith("//")) return [conBarras.replace(/^\/\/[^/?#]*/, ""), conBarras];
+  return [conBarras];
+}
+
+/** /admin, /admin/... y las rutas de API del panel (/api/admin/...). */
+function esRutaDeAdmin(ruta: string): boolean {
+  return RUTA_DE_ADMIN.test(normalizarRuta(ruta));
+}
+
+function antesDeQuery(url: string): string {
+  return url.split(/[?#]/, 1)[0] ?? "";
+}
+
+/** Ruta /admin o /admin/..., con o sin host, metodo, query o variantes codificadas. */
+export function esUrlDeAdmin(url: string): boolean {
+  return rutasDe(antesDeQuery(url)).some(esRutaDeAdmin);
+}
+
+/** La URL va sin query ni fragmento: panel de admin, APIs de Supabase o Apple MapKit. */
+export function exigeSinQuery(url: string): boolean {
+  const base = antesDeQuery(url);
+  if (base.trim() === "") return false;
+  if (esHostSinQuery(hostDe(METODO_HTTP.exec(base)?.[2] ?? base))) return true;
+  return rutasDe(base).some((ruta) => esRutaDeAdmin(ruta) || RUTA_DE_SUPABASE.test(normalizarRuta(ruta)));
+}
+
+/** Ruta o URL, con o sin metodo delante: candidata a llevar otra URL anidada. */
+export function pareceUrl(texto: string): boolean {
+  return PARECE_URL.test(texto);
+}
+
+/** El valor de un parametro si es otra URL (codificada una o dos veces, %2F o %252F). */
+function urlDelValor(valor: string): string | undefined {
+  const una = decodificarSeguro(valor);
+  if (pareceUrl(una)) return una;
+  const dos = decodificarSeguro(una);
+  return dos !== una && pareceUrl(dos) ? dos : undefined;
+}
+
+function sanearValorDelPar(valor: string, profundidad: number): string {
+  const decodificado = urlDelValor(valor);
+  if (decodificado === undefined) return valor;
+  const limpio = sanearConMetodo(decodificado, false, profundidad + 1);
+  return limpio === decodificado ? valor : encodeURIComponent(limpio);
+}
+
+/** Un par clave=valor: undefined si es de ubicacion; si su valor es otra URL, saneada. */
+function sanearPar(par: string, profundidad: number): string | undefined {
+  if (esClaveDeUbicacion(claveDelPar(par))) return undefined;
+  const igual = par.indexOf("=");
+  if (igual === -1) return par;
+  const valor = par.slice(igual + 1);
+  const limpio = sanearValorDelPar(valor, profundidad);
+  return limpio === valor ? par : `${par.slice(0, igual + 1)}${limpio}`;
+}
+
+function filtrarPares(texto: string, profundidad: number): string {
+  const partes = texto.split(SEPARADORES_DE_QUERY);
+  const conservados: string[] = [];
+  let cambio = false;
+  for (let i = 0; i < partes.length; i += 2) {
+    const par = partes[i] ?? "";
+    const limpio = sanearPar(par, profundidad);
+    if (limpio !== par) cambio = true;
+    if (limpio === undefined) continue;
+    if (conservados.length > 0) conservados.push(partes[i - 1] ?? "&");
+    conservados.push(limpio);
+  }
+  return cambio ? conservados.join("") : texto;
+}
+
+function sanearUrlCon(url: string, sinQuery: boolean, profundidad: number): string {
+  if (/^data:/i.test(url)) return url;
+  const inicioFragmento = url.indexOf("#");
+  const sinFragmento = inicioFragmento === -1 ? url : url.slice(0, inicioFragmento);
+  const inicioQuery = sinFragmento.indexOf("?");
+  if (inicioQuery === -1 && inicioFragmento === -1) return url;
+  const base = inicioQuery === -1 ? sinFragmento : sinFragmento.slice(0, inicioQuery);
+  if (sinQuery || profundidad >= PROFUNDIDAD_MAXIMA || exigeSinQuery(base)) return base;
+  const query = inicioQuery === -1 ? undefined : sinFragmento.slice(inicioQuery + 1);
+  const fragmento = inicioFragmento === -1 ? undefined : url.slice(inicioFragmento + 1);
+  const queryLimpia = query === undefined ? undefined : filtrarPares(query, profundidad);
+  const fragmentoLimpio = fragmento === undefined ? undefined : filtrarPares(fragmento, profundidad);
+  if (queryLimpia === query && fragmentoLimpio === fragmento) return url;
+  return `${base}${queryLimpia ? `?${queryLimpia}` : ""}${fragmentoLimpio ? `#${fragmentoLimpio}` : ""}`;
+}
+
+function sanearConMetodo(texto: string, sinQuery: boolean, profundidad: number): string {
+  const conMetodo = METODO_HTTP.exec(texto);
+  if (!conMetodo) return sanearUrlCon(texto, sinQuery, profundidad);
+  const resto = conMetodo[2] ?? "";
+  const limpio = sanearUrlCon(resto, sinQuery, profundidad);
+  return limpio === resto ? texto : `${conMetodo[1] ?? ""}${limpio}`;
+}
+
+/** URL absoluta o relativa (o "METODO url") sin lo que no debe llegar a Sentry. */
+export function sanearUrl(url: string): string {
+  return sanearConMetodo(url, false, 0);
+}
+
+/** La URL (o "METODO url") sin query ni fragmento. */
+export function quitarQuery(url: string): string {
+  return sanearConMetodo(url, true, 0);
+}
+
+/** Query o fragmento sueltos, como `http.query`; devuelve "" si no queda nada. */
+export function sanearParametros(texto: string): string {
+  const prefijo = texto.startsWith("?") || texto.startsWith("#") ? texto.slice(0, 1) : "";
+  const cuerpo = texto.slice(prefijo.length);
+  const filtrado = filtrarPares(cuerpo, 0);
+  if (filtrado === cuerpo) return texto;
+  return filtrado === "" ? "" : `${prefijo}${filtrado}`;
+}

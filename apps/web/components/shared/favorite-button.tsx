@@ -9,7 +9,12 @@ interface FavoriteButtonProps {
   productId: string;
   initialFavorite: boolean;
   size?: "sm" | "md" | "lg";
-  variant?: "overlay" | "standalone";
+  /**
+   * "vidrio": dentro de la capsula de vidrio de la ficha (gallery-top-bar):
+   * sin fondo propio, 44 px, corazon en la tinta del vidrio y rojo relleno
+   * cuando esta guardado, como el nativo de iOS.
+   */
+  variant?: "overlay" | "standalone" | "vidrio";
   className?: string;
   showLabel?: boolean;
 }
@@ -23,6 +28,7 @@ export function FavoriteButton({
   showLabel = false,
 }: FavoriteButtonProps) {
   const { isFavorite, isPending, toggle } = useFavorite(productId, initialFavorite);
+  const esVidrio = variant === "vidrio";
 
   const sizeClasses = {
     sm: "w-8 h-8",
@@ -52,27 +58,33 @@ export function FavoriteButton({
       disabled={isPending}
       aria-label={isFavorite ? "Quitar de favoritos" : "Agregar a favoritos"}
       className={cn(
-        "rounded-full flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 disabled:opacity-50",
+        "rounded-full flex items-center justify-center transition-all duration-200 active:scale-95 disabled:opacity-50",
+        !esVidrio && "hover:scale-110",
         variant === "standalone"
           ? "hover:bg-[color:var(--brand-tint)]"
-          : isFavorite
-            ? "bg-[color:var(--danger)] text-white shadow-[0_4px_12px_rgba(255,59,48,0.35)]"
-            : "bg-black/40 backdrop-blur-md hover:bg-black/55 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.15)]",
-        showLabel ? "h-10 px-3 gap-1.5 text-[13px] font-medium" : sizeClasses[size],
+          : esVidrio
+            ? "text-[color:var(--vidrio-tinta)] active:bg-[color:var(--lg-selection)]"
+            : isFavorite
+              ? "bg-[color:var(--danger)] text-white shadow-[0_4px_12px_rgba(255,59,48,0.35)]"
+              : "bg-black/40 backdrop-blur-md hover:bg-black/55 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.15)]",
+        showLabel ? "h-10 px-3 gap-1.5 text-[13px] font-medium" : esVidrio ? "h-11 w-11" : sizeClasses[size],
         className
       )}
     >
       <Heart
         className={cn(
-          iconSize[size],
+          esVidrio ? "h-5 w-5" : iconSize[size],
           variant === "standalone"
             ? isFavorite
               ? "fill-current text-[color:var(--danger)]"
               : "text-[color:var(--fg)]"
-            : isFavorite
-              ? "fill-current"
-              : "text-white"
+            : esVidrio
+              ? isFavorite && "fill-current text-[color:var(--danger)]"
+              : isFavorite
+                ? "fill-current"
+                : "text-white"
         )}
+        strokeWidth={esVidrio ? 2.2 : undefined}
       />
       {showLabel && <span>{isFavorite ? "Guardado" : "Guardar"}</span>}
     </button>

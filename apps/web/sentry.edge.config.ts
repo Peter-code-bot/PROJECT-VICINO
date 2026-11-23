@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { sanearBreadcrumb, sanearEvento } from "./lib/observability/saneo-ubicacion";
 
 Sentry.init({
   dsn: process.env.SENTRY_DSN ?? process.env.NEXT_PUBLIC_SENTRY_DSN,
@@ -15,4 +16,13 @@ Sentry.init({
   // el comportamiento de la app, solo cuanto se mide. Bajar a ~0.2 cuando
   // haya volumen real: el plan gratis da 5M spans/mes.
   tracesSampleRate: 1.0,
+  // Los mismos ganchos que el servidor (sentry.server.config.ts): una ruta que
+  // corra en el runtime edge recibe la misma URL con query (coordenadas, la
+  // busqueda de /admin/users?q=...), las cabeceras x-vercel-ip-* y las
+  // cookies. Hoy ninguna ruta declara runtime "edge" y el proxy de Next 16
+  // corre en Node, pero si una lo hiciera mandaria todo eso tal cual.
+  // saneo-ubicacion.ts no usa nada de Node, asi que funciona en los dos.
+  beforeBreadcrumb: sanearBreadcrumb,
+  beforeSend: sanearEvento,
+  beforeSendTransaction: sanearEvento,
 });
