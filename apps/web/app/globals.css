@@ -471,8 +471,11 @@ h1, h2, h3, h4, h5, h6 {
    1. glisse pone su CSS SIN capa. Una utilidad de Tailwind vive en
       @layer utilities y PIERDE contra el en cuanto tocan la misma propiedad
       (alto, padding, display, fondo). Lo que ajusta un componente de glisse
-      va aqui, sin capa y con dos clases de peso; en el className de React
-      solo van utilidades que glisse no toca (margen, posicion, flex).
+      va aqui, sin capa; en el className de React solo van utilidades que
+      glisse no toca (margen, posicion, flex). Y cada selector lleva :root
+      delante: en produccion Next emite la hoja de glisse DESPUES de esta, y
+      en un empate de especificidad ganaba glisse (la capsula del header
+      salia de 60 px y los botones de 44 px, de 40 de ancho).
    2. Maximo 3 capas con backdrop-filter visibles por pantalla. El vidrio
       que va sobre el fondo liso de la pagina (cabecera, sub-tabs, cabecera
       del chat) lleva .vidrio-plano: conserva el material (relleno, canto,
@@ -490,27 +493,27 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Vidrio sobre fondo liso: el material sin el desenfoque. La lente de una
    barra no entra: solo desenfoca mientras se sostiene. */
-.vidrio-plano.lg-glass,
-.vidrio-plano .lg-glass:not(.lg-tab-lens) {
+:root .vidrio-plano.lg-glass,
+:root .vidrio-plano .lg-glass:not(.lg-tab-lens) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
 /* Barra inferior (components/layout/bottom-nav.tsx): pestañas de 72 px como
    en iOS, que se estrechan en telefonos de menos de 375 px de ancho. */
-.lg-tab-bar.barra-vidrio {
+:root .lg-tab-bar.barra-vidrio {
   --lg-tab-width: min(72px, calc((100vw - 32px) / var(--lg-tabs, 5)));
   --lg-tab-height: 54px;
   --lg-tab-selected: var(--vidrio-tinta);
 }
-.lg-tab-bar.barra-vidrio .lg-tab { color: var(--lg-muted); }
-.lg-tab-bar.barra-vidrio .lg-tab-icon > svg { width: 24px; height: 24px; }
-.lg-tab-bar.barra-vidrio .lg-tab-tint .lg-tab-copy { font-weight: 600; }
+:root .lg-tab-bar.barra-vidrio .lg-tab { color: var(--lg-muted); }
+:root .lg-tab-bar.barra-vidrio .lg-tab-icon > svg { width: 24px; height: 24px; }
+:root .lg-tab-bar.barra-vidrio .lg-tab-tint .lg-tab-copy { font-weight: 600; }
 
 /* Cabecera (components/layout/header.tsx): una capsula de 44 px con 46 px
    por boton, las medidas de la capsula nativa de iOS. Sin texto: cada
    accion se nombra con su aria-label. */
-.lg-tab-bar.cabecera-vidrio {
+:root .lg-tab-bar.cabecera-vidrio {
   --lg-tab-width: 46px;
   --lg-tab-height: 36px;
   --lg-tab-inset: 4px;
@@ -518,25 +521,24 @@ h1, h2, h3, h4, h5, h6 {
   --lg-lens-grow-y: 10px;
   --lg-tab-selected: var(--vidrio-tinta);
 }
-.lg-tab-bar.cabecera-vidrio .lg-tab { color: var(--vidrio-tinta); }
-.lg-tab-bar.cabecera-vidrio .lg-tab-label { display: none; }
-.lg-tab-bar.cabecera-vidrio .lg-tab-icon > svg { width: 21px; height: 21px; }
+:root .lg-tab-bar.cabecera-vidrio .lg-tab { color: var(--vidrio-tinta); }
+:root .lg-tab-bar.cabecera-vidrio .lg-tab-label { display: none; }
+:root .lg-tab-bar.cabecera-vidrio .lg-tab-icon > svg { width: 21px; height: 21px; }
 
 /* Botones redondos de 44 px (el minimo tactil de Apple). */
-.lg-button.boton-vidrio-44 {
+:root .lg-button.boton-vidrio-44 {
   width: 44px;
   height: 44px;
   padding: 0;
   border-radius: 22px;
 }
-.lg-button.boton-vidrio-44 > svg { width: 22px; height: 22px; }
+:root .lg-button.boton-vidrio-44 > svg { width: 22px; height: 22px; }
 
 /* El regreso de la ficha conserva la clase regresar-flotante: es como lo
    busca la app iOS ([data-cromo-galeria] button.regresar-flotante, en
    CromoNativo.swift). El material es el de glisse, asi que aqui se deshace
    el de .regresar-flotante, que pesa una clase menos. */
-.lg-glass.regresar-flotante,
-.dark .lg-glass.regresar-flotante {
+:root .lg-glass.regresar-flotante {
   background-color: var(--lg-glass);
   background-image: var(--lg-rim, none);
   background-size: 100% 100%;
@@ -545,15 +547,14 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: inset 0 0 0 0.5px var(--lg-edge), 0 1px 3px var(--lg-drop);
   color: var(--lg-foreground);
 }
-.lg-glass.regresar-flotante:is(:active, [data-pressed]),
-.dark .lg-glass.regresar-flotante:is(:active, [data-pressed]) {
+:root .lg-glass.regresar-flotante:is(:active, [data-pressed]) {
   background-color: var(--lg-glass-active);
 }
 
 /* Ficha: la capsula [favorito | mas opciones]. El disparador del menu de
    glisse es un boton de vidrio; dentro de la capsula no lleva vidrio propio,
    o serian dos capas una encima de otra. */
-.capsula-vidrio .lg-menu > .lg-button {
+:root .capsula-vidrio .lg-menu > .lg-button {
   width: 44px;
   height: 44px;
   padding: 0;
@@ -564,11 +565,11 @@ h1, h2, h3, h4, h5, h6 {
   backdrop-filter: none;
   box-shadow: none;
 }
-.capsula-vidrio .lg-menu > .lg-button:is(:active, [data-pressed]) {
+:root .capsula-vidrio .lg-menu > .lg-button:is(:active, [data-pressed]) {
   background-color: var(--lg-selection);
 }
-.capsula-vidrio .lg-menu > .lg-button > svg { width: 20px; height: 20px; }
-.capsula-vidrio .lg-menu-card { width: 224px; }
+:root .capsula-vidrio .lg-menu > .lg-button > svg { width: 20px; height: 20px; }
+:root .capsula-vidrio .lg-menu-card { width: 224px; }
 
 /* En la app iOS, CromoNativo.swift oculta la fila de la galeria
    ([data-cromo-fila]) y dibuja la suya. Dos ajustes para su puente:
@@ -581,37 +582,37 @@ h1, h2, h3, h4, h5, h6 {
 [data-cromo-fila] .lg-menu-card { visibility: visible; }
 
 /* Chip de zona sobre el mapa del Home (components/home/zone-card.tsx). */
-.lg-button.chip-zona-vidrio {
+:root .lg-button.chip-zona-vidrio {
   height: 44px;
   gap: 6px;
   padding: 0 12px;
   font-size: 13px;
   font-weight: 600;
 }
-.lg-button.chip-zona-vidrio > svg { width: 14px; height: 14px; }
+:root .lg-button.chip-zona-vidrio > svg { width: 14px; height: 14px; }
 
 /* Sub-tabs de comunidades (components/comunidades/sub-tabs.tsx): tres
    segmentos que reparten el ancho. Las unidades cqw miden el propio control
    para que la lente de glisse caiga exacta en cada tercio. */
-.lg-segmented.segmentos-vidrio {
+:root .lg-segmented.segmentos-vidrio {
   container-type: inline-size;
   width: calc(100% - 2rem);
   margin: 0 1rem;
   --lg-tab-width: calc(100cqw / var(--lg-tabs, 3));
   --lg-tab-height: 36px;
 }
-.lg-segmented.segmentos-vidrio.segmentos-grandes { --lg-tab-height: 48px; }
-.lg-segmented.segmentos-vidrio :is(.lg-tab, .lg-tab-copy) {
+:root .lg-segmented.segmentos-vidrio.segmentos-grandes { --lg-tab-height: 48px; }
+:root .lg-segmented.segmentos-vidrio :is(.lg-tab, .lg-tab-copy) {
   font-size: 13px;
   white-space: nowrap;
 }
 @supports not (width: 1cqw) {
-  .lg-segmented.segmentos-vidrio { --lg-tab-width: 104px; width: auto; }
+  :root .lg-segmented.segmentos-vidrio { --lg-tab-width: 104px; width: auto; }
 }
 
 /* FAB de solicitudes y comunidades: el mismo sitio y los mismos 56 px que
    tenian. Con la cuota de fundar agotada se alarga para el reloj. */
-.lg-button.boton-flotante-vidrio {
+:root .lg-button.boton-flotante-vidrio {
   position: fixed;
   right: 1.25rem;
   bottom: calc(env(safe-area-inset-bottom) + 5.5rem);
@@ -622,17 +623,17 @@ h1, h2, h3, h4, h5, h6 {
   padding: 0;
   border-radius: 28px;
 }
-.lg-button.boton-flotante-vidrio > svg { width: 24px; height: 24px; }
-.lg-button.boton-flotante-vidrio[data-extendido] {
+:root .lg-button.boton-flotante-vidrio > svg { width: 24px; height: 24px; }
+:root .lg-button.boton-flotante-vidrio[data-extendido] {
   width: auto;
   padding: 0 16px;
   font-size: 12px;
   font-weight: 600;
 }
-.lg-button.boton-flotante-vidrio[data-extendido] > svg { width: 20px; height: 20px; }
+:root .lg-button.boton-flotante-vidrio[data-extendido] > svg { width: 20px; height: 20px; }
 
 /* Confirmar venta, compacto, en la cabecera del chat. */
-.lg-button.boton-venta-vidrio {
+:root .lg-button.boton-venta-vidrio {
   height: 44px;
   gap: 6px;
   padding: 0 14px;
@@ -640,7 +641,7 @@ h1, h2, h3, h4, h5, h6 {
   font-weight: 600;
   white-space: nowrap;
 }
-.lg-button.boton-venta-vidrio > svg { width: 16px; height: 16px; }
+:root .lg-button.boton-venta-vidrio > svg { width: 16px; height: 16px; }
 
 /* Con «Reducir transparencia» o «Aumentar contraste», el vidrio pasa a
    superficie opaca, como el resto de la app (.vidrio, arriba). glisse no lo
