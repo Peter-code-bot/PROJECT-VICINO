@@ -13,6 +13,7 @@ import { FiltroCategoriasDrawer } from "@/components/shared/filtro-categorias-dr
 import { useRequestPage, type RequestZone } from "@/hooks/use-request-page";
 import { CATEGORIES } from "@vicino/shared";
 import { Plus, Inbox, ArrowLeft } from "lucide-react";
+import { Button } from "glisse";
 
 type Category = { slug: string; nombre: string };
 interface SolicitudesFeedProps { userLat: number | null; userLng: number | null; radiusMeters: number; userId: string | null }
@@ -151,7 +152,8 @@ export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId }: Soli
         : collection ? <RequestCollection key={`${zoneKey}:${collection.category?.slug ?? "all"}`} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} category={collection.category} onBack={closeCollection} fresh={freshCollection} />
         : <RequestOverview key={zoneKey} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} onViewMore={openCollection} />}
     </div>
-    {userId && <button type="button" onClick={() => setDrawerOpen(true)} className="fixed bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-foreground text-background shadow-lg shadow-foreground/20 transition-transform hover:scale-105 active:scale-95" aria-label="Crear solicitud"><Plus className="h-6 w-6" strokeWidth={2.5} /></button>}
+    {/* FAB de vidrio de glisse: 56 px en el mismo sitio de siempre (globals.css, .boton-flotante-vidrio). */}
+    {userId && <Button onClick={() => setDrawerOpen(true)} icon={<Plus aria-hidden="true" strokeWidth={2.5} />} aria-label="Crear solicitud" className="boton-flotante-vidrio" />}
     {drawerOpen && <CreateRequestDrawer onClose={() => setDrawerOpen(false)} onCreated={() => { setDrawerOpen(false); setRevision(revision+1); }} />}
   </div>;
 }

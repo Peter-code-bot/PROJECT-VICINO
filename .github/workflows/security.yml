@@ -244,6 +244,14 @@ jobs:
       - name: Actividad diaria del proxy
         run: cd apps/web && node --import tsx --test lib/actividad/marcar-visto.test.ts
 
+      # Liquid Glass web (glisse 0.5.0, spec de Javier del 22-nov-2026): la
+      # barra inferior y el header siguen dando a la app iOS (CromoNativo.swift)
+      # el marcado que lee para dibujar los suyos; el Switch y el control
+      # segmentado se anuncian bien; y la cuenta del tope de 3 capas de vidrio.
+      # sin-server-only resuelve "server-only" a un modulo vacio (node 22.15+).
+      - name: Vidrio de glisse y contrato con la app iOS
+        run: cd apps/web && node --import tsx --import ./lib/vidrio/pruebas/sin-server-only.mjs --test components/vidrio/vidrio.test.tsx
+
       # Y en la base: las dos funciones viejas que cambiaban roles con solo una
       # sesion de admin ya no se pueden llamar desde un cliente; el unico
       # camino es la Server Action que exige la clave del panel, y ese camino

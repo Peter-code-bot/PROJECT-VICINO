@@ -11,6 +11,12 @@ import { EspejoDeTokens } from "@/components/cuentas/espejo-de-tokens";
 import { OfflineDetector } from "@/components/offline-detector";
 import { RegistroServiceWorker } from "@/components/registro-service-worker";
 import { Toaster } from "sonner";
+// La hoja de glisse va en el HTML del servidor: glisse tambien la inyecta en
+// tiempo de ejecucion, pero eso llega despues de hidratar, y hasta entonces
+// la barra inferior y el header se pintaban sin estilos (sus etiquetas,
+// triplicadas a proposito para la lente, se veian las tres). Va ANTES de
+// globals.css para que los ajustes de VICINO ganen los empates.
+import "glisse/styles.css";
 import "./globals.css";
 
 const inter = Inter({
@@ -120,7 +126,11 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col font-sans antialiased bg-background text-foreground">
         <ThemeProvider
-          attribute="class"
+          // "class" es el tema de la app (Tailwind y CromoNativo.swift leen
+          // .dark en <html>); "data-theme" es el que sigue glisse para pintar
+          // su vidrio claro u oscuro. Sin el, glisse seguia al SISTEMA: con el
+          // telefono en oscuro y VICINO en claro, el vidrio salia oscuro.
+          attribute={["class", "data-theme"]}
           defaultTheme="light"
           enableSystem={true}
           storageKey="vicino-theme"

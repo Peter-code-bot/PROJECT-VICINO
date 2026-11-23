@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ImagePlus, X } from "lucide-react";
+import { Button } from "glisse";
+import { Camera, ImagePlus, X } from "lucide-react";
 import { MAX_ADJUNTOS_POR_MENSAJE } from "@vicino/shared";
 
 /** Tope de entrada, antes de comprimir. Lo que se sube pesa mucho menos. */
@@ -16,29 +17,41 @@ export function PhotoPickerButton({
   onElegir,
   restantes,
   disabled,
+  vidrio = false,
 }: {
   onElegir: (files: File[]) => void;
   restantes: number;
   disabled?: boolean;
+  /** Circulo de vidrio de 44 px, aparte de la capsula (composer «iOS 26 Flotante»). */
+  vidrio?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const agotado = restantes <= 0;
+  const etiqueta = agotado
+    ? `Máximo ${MAX_ADJUNTOS_POR_MENSAJE} fotos por mensaje`
+    : "Adjuntar fotos";
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => inputRef.current?.click()}
-        disabled={disabled || agotado}
-        aria-label={
-          agotado
-            ? `Máximo ${MAX_ADJUNTOS_POR_MENSAJE} fotos por mensaje`
-            : "Adjuntar fotos"
-        }
-        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[color:var(--fg-muted)] transition-colors hover:bg-[color:var(--card-2)] hover:text-[color:var(--fg)] disabled:opacity-40"
-      >
-        <ImagePlus className="h-5 w-5" />
-      </button>
+      {vidrio ? (
+        <Button
+          onClick={() => inputRef.current?.click()}
+          disabled={disabled || agotado}
+          aria-label={etiqueta}
+          icon={<Camera aria-hidden="true" strokeWidth={2.2} />}
+          className="boton-vidrio-44 shrink-0"
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={disabled || agotado}
+          aria-label={etiqueta}
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[color:var(--fg-muted)] transition-colors hover:bg-[color:var(--card-2)] hover:text-[color:var(--fg)] disabled:opacity-40"
+        >
+          <ImagePlus className="h-5 w-5" />
+        </button>
+      )}
       <input
         ref={inputRef}
         type="file"

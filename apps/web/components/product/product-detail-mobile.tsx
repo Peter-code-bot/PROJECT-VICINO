@@ -61,6 +61,18 @@ export function ProductDetailMobile({
       <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 flex flex-col md:top-0">
         <ListingStatusBanner isOwner={isOwner} estatus={product.estatus} />
         <PreviewBanner isOwner={isOwner} />
+        {/* Los controles de la galeria cuelgan de esta franja fija (alto 0):
+            al cargar caen justo sobre la foto y, al hacer scroll, se quedan
+            bajo el header en vez de irse con ella, como en la app iOS. */}
+        <div className="relative h-0">
+          <GalleryTopBar
+            productId={product.id}
+            productTitle={product.titulo}
+            isFavorite={isFavorite}
+            isOwner={effectiveIsOwner}
+            estatus={product.estatus ?? ""}
+          />
+        </div>
       </div>
 
       <div className="relative">
@@ -71,13 +83,6 @@ export function ProductDetailMobile({
           productId={product.id}
         />
         {product.precio_negociable && <NegociablePill />}
-        <GalleryTopBar
-          productId={product.id}
-          productTitle={product.titulo}
-          isFavorite={isFavorite}
-          isOwner={effectiveIsOwner}
-          estatus={product.estatus ?? ""}
-        />
       </div>
 
       <div className="flex flex-col gap-5 px-4 py-5">

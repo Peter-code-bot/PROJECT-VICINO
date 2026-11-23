@@ -1,13 +1,13 @@
 "use client";
 
+import { createContext, useContext, useEffect, useState, type ComponentProps } from "react";
+import { TabBar, type TabBarItem } from "glisse";
 import Link from "@/components/auth/auth-link";
 import { publicProfileName } from "@vicino/shared";
 
-import { Bell, Trophy, Sparkles, Menu } from "lucide-react";
 import { AccountMenuDrawer } from "@/components/profile/account-menu-drawer";
-import { cn } from "@/lib/utils";
-import { useEffect, useState } from "react";
 import { useNotificationUnread } from "@/components/layout/notification-unread-provider";
+import { IconoCampana, IconoDestellos, IconoMenu, IconoTrofeo } from "@/components/vidrio/iconos";
 
 export interface HeaderProps {
   isAdmin?: boolean;
@@ -20,23 +20,64 @@ export interface HeaderProps {
   } | null;
 }
 
+/** El menu de cuenta no es un destino: este href lo distingue de los enlaces. */
+const HREF_MENU = "#menu-de-cuenta";
+
+const ACCIONES: Record<string, { etiqueta: string; Icono: (props: ComponentProps<"svg">) => React.JSX.Element }> = {
+  "/admin": { etiqueta: "Panel de admin", Icono: IconoDestellos },
+  "/rankings": { etiqueta: "Rankings", Icono: IconoTrofeo },
+  "/notificaciones": { etiqueta: "Notificaciones", Icono: IconoCampana },
+  [HREF_MENU]: { etiqueta: "Menú de cuenta", Icono: IconoMenu },
+};
+
+/** Cuanto se queda marcada la accion tocada antes de volver a la capsula limpia. */
+const PULSO_MS = 320;
+
+const EstadoCabecera = createContext<{ avisos: number; abrirMenu: () => void }>({
+  avisos: 0,
+  abrirMenu: () => {},
+});
+
+/**
+ * Cabecera movil. Las acciones (Admin, Rankings, Notificaciones y el menu de
+ * cuenta) van en UNA capsula de vidrio de 44 px (spec Liquid Glass de Javier,
+ * 22-nov-2026): limpia en reposo, y al tocar o arrastrar entre los botones la
+ * lente de glisse se desliza bajo el dedo, como en la barra inferior.
+ *
+ * Contrato con la app iOS (CromoNativo.swift), que oculta estas acciones y
+ * dibuja su capsula nativa en su sitio: `header a[aria-label="Panel de
+ * admin"|"Rankings"|"Notificaciones"]` y `header button[aria-label="Menú de
+ * cuenta"]`, los cuatro con el mismo padre, el aviso de no leidas como
+ * `[aria-label$="sin leer"]` DENTRO del enlace, y `data-cromo-cabecera` en la
+ * capsula para que no quede su vidrio vacio debajo del nativo.
+ */
 export function Header({ isAdmin, user, profile }: HeaderProps) {
   const { count: unreadNotifications } = useNotificationUnread();
-  const [scrolled, setScrolled] = useState(false);
+  const [menuAbierto, setMenuAbierto] = useState(false);
+  // La accion tocada se marca un momento y la capsula vuelve a estar limpia.
+  // Sin esto, glisse dejaba la seleccion puesta en el enlace tocado.
+  const [pulso, setPulso] = useState<string | null>(null);
 
   useEffect(() => {
-    const handleScroll = () => setScrolled(window.scrollY > 10);
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
+    if (pulso === null) return;
+    const reloj = window.setTimeout(() => setPulso(null), PULSO_MS);
+    return () => window.clearTimeout(reloj);
+  }, [pulso]);
+
+  const hrefs = [
+    ...(isAdmin ? ["/admin"] : []),
+    "/rankings",
+    "/notificaciones",
+    ...(user ? [HREF_MENU] : []),
+  ];
+  // Sin texto visible: cada accion se nombra con su aria-label.
+  const acciones: TabBarItem[] = hrefs.flatMap((href) => {
+    const accion = ACCIONES[href];
+    return accion ? [{ value: href, href, label: "", icon: <accion.Icono /> }] : [];
+  });
 
   return (
-    <header
-      className={cn(
-        "sticky top-0 z-40 transition-[background,backdrop-filter] duration-300",
-        "bg-bg/80 backdrop-blur-xl pt-[env(safe-area-inset-top)]"
-      )}
-    >
+    <header className="sticky top-0 z-40 bg-bg pt-[env(safe-area-inset-top)]">
       <div className="flex items-center justify-between h-14 px-4 max-w-7xl mx-auto">
         {/* Logo */}
         <Link
@@ -54,62 +95,80 @@ export function Header({ isAdmin, user, profile }: HeaderProps) {
           </div>
         </Link>
 
-        <div className="flex items-center gap-2">
-          {/* Admin */}
-          {isAdmin && (
-            <Link
-              href="/admin"
-              className="relative inline-flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[#F4F1EB] transition-colors"
-              aria-label="Panel de admin"
-            >
-              <Sparkles className="h-4 w-4 text-[#1A1A2E]" strokeWidth={2.2} />
-            </Link>
-          )}
+        <EstadoCabecera.Provider value={{ avisos: unreadNotifications, abrirMenu: () => setMenuAbierto(true) }}>
+          <TabBar
+            items={acciones}
+            value={pulso}
+            onValueChange={setPulso}
+            link={AccionCabecera}
+            // Sobre el fondo liso del header no hay nada que desenfocar.
+            className="cabecera-vidrio vidrio-plano"
+            data-cromo-cabecera=""
+            role={undefined}
+          />
+        </EstadoCabecera.Provider>
 
-          {/* Rankings */}
-          <Link
-            href="/rankings"
-            className="relative inline-flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[#F4F1EB] transition-colors"
-            aria-label="Rankings"
-          >
-            <Trophy className="h-[17px] w-[17px] text-[#1A1A2E]" strokeWidth={2} />
-          </Link>
-
-          {/* Notifications */}
-          <Link
-            href="/notificaciones"
-            className="relative inline-flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[#F4F1EB] transition-colors"
-            aria-label="Notificaciones"
-          >
-            <Bell className="h-4 w-4 text-[#1A1A2E]" strokeWidth={2} />
-            {unreadNotifications > 0 && (
-              <span
-                className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-danger ring-2 ring-bg"
-                aria-label={`${unreadNotifications} notificaciones sin leer`}
-              />
-            )}
-          </Link>
-
-          {/* Menu Drawer */}
-          {user && (
-            <AccountMenuDrawer
-              userId={user.id}
-              userName={publicProfileName(profile)}
-              userAvatar={profile?.foto}
-              username={profile?.username}
-              userIsVendedor={profile?.es_vendedor ?? false}
-              trigger={
-                <button
-                  aria-label="Menú de cuenta"
-                  className="relative inline-flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[#F4F1EB] text-[#1A1A2E] transition-colors"
-                >
-                  <Menu className="h-5 w-5 text-[#1A1A2E]" strokeWidth={2} />
-                </button>
-              }
-            />
-          )}
-        </div>
+        {user && (
+          <AccountMenuDrawer
+            open={menuAbierto}
+            onOpenChange={setMenuAbierto}
+            userId={user.id}
+            userName={publicProfileName(profile)}
+            userAvatar={profile?.foto}
+            username={profile?.username}
+            userIsVendedor={profile?.es_vendedor ?? false}
+          />
+        )}
       </div>
     </header>
+  );
+}
+
+/**
+ * Cada accion de la capsula. glisse le pasa el href, la clase y su estado; el
+ * menu de cuenta no navega, asi que es un <button> y no un enlace.
+ */
+function AccionCabecera({
+  href,
+  children,
+  ...props
+}: ComponentProps<"a"> & { href: string; "data-selected"?: string }) {
+  const { avisos, abrirMenu } = useContext(EstadoCabecera);
+  const accion = ACCIONES[href];
+  if (!accion) return null;
+
+  if (href === HREF_MENU) {
+    const { className, draggable, "aria-current": ariaCurrent, "data-selected": seleccionada } = props;
+    return (
+      <button
+        type="button"
+        aria-label={accion.etiqueta}
+        aria-haspopup="dialog"
+        className={className}
+        draggable={draggable}
+        aria-current={ariaCurrent}
+        data-selected={seleccionada}
+        onClick={(event) => {
+          // glisse abre con su propio click() al soltar y cancela el click
+          // real que llega despues: ese no cuenta.
+          if (event.defaultPrevented) return;
+          abrirMenu();
+        }}
+      >
+        {children}
+      </button>
+    );
+  }
+
+  return (
+    <Link {...props} href={href} aria-label={accion.etiqueta}>
+      {children}
+      {href === "/notificaciones" && avisos > 0 && (
+        <span
+          className="pointer-events-none absolute right-2.5 top-1.5 h-[7px] w-[7px] rounded-full bg-danger"
+          aria-label={`${avisos} notificaciones sin leer`}
+        />
+      )}
+    </Link>
   );
 }
