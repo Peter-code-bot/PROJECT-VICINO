@@ -57,10 +57,31 @@ Cada `backdrop-filter` obliga a recomponer lo de detrás en cada fotograma.
 Solo desenfoca lo que flota sobre contenido que se mueve (barra inferior, FAB,
 controles de la ficha, chip sobre el mapa, composer del chat y del hilo, Mi
 tienda). El vidrio que va sobre el fondo liso lleva `.vidrio-plano`: mismo
-material sin desenfoque (header, sub-tabs, cabecera del chat). Por lo mismo,
-la barra del header deja su `backdrop-blur` y pasa a fondo sólido.
+material sin desenfoque (sub-tabs, cabecera del chat; el header también, hasta
+la corrección de abajo). Por lo mismo, la barra del header deja su
+`backdrop-blur`.
 `lib/vidrio/capas.ts` cuenta las capas; la revisión visual lo midió en el
 Preview por pantalla.
+
+## Corrección de Pedro del 22-nov: chat y cápsula del header
+
+- Dentro de una conversación (`/chat/[id]`) no hay cabecera global: `Header`
+  devuelve `null` con la misma regla que ya escondía la barra inferior
+  (`esConversacion`). La cabecera de `ChatWindow` ya dejaba el área segura de
+  arriba. En la app iOS el puente no encuentra acciones y esconde su cápsula.
+  La lista de chats (`/chat`) conserva el header.
+- El campo de escribir del chat ya no enseña el anillo verde del
+  `:focus-visible` global (`.campo-sin-anillo`); el resto de los formularios lo
+  conserva. El composer compacto del hilo queda igual hasta que Pedro decida.
+- La cápsula del header «se veía muy blanca»: deja de ser plana y el header
+  pasa a un fondo opaco solo bajo la barra de estado y el logo
+  (`.cabecera-fondo`), así que el contenido pasa por detrás de la cápsula y su
+  vidrio lo desenfoca, como la barra inferior. Relleno: header 36 % de blanco
+  (oscuro: gris 40 %), barra 50 % (52 %), contra el 60 % (62 %) de glisse. Con
+  «Reducir transparencia» o «Aumentar contraste» el header vuelve a ser opaco.
+- Capas: ahora la cápsula del header cuenta. Home = barra + chip de zona +
+  cápsula = 3. En el hilo de una publicación ya hay 3 (barra, fotos y
+  composer), así que ahí la cápsula sigue plana (`esHiloDeComunidad`).
 
 ## Decisiones donde la spec no encajaba con master
 
