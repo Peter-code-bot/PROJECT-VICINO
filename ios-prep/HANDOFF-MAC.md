@@ -409,7 +409,7 @@ cd ../..
 git add . && git commit -m "..." && git push
 ```
 
-`npx cap sync` en Windows falla porque no puede resolver SPM. Usar `npx cap copy ios` que solo copia archivos.
+Para el día a día basta `npx cap copy ios`, que solo copia archivos. `npx cap sync ios` también corre en Windows (comprobado con la CLI 8.4.3 el 22-nov-2026), pero escribe las rutas de los plugins de `ios/App/CapApp-SPM/Package.swift` con `\`, y Swift no compila ese manifiesto (`\.` es un escape inválido). Si hay que regenerarlo desde Windows, por ejemplo al subir `@capacitor/ios` o un plugin, cambia esas `\` por `/` antes de commitear: el resultado es idéntico al de la Mac. Instala con el pnpm del `packageManager` (9.15.0), que nombra igual las carpetas de `node_modules/.pnpm` en los dos sistemas. `Package.resolved` lo escribe Xcode al resolver; desde Windows solo se puede ajustar a mano el pin (versión y commit del tag, `git ls-remote`), y su `originHash` no cambia porque Xcode lo calcula con la ruta de `CapApp-SPM` en la Mac y la URL de firebase-ios-sdk, no con el contenido de `Package.swift`.
 
 ### Release / testing en Mac
 
