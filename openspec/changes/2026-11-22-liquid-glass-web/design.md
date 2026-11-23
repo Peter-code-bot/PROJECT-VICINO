@@ -87,7 +87,37 @@ Preview por pantalla.
   favoritos de las tarjetas de producto (`components/product/product-card.tsx`,
   `backdrop-blur-md`, anteriores a esta spec) también desenfocan, y en la
   primera pantalla del Home suman 2 capas más (había 4; con la cápsula, 5).
-  Decidir aparte si pierden el desenfoque; aquí no se tocan.
+  Decidir aparte si pierden el desenfoque; aquí no se tocan. Decidido el
+  22-nov: lo pierden (#116, sección siguiente).
+
+## Corazones de las tarjetas sin vidrio (22-nov, #116)
+
+- Los corazones de favoritos de `ProductCard` y de `FavoritoInactivoCard`
+  (`/favoritos`) pierden el `backdrop-blur-md`. La spec prohíbe el vidrio en
+  ProductCard y cada corazón contaba como capa (`blur(12px)`). En producción
+  (`dpl_7ZazdcVQ…`, 375 px, invitado) el Home tenía 5 capas arriba, 6 a 520 px
+  y hasta 8 al bajar (6 corazones, la cápsula y la barra).
+- Sin desenfoque, el corazón sin guardar pasa del negro al 40 % al 55 %
+  (hover 70 %). Peor caso, una foto blanca: el corazón blanco queda en 4.76:1
+  (WCAG 1.4.11 pide 3:1). Con el 40 % daba 2.85:1, con desenfoque o sin él,
+  porque desenfocar un blanco liso no lo oscurece. El rojo de guardado es
+  opaco: su desenfoque no se veía.
+- Medido en el Preview del PR (`dpl_BXNem2H3…`) a 375 px como invitado, en
+  claro y oscuro: Home = 3 capas arriba (cápsula, chip de zona y barra) y 2 en
+  el resto del recorrido. Los 47 corazones computan `backdrop-filter: none`, y
+  en toda la página solo esos 3 elementos de glisse lo llevan. Como
+  Playwright no tiene el SSO de Vercel, el HTML y los estáticos del Preview se
+  bajaron con `vercel curl` y se le sirvieron con `page.route`. Capturas
+  antes y después en `capturas/`.
+- `components/vidrio/vidrio.test.tsx` cuida que ninguna de las dos tarjetas
+  lleve clases de vidrio y el contraste del corazón.
+- Quedan fuera, para decidir aparte:
+  - Feed «Siguiendo» (pide sesión, sin medir): cada `StorePost` lleva dos
+    chips con `backdrop-blur-md` y el corazón de `FavoriteButton` (variante
+    `overlay`) también desenfoca, así que cada post visible suma hasta 3 capas
+    a la cápsula y la barra.
+  - La tira de rankings del Home (3 cajas con `backdrop-blur-[10px]`) hoy no
+    se pinta porque `seller_rankings` está vacía; si se llena, suma 3 capas.
 
 ## Decisiones donde la spec no encajaba con master
 
