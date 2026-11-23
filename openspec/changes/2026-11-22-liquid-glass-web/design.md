@@ -80,8 +80,14 @@ Preview por pantalla.
   (oscuro: gris 40 %), barra 50 % (52 %), contra el 60 % (62 %) de glisse. Con
   «Reducir transparencia» o «Aumentar contraste» el header vuelve a ser opaco.
 - Capas: ahora la cápsula del header cuenta. Home = barra + chip de zona +
-  cápsula = 3. En el hilo de una publicación ya hay 3 (barra, fotos y
-  composer), así que ahí la cápsula sigue plana (`esHiloDeComunidad`).
+  cápsula = 3 de vidrio de glisse. En el hilo de una publicación ya hay 3
+  (barra, fotos y composer), así que ahí la cápsula sigue plana
+  (`esHiloDeComunidad`).
+- Ojo, medido en producción a 375 px antes de este cambio: los corazones de
+  favoritos de las tarjetas de producto (`components/product/product-card.tsx`,
+  `backdrop-blur-md`, anteriores a esta spec) también desenfocan, y en la
+  primera pantalla del Home suman 2 capas más (había 4; con la cápsula, 5).
+  Decidir aparte si pierden el desenfoque; aquí no se tocan.
 
 ## Decisiones donde la spec no encajaba con master
 
