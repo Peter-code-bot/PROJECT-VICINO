@@ -505,6 +505,9 @@ h1, h2, h3, h4, h5, h6 {
   --lg-tab-width: min(72px, calc((100vw - 32px) / var(--lg-tabs, 5)));
   --lg-tab-height: 54px;
   --lg-tab-selected: var(--vidrio-tinta);
+  /* Relleno mas ligero que el de glisse (60 % de blanco): se veia como una
+     pieza blanca y no como vidrio (Pedro, 22-nov). Oscuro: mas abajo. */
+  --lg-glass: rgb(255 255 255 / 0.5);
 }
 :root .lg-tab-bar.barra-vidrio .lg-tab { color: var(--lg-muted); }
 :root .lg-tab-bar.barra-vidrio .lg-tab-icon > svg { width: 24px; height: 24px; }
@@ -520,10 +523,38 @@ h1, h2, h3, h4, h5, h6 {
   --lg-lens-grow-x: 14px;
   --lg-lens-grow-y: 10px;
   --lg-tab-selected: var(--vidrio-tinta);
+  /* La capsula de arriba se veia «muy blanca» (Pedro, 22-nov): menos
+     relleno que la barra, porque es mas chica y va sobre el contenido. */
+  --lg-glass: rgb(255 255 255 / 0.36);
 }
 :root .lg-tab-bar.cabecera-vidrio .lg-tab { color: var(--vidrio-tinta); }
 :root .lg-tab-bar.cabecera-vidrio .lg-tab-label { display: none; }
 :root .lg-tab-bar.cabecera-vidrio .lg-tab-icon > svg { width: 21px; height: 21px; }
+
+/* En oscuro, el gris de glisse (62 %) con la misma rebaja. :root.dark pesa
+   una clase mas que los bloques de arriba y gana sin depender del orden;
+   la clase y [data-theme] los pone a la vez public/theme-init.js. */
+:root.dark .lg-tab-bar.barra-vidrio { --lg-glass: rgb(40 40 40 / 0.52); }
+:root.dark .lg-tab-bar.cabecera-vidrio { --lg-glass: rgb(40 40 40 / 0.4); }
+
+/* Fondo de la cabecera: opaco bajo la barra de estado y bajo el logo, y
+   transparente a la derecha, para que el contenido pase por detras de la
+   capsula y su vidrio tenga algo que desenfocar, como la barra inferior.
+   Con «Reducir transparencia» o «Aumentar contraste» vuelve a ser opaco
+   (al final de esta seccion). */
+:root .cabecera-fondo {
+  background:
+    linear-gradient(to bottom, var(--bg) env(safe-area-inset-top), transparent env(safe-area-inset-top)),
+    linear-gradient(to right, var(--bg) 46%, transparent 66%);
+}
+
+/* Campo de escribir del chat: sin la linea verde del :focus-visible global
+   (BASE STYLES). Lo enmarca su capsula de vidrio y se ve el cursor; con el
+   anillo salia un rectangulo verde alrededor del texto (Pedro, 22-nov). */
+:root .campo-sin-anillo:focus,
+:root .campo-sin-anillo:focus-visible {
+  outline: none;
+}
 
 /* Botones redondos de 44 px (el minimo tactil de Apple). */
 :root .lg-button.boton-vidrio-44 {
@@ -659,6 +690,7 @@ h1, h2, h3, h4, h5, h6 {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+  :root .cabecera-fondo { background: var(--bg); }
 }
 @media (prefers-contrast: more) {
   :root .lg-glass:not(.lg-tab-lens),
@@ -669,6 +701,7 @@ h1, h2, h3, h4, h5, h6 {
     backdrop-filter: none;
     box-shadow: inset 0 0 0 1.5px var(--fg);
   }
+  :root .cabecera-fondo { background: var(--bg); }
 }
 
 /* NO HAY MEJORA PROGRESIVA POR DESPLAZAMIENTO, y se explica porque la

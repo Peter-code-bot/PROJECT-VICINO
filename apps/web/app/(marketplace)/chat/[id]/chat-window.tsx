@@ -1060,7 +1060,9 @@ export function ChatWindow({
               onChange={(e) => setInput(e.target.value)}
               maxLength={2000}
               placeholder="Escribe un mensaje..."
-              className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[color:var(--fg)] outline-none placeholder:text-[color:var(--fg-muted)]"
+              // campo-sin-anillo: sin la linea verde del :focus-visible global
+              // al escribir (pedido de Pedro, 22-nov; globals.css).
+              className="campo-sin-anillo min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[color:var(--fg)] outline-none placeholder:text-[color:var(--fg-muted)]"
             />
             <button
               type="submit"
