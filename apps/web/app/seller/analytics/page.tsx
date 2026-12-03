@@ -10,6 +10,9 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import dynamic from "next/dynamic";
 import { SkeletonPanel } from "@/components/shared/loading-skeletons";
+import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
+import { metricsPeriod } from "@/lib/metricas/read-report";
+import { BehaviorPanel } from "@/components/metricas/behavior-panel";
 
 /**
  * recharts pesa 379.377 B sin comprimir (112.827 B gzip) y es el 43 % de los
@@ -28,18 +31,20 @@ const AnalyticsCharts = dynamic(
 
 export const metadata = { title: "Estadísticas" };
 
-export default async function AnalyticsPage() {
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ periodo?: string }> }) {
+  const days = metricsPeriod((await searchParams).periodo);
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
+  const behavior = await loadBehaviorReport("vendedor", days);
 
   // Sales last 30 days
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
-  const { data: recentSales } = await supabase
+  const { data: recentSales } = behavior.estado !== "desactivado" ? { data: null } : await supabase
     .from("sale_confirmations")
     .select("completed_at, precio_acordado, products_services(titulo)")
     .eq("seller_id", user.id)
@@ -108,9 +113,10 @@ export default async function AnalyticsPage() {
   return (
     <div className="space-y-6 min-w-0">
       <h1 className="text-xl font-bold truncate">Estadísticas</h1>
-      <div className="w-full min-w-0">
+      <BehaviorPanel result={behavior} scope="vendedor" days={days} />
+      {behavior.estado === "desactivado" ? <div className="w-full min-w-0">
         <AnalyticsCharts dailyData={dailyData} topProducts={topProducts} />
-      </div>
+      </div> : null}
       <section className="space-y-3">
         <h2 className="text-sm font-medium">Clics a tus enlaces (últimos 30 días)</h2>
         {canalesAMostrar.length === 0 ? (

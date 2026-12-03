@@ -15,6 +15,9 @@ import { cn } from "@/lib/utils";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { useFavorite } from "@/hooks/use-favorite";
+import type { BehaviorSurface } from "@vicino/shared";
+import { useVisibleImpression } from "@/hooks/use-visible-impression";
+import { rememberExploreNavigation } from "@/lib/metricas/capture";
 
 interface ProductCardProps {
   id: string;
@@ -46,6 +49,7 @@ interface ProductCardProps {
   // A3 sub-fase 3.3: solo true para la PRIMERA card de una grid/carousel
   // above-fold (LCP candidate). Default false manda lazy load.
   priority?: boolean;
+  metricSurface?: BehaviorSurface;
 }
 
 export function ProductCard({
@@ -63,6 +67,7 @@ export function ProductCard({
   modoPrecio,
   categories = [],
   priority = false,
+  metricSurface,
 }: ProductCardProps) {
   const { isFavorite, isPending, toggle } = useFavorite(id, initialFavorite, `/${categories[0]?.slug ?? categoria}/${slug}`);
 
@@ -86,6 +91,7 @@ export function ProductCard({
   // synchronously inside startViewTransition (called by Next's wrapper),
   // so by the time this fires the property has already been read.
   const imageWrapperRef = useRef<HTMLDivElement>(null);
+  useVisibleImpression(imageWrapperRef, id, metricSurface);
   function handleNavigate() {
     const el = imageWrapperRef.current;
     if (!el) return;
@@ -153,6 +159,7 @@ export function ProductCard({
       href={`/${categories[0]?.slug ?? categoria}/${slug}`}
       id={`product-${slug}`}
       onClick={handleNavigate}
+      onNavigate={() => rememberExploreNavigation(id, metricSurface)}
       className={cn(
         "group relative block w-full min-w-0 overflow-hidden rounded-2xl product-card-custom transition-all duration-300",
         "hover:-translate-y-0.5"

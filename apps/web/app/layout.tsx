@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
+import { Suspense } from "react";
+import { CampaignAttribution } from "@/components/auth/campaign-attribution";
 import { Inter, Outfit } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { ThemeColorSync } from "@/components/shared/theme-color-sync";
@@ -141,6 +143,9 @@ export default function RootLayout({
           <CapacitorSentryInit />
           <PushNotificationInit />
           <OAuthUrlListener />
+          {process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED === "true" && (
+            <Suspense fallback={null}><CampaignAttribution /></Suspense>
+          )}
           <EspejoDeTokens />
           <OfflineDetector />
           <RegistroServiceWorker />

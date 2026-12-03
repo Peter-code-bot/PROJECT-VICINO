@@ -1,5 +1,49 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 03-dic-2026 — ANALITICA-GROWTH-20261128 · Métricas de comportamiento
+
+- Primera característica en la rama local `feat/metricas-comportamiento-20261202`, sobre `217cd0b7b361e0112c09a703834234eb45dd12c2`. Alcance, estado y resultados en [ANALITICA-GROWTH-20261128 en Notion](https://app.notion.com/p/39998e8a0cfa8158a548cc7a66cbc79c).
+- El panel vendedor muestra impresiones visibles por publicación, CTR de exposiciones enlazadas, conversión de ficha a contacto, visitantes identificados, favoritos y el embudo de 168 horas. Las ventas y unidades propias usan el periodo operativo seleccionado. El panel administrador exige rol vigente y MFA AAL2, y distingue acciones, visitas autenticadas, rol vendedor, origen y D7 civil exacto. El cero, la falta de cobertura y la muestra insuficiente tienen estados distintos.
+- Las celdas sensibles comparten una semana cerrada y madura de Ciudad de México al alternar 7 y 30 días. Se suprimen los grupos y complementos detectables de 1–4 cuentas. La comparación del rol acumulado abarca los cortes retenidos. Las consultas por chat conservan su publicación al cambiar el encabezado, y el vínculo de una respuesta ambigua exige elegir el mensaje.
+- La [migración](supabase/migrations/20261202120000_metricas_comportamiento_privadas.sql) arranca con captura y panel de base apagados y piloto vacío. Las banderas web y de servidor también quedan apagadas por defecto. La purga usa un corte de 45 días, funciona con captura apagada y programa un trabajo por hora si existe `pg_cron`. La [reversión](docs/rollback/20261202120000_metricas_comportamiento_privadas_rollback.sql) retira las métricas y sus metadatos, preservando el historial de dominio.
+- En PGlite pasaron 15 casos de métricas y 35 de chat y ventas, todos con código 0. Las proyecciones JSON que devolvió PostgreSQL para vendedor y admin pasaron el validador estricto v1. El ensayo creó y confirmó una venta antes de revertir y otra después. Conservó los mensajes y las operaciones anteriores. La confirmación derivada por el trigger operativo registra una sola venta analítica incluso tras reintentar.
+- Pasaron 21 casos de atribución, chat y contrato web y 14 de Playwright (7 escritorio, 7 vista móvil). TypeScript, lint y comprobaciones de diferencias terminaron con código 0. ESLint reportó 138 avisos y 0 errores, incluidos artefactos generados del service worker. El build web final con pnpm 9.15.0 y 4 GB de Node terminó con código 0, 63/63 páginas estáticas y `BUILD_ID=GzfUd6e3nlxiDhgW1O3J7`. La invocación desde la raíz se detuvo porque Turbo eligió pnpm 11 del PATH. La compilación final ejecutó directamente el script del paquete web con Corepack.
+- Antes del piloto, comprobar en staging la migración y reversión, el trabajo y el historial de `pg_cron`, bloqueos con dos sesiones, permisos de la API, revocación de acceso y cambio de cuenta. Falta validar el registro de cobertura por plataforma y sus cierres, la conciliación y la carga, OAuth real y dispositivos iOS/Android físicos con enlaces en arranque frío y caliente. La prueba de navegador simula Auth y Supabase. PGlite cubre PostgreSQL y los roles del fixture en una conexión. La verificación de complementos abarca las proyecciones locales probadas. La comparación con otras fuentes de datos queda pendiente.
+
+### Reproducción local
+
+Desde la raíz del worktree, usar pnpm 9.15.0 y el lockfile versionado. Si faltan dependencias, ejecutar `corepack pnpm install --frozen-lockfile`. Los siguientes comandos usan datos sintéticos.
+
+```powershell
+corepack pnpm --version
+node scripts/test-metricas-sql.mjs
+$metricsContract = Join-Path ([IO.Path]::GetTempPath()) ('vicino-metricas-' + [guid]::NewGuid() + '.json')
+node scripts/test-metricas-sql.mjs --contract-output $metricsContract
+corepack pnpm exec tsx scripts/validate-metricas-contract.ts $metricsContract
+corepack pnpm exec tsx scripts/test-venta-chat-sql.ts
+corepack pnpm exec tsx --test apps/web/lib/atribucion/*.test.ts apps/web/lib/metricas/*.test.ts
+corepack pnpm --filter web exec playwright test --config=tests/behavior-metrics.playwright.config.ts
+corepack pnpm -r --filter web --filter @vicino/shared run type-check
+corepack pnpm -r --filter web --filter @vicino/shared run lint
+git diff --check
+git show --format= --check HEAD
+```
+
+Ejecutar el build por separado, con el URL de loopback y una clave sintética.
+
+```powershell
+$env:NODE_OPTIONS = '--max-old-space-size=4096'
+$env:NEXT_TELEMETRY_DISABLED = '1'
+$env:NEXT_PUBLIC_SUPABASE_URL = 'http://127.0.0.1:54321'
+$env:NEXT_PUBLIC_SUPABASE_ANON_KEY = 'local-build-placeholder'
+$env:VICINO_BEHAVIOR_READ_ENABLED = 'false'
+$env:VICINO_BEHAVIOR_ATTRIBUTION_ENABLED = 'false'
+$env:NEXT_PUBLIC_VICINO_BEHAVIOR_CAPTURE_ENABLED = 'false'
+$env:NEXT_PUBLIC_VICINO_BEHAVIOR_ATTRIBUTION_ENABLED = 'false'
+corepack pnpm --filter web run build
+Write-Output "EXIT_CODE=$LASTEXITCODE"
+```
+
 ## 08-nov-2026 — INT-CRM-20261104: WhatsApp y compartir perfil
 
 - Seguimiento local a la prueba de Alejandro en Android/iPhone, sobre `ebc09e2` (PR #85), en la rama `fix/perfil-enlaces-ux-20261108`. México (+52) inicial, selector de país independiente, presentación local del número y conservación del valor internacional guardado. `libphonenumber-js` 1.13.15 queda fijado en el lockfile y formatea en el cliente.

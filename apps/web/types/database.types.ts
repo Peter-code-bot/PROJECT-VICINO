@@ -1494,6 +1494,8 @@ export type Database = {
           is_hidden: boolean
           leido_por_comprador: boolean | null
           leido_por_vendedor: boolean | null
+          metricas_contexto_id: string | null
+          metricas_respuesta_a: string | null
           message_type: string
           publicacion_id: string | null
           sale_confirmation_id: string | null
@@ -1511,6 +1513,8 @@ export type Database = {
           is_hidden?: boolean
           leido_por_comprador?: boolean | null
           leido_por_vendedor?: boolean | null
+          metricas_contexto_id?: string | null
+          metricas_respuesta_a?: string | null
           message_type?: string
           publicacion_id?: string | null
           sale_confirmation_id?: string | null
@@ -1528,6 +1532,8 @@ export type Database = {
           is_hidden?: boolean
           leido_por_comprador?: boolean | null
           leido_por_vendedor?: boolean | null
+          metricas_contexto_id?: string | null
+          metricas_respuesta_a?: string | null
           message_type?: string
           publicacion_id?: string | null
           sale_confirmation_id?: string | null
@@ -3118,6 +3124,34 @@ export type Database = {
       }
     }
     Functions: {
+      preparar_origen_alta: {
+        Args: { p_codigo: string }
+        Returns: Json
+      }
+      registrar_origen_alta: {
+        Args: { p_token?: string }
+        Returns: Json
+      }
+      crear_contexto_consulta_metricas: {
+        Args: { p_chat_id: string; p_publicacion_id: string }
+        Returns: Json
+      }
+      iniciar_sesion_metricas: {
+        Args: { p_sesion_id?: string }
+        Returns: Json
+      }
+      registrar_evento_comportamiento: {
+        Args: { p_evento: string; p_publicacion_id: string; p_superficie: string; p_evento_id: string; p_sesion_id: string; p_exposicion_id?: string | null; p_version?: number }
+        Returns: Json
+      }
+      obtener_metricas_vendedor: {
+        Args: { p_dias?: number }
+        Returns: Json
+      }
+      obtener_metricas_admin: {
+        Args: { p_dias?: number }
+        Returns: Json
+      }
       _postgis_deprecate: {
         Args: { newname: string; oldname: string; version: string }
         Returns: undefined

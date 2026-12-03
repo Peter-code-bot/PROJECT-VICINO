@@ -13,6 +13,7 @@ import { priceFallbackLabel } from "@/lib/price-mode";
 import { ArrowUp, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { sendMessage, getMessagesBefore } from "../actions";
+import { attributionCaptureEnabled } from "@/lib/atribucion/flags";
 import { hapticMedium } from "@/lib/haptics";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
@@ -67,6 +68,7 @@ interface Message {
 
 interface ChatWindowProps {
   chatId: string;
+  inquiryProduct?: { id: string; titulo: string } | null;
   currentUserId: string;
   isBuyer: boolean;
   otherUser: { id: string; nombre: string; foto: string | null; trust_level: string } | null;
@@ -86,6 +88,7 @@ interface ChatWindowProps {
 
 export function ChatWindow({
   chatId,
+  inquiryProduct = null,
   currentUserId,
   isBuyer,
   otherUser,
@@ -100,6 +103,7 @@ export function ChatWindow({
   deletedAt,
   hayProductosDisponibles = null,
 }: ChatWindowProps) {
+  const [replyTo, setReplyTo] = useState<{ id: string; label: string } | null>(null);
   const chatAccessRef = useRef({ allowed: true });
   // A5.1: cursor-based load-older via the shared hook. The hook owns
   // the messages buffer; setItems is exposed for the FIFO temp-id
@@ -301,8 +305,8 @@ export function ChatWindow({
   useLayoutEffect(() => { messagesRef.current = messages; }, [messages]);
 
   const sendMutation = useOptimisticMutation(
-    ({ text, attachments }: { tempId: string; text: string; attachments: ChatAttachment[] }) =>
-      sendMessage(chatId, text, attachments),
+    ({ text, attachments, inquiryProduct, replyMessageId }: { tempId: string; text: string; attachments: ChatAttachment[]; inquiryProduct: string | null; replyMessageId: string | null }) =>
+      sendMessage(chatId, text, attachments, inquiryProduct, replyMessageId),
     {
       onMutate: ({ tempId, text, attachments }) => {
         inFlightSendsRef.current.add(tempId);
@@ -329,7 +333,7 @@ export function ChatWindow({
           removeMessage((m) => m.id === tempId);
         };
       },
-      onSuccess: (result, { tempId, text }) => {
+      onSuccess: (result, { tempId, text, replyMessageId }) => {
         // Replace the temp id with the server-generated UUID. When the
         // realtime INSERT echo arrives next, the existing prev.some
         // check matches by id and avoids the duplicate.
@@ -350,6 +354,7 @@ export function ChatWindow({
         inFlightSendsRef.current.delete(tempId);
         syncChatRef.current();
         if (!realId) return;
+        if (replyMessageId) setReplyTo(current => current?.id === replyMessageId ? null : current);
         setMessages((prev) =>
           prev.some((m) => m.id === realId)
             ? prev.filter((m) => m.id !== tempId)
@@ -708,6 +713,9 @@ export function ChatWindow({
 
     void hapticMedium();
     const text = input.trim();
+    // Snapshot before upload/queue work; another navigation must not relabel it.
+    const inquiryProductId = inquiryProduct?.id ?? null;
+    const replyMessageId = replyTo?.id ?? null;
     const porSubir = fotos;
     setInput("");
     setFotos([]);
@@ -719,7 +727,7 @@ export function ChatWindow({
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     if (porSubir.length === 0) {
-      void sendMutation.mutate({ tempId, text, attachments: [] });
+      void sendMutation.mutate({ tempId, text, attachments: [], inquiryProduct: inquiryProductId, replyMessageId });
       return;
     }
 
@@ -733,7 +741,7 @@ export function ChatWindow({
         // Se anota ANTES de mandar: si el INSERT falla, onError es quien tiene
         // que poder deshacer, y para entonces porSubir ya no esta a su alcance.
         fotosPorTempRef.current.set(tempId, porSubir);
-        await sendMutation.mutate({ tempId, text, attachments: adjuntos });
+        await sendMutation.mutate({ tempId, text, attachments: adjuntos, inquiryProduct: inquiryProductId, replyMessageId });
       } catch (error) {
         // Se devuelven las fotos a la tira para que reintentar sea un toque y
         // no volver a buscarlas en la galeria.
@@ -978,6 +986,14 @@ export function ChatWindow({
                 {!isOperation && msg.texto.trim() !== "" && (
                   <p className="whitespace-pre-wrap break-words">{msg.texto}</p>
                 )}
+                {attributionCaptureEnabled() && !isOwn && !msg.id.startsWith("temp-") &&
+                  ["user_text", "purchase_intent"].includes(msg.message_type ?? "user_text") && (
+                  <button type="button" className="mt-1 min-h-12 rounded-xl border border-border px-3 text-xs text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                    aria-pressed={replyTo?.id === msg.id}
+                    onClick={() => setReplyTo({ id: msg.id, label: msg.texto.trim().slice(0, 80) || "Mensaje con foto" })}>
+                    Responder a este mensaje
+                  </button>
+                )}
                 <div
                   className={cn(
                     "mt-1 flex items-center justify-end gap-1",
@@ -1030,6 +1046,16 @@ export function ChatWindow({
           circulo y, aparte, la capsula de escribir con el enviar (↑) dentro.
           Sin fondo propio: entre los dos se ven los mensajes. */}
       <div ref={composerRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col">
+        {attributionCaptureEnabled() && inquiryProduct && !replyTo && inquiryProduct.id !== product?.id && (
+          <p className="mx-3 truncate rounded-xl border border-border bg-card px-3 py-2 text-sm">Consulta sobre {inquiryProduct.titulo}</p>
+        )}
+        {replyTo && (
+          <div className="pointer-events-auto mx-3 flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 text-sm">
+            <p className="min-w-0 truncate" role="status">Respondiendo: {replyTo.label}</p>
+            <button type="button" className="min-h-12 shrink-0 rounded-xl px-3 text-primary focus-visible:outline-2 focus-visible:outline-primary"
+              onClick={() => setReplyTo(null)}>Quitar selección</button>
+          </div>
+        )}
         {sendError && (
           <p className="pointer-events-auto mx-4 mb-1 self-start rounded-xl bg-[color:var(--card)] px-3 py-1.5 text-xs text-[color:var(--danger)] shadow-[var(--shadow-sm)]">
             {sendError}
