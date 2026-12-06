@@ -2543,3 +2543,170 @@ comment on function public.publicaciones_fijadas_de_comunidad(uuid) is
 
 revoke all on function public.publicaciones_fijadas_de_comunidad(uuid) from public, anon, authenticated;
 grant execute on function public.publicaciones_fijadas_de_comunidad(uuid) to authenticated;
+
+-- ===========================================================================
+-- 5. ORGANIZADOR (D5): un admin de VICINO verifica al organizador de una
+-- comunidad, y se lee su identidad.
+--
+-- La insignia vale mientras communities.organizador_id = owner_id y ese perfil
+-- no este oculto: si el mando pasa a otra persona, se apaga sola.
+--
+-- Orden de llaves: ninguna de las tres toma llaves advisory. Verificar escribe
+-- solo la fila de communities, que va al final del orden de la cabecera, con
+-- un solo UPDATE: el dueno se lee bajo el candado de la fila, asi que un
+-- cambio de dueno en paralelo no deja la insignia en la persona equivocada.
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 5.1 verificar_comunidad_organizador: un admin de VICINO verifica (p_verificar
+-- true) o quita (false) la insignia y recibe {verificada}.
+--
+-- Orden: sesion; cuenta no suspendida; rol admin (un moderador global no);
+-- datos; la comunidad existe (P0002); verificar exige dueno (22023). Funciona
+-- con la comunidad en cualquier estado. Repetir no falla.
+-- ---------------------------------------------------------------------------
+create or replace function public.verificar_comunidad_organizador(p_community_id uuid, p_verificar boolean)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to ''
+as $function$
+DECLARE
+  v_viewer UUID;
+  v_id     UUID;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF (SELECT vicino_guard.cuenta_suspendida()) THEN
+    RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
+  END IF;
+  IF public.has_role(v_viewer, 'admin'::public.app_role) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo un admin de VICINO puede verificar comunidades.' USING ERRCODE = '42501';
+  END IF;
+  IF p_community_id IS NULL OR p_verificar IS NULL THEN
+    RAISE EXCEPTION 'Faltan datos.' USING ERRCODE = '22023';
+  END IF;
+
+  UPDATE public.communities c
+     SET organizador_id             = CASE WHEN p_verificar THEN c.owner_id END,
+         organizador_verificado_at  = CASE WHEN p_verificar THEN now() END,
+         organizador_verificado_por = CASE WHEN p_verificar THEN v_viewer END
+   WHERE c.id = p_community_id
+     AND (NOT p_verificar OR c.owner_id IS NOT NULL)
+  RETURNING c.id INTO v_id;
+
+  IF v_id IS NULL THEN
+    IF EXISTS (SELECT 1 FROM public.communities c WHERE c.id = p_community_id) THEN
+      RAISE EXCEPTION 'Esa comunidad no tiene dueno.' USING ERRCODE = '22023';
+    END IF;
+    RAISE EXCEPTION 'Esa comunidad no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  RETURN jsonb_build_object('verificada', p_verificar);
+END;
+$function$;
+
+comment on function public.verificar_comunidad_organizador(uuid, boolean) is
+  'Un admin de VICINO (has_role admin; ni un moderador global) verifica (p_verificar true) o quita (false) al organizador de una comunidad y recibe {verificada}. Orden: sesion, cuenta no suspendida, admin (42501), datos (22023), comunidad inexistente (P0002), verificar sin dueno (22023). Verificar guarda organizador_id = owner_id, organizador_verificado_at = now() y organizador_verificado_por = quien verifica, con un solo UPDATE (el dueno se lee bajo el candado de la fila); quitar pone las tres en null. Funciona con la comunidad en cualquier estado; repetir no falla. No toma llaves advisory.';
+
+revoke all on function public.verificar_comunidad_organizador(uuid, boolean) from public, anon, authenticated;
+grant execute on function public.verificar_comunidad_organizador(uuid, boolean) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 5.2 identidad_organizador: a lo mas una fila con el organizador verificado.
+-- La comunidad se ve con la regla de detalle_comunidad (miembro, dueno, o
+-- cualquiera con sesion si esta viva y sin bloqueo con el dueno), y la
+-- insignia vale solo con organizador_id = owner_id y el perfil no oculto.
+-- ---------------------------------------------------------------------------
+create or replace function public.identidad_organizador(p_community_id uuid)
+returns table (organizador_id uuid, nombre text, foto text, verificado_at timestamp with time zone)
+language sql
+stable security definer
+set search_path to ''
+as $function$
+  select pr.id,
+         public.profile_public_name(pr.nombre, pr.es_vendedor, pr.seller_type, pr.nombre_negocio),
+         pr.foto,
+         c.organizador_verificado_at
+    from public.communities c
+    join public.profiles pr on pr.id = c.organizador_id
+   where c.id = p_community_id
+     and (select auth.uid()) is not null
+     and c.organizador_id = c.owner_id
+     and pr.is_hidden = false
+     and (
+       exists (select 1 from public.community_members m
+                where m.community_id = c.id
+                  and m.user_id = (select auth.uid())
+                  and m.left_at is null)
+       or c.owner_id = (select auth.uid())
+       or (c.is_hidden = false and c.archived_at is null
+           and not public.hay_bloqueo_con(c.owner_id))
+     );
+$function$;
+
+comment on function public.identidad_organizador(uuid) is
+  'El organizador verificado de una comunidad: a lo mas una fila (organizador_id, nombre con profile_public_name, foto, verificado_at). Solo con sesion, con la regla de visibilidad de detalle_comunidad (miembro, dueno, o comunidad viva sin bloqueo con el dueno), con organizador_id = owner_id y el perfil no oculto (D5).';
+
+revoke all on function public.identidad_organizador(uuid) from public, anon, authenticated;
+grant execute on function public.identidad_organizador(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 5.3 buscar_comunidades_admin: el panel de admin busca comunidades por nombre.
+-- Solo admin. p_texto se recorta y se escapa (\, % y _, en ese orden); vacio
+-- lista todo. Orden: miembros descendente y id. Limite de 1 a 50, nulo = 30.
+-- verificada sigue la regla de D5.
+-- ---------------------------------------------------------------------------
+create or replace function public.buscar_comunidades_admin(p_texto text default '', p_limite integer default 30)
+returns table (
+  id uuid, nombre text, es_privada boolean, miembros_count integer, oculta boolean, archivada boolean,
+  dueno_id uuid, dueno_nombre text, verificada boolean, verificada_at timestamp with time zone
+)
+language plpgsql
+stable security definer
+set search_path to ''
+as $function$
+DECLARE
+  v_viewer  UUID;
+  v_texto   TEXT;
+  v_patron  TEXT;
+  v_limite  INTEGER;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF (SELECT vicino_guard.cuenta_suspendida()) THEN
+    RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
+  END IF;
+  IF public.has_role(v_viewer, 'admin'::public.app_role) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo un admin de VICINO puede verificar comunidades.' USING ERRCODE = '42501';
+  END IF;
+
+  v_texto  := btrim(COALESCE(p_texto, ''));
+  v_patron := '%' || replace(replace(replace(v_texto, '\', '\\'), '%', '\%'), '_', '\_') || '%';
+  v_limite := LEAST(GREATEST(COALESCE(p_limite, 30), 1), 50);
+
+  RETURN QUERY
+  SELECT c.id, c.nombre, c.es_privada, c.miembros_count, c.is_hidden, (c.archived_at IS NOT NULL),
+         c.owner_id,
+         CASE WHEN o.id IS NULL THEN NULL
+              ELSE public.profile_public_name(o.nombre, o.es_vendedor, o.seller_type, o.nombre_negocio) END,
+         COALESCE(c.organizador_id = c.owner_id AND o.is_hidden = FALSE, FALSE),
+         CASE WHEN c.organizador_id = c.owner_id AND o.is_hidden = FALSE
+              THEN c.organizador_verificado_at END
+    FROM public.communities c
+    LEFT JOIN public.profiles o ON o.id = c.owner_id
+   WHERE c.nombre ILIKE v_patron ESCAPE '\'
+   ORDER BY c.miembros_count DESC, c.id
+   LIMIT v_limite;
+END;
+$function$;
+
+comment on function public.buscar_comunidades_admin(text, integer) is
+  'Panel de admin: busca comunidades por nombre (ilike, con \, % y _ escapados; el texto se recorta y vacio lista todo). Solo has_role admin (42501 si no). Cada fila trae estado (oculta, archivada), dueno (profile_public_name) y verificada con la regla de D5 (organizador_id = owner_id y perfil no oculto). Orden por miembros_count descendente y id; limite de 1 a 50, nulo = 30.';
+
+revoke all on function public.buscar_comunidades_admin(text, integer) from public, anon, authenticated;
+grant execute on function public.buscar_comunidades_admin(text, integer) to authenticated;
