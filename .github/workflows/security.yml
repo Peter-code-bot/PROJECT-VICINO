@@ -260,6 +260,17 @@ jobs:
       - name: Roles solo con la clave del panel
         run: pnpm exec tsx scripts/test-roles-sin-atajos.ts
 
+      # Chat multicuenta (bandeja unificada): la boveda y el llavero de
+      # lib/cuentas, los nucleos de lib/chat (sondeo de cuenta, no leidos
+      # dormidos, saneo) y la ruta /api/chat/como con sus llaves de rate limit.
+      # Los E2E de la bandeja y las pruebas con Chrome local siguen a mano.
+      # El primer comando corre en un subshell para que el segundo, que busca
+      # scripts/ desde la raiz del repo, no herede apps/web.
+      - name: Cuentas y chat multicuenta
+        run: |
+          (cd apps/web && node --import tsx --test --test-concurrency=1 "lib/cuentas/*.test.ts" "lib/chat/*.test.ts" "lib/chat/nucleos/*.test.ts")
+          pnpm exec tsx --test scripts/test-chat-como-server.ts
+
       # Lint no estaba en ningun job, asi que sus errores no los miraba nadie.
       # Llevaba 27, y el dia que se revisaron ninguno era un bug: doce `any` que
       # tapaban contratos (uno escondia un `.eq("id", undefined)` que llevaba
