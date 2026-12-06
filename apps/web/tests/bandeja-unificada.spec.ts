@@ -290,6 +290,11 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
     const filasDeB = () => page.locator("div.group").filter({ hasText: `Para ${nombreB} · ` });
     const filasDeBConNoLeidos = () => filasDeB().filter({ has: page.locator(".sr-only", { hasText: /no leídos?/ }) });
 
+    /** Cada caso parte con C activa, haya corrido o se haya saltado el anterior (el de venta deja a B). */
+    async function activarC(): Promise<void> {
+      if ((await nombreEnPerfil(page)) !== nombreC) await cambiarA(page, nombreC);
+    }
+
     async function abrirChatDeB(fila = filasDeB().first()): Promise<void> {
       await page.goto("/chat");
       await expect(fila).toBeVisible({ timeout: 30_000 });
@@ -299,6 +304,7 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
     }
 
     test("contestar como B: el mensaje aparece y sigue tras recargar", async () => {
+      await activarC();
       await abrirChatDeB();
       const texto = `Prueba E2E ${Date.now()}`;
       await page.getByPlaceholder(`Escribe como ${nombreB}…`).fill(texto);
@@ -309,6 +315,7 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
     });
 
     test("mandar una foto como B", async () => {
+      await activarC();
       await page.goto(urlDelChat);
       await page.locator('input[type="file"]').first().setInputFiles({ name: "e2e.png", mimeType: "image/png", buffer: PNG_1X1 });
       await page.getByRole("button", { name: "Enviar mensaje" }).click();
@@ -316,6 +323,7 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
     });
 
     test("el conteo de B baja al abrir un chat suyo con no leidos", async () => {
+      await activarC();
       await page.goto("/chat");
       const antes = (await filtrosConConteo(page)).find((filtro) => filtro.nombre === nombreB)?.noLeidos ?? 0;
       test.skip(antes === 0, "B no tiene no leidos que bajar");
@@ -327,6 +335,7 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
     });
 
     test("tocar el boton de venta pide cambiar y aterriza en el mismo chat como B, sin caer en el aviso de 6 s", async () => {
+      await activarC();
       await page.goto(urlDelChat);
       const venta = page.getByRole("button", { name: "Confirmar venta" }).first();
       test.skip((await venta.count()) === 0, "Este chat no ofrece vender");
@@ -349,8 +358,7 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
     });
 
     test("ocultar un chat como B", async () => {
-      await page.goto("/perfil");
-      await cambiarA(page, nombreC);
+      await activarC();
       await page.goto("/chat");
       await filtrosConConteo(page);
       const fila = filasDeB().first();
@@ -363,6 +371,7 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
     });
 
     test("quitar B con su chat abierto avisa «Esa cuenta ya no está en este teléfono.»", async () => {
+      await activarC();
       await page.goto("/chat");
       await filtrosConConteo(page);
       test.skip((await filasDeB().count()) === 0, "B se quedo sin chats propios");
@@ -384,4 +393,5 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
     });
   });
 });
+
 
