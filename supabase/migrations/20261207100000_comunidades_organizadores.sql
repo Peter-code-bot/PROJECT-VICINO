@@ -88,6 +88,14 @@
 --   communities ANTES de soltar sus asistencias; se puede cruzar con quien
 --   borre, oculte o restaure el hilo de un evento al que ella va, o con una
 --   RPC de evento que no tome la llave de mando (editar y cancelar la toman).
+--   Si la duena se borra directo de auth.users, la llave de mando llega al
+--   final: comunidad_releva_mando, AFTER DELETE de community_members, corre
+--   despues de las acciones de las FK sobre su perfil, que ya bloquearon
+--   communities (owner_id a NULL) y los eventos que creo (creado_por a NULL),
+--   y segun el orden de la cola tambien los de sus asistencias y sus hilos. Se
+--   puede cruzar con quien ya tenga la llave y espere una de esas filas:
+--   alternar_membresia_comunidad, editar cuando abre un hilo nuevo, y editar o
+--   cancelar uno de esos eventos.
 --   Postgres aborta una con 40P01 y hay que repetirla.
 -- - Crear, editar o asistir contra delete_user_data de la misma persona
 --   (seccion 3). Crear, y editar cuando abre un hilo nuevo: el INSERT del hilo
@@ -129,14 +137,10 @@
 --   ocultarlo o restaurarlo, desde la 1.14; editar, desde la seccion 3. Editar
 --   no se cruza con delete_user_data de la duena de la comunidad: su traspaso
 --   toma la llave de mando antes de escribir communities, y editar ya la tiene
---   o espera detras. Un borrado directo de auth.users de la duena si se puede
---   cruzar con editar cuando abre un hilo, como ya con
---   alternar_membresia_comunidad: la cascada escribe communities
---   (comunidad_cuenta_miembros) antes de pedir la llave
---   (comunidad_releva_mando, que corre despues por nombre).
---   Del lado de ocultar puede perder la accion del panel o un reporte, tambien
---   de child_safety, cuyo trigger oculta la publicacion. Postgres aborta una
---   con 40P01 y hay que repetirla.
+--   o espera detras (el borrado directo de auth.users de la duena va en "Sale
+--   la duena"). Del lado de ocultar puede perder la accion del panel o un
+--   reporte, tambien de child_safety, cuyo trigger oculta la publicacion.
+--   Postgres aborta una con 40P01 y hay que repetirla.
 -- NOTA PARA T9, que quita C y el anterior: cuando T9 toque delete_user_data,
 -- que tome lo que va a tocar en el orden de arriba y ANTES de lo primero que
 -- bloquea communities (comunidad_traspasa_mando):
