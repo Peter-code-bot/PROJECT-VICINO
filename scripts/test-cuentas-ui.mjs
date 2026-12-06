@@ -91,9 +91,10 @@ try {
     define: { 'process.env.NODE_ENV': '"production"', 'process.env.NEXT_PUBLIC_SUPABASE_URL': JSON.stringify(base), 'process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY': JSON.stringify(key) },
     alias: { '@': web, '@vicino/shared': resolve(root, 'packages/shared/src/index.ts') },
     plugins: [{ name: 'local-framework-boundaries', setup(b) {
-      b.onResolve({ filter: /^(next\/link|next\/navigation|next\/image|@sentry\/nextjs)$/ }, a => ({ path: a.path, namespace: 'boundary' }));
+      b.onResolve({ filter: /^(next\/link|next\/navigation|next\/image|@sentry\/nextjs|@\/lib\/observability\/reportar)$/ }, a => ({ path: a.path, namespace: 'boundary' }));
       b.onLoad({ filter: /.*/, namespace: 'boundary' }, a => ({ loader: 'tsx', resolveDir: web, contents:
         a.path === 'next/navigation' ? navigation : a.path === '@sentry/nextjs' ? 'export function captureException(){window.__events.push({kind:"telemetry"});}' :
+        a.path === '@/lib/observability/reportar' ? 'export function reportarError(){window.__events.push({kind:"telemetry"});} export function reportarMensaje(){window.__events.push({kind:"telemetry"});}' :
         a.path === 'next/image' ? 'export default function Image(props){return <img {...props}/>;}' :
         'export function useLinkStatus(){return {pending:false};} export default function Link({href,children,prefetch,onNavigate,...props}){return <a {...props} href={href} onClick={event=>{props.onClick?.(event);if(!event.defaultPrevented){event.preventDefault();window.__events.push({kind:"link",href});history.pushState({},"",href);void window.__render();}}}>{children}</a>;}'
       }));

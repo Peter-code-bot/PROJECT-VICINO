@@ -3,7 +3,7 @@ import { Capacitor, type PluginListenerHandle, type PermissionState } from "@cap
 import { App } from "@capacitor/app";
 import { PushNotifications, Token, PushNotificationSchema, ActionPerformed } from "@capacitor/push-notifications";
 import { createClient } from "@/lib/supabase/client";
-import * as Sentry from "@sentry/nextjs";
+import { reportarError, reportarMensaje } from "@/lib/observability/reportar";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { FCM_TOKEN_DEEP_LINK_PREFIX } from "@/lib/auth/deep-link-constants";
@@ -94,7 +94,7 @@ async function saveTokenToProfile(tokenValue: string, retries = 3) {
   // con sesion comprobada (ver registrarDispositivo), asi que esto pasa a ser
   // una rareza y no la norma.
   if (!lastError) {
-    Sentry.captureMessage("Token de push recibido sin sesion activa: no se guardo", {
+    reportarMensaje("Token de push recibido sin sesion activa: no se guardo", {
       level: "info",
       tags: { hook: "usePushNotifications", platform: Capacitor.getPlatform() },
     });
@@ -105,7 +105,7 @@ async function saveTokenToProfile(tokenValue: string, retries = 3) {
   // usuario deja de recibir mensajes, ofertas y recordatorios sin que nadie se
   // entere. El `details` del PostgrestError es donde Postgres nombra la columna
   // o la policy que rechazo, por eso viaja entero en el contexto.
-  Sentry.captureException(lastError, {
+  reportarError(lastError, {
     tags: { hook: "usePushNotifications", platform: Capacitor.getPlatform() },
     contexts: { supabase: lastContext },
   });
@@ -166,7 +166,7 @@ export async function leerPermisoPush(): Promise<EstadoPermisoPush> {
     const { receive } = await PushNotifications.checkPermissions();
     return traducirPermiso(receive);
   } catch (err) {
-    Sentry.captureException(err, {
+    reportarError(err, {
       tags: { accion: "leerPermisoPush", platform: Capacitor.getPlatform() },
     });
     return "error";
@@ -200,7 +200,7 @@ export async function pedirPermisoPush(): Promise<EstadoPermisoPush> {
     await PushNotifications.register();
     return "concedido";
   } catch (err) {
-    Sentry.captureException(err, {
+    reportarError(err, {
       tags: { accion: "pedirPermisoPush", platform: Capacitor.getPlatform() },
     });
     return "error";
@@ -273,7 +273,7 @@ export function usePushNotifications() {
         // Nivel de aviso y no de error: esto se reintenta solo en el siguiente
         // paso a primer plano, asi que un fallo suelto del puente no es una
         // incidencia — lo seria que fallara siempre, y eso se ve por volumen.
-        Sentry.captureException(err, {
+        reportarError(err, {
           level: "warning",
           tags: {
             hook: "usePushNotifications",

@@ -3,7 +3,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { Loader2 } from "lucide-react";
-import * as Sentry from "@sentry/nextjs";
+import { reportarError } from "@/lib/observability/reportar";
 import { CACHE_INMUTABLE } from "@/lib/storage/cache";
 import { fileToDataURL } from "@/lib/crop-image";
 import type { CropResult } from "@/components/product/product-media-cropper";
@@ -156,7 +156,7 @@ export function AvatarInlineUpload({
         // console.warn, ese muro era invisible desde fuera — nadie se enteraba
         // de cuanta gente se quedaba parada aqui ni de por que.
         console.warn("avatar upload failed", err);
-        Sentry.captureException(err, { tags: { action: "avatar_upload" } });
+        reportarError(err, { tags: { action: "avatar_upload" } });
         onError("No se pudo subir la foto. Revisa tu conexión e inténtalo de nuevo.");
       } finally {
         busy.current = false;

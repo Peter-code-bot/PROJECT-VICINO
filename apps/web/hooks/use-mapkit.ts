@@ -144,7 +144,7 @@ declare global {
   }
 }
 
-import * as Sentry from "@sentry/nextjs";
+import { reportarMensaje } from "@/lib/observability/reportar";
 
 const MAPKIT_SCRIPT_URL = "https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.js";
 const LOAD_TIMEOUT_MS = 8000;
@@ -158,7 +158,7 @@ function reportMapKitError(reason: string, extra?: unknown) {
   if (motivosReportados.has(reason)) return;
   motivosReportados.add(reason);
   try {
-    Sentry.captureMessage(`[MapKit] ${reason}`, {
+    reportarMensaje(`[MapKit] ${reason}`, {
       level: "warning",
       tags: { mapkit: "true" },
       extra: { extra },
