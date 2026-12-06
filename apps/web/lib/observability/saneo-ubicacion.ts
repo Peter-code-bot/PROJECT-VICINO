@@ -42,6 +42,14 @@
  * - Las cabeceras x-vercel-ip-* (latitud, longitud, ciudad, codigo postal...
  *   por IP), en `request.headers` y como atributos del span raiz. El SDK solo
  *   borra su lista fija de cabeceras de IP (@sentry/core vendor/getIpAddress.js).
+ * - Los valores de una fila que Postgres escribe en el `details` de un error
+ *   ("Key (col)=(valor) already exists.", "Failing row contains (...)"), en
+ *   `contexts.supabase.{details,hint}`, que las Server Actions llenan a mano:
+ *   lo describe saneo-postgres.ts. Quedan la columna, la tabla y la frase.
+ * - `extra`, a cualquier profundidad: coordenadas (como un cuerpo) y valores
+ *   de fila. Las acciones copian ahi el details, y supabase-js devuelve el
+ *   error como objeto plano, que el SDK copia entero a `extra.__serialized__`
+ *   al capturarlo (@sentry/core utils/eventbuilder.js).
  *
  * No cambia QUE se reporta: sanearEvento nunca devuelve null. sanearBreadcrumb
  * solo devuelve null si el propio saneo fallara: es preferible perder la miga
@@ -58,6 +66,7 @@ import {
   redactarCoordenadas,
   sanearConsultaPostgrest,
 } from "./saneo-coordenadas";
+import { redactarDatosDeFila } from "./saneo-postgres";
 import {
   esHostSinQuery,
   esUrlDeAdmin,
@@ -123,6 +132,9 @@ const PREFIJO_CABECERA_GEO = "x-vercel-ip-";
 /** La misma cabecera copiada como atributo del span raiz (el SDK cambia `-` por `_`). */
 const CABECERA_GEO_EN_ATRIBUTO = /^http\.(?:request|response)\.header\.x_vercel_ip_/i;
 
+/** Lo que Postgres escribe en un error y puede traer los valores de una fila. */
+const CLAVES_DE_DETALLE: readonly string[] = ["details", "hint"];
+
 /** Claves de un contexto cuyo valor es una URL o una ruta con query. */
 const CLAVES_CON_URL_EN_CONTEXTO: ReadonlySet<string> = new Set(["request_path", "url", "path", "href"]);
 /** Contextos que guardan datos de la peticion: el respaldo no los manda. */
@@ -145,12 +157,23 @@ export interface EventoSaneable {
   breadcrumbs?: unknown;
   spans?: unknown;
   contexts?: unknown;
+  extra?: unknown;
   transaction?: unknown;
   sdkProcessingMetadata?: unknown;
 }
 
 function esObjeto(valor: unknown): valor is Datos {
   return typeof valor === "object" && valor !== null && !Array.isArray(valor);
+}
+
+/**
+ * `extra` y el details/hint de un error: sin coordenadas ni valores de fila, a
+ * cualquier profundidad. Primero las coordenadas: se reconocen por el texto
+ * entero ("coordinates":, SRID=) y el corte de la fila podria llevarse el
+ * marcador. La redaccion de filas solo recorta, asi que no devuelve nada.
+ */
+function sinDatosDeFila(valor: unknown): unknown {
+  return redactarDatosDeFila(redactarCoordenadas(valor));
 }
 
 /**
@@ -428,7 +451,8 @@ export function sanearSpanEnviado<T extends object>(span: T): T {
 
 /**
  * Las claves con URL de un contexto; en `trace`, los atributos del span raiz;
- * en `supabase`, los filtros y el cuerpo de la consulta que fallo.
+ * en `supabase`, los filtros y el cuerpo de la consulta que fallo y los
+ * valores de fila de su details y su hint.
  */
 function sanearContexto(nombre: string, contexto: unknown, delPanel: boolean): unknown {
   if (!esObjeto(contexto)) return contexto;
@@ -448,6 +472,10 @@ function sanearContexto(nombre: string, contexto: unknown, delPanel: boolean): u
     if (consulta !== contexto.query) cambios.query = consulta;
     const cuerpo = redactarCoordenadas(contexto.body);
     if (cuerpo !== contexto.body) cambios.body = cuerpo;
+    for (const clave of CLAVES_DE_DETALLE) {
+      const detalle = sinDatosDeFila(contexto[clave]);
+      if (detalle !== contexto[clave]) cambios[clave] = detalle;
+    }
   }
   return Object.keys(cambios).length === 0 ? contexto : { ...contexto, ...cambios };
 }
@@ -510,7 +538,8 @@ function esEventoDelPanel(evento: EventoSaneable): boolean {
  * Para `beforeSend` y `beforeSendTransaction`: request (url, query_string,
  * Referer; sin cookies, sin cuerpo y sin cabeceras x-vercel-ip-*),
  * breadcrumbs, spans, los datos del span raiz, las claves con URL de los
- * contextos (nextjs.request_path), el contexto de Supabase, el nombre de la
+ * contextos (nextjs.request_path), el contexto de Supabase (filtros, cuerpo y
+ * los valores de fila del details y el hint), `extra`, el nombre de la
  * transaccion y el del contexto de muestreo. En un evento del panel, ademas,
  * ni la query_string ni el valor de ningun filtro de PostgREST.
  */
@@ -526,6 +555,8 @@ export function sanearEvento<T extends EventoSaneable>(evento: T): T {
     if (spans !== evento.spans) cambios.spans = spans;
     const contextos = sanearContextos(evento.contexts, delPanel);
     if (contextos !== evento.contexts) cambios.contexts = contextos;
+    const extra = sinDatosDeFila(evento.extra);
+    if (extra !== evento.extra) cambios.extra = extra;
     if (typeof evento.transaction === "string") {
       const transaccion = sanearUrl(evento.transaction);
       if (transaccion !== evento.transaction) cambios.transaction = transaccion;
@@ -621,9 +652,9 @@ function eventoMinimo<T extends EventoSaneable>(evento: T): T {
 
 /**
  * Nunca null: el evento se reporta igual, sin las partes que podian llevar la
- * coordenada o la busqueda del panel (request, breadcrumbs, spans, la data de
- * la traza, los contextos con URL o con la consulta de Supabase y la query del
- * nombre de la transaccion).
+ * coordenada, la busqueda del panel o los valores de una fila (request,
+ * breadcrumbs, spans, extra, la data de la traza, los contextos con URL o con
+ * la consulta de Supabase y la query del nombre de la transaccion).
  */
 function sinPartesDeRiesgo<T extends EventoSaneable>(evento: T): T {
   try {
@@ -637,6 +668,7 @@ function sinPartesDeRiesgo<T extends EventoSaneable>(evento: T): T {
       request: undefined,
       breadcrumbs: undefined,
       spans: undefined,
+      extra: undefined,
       contexts,
       transaction,
       sdkProcessingMetadata,
