@@ -18,8 +18,10 @@
 -- El archivo va por secciones, en este orden:
 --   0. Cabecera: lock_timeout y preflight.
 --   1. Tablas, columnas de organizador, topes y veto en la base.
---   Despues: invitaciones, eventos, fijadas, organizador y miembros, y al
---   final la verificacion (DO $verify$).
+--   2. Invitaciones: crear, revocar, listar y canjear enlaces, y su vista
+--      previa.
+--   Despues: eventos, fijadas, organizador y miembros, y al final la
+--   verificacion (DO $verify$).
 --
 -- ---------------------------------------------------------------------------
 -- LA IDEA DE SEGURIDAD
@@ -623,3 +625,487 @@ create trigger asistencias_sueltas_al_salir
   for each row
   when (OLD.left_at IS NULL AND NEW.left_at IS NOT NULL)
   execute function public.comunidad_salida_borra_asistencias();
+
+
+-- ===========================================================================
+-- 2. INVITACIONES (D2)
+--
+-- Enlaces para entrar a una comunidad. Los crea, lista y revoca el mando
+-- (owner o moderador, es_moderador_de_comunidad) y los canjea cualquiera con
+-- sesion. La vista previa del enlace la pide el servidor con service_role,
+-- para quien abre el enlace sin sesion: anon y authenticated no la ejecutan.
+--
+-- Un enlace es VIGENTE si no esta revocado, no ha caducado (expira_at > now())
+-- y no esta agotado (sin tope, o usos < max_usos). Los topes de crear son por
+-- comunidad: invitaciones_vigentes a la vez e invitaciones_24h creados en
+-- 24 h, revocados incluidos.
+--
+-- ORDEN DE LLAVES (cabecera). canjear toma comunidad:membresia:<usuario>,
+-- luego la fila del enlace FOR UPDATE, y la llave de mando solo dentro de
+-- alternar_membresia_comunidad. crear toma comunidad:invitar:<comunidad> y
+-- ninguna otra; revocar solo actualiza la fila, sin llaves. Ninguna toma la
+-- llave de mando y despues una fila de enlace.
+--
+-- Residuo conocido, no se arregla aqui (40P01 raro, se reintenta): con la
+-- llave de membresia ya tomada, canjear un enlace directo de una privada pasa
+-- a aceptada la solicitud pendiente de quien canjea; resolver_solicitud_union
+-- bloquea esa misma fila y despues pide la llave para aceptar. Si un moderador
+-- acepta la solicitud en el mismo instante en que la persona canjea, una de
+-- las dos aborta; al reintentar, la persona ya es miembro.
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 2.1 crear_invitacion_comunidad: el mando crea un enlace. Caduca a los 7, 30,
+-- 90 o 365 dias; max_usos NULL = sin tope (si va, de 1 a 5000). entra_directo
+-- solo cuenta en una privada (ver el comentario de la columna) y no admite
+-- NULL: true abriria la privada, asi que sin valor no se adivina. La llave
+-- comunidad:invitar:<comunidad> serializa dos creaciones de la misma
+-- comunidad, para que las dos no lean el mismo conteo de vigentes.
+-- ---------------------------------------------------------------------------
+create or replace function public.crear_invitacion_comunidad(
+  p_community_id  uuid,
+  p_dias          integer default 30,
+  p_max_usos      integer default null,
+  p_entra_directo boolean default true
+)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to 'public'
+as $function$
+DECLARE
+  v_viewer     UUID;
+  v_disponible BOOLEAN;
+  v_n          INT;
+  v_id         UUID;
+  v_token      TEXT;
+  v_expira     TIMESTAMPTZ;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF p_community_id IS NULL OR p_entra_directo IS NULL THEN
+    RAISE EXCEPTION 'Faltan datos.' USING ERRCODE = '22023';
+  END IF;
+  IF (SELECT vicino_guard.cuenta_suspendida()) THEN
+    RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
+  END IF;
+  IF public.es_moderador_de_comunidad(p_community_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT (c.is_hidden = FALSE AND c.archived_at IS NULL) INTO v_disponible
+    FROM public.communities c
+   WHERE c.id = p_community_id;
+  IF v_disponible IS NOT TRUE THEN
+    RAISE EXCEPTION 'Esa comunidad no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF p_dias IS NULL OR p_dias NOT IN (7, 30, 90, 365) THEN
+    RAISE EXCEPTION 'Caducidad invalida: elige 7, 30, 90 o 365 dias.' USING ERRCODE = '22023';
+  END IF;
+  IF p_max_usos IS NOT NULL AND p_max_usos NOT BETWEEN 1 AND 5000 THEN
+    RAISE EXCEPTION 'El tope de usos va de 1 a 5000.' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:invitar:' || p_community_id::text, 0));
+
+  -- Vigentes: sin revocar, sin caducar y sin agotar.
+  SELECT count(*) INTO v_n
+    FROM public.community_invites i
+   WHERE i.community_id = p_community_id
+     AND i.revocada_at IS NULL
+     AND i.expira_at > now()
+     AND (i.max_usos IS NULL OR i.usos < i.max_usos);
+  IF v_n >= public.comunidades_limite('invitaciones_vigentes') THEN
+    RAISE EXCEPTION 'Ya hay % enlaces activos. Revoca alguno para crear otro.',
+                    public.comunidades_limite('invitaciones_vigentes')
+      USING ERRCODE = '23514';
+  END IF;
+
+  -- Creados en 24 h, revocados incluidos: revocar no da para crear sin fin.
+  SELECT count(*) INTO v_n
+    FROM public.community_invites i
+   WHERE i.community_id = p_community_id
+     AND i.created_at > now() - interval '24 hours';
+  IF v_n >= public.comunidades_limite('invitaciones_24h') THEN
+    RAISE EXCEPTION 'Ya se crearon % enlaces hoy en esta comunidad. Intentalo manana.',
+                    public.comunidades_limite('invitaciones_24h')
+      USING ERRCODE = '23514';
+  END IF;
+
+  -- 64 caracteres hex: dos gen_random_uuid() sin guiones.
+  v_token  := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+  v_expira := now() + make_interval(days => p_dias);
+
+  INSERT INTO public.community_invites
+         (community_id, token, creada_por, expira_at, max_usos, entra_directo)
+  VALUES (p_community_id, v_token, v_viewer, v_expira, p_max_usos, p_entra_directo)
+  RETURNING id INTO v_id;
+
+  RETURN jsonb_build_object('invite_id', v_id, 'token', v_token, 'expira_at', v_expira);
+END;
+$function$;
+
+comment on function public.crear_invitacion_comunidad(uuid, integer, integer, boolean) is
+  'El mando (owner o moderador) crea un enlace de invitacion y recibe {invite_id, token, expira_at}. Exige sesion, cuenta no suspendida, mando y comunidad viva; caducidad de 7, 30, 90 o 365 dias; tope de usos NULL o de 1 a 5000; entra_directo no NULL. Topes por comunidad con la llave comunidad:invitar:<comunidad>: invitaciones_vigentes vigentes (sin revocar, sin caducar y sin agotar) e invitaciones_24h creados en 24 h, revocados incluidos.';
+
+revoke all on function public.crear_invitacion_comunidad(uuid, integer, integer, boolean) from public, anon, authenticated;
+grant execute on function public.crear_invitacion_comunidad(uuid, integer, integer, boolean) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 2.2 revocar_invitacion_comunidad: el mando de la comunidad del enlace lo
+-- apaga. Solo actualiza la fila, sin llaves. Revocar dos veces no falla y no
+-- mueve la fecha de la primera.
+-- ---------------------------------------------------------------------------
+create or replace function public.revocar_invitacion_comunidad(p_invite_id uuid)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to 'public'
+as $function$
+DECLARE
+  v_viewer    UUID;
+  v_comunidad UUID;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT i.community_id INTO v_comunidad
+    FROM public.community_invites i
+   WHERE i.id = p_invite_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Este enlace no existe o ya no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+  IF public.es_moderador_de_comunidad(v_comunidad) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  UPDATE public.community_invites i
+     SET revocada_at = now()
+   WHERE i.id = p_invite_id
+     AND i.revocada_at IS NULL;
+
+  RETURN jsonb_build_object('revocada', TRUE);
+END;
+$function$;
+
+comment on function public.revocar_invitacion_comunidad(uuid) is
+  'El mando de la comunidad del enlace lo revoca y recibe {revocada: true}. Solo actualiza la fila (sin llaves de asesoria); revocar dos veces no falla y conserva la fecha de la primera. Un enlace revocado ya no se canjea, salvo quien ya es miembro (ya_eras_miembro).';
+
+revoke all on function public.revocar_invitacion_comunidad(uuid) from public, anon, authenticated;
+grant execute on function public.revocar_invitacion_comunidad(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 2.3 invitaciones_de_comunidad: los enlaces de una comunidad para el mando,
+-- los 50 mas nuevos, revocados, caducados y agotados incluidos (la app dice
+-- el estado de cada uno). Es la unica forma de volver a ver un token.
+-- ---------------------------------------------------------------------------
+create or replace function public.invitaciones_de_comunidad(p_community_id uuid)
+returns table (
+  invite_id     uuid,
+  token         text,
+  created_at    timestamptz,
+  expira_at     timestamptz,
+  max_usos      integer,
+  usos          integer,
+  entra_directo boolean,
+  revocada_at   timestamptz
+)
+language plpgsql
+stable security definer
+set search_path to 'public'
+as $function$
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF public.es_moderador_de_comunidad(p_community_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+    SELECT i.id, i.token, i.created_at, i.expira_at, i.max_usos, i.usos,
+           i.entra_directo, i.revocada_at
+      FROM public.community_invites i
+     WHERE i.community_id = p_community_id
+     ORDER BY i.created_at DESC, i.id DESC
+     LIMIT 50;
+END;
+$function$;
+
+comment on function public.invitaciones_de_comunidad(uuid) is
+  'Los 50 enlaces mas nuevos de una comunidad, con su token, para su mando (owner o moderador; 42501 si no). Incluye revocados, caducados y agotados.';
+
+revoke all on function public.invitaciones_de_comunidad(uuid) from public, anon, authenticated;
+grant execute on function public.invitaciones_de_comunidad(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 2.4 canjear_invitacion_comunidad: quien abre el enlace entra o pide entrar.
+--
+-- Entra por las puertas de siempre (alternar_membresia_comunidad y
+-- solicitar_union_comunidad), asi que aplican sus reglas: suspension, bloqueo
+-- con quien manda, 20 comunidades vivas, 10 altas en 24 h y la cuota de
+-- solicitudes. El veto lo revisa antes, para no gastar un uso.
+--
+-- En una privada con entrada directa, el enlace es un pase por adelantado del
+-- mando: la solicitud pendiente de quien canjea pasa a aceptada (o se inserta
+-- una ya aceptada), resuelta por quien creo el enlace, y despues entra con
+-- alternar_membresia_comunidad. Asi, si sale, vuelve como quien entro por
+-- solicitud. Si una puerta falla, la transaccion entera se deshace, esa
+-- solicitud aceptada incluida.
+--
+-- Un uso por persona y enlace: solo el primer canje que termina en miembro o
+-- solicitud deja fila en community_invite_redemptions y suma a usos. Quien ya
+-- lo canjeo puede volver a entrar con el mismo enlace aunque este agotado.
+-- ---------------------------------------------------------------------------
+create or replace function public.canjear_invitacion_comunidad(p_token text)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to 'public'
+as $function$
+DECLARE
+  v_viewer     UUID;
+  v_invite     UUID;
+  v_comunidad  UUID;
+  v_creada_por UUID;
+  v_expira     TIMESTAMPTZ;
+  v_max        INT;
+  v_usos       INT;
+  v_directo    BOOLEAN;
+  v_revocada   TIMESTAMPTZ;
+  v_owner      UUID;
+  v_privada    BOOLEAN;
+  v_disponible BOOLEAN;
+  v_es_dueno   BOOLEAN;
+  v_pase       BOOLEAN;
+  v_ya_canjeo  BOOLEAN;
+  v_resultado  TEXT;
+  v_solicitud  JSONB;
+BEGIN
+  -- 1. Sesion, y un token con otra forma ni se busca.
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF p_token IS NULL OR p_token !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'Este enlace no existe o ya no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- 2. La llave de membresia de quien canjea (la misma que toman las puertas)
+  -- y despues la fila del enlace: dos canjes del ultimo uso se forman aqui.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:membresia:' || v_viewer::text, 0));
+
+  SELECT i.id, i.community_id, i.creada_por, i.expira_at, i.max_usos, i.usos,
+         i.entra_directo, i.revocada_at
+    INTO v_invite, v_comunidad, v_creada_por, v_expira, v_max, v_usos,
+         v_directo, v_revocada
+    FROM public.community_invites i
+   WHERE i.token = p_token
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Este enlace no existe o ya no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- 3. La comunidad sigue viva.
+  SELECT c.owner_id, c.es_privada, (c.is_hidden = FALSE AND c.archived_at IS NULL)
+    INTO v_owner, v_privada, v_disponible
+    FROM public.communities c
+   WHERE c.id = v_comunidad;
+  IF v_disponible IS NOT TRUE THEN
+    RAISE EXCEPTION 'Esa comunidad no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- 4. Quien ya esta dentro entra a la comunidad sin gastar uso, aunque el
+  -- enlace este revocado, caducado o agotado.
+  IF EXISTS (SELECT 1
+               FROM public.community_members m
+              WHERE m.community_id = v_comunidad
+                AND m.user_id      = v_viewer
+                AND m.left_at IS NULL) THEN
+    RETURN jsonb_build_object('community_id', v_comunidad, 'resultado', 'ya_eras_miembro');
+  END IF;
+
+  -- 5. Revocado, caducado.
+  IF v_revocada IS NOT NULL THEN
+    RAISE EXCEPTION 'Este enlace ya no esta activo. Pide uno nuevo a quien te lo compartio.'
+      USING ERRCODE = 'P0002';
+  END IF;
+  IF v_expira <= now() THEN
+    RAISE EXCEPTION 'Este enlace ya caduco. Pide uno nuevo a quien te lo compartio.'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  -- 6. Vetado: antes que el tope, para que no gaste un uso.
+  IF EXISTS (SELECT 1
+               FROM public.community_bans b
+              WHERE b.community_id = v_comunidad
+                AND b.user_id      = v_viewer) THEN
+    RAISE EXCEPTION 'No puedes unirte a esa comunidad.' USING ERRCODE = '42501';
+  END IF;
+
+  -- 7. Agotado, salvo para quien ya lo canjeo: su uso ya esta contado.
+  v_ya_canjeo := EXISTS (SELECT 1
+                           FROM public.community_invite_redemptions r
+                          WHERE r.invite_id = v_invite
+                            AND r.user_id   = v_viewer);
+  IF NOT v_ya_canjeo AND v_max IS NOT NULL AND v_usos >= v_max THEN
+    RAISE EXCEPTION 'Este enlace ya se uso todas las veces permitidas. Pide uno nuevo a quien te lo compartio.'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  -- 8. Las puertas de siempre.
+  IF NOT v_privada THEN
+    PERFORM public.alternar_membresia_comunidad(v_comunidad);
+    v_resultado := 'miembro';
+  ELSE
+    v_es_dueno := COALESCE(v_owner = v_viewer, FALSE);
+    v_pase     := public.solicitud_aceptada_vigente(v_comunidad, v_viewer);
+
+    IF v_directo OR v_pase OR v_es_dueno THEN
+      -- Sin pase, el enlace lo da: la pendiente pasa a aceptada o se inserta
+      -- una ya aceptada, resuelta por quien creo el enlace. Al dueno no le
+      -- hace falta (alternar lo deja entrar).
+      IF NOT v_pase AND NOT v_es_dueno THEN
+        UPDATE public.community_join_requests r
+           SET status      = 'aceptada',
+               resolved_at = now(),
+               resolved_by = v_creada_por
+         WHERE r.community_id = v_comunidad
+           AND r.user_id      = v_viewer
+           AND r.status       = 'pendiente';
+        IF NOT FOUND THEN
+          INSERT INTO public.community_join_requests
+                 (community_id, user_id, status, resolved_at, resolved_by)
+          VALUES (v_comunidad, v_viewer, 'aceptada', now(), v_creada_por);
+        END IF;
+      END IF;
+
+      PERFORM public.alternar_membresia_comunidad(v_comunidad);
+      v_resultado := 'miembro';
+    ELSE
+      v_solicitud := public.solicitar_union_comunidad(v_comunidad, NULL);
+      v_resultado := CASE WHEN (v_solicitud ->> 'repetida')::boolean
+                          THEN 'ya_habias_solicitado'
+                          ELSE 'solicitud' END;
+    END IF;
+  END IF;
+
+  -- 9. El primer canje de esta persona gasta un uso.
+  IF NOT v_ya_canjeo AND v_resultado IN ('miembro', 'solicitud') THEN
+    INSERT INTO public.community_invite_redemptions (invite_id, user_id, resultado)
+    VALUES (v_invite, v_viewer, v_resultado)
+    ON CONFLICT (invite_id, user_id) DO NOTHING;
+    IF FOUND THEN
+      UPDATE public.community_invites i
+         SET usos = i.usos + 1
+       WHERE i.id = v_invite;
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object('community_id', v_comunidad, 'resultado', v_resultado);
+END;
+$function$;
+
+comment on function public.canjear_invitacion_comunidad(text) is
+  'Canjea un enlace de invitacion y devuelve {community_id, resultado}: miembro, solicitud, ya_eras_miembro o ya_habias_solicitado. Orden: sesion y forma del token; llave comunidad:membresia:<usuario> y la fila del enlace FOR UPDATE; comunidad viva; quien ya es miembro recibe ya_eras_miembro sin gastar uso; revocado y caducado; veto; agotado (salvo quien ya lo canjeo). Entra por alternar_membresia_comunidad (publica, o privada con entrada directa, pase vigente o dueno; sin pase, su solicitud queda aceptada por quien creo el enlace) o pide entrar con solicitar_union_comunidad (privada sin entrada directa). Solo el primer canje que da miembro o solicitud deja fila en community_invite_redemptions y suma a usos.';
+
+revoke all on function public.canjear_invitacion_comunidad(text) from public, anon, authenticated;
+grant execute on function public.canjear_invitacion_comunidad(text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 2.5 vista_invitacion_comunidad: lo que pinta /comunidades/unirse antes de
+-- canjear, tambien para quien no tiene sesion. Solo service_role.
+--
+-- estado sigue el orden de canjear: no_disponible (comunidad oculta o
+-- archivada), revocada, caducada, agotada, vigente. Solo un enlace vigente
+-- dice algo mas; con cualquier otro estado el resto va en NULL, porque la
+-- pagina solo muestra el aviso y revocar el enlace es la defensa si se filtra.
+-- Cero filas si el token no existe o tiene otra forma.
+--
+-- La foto y los datos salen aunque la comunidad sea privada: quien tiene el
+-- enlace ya fue invitado. El organizador, solo con la regla de D5
+-- (organizador_id = owner_id y su perfil no oculto). El evento, solo en una
+-- publica: el proximo que no esta cancelado ni terminado
+-- (comunidad_evento_fin) y cuyo hilo, si tiene, no esta oculto.
+-- ---------------------------------------------------------------------------
+create or replace function public.vista_invitacion_comunidad(p_token text)
+returns table (
+  estado             text,
+  nombre             text,
+  foto_path          text,
+  categoria_id       text,
+  es_privada         boolean,
+  miembros_count     integer,
+  organizador_id     uuid,
+  organizador_nombre text,
+  evento_titulo      text,
+  evento_inicia_at   timestamptz,
+  evento_lugar       text
+)
+language sql
+stable security definer
+set search_path to 'public'
+as $function$
+  select e.estado,
+         case when e.estado = 'vigente' then c.nombre end,
+         case when e.estado = 'vigente' then c.foto_path end,
+         case when e.estado = 'vigente' then c.categoria_id end,
+         case when e.estado = 'vigente' then c.es_privada end,
+         case when e.estado = 'vigente' then c.miembros_count end,
+         org.id,
+         org.nombre,
+         ev.titulo,
+         ev.inicia_at,
+         ev.lugar_nombre
+    from public.community_invites i
+    join public.communities c on c.id = i.community_id
+   cross join lateral (
+     select case
+              when c.is_hidden or c.archived_at is not null then 'no_disponible'
+              when i.revocada_at is not null then 'revocada'
+              when i.expira_at <= now() then 'caducada'
+              when i.max_usos is not null and i.usos >= i.max_usos then 'agotada'
+              else 'vigente'
+            end as estado
+   ) e
+    left join lateral (
+      select pr.id,
+             public.profile_public_name(pr.nombre, pr.es_vendedor, pr.seller_type, pr.nombre_negocio) as nombre
+        from public.profiles pr
+       where e.estado = 'vigente'
+         and c.organizador_id = c.owner_id
+         and pr.id = c.organizador_id
+         and pr.is_hidden = false
+   ) org on true
+    left join lateral (
+      select x.titulo, x.inicia_at, x.lugar_nombre
+        from public.community_events x
+       where e.estado = 'vigente'
+         and c.es_privada = false
+         and x.community_id = c.id
+         and x.cancelado_at is null
+         and public.comunidad_evento_fin(x.inicia_at, x.termina_at) >= now()
+         and (x.post_id is null
+              or exists (select 1
+                           from public.community_posts p
+                          where p.id = x.post_id
+                            and p.is_hidden = false))
+       order by x.inicia_at, x.id
+       limit 1
+   ) ev on true
+   where p_token ~ '^[0-9a-f]{64}$'
+     and i.token = p_token;
+$function$;
+
+comment on function public.vista_invitacion_comunidad(text) is
+  'Vista previa de un enlace de invitacion para la pagina de unirse, tambien sin sesion. Solo service_role. estado: no_disponible, revocada, caducada, agotada o vigente (orden de canjear); solo con vigente salen nombre, foto, categoria, privacidad, miembros, el organizador con la regla de D5 y, si la comunidad es publica, su proximo evento sin cancelar ni terminar y con su hilo sin ocultar. Cero filas si el token no existe o tiene otra forma.';
+
+revoke all on function public.vista_invitacion_comunidad(text) from public, anon, authenticated;
+grant execute on function public.vista_invitacion_comunidad(text) to service_role;
