@@ -518,6 +518,51 @@ test("editar pide sesion, mando y comunidad viva, y valida como crear", async ()
   }
 });
 
+test("editar no reescribe el hilo oculto por moderacion", async () => {
+  const [owner, moderadorVicino] = await perfiles(2);
+  await darRol(db, moderadorVicino, "moderator");
+  const comunidad = await nuevaComunidad(db, owner);
+  const { event_id, post_id } = await crearEvento(owner, comunidad);
+  const hilo = () => fila<{ titulo: string; cuerpo: string }>(
+    `select e.titulo, p.cuerpo from public.community_events e join public.community_posts p on p.id = e.post_id
+      where e.id = $1`, [event_id]);
+
+  // Oculto: el evento cambia de titulo y el hilo se queda como lo reviso la moderacion.
+  await moderar(moderadorVicino, post_id, true);
+  assert.deepEqual(await editar(owner, event_id, { titulo: "Limpieza y convivencia" }),
+    { aviso_cambio: false, post_id });
+  assert.deepEqual(await hilo(), { titulo: "Limpieza y convivencia", cuerpo: "Limpieza del parque" });
+  // Restaurado: muestra lo que se reviso hasta el siguiente cambio de titulo, que si lo reescribe.
+  await moderar(moderadorVicino, post_id, false);
+  assert.deepEqual(await hilo(), { titulo: "Limpieza y convivencia", cuerpo: "Limpieza del parque" });
+  assert.deepEqual(await editar(owner, event_id, { titulo: "Limpieza de domingo" }), { aviso_cambio: false, post_id });
+  assert.deepEqual(await hilo(), { titulo: "Limpieza de domingo", cuerpo: "Limpieza de domingo" });
+});
+
+test("cancelar un evento que ya paso no avisa", async () => {
+  const [owner, a, exMiembro] = await perfiles(3);
+  const comunidad = await nuevaComunidad(db, owner);
+  for (const m of [a, exMiembro]) await nuevoMiembro(db, comunidad, m);
+  const { event_id } = await crearEvento(owner, comunidad);
+  for (const u of [a, exMiembro]) await asistir(u, event_id, true);
+  // Ya paso (empezo hace 6 h, sin hora de fin) y despues alguien se fue: su asistencia a un evento terminado se queda.
+  await marcar(event_id, "inicia_at = now() - interval '6 hours'");
+  await valor(rpc(exMiembro, "alternar_membresia_comunidad", [comunidad]));
+  assert.deepEqual(await asistentes(event_id), ordenados([a, exMiembro]));
+
+  // Cancelarlo corrige el registro, sin aviso para nadie.
+  assert.deepEqual(await cancelar(owner, event_id), { cancelado: true });
+  assert.equal((await estado(event_id)).cancelado, true);
+  assert.deepEqual(await avisos(event_id, "cancelado"), []);
+
+  // Uno en curso todavia no termina: ese si avisa.
+  const enCurso = (await crearEvento(owner, comunidad)).event_id;
+  await asistir(a, enCurso, true);
+  await marcar(enCurso, "inicia_at = now() - interval '1 hour'");
+  assert.deepEqual(await cancelar(owner, enCurso), { cancelado: true });
+  assert.deepEqual(await avisados(enCurso, "cancelado"), [a]);
+});
+
 test("permisos: authenticated ejecuta editar y cancelar, con search_path vacio", async () => {
   const puede = async (rol: string, funcion: string): Promise<boolean> =>
     (await fila<{ p: boolean }>("select has_function_privilege($1, $2, 'EXECUTE') as p", [rol, funcion])).p;

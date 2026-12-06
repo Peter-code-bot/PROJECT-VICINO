@@ -1327,8 +1327,9 @@ grant execute on function public.vista_invitacion_comunidad(text) to service_rol
 -- accion}: "nuevo" a los miembros activos; "cambio" y "cancelado" a quien
 -- marco "Asistire". Nunca a quien hizo la accion, a perfiles ocultos ni a
 -- quien tenga bloqueo con quien hizo la accion, y solo si el evento se ve: la
--- comunidad esta viva y el evento no esta oculto por moderacion. La fecha va
--- en hora de Puebla, UTC-6 todo el ano.
+-- comunidad esta viva y el evento no esta oculto por moderacion. "cancelado",
+-- ademas, solo si el evento no ha terminado (un evento terminado ya no se
+-- edita). La fecha va en hora de Puebla, UTC-6 todo el ano.
 --
 -- QUIEN VE UN EVENTO. Toda lectura (eventos_de_comunidad, detalle_evento,
 -- eventos_de_publicaciones, asistentes_de_evento, y el calendario, que lee
@@ -1995,6 +1996,12 @@ grant execute on function public.asistentes_de_evento(uuid, integer, timestamptz
 -- Un evento oculto por moderacion no estrena hilo: seguiria oculto y el hilo
 -- saldria solo en el muro. Reescribir el cuerpo no toca communities
 -- (publicacion_cuenta solo mira altas, bajas e is_hidden).
+-- Un hilo oculto por moderacion no se reescribe: reports no guarda copia del
+-- contenido (20260429120000) y la moderacion revisa la publicacion viva, asi
+-- que reescribirla borraria la evidencia. is_hidden se lee con la publicacion
+-- ya bloqueada, y la moderacion no lo cambia sin ese bloqueo. Costo aceptado:
+-- si la moderacion la restaura, el hilo muestra el titulo que tenia al
+-- ocultarse, el que se reviso, hasta el siguiente cambio de titulo.
 --
 -- EL AVISO "cambio" va a quien marco "Asistire", menos quien edita y quien
 -- tenga bloqueo con quien edita (los perfiles ocultos, y el bloqueado en ese
@@ -2035,6 +2042,7 @@ DECLARE
   v_direccion    TEXT;
   v_hilo_leido   UUID;
   v_titulo_leido TEXT;
+  v_hilo_oculto  BOOLEAN;
   v_evento       public.community_events%ROWTYPE;
   v_post         UUID;
   v_avisos       INT := 0;
@@ -2081,14 +2089,16 @@ BEGIN
   v_direccion   := NULLIF(btrim(p_lugar_direccion), '');
 
   -- Si cambia el titulo, primero la publicacion del hilo y despues el evento.
+  -- is_hidden se lee con la publicacion ya bloqueada: la moderacion no lo
+  -- puede cambiar hasta el final de esta transaccion.
   SELECT e.post_id, e.titulo INTO v_hilo_leido, v_titulo_leido
     FROM public.community_events e
    WHERE e.id = p_event_id;
   IF v_hilo_leido IS NOT NULL AND v_titulo IS DISTINCT FROM v_titulo_leido THEN
-    PERFORM 1
-       FROM public.community_posts p
-      WHERE p.id = v_hilo_leido
-        FOR NO KEY UPDATE;
+    SELECT p.is_hidden INTO v_hilo_oculto
+      FROM public.community_posts p
+     WHERE p.id = v_hilo_leido
+       FOR NO KEY UPDATE;
   END IF;
 
   SELECT e.* INTO v_evento
@@ -2149,8 +2159,8 @@ BEGIN
   END IF;
 
   -- El hilo. Sin hilo, uno nuevo, salvo oculto por moderacion; si sigue el
-  -- que se bloqueo arriba, el titulo nuevo. Con la llave tomada, post_id solo
-  -- pudo pasar a NULL desde que se leyo.
+  -- que se bloqueo arriba y la moderacion no lo oculto, el titulo nuevo. Con
+  -- la llave tomada, post_id solo pudo pasar a NULL desde que se leyo.
   v_post := v_evento.post_id;
   IF v_post IS NULL THEN
     IF NOT v_evento.oculto_por_moderacion THEN
@@ -2158,7 +2168,8 @@ BEGIN
       VALUES (v_comunidad, v_viewer, v_titulo)
       RETURNING id INTO v_post;
     END IF;
-  ELSIF v_post = v_hilo_leido AND v_titulo IS DISTINCT FROM v_titulo_leido THEN
+  ELSIF v_post = v_hilo_leido AND v_titulo IS DISTINCT FROM v_titulo_leido
+        AND v_hilo_oculto IS FALSE THEN
     UPDATE public.community_posts p
        SET cuerpo = v_titulo
      WHERE p.id = v_post;
@@ -2216,7 +2227,7 @@ END;
 $function$;
 
 comment on function public.editar_evento_comunidad(uuid, text, timestamptz, text, text, timestamptz, text, double precision, double precision, text, integer) is
-  'El mando (owner o moderador) corrige un evento y recibe {aviso_cambio, post_id}. Reemplaza todo: lo que no se manda queda vacio. Exige sesion, cuenta no suspendida, el evento (P0002 si no existe), mando y comunidad viva. Toma la llave comunidad:mando:<comunidad> antes de la fila del evento (FOR UPDATE) y, si cambia el titulo, bloquea antes la publicacion del hilo (FOR NO KEY UPDATE); no toma comunidad:eventos:<comunidad>. No edita un evento cancelado ni uno terminado. Valida como crear_evento_comunidad, con el texto recortado, salvo que el inicio solo tiene que ser futuro si cambia y la foto solo se valida si cambia; el cupo no baja de asistentes_count. Si cambia el titulo reescribe el cuerpo del hilo; si el evento se quedo sin hilo abre uno nuevo de quien edita (directo, sin cuota), salvo con el evento oculto por moderacion. Avisa "cambio" (comunidad_evento) a quien asiste, menos quien edita y quien tenga bloqueo con quien edita, si cambio el inicio, el fin o el lugar, el evento no esta oculto y ultimo_aviso_cambio_at es NULL o tiene mas de aviso_cambio_minutos; lo mueve solo si salio algun aviso. aviso_cambio dice si salio.';
+  'El mando (owner o moderador) corrige un evento y recibe {aviso_cambio, post_id}. Reemplaza todo: lo que no se manda queda vacio. Exige sesion, cuenta no suspendida, el evento (P0002 si no existe), mando y comunidad viva. Toma la llave comunidad:mando:<comunidad> antes de la fila del evento (FOR UPDATE) y, si cambia el titulo, bloquea antes la publicacion del hilo (FOR NO KEY UPDATE); no toma comunidad:eventos:<comunidad>. No edita un evento cancelado ni uno terminado. Valida como crear_evento_comunidad, con el texto recortado, salvo que el inicio solo tiene que ser futuro si cambia y la foto solo se valida si cambia; el cupo no baja de asistentes_count. Si cambia el titulo reescribe el cuerpo del hilo, salvo con el hilo oculto por moderacion (is_hidden, leido con la publicacion bloqueada): queda lo que reviso la moderacion, porque reports no guarda copia; si lo restaura, el hilo muestra el titulo de cuando se oculto hasta el siguiente cambio de titulo. Si el evento se quedo sin hilo abre uno nuevo de quien edita (directo, sin cuota), salvo con el evento oculto por moderacion. Avisa "cambio" (comunidad_evento) a quien asiste, menos quien edita y quien tenga bloqueo con quien edita, si cambio el inicio, el fin o el lugar, el evento no esta oculto y ultimo_aviso_cambio_at es NULL o tiene mas de aviso_cambio_minutos; lo mueve solo si salio algun aviso. aviso_cambio dice si salio.';
 
 revoke all on function public.editar_evento_comunidad(uuid, text, timestamptz, text, text, timestamptz, text, double precision, double precision, text, integer) from public, anon, authenticated;
 grant execute on function public.editar_evento_comunidad(uuid, text, timestamptz, text, text, timestamptz, text, double precision, double precision, text, integer) to authenticated;
@@ -2233,16 +2244,21 @@ grant execute on function public.editar_evento_comunidad(uuid, text, timestamptz
 --
 -- Cancela con la comunidad en cualquier estado, y tambien un evento oculto
 -- por moderacion o ya terminado: es como se cierra un evento, tambien uno
--- cuyo hilo oculto ya se borro (la marca ya no se puede quitar). No escribe
--- publicaciones ni communities, y no toma comunidad:eventos:<comunidad>: si
--- cancela mientras alguien crea, la creacion a lo mas no ve el lugar de
--- "proximos" que se libera, y ningun tope se pasa por eso.
+-- cuyo hilo oculto ya se borro (la marca ya no se puede quitar). Cancelar uno
+-- terminado corrige el registro: los numeros del mando (Tarea 8) dejan fuera
+-- los cancelados. No escribe publicaciones ni communities, y no toma
+-- comunidad:eventos:<comunidad>: si cancela mientras alguien crea, la
+-- creacion a lo mas no ve el lugar de "proximos" que se libera, y ningun tope
+-- se pasa por eso.
 --
 -- EL AVISO "cancelado" va a quien marco "Asistire", menos quien cancela y
 -- quien tenga bloqueo con quien cancela, solo si el evento se ve (comunidad
--- viva, evento no oculto por moderacion), con el titulo y la fecha del
--- evento. Las asistencias se quedan: dejar de ir se puede, y
--- alternar_asistencia_evento ya no deja marcar "Asistire" en un cancelado.
+-- viva, evento no oculto por moderacion) y no ha terminado
+-- (comunidad_evento_fin >= now()), con el titulo y la fecha del evento. Uno
+-- terminado se cancela sin aviso: sus asistencias sobreviven a la salida y al
+-- veto (1.13), y el aviso le llevaria el titulo a ex miembros y vetados. Las
+-- asistencias se quedan: dejar de ir se puede, y alternar_asistencia_evento
+-- ya no deja marcar "Asistire" en un cancelado.
 -- ---------------------------------------------------------------------------
 create or replace function public.cancelar_evento_comunidad(p_event_id uuid)
 returns jsonb
@@ -2302,13 +2318,17 @@ BEGIN
          updated_at   = now()
    WHERE e.id = p_event_id;
 
-  -- El aviso, solo si el evento se ve: comunidad viva y evento no oculto.
+  -- El aviso, solo si el evento se ve (comunidad viva, evento no oculto) y no
+  -- ha terminado: las asistencias a uno terminado sobreviven a la salida y al
+  -- veto, y el aviso le llevaria el titulo a quien ya no esta.
   SELECT c.nombre INTO v_nombre
     FROM public.communities c
    WHERE c.id = v_comunidad
      AND c.is_hidden = FALSE
      AND c.archived_at IS NULL;
-  IF FOUND AND NOT v_evento.oculto_por_moderacion THEN
+  IF FOUND
+     AND NOT v_evento.oculto_por_moderacion
+     AND public.comunidad_evento_fin(v_evento.inicia_at, v_evento.termina_at) >= now() THEN
     PERFORM public.comunidad_notifica_varios(
       ARRAY(SELECT r.user_id
               FROM public.community_event_rsvps r
@@ -2328,7 +2348,7 @@ END;
 $function$;
 
 comment on function public.cancelar_evento_comunidad(uuid) is
-  'El mando (owner o moderador), o un admin o moderador de VICINO (has_role), cancela un evento y recibe {cancelado: true}. Exige sesion, cuenta no suspendida y el evento (P0002 si no existe). Toma la llave comunidad:mando:<comunidad> antes de la fila del evento (FOR UPDATE); no toma comunidad:eventos:<comunidad> ni escribe publicaciones ni communities. Cancela con la comunidad en cualquier estado y tambien un evento oculto por moderacion o terminado. Si ya estaba cancelado devuelve lo mismo, sin avisar otra vez ni mover cancelado_at. Si no, pone cancelado_at y avisa "cancelado" (comunidad_evento) a quien asiste, menos quien cancela y quien tenga bloqueo con quien cancela, solo con la comunidad viva y el evento no oculto. Las asistencias se quedan.';
+  'El mando (owner o moderador), o un admin o moderador de VICINO (has_role), cancela un evento y recibe {cancelado: true}. Exige sesion, cuenta no suspendida y el evento (P0002 si no existe). Toma la llave comunidad:mando:<comunidad> antes de la fila del evento (FOR UPDATE); no toma comunidad:eventos:<comunidad> ni escribe publicaciones ni communities. Cancela con la comunidad en cualquier estado y tambien un evento oculto por moderacion o terminado. Si ya estaba cancelado devuelve lo mismo, sin avisar otra vez ni mover cancelado_at. Si no, pone cancelado_at y avisa "cancelado" (comunidad_evento) a quien asiste, menos quien cancela y quien tenga bloqueo con quien cancela, solo con la comunidad viva, el evento no oculto y sin terminar (comunidad_evento_fin >= now()). Un evento terminado se cancela sin aviso: corrige el registro, y sus asistencias sobreviven a la salida y al veto, asi que el aviso le llevaria el titulo a ex miembros y vetados. Las asistencias se quedan.';
 
 revoke all on function public.cancelar_evento_comunidad(uuid) from public, anon, authenticated;
 grant execute on function public.cancelar_evento_comunidad(uuid) to authenticated;

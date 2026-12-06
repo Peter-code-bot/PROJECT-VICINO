@@ -746,7 +746,11 @@ test("asistentes_de_evento solo para el mando", ...);
     titulo, reescribe el cuerpo: lee `post_id` sin
     bloquear, bloquea esa publicacion (`FOR NO KEY UPDATE`) ANTES del `FOR UPDATE` del
     evento y, con el evento ya bloqueado, vuelve a revisar `post_id` (borrar la
-    publicacion bloquea primero la publicacion y despues el evento). Aviso `cambio` a
+    publicacion bloquea primero la publicacion y despues el evento). No reescribe el
+    cuerpo si la moderacion tiene oculta esa publicacion (`is_hidden`, leido con ella ya
+    bloqueada): `reports` no guarda copia del contenido y la moderacion revisa la
+    publicacion viva; si la restaura, el hilo muestra el titulo de cuando se oculto hasta
+    el siguiente cambio de titulo. Aviso `cambio` a
     quien asiste (menos quien actua y quien tenga bloqueo con quien actua) si cambio
     inicio, fin o algo del lugar y `ultimo_aviso_cambio_at` es nulo o tiene mas de
     `aviso_cambio_minutos`; entonces lo actualiza. Con el evento `oculto_por_moderacion`
@@ -755,9 +759,13 @@ test("asistentes_de_evento solo para el mando", ...);
     Mando, o `has_role(auth.uid(), 'admin')` o `has_role(auth.uid(), 'moderator')`.
     Siempre toma la llave `comunidad:mando:<community_id>` antes del `FOR UPDATE` de la
     fila, igual que editar. Si ya estaba cancelado, no avisa otra vez. Si no, pone `cancelado_at` y
-    avisa `cancelado` a quien asiste, salvo con el evento `oculto_por_moderacion`. Cancela
+    avisa `cancelado` a quien asiste, salvo con el evento `oculto_por_moderacion`, con la
+    comunidad no viva o con el evento ya terminado. Cancela
     tambien un evento oculto, sin aviso: es como se cierra uno cuyo hilo oculto ya se
-    borro (la marca ya no se puede quitar).
+    borro (la marca ya no se puede quitar). Cancela tambien uno ya terminado, sin aviso:
+    corrige el registro (los numeros de la Tarea 8 dejan fuera los cancelados), y las
+    asistencias a eventos terminados sobreviven a la salida y al veto, asi que el aviso le
+    llevaria el titulo a ex miembros y vetados.
 
 - [ ] **Paso 1: escribir la prueba que falla:**
 
