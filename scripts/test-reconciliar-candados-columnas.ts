@@ -1,6 +1,6 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
-// Comprueba 20261206233000_reconciliar_candados_de_columnas (rescate de #32):
+// Comprueba 20261206233711_reconciliar_candados_de_columnas (rescate de #32):
 // el repo declara, columna por columna, tres privilegios que produccion ya
 // tiene asi desde hace meses (aplicados fuera de las migraciones) y que una
 // base armada desde el repo tenia de tabla entera, porque los permisos por
@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const ARCHIVO = "supabase/migrations/20261206233000_reconciliar_candados_de_columnas.sql";
+const ARCHIVO = "supabase/migrations/20261206233711_reconciliar_candados_de_columnas.sql";
 
 // Columnas de cada tabla (apps/web/types/database.types.ts).
 const PROFILES = [
