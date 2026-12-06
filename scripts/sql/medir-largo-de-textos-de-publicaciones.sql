@@ -7,7 +7,7 @@
 -- tabla por PostgREST con su sesion, con grants por columna, asi que un INSERT
 -- o UPDATE directo se salta los topes de la app:
 --   - titulo (la app corta en 120). Los RPC de venta lo copian en
---     messages.texto; con el tope de 2000 de messages (20261206210000), un
+--     messages.texto; con el tope de 2000 de messages (20261206235000), un
 --     titulo de unos 1850 caracteres haria fallar los avisos de compra y venta
 --     de ese producto.
 --   - descripcion (5000), color (40) y las demas columnas de texto: viajan en

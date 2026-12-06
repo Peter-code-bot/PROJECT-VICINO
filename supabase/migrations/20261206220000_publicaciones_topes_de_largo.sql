@@ -7,7 +7,7 @@
 -- INSERT o UPDATE directo se saltaba esos topes, y la base no tenia ninguno.
 --   - Los RPC de venta copian el titulo en messages.texto
 --     (iniciar_conversacion, iniciar_confirmacion_venta y confirmar_venta).
---     Con el tope de 2000 de messages (20261206210000), un titulo de unos 1850
+--     Con el tope de 2000 de messages (20261206235000), un titulo de unos 1850
 --     caracteres haria fallar con 23514 los avisos de compra y venta de ese
 --     producto. Tambien lo copian las notificaciones de venta y de citas y el
 --     terms_snapshot de sale_confirmations.
