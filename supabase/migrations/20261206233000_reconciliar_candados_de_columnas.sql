@@ -68,9 +68,8 @@ BEGIN
   END LOOP;
 
   -- 2. Las columnas de produccion; solo las que falten. Una columna que esta
-  --    base no tiene se salta: products_services.estado existe en produccion
-  --    pero ninguna migracion del repo la crea, y una base armada desde el
-  --    repo no puede romper por eso.
+  --    base no tiene se salta en vez de romper: products_services.estado
+  --    existe en produccion pero ninguna migracion del repo la crea.
   FOR par IN
     SELECT t.rol, t.tabla, t.privilegio, c.columna
       FROM (VALUES
