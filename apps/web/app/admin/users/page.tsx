@@ -14,7 +14,8 @@ import {
   primerValor,
   rangoVisible,
 } from "@/lib/admin/busqueda-usuarios";
-import { estaFueraDeMetricas } from "@/lib/admin/cuentas-fuera-de-metricas";
+import { etiquetaCuentaInterna } from "@/lib/admin/cuentas-fuera-de-metricas";
+import { leerCuentasInternas } from "@/lib/admin/cuentas-internas";
 import { leerUsuariosDelPanel } from "@/lib/admin/usuarios-del-panel";
 import { RoleActions } from "./role-actions";
 
@@ -47,11 +48,17 @@ export default async function AdminUsersPage({ searchParams }: Props) {
   const rolPedido = primerValor(params.role);
   const roleFilter = Constants.public.Enums.app_role.find((r) => r === rolPedido);
 
-  const resultado = await leerUsuariosDelPanel(createAdminClient(), {
-    palabras,
-    rol: roleFilter,
-    paginaPedida: leerPagina(params.page),
-  });
+  // Las etiquetas "Cuenta del equipo / de prueba / de demostracion" salen de
+  // public.cuentas_internas, el mismo criterio que cuenta la comunidad en /admin.
+  const admin = createAdminClient();
+  const [resultado, internas] = await Promise.all([
+    leerUsuariosDelPanel(admin, {
+      palabras,
+      rol: roleFilter,
+      paginaPedida: leerPagina(params.page),
+    }),
+    leerCuentasInternas(admin),
+  ]);
 
   const filtros = { q: q || undefined, role: roleFilter };
   const buscando = palabras.length > 0;
@@ -113,7 +120,12 @@ export default async function AdminUsersPage({ searchParams }: Props) {
             rol={roleFilter}
           />
 
-          {resultado.avisos.map((aviso) => (
+          {[
+            ...resultado.avisos,
+            ...(internas.ok
+              ? []
+              : ["No se pudo leer qué cuentas son internas: esta lista no las marca. El error quedó registrado en Sentry."]),
+          ].map((aviso) => (
             <p
               key={aviso}
               className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200"
@@ -126,6 +138,7 @@ export default async function AdminUsersPage({ searchParams }: Props) {
             <div className="space-y-2">
               {resultado.usuarios.map((u) => {
                 const roles = resultado.roles.get(u.id) ?? [];
+                const tipoInterno = internas.ok ? internas.tipos.get(u.id.toLowerCase()) : undefined;
                 const correo = enmascararCorreo(u.email);
                 const nombre = cleanDisplayName(publicProfileName(u, "Sin nombre"));
                 const codigo = u.user_id ?? u.username;
@@ -161,9 +174,10 @@ export default async function AdminUsersPage({ searchParams }: Props) {
                             {ETIQUETA_ROL[r] ?? r}
                           </span>
                         ))}
-                        {estaFueraDeMetricas(u) && (
+                        {tipoInterno !== undefined && (
                           <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
-                            Cuenta de prueba<span className="sr-only"> (no cuenta en las métricas del panel)</span>
+                            {etiquetaCuentaInterna(tipoInterno)}
+                            <span className="sr-only"> (no cuenta en las métricas del panel)</span>
                           </span>
                         )}
                       </div>
@@ -247,7 +261,7 @@ export default async function AdminUsersPage({ searchParams }: Props) {
         <p className="font-medium text-foreground">Roles disponibles:</p>
         <p>• <strong>Admin</strong> — Acceso completo: usuarios, métricas financieras, verificaciones, disputas, moderación</p>
         <p>• <strong>Moderador</strong> — Acceso limitado: verificaciones, disputas, moderación de contenido (sin gestión de usuarios ni métricas financieras)</p>
-        <p>• <strong>Cuenta de prueba</strong> — Existe y funciona, pero no cuenta en las métricas del panel</p>
+        <p>• <strong>Cuenta del equipo, de prueba o de demostración</strong> — Se conserva, pero está marcada como interna: no cuenta en las métricas</p>
       </div>
     </div>
   );

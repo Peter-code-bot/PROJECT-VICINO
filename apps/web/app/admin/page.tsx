@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { contarComunidad } from "@/lib/admin/metricas-comunidad";
+import { avisoSinMarcar, notaDeComunidad } from "@/lib/admin/cuentas-fuera-de-metricas";
 import { formatPrice } from "@vicino/shared";
 import { Users, Package, Handshake, TrendingUp, AlertCircle, ShieldAlert } from "lucide-react";
 import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
@@ -20,24 +21,21 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
   const days = metricsPeriod((await searchParams).periodo);
   const behavior = await loadBehaviorReport("admin", days);
 
-  // Usuarios reales: sin las cuentas de prueba que existen y se conservan
-  // pero no son gente (lib/admin/cuentas-fuera-de-metricas.ts). Si el
-  // criterio no se puede aplicar, se muestra el total sin filtrar y se dice
-  // con un aviso que no se confunde con la nota normal.
+  // Usuarios reales: sin las cuentas de public.cuentas_internas (equipo, prueba
+  // y demostracion), el mismo criterio de las metricas para terceros
+  // (lib/admin/cuentas-fuera-de-metricas.ts). Si el criterio no se puede
+  // aplicar, se muestra el total sin filtrar y se dice con un aviso que no se
+  // confunde con la nota normal.
   const comunidad = await contarComunidad(createAdminClient());
   let totalUsers: number | null;
   let totalSellers: number | null;
   let notaComunidad: string | null;
+  let avisoComunidad: string | null = null;
   if (comunidad.ok) {
-    const { excluidas } = comunidad.conteo;
     totalUsers = comunidad.conteo.usuarios;
-    totalSellers = comunidad.conteo.vendedores;
-    notaComunidad =
-      excluidas === 0
-        ? null
-        : excluidas === 1
-          ? "Sin contar 1 cuenta de prueba"
-          : `Sin contar ${excluidas} cuentas de prueba`;
+    totalSellers = comunidad.conteo.conModoVendedor;
+    notaComunidad = notaDeComunidad(comunidad.conteo.excluidas);
+    avisoComunidad = avisoSinMarcar(comunidad.conteo.sinMarcar);
   } else {
     const [todos, vendedores] = await Promise.all([
       supabase.from("profiles").select("id", { count: "exact", head: true }),
@@ -48,7 +46,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
     notaComunidad =
       totalUsers === null
         ? "No se pudo contar la comunidad"
-        : "Incluye cuentas de prueba: no se pudo aplicar el filtro";
+        : "Incluye las cuentas internas: no se pudo aplicar el filtro";
   }
 
   const { count: activeProducts } = await supabase
@@ -108,7 +106,9 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
             <span className="text-sm font-medium text-muted-foreground">Comunidad</span>
           </div>
           <p className="text-3xl font-heading font-bold mb-1">{totalUsers ?? "—"}</p>
-          <p className="text-sm font-medium text-blue-600/80 dark:text-blue-400/80">{totalSellers ?? "—"} vendedores activos</p>
+          {/* Es el Modo Vendedor encendido, no actividad: antes decia "vendedores
+              activos" y esa cifra circulaba como si lo fuera. */}
+          <p className="text-sm font-medium text-blue-600/80 dark:text-blue-400/80">{totalSellers ?? "—"} con modo vendedor</p>
           {notaComunidad && (
             <p
               className={
@@ -119,6 +119,9 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
             >
               {notaComunidad}
             </p>
+          )}
+          {avisoComunidad && (
+            <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-300">{avisoComunidad}</p>
           )}
           <div className="absolute right-0 bottom-0 opacity-5 group-hover:opacity-10 transition-opacity translate-x-1/4 translate-y-1/4">
             <Users className="w-24 h-24" />
