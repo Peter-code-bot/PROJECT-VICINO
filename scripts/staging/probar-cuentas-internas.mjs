@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { staging, http, rpc, crearUsuario } from './fixtures.mjs';
+import { staging, http, rpc, crearUsuario, cabeceras } from './fixtures.mjs';
 import { sql, REPO_ROOT } from './lib.mjs';
 
 const cfg = staging();
@@ -102,7 +102,7 @@ const limpiarPropios = async () => {
 const admin = async (method, ruta, body) => {
   const res = await fetch(`${cfg.url}${ruta}`, {
     method,
-    headers: { apikey: cfg.service, Authorization: `Bearer ${cfg.service}`, 'Content-Type': 'application/json' },
+    headers: { ...cabeceras(cfg, cfg.service), 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -486,7 +486,7 @@ const main = async () => {
     await caso('vistas previas de invitado sin lo sintetico (si el staging tiene cobertura de operacion)', async () => {
       const adm = (fn) => fetch(`${cfg.url}/rest/v1/rpc/${fn}`, {
         method: 'POST',
-        headers: { apikey: cfg.service, Authorization: `Bearer ${cfg.service}`, 'Content-Type': 'application/json' },
+        headers: { ...cabeceras(cfg, cfg.service), 'Content-Type': 'application/json' },
         body: JSON.stringify({ result_limit: 50 }),
       }).then((r) => r.json());
       const [sol, com, posts] = await Promise.all([adm('home_guest_requests_preview'), adm('home_guest_communities_preview'), adm('home_guest_posts_preview')]);
@@ -546,7 +546,7 @@ const main = async () => {
       // ese rol, que no tiene USAGE sobre vicino_guard ni lee cuentas_internas.
       const ins = await fetch(`${cfg.url}/rest/v1/reviews`, {
         method: 'POST',
-        headers: { apikey: cfg.service, Authorization: `Bearer ${cfg.service}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        headers: { ...cabeceras(cfg, cfg.service), 'Content-Type': 'application/json', Prefer: 'return=minimal' },
         body: JSON.stringify({ sale_confirmation_id: v, product_id: u.pT1c, reviewer_id: u.E2.id, reviewed_id: JAVIER,
           review_type: 'buyer_to_seller', rating: 5, comentario: 'Resena [FIXTURE]' }),
       });
