@@ -65,7 +65,7 @@ test("el cliente que lanza al verificar tambien da 503 y se reporta con su clase
   };
   // crearCliente fuera del try lanza: es el contrato (configuracion rota), no cambia.
   await assert.rejects(identidadBearer(TOKEN, crearCliente), FalloRaro);
-  assert.deepEqual(sentry.captureException.llamadas, [], "quien llama lo reporta");
+  assert.equal(sentry.captureException.llamadas.length, 0, "quien llama lo reporta");
 
   const clienteQueLanza = {
     auth: {
