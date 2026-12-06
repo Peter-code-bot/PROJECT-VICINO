@@ -44,15 +44,54 @@ type Regla = readonly string[] | typeof TODAS_LAS_COLUMNAS;
 export type ReglasDeRedaccion = Readonly<Record<string, Regla>>;
 
 /**
- * Para extenderlo basta una linea por tabla. La del OCR, cuando exista su
- * migracion, deberia ir con TODAS_LAS_COLUMNAS: guarda indicadores de un
+ * Para extenderlo basta una linea por tabla o por RPC. La del OCR, cuando exista
+ * su migracion, deberia ir con TODAS_LAS_COLUMNAS: guarda indicadores de un
  * documento de identidad y nada de eso tiene que estar en Sentry.
+ *
+ * Va `as const` para que saneo-supabase.test.ts compruebe al compilar que cada
+ * nombre existe en los tipos de la base: una errata dejaria pasar el dato.
  */
-export const COLUMNAS_REDACTADAS: ReglasDeRedaccion = {
+export const COLUMNAS_REDACTADAS = {
   // ai_analysis_raw guarda la nota completa del modelo, con el nombre leido de
   // la INE y observaciones libres; university_name es la universidad declarada.
   seller_verification: ["ai_analysis_raw", "university_name"],
-};
+  // fcm_token es la direccion con la que FCM entrega avisos a ese telefono; la
+  // escribe usePushNotifications. El null del cierre de sesion pasa tal cual.
+  profiles: ["fcm_token"],
+  // Registro de Apple Wallet (/api/wallet/apple/v1/devices/...). push_token es la
+  // direccion con la que APNs avisa a ese telefono. device_library_identifier lo
+  // identifica de forma estable y es la unica llave de la ruta que lista sus
+  // pases. Para diagnosticar queda pass_id.
+  apple_device_registrations: ["push_token", "device_library_identifier"],
+
+  // Argumentos de RPC: la clave es el nombre de la funcion. Se tacha lo que
+  // identifica o contacta a la persona (nombre, @usuario, correo, enlaces, foto,
+  // IP), el texto de su perfil, lo que escribe en privado a otra persona y lo que
+  // el equipo escribe sobre ella. Se deja lo que diagnostica: ids, pasos, tipos
+  // y montos.
+  registration_email_exists: ["p_email"],
+  update_profile_and_pause_products: [
+    "p_nombre", "p_bio", "p_foto", "p_ubicacion", "p_nombre_negocio", "p_descripcion_negocio",
+  ],
+  guardar_enlaces_negocio: ["p_enlaces"],
+  set_username: ["p_username"],
+  // Las sugerencias salen del correo y del nombre de la persona.
+  consultar_usuarios_onboarding: ["p_username", "p_sugerencias"],
+  guardar_paso_onboarding_v2: [
+    "p_username", "p_nombre", "p_bio", "p_foto", "p_nombre_negocio", "p_descripcion_negocio",
+  ],
+  // p_fields lleva un dato del perfil por llamada (nombre, @usuario, bio, foto...).
+  guardar_checkpoint_onboarding_v3: ["p_fields"],
+  activar_modo_vendedor: ["p_nombre_negocio", "p_descripcion_negocio", "p_foto"],
+  registrar_consentimiento_biometrico: ["p_ip"],
+  iniciar_confirmacion_venta: ["p_notas"],
+  responder_intencion_compra: ["p_notas"],
+  solicitar_union_comunidad: ["p_mensaje"],
+  reject_verification_atomic: ["p_note"],
+  // El aviso del rechazo repite la nota del equipo.
+  notify_user_as_staff: ["p_mensaje"],
+  resolve_dispute_admin: ["p_nota"],
+} as const satisfies ReglasDeRedaccion;
 
 /**
  * Coordenadas, en CUALQUIER tabla o RPC y a cualquier profundidad. Ya no es una

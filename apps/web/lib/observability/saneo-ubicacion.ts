@@ -23,6 +23,8 @@
  *   en los spans, `contexts.supabase.{query,body}` en el error y `query`/`body`
  *   en sus migas. Sale el valor de las columnas de ubicacion a cualquier
  *   profundidad, ademas de lo que ya redacta sanitizeBody (saneo-supabase.ts).
+ *   En los filtros sale tambien el valor de las columnas de
+ *   COLUMNAS_REDACTADAS (saneo-filtros.ts).
  * - TODAS las cookies, no solo vicino_location: `request.cookies`, la cabecera
  *   `cookie` y los atributos `http.request.header.cookie*` y
  *   `http.response.header.set_cookie*` del span raiz. El SDK de servidor 10.75
@@ -56,17 +58,19 @@ import {
   esClaveDeUbicacion,
   pareceCoordenada,
   redactarCoordenadas,
-  sanearConsultaPostgrest,
 } from "./saneo-coordenadas";
 import {
   esHostSinQuery,
+  esParametroFuera,
   esUrlDeAdmin,
   exigeSinQuery,
   pareceUrl,
   quitarQuery,
   sanearParametros,
+  sanearRuta,
   sanearUrl,
 } from "./saneo-url";
+import { sanearFiltrosSupabase } from "./saneo-filtros";
 
 export { sanearParametros, sanearUrl } from "./saneo-url";
 
@@ -102,6 +106,14 @@ const CUERPO_EN_ATRIBUTO = /^http\.request\.body(?:\..+)?$/i;
  * `request.headers`.
  */
 const CABECERA_CON_CREDENCIAL = /authorization|token|secret|signature|api[-_]?key|csrf|xsrf|session|password/i;
+
+/**
+ * Los parametros de la ruta dinamica que Vercel manda en una revalidacion
+ * (nxtP<segmento>=valor&...): los mismos datos que la ruta y que la query que
+ * arma la CDN (saneo-url.ts). Next los lee como respaldo (base-server.js).
+ */
+const CABECERA_DE_RUTA_DE_VERCEL = "x-now-route-matches";
+const CABECERA_DE_RUTA_EN_ATRIBUTO = /^http\.(?:request|response)\.header\.x[-_]now[-_]route[-_]matches/i;
 
 /** Claves cuyo valor es solo la query o solo el fragmento, con o sin `?`/`#`. */
 const CLAVES_QUERY: ReadonlySet<string> = new Set([
@@ -163,11 +175,14 @@ function esObjeto(valor: unknown): valor is Datos {
  *   que sale del panel conserva su query (sin coordenadas).
  * - delPanel: el evento es del panel de admin; los filtros de PostgREST
  *   pierden todos sus valores.
+ * - tabla: `db.table` de un span de Supabase, para la regla de su tabla en
+ *   COLUMNAS_REDACTADAS. Las migas no la traen.
  */
 interface Ambito {
   hostSinQuery: boolean;
   sinQuery: boolean;
   delPanel: boolean;
+  tabla?: string;
 }
 
 function ambitoDe(datos: Datos, delPanel: boolean): Ambito {
@@ -179,7 +194,8 @@ function ambitoDe(datos: Datos, delPanel: boolean): Ambito {
       const valor = datos[clave];
       return typeof valor === "string" && exigeSinQuery(valor);
     });
-  return { hostSinQuery, sinQuery, delPanel };
+  const tabla = typeof datos["db.table"] === "string" ? datos["db.table"] : undefined;
+  return { hostSinQuery, sinQuery, delPanel, tabla };
 }
 
 /**
@@ -224,10 +240,17 @@ function sanearTextoLibre(clave: string, valor: string, ambito: Ambito): string 
 }
 
 function sanearValor(clave: string, valor: unknown, ambito: Ambito): unknown {
-  if (CABECERA_GEO_EN_ATRIBUTO.test(clave) || COOKIE_EN_ATRIBUTO.test(clave) || CUERPO_EN_ATRIBUTO.test(clave)) {
+  if (
+    CABECERA_GEO_EN_ATRIBUTO.test(clave) ||
+    CABECERA_DE_RUTA_EN_ATRIBUTO.test(clave) ||
+    COOKIE_EN_ATRIBUTO.test(clave) ||
+    CUERPO_EN_ATRIBUTO.test(clave)
+  ) {
     return undefined;
   }
-  if (CLAVES_DE_CONSULTA.has(clave)) return sanearConsultaPostgrest(valor, { todos: ambito.delPanel });
+  if (CLAVES_DE_CONSULTA.has(clave)) {
+    return sanearFiltrosSupabase(valor, { tabla: ambito.tabla, todos: ambito.delPanel });
+  }
   if (CLAVES_DE_CUERPO.has(clave)) return redactarCoordenadas(valor);
   if (clave === "arguments") return sanearArgumentos(valor);
   // Las URLs y queries conocidas se sanean por su regla (Location de una
@@ -301,7 +324,7 @@ function sanearQueryComoObjeto(datos: Datos): Datos {
   let cambio = false;
   const salida: Array<[string, unknown]> = [];
   for (const [clave, valor] of Object.entries(datos)) {
-    if (esClaveDeUbicacion(clave)) {
+    if (esParametroFuera(clave)) {
       cambio = true;
       continue;
     }
@@ -320,7 +343,7 @@ function sanearQueryComoPares(pares: readonly unknown[]): readonly unknown[] {
       salida.push(par);
       continue;
     }
-    if (esClaveDeUbicacion(par[0])) {
+    if (esParametroFuera(par[0])) {
       cambio = true;
       continue;
     }
@@ -345,11 +368,15 @@ function sanearCabecera(valor: unknown): unknown {
   return typeof valor === "string" && pareceUrl(valor) ? sanearUrl(valor) : valor;
 }
 
-/** Fuera enteras: la cabecera cookie, las que llevan credenciales y la geolocalizacion por IP de Vercel. */
+/**
+ * Fuera enteras: la cabecera cookie, las que llevan credenciales, la
+ * geolocalizacion por IP de Vercel y los parametros de ruta de una revalidacion.
+ */
 function esCabeceraFuera(nombre: string): boolean {
   const minusculas = nombre.trim().toLowerCase();
   return (
     minusculas === "cookie" ||
+    minusculas === CABECERA_DE_RUTA_DE_VERCEL ||
     CABECERA_CON_CREDENCIAL.test(minusculas) ||
     minusculas.startsWith(PREFIJO_CABECERA_GEO)
   );
@@ -444,7 +471,8 @@ function sanearContexto(nombre: string, contexto: unknown, delPanel: boolean): u
     if (datos !== contexto.data) cambios.data = datos;
   }
   if (nombre === "supabase") {
-    const consulta = sanearConsultaPostgrest(contexto.query, { todos: delPanel });
+    // El error no trae la tabla: solo cuentan los nombres de columna.
+    const consulta = sanearFiltrosSupabase(contexto.query, { todos: delPanel });
     if (consulta !== contexto.query) cambios.query = consulta;
     const cuerpo = redactarCoordenadas(contexto.body);
     if (cuerpo !== contexto.body) cambios.body = cuerpo;
@@ -576,8 +604,9 @@ function contextosSinUrl(contextos: unknown): Datos | undefined {
   return Object.fromEntries(salida);
 }
 
+/** Para el respaldo: la ruta sin query y sin el dispositivo de Wallet, sin pasar por el saneo completo. */
 function nombreSinQuery(nombre: unknown): unknown {
-  return typeof nombre === "string" ? nombre.split(/[?#]/, 1)[0] : nombre;
+  return typeof nombre === "string" ? sanearRuta(nombre.split(/[?#]/, 1)[0] ?? "") : nombre;
 }
 
 /**

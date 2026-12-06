@@ -1,7 +1,9 @@
 /**
  * Que cuenta como ubicacion y como se redacta dentro de cuerpos, consultas de
  * PostgREST y grabaciones de Replay. Funciones puras: no mutan lo que reciben
- * y devuelven el MISMO valor si no habia nada que quitar.
+ * y devuelven el MISMO valor si no habia nada que quitar. Solo
+ * sanearConsultaPostgrest lee el entorno: el interruptor de la bandeja
+ * unificada (podriaUnirCuentas).
  *
  * Por que por PALABRAS y no con una lista cerrada de claves: la lista de la
  * primera version (lat, user_lat, p_lat, ubicacion_geo...) se quedaba corta en
@@ -199,32 +201,121 @@ function arbolMencionaUbicacion(arbol: string): boolean {
     .some((columna) => columna !== "" && esClaveDeUbicacion(columna));
 }
 
+/** is.null, not.is.null, eq.null...: comprobar un nulo no lleva dato y sirve para diagnosticar. */
+const VALOR_SIN_DATO = /^(?:not\.)?(?:(?:is|eq|neq)\.)?null$/i;
+
+/**
+ * El nombre de columna de un trozo de filtro: sin la ruta JSON
+ * ("ai_analysis_raw->>nombre"), sin un cast, sin comillas ni espacios.
+ */
+function nombreDeColumna(trozo: string): string {
+  return (trozo.split("->")[0] ?? "").split("::")[0]?.replace(/"/g, "").trim() ?? "";
+}
+
+/**
+ * Si algun trozo del texto nombra una columna redactada: la columna de
+ * "eq(tabla.columna, ...)" con su tabla delante, o cualquier condicion de un
+ * arbol "or(col.op.valor,and(...))", tambien con tabla delante. Revisar todos
+ * los trozos solo puede tachar de mas, nunca dejar pasar.
+ */
+function mencionaColumna(texto: string, esColumnaRedactada: EsColumnaRedactada): boolean {
+  return texto.split(/[(),.]/).some((trozo) => {
+    const nombre = nombreDeColumna(trozo);
+    return nombre !== "" && esColumnaRedactada(nombre);
+  });
+}
+
+interface ReglaDeFiltro {
+  todos: boolean;
+  esColumnaRedactada: EsColumnaRedactada;
+}
+
+/**
+ * 8-4-4-4-12 hexadecimales en cualquier parte del texto, sin exigir nada
+ * alrededor: entre comillas, en cs.{...} o like.*...*, en una lista, bajo una
+ * ruta JSON o pegado a otro caracter.
+ */
+const UUID = /[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}/i;
+
+/**
+ * Con la bandeja unificada (chat multicuentas) encendida, el navegador de una
+ * cuenta tambien consulta como otra cuenta guardada en el telefono, y esos
+ * filtros llevan el id de la otra cuenta y los de sus chats:
+ * "or(buyer_id.eq.<id>,seller_id.eq.<id>)". En Sentry quedarian dentro de la
+ * sesion de la primera y unirian dos cuentas de la misma persona, asi que un
+ * UUID sale como una coordenada. Con el interruptor apagado los ids se quedan:
+ * sirven para diagnosticar y no unen nada.
+ *
+ * El interruptor se lee en cada llamada y con la referencia literal: Next solo
+ * sustituye NEXT_PUBLIC_* en el bundle del navegador cuando aparece escrita
+ * completa. Si no la sustituyo y el runtime no tiene process, leerla lanza:
+ * entonces la bandeja no esta encendida, y un gancho de Sentry no debe lanzar.
+ */
+function podriaUnirCuentas(texto: string): boolean {
+  try {
+    return process.env.NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA === "1" && UUID.test(texto);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Una entrada de `db.query` como la arma @supabase/sentry-js-integration 0.3.0
  * (common.js, translateFiltersIntoMethods): "select(...)", "gte(columna, valor)"
  * o el arbol "or(col.op.valor,...)". Con `todos`, sale el valor de cualquier
  * filtro, no solo el de ubicacion.
+ *
+ * Un and=(...) no llega como arbol: la integracion lo parte por el primer
+ * punto y deja "filter(and, op.valor,col.op.valor))", con la primera columna
+ * perdida. Como no se puede saber cual era, su valor sale siempre.
+ *
+ * Con la bandeja unificada, lo que aun lleve un UUID sale entero: una entrada
+ * sin parentesis, o un UUID en la columna o en el metodo (la integracion no
+ * los arma asi). Un select(...) no lleva datos y se queda siempre.
  */
-function sanearFiltro(filtro: string, todos: boolean): string {
+function sanearFiltro(filtro: string, regla: ReglaDeFiltro): string {
   if (/^select\(/i.test(filtro)) return filtro;
+  const limpio = sanearCondicion(filtro, regla);
+  return podriaUnirCuentas(limpio) ? REDACTADO : limpio;
+}
+
+/** El valor sale si es de ubicacion, de una columna redactada, del panel o, con la bandeja, un UUID. */
+function sanearCondicion(filtro: string, { todos, esColumnaRedactada }: ReglaDeFiltro): string {
   const partes = /^([^()]*)\(([\s\S]*)\)$/.exec(filtro);
   if (!partes) return todos || pareceCoordenada(filtro) ? REDACTADO : filtro;
   const metodo = partes[1] ?? "";
   const dentro = partes[2] ?? "";
   const coma = dentro.indexOf(", ");
   if (LOGICA_POSTGREST.test(metodo) || coma === -1) {
-    return todos || arbolMencionaUbicacion(dentro) ? `${metodo}(${REDACTADO})` : filtro;
+    const tachar =
+      todos || arbolMencionaUbicacion(dentro) || podriaUnirCuentas(dentro) || mencionaColumna(dentro, esColumnaRedactada);
+    return tachar ? `${metodo}(${REDACTADO})` : filtro;
   }
   const columna = dentro.slice(0, coma);
   const valor = dentro.slice(coma + 2);
   if (todos && valor === "") return filtro;
-  return todos || esClaveDeUbicacion(columna) || pareceCoordenada(valor) ? `${metodo}(${columna}, ${REDACTADO})` : filtro;
+  const redactada =
+    valor !== "" &&
+    (LOGICA_POSTGREST.test(columna.trim()) ||
+      (mencionaColumna(columna, esColumnaRedactada) && !VALOR_SIN_DATO.test(valor.trim())));
+  const tachar = todos || redactada || esClaveDeUbicacion(columna) || pareceCoordenada(valor) || podriaUnirCuentas(valor);
+  return tachar ? `${metodo}(${columna}, ${REDACTADO})` : filtro;
 }
 
-/** `todos`: en un evento del panel de admin sale el valor de TODOS los filtros. */
+/** Recibe el nombre limpio (sin tabla, ruta JSON ni comillas) tal como viene en la consulta. */
+export type EsColumnaRedactada = (columna: string) => boolean;
+
+/**
+ * `todos`: en un evento del panel de admin sale el valor de TODOS los filtros.
+ * `esColumnaRedactada`: columnas cuyo valor tampoco sale aunque no sean de
+ * ubicacion (las de COLUMNAS_REDACTADAS, saneo-supabase.ts).
+ */
 export interface OpcionesDeConsulta {
   todos?: boolean;
+  esColumnaRedactada?: EsColumnaRedactada;
 }
+
+const NINGUNA_COLUMNA: EsColumnaRedactada = () => false;
 
 /**
  * `db.query` (atributo del span) y `query` (contexts.supabase y migas): la
@@ -233,13 +324,18 @@ export interface OpcionesDeConsulta {
  * argumentos de una RPC por GET llegan aqui como "filter(p_lat, 0414)". En el
  * panel de admin cualquier filtro puede llevar lo que se busco sobre otra
  * persona (un .ilike("email", ...)), asi que con `todos` no queda ningun valor.
+ * Con la bandeja unificada encendida tampoco queda ningun UUID fuera de un
+ * select(...) (podriaUnirCuentas).
  */
 export function sanearConsultaPostgrest(consulta: unknown, opciones: OpcionesDeConsulta = {}): unknown {
   if (!Array.isArray(consulta)) return consulta;
-  const todos = opciones.todos === true;
+  const regla: ReglaDeFiltro = {
+    todos: opciones.todos === true,
+    esColumnaRedactada: opciones.esColumnaRedactada ?? NINGUNA_COLUMNA,
+  };
   let cambio = false;
   const salida = consulta.map((filtro: unknown) => {
-    const limpio = typeof filtro === "string" ? sanearFiltro(filtro, todos) : redactarCoordenadas(filtro);
+    const limpio = typeof filtro === "string" ? sanearFiltro(filtro, regla) : redactarCoordenadas(filtro);
     if (limpio !== filtro) cambio = true;
     return limpio;
   });

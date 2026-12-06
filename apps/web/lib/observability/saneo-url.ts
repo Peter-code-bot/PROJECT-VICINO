@@ -27,9 +27,16 @@
  * - Lo mismo DENTRO del valor de un parametro que sea otra URL: el middleware
  *   manda a /login?next=<ruta con su query codificada>, asi que una sesion de
  *   admin que caduca en /admin/users?q=... deja la busqueda en el next.
+ * - El parametro username de cualquier query: el onboarding prueba el @usuario
+ *   que escribe la persona en /api/onboarding/usuario?username=...
+ * - En la RUTA, aunque no haya query: el identificador del dispositivo de
+ *   Apple Wallet (/api/wallet/apple/v1/devices/<dispositivo>/...), que lo
+ *   identifica de forma estable. Sale como [redactado].
+ * - Los parametros que la CDN de Vercel anade a la query de una ruta dinamica
+ *   (nxtP<segmento>, nxtI<segmento>): repiten la ruta, dispositivo incluido.
  */
 
-import { esClaveDeUbicacion } from "./saneo-coordenadas";
+import { REDACTADO, esClaveDeUbicacion } from "./saneo-coordenadas";
 
 /**
  * Hosts que llevan coordenadas, firmas o filtros en la query: se mandan sin
@@ -59,6 +66,48 @@ const SEPARADORES_DE_QUERY = /([&;])/;
  * manda sin query: mas vale perder un parametro que dejar uno sin revisar.
  */
 const PROFUNDIDAD_MAXIMA = 4;
+
+/**
+ * Parametros que identifican a una persona: el @usuario que se prueba en el
+ * onboarding. Solo la clave exacta, en mayusculas o minusculas.
+ */
+const PARAMETROS_DE_PERSONA: ReadonlySet<string> = new Set(["username"]);
+
+/**
+ * El segmento del dispositivo en la ruta del servicio web de Apple Wallet, en
+ * cualquier parte del texto (con host, con metodo delante), en mayusculas y con
+ * barras invertidas o repetidas. Un iPhone pide la ruta tal cual la da
+ * webServiceURL; una con separadores codificados (%2F) no la manda un
+ * dispositivo real. Sin cuantificadores anidados: la busqueda es lineal.
+ */
+const DISPOSITIVO_DE_WALLET = /((?:^|[\\/])wallet[\\/]+apple[\\/]+v1[\\/]+devices[\\/]+)([^\\/?#]+)/gi;
+/** [deviceId] en la plantilla de la ruta (http.route) o el [redactado] de una pasada anterior. */
+const MARCADOR_DE_RUTA = /^\[[^\]]*\]$/;
+
+/**
+ * Al enrutar una ruta dinamica, la CDN de Vercel le anade a la query sus
+ * parametros: nxtP<segmento>, y nxtI<segmento> en una ruta interceptada. Next
+ * los quita de req.url (normalizeCdnUrl en next/dist/server/server-utils.js),
+ * pero el SDK ya leyo la URL antes. Mismo prefijo que reconoce Next.
+ */
+const PARAMETRO_DE_RUTA_DE_NEXT = /^nxt[PI]/;
+
+/** El parametro sale entero de la query: es de ubicacion, identifica a una persona o repite la ruta. */
+export function esParametroFuera(clave: string): boolean {
+  const limpia = clave.trim();
+  return (
+    esClaveDeUbicacion(clave) ||
+    PARAMETROS_DE_PERSONA.has(limpia.toLowerCase()) ||
+    PARAMETRO_DE_RUTA_DE_NEXT.test(limpia)
+  );
+}
+
+/** La ruta (o lo que haya antes de ? y #) sin el identificador del dispositivo de Apple Wallet. */
+export function sanearRuta(ruta: string): string {
+  return ruta.replace(DISPOSITIVO_DE_WALLET, (coincidencia: string, prefijo: string, segmento: string) =>
+    MARCADOR_DE_RUTA.test(segmento) ? coincidencia : `${prefijo}${REDACTADO}`,
+  );
+}
 
 function decodificarSeguro(texto: string): string {
   try {
@@ -172,9 +221,9 @@ function sanearValorDelPar(valor: string, profundidad: number): string {
   return limpio === decodificado ? valor : encodeURIComponent(limpio);
 }
 
-/** Un par clave=valor: undefined si es de ubicacion; si su valor es otra URL, saneada. */
+/** Un par clave=valor: undefined si sale entero (esParametroFuera); si su valor es otra URL, saneada. */
 function sanearPar(par: string, profundidad: number): string | undefined {
-  if (esClaveDeUbicacion(claveDelPar(par))) return undefined;
+  if (esParametroFuera(claveDelPar(par))) return undefined;
   const igual = par.indexOf("=");
   if (igual === -1) return par;
   const valor = par.slice(igual + 1);
@@ -202,14 +251,16 @@ function sanearUrlCon(url: string, sinQuery: boolean, profundidad: number): stri
   const inicioFragmento = url.indexOf("#");
   const sinFragmento = inicioFragmento === -1 ? url : url.slice(0, inicioFragmento);
   const inicioQuery = sinFragmento.indexOf("?");
-  if (inicioQuery === -1 && inicioFragmento === -1) return url;
-  const base = inicioQuery === -1 ? sinFragmento : sinFragmento.slice(0, inicioQuery);
+  const ruta = inicioQuery === -1 ? sinFragmento : sinFragmento.slice(0, inicioQuery);
+  // La ruta se sanea siempre, tenga o no query: el dispositivo de Wallet va en ella.
+  const base = sanearRuta(ruta);
+  if (inicioQuery === -1 && inicioFragmento === -1) return base;
   if (sinQuery || profundidad >= PROFUNDIDAD_MAXIMA || exigeSinQuery(base)) return base;
   const query = inicioQuery === -1 ? undefined : sinFragmento.slice(inicioQuery + 1);
   const fragmento = inicioFragmento === -1 ? undefined : url.slice(inicioFragmento + 1);
   const queryLimpia = query === undefined ? undefined : filtrarPares(query, profundidad);
   const fragmentoLimpio = fragmento === undefined ? undefined : filtrarPares(fragmento, profundidad);
-  if (queryLimpia === query && fragmentoLimpio === fragmento) return url;
+  if (base === ruta && queryLimpia === query && fragmentoLimpio === fragmento) return url;
   return `${base}${queryLimpia ? `?${queryLimpia}` : ""}${fragmentoLimpio ? `#${fragmentoLimpio}` : ""}`;
 }
 
