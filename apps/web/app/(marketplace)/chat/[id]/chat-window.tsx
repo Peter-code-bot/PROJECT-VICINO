@@ -5,6 +5,14 @@ import { publicProfileName } from "@vicino/shared";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, Glass } from "glisse";
 import { createClient } from "@/lib/supabase/client";
+import { useCuentaDelChat } from "@/components/chat/cuenta-del-chat";
+import type { AccionesDelChat } from "@/lib/chat/acciones-de-otra-cuenta";
+import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
+import { escribeComo, respondesComo } from "@/lib/chat/textos-de-cuenta";
+import { cuentasParaVivo } from "@/lib/chat/vivo-de-cuenta";
+import type { Cuenta } from "@/lib/cuentas/boveda";
+import { nombreVisible } from "@/lib/cuentas/cambio";
+import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { canalesGestionados, refrescoCoalescido } from "@/lib/realtime/canales-gestionados";
 import { recuperacionConexion } from "@/lib/realtime/recuperacion-conexion";
 import { reconciliarChat, recuperarVentasChat, fusionarMensajes, ultimoConfirmado, type Cursor, type Intervalo } from "@/lib/realtime/reconciliar-chat";
@@ -47,6 +55,59 @@ import { MAX_ADJUNTOS_POR_MENSAJE, type ChatAttachment } from "@vicino/shared";
 // initialCursor is null (no load-older affordance).
 const INITIAL_PAGE_SIZE = 50;
 const LOAD_OLDER_PAGE_SIZE = 30;
+
+/** Sin CuentaDelChatProvider se manda y se pagina como siempre: acciones de servidor con la cookie. */
+const ACCIONES_DE_LA_ACTIVA: AccionesDelChat = { enviar: sendMessage, anteriores: getMessagesBefore };
+
+// Los avisos que el chat ya da cuando algo falla sin un texto para la persona.
+const AVISO_ENVIAR = "No se pudo enviar el mensaje";
+/** El de useInfiniteCursor cuando la accion rechaza sin mensaje. */
+const AVISO_ANTERIORES = "No se pudo cargar mas contenido";
+const AVISO_FOTOS = "No se pudieron enviar las fotos";
+
+/**
+ * Las acciones de otra cuenta, sin mostrar nunca el texto de un fallo.
+ *
+ * Su adaptador rechaza cuando el llavero no da token (sin_red, en_cambio,
+ * activa), sin red o con un 5xx, y ese mensaje no es para la persona: seria
+ * «Sesion de cuenta no disponible (sin_red)». El rechazo pasa a ser el aviso
+ * generico. Los { error } que resuelve al enviar (sesion vencida, cuenta que ya
+ * no esta, demasiadas solicitudes) ya vienen redactados y pasan tal cual.
+ * Cargar anteriores no va por la ruta: lee con el cliente de la cuenta, y
+ * PostgREST resuelve un fallo de red o del llavero como { error: "<nombre>:
+ * <mensaje>" }, asi que ahi todo error es el generico.
+ */
+function sinTextoDelFallo(acciones: AccionesDelChat): AccionesDelChat {
+  return {
+    async enviar(...args) {
+      try {
+        return await acciones.enviar(...args);
+      } catch {
+        return { error: AVISO_ENVIAR };
+      }
+    },
+    async anteriores(...args) {
+      try {
+        const resultado = await acciones.anteriores(...args);
+        return resultado.error ? { ...resultado, error: AVISO_ANTERIORES } : resultado;
+      } catch {
+        return { items: [], nextCursor: null, error: AVISO_ANTERIORES };
+      }
+    },
+  };
+}
+
+/**
+ * Con quien responde el chat de la cuenta activa: solo con la bandeja
+ * unificada encendida y otra cuenta guardada en el telefono. El nombre sale de
+ * la boveda, como en la hoja «Cuentas»; si la activa no esta guardada no hay
+ * nombre que dar y no se pinta la linea.
+ */
+function nombreDeLaActiva(cuentas: readonly Cuenta[], activa: string): string | null {
+  if (cuentasParaVivo(cuentas, activa, bandejaUnificadaActiva()).length === 0) return null;
+  const guardada = cuentas.find((c) => c.userId === activa);
+  return guardada ? nombreVisible(guardada) : null;
+}
 
 interface Message {
   id: string;
@@ -103,6 +164,12 @@ export function ChatWindow({
   deletedAt,
   hayProductosDisponibles = null,
 }: ChatWindowProps) {
+  // null = la cuenta activa, como siempre. Con otra cuenta llegan su cliente,
+  // sus acciones y su acuse de lectura (D10).
+  const cuenta = useCuentaDelChat();
+  const acciones = useMemo(() => (cuenta ? sinTextoDelFallo(cuenta.acciones) : ACCIONES_DE_LA_ACTIVA), [cuenta]);
+  const cuentas = useCuentas();
+  const nombreQueResponde = cuenta ? cuenta.nombre : nombreDeLaActiva(cuentas, currentUserId);
   const [replyTo, setReplyTo] = useState<{ id: string; label: string } | null>(null);
   const chatAccessRef = useRef({ allowed: true });
   // A5.1: cursor-based load-older via the shared hook. The hook owns
@@ -125,7 +192,7 @@ export function ChatWindow({
       if (!access.allowed) return { items: [], nextCursor: null };
       // The hook only invokes the action when cursor !== null (gated by
       // hasMore). The non-null assertion is safe.
-      const result = await getMessagesBefore(chatId, cursor as string, limit);
+      const result = await acciones.anteriores(chatId, cursor as string, limit);
       if (!access.allowed || access !== chatAccessRef.current) return { items: [], nextCursor: null };
       return { items: result.items as Message[], nextCursor: result.nextCursor, error: result.error };
     },
@@ -142,7 +209,7 @@ export function ChatWindow({
     applySnapshot: applySalesSnapshot, failed: salesFailed } = useDeferredSales(initialSaleConfirmations, salesSeed);
   const [retryingSales, setRetryingSales] = useState(false);
   const lastIncomingId = messages.findLast((message) => message.autor_id !== currentUserId)?.id ?? "";
-  useVisibleChatRead(chatId, currentUserId, lastIncomingId);
+  useVisibleChatRead(chatId, currentUserId, lastIncomingId, cuenta?.leer);
   const [input, setInput] = useState("");
   const [sendError, setSendError] = useState("");
   /** Fotos elegidas y aun sin mandar. Se vacia al enviar o al fallar. */
@@ -263,7 +330,8 @@ export function ChatWindow({
   // jump. The flag is set synchronously around loadOlder() so it is
   // open exactly across the window where the prepend commits.
   const isPrependingRef = useRef(false);
-  const supabase = createClient();
+  // createClient() devuelve el singleton del navegador; otra cuenta trae el suyo.
+  const supabase = useMemo(() => cuenta?.supabase ?? createClient(), [cuenta]);
 
   // FIFO map of optimistic temp ids per texto for the current user.
   // Key is the message texto; value is an array of in-flight tempIds in
@@ -306,7 +374,7 @@ export function ChatWindow({
 
   const sendMutation = useOptimisticMutation(
     ({ text, attachments, inquiryProduct, replyMessageId }: { tempId: string; text: string; attachments: ChatAttachment[]; inquiryProduct: string | null; replyMessageId: string | null }) =>
-      sendMessage(chatId, text, attachments, inquiryProduct, replyMessageId),
+      acciones.enviar(chatId, text, attachments, inquiryProduct, replyMessageId),
     {
       onMutate: ({ tempId, text, attachments }) => {
         inFlightSendsRef.current.add(tempId);
@@ -392,7 +460,7 @@ export function ChatWindow({
         const message =
           err instanceof Error && err.message
             ? err.message
-            : "No se pudo enviar el mensaje";
+            : AVISO_ENVIAR;
         setSendError(message);
       },
       // Chat must allow consecutive sends without blocking the second one
@@ -747,10 +815,12 @@ export function ChatWindow({
         // no volver a buscarlas en la galeria.
         setFotos(porSubir);
         setInput(text);
+        // Con otra cuenta, el texto del fallo puede ser el del llavero (Storage
+        // lo copia del rechazo de su token): ahi solo el aviso.
         setSendError(
-          error instanceof Error && error.message
-            ? `No se pudieron enviar las fotos: ${error.message}`
-            : "No se pudieron enviar las fotos",
+          !cuenta && error instanceof Error && error.message
+            ? `${AVISO_FOTOS}: ${error.message}`
+            : AVISO_FOTOS,
         );
       } finally {
         setSubiendo(false);
@@ -766,7 +836,7 @@ export function ChatWindow({
           mensajes (debajo viven el formulario de Confirmar venta, el selector
           de producto y el Historial, que no deben irse con el scroll), asi
           que su vidrio no desenfoca: .vidrio-plano. */}
-      <div className="vidrio-plano flex shrink-0 items-center gap-2 px-3 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+      <div className={cn("vidrio-plano flex shrink-0 items-center gap-2 px-3 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]", nombreQueResponde && "flex-wrap gap-y-1")}>
         <Link href="/chat" aria-label="Volver a mensajes" className="regresar shrink-0 rounded-full md:hidden">
           <Glass className="flex h-11 w-11 items-center justify-center rounded-full text-[color:var(--vidrio-tinta)]">
             <ChevronLeft aria-hidden="true" className="h-[22px] w-[22px]" strokeWidth={2.4} />
@@ -811,6 +881,13 @@ export function ChatWindow({
           >
             Confirmar venta
           </Button>
+        )}
+        {/* En su propia fila y no dentro de la capsula: a 375 px, con Confirmar
+            venta al lado, el truncado se comia justo el nombre de la cuenta. */}
+        {nombreQueResponde && (
+          <p className="basis-full truncate px-1 text-xs font-medium text-[color:var(--fg-muted)]">
+            {respondesComo(nombreQueResponde)}
+          </p>
         )}
       </div>
 
@@ -1085,7 +1162,7 @@ export function ChatWindow({
               disabled={recovery === "denied"}
               onChange={(e) => setInput(e.target.value)}
               maxLength={2000}
-              placeholder="Escribe un mensaje..."
+              placeholder={cuenta ? escribeComo(cuenta.nombre) : "Escribe un mensaje..."}
               // campo-sin-anillo: sin la linea verde del :focus-visible global
               // al escribir (pedido de Pedro, 22-nov; globals.css).
               className="campo-sin-anillo min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[color:var(--fg)] outline-none placeholder:text-[color:var(--fg-muted)]"
