@@ -236,6 +236,8 @@ test("cambiar la hora avisa a quien va, una vez por hora", async () => {
   }
   assert.deepEqual(ordenados(await avisados(event_id, "cambio")),
     ordenados(Array.from({ length: 1 + cambios.length }, () => [a, b]).flat()));
+  // Cada aviso mueve la hora del ultimo, tambien si ya tenia una: otro cambio enseguida no avisa.
+  assert.deepEqual(await editar(moderador, event_id, { lugar: "Kiosko sur" }), { aviso_cambio: false, post_id });
 });
 
 test("editar solo la descripcion no avisa", async () => {
@@ -461,6 +463,10 @@ test("editar y cancelar toman la llave de mando antes que la fila del evento", a
     assert.ok(def.search(/es_moderador_de_comunidad\(/) > llave, `${nombre}: el mando se revisa con la llave tomada`);
     assert.doesNotMatch(def, /comunidad:eventos:/);
     assert.doesNotMatch(def, /UPDATE\s+public\.communities\b/i);
+    // Una sola escritura de la fila del evento: una segunda, sobre la version que la misma transaccion ya escribio,
+    // vuelve a correr todas sus FK (RI_FKey_fk_upd_check_required) y bloquea sus padres despues del evento.
+    assert.equal(def.match(/\bUPDATE\s+public\.community_events\b/gi)?.length, 1,
+      `${nombre} escribe la fila del evento una sola vez`);
   }
   // Editar: la publicacion del hilo entre la llave y el evento; el hilo nuevo y la reescritura, despues del evento.
   const evento = editarDef.search(/\bFOR UPDATE\b/);
