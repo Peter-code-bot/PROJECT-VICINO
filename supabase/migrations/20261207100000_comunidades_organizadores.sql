@@ -20,8 +20,9 @@
 --   1. Tablas, columnas de organizador, topes y veto en la base.
 --   2. Invitaciones: crear, revocar, listar y canjear enlaces, y su vista
 --      previa.
---   Despues: eventos, fijadas, organizador y miembros, y al final la
---   verificacion (DO $verify$).
+--   3. Eventos: crear, ver y asistir, y el aviso "nuevo".
+--   Despues: editar y cancelar eventos, fijadas, organizador y miembros, y al
+--   final la verificacion (DO $verify$).
 --
 -- ---------------------------------------------------------------------------
 -- LA IDEA DE SEGURIDAD
@@ -54,6 +55,13 @@
 --   communities (alta o baja de miembro; alta, baja u ocultar una
 --   publicacion). Ninguna RPC nueva toma la llave de mando despues de bloquear
 --   una fila de evento.
+--   Crear un evento (seccion 3) toma solo comunidad:eventos:<comunidad>, antes
+--   de escribir nada, y despues escribe su hilo, una publicacion nueva
+--   (publicacion_cuenta bloquea communities), y al final el evento, una fila
+--   nueva: no bloquea ninguna fila de evento que ya exista. Ninguna RPC pide
+--   esa llave teniendo ya la fila de communities. Asistir toma
+--   comunidad:membresia:<usuario> y despues la fila del evento (FOR UPDATE),
+--   como salir; la asistencia que entra o sale solo escribe esa fila.
 -- Por que el evento va antes que communities: borrar una publicacion ya bloquea
 -- el evento primero (la FK de su hilo corre antes que publicacion_cuenta), y
 -- ocultarla o restaurarla tambien: la publicacion, luego el evento por el
@@ -73,6 +81,18 @@
 --   borre, oculte o restaure el hilo de un evento al que ella va, o con una
 --   RPC de evento que no tome la llave de mando. Postgres aborta una con 40P01
 --   y hay que repetirla.
+-- - Crear o asistir contra delete_user_data de la misma persona (seccion 3).
+--   Crear: el INSERT del hilo toma su perfil (FK de author_id) antes de que
+--   publicacion_cuenta pida communities; delete_user_data ya tiene communities
+--   y, al borrar el perfil, espera ese perfil. Es el mismo cruce que ya tiene
+--   publicar_en_comunidad. Asistir, si la persona creo el evento: asistir
+--   tiene la fila del evento y la asistencia nueva espera su perfil (FK de
+--   user_id); delete_user_data ya borro el perfil y el SET NULL de creado_por
+--   espera la fila del evento; este lo quita el paso 4 de la nota para T9.
+--   En los dos, Postgres aborta una con 40P01 y hay que repetirla. Avisar a
+--   un miembro que borra su cuenta no se cruza: delete_user_data escribe
+--   communities (su membresia) antes de borrar el perfil, el mismo orden que
+--   crear.
 -- - Canjear contra resolver_solicitud_union (seccion 2, A): canjear tiene la
 --   llave de membresia y espera la fila de la solicitud pendiente; resolver
 --   tiene esa fila y espera la llave. Postgres aborta una con 40P01 y hay que
@@ -153,6 +173,7 @@ BEGIN
       'public.profile_public_name(text, boolean, text, text)',
       'public.has_role(uuid, public.app_role)',
       'vicino_guard.cuenta_suspendida()',
+      'vicino_guard.bloqueados_conmigo()',
       'public.comunidad_notifica(uuid, text, text, text, jsonb)',
       'public.alternar_membresia_comunidad(uuid)',
       'public.solicitar_union_comunidad(uuid, text)',
@@ -1263,3 +1284,622 @@ comment on function public.vista_invitacion_comunidad(text) is
 
 revoke all on function public.vista_invitacion_comunidad(text) from public, anon, authenticated;
 grant execute on function public.vista_invitacion_comunidad(text) to service_role;
+
+
+-- ===========================================================================
+-- 3. EVENTOS (D3, D8 y D9): crear, ver y asistir
+--
+-- Un evento es de la comunidad, no de quien lo creo. Lo crea el mando (owner
+-- o moderador, es_moderador_de_comunidad); editarlo y cancelarlo llega en la
+-- segunda parte de esta seccion. Cada evento abre su hilo en el muro: una
+-- publicacion de quien lo crea, con el titulo como unico texto y sin
+-- imagenes, que no gasta la cuota de publicaciones (los eventos tienen sus
+-- propios topes, eventos_24h y eventos_proximos).
+--
+-- QUIEN VE UN EVENTO. Toda lectura (eventos_de_comunidad, detalle_evento,
+-- eventos_de_publicaciones, asistentes_de_evento, y el calendario, que lee
+-- detalle_evento) pide dos cosas, con los datos del propio evento y sin mirar
+-- su hilo:
+--   - comunidad_ve_eventos(community_id): hay sesion, la comunidad esta viva y
+--     la persona es miembro activo, o la comunidad es publica y no hay bloqueo
+--     con su dueno. La suspension de quien lo creo o un bloqueo con el no lo
+--     esconden (D3).
+--   - oculto_por_moderacion = false (seccion 1.14). Sin excepcion para el
+--     mando: un evento oculto no lo ve nadie.
+-- Los cancelados si se leen: eventos_de_comunidad los incluye y
+-- detalle_evento los devuelve con cancelado_at.
+--
+-- ORDEN DE LLAVES (cabecera). crear_evento_comunidad toma solo
+-- comunidad:eventos:<comunidad>, antes de contar los topes; despues inserta
+-- el hilo (publicacion_cuenta escribe communities) y al final el evento, una
+-- fila nueva: no bloquea ninguna fila de evento que ya exista.
+-- alternar_asistencia_evento toma comunidad:membresia:<usuario> y despues la
+-- fila del evento con FOR UPDATE, el mismo orden que salir de la comunidad;
+-- la asistencia que entra o sale solo escribe esa fila (el trigger
+-- evento_cuenta_asistentes), nunca communities ni una publicacion. Las
+-- lecturas no bloquean nada.
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 3.1 comunidad_notifica_varios: el mismo aviso a muchas personas en una sola
+-- sentencia, con la forma exacta de comunidad_notifica (mismas columnas).
+-- Salta los NULL, los repetidos, los perfiles ocultos y los ids sin perfil, y
+-- devuelve cuantos avisos escribio. Como comunidad_notifica, se traga sus
+-- errores (un aviso fallido nunca deshace lo que lo provoco): RAISE WARNING y
+-- 0. El bloque de excepcion abre una sola subtransaccion para todos, no una
+-- por persona. No se concede a nadie.
+-- ---------------------------------------------------------------------------
+create or replace function public.comunidad_notifica_varios(
+  p_user_ids uuid[], p_tipo text, p_titulo text, p_mensaje text, p_data jsonb
+)
+returns integer
+language plpgsql
+volatile security definer
+set search_path to ''
+as $function$
+DECLARE
+  v_n INT;
+BEGIN
+  INSERT INTO public.notifications (user_id, tipo, titulo, mensaje, data, leida, created_at)
+  SELECT d.id, p_tipo, p_titulo, p_mensaje, COALESCE(p_data, '{}'::jsonb), false, now()
+    FROM (SELECT DISTINCT u.id
+            FROM unnest(p_user_ids) AS u(id)
+           WHERE u.id IS NOT NULL) d
+    JOIN public.profiles pf ON pf.id = d.id
+   WHERE pf.is_hidden = false;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'no se pudo notificar % a % personas: % (%)',
+    p_tipo, COALESCE(cardinality(p_user_ids), 0), SQLERRM, SQLSTATE;
+  RETURN 0;
+END;
+$function$;
+
+comment on function public.comunidad_notifica_varios(uuid[], text, text, text, jsonb) is
+  'Inserta el mismo aviso para varias personas en un solo INSERT ... SELECT sobre unnest(p_user_ids), con las columnas de comunidad_notifica. Salta NULL, repetidos, perfiles ocultos e ids sin perfil, y devuelve cuantos escribio. Se traga sus errores con RAISE WARNING y devuelve 0, en una sola subtransaccion. Tipo comunidad_evento (data: community_id, event_id, accion nuevo, cambio o cancelado). No concedida a nadie.';
+
+revoke all on function public.comunidad_notifica_varios(uuid[], text, text, text, jsonb) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3.2 comunidad_ve_eventos: la regla de D3 para ver los eventos de una
+-- comunidad, en un solo sitio. Hay sesion, la comunidad esta viva (no oculta
+-- ni archivada) y quien pregunta es miembro activo, o la comunidad es publica
+-- y no hay bloqueo, en ningun sentido, entre quien pregunta y su dueno.
+-- hay_bloqueo_con(NULL) es false: una publica sin dueno la ve toda sesion.
+-- La marca oculto_por_moderacion es del evento y la mira cada lectura. No se
+-- concede a nadie: la usan las RPC DEFINER de esta seccion.
+-- ---------------------------------------------------------------------------
+create or replace function public.comunidad_ve_eventos(p_community_id uuid)
+returns boolean
+language sql
+stable security definer
+set search_path to ''
+as $function$
+  select (select auth.uid()) is not null
+     and exists (
+       select 1
+         from public.communities c
+        where c.id = p_community_id
+          and c.is_hidden = false
+          and c.archived_at is null
+          and (public.es_miembro_de_comunidad(c.id)
+               or (c.es_privada = false and not public.hay_bloqueo_con(c.owner_id)))
+     );
+$function$;
+
+comment on function public.comunidad_ve_eventos(uuid) is
+  'true si quien llama puede ver los eventos de la comunidad (D3): hay sesion, la comunidad esta viva, y es miembro activo o la comunidad es publica sin bloqueo (en cualquier sentido) con su dueno. No mira el hilo de ningun evento ni a quien lo creo. Las lecturas de eventos la piden junto con oculto_por_moderacion = false. No concedida a nadie.';
+
+revoke all on function public.comunidad_ve_eventos(uuid) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3.3 crear_evento_comunidad: el mando crea un evento y su hilo, y avisa a
+-- los miembros.
+--
+-- Orden: sesion y datos; cuenta no suspendida; mando; comunidad viva; las
+-- validaciones, con el texto recortado ANTES de medirlo (asi gana el mensaje
+-- y no el CHECK de la tabla, 23514) y guardado recortado; la llave
+-- comunidad:eventos:<comunidad>, que forma en fila a dos creaciones de la
+-- misma comunidad para que no lean el mismo conteo; los dos topes; el hilo; el
+-- evento; el aviso. El inicio va en el futuro y a lo mas a 365 dias; el fin,
+-- si va, despues del inicio y a lo mas 14 dias despues. La foto se valida con
+-- la regla de las imagenes del muro (<community_id>/<quien crea>/...).
+--
+-- Topes por comunidad: eventos_24h creados en 24 h, cancelados incluidos
+-- (cancelar no da para crear sin fin), y eventos_proximos sin cancelar que no
+-- han terminado (comunidad_evento_fin); uno oculto por moderacion cuenta
+-- hasta que termina, aunque nadie lo vea.
+--
+-- El hilo va directo a community_posts y no por publicar_en_comunidad: no
+-- gasta la cuota de publicaciones. El aviso "nuevo" va a los miembros
+-- activos, menos quien lo crea y quien tenga bloqueo con quien lo crea (los
+-- perfiles ocultos los salta comunidad_notifica_varios), con la fecha en hora
+-- de Puebla: UTC-6 todo el ano.
+-- ---------------------------------------------------------------------------
+create or replace function public.crear_evento_comunidad(
+  p_community_id    uuid,
+  p_titulo          text,
+  p_inicia_at       timestamptz,
+  p_lugar_nombre    text,
+  p_descripcion     text             default '',
+  p_termina_at      timestamptz      default null,
+  p_lugar_direccion text             default null,
+  p_lugar_lat       double precision default null,
+  p_lugar_lng       double precision default null,
+  p_foto_path       text             default null,
+  p_cupo            integer          default null
+)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to 'public'
+as $function$
+DECLARE
+  v_viewer      UUID;
+  v_nombre      TEXT;
+  v_titulo      TEXT;
+  v_descripcion TEXT;
+  v_lugar       TEXT;
+  v_direccion   TEXT;
+  v_n           INT;
+  v_post        UUID;
+  v_evento      UUID;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF p_community_id IS NULL OR p_inicia_at IS NULL THEN
+    RAISE EXCEPTION 'Faltan datos.' USING ERRCODE = '22023';
+  END IF;
+  IF (SELECT vicino_guard.cuenta_suspendida()) THEN
+    RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
+  END IF;
+  IF public.es_moderador_de_comunidad(p_community_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT c.nombre INTO v_nombre
+    FROM public.communities c
+   WHERE c.id = p_community_id
+     AND c.is_hidden = FALSE
+     AND c.archived_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esa comunidad no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- Recortar antes de medir, y guardar lo recortado.
+  v_titulo      := btrim(COALESCE(p_titulo, ''));
+  v_descripcion := btrim(COALESCE(p_descripcion, ''));
+  v_lugar       := btrim(COALESCE(p_lugar_nombre, ''));
+  v_direccion   := NULLIF(btrim(p_lugar_direccion), '');
+
+  IF char_length(v_titulo) NOT BETWEEN 3 AND 120 THEN
+    RAISE EXCEPTION 'El titulo debe tener entre 3 y 120 caracteres.' USING ERRCODE = '22023';
+  END IF;
+  IF char_length(v_descripcion) > 2000 THEN
+    RAISE EXCEPTION 'La descripcion no puede pasar de 2000 caracteres.' USING ERRCODE = '22023';
+  END IF;
+  IF p_inicia_at <= now() THEN
+    RAISE EXCEPTION 'El evento debe empezar en el futuro.' USING ERRCODE = '22023';
+  END IF;
+  IF p_inicia_at > now() + interval '365 days' THEN
+    RAISE EXCEPTION 'El evento no puede ser dentro de mas de un ano.' USING ERRCODE = '22023';
+  END IF;
+  IF p_termina_at IS NOT NULL
+     AND (p_termina_at <= p_inicia_at OR p_termina_at > p_inicia_at + interval '14 days') THEN
+    RAISE EXCEPTION 'El fin debe ser despues del inicio y a lo mas 14 dias despues.' USING ERRCODE = '22023';
+  END IF;
+  IF char_length(v_lugar) NOT BETWEEN 3 AND 120 THEN
+    RAISE EXCEPTION 'El lugar debe tener entre 3 y 120 caracteres.' USING ERRCODE = '22023';
+  END IF;
+  IF char_length(v_direccion) > 200 THEN
+    RAISE EXCEPTION 'La direccion no puede pasar de 200 caracteres.' USING ERRCODE = '22023';
+  END IF;
+  -- Las dos o ninguna, en rango; BETWEEN rechaza tambien NaN e infinito.
+  IF (p_lugar_lat IS NULL) <> (p_lugar_lng IS NULL)
+     OR (p_lugar_lat IS NOT NULL
+         AND (p_lugar_lat NOT BETWEEN -90 AND 90 OR p_lugar_lng NOT BETWEEN -180 AND 180)) THEN
+    RAISE EXCEPTION 'Ubicacion invalida.' USING ERRCODE = '22023';
+  END IF;
+  IF p_foto_path IS NOT NULL
+     AND public.community_post_imagenes_validas(ARRAY[p_foto_path], v_viewer, p_community_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Foto invalida.' USING ERRCODE = '22023';
+  END IF;
+  IF p_cupo IS NOT NULL AND p_cupo NOT BETWEEN 1 AND 100000 THEN
+    RAISE EXCEPTION 'El cupo va de 1 a 100000.' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:eventos:' || p_community_id::text, 0));
+
+  -- Creados en 24 h, cancelados incluidos.
+  SELECT count(*) INTO v_n
+    FROM public.community_events e
+   WHERE e.community_id = p_community_id
+     AND e.created_at > now() - interval '24 hours';
+  IF v_n >= public.comunidades_limite('eventos_24h') THEN
+    RAISE EXCEPTION 'Esta comunidad ya creo % eventos hoy. Intentalo manana.',
+                    public.comunidades_limite('eventos_24h')
+      USING ERRCODE = '23514';
+  END IF;
+
+  -- Proximos: sin cancelar y sin terminar, ocultos incluidos.
+  SELECT count(*) INTO v_n
+    FROM public.community_events e
+   WHERE e.community_id = p_community_id
+     AND e.cancelado_at IS NULL
+     AND public.comunidad_evento_fin(e.inicia_at, e.termina_at) >= now();
+  IF v_n >= public.comunidades_limite('eventos_proximos') THEN
+    RAISE EXCEPTION 'Ya hay % eventos proximos en esta comunidad.',
+                    public.comunidades_limite('eventos_proximos')
+      USING ERRCODE = '23514';
+  END IF;
+
+  -- El hilo, directo y sin cuota; despues el evento, ligado a el.
+  INSERT INTO public.community_posts (community_id, author_id, cuerpo)
+  VALUES (p_community_id, v_viewer, v_titulo)
+  RETURNING id INTO v_post;
+
+  INSERT INTO public.community_events
+         (community_id, creado_por, post_id, titulo, descripcion, inicia_at, termina_at,
+          lugar_nombre, lugar_direccion, lugar_lat, lugar_lng, foto_path, cupo)
+  VALUES (p_community_id, v_viewer, v_post, v_titulo, v_descripcion, p_inicia_at, p_termina_at,
+          v_lugar, v_direccion, p_lugar_lat, p_lugar_lng, p_foto_path, p_cupo)
+  RETURNING id INTO v_evento;
+
+  -- Aviso a los miembros activos, menos quien lo crea y quien tenga bloqueo
+  -- con quien lo crea.
+  PERFORM public.comunidad_notifica_varios(
+    ARRAY(SELECT m.user_id
+            FROM public.community_members m
+           WHERE m.community_id = p_community_id
+             AND m.left_at IS NULL
+             AND m.user_id <> v_viewer
+             AND NOT (m.user_id = ANY ((SELECT vicino_guard.bloqueados_conmigo())::uuid[]))),
+    'comunidad_evento',
+    'Evento nuevo en ' || v_nombre,
+    v_titulo || ': '
+      || to_char(p_inicia_at AT TIME ZONE INTERVAL '-06:00', 'DD/MM/YYYY, FMHH12:MI a.m.')
+      || ' en ' || v_lugar,
+    jsonb_build_object('community_id', p_community_id, 'event_id', v_evento, 'accion', 'nuevo'));
+
+  RETURN jsonb_build_object('event_id', v_evento, 'post_id', v_post);
+END;
+$function$;
+
+comment on function public.crear_evento_comunidad(uuid, text, timestamptz, text, text, timestamptz, text, double precision, double precision, text, integer) is
+  'El mando (owner o moderador) crea un evento y recibe {event_id, post_id}. Exige sesion, cuenta no suspendida, mando y comunidad viva. Recorta titulo, descripcion, lugar y direccion antes de validarlos y los guarda recortados (direccion en blanco = NULL): titulo y lugar de 3 a 120, descripcion hasta 2000, direccion hasta 200, inicio futuro y a lo mas a 365 dias, fin opcional despues del inicio y a lo mas 14 dias despues, coordenadas las dos o ninguna y en rango, foto bajo <community_id>/<quien crea>/ (community_post_imagenes_validas) y cupo de 1 a 100000. Con la llave comunidad:eventos:<comunidad>, topes eventos_24h (creados en 24 h, cancelados incluidos) y eventos_proximos (sin cancelar ni terminar; los ocultos por moderacion cuentan). Inserta el hilo (publicacion de quien crea, cuerpo = titulo, sin imagenes, sin cuota) y el evento, y avisa "nuevo" (comunidad_evento) a los miembros activos menos quien lo crea y quien tenga bloqueo con quien lo crea.';
+
+revoke all on function public.crear_evento_comunidad(uuid, text, timestamptz, text, text, timestamptz, text, double precision, double precision, text, integer) from public, anon, authenticated;
+grant execute on function public.crear_evento_comunidad(uuid, text, timestamptz, text, text, timestamptz, text, double precision, double precision, text, integer) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3.4 alternar_asistencia_evento: "Asistire" con el estado deseado, asi un
+-- doble toque no desmarca. Devuelve {asistire, asistentes_count}.
+--
+-- Toma la llave comunidad:membresia:<usuario> y despues la fila del evento
+-- con FOR UPDATE, el mismo orden que salir de la comunidad: una salida y un
+-- "Asistire" de la misma persona se forman, y no queda la asistencia de quien
+-- acaba de salir. Dos personas por el ultimo lugar se forman en la fila del
+-- evento.
+--
+-- Un evento que no existe, que la persona no puede ver (comunidad_ve_eventos)
+-- u oculto por moderacion da el mismo error, para ir y para dejar de ir, antes
+-- de cualquier otra revision. Con p_asistir = true: cuenta suspendida,
+-- cancelado, terminado (comunidad_evento_fin), no miembro y sin cupo dan su
+-- mensaje, en ese orden; si ya va, no hace nada, aunque el cupo este lleno.
+-- Con false: borra la asistencia si existe, aunque el evento este cancelado o
+-- haya terminado. El contador lo mueve el trigger evento_cuenta_asistentes.
+-- ---------------------------------------------------------------------------
+create or replace function public.alternar_asistencia_evento(p_event_id uuid, p_asistir boolean)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to 'public'
+as $function$
+DECLARE
+  v_viewer    UUID;
+  v_comunidad UUID;
+  v_inicia    TIMESTAMPTZ;
+  v_termina   TIMESTAMPTZ;
+  v_cupo      INT;
+  v_cuenta    INT;
+  v_cancelado TIMESTAMPTZ;
+  v_oculto    BOOLEAN;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF p_asistir IS NULL THEN
+    RAISE EXCEPTION 'Faltan datos.' USING ERRCODE = '22023';
+  END IF;
+
+  -- Primero la llave de membresia de quien marca, despues la fila del evento.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:membresia:' || v_viewer::text, 0));
+
+  SELECT e.community_id, e.inicia_at, e.termina_at, e.cupo, e.asistentes_count,
+         e.cancelado_at, e.oculto_por_moderacion
+    INTO v_comunidad, v_inicia, v_termina, v_cupo, v_cuenta, v_cancelado, v_oculto
+    FROM public.community_events e
+   WHERE e.id = p_event_id
+     FOR UPDATE;
+  IF NOT FOUND OR v_oculto OR NOT public.comunidad_ve_eventos(v_comunidad) THEN
+    RAISE EXCEPTION 'Ese evento no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF p_asistir THEN
+    IF (SELECT vicino_guard.cuenta_suspendida()) THEN
+      RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
+    END IF;
+    IF v_cancelado IS NOT NULL THEN
+      RAISE EXCEPTION 'Ese evento esta cancelado.' USING ERRCODE = '22023';
+    END IF;
+    IF public.comunidad_evento_fin(v_inicia, v_termina) < now() THEN
+      RAISE EXCEPTION 'Ese evento ya paso.' USING ERRCODE = '22023';
+    END IF;
+    IF NOT public.es_miembro_de_comunidad(v_comunidad) THEN
+      RAISE EXCEPTION 'Unete a la comunidad para asistir.' USING ERRCODE = '42501';
+    END IF;
+    -- Si ya va, nada: ni el cupo lleno lo saca.
+    IF NOT EXISTS (SELECT 1
+                     FROM public.community_event_rsvps r
+                    WHERE r.event_id = p_event_id
+                      AND r.user_id  = v_viewer) THEN
+      IF v_cupo IS NOT NULL AND v_cuenta >= v_cupo THEN
+        RAISE EXCEPTION 'Ya no hay lugares para este evento.' USING ERRCODE = '23514';
+      END IF;
+      INSERT INTO public.community_event_rsvps (event_id, user_id)
+      VALUES (p_event_id, v_viewer);
+    END IF;
+  ELSE
+    DELETE FROM public.community_event_rsvps r
+     WHERE r.event_id = p_event_id
+       AND r.user_id  = v_viewer;
+  END IF;
+
+  -- El trigger ya movio el contador; la fila sigue bloqueada por esta transaccion.
+  SELECT e.asistentes_count INTO v_cuenta
+    FROM public.community_events e
+   WHERE e.id = p_event_id;
+
+  RETURN jsonb_build_object('asistire', p_asistir, 'asistentes_count', v_cuenta);
+END;
+$function$;
+
+comment on function public.alternar_asistencia_evento(uuid, boolean) is
+  'Marca (true) o quita (false) "Asistire" y devuelve {asistire, asistentes_count}. Toma la llave comunidad:membresia:<usuario> y despues la fila del evento FOR UPDATE, el orden de salir de la comunidad. Un evento inexistente, que la persona no ve (comunidad_ve_eventos) u oculto por moderacion da "Ese evento no esta disponible." (P0002) para true y false, antes de lo demas. Con true: cuenta suspendida, cancelado, terminado, no miembro y sin cupo dan su mensaje; si ya va, no hace nada. Con false borra la asistencia si existe, aunque el evento este cancelado o haya terminado. El contador lo mueve evento_cuenta_asistentes.';
+
+revoke all on function public.alternar_asistencia_evento(uuid, boolean) from public, anon, authenticated;
+grant execute on function public.alternar_asistencia_evento(uuid, boolean) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3.5 eventos_de_comunidad: la lista de eventos de una comunidad. Con
+-- p_pasados false (o NULL), los que no han terminado, cancelados incluidos,
+-- por inicio ascendente; con true, los terminados, del mas reciente al mas
+-- viejo. Limite de 1 a 50 (30 por omision). Cero filas si quien pregunta no
+-- ve la comunidad. Como todas las filas son de p_community_id,
+-- comunidad_ve_eventos se pregunta una sola vez. yo_asisto dice si quien
+-- pregunta marco "Asistire".
+-- ---------------------------------------------------------------------------
+create or replace function public.eventos_de_comunidad(
+  p_community_id uuid,
+  p_pasados      boolean default false,
+  p_limite       integer default 30
+)
+returns table (
+  id               uuid,
+  community_id     uuid,
+  titulo           text,
+  descripcion      text,
+  inicia_at        timestamptz,
+  termina_at       timestamptz,
+  lugar_nombre     text,
+  lugar_direccion  text,
+  lugar_lat        double precision,
+  lugar_lng        double precision,
+  foto_path        text,
+  cupo             integer,
+  asistentes_count integer,
+  cancelado_at     timestamptz,
+  post_id          uuid,
+  yo_asisto        boolean
+)
+language sql
+stable security definer
+set search_path to 'public'
+as $function$
+  select e.id, e.community_id, e.titulo, e.descripcion, e.inicia_at, e.termina_at,
+         e.lugar_nombre, e.lugar_direccion, e.lugar_lat, e.lugar_lng, e.foto_path, e.cupo,
+         e.asistentes_count, e.cancelado_at, e.post_id,
+         exists (select 1
+                   from public.community_event_rsvps r
+                  where r.event_id = e.id
+                    and r.user_id  = (select auth.uid()))
+    from public.community_events e
+   where e.community_id = p_community_id
+     and e.oculto_por_moderacion = false
+     and public.comunidad_ve_eventos(p_community_id)
+     and (public.comunidad_evento_fin(e.inicia_at, e.termina_at) < now()) = coalesce(p_pasados, false)
+   order by case when coalesce(p_pasados, false) then null else e.inicia_at end asc,
+            case when coalesce(p_pasados, false) then e.inicia_at end desc,
+            e.id
+   limit least(greatest(coalesce(p_limite, 30), 1), 50);
+$function$;
+
+comment on function public.eventos_de_comunidad(uuid, boolean, integer) is
+  'Eventos de una comunidad para quien la puede ver (comunidad_ve_eventos), sin los ocultos por moderacion, tampoco para el mando. p_pasados false: los que no han terminado, cancelados incluidos, por inicio ascendente; true: los terminados, del mas reciente al mas viejo. Limite de 1 a 50. Columnas de evento con yo_asisto.';
+
+revoke all on function public.eventos_de_comunidad(uuid, boolean, integer) from public, anon, authenticated;
+grant execute on function public.eventos_de_comunidad(uuid, boolean, integer) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3.6 detalle_evento: un evento con su comunidad, para la pagina del evento y
+-- para el calendario (.ics). Un cancelado sale con cancelado_at. Cero filas si
+-- no existe, si quien pregunta no lo ve o si esta oculto por moderacion.
+-- ---------------------------------------------------------------------------
+create or replace function public.detalle_evento(p_event_id uuid)
+returns table (
+  id               uuid,
+  community_id     uuid,
+  titulo           text,
+  descripcion      text,
+  inicia_at        timestamptz,
+  termina_at       timestamptz,
+  lugar_nombre     text,
+  lugar_direccion  text,
+  lugar_lat        double precision,
+  lugar_lng        double precision,
+  foto_path        text,
+  cupo             integer,
+  asistentes_count integer,
+  cancelado_at     timestamptz,
+  post_id          uuid,
+  yo_asisto        boolean,
+  community_nombre text,
+  es_privada       boolean,
+  soy_miembro      boolean,
+  soy_mando        boolean
+)
+language sql
+stable security definer
+set search_path to 'public'
+as $function$
+  select e.id, e.community_id, e.titulo, e.descripcion, e.inicia_at, e.termina_at,
+         e.lugar_nombre, e.lugar_direccion, e.lugar_lat, e.lugar_lng, e.foto_path, e.cupo,
+         e.asistentes_count, e.cancelado_at, e.post_id,
+         exists (select 1
+                   from public.community_event_rsvps r
+                  where r.event_id = e.id
+                    and r.user_id  = (select auth.uid())),
+         c.nombre, c.es_privada,
+         public.es_miembro_de_comunidad(e.community_id),
+         public.es_moderador_de_comunidad(e.community_id)
+    from public.community_events e
+    join public.communities c on c.id = e.community_id
+   where e.id = p_event_id
+     and e.oculto_por_moderacion = false
+     and public.comunidad_ve_eventos(e.community_id);
+$function$;
+
+comment on function public.detalle_evento(uuid) is
+  'Un evento con las columnas de evento mas community_nombre, es_privada, soy_miembro y soy_mando (owner o moderador), para su pagina y su .ics. Un cancelado sale con cancelado_at. Cero filas si no existe, si quien pregunta no lo ve (comunidad_ve_eventos) o si esta oculto por moderacion, tambien para el mando.';
+
+revoke all on function public.detalle_evento(uuid) from public, anon, authenticated;
+grant execute on function public.detalle_evento(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3.7 eventos_de_publicaciones: los eventos cuyos hilos estan entre las
+-- primeras 50 publicaciones de p_post_ids, para pintar la tarjeta del evento
+-- en el muro. Cada fila pasa el filtro de lectura con su propia comunidad.
+-- Un id repetido no repite el evento.
+-- ---------------------------------------------------------------------------
+create or replace function public.eventos_de_publicaciones(p_post_ids uuid[])
+returns table (
+  id               uuid,
+  community_id     uuid,
+  titulo           text,
+  descripcion      text,
+  inicia_at        timestamptz,
+  termina_at       timestamptz,
+  lugar_nombre     text,
+  lugar_direccion  text,
+  lugar_lat        double precision,
+  lugar_lng        double precision,
+  foto_path        text,
+  cupo             integer,
+  asistentes_count integer,
+  cancelado_at     timestamptz,
+  post_id          uuid,
+  yo_asisto        boolean
+)
+language sql
+stable security definer
+set search_path to 'public'
+as $function$
+  select e.id, e.community_id, e.titulo, e.descripcion, e.inicia_at, e.termina_at,
+         e.lugar_nombre, e.lugar_direccion, e.lugar_lat, e.lugar_lng, e.foto_path, e.cupo,
+         e.asistentes_count, e.cancelado_at, e.post_id,
+         exists (select 1
+                   from public.community_event_rsvps r
+                  where r.event_id = e.id
+                    and r.user_id  = (select auth.uid()))
+    from public.community_events e
+   where e.post_id = any (array(select x.id
+                                  from unnest(p_post_ids) with ordinality as x(id, n)
+                                 where x.n <= 50))
+     and e.oculto_por_moderacion = false
+     and public.comunidad_ve_eventos(e.community_id)
+   order by e.inicia_at, e.id;
+$function$;
+
+comment on function public.eventos_de_publicaciones(uuid[]) is
+  'Los eventos ligados a las primeras 50 publicaciones de p_post_ids que quien pregunta puede ver (comunidad_ve_eventos de la comunidad de cada evento), sin los ocultos por moderacion. Columnas de evento con yo_asisto.';
+
+revoke all on function public.eventos_de_publicaciones(uuid[]) from public, anon, authenticated;
+grant execute on function public.eventos_de_publicaciones(uuid[]) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3.8 asistentes_de_evento: quienes marcaron "Asistire", solo para el mando
+-- (D3: los demas ven el conteo y si ellos mismos van). Sin perfiles ocultos,
+-- con el nombre visible (profile_public_name), por orden de llegada. Pagina
+-- con p_desde: el created_at de la ultima fila de la pagina anterior. Limite
+-- de 1 a 100. Un evento que no existe, que el mando no ve o que esta oculto
+-- por moderacion da "Ese evento no esta disponible.".
+-- ---------------------------------------------------------------------------
+create or replace function public.asistentes_de_evento(
+  p_event_id uuid,
+  p_limite   integer     default 100,
+  p_desde    timestamptz default null
+)
+returns table (
+  user_id    uuid,
+  nombre     text,
+  foto       text,
+  created_at timestamptz
+)
+language plpgsql
+stable security definer
+set search_path to 'public'
+as $function$
+DECLARE
+  v_comunidad UUID;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT e.community_id INTO v_comunidad
+    FROM public.community_events e
+   WHERE e.id = p_event_id
+     AND e.oculto_por_moderacion = false;
+  IF NOT FOUND OR NOT public.comunidad_ve_eventos(v_comunidad) THEN
+    RAISE EXCEPTION 'Ese evento no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+  IF public.es_moderador_de_comunidad(v_comunidad) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+    SELECT r.user_id,
+           public.profile_public_name(pf.nombre, pf.es_vendedor, pf.seller_type, pf.nombre_negocio),
+           pf.foto,
+           r.created_at
+      FROM public.community_event_rsvps r
+      JOIN public.profiles pf ON pf.id = r.user_id
+     WHERE r.event_id = p_event_id
+       AND pf.is_hidden = false
+       AND (p_desde IS NULL OR r.created_at > p_desde)
+     ORDER BY r.created_at, r.user_id
+     LIMIT LEAST(GREATEST(COALESCE(p_limite, 100), 1), 100);
+END;
+$function$;
+
+comment on function public.asistentes_de_evento(uuid, integer, timestamptz) is
+  'Quienes marcaron "Asistire" en un evento, solo para su mando (owner o moderador; 42501 si no): user_id, nombre visible (profile_public_name), foto y created_at, sin perfiles ocultos, por created_at. Pagina con p_desde (created_at de la ultima fila anterior); limite de 1 a 100. Evento inexistente, que no se ve u oculto por moderacion: P0002.';
+
+revoke all on function public.asistentes_de_evento(uuid, integer, timestamptz) from public, anon, authenticated;
+grant execute on function public.asistentes_de_evento(uuid, integer, timestamptz) to authenticated;
