@@ -206,6 +206,12 @@ jobs:
           pnpm exec tsx --test scripts/test-precio-confirmacion.ts scripts/test-s04b-server.ts
           pnpm exec tsx scripts/test-venta-chat-sql.ts
 
+      # Topes de largo de los textos de una publicacion (20261206220000): la
+      # consulta de medicion para produccion, cada tope para todos los roles,
+      # la negativa de la migracion si ya hay filas largas y su reversion.
+      - name: Topes de largo de las publicaciones
+        run: pnpm exec tsx scripts/test-publicaciones-largo-de-textos-sql.ts
+
       # Enlaces de contacto y redes del negocio (20261108120000 y 20261108230000):
       # normalizadores de cada red, el chip desplegable, la Server Action del
       # perfil con su modulo real y el conteo de clics. Hasta el PR de las redes
