@@ -17,6 +17,7 @@
  *
  * Los metodos no usan `this`: se pueden pasar sueltos.
  */
+import * as Sentry from "@sentry/nextjs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatAttachment } from "@vicino/shared";
 import { z } from "zod";
@@ -58,6 +59,20 @@ export interface DepsAcciones {
 
 const RUTA = "/api/chat/como";
 
+/** El mensaje de cada rechazo reportado: fijo, para que Sentry los agrupe. */
+const MENSAJE_RECHAZO = "Accion de otra cuenta rechazada";
+
+type NombreAccion = CuerpoDeLaRuta["accion"];
+
+/**
+ * Un `warning` por accion rechazada: solo la accion y el estado del llavero o
+ * el status HTTP, en etiquetas. Sin `extra`: ni tokens, ni ids, ni texto del chat.
+ */
+function reportarRechazo(accion: NombreAccion, causa: { estado: string } | { status: number }): void {
+  const tags = "estado" in causa ? { accion, estado: causa.estado } : { accion, status: String(causa.status) };
+  Sentry.captureMessage(MENSAJE_RECHAZO, { level: "warning", tags });
+}
+
 /** El de enforce (lib/rate-limit.ts), que es el que devuelven sendMessage y hideChat. */
 const DEMASIADAS_SOLICITUDES = "Demasiadas solicitudes. Espera un momento e intenta de nuevo.";
 const MENSAJE_INVALIDO = "Mensaje inválido";
@@ -95,11 +110,12 @@ type Intento =
  * avisos para la persona. Lo demas (sin_red, en_cambio, activa o cualquier
  * otro error) se relanza: la accion rechaza, como una accion de servidor caida.
  */
-async function tokenOAviso(pedir: () => Promise<string>, nombre: string): Promise<{ token: string } | { aviso: string }> {
+async function tokenOAviso(pedir: () => Promise<string>, nombre: string, accion: NombreAccion): Promise<{ token: string } | { aviso: string }> {
   try {
     return { token: await pedir() };
   } catch (error) {
     if (error instanceof SesionDeCuentaNoDisponible) {
+      reportarRechazo(accion, { estado: error.estado });
       if (error.estado === "vencida") return { aviso: sesionVencida(nombre) };
       if (error.estado === "fuera") return { aviso: CUENTA_YA_NO_ESTA };
     }
@@ -118,19 +134,20 @@ async function cuerpoValido<T>(respuesta: Response, esquema: z.ZodType<T>): Prom
 }
 
 /** Una respuesta que la ruta no da asi: 5xx, el 404 del interruptor apagado, un proxy o un portal cautivo. */
-function respuestaInesperada(respuesta: Response): Error {
+function respuestaInesperada(respuesta: Response, accion: NombreAccion): Error {
+  reportarRechazo(accion, { status: respuesta.status });
   return new Error(`Respuesta inesperada del servidor (${respuesta.status})`);
 }
 
 /** 429, 400 y 422 con los textos de la accion de servidor. Cualquier otra respuesta rechaza. */
-async function errorDeLaRuta(respuesta: Response): Promise<{ error: string }> {
+async function errorDeLaRuta(respuesta: Response, accion: NombreAccion): Promise<{ error: string }> {
   if (respuesta.status === 429) return { error: DEMASIADAS_SOLICITUDES };
   if (respuesta.status === 400) return { error: MENSAJE_INVALIDO };
   if (respuesta.status === 422) {
     const rechazo = await cuerpoValido(respuesta, rechazoSchema);
     if (rechazo) return { error: rechazo.error };
   }
-  throw respuestaInesperada(respuesta);
+  throw respuestaInesperada(respuesta, accion);
 }
 
 export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
@@ -152,16 +169,18 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
   /** Una peticion a la ruta; con un 401, un token renovado y un solo reintento. */
   async function intentar(cuerpo: CuerpoDeLaRuta, signal?: AbortSignal): Promise<Intento> {
     const texto = JSON.stringify(cuerpo);
-    const primero = await tokenOAviso(() => token(userId), nombre);
+    const primero = await tokenOAviso(() => token(userId), nombre, cuerpo.accion);
     if ("aviso" in primero) return { tipo: "aviso", texto: primero.aviso };
     const respuesta = await pedirALaRuta(primero.token, texto, signal);
     if (respuesta.status !== 401) return { tipo: "respuesta", respuesta };
 
     // El servidor rechazo ese token: el llavero lo renueva, o dice que la cuenta ya no sirve.
-    const renovado = await tokenOAviso(() => token(userId, primero.token), nombre);
+    const renovado = await tokenOAviso(() => token(userId, primero.token), nombre, cuerpo.accion);
     if ("aviso" in renovado) return { tipo: "aviso", texto: renovado.aviso };
     const otra = await pedirALaRuta(renovado.token, texto, signal);
-    return otra.status === 401 ? { tipo: "rechazado" } : { tipo: "respuesta", respuesta: otra };
+    if (otra.status !== 401) return { tipo: "respuesta", respuesta: otra };
+    reportarRechazo(cuerpo.accion, { status: 401 });
+    return { tipo: "rechazado" };
   }
 
   return {
@@ -170,9 +189,9 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
       const intento = await intentar({ accion: "enviar", chatId, texto, adjuntos, inquiryProductId, replyToMessageId });
       if (intento.tipo === "aviso") return { error: intento.texto };
       if (intento.tipo === "rechazado") return { error: NO_SE_PUDO_ENVIAR };
-      if (intento.respuesta.status !== 200) return errorDeLaRuta(intento.respuesta);
+      if (intento.respuesta.status !== 200) return errorDeLaRuta(intento.respuesta, "enviar");
       const enviado = await cuerpoValido(intento.respuesta, enviadoSchema);
-      if (!enviado) throw respuestaInesperada(intento.respuesta);
+      if (!enviado) throw respuestaInesperada(intento.respuesta, "enviar");
       return { success: true, data: { id: enviado.datos.id } };
     },
 
@@ -180,16 +199,20 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
       const intento = await intentar({ accion: "ocultar", chatId });
       if (intento.tipo === "aviso") return { error: intento.texto };
       if (intento.tipo === "rechazado") return { error: NO_SE_PUDO_OCULTAR };
-      if (intento.respuesta.status !== 200) return errorDeLaRuta(intento.respuesta);
-      if (!(await cuerpoValido(intento.respuesta, hechoSchema))) throw respuestaInesperada(intento.respuesta);
+      if (intento.respuesta.status !== 200) return errorDeLaRuta(intento.respuesta, "ocultar");
+      if (!(await cuerpoValido(intento.respuesta, hechoSchema))) throw respuestaInesperada(intento.respuesta, "ocultar");
       return { success: true };
     },
 
     async leer(chatId, signal) {
       try {
         const intento = await intentar({ accion: "leer", chatId }, signal);
-        if (intento.tipo !== "respuesta" || intento.respuesta.status !== 200) return false;
-        return (await cuerpoValido(intento.respuesta, hechoSchema)) !== null;
+        if (intento.tipo !== "respuesta") return false;
+        if (intento.respuesta.status !== 200 || (await cuerpoValido(intento.respuesta, hechoSchema)) === null) {
+          reportarRechazo("leer", { status: intento.respuesta.status });
+          return false;
+        }
+        return true;
       } catch {
         // Red, abortado o sin token: se reintenta con el siguiente mensaje o al
         // volver a primer plano (useVisibleChatRead).
