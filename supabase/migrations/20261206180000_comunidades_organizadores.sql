@@ -63,7 +63,8 @@
 -- Residuos conocidos, no se arreglan aqui. Son raros y no pierden datos, pero
 -- NADA los reintenta solo: en cada uno Postgres aborta una de las dos
 -- transacciones con 40P01 y quien la lanzo tiene que repetir la accion.
--- - Salida contra borrado de cuenta: delete_user_data no toma llaves y borra
+-- - Salida contra borrado de cuenta: delete_user_data no toma la llave de
+--   membresia (la de mando, solo dentro de comunidad_traspasa_mando) y borra
 --   publicaciones antes que membresias, asi que rara vez se cruza con una
 --   salida simultanea. Si se cruzan, Postgres aborta una con 40P01 y hay que
 --   repetirla.
@@ -85,11 +86,40 @@
 --   tiene communities y, al borrar el perfil, el SET NULL de
 --   community_invites.creada_por espera la fila del enlace. Postgres aborta una
 --   con 40P01 y hay que repetirla.
---   NOTA PARA T9: cuando T9 toque delete_user_data, que ponga en NULL
---   community_invites.creada_por de la persona borrada al principio, antes de
---   lo primero que bloquea communities (comunidad_traspasa_mando), con un
---   UPDATE explicito como el que ya hace para resolved_by. Asi la fila del
---   enlace va antes que communities, como en canjear, y el ciclo C desaparece.
+-- - Borrar, ocultar o restaurar el hilo de un evento contra delete_user_data
+--   de quien va a ese evento o lo creo. Quien borra, oculta o restaura tiene
+--   la publicacion y el evento (al borrar, por la FK del hilo de la seccion
+--   1.3; al ocultar o restaurar, por el trigger BEFORE de la 1.14) y espera
+--   communities por publicacion_cuenta; delete_user_data tiene communities
+--   (traspaso de mando, sus publicaciones, su membresia) y, al borrar el
+--   perfil, la cascada de sus asistencias (evento_cuenta_asistentes) y el SET
+--   NULL de creado_por esperan la fila del evento. Borrar el hilo ya lo tenia
+--   por la FK; ocultarlo o restaurarlo, desde la 1.14. Del lado de ocultar
+--   puede perder la accion del panel o un reporte, tambien de child_safety,
+--   cuyo trigger oculta la publicacion. Postgres aborta una con 40P01 y hay
+--   que repetirla.
+-- NOTA PARA T9, que quita C y el anterior: cuando T9 toque delete_user_data,
+-- que tome lo que va a tocar en el orden de arriba y ANTES de lo primero que
+-- bloquea communities (comunidad_traspasa_mando):
+--   1. sus enlaces: community_invites.creada_por a NULL con un UPDATE
+--      explicito, como el que ya hace para resolved_by (ciclo C);
+--   2. la llave de mando de cada comunidad de la que es duena, por id. El
+--      traspaso la vuelve a pedir y es reentrante; sin esto, las filas de 3 y
+--      4 irian antes que la llave, al reves que en las RPC de evento y en la
+--      salida;
+--   3. las filas de publicacion que el borrado escribe, por ejemplo con FOR
+--      UPDATE ... ORDER BY id: las suyas, las que comento (comentarios_count)
+--      y las que le gustaron (likes_count);
+--   4. las filas de evento que el borrado escribe, igual: las de sus
+--      asistencias, las que creo (creado_por) y las de los hilos que escribio.
+-- Para estos dos ciclos basta con bloquear antes; los borrados pueden quedarse
+-- donde estan. No basta con adelantar el borrado de las asistencias: si la
+-- persona escribio el hilo de un evento al que va, el evento quedaria antes
+-- que la publicacion, al reves que al ocultar. Tampoco con adelantar el de sus
+-- publicaciones: borrar una visible del muro escribe communities antes del
+-- paso 4. Este orden quita ademas un caso anterior a esta migracion: ocultar
+-- una publicacion de una duena que borra su cuenta ya podia dar 40P01, porque
+-- el traspaso toma communities antes de que se borren sus publicaciones.
 -- Los arreglos de fondo de A y B reescriben funciones que ya existen, fuera de
 -- lo que permite D13: lo decide Pedro. Resolver tomaria la llave de membresia
 -- antes de bloquear la solicitud; editar_visibilidad cancelaria las pendientes
@@ -689,10 +719,12 @@ create trigger asistencias_sueltas_al_salir
 -- ORDEN DE CANDADOS. Es BEFORE ROW: el UPDATE ya tiene la fila de la
 -- publicacion, este trigger bloquea la del evento, y solo despues el AFTER
 -- publicacion_cuenta bloquea la de communities. Es el orden de la cabecera
--- (publicacion, evento, communities), el mismo de borrar una publicacion. El
--- WHEN no toca el evento si is_hidden no cambia (otro reporte sobre una
--- publicacion ya oculta). La prueba "el evento toma la moderacion de su hilo
--- en un trigger BEFORE solo de UPDATE" lo fija en pg_trigger.
+-- (publicacion, evento, communities), el mismo de borrar una publicacion.
+-- delete_user_data todavia va al reves (communities antes que el evento): es
+-- un residuo de la cabecera y lo quita T9. El WHEN no toca el evento si
+-- is_hidden no cambia (otro reporte sobre una publicacion ya oculta). La
+-- prueba "el evento toma la moderacion de su hilo en un trigger BEFORE solo de
+-- UPDATE" lo fija en pg_trigger.
 -- ---------------------------------------------------------------------------
 create or replace function public.evento_sigue_moderacion_del_hilo()
 returns trigger

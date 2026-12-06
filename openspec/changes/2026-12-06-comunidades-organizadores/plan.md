@@ -73,7 +73,8 @@ Del repo:
     al final `communities` por el contador de publicaciones), ocultarla o restaurarla (lo
     mismo, con el evento por el trigger BEFORE `evento_sigue_moderacion_del_hilo`) y salir
     de la comunidad (`asistencias_sueltas_al_salir` corre antes
-    que `comunidad_cuenta_miembros`).
+    que `comunidad_cuenta_miembros`). `delete_user_data` todavia va al reves (escribe
+    `communities` antes que publicaciones y eventos); la Tarea 9 la reordena.
 
 ## Foco de revision
 
@@ -657,7 +658,8 @@ test("el evento toma la moderacion de su hilo en un trigger BEFORE solo de UPDAT
     integer default null) returns jsonb` -> `{event_id, post_id}`. Sesion; no suspendida;
     mando; viva; validaciones con los mensajes de la tabla; inicio > `now()` y <=
     `now() + 365 dias`; llave `comunidad:eventos:<community_id>`; topes `eventos_24h`
-    (creados en 24 h, cancelados incluidos) y `eventos_proximos`; foto con
+    (creados en 24 h, cancelados incluidos) y `eventos_proximos` (uno
+    `oculto_por_moderacion` cuenta hasta que termina, aunque nadie lo vea); foto con
     `community_post_imagenes_validas(array[p_foto_path], auth.uid(), p_community_id)`;
     inserta la publicacion (autor `auth.uid()`, cuerpo = titulo) y el evento; aviso
     `nuevo` con `comunidad_notifica_varios` a los miembros activos menos quien actua y
@@ -697,6 +699,7 @@ test("validaciones del evento", ...);
   // titulo de 2; inicio pasado; a 366 dias; fin antes del inicio; fin a 15 dias;
   // lat sin lng; cupo 0; foto de otra persona -> su mensaje cada una
 test("topes: 5 por dia y 30 proximos", ...);
+  // un evento oculto por moderacion cuenta en los 30 hasta que termina
 test("asistir respeta el cupo", ...);
   // cupo 1, dos miembros en secuencia -> uno asiste, count 1, el otro "Ya no hay lugares";
   // pg_get_functiondef contiene 'FOR UPDATE'
@@ -746,13 +749,15 @@ test("asistentes_de_evento solo para el mando", ...);
     publicacion bloquea primero la publicacion y despues el evento). Aviso `cambio` a
     quien asiste (menos quien actua y quien tenga bloqueo con quien actua) si cambio
     inicio, fin o algo del lugar y `ultimo_aviso_cambio_at` es nulo o tiene mas de
-    `aviso_cambio_minutos`; entonces lo actualiza.
+    `aviso_cambio_minutos`; entonces lo actualiza. Con el evento `oculto_por_moderacion`
+    no hay aviso `cambio` (ni se toca `ultimo_aviso_cambio_at`).
   - `cancelar_evento_comunidad(p_event_id uuid) returns jsonb` -> `{cancelado: true}`.
     Mando, o `has_role(auth.uid(), 'admin')` o `has_role(auth.uid(), 'moderator')`.
     Siempre toma la llave `comunidad:mando:<community_id>` antes del `FOR UPDATE` de la
     fila, igual que editar. Si ya estaba cancelado, no avisa otra vez. Si no, pone `cancelado_at` y
-    avisa `cancelado` a quien asiste. Cancela tambien un evento `oculto_por_moderacion`: es
-    como se cierra uno cuyo hilo oculto ya se borro (la marca ya no se puede quitar).
+    avisa `cancelado` a quien asiste, salvo con el evento `oculto_por_moderacion`. Cancela
+    tambien un evento oculto, sin aviso: es como se cierra uno cuyo hilo oculto ya se
+    borro (la marca ya no se puede quitar).
 
 - [ ] **Paso 1: escribir la prueba que falla:**
 
@@ -766,7 +771,8 @@ test("cancelar avisa y cierra la asistencia", ...);
 test("ocultar la publicacion baja el evento; borrarla no lo devuelve", ...);
   // moderate_set_content_hidden(true) -> las tres lecturas dejan de devolverlo, tambien al
   // mando; asistir -> "Ese evento no esta disponible."; restaurarla lo devuelve; ocultarla y
-  // borrarla -> sigue sin salir y editar no abre hilo nuevo; cancelarlo funciona
+  // borrarla -> sigue sin salir y editar no abre hilo nuevo; cancelarlo funciona;
+  // mientras esta oculto, cambiar la hora o cancelarlo -> 0 avisos 'cambio' y 'cancelado'
 test("el evento sobrevive a quien lo creo", ...);
   // creo un moderador con asistentes; un miembro que lo bloqueo lo sigue viendo;
   // se le suspende -> los miembros lo siguen viendo;
@@ -921,6 +927,16 @@ test("vetados solo para el mando", ...);
 
 **Interfaces:**
 - Produce:
+  - `delete_user_data` reescrita (D13 lo permite para el borrado de cuenta, D10) para que,
+    ANTES de `comunidad_traspasa_mando` (lo primero que bloquea `communities`), tome lo que
+    va a tocar en el orden de la cabecera: `community_invites.creada_por` a NULL con un
+    UPDATE explicito; la llave de mando de cada comunidad de la que es duena, por id; las
+    filas de publicacion que escribe (las suyas, las que comento y las que le gustaron) y
+    despues las de evento (asistencias, `creado_por`, hilos suyos), cada grupo con
+    `FOR UPDATE ... ORDER BY id`. Los borrados se quedan donde estan. Quita el ciclo C y el
+    del hilo de un evento (residuos y nota para T9 de la cabecera); la prueba fija el orden
+    con `pg_get_functiondef`, como la Tarea 5, y la reversion la deja como en
+    `20260912230000`.
   - Al final de la migracion: `DO $sin_sobrecargas$` (una sola firma por cada funcion
     nueva); `DO $verify$` que lanza `VERIFY: ...` si una tabla nueva no tiene RLS o tiene
     algun privilegio de `anon` o `authenticated`; si una columna de organizador tiene
@@ -1440,6 +1456,10 @@ test("cursor del padron", ...);   // pagina llena -> ultimo; pagina corta -> nul
   - `fundar-drawer.tsx:277`: "Elige una direccion y ajusta el marcador. Se guarda como zona
     aproximada; podras mover el centro despues."
   - `errores.ts`: fuera la entrada de "El centro solo se puede mover hasta 1 km...".
+  - Regla de todo aviso de evento, el de hoy y el que se sume (`nuevo`, `cambio`,
+    `cancelado`, recordatorios): no sale para un evento `oculto_por_moderacion`. Hoy lo
+    cortan editar y cancelar (Tarea 5); `nuevo` sale al crear, cuando el evento aun no
+    puede estar oculto.
 
 - [ ] **Paso 1: escribir la prueba que falla:**
 
@@ -1475,8 +1495,12 @@ test("los otros avisos de comunidades no cambian", ...);
   muestra `Referrer-Policy: no-referrer`.
 - [ ] **Paso 5:** commit final si hubo arreglos, `git push -u origin
   claude/comunidades-organizadores-4ed4af` y PR a `master` sin merge, con el reporte de
-  GATE 0, el de revision y los pasos de Pedro. Luego `get_status` / `bind_pr`. La CI de
-  "Production database types" queda en rojo hasta T-50.
+  GATE 0, el de revision, los pasos de Pedro y los limites conocidos: los residuos 40P01
+  de la cabecera de la migracion (los arreglos de A y B quedan por decidir), y que un
+  evento `oculto_por_moderacion` no lo ve nadie, tampoco el mando, y solo se cierra
+  llamando a `cancelar_evento_comunidad` (ninguna lectura lo devuelve, Tarea 4). Luego
+  `get_status` / `bind_pr`. La CI de "Production database types" queda en rojo hasta
+  T-50.
 
 ## Despues del PR (Pedro)
 
