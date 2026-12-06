@@ -104,6 +104,10 @@ export const COLUMNAS_REDACTADAS = {
   editar_descripcion_comunidad: ["p_descripcion"],
   // El vendedor explica por que revierte un sello: puede nombrar al cliente.
   loyalty_revertir_evento: ["p_motivo"],
+  // Lo escribe el vendedor para sus clientes; en las condiciones cabe un WhatsApp
+  // o una direccion. Cada vendedor tiene un solo programa vivo: el nombre no dice
+  // cual fallo.
+  loyalty_programa_guardar: ["p_nombre", "p_premio", "p_condiciones"],
 } as const satisfies ReglasDeRedaccion;
 
 /**

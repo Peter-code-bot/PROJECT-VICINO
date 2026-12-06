@@ -141,6 +141,12 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
   editar_descripcion_comunidad: { tachar: { p_descripcion: TEXTO_LIBRE }, dejar: { p_community_id: ID_FILA } },
   // El vendedor explica por que revierte un sello: puede nombrar al cliente.
   loyalty_revertir_evento: { tachar: { p_motivo: "Se equivoco Persona Sintetica" }, dejar: { p_event_id: ID_FILA } },
+  // El vendedor escribe para sus clientes; en las condiciones cabe un WhatsApp o
+  // una direccion. Cada vendedor tiene un solo programa vivo: el nombre no dice cual fallo.
+  loyalty_programa_guardar: {
+    tachar: { p_nombre: "Sellos Sinteticos", p_premio: "Premio sintetico", p_condiciones: TEXTO_LIBRE },
+    dejar: { p_meta_sellos: 10, p_color: "#1F5A4E", p_plantilla: "clasica" },
+  },
 };
 
 /** Los textos de un valor, a cualquier profundidad: lo que no puede aparecer en lo que se manda. */
