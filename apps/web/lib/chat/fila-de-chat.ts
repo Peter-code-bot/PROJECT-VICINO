@@ -1,0 +1,39 @@
+import { cleanDisplayName, publicProfileName } from "@vicino/shared";
+import type { ChatDeLista } from "./lista-core";
+
+/** Lo que pinta una fila de la lista de chats (lo que recibe ChatItemCard). */
+export interface FilaDeChat {
+  id: string;
+  // Nulable en la base (DEFAULT now()).
+  updated_at: string | null;
+  otherUser: { id: string; nombre: string; foto: string | null } | null;
+  unread: number;
+  productoTitulo: string | null;
+}
+
+/**
+ * La fila de un chat vista por `userId`: quien es el otro lado, cuantos no
+ * leidos hay para este usuario y el titulo del ultimo producto. Es lo que
+ * armaba chat-list.tsx a mano; ahora lo comparten la lista de una cuenta y la
+ * bandeja de varias.
+ */
+export function filaDeChat(chat: ChatDeLista, userId: string): FilaDeChat {
+  const compradorProfile = Array.isArray(chat.comprador) ? chat.comprador[0] : chat.comprador;
+  const vendedorProfile = Array.isArray(chat.vendedor) ? chat.vendedor[0] : chat.vendedor;
+  const isBuyer = compradorProfile?.id === userId;
+  const otherProfile = isBuyer ? vendedorProfile : compradorProfile;
+  const unread = isBuyer ? chat.no_leidos_comprador : chat.no_leidos_vendedor;
+  const producto = Array.isArray(chat.ultimo_producto)
+    ? chat.ultimo_producto[0]
+    : chat.ultimo_producto;
+
+  return {
+    id: chat.id,
+    updated_at: chat.updated_at,
+    otherUser: otherProfile
+      ? { id: otherProfile.id, nombre: cleanDisplayName(publicProfileName(otherProfile)), foto: otherProfile.foto }
+      : null,
+    unread: unread ?? 0,
+    productoTitulo: producto?.titulo ?? null,
+  };
+}
