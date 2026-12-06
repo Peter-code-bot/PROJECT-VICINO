@@ -21,6 +21,17 @@ interface Escenario {
   aplicarFalla?: "vencida" | "red";
 }
 
+/**
+ * Los argumentos de los reportes como texto. JSON.stringify deja fuera el
+ * mensaje, la pila y la causa de un Error, y es justo donde un id podria viajar
+ * a Sentry (exception.value); aqui entran.
+ */
+function comoTexto(valor: unknown): string {
+  return JSON.stringify(valor, (_clave, v: unknown) =>
+    v instanceof Error ? { ...v, name: v.name, message: v.message, stack: v.stack, cause: v.cause } : v,
+  );
+}
+
 function puerto(e: Escenario) {
   const llamadas: string[] = [];
   const reportes: string[] = [];
@@ -155,5 +166,5 @@ test("salir de todas se detiene si una dormida no se pudo revocar: la activa sig
   assert.deepEqual(leerCuentas().map((c) => c.userId), [A, C]);
   assert.deepEqual(reportes, ["revocar_dormida"]);
   // El paso ya dice que fallo; el id de la cuenta dormida no viaja a Sentry.
-  assert.ok(!JSON.stringify(argumentos).includes(C), "el reporte lleva el userId de la cuenta dormida");
+  assert.ok(!comoTexto(argumentos).includes(C), "el reporte lleva el userId de la cuenta dormida");
 });
