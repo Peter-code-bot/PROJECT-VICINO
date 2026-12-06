@@ -16,10 +16,12 @@
  *
  * La base es la cadena real de migraciones que arma products_services, sin
  * PostGIS (ubicacion_geo queda como text). estado se creo fuera de banda y aqui
- * es text. La escritura de authenticated va columna por columna, como dice
- * CLAUDE.md; la lista exacta de produccion la dan las filas 31 a 33 de la
- * medicion. Cada intento corre con SET LOCAL ROLE y el claim del JWT, como
- * pide CLAUDE.md; cada caso vive en su propia transaccion y termina en ROLLBACK.
+ * es text. authenticated escribe columna por columna, como dice CLAUDE.md, y
+ * no edita categoria, que queda fija desde el INSERT (vender/actions.ts): el
+ * tope de categoria se prueba con un INSERT. Las filas 31 a 33 de la medicion
+ * dicen los grants de produccion. Cada intento corre con SET LOCAL ROLE y el
+ * claim del JWT, como pide CLAUDE.md; cada caso vive en su propia transaccion
+ * y termina en ROLLBACK.
  * Los casos describen el comportamiento SEGURO: sin la migracion
  * (SIN_ARREGLO=1) los de los huecos salen en rojo y los de control en verde.
  * MOSTRAR_MEDICION=1 imprime lo que devuelve la consulta sobre esta base.
@@ -74,6 +76,8 @@ const TOPES: Tope[] = [
 ];
 /** Las columnas que mide la consulta (filas 30 a 34 y 41). */
 const MEDIDAS = [...new Set([...TEXTOS.map(([c]) => c), "galeria_imagenes", "gallery_sizes"])];
+/** Las que authenticated puede editar: todas menos categoria. */
+const EDITABLES = MEDIDAS.filter((c) => c !== "categoria");
 
 const migrationPath = (name: string) => path.join(root, "supabase/migrations", name);
 const migration = (name: string) => readFile(migrationPath(name), "utf8");
@@ -261,7 +265,9 @@ async function montarBase() {
   await aplicar("20260825120000_products_services_sort_order.sql");
   // Privilegios: service_role todo; anon y authenticated leen la tabla (hasta
   // 20260913140000, que pasa la lectura a columnas), y authenticated escribe
-  // columna por columna lo que manda la app.
+  // columna por columna lo que manda la app. categoria va en el INSERT y no en
+  // el UPDATE, como en produccion (fila 33 de la medicion; ninguna migracion
+  // del repo lo dice): la app la deja fija desde que se publica.
   await db.exec(`
     GRANT ALL ON products_services TO service_role;
     GRANT SELECT ON products_services TO anon, authenticated;
@@ -269,7 +275,7 @@ async function montarBase() {
                   imagen_principal, galeria_imagenes, ubicacion, ubicacion_geo, tipo_entrega, estatus,
                   delivery_radius_km, gallery_layout, gallery_sizes, allow_appointments, appointment_start_time,
                   appointment_end_time, appointment_duration_minutes, precio_negociable, estado, color),
-          UPDATE (titulo, titulo_en, descripcion, descripcion_en, slug, precio, tipo, categoria,
+          UPDATE (titulo, titulo_en, descripcion, descripcion_en, slug, precio, tipo,
                   imagen_principal, galeria_imagenes, ubicacion, ubicacion_geo, tipo_entrega, estatus,
                   delivery_radius_km, gallery_layout, gallery_sizes, allow_appointments, appointment_start_time,
                   appointment_end_time, appointment_duration_minutes, precio_negociable, estado, color)
@@ -323,7 +329,7 @@ async function casosDeMedicion() {
       /titulo text, .*galeria_imagenes text\[\], .*gallery_sizes jsonb, .*estado text/);
     assert.equal(fila("authenticated: INSERT de tabla / UPDATE de tabla"), "no / no");
     assert.equal(fila("authenticated puede INSERT en (columnas medidas)"), await enOrden(MEDIDAS));
-    assert.equal(fila("authenticated puede UPDATE en (columnas medidas)"), await enOrden(MEDIDAS));
+    assert.equal(fila("authenticated puede UPDATE en (columnas medidas)"), await enOrden(EDITABLES));
     assert.equal(fila("anon puede INSERT o UPDATE en (columnas medidas)"), "(ninguna)");
     assert.equal(fila("CHECK de products_services"),
       "products_services_modo_precio_check, products_services_modo_precio_coherente, products_services_precio_check");
@@ -385,7 +391,7 @@ async function casosDeMedicion() {
     assert.equal(fila("authenticated: INSERT de tabla / UPDATE de tabla"), "SI / no");
     assert.equal(fila("authenticated puede INSERT en (columnas medidas)"), await enOrden(MEDIDAS));
     assert.equal(fila("authenticated puede UPDATE en (columnas medidas)"),
-      await enOrden(MEDIDAS.filter((c) => c !== "slug")));
+      await enOrden(EDITABLES.filter((c) => c !== "slug")));
     assert.equal(fila("anon puede INSERT o UPDATE en (columnas medidas)"), "color");
   });
 }
@@ -400,13 +406,21 @@ const publicar = (titulo: string) => como(V,
   `INSERT INTO public.products_services(creador_id, titulo, descripcion, precio, categoria)
    VALUES ($1, $2, 'd', 10, 'otros') RETURNING id`, [V, titulo]);
 
+/** Lo que V escribe en la columna de un tope: un UPDATE de pv, salvo en
+ *  categoria, que V no edita: esa va en una publicacion nueva. */
+const directo = (t: Tope) => (EDITABLES.includes(t.columna) ? "UPDATE" : "INSERT");
+const escribir = (t: Tope, valor: string) => directo(t) === "UPDATE"
+  ? actualizar(t.columna, valor)
+  : como(V, `INSERT INTO public.products_services(creador_id, titulo, descripcion, precio, ${t.columna})
+             VALUES ($1, 't', 'd', 10, ${valor}) RETURNING id`, [V]);
+
 async function casosDeLargo() {
   await caso("largo: un INSERT directo con un titulo de 121 caracteres falla con 23514", async () => {
     rechazadoPor(await publicar("x".repeat(121)), "products_services_titulo_hasta_120", "V publico un titulo de 121");
   });
   for (const t of TOPES) {
-    await caso(`largo: ${t.restriccion}: un UPDATE directo pasado del tope falla con 23514`, async () => {
-      rechazadoPor(await actualizar(t.columna, t.pasado), t.restriccion, `V paso ${t.columna} del tope`);
+    await caso(`largo: ${t.restriccion}: un ${directo(t)} directo pasado del tope falla con 23514`, async () => {
+      rechazadoPor(await escribir(t, t.pasado), t.restriccion, `V paso ${t.columna} del tope`);
     });
   }
   await caso("largo: los topes valen tambien para service_role y postgres", async () => {
@@ -423,8 +437,8 @@ async function casosDeLargo() {
     rechazadoPor(await publicar("\u{1F600}".repeat(121)), "products_services_titulo_hasta_120",
       "V publico un titulo de 121 emojis");
   });
-  await caso("control: en el tope exacto entra cada columna, por UPDATE directo de V", async () => {
-    for (const t of TOPES) aceptado(await actualizar(t.columna, t.enElTope), `V pone ${t.columna} en el tope`);
+  await caso("control: en el tope exacto entra cada columna, por escritura directa de V", async () => {
+    for (const t of TOPES) aceptado(await escribir(t, t.enElTope), `V pone ${t.columna} en el tope`);
   });
   await caso("control: un titulo de 120 caracteres da un slug de 127 como mucho", async () => {
     const id = aceptado(await publicar("Ñandú Ácido " + "b".repeat(108)), "V publica un titulo de 120");
