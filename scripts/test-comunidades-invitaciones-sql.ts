@@ -3,7 +3,9 @@
  * invitacion, con las funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts).
  * PGlite tiene una sola conexion: "dos personas canjean el ultimo uso a la vez" se prueba en secuencia, y
  * se exige que canjear tome la fila del enlace con FOR UPDATE despues de la llave de membresia (design.md
- * D12). La vista previa del enlace y la marca de moderacion del evento: test-comunidades-invitaciones-vista-sql.ts.
+ * D12), y que crear tome la llave de membresia de quien crea antes que la de invitar y revise el mando con las
+ * dos (asi hace fila con sacar). La vista previa del enlace y la marca de moderacion del evento:
+ * test-comunidades-invitaciones-vista-sql.ts.
  *
  * Correr: pnpm exec tsx --test scripts/test-comunidades-invitaciones-sql.ts
  */
@@ -55,6 +57,7 @@ const RPC_DE_SESION = [
   "public.invitaciones_de_comunidad(uuid)", "public.canjear_invitacion_comunidad(text)",
 ] as const;
 const VISTA = "public.vista_invitacion_comunidad(text)";
+const CREAR_FIRMA = "public.crear_invitacion_comunidad(uuid, integer, integer, boolean)";
 const CORRECCIONES = "supabase/migrations/20260912240000_comunidades_correcciones.sql";
 
 let db: PGlite;
@@ -97,6 +100,9 @@ const valor = async <T>(p: Promise<{ rows: { r: T }[] }>): Promise<T> => sola((a
 /** La unica fila, o el numero `n`, de una consulta como postgres (sin RLS). */
 const fila = async <T>(sql: string, params: unknown[] = []): Promise<T> => sola((await db.query<T>(sql, params)).rows);
 const numero = async (sql: string, params: unknown[]): Promise<number> => (await fila<{ n: number }>(sql, params)).n;
+/** El texto de una funcion como lo guarda Postgres. */
+const definicion = async (firma: string): Promise<string> =>
+  (await fila<{ d: string }>("select pg_get_functiondef($1::regprocedure) as d", [firma])).d;
 
 /** true si `instante` cae a menos de 2 minutos de now() + `desdeAhora`. */
 async function cerca(instante: string | Date, desdeAhora: string): Promise<boolean> {
@@ -591,6 +597,37 @@ test("crear exige cuenta no suspendida y comunidad viva", async () => {
   }
 });
 
+test("crear toma la llave de quien crea, despues la de invitar, y revisa todo con las dos", async () => {
+  // PGlite tiene una sola conexion: la carrera con sacar (seccion 6) se fija en la definicion. Sacar toma la llave
+  // de membresia de quien sale antes de buscar sus enlaces activos; crear toma esa misma llave, la de quien crea,
+  // antes que la de invitar, y revisa el mando con las dos tomadas. Asi, un enlace que se crea mientras sacan a
+  // quien lo crea lo revoca sacar, o ya no se crea (42501).
+  const def = await definicion(CREAR_FIRMA);
+  assert.equal(def.match(/pg_advisory_xact_lock/g)?.length, 2, "crear toma dos llaves");
+  const membresia = def.search(/hashtextextended\(\s*'comunidad:membresia:'\s*\|\|\s*v_viewer::text/);
+  const invitar = def.search(/hashtextextended\(\s*'comunidad:invitar:'\s*\|\|\s*p_community_id::text/);
+  assert.ok(membresia >= 0, "la llave de membresia es la de quien crea (v_viewer)");
+  assert.ok(invitar > membresia, "la llave de invitar va despues");
+  // Antes de las llaves, solo la sesion y los datos con que se arman.
+  const antes = def.slice(0, membresia);
+  assert.deepEqual(antes.match(/RAISE EXCEPTION '[^']*'/g),
+    ["RAISE EXCEPTION 'Necesitas iniciar sesion.'", "RAISE EXCEPTION 'Faltan datos.'"]);
+  assert.doesNotMatch(antes, /\bFROM\b|es_moderador_de_comunidad|cuenta_suspendida/i);
+  // El mando, una sola vez y con las dos llaves tomadas; todo lo demas que revisa, tambien.
+  assert.equal(def.match(/es_moderador_de_comunidad\(/g)?.length, 1, "un solo chequeo de mando");
+  const revisiones = [
+    ["el mando", /es_moderador_de_comunidad\(/],
+    ["la suspension", /cuenta_suspendida\(\)/],
+    ["la comunidad viva", /\bFROM\s+public\.communities\b/i],
+    ["la caducidad", /\bp_dias\s+NOT\s+IN\b/i],
+    ["el tope de usos", /\bp_max_usos\s+NOT\s+BETWEEN\b/i],
+    ["los topes de la comunidad", /comunidades_limite\(/],
+  ] as const;
+  for (const [que, patron] of revisiones) {
+    assert.ok(def.search(patron) > invitar, `${que} se revisa con las dos llaves tomadas`);
+  }
+});
+
 test("un enlace creado en una publica no entra directo si la comunidad se cierra", async () => {
   const [owner, vecino] = await perfiles(2);
   const comunidad = await nuevaComunidad(db, owner);
@@ -633,11 +670,6 @@ test("permisos: authenticated ejecuta las cuatro RPC y la vista solo service_rol
     "vista_invitacion_comunidad sql true s search_path=public",
   ]);
 
-  // Llaves: crear toma solo comunidad:invitar; revocar solo actualiza la fila.
-  const definicion = async (firma: string): Promise<string> =>
-    (await fila<{ d: string }>("select pg_get_functiondef($1::regprocedure) as d", [firma])).d;
-  const crear = await definicion("public.crear_invitacion_comunidad(uuid, integer, integer, boolean)");
-  assert.match(crear, /hashtextextended\(\s*'comunidad:invitar:'/);
-  assert.equal(crear.match(/pg_advisory_xact_lock/g)?.length, 1);
+  // Llaves: las de crear tienen su propia prueba; revocar solo actualiza la fila.
   assert.doesNotMatch(await definicion("public.revocar_invitacion_comunidad(uuid)"), /pg_advisory/);
 });

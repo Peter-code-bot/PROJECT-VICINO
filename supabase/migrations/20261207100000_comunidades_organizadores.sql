@@ -53,7 +53,14 @@
 --
 -- ORDEN DE LLAVES Y FILAS, para no cruzar bloqueos (40P01):
 --   Enlaces: comunidad:membresia:<usuario> -> la fila del enlace (FOR UPDATE)
---   -> comunidad:mando:<comunidad>.
+--   -> comunidad:mando:<comunidad>. Crear un enlace (seccion 2) toma
+--   comunidad:membresia:<quien crea> y despues comunidad:invitar:<comunidad>
+--   (solo crear toma esa llave), y revisa el mando con las dos tomadas: hace
+--   fila con sacar a esa persona (seccion 6), que toma la misma llave de
+--   membresia antes de buscar sus enlaces. Si crear toma esa llave primero,
+--   sacar ve el enlace nuevo y lo revoca; si la toma despues, ya no encuentra
+--   el mando (42501). Su INSERT es una fila nueva: no bloquea enlaces que ya
+--   existan.
 --   Eventos: comunidad:membresia:<usuario> -> comunidad:mando:<comunidad> (si
 --   la RPC la toma) -> la fila de la publicacion del hilo (si se escribe) ->
 --   filas de evento (FOR UPDATE) -> solo entonces lo que bloquea la fila de
@@ -854,11 +861,13 @@ create trigger evento_sigue_moderacion_del_hilo
 --
 -- ORDEN DE LLAVES (cabecera). canjear toma comunidad:membresia:<usuario>,
 -- luego la fila del enlace FOR UPDATE, y la llave de mando solo dentro de
--- alternar_membresia_comunidad. crear toma comunidad:invitar:<comunidad> y
--- ninguna otra; revocar solo actualiza la fila, sin llaves. Sacar (seccion 6)
+-- alternar_membresia_comunidad. crear toma comunidad:membresia:<quien crea>
+-- y despues comunidad:invitar:<comunidad>, ninguna otra, y lo revisa todo
+-- con las dos tomadas (2.1); no bloquea filas de enlace, solo inserta la
+-- suya. revocar solo actualiza la fila, sin llaves. Sacar (seccion 6)
 -- bloquea las filas activas de quien sale, por id, entre su llave de
 -- membresia y la de mando. Ninguna toma la llave de mando y despues una fila
--- de enlace.
+-- de enlace, ni la de invitar y despues una de membresia.
 --
 -- Residuos conocidos de canjear, no se arreglan aqui (copiados en la
 -- cabecera). Son raros y no pierden datos, pero NADA los reintenta solo: en
@@ -897,9 +906,18 @@ create trigger evento_sigue_moderacion_del_hilo
 -- privada, el enlace crea una solicitud en vez de saltarsela. En una privada
 -- se guarda tal cual. Sin trigger en communities que voltee los enlaces al
 -- cambiar la visibilidad: tomaria la fila de la comunidad y despues filas de
--- enlace, al reves que canjear. La llave comunidad:invitar:<comunidad>
--- serializa dos creaciones de la misma comunidad, para que las dos no lean el
--- mismo conteo de vigentes.
+-- enlace, al reves que canjear.
+--
+-- Orden: sesion y datos (22023); la llave comunidad:membresia:<quien crea> y
+-- despues comunidad:invitar:<comunidad>; ya con las dos tomadas, cuenta no
+-- suspendida, mando (42501), comunidad viva (P0002), caducidad, tope de usos
+-- y los topes de la comunidad, en ese orden. La de membresia es la que toma
+-- sacar (seccion 6) con quien sale, antes de buscar sus enlaces, asi que un
+-- enlace que se crea mientras sacan a quien lo crea hace fila con la
+-- expulsion: si crear toma la llave primero, sacar ve el enlace nuevo y lo
+-- revoca; si la toma despues, crear ya no encuentra el mando y falla con
+-- 42501. La de invitar serializa dos creaciones de la misma comunidad, para
+-- que las dos no lean el mismo conteo de vigentes.
 -- ---------------------------------------------------------------------------
 create or replace function public.crear_invitacion_comunidad(
   p_community_id  uuid,
@@ -928,6 +946,14 @@ BEGIN
   IF p_community_id IS NULL OR p_entra_directo IS NULL THEN
     RAISE EXCEPTION 'Faltan datos.' USING ERRCODE = '22023';
   END IF;
+
+  -- Primero la llave de quien crea (la que toma sacar con quien sale) y
+  -- despues la de la comunidad. Todo lo que sigue se revisa con las dos.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:membresia:' || v_viewer::text, 0));
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:invitar:' || p_community_id::text, 0));
+
   IF (SELECT vicino_guard.cuenta_suspendida()) THEN
     RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
   END IF;
@@ -949,9 +975,6 @@ BEGIN
   IF p_max_usos IS NOT NULL AND p_max_usos NOT BETWEEN 1 AND 5000 THEN
     RAISE EXCEPTION 'El tope de usos va de 1 a 5000.' USING ERRCODE = '22023';
   END IF;
-
-  PERFORM pg_advisory_xact_lock(
-    hashtextextended('comunidad:invitar:' || p_community_id::text, 0));
 
   -- Vigentes: sin revocar, sin caducar y sin agotar.
   SELECT count(*) INTO v_n
@@ -994,7 +1017,7 @@ END;
 $function$;
 
 comment on function public.crear_invitacion_comunidad(uuid, integer, integer, boolean) is
-  'El mando (owner o moderador) crea un enlace de invitacion y recibe {invite_id, token, expira_at}. Exige sesion, cuenta no suspendida, mando y comunidad viva; caducidad de 7, 30, 90 o 365 dias; tope de usos NULL o de 1 a 5000; entra_directo no NULL, y en una comunidad publica se guarda false aunque se pida true (si despues pasa a privada, el enlace crea una solicitud); en una privada, tal cual. Topes por comunidad con la llave comunidad:invitar:<comunidad>: invitaciones_vigentes vigentes (sin revocar, sin caducar y sin agotar) e invitaciones_24h creados en 24 h, revocados incluidos.';
+  'El mando (owner o moderador) crea un enlace de invitacion y recibe {invite_id, token, expira_at}. Orden: sesion, datos (22023), llave comunidad:membresia:<quien crea> y despues comunidad:invitar:<comunidad>; con las dos tomadas, cuenta no suspendida, mando (42501), comunidad viva (P0002), caducidad de 7, 30, 90 o 365 dias, tope de usos NULL o de 1 a 5000 y los topes de la comunidad. La llave de membresia es la que toma expulsar_miembro_comunidad con quien sale antes de buscar sus enlaces: un enlace creado mientras sacan a quien lo crea lo revoca la expulsion, o crear ya no encuentra el mando (42501). entra_directo no NULL, y en una comunidad publica se guarda false aunque se pida true (si despues pasa a privada, el enlace crea una solicitud); en una privada, tal cual. Topes por comunidad, con la llave de invitar: invitaciones_vigentes vigentes (sin revocar, sin caducar y sin agotar) e invitaciones_24h creados en 24 h, revocados incluidos.';
 
 revoke all on function public.crear_invitacion_comunidad(uuid, integer, integer, boolean) from public, anon, authenticated;
 grant execute on function public.crear_invitacion_comunidad(uuid, integer, integer, boolean) to authenticated;
@@ -2749,9 +2772,11 @@ grant execute on function public.buscar_comunidades_admin(text, integer) to auth
 -- revisan el mando y los roles ya con las dos tomadas. Entre las dos llaves,
 -- sacar bloquea por id los enlaces activos que la persona creo en la
 -- comunidad, como canjear (membresia, filas de enlace, mando): nunca toma una
--- fila de enlace despues de la llave de mando. Despues escribe la fila del
--- miembro, cuyos triggers bloquean filas de evento
--- (asistencias_sueltas_al_salir) y al final communities
+-- fila de enlace despues de la llave de mando. Crear un enlace toma esa misma
+-- llave de membresia antes de revisar el mando (2.1), asi que un enlace que
+-- la persona cree mientras la sacan lo revoca sacar, o ya no se crea.
+-- Despues escribe la fila del miembro, cuyos triggers bloquean filas de
+-- evento (asistencias_sueltas_al_salir) y al final communities
 -- (comunidad_cuenta_miembros); revoca esos enlaces, luego sus solicitudes y
 -- al final el veto. Sin la llave de membresia de la persona, un "Asistire"
 -- que entrara justo despues del DELETE de ese trigger sobreviviria a la
