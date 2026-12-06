@@ -43,6 +43,7 @@ const SOLO_MIEMBROS = /^Un moderador solo puede sacar a miembros\.$/;
 const NO_ES_MIEMBRO = /^Esa persona no es miembro de la comunidad\.$/;
 const PRIVADA = /^Esta comunidad es privada: solicita unirte y espera a que te acepten\.$/;
 const EVENTO_NO_DISPONIBLE = /^Ese evento no esta disponible\.$/;
+const REVOCADO = /^Este enlace ya no esta activo\. Pide uno nuevo a quien te lo compartio\.$/;
 
 const SACAR_FIRMA = "public.expulsar_miembro_comunidad(uuid, uuid, boolean)";
 const QUITAR_FIRMA = "public.quitar_veto_comunidad(uuid, uuid)";
@@ -126,6 +127,10 @@ const pendienteDe = async (comunidad: string, persona: string): Promise<string> 
     `select id from public.community_join_requests
       where community_id = $1 and user_id = $2 and status = 'pendiente'`, [comunidad, persona])).id;
 const usos = (invite: string) => numero("select usos as n from public.community_invites where id = $1", [invite]);
+/** revocada_at de un enlace como texto (al microsegundo), o null si sigue activo. */
+const revocadaDe = async (invite: string): Promise<string | null> =>
+  (await fila<{ r: string | null }>("select revocada_at::text as r from public.community_invites where id = $1",
+    [invite])).r;
 const totalAvisos = () => numero("select count(*)::int as n from public.notifications");
 const suspender = (u: string, si = true) =>
   db.query("update public.profiles set is_hidden = $2 where id = $1", [u, si]);
@@ -504,6 +509,57 @@ test("sacar sin vetar quita el pase aunque en ese momento la comunidad sea publi
   assert.deepEqual(await estado(comunidad, vecino), { role: "member", activa: true });
 });
 
+test("sacar revoca los enlaces activos que la persona creo en esa comunidad", async () => {
+  const [owner, mod1, mod2, vecino] = await perfiles(4);
+  const privada = await nuevaComunidad(db, owner, { privada: true });
+  await nuevoMiembro(db, privada, mod1, "moderator");
+  await nuevoMiembro(db, privada, mod2, "moderator");
+  // Con veto y sin veto: sus dos enlaces (uno entra directo, el otro pide entrar) quedan revocados.
+  for (const [mod, vetar] of [[mod1, true], [mod2, false]] as const) {
+    const enlaces = [await crearEnlace(mod, privada, true), await crearEnlace(mod, privada, false)];
+    assert.deepEqual(await sacar(owner, privada, mod, vetar), { expulsado: true, vetado: vetar });
+    // En la misma transaccion que la salida: revocada_at es el left_at de quien salio.
+    assert.deepEqual(await fila(
+      `select count(*)::int as n, bool_and(i.revocada_at = m.left_at) as misma
+         from public.community_invites i
+         join public.community_members m on m.community_id = i.community_id and m.user_id = i.creada_por
+        where i.id = any($1::uuid[])`, [enlaces.map((e) => e.invite_id)]), { n: 2, misma: true });
+    for (const enlace of enlaces) {
+      await esperaError(canjear(vecino, enlace.token), REVOCADO, "P0002");
+      assert.equal(await usos(enlace.invite_id), 0);
+    }
+  }
+});
+
+test("sacar no toca los enlaces de otros, los de otra comunidad ni los ya revocados", async () => {
+  const [owner, mod, otroMod, vecino, vecina, duenaOtra] = await perfiles(6);
+  const privada = await nuevaComunidad(db, owner, { privada: true });
+  await nuevoMiembro(db, privada, mod, "moderator");
+  await nuevoMiembro(db, privada, otroMod, "moderator");
+  const otra = await nuevaComunidad(db, duenaOtra);
+  await nuevoMiembro(db, otra, mod, "moderator");
+  const delDueno = await crearEnlace(owner, privada, true);
+  const delOtroMod = await crearEnlace(otroMod, privada, true);
+  const deOtraComunidad = await crearEnlace(mod, otra);
+  const yaRevocado = await crearEnlace(mod, privada, true);
+  await valor(rpc<unknown>(owner, "revocar_invitacion_comunidad", [yaRevocado.invite_id]));
+  // Una fecha vieja, para que cualquier reescritura se note.
+  await db.query("update public.community_invites set revocada_at = now() - interval '2 days' where id = $1",
+    [yaRevocado.invite_id]);
+  const revocadaAntes = await revocadaDe(yaRevocado.invite_id);
+  assert.ok(revocadaAntes);
+
+  await sacar(owner, privada, mod);
+
+  for (const enlace of [delDueno, delOtroMod, deOtraComunidad]) {
+    assert.equal(await revocadaDe(enlace.invite_id), null, "sigue activo");
+  }
+  assert.equal(await revocadaDe(yaRevocado.invite_id), revocadaAntes, "conserva su revocada_at");
+  // Y siguen sirviendo.
+  assert.equal((await valor(canjear(vecino, delDueno.token))).resultado, "miembro");
+  assert.equal((await valor(canjear(vecina, delOtroMod.token))).resultado, "miembro");
+});
+
 test("quitar el veto pide sesion, datos, cuenta activa y mando", async () => {
   const [owner, mod, vecino, fuera] = await perfiles(4);
   const comunidad = await nuevaComunidad(db, owner);
@@ -586,19 +642,32 @@ test("sacar y quitar el veto toman la llave de membresia de la persona y despues
     assert.ok(mando > membresia, `${nombre}: la llave de mando va despues`);
     assert.ok(def.search(/es_moderador_de_comunidad\(/) > mando,
       `${nombre}: el mando se revisa con las llaves tomadas`);
-    assert.doesNotMatch(def, /\bFOR (NO KEY )?UPDATE\b/);
+    // La unica fila que se bloquea a mano son los enlaces de quien sale, y solo al sacar.
+    assert.equal(def.match(/\bFOR (NO KEY )?UPDATE\b/g)?.length ?? 0, nombre === "sacar" ? 1 : 0);
   }
-  // Sacar: con las llaves, la fila del miembro (una sola escritura), sus solicitudes y al final el veto.
+  // Sacar: entre las dos llaves, los enlaces activos que la persona creo en la comunidad, por id (el orden de
+  // canjear: membresia, fila de enlace, mando); nunca una fila de enlace despues de la llave de mando.
+  const membresia = sacarDef.search(/'comunidad:membresia:'/);
   const mando = sacarDef.search(/'comunidad:mando:'/);
+  const enlaces = sacarDef.search(/\bFROM\s+public\.community_invites\b/i);
+  const porId = sacarDef.search(/\bORDER\s+BY\s+i\.id\s+FOR\s+UPDATE\b/i);
+  assert.equal(sacarDef.match(/\bFROM\s+public\.community_invites\b/gi)?.length, 1);
+  assert.ok(membresia < enlaces && enlaces < porId && porId < mando,
+    "los enlaces de la persona se bloquean por id entre las dos llaves");
+  // Con las llaves: la fila del miembro (una sola escritura), sus enlaces (solo las filas ya bloqueadas), sus
+  // solicitudes y al final el veto.
   const rolPersona = sacarDef.search(/SELECT\s+m\.role\b/i);
   const salida = sacarDef.search(/\bUPDATE\s+public\.community_members\b/i);
+  const revocar = sacarDef.search(/\bUPDATE\s+public\.community_invites\b/i);
   const pendientes = sacarDef.search(/\bUPDATE\s+public\.community_join_requests\b/i);
   const rechazada = sacarDef.search(/\bINSERT\s+INTO\s+public\.community_join_requests\b/i);
   const veto = sacarDef.search(/\bINSERT\s+INTO\s+public\.community_bans\b/i);
   assert.equal(sacarDef.match(/\bUPDATE\s+public\.community_members\b/gi)?.length, 1);
+  assert.equal(sacarDef.match(/\bUPDATE\s+public\.community_invites\b/gi)?.length, 1);
+  assert.match(sacarDef, /\bWHERE\s+i\.id\s*=\s*ANY\s*\(\s*v_enlaces\s*\)/i, "revoca solo las filas que bloqueo");
   assert.ok(mando < rolPersona, "el rol de la persona se lee con las llaves tomadas");
-  assert.ok(rolPersona < salida && salida < pendientes && pendientes < rechazada && rechazada < veto,
-    "miembro, solicitudes y veto, en ese orden");
+  assert.ok(rolPersona < salida && salida < revocar && revocar < pendientes && pendientes < rechazada
+    && rechazada < veto, "miembro, enlaces, solicitudes y veto, en ese orden");
   assert.doesNotMatch(sacarDef, /UPDATE\s+public\.communities\b/i);
   // Quitar el veto solo borra su fila, con las llaves tomadas.
   assert.ok(quitarDef.search(/\bDELETE\s+FROM\s+public\.community_bans\b/i) > quitarDef.search(/'comunidad:mando:'/));

@@ -84,9 +84,12 @@
 --   misma transaccion acaba de crear.
 --   Sacar y quitar el veto (seccion 6) toman comunidad:membresia:<persona>
 --   (la de quien sale, no la de quien actua) y despues
---   comunidad:mando:<comunidad>, como salir por alternar. Sacar escribe
---   despues la fila del miembro (sus triggers: filas de evento y al final
---   communities), luego sus solicitudes y al final el veto.
+--   comunidad:mando:<comunidad>, como salir por alternar. Entre las dos,
+--   sacar bloquea los enlaces activos que esa persona creo en la comunidad
+--   (FOR UPDATE, por id): el orden de Enlaces. Con las llaves escribe la fila
+--   del miembro (sus triggers: filas de evento y al final communities),
+--   revoca esos enlaces (filas que ya tiene), luego sus solicitudes y al final
+--   el veto.
 -- Por que el evento va antes que communities: borrar una publicacion ya bloquea
 -- el evento primero (la FK de su hilo corre antes que publicacion_cuenta), y
 -- ocultarla o restaurarla tambien: la publicacion, luego el evento por el
@@ -100,8 +103,9 @@
 --   cuenta de quien sale: delete_user_data no toma la llave de
 --   membresia (la de mando, solo dentro de comunidad_traspasa_mando) y borra
 --   publicaciones antes que membresias, asi que rara vez se cruza con una
---   salida simultanea. Si se cruzan, Postgres aborta una con 40P01 y hay que
---   repetirla.
+--   salida simultanea. Una expulsion tiene ademas los enlaces de esa persona,
+--   que el SET NULL de creada_por espera al borrar el perfil. Si se cruzan,
+--   Postgres aborta una con 40P01 y hay que repetirla.
 -- - Sale la duena: alternar llama a comunidad_traspasa_mando, que escribe
 --   communities ANTES de soltar sus asistencias; se puede cruzar con quien
 --   borre, oculte o restaure el hilo de un evento al que ella va, o con una
@@ -851,8 +855,10 @@ create trigger evento_sigue_moderacion_del_hilo
 -- ORDEN DE LLAVES (cabecera). canjear toma comunidad:membresia:<usuario>,
 -- luego la fila del enlace FOR UPDATE, y la llave de mando solo dentro de
 -- alternar_membresia_comunidad. crear toma comunidad:invitar:<comunidad> y
--- ninguna otra; revocar solo actualiza la fila, sin llaves. Ninguna toma la
--- llave de mando y despues una fila de enlace.
+-- ninguna otra; revocar solo actualiza la fila, sin llaves. Sacar (seccion 6)
+-- bloquea las filas activas de quien sale, por id, entre su llave de
+-- membresia y la de mando. Ninguna toma la llave de mando y despues una fila
+-- de enlace.
 --
 -- Residuos conocidos de canjear, no se arreglan aqui (copiados en la
 -- cabecera). Son raros y no pierden datos, pero NADA los reintenta solo: en
@@ -2740,14 +2746,22 @@ grant execute on function public.buscar_comunidades_admin(text, integer) to auth
 -- comunidad:membresia:<persona> (la de quien sale o vuelve, no la de quien
 -- actua: la misma que toman las puertas y asistir) y despues
 -- comunidad:mando:<comunidad>, como salir por alternar_membresia_comunidad, y
--- revisan el mando y los roles ya con las dos tomadas. Sacar escribe despues
--- la fila del miembro, cuyos triggers bloquean filas de evento
+-- revisan el mando y los roles ya con las dos tomadas. Entre las dos llaves,
+-- sacar bloquea por id los enlaces activos que la persona creo en la
+-- comunidad, como canjear (membresia, filas de enlace, mando): nunca toma una
+-- fila de enlace despues de la llave de mando. Despues escribe la fila del
+-- miembro, cuyos triggers bloquean filas de evento
 -- (asistencias_sueltas_al_salir) y al final communities
--- (comunidad_cuenta_miembros); luego sus solicitudes y al final el veto. Sin
--- la llave de membresia de la persona, un "Asistire" que entrara justo
--- despues del DELETE de ese trigger sobreviviria a la salida y
--- asistentes_count quedaria inflado. Residuos (cabecera): la salida contra el
--- borrado de cuenta de quien sale, y sacar contra resolver_solicitud_union.
+-- (comunidad_cuenta_miembros); revoca esos enlaces, luego sus solicitudes y
+-- al final el veto. Sin la llave de membresia de la persona, un "Asistire"
+-- que entrara justo despues del DELETE de ese trigger sobreviviria a la
+-- salida y asistentes_count quedaria inflado. Residuos (cabecera): la salida
+-- contra el borrado de cuenta de quien sale, y sacar contra
+-- resolver_solicitud_union.
+--
+-- Quitar el rol de moderador (quitar_moderador_comunidad) no revoca sus
+-- enlaces: es un residuo aceptado, y la duena los revoca desde la lista de
+-- Invitar.
 -- ===========================================================================
 
 -- ---------------------------------------------------------------------------
@@ -2757,16 +2771,21 @@ grant execute on function public.buscar_comunidades_admin(text, integer) to auth
 -- alternar_membresia_comunidad, que traspasa el mando.
 --
 -- Orden: sesion; datos (p_vetar tampoco admite NULL); cuenta no suspendida; no
--- a si mismo (22023); las dos llaves; la comunidad existe (P0002); quien llama
--- tiene el mando (42501); la persona es miembro activo (P0002); su rol: al
--- dueno no lo saca nadie y a un moderador solo el dueno (42501). Funciona con
--- la comunidad en cualquier estado, como quitar_moderador_comunidad.
+-- a si mismo (22023); la llave de membresia de la persona, sus enlaces
+-- activos en la comunidad (bloqueados por id) y la llave de mando; la
+-- comunidad existe (P0002); quien llama tiene el mando (42501); la persona es
+-- miembro activo (P0002); su rol: al dueno no lo saca nadie y a un moderador
+-- solo el dueno (42501). Funciona con la comunidad en cualquier estado, como
+-- quitar_moderador_comunidad.
 --
 -- La salida es la de siempre (left_at y role = 'member'), asi que sus
 -- triggers sueltan sus asistencias a eventos que no han terminado y bajan
--- miembros_count. Sus pendientes en esta comunidad (un miembro activo no
--- deberia tener, pero puede quedar una suelta) se cancelan, resueltas por
--- quien saca. Sacar siempre quita un pase vigente: si la comunidad es
+-- miembros_count. Los enlaces activos que la persona creo en esta comunidad
+-- se revocan en la misma transaccion, con veto o sin el, para que no los
+-- siga repartiendo; los ya revocados conservan su fecha. Sus pendientes en
+-- esta comunidad (un miembro activo no deberia tener, pero puede quedar una
+-- suelta) se cancelan, resueltas por quien saca. Sacar siempre quita un pase
+-- vigente: si la comunidad es
 -- privada, o si la persona tiene un pase vigente aunque hoy sea publica, se
 -- registra ademas una rechazada ya resuelta (solicitud_aceptada_vigente mira
 -- la ultima resuelta). En una privada, para volver tendra que pedirlo y que
@@ -2790,6 +2809,7 @@ DECLARE
   v_privada BOOLEAN;
   v_rol     TEXT;
   v_vetado  BOOLEAN;
+  v_enlaces UUID[];
 BEGIN
   v_viewer := (SELECT auth.uid());
   IF v_viewer IS NULL THEN
@@ -2805,10 +2825,19 @@ BEGIN
     RAISE EXCEPTION 'No puedes sacar tu propia cuenta.' USING ERRCODE = '22023';
   END IF;
 
-  -- Primero la llave de quien sale y despues la de la comunidad; todo lo que
-  -- sigue se lee y se escribe con las dos tomadas.
+  -- Primero la llave de quien sale; despues sus enlaces activos en esta
+  -- comunidad, bloqueados por id (el orden de canjear: membresia, filas de
+  -- enlace, mando), y al final la llave de la comunidad. Todo lo que sigue se
+  -- lee y se escribe con las dos llaves tomadas.
   PERFORM pg_advisory_xact_lock(
     hashtextextended('comunidad:membresia:' || p_user_id::text, 0));
+  v_enlaces := ARRAY(SELECT i.id
+                       FROM public.community_invites i
+                      WHERE i.community_id = p_community_id
+                        AND i.creada_por   = p_user_id
+                        AND i.revocada_at IS NULL
+                      ORDER BY i.id
+                        FOR UPDATE);
   PERFORM pg_advisory_xact_lock(
     hashtextextended('comunidad:mando:' || p_community_id::text, 0));
 
@@ -2853,6 +2882,14 @@ BEGIN
     RAISE EXCEPTION 'Esa persona no es miembro de la comunidad.' USING ERRCODE = 'P0002';
   END IF;
 
+  -- Sus enlaces activos en esta comunidad se revocan con la salida: con veto
+  -- o sin el, ya no los reparte. Solo las filas que se bloquearon arriba: una
+  -- fila de enlace nunca se toma despues de la llave de mando.
+  UPDATE public.community_invites i
+     SET revocada_at = now()
+   WHERE i.id = ANY (v_enlaces)
+     AND i.revocada_at IS NULL;
+
   UPDATE public.community_join_requests r
      SET status = 'cancelada', resolved_at = now(), resolved_by = v_viewer
    WHERE r.community_id = p_community_id
@@ -2885,7 +2922,7 @@ END;
 $function$;
 
 comment on function public.expulsar_miembro_comunidad(uuid, uuid, boolean) is
-  'El mando saca a alguien de su comunidad (D6) y recibe {expulsado: true, vetado}. El dueno saca a cualquiera menos a si mismo; un moderador solo a member; al dueno no lo saca nadie. Orden: sesion, datos (22023), cuenta no suspendida, no a si mismo (22023), llaves comunidad:membresia:<persona> y despues comunidad:mando:<comunidad>, comunidad inexistente (P0002), sin mando (42501), la persona no es miembro activo (P0002), su rol (42501). Pone left_at y role = member (los triggers sueltan sus asistencias a eventos que no han terminado y bajan miembros_count), cancela sus pendientes en esa comunidad resueltas por quien saca, registra una rechazada ya resuelta que quita el pase si la comunidad es privada o si la persona tiene un pase vigente (solicitud_aceptada_vigente, aunque hoy sea publica), y con p_vetar (por omision true) agrega el veto en la misma transaccion. vetado dice si la persona queda vetada. Funciona con la comunidad en cualquier estado. No avisa a nadie.';
+  'El mando saca a alguien de su comunidad (D6) y recibe {expulsado: true, vetado}. El dueno saca a cualquiera menos a si mismo; un moderador solo a member; al dueno no lo saca nadie. Orden: sesion, datos (22023), cuenta no suspendida, no a si mismo (22023), llave comunidad:membresia:<persona>, sus enlaces activos en la comunidad (FOR UPDATE por id) y despues la llave comunidad:mando:<comunidad>, comunidad inexistente (P0002), sin mando (42501), la persona no es miembro activo (P0002), su rol (42501). Pone left_at y role = member (los triggers sueltan sus asistencias a eventos que no han terminado y bajan miembros_count), revoca esos enlaces (revocada_at = now(); los ya revocados conservan su fecha), cancela sus pendientes en esa comunidad resueltas por quien saca, registra una rechazada ya resuelta que quita el pase si la comunidad es privada o si la persona tiene un pase vigente (solicitud_aceptada_vigente, aunque hoy sea publica), y con p_vetar (por omision true) agrega el veto en la misma transaccion. vetado dice si la persona queda vetada. Funciona con la comunidad en cualquier estado. No avisa a nadie.';
 
 revoke all on function public.expulsar_miembro_comunidad(uuid, uuid, boolean) from public, anon, authenticated;
 grant execute on function public.expulsar_miembro_comunidad(uuid, uuid, boolean) to authenticated;
