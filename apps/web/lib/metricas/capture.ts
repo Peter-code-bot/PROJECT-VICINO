@@ -9,7 +9,7 @@ const SESSION_KEY = "vicino:behavior-session:v1";
 const sessionSchema = z.object({ habilitada: z.boolean(), sesion_id: z.string().uuid().nullable(), vence_en: z.string().datetime({ offset: true }).nullable() }).strict();
 const storedSessionSchema = z.object({ sesion_id: z.string().uuid(), vence_en: z.string().datetime({ offset: true }) }).strict();
 const acknowledgementSchema = z.object({ capturado: z.boolean(), motivo: z.string().max(60), exposicion_id: z.string().uuid().nullable().optional() }).strict();
-let pendingSession: Promise<string | null> | undefined;
+let pendingSession: { publication: string; request: Promise<string | null> } | undefined;
 let actor: string | null | undefined;
 let generation = 0;
 let observedAuth = false;
@@ -50,13 +50,20 @@ export function observeBehaviorAccount(listener: () => void) {
   return () => { accountListeners.delete(listener); };
 }
 
-async function sessionId(): Promise<string | null> {
+async function sessionId(publication: string): Promise<string | null> {
   if (!behaviorCaptureEnabled()) return null;
   const client = createClient();
   observeAuth(client);
-  if (pendingSession) return pendingSession;
   const currentGeneration = generation;
-  pendingSession = (async () => {
+  // Share accepted sessions within the tab. A denial applies to the listing
+  // that requested the session, so another listing can still be eligible.
+  while (pendingSession) {
+    const pending = pendingSession;
+    const session = await pending.request;
+    if (currentGeneration !== generation) return null;
+    if (session || pending.publication === publication) return session;
+  }
+  const request = (async () => {
     const { data: auth, error } = await client.auth.getUser();
     // Verification/external-account policy belongs to the database and covers
     // phone-verified accounts as well as email-verified accounts.
@@ -69,13 +76,14 @@ async function sessionId(): Promise<string | null> {
       const saved = storedSessionSchema.safeParse(JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? "null"));
       if (saved.success && Date.parse(saved.data.vence_en) > Date.now()) previous = saved.data.sesion_id;
     } catch { /* start a new verified session */ }
-    const result = await client.rpc("iniciar_sesion_metricas", { p_sesion_id: previous });
+    const result = await client.rpc("iniciar_sesion_metricas", { p_publicacion_id: publication, p_sesion_id: previous });
     const parsed = sessionSchema.safeParse(result.data);
     if (result.error || !parsed.success || !parsed.data.habilitada || !parsed.data.sesion_id || !parsed.data.vence_en || currentGeneration !== generation) return null;
     try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ sesion_id: parsed.data.sesion_id, vence_en: parsed.data.vence_en })); } catch { /* server still deduplicates */ }
     return parsed.data.sesion_id;
   })().catch(() => null).finally(() => { if (currentGeneration === generation) pendingSession = undefined; });
-  return pendingSession;
+  pendingSession = { publication, request };
+  return request;
 }
 
 /** At most twenty transient requests, no durable queue or raw browsing data. */
@@ -86,7 +94,7 @@ async function captureBehavior(event: "explore_impression" | "listing_open", pub
   try {
     const exposure = origin ? await origin : null;
     if (currentGeneration !== generation || document.visibilityState !== "visible") return null;
-    const session = await sessionId();
+    const session = await sessionId(publication);
     if (!session || currentGeneration !== generation || document.visibilityState !== "visible") return null;
     const exposureId = exposure?.session === session ? exposure.id : null;
     if (event === "listing_open" && !exposureId) surface = "detalle";

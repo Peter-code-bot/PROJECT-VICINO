@@ -27,7 +27,7 @@ DROP FUNCTION IF EXISTS public.registrar_origen_alta(uuid);
 DROP FUNCTION IF EXISTS public.preparar_origen_alta(text);
 DROP FUNCTION IF EXISTS public.crear_contexto_consulta_metricas(uuid,uuid);
 DROP FUNCTION IF EXISTS public.registrar_evento_comportamiento(text,uuid,text,uuid,uuid,uuid,integer);
-DROP FUNCTION IF EXISTS public.iniciar_sesion_metricas(uuid);
+DROP FUNCTION IF EXISTS public.iniciar_sesion_metricas(uuid,uuid);
 
 ALTER TABLE public.messages DROP COLUMN IF EXISTS metricas_respuesta_a, DROP COLUMN IF EXISTS metricas_contexto_id;
 DROP SCHEMA IF EXISTS metricas_privadas CASCADE;

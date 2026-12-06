@@ -1,5 +1,13 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 05-dic-2026 — Piloto de métricas · preparación
+
+- El despliegue vigente `df021126` conserva el árbol del corte probado `51639e53`. En Supabase `main`, el Dashboard confirmó que faltan el esquema, la tabla de vendedores y el RPC de métricas. `pg_cron` está instalado. El piloto sigue apagado.
+- La sesión administrativa real abrió Métricas Generales en producción. El panel de comportamiento aún no está disponible. En `vicino-staging`, la migración se ensayó en el Dashboard dentro de una transacción con `ROLLBACK`. PostgreSQL confirmó RLS en las 14 tablas privadas, permisos previstos, banderas apagadas, piloto vacío y programación de purga. El resultado posterior al `ROLLBACK` confirmó el esquema de métricas ausente, `pg_cron` disponible y las tablas de chat y ventas presentes.
+- El ajuste local exige una publicación elegible para crear o renovar una sesión y verifica que el vendedor siga en el piloto antes de entregar un informe congelado. Se cierra la captura si falta la configuración y se desvinculan las sesiones de 45 días. Pasaron 19 pruebas SQL aisladas, 16 de navegador con datos simulados y TypeScript de web y shared.
+- El build web del ajuste terminó con código 0 usando pnpm 9.15.0, 4 GB de Node, valores locales ficticios y las banderas apagadas. Generó 63/63 páginas estáticas y pasó TypeScript. `BUILD_ID=ej6RRj0vkN_GjCj1s7096`.
+- Antes de activar, registrar la cohorte, ensayar el script de reversión en Supabase, observar la ejecución de `pg_cron`, verificar la concurrencia y confirmar la cobertura. Publicar el corte corregido y configurar las banderas de Vercel para el entorno del piloto. La vista de demostración usa los paneles reales con datos sintéticos para la revisión y la grabación.
+
 ## 03-dic-2026 — ANALITICA-GROWTH-20261128 · Métricas de comportamiento
 
 - Primera característica en la rama local `feat/metricas-comportamiento-20261202`, sobre `217cd0b7b361e0112c09a703834234eb45dd12c2`. Alcance, estado y resultados en [ANALITICA-GROWTH-20261128 en Notion](https://app.notion.com/p/39998e8a0cfa8158a548cc7a66cbc79c).

@@ -35,7 +35,7 @@ CREATE TABLE metricas_privadas.senales (
   actor uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   publicacion_id uuid NOT NULL REFERENCES public.products_services(id) ON DELETE CASCADE,
   vendedor_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  sesion_id uuid NOT NULL REFERENCES metricas_privadas.sesiones(id) ON DELETE CASCADE,
+  sesion_id uuid REFERENCES metricas_privadas.sesiones(id) ON DELETE SET NULL,
   evento text NOT NULL CHECK(evento IN ('explore_impression','listing_open')),
   superficie text NOT NULL,
   exposicion_id uuid REFERENCES metricas_privadas.senales(id) ON DELETE SET NULL,
@@ -48,6 +48,7 @@ CREATE INDEX ON metricas_privadas.senales(vendedor_id,recibida_en);
 CREATE INDEX ON metricas_privadas.senales(recibida_en);
 CREATE INDEX ON metricas_privadas.senales(publicacion_id,recibida_en);
 CREATE INDEX ON metricas_privadas.senales(exposicion_id) WHERE exposicion_id IS NOT NULL;
+CREATE INDEX ON metricas_privadas.senales(sesion_id) WHERE sesion_id IS NOT NULL;
 CREATE INDEX ON metricas_privadas.senales(actor,publicacion_id,recibida_en);
 CREATE TABLE metricas_privadas.episodios (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -168,6 +169,10 @@ ALTER TABLE public.messages ADD COLUMN metricas_contexto_id uuid;
 ALTER TABLE public.messages ADD COLUMN metricas_respuesta_a uuid REFERENCES public.messages(id) ON DELETE SET NULL;
 CREATE INDEX metricas_messages_contexto ON public.messages(metricas_contexto_id) WHERE metricas_contexto_id IS NOT NULL;
 GRANT SELECT(metricas_contexto_id,metricas_respuesta_a),INSERT(metricas_contexto_id,metricas_respuesta_a) ON public.messages TO authenticated;
+CREATE FUNCTION metricas_privadas.captura_activa() RETURNS boolean
+LANGUAGE sql STABLE SET search_path='' AS $$
+  SELECT (SELECT captura FROM metricas_privadas.configuracion WHERE id) IS TRUE;
+$$;
 CREATE FUNCTION metricas_privadas.externa(p_actor uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   SELECT p_actor IS NOT NULL
@@ -202,7 +207,7 @@ END $$;
 CREATE FUNCTION public.crear_contexto_consulta_metricas(p_chat_id uuid,p_publicacion_id uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a uuid:=auth.uid(); c metricas_privadas.contextos; BEGIN
-  IF NOT (SELECT captura FROM metricas_privadas.configuracion WHERE id) THEN
+  IF NOT metricas_privadas.captura_activa() THEN
     RETURN jsonb_build_object('contexto_id',NULL,'estado','desactivado'); END IF;
   IF NOT metricas_privadas.permitida(a,p_publicacion_id) OR NOT EXISTS(
     SELECT 1 FROM public.chats ch JOIN public.products_services p ON p.id=p_publicacion_id
@@ -249,7 +254,8 @@ RETURNS TABLE(actor uuid,publicacion_id uuid,vinculada boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   SELECT s.actor,s.publicacion_id,EXISTS(SELECT 1 FROM metricas_privadas.senales o
     WHERE o.exposicion_id=s.id AND o.evento='listing_open' AND o.actor=s.actor AND o.publicacion_id=s.publicacion_id
-      AND o.sesion_id=s.sesion_id AND o.recibida_en>=s.recibida_en AND o.recibida_en<s.recibida_en+interval '168 hours')
+      AND o.sesion_id IS NOT DISTINCT FROM s.sesion_id
+      AND o.recibida_en>=s.recibida_en AND o.recibida_en<s.recibida_en+interval '168 hours')
   FROM metricas_privadas.senales s WHERE s.evento='explore_impression' AND s.superficie IN('inicio','buscar','categoria')
     AND s.recibida_en>=p_inicio AND s.recibida_en<p_fin AND (p_vendedor IS NULL OR s.vendedor_id=p_vendedor)
     AND (p_publicacion IS NULL OR s.publicacion_id=p_publicacion)
@@ -312,9 +318,12 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE d date:=(now() AT TIME ZONE 'America/Mexico_City')::date;
   v_inicio timestamptz; v_fin timestamptz; v_op_inicio timestamptz; v_op_fin timestamptz; cfg metricas_privadas.configuracion;
   dia_inicio date; dia_fin date; dia_maduro date; estado text; vacia jsonb; resumen jsonb; filas jsonb; funnel jsonb; n integer;
+  en_piloto boolean; panel_activo boolean;
 BEGIN
   IF p_dias IS NULL OR p_dias NOT IN(7,30) THEN RAISE EXCEPTION 'Periodo inválido' USING ERRCODE='22023'; END IF;
   SELECT * INTO cfg FROM metricas_privadas.configuracion WHERE id;
+  en_piloto:=p_vendedor IS NULL OR EXISTS(SELECT 1 FROM metricas_privadas.piloto_vendedores WHERE vendedor_id=p_vendedor);
+  panel_activo:=cfg.panel IS TRUE AND en_piloto;
   dia_inicio:=date_trunc('week',d::timestamp)::date-14;
   dia_fin:=dia_inicio+7;
   v_inicio:=dia_inicio::timestamp AT TIME ZONE 'America/Mexico_City';
@@ -323,8 +332,7 @@ BEGIN
   v_op_fin:=(d+1)::timestamp AT TIME ZONE 'America/Mexico_City';
   v_op_inicio:=(d+1-p_dias)::timestamp AT TIME ZONE 'America/Mexico_City';
   IF p_vendedor IS NULL THEN v_op_inicio:=v_inicio; v_op_fin:=v_fin; END IF;
-  estado:=CASE WHEN NOT cfg.panel OR (p_vendedor IS NOT NULL AND NOT EXISTS(SELECT 1 FROM metricas_privadas.piloto_vendedores WHERE vendedor_id=p_vendedor))
-    THEN 'sin_medicion' WHEN cfg.inicio>v_inicio THEN 'sin_medicion'
+  estado:=CASE WHEN NOT panel_activo OR cfg.inicio>v_inicio THEN 'sin_medicion'
     WHEN v_fin+interval '168 hours'>now()
       OR NOT metricas_privadas.cobertura_completa('visual',dia_inicio,dia_maduro)
       OR NOT metricas_privadas.cobertura_completa('dominio',dia_inicio,dia_maduro)
@@ -341,7 +349,7 @@ BEGIN
     'periodo',metricas_privadas.periodo(v_inicio,v_fin,7),'etapas',jsonb_build_object(
     'impresiones',metricas_privadas.celda(NULL,estado),'aperturas',metricas_privadas.celda(NULL,estado),
     'contactos',metricas_privadas.celda(NULL,estado),'respuestas',metricas_privadas.celda(NULL,estado),'ventas',metricas_privadas.celda(NULL,estado)));
-  IF cfg.panel AND (p_vendedor IS NULL OR EXISTS(SELECT 1 FROM metricas_privadas.piloto_vendedores WHERE vendedor_id=p_vendedor)) THEN
+  IF panel_activo THEN
     -- Operational facts stay in the domain and use the requested 7/30 day dates.
     SELECT jsonb_build_object('ventas',metricas_privadas.celda(count(*)),
       'unidades',metricas_privadas.celda(coalesce(sum(s.cantidad),0))) INTO resumen
@@ -402,7 +410,7 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('version',1,'estado',estado,'corte',now(),'inicio_cobertura',cfg.inicio,
     'periodo',metricas_privadas.periodo(v_inicio,v_fin,7),'periodo_operativo',metricas_privadas.periodo(v_op_inicio,v_op_fin,CASE WHEN p_vendedor IS NULL THEN 7 ELSE p_dias END),
-    'captura_habilitada',cfg.captura,'panel_habilitado',cfg.panel,'resumen',resumen,'publicaciones',filas,'embudo',funnel);
+    'captura_habilitada',cfg.captura IS TRUE AND en_piloto,'panel_habilitado',panel_activo,'resumen',resumen,'publicaciones',filas,'embudo',funnel);
 END $$;
 
 CREATE FUNCTION public.obtener_metricas_vendedor(p_dias integer DEFAULT 30) RETURNS jsonb
@@ -410,6 +418,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a uuid:=auth.uid(); BEGIN
   IF a IS NULL OR NOT EXISTS(SELECT 1 FROM public.profiles WHERE id=a AND es_vendedor AND NOT is_hidden) THEN
     RAISE EXCEPTION 'No autorizado' USING ERRCODE='42501'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('metricas:publicacion:'||a::text,0));
   RETURN metricas_privadas.congelar(a,metricas_privadas.construir(a,p_dias));
 END $$;
 
@@ -423,11 +432,13 @@ DECLARE a uuid:=auth.uid(); r jsonb; ini timestamptz; fin timestamptz; dia_inici
      OR NOT EXISTS(SELECT 1 FROM public.profiles WHERE id=a AND NOT is_hidden) THEN
     RAISE EXCEPTION 'No autorizado' USING ERRCODE='42501'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('metricas:publicacion:admin',0));
-  INSERT INTO metricas_privadas.auditoria(actor,accion) VALUES(a,'lectura_panel_admin');
   r:=metricas_privadas.construir(NULL,p_dias); ini:=(r->'periodo'->>'inicio')::timestamptz; fin:=(r->'periodo'->>'fin')::timestamptz;
+  IF (r->>'panel_habilitado')::boolean IS TRUE THEN
+    INSERT INTO metricas_privadas.auditoria(actor,accion) VALUES(a,'lectura_panel_admin');
+  END IF;
   dia_inicio:=(ini AT TIME ZONE 'America/Mexico_City')::date;
   dia_fin:=(fin AT TIME ZONE 'America/Mexico_City')::date;
-  census_state:=CASE WHEN NOT (r->>'panel_habilitado')::boolean OR (r->>'inicio_cobertura')::timestamptz>ini
+  census_state:=CASE WHEN (r->>'panel_habilitado')::boolean IS DISTINCT FROM TRUE OR (r->>'inicio_cobertura')::timestamptz>ini
     THEN 'sin_medicion' ELSE 'completo' END;
   -- Canonical signup universe: verified auth account AND valid profile, same
   -- external exclusions as acquisition. No callback event creates an account.
@@ -505,7 +516,7 @@ END $$;
 CREATE FUNCTION metricas_privadas.validar_contexto_mensaje() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE candidates integer; chosen uuid; BEGIN
-  IF NOT (SELECT captura FROM metricas_privadas.configuracion WHERE id) THEN
+  IF NOT metricas_privadas.captura_activa() THEN
     NEW.metricas_contexto_id:=NULL; NEW.metricas_respuesta_a:=NULL; RETURN NEW; END IF;
   IF NEW.metricas_respuesta_a IS NOT NULL THEN
     -- Explicit selection never falls back to another query if linkage is absent.
@@ -540,7 +551,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE m public.messages; c metricas_privadas.contextos; v uuid; a uuid; inserted boolean:=false; BEGIN
   SELECT * INTO m FROM public.messages WHERE id=p_mensaje;
   IF NOT FOUND OR m.is_hidden OR m.message_type NOT IN ('user_text','purchase_intent')
-    OR NOT (SELECT captura FROM metricas_privadas.configuracion WHERE id) THEN RETURN false; END IF;
+    OR NOT metricas_privadas.captura_activa() THEN RETURN false; END IF;
   IF m.message_type='purchase_intent' THEN
     -- Only the domain RPC can write this message type; never infer an intention from text.
     IF m.publicacion_id IS NULL OR NOT metricas_privadas.permitida(m.autor_id,m.publicacion_id) THEN RETURN false; END IF;
@@ -588,7 +599,7 @@ CREATE TRIGGER metricas_mensaje AFTER INSERT ON public.messages FOR EACH ROW EXE
 
 CREATE FUNCTION metricas_privadas.favorito_trigger() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN
-  IF (SELECT captura FROM metricas_privadas.configuracion WHERE id) AND metricas_privadas.permitida(NEW.usuario_id,NEW.producto_id) THEN
+  IF metricas_privadas.captura_activa() AND metricas_privadas.permitida(NEW.usuario_id,NEW.producto_id) THEN
     INSERT INTO metricas_privadas.hechos(tipo,clave,actor,vendedor_id,publicacion_id,ocurrio_en)
       SELECT 'favorito',NEW.id,NEW.usuario_id,p.creador_id,p.id,now() FROM public.products_services p WHERE p.id=NEW.producto_id
       ON CONFLICT DO NOTHING;
@@ -602,7 +613,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE c metricas_privadas.contextos; n integer; BEGIN
   IF TG_OP='UPDATE' AND OLD.status='completed' THEN RETURN NEW; END IF;
   IF NEW.status<>'completed' OR NEW.completed_at IS NULL OR NOT coalesce(NEW.buyer_confirmed,false)
-     OR NOT coalesce(NEW.seller_confirmed,false) OR NOT (SELECT captura FROM metricas_privadas.configuracion WHERE id)
+     OR NOT coalesce(NEW.seller_confirmed,false) OR NOT metricas_privadas.captura_activa()
      OR NOT metricas_privadas.externa(NEW.buyer_id) OR NOT metricas_privadas.externa(NEW.seller_id)
      OR NOT EXISTS(SELECT 1 FROM metricas_privadas.piloto_vendedores WHERE vendedor_id=NEW.seller_id) THEN RETURN NEW; END IF;
   -- Never use chats.ultimo_producto_id. Explicit purchase linkage wins; otherwise
@@ -636,7 +647,7 @@ CREATE TRIGGER metricas_venta AFTER INSERT OR UPDATE OF status,buyer_confirmed,s
 CREATE FUNCTION public.preparar_origen_alta(p_codigo text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE t metricas_privadas.tokens_origen; BEGIN
-  IF NOT (SELECT captura FROM metricas_privadas.configuracion WHERE id) OR p_codigo IS NULL
+  IF NOT metricas_privadas.captura_activa() OR p_codigo IS NULL
     OR p_codigo !~ '^[A-Za-z0-9_-]{12,64}$' OR NOT EXISTS(SELECT 1 FROM metricas_privadas.campanas
       WHERE codigo=p_codigo AND activa AND desde<=now() AND hasta>now()) THEN
     RETURN jsonb_build_object('token',NULL,'vence_en',NULL); END IF;
@@ -652,7 +663,7 @@ CREATE FUNCTION public.registrar_origen_alta(p_token uuid DEFAULT NULL) RETURNS 
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a uuid:=auth.uid(); t metricas_privadas.tokens_origen; creada timestamptz; BEGIN
   IF a IS NULL THEN RAISE EXCEPTION 'No autorizado' USING ERRCODE='42501'; END IF;
-  IF NOT (SELECT captura FROM metricas_privadas.configuracion WHERE id) THEN RETURN jsonb_build_object('registrado',false,'estado','desactivado'); END IF;
+  IF NOT metricas_privadas.captura_activa() THEN RETURN jsonb_build_object('registrado',false,'estado','desactivado'); END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('metricas:alta:'||a::text,0));
   IF EXISTS(SELECT 1 FROM metricas_privadas.origen_altas WHERE usuario_id=a) THEN
     RETURN jsonb_build_object('registrado',true,'estado','repetido'); END IF;
@@ -681,8 +692,9 @@ DECLARE cutoff timestamptz:=now()-interval '1080 hours'; BEGIN
   UPDATE public.messages m SET metricas_contexto_id=NULL,metricas_respuesta_a=NULL WHERE m.metricas_contexto_id IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM metricas_privadas.contextos c WHERE c.id=m.metricas_contexto_id);
   DELETE FROM metricas_privadas.senales WHERE recibida_en<=cutoff;
-  -- Sessions are retained only while referenced by retained visual signals.
-  DELETE FROM metricas_privadas.sesiones s WHERE vence_en<=now() AND NOT EXISTS(SELECT 1 FROM metricas_privadas.senales se WHERE se.sesion_id=s.id);
+  -- Unlink sessions at the retention limit without deleting newer visual signals.
+  DELETE FROM metricas_privadas.sesiones s WHERE creada_en<=cutoff
+    OR (vence_en<=now() AND NOT EXISTS(SELECT 1 FROM metricas_privadas.senales se WHERE se.sesion_id=s.id));
   DELETE FROM metricas_privadas.cobertura WHERE dia<(now() AT TIME ZONE 'America/Mexico_City')::date-45;
   DELETE FROM metricas_privadas.salud WHERE dia<(now() AT TIME ZONE 'America/Mexico_City')::date-45;
   DELETE FROM metricas_privadas.auditoria WHERE fecha<=cutoff;
@@ -690,14 +702,14 @@ DECLARE cutoff timestamptz:=now()-interval '1080 hours'; BEGIN
   RETURN jsonb_build_object('purga_hasta',cutoff);
 END $$;
 
-CREATE FUNCTION public.iniciar_sesion_metricas(p_sesion_id uuid DEFAULT NULL) RETURNS jsonb
+CREATE FUNCTION public.iniciar_sesion_metricas(p_publicacion_id uuid,p_sesion_id uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a uuid:=auth.uid(); s metricas_privadas.sesiones; BEGIN
-  IF NOT (SELECT captura FROM metricas_privadas.configuracion WHERE id) OR NOT metricas_privadas.externa(a) THEN
+  IF NOT metricas_privadas.captura_activa() OR NOT metricas_privadas.permitida(a,p_publicacion_id) THEN
     RETURN jsonb_build_object('habilitada',false,'sesion_id',NULL,'vence_en',NULL); END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('metricas:sesion:'||a::text,0));
-  UPDATE metricas_privadas.sesiones SET vence_en=now()+interval '30 minutes'
-    WHERE id=p_sesion_id AND actor=a AND vence_en>now() RETURNING * INTO s;
+  UPDATE metricas_privadas.sesiones SET vence_en=least(now()+interval '30 minutes',creada_en+interval '1080 hours')
+    WHERE id=p_sesion_id AND actor=a AND vence_en>now() AND creada_en>now()-interval '1080 hours' RETURNING * INTO s;
   IF s.id IS NULL THEN
     IF (SELECT count(*) FROM metricas_privadas.sesiones WHERE actor=a AND creada_en>now()-interval '1 day')>=100 THEN
       RETURN jsonb_build_object('habilitada',false,'sesion_id',NULL,'vence_en',NULL); END IF;
@@ -715,17 +727,18 @@ DECLARE a uuid:=auth.uid(); v uuid; e uuid; canon uuid; s metricas_privadas.sena
     OR p_superficie IS NULL OR p_superficie NOT IN ('inicio','buscar','categoria','favoritos','vendedor','detalle','compartido')
     OR (p_evento='explore_impression' AND (p_superficie NOT IN ('inicio','buscar','categoria') OR p_exposicion_id IS NOT NULL)) THEN
     RAISE EXCEPTION 'Señal inválida' USING ERRCODE='22023'; END IF;
-  IF NOT (SELECT captura FROM metricas_privadas.configuracion WHERE id) THEN
+  IF NOT metricas_privadas.captura_activa() THEN
     RETURN jsonb_build_object('capturado',false,'motivo','captura_desactivada','exposicion_id',NULL); END IF;
   IF a IS NULL THEN RETURN jsonb_build_object('capturado',false,'motivo','sin_sesion','exposicion_id',NULL); END IF;
   IF NOT metricas_privadas.permitida(a,p_publicacion_id) THEN
     RETURN jsonb_build_object('capturado',false,'motivo','excluido','exposicion_id',NULL); END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('metricas:ingesta:'||a::text,0));
-  IF NOT EXISTS(SELECT 1 FROM metricas_privadas.sesiones WHERE id=p_sesion_id AND actor=a AND vence_en>now()) THEN
+  IF NOT EXISTS(SELECT 1 FROM metricas_privadas.sesiones WHERE id=p_sesion_id AND actor=a AND vence_en>now()
+      AND creada_en>now()-interval '1080 hours' FOR KEY SHARE) THEN
     RETURN jsonb_build_object('capturado',false,'motivo','excluido','exposicion_id',NULL); END IF;
   SELECT * INTO s FROM metricas_privadas.senales WHERE id=p_evento_id;
   IF FOUND THEN
-    IF s.actor<>a OR s.publicacion_id<>p_publicacion_id OR s.evento<>p_evento OR s.sesion_id<>p_sesion_id
+    IF s.actor<>a OR s.publicacion_id<>p_publicacion_id OR s.evento<>p_evento OR s.sesion_id IS DISTINCT FROM p_sesion_id
       OR s.superficie<>p_superficie OR s.exposicion_id IS DISTINCT FROM p_exposicion_id THEN
       RETURN jsonb_build_object('capturado',false,'motivo','excluido','exposicion_id',NULL); END IF;
     RETURN jsonb_build_object('capturado',true,'motivo','repetido','exposicion_id',CASE WHEN s.evento='explore_impression' THEN s.id ELSE s.exposicion_id END);
@@ -744,7 +757,7 @@ DECLARE a uuid:=auth.uid(); v uuid; e uuid; canon uuid; s metricas_privadas.sena
   SELECT creador_id INTO v FROM public.products_services WHERE id=p_publicacion_id;
   INSERT INTO metricas_privadas.senales(id,actor,publicacion_id,vendedor_id,sesion_id,evento,superficie,exposicion_id)
     VALUES(p_evento_id,a,p_publicacion_id,v,p_sesion_id,p_evento,p_superficie,p_exposicion_id);
-  UPDATE metricas_privadas.sesiones SET vence_en=now()+interval '30 minutes' WHERE id=p_sesion_id;
+  UPDATE metricas_privadas.sesiones SET vence_en=least(now()+interval '30 minutes',creada_en+interval '1080 hours') WHERE id=p_sesion_id;
   e:=metricas_privadas.episodio(a,p_publicacion_id,CASE WHEN p_evento='explore_impression' THEN 'explorar' ELSE 'ficha' END,now());
   IF p_evento='listing_open' AND p_exposicion_id IS NOT NULL THEN
     UPDATE metricas_privadas.episodios SET apertura_en=coalesce(apertura_en,now())
@@ -772,7 +785,7 @@ CREATE FUNCTION metricas_privadas.congelar(p_vendedor uuid,p_informe jsonb) RETU
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE scope text:=coalesce(p_vendedor::text,'admin'); week_start timestamptz:=(p_informe->'periodo'->>'inicio')::timestamptz;
   snapshot metricas_privadas.publicaciones_cerradas; r jsonb; listings jsonb; BEGIN
-  IF NOT (p_informe->>'panel_habilitado')::boolean THEN RETURN p_informe; END IF;
+  IF (p_informe->>'panel_habilitado')::boolean IS DISTINCT FROM TRUE THEN RETURN p_informe; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('metricas:publicacion:'||scope,0));
   SELECT * INTO snapshot FROM metricas_privadas.publicaciones_cerradas WHERE ambito=scope AND semana=week_start;
   IF NOT FOUND THEN
@@ -814,6 +827,16 @@ CREATE TRIGGER metricas_baja_cuenta BEFORE DELETE ON auth.users FOR EACH ROW EXE
 CREATE TRIGGER metricas_baja_publicacion BEFORE DELETE ON public.products_services FOR EACH ROW EXECUTE FUNCTION metricas_privadas.revocar_publicaciones();
 CREATE TRIGGER metricas_exclusion AFTER INSERT OR UPDATE OR DELETE ON public.cuentas_internas FOR EACH ROW EXECUTE FUNCTION metricas_privadas.revocar_publicaciones();
 
+CREATE FUNCTION metricas_privadas.revocar_vendedor_piloto() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN
+  IF TG_OP='UPDATE' AND NEW.vendedor_id=OLD.vendedor_id THEN RETURN OLD; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('metricas:publicacion:'||OLD.vendedor_id::text,0));
+  UPDATE metricas_privadas.publicaciones_cerradas SET revocada=true,contenido=NULL WHERE ambito=OLD.vendedor_id::text;
+  RETURN OLD;
+END $$;
+CREATE TRIGGER metricas_revocar_vendedor_piloto AFTER DELETE OR UPDATE OF vendedor_id ON metricas_privadas.piloto_vendedores
+  FOR EACH ROW EXECUTE FUNCTION metricas_privadas.revocar_vendedor_piloto();
+
 CREATE FUNCTION metricas_privadas.revocar_cobertura() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN
   IF OLD.completa AND OLD.plataforma='todas' AND (TG_OP='DELETE' OR NOT NEW.completa) THEN
@@ -829,12 +852,12 @@ CREATE TRIGGER metricas_revocar_cobertura AFTER UPDATE OF completa OR DELETE ON 
 -- Every private function is non-callable by API roles, including trigger helpers.
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA metricas_privadas FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA metricas_privadas TO service_role;
-REVOKE ALL ON FUNCTION public.iniciar_sesion_metricas(uuid),
+REVOKE ALL ON FUNCTION public.iniciar_sesion_metricas(uuid,uuid),
   public.registrar_evento_comportamiento(text,uuid,text,uuid,uuid,uuid,integer),
   public.crear_contexto_consulta_metricas(uuid,uuid),
   public.preparar_origen_alta(text),public.registrar_origen_alta(uuid),
   public.obtener_metricas_vendedor(integer),public.obtener_metricas_admin(integer) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.iniciar_sesion_metricas(uuid),
+GRANT EXECUTE ON FUNCTION public.iniciar_sesion_metricas(uuid,uuid),
   public.registrar_evento_comportamiento(text,uuid,text,uuid,uuid,uuid,integer),
   public.crear_contexto_consulta_metricas(uuid,uuid),
   public.registrar_origen_alta(uuid),public.obtener_metricas_vendedor(integer),public.obtener_metricas_admin(integer) TO authenticated;

@@ -3137,7 +3137,7 @@ export type Database = {
         Returns: Json
       }
       iniciar_sesion_metricas: {
-        Args: { p_sesion_id?: string }
+        Args: { p_publicacion_id: string; p_sesion_id?: string }
         Returns: Json
       }
       registrar_evento_comportamiento: {
