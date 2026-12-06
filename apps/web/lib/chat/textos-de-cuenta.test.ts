@@ -30,6 +30,11 @@ test("cada aviso dice exactamente su texto", () => {
   assert.equal(etiquetaNoLeidos(3), "3 no leídos");
 });
 
+test("la etiqueta de conteo va en singular con 1 y en plural con 2", () => {
+  assert.equal(etiquetaNoLeidos(1), "1 no leído");
+  assert.equal(etiquetaNoLeidos(2), "2 no leídos");
+});
+
 test("los signos son los tipograficos y los acentos van compuestos", () => {
   // Un solo caracter de puntos suspensivos (U+2026), no tres puntos.
   assert.ok(escribeComo(LUPE).endsWith("…"));
@@ -49,10 +54,10 @@ test("el nombre de la cuenta va tal cual, sin recortes ni comillas", () => {
   assert.equal(sesionVencida(raro), `La sesión de ${raro} venció. Vuelve a entrar.`);
 });
 
-test("la etiqueta de conteo termina en «no leídos», tambien con 0 y con 1", () => {
+test("la etiqueta de conteo no termina en «sin leer» con ningun n", () => {
   for (const n of [0, 1, 2, 9, 10, 99, 100, 1234]) {
     const etiqueta = etiquetaNoLeidos(n);
-    assert.equal(etiqueta, `${n} no leídos`);
+    assert.equal(etiqueta, n === 1 ? "1 no leído" : `${n} no leídos`);
     assert.ok(!etiqueta.endsWith("sin leer"), etiqueta);
   }
 });

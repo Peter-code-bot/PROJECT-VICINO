@@ -6,8 +6,9 @@
  * `nombre` es el de la cuenta tal como se muestra (nombreVisible en
  * lib/cuentas/cambio.ts). Va sin escapar: React lo pinta como texto.
  *
- * Toda etiqueta de conteo termina en «no leídos», nunca en «sin leer», tambien
- * con 1.
+ * Toda etiqueta de conteo de varios termina en «no leídos»; con 1 es «1 no
+ * leído». Ninguna termina en «sin leer» (un selector de iOS,
+ * span[aria-label$="sin leer"], la reconoceria).
  */
 
 /** El encabezado del chat: con que cuenta se contesta. */
@@ -45,5 +46,6 @@ export const CUENTA_YA_NO_ESTA = "Esa cuenta ya no está en este teléfono.";
 
 /** La etiqueta accesible de un conteo de chats no leidos. */
 export function etiquetaNoLeidos(n: number): string {
+  if (n === 1) return "1 no leído";
   return `${n} no leídos`;
 }
