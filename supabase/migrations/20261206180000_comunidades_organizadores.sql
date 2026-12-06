@@ -49,14 +49,17 @@
 --   Enlaces: comunidad:membresia:<usuario> -> la fila del enlace (FOR UPDATE)
 --   -> comunidad:mando:<comunidad>.
 --   Eventos: comunidad:membresia:<usuario> -> comunidad:mando:<comunidad> (si
---   la RPC la toma) -> filas de evento (FOR UPDATE) -> solo entonces lo que
---   bloquea la fila de communities (alta o baja de miembro; alta, baja u
---   ocultar una publicacion). Ninguna RPC nueva toma la llave de mando despues
---   de bloquear una fila de evento.
+--   la RPC la toma) -> la fila de la publicacion del hilo (si se escribe) ->
+--   filas de evento (FOR UPDATE) -> solo entonces lo que bloquea la fila de
+--   communities (alta o baja de miembro; alta, baja u ocultar una
+--   publicacion). Ninguna RPC nueva toma la llave de mando despues de bloquear
+--   una fila de evento.
 -- Por que el evento va antes que communities: borrar una publicacion ya bloquea
 -- el evento primero (la FK de su hilo corre antes que publicacion_cuenta), y
--- salir toma la llave de mando primero y suelta asistencias antes de contar
--- miembros (seccion 1.13).
+-- ocultarla o restaurarla tambien: la publicacion, luego el evento por el
+-- trigger BEFORE evento_sigue_moderacion_del_hilo (seccion 1.14) y al final
+-- communities por el AFTER publicacion_cuenta. Salir toma la llave de mando
+-- primero y suelta asistencias antes de contar miembros (seccion 1.13).
 -- Residuos conocidos, no se arreglan aqui. Son raros y no pierden datos, pero
 -- NADA los reintenta solo: en cada uno Postgres aborta una de las dos
 -- transacciones con 40P01 y quien la lanzo tiene que repetir la accion.
@@ -66,8 +69,9 @@
 --   repetirla.
 -- - Sale la duena: alternar llama a comunidad_traspasa_mando, que escribe
 --   communities ANTES de soltar sus asistencias; se puede cruzar con quien
---   borre el hilo de un evento al que ella va, o con una RPC de evento que no
---   tome la llave de mando. Postgres aborta una con 40P01 y hay que repetirla.
+--   borre, oculte o restaure el hilo de un evento al que ella va, o con una
+--   RPC de evento que no tome la llave de mando. Postgres aborta una con 40P01
+--   y hay que repetirla.
 -- - Canjear contra resolver_solicitud_union (seccion 2, A): canjear tiene la
 --   llave de membresia y espera la fila de la solicitud pendiente; resolver
 --   tiene esa fila y espera la llave. Postgres aborta una con 40P01 y hay que
@@ -218,6 +222,12 @@ comment on table public.community_invite_redemptions is
 -- se cancela, se queda sin hilo (D3). Con MATCH SIMPLE, un post_id NULL no se
 -- comprueba.
 --
+-- oculto_por_moderacion es la regla de D3 "si la moderacion oculta el hilo,
+-- el evento deja de verse". Es una marca del evento y no se lee del hilo:
+-- borrar el hilo (post_id en NULL) no debe devolver un evento que la
+-- moderacion bajo. Solo la escribe el trigger de 1.14, que la copia de
+-- community_posts.is_hidden al ocultar o restaurar el hilo.
+--
 -- Sin hora de fin, un evento termina 4 h despues de empezar: eso lo decide
 -- comunidad_evento_fin (1.9), no una columna. Los CHECK son el respaldo de las
 -- validaciones de las RPC, que dan los mensajes; ninguno mira now() (un CHECK
@@ -240,6 +250,7 @@ create table if not exists public.community_events (
   cupo                   integer,
   asistentes_count       integer not null default 0,
   cancelado_at           timestamptz,
+  oculto_por_moderacion  boolean not null default false,
   created_at             timestamptz not null default now(),
   updated_at             timestamptz not null default now(),
   ultimo_aviso_cambio_at timestamptz,
@@ -284,7 +295,9 @@ alter table public.community_events enable row level security;
 revoke all on public.community_events from public, anon, authenticated;
 
 comment on table public.community_events is
-  'Eventos de una comunidad (D3). Los crea, edita y cancela el mando por RPC; los ve quien puede ver la comunidad. Es de la comunidad, no de quien lo creo (creado_por SET NULL). post_id es su hilo en el muro: si se borra la publicacion, post_id queda NULL y el evento sigue. Sin grants ni policies.';
+  'Eventos de una comunidad (D3). Los crea, edita y cancela el mando por RPC; los ve quien puede ver la comunidad, salvo con oculto_por_moderacion. Es de la comunidad, no de quien lo creo (creado_por SET NULL). post_id es su hilo en el muro: si se borra la publicacion, post_id queda NULL y el evento sigue. Sin grants ni policies.';
+comment on column public.community_events.oculto_por_moderacion is
+  'true mientras la moderacion tenga oculto su hilo. Lo escribe solo el trigger evento_sigue_moderacion_del_hilo (1.14), que copia community_posts.is_hidden del hilo al ocultarlo o restaurarlo. Borrar el hilo no lo toca: si se oculto y despues se borro, el evento sigue oculto. Con true, ninguna lectura ni la vista previa lo muestran, tampoco al mando; cancelarlo sigue funcionando.';
 comment on column public.community_events.termina_at is
   'NULL = termina 4 h despues de inicia_at (comunidad_evento_fin). Si va, es posterior al inicio y a lo mas 14 dias despues.';
 comment on column public.community_events.asistentes_count is
@@ -652,6 +665,60 @@ create trigger asistencias_sueltas_al_salir
   for each row
   when (OLD.left_at IS NULL AND NEW.left_at IS NOT NULL)
   execute function public.comunidad_salida_borra_asistencias();
+
+-- ---------------------------------------------------------------------------
+-- 1.14 El evento sigue la moderacion de su hilo (D3). Si la moderacion oculta
+-- la publicacion del hilo (community_posts.is_hidden), el evento queda con
+-- oculto_por_moderacion = true y deja de verse en toda lectura y en la vista
+-- previa, tambien para el mando; restaurar la publicacion lo devuelve.
+-- Cancelar el evento sigue funcionando.
+--
+-- La marca vive en el evento porque el hilo se puede borrar: si la moderacion
+-- lo oculta y despues alguien lo borra (su autora con
+-- eliminar_publicacion_comunidad, o delete_user_data), la FK deja post_id en
+-- NULL y un filtro que mirara el hilo devolveria el evento. Por eso el trigger
+-- es solo de UPDATE: borrar el hilo no toca la marca, y sigue sin haber
+-- trigger de borrado (D3). Un evento cuyo hilo se oculto y despues se borro se
+-- queda oculto; el mando lo puede cancelar.
+--
+-- Solo la moderacion escribe is_hidden de una publicacion:
+-- moderate_set_content_hidden (el panel, para ocultar y restaurar),
+-- auto_hide_on_threshold y handle_child_safety_report (20260912220000). El
+-- cliente no tiene UPDATE sobre esa columna.
+--
+-- ORDEN DE CANDADOS. Es BEFORE ROW: el UPDATE ya tiene la fila de la
+-- publicacion, este trigger bloquea la del evento, y solo despues el AFTER
+-- publicacion_cuenta bloquea la de communities. Es el orden de la cabecera
+-- (publicacion, evento, communities), el mismo de borrar una publicacion. El
+-- WHEN no toca el evento si is_hidden no cambia (otro reporte sobre una
+-- publicacion ya oculta). La prueba "el evento toma la moderacion de su hilo
+-- en un trigger BEFORE solo de UPDATE" lo fija en pg_trigger.
+-- ---------------------------------------------------------------------------
+create or replace function public.evento_sigue_moderacion_del_hilo()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+BEGIN
+  UPDATE public.community_events
+     SET oculto_por_moderacion = NEW.is_hidden
+   WHERE post_id = NEW.id;
+  RETURN NEW;
+END;
+$function$;
+
+comment on function public.evento_sigue_moderacion_del_hilo() is
+  'BEFORE UPDATE OF is_hidden en community_posts, solo cuando is_hidden cambia (trigger evento_sigue_moderacion_del_hilo). Copia is_hidden de la publicacion a community_events.oculto_por_moderacion del evento del que es hilo: ocultarla baja el evento y restaurarla lo devuelve. Borrar el hilo no toca la marca (no hay trigger de borrado). BEFORE para bloquear el evento antes de que publicacion_cuenta bloquee communities. No concedida a nadie.';
+
+revoke all on function public.evento_sigue_moderacion_del_hilo() from public, anon, authenticated;
+
+drop trigger if exists evento_sigue_moderacion_del_hilo on public.community_posts;
+create trigger evento_sigue_moderacion_del_hilo
+  before update of is_hidden on public.community_posts
+  for each row
+  when (OLD.is_hidden IS DISTINCT FROM NEW.is_hidden)
+  execute function public.evento_sigue_moderacion_del_hilo();
 
 
 -- ===========================================================================
@@ -1089,11 +1156,10 @@ grant execute on function public.canjear_invitacion_comunidad(text) to authentic
 -- La foto y los datos salen aunque la comunidad sea privada: quien tiene el
 -- enlace ya fue invitado. El organizador, solo con la regla de D5
 -- (organizador_id = owner_id y su perfil no oculto). El evento, solo en una
--- publica: el proximo que no esta cancelado ni terminado
--- (comunidad_evento_fin), solo por sus propios datos. Su hilo no cuenta:
--- oculto, borrado o sin hilo, el evento sale igual. Para bajar un evento se
--- cancela (el mando, o un admin o moderador global de VICINO: D3); ocultar su
--- hilo no lo baja.
+-- publica: el proximo que no esta cancelado, ni terminado
+-- (comunidad_evento_fin), ni oculto por moderacion (oculto_por_moderacion,
+-- seccion 1.14). Se decide con los datos del propio evento, sin join a su
+-- hilo: un evento cuyo hilo se oculto y despues se borro sigue sin salir (D3).
 -- ---------------------------------------------------------------------------
 create or replace function public.vista_invitacion_comunidad(p_token text)
 returns table (
@@ -1151,6 +1217,7 @@ as $function$
          and c.es_privada = false
          and x.community_id = c.id
          and x.cancelado_at is null
+         and x.oculto_por_moderacion = false
          and public.comunidad_evento_fin(x.inicia_at, x.termina_at) >= now()
        order by x.inicia_at, x.id
        limit 1
@@ -1160,7 +1227,7 @@ as $function$
 $function$;
 
 comment on function public.vista_invitacion_comunidad(text) is
-  'Vista previa de un enlace de invitacion para la pagina de unirse, tambien sin sesion. Solo service_role. estado: no_disponible, revocada, caducada, agotada o vigente (orden de canjear); solo con vigente salen nombre, foto, categoria, privacidad, miembros, el organizador con la regla de D5 y, si la comunidad es publica, su proximo evento sin cancelar ni terminar (por sus propios datos: su hilo no cuenta). Cero filas si el token no existe o tiene otra forma.';
+  'Vista previa de un enlace de invitacion para la pagina de unirse, tambien sin sesion. Solo service_role. estado: no_disponible, revocada, caducada, agotada o vigente (orden de canjear); solo con vigente salen nombre, foto, categoria, privacidad, miembros, el organizador con la regla de D5 y, si la comunidad es publica, su proximo evento sin cancelar, ni terminar, ni oculto por moderacion (por los datos del propio evento, sin join a su hilo). Cero filas si el token no existe o tiene otra forma.';
 
 revoke all on function public.vista_invitacion_comunidad(text) from public, anon, authenticated;
 grant execute on function public.vista_invitacion_comunidad(text) to service_role;

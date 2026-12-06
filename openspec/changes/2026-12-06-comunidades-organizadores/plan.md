@@ -70,7 +70,9 @@ Del repo:
     `communities` (alta o baja de miembro; alta, baja u ocultar una publicacion). Ninguna
     RPC nueva toma la llave de mando despues de bloquear una fila de evento. Asi lo hacen
     ya borrar una publicacion (bloquea la publicacion, luego el evento por la FK del hilo y
-    al final `communities` por el contador de publicaciones) y salir de la comunidad (`asistencias_sueltas_al_salir` corre antes
+    al final `communities` por el contador de publicaciones), ocultarla o restaurarla (lo
+    mismo, con el evento por el trigger BEFORE `evento_sigue_moderacion_del_hilo`) y salir
+    de la comunidad (`asistencias_sueltas_al_salir` corre antes
     que `comunidad_cuenta_miembros`).
 
 ## Foco de revision
@@ -98,7 +100,7 @@ Las tome al planear; Pedro puede corregirlas. Lo demas esta en `design.md`.
 
 - Las pruebas SQL cargan en PGlite las definiciones reales de las funciones de
   comunidades, sacadas de las migraciones, sobre tablas escritas a mano con el DDL
-  vigente. Van en siete archivos chicos y no en uno.
+  vigente. Van en ocho archivos chicos y no en uno.
 - Canjear reutiliza `alternar_membresia_comunidad` y `solicitar_union_comunidad`, y toma
   primero la llave `comunidad:membresia:<usuario>`, la misma que esas puertas.
 - `alternar_asistencia_evento` recibe el estado deseado (`p_asistir`), asi un doble toque
@@ -108,6 +110,9 @@ Las tome al planear; Pedro puede corregirlas. Lo demas esta en `design.md`.
   abrir una subtransaccion por miembro.
 - `asistentes_count` lo mantiene un trigger, y salir de la comunidad (por la puerta que
   sea) suelta las asistencias a eventos futuros.
+- La moderacion del hilo se guarda en el evento (`oculto_por_moderacion`, que un trigger
+  copia de `is_hidden` del hilo) y no se lee del hilo: asi "la moderacion oculta el hilo,
+  alguien lo borra y el evento vuelve" queda cerrado sin trigger de borrado (D3).
 - Un evento empieza en el futuro y a lo mas a 365 dias. Sin hora de fin, termina 4 h
   despues de empezar: eso decide "ya paso", el cierre de asistencia y el fin en el
   calendario. No se edita un evento cancelado o que ya paso, y el cupo no baja de los que
@@ -265,8 +270,8 @@ Leido el 6-dic. Abreviaturas de `supabase/migrations/`: base = `20260912200000`,
 - Base: `supabase/migrations/20261206180000_comunidades_organizadores.sql`,
   `docs/rollback/20261206180000_comunidades_organizadores_rollback.sql`.
 - Pruebas SQL: `scripts/lib/pglite-comunidades.ts` (arnes) y `scripts/test-pglite-
-  comunidades.ts`, `scripts/test-comunidades-{base,invitaciones,eventos,fijadas,
-  organizador,expulsion,migracion}-sql.ts`.
+  comunidades.ts`, `scripts/test-comunidades-{base,invitaciones,invitaciones-vista,
+  eventos,fijadas,organizador,expulsion,migracion}-sql.ts`.
 - Contratos: `packages/shared/src/validators/community-organizadores.ts`,
   `scripts/test-comunidades-organizadores-contratos.ts`,
   `apps/web/types/database.types.ts`, `apps/web/lib/comunidades/tipos.ts`,
@@ -503,13 +508,28 @@ test("salir suelta las asistencias antes de contar miembros", ...);
 ### Tarea 3: Enlaces de invitacion
 
 **Archivos:**
-- Modificar: la migracion (seccion "Invitaciones")
-- Prueba: `scripts/test-comunidades-invitaciones-sql.ts`
+- Modificar: la migracion (seccion "Invitaciones"; en la seccion 1, la columna
+  `community_events.oculto_por_moderacion` y el trigger `evento_sigue_moderacion_del_hilo`)
+- Prueba: `scripts/test-comunidades-invitaciones-sql.ts` (enlaces) y
+  `scripts/test-comunidades-invitaciones-vista-sql.ts` (vista previa y marca de moderacion
+  del evento)
 
 **Interfaces:**
 - Consume: Tarea 2 (tablas, topes, veto).
-- Produce (todas plpgsql, `security definer`, `search_path 'public'`; revoke de `public,
-  anon, authenticated` y grant a `authenticated`, salvo la vista):
+- Produce, en la seccion 1 (D3: si la moderacion oculta el hilo, el evento deja de verse):
+  - `community_events.oculto_por_moderacion boolean not null default false`, sin grants
+    (la tabla no tiene privilegios de cliente).
+  - Trigger `evento_sigue_moderacion_del_hilo`: `BEFORE UPDATE OF is_hidden ON
+    community_posts`, `FOR EACH ROW`, `WHEN (old.is_hidden is distinct from
+    new.is_hidden)`; funcion del mismo nombre, `security definer`, `search_path` vacio,
+    sin grants, que hace `update community_events set oculto_por_moderacion =
+    new.is_hidden where post_id = new.id`. Ocultar el hilo baja el evento y restaurarlo lo
+    devuelve; borrarlo no toca la marca y sigue sin haber trigger de borrado. Solo la
+    moderacion escribe `is_hidden`. Candados: la publicacion, el evento (BEFORE) y al
+    final `communities` (el AFTER `publicacion_cuenta`).
+- Produce, en la seccion "Invitaciones" (todas plpgsql, `security definer`, `search_path
+  'public'`; revoke de `public, anon, authenticated` y grant a `authenticated`, salvo la
+  vista):
   - `crear_invitacion_comunidad(p_community_id uuid, p_dias integer default 30,
     p_max_usos integer default null, p_entra_directo boolean default true) returns jsonb`
     -> `{invite_id, token, expira_at}`. Sesion; cuenta no suspendida; mando; comunidad
@@ -555,11 +575,9 @@ test("salir suelta las asistencias antes de contar miembros", ...);
     `revocada`, `agotada`, `no_disponible` (mismo orden que canjear: no disponible,
     revocada, caducada, agotada). Cero filas si el token no existe o tiene otra forma.
     Organizador solo con la regla de D5. Evento solo si es publica y `vigente`: el
-    proximo que no esta cancelado ni terminado, por sus propios datos. Regla decidida
-    tras la revision de la Tarea 3 (reemplaza lo que D3 dice del hilo oculto): la
-    visibilidad de un evento NO depende de su publicacion (el hilo), este oculta, borrada
-    o sea nula; para bajar un evento se cancela (el mando, o un admin o moderador global
-    de VICINO, como dice D3).
+    proximo que no esta cancelado, ni terminado, ni `oculto_por_moderacion`, por los
+    datos del propio evento y sin join a su publicacion (un evento cuyo hilo se oculto y
+    despues se borro sigue sin salir).
 
 - [ ] **Paso 1: escribir la prueba que falla:**
 
@@ -585,14 +603,24 @@ test("doble toque en Unirme", ...);                      // dos canjes seguidos 
 test("un vetado no gasta uso", ...);                     // 42501; usos igual
 test("canjear aplica las reglas de siempre", ...);
   // cuenta oculta -> suspendida; bloqueo con el dueno -> 42501; 20 vivas -> 23514
+// De aqui en adelante, en scripts/test-comunidades-invitaciones-vista-sql.ts:
 test("vista previa solo para service_role", ...);
   // anon y authenticated -> /permission denied/; service_role -> estado vigente;
   // token desconocido -> 0 filas; comunidad oculta -> no_disponible
 test("la vista previa solo muestra el evento si la comunidad es publica", ...);
   // evento insertado directo: publica -> titulo; privada -> null
+test("ocultar el hilo de un evento lo baja de la vista previa", ...);
+  // moderate_set_content_hidden -> sale el siguiente evento; oculto_por_moderacion true
+test("ocultar el hilo y despues borrarlo no devuelve el evento", ...);
+  // eliminar_publicacion_comunidad del hilo oculto -> post_id null, marca true, no sale
+test("restaurar el hilo devuelve el evento", ...);
+test("la vista previa nunca muestra un evento cancelado ni uno que ya termino", ...);
+test("el evento toma la moderacion de su hilo en un trigger BEFORE solo de UPDATE", ...);
+  // pg_trigger: ROW, BEFORE, UPDATE OF is_hidden con su WHEN; funcion definer sin grants
 ```
 
-- [ ] **Paso 2:** `pnpm exec tsx --test scripts/test-comunidades-invitaciones-sql.ts`.
+- [ ] **Paso 2:** `pnpm exec tsx --test scripts/test-comunidades-invitaciones-sql.ts
+  scripts/test-comunidades-invitaciones-vista-sql.ts`.
   Esperado: FAIL, `function public.crear_invitacion_comunidad(...) does not exist`.
 - [ ] **Paso 3:** escribir la seccion.
 - [ ] **Paso 4:** misma orden y las de las Tareas 1 y 2. Esperado: todo PASS.
@@ -614,11 +642,14 @@ test("la vista previa solo muestra el evento si la comunidad es publica", ...);
   - `comunidad_ve_eventos(p_community_id uuid) returns boolean` (sin grant): hay sesion,
     la comunidad esta viva, y la persona es miembro activo o la comunidad es publica sin
     bloqueo con el dueno.
-  - Filtro de todo evento leido: solo `comunidad_ve_eventos` y los datos del propio
-    evento. Misma regla que la vista previa (Tarea 3): la visibilidad de un evento NO
-    depende de su publicacion, este oculta, borrada o sea nula, asi que ninguna lista ni
-    lectura de eventos filtra por el estado de su publicacion; para bajar un evento se
-    cancela (D3).
+  - Filtro de todo evento leido (`eventos_de_comunidad`, `detalle_evento`,
+    `eventos_de_publicaciones`, `asistentes_de_evento` y el calendario, que lee
+    `detalle_evento`): `comunidad_ve_eventos` y `oculto_por_moderacion = false`, con los
+    datos del propio evento y sin join a su publicacion (D3; la marca es de la Tarea 3).
+    Sin excepcion para el mando: un evento oculto no lo ve nadie, y cancelarlo sigue
+    funcionando (Tarea 5). Los cancelados quedan como dice cada lectura
+    (`eventos_de_comunidad` los incluye; `detalle_evento` los devuelve con `cancelado_at`
+    para la etiqueta "Cancelado" y el `.ics` cancelado).
   - `crear_evento_comunidad(p_community_id uuid, p_titulo text, p_inicia_at timestamptz,
     p_lugar_nombre text, p_descripcion text default '', p_termina_at timestamptz default
     null, p_lugar_direccion text default null, p_lugar_lat double precision default null,
@@ -634,9 +665,11 @@ test("la vista previa solo muestra el evento si la comunidad es publica", ...);
   - `alternar_asistencia_evento(p_event_id uuid, p_asistir boolean) returns jsonb` ->
     `{asistire, asistentes_count}`. Llave `comunidad:membresia:<auth.uid()>` y luego la
     fila del evento `FOR UPDATE`: el mismo orden que salir de la comunidad, asi no queda
-    la asistencia de alguien que acaba de salir. Con `p_asistir = true`:
-    cancelado, terminado, no miembro y sin cupo -> sus mensajes; si ya asiste, no hace
-    nada. Con `false`: borra si existe, siempre se puede.
+    la asistencia de alguien que acaba de salir. Un evento `oculto_por_moderacion` ->
+    `Ese evento no esta disponible.` (P0002), el mismo error que un evento que la persona
+    no puede ver, con `p_asistir` true o false y antes de las demas revisiones. Con
+    `p_asistir = true`: cancelado, terminado, no miembro y sin cupo -> sus mensajes; si ya
+    asiste, no hace nada. Con `false`: borra si existe, siempre se puede (salvo oculto).
   - Columnas de evento (las comparten las lecturas): `id uuid, community_id uuid, titulo
     text, descripcion text, inicia_at timestamptz, termina_at timestamptz, lugar_nombre
     text, lugar_direccion text, lugar_lat double precision, lugar_lng double precision,
@@ -705,7 +738,9 @@ test("asistentes_de_evento solo para el mando", ...);
     cambio; la foto solo se valida si cambio (`IS DISTINCT FROM`); cupo >=
     `asistentes_count`. Si `post_id` es nulo, inserta una publicacion nueva de quien edita
     y la liga, DESPUES de bloquear la fila del evento (el alta de la publicacion bloquea la
-    fila de `communities`); si cambio el titulo, reescribe el cuerpo: lee `post_id` sin
+    fila de `communities`), salvo que el evento este `oculto_por_moderacion`: oculto no
+    abre hilo nuevo (seguiria oculto y su hilo saldria solo en el muro); si cambio el
+    titulo, reescribe el cuerpo: lee `post_id` sin
     bloquear, bloquea esa publicacion (`FOR NO KEY UPDATE`) ANTES del `FOR UPDATE` del
     evento y, con el evento ya bloqueado, vuelve a revisar `post_id` (borrar la
     publicacion bloquea primero la publicacion y despues el evento). Aviso `cambio` a
@@ -716,7 +751,8 @@ test("asistentes_de_evento solo para el mando", ...);
     Mando, o `has_role(auth.uid(), 'admin')` o `has_role(auth.uid(), 'moderator')`.
     Siempre toma la llave `comunidad:mando:<community_id>` antes del `FOR UPDATE` de la
     fila, igual que editar. Si ya estaba cancelado, no avisa otra vez. Si no, pone `cancelado_at` y
-    avisa `cancelado` a quien asiste.
+    avisa `cancelado` a quien asiste. Cancela tambien un evento `oculto_por_moderacion`: es
+    como se cierra uno cuyo hilo oculto ya se borro (la marca ya no se puede quitar).
 
 - [ ] **Paso 1: escribir la prueba que falla:**
 
@@ -727,9 +763,10 @@ test("editar solo la descripcion no avisa", ...);
 test("cancelar avisa y cierra la asistencia", ...);
   // avisos 'cancelado'; asistir -> "Ese evento esta cancelado."; cancelar otra vez -> 0 avisos nuevos;
   // admin global cancela sin ser miembro; un miembro -> 42501
-test("ocultar la publicacion no baja el evento", ...);
-  // is_hidden = true en la publicacion -> las tres lecturas lo siguen devolviendo (regla
-  // de la Tarea 3); para bajarlo se cancela
+test("ocultar la publicacion baja el evento; borrarla no lo devuelve", ...);
+  // moderate_set_content_hidden(true) -> las tres lecturas dejan de devolverlo, tambien al
+  // mando; asistir -> "Ese evento no esta disponible."; restaurarla lo devuelve; ocultarla y
+  // borrarla -> sigue sin salir y editar no abre hilo nuevo; cancelarlo funciona
 test("el evento sobrevive a quien lo creo", ...);
   // creo un moderador con asistentes; un miembro que lo bloqueo lo sigue viendo;
   // se le suspende -> los miembros lo siguen viendo;
@@ -890,16 +927,20 @@ test("vetados solo para el mando", ...);
     privilegio de cliente; si una RPC nueva no la ejecuta `authenticated` (la vista: solo
     `service_role`); si `anon` ejecuta alguna; si un ayudante interno tiene grant; si una
     clave de `comunidades_limite` no da su valor (las 26); si falta o esta apagado alguno
-    de los cuatro triggers (`comunidad_veto_membresia`, `comunidad_veto_solicitud`,
-    `evento_cuenta_asistentes`, `asistencias_sueltas_al_salir`); si en
+    de los cinco triggers (`comunidad_veto_membresia`, `comunidad_veto_solicitud`,
+    `evento_cuenta_asistentes`, `asistencias_sueltas_al_salir`,
+    `evento_sigue_moderacion_del_hilo`); si en
     `community_members` `asistencias_sueltas_al_salir` no ordena antes que
     `comunidad_cuenta_miembros` (consulta a `pg_trigger` en la base real); si
+    `evento_sigue_moderacion_del_hilo` no es BEFORE en `community_posts` (`pg_trigger`); si
     `canjear_invitacion_comunidad` o `alternar_asistencia_evento` no tienen `FOR UPDATE`.
     Luego `NOTIFY pgrst, 'reload schema';`.
-  - Reversion con `BEGIN`/`COMMIT`: borra los cuatro triggers (`comunidad_veto_membresia`,
+  - Reversion con `BEGIN`/`COMMIT`: borra los cinco triggers (`comunidad_veto_membresia`,
     `comunidad_veto_solicitud`, `evento_cuenta_asistentes`,
-    `asistencias_sueltas_al_salir`), las funciones nuevas, las seis tablas y las tres
-    columnas; restaura `comunidades_limite` exactamente como estaba (la de
+    `asistencias_sueltas_al_salir` y `evento_sigue_moderacion_del_hilo`, que vive en
+    `community_posts`, una tabla que se queda, y se borra con su funcion), las funciones
+    nuevas, las seis tablas y las tres columnas; restaura `comunidades_limite`
+    exactamente como estaba (la de
     produccion leida en la Tarea 0); `NOTIFY pgrst`. No borra avisos ya enviados.
   - Paso de CI, en el job `type-check`, despues de "Roles solo con la clave del panel":
 
@@ -907,6 +948,8 @@ test("vetados solo para el mando", ...);
       # Comunidades para organizadores (20261206180000): invitaciones, eventos,
       # fijadas, organizador, expulsion y veto, con las funciones reales de
       # comunidades en PGlite, y las pruebas de comunidades que ya pasaban.
+      # El glob incluye scripts/test-comunidades-invitaciones-vista-sql.ts
+      # (vista previa del enlace y marca de moderacion del evento).
       - name: Comunidades para organizadores
         run: |
           pnpm exec tsx --test --test-concurrency=1 scripts/test-pglite-comunidades.ts scripts/test-comunidades-*-sql.ts
@@ -1280,10 +1323,6 @@ test("qr: token invalido da 404", ...);
   - `EventosSeccion({ communityId, iniciales: FilaEvento[] })`: lista de proximos con
     Editar, Cancelar (`ConfirmarDialog`: "Cancelar evento" / "Avisaremos a quienes
     marcaron Asistire.") y Asistentes (hoja con la lista paginada).
-  - Hilo de un evento (regla de la Tarea 3: el evento no depende de su publicacion):
-    quien modera ve "Cancelar evento" en lugar de "Ocultar", con este mismo
-    `ConfirmarDialog` y `cancelarEvento`, porque ocultar o borrar el hilo no baja el
-    evento. Lo ofrece el menu de `PostCard` cuando recibe `evento` (Tarea 17).
 
 - [ ] **Paso 1:** `pnpm type-check` con los usos escritos. Esperado: FAIL.
 - [ ] **Paso 2:** implementar.

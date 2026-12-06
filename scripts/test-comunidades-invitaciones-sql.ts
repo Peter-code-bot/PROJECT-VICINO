@@ -1,10 +1,9 @@
 /**
  * Migracion de organizadores, seccion 2 (20261206180000): crear, revocar, listar y canjear enlaces de
- * invitacion, y su vista previa, con las funciones REALES de comunidades cargadas en PGlite
- * (scripts/lib/pglite-comunidades.ts). PGlite tiene una sola conexion: "dos personas canjean el ultimo
- * uso a la vez" se prueba en secuencia, y se exige que canjear tome la fila del enlace con FOR UPDATE
- * despues de la llave de membresia (design.md D12). Los eventos y la verificacion del organizador se
- * escriben directo en las tablas: sus RPC llegan en las Tareas 4 y 7.
+ * invitacion, con las funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts).
+ * PGlite tiene una sola conexion: "dos personas canjean el ultimo uso a la vez" se prueba en secuencia, y
+ * se exige que canjear tome la fila del enlace con FOR UPDATE despues de la llave de membresia (design.md
+ * D12). La vista previa del enlace y la marca de moderacion del evento: test-comunidades-invitaciones-vista-sql.ts.
  *
  * Correr: pnpm exec tsx --test scripts/test-comunidades-invitaciones-sql.ts
  */
@@ -23,24 +22,12 @@ interface EnlaceCreado { invite_id: string; token: string; expira_at: string }
 interface Canje { community_id: string; resultado: Resultado }
 interface Solicitud { status: string; resolved_by: string | null; resuelta: boolean }
 interface OpcionesEnlace { dias?: number | null; maxUsos?: number | null; entraDirecto?: boolean | null }
-interface OpcionesEvento { cancelado?: boolean; postId?: string }
 /** Una fila de invitaciones_de_comunidad. */
 interface FilaInvitacion {
   invite_id: string; token: string; created_at: Date; expira_at: Date;
   max_usos: number | null; usos: number; entra_directo: boolean; revocada_at: Date | null;
 }
-/** Una fila de vista_invitacion_comunidad. */
-interface FilaVista {
-  estado: string; nombre: string | null; foto_path: string | null; categoria_id: string | null;
-  es_privada: boolean | null; miembros_count: number | null; organizador_id: string | null;
-  organizador_nombre: string | null; evento_titulo: string | null; evento_inicia_at: Date | null;
-  evento_lugar: string | null;
-}
 
-/** Lo que la vista previa dice, ademas del estado, solo de un enlace vigente. */
-const DETALLE = ["nombre", "foto_path", "categoria_id", "es_privada", "miembros_count", "organizador_id",
-  "organizador_nombre", "evento_titulo", "evento_inicia_at", "evento_lugar"] as const;
-const SIN_DETALLE = Object.fromEntries(DETALLE.map((campo) => [campo, null]));
 const TOKEN = /^[0-9a-f]{64}$/;
 
 // Mensajes exactos de la base (plan, "Mensajes de la base").
@@ -137,17 +124,6 @@ const listar = async (u: string, comunidad: string) => (await pedirLista(u, comu
 const alternar = async (u: string, comunidad: string): Promise<boolean> =>
   (await valor(rpc<{ soy_miembro: boolean }>(u, "alternar_membresia_comunidad", [comunidad]))).soy_miembro;
 
-/** La vista previa como la pide el servidor: service_role, sin sesion. */
-const vista = async (token: string | null): Promise<FilaVista[]> =>
-  (await como<FilaVista>(null, "select * from public.vista_invitacion_comunidad($1)", [token], "service_role")).rows;
-
-/** El estado de la vista previa; sin vigente, comprueba que no diga nada mas. */
-async function estadoDeVista(token: string): Promise<string> {
-  const { estado, ...resto } = sola(await vista(token));
-  if (estado !== "vigente") assert.deepEqual(resto, SIN_DETALLE, `la vista ${estado} no debe decir mas`);
-  return estado;
-}
-
 // Lecturas como postgres.
 const USO = `select i.usos, (select count(*)::int from public.community_invite_redemptions r where r.invite_id = i.id)
   as canjes from public.community_invites i where i.id = $1`;
@@ -180,20 +156,6 @@ const caducar = (inviteId: string) =>
 /** El enlace queda agotado sin canjes: tope 1 y un uso. */
 const agotar = (inviteId: string) =>
   db.query("update public.community_invites set max_usos = 1, usos = 1 where id = $1", [inviteId]);
-
-/** Publicacion de muro insertada directo, para ser el hilo de un evento. */
-const PUBLICACION = `insert into public.community_posts (community_id, author_id, cuerpo)
-  values ($1, $2, 'Hilo del evento') returning id`;
-const nuevaPublicacion = async (comunidad: string, autor: string) =>
-  (await fila<{ id: string }>(PUBLICACION, [comunidad, autor])).id;
-
-/** Evento insertado directo. `inicia` es un intervalo desde now(); sin hora de fin. */
-const nuevoEvento = (comunidad: string, titulo: string, inicia: string, o: OpcionesEvento = {}) =>
-  db.query(
-    `insert into public.community_events (community_id, titulo, inicia_at, lugar_nombre, post_id, cancelado_at)
-     values ($1, $2, now() + $3::interval, 'Parque del barrio', $4, case when $5::boolean then now() end)`,
-    [comunidad, titulo, inicia, o.postId ?? null, o.cancelado ?? false],
-  );
 
 /** Lo que un canje fallido no puede mover: miembros, solicitudes, canjes y usos. */
 const huella = (comunidades: string[], enlaces: string[]) =>
@@ -587,67 +549,9 @@ test("canjear aplica las reglas de siempre", async () => {
   assert.deepEqual(await usoDe(directo.invite_id), { usos: 0, canjes: 0 });
 });
 
-test("vista previa solo para service_role", async () => {
-  const [owner, vecino] = await perfiles(2);
-  const comunidad = await nuevaComunidad(db, owner);
-  const enlace = await crearEnlace(owner, comunidad);
-  const sql = "select * from public.vista_invitacion_comunidad($1)";
+// Las dos pruebas del plan de la vista previa viven en test-comunidades-invitaciones-vista-sql.ts.
 
-  await esperaError(como(null, sql, [enlace.token], "anon"), /permission denied/, "42501");
-  await esperaError(como(vecino, sql, [enlace.token]), /permission denied/, "42501");
-
-  // service_role: vigente, con lo que pinta la pagina.
-  const { nombre } = await fila<{ nombre: string }>("select nombre from public.communities where id = $1", [comunidad]);
-  assert.deepEqual(sola(await vista(enlace.token)), {
-    ...SIN_DETALLE, estado: "vigente", nombre, categoria_id: "otros", es_privada: false, miembros_count: 1,
-  });
-
-  // Token desconocido o con otra forma: cero filas.
-  for (const token of ["0".repeat(64), enlace.token.toUpperCase(), enlace.token.slice(1), "", null]) {
-    assert.deepEqual(await vista(token), []);
-  }
-
-  // Los estados, en el orden de canjear: no disponible, revocada, caducada,
-  // agotada. Sin vigente, la vista no dice nada mas.
-  const usado = await crearEnlace(owner, comunidad, { maxUsos: 1 });
-  await canjear(vecino, usado.token);
-  assert.equal(await estadoDeVista(usado.token), "agotada");
-  await caducar(usado.invite_id);
-  assert.equal(await estadoDeVista(usado.token), "caducada");
-  await revocar(owner, usado.invite_id);
-  assert.equal(await estadoDeVista(usado.token), "revocada");
-  await db.query("update public.communities set is_hidden = true where id = $1", [comunidad]);
-  assert.equal(await estadoDeVista(usado.token), "no_disponible");
-  assert.equal(await estadoDeVista(enlace.token), "no_disponible");
-
-  const archivada = await nuevaComunidad(db, owner);
-  const deArchivada = await crearEnlace(owner, archivada);
-  await db.query("update public.communities set archived_at = now() where id = $1", [archivada]);
-  assert.equal(await estadoDeVista(deArchivada.token), "no_disponible");
-});
-
-test("la vista previa solo muestra el evento si la comunidad es publica", async () => {
-  const owner = await nuevoPerfil(db);
-  const publica = await nuevaComunidad(db, owner);
-  const privada = await nuevaComunidad(db, owner, { privada: true });
-  const dePublica = await crearEnlace(owner, publica);
-  const dePrivada = await crearEnlace(owner, privada);
-  await nuevoEvento(publica, "Limpieza del parque", "2 days");
-  await nuevoEvento(privada, "Reunion de vecinos", "2 days");
-
-  const { estado, evento_titulo, evento_lugar, evento_inicia_at } = sola(await vista(dePublica.token));
-  assert.deepEqual([estado, evento_titulo, evento_lugar], ["vigente", "Limpieza del parque", "Parque del barrio"]);
-  assert.ok(evento_inicia_at instanceof Date && (await cerca(evento_inicia_at, "2 days")));
-  // En la privada el resto si sale (quien tiene el enlace ya fue invitado), el evento no.
-  const enPrivada = sola(await vista(dePrivada.token));
-  assert.deepEqual([enPrivada.estado, enPrivada.es_privada, Boolean(enPrivada.nombre)], ["vigente", true, true]);
-  assert.deepEqual([enPrivada.evento_titulo, enPrivada.evento_inicia_at, enPrivada.evento_lugar], [null, null, null]);
-  // Con el enlace revocado, ni el evento.
-  await revocar(owner, dePublica.invite_id);
-  assert.equal(await estadoDeVista(dePublica.token), "revocada");
-});
-
-// --- Pruebas de mas: revocar, crear, la publica que se cierra, la vista (evento D3, organizador D5), permisos ---
+// --- Pruebas de mas: revocar, crear, la publica que se cierra, permisos ----------
 
 test("revocar: solo el mando, y revocar dos veces no falla", async () => {
   const [owner, moderador, miembro] = await perfiles(3);
@@ -699,66 +603,6 @@ test("un enlace creado en una publica no entra directo si la comunidad se cierra
   assert.deepEqual(await canjear(vecino, enlace.token), { community_id: comunidad, resultado: "solicitud" });
   assert.deepEqual((await solicitudesDe(comunidad, vecino)).map((s) => s.status), ["pendiente"]);
   assert.equal(await esMiembroActivo(comunidad, vecino), false);
-});
-
-test("la vista previa muestra el evento aunque su hilo este oculto, y nunca uno cancelado", async () => {
-  const owner = await nuevoPerfil(db);
-  const comunidad = await nuevaComunidad(db, owner);
-  const { token } = await crearEnlace(owner, comunidad);
-  const evento = async () => sola(await vista(token)).evento_titulo;
-  // El proximo que no esta cancelado ni terminado. Su hilo no cuenta: con el hilo oculto sale igual.
-  await nuevoEvento(comunidad, "Evento pasado", "-3 days");
-  const hilo = await nuevaPublicacion(comunidad, owner);
-  await nuevoEvento(comunidad, "Evento con hilo oculto", "2 hours", { postId: hilo });
-  await db.query("update public.community_posts set is_hidden = true where id = $1", [hilo]);
-  await nuevoEvento(comunidad, "Feria del barrio", "3 days");
-  assert.equal(await evento(), "Evento con hilo oculto");
-  // Uno que empezo hace una hora sin hora de fin termina 4 h despues: todavia cuenta.
-  await nuevoEvento(comunidad, "Evento en curso", "-1 hour");
-  assert.equal(await evento(), "Evento en curso");
-  // Un evento se baja cancelandolo (D3), y cancelado nunca sale: ni si no queda otro, ni con su hilo a la vista.
-  await db.query("update public.community_events set cancelado_at = now() where community_id = $1", [comunidad]);
-  assert.equal(await evento(), null);
-  const hiloVisible = await nuevaPublicacion(comunidad, owner);
-  await nuevoEvento(comunidad, "Evento cancelado", "1 hour", { cancelado: true, postId: hiloVisible });
-  await nuevoEvento(comunidad, "Evento mas lejano", "5 days");
-  assert.equal(await evento(), "Evento mas lejano");
-});
-
-test("la vista previa dice el organizador solo con la regla de D5", async () => {
-  const owner = await nuevoPerfil(db, { nombre: "Organizadora del barrio" });
-  const [admin, otroDueno] = await perfiles(2);
-  const comunidad = await nuevaComunidad(db, owner);
-  const enlace = await crearEnlace(owner, comunidad);
-  const organizador = async (): Promise<[string | null, string | null]> => {
-    const f = sola(await vista(enlace.token));
-    return [f.organizador_id, f.organizador_nombre];
-  };
-
-  // Sin verificar, no se dice quien la fundo.
-  assert.deepEqual(await organizador(), [null, null]);
-
-  // Verificada con el dueno de ese momento (lo que hara la Tarea 7).
-  const verificar = `update public.communities set organizador_id = owner_id, organizador_verificado_at = now(),
-    organizador_verificado_por = $2 where id = $1`;
-  await db.query(verificar, [comunidad, admin]);
-  assert.deepEqual(await organizador(), [owner, "Organizadora del barrio"]);
-
-  // Con tienda, el nombre visible es el del negocio (profile_public_name).
-  const tienda = `update public.profiles set es_vendedor = true, seller_type = 'business',
-    nombre_negocio = 'Tienda de la esquina' where id = $1`;
-  await db.query(tienda, [owner]);
-  assert.deepEqual(await organizador(), [owner, "Tienda de la esquina"]);
-
-  // Perfil oculto: se apaga.
-  await db.query("update public.profiles set is_hidden = true where id = $1", [owner]);
-  assert.deepEqual(await organizador(), [null, null]);
-  await db.query("update public.profiles set is_hidden = false where id = $1", [owner]);
-  assert.deepEqual(await organizador(), [owner, "Tienda de la esquina"]);
-
-  // El mando cambia de manos: se apaga hasta que un admin verifique otra vez.
-  await db.query("update public.communities set owner_id = $2 where id = $1", [comunidad, otroDueno]);
-  assert.deepEqual(await organizador(), [null, null]);
 });
 
 test("permisos: authenticated ejecuta las cuatro RPC y la vista solo service_role", async () => {
