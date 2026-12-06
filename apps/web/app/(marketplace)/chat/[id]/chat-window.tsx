@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useCuentaDelChat } from "@/components/chat/cuenta-del-chat";
 import type { AccionesDelChat } from "@/lib/chat/acciones-de-otra-cuenta";
 import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
+import { atributosDeNavegacion } from "@/lib/chat/navegacion-del-chat";
 import { escribeComo, respondesComo } from "@/lib/chat/textos-de-cuenta";
 import { cuentasParaVivo } from "@/lib/chat/vivo-de-cuenta";
 import type { Cuenta } from "@/lib/cuentas/boveda";
@@ -139,6 +140,8 @@ export interface ChatWindowProps {
   initialSaleConfirmations: SaleConfirmation[];
   salesSeed?: Promise<SalesSeed>;
   readinessToken?: string;
+  /** false: sin las marcas de NavigationMetrics. El chat de otra cuenta no mide (D15). */
+  medirNavegacion?: boolean;
   buyIntentFailed?: boolean;
   missingPurchaseIntent?: boolean;
   deletedAt: string | null;
@@ -159,15 +162,21 @@ export function ChatWindow({
   initialSaleConfirmations,
   salesSeed,
   readinessToken,
+  medirNavegacion,
   buyIntentFailed = false,
   missingPurchaseIntent = false,
   deletedAt,
   hayProductosDisponibles = null,
 }: ChatWindowProps) {
   // null = la cuenta activa, como siempre. Con otra cuenta llegan su cliente,
-  // sus acciones y su acuse de lectura (D10).
+  // sus acciones y su acuse de lectura (D10). Los memos dependen del campo que
+  // leen, no del objeto: un valor del proveedor con otra identidad no los rehace.
   const cuenta = useCuentaDelChat();
-  const acciones = useMemo(() => (cuenta ? sinTextoDelFallo(cuenta.acciones) : ACCIONES_DE_LA_ACTIVA), [cuenta]);
+  const accionesDeLaCuenta = cuenta?.acciones;
+  const acciones = useMemo(
+    () => (accionesDeLaCuenta ? sinTextoDelFallo(accionesDeLaCuenta) : ACCIONES_DE_LA_ACTIVA),
+    [accionesDeLaCuenta],
+  );
   const cuentas = useCuentas();
   const nombreQueResponde = cuenta ? cuenta.nombre : nombreDeLaActiva(cuentas, currentUserId);
   const [replyTo, setReplyTo] = useState<{ id: string; label: string } | null>(null);
@@ -331,7 +340,8 @@ export function ChatWindow({
   // open exactly across the window where the prepend commits.
   const isPrependingRef = useRef(false);
   // createClient() devuelve el singleton del navegador; otra cuenta trae el suyo.
-  const supabase = useMemo(() => cuenta?.supabase ?? createClient(), [cuenta]);
+  const clienteDeLaCuenta = cuenta?.supabase;
+  const supabase = useMemo(() => clienteDeLaCuenta ?? createClient(), [clienteDeLaCuenta]);
 
   // FIFO map of optimistic temp ids per texto for the current user.
   // Key is the message texto; value is an array of in-flight tempIds in
@@ -829,7 +839,7 @@ export function ChatWindow({
   }
 
   return (
-    <div data-navigation-kind="chat_detail" data-navigation-ready={readinessToken} className="flex flex-col h-full min-h-0">
+    <div {...atributosDeNavegacion(medirNavegacion ?? true, readinessToken)} className="flex flex-col h-full min-h-0">
       {/* Header, «iOS 26 Flotante» (spec Liquid Glass, elemento 9): regreso
           redondo, capsula con contacto y producto, y Confirmar venta compacto,
           en vidrio de glisse. Va sobre el fondo de la pagina y no sobre los

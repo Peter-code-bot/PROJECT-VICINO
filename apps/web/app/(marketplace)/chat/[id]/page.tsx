@@ -1,6 +1,8 @@
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
 import { cargarChat } from "@/lib/chat/cargar-chat";
+import { ChatDeOtraCuenta } from "./chat-de-otra-cuenta";
 import { ChatWindow } from "./chat-window";
 
 interface Props {
@@ -44,7 +46,13 @@ export default async function ChatDetailPage({ params, searchParams }: Props) {
   // La carga vive en lib/chat/cargar-chat.ts, que tambien corre en el
   // navegador; aqui solo se traduce su resultado.
   const resultado = await cargarChat({ supabase, userId: user.id }, { chatId, consultaProducto });
-  if (resultado.estado === "no_encontrado") notFound();
+  if (resultado.estado === "no_encontrado") {
+    // Con la bandeja unificada el chat puede ser de otra cuenta guardada en el
+    // telefono: lo resuelve el cascaron en el navegador, sin consultar nada mas
+    // aqui (D9). La llave lo rehace si cambian la cuenta activa o el chat.
+    if (bandejaUnificadaActiva()) return <ChatDeOtraCuenta key={`${user.id}:${chatId}`} chatId={chatId} activa={user.id} />;
+    notFound();
+  }
   if (resultado.estado === "error") throw new Error(ERROR_DE_CARGA[resultado.motivo]);
 
   return (
