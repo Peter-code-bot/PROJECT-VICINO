@@ -165,6 +165,28 @@ export function probarSesion(tokens: Tokens, auth: AuthAislado = authAislado()):
 }
 
 /**
+ * Rota los tokens de una cuenta dormida con SOLO refreshSession (nunca
+ * setSession: no hay nada que validar por reloj, el unico veredicto es el de
+ * /token). Comparte la cola con probar y revocar. Una respuesta sin error y
+ * sin sesion es una anomalia: cuenta como red, porque una cuenta no se quita
+ * por eso. El refresh token es de un solo uso: quien llama guarda los nuevos.
+ */
+export function refrescarSesion(tokens: Tokens, auth: AuthAislado = authAislado()): Promise<ResultadoProbar> {
+  return enSerie(async (): Promise<ResultadoProbar> => {
+    try {
+      const { data, error } = await auth.refreshSession({ refresh_token: tokens.refreshToken });
+      if (error) return { ok: false, clase: clasificarErrorAuth(error), error };
+      if (!data.session) return { ok: false, clase: "red", error: new Error("refreshSession sin sesion") };
+      return { ok: true, sesion: data.session };
+    } catch (error) {
+      return { ok: false, clase: clasificarErrorAuth(error), error };
+    } finally {
+      olvidar();
+    }
+  });
+}
+
+/**
  * Revoca en Supabase una sesion dormida (y solo esa).
  *
  * Por que revocar y no solo borrar la entrada de la boveda: las sesiones en
