@@ -58,10 +58,19 @@ Del repo:
 - Interfaz a 375 px primero; revisar tambien a 1280 px.
 - Next 16 no es el de siempre (`apps/web/AGENTS.md`): antes de escribir una pagina, una
   ruta o una Server Action, leer la guia que toque en `apps/web/node_modules/next/dist/docs/`.
-- Orden de llaves y filas, para no cruzar bloqueos: primero `comunidad:membresia:<usuario>`,
-  luego la fila del enlace o del evento (`FOR UPDATE`) y al final
-  `comunidad:mando:<comunidad>`. Ninguna RPC nueva toma la llave de mando y despues una
-  fila de enlace o de evento.
+- Orden de llaves y filas, para no cruzar bloqueos (40P01). Es un solo orden (membresia,
+  fila del enlace, mando, filas de evento, `communities`); cada RPC toma solo los pasos
+  que necesita:
+  - Enlaces: primero `comunidad:membresia:<usuario>`, luego la fila del enlace
+    (`FOR UPDATE`) y al final `comunidad:mando:<comunidad>`. Ninguna RPC nueva toma la
+    llave de mando y despues una fila de enlace.
+  - Eventos: `comunidad:membresia:<usuario>` -> `comunidad:mando:<comunidad>` (si la RPC
+    la toma) -> filas de evento (`FOR UPDATE`) -> solo entonces lo que bloquea la fila de
+    `communities` (alta o baja de miembro; alta, baja u ocultar una publicacion). Ninguna
+    RPC nueva toma la llave de mando despues de bloquear una fila de evento. Asi lo hacen
+    ya borrar una publicacion (la FK del hilo del evento corre antes que el contador de
+    publicaciones) y salir de la comunidad (`asistencias_sueltas_al_salir` corre antes
+    que `comunidad_cuenta_miembros`).
 
 ## Foco de revision
 
@@ -450,10 +459,13 @@ test("anon no lee community_members", ...); // /permission denied/
       mensaje y codigo.
     - `evento_cuenta_asistentes` AFTER INSERT OR DELETE ON `community_event_rsvps` ->
       `comunidad_evento_cuenta_asistentes()`: +1 / -1 en `asistentes_count` (nunca bajo 0).
-    - `membresia_suelta_asistencias` AFTER UPDATE OF `left_at` ON `community_members`
+    - `asistencias_sueltas_al_salir` AFTER UPDATE OF `left_at` ON `community_members`
       WHEN `OLD.left_at IS NULL AND NEW.left_at IS NOT NULL` ->
       `comunidad_salida_borra_asistencias()`: borra las asistencias de esa persona a
-      eventos de esa comunidad que no han terminado.
+      eventos de esa comunidad que no han terminado. El nombre va antes que
+      `comunidad_cuenta_miembros` en orden de bytes, asi corre primero: la salida bloquea
+      las filas de evento antes que la de `communities`. La migracion tambien quita, con
+      `drop trigger if exists`, el trigger con el nombre que tuvo antes.
   - `comunidad_evento_fin(p_inicia timestamptz, p_termina timestamptz) returns
     timestamptz` (`stable`, porque `timestamptz + interval` lo es; sin grant):
     `coalesce(p_termina, p_inicia + interval '4 hours')`.
@@ -476,12 +488,15 @@ test("veto: la rechazada que deja una expulsion si pasa", ...);
 test("asistentes_count sigue a las filas", ...); // 2 inserts y 1 delete directos -> 1
 test("salir suelta las asistencias futuras y no las pasadas", ...);
   // con alternar_membresia_comunidad: la futura se borra y su conteo baja; la pasada queda
+test("salir suelta las asistencias antes de contar miembros", ...);
+  // pg_trigger: en los AFTER ROW de UPDATE de community_members, asistencias_sueltas_al_salir
+  // va antes que todo trigger que escribe en communities (comunidad_cuenta_miembros incluido)
 ```
 
 - [ ] **Paso 2:** `pnpm exec tsx --test scripts/test-comunidades-base-sql.ts`. Esperado:
   FAIL, no existe el archivo de la migracion.
 - [ ] **Paso 3:** escribir esta parte de la migracion.
-- [ ] **Paso 4:** misma orden. Esperado: PASS 10/10. La de la Tarea 1 sigue en verde.
+- [ ] **Paso 4:** misma orden. Esperado: PASS 11/11. La de la Tarea 1 sigue en verde.
 - [ ] **Paso 5:** `git commit -m "feat(db): tablas de organizadores, topes y veto en la base"`.
 
 ### Tarea 3: Enlaces de invitacion
@@ -667,16 +682,21 @@ test("asistentes_de_evento solo para el mando", ...);
     null, p_lugar_direccion text default null, p_lugar_lat double precision default null,
     p_lugar_lng double precision default null, p_foto_path text default null, p_cupo
     integer default null) returns jsonb` -> `{aviso_cambio, post_id}`. Reemplaza todo.
-    Mando; no suspendida; fila `FOR UPDATE`; ni cancelado ni terminado; mismas
-    validaciones; el inicio solo tiene que ser futuro si cambio; la foto solo se valida
-    si cambio (`IS DISTINCT FROM`); cupo >= `asistentes_count`. Si `post_id` es nulo,
-    inserta una publicacion nueva de quien edita y la liga; si cambio el titulo, reescribe
-    el cuerpo. Aviso `cambio` a quien asiste (menos quien actua y quien tenga bloqueo con
-    quien actua) si cambio inicio, fin o algo del lugar y `ultimo_aviso_cambio_at` es
-    nulo o tiene mas de `aviso_cambio_minutos`; entonces lo actualiza.
+    Mando; no suspendida; fila `FOR UPDATE`; si toma la llave
+    `comunidad:mando:<community_id>`, la toma ANTES de ese `FOR UPDATE` (lee el
+    `community_id` del evento sin bloquear, toma la llave y despues bloquea la fila); ni
+    cancelado ni terminado; mismas validaciones; el inicio solo tiene que ser futuro si
+    cambio; la foto solo se valida si cambio (`IS DISTINCT FROM`); cupo >=
+    `asistentes_count`. Si `post_id` es nulo, inserta una publicacion nueva de quien edita
+    y la liga, DESPUES de bloquear la fila del evento (el alta de la publicacion bloquea la
+    fila de `communities`); si cambio el titulo, reescribe el cuerpo. Aviso `cambio` a
+    quien asiste (menos quien actua y quien tenga bloqueo con quien actua) si cambio
+    inicio, fin o algo del lugar y `ultimo_aviso_cambio_at` es nulo o tiene mas de
+    `aviso_cambio_minutos`; entonces lo actualiza.
   - `cancelar_evento_comunidad(p_event_id uuid) returns jsonb` -> `{cancelado: true}`.
     Mando, o `has_role(auth.uid(), 'admin')` o `has_role(auth.uid(), 'moderator')`. Fila
-    `FOR UPDATE`. Si ya estaba cancelado, no avisa otra vez. Si no, pone `cancelado_at` y
+    `FOR UPDATE`; si toma la llave `comunidad:mando:<community_id>`, la toma antes, igual
+    que editar. Si ya estaba cancelado, no avisa otra vez. Si no, pone `cancelado_at` y
     avisa `cancelado` a quien asiste.
 
 - [ ] **Paso 1: escribir la prueba que falla:**
@@ -702,6 +722,9 @@ test("otro moderador edita un evento con foto ajena", ...);
 test("el cupo no baja de los que ya van", ...);    // 2 asistentes, cupo 1 -> "Ya van 2 personas..."
 test("editar el titulo reescribe la publicacion", ...);
 test("no se edita un evento cancelado ni uno que ya paso", ...);
+test("editar y cancelar toman la llave de mando antes que la fila del evento", ...);
+  // pg_get_functiondef de las dos: 'comunidad:mando:' (si aparece) antes de 'FOR UPDATE';
+  // en editar, el INSERT de la publicacion nueva va despues de 'FOR UPDATE'
 ```
 
 - [ ] **Paso 2:** `pnpm exec tsx --test scripts/test-comunidades-eventos-sql.ts`.
@@ -846,11 +869,14 @@ test("vetados solo para el mando", ...);
     privilegio de cliente; si una RPC nueva no la ejecuta `authenticated` (la vista: solo
     `service_role`); si `anon` ejecuta alguna; si un ayudante interno tiene grant; si una
     clave de `comunidades_limite` no da su valor (las 26); si falta o esta apagado alguno
-    de los cuatro triggers; si `canjear_invitacion_comunidad` o
-    `alternar_asistencia_evento` no tienen `FOR UPDATE`. Luego `NOTIFY pgrst, 'reload
-    schema';`.
-  - Reversion con `BEGIN`/`COMMIT`: borra triggers, funciones nuevas, las seis tablas y
-    las tres columnas; restaura `comunidades_limite` exactamente como estaba (la de
+    de los cuatro triggers (`comunidad_veto_membresia`, `comunidad_veto_solicitud`,
+    `evento_cuenta_asistentes`, `asistencias_sueltas_al_salir`); si
+    `canjear_invitacion_comunidad` o `alternar_asistencia_evento` no tienen `FOR UPDATE`.
+    Luego `NOTIFY pgrst, 'reload schema';`.
+  - Reversion con `BEGIN`/`COMMIT`: borra los cuatro triggers (`comunidad_veto_membresia`,
+    `comunidad_veto_solicitud`, `evento_cuenta_asistentes`,
+    `asistencias_sueltas_al_salir`), las funciones nuevas, las seis tablas y las tres
+    columnas; restaura `comunidades_limite` exactamente como estaba (la de
     produccion leida en la Tarea 0); `NOTIFY pgrst`. No borra avisos ya enviados.
   - Paso de CI, en el job `type-check`, despues de "Roles solo con la clave del panel":
 

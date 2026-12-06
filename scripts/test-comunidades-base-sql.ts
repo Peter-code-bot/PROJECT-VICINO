@@ -567,3 +567,52 @@ test("salir suelta las asistencias futuras y no las pasadas", async () => {
   );
   assert.equal(sola(rows).user_id, sigue);
 });
+
+test("salir suelta las asistencias antes de contar miembros", async () => {
+  // Salir (alternar o una expulsion) es un UPDATE de community_members. Los
+  // AFTER ROW de un mismo evento corren por orden de nombre, en bytes: soltar
+  // asistencias (bloquea filas de evento) tiene que correr antes que todo
+  // trigger que escriba en communities, o la salida toma communities antes que
+  // el evento y se cruza con quien edita un evento (40P01). Un BEFORE que
+  // escribiera en communities correria antes que cualquier AFTER: tampoco vale.
+  // Cuentan los de UPDATE de cualquier columna: la salida tambien cambia role.
+  const { rows } = await db.query<{ nombre: string; antes: boolean; escribe: boolean }>(
+    `select t.tgname::text as nombre,
+            (t.tgtype & 2) = 2 as antes,
+            pg_get_functiondef(t.tgfoid) ~* 'update\\s+(public\\.)?communities\\M' as escribe
+       from pg_trigger t
+      where t.tgrelid = 'public.community_members'::regclass
+        and not t.tgisinternal
+        and (t.tgtype & 1) = 1   -- FOR EACH ROW
+        and (t.tgtype & 16) = 16 -- dispara en UPDATE
+      order by t.tgname collate "C"`,
+    [],
+  );
+  const despues = rows.filter((r) => !r.antes).map((r) => r.nombre);
+  const suelta = despues.indexOf("asistencias_sueltas_al_salir");
+  assert.ok(suelta >= 0, `falta el AFTER asistencias_sueltas_al_salir; hay: ${despues.join(", ")}`);
+
+  const escritores = rows.filter((r) => r.escribe);
+  assert.ok(
+    escritores.some((r) => r.nombre === "comunidad_cuenta_miembros"),
+    "el detector tiene que ver que comunidad_cuenta_miembros escribe en communities",
+  );
+  for (const r of escritores) {
+    assert.equal(r.antes, false, `${r.nombre} es BEFORE y escribe en communities`);
+    assert.ok(
+      despues.indexOf(r.nombre) > suelta,
+      `${r.nombre} escribe en communities y corre antes de soltar las asistencias`,
+    );
+  }
+
+  assert.equal(
+    await numero(
+      `select count(*)::int as n from pg_trigger
+        where tgrelid = 'public.community_members'::regclass
+          and tgname = 'membresia_suelta_asistencias'`,
+      [],
+    ),
+    0,
+    "el nombre anterior del trigger no puede quedar",
+  );
+});

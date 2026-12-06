@@ -43,11 +43,24 @@
 -- quedan cubiertas sin reescribir el cuerpo de las tres que ya existen, y
 -- tambien cualquier puerta futura.
 --
--- ORDEN DE LLAVES Y FILAS, para no cruzar bloqueos: primero
--- comunidad:membresia:<usuario>, luego la fila del enlace o del evento (FOR
--- UPDATE) y al final comunidad:mando:<comunidad>. Ninguna RPC nueva toma la
--- llave de mando y despues una fila de enlace o de evento. La excepcion es el
--- trigger membresia_suelta_asistencias (seccion 1.13): ver su comentario.
+-- ORDEN DE LLAVES Y FILAS, para no cruzar bloqueos (40P01):
+--   Enlaces: comunidad:membresia:<usuario> -> la fila del enlace (FOR UPDATE)
+--   -> comunidad:mando:<comunidad>.
+--   Eventos: comunidad:membresia:<usuario> -> comunidad:mando:<comunidad> (si
+--   la RPC la toma) -> filas de evento (FOR UPDATE) -> solo entonces lo que
+--   bloquea la fila de communities (alta o baja de miembro; alta, baja u
+--   ocultar una publicacion). Ninguna RPC nueva toma la llave de mando despues
+--   de bloquear una fila de evento.
+-- Por que el evento va antes que communities: borrar una publicacion ya bloquea
+-- el evento primero (la FK de su hilo corre antes que publicacion_cuenta), y
+-- salir toma la llave de mando primero y suelta asistencias antes de contar
+-- miembros (seccion 1.13).
+-- Residuos conocidos, no se arreglan aqui (40P01 raro, se reintenta):
+-- delete_user_data no toma llaves y borra publicaciones antes que membresias,
+-- asi que rara vez se cruza con una salida simultanea. Y cuando sale la duena,
+-- alternar llama a comunidad_traspasa_mando, que escribe communities ANTES de
+-- soltar sus asistencias: se puede cruzar con quien borre el hilo de un evento
+-- al que ella va, o con una RPC de evento que no tome la llave de mando.
 -- ---------------------------------------------------------------------------
 
 -- Ningun ALTER se queda esperando un candado: si no lo consigue en 5 s, la
@@ -268,7 +281,7 @@ alter table public.community_event_rsvps enable row level security;
 revoke all on public.community_event_rsvps from public, anon, authenticated;
 
 comment on table public.community_event_rsvps is
-  'Asistencias a eventos. Cada fila que entra o sale mueve community_events.asistentes_count (trigger evento_cuenta_asistentes). Salir de la comunidad borra las de sus eventos que no han terminado (trigger membresia_suelta_asistencias). Los nombres solo los ve el mando, por RPC. Sin grants ni policies.';
+  'Asistencias a eventos. Cada fila que entra o sale mueve community_events.asistentes_count (trigger evento_cuenta_asistentes). Salir de la comunidad borra las de sus eventos que no han terminado (trigger asistencias_sueltas_al_salir). Los nombres solo los ve el mando, por RPC. Sin grants ni policies.';
 
 -- ---------------------------------------------------------------------------
 -- 1.5 community_bans: el veto de una comunidad (D6).
@@ -565,16 +578,19 @@ create trigger evento_cuenta_asistentes
 -- terminaron se quedan: son historia y cuentan en los numeros del mando. El
 -- borrado de cada asistencia baja su contador por el trigger de 1.12.
 --
--- ORDEN DE CANDADOS. Este trigger corre dentro de quien sale o saca, que ya
--- tiene las llaves comunidad:membresia:<usuario> y comunidad:mando:<comunidad>
--- y la fila de communities (el contador de miembros, trigger
--- comunidad_cuenta_miembros, que corre antes por orden de nombre); despues
--- toca filas de community_events (el contador de asistentes). No cruza
--- bloqueos mientras nadie tome una fila de evento y despues la llave de mando
--- o la fila de communities. Una RPC que con la fila de un evento tomada
--- inserte, borre u oculte una publicacion (publicacion_cuenta escribe en
--- communities) tiene que tomar antes la fila de communities, o tocar la
--- publicacion antes de tomar la del evento.
+-- ORDEN DE CANDADOS. El trigger se llama asistencias_sueltas_al_salir para que
+-- corra ANTES que comunidad_cuenta_miembros: los AFTER de un mismo evento
+-- corren por orden de nombre (en bytes), y 'a' va antes que 'c'. Asi quien
+-- sale o saca (llave de membresia, llave de mando, fila del miembro) bloquea
+-- primero las filas de evento (el contador de asistentes) y despues la de
+-- communities (el contador de miembros), el orden de la cabecera (la salida de
+-- la duena es la excepcion: ver los residuos de la cabecera). Corriendo
+-- despues, una salida tenia communities y esperaba un evento mientras
+-- editar_evento_comunidad tenia el evento y esperaba communities (40P01).
+-- La prueba "salir suelta las asistencias antes de contar miembros" fija el
+-- orden en pg_trigger. Ojo: una salida de varias filas en una sola sentencia
+-- intercala por fila (cuenta la primera antes de soltar la segunda); todas
+-- las salidas de hoy son de una fila.
 -- ---------------------------------------------------------------------------
 create or replace function public.comunidad_salida_borra_asistencias()
 returns trigger
@@ -594,12 +610,15 @@ END;
 $function$;
 
 comment on function public.comunidad_salida_borra_asistencias() is
-  'AFTER UPDATE OF left_at en community_members cuando la fila pasa de activa a salida (trigger membresia_suelta_asistencias). Borra las asistencias de esa persona a eventos de esa comunidad que no han terminado (comunidad_evento_fin >= now()); el contador baja por evento_cuenta_asistentes. No concedida a nadie.';
+  'AFTER UPDATE OF left_at en community_members cuando la fila pasa de activa a salida (trigger asistencias_sueltas_al_salir, que corre antes que comunidad_cuenta_miembros por orden de nombre: filas de evento antes que la de communities). Borra las asistencias de esa persona a eventos de esa comunidad que no han terminado (comunidad_evento_fin >= now()); el contador baja por evento_cuenta_asistentes. No concedida a nadie.';
 
 revoke all on function public.comunidad_salida_borra_asistencias() from public, anon, authenticated;
 
+-- El nombre anterior (membresia_suelta_asistencias) corria despues de
+-- comunidad_cuenta_miembros; se quita si quedo de una version previa.
 drop trigger if exists membresia_suelta_asistencias on public.community_members;
-create trigger membresia_suelta_asistencias
+drop trigger if exists asistencias_sueltas_al_salir on public.community_members;
+create trigger asistencias_sueltas_al_salir
   after update of left_at on public.community_members
   for each row
   when (OLD.left_at IS NULL AND NEW.left_at IS NOT NULL)
