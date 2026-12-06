@@ -1,5 +1,5 @@
 /**
- * Migracion de organizadores (20261206180000): la vista previa de un enlace de invitacion
+ * Migracion de organizadores (20261207100000): la vista previa de un enlace de invitacion
  * (vista_invitacion_comunidad, seccion 2.5) y la marca de moderacion del evento que la vista respeta
  * (community_events.oculto_por_moderacion y el trigger evento_sigue_moderacion_del_hilo, seccion 1.14),
  * con las funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts).

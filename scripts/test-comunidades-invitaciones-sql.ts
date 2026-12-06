@@ -1,5 +1,5 @@
 /**
- * Migracion de organizadores, seccion 2 (20261206180000): crear, revocar, listar y canjear enlaces de
+ * Migracion de organizadores, seccion 2 (20261207100000): crear, revocar, listar y canjear enlaces de
  * invitacion, con las funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts).
  * PGlite tiene una sola conexion: "dos personas canjean el ultimo uso a la vez" se prueba en secuencia, y
  * se exige que canjear tome la fila del enlace con FOR UPDATE despues de la llave de membresia (design.md

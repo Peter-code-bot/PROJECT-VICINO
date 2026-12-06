@@ -268,8 +268,8 @@ Leido el 6-dic. Abreviaturas de `supabase/migrations/`: base = `20260912200000`,
 
 ## Mapa de archivos
 
-- Base: `supabase/migrations/20261206180000_comunidades_organizadores.sql`,
-  `docs/rollback/20261206180000_comunidades_organizadores_rollback.sql`.
+- Base: `supabase/migrations/20261207100000_comunidades_organizadores.sql`,
+  `docs/rollback/20261207100000_comunidades_organizadores_rollback.sql`.
 - Pruebas SQL: `scripts/lib/pglite-comunidades.ts` (arnes) y `scripts/test-pglite-
   comunidades.ts`, `scripts/test-comunidades-{base,invitaciones,invitaciones-vista,
   eventos,fijadas,organizador,expulsion,migracion}-sql.ts`.
@@ -394,7 +394,7 @@ select count(*) from public.notifications where tipo = 'comunidad_evento';
     `nuevoMiembro(db, communityId: string, userId: string, rol?: "member" | "moderator"):
     Promise<void>`; `bloquear(db, a: string, b: string)`; `darRol(db, userId: string,
     rol: "admin" | "moderator")`.
-  - `MIGRACION_ORGANIZADORES = "supabase/migrations/20261206180000_comunidades_organizadores.sql"`;
+  - `MIGRACION_ORGANIZADORES = "supabase/migrations/20261207100000_comunidades_organizadores.sql"`;
     `crearBaseConOrganizadores(): Promise<PGlite>` = base + esa migracion.
 
 - [ ] **Paso 1: escribir la prueba que falla** (`node:test`, una sola PGlite en `before`):
@@ -422,7 +422,7 @@ test("anon no lee community_members", ...); // /permission denied/
 ### Tarea 2: Migracion, parte 1: tablas, topes y veto en la base
 
 **Archivos:**
-- Crear: `supabase/migrations/20261206180000_comunidades_organizadores.sql`
+- Crear: `supabase/migrations/20261207100000_comunidades_organizadores.sql`
 - Prueba: `scripts/test-comunidades-base-sql.ts`
 
 **Interfaces:**
@@ -922,7 +922,7 @@ test("vetados solo para el mando", ...);
 **Archivos:**
 - Modificar: la migracion (final), `scripts/lib/pglite-comunidades.ts` (tablas minimas
   que toca `delete_user_data`), `.github/workflows/security.yml`
-- Crear: `docs/rollback/20261206180000_comunidades_organizadores_rollback.sql`
+- Crear: `docs/rollback/20261207100000_comunidades_organizadores_rollback.sql`
 - Prueba: `scripts/test-comunidades-migracion-sql.ts`
 
 **Interfaces:**
@@ -961,7 +961,7 @@ test("vetados solo para el mando", ...);
   - Paso de CI, en el job `type-check`, despues de "Roles solo con la clave del panel":
 
 ```yaml
-      # Comunidades para organizadores (20261206180000): invitaciones, eventos,
+      # Comunidades para organizadores (20261207100000): invitaciones, eventos,
       # fijadas, organizador, expulsion y veto, con las funciones reales de
       # comunidades en PGlite, y las pruebas de comunidades que ya pasaban.
       # El glob incluye scripts/test-comunidades-invitaciones-vista-sql.ts
@@ -1484,8 +1484,8 @@ test("los otros avisos de comunidades no cambian", ...);
 - [ ] **Paso 2:** `pnpm lint`, `pnpm type-check` y `pnpm build` en la raiz, mas todas las
   pruebas nuevas. Esperado: todo en verde.
 - [ ] **Paso 3 (Pedro):** OK para aplicar la migracion en vicino-staging con
-  `node scripts/staging/reaplicar-migracion.mjs 20261206180000
-  docs/rollback/20261206180000_comunidades_organizadores_rollback.sql` y sembrar datos de
+  `node scripts/staging/reaplicar-migracion.mjs 20261207100000
+  docs/rollback/20261207100000_comunidades_organizadores_rollback.sql` y sembrar datos de
   prueba. Si falta `VICINO_SUPABASE_PAT` o `.staging/staging.json`, Pedro los pone por la
   ventana `.cmd`; la sesion no abre esos archivos.
 - [ ] **Paso 4:** web local en :3100 contra staging; revisar a 375 x 812 y a 1280 x 800:
@@ -1505,7 +1505,7 @@ test("los otros avisos de comunidades no cambian", ...);
 ## Despues del PR (Pedro)
 
 - T-50: `node scripts/apply-migration.mjs
-  supabase/migrations/20261206180000_comunidades_organizadores.sql --dry-run`, y aplicar
+  supabase/migrations/20261207100000_comunidades_organizadores.sql --dry-run`, y aplicar
   fuera de las 09:00 UTC.
 - T-51: bajar el artefacto `database-types-production` de la CI y subirlo tal cual si
   difiere del archivo editado a mano.

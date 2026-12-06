@@ -13,7 +13,7 @@
 -- BEGIN ni COMMIT. Es idempotente de punta a punta (if not exists, create or
 -- replace, drop trigger if exists antes de crear): aplicarla dos veces no
 -- falla. Reversion:
--- docs/rollback/20261206180000_comunidades_organizadores_rollback.sql.
+-- docs/rollback/20261207100000_comunidades_organizadores_rollback.sql.
 --
 -- El archivo va por secciones, en este orden:
 --   0. Cabecera: lock_timeout y preflight.
@@ -469,7 +469,7 @@ BEGIN
          -- Archivo 6:
          WHEN 'imagenes_por_publicacion'   THEN 4
          WHEN 'ruta_imagen_caracteres'     THEN 512
-         -- Organizadores (20261206180000):
+         -- Organizadores (20261207100000):
          WHEN 'invitaciones_vigentes'      THEN 10
          WHEN 'invitaciones_24h'           THEN 20
          WHEN 'eventos_24h'                THEN 5
@@ -486,7 +486,7 @@ END;
 $function$;
 
 comment on function public.comunidades_limite(text) is
-  'Tabla de cuotas del producto, en un solo sitio. membresias_vivas x pagina_muro = 600 es la cota dura del fan-out del muro unificado. Desde 20260912240000 incluye moderadores_24h; desde 20260916140000, imagenes_por_publicacion (4) y ruta_imagen_caracteres (512); desde 20261206180000, los topes de organizadores: invitaciones_vigentes (10) e invitaciones_24h (20) por comunidad, eventos_24h (5) y eventos_proximos (30) por comunidad, fijadas (3) por comunidad y aviso_cambio_minutos (60) por evento. DOS CLAVES SIGUEN AQUI SIN APLICARSE, a proposito: comunidades_fundadas_24h y centros_24h (mas centro_radio_metros) se conservan para que una llamada olvidada devuelva un numero en vez de un 22023, pero fundar ya no tiene ventana de 24 h y mover el centro no tiene limite de veces ni de distancia. Una clave desconocida lanza 22023 a proposito.';
+  'Tabla de cuotas del producto, en un solo sitio. membresias_vivas x pagina_muro = 600 es la cota dura del fan-out del muro unificado. Desde 20260912240000 incluye moderadores_24h; desde 20260916140000, imagenes_por_publicacion (4) y ruta_imagen_caracteres (512); desde 20261207100000, los topes de organizadores: invitaciones_vigentes (10) e invitaciones_24h (20) por comunidad, eventos_24h (5) y eventos_proximos (30) por comunidad, fijadas (3) por comunidad y aviso_cambio_minutos (60) por evento. DOS CLAVES SIGUEN AQUI SIN APLICARSE, a proposito: comunidades_fundadas_24h y centros_24h (mas centro_radio_metros) se conservan para que una llamada olvidada devuelva un numero en vez de un 22023, pero fundar ya no tiene ventana de 24 h y mover el centro no tiene limite de veces ni de distancia. Una clave desconocida lanza 22023 a proposito.';
 
 revoke all on function public.comunidades_limite(text) from public, anon, authenticated;
 grant execute on function public.comunidades_limite(text) to authenticated;

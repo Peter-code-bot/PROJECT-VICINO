@@ -300,9 +300,9 @@ borrar una cuenta con eventos, invitaciones, asistencias, fijadas y vetos no fal
 
 ## D13. Tipos, migraciones y puesta en produccion
 
-- Una sola migracion, `20261206180000_comunidades_organizadores.sql`: una transaccion,
+- Una sola migracion, `20261207100000_comunidades_organizadores.sql`: una transaccion,
   todo o nada, un solo `--dry-run` y un solo comando para Pedro. Su reversion va en
-  `docs/rollback/20261206180000_comunidades_organizadores_rollback.sql`, como las demas.
+  `docs/rollback/20261207100000_comunidades_organizadores_rollback.sql`, como las demas.
   No reescribe el cuerpo de ninguna funcion existente salvo `comunidades_limite` (D9) y,
   si hace falta para el borrado de cuenta, `delete_user_data` (D10).
 - `apps/web/types/database.types.ts` se edita a mano. El check "Production database
