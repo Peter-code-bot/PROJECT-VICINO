@@ -15,6 +15,8 @@ const NOTA_IA = { nombre_en_documento: "PERSONA SINTETICA", observaciones: ["sin
 /** Con formato de CURP y claves imposibles (ZZZZ, nacida en el extranjero): no es de nadie. */
 const CURP_SINTETICA = ["ZZZZ", "000101", "X", "NE", "ZZZ", "0", "0"].join("");
 const ID_FILA = "00000000-0000-4000-8000-000000000000";
+/** Con la forma de un token de FCM (instancia:APA91b...) y relleno inventado: no es de ningun telefono. */
+const TOKEN_PUSH = ["instancia-sintetica", `APA91b${"Z".repeat(64)}`].join(":");
 
 test("redacta ai_analysis_raw y university_name de seller_verification", () => {
   assert.equal(sanitizeBodySupabase("seller_verification", "ai_analysis_raw", NOTA_IA), REDACTADO);
@@ -27,6 +29,13 @@ test("deja pasar el resto de columnas, otras tablas y los valores nulos", () => 
   assert.equal(sanitizeBodySupabase("products_services", "university_name", UNIVERSIDAD), UNIVERSIDAD);
   assert.equal(sanitizeBodySupabase("seller_verification", "university_name", null), null);
   assert.equal(sanitizeBodySupabase("seller_verification", "ai_analysis_raw", undefined), undefined);
+});
+
+test("redacta el token de push de profiles y deja el null del cierre de sesion", () => {
+  // usePushNotifications guarda en profiles.fcm_token el token de este telefono.
+  assert.equal(sanitizeBodySupabase("profiles", "fcm_token", TOKEN_PUSH), REDACTADO);
+  // signOut y el cambio de cuenta lo ponen en null: no lleva dato y sirve para diagnosticar.
+  assert.equal(sanitizeBodySupabase("profiles", "fcm_token", null), null);
 });
 
 test("redacta coordenadas y el radio en cualquier tabla o RPC, con cualquier prefijo", () => {
@@ -164,6 +173,63 @@ test("la integracion real manda db.body y contexts.supabase.body ya redactados",
     assert.deepEqual((captura.contexto?.supabase as { body?: unknown } | undefined)?.body, esperadoMapa);
     const todoRpc = JSON.stringify(captura);
     for (const huella of ["19.04", "98.20", "18.9", "98.3"]) assert.ok(!todoRpc.includes(huella), `quedo ${huella}`);
+  } finally {
+    integracion._restore?.();
+  }
+});
+
+/**
+ * Las dos escrituras de fcm_token tal como las hace la app, por la integracion
+ * real: la de usePushNotifications (con .select("id") detras) y la de signOut.
+ * Las dos fallan para que tambien se vea contexts.supabase del error.
+ */
+test("la integracion real manda el token de push ya redactado y el null tal cual", async () => {
+  const captura: Captura = {};
+  const sentryFalso = {
+    startInactiveSpan(opciones: { attributes?: Record<string, unknown> }) {
+      captura.span = opciones.attributes;
+      return { setAttribute() {}, setStatus() {}, end() {} };
+    },
+    captureException(_error: unknown, contexto?: { contexts?: Record<string, unknown> }) {
+      captura.contexto = contexto?.contexts;
+    },
+    addBreadcrumb() {},
+    SEMANTIC_ATTRIBUTE_SENTRY_OP: "sentry.op",
+    SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN: "sentry.origin",
+  };
+  const integracion = supabaseIntegration(SupabaseClient, sentryFalso, {
+    tracing: true,
+    breadcrumbs: false,
+    errors: true,
+    sanitizeBody: sanitizeBodySupabase,
+  }) as { setupOnce: () => void; _restore?: () => void };
+  integracion.setupOnce();
+  try {
+    const fetchFalso: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({ code: "42501", message: "sintetico", details: "sintetico", hint: null }),
+        { status: 403, headers: { "Content-Type": "application/json" } },
+      );
+    const cliente = createClient("https://sintetico.supabase.invalid", "llave-anonima-sintetica", {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: fetchFalso },
+    });
+    const cuerpoDelError = () => (captura.contexto?.supabase as { body?: unknown } | undefined)?.body;
+
+    const { error } = await cliente
+      .from("profiles")
+      .update({ fcm_token: TOKEN_PUSH })
+      .eq("id", ID_FILA)
+      .select("id");
+    assert.equal(error?.code, "42501");
+    assert.deepEqual(captura.span?.["db.body"], { fcm_token: REDACTADO });
+    assert.deepEqual(cuerpoDelError(), { fcm_token: REDACTADO });
+    const todo = JSON.stringify(captura);
+    for (const huella of [TOKEN_PUSH, "APA91b"]) assert.ok(!todo.includes(huella), `quedo ${huella}`);
+
+    await cliente.from("profiles").update({ fcm_token: null }).eq("id", ID_FILA);
+    assert.deepEqual(captura.span?.["db.body"], { fcm_token: null });
+    assert.deepEqual(cuerpoDelError(), { fcm_token: null });
   } finally {
     integracion._restore?.();
   }
