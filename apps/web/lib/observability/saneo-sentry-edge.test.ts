@@ -1,10 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as Sentry from "@sentry/nextjs";
+import { quedaHuella } from "../pruebas/huella";
 import { sanearBreadcrumb, sanearEvento } from "./saneo-ubicacion";
 
 type Item = [{ type: string }, Record<string, unknown>];
 type Sobre = [unknown, Item[]];
+
+/** Falla si una huella sigue en los sobres. Sin stacktrace: son lineas de codigo fuente, no datos del evento. */
+function sinHuellas(sobres: Sobre[], huellas: readonly string[]): void {
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  for (const huella of huellas) assert.ok(!quedaHuella(todo, huella), `quedo ${huella}`);
+}
+
+test("sinHuellas no confunde la hora del sobre con la latitud", () => {
+  // timestamp y sent_at como los pone el SDK: llevan "19.04" y no son fugas.
+  const conHora: Sobre = [{ sent_at: "2026-12-06T10:30:19.045Z" }, [[{ type: "event" }, { timestamp: 1796500019.045 }]]];
+  assert.doesNotThrow(() => sinHuellas([conHora], ["19.04"]));
+  // La cabecera de latitud de Vercel, si quedara: eso si es fuga.
+  const conLatitud: Sobre = [{}, [[{ type: "event" }, { request: { headers: { "x-vercel-ip-latitude": "19.0414" } } }]]];
+  assert.throws(() => sinHuellas([conLatitud], ["19.04"]), /quedo 19\.04/);
+});
 
 /**
  * El CABLEADO de sentry.edge.config.ts: los mismos ganchos que el servidor.
@@ -47,8 +63,7 @@ test("sentry.edge.config.ts sanea migas, errores y transacciones como el servido
     const request = eventos[0]?.[1].request as { url?: string; query_string?: unknown; headers?: Record<string, unknown> };
     assert.equal(request.url, "https://vicinomarket.com/admin/users");
     assert.equal(request.query_string, undefined);
-    const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
-    for (const huella of ["buscada", "19.04", "base64-SINTETICO"]) assert.ok(!todo.includes(huella), `quedo ${huella}`);
+    sinHuellas(sobres, ["buscada", "19.04", "base64-SINTETICO"]);
   } finally {
     await Sentry.close(1_000);
   }
