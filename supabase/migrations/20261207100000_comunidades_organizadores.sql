@@ -2372,3 +2372,174 @@ comment on function public.cancelar_evento_comunidad(uuid) is
 
 revoke all on function public.cancelar_evento_comunidad(uuid) from public, anon, authenticated;
 grant execute on function public.cancelar_evento_comunidad(uuid) to authenticated;
+
+-- ===========================================================================
+-- 4. FIJADAS (D4): fijar y quitar publicaciones del muro, y leerlas
+--
+-- Orden de llaves: fijar toma solo comunidad:fijar:<comunidad>, despues de
+-- leer (sin bloquear) la comunidad de la publicacion y antes de mirar el
+-- mando. No toma la llave de mando ni bloquea filas de evento ni de
+-- communities: solo escribe community_post_pins, y la foranea de esa tabla
+-- pide KEY SHARE de la publicacion y de la comunidad, que no estorba a nadie.
+-- Asi no cruza el orden de la cabecera. La llave existe para que dos que
+-- fijan a la vez en la misma comunidad cuenten una despues de la otra y el
+-- tope no se pase.
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 4.1 fijar_publicacion_comunidad: el mando de la comunidad de la publicacion
+-- la fija (p_fijar true) o la quita (false) y recibe {fijada}.
+--
+-- Orden: sesion; cuenta no suspendida; datos; la publicacion existe (P0002
+-- tanto para fijar como para quitar: si ya no existe, su fijada se fue con
+-- ella); llave comunidad:fijar:<comunidad>; mando. Solo al FIJAR: es una
+-- publicacion de muro y no un comentario (22023), no esta oculta (P0002), la
+-- comunidad esta viva (P0002) y quedan lugares (23514). El tope cuenta solo
+-- las fijadas cuya publicacion no esta oculta: una oculta por moderacion no
+-- gasta lugar. QUITAR siempre funciona para el mando, tambien con la
+-- publicacion oculta o la comunidad caida, para que una fila de fijada nunca
+-- quede atorada. Fijar o quitar dos veces no falla ni duplica; repetir una
+-- fijada no choca con el tope.
+-- ---------------------------------------------------------------------------
+create or replace function public.fijar_publicacion_comunidad(p_post_id uuid, p_fijar boolean)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to ''
+as $function$
+DECLARE
+  v_viewer    UUID;
+  v_comunidad UUID;
+  v_madre     UUID;
+  v_oculta    BOOLEAN;
+  v_limite    INTEGER;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF (SELECT vicino_guard.cuenta_suspendida()) THEN
+    RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
+  END IF;
+  IF p_post_id IS NULL OR p_fijar IS NULL THEN
+    RAISE EXCEPTION 'Faltan datos.' USING ERRCODE = '22023';
+  END IF;
+
+  -- La comunidad de la publicacion, sin bloquear nada todavia.
+  SELECT p.community_id INTO v_comunidad
+    FROM public.community_posts p
+   WHERE p.id = p_post_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esa publicacion ya no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:fijar:' || v_comunidad::text, 0));
+
+  IF public.es_moderador_de_comunidad(v_comunidad) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  -- Se vuelve a leer ya con la llave: pudo borrarse u ocultarse en medio.
+  SELECT p.parent_post_id, p.is_hidden INTO v_madre, v_oculta
+    FROM public.community_posts p
+   WHERE p.id = p_post_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esa publicacion ya no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF NOT p_fijar THEN
+    DELETE FROM public.community_post_pins x WHERE x.post_id = p_post_id;
+    RETURN jsonb_build_object('fijada', false);
+  END IF;
+
+  IF v_madre IS NOT NULL THEN
+    RAISE EXCEPTION 'Solo se pueden fijar publicaciones, no comentarios.' USING ERRCODE = '22023';
+  END IF;
+  IF v_oculta THEN
+    RAISE EXCEPTION 'Esa publicacion ya no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.communities c
+                  WHERE c.id = v_comunidad
+                    AND c.is_hidden = FALSE
+                    AND c.archived_at IS NULL) THEN
+    RAISE EXCEPTION 'Esa comunidad no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- Ya fijada: lo mismo, sin tocar el tope.
+  IF EXISTS (SELECT 1 FROM public.community_post_pins x WHERE x.post_id = p_post_id) THEN
+    RETURN jsonb_build_object('fijada', true);
+  END IF;
+
+  v_limite := public.comunidades_limite('fijadas');
+  IF (SELECT count(*)
+        FROM public.community_post_pins x
+        JOIN public.community_posts q ON q.id = x.post_id
+       WHERE x.community_id = v_comunidad
+         AND q.is_hidden = FALSE) >= v_limite THEN
+    RAISE EXCEPTION 'Ya hay % publicaciones fijadas. Quita una para fijar otra.', v_limite
+      USING ERRCODE = '23514';
+  END IF;
+
+  INSERT INTO public.community_post_pins (post_id, community_id, fijada_por)
+  VALUES (p_post_id, v_comunidad, v_viewer)
+  ON CONFLICT (post_id) DO NOTHING;
+
+  RETURN jsonb_build_object('fijada', true);
+END;
+$function$;
+
+comment on function public.fijar_publicacion_comunidad(uuid, boolean) is
+  'El mando (owner o moderador) de la comunidad de la publicacion la fija (p_fijar true) o la quita (false) y recibe {fijada}. Exige sesion, cuenta no suspendida y datos (22023). Una publicacion que ya no existe da P0002 al fijar y al quitar. Toma solo la llave comunidad:fijar:<comunidad>, antes de mirar el mando; no toma la de mando ni bloquea filas de evento o de communities. Al fijar: solo publicaciones de muro (22023 con un comentario), no ocultas ni de una comunidad caida (P0002) y hasta comunidades_limite(''fijadas'') contando solo las fijadas cuya publicacion no esta oculta (23514). Quitar siempre funciona para el mando, tambien con la publicacion oculta. Fijar o quitar dos veces no falla.';
+
+revoke all on function public.fijar_publicacion_comunidad(uuid, boolean) from public, anon, authenticated;
+grant execute on function public.fijar_publicacion_comunidad(uuid, boolean) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 4.2 publicaciones_fijadas_de_comunidad: las fijadas de una comunidad, con
+-- las columnas de feed_muro_comunidad en el mismo orden y fijada_at al final.
+-- Cada fila pasa por puedo_ver_publicacion (comunidad viva, publica o
+-- miembro, no oculta, autor sin bloqueo ni suspension), asi que no pide una
+-- comprobacion de comunidad aparte. author_nombre sale de profile_public_name.
+-- Como mucho comunidades_limite('fijadas') filas, la mas reciente primero:
+-- una fijada oculta que la moderacion restaura despues de que su lugar se
+-- reuso no hace pasar el muro del tope. Nunca devuelve quien fijo.
+-- ---------------------------------------------------------------------------
+create or replace function public.publicaciones_fijadas_de_comunidad(p_community_id uuid)
+returns table (
+  id uuid, community_id uuid, community_nombre text, community_es_privada boolean,
+  author_id uuid, author_nombre text, author_foto text, author_trust_level text,
+  cuerpo text, imagenes text[], created_at timestamp with time zone,
+  likes_count integer, comentarios_count integer, le_di_like boolean,
+  fijada_at timestamp with time zone
+)
+language sql
+stable security definer
+set search_path to ''
+as $function$
+  select p.id, p.community_id, c.nombre, c.es_privada,
+         p.author_id,
+         public.profile_public_name(au.nombre, au.es_vendedor, au.seller_type, au.nombre_negocio),
+         au.foto, au.trust_level::text,
+         p.cuerpo, p.imagenes, p.created_at,
+         p.likes_count, p.comentarios_count,
+         (l.user_id is not null),
+         x.created_at
+    from public.community_post_pins x
+    join public.community_posts p on p.id = x.post_id
+    join public.communities c     on c.id = p.community_id
+    join public.profiles au       on au.id = p.author_id
+    left join public.community_post_likes l
+           on l.post_id = p.id and l.user_id = (select auth.uid())
+   where x.community_id = p_community_id
+     and p.parent_post_id is null
+     and public.puedo_ver_publicacion(p.id)
+   order by x.created_at desc, p.id desc
+   limit public.comunidades_limite('fijadas');
+$function$;
+
+comment on function public.publicaciones_fijadas_de_comunidad(uuid) is
+  'Las publicaciones fijadas de una comunidad: las columnas de feed_muro_comunidad en el mismo orden mas fijada_at. Cada fila pasa por puedo_ver_publicacion, asi que quien no puede ver la publicacion (privada sin pertenencia, bloqueo, autor suspendido, oculta, comunidad caida) no la recibe. author_nombre con profile_public_name. A lo mas comunidades_limite(''fijadas'') filas, por fijada_at descendente. Nunca devuelve quien fijo.';
+
+revoke all on function public.publicaciones_fijadas_de_comunidad(uuid) from public, anon, authenticated;
+grant execute on function public.publicaciones_fijadas_de_comunidad(uuid) to authenticated;
