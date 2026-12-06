@@ -260,6 +260,12 @@ jobs:
       - name: Roles solo con la clave del panel
         run: pnpm exec tsx scripts/test-roles-sin-atajos.ts
 
+      # disputes (hallazgo C7): el cliente ya no escribe; el admin lee por su
+      # politica y resuelve solo con resolve_dispute_admin. Tambien corre el
+      # ensayo de staging y falla si su copia de la migracion se desfasa.
+      - name: Disputas sin escritura del cliente
+        run: pnpm exec tsx scripts/test-disputas-sin-insert.ts
+
       # Lint no estaba en ningun job, asi que sus errores no los miraba nadie.
       # Llevaba 27, y el dia que se revisaron ninguno era un bug: doce `any` que
       # tapaban contratos (uno escondia un `.eq("id", undefined)` que llevaba
