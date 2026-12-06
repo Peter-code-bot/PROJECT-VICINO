@@ -5,13 +5,19 @@
  * PostgREST con la sesion del usuario no pasa por ahi. Esta prueba fija:
  *   - la consulta de medicion para produccion
  *     (scripts/sql/medir-largo-y-ritmo-de-mensajes.sql): corre en una
- *     transaccion READ ONLY, mide bien y no imprime textos ni ids.
+ *     transaccion READ ONLY, mide bien y no imprime textos ni ids;
+ *   - la migracion 20261206210000: el tope de 2000 caracteres vale para
+ *     todos, y el limite de 30 mensajes por minuto y 300 por hora frena al
+ *     cliente sin tocar a los RPC SECURITY DEFINER ni a service_role. Se puede
+ *     reaplicar y revertir, y se niega a aplicarse si sus premisas no se cumplen.
  *
  * La base es la misma cadena real de migraciones del chat que
  * scripts/test-chat-bloqueo-y-permisos-sql.ts, con los privilegios por
  * defecto que 20260827110000 documento para produccion. Cada intento corre con
  * SET LOCAL ROLE y el claim del JWT, como pide CLAUDE.md; cada caso vive en su
  * propia transaccion y termina en ROLLBACK.
+ * Los casos describen el comportamiento SEGURO: sin la migracion
+ * (SIN_ARREGLO=1) los de los huecos salen en rojo y los de control en verde.
  * MOSTRAR_MEDICION=1 imprime lo que devuelve la consulta sobre esta base.
  * Sin base remota, credenciales ni archivos .env. */
 import assert from "node:assert/strict";
@@ -25,7 +31,11 @@ const { PGlite } = isolatedRequire(process.env.S04_PGLITE_MODULE ?? "@electric-s
 const db = new PGlite();
 
 const BLOQUEO = "20261206200000_chat_bloqueo_y_permisos.sql";
+const ARREGLO = "20261206210000_mensajes_largo_y_ritmo.sql";
 const MEDICION = "scripts/sql/medir-largo-y-ritmo-de-mensajes.sql";
+const REVERSION = "docs/rollback/20261206210000_mensajes_largo_y_ritmo_rollback.sql";
+const POR_MINUTO = 30;
+const POR_HORA = 300;
 
 const A = "00000000-0000-4000-8000-000000000001"; // comprador
 const B = "00000000-0000-4000-8000-000000000002"; // vendedor
@@ -37,6 +47,7 @@ const pc = "20000000-0000-4000-8000-000000000003"; // producto oculto de C
 const migrationPath = (name: string) => path.join(root, "supabase/migrations", name);
 const migration = (name: string) => readFile(migrationPath(name), "utf8");
 const existe = (ruta: string) => access(ruta).then(() => true, () => false);
+const leerSiExiste = (ruta: string) => readFile(ruta, "utf8").catch(() => null);
 const aplicadas: string[] = [];
 async function aplicar(name: string, transformar: (sql: string) => string = (sql) => sql) {
   await db.exec(transformar(await migration(name)));
@@ -53,9 +64,98 @@ function entre(desde: string, hasta: string) {
   };
 }
 
+/** La reversion trae su BEGIN/COMMIT para el SQL Editor; dentro de un caso no. */
+function sinTransaccion(sql: string) {
+  const limpio = sql.replace(/^\s*(BEGIN|COMMIT);\s*$/gim, "");
+  if (/^\s*(BEGIN|COMMIT|ROLLBACK)\b/im.test(limpio)) throw new Error("control de transaccion inesperado");
+  return limpio;
+}
+
+/** Un archivo que el caso necesita; si falta, el caso falla en rojo. */
+function requerir(sql: string | null, nombre: string): string {
+  if (sql === null) throw new Error(`falta ${nombre}`);
+  return sql;
+}
+
 async function scalar(sql: string, params: unknown[] = []) {
   const result = await db.query(sql, params);
   return Object.values(result.rows[0] ?? {})[0] as any;
+}
+
+type Intento = { ok: true; valor: any } | { ok: false; code: string; message: string };
+
+/** Corre `sql` como `actor` dentro de la transaccion del caso, en un savepoint. */
+async function como(actor: string | null, sql: string, params: unknown[] = [], rol = "authenticated"): Promise<Intento> {
+  await db.exec(`SAVEPOINT intento; SET LOCAL ROLE ${rol};`);
+  await db.query("SELECT set_config('request.jwt.claims', $1, true)",
+    [JSON.stringify(actor ? { sub: actor, role: rol } : { role: rol })]);
+  try {
+    const valor = await scalar(sql, params);
+    await db.exec("RESET ROLE; RELEASE SAVEPOINT intento;");
+    return { ok: true, valor };
+  } catch (error: any) {
+    await db.exec("ROLLBACK TO SAVEPOINT intento; RELEASE SAVEPOINT intento;");
+    return { ok: false, code: error.code, message: error.message };
+  }
+}
+
+/** Corre un archivo entero como postgres, en un savepoint del caso. */
+async function intentar(sql: string): Promise<Intento> {
+  await db.exec("SAVEPOINT archivo");
+  try {
+    await db.exec(sql);
+    await db.exec("RELEASE SAVEPOINT archivo");
+    return { ok: true, valor: null };
+  } catch (error: any) {
+    await db.exec("ROLLBACK TO SAVEPOINT archivo; RELEASE SAVEPOINT archivo;");
+    return { ok: false, code: error.code, message: error.message };
+  }
+}
+
+function rechazado(intento: Intento, code: string, queHizo: string): string {
+  if (intento.ok) throw new Error(`${queHizo}: entro y debio fallar con ${code}`);
+  assert.equal(intento.code, code, `${queHizo}: fallo con ${intento.code} (${intento.message}); se esperaba ${code}`);
+  return intento.message;
+}
+
+function aceptado(intento: Intento, queHizo: string) {
+  if (intento.ok) return intento.valor;
+  throw new Error(`${queHizo}: fallo con ${intento.code} (${intento.message})`);
+}
+
+/** Lo que la migracion toca: CHECK, indices y triggers de messages, las
+ *  funciones de public y vicino_guard, y los ACL. La reversion lo tiene que
+ *  dejar como estaba. */
+async function estado(): Promise<Map<string, string>> {
+  const { rows } = await db.query(`
+    SELECT 'restriccion ' || conname AS k, convalidated::text || ' ' || pg_get_constraintdef(oid) AS v
+      FROM pg_constraint WHERE conrelid = 'public.messages'::regclass
+    UNION ALL
+    SELECT 'indice ' || c.relname, pg_get_indexdef(c.oid)
+      FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+     WHERE i.indrelid = 'public.messages'::regclass
+    UNION ALL
+    SELECT 'trigger ' || tgname, tgenabled::text || ' ' || tgfoid::regprocedure::text
+      FROM pg_trigger WHERE tgrelid = 'public.messages'::regclass AND NOT tgisinternal
+    UNION ALL
+    SELECT 'funcion ' || p.oid::regprocedure::text,
+           concat_ws(' ', p.prosecdef, p.provolatile, p.proconfig::text, p.proacl::text)
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname IN ('public', 'vicino_guard')
+    UNION ALL
+    SELECT 'acl messages', coalesce(relacl::text, '-') FROM pg_class WHERE oid = 'public.messages'::regclass
+    UNION ALL
+    SELECT 'acl messages.' || attname, coalesce(attacl::text, '-')
+      FROM pg_attribute WHERE attrelid = 'public.messages'::regclass AND attnum > 0 AND NOT attisdropped
+    UNION ALL
+    SELECT 'acl esquema ' || nspname, coalesce(nspacl::text, '-') FROM pg_namespace WHERE nspname = 'vicino_guard'`);
+  return new Map((rows as any[]).map((r) => [r.k as string, r.v as string]));
+}
+
+function diferencias(esperado: Map<string, string>, real: Map<string, string>) {
+  return [...new Set([...esperado.keys(), ...real.keys()])]
+    .filter((k) => esperado.get(k) !== real.get(k))
+    .map((k) => `${k}: se esperaba ${esperado.get(k) ?? "(nada)"}, quedo ${real.get(k) ?? "(nada)"}`);
 }
 
 const fallidos: string[] = [];
@@ -196,17 +296,26 @@ async function sembrar(autor: string, desfases: number[], texto = "hola") {
   }
 }
 
-async function main() {
-  await montarBase();
-  const hayBloqueo = await existe(migrationPath(BLOQUEO));
-  if (hayBloqueo) await aplicar(BLOQUEO);
-  else console.log(`(sin ${BLOQUEO} en este arbol: la medicion se prueba sobre la base de hoy en produccion)\n`);
-  await db.exec("CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY, name text);");
-  for (const version of aplicadas) {
-    await db.query("INSERT INTO supabase_migrations.schema_migrations(version) VALUES ($1) ON CONFLICT DO NOTHING", [version]);
-  }
+/** Mete `cuantos` mensajes de `autor` como postgres: el primero hace `desde`
+ *  segundos y cada siguiente `paso` segundos antes. */
+async function sembrarEnBloque(autor: string, cuantos: number, desde: number, paso = 1) {
+  await db.query(
+    `INSERT INTO messages(chat_id, autor_id, texto, created_at)
+     SELECT $1, $2, 'sembrado', now() - make_interval(secs => $3 + g * $4)
+       FROM generate_series(0, $5 - 1) g`,
+    [chat, autor, desde, paso, cuantos]);
+}
 
-  // -- La consulta de medicion para produccion ------------------------------
+/** Un mensaje por la API: authenticated con la sesion del autor, o service_role sin sesion. */
+const enviar = (autor: string, texto = "hola", rol = "authenticated") =>
+  como(rol === "authenticated" ? autor : null,
+    "INSERT INTO messages(chat_id,autor_id,texto) VALUES($1,$2,$3) RETURNING id", [chat, autor, texto], rol);
+const enviarRepetido = (autor: string, trozo: string, veces: number, rol = "authenticated") =>
+  como(rol === "authenticated" ? autor : null,
+    "INSERT INTO messages(chat_id,autor_id,texto) VALUES($1,$2,repeat($3,$4)) RETURNING id",
+    [chat, autor, trozo, veces], rol);
+
+async function casosDeMedicion(hayBloqueo: boolean) {
   await caso("medicion: corre completa en una transaccion READ ONLY", async () => {
     await db.exec("SET TRANSACTION READ ONLY");
     const { filas, fila } = await medir();
@@ -271,6 +380,187 @@ async function main() {
     ];
     assert.equal(fila("triggers BEFORE INSERT de messages, en orden de disparo"), esperados.join(", "));
   });
+}
+
+async function casosDeLargo() {
+  await caso("largo: un INSERT directo de 2001 caracteres falla con 23514, tambien si son emojis", async () => {
+    rechazado(await enviarRepetido(A, "x", 2001), "23514", "A mando 2001 caracteres por INSERT directo");
+    rechazado(await enviarRepetido(A, "\u{1F600}", 2001), "23514", "A mando 2001 emojis por INSERT directo");
+  });
+  await caso("largo: el tope vale para todos: tampoco meten 2001 service_role ni postgres", async () => {
+    rechazado(await enviarRepetido(A, "x", 2001, "service_role"), "23514", "service_role metio 2001 caracteres");
+    rechazado(await enviarRepetido(A, "x", 2001, "postgres"), "23514", "postgres metio 2001 caracteres");
+  });
+  // La app cuenta unidades UTF-16 (zod, maxLength y .length): un emoji vale 2
+  // alli y 1 en char_length. El tope de la base nunca es mas estricto.
+  await caso("control: entran 2000 caracteres, aunque sean emojis de 4 bytes", async () => {
+    aceptado(await enviarRepetido(A, "x", 2000), "A manda 2000 caracteres");
+    aceptado(await enviarRepetido(A, "\u{1F600}", 2000), "A manda 2000 emojis (8000 bytes)");
+  });
+  await caso("control: marcar como leido sigue actualizando mensajes con el tope puesto", async () => {
+    await sembrar(B, [10, 20], "y".repeat(2000));
+    aceptado(await como(A, "SELECT mark_messages_as_read($1,$2)", [chat, A]), "A marca su chat como leido");
+    assert.equal(await scalar(
+      "SELECT count(*)::int FROM messages WHERE chat_id=$1 AND autor_id=$2 AND NOT leido_por_comprador", [chat, B]), 0);
+  });
+  await caso("control: sin textos largos, el tope se puede validar despues (VALIDATE CONSTRAINT)", async () => {
+    await sembrar(A, [10], "x".repeat(2000));
+    await db.exec("ALTER TABLE public.messages VALIDATE CONSTRAINT messages_texto_hasta_2000");
+    assert.equal(await scalar(
+      "SELECT convalidated FROM pg_constraint WHERE conrelid = 'public.messages'::regclass AND conname = 'messages_texto_hasta_2000'"), true);
+  });
+}
+
+async function casosDeRitmo() {
+  await caso(`ritmo: ${POR_MINUTO} mensajes en un minuto entran y el ${POR_MINUTO + 1} falla con PT429`, async () => {
+    await sembrarEnBloque(A, POR_MINUTO - 1, 1); // en los ultimos 29 segundos
+    aceptado(await enviar(A), `el mensaje ${POR_MINUTO} del minuto`);
+    const mensaje = rechazado(await enviar(A), "PT429", `el mensaje ${POR_MINUTO + 1} del minuto entro`);
+    assert.match(mensaje, /Demasiados mensajes seguidos/);
+  });
+  await caso(`ritmo: ${POR_HORA} mensajes en una hora entran y el ${POR_HORA + 1} falla aunque el minuto este libre`, async () => {
+    await sembrarEnBloque(A, POR_HORA - 1, 61, 11); // de 61 s a 3339 s: fuera del minuto, dentro de la hora
+    aceptado(await enviar(A), `el mensaje ${POR_HORA} de la hora`);
+    rechazado(await enviar(A), "PT429", `el mensaje ${POR_HORA + 1} de la hora entro`);
+  });
+  await caso("control: lo de hace mas de un minuto no cuenta para el minuto, ni lo de hace mas de una hora para la hora", async () => {
+    await sembrarEnBloque(A, 2 * POR_MINUTO, 61);    // 61 a 120 s
+    await sembrarEnBloque(A, 2 * POR_HORA, 3601);    // mas de una hora
+    aceptado(await enviar(A), "A, con 60 mensajes del minuto anterior y 600 de hace mas de una hora");
+  });
+  await caso("ritmo: el limite es por autor: con A en el tope, B sigue escribiendo", async () => {
+    await sembrarEnBloque(A, POR_MINUTO, 1);
+    aceptado(await enviar(B), "B escribe mientras A esta en el tope");
+    rechazado(await enviar(A), "PT429", "A paso del tope");
+  });
+  await caso("ritmo: un INSERT de varias filas cuenta cada fila: 31 de golpe fallan, 30 entran", async () => {
+    const deGolpe = (n: number) => como(A, `WITH nuevos AS (
+        INSERT INTO messages(chat_id, autor_id, texto)
+        SELECT $1, $2, 'fila ' || g FROM generate_series(1, $3) g RETURNING 1)
+      SELECT count(*)::int FROM nuevos`, [chat, A, n]);
+    rechazado(await deGolpe(POR_MINUTO + 1), "PT429", `un INSERT de ${POR_MINUTO + 1} filas entro`);
+    assert.equal(aceptado(await deGolpe(POR_MINUTO), `un INSERT de ${POR_MINUTO} filas`), POR_MINUTO);
+    rechazado(await enviar(A), "PT429", `tras ${POR_MINUTO} de golpe, el siguiente entro`);
+  });
+  // PGlite tiene una sola conexion: dos envios a la vez no se pueden simular.
+  // Se fija lo que los hace seguros: un candado por autor y un conteo con foto
+  // tomada despues del candado (helper VOLATILE).
+  await caso("ritmo: el conteo va detras de un candado por autor y con foto nueva (dos envios a la vez no pasan del tope)", async () => {
+    const candados = () => scalar(
+      "SELECT count(*)::int FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()");
+    assert.equal(await candados(), 0);
+    aceptado(await enviar(A), "primer envio de A");
+    aceptado(await enviar(A), "segundo envio de A");
+    assert.equal(await candados(), 1, "A debe tener un candado propio mientras dura su transaccion");
+    aceptado(await enviar(B), "envio de B");
+    assert.equal(await candados(), 2, "B no debe esperar el candado de A");
+    assert.equal(await scalar(
+      "SELECT provolatile FROM pg_proc WHERE oid = 'vicino_guard.autor_supera_ritmo_de_mensajes(uuid)'::regprocedure"), "v",
+      "con un helper STABLE el conteo usaria la foto de antes del candado y dos envios a la vez pasarian del tope");
+  });
+  await caso("control: el limite no revela el ritmo ajeno (C escribe como A, con A en el tope)", async () => {
+    await sembrarEnBloque(A, POR_MINUTO, 1);
+    rechazado(await como(C, "INSERT INTO messages(chat_id,autor_id,texto) VALUES($1,$2,'x') RETURNING id", [chat, A]),
+      "42501", "C escribio como A: si sale PT429, el guardia revela el ritmo de A");
+  });
+  await caso("control: los RPC SECURITY DEFINER no pasan por el limite (aviso de compra con A en el tope)", async () => {
+    await sembrarEnBloque(A, POR_MINUTO, 1);
+    const r = aceptado(await como(A, "SELECT iniciar_conversacion($1,$2,'compra',gen_random_uuid())", [B, pb]),
+      "iniciar_conversacion de A con A en el tope");
+    assert.equal(await scalar("SELECT message_type FROM messages WHERE id=$1", [r.message_id]), "purchase_intent");
+  });
+  await caso("control: service_role no pasa por el limite", async () => {
+    await sembrarEnBloque(A, POR_MINUTO, 1);
+    aceptado(await enviar(A, "hola", "service_role"), "service_role mete un mensaje de A con A en el tope");
+  });
+  await caso("control: con bloqueo y en el tope, gana el aviso de bloqueo (PT404)", async () => {
+    await sembrarEnBloque(A, POR_MINUTO, 1);
+    await db.query("INSERT INTO user_blocks(blocker_id, blocked_id) VALUES ($1,$2)", [B, A]);
+    rechazado(await enviar(A), "PT404", "A, bloqueado y en el tope");
+  });
+}
+
+/** Lo que la migracion exige y como se deshace. */
+async function casosDeLaMigracion(arreglo: string | null, reversion: string | null,
+                                  antes: Map<string, string>, con: Map<string, string>) {
+  await caso("migracion: se niega si ya hay un texto de mas de 2000 (el tope NOT VALID romperia sus UPDATE)", async () => {
+    await db.exec(sinTransaccion(requerir(reversion, REVERSION)));
+    await sembrar(A, [100], "x".repeat(2001));
+    const mensaje = rechazado(await intentar(requerir(arreglo, ARREGLO)), "P0001",
+      "la migracion se aplico con un texto de 2001 caracteres");
+    assert.match(mensaje, /1 mensaje\(s\) de mas de 2000 caracteres/);
+  });
+  // El limite cuenta por autor_id y created_at: solo es exacto si el cliente
+  // no puede fijarlos, cambiarlos ni borrar mensajes (lo deja 20261206200000).
+  const reabiertos = ["INSERT (created_at)", "UPDATE (created_at)", "UPDATE (autor_id)", "DELETE"];
+  for (const privilegio of reabiertos) {
+    await caso(`migracion: se niega si authenticated tiene ${privilegio} en messages`, async () => {
+      await db.exec(sinTransaccion(requerir(reversion, REVERSION)));
+      await db.exec(`GRANT ${privilegio} ON public.messages TO authenticated`);
+      const mensaje = rechazado(await intentar(requerir(arreglo, ARREGLO)), "P0001",
+        `la migracion se aplico con ${privilegio} abierto al cliente`);
+      assert.match(mensaje, /20261206200000/);
+    });
+  }
+  await caso("medicion: tras la migracion ve el indice, el tope y el guardia en su orden", async () => {
+    const { fila } = await medir();
+    assert.equal(fila("indice que empieza por (autor_id, created_at)"), "si");
+    assert.match(fila("CHECK de messages"), /messages_texto_hasta_2000 \(NOT VALID\)/);
+    assert.equal(fila("algun CHECK ya limita el largo de texto"), "si");
+    assert.equal(fila("triggers BEFORE INSERT de messages, en orden de disparo"),
+      "aa_guard_message_block_insert, ab_guard_message_rate_insert, on_new_message, trg_messages_purchase_intent_status");
+  });
+  await caso("idempotencia: aplicar la migracion otra vez no cambia nada", async () => {
+    await db.exec(requerir(arreglo, ARREGLO));
+    const otraVez = diferencias(con, await estado());
+    assert.deepEqual(otraVez, [], `la segunda aplicacion cambio algo:\n${otraVez.join("\n")}`);
+  });
+  await caso("reversion: deja messages como antes y la migracion se puede reaplicar", async () => {
+    await db.exec(sinTransaccion(requerir(reversion, REVERSION)));
+    const tras = diferencias(antes, await estado());
+    assert.deepEqual(tras, [], `la reversion no deja todo como estaba:\n${tras.join("\n")}`);
+    await db.exec(requerir(arreglo, ARREGLO));
+    const reaplicada = diferencias(con, await estado());
+    assert.deepEqual(reaplicada, [], `reaplicar tras revertir no da lo mismo:\n${reaplicada.join("\n")}`);
+  });
+}
+
+async function main() {
+  await montarBase();
+  const hayBloqueo = await existe(migrationPath(BLOQUEO));
+  if (hayBloqueo) await aplicar(BLOQUEO);
+  else console.log(`(sin ${BLOQUEO} en este arbol: la medicion se prueba sobre la base de hoy en produccion)\n`);
+  await db.exec("CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY, name text);");
+  for (const version of aplicadas) {
+    await db.query("INSERT INTO supabase_migrations.schema_migrations(version) VALUES ($1) ON CONFLICT DO NOTHING", [version]);
+  }
+
+  // La medicion va antes de la migracion: siembra textos de mas de 2000.
+  await casosDeMedicion(hayBloqueo);
+
+  const arreglo = process.env.SIN_ARREGLO ? null : await leerSiExiste(migrationPath(ARREGLO));
+  const reversion = process.env.SIN_ARREGLO ? null : await leerSiExiste(path.join(root, REVERSION));
+  if (!hayBloqueo) {
+    // Sin el arreglo del chat el cliente aun fija created_at: debe negarse.
+    await caso(`migracion: sin ${BLOQUEO} se niega a aplicarse`, async () => {
+      const intento = await intentar(requerir(arreglo, ARREGLO));
+      assert.match(rechazado(intento, "P0001", "la migracion se aplico sin el arreglo del chat"), /20261206200000/);
+    });
+  } else {
+    const antes = await estado();
+    let con = antes;
+    if (arreglo) {
+      // Como scripts/apply-migration.mjs: el archivo entero en una transaccion.
+      await db.exec(`BEGIN;\n${arreglo}\n;COMMIT;`);
+      await db.query("INSERT INTO supabase_migrations.schema_migrations(version) VALUES ($1)", [ARREGLO.slice(0, 14)]);
+      con = await estado();
+    } else {
+      console.log(`\n(sin ${ARREGLO}: los casos de los huecos deben salir en rojo)\n`);
+    }
+    await casosDeLargo();
+    await casosDeRitmo();
+    await casosDeLaMigracion(arreglo, reversion, antes, con);
+  }
 
   console.log(`\n${pasaron} pasaron, ${fallidos.length} fallaron`);
   if (fallidos.length) {

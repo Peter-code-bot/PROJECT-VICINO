@@ -306,6 +306,13 @@ jobs:
       - name: product-media sin listado anonimo
         run: pnpm exec tsx scripts/test-product-media-sin-listado.ts
 
+      # Largo y ritmo de mensajes (20261206210000): un INSERT directo no mete
+      # mas de 2000 caracteres ni pasa de 30 mensajes por minuto o 300 por
+      # hora; los RPC SECURITY DEFINER y service_role no pasan por el limite.
+      # Tambien prueba la consulta de medicion para produccion (solo lectura).
+      - name: Largo y ritmo de mensajes
+        run: pnpm exec tsx scripts/test-mensajes-largo-y-ritmo-sql.ts
+
       # Lint no estaba en ningun job, asi que sus errores no los miraba nadie.
       # Llevaba 27, y el dia que se revisaron ninguno era un bug: doce `any` que
       # tapaban contratos (uno escondia un `.eq("id", undefined)` que llevaba
