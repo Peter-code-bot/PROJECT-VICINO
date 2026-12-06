@@ -1,0 +1,309 @@
+"use client";
+
+/**
+ * La bandeja de /chat con los chats de todas las cuentas del telefono (D11 a
+ * D14 de openspec/changes/chat-multicuentas/design.md). ChatList la pinta con
+ * el interruptor encendido y al menos una cuenta dormida en la boveda.
+ *
+ * - La activa: sus filas llegan por props, del mismo
+ *   useSessionData("/api/session/chats") de hoy.
+ * - Cada dormida: cargarListaDeCuenta con su cliente (clienteDeCuenta) y el
+ *   llavero, al montar, con cada `revision` de useNoLeidosPorCuenta (un cambio
+ *   en la base de esa cuenta, o la app que vuelve a primer plano) y en cada
+ *   reintento. Mientras reintenta conserva su ultima lista buena y avisa.
+ * - unirBandeja ordena, deduplica (D12) y suma los no leidos de los filtros.
+ *
+ * El aviso de sesion vencida no se pinta aqui sino en ChatList (useVencidas):
+ * si la vencida era la unica dormida, esta bandeja se desmonta y el aviso
+ * tiene que quedarse.
+ *
+ * Los clientes de las dormidas se piden en efectos y al tocar, nunca al pintar
+ * ni dentro de un onAuthStateChange.
+ */
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { cleanDisplayName, publicProfileName } from "@vicino/shared";
+import { ChatItemCard } from "@/app/(marketplace)/chat/chat-item-card";
+import { useNoLeidosPorCuenta } from "@/hooks/use-no-leidos-cuentas";
+import { accionesDeOtraCuenta } from "@/lib/chat/acciones-de-otra-cuenta";
+import { filasDe, unirBandeja, type CuentaDeBandeja, type FiltroBandeja } from "@/lib/chat/bandeja";
+import { cargarListaDeCuenta, type EstadoLista } from "@/lib/chat/cargar-lista-de-cuenta";
+import type { ChatDeLista } from "@/lib/chat/lista-core";
+import type { ResultadoOcultar } from "@/lib/chat/nucleos/ocultar";
+import { guardarPista } from "@/lib/chat/pista-de-cuenta";
+import { noPudimosCargar } from "@/lib/chat/textos-de-cuenta";
+import { cuentasParaVivo } from "@/lib/chat/vivo-de-cuenta";
+import type { Cuenta } from "@/lib/cuentas/boveda";
+import { nombreVisible } from "@/lib/cuentas/cambio";
+import { clienteDeCuenta, llaveroDelTelefono, reportarCuentas } from "@/lib/cuentas/puertos";
+import { useCuentas } from "@/lib/cuentas/use-cuentas";
+import type { Database } from "@/types/database.types";
+import { FiltrosCuentas, type OpcionDeFiltro } from "./filtros-cuentas";
+
+/** Una cuenta en un aviso: su id y el nombre que tenia. */
+export interface CuentaConNombre {
+  userId: string;
+  nombre: string;
+}
+
+/** Lo que la bandeja sabe de la lista de una dormida. */
+interface ListaDeDormida {
+  /** La ultima lista buena; se conserva mientras reintenta. Null si no hay ninguna. */
+  chats: readonly ChatDeLista[] | null;
+  reintentando: boolean;
+}
+
+type Listas = ReadonlyMap<string, ListaDeDormida>;
+
+interface BandejaUnificadaProps {
+  activa: string;
+  chatsDeActiva: readonly ChatDeLista[];
+  alOcultarDeActiva(chatId: string): void;
+  alVencida(cuenta: CuentaConNombre): void;
+  /** Lo que se pinta cuando no hay filas que mostrar: el vacio de hoy. */
+  vacio: ReactNode;
+}
+
+export function BandejaUnificada({ activa, chatsDeActiva, alOcultarDeActiva, alVencida, vacio }: BandejaUnificadaProps) {
+  const cuentas = useCuentas();
+  const { revision } = useNoLeidosPorCuenta();
+  const dormidas = cuentasParaVivo(cuentas, activa, true);
+  const [listas, setListas] = useState<Listas>(() => new Map());
+  const [filtro, setFiltro] = useState<FiltroBandeja>("todas");
+
+  // La cuenta que deja de ser dormida suelta su lista en este mismo render: si
+  // vuelve, no trae la de antes. Mismo patron que use-no-leidos-cuentas.ts.
+  const clave = dormidas.map((cuenta) => cuenta.userId).sort().join(",");
+  const [claveAntes, setClaveAntes] = useState(clave);
+  if (clave !== claveAntes) {
+    setClaveAntes(clave);
+    setListas((previo) => soloDe(previo, clave));
+  }
+
+  const alEstado = useCallback(
+    (cuenta: CuentaConNombre, estado: EstadoLista) => {
+      if (estado.estado === "vencida") alVencida(cuenta);
+      setListas((previo) => new Map(previo).set(cuenta.userId, siguienteLista(previo.get(cuenta.userId), estado)));
+    },
+    [alVencida],
+  );
+
+  const cuentasDeBandeja = [deActiva(activa, cuentas, chatsDeActiva), ...dormidas.map(deGuardada)];
+  const bandeja = unirBandeja(listasPorCuenta(activa, chatsDeActiva, dormidas, listas), activa, cuentasDeBandeja);
+  // Si la cuenta del filtro ya no esta, vuelve a «Todas».
+  const elegido = cuentasDeBandeja.some((cuenta) => cuenta.userId === filtro) ? filtro : "todas";
+  const filas = filasDe(bandeja, elegido);
+  const pendiente = dormidas.some((cuenta) => !listas.has(cuenta.userId));
+  const opciones: OpcionDeFiltro[] = [
+    { filtro: "todas", nombre: "Todas", noLeidos: bandeja.total },
+    ...cuentasDeBandeja.map((cuenta) => ({
+      filtro: cuenta.userId,
+      nombre: cuenta.nombre,
+      noLeidos: bandeja.noLeidos.get(cuenta.userId) ?? 0,
+    })),
+  ];
+
+  return (
+    <>
+      {dormidas.map((cuenta) => (
+        <CargaDeDormida
+          key={cuenta.userId}
+          userId={cuenta.userId}
+          nombre={nombreVisible(cuenta)}
+          revision={revision.get(cuenta.userId) ?? 0}
+          alEstado={alEstado}
+        />
+      ))}
+      <FiltrosCuentas opciones={opciones} elegido={elegido} alElegir={setFiltro} />
+      {dormidas
+        .filter((cuenta) => listas.get(cuenta.userId)?.reintentando)
+        .map((cuenta) => (
+          <AvisoDeCuenta key={cuenta.userId} texto={noPudimosCargar(nombreVisible(cuenta))} />
+        ))}
+      {filas.length > 0 ? (
+        <div className="space-y-3 stagger">
+          {filas.map(({ llave, cuenta, esActiva, fila }) => (
+            <ChatItemCard
+              key={llave}
+              chat={fila}
+              cuenta={{ nombre: cuenta.nombre, foto: cuenta.foto }}
+              onHidden={() =>
+                esActiva ? alOcultarDeActiva(fila.id) : setListas((previo) => sinChat(previo, cuenta.userId, fila.id))
+              }
+              ocultar={esActiva ? undefined : (chatId) => ocultarComo(cuenta, chatId)}
+              alAbrir={esActiva ? undefined : () => guardarPista(fila.id, cuenta.userId)}
+            />
+          ))}
+        </div>
+      ) : pendiente ? null : (
+        vacio
+      )}
+    </>
+  );
+}
+
+/** Un aviso sobre una cuenta, con el mismo recuadro que los avisos de hoy en la lista. */
+export function AvisoDeCuenta({ texto }: { texto: string }) {
+  return (
+    <div
+      role="status"
+      className="mb-4 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]"
+    >
+      {texto}
+    </div>
+  );
+}
+
+/**
+ * Las cuentas que vencieron con /chat abierta, para el aviso «La sesión de
+ * <cuenta> venció. Vuelve a entrar.». Escucha al llavero
+ * (suscribirVencidas) y a la bandeja, que avisa cuando su carga da `vencida`;
+ * la misma cuenta avisa una sola vez. Una cuenta que vuelve a la boveda deja
+ * de avisar. Con el interruptor apagado no toca el llavero.
+ */
+export function useVencidas(
+  activo: boolean,
+  cuentas: readonly Cuenta[],
+): { vencidas: CuentaConNombre[]; avisar(cuenta: CuentaConNombre): void } {
+  const [vencidas, setVencidas] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const avisar = useCallback((cuenta: CuentaConNombre) => {
+    setVencidas((previo) =>
+      previo.get(cuenta.userId) === cuenta.nombre ? previo : new Map(previo).set(cuenta.userId, cuenta.nombre),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!activo) return;
+    return llaveroDelTelefono().suscribirVencidas(avisar);
+  }, [activo, avisar]);
+
+  const guardadas = new Set(cuentas.map((cuenta) => cuenta.userId));
+  const visibles = [...vencidas]
+    .filter(([userId]) => !guardadas.has(userId))
+    .map(([userId, nombre]) => ({ userId, nombre }));
+  return { vencidas: visibles, avisar };
+}
+
+interface CargaDeDormidaProps {
+  userId: string;
+  nombre: string;
+  /** Sube con cada cambio en la base de esta cuenta y al volver a primer plano. */
+  revision: number;
+  alEstado(cuenta: CuentaConNombre, estado: EstadoLista): void;
+}
+
+/** Carga la lista de una dormida al montar, con cada `revision` y en cada reintento. No pinta nada. */
+function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaProps): null {
+  // Un aviso a Sentry por cuenta con la bandeja abierta: sin arreglo, cada
+  // reintento falla igual.
+  const avisado = useRef(false);
+
+  useEffect(() => {
+    let vigente = true;
+    let reintento: ReturnType<typeof setTimeout> | undefined;
+    const reportar = (paso: string, error: unknown): void => {
+      if (avisado.current) return;
+      avisado.current = true;
+      reportarCuentas(paso, error, "warning");
+    };
+
+    async function cargar(intento: number): Promise<void> {
+      let supabase: SupabaseClient<Database>;
+      try {
+        supabase = clienteDeCuenta(userId);
+      } catch (error) {
+        // Sin cliente (interruptor o configuracion) reintentar no arregla
+        // nada: la cuenta no aporta filas, como si no estuviera.
+        reportar("bandeja_cliente", error);
+        if (vigente) alEstado({ userId, nombre }, { estado: "fuera" });
+        return;
+      }
+      const estado = await cargarListaDeCuenta(userId, {
+        supabase,
+        token: (id, rechazado) => llaveroDelTelefono().token(id, rechazado),
+        intento,
+        reportar: (error) => reportar("bandeja_lista", error),
+      });
+      if (!vigente) return;
+      alEstado({ userId, nombre }, estado);
+      if (estado.estado === "reintentando") {
+        reintento = setTimeout(() => void cargar(intento + 1), estado.dentroDeMs);
+      }
+    }
+
+    void cargar(0);
+    return () => {
+      vigente = false;
+      clearTimeout(reintento);
+    };
+  }, [userId, nombre, revision, alEstado]);
+
+  return null;
+}
+
+/** Oculta un chat como una dormida, por /api/chat/como con su token. Su cliente se pide al tocar. */
+async function ocultarComo(cuenta: CuentaDeBandeja, chatId: string): Promise<ResultadoOcultar> {
+  const acciones = accionesDeOtraCuenta({
+    userId: cuenta.userId,
+    nombre: cuenta.nombre,
+    token: (userId, rechazado) => llaveroDelTelefono().token(userId, rechazado),
+    supabase: clienteDeCuenta(cuenta.userId),
+  });
+  return acciones.ocultar(chatId);
+}
+
+function deGuardada(cuenta: Cuenta): CuentaDeBandeja {
+  return { userId: cuenta.userId, nombre: nombreVisible(cuenta), foto: cuenta.foto, ultimoUso: cuenta.ultimoUso };
+}
+
+/** La activa: su entrada de la boveda o, si no cupo en ella, su perfil publico de sus propios chats. */
+function deActiva(activa: string, cuentas: readonly Cuenta[], chats: readonly ChatDeLista[]): CuentaDeBandeja {
+  const guardada = cuentas.find((cuenta) => cuenta.userId === activa);
+  if (guardada) return deGuardada(guardada);
+  const perfil = perfilPropio(chats, activa);
+  return { userId: activa, nombre: perfil?.nombre ?? "Tu cuenta", foto: perfil?.foto ?? null, ultimoUso: 0 };
+}
+
+function perfilPropio(chats: readonly ChatDeLista[], userId: string): { nombre: string; foto: string | null } | null {
+  for (const chat of chats) {
+    for (const lado of [chat.comprador, chat.vendedor]) {
+      const perfil = Array.isArray(lado) ? lado[0] : lado;
+      if (perfil?.id === userId) return { nombre: cleanDisplayName(publicProfileName(perfil)), foto: perfil.foto };
+    }
+  }
+  return null;
+}
+
+/** Las listas que se unen: la de la activa y la ultima buena de cada dormida. */
+function listasPorCuenta(
+  activa: string,
+  chatsDeActiva: readonly ChatDeLista[],
+  dormidas: readonly Cuenta[],
+  listas: Listas,
+): ReadonlyMap<string, readonly ChatDeLista[]> {
+  const deDormidas = dormidas.flatMap((cuenta) => {
+    const chats = listas.get(cuenta.userId)?.chats;
+    return chats ? [[cuenta.userId, chats] as const] : [];
+  });
+  return new Map<string, readonly ChatDeLista[]>([[activa, chatsDeActiva], ...deDormidas]);
+}
+
+function siguienteLista(previa: ListaDeDormida | undefined, estado: EstadoLista): ListaDeDormida {
+  if (estado.estado === "ok") return { chats: estado.chats, reintentando: false };
+  if (estado.estado === "reintentando") return { chats: previa?.chats ?? null, reintentando: true };
+  // vencida o fuera: sin filas y sin aviso de reintento.
+  return { chats: null, reintentando: false };
+}
+
+function sinChat(listas: Listas, userId: string, chatId: string): Listas {
+  const lista = listas.get(userId);
+  if (!lista?.chats) return listas;
+  return new Map(listas).set(userId, { ...lista, chats: lista.chats.filter((chat) => chat.id !== chatId) });
+}
+
+/** Solo las listas de las cuentas de `clave` (las dormidas de ahora). */
+function soloDe(listas: Listas, clave: string): Listas {
+  const ids = new Set(clave === "" ? [] : clave.split(","));
+  if ([...listas.keys()].every((userId) => ids.has(userId))) return listas;
+  return new Map([...listas].filter(([userId]) => ids.has(userId)));
+}
