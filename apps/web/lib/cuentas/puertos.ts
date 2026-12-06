@@ -50,9 +50,11 @@ export const conCandadoDeCuenta: Candado = crearCandado({
     if (typeof navigator === "undefined" || !navigator.locks) return null;
     const reales = navigator.locks;
     return {
-      // El callback real recibe un `lock` que no se usa.
-      request: async <T>(nombre: string, opciones: { mode: "exclusive" }, tarea: () => Promise<T>): Promise<T> =>
-        await reales.request(nombre, { mode: opciones.mode }, () => tarea()),
+      // El callback real recibe un `lock` que no se usa. La señal, si la hay, es
+      // el tope de espera (candado.ts): abortada antes de concederse, saca la
+      // peticion de la cola y la tarea ya no corre.
+      request: async <T>(nombre: string, opciones: { mode: "exclusive"; signal?: AbortSignal }, tarea: () => Promise<T>): Promise<T> =>
+        await reales.request(nombre, opciones.signal ? { mode: opciones.mode, signal: opciones.signal } : { mode: opciones.mode }, () => tarea()),
     };
   },
   avisarSinLocks: () => {

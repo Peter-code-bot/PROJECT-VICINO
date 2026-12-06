@@ -39,9 +39,9 @@ function sesion(userId: string, sufijo: string): Session {
   };
 }
 
-/** A B le quedan 2 min: por debajo del umbral, el llavero SI quiere refrescarla (y hace cola en su candado). */
-function cuentaB(refreshToken = "refresh-B1"): Cuenta {
-  const accessToken = jwt({ sub: B, exp: Math.floor((Date.now() + 2 * MIN) / 1000) });
+/** A B le quedan 2 min (o `vidaMs`): por debajo del umbral, el llavero SI quiere refrescarla (y hace cola en su candado). */
+function cuentaB(refreshToken = "refresh-B1", vidaMs = 2 * MIN): Cuenta {
+  const accessToken = jwt({ sub: B, exp: Math.floor((Date.now() + vidaMs) / 1000) });
   return { userId: B, email: "b@correo.mx", nombre: "Tienda B", username: "tiendab", foto: null, accessToken, refreshToken, ultimoUso: 1 };
 }
 
@@ -200,6 +200,9 @@ test("el cambio prueba los tokens releídos dentro del candado", async () => {
 });
 
 test("el llavero no refresca B mientras el cambio tiene su candado", async () => {
+  // 5 s de vida, menos que MARGEN_VIDA_MS: el llavero tiene que esperar al
+  // candado. Con mas, devolveria el token vigente en el acto y renovaria por detras.
+  guardarCuenta(cuentaB("refresh-B1", 5_000), 50);
   const m = mundo({ detenerProbar: true });
   const activas: Array<string | null> = [];
   let refrescos = 0;

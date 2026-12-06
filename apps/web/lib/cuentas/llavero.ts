@@ -10,7 +10,9 @@
  *      boveda sin red ni candado.
  *   2. Si no, un solo vuelo por pestaña y por cuenta, dentro del candado de
  *      la cuenta (candado.ts), el mismo que toman el cambio, Quitar y Salir de
- *      todas. Dentro, en este orden:
+ *      todas. Con mas de 10 s de vida (MARGEN_VIDA_MS) el token de la boveda
+ *      se devuelve en el acto y el vuelo renueva por detras; solo con 10 s o
+ *      menos se espera al vuelo. Dentro del candado, en este orden:
  *        a. con un cambio de cuenta en curso en cualquier pestaña no refresca
  *           (en_cambio), y la llamada siguiente vuelve a intentar;
  *        b. la cuenta de la cookie es del cliente principal y aqui nunca se
@@ -19,6 +21,8 @@
  *        d. refresca en el cliente aislado y guarda antes de soltar el
  *           candado. Un 4xx de /token quita la cuenta (vencida); red, 5xx,
  *           429 o tope la conservan y esperan 30 s, 1, 2 y 5 min (sin_red).
+ *      La espera para conseguir el candado tiene tope
+ *      (TOPE_ESPERA_CANDADO_MS): agotada, cuenta como sin_red, con su espera.
  *   3. Sin poder renovar (en_cambio, sin_red), el token de la boveda sirve
  *      mientras le queden mas de 10 s (MARGEN_VIDA_MS).
  *
@@ -29,10 +33,10 @@
  * Zod descarta los campos que no conoce).
  */
 import type { Cuenta } from "./boveda";
-import type { Candado } from "./candado";
+import { EsperaDeCandadoAgotada, type Candado } from "./candado";
 import { UMBRAL_REFRESCO_MS, nombreVisible } from "./cambio";
 import { expDeJwt } from "./jwt";
-import type { ResultadoProbar, Tokens } from "./sesion-aislada";
+import { TOPE_ESPERA_CANDADO_MS, type ResultadoProbar, type Tokens } from "./sesion-aislada";
 
 export type EstadoNoDisponible = "vencida" | "sin_red" | "activa" | "fuera" | "en_cambio";
 
@@ -97,6 +101,11 @@ export function crearLlavero(puerto: PuertoLlavero): Llavero {
   /** Por vencer (5 min o menos), o el mismo token que el servidor acaba de rechazar. */
   function pideRenovar(cuenta: Cuenta, rechazado: string | undefined): boolean {
     return cuenta.accessToken === rechazado || vidaMs(cuenta) <= UMBRAL_REFRESCO_MS;
+  }
+
+  /** Aun util: mas de 10 s de vida (MARGEN_VIDA_MS) y no es el que el servidor ya rechazo. */
+  function sirve(cuenta: Cuenta, rechazado: string | undefined): boolean {
+    return cuenta.accessToken !== rechazado && vidaMs(cuenta) > MARGEN_VIDA_MS;
   }
 
   function enEspera(userId: string): boolean {
@@ -167,14 +176,17 @@ export function crearLlavero(puerto: PuertoLlavero): Llavero {
     return { ok: true, token: tokens.accessToken };
   }
 
+  /** Nunca rechaza: todo fallo acaba en una Renovacion. Por eso un vuelo puede correr por detras sin que nadie lo espere. */
   async function renovar(userId: string, rechazado: string | undefined): Promise<Renovacion> {
     let renovacion: Renovacion;
     try {
-      renovacion = await puerto.candado(userId, () => renovarConCandado(userId, rechazado));
+      renovacion = await puerto.candado(userId, () => renovarConCandado(userId, rechazado), { esperaMaxMs: TOPE_ESPERA_CANDADO_MS });
     } catch (error) {
-      // Lo inesperado (navigator.locks que rechaza, un puerto que lanza) no es
-      // un veredicto sobre la cuenta: se queda y se reintenta con la espera.
-      puerto.reportar("llavero_inesperado", error, "warning");
+      // Ni el candado retenido mas alla del tope (otra pestaña, quiza congelada
+      // en segundo plano) ni lo inesperado (navigator.locks que rechaza, un
+      // puerto que lanza) son un veredicto sobre la cuenta: se queda y se
+      // reintenta con la espera.
+      puerto.reportar(error instanceof EsperaDeCandadoAgotada ? "llavero_espera_candado" : "llavero_inesperado", error, "warning");
       esperar(userId);
       return { ok: false, estado: "sin_red" };
     }
@@ -197,7 +209,7 @@ export function crearLlavero(puerto: PuertoLlavero): Llavero {
   /** D3, paso 3: el token de la boveda mientras viva. El que el servidor ya rechazo no cuenta como vivo. */
   function vigenteOLanza(userId: string, estado: "en_cambio" | "sin_red", rechazado: string | undefined): string {
     const cuenta = puerto.leer(userId);
-    if (cuenta && cuenta.accessToken !== rechazado && vidaMs(cuenta) > MARGEN_VIDA_MS) return cuenta.accessToken;
+    if (cuenta && sirve(cuenta, rechazado)) return cuenta.accessToken;
     throw new SesionDeCuentaNoDisponible(estado);
   }
 
@@ -207,7 +219,15 @@ export function crearLlavero(puerto: PuertoLlavero): Llavero {
     if (!pideRenovar(cuenta, rechazado)) return cuenta.accessToken;
     // Mientras corre la espera de un reintento no se vuelve a la red.
     if (enEspera(userId)) return vigenteOLanza(userId, "sin_red", rechazado);
-    const renovacion = await vuelo(userId, rechazado);
+    const renovacion = vuelo(userId, rechazado);
+    // Aun util: se devuelve ya y el vuelo renueva por detras. Una peticion con
+    // un token valido no espera ni el candado ni la red.
+    if (sirve(cuenta, rechazado)) return cuenta.accessToken;
+    return resolver(userId, await renovacion, rechazado);
+  }
+
+  /** Lo que recibe quien espero el vuelo (10 s de vida o menos, o un token rechazado). */
+  function resolver(userId: string, renovacion: Renovacion, rechazado: string | undefined): string {
     if (renovacion.ok) return renovacion.token;
     if (renovacion.estado === "en_cambio" || renovacion.estado === "sin_red") {
       return vigenteOLanza(userId, renovacion.estado, rechazado);

@@ -7,6 +7,10 @@
  * rotaron mientras se esperaba, se revocan los tokens que valen ahora, no los
  * que traia quien llama. Si ya no esta, se revoca con la cuenta que trajo.
  *
+ * La espera para conseguir el candado tiene tope (TOPE_ESPERA_CANDADO_MS):
+ * agotada, no se revoca nada y vuelve como un fallo de red, que Quitar y Salir
+ * de todas ya saben contestar («revisa tu conexion e intentalo de nuevo»).
+ *
  * Si cargar la sesion rota el refresh token (alRotar), se guardan los tokens
  * nuevos aunque el /logout falle despues: son los unicos que valen. Solo los
  * tokens, sin subir `ultimoUso`: una cuenta cuya revocacion fallo por red no
@@ -18,8 +22,8 @@
  */
 import type { Session } from "@supabase/supabase-js";
 import type { Cuenta, DatosCuenta, ResultadoGuardar } from "./boveda";
-import type { Candado } from "./candado";
-import type { ResultadoRevocar, Tokens } from "./sesion-aislada";
+import { EsperaDeCandadoAgotada, type Candado } from "./candado";
+import { TOPE_ESPERA_CANDADO_MS, type ResultadoRevocar, type Tokens } from "./sesion-aislada";
 
 export interface PuertoRevocarGuardada {
   /** El candado de cada cuenta (candado.ts). */
@@ -31,10 +35,18 @@ export interface PuertoRevocarGuardada {
   guardar(datos: DatosCuenta): ResultadoGuardar;
 }
 
-export function revocarConCandado(cuenta: Cuenta, puerto: PuertoRevocarGuardada): Promise<ResultadoRevocar> {
+export async function revocarConCandado(cuenta: Cuenta, puerto: PuertoRevocarGuardada): Promise<ResultadoRevocar> {
   const alRotar = (sesion: Session): void => {
     const tokens = { accessToken: sesion.access_token, refreshToken: sesion.refresh_token };
     if (!puerto.actualizarTokens(cuenta.userId, tokens)) puerto.guardar({ ...cuenta, ...tokens });
   };
-  return puerto.candado(cuenta.userId, () => puerto.revocar(puerto.buscar(cuenta.userId) ?? cuenta, alRotar));
+  try {
+    return await puerto.candado(cuenta.userId, () => puerto.revocar(puerto.buscar(cuenta.userId) ?? cuenta, alRotar), {
+      esperaMaxMs: TOPE_ESPERA_CANDADO_MS,
+    });
+  } catch (error) {
+    // Nada corrio: la entrada sigue en la boveda y se puede reintentar.
+    if (error instanceof EsperaDeCandadoAgotada) return { ok: false, clase: "red", error };
+    throw error;
+  }
 }

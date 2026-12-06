@@ -11,9 +11,9 @@ import test, { beforeEach } from "node:test";
 import type { Session } from "@supabase/supabase-js";
 import { instalarWindowFalso } from "./pruebas-entorno";
 import { actualizarTokens, buscarCuenta, guardarCuenta, quitarCuenta, type Cuenta } from "./boveda";
-import { crearCandado, type Candado } from "./candado";
+import { EsperaDeCandadoAgotada, crearCandado, type Candado } from "./candado";
 import { revocarConCandado, type PuertoRevocarGuardada } from "./revocar-guardada";
-import type { ResultadoRevocar } from "./sesion-aislada";
+import { TOPE_ESPERA_CANDADO_MS, type ResultadoRevocar } from "./sesion-aislada";
 
 const B = "00000000-0000-4000-8000-00000000000b";
 
@@ -38,21 +38,30 @@ interface Opciones {
   rotarA?: string;
   /** Lo que contesta la revocacion. Por defecto, ok. */
   resultado?: ResultadoRevocar;
+  /** El tope con el que se pide el candado aqui: el real (TOPE_ESPERA_CANDADO_MS) es demasiado para esperarlo en una prueba. */
+  esperaCandadoMs?: number;
 }
 
-/** `registro` lleva entrar y salir del candado, y con que refresh token se revoco. */
+/** `registro` lleva entrar y salir del candado, y con que refresh token se revoco. `topes`, el tope pedido en cada toma. */
 function mundo(opciones: Opciones = {}) {
   const registro: string[] = [];
+  const topes: Array<number | undefined> = [];
   const real = crearCandado({ locks: () => null, avisarSinLocks: () => {} });
-  const candado: Candado = (userId, tarea) =>
-    real(userId, async () => {
-      registro.push("candado:entra");
-      try {
-        return await tarea();
-      } finally {
-        registro.push("candado:sale");
-      }
-    });
+  const candado: Candado = (userId, tarea, opcionesCandado) => {
+    topes.push(opcionesCandado?.esperaMaxMs);
+    return real(
+      userId,
+      async () => {
+        registro.push("candado:entra");
+        try {
+          return await tarea();
+        } finally {
+          registro.push("candado:sale");
+        }
+      },
+      opcionesCandado && { esperaMaxMs: opciones.esperaCandadoMs ?? 1_000 },
+    );
+  };
   const puerto: PuertoRevocarGuardada = {
     candado,
     buscar: buscarCuenta,
@@ -64,7 +73,16 @@ function mundo(opciones: Opciones = {}) {
     actualizarTokens,
     guardar: guardarCuenta,
   };
-  return { puerto, registro, real };
+  return { puerto, registro, topes, real };
+}
+
+/** Lo que tarde `promesa`, o "sigue esperando" si pasa de `ms`: una espera sin tope no cuelga la prueba. */
+function aTiempo<T>(promesa: Promise<T>, ms = 300): Promise<T | "sigue esperando"> {
+  let reloj: ReturnType<typeof setTimeout> | undefined;
+  const plazo = new Promise<"sigue esperando">((r) => {
+    reloj = setTimeout(() => r("sigue esperando"), ms);
+  });
+  return Promise.race([promesa, plazo]).finally(() => clearTimeout(reloj));
 }
 
 /** Otra pestaña (o el llavero) con el candado de B tomado; `antesDeSoltar` corre dentro. */
@@ -129,6 +147,22 @@ test("si la entrada ya no está, los tokens rotados vuelven a guardar la cuenta"
   const guardada = buscarCuenta(B);
   assert.equal(guardada?.refreshToken, "refresh-B3");
   assert.equal(guardada?.nombre, "Tienda B");
+});
+
+test("si otra pestaña retiene el candado más allá del tope, no revoca y vuelve como un fallo de red", async () => {
+  const m = mundo({ esperaCandadoMs: 20 });
+  const otra = otraTarea(m.real, () => {});
+  const resultado = await aTiempo(revocarConCandado(cuentaB(), m.puerto));
+  assert.ok(resultado !== "sigue esperando" && !resultado.ok, `fallo esperado, llego: ${String(resultado)}`);
+  // Quitar y Salir de todas ya saben contestar a esto: «revisa tu conexion e intentalo de nuevo».
+  assert.equal(resultado.clase, "red");
+  assert.ok(resultado.error instanceof EsperaDeCandadoAgotada);
+  // Nada corrio, ni al soltar la otra: una revocacion tardia cerraria una cuenta que la persona ve como no quitada.
+  otra.soltar();
+  await otra.termina;
+  assert.deepEqual(m.registro, []);
+  assert.equal(buscarCuenta(B)?.refreshToken, "refresh-B1");
+  assert.deepEqual(m.topes, [TOPE_ESPERA_CANDADO_MS]);
 });
 
 test("un fallo de red se devuelve tal cual y la entrada se queda con los tokens rotados", async () => {
