@@ -442,10 +442,11 @@ async function casosDeRitmo() {
     assert.equal(aceptado(await deGolpe(POR_MINUTO), `un INSERT de ${POR_MINUTO} filas`), POR_MINUTO);
     rechazado(await enviar(A), "PT429", `tras ${POR_MINUTO} de golpe, el siguiente entro`);
   });
-  // PGlite tiene una sola conexion: dos envios a la vez no se pueden simular.
-  // Se fija lo que los hace seguros: un candado por autor y un conteo con foto
-  // tomada despues del candado (helper VOLATILE).
-  await caso("ritmo: el conteo va detras de un candado por autor y con foto nueva (dos envios a la vez no pasan del tope)", async () => {
+  // PGlite tiene una sola conexion: dos envios a la vez no se pueden simular,
+  // y este caso no lo prueba. Fija lo que los hace seguros: un candado por
+  // autor, el conteo escrito despues del candado y una foto nueva para el
+  // conteo (helper VOLATILE).
+  await caso("ritmo: el conteo va detras de un candado por autor y con foto nueva", async () => {
     const candados = () => scalar(
       "SELECT count(*)::int FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()");
     assert.equal(await candados(), 0);
@@ -457,6 +458,14 @@ async function casosDeRitmo() {
     assert.equal(await scalar(
       "SELECT provolatile FROM pg_proc WHERE oid = 'vicino_guard.autor_supera_ritmo_de_mensajes(uuid)'::regprocedure"), "v",
       "con un helper STABLE el conteo usaria la foto de antes del candado y dos envios a la vez pasarian del tope");
+    // Sin comentarios, para que una mencion en un comentario no cuente.
+    const cuerpo = String(await scalar(
+      "SELECT prosrc FROM pg_proc WHERE oid = 'vicino_guard.autor_supera_ritmo_de_mensajes(uuid)'::regprocedure"))
+      .replace(/--[^\n]*/g, "");
+    const candado = cuerpo.indexOf("pg_advisory_xact_lock(");
+    const conteo = cuerpo.indexOf("FROM public.messages");
+    assert.ok(candado >= 0 && conteo > candado,
+      "el conteo tiene que ir despues del candado: antes, dos envios a la vez del mismo autor pasarian del tope");
   });
   await caso("control: el limite no revela el ritmo ajeno (C escribe como A, con A en el tope)", async () => {
     await sembrarEnBloque(A, POR_MINUTO, 1);
