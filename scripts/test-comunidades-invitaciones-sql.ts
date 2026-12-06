@@ -1,24 +1,20 @@
 /**
- * Migracion de organizadores, seccion 2 (20261206180000): enlaces de
- * invitacion. Crear, revocar, listar y canjear enlaces, y la vista previa del
- * enlace, con las funciones REALES de comunidades cargadas en PGlite
- * (scripts/lib/pglite-comunidades.ts).
- *
- * PGlite tiene una sola conexion: "dos personas canjean el ultimo uso a la
- * vez" se prueba en secuencia, y ademas se exige que canjear tome la fila del
- * enlace con FOR UPDATE despues de la llave de membresia (design.md D12).
- * Los eventos y la verificacion del organizador se escriben aqui directo en
- * las tablas: sus RPC llegan en las Tareas 4 y 7.
+ * Migracion de organizadores, seccion 2 (20261206180000): crear, revocar, listar y canjear enlaces de
+ * invitacion, y su vista previa, con las funciones REALES de comunidades cargadas en PGlite
+ * (scripts/lib/pglite-comunidades.ts). PGlite tiene una sola conexion: "dos personas canjean el ultimo
+ * uso a la vez" se prueba en secuencia, y se exige que canjear tome la fila del enlace con FOR UPDATE
+ * despues de la llave de membresia (design.md D12). Los eventos y la verificacion del organizador se
+ * escriben directo en las tablas: sus RPC llegan en las Tareas 4 y 7.
  *
  * Correr: pnpm exec tsx --test scripts/test-comunidades-invitaciones-sql.ts
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import {
-  bloquear, comoUsuario, crearBaseConOrganizadores, esperaError, nuevaComunidad, nuevoMiembro, nuevoPerfil,
-} from "./lib/pglite-comunidades";
+import { bloquear, comoUsuario, crearBaseConOrganizadores, esperaError, extraerFuncion, nuevaComunidad, nuevoMiembro,
+  nuevoPerfil } from "./lib/pglite-comunidades";
 
 type Resultado = "miembro" | "solicitud" | "ya_eras_miembro" | "ya_habias_solicitado";
 /** Tupla de `N` ids, para `const [owner, vecino] = await perfiles(2)`. */
@@ -42,10 +38,8 @@ interface FilaVista {
 }
 
 /** Lo que la vista previa dice, ademas del estado, solo de un enlace vigente. */
-const DETALLE = [
-  "nombre", "foto_path", "categoria_id", "es_privada", "miembros_count",
-  "organizador_id", "organizador_nombre", "evento_titulo", "evento_inicia_at", "evento_lugar",
-] as const;
+const DETALLE = ["nombre", "foto_path", "categoria_id", "es_privada", "miembros_count", "organizador_id",
+  "organizador_nombre", "evento_titulo", "evento_inicia_at", "evento_lugar"] as const;
 const SIN_DETALLE = Object.fromEntries(DETALLE.map((campo) => [campo, null]));
 const TOKEN = /^[0-9a-f]{64}$/;
 
@@ -70,20 +64,15 @@ const MUCHAS_ALTAS = /^Te uniste a demasiadas comunidades hoy\. Intentalo manana
 
 /** Las cuatro RPC de sesion y la vista previa, con su firma. */
 const RPC_DE_SESION = [
-  "public.crear_invitacion_comunidad(uuid, integer, integer, boolean)",
-  "public.revocar_invitacion_comunidad(uuid)",
-  "public.invitaciones_de_comunidad(uuid)",
-  "public.canjear_invitacion_comunidad(text)",
+  "public.crear_invitacion_comunidad(uuid, integer, integer, boolean)", "public.revocar_invitacion_comunidad(uuid)",
+  "public.invitaciones_de_comunidad(uuid)", "public.canjear_invitacion_comunidad(text)",
 ] as const;
 const VISTA = "public.vista_invitacion_comunidad(text)";
+const CORRECCIONES = "supabase/migrations/20260912240000_comunidades_correcciones.sql";
 
 let db: PGlite;
-before(async () => {
-  db = await crearBaseConOrganizadores();
-});
-after(async () => {
-  await db?.close();
-});
+before(async () => { db = await crearBaseConOrganizadores(); });
+after(async () => { await db?.close(); });
 
 // --- Ayudantes de esta prueba ------------------------------------------------
 
@@ -223,11 +212,11 @@ const huella = (comunidades: string[], enlaces: string[]) =>
 
 test("el mando crea un enlace y lo vuelve a ver", async () => {
   const [owner, moderador, miembro, ajeno] = await perfiles(4);
-  const comunidad = await nuevaComunidad(db, owner);
+  const comunidad = await nuevaComunidad(db, owner, { privada: true });
   await nuevoMiembro(db, comunidad, moderador, "moderator");
   await nuevoMiembro(db, comunidad, miembro);
 
-  // Con los valores por omision: 30 dias, sin tope y entra directo.
+  // Con los valores por omision, en una privada: 30 dias, sin tope y entra directo.
   const enlace = await crearEnlace(owner, comunidad);
   assert.match(enlace.token, TOKEN);
   assert.ok(await cerca(enlace.expira_at, "30 days"), "expira_at debe ser ~ now() + 30 dias");
@@ -275,7 +264,7 @@ test("el mando crea un enlace y lo vuelve a ver", async () => {
 
 test("caducidad 7/30/90/365 y tope 1-5000", async () => {
   const owner = await nuevoPerfil(db);
-  const comunidad = await nuevaComunidad(db, owner);
+  const comunidad = await nuevaComunidad(db, owner, { privada: true });
   const pedir = (o: OpcionesEnlace) => pedirEnlace(owner, comunidad, o);
   const guardado = async (e: EnlaceCreado): Promise<FilaInvitacion | undefined> =>
     (await listar(owner, comunidad)).find((f) => f.invite_id === e.invite_id);
@@ -290,7 +279,7 @@ test("caducidad 7/30/90/365 y tope 1-5000", async () => {
     assert.equal((await guardado(await crearEnlace(owner, comunidad, { maxUsos })))?.max_usos, maxUsos);
   }
 
-  // entra_directo se guarda tal cual; sin valor no se adivina (true abriria una privada).
+  // En una privada entra_directo se guarda tal cual; sin valor no se adivina (true la abriria).
   const cerrado = await crearEnlace(owner, comunidad, { entraDirecto: false });
   assert.equal((await guardado(cerrado))?.entra_directo, false);
   await esperaError(pedir({ entraDirecto: null }), FALTAN_DATOS, "22023");
@@ -364,7 +353,7 @@ test("canjear en una publica", async () => {
 test("privada con entrada directa", async () => {
   const [owner, vecino] = await perfiles(2);
   const comunidad = await nuevaComunidad(db, owner, { privada: true });
-  const enlace = await crearEnlace(owner, comunidad);
+  const enlace = await crearEnlace(owner, comunidad, { entraDirecto: true });
 
   assert.deepEqual(await canjear(vecino, enlace.token), { community_id: comunidad, resultado: "miembro" });
   assert.equal(await esMiembroActivo(comunidad, vecino), true);
@@ -681,7 +670,7 @@ test("la vista previa solo muestra el evento si la comunidad es publica", async 
   assert.equal(await estadoDeVista(dePublica.token), "revocada");
 });
 
-// --- Pruebas de mas: revocar, crear, el organizador de D5 y los permisos ------
+// --- Pruebas de mas: revocar, crear, la publica que se cierra, el organizador de D5 y los permisos ---
 
 test("revocar: solo el mando, y revocar dos veces no falla", async () => {
   const [owner, moderador, miembro] = await perfiles(3);
@@ -719,6 +708,20 @@ test("crear exige cuenta no suspendida y comunidad viva", async () => {
     await esperaError(pedirEnlace(owner, muerta), NO_DISPONIBLE, "P0002");
     assert.equal(await enlacesDe(muerta), 0);
   }
+});
+
+test("un enlace creado en una publica no entra directo si la comunidad se cierra", async () => {
+  const [owner, vecino] = await perfiles(2);
+  const comunidad = await nuevaComunidad(db, owner);
+  // En una publica se guarda false aunque se pida true: mientras sea publica se entra igual.
+  const enlace = await crearEnlace(owner, comunidad, { entraDirecto: true });
+  assert.equal(sola(await listar(owner, comunidad)).entra_directo, false);
+  // La app la cierra con editar_visibilidad_comunidad (el arnes no la trae): ese enlace ya pide entrar.
+  await db.exec(extraerFuncion(await readFile(CORRECCIONES, "utf8"), "public.editar_visibilidad_comunidad") ?? "");
+  await valor(rpc(owner, "editar_visibilidad_comunidad", [comunidad, true]));
+  assert.deepEqual(await canjear(vecino, enlace.token), { community_id: comunidad, resultado: "solicitud" });
+  assert.deepEqual((await solicitudesDe(comunidad, vecino)).map((s) => s.status), ["pendiente"]);
+  assert.equal(await esMiembroActivo(comunidad, vecino), false);
 });
 
 test("la vista previa dice el organizador solo con la regla de D5", async () => {

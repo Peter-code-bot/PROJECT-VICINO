@@ -514,7 +514,14 @@ test("salir suelta las asistencias antes de contar miembros", ...);
     p_max_usos integer default null, p_entra_directo boolean default true) returns jsonb`
     -> `{invite_id, token, expira_at}`. Sesion; cuenta no suspendida; mando; comunidad
     viva. Llave `comunidad:invitar:<community_id>`. Vigentes = sin revocar, sin caducar y
-    sin agotar. El token: dos `gen_random_uuid()` sin guiones.
+    sin agotar. El token: dos `gen_random_uuid()` sin guiones. En una comunidad PUBLICA
+    guarda `entra_directo = false` diga lo que diga `p_entra_directo`: mientras sea publica
+    no cambia nada (canjear entra directo igual), y si despues pasa a privada, cada enlace
+    creado mientras era publica crea una solicitud en vez de saltarsela. En una PRIVADA
+    guarda `p_entra_directo` tal cual (por omision true). Se decide dentro de la funcion,
+    al leer la comunidad, sin tocar el orden de pasos ni de llaves; sin trigger en
+    `communities` que voltee los enlaces al cambiar la visibilidad (tomaria la fila de la
+    comunidad y despues filas de enlace, al reves que canjear).
   - `revocar_invitacion_comunidad(p_invite_id uuid) returns jsonb` -> `{revocada: true}`;
     mando de esa comunidad; solo actualiza la fila, sin llaves de asesoria; revocar dos
     veces no falla.
@@ -1181,9 +1188,11 @@ test("qr: token invalido da 404", ...);
     (`Capacitor.isNativePlatform()`) evita la navegacion y abre `Browser.open({ url })`;
     en la web es `<a target="_blank" rel="noopener noreferrer">`.
   - `InvitarSeccion({ communityId, nombreComunidad, esPrivada, iniciales })`: crear
-    (caducidad 7/30/90/365, por defecto 30; tope opcional; "Entran directo" solo en
-    privada, por defecto si); lista con estado (`estadoDeInvitacion`), "N de M usos" y
-    "Caduca DD/MM/YYYY"; Copiar; WhatsApp (`EnlaceExterno` con `enlaceWhatsApp(
+    (caducidad 7/30/90/365, por defecto 30; tope opcional; la opcion "Entran directo" se
+    ensena solo si la comunidad es privada, por defecto si: en una publica no se ofrece y la
+    base guarda `entra_directo = false`, Tarea 3); lista con estado (`estadoDeInvitacion`),
+    "N de M usos" y "Caduca DD/MM/YYYY", y en una publica no ensena si el enlace entra
+    directo; Copiar; WhatsApp (`EnlaceExterno` con `enlaceWhatsApp(
     textoInvitacion(...))`); QR: en la web `QRCode.toDataURL(enlace, { margin: 2, width:
     720, errorCorrectionLevel: "M" })` y `<a download="invitacion-vicino.png">`; en la app
     el QR grande y "Abrir imagen" con `EnlaceExterno` a `<enlace>/qr`; Revocar con

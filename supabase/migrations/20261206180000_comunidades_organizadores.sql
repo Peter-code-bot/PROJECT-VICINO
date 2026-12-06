@@ -658,9 +658,15 @@ create trigger asistencias_sueltas_al_salir
 -- 2.1 crear_invitacion_comunidad: el mando crea un enlace. Caduca a los 7, 30,
 -- 90 o 365 dias; max_usos NULL = sin tope (si va, de 1 a 5000). entra_directo
 -- solo cuenta en una privada (ver el comentario de la columna) y no admite
--- NULL: true abriria la privada, asi que sin valor no se adivina. La llave
--- comunidad:invitar:<comunidad> serializa dos creaciones de la misma
--- comunidad, para que las dos no lean el mismo conteo de vigentes.
+-- NULL: true abriria la privada, asi que sin valor no se adivina. En una
+-- publica se guarda false diga lo que diga p_entra_directo: mientras sea
+-- publica no cambia nada (canjear entra directo igual), y si despues pasa a
+-- privada, el enlace crea una solicitud en vez de saltarsela. En una privada
+-- se guarda tal cual. Sin trigger en communities que voltee los enlaces al
+-- cambiar la visibilidad: tomaria la fila de la comunidad y despues filas de
+-- enlace, al reves que canjear. La llave comunidad:invitar:<comunidad>
+-- serializa dos creaciones de la misma comunidad, para que las dos no lean el
+-- mismo conteo de vigentes.
 -- ---------------------------------------------------------------------------
 create or replace function public.crear_invitacion_comunidad(
   p_community_id  uuid,
@@ -676,6 +682,7 @@ as $function$
 DECLARE
   v_viewer     UUID;
   v_disponible BOOLEAN;
+  v_privada    BOOLEAN;
   v_n          INT;
   v_id         UUID;
   v_token      TEXT;
@@ -695,7 +702,8 @@ BEGIN
     RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
   END IF;
 
-  SELECT (c.is_hidden = FALSE AND c.archived_at IS NULL) INTO v_disponible
+  SELECT (c.is_hidden = FALSE AND c.archived_at IS NULL), c.es_privada
+    INTO v_disponible, v_privada
     FROM public.communities c
    WHERE c.id = p_community_id;
   IF v_disponible IS NOT TRUE THEN
@@ -740,9 +748,12 @@ BEGIN
   v_token  := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
   v_expira := now() + make_interval(days => p_dias);
 
+  -- En una publica, false aunque se pida true: si despues se cierra, el enlace
+  -- pide entrar en vez de abrirla. es_privada es NOT NULL y p_entra_directo ya
+  -- se valido, asi que el AND nunca da NULL.
   INSERT INTO public.community_invites
          (community_id, token, creada_por, expira_at, max_usos, entra_directo)
-  VALUES (p_community_id, v_token, v_viewer, v_expira, p_max_usos, p_entra_directo)
+  VALUES (p_community_id, v_token, v_viewer, v_expira, p_max_usos, v_privada AND p_entra_directo)
   RETURNING id INTO v_id;
 
   RETURN jsonb_build_object('invite_id', v_id, 'token', v_token, 'expira_at', v_expira);
@@ -750,7 +761,7 @@ END;
 $function$;
 
 comment on function public.crear_invitacion_comunidad(uuid, integer, integer, boolean) is
-  'El mando (owner o moderador) crea un enlace de invitacion y recibe {invite_id, token, expira_at}. Exige sesion, cuenta no suspendida, mando y comunidad viva; caducidad de 7, 30, 90 o 365 dias; tope de usos NULL o de 1 a 5000; entra_directo no NULL. Topes por comunidad con la llave comunidad:invitar:<comunidad>: invitaciones_vigentes vigentes (sin revocar, sin caducar y sin agotar) e invitaciones_24h creados en 24 h, revocados incluidos.';
+  'El mando (owner o moderador) crea un enlace de invitacion y recibe {invite_id, token, expira_at}. Exige sesion, cuenta no suspendida, mando y comunidad viva; caducidad de 7, 30, 90 o 365 dias; tope de usos NULL o de 1 a 5000; entra_directo no NULL, y en una comunidad publica se guarda false aunque se pida true (si despues pasa a privada, el enlace crea una solicitud); en una privada, tal cual. Topes por comunidad con la llave comunidad:invitar:<comunidad>: invitaciones_vigentes vigentes (sin revocar, sin caducar y sin agotar) e invitaciones_24h creados en 24 h, revocados incluidos.';
 
 revoke all on function public.crear_invitacion_comunidad(uuid, integer, integer, boolean) from public, anon, authenticated;
 grant execute on function public.crear_invitacion_comunidad(uuid, integer, integer, boolean) to authenticated;
