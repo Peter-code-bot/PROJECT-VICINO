@@ -62,7 +62,7 @@ const RUTA = "/api/chat/como";
 /** El mensaje de cada rechazo reportado: fijo, para que Sentry los agrupe. */
 const MENSAJE_RECHAZO = "Accion de otra cuenta rechazada";
 
-type NombreAccion = CuerpoDeLaRuta["accion"];
+type NombreAccion = CuerpoDeLaRuta["accion"] | "anteriores";
 
 /**
  * Un `warning` por accion rechazada: solo la accion y el estado del llavero o
@@ -220,7 +220,15 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
       }
     },
 
-    anteriores(chatId, cursor, limit) {
+    async anteriores(chatId, cursor, limit) {
+      // El cliente de la cuenta pide su token por su cuenta y, si el llavero no lo da, la causa se
+      // pierde dentro de mensajesAnteriores. Se le pregunta antes, como a las demas acciones, solo
+      // para reportar: el resultado para quien llama es el mismo de siempre.
+      try {
+        await tokenOAviso(() => token(userId), nombre, "anteriores");
+      } catch {
+        // Lo que no es del llavero lo vuelve a encontrar el cliente; lo del llavero ya se reporto.
+      }
       return mensajesAnteriores({ supabase, userId }, { chatId, cursor, limit });
     },
   };

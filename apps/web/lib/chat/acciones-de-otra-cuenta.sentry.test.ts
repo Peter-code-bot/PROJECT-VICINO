@@ -148,6 +148,47 @@ test("el servidor rechaza tambien el token renovado: 401, un reporte", async () 
   }
 });
 
+/** Un cliente de la cuenta con PostgREST falso: contesta `chat` a la lectura del chat y `mensajes` a la de mensajes. */
+function clienteConPostgrest(tokenDelCliente: () => Promise<string>, chat: unknown, mensajes: unknown) {
+  return createClient<Database>("https://sintetico.supabase.invalid", "anon-sintetica", {
+    accessToken: tokenDelCliente,
+    global: {
+      fetch: async (entrada) => {
+        const url = new URL(entrada instanceof Request ? entrada.url : String(entrada));
+        return Response.json(url.pathname.endsWith("/chats") ? chat : mensajes);
+      },
+    },
+  });
+}
+
+test("anteriores: un rechazo del llavero deja un warning con etiquetas solamente y el resultado no cambia", async () => {
+  for (const estado of ["vencida", "fuera", "sin_red", "activa", "en_cambio"] as const) {
+    const { construir, sentry } = await cargar();
+    const falla = async (): Promise<string> => {
+      throw new SesionDeCuentaNoDisponible(estado);
+    };
+    const supabase = clienteConPostgrest(falla, [], []);
+    const acciones = construir({ userId: B, nombre: "Tacos Lupe", supabase, token: falla });
+
+    const resultado = await acciones.anteriores(CHAT, "2026-12-01T00:00:00Z");
+
+    assert.equal(resultado.items.length, 0, estado);
+    assert.ok(resultado.error, `${estado}: el error le sigue llegando a quien llama`);
+    unaAdvertencia(sentry, { accion: "anteriores", estado }, estado);
+  }
+});
+
+test("anteriores: con token y respuesta valida no reporta nada", async () => {
+  const { construir, sentry } = await cargar();
+  const ok = async (): Promise<string> => TOKEN_1;
+  const chat = { comprador_id: B, vendedor_id: B, deleted_at_comprador: null, deleted_at_vendedor: null };
+  const supabase = clienteConPostgrest(ok, chat, []);
+  const acciones = construir({ userId: B, nombre: "Tacos Lupe", supabase, token: ok });
+  assert.deepEqual(await acciones.anteriores(CHAT, "2026-12-01T00:00:00Z"), { items: [], nextCursor: null });
+  assert.equal(sentry.captureMessage.llamadas.length, 0);
+  assert.equal(sentry.captureException.llamadas.length, 0);
+});
+
 test("lo que no se reporta: exito, 429, 422, red caida y senal abortada", async () => {
   const { construir, sentry } = await cargar();
   await armar(construir, [TOKEN_1], [json(200, { ok: true, datos: { id: "m1" } })]).enviar(CHAT, TEXTO, []);

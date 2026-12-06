@@ -399,7 +399,7 @@ test("anteriores lee con el cliente y el userId de la cuenta, sin pasar por la r
         ? Response.json({ ...participantes, deleted_at_comprador: null, deleted_at_vendedor: null })
         : Response.json(pagina),
     );
-    const llavero = llaveroFalso([]);
+    const llavero = llaveroFalso([TOKEN_1]);
     const red = redFalsa([]);
     const { anteriores } = accionesDeOtraCuenta({ userId: B, nombre: NOMBRE, token: llavero.token, supabase: cliente.supabase, fetch: red.fetchFalso });
 
@@ -407,7 +407,8 @@ test("anteriores lee con el cliente y el userId de la cuenta, sin pasar por la r
 
     assert.equal(cliente.peticiones[0]?.pathname, "/rest/v1/chats", cual);
     assert.deepEqual(red.peticiones, [], cual);
-    assert.deepEqual(llavero.llamadas, [], cual);
+    // Solo se le pregunta una vez, para poder reportar su rechazo; el token no viaja a la ruta.
+    assert.deepEqual(llavero.llamadas, [{ userId: B, rechazado: undefined }], cual);
   }
 
   // El limite llega a la consulta.
