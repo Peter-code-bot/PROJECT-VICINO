@@ -1,11 +1,12 @@
 "use client";
 
 /**
- * Los puertos REALES de lib/cuentas/cambio.ts: el cliente de Supabase de la
- * app, la boveda, la marca de cambio en curso y Sentry.
+ * Los puertos REALES de lib/cuentas: los de cambio.ts, el candado por cuenta
+ * y el llavero. Son el cliente de Supabase de la app, la boveda, la marca de
+ * cambio en curso, navigator.locks y Sentry.
  *
- * Separado de cambio.ts para que ese modulo se pueda probar con node:test sin
- * navegador ni red. Aqui no hay logica, solo cables.
+ * Separado de cambio.ts y llavero.ts para que esos modulos se puedan probar
+ * con node:test sin navegador ni red. Aqui no hay logica, solo cables.
  *
  * Las llamadas de auth del cliente principal van con tope (lib/auth/con-tope):
  * fetchConLimite no acota /auth/v1/* y un socket parado en un movil tarda
@@ -17,10 +18,11 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/client";
 import { conTope } from "@/lib/auth/con-tope";
 import { crearCandado, type Candado } from "./candado";
-import { buscarCuenta, guardarCuenta, quitarCuenta } from "./boveda";
-import { desmarcarCambioEnCurso, marcarCambioEnCurso } from "./cambio-en-curso";
+import { actualizarTokens, buscarCuenta, guardarCuenta, quitarCuenta } from "./boveda";
+import { desmarcarCambioEnCurso, hayCambioEnCursoEnAlgunaPestana, marcarCambioEnCurso } from "./cambio-en-curso";
 import type { PuertoCambio } from "./cambio";
-import { probarSesion } from "./sesion-aislada";
+import { crearLlavero, type Llavero } from "./llavero";
+import { probarSesion, refrescarSesion } from "./sesion-aislada";
 
 export function reportarCuentas(paso: string, error: unknown, nivel: "warning" | "error" = "error"): void {
   // Solo el paso y la clase del error: por aqui no pasa ningun token.
@@ -51,6 +53,34 @@ export const conCandadoDeCuenta: Candado = crearCandado({
     reportarCuentas("candado_sin_locks", new Error("navigator.locks no disponible"), "warning");
   },
 });
+
+let llavero: Llavero | null = null;
+
+/**
+ * El llavero de esta pestaña, con los puertos reales. Uno solo por pestaña:
+ * el vuelo unico y la espera de reintento viven en su memoria, y con dos cada
+ * uno haria cola en el candado y volveria a la red por su lado.
+ */
+export function llaveroDelTelefono(): Llavero {
+  llavero ??= crearLlavero({
+    ahora: () => Date.now(),
+    leer: buscarCuenta,
+    guardarTokens: actualizarTokens,
+    quitar: quitarCuenta,
+    async cuentaActiva() {
+      // Mismo criterio que sesionActual en hooks/use-logout.ts: un error de
+      // getSession llega con session null y no es "sin sesion", es "no se sabe".
+      const { data, error } = await conTope(createClient().auth.getSession());
+      if (error) throw error;
+      return data.session?.user.id ?? null;
+    },
+    cambioEnCurso: () => hayCambioEnCursoEnAlgunaPestana(),
+    refrescar: (tokens) => refrescarSesion(tokens),
+    candado: conCandadoDeCuenta,
+    reportar: reportarCuentas,
+  });
+  return llavero;
+}
 
 export function puertoCambioReal(): PuertoCambio {
   const supabase = createClient();
