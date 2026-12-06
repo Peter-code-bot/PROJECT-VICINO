@@ -49,7 +49,9 @@ export type ReglasDeRedaccion = Readonly<Record<string, Regla>>;
  * documento de identidad y nada de eso tiene que estar en Sentry.
  *
  * Va `as const` para que saneo-supabase.test.ts compruebe al compilar que cada
- * nombre existe en los tipos de la base: una errata dejaria pasar el dato.
+ * nombre existe en los tipos de la base: una errata dejaria pasar el dato. Esa
+ * prueba no avisa de lo que falta: una RPC nueva (o su version _vN) o un
+ * argumento nuevo con datos de persona necesita aqui su linea.
  */
 export const COLUMNAS_REDACTADAS = {
   // ai_analysis_raw guarda la nota completa del modelo, con el nombre leido de
@@ -91,6 +93,17 @@ export const COLUMNAS_REDACTADAS = {
   // El aviso del rechazo repite la nota del equipo.
   notify_user_as_staff: ["p_mensaje"],
   resolve_dispute_admin: ["p_nota"],
+
+  // Texto libre que la persona escribe para otros: suele traer telefono, WhatsApp
+  // o direccion y no sirve para diagnosticar. Quedan el nombre de la comunidad,
+  // que nombra a un grupo y dice cual fallo, y las rutas de las imagenes.
+  publicar_en_comunidad: ["p_texto"],
+  publicar_resena_local: ["p_comentario"],
+  create_purchase_request_v2: ["request_title", "request_description"],
+  fundar_comunidad_v2: ["p_descripcion"],
+  editar_descripcion_comunidad: ["p_descripcion"],
+  // El vendedor explica por que revierte un sello: puede nombrar al cliente.
+  loyalty_revertir_evento: ["p_motivo"],
 } as const satisfies ReglasDeRedaccion;
 
 /**

@@ -35,6 +35,8 @@ const DESCRIPCION = "Descripcion sintetica: estamos en Calle Inventada 000";
 const IP = "192.0.2.123";
 const NOTA_PRIVADA = "Nota sintetica: nos vemos en Calle Inventada 000";
 const NOTA_DEL_EQUIPO = "Nota sintetica del equipo sobre la persona";
+/** Lo que la gente escribe para otros, con un telefono y una calle inventados. */
+const TEXTO_LIBRE = "Texto sintetico: escribeme al 000 000 0000 o ven a Calle Inventada 000";
 
 type CasoRpc = { tachar: Readonly<Record<string, unknown>>; dejar: Readonly<Record<string, unknown>> };
 
@@ -115,6 +117,30 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     dejar: { p_user_id: ID_FILA, p_tipo: "trust_upgrade", p_titulo: "Verificación rechazada", p_data: { verification_id: ID_FILA } },
   },
   resolve_dispute_admin: { tachar: { p_nota: NOTA_DEL_EQUIPO }, dejar: { p_dispute_id: ID_FILA, p_decision: "resolved" } },
+  // Texto libre que la persona escribe para otros. Quedan el nombre de la
+  // comunidad (nombra a un grupo) y las rutas de las imagenes.
+  publicar_en_comunidad: {
+    tachar: { p_texto: TEXTO_LIBRE },
+    dejar: { p_community_id: ID_FILA, p_imagenes: ["comunidades/sintetica/imagen-0000.webp"] },
+  },
+  publicar_resena_local: { tachar: { p_comentario: TEXTO_LIBRE }, dejar: { p_reviewed_id: ID_FILA, p_rating: 5 } },
+  create_purchase_request_v2: {
+    tachar: { request_title: "Busco plomero sintetico, llamar al 000 000 0000", request_description: TEXTO_LIBRE },
+    dejar: {
+      operation_id: ID_FILA,
+      category_slugs: ["hogar"],
+      request_budget: 300,
+      request_image_url: "https://sintetico.supabase.invalid/storage/v1/object/public/solicitudes/imagen-0000.webp",
+      expiry_hours: 24,
+    },
+  },
+  fundar_comunidad_v2: {
+    tachar: { p_descripcion: TEXTO_LIBRE },
+    dejar: { p_nombre: "Comunidad Sintetica", p_categoria_id: ID_FILA, p_privada: true, p_creation_id: ID_FILA },
+  },
+  editar_descripcion_comunidad: { tachar: { p_descripcion: TEXTO_LIBRE }, dejar: { p_community_id: ID_FILA } },
+  // El vendedor explica por que revierte un sello: puede nombrar al cliente.
+  loyalty_revertir_evento: { tachar: { p_motivo: "Se equivoco Persona Sintetica" }, dejar: { p_event_id: ID_FILA } },
 };
 
 /** Los textos de un valor, a cualquier profundidad: lo que no puede aparecer en lo que se manda. */
