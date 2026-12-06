@@ -21,9 +21,10 @@
 --
 -- NADIE MAS LO NECESITA. Ningun codigo llama a list(), download() ni
 -- createSignedUrl() sobre estos buckets, y la Edge Function delete-account
--- los recorre con la clave de servicio, que salta RLS.
+-- trabaja con la clave de servicio, que salta RLS: esta policy no cambia lo
+-- que borra.
 --
--- Reversion: docs/rollback/20261206234500_review_media_y_avatars_sin_listado_rollback.sql
+-- Reversion: docs/rollback/20261206234923_review_media_y_avatars_sin_listado_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 

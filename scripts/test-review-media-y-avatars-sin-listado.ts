@@ -1,6 +1,6 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
-// Comprueba 20261206234500_review_media_y_avatars_sin_listado: los buckets
+// Comprueba 20261206234923_review_media_y_avatars_sin_listado: los buckets
 // review-media y avatars dejan de listarse sin sesion. "Public read review
 // media" era FOR SELECT sin TO y "avatar_read" FOR SELECT TO public, o sea
 // tambien para anon: con la clave publica se listaba cada bucket entero, una
@@ -23,8 +23,8 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const ARCHIVO = "supabase/migrations/20261206234500_review_media_y_avatars_sin_listado.sql";
-const REVERSION = "docs/rollback/20261206234500_review_media_y_avatars_sin_listado_rollback.sql";
+const ARCHIVO = "supabase/migrations/20261206234923_review_media_y_avatars_sin_listado.sql";
+const REVERSION = "docs/rollback/20261206234923_review_media_y_avatars_sin_listado_rollback.sql";
 const ana = "00000000-0000-4000-8000-0000000000a1";
 const beto = "00000000-0000-4000-8000-0000000000b2";
 const ventaAna = "00000000-0000-4000-8000-0000000000c3";
