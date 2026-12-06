@@ -12,18 +12,23 @@
  * navegador, visibilitychange lo apaga y lo enciende. Al volver a estar
  * visible, alVolver recrea los canales con un token nuevo y relee.
  *
+ * Cuando cambian las dormidas solo se abren y cierran las cuentas que cambian
+ * (lib/chat/diferencia-de-cuentas.ts), y solo se suelta el cliente de la que
+ * sale: el de una cuenta que sigue dormida tambien lo usa su chat abierto.
+ *
  * Con el interruptor apagado no crea clientes ni canales: mapas vacios.
  *
  * El contexto vive aqui y no en chat-unread-provider.tsx a proposito: la hoja
  * «Cuentas» lo lee, y ese archivo arrastra las acciones de servidor del chat.
  */
-import { createContext, useContext, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Capacitor } from "@capacitor/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
+import { diferenciaDeCuentas } from "@/lib/chat/diferencia-de-cuentas";
 import { contarNoLeidos } from "@/lib/chat/nucleos/no-leidos";
 import { abrirVivoDeCuenta, cuentasParaVivo } from "@/lib/chat/vivo-de-cuenta";
-import { clienteDeCuenta, reportarCuentas, soltarClientesExcepto } from "@/lib/cuentas/puertos";
+import { clienteDeCuenta, reportarCuentas, soltarClienteDeCuenta } from "@/lib/cuentas/puertos";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { canalesGestionados } from "@/lib/realtime/canales-gestionados";
 import { iniciarPausaNativa } from "@/lib/realtime/pausa-en-segundo-plano";
@@ -61,15 +66,31 @@ export function useNoLeidosCuentas(activa: string): NoLeidosCuentas {
     setEstado((previo) => soloDe(previo, clave));
   }
 
+  // Como cerrar el vivo de cada dormida abierta. Es el mismo Map toda la vida
+  // del hook: el efecto de desmontaje lo captura y al final ve los de ahora.
+  const abiertas = useRef(new Map<string, () => void>());
+
   useEffect(() => {
-    if (!activo) return;
-    const ids = clave === "" ? [] : clave.split(",");
-    soltarClientesExcepto(new Set(ids));
-    const cierres = ids.map((userId) => conectarCuenta(userId, setEstado));
-    return () => {
-      for (const cerrar of cierres) cerrar();
-    };
+    const vivos = abiertas.current;
+    const ids = activo && clave !== "" ? clave.split(",") : [];
+    const { entran, salen } = diferenciaDeCuentas(vivos.keys(), ids);
+    for (const userId of salen) {
+      vivos.get(userId)?.();
+      vivos.delete(userId);
+      soltarClienteDeCuenta(userId);
+    }
+    for (const userId of entran) vivos.set(userId, conectarCuenta(userId, setEstado));
   }, [activo, clave]);
+
+  // Al desmontar se cierran todos. Los clientes no se sueltan: sin canales no
+  // tienen socket, y si la cuenta sigue dormida al volver se reusan.
+  useEffect(() => {
+    const vivos = abiertas.current;
+    return () => {
+      for (const cerrar of vivos.values()) cerrar();
+      vivos.clear();
+    };
+  }, []);
 
   // Y se filtra al leer: un conteo que llega justo antes de cerrar el vivo de
   // la cuenta que acaba de entrar no se suma dos veces al globo.
