@@ -1,0 +1,423 @@
+# Design — Pago al recibir
+
+> Change `2026-12-06-pago-al-recibir`. Fuentes: arquitectura y revision de seguridad
+> adversarial del 6-dic-2026 (agentes con Fable 5.2, notas privadas de la sesion), mas el
+> codigo de `master` `df021126`. Los hallazgos de esa revision se citan como C1..C7
+> (criticos) e I1..I12 (importantes). No es asesoria legal ni fiscal.
+
+## 1. Decision y alternativas
+
+| | A. Apartar en la tarjeta y cobrar al entregar (**elegida**) | B. Cobrar al pagar y bloquear el saldo del vendedor | C. Reparto de comision sin retener |
+|---|---|---|---|
+| Donde esta el dinero mientras se cumple | Apartado en la tarjeta del comprador; nadie lo cobro | Saldo del vendedor en el proveedor, bloqueado hasta 90 dias | Cuenta del vendedor, disponible cuando el quiera |
+| Retiene hasta que ambos cumplen | Si, hasta 4 dias | Si, semanas | No |
+| Si la venta se cae | Se anula, cuesta cero | Reembolso; el vendedor pierde la tarifa | Igual que B, si aun hay saldo |
+| Reglas CNBV-Banxico 2027 | Compatible: no hay nada cobrado que liquidar | En riesgo: retener toda venta tendria que caber en "controversias" | Compatible |
+| Lo que pierde | Servicios agendados a mas de 4 dias; tras cobrar, la proteccion es mediacion | Riesgo regulatorio; exige RFC (fuera casi todos) | La promesa central |
+
+B pierde porque apuesta el producto a una interpretacion no confirmada de una regla que
+entra en vigor en 10 meses. C pierde porque no protege a nadie. A tiene un limite honesto:
+la proteccion fuerte es **antes** de cobrar; despues, VICINO media y ordena reembolsos
+contra el saldo del vendedor, y si este ya retiro queda el contracargo del banco. Por eso
+el nombre es **"Pago al recibir"** y el texto dice "Tu banco aparta el monto; se cobra
+cuando das tu codigo" (I6), nunca "garantia", "escrow" ni "deposito en garantia".
+
+## 2. Donde corre cada pieza
+
+El codigo que mueve dinero vive en Supabase Edge Functions, como `delete-account`, por minimo
+privilegio: las llaves de Stripe y las llamadas al proveedor solo existen ahi. No es porque
+Vercel no tenga la llave de servicio: `master` aun llama `createAdminClient()` en
+`apps/web/app/admin/users/actions.ts`, `apps/web/app/(auth)/actions.ts` y
+`apps/web/app/api/cron/*`, y el change `2026-07-09-eradicate-vercel-service-role-key` sigue
+abierto. `/admin/pagos` usa ese cliente solo para las RPC de admin, como el panel de roles (seccion 6).
+
+```
+Next.js (Vercel)                 Supabase Edge Functions (Deno)          Proveedor (Stripe)
+pantallas + Stripe.js  ──JWT──▶  pagos-alta-vendedor  ──service role──▶  cuentas, enlaces de alta
+                       ──JWT──▶  pagos-reserva        ──▶ RPC + API ──▶  PaymentIntent manual
+                       ──JWT──▶  pagos-entrega        ──▶ RPC + API ──▶  capture
+                       ──JWT──▶  pagos-cancelar       ──▶ RPC + API ──▶  cancel
+Stripe (Connect) ─firma HMAC──▶  pagos-webhook        ──▶ buzon + RPC
+pg_cron + pg_net ─secreto─────▶  pagos-trabajador     ──▶ reintentos, vencimientos, purga
+```
+
+- El navegador llama a las funciones con `supabase.functions.invoke` (lleva la sesion). Las
+  funciones con usuario usan `verify_jwt = true` y, dentro, un cliente con el JWT del
+  usuario para los RPC de cliente (asi `auth.uid()` es quien llama) y un cliente de servicio
+  solo para los RPC de servicio.
+- `pagos-webhook` y `pagos-trabajador` llevan `verify_jwt = false` en `supabase/config.toml`
+  (mismo patron y comentario que `expire-confirmations`): el webhook se autentica con la
+  firma de Stripe y el trabajador con su propio secreto (`PAGOS_TRABAJADOR_SECRET`, distinto
+  de `CRON_SECRET`, I9), guardado en Vault para pg_net. La URL del trabajador tambien sale de
+  Vault (`pagos_trabajador_url`): los cron de hoy llevan escrita la URL de produccion
+  (20260826061500:55) (decidido por recomendacion).
+- Interruptor (decidido por recomendacion): si `PAGOS_HABILITADO !== 'true'`, contestan 503
+  `pagos_apagados` sin tocar nada `pagos-alta-vendedor` y las acciones `crear` y `pagar` de
+  `pagos-reserva`. Entregar, cancelar, sincronizar, el webhook y el trabajador siguen, para que
+  las ordenes vivas terminen. Las pantallas esconden solo las entradas (alta, boton y
+  `/pagar`) con `NEXT_PUBLIC_PAGOS_HABILITADO` y, ademas, con la lista del piloto en la base.
+
+## 3. Flujo de punta a punta (piloto: entrega en persona)
+
+1. **Piloto.** Un admin habilita al vendedor: `pagos_habilitar_vendedor_piloto(user, true)`.
+2. **Alta del vendedor.** "Activar Pago al recibir" → `pagos-alta-vendedor`. Si el vendedor
+   no tiene cuenta, la funcion la **crea la plataforma** en Stripe (sin `code` que
+   inyectar, C4), la guarda con `pagos_registrar_cuenta` y devuelve un Account Link alojado
+   por Stripe (KYC y RFC en paginas de Stripe). Al volver, la pantalla pide `accion:
+   'estado'` y la funcion lee la cuenta en Stripe; nunca toma el id de la URL. `account.updated`
+   tambien actualiza el estado.
+3. **Venta acordada.** Como hoy: solicitud de compra en el chat y el vendedor acepta; la
+   venta queda en `pending_confirmation`. Es elegible solo si el vendedor ya confirmo y el
+   comprador aun no (`seller_confirmed AND NOT buyer_confirmed`): una venta que inicio el
+   comprador nace confirmada por el y no es elegible. El chat pregunta
+   `pagos_puede_ofrecer(venta)`, que solo devuelve un booleano, para mostrar el boton
+   (decidido por recomendacion).
+4. **Pagar al recibir.** En lugar de "Confirmar venta", el comprador elige "Pagar al
+   recibir" → `pagos-reserva` → RPC `crear_orden_protegida(venta)` con su JWT: valida
+   elegibilidad y topes, cambia la venta a `modo_cobro = 'protegido'` y crea la orden en
+   `pendiente_pago`. Despues la funcion crea **un solo** PaymentIntent por orden (C5) y
+   devuelve `client_secret`, llave publicable y cuenta conectada. La pantalla `/pagar/[orden]`
+   monta el Payment Element (3D Secure dentro de la misma pagina).
+5. **Apartado.** Stripe autoriza (`requires_capture`). El webhook o la propia pantalla
+   (`accion: 'sincronizar'`) hacen que la funcion **vuelva a leer** el PaymentIntent en Stripe
+   y aplique `reserva.autorizada` solo si el monto coincide y 3D Secure salio bien (I1); si
+   no, la orden pasa a `cancelada` en el acto, se anula la autorizacion y cuenta un intento
+   fallido del comprador (decidido por recomendacion). La orden pasa a `autorizada`; ambos
+   ven en el chat el aviso `pago_apartado` (decidido por recomendacion: `message_type` nuevo
+   que solo escribe el RPC, con autor el comprador; `pago_cobrado` al cobrar, con autor el
+   vendedor; uno por venta y tipo).
+6. **Encuentro.** El comprador toca "Ya estoy con el vendedor" → `revelar_codigo_entrega`:
+   genera un codigo nuevo de 6 digitos, valido 60 minutos, y lo muestra con el aviso
+   "Nunca lo envies por mensaje. Quien te lo pida por chat te quiere estafar" (C2).
+7. **Cobro.** El vendedor teclea el codigo → `pagos-entrega` → `validar_codigo_entrega` (JWT
+   del vendedor) pasa la orden a `captura_pendiente` y crea la operacion `capturar`; en la
+   **misma peticion** la funcion captura en Stripe con la clave de idempotencia de esa
+   operacion (C3) y registra el resultado. La pantalla del vendedor dice "No entregues
+   hasta ver Cobrado" y solo muestra "Cobrado" con la respuesta del proveedor.
+8. **Venta completa.** `cobrada` marca `buyer_confirmed` por sistema; el disparador de
+   siempre completa la venta, da puntos y abre resenas.
+9. **Sin entrega.** A las 72 h de autorizada sin codigo verificado, `vencer_ordenes` la
+   cancela y el trabajador anula la autorizacion. Nadie paga nada.
+
+## 4. Maquina de estados
+
+`ordenes_pago.estado` es `text` con `CHECK` (no enum: la Fase 2 agrega estados de envio).
+
+| Estado | Entra cuando | Sale a |
+|---|---|---|
+| `pendiente_pago` | `crear_orden_protegida` | `autorizada`, `expirada`, `cancelada` |
+| `autorizada` | `reserva.autorizada` aplicada (monto y 3DS correctos) | `captura_pendiente`, `cancelada`, `en_disputa` |
+| `captura_pendiente` | codigo valido | `cobrada`, `captura_fallida` |
+| `captura_fallida` | el proveedor rechaza la captura de forma definitiva | `captura_pendiente` (reintento admin), `cancelada` (admin), `en_disputa` (reclamo del comprador; decidido por recomendacion) |
+| `cobrada` | el proveedor confirma la captura | `en_disputa`, `reembolsada` |
+| `en_disputa` | reclamo, contracargo o evento fuera de banda | `cobrada`, `captura_pendiente`, `cancelada`, `reembolsada` |
+| `cancelada`, `expirada`, `reembolsada` | terminales | — |
+
+Plazos (columnas de la orden, calculadas en SQL):
+
+- `pagar_antes_de`: creacion + 12 h (`general`) o + 30 min (`comida`). Vence → `expirada`.
+- `entregar_antes_de`: autorizacion + 72 h. Vence sin codigo verificado → `cancelada`.
+- `vence_autorizacion_at`: `least(autorizacion + 96 h, capture_before - 6 h)`.
+- `reclamo_hasta`: cobro + 2 h (`comida`) o + 24 h (`general`). Ya no existe "comida sin
+  reclamo" (I6).
+- `captura_pendiente` con mas de 10 minutos: alerta; el trabajador consulta y reintenta.
+  `vencer_ordenes` **nunca** anula una orden con codigo verificado: la escala (C3).
+
+Efecto en la venta, solo si sigue `pending_confirmation`: `cobrada` -> `completed`;
+`cancelada` -> `cancelled`; `expirada` -> `expired`. Un reembolso o un contracargo perdido
+despues de `cobrada` no cambia la venta: sigue `completed` con puntos, contadores y resenas,
+y la orden registra `reembolsada` o el monto parcial; revertir la reputacion queda para la
+Fase 2 (c1, decidido por recomendacion). Toda transicion: RPC `SECURITY DEFINER`, `SELECT ... FOR UPDATE`
+sobre la orden, comparacion del estado esperado y una fila en `ordenes_historial`. Orden de
+bloqueo: venta → orden (igual que el resto del repo: chat → venta → producto → orden).
+
+## 5. Modelo de datos
+
+Montos siempre en **centavos enteros** (`int`). `precio_acordado` (MXN) se convierte una
+vez, en `crear_orden_protegida`.
+
+| Tabla | Que guarda | Quien la ve |
+|---|---|---|
+| `pagos_cuentas_vendedor` | `user_id` (unico, FK con `ON DELETE SET NULL`), `proveedor`, `cuenta_externa_id` (nula hasta el alta y unica cuando existe, para habilitar el piloto antes de la cuenta; decidido por recomendacion), `estado` (`pendiente`, `activa`, `restringida`, `suspendida`, `desconectada`), `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, fechas | El vendedor su fila (sin escribir); admin todas |
+| `ordenes_pago` | venta (unica, nula, FK con `ON DELETE SET NULL`), comprador, vendedor y chat (copias sin FK, para RLS y para que la orden sobreviva a una baja), proveedor, cuenta y pago externos, estado, `clase_plazo`, `tipo_entrega` (`pickup`: el repo no tiene `persona`; decidido por recomendacion), montos (`monto_producto`, `monto_envio`=0, `comision_vicino`=0, `monto_autorizado`, `monto_capturado`, `monto_reembolsado`), plazos, `intentos_pago_fallidos`, `terminos_version` | Comprador, vendedor y admin, **sin** las columnas del proveedor (GRANT por columna) |
+| `ordenes_codigo_entrega` | HMAC del codigo vigente, `vence_at`, intentos, `bloqueado_hasta`, `congelado`, revelaciones, `verificado_at` | Nadie del cliente |
+| `ordenes_historial` | bitacora solo de insercion: `de`, `a`, `evento`, actor (sin FK), `datos` (sin texto del usuario) | Partes y admin (sin `datos` ni actor) |
+| `pagos_operaciones` | lo que VICINO pide al proveedor: `id` (= clave de idempotencia), `tipo`, `monto`, `estado` (`pendiente`, `ok`, `fallo`), intentos, siguiente intento, respuesta minima | Nadie del cliente |
+| `pagos_eventos` | buzon de webhooks: proveedor, id externo (unico), tipo, cuenta, objeto, `livemode`, procesado, intentos, error | Nadie del cliente |
+| `ordenes_reclamos` | reclamos de la orden: motivo, descripcion, rutas de evidencia (bucket privado), marca `codigo_en_chat`, respuesta, plazos, resultado, monto de reembolso, admin y nota | Partes (sin la marca, el admin ni la nota) y admin; escritura por RPC |
+| `pagos_contracargos` | contracargos del proveedor: id externo (unico), monto, motivo, estado, fecha limite | Admin |
+| `pagos_categorias` | `slug`, `permitida`, `clase_plazo`; semilla con los slugs de producto, `comida` para `comida`, `postres` y `alimentos-mayoreo`, `vehiculos` no permitida; Pedro la edita en el SQL Editor (decidido por recomendacion) | Nadie del cliente |
+| `pagos_alertas` | alertas para `/admin/pagos` (tipo, orden o cuenta, detalle sin datos personales, atendida); sin duplicados abiertos (decidido por recomendacion) | Admin |
+| `pagos_latido` | una fila con el ultimo latido del trabajador | Nadie del cliente |
+| `sale_confirmations.modo_cobro` | `directo` (default) o `protegido`; inmutable una vez `protegido` | Partes, con `GRANT SELECT (modo_cobro)` (el SELECT de la venta va por columna, 20260925010000:275); sin UPDATE de cliente |
+
+Restricciones (C5): `monto_capturado <= monto_autorizado`; `monto_reembolsado <=
+coalesce(monto_capturado, 0)`; indice unico parcial "una captura `ok` por orden"; indice unico
+parcial "una operacion `pendiente` por tipo y orden"; `unique (proveedor, pago_externo_id)`.
+
+RLS activo en todas. Sin INSERT/UPDATE/DELETE para `authenticated` ni `anon` (`REVOKE ALL`;
+todo por RPC). `ordenes_historial` con disparador que impide UPDATE y DELETE. `ordenes_pago`
+**fuera** de la publicacion de Realtime. Si alguna columna nueva de `products_services`
+hiciera falta, lleva su `GRANT` por columna en la misma migracion (regla de `CLAUDE.md`).
+
+Retencion (c2, decidido por recomendacion): la orden, su bitacora, sus reclamos y sus
+contracargos se conservan 5 anios, como `audit_log`; tras una baja quedan anonimos (copias de
+usuario y chat en NULL, textos de reclamos borrados). La purga a los 5 anios no entra aqui.
+
+### Cambios minimos a lo existente (decidido por recomendacion)
+
+| Pieza | Cambio |
+|---|---|
+| `confirmar_venta` (20260925010000:164) y guard del UPDATE de cliente (:224-256) | **No se reescriben.** Un disparador nuevo, `pagos_guardia_venta_protegida`, rechaza confirmar o completar una venta `protegido` (`usa_codigo_entrega`), cancelarla o vencerla con orden viva (`usa_cancelar_orden`, I10) y cambiar `modo_cobro` salvo de `directo` a `protegido` (`modo_cobro_inmutable`), excepto dentro del camino de pagos (bandera de transaccion `vicino.pagos_sistema`). Asi cubre tambien `confirm_sale` y `cancel_sale`, que existen en la base fuera del repo (las retira el PR 138). El cliente no tiene UPDATE sobre `modo_cobro`. |
+| `expire_stale_confirmations` (20260320000007:96) | Excluye `protegido`: la orden tiene sus propios plazos. |
+| `delete_user_data` (20260912230000:2064) | Rechaza la baja con una orden viva o terminada hace menos de 120 dias (C6, `cuenta_con_ordenes`); pasado ese plazo la baja sigue y la orden queda anonima (c2). Las ventas no se conservan. |
+| `sale_confirmations` | `BEFORE DELETE` que rechaza borrar una venta con orden viva (`venta_con_orden_viva`): borrar un producto borra sus ventas en cascada (20260505000001:86-88). |
+| `messages` | `message_type` `pago_apartado` y `pago_cobrado`, solo por RPC, con indice unico por venta y tipo; y el filtro del codigo (seccion 9). |
+
+`expire_stale_confirmations` y `delete_user_data` se reescriben a partir de su **ultima**
+version en `supabase/migrations/` (PASO 0, leccion 3).
+
+## 6. RPC
+
+Todas `SECURITY DEFINER`, `SET search_path = ''` (nombres calificados), `REVOKE ALL FROM
+PUBLIC, anon`. Errores con `SQLSTATE` propios (`PT4xx`) y `HINT` en snake_case que la
+pantalla traduce; nunca el texto de Postgres al usuario.
+
+**Cliente (`authenticated`):**
+
+- `crear_orden_protegida(p_sale_id)` — solo el comprador; venta `pending_confirmation` con
+  `seller_confirmed` y sin `buyer_confirmed`, vendedor del piloto con cuenta `activa` y
+  `puede_cobrar`, entrega en persona (`tipo_entrega` NULL o `pickup`), producto de una
+  categoria permitida en `pagos_categorias`, monto entre $10 y el tope; topes con
+  `pg_advisory_xact_lock` por vendedor y por comprador (I5), sobre 7 dias moviles y ordenes que
+  no esten `cancelada` ni `expirada`; los fallos de autorizacion del comprador se cuentan
+  aparte, en 24 h moviles (decidido por recomendacion). Idempotente: si la orden ya existe, la
+  devuelve.
+- `pagos_puede_ofrecer(p_sale_id)` - booleano para el chat: la venta pasaria los chequeos de
+  `crear_orden_protegida` salvo los topes (decidido por recomendacion).
+- `revelar_codigo_entrega(p_orden_id)` — solo el comprador, orden `autorizada`; maximo 10
+  revelaciones; genera, guarda el HMAC y devuelve `(codigo, vence_at)`. Una revelacion nueva
+  reemplaza el codigo, quita `congelado`, reinicia los intentos de ese codigo y deja
+  `bloqueado_hasta` como estaba (decidido por recomendacion: asi lo pide la spec). Cada
+  revelacion va a la bitacora (I2).
+- `validar_codigo_entrega(p_orden_id, p_codigo)` — solo el vendedor de la orden, con la
+  misma cuenta que la orden (C4) y sin suspension. 5 fallos bloquean 15 minutos; 10 fallos
+  congelan el codigo hasta otra revelacion; 20 fallos en 30 dias suspenden el cobro del
+  vendedor. Exito: `verificado_at`, orden a `captura_pendiente`, operacion `capturar`;
+  devuelve solo el id de la operacion. Un codigo incorrecto devuelve `{ok: false, ...}` en vez
+  de lanzar, para que el rollback no deshaga el contador de intentos.
+- `cancelar_orden(p_orden_id, p_motivo)` — comprador o vendedor mientras no haya codigo
+  verificado; crea la operacion `anular` si ya hay pago externo.
+- `abrir_reclamo_orden(p_orden_id, p_motivo, p_descripcion, p_evidencia)` — solo el
+  comprador; en `autorizada`, `captura_fallida` o `cobrada` (hasta `reclamo_hasta`), nunca en
+  `pendiente_pago` ni `captura_pendiente`; un reclamo abierto por orden; evidencia solo rutas
+  del bucket privado (C7.4). La orden pasa a `en_disputa`, lo que congela el cobro si aun no
+  se cobro (decidido por recomendacion).
+- `responder_reclamo_orden(p_reclamo_id, p_respuesta)` — solo el vendedor, dentro de plazo.
+
+**Admin** (rol de admin del repo, nunca parte de la venta, nota obligatoria, `audit_log`):
+`pagos_habilitar_vendedor_piloto`, `resolver_reclamo_orden` (anular, capturar con codigo
+verificado, reembolso total o parcial, sin efecto), `pagos_desvincular_cuenta` (C4: volver a
+vincular exige admin), `pagos_resolver_captura_fallida` y `pagos_atender_alerta`. Decidido por
+recomendacion: solo `service_role` las ejecuta, con `p_actor_id` explicito; las llaman Server
+Actions de `/admin/pagos` que piden la clave del panel (patron de 20261118120000 y
+20261118130000). Admin es una fila en `user_roles` con `role = 'admin'`, porque `has_role`
+falla por el canal de servicio. Todo efecto de dinero es una operacion que ejecuta el
+trabajador.
+
+**Servicio (`service_role`):** `pagos_registrar_cuenta`, `pagos_actualizar_cuenta`,
+`pagos_iniciar_reserva` (antes `pagos_iniciar_operacion`), `pagos_registrar_reserva`,
+`aplicar_evento_pago`, `registrar_resultado_operacion`, `pagos_tomar_operaciones` (`FOR UPDATE
+SKIP LOCKED`) y `vencer_ordenes`, mas las de lectura, buzon, latido y purga. La lista completa,
+con firmas y hints, esta en el contrato de `tasks.md`.
+
+`aplicar_evento_pago` es el unico camino de los hechos del proveedor a la orden. Recibe un
+evento **normalizado** (`reserva.autorizada`, `reserva.fallida`, `pago.capturado`,
+`pago.anulado`, `reembolso.creado`, `contracargo.abierto`, `contracargo.cerrado`,
+`cuenta.actualizada`) y la orden se busca por `pago_externo_id` **y** cuenta. Un capturado,
+anulado o reembolso que no nace de una operacion de VICINO es **fuera de banda** (C1.3):
+orden a `en_disputa`, vendedor `suspendida`, alerta y, si no habia codigo verificado,
+operacion de reembolso total. El estado del pago releido manda sobre el tipo del evento. Una
+anulacion por vencimiento de la autorizacion (`cancellation_reason = 'automatic'`) no es fuera
+de banda: la orden pasa a `cancelada` sin suspender a nadie, con alerta si habia codigo
+verificado (decidido por recomendacion).
+
+## 7. Proveedor
+
+```ts
+interface ProveedorPagos {
+  id: 'stripe' | 'falso';
+  crearCuentaVendedor(i: { userId: string; email?: string }): Promise<{ cuentaId: string }>;
+  enlaceAlta(i: { cuentaId: string; volverA: string; reintentarEn: string }): Promise<{ url: string }>;
+  estadoCuenta(cuentaId: string): Promise<{ estado: EstadoCuenta; puedeCobrar: boolean }>;
+  crearReserva(i: { ordenId: string; cuentaId: string; monto: number; clave: string }): Promise<{ pagoId: string; clientSecret: string }>;
+  capturar(i: { pagoId: string; cuentaId: string; monto: number; clave: string }): Promise<ResultadoOperacion>;
+  anular(i: { pagoId: string; cuentaId: string; clave: string }): Promise<ResultadoOperacion>;
+  reembolsar(i: { pagoId: string; cuentaId: string; monto: number; clave: string }): Promise<ResultadoOperacion>;
+  consultarPago(i: { pagoId: string; cuentaId: string }): Promise<PagoNormalizado>;
+  consultarContracargo(i: { contracargoId: string; cuentaId: string }): Promise<ContracargoNormalizado>;
+  verificarWebhook(cuerpo: string, cabeceras: Headers): Promise<EventoProveedor>; // lanza si la firma falla
+}
+```
+
+`consultarContracargo` relee el contracargo antes de aplicarlo, como `consultarPago` con el
+pago. Las firmas exactas de cada metodo estan en el contrato de `tasks.md` (por ejemplo,
+`crearReserva` lleva la comision y `verificarWebhook` recibe la cabecera `Stripe-Signature`).
+
+`ResultadoOperacion` distingue `ok`, `rechazo` (definitivo) y `desconocido` (red, 5xx,
+tiempo agotado): con `desconocido` la operacion queda `pendiente` y el trabajador **consulta
+antes de reintentar** (C5.3). La clave de idempotencia es el `id` de la fila de
+`pagos_operaciones`, estable entre reintentos (C5.2). Las claves de Stripe caducan a las
+24 h: una operacion con mas de 20 h solo se reintenta despues de `consultarPago`.
+
+**Adaptador Stripe** (`npm:stripe` con version fijada; Deno con
+`Stripe.createSubtleCryptoProvider()` y `constructEventAsync`):
+
+- Cuenta: `accounts.create` con `controller` = panel Express, `fees.payer = 'account'`,
+  `losses.payments = 'stripe'`, `requirement_collection = 'stripe'`, capacidades
+  `card_payments` y `transfers`, pais `MX`. Es la combinacion de C1; Stripe la anuncio para
+  cuentas Express el 18-nov-2026 y sus paginas se contradicen: **se confirma en sandbox y por
+  escrito antes del piloto** (seccion 11). Queda en una constante unica.
+- Reserva: `paymentIntents.create` en la cuenta conectada (`stripeAccount`), `currency:
+  'mxn'`, `capture_method: 'manual'`, `payment_method_types: ['card']`,
+  `payment_method_options.card.request_three_d_secure: 'any'`, `metadata.orden_id` (solo
+  informativo: nunca se asocia por metadata, I4).
+- Captura, anulacion y reembolso con `idempotencyKey` = id de la operacion.
+- `consultarPago` expande `latest_charge` para leer `amount_capturable`, `capture_before` y
+  `payment_method_details.card.three_d_secure.result`. Se acepta `authenticated` o
+  `attempt_acknowledged`; cualquier otro resultado anula (I1).
+- Webhook de **Connect** (eventos de cuentas conectadas): se valida `event.account` contra la
+  cuenta de la orden y `livemode` contra `PAGOS_MODO` (I4).
+- Llave **restringida** de Stripe, nunca la secreta completa (I11).
+
+**Proveedor falso** (`falso`): mismo contrato, en memoria, con fallos programables
+(rechazo, desconocido, retraso, evento repetido o fuera de orden). Lo usan las pruebas.
+
+## 8. Webhooks, trabajador y conciliacion
+
+- `pagos-webhook`: cuerpo crudo → firma → inserta en `pagos_eventos` con `ON CONFLICT DO
+  NOTHING` y **solo** campos minimos (id, tipo, cuenta, id del objeto, `livemode`), nunca el
+  objeto con correo, nombre o tarjeta (I4) → responde 200 → procesa con
+  `EdgeRuntime.waitUntil`: vuelve a leer el objeto en Stripe, normaliza y llama a
+  `aplicar_evento_pago`. Si la orden aun no existe, el evento queda sin procesar para el
+  trabajador (no se descarta).
+- `pagos-trabajador` (cada minuto): eventos pendientes con espera creciente, operaciones
+  `pendiente` (consulta antes de reintentar), `vencer_ordenes()`, purga de eventos de mas de
+  90 dias y latido en una fila (`pagos_latido`). Un job de pg_cron aparte revisa el latido
+  cada 5 minutos y abre una alerta si falta (decidido por recomendacion).
+- Alertas (decidido por recomendacion): filas en `pagos_alertas`, visibles en `/admin/pagos`,
+  y un evento de Sentry desde las funciones con `npm:@sentry/deno` y el secreto `SENTRY_DSN`,
+  solo con el tipo de alerta e ids internos.
+- Conciliacion diaria (puede ir en un segundo PR): por cada cuenta del piloto, pagos del dia
+  anterior contra `ordenes_pago` y `pagos_operaciones`; diferencias a Sentry.
+
+## 9. Codigo de entrega (C2, I2, I3)
+
+- No existe hasta que el comprador toca "Ya estoy con el vendedor". Cada revelacion genera
+  uno nuevo (el anterior deja de servir) y dura 60 minutos.
+- Se guarda como HMAC-SHA256 con una llave que crea la propia migracion en Vault
+  (`pagos_codigo_llave`, 32 bytes aleatorios: nadie la ve ni la teclea).
+- Nunca viaja por push, correo, Realtime ni Sentry.
+- **Filtro del chat:** un disparador `BEFORE INSERT` en `messages` toma los digitos del texto
+  y, si alguna ventana de 6 digitos coincide con el codigo vigente de una orden entre esas
+  dos personas, reemplaza el texto por "Codigo oculto: nunca compartas tu codigo de Pago al
+  recibir", congela el codigo y anota `codigo_en_chat` en la bitacora. Reemplazar en vez de
+  rechazar deja la evidencia (con `RAISE` la anotacion se perderia con el rollback). Si el
+  codigo paso por el chat, el reclamo lleva la marca `codigo_en_chat` como evidencia para el
+  admin; no lo gana solo (c3, decidido por recomendacion). El disparador se llama
+  `zz_pagos_codigo_en_chat` para correr despues de los `BEFORE INSERT` de hoy; el push de
+  produccion es `AFTER INSERT` y manda la fila completa, asi que ya ve el texto tapado. Si el
+  filtro falla, deja pasar el mensaje con un WARNING para no romper el chat.
+- "Sesion reciente" (I3) no existe en el repo y no se promete. Queda como mejora: OTP o
+  biometria nativa antes de revelar.
+
+## 10. Seguridad, privacidad y pantallas
+
+- **Pantalla de pago** `/pagar/[orden]`: Stripe Payment Element de la cuenta conectada
+  (`loadStripe(pk, { stripeAccount })`), sin Sentry Replay ni scripts de terceros,
+  `frame-ancestors 'none'`. Decidido por recomendacion: Replay no se carga en `/pagar` y se
+  detiene al montar la pagina; `Content-Security-Policy: frame-ancestors 'none'` se aplica de
+  verdad solo en `/pagar/:path*`, y los dominios de Stripe entran en la CSP de reporte. La CSP
+  estricta con nonce (I8) es una tarea aparte: hoy la CSP del sitio esta en modo reporte. La tarjeta solo toca los marcos de Stripe (SAQ A). Apple y
+  Google piden no usar su compra integrada para bienes fisicos: Stripe es lo correcto.
+- **Capacitor:** el Payment Element y su 3D Secure viven en marcos dentro de la pagina, asi
+  que no hace falta ampliar `allowNavigation`. Hay que probarlo en Android e iOS antes del
+  piloto (falta un dispositivo). El alta del vendedor, en paginas de Stripe, se abre con
+  `@capacitor/browser` y, al cerrarse el navegador, la pantalla pide `accion: 'estado'`
+  (decidido por recomendacion).
+- **Baja de cuenta (C6):** ver la tabla de cambios minimos. Con la baja bloqueada,
+  `delete-account` responde 409 `cuenta_con_ordenes` con un mensaje claro (hoy responderia 500
+  con el texto de Postgres) y `/api/account/delete` no lo manda a Sentry.
+- **Datos personales nuevos:** ninguno en el piloto mas alla del id de la cuenta del
+  proveedor. El aviso de privacidad debe decir que KYC y tarjeta los trata el proveedor.
+- **Sentry:** solo codigos de error y ids internos; nunca montos con nombre, codigos ni
+  mensajes del proveedor.
+- **Pantallas del piloto:** alta del vendedor en `/vender/pagos`; "Pagar al recibir" en la
+  tarjeta de la venta del chat; `/pagar/[orden]`; "Ya estoy con el vendedor" y "Teclear
+  codigo" en la tarjeta de la orden; panel minimo `/admin/pagos` para habilitar vendedores y
+  resolver reclamos. Copy: "el procesador cobra su tarifa por cada pago con tarjeta"; nunca
+  "gratis" ni "comision 0 %".
+
+## 11. Puerta de sandbox (antes del piloto; falta Pedro)
+
+Con la cuenta de Stripe en modo prueba y las llaves como secretos de las funciones:
+
+1. Crear una cuenta de vendedor con la configuracion de la seccion 7 y comprobar que el
+   vendedor **no** puede capturar, cancelar ni reembolsar desde su panel (C1). Si puede, no
+   hay piloto con esa configuracion.
+2. Confirmar por escrito con Stripe que en Mexico esa cuenta deja los saldos negativos a
+   Stripe y la tarifa al vendedor.
+3. Autorizar, capturar, capturar parcial, anular y reembolsar; webhook firmado; evento
+   repetido y fuera de orden; captura fuera de banda.
+4. 3D Secure dentro de la app en Android e iOS.
+
+## 12. Pruebas
+
+- **SQL en PGlite** (`scripts/test-pago-al-recibir-sql.ts`, mismo patron que
+  `scripts/test-venta-chat-sql.ts`, que corre en CI en `security.yml:207`): aplica las migraciones reales; RLS con `SET LOCAL
+  ROLE`; un tercero no lee orden, codigo ni operaciones; topes; doble orden; transiciones
+  validas e invalidas; codigo (intentos, bloqueo, congelado, revelaciones); filtro del chat;
+  evento fuera de banda; captura duplicada; baja de cuenta con orden viva.
+- **Logica pura con `tsx`** (`scripts/test-pagos-logica.ts`, en CI, que no tiene Deno;
+  decidido por recomendacion): montos, transiciones, normalizacion de eventos, proveedor falso
+  y operaciones (reintento sin doble apartado, captura `desconocido` y luego consulta, evento
+  antes que la orden).
+- **Deno** (`deno test supabase/functions`, en local): manejadores, firma del webhook y
+  adaptador de Stripe.
+- **Ensayo en staging** con `BEGIN ... ROLLBACK` (`scripts/staging/ensayar-pago-al-recibir.sql`).
+  La concurrencia de los topes se prueba en staging con dos pestanas del SQL Editor
+  (`scripts/staging/concurrencia-topes-pago-al-recibir.sql`), porque PGlite tiene una sola
+  conexion (decidido por recomendacion).
+- `pnpm build` y `pnpm type-check` antes de subir.
+
+## 13. Despliegue y reversa
+
+1. Migraciones en staging (ensayo con ROLLBACK primero) y despues en produccion, con su
+   archivo de reversa en `docs/rollback/`.
+2. Secretos de las funciones: `PAGOS_HABILITADO`, `PAGOS_PROVEEDOR`, `PAGOS_MODO`,
+   `STRIPE_SECRET_KEY` (restringida), `STRIPE_WEBHOOK_SECRET`, `STRIPE_PUBLISHABLE_KEY`,
+   `PAGOS_TRABAJADOR_SECRET`, `SENTRY_DSN`, `PAGOS_SITIO_URL`; en Vault, `pagos_trabajador_url`
+   y `pagos_trabajador_secret`. Desplegar las funciones; registrar el webhook de Connect.
+3. Cron del trabajador (migracion aparte, se aplica al final).
+4. Encender `PAGOS_HABILITADO` y `NEXT_PUBLIC_PAGOS_HABILITADO`; habilitar 3 a 5 vendedores.
+
+Apagar es inmediato: `PAGOS_HABILITADO=false` deja las ordenes vivas a cargo del trabajador
+(anulaciones por plazo), que sigue corriendo.
+
+## 13b. Lo que espera de otros cambios
+
+- PR 121 (disputas): este change no usa `disputes`; los
+  reclamos de dinero van en `ordenes_reclamos` para que ningun efecto sobre dinero lea
+  `disputes.status` (C7.3).
+- Terminos, aviso de privacidad y fichas de las tiendas: aparte, con asesoria.
+
+## 14. Riesgos
+
+| Riesgo | Mitigacion |
+|---|---|
+| No hay demanda (0 ventas reales entre independientes) | Todo apagado; piloto chico con criterios de salida |
+| La configuracion de cuenta de C1 no existe en Mexico | Puerta de sandbox; si falla, Pedro decide por escrito cuanto saldo negativo acepta y los topes bajan |
+| Contracargo con vendedor insolvente | Cargos directos, 3DS, topes, primer pago de Stripe a 7 dias, VICINO no reembolsa con su dinero |
+| La autorizacion vence con reclamo abierto | Regla de respaldo del admin antes de `vence_autorizacion_at - 6 h` |
+| Fiscal (ISR "por conducto de") y PROFECO | Asesoria antes del piloto; sin comision; mismo precio con tarjeta |
+| Debito: el banco muestra el apartado como cargo | Texto claro antes de pagar |

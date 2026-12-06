@@ -1,0 +1,199 @@
+# Delta — pagos (change 2026-12-06-pago-al-recibir)
+
+> Capacidad nueva. Se mergea a `openspec/specs/pagos/spec.md` al archivar el change. Solo
+> ADDED. Todo nace apagado (`PAGOS_HABILITADO`, lista del piloto).
+
+## ADDED Requirement: El dinero nunca pasa por VICINO
+
+The system SHALL charge cards only through a regulated provider, on the seller's own
+provider account (direct charges), with manual capture. VICINO SHALL NOT receive, hold or
+transfer buyer funds, and SHALL NOT refund from its own funds. Amounts SHALL be integer
+cents (MXN) taken from the database, never from the client.
+
+### Scenario: The amount comes from the agreed sale
+
+- GIVEN a pending sale whose `precio_acordado` is 150.00
+- WHEN the buyer starts "Pagar al recibir" and the client sends any other amount
+- THEN the order is created with `monto_autorizado = 15000` and the provider is asked for 15000
+
+## ADDED Requirement: Solo vendedores del piloto con cuenta activa
+
+`crear_orden_protegida` SHALL succeed only when the caller is the sale's buyer, the sale is
+`pending_confirmation`, the seller is enabled for the pilot with an `activa` provider account
+that `puede_cobrar`, the delivery is in person, the category is allowed, and the caps hold:
+$10 to $1,500 per order, $500 for the seller's first 5 protected sales, $5,000 per seller per
+7 days, at most 2 open orders and $3,000 per 7 days per buyer, fewer than 5 failed
+authorizations per buyer per day. Concurrent calls SHALL NOT exceed a cap. A second call for
+the same sale SHALL return the existing order.
+
+Decidido por recomendacion: the sale SHALL have `seller_confirmed` and not `buyer_confirmed`
+(a sale the buyer started is already confirmed by the buyer and is not eligible); in person
+means `tipo_entrega` NULL or `pickup`; the category SHALL be a product category marked
+allowed in `pagos_categorias`; the 7-day caps are rolling and count orders that are not
+`cancelada` or `expirada`; failed authorizations are counted per buyer over the last 24 hours.
+`pagos_puede_ofrecer(p_sale_id)` SHALL return only a boolean telling the buyer whether to show
+the option.
+
+### Scenario: Two simultaneous orders cannot exceed the weekly cap
+
+- GIVEN a seller with $4,000 in protected orders this week
+- WHEN two buyers start $800 orders at the same time
+- THEN exactly one order is created and the other call fails with hint `tope_semanal_vendedor`
+
+### Scenario: A sale the buyer started is not eligible
+
+- GIVEN a pending sale that the buyer initiated, so `buyer_confirmed` is already true
+- WHEN the buyer calls `crear_orden_protegida` on it
+- THEN the call fails with hint `venta_no_elegible` and `pagos_puede_ofrecer` returns false
+
+## ADDED Requirement: Estados y plazos de la orden
+
+An order SHALL move only along these transitions: `pendiente_pago` → `autorizada` |
+`expirada` | `cancelada`; `autorizada` → `captura_pendiente` | `cancelada` | `en_disputa`;
+`captura_pendiente` → `cobrada` | `captura_fallida`; `captura_fallida` →
+`captura_pendiente` | `cancelada` (admin) | `en_disputa` (claim, decidido por
+recomendacion); `cobrada` → `en_disputa` | `reembolsada`;
+`en_disputa` → `cobrada` | `captura_pendiente` | `cancelada` | `reembolsada`. Every
+transition SHALL lock the order row, check the expected state and append one row to
+`ordenes_historial`, which SHALL be append-only. An `autorizada` order without a verified
+code SHALL be cancelled 72 h after authorization and its authorization voided; an order with
+a verified code SHALL never be voided automatically. The sale SHALL change only while it is
+`pending_confirmation`: `cobrada` completes it, `cancelada` cancels it, `expirada` expires it.
+A refund or a lost chargeback after `cobrada` SHALL NOT change the sale, its points or its
+reviews; the order records `reembolsada` or the partial amount (c1, decidido por
+recomendacion).
+
+### Scenario: An order with a verified code is escalated, not voided
+
+- GIVEN an order in `captura_pendiente` with `verificado_at` set and a provider outage
+- WHEN `vencer_ordenes` runs after `entregar_antes_de`
+- THEN the order stays in `captura_pendiente`, no `anular` operation is created and an alert is raised
+
+## ADDED Requirement: Apartado valido solo con 3D Secure y monto correcto
+
+The system SHALL apply `reserva.autorizada` only after re-reading the payment from the
+provider and confirming the capturable amount equals `monto_autorizado` and 3D Secure
+resulted in `authenticated` or `attempt_acknowledged`. Otherwise the order SHALL move to
+`cancelada` at once, its authorization SHALL be voided and a failed attempt counted
+(decidido por recomendacion). Events SHALL be matched by provider payment id and
+account, never by metadata.
+
+### Scenario: A webhook with a forged amount does not authorize the order
+
+- GIVEN an order of 15000 in `pendiente_pago`
+- WHEN a signed event arrives but the payment read back from the provider is capturable for 1000
+- THEN the order is `cancelada`, never `autorizada`, the sale is cancelled and an `anular` operation is created
+
+## ADDED Requirement: Codigo de entrega de un solo uso
+
+The delivery code SHALL be generated only when the buyer reveals it, SHALL be valid 60
+minutes, SHALL be stored only as an HMAC with a server key, and SHALL never be sent by push,
+email, Realtime or Sentry. Each reveal SHALL invalidate the previous code and be logged; more
+than 10 reveals per order SHALL be refused. A new reveal SHALL clear a frozen code and reset
+that code's attempt counter, but SHALL NOT lift an active lock (decidido por recomendacion). Five wrong attempts SHALL lock entry for 15
+minutes; ten SHALL freeze the code until a new reveal; twenty wrong attempts across a
+seller's orders in 30 days SHALL suspend that seller's card payments. Only the seller of the
+order, with the order's provider account, SHALL be able to validate a code.
+
+### Scenario: A third party cannot validate or read a code
+
+- GIVEN an authorized order between buyer B and seller S
+- WHEN user T calls `revelar_codigo_entrega` or `validar_codigo_entrega` on it
+- THEN both calls fail and `ordenes_codigo_entrega` stays unreadable to T
+
+## ADDED Requirement: El codigo no viaja por el chat
+
+When a chat message between the parties of a live order contains the current code (any
+6-digit window of its digits), the system SHALL replace the message text with a warning,
+freeze the code and log `codigo_en_chat`. A claim on such an order SHALL carry the flag
+`codigo_en_chat` as evidence for the admin; the flag SHALL NOT decide the claim by itself
+(c3, decidido por recomendacion). A failure of this filter SHALL NOT block the message.
+
+### Scenario: The buyer pastes the code in the chat
+
+- GIVEN an authorized order whose current code is 482913
+- WHEN the buyer sends "te paso el codigo 48 29 13"
+- THEN the stored message is the warning text, the code is frozen and the history has `codigo_en_chat`
+
+## ADDED Requirement: Cobro en la misma peticion y sin doble operacion
+
+Validating a code SHALL create exactly one `capturar` operation and the server SHALL call the
+provider in the same request, using the operation id as idempotency key. An operation whose
+result is unknown SHALL stay `pendiente` and SHALL be retried only after reading the payment
+from the provider. The database SHALL allow at most one successful capture per order, at most
+one pending operation per type and order, `monto_capturado <= monto_autorizado` and
+`monto_reembolsado <= monto_capturado`. One order SHALL have at most one provider payment.
+
+### Scenario: A timeout during capture does not charge twice
+
+- GIVEN a capture whose provider call timed out after the provider captured
+- WHEN the worker retries the operation
+- THEN it reads the payment first, records the capture once and makes no second capture call
+
+## ADDED Requirement: Eventos fuera de banda
+
+A capture, void or refund reported by the provider that no VICINO operation requested SHALL
+move the order to `en_disputa`, suspend the seller's card payments and raise an alert; if no
+code was verified, the system SHALL create a full refund operation. A void that the provider
+applies because the authorization lapsed (`cancellation_reason = 'automatic'`) is not out of
+band: the order SHALL move to `cancelada` without suspending anyone (decidido por
+recomendacion).
+
+### Scenario: The seller captures from the provider dashboard
+
+- GIVEN an `autorizada` order without a verified code
+- WHEN the provider reports the payment as captured
+- THEN the order is `en_disputa`, the seller account is `suspendida` and a refund operation exists
+
+## ADDED Requirement: La cuenta de cobro no se cambia desde una sesion
+
+Provider accounts SHALL be created by the platform and linked once per seller. A seller MAY be
+enabled for the pilot before the account exists: `cuenta_externa_id` stays NULL until
+onboarding and is unique once set (decidido por recomendacion). The onboarding
+return SHALL read the account from the server, never from the URL. Unlinking SHALL require an
+admin and a note; the order SHALL keep the account it was created with and capture SHALL check
+it still matches.
+
+### Scenario: A stolen session tries to link another account
+
+- GIVEN a seller with an `activa` account
+- WHEN a request tries to register a different provider account for that seller
+- THEN the call fails and the existing account is unchanged
+
+## ADDED Requirement: Reclamos y resolucion
+
+Only the buyer SHALL open a claim, while the order is `autorizada` or `captura_fallida`, or
+`cobrada` until `reclamo_hasta` (2 h food, 24 h other), never while `pendiente_pago` or
+`captura_pendiente`; opening it SHALL move the order to `en_disputa` (decidido por
+recomendacion). There SHALL be at most one open claim per order, with evidence limited to
+private-bucket paths. Only the seller SHALL answer it. An admin who is not a party SHALL
+resolve it with a note, recorded in `audit_log`; each money effect SHALL be an operation. No
+money effect SHALL read `disputes.status`. Admin RPC SHALL run only on the server channel,
+with the admin passed as explicit actor (`p_actor_id`), from the admin panel that asks for the
+panel password (decidido por recomendacion).
+
+### Scenario: An admin who is a party cannot resolve
+
+- GIVEN a claim on an order where admin A is the seller
+- WHEN A resolves it from the admin panel (`resolver_reclamo_orden` with `p_actor_id` = A)
+- THEN the call fails with hint `admin_es_parte`
+
+## ADDED Requirement: Baja de cuenta con ordenes
+
+`delete_user_data` SHALL refuse while the user has a live order or one that ended less than
+120 days ago (`cerrada_at`). After that the deletion SHALL proceed and the order SHALL stay,
+anonymized: the copies of that user's id and of the chat become NULL, the link to the sale
+becomes NULL when the sale is deleted, and claim texts are erased. Orders, their history and
+their claims are kept 5 years; sales are not kept (c2, decidido por recomendacion).
+
+### Scenario: A seller with a recent paid order cannot delete the account
+
+- GIVEN a seller with an order `cobrada` 10 days ago
+- WHEN the seller requests account deletion
+- THEN the deletion fails with hint `cuenta_con_ordenes` and no data is removed
+
+### Scenario: After 120 days the account is deleted and the order stays anonymized
+
+- GIVEN a buyer whose only order ended 130 days ago
+- WHEN the buyer requests account deletion
+- THEN the account is deleted and the order still exists with `buyer_id`, `chat_id` and `sale_confirmation_id` NULL
