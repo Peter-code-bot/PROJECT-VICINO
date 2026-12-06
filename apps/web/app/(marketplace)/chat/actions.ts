@@ -7,6 +7,7 @@ import { drenarColaWallet } from "@/lib/wallet/sincronizar";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import type { ProductoChat } from "@/lib/chat/producto-activo";
+import { quitarEtiquetasHtml } from "@/lib/chat/quitar-etiquetas";
 import { loadChatCatalog, type CatalogoChat } from "@/lib/chat/catalogo-chat";
 import type { Database } from "@/types/database.types";
 import { inquiryContext, opaqueId } from "@/lib/atribucion/contrato";
@@ -299,7 +300,7 @@ export async function sendMessage(
 ) {
   if (typeof texto !== "string") return { error: "Mensaje inválido" };
   // Strip HTML tags without entity-encoding: chat renders as plain text so React handles XSS
-  const safeTexto = texto.trim().replace(/<[^>]*>/g, "");
+  const safeTexto = quitarEtiquetasHtml(texto.trim());
   if (safeTexto.length > 2000) return { error: "Mensaje inválido" };
   if (!safeTexto && attachments.length === 0) return { error: "Mensaje inválido" };
 
