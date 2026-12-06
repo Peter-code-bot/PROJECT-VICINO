@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import {
   createClient,
   isAuthApiError,
@@ -52,6 +53,13 @@ function credencialRechazada(error: unknown): boolean {
   return isAuthApiError(error) && (error.status === 401 || error.status === 403 || error.status === 404);
 }
 
+/** El nombre de la clase del error; para lo que no es un objeto, su tipo. Nunca su contenido. */
+function claseDelError(error: unknown): string {
+  if (typeof error !== "object" || error === null) return typeof error;
+  const nombre = (error as { constructor?: { name?: unknown } }).constructor?.name;
+  return typeof nombre === "string" && nombre !== "" ? nombre : "Object";
+}
+
 /**
  * Verifica el token con GoTrue (getUser(token)) y devuelve su cuenta con el
  * cliente que ya lo lleva. Credencial rechazada → 401; red o Auth caido → 503.
@@ -69,8 +77,10 @@ export async function identidadBearer(
     const userId: unknown = data.user?.id;
     if (typeof userId !== "string" || !UUID.test(userId)) return { ok: false, status: 503 };
     return { ok: true, userId, supabase };
-  } catch {
+  } catch (error) {
     // auth-js lanza lo que no es un AuthError (una respuesta sin cuenta, por ejemplo).
+    // Solo etiquetas: la ruta y la clase del error. Sin extra, sin token ni id de cuenta.
+    Sentry.captureException(error, { tags: { ruta: "chat-como", clase: claseDelError(error) } });
     return { ok: false, status: 503 };
   }
 }
