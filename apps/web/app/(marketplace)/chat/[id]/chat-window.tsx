@@ -40,7 +40,7 @@ import { MessagePhotos } from "./message-photos";
 import { PhotoPickerButton, PhotoTray, admitirFotos } from "./photo-tray";
 import { MAX_ADJUNTOS_POR_MENSAJE, type ChatAttachment } from "@vicino/shared";
 
-// A5.1: initial SSR fetch page size. Must match page.tsx's .limit(50).
+// A5.1: initial SSR fetch page size. Must match lib/chat/cargar-chat.ts's .limit(50).
 // If the initial fetch returns exactly INITIAL_PAGE_SIZE items, the chat
 // MAY have older messages and the cursor is seeded with the oldest one.
 // If fewer items were returned, the chat is shorter than a page and
@@ -66,7 +66,7 @@ interface Message {
 }
 
 
-interface ChatWindowProps {
+export interface ChatWindowProps {
   chatId: string;
   inquiryProduct?: { id: string; titulo: string } | null;
   currentUserId: string;

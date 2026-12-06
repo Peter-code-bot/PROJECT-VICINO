@@ -12,48 +12,70 @@ const esbuild = require(require.resolve('esbuild', { paths: [require.resolve('ts
 const { createClient } = require('@supabase/supabase-js') as typeof import('../apps/web/node_modules/@supabase/supabase-js');
 const web = fileURLToPath(new URL('../apps/web', import.meta.url));
 
+// Nucleos isomorfos en los que la pagina del chat y chat-list-data.ts delegan
+// sus consultas: se compilan DE VERDAD con el archivo de entrada, porque son la
+// logica que estas pruebas miden (un stub `()=>null` dejaria la pagina y
+// getChatList sin ninguna consulta). Sus propias importaciones se aislan con
+// las mismas reglas que las del archivo de entrada.
+const REALES: Record<string, string> = {
+  '@/lib/chat/cargar-chat': path.join(web, 'lib/chat/cargar-chat.ts'),
+  '@/lib/chat/lista-core': path.join(web, 'lib/chat/lista-core.ts'),
+};
+
 export async function load(file: string, client: object, overrides: Record<string, string> = {}) {
-  const source = readFileSync(file, 'utf8');
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const mocks = new Map<string, string>();
-  for (const statement of tree.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || statement.importClause?.isTypeOnly) continue;
-    const specifier = statement.moduleSpecifier.text;
-    // zod se carga de verdad: los cargadores validan con el (homeSearchSchema) y
-    // un stub `()=>null` deja `z.enum` sin funcion antes de llegar a la consulta.
-    if (specifier === 'next/server' || specifier === 'zod' || specifier.startsWith('react')) continue;
-    const names = statement.importClause?.namedBindings;
-    const lines: string[] = [];
-    if (statement.importClause?.name) lines.push('export default ()=>null;');
-    if (names && ts.isNamedImports(names)) for (const spec of names.elements) {
-      if (spec.isTypeOnly) continue;
-      const name = (spec.propertyName ?? spec.name).text;
-      let value = '()=>null';
-      if (name === 'createClient') value = 'async()=>globalThis.__testClient';
-      if (name === 'createServerClient') value = '(_url,_key,options)=>{options.cookies.setAll([{name:"synthetic-refresh",value:"synthetic",options:{httpOnly:true}}]);return globalThis.__testClient;}';
-      if (name === 'fetchConLimite') value = '()=>globalThis.__testFetch';
-      if (name === 'cookies') value = 'async()=>({get:()=>undefined})';
-      if (name === 'headers') value = 'async()=>new Headers()';
-      if (name === 'CABECERA_RUTA') value = '"x-vicino-ruta"';
-      if (name === 'filasCampus') value = '()=>({filas:[],truncado:false})';
-      if (name === 'redirect' || name === 'notFound') value = `()=>{throw new Error("UNEXPECTED_${name}")}`;
-      if (name === 'catalogFailure') value = '()=>({kind:"network",message:"unavailable"})';
-      if (name === 'CATEGORIES') value = '[]';
-      if (name === 'parseRadiusCookie') value = '()=>25000';
-      // El resolutor de sesion de los cargadores de /api/session (lib/session-auth.ts):
-      // aqui se reproduce su contrato real —usuario del cliente sintetico, o
-      // error lanzado si Auth no contesta— para que las pruebas de timeout
-      // sigan llegando a la consulta y no se corten en un stub que devuelve null.
-      if (name === 'usuarioOInvitado') value = 'async(c)=>{const r=await c.auth.getUser();if(r.error&&r.error.name!=="AuthSessionMissingError")throw r.error;return r.data.user;}';
-      lines.push(`export const ${name}=${value};`);
+  const reales = new Map<string, string>();
+  const archivos = [file];
+  // for...of tambien recorre los nucleos que se agregan a `archivos` en el camino.
+  for (const actual of archivos) {
+    const source = readFileSync(actual, 'utf8');
+    const tree = ts.createSourceFile(actual, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    for (const statement of tree.statements) {
+      if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || statement.importClause?.isTypeOnly) continue;
+      const specifier = statement.moduleSpecifier.text;
+      const real = Object.hasOwn(overrides, specifier) ? undefined : REALES[specifier];
+      if (real) {
+        if (!reales.has(specifier)) { reales.set(specifier, real); archivos.push(real); }
+        continue;
+      }
+      // zod se carga de verdad: los cargadores validan con el (homeSearchSchema) y
+      // un stub `()=>null` deja `z.enum` sin funcion antes de llegar a la consulta.
+      if (specifier === 'next/server' || specifier === 'zod' || specifier.startsWith('react')) continue;
+      const names = statement.importClause?.namedBindings;
+      const lines: string[] = [];
+      if (statement.importClause?.name) lines.push('export default ()=>null;');
+      if (names && ts.isNamedImports(names)) for (const spec of names.elements) {
+        if (spec.isTypeOnly) continue;
+        const name = (spec.propertyName ?? spec.name).text;
+        let value = '()=>null';
+        if (name === 'createClient') value = 'async()=>globalThis.__testClient';
+        if (name === 'createServerClient') value = '(_url,_key,options)=>{options.cookies.setAll([{name:"synthetic-refresh",value:"synthetic",options:{httpOnly:true}}]);return globalThis.__testClient;}';
+        if (name === 'fetchConLimite') value = '()=>globalThis.__testFetch';
+        if (name === 'cookies') value = 'async()=>({get:()=>undefined})';
+        if (name === 'headers') value = 'async()=>new Headers()';
+        if (name === 'CABECERA_RUTA') value = '"x-vicino-ruta"';
+        if (name === 'filasCampus') value = '()=>({filas:[],truncado:false})';
+        if (name === 'redirect' || name === 'notFound') value = `()=>{throw new Error("UNEXPECTED_${name}")}`;
+        if (name === 'catalogFailure') value = '()=>({kind:"network",message:"unavailable"})';
+        if (name === 'CATEGORIES') value = '[]';
+        if (name === 'parseRadiusCookie') value = '()=>25000';
+        // El resolutor de sesion de los cargadores de /api/session (lib/session-auth.ts):
+        // aqui se reproduce su contrato real —usuario del cliente sintetico, o
+        // error lanzado si Auth no contesta— para que las pruebas de timeout
+        // sigan llegando a la consulta y no se corten en un stub que devuelve null.
+        if (name === 'usuarioOInvitado') value = 'async(c)=>{const r=await c.auth.getUser();if(r.error&&r.error.name!=="AuthSessionMissingError")throw r.error;return r.data.user;}';
+        lines.push(`export const ${name}=${value};`);
+      }
+      if (names && ts.isNamespaceImport(names)) lines.push('export const captureException=()=>{};export const captureMessage=()=>{};');
+      // Un nucleo y el archivo de entrada pueden pedir lo mismo: cada export una vez.
+      const previas = (mocks.get(specifier) ?? '').split('\n');
+      mocks.set(specifier, [...previas, ...lines.filter((line) => !previas.includes(line))].join('\n'));
     }
-    if (names && ts.isNamespaceImport(names)) lines.push('export const captureException=()=>{};export const captureMessage=()=>{};');
-    mocks.set(specifier, [mocks.get(specifier) ?? '', ...lines].join('\n'));
   }
   for (const [name, source] of Object.entries(overrides)) mocks.set(name, source);
   const result = await esbuild.build({ entryPoints: [file], bundle: true, platform: 'node', format: 'cjs', write: false, jsx: 'automatic',
     plugins: [{ name: 'isolated-imports', setup(build: { onResolve: (options: object, cb: (args: { path: string; kind: string }) => unknown) => void; onLoad: (options: object, cb: (args: { path: string }) => unknown) => void }) {
-      build.onResolve({ filter: /.*/ }, (args) => args.kind === 'entry-point' ? undefined : mocks.has(args.path) ? { path: args.path, namespace: 'fake' } : { path: args.path, external: true });
+      build.onResolve({ filter: /.*/ }, (args) => args.kind === 'entry-point' ? undefined : reales.has(args.path) ? { path: reales.get(args.path) } : mocks.has(args.path) ? { path: args.path, namespace: 'fake' } : { path: args.path, external: true });
       build.onLoad({ filter: /.*/, namespace: 'fake' }, (args) => ({ contents: mocks.get(args.path), loader: 'js' }));
     } }],
   });
