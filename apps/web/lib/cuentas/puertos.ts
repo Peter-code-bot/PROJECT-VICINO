@@ -17,9 +17,14 @@
  * marca, recarga con la cuenta nueva. Es el estado real, solo que mas tarde.
  */
 import * as Sentry from "@sentry/nextjs";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
 import { createClient } from "@/lib/supabase/client";
+import { fetchConLimite } from "@/lib/supabase/fetch-con-limite";
+import type { Database } from "@/types/database.types";
 import { conTope } from "@/lib/auth/con-tope";
 import { crearCandado, type Candado } from "./candado";
+import { crearClienteDeCuenta, crearRegistroDeClientes } from "./cliente-de-cuenta";
 import { actualizarTokens, buscarCuenta, guardarCuenta, quitarCuenta, type Cuenta } from "./boveda";
 import { desmarcarCambioEnCurso, hayCambioEnCursoEnAlgunaPestana, marcarCambioEnCurso } from "./cambio-en-curso";
 import type { PuertoCambio } from "./cambio";
@@ -98,6 +103,30 @@ export function llaveroDelTelefono(): Llavero {
     reportar: reportarCuentas,
   });
   return llavero;
+}
+
+const registroDeClientes = crearRegistroDeClientes(
+  (userId) =>
+    crearClienteDeCuenta(userId, {
+      url: process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      token: (id) => llaveroDelTelefono().token(id),
+      fetch: fetchConLimite(fetch, process.env.NEXT_PUBLIC_SUPABASE_URL!),
+    }),
+  bandejaUnificadaActiva,
+);
+
+/** El cliente de Supabase de una cuenta guardada. Lanza con el interruptor apagado. */
+export function clienteDeCuenta(userId: string): SupabaseClient<Database> {
+  return registroDeClientes.cliente(userId);
+}
+
+export function soltarClienteDeCuenta(userId: string): void {
+  registroDeClientes.soltar(userId);
+}
+
+export function soltarClientesExcepto(vigentes: ReadonlySet<string>): void {
+  registroDeClientes.soltarExcepto(vigentes);
 }
 
 export function puertoCambioReal(): PuertoCambio {
