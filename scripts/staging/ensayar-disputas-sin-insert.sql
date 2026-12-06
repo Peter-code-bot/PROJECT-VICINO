@@ -16,10 +16,71 @@
 --      audit_log; y aunque alguien devolviera el GRANT, la RLS tampoco deja
 --      insertar.
 --
--- Datos: una venta que ya exista en el staging (sintetica) y dos perfiles
--- ajenos a ella que no sean admin. El rol admin de uno de ellos se concede
--- aqui dentro, asi que tambien se deshace.
+-- Datos: la venta mas reciente del staging con comprador y vendedor distintos
+-- y dos perfiles ajenos a ella que no sean admin. Si el staging no los tiene
+-- (el 6-dic-2026 tenia 2 perfiles y ninguna venta), se crean aqui dentro:
+-- cuatro usuarios, un producto y una venta sinteticos. El rol admin de uno de
+-- los ajenos tambien se concede aqui dentro. El ROLLBACK lo deshace todo.
 BEGIN;
+
+-- Datos sinteticos, solo si hacen falta --------------------------------------
+-- Los triggers que se disparan (alta del perfil, producto, venta, metricas y
+-- avisos) solo escriben en tablas de la base: ninguno usa dblink, http ni
+-- pg_net (comprobado en el staging el 6-dic-2026). Por eso el ROLLBACK no deja
+-- nada, tampoco fuera de la base.
+
+DO $sinteticos$
+DECLARE
+  -- Empiezan por 00c7 para quedar primeros al ordenar los perfiles por id.
+  v_ids constant uuid[] := ARRAY['00c70000-0000-4000-8000-000000000001',   -- comprador
+                                 '00c70000-0000-4000-8000-000000000002',   -- vendedor
+                                 '00c70000-0000-4000-8000-000000000003',   -- tercero
+                                 '00c70000-0000-4000-8000-000000000004']::uuid[];  -- admin
+  v_venta record;
+  v_producto uuid;
+  v_sintetica uuid;
+BEGIN
+  -- La misma venta que elegiria el escenario de abajo.
+  SELECT sc.buyer_id, sc.seller_id INTO v_venta
+    FROM public.sale_confirmations sc
+   WHERE sc.buyer_id <> sc.seller_id
+   ORDER BY sc.created_at DESC NULLS LAST
+   LIMIT 1;
+  IF FOUND THEN
+    IF (SELECT count(*) FROM public.profiles pr
+         WHERE pr.id NOT IN (v_venta.buyer_id, v_venta.seller_id)
+           AND NOT EXISTS (SELECT 1 FROM public.user_roles ur
+                            WHERE ur.user_id = pr.id AND ur.role = 'admin')) >= 2 THEN
+      RETURN;
+    END IF;
+  END IF;
+
+  -- El trigger on_auth_user_created crea cada perfil; el INSERT de despues
+  -- cubre un staging sin ese trigger.
+  INSERT INTO auth.users (instance_id, id, aud, role, email, encrypted_password,
+                          raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  SELECT '00000000-0000-0000-0000-000000000000', u.id, 'authenticated', 'authenticated',
+         format('ensayo-c7-%s@ensayo.invalid', u.n), '',
+         '{"provider":"email","providers":["email"]}'::jsonb,
+         jsonb_build_object('full_name', format('Ensayo C7 %s', u.n)), now(), now()
+    FROM unnest(v_ids) WITH ORDINALITY AS u(id, n);
+  INSERT INTO public.profiles (id, email)
+  SELECT u.id, format('ensayo-c7-%s@ensayo.invalid', u.n)
+    FROM unnest(v_ids) WITH ORDINALITY AS u(id, n)
+  ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO public.products_services (creador_id, titulo, descripcion, categoria, precio)
+  VALUES (v_ids[2], '[ENSAYO C7] producto sintetico', 'Lo deshace el ROLLBACK del ensayo.',
+          'ensayo-c7', 1)
+  RETURNING id INTO v_producto;
+
+  INSERT INTO public.sale_confirmations (product_id, buyer_id, seller_id, initiated_by,
+                                         precio_acordado)
+  VALUES (v_producto, v_ids[1], v_ids[2], v_ids[1], 1)
+  RETURNING id INTO v_sintetica;
+  PERFORM set_config('c7.venta_sintetica', v_sintetica::text, true);
+END
+$sinteticos$;
 
 -- Escenario ------------------------------------------------------------------
 
@@ -38,7 +99,9 @@ SELECT sc.id AS venta, sc.buyer_id AS comprador, sc.seller_id AS vendedor,
              ORDER BY pr.id LIMIT 2) p
   ) ajenos
  WHERE sc.buyer_id <> sc.seller_id
- ORDER BY sc.created_at DESC NULLS LAST
+ -- Primero la venta sintetica, si el bloque de arriba tuvo que crearla.
+ ORDER BY sc.id = NULLIF(current_setting('c7.venta_sintetica', true), '')::uuid DESC NULLS LAST,
+          sc.created_at DESC NULLS LAST
  LIMIT 1;
 
 DO $escenario$
@@ -308,7 +371,9 @@ BEGIN
   BEGIN
     PERFORM public.resolve_dispute_admin(current_setting('c7.disputa')::uuid, 'resolved_buyer', 'otra');
     RAISE EXCEPTION 'C: el RPC resolvio dos veces la misma disputa';
-  EXCEPTION WHEN raise_exception THEN
+  -- El RPC del staging (6-dic-2026) da este error con ERRCODE P0002
+  -- (no_data_found); el de 20260521000001, con el P0001 por defecto.
+  EXCEPTION WHEN raise_exception OR no_data_found THEN
     IF SQLERRM <> 'dispute not found or already resolved' THEN
       RAISE;
     END IF;
