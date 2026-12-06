@@ -494,3 +494,194 @@ test("onRequestError de una pagina del panel no deja la busqueda en request_path
   assert.equal((error.request as Request).headers?.referer, "https://vicinomarket.com/admin/users");
   sinHuellas(sobres);
 });
+
+const ID_DISPOSITIVO = "dispositivo-sintetico-wallet-0000";
+const TOKEN_APNS = "a1b2c3d4".repeat(8);
+const TOKEN_APNS_DOS = "e5f6a7b8".repeat(8);
+
+/** La lista de filtros como texto ordenado: el orden de llegada de los sobres no importa. */
+function filtrosOrdenados(listas: unknown[]): string[] {
+  return listas.map((lista) => JSON.stringify(lista)).sort();
+}
+
+/**
+ * Las consultas de las rutas de Apple Wallet (app/api/wallet/apple/v1/devices/...)
+ * y de lib/wallet/sincronizar.ts, con la configuracion real del servidor
+ * (tracing: true, tracesSampleRate 1.0): el dispositivo y los tokens de APNs no
+ * llegan ni en el `db.query` del span ni en `contexts.supabase.query` del error.
+ */
+test("el servidor manda los filtros de Apple Wallet sin el dispositivo ni los tokens de APNs", async () => {
+  const sobres = interceptarEnvios();
+  const fetchFalso: typeof fetch = async () =>
+    new Response(JSON.stringify({ code: "57014", message: "sintetico", details: "sintetico", hint: null }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
+  const supabase = createClient(SUPABASE_SINTETICO, "llave-anonima-sintetica", {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: fetchFalso },
+  });
+
+  await Sentry.withIsolationScope(async () => {
+    await Sentry.startSpan(
+      { name: "GET /api/wallet/apple/v1/devices/[deviceId]/registrations/[passTypeId]", op: "http.server", forceTransaction: true },
+      async () => {
+        const lista = await supabase
+          .from("apple_device_registrations")
+          .select("pass_id")
+          .eq("device_library_identifier", ID_DISPOSITIVO);
+        assert.equal(lista.error?.code, "57014");
+        const limpieza = await supabase
+          .from("apple_device_registrations")
+          .delete()
+          .eq("pass_id", ID_FILA)
+          .in("push_token", [TOKEN_APNS, TOKEN_APNS_DOS]);
+        assert.equal(limpieza.error?.code, "57014");
+      },
+    );
+  });
+  await Sentry.flush(3_000);
+
+  const esperados = filtrosOrdenados([
+    ["select(pass_id)", `eq(device_library_identifier, ${REDACTADO})`],
+    [`eq(pass_id, ${ID_FILA})`, `in(push_token, ${REDACTADO})`],
+  ]);
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 2);
+  assert.deepEqual(
+    filtrosOrdenados(errores.map((error) => (error.contexts as { supabase?: { query?: unknown } }).supabase?.query)),
+    esperados,
+  );
+  const transacciones = itemsDe(sobres, "transaction");
+  assert.equal(transacciones.length, 1);
+  const spans = (transacciones[0]?.spans ?? []) as Array<{ data?: Record<string, unknown> }>;
+  const consultas = spans.filter((span) => span.data?.["db.table"] === "apple_device_registrations");
+  assert.deepEqual(filtrosOrdenados(consultas.map((span) => span.data?.["db.query"])), esperados);
+
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  for (const huella of [ID_DISPOSITIVO, TOKEN_APNS, TOKEN_APNS_DOS]) {
+    assert.ok(!todo.includes(huella), `quedo ${huella} en lo que se mandaria a Sentry`);
+  }
+});
+
+const USUARIO_SINTETICO = "persona_sintetica";
+
+/**
+ * Una peticion de un iPhone a la ruta de Apple Wallet (el dispositivo va en la
+ * ruta) y la busqueda de @usuario del onboarding (va en ?username=), en el
+ * servidor real: ni el dispositivo ni el @usuario llegan en request.url,
+ * query_string, los atributos del span raiz, el nombre de la transaccion ni el
+ * contexto de muestreo de la cabecera del sobre.
+ */
+test("el servidor manda la ruta de Apple Wallet sin el dispositivo y la del onboarding sin el username", async () => {
+  const sobres = interceptarEnvios();
+  const rutaWallet = `/api/wallet/apple/v1/devices/${ID_DISPOSITIVO}/registrations/pass.sintetico.vicino`;
+  const limpia = `/api/wallet/apple/v1/devices/${REDACTADO}/registrations/pass.sintetico.vicino`;
+  await Sentry.withIsolationScope(async (scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: `https://vicinomarket.com${rutaWallet}?passesUpdatedSince=1733500000`,
+        method: "GET",
+        query_string: "passesUpdatedSince=1733500000",
+        headers: { host: "vicinomarket.com" },
+      },
+    });
+    await Sentry.startSpan(
+      {
+        name: `GET ${rutaWallet}`,
+        op: "http.server",
+        forceTransaction: true,
+        attributes: {
+          "http.target": `${rutaWallet}?passesUpdatedSince=1733500000`,
+          "url.path": rutaWallet,
+          "http.route": "/api/wallet/apple/v1/devices/[deviceId]/registrations/[passTypeId]",
+        },
+      },
+      async () => {
+        Sentry.captureException(new Error("sintetico-wallet"));
+      },
+    );
+  });
+  await Sentry.withIsolationScope(async (scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: `https://vicinomarket.com/api/onboarding/usuario?username=${USUARIO_SINTETICO}`,
+        method: "GET",
+        query_string: `username=${USUARIO_SINTETICO}`,
+        headers: { host: "vicinomarket.com" },
+      },
+    });
+    await Sentry.startSpan(
+      {
+        name: "GET /api/onboarding/usuario",
+        op: "http.server",
+        forceTransaction: true,
+        attributes: {
+          "http.target": `/api/onboarding/usuario?username=${USUARIO_SINTETICO}`,
+          "url.path": "/api/onboarding/usuario",
+          "url.query": `?username=${USUARIO_SINTETICO}`,
+        },
+      },
+      async () => {
+        Sentry.captureException(new Error("sintetico-onboarding"));
+      },
+    );
+  });
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 2);
+  const urls = errores.map((error) => String((error.request as Request).url)).sort();
+  assert.ok(urls[0]?.startsWith("https://vicinomarket.com/api/onboarding/usuario"), urls[0]);
+  assert.ok(urls[1]?.startsWith(`https://vicinomarket.com${limpia}`), urls[1]);
+  const transacciones = itemsDe(sobres, "transaction");
+  assert.equal(transacciones.length, 2);
+  assert.deepEqual(transacciones.map((transaccion) => transaccion.transaction).sort(), [
+    "GET /api/onboarding/usuario",
+    `GET ${limpia}`,
+  ]);
+
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  for (const huella of [ID_DISPOSITIVO, USUARIO_SINTETICO]) {
+    assert.ok(!todo.includes(huella), `quedo ${huella} en lo que se mandaria a Sentry`);
+  }
+});
+
+/**
+ * En Vercel la peticion llega a la funcion con los parametros de la ruta
+ * dinamica en la query (?nxtPdeviceId=...): la CDN los anade al enrutar y Next
+ * los quita despues (normalizeCdnUrl), cuando el SDK ya leyo la URL. Aqui la
+ * ruta es la plantilla, asi que el dispositivo solo viaja en la query.
+ */
+test("el servidor manda la URL que arma la CDN sin los parametros de ruta nxtP", async () => {
+  const sobres = interceptarEnvios();
+  const plantilla = "/api/wallet/apple/v1/devices/[deviceId]/registrations/[passTypeId]";
+  const query = `nxtPdeviceId=${ID_DISPOSITIVO}&nxtPpassTypeId=pass.sintetico.vicino`;
+  await Sentry.withIsolationScope(async (scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: `https://vicinomarket.com${plantilla}?${query}`,
+        method: "GET",
+        query_string: query,
+        headers: { host: "vicinomarket.com" },
+      },
+    });
+    await Sentry.startSpan(
+      {
+        name: `GET ${plantilla}`,
+        op: "http.server",
+        forceTransaction: true,
+        attributes: { "http.target": `${plantilla}?${query}`, "url.query": `?${query}`, "http.route": plantilla },
+      },
+      async () => {
+        Sentry.captureException(new Error("sintetico-cdn"));
+      },
+    );
+  });
+  await Sentry.flush(3_000);
+
+  assert.equal(itemsDe(sobres, "event").length, 1);
+  assert.equal(itemsDe(sobres, "transaction").length, 1);
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  assert.ok(!todo.includes(ID_DISPOSITIVO), "quedo el dispositivo en lo que se mandaria a Sentry");
+});
