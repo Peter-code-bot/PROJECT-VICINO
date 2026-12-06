@@ -260,6 +260,12 @@ jobs:
       - name: Roles solo con la clave del panel
         run: pnpm exec tsx scripts/test-roles-sin-atajos.ts
 
+      # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
+      # cliente no crea chats ni mueve updated_at, y en messages solo escribe
+      # las columnas de sendMessage. Corre sobre la cadena real de migraciones.
+      - name: Chat con bloqueo y permisos minimos
+        run: pnpm exec tsx scripts/test-chat-bloqueo-y-permisos-sql.ts
+
       # Lint no estaba en ningun job, asi que sus errores no los miraba nadie.
       # Llevaba 27, y el dia que se revisaron ninguno era un bug: doce `any` que
       # tapaban contratos (uno escondia un `.eq("id", undefined)` que llevaba
