@@ -238,6 +238,12 @@ jobs:
       - name: Saneo de privacidad de Sentry
         run: cd apps/web && node --import tsx --test --test-concurrency=1 "lib/observability/*.test.ts"
 
+      # review-media y avatars ya no se listan sin sesion: cada cuenta lee solo
+      # su carpeta. El avatar sigue subiendo con upsert y la resena retira sus
+      # fotos con remove(); las fotos se ven por su URL publica, sin RLS.
+      - name: review-media y avatars sin listado anonimo
+        run: pnpm exec tsx scripts/test-review-media-y-avatars-sin-listado.ts
+
       # Actividad diaria (20261102120300): el proxy marca un dia por cuenta y
       # dispositivo, con el corte en hora de Ciudad de Mexico y sin perder a la
       # segunda cuenta de un mismo telefono. Hasta ahora solo se corria a mano.
