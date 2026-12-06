@@ -133,6 +133,21 @@ test("en la app, reportarMensaje llega con su nivel y sus etiquetas, y el ruido 
   assert.deepEqual(evento?.tags, { hook: "usePushNotifications", platform: "android" });
 });
 
+test("en la app, reportar usa la misma copia del SDK que arranco la app", async () => {
+  // En el paquete de Next, instrumentation-client.ts y reportar.ts comparten un
+  // solo @sentry/react. Aqui tiene que ser igual: si sdkDeLaApp diera otra copia
+  // (la ESM junto a la CJS) o ninguna (un import() que no resuelve), las pruebas
+  // de arriba dependerian del entorno. Con el import() nativo, en Node 24 llegaba
+  // la copia ESM y en el Node 22 de CI no llegaba ningun evento.
+  const nativo = await cargarReal<Pick<typeof import("./sentry-nativo"), "sdkDeLaApp">>(
+    "lib/observability/sentry-nativo.ts",
+    { stubs: { "@sentry/capacitor": capacitorFalso } },
+  );
+  const sdk = await nativo.sdkDeLaApp();
+  assert.ok(sdk, "el SDK de la app no arranco");
+  assert.equal(sdk.captureException, react.captureException, "sdkDeLaApp devolvio otra copia de @sentry/react");
+});
+
 test("con @sentry/nextjs iniciado (web, servidor) reporta con el y no toca el SDK de la app", async () => {
   const web = { ...sentryEspia(), getClient: () => ({}) };
   const { reportarError, reportarMensaje } = await cargarReal<Reportar>("lib/observability/reportar.ts", {
