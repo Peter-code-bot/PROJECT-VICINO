@@ -101,8 +101,8 @@ capability.
 ### Requirement: Open and reply as the owning account without switching
 
 The system SHALL let the user open a chat of a dormant account and, as that
-account, read it, send text and photos, mark it as read, hide it and block the
-other participant, without changing the active account.
+account, read it, send text and photos, mark it as read and hide it, without
+changing the active account.
 
 #### Scenario: Same URL, no account id in it
 
@@ -147,16 +147,11 @@ other participant, without changing the active account.
 - **WHEN** the user hides a chat as B
 - **THEN** only B's `oculto_para_*` and `deleted_at_*` columns of that chat change
 
-#### Scenario: Blocking as B
+#### Scenario: Sale actions, reports and the other participant's profile ask to switch
 
-- **WHEN** the user blocks the other participant from a chat open as B
-- **THEN** a `user_blocks` row with `blocker_id = B` is inserted with B's token
-
-#### Scenario: Sale actions and reports ask to switch
-
-- **WHEN** the user taps, in a chat open as B, an action that moves a sale (select a product, start, confirm or cancel a sale, respond to a purchase intent) or "Reportar"
+- **WHEN** the user taps, in a chat open as B, an action that moves a sale (select a product, start, confirm or cancel a sale, respond to a purchase intent), "Reportar", or the other participant's avatar or name in the header
 - **THEN** the app offers "Cambia a <B> para hacer esto" with a one-tap switch that lands back in the same chat with B active
-- **AND** nothing is executed as B
+- **AND** nothing is executed as B, and the other participant's profile does not open as the active account, so nobody blocks from the wrong account
 
 #### Scenario: The account leaves the device while its chat is open
 

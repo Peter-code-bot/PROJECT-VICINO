@@ -59,8 +59,12 @@ Supabase por cuenta. Sus tokens los renueva un solo dueño: el llavero.
   - `loadChatCatalog(supabase, …)` y `canalesGestionados(supabase)`.
 - **Lo que hoy depende del cliente global del navegador:**
   - `chat-window.tsx` (1120 líneas) lo usa para Realtime (`chat:<id>`, en la
-    línea 522), adjuntos, reconciliación y bloquear
-    (`lib/moderation/use-block-user.ts`).
+    línea 522), adjuntos y reconciliación.
+- **El chat no tiene «Bloquear».** Bloquear vive en el perfil del otro
+  (`perfil/profile-header.tsx:259`, con `useBlockUser`). Desde el chat, el
+  avatar y el nombre del encabezado llevan a `/vendedor/<id>`
+  (`chat-window.tsx:777`), y en el chat solo está «Reportar mensaje»
+  (`chat-window.tsx:1024`).
 - **`@supabase/supabase-js` 2.99.3** trae la opción `accessToken`.
   - Con ella, PostgREST, Storage y Functions piden el token en cada petición.
   - Realtime lo pide al conectar y en cada latido (25 s).
@@ -80,8 +84,8 @@ Supabase por cuenta. Sus tokens los renueva un solo dueño: el llavero.
 
 - Con 2 o más cuentas en el teléfono, `/chat` junta los chats de todas. Cada
   fila dice a qué cuenta le escribieron.
-- Leer, mandar texto y fotos, marcar leído, ocultar y bloquear como la cuenta
-  dueña, sin cambiar de cuenta.
+- Leer, mandar texto y fotos, marcar leído y ocultar como la cuenta dueña, sin
+  cambiar de cuenta.
 - No leídos por cuenta: en los filtros, en la hoja «Cuentas» y en el globo de
   Chat, que suma todas.
 - Mensajes en vivo de todas las cuentas mientras la app está visible.
@@ -92,8 +96,10 @@ Supabase por cuenta. Sus tokens los renueva un solo dueño: el llavero.
 **Non-Goals:**
 
 - Las acciones de venta (elegir producto, iniciar, confirmar o cancelar una
-  venta, responder una intención) y reportar desde el chat de otra cuenta. En
-  esta fase piden cambiar de cuenta; van en la fase 1b.
+  venta, responder una intención), reportar y bloquear desde el chat de otra
+  cuenta. En esta fase piden cambiar de cuenta; van en la fase 1b. Bloquear
+  entra aquí porque vive en el perfil del otro, que se abre como la cuenta
+  activa (D10).
 - Los avisos push de las cuentas no activas. Van en la fase 2, en el change
   `avisos-todas-las-cuentas`, con esbozo al final de este documento.
 - Iniciar una conversación nueva como otra cuenta, desde un producto o un
@@ -239,6 +245,21 @@ cambio, la cookie es de B y el llavero lo ve en el paso 2.2 de D3.
   `olvidar()` final.
 - Devuelve `{ ok: true, sesion }` o `{ ok: false, clase: "credencial" | "red" }`,
   igual que `probarSesion`.
+- **El tope de 35 s se queda a propósito.** Es mayor que los 30 s en que
+  auth-js reintenta por dentro un `/token` caído por transporte, así que un
+  abort nuestro nunca provoca un reenvío fuera de la ventana de reuso de 10 s
+  (`sesion-aislada.ts:29-37`). Los fallos rápidos de red ya los reintenta
+  auth-js dentro de esa ventana.
+- **Los reintentos propios del llavero (D3)** solo reenvían el refresh token
+  después de un fallo sin veredicto, y eso no empeora nada:
+  - si aquella petición nunca llegó a GoTrue, el token sigue valiendo y el
+    reintento salva a B;
+  - si llegó y se perdió la respuesta, los tokens nuevos nunca llegaron al
+    teléfono y la sesión de B ya no tiene arreglo; el 4xx del reintento solo
+    lo hace visible con «venció».
+- **La exposición es la que ya tiene la cuenta activa** con el refresco
+  automático del cliente principal: más o menos un refresco por hora de uso
+  por cuenta, y otro al volver de segundo plano si el token ya venció.
 
 ### D6. Lecturas directas con el cliente de la cuenta; escrituras por una ruta Bearer
 
@@ -251,7 +272,7 @@ cambio, la cookie es de B y el llavero lo ve en el paso 2.2 de D3.
   - El catálogo para pintar.
   - Las firmas de fotos.
   - Realtime.
-  - También dos escrituras que hoy ya van directas: subir fotos y bloquear.
+  - También una escritura que hoy ya va directa: subir fotos.
   - RLS es la guarda, igual que hoy.
 - **Escrituras con lógica de servidor, por `POST /api/chat/como`:**
   - `enviar`: saneo de HTML, 2000 caracteres, prefijo de adjuntos, métricas y
@@ -362,8 +383,11 @@ Authorization: Bearer <access token de B>
     `acciones.reportar` devuelven `{ requiereCambio: true }` para B.
   - La interfaz abre la hoja «Cambia a <B> para hacer esto», que llama a
     `cambiarACuenta(B)` y vuelve al mismo chat.
-- **Bloquear** usa el cliente de B, porque hoy ya es una inserción directa en
-  `user_blocks`.
+- **El perfil del otro también pide cambiar.** En el chat de B, el avatar y
+  el nombre del encabezado (`chat-window.tsx:777`) no llevan a
+  `/vendedor/<id>`: abren la misma hoja. Ese perfil se abriría como la cuenta
+  activa, y ahí «Bloquear» bloquearía como A mientras B sigue expuesta a
+  quien quería bloquear. En el chat de A no cambia nada.
 
 ### D11. La bandeja une, ordena y deduplica en una función pura
 
@@ -472,11 +496,13 @@ se cambia de cuenta.
     verde.
   - E2E de la cuenta activa antes y después.
   - El interruptor apagado no crea nada nuevo.
-- **[Riesgo] Contestar como la cuenta equivocada.**
+- **[Riesgo] Contestar o bloquear como la cuenta equivocada.**
   → Mitigación:
   - «Respondes como <cuenta>» en el encabezado y en la caja.
   - El autor lo pone el servidor a partir del token verificado, nunca el
     cliente.
+  - En el chat de B, el perfil del otro no se abre como la cuenta activa: pide
+    cambiar a B (D10).
 - **[Riesgo] Tokens en registros.**
   → Mitigación:
   - Solo en el encabezado `Authorization`, que Sentry sanea.
@@ -583,8 +609,9 @@ se cambia de cuenta.
     │ [📷] Escribe como Tacos Lupe…  ➤ │
     └──────────────────────────────────┘
 
-- Una acción de venta o «Reportar» abre una hoja con el texto «Para hacer esto,
-  cambia a Tacos Lupe», y los botones [Cambiar a Tacos Lupe] y [Cancelar].
+- Una acción de venta, «Reportar» o tocar el avatar de Ana abre una hoja con el
+  texto «Cambia a Tacos Lupe para hacer esto» y los botones [Cambiar a Tacos
+  Lupe] y [Cancelar].
 - La hoja «Cuentas» pone un globo con los no leídos junto a cada cuenta
   dormida.
 - A 1280 px es la misma lista, más ancha. Se revisan los dos anchos antes del

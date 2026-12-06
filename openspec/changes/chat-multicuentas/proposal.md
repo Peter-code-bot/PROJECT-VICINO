@@ -32,9 +32,10 @@ Messenger. Este change es (a). La bandeja que construye es la misma a la que
   una sola cuenta, `/chat` se ve igual que hoy.
 - **Contestar como la cuenta dueña, sin cambiar de cuenta.** El chat de una
   cuenta que no es la activa se abre en la misma ruta `/chat/<id>`. Se lee, se
-  manda texto y fotos, se marca como leído, se oculta y se bloquea con la
-  sesión de esa cuenta. La pantalla dice siempre «Respondes como <cuenta>».
-  Las acciones de venta y reportar piden cambiar de cuenta en esta fase.
+  manda texto y fotos, se marca como leído y se oculta con la sesión de esa
+  cuenta. La pantalla dice siempre «Respondes como <cuenta>». Las acciones de
+  venta, reportar y abrir el perfil del otro (donde se bloquea) piden cambiar
+  de cuenta en esta fase.
 - **No leídos por cuenta** (T-30 de CUENTAS): en los filtros de la bandeja y en
   la hoja «Cuentas». El globo de la pestaña Chat suma todas las cuentas del
   teléfono.
@@ -59,8 +60,9 @@ Messenger. Este change es (a). La bandeja que construye es la misma a la que
 Lo que sigue, cada cosa en su propio change:
 
 - **Fase 1b:** las acciones de venta (elegir producto, iniciar, confirmar o
-  cancelar una venta, responder una intención de compra) y reportar, también
-  como la otra cuenta. Usan el mismo patrón que este change.
+  cancelar una venta, responder una intención de compra), reportar y
+  bloquear, también como la otra cuenta. Usan el mismo patrón que este
+  change.
 - **Fase 2, `avisos-todas-las-cuentas` (T-33):** avisos push de todas las
   cuentas del teléfono. Trae la tabla `dispositivos_push`, el cambio de
   `send-push` y el del aviso de privacidad. Es la única parte con migración;

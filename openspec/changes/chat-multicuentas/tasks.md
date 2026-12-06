@@ -50,15 +50,15 @@
 - [ ] 5.2 Cascarón `chat/[id]/chat-de-otra-cuenta.tsx` y el cambio en `chat/[id]/page.tsx` según D9: pista en `sessionStorage`, sondeo con cada cuenta guardada y la misma pantalla de no encontrado. Con el interruptor apagado, `notFound()` igual que hoy.
 - [ ] 5.3 Adaptador de acciones hacia `/api/chat/como` con `credentials: "omit"`. `use-visible-chat-read.ts` manda `leer` por la ruta cuando el chat es de otra cuenta.
 - [ ] 5.4 «Respondes como <cuenta>» en el encabezado, con 2 o más cuentas, y «Escribe como <B>…» en la caja.
-- [ ] 5.5 Fotos como B en `chat-media/<chatId>/<B>/…` y firmas con el cliente de B. Bloquear como B (`blocker_id = B`).
-- [ ] 5.6 `hoja-cambiar-para-actuar.tsx`: venta, intención, producto y reportar piden cambiar a B, y tras el cambio se vuelve al mismo chat con B activa.
+- [ ] 5.5 Fotos como B en `chat-media/<chatId>/<B>/…` y firmas con el cliente de B.
+- [ ] 5.6 `hoja-cambiar-para-actuar.tsx`: venta, intención, producto, reportar y el avatar o el nombre del otro en el encabezado piden cambiar a B, y tras el cambio se vuelve al mismo chat con B activa. En el chat de A, el avatar sigue llevando a `/vendedor/<id>`.
 - [ ] 5.7 Casos de borde: B sale de la bóveda con su chat abierto («Esa cuenta ya no está en este teléfono.») y B pasa a ser la activa (recarga a la página normal). En los dos se llama a `soltarClienteDeCuenta`.
 - [ ] 5.8 Métricas según D15: el cascarón no emite visitas, con una prueba que lo fija.
 
 ## 6. Calidad y PR
 
 - [ ] 6.1 `.github/workflows/security.yml` corre las pruebas nuevas, `scripts/test-chat-como-server.ts` y `lib/cuentas/*.test.ts`.
-- [ ] 6.2 E2E local `tests/bandeja-unificada.spec.ts` (Playwright, proyecto `mobile`, 375×812) con las dos cuentas de prueba: bandeja, contestar como B, foto, leído, ocultar, pedir el cambio para vender e interruptor apagado.
+- [ ] 6.2 E2E local `tests/bandeja-unificada.spec.ts` (Playwright, proyecto `mobile`, 375×812) con las dos cuentas de prueba: bandeja, contestar como B, foto, leído, ocultar, pedir el cambio para vender y al tocar el avatar, e interruptor apagado.
 - [ ] 6.3 Revisión visual a 375×812 y a 1280×800, con capturas para el PR.
 - [ ] 6.4 `pnpm type-check`, `pnpm lint` y `pnpm build` en verde.
 - [ ] 6.5 `codex-review-loop` hasta su reporte final. El pase de seguridad (llavero, ruta Bearer y cascarón) lo hace un solo agente en Fable.
