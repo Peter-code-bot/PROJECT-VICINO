@@ -57,12 +57,39 @@
 -- el evento primero (la FK de su hilo corre antes que publicacion_cuenta), y
 -- salir toma la llave de mando primero y suelta asistencias antes de contar
 -- miembros (seccion 1.13).
--- Residuos conocidos, no se arreglan aqui (40P01 raro, se reintenta):
--- delete_user_data no toma llaves y borra publicaciones antes que membresias,
--- asi que rara vez se cruza con una salida simultanea. Y cuando sale la duena,
--- alternar llama a comunidad_traspasa_mando, que escribe communities ANTES de
--- soltar sus asistencias: se puede cruzar con quien borre el hilo de un evento
--- al que ella va, o con una RPC de evento que no tome la llave de mando.
+-- Residuos conocidos, no se arreglan aqui. Son raros y no pierden datos, pero
+-- NADA los reintenta solo: en cada uno Postgres aborta una de las dos
+-- transacciones con 40P01 y quien la lanzo tiene que repetir la accion.
+-- - Salida contra borrado de cuenta: delete_user_data no toma llaves y borra
+--   publicaciones antes que membresias, asi que rara vez se cruza con una
+--   salida simultanea. Si se cruzan, Postgres aborta una con 40P01 y hay que
+--   repetirla.
+-- - Sale la duena: alternar llama a comunidad_traspasa_mando, que escribe
+--   communities ANTES de soltar sus asistencias; se puede cruzar con quien
+--   borre el hilo de un evento al que ella va, o con una RPC de evento que no
+--   tome la llave de mando. Postgres aborta una con 40P01 y hay que repetirla.
+-- - Canjear contra resolver_solicitud_union (seccion 2, A): canjear tiene la
+--   llave de membresia y espera la fila de la solicitud pendiente; resolver
+--   tiene esa fila y espera la llave. Postgres aborta una con 40P01 y hay que
+--   repetirla.
+-- - Canjear contra editar_visibilidad_comunidad(c, false) (seccion 2, B), con
+--   una solicitud pendiente en una privada: canjear tiene la solicitud y espera
+--   communities; abrir la comunidad tiene communities y espera las pendientes.
+--   Postgres aborta una con 40P01 y hay que repetirla.
+-- - Canjear contra delete_user_data de quien creo el enlace (seccion 2, C):
+--   canjear tiene la fila del enlace y espera communities; delete_user_data
+--   tiene communities y, al borrar el perfil, el SET NULL de
+--   community_invites.creada_por espera la fila del enlace. Postgres aborta una
+--   con 40P01 y hay que repetirla.
+--   NOTA PARA T9: cuando T9 toque delete_user_data, que ponga en NULL
+--   community_invites.creada_por de la persona borrada al principio, antes de
+--   lo primero que bloquea communities (comunidad_traspasa_mando), con un
+--   UPDATE explicito como el que ya hace para resolved_by. Asi la fila del
+--   enlace va antes que communities, como en canjear, y el ciclo C desaparece.
+-- Los arreglos de fondo de A y B reescriben funciones que ya existen, fuera de
+-- lo que permite D13: lo decide Pedro. Resolver tomaria la llave de membresia
+-- antes de bloquear la solicitud; editar_visibilidad cancelaria las pendientes
+-- antes de escribir communities.
 -- ---------------------------------------------------------------------------
 
 -- Ningun ALTER se queda esperando un candado: si no lo consigue en 5 s, la
@@ -646,12 +673,31 @@ create trigger asistencias_sueltas_al_salir
 -- ninguna otra; revocar solo actualiza la fila, sin llaves. Ninguna toma la
 -- llave de mando y despues una fila de enlace.
 --
--- Residuo conocido, no se arregla aqui (40P01 raro, se reintenta): con la
--- llave de membresia ya tomada, canjear un enlace directo de una privada pasa
--- a aceptada la solicitud pendiente de quien canjea; resolver_solicitud_union
--- bloquea esa misma fila y despues pide la llave para aceptar. Si un moderador
--- acepta la solicitud en el mismo instante en que la persona canjea, una de
--- las dos aborta; al reintentar, la persona ya es miembro.
+-- Residuos conocidos de canjear, no se arreglan aqui (copiados en la
+-- cabecera). Son raros y no pierden datos, pero NADA los reintenta solo: en
+-- los tres Postgres aborta una de las dos transacciones con 40P01 y quien la
+-- lanzo tiene que repetir la accion.
+-- A. Contra resolver_solicitud_union. Con la llave de membresia ya tomada,
+--    canjear un enlace directo de una privada pasa a aceptada la solicitud
+--    pendiente de quien canjea; resolver_solicitud_union bloquea esa misma fila
+--    y despues pide la llave para aceptar. Si un moderador acepta la solicitud
+--    en el mismo instante en que la persona canjea, Postgres aborta una de las
+--    dos con 40P01 y hay que repetirla; al repetir, la persona ya es miembro.
+-- B. Contra editar_visibilidad_comunidad(c, false). El mismo caso (privada,
+--    enlace directo, solicitud pendiente) mientras la duena abre la comunidad:
+--    canjear bloquea la solicitud y despues communities (el alta de alternar
+--    dispara comunidad_cuenta_miembros); abrirla escribe communities y despues
+--    cancela las pendientes. Postgres aborta una de las dos con 40P01 y hay que
+--    repetirla. Lo impone el orden que fija el plan para canjear: llave,
+--    enlace, pendiente a aceptada y luego alternar.
+-- C. Contra delete_user_data de quien creo el enlace. canjear tiene la fila del
+--    enlace (FOR UPDATE) y despues espera communities por el alta;
+--    delete_user_data bloquea communities pronto (traspaso de mando, borrado de
+--    publicaciones y de membresias) y borra el perfil al final, y el ON DELETE
+--    SET NULL de community_invites.creada_por espera la fila del enlace. Se
+--    expone cualquier canje que termine en miembro, tambien en publicas.
+--    Postgres aborta una de las dos con 40P01 y hay que repetirla. Lo quita T9
+--    (nota en la cabecera).
 -- ===========================================================================
 
 -- ---------------------------------------------------------------------------
@@ -1044,7 +1090,10 @@ grant execute on function public.canjear_invitacion_comunidad(text) to authentic
 -- enlace ya fue invitado. El organizador, solo con la regla de D5
 -- (organizador_id = owner_id y su perfil no oculto). El evento, solo en una
 -- publica: el proximo que no esta cancelado ni terminado
--- (comunidad_evento_fin) y cuyo hilo, si tiene, no esta oculto.
+-- (comunidad_evento_fin), solo por sus propios datos. Su hilo no cuenta:
+-- oculto, borrado o sin hilo, el evento sale igual. Para bajar un evento se
+-- cancela (el mando, o un admin o moderador global de VICINO: D3); ocultar su
+-- hilo no lo baja.
 -- ---------------------------------------------------------------------------
 create or replace function public.vista_invitacion_comunidad(p_token text)
 returns table (
@@ -1103,11 +1152,6 @@ as $function$
          and x.community_id = c.id
          and x.cancelado_at is null
          and public.comunidad_evento_fin(x.inicia_at, x.termina_at) >= now()
-         and (x.post_id is null
-              or exists (select 1
-                           from public.community_posts p
-                          where p.id = x.post_id
-                            and p.is_hidden = false))
        order by x.inicia_at, x.id
        limit 1
    ) ev on true
@@ -1116,7 +1160,7 @@ as $function$
 $function$;
 
 comment on function public.vista_invitacion_comunidad(text) is
-  'Vista previa de un enlace de invitacion para la pagina de unirse, tambien sin sesion. Solo service_role. estado: no_disponible, revocada, caducada, agotada o vigente (orden de canjear); solo con vigente salen nombre, foto, categoria, privacidad, miembros, el organizador con la regla de D5 y, si la comunidad es publica, su proximo evento sin cancelar ni terminar y con su hilo sin ocultar. Cero filas si el token no existe o tiene otra forma.';
+  'Vista previa de un enlace de invitacion para la pagina de unirse, tambien sin sesion. Solo service_role. estado: no_disponible, revocada, caducada, agotada o vigente (orden de canjear); solo con vigente salen nombre, foto, categoria, privacidad, miembros, el organizador con la regla de D5 y, si la comunidad es publica, su proximo evento sin cancelar ni terminar (por sus propios datos: su hilo no cuenta). Cero filas si el token no existe o tiene otra forma.';
 
 revoke all on function public.vista_invitacion_comunidad(text) from public, anon, authenticated;
 grant execute on function public.vista_invitacion_comunidad(text) to service_role;

@@ -635,42 +635,19 @@ test("la vista previa solo muestra el evento si la comunidad es publica", async 
   await nuevoEvento(publica, "Limpieza del parque", "2 days");
   await nuevoEvento(privada, "Reunion de vecinos", "2 days");
 
-  const enPublica = sola(await vista(dePublica.token));
-  assert.equal(enPublica.estado, "vigente");
-  assert.equal(enPublica.evento_titulo, "Limpieza del parque");
-  assert.equal(enPublica.evento_lugar, "Parque del barrio");
-  assert.ok(enPublica.evento_inicia_at instanceof Date);
-  assert.ok(await cerca(enPublica.evento_inicia_at, "2 days"));
-
+  const { estado, evento_titulo, evento_lugar, evento_inicia_at } = sola(await vista(dePublica.token));
+  assert.deepEqual([estado, evento_titulo, evento_lugar], ["vigente", "Limpieza del parque", "Parque del barrio"]);
+  assert.ok(evento_inicia_at instanceof Date && (await cerca(evento_inicia_at, "2 days")));
   // En la privada el resto si sale (quien tiene el enlace ya fue invitado), el evento no.
   const enPrivada = sola(await vista(dePrivada.token));
-  assert.equal(enPrivada.estado, "vigente");
-  assert.equal(enPrivada.es_privada, true);
-  assert.ok(enPrivada.nombre);
+  assert.deepEqual([enPrivada.estado, enPrivada.es_privada, Boolean(enPrivada.nombre)], ["vigente", true, true]);
   assert.deepEqual([enPrivada.evento_titulo, enPrivada.evento_inicia_at, enPrivada.evento_lugar], [null, null, null]);
-
-  // El proximo: ni cancelado, ni terminado, ni con su hilo oculto.
-  const otra = await nuevaComunidad(db, owner);
-  const deOtra = await crearEnlace(owner, otra);
-  await nuevoEvento(otra, "Evento cancelado", "1 hour", { cancelado: true });
-  await nuevoEvento(otra, "Evento pasado", "-3 days");
-  const hiloOculto = await nuevaPublicacion(otra, owner);
-  await nuevoEvento(otra, "Evento con hilo oculto", "2 hours", { postId: hiloOculto });
-  await db.query("update public.community_posts set is_hidden = true where id = $1", [hiloOculto]);
-  await nuevoEvento(otra, "Feria del barrio", "3 days", { postId: await nuevaPublicacion(otra, owner) });
-  await nuevoEvento(otra, "Evento mas lejano", "5 days");
-  assert.equal(sola(await vista(deOtra.token)).evento_titulo, "Feria del barrio");
-
-  // Uno que empezo hace una hora sin hora de fin termina 4 h despues: todavia cuenta.
-  await nuevoEvento(otra, "Evento en curso", "-1 hour");
-  assert.equal(sola(await vista(deOtra.token)).evento_titulo, "Evento en curso");
-
   // Con el enlace revocado, ni el evento.
   await revocar(owner, dePublica.invite_id);
   assert.equal(await estadoDeVista(dePublica.token), "revocada");
 });
 
-// --- Pruebas de mas: revocar, crear, la publica que se cierra, el organizador de D5 y los permisos ---
+// --- Pruebas de mas: revocar, crear, la publica que se cierra, la vista (evento D3, organizador D5), permisos ---
 
 test("revocar: solo el mando, y revocar dos veces no falla", async () => {
   const [owner, moderador, miembro] = await perfiles(3);
@@ -722,6 +699,30 @@ test("un enlace creado en una publica no entra directo si la comunidad se cierra
   assert.deepEqual(await canjear(vecino, enlace.token), { community_id: comunidad, resultado: "solicitud" });
   assert.deepEqual((await solicitudesDe(comunidad, vecino)).map((s) => s.status), ["pendiente"]);
   assert.equal(await esMiembroActivo(comunidad, vecino), false);
+});
+
+test("la vista previa muestra el evento aunque su hilo este oculto, y nunca uno cancelado", async () => {
+  const owner = await nuevoPerfil(db);
+  const comunidad = await nuevaComunidad(db, owner);
+  const { token } = await crearEnlace(owner, comunidad);
+  const evento = async () => sola(await vista(token)).evento_titulo;
+  // El proximo que no esta cancelado ni terminado. Su hilo no cuenta: con el hilo oculto sale igual.
+  await nuevoEvento(comunidad, "Evento pasado", "-3 days");
+  const hilo = await nuevaPublicacion(comunidad, owner);
+  await nuevoEvento(comunidad, "Evento con hilo oculto", "2 hours", { postId: hilo });
+  await db.query("update public.community_posts set is_hidden = true where id = $1", [hilo]);
+  await nuevoEvento(comunidad, "Feria del barrio", "3 days");
+  assert.equal(await evento(), "Evento con hilo oculto");
+  // Uno que empezo hace una hora sin hora de fin termina 4 h despues: todavia cuenta.
+  await nuevoEvento(comunidad, "Evento en curso", "-1 hour");
+  assert.equal(await evento(), "Evento en curso");
+  // Un evento se baja cancelandolo (D3), y cancelado nunca sale: ni si no queda otro, ni con su hilo a la vista.
+  await db.query("update public.community_events set cancelado_at = now() where community_id = $1", [comunidad]);
+  assert.equal(await evento(), null);
+  const hiloVisible = await nuevaPublicacion(comunidad, owner);
+  await nuevoEvento(comunidad, "Evento cancelado", "1 hour", { cancelado: true, postId: hiloVisible });
+  await nuevoEvento(comunidad, "Evento mas lejano", "5 days");
+  assert.equal(await evento(), "Evento mas lejano");
 });
 
 test("la vista previa dice el organizador solo con la regla de D5", async () => {

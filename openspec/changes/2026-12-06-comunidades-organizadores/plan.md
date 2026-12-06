@@ -554,8 +554,12 @@ test("salir suelta las asistencias antes de contar miembros", ...);
     authenticated`, grant solo a `service_role`. `estado` in `vigente`, `caducada`,
     `revocada`, `agotada`, `no_disponible` (mismo orden que canjear: no disponible,
     revocada, caducada, agotada). Cero filas si el token no existe o tiene otra forma.
-    Organizador solo con la regla de D5. Evento (el proximo no cancelado, con su
-    publicacion sin ocultar) solo si es publica y `vigente`.
+    Organizador solo con la regla de D5. Evento solo si es publica y `vigente`: el
+    proximo que no esta cancelado ni terminado, por sus propios datos. Regla decidida
+    tras la revision de la Tarea 3 (reemplaza lo que D3 dice del hilo oculto): la
+    visibilidad de un evento NO depende de su publicacion (el hilo), este oculta, borrada
+    o sea nula; para bajar un evento se cancela (el mando, o un admin o moderador global
+    de VICINO, como dice D3).
 
 - [ ] **Paso 1: escribir la prueba que falla:**
 
@@ -610,8 +614,11 @@ test("la vista previa solo muestra el evento si la comunidad es publica", ...);
   - `comunidad_ve_eventos(p_community_id uuid) returns boolean` (sin grant): hay sesion,
     la comunidad esta viva, y la persona es miembro activo o la comunidad es publica sin
     bloqueo con el dueno.
-  - Filtro de todo evento leido: `comunidad_ve_eventos` y, si `post_id` no es nulo, esa
-    publicacion no esta oculta.
+  - Filtro de todo evento leido: solo `comunidad_ve_eventos` y los datos del propio
+    evento. Misma regla que la vista previa (Tarea 3): la visibilidad de un evento NO
+    depende de su publicacion, este oculta, borrada o sea nula, asi que ninguna lista ni
+    lectura de eventos filtra por el estado de su publicacion; para bajar un evento se
+    cancela (D3).
   - `crear_evento_comunidad(p_community_id uuid, p_titulo text, p_inicia_at timestamptz,
     p_lugar_nombre text, p_descripcion text default '', p_termina_at timestamptz default
     null, p_lugar_direccion text default null, p_lugar_lat double precision default null,
@@ -720,8 +727,9 @@ test("editar solo la descripcion no avisa", ...);
 test("cancelar avisa y cierra la asistencia", ...);
   // avisos 'cancelado'; asistir -> "Ese evento esta cancelado."; cancelar otra vez -> 0 avisos nuevos;
   // admin global cancela sin ser miembro; un miembro -> 42501
-test("la moderacion de la publicacion manda sobre el evento", ...);
-  // is_hidden = true en la publicacion -> las tres lecturas dejan de devolverlo
+test("ocultar la publicacion no baja el evento", ...);
+  // is_hidden = true en la publicacion -> las tres lecturas lo siguen devolviendo (regla
+  // de la Tarea 3); para bajarlo se cancela
 test("el evento sobrevive a quien lo creo", ...);
   // creo un moderador con asistentes; un miembro que lo bloqueo lo sigue viendo;
   // se le suspende -> los miembros lo siguen viendo;
@@ -1272,6 +1280,10 @@ test("qr: token invalido da 404", ...);
   - `EventosSeccion({ communityId, iniciales: FilaEvento[] })`: lista de proximos con
     Editar, Cancelar (`ConfirmarDialog`: "Cancelar evento" / "Avisaremos a quienes
     marcaron Asistire.") y Asistentes (hoja con la lista paginada).
+  - Hilo de un evento (regla de la Tarea 3: el evento no depende de su publicacion):
+    quien modera ve "Cancelar evento" en lugar de "Ocultar", con este mismo
+    `ConfirmarDialog` y `cancelarEvento`, porque ocultar o borrar el hilo no baja el
+    evento. Lo ofrece el menu de `PostCard` cuando recibe `evento` (Tarea 17).
 
 - [ ] **Paso 1:** `pnpm type-check` con los usos escritos. Esperado: FAIL.
 - [ ] **Paso 2:** implementar.
