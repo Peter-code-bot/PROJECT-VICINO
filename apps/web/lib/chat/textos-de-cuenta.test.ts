@@ -7,14 +7,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as textos from "./textos-de-cuenta";
 import {
+  COMPROBANDO_LA_CUENTA,
   CUENTA_YA_NO_ESTA,
   cambiaParaHacerlo,
+  cambiarA,
   escribeComo,
   etiquetaNoLeidos,
   noPudimosCargar,
   paraCuenta,
   respondesComo,
   sesionVencida,
+  ventasSeManejanDesde,
 } from "./textos-de-cuenta";
 
 const LUPE = "Tacos Lupe";
@@ -28,6 +31,15 @@ test("cada aviso dice exactamente su texto", () => {
   assert.equal(noPudimosCargar(LUPE), "No pudimos cargar los chats de Tacos Lupe. Reintentando.");
   assert.equal(CUENTA_YA_NO_ESTA, "Esa cuenta ya no está en este teléfono.");
   assert.equal(etiquetaNoLeidos(3), "3 no leídos");
+});
+
+test("el chat de otra cuenta: ventas, el boton de cambiar y la comprobacion de la cuenta (tarea 16)", () => {
+  assert.equal(ventasSeManejanDesde(LUPE), "Las ventas de este chat se manejan desde Tacos Lupe.");
+  assert.equal(cambiarA(LUPE), "Cambiar a Tacos Lupe");
+  assert.equal(COMPROBANDO_LA_CUENTA, "Comprobando la cuenta");
+  for (const texto of [ventasSeManejanDesde(LUPE), cambiarA(LUPE)]) {
+    assert.equal(texto, texto.normalize("NFC"), texto);
+  }
 });
 
 test("la etiqueta de conteo va en singular con 1 y en plural con 2", () => {

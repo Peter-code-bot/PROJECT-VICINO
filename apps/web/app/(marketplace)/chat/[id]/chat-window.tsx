@@ -9,7 +9,7 @@ import { useCuentaDelChat } from "@/components/chat/cuenta-del-chat";
 import type { AccionesDelChat } from "@/lib/chat/acciones-de-otra-cuenta";
 import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
 import { atributosDeNavegacion } from "@/lib/chat/navegacion-del-chat";
-import { escribeComo, respondesComo } from "@/lib/chat/textos-de-cuenta";
+import { cambiarA, escribeComo, respondesComo, ventasSeManejanDesde } from "@/lib/chat/textos-de-cuenta";
 import { cuentasParaVivo } from "@/lib/chat/vivo-de-cuenta";
 import type { Cuenta } from "@/lib/cuentas/boveda";
 import { nombreVisible } from "@/lib/cuentas/cambio";
@@ -19,7 +19,7 @@ import { recuperacionConexion } from "@/lib/realtime/recuperacion-conexion";
 import { reconciliarChat, recuperarVentasChat, fusionarMensajes, ultimoConfirmado, type Cursor, type Intervalo } from "@/lib/realtime/reconciliar-chat";
 import { formatPrice, formatRelativeTime, cleanDisplayName } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
-import { ArrowUp, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock } from "lucide-react";
+import { ArrowUp, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock, MoreVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { sendMessage, getMessagesBefore } from "../actions";
 import { attributionCaptureEnabled } from "@/lib/atribucion/flags";
@@ -172,6 +172,11 @@ export function ChatWindow({
   // sus acciones y su acuse de lectura (D10). Los memos dependen del campo que
   // leen, no del objeto: un valor del proveedor con otra identidad no los rehace.
   const cuenta = useCuentaDelChat();
+  // El chat de una cuenta dormida (D10). Lo que solo hace la activa (vender,
+  // elegir producto, reportar, abrir el perfil) pide cambiar de cuenta: aqui
+  // una accion de servidor correria con la cookie de la activa. Las
+  // operaciones no se consultan y sus mensajes van como texto (R8).
+  const otraCuenta = cuenta?.esOtraCuenta ? cuenta : null;
   const accionesDeLaCuenta = cuenta?.acciones;
   const acciones = useMemo(
     () => (accionesDeLaCuenta ? sinTextoDelFallo(accionesDeLaCuenta) : ACCIONES_DE_LA_ACTIVA),
@@ -252,7 +257,7 @@ export function ChatWindow({
   const operations = useChatOperations(chatId, [
     ...messages.filter(message => ["purchase_intent", "sale_proposed"].includes(message.message_type ?? "")).map(message => message.id),
     ...saleConfirmations.map(sale => sale.id),
-  ], restoredHistory, operationsAllowed);
+  ], restoredHistory, operationsAllowed && !otraCuenta);
   const refreshOperationsRef = useRef<() => void>(() => {});
   const { refresh: refreshOperations } = operations;
   useEffect(() => { refreshOperationsRef.current = () => { void refreshOperations(); }; }, [refreshOperations]);
@@ -269,7 +274,7 @@ export function ChatWindow({
   // decian "Ningun participante tiene productos disponibles". Si no se pudo
   // saber (null) se muestran como antes.
   const hayQueVender = eligibleProduct || hayProductosDisponibles !== false;
-  const showSaleForm = salesStatus === "ready" && !!saleDraft && saleDraft.revision === activeProduct.revision && saleDraft.productId === product?.id && eligibleProduct;
+  const showSaleForm = !otraCuenta && salesStatus === "ready" && !!saleDraft && saleDraft.revision === activeProduct.revision && saleDraft.productId === product?.id && eligibleProduct;
   const messagesEndRef = useRef<HTMLDivElement>(null);
   // A5.1: refs for the load-older flow.
   // scrollContainerRef -- the overflow-y-auto wrapper around the message
@@ -838,6 +843,26 @@ export function ChatWindow({
     })();
   }
 
+  const nombreDelOtro = cleanDisplayName(publicProfileName(otherUser));
+  const etiquetaDelPerfil = publicProfileName(otherUser) ? `Ver perfil de ${nombreDelOtro}` : "Perfil de usuario";
+  // El avatar, el nombre y el producto del encabezado. Con la cuenta activa son
+  // el enlace al perfil; en el chat de otra cuenta, un boton que pide cambiar.
+  const contacto = (
+    <>
+      <UserAvatar src={otherUser?.foto} name={nombreDelOtro} size="sm" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold text-[color:var(--fg)]">
+          {nombreDelOtro}
+        </p>
+        {product && (
+          <p className="truncate text-xs text-[color:var(--fg-muted)]">
+            {product.titulo}
+          </p>
+        )}
+      </div>
+    </>
+  );
+
   return (
     <div {...atributosDeNavegacion(medirNavegacion ?? true, readinessToken)} className="flex flex-col h-full min-h-0">
       {/* Header, «iOS 26 Flotante» (spec Liquid Glass, elemento 9): regreso
@@ -853,28 +878,34 @@ export function ChatWindow({
           </Glass>
         </Link>
         <Glass className="flex min-w-0 flex-1 items-center rounded-full">
-          <Link
-            href={`/vendedor/${otherUser?.id ?? ""}`}
-            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full py-1 pl-1 pr-4"
-            aria-label={publicProfileName(otherUser) ? `Ver perfil de ${cleanDisplayName(publicProfileName(otherUser))}` : "Perfil de usuario"}
-          >
-            <UserAvatar src={otherUser?.foto} name={cleanDisplayName(publicProfileName(otherUser))} size="sm" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-[color:var(--fg)]">
-                {cleanDisplayName(publicProfileName(otherUser))}
-              </p>
-              {product && (
-                <p className="truncate text-xs text-[color:var(--fg-muted)]">
-                  {product.titulo}
-                </p>
-              )}
-            </div>
-          </Link>
+          {otraCuenta ? (
+            // El perfil se abre como la cuenta activa: aqui pide cambiar.
+            <button
+              type="button"
+              onClick={() => otraCuenta.pedirCambio()}
+              aria-haspopup="dialog"
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full py-1 pl-1 pr-4 text-left"
+              aria-label={etiquetaDelPerfil}
+            >
+              {contacto}
+            </button>
+          ) : (
+            <Link
+              href={`/vendedor/${otherUser?.id ?? ""}`}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full py-1 pl-1 pr-4"
+              aria-label={etiquetaDelPerfil}
+            >
+              {contacto}
+            </Link>
+          )}
         </Glass>
         {(hayQueVender || pendingOperation) && (
           <Button
-            disabled={!operations.ready}
+            disabled={!otraCuenta && !operations.ready}
+            aria-haspopup={otraCuenta ? "dialog" : undefined}
             onClick={(event) => {
+              // La venta se hace desde la cuenta del chat.
+              if (otraCuenta) { otraCuenta.pedirCambio(); return; }
               if (pendingOperation) {
                 historyOpenerRef.current = event.currentTarget;
                 operations.reveal(pendingOperation);
@@ -920,7 +951,23 @@ export function ChatWindow({
         </div>
       )}
 
-      {salesStatus !== "ready" && <div className="mx-4 shrink-0 text-xs text-fg-muted" role="status">
+      {/* En lugar de las operaciones y su historial: las ventas de este chat
+          son de la cuenta del chat. */}
+      {otraCuenta && (
+        <div className="mx-4 mb-1 flex shrink-0 flex-wrap items-center justify-between gap-x-3 rounded-xl bg-[color:var(--bg-elev-2)] pl-3 pr-1 text-xs shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] dark:bg-[color:var(--card-2)]">
+          <p className="min-w-0 flex-1 basis-48 py-2 text-fg-muted">{ventasSeManejanDesde(otraCuenta.nombre)}</p>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => otraCuenta.pedirCambio()}
+            className="ml-auto min-h-12 max-w-full shrink-0 truncate rounded-lg px-2 font-semibold text-brand dark:text-brand-hi"
+          >
+            {cambiarA(otraCuenta.nombre)}
+          </button>
+        </div>
+      )}
+
+      {!otraCuenta && salesStatus !== "ready" && <div className="mx-4 shrink-0 text-xs text-fg-muted" role="status">
         {salesStatus === "loading" ? "Cargando confirmaciones…" : <>
           No se pudieron actualizar las confirmaciones. <button type="button" className="min-h-12 font-semibold text-brand"
             disabled={retryingSales || recovery === "denied"} onClick={() => retrySalesRef.current()}>{retryingSales ? "Reintentando…" : "Reintentar"}</button>
@@ -946,7 +993,12 @@ export function ChatWindow({
             <button
               type="button"
               className="min-h-12 rounded-lg px-2 font-semibold text-brand"
-              onClick={() => setShowProductSelector((value) => !value)}
+              aria-haspopup={otraCuenta ? "dialog" : undefined}
+              onClick={() => {
+                // El selector lee y elige como la cuenta activa: aqui pide cambiar.
+                if (otraCuenta) otraCuenta.pedirCambio();
+                else setShowProductSelector((value) => !value);
+              }}
             >
               {showProductSelector ? "Cerrar selección" : product ? "Cambiar producto" : "Elegir producto"}
             </button>
@@ -955,18 +1007,20 @@ export function ChatWindow({
             <span className="text-muted-foreground">Este producto ya no está disponible para confirmar una venta.</span>
           )}
         </div>
-        <button
-          ref={historyTriggerRef}
-          type="button"
-          onClick={(event) => { historyOpenerRef.current = event.currentTarget; setShowHistoryModal(true); }}
-          className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg font-medium py-1 px-2.5 rounded-lg hover:bg-muted transition-colors ml-auto min-h-12"
-          aria-label="Abrir historial de ventas del chat"
-        >
-          <Clock className="w-3.5 h-3.5" />
-          <span>Historial</span>
-        </button>
+        {!otraCuenta && (
+          <button
+            ref={historyTriggerRef}
+            type="button"
+            onClick={(event) => { historyOpenerRef.current = event.currentTarget; setShowHistoryModal(true); }}
+            className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg font-medium py-1 px-2.5 rounded-lg hover:bg-muted transition-colors ml-auto min-h-12"
+            aria-label="Abrir historial de ventas del chat"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Historial</span>
+          </button>
+        )}
       </div>
-      {showProductSelector && <ChatProductSelector key={activeProduct.revision} chatId={chatId} currentUserId={currentUserId} active={activeProduct}
+      {!otraCuenta && showProductSelector && <ChatProductSelector key={activeProduct.revision} chatId={chatId} currentUserId={currentUserId} active={activeProduct}
         onRefresh={() => retryRecoveryRef.current()}
         onSelected={(next) => { applyProduct(next); setSaleDraft(null); setShowProductSelector(false); syncChatRef.current(); }} />}
       {saleDraft && !showSaleForm && salesStatus === "ready" && <p role="status" className="mx-4 text-xs text-muted-foreground">
@@ -1003,7 +1057,7 @@ export function ChatWindow({
         </Link>
       )}
 
-      {operations.error && <div role="alert" className="mx-4 text-sm text-fg-muted">
+      {!otraCuenta && operations.error && <div role="alert" className="mx-4 text-sm text-fg-muted">
         {operations.error} <button type="button" className="min-h-12 font-semibold text-brand-hi" onClick={() => void operations.refresh()}>Actualizar operaciones</button>
       </div>}
       {/* Mensajes y composer flotante. Las burbujas pasan por detras del
@@ -1029,7 +1083,9 @@ export function ChatWindow({
         )}
         {messages.map((msg) => {
           const isOwn = msg.autor_id === currentUserId;
-          const isOperation = ["purchase_intent", "sale_proposed"].includes(msg.message_type ?? "");
+          // En el chat de otra cuenta, las de intencion y venta van como texto
+          // de solo lectura (R8): sus operaciones no se consultan.
+          const isOperation = !otraCuenta && ["purchase_intent", "sale_proposed"].includes(msg.message_type ?? "");
           // Read receipt: check if the OTHER party has read the message
           const isRead = isOwn
             ? (isBuyer ? msg.leido_por_vendedor : msg.leido_por_comprador)
@@ -1097,7 +1153,20 @@ export function ChatWindow({
                   )}
                 </div>
               </div>
-              {!isOwn && (
+              {!isOwn && (otraCuenta ? (
+                // Reportar escribe como la cuenta activa (/api/reports con su
+                // cookie): en el chat de otra cuenta pide cambiar. Mismo icono
+                // y lugar que el de abajo.
+                <button
+                  type="button"
+                  onClick={() => otraCuenta.pedirCambio()}
+                  aria-label="Reportar mensaje"
+                  aria-haspopup="dialog"
+                  className="rounded-full p-1.5 text-muted-foreground opacity-40 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
+                >
+                  <MoreVertical size={14} aria-hidden="true" />
+                </button>
+              ) : (
                 // Botón de reportar mensaje. Visible siempre con baja opacidad,
                 // se intensifica al hover. Patrón cross-platform (evita
                 // colisión con long-press nativo de Capacitor en Android).
@@ -1111,7 +1180,7 @@ export function ChatWindow({
                   ariaLabel="Reportar mensaje"
                   className="opacity-40 group-hover:opacity-100 transition-opacity"
                 />
-              )}
+              ))}
             </div>
           );
         })}
@@ -1191,17 +1260,19 @@ export function ChatWindow({
         </form>
       </div>
       </div>
-      <ChatSalesHistoryDrawer
-        open={showHistoryModal}
-        onClose={() => setShowHistoryModal(false)}
-        currentUserId={currentUserId}
-        stateKey={`${currentUserId}:${chatId}`}
-        model={operations}
-        expanded={expandedOperations}
-        onToggle={toggleOperation}
-        onBeforeProduct={saveView}
-        onRestoreFocus={() => (historyOpenerRef.current ?? historyTriggerRef.current)?.focus()}
-      />
+      {!otraCuenta && (
+        <ChatSalesHistoryDrawer
+          open={showHistoryModal}
+          onClose={() => setShowHistoryModal(false)}
+          currentUserId={currentUserId}
+          stateKey={`${currentUserId}:${chatId}`}
+          model={operations}
+          expanded={expandedOperations}
+          onToggle={toggleOperation}
+          onBeforeProduct={saveView}
+          onRestoreFocus={() => (historyOpenerRef.current ?? historyTriggerRef.current)?.focus()}
+        />
+      )}
     </div>
   );
 }

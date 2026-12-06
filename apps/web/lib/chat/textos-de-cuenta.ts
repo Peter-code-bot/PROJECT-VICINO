@@ -31,6 +31,19 @@ export function cambiaParaHacerlo(nombre: string): string {
   return `Cambia a ${nombre} para hacer esto`;
 }
 
+/** El aviso en lugar del estado de ventas, en el chat de otra cuenta. */
+export function ventasSeManejanDesde(nombre: string): string {
+  return `Las ventas de este chat se manejan desde ${nombre}.`;
+}
+
+/** El boton que cambia a la cuenta del chat. */
+export function cambiarA(nombre: string): string {
+  return `Cambiar a ${nombre}`;
+}
+
+/** Para el lector de pantalla mientras se comprueba de quien es la sesion. */
+export const COMPROBANDO_LA_CUENTA = "Comprobando la cuenta";
+
 /** El llavero dio la sesion por muerta (un 4xx de Auth) y la cuenta salio de la boveda. */
 export function sesionVencida(nombre: string): string {
   return `La sesión de ${nombre} venció. Vuelve a entrar.`;

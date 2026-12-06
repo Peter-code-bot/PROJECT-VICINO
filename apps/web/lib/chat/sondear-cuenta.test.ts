@@ -202,6 +202,8 @@ interface Escenario {
   registro: string[];
   /** Corre dentro de cargar, antes de contestar. */
   alCargar?: () => void;
+  /** Corre dentro de token, antes de contestar. */
+  alPedirToken?: () => void;
 }
 
 function escenario(parcial: Partial<Escenario>): Escenario {
@@ -240,6 +242,7 @@ function depsDe(e: Escenario): DepsAbrir {
     },
     async token(userId) {
       e.registro.push(`token:${userId}`);
+      e.alPedirToken?.();
       const error = e.llavero.get(userId);
       if (error) throw error;
       return "jwt-del-llavero";
@@ -382,7 +385,8 @@ test("R30: sin token en Realtime y la cuenta fuera, cae del sondeo: nadie", asyn
 });
 
 test("R30: sin token en Realtime y sin red, error con Reintentar", async () => {
-  for (const estado of ["sin_red", "en_cambio", "activa"] as const) {
+  // «activa» ya no esta aqui: tiene su propio resultado (abajo, «la cuenta ya es la de la cookie»).
+  for (const estado of ["sin_red", "en_cambio"] as const) {
     const e = escenario({
       pista: B,
       clientes: new Map([[B, clienteFalso({ token: null })], [C, clienteFalso({ fila: PARTICIPA })]]),
@@ -406,6 +410,74 @@ test("R30: si el cliente de la cuenta cambio durante setAuth, no monta con el vi
   // El llavero da token: no es que la cuenta se fuera, es un error con Reintentar.
   assert.deepEqual(await abrirChatDeOtraCuenta(depsDe(e)), { estado: "error" });
   assert.deepEqual(nuevo.registro, [], "el cliente nuevo no se usa sin pasar por setAuth");
+});
+
+// ---------------------------------------------------------------------------
+// La cuenta ya es la de la cookie: se cambio a ella en otra pestaña. El
+// llavero no la renueva («activa») y cada «Reintentar» volveria a fallar: el
+// cascaron pregunta de quien es la sesion y recarga la pagina normal.
+// ---------------------------------------------------------------------------
+
+test("R30: sin token en Realtime y la cuenta ya es la de la cookie: «activa» con esa cuenta, no Reintentar", async () => {
+  const e = escenario({
+    pista: B,
+    clientes: new Map([[B, clienteFalso({ token: null })], [C, clienteFalso({ fila: PARTICIPA })]]),
+    cargas: new Map([[B, abre(B)], [C, abre(C)]]),
+    llavero: new Map([[B, new SesionDeCuentaNoDisponible("activa")]]),
+  });
+  assert.deepEqual(await abrirChatDeOtraCuenta(depsDe(e)), { estado: "activa", userId: B });
+  // La pista se queda (de vuelta en la otra cuenta, el chat sigue siendo de B)
+  // y no se abre con otra cuenta: el chat es de la que ya tiene la sesion.
+  assert.ok(!e.registro.includes("borrarPista"));
+  assert.ok(!e.registro.includes(`cargar:${C}`));
+});
+
+test("con pista y cargarChat con error: si la cuenta ya es la de la cookie, «activa»", async () => {
+  const e = escenario({
+    pista: B,
+    clientes: new Map([[B, clienteFalso()], [C, clienteFalso({ fila: PARTICIPA })]]),
+    cargas: new Map([[B, ERROR_DE_CARGA]]),
+    llavero: new Map([[B, new SesionDeCuentaNoDisponible("activa")]]),
+  });
+  assert.deepEqual(await abrirChatDeOtraCuenta(depsDe(e)), { estado: "activa", userId: B });
+});
+
+test("sin pista: la cuenta cuya consulta falla porque ya es la de la cookie da «activa», no Reintentar", async () => {
+  const e = escenario({
+    clientes: new Map([[B, clienteFalso({ fila: FALLA })], [C, clienteFalso({ fila: NO_PARTICIPA })]]),
+    llavero: new Map([[B, new SesionDeCuentaNoDisponible("activa")]]),
+  });
+  assert.deepEqual(await abrirChatDeOtraCuenta(depsDe(e)), { estado: "activa", userId: B });
+  // Solo se le pregunta al llavero por las que fallaron.
+  assert.ok(e.registro.includes(`token:${B}`));
+  assert.ok(!e.registro.includes(`token:${C}`));
+});
+
+test("sin pista: la que participa y no abre porque ya es la de la cookie da «activa»", async () => {
+  const e = escenario({
+    clientes: new Map([[B, clienteFalso({ fila: PARTICIPA })], [C, clienteFalso({ fila: NO_PARTICIPA })]]),
+    cargas: new Map([[B, ERROR_DE_CARGA]]),
+    llavero: new Map([[B, new SesionDeCuentaNoDisponible("activa")]]),
+  });
+  assert.deepEqual(await abrirChatDeOtraCuenta(depsDe(e)), { estado: "activa", userId: B });
+});
+
+test("sin pista: una consulta que falla con el llavero bien sigue siendo «Reintentar»", async () => {
+  // Sin red para la consulta, pero el token esta: no es la de la cookie.
+  const e = escenario({ clientes: new Map([[B, clienteFalso({ fila: FALLA })], [C, clienteFalso({ fila: NO_PARTICIPA })]]) });
+  assert.deepEqual(await abrirChatDeOtraCuenta(depsDe(e)), { estado: "error" });
+  assert.ok(e.registro.includes(`token:${B}`), "se pregunta al llavero por que fallo");
+});
+
+test("sin pista: si el cascaron deja de esperar mientras se pregunta al llavero, se cancela", async () => {
+  const e = escenario({
+    clientes: new Map([[B, clienteFalso({ fila: FALLA })], [C, clienteFalso({ fila: NO_PARTICIPA })]]),
+    llavero: new Map([[B, new SesionDeCuentaNoDisponible("activa")]]),
+  });
+  e.alPedirToken = () => {
+    e.vigente = false;
+  };
+  assert.deepEqual(await abrirChatDeOtraCuenta(depsDe(e)), { estado: "cancelado" });
 });
 
 test("si el cascaron ya no espera, se detiene sin pedir mas clientes ni tocar Realtime", async () => {

@@ -20,11 +20,16 @@
  * 2.99.3 se queda con el token que tenia), asi que el motivo se le pregunta
  * al llavero directamente.
  *
- * Por que falla una cuenta, segun el llavero:
+ * Por que falla una cuenta, segun el llavero (se le pregunta tanto si falla
+ * la carga o Realtime como si falla la consulta del sondeo):
  *   - `vencida` o `fuera`: la cuenta ya no esta en este telefono y cae del
  *     sondeo (el llavero ya la saco de la boveda);
- *   - cualquier otra cosa (sin red, cambio en curso, la activa): "error", y el
- *     cascaron ofrece «Reintentar».
+ *   - `activa`: la cuenta ya es la de la cookie (se cambio a ella en otra
+ *     pestaña) y el llavero no renueva su token. Ningun «Reintentar» la
+ *     abriria: se devuelve "activa" con esa cuenta, y el cascaron pregunta de
+ *     quien es la sesion y recarga la pagina normal;
+ *   - cualquier otra cosa (sin red, cambio en curso): "error", y el cascaron
+ *     ofrece «Reintentar».
  *
  * Despues de cada espera se pregunta si el cascaron sigue esperando esta
  * vuelta (`vigente`): si se desmonto o cambiaron las dormidas, no se piden mas
@@ -48,10 +53,22 @@ export interface Candidata {
   ultimoUso: number;
 }
 
+/** El llavero no renueva el token de esa cuenta porque ya es la de la sesion principal. */
+export interface YaEsLaActiva {
+  estado: "activa";
+  userId: string;
+}
+
 export type ResultadoAbrir =
   | { estado: "abierto"; userId: string; supabase: SupabaseClient<Database>; datos: DatosChat }
   | { estado: "nadie" }
   | { estado: "error" }
+  /**
+   * La cuenta del chat ya es la de la cookie (se cambio a ella en otra
+   * pestaña): «Reintentar» volveria a fallar. El cascaron pregunta de quien es
+   * la sesion y, si es de esa cuenta, recarga la pagina normal.
+   */
+  | YaEsLaActiva
   /** El cascaron ya no esperaba esta vuelta: no se pinta nada. */
   | { estado: "cancelado" };
 
@@ -137,17 +154,32 @@ export async function abrirChatDeOtraCuenta(deps: DepsAbrir): Promise<ResultadoA
 
 async function sondearYAbrir(iniciales: readonly Candidata[], deps: DepsAbrir): Promise<ResultadoAbrir> {
   let candidatas = iniciales;
-  const participa = (userId: string): Promise<Participacion> => participaEnChat(deps.cliente(userId), deps.chatId);
   // Cada vuelta saca al menos una candidata: termina.
   for (;;) {
     if (!deps.vigente()) return CANCELADO;
+    const fallaron = new Set<string>();
+    const participa = async (userId: string): Promise<Participacion> => {
+      let respuesta: Participacion;
+      try {
+        respuesta = await participaEnChat(deps.cliente(userId), deps.chatId);
+      } catch {
+        respuesta = "error";
+      }
+      if (respuesta === "error") fallaron.add(userId);
+      return respuesta;
+    };
     const sondeo = await sondearCuentaDelChat(candidatas, participa);
     if (!deps.vigente()) return CANCELADO;
     if (sondeo.estado === "nadie") return sondeo;
     if (sondeo.estado === "error") {
-      // El llavero saca de la boveda la cuenta que vencio mientras se le
-      // preguntaba: sin ella se vuelve a sondear, en vez de quedarse en
-      // «Reintentar» por una cuenta que ya no esta.
+      // Se le pregunta al llavero por que fallaron. Si una ya es la de la
+      // cookie, ningun «Reintentar» la abriria: el cascaron decide.
+      const motivos = await Promise.all([...fallaron].map((userId) => porQueFallo(userId, deps)));
+      if (!deps.vigente() || motivos.some((motivo) => motivo.estado === "cancelado")) return CANCELADO;
+      const activa = motivos.find((motivo): motivo is YaEsLaActiva => motivo.estado === "activa");
+      if (activa) return activa;
+      // El llavero saca de la boveda la cuenta que vencio: sin ella se vuelve a
+      // sondear, en vez de quedarse en «Reintentar» por una cuenta que ya no esta.
       const siguen = soloLasQueSiguen(candidatas, deps.dormidas());
       if (siguen.length === candidatas.length) return sondeo;
       candidatas = siguen;
@@ -201,16 +233,20 @@ async function realtimeConToken(userId: string, deps: DepsAbrir): Promise<Realti
 }
 
 /**
- * El chat o Realtime fallaron con esa cuenta: el llavero dice si la cuenta ya
- * no esta en el telefono (cae del sondeo) o si es un fallo para «Reintentar».
+ * El chat, su consulta o Realtime fallaron con esa cuenta: el llavero dice si
+ * la cuenta ya no esta en el telefono (cae del sondeo), si ya es la de la
+ * cookie («activa») o si es un fallo para «Reintentar».
  */
 async function porQueFallo(userId: string, deps: DepsAbrir): Promise<Intento> {
-  let yaNoEsta = false;
+  let motivo: Intento = { estado: "error" };
   try {
     await deps.token(userId);
   } catch (error) {
-    yaNoEsta = error instanceof SesionDeCuentaNoDisponible && (error.estado === "vencida" || error.estado === "fuera");
+    if (error instanceof SesionDeCuentaNoDisponible) {
+      if (error.estado === "vencida" || error.estado === "fuera") motivo = { estado: "fuera" };
+      else if (error.estado === "activa") motivo = { estado: "activa", userId };
+    }
   }
   if (!deps.vigente()) return CANCELADO;
-  return yaNoEsta ? { estado: "fuera" } : { estado: "error" };
+  return motivo;
 }
