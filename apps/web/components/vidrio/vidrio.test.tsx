@@ -147,7 +147,10 @@ test("globals.css: el fondo de la cabecera y el campo del chat sin anillo verde"
   // (Pedro, 22-nov), y solo de el.
   assert.match(css, /:root \.campo-sin-anillo:focus,\s*:root \.campo-sin-anillo:focus-visible \{\s*outline: none;/);
   const chat = leer("app/(marketplace)/chat/[id]/chat-window.tsx");
-  assert.match(chat, /placeholder="Escribe un mensaje\.\.\."[\s\S]{0,300}className="campo-sin-anillo /);
+  // El campo se reconoce por su placeholder. Con el chat abierto como otra
+  // cuenta del telefono dice "Escribe como <cuenta>..." (chat multicuentas),
+  // asi que el de siempre puede venir dentro de una expresion.
+  assert.match(chat, /placeholder=(?:"Escribe un mensaje\.\.\."|\{[^}]*"Escribe un mensaje\.\.\."\})[\s\S]{0,300}className="campo-sin-anillo /);
 });
 
 test("rutas de la cabecera: conversacion e hilo", () => {
