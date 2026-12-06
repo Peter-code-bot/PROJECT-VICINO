@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { supabaseIntegration } from "@supabase/sentry-js-integration";
+import type { Database } from "@/types/database.types";
 import {
+  COLUMNAS_REDACTADAS,
   REDACTADO,
   TODAS_LAS_COLUMNAS,
   crearSanitizeBody,
@@ -17,6 +19,111 @@ const CURP_SINTETICA = ["ZZZZ", "000101", "X", "NE", "ZZZ", "0", "0"].join("");
 const ID_FILA = "00000000-0000-4000-8000-000000000000";
 /** Con la forma de un token de FCM (instancia:APA91b...) y relleno inventado: no es de ningun telefono. */
 const TOKEN_PUSH = ["instancia-sintetica", `APA91b${"Z".repeat(64)}`].join(":");
+/** Con la forma de un token de APNs (64 hexadecimales) e inventado: no es de ningun telefono. */
+const TOKEN_APNS = "a1b2c3d4".repeat(8);
+/** Con la forma del deviceLibraryIdentifier que Wallet pone en la ruta, inventado. */
+const ID_DISPOSITIVO = "dispositivo-sintetico-wallet-0000";
+const CORREO = "persona.sintetica@correo.invalid";
+const NOMBRE = "Nombre Sintetico Apellido Inventado";
+const USUARIO = "usuario_sintetico_prueba";
+const BIO = "Bio sintetica, escribeme al 000 000 0000";
+const FOTO = "https://sintetico.supabase.invalid/storage/v1/object/public/avatars/foto-sintetica.webp";
+const UBICACION = "Calle Inventada 000, Colonia Sintetica";
+const NEGOCIO = "Negocio Sintetico de Prueba";
+const DESCRIPCION = "Descripcion sintetica: estamos en Calle Inventada 000";
+/** 192.0.2.0/24 es el rango de documentacion (RFC 5737): no es la IP de nadie. */
+const IP = "192.0.2.123";
+const NOTA_PRIVADA = "Nota sintetica: nos vemos en Calle Inventada 000";
+const NOTA_DEL_EQUIPO = "Nota sintetica del equipo sobre la persona";
+
+type CasoRpc = { tachar: Readonly<Record<string, unknown>>; dejar: Readonly<Record<string, unknown>> };
+
+/**
+ * Inventario de las RPC de apps/web que reciben datos de persona (6-dic-2026),
+ * con lo que se tacha y lo que se deja para diagnosticar. Valores sinteticos.
+ */
+const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
+  registration_email_exists: { tachar: { p_email: CORREO }, dejar: {} },
+  update_profile_and_pause_products: {
+    tachar: {
+      p_nombre: NOMBRE,
+      p_bio: BIO,
+      p_foto: FOTO,
+      p_ubicacion: UBICACION,
+      p_nombre_negocio: NEGOCIO,
+      p_descripcion_negocio: DESCRIPCION,
+    },
+    // Los metodos de pago salen de una lista fija de chips: no son de la persona.
+    dejar: { p_user_id: ID_FILA, p_es_vendedor: true, p_seller_type: "business", p_metodos_pago_aceptados: "Efectivo, Transferencia" },
+  },
+  guardar_enlaces_negocio: {
+    tachar: { p_enlaces: { whatsapp_numero: "+52 000 000 0000", instagram_usuario: "cuenta_sintetica_ig", facebook_messenger: true } },
+    dejar: {},
+  },
+  set_username: { tachar: { p_username: USUARIO }, dejar: {} },
+  // Las sugerencias salen del correo y del nombre de la persona.
+  consultar_usuarios_onboarding: {
+    tachar: { p_username: USUARIO, p_sugerencias: ["sugerencia_sintetica_uno", "sugerencia_sintetica_dos"] },
+    dejar: {},
+  },
+  guardar_paso_onboarding_v2: {
+    tachar: { p_username: USUARIO, p_nombre: NOMBRE, p_bio: BIO, p_foto: FOTO, p_nombre_negocio: NEGOCIO, p_descripcion_negocio: DESCRIPCION },
+    dejar: {
+      p_camino: "vender",
+      p_paso: "perfil",
+      p_intereses: ["comida"],
+      p_categoria_negocio: "comida",
+      p_seller_type: "business",
+      p_metodos_pago_aceptados: "Efectivo",
+    },
+  },
+  // p_fields lleva un dato del perfil por llamada (nombre, @usuario, bio, foto...).
+  guardar_checkpoint_onboarding_v3: {
+    tachar: { p_fields: { nombre: NOMBRE } },
+    dejar: { p_operation_id: ID_FILA, p_expected_revision: 3, p_from_step: "nombre", p_next_step: "foto", p_camino: "explorar" },
+  },
+  activar_modo_vendedor: {
+    tachar: { p_nombre_negocio: NEGOCIO, p_descripcion_negocio: DESCRIPCION, p_foto: FOTO },
+    dejar: { p_categoria_negocio: "comida", p_seller_type: "business", p_metodos_pago_aceptados: "Efectivo" },
+  },
+  registrar_consentimiento_biometrico: {
+    tachar: { p_ip: IP },
+    dejar: { p_aviso_version: "2026-10-01", p_user_agent: "AgenteSintetico/1.0" },
+  },
+  iniciar_confirmacion_venta: {
+    tachar: { p_notas: NOTA_PRIVADA },
+    dejar: {
+      p_chat_id: ID_FILA,
+      p_producto_id: ID_FILA,
+      p_revision_esperada: 1,
+      p_clave: ID_FILA,
+      p_precio: 150,
+      p_cantidad: 2,
+      p_tipo_entrega: "pickup",
+      p_metodo_pago: "efectivo",
+    },
+  },
+  responder_intencion_compra: {
+    tachar: { p_notas: NOTA_PRIVADA },
+    dejar: { p_message_id: ID_FILA, p_accion: "aceptar", p_precio: 150, p_cantidad: 1 },
+  },
+  solicitar_union_comunidad: { tachar: { p_mensaje: NOTA_PRIVADA }, dejar: { p_community_id: ID_FILA } },
+  reject_verification_atomic: { tachar: { p_note: NOTA_DEL_EQUIPO }, dejar: { p_verification_id: ID_FILA } },
+  // El rechazo repite la nota del equipo dentro del aviso.
+  notify_user_as_staff: {
+    tachar: { p_mensaje: `Tu verificación fue rechazada: ${NOTA_DEL_EQUIPO}.` },
+    dejar: { p_user_id: ID_FILA, p_tipo: "trust_upgrade", p_titulo: "Verificación rechazada", p_data: { verification_id: ID_FILA } },
+  },
+  resolve_dispute_admin: { tachar: { p_nota: NOTA_DEL_EQUIPO }, dejar: { p_dispute_id: ID_FILA, p_decision: "resolved" } },
+};
+
+/** Los textos de un valor, a cualquier profundidad: lo que no puede aparecer en lo que se manda. */
+function textosDe(valor: unknown): string[] {
+  if (typeof valor === "string") return [valor];
+  if (Array.isArray(valor)) return valor.flatMap(textosDe);
+  if (valor !== null && typeof valor === "object") return Object.values(valor).flatMap(textosDe);
+  return [];
+}
 
 test("redacta ai_analysis_raw y university_name de seller_verification", () => {
   assert.equal(sanitizeBodySupabase("seller_verification", "ai_analysis_raw", NOTA_IA), REDACTADO);
@@ -233,4 +340,144 @@ test("la integracion real manda el token de push ya redactado y el null tal cual
   } finally {
     integracion._restore?.();
   }
+});
+
+test("redacta el token de push y el dispositivo de apple_device_registrations y deja el pase", () => {
+  assert.equal(sanitizeBodySupabase("apple_device_registrations", "push_token", TOKEN_APNS), REDACTADO);
+  assert.equal(sanitizeBodySupabase("apple_device_registrations", "device_library_identifier", ID_DISPOSITIVO), REDACTADO);
+  assert.equal(sanitizeBodySupabase("apple_device_registrations", "pass_id", ID_FILA), ID_FILA);
+});
+
+test("tacha los datos de persona de los argumentos de RPC y deja lo que sirve para diagnosticar", () => {
+  for (const [rpc, { tachar, dejar }] of Object.entries(RPC_CON_DATOS_DE_PERSONA)) {
+    for (const [argumento, valor] of Object.entries(tachar)) {
+      assert.equal(sanitizeBodySupabase(rpc, argumento, valor), REDACTADO, `${rpc}.${argumento}`);
+    }
+    for (const [argumento, valor] of Object.entries(dejar)) {
+      assert.deepEqual(sanitizeBodySupabase(rpc, argumento, valor), valor, `${rpc}.${argumento}`);
+    }
+  }
+});
+
+type Grabacion = { spans: (Record<string, unknown> | undefined)[]; contextos: (Record<string, unknown> | undefined)[] };
+
+function crearClienteSintetico(fetchFalso: typeof fetch) {
+  return createClient("https://sintetico.supabase.invalid", "llave-anonima-sintetica", {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: fetchFalso },
+  });
+}
+type ClienteSintetico = ReturnType<typeof crearClienteSintetico>;
+
+/**
+ * La integracion real 0.3.0 con un Sentry de mentira y un PostgREST que siempre
+ * responde con error: cada llamada deja su db.body (span) y su
+ * contexts.supabase (error). Sin red.
+ */
+async function conIntegracionReal(prueba: (cliente: ClienteSintetico, grabacion: Grabacion) => Promise<void>) {
+  const grabacion: Grabacion = { spans: [], contextos: [] };
+  const sentryFalso = {
+    startInactiveSpan(opciones: { attributes?: Record<string, unknown> }) {
+      grabacion.spans.push(opciones.attributes);
+      return { setAttribute() {}, setStatus() {}, end() {} };
+    },
+    captureException(_error: unknown, contexto?: { contexts?: Record<string, unknown> }) {
+      grabacion.contextos.push(contexto?.contexts);
+    },
+    addBreadcrumb() {},
+    SEMANTIC_ATTRIBUTE_SENTRY_OP: "sentry.op",
+    SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN: "sentry.origin",
+  };
+  const integracion = supabaseIntegration(SupabaseClient, sentryFalso, {
+    tracing: true,
+    breadcrumbs: false,
+    errors: true,
+    sanitizeBody: sanitizeBodySupabase,
+  }) as { setupOnce: () => void; _restore?: () => void };
+  integracion.setupOnce();
+  try {
+    const fetchFalso: typeof fetch = async () =>
+      new Response(JSON.stringify({ code: "P0001", message: "sintetico", details: "sintetico", hint: null }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    await prueba(crearClienteSintetico(fetchFalso), grabacion);
+  } finally {
+    integracion._restore?.();
+  }
+}
+
+/** El db.body del span y el contexts.supabase.body del error de la ultima llamada. */
+function cuerposDeLaUltima(grabacion: Grabacion) {
+  return {
+    span: grabacion.spans.at(-1)?.["db.body"],
+    error: (grabacion.contextos.at(-1)?.supabase as { body?: unknown } | undefined)?.body,
+  };
+}
+
+/** Las dos escrituras de la ruta de registro de Apple Wallet, tal como las hace con el cliente de servicio. */
+test("la integracion real manda el registro de Apple Wallet sin el token ni el dispositivo", async () => {
+  await conIntegracionReal(async (cliente, grabacion) => {
+    await cliente
+      .from("apple_device_registrations")
+      .insert({ device_library_identifier: ID_DISPOSITIVO, pass_id: ID_FILA, push_token: TOKEN_APNS });
+    assert.equal(grabacion.spans.length, 1);
+    assert.equal(grabacion.contextos.length, 1);
+    const alta = { device_library_identifier: REDACTADO, pass_id: ID_FILA, push_token: REDACTADO };
+    assert.deepEqual(cuerposDeLaUltima(grabacion), { span: alta, error: alta });
+    const todo = JSON.stringify(grabacion);
+    for (const huella of [TOKEN_APNS, ID_DISPOSITIVO]) assert.ok(!todo.includes(huella), `quedo ${huella}`);
+
+    await cliente
+      .from("apple_device_registrations")
+      .update({ push_token: TOKEN_APNS })
+      .eq("device_library_identifier", ID_DISPOSITIVO)
+      .eq("pass_id", ID_FILA);
+    assert.equal(grabacion.contextos.length, 2);
+    assert.deepEqual(cuerposDeLaUltima(grabacion), { span: { push_token: REDACTADO }, error: { push_token: REDACTADO } });
+    // El dispositivo de los .eq() viaja en db.query, que no pasa por sanitizeBody.
+    assert.ok(!JSON.stringify(grabacion).includes(TOKEN_APNS));
+  });
+});
+
+test("la integracion real manda los argumentos de RPC sin datos de persona", async () => {
+  await conIntegracionReal(async (cliente, grabacion) => {
+    // rpc() no pasa por from(): la integracion parcha el PostgrestFilterBuilder,
+    // que los dos comparten, la primera vez que alguien usa from(). En la app
+    // eso pasa con la primera consulta.
+    await cliente.from("profiles").select("id").eq("id", ID_FILA);
+    for (const [rpc, { tachar, dejar }] of Object.entries(RPC_CON_DATOS_DE_PERSONA)) {
+      const antes = grabacion.contextos.length;
+      await cliente.rpc(rpc, { ...tachar, ...dejar });
+      assert.equal(grabacion.contextos.length, antes + 1, `${rpc}: sin error capturado`);
+      const esperado = { ...Object.fromEntries(Object.keys(tachar).map((argumento) => [argumento, REDACTADO])), ...dejar };
+      assert.deepEqual(cuerposDeLaUltima(grabacion), { span: esperado, error: esperado }, rpc);
+    }
+    const todo = JSON.stringify(grabacion);
+    for (const { tachar } of Object.values(RPC_CON_DATOS_DE_PERSONA)) {
+      for (const huella of textosDe(tachar)) assert.ok(!todo.includes(huella), `quedo ${huella}`);
+    }
+  });
+});
+
+type Publico = Database["public"];
+type NombresDe<N> = N extends keyof Publico["Functions"]
+  ? keyof Publico["Functions"][N]["Args"]
+  : N extends keyof Publico["Tables"]
+    ? keyof Publico["Tables"][N]["Row"]
+    : never;
+type Reglas = typeof COLUMNAS_REDACTADAS;
+type TablasQueNoExisten = Exclude<keyof Reglas, keyof Publico["Functions"] | keyof Publico["Tables"]>;
+type NombresQueNoExisten = {
+  [N in keyof Reglas]: Reglas[N] extends readonly (infer C)[] ? Exclude<C, NombresDe<N>> : never;
+}[keyof Reglas];
+
+test("cada tabla, RPC y nombre de COLUMNAS_REDACTADAS existe en los tipos de la base", () => {
+  // Se comprueba al compilar (pnpm type-check y pnpm build). Una errata, o un
+  // argumento que una migracion renombra, dejaria pasar el dato sin que ninguna
+  // prueba lo note: el error de compilacion dice que nombre sobra.
+  const sinErratas: [TablasQueNoExisten | NombresQueNoExisten] extends [never]
+    ? true
+    : TablasQueNoExisten | NombresQueNoExisten = true;
+  assert.equal(sinErratas, true);
 });
