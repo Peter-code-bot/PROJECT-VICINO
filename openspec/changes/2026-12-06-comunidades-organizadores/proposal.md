@@ -3,7 +3,8 @@
 > Change: `2026-12-06-comunidades-organizadores`. Rama
 > `claude/comunidades-organizadores-4ed4af` sobre `master` `df021126`. Pendiente 6 del
 > plan del 5-dic-2026. Fase 1 aprobada por Pedro el 6-dic ("si, me parece bien hacer la
-> fase uno"). Este documento espera su firma antes de escribir codigo.
+> fase uno"); diseno firmado el mismo dia ("Si, firmo"). El plan de implementacion esta
+> en `plan.md`.
 
 ## Why
 

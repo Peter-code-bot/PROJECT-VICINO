@@ -160,7 +160,8 @@ cliente, igual que `centro_fundacion`; ninguna recibe grant: se leen por RPC.
   los enlaces del negocio: el `.ics` no sirve ahi, porque ese navegador no comparte la
   sesion de la app (la ruta recibiria una peticion sin sesion) y el WebView no maneja
   descargas. El calendario del iPhone desde la app queda para la fase 2 (pide un plugin
-  nativo y una version nueva en las tiendas). **Pendiente del OK de Pedro.**
+  nativo y una version nueva en las tiendas). Firmado por Pedro con el resto del diseno
+  el 6-dic.
 - **Mapa:** se elige con `components/map/location-picker` y se muestra con un mapa chico y
   "Como llegar" a Google Maps.
 

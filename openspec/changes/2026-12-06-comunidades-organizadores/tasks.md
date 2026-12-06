@@ -1,8 +1,9 @@
 # Tasks - Comunidades para organizadores (fase 1)
 
-> Rama `claude/comunidades-organizadores-4ed4af`, base `master` `df021126`. Nada de esto
-> se empieza hasta que Pedro firme `proposal.md` y `design.md`. Lo que necesita
-> produccion, un telefono o una decision queda marcado **Pedro**.
+> Rama `claude/comunidades-organizadores-4ed4af`, base `master` `df021126`. Pedro firmo
+> `proposal.md` y `design.md` el 6-dic. El detalle de cada tarea (archivos, firmas y
+> pruebas) esta en `plan.md`. Lo que necesita produccion, un telefono o una decision
+> queda marcado **Pedro**.
 
 ## FASE 0 - GATE 0
 
