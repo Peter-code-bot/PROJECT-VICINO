@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
+﻿import { test, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
 
 /**
  * Bandeja unificada del chat multicuenta (openspec/changes/chat-multicuentas,
@@ -23,8 +23,11 @@ import { test, expect, type Browser, type BrowserContext, type BrowserContextOpt
  * tocan una fila de la bandeja.
  *
  * Los inicios de sesion estan limitados (5 cada 15 min por IP): un solo
- * contexto por corrida, con una sola entrada de B, y todos los casos lo
- * comparten (serial). El seed ya gasto la de A.
+ * contexto por corrida, que todos los casos comparten (serial). Entradas por
+ * corrida: interruptor apagado 2 (seed de A + B); interruptor encendido sin
+ * escritura 2; con escritura y tercera cuenta 3 (seed + B + C). Dos corridas
+ * seguidas, la encendida con escritura y la apagada, suman 5: caben en la
+ * ventana.
  */
 
 const FLAG_ENCENDIDO = process.env.NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA === "1";
@@ -39,6 +42,9 @@ const PUEDE_ESCRIBIR = process.env.VICINO_E2E_ESCRITURA === "1";
 const RAZON_SIN_B = "Hace falta VICINO_TEST_EMAIL_2 y VICINO_TEST_PASSWORD_2 en apps/web/.env.local";
 const RAZON_SIN_C = "Hace falta VICINO_TEST_EMAIL_3 y VICINO_TEST_PASSWORD_3 (la tercera cuenta no existe todavia)";
 const RAZON_SIN_ESCRITURA = "Abrir un chat lo marca leido (escribe). Hace falta VICINO_E2E_ESCRITURA=1";
+
+/** La espera del cascaron tras un cambio real antes de caer en «Reintentar» (R41). */
+const ESPERA_DEL_REFRESCO_MS = 6_000;
 
 /** Un UUID que ninguna cuenta del telefono tiene como chat. */
 const CHAT_INEXISTENTE = "00000000-0000-4000-8000-000000000017";
@@ -59,7 +65,13 @@ async function abrirHojaCuentas(page: Page) {
 async function nombreEnPerfil(page: Page): Promise<string> {
   await page.goto("/perfil");
   await expect(page).toHaveURL(/\/perfil/);
-  return (await page.getByRole("heading", { level: 1 }).first().textContent())?.trim() ?? "";
+  const nombre = (await page.getByRole("heading", { level: 1 }).first().textContent())?.trim() ?? "";
+  // /perfil cae en «Usuario» sin nombre, pero la bandeja y las hojas muestran
+  // @usuario o el correo (nombreVisible): los dos textos no coincidirian.
+  if (nombre === "" || nombre === "Usuario") {
+    throw new Error("Esa cuenta de prueba necesita un nombre en su perfil: sin el, /perfil dice «Usuario» y la bandeja otra cosa.");
+  }
+  return nombre;
 }
 
 /** Mete a `email` a la boveda con el recorrido de cuentas.spec.ts; queda activa. */
@@ -255,156 +267,121 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
       });
     });
   });
-});
 
-test.describe("tercera cuenta (C): chats de B desde otra cuenta", () => {
-  test.describe.configure({ mode: "serial" });
-  test.skip(!FLAG_ENCENDIDO, "Se corre con NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA=1");
-  test.skip(!HAY_B, RAZON_SIN_B);
-  test.skip(!HAY_C, RAZON_SIN_C);
-  test.skip(!PUEDE_ESCRIBIR, RAZON_SIN_ESCRITURA);
+  // Con la tercera cuenta y el OK de escritura. Mismo contexto que arriba: C se
+  // agrega a la boveda con UNA entrada mas (seed + B + C = 3 por corrida), y
+  // los casos que abren chats corren en serie. El de quitar a B va al final
+  // porque B sale de la boveda.
+  test.describe("tercera cuenta (C): contestar, ocultar y cambiar como B", () => {
+    test.skip(!FLAG_ENCENDIDO, "Se corre con NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA=1");
+    test.skip(!HAY_C, RAZON_SIN_C);
+    test.skip(!PUEDE_ESCRIBIR, RAZON_SIN_ESCRITURA);
 
-  let ctx: BrowserContext;
-  let page: Page;
-  let nombreB = "";
+    let nombreC = "";
+    let urlDelChat = "";
 
-  test.beforeAll(async ({ browser }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile", "Solo el proyecto mobile (375x812)");
-    test.setTimeout(180_000);
-    // C entra por /login sin la sesion de A; B se agrega desde la hoja.
-    ctx = await contexto(browser, { ...testInfo.project.use, storageState: undefined });
-    page = await ctx.newPage();
-    await page.goto("/login");
-    await page.locator("input#email").fill(EMAIL_C!);
-    await page.locator("input#password").fill(PASSWORD_C!);
-    await page.locator('button[type="submit"]').click();
-    await page.waitForURL("/", { timeout: 30_000 });
-    const nombreC = await nombreEnPerfil(page);
-    await agregarCuenta(page, EMAIL_B!, PASSWORD_B!);
-    nombreB = await nombreEnPerfil(page);
-    await cambiarA(page, nombreC);
-  });
+    test.beforeAll(async () => {
+      test.setTimeout(120_000);
+      await page.goto("/perfil");
+      await agregarCuenta(page, EMAIL_C!, PASSWORD_C!);
+      nombreC = await nombreEnPerfil(page);
+    });
 
-  test.afterAll(async () => {
-    await ctx?.close();
-  });
+    const filasDeB = () => page.locator("div.group").filter({ hasText: `Para ${nombreB} · ` });
+    const filasDeBConNoLeidos = () => filasDeB().filter({ has: page.locator(".sr-only", { hasText: /no leídos?/ }) });
 
-  test("quitar B con su chat abierto avisa «Esa cuenta ya no está en este teléfono.»", async () => {
-    await page.goto("/chat");
-    const fila = page.getByText(`Para ${nombreB} · `).first();
-    await expect(fila).toBeVisible({ timeout: 30_000 });
-    await fila.click();
-    await expect(page.getByText(`Respondes como ${nombreB}`)).toBeVisible({ timeout: 30_000 });
+    async function abrirChatDeB(fila = filasDeB().first()): Promise<void> {
+      await page.goto("/chat");
+      await expect(fila).toBeVisible({ timeout: 30_000 });
+      await fila.getByRole("link").first().click();
+      await expect(page.getByText(`Respondes como ${nombreB}`)).toBeVisible({ timeout: 30_000 });
+      urlDelChat = page.url();
+    }
 
-    // La hoja «Cuentas» no ofrece Quitar: se quita desde Configuracion, en otra pestana.
-    const otra = await ctx.newPage();
-    await otra.goto("/configuracion#cuentas-guardadas");
-    const gestion = otra.getByRole("region", { name: "Cuentas guardadas en este teléfono" });
-    await gestion.getByRole("button", { name: `Quitar ${nombreB} de este teléfono`, exact: true }).click();
-    await otra
-      .getByRole("dialog", { name: `¿Quitar ${nombreB}?`, exact: true })
-      .getByRole("button", { name: `Confirmar quitar ${nombreB}`, exact: true })
-      .click();
-    await expect(gestion.getByRole("button", { name: `Quitar ${nombreB} de este teléfono`, exact: true })).toHaveCount(0, { timeout: 30_000 });
-    await otra.close();
+    test("contestar como B: el mensaje aparece y sigue tras recargar", async () => {
+      await abrirChatDeB();
+      const texto = `Prueba E2E ${Date.now()}`;
+      await page.getByPlaceholder(`Escribe como ${nombreB}…`).fill(texto);
+      await page.getByRole("button", { name: "Enviar mensaje" }).click();
+      await expect(page.getByText(texto)).toBeVisible({ timeout: 30_000 });
+      await page.reload();
+      await expect(page.getByText(texto)).toBeVisible({ timeout: 30_000 });
+    });
 
-    await expect(page.getByText("Esa cuenta ya no está en este teléfono.")).toBeVisible({ timeout: 30_000 });
-  });
-});
+    test("mandar una foto como B", async () => {
+      await page.goto(urlDelChat);
+      await page.locator('input[type="file"]').first().setInputFiles({ name: "e2e.png", mimeType: "image/png", buffer: PNG_1X1 });
+      await page.getByRole("button", { name: "Enviar mensaje" }).click();
+      await expect(page.locator('img[src*="chat"]').last()).toBeVisible({ timeout: 30_000 });
+    });
 
-test.describe("tercera cuenta (C): escribir como B", () => {
-  test.describe.configure({ mode: "serial" });
-  test.skip(!FLAG_ENCENDIDO, "Se corre con NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA=1");
-  test.skip(!HAY_B, RAZON_SIN_B);
-  test.skip(!HAY_C, RAZON_SIN_C);
-  test.skip(!PUEDE_ESCRIBIR, RAZON_SIN_ESCRITURA);
+    test("el conteo de B baja al abrir un chat suyo con no leidos", async () => {
+      await page.goto("/chat");
+      const antes = (await filtrosConConteo(page)).find((filtro) => filtro.nombre === nombreB)?.noLeidos ?? 0;
+      test.skip(antes === 0, "B no tiene no leidos que bajar");
+      await abrirChatDeB(filasDeBConNoLeidos().first());
+      await page.goto("/chat");
+      await expect
+        .poll(async () => (await filtrosConConteo(page)).find((filtro) => filtro.nombre === nombreB)?.noLeidos ?? 0, { timeout: 30_000 })
+        .toBeLessThan(antes);
+    });
 
-  let ctx: BrowserContext;
-  let page: Page;
-  let nombreB = "";
-  let nombreC = "";
-  let urlDelChat = "";
+    test("tocar el boton de venta pide cambiar y aterriza en el mismo chat como B, sin caer en el aviso de 6 s", async () => {
+      await page.goto(urlDelChat);
+      const venta = page.getByRole("button", { name: "Confirmar venta" }).first();
+      test.skip((await venta.count()) === 0, "Este chat no ofrece vender");
+      await venta.click();
+      const hoja = page.getByRole("dialog", { name: `Cambia a ${nombreB} para hacer esto` });
+      await expect(hoja).toBeVisible();
+      const inicio = Date.now();
+      await hoja.getByRole("button", { name: `Cambiar a ${nombreB}`, exact: true }).click();
+      // La URL ya es /chat/<id> y la ventana ya tiene «Enviar mensaje»: el cambio
+      // termina cuando B es la activa, o sea sin «Respondes como» y con la caja
+      // de texto de la cuenta activa.
+      await expect(hoja).toHaveCount(0, { timeout: 30_000 });
+      await expect(page.getByText(`Respondes como ${nombreB}`)).toHaveCount(0, { timeout: 30_000 });
+      await expect(page.getByPlaceholder("Escribe un mensaje...")).toBeVisible({ timeout: 30_000 });
+      test.info().annotations.push({ type: "refresco", description: `${Date.now() - inicio} ms hasta el chat como B` });
+      // R41: pasado ESPERA_DEL_REFRESCO_MS (6 s) con margen, ni «Reintentar» ni el aviso.
+      await page.waitForTimeout(ESPERA_DEL_REFRESCO_MS + 1_000);
+      await expect(page.getByText("Esa cuenta ya no está en este teléfono.")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
+    });
 
-  test.beforeAll(async ({ browser }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile", "Solo el proyecto mobile (375x812)");
-    test.setTimeout(180_000);
-    ctx = await contexto(browser, { ...testInfo.project.use, storageState: undefined });
-    page = await ctx.newPage();
-    await page.goto("/login");
-    await page.locator("input#email").fill(EMAIL_C!);
-    await page.locator("input#password").fill(PASSWORD_C!);
-    await page.locator('button[type="submit"]').click();
-    await page.waitForURL("/", { timeout: 30_000 });
-    nombreC = await nombreEnPerfil(page);
-    await agregarCuenta(page, EMAIL_B!, PASSWORD_B!);
-    nombreB = await nombreEnPerfil(page);
-    await cambiarA(page, nombreC);
-  });
+    test("ocultar un chat como B", async () => {
+      await page.goto("/perfil");
+      await cambiarA(page, nombreC);
+      await page.goto("/chat");
+      await filtrosConConteo(page);
+      const fila = filasDeB().first();
+      await expect(fila).toBeVisible({ timeout: 30_000 });
+      const antes = await filasDeB().count();
+      await fila.getByRole("button", { name: "Opciones del chat" }).click();
+      await page.getByText("Eliminar chat").click();
+      await page.getByText("¿Estás seguro?").click();
+      await expect(filasDeB()).toHaveCount(antes - 1, { timeout: 30_000 });
+    });
 
-  test.afterAll(async () => {
-    await ctx?.close();
-  });
+    test("quitar B con su chat abierto avisa «Esa cuenta ya no está en este teléfono.»", async () => {
+      await page.goto("/chat");
+      await filtrosConConteo(page);
+      test.skip((await filasDeB().count()) === 0, "B se quedo sin chats propios");
+      await abrirChatDeB();
 
-  async function abrirChatDeB(): Promise<void> {
-    await page.goto("/chat");
-    await page.getByText(`Para ${nombreB} · `).first().click();
-    await expect(page.getByText(`Respondes como ${nombreB}`)).toBeVisible({ timeout: 30_000 });
-    urlDelChat = page.url();
-  }
+      // La hoja «Cuentas» no ofrece Quitar: se quita desde Configuracion, en otra pestana.
+      const otra = await ctx.newPage();
+      await otra.goto("/configuracion#cuentas-guardadas");
+      const gestion = otra.getByRole("region", { name: "Cuentas guardadas en este teléfono" });
+      await gestion.getByRole("button", { name: `Quitar ${nombreB} de este teléfono`, exact: true }).click();
+      await otra
+        .getByRole("dialog", { name: `¿Quitar ${nombreB}?`, exact: true })
+        .getByRole("button", { name: `Confirmar quitar ${nombreB}`, exact: true })
+        .click();
+      await expect(gestion.getByRole("button", { name: `Quitar ${nombreB} de este teléfono`, exact: true })).toHaveCount(0, { timeout: 30_000 });
+      await otra.close();
 
-  test("contestar como B: el mensaje aparece y sigue tras recargar", async () => {
-    await abrirChatDeB();
-    const texto = `Prueba E2E ${Date.now()}`;
-    await page.getByPlaceholder(`Escribe como ${nombreB}…`).fill(texto);
-    await page.getByRole("button", { name: "Enviar mensaje" }).click();
-    await expect(page.getByText(texto)).toBeVisible({ timeout: 30_000 });
-    await page.reload();
-    await expect(page.getByText(texto)).toBeVisible({ timeout: 30_000 });
-  });
-
-  test("mandar una foto como B", async () => {
-    await page.goto(urlDelChat);
-    await page.locator('input[type="file"]').first().setInputFiles({ name: "e2e.png", mimeType: "image/png", buffer: PNG_1X1 });
-    await page.getByRole("button", { name: "Enviar mensaje" }).click();
-    await expect(page.locator('img[src*="chat"]').last()).toBeVisible({ timeout: 30_000 });
-  });
-
-  test("el conteo de B baja al abrir su chat", async () => {
-    await page.goto("/chat");
-    const antes = (await filtrosConConteo(page)).find((filtro) => filtro.nombre === nombreB)?.noLeidos ?? 0;
-    test.skip(antes === 0, "B no tiene no leidos que bajar");
-    await page.getByText(`Para ${nombreB} · `).first().click();
-    await expect(page.getByText(`Respondes como ${nombreB}`)).toBeVisible({ timeout: 30_000 });
-    await page.goto("/chat");
-    const despues = (await filtrosConConteo(page)).find((filtro) => filtro.nombre === nombreB)?.noLeidos ?? 0;
-    expect(despues).toBeLessThan(antes);
-  });
-
-  test("tocar el boton de venta pide cambiar y aterriza en el mismo chat como B", async () => {
-    await page.goto(urlDelChat);
-    const venta = page.getByRole("button", { name: "Confirmar venta" });
-    test.skip((await venta.count()) === 0, "Este chat no ofrece vender");
-    await venta.click();
-    const hoja = page.getByRole("dialog", { name: `Cambia a ${nombreB} para hacer esto` });
-    await expect(hoja).toBeVisible();
-    const inicio = Date.now();
-    await hoja.getByRole("button", { name: `Cambiar a ${nombreB}`, exact: true }).click();
-    await expect(page).toHaveURL(urlDelChat, { timeout: 30_000 });
-    await expect(page.getByRole("button", { name: "Enviar mensaje" })).toBeVisible({ timeout: 30_000 });
-    test.info().annotations.push({ type: "refresco", description: `${Date.now() - inicio} ms hasta el chat como B` });
-    await expect(page.getByText("Esa cuenta ya no está en este teléfono.")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
-  });
-
-  test("ocultar un chat como B", async () => {
-    await cambiarA(page, nombreC);
-    await page.goto("/chat");
-    const fila = page.getByText(`Para ${nombreB} · `).first();
-    await expect(fila).toBeVisible({ timeout: 30_000 });
-    const antes = await page.getByText(`Para ${nombreB} · `).count();
-    await page.getByRole("button", { name: "Opciones del chat" }).first().click();
-    await page.getByText("Eliminar chat").click();
-    await page.getByText("¿Estás seguro?").click();
-    await expect(page.getByText(`Para ${nombreB} · `)).toHaveCount(antes - 1, { timeout: 30_000 });
+      await expect(page.getByText("Esa cuenta ya no está en este teléfono.")).toBeVisible({ timeout: 30_000 });
+    });
   });
 });
+
