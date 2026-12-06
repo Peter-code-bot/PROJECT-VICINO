@@ -44,15 +44,116 @@ type Regla = readonly string[] | typeof TODAS_LAS_COLUMNAS;
 export type ReglasDeRedaccion = Readonly<Record<string, Regla>>;
 
 /**
- * Para extenderlo basta una linea por tabla. La del OCR, cuando exista su
- * migracion, deberia ir con TODAS_LAS_COLUMNAS: guarda indicadores de un
+ * Para extenderlo basta una linea por tabla o por RPC. La del OCR, cuando exista
+ * su migracion, deberia ir con TODAS_LAS_COLUMNAS: guarda indicadores de un
  * documento de identidad y nada de eso tiene que estar en Sentry.
+ *
+ * Va `as const` para que saneo-supabase.test.ts compruebe al compilar que cada
+ * nombre existe en los tipos de la base: una errata dejaria pasar el dato.
+ * saneo-supabase-cobertura.test.ts falla si apps/web llama una RPC (o su
+ * version _vN) o escribe una tabla que no tienen aqui su linea ni estan en su
+ * lista sin datos de persona. Ninguna de las dos ve un argumento o una columna
+ * nuevos en una RPC o una tabla que ya tienen su linea: eso se revisa en el PR
+ * que los agrega.
  */
-export const COLUMNAS_REDACTADAS: ReglasDeRedaccion = {
+export const COLUMNAS_REDACTADAS = {
   // ai_analysis_raw guarda la nota completa del modelo, con el nombre leido de
-  // la INE y observaciones libres; university_name es la universidad declarada.
-  seller_verification: ["ai_analysis_raw", "university_name"],
-};
+  // la INE y observaciones libres; university_name es la universidad declarada;
+  // reviewer_note es la nota del equipo al rechazar (hoy la escribe
+  // reject_verification_atomic, cuyo p_note ya sale tachado).
+  seller_verification: ["ai_analysis_raw", "university_name", "reviewer_note"],
+  // fcm_token es la direccion con la que FCM entrega avisos a ese telefono; la
+  // escribe usePushNotifications. El null del cierre de sesion pasa tal cual.
+  // Lo demas identifica o contacta a la persona, como en los argumentos de las
+  // RPC del perfil. Hoy la app solo escribe aqui, ademas, la foto
+  // (avatar-with-upload); con la lista entera un .update() nuevo del perfil ya
+  // sale tachado. Quedan las listas cerradas, las banderas y los pasos.
+  profiles: [
+    "fcm_token",
+    "foto", "nombre", "display_name", "username", "email", "telefono", "whatsapp_numero", "bio",
+    "nombre_negocio", "descripcion_negocio", "rfc",
+    "instagram_usuario", "tiktok_usuario", "x_usuario", "telegram_usuario", "threads_usuario",
+    "pinterest_usuario", "facebook_ruta", "linkedin_ruta", "youtube_ruta",
+    "google_maps_url", "google_resenas_url",
+  ],
+  // Registro de Apple Wallet (/api/wallet/apple/v1/devices/...). push_token es la
+  // direccion con la que APNs avisa a ese telefono. device_library_identifier lo
+  // identifica de forma estable y es la unica llave de la ruta que lista sus
+  // pases. Para diagnosticar queda pass_id.
+  apple_device_registrations: ["push_token", "device_library_identifier"],
+
+  // Escrituras con .from() (insert, update y upsert de un objeto). La regla tacha
+  // la columna entera aunque sea un objeto: la integracion solo ve las claves de
+  // primer nivel. Se tacha lo que una persona escribe a otra o sobre otra y lo
+  // que el equipo escribe sobre ella; se deja lo que diagnostica: ids, estados,
+  // montos y rutas de imagenes.
+  // El texto del chat, lo mas privado de la app. Los adjuntos son rutas con ids.
+  messages: ["texto"],
+  // metadata lleva la nota del equipo al rechazar una verificacion y el folio de
+  // la denuncia ante la autoridad. Quedan action, target_type y target_id.
+  audit_log: ["metadata"],
+  // La denuncia que escribe quien reporta y lo que anota el equipo al resolverla.
+  reports: ["description", "resolution_notes"],
+  critical_reports: ["notes", "authority_notification_reference"],
+  // Lo que se escribe para otros: suele traer un telefono o una direccion.
+  reviews: ["comentario", "respuesta"],
+  request_responses: ["message_offer"],
+  // Lo que se escriben comprador y vendedor al agendar y al cancelar una venta.
+  appointments: ["notes"],
+  sale_confirmations: ["cancel_reason", "notas"],
+  // Como en las comunidades, el titulo se queda: nombra el producto y dice cual
+  // fallo. La descripcion (y su traduccion) es texto libre para otros.
+  products_services: ["descripcion", "descripcion_en"],
+  // La app solo los marca leidos; los crea la base. El mensaje nombra a la otra
+  // persona; el titulo es una plantilla y data lleva ids y fechas.
+  notifications: ["mensaje"],
+  // La llave con la que el pase se identifica ante el servicio web de Apple
+  // Wallet: con ella se pide el pase. Hoy ningun .from() la escribe.
+  wallet_passes: ["authentication_token"],
+
+  // Argumentos de RPC: la clave es el nombre de la funcion. Se tacha lo que
+  // identifica o contacta a la persona (nombre, @usuario, correo, enlaces, foto,
+  // IP), el texto de su perfil, lo que escribe en privado a otra persona y lo que
+  // el equipo escribe sobre ella. Se deja lo que diagnostica: ids, pasos, tipos
+  // y montos.
+  registration_email_exists: ["p_email"],
+  update_profile_and_pause_products: [
+    "p_nombre", "p_bio", "p_foto", "p_ubicacion", "p_nombre_negocio", "p_descripcion_negocio",
+  ],
+  guardar_enlaces_negocio: ["p_enlaces"],
+  set_username: ["p_username"],
+  // Las sugerencias salen del correo y del nombre de la persona.
+  consultar_usuarios_onboarding: ["p_username", "p_sugerencias"],
+  guardar_paso_onboarding_v2: [
+    "p_username", "p_nombre", "p_bio", "p_foto", "p_nombre_negocio", "p_descripcion_negocio",
+  ],
+  // p_fields lleva un dato del perfil por llamada (nombre, @usuario, bio, foto...).
+  guardar_checkpoint_onboarding_v3: ["p_fields"],
+  activar_modo_vendedor: ["p_nombre_negocio", "p_descripcion_negocio", "p_foto"],
+  registrar_consentimiento_biometrico: ["p_ip"],
+  iniciar_confirmacion_venta: ["p_notas"],
+  responder_intencion_compra: ["p_notas"],
+  solicitar_union_comunidad: ["p_mensaje"],
+  reject_verification_atomic: ["p_note"],
+  // El aviso del rechazo repite la nota del equipo.
+  notify_user_as_staff: ["p_mensaje"],
+  resolve_dispute_admin: ["p_nota"],
+
+  // Texto libre que la persona escribe para otros: suele traer telefono, WhatsApp
+  // o direccion y no sirve para diagnosticar. Quedan el nombre de la comunidad,
+  // que nombra a un grupo y dice cual fallo, y las rutas de las imagenes.
+  publicar_en_comunidad: ["p_texto"],
+  publicar_resena_local: ["p_comentario"],
+  create_purchase_request_v2: ["request_title", "request_description"],
+  fundar_comunidad_v2: ["p_descripcion"],
+  editar_descripcion_comunidad: ["p_descripcion"],
+  // El vendedor explica por que revierte un sello: puede nombrar al cliente.
+  loyalty_revertir_evento: ["p_motivo"],
+  // Lo escribe el vendedor para sus clientes; en las condiciones cabe un WhatsApp
+  // o una direccion. Cada vendedor tiene un solo programa vivo: el nombre no dice
+  // cual fallo.
+  loyalty_programa_guardar: ["p_nombre", "p_premio", "p_condiciones"],
+} as const satisfies ReglasDeRedaccion;
 
 /**
  * Coordenadas, en CUALQUIER tabla o RPC y a cualquier profundidad. Ya no es una
