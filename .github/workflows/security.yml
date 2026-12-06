@@ -214,6 +214,13 @@ jobs:
         run: |
           cd apps/web && node --import tsx --test lib/perfil/enlaces-negocio.test.ts lib/perfil/redes-negocio.test.ts lib/perfil/abrir-enlace-externo.test.ts app/actions/enlaces-negocio.test.ts "app/(marketplace)/perfil/actions.enlaces.test.ts"
 
+      # Una base armada desde el repo ya no lee email ni telefono de profiles
+      # ni edita los contadores de una publicacion: los candados de columnas
+      # de profiles, products_services y reviews quedan declarados como estan
+      # en produccion, y en produccion la migracion no cambia nada.
+      - name: Candados de columnas como en produccion
+        run: pnpm exec tsx scripts/test-reconciliar-candados-columnas.ts
+
       # Galeria de la publicacion en el servidor: tope de archivos, URLs del
       # dueno, decodificacion real de imagenes con sharp y lecturas acotadas.
       # 0971ea0 subio el tope de 5 a 10 y esta prueba siguio esperando el viejo
