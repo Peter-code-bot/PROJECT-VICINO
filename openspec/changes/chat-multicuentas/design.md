@@ -357,6 +357,10 @@ Authorization: Bearer <access token de B>
   - **Si no hay pista,** lee la fila de `chats` con el cliente de cada cuenta
     guardada; la RLS solo se la deja ver a quien participa.
   - **Si nadie participa,** muestra la misma pantalla de no encontrado de hoy.
+    El cascarón es cliente y no llama a `notFound()` (la guía de Next 16 solo
+    lo documenta en Server Components, funciones de servidor y Route
+    Handlers): pinta el componente de `app/not-found.tsx`, que no usa hooks.
+    El desvío va en `page.tsx:73` y `:77`.
   - **La forma de la respuesta no cambia según exista el chat o no,** así que
     no se filtra nada que hoy no se filtre. Lo que sí cambia con el
     interruptor encendido: cualquier id que A no puede leer, exista o no,
@@ -378,6 +382,12 @@ Authorization: Bearer <access token de B>
   `acciones.*`.
 - **Para B:** `clienteDeCuenta(B)` y un adaptador que llama a
   `/api/chat/como`.
+- **Mensajes de intención y de venta en el chat de B.** `useChatOperations`
+  llama a `getChatOperations`, una acción de servidor con la cookie de A, y
+  con `enabled = false` deja `«Consultando operación…»` para siempre
+  (`chat-window.tsx:978-979`). Para B, el mensaje se pinta como lectura: su
+  texto, sin tarjeta de operación y sin pedir operaciones al servidor.
+  `getChatOperations` se suma a lo que no corre como B.
 - **Acciones que piden cambiar de cuenta:**
   - `acciones.venta*`, `acciones.intencion*`, `acciones.producto*` y
     `acciones.reportar` devuelven `{ requiereCambio: true }` para B.
@@ -734,3 +744,115 @@ se cambia de cuenta.
   difieren, el llavero sigue siendo correcto, pero «venció» aparecería antes.
 - **Para el E2E con dos cuentas hacen falta dos cuentas de prueba.** Las crea
   Pedro, y sus credenciales van en `.env.local`, nunca en el chat.
+
+## Hallazgos de GATE 0 (6-dic-2026)
+
+Leído en `df021126` (igual a `origin/master`; no hubo nada que rebasar). Cada
+punto dice qué hace el código y qué decisión toca.
+
+- **`chat/[id]/layout.tsx`** (todo el archivo, 13 líneas) solo envuelve en un
+  `div`. No llama a `notFound()`. **Confirma D9.**
+- **`chat/[id]/page.tsx:12`**, `generateMetadata()`: devuelve `{ title: "Chat" }`
+  fijo, sin consultas ni `notFound()`. **Confirma D9.**
+- **`chat/[id]/page.tsx:73` y `:77`:** son los dos únicos `notFound()` de la
+  ruta. El 73 es el chat que la RLS no deja ver (`!chat`); el 77 es el chat
+  visible donde A no es comprador ni vendedor. Antes ya corrieron `getUser()`
+  (`:35`) y el `redirect("/login?next=/chat")` (`:37`). **Confirma D9;** el desvío al
+  cascarón va en esos dos sitios.
+- **Guía de Next 16** (`node_modules/next/dist/docs/01-app/03-api-reference/04-functions/not-found.md`):
+  documenta `notFound()` solo en Server Components, funciones de servidor y
+  Route Handlers, y avisa que se llama en la ruta de render. No lo documenta
+  en Client Components. **Ajusta D9** (corregido arriba): el cascarón cliente
+  no llama a `notFound()`; pinta el componente de `app/not-found.tsx`, que no
+  tiene hooks.
+- **Route Handlers** (`.../03-file-conventions/route.md`): reciben un
+  `Request` estándar; el encabezado `Authorization` se lee con
+  `request.headers.get`. Nada exige cookies. **Confirma D8.** Igual que
+  `/api/chat/read` (`app/api/chat/read/route.ts:7`), el `Origin` se compara con
+  `new URL(request.url).origin`.
+- **`lib/cuentas/use-cuentas.ts:19-22`** (no `hooks/use-cuentas.ts`, el plan
+  tenía la ruta mal): `useCuentas(): Cuenta[]` lee la bóveda con
+  `useSyncExternalStore`, ordenada por `ultimoUso` descendente
+  (`boveda.ts:88`). **Incluye la cuenta activa** si está guardada, y no la
+  marca: quien llama la separa con `userId`. **Confirma D11 y D12** (la
+  de `ultimoUso` más reciente es la activa o la última que lo fue).
+- **`HojaCuentas`, nombre de la activa** (`components/cuentas/hoja-cuentas.tsx:63`):
+  `cuentas.find(c => c.userId === userId)` con `userId` por prop (la cuenta del
+  servidor, `header.tsx:139` → `account-menu-drawer.tsx:217`), y el texto sale de
+  `nombreVisible` (`lib/cuentas/cambio.ts:85-87`: nombre, o `@usuario`, o
+  correo). **Confirma D10 y D14** (tarea 14 puede reusar ambos).
+- **`HojaCuentas`, navegación tras cambiar** (`hoja-cuentas.tsx:90-112`):
+  `cambiarACuenta(cuenta, puertoCambioReal())`, `onNavegar()`,
+  `router.refresh()` y 50 ms después `router.replace(DESTINO_TRAS_AGREGAR)`,
+  que es `"/perfil"` (`agregando-cuenta.ts:25`). Hay que copiar el patrón con
+  `/chat/<chatId>` como destino, no reusar la constante. **Confirma D10.**
+- **`HojaCuentas` dentro de `ChatUnreadProvider`:** el `header.tsx:139` pinta
+  `AccountMenuDrawer`; la hoja sale de `account-menu-drawer.tsx:217` con
+  `createPortal(..., document.body)`. El `Header` va en `layout.tsx:234`,
+  dentro de `ChatUnreadProvider` (`layout.tsx:195-264`). Un portal conserva el
+  contexto de React, así que la hoja lo ve. **Confirma D14.**
+- **`hooks/use-visible-chat-read.ts:27-30`:** `fetch("/api/chat/read")` con
+  `credentials: "same-origin"` y solo `{ chatId }`; no recibe cliente ni
+  cuenta. Para B hay que mandar `leer` por `/api/chat/como` con Bearer.
+  **Confirma D6 y D8.**
+- **`lib/realtime/recuperacion-conexion.ts:1-67`:** función pura, sin cliente;
+  recibe `reconectar`, `recuperar`, `pendiente` y `disponible`. Sirve tal cual
+  por cuenta. **Confirma D13.**
+- **`iniciarPausaNativa`:** un solo llamador, `components/capacitor-init.tsx:56`,
+  con `canalesGestionados(createClient())`, o sea solo el cliente principal.
+  Las cuentas dormidas hay que engancharlas aparte. **Confirma D13.**
+- **Métricas de `51639e53` en `/chat/[id]`:**
+  - `NavigationMetrics` (`components/layout/navigation-metrics.tsx`) corre en
+    el navegador, guarda muestras en memoria y solo con categorías fijas
+    (`chat_detail`, `chat_list`…), tiempos y fuente; sin URL, ids ni cuenta
+    (`lib/observability/navigation-metrics.ts:1-9,13-21`). No sale por la red.
+  - `page.tsx` lee `?consultaProducto` y consulta el producto con el cliente
+    de cookie, solo con `VICINO_BEHAVIOR_ATTRIBUTION_ENABLED === "true"`. La
+    fila de B navega sin esa query, así que el cascarón no la usa.
+  - `chat-window.tsx` manda `inquiryProduct` y `replyMessageId` a
+    `sendMessage`, y el botón «Responder a este mensaje» sale con
+    `attributionCaptureEnabled()`.
+  - Ninguna captura registra una visita de `/chat/<id>` con la cuenta activa.
+  - **Confirma D15.** El cascarón no necesita apagar nada propio; el núcleo de
+    `enviar` debe aceptar `inquiryProduct` y `replyMessageId` y usar el
+    cliente de B para `crear_contexto_consulta_metricas`.
+- **`sendMessage` y sus métricas** (`chat/actions.ts:293-371`): el cliente que
+  inserta es el de cookie (`:306`); el mismo cliente llama
+  `crear_contexto_consulta_metricas` (`:340`), con el flag
+  `VICINO_BEHAVIOR_ATTRIBUTION_ENABLED`. El `rate` es `writeRateLimit` con
+  `write:${user.id}` (`:313`). **Confirma D7 y D8.**
+- **`sendMessage` cuando la RLS rechaza el insert** (`actions.ts:362-368`): el
+  INSERT falla con error de Postgres (no es una respuesta de cero filas) y
+  devuelve `{ error: error.message }`, el texto crudo
+  (`new row violates row-level security policy…`). Solo el `23514` se traduce
+  a «El mensaje o sus fotos no son válidos». La tarea 8 fija en la prueba que
+  el núcleo conserva esa forma. **Confirma D7.**
+- **Mensajes de intención con `useChatOperations(…, enabled = false)`**
+  (`hooks/use-chat-operations.ts:96-101,152-153`; `chat-window.tsx:176-179,
+  975-979`): con `enabled = false` la lista queda vacía y `error` en `null`, y
+  cada mensaje `purchase_intent` o `sale_proposed` pinta
+  `<p role="status">Consultando operación…</p>` **para siempre**.
+  `getChatOperations` es una acción de servidor con la cookie de A, así que
+  para B no sirve. **Contradice D10** (no decía qué pintar). Corregido arriba:
+  para B esos mensajes se pintan sin consultar operaciones.
+- **Botones que mueven una venta:**
+  - `chat-operation-card.tsx:79` «Confirmar venta», `:87` «Enviar propuesta»,
+    `:90` confirmar y `:91` «Rechazar venta» / «Cancelar confirmación». Todos
+    van por `onAction` → `useChatOperations.mutate`, que llama
+    `respondPurchaseIntent`, `confirmSale` y `cancelSale`
+    (`use-chat-operations.ts:3-4`). `:80` «Ajustar condiciones» solo abre el
+    formulario.
+  - `chat-sales-history-drawer.tsx:41-44` solo reusa `ChatOperationCard`; su
+    «Cargar más» (`:45`) es lectura (`getChatOperations`).
+  - `sale-confirmation-card.tsx` (33 líneas) tiene solo tipos; no tiene botones.
+  - `chat-window.tsx`: el «Confirmar venta» del encabezado (`:804-812`), el
+    selector de producto (`:862`, `:882`) y `SaleConfirmationForm` (`:845`).
+  - **Confirma D10** (`acciones.venta*`, `acciones.intencion*` y
+    `acciones.producto*`). Se suma `getChatOperations` a la lista de lecturas
+    que no corren como B.
+- **`navigator.locks` (D4):** `android/variables.gradle:2` tiene
+  `minSdkVersion = 24`. iOS: `IPHONEOS_DEPLOYMENT_TARGET = 15.0` en las 4
+  configuraciones de `ios/App/App.xcodeproj/project.pbxproj` (`:254,305,324,
+  348`) y `platforms: [.iOS(.v15)]` en `CapApp-SPM/Package.swift:7`. **Confirma
+  D4:** iOS 15.0 a 15.3 puede no traer `navigator.locks`, y el respaldo con
+  `Map` de promesas hace falta.

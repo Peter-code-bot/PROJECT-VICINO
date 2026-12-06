@@ -168,12 +168,12 @@ contradice.
   - `chat/[id]/layout.tsx` y, si existe, el `generateMetadata` de
     `chat/[id]/page.tsx`: nada ahí debe llamar a `notFound()` antes que la
     página.
-  - `hooks/use-cuentas.ts`: qué devuelve y si incluye la cuenta activa.
+  - `lib/cuentas/use-cuentas.ts`: qué devuelve y si incluye la cuenta activa.
   - De dónde saca `HojaCuentas` el nombre de la cuenta activa (la tarea 14 lo
     reutiliza) y cómo navega tras un cambio.
   - `hooks/use-visible-chat-read.ts`, `lib/realtime/recuperacion-conexion.ts`
     y quién llama hoy a `iniciarPausaNativa`.
-  - Si `HojaCuentas` (`components/layout/header.tsx:139`) queda dentro de
+  - Si `HojaCuentas` (`components/profile/account-menu-drawer.tsx:217`, que pinta `header.tsx:139`) queda dentro de
     `ChatUnreadProvider` (`app/(marketplace)/layout.tsx:195`).
   - Qué registran las métricas de `51639e53` en `/chat/[id]`, además de
     `data-navigation-kind="chat_detail"` (`chat-window.tsx:762`), y con qué
