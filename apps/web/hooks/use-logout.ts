@@ -68,13 +68,12 @@ export function useLogout() {
         boveda: { quitar: quitarCuenta, vaciar: vaciarBoveda, cuentaMasReciente, cuentasDormidas },
         marcar: marcarCambioEnCurso,
         desmarcar: desmarcarCambioEnCurso,
-        reportar(paso, error, nivel = "error", extra) {
+        reportar(paso, error, nivel = "error") {
           const estado = typeof error === "object" && error !== null ? (error as { status?: unknown }).status : undefined;
           reportarError(error, {
             level: nivel,
             tags: { hook: "useLogout", step: paso },
             contexts: { auth: { status: typeof estado === "number" ? estado : null } },
-            extra,
           });
         },
       },

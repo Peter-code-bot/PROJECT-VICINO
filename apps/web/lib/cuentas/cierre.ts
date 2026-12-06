@@ -49,7 +49,8 @@ export interface PuertoCierre {
   };
   marcar(userId: string): void;
   desmarcar(): void;
-  reportar(paso: string, error: unknown, nivel?: "warning" | "error", extra?: Record<string, string>): void;
+  /** Solo el paso, el error y el nivel: ni ids ni tokens de las cuentas viajan a Sentry. */
+  reportar(paso: string, error: unknown, nivel?: "warning" | "error"): void;
 }
 
 export interface OpcionesCierre {
@@ -85,7 +86,7 @@ export async function cerrarSesionConCuentas(puerto: PuertoCierre, opciones: Opc
         puerto.boveda.quitar(dormida.userId);
       } else {
         fallidas.push(dormida);
-        puerto.reportar("revocar_dormida", resultado.error, "warning", { userId: dormida.userId });
+        puerto.reportar("revocar_dormida", resultado.error, "warning");
       }
     }
     if (fallidas.length > 0) {
