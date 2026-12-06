@@ -1,4 +1,4 @@
--- Reversion de 20261206210000_mensajes_largo_y_ritmo.sql
+-- Reversion de 20261214004500_mensajes_largo_y_ritmo.sql
 --
 -- Quita de messages el limite de ritmo, el tope de 2000 caracteres y el indice
 -- (autor_id, created_at). Los mensajes no se tocan. OJO: esto reabre los dos
@@ -15,7 +15,7 @@
 -- Correr en el SQL Editor como postgres. Despues, si se quiere volver a aplicar
 -- la migracion con scripts/apply-migration.mjs, hay que borrar su fila del
 -- ledger (la herramienta se niega a reaplicar una version):
---   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261206210000';
+--   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261214004500';
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';

@@ -6,7 +6,7 @@
  *   - la consulta de medicion para produccion
  *     (scripts/sql/medir-largo-y-ritmo-de-mensajes.sql): corre en una
  *     transaccion READ ONLY, mide bien y no imprime textos ni ids;
- *   - la migracion 20261206210000: el tope de 2000 caracteres vale para
+ *   - la migracion 20261214004500: el tope de 2000 caracteres vale para
  *     todos, y el limite de 30 mensajes por minuto y 300 por hora frena al
  *     cliente sin tocar a los RPC SECURITY DEFINER ni a service_role. Se puede
  *     reaplicar y revertir, y se niega a aplicarse si sus premisas no se cumplen.
@@ -31,9 +31,9 @@ const { PGlite } = isolatedRequire(process.env.S04_PGLITE_MODULE ?? "@electric-s
 const db = new PGlite();
 
 const BLOQUEO = "20261206200000_chat_bloqueo_y_permisos.sql";
-const ARREGLO = "20261206210000_mensajes_largo_y_ritmo.sql";
+const ARREGLO = "20261214004500_mensajes_largo_y_ritmo.sql";
 const MEDICION = "scripts/sql/medir-largo-y-ritmo-de-mensajes.sql";
-const REVERSION = "docs/rollback/20261206210000_mensajes_largo_y_ritmo_rollback.sql";
+const REVERSION = "docs/rollback/20261214004500_mensajes_largo_y_ritmo_rollback.sql";
 const POR_MINUTO = 30;
 const POR_HORA = 300;
 

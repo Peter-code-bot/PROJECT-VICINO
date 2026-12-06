@@ -35,7 +35,7 @@
 --
 -- Sin BEGIN/COMMIT propio: scripts/apply-migration.mjs envuelve el archivo y
 -- su fila del ledger en una sola transaccion. Idempotente.
--- Reversion: docs/rollback/20261206210000_mensajes_largo_y_ritmo_rollback.sql
+-- Reversion: docs/rollback/20261214004500_mensajes_largo_y_ritmo_rollback.sql
 
 -- messages queda cerrada desde el principio: entre la revision de abajo y el
 -- CHECK no puede entrar un texto largo, y no hay que subir de candado a mitad
@@ -64,7 +64,7 @@ BEGIN
 
   SELECT count(*) INTO v_largos FROM public.messages WHERE char_length(texto) > 2000;
   IF v_largos > 0 THEN
-    RAISE EXCEPTION 'messages tiene % mensaje(s) de mas de 2000 caracteres: con el tope NOT VALID fallaria cualquier UPDATE de esas filas, como mark_messages_as_read. Ver el encabezado de 20261206210000.', v_largos;
+    RAISE EXCEPTION 'messages tiene % mensaje(s) de mas de 2000 caracteres: con el tope NOT VALID fallaria cualquier UPDATE de esas filas, como mark_messages_as_read. Ver el encabezado de 20261214004500.', v_largos;
   END IF;
 END;
 $premisas$;

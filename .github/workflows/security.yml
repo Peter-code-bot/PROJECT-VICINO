@@ -306,7 +306,7 @@ jobs:
       - name: product-media sin listado anonimo
         run: pnpm exec tsx scripts/test-product-media-sin-listado.ts
 
-      # Largo y ritmo de mensajes (20261206210000): un INSERT directo no mete
+      # Largo y ritmo de mensajes (20261214004500): un INSERT directo no mete
       # mas de 2000 caracteres ni pasa de 30 mensajes por minuto o 300 por
       # hora; los RPC SECURITY DEFINER y service_role no pasan por el limite.
       # Tambien prueba la consulta de medicion para produccion (solo lectura).
