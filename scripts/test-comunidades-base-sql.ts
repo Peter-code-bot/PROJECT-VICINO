@@ -573,8 +573,10 @@ test("salir suelta las asistencias antes de contar miembros", async () => {
   // AFTER ROW de un mismo evento corren por orden de nombre, en bytes: soltar
   // asistencias (bloquea filas de evento) tiene que correr antes que todo
   // trigger que escriba en communities, o la salida toma communities antes que
-  // el evento y se cruza con quien edita un evento (40P01). Un BEFORE que
-  // escribiera en communities correria antes que cualquier AFTER: tampoco vale.
+  // el evento y se cruza con quien borra, oculta o restaura el hilo de ese
+  // evento, que toma la publicacion, el evento y communities (40P01). Un BEFORE
+  // que escribiera en communities correria antes que cualquier AFTER: tampoco
+  // vale.
   // Cuentan los de UPDATE de cualquier columna: la salida tambien cambia role.
   const { rows } = await db.query<{ nombre: string; antes: boolean; escribe: boolean }>(
     `select t.tgname::text as nombre,

@@ -20,9 +20,10 @@
 --   1. Tablas, columnas de organizador, topes y veto en la base.
 --   2. Invitaciones: crear, revocar, listar y canjear enlaces, y su vista
 --      previa.
---   3. Eventos: crear, ver y asistir, y el aviso "nuevo".
---   Despues: editar y cancelar eventos, fijadas, organizador y miembros, y al
---   final la verificacion (DO $verify$).
+--   3. Eventos: crear, ver, asistir, editar y cancelar, y los avisos
+--      "nuevo", "cambio" y "cancelado".
+--   Despues: fijadas, organizador y miembros, y al final la verificacion
+--   (DO $verify$).
 --
 -- ---------------------------------------------------------------------------
 -- LA IDEA DE SEGURIDAD
@@ -59,9 +60,16 @@
 --   de escribir nada, y despues escribe su hilo, una publicacion nueva
 --   (publicacion_cuenta bloquea communities), y al final el evento, una fila
 --   nueva: no bloquea ninguna fila de evento que ya exista. Ninguna RPC pide
---   esa llave teniendo ya la fila de communities. Asistir toma
---   comunidad:membresia:<usuario> y despues la fila del evento (FOR UPDATE),
---   como salir; la asistencia que entra o sale solo escribe esa fila.
+--   esa llave teniendo ya la fila de communities o una fila de evento. Asistir
+--   toma comunidad:membresia:<usuario> y despues la fila del evento (FOR
+--   UPDATE), como salir; la asistencia que entra o sale solo escribe esa fila.
+--   Editar y cancelar un evento (seccion 3) toman comunidad:mando:<comunidad>
+--   antes de la fila del evento, siempre: la salida de la duena escribe
+--   communities antes de soltar sus asistencias, y solo esa llave las forma en
+--   fila. Editar, si cambia el titulo, bloquea antes la publicacion del hilo
+--   (FOR NO KEY UPDATE); si el evento ya no tiene hilo, abre uno nuevo despues
+--   de la fila del evento. Cancelar no escribe publicaciones ni communities.
+--   Ninguna de las dos toma comunidad:eventos:<comunidad>.
 -- Por que el evento va antes que communities: borrar una publicacion ya bloquea
 -- el evento primero (la FK de su hilo corre antes que publicacion_cuenta), y
 -- ocultarla o restaurarla tambien: la publicacion, luego el evento por el
@@ -79,22 +87,22 @@
 -- - Sale la duena: alternar llama a comunidad_traspasa_mando, que escribe
 --   communities ANTES de soltar sus asistencias; se puede cruzar con quien
 --   borre, oculte o restaure el hilo de un evento al que ella va, o con una
---   RPC de evento que no tome la llave de mando. Postgres aborta una con 40P01
---   y hay que repetirla.
--- - Crear o asistir contra delete_user_data de la misma persona (seccion 3).
---   Crear: el INSERT del hilo toma su perfil (FK de author_id) antes de que
---   publicacion_cuenta pida communities; delete_user_data ya tiene communities
---   y, al borrar el perfil, espera ese perfil. Es el mismo cruce que ya tiene
---   publicar_en_comunidad. Asistir, si la persona creo el evento: asistir
---   tiene la fila del evento y la asistencia nueva espera su perfil (FK de
---   user_id); delete_user_data ya borro el perfil y el SET NULL de creado_por
---   espera la fila del evento; este lo quita el paso 4 de la nota para T9.
---   En los dos, Postgres aborta una con 40P01 y hay que repetirla. Avisar a
---   alguien cuyo perfil se esta borrando no se cruza: comunidad_notifica_varios
---   toma los perfiles con FOR KEY SHARE SKIP LOCKED y salta el que este
---   bloqueado en ese instante, sin aviso, en vez de esperarlo (seccion 3.1).
---   Vale tambien para un borrado directo de auth.users, que bloquea el perfil
---   antes que communities.
+--   RPC de evento que no tome la llave de mando (editar y cancelar la toman).
+--   Postgres aborta una con 40P01 y hay que repetirla.
+-- - Crear, editar o asistir contra delete_user_data de la misma persona
+--   (seccion 3). Crear, y editar cuando abre un hilo nuevo: el INSERT del hilo
+--   toma su perfil (FK de author_id) antes de que publicacion_cuenta pida
+--   communities; delete_user_data ya tiene communities y, al borrar el perfil,
+--   espera ese perfil. Es el mismo cruce que ya tiene publicar_en_comunidad.
+--   Asistir, si la persona creo el evento: asistir tiene la fila del evento y
+--   la asistencia nueva espera su perfil (FK de user_id); delete_user_data ya
+--   borro el perfil y el SET NULL de creado_por espera la fila del evento;
+--   este lo quita el paso 4 de la nota para T9. En todos, Postgres aborta una
+--   con 40P01 y hay que repetirla. Avisar a alguien cuyo perfil se esta
+--   borrando no se cruza: comunidad_notifica_varios toma los perfiles con FOR
+--   KEY SHARE SKIP LOCKED y salta el que este bloqueado en ese instante, sin
+--   aviso, en vez de esperarlo (seccion 3.1). Vale tambien para un borrado
+--   directo de auth.users, que bloquea el perfil antes que communities.
 -- - Canjear contra resolver_solicitud_union (seccion 2, A): canjear tiene la
 --   llave de membresia y espera la fila de la solicitud pendiente; resolver
 --   tiene esa fila y espera la llave. Postgres aborta una con 40P01 y hay que
@@ -108,18 +116,27 @@
 --   tiene communities y, al borrar el perfil, el SET NULL de
 --   community_invites.creada_por espera la fila del enlace. Postgres aborta una
 --   con 40P01 y hay que repetirla.
--- - Borrar, ocultar o restaurar el hilo de un evento contra delete_user_data
---   de quien va a ese evento o lo creo. Quien borra, oculta o restaura tiene
---   la publicacion y el evento (al borrar, por la FK del hilo de la seccion
---   1.3; al ocultar o restaurar, por el trigger BEFORE de la 1.14) y espera
---   communities por publicacion_cuenta; delete_user_data tiene communities
---   (traspaso de mando, sus publicaciones, su membresia) y, al borrar el
---   perfil, la cascada de sus asistencias (evento_cuenta_asistentes) y el SET
---   NULL de creado_por esperan la fila del evento. Borrar el hilo ya lo tenia
---   por la FK; ocultarlo o restaurarlo, desde la 1.14. Del lado de ocultar
---   puede perder la accion del panel o un reporte, tambien de child_safety,
---   cuyo trigger oculta la publicacion. Postgres aborta una con 40P01 y hay
---   que repetirla.
+-- - Borrar, ocultar o restaurar el hilo de un evento, o editar un evento que
+--   se quedo sin hilo (editar le abre uno nuevo), contra delete_user_data de
+--   quien va a ese evento o lo creo. Quien borra, oculta o restaura tiene la
+--   publicacion y el evento (al borrar, por la FK del hilo de la seccion 1.3;
+--   al ocultar o restaurar, por el trigger BEFORE de la 1.14), y quien edita
+--   tiene el evento (FOR UPDATE); los dos esperan communities por
+--   publicacion_cuenta. delete_user_data tiene communities (traspaso de mando,
+--   sus publicaciones, su membresia) y, al borrar el perfil, la cascada de sus
+--   asistencias (evento_cuenta_asistentes) y el SET NULL de creado_por
+--   esperan la fila del evento. Borrar el hilo ya lo tenia por la FK;
+--   ocultarlo o restaurarlo, desde la 1.14; editar, desde la seccion 3. Editar
+--   no se cruza con delete_user_data de la duena de la comunidad: su traspaso
+--   toma la llave de mando antes de escribir communities, y editar ya la tiene
+--   o espera detras. Un borrado directo de auth.users de la duena si se puede
+--   cruzar con editar cuando abre un hilo, como ya con
+--   alternar_membresia_comunidad: la cascada escribe communities
+--   (comunidad_cuenta_miembros) antes de pedir la llave
+--   (comunidad_releva_mando, que corre despues por nombre).
+--   Del lado de ocultar puede perder la accion del panel o un reporte, tambien
+--   de child_safety, cuyo trigger oculta la publicacion. Postgres aborta una
+--   con 40P01 y hay que repetirla.
 -- NOTA PARA T9, que quita C y el anterior: cuando T9 toque delete_user_data,
 -- que tome lo que va a tocar en el orden de arriba y ANTES de lo primero que
 -- bloquea communities (comunidad_traspasa_mando):
@@ -680,8 +697,12 @@ create trigger evento_cuenta_asistentes
 -- primero las filas de evento (el contador de asistentes) y despues la de
 -- communities (el contador de miembros), el orden de la cabecera (la salida de
 -- la duena es la excepcion: ver los residuos de la cabecera). Corriendo
--- despues, una salida tenia communities y esperaba un evento mientras
--- editar_evento_comunidad tenia el evento y esperaba communities (40P01).
+-- despues, una salida tendria communities y esperaria un evento mientras
+-- quien borra, oculta o restaura el hilo de ese evento tiene la publicacion y
+-- el evento y espera communities (publicacion_cuenta): 40P01. Editar y
+-- cancelar un evento no entran en ese cruce: toman primero la llave de mando,
+-- como la salida por alternar_membresia_comunidad, y se forman en fila con
+-- ella.
 -- La prueba "salir suelta las asistencias antes de contar miembros" fija el
 -- orden en pg_trigger. Ojo: una salida de varias filas en una sola sentencia
 -- intercala por fila (cuenta la primera antes de soltar la segunda); todas
@@ -1289,14 +1310,21 @@ grant execute on function public.vista_invitacion_comunidad(text) to service_rol
 
 
 -- ===========================================================================
--- 3. EVENTOS (D3, D8 y D9): crear, ver y asistir
+-- 3. EVENTOS (D3, D8 y D9): crear, ver, asistir, editar y cancelar
 --
--- Un evento es de la comunidad, no de quien lo creo. Lo crea el mando (owner
--- o moderador, es_moderador_de_comunidad); editarlo y cancelarlo llega en la
--- segunda parte de esta seccion. Cada evento abre su hilo en el muro: una
--- publicacion de quien lo crea, con el titulo como unico texto y sin
--- imagenes, que no gasta la cuota de publicaciones (los eventos tienen sus
+-- Un evento es de la comunidad, no de quien lo creo. Lo crea, lo edita y lo
+-- cancela el mando (owner o moderador, es_moderador_de_comunidad); cancelarlo
+-- tambien lo puede un admin o moderador de VICINO. Cada evento abre su hilo en
+-- el muro: una publicacion de quien lo crea, con el titulo como unico texto y
+-- sin imagenes, que no gasta la cuota de publicaciones (los eventos tienen sus
 -- propios topes, eventos_24h y eventos_proximos).
+--
+-- LOS AVISOS (D8), tipo comunidad_evento con data {community_id, event_id,
+-- accion}: "nuevo" a los miembros activos; "cambio" y "cancelado" a quien
+-- marco "Asistire". Nunca a quien hizo la accion, a perfiles ocultos ni a
+-- quien tenga bloqueo con quien hizo la accion, y solo si el evento se ve: la
+-- comunidad esta viva y el evento no esta oculto por moderacion. La fecha va
+-- en hora de Puebla, UTC-6 todo el ano.
 --
 -- QUIEN VE UN EVENTO. Toda lectura (eventos_de_comunidad, detalle_evento,
 -- eventos_de_publicaciones, asistentes_de_evento, y el calendario, que lee
@@ -1318,8 +1346,12 @@ grant execute on function public.vista_invitacion_comunidad(text) to service_rol
 -- alternar_asistencia_evento toma comunidad:membresia:<usuario> y despues la
 -- fila del evento con FOR UPDATE, el mismo orden que salir de la comunidad;
 -- la asistencia que entra o sale solo escribe esa fila (el trigger
--- evento_cuenta_asistentes), nunca communities ni una publicacion. Las
--- lecturas no bloquean nada.
+-- evento_cuenta_asistentes), nunca communities ni una publicacion.
+-- editar_evento_comunidad y cancelar_evento_comunidad toman
+-- comunidad:mando:<comunidad> y despues la fila del evento con FOR UPDATE;
+-- editar, si cambia el titulo, bloquea entre las dos la publicacion del hilo
+-- (FOR NO KEY UPDATE), y si abre un hilo nuevo lo inserta despues del evento.
+-- Las lecturas no bloquean nada.
 -- ===========================================================================
 
 -- ---------------------------------------------------------------------------
@@ -1922,3 +1954,377 @@ comment on function public.asistentes_de_evento(uuid, integer, timestamptz) is
 
 revoke all on function public.asistentes_de_evento(uuid, integer, timestamptz) from public, anon, authenticated;
 grant execute on function public.asistentes_de_evento(uuid, integer, timestamptz) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3.9 editar_evento_comunidad: el mando corrige un evento y recibe
+-- {aviso_cambio, post_id}. Reemplaza todo, como el formulario: lo que no se
+-- manda queda vacio (fin, direccion, coordenadas, foto y cupo en NULL).
+--
+-- Orden: sesion; cuenta no suspendida; datos; el evento existe (se lee su
+-- comunidad sin bloquear); la llave comunidad:mando:<comunidad>; mando;
+-- comunidad viva; la publicacion del hilo, si cambia el titulo; la fila del
+-- evento con FOR UPDATE; ni cancelado ni terminado (comunidad_evento_fin); las
+-- validaciones; el hilo; el evento; el aviso.
+--
+-- LA LLAVE DE MANDO VA SIEMPRE y antes de la fila del evento: la salida de la
+-- duena (alternar_membresia_comunidad) escribe communities antes de soltar
+-- sus asistencias, y solo esa llave forma en fila a las dos. Tambien forma a
+-- dos ediciones del mismo evento: con la llave tomada, nadie mas le cambia el
+-- titulo ni le pone hilo. No toma comunidad:eventos:<comunidad>: editar no
+-- cambia cuantos eventos hay.
+--
+-- LAS VALIDACIONES son las de crear_evento_comunidad, con el texto recortado
+-- antes de medirlo y guardado recortado, salvo dos: el inicio solo tiene que
+-- ser futuro si cambia (un evento en curso se corrige sin moverlo), y la foto
+-- solo se valida si cambia (la que subio otro moderador se queda; una nueva
+-- va bajo <community_id>/<quien edita>/). El cupo no baja de
+-- asistentes_count, que se lee con la fila del evento ya bloqueada.
+--
+-- EL HILO. Si cambia el titulo, se reescribe el cuerpo de la publicacion del
+-- hilo (su autor no cambia). Esa publicacion se lee sin bloquear y se bloquea
+-- FOR NO KEY UPDATE antes que el evento, el orden de borrarla u ocultarla
+-- (publicacion, evento, communities); con el evento ya bloqueado se vuelve a
+-- mirar post_id. Si el evento no tiene hilo (lo borraron, aunque haya sido en
+-- medio), editar abre uno nuevo, de quien edita y con el titulo, igual que
+-- crear (directo y sin cuota), y lo liga; va despues de la fila del evento
+-- porque el alta de la publicacion bloquea communities (publicacion_cuenta).
+-- Un evento oculto por moderacion no estrena hilo: seguiria oculto y el hilo
+-- saldria solo en el muro. Reescribir el cuerpo no toca communities
+-- (publicacion_cuenta solo mira altas, bajas e is_hidden).
+--
+-- EL AVISO "cambio" va a quien marco "Asistire", menos quien edita y quien
+-- tenga bloqueo con quien edita (los perfiles ocultos, y el bloqueado en ese
+-- instante, los salta comunidad_notifica_varios), cuando cambia el inicio, el
+-- fin o algo del lugar (nombre, direccion o coordenadas), el evento no esta
+-- oculto por moderacion y ultimo_aviso_cambio_at es NULL o tiene mas de
+-- aviso_cambio_minutos. ultimo_aviso_cambio_at se mueve solo si salio al
+-- menos un aviso, porque es la hora del ultimo aviso: asi quien marque
+-- "Asistire" despues de un cambio que no aviso a nadie si se entera del
+-- siguiente, y sigue saliendo a lo mas un aviso por hora por evento (D8).
+-- aviso_cambio dice si salio.
+-- ---------------------------------------------------------------------------
+create or replace function public.editar_evento_comunidad(
+  p_event_id        uuid,
+  p_titulo          text,
+  p_inicia_at       timestamptz,
+  p_lugar_nombre    text,
+  p_descripcion     text             default '',
+  p_termina_at      timestamptz      default null,
+  p_lugar_direccion text             default null,
+  p_lugar_lat       double precision default null,
+  p_lugar_lng       double precision default null,
+  p_foto_path       text             default null,
+  p_cupo            integer          default null
+)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to ''
+as $function$
+DECLARE
+  v_viewer       UUID;
+  v_comunidad    UUID;
+  v_nombre       TEXT;
+  v_titulo       TEXT;
+  v_descripcion  TEXT;
+  v_lugar        TEXT;
+  v_direccion    TEXT;
+  v_hilo_leido   UUID;
+  v_titulo_leido TEXT;
+  v_evento       public.community_events%ROWTYPE;
+  v_post         UUID;
+  v_avisos       INT := 0;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF (SELECT vicino_guard.cuenta_suspendida()) THEN
+    RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
+  END IF;
+  IF p_event_id IS NULL OR p_inicia_at IS NULL THEN
+    RAISE EXCEPTION 'Faltan datos.' USING ERRCODE = '22023';
+  END IF;
+
+  -- La comunidad del evento, sin bloquear nada todavia.
+  SELECT e.community_id INTO v_comunidad
+    FROM public.community_events e
+   WHERE e.id = p_event_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Ese evento no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:mando:' || v_comunidad::text, 0));
+
+  IF public.es_moderador_de_comunidad(v_comunidad) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT c.nombre INTO v_nombre
+    FROM public.communities c
+   WHERE c.id = v_comunidad
+     AND c.is_hidden = FALSE
+     AND c.archived_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esa comunidad no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- Recortar antes de medir, y guardar lo recortado.
+  v_titulo      := btrim(COALESCE(p_titulo, ''));
+  v_descripcion := btrim(COALESCE(p_descripcion, ''));
+  v_lugar       := btrim(COALESCE(p_lugar_nombre, ''));
+  v_direccion   := NULLIF(btrim(p_lugar_direccion), '');
+
+  -- Si cambia el titulo, primero la publicacion del hilo y despues el evento.
+  SELECT e.post_id, e.titulo INTO v_hilo_leido, v_titulo_leido
+    FROM public.community_events e
+   WHERE e.id = p_event_id;
+  IF v_hilo_leido IS NOT NULL AND v_titulo IS DISTINCT FROM v_titulo_leido THEN
+    PERFORM 1
+       FROM public.community_posts p
+      WHERE p.id = v_hilo_leido
+        FOR NO KEY UPDATE;
+  END IF;
+
+  SELECT e.* INTO v_evento
+    FROM public.community_events e
+   WHERE e.id = p_event_id
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Ese evento no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_evento.cancelado_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Ese evento esta cancelado.' USING ERRCODE = '22023';
+  END IF;
+  IF public.comunidad_evento_fin(v_evento.inicia_at, v_evento.termina_at) < now() THEN
+    RAISE EXCEPTION 'Ese evento ya paso.' USING ERRCODE = '22023';
+  END IF;
+
+  IF char_length(v_titulo) NOT BETWEEN 3 AND 120 THEN
+    RAISE EXCEPTION 'El titulo debe tener entre 3 y 120 caracteres.' USING ERRCODE = '22023';
+  END IF;
+  IF char_length(v_descripcion) > 2000 THEN
+    RAISE EXCEPTION 'La descripcion no puede pasar de 2000 caracteres.' USING ERRCODE = '22023';
+  END IF;
+  -- El inicio solo tiene que ser futuro si cambia: uno en curso se corrige sin moverlo.
+  IF p_inicia_at IS DISTINCT FROM v_evento.inicia_at AND p_inicia_at <= now() THEN
+    RAISE EXCEPTION 'El evento debe empezar en el futuro.' USING ERRCODE = '22023';
+  END IF;
+  IF p_inicia_at > now() + interval '365 days' THEN
+    RAISE EXCEPTION 'El evento no puede ser dentro de mas de un ano.' USING ERRCODE = '22023';
+  END IF;
+  IF p_termina_at IS NOT NULL
+     AND (p_termina_at <= p_inicia_at OR p_termina_at > p_inicia_at + interval '14 days') THEN
+    RAISE EXCEPTION 'El fin debe ser despues del inicio y a lo mas 14 dias despues.' USING ERRCODE = '22023';
+  END IF;
+  IF char_length(v_lugar) NOT BETWEEN 3 AND 120 THEN
+    RAISE EXCEPTION 'El lugar debe tener entre 3 y 120 caracteres.' USING ERRCODE = '22023';
+  END IF;
+  IF char_length(v_direccion) > 200 THEN
+    RAISE EXCEPTION 'La direccion no puede pasar de 200 caracteres.' USING ERRCODE = '22023';
+  END IF;
+  -- Las dos o ninguna, en rango; BETWEEN rechaza tambien NaN e infinito.
+  IF (p_lugar_lat IS NULL) <> (p_lugar_lng IS NULL)
+     OR (p_lugar_lat IS NOT NULL
+         AND (p_lugar_lat NOT BETWEEN -90 AND 90 OR p_lugar_lng NOT BETWEEN -180 AND 180)) THEN
+    RAISE EXCEPTION 'Ubicacion invalida.' USING ERRCODE = '22023';
+  END IF;
+  -- La foto solo se valida si cambia: la que subio otro moderador se queda.
+  IF p_foto_path IS NOT NULL
+     AND p_foto_path IS DISTINCT FROM v_evento.foto_path
+     AND public.community_post_imagenes_validas(ARRAY[p_foto_path], v_viewer, v_comunidad) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Foto invalida.' USING ERRCODE = '22023';
+  END IF;
+  IF p_cupo IS NOT NULL AND p_cupo NOT BETWEEN 1 AND 100000 THEN
+    RAISE EXCEPTION 'El cupo va de 1 a 100000.' USING ERRCODE = '22023';
+  END IF;
+  IF p_cupo IS NOT NULL AND p_cupo < v_evento.asistentes_count THEN
+    RAISE EXCEPTION 'Ya van % personas: el cupo no puede ser menor.', v_evento.asistentes_count
+      USING ERRCODE = '22023';
+  END IF;
+
+  -- El hilo. Sin hilo, uno nuevo, salvo oculto por moderacion; si sigue el
+  -- que se bloqueo arriba, el titulo nuevo. Con la llave tomada, post_id solo
+  -- pudo pasar a NULL desde que se leyo.
+  v_post := v_evento.post_id;
+  IF v_post IS NULL THEN
+    IF NOT v_evento.oculto_por_moderacion THEN
+      INSERT INTO public.community_posts (community_id, author_id, cuerpo)
+      VALUES (v_comunidad, v_viewer, v_titulo)
+      RETURNING id INTO v_post;
+    END IF;
+  ELSIF v_post = v_hilo_leido AND v_titulo IS DISTINCT FROM v_titulo_leido THEN
+    UPDATE public.community_posts p
+       SET cuerpo = v_titulo
+     WHERE p.id = v_post;
+  END IF;
+
+  UPDATE public.community_events e
+     SET titulo          = v_titulo,
+         descripcion     = v_descripcion,
+         inicia_at       = p_inicia_at,
+         termina_at      = p_termina_at,
+         lugar_nombre    = v_lugar,
+         lugar_direccion = v_direccion,
+         lugar_lat       = p_lugar_lat,
+         lugar_lng       = p_lugar_lng,
+         foto_path       = p_foto_path,
+         cupo            = p_cupo,
+         post_id         = v_post,
+         updated_at      = now()
+   WHERE e.id = p_event_id;
+
+  -- El aviso: cambio la fecha, la hora o el lugar, el evento se ve y paso la
+  -- hora desde el ultimo.
+  IF NOT v_evento.oculto_por_moderacion
+     AND (p_inicia_at  IS DISTINCT FROM v_evento.inicia_at
+       OR p_termina_at IS DISTINCT FROM v_evento.termina_at
+       OR v_lugar      IS DISTINCT FROM v_evento.lugar_nombre
+       OR v_direccion  IS DISTINCT FROM v_evento.lugar_direccion
+       OR p_lugar_lat  IS DISTINCT FROM v_evento.lugar_lat
+       OR p_lugar_lng  IS DISTINCT FROM v_evento.lugar_lng)
+     AND (v_evento.ultimo_aviso_cambio_at IS NULL
+       OR v_evento.ultimo_aviso_cambio_at
+          < now() - public.comunidades_limite('aviso_cambio_minutos') * interval '1 minute') THEN
+    v_avisos := public.comunidad_notifica_varios(
+      ARRAY(SELECT r.user_id
+              FROM public.community_event_rsvps r
+             WHERE r.event_id = p_event_id
+               AND r.user_id <> v_viewer
+               AND NOT (r.user_id = ANY ((SELECT vicino_guard.bloqueados_conmigo())::uuid[]))),
+      'comunidad_evento',
+      'Cambio en un evento de ' || v_nombre,
+      v_titulo || ': ahora es el '
+        || to_char(p_inicia_at AT TIME ZONE INTERVAL '-06:00', 'DD/MM/YYYY, FMHH12:MI a.m.')
+        || ' en ' || v_lugar,
+      jsonb_build_object('community_id', v_comunidad, 'event_id', p_event_id, 'accion', 'cambio'));
+    -- La hora del ultimo aviso que salio.
+    IF v_avisos > 0 THEN
+      UPDATE public.community_events e
+         SET ultimo_aviso_cambio_at = now()
+       WHERE e.id = p_event_id;
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object('aviso_cambio', v_avisos > 0, 'post_id', v_post);
+END;
+$function$;
+
+comment on function public.editar_evento_comunidad(uuid, text, timestamptz, text, text, timestamptz, text, double precision, double precision, text, integer) is
+  'El mando (owner o moderador) corrige un evento y recibe {aviso_cambio, post_id}. Reemplaza todo: lo que no se manda queda vacio. Exige sesion, cuenta no suspendida, el evento (P0002 si no existe), mando y comunidad viva. Toma la llave comunidad:mando:<comunidad> antes de la fila del evento (FOR UPDATE) y, si cambia el titulo, bloquea antes la publicacion del hilo (FOR NO KEY UPDATE); no toma comunidad:eventos:<comunidad>. No edita un evento cancelado ni uno terminado. Valida como crear_evento_comunidad, con el texto recortado, salvo que el inicio solo tiene que ser futuro si cambia y la foto solo se valida si cambia; el cupo no baja de asistentes_count. Si cambia el titulo reescribe el cuerpo del hilo; si el evento se quedo sin hilo abre uno nuevo de quien edita (directo, sin cuota), salvo con el evento oculto por moderacion. Avisa "cambio" (comunidad_evento) a quien asiste, menos quien edita y quien tenga bloqueo con quien edita, si cambio el inicio, el fin o el lugar, el evento no esta oculto y ultimo_aviso_cambio_at es NULL o tiene mas de aviso_cambio_minutos; lo mueve solo si salio algun aviso. aviso_cambio dice si salio.';
+
+revoke all on function public.editar_evento_comunidad(uuid, text, timestamptz, text, text, timestamptz, text, double precision, double precision, text, integer) from public, anon, authenticated;
+grant execute on function public.editar_evento_comunidad(uuid, text, timestamptz, text, text, timestamptz, text, double precision, double precision, text, integer) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3.10 cancelar_evento_comunidad: el mando, o un admin o moderador de VICINO
+-- (has_role), cancela un evento y recibe {cancelado: true}.
+--
+-- Orden: sesion; cuenta no suspendida; datos; el evento existe (se lee su
+-- comunidad sin bloquear); la llave comunidad:mando:<comunidad>, siempre y
+-- tambien para el admin, por lo mismo que en editar; mando, admin o
+-- moderador de VICINO; la fila del evento con FOR UPDATE. Si ya estaba
+-- cancelado devuelve lo mismo, sin otro aviso y sin mover cancelado_at.
+--
+-- Cancela con la comunidad en cualquier estado, y tambien un evento oculto
+-- por moderacion o ya terminado: es como se cierra un evento, tambien uno
+-- cuyo hilo oculto ya se borro (la marca ya no se puede quitar). No escribe
+-- publicaciones ni communities, y no toma comunidad:eventos:<comunidad>: si
+-- cancela mientras alguien crea, la creacion a lo mas no ve el lugar de
+-- "proximos" que se libera, y ningun tope se pasa por eso.
+--
+-- EL AVISO "cancelado" va a quien marco "Asistire", menos quien cancela y
+-- quien tenga bloqueo con quien cancela, solo si el evento se ve (comunidad
+-- viva, evento no oculto por moderacion), con el titulo y la fecha del
+-- evento. Las asistencias se quedan: dejar de ir se puede, y
+-- alternar_asistencia_evento ya no deja marcar "Asistire" en un cancelado.
+-- ---------------------------------------------------------------------------
+create or replace function public.cancelar_evento_comunidad(p_event_id uuid)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to ''
+as $function$
+DECLARE
+  v_viewer    UUID;
+  v_comunidad UUID;
+  v_evento    public.community_events%ROWTYPE;
+  v_nombre    TEXT;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF (SELECT vicino_guard.cuenta_suspendida()) THEN
+    RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
+  END IF;
+  IF p_event_id IS NULL THEN
+    RAISE EXCEPTION 'Faltan datos.' USING ERRCODE = '22023';
+  END IF;
+
+  -- La comunidad del evento, sin bloquear nada todavia.
+  SELECT e.community_id INTO v_comunidad
+    FROM public.community_events e
+   WHERE e.id = p_event_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Ese evento no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:mando:' || v_comunidad::text, 0));
+
+  IF public.es_moderador_de_comunidad(v_comunidad) IS NOT TRUE
+     AND public.has_role(v_viewer, 'admin'::public.app_role) IS NOT TRUE
+     AND public.has_role(v_viewer, 'moderator'::public.app_role) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT e.* INTO v_evento
+    FROM public.community_events e
+   WHERE e.id = p_event_id
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Ese evento no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- Ya cancelado: lo mismo, sin otro aviso.
+  IF v_evento.cancelado_at IS NOT NULL THEN
+    RETURN jsonb_build_object('cancelado', true);
+  END IF;
+
+  UPDATE public.community_events e
+     SET cancelado_at = now(),
+         updated_at   = now()
+   WHERE e.id = p_event_id;
+
+  -- El aviso, solo si el evento se ve: comunidad viva y evento no oculto.
+  SELECT c.nombre INTO v_nombre
+    FROM public.communities c
+   WHERE c.id = v_comunidad
+     AND c.is_hidden = FALSE
+     AND c.archived_at IS NULL;
+  IF FOUND AND NOT v_evento.oculto_por_moderacion THEN
+    PERFORM public.comunidad_notifica_varios(
+      ARRAY(SELECT r.user_id
+              FROM public.community_event_rsvps r
+             WHERE r.event_id = p_event_id
+               AND r.user_id <> v_viewer
+               AND NOT (r.user_id = ANY ((SELECT vicino_guard.bloqueados_conmigo())::uuid[]))),
+      'comunidad_evento',
+      'Evento cancelado en ' || v_nombre,
+      v_evento.titulo || ' ('
+        || to_char(v_evento.inicia_at AT TIME ZONE INTERVAL '-06:00', 'DD/MM/YYYY, FMHH12:MI a.m.')
+        || ') fue cancelado.',
+      jsonb_build_object('community_id', v_comunidad, 'event_id', p_event_id, 'accion', 'cancelado'));
+  END IF;
+
+  RETURN jsonb_build_object('cancelado', true);
+END;
+$function$;
+
+comment on function public.cancelar_evento_comunidad(uuid) is
+  'El mando (owner o moderador), o un admin o moderador de VICINO (has_role), cancela un evento y recibe {cancelado: true}. Exige sesion, cuenta no suspendida y el evento (P0002 si no existe). Toma la llave comunidad:mando:<comunidad> antes de la fila del evento (FOR UPDATE); no toma comunidad:eventos:<comunidad> ni escribe publicaciones ni communities. Cancela con la comunidad en cualquier estado y tambien un evento oculto por moderacion o terminado. Si ya estaba cancelado devuelve lo mismo, sin avisar otra vez ni mover cancelado_at. Si no, pone cancelado_at y avisa "cancelado" (comunidad_evento) a quien asiste, menos quien cancela y quien tenga bloqueo con quien cancela, solo con la comunidad viva y el evento no oculto. Las asistencias se quedan.';
+
+revoke all on function public.cancelar_evento_comunidad(uuid) from public, anon, authenticated;
+grant execute on function public.cancelar_evento_comunidad(uuid) to authenticated;
