@@ -682,9 +682,10 @@ test("asistentes_de_evento solo para el mando", ...);
     null, p_lugar_direccion text default null, p_lugar_lat double precision default null,
     p_lugar_lng double precision default null, p_foto_path text default null, p_cupo
     integer default null) returns jsonb` -> `{aviso_cambio, post_id}`. Reemplaza todo.
-    Mando; no suspendida; fila `FOR UPDATE`; si toma la llave
-    `comunidad:mando:<community_id>`, la toma ANTES de ese `FOR UPDATE` (lee el
-    `community_id` del evento sin bloquear, toma la llave y despues bloquea la fila); ni
+    Mando; no suspendida; siempre toma la llave `comunidad:mando:<community_id>` ANTES
+    del `FOR UPDATE` de la fila (lee el `community_id` del evento sin bloquear, toma la
+    llave y despues bloquea la fila). Siempre, porque la salida del dueno escribe
+    `communities` antes de soltar sus asistencias y solo la llave las pone en fila; ni
     cancelado ni terminado; mismas validaciones; el inicio solo tiene que ser futuro si
     cambio; la foto solo se valida si cambio (`IS DISTINCT FROM`); cupo >=
     `asistentes_count`. Si `post_id` es nulo, inserta una publicacion nueva de quien edita
@@ -694,9 +695,9 @@ test("asistentes_de_evento solo para el mando", ...);
     inicio, fin o algo del lugar y `ultimo_aviso_cambio_at` es nulo o tiene mas de
     `aviso_cambio_minutos`; entonces lo actualiza.
   - `cancelar_evento_comunidad(p_event_id uuid) returns jsonb` -> `{cancelado: true}`.
-    Mando, o `has_role(auth.uid(), 'admin')` o `has_role(auth.uid(), 'moderator')`. Fila
-    `FOR UPDATE`; si toma la llave `comunidad:mando:<community_id>`, la toma antes, igual
-    que editar. Si ya estaba cancelado, no avisa otra vez. Si no, pone `cancelado_at` y
+    Mando, o `has_role(auth.uid(), 'admin')` o `has_role(auth.uid(), 'moderator')`.
+    Siempre toma la llave `comunidad:mando:<community_id>` antes del `FOR UPDATE` de la
+    fila, igual que editar. Si ya estaba cancelado, no avisa otra vez. Si no, pone `cancelado_at` y
     avisa `cancelado` a quien asiste.
 
 - [ ] **Paso 1: escribir la prueba que falla:**
@@ -723,7 +724,7 @@ test("el cupo no baja de los que ya van", ...);    // 2 asistentes, cupo 1 -> "Y
 test("editar el titulo reescribe la publicacion", ...);
 test("no se edita un evento cancelado ni uno que ya paso", ...);
 test("editar y cancelar toman la llave de mando antes que la fila del evento", ...);
-  // pg_get_functiondef de las dos: 'comunidad:mando:' (si aparece) antes de 'FOR UPDATE';
+  // pg_get_functiondef de las dos: 'comunidad:mando:' aparece y va antes de 'FOR UPDATE';
   // en editar, el INSERT de la publicacion nueva va despues de 'FOR UPDATE'
 ```
 
