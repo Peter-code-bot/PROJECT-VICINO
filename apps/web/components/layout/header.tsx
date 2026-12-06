@@ -1,9 +1,11 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ComponentProps } from "react";
+import { usePathname } from "next/navigation";
 import { TabBar, type TabBarItem } from "glisse";
 import Link from "@/components/auth/auth-link";
 import { publicProfileName } from "@vicino/shared";
+import { cn } from "@/lib/utils";
 
 import { AccountMenuDrawer } from "@/components/profile/account-menu-drawer";
 import { useNotificationUnread } from "@/components/layout/notification-unread-provider";
@@ -39,6 +41,21 @@ const EstadoCabecera = createContext<{ avisos: number; abrirMenu: () => void }>(
 });
 
 /**
+ * Dentro de una conversacion el chat ocupa toda la pantalla, sin esta
+ * cabecera (pedido de Pedro, 22-nov-2026): solo su propia cabecera de vidrio,
+ * los mensajes y la capsula de escribir. La lista de chats (/chat) la conserva.
+ */
+export const esConversacion = (ruta: string | null) => !!ruta && /^\/chat\/[^/]+/.test(ruta);
+
+/**
+ * El hilo de una publicacion ya lleva tres capas de vidrio (barra inferior,
+ * boton de fotos y capsula de escribir): ahi la capsula de esta cabecera no
+ * desenfoca, para no pasar el tope de tres por pantalla.
+ */
+export const esHiloDeComunidad = (ruta: string | null) =>
+  !!ruta && /^\/comunidades\/[^/]+\/publicacion\/[^/]+/.test(ruta);
+
+/**
  * Cabecera movil. Las acciones (Admin, Rankings, Notificaciones y el menu de
  * cuenta) van en UNA capsula de vidrio de 44 px (spec Liquid Glass de Javier,
  * 22-nov-2026): limpia en reposo, y al tocar o arrastrar entre los botones la
@@ -49,9 +66,16 @@ const EstadoCabecera = createContext<{ avisos: number; abrirMenu: () => void }>(
  * admin"|"Rankings"|"Notificaciones"]` y `header button[aria-label="Menú de
  * cuenta"]`, los cuatro con el mismo padre, el aviso de no leidas como
  * `[aria-label$="sin leer"]` DENTRO del enlace, y `data-cromo-cabecera` en la
- * capsula para que no quede su vidrio vacio debajo del nativo.
+ * capsula para que no quede su vidrio vacio debajo del nativo. Dentro de una
+ * conversacion no hay cabecera: el puente no encuentra acciones y la app iOS
+ * esconde tambien la suya.
+ *
+ * El fondo es opaco solo bajo el logo y la barra de estado; a la derecha el
+ * contenido pasa por detras de la capsula y el vidrio lo refracta, como en la
+ * barra inferior (globals.css, .cabecera-fondo).
  */
 export function Header({ isAdmin, user, profile }: HeaderProps) {
+  const pathname = usePathname();
   const { count: unreadNotifications } = useNotificationUnread();
   const [menuAbierto, setMenuAbierto] = useState(false);
   // La accion tocada se marca un momento y la capsula vuelve a estar limpia.
@@ -63,6 +87,8 @@ export function Header({ isAdmin, user, profile }: HeaderProps) {
     const reloj = window.setTimeout(() => setPulso(null), PULSO_MS);
     return () => window.clearTimeout(reloj);
   }, [pulso]);
+
+  if (esConversacion(pathname)) return null;
 
   const hrefs = [
     ...(isAdmin ? ["/admin"] : []),
@@ -77,7 +103,7 @@ export function Header({ isAdmin, user, profile }: HeaderProps) {
   });
 
   return (
-    <header className="sticky top-0 z-40 bg-bg pt-[env(safe-area-inset-top)]">
+    <header className="cabecera-fondo sticky top-0 z-40 pt-[env(safe-area-inset-top)]">
       <div className="flex items-center justify-between h-14 px-4 max-w-7xl mx-auto">
         {/* Logo */}
         <Link
@@ -101,8 +127,9 @@ export function Header({ isAdmin, user, profile }: HeaderProps) {
             value={pulso}
             onValueChange={setPulso}
             link={AccionCabecera}
-            // Sobre el fondo liso del header no hay nada que desenfocar.
-            className="cabecera-vidrio vidrio-plano"
+            // Vidrio de verdad, como la barra inferior: el contenido pasa por
+            // detras. En el hilo va plano (ver esHiloDeComunidad).
+            className={cn("cabecera-vidrio", esHiloDeComunidad(pathname) && "vidrio-plano")}
             data-cromo-cabecera=""
             role={undefined}
           />

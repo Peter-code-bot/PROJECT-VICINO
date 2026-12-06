@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { ProductoChat } from "@/lib/chat/producto-activo";
 import { loadChatCatalog, type CatalogoChat } from "@/lib/chat/catalogo-chat";
 import type { Database } from "@/types/database.types";
+import { inquiryContext, opaqueId } from "@/lib/atribucion/contrato";
 import {
   sendMessageSchema,
   getOrCreateChatSchema,
@@ -293,6 +294,8 @@ export async function sendMessage(
   chatId: string,
   texto: string,
   attachments: ChatAttachment[] = [],
+  inquiryProductId?: string | null,
+  replyToMessageId?: string | null,
 ) {
   if (typeof texto !== "string") return { error: "Mensaje inválido" };
   // Strip HTML tags without entity-encoding: chat renders as plain text so React handles XSS
@@ -326,6 +329,21 @@ export async function sendMessage(
     return { error: "Adjunto inválido" };
   }
 
+  // The private context is checked by SQL for buyer/chat/listing ownership.
+  // Creating it has no contact effect. The message insert derives the fact
+  // atomically, avoiding a second analytics write after delivery.
+  let metricContext: string | null = null;
+  const explicitReply = process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED === "true" ? opaqueId(replyToMessageId) : null;
+  const inquiryProduct = opaqueId(inquiryProductId);
+  if (process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED === "true" && inquiryProduct && !explicitReply) {
+    try {
+      const { data, error } = await supabase.rpc("crear_contexto_consulta_metricas", {
+        p_chat_id: parsed.data.chat_id, p_publicacion_id: inquiryProduct,
+      });
+      if (!error) metricContext = inquiryContext(data);
+    } catch { /* Deliver without attribution when its evidence is unavailable. */ }
+  }
+
   const { data: inserted, error } = await supabase
     .from("messages")
     .insert({
@@ -333,6 +351,10 @@ export async function sendMessage(
       autor_id: user.id,
       texto: parsed.data.texto,
       attachments: parsed.data.attachments,
+      ...(metricContext ? { metricas_contexto_id: metricContext } : {}),
+      // BEFORE INSERT resolves only this authorized buyer message. A missing
+      // context on an explicit reply must not fall back to a different inquiry.
+      ...(explicitReply ? { metricas_respuesta_a: explicitReply } : {}),
     })
     .select("id")
     .single();

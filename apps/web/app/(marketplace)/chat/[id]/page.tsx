@@ -2,10 +2,11 @@ import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { ChatWindow } from "./chat-window";
 import type { SalesSeed } from "@/hooks/use-deferred-sales";
+import { opaqueId } from "@/lib/atribucion/contrato";
 
 interface Props {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ intentFailed?: string; sinIntencion?: string }>;
+  searchParams: Promise<{ intentFailed?: string; sinIntencion?: string; consultaProducto?: string }>;
 }
 
 export async function generateMetadata() {
@@ -19,7 +20,7 @@ export default async function ChatDetailPage({ params, searchParams }: Props) {
   // vivir DENTRO de ChatWindow: chat/[id]/layout.tsx es un flex column de
   // altura fija con overflow-hidden y ChatWindow monta con h-full, asi que
   // un hermano encima lo desbordaria y quedaria recortado.
-  const { intentFailed, sinIntencion } = await searchParams;
+  const { intentFailed, sinIntencion, consultaProducto } = await searchParams;
   const supabase = await createClient();
 
   // `getUser()` VA SOLO Y VA PRIMERO. NO LO METAS EN EL Promise.all DE ABAJO.
@@ -117,9 +118,23 @@ export default async function ChatDetailPage({ params, searchParams }: Props) {
     .eq("is_hidden", false)
     .limit(1);
 
+  // La consulta nace en la ficha. El encabezado compartido puede cambiar
+  // mientras otra persona está escribiendo o después de recargar el chat.
+  const inquiryProductId = opaqueId(consultaProducto);
+  const inquiryQuery = inquiryProductId && process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED === "true"
+    ? supabase.from("products_services").select("id, titulo")
+      .eq("id", inquiryProductId)
+      .eq("creador_id", isBuyer ? chat.vendedor_id : chat.comprador_id)
+      .eq("estatus", "disponible")
+      .eq("is_hidden", false)
+      .maybeSingle()
+    : null;
+
   // Rendering and prefetch are read-only. The visible ChatWindow sends its
   // acknowledgement separately, without blocking this response or the send queue.
-  const [{ data: messagesDesc, error: messagesError }, catalogo] = await Promise.all([messagesQuery, catalogoQuery]);
+  const [{ data: messagesDesc, error: messagesError }, catalogo, inquiry] = await Promise.all([
+    messagesQuery, catalogoQuery, inquiryQuery,
+  ]);
   if (messagesError) throw new Error("No se pudieron cargar los mensajes. Intenta de nuevo.");
   const messages = (messagesDesc ?? []).slice().reverse();
 
@@ -135,6 +150,7 @@ export default async function ChatDetailPage({ params, searchParams }: Props) {
     <ChatWindow
       key={`${user.id}:${chatId}`}
       chatId={chatId}
+      inquiryProduct={inquiry?.data ?? null}
       deletedAt={deletedAt}
       currentUserId={user.id}
       isBuyer={isBuyer}

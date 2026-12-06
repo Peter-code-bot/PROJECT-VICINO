@@ -4,16 +4,21 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { contarComunidad } from "@/lib/admin/metricas-comunidad";
 import { formatPrice } from "@vicino/shared";
 import { Users, Package, Handshake, TrendingUp, AlertCircle, ShieldAlert } from "lucide-react";
+import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
+import { metricsPeriod } from "@/lib/metricas/read-report";
+import { BehaviorPanel } from "@/components/metricas/behavior-panel";
 
 export const metadata = { title: "Panel Admin — VICINO" };
 
-export default async function AdminDashboardPage() {
+export default async function AdminDashboardPage({ searchParams }: { searchParams: Promise<{ periodo?: string }> }) {
   // El contador de la comunidad lee correos con el cliente de servicio, asi
   // que esta pagina comprueba el rol ella misma antes de crearlo: el guard del
   // layout no corre en una navegacion RSC parcial (lib/supabase/admin.ts).
   // requireAdminPage() exige el rol de admin, asi que aqui ya no hace falta
   // volver a preguntarlo para mostrar las transacciones.
   const { supabase } = await requireAdminPage();
+  const days = metricsPeriod((await searchParams).periodo);
+  const behavior = await loadBehaviorReport("admin", days);
 
   // Usuarios reales: sin las cuentas de prueba que existen y se conservan
   // pero no son gente (lib/admin/cuentas-fuera-de-metricas.ts). Si el
@@ -88,6 +93,7 @@ export default async function AdminDashboardPage() {
 
   return (
     <div className="space-y-8 animate-fade-in">
+      <BehaviorPanel result={behavior} scope="admin" days={days} />
       <div>
         <h1 className="text-2xl font-heading font-bold mb-1">Métricas Generales</h1>
         <p className="text-sm text-muted-foreground">Un resumen de la actividad de la plataforma en tiempo real.</p>

@@ -21,6 +21,7 @@ export * from "./validators/community";
 export * from "./validators/publications-map";
 export * from "./validators/purchase-request";
 export * from "./validators/loyalty";
+export * from "./validators/behavior-metrics";
 
 // Utils
 export * from "./utils/format";

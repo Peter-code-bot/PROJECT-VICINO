@@ -567,7 +567,7 @@ export default async function SearchPage({ searchParams }: Props) {
               ? product.profiles[0]
               : product.profiles;
             return (
-              <ProductCard
+              <ProductCard metricSurface={params.category ? "categoria" : "buscar"}
                 key={product.id}
                 id={product.id}
                 titulo={product.titulo}

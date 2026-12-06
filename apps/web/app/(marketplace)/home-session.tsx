@@ -130,7 +130,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                         </Link>
                       </div>
                     </div>
-                    <ProductCarousel products={ps} />
+                    <ProductCarousel metricSurface="inicio" products={ps} />
                   </section>
               ),
             }))}
@@ -159,7 +159,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                         <ArrowRight className="h-3 w-3" />
                       </Link>
                     </div>
-                    <ProductCarousel products={ps.slice(0, 20)} priorityFirstItem={slug === firstSelectedCategory} />
+                    <ProductCarousel metricSurface="inicio" products={ps.slice(0, 20)} priorityFirstItem={slug === firstSelectedCategory} />
                   </section>
               ),
             }))}
@@ -200,7 +200,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                     </Link>
                   </div>
                 </div>
-                <ProductCarousel products={universityProducts} />
+                <ProductCarousel metricSurface="inicio" products={universityProducts} />
               </div>
             </section>
           )}
@@ -243,7 +243,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                     Es el candidato LCP del feed Para ti -- las cards arriba
                     (ZoneCard + Categories + RankingsStrip + ...) son texto/SVG.
                     Cero costo si el LCP termina siendo otro elemento. */}
-                <ProductCarousel products={all.slice(0, 20)} priorityFirstItem={!firstSelectedCategory} />
+                <ProductCarousel metricSurface="inicio" products={all.slice(0, 20)} priorityFirstItem={!firstSelectedCategory} />
               </section>
 
             </>}
