@@ -2766,11 +2766,14 @@ grant execute on function public.buscar_comunidades_admin(text, integer) to auth
 -- triggers sueltan sus asistencias a eventos que no han terminado y bajan
 -- miembros_count. Sus pendientes en esta comunidad (un miembro activo no
 -- deberia tener, pero puede quedar una suelta) se cancelan, resueltas por
--- quien saca. En una privada se registra ademas una rechazada ya resuelta,
--- que quita el pase (solicitud_aceptada_vigente mira la ultima resuelta):
--- para volver tendra que pedirlo y que lo acepten, o entrar con un enlace que
--- entre directo. Con p_vetar (por omision si) se agrega el veto, y vetado
--- dice si la persona queda vetada. No se le avisa a nadie.
+-- quien saca. Sacar siempre quita un pase vigente: si la comunidad es
+-- privada, o si la persona tiene un pase vigente aunque hoy sea publica, se
+-- registra ademas una rechazada ya resuelta (solicitud_aceptada_vigente mira
+-- la ultima resuelta). En una privada, para volver tendra que pedirlo y que
+-- lo acepten, o entrar con un enlace que entre directo; en una publica entra
+-- con un toque, y si se vuelve a cerrar el pase viejo no revive. Con p_vetar
+-- (por omision si) se agrega el veto, y vetado dice si la persona queda
+-- vetada. No se le avisa a nadie.
 -- ---------------------------------------------------------------------------
 create or replace function public.expulsar_miembro_comunidad(
   p_community_id uuid,
@@ -2856,8 +2859,12 @@ BEGIN
      AND r.user_id      = p_user_id
      AND r.status       = 'pendiente';
 
-  -- El pase de una privada: la ultima resuelta pasa a ser esta rechazada.
-  IF v_privada THEN
+  -- El pase: si la comunidad es privada, o si la persona tiene un pase
+  -- vigente aunque hoy sea publica (la aceptaron cuando era privada), la
+  -- ultima resuelta pasa a ser esta rechazada, y si la comunidad se vuelve a
+  -- cerrar ese pase no revive. Se mira despues de cancelar sus pendientes:
+  -- una cancelada no cuenta como resuelta, asi que no quita el pase.
+  IF v_privada OR public.solicitud_aceptada_vigente(p_community_id, p_user_id) THEN
     INSERT INTO public.community_join_requests
            (community_id, user_id, status, resolved_at, resolved_by)
     VALUES (p_community_id, p_user_id, 'rechazada', now(), v_viewer);
@@ -2878,7 +2885,7 @@ END;
 $function$;
 
 comment on function public.expulsar_miembro_comunidad(uuid, uuid, boolean) is
-  'El mando saca a alguien de su comunidad (D6) y recibe {expulsado: true, vetado}. El dueno saca a cualquiera menos a si mismo; un moderador solo a member; al dueno no lo saca nadie. Orden: sesion, datos (22023), cuenta no suspendida, no a si mismo (22023), llaves comunidad:membresia:<persona> y despues comunidad:mando:<comunidad>, comunidad inexistente (P0002), sin mando (42501), la persona no es miembro activo (P0002), su rol (42501). Pone left_at y role = member (los triggers sueltan sus asistencias a eventos que no han terminado y bajan miembros_count), cancela sus pendientes en esa comunidad resueltas por quien saca, en una privada registra una rechazada ya resuelta que quita el pase, y con p_vetar (por omision true) agrega el veto en la misma transaccion. vetado dice si la persona queda vetada. Funciona con la comunidad en cualquier estado. No avisa a nadie.';
+  'El mando saca a alguien de su comunidad (D6) y recibe {expulsado: true, vetado}. El dueno saca a cualquiera menos a si mismo; un moderador solo a member; al dueno no lo saca nadie. Orden: sesion, datos (22023), cuenta no suspendida, no a si mismo (22023), llaves comunidad:membresia:<persona> y despues comunidad:mando:<comunidad>, comunidad inexistente (P0002), sin mando (42501), la persona no es miembro activo (P0002), su rol (42501). Pone left_at y role = member (los triggers sueltan sus asistencias a eventos que no han terminado y bajan miembros_count), cancela sus pendientes en esa comunidad resueltas por quien saca, registra una rechazada ya resuelta que quita el pase si la comunidad es privada o si la persona tiene un pase vigente (solicitud_aceptada_vigente, aunque hoy sea publica), y con p_vetar (por omision true) agrega el veto en la misma transaccion. vetado dice si la persona queda vetada. Funciona con la comunidad en cualquier estado. No avisa a nadie.';
 
 revoke all on function public.expulsar_miembro_comunidad(uuid, uuid, boolean) from public, anon, authenticated;
 grant execute on function public.expulsar_miembro_comunidad(uuid, uuid, boolean) to authenticated;

@@ -9,9 +9,10 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { comoUsuario, crearBaseConOrganizadores, darRol, esperaError, nuevaComunidad, nuevoMiembro,
+import { comoUsuario, crearBaseConOrganizadores, darRol, esperaError, extraerFuncion, nuevaComunidad, nuevoMiembro,
   nuevoPerfil } from "./lib/pglite-comunidades";
 
 /** Tupla de `N` ids, para `const [owner, vecino] = await perfiles(2)`. */
@@ -47,6 +48,7 @@ const SACAR_FIRMA = "public.expulsar_miembro_comunidad(uuid, uuid, boolean)";
 const QUITAR_FIRMA = "public.quitar_veto_comunidad(uuid, uuid)";
 const VETADOS_FIRMA = "public.vetados_de_comunidad(uuid)";
 const NUMEROS_FIRMA = "public.numeros_de_mi_comunidad(uuid)";
+const CORRECCIONES = "supabase/migrations/20260912240000_comunidades_correcciones.sql";
 
 let db: PGlite;
 before(async () => { db = await crearBaseConOrganizadores(); });
@@ -472,6 +474,34 @@ test("el dueno saca a un moderador y el rol vuelve a member", async () => {
   assert.equal((await valor(alternar(mod, comunidad))).soy_miembro, true);
   assert.deepEqual(await estado(comunidad, mod), { role: "member", activa: true });
   await esperaError(numeros(mod, comunidad), SOLO_MANDO, "42501");
+});
+
+test("sacar sin vetar quita el pase aunque en ese momento la comunidad sea publica", async () => {
+  // La app cambia la visibilidad con editar_visibilidad_comunidad (el arnes no la trae).
+  await db.exec(extraerFuncion(await readFile(CORRECCIONES, "utf8"), "public.editar_visibilidad_comunidad") ?? "");
+  const [owner, vecina, vecino] = await perfiles(3);
+  const comunidad = await nuevaComunidad(db, owner, { privada: true });
+  const visibilidad = (privada: boolean) =>
+    valor(rpc<unknown>(owner, "editar_visibilidad_comunidad", [comunidad, privada]));
+  // 1. La privada acepta a las dos personas: entran con el pase.
+  for (const p of [vecina, vecino]) await valor(resolver(owner, (await valor(solicitar(p, comunidad))).id, true));
+  // 2. Se abre. 3. El mando las saca sin vetar.
+  await visibilidad(false);
+  for (const p of [vecina, vecino]) {
+    assert.deepEqual(await sacar(owner, comunidad, p, false), { expulsado: true, vetado: false });
+  }
+  // Contraparte: no hay veto, asi que mientras sea publica se vuelve directo.
+  assert.equal((await valor(alternar(vecino, comunidad))).soy_miembro, true);
+  // 4. Se cierra otra vez. 5. El pase de cuando era privada no revive.
+  await visibilidad(true);
+  await esperaError(alternar(vecina, comunidad), PRIVADA, "42501");
+  assert.deepEqual(await estado(comunidad, vecina), { role: "member", activa: false });
+  assert.deepEqual(await solicitudes(comunidad, vecina), [
+    { status: "aceptada", resolved_by: owner, resuelta: true },
+    { status: "rechazada", resolved_by: owner, resuelta: true },
+  ]);
+  // Quien volvio mientras era publica sigue dentro.
+  assert.deepEqual(await estado(comunidad, vecino), { role: "member", activa: true });
 });
 
 test("quitar el veto pide sesion, datos, cuenta activa y mando", async () => {
