@@ -3,9 +3,9 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/ui/user-avatar";
-import { actualizarTokens, guardarCuenta, quitarCuenta, type Cuenta } from "@/lib/cuentas/boveda";
+import { actualizarTokens, buscarCuenta, guardarCuenta, quitarCuenta, type Cuenta } from "@/lib/cuentas/boveda";
 import { nombreVisible } from "@/lib/cuentas/cambio";
-import { reportarCuentas } from "@/lib/cuentas/puertos";
+import { conCandadoDeCuenta, reportarCuentas } from "@/lib/cuentas/puertos";
 import { revocarSesion } from "@/lib/cuentas/sesion-aislada";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { ConfirmacionCuenta } from "./confirmacion-cuenta";
@@ -35,11 +35,15 @@ export function CuentasGuardadasSection({ userId }: { userId: string }) {
     setError(null);
     try {
       // Misma revocación local que antes: persistir tokens rotados aunque falle
-      // /logout, sin cambiar ultimoUso ni olvidar una sesión aún válida.
-      const resultado = await revocarSesion(cuenta, (sesion) => {
-        const tokens = { accessToken: sesion.access_token, refreshToken: sesion.refresh_token };
-        if (!actualizarTokens(cuenta.userId, tokens)) guardarCuenta({ ...cuenta, ...tokens });
-      });
+      // /logout, sin cambiar ultimoUso ni olvidar una sesión aún válida. Con el
+      // candado de la cuenta (el del llavero) y su entrada releída dentro: si
+      // el llavero la rotó mientras se esperaba, se revocan los tokens vigentes.
+      const resultado = await conCandadoDeCuenta(cuenta.userId, () =>
+        revocarSesion(buscarCuenta(cuenta.userId) ?? cuenta, (sesion) => {
+          const tokens = { accessToken: sesion.access_token, refreshToken: sesion.refresh_token };
+          if (!actualizarTokens(cuenta.userId, tokens)) guardarCuenta({ ...cuenta, ...tokens });
+        }),
+      );
       if (!resultado.ok) {
         reportarCuentas("revocar", resultado.error, "warning");
         const mensaje = "No se pudo quitar la cuenta. Revisa tu conexión e inténtalo de nuevo.";

@@ -108,6 +108,9 @@ export function puertoCambioReal(): PuertoCambio {
     boveda: { guardar: guardarCuenta, quitar: quitarCuenta, buscar: buscarCuenta },
     marcar: marcarCambioEnCurso,
     desmarcar: desmarcarCambioEnCurso,
+    // El mismo candado que el llavero (llaveroDelTelefono): sin navigator.locks,
+    // su cola por pestaña vive en esta unica instancia.
+    candado: conCandadoDeCuenta,
     reportar: reportarCuentas,
   };
 }
