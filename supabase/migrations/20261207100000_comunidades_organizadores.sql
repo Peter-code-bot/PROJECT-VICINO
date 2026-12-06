@@ -90,9 +90,11 @@
 --   user_id); delete_user_data ya borro el perfil y el SET NULL de creado_por
 --   espera la fila del evento; este lo quita el paso 4 de la nota para T9.
 --   En los dos, Postgres aborta una con 40P01 y hay que repetirla. Avisar a
---   un miembro que borra su cuenta no se cruza: delete_user_data escribe
---   communities (su membresia) antes de borrar el perfil, el mismo orden que
---   crear.
+--   alguien cuyo perfil se esta borrando no se cruza: comunidad_notifica_varios
+--   toma los perfiles con FOR KEY SHARE SKIP LOCKED y salta el que este
+--   bloqueado en ese instante, sin aviso, en vez de esperarlo (seccion 3.1).
+--   Vale tambien para un borrado directo de auth.users, que bloquea el perfil
+--   antes que communities.
 -- - Canjear contra resolver_solicitud_union (seccion 2, A): canjear tiene la
 --   llave de membresia y espera la fila de la solicitud pendiente; resolver
 --   tiene esa fila y espera la llave. Postgres aborta una con 40P01 y hay que
@@ -1324,10 +1326,25 @@ grant execute on function public.vista_invitacion_comunidad(text) to service_rol
 -- 3.1 comunidad_notifica_varios: el mismo aviso a muchas personas en una sola
 -- sentencia, con la forma exacta de comunidad_notifica (mismas columnas).
 -- Salta los NULL, los repetidos, los perfiles ocultos y los ids sin perfil, y
--- devuelve cuantos avisos escribio. Como comunidad_notifica, se traga sus
--- errores (un aviso fallido nunca deshace lo que lo provoco): RAISE WARNING y
--- 0. El bloque de excepcion abre una sola subtransaccion para todos, no una
--- por persona. No se concede a nadie.
+-- devuelve cuantos avisos escribio.
+--
+-- La misma sentencia toma los perfiles con FOR KEY SHARE SKIP LOCKED (el
+-- candado que la FK de notifications.user_id iba a pedir de todos modos): un
+-- perfil que otra transaccion tiene bloqueado FOR UPDATE en ese instante se
+-- salta y no recibe aviso, en vez de esperarlo. Eso cubre un perfil que se
+-- esta borrando, tambien fuera de delete_user_data (un usuario borrado de
+-- auth.users bloquea su perfil y despues, por la cascada a
+-- community_members, espera communities, que crear_evento_comunidad ya
+-- tiene): sin SKIP LOCKED los dos se esperaban y, si Postgres elegia abortar
+-- con 40P01 a quien avisaba, el error se tragaba abajo y la comunidad entera
+-- se quedaba sin aviso. Tambien salta a quien en ese instante este en el
+-- alta o en la confirmacion de su cuenta, que bloquean su propio perfil FOR
+-- UPDATE (20261010120000, 20261011120000). Es el costo aceptado.
+--
+-- Como ultimo recurso, como comunidad_notifica, se traga sus errores (un
+-- aviso fallido nunca deshace lo que lo provoco): RAISE WARNING y 0. El
+-- bloque de excepcion abre una sola subtransaccion para todos, no una por
+-- persona. No se concede a nadie.
 -- ---------------------------------------------------------------------------
 create or replace function public.comunidad_notifica_varios(
   p_user_ids uuid[], p_tipo text, p_titulo text, p_mensaje text, p_data jsonb
@@ -1346,7 +1363,8 @@ BEGIN
             FROM unnest(p_user_ids) AS u(id)
            WHERE u.id IS NOT NULL) d
     JOIN public.profiles pf ON pf.id = d.id
-   WHERE pf.is_hidden = false;
+   WHERE pf.is_hidden = false
+     FOR KEY SHARE OF pf SKIP LOCKED;
   GET DIAGNOSTICS v_n = ROW_COUNT;
   RETURN v_n;
 EXCEPTION WHEN OTHERS THEN
@@ -1357,7 +1375,7 @@ END;
 $function$;
 
 comment on function public.comunidad_notifica_varios(uuid[], text, text, text, jsonb) is
-  'Inserta el mismo aviso para varias personas en un solo INSERT ... SELECT sobre unnest(p_user_ids), con las columnas de comunidad_notifica. Salta NULL, repetidos, perfiles ocultos e ids sin perfil, y devuelve cuantos escribio. Se traga sus errores con RAISE WARNING y devuelve 0, en una sola subtransaccion. Tipo comunidad_evento (data: community_id, event_id, accion nuevo, cambio o cancelado). No concedida a nadie.';
+  'Inserta el mismo aviso para varias personas en un solo INSERT ... SELECT sobre unnest(p_user_ids), con las columnas de comunidad_notifica. Salta NULL, repetidos, perfiles ocultos e ids sin perfil, y devuelve cuantos escribio. Ese mismo INSERT toma los perfiles con FOR KEY SHARE SKIP LOCKED: un perfil bloqueado FOR UPDATE en ese instante (uno que se esta borrando, o el alta y la confirmacion de cuenta, que bloquean el propio perfil) se salta y no recibe aviso, en vez de esperarlo o de abortar con 40P01 al que avisa; es el costo aceptado. Como ultimo recurso se traga sus errores con RAISE WARNING y devuelve 0, en una sola subtransaccion. Tipo comunidad_evento (data: community_id, event_id, accion nuevo, cambio o cancelado). No concedida a nadie.';
 
 revoke all on function public.comunidad_notifica_varios(uuid[], text, text, text, jsonb) from public, anon, authenticated;
 
@@ -1414,8 +1432,9 @@ revoke all on function public.comunidad_ve_eventos(uuid) from public, anon, auth
 -- El hilo va directo a community_posts y no por publicar_en_comunidad: no
 -- gasta la cuota de publicaciones. El aviso "nuevo" va a los miembros
 -- activos, menos quien lo crea y quien tenga bloqueo con quien lo crea (los
--- perfiles ocultos los salta comunidad_notifica_varios), con la fecha en hora
--- de Puebla: UTC-6 todo el ano.
+-- perfiles ocultos, y el que este bloqueado FOR UPDATE en ese instante, los
+-- salta comunidad_notifica_varios), con la fecha en hora de Puebla: UTC-6
+-- todo el ano.
 -- ---------------------------------------------------------------------------
 create or replace function public.crear_evento_comunidad(
   p_community_id    uuid,

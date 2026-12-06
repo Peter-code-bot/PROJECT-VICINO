@@ -423,4 +423,19 @@ test("comunidad_notifica_varios: sin nulos, ocultos ni repetidos; un error da 0"
   assert.equal((await fila<{ n: number }>(sql, [[a], null, null])).n, 0);
   assert.equal(await numero("select count(*)::int as n from public.notifications where user_id = $1", [a]), 1);
   assert.equal((await fila<{ n: number }>(sql, [null, "prueba_varios", null])).n, 0);
+
+  // Sin data queda '{}', como en comunidad_notifica; un arreglo vacio no escribe nada.
+  const [c] = await perfiles(1);
+  assert.equal((await fila<{ n: number }>(sql, [[c], "prueba_varios", null])).n, 1);
+  assert.deepEqual(await fila("select data from public.notifications where user_id = $1", [c]), { data: {} });
+  assert.equal((await fila<{ n: number }>(sql, [[], "prueba_varios", null])).n, 0);
+});
+
+test("comunidad_notifica_varios salta el perfil que otra sesion tiene bloqueado", async () => {
+  // PGlite tiene una sola conexion: la carrera con un borrado no corre aqui (va en T21). Se fija en
+  // la definicion: el unico INSERT toma los perfiles con FOR KEY SHARE SKIP LOCKED en la misma
+  // sentencia, asi el perfil bloqueado FOR UPDATE en ese instante se salta en vez de esperarlo.
+  const varios = await definicion(VARIOS_FIRMA);
+  assert.match(varios, /INSERT INTO[^;]*\bFOR\s+KEY\s+SHARE\s+OF\s+pf\s+SKIP\s+LOCKED\s*;/i);
+  assert.equal(varios.match(/SKIP\s+LOCKED/gi)?.length, 1);
 });
