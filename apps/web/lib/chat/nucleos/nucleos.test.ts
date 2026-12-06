@@ -1,0 +1,375 @@
+/**
+ * Los nucleos del chat (lib/chat/nucleos) con supabase-js de verdad y un fetch
+ * falso, ruteado por url.pathname como en lista-core.test.ts y
+ * cargar-chat.test.ts. Nada sale a la red.
+ *
+ * marcar-leido.ts se carga con cargarReal para cambiar Sentry por un espia; los
+ * demas nucleos se importan tal cual.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/types/database.types";
+import { cargarReal, sentryEspia } from "../../pruebas/cargar-real";
+import { enviarMensaje, prevalidarTexto, type EntradaEnviar } from "./enviar";
+import { ocultarChat } from "./ocultar";
+import { mensajesAnteriores } from "./anteriores";
+import { contarNoLeidos } from "./no-leidos";
+
+const A = "00000000-0000-4000-8000-00000000000a"; // la cuenta del contexto
+const B = "00000000-0000-4000-8000-00000000000b"; // la otra persona del chat
+const C = "00000000-0000-4000-8000-00000000000c"; // ajena al chat
+const CHAT = "10000000-0000-4000-8000-000000000001";
+const OTRO_CHAT = "10000000-0000-4000-8000-000000000002";
+const MENSAJE = "30000000-0000-4000-8000-000000000001";
+const CURSOR = "2026-12-01T00:00:00Z";
+const BORRADO = "2026-09-01T00:00:00Z"; // el borrado del lado de A
+const BORRADO_AJENO = "2026-10-01T00:00:00Z"; // el del otro lado
+
+/** El select de mensajes tal como viaja: postgrest-js le quita los espacios. */
+const COLUMNAS_MENSAJES =
+  "id,chat_id,autor_id,texto,attachments,created_at,leido_por_comprador,leido_por_vendedor," +
+  "message_type,intent_status,publicacion_id,sale_confirmation_id";
+
+interface Peticion {
+  metodo: string;
+  url: URL;
+  cuerpo: unknown;
+}
+
+/** supabase-js real: cada peticion queda en `peticiones` y la contesta `responder`. */
+function clienteFalso(
+  responder: (url: URL, metodo: string) => Response | Promise<Response>,
+  peticiones: Peticion[] = [],
+): SupabaseClient<Database> {
+  const transporte: typeof fetch = async (entrada, init) => {
+    const url = new URL(entrada instanceof Request ? entrada.url : entrada);
+    const metodo = init?.method ?? "GET";
+    const cuerpo: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    peticiones.push({ metodo, url, cuerpo });
+    return responder(url, metodo);
+  };
+  return createClient<Database>("https://sintetico.supabase.invalid", "anon-sintetica", {
+    accessToken: async () => "token-sintetico",
+    global: { fetch: transporte },
+  });
+}
+
+function rutas(peticiones: Peticion[]): string[] {
+  return peticiones.map(({ metodo, url }) => `${metodo} ${url.pathname}`);
+}
+
+/** Un error de PostgREST con la forma que manda el motor. */
+function errorPostgrest(status: number, error: { code: string; message: string; details?: string; hint?: string }): Response {
+  return Response.json({ details: null, hint: null, ...error }, { status });
+}
+
+function sinContenido(): Response {
+  return new Response(null, { status: 204 });
+}
+
+function chatEntre(compradorId: string, vendedorId: string, borrados: { comprador?: string; vendedor?: string } = {}) {
+  return {
+    comprador_id: compradorId,
+    vendedor_id: vendedorId,
+    deleted_at_comprador: borrados.comprador ?? null,
+    deleted_at_vendedor: borrados.vendedor ?? null,
+  };
+}
+
+// --- enviar ---------------------------------------------------------------
+
+function adjunto(path: string) {
+  return { path, tipo: "image" as const };
+}
+
+function entrada(cambios: Partial<EntradaEnviar> = {}): EntradaEnviar {
+  return { chatId: CHAT, texto: "hola", adjuntos: [], ...cambios };
+}
+
+/** Lo que contesta PostgREST al insert con `.select("id").single()`. */
+function insertado(): Response {
+  return Response.json({ id: MENSAJE }, { status: 201 });
+}
+
+test("enviar quita HTML", async () => {
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(() => insertado(), peticiones);
+
+  const resultado = await enviarMensaje({ supabase, userId: A }, entrada({ texto: "<b>hola</b>" }));
+
+  assert.deepEqual(resultado, { success: true, data: { id: MENSAJE } });
+  assert.deepEqual(rutas(peticiones), ["POST /rest/v1/messages"]);
+  assert.deepEqual(peticiones[0]?.cuerpo, { chat_id: CHAT, autor_id: A, texto: "hola", attachments: [] });
+  assert.deepEqual(prevalidarTexto("<b>hola</b>", []), { ok: true, texto: "hola" });
+});
+
+test("enviar rechaza 2001 caracteres con «Mensaje inválido»", async () => {
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(() => insertado(), peticiones);
+
+  const resultado = await enviarMensaje({ supabase, userId: A }, entrada({ texto: "a".repeat(2001) }));
+
+  assert.deepEqual(resultado, { error: "Mensaje inválido" });
+  assert.deepEqual(peticiones, []);
+  // El tope es 2000: ese todavia pasa.
+  assert.deepEqual(prevalidarTexto("a".repeat(2000), []), { ok: true, texto: "a".repeat(2000) });
+  assert.deepEqual(prevalidarTexto("a".repeat(2001), []), { ok: false });
+});
+
+test("enviar rechaza un adjunto fuera de <chat>/<userId>/ sin insertar", async () => {
+  // Uno propio y uno ajeno: basta con uno fuera del prefijo.
+  for (const ajeno of [`${CHAT}/${B}/foto.jpg`, `${OTRO_CHAT}/${A}/foto.jpg`]) {
+    const peticiones: Peticion[] = [];
+    const supabase = clienteFalso(() => insertado(), peticiones);
+
+    const resultado = await enviarMensaje(
+      { supabase, userId: A },
+      entrada({ adjuntos: [adjunto(`${CHAT}/${A}/foto.jpg`), adjunto(ajeno)] }),
+    );
+
+    assert.deepEqual(resultado, { error: "Adjunto inválido" });
+    assert.deepEqual(peticiones, []);
+  }
+});
+
+test("enviar inserta autor_id = ctx.userId", async () => {
+  for (const userId of [A, B]) {
+    const peticiones: Peticion[] = [];
+    const supabase = clienteFalso(() => insertado(), peticiones);
+    const foto = adjunto(`${CHAT}/${userId}/foto.jpg`);
+
+    const resultado = await enviarMensaje({ supabase, userId }, entrada({ adjuntos: [foto] }));
+
+    assert.deepEqual(resultado, { success: true, data: { id: MENSAJE } });
+    assert.deepEqual(rutas(peticiones), ["POST /rest/v1/messages"]);
+    assert.deepEqual(peticiones[0]?.cuerpo, { chat_id: CHAT, autor_id: userId, texto: "hola", attachments: [foto] });
+    assert.equal(peticiones[0]?.url.searchParams.get("select"), "id");
+  }
+});
+
+test("enviar traduce 23514", async () => {
+  const supabase = clienteFalso(() =>
+    errorPostgrest(400, {
+      code: "23514",
+      message: 'new row for relation "messages" violates check constraint "messages_attachments_validos"',
+    }),
+  );
+
+  const resultado = await enviarMensaje({ supabase, userId: A }, entrada({ adjuntos: [adjunto(`${CHAT}/${A}/foto.jpg`)] }));
+
+  assert.deepEqual(resultado, { error: "El mensaje o sus fotos no son válidos" });
+});
+
+test("enviar en un chat ajeno: si la RLS rechaza el insert, devuelve lo mismo que hoy", async () => {
+  // GATE 0 (design.md, «Hallazgos de GATE 0»): el INSERT falla con un error de
+  // Postgres, no con cero filas, y sendMessage devuelve su texto crudo. Solo el
+  // 23514 se traduce.
+  const rls = 'new row violates row-level security policy for table "messages"';
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(() => errorPostgrest(403, { code: "42501", message: rls }), peticiones);
+
+  const resultado = await enviarMensaje({ supabase, userId: C }, entrada());
+
+  assert.deepEqual(resultado, { error: rls });
+  assert.deepEqual(rutas(peticiones), ["POST /rest/v1/messages"]);
+});
+
+// --- marcar leido -----------------------------------------------------------
+
+type MarcarLeido = typeof import("./marcar-leido");
+
+/** marcar-leido.ts con Sentry cambiado por un espia; lo demas, de verdad. */
+async function cargarMarcarLeido() {
+  const sentry = sentryEspia();
+  const modulo = await cargarReal<MarcarLeido>("lib/chat/nucleos/marcar-leido.ts", {
+    stubs: { "@sentry/nextjs": sentry },
+  });
+  return { marcarLeido: modulo.marcarLeido, sentry };
+}
+
+test("marcarLeido: no participante 404 sin RPC", async () => {
+  // Visible pero ajeno, y oculto por la RLS: maybeSingle() pide un arreglo y
+  // PostgREST contesta solo las filas que la RLS deja ver.
+  for (const filas of [[chatEntre(B, C)], []]) {
+    const { marcarLeido, sentry } = await cargarMarcarLeido();
+    const peticiones: Peticion[] = [];
+    const supabase = clienteFalso(
+      (url) => (url.pathname.endsWith("/chats") ? Response.json(filas) : sinContenido()),
+      peticiones,
+    );
+
+    const resultado = await marcarLeido({ supabase, userId: A }, CHAT);
+
+    assert.deepEqual(resultado, { ok: false, status: 404 });
+    assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats"]);
+    assert.deepEqual(sentry.captureException.llamadas, []);
+  }
+});
+
+test("marcarLeido: la RPC recibe p_user_id = ctx.userId", async () => {
+  const { marcarLeido, sentry } = await cargarMarcarLeido();
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(
+    (url) => (url.pathname.endsWith("/chats") ? Response.json([chatEntre(B, A)]) : sinContenido()),
+    peticiones,
+  );
+
+  const resultado = await marcarLeido({ supabase, userId: A }, CHAT);
+
+  assert.deepEqual(resultado, { ok: true, status: 200 });
+  assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats", "POST /rest/v1/rpc/mark_messages_as_read"]);
+  assert.deepEqual(Object.fromEntries(peticiones[0]?.url.searchParams ?? []), {
+    select: "comprador_id,vendedor_id",
+    id: `eq.${CHAT}`,
+  });
+  assert.deepEqual(peticiones[1]?.cuerpo, { p_chat_id: CHAT, p_user_id: A });
+  assert.deepEqual(sentry.captureException.llamadas, []);
+});
+
+test("marcarLeido: error de RPC da 503", async () => {
+  const { marcarLeido, sentry } = await cargarMarcarLeido();
+  const errorRpc = {
+    code: "P0001",
+    details: "sintetico: detalle",
+    hint: "sintetico: pista",
+    message: "forbidden: no eres participante de este chat",
+  };
+  const supabase = clienteFalso((url) =>
+    url.pathname.endsWith("/chats") ? Response.json([chatEntre(A, B)]) : Response.json(errorRpc, { status: 400 }),
+  );
+
+  const resultado = await marcarLeido({ supabase, userId: A }, CHAT);
+
+  assert.deepEqual(resultado, { ok: false, status: 503 });
+  // El mismo reporte de hoy: los tags y extras de markAsRead, sin el userId.
+  assert.deepEqual(sentry.captureException.llamadas, [
+    [
+      errorRpc,
+      {
+        tags: { action: "markAsRead" },
+        extra: { chatId: CHAT, code: errorRpc.code, details: errorRpc.details, hint: errorRpc.hint },
+      },
+    ],
+  ]);
+  assert.doesNotMatch(JSON.stringify(sentry.captureException.llamadas), new RegExp(A));
+});
+
+// --- ocultar ----------------------------------------------------------------
+
+test("ocultar como comprador solo toca oculto_para_comprador y deleted_at_comprador", async () => {
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(
+    (_url, metodo) => (metodo === "GET" ? Response.json(chatEntre(A, B)) : sinContenido()),
+    peticiones,
+  );
+
+  const resultado = await ocultarChat({ supabase, userId: A }, CHAT);
+
+  assert.deepEqual(resultado, { success: true });
+  assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats", "PATCH /rest/v1/chats"]);
+  const patch = peticiones[1];
+  assert.deepEqual(Object.fromEntries(patch?.url.searchParams ?? []), { id: `eq.${CHAT}` });
+  const cuerpo = patch?.cuerpo as Record<string, unknown>;
+  assert.deepEqual(Object.keys(cuerpo).sort(), ["deleted_at_comprador", "oculto_para_comprador"]);
+  assert.equal(cuerpo.oculto_para_comprador, true);
+  assert.ok(!Number.isNaN(Date.parse(String(cuerpo.deleted_at_comprador))), "deleted_at_comprador es una fecha");
+});
+
+test("ocultar no participante: «Sin permiso» sin PATCH", async () => {
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(
+    (_url, metodo) => (metodo === "GET" ? Response.json(chatEntre(B, C)) : sinContenido()),
+    peticiones,
+  );
+
+  const resultado = await ocultarChat({ supabase, userId: A }, CHAT);
+
+  assert.deepEqual(resultado, { error: "Sin permiso" });
+  assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats"]);
+});
+
+// --- anteriores ---------------------------------------------------------------
+
+/** 50 mensajes del mas nuevo al mas viejo, como contesta la consulta en DESC. */
+const PAGINA_DESC = Array.from({ length: 50 }, (_, i) => {
+  const n = 50 - i;
+  return { id: `m${n}`, chat_id: CHAT, autor_id: B, texto: `mensaje ${n}`, created_at: `2026-11-30T00:00:${String(n).padStart(2, "0")}Z` };
+});
+
+test("anteriores: cursor inválido no pide nada", async () => {
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(() => Response.json([]), peticiones);
+
+  const resultado = await mensajesAnteriores({ supabase, userId: A }, { chatId: CHAT, cursor: "no-es-una-fecha" });
+
+  assert.deepEqual(resultado, { items: [], nextCursor: null, error: "Cursor invalido" });
+  assert.deepEqual(peticiones, []);
+});
+
+test("anteriores: el límite se acota a 50", async () => {
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(
+    (url) => (url.pathname.endsWith("/chats") ? Response.json(chatEntre(A, B)) : Response.json(PAGINA_DESC)),
+    peticiones,
+  );
+
+  const resultado = await mensajesAnteriores({ supabase, userId: A }, { chatId: CHAT, cursor: CURSOR, limit: 500 });
+
+  assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats", "GET /rest/v1/messages"]);
+  assert.deepEqual(Object.fromEntries(peticiones[1]?.url.searchParams ?? []), {
+    select: COLUMNAS_MENSAJES,
+    chat_id: `eq.${CHAT}`,
+    created_at: `lt.${CURSOR}`,
+    order: "created_at.desc",
+    limit: "50",
+  });
+  // La pagina llega llena con el tope acotado: ascendente, y el cursor siguiente
+  // es el mas viejo de la pagina.
+  assert.equal(resultado.items.length, 50);
+  assert.equal(resultado.items[0]?.id, "m1");
+  assert.equal(resultado.items[49]?.id, "m50");
+  assert.equal(resultado.nextCursor, "2026-11-30T00:00:01Z");
+});
+
+test("anteriores: respeta deleted_at de su lado", async () => {
+  // A compra en uno y vende en el otro; en los dos, su borrado es BORRADO.
+  for (const chat of [
+    chatEntre(A, B, { comprador: BORRADO, vendedor: BORRADO_AJENO }),
+    chatEntre(B, A, { comprador: BORRADO_AJENO, vendedor: BORRADO }),
+  ]) {
+    const peticiones: Peticion[] = [];
+    const supabase = clienteFalso(
+      (url) => (url.pathname.endsWith("/chats") ? Response.json(chat) : Response.json([])),
+      peticiones,
+    );
+
+    const resultado = await mensajesAnteriores({ supabase, userId: A }, { chatId: CHAT, cursor: CURSOR });
+
+    assert.deepEqual(resultado, { items: [], nextCursor: null });
+    assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats", "GET /rest/v1/messages"]);
+    assert.deepEqual(peticiones[1]?.url.searchParams.getAll("created_at"), [`lt.${CURSOR}`, `gt.${BORRADO}`]);
+  }
+});
+
+// --- no leidos ----------------------------------------------------------------
+
+test("contarNoLeidos suma los dos lados", async () => {
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(
+    (url) =>
+      url.searchParams.get("select") === "no_leidos_comprador"
+        ? Response.json([{ no_leidos_comprador: 2 }, { no_leidos_comprador: null }, { no_leidos_comprador: 3 }])
+        : Response.json([{ no_leidos_vendedor: 4 }]),
+    peticiones,
+  );
+
+  const resultado = await contarNoLeidos({ supabase, userId: A });
+
+  assert.deepEqual(resultado, { count: 9, userId: A, error: null });
+  assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats", "GET /rest/v1/chats"]);
+  const parametros = (select: string) =>
+    Object.fromEntries(peticiones.find(({ url }) => url.searchParams.get("select") === select)?.url.searchParams ?? []);
+  assert.deepEqual(parametros("no_leidos_comprador"), { select: "no_leidos_comprador", comprador_id: `eq.${A}` });
+  assert.deepEqual(parametros("no_leidos_vendedor"), { select: "no_leidos_vendedor", vendedor_id: `eq.${A}` });
+});

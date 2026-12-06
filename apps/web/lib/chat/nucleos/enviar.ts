@@ -1,0 +1,118 @@
+import { sendMessageSchema, type ChatAttachment } from "@vicino/shared";
+import { inquiryContext, opaqueId } from "@/lib/atribucion/contrato";
+import type { ContextoChat } from "../contexto";
+
+/**
+ * El filtro que corre antes de tocar Auth: texto de verdad, sin etiquetas HTML,
+ * de 2000 caracteres como mucho y no vacio si no lleva fotos.
+ *
+ * Primero trim y despues quitar etiquetas, como siempre. No es idempotente:
+ * "<b> hola </b>" da " hola " y una segunda pasada daria "hola". Por eso quien
+ * llama a enviarMensaje le pasa el texto tal cual: el nucleo lo prevalida otra
+ * vez y el texto se limpia una sola vez.
+ */
+export function prevalidarTexto(
+  texto: unknown,
+  adjuntos: readonly unknown[],
+): { ok: true; texto: string } | { ok: false } {
+  if (typeof texto !== "string") return { ok: false };
+  // Strip HTML tags without entity-encoding: chat renders as plain text so React handles XSS
+  const limpio = texto.trim().replace(/<[^>]*>/g, "");
+  if (limpio.length > 2000) return { ok: false };
+  if (!limpio && adjuntos.length === 0) return { ok: false };
+  return { ok: true, texto: limpio };
+}
+
+export interface EntradaEnviar {
+  chatId: string;
+  texto: string;
+  adjuntos: ChatAttachment[];
+  inquiryProductId?: string | null;
+  replyToMessageId?: string | null;
+}
+
+export type ResultadoEnviar = { success: true; data: { id: string } } | { error: string };
+
+/**
+ * Manda un mensaje, con texto, con fotos, o con las dos cosas, como la cuenta
+ * de `ctx`. Lo llaman sendMessage (app/(marketplace)/chat/actions.ts) con la
+ * cookie y, despues, la ruta del chat como otra cuenta. No aplica rate limit:
+ * eso queda en quien llama.
+ *
+ * Corre solo en el servidor: VICINO_BEHAVIOR_ATTRIBUTION_ENABLED no es
+ * NEXT_PUBLIC_, asi que el navegador no la ve.
+ *
+ * LOS ADJUNTOS VIAJAN EN EL MISMO INSERT, A PROPOSITO. La tentacion es insertar
+ * el mensaje y despues actualizarlo con las fotos, y seria un fallo mudo:
+ * messages NO TIENE NINGUNA POLICY DE UPDATE, asi que ese segundo paso afecta a
+ * cero filas y PostgREST lo devuelve sin error. El mensaje quedaria publicado
+ * sin sus fotos y nadie se enteraria.
+ *
+ * Las rutas se comprueban aqui Y en la base. La de aqui existe para dar un
+ * mensaje legible; la que obliga de verdad es el constraint
+ * messages_attachments_validos, porque la policy de INSERT de messages permite
+ * escribir directamente desde el navegador con la llave anon — esta accion es
+ * el camino normal, no el unico.
+ */
+export async function enviarMensaje(ctx: ContextoChat, entrada: EntradaEnviar): Promise<ResultadoEnviar> {
+  const { supabase, userId } = ctx;
+  const previo = prevalidarTexto(entrada.texto, entrada.adjuntos);
+  if (!previo.ok) return { error: "Mensaje inválido" };
+
+  const parsed = sendMessageSchema.safeParse({
+    chat_id: entrada.chatId,
+    texto: previo.texto,
+    attachments: entrada.adjuntos,
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Mensaje inválido" };
+  }
+
+  // Cada foto tiene que vivir bajo <chat>/<autor>/. Se comprueba con el chatId
+  // ya validado y el userId del contexto, nunca con nada que venga del cliente.
+  const prefijo = `${parsed.data.chat_id}/${userId}/`;
+  if (parsed.data.attachments.some((a) => !a.path.startsWith(prefijo))) {
+    return { error: "Adjunto inválido" };
+  }
+
+  // The private context is checked by SQL for buyer/chat/listing ownership.
+  // Creating it has no contact effect. The message insert derives the fact
+  // atomically, avoiding a second analytics write after delivery.
+  let metricContext: string | null = null;
+  const explicitReply = process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED === "true" ? opaqueId(entrada.replyToMessageId) : null;
+  const inquiryProduct = opaqueId(entrada.inquiryProductId);
+  if (process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED === "true" && inquiryProduct && !explicitReply) {
+    try {
+      const { data, error } = await supabase.rpc("crear_contexto_consulta_metricas", {
+        p_chat_id: parsed.data.chat_id, p_publicacion_id: inquiryProduct,
+      });
+      if (!error) metricContext = inquiryContext(data);
+    } catch { /* Deliver without attribution when its evidence is unavailable. */ }
+  }
+
+  const { data: inserted, error } = await supabase
+    .from("messages")
+    .insert({
+      chat_id: parsed.data.chat_id,
+      autor_id: userId,
+      texto: parsed.data.texto,
+      attachments: parsed.data.attachments,
+      ...(metricContext ? { metricas_contexto_id: metricContext } : {}),
+      // BEFORE INSERT resolves only this authorized buyer message. A missing
+      // context on an explicit reply must not fall back to a different inquiry.
+      ...(explicitReply ? { metricas_respuesta_a: explicitReply } : {}),
+    })
+    .select("id")
+    .single();
+
+  if (error) {
+    // 23514 es uno de los dos constraints de arriba rechazando la fila. Es lo
+    // unico que separa "te falta algo" de "la base esta rota", y sin traducirlo
+    // el usuario veria el texto crudo de Postgres. Lo demas (la RLS de un chat
+    // ajeno incluida) sale con el texto de Postgres, como siempre.
+    if (error.code === "23514") return { error: "El mensaje o sus fotos no son válidos" };
+    return { error: error.message };
+  }
+  if (!inserted) return { error: "No se pudo enviar el mensaje" };
+  return { success: true, data: { id: inserted.id } };
+}

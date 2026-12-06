@@ -158,7 +158,8 @@ test("human message carries atomic immutable context; unavailable analytics stil
       const inserts: Array<Record<string, unknown>> = [];
       const calls: string[] = [];
       const actions = await cargarReal<typeof import("../../app/(marketplace)/chat/actions")>("app/(marketplace)/chat/actions.ts", {
-        aislarEntrada: { reales: ["@vicino/shared", "@/lib/atribucion/contrato"] },
+        // sendMessage delega el insert y las metricas en el nucleo de enviar.
+        aislarEntrada: { reales: ["@vicino/shared", "@/lib/atribucion/contrato", "@/lib/chat/nucleos/enviar"] },
         stubs: {
           "@sentry/nextjs": {},
           "@/lib/rate-limit": { writeRateLimit: null, enforce: async () => ({ ok: true }) },

@@ -12,14 +12,15 @@ const esbuild = require(require.resolve('esbuild', { paths: [require.resolve('ts
 const { createClient } = require('@supabase/supabase-js') as typeof import('../apps/web/node_modules/@supabase/supabase-js');
 const web = fileURLToPath(new URL('../apps/web', import.meta.url));
 
-// Nucleos isomorfos en los que la pagina del chat y chat-list-data.ts delegan
-// sus consultas: se compilan DE VERDAD con el archivo de entrada, porque son la
-// logica que estas pruebas miden (un stub `()=>null` dejaria la pagina y
-// getChatList sin ninguna consulta). Sus propias importaciones se aislan con
-// las mismas reglas que las del archivo de entrada.
+// Nucleos en los que la pagina del chat, chat-list-data.ts y markAsRead
+// delegan sus consultas: se compilan DE VERDAD con el archivo de entrada,
+// porque son la logica que estas pruebas miden (un stub `()=>null` dejaria la
+// pagina, getChatList y markAsRead sin ninguna consulta). Sus propias
+// importaciones se aislan con las mismas reglas que las del archivo de entrada.
 const REALES: Record<string, string> = {
   '@/lib/chat/cargar-chat': path.join(web, 'lib/chat/cargar-chat.ts'),
   '@/lib/chat/lista-core': path.join(web, 'lib/chat/lista-core.ts'),
+  '@/lib/chat/nucleos/marcar-leido': path.join(web, 'lib/chat/nucleos/marcar-leido.ts'),
 };
 
 export async function load(file: string, client: object, overrides: Record<string, string> = {}) {
