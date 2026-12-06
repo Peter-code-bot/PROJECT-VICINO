@@ -16,6 +16,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/client";
 import { conTope } from "@/lib/auth/con-tope";
+import { crearCandado, type Candado } from "./candado";
 import { buscarCuenta, guardarCuenta, quitarCuenta } from "./boveda";
 import { desmarcarCambioEnCurso, marcarCambioEnCurso } from "./cambio-en-curso";
 import type { PuertoCambio } from "./cambio";
@@ -30,6 +31,26 @@ export function reportarCuentas(paso: string, error: unknown, nivel: "warning" |
     contexts: { auth: { status: typeof estado === "number" ? estado : null } },
   });
 }
+
+let avisadoSinLocks = false;
+
+/** Candado exclusivo por cuenta sobre navigator.locks (respaldo por pestana si no existe). */
+export const conCandadoDeCuenta: Candado = crearCandado({
+  locks: () => {
+    if (typeof navigator === "undefined" || !navigator.locks) return null;
+    const reales = navigator.locks;
+    return {
+      // El callback real recibe un `lock` que no se usa.
+      request: async <T>(nombre: string, opciones: { mode: "exclusive" }, tarea: () => Promise<T>): Promise<T> =>
+        await reales.request(nombre, { mode: opciones.mode }, () => tarea()),
+    };
+  },
+  avisarSinLocks: () => {
+    if (avisadoSinLocks) return;
+    avisadoSinLocks = true;
+    reportarCuentas("candado_sin_locks", new Error("navigator.locks no disponible"), "warning");
+  },
+});
 
 export function puertoCambioReal(): PuertoCambio {
   const supabase = createClient();
