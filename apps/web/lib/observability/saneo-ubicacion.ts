@@ -59,7 +59,6 @@ import {
   pareceCoordenada,
   redactarCoordenadas,
 } from "./saneo-coordenadas";
-import { sanearFiltrosSupabase } from "./saneo-filtros";
 import {
   esHostSinQuery,
   esParametroFuera,
@@ -71,6 +70,7 @@ import {
   sanearRuta,
   sanearUrl,
 } from "./saneo-url";
+import { sanearFiltrosSupabase } from "./saneo-filtros";
 
 export { sanearParametros, sanearUrl } from "./saneo-url";
 
@@ -106,6 +106,14 @@ const CUERPO_EN_ATRIBUTO = /^http\.request\.body(?:\..+)?$/i;
  * `request.headers`.
  */
 const CABECERA_CON_CREDENCIAL = /authorization|token|secret|signature|api[-_]?key|csrf|xsrf|session|password/i;
+
+/**
+ * Los parametros de la ruta dinamica que Vercel manda en una revalidacion
+ * (nxtP<segmento>=valor&...): los mismos datos que la ruta y que la query que
+ * arma la CDN (saneo-url.ts). Next los lee como respaldo (base-server.js).
+ */
+const CABECERA_DE_RUTA_DE_VERCEL = "x-now-route-matches";
+const CABECERA_DE_RUTA_EN_ATRIBUTO = /^http\.(?:request|response)\.header\.x[-_]now[-_]route[-_]matches/i;
 
 /** Claves cuyo valor es solo la query o solo el fragmento, con o sin `?`/`#`. */
 const CLAVES_QUERY: ReadonlySet<string> = new Set([
@@ -232,7 +240,12 @@ function sanearTextoLibre(clave: string, valor: string, ambito: Ambito): string 
 }
 
 function sanearValor(clave: string, valor: unknown, ambito: Ambito): unknown {
-  if (CABECERA_GEO_EN_ATRIBUTO.test(clave) || COOKIE_EN_ATRIBUTO.test(clave) || CUERPO_EN_ATRIBUTO.test(clave)) {
+  if (
+    CABECERA_GEO_EN_ATRIBUTO.test(clave) ||
+    CABECERA_DE_RUTA_EN_ATRIBUTO.test(clave) ||
+    COOKIE_EN_ATRIBUTO.test(clave) ||
+    CUERPO_EN_ATRIBUTO.test(clave)
+  ) {
     return undefined;
   }
   if (CLAVES_DE_CONSULTA.has(clave)) {
@@ -355,11 +368,15 @@ function sanearCabecera(valor: unknown): unknown {
   return typeof valor === "string" && pareceUrl(valor) ? sanearUrl(valor) : valor;
 }
 
-/** Fuera enteras: la cabecera cookie, las que llevan credenciales y la geolocalizacion por IP de Vercel. */
+/**
+ * Fuera enteras: la cabecera cookie, las que llevan credenciales, la
+ * geolocalizacion por IP de Vercel y los parametros de ruta de una revalidacion.
+ */
 function esCabeceraFuera(nombre: string): boolean {
   const minusculas = nombre.trim().toLowerCase();
   return (
     minusculas === "cookie" ||
+    minusculas === CABECERA_DE_RUTA_DE_VERCEL ||
     CABECERA_CON_CREDENCIAL.test(minusculas) ||
     minusculas.startsWith(PREFIJO_CABECERA_GEO)
   );

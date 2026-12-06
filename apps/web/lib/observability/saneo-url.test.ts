@@ -365,18 +365,33 @@ test("los parametros de ruta que la CDN anade a la query (nxtP, nxtI) no salen",
   assert.equal(sanearUrl("/buscar?nxt=1&next=3"), "/buscar?nxt=1&next=3");
 });
 
-test("sanearEvento quita los nxtP de la CDN de la peticion y de los atributos del span raiz", () => {
+/**
+ * Vercel tambien manda esos parametros en la cabecera x-now-route-matches (en
+ * las revalidaciones, segun base-server.js), que el SDK copia a request.headers
+ * y a los atributos del span raiz.
+ */
+test("sanearEvento quita los nxtP de la CDN de la peticion, sus cabeceras y los atributos del span raiz", () => {
   const plantilla = `${RUTA_WALLET}/[deviceId]/registrations/[passTypeId]`;
   const query = `nxtPdeviceId=${DISPOSITIVO}&nxtPpassTypeId=${TIPO_DE_PASE}`;
   const url = `https://vicinomarket.com${plantilla}`;
   const resultado = sanearEvento({
-    request: { url: `${url}?${query}`, query_string: query },
-    contexts: { trace: { data: { "http.target": `${plantilla}?${query}`, "url.query": `?${query}`, "http.route": plantilla } } },
+    request: { url: `${url}?${query}`, query_string: query, headers: { host: "vicinomarket.com", "x-now-route-matches": query } },
+    contexts: {
+      trace: {
+        data: {
+          "http.target": `${plantilla}?${query}`,
+          "url.query": `?${query}`,
+          "http.route": plantilla,
+          "http.request.header.x_now_route_matches": query,
+        },
+      },
+    },
   });
 
   sinDispositivoNiUsuario(resultado);
   assert.equal(resultado.request.url, url);
   assert.equal(resultado.request.query_string, undefined);
+  assert.deepEqual(resultado.request.headers, { host: "vicinomarket.com" });
   assert.equal(resultado.contexts.trace.data["http.target"], plantilla);
   assert.deepEqual(
     sanearEvento({ request: { url, query_string: { nxtPdeviceId: DISPOSITIVO, passesUpdatedSince: "1733500000" } } }).request

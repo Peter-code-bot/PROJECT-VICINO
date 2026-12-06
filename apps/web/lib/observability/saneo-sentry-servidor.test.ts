@@ -650,8 +650,9 @@ test("el servidor manda la ruta de Apple Wallet sin el dispositivo y la del onbo
 /**
  * En Vercel la peticion llega a la funcion con los parametros de la ruta
  * dinamica en la query (?nxtPdeviceId=...): la CDN los anade al enrutar y Next
- * los quita despues (normalizeCdnUrl), cuando el SDK ya leyo la URL. Aqui la
- * ruta es la plantilla, asi que el dispositivo solo viaja en la query.
+ * los quita despues (normalizeCdnUrl), cuando el SDK ya leyo la URL. En una
+ * revalidacion los repite en la cabecera x-now-route-matches. Aqui la ruta es
+ * la plantilla, asi que el dispositivo solo viaja en la query y la cabecera.
  */
 test("el servidor manda la URL que arma la CDN sin los parametros de ruta nxtP", async () => {
   const sobres = interceptarEnvios();
@@ -663,7 +664,7 @@ test("el servidor manda la URL que arma la CDN sin los parametros de ruta nxtP",
         url: `https://vicinomarket.com${plantilla}?${query}`,
         method: "GET",
         query_string: query,
-        headers: { host: "vicinomarket.com" },
+        headers: { host: "vicinomarket.com", "x-now-route-matches": query },
       },
     });
     await Sentry.startSpan(
@@ -671,7 +672,12 @@ test("el servidor manda la URL que arma la CDN sin los parametros de ruta nxtP",
         name: `GET ${plantilla}`,
         op: "http.server",
         forceTransaction: true,
-        attributes: { "http.target": `${plantilla}?${query}`, "url.query": `?${query}`, "http.route": plantilla },
+        attributes: {
+          "http.target": `${plantilla}?${query}`,
+          "url.query": `?${query}`,
+          "http.route": plantilla,
+          "http.request.header.x_now_route_matches": query,
+        },
       },
       async () => {
         Sentry.captureException(new Error("sintetico-cdn"));
