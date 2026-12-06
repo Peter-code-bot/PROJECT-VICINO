@@ -1,12 +1,27 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { quedaHuella } from "../pruebas/huella";
 import { crearInicializadorSentry } from "./sentry-nativo";
 import { sanearBreadcrumb } from "./saneo-ubicacion";
 
 type Modulos = Awaited<ReturnType<Parameters<typeof crearInicializadorSentry>[0]>>;
 type OpcionesNativas = Parameters<Modulos[0]["init"]>[0];
 type Sobre = [unknown, Array<[{ type: string }, { breadcrumbs?: unknown }]>];
+
+test("quedaHuella: una huella de coordenada no se confunde con una marca de tiempo ni con una hora", () => {
+  // Marcas de tiempo y horas del sobre: no son fugas.
+  assert.equal(quedaHuella('{"timestamp":1796500019.045}', "19.04"), false);
+  assert.equal(quedaHuella('{"start_timestamp":1796552798.2041}', "98.20"), false);
+  assert.equal(quedaHuella('{"sent_at":"2026-12-06T10:30:19.045Z"}', "19.04"), false);
+  // Coordenadas filtradas: si se detectan, tambien dentro de un escape %XX.
+  assert.equal(quedaHuella('{"lat":19.0414}', "19.04"), true);
+  assert.equal(quedaHuella('{"lng":-98.2063}', "98.20"), true);
+  assert.equal(quedaHuella("zona 19.041,-98.206", "98.20"), true);
+  assert.equal(quedaHuella("/buscar?coords=%2219.0414%22", "19.04"), true);
+  assert.equal(quedaHuella("/buscar?coords=%252219.0414", "19.04"), true);
+  assert.equal(quedaHuella('{"user":"correo"}', "correo"), true);
+});
 
 // Centro de Puebla (zona por defecto de la app): coordenada de ciudad, no de una persona.
 const LAT = "19.0414";
@@ -83,7 +98,7 @@ test("la app nativa manda los breadcrumbs sin coordenadas (SDK React 10.43 real)
       ],
     );
     const todo = JSON.stringify(sobres);
-    for (const huella of ["19.04", "98.20"]) assert.ok(!todo.includes(huella), `quedo ${huella}`);
+    for (const huella of ["19.04", "98.20"]) assert.ok(!quedaHuella(todo, huella), `quedo ${huella}`);
   } finally {
     await react.close(1_000);
   }
@@ -160,7 +175,7 @@ test("la app nativa manda sus errores saneados, tira el ruido y mantiene las met
     const login = evento.breadcrumbs?.find((miga) => JSON.stringify(miga.data).includes("/login"));
     assert.deepEqual(login?.data, { from: "/admin", to: "/login?next=%2Fadmin%2Fusers" });
     const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
-    for (const huella of ["19.04", "98.20", "correo", "ejemplo"]) assert.ok(!todo.includes(huella), `quedo ${huella}`);
+    for (const huella of ["19.04", "98.20", "correo", "ejemplo"]) assert.ok(!quedaHuella(todo, huella), `quedo ${huella}`);
 
     // beforeSendTransaction: mismo resultado que antes, pero sin mutar lo que recibe.
     const beforeSendTransaction = opcionesVistas?.beforeSendTransaction;

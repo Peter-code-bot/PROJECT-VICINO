@@ -13,7 +13,6 @@
  *   del panel de admin, sin cuerpos ni cookies. Nunca null por el saneo.
  */
 
-import { esNavegacionDeNext } from "../next-navigation-error";
 import { sanearEvento, type EventoSaneable } from "./saneo-ubicacion";
 
 const RUIDO_CONOCIDO = /ResizeObserver loop|Non-Error promise rejection captured/;
@@ -39,6 +38,27 @@ export function esRuidoConocido(pista?: PistaDeError): boolean {
   }
 }
 
+/** Lo que isError de @sentry/core cuenta como error, por su etiqueta. */
+const ETIQUETAS_DE_ERROR = new Set(["[object Error]", "[object Exception]", "[object DOMException]", "[object WebAssembly.Exception]"]);
+
+/**
+ * isRedirectNavigationError de @sentry/nextjs 10.75.2
+ * (build/cjs/common/nextNavigationErrorUtils.js), con su isError: un error con
+ * digest "NEXT_REDIRECT;...", que es lo que Next arma siempre. Una excepcion que
+ * no se deja leer no lo es: asi decide el respaldo del texto, como en la web
+ * cuando falla el instanceof.
+ */
+function esRedireccionDeNext(excepcion: unknown): boolean {
+  try {
+    const esError = ETIQUETAS_DE_ERROR.has(Object.prototype.toString.call(excepcion)) || excepcion instanceof Error;
+    if (!esError) return false;
+    const digest = (excepcion as { digest?: unknown }).digest;
+    return typeof digest === "string" && digest.startsWith("NEXT_REDIRECT;");
+  } catch {
+    return false;
+  }
+}
+
 /**
  * El aviso con el que redirect() de Next sale de una Server Action. Al publicar
  * o editar, Next navega a la ficha y ademas rechaza la promesa de la accion con
@@ -46,16 +66,23 @@ export function esRuidoConocido(pista?: PistaDeError): boolean {
  *
  * En la web lo tira @sentry/nextjs (NextRedirectErrorFilter). La app no carga
  * ese SDK (instrumentation-client.ts), asi que alli llegaba a Sentry como error:
- * CAPACITOR-2 en iOS y CAPACITOR-7 en Android. Como la web, se mira el digest de
- * la excepcion original, con esNavegacionDeNext: acepta cualquier digest que
- * empiece por NEXT_REDIRECT (la web exige "NEXT_REDIRECT;", que es lo que Next
- * siempre arma) y tambien el NEXT_NOT_FOUND viejo, que Next 16 ya no lanza. Sin
- * excepcion original, el mismo respaldo que la web: el texto exacto
- * "NEXT_REDIRECT" en la primera excepcion del evento.
+ * CAPACITOR-2 en iOS y CAPACITOR-7 en Android. Aqui va el criterio de la web, el
+ * mismo filtro de @sentry/nextjs: la excepcion original es un error con digest
+ * "NEXT_REDIRECT;..." (esRedireccionDeNext). Si no lo es, o no llega, su mismo
+ * respaldo: el texto exacto "NEXT_REDIRECT" en exception.values[0], que en
+ * Sentry es la causa mas interna.
+ *
+ * Si la excepcion o el evento no se dejan leer (un Proxy que lanza), el filtro
+ * de la web lanza; este no: decide el texto y, si no, el evento sale saneado.
+ *
+ * No usa esNavegacionDeNext (lib/next-navigation-error.ts), que decide que se
+ * relanza en los catch de la app y es laxa a proposito: tambien acepta un digest
+ * sin ";" y el NEXT_NOT_FOUND viejo. Relanzar de mas no rompe nada; aqui, tirar
+ * de mas es perder un error de verdad.
  */
 export function esAvisoDeRedireccion(evento: EventoDeError, pista?: PistaDeError): boolean {
   try {
-    if (esNavegacionDeNext(pista?.originalException)) return true;
+    if (esRedireccionDeNext(pista?.originalException)) return true;
     const excepcion = evento.exception;
     const valores = typeof excepcion === "object" && excepcion !== null ? (excepcion as { values?: unknown }).values : undefined;
     const primera: unknown = Array.isArray(valores) ? valores[0] : undefined;
