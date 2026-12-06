@@ -27,7 +27,10 @@
 --      busqueda del panel de admin.
 --   6. Miembros: sacar y vetar, quitar el veto, la lista de vetados y los
 --      numeros del mando.
---   Despues: la verificacion (DO $verify$).
+--   7. Borrado de cuenta: delete_user_data toma lo que va a tocar, en el
+--      orden de abajo, antes de escribir communities.
+--   Al final: una sola firma por funcion (DO $sin_sobrecargas$), la
+--   verificacion (DO $verify$) y el aviso a PostgREST (NOTIFY).
 --
 -- ---------------------------------------------------------------------------
 -- LA IDEA DE SEGURIDAD
@@ -97,6 +100,14 @@
 --   del miembro (sus triggers: filas de evento y al final communities),
 --   revoca esos enlaces (filas que ya tiene), luego sus solicitudes y al final
 --   el veto.
+--   Borrar una cuenta (seccion 7, delete_user_data) toma, antes de escribir
+--   nada mas: comunidad:membresia:<persona> -> sus enlaces (FOR UPDATE, por
+--   id; creada_por a NULL) -> comunidad:mando:<comunidad> de cada comunidad de
+--   la que es duena, por id -> las filas de publicacion que el borrado escribe
+--   y los hilos de los eventos del paso siguiente (FOR UPDATE, por id) -> las
+--   filas de evento que escribe (FOR UPDATE, por id). Despues sigue su cuerpo
+--   de siempre: el traspaso de mando (communities) y los borrados, cada uno en
+--   su sitio.
 -- Por que el evento va antes que communities: borrar una publicacion ya bloquea
 -- el evento primero (la FK de su hilo corre antes que publicacion_cuenta), y
 -- ocultarla o restaurarla tambien: la publicacion, luego el evento por el
@@ -106,17 +117,15 @@
 -- Residuos conocidos, no se arreglan aqui. Son raros y no pierden datos, pero
 -- NADA los reintenta solo: en cada uno Postgres aborta una de las dos
 -- transacciones con 40P01 y quien la lanzo tiene que repetir la accion.
--- - Salida (por alternar o por una expulsion, seccion 6) contra borrado de
---   cuenta de quien sale: delete_user_data no toma la llave de
---   membresia (la de mando, solo dentro de comunidad_traspasa_mando) y borra
---   publicaciones antes que membresias, asi que rara vez se cruza con una
---   salida simultanea. Una expulsion tiene ademas los enlaces de esa persona,
---   que el SET NULL de creada_por espera al borrar el perfil. Si se cruzan,
---   Postgres aborta una con 40P01 y hay que repetirla.
 -- - Sale la duena: alternar llama a comunidad_traspasa_mando, que escribe
 --   communities ANTES de soltar sus asistencias; se puede cruzar con quien
 --   borre, oculte o restaure el hilo de un evento al que ella va, o con una
 --   RPC de evento que no tome la llave de mando (editar y cancelar la toman).
+--   Desde la seccion 7 tambien con delete_user_data de un miembro de esa
+--   comunidad que va a ese evento, lo creo o escribio su hilo: el borrado
+--   toma la fila del evento al principio y escribe communities despues (sus
+--   publicaciones, su membresia), en el orden de arriba, y la salida de la
+--   duena va al reves.
 --   Si la duena se borra directo de auth.users, la llave de mando llega al
 --   final: comunidad_releva_mando, AFTER DELETE de community_members, corre
 --   despues de las acciones de las FK sobre su perfil, que ya bloquearon
@@ -126,16 +135,25 @@
 --   alternar_membresia_comunidad, editar cuando abre un hilo nuevo, y editar o
 --   cancelar uno de esos eventos.
 --   Postgres aborta una con 40P01 y hay que repetirla.
--- - Crear, editar o asistir contra delete_user_data de la misma persona
---   (seccion 3). Crear, y editar cuando abre un hilo nuevo: el INSERT del hilo
---   toma su perfil (FK de author_id) antes de que publicacion_cuenta pida
---   communities; delete_user_data ya tiene communities y, al borrar el perfil,
---   espera ese perfil. Es el mismo cruce que ya tiene publicar_en_comunidad.
---   Asistir, si la persona creo el evento: asistir tiene la fila del evento y
---   la asistencia nueva espera su perfil (FK de user_id); delete_user_data ya
---   borro el perfil y el SET NULL de creado_por espera la fila del evento;
---   este lo quita el paso 4 de la nota para T9. En todos, Postgres aborta una
---   con 40P01 y hay que repetirla. Avisar a alguien cuyo perfil se esta
+-- - Acciones propias contra delete_user_data de la misma persona, desde otra
+--   sesion. Las que toman comunidad:membresia:<persona> hacen fila con el
+--   borrado, que toma esa llave lo primero: unirse o salir (alternar),
+--   fundar, asistir, canjear y crear un enlace. Las que no la toman se pueden
+--   cruzar si escriben una fila que apunta a su perfil (la FK toma el perfil
+--   con FOR KEY SHARE) y despues esperan algo que el borrado ya tiene, porque
+--   el borrado espera ese perfil al final, al borrarlo. Publicar, crear un
+--   evento y editar uno que abre un hilo nuevo: el INSERT del hilo toma su
+--   perfil (FK de author_id) antes de que publicacion_cuenta pida
+--   communities; es el mismo cruce que ya tenia publicar_en_comunidad. Desde
+--   la seccion 7, fijar una publicacion que el borrado ya tomo: el INSERT de
+--   la fijada toma su perfil (FK de fijada_por) y despues espera la
+--   publicacion. Y, tambien desde la seccion 7 y por otro camino, quitar su
+--   like a una publicacion que el borrado ya tomo: quitarlo tiene la fila del
+--   like y espera la publicacion (likes_count), y el borrado tiene la
+--   publicacion y espera esa fila al borrar sus likes. Dar un like no se
+--   cruza: su INSERT espera la publicacion antes de tomar el perfil (la FK de
+--   post_id es la primera de community_post_likes). En todos, Postgres aborta
+--   una con 40P01 y hay que repetirla. Avisar a alguien cuyo perfil se esta
 --   borrando no se cruza: comunidad_notifica_varios toma los perfiles con FOR
 --   KEY SHARE SKIP LOCKED y salta el que este bloqueado en ese instante, sin
 --   aviso, en vez de esperarlo (seccion 3.1). Vale tambien para un borrado
@@ -151,67 +169,78 @@
 --   tiene la llave y espera esa fila para cancelarla. Sin pendiente, sacar no
 --   toca ninguna solicitud y no hay ciclo. Postgres aborta una con 40P01 y hay
 --   que repetirla.
+-- - Aceptar una solicitud contra delete_user_data de quien la pidio (seccion
+--   7, el mismo ciclo que A): resolver tiene la fila de la solicitud y espera
+--   la llave de membresia de quien la pidio; el borrado tomo esa llave lo
+--   primero y espera esa fila al borrar sus solicitudes. Rechazarla no toma la
+--   llave y no se cruza. Postgres aborta una con 40P01 y hay que repetirla.
 -- - Canjear contra editar_visibilidad_comunidad(c, false) (seccion 2, B), con
 --   una solicitud pendiente en una privada: canjear tiene la solicitud y espera
 --   communities; abrir la comunidad tiene communities y espera las pendientes.
 --   Postgres aborta una con 40P01 y hay que repetirla.
--- - Canjear contra delete_user_data de quien creo el enlace (seccion 2, C):
---   canjear tiene la fila del enlace y espera communities; delete_user_data
---   tiene communities y, al borrar el perfil, el SET NULL de
---   community_invites.creada_por espera la fila del enlace. Postgres aborta una
---   con 40P01 y hay que repetirla.
--- - Borrar, ocultar o restaurar el hilo de un evento, o editar un evento que
---   se quedo sin hilo (editar le abre uno nuevo), contra delete_user_data de
---   quien va a ese evento o lo creo. Quien borra, oculta o restaura tiene la
---   publicacion y el evento (al borrar, por la FK del hilo de la seccion 1.3;
---   al ocultar o restaurar, por el trigger BEFORE de la 1.14), y quien edita
---   tiene el evento (FOR UPDATE); los dos esperan communities por
---   publicacion_cuenta. delete_user_data tiene communities (traspaso de mando,
---   sus publicaciones, su membresia) y, al borrar el perfil, la cascada de sus
---   asistencias (evento_cuenta_asistentes) y el SET NULL de creado_por
---   esperan la fila del evento. Borrar el hilo ya lo tenia por la FK;
---   ocultarlo o restaurarlo, desde la 1.14; editar, desde la seccion 3. Editar
---   no se cruza con delete_user_data de la duena de la comunidad: su traspaso
---   toma la llave de mando antes de escribir communities, y editar ya la tiene
---   o espera detras (el borrado directo de auth.users de la duena va en "Sale
---   la duena"). Del lado de ocultar puede perder la accion del panel o un
---   reporte, tambien de child_safety, cuyo trigger oculta la publicacion.
+-- - Borrado directo de auth.users (el boton Delete user del Dashboard): no
+--   pasa por delete_user_data, asi que no toma nada de la seccion 7 y
+--   conserva los cruces que esa seccion le quita al borrado por RPC: C
+--   (canjear tiene el enlace y espera communities; la cascada del perfil ya
+--   tiene communities y el SET NULL de creada_por espera el enlace), la
+--   salida, la expulsion o la asistencia de esa misma persona, y los del hilo
+--   de un evento al que va, que creo o cuyo hilo escribio, con la doble
+--   escritura de la fila de ese evento (la segunda vuelve a correr sus FK y
+--   pide el hilo con FOR KEY SHARE teniendo ya la fila del evento). Lo de la
+--   duena va ademas en "Sale la duena". Postgres aborta una con 40P01 y hay
+--   que repetirla.
+-- - Una publicacion y su madre contra delete_user_data (seccion 7). El paso de
+--   las publicaciones las toma por id, sin mirar cual es la madre, y quien
+--   escribe un comentario y despues su madre (ocultarlo, restaurarlo o
+--   borrarlo: comentarios_count) o una madre y despues sus comentarios
+--   (borrarla: la cascada) va siempre en el mismo sentido. Si la persona que
+--   se borra escribio un comentario, ocultarlo, restaurarlo o borrarlo se
+--   cruza cuando la madre tiene el id menor (nuevo: antes el borrado iba del
+--   comentario a la madre, igual que ellos), y borrar la madre se cruza
+--   cuando el comentario tiene el id menor (antes se cruzaba siempre). Quitar
+--   un like de otra persona, u ocultar, restaurar o borrar su comentario, en
+--   una publicacion de quien se borra se cruza como antes, pero desde el paso
+--   de las publicaciones y no desde el borrado de sus publicaciones. Postgres
+--   aborta una con 40P01 y hay que repetirla.
+-- - Ventanas estrechas de la seccion 7. Una comunidad que la persona hereda
+--   por un traspaso despues del paso de las llaves de mando: su traspaso pide
+--   esa llave despues de las filas de publicacion y de evento, al reves que
+--   quien ya la tiene y espera una de esas filas (salir, editar o cancelar un
+--   evento). Y las filas que la persona crea desde otra sesion despues de los
+--   pasos de las publicaciones y de los eventos (publicar y crear un evento no
+--   toman su llave de membresia): el borrado las escribe sin haberlas tomado
+--   antes, como hacia con todas antes de la seccion 7. Postgres aborta una con
+--   40P01 y hay que repetirla.
+-- Lo que cierra la seccion 7. delete_user_data toma, antes de escribir nada
+-- mas, lo que va a tocar en el orden de arriba ("Borrar una cuenta"):
+-- - la salida (por alternar o por una expulsion) y la asistencia de quien se
+--   borra: los dos lados toman primero la misma llave de membresia y hacen
+--   fila. Una expulsion bloquea ademas los enlaces de esa persona, igual que
+--   el borrado y en el mismo orden;
+-- - C, canjear contra el borrado de quien creo el enlace: el borrado bloquea
+--   sus enlaces y les pone creada_por a NULL justo despues de la llave de
+--   membresia, asi que, si espera un enlace, lo espera sin tener communities;
+-- - borrar, ocultar o restaurar el hilo de un evento, o editar un evento que
+--   se quedo sin hilo, contra el borrado de quien va a ese evento, lo creo o
+--   escribio su hilo: los dos lados van publicacion -> evento -> communities.
 --   Si la persona creo el evento y va a el, la cascada escribe su fila dos
---   veces (el SET NULL de creado_por y evento_cuenta_asistentes) y la segunda
---   vuelve a correr sus FK (RI_FKey_fk_upd_check_required): pide el hilo con
---   FOR KEY SHARE teniendo ya la fila del evento, mientras quien borra el
---   hilo lo tiene y espera esa fila. Pasa igual con un borrado directo de
---   auth.users, que T9 no toca.
---   Postgres aborta una con 40P01 y hay que repetirla.
--- NOTA PARA T9, que quita C y el anterior: cuando T9 toque delete_user_data,
--- que tome lo que va a tocar en el orden de arriba y ANTES de lo primero que
--- bloquea communities (comunidad_traspasa_mando):
---   1. sus enlaces: community_invites.creada_por a NULL con un UPDATE
---      explicito, como el que ya hace para resolved_by (ciclo C);
---   2. la llave de mando de cada comunidad de la que es duena, por id. El
---      traspaso la vuelve a pedir y es reentrante; sin esto, las filas de 3 y
---      4 irian antes que la llave, al reves que en las RPC de evento y en la
---      salida;
---   3. las filas de publicacion que el borrado escribe, por ejemplo con FOR
---      UPDATE ... ORDER BY id: las suyas, las que comento (comentarios_count)
---      y las que le gustaron (likes_count); y con FOR KEY SHARE los hilos de
---      los eventos que creo y a los que va, que el borrado no escribe pero
---      pide al escribir dos veces la fila del evento (ver el residuo de
---      arriba);
---   4. las filas de evento que el borrado escribe, igual: las de sus
---      asistencias, las que creo (creado_por) y las de los hilos que escribio.
--- Para estos dos ciclos basta con bloquear antes; los borrados pueden quedarse
--- donde estan. No basta con adelantar el borrado de las asistencias: si la
--- persona escribio el hilo de un evento al que va, el evento quedaria antes
--- que la publicacion, al reves que al ocultar. Tampoco con adelantar el de sus
--- publicaciones: borrar una visible del muro escribe communities antes del
--- paso 4. Este orden quita ademas un caso anterior a esta migracion: ocultar
--- una publicacion de una duena que borra su cuenta ya podia dar 40P01, porque
--- el traspaso toma communities antes de que se borren sus publicaciones.
+--   veces y la segunda pide el hilo con FOR KEY SHARE, pero el borrado ya lo
+--   tiene desde el paso de las publicaciones y no espera;
+-- - un caso anterior a esta migracion: ocultar una publicacion de una duena
+--   que borra su cuenta ya podia dar 40P01, porque el traspaso escribia
+--   communities antes de que se borraran sus publicaciones. Ahora el borrado
+--   toma sus publicaciones antes del traspaso.
+-- Los borrados se quedan donde estaban; solo se adelantan los bloqueos. No
+-- bastaba con adelantar el borrado de las asistencias: si la persona escribio
+-- el hilo de un evento al que va, el evento quedaria antes que la publicacion,
+-- al reves que al ocultar. Tampoco con adelantar el de sus publicaciones:
+-- borrar una visible del muro escribe communities antes de las filas de
+-- evento.
 -- Los arreglos de fondo de A y B reescriben funciones que ya existen, fuera de
 -- lo que permite D13: lo decide Pedro. Resolver tomaria la llave de membresia
--- antes de bloquear la solicitud; editar_visibilidad cancelaria las pendientes
--- antes de escribir communities.
+-- antes de bloquear la solicitud, y eso quitaria tambien sus cruces con sacar
+-- y con el borrado de quien pidio; editar_visibilidad cancelaria las
+-- pendientes antes de escribir communities.
 -- ---------------------------------------------------------------------------
 
 -- Ningun ALTER se queda esperando un candado: si no lo consigue en 5 s, la
@@ -246,6 +275,7 @@ BEGIN
       'public.alternar_membresia_comunidad(uuid)',
       'public.solicitar_union_comunidad(uuid, text)',
       'public.resolver_solicitud_union(uuid, boolean)',
+      'public.comunidad_traspasa_mando(uuid, uuid)',
       'public.delete_user_data(uuid)'
     ]) AS f
    WHERE to_regprocedure(f) IS NULL;
@@ -812,9 +842,8 @@ create trigger asistencias_sueltas_al_salir
 -- ORDEN DE CANDADOS. Es BEFORE ROW: el UPDATE ya tiene la fila de la
 -- publicacion, este trigger bloquea la del evento, y solo despues el AFTER
 -- publicacion_cuenta bloquea la de communities. Es el orden de la cabecera
--- (publicacion, evento, communities), el mismo de borrar una publicacion.
--- delete_user_data todavia va al reves (communities antes que el evento): es
--- un residuo de la cabecera y lo quita T9. El WHEN no toca el evento si
+-- (publicacion, evento, communities), el mismo de borrar una publicacion y,
+-- desde la seccion 7, el de delete_user_data. El WHEN no toca el evento si
 -- is_hidden no cambia (otro reporte sobre una publicacion ya oculta). La
 -- prueba "el evento toma la moderacion de su hilo en un trigger BEFORE solo de
 -- UPDATE" lo fija en pg_trigger.
@@ -871,7 +900,7 @@ create trigger evento_sigue_moderacion_del_hilo
 --
 -- Residuos conocidos de canjear, no se arreglan aqui (copiados en la
 -- cabecera). Son raros y no pierden datos, pero NADA los reintenta solo: en
--- los tres Postgres aborta una de las dos transacciones con 40P01 y quien la
+-- los dos Postgres aborta una de las dos transacciones con 40P01 y quien la
 -- lanzo tiene que repetir la accion.
 -- A. Contra resolver_solicitud_union. Con la llave de membresia ya tomada,
 --    canjear un enlace directo de una privada pasa a aceptada la solicitud
@@ -886,14 +915,12 @@ create trigger evento_sigue_moderacion_del_hilo
 --    cancela las pendientes. Postgres aborta una de las dos con 40P01 y hay que
 --    repetirla. Lo impone el orden que fija el plan para canjear: llave,
 --    enlace, pendiente a aceptada y luego alternar.
--- C. Contra delete_user_data de quien creo el enlace. canjear tiene la fila del
---    enlace (FOR UPDATE) y despues espera communities por el alta;
---    delete_user_data bloquea communities pronto (traspaso de mando, borrado de
---    publicaciones y de membresias) y borra el perfil al final, y el ON DELETE
---    SET NULL de community_invites.creada_por espera la fila del enlace. Se
---    expone cualquier canje que termine en miembro, tambien en publicas.
---    Postgres aborta una de las dos con 40P01 y hay que repetirla. Lo quita T9
---    (nota en la cabecera).
+-- C, contra delete_user_data de quien creo el enlace, ya no se cruza: el
+-- borrado (seccion 7) toma la llave de membresia de esa persona, bloquea sus
+-- enlaces por id y les pone creada_por a NULL antes de escribir communities,
+-- el orden de Enlaces. Si canjear tiene el enlace, el borrado lo espera sin
+-- tener communities. El borrado directo de auth.users no pasa por ahi y lo
+-- conserva (cabecera).
 -- ===========================================================================
 
 -- ---------------------------------------------------------------------------
@@ -2780,9 +2807,10 @@ grant execute on function public.buscar_comunidades_admin(text, integer) to auth
 -- (comunidad_cuenta_miembros); revoca esos enlaces, luego sus solicitudes y
 -- al final el veto. Sin la llave de membresia de la persona, un "Asistire"
 -- que entrara justo despues del DELETE de ese trigger sobreviviria a la
--- salida y asistentes_count quedaria inflado. Residuos (cabecera): la salida
--- contra el borrado de cuenta de quien sale, y sacar contra
--- resolver_solicitud_union.
+-- salida y asistentes_count quedaria inflado. Residuo (cabecera): sacar
+-- contra resolver_solicitud_union. Sacar y el borrado de cuenta de quien sale
+-- (delete_user_data, seccion 7) toman primero la misma llave de membresia y
+-- bloquean sus enlaces en el mismo orden: hacen fila.
 --
 -- Quitar el rol de moderador (quitar_moderador_comunidad) no revoca sus
 -- enlaces: es un residuo aceptado, y la duena los revoca desde la lista de
@@ -2896,8 +2924,8 @@ BEGIN
     RAISE EXCEPTION 'Un moderador solo puede sacar a miembros.' USING ERRCODE = '42501';
   END IF;
 
-  -- La salida. Si la fila ya no esta (un borrado de cuenta que no toma la
-  -- llave de membresia), no hay a quien sacar.
+  -- La salida. Si la fila ya no esta (un borrado directo de auth.users, que
+  -- no toma la llave de membresia), no hay a quien sacar.
   UPDATE public.community_members m
      SET left_at = now(), role = 'member'
    WHERE m.community_id = p_community_id
@@ -3145,3 +3173,651 @@ comment on function public.numeros_de_mi_comunidad(uuid) is
 
 revoke all on function public.numeros_de_mi_comunidad(uuid) from public, anon, authenticated;
 grant execute on function public.numeros_de_mi_comunidad(uuid) to authenticated;
+
+
+-- ===========================================================================
+-- 7. BORRADO DE CUENTA: delete_user_data toma lo que va a tocar antes de
+--    escribir communities (D10).
+--
+-- El cuerpo es el de 20260912230000 (7.19), sin cambiar una linea. Solo se
+-- agregan, entre las guardas y el primer borrado, los candados en el orden
+-- de la cabecera ("Borrar una cuenta"): la llave de membresia de la persona,
+-- sus enlaces (creada_por a NULL, contado en community_invites_anonymized),
+-- la llave de mando de cada comunidad de la que es duena y, con FOR UPDATE
+-- por id, las publicaciones y los eventos que el borrado escribe. Los
+-- borrados se quedan donde estaban. Lo que esto cierra y lo que queda va en
+-- la cabecera ("Residuos conocidos" y "Lo que cierra la seccion 7").
+--
+-- Misma firma, volatile, SECURITY DEFINER, search_path public y solo
+-- service_role, como en produccion: CREATE OR REPLACE conserva el ACL, y el
+-- REVOKE y el GRANT de abajo lo repiten.
+--
+-- Las tablas nuevas no necesitan sentencias propias: al borrar el perfil, sus
+-- FK borran lo que es de la persona (canjes, asistencias, vetos contra ella) y
+-- dejan en NULL lo que solo dice quien hizo algo (seccion 1).
+-- ===========================================================================
+CREATE OR REPLACE FUNCTION public.delete_user_data(target_user_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  deleted_summary JSONB := '{}'::JSONB;
+  cnt INTEGER;
+  v_comunidad  UUID;
+  v_tocadas    INTEGER := 0;
+  v_archivadas INTEGER := 0;
+BEGIN
+  IF auth.uid() IS NOT NULL AND auth.uid() != target_user_id THEN
+    RAISE EXCEPTION 'Unauthorized: cannot delete another user''s data'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF auth.uid() IS NULL
+     AND coalesce(current_setting('request.jwt.claims', true)::jsonb ->> 'role', '') <> 'service_role'
+     AND session_user <> 'postgres' THEN
+    RAISE EXCEPTION 'Unauthorized: sin sesion propia esta funcion solo la puede llamar service_role'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- ---------------------------------------------------------------------
+  -- CANDADOS (20261207100000, seccion 7). Antes de escribir nada, lo que el
+  -- borrado va a tocar, en el orden de la cabecera de esa migracion.
+  -- ---------------------------------------------------------------------
+  -- 1. La llave de membresia de la persona: salir, sacarla, asistir,
+  --    canjear y crear un enlace la toman primero, y hacen fila con esto.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:membresia:' || target_user_id::text, 0));
+
+  -- 2. Sus enlaces, por id, y creada_por a NULL. El ON DELETE SET NULL del
+  --    perfil lo haria al final, con communities ya tomada; se hace aqui y
+  --    se cuenta, como resolved_by.
+  PERFORM 1
+     FROM public.community_invites i
+    WHERE i.creada_por = target_user_id
+    ORDER BY i.id
+      FOR UPDATE;
+  UPDATE public.community_invites SET creada_por = NULL
+   WHERE creada_por = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('community_invites_anonymized', cnt);
+
+  -- 3. La llave de mando de cada comunidad de la que es duena, por id. El
+  --    traspaso de abajo la vuelve a pedir, y es reentrante.
+  FOR v_comunidad IN
+    SELECT m.community_id
+      FROM public.community_members m
+     WHERE m.user_id = target_user_id
+       AND m.left_at IS NULL
+       AND m.role    = 'owner'
+     ORDER BY m.community_id
+  LOOP
+    PERFORM pg_advisory_xact_lock(
+      hashtextextended('comunidad:mando:' || v_comunidad::text, 0));
+  END LOOP;
+
+  -- 4. Las publicaciones que el borrado escribe: las suyas, las madres de
+  --    sus comentarios (comentarios_count) y las que le gustaron
+  --    (likes_count). Y los hilos de los eventos del paso 5, sean de quien
+  --    sean: si creo un evento y va a el, la cascada escribe esa fila dos
+  --    veces y la segunda vuelve a correr la FK del hilo (FOR KEY SHARE);
+  --    con el hilo ya tomado, no espera.
+  PERFORM 1
+     FROM public.community_posts p
+    WHERE p.id IN (SELECT p2.id FROM public.community_posts p2
+                    WHERE p2.author_id = target_user_id
+                   UNION
+                   SELECT p2.parent_post_id FROM public.community_posts p2
+                    WHERE p2.author_id = target_user_id
+                   UNION
+                   SELECT l.post_id FROM public.community_post_likes l
+                    WHERE l.user_id = target_user_id
+                   UNION
+                   SELECT e.post_id FROM public.community_events e
+                    WHERE e.creado_por = target_user_id
+                       OR e.id IN (SELECT r.event_id FROM public.community_event_rsvps r
+                                    WHERE r.user_id = target_user_id))
+    ORDER BY p.id
+      FOR UPDATE;
+
+  -- 5. Los eventos que el borrado escribe: los que creo (creado_por), a los
+  --    que va (asistentes_count) y los de los hilos que escribio (post_id).
+  PERFORM 1
+     FROM public.community_events e
+    WHERE e.creado_por = target_user_id
+       OR e.id IN (SELECT r.event_id FROM public.community_event_rsvps r
+                    WHERE r.user_id = target_user_id)
+       OR e.post_id IN (SELECT p2.id FROM public.community_posts p2
+                         WHERE p2.author_id = target_user_id)
+    ORDER BY e.id
+      FOR UPDATE;
+
+  -- Messages authored by user
+  DELETE FROM public.messages WHERE autor_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('messages', cnt);
+
+  -- Chats where user is buyer or seller
+  DELETE FROM public.chats
+    WHERE comprador_id = target_user_id OR vendedor_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('chats', cnt);
+
+  -- Favorites
+  DELETE FROM public.favorites WHERE usuario_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('favorites', cnt);
+
+  -- Reviews authored by user
+  DELETE FROM public.reviews WHERE reviewer_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('reviews_authored', cnt);
+
+  DELETE FROM public.reviews
+    WHERE product_id IN (
+      SELECT id FROM public.products_services WHERE creador_id = target_user_id
+    );
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('reviews_on_user_products', cnt);
+
+  UPDATE public.reviews
+    SET reviewed_id = NULL,
+        anonymized_at = NOW()
+    WHERE reviewed_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('reviews_received_anonymized', cnt);
+
+  -- Sale confirmations (English column names in this table)
+  DELETE FROM public.sale_confirmations
+    WHERE buyer_id = target_user_id OR seller_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('sale_confirmations', cnt);
+
+  -- Coupons
+  DELETE FROM public.coupons WHERE vendedor_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('coupons', cnt);
+
+  -- Disputes
+  DELETE FROM public.disputes
+    WHERE reporter_id = target_user_id OR reported_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('disputes', cnt);
+
+  -- Notifications
+  DELETE FROM public.notifications WHERE user_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('notifications', cnt);
+
+  -- Verifications (seller + trust)
+  DELETE FROM public.seller_verification WHERE user_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('seller_verifications', cnt);
+
+  DELETE FROM public.trust_level_verification WHERE user_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('trust_verifications', cnt);
+
+  -- Bookings
+  DELETE FROM public.bookings
+    WHERE comprador_id = target_user_id OR vendedor_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('bookings', cnt);
+
+  -- Service availability (via user's listings)
+  DELETE FROM public.service_availability
+    WHERE servicio_id IN (
+      SELECT id FROM public.products_services WHERE creador_id = target_user_id
+    );
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('service_availability', cnt);
+
+  -- Product variants (via user's products)
+  DELETE FROM public.product_variants
+    WHERE producto_id IN (
+      SELECT id FROM public.products_services WHERE creador_id = target_user_id
+    );
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('product_variants', cnt);
+
+  -- Media assets for user's products/services
+  DELETE FROM public.media_assets
+    WHERE owner_type IN ('producto', 'servicio')
+      AND owner_id IN (
+        SELECT id FROM public.products_services WHERE creador_id = target_user_id
+      );
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('media_assets_products', cnt);
+
+  -- Media assets for user's profile
+  DELETE FROM public.media_assets
+    WHERE owner_type = 'profile' AND owner_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('media_assets_profile', cnt);
+
+  -- Products and services
+  DELETE FROM public.products_services WHERE creador_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('products_services', cnt);
+
+  -- Roles
+  DELETE FROM public.user_roles WHERE user_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('user_roles', cnt);
+
+  -- ---------------------------------------------------------------------
+  -- COMUNIDADES (bloque de 20260912220000, con las dos sentencias de
+  -- solicitudes anadidas en 20260912230000). Primero el MANDO, luego el
+  -- CONTENIDO.
+  -- ---------------------------------------------------------------------
+  FOR v_comunidad IN
+    SELECT m.community_id
+      FROM public.community_members m
+     WHERE m.user_id = target_user_id
+       AND m.left_at IS NULL
+       AND m.role    = 'owner'
+     ORDER BY m.community_id
+  LOOP
+    PERFORM public.comunidad_traspasa_mando(v_comunidad, target_user_id);
+    v_tocadas := v_tocadas + 1;
+    IF EXISTS (SELECT 1 FROM public.communities c
+                WHERE c.id = v_comunidad AND c.owner_id IS NULL) THEN
+      v_archivadas := v_archivadas + 1;
+    END IF;
+  END LOOP;
+  deleted_summary := deleted_summary
+    || jsonb_build_object('communities_traspasadas', v_tocadas)
+    || jsonb_build_object('communities_archivadas',  v_archivadas);
+
+  DELETE FROM public.community_post_likes WHERE user_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('community_post_likes', cnt);
+
+  DELETE FROM public.community_posts WHERE author_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('community_posts', cnt);
+
+  -- NUEVO (20260912230000): las solicitudes propias se borran (la FK ya lo
+  -- haria en cascada; se enumera para que el log de cumplimiento lo cuente) y
+  -- las que esta persona RESOLVIO pierden el resolved_by (ON DELETE SET NULL
+  -- tambien lo haria; se hace explicito y se cuenta, como reviews_received).
+  DELETE FROM public.community_join_requests WHERE user_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('community_join_requests', cnt);
+
+  UPDATE public.community_join_requests SET resolved_by = NULL
+   WHERE resolved_by = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('community_join_requests_resolved_anonymized', cnt);
+
+  DELETE FROM public.community_members WHERE user_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('community_memberships', cnt);
+
+  DELETE FROM public.community_post_quota WHERE user_id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('community_post_quota', cnt);
+
+  -- Profile (last, before auth.users)
+  DELETE FROM public.profiles WHERE id = target_user_id;
+  GET DIAGNOSTICS cnt = ROW_COUNT;
+  deleted_summary := deleted_summary || jsonb_build_object('profile', cnt);
+
+  -- Audit log
+  INSERT INTO public.account_deletion_log (
+    deleted_user_id,
+    deleted_at,
+    summary
+  ) VALUES (
+    target_user_id,
+    NOW(),
+    deleted_summary
+  );
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'user_id', target_user_id,
+    'deleted_at', NOW(),
+    'summary', deleted_summary
+  );
+END;
+$function$;
+
+COMMENT ON FUNCTION public.delete_user_data(uuid) IS
+  'Borrado de cuenta. Enumera y cuenta a mano cada tabla porque deleted_summary se archiva en account_deletion_log como evidencia. Desde 20261207100000, antes de escribir nada, toma la llave comunidad:membresia de la persona, bloquea sus enlaces y les pone creada_por a NULL (community_invites_anonymized), toma la llave de mando de cada comunidad de la que es duena y bloquea con FOR UPDATE, por id, las publicaciones y los eventos que va a escribir: el orden de la cabecera de esa migracion, para no cruzarse (40P01) con salir, sacar, asistir, canjear ni con moderar el hilo de un evento. Incluye el traspaso determinista del mando (comunidad_traspasa_mando), las solicitudes de union propias y la anonimizacion de resolved_by. Solo service_role (o SQL directo como postgres).';
+
+revoke all on function public.delete_user_data(uuid) from public, anon, authenticated;
+grant execute on function public.delete_user_data(uuid) to service_role;
+
+
+-- ===========================================================================
+-- UNA SOLA FIRMA POR FUNCION. Dos funciones con el mismo nombre y distinta
+-- firma rompen la llamada por PostgREST (PGRST203: no sabe cual elegir). Cada
+-- funcion que esta migracion crea o reescribe tiene que quedar con una sola.
+-- ===========================================================================
+DO $sin_sobrecargas$
+DECLARE
+  v_mal text;
+BEGIN
+  SELECT string_agg(u.nombre || ' x' || u.n, ', ' ORDER BY u.nombre) INTO v_mal
+    FROM (SELECT f.nombre,
+                 (SELECT count(*)
+                    FROM pg_catalog.pg_proc p
+                   WHERE p.pronamespace = 'public'::regnamespace
+                     AND p.proname = f.nombre) AS n
+            FROM unnest(ARRAY[
+              'comunidades_limite', 'comunidad_evento_fin',
+              'comunidad_veto_bloquea_membresia', 'comunidad_veto_bloquea_solicitud',
+              'comunidad_evento_cuenta_asistentes', 'comunidad_salida_borra_asistencias',
+              'evento_sigue_moderacion_del_hilo',
+              'crear_invitacion_comunidad', 'revocar_invitacion_comunidad',
+              'invitaciones_de_comunidad', 'canjear_invitacion_comunidad',
+              'vista_invitacion_comunidad', 'comunidad_notifica_varios',
+              'comunidad_ve_eventos', 'crear_evento_comunidad', 'alternar_asistencia_evento',
+              'eventos_de_comunidad', 'detalle_evento', 'eventos_de_publicaciones',
+              'asistentes_de_evento', 'editar_evento_comunidad', 'cancelar_evento_comunidad',
+              'fijar_publicacion_comunidad', 'publicaciones_fijadas_de_comunidad',
+              'verificar_comunidad_organizador', 'identidad_organizador',
+              'buscar_comunidades_admin', 'expulsar_miembro_comunidad',
+              'quitar_veto_comunidad', 'vetados_de_comunidad', 'numeros_de_mi_comunidad',
+              'delete_user_data'
+            ]) AS f(nombre)) u
+   WHERE u.n <> 1;
+
+  IF v_mal IS NOT NULL THEN
+    RAISE EXCEPTION 'SOBRECARGAS: cada funcion de esta migracion tiene que tener una sola firma (PGRST203): %',
+      v_mal;
+  END IF;
+END
+$sin_sobrecargas$;
+
+
+-- ===========================================================================
+-- VERIFICACION. La base, como la deja esta migracion, es la que promete la
+-- cabecera; si algo no lo es, la migracion entera aborta con
+-- "VERIFY: <que no esta>".
+--   - Las seis tablas: existen, con RLS, sin policies, y sin privilegio de
+--     tabla ni de columna para PUBLIC, anon ni authenticated.
+--   - Las tres columnas de organizador de communities: ningun privilegio
+--     para anon ni authenticated.
+--   - Cada funcion que la migracion crea o reescribe: existe; PUBLIC y anon
+--     no la ejecutan; authenticated ejecuta las RPC y nada mas (la vista
+--     previa del enlace y delete_user_data, solo service_role); SECURITY
+--     DEFINER salvo las dos puras (comunidades_limite y
+--     comunidad_evento_fin); search_path fijo. service_role ejecuta lo nuevo
+--     por los privilegios por omision de Supabase, y no se le quita.
+--   - comunidades_limite: cada clave da su valor (las 20 de antes y las 6
+--     nuevas).
+--   - Los cinco triggers existen, encendidos, con su funcion y su tipo; en
+--     community_members, asistencias_sueltas_al_salir corre antes que el que
+--     cuenta miembros (los AFTER de una tabla corren por nombre).
+--   - canjear y asistir bloquean con FOR UPDATE, y delete_user_data toma la
+--     llave de membresia y anonimiza los enlaces antes del traspaso de mando.
+-- ===========================================================================
+DO $verify$
+DECLARE
+  v_tabla      text;
+  v_oid        oid;
+  v_rls        boolean;
+  v_mal        text;
+  v_rol        text;
+  v_columna    text;
+  v_privilegio text;
+  v_firma      text;
+  v_quien      text;
+  v_definer    boolean;
+  v_proc       oid;
+  v_clave      text;
+  v_valor      integer;
+  v_real       integer;
+  v_trg        record;
+  v_trigger    record;
+  v_def        text;
+BEGIN
+  -- Las seis tablas.
+  FOREACH v_tabla IN ARRAY ARRAY['community_invites', 'community_invite_redemptions',
+                                 'community_events', 'community_event_rsvps',
+                                 'community_bans', 'community_post_pins'] LOOP
+    v_oid := to_regclass('public.' || v_tabla);
+    IF v_oid IS NULL THEN
+      RAISE EXCEPTION 'VERIFY: falta la tabla public.%', v_tabla;
+    END IF;
+    SELECT c.relrowsecurity INTO v_rls FROM pg_catalog.pg_class c WHERE c.oid = v_oid;
+    IF NOT v_rls THEN
+      RAISE EXCEPTION 'VERIFY: public.% no tiene RLS', v_tabla;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = v_oid) THEN
+      RAISE EXCEPTION 'VERIFY: public.% tiene policies y no debe tener ninguna', v_tabla;
+    END IF;
+    SELECT string_agg(x.que, ', ' ORDER BY x.que) INTO v_mal
+      FROM (SELECT a.privilege_type || ' a '
+                   || CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END AS que
+              FROM pg_catalog.pg_class c,
+                   LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+             WHERE c.oid = v_oid
+               AND (a.grantee = 0 OR a.grantee IN ('anon'::regrole, 'authenticated'::regrole))) x;
+    IF v_mal IS NOT NULL THEN
+      RAISE EXCEPTION 'VERIFY: privilegio de tabla en public.%: %', v_tabla, v_mal;
+    END IF;
+    SELECT string_agg(x.que, ', ' ORDER BY x.que) INTO v_mal
+      FROM (SELECT a.privilege_type || ' (' || t.attname || ') a '
+                   || CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END AS que
+              FROM pg_catalog.pg_attribute t,
+                   LATERAL aclexplode(t.attacl) a
+             WHERE t.attrelid = v_oid
+               AND t.attnum > 0
+               AND NOT t.attisdropped
+               AND t.attacl IS NOT NULL
+               AND (a.grantee = 0 OR a.grantee IN ('anon'::regrole, 'authenticated'::regrole))) x;
+    IF v_mal IS NOT NULL THEN
+      RAISE EXCEPTION 'VERIFY: privilegio de columna en public.%: %', v_tabla, v_mal;
+    END IF;
+  END LOOP;
+
+  -- Las tres columnas de organizador: existen y no se conceden.
+  FOREACH v_columna IN ARRAY ARRAY['organizador_id', 'organizador_verificado_at',
+                                   'organizador_verificado_por'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute t
+                    WHERE t.attrelid = 'public.communities'::regclass
+                      AND t.attname = v_columna
+                      AND NOT t.attisdropped) THEN
+      RAISE EXCEPTION 'VERIFY: falta la columna public.communities.%', v_columna;
+    END IF;
+  END LOOP;
+  FOREACH v_rol IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    FOREACH v_columna IN ARRAY ARRAY['organizador_id', 'organizador_verificado_at',
+                                     'organizador_verificado_por'] LOOP
+      FOREACH v_privilegio IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES'] LOOP
+        IF has_column_privilege(v_rol, 'public.communities', v_columna, v_privilegio) THEN
+          RAISE EXCEPTION 'VERIFY: % puede % en public.communities.%: las columnas de organizador no se conceden',
+            v_rol, v_privilegio, v_columna;
+        END IF;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+
+  -- Las funciones: quien las ejecuta, SECURITY DEFINER y search_path fijo.
+  FOR v_firma, v_quien, v_definer IN
+    SELECT f.firma, f.quien, f.definer
+      FROM (VALUES
+        ('public.comunidades_limite(text)',                                     'authenticated', false),
+        ('public.comunidad_evento_fin(timestamptz, timestamptz)',               'nadie',         false),
+        ('public.comunidad_veto_bloquea_membresia()',                           'nadie',         true),
+        ('public.comunidad_veto_bloquea_solicitud()',                           'nadie',         true),
+        ('public.comunidad_evento_cuenta_asistentes()',                         'nadie',         true),
+        ('public.comunidad_salida_borra_asistencias()',                         'nadie',         true),
+        ('public.evento_sigue_moderacion_del_hilo()',                           'nadie',         true),
+        ('public.crear_invitacion_comunidad(uuid, integer, integer, boolean)',  'authenticated', true),
+        ('public.revocar_invitacion_comunidad(uuid)',                           'authenticated', true),
+        ('public.invitaciones_de_comunidad(uuid)',                              'authenticated', true),
+        ('public.canjear_invitacion_comunidad(text)',                           'authenticated', true),
+        ('public.vista_invitacion_comunidad(text)',                             'service_role',  true),
+        ('public.comunidad_notifica_varios(uuid[], text, text, text, jsonb)',   'nadie',         true),
+        ('public.comunidad_ve_eventos(uuid)',                                   'nadie',         true),
+        ('public.crear_evento_comunidad(uuid, text, timestamptz, text, text, timestamptz, text, '
+           || 'double precision, double precision, text, integer)',             'authenticated', true),
+        ('public.alternar_asistencia_evento(uuid, boolean)',                    'authenticated', true),
+        ('public.eventos_de_comunidad(uuid, boolean, integer)',                 'authenticated', true),
+        ('public.detalle_evento(uuid)',                                         'authenticated', true),
+        ('public.eventos_de_publicaciones(uuid[])',                             'authenticated', true),
+        ('public.asistentes_de_evento(uuid, integer, timestamptz)',             'authenticated', true),
+        ('public.editar_evento_comunidad(uuid, text, timestamptz, text, text, timestamptz, text, '
+           || 'double precision, double precision, text, integer)',             'authenticated', true),
+        ('public.cancelar_evento_comunidad(uuid)',                              'authenticated', true),
+        ('public.fijar_publicacion_comunidad(uuid, boolean)',                   'authenticated', true),
+        ('public.publicaciones_fijadas_de_comunidad(uuid)',                     'authenticated', true),
+        ('public.verificar_comunidad_organizador(uuid, boolean)',               'authenticated', true),
+        ('public.identidad_organizador(uuid)',                                  'authenticated', true),
+        ('public.buscar_comunidades_admin(text, integer)',                      'authenticated', true),
+        ('public.expulsar_miembro_comunidad(uuid, uuid, boolean)',              'authenticated', true),
+        ('public.quitar_veto_comunidad(uuid, uuid)',                            'authenticated', true),
+        ('public.vetados_de_comunidad(uuid)',                                   'authenticated', true),
+        ('public.numeros_de_mi_comunidad(uuid)',                                'authenticated', true),
+        ('public.delete_user_data(uuid)',                                       'service_role',  true)
+      ) AS f(firma, quien, definer)
+  LOOP
+    v_proc := to_regprocedure(v_firma);
+    IF v_proc IS NULL THEN
+      RAISE EXCEPTION 'VERIFY: falta la funcion %', v_firma;
+    END IF;
+    IF EXISTS (SELECT 1
+                 FROM pg_catalog.pg_proc p,
+                      LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                WHERE p.oid = v_proc AND a.grantee = 0) THEN
+      RAISE EXCEPTION 'VERIFY: PUBLIC ejecuta %', v_firma;
+    END IF;
+    IF has_function_privilege('anon', v_proc, 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY: anon ejecuta %', v_firma;
+    END IF;
+    IF v_quien = 'authenticated' AND NOT has_function_privilege('authenticated', v_proc, 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY: authenticated no ejecuta %', v_firma;
+    END IF;
+    IF v_quien <> 'authenticated' AND has_function_privilege('authenticated', v_proc, 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY: authenticated ejecuta %', v_firma;
+    END IF;
+    IF v_quien = 'service_role' AND NOT has_function_privilege('service_role', v_proc, 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY: service_role no ejecuta %', v_firma;
+    END IF;
+    IF v_definer AND NOT (SELECT p.prosecdef FROM pg_catalog.pg_proc p WHERE p.oid = v_proc) THEN
+      RAISE EXCEPTION 'VERIFY: % no es SECURITY DEFINER', v_firma;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
+                    WHERE p.oid = v_proc
+                      AND p.proconfig && ARRAY['search_path=""', 'search_path=public']) THEN
+      RAISE EXCEPTION 'VERIFY: % no tiene search_path fijo', v_firma;
+    END IF;
+  END LOOP;
+
+  -- Los topes: cada clave da su valor.
+  FOR v_clave, v_valor IN
+    SELECT k.clave, k.valor
+      FROM (VALUES
+        ('comunidades_fundadas_vivas', 3), ('comunidades_fundadas_24h', 1),
+        ('separacion_propias_metros', 1000), ('membresias_vivas', 20),
+        ('membresias_altas_24h', 10), ('publicaciones_24h', 10), ('comentarios_24h', 60),
+        ('reacciones_24h', 300), ('descripciones_24h', 10), ('pagina_muro', 30),
+        ('pagina_descubrir', 30), ('radio_descubrir_metros', 5000),
+        ('solicitudes_union_24h', 10), ('moderadores_por_comunidad', 5), ('centros_24h', 2),
+        ('centro_radio_metros', 1000), ('pagina_solicitudes', 30), ('moderadores_24h', 10),
+        ('imagenes_por_publicacion', 4), ('ruta_imagen_caracteres', 512),
+        ('invitaciones_vigentes', 10), ('invitaciones_24h', 20), ('eventos_24h', 5),
+        ('eventos_proximos', 30), ('fijadas', 3), ('aviso_cambio_minutos', 60)
+      ) AS k(clave, valor)
+  LOOP
+    BEGIN
+      v_real := public.comunidades_limite(v_clave);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE EXCEPTION 'VERIFY: comunidades_limite(%) da un error y debe dar %', v_clave, v_valor;
+    END;
+    IF v_real IS DISTINCT FROM v_valor THEN
+      RAISE EXCEPTION 'VERIFY: comunidades_limite(%) da % y debe dar %', v_clave, v_real, v_valor;
+    END IF;
+  END LOOP;
+
+  -- Los cinco triggers. tgtype: 1 por fila, 2 BEFORE, 4 INSERT, 8 DELETE,
+  -- 16 UPDATE.
+  FOR v_trigger IN
+    SELECT t.tabla, t.nombre, t.funcion, t.tipo, t.que
+      FROM (VALUES
+        ('community_members', 'comunidad_veto_membresia',
+         'public.comunidad_veto_bloquea_membresia()', 23, 'BEFORE INSERT OR UPDATE, por fila'),
+        ('community_join_requests', 'comunidad_veto_solicitud',
+         'public.comunidad_veto_bloquea_solicitud()', 23, 'BEFORE INSERT OR UPDATE, por fila'),
+        ('community_event_rsvps', 'evento_cuenta_asistentes',
+         'public.comunidad_evento_cuenta_asistentes()', 13, 'AFTER INSERT OR DELETE, por fila'),
+        ('community_members', 'asistencias_sueltas_al_salir',
+         'public.comunidad_salida_borra_asistencias()', 17, 'AFTER UPDATE, por fila'),
+        ('community_posts', 'evento_sigue_moderacion_del_hilo',
+         'public.evento_sigue_moderacion_del_hilo()', 19, 'BEFORE UPDATE, por fila')
+      ) AS t(tabla, nombre, funcion, tipo, que)
+  LOOP
+    SELECT tg.tgfoid, tg.tgtype, tg.tgenabled INTO v_trg
+      FROM pg_catalog.pg_trigger tg
+     WHERE tg.tgrelid = to_regclass('public.' || v_trigger.tabla)
+       AND tg.tgname = v_trigger.nombre
+       AND NOT tg.tgisinternal;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'VERIFY: falta el trigger % en public.%', v_trigger.nombre, v_trigger.tabla;
+    END IF;
+    IF v_trg.tgenabled NOT IN ('O', 'A') THEN
+      RAISE EXCEPTION 'VERIFY: el trigger % esta apagado', v_trigger.nombre;
+    END IF;
+    IF v_trg.tgfoid IS DISTINCT FROM to_regprocedure(v_trigger.funcion) THEN
+      RAISE EXCEPTION 'VERIFY: el trigger % no llama a %', v_trigger.nombre, v_trigger.funcion;
+    END IF;
+    IF v_trg.tgtype <> v_trigger.tipo THEN
+      RAISE EXCEPTION 'VERIFY: el trigger % no es %: tgtype %, se esperaba %',
+        v_trigger.nombre, v_trigger.que, v_trg.tgtype, v_trigger.tipo;
+    END IF;
+  END LOOP;
+
+  -- En community_members, soltar las asistencias antes de contar miembros: el
+  -- trigger que cuenta (comunidad_cuenta_miembros) tiene que ir despues de
+  -- asistencias_sueltas_al_salir por nombre (seccion 1.13).
+  v_proc := to_regprocedure('public.comunidad_cuenta_miembros()');
+  IF v_proc IS NULL OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger tg
+                                    WHERE tg.tgrelid = 'public.community_members'::regclass
+                                      AND tg.tgfoid = v_proc
+                                      AND NOT tg.tgisinternal) THEN
+    RAISE EXCEPTION 'VERIFY: falta en public.community_members el trigger que cuenta miembros (comunidad_cuenta_miembros)';
+  END IF;
+  SELECT string_agg(tg.tgname::text, ', ' ORDER BY tg.tgname::text) INTO v_mal
+    FROM pg_catalog.pg_trigger tg
+   WHERE tg.tgrelid = 'public.community_members'::regclass
+     AND tg.tgfoid = v_proc
+     AND NOT tg.tgisinternal
+     AND (tg.tgname::text COLLATE "C") <= 'asistencias_sueltas_al_salir';
+  IF v_mal IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY: en public.community_members el trigger % corre antes que asistencias_sueltas_al_salir: contaria miembros antes de soltar las asistencias',
+      v_mal;
+  END IF;
+
+  -- Las dos que bloquean la fila que van a escribir.
+  FOREACH v_firma IN ARRAY ARRAY['public.canjear_invitacion_comunidad(text)',
+                                 'public.alternar_asistencia_evento(uuid, boolean)'] LOOP
+    v_def := regexp_replace(pg_get_functiondef(to_regprocedure(v_firma)), '--[^\n]*', '', 'g');
+    IF v_def !~* 'for\s+update' THEN
+      RAISE EXCEPTION 'VERIFY: % no bloquea con FOR UPDATE', v_firma;
+    END IF;
+  END LOOP;
+
+  -- delete_user_data: la llave de membresia y los enlaces antes del traspaso
+  -- de mando (seccion 7).
+  v_def := regexp_replace(pg_get_functiondef('public.delete_user_data(uuid)'::regprocedure),
+                          '--[^\n]*', '', 'g');
+  IF position('comunidad_traspasa_mando(' in v_def) = 0 THEN
+    RAISE EXCEPTION 'VERIFY: delete_user_data ya no hace el traspaso de mando';
+  END IF;
+  IF position('comunidad:membresia:' in v_def) = 0
+     OR position('comunidad:membresia:' in v_def) > position('comunidad_traspasa_mando(' in v_def) THEN
+    RAISE EXCEPTION 'VERIFY: delete_user_data no toma la llave de membresia antes del traspaso de mando';
+  END IF;
+  IF position('SET creada_por = NULL' in v_def) = 0
+     OR position('SET creada_por = NULL' in v_def) > position('comunidad_traspasa_mando(' in v_def) THEN
+    RAISE EXCEPTION 'VERIFY: delete_user_data no anonimiza los enlaces antes del traspaso de mando';
+  END IF;
+END
+$verify$;
+
+NOTIFY pgrst, 'reload schema';

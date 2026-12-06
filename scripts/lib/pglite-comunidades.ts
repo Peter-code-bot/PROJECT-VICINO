@@ -24,8 +24,9 @@
  *   se carga comunidad_normaliza ni los CHECK de rejilla, y nuevaComunidad
  *   escribe nombre_norm y celda a mano.
  * - Sin las tablas de reportes: no se carga publicacion_cierra_sus_reportes.
- * - delete_user_data se carga, pero toca tablas del marketplace que este
- *   arnes no crea: llamarla falla mientras no existan.
+ * - delete_user_data se carga con las tablas del marketplace que toca, pero
+ *   reducidas a las columnas que lee y escribe, sin FK ni RLS: estan para que
+ *   el borrado de cuenta corra, no para probar el marketplace.
  * - profiles y user_roles no tienen grants para anon ni authenticated: las
  *   funciones de comunidades las leen como SECURITY DEFINER.
  * - Solo los indices unicos (cambian el comportamiento); ninguno de
@@ -491,6 +492,34 @@ alter table public.community_join_requests enable row level security;
 revoke all on public.community_join_requests from public, anon, authenticated;
 grant select (id, community_id, user_id, status, mensaje, created_at, resolved_at)
   on public.community_join_requests to authenticated;
+
+-- Marketplace: solo las columnas que toca delete_user_data (20260912230000,
+-- 7.19), con su tipo real y sin restricciones. account_deletion_log va
+-- entera: el INSERT del borrado usa sus valores por omision.
+create table public.products_services (id uuid primary key default gen_random_uuid(), creador_id uuid);
+create table public.chats (id uuid primary key default gen_random_uuid(), comprador_id uuid, vendedor_id uuid);
+create table public.messages (id uuid primary key default gen_random_uuid(), autor_id uuid);
+create table public.favorites (id uuid primary key default gen_random_uuid(), usuario_id uuid);
+create table public.reviews (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid, reviewer_id uuid, reviewed_id uuid, anonymized_at timestamptz
+);
+create table public.sale_confirmations (id uuid primary key default gen_random_uuid(), buyer_id uuid, seller_id uuid);
+create table public.coupons (id uuid primary key default gen_random_uuid(), vendedor_id uuid);
+create table public.disputes (id uuid primary key default gen_random_uuid(), reporter_id uuid, reported_id uuid);
+create table public.seller_verification (id uuid primary key default gen_random_uuid(), user_id uuid);
+create table public.trust_level_verification (id uuid primary key default gen_random_uuid(), user_id uuid);
+create table public.bookings (id uuid primary key default gen_random_uuid(), comprador_id uuid, vendedor_id uuid);
+create table public.service_availability (id uuid primary key default gen_random_uuid(), servicio_id uuid);
+create table public.product_variants (id uuid primary key default gen_random_uuid(), producto_id uuid);
+create table public.media_assets (id uuid primary key default gen_random_uuid(), owner_type text, owner_id uuid);
+create table public.account_deletion_log (
+  id              uuid primary key default gen_random_uuid(),
+  deleted_user_id uuid not null,
+  deleted_at      timestamptz not null default now(),
+  summary         jsonb,
+  expires_at      timestamptz not null default (now() + interval '90 days')
+);
 
 -- Privilegios por omision de Supabase: service_role recibe todo lo de public.
 grant all on all tables in schema public to service_role;

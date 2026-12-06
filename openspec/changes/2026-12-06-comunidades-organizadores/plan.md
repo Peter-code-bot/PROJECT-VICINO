@@ -533,8 +533,10 @@ test("salir suelta las asistencias antes de contar miembros", ...);
   vista):
   - `crear_invitacion_comunidad(p_community_id uuid, p_dias integer default 30,
     p_max_usos integer default null, p_entra_directo boolean default true) returns jsonb`
-    -> `{invite_id, token, expira_at}`. Sesion; cuenta no suspendida; mando; comunidad
-    viva. Llave `comunidad:invitar:<community_id>`. Vigentes = sin revocar, sin caducar y
+    -> `{invite_id, token, expira_at}`. Sesion; luego dos llaves, en este orden:
+    `comunidad:membresia:<quien crea>` (la que toma sacar a esa persona) y
+    `comunidad:invitar:<community_id>`. Con las dos tomadas: cuenta no suspendida; mando;
+    comunidad viva. Vigentes = sin revocar, sin caducar y
     sin agotar. El token: dos `gen_random_uuid()` sin guiones. En una comunidad PUBLICA
     guarda `entra_directo = false` diga lo que diga `p_entra_directo`: mientras sea publica
     no cambia nada (canjear entra directo igual), y si despues pasa a privada, cada enlace
