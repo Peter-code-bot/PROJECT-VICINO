@@ -1,12 +1,14 @@
 "use client";
 
 /**
- * Los puertos REALES de lib/cuentas: los de cambio.ts, el candado por cuenta
- * y el llavero. Son el cliente de Supabase de la app, la boveda, la marca de
- * cambio en curso, navigator.locks y Sentry.
+ * Los puertos REALES de lib/cuentas: los de cambio.ts, el candado por cuenta,
+ * la revocacion de una cuenta guardada y el llavero. Son el cliente de
+ * Supabase de la app, la boveda, la marca de cambio en curso, navigator.locks
+ * y Sentry.
  *
- * Separado de cambio.ts y llavero.ts para que esos modulos se puedan probar
- * con node:test sin navegador ni red. Aqui no hay logica, solo cables.
+ * Separado de cambio.ts, revocar-guardada.ts y llavero.ts para que esos
+ * modulos se puedan probar con node:test sin navegador ni red. Aqui no hay
+ * logica, solo cables.
  *
  * Las llamadas de auth del cliente principal van con tope (lib/auth/con-tope):
  * fetchConLimite no acota /auth/v1/* y un socket parado en un movil tarda
@@ -18,11 +20,12 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/client";
 import { conTope } from "@/lib/auth/con-tope";
 import { crearCandado, type Candado } from "./candado";
-import { actualizarTokens, buscarCuenta, guardarCuenta, quitarCuenta } from "./boveda";
+import { actualizarTokens, buscarCuenta, guardarCuenta, quitarCuenta, type Cuenta } from "./boveda";
 import { desmarcarCambioEnCurso, hayCambioEnCursoEnAlgunaPestana, marcarCambioEnCurso } from "./cambio-en-curso";
 import type { PuertoCambio } from "./cambio";
 import { crearLlavero, type Llavero } from "./llavero";
-import { probarSesion, refrescarSesion } from "./sesion-aislada";
+import { revocarConCandado } from "./revocar-guardada";
+import { probarSesion, refrescarSesion, revocarSesion, type ResultadoRevocar } from "./sesion-aislada";
 
 export function reportarCuentas(paso: string, error: unknown, nivel: "warning" | "error" = "error"): void {
   // Solo el paso y la clase del error: por aqui no pasa ningun token.
@@ -53,6 +56,21 @@ export const conCandadoDeCuenta: Candado = crearCandado({
     reportarCuentas("candado_sin_locks", new Error("navigator.locks no disponible"), "warning");
   },
 });
+
+/**
+ * Revoca la sesion guardada de `cuenta` (Quitar y Salir de todas) con su
+ * candado y su entrada releida dentro, y guarda los tokens rotados
+ * (revocar-guardada.ts).
+ */
+export function revocarCuentaGuardada(cuenta: Cuenta): Promise<ResultadoRevocar> {
+  return revocarConCandado(cuenta, {
+    candado: conCandadoDeCuenta,
+    buscar: buscarCuenta,
+    revocar: (tokens, alRotar) => revocarSesion(tokens, alRotar),
+    actualizarTokens,
+    guardar: guardarCuenta,
+  });
+}
 
 let llavero: Llavero | null = null;
 
