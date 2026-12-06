@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { REDACTADO } from "./saneo-coordenadas";
 import { sanearBreadcrumb, sanearEvento, sanearParametros, sanearUrl } from "./saneo-ubicacion";
 
 // Centro de Puebla, la zona por defecto de la app (change-location-sheet.tsx):
@@ -506,4 +507,123 @@ test("sanearBreadcrumb y sanearEvento redactan el data de migas y spans bajo cla
   assert.ok(!JSON.stringify(limpio).includes("firma"), "el snapshot de Apple sale sin query");
   assert.equal(limpio.spans[0]?.data["lcp.size"], 1200);
   assert.equal(limpio.contexts.trace.data["sentry.op"], "pageload");
+});
+
+// Valores de una fila que Postgres pone en el details de un error (sinteticos).
+const TOKEN_FILA = "TOKEN-SINTETICO";
+const PERSONA_FILA = "PERSONA SINTETICA";
+const ID_FILA = "00000000-0000-4000-8000-000000000000";
+const LLAVE_REPETIDA = `Key (fcm_token)=(${TOKEN_FILA}) already exists.`;
+const FILA_QUE_FALLA = `Failing row contains (${ID_FILA}, ${PERSONA_FILA}, null, ${LAT}, ${LNG}).`;
+
+function sinValoresDeFila(valor: unknown): void {
+  const texto = JSON.stringify(valor);
+  for (const huella of [TOKEN_FILA, PERSONA_FILA]) {
+    assert.ok(!texto.includes(huella), `quedo ${huella} en ${texto}`);
+  }
+}
+
+test("sanearEvento tacha los valores de fila del details y el hint de contexts.supabase y conserva columna y frase", () => {
+  // Lo que mandan a mano las Server Actions (tarjetas, configuracion/notificaciones...).
+  const evento = congelar({
+    exception: {
+      values: [{ type: "Error", value: 'duplicate key value violates unique constraint "profiles_fcm_token_key"' }],
+    },
+    contexts: {
+      supabase: { code: "23505", details: LLAVE_REPETIDA, hint: FILA_QUE_FALLA },
+      trace: { trace_id: "a".repeat(32), span_id: "b".repeat(16) },
+    },
+  });
+  const limpio = sanearEvento(evento);
+
+  sinValoresDeFila(limpio);
+  sinCoordenadas(limpio);
+  assert.deepEqual(limpio.contexts.supabase, {
+    code: "23505",
+    details: `Key (fcm_token)=(${REDACTADO}) already exists.`,
+    hint: `Failing row contains (${REDACTADO}).`,
+  });
+  // El constraint va en el mensaje, que no se toca.
+  assert.equal(limpio.exception, evento.exception);
+  assert.equal(limpio.contexts.trace, evento.contexts.trace);
+});
+
+test("sanearEvento redacta coordenadas y valores de fila en extra, tambien en el __serialized__ del error de supabase-js", () => {
+  const evento = congelar({
+    extra: {
+      chatId: ID_FILA,
+      code: "23505",
+      details: LLAVE_REPETIDA,
+      hint: null,
+      lat: Number(LAT),
+      zona: { lat: Number(LAT), lng: Number(LNG) },
+      // supabase-js devuelve el error como objeto plano y el SDK, al capturarlo, lo copia aqui entero.
+      __serialized__: {
+        code: "23502",
+        details: FILA_QUE_FALLA,
+        hint: null,
+        message: 'null value in column "nombre" of relation "profiles" violates not-null constraint',
+      },
+    },
+  });
+  const limpio = sanearEvento(evento);
+
+  sinValoresDeFila(limpio);
+  sinCoordenadas(limpio);
+  assert.deepEqual(limpio.extra, {
+    chatId: ID_FILA,
+    code: "23505",
+    details: `Key (fcm_token)=(${REDACTADO}) already exists.`,
+    hint: null,
+    lat: REDACTADO,
+    zona: REDACTADO,
+    __serialized__: {
+      code: "23502",
+      details: `Failing row contains (${REDACTADO}).`,
+      hint: null,
+      message: 'null value in column "nombre" of relation "profiles" violates not-null constraint',
+    },
+  });
+});
+
+test("sanearEvento tacha la coordenada aunque el corte de la fila caiga antes de su marcador", () => {
+  // Una coordenada se reconoce por el texto entero ("coordinates":, SRID=). Si el corte
+  // de la fila se llevara antes ese marcador, la coordenada de antes del corte saldria.
+  const geojson = `{"type":"Feature","bbox":[${LNG},${LAT}],"properties":{"formula":"f(x)=(y)"},"geometry":{"type":"Point","coordinates":[${LNG},${LAT}]}}`;
+  const evento = congelar({
+    contexts: {
+      supabase: { code: "23514", details: `${LAT},${LNG} Failing row contains (SRID=4326;POINT(${LNG} ${LAT})).`, hint: null },
+    },
+    extra: { respuesta: geojson },
+  });
+  const limpio = sanearEvento(evento);
+
+  sinCoordenadas(limpio);
+  assert.equal(limpio.contexts.supabase.details, REDACTADO);
+  assert.equal(limpio.extra.respuesta, REDACTADO);
+});
+
+test("sanearEvento deja igual el details sin valores de fila y los hint que la app usa como codigo", () => {
+  const evento = congelar({
+    // Con RLS activo, Postgres omite la llave entera.
+    contexts: { supabase: { code: "23503", details: 'Key is not present in table "profiles".', hint: null } },
+    extra: { code: "PT409", hint: "intent_already_accepted", details: "The result contains 0 rows", intentos: 2 },
+  });
+  assert.equal(sanearEvento(evento), evento);
+});
+
+test("si el saneo revienta, el respaldo tampoco deja extra", () => {
+  const evento = {
+    event_id: "4".repeat(32),
+    request: {
+      get url(): string {
+        throw new Error("sintetico");
+      },
+    },
+    extra: { details: LLAVE_REPETIDA, lat: Number(LAT) },
+  };
+  const resultado = sanearEvento(evento);
+
+  assert.equal(resultado.event_id, evento.event_id);
+  assert.equal(resultado.extra, undefined);
 });

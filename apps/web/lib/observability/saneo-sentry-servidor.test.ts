@@ -431,6 +431,60 @@ test("el servidor manda Storage sin el token y los filtros de PostgREST sin coor
   sinHuellas(sobres);
 });
 
+/**
+ * Una Server Action que reporta el error de supabase-js como lo hacen chat,
+ * reviews o tarjetas: el error tal cual (un objeto plano, que el SDK copia
+ * entero a extra.__serialized__) y su details en contexts.supabase y en extra.
+ * Sin RLS (la llave de servicio) Postgres pone en ese details el valor de la fila.
+ */
+test("el servidor manda los errores de Postgres sin los valores de la fila en contexts.supabase ni en extra", async () => {
+  const sobres = interceptarEnvios();
+  const tokenDeFila = "TOKEN-DE-FILA-SINTETICO";
+  const fetchFalso: typeof fetch = async () =>
+    new Response(
+      JSON.stringify({
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "profiles_fcm_token_key"',
+        details: `Key (fcm_token)=(${tokenDeFila}) already exists.`,
+        hint: null,
+      }),
+      { status: 409, headers: { "Content-Type": "application/json" } },
+    );
+  const supabase = createClient(SUPABASE_SINTETICO, "llave-anonima-sintetica", {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: fetchFalso },
+  });
+
+  await Sentry.withIsolationScope(async () => {
+    const { error } = await supabase.from("profiles").update({ notificaciones_push: true }).eq("id", ID_FILA);
+    assert.equal(error?.code, "23505");
+    Sentry.captureException(error, {
+      tags: { action: "guardarTokenSintetico" },
+      contexts: { supabase: { code: error?.code, details: error?.details, hint: error?.hint } },
+      extra: { code: error?.code, details: error?.details, hint: error?.hint },
+    });
+  });
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  // El que captura la integracion de Supabase y el que reporta la accion.
+  assert.equal(errores.length, 2);
+  const reportado = errores.find(
+    (evento) => (evento.tags as Record<string, unknown> | undefined)?.action === "guardarTokenSintetico",
+  );
+  assert.ok(reportado, "falta el error que reporta la accion");
+  const tachado = `Key (fcm_token)=(${REDACTADO}) already exists.`;
+  assert.equal((reportado.contexts as { supabase?: { details?: unknown } }).supabase?.details, tachado);
+  const extra = reportado.extra as { details?: unknown; __serialized__?: { code?: unknown; details?: unknown } };
+  assert.equal(extra.details, tachado);
+  assert.equal(extra.__serialized__?.details, tachado);
+  assert.equal(extra.__serialized__?.code, "23505");
+
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  assert.ok(!todo.includes(tokenDeFila), `quedo ${tokenDeFila} en lo que se mandaria a Sentry`);
+  sinHuellas(sobres);
+});
+
 /** La pagina del panel con su busqueda (/admin/users?q=...), en el servidor real. */
 test("el servidor manda las paginas del panel de admin sin su busqueda", async () => {
   const sobres = interceptarEnvios();
