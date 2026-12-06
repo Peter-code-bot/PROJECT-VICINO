@@ -73,12 +73,30 @@ function interceptarEnvios(): Sobre[] {
   return sobres;
 }
 
+/** Una fecha ISO entera, como sent_at, boot_time o app_start_time. */
+const FECHA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+/** Un instante en segundos (timestamp, start_timestamp) pasa de mil millones desde 2001. */
+const INSTANTE_MINIMO = 1e9;
+
 /**
- * Fuera stacktrace: ContextLines adjunta lineas de ESTE archivo, y su codigo
- * fuente contiene los datos sinteticos; no son datos de ningun evento.
+ * Lo que se mandaria a Sentry, como texto, sin lo que no es dato de un evento:
+ * - stacktrace: ContextLines adjunta lineas de ESTE archivo, y su codigo fuente
+ *   contiene los datos sinteticos;
+ * - las marcas de tiempo del SDK: 1796500019.045 contiene "19.04" por azar.
+ * Solo se quita un valor que, entero, es una marca de tiempo. Una coordenada no
+ * pasa de 180 ni es una fecha ISO, asi que sigue contando.
  */
+function textoEnviado(sobres: Sobre[]): string {
+  return JSON.stringify(sobres, (clave, valor: unknown) => {
+    if (clave === "stacktrace") return undefined;
+    if (typeof valor === "number" && valor >= INSTANTE_MINIMO) return undefined;
+    if (typeof valor === "string" && FECHA_ISO.test(valor)) return undefined;
+    return valor;
+  });
+}
+
 function sinHuellas(sobres: Sobre[]): void {
-  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  const todo = textoEnviado(sobres);
   for (const huella of HUELLAS) {
     assert.ok(!todo.includes(huella), `quedo ${huella} en lo que se mandaria a Sentry`);
   }
@@ -107,6 +125,41 @@ before(async () => {
 
 after(async () => {
   await Sentry.close(2_000);
+});
+
+/**
+ * Una marca de tiempo del sobre puede traer "19.04" o "98.20" por azar
+ * (1796500019.045 lo contiene) sin ser una coordenada. Una coordenada si salta.
+ */
+test("sinHuellas no confunde una marca de tiempo del sobre con una coordenada", () => {
+  const conMarcas: Sobre = [
+    { sent_at: "2026-12-06T09:12:19.045Z" },
+    [
+      [
+        { type: "transaction" },
+        {
+          timestamp: 1796500019.045,
+          start_timestamp: 1796500098.2051,
+          contexts: {
+            app: { app_start_time: "2026-12-06T09:00:19.041Z" },
+            device: { boot_time: "2026-12-06T08:00:19.04+00:00" },
+          },
+          spans: [{ start_timestamp: 1796500019.0412, timestamp: 1796500098.2063 }],
+          breadcrumbs: [{ timestamp: 1796500098.205, category: "console", message: "sintetico" }],
+        },
+      ],
+    ],
+  ];
+  assert.doesNotThrow(() => sinHuellas([conMarcas]));
+
+  // Marcas de tiempo sin huellas: si salta, es por la coordenada.
+  for (const extra of [{ lat: 19.0414 }, { lng: -98.2063 }, { zona: COOKIE_ZONA }, { visto: `2026-12-06T09:12:00Z ${LAT}` }]) {
+    const conCoordenada: Sobre = [
+      { sent_at: "2026-12-06T09:12:00.000Z" },
+      [[{ type: "event" }, { timestamp: 1796500000.5, extra }]],
+    ];
+    assert.throws(() => sinHuellas([conCoordenada]), /quedo (19\.04|98\.20)/, JSON.stringify(extra));
+  }
 });
 
 test("el servidor manda errores y transacciones sin coordenadas, sin la firma de MapKit y sin el cuerpo de la verificacion", async () => {
@@ -480,8 +533,7 @@ test("el servidor manda los errores de Postgres sin los valores de la fila en co
   assert.equal(extra.__serialized__?.details, tachado);
   assert.equal(extra.__serialized__?.code, "23505");
 
-  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
-  assert.ok(!todo.includes(tokenDeFila), `quedo ${tokenDeFila} en lo que se mandaria a Sentry`);
+  assert.ok(!textoEnviado(sobres).includes(tokenDeFila), `quedo ${tokenDeFila} en lo que se mandaria a Sentry`);
   sinHuellas(sobres);
 });
 

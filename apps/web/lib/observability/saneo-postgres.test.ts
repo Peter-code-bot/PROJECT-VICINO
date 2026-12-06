@@ -75,6 +75,10 @@ test("redactarValoresDeFila no se deja enganar por un valor que imita el final d
     // fabrico los otros dos.
     `Key (a, token_interno, c)=(zz) is not present in table ", ${TOKEN}, ". failing row contains ) already exists.`,
     `Key (nombre)=(zz) is not present in table "${TOKEN}". failing row contains ) already exists.`,
+    // Un valor que imita la cola de una llave foranea a mitad del texto. La cola
+    // real es la que llega al final (el ancla \s*$ de COLAS); sin el ancla se
+    // tomaria la primera, la imitada, y saldria la columna de en medio.
+    `Key (a, token_interno, c)=(zz) is not present in table ", ${TOKEN}, ". x) is not present in table "profiles".`,
   ]) {
     const limpio = redactarValoresDeFila(texto);
     assert.ok(!limpio.includes(TOKEN) && !limpio.includes(PERSONA), `quedo un valor en ${limpio}`);
