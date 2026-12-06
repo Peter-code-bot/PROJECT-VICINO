@@ -22,8 +22,12 @@
 --      previa.
 --   3. Eventos: crear, ver, asistir, editar y cancelar, y los avisos
 --      "nuevo", "cambio" y "cancelado".
---   Despues: fijadas, organizador y miembros, y al final la verificacion
---   (DO $verify$).
+--   4. Fijadas: fijar y quitar publicaciones del muro, y leerlas.
+--   5. Organizador: verificar al organizador y leer su identidad, y la
+--      busqueda del panel de admin.
+--   6. Miembros: sacar y vetar, quitar el veto, la lista de vetados y los
+--      numeros del mando.
+--   Despues: la verificacion (DO $verify$).
 --
 -- ---------------------------------------------------------------------------
 -- LA IDEA DE SEGURIDAD
@@ -78,6 +82,11 @@
 --   fuera de este orden. Con una sola escritura solo corre la FK que cambia:
 --   la del hilo cuando editar abre uno nuevo, contra la publicacion que la
 --   misma transaccion acaba de crear.
+--   Sacar y quitar el veto (seccion 6) toman comunidad:membresia:<persona>
+--   (la de quien sale, no la de quien actua) y despues
+--   comunidad:mando:<comunidad>, como salir por alternar. Sacar escribe
+--   despues la fila del miembro (sus triggers: filas de evento y al final
+--   communities), luego sus solicitudes y al final el veto.
 -- Por que el evento va antes que communities: borrar una publicacion ya bloquea
 -- el evento primero (la FK de su hilo corre antes que publicacion_cuenta), y
 -- ocultarla o restaurarla tambien: la publicacion, luego el evento por el
@@ -87,7 +96,8 @@
 -- Residuos conocidos, no se arreglan aqui. Son raros y no pierden datos, pero
 -- NADA los reintenta solo: en cada uno Postgres aborta una de las dos
 -- transacciones con 40P01 y quien la lanzo tiene que repetir la accion.
--- - Salida contra borrado de cuenta: delete_user_data no toma la llave de
+-- - Salida (por alternar o por una expulsion, seccion 6) contra borrado de
+--   cuenta de quien sale: delete_user_data no toma la llave de
 --   membresia (la de mando, solo dentro de comunidad_traspasa_mando) y borra
 --   publicaciones antes que membresias, asi que rara vez se cruza con una
 --   salida simultanea. Si se cruzan, Postgres aborta una con 40P01 y hay que
@@ -123,6 +133,13 @@
 --   llave de membresia y espera la fila de la solicitud pendiente; resolver
 --   tiene esa fila y espera la llave. Postgres aborta una con 40P01 y hay que
 --   repetirla.
+-- - Sacar contra resolver_solicitud_union (seccion 6, el mismo ciclo que A):
+--   si la persona tiene una pendiente suelta (un miembro activo no deberia
+--   tenerla) y alguien del mando la acepta mientras otro la saca, resolver
+--   tiene la fila de la solicitud y espera la llave de membresia, y sacar
+--   tiene la llave y espera esa fila para cancelarla. Sin pendiente, sacar no
+--   toca ninguna solicitud y no hay ciclo. Postgres aborta una con 40P01 y hay
+--   que repetirla.
 -- - Canjear contra editar_visibilidad_comunidad(c, false) (seccion 2, B), con
 --   una solicitud pendiente en una privada: canjear tiene la solicitud y espera
 --   communities; abrir la comunidad tiene communities y espera las pendientes.
@@ -2710,3 +2727,352 @@ comment on function public.buscar_comunidades_admin(text, integer) is
 
 revoke all on function public.buscar_comunidades_admin(text, integer) from public, anon, authenticated;
 grant execute on function public.buscar_comunidades_admin(text, integer) to authenticated;
+
+-- ===========================================================================
+-- 6. MIEMBROS (D6 y D7): sacar y vetar miembros, quitar el veto, la lista de
+-- vetados y los numeros del mando.
+--
+-- El veto lo garantiza la base (1.10 y 1.11), no estas RPC: aqui solo se
+-- escribe la fila de community_bans, en la misma transaccion que la salida,
+-- asi que nunca queda un vetado activo.
+--
+-- Orden de llaves y filas (cabecera): sacar y quitar el veto toman primero
+-- comunidad:membresia:<persona> (la de quien sale o vuelve, no la de quien
+-- actua: la misma que toman las puertas y asistir) y despues
+-- comunidad:mando:<comunidad>, como salir por alternar_membresia_comunidad, y
+-- revisan el mando y los roles ya con las dos tomadas. Sacar escribe despues
+-- la fila del miembro, cuyos triggers bloquean filas de evento
+-- (asistencias_sueltas_al_salir) y al final communities
+-- (comunidad_cuenta_miembros); luego sus solicitudes y al final el veto. Sin
+-- la llave de membresia de la persona, un "Asistire" que entrara justo
+-- despues del DELETE de ese trigger sobreviviria a la salida y
+-- asistentes_count quedaria inflado. Residuos (cabecera): la salida contra el
+-- borrado de cuenta de quien sale, y sacar contra resolver_solicitud_union.
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 6.1 expulsar_miembro_comunidad: el mando saca a alguien y recibe
+-- {expulsado: true, vetado}. El dueno saca a cualquiera menos a si mismo; un
+-- moderador solo a member (D6). Nadie saca al dueno: solo se va el, con
+-- alternar_membresia_comunidad, que traspasa el mando.
+--
+-- Orden: sesion; datos (p_vetar tampoco admite NULL); cuenta no suspendida; no
+-- a si mismo (22023); las dos llaves; la comunidad existe (P0002); quien llama
+-- tiene el mando (42501); la persona es miembro activo (P0002); su rol: al
+-- dueno no lo saca nadie y a un moderador solo el dueno (42501). Funciona con
+-- la comunidad en cualquier estado, como quitar_moderador_comunidad.
+--
+-- La salida es la de siempre (left_at y role = 'member'), asi que sus
+-- triggers sueltan sus asistencias a eventos que no han terminado y bajan
+-- miembros_count. Sus pendientes en esta comunidad (un miembro activo no
+-- deberia tener, pero puede quedar una suelta) se cancelan, resueltas por
+-- quien saca. En una privada se registra ademas una rechazada ya resuelta,
+-- que quita el pase (solicitud_aceptada_vigente mira la ultima resuelta):
+-- para volver tendra que pedirlo y que lo acepten, o entrar con un enlace que
+-- entre directo. Con p_vetar (por omision si) se agrega el veto, y vetado
+-- dice si la persona queda vetada. No se le avisa a nadie.
+-- ---------------------------------------------------------------------------
+create or replace function public.expulsar_miembro_comunidad(
+  p_community_id uuid,
+  p_user_id      uuid,
+  p_vetar        boolean default true
+)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to ''
+as $function$
+DECLARE
+  v_viewer  UUID;
+  v_privada BOOLEAN;
+  v_rol     TEXT;
+  v_vetado  BOOLEAN;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF p_community_id IS NULL OR p_user_id IS NULL OR p_vetar IS NULL THEN
+    RAISE EXCEPTION 'Faltan datos.' USING ERRCODE = '22023';
+  END IF;
+  IF (SELECT vicino_guard.cuenta_suspendida()) THEN
+    RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
+  END IF;
+  IF p_user_id = v_viewer THEN
+    RAISE EXCEPTION 'No puedes sacar tu propia cuenta.' USING ERRCODE = '22023';
+  END IF;
+
+  -- Primero la llave de quien sale y despues la de la comunidad; todo lo que
+  -- sigue se lee y se escribe con las dos tomadas.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:membresia:' || p_user_id::text, 0));
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:mando:' || p_community_id::text, 0));
+
+  SELECT c.es_privada INTO v_privada
+    FROM public.communities c
+   WHERE c.id = p_community_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esa comunidad no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+  IF public.es_moderador_de_comunidad(p_community_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT m.role INTO v_rol
+    FROM public.community_members m
+   WHERE m.community_id = p_community_id
+     AND m.user_id      = p_user_id
+     AND m.left_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esa persona no es miembro de la comunidad.' USING ERRCODE = 'P0002';
+  END IF;
+  -- Al dueno no lo saca nadie; a un moderador, solo el dueno.
+  IF v_rol = 'owner'
+     OR (v_rol = 'moderator'
+         AND NOT EXISTS (SELECT 1
+                           FROM public.community_members m
+                          WHERE m.community_id = p_community_id
+                            AND m.user_id      = v_viewer
+                            AND m.left_at IS NULL
+                            AND m.role = 'owner')) THEN
+    RAISE EXCEPTION 'Un moderador solo puede sacar a miembros.' USING ERRCODE = '42501';
+  END IF;
+
+  -- La salida. Si la fila ya no esta (un borrado de cuenta que no toma la
+  -- llave de membresia), no hay a quien sacar.
+  UPDATE public.community_members m
+     SET left_at = now(), role = 'member'
+   WHERE m.community_id = p_community_id
+     AND m.user_id      = p_user_id
+     AND m.left_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esa persona no es miembro de la comunidad.' USING ERRCODE = 'P0002';
+  END IF;
+
+  UPDATE public.community_join_requests r
+     SET status = 'cancelada', resolved_at = now(), resolved_by = v_viewer
+   WHERE r.community_id = p_community_id
+     AND r.user_id      = p_user_id
+     AND r.status       = 'pendiente';
+
+  -- El pase de una privada: la ultima resuelta pasa a ser esta rechazada.
+  IF v_privada THEN
+    INSERT INTO public.community_join_requests
+           (community_id, user_id, status, resolved_at, resolved_by)
+    VALUES (p_community_id, p_user_id, 'rechazada', now(), v_viewer);
+  END IF;
+
+  IF p_vetar THEN
+    INSERT INTO public.community_bans (community_id, user_id, vetado_por)
+    VALUES (p_community_id, p_user_id, v_viewer)
+    ON CONFLICT (community_id, user_id) DO NOTHING;
+  END IF;
+  v_vetado := EXISTS (SELECT 1
+                        FROM public.community_bans b
+                       WHERE b.community_id = p_community_id
+                         AND b.user_id      = p_user_id);
+
+  RETURN jsonb_build_object('expulsado', TRUE, 'vetado', v_vetado);
+END;
+$function$;
+
+comment on function public.expulsar_miembro_comunidad(uuid, uuid, boolean) is
+  'El mando saca a alguien de su comunidad (D6) y recibe {expulsado: true, vetado}. El dueno saca a cualquiera menos a si mismo; un moderador solo a member; al dueno no lo saca nadie. Orden: sesion, datos (22023), cuenta no suspendida, no a si mismo (22023), llaves comunidad:membresia:<persona> y despues comunidad:mando:<comunidad>, comunidad inexistente (P0002), sin mando (42501), la persona no es miembro activo (P0002), su rol (42501). Pone left_at y role = member (los triggers sueltan sus asistencias a eventos que no han terminado y bajan miembros_count), cancela sus pendientes en esa comunidad resueltas por quien saca, en una privada registra una rechazada ya resuelta que quita el pase, y con p_vetar (por omision true) agrega el veto en la misma transaccion. vetado dice si la persona queda vetada. Funciona con la comunidad en cualquier estado. No avisa a nadie.';
+
+revoke all on function public.expulsar_miembro_comunidad(uuid, uuid, boolean) from public, anon, authenticated;
+grant execute on function public.expulsar_miembro_comunidad(uuid, uuid, boolean) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 6.2 quitar_veto_comunidad: el mando quita el veto de una persona y recibe
+-- {veto_quitado}: false si no habia, sin fallar. Las mismas llaves y en el
+-- mismo orden que sacar, asi que un veto y su retiro se forman entre si y
+-- detras de las puertas de esa persona. Despues entra con las reglas de
+-- siempre: en una publica, con un toque; en una privada, pidiendolo (la
+-- rechazada de la expulsion sigue quitando el pase) o con un enlace que entre
+-- directo.
+-- ---------------------------------------------------------------------------
+create or replace function public.quitar_veto_comunidad(p_community_id uuid, p_user_id uuid)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to ''
+as $function$
+DECLARE
+  v_viewer  UUID;
+  v_quitado BOOLEAN;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF p_community_id IS NULL OR p_user_id IS NULL THEN
+    RAISE EXCEPTION 'Faltan datos.' USING ERRCODE = '22023';
+  END IF;
+  IF (SELECT vicino_guard.cuenta_suspendida()) THEN
+    RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:membresia:' || p_user_id::text, 0));
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:mando:' || p_community_id::text, 0));
+
+  IF NOT EXISTS (SELECT 1 FROM public.communities c WHERE c.id = p_community_id) THEN
+    RAISE EXCEPTION 'Esa comunidad no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+  IF public.es_moderador_de_comunidad(p_community_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  DELETE FROM public.community_bans b
+   WHERE b.community_id = p_community_id
+     AND b.user_id      = p_user_id;
+  v_quitado := FOUND;
+
+  RETURN jsonb_build_object('veto_quitado', v_quitado);
+END;
+$function$;
+
+comment on function public.quitar_veto_comunidad(uuid, uuid) is
+  'El mando (owner o moderador, cuenta no suspendida) quita el veto de una persona y recibe {veto_quitado}; false si no habia, sin fallar. Toma comunidad:membresia:<persona> y despues comunidad:mando:<comunidad>, como sacar. Comunidad inexistente: P0002; sin mando: 42501. Despues la persona entra con las reglas de siempre (en una privada, la rechazada de la expulsion sigue quitando el pase).';
+
+revoke all on function public.quitar_veto_comunidad(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.quitar_veto_comunidad(uuid, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 6.3 vetados_de_comunidad: los vetados de una comunidad, solo para el mando:
+-- user_id, nombre visible (profile_public_name), foto y vetado_at, del veto
+-- mas nuevo al mas viejo. Sin perfiles ocultos: una cuenta oculta no aparece
+-- en listas nuevas (su veto sigue). Nunca dice quien veto.
+-- ---------------------------------------------------------------------------
+create or replace function public.vetados_de_comunidad(p_community_id uuid)
+returns table (
+  user_id   uuid,
+  nombre    text,
+  foto      text,
+  vetado_at timestamptz
+)
+language plpgsql
+stable security definer
+set search_path to ''
+as $function$
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF public.es_moderador_de_comunidad(p_community_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+    SELECT b.user_id,
+           public.profile_public_name(pf.nombre, pf.es_vendedor, pf.seller_type, pf.nombre_negocio),
+           pf.foto,
+           b.created_at
+      FROM public.community_bans b
+      JOIN public.profiles pf ON pf.id = b.user_id
+     WHERE b.community_id = p_community_id
+       AND pf.is_hidden = false
+     ORDER BY b.created_at DESC, b.user_id;
+END;
+$function$;
+
+comment on function public.vetados_de_comunidad(uuid) is
+  'Los vetados de una comunidad, solo para su mando (owner o moderador; 42501 si no): user_id, nombre visible (profile_public_name), foto y vetado_at (cuando se veto), por vetado_at descendente. Sin perfiles ocultos. No dice quien veto.';
+
+revoke all on function public.vetados_de_comunidad(uuid) from public, anon, authenticated;
+grant execute on function public.vetados_de_comunidad(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 6.4 numeros_de_mi_comunidad: conteos para el mando (D7), nunca nada por
+-- persona. Una sola fila:
+--   miembros_activos: filas activas de community_members (como
+--     miembros_count, perfiles ocultos incluidos: es un conteo, no una lista).
+--   altas_7d y altas_30d: filas de community_members con joined_at en la
+--     ventana, hayan salido o no. joined_at no se mueve al volver, asi que
+--     salir y volver no es un alta.
+--   altas_por_enlace: de siempre, personas distintas que canjearon un enlace
+--     de esta comunidad y cuya fila de miembro aqui tiene joined_at >= ese
+--     canje. Cuenta el canje 'miembro' y el 'solicitud' que despues aceptaron
+--     (su fila de canje se queda en 'solicitud'); no cuenta a quien ya tenia
+--     fila de antes y volvio por el enlace.
+--   eventos_proximos: los que no han terminado (comunidad_evento_fin >=
+--     now(), los que estan en curso incluidos), sin cancelados ni ocultos por
+--     moderacion.
+--   ultimos_eventos: arreglo de {event_id, titulo, inicia_at,
+--     asistentes_count} de los 5 ultimos terminados, sin cancelados ni ocultos
+--     (el titulo de un evento oculto no le llega a nadie, tampoco al mando),
+--     del inicio mas reciente al mas viejo, como eventos_de_comunidad con
+--     p_pasados. Sin ninguno, un arreglo vacio.
+-- ---------------------------------------------------------------------------
+create or replace function public.numeros_de_mi_comunidad(p_community_id uuid)
+returns table (
+  miembros_activos integer,
+  altas_7d         integer,
+  altas_30d        integer,
+  altas_por_enlace integer,
+  eventos_proximos integer,
+  ultimos_eventos  jsonb
+)
+language plpgsql
+stable security definer
+set search_path to ''
+as $function$
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF public.es_moderador_de_comunidad(p_community_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+    SELECT
+      (SELECT count(*)
+         FROM public.community_members m
+        WHERE m.community_id = p_community_id
+          AND m.left_at IS NULL)::integer,
+      (SELECT count(*)
+         FROM public.community_members m
+        WHERE m.community_id = p_community_id
+          AND m.joined_at > now() - interval '7 days')::integer,
+      (SELECT count(*)
+         FROM public.community_members m
+        WHERE m.community_id = p_community_id
+          AND m.joined_at > now() - interval '30 days')::integer,
+      (SELECT count(DISTINCT r.user_id)
+         FROM public.community_invites i
+         JOIN public.community_invite_redemptions r ON r.invite_id = i.id
+         JOIN public.community_members m
+           ON m.community_id = i.community_id
+          AND m.user_id      = r.user_id
+        WHERE i.community_id = p_community_id
+          AND m.joined_at >= r.created_at)::integer,
+      (SELECT count(*)
+         FROM public.community_events e
+        WHERE e.community_id = p_community_id
+          AND e.cancelado_at IS NULL
+          AND e.oculto_por_moderacion = false
+          AND public.comunidad_evento_fin(e.inicia_at, e.termina_at) >= now())::integer,
+      (SELECT COALESCE(jsonb_agg(jsonb_build_object('event_id',         u.id,
+                                                    'titulo',           u.titulo,
+                                                    'inicia_at',        u.inicia_at,
+                                                    'asistentes_count', u.asistentes_count)
+                                 ORDER BY u.inicia_at DESC, u.id), '[]'::jsonb)
+         FROM (SELECT e.id, e.titulo, e.inicia_at, e.asistentes_count
+                 FROM public.community_events e
+                WHERE e.community_id = p_community_id
+                  AND e.cancelado_at IS NULL
+                  AND e.oculto_por_moderacion = false
+                  AND public.comunidad_evento_fin(e.inicia_at, e.termina_at) < now()
+                ORDER BY e.inicia_at DESC, e.id
+                LIMIT 5) u);
+END;
+$function$;
+
+comment on function public.numeros_de_mi_comunidad(uuid) is
+  'Numeros de una comunidad para su mando (owner o moderador; 42501 si no), solo conteos y nunca nada por persona (D7). Una fila: miembros_activos (filas activas), altas_7d y altas_30d (filas de community_members con joined_at en la ventana, hayan salido o no), altas_por_enlace (de siempre: personas distintas que canjearon un enlace de la comunidad y cuya fila de miembro tiene joined_at >= ese canje, asi que cuenta tambien la solicitud aceptada despues), eventos_proximos (no terminados, sin cancelados ni ocultos por moderacion) y ultimos_eventos (arreglo de {event_id, titulo, inicia_at, asistentes_count} de los 5 ultimos terminados, sin cancelados ni ocultos, por inicio descendente; vacio si no hay).';
+
+revoke all on function public.numeros_de_mi_comunidad(uuid) from public, anon, authenticated;
+grant execute on function public.numeros_de_mi_comunidad(uuid) to authenticated;
