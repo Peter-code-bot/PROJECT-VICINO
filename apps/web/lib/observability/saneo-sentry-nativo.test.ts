@@ -146,10 +146,12 @@ test("la app nativa manda sus errores saneados, tira el ruido y mantiene las met
     });
     react.captureException(new Error("sintetico-nativo"));
     react.captureException(new Error("ResizeObserver loop completed with undelivered notifications."));
+    // El aviso de redirect() al publicar o editar (CAPACITOR-2 y CAPACITOR-7): la app navega bien.
+    react.captureException(Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/vender;303;" }));
     await react.flush(2_000);
 
     const eventos = sobres.flatMap((sobre) => sobre[1]).filter(([cabecera]) => cabecera.type === "event");
-    assert.equal(eventos.length, 1, "el ruido conocido no debe salir");
+    assert.equal(eventos.length, 1, "el ruido conocido y el aviso de redirect() no deben salir");
     const evento = eventos[0]?.[1] as { request?: { url?: string; headers?: Record<string, string> }; breadcrumbs?: Array<{ data?: unknown }> };
     assert.equal(evento.request?.url, "https://localhost/admin/users");
     assert.equal(evento.request?.headers?.Referer, "https://localhost/mapa");
