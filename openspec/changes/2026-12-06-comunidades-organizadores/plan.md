@@ -59,17 +59,18 @@ Del repo:
 - Next 16 no es el de siempre (`apps/web/AGENTS.md`): antes de escribir una pagina, una
   ruta o una Server Action, leer la guia que toque en `apps/web/node_modules/next/dist/docs/`.
 - Orden de llaves y filas, para no cruzar bloqueos (40P01). Es un solo orden (membresia,
-  fila del enlace, mando, filas de evento, `communities`); cada RPC toma solo los pasos
+  fila del enlace, mando, publicacion del hilo, filas de evento, `communities`); cada RPC toma solo los pasos
   que necesita:
   - Enlaces: primero `comunidad:membresia:<usuario>`, luego la fila del enlace
     (`FOR UPDATE`) y al final `comunidad:mando:<comunidad>`. Ninguna RPC nueva toma la
     llave de mando y despues una fila de enlace.
   - Eventos: `comunidad:membresia:<usuario>` -> `comunidad:mando:<comunidad>` (si la RPC
-    la toma) -> filas de evento (`FOR UPDATE`) -> solo entonces lo que bloquea la fila de
+    la toma) -> la fila de la publicacion del hilo, si la RPC la va a escribir
+    (`FOR NO KEY UPDATE`) -> filas de evento (`FOR UPDATE`) -> solo entonces lo que bloquea la fila de
     `communities` (alta o baja de miembro; alta, baja u ocultar una publicacion). Ninguna
     RPC nueva toma la llave de mando despues de bloquear una fila de evento. Asi lo hacen
-    ya borrar una publicacion (la FK del hilo del evento corre antes que el contador de
-    publicaciones) y salir de la comunidad (`asistencias_sueltas_al_salir` corre antes
+    ya borrar una publicacion (bloquea la publicacion, luego el evento por la FK del hilo y
+    al final `communities` por el contador de publicaciones) y salir de la comunidad (`asistencias_sueltas_al_salir` corre antes
     que `comunidad_cuenta_miembros`).
 
 ## Foco de revision
@@ -690,7 +691,10 @@ test("asistentes_de_evento solo para el mando", ...);
     cambio; la foto solo se valida si cambio (`IS DISTINCT FROM`); cupo >=
     `asistentes_count`. Si `post_id` es nulo, inserta una publicacion nueva de quien edita
     y la liga, DESPUES de bloquear la fila del evento (el alta de la publicacion bloquea la
-    fila de `communities`); si cambio el titulo, reescribe el cuerpo. Aviso `cambio` a
+    fila de `communities`); si cambio el titulo, reescribe el cuerpo: lee `post_id` sin
+    bloquear, bloquea esa publicacion (`FOR NO KEY UPDATE`) ANTES del `FOR UPDATE` del
+    evento y, con el evento ya bloqueado, vuelve a revisar `post_id` (borrar la
+    publicacion bloquea primero la publicacion y despues el evento). Aviso `cambio` a
     quien asiste (menos quien actua y quien tenga bloqueo con quien actua) si cambio
     inicio, fin o algo del lugar y `ultimo_aviso_cambio_at` es nulo o tiene mas de
     `aviso_cambio_minutos`; entonces lo actualiza.
@@ -725,7 +729,8 @@ test("editar el titulo reescribe la publicacion", ...);
 test("no se edita un evento cancelado ni uno que ya paso", ...);
 test("editar y cancelar toman la llave de mando antes que la fila del evento", ...);
   // pg_get_functiondef de las dos: 'comunidad:mando:' aparece y va antes de 'FOR UPDATE';
-  // en editar, el INSERT de la publicacion nueva va despues de 'FOR UPDATE'
+  // en editar, el bloqueo de la publicacion del hilo va antes del 'FOR UPDATE' del evento
+  // y el INSERT de la publicacion nueva va despues
 ```
 
 - [ ] **Paso 2:** `pnpm exec tsx --test scripts/test-comunidades-eventos-sql.ts`.
@@ -871,7 +876,9 @@ test("vetados solo para el mando", ...);
     `service_role`); si `anon` ejecuta alguna; si un ayudante interno tiene grant; si una
     clave de `comunidades_limite` no da su valor (las 26); si falta o esta apagado alguno
     de los cuatro triggers (`comunidad_veto_membresia`, `comunidad_veto_solicitud`,
-    `evento_cuenta_asistentes`, `asistencias_sueltas_al_salir`); si
+    `evento_cuenta_asistentes`, `asistencias_sueltas_al_salir`); si en
+    `community_members` `asistencias_sueltas_al_salir` no ordena antes que
+    `comunidad_cuenta_miembros` (consulta a `pg_trigger` en la base real); si
     `canjear_invitacion_comunidad` o `alternar_asistencia_evento` no tienen `FOR UPDATE`.
     Luego `NOTIFY pgrst, 'reload schema';`.
   - Reversion con `BEGIN`/`COMMIT`: borra los cuatro triggers (`comunidad_veto_membresia`,
