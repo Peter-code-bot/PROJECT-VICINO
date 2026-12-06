@@ -1,0 +1,49 @@
+/**
+ * Los avisos del chat multicuentas, en un solo sitio y letra por letra. Los
+ * usan el adaptador de otra cuenta (acciones-de-otra-cuenta.ts) y la
+ * interfaz de la bandeja, el chat y la hoja «Cuentas».
+ *
+ * `nombre` es el de la cuenta tal como se muestra (nombreVisible en
+ * lib/cuentas/cambio.ts). Va sin escapar: React lo pinta como texto.
+ *
+ * Toda etiqueta de conteo termina en «no leídos», nunca en «sin leer», tambien
+ * con 1.
+ */
+
+/** El encabezado del chat: con que cuenta se contesta. */
+export function respondesComo(nombre: string): string {
+  return `Respondes como ${nombre}`;
+}
+
+/** El placeholder de la caja de texto en el chat de otra cuenta. */
+export function escribeComo(nombre: string): string {
+  return `Escribe como ${nombre}…`;
+}
+
+/** El inicio de la vista previa de una fila de la bandeja. */
+export function paraCuenta(nombre: string): string {
+  return `Para ${nombre} · `;
+}
+
+/** Lo que pide cambiar de cuenta antes de vender, reportar o abrir un perfil. */
+export function cambiaParaHacerlo(nombre: string): string {
+  return `Cambia a ${nombre} para hacer esto`;
+}
+
+/** El llavero dio la sesion por muerta (un 4xx de Auth) y la cuenta salio de la boveda. */
+export function sesionVencida(nombre: string): string {
+  return `La sesión de ${nombre} venció. Vuelve a entrar.`;
+}
+
+/** Red, 5xx, 429 o tope al cargar la bandeja de una cuenta: se queda y se reintenta. */
+export function noPudimosCargar(nombre: string): string {
+  return `No pudimos cargar los chats de ${nombre}. Reintentando.`;
+}
+
+/** La cuenta del chat abierto ya no esta en la boveda del telefono. */
+export const CUENTA_YA_NO_ESTA = "Esa cuenta ya no está en este teléfono.";
+
+/** La etiqueta accesible de un conteo de chats no leidos. */
+export function etiquetaNoLeidos(n: number): string {
+  return `${n} no leídos`;
+}
