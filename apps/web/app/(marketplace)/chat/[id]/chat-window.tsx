@@ -39,6 +39,8 @@ import { SaleConfirmationForm } from "./sale-confirmation-form";
 import { ChatProductSelector } from "./chat-product-selector";
 import { productoElegible, reconciliarProducto, type ProductoActivoChat, type ProductoChat } from "@/lib/chat/producto-activo";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
+// El Button de components/ui; el de glisse (arriba) es el de la cabecera.
+import { Button as UiButton } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { posterUrl } from "@/lib/video-thumbnail";
 import Link from "next/link";
@@ -954,16 +956,21 @@ export function ChatWindow({
       {/* En lugar de las operaciones y su historial: las ventas de este chat
           son de la cuenta del chat. */}
       {otraCuenta && (
-        <div className="mx-4 mb-1 flex shrink-0 flex-wrap items-center justify-between gap-x-3 rounded-xl bg-[color:var(--bg-elev-2)] pl-3 pr-1 text-xs shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] dark:bg-[color:var(--card-2)]">
-          <p className="min-w-0 flex-1 basis-48 py-2 text-fg-muted">{ventasSeManejanDesde(otraCuenta.nombre)}</p>
-          <button
+        <div className="mx-4 mb-1 flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-[color:var(--bg-elev-2)] py-2 pl-3 pr-2 text-xs shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] dark:bg-[color:var(--card-2)]">
+          <p className="min-w-0 flex-1 basis-48 py-1 text-fg-muted">{ventasSeManejanDesde(otraCuenta.nombre)}</p>
+          {/* El secundario de components/ui, de 48 px: --fg sobre --card-2
+              pasa de 4.5:1 en claro y en oscuro. El verde de marca en
+              oscuro no llega (brand-hi sobre card-2, 3.66:1). */}
+          <UiButton
             type="button"
+            variant="secondary"
+            size="lg"
             aria-haspopup="dialog"
             onClick={() => otraCuenta.pedirCambio()}
-            className="ml-auto min-h-12 max-w-full shrink-0 truncate rounded-lg px-2 font-semibold text-brand dark:text-brand-hi"
+            className="ml-auto min-w-0 max-w-full"
           >
-            {cambiarA(otraCuenta.nombre)}
-          </button>
+            <span className="truncate">{cambiarA(otraCuenta.nombre)}</span>
+          </UiButton>
         </div>
       )}
 
