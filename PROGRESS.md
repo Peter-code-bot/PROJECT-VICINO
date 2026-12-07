@@ -1,5 +1,12 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 07-dic-2026 — GEO-PRECISION-01 · Integración local del mapa
+
+- Se integró el [PR #101](https://github.com/Peter-code-bot/PROJECT-VICINO/pull/101) sobre el SHA de producción `1a3fee27`, con las guardas de sesión y categoría de la ficha. El minimapa aproximado revalida según la celda visible y solo `VICINO_MAPA_RPC=v3` activa la rejilla de 110 m.
+- El Dashboard integrado confirmó la migración base de ubicación y la restricción de v3/v4 al servidor en producción. Staging ya tiene v5 con el cuerpo esperado y acceso exclusivo del servidor. Producción sigue sin v5. Las comprobaciones fueron de solo lectura.
+- Pasaron en local 48 pruebas de rutas, ficha y código geográfico, 29 de publicar/editar, 19 de SQL aislado y agrupación, 27 de API y caché y 28 de marcadores con MapKit simulado. Pendientes la aceptación con MapKit y teléfonos físicos y el contraste del esquema antes de publicar.
+- La preparación se guardó en una rama local sin push y sin Preview de Vercel. El procedimiento actualizado está en [Ubicación exacta por publicación](docs/UBICACION-EXACTA-2026-11-08.md).
+
 ## 03-dic-2026 — ANALITICA-GROWTH-20261128 · Métricas de comportamiento
 
 - Primera característica en la rama local `feat/metricas-comportamiento-20261202`, sobre `217cd0b7b361e0112c09a703834234eb45dd12c2`. Alcance, estado y resultados en [ANALITICA-GROWTH-20261128 en Notion](https://app.notion.com/p/39998e8a0cfa8158a548cc7a66cbc79c).

@@ -8,7 +8,7 @@
  *     al cambio son todas aproximadas.
  *
  * El dato autorizado lo calcula la base (public.ubicacion_publica_punto) y lo
- * leen igual el mapa (search_map_publications_v4) y la ficha y el minimapa
+ * leen igual el mapa (search_map_publications_v5) y la ficha y el minimapa
  * (ubicacion_publica_de_publicacion). Aqui solo viven la eleccion de la rejilla
  * aproximada, que decide el servidor, y lo que necesita la vista previa del
  * formulario, que no es autoritativo.
@@ -28,14 +28,14 @@ export function esPrecisionUbicacion(valor: unknown): valor is PrecisionUbicacio
 }
 
 /**
- * Decimales de la rejilla APROXIMADA. VICINO_MAPA_RPC=v3 (o v4) activa la de
+ * Decimales de la rejilla APROXIMADA. VICINO_MAPA_RPC=v3 activa la de
  * ~110 m del PR #75; sin la variable, con otro valor o con una errata, se queda
  * la de ~1 km que se ve hoy. Falla cerrado, igual que la ruta del mapa antes de
  * este cambio. Las exactas no dependen de esto.
  */
 export function decimalesRejillaAproximada(valorVariable: string | undefined | null): DecimalesRejilla {
   const valor = (valorVariable ?? "").trim().toLowerCase();
-  return valor === "v3" || valor === "v4" ? 3 : 2;
+  return valor === "v3" ? 3 : 2;
 }
 
 /**

@@ -111,6 +111,23 @@ test("con el mismo ETag responde 304 sin pedir otra imagen a Apple", async () =>
   assert.equal(r.headers.get("ETag"), '"u3-exacta-2-l"');
 });
 
+test("el ETag aproximado solo cambia cuando cambia su celda publica", async () => {
+  const ubicacion = { ...APROXIMADA };
+  const f = await cargar({ ubicacion });
+  const etag = (await pedir(f.ruta)).headers.get("ETag");
+  assert.ok(etag);
+
+  ubicacion.revision += 1;
+  assert.equal((await pedir(f.ruta, { "if-none-match": etag })).status, 304);
+  assert.equal(f.snapshots.length, 1);
+
+  ubicacion.lat = 19.05;
+  const nuevaCelda = await pedir(f.ruta, { "if-none-match": etag });
+  assert.equal(nuevaCelda.status, 200);
+  assert.notEqual(nuevaCelda.headers.get("ETag"), etag);
+  assert.equal(f.snapshots.length, 2);
+});
+
 test("si la revision cambio (pin movido o exacta revocada), el ETag viejo ya no sirve", async () => {
   const f = await cargar({ ubicacion: { ...EXACTA, precision: "aproximada", revision: 4, lat: 19.04, lng: -98.21 } });
   const r = await pedir(f.ruta, { "if-none-match": '"u3-exacta-2-l"' });

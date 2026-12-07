@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
@@ -45,8 +46,8 @@ function unavailable(status: number, code: string, retryAfter?: string) {
  * una publicacion que su vendedor acaba de ocultar. `no-cache` + ETag hace que
  * cada vista vuelva aqui (RLS, bloqueos, revision) y reciba un 304 sin pedir
  * otra imagen a Apple si nada cambio; mover el pin o pasar de exacta a
- * aproximada cambia la revision y deja de servirse la imagen anterior. La URL
- * lleva `v=<revision>`; editar precio o fotos ya no la cambia.
+ * aproximada invalida la imagen anterior. La clave publica de una aproximada
+ * solo cambia cuando cambia la celda visible o su nivel de detalle.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const id = z.string().uuid().safeParse((await params).id);
@@ -71,9 +72,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (lectura.estado === "error") return unavailable(503, "temporarily_unavailable", "5");
     const { ubicacion } = lectura;
     if (!ubicacion.punto) return unavailable(404, "location_missing");
-    // Ni coordenadas ni nada derivado de ellas: un hash de una celda de 110 m
-    // se puede forzar por diccionario. Solo la revision (secuencial) y el modo.
-    const etag = `"u${ubicacion.revision}-${ubicacion.precision}-${ubicacion.decimales}-${dark ? "d" : "l"}"`;
+    // La revision interna de una aproximada puede avanzar dentro de la celda
+    // visible de 1 km. Para revalidar se usa solo el centro publico de la celda.
+    const version = ubicacion.precision === "exacta"
+      ? ubicacion.revision
+      : createHash("sha256").update(JSON.stringify([visible.id, ubicacion.punto.lat, ubicacion.punto.lng])).digest("base64url");
+    const etag = `"u${version}-${ubicacion.precision}-${ubicacion.decimales}-${dark ? "d" : "l"}"`;
     const cache = { ...privateHeaders, "Cache-Control": "private, no-cache", ETag: etag };
     if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: cache });
     const encuadre = ubicacion.precision === "exacta" || ubicacion.decimales === 3 ? ENCUADRE_CERCANO : ENCUADRE_ZONA;

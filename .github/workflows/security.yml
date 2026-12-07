@@ -230,6 +230,12 @@ jobs:
       - name: Galeria de fotos y videos del producto
         run: cd apps/web && node --test scripts/test-product-media-server.cjs
 
+      # review-media y avatars ya no se listan sin sesion: cada cuenta lee solo
+      # su carpeta. El avatar sigue subiendo con upsert y la resena retira sus
+      # fotos con remove(); las fotos se ven por su URL publica, sin RLS.
+      - name: review-media y avatars sin listado anonimo
+        run: pnpm exec tsx scripts/test-review-media-y-avatars-sin-listado.ts
+
       # Panel de admin (18-nov-2026): la lista de usuarios tenia un tope de 50
       # sin paginas y un buscador que solo miraba dos campos. Aqui van la
       # busqueda sin acentos en todos los campos, las paginas y el criterio del
@@ -253,6 +259,12 @@ jobs:
       - name: Actividad diaria del proxy
         run: cd apps/web && node --import tsx --test lib/actividad/marcar-visto.test.ts
 
+      # Texto de los mensajes del chat: la limpieza de etiquetas de sendMessage
+      # da el mismo resultado que antes y recorre el texto una sola vez.
+      # Tambien vigila que el codigo del servidor no vuelva a hacerla con regex.
+      - name: Chat, limpieza del texto de los mensajes
+        run: cd apps/web && node --import tsx --test lib/chat/quitar-etiquetas.test.ts
+
       # Liquid Glass web (glisse 0.5.0, spec de Javier del 22-nov-2026): la
       # barra inferior y el header siguen dando a la app iOS (CromoNativo.swift)
       # el marcado que lee para dibujar los suyos; el Switch y el control
@@ -261,6 +273,19 @@ jobs:
       - name: Vidrio de glisse y contrato con la app iOS
         run: cd apps/web && node --import tsx --import ./lib/vidrio/pruebas/sin-server-only.mjs --test components/vidrio/vidrio.test.tsx
 
+      # Fichas solo con sesion (18-nov-2026): compila el matcher del proxy con
+      # el codigo de Next, exige que toda URL de ficha pase por el proxy y pida
+      # sesion, y carga el layout y la pagina reales de /[categoria]/[slug]
+      # para ver que fuera de una categoria, o sin sesion, no dan nada.
+      - name: Fichas solo con sesion
+        run: cd apps/web && node --import tsx --test lib/navigation/ruta-de-ficha.test.ts
+
+      # El mismo matcher, del lado de los archivos de asociacion: assetlinks.json
+      # y apple-app-site-association no pasan por el proxy; el resto de
+      # /.well-known/ si.
+      - name: Matcher del proxy y archivos de asociacion
+        run: node scripts/test-matcher-proxy.mjs
+
       # Y en la base: las dos funciones viejas que cambiaban roles con solo una
       # sesion de admin ya no se pueden llamar desde un cliente; el unico
       # camino es la Server Action que exige la clave del panel, y ese camino
@@ -268,6 +293,18 @@ jobs:
       # que sin sesion rechazaba al admin real.
       - name: Roles solo con la clave del panel
         run: pnpm exec tsx scripts/test-roles-sin-atajos.ts
+
+      # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
+      # cliente no crea chats ni mueve updated_at, y en messages solo escribe
+      # las columnas de sendMessage. Corre sobre la cadena real de migraciones.
+      - name: Chat con bloqueo y permisos minimos
+        run: pnpm exec tsx scripts/test-chat-bloqueo-y-permisos-sql.ts
+
+      # product-media ya no se lista sin sesion: cada cuenta lee solo su
+      # carpeta. El dueno sigue subiendo (INSERT ... RETURNING) y borrando
+      # (DELETE ... RETURNING); review-media no cambia.
+      - name: product-media sin listado anonimo
+        run: pnpm exec tsx scripts/test-product-media-sin-listado.ts
 
       # Lint no estaba en ningun job, asi que sus errores no los miraba nadie.
       # Llevaba 27, y el dia que se revisaron ninguno era un bug: doce `any` que

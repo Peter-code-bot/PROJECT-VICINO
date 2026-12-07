@@ -1,8 +1,10 @@
 # Ubicación exacta por publicación (GEO-PUB-EXACT-20261104 / GEO-PRECISION-01)
 
-> Estado al 8-nov-2026: rama `feat/ubicacion-exacta-20261108` sobre `master` `4c8e56b`.
-> Migración `20261108210000` aplicada y probada en el **staging** (23/23 casos con roles reales);
-> **nada aplicado en producción** (la migración la aplica Pedro antes del merge).
+> Estado verificado el 7-dic-2026 en **VICINO / main** desde el Dashboard de Supabase.
+> La proyección aproximada (`20261020150000`), la base de ubicación por publicación
+> (`20261108210000`) y el cierre de acceso directo a v3/v4 (`20261206234000`) están
+> registrados. `search_map_publications_v5` y su migración `20261207010000` aún
+> faltan. El último despliegue de producción usa `1a3fee27`, sin el PR #101.
 
 ## Qué pidió el encargo y dónde quedó
 
@@ -35,48 +37,42 @@ P = ubicacion_publica_punto(precision, exacta, geo, decimales)
   exacta     → el punto elegido
   aproximada → geo redondeado a 2 decimales (~1 km) o 3 (~110 m)
 
-Mapa:      /api/publications/map/coverage → search_map_publications_v4(p_request + rejilla)
+Mapa:      /api/publications/map/coverage → search_map_publications_v5(p_request + rejilla, p_viewer)
              cells[].punto {lat,lng} solo si la celda es de UNA ubicación exacta
              features[].precision = 'exacta' en la vista general
 Ficha:     page.tsx (RLS) → ubicacion_publica_de_publicacion (service_role) → disponible, modo, revisión
 Minimapa:  /api/products/[id]/location-map (RLS) → misma función → snapshot centrado en P
 ```
 
-- **Revisión que no delata.** `ubicacion_revision` sube solo cuando cambia algo público: la precisión, el punto exacto o, en aproximada, la celda de 110 m. Mover el pin privado dentro de su celda no la cambia.
+- **Revisión del minimapa.** Para el punto exacto publicado se usa su revisión. En modo aproximado la caché depende de la celda actualmente visible, sin propagar la revisión interna ni revelar cambios dentro de esa celda.
 - **Fallo cerrado.** Un formulario abierto antes del despliegue no manda `ubicacion_accion` ni `ubicacion_precision`: al publicar queda aproximada; al editar, si movió el pin, aproximada. El servidor exige `confirmar_ubicacion_exacta=1` para guardar una exacta.
 - **Escrituras directas.** El INSERT de `products_services` es de tabla: un cliente puede mandar `ubicacion_exacta` o `ubicacion_revision`, y el trigger los pisa. `authenticated` solo tiene UPDATE de `ubicacion_precision`. Nadie lee las tres columnas por PostgREST.
 - **Celdas compartidas.** Si una exacta comparte su celda de 110 m con otra publicación, el mapa muestra el número de la celda (no el pin individual) y el detalle lista las dos; no se suelta el punto de la otra. Con la rejilla de 1 km (la de hoy) casi no pasa.
-- **Caída.** Si v4 no existe todavía, la ruta del mapa cae a v3 o v2 según la rejilla; la ficha y el minimapa usan el camino de antes. El preview de la rama apunta a la base de producción: hasta aplicar la migración, publicar ahí falla (columna inexistente).
+- **Caída.** Si v5 no está disponible en la caché de esquema, la ruta del mapa usa v2 con la sesión del visitante y la rejilla de 1 km. La ficha y el minimapa conservan la lectura ya autorizada por el servidor.
 
 ## Activación
 
-1. Pedro aplica la migración (es compatible con el código de `master`; va antes del merge):
-
-   ```bash
-   node scripts/apply-migration.mjs supabase/migrations/20261108210000_ubicacion_exacta_por_publicacion.sql
-   ```
-
-   y corre el bloque VERIFY del final del archivo.
-2. Claude regenera los tipos (`node scripts/gen-types.mjs`) y los sube a la rama: la check de tipos pasa a verde.
-3. Merge con el OK de Pedro. Desde ese despliegue: interruptor en el formulario, exactas en ficha, minimapa y mapa; las aproximadas siguen a ~1 km.
-4. **Aparte, decisión de producto:** `VICINO_MAPA_RPC=v3` en Vercel y redeploy pasa TODAS las aproximadas (también las históricas) de ~1 km a ~110 m en mapa, ficha y minimapa a la vez.
+1. Validar la rama integrada en local con datos sintéticos y comprobar que la ficha conserva la protección de acceso de `master`. Usar la matriz GEO-SW01–12 de Notion para la aceptación funcional. La entrega no depende de abrir otro entorno en Vercel.
+2. Para verificar o cambiar la base remota, usar el **Dashboard de Supabase en el navegador integrado**. Confirmar proyecto, entorno y rama antes de operar. La migración base ya está registrada en producción. Para el cambio pendiente, comprobar primero el cuerpo y permisos de v4, aplicar `supabase/migrations/20261207010000_mapa_v5_desde_el_servidor.sql` con la autorización de despliegue y comprobar que solo `service_role` puede ejecutar v5. Registrar la versión en el historial sin repetir la migración base.
+3. Comparar los tipos con el esquema vigente, revisar CI y confirmar la reversión antes de integrar a `master`, que despliega en producción. Luego comprobar formulario, ficha, minimapa y mapa en web, Android e iPhone.
+4. **Aparte, decisión de activación.** La opción de ~110 m está acordada para el modo aproximado. Encender `VICINO_MAPA_RPC=v3` de forma global afecta también a las publicaciones históricas. Mantener su proyección vigente hasta resolver ese alcance. Comparar al mismo zoom y con las mismas publicaciones.
 
 ## Reversión
 
 - Quitar `VICINO_MAPA_RPC` (si se activó) y redeploy: las aproximadas vuelven a ~1 km.
 - Revertir el merge: el formulario deja de ofrecer exacta y la ficha, el minimapa y el mapa vuelven al código de antes. Las columnas nuevas no estorban al código viejo.
-- Solo si hace falta, la base: `docs/rollback/20261108210000_ubicacion_exacta_por_publicacion_rollback.sql` (borra la elección de cada publicación; trae cómo guardarla antes).
+- Si hace falta deshacer el cambio de base, retirar primero v5 mediante `docs/rollback/20261207010000_mapa_v5_desde_el_servidor_rollback.sql` en el Dashboard integrado. La reversión de `20261108210000` queda aparte, porque borra la elección de precisión y exige preservar sus datos antes.
 
-## Pruebas
+## Pruebas reportadas en el corte del 8-nov
 
 | Dónde | Qué | Resultado |
 | --- | --- | --- |
-| Staging (PostGIS 3.3, PostgREST, RLS reales) | `node scripts/staging/probar-ubicacion-exacta.mjs`: 23 casos (escritura del dueño, columnas ilegibles, escrituras directas rechazadas, otra cuenta, v4 en las dos rejillas, celda compartida, bloqueos, anon, función de la ficha solo para service_role, editar precio, mover dentro y fuera de la celda, revocar, quitar, vista ancha igual a v3, históricas iguales a v2) | 23/23 |
+| Staging (PostGIS 3.3, PostgREST, RLS reales) | 23 casos de permisos, edición y revocación, rejillas, celdas compartidas, bloqueos e históricos | 23/23 |
 | CI (`security.yml`) | `escritura-ubicacion`, `ubicacion-publica`, `map-coverage.exacta`, rutas del minimapa y del mapa con `cargarReal` | 32/32 |
 | CI (`security.yml`) | `scripts/test-product-optional-actions.cjs` con 9 casos de ubicación | 29/29 |
 | CI (`database-types.yml`) | `ubicacion_exacta` no escribible en los tipos | en verde |
 
-No se pudo probar aquí (regla de la laptop: sin navegador ni `next dev`): MapKit real, gestos del pin, la imagen de Apple, la app nativa. Se prueba en el preview de Vercel (tras aplicar la migración) y en los teléfonos.
+Queda pendiente la aceptación con MapKit real, gestos del pin, imagen de Apple y teléfonos físicos.
 
 ## Revisión (8-nov-2026)
 

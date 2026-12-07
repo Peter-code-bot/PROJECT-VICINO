@@ -18,7 +18,7 @@ test("la rejilla aproximada sigue a VICINO_MAPA_RPC y falla cerrado en 1 km", ()
   assert.equal(decimalesRejillaAproximada("v2"), 2);
   assert.equal(decimalesRejillaAproximada("v3x"), 2);
   assert.equal(decimalesRejillaAproximada(" V3 "), 3);
-  assert.equal(decimalesRejillaAproximada("v4"), 3);
+  assert.equal(decimalesRejillaAproximada("v4"), 2);
 });
 
 test("al publicar arranca en exacta; lo que falte se trata como aproximada", () => {
