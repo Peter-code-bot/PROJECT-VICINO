@@ -11,6 +11,7 @@ import { aplicarCuenta } from "@/lib/cuentas/cambio";
 import { cerrarSesionConCuentas, type OpcionesCierre } from "@/lib/cuentas/cierre";
 import { puertoCambioReal, revocarCuentaGuardada } from "@/lib/cuentas/puertos";
 import { DESTINO_TRAS_AGREGAR } from "@/lib/cuentas/agregando-cuenta";
+import { borrarPistasDeCuenta } from "@/lib/chat/pista-de-cuenta";
 import { pedirRegistroPush } from "@/lib/push/registro";
 
 export type { OpcionesCierre as OpcionesLogout };
@@ -63,6 +64,7 @@ export function useLogout() {
         boveda: { quitar: quitarCuenta, vaciar: vaciarBoveda, cuentaMasReciente, cuentasDormidas },
         marcar: marcarCambioEnCurso,
         desmarcar: desmarcarCambioEnCurso,
+        olvidarPistas: borrarPistasDeCuenta,
         reportar(paso, error, nivel = "error", extra) {
           const estado = typeof error === "object" && error !== null ? (error as { status?: unknown }).status : undefined;
           Sentry.captureException(error, {

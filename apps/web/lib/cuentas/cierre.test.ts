@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
+import { borrarPistasDeCuenta, guardarPista, leerPista } from "@/lib/chat/pista-de-cuenta";
 import { instalarWindowFalso } from "./pruebas-entorno";
 import { buscarCuenta, cuentaMasReciente, cuentasDormidas, guardarCuenta, leerCuentas, quitarCuenta, vaciarBoveda, type Cuenta } from "./boveda";
 import { cerrarSesionConCuentas, type PuertoCierre } from "./cierre";
@@ -71,6 +72,8 @@ function puerto(e: Escenario) {
     marcar: (userId) => llamadas.push(`marcar:${userId}`),
     desmarcar: () => llamadas.push("desmarcar"),
     reportar: (paso) => reportes.push(paso),
+    // Las de verdad, sobre el sessionStorage del window falso.
+    olvidarPistas: borrarPistasDeCuenta,
   };
   return { p, llamadas, reportes, quitadasPorCierre };
 }
@@ -151,6 +154,27 @@ test("salir de todas revoca cada dormida ANTES de tocar la activa y deja la bove
   assert.deepEqual(r, { ok: true, siguiente: null });
   assert.deepEqual(llamadas, ["sesionActual", `revocar:${B}`, `revocar:${C}`, `soltarPush:${A}`, "signOut"]);
   assert.equal(leerCuentas().length, 0);
+});
+
+test("las pistas de chat de la cuenta que se va se borran de esta pestaña tras el signOut; si no se cerró, se quedan", async () => {
+  const [CHAT_1, CHAT_2] = ["10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002"];
+  const pistas = (): Array<string | null> => [leerPista(CHAT_1), leerPista(CHAT_2)];
+  // A tuvo una pista de cuando estaba dormida en esta pestaña; B, la suya.
+  guardarPista(CHAT_1, A);
+  guardarPista(CHAT_2, B);
+
+  // signOut falla: A sigue con su sesion, y sus pistas tambien.
+  assert.equal((await cerrarSesionConCuentas(puerto({ signOutError: new AuthRetryableFetchError("x", 0) }).p)).ok, false);
+  assert.deepEqual(pistas(), [A, B]);
+
+  // Cerrar la sesion de A, que pasa a B: sale A.
+  assert.deepEqual(await cerrarSesionConCuentas(puerto({}).p), { ok: true, siguiente: { userId: B, nombre: "Tienda" } });
+  assert.deepEqual(pistas(), [null, B]);
+
+  // Salir de todas, igual. Las de las dormidas las borra revocar (revocar-guardada.ts).
+  guardarPista(CHAT_1, A);
+  assert.deepEqual(await cerrarSesionConCuentas(puerto({}).p, { todas: true }), { ok: true, siguiente: null });
+  assert.deepEqual(pistas(), [null, B]);
 });
 
 test("salir de todas no saca las dormidas de la bóveda por su cuenta: lo hace revocar, dentro del candado de cada una", async () => {

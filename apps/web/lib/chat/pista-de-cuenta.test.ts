@@ -6,12 +6,13 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { instalarWindowFalso, type WindowFalso } from "@/lib/cuentas/pruebas-entorno";
-import { PREFIJO_PISTA, borrarPista, guardarPista, leerPista } from "./pista-de-cuenta";
+import { PREFIJO_PISTA, borrarPista, borrarPistasDeCuenta, guardarPista, leerPista } from "./pista-de-cuenta";
 
 const B = "00000000-0000-4000-8000-00000000000b";
 const C = "00000000-0000-4000-8000-00000000000c";
 const CHAT_1 = "10000000-0000-4000-8000-000000000001";
 const CHAT_2 = "10000000-0000-4000-8000-000000000002";
+const CHAT_3 = "10000000-0000-4000-8000-000000000003";
 
 let ventana: WindowFalso;
 beforeEach(() => {
@@ -62,4 +63,32 @@ test("sin window (render del servidor): nada lanza y leer da null", () => {
   assert.doesNotThrow(() => guardarPista(CHAT_1, B));
   assert.equal(leerPista(CHAT_1), null);
   assert.doesNotThrow(() => borrarPista(CHAT_1));
+  assert.doesNotThrow(() => borrarPistasDeCuenta(B));
+});
+
+test("borrarPistasDeCuenta borra todas las pistas de esa cuenta y nada más", () => {
+  guardarPista(CHAT_1, B);
+  guardarPista(CHAT_2, C);
+  guardarPista(CHAT_3, B);
+  // Lo que no es una pista no se toca, aunque valga lo mismo.
+  ventana.sessionStorage.datos.set("otra_cosa", B);
+
+  borrarPistasDeCuenta(B);
+
+  assert.equal(leerPista(CHAT_1), null);
+  assert.equal(leerPista(CHAT_3), null);
+  assert.equal(leerPista(CHAT_2), C);
+  assert.deepEqual(
+    [...ventana.sessionStorage.datos].sort(),
+    [["otra_cosa", B], [`vicino_chat_cuenta:${CHAT_2}`, C]],
+  );
+  // Sin pistas de esa cuenta no pasa nada.
+  assert.doesNotThrow(() => borrarPistasDeCuenta(B));
+  assert.equal(ventana.sessionStorage.datos.size, 2);
+});
+
+test("borrarPistasDeCuenta con almacenamiento que lanza no lanza", () => {
+  guardarPista(CHAT_1, B);
+  ventana.sessionStorage.lanzar = true;
+  assert.doesNotThrow(() => borrarPistasDeCuenta(B));
 });

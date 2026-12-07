@@ -43,3 +43,24 @@ export function borrarPista(chatId: string): void {
     // Lo mismo que al guardar: sin almacenamiento no hay pista que borrar.
   }
 }
+
+/**
+ * Borra de esta pestaña todas las pistas que apuntan a `userId`: la cuenta
+ * salio del telefono (Quitar, Salir de todas o su cierre de sesion). Las de
+ * otras pestañas mueren con ellas.
+ */
+export function borrarPistasDeCuenta(userId: string): void {
+  try {
+    const sesion = almacen();
+    if (!sesion) return;
+    const claves: string[] = [];
+    for (let indice = 0; indice < sesion.length; indice += 1) {
+      const clave = sesion.key(indice);
+      if (clave?.startsWith(PREFIJO_PISTA) && sesion.getItem(clave) === userId) claves.push(clave);
+    }
+    // Se borran despues de recorrer: borrar en medio corre los indices.
+    for (const clave of claves) sesion.removeItem(clave);
+  } catch {
+    // Sin almacenamiento no hay pistas que borrar.
+  }
+}

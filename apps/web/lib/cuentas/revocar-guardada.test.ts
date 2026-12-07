@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { AuthApiError, type Session } from "@supabase/supabase-js";
+import { borrarPistasDeCuenta, guardarPista, leerPista } from "@/lib/chat/pista-de-cuenta";
 import { instalarWindowFalso } from "./pruebas-entorno";
 import { actualizarTokens, buscarCuenta, guardarCuenta, quitarCuenta, type Cuenta } from "./boveda";
 import { EsperaDeCandadoAgotada, crearCandado, type Candado } from "./candado";
@@ -85,6 +86,8 @@ function mundo(opciones: Opciones = {}) {
       registro.push("quitar");
       quitarCuenta(userId);
     },
+    // Las de verdad, sobre el sessionStorage del window falso.
+    olvidarPistas: borrarPistasDeCuenta,
   };
   return { puerto, registro, topes, real, candado };
 }
@@ -127,6 +130,21 @@ test("revoca y saca la cuenta de la bóveda dentro del candado, y devuelve su re
     assert.deepEqual(m.registro, ["candado:entra", "revocar:refresh-B1", "quitar", "candado:sale"]);
     assert.equal(buscarCuenta(B), null);
   }
+});
+
+test("revocada, sus pistas de chat se borran de esta pestaña; con un fallo de red, se quedan", async () => {
+  const C = "00000000-0000-4000-8000-00000000000c";
+  const [CHAT_1, CHAT_2, CHAT_3] = ["10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002", "10000000-0000-4000-8000-000000000003"];
+  guardarPista(CHAT_1, B);
+  guardarPista(CHAT_2, C);
+  guardarPista(CHAT_3, B);
+
+  // Sin revocar (red), B sigue en el telefono: sus pistas tambien.
+  await revocarConCandado(cuentaB(), mundo({ resultado: sinRed() }).puerto);
+  assert.deepEqual([leerPista(CHAT_1), leerPista(CHAT_2), leerPista(CHAT_3)], [B, C, B]);
+
+  await revocarConCandado(cuentaB(), mundo().puerto);
+  assert.deepEqual([leerPista(CHAT_1), leerPista(CHAT_2), leerPista(CHAT_3)], [null, C, null]);
 });
 
 test("revocada con tokens rotados, también sale de la bóveda", async () => {

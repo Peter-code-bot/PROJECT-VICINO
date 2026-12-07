@@ -19,6 +19,7 @@
 import * as Sentry from "@sentry/nextjs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
+import { borrarPistasDeCuenta } from "@/lib/chat/pista-de-cuenta";
 import { createClient } from "@/lib/supabase/client";
 import { fetchConLimite } from "@/lib/supabase/fetch-con-limite";
 import type { Database } from "@/types/database.types";
@@ -77,6 +78,7 @@ export function revocarCuentaGuardada(cuenta: Cuenta): Promise<ResultadoRevocar>
     actualizarTokens,
     guardar: guardarCuenta,
     quitar: quitarCuenta,
+    olvidarPistas: borrarPistasDeCuenta,
   });
 }
 

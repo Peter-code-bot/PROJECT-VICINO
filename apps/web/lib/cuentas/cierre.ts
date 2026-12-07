@@ -23,7 +23,8 @@
  *   5. signOut() GLOBAL, igual que siempre: revoca la activa en todos los
  *      dispositivos. Si falla, no se navega (la sesion sigue viva) y se vuelve
  *      a pedir el registro de push que el paso 3 solto.
- *   6. La que se fue sale de la boveda; con `todas`, la boveda se vacia.
+ *   6. La que se fue sale de la boveda, y sus pistas de chat de esta pestaña;
+ *      con `todas`, la boveda se vacia.
  *   7. Si hay siguiente, se renueva la marca y se despierta con aplicarCuenta.
  *      Si eso falla, se avisa y se va a /login: ya no hay sesion.
  */
@@ -55,6 +56,8 @@ export interface PuertoCierre {
   marcar(userId: string): void;
   desmarcar(): void;
   reportar(paso: string, error: unknown, nivel?: "warning" | "error", extra?: Record<string, string>): void;
+  /** Borra de esta pestaña las pistas de chat de una cuenta que salio del telefono (borrarPistasDeCuenta). */
+  olvidarPistas(userId: string): void;
 }
 
 export interface OpcionesCierre {
@@ -126,7 +129,11 @@ export async function cerrarSesionConCuentas(puerto: PuertoCierre, opciones: Opc
   }
   if (error) return noSeCerro(error);
 
-  if (activa) puerto.boveda.quitar(activa);
+  if (activa) {
+    puerto.boveda.quitar(activa);
+    // Las de las dormidas ya se fueron al revocarlas (revocar-guardada.ts).
+    puerto.olvidarPistas(activa);
+  }
   if (todas) puerto.boveda.vaciar();
   if (!siguiente) return { ok: true, siguiente: null };
 

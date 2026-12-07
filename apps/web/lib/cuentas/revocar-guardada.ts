@@ -10,7 +10,8 @@
  * Revocada, la cuenta sale de la boveda tambien DENTRO del candado. Si saliera
  * despues de soltarlo, el llavero de otra pestaña podia tomarlo en medio,
  * refrescar con los tokens ya revocados y avisar «La sesion de X vencio» de
- * una cuenta que la persona estaba quitando a proposito.
+ * una cuenta que la persona estaba quitando a proposito. Con ella se van sus
+ * pistas de chat de esta pestaña (lib/chat/pista-de-cuenta.ts).
  *
  * La espera para conseguir el candado tiene tope (TOPE_ESPERA_CANDADO_MS):
  * agotada, no se revoca nada y vuelve como un fallo de red, que Quitar y Salir
@@ -40,6 +41,8 @@ export interface PuertoRevocarGuardada {
   guardar(datos: DatosCuenta): ResultadoGuardar;
   /** Saca la cuenta de la boveda (quitarCuenta). Solo dentro del candado y solo si la revocacion salio bien. */
   quitar(userId: string): void;
+  /** Borra sus pistas de chat de esta pestaña (borrarPistasDeCuenta). Tambien solo si la revocacion salio bien. */
+  olvidarPistas(userId: string): void;
 }
 
 export async function revocarConCandado(cuenta: Cuenta, puerto: PuertoRevocarGuardada): Promise<ResultadoRevocar> {
@@ -49,8 +52,13 @@ export async function revocarConCandado(cuenta: Cuenta, puerto: PuertoRevocarGua
   };
   const revocarYQuitar = async (): Promise<ResultadoRevocar> => {
     const resultado = await puerto.revocar(puerto.buscar(cuenta.userId) ?? cuenta, alRotar);
-    // Con un fallo de red la entrada se queda (con los tokens rotados, si los hubo) para reintentar.
-    if (resultado.ok) puerto.quitar(cuenta.userId);
+    // Con un fallo de red la entrada se queda (con los tokens rotados, si los
+    // hubo) para reintentar, y sus pistas de chat tambien.
+    if (resultado.ok) {
+      puerto.quitar(cuenta.userId);
+      // La cuenta ya salio del telefono: su id tampoco se queda en las pistas de esta pestaña.
+      puerto.olvidarPistas(cuenta.userId);
+    }
     return resultado;
   };
   try {
