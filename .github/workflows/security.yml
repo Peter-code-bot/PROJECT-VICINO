@@ -250,6 +250,12 @@ jobs:
       - name: Actividad diaria del proxy
         run: cd apps/web && node --import tsx --test lib/actividad/marcar-visto.test.ts
 
+      # Texto de los mensajes del chat: la limpieza de etiquetas de sendMessage
+      # da el mismo resultado que antes y recorre el texto una sola vez.
+      # Tambien vigila que el codigo del servidor no vuelva a hacerla con regex.
+      - name: Chat, limpieza del texto de los mensajes
+        run: cd apps/web && node --import tsx --test lib/chat/quitar-etiquetas.test.ts
+
       # Liquid Glass web (glisse 0.5.0, spec de Javier del 22-nov-2026): la
       # barra inferior y el header siguen dando a la app iOS (CromoNativo.swift)
       # el marcado que lee para dibujar los suyos; el Switch y el control
