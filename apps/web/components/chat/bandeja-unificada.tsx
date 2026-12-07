@@ -10,7 +10,9 @@
  * - Cada dormida: cargarListaDeCuenta con su cliente (clienteDeCuenta) y el
  *   llavero, al montar, con cada `revision` de useNoLeidosPorCuenta (un cambio
  *   en la base de esa cuenta, o la app que vuelve a primer plano) y en cada
- *   reintento. Mientras reintenta conserva su ultima lista buena y avisa.
+ *   reintento. Una `revision` no reinicia la carga en vuelo ni la espera del
+ *   reintento (lib/chat/ciclo-de-carga.ts). Mientras reintenta conserva su
+ *   ultima lista buena y avisa.
  * - unirBandeja ordena, deduplica (D12) y suma los no leidos de los filtros.
  *
  * El aviso de sesion vencida no se pinta aqui sino en ChatList (useVencidas):
@@ -28,6 +30,7 @@ import { useNoLeidosPorCuenta } from "@/hooks/use-no-leidos-cuentas";
 import { accionesDeOtraCuenta } from "@/lib/chat/acciones-de-otra-cuenta";
 import { filasDe, unirBandeja, type CuentaDeBandeja, type FiltroBandeja } from "@/lib/chat/bandeja";
 import { cargarListaDeCuenta, type EstadoLista } from "@/lib/chat/cargar-lista-de-cuenta";
+import { PRIMERA_CARGA, pasoDeCarga, type AccionDeCarga, type EventoDeCarga } from "@/lib/chat/ciclo-de-carga";
 import type { ChatDeLista } from "@/lib/chat/lista-core";
 import type { ResultadoOcultar } from "@/lib/chat/nucleos/ocultar";
 import { guardarPista } from "@/lib/chat/pista-de-cuenta";
@@ -192,22 +195,49 @@ interface CargaDeDormidaProps {
   alEstado(cuenta: CuentaConNombre, estado: EstadoLista): void;
 }
 
-/** Carga la lista de una dormida al montar, con cada `revision` y en cada reintento. No pinta nada. */
+/**
+ * Carga la lista de una dormida al montar, con cada `revision` y en cada
+ * reintento. Una `revision` no reinicia la carga en vuelo ni el intento: lo
+ * decide pasoDeCarga (lib/chat/ciclo-de-carga.ts). No pinta nada.
+ */
 function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaProps): null {
   // Un aviso a Sentry por cuenta con la bandeja abierta: sin arreglo, cada
   // reintento falla igual.
   const avisado = useRef(false);
+  // La revision que ya conoce el ciclo de carga, y como avisarle de otra.
+  const revisionVista = useRef(revision);
+  const avisarRevision = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     let vigente = true;
     let reintento: ReturnType<typeof setTimeout> | undefined;
+    let ciclo = PRIMERA_CARGA.ciclo;
     const reportar = (paso: string, error: unknown): void => {
       if (avisado.current) return;
       avisado.current = true;
       reportarCuentas(paso, error, "warning");
     };
 
+    function seguir(evento: EventoDeCarga): void {
+      if (!vigente) return;
+      const paso = pasoDeCarga(ciclo, evento);
+      ciclo = paso.ciclo;
+      hacer(paso.accion);
+    }
+
+    function hacer(accion: AccionDeCarga): void {
+      if (accion.tipo === "cargar") void cargar(accion.intento);
+      else if (accion.tipo === "esperar") reintento = setTimeout(() => seguir({ tipo: "reintento" }), accion.ms);
+    }
+
     async function cargar(intento: number): Promise<void> {
+      const estado = await leerLista(intento);
+      if (!vigente) return;
+      alEstado({ userId, nombre }, estado);
+      seguir({ tipo: "terminada", estado });
+    }
+
+    async function leerLista(intento: number): Promise<EstadoLista> {
       let supabase: SupabaseClient<Database>;
       try {
         supabase = clienteDeCuenta(userId);
@@ -215,28 +245,30 @@ function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaPr
         // Sin cliente (interruptor o configuracion) reintentar no arregla
         // nada: la cuenta no aporta filas, como si no estuviera.
         reportar("bandeja_cliente", error);
-        if (vigente) alEstado({ userId, nombre }, { estado: "fuera" });
-        return;
+        return { estado: "fuera" };
       }
-      const estado = await cargarListaDeCuenta(userId, {
+      return cargarListaDeCuenta(userId, {
         supabase,
         token: (id, rechazado) => llaveroDelTelefono().token(id, rechazado),
         intento,
         reportar: (error) => reportar("bandeja_lista", error),
       });
-      if (!vigente) return;
-      alEstado({ userId, nombre }, estado);
-      if (estado.estado === "reintentando") {
-        reintento = setTimeout(() => void cargar(intento + 1), estado.dentroDeMs);
-      }
     }
 
-    void cargar(0);
+    avisarRevision.current = () => seguir({ tipo: "revision" });
+    hacer(PRIMERA_CARGA.accion);
     return () => {
       vigente = false;
       clearTimeout(reintento);
+      avisarRevision.current = null;
     };
-  }, [userId, nombre, revision, alEstado]);
+  }, [userId, nombre, alEstado]);
+
+  useEffect(() => {
+    if (revision === revisionVista.current) return;
+    revisionVista.current = revision;
+    avisarRevision.current?.();
+  }, [revision]);
 
   return null;
 }
