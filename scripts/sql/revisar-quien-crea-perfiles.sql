@@ -148,7 +148,9 @@ alta AS (
 -- quitarle el INSERT de profiles no basta. Cuentan las vistas que leen profiles
 -- directamente o a traves de otra vista (aunque solo la lean en una
 -- subconsulta: mejor de mas que de menos) y las reglas de UPDATE, INSERT o
--- DELETE de cualquier otra tabla que la nombren. Solo nombres.
+-- DELETE de cualquier otra tabla que la nombren. El privilegio del cliente
+-- cuenta sea de tabla o de alguna columna; DELETE solo existe de tabla. Solo
+-- nombres.
 por_otro AS (
   WITH RECURSIVE sobre (oid) AS (
     SELECT 'public.profiles'::regclass::oid
@@ -167,8 +169,12 @@ por_otro AS (
            (SELECT string_agg(e.op, ', ' ORDER BY e.orden)
               FROM (VALUES (1, 'INSERT', 8), (2, 'UPDATE', 4), (3, 'DELETE', 16)) AS e (orden, op, bit)
              WHERE (pg_catalog.pg_relation_is_updatable(c.oid, false) & e.bit) = e.bit
-               AND (has_table_privilege('anon', c.oid, e.op)
-                    OR has_table_privilege('authenticated', c.oid, e.op))) AS ops
+               AND CASE e.op
+                     WHEN 'DELETE' THEN has_table_privilege('anon', c.oid, 'DELETE')
+                                        OR has_table_privilege('authenticated', c.oid, 'DELETE')
+                     ELSE has_any_column_privilege('anon', c.oid, e.op)
+                          OR has_any_column_privilege('authenticated', c.oid, e.op)
+                   END) AS ops
       FROM sobre s
       JOIN pg_catalog.pg_class c ON c.oid = s.oid AND c.relkind = 'v'
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -177,8 +183,12 @@ por_otro AS (
                           WHERE o.option_name = 'security_invoker'), false)
     UNION ALL
     SELECT 'regla ' || r.rulename || ' en ' || n.nspname || '.' || c.relname,
-           CASE WHEN has_table_privilege('anon', c.oid, e.op)
-                  OR has_table_privilege('authenticated', c.oid, e.op) THEN e.op END
+           CASE WHEN CASE e.op
+                       WHEN 'DELETE' THEN has_table_privilege('anon', c.oid, 'DELETE')
+                                          OR has_table_privilege('authenticated', c.oid, 'DELETE')
+                       ELSE has_any_column_privilege('anon', c.oid, e.op)
+                            OR has_any_column_privilege('authenticated', c.oid, e.op)
+                     END THEN e.op END
       FROM pg_catalog.pg_rewrite r
       JOIN (VALUES ('2', 'UPDATE'), ('3', 'INSERT'), ('4', 'DELETE')) AS e (tipo, op)
         ON e.tipo = r.ev_type::text

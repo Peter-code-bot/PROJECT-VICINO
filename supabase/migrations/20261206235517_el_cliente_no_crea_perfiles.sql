@@ -37,7 +37,8 @@
 --   4. que no hay otra puerta con los permisos de otro: ni una vista sin
 --      security_invoker sobre profiles (directa o a traves de otra vista) en
 --      la que anon o authenticated puedan insertar, ni una regla de otra tabla
---      que escriba en profiles y que anon o authenticated puedan disparar.
+--      que escriba en profiles y que anon o authenticated puedan disparar,
+--      tengan para ello un privilegio de tabla o solo de alguna columna.
 --      Las dos comprueban profiles con los privilegios y la RLS de su dueno,
 --      no con los de quien escribe en ellas.
 --
@@ -111,7 +112,10 @@ BEGIN
   -- 4. Las vistas que leen profiles, directa o indirectamente: su regla
   --    _RETURN depende de profiles o de otra de ellas. Cuenta tambien la que
   --    solo la lee en una subconsulta: mejor negarse de mas que dejar una
-  --    puerta. pg_relation_is_updatable: 8 es INSERT.
+  --    puerta. pg_relation_is_updatable: 8 es INSERT. El privilegio del
+  --    cliente cuenta sea de tabla o de alguna columna (como en
+  --    products_services): has_any_column_privilege ve los dos. DELETE solo
+  --    existe de tabla, y has_any_column_privilege lo rechaza.
   WITH RECURSIVE sobre (oid) AS (
     SELECT 'public.profiles'::regclass::oid
     UNION
@@ -133,8 +137,8 @@ BEGIN
          AND NOT coalesce((SELECT o.option_value::boolean
                              FROM pg_options_to_table(c.reloptions) o
                             WHERE o.option_name = 'security_invoker'), false)
-         AND (has_table_privilege('anon', c.oid, 'INSERT')
-              OR has_table_privilege('authenticated', c.oid, 'INSERT'))
+         AND (has_any_column_privilege('anon', c.oid, 'INSERT')
+              OR has_any_column_privilege('authenticated', c.oid, 'INSERT'))
       UNION ALL
       SELECT 'regla ' || r.rulename || ' en ' || n.nspname || '.' || c.relname
         FROM pg_rewrite r
@@ -147,8 +151,12 @@ BEGIN
                       WHERE d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid
                         AND d.refclassid = 'pg_class'::regclass
                         AND d.refobjid = 'public.profiles'::regclass)
-         AND (has_table_privilege('anon', c.oid, e.op)
-              OR has_table_privilege('authenticated', c.oid, e.op))
+         AND CASE e.op
+               WHEN 'DELETE' THEN has_table_privilege('anon', c.oid, 'DELETE')
+                                  OR has_table_privilege('authenticated', c.oid, 'DELETE')
+               ELSE has_any_column_privilege('anon', c.oid, e.op)
+                    OR has_any_column_privilege('authenticated', c.oid, e.op)
+             END
     ) x;
   IF v_puertas IS NOT NULL THEN
     RAISE EXCEPTION 'anon o authenticated todavia pueden escribir en public.profiles con los permisos de otro por: %', v_puertas;

@@ -475,8 +475,10 @@ async function casosDeRevision() {
     // Lo que postgres crea en public nace con todo para anon y authenticated
     // (el ALTER DEFAULT PRIVILEGES de montarBase, como en Supabase). Cuentan
     // la vista sin security_invoker, la que se monta sobre ella y la regla de
-    // otra tabla; no la vista security_invoker, ni la que no es actualizable,
-    // ni la que el cliente no puede escribir.
+    // otra tabla, tambien si el cliente las escribe con un privilegio de
+    // columna (como en products_services); no la vista security_invoker, ni la
+    // que no es actualizable, ni la que el cliente no puede escribir, ni una
+    // regla de DELETE de una tabla que el cliente no toca.
     await db.exec(`
       CREATE VIEW public.perfiles_puerta AS SELECT id, email, nombre FROM public.profiles;
       CREATE VIEW public.perfiles_puerta_2 AS SELECT id, email FROM public.perfiles_puerta;
@@ -484,11 +486,25 @@ async function casosDeRevision() {
       CREATE VIEW public.perfiles_conteo AS SELECT count(*) AS n FROM public.profiles;
       CREATE VIEW public.perfiles_solo_lectura AS SELECT id, email FROM public.profiles;
       REVOKE INSERT, UPDATE, DELETE ON public.perfiles_solo_lectura FROM anon, authenticated;
+      CREATE VIEW public.perfiles_por_columna AS SELECT id, email, nombre FROM public.profiles;
+      REVOKE ALL ON public.perfiles_por_columna FROM anon, authenticated;
+      GRANT INSERT (id, email), UPDATE (nombre) ON public.perfiles_por_columna TO authenticated;
       CREATE TABLE public.buzon (id uuid, email text);
       CREATE RULE buzon_a_perfiles AS ON INSERT TO public.buzon
-        DO INSTEAD INSERT INTO public.profiles (id, email) VALUES (NEW.id, NEW.email);`);
+        DO INSTEAD INSERT INTO public.profiles (id, email) VALUES (NEW.id, NEW.email);
+      CREATE TABLE public.buzon_por_columna (id uuid, email text);
+      REVOKE ALL ON public.buzon_por_columna FROM anon, authenticated;
+      GRANT INSERT (id, email) ON public.buzon_por_columna TO anon;
+      CREATE RULE buzon_por_columna_a_perfiles AS ON INSERT TO public.buzon_por_columna
+        DO INSTEAD INSERT INTO public.profiles (id, email) VALUES (NEW.id, NEW.email);
+      CREATE TABLE public.buzon_cerrado (id uuid, email text);
+      REVOKE ALL ON public.buzon_cerrado FROM anon, authenticated;
+      CREATE RULE buzon_cerrado_al_borrar AS ON DELETE TO public.buzon_cerrado
+        DO ALSO INSERT INTO public.profiles (id, email) VALUES (OLD.id, OLD.email);`);
     const { fila } = await revisar();
     assert.equal(fila(25), "regla buzon_a_perfiles en public.buzon (INSERT), "
+      + "regla buzon_por_columna_a_perfiles en public.buzon_por_columna (INSERT), "
+      + "vista public.perfiles_por_columna (INSERT, UPDATE), "
       + "vista public.perfiles_puerta (INSERT, UPDATE, DELETE), "
       + "vista public.perfiles_puerta_2 (INSERT, UPDATE, DELETE)");
   });
@@ -751,6 +767,34 @@ async function casosDeLaMigracion(arreglo: string | null, reversion: string | nu
       /buzon_a_perfiles/);
     await nadaAMedias();
   });
+  await caso("migracion: se niega si la vista sin security_invoker da el INSERT por columna", async () => {
+    // Como en products_services, el privilegio puede darse columna por columna:
+    // has_table_privilege no lo ve.
+    await revertir();
+    await db.exec(`CREATE VIEW public.perfiles_por_columna AS SELECT id, email, nombre FROM public.profiles;
+      REVOKE ALL ON public.perfiles_por_columna FROM anon, authenticated;
+      GRANT INSERT (id, email, nombre) ON public.perfiles_por_columna TO authenticated;`);
+    assert.match(rechazado(await aplicarArreglo(), "P0001", "la migracion dejo una vista con INSERT por columna"),
+      /perfiles_por_columna/);
+    await nadaAMedias();
+  });
+  await caso("migracion: se niega si una regla se dispara con un privilegio de columna, de INSERT o de UPDATE", async () => {
+    await revertir();
+    await db.exec(`CREATE TABLE public.buzon_por_columna (id uuid, email text);
+      REVOKE ALL ON public.buzon_por_columna FROM anon, authenticated;
+      GRANT INSERT (id, email) ON public.buzon_por_columna TO anon;
+      CREATE RULE buzon_por_columna_a_perfiles AS ON INSERT TO public.buzon_por_columna
+        DO INSTEAD INSERT INTO public.profiles (id, email) VALUES (NEW.id, NEW.email);
+      CREATE TABLE public.ajustes_por_columna (id uuid, email text);
+      REVOKE ALL ON public.ajustes_por_columna FROM anon, authenticated;
+      GRANT UPDATE (email) ON public.ajustes_por_columna TO authenticated;
+      CREATE RULE ajustes_a_perfiles AS ON UPDATE TO public.ajustes_por_columna
+        DO ALSO INSERT INTO public.profiles (id, email) VALUES (NEW.id, NEW.email);`);
+    const mensaje = rechazado(await aplicarArreglo(), "P0001", "la migracion dejo reglas que se disparan por columna");
+    assert.match(mensaje, /buzon_por_columna_a_perfiles/);
+    assert.match(mensaje, /ajustes_a_perfiles/);
+    await nadaAMedias();
+  });
   await caso("migracion: no la frenan una vista invoker, una no actualizable o que el cliente no escribe, una regla que no dispara ni una politica restrictiva; por la invoker X ya no crea su fila", async () => {
     await revertir();
     await db.exec(`CREATE VIEW public.perfiles_invoker WITH (security_invoker = true) AS SELECT id, email FROM public.profiles;
@@ -761,6 +805,8 @@ async function casosDeLaMigracion(arreglo: string | null, reversion: string | nu
       REVOKE ALL ON public.buzon_cerrado FROM anon, authenticated;
       CREATE RULE buzon_cerrado_a_perfiles AS ON INSERT TO public.buzon_cerrado
         DO INSTEAD INSERT INTO public.profiles (id, email) VALUES (NEW.id, NEW.email);
+      CREATE RULE buzon_cerrado_al_borrar AS ON DELETE TO public.buzon_cerrado
+        DO ALSO INSERT INTO public.profiles (id, email) VALUES (OLD.id, OLD.email);
       CREATE POLICY "solo restringe" ON public.profiles AS RESTRICTIVE FOR INSERT TO authenticated
         WITH CHECK (false);`);
     const aplicada = await aplicarArreglo();
