@@ -52,6 +52,9 @@ export const COLUMNAS_REDACTADAS: ReglasDeRedaccion = {
   // ai_analysis_raw guarda la nota completa del modelo, con el nombre leido de
   // la INE y observaciones libres; university_name es la universidad declarada.
   seller_verification: ["ai_analysis_raw", "university_name"],
+  // fcm_token es la direccion con la que FCM entrega avisos a ese telefono; la
+  // escribe usePushNotifications. El null del cierre de sesion pasa tal cual.
+  profiles: ["fcm_token"],
 };
 
 /**
