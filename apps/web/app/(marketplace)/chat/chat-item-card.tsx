@@ -168,7 +168,10 @@ export function ChatItemCard({ chat, onHidden, cuenta, ocultar = hideChat, alAbr
                 }`}
               >
                 {paraCuenta(cuenta.nombre)}
-                {chat.productoTitulo ?? (
+                {/* Un titulo vacio cuenta como sin titulo, igual que en la rama sin cuenta. */}
+                {chat.productoTitulo ? (
+                  chat.productoTitulo
+                ) : (
                   <span className="italic text-[color:var(--fg-dim)]">Chat general</span>
                 )}
               </p>
