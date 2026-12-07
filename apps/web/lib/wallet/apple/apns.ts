@@ -22,6 +22,12 @@ const APNS = "https://api.push.apple.com";
 const TIEMPO_MAXIMO_MS = 10_000;
 const TOKENS_POR_LLAMADA = 5;
 const MOTIVOS_TOKEN_INVALIDO = new Set(["BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic", "ExpiredToken"]);
+/**
+ * Un motivo de Apple es un identificador (`BadTopic`, `InternalServerError`),
+ * no una frase. Lo escribe quien contesta y el mensaje llega a Sentry y a la
+ * base: entra al error solo con esa forma, la misma que en google/api.ts.
+ */
+const MOTIVO_APNS = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 
 export async function notificarApns(config: ConfigApple, pushTokens: string[]): Promise<ResultadoApns> {
   const resultado: ResultadoApns = { enviados: 0, invalidos: [], errores: [] };
@@ -57,7 +63,7 @@ export async function notificarApns(config: ConfigApple, pushTokens: string[]): 
       const { estado, motivo } = respuesta.value;
       if (estado === 200) resultado.enviados += 1;
       else if (estado === 410 || (estado === 400 && MOTIVOS_TOKEN_INVALIDO.has(motivo))) resultado.invalidos.push(token);
-      else resultado.errores.push(`${cual}: HTTP ${estado}${motivo ? ` ${motivo}` : ""}`);
+      else resultado.errores.push(`${cual}: HTTP ${estado}${MOTIVO_APNS.test(motivo) ? ` ${motivo}` : ""}`);
     });
   } finally {
     sesion.close();

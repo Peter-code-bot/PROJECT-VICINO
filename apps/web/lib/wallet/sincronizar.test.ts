@@ -217,18 +217,20 @@ function trozoDelToken(texto: string, token: string): string | null {
   return null;
 }
 
+/** Apple con valores de prueba: el doble de node:http2 no los usa. */
+const configApple: ConfigWallet = {
+  apple: {
+    passTypeId: "pass.vicino.invalid",
+    teamId: "EQUIPO0001",
+    signerCert: "certificado-de-prueba",
+    signerKey: "llave-de-prueba",
+    wwdr: "wwdr-de-prueba",
+  },
+  google: null,
+  siteUrl: "https://vicino.invalid",
+};
+
 test("un fallo de APNs no lleva caracteres del token a Sentry, a la base ni al resumen", async () => {
-  const config: ConfigWallet = {
-    apple: {
-      passTypeId: "pass.vicino.invalid",
-      teamId: "EQUIPO0001",
-      signerCert: "certificado-de-prueba",
-      signerKey: "llave-de-prueba",
-      wwdr: "wwdr-de-prueba",
-    },
-    google: null,
-    siteUrl: "https://vicino.invalid",
-  };
   const sentry = sentryEspia();
   const { admin, peticiones } = baseDeDatos({
     wallet_passes: [pase("apple")],
@@ -247,7 +249,7 @@ test("un fallo de APNs no lleva caracteres del token a Sentry, a la base ni al r
     },
   });
 
-  const resumen = await sincronizar.procesarTrabajosWallet(admin, config);
+  const resumen = await sincronizar.procesarTrabajosWallet(admin, configApple);
 
   assert.equal(resumen.fallidos, 1);
   assert.equal(sentry.captureException.llamadas.length, 1);
@@ -263,4 +265,39 @@ test("un fallo de APNs no lleva caracteres del token a Sentry, a la base ni al r
   assert.equal(error.message, `apple: ${esperado}`);
   assert.deepEqual(cuerpoDe(peticiones, "rpc/wallet_job_terminar", "p_error"), [`apple: ${esperado}`]);
   assert.deepEqual(cuerpoDe(peticiones, "wallet_passes", "ultimo_error").filter((v) => v !== null), [esperado]);
+});
+
+test("un motivo de APNs que no es un identificador no entra al mensaje", async () => {
+  const sentry = sentryEspia();
+  const { admin, peticiones } = baseDeDatos({
+    wallet_passes: [pase("apple")],
+    apple_device_registrations: [
+      { device_library_identifier: "dispositivo-a", push_token: TOKEN_A },
+      { device_library_identifier: "dispositivo-b", push_token: TOKEN_B },
+    ],
+  });
+  // El motivo lo escribe quien contesta. Si repite el token o es una frase,
+  // se queda fuera y el mensaje dice solo el estado HTTP.
+  const sincronizar = await cargarReal<Sincronizar>("lib/wallet/sincronizar.ts", {
+    stubs: {
+      "@sentry/nextjs": sentry,
+      "node:http2": http2Falso({
+        [TOKEN_A]: { estado: 500, cuerpo: JSON.stringify({ reason: TOKEN_A }) },
+        [TOKEN_B]: { estado: 400, cuerpo: JSON.stringify({ reason: "Bad device token" }) },
+      }),
+    },
+  });
+
+  const resumen = await sincronizar.procesarTrabajosWallet(admin, configApple);
+
+  assert.equal(resumen.fallidos, 1);
+  assert.equal(sentry.captureException.llamadas.length, 1);
+  const sale = loQueSale(sentry, peticiones, resumen);
+  const trozo = trozoDelToken(sale, TOKEN_A);
+  assert.equal(trozo, null, `salio un trozo del token de APNs (${trozo}): ${sale}`);
+  const esperado = "APNs: token 1 de 2: HTTP 500; token 2 de 2: HTTP 400";
+  const [error] = sentry.captureException.llamadas[0]!;
+  assert.ok(error instanceof Error);
+  assert.equal(error.message, `apple: ${esperado}`);
+  assert.deepEqual(cuerpoDe(peticiones, "rpc/wallet_job_terminar", "p_error"), [`apple: ${esperado}`]);
 });
