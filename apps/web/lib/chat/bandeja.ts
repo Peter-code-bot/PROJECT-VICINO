@@ -105,3 +105,17 @@ export function filasDe(bandeja: Bandeja, filtro: FiltroBandeja): FilaDeBandeja[
   if (filtro === "todas") return [...bandeja.filas];
   return bandeja.filas.filter((fila) => fila.cuenta.userId === filtro);
 }
+
+/** Lo que se pinta bajo los filtros de la bandeja. */
+export type ContenidoDeBandeja = "filas" | "esqueleto" | "vacio";
+
+/**
+ * Bajo los filtros van las filas si hay alguna, aunque falte la lista de una
+ * dormida. Sin filas, el esqueleto de la lista mientras alguna dormida no ha
+ * contestado por primera vez (`pendiente`), en vez de un hueco; y el vacio de
+ * hoy cuando ya contestaron todas.
+ */
+export function contenidoDeBandeja(filas: number, pendiente: boolean): ContenidoDeBandeja {
+  if (filas > 0) return "filas";
+  return pendiente ? "esqueleto" : "vacio";
+}

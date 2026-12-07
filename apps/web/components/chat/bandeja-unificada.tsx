@@ -14,6 +14,8 @@
  *   reintento (lib/chat/ciclo-de-carga.ts). Mientras reintenta conserva su
  *   ultima lista buena y avisa.
  * - unirBandeja ordena, deduplica (D12) y suma los no leidos de los filtros.
+ * - Sin filas, mientras alguna dormida no contesta por primera vez, bajo los
+ *   filtros va el esqueleto de la lista (contenidoDeBandeja).
  *
  * El aviso de sesion vencida no se pinta aqui sino en ChatList (useVencidas):
  * si la vencida era la unica dormida, esta bandeja se desmonta y el aviso
@@ -26,9 +28,16 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cleanDisplayName, publicProfileName } from "@vicino/shared";
 import { ChatItemCard } from "@/app/(marketplace)/chat/chat-item-card";
+import { SkeletonLista } from "@/components/shared/loading-skeletons";
 import { useNoLeidosPorCuenta } from "@/hooks/use-no-leidos-cuentas";
 import { accionesDeOtraCuenta } from "@/lib/chat/acciones-de-otra-cuenta";
-import { filasDe, unirBandeja, type CuentaDeBandeja, type FiltroBandeja } from "@/lib/chat/bandeja";
+import {
+  contenidoDeBandeja,
+  filasDe,
+  unirBandeja,
+  type CuentaDeBandeja,
+  type FiltroBandeja,
+} from "@/lib/chat/bandeja";
 import { cargarListaDeCuenta, type EstadoLista } from "@/lib/chat/cargar-lista-de-cuenta";
 import { PRIMERA_CARGA, pasoDeCarga, type AccionDeCarga, type EventoDeCarga } from "@/lib/chat/ciclo-de-carga";
 import type { ChatDeLista } from "@/lib/chat/lista-core";
@@ -96,7 +105,9 @@ export function BandejaUnificada({ activa, chatsDeActiva, alOcultarDeActiva, alV
   // Si la cuenta del filtro ya no esta, vuelve a «Todas».
   const elegido = cuentasDeBandeja.some((cuenta) => cuenta.userId === filtro) ? filtro : "todas";
   const filas = filasDe(bandeja, elegido);
+  // Alguna dormida aun no contesta por primera vez (ni ok, ni fallo).
   const pendiente = dormidas.some((cuenta) => !listas.has(cuenta.userId));
+  const contenido = contenidoDeBandeja(filas.length, pendiente);
   const opciones: OpcionDeFiltro[] = [
     { filtro: "todas", nombre: "Todas", noLeidos: bandeja.total },
     ...cuentasDeBandeja.map((cuenta) => ({
@@ -123,7 +134,7 @@ export function BandejaUnificada({ activa, chatsDeActiva, alOcultarDeActiva, alV
         .map((cuenta) => (
           <AvisoDeCuenta key={cuenta.userId} texto={noPudimosCargar(nombreVisible(cuenta))} />
         ))}
-      {filas.length > 0 ? (
+      {contenido === "filas" ? (
         <div className="space-y-3 stagger">
           {filas.map(({ llave, cuenta, esActiva, fila }) => (
             <ChatItemCard
@@ -138,7 +149,9 @@ export function BandejaUnificada({ activa, chatsDeActiva, alOcultarDeActiva, alV
             />
           ))}
         </div>
-      ) : pendiente ? null : (
+      ) : contenido === "esqueleto" ? (
+        <SkeletonLista etiqueta="Cargando tus chats" />
+      ) : (
         vacio
       )}
     </>

@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { filasDe, unirBandeja, type CuentaDeBandeja, type FilaDeBandeja } from "./bandeja";
+import { contenidoDeBandeja, filasDe, unirBandeja, type CuentaDeBandeja, type FilaDeBandeja } from "./bandeja";
 import type { ChatDeLista } from "./lista-core";
 
 const A = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -186,6 +186,16 @@ test("filasDe filtra por cuenta y «todas» devuelve todo", () => {
   assert.equal(filasDe(bandeja, "todas").length, 2);
   assert.deepEqual(filasDe(bandeja, B).map((f) => f.fila.id), ["c2"]);
   assert.deepEqual(filasDe(bandeja, C), []);
+});
+
+test("bajo los filtros, sin filas y con una dormida sin contestar, va el esqueleto y no un hueco", () => {
+  assert.equal(contenidoDeBandeja(0, true), "esqueleto");
+});
+
+test("bajo los filtros: con filas, las filas aunque falte una dormida; sin filas y sin pendientes, el vacío", () => {
+  assert.equal(contenidoDeBandeja(2, true), "filas");
+  assert.equal(contenidoDeBandeja(2, false), "filas");
+  assert.equal(contenidoDeBandeja(0, false), "vacio");
 });
 
 test("no muta lo que recibe", () => {
