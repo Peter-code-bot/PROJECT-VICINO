@@ -9,12 +9,9 @@ import { createClient } from "@/lib/supabase/server";
 import type { ProductoChat } from "@/lib/chat/producto-activo";
 import { loadChatCatalog, type CatalogoChat } from "@/lib/chat/catalogo-chat";
 import type { Database } from "@/types/database.types";
-import { inquiryContext, opaqueId } from "@/lib/atribucion/contrato";
 import {
-  sendMessageSchema,
   getOrCreateChatSchema,
   iniciarConversacionSchema,
-  markChatReadSchema,
   createSaleConfirmationSchema,
   confirmSaleSchema,
   cancelSaleSchema,
@@ -28,6 +25,11 @@ import {
   llamarIniciarConversacion,
   traducirErrorIniciarConversacion,
 } from "@/lib/chat/iniciar-conversacion";
+import { enviarMensaje, prevalidarTexto } from "@/lib/chat/nucleos/enviar";
+import { marcarLeido } from "@/lib/chat/nucleos/marcar-leido";
+import { ocultarChat } from "@/lib/chat/nucleos/ocultar";
+import { mensajesAnteriores, type ResultadoAnteriores } from "@/lib/chat/nucleos/anteriores";
+import { contarNoLeidos } from "@/lib/chat/nucleos/no-leidos";
 
 export async function getOrCreateChat(sellerId: string, productId?: string) {
   const supabase = await createClient();
@@ -172,123 +174,26 @@ export async function iniciarConversacion(input: {
 }
 
 /**
- * A5.1: cursor-based load-older for chat history.
- *
- * Returns messages strictly OLDER than `cursor` (ISO timestamp of the
- * currently-oldest message in view), ordered ASC for prepend at the
- * top of the existing list. `nextCursor` is the created_at of the
- * OLDEST returned item if the page was full; null otherwise (signals
- * "no more pages" to use-infinite-cursor.hasMore).
- *
- * RLS enforced: the SSR initial 50 in app/(marketplace)/chat/[id]/page.tsx
- * uses the same Supabase client and the same chats/messages policies.
- * If a user is not a participant of `chatId`, the SELECT returns 0 rows.
+ * A5.1: cursor-based load-older for chat history, con la sesion de la cookie.
+ * La consulta vive en lib/chat/nucleos/anteriores.ts.
  */
 export async function getMessagesBefore(
   chatId: string,
   cursor: string,
   limit: number = 30,
-): Promise<{
-  items: Array<{
-    id: string;
-    chat_id: string;
-    autor_id: string;
-    texto: string;
-    attachments: unknown;
-    // Los tres nullables salen del esquema real de `messages`: created_at y
-    // los dos leido_por_* tienen DEFAULT, no NOT NULL. En la practica nunca
-    // llegan vacios, pero el tipo no puede prometer lo que la base no obliga.
-    created_at: string | null;
-    leido_por_comprador: boolean | null;
-    leido_por_vendedor: boolean | null;
-    message_type?: string | null;
-    intent_status?: string | null;
-    publicacion_id?: string | null;
-    sale_confirmation_id?: string | null;
-  }>;
-  nextCursor: string | null;
-  error?: string;
-}> {
+): Promise<ResultadoAnteriores> {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { items: [], nextCursor: null, error: "No autenticado" };
 
-  // CODEX M4 fix: validate the cursor BEFORE issuing the query. The
-  // cursor is a client-supplied string; if it is not a valid ISO
-  // timestamp, Supabase/Postgres rejects the cast with a verbose
-  // message ("invalid input syntax for type timestamp with time zone")
-  // that would leak DB internals to the client. Return a generic
-  // error instead and never touch the DB on a malformed cursor.
-  if (Number.isNaN(Date.parse(cursor))) {
-    return { items: [], nextCursor: null, error: "Cursor invalido" };
-  }
-
-  // CODEX H2 fix: clamp the limit so a hostile direct caller cannot
-  // request a huge page. 50 is generous for the chat load-older case
-  // (the default is 30) without exposing the table to a 10k-row scan.
-  const safeLimit = Math.min(Math.max(1, limit), 50);
-
-  // Fetch DESC by created_at + .lt(cursor) to get the immediately-older
-  // page. Reverse to ASC for the call-site to prepend without
-  // additional sort. nextCursor = the oldest (now first) item's
-  // created_at if the page filled; null otherwise.
-  // Fetch the chat to check soft-delete timestamps for the current user
-  const { data: chat } = await supabase
-    .from("chats")
-    .select("comprador_id, vendedor_id, deleted_at_comprador, deleted_at_vendedor")
-    .eq("id", chatId)
-    .single();
-
-  if (!chat) return { items: [], nextCursor: null, error: "Chat no encontrado" };
-  if (user.id !== chat.comprador_id && user.id !== chat.vendedor_id) {
-    return { items: [], nextCursor: null, error: "No autorizado" };
-  }
-
-  const isBuyer = user.id === chat.comprador_id;
-  const deletedAt = isBuyer ? chat.deleted_at_comprador : chat.deleted_at_vendedor;
-
-  const messagesQuery = supabase
-    .from("messages")
-    .select(
-      "id, chat_id, autor_id, texto, attachments, created_at, leido_por_comprador, leido_por_vendedor, message_type, intent_status, publicacion_id, sale_confirmation_id",
-    )
-    .eq("chat_id", chatId)
-    .lt("created_at", cursor)
-    .order("created_at", { ascending: false })
-    .limit(safeLimit);
-
-  if (deletedAt) {
-    messagesQuery.gt("created_at", deletedAt);
-  }
-
-  const { data, error } = await messagesQuery;
-
-  if (error) return { items: [], nextCursor: null, error: error.message };
-
-  const items = (data ?? []).reverse();
-  // El cursor ES un created_at: si el mensaje mas viejo de esta pagina no
-  // trae uno, no hay siguiente pagina que pedir y se corta aqui en vez de
-  // inventar una marca de tiempo que dejaria fuera mensajes reales.
-  const nextCursor = items.length === safeLimit ? items[0]?.created_at ?? null : null;
-  return { items, nextCursor };
+  return mensajesAnteriores({ supabase, userId: user.id }, { chatId, cursor, limit });
 }
 
 /**
- * Manda un mensaje, con texto, con fotos, o con las dos cosas.
- *
- * LOS ADJUNTOS VIAJAN EN EL MISMO INSERT, A PROPOSITO. La tentacion es insertar
- * el mensaje y despues actualizarlo con las fotos, y seria un fallo mudo:
- * messages NO TIENE NINGUNA POLICY DE UPDATE, asi que ese segundo paso afecta a
- * cero filas y PostgREST lo devuelve sin error. El mensaje quedaria publicado
- * sin sus fotos y nadie se enteraria.
- *
- * Las rutas se comprueban aqui Y en la base. La de aqui existe para dar un
- * mensaje legible; la que obliga de verdad es el constraint
- * messages_attachments_validos, porque la policy de INSERT de messages permite
- * escribir directamente desde el navegador con la llave anon — esta accion es
- * el camino normal, no el unico.
+ * Manda un mensaje, con texto, con fotos, o con las dos cosas, con la sesion de
+ * la cookie. El insert y sus reglas viven en lib/chat/nucleos/enviar.ts.
  */
 export async function sendMessage(
   chatId: string,
@@ -297,11 +202,9 @@ export async function sendMessage(
   inquiryProductId?: string | null,
   replyToMessageId?: string | null,
 ) {
-  if (typeof texto !== "string") return { error: "Mensaje inválido" };
-  // Strip HTML tags without entity-encoding: chat renders as plain text so React handles XSS
-  const safeTexto = texto.trim().replace(/<[^>]*>/g, "");
-  if (safeTexto.length > 2000) return { error: "Mensaje inválido" };
-  if (!safeTexto && attachments.length === 0) return { error: "Mensaje inválido" };
+  // Antes de Auth y del rate limit, como siempre: un texto que no pasa no gasta
+  // ni una consulta ni la cuota.
+  if (!prevalidarTexto(texto, attachments).ok) return { error: "Mensaje inválido" };
 
   const supabase = await createClient();
   const {
@@ -313,61 +216,14 @@ export async function sendMessage(
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const parsed = sendMessageSchema.safeParse({
-    chat_id: chatId,
-    texto: safeTexto,
-    attachments,
-  });
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Mensaje inválido" };
-  }
-
-  // Cada foto tiene que vivir bajo <chat>/<autor>/. Se comprueba con el chatId
-  // ya validado y el user.id de la sesion, nunca con nada que venga del cliente.
-  const prefijo = `${parsed.data.chat_id}/${user.id}/`;
-  if (parsed.data.attachments.some((a) => !a.path.startsWith(prefijo))) {
-    return { error: "Adjunto inválido" };
-  }
-
-  // The private context is checked by SQL for buyer/chat/listing ownership.
-  // Creating it has no contact effect. The message insert derives the fact
-  // atomically, avoiding a second analytics write after delivery.
-  let metricContext: string | null = null;
-  const explicitReply = process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED === "true" ? opaqueId(replyToMessageId) : null;
-  const inquiryProduct = opaqueId(inquiryProductId);
-  if (process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED === "true" && inquiryProduct && !explicitReply) {
-    try {
-      const { data, error } = await supabase.rpc("crear_contexto_consulta_metricas", {
-        p_chat_id: parsed.data.chat_id, p_publicacion_id: inquiryProduct,
-      });
-      if (!error) metricContext = inquiryContext(data);
-    } catch { /* Deliver without attribution when its evidence is unavailable. */ }
-  }
-
-  const { data: inserted, error } = await supabase
-    .from("messages")
-    .insert({
-      chat_id: parsed.data.chat_id,
-      autor_id: user.id,
-      texto: parsed.data.texto,
-      attachments: parsed.data.attachments,
-      ...(metricContext ? { metricas_contexto_id: metricContext } : {}),
-      // BEFORE INSERT resolves only this authorized buyer message. A missing
-      // context on an explicit reply must not fall back to a different inquiry.
-      ...(explicitReply ? { metricas_respuesta_a: explicitReply } : {}),
-    })
-    .select("id")
-    .single();
-
-  if (error) {
-    // 23514 es uno de los dos constraints de arriba rechazando la fila. Es lo
-    // unico que separa "te falta algo" de "la base esta rota", y sin traducirlo
-    // el usuario veria el texto crudo de Postgres.
-    if (error.code === "23514") return { error: "El mensaje o sus fotos no son válidos" };
-    return { error: error.message };
-  }
-  if (!inserted) return { error: "No se pudo enviar el mensaje" };
-  return { success: true as const, data: { id: inserted.id } };
+  // El texto va tal cual: enviarMensaje lo prevalida otra vez y asi se limpia
+  // una sola vez (ver prevalidarTexto).
+  const resultado = await enviarMensaje(
+    { supabase, userId: user.id },
+    { chatId, texto, adjuntos: attachments, inquiryProductId, replyToMessageId },
+  );
+  if ("error" in resultado) return { error: resultado.error };
+  return { success: true as const, data: { id: resultado.data.id } };
 }
 
 /**
@@ -431,41 +287,8 @@ export async function markAsRead(chatId: string) {
   const rate = await enforce(chatReadRateLimit, `chat-read:${user.id}`);
   if (!rate.ok) return { ok: false, status: 429 };
 
-  const parsed = markChatReadSchema.safeParse({ chat_id: chatId });
-  if (!parsed.success) return { ok: false, status: 400 };
-
-  // Verify membership here as well: historical DB definitions of this
-  // SECURITY DEFINER RPC differ. Never trust a client-supplied user ID.
-  const { data: chat, error: chatError } = await supabase.from("chats")
-    .select("comprador_id, vendedor_id").eq("id", parsed.data.chat_id).maybeSingle();
-  if (chatError) return { ok: false, status: 503 };
-  if (!chat || (chat.comprador_id !== user.id && chat.vendedor_id !== user.id)) return { ok: false, status: 404 };
-
-  // mark_messages_as_read es SECURITY DEFINER y levanta 'unauthenticated',
-  // 'chat not found' o 'forbidden: no eres participante de este chat' como
-  // excepcion. El await pelado descartaba el { error } entero, asi que un
-  // contador de no leidos pegado no dejaba rastro en ningun lado.
-  const { error: markReadErr } = await supabase.rpc("mark_messages_as_read", {
-    p_chat_id: parsed.data.chat_id,
-    p_user_id: user.id,
-  });
-
-  // Solo se registra: marcar leido es un efecto secundario de abrir el chat y
-  // no debe romper nada de cara al usuario. Sentry conserva el `details` de
-  // Postgres, que es donde el motor nombra la columna o la policy.
-  if (markReadErr) {
-    Sentry.captureException(markReadErr, {
-      tags: { action: "markAsRead" },
-      extra: {
-        chatId: parsed.data.chat_id,
-        code: markReadErr.code,
-        details: markReadErr.details,
-        hint: markReadErr.hint,
-      },
-    });
-    return { ok: false, status: 503 };
-  }
-  return { ok: true, status: 200 };
+  // La membresia, la RPC y su reporte a Sentry viven en lib/chat/nucleos/marcar-leido.ts.
+  return marcarLeido({ supabase, userId: user.id }, chatId);
 }
 
 type ChatContractError = { error: string; code: string };
@@ -656,16 +479,7 @@ export async function getTotalUnreadChats() {
   if (authError && authError.name !== "AuthSessionMissingError") return { count: 0, userId: null, error: "No se pudo actualizar el contador" };
   if (!user) return { count: 0, userId: null, error: null };
 
-  const [{ data: buyerChats, error: buyerError }, { data: sellerChats, error: sellerError }] = await Promise.all([
-    supabase.from("chats").select("no_leidos_comprador").eq("comprador_id", user.id),
-    supabase.from("chats").select("no_leidos_vendedor").eq("vendedor_id", user.id),
-  ]);
-
-  if (buyerError || sellerError) return { count: 0, userId: user.id, error: "No se pudo actualizar el contador" };
-  return { userId: user.id, error: null, count: (
-    (buyerChats?.reduce((sum, c) => sum + (c.no_leidos_comprador ?? 0), 0) ?? 0) +
-    (sellerChats?.reduce((sum, c) => sum + (c.no_leidos_vendedor ?? 0), 0) ?? 0)
-  ) };
+  return contarNoLeidos({ supabase, userId: user.id });
 }
 
 export async function hideChat(chatId: string) {
@@ -684,27 +498,9 @@ export async function hideChat(chatId: string) {
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const { data: chat } = await supabase
-    .from("chats")
-    .select("comprador_id, vendedor_id")
-    .eq("id", chatId)
-    .single();
-
-  if (!chat) return { error: "Chat no encontrado" };
-  if (chat.comprador_id !== user.id && chat.vendedor_id !== user.id)
-    return { error: "Sin permiso" };
-
-  const isBuyer = chat.comprador_id === user.id;
-  const updates = isBuyer
-    ? { oculto_para_comprador: true, deleted_at_comprador: new Date().toISOString() }
-    : { oculto_para_vendedor: true, deleted_at_vendedor: new Date().toISOString() };
-
-  const { error } = await supabase
-    .from("chats")
-    .update(updates)
-    .eq("id", chatId);
-
-  if (error) return { error: error.message };
+  // Que lado se oculta lo decide lib/chat/nucleos/ocultar.ts.
+  const resultado = await ocultarChat({ supabase, userId: user.id }, chatId);
+  if ("error" in resultado) return { error: resultado.error };
 
   await revalidatePath("/chat");
   return { success: true };

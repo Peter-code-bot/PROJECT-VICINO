@@ -1,8 +1,8 @@
 import "server-only";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/types/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioOInvitado } from "@/lib/session-auth";
+import type { ContextoChat } from "@/lib/chat/contexto";
+import { listaDeChats } from "@/lib/chat/lista-core";
 
 /**
  * Sesion que quien llama YA resolvio. La pagina de /chat pasa por
@@ -10,40 +10,15 @@ import { usuarioOInvitado } from "@/lib/session-auth";
  * la mano: aceptarlos evita un segundo viaje a Auth por navegacion solo para
  * volver a obtener el mismo id.
  */
-export interface ChatListContext {
-  supabase: SupabaseClient<Database>;
-  userId: string;
-}
+export type ChatListContext = ContextoChat;
 
-export async function getChatList(ctx?: ChatListContext) {
+/** La consulta vive en lib/chat/lista-core.ts, que tambien corre en el navegador. */
+export async function getChatList(ctx?: ChatListContext): Promise<Awaited<ReturnType<typeof listaDeChats>> | null> {
   // Sin contexto (la ruta /api/session/chats, que no tiene a nadie delante)
   // la sesion se resuelve aqui, como siempre.
   const session = ctx ?? (await resolverSesion());
   if (!session) return null;
-  const { supabase, userId } = session;
-  // Get user's chats
-  const { data: chats } = await supabase
-    .from("chats")
-    .select(
-      `
-      id, updated_at, no_leidos_comprador, no_leidos_vendedor,
-      oculto_para_comprador, oculto_para_vendedor,
-      comprador:profiles!comprador_id(id, nombre, foto, es_vendedor, seller_type, nombre_negocio),
-      vendedor:profiles!vendedor_id(id, nombre, foto, es_vendedor, seller_type, nombre_negocio),
-      ultimo_producto:products_services!ultimo_producto_id(titulo)
-    `
-    ).throwOnError()
-    .or(`comprador_id.eq.${userId},vendedor_id.eq.${userId}`)
-    .order("updated_at", { ascending: false });
-
-  // Filtrar chats ocultos para este usuario (soft delete)
-  const visibleChats = chats?.filter((chat) => {
-    const compradorProfile = Array.isArray(chat.comprador) ? chat.comprador[0] : chat.comprador;
-    const isBuyer = compradorProfile?.id === userId;
-    return isBuyer ? !chat.oculto_para_comprador : !chat.oculto_para_vendedor;
-  }) ?? [];
-
-  return { userId, value: { visibleChats, userId } };
+  return listaDeChats(session);
 }
 
 async function resolverSesion(): Promise<ChatListContext | null> {

@@ -119,7 +119,7 @@ test("chat detail preserves explicit listing A when the shared header is B, in b
       const other = current === buyer ? seller : buyer;
       const filters: Array<[string, unknown]> = [];
       const page = await cargarReal<{ default: (input: unknown) => Promise<{ props: { inquiryProduct: { id: string; titulo: string }; product: { id: string } } }> }>("app/(marketplace)/chat/[id]/page.tsx", {
-        aislarEntrada: { reales: ["@/lib/atribucion/contrato"] },
+        aislarEntrada: { reales: ["@/lib/atribucion/contrato", "@/lib/chat/cargar-chat"] },
         stubs: {
           "next/navigation": { redirect: () => assert.fail("unexpected redirect"), notFound: () => assert.fail("unexpected notFound") },
           "@/lib/supabase/server": { createClient: async () => ({
@@ -158,7 +158,8 @@ test("human message carries atomic immutable context; unavailable analytics stil
       const inserts: Array<Record<string, unknown>> = [];
       const calls: string[] = [];
       const actions = await cargarReal<typeof import("../../app/(marketplace)/chat/actions")>("app/(marketplace)/chat/actions.ts", {
-        aislarEntrada: { reales: ["@vicino/shared", "@/lib/atribucion/contrato"] },
+        // sendMessage delega el insert y las metricas en el nucleo de enviar.
+        aislarEntrada: { reales: ["@vicino/shared", "@/lib/atribucion/contrato", "@/lib/chat/nucleos/enviar"] },
         stubs: {
           "@sentry/nextjs": {},
           "@/lib/rate-limit": { writeRateLimit: null, enforce: async () => ({ ok: true }) },

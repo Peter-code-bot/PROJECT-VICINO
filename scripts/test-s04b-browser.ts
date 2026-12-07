@@ -109,7 +109,11 @@ async function main() {
       resolveDir: web, loader: "tsx" },
     bundle: true, platform: "browser", format: "iife", write: false, jsx: "automatic",
     outfile: path.join(out, "s04b.js"),
-    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"development"' },
+    tsconfig: path.join(web, "tsconfig.json"), define: {
+      "process.env.NODE_ENV": '"development"',
+      "process.env.NEXT_PUBLIC_VICINO_BEHAVIOR_ATTRIBUTION_ENABLED": '"false"',
+      "process.env.NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA": '"false"',
+    },
     plugins: [{ name: "server-action-boundaries", setup(build: any) {
       build.onResolve({ filter: /.*/ }, (args: any) => Object.hasOwn(mocks, args.path) ? { path: args.path, namespace: "mock" } : undefined);
       build.onLoad({ filter: /.*/, namespace: "mock" }, (args: any) => ({ contents: mocks[args.path], loader: "js", resolveDir: web }));

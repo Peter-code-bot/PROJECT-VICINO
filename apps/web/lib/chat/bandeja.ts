@@ -1,0 +1,121 @@
+import { filaDeChat, type FilaDeChat } from "./fila-de-chat";
+import type { ChatDeLista } from "./lista-core";
+
+export type { FilaDeChat } from "./fila-de-chat";
+
+/** Una cuenta guardada en el telefono, tal como la muestra la bandeja. */
+export interface CuentaDeBandeja {
+  userId: string;
+  nombre: string;
+  foto: string | null;
+  /** Marca de tiempo (ms) del ultimo uso de la cuenta; desempata D12. */
+  ultimoUso: number;
+}
+
+/** Una fila de la bandeja: la fila del chat mas la cuenta con la que se ve. */
+export interface FilaDeBandeja {
+  /** `<userId de la cuenta>:<chatId>`: unica en toda la bandeja. */
+  llave: string;
+  cuenta: CuentaDeBandeja;
+  esActiva: boolean;
+  fila: FilaDeChat;
+}
+
+export interface Bandeja {
+  filas: FilaDeBandeja[];
+  /** No leidos de las filas que quedan, por cuenta. Solo trae las cuentas con lista. */
+  noLeidos: ReadonlyMap<string, number>;
+  total: number;
+}
+
+/** "todas" o el userId de una cuenta. */
+export type FiltroBandeja = "todas" | string;
+
+/** El instante de un updated_at; sin fecha o ilegible, -Infinity (va al final). */
+function instante(valor: string | null): number {
+  if (valor === null) return Number.NEGATIVE_INFINITY;
+  const ms = Date.parse(valor);
+  return Number.isNaN(ms) ? Number.NEGATIVE_INFINITY : ms;
+}
+
+/** D12: la activa si participa; si no, la de ultimoUso mas reciente (y, a igualdad, el userId menor). */
+function pesaMas(a: CuentaDeBandeja, b: CuentaDeBandeja, activa: string): boolean {
+  if (a.userId === activa) return true;
+  if (b.userId === activa) return false;
+  if (a.ultimoUso !== b.ultimoUso) return a.ultimoUso > b.ultimoUso;
+  return a.userId < b.userId;
+}
+
+/**
+ * Une las listas de chats de las cuentas del telefono en una sola bandeja
+ * (D11): ordenada por updated_at de mas nuevo a mas viejo (sin fecha al
+ * final), con un chat compartido entre dos cuentas del telefono contado una
+ * vez (D12) y los no leidos sumados por cuenta. Pura: no toca la red ni muta
+ * lo que recibe.
+ *
+ * Una cuenta sin lista (cargando o con error) simplemente no aporta filas, y
+ * una lista de una cuenta que ya no esta en `cuentas` se ignora.
+ */
+export function unirBandeja(
+  listas: ReadonlyMap<string, readonly ChatDeLista[]>,
+  activa: string,
+  cuentas: readonly CuentaDeBandeja[],
+): Bandeja {
+  const porId = new Map(cuentas.map((cuenta) => [cuenta.userId, cuenta] as const));
+
+  // Un ganador por chat: la cuenta que se queda con el.
+  const ganadoras = new Map<string, { cuenta: CuentaDeBandeja; chat: ChatDeLista }>();
+  for (const [userId, chats] of listas) {
+    const cuenta = porId.get(userId);
+    if (!cuenta) continue;
+    for (const chat of chats) {
+      const actual = ganadoras.get(chat.id);
+      if (!actual || pesaMas(cuenta, actual.cuenta, activa)) ganadoras.set(chat.id, { cuenta, chat });
+    }
+  }
+
+  const filas: FilaDeBandeja[] = [...ganadoras.values()]
+    .map(({ cuenta, chat }) => ({
+      llave: `${cuenta.userId}:${chat.id}`,
+      cuenta,
+      esActiva: cuenta.userId === activa,
+      fila: filaDeChat(chat, cuenta.userId),
+    }))
+    .sort((a, b) => {
+      const diferencia = instante(b.fila.updated_at) - instante(a.fila.updated_at);
+      if (diferencia !== 0 && !Number.isNaN(diferencia)) return diferencia;
+      return a.llave < b.llave ? -1 : a.llave > b.llave ? 1 : 0;
+    });
+
+  const noLeidos = new Map<string, number>();
+  for (const userId of listas.keys()) {
+    if (porId.has(userId)) noLeidos.set(userId, 0);
+  }
+  let total = 0;
+  for (const { cuenta, fila } of filas) {
+    noLeidos.set(cuenta.userId, (noLeidos.get(cuenta.userId) ?? 0) + fila.unread);
+    total += fila.unread;
+  }
+
+  return { filas, noLeidos, total };
+}
+
+/** Las filas que se ven con un filtro: todas, o solo las de una cuenta. */
+export function filasDe(bandeja: Bandeja, filtro: FiltroBandeja): FilaDeBandeja[] {
+  if (filtro === "todas") return [...bandeja.filas];
+  return bandeja.filas.filter((fila) => fila.cuenta.userId === filtro);
+}
+
+/** Lo que se pinta bajo los filtros de la bandeja. */
+export type ContenidoDeBandeja = "filas" | "esqueleto" | "vacio";
+
+/**
+ * Bajo los filtros van las filas si hay alguna, aunque falte la lista de una
+ * dormida. Sin filas, el esqueleto de la lista mientras alguna dormida no ha
+ * contestado por primera vez (`pendiente`), en vez de un hueco; y el vacio de
+ * hoy cuando ya contestaron todas.
+ */
+export function contenidoDeBandeja(filas: number, pendiente: boolean): ContenidoDeBandeja {
+  if (filas > 0) return "filas";
+  return pendiente ? "esqueleto" : "vacio";
+}

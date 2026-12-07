@@ -24,6 +24,7 @@
  * La memoria se vacia al terminar cada operacion: aqui no se queda nada.
  */
 import { createClient, type AuthError, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import { TOPE_ACCION_MS } from "@/lib/auth/con-tope";
 import { clasificarErrorAuth, type ClaseErrorAuth } from "./clasificar-error-auth";
 
 /**
@@ -36,6 +37,27 @@ import { clasificarErrorAuth, type ClaseErrorAuth } from "./clasificar-error-aut
  * entera. Con 35 s el predicado de reintento es falso y nunca se reenvia.
  */
 export const TOPE_AUTH_AISLADO_MS = 35_000;
+
+/** auth-js 2.99.3 reintenta un /token fallido por transporte mientras el intento salga antes de esto (AUTO_REFRESH_TICK_DURATION_MS). */
+const VENTANA_REINTENTO_AUTH_MS = 30_000;
+/** auth-js 2.99.3 espera su cerrojo esto antes de robarlo (lockAcquireTimeout por defecto). */
+const CERROJO_AUTH_MS = 5_000;
+const MARGEN_CANDADO_MS = 10_000;
+
+/**
+ * Lo mas que se espera para CONSEGUIR el candado de una cuenta (candado.ts) en
+ * el camino del token (llavero.ts) y en Quitar y Salir de todas
+ * (revocar-guardada.ts). Nunca menos de lo que el llavero de otra pestaña puede
+ * tenerlo tomado mientras renueva: quien espera no se rinde mientras quien lo
+ * tiene sigue dentro de sus propios topes.
+ *   - cuentaActiva: getSession del cliente principal con conTope, 20 s (TOPE_ACCION_MS);
+ *   - el cerrojo de auth-js del cliente aislado, que lo roba a los 5 s;
+ *   - /token: el ultimo reintento de auth-js sale antes de 30 s y dura hasta
+ *     TOPE_AUTH_AISLADO_MS (35 s).
+ * 20 + 5 + 30 + 35 = 90 s, mas 10 s de margen: 100 s.
+ */
+export const TOPE_ESPERA_CANDADO_MS =
+  TOPE_ACCION_MS + CERROJO_AUTH_MS + VENTANA_REINTENTO_AUTH_MS + TOPE_AUTH_AISLADO_MS + MARGEN_CANDADO_MS;
 
 export interface Tokens {
   accessToken: string;
@@ -156,6 +178,28 @@ export function probarSesion(tokens: Tokens, auth: AuthAislado = authAislado()):
   return enSerie(async () => {
     try {
       return await cargar(tokens, auth);
+    } catch (error) {
+      return { ok: false, clase: clasificarErrorAuth(error), error };
+    } finally {
+      olvidar();
+    }
+  });
+}
+
+/**
+ * Rota los tokens de una cuenta dormida con SOLO refreshSession (nunca
+ * setSession: no hay nada que validar por reloj, el unico veredicto es el de
+ * /token). Comparte la cola con probar y revocar. Una respuesta sin error y
+ * sin sesion es una anomalia: cuenta como red, porque una cuenta no se quita
+ * por eso. El refresh token es de un solo uso: quien llama guarda los nuevos.
+ */
+export function refrescarSesion(tokens: Tokens, auth: AuthAislado = authAislado()): Promise<ResultadoProbar> {
+  return enSerie(async (): Promise<ResultadoProbar> => {
+    try {
+      const { data, error } = await auth.refreshSession({ refresh_token: tokens.refreshToken });
+      if (error) return { ok: false, clase: clasificarErrorAuth(error), error };
+      if (!data.session) return { ok: false, clase: "red", error: new Error("refreshSession sin sesion") };
+      return { ok: true, sesion: data.session };
     } catch (error) {
       return { ok: false, clase: clasificarErrorAuth(error), error };
     } finally {
