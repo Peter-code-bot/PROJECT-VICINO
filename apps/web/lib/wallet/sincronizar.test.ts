@@ -267,7 +267,11 @@ test("un fallo de APNs no lleva caracteres del token a Sentry, a la base ni al r
   assert.deepEqual(cuerpoDe(peticiones, "wallet_passes", "ultimo_error").filter((v) => v !== null), [esperado]);
 });
 
-test("un motivo de APNs que no es un identificador no entra al mensaje", async () => {
+test("un motivo de APNs que no es de los que documenta Apple no entra al mensaje", async () => {
+  // Un trozo del token que empieza con letra tiene forma de identificador:
+  // solo lo frena la lista cerrada de motivos.
+  const trozoConForma = TOKEN_A.slice(0, 32);
+  assert.match(trozoConForma, /^[A-Za-z][A-Za-z0-9_]*$/, "la prueba necesita un trozo con forma de identificador");
   const sentry = sentryEspia();
   const { admin, peticiones } = baseDeDatos({
     wallet_passes: [pase("apple")],
@@ -276,13 +280,13 @@ test("un motivo de APNs que no es un identificador no entra al mensaje", async (
       { device_library_identifier: "dispositivo-b", push_token: TOKEN_B },
     ],
   });
-  // El motivo lo escribe quien contesta. Si repite el token o es una frase,
-  // se queda fuera y el mensaje dice solo el estado HTTP.
+  // El motivo lo escribe quien contesta. Si repite un trozo del token o es
+  // una frase, se queda fuera y el mensaje dice solo el estado HTTP.
   const sincronizar = await cargarReal<Sincronizar>("lib/wallet/sincronizar.ts", {
     stubs: {
       "@sentry/nextjs": sentry,
       "node:http2": http2Falso({
-        [TOKEN_A]: { estado: 500, cuerpo: JSON.stringify({ reason: TOKEN_A }) },
+        [TOKEN_A]: { estado: 500, cuerpo: JSON.stringify({ reason: trozoConForma }) },
         [TOKEN_B]: { estado: 400, cuerpo: JSON.stringify({ reason: "Bad device token" }) },
       }),
     },
@@ -292,6 +296,8 @@ test("un motivo de APNs que no es un identificador no entra al mensaje", async (
 
   assert.equal(resumen.fallidos, 1);
   assert.equal(sentry.captureException.llamadas.length, 1);
+  // Un 400 con un motivo desconocido no es un token invalido: no se borra.
+  assert.ok(!peticiones.some((p) => p.metodo === "DELETE"), "se borro un registro de APNs");
   const sale = loQueSale(sentry, peticiones, resumen);
   const trozo = trozoDelToken(sale, TOKEN_A);
   assert.equal(trozo, null, `salio un trozo del token de APNs (${trozo}): ${sale}`);
