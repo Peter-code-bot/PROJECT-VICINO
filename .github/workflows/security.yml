@@ -221,6 +221,12 @@ jobs:
       - name: Galeria de fotos y videos del producto
         run: cd apps/web && node --test scripts/test-product-media-server.cjs
 
+      # review-media y avatars ya no se listan sin sesion: cada cuenta lee solo
+      # su carpeta. El avatar sigue subiendo con upsert y la resena retira sus
+      # fotos con remove(); las fotos se ven por su URL publica, sin RLS.
+      - name: review-media y avatars sin listado anonimo
+        run: pnpm exec tsx scripts/test-review-media-y-avatars-sin-listado.ts
+
       # Panel de admin (18-nov-2026): la lista de usuarios tenia un tope de 50
       # sin paginas y un buscador que solo miraba dos campos. Aqui van la
       # busqueda sin acentos en todos los campos, las paginas y el criterio del
