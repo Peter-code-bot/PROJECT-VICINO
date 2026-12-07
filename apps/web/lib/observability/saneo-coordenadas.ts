@@ -199,13 +199,46 @@ function arbolMencionaUbicacion(arbol: string): boolean {
     .some((columna) => columna !== "" && esClaveDeUbicacion(columna));
 }
 
+/** is.null, not.is.null, eq.null...: comprobar un nulo no lleva dato y sirve para diagnosticar. */
+const VALOR_SIN_DATO = /^(?:not\.)?(?:(?:is|eq|neq)\.)?null$/i;
+
+/**
+ * El nombre de columna de un trozo de filtro: sin la ruta JSON
+ * ("ai_analysis_raw->>nombre"), sin un cast, sin comillas ni espacios.
+ */
+function nombreDeColumna(trozo: string): string {
+  return (trozo.split("->")[0] ?? "").split("::")[0]?.replace(/"/g, "").trim() ?? "";
+}
+
+/**
+ * Si algun trozo del texto nombra una columna redactada: la columna de
+ * "eq(tabla.columna, ...)" con su tabla delante, o cualquier condicion de un
+ * arbol "or(col.op.valor,and(...))", tambien con tabla delante. Revisar todos
+ * los trozos solo puede tachar de mas, nunca dejar pasar.
+ */
+function mencionaColumna(texto: string, esColumnaRedactada: EsColumnaRedactada): boolean {
+  return texto.split(/[(),.]/).some((trozo) => {
+    const nombre = nombreDeColumna(trozo);
+    return nombre !== "" && esColumnaRedactada(nombre);
+  });
+}
+
+interface ReglaDeFiltro {
+  todos: boolean;
+  esColumnaRedactada: EsColumnaRedactada;
+}
+
 /**
  * Una entrada de `db.query` como la arma @supabase/sentry-js-integration 0.3.0
  * (common.js, translateFiltersIntoMethods): "select(...)", "gte(columna, valor)"
  * o el arbol "or(col.op.valor,...)". Con `todos`, sale el valor de cualquier
  * filtro, no solo el de ubicacion.
+ *
+ * Un and=(...) no llega como arbol: la integracion lo parte por el primer
+ * punto y deja "filter(and, op.valor,col.op.valor))", con la primera columna
+ * perdida. Como no se puede saber cual era, su valor sale siempre.
  */
-function sanearFiltro(filtro: string, todos: boolean): string {
+function sanearFiltro(filtro: string, { todos, esColumnaRedactada }: ReglaDeFiltro): string {
   if (/^select\(/i.test(filtro)) return filtro;
   const partes = /^([^()]*)\(([\s\S]*)\)$/.exec(filtro);
   if (!partes) return todos || pareceCoordenada(filtro) ? REDACTADO : filtro;
@@ -213,18 +246,34 @@ function sanearFiltro(filtro: string, todos: boolean): string {
   const dentro = partes[2] ?? "";
   const coma = dentro.indexOf(", ");
   if (LOGICA_POSTGREST.test(metodo) || coma === -1) {
-    return todos || arbolMencionaUbicacion(dentro) ? `${metodo}(${REDACTADO})` : filtro;
+    const tachar = todos || arbolMencionaUbicacion(dentro) || mencionaColumna(dentro, esColumnaRedactada);
+    return tachar ? `${metodo}(${REDACTADO})` : filtro;
   }
   const columna = dentro.slice(0, coma);
   const valor = dentro.slice(coma + 2);
   if (todos && valor === "") return filtro;
-  return todos || esClaveDeUbicacion(columna) || pareceCoordenada(valor) ? `${metodo}(${columna}, ${REDACTADO})` : filtro;
+  const redactada =
+    valor !== "" &&
+    (LOGICA_POSTGREST.test(columna.trim()) ||
+      (mencionaColumna(columna, esColumnaRedactada) && !VALOR_SIN_DATO.test(valor.trim())));
+  const tachar = todos || redactada || esClaveDeUbicacion(columna) || pareceCoordenada(valor);
+  return tachar ? `${metodo}(${columna}, ${REDACTADO})` : filtro;
 }
 
-/** `todos`: en un evento del panel de admin sale el valor de TODOS los filtros. */
+/** Recibe el nombre limpio (sin tabla, ruta JSON ni comillas) tal como viene en la consulta. */
+export type EsColumnaRedactada = (columna: string) => boolean;
+
+/**
+ * `todos`: en un evento del panel de admin sale el valor de TODOS los filtros.
+ * `esColumnaRedactada`: columnas cuyo valor tampoco sale aunque no sean de
+ * ubicacion (las de COLUMNAS_REDACTADAS, saneo-supabase.ts).
+ */
 export interface OpcionesDeConsulta {
   todos?: boolean;
+  esColumnaRedactada?: EsColumnaRedactada;
 }
+
+const NINGUNA_COLUMNA: EsColumnaRedactada = () => false;
 
 /**
  * `db.query` (atributo del span) y `query` (contexts.supabase y migas): la
@@ -236,10 +285,13 @@ export interface OpcionesDeConsulta {
  */
 export function sanearConsultaPostgrest(consulta: unknown, opciones: OpcionesDeConsulta = {}): unknown {
   if (!Array.isArray(consulta)) return consulta;
-  const todos = opciones.todos === true;
+  const regla: ReglaDeFiltro = {
+    todos: opciones.todos === true,
+    esColumnaRedactada: opciones.esColumnaRedactada ?? NINGUNA_COLUMNA,
+  };
   let cambio = false;
   const salida = consulta.map((filtro: unknown) => {
-    const limpio = typeof filtro === "string" ? sanearFiltro(filtro, todos) : redactarCoordenadas(filtro);
+    const limpio = typeof filtro === "string" ? sanearFiltro(filtro, regla) : redactarCoordenadas(filtro);
     if (limpio !== filtro) cambio = true;
     return limpio;
   });

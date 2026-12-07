@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { REDACTADO } from "./saneo-coordenadas";
+import { sanearEvento } from "./saneo-ubicacion";
 import { esUrlDeAdmin, exigeSinQuery, quitarQuery, sanearParametros, sanearUrl } from "./saneo-url";
 
 // Datos sinteticos: ni el correo ni el codigo son de nadie.
@@ -172,4 +174,233 @@ test("una cadena de next anidados no revienta ni deja la busqueda", () => {
   const limpia = sanearUrl(url);
   sinBusqueda(limpia);
   assert.ok(limpia.startsWith("/login"));
+});
+
+// Apple Wallet: el identificador del dispositivo viaja en la ruta
+// (/api/wallet/apple/v1/devices/<dispositivo>/registrations/...). Sinteticos.
+const DISPOSITIVO = "dispositivo-sintetico-wallet-0000";
+const TIPO_DE_PASE = "pass.sintetico.vicino";
+const SERIE = "vicino-00000000-0000-4000-8000-000000000000";
+const RUTA_WALLET = "/api/wallet/apple/v1/devices";
+/** El @usuario que se prueba en el onboarding (/api/onboarding/usuario?username=...). */
+const USUARIO = "persona_sintetica";
+
+function sinDispositivoNiUsuario(valor: unknown): void {
+  const texto = JSON.stringify(valor);
+  for (const huella of [DISPOSITIVO, USUARIO]) {
+    assert.ok(!texto.includes(huella), `quedo ${huella} en ${texto}`);
+  }
+}
+
+test("la ruta de Apple Wallet pierde el identificador del dispositivo y conserva el resto", () => {
+  const casos: Array<[string, string]> = [
+    [`${RUTA_WALLET}/${DISPOSITIVO}/registrations/${TIPO_DE_PASE}`, `${RUTA_WALLET}/${REDACTADO}/registrations/${TIPO_DE_PASE}`],
+    [
+      `${RUTA_WALLET}/${DISPOSITIVO}/registrations/${TIPO_DE_PASE}?passesUpdatedSince=1733500000`,
+      `${RUTA_WALLET}/${REDACTADO}/registrations/${TIPO_DE_PASE}?passesUpdatedSince=1733500000`,
+    ],
+    [
+      `https://vicinomarket.com${RUTA_WALLET}/${DISPOSITIVO}/registrations/${TIPO_DE_PASE}/${SERIE}`,
+      `https://vicinomarket.com${RUTA_WALLET}/${REDACTADO}/registrations/${TIPO_DE_PASE}/${SERIE}`,
+    ],
+    // El nombre de la transaccion y el del span de cada fetch del servidor.
+    [
+      `POST ${RUTA_WALLET}/${DISPOSITIVO}/registrations/${TIPO_DE_PASE}/${SERIE}`,
+      `POST ${RUTA_WALLET}/${REDACTADO}/registrations/${TIPO_DE_PASE}/${SERIE}`,
+    ],
+    [
+      `fetch DELETE https://vicinomarket.com${RUTA_WALLET}/${DISPOSITIVO}/registrations/${TIPO_DE_PASE}/${SERIE}`,
+      `fetch DELETE https://vicinomarket.com${RUTA_WALLET}/${REDACTADO}/registrations/${TIPO_DE_PASE}/${SERIE}`,
+    ],
+    // Sin nada detras, con fragmento, en mayusculas, con barras invertidas o con //.
+    [`${RUTA_WALLET}/${DISPOSITIVO}`, `${RUTA_WALLET}/${REDACTADO}`],
+    [`${RUTA_WALLET}/${DISPOSITIVO}#x`, `${RUTA_WALLET}/${REDACTADO}#x`],
+    [`/API/Wallet/Apple/V1/Devices/${DISPOSITIVO}/registrations`, `/API/Wallet/Apple/V1/Devices/${REDACTADO}/registrations`],
+    [
+      `\\api\\wallet\\apple\\v1\\devices\\${DISPOSITIVO}\\registrations`,
+      `\\api\\wallet\\apple\\v1\\devices\\${REDACTADO}\\registrations`,
+    ],
+    [`/api//wallet/apple/v1/devices//${DISPOSITIVO}/registrations`, `/api//wallet/apple/v1/devices//${REDACTADO}/registrations`],
+    // Dentro de un next.
+    [
+      `/login?next=${encodeURIComponent(`${RUTA_WALLET}/${DISPOSITIVO}/registrations/${TIPO_DE_PASE}`)}`,
+      `/login?next=${encodeURIComponent(`${RUTA_WALLET}/${REDACTADO}/registrations/${TIPO_DE_PASE}`)}`,
+    ],
+  ];
+  for (const [entrada, esperada] of casos) {
+    assert.equal(sanearUrl(entrada), esperada, entrada);
+    assert.equal(sanearUrl(esperada), esperada, `no es idempotente: ${esperada}`);
+  }
+  assert.equal(
+    quitarQuery(`${RUTA_WALLET}/${DISPOSITIVO}/registrations/${TIPO_DE_PASE}?passesUpdatedSince=1733500000`),
+    `${RUTA_WALLET}/${REDACTADO}/registrations/${TIPO_DE_PASE}`,
+  );
+});
+
+test("la plantilla de la ruta, el resto de Apple Wallet y otras rutas con devices quedan igual", () => {
+  for (const url of [
+    `${RUTA_WALLET}/[deviceId]/registrations/[passTypeId]`,
+    `GET ${RUTA_WALLET}/[deviceId]/registrations/[passTypeId]/[serial]`,
+    `/api/wallet/apple/v1/passes/${TIPO_DE_PASE}/${SERIE}`,
+    "/api/wallet/apple/v1/log",
+    RUTA_WALLET,
+    `${RUTA_WALLET}/`,
+    `/ajustes/devices/${SERIE}`,
+  ]) {
+    assert.equal(sanearUrl(url), url, url);
+  }
+});
+
+test("el ?username= del onboarding no sale en ninguna URL", () => {
+  const casos: Array<[string, string]> = [
+    [`/api/onboarding/usuario?username=${USUARIO}`, "/api/onboarding/usuario"],
+    [`https://vicinomarket.com/api/onboarding/usuario?username=${USUARIO}`, "https://vicinomarket.com/api/onboarding/usuario"],
+    [`GET /api/onboarding/usuario?username=${USUARIO}&intento=2`, "GET /api/onboarding/usuario?intento=2"],
+    [`/api/onboarding/usuario?USERNAME=${USUARIO}`, "/api/onboarding/usuario"],
+    [`/api/onboarding/usuario?user%6Eame=${USUARIO}`, "/api/onboarding/usuario"],
+    [`/onboarding#username=${USUARIO}`, "/onboarding"],
+    [
+      `/login?next=${encodeURIComponent(`/api/onboarding/usuario?username=${USUARIO}`)}`,
+      `/login?next=${encodeURIComponent("/api/onboarding/usuario")}`,
+    ],
+  ];
+  for (const [entrada, esperada] of casos) {
+    assert.equal(sanearUrl(entrada), esperada, entrada);
+  }
+  assert.equal(sanearParametros(`?username=${USUARIO}`), "");
+  assert.equal(sanearParametros(`username=${USUARIO}&page=2`), "page=2");
+  // Solo la clave exacta: otra que contiene la palabra no lleva el @usuario.
+  assert.equal(sanearUrl("/perfil?username_disponible=1"), "/perfil?username_disponible=1");
+});
+
+test("sanearEvento quita el dispositivo y el username de la peticion, los contextos y la transaccion", () => {
+  const ruta = `${RUTA_WALLET}/${DISPOSITIVO}/registrations/${TIPO_DE_PASE}`;
+  const evento = {
+    transaction: `POST ${ruta}/${SERIE}`,
+    request: {
+      url: `https://vicinomarket.com${ruta}/${SERIE}`,
+      headers: { referer: `https://vicinomarket.com/api/onboarding/usuario?username=${USUARIO}` },
+    },
+    contexts: {
+      nextjs: { request_path: `${ruta}?passesUpdatedSince=1733500000` },
+      trace: { data: { "url.path": ruta, "http.route": `${RUTA_WALLET}/[deviceId]/registrations/[passTypeId]` } },
+    },
+    sdkProcessingMetadata: { dynamicSamplingContext: { transaction: `POST ${ruta}/${SERIE}` } },
+  };
+  const resultado = sanearEvento(evento);
+
+  sinDispositivoNiUsuario(resultado);
+  const limpia = `${RUTA_WALLET}/${REDACTADO}/registrations/${TIPO_DE_PASE}`;
+  assert.equal(resultado.transaction, `POST ${limpia}/${SERIE}`);
+  assert.equal(resultado.request.url, `https://vicinomarket.com${limpia}/${SERIE}`);
+  assert.equal(resultado.request.headers.referer, "https://vicinomarket.com/api/onboarding/usuario");
+  assert.equal(resultado.contexts.nextjs.request_path, `${limpia}?passesUpdatedSince=1733500000`);
+  assert.deepEqual(resultado.contexts.trace.data, {
+    "url.path": limpia,
+    "http.route": `${RUTA_WALLET}/[deviceId]/registrations/[passTypeId]`,
+  });
+  assert.equal(resultado.sdkProcessingMetadata.dynamicSamplingContext.transaction, `POST ${limpia}/${SERIE}`);
+});
+
+test("sanearEvento quita el username de request.query_string en texto, objeto o pares", () => {
+  const url = "https://vicinomarket.com/api/onboarding/usuario";
+  assert.equal(sanearEvento({ request: { url, query_string: `username=${USUARIO}` } }).request.query_string, undefined);
+  assert.deepEqual(
+    sanearEvento({ request: { url, query_string: { username: USUARIO, intento: "2" } } }).request.query_string,
+    { intento: "2" },
+  );
+  assert.deepEqual(
+    sanearEvento({ request: { url, query_string: [["username", USUARIO], ["intento", "2"]] } }).request.query_string,
+    [["intento", "2"]],
+  );
+});
+
+test("el respaldo tampoco deja el dispositivo en el nombre de la transaccion ni en el contexto de muestreo", () => {
+  const ruta = `${RUTA_WALLET}/${DISPOSITIVO}/registrations/${TIPO_DE_PASE}`;
+  const evento = {
+    event_id: "4".repeat(32),
+    transaction: `GET ${ruta}?passesUpdatedSince=1733500000`,
+    request: {
+      get url(): string {
+        throw new Error("sintetico");
+      },
+    },
+    sdkProcessingMetadata: { dynamicSamplingContext: { transaction: `GET ${ruta}` } },
+  };
+  const resultado = sanearEvento(evento);
+
+  sinDispositivoNiUsuario(resultado);
+  assert.equal(resultado.request, undefined);
+  assert.equal(resultado.transaction, `GET ${RUTA_WALLET}/${REDACTADO}/registrations/${TIPO_DE_PASE}`);
+});
+
+/**
+ * En Vercel la CDN enruta la ruta dinamica y le anade a la query sus
+ * parametros: nxtP<segmento> (nxtI<segmento> en una ruta interceptada). Next
+ * los quita de req.url despues (normalizeCdnUrl en
+ * next/dist/server/server-utils.js), cuando el SDK ya leyo la URL. Repiten la
+ * ruta, asi que salen todos, tambien cuando la ruta es la plantilla.
+ */
+test("los parametros de ruta que la CDN anade a la query (nxtP, nxtI) no salen", () => {
+  const plantilla = `${RUTA_WALLET}/[deviceId]/registrations/[passTypeId]/[serial]`;
+  const deLaCdn = `nxtPdeviceId=${DISPOSITIVO}&nxtPpassTypeId=${TIPO_DE_PASE}&nxtPserial=${SERIE}`;
+  const casos: Array<[string, string]> = [
+    [
+      `${RUTA_WALLET}/${DISPOSITIVO}/registrations/${TIPO_DE_PASE}/${SERIE}?${deLaCdn}`,
+      `${RUTA_WALLET}/${REDACTADO}/registrations/${TIPO_DE_PASE}/${SERIE}`,
+    ],
+    [`${plantilla}?${deLaCdn}`, plantilla],
+    [
+      `GET https://vicinomarket.com${plantilla}?passesUpdatedSince=1733500000&${deLaCdn}`,
+      `GET https://vicinomarket.com${plantilla}?passesUpdatedSince=1733500000`,
+    ],
+    [`/fotos/${SERIE}?nxtIid=${SERIE}&vista=1`, `/fotos/${SERIE}?vista=1`],
+  ];
+  for (const [entrada, esperada] of casos) {
+    assert.equal(sanearUrl(entrada), esperada, entrada);
+  }
+  assert.equal(sanearParametros(`?${deLaCdn}`), "");
+  assert.equal(sanearParametros(`nxtPdeviceId=${DISPOSITIVO}&passesUpdatedSince=1733500000`), "passesUpdatedSince=1733500000");
+  // Solo el prefijo de Next: una clave que empieza parecido se queda.
+  assert.equal(sanearUrl("/buscar?nxt=1&next=3"), "/buscar?nxt=1&next=3");
+});
+
+/**
+ * Vercel tambien manda esos parametros en la cabecera x-now-route-matches (en
+ * las revalidaciones, segun base-server.js), que el SDK copia a request.headers
+ * y a los atributos del span raiz.
+ */
+test("sanearEvento quita los nxtP de la CDN de la peticion, sus cabeceras y los atributos del span raiz", () => {
+  const plantilla = `${RUTA_WALLET}/[deviceId]/registrations/[passTypeId]`;
+  const query = `nxtPdeviceId=${DISPOSITIVO}&nxtPpassTypeId=${TIPO_DE_PASE}`;
+  const url = `https://vicinomarket.com${plantilla}`;
+  const resultado = sanearEvento({
+    request: { url: `${url}?${query}`, query_string: query, headers: { host: "vicinomarket.com", "x-now-route-matches": query } },
+    contexts: {
+      trace: {
+        data: {
+          "http.target": `${plantilla}?${query}`,
+          "url.query": `?${query}`,
+          "http.route": plantilla,
+          "http.request.header.x_now_route_matches": query,
+        },
+      },
+    },
+  });
+
+  sinDispositivoNiUsuario(resultado);
+  assert.equal(resultado.request.url, url);
+  assert.equal(resultado.request.query_string, undefined);
+  assert.deepEqual(resultado.request.headers, { host: "vicinomarket.com" });
+  assert.equal(resultado.contexts.trace.data["http.target"], plantilla);
+  assert.deepEqual(
+    sanearEvento({ request: { url, query_string: { nxtPdeviceId: DISPOSITIVO, passesUpdatedSince: "1733500000" } } }).request
+      .query_string,
+    { passesUpdatedSince: "1733500000" },
+  );
+  assert.deepEqual(
+    sanearEvento({ request: { url, query_string: [["nxtPdeviceId", DISPOSITIVO], ["passesUpdatedSince", "1733500000"]] } })
+      .request.query_string,
+    [["passesUpdatedSince", "1733500000"]],
+  );
 });
