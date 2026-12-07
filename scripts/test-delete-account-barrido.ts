@@ -351,6 +351,9 @@ function mundoCompleto() {
   const mundo = mundoVacio();
   mundo.chats.push({ id: CHAT_IDO, comprador_id: U, vendedor_id: OTRA });
   mundo.chats.push({ id: CHAT_AJENO, comprador_id: OTRA, vendedor_id: TERCERA });
+  // Un chat de otras dos personas con el mismo id que la cuenta: su carpeta
+  // en chat-media es {U}/, y lo que hay dentro no es de la cuenta.
+  mundo.chats.push({ id: U, comprador_id: OTRA, vendedor_id: TERCERA });
   mundo.ventas.push({ id: VENTA_IDA, buyer_id: OTRA, seller_id: U });
   mundo.ventas.push({ id: VENTA_AJENA, buyer_id: OTRA, seller_id: TERCERA });
   mundo.miembros.push({ community_id: COMUNIDAD, user_id: U }, { community_id: COMUNIDAD, user_id: OTRA });
@@ -384,6 +387,7 @@ function mundoCompleto() {
 
   // Lo de otras personas que NO se toca.
   s.poner("chat-media", `${CHAT_AJENO}/${OTRA}/ajena.webp`, OTRA);
+  s.poner("chat-media", `${U}/${TERCERA}/de-otro-chat.webp`, TERCERA);
   s.poner("review-media", `${OTRA}/${VENTA_AJENA}/ajena.jpg`, OTRA);
   s.poner("community-media", `${COMUNIDAD}/${OTRA}/suya.webp`, OTRA);
   s.poner("avatars", `${OTRA}/avatar.jpg`, OTRA);
@@ -396,6 +400,7 @@ function mundoCompleto() {
 
 const INTOCABLES = [
   `avatars/${OTRA}/avatar.jpg`,
+  `chat-media/${U}/${TERCERA}/de-otro-chat.webp`,
   `chat-media/${CHAT_AJENO}/${OTRA}/ajena.webp`,
   `community-media/${COMUNIDAD}/${OTRA}/suya.webp`,
   `product-media/${OTRA}/foto.jpg`,
@@ -425,10 +430,11 @@ test("de punta a punta sin la migracion: barre por carpetas y deja constancia de
   db.borrarDatosDe(U);
   const resumen = await borrarArchivosDeLaCuenta({ almacen: s, consultas: db, usuario: U, previos });
 
-  // Solo sobrevive lo que unicamente se encuentra por dueno: la convencion temp/.
+  // Solo sobrevive lo que unicamente se encuentra por dueno: temp/ de
+  // product-media y la convencion vieja {usuario}/ de chat-media.
   assert.deepEqual(
     s.objetos.map((o) => `${o.bucket}/${o.name}`).sort(),
-    [...INTOCABLES, `product-media/temp/1712345678-0.jpg`].sort(),
+    [...INTOCABLES, `product-media/temp/1712345678-0.jpg`, `chat-media/${U}/muy-vieja.webp`].sort(),
   );
   assert.equal(db.pendientes.length, 1);
   assert.equal(db.pendientes[0].path, `owner:${U}`);

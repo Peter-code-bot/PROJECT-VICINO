@@ -49,9 +49,9 @@ const NADA_SIGUE: Supervivientes = { chats: new Set(), ventas: new Set(), coment
 const carpetas = (plan: Plan) => plan.carpetas.map((c) => `${c.bucket}/${c.carpeta}/`).sort();
 const archivos = (plan: Plan) => plan.archivos.map((a) => `${a.bucket}/${a.ruta}`).sort();
 
+// chat-media no esta: su primera carpeta es un chat (ver la prueba de abajo).
 const PROPIAS = [
   `avatars/${U}/`,
-  `chat-media/${U}/`,
   `media-processing/${U}/`,
   `product-media/${U}/`,
   `review-media/${U}/`,
@@ -84,6 +84,16 @@ test("chat que desaparecio: su carpeta entera, con las fotos de las dos partes",
 test("chat que sigue vivo: solo las fotos de la cuenta, nunca las de la otra parte", () => {
   const plan = planDeBarrido(U, { ...NADA, chats: [CHAT_VIVO] }, { ...NADA_SIGUE, chats: new Set([CHAT_VIVO]) });
   assert.deepEqual(carpetas(plan), [...PROPIAS, `chat-media/${CHAT_VIVO}/${U}/`].sort());
+});
+
+test("chat-media nunca barre {usuario}/ entera: ahi la primera carpeta es un chat, que puede ser ajeno", () => {
+  // Si una conversacion de otras dos personas tuviera el mismo id que la
+  // cuenta, sus fotos vivirian en chat-media/{U}/{otra}/ y no serian suyas.
+  const sinChats = planDeBarrido(U, NADA, NADA_SIGUE);
+  assert.deepEqual(carpetas(sinChats).filter((c) => c.startsWith("chat-media/")), []);
+  // Si la cuenta si es parte de ese chat y sigue vivo: solo su carpeta dentro de el.
+  const vivo = planDeBarrido(U, { ...NADA, chats: [U] }, { ...NADA_SIGUE, chats: new Set([U]) });
+  assert.deepEqual(carpetas(vivo).filter((c) => c.startsWith("chat-media/")), [`chat-media/${U}/${U}/`]);
 });
 
 test("venta que desaparecio: la carpeta vieja {venta}/ y la de la otra parte {otra}/{venta}/", () => {

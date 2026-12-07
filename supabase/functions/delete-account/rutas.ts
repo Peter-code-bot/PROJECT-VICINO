@@ -54,9 +54,13 @@ export const BUCKETS: Readonly<Record<string, InfoBucket>> = {
     carpetaDeUsuario: true,
     rutas: "{usuario}/{venta}/{ts}-{i}.{ext}; antes {venta}/{ts}-{i}.{ext}",
   },
+  // Sin carpeta {usuario}/: aqui la primera carpeta es el id de un chat, y
+  // barrer {usuario}/ entera podria llevarse fotos de otra conversacion. La
+  // convencion vieja {usuario}/ tenia 0 objetos cuando se dejo
+  // (20260826262000); si algo de la cuenta quedara ahi, cae por dueno.
   "chat-media": {
-    carpetaDeUsuario: true,
-    rutas: "{chat}/{usuario}/{uuid}.webp; {usuario}/ en la convencion vieja",
+    carpetaDeUsuario: false,
+    rutas: "{chat}/{usuario}/{uuid}.webp; antes {usuario}/ (solo se encuentra por dueno)",
   },
   "community-media": {
     carpetaDeUsuario: false,
