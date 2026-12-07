@@ -260,6 +260,12 @@ jobs:
       - name: Roles solo con la clave del panel
         run: pnpm exec tsx scripts/test-roles-sin-atajos.ts
 
+      # Token de Supabase y fallos de gen-types (6-dic-2026): un token caducado
+      # tiene que leerse como token caducado, no como "Tipos desfasados". Sin
+      # red: el fetch se sustituye y al CLI no se le llama.
+      - name: Diagnostico del token de Supabase
+        run: node --test scripts/test-token-supabase.mjs scripts/test-gen-types.mjs
+
       # Lint no estaba en ningun job, asi que sus errores no los miraba nadie.
       # Llevaba 27, y el dia que se revisaron ninguno era un bug: doce `any` que
       # tapaban contratos (uno escondia un `.eq("id", undefined)` que llevaba
@@ -323,13 +329,32 @@ jobs:
             echo "hay=si" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Comparar tipos con el esquema de produccion
+      # Que el secreto exista no dice que valga. Desde el 24-nov-2026 Supabase
+      # lo rechazaba con 401, y este trabajo lo contaba como "Tipos desfasados"
+      # y "HTTP 401". Este paso lo dice una vez y con su nombre, y si falla,
+      # los dos pasos de abajo no arrancan.
+      - name: Comprobar que Supabase acepta el token
+        id: token
         if: steps.credencial.outputs.hay == 'si'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/check-token-supabase.mjs
+
+      # gen-types sale con 1 si los tipos estan desfasados, que solo avisa por
+      # lo dicho arriba, y con 2 si no pudo leer el esquema. El 2 no es "sin
+      # deriva", asi que es error: antes los dos casos salian como el aviso.
+      - name: Comparar tipos con el esquema de produccion
+        if: steps.token.outcome == 'success'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
-          if ! node scripts/gen-types.mjs --check; then
+          codigo=0
+          node scripts/gen-types.mjs --check || codigo=$?
+          if [ "$codigo" -eq 1 ]; then
             echo "::warning title=Tipos desfasados::apps/web/types/database.types.ts no coincide con el esquema de produccion. Corre: node scripts/gen-types.mjs"
+          elif [ "$codigo" -ne 0 ]; then
+            echo "::error title=Deriva de tipos sin comprobar::gen-types.mjs no pudo leer el esquema de produccion (salio con $codigo). El motivo esta en la linea de arriba."
+            exit 1
           fi
 
       # Las versiones legales viven en DOS sitios desde que existe la tabla
@@ -339,8 +364,11 @@ jobs:
       # — y un registro que no coincide con lo que se mostro no acredita nada.
       # Ninguna restriccion de la base puede vigilar el codigo, asi que se
       # vigila aqui. Este SI es error y no aviso: no hay divergencia legitima.
+      #
+      # Corre aunque el paso de los tipos haya fallado: son dos alarmas
+      # independientes, y un fallo del CLI de Supabase no debe apagar esta.
       - name: Comprobar versiones legales contra produccion
-        if: steps.credencial.outputs.hay == 'si'
+        if: ${{ !cancelled() && steps.token.outcome == 'success' }}
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/check-legal-versions.mjs

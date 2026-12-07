@@ -16,7 +16,7 @@
   },
   "packageManager": "pnpm@9.15.0",
   "pnpm": {
-    "//": "Suelos de version para dependencias transitivas con CVE. Se suben, nunca se baja el --audit-level: el umbral apaga la alarma, la version apaga el fuego. Ojo con el modo de fallo de este bloque: un rango con caret (^7.5.11) PERMITE la version parcheada pero no la exige, asi que si el lockfile ya resolvio una anterior se queda ahi para siempre y el bloque aparenta cuidar algo que no cuida. Al subir un suelo hay que correr pnpm install para que se vuelva a resolver. glob@^13 va a 13.0.7 y no a 14: 13.0.7 ya trae el arreglo de GHSA-3g3m-2fjr-6pw4 (commit d94a8c8 de node-glob), aunque el aviso solo nombra 14.0.2 y osv-scanner lo seguira listando; 14 es otra version mayor, con otra API y otro emparejado de patrones, bajo rimraf y el plugin de Sentry.",
+    "//": "Suelos de version para dependencias transitivas con CVE. Se suben, nunca se baja el --audit-level: el umbral apaga la alarma, la version apaga el fuego. Ojo con el modo de fallo de este bloque: un rango con caret (^7.5.11) PERMITE la version parcheada pero no la exige, asi que si el lockfile ya resolvio una anterior se queda ahi para siempre y el bloque aparenta cuidar algo que no cuida. Al subir un suelo hay que correr pnpm install para que se vuelva a resolver. glob@^13 va a 13.0.7 y no a 14: 13.0.7 ya trae el arreglo de GHSA-3g3m-2fjr-6pw4 (commit d94a8c8 de node-glob), aunque el aviso solo nombra 14.0.2 y osv-scanner lo seguira listando; 14 es otra version mayor, con otra API y otro emparejado de patrones, bajo rimraf y el plugin de Sentry. tar va a ^8 aunque tambien es otra version mayor con otra API, y aunque ni la ultima @capacitor/cli (9.1.0) la pide (sigue en ^7.5.3): de los 20 avisos altos de tar del 6-dic-2026, 19 solo tienen arreglo en 8. En @capacitor/cli 8.4.3 lo usan extractTemplate (cap add, cap migrate y cada cap sync o cap update, que reextrae las plantillas de plugins Cordova) y migrate-spm (la plantilla SPM), siempre con un await extract({ file, cwd }) que en 8 se escribe igual; ese dia las cinco plantillas de su carpeta assets, que son todo lo que esos comandos extraen, salieron identicas, byte a byte, con tar 8.1.3 y con GNU tar. tar 8 pide Node >= 22. La copia de @capacitor/cli 5.7.8 que trae @capacitor/assets llama a tar.default.extract, que ya no existia en tar 7, y @capacitor/assets nunca la carga.",
     "overrides": {
       "zod": "^4.6.6",
       "serialize-javascript": "^7.1.3",
@@ -27,11 +27,12 @@
       "browserslist": "^4.28.7",
       "@babel/plugin-transform-modules-systemjs": "^7.29.4",
       "@babel/core": "^7.29.6",
-      "tar": "^7.5.21",
+      "tar": "^8.0.2",
+      "cross-spawn": "^7.1.1",
       "minimatch": "^3.1.4",
       "brace-expansion": "^1.1.20",
       "esbuild": "^0.28.1",
-      "ws": "^8.21.0",
+      "ws": "^8.23.0",
       "@opentelemetry/core@>=2.0.0 <2.8.0": "2.8.0",
       "glob@^13.0.0": "^13.0.7",
       "postcss": "^8.5.18",
@@ -43,7 +44,8 @@
       "uuid": "^11.1.1",
       "@humanfs/node": "^0.16.8",
       "joi": "17.13.9",
-      "node-forge": "^1.4.3",
+      "node-forge": "^1.4.4",
+      "terser": "^5.51.3",
       "@ducanh2912/next-pwa@10.2.9>fast-glob": "-",
       "@next/eslint-plugin-next@16.3.6>fast-glob": "-"
     },
