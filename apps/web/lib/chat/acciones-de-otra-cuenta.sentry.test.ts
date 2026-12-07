@@ -189,6 +189,68 @@ test("anteriores: con token y respuesta valida no reporta nada", async () => {
   assert.equal(sentry.captureException.llamadas.length, 0);
 });
 
+/** Deja correr lo que este pendiente (token, red, cuerpo): todo son microtareas. */
+const asentar = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+/** Lo que tarde `promesa`, o "sigue esperando" si pasa de `ms`: una espera sin fin no cuelga la prueba. */
+function aTiempo<T>(promesa: Promise<T>, ms = 300): Promise<T | "sigue esperando"> {
+  let reloj: ReturnType<typeof setTimeout> | undefined;
+  const plazo = new Promise<"sigue esperando">((r) => {
+    reloj = setTimeout(() => r("sigue esperando"), ms);
+  });
+  return Promise.race([promesa, plazo]).finally(() => clearTimeout(reloj));
+}
+
+test("leer abortado no reporta nada: ya abortado, esperando al llavero o leyendo la respuesta", async () => {
+  const supabase = createClient<Database>("https://sintetico.supabase.invalid", "anon-sintetica");
+
+  // Ya abortada al llamar.
+  {
+    const { construir, sentry } = await cargar();
+    const controlador = new AbortController();
+    controlador.abort();
+    assert.equal(await armar(construir, [new SesionDeCuentaNoDisponible("sin_red")], []).leer(CHAT, controlador.signal), false);
+    assert.deepEqual(sentry.captureMessage.llamadas, [], "ya abortada");
+  }
+
+  // Abortada mientras espera al llavero, que despues dice que no.
+  for (const estado of ["vencida", "sin_red"] as const) {
+    const { construir, sentry } = await cargar();
+    let contestar: (error: Error) => void = () => {};
+    const token = (): Promise<string> =>
+      new Promise((_, rechazar) => {
+        contestar = rechazar;
+      });
+    const acciones = construir({ userId: B, nombre: "Tacos Lupe", supabase, token, fetch: async () => json(200, { ok: true }) });
+    const controlador = new AbortController();
+    const pedido = acciones.leer(CHAT, controlador.signal);
+    controlador.abort();
+    const resultado = await aTiempo(pedido);
+    contestar(new SesionDeCuentaNoDisponible(estado));
+    await pedido;
+    await asentar();
+    assert.equal(resultado, false, estado);
+    assert.deepEqual(sentry.captureMessage.llamadas, [], `esperando al llavero, ${estado}`);
+  }
+
+  // Abortada con la respuesta ya en camino: el cuerpo no se termina de leer.
+  {
+    const { construir, sentry } = await cargar();
+    const controlador = new AbortController();
+    const cuerpo = new ReadableStream<Uint8Array>({
+      start(flujo) {
+        controlador.signal.addEventListener("abort", () => flujo.error(new DOMException("The operation was aborted.", "AbortError")), { once: true });
+      },
+    });
+    const respuesta = new Response(cuerpo, { status: 200, headers: { "content-type": "application/json" } });
+    const pedido = armar(construir, [TOKEN_1], [respuesta]).leer(CHAT, controlador.signal);
+    await asentar();
+    controlador.abort();
+    assert.equal(await aTiempo(pedido), false);
+    assert.deepEqual(sentry.captureMessage.llamadas, [], "leyendo la respuesta");
+  }
+});
+
 test("lo que no se reporta: exito, 429, 422, red caida y senal abortada", async () => {
   const { construir, sentry } = await cargar();
   await armar(construir, [TOKEN_1], [json(200, { ok: true, datos: { id: "m1" } })]).enviar(CHAT, TEXTO, []);

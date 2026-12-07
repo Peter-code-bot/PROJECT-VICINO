@@ -123,6 +123,24 @@ async function tokenOAviso(pedir: () => Promise<string>, nombre: string, accion:
   }
 }
 
+/**
+ * `pedir()` sin pasar de la señal: ya abortada, ni se llama; abortada mientras
+ * se espera, rechaza en el acto con su motivo. Lo que `pedir` conteste despues
+ * se descarta sin reporte: quien llamo ya se fue. Sin señal, `pedir()` tal cual.
+ */
+function sinPasarDeLaSenal<T>(pedir: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return pedir();
+  const motivo = (): unknown => signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+  if (signal.aborted) return Promise.reject(motivo());
+  return new Promise<T>((resolver, rechazar) => {
+    const alAbortar = (): void => rechazar(motivo());
+    signal.addEventListener("abort", alAbortar, { once: true });
+    pedir()
+      .then(resolver, rechazar)
+      .finally(() => signal.removeEventListener("abort", alAbortar));
+  });
+}
+
 /** El cuerpo de la respuesta si tiene la forma esperada; si no es JSON o no la tiene, null. */
 async function cuerpoValido<T>(respuesta: Response, esquema: z.ZodType<T>): Promise<T | null> {
   try {
@@ -166,16 +184,20 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
     });
   }
 
-  /** Una peticion a la ruta; con un 401, un token renovado y un solo reintento. */
+  /**
+   * Una peticion a la ruta; con un 401, un token renovado y un solo reintento.
+   * Con `signal`, tampoco se espera al llavero mas alla del aborto: puede
+   * tardar (el candado de la cuenta lo tiene otra pestaña).
+   */
   async function intentar(cuerpo: CuerpoDeLaRuta, signal?: AbortSignal): Promise<Intento> {
     const texto = JSON.stringify(cuerpo);
-    const primero = await tokenOAviso(() => token(userId), nombre, cuerpo.accion);
+    const primero = await tokenOAviso(() => sinPasarDeLaSenal(() => token(userId), signal), nombre, cuerpo.accion);
     if ("aviso" in primero) return { tipo: "aviso", texto: primero.aviso };
     const respuesta = await pedirALaRuta(primero.token, texto, signal);
     if (respuesta.status !== 401) return { tipo: "respuesta", respuesta };
 
     // El servidor rechazo ese token: el llavero lo renueva, o dice que la cuenta ya no sirve.
-    const renovado = await tokenOAviso(() => token(userId, primero.token), nombre, cuerpo.accion);
+    const renovado = await tokenOAviso(() => sinPasarDeLaSenal(() => token(userId, primero.token), signal), nombre, cuerpo.accion);
     if ("aviso" in renovado) return { tipo: "aviso", texto: renovado.aviso };
     const otra = await pedirALaRuta(renovado.token, texto, signal);
     if (otra.status !== 401) return { tipo: "respuesta", respuesta: otra };
@@ -205,11 +227,14 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
     },
 
     async leer(chatId, signal) {
+      // Ya abortada (otro chat, segundo plano): ni token ni red.
+      if (signal?.aborted) return false;
       try {
         const intento = await intentar({ accion: "leer", chatId }, signal);
         if (intento.tipo !== "respuesta") return false;
         if (intento.respuesta.status !== 200 || (await cuerpoValido(intento.respuesta, hechoSchema)) === null) {
-          reportarRechazo("leer", { status: intento.respuesta.status });
+          // Abortada mientras se leia la respuesta: no es un rechazo del servidor.
+          if (!signal?.aborted) reportarRechazo("leer", { status: intento.respuesta.status });
           return false;
         }
         return true;

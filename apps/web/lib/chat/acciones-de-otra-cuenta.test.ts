@@ -220,6 +220,81 @@ test("401 pide un token con el rechazado y reintenta una vez", async () => {
     assert.equal(red.peticiones[1]?.init.body, red.peticiones[0]?.init.body, nombre);
     assert.equal(red.peticiones[1]?.url, RUTA, nombre);
   }
+
+  // leer reintenta con la misma señal: si se aborta, tampoco espera el reintento.
+  const senal = new AbortController().signal;
+  const { acciones, red } = escenario({ respuestas: [sesion(), hecho()] });
+  assert.equal(await acciones.leer(CHAT, senal), true);
+  assert.deepEqual(
+    red.peticiones.map(({ init }) => init.signal),
+    [senal, senal],
+  );
+});
+
+/** Lo que tarde `promesa`, o "sigue esperando" si pasa de `ms`: una espera sin fin no cuelga la prueba. */
+function aTiempo<T>(promesa: Promise<T>, ms = 300): Promise<T | "sigue esperando"> {
+  let reloj: ReturnType<typeof setTimeout> | undefined;
+  const plazo = new Promise<"sigue esperando">((r) => {
+    reloj = setTimeout(() => r("sigue esperando"), ms);
+  });
+  return Promise.race([promesa, plazo]).finally(() => clearTimeout(reloj));
+}
+
+/** Deja correr lo que este pendiente (token, red, reintento): todo son microtareas. */
+const asentar = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+/** Un llavero que contesta `previos` en orden y despues se queda esperando hasta contestar(). */
+function llaveroQueEspera(previos: readonly string[]) {
+  const pendientes = [...previos];
+  const llamadas: Array<string | undefined> = [];
+  let contestarA: (resultado: string | Error) => void = () => {};
+  const token = (_userId: string, rechazado?: string): Promise<string> => {
+    llamadas.push(rechazado);
+    const siguiente = pendientes.shift();
+    if (siguiente !== undefined) return Promise.resolve(siguiente);
+    return new Promise((resolver, rechazar) => {
+      contestarA = (resultado) => (resultado instanceof Error ? rechazar(resultado) : resolver(resultado));
+    });
+  };
+  return { token, llamadas, contestar: (resultado: string | Error) => contestarA(resultado) };
+}
+
+test("leer con la señal ya abortada da false en el acto: ni token ni red", async () => {
+  const controlador = new AbortController();
+  controlador.abort();
+  const { acciones, llavero, red } = escenario({ respuestas: [hecho()] });
+  assert.equal(await acciones.leer(CHAT, controlador.signal), false);
+  assert.deepEqual(llavero.llamadas, []);
+  assert.deepEqual(red.peticiones, []);
+});
+
+test("leer abortado mientras espera al llavero da false sin esperarlo, y lo que conteste después no sale a la red", async () => {
+  const casos = [
+    { momento: "primer token", previos: [], respuestas: [] as Contestacion[] },
+    { momento: "token renovado tras un 401", previos: [TOKEN_1], respuestas: [sesion()] },
+  ];
+  for (const { momento, previos, respuestas } of casos) {
+    const llavero = llaveroQueEspera(previos);
+    const red = redFalsa([...respuestas, hecho()]);
+    const { leer } = accionesDeOtraCuenta({
+      userId: B,
+      nombre: NOMBRE,
+      token: llavero.token,
+      supabase: clienteFalso(() => Response.json({ message: "no se usa" }, { status: 500 })).supabase,
+      fetch: red.fetchFalso,
+    });
+    const controlador = new AbortController();
+    const pedido = leer(CHAT, controlador.signal);
+    await asentar();
+    // El llavero tiene la llamada en curso (en un movil, el candado de otra pestaña).
+    assert.equal(llavero.llamadas.length, previos.length + 1, momento);
+    controlador.abort();
+    assert.equal(await aTiempo(pedido), false, momento);
+    // Contesta tarde: el token ya no se usa.
+    llavero.contestar(TOKEN_2);
+    await asentar();
+    assert.equal(red.peticiones.length, respuestas.length, momento);
+  }
 });
 
 test("un segundo 401 no reintenta: enviar y ocultar dan su texto y leer da false", async () => {
