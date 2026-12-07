@@ -5,6 +5,7 @@
 - Se integró el [PR #101](https://github.com/Peter-code-bot/PROJECT-VICINO/pull/101) sobre el SHA de producción `1a3fee27`, con las guardas de sesión y categoría de la ficha. El minimapa aproximado revalida según la celda visible y solo `VICINO_MAPA_RPC=v3` activa la rejilla de 110 m.
 - El Dashboard integrado confirmó la migración base de ubicación y la restricción de v3/v4 al servidor en producción. Staging ya tiene v5 con el cuerpo esperado y acceso exclusivo del servidor. Producción sigue sin v5. Las comprobaciones fueron de solo lectura.
 - Pasaron en local 48 pruebas de rutas, ficha y código geográfico, 29 de publicar/editar, 19 de SQL aislado y agrupación, 27 de API y caché y 28 de marcadores con MapKit simulado. Pendientes la aceptación con MapKit y teléfonos físicos y el contraste del esquema antes de publicar.
+- La compilación web local con pnpm 9.15.0 y un límite de 4 GB de Node terminó con código 0 y 63/63 páginas estáticas generadas. Usó un destino de loopback y una clave sintética. El primer intento agotó el límite predeterminado de memoria de Node (código 134).
 - La preparación se guardó en una rama local sin push y sin Preview de Vercel. El procedimiento actualizado está en [Ubicación exacta por publicación](docs/UBICACION-EXACTA-2026-11-08.md).
 
 ## 03-dic-2026 — ANALITICA-GROWTH-20261128 · Métricas de comportamiento
