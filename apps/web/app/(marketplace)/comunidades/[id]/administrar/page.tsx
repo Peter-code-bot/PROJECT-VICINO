@@ -41,10 +41,11 @@ export default async function AdministrarPage({ params }: Props) {
 
   const esOwner = detalle.mi_rol === "owner";
 
-  // Cuatro lecturas independientes. Las del owner se piden solo si lo es:
+  // Cinco lecturas independientes. Las del owner se piden solo si lo es:
   // centro_de_mi_comunidad devuelve cero filas a un moderador y el padron
-  // no le hace falta. allSettled: que falle una no tira la pagina.
-  const [centroR, solicitudesR, miembrosR, topeR] = await Promise.allSettled([
+  // no le hace falta. Los enlaces de invitacion los ve todo el mando.
+  // allSettled: que falle una no tira la pagina.
+  const [centroR, solicitudesR, miembrosR, topeR, invitacionesR] = await Promise.allSettled([
     esOwner ? supabase.rpc("centro_de_mi_comunidad", { p_community_id: id }) : Promise.resolve(null),
     detalle.es_privada
       ? supabase.rpc("solicitudes_de_comunidad", { p_community_id: id, result_limit: PAGINA_SOLICITUDES })
@@ -59,6 +60,7 @@ export default async function AdministrarPage({ params }: Props) {
           .limit(200)
       : Promise.resolve(null),
     esOwner ? supabase.rpc("comunidades_limite", { p_clave: "moderadores_por_comunidad" }) : Promise.resolve(null),
+    supabase.rpc("invitaciones_de_comunidad", { p_community_id: id }),
   ]);
 
   const valor = <T,>(r: PromiseSettledResult<T>): T | null => (r.status === "fulfilled" ? r.value : null);
@@ -66,8 +68,10 @@ export default async function AdministrarPage({ params }: Props) {
   const solicitudesData = valor(solicitudesR);
   const miembrosData = valor(miembrosR);
   const topeData = valor(topeR);
+  const invitacionesData = valor(invitacionesR);
 
   for (const [nombre, r] of [
+    ["invitaciones_de_comunidad", invitacionesData],
     ["centro_de_mi_comunidad", centroData],
     ["solicitudes_de_comunidad", solicitudesData],
     ["community_members@administrar", miembrosData],
@@ -102,6 +106,14 @@ export default async function AdministrarPage({ params }: Props) {
       }}
       // Si la RPC de limites falla no se inventa un numero: sin tope conocido
       // el panel no deshabilita nada y la base responde 23514 al sexto.
+      invitaciones={{
+        items: invitacionesData?.data ?? [],
+        error: invitacionesR.status === "rejected"
+          ? "No se pudieron leer los enlaces ahora mismo."
+          : invitacionesData?.error
+            ? traducirErrorComunidad(invitacionesData.error)
+            : undefined,
+      }}
       topeModeradores={typeof topeData?.data === "number" ? topeData.data : Number.POSITIVE_INFINITY}
     />
   );

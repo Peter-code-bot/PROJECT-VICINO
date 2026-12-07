@@ -17,11 +17,18 @@
  * redacta saneo-supabase.ts.
  */
 
+import { headers } from "next/headers";
 import * as Sentry from "@sentry/nextjs";
-import { tokenInvitacionSchema } from "@vicino/shared";
+import {
+  crearInvitacionSchema,
+  revocarInvitacionSchema,
+  tokenInvitacionSchema,
+  type CrearInvitacionInput,
+} from "@vicino/shared";
+import { z } from "zod";
 import { revalidatePath } from "@/lib/revalidate-session";
 import { createClient } from "@/lib/supabase/server";
-import { enforce, writeRateLimit } from "@/lib/rate-limit";
+import { enforce, getClientIp, readHeavyRateLimit, writeRateLimit } from "@/lib/rate-limit";
 import {
   traducirErrorComunidad,
   CODIGO_CUOTA,
@@ -30,7 +37,7 @@ import {
   CODIGO_ARGUMENTO,
   CODIGO_DUPLICADO,
 } from "@/lib/comunidades/errores";
-import { leerTexto, type ResultadoCanje } from "@/lib/comunidades/tipos";
+import { leerTexto, type InvitacionDeComunidad, type ResultadoCanje } from "@/lib/comunidades/tipos";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -94,4 +101,107 @@ export async function canjearInvitacion(
   await revalidatePath(`/comunidades/${communityId}`);
   await revalidatePath("/");
   return { data: { communityId, resultado } };
+}
+
+// --- Administrar > Invitar ---------------------------------------------------
+
+const uuid = z.string().uuid();
+
+const TAGS_CREAR = { action: "crear_invitacion_comunidad", area: "comunidades" } as const;
+const TAGS_REVOCAR = { action: "revocar_invitacion_comunidad", area: "comunidades" } as const;
+const TAGS_LISTAR = { action: "invitaciones_de_comunidad", area: "comunidades" } as const;
+
+async function sesionYFrenoDeEscritura(): Promise<
+  | { ok: true; supabase: Awaited<ReturnType<typeof createClient>> }
+  | { ok: false; error: string }
+> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "Inicia sesión para continuar." };
+  const freno = await enforce(writeRateLimit, `write:${user.id}`);
+  if (!freno.ok) return { ok: false, error: freno.error };
+  return { ok: true, supabase };
+}
+
+/**
+ * El mando crea un enlace. Devuelve el id; el panel recarga la lista (que es
+ * la unica forma de ver el token) con cargarInvitaciones.
+ */
+export async function crearInvitacion(
+  input: CrearInvitacionInput,
+): Promise<{ data: { inviteId: string } } | { error: string }> {
+  const s = await sesionYFrenoDeEscritura();
+  if (!s.ok) return { error: s.error };
+
+  const parsed = crearInvitacionSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+  const { communityId, dias, maxUsos, entraDirecto } = parsed.data;
+
+  const { data, error } = await s.supabase.rpc("crear_invitacion_comunidad", {
+    p_community_id: communityId,
+    p_dias: dias,
+    p_max_usos: maxUsos ?? undefined,
+    p_entra_directo: entraDirecto,
+  });
+  if (error) {
+    if (!error.code || !CODIGOS_ESPERADOS.has(error.code)) Sentry.captureException(error, { tags: TAGS_CREAR });
+    return { error: traducirErrorComunidad(error) };
+  }
+
+  const inviteId = leerTexto(data, "invite_id");
+  if (!inviteId || !UUID_RE.test(inviteId)) {
+    Sentry.captureException(new Error("crear_invitacion_comunidad devolvio una forma inesperada"), {
+      tags: TAGS_CREAR,
+    });
+    return { error: "No se pudo completar. Intenta de nuevo." };
+  }
+
+  await revalidatePath(`/comunidades/${communityId}/administrar`);
+  return { data: { inviteId } };
+}
+
+/** El mando apaga un enlace. Revocar dos veces no falla. */
+export async function revocarInvitacion(
+  inviteId: string,
+): Promise<{ data: { revocada: true } } | { error: string }> {
+  const s = await sesionYFrenoDeEscritura();
+  if (!s.ok) return { error: s.error };
+
+  const parsed = revocarInvitacionSchema.safeParse({ inviteId });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Enlace inválido" };
+
+  const { error } = await s.supabase.rpc("revocar_invitacion_comunidad", {
+    p_invite_id: parsed.data.inviteId,
+  });
+  if (error) {
+    if (!error.code || !CODIGOS_ESPERADOS.has(error.code)) Sentry.captureException(error, { tags: TAGS_REVOCAR });
+    return { error: traducirErrorComunidad(error) };
+  }
+  return { data: { revocada: true } };
+}
+
+/** Los 50 enlaces mas nuevos de la comunidad, con su token, solo para el mando. */
+export async function cargarInvitaciones(
+  communityId: string,
+): Promise<{ data: InvitacionDeComunidad[] } | { error: string }> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Inicia sesión para continuar." };
+
+  const freno = await enforce(readHeavyRateLimit, `read:${getClientIp(await headers())}`);
+  if (!freno.ok) return { error: freno.error };
+
+  const id = uuid.safeParse(communityId);
+  if (!id.success) return { error: "Comunidad no disponible." };
+
+  const { data, error } = await supabase.rpc("invitaciones_de_comunidad", { p_community_id: id.data });
+  if (error) {
+    if (!error.code || !CODIGOS_ESPERADOS.has(error.code)) Sentry.captureException(error, { tags: TAGS_LISTAR });
+    return { error: traducirErrorComunidad(error) };
+  }
+  return { data: data ?? [] };
 }

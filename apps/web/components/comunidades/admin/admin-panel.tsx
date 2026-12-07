@@ -14,7 +14,9 @@ import type {
   SolicitudEnCola,
   MiembroComunidad,
   CursorComunidad,
+  InvitacionDeComunidad,
 } from "@/lib/comunidades/tipos";
+import { InvitarSeccion } from "./invitar-seccion";
 import { MoverCentroSheet } from "./mover-centro-sheet";
 import { ModeradoresPanel } from "./moderadores-panel";
 import { SolicitudesCola } from "./solicitudes-cola";
@@ -27,6 +29,8 @@ interface AdminPanelProps {
   solicitudes: { items: SolicitudEnCola[]; cursor: CursorComunidad | null; error?: string };
   miembros: { items: MiembroComunidad[]; error?: string };
   topeModeradores: number;
+  /** Enlaces de invitacion (owner y moderador). */
+  invitaciones: { items: InvitacionDeComunidad[]; error?: string };
 }
 
 function Seccion({
@@ -51,10 +55,10 @@ function Seccion({
 
 /**
  * Administracion de una comunidad. El owner ve todo; un moderador solo la
- * cola de solicitudes (decision 5). El nombre no se edita: es inmutable
+ * cola de solicitudes (decision 5) y los enlaces de invitacion. El nombre no se edita: es inmutable
  * (decision 1).
  */
-export function AdminPanel({ detalle, centro: centroInicial, solicitudes, miembros, topeModeradores }: AdminPanelProps) {
+export function AdminPanel({ detalle, centro: centroInicial, solicitudes, miembros, topeModeradores, invitaciones }: AdminPanelProps) {
   const router = useRouter();
   const esOwner = detalle.mi_rol === "owner";
 
@@ -119,6 +123,18 @@ export function AdminPanel({ detalle, centro: centroInicial, solicitudes, miembr
           />
         </Seccion>
       )}
+
+      <Seccion
+        titulo="Invitar"
+        texto="Enlaces para que la gente entre. Compártelos por WhatsApp o con un QR."
+      >
+        <InvitarSeccion
+          communityId={detalle.id}
+          nombreComunidad={detalle.nombre}
+          esPrivada={privada}
+          iniciales={invitaciones}
+        />
+      </Seccion>
 
       {esOwner && (
         <>
