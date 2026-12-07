@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const ARCHIVO = "supabase/migrations/20261207001500_archivos_de_la_cuenta.sql";
+const ARCHIVO = "supabase/migrations/20261207024500_archivos_de_la_cuenta.sql";
 const FIRMA = "public.archivos_de_la_cuenta(uuid, text)";
 const U = "11111111-1111-4111-8111-111111111111";
 const OTRA = "22222222-2222-4222-8222-222222222222";
