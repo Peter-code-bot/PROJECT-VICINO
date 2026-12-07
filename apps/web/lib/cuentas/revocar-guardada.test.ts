@@ -8,12 +8,15 @@
  */
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
-import type { Session } from "@supabase/supabase-js";
+import { AuthApiError, type Session } from "@supabase/supabase-js";
 import { instalarWindowFalso } from "./pruebas-entorno";
 import { actualizarTokens, buscarCuenta, guardarCuenta, quitarCuenta, type Cuenta } from "./boveda";
 import { EsperaDeCandadoAgotada, crearCandado, type Candado } from "./candado";
+import { SesionDeCuentaNoDisponible, crearLlavero } from "./llavero";
 import { revocarConCandado, type PuertoRevocarGuardada } from "./revocar-guardada";
 import { TOPE_ESPERA_CANDADO_MS, type ResultadoRevocar } from "./sesion-aislada";
+
+const A = "00000000-0000-4000-8000-00000000000a";
 
 const B = "00000000-0000-4000-8000-00000000000b";
 
@@ -40,9 +43,14 @@ interface Opciones {
   resultado?: ResultadoRevocar;
   /** El tope con el que se pide el candado aqui: el real (TOPE_ESPERA_CANDADO_MS) es demasiado para esperarlo en una prueba. */
   esperaCandadoMs?: number;
+  /** La revocacion no contesta hasta que esto se cumple: Quitar se queda con el candado tomado. */
+  revocarDetenido?: Promise<void>;
 }
 
-/** `registro` lleva entrar y salir del candado, y con que refresh token se revoco. `topes`, el tope pedido en cada toma. */
+/**
+ * `registro` lleva entrar y salir del candado, con que refresh token se revoco
+ * y cuando sale la cuenta de la boveda. `topes`, el tope pedido en cada toma.
+ */
 function mundo(opciones: Opciones = {}) {
   const registro: string[] = [];
   const topes: Array<number | undefined> = [];
@@ -68,13 +76,20 @@ function mundo(opciones: Opciones = {}) {
     async revocar(tokens, alRotar) {
       registro.push(`revocar:${tokens.refreshToken}`);
       if (opciones.rotarA) alRotar(sesionRotada(opciones.rotarA));
+      await opciones.revocarDetenido;
       return opciones.resultado ?? { ok: true, yaInvalida: false };
     },
     actualizarTokens,
     guardar: guardarCuenta,
+    quitar(userId) {
+      registro.push("quitar");
+      quitarCuenta(userId);
+    },
   };
-  return { puerto, registro, topes, real };
+  return { puerto, registro, topes, real, candado };
 }
+
+const sinRed = (): ResultadoRevocar => ({ ok: false, clase: "red", error: new Error("sin red") });
 
 /** Lo que tarde `promesa`, o "sigue esperando" si pasa de `ms`: una espera sin tope no cuelga la prueba. */
 function aTiempo<T>(promesa: Promise<T>, ms = 300): Promise<T | "sigue esperando"> {
@@ -103,36 +118,78 @@ beforeEach(() => {
   guardarCuenta(cuentaB(), 50);
 });
 
-test("revoca dentro del candado de la cuenta y devuelve su resultado", async () => {
-  const m = mundo();
-  assert.deepEqual(await revocarConCandado(cuentaB(), m.puerto), { ok: true, yaInvalida: false });
-  assert.deepEqual(m.registro, ["candado:entra", "revocar:refresh-B1", "candado:sale"]);
+test("revoca y saca la cuenta de la bóveda dentro del candado, y devuelve su resultado", async () => {
+  for (const resultado of [{ ok: true, yaInvalida: false }, { ok: true, yaInvalida: true }] as const) {
+    guardarCuenta(cuentaB(), 50);
+    const m = mundo({ resultado });
+    assert.deepEqual(await revocarConCandado(cuentaB(), m.puerto), resultado);
+    // La cuenta sale ANTES de soltar el candado.
+    assert.deepEqual(m.registro, ["candado:entra", "revocar:refresh-B1", "quitar", "candado:sale"]);
+    assert.equal(buscarCuenta(B), null);
+  }
 });
 
-test("revoca la entrada releída dentro del candado, no la que trajo quien llama", async () => {
-  const m = mundo();
-  // El llavero de otra pestaña tiene el candado de B y la rota antes de soltarlo.
-  const otra = otraTarea(m.real, () => {
-    assert.equal(actualizarTokens(B, { accessToken: "access-B2", refreshToken: "refresh-B2" }), true);
+test("revocada con tokens rotados, también sale de la bóveda", async () => {
+  const m = mundo({ rotarA: "B3" });
+  assert.deepEqual(await revocarConCandado(cuentaB(), m.puerto), { ok: true, yaInvalida: false });
+  assert.deepEqual(m.registro, ["candado:entra", "revocar:refresh-B1", "quitar", "candado:sale"]);
+  assert.equal(buscarCuenta(B), null);
+});
+
+test("el llavero de otra pestaña que espera el candado ya no encuentra la cuenta: no refresca con los tokens revocados", async () => {
+  let soltarRevocar: () => void = () => {};
+  const m = mundo({
+    revocarDetenido: new Promise<void>((r) => {
+      soltarRevocar = r;
+    }),
   });
-  const revocacion = revocarConCandado(cuentaB("refresh-B1"), m.puerto);
-  otra.soltar();
-  await otra.termina;
+  const refrescos: string[] = [];
+  const vencidas: string[] = [];
+  const llavero = crearLlavero({
+    ahora: () => Date.now(),
+    leer: buscarCuenta,
+    guardarTokens: actualizarTokens,
+    quitar: quitarCuenta,
+    cuentaActiva: async () => A,
+    cambioEnCurso: () => false,
+    async refrescar(tokens) {
+      refrescos.push(tokens.refreshToken);
+      // Lo que contestaria /token a un refresh token ya revocado.
+      return { ok: false, clase: "credencial", error: new AuthApiError("Invalid Refresh Token: Refresh Token Not Found", 400, "refresh_token_not_found") };
+    },
+    candado: m.candado,
+    reportar: () => {},
+  });
+  llavero.suscribirVencidas((cuenta) => vencidas.push(cuenta.nombre));
+
+  // Quitar tiene el candado de B y esta revocando.
+  const revocacion = revocarConCandado(cuentaB(), m.puerto);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(m.registro, ["candado:entra", "revocar:refresh-B1"]);
+  // El token de B (sin `exp` legible) ya no sirve: el llavero hace cola en el candado.
+  const pedido = llavero.token(B).then(
+    () => "token",
+    (error: unknown) => (error instanceof SesionDeCuentaNoDisponible ? `estado:${error.estado}` : String(error)),
+  );
+  soltarRevocar();
   assert.deepEqual(await revocacion, { ok: true, yaInvalida: false });
-  assert.deepEqual(m.registro, ["candado:entra", "revocar:refresh-B2", "candado:sale"]);
+  // Al entrar, la cuenta ya no esta: «fuera», sin /token y sin el aviso de «vencio» de una cuenta quitada a proposito.
+  assert.equal(await pedido, "estado:fuera");
+  assert.deepEqual(refrescos, []);
+  assert.deepEqual(vencidas, []);
 });
 
 test("si la entrada ya no está, revoca con la cuenta que trajo quien llama", async () => {
   const m = mundo();
   quitarCuenta(B);
   assert.deepEqual(await revocarConCandado(cuentaB("refresh-B1"), m.puerto), { ok: true, yaInvalida: false });
-  assert.deepEqual(m.registro, ["candado:entra", "revocar:refresh-B1", "candado:sale"]);
+  assert.deepEqual(m.registro, ["candado:entra", "revocar:refresh-B1", "quitar", "candado:sale"]);
   // Sin tokens rotados no se vuelve a guardar.
   assert.equal(buscarCuenta(B), null);
 });
 
-test("los tokens rotados reescriben la entrada sin subir ultimoUso", async () => {
-  const m = mundo({ rotarA: "B3" });
+test("con un /logout fallido, los tokens rotados reescriben la entrada sin subir ultimoUso", async () => {
+  const m = mundo({ rotarA: "B3", resultado: sinRed() });
   await revocarConCandado(cuentaB(), m.puerto);
   const guardada = buscarCuenta(B);
   assert.equal(guardada?.accessToken, "access-B3");
@@ -140,8 +197,8 @@ test("los tokens rotados reescriben la entrada sin subir ultimoUso", async () =>
   assert.equal(guardada?.ultimoUso, 50);
 });
 
-test("si la entrada ya no está, los tokens rotados vuelven a guardar la cuenta", async () => {
-  const m = mundo({ rotarA: "B3" });
+test("con un /logout fallido y la entrada ya fuera, los tokens rotados vuelven a guardar la cuenta", async () => {
+  const m = mundo({ rotarA: "B3", resultado: sinRed() });
   quitarCuenta(B);
   await revocarConCandado(cuentaB("refresh-B1"), m.puerto);
   const guardada = buscarCuenta(B);

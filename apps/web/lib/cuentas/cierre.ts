@@ -8,12 +8,13 @@
  *      ni la cookie se puede leer, no se cierra nada; y sin cookie no hay
  *      siguiente (mismo motivo).
  *   2. Con `todas`: revocar cada dormida con el cliente aislado ANTES de tocar
- *      nada de la activa (ni su token de push). Si alguna falla por red, se
- *      para AQUI y se avisa: "salir de todas" promete un telefono limpio, y
- *      borrar de la boveda una sesion que sigue viva en el servidor
- *      (indefinidamente: no caducan) seria mentir. Las que si se revocaron ya
- *      salieron de la boveda; reintentar es seguro, y la activa sigue intacta,
- *      con su push.
+ *      nada de la activa (ni su token de push). Cada una sale de la boveda al
+ *      revocarse, dentro de su candado (revocar-guardada.ts), no aqui. Si
+ *      alguna falla por red, se para AQUI y se avisa: "salir de todas" promete
+ *      un telefono limpio, y borrar de la boveda una sesion que sigue viva en
+ *      el servidor (indefinidamente: no caducan) seria mentir. Las que si se
+ *      revocaron ya salieron de la boveda; reintentar es seguro, y la activa
+ *      sigue intacta, con su push.
  *   3. Soltar el token de push de la que se va (mejor esfuerzo; el token es
  *      del telefono).
  *   4. Marcar el cambio en curso ANTES de signOut: el SIGNED_OUT que emite
@@ -37,7 +38,11 @@ export interface PuertoCierre {
   soltarTokenPush(userId: string): Promise<void>;
   /** Vuelve a pedir el registro de push (lib/push/registro.ts) si el cierre no prospero. */
   pedirRegistroPush(): void;
-  /** Revoca una dormida; quien lo implementa persiste los tokens rotados (alRotar). */
+  /**
+   * Revoca una dormida y, si sale bien, la saca de la boveda dentro de su
+   * candado (revocarCuentaGuardada). Quien lo implementa persiste los tokens
+   * rotados (alRotar).
+   */
   revocar(cuenta: Cuenta): Promise<ResultadoRevocar>;
   signOut(): Promise<{ error: AuthError | null }>;
   aplicar(destino: Cuenta): Promise<ResultadoCambio>;
@@ -80,10 +85,9 @@ export async function cerrarSesionConCuentas(puerto: PuertoCierre, opciones: Opc
   if (todas) {
     const fallidas: Cuenta[] = [];
     for (const dormida of puerto.boveda.cuentasDormidas(activa)) {
+      // Revocada, ya salio de la boveda dentro de su candado.
       const resultado = await puerto.revocar(dormida);
-      if (resultado.ok) {
-        puerto.boveda.quitar(dormida.userId);
-      } else {
+      if (!resultado.ok) {
         fallidas.push(dormida);
         puerto.reportar("revocar_dormida", resultado.error, "warning", { userId: dormida.userId });
       }

@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/ui/user-avatar";
-import { quitarCuenta, type Cuenta } from "@/lib/cuentas/boveda";
+import type { Cuenta } from "@/lib/cuentas/boveda";
 import { nombreVisible } from "@/lib/cuentas/cambio";
 import { reportarCuentas, revocarCuentaGuardada } from "@/lib/cuentas/puertos";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
@@ -35,7 +35,8 @@ export function CuentasGuardadasSection({ userId }: { userId: string }) {
     try {
       // Revocación local con el candado de la cuenta y su entrada releída
       // dentro: persiste los tokens rotados aunque falle /logout, sin cambiar
-      // ultimoUso ni olvidar una sesión aún válida (lib/cuentas/revocar-guardada.ts).
+      // ultimoUso ni olvidar una sesión aún válida. Revocada, sale de la
+      // bóveda antes de soltar el candado (lib/cuentas/revocar-guardada.ts).
       const resultado = await revocarCuentaGuardada(cuenta);
       if (!resultado.ok) {
         reportarCuentas("revocar", resultado.error, "warning");
@@ -44,7 +45,6 @@ export function CuentasGuardadasSection({ userId }: { userId: string }) {
         else toast.error(mensaje);
         return;
       }
-      quitarCuenta(cuenta.userId);
       cerrar();
       toast.success(`${nombreVisible(cuenta)} ya no está en este teléfono`);
     } finally {

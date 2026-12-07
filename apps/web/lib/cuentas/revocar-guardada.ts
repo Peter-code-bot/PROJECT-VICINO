@@ -7,6 +7,11 @@
  * rotaron mientras se esperaba, se revocan los tokens que valen ahora, no los
  * que traia quien llama. Si ya no esta, se revoca con la cuenta que trajo.
  *
+ * Revocada, la cuenta sale de la boveda tambien DENTRO del candado. Si saliera
+ * despues de soltarlo, el llavero de otra pestaña podia tomarlo en medio,
+ * refrescar con los tokens ya revocados y avisar «La sesion de X vencio» de
+ * una cuenta que la persona estaba quitando a proposito.
+ *
  * La espera para conseguir el candado tiene tope (TOPE_ESPERA_CANDADO_MS):
  * agotada, no se revoca nada y vuelve como un fallo de red, que Quitar y Salir
  * de todas ya saben contestar («revisa tu conexion e intentalo de nuevo»).
@@ -33,6 +38,8 @@ export interface PuertoRevocarGuardada {
   revocar(tokens: Tokens, alRotar: (sesion: Session) => void): Promise<ResultadoRevocar>;
   actualizarTokens(userId: string, tokens: Tokens): boolean;
   guardar(datos: DatosCuenta): ResultadoGuardar;
+  /** Saca la cuenta de la boveda (quitarCuenta). Solo dentro del candado y solo si la revocacion salio bien. */
+  quitar(userId: string): void;
 }
 
 export async function revocarConCandado(cuenta: Cuenta, puerto: PuertoRevocarGuardada): Promise<ResultadoRevocar> {
@@ -40,10 +47,14 @@ export async function revocarConCandado(cuenta: Cuenta, puerto: PuertoRevocarGua
     const tokens = { accessToken: sesion.access_token, refreshToken: sesion.refresh_token };
     if (!puerto.actualizarTokens(cuenta.userId, tokens)) puerto.guardar({ ...cuenta, ...tokens });
   };
+  const revocarYQuitar = async (): Promise<ResultadoRevocar> => {
+    const resultado = await puerto.revocar(puerto.buscar(cuenta.userId) ?? cuenta, alRotar);
+    // Con un fallo de red la entrada se queda (con los tokens rotados, si los hubo) para reintentar.
+    if (resultado.ok) puerto.quitar(cuenta.userId);
+    return resultado;
+  };
   try {
-    return await puerto.candado(cuenta.userId, () => puerto.revocar(puerto.buscar(cuenta.userId) ?? cuenta, alRotar), {
-      esperaMaxMs: TOPE_ESPERA_CANDADO_MS,
-    });
+    return await puerto.candado(cuenta.userId, revocarYQuitar, { esperaMaxMs: TOPE_ESPERA_CANDADO_MS });
   } catch (error) {
     // Nada corrio: la entrada sigue en la boveda y se puede reintentar.
     if (error instanceof EsperaDeCandadoAgotada) return { ok: false, clase: "red", error };

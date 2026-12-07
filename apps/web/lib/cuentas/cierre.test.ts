@@ -24,6 +24,8 @@ interface Escenario {
 function puerto(e: Escenario) {
   const llamadas: string[] = [];
   const reportes: string[] = [];
+  /** Lo que cierre.ts saca de la boveda por su cuenta, fuera de revocar. */
+  const quitadasPorCierre: string[] = [];
   const p: PuertoCierre = {
     async sesionActual() {
       llamadas.push("sesionActual");
@@ -38,7 +40,10 @@ function puerto(e: Escenario) {
     },
     async revocar(c) {
       llamadas.push(`revocar:${c.userId}`);
-      return e.revocarFalla?.has(c.userId) ? { ok: false, clase: "red", error: new AuthRetryableFetchError("x", 0) } : { ok: true, yaInvalida: false };
+      if (e.revocarFalla?.has(c.userId)) return { ok: false, clase: "red", error: new AuthRetryableFetchError("x", 0) };
+      // Como revocarCuentaGuardada: revocada, sale de la boveda dentro de su candado.
+      quitarCuenta(c.userId);
+      return { ok: true, yaInvalida: false };
     },
     async signOut() {
       llamadas.push("signOut");
@@ -54,12 +59,20 @@ function puerto(e: Escenario) {
       if (e.aplicarFalla === "red") return { ok: false, motivo: "red", mensaje: "Sin conexión. Inténtalo de nuevo." };
       return { ok: true, userId: destino.userId, nombre: destino.nombre };
     },
-    boveda: { quitar: quitarCuenta, vaciar: vaciarBoveda, cuentaMasReciente, cuentasDormidas },
+    boveda: {
+      quitar(userId) {
+        quitadasPorCierre.push(userId);
+        quitarCuenta(userId);
+      },
+      vaciar: vaciarBoveda,
+      cuentaMasReciente,
+      cuentasDormidas,
+    },
     marcar: (userId) => llamadas.push(`marcar:${userId}`),
     desmarcar: () => llamadas.push("desmarcar"),
     reportar: (paso) => reportes.push(paso),
   };
-  return { p, llamadas, reportes };
+  return { p, llamadas, reportes, quitadasPorCierre };
 }
 
 beforeEach(() => {
@@ -138,6 +151,26 @@ test("salir de todas revoca cada dormida ANTES de tocar la activa y deja la bove
   assert.deepEqual(r, { ok: true, siguiente: null });
   assert.deepEqual(llamadas, ["sesionActual", `revocar:${B}`, `revocar:${C}`, `soltarPush:${A}`, "signOut"]);
   assert.equal(leerCuentas().length, 0);
+});
+
+test("salir de todas no saca las dormidas de la bóveda por su cuenta: lo hace revocar, dentro del candado de cada una", async () => {
+  // Fuera del candado, el llavero de otra pestaña podia entrar entre la
+  // revocacion y el borrado, refrescar con los tokens revocados y avisar
+  // «La sesion de X vencio» de una cuenta que se estaba quitando a proposito.
+  const { p, quitadasPorCierre } = puerto({});
+  assert.deepEqual(await cerrarSesionConCuentas(p, { todas: true }), { ok: true, siguiente: null });
+  // Solo la activa, tras el signOut.
+  assert.deepEqual(quitadasPorCierre, [A]);
+  assert.equal(leerCuentas().length, 0);
+
+  // Con una fallida, igual: las revocadas ya salieron en revocar y la fallida se queda.
+  guardarCuenta(cuenta(A, "Pedro", 300), 300);
+  guardarCuenta(cuenta(B, "Tienda", 200), 200);
+  guardarCuenta(cuenta(C, "Vieja", 100), 100);
+  const fallida = puerto({ revocarFalla: new Set([C]) });
+  assert.equal((await cerrarSesionConCuentas(fallida.p, { todas: true })).ok, false);
+  assert.deepEqual(fallida.quitadasPorCierre, []);
+  assert.deepEqual(leerCuentas().map((c) => c.userId), [A, C]);
 });
 
 test("salir de todas se detiene si una dormida no se pudo revocar: la activa sigue viva, con su push, y la fallida sigue en la boveda", async () => {

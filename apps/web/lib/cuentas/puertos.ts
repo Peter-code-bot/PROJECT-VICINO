@@ -66,8 +66,8 @@ export const conCandadoDeCuenta: Candado = crearCandado({
 
 /**
  * Revoca la sesion guardada de `cuenta` (Quitar y Salir de todas) con su
- * candado y su entrada releida dentro, y guarda los tokens rotados
- * (revocar-guardada.ts).
+ * candado y su entrada releida dentro, y guarda los tokens rotados. Revocada,
+ * la saca de la boveda antes de soltar el candado (revocar-guardada.ts).
  */
 export function revocarCuentaGuardada(cuenta: Cuenta): Promise<ResultadoRevocar> {
   return revocarConCandado(cuenta, {
@@ -76,6 +76,7 @@ export function revocarCuentaGuardada(cuenta: Cuenta): Promise<ResultadoRevocar>
     revocar: (tokens, alRotar) => revocarSesion(tokens, alRotar),
     actualizarTokens,
     guardar: guardarCuenta,
+    quitar: quitarCuenta,
   });
 }
 
