@@ -47,14 +47,17 @@ export async function notificarApns(config: ConfigApple, pushTokens: string[]): 
     const respuestas = await Promise.allSettled(tokens.map((token) => enviar(sesion, config.passTypeId, token)));
     respuestas.forEach((respuesta, i) => {
       const token = tokens[i]!;
+      // El token identifica el telefono y el error llega a Sentry y a la base:
+      // se dice cual fallo por su lugar en la lista, sin copiar sus caracteres.
+      const cual = `token ${i + 1} de ${tokens.length}`;
       if (respuesta.status === "rejected") {
-        resultado.errores.push(`${token.slice(0, 8)}…: ${respuesta.reason instanceof Error ? respuesta.reason.message : "fallo"}`);
+        resultado.errores.push(`${cual}: ${respuesta.reason instanceof Error ? respuesta.reason.message : "fallo"}`);
         return;
       }
       const { estado, motivo } = respuesta.value;
       if (estado === 200) resultado.enviados += 1;
       else if (estado === 410 || (estado === 400 && MOTIVOS_TOKEN_INVALIDO.has(motivo))) resultado.invalidos.push(token);
-      else resultado.errores.push(`${token.slice(0, 8)}…: HTTP ${estado}${motivo ? ` ${motivo}` : ""}`);
+      else resultado.errores.push(`${cual}: HTTP ${estado}${motivo ? ` ${motivo}` : ""}`);
     });
   } finally {
     sesion.close();
