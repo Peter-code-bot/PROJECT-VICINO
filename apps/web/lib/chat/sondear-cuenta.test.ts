@@ -344,6 +344,52 @@ test("si la que participa ya no abre el chat, se sigue con las demas", async () 
   assert.ok(e.registro.indexOf(`cargar:${B}`) < e.registro.indexOf(`cargar:${C}`));
 });
 
+/** Cuantas veces se le pregunto a esa cuenta si participa (una consulta por pregunta). */
+function preguntas(cliente: ClienteFalso): number {
+  return cliente.registro.filter((paso) => paso === "maybeSingle").length;
+}
+
+const TRES_DORMIDAS: Candidata[] = [
+  { userId: B, ultimoUso: 3 },
+  { userId: C, ultimoUso: 2 },
+  { userId: D, ultimoUso: 1 },
+];
+
+test("si la ganadora no abre, la vuelta nueva no le pregunta otra vez a la que dijo que no", async () => {
+  // B gana (ultimoUso mas reciente) pero el chat ya no aparece con ella.
+  const b = clienteFalso({ fila: PARTICIPA });
+  const c = clienteFalso({ fila: NO_PARTICIPA });
+  const d = clienteFalso({ fila: PARTICIPA });
+  const e = escenario({ dormidas: TRES_DORMIDAS, clientes: new Map([[B, b], [C, c], [D, d]]), cargas: new Map([[D, abre(D)]]) });
+  const resultado = await abrirChatDeOtraCuenta(depsDe(e));
+  assert.ok(resultado.estado === "abierto" && resultado.userId === D);
+  assert.deepEqual([preguntas(b), preguntas(c), preguntas(d)], [1, 1, 2]);
+});
+
+test("si una cuenta sale de la boveda en el sondeo, la vuelta nueva no le pregunta otra vez a la que dijo que no", async () => {
+  const e = escenario({ dormidas: TRES_DORMIDAS });
+  // B vencio: el llavero la saca de la boveda y su consulta vuelve con error.
+  const b = clienteFalso({
+    fila: FALLA,
+    alConsultar: () => {
+      e.dormidas = TRES_DORMIDAS.filter((cuenta) => cuenta.userId !== B);
+    },
+  });
+  const c = clienteFalso({ fila: NO_PARTICIPA });
+  // D fallo por la red la primera vez; a la segunda contesta.
+  const d: ClienteFalso = clienteFalso({
+    fila: FALLA,
+    alConsultar: () => {
+      if (preguntas(d) > 1) d.fila = PARTICIPA;
+    },
+  });
+  e.clientes = new Map([[B, b], [C, c], [D, d]]);
+  e.cargas = new Map([[D, abre(D)]]);
+  const resultado = await abrirChatDeOtraCuenta(depsDe(e));
+  assert.ok(resultado.estado === "abierto" && resultado.userId === D);
+  assert.deepEqual([preguntas(b), preguntas(c), preguntas(d)], [1, 1, 2]);
+});
+
 // ---------------------------------------------------------------------------
 // R30: Realtime de la otra cuenta nunca se une como anonimo
 // ---------------------------------------------------------------------------

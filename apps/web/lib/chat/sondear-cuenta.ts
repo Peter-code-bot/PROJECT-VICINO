@@ -9,7 +9,9 @@
  *      dormida: cargarChat con su cliente, sin sondear a nadie.
  *   2. Sin pista, o si con ella el chat no aparece o la cuenta ya no sirve,
  *      la pista se borra y se sondean las demas dormidas EN PARALELO. Si
- *      participan varias, gana la de `ultimoUso` mas reciente (D12).
+ *      participan varias, gana la de `ultimoUso` mas reciente (D12). Si la
+ *      elegida no abre, o una que fallo salio de la boveda, se vuelve a sondear
+ *      solo a las que participaban o fallaron, nunca a la que dijo que no.
  *   3. Con la cuenta elegida: cargarChat y el paso de Realtime (R30).
  *
  * R30: el chat de otra cuenta nunca se une a Realtime como anonimo. Antes de
@@ -154,10 +156,13 @@ export async function abrirChatDeOtraCuenta(deps: DepsAbrir): Promise<ResultadoA
 
 async function sondearYAbrir(iniciales: readonly Candidata[], deps: DepsAbrir): Promise<ResultadoAbrir> {
   let candidatas = iniciales;
-  // Cada vuelta saca al menos una candidata: termina.
+  // Cada vuelta saca al menos una candidata: termina. Una vuelta nueva solo
+  // le pregunta a las que participaban o fallaron: la que dijo que no ya no
+  // esta en el chat y no se le vuelve a preguntar.
   for (;;) {
     if (!deps.vigente()) return CANCELADO;
     const fallaron = new Set<string>();
+    const participaron = new Set<string>();
     const participa = async (userId: string): Promise<Participacion> => {
       let respuesta: Participacion;
       try {
@@ -166,6 +171,7 @@ async function sondearYAbrir(iniciales: readonly Candidata[], deps: DepsAbrir): 
         respuesta = "error";
       }
       if (respuesta === "error") fallaron.add(userId);
+      if (respuesta === "participa") participaron.add(userId);
       return respuesta;
     };
     const sondeo = await sondearCuentaDelChat(candidatas, participa);
@@ -180,14 +186,17 @@ async function sondearYAbrir(iniciales: readonly Candidata[], deps: DepsAbrir): 
       if (activa) return activa;
       // El llavero saca de la boveda la cuenta que vencio: sin ella se vuelve a
       // sondear, en vez de quedarse en «Reintentar» por una cuenta que ya no esta.
-      const siguen = soloLasQueSiguen(candidatas, deps.dormidas());
-      if (siguen.length === candidatas.length) return sondeo;
+      const fallidas = candidatas.filter((cuenta) => fallaron.has(cuenta.userId));
+      const siguen = soloLasQueSiguen(fallidas, deps.dormidas());
+      if (siguen.length === fallidas.length) return sondeo;
       candidatas = siguen;
       continue;
     }
     const intento = await abrirCon(sondeo.userId, deps);
     if (intento.estado !== "fuera" && intento.estado !== "no_encontrado") return intento;
-    candidatas = candidatas.filter((cuenta) => cuenta.userId !== sondeo.userId);
+    candidatas = candidatas.filter(
+      (cuenta) => cuenta.userId !== sondeo.userId && (participaron.has(cuenta.userId) || fallaron.has(cuenta.userId)),
+    );
   }
 }
 
