@@ -7,12 +7,10 @@ import { Button, Glass } from "glisse";
 import { createClient } from "@/lib/supabase/client";
 import { useCuentaDelChat } from "@/components/chat/cuenta-del-chat";
 import type { AccionesDelChat } from "@/lib/chat/acciones-de-otra-cuenta";
-import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
 import { atributosDeNavegacion } from "@/lib/chat/navegacion-del-chat";
+import { nombreDeLaActiva } from "@/lib/chat/nombre-de-la-activa";
+import { AVISO_ENVIAR, sinTextoDelFallo } from "@/lib/chat/sin-texto-del-fallo";
 import { cambiarA, escribeComo, respondesComo, ventasSeManejanDesde } from "@/lib/chat/textos-de-cuenta";
-import { cuentasParaVivo } from "@/lib/chat/vivo-de-cuenta";
-import type { Cuenta } from "@/lib/cuentas/boveda";
-import { nombreVisible } from "@/lib/cuentas/cambio";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { canalesGestionados, refrescoCoalescido } from "@/lib/realtime/canales-gestionados";
 import { recuperacionConexion } from "@/lib/realtime/recuperacion-conexion";
@@ -62,55 +60,8 @@ const LOAD_OLDER_PAGE_SIZE = 30;
 /** Sin CuentaDelChatProvider se manda y se pagina como siempre: acciones de servidor con la cookie. */
 const ACCIONES_DE_LA_ACTIVA: AccionesDelChat = { enviar: sendMessage, anteriores: getMessagesBefore };
 
-// Los avisos que el chat ya da cuando algo falla sin un texto para la persona.
-const AVISO_ENVIAR = "No se pudo enviar el mensaje";
-/** El de useInfiniteCursor cuando la accion rechaza sin mensaje. */
-const AVISO_ANTERIORES = "No se pudo cargar mas contenido";
+// El aviso que el chat ya da cuando las fotos fallan sin un texto para la persona.
 const AVISO_FOTOS = "No se pudieron enviar las fotos";
-
-/**
- * Las acciones de otra cuenta, sin mostrar nunca el texto de un fallo.
- *
- * Su adaptador rechaza cuando el llavero no da token (sin_red, en_cambio,
- * activa), sin red o con un 5xx, y ese mensaje no es para la persona: seria
- * «Sesion de cuenta no disponible (sin_red)». El rechazo pasa a ser el aviso
- * generico. Los { error } que resuelve al enviar (sesion vencida, cuenta que ya
- * no esta, demasiadas solicitudes) ya vienen redactados y pasan tal cual.
- * Cargar anteriores no va por la ruta: lee con el cliente de la cuenta, y
- * PostgREST resuelve un fallo de red o del llavero como { error: "<nombre>:
- * <mensaje>" }, asi que ahi todo error es el generico.
- */
-function sinTextoDelFallo(acciones: AccionesDelChat): AccionesDelChat {
-  return {
-    async enviar(...args) {
-      try {
-        return await acciones.enviar(...args);
-      } catch {
-        return { error: AVISO_ENVIAR };
-      }
-    },
-    async anteriores(...args) {
-      try {
-        const resultado = await acciones.anteriores(...args);
-        return resultado.error ? { ...resultado, error: AVISO_ANTERIORES } : resultado;
-      } catch {
-        return { items: [], nextCursor: null, error: AVISO_ANTERIORES };
-      }
-    },
-  };
-}
-
-/**
- * Con quien responde el chat de la cuenta activa: solo con la bandeja
- * unificada encendida y otra cuenta guardada en el telefono. El nombre sale de
- * la boveda, como en la hoja «Cuentas»; si la activa no esta guardada no hay
- * nombre que dar y no se pinta la linea.
- */
-function nombreDeLaActiva(cuentas: readonly Cuenta[], activa: string): string | null {
-  if (cuentasParaVivo(cuentas, activa, bandejaUnificadaActiva()).length === 0) return null;
-  const guardada = cuentas.find((c) => c.userId === activa);
-  return guardada ? nombreVisible(guardada) : null;
-}
 
 interface Message {
   id: string;
