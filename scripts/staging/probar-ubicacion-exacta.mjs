@@ -6,19 +6,23 @@
  *
  *   node scripts/staging/probar-ubicacion-exacta.mjs
  *
- * Aplica 20261108210000 al staging si su version no esta en el ledger, crea dos
- * vendedores (una publicacion historica aproximada y una que pasa a exacta), una
- * cuenta visitante y un invitado sin sesion, y comprueba:
+ * Aplica 20261108210000 y 20261207010000 al staging si sus versiones no estan en
+ * el ledger, crea dos vendedores (una publicacion historica aproximada y una que
+ * pasa a exacta), una cuenta visitante y un invitado sin sesion, y comprueba:
  *   - que el dueno escribe el modo con su token y el trigger deriva el punto
  *     exacto y la revision; que nadie escribe ubicacion_exacta ni la revision a
  *     mano; que otra cuenta no toca la publicacion ajena;
  *   - que ninguna cuenta lee las columnas nuevas por PostgREST;
- *   - que v4 pinta el punto exacto solo de la exacta, con las dos rejillas, y
- *     que la aproximada no suelta su punto privado;
+ *   - que el mapa pinta el punto exacto solo de la exacta, con las dos
+ *     rejillas, y que la aproximada no suelta su punto privado. El mapa es
+ *     search_map_publications_v5: solo la ejecuta service_role (la ruta) y
+ *     recibe en p_viewer a quien mira, asi que aqui se llama con la llave de
+ *     servicio y el id de cada cuenta; una cuenta no la ejecuta ni mandando
+ *     p_viewer;
  *   - que editar el precio no cambia ni el modo ni la revision, y que pasar a
  *     aproximada revoca el punto exacto y cambia la revision del mapa;
  *   - que la funcion de la ficha y el minimapa solo la ejecuta service_role y
- *     devuelve el mismo dato que v4.
+ *     devuelve el mismo dato que el mapa.
  * Retira los fixtures al final. Sale con 1 si algun caso no cumple.
  */
 import fs from 'node:fs';
@@ -27,7 +31,10 @@ import { staging, http, rpc, crearUsuario, bloquear, limpiar } from './fixtures.
 import { sql, REPO_ROOT } from './lib.mjs';
 
 const cfg = staging();
-const MIGRACION = '20261108210000_ubicacion_exacta_por_publicacion.sql';
+const MIGRACIONES = [
+  '20261108210000_ubicacion_exacta_por_publicacion.sql',
+  '20261207010000_mapa_v5_desde_el_servidor.sql',
+];
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const resultados = [];
 const caso = async (nombre, fn) => {
@@ -52,14 +59,17 @@ const VECINA = { lng: -98.20593, lat: 19.04109 };
 const base = { bounds: { west: -98.26, south: 19.0, east: -98.16, north: 19.08 } };
 const centro = { lat: 19.04, lng: -98.21 };
 const peticion = (action, extra = {}) => ({ p_request: { action, query: base, coverage_center: centro, revision: null, cell_cursor: null, ...extra } });
+// El mapa como lo llama la ruta: llave de servicio y quien mira en p_viewer.
+const mapa = (quien, action, extra = {}) =>
+  rpc(cfg, cfg.service, 'search_map_publications_v5', { ...peticion(action, extra), p_viewer: quien.id });
 const ewkt = ({ lng, lat }) => `SRID=4326;POINT(${lng} ${lat})`;
 
-const asegurarMigracion = async () => {
-  const version = MIGRACION.slice(0, 14);
+const asegurarMigracion = async (migracion) => {
+  const version = migracion.slice(0, 14);
   const [fila] = await sql(cfg.ref, `select count(*)::int as n from supabase_migrations.schema_migrations where version = ${q(version)}`);
   if (fila.n === 1) return 'ya estaba aplicada';
-  const archivo = path.join(REPO_ROOT, 'supabase', 'migrations', MIGRACION);
-  await sql(cfg.ref, `begin;\n${fs.readFileSync(archivo, 'utf8')}\ninsert into supabase_migrations.schema_migrations(version, name) values (${q(version)}, ${q(MIGRACION.slice(15, -4))}) on conflict do nothing;\ncommit;`);
+  const archivo = path.join(REPO_ROOT, 'supabase', 'migrations', migracion);
+  await sql(cfg.ref, `begin;\n${fs.readFileSync(archivo, 'utf8')}\ninsert into supabase_migrations.schema_migrations(version, name) values (${q(version)}, ${q(migracion.slice(15, -4))}) on conflict do nothing;\ncommit;`);
   return 'aplicada en esta corrida';
 };
 
@@ -103,7 +113,9 @@ const sinCoordenadas = (texto, punto, etiqueta) => {
 
 const main = async () => {
   console.log(`staging ${cfg.ref}`);
-  await caso(`migracion ${MIGRACION.slice(0, 14)} presente en staging`, asegurarMigracion);
+  for (const migracion of MIGRACIONES) {
+    await caso(`migracion ${migracion.slice(0, 14)} presente en staging`, () => asegurarMigracion(migracion));
+  }
 
   const ana = await crearUsuario(cfg, 'exacta-ana');
   const bruno = await crearUsuario(cfg, 'exacta-bruno');
@@ -177,8 +189,8 @@ const main = async () => {
     });
 
     for (const rejilla of [2, 3]) {
-      await caso(`v4 (rejilla ${rejilla}): la exacta trae su punto y la aproximada solo su celda`, async () => {
-        const r = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('cells', { rejilla }));
+      await caso(`mapa (rejilla ${rejilla}): la exacta trae su punto y la aproximada solo su celda`, async () => {
+        const r = await mapa(visitante, 'cells', { rejilla });
         esperar(r.status === 200, `HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
         esperar(r.body.projection_version === 2, `projection_version ${r.body.projection_version}`);
         const conPunto = r.body.cells.filter((c) => c.punto);
@@ -189,16 +201,16 @@ const main = async () => {
         const nodo = { x: Math.round((HISTORICA.lng * 1000) / factor) * factor, y: Math.round((HISTORICA.lat * 1000) / factor) * factor };
         const aprox = r.body.cells.find((c) => c.x === nodo.x && c.y === nodo.y);
         esperar(aprox && !aprox.punto, `celda aproximada en ${nodo.x},${nodo.y}: ${JSON.stringify(aprox)}`);
-        sinCoordenadas(JSON.stringify(r.body), HISTORICA, 'v4');
+        sinCoordenadas(JSON.stringify(r.body), HISTORICA, 'mapa');
         return `exacta en (${exacta.punto.lat}, ${exacta.punto.lng}); aproximada en el nodo ${nodo.x},${nodo.y}`;
       });
     }
 
-    await caso('v4 sin rejilla usa la de 1 km, y rechaza una rejilla invalida', async () => {
-      const sin = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('cells'));
+    await caso('el mapa sin rejilla usa la de 1 km, y rechaza una rejilla invalida', async () => {
+      const sin = await mapa(visitante, 'cells');
       const nodo = { x: Math.round(HISTORICA.lng * 100) * 10, y: Math.round(HISTORICA.lat * 100) * 10 };
       esperar(sin.status === 200 && sin.body.cells.some((c) => c.x === nodo.x && c.y === nodo.y), `sin rejilla: ${JSON.stringify(sin.body).slice(0, 200)}`);
-      const mala = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('cells', { rejilla: 4 }));
+      const mala = await mapa(visitante, 'cells', { rejilla: 4 });
       esperar(mala.status >= 400, `rejilla 4: HTTP ${mala.status}`);
       return `rejilla 4: HTTP ${mala.status}`;
     });
@@ -206,7 +218,7 @@ const main = async () => {
     await caso('la vista general marca la exacta y no inventa precision para la aproximada', async () => {
       // Encuadre de ~1 km: stride 1, cada celda de 110 m es su propio nodo.
       const cerca = { bounds: { west: EXACTA.lng - 0.005, south: EXACTA.lat - 0.005, east: EXACTA.lng + 0.005, north: EXACTA.lat + 0.005 } };
-      const r = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('overview', { rejilla: 3, query: cerca }));
+      const r = await mapa(visitante, 'overview', { rejilla: 3, query: cerca });
       esperar(r.status === 200, `HTTP ${r.status}`);
       const marcadas = r.body.features.filter((f) => f.precision === 'exacta');
       esperar(marcadas.some((f) => f.public_lat === EXACTA.lat && f.public_lng === EXACTA.lng), `features exactas: ${JSON.stringify(marcadas)}`);
@@ -217,7 +229,7 @@ const main = async () => {
     await caso('una exacta que comparte su celda de 110 m se cuenta en la celda y no suelta el punto de la vecina', async () => {
       const idVecina = await crearHistorica(bruno.id, 'Atole de la vecina', VECINA);
       try {
-        const r = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('cells', { rejilla: 3 }));
+        const r = await mapa(visitante, 'cells', { rejilla: 3 });
         esperar(r.status === 200, `HTTP ${r.status}`);
         const celda = r.body.cells.find((c) => c.x === Math.round(EXACTA.lng * 1000) && c.y === Math.round(EXACTA.lat * 1000));
         esperar(celda && celda.count === 2 && !celda.punto, `celda compartida: ${JSON.stringify(celda)}`);
@@ -228,11 +240,19 @@ const main = async () => {
       }
     });
 
-    await caso('sin sesion no se ejecutan v4 ni la lectura del dueno', async () => {
-      const a = await rpc(cfg, null, 'search_map_publications_v4', peticion('overview'));
+    await caso('sin sesion no se ejecutan el mapa ni la lectura del dueno', async () => {
+      const a = await rpc(cfg, null, 'search_map_publications_v5', { ...peticion('overview'), p_viewer: visitante.id });
       const b = await rpc(cfg, null, 'ubicacion_de_mi_publicacion', { p_product_id: idExacta });
       esperar((a.status === 401 || a.status === 403) && (b.status === 401 || b.status === 403), `HTTP ${a.status} y ${b.status}`);
       return `HTTP ${a.status} y ${b.status}`;
+    });
+
+    await caso('una cuenta no ejecuta el mapa, ni mandando p_viewer ni con v4', async () => {
+      const propio = await rpc(cfg, visitante.token, 'search_map_publications_v5', { ...peticion('overview'), p_viewer: visitante.id });
+      const ajeno = await rpc(cfg, visitante.token, 'search_map_publications_v5', { ...peticion('overview'), p_viewer: bruno.id });
+      const v4 = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('overview'));
+      esperar(propio.status >= 400 && ajeno.status >= 400 && v4.status >= 400, `HTTP ${propio.status}, ${ajeno.status} y ${v4.status}`);
+      return `HTTP ${propio.status}, ${ajeno.status} y ${v4.status}`;
     });
 
     await caso('la funcion de la ficha y el minimapa solo la ejecuta service_role', async () => {
@@ -255,7 +275,7 @@ const main = async () => {
 
     let revisionMapa = null;
     await caso('editar el precio no cambia el modo ni la revision', async () => {
-      const vista = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('check', { rejilla: 3 }));
+      const vista = await mapa(visitante, 'check', { rejilla: 3 });
       revisionMapa = vista.body?.revision ?? null;
       const r = await http(cfg, 'PATCH', `/rest/v1/products_services?id=eq.${idExacta}`, { token: ana.token, body: { precio: 45 } });
       esperar(r.status < 300, `PATCH precio: HTTP ${r.status}`);
@@ -284,8 +304,8 @@ const main = async () => {
       esperar(r.status < 300, `HTTP ${r.status}`);
       const f = await fila(idExacta);
       esperar(f.revision === 1 && f.exacta === `POINT(${MOVIDA.lng} ${MOVIDA.lat})`, JSON.stringify(f));
-      const mapa = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('cells', { rejilla: 3 }));
-      sinCoordenadas(JSON.stringify(mapa.body), EXACTA, 'v4 tras mover');
+      const celdas = await mapa(visitante, 'cells', { rejilla: 3 });
+      sinCoordenadas(JSON.stringify(celdas.body), EXACTA, 'mapa tras mover');
       return `revision ${f.revision}`;
     });
 
@@ -294,10 +314,10 @@ const main = async () => {
       esperar(r.status < 300, `HTTP ${r.status}`);
       const f = await fila(idExacta);
       esperar(f.precision === 'aproximada' && f.exacta === null && f.revision === 2, JSON.stringify(f));
-      const mapa = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('check', { rejilla: 3 }));
-      esperar(mapa.body.revision !== revisionMapa, 'la revision del mapa no cambio');
-      const celdas = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('cells', { rejilla: 3 }));
-      sinCoordenadas(JSON.stringify(celdas.body), MOVIDA, 'v4 tras revocar');
+      const vista = await mapa(visitante, 'check', { rejilla: 3 });
+      esperar(vista.body.revision !== revisionMapa, 'la revision del mapa no cambio');
+      const celdas = await mapa(visitante, 'cells', { rejilla: 3 });
+      sinCoordenadas(JSON.stringify(celdas.body), MOVIDA, 'mapa tras revocar');
       esperar(!celdas.body.cells.some((c) => c.punto), 'quedo una celda con punto exacto');
       const ficha = await rpc(cfg, cfg.service, 'ubicacion_publica_de_publicacion', { p_product_id: idExacta, p_decimales: 3 });
       esperar(ficha.body.precision === 'aproximada' && ficha.body.revision === 2 && ficha.body.lat === Math.round(MOVIDA.lat * 1000) / 1000, JSON.stringify(ficha.body));
@@ -315,36 +335,39 @@ const main = async () => {
       await http(cfg, 'PATCH', `/rest/v1/products_services?id=eq.${idExacta}`, { token: ana.token, body: { ubicacion_geo: ewkt(EXACTA), ubicacion_precision: 'exacta' } });
     });
 
-    await caso('un bloqueo oculta la exacta en v4 (mismo filtro que v3)', async () => {
+    await caso('un bloqueo oculta la exacta en el mapa aunque llame service_role (p_viewer)', async () => {
       await bloquear(cfg, ana.id, bloqueado.id);
-      const r = await rpc(cfg, bloqueado.token, 'search_map_publications_v4', peticion('cells', { rejilla: 3 }));
+      const r = await mapa(bloqueado, 'cells', { rejilla: 3 });
       esperar(r.status === 200, `HTTP ${r.status}`);
-      sinCoordenadas(JSON.stringify(r.body), EXACTA, 'v4 para el bloqueado');
-      const otro = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('cells', { rejilla: 3 }));
+      sinCoordenadas(JSON.stringify(r.body), EXACTA, 'mapa para el bloqueado');
+      const otro = await mapa(visitante, 'cells', { rejilla: 3 });
       esperar(JSON.stringify(otro.body).includes(String(EXACTA.lat)), 'el visitante sin bloqueo deberia verla');
+      esperar(r.body.query_key !== otro.body.query_key, 'el bloqueado y el visitante comparten query_key');
     });
 
-    await caso('en una vista ancha v4 no pierde las publicaciones pegadas al borde sur (igual que v3)', async () => {
+    await caso('en una vista ancha el mapa no pierde las publicaciones pegadas al borde sur (igual que v3)', async () => {
       // 23 grados de ancho con el borde sur a ~1 km de los fixtures: como
       // geography, ese lado es un arco que se curva ~0.3 grados al norte. Sin
-      // ST_Segmentize el prefiltro de v4 los dejaba fuera.
+      // ST_Segmentize el prefiltro los dejaba fuera. v3 ya no la ejecuta una
+      // cuenta (20261206234000): se llama con la llave de servicio, sin
+      // bloqueos de nadie; el visitante no tiene ninguno, asi que ven lo mismo.
       const ancha = { bounds: { west: -110, south: 19.03, east: -86.6, north: 25 } };
-      const v3 = await rpc(cfg, visitante.token, 'search_map_publications_v3', peticion('overview', { query: ancha }));
-      const v4 = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('overview', { query: ancha, rejilla: 3 }));
-      esperar(v3.status === 200 && v4.status === 200, `HTTP ${v3.status} y ${v4.status}`);
-      esperar(v4.body.total >= 2 && v4.body.total === v3.body.total, `v3 ${v3.body.total} | v4 ${v4.body.total}`);
-      return `${v4.body.total} publicaciones en v3 y en v4`;
+      const v3 = await rpc(cfg, cfg.service, 'search_map_publications_v3', peticion('overview', { query: ancha }));
+      const v5 = await mapa(visitante, 'overview', { query: ancha, rejilla: 3 });
+      esperar(v3.status === 200 && v5.status === 200, `HTTP ${v3.status} y ${v5.status}`);
+      esperar(v5.body.total >= 2 && v5.body.total === v3.body.total, `v3 ${v3.body.total} | v5 ${v5.body.total}`);
+      return `${v5.body.total} publicaciones en v3 y en el mapa`;
     });
 
-    await caso('con rejilla 2 y sin exactas, v4 ve lo mismo que v2 (las historicas no cambian)', async () => {
+    await caso('con rejilla 2 y sin exactas, el mapa ve lo mismo que v2 (las historicas no cambian)', async () => {
       await http(cfg, 'PATCH', `/rest/v1/products_services?id=eq.${idExacta}`, { token: ana.token, body: { ubicacion_precision: 'aproximada' } });
       const v2 = await rpc(cfg, visitante.token, 'search_map_publications_v2', peticion('cells'));
-      const v4 = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('cells', { rejilla: 2 }));
-      esperar(v2.status === 200 && v4.status === 200, `HTTP ${v2.status} y ${v4.status}`);
+      const v5 = await mapa(visitante, 'cells', { rejilla: 2 });
+      esperar(v2.status === 200 && v5.status === 200, `HTTP ${v2.status} y ${v5.status}`);
       const v2a = v2.body.cells.map((c) => `${c.x * 10}:${c.y * 10}:${c.count}`).sort().join(',');
-      const v4a = v4.body.cells.map((c) => `${c.x}:${c.y}:${c.count}`).sort().join(',');
-      esperar(v2a === v4a && v2.body.total === v4.body.total, `v2 ${v2a} | v4 ${v4a}`);
-      return `${v4.body.total} publicaciones, ${v4.body.cells.length} celdas`;
+      const v5a = v5.body.cells.map((c) => `${c.x}:${c.y}:${c.count}`).sort().join(',');
+      esperar(v2a === v5a && v2.body.total === v5.body.total, `v2 ${v2a} | v5 ${v5a}`);
+      return `${v5.body.total} publicaciones, ${v5.body.cells.length} celdas`;
     });
   } finally {
     await sql(cfg.ref, `delete from public.user_blocks where blocker_id = ${q(ana.id)}`).catch(() => {});

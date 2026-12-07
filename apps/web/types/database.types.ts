@@ -4591,6 +4591,10 @@ export type Database = {
       search_map_publications_v2: { Args: { p_request: Json }; Returns: Json }
       search_map_publications_v3: { Args: { p_request: Json }; Returns: Json }
       search_map_publications_v4: { Args: { p_request: Json }; Returns: Json }
+      search_map_publications_v5: {
+        Args: { p_request: Json; p_viewer: string }
+        Returns: Json
+      }
       search_nearby_products: {
         Args: {
           radius_meters?: number
