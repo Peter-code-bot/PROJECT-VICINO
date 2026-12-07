@@ -1,12 +1,26 @@
 import assert from "node:assert/strict";
-import test, { mock } from "node:test";
+import test, { afterEach, mock } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
-import { crearClienteDeCuenta, crearRegistroDeClientes } from "./cliente-de-cuenta";
+import {
+  CLAVE_BOVEDA,
+  actualizarTokens,
+  guardarCuenta,
+  instantaneaBovedaServidor,
+  interpretarBoveda,
+  leerCuentas,
+  quitarCuenta,
+  suscribirBoveda,
+  vaciarBoveda,
+  type DatosCuenta,
+} from "./boveda";
+import { crearClienteDeCuenta, crearRegistroDeClientes, type BovedaDelRegistro, type RegistroDeClientes } from "./cliente-de-cuenta";
 import { SesionDeCuentaNoDisponible } from "./llavero";
+import { instalarWindowFalso, type WindowFalso } from "./pruebas-entorno";
 
 const URL_SINTETICA = "https://sintetico.supabase.invalid";
 const ANON = "anon-sintetica";
+const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
 const C = "00000000-0000-4000-8000-00000000000c";
 
@@ -92,16 +106,29 @@ function fabricaFalsa(creados: string[], falsos: Map<string, ClienteFalso>): (us
   };
 }
 
-test("apagado: cliente() lanza y la fabrica no se llama", () => {
+/** Una boveda que nunca avisa y siempre tiene a B y a C, para lo que no depende de ella. */
+function bovedaQuieta(suscripciones: string[] = []): BovedaDelRegistro {
+  return {
+    suscribir: () => {
+      suscripciones.push("suscribir");
+      return () => {};
+    },
+    cuentas: () => new Set([B, C]),
+  };
+}
+
+test("apagado: cliente() lanza, la fabrica no se llama y la boveda no se oye", () => {
   const creados: string[] = [];
-  const registro = crearRegistroDeClientes(fabricaFalsa(creados, new Map()), () => false);
+  const suscripciones: string[] = [];
+  const registro = crearRegistroDeClientes(fabricaFalsa(creados, new Map()), () => false, bovedaQuieta(suscripciones));
   assert.throws(() => registro.cliente(B));
   assert.deepEqual(creados, []);
+  assert.deepEqual(suscripciones, []);
 });
 
 test("memoriza por cuenta", () => {
   const creados: string[] = [];
-  const registro = crearRegistroDeClientes(fabricaFalsa(creados, new Map()), () => true);
+  const registro = crearRegistroDeClientes(fabricaFalsa(creados, new Map()), () => true, bovedaQuieta());
   const b1 = registro.cliente(B);
   const b2 = registro.cliente(B);
   const c1 = registro.cliente(C);
@@ -113,7 +140,7 @@ test("memoriza por cuenta", () => {
 test("soltar quita los canales, desconecta Realtime y olvida", async () => {
   const creados: string[] = [];
   const falsos = new Map<string, ClienteFalso>();
-  const registro = crearRegistroDeClientes(fabricaFalsa(creados, falsos), () => true);
+  const registro = crearRegistroDeClientes(fabricaFalsa(creados, falsos), () => true, bovedaQuieta());
   registro.cliente(B);
   registro.soltar(B);
   await new Promise((r) => setImmediate(r));
@@ -127,7 +154,7 @@ test("soltar quita los canales, desconecta Realtime y olvida", async () => {
 test("soltarExcepto suelta solo las que ya no estan", async () => {
   const creados: string[] = [];
   const falsos = new Map<string, ClienteFalso>();
-  const registro = crearRegistroDeClientes(fabricaFalsa(creados, falsos), () => true);
+  const registro = crearRegistroDeClientes(fabricaFalsa(creados, falsos), () => true, bovedaQuieta());
   const b = registro.cliente(B);
   registro.cliente(C);
   registro.soltarExcepto(new Set([B]));
@@ -135,4 +162,130 @@ test("soltarExcepto suelta solo las que ya no estan", async () => {
   assert.deepEqual(falsos.get(C)?.eventos, ["removeAllChannels", "disconnect"]);
   assert.deepEqual(falsos.get(B)?.eventos, []);
   assert.equal(registro.cliente(B), b);
+});
+
+// --- Con la boveda de verdad (boveda.ts) sobre un window falso ---
+
+function datos(userId: string): DatosCuenta {
+  const letra = userId.slice(-1);
+  return {
+    userId,
+    email: `${letra}@correo.invalid`,
+    nombre: `Cuenta ${letra}`,
+    username: null,
+    foto: null,
+    accessToken: `access-${letra}`,
+    refreshToken: `refresh-${letra}`,
+  };
+}
+
+/** Los avisos de la boveda se oyen en la tarea siguiente: esto espera a que pase. */
+const siguienteTarea = (): Promise<void> => new Promise((listo) => setTimeout(listo, 0));
+
+/** Las suscripciones vivas del registro, para soltarlas al acabar cada prueba. */
+const oyendo = new Set<() => void>();
+afterEach(async () => {
+  // Que ningun barrido pendiente caiga en la prueba siguiente.
+  await siguienteTarea();
+  for (const dejar of [...oyendo]) dejar();
+  delete (globalThis as { window?: unknown }).window;
+});
+
+/** El registro con los mismos cables que puertos.ts y A, B y C guardadas. */
+function conBoveda(): {
+  ventana: WindowFalso;
+  registro: RegistroDeClientes;
+  creados: string[];
+  eventos: (userId: string) => string[];
+} {
+  const ventana = instalarWindowFalso();
+  for (const userId of [A, B, C]) guardarCuenta(datos(userId));
+  const creados: string[] = [];
+  const falsos = new Map<string, ClienteFalso>();
+  const boveda: BovedaDelRegistro = {
+    suscribir(alCambiar) {
+      const dejar = suscribirBoveda(alCambiar);
+      const dejarDeOir = (): void => {
+        oyendo.delete(dejarDeOir);
+        dejar();
+      };
+      oyendo.add(dejarDeOir);
+      return dejarDeOir;
+    },
+    cuentas: () => new Set(leerCuentas().map((cuenta) => cuenta.userId)),
+  };
+  const registro = crearRegistroDeClientes(fabricaFalsa(creados, falsos), () => true, boveda);
+  return { ventana, registro, creados, eventos: (userId) => falsos.get(userId)?.eventos ?? [] };
+}
+
+test("una cuenta que sale de la bóveda suelta su cliente, en la tarea siguiente y no dentro del aviso", async () => {
+  const { registro, creados, eventos } = conBoveda();
+  const b = registro.cliente(B);
+  registro.cliente(C);
+
+  quitarCuenta(C);
+  // Dentro del aviso no: el chat de C se desmonta, y quita sus canales, en el
+  // render que dispara ese mismo aviso, y su cliente se suelta despues.
+  assert.deepEqual(eventos(C), []);
+  await siguienteTarea();
+  assert.deepEqual(eventos(C), ["removeAllChannels", "disconnect"]);
+  assert.deepEqual(eventos(B), []);
+  assert.equal(registro.cliente(B), b);
+
+  // Olvidado: si C vuelve y se pide, es un cliente nuevo.
+  guardarCuenta(datos(C));
+  registro.cliente(C);
+  assert.deepEqual(creados, [B, C, C]);
+});
+
+test("también si la quita otra pestaña o se vacía la bóveda; sin clientes, deja de oírla", async () => {
+  const { ventana, registro, eventos } = conBoveda();
+  registro.cliente(B);
+  registro.cliente(C);
+
+  // Otra pestaña quita a B: aqui solo llega el evento `storage`.
+  const sinB = interpretarBoveda(ventana.localStorage.datos.get(CLAVE_BOVEDA) ?? "[]").filter((cuenta) => cuenta.userId !== B);
+  ventana.localStorage.datos.set(CLAVE_BOVEDA, JSON.stringify(sinB));
+  ventana.disparar("storage");
+  await siguienteTarea();
+  assert.deepEqual(eventos(B), ["removeAllChannels", "disconnect"]);
+  assert.deepEqual(eventos(C), []);
+
+  // Salir de todas vacia la boveda.
+  vaciarBoveda();
+  await siguienteTarea();
+  assert.deepEqual(eventos(C), ["removeAllChannels", "disconnect"]);
+  assert.equal(ventana.oyentes.get("storage")?.size ?? 0, 0);
+});
+
+test("la pasada de hidratación no suelta nada: cuenta la bóveda de verdad, no la instantánea del servidor", async () => {
+  const { registro, eventos } = conBoveda();
+  // El chat de B, abierto en frio desde un enlace, ya tiene su cliente.
+  const b = registro.cliente(B);
+
+  // En esa pasada useCuentas pinta la instantanea del servidor, sin cuentas...
+  assert.deepEqual(interpretarBoveda(instantaneaBovedaServidor()), []);
+  // ...y la boveda avisa: RegistroCuentaActiva guarda la cuenta activa.
+  guardarCuenta(datos(A));
+  await siguienteTarea();
+
+  assert.deepEqual(eventos(B), []);
+  assert.equal(registro.cliente(B), b);
+});
+
+test("el cliente que el chat aún usa no se suelta mientras su cuenta siga en la bóveda", async () => {
+  const { ventana, registro, eventos } = conBoveda();
+  const b = registro.cliente(B);
+  registro.cliente(C);
+
+  // Pasa de todo menos que B salga: sale otra cuenta, el llavero rota los
+  // tokens de B y otra pestaña escribe.
+  quitarCuenta(C);
+  assert.equal(actualizarTokens(B, { accessToken: "access-b2", refreshToken: "refresh-b2" }), true);
+  ventana.disparar("storage");
+  await siguienteTarea();
+
+  assert.deepEqual(eventos(B), []);
+  assert.equal(registro.cliente(B), b);
+  assert.deepEqual(eventos(C), ["removeAllChannels", "disconnect"]);
 });

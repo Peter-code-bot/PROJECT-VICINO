@@ -26,7 +26,7 @@ import type { Database } from "@/types/database.types";
 import { conTope } from "@/lib/auth/con-tope";
 import { crearCandado, type Candado } from "./candado";
 import { crearClienteDeCuenta, crearRegistroDeClientes } from "./cliente-de-cuenta";
-import { actualizarTokens, buscarCuenta, guardarCuenta, quitarCuenta, type Cuenta } from "./boveda";
+import { actualizarTokens, buscarCuenta, guardarCuenta, leerCuentas, quitarCuenta, suscribirBoveda, type Cuenta } from "./boveda";
 import { desmarcarCambioEnCurso, hayCambioEnCursoEnAlgunaPestana, marcarCambioEnCurso } from "./cambio-en-curso";
 import type { PuertoCambio } from "./cambio";
 import { crearLlavero, type Llavero } from "./llavero";
@@ -119,6 +119,8 @@ const registroDeClientes = crearRegistroDeClientes(
       fetch: fetchConLimite(fetch, process.env.NEXT_PUBLIC_SUPABASE_URL!),
     }),
   bandejaUnificadaActiva,
+  // La boveda de verdad (localStorage): una cuenta que sale suelta su cliente.
+  { suscribir: suscribirBoveda, cuentas: () => new Set(leerCuentas().map((cuenta) => cuenta.userId)) },
 );
 
 /** El cliente de Supabase de una cuenta guardada. Lanza con el interruptor apagado. */

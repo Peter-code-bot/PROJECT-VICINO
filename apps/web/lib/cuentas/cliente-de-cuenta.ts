@@ -39,16 +39,57 @@ export interface RegistroDeClientes {
   soltarExcepto(vigentes: ReadonlySet<string>): void;
 }
 
+/** Lo que el registro necesita de la boveda (boveda.ts); puertos.ts pone los cables. */
+export interface BovedaDelRegistro {
+  /** suscribirBoveda: cada escritura de esta pestaña y el evento `storage` de otra. Devuelve como dejar de oir. */
+  suscribir(alCambiar: () => void): () => void;
+  /** Las cuentas que hay AHORA en la boveda de verdad, nunca la instantanea del servidor. */
+  cuentas(): ReadonlySet<string>;
+}
+
+/**
+ * Un cliente por cuenta, que se suelta cuando su cuenta sale de la boveda:
+ * Quitar, Salir de todas, el llavero con un refresh token muerto u otra
+ * pestaña. Asi no queda vivo aunque nadie lo soltara a mano, por ejemplo si la
+ * cuenta salio mientras use-no-leidos-cuentas estaba desmontado.
+ *
+ * - Mira la boveda de verdad, no lo que pinta React: en la pasada de
+ *   hidratacion useCuentas da la instantanea del servidor, sin cuentas, y
+ *   soltar con esa lista tiraba el cliente del chat recien abierto.
+ * - Suelta en la tarea siguiente al aviso, nunca dentro: el chat de esa cuenta
+ *   se desmonta en el render que dispara ese mismo aviso y quita ahi sus
+ *   canales; su cliente se suelta despues (chat-de-otra-cuenta.tsx).
+ * - Oye la boveda solo mientras tenga algun cliente; apagada la funcion, nunca.
+ */
 export function crearRegistroDeClientes(
   fabrica: (userId: string) => SupabaseClient<Database>,
   activo: () => boolean,
+  boveda: BovedaDelRegistro,
 ): RegistroDeClientes {
   const clientes = new Map<string, SupabaseClient<Database>>();
+  let dejarDeOir: (() => void) | null = null;
+
+  /** Suelta los clientes cuya cuenta ya no esta en la boveda. */
+  function barrer(): void {
+    if (clientes.size === 0) return;
+    const enLaBoveda = boveda.cuentas();
+    for (const userId of [...clientes.keys()]) {
+      if (!enLaBoveda.has(userId)) soltar(userId);
+    }
+  }
+
+  function alCambiarLaBoveda(): void {
+    setTimeout(barrer, 0);
+  }
 
   function soltar(userId: string): void {
     const cliente = clientes.get(userId);
     if (!cliente) return;
     clientes.delete(userId);
+    if (clientes.size === 0) {
+      dejarDeOir?.();
+      dejarDeOir = null;
+    }
     // Mejor esfuerzo: la cuenta ya se olvido; un canal que no cierra limpio no
     // debe tumbar a quien suelta. Se cierra el socket pase lo que pase.
     const desconectar = (): void => {
@@ -72,6 +113,7 @@ export function crearRegistroDeClientes(
       if (!cliente) {
         cliente = fabrica(userId);
         clientes.set(userId, cliente);
+        dejarDeOir ??= boveda.suscribir(alCambiarLaBoveda);
       }
       return cliente;
     },
