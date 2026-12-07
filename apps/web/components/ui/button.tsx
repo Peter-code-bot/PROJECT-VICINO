@@ -30,17 +30,24 @@ const sizes: Record<Size, string> = {
   icon: "h-10 w-10 rounded-lg",
 };
 
+const base =
+  "inline-flex items-center justify-center gap-2 font-semibold transition-all duration-150 disabled:opacity-60 disabled:cursor-not-allowed";
+
+/**
+ * Las clases de Button para una variante y un tamano, hover incluido. Para lo
+ * que tiene que verse como un boton sin serlo, como un Link: asi no copia las
+ * clases a mano ni pierde el hover.
+ */
+export function clasesDeBoton(variant: Variant = "primary", size: Size = "md"): string {
+  return cn(base, variants[variant], sizes[size]);
+}
+
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = "primary", size = "md", loading, children, disabled, ...props }, ref) => (
     <button
       ref={ref}
       disabled={disabled || loading}
-      className={cn(
-        "inline-flex items-center justify-center gap-2 font-semibold transition-all duration-150 disabled:opacity-60 disabled:cursor-not-allowed",
-        variants[variant],
-        sizes[size],
-        className,
-      )}
+      className={cn(clasesDeBoton(variant, size), className)}
       {...props}
     >
       {loading ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : null}

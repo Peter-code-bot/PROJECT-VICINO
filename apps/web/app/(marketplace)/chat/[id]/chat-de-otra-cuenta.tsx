@@ -47,12 +47,12 @@
  * /chat/<id>, donde la pagina normal lo abre con esa cuenta.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore, type JSX } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import NotFound from "@/app/not-found";
 import { CuentaDelChatProvider, type CuentaDelChat } from "@/components/chat/cuenta-del-chat";
 import { HojaCambiarParaActuar } from "@/components/chat/hoja-cambiar-para-actuar";
+import { VolverAChats } from "@/components/chat/volver-a-chats";
 import { Button } from "@/components/ui/button";
 import { conTope } from "@/lib/auth/con-tope";
 import { accionesDeOtraCuenta } from "@/lib/chat/acciones-de-otra-cuenta";
@@ -65,6 +65,7 @@ import { nombreVisible } from "@/lib/cuentas/cambio";
 import { clienteDeCuenta, llaveroDelTelefono, reportarCuentas, soltarClienteDeCuenta } from "@/lib/cuentas/puertos";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { createClient } from "@/lib/supabase/client";
+import { PAGINA_NO_CARGO } from "@/lib/textos-de-error";
 import type { Database } from "@/types/database.types";
 import { ChatWindow } from "./chat-window";
 import Loading from "./loading";
@@ -257,9 +258,9 @@ export function ChatDeOtraCuenta({ chatId, activa }: { chatId: string; activa: s
   if (resultado.estado === "error") {
     return (
       <section className={AVISO}>
-        <h1 className="font-heading text-xl font-semibold">No pudimos cargar esta página</h1>
+        <h1 className="font-heading text-xl font-semibold">{PAGINA_NO_CARGO.titulo}</h1>
         <p role="status" className="mt-3 text-muted-foreground">
-          Comprueba tu conexión e intenta de nuevo.
+          {PAGINA_NO_CARGO.detalle}
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           <Button type="button" size="lg" onClick={() => setIntento((previo) => previo + 1)}>
@@ -329,17 +330,5 @@ function ComprobandoLaCuenta(): JSX.Element {
         <Loading />
       </div>
     </div>
-  );
-}
-
-/** En la conversacion no hay cabecera ni barra en el movil: sin esto no habria por donde volver. */
-function VolverAChats(): JSX.Element {
-  return (
-    <Link
-      href="/chat"
-      className="inline-flex h-12 items-center justify-center rounded-xl bg-card-2 px-6 text-base font-semibold text-fg shadow-[inset_0_0_0_1px_var(--border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-    >
-      Volver a Chats
-    </Link>
   );
 }
