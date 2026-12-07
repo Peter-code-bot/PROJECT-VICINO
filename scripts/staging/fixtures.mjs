@@ -20,13 +20,40 @@ export const staging = () => {
   return cfg;
 };
 
-/** Respuesta cruda de PostgREST/GoTrue: { status, body }. Nunca lanza. */
+/** Tres segmentos base64url: un JWT. Las llaves sb_ no lo son. */
+export const esJwt = (v) => typeof v === 'string' && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(v);
+
+/**
+ * Cabeceras para el gateway de Supabase. Las llaves nuevas (sb_publishable_,
+ * sb_secret_) NO son JWT: viajan solas en `apikey` y el gateway genera el
+ * JWT del rol. Si van como `Authorization: Bearer`, PostgREST intenta validarlas
+ * como JWT y responde 401 PGRST301. El Bearer queda para un JWT de verdad: la
+ * sesion de un usuario o una llave antigua (eyJ...).
+ *
+ * `token`: JWT de usuario; `cfg.service` para hablar como service_role; nada,
+ * null o `cfg.anon` para anon. Cualquier otra cosa es un error del script, y
+ * se avisa sin repetir el valor.
+ */
+export const cabeceras = (cfg, token) => {
+  const anonimo = token == null || token === cfg.anon;
+  const servicio = !anonimo && token === cfg.service;
+  if (!anonimo && !servicio && !esJwt(token)) {
+    throw new Error('cabeceras: el token no es un JWT de usuario ni una llave del staging');
+  }
+  const llave = servicio ? cfg.service : cfg.anon;
+  const bearer = !anonimo && !servicio ? token : esJwt(llave) ? llave : null;
+  return { apikey: llave, ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) };
+};
+
+/**
+ * Respuesta cruda de PostgREST/GoTrue: { status, body }. No lanza por la
+ * respuesta; solo si el token no sirve (error del script, ver cabeceras).
+ */
 export const http = async (cfg, method, route, { token, body, prefer } = {}) => {
   const res = await fetch(`${cfg.url}${route}`, {
     method,
     headers: {
-      apikey: cfg.anon,
-      Authorization: `Bearer ${token ?? cfg.anon}`,
+      ...cabeceras(cfg, token),
       'Content-Type': 'application/json',
       ...(prefer ? { Prefer: prefer } : {}),
     },
@@ -43,7 +70,7 @@ export const rpc = (cfg, token, fn, args) => http(cfg, 'POST', `/rest/v1/rpc/${f
 const admin = async (cfg, method, route, body) => {
   const res = await fetch(`${cfg.url}${route}`, {
     method,
-    headers: { apikey: cfg.service, Authorization: `Bearer ${cfg.service}`, 'Content-Type': 'application/json' },
+    headers: { ...cabeceras(cfg, cfg.service), 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();

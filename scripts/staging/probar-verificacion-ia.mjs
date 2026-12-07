@@ -23,7 +23,7 @@
  * Fixtures sinteticos (@staging.vicino.test); se retiran al final.
  */
 import { sql } from './lib.mjs';
-import { staging, crearUsuario, http, rpc, limpiar } from './fixtures.mjs';
+import { staging, crearUsuario, http, rpc, limpiar, cabeceras } from './fixtures.mjs';
 
 const cfg = staging();
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
@@ -46,13 +46,13 @@ const conServicio = (method, route, body) => http(cfg, method, route, { token: c
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const subir = (token, ruta) => fetch(`${cfg.url}/storage/v1/object/${BUCKET}/${ruta}`, {
   method: 'POST',
-  headers: { apikey: cfg.anon, Authorization: `Bearer ${token}`, 'Content-Type': 'image/png', 'x-upsert': 'true' },
+  headers: { ...cabeceras(cfg, token), 'Content-Type': 'image/png', 'x-upsert': 'true' },
   body: PNG,
 });
 const listar = async (token, carpeta) => {
   const res = await fetch(`${cfg.url}/storage/v1/object/list/${BUCKET}`, {
     method: 'POST',
-    headers: { apikey: cfg.anon, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    headers: { ...cabeceras(cfg, token), 'Content-Type': 'application/json' },
     body: JSON.stringify({ prefix: carpeta, limit: 100 }),
   });
   if (!res.ok) throw new Error(`list ${res.status}: ${await res.text()}`);
@@ -210,7 +210,7 @@ const main = async () => {
   } finally {
     await fetch(`${cfg.url}/storage/v1/object/${BUCKET}`, {
       method: 'DELETE',
-      headers: { apikey: cfg.service, Authorization: `Bearer ${cfg.service}`, 'Content-Type': 'application/json' },
+      headers: { ...cabeceras(cfg, cfg.service), 'Content-Type': 'application/json' },
       body: JSON.stringify({ prefixes: [`${vendedor.id}/selfie`] }),
     }).catch(() => {});
     const ids = [vendedor, adminA, adminB].map((u) => q(u.id)).join(', ');
