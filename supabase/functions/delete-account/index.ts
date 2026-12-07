@@ -2,7 +2,14 @@
 // Deno runtime — same pattern as expire-confirmations/index.ts
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  borrarArchivosDeLaCuenta,
+  recolectar,
+  type Almacen,
+  type Consultas,
+  type ResumenBarrido,
+} from "./barrido.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -52,28 +59,15 @@ serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    // 2b) Recolectar las rutas de review-media ANTES de borrar nada.
-    //
-    // Este bucket NO sigue la convencion {user_id}/... como los otros cuatro:
-    // sus archivos se guardan bajo {saleConfirmationId}/ (ver
-    // apps/web/app/(account)/historial/review/review-form.tsx). El barrido de
-    // abajo listaba por userId, asi que en review-media NUNCA encontraba nada
-    // y las fotos de resena de quien borraba su cuenta se quedaban para
-    // siempre. Ya paso en produccion.
-    //
-    // Y va AQUI y no en el paso 4 por orden: delete_user_data borra las filas
-    // de sale_confirmations, asi que despues de ese paso ya no hay forma de
-    // saber que carpetas eran suyas.
-    const carpetasDeResenas: string[] = [];
-    try {
-      const { data: ventas } = await adminClient
-        .from("sale_confirmations")
-        .select("id")
-        .or(`buyer_id.eq.${userId},seller_id.eq.${userId}`);
-      for (const v of ventas ?? []) carpetasDeResenas.push(v.id as string);
-    } catch (e) {
-      console.warn("No se pudieron listar las ventas para limpiar review-media:", e);
-    }
+    // 2b) ANTES de borrar nada: los chats, ventas, comunidades y comentarios
+    // ajenos de la cuenta. delete_user_data borra esas filas, y despues ya no
+    // hay forma de saber que carpetas de storage eran suyas: asi se quedaron
+    // para siempre las fotos de resena ({usuario}/{venta}/) y las de chat
+    // ({chat}/{usuario}/), que el barrido viejo buscaba en otra parte.
+    // recolectar() no lanza por una lectura fallida: la anota y sigue.
+    const consultas = consultasDe(adminClient);
+    const almacen = almacenDe(adminClient);
+    const previos = await recolectar(consultas, userId);
 
     // 3) Delete relational data via SQL function
     const { data: deleteData, error: deleteError } = await adminClient.rpc(
@@ -92,101 +86,30 @@ serve(async (req) => {
       );
     }
 
-    // 4) Storage cleanup (best-effort, non-blocking).
-    // Buckets confirmed in migration 20260320000017_storage_buckets.sql.
-    // Convention: files live under `{user_id}/...` paths.
+    // 4) Storage: todo lo de la cuenta y lo que la otra parte deja sin uso
+    // (ver barrido.ts y rutas.ts). Best-effort: un fallo aqui no frena la baja,
+    // pero queda en storage_cleanup_pending, porque despues de borrar la
+    // cuenta de Auth ya nada lleva hasta esos archivos.
+    let storage: ResumenBarrido | null = null;
     try {
-      // Deja constancia de lo que NO se pudo borrar.
-      //
-      // Antes esto era un console.warn y nada mas. Justo despues se borra la
-      // cuenta de auth.users, que es irreversible, asi que a partir de ese
-      // momento el archivo queda huerfano y sin ninguna forma de encontrarlo:
-      // ni usuario del que colgarlo, ni fila que lo referencie, ni registro de
-      // que fallo. Los archivos huerfanos que ya hay en produccion (conteo en
-      // Notion) llegaron exactamente por ahi.
-      const anotarFallo = async (bucket: string, path: string, motivo: string) => {
-        try {
-          await adminClient.from("storage_cleanup_pending").insert({
-            bucket,
-            path,
-            former_user_id: userId,
-            motivo: motivo.slice(0, 500),
-          });
-        } catch (e) {
-          // Si ni siquiera se puede anotar, al menos que salga en el log.
-          console.error(`No se pudo registrar la limpieza pendiente ${bucket}/${path}:`, e);
-        }
-      };
-
-      // RECURSIVA a proposito.
-      //
-      // El list() de Supabase devuelve solo los hijos INMEDIATOS. Una subcarpeta
-      // aparece como una entrada con id null, y sus archivos no vienen. Si se
-      // le pasa esa entrada a remove(), no borra nada y tampoco falla: es
-      // exactamente el fallo silencioso que esta funcion viene a quitar.
-      //
-      // Hoy todas las convenciones de este proyecto son planas ({user_id}/
-      // archivo), asi que la recursion no cambia nada. Pero la de chat-media va
-      // a dejar de serlo en cuanto se construyan las fotos de chat —la ruta
-      // natural es {user_id}/{chat_id}/archivo— y entonces el borrado de cuenta
-      // dejaria las fotos dentro sin que nada lo dijera.
-      const borrarCarpeta = async (bucket: string, carpeta: string, nivel = 0) => {
-        // Tope de profundidad: sin el, una estructura inesperada podria dejar
-        // la funcion dando vueltas y la cuenta a medio borrar.
-        if (nivel > 5) {
-          await anotarFallo(bucket, `${carpeta}/`, "demasiada profundidad");
-          return;
-        }
-
-        const { data: entradas, error: listError } = await adminClient.storage
-          .from(bucket)
-          .list(carpeta, { limit: 1000 });
-
-        if (listError) {
-          await anotarFallo(bucket, `${carpeta}/`, `list: ${listError.message}`);
-          return;
-        }
-        if (!entradas || entradas.length === 0) return;
-
-        // Una entrada sin id es una subcarpeta, no un archivo.
-        const archivos = entradas.filter((e) => e.id !== null);
-        const subcarpetas = entradas.filter((e) => e.id === null);
-
-        for (const sub of subcarpetas) {
-          await borrarCarpeta(bucket, `${carpeta}/${sub.name}`, nivel + 1);
-        }
-
-        if (archivos.length === 0) return;
-
-        const paths = archivos.map((f) => `${carpeta}/${f.name}`);
-        const { error: removeError } = await adminClient.storage
-          .from(bucket)
-          .remove(paths);
-
-        if (removeError) {
-          console.warn(`Storage cleanup failed for "${bucket}/${carpeta}":`, removeError);
-          for (const path of paths) {
-            await anotarFallo(bucket, path, `remove: ${removeError.message}`);
-          }
-        }
-      };
-
-      // Los cuatro buckets que SI usan la convencion {user_id}/...
-      for (const bucket of [
-        "product-media",
-        "verification-documents",
-        "avatars",
-        "chat-media",
-      ]) {
-        await borrarCarpeta(bucket, userId);
+      storage = await borrarArchivosDeLaCuenta({ almacen, consultas, usuario: userId, previos });
+      if (storage.pendientes > 0 || storage.restantes > 0 || storage.sinComprobar || storage.descartados > 0) {
+        console.warn("delete-account: limpieza de storage incompleta", storage);
       }
-
-      // review-media va por {saleConfirmationId}/, recolectados en el paso 2b.
-      for (const carpeta of carpetasDeResenas) {
-        await borrarCarpeta("review-media", carpeta);
+      if (storage.anotacionFallida) {
+        console.error("delete-account: no se pudo escribir storage_cleanup_pending", { pendientes: storage.pendientes });
       }
     } catch (storageErr) {
-      console.warn("Storage cleanup non-fatal error:", storageErr);
+      console.error("delete-account: el barrido de storage se interrumpio", storageErr);
+      try {
+        await consultas.anotar(userId, [{
+          bucket: "*",
+          path: `owner:${userId}`,
+          motivo: `barrido interrumpido: ${storageErr instanceof Error ? storageErr.message : String(storageErr)}`.slice(0, 500),
+        }]);
+      } catch (e) {
+        console.error("delete-account: tampoco se pudo anotar la interrupcion", e);
+      }
     }
 
     // 5) Delete from auth.users (irrevocable)
@@ -232,6 +155,12 @@ serve(async (req) => {
       email: userEmail,
       deleted_at: new Date().toISOString(),
       summary: deleteData?.summary,
+      storage: storage && {
+        borrados: storage.borrados,
+        pendientes: storage.pendientes,
+        restantes: storage.restantes,
+        sin_comprobar: storage.sinComprobar,
+      },
     });
   } catch (err) {
     console.error("Unexpected error in delete-account:", err);
@@ -250,4 +179,56 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
+}
+
+// ---------------------------------------------------------------------------
+// El cliente de Supabase, envuelto en lo poco que necesita barrido.ts. Todas
+// las lecturas paginadas van ordenadas por una columna unica: sin orden fijo,
+// dos paginas de .range() pueden repetir o saltarse filas.
+// ---------------------------------------------------------------------------
+
+function consultasDe(admin: SupabaseClient): Consultas {
+  return {
+    chats: (u, desde, hasta) =>
+      admin.from("chats").select("id")
+        .or(`comprador_id.eq.${u},vendedor_id.eq.${u}`)
+        .order("id").range(desde, hasta),
+    ventas: (u, desde, hasta) =>
+      admin.from("sale_confirmations").select("id, buyer_id, seller_id")
+        .or(`buyer_id.eq.${u},seller_id.eq.${u}`)
+        .order("id").range(desde, hasta),
+    membresias: (u, desde, hasta) =>
+      admin.from("community_members").select("community_id")
+        .eq("user_id", u)
+        .order("community_id").range(desde, hasta),
+    comunidadesPropias: (u, desde, hasta) =>
+      admin.from("communities").select("id")
+        .or(`owner_id.eq.${u},fundador_id.eq.${u}`)
+        .order("id").range(desde, hasta),
+    publicaciones: (u, desde, hasta) =>
+      admin.from("community_posts").select("id")
+        .eq("author_id", u)
+        .order("id").range(desde, hasta),
+    comentariosAjenos: (u, padres, desde, hasta) =>
+      admin.from("community_posts").select("id, community_id, author_id, imagenes")
+        .in("parent_post_id", padres)
+        .neq("author_id", u)
+        .neq("imagenes", "{}")
+        .order("id").range(desde, hasta),
+    existentes: (tabla, ids) => admin.from(tabla).select("id").in("id", ids),
+    archivosDelDueno: (u, despues) =>
+      admin.rpc("archivos_de_la_cuenta", { p_usuario: u, p_despues: despues }),
+    anotar: (u, filas) =>
+      admin.from("storage_cleanup_pending").insert(
+        filas.map((f) => ({ bucket: f.bucket, path: f.path, former_user_id: u, motivo: f.motivo })),
+      ),
+  };
+}
+
+function almacenDe(admin: SupabaseClient): Almacen {
+  return {
+    list: (bucket, carpeta, { limit, offset }) =>
+      admin.storage.from(bucket).list(carpeta, { limit, offset, sortBy: { column: "name", order: "asc" } }),
+    remove: (bucket, rutas) => admin.storage.from(bucket).remove(rutas),
+  };
 }

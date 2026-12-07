@@ -3466,6 +3466,13 @@ export type Database = {
         Returns: Json
       }
       archivar_comunidad: { Args: { p_community_id: string }; Returns: Json }
+      archivos_de_la_cuenta: {
+        Args: { p_despues?: string; p_usuario: string }
+        Returns: {
+          bucket: string
+          ruta: string
+        }[]
+      }
       autor_vetado_para_mi: { Args: { p_autor: string }; Returns: boolean }
       avanzar_alta_vendedor: { Args: { p_paso?: string }; Returns: string }
       avisos_legales_pendientes: {

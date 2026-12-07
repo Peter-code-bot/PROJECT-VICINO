@@ -201,6 +201,16 @@ jobs:
       - name: Regresiones de validacion y verificacion de identidad
         run: pnpm exec tsx --test scripts/test-zod-upgrade.ts scripts/test-veredicto-verificacion.ts
 
+      # Borrar una cuenta (Edge Function delete-account, 20261207024500): que
+      # carpetas barre en cada bucket, el barrido con paginas y errores, y la
+      # funcion que encuentra los archivos de la cuenta por dueno. La prueba de
+      # rutas tambien falla si una migracion crea un bucket que el barrido no
+      # conoce.
+      - name: Borrado de cuenta sin archivos huerfanos
+        run: |
+          pnpm exec tsx --test scripts/test-delete-account-rutas.ts scripts/test-delete-account-barrido.ts
+          pnpm exec tsx scripts/test-delete-account-sql.ts
+
       - name: Contrato de confirmacion de venta y precio fijo
         run: |
           pnpm exec tsx --test scripts/test-precio-confirmacion.ts scripts/test-s04b-server.ts
