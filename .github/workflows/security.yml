@@ -285,6 +285,12 @@ jobs:
       - name: Roles solo con la clave del panel
         run: pnpm exec tsx scripts/test-roles-sin-atajos.ts
 
+      # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
+      # cliente no crea chats ni mueve updated_at, y en messages solo escribe
+      # las columnas de sendMessage. Corre sobre la cadena real de migraciones.
+      - name: Chat con bloqueo y permisos minimos
+        run: pnpm exec tsx scripts/test-chat-bloqueo-y-permisos-sql.ts
+
       # product-media ya no se lista sin sesion: cada cuenta lee solo su
       # carpeta. El dueno sigue subiendo (INSERT ... RETURNING) y borrando
       # (DELETE ... RETURNING); review-media no cambia.
