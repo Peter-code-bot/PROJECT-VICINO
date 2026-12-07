@@ -52,6 +52,12 @@ export const COLUMNAS_REDACTADAS: ReglasDeRedaccion = {
   // ai_analysis_raw guarda la nota completa del modelo, con el nombre leido de
   // la INE y observaciones libres; university_name es la universidad declarada.
   seller_verification: ["ai_analysis_raw", "university_name"],
+  // El token de un enlace de invitacion abre la comunidad a quien lo tenga.
+  // canjear responde P0002 a cada enlace caducado o revocado, y la integracion
+  // captura ese error con el cuerpo: sin estas dos lineas, el token iria en
+  // contexts.supabase.body.
+  canjear_invitacion_comunidad: ["p_token"],
+  vista_invitacion_comunidad: ["p_token"],
 };
 
 /**
