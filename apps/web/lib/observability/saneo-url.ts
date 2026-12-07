@@ -257,11 +257,12 @@ export function sanearUrl(url: string): string {
 
 /** La URL (o "METODO url") sin query ni fragmento. */
 export function quitarQuery(url: string): string {
-  return sanearConMetodo(url, true, 0);
+  return sanearConMetodo(ocultarTokenDeInvitacion(url), true, 0);
 }
 
 /** Query o fragmento sueltos, como `http.query`; devuelve "" si no queda nada. */
-export function sanearParametros(texto: string): string {
+export function sanearParametros(original: string): string {
+  const texto = ocultarTokenDeInvitacion(original);
   const prefijo = texto.startsWith("?") || texto.startsWith("#") ? texto.slice(0, 1) : "";
   const cuerpo = texto.slice(prefijo.length);
   const filtrado = filtrarPares(cuerpo, 0);

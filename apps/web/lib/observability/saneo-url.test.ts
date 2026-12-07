@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { sanearEvento } from "./saneo-ubicacion";
 import { esUrlDeAdmin, exigeSinQuery, ocultarTokenDeInvitacion, quitarQuery, sanearParametros, sanearUrl } from "./saneo-url";
 
 // Datos sinteticos: ni el correo ni el codigo son de nadie.
@@ -215,4 +216,23 @@ test("el token de invitacion se oculta en toda forma de URL", () => {
   ocultarTokenDeInvitacion(`/comunidades/unirse/${"a".repeat(200_000)}`);
   ocultarTokenDeInvitacion(`/comunidades/unirse/${"%25".repeat(50_000)}`);
   assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
+});
+
+test("el token de invitacion tambien se oculta en la query como texto y en el evento", () => {
+  const T = TOKEN_INVITACION;
+  assert.equal(
+    sanearParametros(`next=%2Fcomunidades%2Funirse%2F${T}`),
+    "next=%2Fcomunidades%2Funirse%2F[token]",
+  );
+  assert.equal(sanearParametros(`?next=/comunidades/unirse/${T}`), "?next=/comunidades/unirse/[token]");
+  assert.equal(
+    sanearParametros(`?a=1&next=%2Fcomunidades%2Funirse%2F${T}%2Fqr`),
+    "?a=1&next=%2Fcomunidades%2Funirse%2F[token]%2Fqr",
+  );
+  assert.equal(quitarQuery(`GET /comunidades/unirse/${T}?x=1`), "GET /comunidades/unirse/[token]");
+  const evento = sanearEvento({
+    request: { url: `https://vicinomarket.com/login?next=%2Fcomunidades%2Funirse%2F${T}`, query_string: `next=%2Fcomunidades%2Funirse%2F${T}` },
+    breadcrumbs: [{ category: "navigation", data: { "http.query": `?next=%2Fcomunidades%2Funirse%2F${T}` } }],
+  } as never);
+  assert.ok(!JSON.stringify(evento).toLowerCase().includes(T), JSON.stringify(evento));
 });
