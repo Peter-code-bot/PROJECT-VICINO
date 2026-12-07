@@ -161,6 +161,12 @@ export async function cargarReal<T>(relativo: string, opciones: OpcionesCarga = 
     // supabase-js...); los alias @/ se resuelven con el tsconfig y se
     // empaquetan, que es lo que hace que el sitio de llamada sea el real.
     packages: "external",
+    // Los import() de paquetes tambien van por ese require, como los import
+    // estaticos. Nativos, dentro de new Function los resuelve el cargador ESM
+    // de Node, y eso cambia con la version: en Node 24 traen la copia ESM del
+    // paquete (otra instancia que la que usa la prueba) y en el Node 22 de CI
+    // las pruebas de lib/observability/reportar.test.ts no recibian ningun evento.
+    supported: { "dynamic-import": false },
     jsx: "automatic",
     tsconfig: path.join(WEB, "tsconfig.json"),
     logLevel: "silent",

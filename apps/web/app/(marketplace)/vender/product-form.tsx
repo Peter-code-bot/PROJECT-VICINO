@@ -31,7 +31,7 @@ import { prepareProductImage } from "@/lib/media/prepare-product-image";
 import { prepareProductVideo } from "@/lib/media/prepare-product-video";
 import { readStoredMedia } from "@/lib/media/read-stored-media";
 import { MAX_PRODUCT_MEDIA, IMAGE_OUTPUT_MAX_BYTES, VIDEO_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
-import * as Sentry from "@sentry/nextjs";
+import { reportarError } from "@/lib/observability/reportar";
 import { toast } from "sonner";
 import type { CropResult } from "@/components/product/product-media-cropper";
 
@@ -522,7 +522,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               else console.warn("Video thumbnail upload failed", thumbError.message);
             }
           } catch (error) {
-            Sentry.captureException(error, { tags: { action: "productForm", step: "video_thumbnail" }, level: "warning" });
+            reportarError(error, { tags: { action: "productForm", step: "video_thumbnail" }, level: "warning" });
           } finally { clearTimeout(timer); }
         }
       }
