@@ -3149,11 +3149,16 @@ export type Database = {
     Functions: {
       alternar_asistencia_evento: {
         Args: {
+          p_asistir: boolean
+          p_event_id: string
         }
         Returns: Json
       }
       asistentes_de_evento: {
         Args: {
+          p_desde?: string
+          p_event_id: string
+          p_limite?: number
         }
         Returns: {
           created_at: string
@@ -3164,6 +3169,8 @@ export type Database = {
       }
       buscar_comunidades_admin: {
         Args: {
+          p_limite?: number
+          p_texto?: string
         }
         Returns: {
           archivada: boolean
@@ -3180,26 +3187,44 @@ export type Database = {
       }
       cancelar_evento_comunidad: {
         Args: {
+          p_event_id: string
         }
         Returns: Json
       }
       canjear_invitacion_comunidad: {
         Args: {
+          p_token: string
         }
         Returns: Json
       }
       crear_evento_comunidad: {
         Args: {
+          p_community_id: string
+          p_cupo?: number
+          p_descripcion?: string
+          p_foto_path?: string
+          p_inicia_at: string
+          p_lugar_direccion?: string
+          p_lugar_lat?: number
+          p_lugar_lng?: number
+          p_lugar_nombre: string
+          p_termina_at?: string
+          p_titulo: string
         }
         Returns: Json
       }
       crear_invitacion_comunidad: {
         Args: {
+          p_community_id: string
+          p_dias?: number
+          p_entra_directo?: boolean
+          p_max_usos?: number
         }
         Returns: Json
       }
       detalle_evento: {
         Args: {
+          p_event_id: string
         }
         Returns: {
           asistentes_count: number
@@ -3226,11 +3251,25 @@ export type Database = {
       }
       editar_evento_comunidad: {
         Args: {
+          p_cupo?: number
+          p_descripcion?: string
+          p_event_id: string
+          p_foto_path?: string
+          p_inicia_at: string
+          p_lugar_direccion?: string
+          p_lugar_lat?: number
+          p_lugar_lng?: number
+          p_lugar_nombre: string
+          p_termina_at?: string
+          p_titulo: string
         }
         Returns: Json
       }
       eventos_de_comunidad: {
         Args: {
+          p_community_id: string
+          p_limite?: number
+          p_pasados?: boolean
         }
         Returns: {
           asistentes_count: number
@@ -3253,6 +3292,7 @@ export type Database = {
       }
       eventos_de_publicaciones: {
         Args: {
+          p_post_ids: string[]
         }
         Returns: {
           asistentes_count: number
@@ -3275,16 +3315,22 @@ export type Database = {
       }
       expulsar_miembro_comunidad: {
         Args: {
+          p_community_id: string
+          p_user_id: string
+          p_vetar?: boolean
         }
         Returns: Json
       }
       fijar_publicacion_comunidad: {
         Args: {
+          p_fijar: boolean
+          p_post_id: string
         }
         Returns: Json
       }
       identidad_organizador: {
         Args: {
+          p_community_id: string
         }
         Returns: {
           foto: string
@@ -3295,6 +3341,7 @@ export type Database = {
       }
       invitaciones_de_comunidad: {
         Args: {
+          p_community_id: string
         }
         Returns: {
           created_at: string
@@ -3309,6 +3356,7 @@ export type Database = {
       }
       numeros_de_mi_comunidad: {
         Args: {
+          p_community_id: string
         }
         Returns: {
           altas_30d: number
@@ -3325,6 +3373,7 @@ export type Database = {
       }
       publicaciones_fijadas_de_comunidad: {
         Args: {
+          p_community_id: string
         }
         Returns: {
           author_foto: string
@@ -3346,6 +3395,8 @@ export type Database = {
       }
       quitar_veto_comunidad: {
         Args: {
+          p_community_id: string
+          p_user_id: string
         }
         Returns: Json
       }
@@ -4800,6 +4851,7 @@ export type Database = {
       }
       revocar_invitacion_comunidad: {
         Args: {
+          p_invite_id: string
         }
         Returns: Json
       }
@@ -5528,11 +5580,14 @@ export type Database = {
       }
       verificar_comunidad_organizador: {
         Args: {
+          p_community_id: string
+          p_verificar: boolean
         }
         Returns: Json
       }
       vetados_de_comunidad: {
         Args: {
+          p_community_id: string
         }
         Returns: {
           foto: string
@@ -5543,6 +5598,7 @@ export type Database = {
       }
       vista_invitacion_comunidad: {
         Args: {
+          p_token: string
         }
         Returns: {
           categoria_id: string

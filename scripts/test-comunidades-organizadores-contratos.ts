@@ -239,6 +239,68 @@ test("traducirErrorComunidad acentua cada mensaje nuevo", () => {
   for (const frase of SIN_ACENTO) assert.equal(acentuar(frase), frase);
 });
 
+const TIPO_TS: Record<string, string> = {
+  uuid: "string",
+  text: "string",
+  timestamptz: "string",
+  integer: "number",
+  "double precision": "number",
+  boolean: "boolean",
+  "uuid[]": "string[]",
+};
+
+interface ArgSql {
+  nombre: string;
+  tipo: string;
+  opcional: boolean;
+}
+
+/** Argumentos de public.<nombre>(...) leidos de su CREATE OR REPLACE FUNCTION. */
+function argumentosSql(sql: string, nombre: string): ArgSql[] {
+  const m = sql.match(new RegExp(`create or replace function public\\.${nombre}\\s*\\(([^)]*)\\)\\s*returns`, "i"));
+  assert.ok(m, `no se encontro la firma de ${nombre} en la migracion`);
+  return m[1]!
+    .split(",")
+    .map((p) => p.trim().replace(/\s+/g, " "))
+    .filter((p) => p !== "")
+    .map((p) => {
+      const partes = p.match(/^(p_[a-z_0-9]+) (.+?)(?: default .+)?$/i);
+      assert.ok(partes, `parametro ilegible en ${nombre}: ${p}`);
+      return { nombre: partes[1]!, tipo: partes[2]!.toLowerCase(), opcional: / default /i.test(p) };
+    });
+}
+
+/** Claves de Args de la entrada <nombre> en public.Functions de database.types.ts. */
+function argsDeTipos(tipos: string, nombre: string): Array<{ nombre: string; tipo: string; opcional: boolean }> {
+  const m = tipos.match(new RegExp(`\\n      ${nombre}: \\{\\n        Args: \\{\\n([^}]*?) {8}\\}\\n`));
+  assert.ok(m, `no hay entrada con Args para ${nombre} en database.types.ts`);
+  return m[1]!
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .map((l) => {
+      const k = l.match(/^ {10}([a-z_0-9]+)(\?)?: (.+)$/);
+      assert.ok(k, `linea de Args ilegible en ${nombre}: ${l}`);
+      return { nombre: k[1]!, opcional: k[2] === "?", tipo: k[3]! };
+    });
+}
+
+test("database.types.ts lleva los argumentos de las 22 RPC como la migracion", () => {
+  const sql = readFileSync(resolve(process.cwd(), "supabase/migrations/20261207100000_comunidades_organizadores.sql"), "utf8");
+  const tipos = readFileSync(resolve(process.cwd(), "apps/web/types/database.types.ts"), "utf8");
+  const rpc = [...sql.matchAll(/grant execute on function public\.([a-z_]+)\(/gi)]
+    .map((m) => m[1]!)
+    .filter((n) => n !== "comunidades_limite" && n !== "delete_user_data");
+  assert.equal(new Set(rpc).size, 22);
+  for (const nombre of rpc) {
+    const esperado = argumentosSql(sql, nombre)
+      .map((a) => ({ nombre: a.nombre, opcional: a.opcional, tipo: TIPO_TS[a.tipo] ?? `?${a.tipo}` }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+    assert.ok(esperado.length > 0, `${nombre} sin argumentos`);
+    const real = argsDeTipos(tipos, nombre).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    assert.deepEqual(real, esperado, `Args de ${nombre}`);
+  }
+});
+
 test("ningun mensaje de la migracion se queda sin su version acentuada", () => {
   const sql = readFileSync(
     resolve(process.cwd(), "supabase/migrations/20261207100000_comunidades_organizadores.sql"),
