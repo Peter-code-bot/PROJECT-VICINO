@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { esUrlDeAdmin, exigeSinQuery, quitarQuery, sanearParametros, sanearUrl } from "./saneo-url";
+import { esUrlDeAdmin, exigeSinQuery, ocultarTokenDeInvitacion, quitarQuery, sanearParametros, sanearUrl } from "./saneo-url";
 
 // Datos sinteticos: ni el correo ni el codigo son de nadie.
 const CORREO = "correo@ejemplo.com";
@@ -172,4 +172,47 @@ test("una cadena de next anidados no revienta ni deja la busqueda", () => {
   const limpia = sanearUrl(url);
   sinBusqueda(limpia);
   assert.ok(limpia.startsWith("/login"));
+});
+
+// Token de invitacion a una comunidad: secreto de 64 hex, sintetico aqui.
+const TOKEN_INVITACION = "0123456789abcdef".repeat(4);
+
+test("el token de invitacion se oculta en toda forma de URL", () => {
+  const T = TOKEN_INVITACION;
+  const casos: Array<[string, string]> = [
+    [`/comunidades/unirse/${T}`, "/comunidades/unirse/[token]"],
+    [`https://vicinomarket.com/comunidades/unirse/${T}`, "https://vicinomarket.com/comunidades/unirse/[token]"],
+    [`GET /comunidades/unirse/${T}`, "GET /comunidades/unirse/[token]"],
+    [`/comunidades/unirse/${T}?x=1`, "/comunidades/unirse/[token]?x=1"],
+    [`/comunidades/unirse/${T}#ancla`, "/comunidades/unirse/[token]#ancla"],
+    [`/comunidades/unirse/${T}/qr`, "/comunidades/unirse/[token]/qr"],
+    [`/comunidades/unirse/${T}/qr?x=1`, "/comunidades/unirse/[token]/qr?x=1"],
+    [`/COMUNIDADES/UNIRSE/${T.toUpperCase()}`, "/COMUNIDADES/UNIRSE/[token]"],
+    // No es hex ni de 64: se reemplaza igual lo que haya en el tramo.
+    ["/comunidades/unirse/no-es-hex_Zz", "/comunidades/unirse/[token]"],
+    // Dentro de next=, codificada en minusculas o mayusculas.
+    [`/login?next=${encodeURIComponent(`/comunidades/unirse/${T}`)}`, "/login?next=%2Fcomunidades%2Funirse%2F[token]"],
+    [`/login?next=%2fcomunidades%2funirse%2f${T}&x=1`, "/login?next=%2fcomunidades%2funirse%2f[token]&x=1"],
+    [`/login?next=%2Fcomunidades%2Funirse%2F${T}%2Fqr`, "/login?next=%2Fcomunidades%2Funirse%2F[token]%2Fqr"],
+    // Doble codificada.
+    [`/login?next=%252Fcomunidades%252Funirse%252F${T}`, "/login?next=%252Fcomunidades%252Funirse%252F[token]"],
+  ];
+  for (const [entrada, esperada] of casos) {
+    const limpia = sanearUrl(entrada);
+    assert.equal(limpia, esperada, entrada);
+    assert.ok(!limpia.toLowerCase().includes(T), limpia);
+    // Idempotente: una segunda pasada no cambia nada.
+    assert.equal(sanearUrl(limpia), limpia, `segunda pasada de ${entrada}`);
+  }
+  for (const texto of ["/comunidades/unirse/[token]", "/comunidades/unirse", "/comunidades/unirse/", "/comunidades/otra-cosa/abc"]) {
+    assert.equal(ocultarTokenDeInvitacion(texto), texto);
+    assert.equal(sanearUrl(texto), texto);
+  }
+  // Tambien como texto suelto, sin pasar por sanearUrl.
+  assert.equal(ocultarTokenDeInvitacion(`ir a /comunidades/unirse/${T} ya`), "ir a /comunidades/unirse/[token] ya");
+  // Lineal: un tramo enorme sin separadores no se cuelga.
+  const inicio = Date.now();
+  ocultarTokenDeInvitacion(`/comunidades/unirse/${"a".repeat(200_000)}`);
+  ocultarTokenDeInvitacion(`/comunidades/unirse/${"%25".repeat(50_000)}`);
+  assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
 });

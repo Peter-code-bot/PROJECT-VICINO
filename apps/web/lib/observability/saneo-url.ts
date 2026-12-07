@@ -221,9 +221,38 @@ function sanearConMetodo(texto: string, sinQuery: boolean, profundidad: number):
   return limpio === resto ? texto : `${conMetodo[1] ?? ""}${limpio}`;
 }
 
+/**
+ * Una barra, tal cual o codificada (%2F, %2f, y %252F si se codifico dos veces).
+ * Los cuantificadores no se anidan: cada alternativa gasta caracteres distintos.
+ */
+const BARRA = "(?:/|%(?:25)*2f)";
+/** El tramo termina en una barra, en ? o # (tal cual o codificados), en & o en un espacio. */
+const FIN_DE_TRAMO = `(?!${BARRA}|%(?:25)*(?:3f|23))[^?#&\\s]`;
+/**
+ * `/comunidades/unirse/<tramo>`: el tramo es el token de una invitacion, un
+ * secreto que deja entrar a una comunidad. Se reemplaza lo que haya, sea o no
+ * hexadecimal, en cualquier mayuscula y con las barras codificadas (el
+ * `next=` del login las lleva asi).
+ */
+const TOKEN_DE_INVITACION = new RegExp(`(${BARRA}comunidades${BARRA}unirse${BARRA})((?:${FIN_DE_TRAMO})+)`, "gi");
+const TOKEN_YA_OCULTO = /^(?:\[token\]|%5btoken%5d)$/i;
+
+/**
+ * Cambia el token de `/comunidades/unirse/<token>` por `[token]` en cualquier
+ * texto (URL absoluta o relativa, "GET /ruta", o el `next=` codificado de un
+ * login). Lo que sigue al token (`/qr`, la query, el fragmento) se conserva, y
+ * una segunda pasada no cambia nada.
+ */
+export function ocultarTokenDeInvitacion(texto: string): string {
+  if (!/unirse/i.test(texto)) return texto;
+  return texto.replace(TOKEN_DE_INVITACION, (completo, prefijo: string, tramo: string) =>
+    TOKEN_YA_OCULTO.test(tramo) ? completo : `${prefijo}[token]`,
+  );
+}
+
 /** URL absoluta o relativa (o "METODO url") sin lo que no debe llegar a Sentry. */
 export function sanearUrl(url: string): string {
-  return sanearConMetodo(url, false, 0);
+  return sanearConMetodo(ocultarTokenDeInvitacion(url), false, 0);
 }
 
 /** La URL (o "METODO url") sin query ni fragmento. */

@@ -494,3 +494,73 @@ test("onRequestError de una pagina del panel no deja la busqueda en request_path
   assert.equal((error.request as Request).headers?.referer, "https://vicinomarket.com/admin/users");
   sinHuellas(sobres);
 });
+
+/** El enlace de invitacion a una comunidad: su token es un secreto y no debe llegar a Sentry. */
+test("el evento enviado no lleva el token", async () => {
+  const token = "0123456789abcdef".repeat(4);
+  const ruta = `/comunidades/unirse/${token}`;
+  const sobres = interceptarEnvios();
+  await Sentry.withIsolationScope(async (scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: `https://vicinomarket.com${ruta}?x=1`,
+        method: "GET",
+        query_string: "x=1",
+        headers: { host: "vicinomarket.com", referer: `https://vicinomarket.com${ruta}/qr` },
+      },
+    });
+    Sentry.addBreadcrumb({ category: "navigation", data: { from: "/", to: ruta } });
+    await Sentry.startSpan(
+      {
+        name: `GET ${ruta}`,
+        op: "http.server",
+        forceTransaction: true,
+        attributes: { "http.target": ruta, "url.path": ruta, "url.full": `https://vicinomarket.com${ruta}` },
+      },
+      async () => {
+        Sentry.captureException(new Error("sintetico-invitacion"));
+      },
+    );
+  });
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 1);
+  const error = errores[0] ?? {};
+  const request = error.request as Request;
+  assert.equal(request.url, "https://vicinomarket.com/comunidades/unirse/[token]?x=1");
+  assert.equal(request.headers?.referer, "https://vicinomarket.com/comunidades/unirse/[token]/qr");
+  const migas = (error.breadcrumbs as Array<{ category?: string; data?: Record<string, unknown> }>) ?? [];
+  assert.equal(migas.find((miga) => miga.category === "navigation")?.data?.to, "/comunidades/unirse/[token]");
+
+  const transacciones = itemsDe(sobres, "transaction");
+  assert.equal(transacciones.length, 1);
+  assert.equal(transacciones[0]?.transaction, "GET /comunidades/unirse/[token]");
+  const traza = (transacciones[0]?.contexts as { trace?: { data?: Record<string, unknown> } }).trace;
+  assert.equal(traza?.data?.["http.target"], "/comunidades/unirse/[token]");
+  assert.equal(traza?.data?.["url.path"], "/comunidades/unirse/[token]");
+
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  assert.ok(!todo.includes(token), "quedo el token en lo que se mandaria a Sentry");
+});
+
+test("onRequestError de la invitacion no deja el token en request_path", async () => {
+  const token = "fedcba9876543210".repeat(4);
+  const ruta = `/comunidades/unirse/${token}`;
+  const { onRequestError } = await import("../../instrumentation");
+  const sobres = interceptarEnvios();
+  onRequestError(
+    new Error("sintetico-invitacion"),
+    { path: ruta, method: "GET", headers: { host: "vicinomarket.com", referer: `https://vicinomarket.com${ruta}` } },
+    { routerKind: "App Router", routePath: "/comunidades/unirse/[token]", routeType: "render" },
+  );
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 1);
+  const error = errores[0] ?? {};
+  const nextjs = (error.contexts as { nextjs?: Record<string, unknown> }).nextjs;
+  assert.equal(nextjs?.request_path, "/comunidades/unirse/[token]");
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  assert.ok(!todo.includes(token), "quedo el token en lo que se mandaria a Sentry");
+});
