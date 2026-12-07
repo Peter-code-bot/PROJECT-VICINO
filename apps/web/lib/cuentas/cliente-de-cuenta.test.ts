@@ -151,19 +151,6 @@ test("soltar quita los canales, desconecta Realtime y olvida", async () => {
   registro.soltar(C);
 });
 
-test("soltarExcepto suelta solo las que ya no estan", async () => {
-  const creados: string[] = [];
-  const falsos = new Map<string, ClienteFalso>();
-  const registro = crearRegistroDeClientes(fabricaFalsa(creados, falsos), () => true, bovedaQuieta());
-  const b = registro.cliente(B);
-  registro.cliente(C);
-  registro.soltarExcepto(new Set([B]));
-  await new Promise((r) => setImmediate(r));
-  assert.deepEqual(falsos.get(C)?.eventos, ["removeAllChannels", "disconnect"]);
-  assert.deepEqual(falsos.get(B)?.eventos, []);
-  assert.equal(registro.cliente(B), b);
-});
-
 // --- Con la boveda de verdad (boveda.ts) sobre un window falso ---
 
 function datos(userId: string): DatosCuenta {

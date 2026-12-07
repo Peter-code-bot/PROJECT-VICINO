@@ -35,8 +35,6 @@ export interface RegistroDeClientes {
   cliente(userId: string): SupabaseClient<Database>;
   /** Quita los canales, desconecta Realtime y olvida el cliente de la cuenta. */
   soltar(userId: string): void;
-  /** Suelta los clientes de las cuentas que ya no estan en `vigentes`. */
-  soltarExcepto(vigentes: ReadonlySet<string>): void;
 }
 
 /** Lo que el registro necesita de la boveda (boveda.ts); puertos.ts pone los cables. */
@@ -118,10 +116,5 @@ export function crearRegistroDeClientes(
       return cliente;
     },
     soltar,
-    soltarExcepto(vigentes) {
-      for (const userId of [...clientes.keys()]) {
-        if (!vigentes.has(userId)) soltar(userId);
-      }
-    },
   };
 }

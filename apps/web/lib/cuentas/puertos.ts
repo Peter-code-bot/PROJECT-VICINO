@@ -132,10 +132,6 @@ export function soltarClienteDeCuenta(userId: string): void {
   registroDeClientes.soltar(userId);
 }
 
-export function soltarClientesExcepto(vigentes: ReadonlySet<string>): void {
-  registroDeClientes.soltarExcepto(vigentes);
-}
-
 export function puertoCambioReal(): PuertoCambio {
   const supabase = createClient();
   return {
