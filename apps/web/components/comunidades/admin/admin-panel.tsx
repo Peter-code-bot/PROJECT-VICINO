@@ -16,6 +16,8 @@ import type {
   CursorComunidad,
   InvitacionDeComunidad,
 } from "@/lib/comunidades/tipos";
+import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
+import { EventosSeccion } from "./eventos-seccion";
 import { InvitarSeccion } from "./invitar-seccion";
 import { MoverCentroSheet } from "./mover-centro-sheet";
 import { ModeradoresPanel } from "./moderadores-panel";
@@ -31,6 +33,8 @@ interface AdminPanelProps {
   topeModeradores: number;
   /** Enlaces de invitacion (owner y moderador). */
   invitaciones: { items: InvitacionDeComunidad[]; error?: string };
+  /** Eventos proximos, cancelados incluidos (owner y moderador). */
+  eventos: { items: EventoConFoto[]; error?: string };
 }
 
 function Seccion({
@@ -55,10 +59,18 @@ function Seccion({
 
 /**
  * Administracion de una comunidad. El owner ve todo; un moderador solo la
- * cola de solicitudes (decision 5) y los enlaces de invitacion. El nombre no se edita: es inmutable
- * (decision 1).
+ * cola de solicitudes (decision 5), los enlaces de invitacion y los eventos.
+ * El nombre no se edita: es inmutable (decision 1).
  */
-export function AdminPanel({ detalle, centro: centroInicial, solicitudes, miembros, topeModeradores, invitaciones }: AdminPanelProps) {
+export function AdminPanel({
+  detalle,
+  centro: centroInicial,
+  solicitudes,
+  miembros,
+  topeModeradores,
+  invitaciones,
+  eventos,
+}: AdminPanelProps) {
   const router = useRouter();
   const esOwner = detalle.mi_rol === "owner";
 
@@ -134,6 +146,13 @@ export function AdminPanel({ detalle, centro: centroInicial, solicitudes, miembr
           esPrivada={privada}
           iniciales={invitaciones}
         />
+      </Seccion>
+
+      <Seccion
+        titulo="Eventos"
+        texto="Crea y corrige los eventos de la comunidad. Avisamos a los miembros de cada evento nuevo."
+      >
+        <EventosSeccion communityId={detalle.id} iniciales={eventos.items} error={eventos.error} />
       </Seccion>
 
       {esOwner && (

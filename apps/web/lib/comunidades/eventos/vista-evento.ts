@@ -4,7 +4,7 @@
  * usan la pagina y la ruta del .ics (servidor) y la tarjeta (los dos lados).
  * Las horas salen de hora-puebla.ts: nunca la zona horaria del equipo.
  */
-import type { DetalleEvento, FilaEvento } from "../tipos";
+import type { AsistenteDeEvento, DetalleEvento, FilaEvento } from "../tipos";
 import type { EventoCalendario } from "./calendario";
 import { finDelEvento, formatoFechaHoraPuebla, formatoFechaPuebla, formatoHoraPuebla, partesEnPuebla } from "./hora-puebla";
 
@@ -31,6 +31,9 @@ export type DetalleEventoLeido = ConNulos<DetalleEvento, CampoNulo>;
 
 /** La fila con la foto ya firmada en el servidor (null si no hay o no se pudo firmar). */
 export type EventoConFoto = EventoLeido & { foto_url?: string | null };
+
+/** Fila de asistentes_de_evento: la foto del perfil puede ser NULL. */
+export type AsistenteLeido = ConNulos<AsistenteDeEvento, "foto">;
 
 export interface EstadoEvento {
   cancelado: boolean;

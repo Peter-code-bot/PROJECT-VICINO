@@ -7,6 +7,7 @@ import { AdminPanel } from "@/components/comunidades/admin/admin-panel";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
 import { esMando } from "@/lib/comunidades/tipos";
 import { traducirErrorComunidad } from "@/lib/comunidades/errores";
+import { leerEventosConFoto } from "@/lib/comunidades/eventos/leer-eventos";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -41,11 +42,11 @@ export default async function AdministrarPage({ params }: Props) {
 
   const esOwner = detalle.mi_rol === "owner";
 
-  // Cinco lecturas independientes. Las del owner se piden solo si lo es:
+  // Seis lecturas independientes. Las del owner se piden solo si lo es:
   // centro_de_mi_comunidad devuelve cero filas a un moderador y el padron
-  // no le hace falta. Los enlaces de invitacion los ve todo el mando.
-  // allSettled: que falle una no tira la pagina.
-  const [centroR, solicitudesR, miembrosR, topeR, invitacionesR] = await Promise.allSettled([
+  // no le hace falta. Los enlaces de invitacion y los eventos los ve todo el
+  // mando. allSettled: que falle una no tira la pagina.
+  const [centroR, solicitudesR, miembrosR, topeR, invitacionesR, eventosR] = await Promise.allSettled([
     esOwner ? supabase.rpc("centro_de_mi_comunidad", { p_community_id: id }) : Promise.resolve(null),
     detalle.es_privada
       ? supabase.rpc("solicitudes_de_comunidad", { p_community_id: id, result_limit: PAGINA_SOLICITUDES })
@@ -61,6 +62,8 @@ export default async function AdministrarPage({ params }: Props) {
       : Promise.resolve(null),
     esOwner ? supabase.rpc("comunidades_limite", { p_clave: "moderadores_por_comunidad" }) : Promise.resolve(null),
     supabase.rpc("invitaciones_de_comunidad", { p_community_id: id }),
+    // Los proximos, cancelados incluidos, con la foto ya firmada.
+    leerEventosConFoto(supabase, id, false),
   ]);
 
   const valor = <T,>(r: PromiseSettledResult<T>): T | null => (r.status === "fulfilled" ? r.value : null);
@@ -78,6 +81,15 @@ export default async function AdministrarPage({ params }: Props) {
     ["comunidades_limite", topeData],
   ] as const) {
     if (r?.error) Sentry.captureException(r.error, { tags: { action: nombre } });
+  }
+
+  // leerEventosConFoto devuelve { data } o { error }, no la respuesta cruda.
+  const eventosData = valor(eventosR);
+  const errorEventos = eventosData && "error" in eventosData ? eventosData.error : null;
+  if (eventosR.status === "rejected") {
+    Sentry.captureException(eventosR.reason, { tags: { action: "eventos_de_comunidad@administrar" } });
+  } else if (errorEventos) {
+    Sentry.captureException(errorEventos, { tags: { action: "eventos_de_comunidad@administrar" } });
   }
 
   const solicitudes = solicitudesData?.data ?? [];
@@ -112,6 +124,14 @@ export default async function AdministrarPage({ params }: Props) {
           ? "No se pudieron leer los enlaces ahora mismo."
           : invitacionesData?.error
             ? traducirErrorComunidad(invitacionesData.error)
+            : undefined,
+      }}
+      eventos={{
+        items: eventosData && "data" in eventosData ? eventosData.data : [],
+        error: eventosR.status === "rejected"
+          ? "No se pudieron leer los eventos ahora mismo."
+          : errorEventos
+            ? traducirErrorComunidad(errorEventos)
             : undefined,
       }}
       topeModeradores={typeof topeData?.data === "number" ? topeData.data : Number.POSITIVE_INFINITY}
