@@ -9,10 +9,10 @@
 -- Permisos (design.md sec. 5): RLS activo en las 11; anon y authenticated sin
 -- INSERT, UPDATE, DELETE ni TRUNCATE (todo se escribe por RPC SECURITY DEFINER);
 -- authenticated lee solo las columnas que le tocan, con GRANT por columna, y
--- solo sus filas. Supabase da ALL por defecto a anon y authenticated en cada
--- tabla nueva: por eso cada tabla lleva REVOKE ALL antes de sus GRANT.
--- service_role conserva los permisos por defecto (el panel /admin/pagos lee con
--- la clave de servicio; las escrituras van por RPC).
+-- solo sus filas. Supabase da ALL por defecto a anon, authenticated y
+-- service_role en cada tabla nueva: por eso cada tabla lleva REVOKE ALL antes de
+-- sus GRANT. service_role solo lee: SELECT en las 11 (el panel /admin/pagos lee
+-- con la clave de servicio); tampoco escribe directo, solo por RPC.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo en una
 -- transaccion junto con la fila de supabase_migrations.schema_migrations. En el
@@ -291,6 +291,23 @@ REVOKE ALL ON public.pagos_alertas          FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.pagos_latido           FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON SEQUENCE public.ordenes_historial_id_seq FROM PUBLIC, anon, authenticated;
 
+-- service_role solo lee. Toda escritura va por RPC SECURITY DEFINER, que corre
+-- como el dueno de las tablas, igual que las acciones de las FK (ON DELETE SET
+-- NULL). REVOKE ALL y luego GRANT SELECT deja solo la lectura en cualquier
+-- version (en PG 17+ tambien quita MAINTAIN) sin depender de los privilegios por
+-- defecto del proyecto.
+REVOKE ALL ON public.pagos_categorias, public.pagos_cuentas_vendedor, public.ordenes_pago,
+              public.ordenes_codigo_entrega, public.ordenes_historial, public.pagos_operaciones,
+              public.pagos_eventos, public.ordenes_reclamos, public.pagos_contracargos,
+              public.pagos_alertas, public.pagos_latido
+  FROM service_role;
+GRANT SELECT ON public.pagos_categorias, public.pagos_cuentas_vendedor, public.ordenes_pago,
+                public.ordenes_codigo_entrega, public.ordenes_historial, public.pagos_operaciones,
+                public.pagos_eventos, public.ordenes_reclamos, public.pagos_contracargos,
+                public.pagos_alertas, public.pagos_latido
+  TO service_role;
+REVOKE USAGE, UPDATE ON SEQUENCE public.ordenes_historial_id_seq FROM service_role;
+
 -- El vendedor ve su propia fila, sin la cuenta externa ni los motivos internos.
 GRANT SELECT (id, user_id, estado, puede_cobrar, habilitado_piloto, ventas_protegidas_ok,
               creada_at, actualizada_at)
@@ -466,7 +483,7 @@ BEGIN
       RAISE EXCEPTION 'pagos: % sin RLS', t;
     END IF;
 
-    FOREACH rol IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    FOREACH rol IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
       IF has_any_column_privilege(rol, tabla, 'INSERT')
          OR has_any_column_privilege(rol, tabla, 'UPDATE')
          OR has_any_column_privilege(rol, tabla, 'REFERENCES')
@@ -479,6 +496,11 @@ BEGIN
 
     IF has_any_column_privilege('anon', tabla, 'SELECT') THEN
       RAISE EXCEPTION 'pagos: anon lee %', t;
+    END IF;
+
+    -- El panel /admin/pagos lee con la clave de servicio: SELECT de tabla, completo.
+    IF NOT has_table_privilege('service_role', tabla, 'SELECT') THEN
+      RAISE EXCEPTION 'pagos: service_role no lee %', t;
     END IF;
 
     -- Exactamente estas columnas legibles para authenticated (las demas tablas: ninguna).
@@ -529,6 +551,11 @@ BEGIN
     END IF;
   END LOOP;
 
+  IF has_sequence_privilege('service_role', pg_get_serial_sequence('public.ordenes_historial', 'id'),
+                            'USAGE, UPDATE') THEN
+    RAISE EXCEPTION 'pagos: service_role usa la secuencia de ordenes_historial';
+  END IF;
+
   IF NOT has_column_privilege('authenticated', 'public.sale_confirmations', 'modo_cobro', 'SELECT') THEN
     RAISE EXCEPTION 'pagos: authenticated no lee sale_confirmations.modo_cobro';
   END IF;
@@ -568,5 +595,9 @@ $verify$;
 --                          'pagos_cuentas_vendedor')
 --           OR (table_name = 'sale_confirmations' AND column_name = 'modo_cobro'))
 --    ORDER BY 2, 1, 3;
+--   SELECT table_name, privilege_type FROM information_schema.role_table_grants
+--    WHERE table_schema = 'public' AND grantee = 'service_role'
+--      AND table_name ~ '^(pagos|ordenes)_'
+--    ORDER BY 1, 2;                                           -- 11 filas, solo SELECT
 --   SELECT count(*) FROM public.pagos_categorias;            -- 30
 --   SELECT name FROM vault.secrets WHERE name = 'pagos_codigo_llave';  -- 1 fila

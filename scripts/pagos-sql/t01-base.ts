@@ -26,8 +26,17 @@ export async function pruebasBase(): Promise<void> {
     }
     await rejects(() => asActor(A, "INSERT INTO ordenes_historial(orden_id,a,evento) VALUES($1,'cobrada','x')", [o]), "42501");
     await rejects(() => asActor(B, "UPDATE pagos_cuentas_vendedor SET habilitado_piloto=true WHERE user_id=$1", [B]), "42501");
-    // El canal de servicio lee (el panel /admin/pagos usa la clave de servicio).
+    // El canal de servicio solo lee (el panel /admin/pagos usa la clave de servicio): escribe por RPC.
     assert.equal(await asService("SELECT count(*)::int FROM ordenes_pago WHERE id=$1", [o]), 1);
+    for (const t of TABLAS_PAGOS)
+      assert.equal(typeof await asService(`SELECT count(*)::int FROM ${t}`), "number", `service_role no lee ${t}`);
+    await rejects(() => asService("INSERT INTO ordenes_pago(estado) VALUES('pendiente_pago')"), "42501");
+    await rejects(() => asService("UPDATE ordenes_pago SET estado='cobrada' WHERE id=$1", [o]), "42501");
+    await rejects(() => asService("DELETE FROM ordenes_pago WHERE id=$1", [o]), "42501");
+    await rejects(() => asService("TRUNCATE ordenes_pago"), "42501");
+    await rejects(() => asService("INSERT INTO ordenes_historial(orden_id,a,evento) VALUES($1,'cobrada','x')", [o]), "42501");
+    await rejects(() => asService("UPDATE ordenes_historial SET evento='orden.otra' WHERE orden_id=$1", [o]), "42501");
+    await rejects(() => asService("DELETE FROM ordenes_historial WHERE orden_id=$1", [o]), "42501");
     // El DO $verify$ de la migracion pasa tal cual y aborta ante cada permiso o ajuste de mas.
     const verificacion = bloque(await migration(BASE), "verify");
     await db.exec(verificacion);
@@ -45,6 +54,16 @@ export async function pruebasBase(): Promise<void> {
       "ALTER TABLE public.ordenes_historial DISABLE TRIGGER pagos_historial_inmutable",
       "DELETE FROM vault.secrets WHERE name = 'pagos_codigo_llave'",
       "UPDATE vault.secrets SET secret = 'corta' WHERE name = 'pagos_codigo_llave'",
+      // service_role: solo SELECT en las 11 y nada que escriba en la secuencia.
+      "GRANT INSERT ON public.ordenes_pago TO service_role",
+      "GRANT UPDATE (estado) ON public.ordenes_pago TO service_role",
+      "GRANT DELETE ON public.ordenes_historial TO service_role",
+      "GRANT TRUNCATE ON public.pagos_eventos TO service_role",
+      "GRANT REFERENCES (id) ON public.pagos_alertas TO service_role",
+      "GRANT TRIGGER ON public.pagos_latido TO service_role",
+      "GRANT USAGE ON SEQUENCE public.ordenes_historial_id_seq TO service_role",
+      "GRANT UPDATE ON SEQUENCE public.ordenes_historial_id_seq TO service_role",
+      "REVOKE SELECT ON public.pagos_categorias FROM service_role",
     ]) {
       await sinRastro(async () => {
         await db.exec(romper);
@@ -151,9 +170,7 @@ export async function pruebasBase(): Promise<void> {
     await rejectsHint(() => db.query("UPDATE ordenes_historial SET actor_id=NULL, datos='{}' WHERE id=$1", [h]), "42501", "bitacora_inmutable");
     await rejectsHint(() => db.query("UPDATE ordenes_historial SET actor_id=$2 WHERE id=$1", [h, B]), "42501", "bitacora_inmutable");
     await rejectsHint(() => db.exec("TRUNCATE ordenes_historial"), "42501", "bitacora_inmutable");
-    // Tambien para la clave de servicio, que conserva sus permisos de tabla.
-    await rejectsHint(() => asService("UPDATE ordenes_historial SET evento='orden.otra' WHERE id=$1", [h]), "42501", "bitacora_inmutable");
-    await rejectsHint(() => asService("DELETE FROM ordenes_historial WHERE id=$1", [h]), "42501", "bitacora_inmutable");
+    // La clave de servicio no llega al disparador: no tiene UPDATE ni DELETE (primera prueba).
     await db.query("UPDATE ordenes_historial SET actor_id=NULL WHERE id=$1", [h]); // la baja (T-06) quita el actor
     assert.equal(await scalar("SELECT actor_id FROM ordenes_historial WHERE id=$1", [h]), null);
     assert.equal(await scalar("SELECT datos->>'origen' FROM ordenes_historial WHERE id=$1", [h]), "prueba");
