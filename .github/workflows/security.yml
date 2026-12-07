@@ -238,6 +238,12 @@ jobs:
       - name: Saneo de privacidad de Sentry
         run: cd apps/web && node --import tsx --test --test-concurrency=1 "lib/observability/*.test.ts"
 
+      # Cuentas (lib/cuentas): la boveda de cuentas del telefono, el cambio de
+      # cuenta, el cierre de sesion y «Salir de todas». Hasta ahora solo se
+      # corrian a mano. Van por patron, como las de saneo, y de una en una.
+      - name: Cuentas y cierre de sesion
+        run: cd apps/web && node --import tsx --test --test-concurrency=1 "lib/cuentas/*.test.ts"
+
       # Actividad diaria (20261102120300): el proxy marca un dia por cuenta y
       # dispositivo, con el corte en hora de Ciudad de Mexico y sin perder a la
       # segunda cuenta de un mismo telefono. Hasta ahora solo se corria a mano.
