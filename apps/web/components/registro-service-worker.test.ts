@@ -9,10 +9,18 @@
  * onunhandledrejection. El «Rejected» es el stub que el Web Rendering Service
  * de Google (browser GoogleOther) pone en serviceWorker.register; el AbortError,
  * un movil real que no pudo bajar /sw.js. Ninguno es accionable.
+ *
+ * Y VICINO-WEB-1N «TypeError: Cannot read properties of undefined (reading
+ * 'waiting')» (5-dic, Chrome headless): Playwright, con serviceWorkers:
+ * 'block', cambia serviceWorker.register por un stub que RESUELVE sin registro,
+ * y workbox-window lee .waiting de ese registro que no existe. Son visitas
+ * automatizadas, no personas, y sin service worker la pagina funciona igual.
  */
 import assert from "node:assert/strict";
-import test from "node:test";
-import { buscarElementos, cargarReal } from "../lib/pruebas/cargar-real";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test, { type TestContext } from "node:test";
+import { WEB, buscarElementos, cargarReal } from "../lib/pruebas/cargar-real";
 
 test("next.config: next-pwa no registra el service worker por su cuenta (sin .catch)", async () => {
   let opciones: Record<string, unknown> | undefined;
@@ -102,6 +110,70 @@ test("componente: un AbortError (un movil que no pudo bajar /sw.js) tampoco qued
   assert.equal(aviso.mock.callCount(), 1);
 });
 
+type ClaseWorkbox = new (url: string, opciones?: object) => { register: () => Promise<unknown> };
+
+/**
+ * El workbox-window real, el que sw-entry.js de next-pwa cuelga de
+ * window.workbox: su build de produccion, de la version que trae next-pwa. No
+ * es dependencia directa de apps/web, asi que se resuelve desde next-pwa.
+ */
+function workboxWindowReal(): { Workbox: ClaseWorkbox } {
+  const requerir = createRequire(path.join(WEB, "package.json"));
+  const pwa = requerir.resolve("@ducanh2912/next-pwa");
+  return requerir(requerir.resolve("workbox-window", { paths: [path.dirname(pwa)] })) as { Workbox: ClaseWorkbox };
+}
+
+/**
+ * Lo que deja Playwright con serviceWorkers: 'block': navigator.serviceWorker
+ * existe, pero register() resuelve sin registro. Con document.readyState
+ * "complete", register() no espera al evento load. Se devuelve todo al final.
+ */
+function conStubDePlaywright(t: TestContext): void {
+  const previos = (["navigator", "document"] as const).map(
+    (clave) => [clave, Object.getOwnPropertyDescriptor(globalThis, clave)] as const,
+  );
+  t.after(() => {
+    for (const [clave, previo] of previos) {
+      if (previo) Object.defineProperty(globalThis, clave, previo);
+      else Reflect.deleteProperty(globalThis, clave);
+    }
+  });
+  const serviceWorker = { controller: null, addEventListener: () => {}, register: async () => undefined };
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { serviceWorker } });
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { readyState: "complete" } });
+}
+
+test("componente: el stub de Playwright que resuelve sin registro no queda sin manejar (workbox-window real)", async (t) => {
+  const aviso = t.mock.method(console, "warn", () => {});
+  conStubDePlaywright(t);
+  const { Workbox } = workboxWindowReal();
+  const workbox = new Workbox("/sw.js", { scope: "/" });
+  const rechazos = await rechazosSinManejar(() => montar({ workbox }));
+  assert.deepEqual(rechazos, []);
+  assert.equal(aviso.mock.callCount(), 1, "queda en consola (y como breadcrumb), no como evento");
+  const error = aviso.mock.calls[0]?.arguments[1];
+  assert.ok(error instanceof TypeError);
+  // El V8 de Node arma el mismo texto que Chrome: el de VICINO-WEB-1N.
+  assert.equal(error.message, "Cannot read properties of undefined (reading 'waiting')");
+});
+
+// WebKit y Firefox dicen lo mismo a su manera, con los nombres que deja el
+// build de produccion de workbox-window (this._registration pasa a e.Kt).
+const STUB_SIN_REGISTRO: Array<[string, string]> = [
+  ["WebKit", "undefined is not an object (evaluating 'e.Kt.waiting')"],
+  ["Firefox", "can't access property \"waiting\", e.Kt is undefined"],
+];
+
+for (const [motor, mensaje] of STUB_SIN_REGISTRO) {
+  test(`componente: el mismo stub en ${motor} tampoco queda sin manejar`, async (t) => {
+    const aviso = t.mock.method(console, "warn", () => {});
+    const fallo = new TypeError(mensaje);
+    const rechazos = await rechazosSinManejar(() => montar({ workbox: { register: () => Promise.reject(fallo) } }));
+    assert.deepEqual(rechazos, []);
+    assert.equal(aviso.mock.callCount(), 1);
+  });
+}
+
 // Lo que NO es ruido tiene que seguir llegando a Sentry. El catch tragaba
 // cualquier rechazo, asi que un fallo sistematico del registro (un /sw.js con
 // 404, una redireccion, un MIME malo) dejaba la PWA sin cache para el 100 % de
@@ -125,6 +197,11 @@ const FALLOS_REALES: Array<[string, Error]> = [
     new DOMException("Failed to register a ServiceWorker: The script has an unsupported MIME type ('text/html').", "SecurityError"),
   ],
   ["un mensaje que solo se parece al del stub", new Error("Rejected by policy")],
+  [
+    "un TypeError que nombra waiting sin leerlo de un registro",
+    new TypeError("Failed to register a ServiceWorker: still waiting for the previous registration"),
+  ],
+  ["un Error con waiting que no es TypeError", new Error("Timed out waiting for the service worker")],
 ];
 
 for (const [caso, fallo] of FALLOS_REALES) {

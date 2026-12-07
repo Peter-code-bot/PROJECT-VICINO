@@ -238,6 +238,14 @@ jobs:
       - name: Saneo de privacidad de Sentry
         run: cd apps/web && node --import tsx --test --test-concurrency=1 "lib/observability/*.test.ts"
 
+      # Registro del service worker (next-pwa con register: false): lo que no es
+      # nuestro (el stub de GoogleOther, un AbortError de red, el stub de
+      # Playwright que resuelve sin registro) se queda en consola y no llega a
+      # Sentry; un fallo real del registro (404, redireccion, MIME) si llega.
+      # Usa el workbox-window real. Hasta ahora solo se corria a mano.
+      - name: Registro del service worker
+        run: cd apps/web && node --import tsx --test components/registro-service-worker.test.ts
+
       # Actividad diaria (20261102120300): el proxy marca un dia por cuenta y
       # dispositivo, con el corte en hora de Ciudad de Mexico y sin perder a la
       # segunda cuenta de un mismo telefono. Hasta ahora solo se corria a mano.

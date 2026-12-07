@@ -18,13 +18,18 @@ type VentanaConWorkbox = Window & { workbox?: { register: () => Promise<unknown>
  *     del rastreador, no de personas.
  *   - «AbortError: Failed to register a ServiceWorker» (VICINO-WEB-17, 1-oct):
  *     un movil que no pudo bajar /sw.js.
+ *   - «TypeError: Cannot read properties of undefined (reading 'waiting')»
+ *     (VICINO-WEB-1N, 5-dic, Chrome headless): Playwright, con serviceWorkers:
+ *     'block', cambia serviceWorker.register por un stub que RESUELVE sin
+ *     registro, y workbox-window lee .waiting de ese registro que no existe.
+ *     Son visitas automatizadas, no personas.
  * Ninguno se arregla desde el codigo y ninguno rompe nada: sin service worker
  * la pagina funciona igual, solo sin los estaticos en cache. Evidencia del
  * primero: el correo de alta del issue (2-jun) trae browser=GoogleOther,
  * mechanism=onunhandledrejection y el frame
  * wrsParams.serviceWorkers.navigator.serviceWorker.register.
  *
- * Solo esos dos se quedan en consola (esRuidoConocido). Cualquier otro rechazo
+ * Solo esos tres se quedan en consola (esRuidoConocido). Cualquier otro rechazo
  * se relanza y sigue llegando a Sentry como antes: un fallo sistematico del
  * registro (/sw.js con 404, una redireccion, un MIME malo) deja la PWA sin
  * cache para todos y tiene que verse.
@@ -62,9 +67,21 @@ export function RegistroServiceWorker() {
 }
 
 /**
- * Los dos rechazos que se sabe que no son nuestros, y SOLO esos:
+ * El TypeError de leer la propiedad waiting de un registro que no existe, como
+ * lo dice cada motor (con los nombres del build de produccion de
+ * workbox-window): V8 «(reading 'waiting')», WebKit «(evaluating
+ * 'e.Kt.waiting')», Firefox «can't access property "waiting"». Cuenta solo
+ * como nombre de propiedad: entre comillas, o tras un punto y antes de la
+ * comilla de cierre. La palabra suelta dentro de una frase no cuenta.
+ */
+const LECTURA_DE_WAITING = /['".]waiting['"]/;
+
+/**
+ * Los tres rechazos que se sabe que no son nuestros, y SOLO esos:
  *   - el stub de GoogleOther, que rechaza con exactamente Error("Rejected");
- *   - AbortError: el navegador no pudo bajar /sw.js (red).
+ *   - AbortError: el navegador no pudo bajar /sw.js (red);
+ *   - el stub de Playwright que resuelve sin registro: workbox-window rechaza
+ *     con un TypeError al leer .waiting de ese registro (LECTURA_DE_WAITING).
  * Lo que NO entra aqui y tiene que seguir viendose en Sentry es justo lo que
  * romperia el registro para todos: /sw.js con 404 (TypeError), detras de una
  * redireccion o con un MIME que no es JavaScript (SecurityError).
@@ -72,5 +89,6 @@ export function RegistroServiceWorker() {
 function esRuidoConocido(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   const { name, message } = error as { name?: unknown; message?: unknown };
-  return name === "AbortError" || message === "Rejected";
+  if (name === "AbortError" || message === "Rejected") return true;
+  return name === "TypeError" && typeof message === "string" && LECTURA_DE_WAITING.test(message);
 }
