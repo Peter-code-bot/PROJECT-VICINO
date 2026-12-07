@@ -118,19 +118,26 @@ test("real profile action authenticates, validates, and awaits global cache inva
 });
 
 const targets = ["notify_sale_confirmation_created", "notify_new_review", "nearby_products", "search_nearby_products", "search_nearby_products_v4", "feed_nearby_requests", "get_ranking_hiperlocal", "feed_comunidades_explorar", "feed_muro_comunidad", "notificar_comentario_de_comunidad", "solicitar_union_comunidad", "iniciar_conversacion", "iniciar_confirmacion_venta", "search_map_publications_v1", "search_map_publications_v2"];
+const identityMigration = "20261003213000_identidad_publica_modo_tienda.sql";
+const versionOf = (filename: string) => filename.slice(0, filename.indexOf("_"));
 
-async function installedFunctions() {
-  // Resolve CREATE/DROP argument types in PostgreSQL and retain definitions by
+interface FunctionOperation { version: string; name: string; kind: "create" | "drop"; identity: string; sql: string }
+let history: Promise<readonly FunctionOperation[]> | undefined;
+/** Every CREATE/DROP of a target in migration order, keyed by its PostgreSQL identity. */
+const functionHistory = () => (history ??= parseFunctionHistory());
+
+async function parseFunctionHistory(): Promise<readonly FunctionOperation[]> {
+  // Resolve CREATE/DROP argument types in PostgreSQL and key definitions by
   // identity. Historical snapshots change return shapes, so they are parsed under
   // temporary names instead of pretending the whole historical schema is present.
   const catalog = new PGlite();
   const dir = path.join(root, "supabase/migrations");
   const historicalTargets = new Set([...targets, "notify_new_message"]);
-  const current = new Map<string, { name: string; sql: string }>();
+  const parsed: FunctionOperation[] = [];
   let parserId = 0;
   try {
     await catalog.exec("CREATE TYPE request_status AS ENUM ('open','closed','expired'); SET check_function_bodies=false;");
-    for (const filename of (await readdir(dir)).filter(f => f.endsWith(".sql") && !f.includes("identidad_publica_modo_tienda")).sort()) {
+    for (const filename of (await readdir(dir)).filter(f => f.endsWith(".sql") && f !== identityMigration).sort()) {
       const sql = await readFile(path.join(dir, filename), "utf8");
       const operations: { index: number; name: string; kind: "create" | "drop"; sql: string; args?: string }[] = [];
       for (const match of sql.matchAll(/create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?([a-z_0-9]+)\s*\(/gi)) {
@@ -151,20 +158,44 @@ async function installedFunctions() {
           : `CREATE FUNCTION public.${parserName}(${operation.args}) RETURNS void LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;`;
         await catalog.exec(parseSql);
         const types = (await catalog.query<any>("SELECT proargtypes::text input_types FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname=$1", [parserName])).rows[0].input_types;
-        const identity = `${operation.name}:${types}`;
-        if (operation.kind === "create") current.set(identity, { name: operation.name, sql: operation.sql });
-        else current.delete(identity);
+        parsed.push({ version: versionOf(filename), name: operation.name, kind: operation.kind, identity: `${operation.name}:${types}`, sql: operation.sql });
       }
     }
-    assert.ok(![...current.values()].some(f => f.name === "notify_new_message"), "the retired message notice stays removed");
-    const definitions = [...current.values()].filter(f => targets.includes(f.name));
-    assert.equal(definitions.length, targets.length, "exactly one current function per name");
-    const latest = new Map<string, string>(definitions.map(f => [f.name, f.sql]));
-    assert.equal(latest.size, targets.length, "no surviving overload may be omitted");
-    return latest;
+    return parsed;
   } finally {
     await catalog.close();
   }
+}
+
+async function installedFunctions() {
+  // The definitions the identity migration read: replay only the migrations
+  // before it. Later ones recreate some targets from their live bodies, which
+  // already carry the mapping (20261023010000, 20261024181849, 20261206230000),
+  // and the migration refuses those by design ("Identity mapping already present").
+  const current = new Map<string, { name: string; sql: string }>();
+  for (const operation of await functionHistory()) {
+    if (operation.version >= versionOf(identityMigration)) continue;
+    if (operation.kind === "create") current.set(operation.identity, { name: operation.name, sql: operation.sql });
+    else current.delete(operation.identity);
+  }
+  assert.ok(![...current.values()].some(f => f.name === "notify_new_message"), "the retired message notice stays removed");
+  const definitions = [...current.values()].filter(f => targets.includes(f.name));
+  assert.equal(definitions.length, targets.length, "exactly one current function per name");
+  assert.ok(!definitions.some(f => f.sql.includes("profile_public_name(")), "the baseline predates the identity mapping");
+  const latest = new Map<string, string>(definitions.map(f => [f.name, f.sql]));
+  assert.equal(latest.size, targets.length, "no surviving overload may be omitted");
+  return latest;
+}
+
+/** Personal-name reads the identity migration rewrites, left outside its mapped expression. */
+function unmappedNameReads(source: string) {
+  const aliases = new Set([...source.matchAll(/(?:from|join)\s+(?:public\.)?profiles\s+(?:as\s+)?([a-z_][a-z_0-9]*)/gi)].map(m => m[1]!.toLowerCase())
+    .filter(alias => !["where", "join", "on", "order", "group", "limit", "left", "inner", "right"].includes(alias)));
+  const rest = source
+    .replace(/public\.profile_public_name\(\s*([a-z_][a-z_0-9]*)\s*\.\s*nombre\s*,\s*\1\s*\.\s*es_vendedor\s*,\s*\1\s*\.\s*seller_type\s*,\s*\1\s*\.\s*nombre_negocio\s*\)/gi, "")
+    .replace(/public\.profile_public_name\(\s*nombre\s*,\s*es_vendedor\s*,\s*seller_type\s*,\s*nombre_negocio\s*\)/gi, "");
+  const reads = [...aliases].flatMap(alias => [...rest.matchAll(new RegExp(`\\b${alias}\\s*\\.\\s*(?:nombre|display_name)\\b`, "gi"))].map(m => m[0]));
+  return [...reads, ...[...rest.matchAll(/\bselect\s+nombre\s+into\s+[a-z_0-9]+\s+from\s+(?:public\.)?profiles\b/gi)].map(m => m[0])];
 }
 
 test("SQL migration patches all 15 current bodies, preserves RPC signatures/grants and RLS", async () => {
@@ -354,5 +385,30 @@ test("SQL prepared transaction checks the reviewed baseline and atomically prese
     await assert.rejects(() => db.exec(buildNombreTiendaApply(migration, baseline)), /already or partially installed/);
     await db.exec("ROLLBACK");
     assert.equal((await db.query<any>("SELECT count(*)::int n FROM supabase_migrations.schema_migrations")).rows[0].n, 1);
+  });
+});
+
+test("current definitions: every later re-creation of a target keeps the store name", async () => {
+  // Production ran the identity migration over the installed bodies and then the
+  // later migrations, which rewrite some targets from their live definitions. A
+  // re-creation copied from a pre-identity file would bring the personal name
+  // back without failing anything else, so replay the whole history and check
+  // what is installed today.
+  const later = (await functionHistory()).filter(operation => operation.version > versionOf(identityMigration));
+  for (const name of ["iniciar_confirmacion_venta", "search_nearby_products_v4", "get_ranking_hiperlocal"]) {
+    assert.ok(later.some(operation => operation.kind === "create" && operation.name === name), `${name} is recreated after the identity migration`);
+  }
+  await withIdentitySqlFixture(async (db, _functions, migration) => {
+    await db.exec(migration);
+    for (const operation of later) await db.exec(operation.sql);
+    const installed = (await db.query<{ proname: string; overloads: number; prosrc: string }>(
+      "SELECT proname, count(*)::int overloads, max(prosrc) prosrc FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname=ANY($1) GROUP BY proname", [targets])).rows;
+    assert.deepEqual(installed.map(f => f.proname).sort(), [...targets].sort());
+    for (const { proname, overloads, prosrc } of installed) {
+      assert.equal(overloads, 1, `${proname} has one current definition`);
+      assert.ok(prosrc.includes("profile_public_name("), `${proname} keeps the store name`);
+      assert.deepEqual(unmappedNameReads(prosrc), [], `${proname} reads no personal name outside the mapping`);
+    }
+    assert.equal((await db.query<any>("SELECT to_regprocedure('public.notify_new_message()') IS NULL absent")).rows[0].absent, true);
   });
 });
