@@ -29,7 +29,7 @@ async function main(){
     CREATE DOMAIN geometry AS point;CREATE DOMAIN geography AS point;
     CREATE FUNCTION ST_X(geometry) RETURNS float8 IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT ($1::point)[0] $$;
     CREATE FUNCTION ST_Y(geometry) RETURNS float8 IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT ($1::point)[1] $$;
-    CREATE FUNCTION ST_MakePoint(float8,float8) RETURNS geometry IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT point($1,$2)::geometry $$;
+    CREATE FUNCTION ST_MakePoint(float8,float8) RETURNS geometry IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT point($1,$2)::public.geometry $$;
     CREATE FUNCTION ST_SetSRID(geometry,int) RETURNS geometry IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT $1 $$;
     CREATE FUNCTION ST_MakeEnvelope(float8,float8,float8,float8,int) RETURNS box IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT box(point($1,$2),point($3,$4)) $$;
     CREATE FUNCTION map_overlaps(geometry,box) RETURNS boolean IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT $1::point <@ $2 $$;
@@ -164,6 +164,69 @@ async function main(){
     await assert.rejects(()=>query(req('listings',{...base,cell_id:r.features.find((x:any)=>x.id!==f.id).id,cursor:first.next_cursor},{revision:r.revision}),viewer),(e:any)=>code(e)==='22023');
     await assert.rejects(()=>query(req('listings',{...base,cell_id:f.id,cursor:first.next_cursor},{revision:r.revision}),c),(e:any)=>code(e)==='22023');
   });
-  await db.close();console.log(`S13 SQL: ${passed}/${passed} PASS (isolated spatial shims; PostGIS real en staging con scripts/staging/probar-mapa-v3.mjs)`);
+
+  await db.exec(`
+    GRANT SELECT ON products_services TO service_role;
+    CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_setting('request.jwt.claim.role', true) $$;
+    CREATE FUNCTION ST_AsEWKB(geometry) RETURNS bytea LANGUAGE sql IMMUTABLE STRICT
+      AS $$ SELECT convert_to($1::point::text, 'UTF8') $$;
+    -- Omit only the coarse spatial prefilter. The public envelope still filters the points.
+    CREATE FUNCTION ST_Segmentize(box, float8) RETURNS geography LANGUAGE sql IMMUTABLE STRICT
+      AS $$ SELECT center($1)::geography $$;
+    CREATE FUNCTION map_prefilter(geography, geography) RETURNS boolean LANGUAGE sql IMMUTABLE STRICT
+      AS $$ SELECT true $$;
+    CREATE OPERATOR && (LEFTARG=geography, RIGHTARG=geography, FUNCTION=map_prefilter);
+  `);
+  // PGlite uses a domain over point in place of PostGIS, so it has no geometry typmod.
+  const exactMigration = await migration('20261108210000_ubicacion_exacta_por_publicacion.sql');
+  await db.exec(exactMigration.replace('ubicacion_exacta public.geometry(Point, 4326)', 'ubicacion_exacta public.geometry'));
+  await db.exec(await migration('20261207010000_mapa_v5_desde_el_servidor.sql'));
+
+  await test('v5 moves only the selected listing to the public storefront and keeps nearby private pins approximate', async () => {
+    const storefront = { lng: -98.23972, lat: 19.07424 };
+    const previous = { lng: -98.23985, lat: 19.07416 };
+    const neighbor = { lng: -98.24006, lat: 19.0744 };
+    const zone = { bounds: { west: -98.25, south: 19.06, east: -98.23, north: 19.09 } };
+    await db.query(`INSERT INTO products_services(id,creador_id,titulo,slug,precio,ubicacion_geo) VALUES
+      ($1,$2,'Local de prueba','local-prueba',1,point($3,$4)),
+      ($5,$6,'Vendedor de prueba','vendedor-prueba',1,point($7,$8))`,
+    [id(2040), a, previous.lng, previous.lat, id(2041), b, neighbor.lng, neighbor.lat]);
+
+    const readPublic = async (decimals: number) => {
+      const { rows: [row] } = await db.query<{ mapa: unknown; ficha: { lat: number; lng: number; precision: string } }>(`
+        WITH actor AS MATERIALIZED (SELECT set_config('request.jwt.claim.role','service_role',true))
+        SELECT public.search_map_publications_v5($1::jsonb,$2) AS mapa,
+          public.ubicacion_publica_de_publicacion($3,$4) AS ficha FROM actor`,
+      [JSON.stringify(req('cells', zone, { rejilla: decimals })), viewer, id(2040), decimals]);
+      return { mapa: mapCoverageResultSchema.parse(row!.mapa), ficha: row!.ficha };
+    };
+
+    const before = await readPublic(2);
+    await db.query(`UPDATE products_services SET ubicacion_geo=point($1,$2), ubicacion_precision='exacta' WHERE id=$3`,
+      [storefront.lng, storefront.lat, id(2040)]);
+    const after = await readPublic(2);
+    assert.equal(before.ficha.precision, 'aproximada');
+    assert.deepEqual([after.ficha.precision, after.ficha.lat, after.ficha.lng], ['exacta', storefront.lat, storefront.lng]);
+    const storefrontCell = after.mapa.cells.find((cell) => cell.x === -98240 && cell.y === 19074);
+    assert.deepEqual(storefrontCell?.punto, storefront);
+    assert.equal(storefrontCell?.count, 1);
+    assert.equal(after.mapa.total, before.mapa.total);
+    assert.deepEqual(after.mapa.cells.find((cell) => cell.x === -98240 && cell.y === 19070),
+      { x: -98240, y: 19070, count: 1, seller_count: 1 });
+    assert.ok(!JSON.stringify(after.mapa).includes(String(neighbor.lat)));
+    assert.ok(!JSON.stringify(after.mapa).includes(String(previous.lat)));
+
+    const finer = await readPublic(3);
+    const sharedCell = finer.mapa.cells.find((cell) => cell.x === -98240 && cell.y === 19074);
+    assert.equal(sharedCell?.count, 2);
+    assert.equal(sharedCell?.punto, undefined);
+    await db.query(`UPDATE products_services SET ubicacion_geo=point($1,$2), ubicacion_precision='aproximada' WHERE id=$3`,
+      [previous.lng, previous.lat, id(2040)]);
+    const reverted = await readPublic(2);
+    assert.deepEqual(reverted.mapa.cells, before.mapa.cells);
+    assert.deepEqual([reverted.ficha.precision, reverted.ficha.lat, reverted.ficha.lng],
+      [before.ficha.precision, before.ficha.lat, before.ficha.lng]);
+  });
+  await db.close();console.log(`S13 SQL: ${passed}/${passed} PASS (PGlite con sustitutos de PostGIS)`);
 }
 main().catch(async e=>{console.error(e);await db.close();process.exitCode=1;});

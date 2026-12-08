@@ -1,5 +1,12 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 07-dic-2026 — GEO-PRECISION-01 · Publicaciones de locales establecidos
+
+- Javier acotó el modo exacto para publicaciones existentes a los negocios establecidos. La revisión en el Dashboard integrado fue de solo lectura. Se cruzó la modalidad de recogida con fichas comerciales y se compararon los puntos autorizables con registros existentes mediante resultados agregados, sin exportar coordenadas privadas.
+- Se cotejó el candidato piloto con una ficha comercial en Apple Maps y su anuncio de recogida. La simulación en el Dashboard mostró que el pin comercial tendría su propia celda con la proyección aproximada vigente. Con la opción global de 110 m compartiría celda. Se conserva la proyección vigente durante el piloto. La publicación real continúa sin editar. [Procedimiento del piloto](docs/UBICACION-EXACTA-2026-11-08.md#ubicación-exacta-para-un-local-establecido).
+- Las pruebas locales terminaron con código 0: SQL 11/11 en PGlite con sustitutos de PostGIS, rutas y lógica de ubicación 35/35, marcadores en navegador con MapKit simulado 28/28 y Playwright 22/22 entre escritorio y vista móvil. La prueba nueva carga v5, sustituye solo el punto de una publicación sintética, verifica que el mapa y la ficha coincidan, conserva al vecino aproximado y comprueba cómo revertir el cambio.
+- En [el control del SHA de producción](https://github.com/Peter-code-bot/PROJECT-VICINO/actions/runs/47746713335/job/146390073054), el generador de tipos terminó con código 1 antes de hacer la comparación. La comprobación de versiones legales recibió HTTP 401 al consultar producción y dejó el trabajo en rojo. Continúan pendientes ese control, la activación de v5 y la aceptación funcional de VICINO con MapKit real en dispositivos.
+
 ## 07-dic-2026 — GEO-PRECISION-01 · Integración local del mapa
 
 - Se integró el [PR #101](https://github.com/Peter-code-bot/PROJECT-VICINO/pull/101) sobre el SHA de producción `1a3fee27`, con las guardas de sesión y categoría de la ficha. El minimapa aproximado revalida según la celda visible y solo `VICINO_MAPA_RPC=v3` activa la rejilla de 110 m.
