@@ -2,6 +2,9 @@
 
 ## 08-dic-2026 — GEO-PRECISION-01 · Comprobación con sesión en producción
 
+- En la candidata, el minimapa vuelve a verificar acceso y versión con las reglas de visibilidad de la sesión después de leer el punto. Una ocultación, una edición concurrente o un error de consulta descartan la imagen y la respuesta de caché. La nueva regresión obtuvo `304` donde esperaba `404` antes del cambio y pasó después. Suite del minimapa 11/11 con código 0.
+- Se enlazó el lector real del formulario con la prueba SQL aislada. Se comprobó que el modo exacto exige confirmación, que el pin abre únicamente la ficha del local y que volver a aproximado retira el punto publicado. Pasaron SQL 11/11, las acciones de publicar y editar 29/29 y TypeScript, todos con código 0.
+- `corepack pnpm --filter web run build` terminó con `EXIT_CODE=0` y 63/63 páginas estáticas con datos de compilación sintéticos. El intento inicial terminó con `EXIT_CODE=1` porque el aislamiento de Windows bloqueó un proceso hijo (`spawn EPERM`). La repetición autorizada compiló sin conexión a la base de producción.
 - Desde la sesión habilitada se cargó el mapa real de Apple y se abrió la ficha del anuncio piloto desde la lista de zonas del mapa. El punto todavía se anuncia como aproximado. La ficha ya muestra la dirección comercial que identifica el punto de recogida del piloto.
 - El primer acceso mostró «La ubicación cambió. Vuelve a cargar el mapa». El minimapa cargó tras «Reintentar mapa» y también al volver a abrir la ficha. El aviso se asocia al código `location_changed` de la versión vigente. La causa de esa respuesta puntual y la repetición con la versión candidata quedan por verificar.
 - La misma sesión permitió abrir el editor de una publicación propia. La versión en producción muestra el selector de ubicación actual y todavía carece del interruptor de precisión. Se salió del editor sin guardar. Esta prueba no desplegó la versión candidata ni modificó publicaciones.

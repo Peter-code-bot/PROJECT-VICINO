@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
+import { cambiosAlEditar, leerEntradaUbicacion, MENSAJE_CONFIRMAR_EXACTA } from '../apps/web/lib/geo/escritura-ubicacion';
 import { mapCoverageRequestSchema, mapCoverageResultSchema, MAP_AREA } from '../packages/shared/src/validators/publications-map';
 const db=new PGlite();
 const a="00000000-0000-4000-8000-000000000001",b="00000000-0000-4000-8000-000000000002",c="00000000-0000-4000-8000-000000000003",viewer="00000000-0000-4000-8000-000000000004";
@@ -170,6 +171,8 @@ async function main(){
     CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_setting('request.jwt.claim.role', true) $$;
     CREATE FUNCTION ST_AsEWKB(geometry) RETURNS bytea LANGUAGE sql IMMUTABLE STRICT
       AS $$ SELECT convert_to($1::point::text, 'UTF8') $$;
+    CREATE FUNCTION ST_GeogFromText(text) RETURNS geography LANGUAGE sql IMMUTABLE STRICT
+      AS $$ SELECT replace(substring($1 FROM 'POINT[(]([^)]*)[)]'), ' ', ',')::point::public.geography $$;
     -- Omit only the coarse spatial prefilter. The public envelope still filters the points.
     CREATE FUNCTION ST_Segmentize(box, float8) RETURNS geography LANGUAGE sql IMMUTABLE STRICT
       AS $$ SELECT center($1)::geography $$;
@@ -192,18 +195,35 @@ async function main(){
       ($5,$6,'Vendedor de prueba','vendedor-prueba',1,point($7,$8))`,
     [id(2040), a, previous.lng, previous.lat, id(2041), b, neighbor.lng, neighbor.lat]);
 
-    const readPublic = async (decimals: number) => {
+    const readPublic = async (decimals: number, request = req('cells', zone, { rejilla: decimals })) => {
       const { rows: [row] } = await db.query<{ mapa: unknown; ficha: { lat: number; lng: number; precision: string } }>(`
         WITH actor AS MATERIALIZED (SELECT set_config('request.jwt.claim.role','service_role',true))
         SELECT public.search_map_publications_v5($1::jsonb,$2) AS mapa,
           public.ubicacion_publica_de_publicacion($3,$4) AS ficha FROM actor`,
-      [JSON.stringify(req('cells', zone, { rejilla: decimals })), viewer, id(2040), decimals]);
+      [JSON.stringify(request), viewer, id(2040), decimals]);
       return { mapa: mapCoverageResultSchema.parse(row!.mapa), ficha: row!.ficha };
     };
 
+    const edit = (punto: { lat: number; lng: number }, precision: 'exacta' | 'aproximada', confirmada = false) => {
+      const form = new FormData();
+      form.set('ubicacion_accion', 'fijar');
+      form.set('ubicacion_precision', precision);
+      form.set('ubicacion_lat', String(punto.lat));
+      form.set('ubicacion_lng', String(punto.lng));
+      if (confirmada) form.set('confirmar_ubicacion_exacta', '1');
+      const entrada = leerEntradaUbicacion(form);
+      assert.ok(entrada.ok);
+      return cambiosAlEditar(entrada.valor, null);
+    };
+    const saveEdit = async (cambio: ReturnType<typeof edit>) => {
+      assert.ok(cambio.ok);
+      await db.query(`UPDATE products_services SET ubicacion_geo=ST_GeogFromText($1), ubicacion_precision=$2 WHERE id=$3`,
+        [cambio.valor.ubicacion_geo, cambio.valor.ubicacion_precision, id(2040)]);
+    };
+
     const before = await readPublic(2);
-    await db.query(`UPDATE products_services SET ubicacion_geo=point($1,$2), ubicacion_precision='exacta' WHERE id=$3`,
-      [storefront.lng, storefront.lat, id(2040)]);
+    assert.deepEqual(edit(storefront, 'exacta'), { ok: false, error: MENSAJE_CONFIRMAR_EXACTA });
+    await saveEdit(edit(storefront, 'exacta', true));
     const after = await readPublic(2);
     assert.equal(before.ficha.precision, 'aproximada');
     assert.deepEqual([after.ficha.precision, after.ficha.lat, after.ficha.lng], ['exacta', storefront.lat, storefront.lng]);
@@ -215,13 +235,21 @@ async function main(){
       { x: -98240, y: 19070, count: 1, seller_count: 1 });
     assert.ok(!JSON.stringify(after.mapa).includes(String(neighbor.lat)));
     assert.ok(!JSON.stringify(after.mapa).includes(String(previous.lat)));
+    const selected = await readPublic(2, req('listings', { ...zone, cell_id: 'cell:1:-98240:19074' },
+      { rejilla: 2, revision: after.mapa.revision }));
+    assert.deepEqual(selected.mapa.listings.map((item) => item.slug), ['local-prueba']);
 
     const finer = await readPublic(3);
     const sharedCell = finer.mapa.cells.find((cell) => cell.x === -98240 && cell.y === 19074);
     assert.equal(sharedCell?.count, 2);
     assert.equal(sharedCell?.punto, undefined);
-    await db.query(`UPDATE products_services SET ubicacion_geo=point($1,$2), ubicacion_precision='aproximada' WHERE id=$3`,
-      [previous.lng, previous.lat, id(2040)]);
+    await saveEdit(edit(storefront, 'aproximada'));
+    const revoked = await readPublic(2);
+    assert.equal(revoked.mapa.cells.some((cell) => cell.punto), false);
+    assert.deepEqual([revoked.ficha.precision, revoked.ficha.lat, revoked.ficha.lng], ['aproximada', 19.07, -98.24]);
+    assert.notEqual(revoked.mapa.revision, after.mapa.revision);
+
+    await saveEdit(edit(previous, 'aproximada'));
     const reverted = await readPublic(2);
     assert.deepEqual(reverted.mapa.cells, before.mapa.cells);
     assert.deepEqual([reverted.ficha.precision, reverted.ficha.lat, reverted.ficha.lng],

@@ -60,8 +60,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const supabase = await createClient();
     if (!await usuarioOInvitado(supabase)) return unavailable(401, "authentication_required");
     // RLS enforces status, visibility, blocks and creator access.
-    const { data: visible, error } = await supabase.from("products_services")
+    const leerVisible = () => supabase.from("products_services")
       .select("id, updated_at").eq("id", id.data).neq("estatus", "eliminado").maybeSingle();
+    const { data: visible, error } = await leerVisible();
     if (error) return unavailable(503, "temporarily_unavailable", "5");
     if (!visible) return unavailable(404, "not_available");
     const dark = new URL(request.url).searchParams.get("theme") === "dark";
@@ -72,6 +73,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (lectura.estado === "error") return unavailable(503, "temporarily_unavailable", "5");
     const { ubicacion } = lectura;
     if (!ubicacion.punto) return unavailable(404, "location_missing");
+
+    // Comprueba la misma versión y la visibilidad después de la lectura con
+    // service_role. También aplica antes de permitir reutilizar una imagen (304).
+    const { data: vigente, error: errorVigencia } = await leerVisible();
+    if (errorVigencia) return unavailable(503, "temporarily_unavailable", "5");
+    if (!vigente) return unavailable(404, "not_available");
+    if (vigente.updated_at !== visible.updated_at) return unavailable(409, "location_changed", "1");
+
     // La revision interna de una aproximada puede avanzar dentro de la celda
     // visible de 1 km. Para revalidar se usa solo el centro publico de la celda.
     const version = ubicacion.precision === "exacta"

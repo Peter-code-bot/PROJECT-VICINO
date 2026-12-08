@@ -14,6 +14,7 @@ const BYTES = new Uint8Array([137, 80, 78, 71]).buffer;
 interface Opciones {
   sesion?: boolean;
   visible?: boolean;
+  visibilidadTrasLeer?: "oculta" | "editada" | "error";
   ubicacion?: Record<string, unknown> | null;
   errorRpc?: { code: string; message: string } | null;
 }
@@ -24,7 +25,12 @@ async function cargar(o: Opciones = {}) {
   const visible = o.visible === false ? null : { id: ID, updated_at: "2026-11-08T00:00:00Z" };
   const consultaUsuario = {
     select: () => consultaUsuario, eq: () => consultaUsuario, neq: () => consultaUsuario,
-    maybeSingle: async () => ({ data: visible, error: null }),
+    maybeSingle: async () => {
+      if (rpc.length === 0 || !o.visibilidadTrasLeer) return { data: visible, error: null };
+      if (o.visibilidadTrasLeer === "error") return { data: null, error: { code: "XX000" } };
+      if (o.visibilidadTrasLeer === "oculta") return { data: null, error: null };
+      return { data: { id: ID, updated_at: "2026-11-08T00:01:00Z" }, error: null };
+    },
   };
   const admin = {
     rpc: async (nombre: string, args: Record<string, unknown>) => {
@@ -75,6 +81,22 @@ test("si la RLS no deja ver la publicacion: 404 y no se lee nada privilegiado", 
   const f = await cargar({ visible: false, ubicacion: EXACTA });
   assert.equal((await pedir(f.ruta)).status, 404);
   assert.equal(f.rpc.length, 0);
+});
+
+test("si cambia el acceso o la versión tras leer el punto, descarta la imagen incluso con el ETag anterior", async () => {
+  for (const [estado, status, code] of [
+    ["oculta", 404, "not_available"],
+    ["editada", 409, "location_changed"],
+    ["error", 503, "temporarily_unavailable"],
+  ] as const) {
+    const f = await cargar({ ubicacion: EXACTA, visibilidadTrasLeer: estado });
+    const r = await pedir(f.ruta, { "if-none-match": '"u3-exacta-2-l"' });
+    assert.equal(r.status, status, estado);
+    assert.deepEqual(await r.json(), { code });
+    assert.equal(r.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(r.headers.get("ETag"), null);
+    assert.equal(f.snapshots.length, 0);
+  }
 });
 
 test("exacta: imagen centrada en el punto elegido, encuadre cercano, ETag con la revision y no-cache", async () => {

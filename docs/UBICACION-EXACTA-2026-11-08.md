@@ -45,6 +45,7 @@ Minimapa:  /api/products/[id]/location-map (RLS) → misma función → snapshot
 ```
 
 - **Revisión del minimapa.** Para el punto exacto publicado se usa su revisión. En modo aproximado la caché depende de la celda actualmente visible, sin propagar la revisión interna ni revelar cambios dentro de esa celda.
+- **Revalidación del acceso al minimapa.** Antes de responder con una imagen o permitir al navegador reutilizarla, se verifica otra vez con la sesión que la publicación permanezca visible y que su versión coincida con la autorizada al inicio de la solicitud. Si perdió visibilidad se devuelve `404`. Si cambió de versión se devuelve `409` y el botón de reintento permite volver a consultar.
 - **Fallo cerrado.** Un formulario abierto antes del despliegue no manda `ubicacion_accion` ni `ubicacion_precision`: al publicar queda aproximada; al editar, si movió el pin, aproximada. El servidor exige `confirmar_ubicacion_exacta=1` para guardar una exacta.
 - **Escrituras directas.** El INSERT de `products_services` es de tabla: un cliente puede mandar `ubicacion_exacta` o `ubicacion_revision`, y el trigger los pisa. `authenticated` solo tiene UPDATE de `ubicacion_precision`. Nadie lee las tres columnas por PostgREST.
 - **Celdas compartidas.** Si una exacta comparte su celda de 110 m con otra publicación, el mapa muestra el número de la celda (no el pin individual) y el detalle lista las dos; no se suelta el punto de la otra. Con la rejilla de 1 km (la de hoy) casi no pasa.
@@ -103,7 +104,7 @@ Quedan, con su motivo:
 - **Alto, anterior a este PR:** `search_nearby_products_v4` (feed «Cerca de ti») es SECURITY DEFINER, ejecutable por `anon` y calcula la distancia desde `ubicacion_geo` (redondeada hacia arriba a 100 m). Con tres orígenes elegidos a mano se puede triangular el punto privado de cualquier publicación, también de las aproximadas. Arreglo propuesto, en un PR aparte porque cambia el feed: medir la distancia y el radio sobre `ubicacion_publica_punto`, o llamar la RPC solo desde el servidor.
 - **Medio, decisión:** la exacta arranca encendida (lo pide el encargo) y publicar es la confirmación. La confirmación «¿Mostrar el punto exacto?» ya existe para editar; usarla también al publicar es un cambio de una línea si Alejandro lo prefiere.
 - **Bajo:** el servidor no valida la etiqueta según la precisión (un POST a mano del propio vendedor puede guardar calle y número en una aproximada); las etiquetas históricas se conservan.
-- **Bajo:** entre la comprobación RLS y la lectura con `service_role` del minimapa hay milisegundos; lo que se sirve es siempre el estado público vigente.
+- **Bajo:** la comprobación inicial, la lectura con `service_role` y la comprobación final usan consultas separadas. La comprobación final descarta una versión que haya cambiado durante la lectura del punto.
 
 ## Decisiones abiertas (no son de código)
 
