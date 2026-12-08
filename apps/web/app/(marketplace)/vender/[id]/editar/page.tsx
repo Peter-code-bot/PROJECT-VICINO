@@ -50,8 +50,8 @@ export default async function EditarPublicacionPage({ params }: Props) {
   // pero para mover el marcador tenia que buscar su direccion desde cero.
   //
   // GEO-PUB-EXACT: ubicacion_de_mi_publicacion trae ademas la precision
-  // guardada y la revision (el formulario abre en el modo guardado y pide
-  // reconfirmar si cambia un punto exacto). Si la funcion aun no existe
+  // guardada y la revision (el formulario abre en el modo guardado y cambia
+  // a aproximada si el vendedor mueve un punto exacto). Si la funcion aun no existe
   // (migracion pendiente), se cae a get_product_location y la publicacion se
   // trata como aproximada, que es lo que es.
   const ubicacion = await leerMiUbicacion(supabase, id);

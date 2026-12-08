@@ -264,8 +264,7 @@ export async function createProduct(formData: FormData) {
 
   const deliveryRadius = formData.get("delivery_radius_km") ? Number(formData.get("delivery_radius_km")) : 5;
 
-  // Punto obligatorio y precision (GEO-PUB-EXACT): exacta solo si el formulario
-  // la pidio y el vendedor la confirmo al publicar; sin el campo, aproximada.
+  // Las publicaciones nuevas requieren un punto y empiezan como aproximadas.
   const entradaUbicacion = leerEntradaUbicacion(formData);
   if (!entradaUbicacion.ok) return { error: entradaUbicacion.error };
   const ubicacionNueva = ubicacionAlCrear(entradaUbicacion.valor);

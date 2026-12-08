@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
-import { cambiosAlEditar, leerEntradaUbicacion, MENSAJE_CONFIRMAR_EXACTA } from '../apps/web/lib/geo/escritura-ubicacion';
+import { cambiosAlEditar, leerEntradaUbicacion } from '../apps/web/lib/geo/escritura-ubicacion';
 import { mapCoverageRequestSchema, mapCoverageResultSchema, MAP_AREA } from '../packages/shared/src/validators/publications-map';
 const db=new PGlite();
 const a="00000000-0000-4000-8000-000000000001",b="00000000-0000-4000-8000-000000000002",c="00000000-0000-4000-8000-000000000003",viewer="00000000-0000-4000-8000-000000000004";
@@ -44,7 +44,7 @@ async function main(){
     CREATE TABLE user_blocks(blocker_id uuid,blocked_id uuid);
     CREATE TABLE products_services(id uuid PRIMARY KEY,creador_id uuid REFERENCES profiles(id),titulo text,slug text,descripcion text,precio numeric,
       modo_precio text DEFAULT 'fijo',tipo text DEFAULT 'producto',categoria text DEFAULT 'comida',imagen_principal text,
-      created_at timestamptz DEFAULT now(),estatus text DEFAULT 'disponible',is_hidden boolean DEFAULT false,ubicacion_geo geography,ubicacion text DEFAULT 'PRIVATE ADDRESS');
+      created_at timestamptz DEFAULT now(),estatus text DEFAULT 'disponible',is_hidden boolean DEFAULT false,tipo_entrega text DEFAULT 'recoger_local',ubicacion_geo geography,ubicacion text DEFAULT 'PRIVATE ADDRESS');
     CREATE TABLE product_categories(product_id uuid,categoria_id uuid,is_primary boolean);
     GRANT SELECT(id,titulo,creador_id) ON products_services TO anon,authenticated;
     INSERT INTO profiles(id,nombre,es_vendedor,seller_type,nombre_negocio) VALUES
@@ -184,6 +184,63 @@ async function main(){
   const exactMigration = await migration('20261108210000_ubicacion_exacta_por_publicacion.sql');
   await db.exec(exactMigration.replace('ubicacion_exacta public.geometry(Point, 4326)', 'ubicacion_exacta public.geometry'));
   await db.exec(await migration('20261207010000_mapa_v5_desde_el_servidor.sql'));
+  await db.exec(await migration('20261208200000_mapa_exacta_solo_locales_revisados.sql'));
+
+  const writeAsClient = async (role: 'authenticated' | 'service_role', sql: string, args: unknown[] = []) => {
+    await db.exec(`BEGIN; SET LOCAL ROLE ${role};`);
+    try {
+      await db.query("SELECT set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claim.role',$2,true)", [a, role]);
+      await db.query(sql, args);
+      await db.exec('COMMIT');
+    } catch (error) { await db.exec('ROLLBACK'); throw error; }
+  };
+  await db.exec(`GRANT UPDATE(ubicacion_geo,ubicacion_precision,titulo,tipo_entrega,creador_id),
+    INSERT(id,creador_id,titulo,ubicacion_geo,ubicacion_precision) ON products_services TO authenticated,service_role;
+    GRANT SELECT(id) ON products_services TO service_role;
+    GRANT SELECT(id),UPDATE(seller_type,es_vendedor,is_hidden) ON profiles TO authenticated;`);
+
+  await test('pilot SQL rejects client exact inserts/updates and administrative approval of a casual seller', async () => {
+    for (const role of ['authenticated', 'service_role'] as const) {
+      await assert.rejects(() => writeAsClient(role,
+        `UPDATE products_services SET ubicacion_precision='exacta' WHERE id=$1`, [id(1)]), e => code(e) === '42501');
+      await assert.rejects(() => writeAsClient(role,
+        `INSERT INTO products_services(id,creador_id,titulo,ubicacion_geo,ubicacion_precision)
+         VALUES($1,$2,'No aprobado',point(-98.2,19.04),'exacta')`, [id(2050), a]), e => code(e) === '42501');
+    }
+    await assert.rejects(() => db.query(`UPDATE products_services SET ubicacion_precision='exacta' WHERE id=$1`, [id(3)]), e => code(e) === '42501');
+    await assert.rejects(() => db.query(`INSERT INTO products_services(id,creador_id,ubicacion_geo,ubicacion_precision)
+      VALUES($1,$2,point(-98.2,19.04),'exacta')`, [id(2051), a]), e => code(e) === '42501');
+    await db.exec('BEGIN');
+    try {
+      await db.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({ role: 'authenticated', sub: a })]);
+      await assert.rejects(() => db.query(`UPDATE products_services SET ubicacion_precision='exacta' WHERE id=$1`, [id(1)]), e => code(e) === '42501');
+    } finally { await db.exec('ROLLBACK'); }
+  });
+
+  await test('pilot SQL preserves reviewed exact points for clients, rejects movement and permits revocation', async () => {
+    await db.query(`UPDATE products_services SET ubicacion_precision='exacta' WHERE id=$1`, [id(1)]);
+    await writeAsClient('authenticated', `UPDATE products_services SET titulo=titulo,ubicacion_precision='exacta' WHERE id=$1`, [id(1)]);
+    await assert.rejects(() => writeAsClient('authenticated',
+      `UPDATE products_services SET ubicacion_geo=point(-98.21,19.05) WHERE id=$1`, [id(1)]), e => code(e) === '42501');
+    const { rows } = await db.query<{ precision: string }>(`SELECT ubicacion_precision AS precision FROM products_services WHERE id=$1`, [id(1)]);
+    assert.equal(rows[0]!.precision, 'exacta');
+    await writeAsClient('authenticated', `UPDATE products_services SET ubicacion_precision='aproximada' WHERE id=$1`, [id(1)]);
+    const { rows: revoked } = await db.query<{ precision: string; sin_punto: boolean }>(
+      `SELECT ubicacion_precision AS precision,ubicacion_exacta IS NULL AS sin_punto FROM products_services WHERE id=$1`, [id(1)]);
+    assert.deepEqual(revoked, [{ precision: 'aproximada', sin_punto: true }]);
+    // La reversion estructural se prueba dentro de una transaccion y se deshace.
+    await db.exec(`BEGIN; DROP TRIGGER revocar_exactas_al_perder_local ON profiles;
+      DROP FUNCTION public.revocar_exactas_de_perfil_no_elegible();
+      DROP TRIGGER zy_exacta_solo_local_revisado ON products_services;
+      DROP FUNCTION public.restringir_exacta_a_local_revisado();`);
+    const { rows: rollback } = await db.query<{ ausente: boolean }>(
+      `SELECT to_regprocedure('public.restringir_exacta_a_local_revisado()') IS NULL AS ausente`);
+    assert.equal(rollback[0]!.ausente, true);
+    await db.exec('ROLLBACK');
+    const { rows: restored } = await db.query<{ presente: boolean }>(
+      `SELECT to_regprocedure('public.restringir_exacta_a_local_revisado()') IS NOT NULL AS presente`);
+    assert.equal(restored[0]!.presente, true);
+  });
 
   await test('v5 moves only the selected listing to the public storefront and keeps nearby private pins approximate', async () => {
     const storefront = { lng: -98.23972, lat: 19.07424 };
@@ -222,8 +279,11 @@ async function main(){
     };
 
     const before = await readPublic(2);
-    assert.deepEqual(edit(storefront, 'exacta'), { ok: false, error: MENSAJE_CONFIRMAR_EXACTA });
-    await saveEdit(edit(storefront, 'exacta', true));
+    assert.equal(edit(storefront, 'exacta').ok, false);
+    assert.equal(edit(storefront, 'exacta', true).ok, false);
+    // Simula solo la revision individual desde postgres, no una escritura de usuario.
+    await db.query(`UPDATE products_services SET ubicacion_geo=point($1,$2),ubicacion_precision='exacta' WHERE id=$3`,
+      [storefront.lng, storefront.lat, id(2040)]);
     const after = await readPublic(2);
     assert.equal(before.ficha.precision, 'aproximada');
     assert.deepEqual([after.ficha.precision, after.ficha.lat, after.ficha.lng], ['exacta', storefront.lat, storefront.lng]);
@@ -254,6 +314,39 @@ async function main(){
     assert.deepEqual(reverted.mapa.cells, before.mapa.cells);
     assert.deepEqual([reverted.ficha.precision, reverted.ficha.lat, reverted.ficha.lng],
       [before.ficha.precision, before.ficha.lat, before.ficha.lng]);
+  });
+
+  await test('losing delivery, creator or profile eligibility revokes exact points and their public representations', async () => {
+    await db.exec(`INSERT INTO products_services(id,creador_id,titulo,ubicacion_geo) VALUES
+      ('${id(2060)}','${a}','Modalidad',point(-98.23972,19.07424)),
+      ('${id(2061)}','${a}','Titular',point(-98.23972,19.07524)),
+      ('${id(2062)}','${a}','Perfil',point(-98.23972,19.07624));
+      BEGIN; SELECT id FROM profiles WHERE id='${a}' FOR SHARE;
+      UPDATE products_services SET ubicacion_precision='exacta' WHERE id IN ('${id(2060)}','${id(2061)}','${id(2062)}'); COMMIT;`);
+    const publicState = async (product: string) => {
+      const { rows } = await db.query<{ ficha: { precision: string; revision: number }; mapa: unknown; sin_punto: boolean }>(`
+        WITH actor AS MATERIALIZED (SELECT set_config('request.jwt.claim.role','service_role',true))
+        SELECT public.ubicacion_publica_de_publicacion($1,2) AS ficha,
+          public.search_map_publications_v5($2::jsonb,$3) AS mapa,
+          (SELECT ubicacion_exacta IS NULL FROM products_services WHERE id=$1) AS sin_punto FROM actor`,
+        [product, JSON.stringify(req('cells',base,{rejilla:2})),viewer]);
+      return rows[0]!;
+    };
+    const initial = await publicState(id(2060));
+    await writeAsClient('authenticated', `UPDATE products_services SET titulo='Nuevo titulo' WHERE id=$1`, [id(2060)]);
+    assert.deepEqual((await publicState(id(2060))).ficha, initial.ficha);
+    await writeAsClient('authenticated', `UPDATE products_services SET tipo_entrega='punto_encuentro' WHERE id=$1`, [id(2060)]);
+    await writeAsClient('authenticated', `UPDATE products_services SET creador_id=$1 WHERE id=$2`, [b,id(2061)]);
+    // El rol cliente no puede leer precision/ubicacion_exacta; la revocacion de
+    // perfil debe funcionar por el trigger DEFINER sin ampliar esos permisos.
+    await writeAsClient('authenticated', `UPDATE profiles SET seller_type='casual',es_vendedor=false WHERE id=$1`, [a]);
+    for (const product of [id(2060),id(2061),id(2062)]) {
+      const after = await publicState(product);
+      assert.equal(after.sin_punto, true);
+      assert.equal(after.ficha.precision, 'aproximada');
+      assert.equal(after.ficha.revision, initial.ficha.revision + 1);
+      assert.equal(mapCoverageResultSchema.parse(after.mapa).cells.some(cell => cell.punto), false);
+    }
   });
 
   await test('v5 rollback removes its function and migration record while preserving the other versions', async () => {

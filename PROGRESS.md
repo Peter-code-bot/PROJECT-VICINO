@@ -1,8 +1,15 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 08-dic-2026 — GEO-PRECISION-01 · Activación reservada a locales revisados
+
+- La revisión automática detuvo el primer push a `master` antes del despliegue. Esta versión reserva la activación al Dashboard para anuncios existentes de negocios visibles con recogida en el local. Revisar el punto comercial de Apple Maps y la autorización del vendedor antes de activarlo.
+- Guardar precio, fotos u otros datos conserva un punto aprobado. Cambiar el punto desde el editor, eliminar la recogida local, cambiar de titular o perder la elegibilidad del perfil devuelve el anuncio a aproximado.
+- Pasaron 36 pruebas de ubicación y rutas, 29 de publicar y editar, 15 de SQL aislado y 82 del mapa con MapKit simulado. Se comprobó en `vicino-staging` la creación de los triggers y sus permisos en una transacción revertida. El Dashboard de producción confirmó el rol administrativo previsto.
+- El despliegue de la aplicación y la aplicación de `20261208200000` en producción están pendientes de aprobación. Después queda probar un punto autorizado en Apple Maps con la aplicación desplegada.
+
 ## 08-dic-2026 — GEO-PRECISION-01 · Preparación del despliegue de la aplicación
 
-- Las publicaciones nuevas comienzan con ubicación aproximada. Mostrar el punto exacto requiere que el vendedor active el interruptor. Al editar se mantiene la precisión guardada y pasar a exacta exige confirmación adicional.
+- En la primera candidata, las publicaciones nuevas comenzaban con ubicación aproximada y los vendedores podían activar el interruptor. La revisión posterior cerró esa vía de activación.
 - Con el Dashboard integrado se comprobó el valor predeterminado y los tipos relevantes, la privacidad de la columna exacta, los permisos de las lecturas del editor y del servidor, el registro de v5 y la elegibilidad del anuncio piloto. La comprobación de las versiones legales se hizo también en el Dashboard porque el control de Actions recibió HTTP 401.
 - Pasaron 36 pruebas de ubicación y rutas, 29 de publicar y editar, y la protección de tipos generados. Todas terminaron con código 0.
 

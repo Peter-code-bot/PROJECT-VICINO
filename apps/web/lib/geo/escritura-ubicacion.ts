@@ -7,11 +7,8 @@
  *     reenviaba el punto cargado al abrir y el servidor no podia distinguir "no
  *     lo toque" de "lo puse igual".
  *   - ubicacion_precision: "exacta" o "aproximada".
- *   - confirmar_ubicacion_exacta: "1" cuando el vendedor confirmo que se vera su
- *     punto exacto (al publicar es el propio boton de publicar; al editar, la
- *     confirmacion explicita que pide el formulario si el punto cambia).
- *
- * Falla cerrado: lo que no llegue o llegue mal nunca publica un punto exacto.
+ * El formulario puede conservar una ubicación exacta ya aprobada o volver a
+ * aproximada. La activación de exacta se reserva a la revisión de locales.
  * Un formulario abierto antes del despliegue no manda ubicacion_accion: si
  * movio el pin, la publicacion queda aproximada. El modo, el punto y la
  * etiqueta van en la MISMA escritura; la base deriva el punto publico y la
@@ -28,7 +25,6 @@ export interface EntradaUbicacion {
   accion: AccionUbicacion | null;
   /** null = no vino (o vino vacio). */
   precision: PrecisionUbicacion | null;
-  confirmada: boolean;
   punto: { lat: number; lng: number } | null;
   /** remove_location="true" del formulario anterior. */
   quitarHeredado: boolean;
@@ -39,8 +35,7 @@ export interface EntradaUbicacion {
 export type Resultado<T> = { ok: true; valor: T } | { ok: false; error: string };
 
 const MENSAJE_COORDENADAS = "Las coordenadas de la ubicación son inválidas";
-export const MENSAJE_CONFIRMAR_EXACTA =
-  "Confirma que quieres mostrar el punto exacto de tu publicación antes de guardar.";
+export const MENSAJE_LOCAL_REVISADO = "La ubicación exacta se activa después de revisar el local.";
 
 function texto(formData: FormData, nombre: string): string | null {
   const valor = formData.get(nombre);
@@ -92,7 +87,6 @@ export function leerEntradaUbicacion(formData: FormData): Resultado<EntradaUbica
     valor: {
       accion,
       precision,
-      confirmada: texto(formData, "confirmar_ubicacion_exacta") === "1",
       punto,
       quitarHeredado: quitar === "true",
       etiqueta: etiqueta !== null && etiqueta.length > 0 ? etiqueta : null,
@@ -109,14 +103,12 @@ export interface UbicacionAlCrear {
 }
 
 /**
- * Al publicar. El punto es obligatorio (lo era antes). Exacta solo si el
- * formulario la pidio Y la confirmo; sin campo, aproximada.
+ * Al publicar. El mapa requiere un punto y lo publica como zona aproximada.
  */
 export function ubicacionAlCrear(entrada: EntradaUbicacion): Resultado<UbicacionAlCrear> {
   if (!entrada.punto) return { ok: false, error: "Selecciona una ubicación en el mapa para tu publicación" };
-  const precision = entrada.precision ?? "aproximada";
-  if (precision === "exacta" && !entrada.confirmada) return { ok: false, error: MENSAJE_CONFIRMAR_EXACTA };
-  return { ok: true, valor: { ubicacion_geo: ewkt(entrada.punto), ubicacion_precision: precision } };
+  if (entrada.precision === "exacta") return { ok: false, error: MENSAJE_LOCAL_REVISADO };
+  return { ok: true, valor: { ubicacion_geo: ewkt(entrada.punto), ubicacion_precision: "aproximada" } };
 }
 
 /** Lo que el dueno tiene guardado (ubicacion_de_mi_publicacion o get_product_location). */
@@ -143,9 +135,9 @@ export function mismoPunto(a: { lat: number; lng: number } | null, b: UbicacionG
  */
 export function cambiosAlEditar(entrada: EntradaUbicacion, guardada: UbicacionGuardada | null): Resultado<Record<string, unknown>> {
   const quitar = { ubicacion_geo: null, ubicacion: null, delivery_radius_km: null, ubicacion_precision: "aproximada" };
-  const conPunto = (punto: { lat: number; lng: number }, precision: PrecisionUbicacion) => ({
+  const conPunto = (punto: { lat: number; lng: number }) => ({
     ubicacion_geo: ewkt(punto),
-    ubicacion_precision: precision,
+    ubicacion_precision: "aproximada",
     ...(entrada.etiqueta !== null ? { ubicacion: entrada.etiqueta } : {}),
     ...(entrada.radioKm !== null ? { delivery_radius_km: entrada.radioKm } : {}),
   });
@@ -155,14 +147,12 @@ export function cambiosAlEditar(entrada: EntradaUbicacion, guardada: UbicacionGu
 
   if (entrada.accion === "fijar") {
     if (!entrada.punto) return { ok: false, error: "Selecciona una ubicación en el mapa para tu publicación" };
-    const precision = entrada.precision ?? "aproximada";
-    if (precision === "exacta" && !entrada.confirmada) return { ok: false, error: MENSAJE_CONFIRMAR_EXACTA };
-    return { ok: true, valor: conPunto(entrada.punto, precision) };
+    if (entrada.precision === "exacta") return { ok: false, error: MENSAJE_LOCAL_REVISADO };
+    return { ok: true, valor: conPunto(entrada.punto) };
   }
 
   // Formulario anterior: sin punto no toca nada; con el mismo punto, tampoco;
-  // si lo movio, se guarda el punto nuevo como aproximado (nunca exacto sin
-  // la confirmacion que ese formulario no sabe pedir).
+  // si lo movio, se guarda el punto nuevo como aproximado.
   if (!entrada.punto || mismoPunto(entrada.punto, guardada)) return { ok: true, valor: {} };
-  return { ok: true, valor: conPunto(entrada.punto, "aproximada") };
+  return { ok: true, valor: conPunto(entrada.punto) };
 }

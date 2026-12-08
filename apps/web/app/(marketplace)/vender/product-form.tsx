@@ -2,14 +2,13 @@
 
 import { CACHE_INMUTABLE } from "@/lib/storage/cache";
 import { startTransition, useState, useRef, useId, useSyncExternalStore, useEffect } from "react";
-import { flushSync } from "react-dom";
 import {
   PRECISION_POR_DEFECTO_AL_CREAR,
   textoTamanoAproximado,
   type DecimalesRejilla,
   type PrecisionUbicacion,
 } from "@/lib/geo/ubicacion-publica";
-import { MENSAJE_CONFIRMAR_EXACTA, mismoPunto, type AccionUbicacion } from "@/lib/geo/escritura-ubicacion";
+import { mismoPunto, type AccionUbicacion } from "@/lib/geo/escritura-ubicacion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { CATEGORIES, DELIVERY_OPTIONS } from "@vicino/shared";
@@ -296,8 +295,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     address: initialValues?.ubicacion ?? "",
     radius: initialValues?.delivery_radius_km ?? 5,
   });
-  // Al crear se ofrece una zona aproximada hasta que el vendedor elija mostrar
-  // el punto exacto. Al editar se conserva la precisión que ya tenía el anuncio.
+  // Los anuncios nuevos empiezan en aproximada. Al editar, se conserva el
+  // punto exacto autorizado mientras el vendedor mantenga esa ubicación.
   const precisionGuardada: PrecisionUbicacion = initialValues?.ubicacion_precision ?? "aproximada";
   const [precision, setPrecision] = useState<PrecisionUbicacion>(
     mode === "edit" ? precisionGuardada : PRECISION_POR_DEFECTO_AL_CREAR,
@@ -305,13 +304,6 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   // Solo una accion del vendedor sobre el mapa o el modo la enciende: abrir la
   // edicion y guardar el precio o las fotos deja la ubicacion como estaba.
   const [ubicacionTocada, setUbicacionTocada] = useState(false);
-  // Punto para el que el vendedor confirmo, al editar, que se vera exacto.
-  const [confirmacionExacta, setConfirmacionExacta] = useState<{ pendiente: boolean; punto: { lat: number; lng: number } | null }>({ pendiente: false, punto: null });
-  const avisoExactaRef = useRef<HTMLDivElement>(null);
-  // El boton de guardar esta arriba y la ubicacion abajo: llevar el aviso a la vista.
-  useEffect(() => {
-    if (confirmacionExacta.pendiente) avisoExactaRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [confirmacionExacta.pendiente]);
   const [precioNegociable, setPrecioNegociable] = useState(initialValues?.precio_negociable ?? false);
   const [modoPrecio, setModoPrecio] = useState(initialValues?.modo_precio ?? "precio");
   const [allowAppointments, setAllowAppointments] = useState(initialValues?.allow_appointments ?? false);
@@ -604,55 +596,20 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const puntoGuardado = initialValues?.ubicacion_lat != null && initialValues?.ubicacion_lng != null
     ? { lat: initialValues.ubicacion_lat, lng: initialValues.ubicacion_lng }
     : null;
-  // Tocar y volver a dejarlo como estaba (dos veces el interruptor, "Usar
-  // aproximada" sobre una aproximada) no es un cambio: no se reescribe nada.
-  const huboCambioDeUbicacion = !mismoPunto(puntoActual, puntoGuardado) || precision !== precisionGuardada
-    || locationData.address !== (initialValues?.ubicacion ?? "");
+  const esPuntoGuardado = mismoPunto(puntoActual, puntoGuardado);
+  const puedeConservarExacta = mode === "edit" && precisionGuardada === "exacta" && esPuntoGuardado;
+  const huboCambioDeUbicacion = !esPuntoGuardado || precision !== precisionGuardada
+    || (precision === "aproximada" && locationData.address !== (initialValues?.ubicacion ?? ""));
   const accionUbicacion: AccionUbicacion =
     mode !== "edit" ? "fijar" : locationCleared ? "quitar" : ubicacionTocada && huboCambioDeUbicacion ? "fijar" : "conservar";
-  // Al editar se vuelve a confirmar si se pide exacta para un punto que no
-  // estaba confirmado como exacto: un punto nuevo, o el mismo que era aproximado.
-  const pideReconfirmar = mode === "edit" && accionUbicacion === "fijar" && precision === "exacta" && hayPunto
-    && (precisionGuardada !== "exacta" || !mismoPunto(puntoActual, puntoGuardado));
-  const confirmadaParaEstePunto = mismoPunto(puntoActual, confirmacionExacta.punto);
-  // Al publicar, el propio boton de publicar es la confirmacion (el encargo).
-  const exactaConfirmada = precision === "exacta" && hayPunto && (mode !== "edit" || !pideReconfirmar || confirmadaParaEstePunto);
-
   function cambiarPrecision() {
     setPrecision((actual) => (actual === "exacta" ? "aproximada" : "exacta"));
-    // Sin punto no hay ubicacion que reescribir (y al editar seria un error).
     if (hayPunto) setUbicacionTocada(true);
-    setConfirmacionExacta({ pendiente: false, punto: null });
-  }
-
-  function confirmarExacta() {
-    const form = formRef.current;
-    if (!form) return;
-    flushSync(() => {
-      setConfirmacionExacta({ pendiente: false, punto: puntoActual });
-      setError("");
-    });
-    // Como el boton de arriba: si un campo obligatorio quedo invalido, el envio
-    // no ocurre y "Guardando..." no debe quedarse puesto.
-    if (!form.reportValidity()) return;
-    setLoading(true);
-    form.requestSubmit();
-  }
-
-  function usarAproximada() {
-    setConfirmacionExacta({ pendiente: false, punto: null });
-    setPrecision("aproximada");
-    if (hayPunto) setUbicacionTocada(true);
-    setError("");
   }
 
   function validarAntesDeEnviar(): string | null {
     if (mode === "create" && locationData.lat === 0 && locationData.lng === 0) {
       return "Selecciona una ubicación en el mapa para tu publicación";
-    }
-    if (pideReconfirmar && !confirmadaParaEstePunto) {
-      setConfirmacionExacta({ pendiente: true, punto: null });
-      return MENSAJE_CONFIRMAR_EXACTA;
     }
     // MP#08 #5c-2: validacion cliente del array de categorias. El zod del
     // servidor enforza la misma regla; este check ahorra un round-trip y
@@ -1346,7 +1303,6 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <input type="hidden" name="remove_location" value={String(locationCleared)} />
         <input type="hidden" name="ubicacion_accion" value={accionUbicacion} />
         <input type="hidden" name="ubicacion_precision" value={precision} />
-        <input type="hidden" name="confirmar_ubicacion_exacta" value={exactaConfirmada ? "1" : "0"} />
         <input type="hidden" name="ubicacion" value={locationData.address} />
         <input type="hidden" name="ubicacion_lat" value={locationData.lat || ""} />
         <input type="hidden" name="ubicacion_lng" value={locationData.lng || ""} />
@@ -1362,14 +1318,14 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           initialAddress={initialValues?.ubicacion ?? undefined}
           precision={precision}
           decimalesAproximada={decimalesAproximada}
-          controlEntreBuscadorYMapa={
+          controlEntreBuscadorYMapa={puedeConservarExacta ? (
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p id={`${navigationId}-ubicacion-exacta`} className="text-sm font-medium text-foreground">Ubicación exacta</p>
                 <p id={`${navigationId}-ubicacion-exacta-ayuda`} className="text-xs text-muted-foreground mt-0.5">
                   {precision === "exacta"
-                    ? "Los compradores verán el punto exacto que elijas. Úsalo para un local abierto al público."
-                    : `Los compradores verán un área de ${textoTamanoAproximado(decimalesAproximada)}, no tu punto.`}
+                    ? "Los compradores ven el punto revisado de este local. Puedes volver a ubicación aproximada."
+                    : `Los compradores verán un área de ${textoTamanoAproximado(decimalesAproximada)}.`}
                 </p>
               </div>
               <InterruptorFormulario
@@ -1380,34 +1336,17 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 disabled={loading}
               />
             </div>
-          }
+          ) : undefined}
           onLocationChange={(lat, lng, address) => {
             setLocationCleared(lat === 0 && lng === 0 && address === "");
             setLocationData((p) => ({ ...p, lat, lng, address }));
+            if (!mismoPunto({ lat, lng }, puntoGuardado)) {
+              setPrecision("aproximada");
+            }
             setUbicacionTocada(true);
           }}
           onRadiusChange={(radius) => setLocationData((p) => ({ ...p, radius }))}
         />
-        {/* Al editar: pasar a exacta o mover un punto exacto se confirma aparte. */}
-        {confirmacionExacta.pendiente && pideReconfirmar && !confirmadaParaEstePunto && (
-          <div ref={avisoExactaRef} role="alertdialog" aria-labelledby={`${navigationId}-confirmar-exacta`} aria-describedby={`${navigationId}-confirmar-exacta-texto`}
-            className="space-y-3 rounded-xl border border-amber-300/60 bg-amber-50 p-4 text-sm dark:bg-amber-950/30">
-            <p id={`${navigationId}-confirmar-exacta`} className="font-semibold text-amber-900 dark:text-amber-200">¿Mostrar el punto exacto?</p>
-            <p id={`${navigationId}-confirmar-exacta-texto`} className="text-amber-800/90 dark:text-amber-200/80">
-              Los compradores verán este punto exacto en la ficha, el minimapa y el mapa. Si es tu casa, mejor usa la ubicación aproximada.
-            </p>
-            <div className="flex gap-2">
-              <button type="button" onClick={usarAproximada} disabled={loading}
-                className="flex-1 rounded-lg border border-amber-300 bg-white px-4 py-2.5 text-sm font-medium text-amber-900 transition-colors hover:bg-amber-100 disabled:opacity-50 dark:border-amber-700 dark:bg-transparent dark:text-amber-100 dark:hover:bg-amber-900/40">
-                Usar aproximada
-              </button>
-              <button type="button" onClick={confirmarExacta} disabled={loading}
-                className="flex-1 rounded-lg bg-[color:var(--brand)] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[color:var(--brand-dark)] disabled:opacity-50">
-                Sí, mostrar el punto
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2 pb-4">

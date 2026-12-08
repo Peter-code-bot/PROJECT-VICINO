@@ -175,11 +175,9 @@ async function test() {
   // exacto y la revision; aqui se comprueba QUE escribe cada accion.
   const UBICACION = ["ubicacion_geo", "ubicacion", "delivery_radius_km", "ubicacion_precision"];
   const tocaUbicacion = (patch) => UBICACION.filter((columna) => columna in patch);
-  await run("crear en exacta confirmada guarda el modo en el mismo insert que el punto", async () => {
-    await invoke("createProduct", form({ ...base, ubicacion_precision: "exacta", confirmar_ubicacion_exacta: "1" }));
-    assert.equal(state.writes.length, 1);
-    assert.equal(state.writes[0].ubicacion_geo, "SRID=4326;POINT(-98 19)");
-    assert.equal(state.writes[0].ubicacion_precision, "exacta");
+  await run("crear en exacta, incluso con confirmación anterior, no escribe", async () => {
+    assert.ok((await invoke("createProduct", form({ ...base, ubicacion_precision: "exacta", confirmar_ubicacion_exacta: "1" }))).error);
+    assert.equal(state.writes.length, 0);
   });
   await run("crear sin el campo de precision (formulario anterior) queda aproximada", async () => {
     await invoke("createProduct", form(base));
@@ -195,15 +193,17 @@ async function test() {
     assert.equal(state.writes.length, 1);
     assert.deepEqual(tocaUbicacion(state.writes[0]), []);
   });
-  await run("editar con 'fijar' en exacta exige confirmar y, confirmada, escribe punto y modo juntos", async () => {
+  await run("editar con 'fijar' en exacta no escribe y permite guardar como aproximada", async () => {
     const campos = { ubicacion_accion: "fijar", ubicacion_precision: "exacta", ubicacion_lat: 19.1, ubicacion_lng: -98.1, ubicacion: "Centro, Puebla", delivery_radius_km: 5 };
     assert.ok((await invoke("updateProductFull", PRODUCT_ID, form(campos))).error);
     assert.equal(state.writes.length, 0);
-    await invoke("updateProductFull", PRODUCT_ID, form({ ...campos, confirmar_ubicacion_exacta: "1" }));
+    assert.ok((await invoke("updateProductFull", PRODUCT_ID, form({ ...campos, confirmar_ubicacion_exacta: "1" }))).error);
+    assert.equal(state.writes.length, 0);
+    await invoke("updateProductFull", PRODUCT_ID, form({ ...campos, ubicacion_precision: "aproximada" }));
     assert.equal(state.writes.length, 1);
     assert.deepEqual(tocaUbicacion(state.writes[0]).sort(), [...UBICACION].sort());
     assert.equal(state.writes[0].ubicacion_geo, "SRID=4326;POINT(-98.1 19.1)");
-    assert.equal(state.writes[0].ubicacion_precision, "exacta");
+    assert.equal(state.writes[0].ubicacion_precision, "aproximada");
   });
   await run("editar con 'fijar' en aproximada no pide confirmacion", async () => {
     await invoke("updateProductFull", PRODUCT_ID, form({ ubicacion_accion: "fijar", ubicacion_precision: "aproximada", ubicacion_lat: 19.1, ubicacion_lng: -98.1 }));

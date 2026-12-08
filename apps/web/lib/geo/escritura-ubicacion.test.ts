@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  MENSAJE_CONFIRMAR_EXACTA,
+  MENSAJE_LOCAL_REVISADO,
   cambiosAlEditar,
   leerEntradaUbicacion,
   mismoPunto,
@@ -26,16 +26,15 @@ function entrada(campos: Record<string, string>): EntradaUbicacion {
 
 const conPunto = (p = PUNTO) => ({ ubicacion_lat: String(p.lat), ubicacion_lng: String(p.lng) });
 
-test("lee accion, precision, confirmacion, punto, etiqueta y radio", () => {
+test("lee acción, precisión, punto, etiqueta y radio", () => {
   const e = entrada({ ...conPunto(), ubicacion_accion: "fijar", ubicacion_precision: "exacta", confirmar_ubicacion_exacta: "1", ubicacion: "Centro, Puebla", delivery_radius_km: "5" });
-  assert.deepEqual(e, { accion: "fijar", precision: "exacta", confirmada: true, punto: PUNTO, quitarHeredado: false, etiqueta: "Centro, Puebla", radioKm: 5 });
+  assert.deepEqual(e, { accion: "fijar", precision: "exacta", punto: PUNTO, quitarHeredado: false, etiqueta: "Centro, Puebla", radioKm: 5 });
 });
 
 test("un formulario anterior no trae accion ni precision: quedan en null", () => {
   const e = entrada({ ...conPunto(), remove_location: "false" });
   assert.equal(e.accion, null);
   assert.equal(e.precision, null);
-  assert.equal(e.confirmada, false);
 });
 
 test("rechaza accion, precision, remove_location y coordenadas invalidas", () => {
@@ -55,10 +54,10 @@ test("(0, 0) es 'sin seleccion' del formulario, no un punto", () => {
   assert.equal(entrada({ ubicacion_lat: "0", ubicacion_lng: "0" }).punto, null);
 });
 
-test("al publicar: exacta solo con confirmacion; sin campo, aproximada; sin punto, error", () => {
+test("al publicar: rechaza exacta aunque llegue la confirmación anterior; por defecto aproximada", () => {
   const exacta = ubicacionAlCrear(entrada({ ...conPunto(), ubicacion_precision: "exacta", confirmar_ubicacion_exacta: "1" }));
-  assert.deepEqual(exacta, { ok: true, valor: { ubicacion_geo: `SRID=4326;POINT(${PUNTO.lng} ${PUNTO.lat})`, ubicacion_precision: "exacta" } });
-  assert.deepEqual(ubicacionAlCrear(entrada({ ...conPunto(), ubicacion_precision: "exacta" })), { ok: false, error: MENSAJE_CONFIRMAR_EXACTA });
+  assert.deepEqual(exacta, { ok: false, error: MENSAJE_LOCAL_REVISADO });
+  assert.deepEqual(ubicacionAlCrear(entrada({ ...conPunto(), ubicacion_precision: "exacta" })), { ok: false, error: MENSAJE_LOCAL_REVISADO });
   const viejo = ubicacionAlCrear(entrada(conPunto()));
   assert.ok(viejo.ok && viejo.valor.ubicacion_precision === "aproximada");
   assert.equal(ubicacionAlCrear(entrada({ ubicacion_precision: "aproximada" })).ok, false);
@@ -69,11 +68,13 @@ test("al editar, 'conservar' no escribe nada de la ubicacion aunque lleguen punt
   assert.deepEqual(r, { ok: true, valor: {} });
 });
 
-test("'fijar' escribe punto, modo, etiqueta y radio juntos; exacta exige confirmacion", () => {
+test("al fijar un punto se exige aproximada y se guardan juntos el punto, el modo, la etiqueta y el radio", () => {
   const sinConfirmar = cambiosAlEditar(entrada({ ...conPunto(OTRO), ubicacion_accion: "fijar", ubicacion_precision: "exacta" }), null);
-  assert.deepEqual(sinConfirmar, { ok: false, error: MENSAJE_CONFIRMAR_EXACTA });
+  assert.deepEqual(sinConfirmar, { ok: false, error: MENSAJE_LOCAL_REVISADO });
   const confirmada = cambiosAlEditar(entrada({ ...conPunto(OTRO), ubicacion_accion: "fijar", ubicacion_precision: "exacta", confirmar_ubicacion_exacta: "1", ubicacion: "Centro, Puebla", delivery_radius_km: "3" }), null);
-  assert.deepEqual(confirmada, { ok: true, valor: { ubicacion_geo: `SRID=4326;POINT(${OTRO.lng} ${OTRO.lat})`, ubicacion_precision: "exacta", ubicacion: "Centro, Puebla", delivery_radius_km: 3 } });
+  assert.deepEqual(confirmada, { ok: false, error: MENSAJE_LOCAL_REVISADO });
+  const nuevaZona = cambiosAlEditar(entrada({ ...conPunto(OTRO), ubicacion_accion: "fijar", ubicacion_precision: "aproximada", ubicacion: "Centro, Puebla", delivery_radius_km: "3" }), null);
+  assert.deepEqual(nuevaZona, { ok: true, valor: { ubicacion_geo: `SRID=4326;POINT(${OTRO.lng} ${OTRO.lat})`, ubicacion_precision: "aproximada", ubicacion: "Centro, Puebla", delivery_radius_km: 3 } });
   const aproximada = cambiosAlEditar(entrada({ ...conPunto(), ubicacion_accion: "fijar", ubicacion_precision: "aproximada" }), null);
   assert.ok(aproximada.ok && aproximada.valor.ubicacion_precision === "aproximada" && !("ubicacion" in aproximada.valor));
   assert.equal(cambiosAlEditar(entrada({ ubicacion_accion: "fijar", ubicacion_precision: "aproximada" }), null).ok, false);
