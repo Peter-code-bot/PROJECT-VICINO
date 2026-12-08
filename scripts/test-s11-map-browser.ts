@@ -44,7 +44,7 @@ async function main() {
       get glyphText(){return this.opts.glyphText;}set glyphText(v){this.opts.glyphText=v;if(this.button)this.button.textContent=v;}}
     class Map{static ColorSchemes={Dark:'dark',Light:'light'};constructor(node,opts){this.node=node;this.region=opts.region;this.events={};this.markers=[];this.recenters=0;f.maps.push(this);node.dataset.testid='sdk-map';node.style.background='repeating-linear-gradient(33deg,transparent 0 80px,#d0ddce 82px 86px,transparent 88px 160px),#ecede3';}
       addEventListener(t,cb){this.events[t]=cb;}setRegionAnimated(r){this.region=r;this.recenters++;this.events['region-change-end']?.({});}
-      addAnnotation(m){this.markers.push(m);const b=document.createElement('button');b.textContent=m.opts?.glyphText??'Punto';b.setAttribute('aria-label',m.opts?.title??'Punto');b.dataset.marker='true';Object.assign(b.style,{position:'absolute',left:'52%',top:'48%',borderRadius:'50%',background:m.opts?.color??'#1F5A4E',color:'white',width:'44px',height:'44px'});b.onclick=()=>{m.selected=true;};m.button=b;this.node.append(b);}
+      addAnnotation(m){this.markers.push(m);const b=document.createElement('button');b.textContent=m.opts?.glyphText??'Punto';b.setAttribute('aria-label',m.opts?.accessibilityLabel??m.opts?.title??'Punto');b.dataset.marker='true';Object.assign(b.style,{position:'absolute',left:f.exactFixture?(m.coordinate.longitude<-98.22?'25%':'70%'):'52%',top:'48%',borderRadius:'50%',background:m.opts?.color??'#1F5A4E',color:'white',width:'44px',height:'44px'});b.onclick=()=>{m.selected=true;};m.button=b;this.node.append(b);}
       removeAnnotation(m){m.button?.remove();this.markers=this.markers.filter(x=>x!==m);}convertPointOnPageToCoordinate(){return f.point;}addOverlay(o){f.overlays.push(o);}removeOverlay(){}destroy(){this.destroyed=true;this.node.replaceChildren();}}
     f.sdk={Map,Coordinate,CoordinateSpan:Span,CoordinateRegion:Region,MarkerAnnotation:Marker,CircleOverlay:class{constructor(c,r){this.radius=r;}},Style:class{},FeatureVisibility:{Adaptive:'a',Hidden:'h'}};
     f.map=()=>f.maps.filter(m=>!m.destroyed).at(-1);
@@ -57,7 +57,20 @@ async function main() {
       next_cursor:r.action==='listings'&&!empty&&!second?{key:'a'.repeat(32),id:uid(30),created_at:'2026-09-30T12:00:00Z'}:null,
       cells:r.action==='cells'&&!empty?[{x:-9823,y:1904,count:total,seller_count:3}]:[],next_cell_cursor:null,complete:r.action==='cells'||empty};};
     const originalResult=f.result;
-    f.result=r=>{const result=originalResult(r);if(f.refiningZones&&r.action!=='listings'){
+    f.result=r=>{const result=originalResult(r);
+    if(f.exactFixture){
+      const exact={x:-98234,y:19043,count:1,seller_count:1,punto:{lat:19.0432,lng:-98.2341}};
+      const approximate={x:-98210,y:19040,count:1,seller_count:1};
+      const cellId=cell=>'cell:1:'+cell.x+':'+cell.y;
+      const selected=[exact,approximate].find(cell=>cellId(cell)===r.query.cell_id);
+      const listing=selected&&r.action==='listings'?{...result.listings[0],
+        titulo:selected===exact?'Anuncio del local':'Anuncio de la zona',
+        slug:selected===exact?'anuncio-del-local':'anuncio-de-la-zona'}:null;
+      return {...result,projection_version:2,total:2,seller_total:2,features:[],
+        cells:r.action==='cells'?[exact,approximate]:[],listings:listing?[listing]:[],
+        list_total:listing?1:0,list_seller_total:listing?1:0,next_cursor:null};
+    }
+    if(f.refiningZones&&r.action!=='listings'){
       const cells=Array.from({length:320},(_,i)=>({x:-9832+i%20,y:1894+Math.floor(i/20),count:1,seller_count:1}));
       result.total=320;result.seller_total=320;
       if(r.action==='cells'){result.cells=r.cell_cursor?cells.slice(300):cells.slice(0,300);result.next_cell_cursor=r.cell_cursor?null:{x:cells[299].x,y:cells[299].y};result.complete=!!r.cell_cursor;}
@@ -177,6 +190,29 @@ async function main() {
       await mount('/mapa', { available: false }); await expect(page.getByRole('link', { name: 'Ver publicaciones de esta zona', exact: true })).toBeVisible(); await expect(page.locator('article')).toHaveCount(0); pass('SDK failure preserves accessible catalog link');
       await mount('/picker', { circle: false }); await expect(page.locator('[data-testid="sdk-map"]')).toBeVisible(); await expect(page.getByRole('slider')).toHaveCount(0); assert.equal(await page.evaluate(() => (window as any).f.overlays.length), 0); await page.evaluate(() => { const f = (window as any).f; f.point = { latitude: 19.06, longitude: -98.22 }; f.map().events['single-tap']({ pointOnPage: { x: 1, y: 1 } }); }); await expect.poll(() => page.evaluate(() => (window as any).f.locationWrites.at(-1)?.lat)).toBe(19.06); assert.deepEqual(await page.evaluate(() => (window as any).f.radiusWrites), []); assert.equal(await page.evaluate(() => (window as any).f.map().recenters), 0); pass('publication preview hides circle/control, preserves pin and saved radius contract');
       await mount('/picker'); await expect.poll(() => page.evaluate(() => (window as any).f.overlays.at(-1)?.radius)).toBe(5000); pass('other pickers retain their default radius preview');
+
+      await mount('/mapa', { exactFixture: true, viewer: 'test-buyer' });
+      const exactPin = page.getByRole('button', { name: /^Punto · .*ubicación exacta/ });
+      const approximatePin = page.getByRole('button', { name: /^Zona · .*ubicación aproximada/ });
+      await expect(exactPin).toBeVisible();
+      await expect(approximatePin).toBeVisible();
+      assert.deepEqual(await page.evaluate(() => (window as any).f.map().markers.map((marker: any) =>
+        [marker.coordinate.latitude, marker.coordinate.longitude]).sort()), [[19.04, -98.21], [19.0432, -98.2341]]);
+      await exactPin.click();
+      const exactDrawer = page.getByRole('dialog', { name: 'Publicación en este punto' });
+      await expect(exactDrawer.getByRole('link', { name: /Anuncio del local/ })).toHaveAttribute('href', '/comida/anuncio-del-local');
+      await expect(exactDrawer.locator('article')).toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await expect(exactDrawer).toHaveCount(0);
+
+      await approximatePin.click();
+      const approximateDrawer = page.getByRole('dialog', { name: 'Publicación en esta zona' });
+      await expect(approximateDrawer.getByRole('link', { name: /Anuncio de la zona/ })).toHaveAttribute('href', '/comida/anuncio-de-la-zona');
+      await expect(approximateDrawer.locator('article')).toHaveCount(1);
+      assert.deepEqual(await page.evaluate(() => (window as any).f.requests.filter((item: any) =>
+        item.r.action === 'listings').map((item: any) => item.r.query.cell_id)), ['cell:1:-98234:19043','cell:1:-98210:19040']);
+      pass('exact and approximate pins open only their matching listing');
+
       await mount('/mapa',{refiningZones:true});
       await expect.poll(()=>page.evaluate(()=>(window as any).f.requests.filter((r:any)=>r.r.action==='cells').length)).toBe(2);
       await expect.poll(()=>page.evaluate(()=>(window as any).f.map().markers.length)).toBe(80);
