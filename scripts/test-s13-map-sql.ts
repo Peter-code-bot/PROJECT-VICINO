@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
+import { cambiosAlEditar, leerEntradaUbicacion } from '../apps/web/lib/geo/escritura-ubicacion';
 import { mapCoverageRequestSchema, mapCoverageResultSchema, MAP_AREA } from '../packages/shared/src/validators/publications-map';
 const db=new PGlite();
 const a="00000000-0000-4000-8000-000000000001",b="00000000-0000-4000-8000-000000000002",c="00000000-0000-4000-8000-000000000003",viewer="00000000-0000-4000-8000-000000000004";
@@ -29,7 +30,7 @@ async function main(){
     CREATE DOMAIN geometry AS point;CREATE DOMAIN geography AS point;
     CREATE FUNCTION ST_X(geometry) RETURNS float8 IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT ($1::point)[0] $$;
     CREATE FUNCTION ST_Y(geometry) RETURNS float8 IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT ($1::point)[1] $$;
-    CREATE FUNCTION ST_MakePoint(float8,float8) RETURNS geometry IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT point($1,$2)::geometry $$;
+    CREATE FUNCTION ST_MakePoint(float8,float8) RETURNS geometry IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT point($1,$2)::public.geometry $$;
     CREATE FUNCTION ST_SetSRID(geometry,int) RETURNS geometry IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT $1 $$;
     CREATE FUNCTION ST_MakeEnvelope(float8,float8,float8,float8,int) RETURNS box IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT box(point($1,$2),point($3,$4)) $$;
     CREATE FUNCTION map_overlaps(geometry,box) RETURNS boolean IMMUTABLE STRICT LANGUAGE sql AS $$ SELECT $1::point <@ $2 $$;
@@ -43,7 +44,7 @@ async function main(){
     CREATE TABLE user_blocks(blocker_id uuid,blocked_id uuid);
     CREATE TABLE products_services(id uuid PRIMARY KEY,creador_id uuid REFERENCES profiles(id),titulo text,slug text,descripcion text,precio numeric,
       modo_precio text DEFAULT 'fijo',tipo text DEFAULT 'producto',categoria text DEFAULT 'comida',imagen_principal text,
-      created_at timestamptz DEFAULT now(),estatus text DEFAULT 'disponible',is_hidden boolean DEFAULT false,ubicacion_geo geography,ubicacion text DEFAULT 'PRIVATE ADDRESS');
+      created_at timestamptz DEFAULT now(),estatus text DEFAULT 'disponible',is_hidden boolean DEFAULT false,tipo_entrega text DEFAULT 'recoger_local',ubicacion_geo geography,ubicacion text DEFAULT 'PRIVATE ADDRESS');
     CREATE TABLE product_categories(product_id uuid,categoria_id uuid,is_primary boolean);
     GRANT SELECT(id,titulo,creador_id) ON products_services TO anon,authenticated;
     INSERT INTO profiles(id,nombre,es_vendedor,seller_type,nombre_negocio) VALUES
@@ -164,6 +165,202 @@ async function main(){
     await assert.rejects(()=>query(req('listings',{...base,cell_id:r.features.find((x:any)=>x.id!==f.id).id,cursor:first.next_cursor},{revision:r.revision}),viewer),(e:any)=>code(e)==='22023');
     await assert.rejects(()=>query(req('listings',{...base,cell_id:f.id,cursor:first.next_cursor},{revision:r.revision}),c),(e:any)=>code(e)==='22023');
   });
-  await db.close();console.log(`S13 SQL: ${passed}/${passed} PASS (isolated spatial shims; PostGIS real en staging con scripts/staging/probar-mapa-v3.mjs)`);
+
+  await db.exec(`
+    GRANT SELECT ON products_services TO service_role;
+    CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_setting('request.jwt.claim.role', true) $$;
+    CREATE FUNCTION ST_AsEWKB(geometry) RETURNS bytea LANGUAGE sql IMMUTABLE STRICT
+      AS $$ SELECT convert_to($1::point::text, 'UTF8') $$;
+    CREATE FUNCTION ST_GeogFromText(text) RETURNS geography LANGUAGE sql IMMUTABLE STRICT
+      AS $$ SELECT replace(substring($1 FROM 'POINT[(]([^)]*)[)]'), ' ', ',')::point::public.geography $$;
+    -- Omit only the coarse spatial prefilter. The public envelope still filters the points.
+    CREATE FUNCTION ST_Segmentize(box, float8) RETURNS geography LANGUAGE sql IMMUTABLE STRICT
+      AS $$ SELECT center($1)::geography $$;
+    CREATE FUNCTION map_prefilter(geography, geography) RETURNS boolean LANGUAGE sql IMMUTABLE STRICT
+      AS $$ SELECT true $$;
+    CREATE OPERATOR && (LEFTARG=geography, RIGHTARG=geography, FUNCTION=map_prefilter);
+  `);
+  // PGlite uses a domain over point in place of PostGIS, so it has no geometry typmod.
+  const exactMigration = await migration('20261108210000_ubicacion_exacta_por_publicacion.sql');
+  await db.exec(exactMigration.replace('ubicacion_exacta public.geometry(Point, 4326)', 'ubicacion_exacta public.geometry'));
+  await db.exec(await migration('20261207010000_mapa_v5_desde_el_servidor.sql'));
+  await db.exec(await migration('20261208200000_mapa_exacta_solo_locales_revisados.sql'));
+
+  const writeAsClient = async (role: 'authenticated' | 'service_role', sql: string, args: unknown[] = []) => {
+    await db.exec(`BEGIN; SET LOCAL ROLE ${role};`);
+    try {
+      await db.query("SELECT set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claim.role',$2,true)", [a, role]);
+      await db.query(sql, args);
+      await db.exec('COMMIT');
+    } catch (error) { await db.exec('ROLLBACK'); throw error; }
+  };
+  await db.exec(`GRANT UPDATE(ubicacion_geo,ubicacion_precision,titulo,tipo_entrega,creador_id),
+    INSERT(id,creador_id,titulo,ubicacion_geo,ubicacion_precision) ON products_services TO authenticated,service_role;
+    GRANT SELECT(id) ON products_services TO service_role;
+    GRANT SELECT(id),UPDATE(seller_type,es_vendedor,is_hidden) ON profiles TO authenticated;`);
+
+  await test('pilot SQL rejects client exact inserts/updates and administrative approval of a casual seller', async () => {
+    for (const role of ['authenticated', 'service_role'] as const) {
+      await assert.rejects(() => writeAsClient(role,
+        `UPDATE products_services SET ubicacion_precision='exacta' WHERE id=$1`, [id(1)]), e => code(e) === '42501');
+      await assert.rejects(() => writeAsClient(role,
+        `INSERT INTO products_services(id,creador_id,titulo,ubicacion_geo,ubicacion_precision)
+         VALUES($1,$2,'No aprobado',point(-98.2,19.04),'exacta')`, [id(2050), a]), e => code(e) === '42501');
+    }
+    await assert.rejects(() => db.query(`UPDATE products_services SET ubicacion_precision='exacta' WHERE id=$1`, [id(3)]), e => code(e) === '42501');
+    await assert.rejects(() => db.query(`INSERT INTO products_services(id,creador_id,ubicacion_geo,ubicacion_precision)
+      VALUES($1,$2,point(-98.2,19.04),'exacta')`, [id(2051), a]), e => code(e) === '42501');
+    await db.exec('BEGIN');
+    try {
+      await db.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({ role: 'authenticated', sub: a })]);
+      await assert.rejects(() => db.query(`UPDATE products_services SET ubicacion_precision='exacta' WHERE id=$1`, [id(1)]), e => code(e) === '42501');
+    } finally { await db.exec('ROLLBACK'); }
+  });
+
+  await test('pilot SQL preserves reviewed exact points for clients, rejects movement and permits revocation', async () => {
+    await db.query(`UPDATE products_services SET ubicacion_precision='exacta' WHERE id=$1`, [id(1)]);
+    await writeAsClient('authenticated', `UPDATE products_services SET titulo=titulo,ubicacion_precision='exacta' WHERE id=$1`, [id(1)]);
+    await assert.rejects(() => writeAsClient('authenticated',
+      `UPDATE products_services SET ubicacion_geo=point(-98.21,19.05) WHERE id=$1`, [id(1)]), e => code(e) === '42501');
+    const { rows } = await db.query<{ precision: string }>(`SELECT ubicacion_precision AS precision FROM products_services WHERE id=$1`, [id(1)]);
+    assert.equal(rows[0]!.precision, 'exacta');
+    await writeAsClient('authenticated', `UPDATE products_services SET ubicacion_precision='aproximada' WHERE id=$1`, [id(1)]);
+    const { rows: revoked } = await db.query<{ precision: string; sin_punto: boolean }>(
+      `SELECT ubicacion_precision AS precision,ubicacion_exacta IS NULL AS sin_punto FROM products_services WHERE id=$1`, [id(1)]);
+    assert.deepEqual(revoked, [{ precision: 'aproximada', sin_punto: true }]);
+    // La reversion estructural se prueba dentro de una transaccion y se deshace.
+    await db.exec(`BEGIN; DROP TRIGGER revocar_exactas_al_perder_local ON profiles;
+      DROP FUNCTION public.revocar_exactas_de_perfil_no_elegible();
+      DROP TRIGGER zy_exacta_solo_local_revisado ON products_services;
+      DROP FUNCTION public.restringir_exacta_a_local_revisado();`);
+    const { rows: rollback } = await db.query<{ ausente: boolean }>(
+      `SELECT to_regprocedure('public.restringir_exacta_a_local_revisado()') IS NULL AS ausente`);
+    assert.equal(rollback[0]!.ausente, true);
+    await db.exec('ROLLBACK');
+    const { rows: restored } = await db.query<{ presente: boolean }>(
+      `SELECT to_regprocedure('public.restringir_exacta_a_local_revisado()') IS NOT NULL AS presente`);
+    assert.equal(restored[0]!.presente, true);
+  });
+
+  await test('v5 moves only the selected listing to the public storefront and keeps nearby private pins approximate', async () => {
+    const storefront = { lng: -98.23972, lat: 19.07424 };
+    const previous = { lng: -98.23985, lat: 19.07416 };
+    const neighbor = { lng: -98.24006, lat: 19.0744 };
+    const zone = { bounds: { west: -98.25, south: 19.06, east: -98.23, north: 19.09 } };
+    await db.query(`INSERT INTO products_services(id,creador_id,titulo,slug,precio,ubicacion_geo) VALUES
+      ($1,$2,'Local de prueba','local-prueba',1,point($3,$4)),
+      ($5,$6,'Vendedor de prueba','vendedor-prueba',1,point($7,$8))`,
+    [id(2040), a, previous.lng, previous.lat, id(2041), b, neighbor.lng, neighbor.lat]);
+
+    const readPublic = async (decimals: number, request = req('cells', zone, { rejilla: decimals })) => {
+      const { rows: [row] } = await db.query<{ mapa: unknown; ficha: { lat: number; lng: number; precision: string } }>(`
+        WITH actor AS MATERIALIZED (SELECT set_config('request.jwt.claim.role','service_role',true))
+        SELECT public.search_map_publications_v5($1::jsonb,$2) AS mapa,
+          public.ubicacion_publica_de_publicacion($3,$4) AS ficha FROM actor`,
+      [JSON.stringify(request), viewer, id(2040), decimals]);
+      return { mapa: mapCoverageResultSchema.parse(row!.mapa), ficha: row!.ficha };
+    };
+
+    const edit = (punto: { lat: number; lng: number }, precision: 'exacta' | 'aproximada', confirmada = false) => {
+      const form = new FormData();
+      form.set('ubicacion_accion', 'fijar');
+      form.set('ubicacion_precision', precision);
+      form.set('ubicacion_lat', String(punto.lat));
+      form.set('ubicacion_lng', String(punto.lng));
+      if (confirmada) form.set('confirmar_ubicacion_exacta', '1');
+      const entrada = leerEntradaUbicacion(form);
+      assert.ok(entrada.ok);
+      return cambiosAlEditar(entrada.valor, null);
+    };
+    const saveEdit = async (cambio: ReturnType<typeof edit>) => {
+      assert.ok(cambio.ok);
+      await db.query(`UPDATE products_services SET ubicacion_geo=ST_GeogFromText($1), ubicacion_precision=$2 WHERE id=$3`,
+        [cambio.valor.ubicacion_geo, cambio.valor.ubicacion_precision, id(2040)]);
+    };
+
+    const before = await readPublic(2);
+    assert.equal(edit(storefront, 'exacta').ok, false);
+    assert.equal(edit(storefront, 'exacta', true).ok, false);
+    // Simula solo la revision individual desde postgres, no una escritura de usuario.
+    await db.query(`UPDATE products_services SET ubicacion_geo=point($1,$2),ubicacion_precision='exacta' WHERE id=$3`,
+      [storefront.lng, storefront.lat, id(2040)]);
+    const after = await readPublic(2);
+    assert.equal(before.ficha.precision, 'aproximada');
+    assert.deepEqual([after.ficha.precision, after.ficha.lat, after.ficha.lng], ['exacta', storefront.lat, storefront.lng]);
+    const storefrontCell = after.mapa.cells.find((cell) => cell.x === -98240 && cell.y === 19074);
+    assert.deepEqual(storefrontCell?.punto, storefront);
+    assert.equal(storefrontCell?.count, 1);
+    assert.equal(after.mapa.total, before.mapa.total);
+    assert.deepEqual(after.mapa.cells.find((cell) => cell.x === -98240 && cell.y === 19070),
+      { x: -98240, y: 19070, count: 1, seller_count: 1 });
+    assert.ok(!JSON.stringify(after.mapa).includes(String(neighbor.lat)));
+    assert.ok(!JSON.stringify(after.mapa).includes(String(previous.lat)));
+    const selected = await readPublic(2, req('listings', { ...zone, cell_id: 'cell:1:-98240:19074' },
+      { rejilla: 2, revision: after.mapa.revision }));
+    assert.deepEqual(selected.mapa.listings.map((item) => item.slug), ['local-prueba']);
+
+    const finer = await readPublic(3);
+    const sharedCell = finer.mapa.cells.find((cell) => cell.x === -98240 && cell.y === 19074);
+    assert.equal(sharedCell?.count, 2);
+    assert.equal(sharedCell?.punto, undefined);
+    await saveEdit(edit(storefront, 'aproximada'));
+    const revoked = await readPublic(2);
+    assert.equal(revoked.mapa.cells.some((cell) => cell.punto), false);
+    assert.deepEqual([revoked.ficha.precision, revoked.ficha.lat, revoked.ficha.lng], ['aproximada', 19.07, -98.24]);
+    assert.notEqual(revoked.mapa.revision, after.mapa.revision);
+
+    await saveEdit(edit(previous, 'aproximada'));
+    const reverted = await readPublic(2);
+    assert.deepEqual(reverted.mapa.cells, before.mapa.cells);
+    assert.deepEqual([reverted.ficha.precision, reverted.ficha.lat, reverted.ficha.lng],
+      [before.ficha.precision, before.ficha.lat, before.ficha.lng]);
+  });
+
+  await test('losing delivery, creator or profile eligibility revokes exact points and their public representations', async () => {
+    await db.exec(`INSERT INTO products_services(id,creador_id,titulo,ubicacion_geo) VALUES
+      ('${id(2060)}','${a}','Modalidad',point(-98.23972,19.07424)),
+      ('${id(2061)}','${a}','Titular',point(-98.23972,19.07524)),
+      ('${id(2062)}','${a}','Perfil',point(-98.23972,19.07624));
+      BEGIN; SELECT id FROM profiles WHERE id='${a}' FOR SHARE;
+      UPDATE products_services SET ubicacion_precision='exacta' WHERE id IN ('${id(2060)}','${id(2061)}','${id(2062)}'); COMMIT;`);
+    const publicState = async (product: string) => {
+      const { rows } = await db.query<{ ficha: { precision: string; revision: number }; mapa: unknown; sin_punto: boolean }>(`
+        WITH actor AS MATERIALIZED (SELECT set_config('request.jwt.claim.role','service_role',true))
+        SELECT public.ubicacion_publica_de_publicacion($1,2) AS ficha,
+          public.search_map_publications_v5($2::jsonb,$3) AS mapa,
+          (SELECT ubicacion_exacta IS NULL FROM products_services WHERE id=$1) AS sin_punto FROM actor`,
+        [product, JSON.stringify(req('cells',base,{rejilla:2})),viewer]);
+      return rows[0]!;
+    };
+    const initial = await publicState(id(2060));
+    await writeAsClient('authenticated', `UPDATE products_services SET titulo='Nuevo titulo' WHERE id=$1`, [id(2060)]);
+    assert.deepEqual((await publicState(id(2060))).ficha, initial.ficha);
+    await writeAsClient('authenticated', `UPDATE products_services SET tipo_entrega='punto_encuentro' WHERE id=$1`, [id(2060)]);
+    await writeAsClient('authenticated', `UPDATE products_services SET creador_id=$1 WHERE id=$2`, [b,id(2061)]);
+    // El rol cliente no puede leer precision/ubicacion_exacta; la revocacion de
+    // perfil debe funcionar por el trigger DEFINER sin ampliar esos permisos.
+    await writeAsClient('authenticated', `UPDATE profiles SET seller_type='casual',es_vendedor=false WHERE id=$1`, [a]);
+    for (const product of [id(2060),id(2061),id(2062)]) {
+      const after = await publicState(product);
+      assert.equal(after.sin_punto, true);
+      assert.equal(after.ficha.precision, 'aproximada');
+      assert.equal(after.ficha.revision, initial.ficha.revision + 1);
+      assert.equal(mapCoverageResultSchema.parse(after.mapa).cells.some(cell => cell.punto), false);
+    }
+  });
+
+  await test('v5 rollback removes its function and migration record while preserving the other versions', async () => {
+    await db.exec(`CREATE SCHEMA supabase_migrations;
+      CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY, name text);
+      INSERT INTO supabase_migrations.schema_migrations VALUES
+        ('20261108210000', 'ubicacion_exacta_por_publicacion'),
+        ('20261207010000', 'mapa_v5_desde_el_servidor');`);
+    await db.exec(await readFile(new URL('../docs/rollback/20261207010000_mapa_v5_desde_el_servidor_rollback.sql', import.meta.url), 'utf8'));
+    const { rows } = await db.query(`SELECT to_regprocedure('public.search_map_publications_v5(jsonb,uuid)') IS NULL AS v5_ausente,
+      to_regprocedure('public.search_map_publications_v4(jsonb)') IS NOT NULL AS v4_presente,
+      (SELECT array_agg(version ORDER BY version) FROM supabase_migrations.schema_migrations) AS historial`);
+    assert.deepEqual(rows, [{ v5_ausente: true, v4_presente: true, historial: ['20261108210000'] }]);
+  });
+  await db.close();console.log(`S13 SQL: ${passed}/${passed} PASS (PGlite con sustitutos de PostGIS)`);
 }
 main().catch(async e=>{console.error(e);await db.close();process.exitCode=1;});
