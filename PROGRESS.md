@@ -1,5 +1,11 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 08-dic-2026 — GEO-PRECISION-01 · Comprobación con sesión en producción
+
+- Desde la sesión habilitada se cargó el mapa real de Apple y se abrió la ficha del anuncio piloto desde la lista de zonas del mapa. El punto todavía se anuncia como aproximado. La ficha ya muestra la dirección comercial que identifica el punto de recogida del piloto.
+- El primer acceso mostró «La ubicación cambió. Vuelve a cargar el mapa». El minimapa cargó tras «Reintentar mapa» y también al volver a abrir la ficha. El aviso se asocia al código `location_changed` de la versión vigente. La causa de esa respuesta puntual y la repetición con la versión candidata quedan por verificar.
+- La misma sesión permitió abrir el editor de una publicación propia. La versión en producción muestra el selector de ubicación actual y todavía carece del interruptor de precisión. Se salió del editor sin guardar. Esta prueba no desplegó la versión candidata ni modificó publicaciones.
+
 ## 07-dic-2026 — GEO-PRECISION-01 · Publicaciones de locales establecidos
 
 - Segunda ronda de pruebas. [El mapa completo en navegador](scripts/test-s11-map-browser.ts) pasó 82/82 con código 0, con MapKit y transporte simulados. La regresión cubre tres tamaños de pantalla: el pin exacto y el aproximado se dibujan en sus puntos públicos y cada uno abre únicamente la ficha de su celda. La suite SQL local volvió a pasar 11/11 con código 0.
