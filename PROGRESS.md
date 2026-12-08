@@ -1,5 +1,13 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 08-dic-2026 — GEO-PRECISION-01 · v5 instalada en producción
+
+- En el Dashboard integrado de VICINO, rama `main`, las versiones vigentes del aviso de privacidad (`2.3`) y los términos (`1.1`) coincidieron con el código. Esto verifica los datos que consulta Actions. El control automático existente conserva su error de autenticación.
+- El primer ensayo abortó por una diferencia de formato en el cuerpo reconstruido. Se corrigió el formato y se verificó la huella antes de repetir. El ensayo transaccional pasó, revirtió la función y dejó intacto el historial.
+- Se instaló y registró `20261207010000` en una sola transacción. Una consulta posterior confirmó el cuerpo `4f974dba122f77b1e7bab06091342d68`, acceso exclusivo del servidor, v4 intacta, un único registro de migración y respuesta correcta a una consulta sintética. La aplicación pública sigue abriendo el anuncio piloto desde el mapa en modo aproximado. Su minimapa reprodujo el aviso previo y cargó al reintentar.
+- La reversión de v5 elimina también su entrada del historial. Se probó localmente que conserva v4 y los registros previos. La suite SQL terminó 12/12 con código 0.
+- El PR #101 remoto sigue abierto con conflicto. La integración local incluye la resolución y las pruebas. El secreto de Actions `SUPABASE_ACCESS_TOKEN` está registrado y el último control falló por HTTP 401. Quedan pendientes el despliegue de la aplicación candidata y la validación del primer pin exacto.
+
 ## 08-dic-2026 — GEO-PRECISION-01 · Comprobación con sesión en producción
 
 - En la candidata, el minimapa vuelve a verificar acceso y versión con las reglas de visibilidad de la sesión después de leer el punto. Una ocultación, una edición concurrente o un error de consulta descartan la imagen y la respuesta de caché. La nueva regresión obtuvo `304` donde esperaba `404` antes del cambio y pasó después. Suite del minimapa 11/11 con código 0.

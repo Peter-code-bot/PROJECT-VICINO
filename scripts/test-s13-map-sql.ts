@@ -255,6 +255,19 @@ async function main(){
     assert.deepEqual([reverted.ficha.precision, reverted.ficha.lat, reverted.ficha.lng],
       [before.ficha.precision, before.ficha.lat, before.ficha.lng]);
   });
+
+  await test('v5 rollback removes its function and migration record while preserving the other versions', async () => {
+    await db.exec(`CREATE SCHEMA supabase_migrations;
+      CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY, name text);
+      INSERT INTO supabase_migrations.schema_migrations VALUES
+        ('20261108210000', 'ubicacion_exacta_por_publicacion'),
+        ('20261207010000', 'mapa_v5_desde_el_servidor');`);
+    await db.exec(await readFile(new URL('../docs/rollback/20261207010000_mapa_v5_desde_el_servidor_rollback.sql', import.meta.url), 'utf8'));
+    const { rows } = await db.query(`SELECT to_regprocedure('public.search_map_publications_v5(jsonb,uuid)') IS NULL AS v5_ausente,
+      to_regprocedure('public.search_map_publications_v4(jsonb)') IS NOT NULL AS v4_presente,
+      (SELECT array_agg(version ORDER BY version) FROM supabase_migrations.schema_migrations) AS historial`);
+    assert.deepEqual(rows, [{ v5_ausente: true, v4_presente: true, historial: ['20261108210000'] }]);
+  });
   await db.close();console.log(`S13 SQL: ${passed}/${passed} PASS (PGlite con sustitutos de PostGIS)`);
 }
 main().catch(async e=>{console.error(e);await db.close();process.exitCode=1;});

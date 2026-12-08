@@ -1,10 +1,11 @@
 # Ubicación exacta por publicación (GEO-PUB-EXACT-20261104 / GEO-PRECISION-01)
 
-> Estado verificado el 7-dic-2026 en **VICINO / main** desde el Dashboard de Supabase.
+> Estado verificado el 8-dic-2026 en **VICINO / main** desde el Dashboard de Supabase.
 > La proyección aproximada (`20261020150000`), la base de ubicación por publicación
-> (`20261108210000`) y el cierre de acceso directo a v3/v4 (`20261206234000`) están
-> registrados. `search_map_publications_v5` y su migración `20261207010000` aún
-> faltan. El último despliegue de producción usa `1a3fee27`, sin el PR #101.
+> (`20261108210000`), el cierre de acceso directo a v3/v4 (`20261206234000`) y
+> `search_map_publications_v5` (`20261207010000`) están registrados. Se verificó que
+> v5 coincide con la migración y solo el servidor puede ejecutarla. La aplicación
+> pública todavía muestra ubicaciones aproximadas. El PR #101 sigue abierto.
 
 ## Qué pidió el encargo y dónde quedó
 
@@ -54,7 +55,7 @@ Minimapa:  /api/products/[id]/location-map (RLS) → misma función → snapshot
 ## Activación
 
 1. Validar la rama integrada en local con datos sintéticos y comprobar que la ficha conserva la protección de acceso de `master`. Usar la matriz GEO-SW01–12 de Notion para la aceptación funcional. La entrega no depende de abrir otro entorno en Vercel.
-2. Para verificar o cambiar la base remota, usar el **Dashboard de Supabase en el navegador integrado**. Confirmar proyecto, entorno y rama antes de operar. La migración base ya está registrada en producción. Para el cambio pendiente, comprobar primero el cuerpo y permisos de v4, aplicar `supabase/migrations/20261207010000_mapa_v5_desde_el_servidor.sql` con la autorización de despliegue y comprobar que solo `service_role` puede ejecutar v5. Registrar la versión en el historial sin repetir la migración base.
+2. La base de producción ya tiene v5. Antes de integrar la aplicación, comprobar su huella, el registro de la migración y que solo `service_role` pueda ejecutarla. Para verificar o cambiar la base remota, usar el **Dashboard de Supabase en el navegador integrado** y confirmar proyecto, entorno y rama.
 3. Comparar los tipos con el esquema vigente, revisar CI y confirmar la reversión antes de integrar a `master`, que despliega en producción. Luego comprobar formulario, ficha, minimapa y mapa en web, Android e iPhone.
 4. **Publicaciones existentes.** Mantener la proyección vigente para el resto y evaluar el punto exacto por publicación, solo cuando corresponde a un negocio establecido. El interruptor global `VICINO_MAPA_RPC=v3` no distingue a esos negocios. La prueba de cartografía y del minimapa usa Apple Maps mediante MapKit.
 
@@ -70,7 +71,7 @@ Minimapa:  /api/products/[id]/location-map (RLS) → misma función → snapshot
 
 - Quitar `VICINO_MAPA_RPC` (si se activó) y redeploy: las aproximadas vuelven a ~1 km.
 - Revertir el merge: el formulario deja de ofrecer exacta y la ficha, el minimapa y el mapa vuelven al código de antes. Las columnas nuevas no estorban al código viejo.
-- Si hace falta deshacer el cambio de base, retirar primero v5 mediante `docs/rollback/20261207010000_mapa_v5_desde_el_servidor_rollback.sql` en el Dashboard integrado. La reversión de `20261108210000` queda aparte, porque borra la elección de precisión y exige preservar sus datos antes.
+- Si hace falta deshacer el cambio de base, retirar primero v5 y su registro de migración mediante `docs/rollback/20261207010000_mapa_v5_desde_el_servidor_rollback.sql` en el Dashboard integrado. La reversión de `20261108210000` queda aparte, porque borra la elección de precisión y exige preservar sus datos antes.
 
 ## Pruebas reportadas en el corte del 8-nov
 
