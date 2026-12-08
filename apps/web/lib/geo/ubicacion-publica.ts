@@ -19,7 +19,7 @@
 export type PrecisionUbicacion = "exacta" | "aproximada";
 export type DecimalesRejilla = 2 | 3;
 
-export const PRECISION_POR_DEFECTO_AL_CREAR: PrecisionUbicacion = "exacta";
+export const PRECISION_POR_DEFECTO_AL_CREAR: PrecisionUbicacion = "aproximada";
 /** Lo que se asume si no llega nada: un formulario viejo o un POST a mano. */
 export const PRECISION_SI_FALTA: PrecisionUbicacion = "aproximada";
 

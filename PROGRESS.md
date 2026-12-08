@@ -1,5 +1,11 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 08-dic-2026 — GEO-PRECISION-01 · Preparación del despliegue de la aplicación
+
+- Las publicaciones nuevas comienzan con ubicación aproximada. Mostrar el punto exacto requiere que el vendedor active el interruptor. Al editar se mantiene la precisión guardada y pasar a exacta exige confirmación adicional.
+- Con el Dashboard integrado se comprobó el valor predeterminado y los tipos relevantes, la privacidad de la columna exacta, los permisos de las lecturas del editor y del servidor, el registro de v5 y la elegibilidad del anuncio piloto. La comprobación de las versiones legales se hizo también en el Dashboard porque el control de Actions recibió HTTP 401.
+- Pasaron 36 pruebas de ubicación y rutas, 29 de publicar y editar, y la protección de tipos generados. Todas terminaron con código 0.
+
 ## 08-dic-2026 — GEO-PRECISION-01 · v5 instalada en producción
 
 - En el Dashboard integrado de VICINO, rama `main`, las versiones vigentes del aviso de privacidad (`2.3`) y los términos (`1.1`) coincidieron con el código. Esto verifica los datos que consulta Actions. El control automático existente conserva su error de autenticación.

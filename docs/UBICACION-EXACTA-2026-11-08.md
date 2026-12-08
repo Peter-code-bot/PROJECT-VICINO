@@ -12,7 +12,7 @@
 | Punto del encargo | Cómo quedó |
 | --- | --- |
 | Interruptor «Ubicación exacta» encima del mapa y debajo del buscador, mismo interruptor del formulario | `InterruptorFormulario` en `vender/product-form.tsx`: el mismo botón `role=switch`, clases y estados que "Permitir agendar citas" y "Precio negociable", que ahora lo usan también (con nombre accesible y anillo de foco). Se pinta dentro del selector con `controlEntreBuscadorYMapa` (`components/map/location-picker.tsx`). |
-| Nueva publicación: encendido, mapa visible sin pin | `PRECISION_POR_DEFECTO_AL_CREAR = "exacta"`. El mapa sigue abriendo en Puebla sin selección (`showMapInitially`, `position = null`). |
+| Nueva publicación: aproximada por defecto, mapa visible sin pin | `PRECISION_POR_DEFECTO_AL_CREAR = "aproximada"`. El mapa abre sin selección y activar la ubicación exacta es una decisión del vendedor. |
 | Encendido: elige el punto, ve la vista previa y confirma al publicar | La vista previa es el pin (texto "así verán los compradores tu punto"). Publicar manda `confirmar_ubicacion_exacta=1`. |
 | Centro inicial y GPS fuera del dato público | La selección solo llega por toque, arrastre o búsqueda. El formulario no activa el GPS (`allowGeolocation` sigue apagado) y el centro nunca es selección. |
 | Apagado: cuadrícula aproximada | La vista previa dibuja la celda (círculo) en su centro redondeado; el punto del vendedor no se publica. La etiqueta pública pasa a ser **colonia y ciudad** (`zonaPublica`), nunca calle ni número. |
@@ -70,7 +70,7 @@ Minimapa:  /api/products/[id]/location-map (RLS) → misma función → snapshot
 ## Reversión
 
 - Quitar `VICINO_MAPA_RPC` (si se activó) y redeploy: las aproximadas vuelven a ~1 km.
-- Revertir el merge: el formulario deja de ofrecer exacta y la ficha, el minimapa y el mapa vuelven al código de antes. Las columnas nuevas no estorban al código viejo.
+- Para revertir la aplicación, verificar que el primer padre del commit de integración sea el SHA de producción anterior. Revertir ese merge con `git revert -m 1` y comprobar que el nuevo despliegue quede activo. Si `master` avanzó, revisar primero el diff para preservar las entregas posteriores. Las columnas de ubicación siguen disponibles para una nueva publicación de la aplicación.
 - Si hace falta deshacer el cambio de base, retirar primero v5 y su registro de migración mediante `docs/rollback/20261207010000_mapa_v5_desde_el_servidor_rollback.sql` en el Dashboard integrado. La reversión de `20261108210000` queda aparte, porque borra la elección de precisión y exige preservar sus datos antes.
 
 ## Pruebas reportadas en el corte del 8-nov
@@ -103,13 +103,13 @@ Tres revisores independientes (seguridad y privacidad, base de datos, TypeScript
 Quedan, con su motivo:
 
 - **Alto, anterior a este PR:** `search_nearby_products_v4` (feed «Cerca de ti») es SECURITY DEFINER, ejecutable por `anon` y calcula la distancia desde `ubicacion_geo` (redondeada hacia arriba a 100 m). Con tres orígenes elegidos a mano se puede triangular el punto privado de cualquier publicación, también de las aproximadas. Arreglo propuesto, en un PR aparte porque cambia el feed: medir la distancia y el radio sobre `ubicacion_publica_punto`, o llamar la RPC solo desde el servidor.
-- **Medio, decisión:** la exacta arranca encendida (lo pide el encargo) y publicar es la confirmación. La confirmación «¿Mostrar el punto exacto?» ya existe para editar; usarla también al publicar es un cambio de una línea si Alejandro lo prefiere.
+- **Consentimiento:** las publicaciones nuevas empiezan en modo aproximado. El vendedor puede activar la exacta, elegir el punto y publicar. Al editar, pasar a exacta o cambiar el punto exacto pide una confirmación adicional.
 - **Bajo:** el servidor no valida la etiqueta según la precisión (un POST a mano del propio vendedor puede guardar calle y número en una aproximada); las etiquetas históricas se conservan.
 - **Bajo:** la comprobación inicial, la lectura con `service_role` y la comprobación final usan consultas separadas. La comprobación final descarta una versión que haya cambiado durante la lectura del punto.
 
 ## Decisiones abiertas (no son de código)
 
-- **Aviso de privacidad (Pedro).** §4.1 dice «ubicación aproximada (ciudad, colonia o zona — nunca dirección exacta sin autorización expresa del Usuario)». Elegir el punto, verlo y publicar es esa autorización, pero el interruptor arranca encendido. Cambiar el texto obliga a subir la versión y a que todos reconfirmen (`middleware.ts`), lo que choca con «sin avisos».
-- **Copy y diseño (Alejandro).** Ayuda del interruptor («Apágalo si es tu casa»), vista previa, confirmación al editar, texto de la ficha para exactas y etiqueta de los pines («ubicación exacta»). El pin exacto usa el mismo marcador que una zona; un estilo propio es decisión de diseño.
+- **Aviso de privacidad (Pedro).** §4.1 prevé ubicación aproximada y exige autorización expresa para la dirección exacta. El formulario comienza en aproximada y el vendedor elige si quiere mostrar el punto exacto.
+- **Copy y diseño (Alejandro).** Ayuda del interruptor, vista previa, confirmación al editar, texto de la ficha para exactas y etiqueta de los pines («ubicación exacta»). El pin exacto usa el mismo marcador que una zona; un estilo propio es decisión de diseño.
 - **Etiquetas históricas.** Las publicaciones anteriores pueden tener calle y número en su texto público (`ubicacion`); se conservan tal cual («sin cambios»). Las nuevas aproximadas guardan colonia y ciudad.
 - **110 m para todas.** Activar `v3` sigue siendo el hallazgo ALTO de la auditoría del #75 (110 m + nombre del vendedor).

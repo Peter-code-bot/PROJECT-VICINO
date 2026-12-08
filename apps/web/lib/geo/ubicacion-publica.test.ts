@@ -21,8 +21,8 @@ test("la rejilla aproximada sigue a VICINO_MAPA_RPC y falla cerrado en 1 km", ()
   assert.equal(decimalesRejillaAproximada("v4"), 2);
 });
 
-test("al publicar arranca en exacta; lo que falte se trata como aproximada", () => {
-  assert.equal(PRECISION_POR_DEFECTO_AL_CREAR, "exacta");
+test("al publicar se empieza con ubicación aproximada, incluso si falta el campo de precisión", () => {
+  assert.equal(PRECISION_POR_DEFECTO_AL_CREAR, "aproximada");
   assert.equal(PRECISION_SI_FALTA, "aproximada");
   assert.equal(esPrecisionUbicacion("exacta"), true);
   assert.equal(esPrecisionUbicacion("aproximada"), true);

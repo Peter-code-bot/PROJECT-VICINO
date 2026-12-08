@@ -296,9 +296,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     address: initialValues?.ubicacion ?? "",
     radius: initialValues?.delivery_radius_km ?? 5,
   });
-  // GEO-PUB-EXACT: modo de la ubicacion publica. Al publicar arranca en exacta
-  // (lo pide el encargo; el mapa sigue abriendo sin pin, asi que no se publica
-  // nada sin que el vendedor toque, arrastre o busque). Al editar, el guardado.
+  // Al crear se ofrece una zona aproximada hasta que el vendedor elija mostrar
+  // el punto exacto. Al editar se conserva la precisión que ya tenía el anuncio.
   const precisionGuardada: PrecisionUbicacion = initialValues?.ubicacion_precision ?? "aproximada";
   const [precision, setPrecision] = useState<PrecisionUbicacion>(
     mode === "edit" ? precisionGuardada : PRECISION_POR_DEFECTO_AL_CREAR,
@@ -1369,7 +1368,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 <p id={`${navigationId}-ubicacion-exacta`} className="text-sm font-medium text-foreground">Ubicación exacta</p>
                 <p id={`${navigationId}-ubicacion-exacta-ayuda`} className="text-xs text-muted-foreground mt-0.5">
                   {precision === "exacta"
-                    ? "Los compradores verán el punto exacto que elijas. Apágalo si es tu casa."
+                    ? "Los compradores verán el punto exacto que elijas. Úsalo para un local abierto al público."
                     : `Los compradores verán un área de ${textoTamanoAproximado(decimalesAproximada)}, no tu punto.`}
                 </p>
               </div>
