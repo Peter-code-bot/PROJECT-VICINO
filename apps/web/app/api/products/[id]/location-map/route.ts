@@ -79,7 +79,27 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const { data: vigente, error: errorVigencia } = await leerVisible();
     if (errorVigencia) return unavailable(503, "temporarily_unavailable", "5");
     if (!vigente) return unavailable(404, "not_available");
-    if (vigente.updated_at !== visible.updated_at) return unavailable(409, "location_changed", "1");
+    if (vigente.updated_at !== visible.updated_at) {
+      // updated_at pertenece a TODA la fila: una vista u otra edición ajena a
+      // geo puede avanzar mientras se abre la ficha. Solo toleramos ese cambio
+      // si una segunda lectura devuelve exactamente la misma proyección pública
+      // (incluida su revisión), seguida de RLS y una versión de fila estable.
+      // Una segunda carrera falla cerrado; nunca se reintenta indefinidamente.
+      const relectura = await leerUbicacionPublica(admin, visible.id, ubicacion.decimales);
+      if (relectura.estado !== "ok") return unavailable(503, "temporarily_unavailable", "5");
+      const { data: estable, error: errorEstable } = await leerVisible();
+      if (errorEstable) return unavailable(503, "temporarily_unavailable", "5");
+      if (!estable) return unavailable(404, "not_available");
+      const nueva = relectura.ubicacion;
+      if (estable.updated_at !== vigente.updated_at
+        || nueva.precision !== ubicacion.precision
+        || nueva.revision !== ubicacion.revision
+        || nueva.decimales !== ubicacion.decimales
+        || nueva.punto?.lat !== ubicacion.punto.lat
+        || nueva.punto?.lng !== ubicacion.punto.lng) {
+        return unavailable(409, "location_changed", "1");
+      }
+    }
 
     // La revision interna de una aproximada puede avanzar dentro de la celda
     // visible de 1 km. Para revalidar se usa solo el centro publico de la celda.

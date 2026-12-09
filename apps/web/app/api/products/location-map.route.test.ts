@@ -15,17 +15,27 @@ interface Opciones {
   sesion?: boolean;
   visible?: boolean;
   visibilidadTrasLeer?: "oculta" | "editada" | "error";
+  visibilidadTrasReleer?: "oculta" | "editada" | "error";
+  ubicacionTrasLeer?: Record<string, unknown>;
   ubicacion?: Record<string, unknown> | null;
   errorRpc?: { code: string; message: string } | null;
+  errorRpcTrasLeer?: { code: string; message: string };
 }
 
 async function cargar(o: Opciones = {}) {
   const rpc: Array<{ nombre: string; args: Record<string, unknown> }> = [];
   const snapshots: Array<{ zona: { lat: number; lng: number }; oscuro: boolean; encuadre?: string }> = [];
   const visible = o.visible === false ? null : { id: ID, updated_at: "2026-11-08T00:00:00Z" };
+  let lecturasVisibilidad = 0;
   const consultaUsuario = {
     select: () => consultaUsuario, eq: () => consultaUsuario, neq: () => consultaUsuario,
     maybeSingle: async () => {
+      lecturasVisibilidad += 1;
+      if (lecturasVisibilidad > 2 && o.visibilidadTrasReleer) {
+        if (o.visibilidadTrasReleer === "oculta") return { data: null, error: null };
+        if (o.visibilidadTrasReleer === "error") return { data: null, error: { code: "XX000" } };
+        return { data: { id: ID, updated_at: "2026-11-08T00:02:00Z" }, error: null };
+      }
       if (rpc.length === 0 || !o.visibilidadTrasLeer) return { data: visible, error: null };
       if (o.visibilidadTrasLeer === "error") return { data: null, error: { code: "XX000" } };
       if (o.visibilidadTrasLeer === "oculta") return { data: null, error: null };
@@ -35,7 +45,8 @@ async function cargar(o: Opciones = {}) {
   const admin = {
     rpc: async (nombre: string, args: Record<string, unknown>) => {
       rpc.push({ nombre, args });
-      return o.errorRpc ? { data: null, error: o.errorRpc } : { data: o.ubicacion ?? null, error: null };
+      const error = (rpc.length > 1 ? o.errorRpcTrasLeer : undefined) ?? o.errorRpc;
+      return error ? { data: null, error } : { data: (rpc.length > 1 ? o.ubicacionTrasLeer : undefined) ?? o.ubicacion ?? null, error: null };
     },
     from: () => {
       // Camino de antes (migracion pendiente): ubicacion_geo en EWKB hex.
@@ -89,10 +100,64 @@ test("si cambia el acceso o la versión tras leer el punto, descarta la imagen i
     ["editada", 409, "location_changed"],
     ["error", 503, "temporarily_unavailable"],
   ] as const) {
-    const f = await cargar({ ubicacion: EXACTA, visibilidadTrasLeer: estado });
+    const f = await cargar({ ubicacion: EXACTA, visibilidadTrasLeer: estado, ubicacionTrasLeer: { ...EXACTA, revision: 4 } });
     const r = await pedir(f.ruta, { "if-none-match": '"u3-exacta-2-l"' });
     assert.equal(r.status, status, estado);
     assert.deepEqual(await r.json(), { code });
+    assert.equal(r.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(r.headers.get("ETag"), null);
+    assert.equal(f.snapshots.length, 0);
+  }
+});
+
+test("primera apertura: un cambio ajeno a geo en updated_at permite PNG o 304 si la ubicación sigue igual", async () => {
+  for (const ubicacion of [EXACTA, APROXIMADA]) {
+    const base = await cargar({ ubicacion });
+    const etag = (await pedir(base.ruta)).headers.get("ETag")!;
+    for (const condicional of [false, true]) {
+      const f = await cargar({ ubicacion, visibilidadTrasLeer: "editada" });
+      const r = await pedir(f.ruta, condicional ? { "if-none-match": etag } : {});
+      assert.equal(r.status, condicional ? 304 : 200);
+      assert.equal(f.rpc.length, 2);
+      assert.equal(f.snapshots.length, condicional ? 0 : 1);
+    }
+  }
+});
+
+test("la relectura por updated_at no permite ocultación, error ni otra carrera antes del PNG/304", async () => {
+  for (const [estado, status] of [["oculta", 404], ["error", 503], ["editada", 409]] as const) {
+    for (const condicional of [false, true]) {
+      const f = await cargar({ ubicacion: EXACTA, visibilidadTrasLeer: "editada", visibilidadTrasReleer: estado });
+      const r = await pedir(f.ruta, condicional ? { "if-none-match": '"u3-exacta-2-l"' } : {});
+      assert.equal(r.status, status);
+      assert.equal(r.headers.get("Cache-Control"), "private, no-store");
+      assert.equal(r.headers.get("ETag"), null);
+      assert.equal(f.snapshots.length, 0);
+    }
+  }
+});
+
+test("una modificación geo concurrente, incluida revocar exacta o mover una aproximada, sigue rechazándose", async () => {
+  for (const [ubicacion, cambio] of [
+    [EXACTA, { ...EXACTA, revision: 4 }],
+    [EXACTA, { ...APROXIMADA, revision: 4 }],
+    [EXACTA, { ...EXACTA, lat: 19.05 }],
+    [APROXIMADA, { ...APROXIMADA, lat: 19.05, revision: 1 }],
+    [EXACTA, { disponible: false, precision: "aproximada", revision: 4, decimales: 2 }],
+  ]) {
+    const f = await cargar({ ubicacion, visibilidadTrasLeer: "editada", ubicacionTrasLeer: cambio });
+    const r = await pedir(f.ruta, { "if-none-match": '"u3-exacta-2-l"' });
+    assert.equal(r.status, 409);
+    assert.equal(r.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(f.snapshots.length, 0);
+  }
+});
+
+test("si la relectura privilegiada es indeterminada, no devuelve imagen ni 304 cacheable", async () => {
+  for (const code of ["PGRST202", "57014"]) {
+    const f = await cargar({ ubicacion: EXACTA, visibilidadTrasLeer: "editada", errorRpcTrasLeer: { code, message: "unavailable" } });
+    const r = await pedir(f.ruta, { "if-none-match": '"u3-exacta-2-l"' });
+    assert.equal(r.status, 503);
     assert.equal(r.headers.get("Cache-Control"), "private, no-store");
     assert.equal(r.headers.get("ETag"), null);
     assert.equal(f.snapshots.length, 0);
