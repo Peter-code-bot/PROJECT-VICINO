@@ -33,6 +33,21 @@
 - [x] Cápsula del header con vidrio de verdad y rellenos más ligeros en el
       header y la barra, claro y oscuro.
 - [x] Pruebas en `components/vidrio/vidrio.test.tsx`.
-- [ ] Revisión a 375 px en claro y oscuro, Codex, merge y producción.
+- [x] Revisión a 375 px en claro y oscuro, Codex, merge y producción (#115).
 - [ ] Que Pedro decida si el hilo de una publicación va como el chat (sin
       cabecera y sin la línea verde en su composer).
+
+## Corazones de las tarjetas sin vidrio (22-nov)
+
+> Rama `fix/corazones-sin-vidrio-20261122`, desde `master` `b062cdf`. PR #116.
+> Detalle en `design.md`.
+
+- [x] Sin `backdrop-blur` en los corazones de `ProductCard` y de
+      `FavoritoInactivoCard`; el negro del corazón sin guardar, al 55 %.
+- [x] Pruebas en `components/vidrio/vidrio.test.tsx`.
+- [x] Revisión a 375 px en claro y oscuro con el conteo de capas, en el
+      Preview (capturas en `capturas/`).
+- [x] Loop de revisión con Codex.
+- [ ] Merge y producción, con el OK de Pedro.
+- [ ] Decidir aparte el vidrio del feed «Siguiendo» (`StorePost` y
+      `FavoriteButton`) y el de la tira de rankings si se llena.

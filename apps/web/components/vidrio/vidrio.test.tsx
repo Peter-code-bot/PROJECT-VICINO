@@ -13,6 +13,8 @@
  *     pierde, en iOS no falla nada: simplemente desaparece lo nativo.
  *   - Que el Switch y el SegmentedControl de glisse se anuncien bien.
  *   - La cuenta del tope de 3 capas de vidrio por pantalla.
+ *   - Que las tarjetas de producto no gasten capas de vidrio: la spec prohibe
+ *     el vidrio en ProductCard y cada corazon desenfocado era una capa mas.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -22,9 +24,11 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Switch } from "glisse";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { FavoritoInactivoCard } from "@/app/(marketplace)/favoritos/favorito-inactivo-card";
 import { SubTabs } from "@/components/comunidades/sub-tabs";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { Header, esConversacion, esHiloDeComunidad } from "@/components/layout/header";
+import { ProductCard } from "@/components/product/product-card";
 import {
   TOPE_CAPAS_VIDRIO,
   capasDeVidrioVisibles,
@@ -39,6 +43,16 @@ const enRuta = (ruta: string, nodo: ReactNode) =>
 const controles = (html: string) => html.match(/<(a|button)\b[^>]*>/g) ?? [];
 const atributo = (etiqueta: string, nombre: string) =>
   etiqueta.match(new RegExp(`\\s${nombre}="([^"]*)"`))?.[1];
+
+/**
+ * Las clases del marcado que le ponen backdrop-filter a un elemento: las
+ * utilidades backdrop-* de Tailwind y el vidrio de globals.css y de glisse.
+ */
+const VIDRIO_CON_NOMBRE = new Set(["glass", "glass-dark", "vidrio", "regresar-flotante", "lg-glass"]);
+const clasesDeVidrio = (html: string) =>
+  (html.match(/\sclass="[^"]*"/g) ?? [])
+    .flatMap((clase) => clase.slice(clase.indexOf('"') + 1, -1).split(/\s+/))
+    .filter((clase) => clase.includes("backdrop-") || VIDRIO_CON_NOMBRE.has(clase));
 
 test("barra inferior: el marcado que lee la app iOS sigue igual", () => {
   const html = enRuta("/chat", <BottomNav isVendedor />);
@@ -239,4 +253,62 @@ test("tope de capas: cuenta solo lo que desenfoca, se ve y cae en la pantalla", 
   assert.equal(capasDeVidrioVisibles(home, ventana), TOPE_CAPAS_VIDRIO);
   const sobrada = [capa(), capa(), capa(), capa()];
   assert.ok(capasDeVidrioVisibles(sobrada, ventana) > TOPE_CAPAS_VIDRIO);
+});
+
+test("tarjeta de producto: el corazon de favoritos no desenfoca y se lee sobre cualquier foto", () => {
+  // Medido en produccion a 375 px el 22-nov: cada corazon con backdrop-blur-md
+  // era una capa; con dos tarjetas por fila el Home llegaba a 8 al bajar.
+  const tarjeta = (isFavorite: boolean) =>
+    renderToStaticMarkup(
+      <ProductCard
+        id="11111111-1111-4111-8111-111111111111"
+        titulo="Bicicleta de montaña"
+        precio={1500}
+        imagen={null}
+        categoria="deportes"
+        slug="bicicleta-de-montana"
+        vendedor={{ nombre: "Ana", trust_level: "nuevo" }}
+        rating={0}
+        reviewsCount={0}
+        isFavorite={isFavorite}
+      />,
+    );
+  const corazon = (html: string, etiqueta: string) =>
+    controles(html).find((c) => c.startsWith("<button") && atributo(c, "aria-label") === etiqueta);
+
+  for (const [isFavorite, etiqueta] of [
+    [false, "Agregar a favoritos"],
+    [true, "Quitar de favoritos"],
+  ] as const) {
+    const html = tarjeta(isFavorite);
+    const boton = corazon(html, etiqueta);
+    assert.ok(boton, etiqueta);
+    assert.equal(atributo(boton, "aria-pressed"), String(isFavorite), etiqueta);
+    assert.deepEqual(clasesDeVidrio(html), [], etiqueta);
+  }
+
+  // Sin desenfoque, entre la foto y el corazon blanco solo queda el negro
+  // translucido. Peor caso, una foto blanca: el circulo queda en gris
+  // (1 - alfa) y el corazon necesita 3:1 contra el (WCAG 1.4.11). El 40 % de
+  // antes daba 2.85:1 ahi, con desenfoque o sin el.
+  const reposo = atributo(corazon(tarjeta(false), "Agregar a favoritos") ?? "", "class") ?? "";
+  const alfa = Number(reposo.match(/(?:^|\s)bg-black\/(\d+)(?=\s|$)/)?.[1]) / 100;
+  const gris = 1 - alfa;
+  const luminancia = ((gris + 0.055) / 1.055) ** 2.4;
+  const contraste = 1.05 / (luminancia + 0.05);
+  assert.ok(contraste >= 3, `corazon blanco sobre foto blanca: ${contraste.toFixed(2)}:1 (${reposo})`);
+});
+
+test("favorito que ya no esta disponible: el corazon para retirarlo tampoco desenfoca", () => {
+  const html = renderToStaticMarkup(
+    <FavoritoInactivoCard
+      productoId="11111111-1111-4111-8111-111111111111"
+      titulo="Bicicleta de montaña"
+      imagen={null}
+      motivo="pausado"
+    />,
+  );
+  const boton = controles(html).find((c) => c.startsWith("<button") && atributo(c, "aria-label") === "Quitar de favoritos");
+  assert.ok(boton);
+  assert.deepEqual(clasesDeVidrio(html), []);
 });
