@@ -200,6 +200,7 @@ async function main() {
         [marker.coordinate.latitude, marker.coordinate.longitude]).sort()), [[19.04, -98.21], [19.0432, -98.2341]]);
       await exactPin.click();
       const exactDrawer = page.getByRole('dialog', { name: 'Publicación en este punto' });
+      await expect(exactDrawer.getByText('Punto de recogida verificado.', { exact: true })).toBeVisible();
       await expect(exactDrawer.getByRole('link', { name: /Anuncio del local/ })).toHaveAttribute('href', '/comida/anuncio-del-local');
       await expect(exactDrawer.locator('article')).toHaveCount(1);
       await page.keyboard.press('Escape');
@@ -207,6 +208,7 @@ async function main() {
 
       await approximatePin.click();
       const approximateDrawer = page.getByRole('dialog', { name: 'Publicación en esta zona' });
+      await expect(approximateDrawer.getByText('Las ubicaciones son aproximadas.', { exact: true })).toBeVisible();
       await expect(approximateDrawer.getByRole('link', { name: /Anuncio de la zona/ })).toHaveAttribute('href', '/comida/anuncio-de-la-zona');
       await expect(approximateDrawer.locator('article')).toHaveCount(1);
       assert.deepEqual(await page.evaluate(() => (window as any).f.requests.filter((item: any) =>

@@ -107,7 +107,7 @@ export function LocationBanner({ ubicacion, productId, version, available, preci
       {visible && activeLayout && current?.url && <>
         {/* Native image preserves attribution and avoids a public optimizer cache. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={current.url} alt={exacta ? "Mapa del punto exacto que eligió el vendedor" : "Mapa de la zona aproximada de la publicación"} width={1280} height={360}
+        <img src={current.url} alt={exacta ? "Mapa del punto de recogida verificado" : "Mapa de la zona aproximada de la publicación"} width={1280} height={360}
           className="h-full w-full" onLoad={() => setLoaded(requestKey)} onError={() => setResult({ key: requestKey, error: mapPreviewError(503) })} />
         {/* La imagen se centra en el dato publico: el pin marca el punto exacto;
             el circulo, la celda (60% del alto con la de ~1 km y el encuadre
@@ -119,6 +119,6 @@ export function LocationBanner({ ubicacion, productId, version, available, preci
       {activeLayout && current?.error && <PreviewFailure key={requestKey} error={current.error} onRetry={() => setAttempt(value => value + 1)} />}
     </div>}
     <p className="text-sm font-medium text-fg">{ubicacion || "Ubicación no indicada"}</p>
-    {available && <p className="text-xs text-fg-muted">{exacta ? "El vendedor eligió mostrar este punto exacto" : "La ubicación es aproximada"}</p>}
+    {available && <p className="text-xs text-fg-muted">{exacta ? "Punto de recogida verificado" : "La ubicación es aproximada"}</p>}
   </section>;
 }
