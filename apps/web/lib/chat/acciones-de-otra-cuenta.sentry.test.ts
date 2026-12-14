@@ -358,7 +358,7 @@ test("leer reporta un 422 fuera de contrato, una vez, y no uno con su cuerpo val
   assert.deepEqual(sentry.captureMessage.llamadas, [], "con su cuerpo valido no se reporta");
 });
 
-test("leer sigue las mismas exclusiones: 429 y 422 dan false sin reporte (leer corre en cada chat y cada mensaje)", async () => {
+test("leer sigue las mismas exclusiones: 429 y 422 con cuerpo valido dan false sin reporte (leer corre en cada chat y cada mensaje)", async () => {
   for (const [caso, respuesta] of [
     ["429", json(429, { error: "limite" })],
     ["422", json(422, { error: "Mensaje invalido" })],

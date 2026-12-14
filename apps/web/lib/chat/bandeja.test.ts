@@ -156,6 +156,8 @@ test("con el mismo ultimoUso gana el userId menor, en cualquier orden de las lis
     }
   }
   // Si el menor es la de mas uso, tambien gana ella; si la otra se uso despues, gana la otra.
+  const menorYMasUsada = unirBandeja(lista([B, [compartido]], [C, [compartido]]), A, [cuenta(A, 100), cuenta(B, 6), cuenta(C, 5)]);
+  assert.equal(en(menorYMasUsada.filas, 0).cuenta.userId, B);
   const masReciente = unirBandeja(lista([B, [compartido]], [C, [compartido]]), A, [cuenta(A, 100), cuenta(B, 5), cuenta(C, 6)]);
   assert.equal(en(masReciente.filas, 0).cuenta.userId, C);
 });
