@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 import { EsperaDeCandadoAgotada, crearCandado, gestorDeLocks, nombreDeCandado, type GestorDeCandados, type LocksDelNavegador } from "./candado";
 
 const pausa = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -247,36 +248,96 @@ test("el aviso lleva su causa: sin navigator.locks y navigator.locks que rechaza
   assert.deepEqual(causas, ["sin_locks", "rechazo"]);
 });
 
+/**
+ * Un reloj y unos temporizadores que el test maneja a mano: nada depende del
+ * tiempo real. `avanzar` dispara los vencidos en orden y deja correr las
+ * promesas entre uno y otro.
+ */
+function relojManual() {
+  let ahora = 0;
+  let ultimo = 0;
+  const pendientes = new Map<number, { en: number; accion: () => void }>();
+  const vaciar = async (): Promise<void> => {
+    for (let i = 0; i < 5; i += 1) await setImmediate();
+  };
+  return {
+    ahora: (): number => ahora,
+    temporizadores: {
+      setTimeout: (accion: () => void, ms: number): ReturnType<typeof setTimeout> => {
+        ultimo += 1;
+        pendientes.set(ultimo, { en: ahora + ms, accion });
+        return ultimo as unknown as ReturnType<typeof setTimeout>;
+      },
+      clearTimeout: (id: ReturnType<typeof setTimeout> | undefined): void => {
+        if (id !== undefined) pendientes.delete(id as unknown as number);
+      },
+    },
+    async avanzar(ms: number): Promise<void> {
+      const meta = ahora + ms;
+      for (;;) {
+        const siguiente = [...pendientes.entries()]
+          .filter(([, p]) => p.en <= meta)
+          .sort((a, b) => a[1].en - b[1].en)[0];
+        if (!siguiente) break;
+        pendientes.delete(siguiente[0]);
+        ahora = Math.max(ahora, siguiente[1].en);
+        siguiente[1].accion();
+        await vaciar();
+      }
+      ahora = meta;
+      await vaciar();
+    },
+    vaciar,
+  };
+}
+
 test("si navigator.locks rechaza pasada parte del tope, el respaldo recibe lo que queda: quien espera se rinde al tope de siempre, no al casi doble", async () => {
-  // Rechaza a los 120 ms de pedir, con un tope de 200 ms.
-  const rechazaTarde: GestorDeCandados = {
-    async request() {
-      await pausa(120);
-      throw new DOMException("documento inactivo", "InvalidStateError");
+  const reloj = relojManual();
+  // navigator.locks no contesta hasta que el test lo rechaza.
+  const rechazos: Array<() => void> = [];
+  const rechazaCuandoSeLeDice: GestorDeCandados = {
+    request<T>(): Promise<T> {
+      return new Promise<T>((_, rechazar) => {
+        rechazos.push(() => rechazar(new DOMException("documento inactivo", "InvalidStateError")));
+      });
     },
   };
-  const candado = crearCandado({ locks: () => rechazaTarde, avisarSinLocks: () => {} });
-  // Una tarea que tambien cae al respaldo (a los 120 ms) y se queda con la cola
-  // de la pestaña: la segunda llamada, que cae a los 125 ms, tiene que esperar turno.
+  const candado = crearCandado({
+    locks: () => rechazaCuandoSeLeDice,
+    avisarSinLocks: () => {},
+    ahora: reloj.ahora,
+    temporizadores: reloj.temporizadores,
+  });
+
+  // Una tarea que tambien cae al respaldo y se queda con la cola de la pestaña:
+  // la segunda llamada tiene que esperar turno.
   let soltar: () => void = () => {};
   const detenida = new Promise<void>((r) => { soltar = r; });
   const bloqueo = candado("u1", () => detenida);
-  await pausa(5);
+  await reloj.avanzar(5);
 
+  // Pide en t=5 con un tope de 200: vence en t=205.
   let corrio = false;
-  const inicio = Date.now();
-  const error = await aTiempo(candado("u1", async () => { corrio = true; }, { esperaMaxMs: 200 }).then(() => null, (e: unknown) => e), 1_000);
-  const tardo = Date.now() - inicio;
+  let resultado: unknown = "pendiente";
+  void candado("u1", async () => { corrio = true; }, { esperaMaxMs: 200 }).then(
+    () => { resultado = null; },
+    (error: unknown) => { resultado = error; },
+  );
+  await reloj.avanzar(115); // t=120: navigator.locks rechaza ahora
+  for (const rechazar of rechazos) rechazar();
+  await reloj.vaciar();
+  assert.equal(resultado, "pendiente", "t=120: sigue esperando en la cola de la pestaña");
+
+  await reloj.avanzar(84); // t=204
+  assert.equal(resultado, "pendiente", "t=204: todavia dentro del tope");
+  await reloj.avanzar(1); // t=205: el tope original, no 120 + 200
+  assert.ok(resultado instanceof EsperaDeCandadoAgotada, `rechazo esperado a t=205, llego: ${String(resultado)}`);
+
   soltar();
   await bloqueo;
-  await pausa(20);
-  assert.ok(error instanceof EsperaDeCandadoAgotada, `rechazo esperado, llego: ${String(error)}`);
-  // Al tope original (200 ms, con margen), no a 120 + 200.
-  assert.ok(tardo < 290, `se rindio a los ${tardo} ms: el respaldo repitio el tope entero`);
-  assert.ok(tardo >= 190, `se rindio a los ${tardo} ms: antes del tope`);
+  await reloj.vaciar();
   assert.equal(corrio, false);
 });
-
 test("si la tarea ya empezó no se vuelve a correr: lo que rechace navigator.locks después, o la propia tarea, llega tal cual", async () => {
   const tardio = new DOMException("documento inactivo", "InvalidStateError");
   const deLaTarea = new Error("la tarea fallo");

@@ -70,10 +70,25 @@ export function nombreDeCandado(userId: string): string {
  */
 export type CausaDelRespaldo = "sin_locks" | "rechazo";
 
+/** Los temporizadores del candado; en produccion, los globales. */
+export interface TemporizadoresDelCandado {
+  setTimeout: (accion: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  clearTimeout: (id: ReturnType<typeof setTimeout> | undefined) => void;
+}
+
 export function crearCandado(opciones: {
   locks: () => GestorDeCandados | null;
   avisarSinLocks: (causa: CausaDelRespaldo) => void;
+  /** Reloj monotonico en ms para medir lo que queda del tope (por defecto, performance.now()). Los tests lo manejan a mano. */
+  ahora?: () => number;
+  /** Por defecto, los globales, leidos en cada uso para que un reloj falso los alcance. */
+  temporizadores?: TemporizadoresDelCandado;
 }): Candado {
+  const ahora = opciones.ahora ?? ((): number => performance.now());
+  const temporizadores: TemporizadoresDelCandado = opciones.temporizadores ?? {
+    setTimeout: (accion, ms) => setTimeout(accion, ms),
+    clearTimeout: (id) => clearTimeout(id),
+  };
   // Respaldo por pestaña (iOS < 15.4 no tiene navigator.locks, o rechaza): una
   // cola encadenada por cuenta. No protege entre pestañas; es lo mejor posible.
   const colas = new Map<string, Promise<unknown>>();
@@ -92,7 +107,7 @@ export function crearCandado(opciones: {
     let agotada = false;
     let reloj: ReturnType<typeof setTimeout> | undefined;
     const turno = (): Promise<T> => {
-      clearTimeout(reloj);
+      temporizadores.clearTimeout(reloj);
       // Quien ya se rindio no corre: su turno pasa en el acto al siguiente.
       return agotada ? Promise.reject(new EsperaDeCandadoAgotada()) : tarea();
     };
@@ -110,7 +125,7 @@ export function crearCandado(opciones: {
     if (esperaMaxMs === undefined) return actual;
     // El turno llega siempre en otra vuelta (then), asi que `reloj` ya existe cuando lo limpia.
     const plazo = new Promise<never>((_, rechazar) => {
-      reloj = setTimeout(() => {
+      reloj = temporizadores.setTimeout(() => {
         agotada = true;
         rechazar(new EsperaDeCandadoAgotada());
       }, esperaMaxMs);
@@ -134,11 +149,11 @@ export function crearCandado(opciones: {
     }
     const controlador = new AbortController();
     // Cuando empieza la espera: el respaldo recibe lo que queda del tope, no el tope entero otra vez.
-    const inicio = Date.now();
+    const inicio = ahora();
     let reloj: ReturnType<typeof setTimeout> | undefined;
     // El tope vence aunque navigator.locks no conteste ni a la señal: quien espera no se cuelga.
     const plazo = new Promise<never>((_, rechazar) => {
-      reloj = setTimeout(() => {
+      reloj = temporizadores.setTimeout(() => {
         const agotada = new EsperaDeCandadoAgotada();
         controlador.abort(agotada);
         rechazar(agotada);
@@ -149,16 +164,16 @@ export function crearCandado(opciones: {
         // Concedido tarde, con la espera ya agotada: quien llamo se rindio y la tarea no corre.
         if (controlador.signal.aborted) return Promise.reject(new EsperaDeCandadoAgotada());
         // Concedido a tiempo: la señal ya no aborta nada (navigator.locks la ignora desde aqui).
-        clearTimeout(reloj);
+        temporizadores.clearTimeout(reloj);
         return correr();
       })
       .catch((error: unknown) => {
-        clearTimeout(reloj);
+        temporizadores.clearTimeout(reloj);
         if (empezo) throw error;
         // Abortada antes de concederse: la espera se agoto y la tarea no corrio. No es un rechazo de navigator.locks.
         if (controlador.signal.aborted) throw new EsperaDeCandadoAgotada();
         // navigator.locks rechazo sin correrla: una sola vez, en la cola de la pestaña y con lo que queda del tope.
-        return conMutex(userId, tarea, Math.max(0, esperaMaxMs - (Date.now() - inicio)), "rechazo");
+        return conMutex(userId, tarea, Math.max(0, esperaMaxMs - (ahora() - inicio)), "rechazo");
       });
     return Promise.race([pedido, plazo]);
   }
