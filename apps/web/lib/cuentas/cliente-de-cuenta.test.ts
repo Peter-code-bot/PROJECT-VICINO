@@ -5,12 +5,11 @@ import type { Database } from "@/types/database.types";
 import {
   CLAVE_BOVEDA,
   actualizarTokens,
+  bovedaDelRegistro,
   guardarCuenta,
   instantaneaBovedaServidor,
   interpretarBoveda,
-  leerCuentas,
   quitarCuenta,
-  suscribirBoveda,
   vaciarBoveda,
   type DatosCuenta,
 } from "./boveda";
@@ -178,7 +177,11 @@ afterEach(async () => {
   delete (globalThis as { window?: unknown }).window;
 });
 
-/** El registro con los mismos cables que puertos.ts y A, B y C guardadas. */
+/**
+ * El registro con la boveda que le pasa puertos.ts (bovedaDelRegistro, la
+ * misma, no una copia de sus cables) y A, B y C guardadas. Solo se apunta cada
+ * suscripcion, para soltarla al acabar la prueba.
+ */
 function conBoveda(): {
   ventana: WindowFalso;
   registro: RegistroDeClientes;
@@ -190,8 +193,9 @@ function conBoveda(): {
   const creados: string[] = [];
   const falsos = new Map<string, ClienteFalso>();
   const boveda: BovedaDelRegistro = {
+    ...bovedaDelRegistro,
     suscribir(alCambiar) {
-      const dejar = suscribirBoveda(alCambiar);
+      const dejar = bovedaDelRegistro.suscribir(alCambiar);
       const dejarDeOir = (): void => {
         oyendo.delete(dejarDeOir);
         dejar();
@@ -199,7 +203,6 @@ function conBoveda(): {
       oyendo.add(dejarDeOir);
       return dejarDeOir;
     },
-    cuentas: () => new Set(leerCuentas().map((cuenta) => cuenta.userId)),
   };
   const registro = crearRegistroDeClientes(fabricaFalsa(creados, falsos), () => true, boveda);
   return { ventana, registro, creados, eventos: (userId) => falsos.get(userId)?.eventos ?? [] };
