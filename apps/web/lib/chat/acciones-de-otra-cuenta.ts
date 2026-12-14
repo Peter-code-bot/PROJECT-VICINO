@@ -256,7 +256,8 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
           // El 429 es una respuesta esperada, como en enviar y ocultar: leer corre
           // en cada chat y cada mensaje, y un limite avisaria sin parar. Un 422 lo
           // es solo con su cuerpo valido; si no, el contrato esta roto y se reporta.
-          if (!signal?.aborted && !(await esRespuestaEsperadaDeLeer(intento.respuesta))) {
+          // La lectura del cuerpo de un 422 va primero: el aborto se mira despues de ella.
+          if (!(await esRespuestaEsperadaDeLeer(intento.respuesta)) && !signal?.aborted) {
             reportarRechazo("leer", { status: intento.respuesta.status });
           }
           return false;

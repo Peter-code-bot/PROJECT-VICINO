@@ -249,6 +249,24 @@ test("leer abortado no reporta nada: ya abortado, esperando al llavero o leyendo
     assert.equal(await aTiempo(pedido), false);
     assert.deepEqual(sentry.captureMessage.llamadas, [], "leyendo la respuesta");
   }
+
+  // Un 422 abortado con su cuerpo a medio leer: leer lo lee para saber si cumple
+  // el contrato, y un aborto en esa lectura no es un rechazo del servidor.
+  {
+    const { construir, sentry } = await cargar();
+    const controlador = new AbortController();
+    const cuerpo = new ReadableStream<Uint8Array>({
+      start(flujo) {
+        controlador.signal.addEventListener("abort", () => flujo.error(new DOMException("The operation was aborted.", "AbortError")), { once: true });
+      },
+    });
+    const respuesta = new Response(cuerpo, { status: 422, headers: { "content-type": "application/json" } });
+    const pedido = armar(construir, [TOKEN_1], [respuesta]).leer(CHAT, controlador.signal);
+    await asentar();
+    controlador.abort();
+    assert.equal(await aTiempo(pedido), false);
+    assert.deepEqual(sentry.captureMessage.llamadas, [], "leyendo el cuerpo de un 422");
+  }
 });
 
 test("lo que no se reporta: exito, 429, 422, red caida y senal abortada", async () => {
