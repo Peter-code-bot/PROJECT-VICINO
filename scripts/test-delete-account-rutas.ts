@@ -6,10 +6,10 @@
  * una publicacion con comentarios de otras personas.
  *
  * Al final van los contratos: todo bucket que crea una migracion o que usa el
- * codigo tiene que estar declarado en BUCKETS, y toda subida de archivos, con
- * su ruta, en SUBIDAS, que el plan tiene que cubrir. Un bucket o una ruta que
- * nadie declara es exactamente como se quedaron sin barrer las fotos de chat y
- * las de resenas.
+ * codigo tiene que estar declarado en BUCKETS, y cada llamada que sube
+ * archivos, con su ruta, en SUBIDAS, que el plan tiene que cubrir. Un bucket
+ * o una ruta que nadie declara es exactamente como se quedaron sin barrer las
+ * fotos de chat y las de resenas.
  *
  *   pnpm exec tsx --test scripts/test-delete-account-rutas.ts
  */
@@ -395,6 +395,12 @@ test("contrato: cada bucket que usa el codigo esta declarado en BUCKETS", async 
 interface Subida {
   /** El archivo que sube. */
   readonly archivo: string;
+  /**
+   * La llamada que sube, copiada tal cual de `archivo`. Va una entrada por
+   * llamada: si un archivo sube en dos sitios, lleva dos. Una entrada sin
+   * llamada solo fija otra plantilla de una subida ya declarada.
+   */
+  readonly llamada?: string;
   readonly bucket: string;
   /** Como se arma la ruta, copiado tal cual del codigo. */
   readonly plantilla: string;
@@ -407,60 +413,70 @@ interface Subida {
 const SUBIDAS: readonly Subida[] = [
   {
     archivo: "apps/web/app/(account)/historial/review/review-form.tsx",
+    llamada: ".upload(path, m.file,",
     bucket: "review-media",
     plantilla: "`${userId}/${saleConfirmationId}/${ts}-${i}.${ext}`",
     ejemplo: `${U}/${VENTA_VIVA}/1712345678-0.jpg`,
   },
   {
     archivo: "apps/web/app/(marketplace)/vender/product-form.tsx",
+    llamada: "bucket.upload(path, item.file,",
     bucket: "product-media",
     plantilla: "`${userId}/${crypto.randomUUID()}.${extension}`",
     ejemplo: `${U}/${CON_LETRAS}.jpg`,
   },
   {
     archivo: "apps/web/app/(marketplace)/vender/product-form.tsx",
+    llamada: "bucket.upload(thumbPath, thumb,",
     bucket: "product-media",
-    plantilla: 'path.replace(/\\.[^.]+$/, "_thumb.jpg")',
+    plantilla: 'const thumbPath = path.replace(/\\.[^.]+$/, "_thumb.jpg");',
     ejemplo: `${U}/${CON_LETRAS}_thumb.jpg`,
   },
   {
     archivo: "apps/web/app/seller/verificacion/verification-upload.tsx",
+    llamada: ".upload(path, file, { upsert: true",
     bucket: "verification-documents",
     plantilla: "`${userId}/${key}`",
-    ejemplo: `${U}/ine-frente.jpg`,
+    ejemplo: `${U}/ine_front`,
   },
   {
     archivo: "apps/web/components/profile/avatar-inline-upload.tsx",
+    llamada: ".upload(path, uploadBlob,",
     bucket: "avatars",
     plantilla: "`${user.id}/avatar-${Date.now()}.${ext}`",
     ejemplo: `${U}/avatar-1712345678.jpg`,
   },
   {
     archivo: "apps/web/components/profile/avatar-with-upload.tsx",
+    llamada: ".upload(path, blob, {",
     bucket: "avatars",
     plantilla: "`${userId}/avatar-${Date.now()}.jpg`",
     ejemplo: `${U}/avatar-1712345678.jpg`,
   },
   {
     archivo: "apps/web/components/solicitudes/create-request-drawer.tsx",
+    llamada: '.from("product-media").upload(path, imageFile,',
     bucket: "product-media",
     plantilla: 'user.id + "/solicitudes-" + attempt.input.operation_id',
     ejemplo: `${U}/solicitudes-${CON_LETRAS}.jpg`,
   },
   {
     archivo: "apps/web/lib/chat/attachments.ts",
+    llamada: '.upload(path, blob, { contentType: "image/webp"',
     bucket: "chat-media",
     plantilla: "`${chatId}/${userId}/${crypto.randomUUID()}.webp`",
     ejemplo: `${CHAT_VIVO}/${U}/${CON_LETRAS}.webp`,
   },
   {
     archivo: "apps/web/lib/comunidades/group-photo.ts",
+    llamada: ".from(COMMUNITY_PHOTO_BUCKET).upload(path, blob,",
     bucket: "community-photos",
     plantilla: "`${communityId}/${userId}/${crypto.randomUUID()}.webp`",
     ejemplo: `${COMUNIDAD}/${U}/${CON_LETRAS}.webp`,
   },
   {
     archivo: "apps/web/lib/comunidades/media.ts",
+    llamada: ".upload(ruta, blob,",
     bucket: "community-media",
     plantilla: "`${prefijoImagenesComunidad(communityId, userId)}${crypto.randomUUID()}.webp`",
     ejemplo: `${COMUNIDAD}/${U}/${CON_LETRAS}.webp`,
@@ -475,27 +491,17 @@ const SUBIDAS: readonly Subida[] = [
   // CHECK en media_processing_jobs, y el worker rechaza cualquier otra.
   {
     archivo: "apps/web/lib/media/prepare-product-video.ts",
-    bucket: "media-processing",
-    plantilla: 'bucketName: "media-processing", objectName: path',
-    ejemplo: `${U}/${CON_LETRAS}/source`,
-  },
-  {
-    archivo: "apps/web/lib/media/prepare-product-video.ts",
+    llamada: 'bucketName: "media-processing", objectName: path',
     bucket: "media-processing",
     plantillaEn: "supabase/migrations/20261022181937_product_media_processing.sql",
     plantilla: "check (input_path = user_id::text || '/' || id::text || '/source')",
     ejemplo: `${U}/${CON_LETRAS}/source`,
   },
-  // El worker sube el video procesado con la clave de servicio, sin dueno:
-  // solo lo encuentra el barrido por carpeta.
+  // El worker sube el video procesado y su miniatura con la clave de servicio,
+  // sin dueno: solo los encuentra el barrido por carpeta.
   {
     archivo: "workers/product-media/worker.mjs",
-    bucket: "product-media",
-    plantilla: "api.upload('product-media', paths.output",
-    ejemplo: `${U}/processed/${CON_LETRAS}.mp4`,
-  },
-  {
-    archivo: "workers/product-media/worker.mjs",
+    llamada: "api.upload('product-media', paths.output,",
     bucket: "product-media",
     plantillaEn: "workers/product-media/api.mjs",
     plantilla: "const output = `${job.user_id}/processed/${job.id}.mp4`;",
@@ -503,6 +509,7 @@ const SUBIDAS: readonly Subida[] = [
   },
   {
     archivo: "workers/product-media/worker.mjs",
+    llamada: "api.upload('product-media', paths.thumb,",
     bucket: "product-media",
     plantillaEn: "workers/product-media/api.mjs",
     plantilla: "thumb: output.replace(/\\.mp4$/, '_thumb.jpg')",
@@ -511,36 +518,42 @@ const SUBIDAS: readonly Subida[] = [
 ];
 
 const SUBE = /\.upload\(|\.uploadToSignedUrl\(|\bbucketName\s*:/;
+const SUBE_TODAS = new RegExp(SUBE.source, "g");
 
-async function archivosQueSuben(): Promise<Set<string>> {
-  const encontrados = new Set<string>();
+/** Cada archivo que sube a storage, con cuantas llamadas que suben tiene. */
+async function llamadasQueSuben(): Promise<Map<string, number>> {
+  const encontradas = new Map<string, number>();
   const dirs = ["apps/web/app", "apps/web/lib", "apps/web/components", "workers", "supabase/functions"];
   for (const d of dirs) {
     for (const archivo of await archivosBajo(path.join(root, d), /\.(ts|tsx|js|mjs|cjs)$/)) {
       if (/\.test\.|test-/.test(path.basename(archivo))) continue;
-      if (SUBE.test(await readFile(archivo, "utf8"))) {
-        encontrados.add(path.relative(root, archivo).split(path.sep).join("/"));
-      }
+      const n = (await readFile(archivo, "utf8")).match(SUBE_TODAS)?.length ?? 0;
+      if (n > 0) encontradas.set(path.relative(root, archivo).split(path.sep).join("/"), n);
     }
   }
-  return encontrados;
+  return encontradas;
 }
 
 /** Cae en alguna carpeta del plan: el barrido la borra. */
 const cubre = (plan: Plan, bucket: string, ruta: string) =>
   plan.carpetas.some((c) => c.bucket === bucket && ruta.startsWith(`${c.carpeta}/`));
 
-test("contrato: cada archivo que sube a storage esta declarado en SUBIDAS, y al reves", async () => {
-  const suben = await archivosQueSuben();
-  const declarados = new Set(SUBIDAS.map((s) => s.archivo));
-  assert.ok(suben.size >= 10, `el escaner encontro muy pocas subidas: ${[...suben]}`);
-  for (const archivo of suben) {
-    assert.ok(
-      declarados.has(archivo),
-      `${archivo} sube archivos y SUBIDAS no dice donde: declaralo y comprueba que delete-account lo borra`,
+test("contrato: cada llamada que sube a storage esta declarada en SUBIDAS, una por una, y al reves", async () => {
+  const suben = await llamadasQueSuben();
+  const declaradas = new Map<string, number>();
+  for (const s of SUBIDAS) {
+    declaradas.set(s.archivo, (declaradas.get(s.archivo) ?? 0) + (s.llamada ? 1 : 0));
+  }
+  const total = [...suben.values()].reduce((a, n) => a + n, 0);
+  assert.ok(suben.size >= 10 && total >= 12, `el escaner encontro muy pocas subidas: ${[...suben.keys()]}`);
+  for (const [archivo, n] of suben) {
+    assert.equal(
+      declaradas.get(archivo) ?? 0,
+      n,
+      `${archivo} sube archivos en ${n} llamadas y SUBIDAS declara ${declaradas.get(archivo) ?? 0}: declara cada una con su ruta y comprueba que delete-account la borra`,
     );
   }
-  for (const archivo of declarados) {
+  for (const archivo of declaradas.keys()) {
     assert.ok(suben.has(archivo), `SUBIDAS declara ${archivo}, que ya no sube nada`);
   }
 });
@@ -548,6 +561,11 @@ test("contrato: cada archivo que sube a storage esta declarado en SUBIDAS, y al 
 test("contrato: cada subida arma su ruta como dice SUBIDAS", async () => {
   for (const s of SUBIDAS) {
     assert.ok(s.bucket in BUCKETS, `${s.archivo} sube a ${s.bucket}, que BUCKETS no declara`);
+    if (s.llamada !== undefined) {
+      assert.ok(SUBE.test(s.llamada), `la llamada declarada de ${s.archivo} no es una subida: ${s.llamada}`);
+      const codigo = await readFile(path.join(root, s.archivo), "utf8");
+      assert.ok(codigo.includes(s.llamada), `${s.archivo} ya no sube con ${s.llamada}: actualiza SUBIDAS y el barrido`);
+    }
     const donde = s.plantillaEn ?? s.archivo;
     const fuente = await readFile(path.join(root, donde), "utf8");
     assert.ok(
