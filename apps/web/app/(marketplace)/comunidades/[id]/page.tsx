@@ -13,7 +13,7 @@ import { MuroComunidad } from "@/components/comunidades/muro-comunidad";
 import { MuroDifuminado } from "@/components/comunidades/muro-difuminado";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
 import { ProximoEvento } from "@/components/comunidades/proximo-evento";
-import { esMando, cursorDeUltimo, type PublicacionFijada } from "@/lib/comunidades/tipos";
+import { esMando, cursorDeUltimo, type IdentidadOrganizador, type PublicacionFijada } from "@/lib/comunidades/tipos";
 import { traducirErrorComunidad, esErrorDePermiso, esErrorNoDisponible } from "@/lib/comunidades/errores";
 import { conFotosFirmadas } from "@/lib/comunidades/eventos/leer-eventos";
 import { primerEventoSinCancelar, type EventoConFoto, type EventoLeido } from "@/lib/comunidades/eventos/vista-evento";
@@ -112,7 +112,7 @@ export default async function ComunidadPage({ params }: Props) {
   const fijadasP = puedeVerMuro
     ? extraDelMuro("publicaciones_fijadas_de_comunidad", SIN_FIJADAS, () => leerFijadas(supabase, id))
     : Promise.resolve(SIN_FIJADAS);
-  const [posts, solicitudes, proximoEvento, fijadas, eventos] = await Promise.all([
+  const [posts, solicitudes, proximoEvento, fijadas, eventos, organizador] = await Promise.all([
     muroP,
     pedirSolicitudes ? cargarSolicitudesIniciales(supabase, id) : Promise.resolve(null),
     puedeVerEventos
@@ -127,6 +127,10 @@ export default async function ComunidadPage({ params }: Props) {
           return leerEventosDePublicaciones(supabase, [...muro.items, ...fijadasLeidas].map((p) => p.id));
         })
       : Promise.resolve(SIN_EVENTOS),
+    // La insignia es un extra: si la lectura falla, la cabecera sale sin ella.
+    extraDelMuro<IdentidadOrganizador | null>("identidad_organizador@detalle", null, () =>
+      leerOrganizador(supabase, id),
+    ),
   ]);
 
   const muroBloqueado = (!puedeVerMuro || posts.errorPermiso) && !detalle.soy_miembro;
@@ -138,7 +142,7 @@ export default async function ComunidadPage({ params }: Props) {
 
   return (
     <div className="mx-auto w-full max-w-lg pb-28">
-      <DetalleCabecera detalle={detalle} solicitudes={solicitudes} />
+      <DetalleCabecera detalle={detalle} solicitudes={solicitudes} organizador={organizador} />
 
       {!detalle.disponible && detalle.soy_miembro && (
         <div className="mx-4 mb-3 flex items-start gap-2 rounded-2xl bg-[color:var(--card-2)] p-3 text-xs text-[color:var(--fg-muted)] shadow-[inset_0_0_0_1px_var(--border)]">
@@ -220,6 +224,13 @@ async function leerProximoEvento(supabase: ClienteServidor, id: string): Promise
   if (!siguiente) return { data: null };
   const [evento] = await conFotosFirmadas(supabase, [siguiente]);
   return { data: evento ?? null };
+}
+
+/** El organizador verificado, o null si no hay fila (sin verificar, o el dueno ya no es el organizador). */
+async function leerOrganizador(supabase: ClienteServidor, id: string): Promise<Lectura<IdentidadOrganizador | null>> {
+  const { data, error } = await supabase.rpc("identidad_organizador", { p_community_id: id });
+  if (error) return { error };
+  return { data: data?.[0] ?? null };
 }
 
 /** Las fijadas que quien mira puede ver (a lo mas 3, la mas reciente primero). */
