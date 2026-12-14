@@ -12,7 +12,8 @@
  * cuenta de otra:
  *   - lo que la persona tiene que leer sale como { error };
  *   - red, 5xx o una respuesta que la ruta no da rechazan la promesa, igual que
- *     una accion de servidor caida, y la caja conserva el texto.
+ *     una accion de servidor caida. Ahi `handleSend` ya vacio la caja y `onError`
+ *     devuelve el texto solo si el envio llevaba fotos.
  * `leer` nunca lanza: marcar leido es un efecto secundario de abrir el chat.
  *
  * Los metodos no usan `this`: se pueden pasar sueltos.

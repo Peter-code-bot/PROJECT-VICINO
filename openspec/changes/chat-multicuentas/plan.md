@@ -105,7 +105,10 @@ sola. Cada una tiene su prueba en la tarea dueña:
    cascarón encuentra la cuenta por sondeo. Prueba en la tarea 15.
 4. **«Quitar B» o «Salir de todas» mientras la bandeja carga B.** No aparece un
    aviso falso de «venció» y no sale ninguna petición de B después. Pruebas en
-   la tarea 13 (estado `fuera`) y en la tarea 6 (`soltarExcepto`).
+   la tarea 13 (estado `fuera`) y, hoy, en `lib/chat/cargar-lista-de-cuenta.test.ts`
+   («fuera sin aviso») y `lib/chat/ciclo-de-carga.test.ts` («vencida o fuera: ni
+   reintento ni la recarga marcada»). La prueba de la tarea 6 (`soltarExcepto`) se
+   quitó en b4a95428.
 5. **Sin red al abrir la app.** Las filas de A se quedan y B dice
    «Reintentando». Pruebas en la tarea 11 (una cuenta sin lista) y en la
    tarea 13 (espera creciente).
@@ -458,7 +461,7 @@ Pasos:
 export function bandejaUnificadaActiva(): boolean; // process.env.NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA === "1", con la referencia literal
 export interface DepsClienteDeCuenta { url: string; anonKey: string; token(userId: string): Promise<string>; fetch?: typeof fetch }
 export function crearClienteDeCuenta(userId: string, deps: DepsClienteDeCuenta): SupabaseClient<Database>; // createClient(url, anonKey, { accessToken: () => deps.token(userId), global: { fetch } })
-export interface RegistroDeClientes { cliente(userId: string): SupabaseClient<Database>; soltar(userId: string): void; soltarExcepto(vigentes: ReadonlySet<string>): void }
+export interface RegistroDeClientes { cliente(userId: string): SupabaseClient<Database>; soltar(userId: string): void; soltarExcepto(vigentes: ReadonlySet<string>): void /* quitada en b4a95428 */ }
 export function crearRegistroDeClientes(fabrica: (userId: string) => SupabaseClient<Database>, activo: () => boolean): RegistroDeClientes;
 // puertos.ts (cables reales: llaveroDelTelefono, fetchConLimite, NEXT_PUBLIC_SUPABASE_*)
 export function clienteDeCuenta(userId: string): SupabaseClient<Database>;
@@ -467,8 +470,9 @@ export function soltarClientesExcepto(vigentes: ReadonlySet<string>): void;
 ```
 
 > **Quitada después (commit b4a95428, Tarea 18b1):** `soltarClientesExcepto`
-> no tenía ninguna llamada, así que se borró. El texto de arriba se deja como
-> estaba.
+> no tenía ninguna llamada, así que se borró. En ese mismo commit se quitaron
+> también `RegistroDeClientes.soltarExcepto` y su prueba («soltarExcepto suelta
+> solo las que ya no están»). El texto de arriba se deja como estaba.
 
 Pasos:
 
@@ -481,7 +485,8 @@ Pasos:
   - `"memoriza por cuenta"`.
   - `"soltar quita los canales, desconecta Realtime y olvida"`, con un cliente
     falso que tiene `removeAllChannels` y `realtime.disconnect`.
-  - `"soltarExcepto suelta solo las que ya no están"`.
+  - `"soltarExcepto suelta solo las que ya no están"` *(quitada en b4a95428,
+    junto con `soltarExcepto`)*.
 - [ ] **Paso 2. Correr.** `node --import tsx --test lib/cuentas/cliente-de-cuenta.test.ts`.
   Esperado: FAIL.
 - [ ] **Paso 3. Implementar.** Después cablear en `puertos.ts`.
