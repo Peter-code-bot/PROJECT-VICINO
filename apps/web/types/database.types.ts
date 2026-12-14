@@ -3161,6 +3161,9 @@ export type Database = {
         Args: { p_dias?: number }
         Returns: Json
       }
+      obtener_actividad_panel: { Args: { p_fin: string; p_inicio: string }; Returns: Json }
+      obtener_presencia_panel: { Args: never; Returns: Json }
+      registrar_presencia_panel: { Args: never; Returns: boolean }
       _postgis_deprecate: {
         Args: { newname: string; oldname: string; version: string }
         Returns: undefined

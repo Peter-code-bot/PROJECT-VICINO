@@ -1,5 +1,11 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 14-dic-2026 — Panel de administración móvil y actividad
+
+- `/admin` abre en Resumen con las cifras de presencia y cuentas registradas al mismo nivel. Incluye la cola administrativa, historial semanal y mensual por día, análisis de producto e inventario. La navegación móvil reutiliza Glisse.
+- La migración `20261214190000` entrega sólo agregados a administradores con segundo factor. La presencia conserva únicamente la última señal, con ventana de un minuto y purga programada. El panel distingue las muestras pequeñas, los días sin medición y los ceros observados.
+- Staging confirmó la migración, la purga programada, el bloqueo de lectura directa y el historial de 7 y 31 días. Se ensayó el registro de presencia en una transacción revertida. La captura inicia apagada hasta verificar el despliegue.
+
 ## 08-dic-2026 — GEO-PRECISION-01 · Activación reservada a locales revisados
 
 - La revisión automática detuvo el primer push a `master` antes del despliegue. Esta versión reserva la activación al Dashboard para anuncios existentes de negocios visibles con recogida en el local. Revisar el punto comercial de Apple Maps y la autorización del vendedor antes de activarlo.

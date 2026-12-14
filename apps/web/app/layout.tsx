@@ -11,6 +11,7 @@ import { PushNotificationInit } from "@/components/push-notification-init";
 import { OAuthUrlListener } from "@/components/auth/oauth-url-listener";
 import { EspejoDeTokens } from "@/components/cuentas/espejo-de-tokens";
 import { OfflineDetector } from "@/components/offline-detector";
+import { PresenciaPanelCapture } from "@/components/metricas/presencia-panel-capture";
 import { RegistroServiceWorker } from "@/components/registro-service-worker";
 import { Toaster } from "sonner";
 // La hoja de glisse va en el HTML del servidor: glisse tambien la inyecta en
@@ -148,6 +149,7 @@ export default function RootLayout({
           )}
           <EspejoDeTokens />
           <OfflineDetector />
+          {process.env.VICINO_ADMIN_PRESENCE_ENABLED !== "false" && <PresenciaPanelCapture />}
           <RegistroServiceWorker />
           {children}
           <Toaster richColors position="bottom-center" />
