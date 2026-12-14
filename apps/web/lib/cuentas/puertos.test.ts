@@ -16,11 +16,12 @@ import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
 const BOVEDA_DEL_REGISTRO = { suscribir: () => () => {}, cuentas: () => new Set<string>() };
 
 interface Puertos {
+  reportarCuentas: (paso: string, error: unknown, nivel?: "warning" | "error") => void;
   conCandadoDeCuenta: <T>(userId: string, tarea: () => Promise<T>, opciones?: { esperaMaxMs?: number }) => Promise<T>;
 }
 
-async function cargar(globales: Record<string, unknown> = {}) {
-  const sentry = sentryEspia();
+async function cargar(globales: Record<string, unknown> = {}, sentryDado?: ReturnType<typeof sentryEspia>) {
+  const sentry = sentryDado ?? sentryEspia();
   const registros: unknown[][] = [];
   const modulo = await cargarReal<Puertos>("lib/cuentas/puertos.ts", {
     globales,
@@ -88,4 +89,22 @@ test("el aviso del respaldo del candado lleva el paso de su causa, una vez por c
     assert.deepEqual(opciones, { level: "warning", tags: { modulo: "cuentas", paso: "candado_rechazo" }, contexts: { auth: { status: null } } });
     assert.ok(!JSON.stringify(sentry.captureException.llamadas).includes("00000000-0000"), "ningun id en el aviso");
   }
+});
+
+test("un Sentry que lanza no cambia lo que recibe quien llama: reportar nunca rompe el candado", async () => {
+  const roto = {
+    captureException: () => {
+      throw new Error("el SDK fallo");
+    },
+    captureMessage: () => {
+      throw new Error("el SDK fallo");
+    },
+  } as unknown as ReturnType<typeof sentryEspia>;
+  const { modulo } = await cargar({ navigator: {} }, roto);
+  // El respaldo avisa a Sentry (que lanza) y la tarea corre y devuelve lo de siempre.
+  assert.equal(await modulo.conCandadoDeCuenta("u1", async () => "listo"), "listo");
+  assert.doesNotThrow(() => modulo.reportarCuentas("paso", new Error("x")));
+  assert.doesNotThrow(() => modulo.reportarCuentas("paso", { status: 500 }, "warning"));
+  // Una tarea que lanza sigue lanzando su error, no el del SDK.
+  await assert.rejects(modulo.conCandadoDeCuenta("u2", async () => Promise.reject(new Error("la tarea"))), /la tarea/);
 });

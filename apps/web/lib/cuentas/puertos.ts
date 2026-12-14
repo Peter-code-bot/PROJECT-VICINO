@@ -36,11 +36,15 @@ import { probarSesion, refrescarSesion, revocarSesion, type ResultadoRevocar } f
 export function reportarCuentas(paso: string, error: unknown, nivel: "warning" | "error" = "error"): void {
   // Solo el paso y la clase del error: por aqui no pasa ningun token.
   const estado = typeof error === "object" && error !== null ? (error as { status?: unknown }).status : undefined;
-  Sentry.captureException(error, {
-    level: nivel,
-    tags: { modulo: "cuentas", paso },
-    contexts: { auth: { status: typeof estado === "number" ? estado : null } },
-  });
+  try {
+    Sentry.captureException(error, {
+      level: nivel,
+      tags: { modulo: "cuentas", paso },
+      contexts: { auth: { status: typeof estado === "number" ? estado : null } },
+    });
+  } catch {
+    // Reportar nunca cambia lo que recibe quien llama: un SDK que lanza se calla.
+  }
 }
 
 /** Un paso y un mensaje fijos por causa del respaldo: ningun id ni token. */
