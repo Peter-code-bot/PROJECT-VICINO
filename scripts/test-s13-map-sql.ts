@@ -202,6 +202,18 @@ async function main(){
   await db.exec(await migration('20261207010000_mapa_v5_desde_el_servidor.sql'));
   await db.exec(await migration('20261208200000_mapa_exacta_solo_locales_revisados.sql'));
 
+  await test('only service_role executes v4 (20261206234000): anon and authenticated get 42501', async () => {
+    // v4 is SECURITY DEFINER: with EXECUTE, a client would run it with the owner's rights.
+    const denied = (e: any) => code(e) === '42501' && /search_map_publications_v4/.test(e.message);
+    await assert.rejects(() => query(req(), null, 'search_map_publications_v4', 'anon'), denied);
+    await assert.rejects(() => query(req(), viewer, 'search_map_publications_v4', 'authenticated'), denied);
+    for (const [role, ok] of [['anon', false], ['authenticated', false], ['service_role', true]] as const) {
+      const { rows } = await db.query<{ ok: boolean }>(
+        "SELECT has_function_privilege($1,'public.search_map_publications_v4(jsonb)','EXECUTE') ok", [role]);
+      assert.equal(rows[0]!.ok, ok, `${role} EXECUTE v4`);
+    }
+  });
+
   const writeAsClient = async (role: 'authenticated' | 'service_role', sql: string, args: unknown[] = []) => {
     await db.exec(`BEGIN; SET LOCAL ROLE ${role};`);
     try {
