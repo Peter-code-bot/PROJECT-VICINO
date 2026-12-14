@@ -29,7 +29,7 @@ import { enviarMensaje, prevalidarTexto } from "@/lib/chat/nucleos/enviar";
 import { marcarLeido } from "@/lib/chat/nucleos/marcar-leido";
 import { ocultarChat } from "@/lib/chat/nucleos/ocultar";
 import { mensajesAnteriores, type ResultadoAnteriores } from "@/lib/chat/nucleos/anteriores";
-import { contarNoLeidos } from "@/lib/chat/nucleos/no-leidos";
+import { contarNoLeidos, type ResultadoNoLeidos } from "@/lib/chat/nucleos/no-leidos";
 
 export async function getOrCreateChat(sellerId: string, productId?: string) {
   const supabase = await createClient();
@@ -471,7 +471,10 @@ export async function cancelSale(saleConfirmationId: string, reason?: string) {
   return { success: true };
 }
 
-export async function getTotalUnreadChats() {
+/** Sin sesion (o con Auth caido) no hay userId; con sesion es el resultado del nucleo. */
+export type ResultadoTotalNoLeidos = ResultadoNoLeidos | { count: 0; userId: null; error: string | null };
+
+export async function getTotalUnreadChats(): Promise<ResultadoTotalNoLeidos> {
   const supabase = await createClient();
   const {
     data: { user }, error: authError,
