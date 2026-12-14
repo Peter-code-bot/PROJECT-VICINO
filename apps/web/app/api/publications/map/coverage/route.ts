@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { mapCoverageRequestSchema, mapCoverageResultSchema, type MapCoverageRequest } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import { enforce, getClientIp, readHeavyRateLimit } from "@/lib/rate-limit";
 import { frenoEnMemoria } from "@/lib/freno-en-memoria";
 import { isPublicationMapEnabled } from "@/lib/publication-map-feature";
+import { decimalesRejillaAproximada } from "@/lib/geo/ubicacion-publica";
 
 export const dynamic = "force-dynamic";
 const localQuota = frenoEnMemoria({ tope: 60, ventanaMs: 60_000 });
@@ -15,46 +17,50 @@ function reply(body: unknown, status: number, extra = {}) {
 }
 
 /**
- * Proyección pública v2 (celdas de ~110 m, migración 20261020150000, aplicada
- * en producción el 21-oct-2026) o la v1 (~1 km), según `VICINO_MAPA_RPC`. Las
- * dos funciones comparten firma y contrato; `projection_version` en la
- * respuesta le dice al cliente en qué unidades vienen las celdas.
+ * El mapa sobre el punto público autorizado de cada publicación (GEO-PUB-EXACT,
+ * migración 20261108210000): las que el vendedor marcó como exactas salen en su
+ * punto; las aproximadas, en la rejilla que decide el servidor con
+ * `VICINO_MAPA_RPC` (ver decimalesRejillaAproximada): ~1 km sin la variable,
+ * ~110 m con `v3`.
+ *
+ * search_map_publications_v5 (migración 20261207010000) solo la ejecuta
+ * service_role, como v3 y v4 desde 20261206234000. Esta ruta la llama con el
+ * cliente de servicio DESPUÉS de verificar la sesión, y le pasa en `p_viewer`
+ * el id que devolvió getUser: con service_role auth.uid() es NULL, y sin quien
+ * mira la base dejaría de aplicar los bloqueos y todos compartirían la clave de
+ * cursor de invitado. La rejilla y quien mira los pone ESTA ruta: la petición
+ * del cliente es estricta y no admite ninguno de los dos.
+ *
+ * Si v5 todavía no existe (migración sin aplicar o sin `notify pgrst`; el
+ * preview de la rama usa la base de producción), cae a v2 con el cliente del
+ * visitante: ~1 km y sin puntos exactos, como antes. Aunque la variable pida
+ * v3, la caída es v2: v3 ya no la ejecuta un cliente, y con service_role se
+ * perderían los bloqueos.
  */
-const RPC_PRECISA = "search_map_publications_v3";
+const RPC_ACTUAL = "search_map_publications_v5";
 const RPC_BASE = "search_map_publications_v2";
-type RpcMapa = typeof RPC_PRECISA | typeof RPC_BASE;
 // PostgREST: la función no está en la caché de esquema (migración sin aplicar o
 // sin `notify pgrst`). Cualquier otro error se devuelve tal cual.
 const CODIGO_FUNCION_AUSENTE = "PGRST202";
 let avisadaCaida = false;
 
-/**
- * Falla CERRADO: la proyección de ~110 m solo se usa con `VICINO_MAPA_RPC=v3`
- * explícito en el entorno (Vercel). Sin la variable, con otro valor o con una
- * errata, el mapa sigue en la proyección de ~1 km aunque la migración ya esté
- * aplicada. Así la precisión es una decisión de producto (S10 la fijó en 1 km)
- * tomada a propósito, no un efecto colateral del orden de despliegue. Se lee
- * por petición, no al cargar el módulo (en Vercel un cambio de variable exige
- * redeploy de todos modos; en local basta reiniciar).
- */
-function rpcPreferida(): RpcMapa {
-  const valor = (process.env.VICINO_MAPA_RPC ?? "").trim().toLowerCase();
-  return valor === "v3" ? RPC_PRECISA : RPC_BASE;
-}
+type ClienteVisitante = Awaited<ReturnType<typeof createClient>>;
 
-async function consultarMapa(supabase: Awaited<ReturnType<typeof createClient>>, request: MapCoverageRequest) {
-  const llamar = (nombre: RpcMapa) =>
-    supabase.rpc(nombre, { p_request: request }).abortSignal(AbortSignal.timeout(10_000));
-  const preferida = rpcPreferida();
-  const actual = await llamar(preferida);
-  if (preferida === RPC_BASE || !actual.error || actual.error.code !== CODIGO_FUNCION_AUSENTE) return actual;
+async function consultarMapa(visitante: ClienteVisitante, quienMira: string, request: MapCoverageRequest) {
+  // Se lee por petición, no al cargar el módulo (en Vercel un cambio de
+  // variable exige redeploy de todos modos; en local basta reiniciar).
+  const rejilla = decimalesRejillaAproximada(process.env.VICINO_MAPA_RPC);
+  const actual = await createAdminClient()
+    .rpc(RPC_ACTUAL, { p_request: { ...request, rejilla }, p_viewer: quienMira })
+    .abortSignal(AbortSignal.timeout(10_000));
+  if (!actual.error || actual.error.code !== CODIGO_FUNCION_AUSENTE) return actual;
   if (!avisadaCaida) {
     avisadaCaida = true;
-    Sentry.captureMessage("mapa: search_map_publications_v3 no existe en la base; se usa v2 (~1 km)", {
-      level: "warning", tags: { surface: "map", rpc: RPC_PRECISA },
+    Sentry.captureMessage(`mapa: ${RPC_ACTUAL} no existe en la base; se usa ${RPC_BASE}`, {
+      level: "warning", tags: { surface: "map", rpc: RPC_ACTUAL },
     });
   }
-  return llamar(RPC_BASE);
+  return visitante.rpc(RPC_BASE, { p_request: request }).abortSignal(AbortSignal.timeout(10_000));
 }
 
 /** Read-only POST: the viewer's search center stays out of URLs and caches. */
@@ -88,8 +94,10 @@ export async function POST(request: Request) {
   try {
     const supabase = await createClient();
     // Auth transport failures must not silently turn a blocked viewer into a guest.
-    if (!await usuarioOInvitado(supabase)) return reply({ error: "Inicia sesión para abrir el mapa." }, 401);
-    const { data, error } = await consultarMapa(supabase, parsed.data);
+    const usuario = await usuarioOInvitado(supabase);
+    if (!usuario) return reply({ error: "Inicia sesión para abrir el mapa." }, 401);
+    // La consulta con service_role va solo con una sesión verificada.
+    const { data, error } = await consultarMapa(supabase, usuario.id, parsed.data);
     if (error) return reply({ error: error.code === "22023" ? "La búsqueda cambió. Vuelve a la primera página." : "No pudimos cargar las publicaciones. Intenta de nuevo." }, error.code === "22023" ? 409 : 503);
     // Zod strips unknown fields at every output level, including private data.
     const result = mapCoverageResultSchema.safeParse(data);
