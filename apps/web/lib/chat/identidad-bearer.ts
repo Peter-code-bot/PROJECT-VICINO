@@ -80,7 +80,11 @@ export async function identidadBearer(
   } catch (error) {
     // auth-js lanza lo que no es un AuthError (una respuesta sin cuenta, por ejemplo).
     // Solo etiquetas: la ruta y la clase del error. Sin extra, sin token ni id de cuenta.
-    Sentry.captureException(error, { tags: { ruta: "chat-como", clase: claseDelError(error) } });
+    try {
+      Sentry.captureException(error, { tags: { ruta: "chat-como", clase: claseDelError(error) } });
+    } catch {
+      // Reportar nunca cambia el 503: un SDK que lanza se calla.
+    }
     return { ok: false, status: 503 };
   }
 }

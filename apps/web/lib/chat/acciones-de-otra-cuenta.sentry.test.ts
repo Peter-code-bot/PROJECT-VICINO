@@ -274,6 +274,47 @@ test("un 400 de la ruta se reporta en las tres acciones: es un contrato roto o u
   }
 });
 
+test("un Sentry que lanza no cambia lo que recibe quien llama: reportar nunca rompe la accion", async () => {
+  const sentryRoto = {
+    captureException: () => {
+      throw new Error("el SDK fallo");
+    },
+    captureMessage: () => {
+      throw new Error("el SDK fallo");
+    },
+  };
+  const modulo = await cargarReal<{ accionesDeOtraCuenta: Construir }>("lib/chat/acciones-de-otra-cuenta.ts", {
+    stubs: { "@sentry/nextjs": sentryRoto, "@/lib/cuentas/llavero": { SesionDeCuentaNoDisponible } },
+  });
+  const construir = modulo.accionesDeOtraCuenta;
+  // 5xx: rechaza con el error de siempre, no con el del SDK.
+  await assert.rejects(armar(construir, [TOKEN_1], [json(500, { error: "x" })]).enviar(CHAT, TEXTO, []), /Respuesta inesperada del servidor \(500\)/);
+  // 400: el texto de siempre.
+  assert.deepEqual(await armar(construir, [TOKEN_1], [json(400, { error: "x" })]).ocultar(CHAT), { error: "Mensaje inválido" });
+  // El llavero dice vencida: el aviso de siempre.
+  const vencida = await armar(construir, [new SesionDeCuentaNoDisponible("vencida")], []).ocultar(CHAT);
+  assert.ok("error" in (vencida as object));
+  // El token renovado tambien rechazado: el texto de siempre.
+  const rechazado = await armar(construir, [TOKEN_1, TOKEN_2], [json(401, { error: "s" }), json(401, { error: "s" })]).ocultar(CHAT);
+  assert.deepEqual(rechazado, { error: "No se pudo ocultar el chat. Intenta de nuevo." });
+  // leer: false, sin rechazar (su respuesta del servidor y su llavero fallan los dos con el SDK roto).
+  assert.equal(await armar(construir, [TOKEN_1], [json(503, { ok: false })]).leer(CHAT), false);
+  assert.equal(await armar(construir, [new SesionDeCuentaNoDisponible("sin_red")], []).leer(CHAT), false);
+  // anteriores: el rechazo del llavero se reporta aparte y el resultado es el de siempre.
+  const clienteSinToken = createClient<Database>("https://sintetico.supabase.invalid", "anon-sintetica", {
+    global: { fetch: async () => json(500, { message: "x" }) },
+  });
+  const anteriores = await construir({
+    userId: B,
+    nombre: "Tacos Lupe",
+    supabase: clienteSinToken,
+    token: async () => {
+      throw new SesionDeCuentaNoDisponible("vencida");
+    },
+  }).anteriores(CHAT, "2026-12-01T00:00:00Z");
+  assert.ok(typeof anteriores === "object" && anteriores !== null);
+});
+
 test("leer sigue las mismas exclusiones: 429 y 422 dan false sin reporte (leer corre en cada chat y cada mensaje)", async () => {
   for (const [caso, respuesta] of [
     ["429", json(429, { error: "limite" })],

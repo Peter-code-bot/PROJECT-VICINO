@@ -105,6 +105,19 @@ test("un valor lanzado que no es un Error se reporta con la clase tipo, sin su c
   assert.deepEqual(opciones, { tags: { ruta: "chat-como", clase: "string" } });
 });
 
+test("un Sentry que lanza no cambia el 503: reportar nunca rompe la respuesta", async () => {
+  const modulo = await cargarReal<{ identidadBearer: typeof IdentidadBearer }>("lib/chat/identidad-bearer.ts", {
+    stubs: {
+      "@sentry/nextjs": {
+        captureException: () => {
+          throw new Error("el SDK fallo");
+        },
+      },
+    },
+  });
+  assert.deepEqual(await modulo.identidadBearer(TOKEN, conGoTrue(() => Response.json(null))), { ok: false, status: 503 });
+});
+
 test("la rama de error de GoTrue no se reporta: 401, 5xx, 429 y un tope siguen igual", async () => {
   const casos: Array<[string, () => Response, 401 | 503]> = [
     ["401", () => Response.json({ code: "no_authorization", message: "x" }, { status: 401, headers: { "x-supabase-api-version": "2024-01-01" } }), 401],

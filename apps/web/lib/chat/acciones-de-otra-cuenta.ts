@@ -70,7 +70,11 @@ type NombreAccion = CuerpoDeLaRuta["accion"] | "anteriores";
  */
 function reportarRechazo(accion: NombreAccion, causa: { estado: string } | { status: number }): void {
   const tags = "estado" in causa ? { accion, estado: causa.estado } : { accion, status: String(causa.status) };
-  Sentry.captureMessage(MENSAJE_RECHAZO, { level: "warning", tags });
+  try {
+    Sentry.captureMessage(MENSAJE_RECHAZO, { level: "warning", tags });
+  } catch {
+    // Reportar nunca cambia lo que recibe quien llama: un SDK que lanza se calla.
+  }
 }
 
 /** Lo que la ruta contesta sin ser un fallo: el limite de uso (429) y el rechazo con texto (422). No se reportan. */
