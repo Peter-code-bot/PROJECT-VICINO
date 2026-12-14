@@ -1,5 +1,12 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 14-dic-2026 — GEO-PRECISION-01 · Pendientes tras confirmar el cambio de producto
+
+- Pedro confirmó el cambio: aproximada por defecto y exacta solo en locales revisados. Comentarios y docs quedan al día: ya no dicen que el vendedor elige y confirma la exacta ni citan v4 como el mapa vigente.
+- En una aproximada, el servidor comprueba la etiqueta por su forma (`etiquetaPublicaAproximada`): quita el código postal y guarda la genérica si quedan más de dos partes, una parte que es solo un número, cinco cifras seguidas o coordenadas. La que arma la app ya sale como colonia y ciudad; la regla no reconoce todos los formatos de una dirección. Las etiquetas guardadas no cambian.
+- La ficha y el minimapa ya no tienen el camino anterior a `20261108210000` (`imagenSinMigracion` y `product-map-zone.ts`). Sin la función de la base, el minimapa responde `503`.
+- `20261214130000`: una vista, una venta o un favorito ya no mueven `updated_at`; una edición sí. Se ensayó en `vicino-staging` dentro de una transacción revertida, con la función real de las vistas, y no está aplicada en producción. La prueba PGlite y la de su reversión corren en `security.yml`.
+
 ## 08-dic-2026 — GEO-PRECISION-01 · Activación reservada a locales revisados
 
 - La revisión automática detuvo el primer push a `master` antes del despliegue. Esta versión reserva la activación al Dashboard para anuncios existentes de negocios visibles con recogida en el local. Revisar el punto comercial de Apple Maps y la autorización del vendedor antes de activarlo.

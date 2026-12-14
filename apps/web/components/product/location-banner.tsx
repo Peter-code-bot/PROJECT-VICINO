@@ -32,7 +32,7 @@ function PreviewFailure({ error, onRetry }: { error: MapPreviewError; onRetry: (
 interface LocationBannerProps {
   ubicacion: string | null;
   productId: string;
-  /** updated_at: clave de la imagen solo si la base aun no da revision (migracion pendiente). */
+  /** updated_at: clave de la imagen cuando no hay revision (la ficha solo la manda para un punto exacto). */
   version?: string | null;
   available: boolean;
   /** Modo publico de la publicacion (GEO-PUB-EXACT). Sin el, aproximada. */
