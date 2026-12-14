@@ -9,7 +9,11 @@
  *   - la migracion 20261214004500: el tope de 2000 caracteres vale para
  *     todos, y el limite de 30 mensajes por minuto y 300 por hora frena al
  *     cliente sin tocar a los RPC SECURITY DEFINER ni a service_role. Se puede
- *     reaplicar y revertir, y se niega a aplicarse si sus premisas no se cumplen.
+ *     reaplicar y revertir, y se niega a aplicarse si sus premisas no se cumplen;
+ *   - la migracion 20261214011500: valida ese tope y no cambia nada mas. Se
+ *     puede reaplicar, y con el tope ya validado no pide candados. Falla sin
+ *     cambiar nada si falta el tope, si su condicion es otra o si queda un
+ *     texto viejo de mas de 2000.
  *
  * La base es la misma cadena real de migraciones del chat que
  * scripts/test-chat-bloqueo-y-permisos-sql.ts, con los privilegios por
@@ -18,6 +22,8 @@
  * propia transaccion y termina en ROLLBACK.
  * Los casos describen el comportamiento SEGURO: sin la migracion
  * (SIN_ARREGLO=1) los de los huecos salen en rojo y los de control en verde.
+ * Con SIN_VALIDAR=1 falta solo 20261214011500 y salen en rojo los casos de la
+ * validacion.
  * MOSTRAR_MEDICION=1 imprime lo que devuelve la consulta sobre esta base.
  * Sin base remota, credenciales ni archivos .env. */
 import assert from "node:assert/strict";
@@ -34,6 +40,8 @@ const BLOQUEO = "20261206200000_chat_bloqueo_y_permisos.sql";
 const ARREGLO = "20261214004500_mensajes_largo_y_ritmo.sql";
 const MEDICION = "scripts/sql/medir-largo-y-ritmo-de-mensajes.sql";
 const REVERSION = "docs/rollback/20261214004500_mensajes_largo_y_ritmo_rollback.sql";
+const VALIDAR = "20261214011500_mensajes_validar_tope_de_largo.sql";
+const REVERSION_VALIDAR = "docs/rollback/20261214011500_mensajes_validar_tope_de_largo_rollback.sql";
 const POR_MINUTO = 30;
 const POR_HORA = 300;
 
@@ -534,6 +542,128 @@ async function casosDeLaMigracion(arreglo: string | null, reversion: string | nu
   });
 }
 
+/** Si el tope de largo esta validado; null si no existe. */
+async function topeValidado(): Promise<boolean | null> {
+  const { rows } = await db.query(`SELECT convalidated FROM pg_constraint
+     WHERE conrelid = 'public.messages'::regclass AND conname = 'messages_texto_hasta_2000'`);
+  return rows.length ? (rows[0] as { convalidated: boolean }).convalidated : null;
+}
+
+/** Los candados que esta sesion tiene sobre messages, por modo. */
+const candadosSobreMessages = () => scalar(`SELECT coalesce(string_agg(mode, ', ' ORDER BY mode), '')
+  FROM pg_locks WHERE locktype = 'relation' AND relation = 'public.messages'::regclass
+   AND pid = pg_backend_pid()`);
+
+const ledger = () => scalar(
+  "SELECT coalesce(string_agg(version, ',' ORDER BY version), '') FROM supabase_migrations.schema_migrations");
+
+/** Version y nombre del ledger, como los saca scripts/apply-migration.mjs del archivo. */
+function versionYNombre(archivo: string): [string, string] {
+  const partes = /^(\d{14})_([a-z0-9_]+)\.sql$/.exec(archivo);
+  if (!partes) throw new Error(`nombre de migracion invalido: ${archivo}`);
+  return [partes[1], partes[2]];
+}
+
+/** La misma transaccion que arma scripts/apply-migration.mjs: el archivo y su
+ *  fila del ledger, o las dos cosas o ninguna. */
+function transaccionDeLaHerramienta(sql: string, archivo: string) {
+  const [version, nombre] = versionYNombre(archivo);
+  return ["BEGIN;", sql.trim().replace(/;\s*$/, "") + ";",
+    "INSERT INTO supabase_migrations.schema_migrations (version, name)",
+    `VALUES ('${version}', '${nombre}');`, "COMMIT;"].join("\n");
+}
+
+/** El archivo y su fila del ledger, dentro de la transaccion del caso. */
+async function aplicarConLedger(sql: string, archivo: string) {
+  await db.exec(sql);
+  await db.query("INSERT INTO supabase_migrations.schema_migrations (version, name) VALUES ($1, $2)",
+    versionYNombre(archivo));
+}
+
+/** 20261214011500 valida el tope que 20261214004500 dejo NOT VALID. Cada caso
+ *  parte de 20261214004500 ya aplicada, con el tope sin validar. */
+async function casosDeLaValidacion(validar: string | null, reversionValidar: string | null,
+                                   reversion: string | null, antes: Map<string, string>) {
+  await caso("validacion: deja el tope validado sin cambiar nada mas, y la medicion lo ve", async () => {
+    assert.equal(await topeValidado(), false, "el caso tiene que partir del tope NOT VALID de 20261214004500");
+    await sembrar(B, [10], "y".repeat(2000)); // justo en el tope: no estorba
+    const sinValidar = await estado();
+    await aplicarConLedger(requerir(validar, VALIDAR), VALIDAR);
+    assert.equal(await topeValidado(), true);
+    assert.equal(await scalar("SELECT current_setting('lock_timeout')"), "5s",
+      "sin lock_timeout, la migracion esperaria sin limite el candado de messages");
+    const cambios = diferencias(sinValidar, await estado());
+    assert.deepEqual(cambios.map((d) => d.slice(0, d.indexOf(":"))), ["restriccion messages_texto_hasta_2000"],
+      `la migracion cambio mas que el tope:\n${cambios.join("\n")}`);
+    const checks = (await medir()).fila("CHECK de messages").split(", ");
+    assert.ok(checks.includes("messages_texto_hasta_2000"), `la medicion dice: ${checks.join(", ")}`);
+  });
+  await caso("validacion: se puede reaplicar, y la segunda vez no cambia nada", async () => {
+    await db.exec(requerir(validar, VALIDAR));
+    const validada = await estado();
+    await db.exec(requerir(validar, VALIDAR));
+    const otraVez = diferencias(validada, await estado());
+    assert.deepEqual(otraVez, [], `la segunda aplicacion cambio algo:\n${otraVez.join("\n")}`);
+  });
+  await caso("validacion: se niega si falta el tope (sin 20261214004500)", async () => {
+    await db.exec("ALTER TABLE public.messages DROP CONSTRAINT messages_texto_hasta_2000");
+    const mensaje = rechazado(await intentar(requerir(validar, VALIDAR)), "P0001",
+      "la validacion se aplico sin el tope");
+    assert.match(mensaje, /aplicar antes 20261214004500/);
+  });
+  await caso("validacion: se niega si el tope tiene otra condicion, y no lo valida", async () => {
+    await db.exec(`ALTER TABLE public.messages DROP CONSTRAINT messages_texto_hasta_2000;
+      ALTER TABLE public.messages ADD CONSTRAINT messages_texto_hasta_2000
+        CHECK (char_length(texto) <= 5000) NOT VALID;`);
+    const mensaje = rechazado(await intentar(requerir(validar, VALIDAR)), "P0001",
+      "la validacion valido un tope de 5000");
+    assert.match(mensaje, /no es el tope de 20261214004500/);
+    assert.equal(await topeValidado(), false);
+  });
+  // Lo que la fila 10 de la medicion vigila antes de aplicarla.
+  await caso("validacion: con un texto viejo de mas de 2000 falla con 23514 y el tope sigue sin validar", async () => {
+    await db.exec("ALTER TABLE public.messages DROP CONSTRAINT messages_texto_hasta_2000");
+    await sembrar(A, [100], "x".repeat(2001)); // anterior al tope
+    await db.exec(`ALTER TABLE public.messages ADD CONSTRAINT messages_texto_hasta_2000
+      CHECK (char_length(texto) <= 2000) NOT VALID`);
+    rechazado(await intentar(requerir(validar, VALIDAR)), "23514",
+      "la validacion paso con un texto de 2001 caracteres");
+    assert.equal(await topeValidado(), false);
+  });
+  await caso("validacion: la reversion de 20261214004500 sigue quitando el tope ya validado", async () => {
+    await db.exec(requerir(validar, VALIDAR));
+    await db.exec(sinTransaccion(requerir(reversion, REVERSION)));
+    const tras = diferencias(antes, await estado());
+    assert.deepEqual(tras, [], `la reversion no deja todo como estaba:\n${tras.join("\n")}`);
+  });
+  await caso("validacion: su reversion solo borra su fila del ledger, y la migracion se reaplica", async () => {
+    await aplicarConLedger(requerir(validar, VALIDAR), VALIDAR);
+    const validada = await estado();
+    const conFila = String(await ledger());
+    await db.exec(sinTransaccion(requerir(reversionValidar, REVERSION_VALIDAR)));
+    const [version] = versionYNombre(VALIDAR);
+    assert.equal(await ledger(), conFila.split(",").filter((v) => v !== version).join(","),
+      `la reversion tiene que borrar solo la fila de ${version}`);
+    const tras = diferencias(validada, await estado());
+    assert.deepEqual(tras, [], `la reversion no debe tocar messages:\n${tras.join("\n")}`);
+    await aplicarConLedger(requerir(validar, VALIDAR), VALIDAR);
+    assert.equal(await topeValidado(), true);
+  });
+}
+
+/** Con 20261214011500 ya confirmada, como quedara en produccion. */
+async function casoDeLaValidacionReaplicada(validar: string | null) {
+  const validada = await estado(); // fuera del caso: sus candados no cuentan
+  await caso("validacion: con el tope ya validado, reaplicarla no pide candados de messages ni cambia nada", async () => {
+    assert.equal(await topeValidado(), true, `${VALIDAR} no quedo aplicada`);
+    await db.exec(requerir(validar, VALIDAR));
+    assert.equal(await candadosSobreMessages(), "",
+      "con el tope ya validado no tiene que pedir el candado de messages");
+    const tras = diferencias(validada, await estado());
+    assert.deepEqual(tras, [], `reaplicarla cambio algo:\n${tras.join("\n")}`);
+  });
+}
+
 async function main() {
   await montarBase();
   const hayBloqueo = await existe(migrationPath(BLOQUEO));
@@ -549,6 +679,9 @@ async function main() {
 
   const arreglo = process.env.SIN_ARREGLO ? null : await leerSiExiste(migrationPath(ARREGLO));
   const reversion = process.env.SIN_ARREGLO ? null : await leerSiExiste(path.join(root, REVERSION));
+  const sinValidar = Boolean(process.env.SIN_ARREGLO || process.env.SIN_VALIDAR);
+  const validar = sinValidar ? null : await leerSiExiste(migrationPath(VALIDAR));
+  const reversionValidar = sinValidar ? null : await leerSiExiste(path.join(root, REVERSION_VALIDAR));
   if (!hayBloqueo) {
     // Sin el arreglo del chat el cliente aun fija created_at: debe negarse.
     await caso(`migracion: sin ${BLOQUEO} se niega a aplicarse`, async () => {
@@ -569,6 +702,19 @@ async function main() {
     await casosDeLargo();
     await casosDeRitmo();
     await casosDeLaMigracion(arreglo, reversion, antes, con);
+    await casosDeLaValidacion(validar, reversionValidar, reversion, antes);
+
+    // Al final, como en produccion: 20261214011500 confirmada en su propia
+    // transaccion, tal como la arma scripts/apply-migration.mjs.
+    if (arreglo && validar) {
+      try {
+        await db.exec(transaccionDeLaHerramienta(validar, VALIDAR));
+      } catch (error: any) {
+        await db.exec("ROLLBACK");
+        console.log(`(no se pudo aplicar ${VALIDAR}: ${error.message})`);
+      }
+    }
+    await casoDeLaValidacionReaplicada(validar);
   }
 
   console.log(`\n${pasaron} pasaron, ${fallidos.length} fallaron`);

@@ -309,6 +309,8 @@ jobs:
       # Largo y ritmo de mensajes (20261214004500): un INSERT directo no mete
       # mas de 2000 caracteres ni pasa de 30 mensajes por minuto o 300 por
       # hora; los RPC SECURITY DEFINER y service_role no pasan por el limite.
+      # 20261214011500 valida ese tope: queda validado, se puede reaplicar y
+      # falla sin cambiar nada si queda un texto viejo de mas de 2000.
       # Tambien prueba la consulta de medicion para produccion (solo lectura).
       - name: Largo y ritmo de mensajes
         run: pnpm exec tsx scripts/test-mensajes-largo-y-ritmo-sql.ts
