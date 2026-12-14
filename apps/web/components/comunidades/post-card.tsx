@@ -448,23 +448,6 @@ export function PostCard({
                   Reportar publicación
                 </button>
               )}
-              {puedoBorrar && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuAbierto(false);
-                    setConfirmarBorrar(true);
-                  }}
-                  className={cn(
-                    "flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-500/10 dark:text-red-400",
-                    !esPropia && "border-t border-border/60",
-                  )}
-                >
-                  <Trash2 size={14} aria-hidden="true" />
-                  Borrar publicación
-                </button>
-              )}
               {puedoFijar && (
                 <button
                   type="button"
@@ -476,11 +459,29 @@ export function PostCard({
                   }}
                   className={cn(
                     "flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-foreground hover:bg-muted disabled:opacity-60",
-                    (!esPropia || puedoBorrar) && "border-t border-border/60",
+                    !esPropia && "border-t border-border/60",
                   )}
                 >
                   {fijada ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />}
                   {fijada ? "Quitar de fijadas" : "Fijar"}
+                </button>
+              )}
+              {/* Borrar va al final: lo destructivo siempre es lo ultimo del menu. */}
+              {puedoBorrar && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuAbierto(false);
+                    setConfirmarBorrar(true);
+                  }}
+                  className={cn(
+                    "flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-500/10 dark:text-red-400",
+                    (!esPropia || puedoFijar) && "border-t border-border/60",
+                  )}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  Borrar publicación
                 </button>
               )}
             </div>

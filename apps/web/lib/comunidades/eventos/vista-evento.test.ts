@@ -4,6 +4,7 @@ import {
   aEventoCalendario,
   estadoDelEvento,
   fechaCorta,
+  primerEventoSinCancelar,
   rutaEvento,
   rutaIcs,
   textoCupo,
@@ -63,6 +64,25 @@ test("estado: lleno solo con cupo y sin lugares", () => {
   assert.equal(estadoDelEvento(fila({ cupo: 3, asistentes_count: 3 }), AHORA).lleno, true);
   assert.equal(estadoDelEvento(fila({ cupo: 3, asistentes_count: 2 }), AHORA).lleno, false);
   assert.equal(estadoDelEvento(fila({ cupo: null, asistentes_count: 500 }), AHORA).lleno, false);
+});
+
+test("proximo evento: el primero sin cancelar, en el orden en que llega", () => {
+  const cancelado = fila({ id: "11111111-2222-3333-4444-000000000001", cancelado_at: "2026-12-05T10:00:00+00:00" });
+  const siguiente = fila({ id: "11111111-2222-3333-4444-000000000002", inicia_at: "2026-12-26T01:30:00+00:00" });
+  const despues = fila({ id: "11111111-2222-3333-4444-000000000003", inicia_at: "2026-12-27T01:30:00+00:00" });
+  // La misma fila, no una copia: la pagina firma su foto y la pinta tal cual.
+  assert.equal(primerEventoSinCancelar([cancelado, siguiente, despues]), siguiente);
+  assert.equal(primerEventoSinCancelar([siguiente, cancelado, despues]), siguiente);
+  assert.equal(primerEventoSinCancelar([cancelado, cancelado, despues]), despues);
+});
+
+test("proximo evento: ninguno si no hay o si todos estan cancelados", () => {
+  assert.equal(primerEventoSinCancelar([]), null);
+  const cancelados = [
+    fila({ id: "11111111-2222-3333-4444-000000000001", cancelado_at: "2026-12-05T10:00:00+00:00" }),
+    fila({ id: "11111111-2222-3333-4444-000000000002", cancelado_at: "2026-12-06T10:00:00+00:00" }),
+  ];
+  assert.equal(primerEventoSinCancelar(cancelados), null);
 });
 
 test("cupo: textos con y sin cupo", () => {

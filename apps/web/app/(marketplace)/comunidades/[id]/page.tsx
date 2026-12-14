@@ -16,7 +16,7 @@ import { ProximoEvento } from "@/components/comunidades/proximo-evento";
 import { esMando, cursorDeUltimo, type PublicacionFijada } from "@/lib/comunidades/tipos";
 import { traducirErrorComunidad, esErrorDePermiso, esErrorNoDisponible } from "@/lib/comunidades/errores";
 import { conFotosFirmadas } from "@/lib/comunidades/eventos/leer-eventos";
-import type { EventoConFoto, EventoLeido } from "@/lib/comunidades/eventos/vista-evento";
+import { primerEventoSinCancelar, type EventoConFoto, type EventoLeido } from "@/lib/comunidades/eventos/vista-evento";
 import { Archive } from "lucide-react";
 
 interface Props {
@@ -28,6 +28,11 @@ export const dynamic = "force-dynamic";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGINA = 30;
 const PAGINA_SOLICITUDES = 30;
+/**
+ * Proximos que se leen para hallar el primero sin cancelar: eventos_de_comunidad
+ * trae los cancelados en su lugar. Si los diez lo estan, no hay tarjeta.
+ */
+const PROXIMOS_A_REVISAR = 10;
 
 /** Muro sin pedir: la forma exacta que devuelve cargarMuroInicial, sin cast. */
 const MURO_VACIO: Awaited<ReturnType<typeof cargarMuroInicial>> = { items: [], errorPermiso: false, error: null };
@@ -88,6 +93,12 @@ export default async function ComunidadPage({ params }: Props) {
   // comunidad se cerro entre una lectura y otra), se pinta la silueta igual
   // que si fuera privada de entrada.
   const puedeVerMuro = detalle.disponible && (detalle.soy_miembro || !detalle.es_privada);
+  // Los eventos siguen la regla de comunidad_ve_eventos (D3): la comunidad esta
+  // viva y quien mira es miembro activo (soy_miembro es la membresia sin
+  // left_at), o es publica. El bloqueo con el dueno ya lo filtro
+  // detalle_comunidad: con bloqueo no hay fila. Hoy da lo mismo que
+  // puedeVerMuro, pero es otra regla y lleva su nombre.
+  const puedeVerEventos = detalle.disponible && (detalle.soy_miembro || !detalle.es_privada);
   // La cola se lee aqui para que el drawer de la cabecera abra con las
   // solicitudes puestas. Solo si hay mando: solicitudes_de_comunidad responde
   // 42501 a quien no manda. Y solo si es privada, igual que la pantalla de
@@ -104,7 +115,7 @@ export default async function ComunidadPage({ params }: Props) {
   const [posts, solicitudes, proximoEvento, fijadas, eventos] = await Promise.all([
     muroP,
     pedirSolicitudes ? cargarSolicitudesIniciales(supabase, id) : Promise.resolve(null),
-    puedeVerMuro
+    puedeVerEventos
       ? extraDelMuro<EventoConFoto | null>("eventos_de_comunidad@muro", null, () => leerProximoEvento(supabase, id))
       : Promise.resolve(null),
     fijadasP,
@@ -119,6 +130,11 @@ export default async function ComunidadPage({ params }: Props) {
   ]);
 
   const muroBloqueado = (!puedeVerMuro || posts.errorPermiso) && !detalle.soy_miembro;
+  // El enlace a "Eventos" va siempre para quien ve los eventos, haya o no un
+  // proximo, y aunque la lectura del muro haya fallado. Solo se calla cuando
+  // el muro dijo 42501 a quien no es miembro: la comunidad se cerro entre una
+  // lectura y otra, y sus eventos tampoco se ven ya.
+  const mostrarEventos = puedeVerEventos && !muroBloqueado;
 
   return (
     <div className="mx-auto w-full max-w-lg pb-28">
@@ -133,32 +149,31 @@ export default async function ComunidadPage({ params }: Props) {
         </div>
       )}
 
+      {mostrarEventos && <ProximoEvento evento={proximoEvento} communityId={detalle.id} />}
+
       <section className="px-4" aria-label="Muro">
         {!detalle.disponible ? null : muroBloqueado ? (
           <MuroDifuminado />
         ) : posts.error ? (
           <p className="py-10 text-center text-sm text-[color:var(--fg-muted)]">{posts.error}</p>
         ) : (
-          <>
-            {proximoEvento && <ProximoEvento evento={proximoEvento} communityId={detalle.id} />}
-            <MuroComunidad
-              communityId={detalle.id}
-              communityNombre={detalle.nombre}
-              esPrivada={detalle.es_privada}
-              initialPosts={posts.items}
-              initialCursor={cursorDeUltimo(posts.items, PAGINA)}
-              currentUser={currentUser}
-              puedoPublicar={detalle.soy_miembro && detalle.disponible}
-              // Reaccionar exige pertenencia (alternar_like_publicacion, 42501):
-              // un no miembro de una publica ve el muro pero no enciende corazones.
-              puedoReaccionar={detalle.soy_miembro && detalle.disponible}
-              puedoModerar={esMando(detalle.mi_rol)}
-              // Fijar es del mando (fijar_publicacion_comunidad responde 42501 a los demas).
-              puedoFijar={esMando(detalle.mi_rol) && detalle.disponible}
-              initialFijadas={fijadas}
-              initialEventos={eventos}
-            />
-          </>
+          <MuroComunidad
+            communityId={detalle.id}
+            communityNombre={detalle.nombre}
+            esPrivada={detalle.es_privada}
+            initialPosts={posts.items}
+            initialCursor={cursorDeUltimo(posts.items, PAGINA)}
+            currentUser={currentUser}
+            puedoPublicar={detalle.soy_miembro && detalle.disponible}
+            // Reaccionar exige pertenencia (alternar_like_publicacion, 42501):
+            // un no miembro de una publica ve el muro pero no enciende corazones.
+            puedoReaccionar={detalle.soy_miembro && detalle.disponible}
+            puedoModerar={esMando(detalle.mi_rol)}
+            // Fijar es del mando (fijar_publicacion_comunidad responde 42501 a los demas).
+            puedoFijar={esMando(detalle.mi_rol) && detalle.disponible}
+            initialFijadas={fijadas}
+            initialEventos={eventos}
+          />
         )}
       </section>
     </div>
@@ -188,18 +203,22 @@ async function extraDelMuro<T>(accion: string, vacio: T, leer: () => Promise<Lec
 }
 
 /**
- * El evento que sigue, con su foto firmada. Puede venir cancelado: la tarjeta
- * lo dice. Cero filas si quien mira no ve los eventos de la comunidad.
+ * El evento de "Proximo evento": el primero que sigue y no esta cancelado, con
+ * su foto firmada (solo la suya). null si no queda ninguno entre los leidos o
+ * si quien mira no ve los eventos (cero filas): no hay tarjeta, y el enlace a
+ * "Eventos" sigue.
  */
 async function leerProximoEvento(supabase: ClienteServidor, id: string): Promise<Lectura<EventoConFoto | null>> {
   const { data, error } = await supabase.rpc("eventos_de_comunidad", {
     p_community_id: id,
     p_pasados: false,
-    p_limite: 1,
+    p_limite: PROXIMOS_A_REVISAR,
   });
   if (error) return { error };
-  const filas: EventoLeido[] = (data ?? []).slice(0, 1);
-  const [evento] = await conFotosFirmadas(supabase, filas);
+  const filas: EventoLeido[] = data ?? [];
+  const siguiente = primerEventoSinCancelar(filas);
+  if (!siguiente) return { data: null };
+  const [evento] = await conFotosFirmadas(supabase, [siguiente]);
   return { data: evento ?? null };
 }
 

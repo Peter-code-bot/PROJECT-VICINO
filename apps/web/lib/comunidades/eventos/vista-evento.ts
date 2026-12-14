@@ -67,6 +67,15 @@ export function estadoDelEvento(evento: CamposDeEstado, ahora: Date): EstadoEven
   };
 }
 
+/**
+ * El evento de "Proximo evento": el primero que no esta cancelado, en el orden
+ * en que llegan (eventos_de_comunidad los da por inicio ascendente, cancelados
+ * incluidos). La misma fila, sin copiarla; null si no queda ninguno.
+ */
+export function primerEventoSinCancelar<T extends Pick<EventoLeido, "cancelado_at">>(eventos: readonly T[]): T | null {
+  return eventos.find((evento) => !esTexto(evento.cancelado_at)) ?? null;
+}
+
 function finDelEventoSeguro(iniciaAt: string, terminaAt: string | null): string | null {
   try {
     return finDelEvento(iniciaAt, esTexto(terminaAt) ? terminaAt : null);
