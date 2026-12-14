@@ -287,8 +287,9 @@ test("candado tomado más allá del tope: si quien lo tiene ya guardó tokens nu
   await otra.termina;
 });
 
-test("el llavero pide el candado con TOPE_ESPERA_CANDADO_MS, que cubre una renovación entera de otra pestaña", async () => {
+test("el llavero pide el candado con TOPE_ESPERA_CANDADO_MS, que alcanza para UNA renovación de otra pestaña, no para cualquier dueño del candado", async () => {
   // cuentaActiva con su tope, el cerrojo de auth-js (5 s), y /token con los reintentos de auth-js (30 s) mas su tope.
+  // Un dueño en cola de enSerie, o un Quitar, puede pasarse: quien espera se rinde sin tocar nada (sesion-aislada.ts).
   assert.ok(TOPE_ESPERA_CANDADO_MS >= TOPE_ACCION_MS + 5_000 + 30_000 + TOPE_AUTH_AISLADO_MS);
   const esc = escenario(cuentaB(accessDeB("b1", T0 + 5_000)));
   await esc.llavero.token(B);
