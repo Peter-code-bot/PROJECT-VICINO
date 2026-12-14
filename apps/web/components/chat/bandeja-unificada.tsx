@@ -228,6 +228,12 @@ function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaPr
   // La revision que ya conoce el ciclo de carga, y como avisarle de otra.
   const revisionVista = useRef(revision);
   const avisarRevision = useRef<(() => void) | null>(null);
+  // El nombre de hoy: un cambio de nombre no reinicia el ciclo de carga, pero
+  // alEstado (el aviso de «venció») lo recibe siempre al dia.
+  const nombreActual = useRef(nombre);
+  useEffect(() => {
+    nombreActual.current = nombre;
+  }, [nombre]);
 
   useEffect(() => {
     let vigente = true;
@@ -261,7 +267,7 @@ function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaPr
     async function cargar(intento: number): Promise<void> {
       const estado = await leerLista(intento);
       if (!vigente) return;
-      alEstado({ userId, nombre }, estado);
+      alEstado({ userId, nombre: nombreActual.current }, estado);
       seguir({ tipo: "terminada", estado });
     }
 
@@ -290,7 +296,7 @@ function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaPr
       clearTimeout(reintento);
       avisarRevision.current = null;
     };
-  }, [userId, nombre, alEstado]);
+  }, [userId, alEstado]);
 
   useEffect(() => {
     if (revision === revisionVista.current) return;
