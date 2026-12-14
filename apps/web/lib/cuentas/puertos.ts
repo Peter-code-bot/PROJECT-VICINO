@@ -48,14 +48,14 @@ const AVISO_DEL_RESPALDO: Record<CausaDelRespaldo, { paso: string; mensaje: stri
   sin_locks: { paso: "candado_sin_locks", mensaje: "navigator.locks no disponible" },
   rechazo: { paso: "candado_rechazo", mensaje: "navigator.locks rechazo la peticion" },
 };
-const avisadasSinLocks = new Set<CausaDelRespaldo>();
+const avisadasPorCausa = new Set<CausaDelRespaldo>();
 
 /** Candado exclusivo por cuenta sobre navigator.locks (respaldo por pestana si no existe o rechaza). */
 export const conCandadoDeCuenta: Candado = crearCandado({
   locks: () => (typeof navigator === "undefined" || !navigator.locks ? null : gestorDeLocks(navigator.locks)),
   avisarSinLocks: (causa) => {
-    if (avisadasSinLocks.has(causa)) return;
-    avisadasSinLocks.add(causa);
+    if (avisadasPorCausa.has(causa)) return;
+    avisadasPorCausa.add(causa);
     const { paso, mensaje } = AVISO_DEL_RESPALDO[causa];
     reportarCuentas(paso, new Error(mensaje), "warning");
   },
