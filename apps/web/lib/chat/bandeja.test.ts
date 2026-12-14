@@ -4,7 +4,15 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { contenidoDeBandeja, filasDe, unirBandeja, type CuentaDeBandeja, type FilaDeBandeja } from "./bandeja";
+import {
+  contenidoDeBandeja,
+  filasDe,
+  filtroVigente,
+  pendienteDelFiltro,
+  unirBandeja,
+  type CuentaDeBandeja,
+  type FilaDeBandeja,
+} from "./bandeja";
 import type { ChatDeLista } from "./lista-core";
 
 const A = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -196,6 +204,34 @@ test("bajo los filtros: con filas, las filas aunque falte una dormida; sin filas
   assert.equal(contenidoDeBandeja(2, true), "filas");
   assert.equal(contenidoDeBandeja(2, false), "filas");
   assert.equal(contenidoDeBandeja(0, false), "vacio");
+});
+
+test("pendienteDelFiltro: «Todas» espera a cualquier dormida sin contestar", () => {
+  assert.equal(pendienteDelFiltro("todas", [B]), true);
+  assert.equal(pendienteDelFiltro("todas", [B, C]), true);
+  assert.equal(pendienteDelFiltro("todas", []), false);
+});
+
+test("pendienteDelFiltro: el filtro de una dormida espera solo a esa dormida", () => {
+  assert.equal(pendienteDelFiltro(B, [B, C]), true);
+  assert.equal(pendienteDelFiltro(B, [C]), false);
+  assert.equal(pendienteDelFiltro(B, []), false);
+});
+
+test("pendienteDelFiltro: el filtro de la activa nunca espera: la activa no es una dormida", () => {
+  // A es la activa: no aparece entre las dormidas sin contestar, aunque falten otras.
+  assert.equal(pendienteDelFiltro(A, [B, C]), false);
+  assert.equal(pendienteDelFiltro(A, []), false);
+});
+
+test("filtroVigente: un filtro cuya cuenta ya no esta vuelve a «Todas», y entonces vale la regla de «Todas»", () => {
+  const userIds = [A, B];
+  assert.equal(filtroVigente(B, userIds), B);
+  assert.equal(filtroVigente("todas", userIds), "todas");
+  assert.equal(filtroVigente(C, userIds), "todas");
+  // C se fue de la boveda mientras estaba elegida y B aun no contesta: se espera como en «Todas».
+  assert.equal(pendienteDelFiltro(filtroVigente(C, userIds), [B]), true);
+  assert.equal(pendienteDelFiltro(filtroVigente(C, userIds), []), false);
 });
 
 test("no muta lo que recibe", () => {

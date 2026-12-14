@@ -106,6 +106,23 @@ export function filasDe(bandeja: Bandeja, filtro: FiltroBandeja): FilaDeBandeja[
   return bandeja.filas.filter((fila) => fila.cuenta.userId === filtro);
 }
 
+/** El filtro que de verdad se muestra: si su cuenta ya no esta, vuelve a «Todas». */
+export function filtroVigente(filtro: FiltroBandeja, userIds: readonly string[]): FiltroBandeja {
+  return userIds.includes(filtro) ? filtro : "todas";
+}
+
+/**
+ * Si el filtro mostrado (`elegido`, ya con el regreso a «Todas») espera una
+ * primera respuesta. `sinResponder` son las dormidas que aun no contestan.
+ *   - «Todas»: espera mientras alguna dormida no conteste;
+ *   - una dormida: espera mientras esa no conteste;
+ *   - la activa: nunca, sus filas ya estan.
+ */
+export function pendienteDelFiltro(elegido: FiltroBandeja, sinResponder: readonly string[]): boolean {
+  if (elegido === "todas") return sinResponder.length > 0;
+  return sinResponder.includes(elegido);
+}
+
 /** Lo que se pinta bajo los filtros de la bandeja. */
 export type ContenidoDeBandeja = "filas" | "esqueleto" | "vacio";
 

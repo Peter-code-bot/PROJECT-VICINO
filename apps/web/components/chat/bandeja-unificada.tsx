@@ -14,8 +14,9 @@
  *   adelanta una espera larga a 30 s (lib/chat/ciclo-de-carga.ts). Mientras reintenta conserva su
  *   ultima lista buena y avisa.
  * - unirBandeja ordena, deduplica (D12) y suma los no leidos de los filtros.
- * - Sin filas, mientras alguna dormida no contesta por primera vez, bajo los
- *   filtros va el esqueleto de la lista (contenidoDeBandeja).
+ * - Sin filas, mientras una dormida que le toca al filtro mostrado no contesta
+ *   por primera vez, bajo los filtros va el esqueleto de la lista
+ *   (contenidoDeBandeja, pendienteDelFiltro).
  *
  * El aviso de sesion vencida no se pinta aqui sino en ChatList (useVencidas):
  * si la vencida era la unica dormida, esta bandeja se desmonta y el aviso
@@ -34,6 +35,8 @@ import { accionesDeOtraCuenta } from "@/lib/chat/acciones-de-otra-cuenta";
 import {
   contenidoDeBandeja,
   filasDe,
+  filtroVigente,
+  pendienteDelFiltro,
   unirBandeja,
   type CuentaDeBandeja,
   type FiltroBandeja,
@@ -103,11 +106,15 @@ export function BandejaUnificada({ activa, chatsDeActiva, alOcultarDeActiva, alV
   const cuentasDeBandeja = [deActiva(activa, cuentas, chatsDeActiva), ...dormidas.map(deGuardada)];
   const bandeja = unirBandeja(listasPorCuenta(activa, chatsDeActiva, dormidas, listas), activa, cuentasDeBandeja);
   // Si la cuenta del filtro ya no esta, vuelve a «Todas».
-  const elegido = cuentasDeBandeja.some((cuenta) => cuenta.userId === filtro) ? filtro : "todas";
+  const elegido = filtroVigente(
+    filtro,
+    cuentasDeBandeja.map((cuenta) => cuenta.userId),
+  );
   const filas = filasDe(bandeja, elegido);
-  // Alguna dormida aun no contesta por primera vez (ni ok, ni fallo).
-  const pendiente = dormidas.some((cuenta) => !listas.has(cuenta.userId));
-  const contenido = contenidoDeBandeja(filas.length, pendiente);
+  // Las dormidas que aun no contestan por primera vez (ni ok, ni fallo); el
+  // filtro mostrado solo espera a las que le tocan.
+  const sinResponder = dormidas.filter((cuenta) => !listas.has(cuenta.userId)).map((cuenta) => cuenta.userId);
+  const contenido = contenidoDeBandeja(filas.length, pendienteDelFiltro(elegido, sinResponder));
   const opciones: OpcionDeFiltro[] = [
     { filtro: "todas", nombre: "Todas", noLeidos: bandeja.total },
     ...cuentasDeBandeja.map((cuenta) => ({
