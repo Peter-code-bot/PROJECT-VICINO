@@ -7,6 +7,7 @@ import { Users, Package, Handshake, TrendingUp, AlertCircle, ShieldAlert } from 
 import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
 import { metricsPeriod } from "@/lib/metricas/read-report";
 import { BehaviorPanel } from "@/components/metricas/behavior-panel";
+import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
 
 export const metadata = { title: "Panel Admin — VICINO" };
 
@@ -93,7 +94,16 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
 
   return (
     <div className="space-y-8 animate-fade-in">
-      <BehaviorPanel result={behavior} scope="admin" days={days} />
+      {behavior.estado === "requiere_verificacion" ? (
+        // Sesión en aal1: el panel solo dice que falta el segundo factor, y el
+        // enlace a la pantalla para darlo va justo debajo (fuera del panel).
+        <div className="space-y-3">
+          <BehaviorPanel result={behavior} scope="admin" days={days} />
+          <AvisoSegundoFactor />
+        </div>
+      ) : (
+        <BehaviorPanel result={behavior} scope="admin" days={days} />
+      )}
       <div>
         <h1 className="text-2xl font-heading font-bold mb-1">Métricas Generales</h1>
         <p className="text-sm text-muted-foreground">Un resumen de la actividad de la plataforma en tiempo real.</p>
