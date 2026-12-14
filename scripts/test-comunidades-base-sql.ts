@@ -1,5 +1,5 @@
 /**
- * Migracion de organizadores, parte 1 (20261207100000): las seis tablas
+ * Migracion de organizadores, parte 1 (20261214120000): las seis tablas
  * nuevas, las columnas de organizador, los topes nuevos de comunidades_limite
  * y el veto que garantiza la base (triggers), con las funciones REALES de
  * comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts).

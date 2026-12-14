@@ -1,5 +1,5 @@
 /**
- * Migracion de organizadores, seccion "Miembros" (20261207100000): sacar y vetar miembros, quitar el veto, la lista
+ * Migracion de organizadores, seccion "Miembros" (20261214120000): sacar y vetar miembros, quitar el veto, la lista
  * de vetados y los numeros del mando, con las funciones REALES de comunidades cargadas en PGlite
  * (scripts/lib/pglite-comunidades.ts). El veto lo garantizan los triggers de la seccion 1 (sus pruebas, en
  * test-comunidades-base-sql.ts); aqui se prueba puerta por puerta despues de una expulsion. PGlite tiene una sola

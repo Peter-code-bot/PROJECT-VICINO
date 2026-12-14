@@ -1,5 +1,5 @@
 /**
- * Migracion de organizadores, seccion 3, segunda parte (20261207100000): editar y cancelar eventos, los avisos
+ * Migracion de organizadores, seccion 3, segunda parte (20261214120000): editar y cancelar eventos, los avisos
  * "cambio" y "cancelado", y el evento frente a la moderacion y el borrado de su hilo, con las funciones REALES de
  * comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts). El hilo se oculta y se restaura con
  * moderate_set_content_hidden, la RPC del panel de moderacion, cargada de su migracion. PGlite tiene una sola

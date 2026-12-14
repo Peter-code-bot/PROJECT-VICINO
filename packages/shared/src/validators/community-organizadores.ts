@@ -8,7 +8,7 @@ import { z } from "zod";
  * LOS LIMITES REALES VIVEN EN LA BASE, no aqui. Estos esquemas son un espejo
  * para dar un error legible antes de gastar una peticion: si alguien los
  * salta, la RPC rechaza igual con 22023 o 23514. Cada numero copia la RPC de
- * supabase/migrations/20261207100000_comunidades_organizadores.sql
+ * supabase/migrations/20261214120000_comunidades_organizadores.sql
  * (crear_invitacion_comunidad, crear_evento_comunidad, editar_evento_comunidad).
  *
  * Fechas del evento: `inicio` y `fin` son instantes ISO 8601 (con `Z` o con

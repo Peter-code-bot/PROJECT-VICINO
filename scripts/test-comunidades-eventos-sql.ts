@@ -1,5 +1,5 @@
 /**
- * Migracion de organizadores, seccion 3 (20261207100000): crear eventos, asistir y el aviso "nuevo", con las
+ * Migracion de organizadores, seccion 3 (20261214120000): crear eventos, asistir y el aviso "nuevo", con las
  * funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts). PGlite tiene una sola
  * conexion: "dos personas toman el ultimo lugar a la vez" se prueba en secuencia, y se exige que asistir tome la
  * fila del evento con FOR UPDATE despues de la llave de membresia (design.md D3). Lo que ve cada quien (las

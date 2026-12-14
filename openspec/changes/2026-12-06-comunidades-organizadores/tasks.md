@@ -30,14 +30,14 @@
       Cubre todos los escenarios de `specs/communities/spec.md`. Los dos casos "a la
       vez" van en secuencia mas una lectura de `pg_get_functiondef` que exige el
       `FOR UPDATE` (PGlite tiene una sola conexion).
-- [ ] T-11 Migracion `supabase/migrations/20261207100000_comunidades_organizadores.sql`
+- [ ] T-11 Migracion `supabase/migrations/20261214120000_comunidades_organizadores.sql`
       (ASCII, idempotente, `lock_timeout`, `DO $verify$` al final): tablas (con
       `community_post_pins`), columnas de organizador, RLS sin grants de cliente,
       triggers del veto, RPC de
       invitaciones, eventos, asistencias, fijadas, organizador, expulsion, vetos y
       numeros, topes en `comunidades_limite`, grants por funcion (`authenticated` o
       `service_role`) y `notify pgrst, 'reload schema'`.
-- [ ] T-12 Reversion `docs/rollback/20261207100000_comunidades_organizadores_rollback.sql`
+- [ ] T-12 Reversion `docs/rollback/20261214120000_comunidades_organizadores_rollback.sql`
       y prueba en PGlite de que aplicar + revertir deja el esquema como estaba.
 - [ ] T-13 `apps/web/types/database.types.ts` editado a mano (tablas nuevas no expuestas
       no hacen falta; si las columnas nuevas y las RPC).
@@ -89,7 +89,7 @@
 ## FASE 5 - Produccion
 
 - [ ] T-50 **Pedro**: `node scripts/apply-migration.mjs
-      supabase/migrations/20261207100000_comunidades_organizadores.sql --dry-run`, luego
+      supabase/migrations/20261214120000_comunidades_organizadores.sql --dry-run`, luego
       aplicar fuera de las 09:00 UTC.
 - [ ] T-51 Bajar el artefacto `database-types-production` de la CI y subirlo tal cual si
       difiere del archivo editado a mano.

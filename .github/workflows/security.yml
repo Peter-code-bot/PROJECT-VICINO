@@ -294,7 +294,7 @@ jobs:
       - name: Roles solo con la clave del panel
         run: pnpm exec tsx scripts/test-roles-sin-atajos.ts
 
-      # Comunidades para organizadores (20261207100000): invitaciones, eventos,
+      # Comunidades para organizadores (20261214120000): invitaciones, eventos,
       # fijadas, organizador, expulsion y veto, con las funciones reales de
       # comunidades en PGlite, y las pruebas de comunidades que ya pasaban.
       # El glob incluye scripts/test-comunidades-invitaciones-vista-sql.ts

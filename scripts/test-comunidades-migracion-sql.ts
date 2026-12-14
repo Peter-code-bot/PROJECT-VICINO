@@ -1,12 +1,12 @@
 /**
- * Migracion de organizadores, el cierre (20261207100000, Tarea 9), con las funciones REALES de comunidades
+ * Migracion de organizadores, el cierre (20261214120000, Tarea 9), con las funciones REALES de comunidades
  * cargadas en PGlite (scripts/lib/pglite-comunidades.ts):
  * - borrar una cuenta con todo lo nuevo: delete_user_data (seccion 7) y las FK ON DELETE SET NULL y CASCADE de
  *   las tablas y columnas nuevas;
  * - el orden en que delete_user_data toma llaves y filas, fijado con pg_get_functiondef (PGlite tiene una sola
  *   conexion: dos transacciones a la vez no se pueden probar aqui);
  * - la migracion aplicada dos veces, y la reversion
- *   (docs/rollback/20261207100000_comunidades_organizadores_rollback.sql) contra una foto del catalogo;
+ *   (docs/rollback/20261214120000_comunidades_organizadores_rollback.sql) contra una foto del catalogo;
  * - los bloques DO $verify$ y DO $sin_sobrecargas$ del final de la migracion.
  *
  * Correr: pnpm exec tsx --test scripts/test-comunidades-migracion-sql.ts
@@ -21,7 +21,7 @@ import {
   MIGRACION_ORGANIZADORES, nuevaComunidad, nuevoMiembro, nuevoPerfil,
 } from "./lib/pglite-comunidades";
 
-const REVERSION = "docs/rollback/20261207100000_comunidades_organizadores_rollback.sql";
+const REVERSION = "docs/rollback/20261214120000_comunidades_organizadores_rollback.sql";
 const VISIBILIDAD = "supabase/migrations/20260912230000_comunidades_visibilidad_solicitudes_moderadores_centro.sql";
 const SIN_LIMITES = "supabase/migrations/20260916140000_comunidades_sin_limites_y_con_imagenes.sql";
 const DELETE_FIRMA = "public.delete_user_data(uuid)";

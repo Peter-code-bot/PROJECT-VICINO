@@ -1,5 +1,5 @@
 /**
- * Migracion de organizadores, seccion 3 (20261207100000): quien ve un evento y que ve (eventos_de_comunidad,
+ * Migracion de organizadores, seccion 3 (20261214120000): quien ve un evento y que ve (eventos_de_comunidad,
  * detalle_evento, eventos_de_publicaciones y asistentes_de_evento), salir de la comunidad y los permisos de las
  * RPC de eventos, con las funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts).
  * Toda lectura filtra con comunidad_ve_eventos y oculto_por_moderacion, con los datos del propio evento y sin

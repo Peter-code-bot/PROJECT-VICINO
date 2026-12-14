@@ -1,5 +1,5 @@
 /**
- * Migracion de organizadores, seccion "Fijadas" (20261207100000): fijar y quitar publicaciones del muro y leerlas,
+ * Migracion de organizadores, seccion "Fijadas" (20261214120000): fijar y quitar publicaciones del muro y leerlas,
  * con las funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts). PGlite tiene una
  * sola conexion: la carrera entre dos que fijan se prueba exigiendo la llave comunidad:fijar:<comunidad> en el
  * texto de la funcion, no con dos sesiones (design.md D4).

@@ -1,5 +1,5 @@
 -- ===========================================================================
--- Reversion de 20261207100000_comunidades_organizadores.sql
+-- Reversion de 20261214120000_comunidades_organizadores.sql
 --
 -- Deja la base como estaba antes de la migracion:
 --   1. delete_user_data vuelve al cuerpo de produccion (20260912230000, 7.19),

@@ -285,7 +285,7 @@ function argsDeTipos(tipos: string, nombre: string): Array<{ nombre: string; tip
 }
 
 test("database.types.ts lleva los argumentos de las 22 RPC como la migracion", () => {
-  const sql = readFileSync(resolve(process.cwd(), "supabase/migrations/20261207100000_comunidades_organizadores.sql"), "utf8");
+  const sql = readFileSync(resolve(process.cwd(), "supabase/migrations/20261214120000_comunidades_organizadores.sql"), "utf8");
   const tipos = readFileSync(resolve(process.cwd(), "apps/web/types/database.types.ts"), "utf8");
   const rpc = [...sql.matchAll(/grant execute on function public\.([a-z_]+)\(/gi)]
     .map((m) => m[1]!)
@@ -303,7 +303,7 @@ test("database.types.ts lleva los argumentos de las 22 RPC como la migracion", (
 
 test("ningun mensaje de la migracion se queda sin su version acentuada", () => {
   const sql = readFileSync(
-    resolve(process.cwd(), "supabase/migrations/20261207100000_comunidades_organizadores.sql"),
+    resolve(process.cwd(), "supabase/migrations/20261214120000_comunidades_organizadores.sql"),
     "utf8",
   );
   const literales = [...sql.matchAll(/raise\s+exception\s+'((?:[^']|'')*)'/gi)].map((m) =>

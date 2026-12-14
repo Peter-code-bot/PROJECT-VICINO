@@ -49,7 +49,7 @@ export const MENSAJE_GENERICO = "Algo salió mal. Intenta de nuevo.";
  * la palabra y solo una lleva tilde).
  */
 const ACENTUADO: Record<string, string> = {
-  // Comunidades para organizadores (20261207100000): enlaces, eventos, fijadas,
+  // Comunidades para organizadores (20261214120000): enlaces, eventos, fijadas,
   // organizador y miembros. Las frases sin tilde ("Faltan datos.", "El cupo va
   // de 1 a 100000.") no entran: acentuar() las deja pasar tal cual.
   "Caducidad invalida: elige 7, 30, 90 o 365 dias.": "Caducidad inválida: elige 7, 30, 90 o 365 días.",
@@ -106,7 +106,7 @@ const ACENTUADO_CON_NUMERO: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
     /^Ya fundaste (\d+) comunidades \(limite maximo alcanzado\)\.$/,
     (m) => `Ya fundaste ${m[1]} comunidades (límite máximo alcanzado).`,
   ],
-  // Comunidades para organizadores (20261207100000).
+  // Comunidades para organizadores (20261214120000).
   [
     /^Esta comunidad ya creo (\d+) eventos hoy\. Intentalo manana\.$/,
     (m) => `Esta comunidad ya creó ${m[1]} eventos hoy. Inténtalo mañana.`,

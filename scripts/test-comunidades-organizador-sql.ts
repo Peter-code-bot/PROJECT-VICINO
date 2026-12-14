@@ -1,5 +1,5 @@
 /**
- * Migracion de organizadores, seccion "Organizador" (20261207100000): verificar al organizador de una comunidad
+ * Migracion de organizadores, seccion "Organizador" (20261214120000): verificar al organizador de una comunidad
  * (solo un admin de VICINO), leer su identidad y buscar comunidades desde el panel de admin, con las funciones
  * REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts). Regla de la insignia (D5):
  * vale mientras organizador_id = owner_id y ese perfil no este oculto.
