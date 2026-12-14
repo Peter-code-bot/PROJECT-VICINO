@@ -72,8 +72,6 @@ const ACENTUADO: Record<string, string> = {
   "La descripcion no puede pasar de 2000 caracteres.": "La descripción no puede pasar de 2000 caracteres.",
   "La direccion no puede pasar de 200 caracteres.": "La dirección no puede pasar de 200 caracteres.",
   "Unete a la comunidad para asistir.": "Únete a la comunidad para asistir.",
-  "El centro solo se puede mover hasta 1 km del punto donde se fundo la comunidad.":
-    "El centro solo se puede mover hasta 1 km del punto donde se fundó la comunidad.",
   "El mando no se quita desde aqui.": "El mando no se quita desde aquí.",
   "Esa comunidad es publica: puedes unirte directamente.": "Esa comunidad es pública: puedes unirte directamente.",
   "Esa comunidad no esta disponible.": "Esa comunidad no está disponible.",

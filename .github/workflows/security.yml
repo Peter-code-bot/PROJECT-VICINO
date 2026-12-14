@@ -314,7 +314,7 @@ jobs:
       # Hora de Puebla, calendario (.ics), como llegar y enlaces de invitacion.
       # TZ=Asia/Tokyo: si algo usa la hora local del equipo, aqui falla.
       - name: "Comunidades: hora, calendario e invitaciones"
-        run: cd apps/web && TZ=Asia/Tokyo node --import tsx --test "lib/comunidades/*.test.ts" "lib/comunidades/eventos/*.test.ts"
+        run: cd apps/web && TZ=Asia/Tokyo node --import tsx --test "lib/comunidades/*.test.ts" "lib/comunidades/eventos/*.test.ts" "lib/notificaciones/*.test.ts"
 
       # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
       # cliente no crea chats ni mueve updated_at, y en messages solo escribe
