@@ -73,6 +73,11 @@ function reportarRechazo(accion: NombreAccion, causa: { estado: string } | { sta
   Sentry.captureMessage(MENSAJE_RECHAZO, { level: "warning", tags });
 }
 
+/** Lo que la ruta contesta sin ser un fallo: el limite de uso (429) y el rechazo con texto (422). No se reportan. */
+function esRespuestaEsperada(status: number): boolean {
+  return status === 429 || status === 422;
+}
+
 /** El de enforce (lib/rate-limit.ts), que es el que devuelven sendMessage y hideChat. */
 const DEMASIADAS_SOLICITUDES = "Demasiadas solicitudes. Espera un momento e intenta de nuevo.";
 const MENSAJE_INVALIDO = "Mensaje inválido";
@@ -234,7 +239,11 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
         if (intento.tipo !== "respuesta") return false;
         if (intento.respuesta.status !== 200 || (await cuerpoValido(intento.respuesta, hechoSchema)) === null) {
           // Abortada mientras se leia la respuesta: no es un rechazo del servidor.
-          if (!signal?.aborted) reportarRechazo("leer", { status: intento.respuesta.status });
+          // Y 429 y 422 son respuestas esperadas, como en enviar y ocultar: leer
+          // corre en cada chat y cada mensaje, y un limite avisaria sin parar.
+          if (!signal?.aborted && !esRespuestaEsperada(intento.respuesta.status)) {
+            reportarRechazo("leer", { status: intento.respuesta.status });
+          }
           return false;
         }
         return true;

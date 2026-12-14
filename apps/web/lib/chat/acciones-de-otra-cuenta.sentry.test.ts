@@ -262,3 +262,15 @@ test("lo que no se reporta: exito, 429, 422, red caida y senal abortada", async 
   assert.deepEqual(sentry.captureMessage.llamadas, []);
   assert.deepEqual(sentry.captureException.llamadas, []);
 });
+
+test("leer sigue las mismas exclusiones: 429 y 422 dan false sin reporte (leer corre en cada chat y cada mensaje)", async () => {
+  for (const [caso, respuesta] of [
+    ["429", json(429, { error: "limite" })],
+    ["422", json(422, { error: "Mensaje invalido" })],
+  ] as const) {
+    const { construir, sentry } = await cargar();
+    assert.equal(await armar(construir, [TOKEN_1], [respuesta]).leer(CHAT), false, caso);
+    assert.deepEqual(sentry.captureMessage.llamadas, [], caso);
+    assert.deepEqual(sentry.captureException.llamadas, [], caso);
+  }
+});
