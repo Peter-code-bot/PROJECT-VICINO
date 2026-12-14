@@ -10,8 +10,8 @@
  * - Cada dormida: cargarListaDeCuenta con su cliente (clienteDeCuenta) y el
  *   llavero, al montar, con cada `revision` de useNoLeidosPorCuenta (un cambio
  *   en la base de esa cuenta, o la app que vuelve a primer plano) y en cada
- *   reintento. Una `revision` no reinicia la carga en vuelo ni la espera del
- *   reintento (lib/chat/ciclo-de-carga.ts). Mientras reintenta conserva su
+ *   reintento. Una `revision` no reinicia la carga en vuelo ni el intento, y
+ *   adelanta una espera larga a 30 s (lib/chat/ciclo-de-carga.ts). Mientras reintenta conserva su
  *   ultima lista buena y avisa.
  * - unirBandeja ordena, deduplica (D12) y suma los no leidos de los filtros.
  * - Sin filas, mientras alguna dormida no contesta por primera vez, bajo los
@@ -210,8 +210,9 @@ interface CargaDeDormidaProps {
 
 /**
  * Carga la lista de una dormida al montar, con cada `revision` y en cada
- * reintento. Una `revision` no reinicia la carga en vuelo ni el intento: lo
- * decide pasoDeCarga (lib/chat/ciclo-de-carga.ts). No pinta nada.
+ * reintento. Una `revision` no reinicia la carga en vuelo ni el intento, y
+ * durante una espera larga adelanta el reintento al primer paso del retroceso:
+ * lo decide pasoDeCarga (lib/chat/ciclo-de-carga.ts). No pinta nada.
  */
 function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaProps): null {
   // Un aviso a Sentry por cuenta con la bandeja abierta: sin arreglo, cada
@@ -224,6 +225,8 @@ function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaPr
   useEffect(() => {
     let vigente = true;
     let reintento: ReturnType<typeof setTimeout> | undefined;
+    // Cuando vence el reintento programado, para decirle al ciclo cuanto falta.
+    let venceEn = 0;
     let ciclo = PRIMERA_CARGA.ciclo;
     const reportar = (paso: string, error: unknown): void => {
       if (avisado.current) return;
@@ -240,7 +243,12 @@ function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaPr
 
     function hacer(accion: AccionDeCarga): void {
       if (accion.tipo === "cargar") void cargar(accion.intento);
-      else if (accion.tipo === "esperar") reintento = setTimeout(() => seguir({ tipo: "reintento" }), accion.ms);
+      else if (accion.tipo === "esperar") {
+        // Nunca mas de un temporizador de reintento: el viejo se limpia antes.
+        clearTimeout(reintento);
+        venceEn = Date.now() + accion.ms;
+        reintento = setTimeout(() => seguir({ tipo: "reintento" }), accion.ms);
+      }
     }
 
     async function cargar(intento: number): Promise<void> {
@@ -268,7 +276,7 @@ function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaPr
       });
     }
 
-    avisarRevision.current = () => seguir({ tipo: "revision" });
+    avisarRevision.current = () => seguir({ tipo: "revision", restanteMs: venceEn - Date.now() });
     hacer(PRIMERA_CARGA.accion);
     return () => {
       vigente = false;

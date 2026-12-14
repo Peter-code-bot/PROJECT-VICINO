@@ -7,14 +7,19 @@
  * primer plano) no reinicia la carga en vuelo ni el intento:
  *   - con una carga en vuelo, marca la cuenta para leer otra vez cuando acabe;
  *     asi una racha de revisiones no deja la carga sin terminar nunca;
- *   - con un reintento programado no hace nada: ese reintento ya vuelve a leer,
- *     y en una caida la espera sigue creciendo (30 s, 1, 2 y 5 min) en vez de
- *     volver a 30 s con cada revision;
+ *   - con un reintento programado lo adelanta: si falta mas que el primer paso
+ *     del retroceso (RETRASOS_REINTENTO_MS[0], 30 s), lo reprograma a ese
+ *     primer paso; si falta menos, no hace nada. El intento no cambia, asi que
+ *     si el reintento adelantado falla la espera siguiente es el siguiente paso
+ *     (1, 2 y 5 min) y no vuelve a 30 s con cada revision;
  *   - sin nada de eso, carga ya.
  * El intento vuelve a 0 solo con ok. Con `vencida` o `fuera` la cuenta no
  * aporta filas: ni reintento ni la lectura marcada.
  */
+import { RETRASOS_REINTENTO_MS } from "@/lib/cuentas/llavero";
 import type { EstadoLista } from "./cargar-lista-de-cuenta";
+
+const PRIMER_PASO_MS = RETRASOS_REINTENTO_MS[0]!;
 
 export interface CicloDeCarga {
   /** Hay una carga en vuelo. */
@@ -28,7 +33,8 @@ export interface CicloDeCarga {
 }
 
 export type EventoDeCarga =
-  | { tipo: "revision" }
+  /** `restanteMs`: lo que falta del reintento programado; solo cuenta durante una espera. */
+  | { tipo: "revision"; restanteMs?: number }
   /** La carga en vuelo contesto. */
   | { tipo: "terminada"; estado: EstadoLista }
   /** Se cumplio la espera del reintento programado. */
@@ -58,13 +64,23 @@ export function pasoDeCarga(ciclo: CicloDeCarga, evento: EventoDeCarga): PasoDeC
   switch (evento.tipo) {
     case "revision":
       if (ciclo.cargando) return { ciclo: { ...ciclo, recargar: true }, accion: NADA };
-      if (ciclo.esperando) return { ciclo, accion: NADA };
+      if (ciclo.esperando) return adelantar(ciclo, evento.restanteMs);
       return cargarCon(ciclo.intento);
     case "reintento":
       return ciclo.esperando ? cargarCon(ciclo.intento) : { ciclo, accion: NADA };
     case "terminada":
       return ciclo.cargando ? alTerminar(ciclo, evento.estado) : { ciclo, accion: NADA };
   }
+}
+
+/**
+ * Una revision durante la espera: si queda mas que el primer paso del
+ * retroceso, el reintento se reprograma a ese primer paso; el intento no
+ * cambia. Sin el tiempo restante, o con menos, no cambia nada.
+ */
+function adelantar(ciclo: CicloDeCarga, restanteMs: number | undefined): PasoDeCarga {
+  if (restanteMs === undefined || restanteMs <= PRIMER_PASO_MS) return { ciclo, accion: NADA };
+  return { ciclo, accion: { tipo: "esperar", ms: PRIMER_PASO_MS } };
 }
 
 function alTerminar(ciclo: CicloDeCarga, estado: EstadoLista): PasoDeCarga {

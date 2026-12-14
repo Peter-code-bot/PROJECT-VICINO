@@ -3,6 +3,8 @@
  * Una `revision` (un cambio en la base de esa cuenta, o la app que vuelve a
  * primer plano) no reinicia la carga en vuelo ni el intento: marca la cuenta
  * para leer otra vez cuando la carga acabe. El intento vuelve a 0 solo con ok.
+ * Durante una espera larga, una revision adelanta el reintento al primer paso
+ * del retroceso (RETRASOS_REINTENTO_MS[0]) si queda mas que eso.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -112,6 +114,50 @@ test("vencida o fuera: ni reintento ni la recarga marcada", () => {
     const paso = pasoDeCarga({ ...CARGANDO, recargar: true }, terminada(estado));
     assert.deepEqual(paso.accion, NADA, estado.estado);
     assert.deepEqual(paso.ciclo, { cargando: false, recargar: false, esperando: false, intento: 0 }, estado.estado);
+  }
+});
+
+const PRIMER_PASO_MS = RETRASOS_REINTENTO_MS[0]!;
+const ESPERANDO: CicloDeCarga = { cargando: false, recargar: false, esperando: true, intento: 2 };
+
+function revisionCon(restanteMs: number): EventoDeCarga {
+  return { tipo: "revision", restanteMs };
+}
+
+test("una revision durante una espera larga adelanta el reintento al primer paso, con el mismo intento", () => {
+  const paso = pasoDeCarga(ESPERANDO, revisionCon(240_000));
+  assert.deepEqual(paso.accion, { tipo: "esperar", ms: PRIMER_PASO_MS });
+  assert.deepEqual(paso.ciclo, ESPERANDO);
+});
+
+test("una revision con menos de un primer paso por esperar no cambia nada", () => {
+  const paso = pasoDeCarga(ESPERANDO, revisionCon(10_000));
+  assert.deepEqual(paso, { ciclo: ESPERANDO, accion: NADA });
+  assert.deepEqual(pasoDeCarga(ESPERANDO, revisionCon(PRIMER_PASO_MS)), { ciclo: ESPERANDO, accion: NADA });
+});
+
+test("una espera de 5 min con dos revisiones seguidas: la primera la lleva a 30 s y la segunda no cambia nada", () => {
+  const primera = pasoDeCarga(ESPERANDO, revisionCon(300_000));
+  assert.deepEqual(primera.accion, { tipo: "esperar", ms: PRIMER_PASO_MS });
+  // El componente reprograma el reintento: lo que queda es ya el primer paso.
+  const segunda = pasoDeCarga(primera.ciclo, revisionCon(PRIMER_PASO_MS));
+  assert.deepEqual(segunda, { ciclo: primera.ciclo, accion: NADA });
+});
+
+test("el reintento adelantado carga con el mismo intento y, si falla, la siguiente espera es el siguiente paso", () => {
+  const adelantado = pasoDeCarga(ESPERANDO, revisionCon(240_000));
+  const carga = pasoDeCarga(adelantado.ciclo, REINTENTO);
+  assert.deepEqual(carga.accion, { tipo: "cargar", intento: 2 });
+  const falla = pasoDeCarga(carga.ciclo, fallo(2));
+  assert.deepEqual(falla.accion, { tipo: "esperar", ms: RETRASOS_REINTENTO_MS[2] });
+  assert.equal(falla.ciclo.intento, 3);
+});
+
+test("una revision con una carga en vuelo sigue marcando la recarga, con o sin tiempo restante", () => {
+  for (const evento of [REVISION, revisionCon(240_000)]) {
+    const paso = pasoDeCarga({ ...CARGANDO, intento: 2 }, evento);
+    assert.deepEqual(paso.accion, NADA);
+    assert.deepEqual(paso.ciclo, { cargando: true, recargar: true, esperando: false, intento: 2 });
   }
 });
 
