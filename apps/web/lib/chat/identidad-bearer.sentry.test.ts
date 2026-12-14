@@ -28,6 +28,17 @@ async function cargar() {
   return { identidadBearer: modulo.identidadBearer, sentry };
 }
 
+/** Nombre, mensaje y pila del error y de cada `cause` encadenada, como los manda Sentry. */
+function textoDelError(error: unknown): string {
+  const partes: string[] = [];
+  const vistos = new Set<unknown>();
+  for (let actual = error; actual instanceof Error && !vistos.has(actual); actual = actual.cause) {
+    vistos.add(actual);
+    partes.push(actual.name, actual.message, actual.stack ?? "");
+  }
+  return partes.join(" ");
+}
+
 /** Un crearCliente real sobre un GoTrue falso. */
 function conGoTrue(responder: () => Response) {
   return (token: string): SupabaseClient<Database> =>
@@ -50,11 +61,12 @@ test("una respuesta sin cuenta da 503 y se reporta con la ruta y la clase del er
     assert.equal(sentry.captureException.llamadas.length, 1, nombre);
     const [error, opciones] = sentry.captureException.llamadas[0]!;
     assert.ok(error instanceof Error, nombre);
-    assert.deepEqual(opciones, { tags: { ruta: "chat-como", clase: error.constructor.name } }, nombre);
+    assert.deepEqual(opciones, { tags: { ruta: "chat-como", clase: error.name } }, nombre);
     assert.deepEqual(Object.keys(opciones ?? {}), ["tags"], `${nombre}: sin extra ni contexts`);
     // El evento entero: la excepcion (mensaje y pila) y las opciones. En esta
     // ruta real el error es un TypeError de auth-js que no nombra el token.
-    const evento = `${error.name} ${error.message} ${error.stack ?? ""} ${JSON.stringify(opciones)}`;
+    // Y su cadena de `cause`, que la integracion de errores enlazados de Sentry tambien manda.
+    const evento = `${textoDelError(error)} ${JSON.stringify(opciones)}`;
     assert.ok(!evento.includes(TOKEN), `${nombre}: sin token en el reporte`);
     assert.ok(!evento.includes(B), `${nombre}: sin id de cuenta en el reporte`);
     assert.deepEqual(sentry.captureMessage.llamadas, [], nombre);
