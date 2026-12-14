@@ -35,7 +35,7 @@ export async function verificarComunidad(communityId: string, verificar: boolean
     return { error: traducirErrorComunidad(error) };
   }
 
-  revalidatePath("/admin/comunidades");
-  revalidatePath(`/comunidades/${parsed.data.communityId}`);
+  await revalidatePath("/admin/comunidades");
+  await revalidatePath(`/comunidades/${parsed.data.communityId}`);
   return { success: true };
 }
