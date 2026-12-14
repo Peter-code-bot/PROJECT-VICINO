@@ -1,4 +1,4 @@
-﻿import { test, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
+import { test, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
 
 /**
  * Bandeja unificada del chat multicuenta (openspec/changes/chat-multicuentas,
@@ -137,6 +137,19 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
     nombreB = await nombreEnPerfil(page);
     await cambiarA(page, nombreA);
     expect(nombreB).not.toEqual(nombreA);
+
+    // Una sola vez, al principio: el servidor de desarrollo tiene que haber
+    // arrancado con el interruptor que esta corrida cree tener.
+    await page.goto("/chat");
+    await expect(page.getByRole("heading", { name: /mensajes|chat/i }).first()).toBeVisible({ timeout: 30_000 });
+    const filtros = page.getByRole("group", { name: "Filtrar por cuenta" });
+    const aviso = `El servidor no arranco con NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA=${FLAG_ENCENDIDO ? "1" : "distinto de 1"}: ese valor se fija al arrancar. Detener el servidor de la corrida anterior (reuseExistingServer lo reutiliza en silencio) y volver a correr.`;
+    if (FLAG_ENCENDIDO) {
+      await expect(filtros, aviso).toBeVisible({ timeout: 30_000 });
+    } else {
+      await page.waitForTimeout(3_000);
+      await expect(filtros, aviso).toHaveCount(0);
+    }
   });
 
   test.afterAll(async () => {
@@ -199,14 +212,23 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
 
     test("el globo de Chat es la suma de los no leidos de los filtros", async () => {
       await page.goto("/chat");
-      const filtros = await filtrosConConteo(page);
-      const suma = filtros.filter((filtro) => filtro.nombre !== "Todas").reduce((total, filtro) => total + filtro.noLeidos, 0);
+      await filtrosConConteo(page);
       const globo = page.locator('a[href="/chat"] span[aria-label$="mensajes sin leer"]');
-      if (suma === 0) {
-        await expect(globo).toHaveCount(0);
-      } else {
-        await expect(globo).toHaveAttribute("aria-label", `${suma} mensajes sin leer`, { timeout: 30_000 });
-      }
+      // Los conteos de los filtros llegan por separado y pueden moverse: la suma
+      // se lee de nuevo en cada intento, y el globo tiene que alcanzarla.
+      const sumaDeLosFiltros = async (): Promise<number> =>
+        (await filtrosConConteo(page)).filter((filtro) => filtro.nombre !== "Todas").reduce((total, filtro) => total + filtro.noLeidos, 0);
+      const etiquetaDelGlobo = async (): Promise<string | null> => ((await globo.count()) === 0 ? null : await globo.first().getAttribute("aria-label"));
+      await expect
+        .poll(
+          async () => {
+            const suma = await sumaDeLosFiltros();
+            const etiqueta = await etiquetaDelGlobo();
+            return suma === 0 ? etiqueta === null : etiqueta === `${suma} mensajes sin leer`;
+          },
+          { timeout: 30_000, message: "el globo de Chat no alcanza la suma de los filtros" },
+        )
+        .toBe(true);
     });
 
     test("la hoja «Cuentas» muestra los no leidos de B y abrirla no escribe nada", async () => {
@@ -239,7 +261,9 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
       test.skip((await fila.count()) === 0, "La bandeja no tiene filas que medir");
       const cajaFila = await fila.boundingBox();
       const avatar = await fila.locator("div.relative.shrink-0").first().boundingBox();
-      const mini = await fila.locator("span.absolute span, span.absolute div").first().boundingBox();
+      // EtiquetaCuenta (components/chat/etiqueta-cuenta.tsx): un span aria-hidden
+      // absoluto junto al avatar, cuyo hijo es el UserAvatar de 20 px.
+      const mini = await fila.locator('div.relative.shrink-0 > span[aria-hidden="true"] > *').first().boundingBox();
       test.info().annotations.push({
         type: "medidas",
         description: JSON.stringify({ chip: chip?.height, toqueAfter: toque, fila: cajaFila?.height, avatar: avatar?.height, mini: mini?.height }),
@@ -250,21 +274,29 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
     });
 
     test("cuanto dura la lista de hoy antes de la bandeja unificada", async () => {
-      await page.addInitScript(() => {
-        const marcas = { fila: 0, filtros: 0 };
-        (window as unknown as { __marcas: typeof marcas }).__marcas = marcas;
-        new MutationObserver(() => {
-          if (!marcas.fila && document.querySelector('a[href^="/chat/"]')) marcas.fila = performance.now();
-          if (!marcas.filtros && document.querySelector('[aria-label="Filtrar por cuenta"]')) marcas.filtros = performance.now();
-        }).observe(document, { childList: true, subtree: true });
-      });
-      await page.goto("/chat");
-      await expect(page.getByRole("group", { name: "Filtrar por cuenta" })).toBeVisible({ timeout: 30_000 });
-      const marcas = await page.evaluate(() => (window as unknown as { __marcas: { fila: number; filtros: number } }).__marcas);
-      test.info().annotations.push({
-        type: "intercambio",
-        description: marcas.fila ? `${Math.round(marcas.filtros - marcas.fila)} ms entre la primera fila de hoy y los filtros` : "no hubo fila de hoy antes de los filtros",
-      });
+      // Una pagina propia: un addInitScript se queda instalado para toda
+      // navegacion posterior de la pagina donde se puso, y los casos que siguen
+      // usan `page`.
+      const medida = await ctx.newPage();
+      try {
+        await medida.addInitScript(() => {
+          const marcas = { fila: 0, filtros: 0 };
+          (window as unknown as { __marcas: typeof marcas }).__marcas = marcas;
+          new MutationObserver(() => {
+            if (!marcas.fila && document.querySelector('a[href^="/chat/"]')) marcas.fila = performance.now();
+            if (!marcas.filtros && document.querySelector('[aria-label="Filtrar por cuenta"]')) marcas.filtros = performance.now();
+          }).observe(document, { childList: true, subtree: true });
+        });
+        await medida.goto("/chat");
+        await expect(medida.getByRole("group", { name: "Filtrar por cuenta" })).toBeVisible({ timeout: 30_000 });
+        const marcas = await medida.evaluate(() => (window as unknown as { __marcas: { fila: number; filtros: number } }).__marcas);
+        test.info().annotations.push({
+          type: "intercambio",
+          description: marcas.fila ? `${Math.round(marcas.filtros - marcas.fila)} ms entre la primera fila de hoy y los filtros` : "no hubo fila de hoy antes de los filtros",
+        });
+      } finally {
+        await medida.close();
+      }
     });
   });
 
@@ -317,9 +349,14 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
     test("mandar una foto como B", async () => {
       await activarC();
       await page.goto(urlDelChat);
+      // Una foto del hilo es el boton de MessagePhotos (message-photos.tsx): «Ver
+      // la foto completa» si ya esta firmada, «Foto no disponible» si aun no.
+      const fotos = page.getByRole("button", { name: /^(Ver la foto completa|Foto no disponible)$/ });
+      await expect(page.getByRole("button", { name: "Enviar mensaje" })).toBeVisible({ timeout: 30_000 });
+      const antes = await fotos.count();
       await page.locator('input[type="file"]').first().setInputFiles({ name: "e2e.png", mimeType: "image/png", buffer: PNG_1X1 });
       await page.getByRole("button", { name: "Enviar mensaje" }).click();
-      await expect(page.locator('img[src*="chat"]').last()).toBeVisible({ timeout: 30_000 });
+      await expect.poll(() => fotos.count(), { timeout: 30_000, message: "la foto no se sumo al hilo" }).toBe(antes + 1);
     });
 
     test("el conteo de B baja al abrir un chat suyo con no leidos", async () => {
@@ -337,7 +374,9 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
     test("tocar el boton de venta pide cambiar y aterriza en el mismo chat como B, sin caer en el aviso de 6 s", async () => {
       await activarC();
       await page.goto(urlDelChat);
-      const venta = page.getByRole("button", { name: "Confirmar venta" }).first();
+      // Solo el del encabezado: la tarjeta de una operacion (chat-operation-card.tsx)
+      // tambien tiene un «Confirmar venta» y chocaria en modo estricto.
+      const venta = page.locator("div.vidrio-plano").getByRole("button", { name: "Confirmar venta" });
       test.skip((await venta.count()) === 0, "Este chat no ofrece vender");
       await venta.click();
       const hoja = page.getByRole("dialog", { name: `Cambia a ${nombreB} para hacer esto` });
