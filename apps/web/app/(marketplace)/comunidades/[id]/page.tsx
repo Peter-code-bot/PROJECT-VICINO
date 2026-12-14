@@ -1,6 +1,7 @@
 import { publicProfileName } from "@vicino/shared";
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
+import type { PostgrestError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { withCommunityPhotos } from "@/lib/comunidades/group-photo";
 import { DetalleCabecera } from "@/components/comunidades/detalle-cabecera";
@@ -11,8 +12,11 @@ import type { SolicitudesIniciales } from "@/components/comunidades/comunidad-mi
 import { MuroComunidad } from "@/components/comunidades/muro-comunidad";
 import { MuroDifuminado } from "@/components/comunidades/muro-difuminado";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
-import { esMando, cursorDeUltimo } from "@/lib/comunidades/tipos";
+import { ProximoEvento } from "@/components/comunidades/proximo-evento";
+import { esMando, cursorDeUltimo, type PublicacionFijada } from "@/lib/comunidades/tipos";
 import { traducirErrorComunidad, esErrorDePermiso, esErrorNoDisponible } from "@/lib/comunidades/errores";
+import { conFotosFirmadas } from "@/lib/comunidades/eventos/leer-eventos";
+import type { EventoConFoto, EventoLeido } from "@/lib/comunidades/eventos/vista-evento";
 import { Archive } from "lucide-react";
 
 interface Props {
@@ -27,6 +31,15 @@ const PAGINA_SOLICITUDES = 30;
 
 /** Muro sin pedir: la forma exacta que devuelve cargarMuroInicial, sin cast. */
 const MURO_VACIO: Awaited<ReturnType<typeof cargarMuroInicial>> = { items: [], errorPermiso: false, error: null };
+
+/** Lo que pinta el muro cuando un extra no se pidio o fallo: el bloque no sale. */
+const SIN_FIJADAS: PublicacionFijada[] = [];
+const SIN_EVENTOS: EventoConFoto[] = [];
+
+type ClienteServidor = Awaited<ReturnType<typeof createClient>>;
+
+/** Una lectura extra del muro: el dato, o el error de la base tal cual. */
+type Lectura<T> = { data: T } | { error: PostgrestError };
 
 export async function generateMetadata({ params }: Props) {
   const { id } = await params;
@@ -80,9 +93,29 @@ export default async function ComunidadPage({ params }: Props) {
   // 42501 a quien no manda. Y solo si es privada, igual que la pantalla de
   // administrar: en una publica se entra sin solicitar.
   const pedirSolicitudes = esMando(detalle.mi_rol) && detalle.es_privada && detalle.disponible;
-  const [posts, solicitudes] = await Promise.all([
-    puedeVerMuro ? cargarMuroInicial(supabase, id) : Promise.resolve(MURO_VACIO),
+  // Los extras del muro (proximo evento, fijadas y los eventos de las
+  // publicaciones) van en el mismo Promise.all y nunca tumban la pagina: ver
+  // extraDelMuro. Los eventos necesitan los ids del muro y de las fijadas, asi
+  // que salen en cuanto esas dos lecturas llegan, sin esperar a las demas.
+  const muroP = puedeVerMuro ? cargarMuroInicial(supabase, id) : Promise.resolve(MURO_VACIO);
+  const fijadasP = puedeVerMuro
+    ? extraDelMuro("publicaciones_fijadas_de_comunidad", SIN_FIJADAS, () => leerFijadas(supabase, id))
+    : Promise.resolve(SIN_FIJADAS);
+  const [posts, solicitudes, proximoEvento, fijadas, eventos] = await Promise.all([
+    muroP,
     pedirSolicitudes ? cargarSolicitudesIniciales(supabase, id) : Promise.resolve(null),
+    puedeVerMuro
+      ? extraDelMuro<EventoConFoto | null>("eventos_de_comunidad@muro", null, () => leerProximoEvento(supabase, id))
+      : Promise.resolve(null),
+    fijadasP,
+    puedeVerMuro
+      ? extraDelMuro("eventos_de_publicaciones@muro", SIN_EVENTOS, async () => {
+          const [muro, fijadasLeidas] = await Promise.all([muroP, fijadasP]);
+          // Sin muro no hay donde pintar las tarjetas: no se pide nada.
+          if (muro.error || muro.errorPermiso) return { data: SIN_EVENTOS };
+          return leerEventosDePublicaciones(supabase, [...muro.items, ...fijadasLeidas].map((p) => p.id));
+        })
+      : Promise.resolve(SIN_EVENTOS),
   ]);
 
   const muroBloqueado = (!puedeVerMuro || posts.errorPermiso) && !detalle.soy_miembro;
@@ -106,23 +139,92 @@ export default async function ComunidadPage({ params }: Props) {
         ) : posts.error ? (
           <p className="py-10 text-center text-sm text-[color:var(--fg-muted)]">{posts.error}</p>
         ) : (
-          <MuroComunidad
-            communityId={detalle.id}
-            communityNombre={detalle.nombre}
-            esPrivada={detalle.es_privada}
-            initialPosts={posts.items}
-            initialCursor={cursorDeUltimo(posts.items, PAGINA)}
-            currentUser={currentUser}
-            puedoPublicar={detalle.soy_miembro && detalle.disponible}
-            // Reaccionar exige pertenencia (alternar_like_publicacion, 42501):
-            // un no miembro de una publica ve el muro pero no enciende corazones.
-            puedoReaccionar={detalle.soy_miembro && detalle.disponible}
-            puedoModerar={esMando(detalle.mi_rol)}
-          />
+          <>
+            {proximoEvento && <ProximoEvento evento={proximoEvento} communityId={detalle.id} />}
+            <MuroComunidad
+              communityId={detalle.id}
+              communityNombre={detalle.nombre}
+              esPrivada={detalle.es_privada}
+              initialPosts={posts.items}
+              initialCursor={cursorDeUltimo(posts.items, PAGINA)}
+              currentUser={currentUser}
+              puedoPublicar={detalle.soy_miembro && detalle.disponible}
+              // Reaccionar exige pertenencia (alternar_like_publicacion, 42501):
+              // un no miembro de una publica ve el muro pero no enciende corazones.
+              puedoReaccionar={detalle.soy_miembro && detalle.disponible}
+              puedoModerar={esMando(detalle.mi_rol)}
+              // Fijar es del mando (fijar_publicacion_comunidad responde 42501 a los demas).
+              puedoFijar={esMando(detalle.mi_rol) && detalle.disponible}
+              initialFijadas={fijadas}
+              initialEventos={eventos}
+            />
+          </>
         )}
       </section>
     </div>
   );
+}
+
+/**
+ * Los extras del muro nunca tumban la pagina: si una lectura falla -- por
+ * ejemplo PGRST202 porque el codigo llego a produccion antes que la
+ * migracion -- ese bloque no se pinta y el muro sigue. A Sentry va como ya lo
+ * hace la pagina: todo menos el 42501 y el P0002, que dicen que la comunidad
+ * se cerro o se archivo entre una lectura y otra. El catch cubre ademas lo que
+ * lance la firma de las fotos.
+ */
+async function extraDelMuro<T>(accion: string, vacio: T, leer: () => Promise<Lectura<T>>): Promise<T> {
+  try {
+    const r = await leer();
+    if ("data" in r) return r.data;
+    if (!esErrorDePermiso(r.error) && !esErrorNoDisponible(r.error)) {
+      Sentry.captureException(r.error, { tags: { action: accion } });
+    }
+    return vacio;
+  } catch (error) {
+    Sentry.captureException(error, { tags: { action: accion } });
+    return vacio;
+  }
+}
+
+/**
+ * El evento que sigue, con su foto firmada. Puede venir cancelado: la tarjeta
+ * lo dice. Cero filas si quien mira no ve los eventos de la comunidad.
+ */
+async function leerProximoEvento(supabase: ClienteServidor, id: string): Promise<Lectura<EventoConFoto | null>> {
+  const { data, error } = await supabase.rpc("eventos_de_comunidad", {
+    p_community_id: id,
+    p_pasados: false,
+    p_limite: 1,
+  });
+  if (error) return { error };
+  const filas: EventoLeido[] = (data ?? []).slice(0, 1);
+  const [evento] = await conFotosFirmadas(supabase, filas);
+  return { data: evento ?? null };
+}
+
+/** Las fijadas que quien mira puede ver (a lo mas 3, la mas reciente primero). */
+async function leerFijadas(supabase: ClienteServidor, id: string): Promise<Lectura<PublicacionFijada[]>> {
+  const { data, error } = await supabase.rpc("publicaciones_fijadas_de_comunidad", { p_community_id: id });
+  if (error) return { error };
+  return { data: data ?? [] };
+}
+
+/**
+ * Los eventos de lo que se pinta de entrada: la primera pagina del muro y las
+ * fijadas, porque una fijada puede ser de un evento mas viejo que esa pagina.
+ * Son a lo mas 30 + 3 ids; la base mira los primeros 50.
+ */
+async function leerEventosDePublicaciones(
+  supabase: ClienteServidor,
+  postIds: string[],
+): Promise<Lectura<EventoConFoto[]>> {
+  const ids = [...new Set(postIds)];
+  if (ids.length === 0) return { data: SIN_EVENTOS };
+  const { data, error } = await supabase.rpc("eventos_de_publicaciones", { p_post_ids: ids });
+  if (error) return { error };
+  const filas: EventoLeido[] = data ?? [];
+  return { data: await conFotosFirmadas(supabase, filas) };
 }
 
 async function cargarSolicitudesIniciales(
