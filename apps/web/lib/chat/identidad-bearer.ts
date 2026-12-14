@@ -53,11 +53,17 @@ function credencialRechazada(error: unknown): boolean {
   return isAuthApiError(error) && (error.status === 401 || error.status === 403 || error.status === 404);
 }
 
-/** El nombre de la clase del error; para lo que no es un objeto, su tipo. Nunca su contenido. */
+/**
+ * La clase del error para la etiqueta: su `name`, que es estable (TypeError,
+ * AuthError...) y no el nombre de su constructor, que el build del servidor
+ * puede minificar en las clases propias. Un Error que no fija su `name` dice
+ * «Error»; un objeto que no es Error, «Object»; para lo demas, su tipo. Nunca
+ * su contenido.
+ */
 function claseDelError(error: unknown): string {
-  if (typeof error !== "object" || error === null) return typeof error;
-  const nombre = (error as { constructor?: { name?: unknown } }).constructor?.name;
-  return typeof nombre === "string" && nombre !== "" ? nombre : "Object";
+  if (error instanceof Error) return typeof error.name === "string" && error.name !== "" ? error.name : "Error";
+  if (typeof error === "object" && error !== null) return "Object";
+  return typeof error;
 }
 
 /**

@@ -80,7 +80,9 @@ test("el cliente que lanza al verificar tambien da 503 y se reporta con su clase
   } as unknown as SupabaseClient<Database>;
   assert.deepEqual(await identidadBearer(TOKEN, () => clienteQueLanza), { ok: false, status: 503 });
   assert.deepEqual(sentry.captureException.llamadas.map(([, opciones]) => opciones), [
-    { tags: { ruta: "chat-como", clase: "FalloRaro" } },
+    // `FalloRaro` no fija su `name`: la clase puede salir minificada del build,
+    // asi que la etiqueta no la usa y dice «Error» (ver el test de la clase).
+    { tags: { ruta: "chat-como", clase: "Error" } },
   ]);
   // La excepcion pasa a Sentry tal cual, como manda el contrato: lo que dice su
   // mensaje es de quien la lanzo. Aqui un error ajeno SI nombra el token, y
@@ -103,6 +105,37 @@ test("un valor lanzado que no es un Error se reporta con la clase tipo, sin su c
   assert.equal(sentry.captureException.llamadas.length, 1);
   const [, opciones] = sentry.captureException.llamadas[0]!;
   assert.deepEqual(opciones, { tags: { ruta: "chat-como", clase: "string" } });
+});
+
+test("la etiqueta clase usa el `name` del error y no el de su constructor, que el build del servidor puede minificar", async () => {
+  // Una clase propia minificada: su constructor se llama «a» pero su `name` sigue siendo «Error».
+  const Minificada = class a extends Error {};
+  // Una clase propia que fija su `name`, como AuthError de auth-js: ese es estable.
+  class ConNombre extends Error {
+    constructor() {
+      super("x");
+      this.name = "ConNombre";
+    }
+  }
+  const casos: Array<[string, unknown, string]> = [
+    ["builtin", new TypeError("x"), "TypeError"],
+    ["clase propia minificada", new Minificada("x"), "Error"],
+    ["clase propia con name", new ConNombre(), "ConNombre"],
+    ["objeto sin ser Error", { message: "x" }, "Object"],
+    ["texto", "x", "string"],
+  ];
+  for (const [nombre, lanzado, clase] of casos) {
+    const { identidadBearer, sentry } = await cargar();
+    const cliente = {
+      auth: {
+        getUser: async () => {
+          throw lanzado;
+        },
+      },
+    } as unknown as SupabaseClient<Database>;
+    assert.deepEqual(await identidadBearer(TOKEN, () => cliente), { ok: false, status: 503 }, nombre);
+    assert.deepEqual(sentry.captureException.llamadas.map(([, opciones]) => opciones), [{ tags: { ruta: "chat-como", clase } }], nombre);
+  }
 });
 
 test("un Sentry que lanza no cambia el 503: reportar nunca rompe la respuesta", async () => {
