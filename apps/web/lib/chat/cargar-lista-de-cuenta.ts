@@ -8,7 +8,8 @@
  * rechazado es el vigente.
  *
  * Que devuelve (tabla de fallos de design.md):
- *   - El llavero dice `vencida`: "vencida". La bandeja avisa.
+ *   - El llavero dice `vencida`: "vencida". El aviso ya lo dio el llavero en su
+ *     `renovar` (useVencidas lo escucha); el `alVencida` de la bandeja solo lo repite.
  *   - El llavero dice `fuera` o `activa`: "fuera". La bandeja la quita sin aviso.
  *   - Cualquier otro error: "reintentando", con la espera de
  *     RETRASOS_REINTENTO_MS que toca a `intento`. Eso cubre sin red, el llavero

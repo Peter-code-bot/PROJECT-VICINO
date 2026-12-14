@@ -176,7 +176,7 @@ export function abrirVivoDeCuenta(opciones: OpcionesVivo): VivoDeCuenta {
   };
 }
 
-/** La fabrica de use-chat-unread-count.ts, con el cliente y el id de la dormida. */
+/** Espejo de use-chat-unread-count.ts:53-76; cambiar ambos. Con el cliente y el id de la dormida. */
 function canalDeNoLeidos(
   supabase: SupabaseClient<Database>,
   topic: string,

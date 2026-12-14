@@ -180,7 +180,7 @@ test("tras el primer conteo registra los dos canales de esa cuenta", async (t) =
   // setAuth() SIN argumentos va antes de registrar: Realtime pide el token
   // de la cuenta a su callback, y lo vuelve a pedir en cada latido.
   assert.deepEqual(banco.registro, ["contar", "alConteo:2", "setAuth(0)", `registrar:${COMPRADOR}`, `registrar:${VENDEDOR}`]);
-  // La misma fabrica que use-chat-unread-count.ts, con el id de la dormida.
+  // Espejo de use-chat-unread-count.ts:53-76; cambiar ambos. Con el id de la dormida.
   assert.deepEqual(
     banco.canales.map((canal) => [canal.topic, canal.tipo, canal.config]),
     [

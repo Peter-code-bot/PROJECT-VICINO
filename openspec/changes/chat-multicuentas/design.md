@@ -325,7 +325,20 @@ Authorization: Bearer <access token de B>
 → 200 { ok: true, datos }        (la misma forma que devuelve la acción de hoy)
   400 { error: "datos" }         401 { error: "sesion" }   403 { error: "origen" }
   429 { error: "limite" }        503 { error: "auth" }
+  422 { error: <texto> }         503 { error: "servicio" }
 ```
+
+Los estados del código, además de los de arriba:
+
+- **422 `{ error }`:** el texto no pasa la prevalidación (`route.ts`, antes de
+  Auth) o el núcleo rechaza `enviar` u `ocultar`.
+- **503 `{ error: "servicio" }`:** una excepción dentro de la ruta; llega a
+  Sentry con etiquetas fijas y sin extra.
+- **`leer`:** responde `{ ok }` con el estado que devuelve `marcarLeido`
+  (200, 400, 404 o 503). Nunca da 422.
+- **404 sin cuerpo:** con el interruptor apagado, la ruta no existe.
+
+El lado del navegador ya maneja todos estos estados.
 
 - **Identidad:** `lib/chat/identidad-bearer.ts`.
   - Exige `Authorization: Bearer <jwt>` y **nunca** lee cookies.
@@ -572,9 +585,9 @@ se cambia de cuenta.
 | Bandeja, cargar B | 4xx al refrescar B | «La sesión de <B> venció. Vuelve a entrar.» | B fuera de la bóveda; A intacta |
 | Bandeja, cargar B | Red, 5xx, 429 o tope | «No pudimos cargar los chats de <B>. Reintentando.» | B en la bóveda; reintento con espera creciente |
 | Bandeja, cargar B | Error de PostgREST (no de auth) | El mismo aviso de reintento | Sentry `warning` sin tokens |
-| Chat como B, enviar | 401 de `/api/chat/como` | «La sesión de <B> venció.» El texto se queda en la caja | El llavero la marca `vencida` y la quita |
+| Chat como B, enviar | 401 de `/api/chat/como` | Se deshace el mensaje optimista, igual que hoy con la cuenta activa; el texto escrito se pierde, salvo que el envío llevara fotos. El llavero la marca `vencida` y la quita de la bóveda, y el chat muestra «Esa cuenta ya no está en este teléfono.» | B fuera de la bóveda; conservar el texto escrito queda fuera de la fase 1 |
 | Chat como B, enviar | 429 | El mismo aviso de límite que da hoy la acción | Nada cambió |
-| Chat como B, enviar | Red | La misma falla optimista de hoy, con reintento | Nada cambió |
+| Chat como B, enviar | Red | La misma falla optimista de hoy (se deshace el mensaje; el texto se pierde salvo con fotos) | Nada cambió |
 | Chat como B, fotos | Falla la subida | El mismo aviso de hoy | Se borran las rutas subidas (`chat-window.tsx:373`) |
 | Chat como B | B sale de la bóveda | «Esa cuenta ya no está en este teléfono.» | Cliente de B soltado |
 | Cascarón | Ninguna cuenta guardada participa | La pantalla de no encontrado de hoy | Nada |
@@ -821,7 +834,7 @@ punto dice qué hace el código y qué decisión toca.
   `crear_contexto_consulta_metricas` (`:340`), con el flag
   `VICINO_BEHAVIOR_ATTRIBUTION_ENABLED`. El `rate` es `writeRateLimit` con
   `write:${user.id}` (`:313`). **Confirma D7 y D8.**
-- **`sendMessage` cuando la RLS rechaza el insert** (`actions.ts:362-368`): el
+- **`sendMessage` cuando la RLS rechaza el insert** (hoy en `lib/chat/nucleos/enviar.ts:109-116`; la acción delega ahí): el
   INSERT falla con error de Postgres (no es una respuesta de cero filas) y
   devuelve `{ error: error.message }`, el texto crudo
   (`new row violates row-level security policy…`). Solo el `23514` se traduce
@@ -856,3 +869,9 @@ punto dice qué hace el código y qué decisión toca.
   348`) y `platforms: [.iOS(.v15)]` en `CapApp-SPM/Package.swift:7`. **Confirma
   D4:** iOS 15.0 a 15.3 puede no traer `navigator.locks`, y el respaldo con
   `Map` de promesas hace falta.
+- **`setAuth()` sin argumentos (premisa de D3):** que Realtime pida el token a
+  la opción `accessToken` «al conectar y en cada latido» solo vale si se llama
+  `realtime.setAuth()` **sin argumentos**. Con un token como argumento,
+  Realtime lo fija como valor manual y deja de pedirlo, de modo que el canal
+  cerraría al vencer ese token. Quien registre canales de otra cuenta tiene
+  que llamar `setAuth()` a secas.

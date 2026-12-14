@@ -466,6 +466,10 @@ export function soltarClienteDeCuenta(userId: string): void;
 export function soltarClientesExcepto(vigentes: ReadonlySet<string>): void;
 ```
 
+> **Quitada después (commit b4a95428, Tarea 18b1):** `soltarClientesExcepto`
+> no tenía ninguna llamada, así que se borró. El texto de arriba se deja como
+> estaba.
+
 Pasos:
 
 - [ ] **Paso 1. Escribir las pruebas que fallan.** Usan
@@ -794,7 +798,11 @@ export function etiquetaNoLeidos(n: number): string;       // "<n> no leídos"
 - **Un 422:** devuelve el `error` del servidor.
 - **Un 400:** devuelve `{ error: "Mensaje inválido" }`.
 - **Red, 5xx o cualquier otro status:** la promesa rechaza, igual que una
-  acción de servidor caída. Así la caja conserva el texto, como hoy.
+  acción de servidor caída. Un envío fallido como otra cuenta se comporta
+  como hoy con la activa: se deshace el mensaje optimista y el texto escrito
+  se pierde, salvo que el envío llevara fotos. Con la sesión vencida, el
+  llavero quita esa cuenta y el chat muestra el aviso de cuenta ausente.
+  Conservar el texto escrito queda fuera de la fase 1.
 - **`leer`:** nunca lanza.
 - **`anteriores`:** llama directo a
   `mensajesAnteriores({ supabase, userId }, …)`.
@@ -878,7 +886,8 @@ Pasos:
 **Interfaces:**
 
 - Usa: `contarNoLeidos` (tarea 8), `clienteDeCuenta` y `soltarClientesExcepto`
-  (tarea 6), `RETRASOS_REINTENTO_MS` (tarea 4), y `canalesGestionados`,
+  (tarea 6; esta última se quitó en b4a95428 por no tener llamadas),
+  `RETRASOS_REINTENTO_MS` (tarea 4), y `canalesGestionados`,
   `refrescoCoalescido` e `iniciarPausaNativa`.
 - Produce:
 
@@ -909,7 +918,7 @@ export function useNoLeidosPorCuenta(): NoLeidosCuentas;
   `visibilitychange` llama a `controlador.confirmarEstado(visible)`, y al volver
   a visible, a `vivo.alVolver()`.
 - `soltarClientesExcepto(new Set(ids))` cada vez que cambia la lista de
-  dormidas.
+  dormidas. *(Quitada en b4a95428: no tenía llamadas.)*
 - Con el interruptor apagado devuelve mapas vacíos sin crear nada.
 
 **La hoja:** pone `<span aria-label={etiquetaNoLeidos(n)}>` junto a cada dormida

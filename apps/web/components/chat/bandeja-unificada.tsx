@@ -179,10 +179,13 @@ export function AvisoDeCuenta({ texto }: { texto: string }) {
 
 /**
  * Las cuentas que vencieron con /chat abierta, para el aviso «La sesión de
- * <cuenta> venció. Vuelve a entrar.». Escucha al llavero
- * (suscribirVencidas) y a la bandeja, que avisa cuando su carga da `vencida`;
- * la misma cuenta avisa una sola vez. Una cuenta que vuelve a la boveda deja
- * de avisar. Con el interruptor apagado no toca el llavero.
+ * <cuenta> venció. Vuelve a entrar.». La fuente real es el llavero
+ * (suscribirVencidas): todo `vencida` que ve la carga de una dormida sale de
+ * su `renovar`, que avisa antes de devolver. El `avisar` que se pasa a la
+ * bandeja (`alVencida`) solo repite ese aviso; se queda como respaldo por si
+ * el llavero dejara de avisar. La misma cuenta avisa una sola vez. Una cuenta
+ * que vuelve a la boveda deja de avisar. Con el interruptor apagado no toca el
+ * llavero.
  */
 export function useVencidas(
   activo: boolean,
