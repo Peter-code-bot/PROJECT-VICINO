@@ -86,6 +86,16 @@ export function normalizarPadron(filas: FilaPadron[]): MiembroComunidad[] {
   });
 }
 
+/** La lista sin esa persona (nueva lista; la original no se toca). */
+export function quitarDelPadron(lista: MiembroComunidad[], userId: string): MiembroComunidad[] {
+  return lista.filter((m) => m.user_id !== userId);
+}
+
+/** La lista con el rol de una persona cambiado (nueva lista; la original no se toca). */
+export function cambiarRolEnPadron(lista: MiembroComunidad[], userId: string, role: string): MiembroComunidad[] {
+  return lista.map((m) => (m.user_id === userId ? { ...m, role } : m));
+}
+
 /** Une una pagina nueva sin repetir a nadie (por si el padron cambio entre pedidos). */
 export function unirPadron(actual: MiembroComunidad[], nuevos: MiembroComunidad[]): MiembroComunidad[] {
   const vistos = new Set(actual.map((m) => m.user_id));

@@ -14,10 +14,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { createClient } from "@/lib/supabase/client";
-import { traducirErrorComunidad } from "@/lib/comunidades/errores";
-import { leerPaginaPadron } from "@/lib/comunidades/leer-padron";
-import { puedoSacar, unirPadron, type CursorPadron } from "@/lib/comunidades/miembros";
+import { puedoSacar } from "@/lib/comunidades/miembros";
+import type { PadronCompartido } from "./use-padron";
 import type { MiembroComunidad, RolComunidad, VetadoDeComunidad } from "@/lib/comunidades/tipos";
 import {
   cargarVetados,
@@ -29,7 +27,8 @@ interface MiembrosSeccionProps {
   communityId: string;
   miRol: RolComunidad;
   miUserId: string;
-  iniciales: { items: MiembroComunidad[]; cursor: CursorPadron | null; error?: string };
+  /** El padron compartido con Moderadores (vive en el panel). */
+  padron: PadronCompartido;
 }
 
 type Vetados = { fase: "cargando" } | { fase: "listo"; items: VetadoDeComunidad[] } | { fase: "error"; mensaje: string };
@@ -47,11 +46,8 @@ const CLASE_BOTON =
  * vetados con "Quitar veto". Sacar deja a la persona fuera del padron y, si
  * quedo vetada, la pasa a la lista de vetados sin recargar.
  */
-export function MiembrosSeccion({ communityId, miRol, miUserId, iniciales }: MiembrosSeccionProps) {
-  const [miembros, setMiembros] = useState<MiembroComunidad[]>(iniciales.items);
-  const [cursor, setCursor] = useState<CursorPadron | null>(iniciales.cursor);
-  const [errorPadron, setErrorPadron] = useState<string | undefined>(iniciales.error);
-  const [cargandoMas, setCargandoMas] = useState(false);
+export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: MiembrosSeccionProps) {
+  const { miembros, hayMas, cargandoMas, error: errorPadron, cargarMas, quitar } = padron;
   const [vetados, setVetados] = useState<Vetados>({ fase: "cargando" });
   const [porSacar, setPorSacar] = useState<MiembroComunidad | null>(null);
   const [tambienVetar, setTambienVetar] = useState(true);
@@ -74,25 +70,6 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, iniciales }: Mie
     };
   }, [communityId]);
 
-  async function cargarMas() {
-    if (cargandoMas || !cursor) return;
-    setCargandoMas(true);
-    try {
-      const r = await leerPaginaPadron(createClient(), communityId, cursor);
-      if ("error" in r) {
-        toast.error(traducirErrorComunidad(r.error));
-        return;
-      }
-      setMiembros((actual) => unirPadron(actual, r.data.items));
-      setCursor(r.data.cursor);
-      setErrorPadron(undefined);
-    } catch {
-      toast.error("No se pudo cargar la lista. Revisa tu conexión.");
-    } finally {
-      setCargandoMas(false);
-    }
-  }
-
   function abrirSacar(m: MiembroComunidad) {
     setTambienVetar(true);
     setPorSacar(m);
@@ -109,7 +86,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, iniciales }: Mie
       return;
     }
     setPorSacar(null);
-    setMiembros((actual) => actual.filter((m) => m.user_id !== objetivo.user_id));
+    quitar(objetivo.user_id);
     if (r.data.vetado) {
       const nuevo: VetadoDeComunidad = {
         user_id: objetivo.user_id,
@@ -186,7 +163,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, iniciales }: Mie
               );
             })}
           </ul>
-          {cursor && (
+          {hayMas && (
             <div className="flex justify-center">
               <button
                 type="button"

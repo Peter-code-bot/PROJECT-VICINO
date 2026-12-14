@@ -22,6 +22,7 @@ import { EventosSeccion } from "./eventos-seccion";
 import { InvitarSeccion } from "./invitar-seccion";
 import { MiembrosSeccion } from "./miembros-seccion";
 import { NumerosSeccion } from "./numeros-seccion";
+import { usePadron } from "./use-padron";
 import { MoverCentroSheet } from "./mover-centro-sheet";
 import { ModeradoresPanel } from "./moderadores-panel";
 import { SolicitudesCola } from "./solicitudes-cola";
@@ -87,6 +88,8 @@ export function AdminPanel({
   const [cambiandoVis, setCambiandoVis] = useState(false);
   const [centro, setCentro] = useState<CentroComunidad | null>(centroInicial);
   const [moverAbierto, setMoverAbierto] = useState(false);
+  // Un solo padron para Miembros y Moderadores.
+  const padron = usePadron(detalle.id, miembros);
 
   const descCambiada = descripcion.trim() !== (detalle.descripcion ?? "").trim();
 
@@ -167,7 +170,7 @@ export function AdminPanel({
           communityId={detalle.id}
           miRol={esOwner ? "owner" : "moderator"}
           miUserId={miUserId}
-          iniciales={miembros}
+          padron={padron}
         />
       </Seccion>
 
@@ -275,7 +278,7 @@ export function AdminPanel({
           <Seccion titulo="Moderadores" texto="Nombra a personas de confianza. Solo tú puedes nombrar o quitar.">
             <ModeradoresPanel
               communityId={detalle.id}
-              miembros={miembros.items}
+              padron={padron}
               topeModeradores={topeModeradores}
               error={miembros.error}
             />

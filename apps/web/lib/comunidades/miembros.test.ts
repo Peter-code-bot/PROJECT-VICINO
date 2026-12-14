@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   PAGINA_PADRON,
+  cambiarRolEnPadron,
   filtroPadronDespuesDe,
+  quitarDelPadron,
+  unirPadron,
   puedoSacar,
   siguienteCursorPadron,
   type RolComunidad,
@@ -53,6 +56,33 @@ test("el cursor devuelto es una copia: no comparte el objeto de la fila", () => 
   const filas = [fila(1), fila(2)];
   const cursor = siguienteCursorPadron(filas, 2);
   assert.notEqual(cursor, filas[1]);
+});
+
+const miembro = (id: string, role = "member") => ({
+  user_id: id,
+  role,
+  joined_at: "2026-12-01T10:00:00.000001+00:00",
+  nombre: id,
+  foto: null,
+});
+
+test("padron compartido: quitar y cambiar rol sin mutar la lista original", () => {
+  const lista = [miembro("a"), miembro("b"), miembro("c", "moderator")];
+  const sin = quitarDelPadron(lista, "b");
+  assert.deepEqual(sin.map((m) => m.user_id), ["a", "c"]);
+  assert.equal(lista.length, 3);
+  const con = cambiarRolEnPadron(lista, "a", "moderator");
+  assert.equal(con[0]?.role, "moderator");
+  assert.equal(lista[0]?.role, "member");
+  assert.equal(con[1], lista[1]);
+  // Un id que no esta deja la lista igual.
+  assert.deepEqual(cambiarRolEnPadron(lista, "zz", "moderator"), lista);
+  assert.deepEqual(quitarDelPadron(lista, "zz"), lista);
+});
+
+test("padron compartido: unirPadron no repite a nadie y conserva el orden", () => {
+  const unida = unirPadron([miembro("a"), miembro("b")], [miembro("b"), miembro("c")]);
+  assert.deepEqual(unida.map((m) => m.user_id), ["a", "b", "c"]);
 });
 
 test("filtro keyset: timestamp entre comillas, sin pasar por Date", () => {
