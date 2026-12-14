@@ -300,19 +300,25 @@ test("un Sentry que lanza no cambia lo que recibe quien llama: reportar nunca ro
   // leer: false, sin rechazar (su respuesta del servidor y su llavero fallan los dos con el SDK roto).
   assert.equal(await armar(construir, [TOKEN_1], [json(503, { ok: false })]).leer(CHAT), false);
   assert.equal(await armar(construir, [new SesionDeCuentaNoDisponible("sin_red")], []).leer(CHAT), false);
-  // anteriores: el rechazo del llavero se reporta aparte y el resultado es el de siempre.
-  const clienteSinToken = createClient<Database>("https://sintetico.supabase.invalid", "anon-sintetica", {
-    global: { fetch: async () => json(500, { message: "x" }) },
-  });
-  const anteriores = await construir({
-    userId: B,
-    nombre: "Tacos Lupe",
-    supabase: clienteSinToken,
-    token: async () => {
-      throw new SesionDeCuentaNoDisponible("vencida");
-    },
-  }).anteriores(CHAT, "2026-12-01T00:00:00Z");
-  assert.ok(typeof anteriores === "object" && anteriores !== null);
+  // anteriores: el rechazo del llavero se reporta aparte y el resultado es el de siempre:
+  // el mismo que con un SDK que funciona, con items vacios y el texto de error de la base.
+  const anterioresCon = (alConstruir: Construir) =>
+    alConstruir({
+      userId: B,
+      nombre: "Tacos Lupe",
+      supabase: createClient<Database>("https://sintetico.supabase.invalid", "anon-sintetica", {
+        global: { fetch: async () => json(500, { message: "x" }) },
+      }),
+      token: async () => {
+        throw new SesionDeCuentaNoDisponible("vencida");
+      },
+    }).anteriores(CHAT, "2026-12-01T00:00:00Z");
+  const conSdkSano = await anterioresCon((await cargar()).construir);
+  const conSdkRoto = await anterioresCon(construir);
+  assert.deepEqual(conSdkRoto.items, []);
+  assert.equal(conSdkRoto.nextCursor, null);
+  assert.ok(conSdkRoto.error, "el error le sigue llegando a quien llama");
+  assert.deepEqual(conSdkRoto, conSdkSano);
 });
 
 test("leer reporta un 422 fuera de contrato, una vez, y no uno con su cuerpo valido", async () => {
