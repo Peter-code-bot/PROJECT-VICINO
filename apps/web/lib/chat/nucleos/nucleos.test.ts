@@ -175,6 +175,20 @@ test("enviar en un chat ajeno: si la RLS rechaza el insert, devuelve lo mismo qu
   assert.deepEqual(rutas(peticiones), ["POST /rest/v1/messages"]);
 });
 
+test("enviar: un chatId que no es uuid lo rechaza el esquema Zod, sin insertar", async () => {
+  // El texto pasa el prefiltro; solo sendMessageSchema puede frenarlo.
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(() => insertado(), peticiones);
+
+  const resultado = await enviarMensaje({ supabase, userId: A }, entrada({ chatId: "no-es-un-uuid" }));
+
+  assert.ok("error" in resultado, "devuelve un error");
+  assert.equal(typeof resultado.error, "string");
+  assert.notEqual(resultado.error, "Mensaje inválido", "viene del esquema, no del prefiltro");
+  assert.ok(resultado.error.length > 0);
+  assert.deepEqual(peticiones, []);
+});
+
 // --- marcar leido -----------------------------------------------------------
 
 type MarcarLeido = typeof import("./marcar-leido");
@@ -254,6 +268,34 @@ test("marcarLeido: error de RPC da 503", async () => {
   ]);
   assert.doesNotMatch(JSON.stringify(sentry.captureException.llamadas), new RegExp(A));
   assert.doesNotMatch(JSON.stringify(sentry.captureException.llamadas), new RegExp(CHAT));
+});
+
+test("marcarLeido: un chatId que no es uuid da 400 sin pedir nada", async () => {
+  const { marcarLeido, sentry } = await cargarMarcarLeido();
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(() => sinContenido(), peticiones);
+
+  const resultado = await marcarLeido({ supabase, userId: A }, "no-es-un-uuid");
+
+  assert.deepEqual(resultado, { ok: false, status: 400 });
+  assert.deepEqual(peticiones, []);
+  assert.deepEqual(sentry.captureException.llamadas, []);
+});
+
+test("marcarLeido: si la consulta de membresia falla da 503 sin RPC", async () => {
+  const { marcarLeido, sentry } = await cargarMarcarLeido();
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(
+    () => errorPostgrest(500, { code: "XX000", message: "sintetico: la base no contesta" }),
+    peticiones,
+  );
+
+  const resultado = await marcarLeido({ supabase, userId: A }, CHAT);
+
+  assert.deepEqual(resultado, { ok: false, status: 503 });
+  assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats"]);
+  // Solo se registra el fallo de la RPC, no el de la membresia.
+  assert.deepEqual(sentry.captureException.llamadas, []);
 });
 
 // --- ocultar ----------------------------------------------------------------
@@ -353,7 +395,45 @@ test("anteriores: respeta deleted_at de su lado", async () => {
   }
 });
 
+test("anteriores: un chat ajeno devuelve «No autorizado» sin pedir mensajes", async () => {
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(() => Response.json(chatEntre(B, C)), peticiones);
+
+  const resultado = await mensajesAnteriores({ supabase, userId: A }, { chatId: CHAT, cursor: CURSOR });
+
+  assert.deepEqual(resultado, { items: [], nextCursor: null, error: "No autorizado" });
+  assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats"]);
+});
+
+test("anteriores: un chat que la RLS no deja ver devuelve «Chat no encontrado»", async () => {
+  const peticiones: Peticion[] = [];
+  // .single() sin filas: PostgREST contesta 406 y supabase-js deja data en null.
+  const supabase = clienteFalso(
+    () => errorPostgrest(406, { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned" }),
+    peticiones,
+  );
+
+  const resultado = await mensajesAnteriores({ supabase, userId: A }, { chatId: CHAT, cursor: CURSOR });
+
+  assert.deepEqual(resultado, { items: [], nextCursor: null, error: "Chat no encontrado" });
+  assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats"]);
+});
+
 // --- no leidos ----------------------------------------------------------------
+
+test("contarNoLeidos: si falla cualquiera de los dos lados da 0 con el error fijo", async () => {
+  for (const fallaEl of ["no_leidos_comprador", "no_leidos_vendedor"]) {
+    const supabase = clienteFalso((url) =>
+      url.searchParams.get("select") === fallaEl
+        ? errorPostgrest(500, { code: "XX000", message: "sintetico: falla" })
+        : Response.json([{ no_leidos_comprador: 5, no_leidos_vendedor: 5 }]),
+    );
+
+    const resultado = await contarNoLeidos({ supabase, userId: A });
+
+    assert.deepEqual(resultado, { count: 0, userId: A, error: "No se pudo actualizar el contador" });
+  }
+});
 
 test("contarNoLeidos suma los dos lados", async () => {
   const peticiones: Peticion[] = [];

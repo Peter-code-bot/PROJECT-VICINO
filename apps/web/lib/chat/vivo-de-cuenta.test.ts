@@ -44,6 +44,8 @@ interface Banco {
   respuesta: Respuesta;
   /** Lo que deja setAuth() en accessTokenValue. */
   token: string | null;
+  /** Lo que hace setAuth(): nada, lanzar un error o esperar una promesa que el test rechaza. */
+  setAuth: Error | Promise<void> | null;
 }
 
 function relojFalso(t: TestContext): void {
@@ -60,7 +62,9 @@ function cuantos(banco: Banco, entrada: string): number {
   return banco.registro.filter((e) => e === entrada).length;
 }
 
-function montar(inicial: { respuesta?: Respuesta; token?: string | null } = {}): Banco {
+function montar(
+  inicial: { respuesta?: Respuesta; token?: string | null; setAuth?: Error | Promise<void> | null } = {},
+): Banco {
   const banco: Banco = {
     vivo: { cerrar() {}, alVolver() {} },
     registro: [],
@@ -68,11 +72,15 @@ function montar(inicial: { respuesta?: Respuesta; token?: string | null } = {}):
     fallos: [],
     respuesta: inicial.respuesta ?? bien(2),
     token: inicial.token === undefined ? "jwt-de-b" : inicial.token,
+    setAuth: inicial.setAuth ?? null,
   };
   const realtime = {
     accessTokenValue: null as string | null,
     async setAuth(...argumentos: unknown[]): Promise<void> {
       banco.registro.push(`setAuth(${argumentos.length})`);
+      const fallo = banco.setAuth;
+      if (fallo instanceof Error) throw fallo;
+      if (fallo) await fallo;
       realtime.accessTokenValue = banco.token;
     },
   };
@@ -374,6 +382,102 @@ test("alVolver descarta el conteo que estaba en vuelo", async (t) => {
     "alConteo:6", "setAuth(0)", `registrar:${COMPRADOR}`, `registrar:${VENDEDOR}`,
   ]);
   banco.vivo.cerrar();
+});
+
+test("los callbacks de los canales viejos no hacen nada tras alVolver", async (t) => {
+  relojFalso(t);
+  const { banco, desde } = await abierto();
+  const [compradorViejo, vendedorViejo] = banco.canales;
+
+  banco.vivo.alVolver();
+  await vaciar();
+  const trasVolver = banco.registro.length;
+  assert.ok(banco.registro.slice(desde).includes(`registrar:${COMPRADOR}`), "los canales nuevos ya estan");
+
+  // Los canales viejos ya se quitaron: su cambio y su SUBSCRIBED no releen ni avisan.
+  compradorViejo!.cambio();
+  vendedorViejo!.cambio();
+  compradorViejo!.estado("SUBSCRIBED");
+  vendedorViejo!.estado("SUBSCRIBED");
+  t.mock.timers.tick(600_000);
+  await vaciar();
+  assert.deepEqual(banco.registro.slice(trasVolver), []);
+
+  // Los nuevos si responden.
+  banco.canales[2]!.cambio();
+  t.mock.timers.tick(300);
+  await vaciar();
+  assert.deepEqual(banco.registro.slice(trasVolver), ["alCambio", "contar", "alConteo:2"]);
+  banco.vivo.cerrar();
+});
+
+test("alVolver con un token vacio no registra canales y reintenta a los 30 s", async (t) => {
+  relojFalso(t);
+  const { banco, desde } = await abierto();
+  banco.token = "";
+
+  banco.vivo.alVolver();
+  await vaciar();
+  assert.deepEqual(banco.registro.slice(desde), [
+    `quitar:${COMPRADOR}`, `quitar:${VENDEDOR}`, "alCambio", "contar", "alConteo:2", "setAuth(0)", "alFallar",
+  ]);
+  assert.ok(banco.fallos[0] instanceof Error);
+  assert.equal(banco.canales.length, 2, "no se creo ningun canal sin token");
+
+  banco.token = "jwt-de-b";
+  const antes = banco.registro.length;
+  t.mock.timers.tick(30_000);
+  await vaciar();
+  assert.deepEqual(banco.registro.slice(antes), [
+    "contar", "alConteo:2", "setAuth(0)", `registrar:${COMPRADOR}`, `registrar:${VENDEDOR}`,
+  ]);
+  banco.vivo.cerrar();
+});
+
+test("un setAuth() que rechaza avisa, no registra canales y reintenta a los 30 s", async (t) => {
+  relojFalso(t);
+  const lanza = new Error("setAuth roto");
+  const banco = montar({ setAuth: lanza });
+  await vaciar();
+
+  assert.deepEqual(banco.registro, ["contar", "alConteo:2", "setAuth(0)", "alFallar"]);
+  assert.equal(banco.fallos[0], lanza);
+  assert.equal(banco.canales.length, 0);
+
+  banco.setAuth = null;
+  t.mock.timers.tick(30_000);
+  await vaciar();
+  assert.equal(cuantos(banco, `registrar:${COMPRADOR}`), 1);
+  assert.equal(cuantos(banco, `registrar:${VENDEDOR}`), 1);
+  assert.equal(cuantos(banco, "alFallar"), 1);
+  banco.vivo.cerrar();
+});
+
+test("un setAuth() que rechaza despues de cerrar o de alVolver no avisa", async (t) => {
+  relojFalso(t);
+
+  // Cerrado mientras setAuth() esta en vuelo.
+  let rechazarCierre: (error: Error) => void = () => {};
+  const cerrada = montar({ setAuth: new Promise<void>((_, rechazar) => { rechazarCierre = rechazar; }) });
+  await vaciar();
+  assert.deepEqual(cerrada.registro, ["contar", "alConteo:2", "setAuth(0)"]);
+  cerrada.vivo.cerrar();
+  rechazarCierre(new Error("tarde"));
+  t.mock.timers.tick(600_000);
+  await vaciar();
+  assert.deepEqual(cerrada.registro, ["contar", "alConteo:2", "setAuth(0)"]);
+
+  // alVolver mientras setAuth() esta en vuelo: su rechazo es de una vuelta vieja.
+  let rechazarVuelta: (error: Error) => void = () => {};
+  const vuelta = montar({ setAuth: new Promise<void>((_, rechazar) => { rechazarVuelta = rechazar; }) });
+  await vaciar();
+  vuelta.vivo.alVolver();
+  vuelta.setAuth = null;
+  rechazarVuelta(new Error("de la vuelta vieja"));
+  await vaciar();
+  assert.equal(cuantos(vuelta, "alFallar"), 0);
+  assert.equal(cuantos(vuelta, `registrar:${COMPRADOR}`), 1);
+  vuelta.vivo.cerrar();
 });
 
 test("cuentasParaVivo: apagado, sin activa o sin dormidas da []", () => {

@@ -30,6 +30,9 @@ const B = "00000000-0000-4000-8000-00000000000b"; // la cuenta dormida: la del t
 const C = "00000000-0000-4000-8000-00000000000c"; // ajena al chat
 const CHAT = "10000000-0000-4000-8000-000000000001";
 const MENSAJE = "30000000-0000-4000-8000-000000000001";
+const PUBLICACION = "40000000-0000-4000-8000-000000000001";
+const RESPUESTA_A = "50000000-0000-4000-8000-000000000001";
+const CONTEXTO = "60000000-0000-4000-8000-000000000001";
 /** Tres partes base64url, con la forma de un JWT. Sinteticos. */
 const TOKEN_B = "cabecera-sintetica.carga-de-b.firma-de-b";
 const TOKEN_VENCIDO = "cabecera-sintetica.carga-vencida.firma-vencida";
@@ -187,6 +190,9 @@ async function supabaseFalso(estado: Estado, peticion: Peticion): Promise<Respon
         : Response.json({ code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: "The result contains 0 rows", hint: null }, { status: 406 });
     }
     return Response.json(estado.chat ? [estado.chat] : []);
+  }
+  if (ruta === "POST /rest/v1/rpc/crear_contexto_consulta_metricas") {
+    return Response.json({ estado: "listo", contexto_id: CONTEXTO });
   }
   if (ruta === "POST /rest/v1/messages") {
     const fallo = estado.errorInsert;
@@ -545,6 +551,63 @@ test("saneo, 2000 y prefijo iguales que la acción (422)", async () => {
     assert.equal(r.status, 422);
     assert.deepEqual(r.cuerpo, { error: esperado });
     assert.deepEqual(rutas(estado), ["GET /auth/v1/user"]);
+  }
+});
+
+test("enviar pasa inquiryProductId y replyToMessageId al nucleo (atribucion encendida solo en este caso)", async () => {
+  // El env es el del estado de cada caso: encender la atribucion aqui no deja
+  // nada puesto para los demas, y no hay nada que restaurar.
+  const atribucion = { ...ENV, VICINO_BEHAVIOR_ATTRIBUTION_ENABLED: "true" };
+
+  // Una consulta: el nucleo crea el contexto y lo ata al mensaje.
+  {
+    const estado = nuevoEstado({ env: atribucion });
+    const r = await pedir(estado, peticion({ cuerpo: enviar("hola", { inquiryProductId: PUBLICACION }) }));
+    assert.equal(r.status, 200);
+    assert.deepEqual(rutas(estado), [
+      "GET /auth/v1/user",
+      "POST /rest/v1/rpc/crear_contexto_consulta_metricas",
+      "POST /rest/v1/messages",
+    ]);
+    assert.deepEqual(cuerpoDe(estado.peticiones[1]), { p_chat_id: CHAT, p_publicacion_id: PUBLICACION });
+    assert.deepEqual(cuerpoDe(estado.peticiones[2]), {
+      chat_id: CHAT, autor_id: B, texto: "hola", attachments: [], metricas_contexto_id: CONTEXTO,
+    });
+  }
+
+  // Una respuesta explicita: va en metricas_respuesta_a y no crea contexto.
+  {
+    const estado = nuevoEstado({ env: atribucion });
+    const r = await pedir(estado, peticion({ cuerpo: enviar("hola", { replyToMessageId: RESPUESTA_A }) }));
+    assert.equal(r.status, 200);
+    assert.deepEqual(rutas(estado), ["GET /auth/v1/user", "POST /rest/v1/messages"]);
+    assert.deepEqual(cuerpoDe(estado.peticiones[1]), {
+      chat_id: CHAT, autor_id: B, texto: "hola", attachments: [], metricas_respuesta_a: RESPUESTA_A,
+    });
+  }
+
+  // Con las dos, la respuesta explicita manda y no se crea contexto.
+  {
+    const estado = nuevoEstado({ env: atribucion });
+    const r = await pedir(
+      estado,
+      peticion({ cuerpo: enviar("hola", { inquiryProductId: PUBLICACION, replyToMessageId: RESPUESTA_A }) }),
+    );
+    assert.equal(r.status, 200);
+    assert.deepEqual(rutas(estado), ["GET /auth/v1/user", "POST /rest/v1/messages"]);
+    assert.equal(cuerpoDe(estado.peticiones[1]).metricas_respuesta_a, RESPUESTA_A);
+  }
+
+  // Apagada, los dos ids se ignoran.
+  {
+    const estado = nuevoEstado();
+    const r = await pedir(
+      estado,
+      peticion({ cuerpo: enviar("hola", { inquiryProductId: PUBLICACION, replyToMessageId: RESPUESTA_A }) }),
+    );
+    assert.equal(r.status, 200);
+    assert.deepEqual(rutas(estado), ["GET /auth/v1/user", "POST /rest/v1/messages"]);
+    assert.deepEqual(cuerpoDe(estado.peticiones[1]), { chat_id: CHAT, autor_id: B, texto: "hola", attachments: [] });
   }
 });
 

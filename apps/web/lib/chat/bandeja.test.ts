@@ -141,6 +141,39 @@ test("la elección no depende del orden en que llegan las listas", () => {
   assert.equal(en(uno.filas, 0).llave, en(otro.filas, 0).llave);
 });
 
+test("con el mismo ultimoUso gana el userId menor, en cualquier orden de las listas y del Map", () => {
+  const compartido = chat("c1", "2026-12-02T10:00:00Z", B, C);
+  const cuentas = [cuenta(A, 100), cuenta(B, 5), cuenta(C, 5)];
+  const ordenes: Array<Array<[string, ChatDeLista[]]>> = [
+    [[B, [compartido]], [C, [compartido]]],
+    [[C, [compartido]], [B, [compartido]]],
+  ];
+  for (const orden of ordenes) {
+    for (const cuentasEnOrden of [cuentas, [...cuentas].reverse()]) {
+      const bandeja = unirBandeja(lista(...orden), A, cuentasEnOrden);
+      assert.equal(bandeja.filas.length, 1);
+      assert.equal(en(bandeja.filas, 0).cuenta.userId, B, "B < C: gana B");
+    }
+  }
+  // Si el menor es la de mas uso, tambien gana ella; si la otra se uso despues, gana la otra.
+  const masReciente = unirBandeja(lista([B, [compartido]], [C, [compartido]]), A, [cuenta(A, 100), cuenta(B, 5), cuenta(C, 6)]);
+  assert.equal(en(masReciente.filas, 0).cuenta.userId, C);
+});
+
+test("a igual updated_at, o sin fecha las dos, las filas van por llave <cuenta>:<chatId>", () => {
+  const mismaFecha = "2026-12-02T10:00:00Z";
+  const entradas: Array<[string, ChatDeLista[]]> = [
+    [B, [chat("c9", mismaFecha, B, X), chat("c1", mismaFecha, B, X), chat("s2", null, B, X)]],
+    [A, [chat("c5", mismaFecha, A, X), chat("s1", null, A, X)]],
+  ];
+  const cuentas = [cuenta(A, 2), cuenta(B, 1)];
+  const esperado = [`${A}:c5`, `${B}:c1`, `${B}:c9`, `${A}:s1`, `${B}:s2`];
+  for (const orden of [entradas, [...entradas].reverse()]) {
+    const bandeja = unirBandeja(lista(...orden), A, cuentas);
+    assert.deepEqual(bandeja.filas.map((f) => f.llave), esperado);
+  }
+});
+
 test("no leídos por cuenta y total", () => {
   const compartido = chat("c1", "2026-12-03T10:00:00Z", A, B, { comprador: 2, vendedor: 50 });
   const bandeja = unirBandeja(
