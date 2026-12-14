@@ -10,6 +10,8 @@
 --
 -- Para quitar el tope de largo, validado o no, esta la reversion de
 -- 20261214004500: docs/rollback/20261214004500_mensajes_largo_y_ritmo_rollback.sql
+-- Si se revierte esa, correr antes esta. Si no, al reaplicar 20261214004500 el
+-- tope vuelve NOT VALID y el ledger sigue diciendo que ya esta validado.
 --
 -- Correr en el SQL Editor como postgres.
 BEGIN;
