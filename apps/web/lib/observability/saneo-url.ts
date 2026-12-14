@@ -250,6 +250,19 @@ export function ocultarTokenDeInvitacion(texto: string): string {
   );
 }
 
+/**
+ * 64 caracteres hexadecimales seguidos, o mas: un token de invitacion fuera de
+ * una URL, como en una cabecera con los parametros de la ruta. Sale la tira
+ * entera y no solo 64: lo que va pegado delante (el 22 de un %22) correria la
+ * coincidencia y dejaria a la vista el final del token.
+ */
+const HEXADECIMAL_LARGO = /[\da-f]{64,}/gi;
+
+/** Cambia por `[token]` toda tira de 64 o mas caracteres hexadecimales. */
+export function ocultarHexadecimalLargo(texto: string): string {
+  return texto.replace(HEXADECIMAL_LARGO, "[token]");
+}
+
 /** URL absoluta o relativa (o "METODO url") sin lo que no debe llegar a Sentry. */
 export function sanearUrl(url: string): string {
   return sanearConMetodo(ocultarTokenDeInvitacion(url), false, 0);

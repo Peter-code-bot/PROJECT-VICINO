@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { sanearEvento } from "./saneo-ubicacion";
-import { esUrlDeAdmin, exigeSinQuery, ocultarTokenDeInvitacion, quitarQuery, sanearParametros, sanearUrl } from "./saneo-url";
+import {
+  esUrlDeAdmin,
+  exigeSinQuery,
+  ocultarHexadecimalLargo,
+  ocultarTokenDeInvitacion,
+  quitarQuery,
+  sanearParametros,
+  sanearUrl,
+} from "./saneo-url";
 
 // Datos sinteticos: ni el correo ni el codigo son de nadie.
 const CORREO = "correo@ejemplo.com";
@@ -235,4 +243,27 @@ test("el token de invitacion tambien se oculta en la query como texto y en el ev
     breadcrumbs: [{ category: "navigation", data: { "http.query": `?next=%2Fcomunidades%2Funirse%2F${T}` } }],
   } as never);
   assert.ok(!JSON.stringify(evento).toLowerCase().includes(T), JSON.stringify(evento));
+});
+
+test("una tira de 64 hexadecimales o mas sale entera como [token], fuera de toda URL", () => {
+  // Sintetico y de baja entropia, para que el escaneo de secretos no lo confunda con una llave.
+  const T = "ab".repeat(32);
+  assert.equal(ocultarHexadecimalLargo(T), "[token]");
+  assert.equal(ocultarHexadecimalLargo(T.toUpperCase()), "[token]");
+  // Los parametros de la ruta en una cabecera, sin nada que parezca URL.
+  assert.equal(ocultarHexadecimalLargo(`nxtPtoken=${T}`), "nxtPtoken=[token]");
+  // El 22 de %22 va pegado al token: entra en la tira y el final del token no queda a la vista.
+  assert.equal(ocultarHexadecimalLargo(`%2C%22${T}%22%2C`), "%2C%[token]%22%2C");
+  assert.equal(ocultarHexadecimalLargo(`${T}${T}`), "[token]");
+  // Menos de 64 se queda: identificadores de traza (32) o de una Server Action (42).
+  const corto = T.slice(0, 63);
+  assert.equal(ocultarHexadecimalLargo(corto), corto);
+  // Sin tiras largas, el mismo texto; y una segunda pasada no cambia nada.
+  for (const texto of ["[token]", "nxtPtoken=[token]", "sintetico", ""]) {
+    assert.equal(ocultarHexadecimalLargo(texto), texto);
+  }
+  // Lineal: tiras de 63 una tras otra no lo cuelgan.
+  const inicio = Date.now();
+  ocultarHexadecimalLargo(`${corto}-`.repeat(5_000));
+  assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
 });

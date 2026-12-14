@@ -5,6 +5,8 @@ import { pipeline } from "node:stream/promises";
 import { after, before, test } from "node:test";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@supabase/supabase-js";
+import { prepareFlightRouterStateForRequest } from "next/dist/client/flight-data-helpers";
+import type { FlightRouterState } from "next/dist/shared/lib/app-router-types";
 import { REDACTADO } from "./saneo-supabase";
 import { sanearBreadcrumb, sanearEvento } from "./saneo-ubicacion";
 
@@ -561,6 +563,81 @@ test("onRequestError de la invitacion no deja el token en request_path", async (
   const error = errores[0] ?? {};
   const nextjs = (error.contexts as { nextjs?: Record<string, unknown> }).nextjs;
   assert.equal(nextjs?.request_path, "/comunidades/unirse/[token]");
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  assert.ok(!todo.includes(token), "quedo el token en lo que se mandaria a Sentry");
+});
+
+/** El arbol del App Router en app/(marketplace)/comunidades/unirse/[token]/page.tsx. */
+function arbolDeLaInvitacion(token: string): FlightRouterState {
+  const pagina: FlightRouterState = ["__PAGE__", {}];
+  const invitacion: FlightRouterState = [["token", token, "d", null], { children: pagina }];
+  const unirse: FlightRouterState = ["unirse", { children: invitacion }];
+  const comunidades: FlightRouterState = ["comunidades", { children: unirse }];
+  return ["", { children: ["(marketplace)", { children: comunidades }] }];
+}
+
+/**
+ * Al tocar "Unirme", la Server Action y la navegacion que la sigue llevan la
+ * cabecera next-router-state-tree: el arbol de rutas que arma el cliente de
+ * Next (prepareFlightRouterStateForRequest), con el token en claro. El SDK la
+ * copia a request.headers del error y de la transaccion y, como atributo, al
+ * span raiz. Cabecera hecha con el codigo REAL de Next 16.
+ */
+test("el arbol de rutas de Next no deja el token en el error, la transaccion ni sus spans", async () => {
+  // Sintetico y de baja entropia, para que el escaneo de secretos no lo confunda con una llave.
+  const token = "ab".repeat(32);
+  const arbol = prepareFlightRouterStateForRequest(arbolDeLaInvitacion(token));
+  assert.ok(arbol.includes(token), "el arbol codificado ya no lleva el token: la prueba no probaria nada");
+  const sobres = interceptarEnvios();
+  await Sentry.withIsolationScope(async (scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: `https://vicinomarket.com/comunidades/unirse/${token}`,
+        method: "POST",
+        headers: {
+          host: "vicinomarket.com",
+          "next-action": "sintetico",
+          "next-router-state-tree": arbol,
+          // Los parametros de la ruta, como los manda Vercel (server/base-server.js).
+          "x-now-route-matches": `nxtPtoken=${token}`,
+        },
+      },
+    });
+    await Sentry.startSpan(
+      { name: "POST /comunidades/unirse/[token]", op: "http.server", forceTransaction: true },
+      async () => {
+        // Un span con la cabecera como atributo (asi la deja el span de segmento con span streaming).
+        Sentry.startSpan(
+          { name: "canjearInvitacion", op: "function", attributes: { "http.request.header.next_router_state_tree": arbol } },
+          () => {},
+        );
+        Sentry.captureException(new Error("sintetico-canje"));
+      },
+    );
+  });
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 1);
+  const request = errores[0]?.request as Request;
+  assert.equal(request.headers?.["next-router-state-tree"], undefined);
+  assert.equal(request.headers?.["next-action"], "sintetico");
+  assert.equal(request.headers?.["x-now-route-matches"], "nxtPtoken=[token]");
+
+  const transacciones = itemsDe(sobres, "transaction");
+  assert.equal(transacciones.length, 1);
+  const transaccion = transacciones[0] ?? {};
+  assert.equal((transaccion.request as Request | undefined)?.headers?.["next-router-state-tree"], undefined);
+  const traza = (transaccion.contexts as { trace?: { data?: Record<string, unknown> } }).trace;
+  // El SDK si copio las cabeceras al span raiz: la de la accion se queda; el arbol, no.
+  assert.equal(traza?.data?.["http.request.header.next_action"], "sintetico");
+  assert.equal(traza?.data?.["http.request.header.next_router_state_tree"], undefined);
+  assert.equal(traza?.data?.["http.request.header.x_now_route_matches"], "nxtPtoken=[token]");
+  const spans = (transaccion.spans ?? []) as Array<{ description?: string; data?: Record<string, unknown> }>;
+  const accion = spans.find((span) => span.description === "canjearInvitacion");
+  assert.ok(accion, "falta el span de la accion");
+  assert.equal(accion.data?.["http.request.header.next_router_state_tree"], undefined);
+
   const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
   assert.ok(!todo.includes(token), "quedo el token en lo que se mandaria a Sentry");
 });

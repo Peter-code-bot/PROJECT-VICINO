@@ -42,6 +42,14 @@
  * - Las cabeceras x-vercel-ip-* (latitud, longitud, ciudad, codigo postal...
  *   por IP), en `request.headers` y como atributos del span raiz. El SDK solo
  *   borra su lista fija de cabeceras de IP (@sentry/core vendor/getIpAddress.js).
+ * - La cabecera next-router-state-tree, en `request.headers` y como atributo
+ *   (`http.request.header.next_router_state_tree`): el router de Next la manda
+ *   en cada Server Action y cada navegacion RSC con el valor de cada segmento
+ *   dinamico en claro, el token de /comunidades/unirse/[token] incluido
+ *   (next/dist/client/flight-data-helpers.js). Y en el valor de cualquier otra
+ *   cabecera, de la peticion o de la respuesta, toda tira de 64 hexadecimales
+ *   o mas sale como [token]: los parametros de la ruta (x-now-route-matches)
+ *   llevan el token sin que el valor parezca URL.
  *
  * No cambia QUE se reporta: sanearEvento nunca devuelve null. sanearBreadcrumb
  * solo devuelve null si el propio saneo fallara: es preferible perder la miga
@@ -62,6 +70,7 @@ import {
   esHostSinQuery,
   esUrlDeAdmin,
   exigeSinQuery,
+  ocultarHexadecimalLargo,
   pareceUrl,
   quitarQuery,
   sanearParametros,
@@ -122,6 +131,17 @@ const CLAVES_DE_CUERPO: ReadonlySet<string> = new Set(["db.body", "body"]);
 const PREFIJO_CABECERA_GEO = "x-vercel-ip-";
 /** La misma cabecera copiada como atributo del span raiz (el SDK cambia `-` por `_`). */
 const CABECERA_GEO_EN_ATRIBUTO = /^http\.(?:request|response)\.header\.x_vercel_ip_/i;
+
+/**
+ * El arbol de rutas que el router de Next manda en cada Server Action y cada
+ * navegacion RSC (prepareFlightRouterStateForRequest, en
+ * next/dist/client/flight-data-helpers.js): cada segmento dinamico va como
+ * [nombre, valor, tipo, null], con el valor en claro. En
+ * /comunidades/unirse/[token], el token de la invitacion. Sale entero.
+ */
+const CABECERA_ARBOL_DE_RUTAS = "next-router-state-tree";
+/** La misma cabecera como atributo del span (@sentry/core utils/request.js, httpHeadersToSpanAttributes). */
+const ARBOL_DE_RUTAS_EN_ATRIBUTO = /^http\.(?:request|response)\.header\.next_router_state_tree(?:\..+)?$/i;
 
 /** Claves de un contexto cuyo valor es una URL o una ruta con query. */
 const CLAVES_CON_URL_EN_CONTEXTO: ReadonlySet<string> = new Set(["request_path", "url", "path", "href"]);
@@ -224,7 +244,12 @@ function sanearTextoLibre(clave: string, valor: string, ambito: Ambito): string 
 }
 
 function sanearValor(clave: string, valor: unknown, ambito: Ambito): unknown {
-  if (CABECERA_GEO_EN_ATRIBUTO.test(clave) || COOKIE_EN_ATRIBUTO.test(clave) || CUERPO_EN_ATRIBUTO.test(clave)) {
+  if (
+    CABECERA_GEO_EN_ATRIBUTO.test(clave) ||
+    COOKIE_EN_ATRIBUTO.test(clave) ||
+    CUERPO_EN_ATRIBUTO.test(clave) ||
+    ARBOL_DE_RUTAS_EN_ATRIBUTO.test(clave)
+  ) {
     return undefined;
   }
   if (CLAVES_DE_CONSULTA.has(clave)) return sanearConsultaPostgrest(valor, { todos: ambito.delPanel });
@@ -244,6 +269,12 @@ function sanearValor(clave: string, valor: unknown, ambito: Ambito): unknown {
   return redactarCoordenadas(valor);
 }
 
+/** Un atributo de cabecera pierde ademas toda tira de 64 hexadecimales o mas (el token, fuera de una URL). */
+function sanearValorDeDatos(clave: string, valor: unknown, ambito: Ambito): unknown {
+  const limpio = sanearValor(clave, valor, ambito);
+  return CABECERA_EN_ATRIBUTO.test(clave) ? sinHexadecimalLargo(limpio) : limpio;
+}
+
 /**
  * `data` de un breadcrumb o de un span; una clave que queda vacia se omite.
  * Object.fromEntries define propiedades propias: una clave "__proto__" no
@@ -254,7 +285,7 @@ function sanearDatos(datos: Datos, delPanel: boolean): Datos {
   const salida: Array<[string, unknown]> = [];
   let cambio = false;
   for (const [clave, valor] of Object.entries(datos)) {
-    const limpio = sanearValor(clave, valor, ambito);
+    const limpio = sanearValorDeDatos(clave, valor, ambito);
     if (limpio !== valor) cambio = true;
     if (limpio !== undefined) salida.push([clave, limpio]);
   }
@@ -340,16 +371,31 @@ function sanearQueryString(query: unknown): unknown {
   return esObjeto(query) ? sanearQueryComoObjeto(query) : query;
 }
 
-/** Referer, y cualquier otra cabecera cuyo valor sea una URL o una ruta (x-forwarded-uri...). */
-function sanearCabecera(valor: unknown): unknown {
-  return typeof valor === "string" && pareceUrl(valor) ? sanearUrl(valor) : valor;
+/** El valor de una cabecera, texto o lista de textos, sin tiras de 64 hexadecimales o mas. */
+function sinHexadecimalLargo(valor: unknown): unknown {
+  if (typeof valor === "string") return ocultarHexadecimalLargo(valor);
+  return sanearLista(valor, (elemento) =>
+    typeof elemento === "string" ? ocultarHexadecimalLargo(elemento) : elemento,
+  );
 }
 
-/** Fuera enteras: la cabecera cookie, las que llevan credenciales y la geolocalizacion por IP de Vercel. */
+/**
+ * Referer, y cualquier otra cabecera cuyo valor sea una URL o una ruta
+ * (x-forwarded-uri...). En todas, el token fuera de una URL sale como [token].
+ */
+function sanearCabecera(valor: unknown): unknown {
+  return sinHexadecimalLargo(typeof valor === "string" && pareceUrl(valor) ? sanearUrl(valor) : valor);
+}
+
+/**
+ * Fuera enteras: la cabecera cookie, las que llevan credenciales, la
+ * geolocalizacion por IP de Vercel y el arbol de rutas de Next.
+ */
 function esCabeceraFuera(nombre: string): boolean {
   const minusculas = nombre.trim().toLowerCase();
   return (
     minusculas === "cookie" ||
+    minusculas === CABECERA_ARBOL_DE_RUTAS ||
     CABECERA_CON_CREDENCIAL.test(minusculas) ||
     minusculas.startsWith(PREFIJO_CABECERA_GEO)
   );
