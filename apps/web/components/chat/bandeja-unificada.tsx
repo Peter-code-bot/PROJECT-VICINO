@@ -157,7 +157,7 @@ export function BandejaUnificada({ activa, chatsDeActiva, alOcultarDeActiva, alV
           ))}
         </div>
       ) : contenido === "esqueleto" ? (
-        <SkeletonLista etiqueta="Cargando tus chats" />
+        <SkeletonLista etiqueta="Cargando tus chats" sinRelleno />
       ) : (
         vacio
       )}
