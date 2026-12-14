@@ -57,7 +57,8 @@ const MARGEN_CANDADO_MS = 10_000;
  * No cubre a cualquiera que lo tenga tomado. Un dueño que hace cola en
  * `enSerie` del cliente aislado detras de otra operacion de esa pestaña, o un
  * Quitar o Salir de todas (setSession, quiza refreshSession, y signOut, cada
- * uno con su tope de 35 s), pueden tenerlo mas. Entonces quien espera se rinde
+ * uno con su tope de 35 s), o un cambio de cuenta a esa cuenta, pueden tenerlo
+ * mas. Entonces quien espera se rinde
  * sin tocar nada: el llavero lo cuenta como sin red y reintenta despues, y
  * Quitar y Salir de todas contestan con el aviso de red.
  */
