@@ -37,6 +37,11 @@ const base =
  * Las clases de Button para una variante y un tamano, hover incluido. Para lo
  * que tiene que verse como un boton sin serlo, como un Link: asi no copia las
  * clases a mano ni pierde el hover.
+ *
+ * Solo se puede llamar desde componentes de cliente: este archivo es
+ * "use client", y desde un Server Component lanzaria al renderizar. El primer
+ * Server Component que la necesite deberia mover `base`, `variants`, `sizes` y
+ * `clasesDeBoton` a un modulo sin la directiva.
  */
 export function clasesDeBoton(variant: Variant = "primary", size: Size = "md"): string {
   return cn(base, variants[variant], sizes[size]);
