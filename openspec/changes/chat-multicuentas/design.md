@@ -571,9 +571,13 @@ se cambia de cuenta.
   - «Salir de todas» y el correo de cada cuenta en la hoja ya existen.
 - **Huecos que ya existían en el chat** (no los causa ni los empeora este
   change; se proponen como trabajo aparte, a confirmar contra producción):
-  1. Un bloqueo no impide insertar mensajes en un chat existente.
-  2. `authenticated` conserva el INSERT a nivel de tabla en `chats`.
-  3. `messages` conserva sus privilegios por defecto.
+  1. Un bloqueo no impide insertar mensajes en un chat existente. *(Cerrado por
+     #124: el trigger `aa_guard_message_block_insert` responde PT404 entre
+     cuentas bloqueadas.)*
+  2. `authenticated` conserva el INSERT a nivel de tabla en `chats`. *(Cerrado
+     por #124: `chats` solo da UPDATE por columna y los chats se crean por RPC.)*
+  3. `messages` conserva sus privilegios por defecto. *(Cerrado por #124:
+     `messages` solo da INSERT por columna, sin UPDATE ni DELETE.)*
   4. `chats.updated_at` no lo cubre la guarda.
   5. `send-push` falla abierto, muestra el texto completo en la pantalla
      bloqueada e ignora los bloqueos.
