@@ -1,6 +1,7 @@
 import { sendMessageSchema, type ChatAttachment } from "@vicino/shared";
 import { inquiryContext, opaqueId } from "@/lib/atribucion/contrato";
 import type { ContextoChat } from "../contexto";
+import { quitarEtiquetasHtml } from "../quitar-etiquetas";
 
 /**
  * El filtro que corre antes de tocar Auth: texto de verdad, sin etiquetas HTML,
@@ -17,7 +18,7 @@ export function prevalidarTexto(
 ): { ok: true; texto: string } | { ok: false } {
   if (typeof texto !== "string") return { ok: false };
   // Strip HTML tags without entity-encoding: chat renders as plain text so React handles XSS
-  const limpio = texto.trim().replace(/<[^>]*>/g, "");
+  const limpio = quitarEtiquetasHtml(texto.trim());
   if (limpio.length > 2000) return { ok: false };
   if (!limpio && adjuntos.length === 0) return { ok: false };
   return { ok: true, texto: limpio };
