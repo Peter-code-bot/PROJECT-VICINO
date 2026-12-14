@@ -257,11 +257,13 @@ const main = async () => {
       const ajeno = await rpc(cfg, visitante.token, 'search_map_publications_v5', { ...peticion('overview'), p_viewer: bruno.id });
       // v4 ya no la ejecuta un cliente desde 20261206234000 (en producción desde el 6-dic).
       const v4 = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('overview'));
-      // El rechazo tiene que ser por permiso (42501: 403 con sesión), no cualquier error.
-      const negado = (r) => r.status === 401 || r.status === 403;
-      esperar(negado(propio) && negado(ajeno), `v5 con sesión: HTTP ${propio.status} y ${ajeno.status}`);
-      esperar(negado(v4), `v4 con sesión: HTTP ${v4.status}${v4.status === 200 ? ' (falta en el staging el revoke de 20261206234000)' : ''}`);
-      return `HTTP ${propio.status}, ${ajeno.status} y ${v4.status}`;
+      // El rechazo tiene que ser por permiso (42501, 403 con sesión): un token
+      // caducado también da 401, pero con otro código.
+      const negado = (r) => (r.status === 401 || r.status === 403) && r.body?.code === '42501';
+      const detalle = (r) => `HTTP ${r.status} ${r.body?.code ?? ''}`.trim();
+      esperar(negado(propio) && negado(ajeno), `v5 con sesión: ${detalle(propio)} y ${detalle(ajeno)}`);
+      esperar(negado(v4), `v4 con sesión: ${detalle(v4)}${v4.status === 200 ? ' (falta en el staging el revoke de 20261206234000)' : ''}`);
+      return `${detalle(propio)}, ${detalle(ajeno)} y ${detalle(v4)}`;
     });
 
     await caso('la funcion de la ficha y el minimapa solo la ejecuta service_role', async () => {

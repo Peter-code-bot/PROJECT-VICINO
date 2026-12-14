@@ -14,7 +14,7 @@
  * Desde 20261206234000 solo service_role ejecuta v3 (y v4). Los casos de la
  * rejilla fina llaman a v3 con la llave de servicio del staging, sin visitante
  * (auth.uid() nulo, cursores de invitado), y un caso comprueba que anon y la
- * sesión reciben 401/403. El mapa que sirve la app es v5 desde el servidor
+ * sesión reciben 42501. El mapa que sirve la app es v5 desde el servidor
  * (20261207010000); lo prueba probar-ubicacion-exacta.mjs.
  */
 import fs from 'node:fs';
@@ -155,7 +155,7 @@ const main = async () => {
       esperar(detalle.body.listings.every((l) => l.cell_id === 'cell:1:-98206:19041' && !('ubicacion' in l) && !('public_lat' in l)), 'campos privados o celda ajena en el detalle');
       return titulos.join(', ');
     });
-    await caso('v3 solo para service_role: anon y la sesión reciben 401/403 (catálogo y PostgREST)', async () => {
+    await caso('v3 solo para service_role: anon y la sesión reciben 42501 (catálogo y PostgREST)', async () => {
       const funcion = 'public.search_map_publications_v3(jsonb)';
       const [priv] = await sql(cfg.ref, `select has_function_privilege('anon', ${q(funcion)}, 'EXECUTE') as anon,
         has_function_privilege('authenticated', ${q(funcion)}, 'EXECUTE') as auth,
@@ -163,9 +163,11 @@ const main = async () => {
       esperar(priv.anon === false && priv.auth === false && priv.service === true, `privilegios: ${JSON.stringify(priv)}`);
       const anon = await rpc(cfg, null, 'search_map_publications_v3', peticion('overview'));
       const sesion = await rpc(cfg, visitante.token, 'search_map_publications_v3', peticion('overview'));
-      esperar(anon.status === 401 || anon.status === 403, `anon obtuvo HTTP ${anon.status}`);
-      esperar(sesion.status === 401 || sesion.status === 403, `la sesión obtuvo HTTP ${sesion.status}`);
-      return `anon HTTP ${anon.status} · sesión HTTP ${sesion.status}`;
+      // Rechazo por permiso (42501): un token caducado también da 401, con otro código.
+      const negado = (r) => (r.status === 401 || r.status === 403) && r.body?.code === '42501';
+      esperar(negado(anon), `anon obtuvo HTTP ${anon.status} ${anon.body?.code ?? ''}`);
+      esperar(negado(sesion), `la sesión obtuvo HTTP ${sesion.status} ${sesion.body?.code ?? ''}`);
+      return `anon HTTP ${anon.status} · sesión HTTP ${sesion.status} (42501)`;
     });
     await caso('v1, v2 y v3 existen exactamente una vez y el índice GiST está', async () => {
       // Solo estas tres: el staging, como producción, ya tiene versiones posteriores.
