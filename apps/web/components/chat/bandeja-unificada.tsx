@@ -259,7 +259,7 @@ function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaPr
       else if (accion.tipo === "esperar") {
         // Nunca mas de un temporizador de reintento: el viejo se limpia antes.
         clearTimeout(reintento);
-        venceEn = Date.now() + accion.ms;
+        venceEn = performance.now() + accion.ms;
         reintento = setTimeout(() => seguir({ tipo: "reintento" }), accion.ms);
       }
     }
@@ -289,7 +289,7 @@ function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaPr
       });
     }
 
-    avisarRevision.current = () => seguir({ tipo: "revision", restanteMs: venceEn - Date.now() });
+    avisarRevision.current = () => seguir({ tipo: "revision", restanteMs: venceEn - performance.now() });
     hacer(PRIMERA_CARGA.accion);
     return () => {
       vigente = false;
