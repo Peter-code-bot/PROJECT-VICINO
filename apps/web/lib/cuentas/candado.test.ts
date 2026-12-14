@@ -319,6 +319,7 @@ test("si navigator.locks rechaza pasada parte del tope, el respaldo recibe lo qu
   // Pide en t=5 con un tope de 200: vence en t=205.
   let corrio = false;
   let resultado: unknown = "pendiente";
+  const actual = (): unknown => resultado;
   void candado("u1", async () => { corrio = true; }, { esperaMaxMs: 200 }).then(
     () => { resultado = null; },
     (error: unknown) => { resultado = error; },
@@ -326,12 +327,12 @@ test("si navigator.locks rechaza pasada parte del tope, el respaldo recibe lo qu
   await reloj.avanzar(115); // t=120: navigator.locks rechaza ahora
   for (const rechazar of rechazos) rechazar();
   await reloj.vaciar();
-  assert.equal(resultado, "pendiente", "t=120: sigue esperando en la cola de la pestaña");
+  assert.equal(actual(), "pendiente", "t=120: sigue esperando en la cola de la pestaña");
 
   await reloj.avanzar(84); // t=204
-  assert.equal(resultado, "pendiente", "t=204: todavia dentro del tope");
+  assert.equal(actual(), "pendiente", "t=204: todavia dentro del tope");
   await reloj.avanzar(1); // t=205: el tope original, no 120 + 200
-  assert.ok(resultado instanceof EsperaDeCandadoAgotada, `rechazo esperado a t=205, llego: ${String(resultado)}`);
+  assert.ok(actual() instanceof EsperaDeCandadoAgotada, `rechazo esperado a t=205, llego: ${String(actual())}`);
 
   soltar();
   await bloqueo;
