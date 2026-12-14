@@ -12,6 +12,10 @@
 --
 -- Borra tambien la fila del registro, para que la migracion se pueda volver a
 -- aplicar con scripts/apply-migration.mjs.
+--
+-- Nota del 14-dic-2026: el encabezado de la migracion describe el 6-dic. #101
+-- se fusiono llamando a v5, sin reabrir v4, y VICINO_MAPA_RPC solo elige la
+-- rejilla de v5: ponerla no exige devolver EXECUTE de v3 a authenticated.
 BEGIN;
 
 GRANT EXECUTE ON FUNCTION public.search_map_publications_v3(jsonb) TO authenticated;
