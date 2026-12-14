@@ -227,6 +227,36 @@ test("si navigator.locks rechaza, la cola de la pestaña guarda el mismo tope: q
   assert.equal(corrio, false);
 });
 
+test("si navigator.locks rechaza pasada parte del tope, el respaldo recibe lo que queda: quien espera se rinde al tope de siempre, no al casi doble", async () => {
+  // Rechaza a los 120 ms de pedir, con un tope de 200 ms.
+  const rechazaTarde: GestorDeCandados = {
+    async request() {
+      await pausa(120);
+      throw new DOMException("documento inactivo", "InvalidStateError");
+    },
+  };
+  const candado = crearCandado({ locks: () => rechazaTarde, avisarSinLocks: () => {} });
+  // Una tarea que tambien cae al respaldo (a los 120 ms) y se queda con la cola
+  // de la pestaña: la segunda llamada, que cae a los 125 ms, tiene que esperar turno.
+  let soltar: () => void = () => {};
+  const detenida = new Promise<void>((r) => { soltar = r; });
+  const bloqueo = candado("u1", () => detenida);
+  await pausa(5);
+
+  let corrio = false;
+  const inicio = Date.now();
+  const error = await aTiempo(candado("u1", async () => { corrio = true; }, { esperaMaxMs: 200 }).then(() => null, (e: unknown) => e), 1_000);
+  const tardo = Date.now() - inicio;
+  soltar();
+  await bloqueo;
+  await pausa(20);
+  assert.ok(error instanceof EsperaDeCandadoAgotada, `rechazo esperado, llego: ${String(error)}`);
+  // Al tope original (200 ms, con margen), no a 120 + 200.
+  assert.ok(tardo < 290, `se rindio a los ${tardo} ms: el respaldo repitio el tope entero`);
+  assert.ok(tardo >= 190, `se rindio a los ${tardo} ms: antes del tope`);
+  assert.equal(corrio, false);
+});
+
 test("si la tarea ya empezó no se vuelve a correr: lo que rechace navigator.locks después, o la propia tarea, llega tal cual", async () => {
   const tardio = new DOMException("documento inactivo", "InvalidStateError");
   const deLaTarea = new Error("la tarea fallo");

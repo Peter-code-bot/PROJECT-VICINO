@@ -16,8 +16,9 @@
  *
  * Si navigator.locks rechaza ANTES de correr la tarea (documento inactivo,
  * origen opaco), la tarea corre una sola vez en el respaldo por pestaña, con el
- * mismo tope: cambiar, Quitar y Salir de todas no se quedan cargando. Si ya
- * habia empezado, no se vuelve a correr y su error llega a quien llama. Agotar
+ * mismo tope (el que quede): cambiar, Quitar y Salir de todas no se quedan cargando. Si ya
+ * habia empezado, no se vuelve a correr y su error llega a quien llama. El
+ * respaldo recibe lo que queda del tope, no el tope entero. Agotar
  * el tope no es un rechazo de esos: rechaza con EsperaDeCandadoAgotada.
  */
 
@@ -120,6 +121,8 @@ export function crearCandado(opciones: {
       });
     }
     const controlador = new AbortController();
+    // Cuando empieza la espera: el respaldo recibe lo que queda del tope, no el tope entero otra vez.
+    const inicio = Date.now();
     let reloj: ReturnType<typeof setTimeout> | undefined;
     // El tope vence aunque navigator.locks no conteste ni a la señal: quien espera no se cuelga.
     const plazo = new Promise<never>((_, rechazar) => {
@@ -142,8 +145,8 @@ export function crearCandado(opciones: {
         if (empezo) throw error;
         // Abortada antes de concederse: la espera se agoto y la tarea no corrio. No es un rechazo de navigator.locks.
         if (controlador.signal.aborted) throw new EsperaDeCandadoAgotada();
-        // navigator.locks rechazo sin correrla: una sola vez, en la cola de la pestaña y con el mismo tope.
-        return conMutex(userId, tarea, esperaMaxMs);
+        // navigator.locks rechazo sin correrla: una sola vez, en la cola de la pestaña y con lo que queda del tope.
+        return conMutex(userId, tarea, Math.max(0, esperaMaxMs - (Date.now() - inicio)));
       });
     return Promise.race([pedido, plazo]);
   }
