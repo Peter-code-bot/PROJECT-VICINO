@@ -1,10 +1,11 @@
 /** S13 SQL contract: projection v2 (~110 m public cells) and search_map_publications_v3
  * in isolated PostgreSQL/PGlite. Spatial shims are NOT real PostGIS: the same migration
  * is exercised on PostGIS 3.3 by scripts/staging/probar-mapa-v3.mjs.
- * Since 20261206234000 only service_role executes v3, so the contract runs with that
- * role. auth.uid() still comes from the request claim, so the per-viewer checks
- * (blocks, cursor keys) keep covering the body; the real service key carries no
- * viewer. The map the app serves is v2 with the visitor's session. */
+ * Since 20261206234000 only service_role executes v3 (and v4), so the contract runs
+ * with that role. auth.uid() still comes from the request claim, so the per-viewer
+ * checks (blocks, cursor keys) keep covering the body; the real service key carries
+ * no viewer. The map the app serves is v5 from the server (20261207010000), with v2
+ * and the visitor's session as its fallback. */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
@@ -73,7 +74,7 @@ async function main(){
   await db.exec(await migration('20261004202352_guest_map_permissions_after_s02.sql'));
   await db.exec(await migration('20261020150000_mapa_puntos_precisos_v3.sql'));
   // 20261206234000 (applied in production on 2026-12-06): v3 and v4 for service_role
-  // only. This harness has no v4, so it runs the same statement for v3.
+  // only. The same statement runs for v4 right after 20261108210000 creates it.
   await db.exec('REVOKE EXECUTE ON FUNCTION public.search_map_publications_v3(jsonb) FROM PUBLIC, anon, authenticated;');
 
   await test('v1 projection still stacks the whole block into one 1 km cell; v2 separates the 350 m neighbour',async()=>{
@@ -196,6 +197,8 @@ async function main(){
   // PGlite uses a domain over point in place of PostGIS, so it has no geometry typmod.
   const exactMigration = await migration('20261108210000_ubicacion_exacta_por_publicacion.sql');
   await db.exec(exactMigration.replace('ubicacion_exacta public.geometry(Point, 4326)', 'ubicacion_exacta public.geometry'));
+  // 20261206234000, the v4 half (see the v3 revoke above).
+  await db.exec('REVOKE EXECUTE ON FUNCTION public.search_map_publications_v4(jsonb) FROM PUBLIC, anon, authenticated;');
   await db.exec(await migration('20261207010000_mapa_v5_desde_el_servidor.sql'));
   await db.exec(await migration('20261208200000_mapa_exacta_solo_locales_revisados.sql'));
 

@@ -69,8 +69,13 @@ const asegurarMigracion = async (migracion) => {
   const [fila] = await sql(cfg.ref, `select count(*)::int as n from supabase_migrations.schema_migrations where version = ${q(version)}`);
   if (fila.n === 1) return 'ya estaba aplicada';
   const archivo = path.join(REPO_ROOT, 'supabase', 'migrations', migracion);
-  await sql(cfg.ref, `begin;\n${fs.readFileSync(archivo, 'utf8')}\ninsert into supabase_migrations.schema_migrations(version, name) values (${q(version)}, ${q(migracion.slice(15, -4))}) on conflict do nothing;\ncommit;`);
-  return 'aplicada en esta corrida';
+  // Como en producción desde 20261206234000: v4 solo para service_role. Sin esto
+  // el GRANT de 20261108210000 le devolvería EXECUTE a authenticated.
+  const revoke = version === '20261108210000'
+    ? 'revoke execute on function public.search_map_publications_v4(jsonb) from public, anon, authenticated;'
+    : '';
+  await sql(cfg.ref, `begin;\n${fs.readFileSync(archivo, 'utf8')}\n${revoke}\ninsert into supabase_migrations.schema_migrations(version, name) values (${q(version)}, ${q(migracion.slice(15, -4))}) on conflict do nothing;\ncommit;`);
+  return revoke ? 'aplicada en esta corrida, con el revoke de 20261206234000' : 'aplicada en esta corrida';
 };
 
 /** Vendedor por el camino que exige la base (ver probar-mapa-v3.mjs). */
@@ -247,11 +252,15 @@ const main = async () => {
       return `HTTP ${a.status} y ${b.status}`;
     });
 
-    await caso('una cuenta no ejecuta el mapa, ni mandando p_viewer ni con v4', async () => {
+    await caso('una cuenta no ejecuta el mapa, ni mandando p_viewer ni con v4 (42501)', async () => {
       const propio = await rpc(cfg, visitante.token, 'search_map_publications_v5', { ...peticion('overview'), p_viewer: visitante.id });
       const ajeno = await rpc(cfg, visitante.token, 'search_map_publications_v5', { ...peticion('overview'), p_viewer: bruno.id });
+      // v4 ya no la ejecuta un cliente desde 20261206234000 (en producción desde el 6-dic).
       const v4 = await rpc(cfg, visitante.token, 'search_map_publications_v4', peticion('overview'));
-      esperar(propio.status >= 400 && ajeno.status >= 400 && v4.status >= 400, `HTTP ${propio.status}, ${ajeno.status} y ${v4.status}`);
+      // El rechazo tiene que ser por permiso (42501: 403 con sesión), no cualquier error.
+      const negado = (r) => r.status === 401 || r.status === 403;
+      esperar(negado(propio) && negado(ajeno), `v5 con sesión: HTTP ${propio.status} y ${ajeno.status}`);
+      esperar(negado(v4), `v4 con sesión: HTTP ${v4.status}${v4.status === 200 ? ' (falta en el staging el revoke de 20261206234000)' : ''}`);
       return `HTTP ${propio.status}, ${ajeno.status} y ${v4.status}`;
     });
 

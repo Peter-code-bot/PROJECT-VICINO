@@ -14,18 +14,16 @@
  * Desde 20261206234000 solo service_role ejecuta v3 (y v4). Los casos de la
  * rejilla fina llaman a v3 con la llave de servicio del staging, sin visitante
  * (auth.uid() nulo, cursores de invitado), y un caso comprueba que anon y la
- * sesión reciben 401/403. El mapa que sirve la app es v2 con la sesión.
+ * sesión reciben 401/403. El mapa que sirve la app es v5 desde el servidor
+ * (20261207010000); lo prueba probar-ubicacion-exacta.mjs.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { staging, http, rpc, crearUsuario, limpiar } from './fixtures.mjs';
-import { sql, REPO_ROOT, PROD_REF } from './lib.mjs';
+import { sql, REPO_ROOT } from './lib.mjs';
 
 const cfg = staging();
-// La llave de servicio solo viaja al staging: readConfig ya rechaza el ref de
-// producción, y esto cubre una URL mal copiada en la configuración.
-if (String(cfg.url).includes(PROD_REF)) throw new Error('La URL del staging apunta a producción: no se usa la llave de servicio.');
 const MIGRACION = '20261020150000_mapa_puntos_precisos_v3.sql';
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const resultados = [];
