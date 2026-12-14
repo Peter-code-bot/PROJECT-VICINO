@@ -162,10 +162,15 @@ function respuestaInesperada(respuesta: Response, accion: NombreAccion): Error {
   return new Error(`Respuesta inesperada del servidor (${respuesta.status})`);
 }
 
-/** 429, 400 y 422 con los textos de la accion de servidor. Cualquier otra respuesta rechaza. */
+/** 429, 400 y 422 con los textos de la accion de servidor (solo el 400 se reporta). Cualquier otra respuesta rechaza. */
 async function errorDeLaRuta(respuesta: Response, accion: NombreAccion): Promise<{ error: string }> {
   if (respuesta.status === 429) return { error: DEMASIADAS_SOLICITUDES };
-  if (respuesta.status === 400) return { error: MENSAJE_INVALIDO };
+  if (respuesta.status === 400) {
+    // El cliente siempre arma un cuerpo valido: un 400 es un contrato roto o un
+    // cliente viejo, y la persona solo ve «Mensaje invalido». Se reporta.
+    reportarRechazo(accion, { status: 400 });
+    return { error: MENSAJE_INVALIDO };
+  }
   if (respuesta.status === 422) {
     const rechazo = await cuerpoValido(respuesta, rechazoSchema);
     if (rechazo) return { error: rechazo.error };

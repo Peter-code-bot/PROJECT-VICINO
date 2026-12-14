@@ -263,6 +263,17 @@ test("lo que no se reporta: exito, 429, 422, red caida y senal abortada", async 
   assert.deepEqual(sentry.captureException.llamadas, []);
 });
 
+test("un 400 de la ruta se reporta en las tres acciones: es un contrato roto o un cliente viejo, y la persona solo ve «Mensaje inválido»", async () => {
+  for (const accion of ACCIONES) {
+    const { construir, sentry } = await cargar();
+    const r = await LLAMAR[accion](armar(construir, [TOKEN_1], [json(400, { error: "cuerpo" })]));
+    // Lo que le llega a quien llama no cambia.
+    if (accion === "leer") assert.equal(r, false);
+    else assert.deepEqual(r, { error: "Mensaje inválido" });
+    unaAdvertencia(sentry, { accion, status: "400" }, accion);
+  }
+});
+
 test("leer sigue las mismas exclusiones: 429 y 422 dan false sin reporte (leer corre en cada chat y cada mensaje)", async () => {
   for (const [caso, respuesta] of [
     ["429", json(429, { error: "limite" })],
