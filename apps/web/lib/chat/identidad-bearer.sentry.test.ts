@@ -52,7 +52,11 @@ test("una respuesta sin cuenta da 503 y se reporta con la ruta y la clase del er
     assert.ok(error instanceof Error, nombre);
     assert.deepEqual(opciones, { tags: { ruta: "chat-como", clase: error.constructor.name } }, nombre);
     assert.deepEqual(Object.keys(opciones ?? {}), ["tags"], `${nombre}: sin extra ni contexts`);
-    assert.ok(!JSON.stringify(opciones).includes(TOKEN), `${nombre}: sin token en el reporte`);
+    // El evento entero: la excepcion (mensaje y pila) y las opciones. En esta
+    // ruta real el error es un TypeError de auth-js que no nombra el token.
+    const evento = `${error.name} ${error.message} ${error.stack ?? ""} ${JSON.stringify(opciones)}`;
+    assert.ok(!evento.includes(TOKEN), `${nombre}: sin token en el reporte`);
+    assert.ok(!evento.includes(B), `${nombre}: sin id de cuenta en el reporte`);
     assert.deepEqual(sentry.captureMessage.llamadas, [], nombre);
   }
 });
@@ -78,6 +82,12 @@ test("el cliente que lanza al verificar tambien da 503 y se reporta con su clase
   assert.deepEqual(sentry.captureException.llamadas.map(([, opciones]) => opciones), [
     { tags: { ruta: "chat-como", clase: "FalloRaro" } },
   ]);
+  // La excepcion pasa a Sentry tal cual, como manda el contrato: lo que dice su
+  // mensaje es de quien la lanzo. Aqui un error ajeno SI nombra el token, y
+  // las etiquetas siguen sin llevarlo: lo que este test fija es lo segundo.
+  const [error] = sentry.captureException.llamadas[0]!;
+  assert.ok(error instanceof FalloRaro);
+  assert.ok(!JSON.stringify(sentry.captureException.llamadas.map(([, opciones]) => opciones)).includes(TOKEN));
 });
 
 test("un valor lanzado que no es un Error se reporta con la clase tipo, sin su contenido", async () => {
