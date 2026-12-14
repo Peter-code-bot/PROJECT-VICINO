@@ -3,8 +3,10 @@ import test, { beforeEach } from "node:test";
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { borrarPistasDeCuenta, guardarPista, leerPista } from "@/lib/chat/pista-de-cuenta";
 import { instalarWindowFalso } from "./pruebas-entorno";
-import { buscarCuenta, cuentaMasReciente, cuentasDormidas, guardarCuenta, leerCuentas, quitarCuenta, vaciarBoveda, type Cuenta } from "./boveda";
+import { actualizarTokens, buscarCuenta, cuentaMasReciente, cuentasDormidas, guardarCuenta, leerCuentas, quitarCuenta, vaciarBoveda, type Cuenta } from "./boveda";
+import { crearCandado, type Candado, type GestorDeCandados } from "./candado";
 import { cerrarSesionConCuentas, type PuertoCierre } from "./cierre";
+import { revocarConCandado } from "./revocar-guardada";
 
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
@@ -195,6 +197,55 @@ test("salir de todas no saca las dormidas de la bóveda por su cuenta: lo hace r
   assert.equal((await cerrarSesionConCuentas(fallida.p, { todas: true })).ok, false);
   assert.deepEqual(fallida.quitadasPorCierre, []);
   assert.deepEqual(leerCuentas().map((c) => c.userId), [A, C]);
+});
+
+/**
+ * `revocar` como revocarCuentaGuardada (puertos.ts): revocarConCandado con el
+ * candado real sobre `gestor`, y una revocacion que sale bien. El tope es de
+ * 20 ms: el real (TOPE_ESPERA_CANDADO_MS, 100 s) no se puede esperar aqui.
+ */
+function revocarConLocks(gestor: GestorDeCandados): PuertoCierre["revocar"] {
+  const real = crearCandado({ locks: () => gestor, avisarSinLocks: () => {} });
+  const candado: Candado = (userId, tarea, opciones) => real(userId, tarea, opciones && { esperaMaxMs: 20 });
+  return (dormida) =>
+    revocarConCandado(dormida, {
+      candado,
+      buscar: buscarCuenta,
+      revocar: async () => ({ ok: true, yaInvalida: false }),
+      actualizarTokens,
+      guardar: guardarCuenta,
+      quitar: quitarCuenta,
+      olvidarPistas: borrarPistasDeCuenta,
+    });
+}
+
+/** Lo que tarde `promesa` (o lo que rechace), o "sigue esperando" si pasa de `ms`: un cierre colgado no cuelga la prueba. */
+function aTiempo<T>(promesa: Promise<T>, ms = 500): Promise<T | unknown> {
+  let reloj: ReturnType<typeof setTimeout> | undefined;
+  const plazo = new Promise<"sigue esperando">((r) => {
+    reloj = setTimeout(() => r("sigue esperando"), ms);
+  });
+  return Promise.race([promesa.catch((e: unknown) => e), plazo]).finally(() => clearTimeout(reloj));
+}
+
+test("salir de todas con un navigator.locks que rechaza: revoca cada dormida en la cola de la pestaña y termina", async () => {
+  // Rechaza al pedirlo (documento inactivo): antes, salir de todas rechazaba y la pantalla se quedaba cargando.
+  const rechaza: GestorDeCandados = { request: () => Promise.reject(new DOMException("documento inactivo", "InvalidStateError")) };
+  const { p, llamadas } = puerto({});
+  const r = await aTiempo(cerrarSesionConCuentas({ ...p, revocar: revocarConLocks(rechaza) }, { todas: true }));
+  assert.deepEqual(r, { ok: true, siguiente: null });
+  assert.deepEqual(llamadas, ["sesionActual", `soltarPush:${A}`, "signOut"]);
+  assert.equal(leerCuentas().length, 0);
+});
+
+test("salir de todas con un navigator.locks que no contesta nunca, ni a la señal: se rinde al tope con el aviso de red, sin colgarse", async () => {
+  const sordo: GestorDeCandados = { request: () => new Promise<never>(() => {}) };
+  const { p, llamadas } = puerto({});
+  const r = await aTiempo(cerrarSesionConCuentas({ ...p, revocar: revocarConLocks(sordo) }, { todas: true }));
+  assert.deepEqual(r, { ok: false, mensaje: "No se pudo salir de Tienda, Vieja. Revisa tu conexión e inténtalo de nuevo." });
+  // Nada se revoco ni salio: la activa sigue con su push, y las dormidas en la boveda para reintentar.
+  assert.deepEqual(llamadas, ["sesionActual"]);
+  assert.deepEqual(leerCuentas().map((c) => c.userId), [A, B, C]);
 });
 
 test("salir de todas se detiene si una dormida no se pudo revocar: la activa sigue viva, con su push, y la fallida sigue en la boveda", async () => {

@@ -126,7 +126,7 @@ test("con navigator.locks y tope: pide con señal; agotada la espera, rechaza co
   assert.equal(senales[0]?.aborted, true);
 });
 
-test("con navigator.locks: sin tope no hay señal; concedido a tiempo, la señal ya no aborta; otro rechazo pasa tal cual", async () => {
+test("con navigator.locks: sin tope no hay señal; concedido a tiempo, la señal ya no aborta", async () => {
   const senales: Array<AbortSignal | undefined> = [];
   const concede: GestorDeCandados = {
     request(_nombre, opciones, tarea) {
@@ -139,9 +139,125 @@ test("con navigator.locks: sin tope no hay señal; concedido a tiempo, la señal
   assert.equal(senales[0], undefined);
   assert.equal(await candado("u1", async () => { await pausa(40); return 2; }, { esperaMaxMs: 10 }), 2);
   assert.equal(senales[1]?.aborted, false);
+});
 
-  const inactivo = new DOMException("documento inactivo", "InvalidStateError");
-  const rechaza: GestorDeCandados = { request: () => Promise.reject(inactivo) };
-  const otro = crearCandado({ locks: () => rechaza, avisarSinLocks: () => {} });
-  await assert.rejects(otro("u1", async () => 3, { esperaMaxMs: 1_000 }), (e: unknown) => e === inactivo);
+/** Un navigator.locks que rechaza al pedirlo, sin correr nada: documento inactivo, origen opaco. */
+function locksQueRechaza(): { gestor: GestorDeCandados; pedidos: () => number } {
+  let pedidos = 0;
+  const gestor: GestorDeCandados = {
+    request() {
+      pedidos += 1;
+      return Promise.reject(new DOMException("documento inactivo", "InvalidStateError"));
+    },
+  };
+  return { gestor, pedidos: () => pedidos };
+}
+
+test("si navigator.locks rechaza antes de correr la tarea, la corre una sola vez en la cola de la pestaña y su resultado llega", async () => {
+  const { gestor, pedidos } = locksQueRechaza();
+  let avisos = 0;
+  const candado = crearCandado({ locks: () => gestor, avisarSinLocks: () => { avisos += 1; } });
+  let corridas = 0;
+  // Sin tope (el cambio de cuenta) y con tope (el llavero, Quitar y Salir de todas).
+  assert.equal(await candado("u1", async () => { corridas += 1; return "sin tope"; }), "sin tope");
+  assert.equal(await candado("u1", async () => { corridas += 1; return "con tope"; }, { esperaMaxMs: 1_000 }), "con tope");
+  assert.equal(corridas, 2);
+  assert.equal(pedidos(), 2);
+
+  // Es la cola de la pestaña: dos tareas de la misma cuenta no se solapan.
+  const registro: string[] = [];
+  let soltar: () => void = () => {};
+  const detenida = new Promise<void>((r) => { soltar = r; });
+  const primera = candado("u1", async () => { registro.push("1:entra"); await detenida; registro.push("1:sale"); });
+  const segunda = candado("u1", async () => { registro.push("2:entra"); });
+  await pausa(10);
+  assert.deepEqual(registro, ["1:entra"]);
+  soltar();
+  await Promise.all([primera, segunda]);
+  assert.deepEqual(registro, ["1:entra", "1:sale", "2:entra"]);
+  // El mismo aviso, una sola vez, que sin navigator.locks.
+  assert.equal(avisos, 1);
+});
+
+test("si navigator.locks rechaza, la cola de la pestaña guarda el mismo tope: quien no la consigue a tiempo rechaza y su tarea nunca corre", async () => {
+  const { gestor } = locksQueRechaza();
+  const candado = crearCandado({ locks: () => gestor, avisarSinLocks: () => {} });
+  let soltar: () => void = () => {};
+  const detenida = new Promise<void>((r) => { soltar = r; });
+  const ocupada = candado("u1", () => detenida);
+  let corrio = false;
+  const error = await aTiempo(candado("u1", async () => { corrio = true; }, { esperaMaxMs: 20 }).then(() => null, (e: unknown) => e));
+  assert.ok(error instanceof EsperaDeCandadoAgotada, `rechazo esperado, llego: ${String(error)}`);
+  soltar();
+  await ocupada;
+  await pausa(10);
+  assert.equal(corrio, false);
+});
+
+test("si la tarea ya empezó no se vuelve a correr: lo que rechace navigator.locks después, o la propia tarea, llega tal cual", async () => {
+  const tardio = new DOMException("documento inactivo", "InvalidStateError");
+  const deLaTarea = new Error("la tarea fallo");
+  // Corre la tarea y despues rechaza por su cuenta.
+  const rechazaDespues: GestorDeCandados = {
+    async request(_nombre, _opciones, tarea) {
+      await tarea();
+      throw tardio;
+    },
+  };
+  const concede: GestorDeCandados = { request: (_nombre, _opciones, tarea) => tarea() };
+  let avisos = 0;
+  const avisarSinLocks = (): void => { avisos += 1; };
+  for (const opciones of [undefined, { esperaMaxMs: 1_000 }]) {
+    let corridas = 0;
+    const candado = crearCandado({ locks: () => rechazaDespues, avisarSinLocks });
+    await assert.rejects(candado("u1", async () => { corridas += 1; }, opciones), (e: unknown) => e === tardio);
+    assert.equal(corridas, 1);
+    const otro = crearCandado({ locks: () => concede, avisarSinLocks });
+    await assert.rejects(otro("u1", async () => { corridas += 1; throw deLaTarea; }, opciones), (e: unknown) => e === deLaTarea);
+    assert.equal(corridas, 2);
+  }
+  // Nunca paso a la cola de la pestaña.
+  assert.equal(avisos, 0);
+});
+
+test("agotada la espera con navigator.locks no cae a la cola de la pestaña: EsperaDeCandadoAgotada y la tarea no corre", async () => {
+  const { gestor, senales } = locksRetenido();
+  let avisos = 0;
+  const candado = crearCandado({ locks: () => gestor, avisarSinLocks: () => { avisos += 1; } });
+  let corrio = false;
+  const error = await aTiempo(candado("u1", async () => { corrio = true; }, { esperaMaxMs: 20 }).then(() => null, (e: unknown) => e));
+  assert.ok(error instanceof EsperaDeCandadoAgotada, `rechazo esperado, llego: ${String(error)}`);
+  await pausa(20);
+  assert.equal(corrio, false);
+  assert.equal(avisos, 0);
+  assert.equal(senales.length, 1);
+});
+
+/** Un navigator.locks que no hace caso a la señal: ni concede ni rechaza hasta que la prueba concede, tarde. */
+function locksSordo(): { gestor: GestorDeCandados; concederTarde: () => Promise<void> } {
+  const pendientes: Array<() => Promise<void>> = [];
+  const gestor: GestorDeCandados = {
+    request<T>(_nombre: string, _opciones: { mode: "exclusive"; signal?: AbortSignal }, tarea: () => Promise<T>): Promise<T> {
+      return new Promise<T>((resolver, rechazar) => {
+        pendientes.push(() => tarea().then(resolver, rechazar));
+      });
+    },
+  };
+  const concederTarde = async (): Promise<void> => {
+    for (const conceder of pendientes.splice(0)) await conceder();
+  };
+  return { gestor, concederTarde };
+}
+
+test("con un navigator.locks que no contesta nunca, ni a la señal, el tope vence igual; si concede tarde, la tarea no corre", async () => {
+  const { gestor, concederTarde } = locksSordo();
+  let avisos = 0;
+  const candado = crearCandado({ locks: () => gestor, avisarSinLocks: () => { avisos += 1; } });
+  let corrio = false;
+  const error = await aTiempo(candado("u1", async () => { corrio = true; }, { esperaMaxMs: 20 }).then(() => null, (e: unknown) => e));
+  assert.ok(error instanceof EsperaDeCandadoAgotada, `rechazo esperado, llego: ${String(error)}`);
+  // Concedido despues del tope: quien llamo ya se rindio y su tarea no corre.
+  await concederTarde();
+  assert.equal(corrio, false);
+  assert.equal(avisos, 0);
 });

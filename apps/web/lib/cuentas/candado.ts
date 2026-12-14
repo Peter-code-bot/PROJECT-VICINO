@@ -10,8 +10,15 @@
  * Con `esperaMaxMs`, la espera para CONSEGUIRLO tiene tope: pasado el plazo
  * rechaza con EsperaDeCandadoAgotada y la tarea ya no corre nunca. Una vez
  * concedido, la tarea corre entera: el tope no la corta (la acotan sus propios
- * topes de red). Con navigator.locks el tope va como la señal de `request`; en
- * el respaldo por pestaña, como un plazo sobre la cola.
+ * topes de red). Con navigator.locks el tope va como la señal de `request` y
+ * vence aunque navigator.locks no conteste ni a la señal; en el respaldo por
+ * pestaña, como un plazo sobre la cola.
+ *
+ * Si navigator.locks rechaza ANTES de correr la tarea (documento inactivo,
+ * origen opaco), la tarea corre una sola vez en el respaldo por pestaña, con el
+ * mismo tope: cambiar, Quitar y Salir de todas no se quedan cargando. Si ya
+ * habia empezado, no se vuelve a correr y su error llega a quien llama. Agotar
+ * el tope no es un rechazo de esos: rechaza con EsperaDeCandadoAgotada.
  */
 
 export interface OpcionesCandado {
@@ -41,8 +48,8 @@ export function crearCandado(opciones: {
   locks: () => GestorDeCandados | null;
   avisarSinLocks: () => void;
 }): Candado {
-  // Respaldo por pestaña (iOS < 15.4 no tiene navigator.locks): una cola
-  // encadenada por cuenta. No protege entre pestañas; es lo mejor posible.
+  // Respaldo por pestaña (iOS < 15.4 no tiene navigator.locks, o rechaza): una
+  // cola encadenada por cuenta. No protege entre pestañas; es lo mejor posible.
   const colas = new Map<string, Promise<unknown>>();
   let avisado = false;
 
@@ -82,23 +89,45 @@ export function crearCandado(opciones: {
 
   function conLocks<T>(gestor: GestorDeCandados, userId: string, tarea: () => Promise<T>, esperaMaxMs: number | undefined): Promise<T> {
     const nombre = nombreDeCandado(userId);
-    if (esperaMaxMs === undefined) return gestor.request(nombre, { mode: "exclusive" }, tarea);
+    let empezo = false;
+    const correr = (): Promise<T> => {
+      empezo = true;
+      return tarea();
+    };
+    if (esperaMaxMs === undefined) {
+      return gestor.request(nombre, { mode: "exclusive" }, correr).catch((error: unknown) => {
+        // Rechazo antes de correr: una sola vez, en la cola de la pestaña.
+        if (empezo) throw error;
+        return conMutex(userId, tarea, undefined);
+      });
+    }
     const controlador = new AbortController();
-    const reloj = setTimeout(() => controlador.abort(new EsperaDeCandadoAgotada()), esperaMaxMs);
-    let concedido = false;
-    return gestor
+    let reloj: ReturnType<typeof setTimeout> | undefined;
+    // El tope vence aunque navigator.locks no conteste ni a la señal: quien espera no se cuelga.
+    const plazo = new Promise<never>((_, rechazar) => {
+      reloj = setTimeout(() => {
+        const agotada = new EsperaDeCandadoAgotada();
+        controlador.abort(agotada);
+        rechazar(agotada);
+      }, esperaMaxMs);
+    });
+    const pedido = gestor
       .request(nombre, { mode: "exclusive", signal: controlador.signal }, () => {
-        // Concedido: la señal ya no aborta nada (navigator.locks la ignora desde aqui).
-        concedido = true;
+        // Concedido tarde, con la espera ya agotada: quien llamo se rindio y la tarea no corre.
+        if (controlador.signal.aborted) return Promise.reject(new EsperaDeCandadoAgotada());
+        // Concedido a tiempo: la señal ya no aborta nada (navigator.locks la ignora desde aqui).
         clearTimeout(reloj);
-        return tarea();
+        return correr();
       })
       .catch((error: unknown) => {
         clearTimeout(reloj);
-        // Abortada antes de concederse: la espera se agoto y la tarea no corrio.
-        if (!concedido && controlador.signal.aborted) throw new EsperaDeCandadoAgotada();
-        throw error;
+        if (empezo) throw error;
+        // Abortada antes de concederse: la espera se agoto y la tarea no corrio. No es un rechazo de navigator.locks.
+        if (controlador.signal.aborted) throw new EsperaDeCandadoAgotada();
+        // navigator.locks rechazo sin correrla: una sola vez, en la cola de la pestaña y con el mismo tope.
+        return conMutex(userId, tarea, esperaMaxMs);
       });
+    return Promise.race([pedido, plazo]);
   }
 
   return <T>(userId: string, tarea: () => Promise<T>, opcionesCandado?: OpcionesCandado): Promise<T> => {
