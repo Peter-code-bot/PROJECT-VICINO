@@ -315,6 +315,25 @@ test("un Sentry que lanza no cambia lo que recibe quien llama: reportar nunca ro
   assert.ok(typeof anteriores === "object" && anteriores !== null);
 });
 
+test("leer reporta un 422 fuera de contrato, una vez, y no uno con su cuerpo valido", async () => {
+  // marcarLeido nunca contesta 422: sin `{ error }` valido es un contrato roto.
+  const fueraDeContrato: Array<[string, () => Response]> = [
+    ["objeto vacio", () => json(422, {})],
+    ["error vacio", () => json(422, { error: "" })],
+    ["error que no es texto", () => json(422, { error: 5 })],
+    ["no es JSON", () => new Response("no es json", { status: 422 })],
+  ];
+  for (const [caso, respuesta] of fueraDeContrato) {
+    const { construir, sentry } = await cargar();
+    assert.equal(await armar(construir, [TOKEN_1], [respuesta()]).leer(CHAT), false, caso);
+    unaAdvertencia(sentry, { accion: "leer", status: "422" }, caso);
+  }
+
+  const { construir, sentry } = await cargar();
+  assert.equal(await armar(construir, [TOKEN_1], [json(422, { error: "Mensaje invalido" })]).leer(CHAT), false);
+  assert.deepEqual(sentry.captureMessage.llamadas, [], "con su cuerpo valido no se reporta");
+});
+
 test("leer sigue las mismas exclusiones: 429 y 422 dan false sin reporte (leer corre en cada chat y cada mensaje)", async () => {
   for (const [caso, respuesta] of [
     ["429", json(429, { error: "limite" })],

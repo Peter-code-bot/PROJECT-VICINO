@@ -77,11 +77,6 @@ function reportarRechazo(accion: NombreAccion, causa: { estado: string } | { sta
   }
 }
 
-/** Lo que la ruta contesta sin ser un fallo: el limite de uso (429) y el rechazo con texto (422). No se reportan. */
-function esRespuestaEsperada(status: number): boolean {
-  return status === 429 || status === 422;
-}
-
 /** El de enforce (lib/rate-limit.ts), que es el que devuelven sendMessage y hideChat. */
 const DEMASIADAS_SOLICITUDES = "Demasiadas solicitudes. Espera un momento e intenta de nuevo.";
 const MENSAJE_INVALIDO = "Mensaje inválido";
@@ -166,6 +161,16 @@ function respuestaInesperada(respuesta: Response, accion: NombreAccion): Error {
   return new Error(`Respuesta inesperada del servidor (${respuesta.status})`);
 }
 
+/**
+ * Lo que la ruta contesta a `leer` sin ser un fallo: el limite de uso (429) y,
+ * como en enviar y ocultar, un 422 solo si su cuerpo trae `{ error }` valido.
+ * marcarLeido nunca contesta 422, asi que uno fuera de contrato se reporta.
+ */
+async function esRespuestaEsperadaDeLeer(respuesta: Response): Promise<boolean> {
+  if (respuesta.status === 429) return true;
+  return respuesta.status === 422 && (await cuerpoValido(respuesta, rechazoSchema)) !== null;
+}
+
 /** 429, 400 y 422 con los textos de la accion de servidor (solo el 400 se reporta). Cualquier otra respuesta rechaza. */
 async function errorDeLaRuta(respuesta: Response, accion: NombreAccion): Promise<{ error: string }> {
   if (respuesta.status === 429) return { error: DEMASIADAS_SOLICITUDES };
@@ -248,9 +253,10 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
         if (intento.tipo !== "respuesta") return false;
         if (intento.respuesta.status !== 200 || (await cuerpoValido(intento.respuesta, hechoSchema)) === null) {
           // Abortada mientras se leia la respuesta: no es un rechazo del servidor.
-          // Y 429 y 422 son respuestas esperadas, como en enviar y ocultar: leer
-          // corre en cada chat y cada mensaje, y un limite avisaria sin parar.
-          if (!signal?.aborted && !esRespuestaEsperada(intento.respuesta.status)) {
+          // El 429 es una respuesta esperada, como en enviar y ocultar: leer corre
+          // en cada chat y cada mensaje, y un limite avisaria sin parar. Un 422 lo
+          // es solo con su cuerpo valido; si no, el contrato esta roto y se reporta.
+          if (!signal?.aborted && !(await esRespuestaEsperadaDeLeer(intento.respuesta))) {
             reportarRechazo("leer", { status: intento.respuesta.status });
           }
           return false;
