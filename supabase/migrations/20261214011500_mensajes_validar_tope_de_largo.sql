@@ -13,10 +13,11 @@
 -- 23514 y la migracion no cambia nada.
 --
 -- Candado: VALIDATE CONSTRAINT toma SHARE UPDATE EXCLUSIVE, que no frena las
--- lecturas ni los INSERT y UPDATE del chat. Solo choca con otro ALTER TABLE,
--- VACUUM o ANALYZE de messages. Si no llega en 5 s, la migracion falla sin
--- cambiar nada y se reintenta. El recorrido tarda lo que tarda leer la tabla
--- (su tamano sale en la fila 3 de la medicion).
+-- lecturas ni los INSERT y UPDATE del chat. Choca con los cambios de esquema
+-- de messages (ALTER TABLE, CREATE INDEX, CREATE TRIGGER) y con su VACUUM o
+-- ANALYZE. Si no llega en 5 s, la migracion falla sin cambiar nada y se
+-- reintenta. El recorrido tarda lo que tarda leer la tabla (su tamano sale en
+-- la fila 3 de la medicion).
 --
 -- Idempotente: con el CHECK ya validado no hace nada, ni siquiera toma el
 -- candado. Se niega si falta el CHECK, y no valida un CHECK con ese nombre

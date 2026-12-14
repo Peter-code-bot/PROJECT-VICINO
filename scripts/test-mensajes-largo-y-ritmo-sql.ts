@@ -651,6 +651,17 @@ async function casosDeLaValidacion(validar: string | null, reversionValidar: str
   });
 }
 
+/** Tras el COMMIT de 20261214011500 la sesion conserva su lock_timeout: con
+ *  SET LOCAL los 5 s solo valen dentro de la transaccion de la migracion. */
+async function casoDelLockTimeoutTrasConfirmarla(timeoutDeLaSesion: string) {
+  await caso("validacion: confirmada, su lock_timeout no se queda en la sesion (SET LOCAL)", async () => {
+    assert.equal(await topeValidado(), true, `${VALIDAR} no quedo aplicada`);
+    assert.notEqual(timeoutDeLaSesion, "5s", "la sesion ya traia 5s: el caso no distinguiria SET de SET LOCAL");
+    assert.equal(await scalar("SELECT current_setting('lock_timeout')"), timeoutDeLaSesion,
+      "el lock_timeout de la migracion se quedo en la sesion: tiene que ser SET LOCAL");
+  });
+}
+
 /** Con 20261214011500 ya confirmada, como quedara en produccion. */
 async function casoDeLaValidacionReaplicada(validar: string | null) {
   const validada = await estado(); // fuera del caso: sus candados no cuentan
@@ -706,6 +717,7 @@ async function main() {
 
     // Al final, como en produccion: 20261214011500 confirmada en su propia
     // transaccion, tal como la arma scripts/apply-migration.mjs.
+    const timeoutDeLaSesion = String(await scalar("SELECT current_setting('lock_timeout')"));
     if (arreglo && validar) {
       try {
         await db.exec(transaccionDeLaHerramienta(validar, VALIDAR));
@@ -714,6 +726,7 @@ async function main() {
         console.log(`(no se pudo aplicar ${VALIDAR}: ${error.message})`);
       }
     }
+    await casoDelLockTimeoutTrasConfirmarla(timeoutDeLaSesion);
     await casoDeLaValidacionReaplicada(validar);
   }
 
