@@ -24,7 +24,7 @@ import { createClient } from "@/lib/supabase/client";
 import { fetchConLimite } from "@/lib/supabase/fetch-con-limite";
 import type { Database } from "@/types/database.types";
 import { conTope } from "@/lib/auth/con-tope";
-import { crearCandado, gestorDeLocks, type Candado } from "./candado";
+import { crearCandado, gestorDeLocks, type Candado, type CausaDelRespaldo } from "./candado";
 import { crearClienteDeCuenta, crearRegistroDeClientes } from "./cliente-de-cuenta";
 import { actualizarTokens, bovedaDelRegistro, buscarCuenta, guardarCuenta, quitarCuenta, type Cuenta } from "./boveda";
 import { desmarcarCambioEnCurso, hayCambioEnCursoEnAlgunaPestana, marcarCambioEnCurso } from "./cambio-en-curso";
@@ -43,15 +43,21 @@ export function reportarCuentas(paso: string, error: unknown, nivel: "warning" |
   });
 }
 
-let avisadoSinLocks = false;
+/** Un paso y un mensaje fijos por causa del respaldo: ningun id ni token. */
+const AVISO_DEL_RESPALDO: Record<CausaDelRespaldo, { paso: string; mensaje: string }> = {
+  sin_locks: { paso: "candado_sin_locks", mensaje: "navigator.locks no disponible" },
+  rechazo: { paso: "candado_rechazo", mensaje: "navigator.locks rechazo la peticion" },
+};
+const avisadasSinLocks = new Set<CausaDelRespaldo>();
 
 /** Candado exclusivo por cuenta sobre navigator.locks (respaldo por pestana si no existe o rechaza). */
 export const conCandadoDeCuenta: Candado = crearCandado({
   locks: () => (typeof navigator === "undefined" || !navigator.locks ? null : gestorDeLocks(navigator.locks)),
-  avisarSinLocks: () => {
-    if (avisadoSinLocks) return;
-    avisadoSinLocks = true;
-    reportarCuentas("candado_sin_locks", new Error("navigator.locks no disponible"), "warning");
+  avisarSinLocks: (causa) => {
+    if (avisadasSinLocks.has(causa)) return;
+    avisadasSinLocks.add(causa);
+    const { paso, mensaje } = AVISO_DEL_RESPALDO[causa];
+    reportarCuentas(paso, new Error(mensaje), "warning");
   },
 });
 

@@ -227,6 +227,26 @@ test("si navigator.locks rechaza, la cola de la pestaña guarda el mismo tope: q
   assert.equal(corrio, false);
 });
 
+test("el aviso lleva su causa: sin navigator.locks y navigator.locks que rechaza son avisos distintos, cada uno una sola vez", async () => {
+  const causas: string[] = [];
+  const { gestor } = locksQueRechaza();
+  let hayLocks = false;
+  const candado = crearCandado({
+    locks: () => (hayLocks ? gestor : null),
+    avisarSinLocks: (causa) => { causas.push(causa); },
+  });
+  // iOS 15.0-15.3: no hay navigator.locks.
+  await candado("u1", async () => undefined);
+  await candado("u2", async () => undefined, { esperaMaxMs: 1_000 });
+  assert.deepEqual(causas, ["sin_locks"]);
+  // Hay navigator.locks y rechaza: otra causa, tambien una sola vez (con y sin tope).
+  hayLocks = true;
+  await candado("u1", async () => undefined);
+  await candado("u1", async () => undefined, { esperaMaxMs: 1_000 });
+  await candado("u3", async () => undefined);
+  assert.deepEqual(causas, ["sin_locks", "rechazo"]);
+});
+
 test("si navigator.locks rechaza pasada parte del tope, el respaldo recibe lo que queda: quien espera se rinde al tope de siempre, no al casi doble", async () => {
   // Rechaza a los 120 ms de pedir, con un tope de 200 ms.
   const rechazaTarde: GestorDeCandados = {

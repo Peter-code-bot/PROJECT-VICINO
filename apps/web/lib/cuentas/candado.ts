@@ -63,19 +63,31 @@ export function nombreDeCandado(userId: string): string {
   return `vicino-cuenta:${userId}`;
 }
 
+/**
+ * Por que se usa el respaldo por pestaña: no hay navigator.locks (iOS 15.0 a
+ * 15.3), o hay y rechazo antes de correr la tarea (documento inactivo, origen
+ * opaco). Cada causa se avisa una sola vez por pestaña.
+ */
+export type CausaDelRespaldo = "sin_locks" | "rechazo";
+
 export function crearCandado(opciones: {
   locks: () => GestorDeCandados | null;
-  avisarSinLocks: () => void;
+  avisarSinLocks: (causa: CausaDelRespaldo) => void;
 }): Candado {
   // Respaldo por pestaña (iOS < 15.4 no tiene navigator.locks, o rechaza): una
   // cola encadenada por cuenta. No protege entre pestañas; es lo mejor posible.
   const colas = new Map<string, Promise<unknown>>();
-  let avisado = false;
+  const avisadas = new Set<CausaDelRespaldo>();
 
-  function conMutex<T>(userId: string, tarea: () => Promise<T>, esperaMaxMs: number | undefined): Promise<T> {
-    if (!avisado) {
-      avisado = true;
-      opciones.avisarSinLocks();
+  function conMutex<T>(
+    userId: string,
+    tarea: () => Promise<T>,
+    esperaMaxMs: number | undefined,
+    causa: CausaDelRespaldo,
+  ): Promise<T> {
+    if (!avisadas.has(causa)) {
+      avisadas.add(causa);
+      opciones.avisarSinLocks(causa);
     }
     let agotada = false;
     let reloj: ReturnType<typeof setTimeout> | undefined;
@@ -117,7 +129,7 @@ export function crearCandado(opciones: {
       return gestor.request(nombre, { mode: "exclusive" }, correr).catch((error: unknown) => {
         // Rechazo antes de correr: una sola vez, en la cola de la pestaña.
         if (empezo) throw error;
-        return conMutex(userId, tarea, undefined);
+        return conMutex(userId, tarea, undefined, "rechazo");
       });
     }
     const controlador = new AbortController();
@@ -146,7 +158,7 @@ export function crearCandado(opciones: {
         // Abortada antes de concederse: la espera se agoto y la tarea no corrio. No es un rechazo de navigator.locks.
         if (controlador.signal.aborted) throw new EsperaDeCandadoAgotada();
         // navigator.locks rechazo sin correrla: una sola vez, en la cola de la pestaña y con lo que queda del tope.
-        return conMutex(userId, tarea, Math.max(0, esperaMaxMs - (Date.now() - inicio)));
+        return conMutex(userId, tarea, Math.max(0, esperaMaxMs - (Date.now() - inicio)), "rechazo");
       });
     return Promise.race([pedido, plazo]);
   }
@@ -154,7 +166,7 @@ export function crearCandado(opciones: {
   return <T>(userId: string, tarea: () => Promise<T>, opcionesCandado?: OpcionesCandado): Promise<T> => {
     const esperaMaxMs = opcionesCandado?.esperaMaxMs;
     const gestor = opciones.locks();
-    if (!gestor) return conMutex(userId, tarea, esperaMaxMs);
+    if (!gestor) return conMutex(userId, tarea, esperaMaxMs, "sin_locks");
     return conLocks(gestor, userId, tarea, esperaMaxMs);
   };
 }
