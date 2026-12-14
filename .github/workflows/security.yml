@@ -207,13 +207,20 @@ jobs:
           pnpm exec tsx scripts/test-venta-chat-sql.ts
 
       # GEO-PUB-EXACT (ubicacion exacta por publicacion): que escribe el
-      # formulario (conservar, fijar, quitar; exacta solo confirmada), la
-      # rejilla que decide el servidor, el pin exacto del mapa y las rutas del
-      # mapa y del minimapa cargadas de verdad con cargarReal. Rutas sin
-      # corchetes a proposito: node --test lee [id] como un patron y la saltaria.
+      # formulario (conservar, fijar, quitar; siempre aproximada, con la
+      # etiqueta comprobada por su forma), la rejilla que decide el servidor, el pin
+      # exacto del mapa y las rutas del mapa y del minimapa cargadas de verdad
+      # con cargarReal. Rutas sin corchetes a proposito: node --test lee [id]
+      # como un patron y la saltaria.
       - name: Ubicacion exacta por publicacion
         run: |
           cd apps/web && node --import tsx --test lib/geo/escritura-ubicacion.test.ts lib/geo/ubicacion-publica.test.ts lib/geo/map-coverage.exacta.test.ts app/api/products/location-map.route.test.ts app/api/publications/map/coverage/route.v4.test.ts
+
+      # products_services.updated_at (20261214130000): una vista, una venta o un
+      # favorito ya no lo mueven; una edicion si, y un updated_at puesto a mano
+      # nunca se queda. Tambien prueba su reversion de docs/rollback.
+      - name: Contadores que no mueven updated_at
+        run: pnpm exec tsx scripts/test-contadores-updated-at-sql.ts
 
       # Enlaces de contacto y redes del negocio (20261108120000 y 20261108230000):
       # normalizadores de cada red, el chip desplegable, la Server Action del
