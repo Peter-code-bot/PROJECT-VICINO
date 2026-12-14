@@ -1,10 +1,20 @@
 // @ts-nocheck  (plain JS inside a .ts file: tsx strips it, nothing type-checks it)
-/** Two guarantees of the shell of a chat opened as another account, in Chrome
- * (Task 18b, items 8f and 8g). They are the part of the former t16-check that
- * still holds; Task 16's own scenarios live in the unit tests and the e2e spec.
+/** The shell of a chat opened as another account, in Chrome: Task 16's scenarios
+ * (E1-E10b) and Task 18b's (F1, F2, G0-G2). It supersedes the former t16-check.
  *
- *   F1, F2  Item 8f. Â«Volver a ChatsÂ» in the shell's two notices (the chat could
- *           not open; Â«Esa cuenta ya no estÃ¡ en este telÃ©fono.Â»). The shell of
+ *   E1      B's chat: profile, sale, product, report and the notice open the sheet;
+ *           nothing runs as A; touch targets, contrast and overflow, in four views.
+ *   E2-E5   The sheet's switch: cambiarACuenta(destino, puertoCambioReal()),
+ *           borrarPista, router.refresh() and router.replace(/chat/<id>) 50 ms later;
+ *           the in-flight lock; the failures inside the sheet; sin_sesion to /login;
+ *           when push is asked again.
+ *   E6      The account is no longer in the vault: «Esa cuenta ya no está en este teléfono.»
+ *   E7      A's own chat (no provider) keeps today's paths.
+ *   E8      A's chat renders the same DOM as the base commit 10e29e2a (the chat every
+ *           user sees, with the flag on or off), glisse ids and rim images normalized.
+ *   E9-E10b «Comprobando la cuenta» and its 6 s fallbacks («Reintentar», «ya no está»).
+ *   F1, F2  Item 8f. «Volver a Chats» in the shell's two notices (the chat could
+ *           not open; «Esa cuenta ya no está en este teléfono.»). The shell of
  *           commit 5383bcfd (before 8f) and the one on disk are painted with the
  *           same CSS: same texts, same boxes, same style at rest, and on hover the
  *           Button secondary hover that the hand-copied classes had lost.
@@ -21,7 +31,7 @@
  *             G0  control: without the provider the shell alone does not react.
  *
  * Real: ChatDeOtraCuenta, ChatWindow, HojaCambiarParaActuar (with the real
- * BottomSheet and Button), abrirChatDeOtraCuenta, the vault (localStorage), the
+ * BottomSheet and Button), abrirChatDeOtraCuenta, the vault (localStorage) and the
  * hint (sessionStorage) and, in G0-G2, SessionDataProvider and the browser client.
  * Doubles: the router, the server actions, cambiarACuenta, the keychain, the
  * per-account clients, cargarChat, getSession (except in G0-G2), the push
@@ -38,15 +48,15 @@
  * Needs: installed Chrome (or VICINO_BROWSER_EXECUTABLE, for example the headless
  * shell: C:/Users/pc/AppData/Local/ms-playwright/chromium_headless_shell-1228/chrome-headless-shell-win64/chrome-headless-shell.exe),
  * a Next build of apps/web (.next/static, for the fonts) and the git history (it
- * reads 5383bcfd). Screenshots go to the OS temp folder.
+ * reads 5383bcfd and 10e29e2a). Screenshots go to the OS temp folder.
  *
  * WHAT IT DEPENDS ON. It bundles real sources from strings that tsc does not
  * check. Whoever changes any of these must run it:
  *   - app/(marketplace)/chat/[id]/chat-de-otra-cuenta.tsx: props chatId and
- *     activa; the notices Â«No pudimos cargar esta pÃ¡ginaÂ» (PAGINA_NO_CARGO in
- *     lib/textos-de-error.ts), Â«Comprueba tu conexiÃ³n e intenta de nuevo.Â»,
- *     Â«Esa cuenta ya no estÃ¡ en este telÃ©fono.Â», Â«ReintentarÂ», Â«Volver a ChatsÂ»
- *     (href /chat, Button secondary lg), Â«Respondes como <cuenta>Â»;
+ *     activa; the notices «No pudimos cargar esta página» (PAGINA_NO_CARGO in
+ *     lib/textos-de-error.ts), «Comprueba tu conexión e intenta de nuevo.»,
+ *     «Esa cuenta ya no está en este teléfono.», «Reintentar», «Volver a Chats»
+ *     (href /chat, Button secondary lg), «Respondes como <cuenta>», «Comprobando la cuenta»;
  *   - app/(marketplace)/chat/[id]/chat-window.tsx and components/chat/cuenta-del-chat.tsx;
  *   - components/layout/session-data-provider.tsx: props userId and revision, and
  *     its reaction to SIGNED_IN for another user (window.location.replace("/"));
@@ -54,12 +64,14 @@
  *   - components/chat/hoja-cambiar-para-actuar.tsx (props open, onClose, cuenta, chatId);
  *   - lib/cuentas/boveda (quitarCuenta) and lib/cuentas/llavero (SesionDeCuentaNoDisponible);
  *   - the module paths it replaces by string: next/navigation, next/link, next/image,
- *     @/lib/cuentas/puertos, @/lib/cuentas/cambio (nombreVisible, cambiarACuenta),
- *     @/lib/chat/cargar-chat, @/lib/chat/acciones-de-otra-cuenta, @/lib/auth/con-tope
- *     (TOPE_ACCION_MS, MOTIVO_TOPE, esTope, conTope), ../actions,
- *     @/app/(marketplace)/chat/actions and sales-actions, @/lib/push/registro,
- *     sonner, @/hooks/use-visible-chat-read, @/hooks/use-firmas-adjuntos,
- *     @/lib/haptics, @/lib/realtime/canales-gestionados and recuperacion-conexion.
+ *     @/lib/cuentas/puertos (including puertoCambioReal), @/lib/cuentas/cambio
+ *     (nombreVisible, cambiarACuenta), @/lib/chat/cargar-chat,
+ *     @/lib/chat/acciones-de-otra-cuenta, @/lib/supabase/client (replaced by a double,
+ *     or wrapped around the real one in G0-G2), @/lib/auth/con-tope (TOPE_ACCION_MS,
+ *     MOTIVO_TOPE, esTope, conTope), ../actions, @/app/(marketplace)/chat/actions and
+ *     sales-actions, @/lib/push/registro, sonner, @/hooks/use-visible-chat-read,
+ *     @/hooks/use-firmas-adjuntos, @/lib/haptics, @/lib/realtime/canales-gestionados
+ *     and recuperacion-conexion.
  *
  * A scenario that no longer holds is a finding, not something to delete.
  */
@@ -106,6 +118,9 @@ async function main() {
   const P = "10000000-0000-4000-8000-000000000001";
   const cuenta = (userId, nombre, ultimoUso) => ({ userId, email: userId.slice(0, 4) + "@prueba.invalid", nombre, username: null, foto: null, accessToken: "synthetic-access-" + userId.slice(0, 4), refreshToken: "synthetic-refresh-" + userId.slice(0, 4), ultimoUso });
   const VAULT_AB = [cuenta(A, "Pedro Prueba", 3), cuenta(B, "Tacos Lupe", 2)];
+  const TITULO_HOJA = "Cambia a Tacos Lupe para hacer esto";
+  const CAMBIAR = "Cambiar a Tacos Lupe";
+  const AVISO_VENTAS = "Las ventas de este chat se manejan desde Tacos Lupe.";
   const YA_NO_ESTA = "Esa cuenta ya no está en este teléfono.";
   const INTENCION = "Ana López quiere comprar «Mesa sintética de madera».";
   const PROPUESTA = "Ana López ha iniciado una confirmación de venta. Confirma para completar la venta.";
@@ -244,11 +259,12 @@ async function main() {
         return c;};`,
   };
 
+  const baseText = execFileSync("git", ["show", "10e29e2a:apps/web/app/(marketplace)/chat/[id]/chat-window.tsx"], { cwd: root, maxBuffer: 1 << 24 }).toString("utf8");
   // F1, F2: the shell as it was before item 8f.
   const cascaronAntesDe8f = execFileSync("git", ["show", ANTES_DE_8F + ":apps/web/app/(marketplace)/chat/[id]/chat-de-otra-cuenta.tsx"], { cwd: root, maxBuffer: 1 << 24 }).toString("utf8");
 
   /**
-   * "actual": the files on disk.
+   * "actual": the files on disk. "base": E8's ChatWindow of 10e29e2a.
    * "antes8f": the shell of 5383bcfd. "sesion": entradaSesion. "otra": entradaOtra.
    */
   async function bundle(version) {
@@ -280,7 +296,8 @@ async function main() {
             return { contents: texto.replace(MUTACION.de, MUTACION.a), loader: args.path.endsWith("x") ? "tsx" : "ts", resolveDir: path.dirname(args.path) };
           });
         }
-        build.onResolve({ filter: /^cw-version$/ }, () => ({ path: path.join(idDir, "chat-window.tsx") }));
+        build.onResolve({ filter: /^cw-version$/ }, () => version === "base" ? { path: "cw-base", namespace: "cw" } : { path: path.join(idDir, "chat-window.tsx") });
+        build.onLoad({ filter: /.*/, namespace: "cw" }, () => ({ contents: baseText, loader: "tsx", resolveDir: idDir }));
         build.onResolve({ filter: /^cdoc-version$/ }, () => version === "antes8f" ? { path: "cdoc-antes8f", namespace: "cdoc" } : { path: path.join(idDir, "chat-de-otra-cuenta.tsx") });
         build.onLoad({ filter: /.*/, namespace: "cdoc" }, () => ({ contents: cascaronAntesDe8f, loader: "tsx", resolveDir: idDir }));
         build.onResolve({ filter: /^cliente-real$/ }, () => ({ path: path.join(web, "lib/supabase/client.ts") }));
@@ -299,6 +316,7 @@ async function main() {
     if (!bundles.has(version)) bundles.set(version, bundle(version));
     return bundles.get(version);
   };
+  const conE8 = !SOLO || SOLO.test("E8 A's chat renders (base)");
   const cssPath = path.join(web, "app/globals.css");
   const source = (await readFile(cssPath, "utf8")).replace('@import "tailwindcss";', [
     '@import "tailwindcss" source(none);',
@@ -335,11 +353,13 @@ async function main() {
     const extra = antes ? await antes(context) : undefined;
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
-    // tsx anota los nombres de las funciones con __name; la pagina no lo trae y las funciones que se le pasan lo necesitan.
+    // tsx annotates function names with __name; the page does not have it and the functions sent to it need it.
     await page.addInitScript("window.__name = function (f) { return f; };");
     const errors = [], network = [], consoleErrors = [], navegaciones = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
+    // Chrome logs a console error for every request this harness aborts, including the ones a scenario allows (allowNetwork):
+    // those are expected, anything else is not.
+    page.on("console", (m) => { if (m.type() === "error" && !(m.text().startsWith("Failed to load resource") && allowNetwork.some((allowed) => m.location().url.includes(allowed)))) consoleErrors.push(m.text()); });
     await page.route("**/*", async (route) => {
       if (route.request().isNavigationRequest()) {
         navegaciones.push(new URL(route.request().url()).pathname);
@@ -388,10 +408,307 @@ async function main() {
   const count = (list, e) => list.filter((x) => x === e).length;
   const tag = (vp, theme) => `${vp.width}${theme === "dark" ? "-dark" : ""}`;
   const shot = (page, name) => MUTACION ? Promise.resolve() : page.screenshot({ path: path.join(shots, name + SUFIJO + ".png"), timeout: 60000 });
+  // WCAG contrast of a control's text against what is painted behind it: the
+  // element that holds the text node, its computed color, and every ancestor's
+  // background composited from the root down (over white). Colors go through a
+  // 1x1 canvas, so any CSS color syntax ends up as sRGB bytes.
+  const contrasteDe = (locator) => locator.evaluate((control) => {
+    const lienzo = document.createElement("canvas");
+    lienzo.width = lienzo.height = 1;
+    const ctx = lienzo.getContext("2d", { willReadFrequently: true });
+    const rgba = (css) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = "rgba(0, 0, 0, 0)";
+      ctx.fillStyle = css;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    };
+    const sobre = (arriba, abajo) => [0, 1, 2].map((i) => arriba[i] * arriba[3] + abajo[i] * (1 - arriba[3])).concat(1);
+    const conTexto = (n) => [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim());
+    const elemento = conTexto(control) ? control : [...control.querySelectorAll("*")].find(conTexto) ?? control;
+    const capas = [];
+    for (let n = elemento; n; n = n.parentElement) capas.push(rgba(getComputedStyle(n).backgroundColor));
+    let fondo = [255, 255, 255, 1];
+    for (const capa of capas.reverse()) fondo = sobre(capa, fondo);
+    const estilo = getComputedStyle(elemento);
+    const texto = sobre(rgba(estilo.color), fondo);
+    const luz = (c) => {
+      const [r, g, b] = c.slice(0, 3).map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const [claro, oscuro] = [luz(texto), luz(fondo)].sort((x, y) => y - x);
+    const hex = (c) => "#" + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("").toUpperCase();
+    return { ratio: (claro + 0.05) / (oscuro + 0.05), texto: hex(texto), fondo: hex(fondo), letra: estilo.fontSize + " " + estilo.fontWeight };
+  });
+  const fits = async (locator, vp) => { const b = await locator.boundingBox(); return !!b && b.y >= 0 && b.y + b.height <= vp.height + 0.5 && b.x >= 0 && b.x + b.width <= vp.width + 0.5; };
+  const hoja = (page) => page.getByRole("dialog", { name: TITULO_HOJA });
   const sinDesbordeHorizontal = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
   const VIEWS = [[{ width: 1280, height: 800 }, "light"], [{ width: 375, height: 812 }, "light"], [{ width: 375, height: 812 }, "dark"], [{ width: 1280, height: 800 }, "dark"]];
+  // Records in the page the moment a text first appears, so a slow poll from
+  // here does not blur the timing of the 6 s fallback.
+  const marcarCuandoAparezca = (run, texto) => run((texto) => {
+    const f = window.t16;
+    f.vistoEn = null;
+    const mirar = () => {
+      if (f.vistoEn === null && document.body.innerText.includes(texto)) {
+        f.vistoEn = performance.now();
+        observador.disconnect();
+      }
+    };
+    const observador = new MutationObserver(mirar);
+    observador.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, texto);
+  const vistoEn = (run) => run(() => window.t16.vistoEn);
 
+  for (const [vp, theme] of VIEWS) {
+    await scenario("E1 B's chat: profile, sale, product, report and the notice open the sheet; nothing runs as A", { viewport: vp, theme }, async ({ page, state }) => {
+      await expect(page.getByText("Respondes como Tacos Lupe", { exact: true })).toBeVisible();
+      assert.equal(await page.locator('a[href^="/vendedor/"]').count(), 0, "no profile link as the active account");
+      const perfil = page.getByRole("button", { name: "Ver perfil de Ana López" });
+      const venta = page.getByRole("button", { name: "Confirmar venta" });
+      const productoBoton = page.getByRole("button", { name: "Cambiar producto" });
+      const reportar = page.getByRole("button", { name: "Reportar mensaje" });
+      const aviso = page.getByText(AVISO_VENTAS, { exact: true });
+      const cambiarAviso = page.getByRole("button", { name: CAMBIAR });
+      await expect(aviso).toBeVisible();
+      await expect(venta).toBeEnabled();
+      await expect(reportar).toHaveCount(3);
+      for (const boton of [perfil, venta, productoBoton, cambiarAviso]) await expect(boton).toHaveAttribute("aria-haspopup", "dialog");
+      for (const boton of await reportar.all()) await expect(boton).toHaveAttribute("aria-haspopup", "dialog");
+      assert.equal(await page.locator('[aria-haspopup="menu"]').count(), 0, "no ReportMenuButton");
+      assert.equal(await page.getByRole("button", { name: "Abrir historial de ventas del chat" }).count(), 0, "no Historial");
+      // R8: the intent and the sale proposal are plain read-only text.
+      await expect(page.getByText(INTENCION, { exact: true })).toBeVisible();
+      await expect(page.getByText(PROPUESTA, { exact: true })).toBeVisible();
+      assert.equal(await page.getByText("Consultando operación…").count(), 0, "no operation placeholder");
+      assert.equal(await sinDesbordeHorizontal(page), true, "no horizontal overflow");
+      assert.equal(await fits(cambiarAviso, vp), true, "«Cambiar a» on screen");
+      assert.ok((await cambiarAviso.boundingBox()).height >= 44, "44 px touch target (Cambiar a)");
+      // Fix round 1: the panel's «Cambiar a» text reaches WCAG AA (4.5:1) in light and dark.
+      const contraste = await contrasteDe(cambiarAviso);
+      console.log(`     contrast «${CAMBIAR}» ${vp.width}x${vp.height} ${theme}: ${contraste.ratio.toFixed(2)}:1 (text ${contraste.texto} on ${contraste.fondo}, ${contraste.letra}; ${Math.round((await cambiarAviso.boundingBox()).height)} px tall)`);
+      assert.ok(contraste.ratio >= 4.5, `«Cambiar a» contrast ${contraste.ratio.toFixed(2)}:1 is under 4.5:1 (${vp.width}x${vp.height} ${theme})`);
+      await shot(page, "chat-b-" + tag(vp, theme));
+      const entradas = [["perfil", perfil], ["venta", venta], ["producto", productoBoton], ["reportar", reportar.first()], ["aviso", cambiarAviso]];
+      for (const [nombre, entrada] of entradas) {
+        await entrada.click();
+        const dialogo = hoja(page);
+        await expect(dialogo, nombre).toBeVisible();
+        const cambiar = dialogo.getByRole("button", { name: CAMBIAR });
+        const cancelar = dialogo.getByRole("button", { name: "Cancelar" });
+        await expect(cambiar).toBeEnabled();
+        await expect(cancelar).toBeEnabled();
+        if (nombre === "perfil") {
+          await page.waitForTimeout(300);
+          for (const boton of [cambiar, cancelar]) {
+            assert.equal(await fits(boton, vp), true, "sheet button on screen");
+            assert.ok((await boton.boundingBox()).height >= 44, "44 px touch target (sheet)");
+          }
+          await shot(page, "hoja-" + tag(vp, theme));
+        }
+        if (nombre === "producto") await page.keyboard.press("Escape");
+        else await cancelar.click();
+        await expect(dialogo).toHaveCount(0);
+        await expect(entrada, "focus returns to " + nombre).toBeFocused();
+      }
+      const s = await state();
+      assert.deepEqual(s.acciones, [], "no server action ran (operations, selector, sale form, ...)");
+      assert.deepEqual(s.cambios, [], "Cancel and Escape never switch");
+      assert.deepEqual(s.nav, [], "no navigation");
+      assert.deepEqual(s.fetches, [], "fetch spy: nothing, so no /api/reports");
+      assert.equal(s.leerHook.conCuenta, true, "B's own read receipt");
+      assert.equal(s.createClientCalls, 0, "the cookie client is not used by the chat");
+      assert.ok(!s.events.some((e) => e.endsWith(":" + A)), "the active account is never asked");
+    });
+  }
+
+  await scenario("E2 a successful switch: borrarPista, router.refresh, then router.replace(/chat/<id>) 50 ms later", {}, async ({ page, state }) => {
+    await page.getByRole("button", { name: "Ver perfil de Ana López" }).click();
+    await hoja(page).getByRole("button", { name: CAMBIAR }).click();
+    await expect.poll(async () => (await state()).nav.length).toBe(2);
+    const s = await state();
+    assert.ok(s.events.includes("cambiarACuenta:" + B + ":puerto-real"), "cambiarACuenta(destino from the vault, puertoCambioReal())");
+    assert.deepEqual(s.cambios, [B]);
+    assert.deepEqual(s.nav.map((n) => n.op + (n.url ? ":" + n.url : "")), ["refresh", "replace:/chat/" + CHAT]);
+    assert.ok(s.nav[1].t - s.nav[0].t >= 45, "replace 50 ms after refresh: " + (s.nav[1].t - s.nav[0].t));
+    assert.equal(s.pista, null, "the hint is gone (borrarPista)");
+    await expect(hoja(page)).toHaveCount(0);
+    assert.deepEqual(s.acciones, []);
+    assert.ok(!s.events.includes("pedirRegistroPush"));
+  });
+
+  await scenario("E3 in flight: one call, the sheet can close, the late failure arrives by toast", {}, async ({ page, state, run }) => {
+    await run(() => { window.t16.resultadoCambio = () => new Promise((resolver) => { window.t16.soltarCambio = resolver; }); });
+    await page.getByRole("button", { name: "Confirmar venta" }).click();
+    const cambiar = hoja(page).getByRole("button", { name: CAMBIAR });
+    await cambiar.click();
+    await expect(cambiar).toBeDisabled();
+    await cambiar.evaluate((el) => el.click());
+    assert.deepEqual((await state()).cambios, [B], "a second tap does not switch again");
+    await hoja(page).getByRole("button", { name: "Cancelar" }).click();
+    await expect(hoja(page)).toHaveCount(0);
+    await run(() => window.t16.soltarCambio({ ok: false, motivo: "red", mensaje: "Sin conexión. Inténtalo de nuevo." }));
+    await expect.poll(async () => (await state()).toasts).toEqual(["error:Sin conexión. Inténtalo de nuevo."]);
+    const s = await state();
+    assert.equal(count(s.events, "pedirRegistroPush"), 1, "push registration asked again");
+    assert.deepEqual(s.nav, []);
+    assert.equal(s.pista, B, "the hint stays");
+  });
+
+  await scenario("E4 failures with the sheet open: the message in the sheet; en_curso shows its text and does not ask for push", {}, async ({ page, state, run }) => {
+    await run(() => { window.t16.resultadoCambio = () => Promise.resolve({ ok: false, motivo: "red", mensaje: "Sin conexión. Inténtalo de nuevo." }); });
+    await page.getByRole("button", { name: "Cambiar producto" }).click();
+    await hoja(page).getByRole("button", { name: CAMBIAR }).click();
+    await expect(hoja(page).getByRole("alert")).toHaveText("Sin conexión. Inténtalo de nuevo.");
+    await shot(page, "hoja-error-1280");
+    await hoja(page).getByRole("button", { name: "Cancelar" }).click();
+    await expect(hoja(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Cambiar producto" }).click();
+    await expect(hoja(page)).toBeVisible();
+    assert.equal(await hoja(page).getByRole("alert").count(), 0, "each opening starts clean");
+    await run(() => { window.t16.resultadoCambio = () => Promise.resolve({ ok: false, motivo: "en_curso", mensaje: "Ya hay un cambio en curso." }); });
+    await hoja(page).getByRole("button", { name: CAMBIAR }).click();
+    await expect(hoja(page).getByRole("alert")).toHaveText("Ya hay un cambio en curso.");
+    const s = await state();
+    assert.equal(count(s.events, "pedirRegistroPush"), 1, "only the «red» failure asks for push again");
+    assert.deepEqual(s.toasts, []);
+    assert.deepEqual(s.nav, []);
+  });
+
+  await scenario("E5 sin_sesion: toast and /login", {}, async ({ page, state, run }) => {
+    await run(() => { window.t16.resultadoCambio = () => Promise.resolve({ ok: false, motivo: "sin_sesion", mensaje: "Tu sesión venció. Vuelve a entrar." }); });
+    await page.getByRole("button", { name: "Ver perfil de Ana López" }).click();
+    const navegada = page.waitForURL("https://t16.invalid/login");
+    await hoja(page).getByRole("button", { name: CAMBIAR }).click();
+    await navegada;
+    assert.equal(new URL(page.url()).pathname, "/login");
+  });
+
+  for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 }]) {
+    await scenario("E6 the account is no longer in the vault: «Esa cuenta ya no está en este teléfono.», no switch", { modo: "hoja", vault: [cuenta(A, "Pedro Prueba", 3)], viewport }, async ({ page, state, viewport: vp }) => {
+      await hoja(page).getByRole("button", { name: CAMBIAR }).click();
+      await expect(hoja(page).getByRole("alert")).toHaveText(YA_NO_ESTA);
+      const s = await state();
+      assert.deepEqual(s.cambios, []);
+      assert.ok(!s.events.includes("pedirRegistroPush"));
+      assert.equal(await fits(hoja(page).getByRole("alert"), vp), true);
+      await shot(page, "hoja-ya-no-esta-" + vp.width);
+    });
+  }
+
+  await scenario("E7 A's chat (no provider) keeps today's paths: link, Historial, menu, operations, selector; the fetch spy sees /api/reports there", { modo: "activa", pista: null, allowNetwork: ["/api/reports"] }, async ({ page, state }) => {
+    const enlace = page.locator(`a[href="/vendedor/${OTRO}"]`);
+    await expect(enlace).toHaveAttribute("aria-label", "Ver perfil de Ana López");
+    assert.equal(await enlace.getAttribute("aria-haspopup"), null);
+    await expect(page.getByRole("button", { name: "Confirmar venta" })).toBeEnabled();
+    assert.equal(await page.getByRole("button", { name: "Confirmar venta" }).getAttribute("aria-haspopup"), null);
+    await expect(page.getByRole("button", { name: "Abrir historial de ventas del chat" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reportar mensaje" })).toHaveCount(3);
+    for (const boton of await page.getByRole("button", { name: "Reportar mensaje" }).all()) await expect(boton).toHaveAttribute("aria-haspopup", "menu");
+    assert.equal(await page.getByText(AVISO_VENTAS).count(), 0);
+    await expect(page.getByText("Consultando operación…")).toHaveCount(2);
+    let s = await state();
+    assert.ok(s.acciones.includes("getChatOperations"), "operations are fetched as today");
+    await page.getByRole("button", { name: "Cambiar producto" }).click();
+    await expect.poll(async () => (await state()).acciones.includes("getChatProducts")).toBe(true);
+    assert.equal(await hoja(page).count(), 0, "no switch sheet in A's chat");
+    await page.getByRole("button", { name: "Reportar mensaje" }).first().click();
+    await page.getByRole("menuitem", { name: "Reportar mensaje" }).click();
+    await page.getByRole("radio").first().check();
+    await page.getByRole("button", { name: "Enviar reporte" }).click();
+    await expect.poll(async () => (await state()).fetches).toEqual(["/api/reports"]);
+    s = await state();
+    assert.equal(s.leerHook.conCuenta, false, "A's read receipt goes the cookie way");
+  });
+
+  const domDe = async (version) => {
+    let html = "";
+    await scenario("E8 A's chat renders (" + version + ")", { modo: "activa", pista: null, version }, async ({ page, state }) => {
+      await expect(page.getByRole("button", { name: "Confirmar venta" })).toBeEnabled();
+      await expect.poll(async () => (await state()).acciones.filter((a) => a === "getChatOperations").length).toBeGreaterThan(1);
+      await page.waitForTimeout(200);
+      html = await page.evaluate(() => document.getElementById("root").innerHTML);
+    });
+    return html;
+  };
+  // glisse numbers its SVG filters with a module counter that depends on mount
+  // timing, and paints the rim as a PNG of the measured box: neither is markup.
+  const sinRuidoDeGlisse = (html) => html
+    .replace(/glisse-backdrop-\d+/g, "glisse-backdrop-N")
+    .replace(/url\((?:&quot;|")?data:image\/[a-z]+;base64,[A-Za-z0-9+/=]+(?:&quot;|")?\)/g, "url(DATA)");
+  const primeraDiferencia = (a, b) => {
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    return "first difference at " + i + "\n  actual: " + a.slice(Math.max(0, i - 120), i + 200) + "\n  base:   " + b.slice(Math.max(0, i - 120), i + 200);
+  };
+  if (conE8) {
+    const crudoBase = await domDe("base");
+    const crudoActual = await domDe("actual");
+    const domBase = sinRuidoDeGlisse(crudoBase);
+    const domActual = sinRuidoDeGlisse(crudoActual);
+    assert.ok(domBase.length > 1000);
+    assert.ok(domActual === domBase, "A's chat: the same DOM as the base commit 10e29e2a; " + primeraDiferencia(domActual, domBase));
+    passed++;
+    console.log("ok   E8 A's chat DOM is identical to 10e29e2a (" + domActual.length + " chars" + (crudoActual === crudoBase ? ", byte for byte" : ", glisse ids and rim images normalized") + ")");
+  }
+
+  await scenario("E9 the keychain says «activa» and the session is B: «Comprobando la cuenta», refresh; 6 s without replacement → «Reintentar»", { cfg: { [B]: { participa: "participa", cargarSiempre: "ok", realtimeToken: null, token: "activa" } }, session: { user: { id: B } } }, async ({ page, state, run }) => {
+    await expect(page.getByRole("status").filter({ hasText: "Comprobando la cuenta" })).toHaveCount(1);
+    await marcarCuandoAparezca(run, "Reintentar");
+    assert.equal(await page.getByRole("status").filter({ hasText: "Abriendo la conversación" }).count(), 0, "its own screen-reader text");
+    await expect.poll(async () => (await state()).nav.length).toBe(1);
+    let s = await state();
+    assert.equal(s.nav[0].op, "refresh");
+    assert.ok(s.events.indexOf("getSession") >= 0 && s.events.indexOf("getSession") > s.events.indexOf("token:" + B), "the session is asked after the keychain");
+    const reintentar = page.getByRole("button", { name: "Reintentar" });
+    await expect(reintentar).toBeVisible({ timeout: 30000 });
+    const espera = (await vistoEn(run)) - s.nav[0].t;
+    assert.ok(espera >= 6000 && espera < 8000, "fallback after ESPERA_DEL_REFRESCO_MS: " + Math.round(espera));
+    // The next round opens once the keychain renews B again.
+    await run(({ B }) => { window.t16.cfg[B] = { participa: "participa", cargarSiempre: "ok", realtimeToken: "rt-b" }; }, { B });
+    await reintentar.click();
+    await expect(page.getByText("Respondes como Tacos Lupe", { exact: true })).toBeVisible();
+    s = await state();
+    assert.equal(s.nav.length, 1, "no second refresh");
+    assert.deepEqual(s.acciones, []);
+  });
+
+  await scenario("E9b the keychain says «activa» but the session is not B: «Reintentar» right away, no refresh", { cfg: { [B]: { participa: "participa", cargarSiempre: "ok", realtimeToken: null, token: "activa" } }, session: { user: { id: A } } }, async ({ page, state }) => {
+    await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
+    const s = await state();
+    assert.deepEqual(s.nav, []);
+    assert.ok(s.events.includes("getSession"));
+  });
+
+  await scenario("E9c probe error and the keychain says «activa» (no hint): same path, refresh", { pista: null, cfg: { [B]: { participa: "error", token: "activa" } }, session: { user: { id: B } } }, async ({ page, state }) => {
+    await expect(page.getByRole("status").filter({ hasText: "Comprobando la cuenta" })).toHaveCount(1);
+    await expect.poll(async () => (await state()).nav.map((n) => n.op)).toEqual(["refresh"]);
+  });
+
+  await scenario("E10 B leaves the vault with the session already B: «Comprobando la cuenta», refresh; 6 s without replacement → «ya no está»", { session: { user: { id: B } } }, async ({ page, state, run }) => {
+    await expect(page.getByText("Respondes como Tacos Lupe", { exact: true })).toBeVisible();
+    await marcarCuandoAparezca(run, YA_NO_ESTA);
+    await run(({ B }) => window.t16.boveda.quitarCuenta(B), { B });
+    await expect(page.getByRole("status").filter({ hasText: "Comprobando la cuenta" })).toHaveCount(1);
+    assert.equal(await page.getByRole("status").filter({ hasText: "Abriendo la conversación" }).count(), 0);
+    await shot(page, "comprobando-1280");
+    await expect.poll(async () => (await state()).nav.length).toBe(1);
+    const s = await state();
+    assert.equal(s.nav[0].op, "refresh");
+    assert.ok(s.events.indexOf("soltar:" + B) < s.events.indexOf("getSession"));
+    await expect(page.getByRole("status").filter({ hasText: YA_NO_ESTA })).toBeVisible({ timeout: 30000 });
+    const espera = (await vistoEn(run)) - s.nav[0].t;
+    assert.ok(espera >= 6000 && espera < 8000, "fallback after ESPERA_DEL_REFRESCO_MS: " + Math.round(espera));
+  });
+
+  await scenario("E10b B leaves the vault and the session is A: «ya no está» right away, no refresh", { session: { user: { id: A } } }, async ({ page, state, run }) => {
+    await expect(page.getByText("Respondes como Tacos Lupe", { exact: true })).toBeVisible();
+    await run(({ B }) => window.t16.boveda.quitarCuenta(B), { B });
+    await expect(page.getByRole("status").filter({ hasText: YA_NO_ESTA })).toBeVisible();
+    assert.deepEqual((await state()).nav, []);
+  });
 
   // ---------------------------------------------------------------------------
   // Task 18b, item 8f. «Volver a Chats» takes its classes from
@@ -628,5 +945,5 @@ async function main() {
   console.log(`PASA ${passed} checks; screenshots in ${shots}`);
 }
 
-// Un fallo tiene que salir con codigo 1 aunque el navegador siga abierto: process.exit corta lo que mantendria vivo a Node.
+// A failure must exit with code 1 even with the browser open: process.exit ends what would keep Node alive.
 main().catch((error) => { console.error(error); process.exit(1); });

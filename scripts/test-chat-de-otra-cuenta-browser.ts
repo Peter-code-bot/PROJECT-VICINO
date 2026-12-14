@@ -1,11 +1,13 @@
 // @ts-nocheck  (plain JS inside a .ts file: tsx strips it, nothing type-checks it)
 /** The shell of a chat opened as another account (ChatDeOtraCuenta), in Chrome.
- * Real code: ChatDeOtraCuenta, abrirChatDeOtraCuenta, the vault (localStorage),
- * the hint (sessionStorage), useCuentas, not-found.tsx, loading.tsx and Button.
+ * Real code: ChatDeOtraCuenta, HojaCambiarParaActuar (the sheet the shell imports),
+ * abrirChatDeOtraCuenta, the vault (localStorage), the hint (sessionStorage),
+ * useCuentas, not-found.tsx, loading.tsx and Button.
  * The page is rendered with renderToString and then hydrated with hydrateRoot.
  * Doubles: ChatWindow (records its mounts, its props and the provider value),
  * the per-account clients (from, realtime.setAuth), the keychain, cargarChat,
- * accionesDeOtraCuenta, getSession and the router. Tokens are synthetic and every
+ * accionesDeOtraCuenta, getSession, the router, cambiarACuenta, the push
+ * registration and sonner (the sheet uses the last three). Tokens are synthetic and every
  * request is aborted and recorded: none is made.
  *
  * What it pins (Task 15): the stable provider value (one identity across every
@@ -28,26 +30,44 @@
  * not check. Whoever changes any of these must run it:
  *   - app/(marketplace)/chat/[id]/chat-de-otra-cuenta.tsx: props chatId and
  *     activa; what it passes to ChatWindow (currentUserId, medirNavegacion,
- *     readinessToken, initialSaleConfirmations, chatId); the texts Â«Abriendo la
- *     conversaciÃ³nÂ», Â«Esa cuenta ya no estÃ¡ en este telÃ©fono.Â», Â«Volver a ChatsÂ»,
- *     Â«ReintentarÂ»;
+ *     readinessToken, initialSaleConfirmations, chatId); the texts «Abriendo la
+ *     conversación», «Esa cuenta ya no está en este teléfono.», «Volver a Chats»,
+ *     «Reintentar»;
  *   - components/chat/cuenta-del-chat.tsx: useCuentaDelChat() and the fields of
  *     the value (userId, nombre, foto, esOtraCuenta, supabase, leer, acciones,
  *     pedirCambio);
  *   - lib/chat/sondear-cuenta (abrirChatDeOtraCuenta, rondaDelCascaron),
  *     lib/chat/pista-de-cuenta and lib/cuentas/boveda (guardarCuenta, actualizarTokens, quitarCuenta);
  *   - lib/cuentas/llavero: SesionDeCuentaNoDisponible and its motivos;
+ *   - components/chat/hoja-cambiar-para-actuar.tsx (the real sheet is bundled);
  *   - the module paths it replaces by string: next/navigation, next/link,
  *     ./chat-window, @/lib/cuentas/puertos (clienteDeCuenta, soltarClienteDeCuenta,
- *     llaveroDelTelefono, reportarCuentas), @/lib/chat/cargar-chat,
- *     @/lib/chat/acciones-de-otra-cuenta, @/lib/supabase/client and
- *     @/lib/auth/con-tope (conTope, TOPE_ACCION_MS, MOTIVO_TOPE, esTope).
+ *     llaveroDelTelefono, reportarCuentas, puertoCambioReal), @/lib/cuentas/cambio
+ *     (nombreVisible, cambiarACuenta), @/lib/push/registro, sonner,
+ *     @/lib/chat/cargar-chat, @/lib/chat/acciones-de-otra-cuenta,
+ *     @/lib/supabase/client and @/lib/auth/con-tope (conTope, TOPE_ACCION_MS,
+ *     MOTIVO_TOPE, esTope).
  *
- * MUTATIONS. Six edits of chat-de-otra-cuenta.tsx must make it fail: provider
- * value rebuilt on every render; actions rebuilt on every render; client
- * released while ChatWindow is still painted; round not frozen while the chat is
- * open; no hydration guard in the probe effect; navigation measured. See
- * .superpowers/sdd/plan/task-18c2-report.md for how they were run.
+ * MUTATIONS. Six edits of chat-de-otra-cuenta.tsx must make it fail (each one, applied
+ * alone to the file on disk and reverted after the run, was killed at HEAD):
+ *   M1  const valor = useMemo<CuentaDelChat>(...) becomes a plain call that is
+ *       evaluated on every render. Killed by «one provider value identity across
+ *       every render».
+ *   M2  const acciones = useMemo(() => accionesDeOtraCuenta({...}), [userId, nombre,
+ *       supabase]) becomes the bare call, rebuilt on every render. Same assertion.
+ *   M3  const saliendo = salida?.estado === "comprobando" ? salida.userId : null
+ *       becomes ... ? (soltarClienteDeCuenta(salida.userId), salida.userId) : null
+ *       (the client is released during render, with ChatWindow still painted).
+ *       Killed by «ChatWindow unmounts before the client is released».
+ *   M4  const abiertaEn = vuelta !== null && vuelta.resultado.estado === "abierto" ?
+ *       vuelta.ronda : null becomes const abiertaEn: string | null = null (the
+ *       round is not frozen while the chat is open). Killed by «one provider value
+ *       identity across every render».
+ *   M5  the probe effect loses its «if (!montado) return;» hydration guard. Killed
+ *       by «found by probing (no hint)».
+ *   M6  the medirNavegacion={false} line passed to ChatWindow is deleted (navigation
+ *       measured in another account's chat). Killed by the props deepEqual, where
+ *       medir must be false.
  */
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";

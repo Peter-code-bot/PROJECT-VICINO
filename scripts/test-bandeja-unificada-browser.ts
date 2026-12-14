@@ -13,12 +13,12 @@
  *       cancels would have fired at about t4+300 s; the scenario runs to t4+312 s).
  *       It also checks that the fake clock moves performance.now(), which the
  *       component and the lock use as their monotonic clock (item 17a).
- *   7   a product with an empty title, and a chat without product: Â«Chat generalÂ».
+ *   7   a product with an empty title, and a chat without product: «Chat general».
  *   8   the skeleton while the dormant account has not answered; the empty state of
  *       today when nobody has chats.
  *   4   the skeleton and the rows share their left and right edges.
  *   3   renaming the account during a load does not restart it, and the next notice
- *       carries the new name. NOTE: this scenario's Â«venciÃ³Â» notice exercises the
+ *       carries the new name. NOTE: this scenario's «venció» notice exercises the
  *       inbox's own fallback (its alVencida call). In the real app the notice that
  *       shows comes from the keychain's renovar (lib/cuentas/llavero.ts), which
  *       calls avisarVencida before it returns; the inbox's call only repeats it,
@@ -47,9 +47,9 @@
  * WHAT IT DEPENDS ON. It bundles real sources from strings that tsc does not
  * check. Whoever changes any of these must run it:
  *   - components/chat/bandeja-unificada.tsx: props activa, chatsDeActiva,
- *     alOcultarDeActiva, alVencida and vacio; the texts Â«No pudimos cargar los
- *     chats de <cuenta>. Reintentando.Â», Â«Cargando tus chatsÂ», Â«Para <cuenta> Â· Â»,
- *     Â«Chat generalÂ»; the role=group aria-label Â«Filtrar por cuentaÂ»;
+ *     alOcultarDeActiva, alVencida and vacio; the texts «No pudimos cargar los
+ *     chats de <cuenta>. Reintentando.», «Cargando tus chats», «Para <cuenta> · »,
+ *     «Chat general»; the role=group aria-label «Filtrar por cuenta»;
  *   - app/(marketplace)/chat/chat-item-card.tsx (its ./actions import is replaced
  *     by a stub with hideChat) and the row link /chat/<id>;
  *   - hooks/use-no-leidos-cuentas.ts: NoLeidosCuentasContext with { porCuenta,
@@ -302,6 +302,7 @@ async function main() {
     comprobar(caso, llegaronFilas, "las filas de B no llegaron");
     comprobar(caso, peticiones.every((p) => p.deB && !p.tokenEnUrl), "una peticion sin el token de B en Authorization");
     comprobar(caso, consola.length === 0, `consola: ${consola.join(" | ")}`);
+    comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
     await contexto.close();
   }
 
@@ -321,6 +322,7 @@ async function main() {
     comprobar(caso, antes === 1 && despues === 1, `peticiones ${antes} -> ${despues} (esperado 1 -> 1: espera su reintento de 30 s)`);
     // La consola trae el 500 de PostgREST: es el fallo sintetico del caso.
     comprobar(caso, consola.every((linea) => linea.includes("500")), `consola: ${consola.join(" | ")}`);
+    comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
     await contexto.close();
   }
 
@@ -375,6 +377,7 @@ async function main() {
     comprobar(caso, trasElViejo === antes + 1, `con el reintento viejo ya vencido (~t4+312 s): ${trasElViejo} peticiones (esperado ${antes + 1}: el viejo se cancelo)`);
     comprobar(caso, marcaB - marcaA >= 900 && marcaB - marcaA <= 1_500, `performance.now() avanzo ${marcaB - marcaA} ms con clock.runFor(1000): el reloj falso no lo mueve`);
     comprobar(caso, consola.every((linea) => linea.includes("500")), `consola: ${consola.join(" | ")}`);
+    comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
     await contexto.close();
   }
 
@@ -395,6 +398,7 @@ async function main() {
       comprobar(caso, lineas["/chat/c4"] === "Para Tacos Lupe · Chat general", `sin producto: «${lineas["/chat/c4"]}»`);
       comprobar(caso, lineas["/chat/c2"] === "Para Tacos Lupe · Orden de tacos al pastor", `con producto: «${lineas["/chat/c2"]}»`);
       comprobar(caso, consola.length === 0, `consola: ${consola.join(" | ")}`);
+      comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
       await contexto.close();
     }
     {
@@ -422,6 +426,7 @@ async function main() {
       comprobar(caso, mientras.filasDeEsqueleto > 0 && !mientras.vacio && mientras.filtros, `mientras carga: ${JSON.stringify(mientras)}`);
       comprobar(caso, despues.esqueleto === null && !despues.vacio, `con filas: ${JSON.stringify(despues)}`);
       comprobar(caso, consola.length === 0, `consola: ${consola.join(" | ")}`);
+      comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
       await contexto.close();
     }
   }
@@ -435,6 +440,7 @@ async function main() {
     informe[caso] = { vacio, esqueleto, consola, fuera };
     comprobar(caso, vacio && esqueleto === 0, `vacio ${vacio}, esqueletos ${esqueleto}`);
     comprobar(caso, consola.length === 0, `consola: ${consola.join(" | ")}`);
+    comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
     await contexto.close();
   }
 
@@ -465,6 +471,7 @@ async function main() {
       comprobar(caso, tarjetaReal && fila && tarjetaReal.izq === fila.izq && tarjetaReal.der === fila.der,
         `bordes de la tarjeta ${JSON.stringify(tarjetaReal)} y de la fila ${JSON.stringify(fila)}`);
       comprobar(caso, consola.length === 0, `consola: ${consola.join(" | ")}`);
+      comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
       await contexto.close();
     }
   }
@@ -502,6 +509,7 @@ async function main() {
     informe[caso] = { trasRenombrar, total: peticiones.length, vencidas, authPeticiones: authPeticiones.length, consola, fuera };
     comprobar(caso, trasRenombrar === 1, `tras renombrar hay ${trasRenombrar} peticiones (esperado 1: la carga sigue)`);
     comprobar(caso, vencidas.length === 1 && vencidas[0] === "Lupe Tacos Norte", `el aviso de vencida lleva «${vencidas.join(" | ")}» (esperado el nombre nuevo)`);
+    comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
     await contexto.close();
   }
 
@@ -533,13 +541,14 @@ async function main() {
     comprobar(caso, enDormida.esqueleto && !enDormida.vacio, `filtro en la dormida pendiente: ${JSON.stringify(enDormida)}`);
     comprobar(caso, !respondida.esqueleto && respondida.vacio, `con la dormida respondida y sin chats: ${JSON.stringify(respondida)}`);
     comprobar(caso, consola.length === 0, `consola: ${consola.join(" | ")}`);
+    comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
     await contexto.close();
   }
 
   // ---------------------------------------------------------------------------
   // R65 (Task 18b3 review): navigator.locks rechaza antes de correr la tarea
   // (documento inactivo). La cuenta dormida sigue cargando por el respaldo por
-  // pestana y Sentry recibe Â«candado_rechazoÂ» una sola vez. El token de B vive
+  // pestana y Sentry recibe «candado_rechazo» una sola vez. El token de B vive
   // 2 min, asi que el llavero lo renueva: pasa por el candado real, el /token
   // responde bien y la tarea corre una sola vez.
   // ---------------------------------------------------------------------------
@@ -559,6 +568,7 @@ async function main() {
     comprobar(caso, authPeticiones.length === 1, `la tarea corrio ${authPeticiones.length} veces en el respaldo (esperado 1)`);
     comprobar(caso, !JSON.stringify(sentry).includes(B), "el evento de Sentry lleva el id de la cuenta");
     comprobar(caso, consola.length === 0, `consola: ${consola.join(" | ")}`);
+    comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
     await contexto.close();
   }
 
