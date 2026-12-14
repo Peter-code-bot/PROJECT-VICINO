@@ -1,4 +1,4 @@
--- Reversion de 20261206220000_publicaciones_topes_de_largo.sql
+-- Reversion de 20261214010500_publicaciones_topes_de_largo.sql
 --
 -- Quita de products_services los topes de largo. Las publicaciones no se
 -- tocan. OJO: esto reabre el hueco: un INSERT o UPDATE directo por PostgREST
@@ -12,7 +12,7 @@
 -- Correr en el SQL Editor como postgres. Despues, si se quiere volver a aplicar
 -- la migracion con scripts/apply-migration.mjs, hay que borrar su fila del
 -- ledger (la herramienta se niega a reaplicar una version):
---   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261206220000';
+--   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261214010500';
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';

@@ -7,7 +7,7 @@
 -- tabla por PostgREST con su sesion, con grants por columna, asi que un INSERT
 -- o UPDATE directo se salta los topes de la app:
 --   - titulo (la app corta en 120). Los RPC de venta lo copian en
---     messages.texto; con el tope de 2000 de messages (20261206235000), un
+--     messages.texto; con el tope de 2000 de messages (20261214004500), un
 --     titulo de unos 1850 caracteres haria fallar los avisos de compra y venta
 --     de ese producto.
 --   - descripcion (5000), color (40) y las demas columnas de texto: viajan en
@@ -172,9 +172,9 @@ SELECT n, comprobacion, resultado
     SELECT 3, 'products_services: tamano en disco (tabla, indices y toast)',
            pg_catalog.pg_size_pretty(pg_catalog.pg_total_relation_size('public.products_services'))
     UNION ALL
-    SELECT 4, 'migracion 20261206220000 (topes de largo) aplicada',
+    SELECT 4, 'migracion 20261214010500 (topes de largo) aplicada',
            CASE WHEN EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations
-                              WHERE version = '20261206220000') THEN 'si' ELSE 'no' END
+                              WHERE version = '20261214010500') THEN 'si' ELSE 'no' END
     UNION ALL
     SELECT c.n, c.columna || ': largo maximo / p99 / filas de mas de ' || c.tope,
            coalesce(c.maximo::text, '-') || ' / ' || coalesce(c.p99::text, '-') || ' / ' || c.sobre

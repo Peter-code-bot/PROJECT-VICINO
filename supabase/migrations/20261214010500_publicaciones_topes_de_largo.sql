@@ -7,7 +7,7 @@
 -- INSERT o UPDATE directo se saltaba esos topes, y la base no tenia ninguno.
 --   - Los RPC de venta copian el titulo en messages.texto
 --     (iniciar_conversacion, iniciar_confirmacion_venta y confirmar_venta).
---     Con el tope de 2000 de messages (20261206235000), un titulo de unos 1850
+--     Con el tope de 2000 de messages (20261214004500), un titulo de unos 1850
 --     caracteres haria fallar con 23514 los avisos de compra y venta de ese
 --     producto. Tambien lo copian las notificaciones de venta y de citas y el
 --     terms_snapshot de sale_confirmations.
@@ -37,7 +37,7 @@
 --
 -- Sin BEGIN/COMMIT propio: scripts/apply-migration.mjs envuelve el archivo y
 -- su fila del ledger en una sola transaccion. Idempotente.
--- Reversion: docs/rollback/20261206220000_publicaciones_topes_de_largo_rollback.sql
+-- Reversion: docs/rollback/20261214010500_publicaciones_topes_de_largo_rollback.sql
 
 -- products_services queda cerrada desde el principio: entre la revision de
 -- abajo y los CHECK no puede entrar una fila larga, y no hay que subir de
@@ -83,7 +83,7 @@ BEGIN
     FROM generate_subscripts(c_topes, 1) AS i
    WHERE v_conteos[i] > 0;
   IF v_fuera IS NOT NULL THEN
-    RAISE EXCEPTION 'products_services tiene filas por encima del tope en: %. Con el CHECK fallaria cualquier UPDATE de esas filas. Ver el encabezado de 20261206220000.', v_fuera;
+    RAISE EXCEPTION 'products_services tiene filas por encima del tope en: %. Con el CHECK fallaria cualquier UPDATE de esas filas. Ver el encabezado de 20261214010500.', v_fuera;
   END IF;
 
   FOR i IN 1 .. array_length(c_topes, 1) LOOP

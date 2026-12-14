@@ -9,7 +9,7 @@
  *   - la consulta de medicion para produccion
  *     (scripts/sql/medir-largo-de-textos-de-publicaciones.sql): corre en una
  *     transaccion READ ONLY, mide bien y no imprime textos ni ids;
- *   - la migracion 20261206220000: cada tope vale para todos los roles, el
+ *   - la migracion 20261214010500: cada tope vale para todos los roles, el
  *     tope exacto entra (tambien con emojis), una fila en el tope se sigue
  *     editando, y la migracion se niega si alguna fila ya pasa de un tope. Se
  *     puede reaplicar y revertir.
@@ -36,9 +36,9 @@ const isolatedRequire = createRequire(path.join(root, "package.json"));
 const { PGlite } = isolatedRequire(process.env.S04_PGLITE_MODULE ?? "@electric-sql/pglite");
 const db = new PGlite();
 
-const ARREGLO = "20261206220000_publicaciones_topes_de_largo.sql";
+const ARREGLO = "20261214010500_publicaciones_topes_de_largo.sql";
 const MEDICION = "scripts/sql/medir-largo-de-textos-de-publicaciones.sql";
-const REVERSION = "docs/rollback/20261206220000_publicaciones_topes_de_largo_rollback.sql";
+const REVERSION = "docs/rollback/20261214010500_publicaciones_topes_de_largo_rollback.sql";
 
 const V = "00000000-0000-4000-8000-000000000001"; // vendedora, duena de pv
 const W = "00000000-0000-4000-8000-000000000002"; // otro vendedor
@@ -318,7 +318,7 @@ async function casosDeMedicion() {
     assert.equal(filas.length, 29, `se esperaban 29 filas, salieron ${filas.length}`);
     assert.match(fila("corre como"), /\(ve todas las filas de products_services\)$/);
     assert.match(fila("products_services: filas y primer y ultimo dia"), /^1 filas; del \d{4}-\d\d-\d\d al \d{4}-\d\d-\d\d$/);
-    assert.equal(fila("migracion 20261206220000 (topes de largo) aplicada"), "no");
+    assert.equal(fila("migracion 20261214010500 (topes de largo) aplicada"), "no");
     // Lo que pide el encabezado de la consulta: en una base sana, todas en 0.
     for (const r of filas.filter((f) => f.n >= 10 && f.n <= 25)) {
       assert.match(r.resultado, / \/ 0$/, `fila ${r.n} (${r.comprobacion}): ${r.resultado}`);
@@ -505,7 +505,7 @@ async function casosDeLaMigracion(arreglo: string | null, reversion: string | nu
   });
   await caso("medicion: tras la migracion ve los CHECK, sus columnas y la marca de la migracion", async () => {
     const { fila } = await medir();
-    assert.equal(fila("migracion 20261206220000 (topes de largo) aplicada"), "si");
+    assert.equal(fila("migracion 20261214010500 (topes de largo) aplicada"), "si");
     const checks = fila("CHECK de products_services");
     for (const t of TOPES) assert.ok(checks.includes(`${t.restriccion} (NOT VALID)`), `falta ${t.restriccion}: ${checks}`);
     assert.equal(fila("columnas medidas que ya tienen un CHECK de largo"), await enOrden(MEDIDAS));
