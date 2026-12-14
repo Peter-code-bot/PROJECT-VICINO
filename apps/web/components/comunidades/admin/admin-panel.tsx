@@ -8,6 +8,7 @@ import { Lock, Globe, MapPin, Loader2, Save } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { COMMUNITY_DESCRIPCION_MAX } from "@vicino/shared";
 import { editarDescripcion, editarVisibilidad } from "@/app/(marketplace)/comunidades/actions";
+import type { CursorPadron } from "@/lib/comunidades/miembros";
 import type {
   DetalleComunidad,
   CentroComunidad,
@@ -19,6 +20,8 @@ import type {
 import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { EventosSeccion } from "./eventos-seccion";
 import { InvitarSeccion } from "./invitar-seccion";
+import { MiembrosSeccion } from "./miembros-seccion";
+import { NumerosSeccion } from "./numeros-seccion";
 import { MoverCentroSheet } from "./mover-centro-sheet";
 import { ModeradoresPanel } from "./moderadores-panel";
 import { SolicitudesCola } from "./solicitudes-cola";
@@ -29,7 +32,10 @@ interface AdminPanelProps {
   /** null cuando no soy owner (la RPC devuelve cero filas) o fallo la lectura. */
   centro: CentroComunidad | null;
   solicitudes: { items: SolicitudEnCola[]; cursor: CursorComunidad | null; error?: string };
-  miembros: { items: MiembroComunidad[]; error?: string };
+  /** Primera pagina del padron (50), para el mando. */
+  miembros: { items: MiembroComunidad[]; cursor: CursorPadron | null; error?: string };
+  /** Mi id: nadie se saca a si mismo. */
+  miUserId: string;
   topeModeradores: number;
   /** Enlaces de invitacion (owner y moderador). */
   invitaciones: { items: InvitacionDeComunidad[]; error?: string };
@@ -67,6 +73,7 @@ export function AdminPanel({
   centro: centroInicial,
   solicitudes,
   miembros,
+  miUserId,
   topeModeradores,
   invitaciones,
   eventos,
@@ -153,6 +160,19 @@ export function AdminPanel({
         texto="Crea y corrige los eventos de la comunidad. Avisamos a los miembros de cada evento nuevo."
       >
         <EventosSeccion communityId={detalle.id} iniciales={eventos.items} error={eventos.error} />
+      </Seccion>
+
+      <Seccion titulo="Miembros" texto="Quién está en la comunidad. Puedes sacar a quien no deba estar y vetarlo.">
+        <MiembrosSeccion
+          communityId={detalle.id}
+          miRol={esOwner ? "owner" : "moderator"}
+          miUserId={miUserId}
+          iniciales={miembros}
+        />
+      </Seccion>
+
+      <Seccion titulo="Números" texto="Cuánta gente entra y cuántos van a tus eventos. Solo conteos.">
+        <NumerosSeccion communityId={detalle.id} />
       </Seccion>
 
       {esOwner && (
