@@ -205,7 +205,8 @@ jobs:
       # carpetas barre en cada bucket, el barrido con paginas y errores, y la
       # funcion que encuentra los archivos de la cuenta por dueno. La prueba de
       # rutas tambien falla si una migracion crea un bucket que el barrido no
-      # conoce.
+      # conoce, o si una subida de archivos aparece o cambia de ruta sin que el
+      # barrido la cubra.
       - name: Borrado de cuenta sin archivos huerfanos
         run: |
           pnpm exec tsx --test scripts/test-delete-account-rutas.ts scripts/test-delete-account-barrido.ts

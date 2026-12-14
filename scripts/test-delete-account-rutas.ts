@@ -5,10 +5,11 @@
  * que se queda sin dueno cuando delete_user_data borra un chat, una venta o
  * una publicacion con comentarios de otras personas.
  *
- * Al final va el contrato: todo bucket que crea una migracion o que usa el
- * codigo tiene que estar declarado en BUCKETS. Un bucket nuevo que nadie
- * declara es exactamente como se quedaron sin barrer las fotos de chat y las
- * de resenas.
+ * Al final van los contratos: todo bucket que crea una migracion o que usa el
+ * codigo tiene que estar declarado en BUCKETS, y toda subida de archivos, con
+ * su ruta, en SUBIDAS, que el plan tiene que cubrir. Un bucket o una ruta que
+ * nadie declara es exactamente como se quedaron sin barrer las fotos de chat y
+ * las de resenas.
  *
  *   pnpm exec tsx --test scripts/test-delete-account-rutas.ts
  */
@@ -378,4 +379,205 @@ test("contrato: cada bucket que usa el codigo esta declarado en BUCKETS", async 
   for (const [b, donde] of usados) {
     assert.ok(b in BUCKETS, `${donde} usa el bucket ${b} y delete-account no lo conoce`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Contrato: cada subida de archivos esta declarada y el barrido la cubre
+// ---------------------------------------------------------------------------
+
+/**
+ * Un sitio del codigo que sube archivos de una persona. Asi se quedaron sin
+ * borrar los adjuntos del chat y las fotos de resena: la subida cambio de ruta
+ * y el borrado de cuenta siguio barriendo la de antes. Con este contrato, si
+ * una subida cambia su ruta o aparece una nueva, la prueba falla hasta que se
+ * declare aqui y el plan de barrido la cubra.
+ */
+interface Subida {
+  /** El archivo que sube. */
+  readonly archivo: string;
+  readonly bucket: string;
+  /** Como se arma la ruta, copiado tal cual del codigo. */
+  readonly plantilla: string;
+  /** Donde esta la plantilla, si no esta en el archivo que sube. */
+  readonly plantillaEn?: string;
+  /** Una ruta de la cuenta U con esa forma. */
+  readonly ejemplo: string;
+}
+
+const SUBIDAS: readonly Subida[] = [
+  {
+    archivo: "apps/web/app/(account)/historial/review/review-form.tsx",
+    bucket: "review-media",
+    plantilla: "`${userId}/${saleConfirmationId}/${ts}-${i}.${ext}`",
+    ejemplo: `${U}/${VENTA_VIVA}/1712345678-0.jpg`,
+  },
+  {
+    archivo: "apps/web/app/(marketplace)/vender/product-form.tsx",
+    bucket: "product-media",
+    plantilla: "`${userId}/${crypto.randomUUID()}.${extension}`",
+    ejemplo: `${U}/${CON_LETRAS}.jpg`,
+  },
+  {
+    archivo: "apps/web/app/(marketplace)/vender/product-form.tsx",
+    bucket: "product-media",
+    plantilla: 'path.replace(/\\.[^.]+$/, "_thumb.jpg")',
+    ejemplo: `${U}/${CON_LETRAS}_thumb.jpg`,
+  },
+  {
+    archivo: "apps/web/app/seller/verificacion/verification-upload.tsx",
+    bucket: "verification-documents",
+    plantilla: "`${userId}/${key}`",
+    ejemplo: `${U}/ine-frente.jpg`,
+  },
+  {
+    archivo: "apps/web/components/profile/avatar-inline-upload.tsx",
+    bucket: "avatars",
+    plantilla: "`${user.id}/avatar-${Date.now()}.${ext}`",
+    ejemplo: `${U}/avatar-1712345678.jpg`,
+  },
+  {
+    archivo: "apps/web/components/profile/avatar-with-upload.tsx",
+    bucket: "avatars",
+    plantilla: "`${userId}/avatar-${Date.now()}.jpg`",
+    ejemplo: `${U}/avatar-1712345678.jpg`,
+  },
+  {
+    archivo: "apps/web/components/solicitudes/create-request-drawer.tsx",
+    bucket: "product-media",
+    plantilla: 'user.id + "/solicitudes-" + attempt.input.operation_id',
+    ejemplo: `${U}/solicitudes-${CON_LETRAS}.jpg`,
+  },
+  {
+    archivo: "apps/web/lib/chat/attachments.ts",
+    bucket: "chat-media",
+    plantilla: "`${chatId}/${userId}/${crypto.randomUUID()}.webp`",
+    ejemplo: `${CHAT_VIVO}/${U}/${CON_LETRAS}.webp`,
+  },
+  {
+    archivo: "apps/web/lib/comunidades/group-photo.ts",
+    bucket: "community-photos",
+    plantilla: "`${communityId}/${userId}/${crypto.randomUUID()}.webp`",
+    ejemplo: `${COMUNIDAD}/${U}/${CON_LETRAS}.webp`,
+  },
+  {
+    archivo: "apps/web/lib/comunidades/media.ts",
+    bucket: "community-media",
+    plantilla: "`${prefijoImagenesComunidad(communityId, userId)}${crypto.randomUUID()}.webp`",
+    ejemplo: `${COMUNIDAD}/${U}/${CON_LETRAS}.webp`,
+  },
+  {
+    archivo: "apps/web/lib/comunidades/media.ts",
+    bucket: "community-media",
+    plantilla: "return `${communityId}/${userId}/`;",
+    ejemplo: `${COMUNIDAD}/${U}/${CON_LETRAS}.webp`,
+  },
+  // Subida reanudable del video original: la ruta la fija la base, con un
+  // CHECK en media_processing_jobs, y el worker rechaza cualquier otra.
+  {
+    archivo: "apps/web/lib/media/prepare-product-video.ts",
+    bucket: "media-processing",
+    plantilla: 'bucketName: "media-processing", objectName: path',
+    ejemplo: `${U}/${CON_LETRAS}/source`,
+  },
+  {
+    archivo: "apps/web/lib/media/prepare-product-video.ts",
+    bucket: "media-processing",
+    plantillaEn: "supabase/migrations/20261022181937_product_media_processing.sql",
+    plantilla: "check (input_path = user_id::text || '/' || id::text || '/source')",
+    ejemplo: `${U}/${CON_LETRAS}/source`,
+  },
+  // El worker sube el video procesado con la clave de servicio, sin dueno:
+  // solo lo encuentra el barrido por carpeta.
+  {
+    archivo: "workers/product-media/worker.mjs",
+    bucket: "product-media",
+    plantilla: "api.upload('product-media', paths.output",
+    ejemplo: `${U}/processed/${CON_LETRAS}.mp4`,
+  },
+  {
+    archivo: "workers/product-media/worker.mjs",
+    bucket: "product-media",
+    plantillaEn: "workers/product-media/api.mjs",
+    plantilla: "const output = `${job.user_id}/processed/${job.id}.mp4`;",
+    ejemplo: `${U}/processed/${CON_LETRAS}.mp4`,
+  },
+  {
+    archivo: "workers/product-media/worker.mjs",
+    bucket: "product-media",
+    plantillaEn: "workers/product-media/api.mjs",
+    plantilla: "thumb: output.replace(/\\.mp4$/, '_thumb.jpg')",
+    ejemplo: `${U}/processed/${CON_LETRAS}_thumb.jpg`,
+  },
+];
+
+const SUBE = /\.upload\(|\.uploadToSignedUrl\(|\bbucketName\s*:/;
+
+async function archivosQueSuben(): Promise<Set<string>> {
+  const encontrados = new Set<string>();
+  const dirs = ["apps/web/app", "apps/web/lib", "apps/web/components", "workers", "supabase/functions"];
+  for (const d of dirs) {
+    for (const archivo of await archivosBajo(path.join(root, d), /\.(ts|tsx|js|mjs|cjs)$/)) {
+      if (/\.test\.|test-/.test(path.basename(archivo))) continue;
+      if (SUBE.test(await readFile(archivo, "utf8"))) {
+        encontrados.add(path.relative(root, archivo).split(path.sep).join("/"));
+      }
+    }
+  }
+  return encontrados;
+}
+
+/** Cae en alguna carpeta del plan: el barrido la borra. */
+const cubre = (plan: Plan, bucket: string, ruta: string) =>
+  plan.carpetas.some((c) => c.bucket === bucket && ruta.startsWith(`${c.carpeta}/`));
+
+test("contrato: cada archivo que sube a storage esta declarado en SUBIDAS, y al reves", async () => {
+  const suben = await archivosQueSuben();
+  const declarados = new Set(SUBIDAS.map((s) => s.archivo));
+  assert.ok(suben.size >= 10, `el escaner encontro muy pocas subidas: ${[...suben]}`);
+  for (const archivo of suben) {
+    assert.ok(
+      declarados.has(archivo),
+      `${archivo} sube archivos y SUBIDAS no dice donde: declaralo y comprueba que delete-account lo borra`,
+    );
+  }
+  for (const archivo of declarados) {
+    assert.ok(suben.has(archivo), `SUBIDAS declara ${archivo}, que ya no sube nada`);
+  }
+});
+
+test("contrato: cada subida arma su ruta como dice SUBIDAS", async () => {
+  for (const s of SUBIDAS) {
+    assert.ok(s.bucket in BUCKETS, `${s.archivo} sube a ${s.bucket}, que BUCKETS no declara`);
+    const donde = s.plantillaEn ?? s.archivo;
+    const fuente = await readFile(path.join(root, donde), "utf8");
+    assert.ok(
+      fuente.includes(s.plantilla),
+      `${donde} ya no arma la ruta de ${s.bucket} como ${s.plantilla}: actualiza SUBIDAS y el barrido`,
+    );
+  }
+});
+
+test("contrato: el barrido cubre la ruta de cada subida, aunque el chat, la venta y la comunidad sigan", () => {
+  const plan = planDeBarrido(
+    U,
+    {
+      chats: [CHAT_VIVO],
+      ventas: [{ id: VENTA_VIVA, buyer_id: U, seller_id: OTRA }],
+      comunidades: [COMUNIDAD],
+      comentarios: [],
+    },
+    { chats: new Set([CHAT_VIVO]), ventas: new Set([VENTA_VIVA]), comentarios: new Set() },
+  );
+  for (const s of SUBIDAS) {
+    assert.ok(cubre(plan, s.bucket, s.ejemplo), `${s.bucket}/${s.ejemplo} (${s.archivo}) no cae en ninguna carpeta del plan`);
+  }
+});
+
+test("los adjuntos del chat (attachments.ts) se borran siga o no el chat; los de la otra persona, solo si el chat se fue", () => {
+  const adjunto = (chat: string, autor: string) => `${chat}/${autor}/${CON_LETRAS}.webp`;
+  const plan = planDeBarrido(U, { ...NADA, chats: [CHAT_VIVO, CHAT_IDO] }, { ...NADA_SIGUE, chats: new Set([CHAT_VIVO]) });
+  assert.equal(cubre(plan, "chat-media", adjunto(CHAT_VIVO, U)), true);
+  assert.equal(cubre(plan, "chat-media", adjunto(CHAT_IDO, U)), true);
+  assert.equal(cubre(plan, "chat-media", adjunto(CHAT_IDO, OTRA)), true);
+  assert.equal(cubre(plan, "chat-media", adjunto(CHAT_VIVO, OTRA)), false);
 });
