@@ -10,6 +10,7 @@
  *   429 limite · 403 origen · 503 auth o servicio · 404 con el interruptor apagado.
  */
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import test from "node:test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Ratelimit } from "@upstash/ratelimit";
@@ -294,6 +295,30 @@ test("leer abortado mientras espera al llavero da false sin esperarlo, y lo que 
     llavero.contestar(TOKEN_2);
     await asentar();
     assert.equal(red.peticiones.length, respuestas.length, momento);
+  }
+});
+
+test("si pedir el token lanza en el acto, sin promesa, leer da false igual que con un rechazo y no deja oyendo a la señal", async () => {
+  const lanza = (): Promise<string> => {
+    throw new Error("el llavero lanzo al llamarlo");
+  };
+  const rechaza = async (): Promise<string> => {
+    throw new Error("el llavero rechazo");
+  };
+  for (const [como, token] of [["lanza", lanza], ["rechaza", rechaza]] as const) {
+    const red = redFalsa([hecho()]);
+    const { leer } = accionesDeOtraCuenta({
+      userId: B,
+      nombre: NOMBRE,
+      token,
+      supabase: clienteFalso(() => Response.json({ message: "no se usa" }, { status: 500 })).supabase,
+      fetch: red.fetchFalso,
+    });
+    const controlador = new AbortController();
+    assert.equal(await leer(CHAT, controlador.signal), false, como);
+    // El oyente del aborto se quita tambien cuando pedir lanza antes de dar su promesa.
+    assert.equal(getEventListeners(controlador.signal, "abort").length, 0, como);
+    assert.deepEqual(red.peticiones, [], como);
   }
 });
 

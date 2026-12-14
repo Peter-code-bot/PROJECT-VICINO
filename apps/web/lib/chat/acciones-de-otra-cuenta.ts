@@ -135,7 +135,7 @@ function sinPasarDeLaSenal<T>(pedir: () => Promise<T>, signal: AbortSignal | und
   return new Promise<T>((resolver, rechazar) => {
     const alAbortar = (): void => rechazar(motivo());
     signal.addEventListener("abort", alAbortar, { once: true });
-    pedir()
+    Promise.resolve().then(pedir)
       .then(resolver, rechazar)
       .finally(() => signal.removeEventListener("abort", alAbortar));
   });
