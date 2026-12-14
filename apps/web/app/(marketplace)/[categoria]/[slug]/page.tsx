@@ -1,6 +1,11 @@
+import { cache } from "react";
 import { publicProduct } from "@/lib/public-product";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { notFound } from "next/navigation";
+import { leerUbicacionPublica } from "@/lib/geo/ubicacion-publica-servidor";
+import { decimalesRejillaAproximada, type DecimalesRejilla, type PrecisionUbicacion } from "@/lib/geo/ubicacion-publica";
+import { notFound, redirect } from "next/navigation";
+import { esCategoriaDeFicha, rutaDeFicha } from "@/lib/navigation/ruta-de-ficha";
+import { loginPara, requiereSesion } from "@/lib/auth/acceso-invitado";
 import { ogImageUrl } from "@/lib/og-image";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -27,8 +32,22 @@ interface Props {
 // dedupeadas por Google (mismo patron de SITE_URL que report-webhook).
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://vicinomarket.com";
 
+/** Lo unico de la ubicacion que cruza al cliente: sin coordenadas. */
+interface FichaUbicacion { available: boolean; precision: PrecisionUbicacion; revision: number | null; decimales: DecimalesRejilla }
+
+// Una sola consulta a Auth por peticion: la comparten generateMetadata y la
+// pagina, que corren en la misma peticion (React cache).
+const sesionDeLaFicha = cache(async () => (await createClient()).auth.getUser());
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { slug } = await params;
+  const { categoria, slug } = await params;
+  // Fuera de una categoria no hay ficha, tampoco en el <head>: ni titulo, ni
+  // descripcion, ni imagen. Ver lib/navigation/ruta-de-ficha.ts.
+  if (!esCategoriaDeFicha(categoria)) return { title: "Producto no encontrado" };
+  // Y sin sesion, lo mismo que la pagina: nada de la ficha. Queda el titulo
+  // por defecto del sitio.
+  const { data: { user } } = await sesionDeLaFicha();
+  if (!user && requiereSesion(rutaDeFicha(categoria, slug))) return {};
   const supabase = await createClient();
 
   // MP#08 #4 Fase 1B: SELECT expandido con product_categories embed (solo
@@ -69,13 +88,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function ProductDetailPage({ params }: Props) {
-  const { slug } = await params;
+  const { categoria, slug } = await params;
+  // Antes de tocar la base. El layout de [categoria] ya responde 404 a esto,
+  // pero Next lo renderiza en paralelo con la pagina: sin esta guarda, la ficha
+  // viajaria igual en el payload RSC de esa misma respuesta.
+  if (!esCategoriaDeFicha(categoria)) notFound();
   const supabase = await createClient();
 
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  const { data: { user }, error: authError } = await sesionDeLaFicha();
   if (authError && authError.name !== "AuthSessionMissingError") {
     throw new Error("No se pudo verificar la sesión. Intenta de nuevo.");
   }
+  // La ficha exige sesion (requiereSesion) y la pagina lo hace cumplir por su
+  // cuenta, sin depender de que el proxy haya visto la peticion. Va antes de
+  // leer la publicacion.
+  const ruta = rutaDeFicha(categoria, slug);
+  if (!user && requiereSesion(ruta)) redirect(loginPara(ruta));
 
   // MP#08 #4 Fase 1A: incluimos product_categories embed para que el
   // breadcrumb derive el nombre legible de la PRIMARY del pivote (no del
@@ -150,16 +178,27 @@ export default async function ProductDetailPage({ params }: Props) {
     .limit(5);
 
   // Arranca ya, en paralelo con reseñas, cupones y favoritos; se espera al
-  // final, cuando se arma `data`.
-  const locationMapAvailablePromise: Promise<boolean> = (async () => {
+  // final, cuando se arma `data`. La ficha ya paso la RLS (el SELECT de arriba);
+  // el dato autorizado lo calcula la base igual que para el mapa, y al cliente
+  // solo cruzan la disponibilidad, el modo, los decimales y, para un punto
+  // exacto publicado, su revision.
+  const locationPromise = (async (): Promise<FichaUbicacion> => {
     try {
-      const { data: mapped, error: mapError } = await createAdminClient().from("products_services")
+      const admin = createAdminClient();
+      const lectura = await leerUbicacionPublica(admin, product.id, decimalesRejillaAproximada(process.env.VICINO_MAPA_RPC));
+      if (lectura.estado === "ok") {
+        const { disponible, precision, revision, decimales } = lectura.ubicacion;
+        return { available: disponible, precision, revision: precision === "exacta" ? revision : null, decimales };
+      }
+      if (lectura.estado === "error") throw lectura.error;
+      // Migracion 20261108210000 sin aplicar: lo de antes, celda de ~1 km.
+      const { data: mapped, error: mapError } = await admin.from("products_services")
         .select("id").eq("id", product.id).not("ubicacion_geo", "is", null).maybeSingle();
       if (mapError) throw mapError;
-      return Boolean(mapped);
+      return { available: Boolean(mapped), precision: "aproximada", revision: null, decimales: 2 };
     } catch (error) {
       Sentry.captureException(error, { tags: { action: "productDetailPage", step: "location_map_available" } });
-      return false;
+      return { available: false, precision: "aproximada", revision: null, decimales: 2 };
     }
   })();
 
@@ -237,7 +276,7 @@ export default async function ProductDetailPage({ params }: Props) {
   // TTFB de cada ficha. Y si falla, el texto de ubicacion sigue siendo util;
   // el fallo queda en Sentry, porque un catch mudo aqui escondia una clave
   // ausente o rotada para siempre.
-  const locationMapAvailable = await locationMapAvailablePromise;
+  const location = await locationPromise;
 
   const data: ProductDetailData = {
     // Una sola clave por render de la ficha, compartida por el detalle movil y
@@ -248,7 +287,13 @@ export default async function ProductDetailPage({ params }: Props) {
     // pagina es dinamica (lee la sesion con getUser), asi que cada visita trae
     // una clave nueva, que es lo que el contrato define como intencion nueva.
     purchaseIntentKey: crypto.randomUUID(),
-    product: { ...publicProduct(product), location_map_available: locationMapAvailable },
+    product: {
+      ...publicProduct(product),
+      location_map_available: location.available,
+      location_precision: location.precision,
+      location_revision: location.revision,
+      location_decimales: location.decimales,
+    },
     seller: seller as unknown as ProductDetailData["seller"],
     reviews: [],
     coupons: [],

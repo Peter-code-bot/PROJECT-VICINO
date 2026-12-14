@@ -1,5 +1,52 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 08-dic-2026 — GEO-PRECISION-01 · Activación reservada a locales revisados
+
+- La revisión automática detuvo el primer push a `master` antes del despliegue. Esta versión reserva la activación al Dashboard para anuncios existentes de negocios visibles con recogida en el local. Revisar el punto comercial de Apple Maps y la autorización del vendedor antes de activarlo.
+- Guardar precio, fotos u otros datos conserva un punto aprobado. Cambiar el punto desde el editor, eliminar la recogida local, cambiar de titular o perder la elegibilidad del perfil devuelve el anuncio a aproximado.
+- Pasaron 36 pruebas de ubicación y rutas, 29 de publicar y editar, 15 de SQL aislado y 82 del mapa con MapKit simulado. Se comprobó en `vicino-staging` la creación de los triggers y sus permisos en una transacción revertida. El Dashboard de producción confirmó el rol administrativo previsto.
+- El despliegue de la aplicación y la aplicación de `20261208200000` en producción están pendientes de aprobación. Después queda probar un punto autorizado en Apple Maps con la aplicación desplegada.
+
+## 08-dic-2026 — GEO-PRECISION-01 · Preparación del despliegue de la aplicación
+
+- En la primera candidata, las publicaciones nuevas comenzaban con ubicación aproximada y los vendedores podían activar el interruptor. La revisión posterior cerró esa vía de activación.
+- Con el Dashboard integrado se comprobó el valor predeterminado y los tipos relevantes, la privacidad de la columna exacta, los permisos de las lecturas del editor y del servidor, el registro de v5 y la elegibilidad del anuncio piloto. La comprobación de las versiones legales se hizo también en el Dashboard porque el control de Actions recibió HTTP 401.
+- Pasaron 36 pruebas de ubicación y rutas, 29 de publicar y editar, y la protección de tipos generados. Todas terminaron con código 0.
+
+## 08-dic-2026 — GEO-PRECISION-01 · v5 instalada en producción
+
+- En el Dashboard integrado de VICINO, rama `main`, las versiones vigentes del aviso de privacidad (`2.3`) y los términos (`1.1`) coincidieron con el código. Esto verifica los datos que consulta Actions. El control automático existente conserva su error de autenticación.
+- El primer ensayo abortó por una diferencia de formato en el cuerpo reconstruido. Se corrigió el formato y se verificó la huella antes de repetir. El ensayo transaccional pasó, revirtió la función y dejó intacto el historial.
+- Se instaló y registró `20261207010000` en una sola transacción. Una consulta posterior confirmó el cuerpo `4f974dba122f77b1e7bab06091342d68`, acceso exclusivo del servidor, v4 intacta, un único registro de migración y respuesta correcta a una consulta sintética. La aplicación pública sigue abriendo el anuncio piloto desde el mapa en modo aproximado. Su minimapa reprodujo el aviso previo y cargó al reintentar.
+- La reversión de v5 elimina también su entrada del historial. Se probó localmente que conserva v4 y los registros previos. La suite SQL terminó 12/12 con código 0.
+- El PR #101 remoto sigue abierto con conflicto. La integración local incluye la resolución y las pruebas. El secreto de Actions `SUPABASE_ACCESS_TOKEN` está registrado y el último control falló por HTTP 401. Quedan pendientes el despliegue de la aplicación candidata y la validación del primer pin exacto.
+
+## 08-dic-2026 — GEO-PRECISION-01 · Comprobación con sesión en producción
+
+- En la candidata, el minimapa vuelve a verificar acceso y versión con las reglas de visibilidad de la sesión después de leer el punto. Una ocultación, una edición concurrente o un error de consulta descartan la imagen y la respuesta de caché. La nueva regresión obtuvo `304` donde esperaba `404` antes del cambio y pasó después. Suite del minimapa 11/11 con código 0.
+- Se enlazó el lector real del formulario con la prueba SQL aislada. Se comprobó que el modo exacto exige confirmación, que el pin abre únicamente la ficha del local y que volver a aproximado retira el punto publicado. Pasaron SQL 11/11, las acciones de publicar y editar 29/29 y TypeScript, todos con código 0.
+- `corepack pnpm --filter web run build` terminó con `EXIT_CODE=0` y 63/63 páginas estáticas con datos de compilación sintéticos. El intento inicial terminó con `EXIT_CODE=1` porque el aislamiento de Windows bloqueó un proceso hijo (`spawn EPERM`). La repetición autorizada compiló sin conexión a la base de producción.
+- Desde la sesión habilitada se cargó el mapa real de Apple y se abrió la ficha del anuncio piloto desde la lista de zonas del mapa. El punto todavía se anuncia como aproximado. La ficha ya muestra la dirección comercial que identifica el punto de recogida del piloto.
+- El primer acceso mostró «La ubicación cambió. Vuelve a cargar el mapa». El minimapa cargó tras «Reintentar mapa» y también al volver a abrir la ficha. El aviso se asocia al código `location_changed` de la versión vigente. La causa de esa respuesta puntual y la repetición con la versión candidata quedan por verificar.
+- La misma sesión permitió abrir el editor de una publicación propia. La versión en producción muestra el selector de ubicación actual y todavía carece del interruptor de precisión. Se salió del editor sin guardar. Esta prueba no desplegó la versión candidata ni modificó publicaciones.
+
+## 07-dic-2026 — GEO-PRECISION-01 · Publicaciones de locales establecidos
+
+- Segunda ronda de pruebas. [El mapa completo en navegador](scripts/test-s11-map-browser.ts) pasó 82/82 con código 0, con MapKit y transporte simulados. La regresión cubre tres tamaños de pantalla: el pin exacto y el aproximado se dibujan en sus puntos públicos y cada uno abre únicamente la ficha de su celda. La suite SQL local volvió a pasar 11/11 con código 0.
+- En el Dashboard integrado de `vicino-staging`, rama `main`, una consulta de solo lectura pasó cuatro comprobaciones en PostGIS real: conservación del punto exacto, redondeo del punto aproximado, ejecución de v5 para cargar celdas y acceso a v5 exclusivamente para el servidor. Quedan pendientes el recorrido de edición y compra con dos cuentas de prueba y la aceptación de la versión candidata con Apple Maps en teléfonos. No se modificaron registros ni despliegues.
+- Javier acotó el modo exacto para publicaciones existentes a los negocios establecidos. La revisión en el Dashboard integrado fue de solo lectura. Se cruzó la modalidad de recogida con fichas comerciales y se compararon los puntos autorizables con registros existentes mediante resultados agregados, sin exportar coordenadas privadas.
+- Se cotejó el candidato piloto con una ficha comercial en Apple Maps y su anuncio de recogida. La simulación en el Dashboard mostró que el pin comercial tendría su propia celda con la proyección aproximada vigente. Con la opción global de 110 m compartiría celda. Se conserva la proyección vigente durante el piloto. La publicación real continúa sin editar. [Procedimiento del piloto](docs/UBICACION-EXACTA-2026-11-08.md#ubicación-exacta-para-un-local-establecido).
+- Las pruebas locales terminaron con código 0: SQL 11/11 en PGlite con sustitutos de PostGIS, rutas y lógica de ubicación 35/35, marcadores en navegador con MapKit simulado 28/28 y Playwright 22/22 entre escritorio y vista móvil. La prueba nueva carga v5, sustituye solo el punto de una publicación sintética, verifica que el mapa y la ficha coincidan, conserva al vecino aproximado y comprueba cómo revertir el cambio.
+- En [el control del SHA de producción](https://github.com/Peter-code-bot/PROJECT-VICINO/actions/runs/47746713335/job/146390073054), el generador de tipos terminó con código 1 antes de hacer la comparación. La comprobación de versiones legales recibió HTTP 401 al consultar producción y dejó el trabajo en rojo. Continúan pendientes ese control, la activación de v5 y la aceptación funcional de VICINO con MapKit real en dispositivos.
+
+## 07-dic-2026 — GEO-PRECISION-01 · Integración local del mapa
+
+- Se integró el [PR #101](https://github.com/Peter-code-bot/PROJECT-VICINO/pull/101) sobre el SHA de producción `1a3fee27`, con las guardas de sesión y categoría de la ficha. El minimapa aproximado revalida según la celda visible y solo `VICINO_MAPA_RPC=v3` activa la rejilla de 110 m.
+- El Dashboard integrado confirmó la migración base de ubicación y la restricción de v3/v4 al servidor en producción. Staging ya tiene v5 con el cuerpo esperado y acceso exclusivo del servidor. Producción sigue sin v5. Las comprobaciones fueron de solo lectura.
+- Pasaron en local 48 pruebas de rutas, ficha y código geográfico, 29 de publicar/editar, 19 de SQL aislado y agrupación, 27 de API y caché y 28 de marcadores con MapKit simulado. Pendientes la aceptación con MapKit y teléfonos físicos y el contraste del esquema antes de publicar.
+- La compilación web local con pnpm 9.15.0 y un límite de 4 GB de Node terminó con código 0 y 63/63 páginas estáticas generadas. Usó un destino de loopback y una clave sintética. El primer intento agotó el límite predeterminado de memoria de Node (código 134).
+- La preparación se guardó en una rama local sin push y sin Preview de Vercel. El procedimiento actualizado está en [Ubicación exacta por publicación](docs/UBICACION-EXACTA-2026-11-08.md).
+
 ## 03-dic-2026 — ANALITICA-GROWTH-20261128 · Métricas de comportamiento
 
 - Primera característica en la rama local `feat/metricas-comportamiento-20261202`, sobre `217cd0b7b361e0112c09a703834234eb45dd12c2`. Alcance, estado y resultados en [ANALITICA-GROWTH-20261128 en Notion](https://app.notion.com/p/39998e8a0cfa8158a548cc7a66cbc79c).

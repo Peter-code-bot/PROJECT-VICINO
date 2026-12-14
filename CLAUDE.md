@@ -258,6 +258,31 @@ Dos cambios salieron de ahí (commit `e5e13de`) y conviene no revertirlos:
   la policy que rechazó. Ese P0 se diagnosticó a ciegas justamente por
   perderlo.
 
+### `chats` y `messages` también van por columna (desde `20261206200000`)
+
+Desde `20261206200000_chat_bloqueo_y_permisos.sql` el cliente (`authenticated`)
+solo tiene:
+
+- en `messages`: INSERT por columna sobre `chat_id`, `autor_id`, `texto`,
+  `attachments` y las dos de métricas (`metricas_contexto_id`,
+  `metricas_respuesta_a`). Nada de UPDATE ni DELETE.
+- en `chats`: UPDATE por columna sobre su estado personal (`no_leidos_*`,
+  `oculto_para_*`, `deleted_at_*`). Nada de INSERT: los chats se crean por RPC.
+
+Toda columna nueva que el cliente escriba en `messages` necesita su
+`GRANT INSERT (col) ON public.messages TO authenticated` en la misma migración.
+Sin él, `sendMessage` muere con `42501` para todos, igual que pasó con
+`modo_precio`. Y un `REVOKE` de tabla sobre `messages` o `chats` también borra
+los grants por columna de ese privilegio: hay que volver a darlos.
+
+El trigger `aa_guard_message_block_insert` rechaza con `PT404` ("Esta
+conversación ya no está disponible.") cualquier mensaje entre dos cuentas
+bloqueadas que entre por la API: el cliente (`authenticated`) o el backend
+(`service_role`). Los RPC `SECURITY DEFINER` no pasan por el guardia y aplican
+su propia regla de bloqueo; un RPC nuevo que escriba mensajes tiene que
+decidir la suya. Lo prueba `scripts/test-chat-bloqueo-y-permisos-sql.ts`, que
+corre en `security.yml`.
+
 ---
 
 ## Limitaciones conocidas
