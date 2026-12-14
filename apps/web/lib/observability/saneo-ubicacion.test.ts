@@ -259,6 +259,50 @@ test("sanearEvento acepta query_string como objeto o como lista de pares", () =>
   assert.deepEqual(comoPares.request, { query_string: [["page", "2"]] });
 });
 
+/**
+ * El login guarda a donde volver codificado (?next=%2Fcomunidades%2Funirse%2F<token>):
+ * el valor no parece URL. Cuando la query no llega como texto (query_string como
+ * objeto o como pares, http.query como objeto) se sanea parametro por parametro.
+ */
+test("sanearEvento y sanearBreadcrumb ocultan el token codificado en una query como objeto o como pares", () => {
+  // Sintetico y de baja entropia, para que el escaneo de secretos no lo confunda con una llave.
+  const token = "ab".repeat(32);
+  const codificado = `%2Fcomunidades%2Funirse%2F${token}`;
+  const oculto = "%2Fcomunidades%2Funirse%2F[token]";
+
+  const comoObjeto = sanearEvento(congelar({ request: { query_string: { next: codificado, page: "2" } } }));
+  assert.deepEqual(comoObjeto.request, { query_string: { next: oculto, page: "2" } });
+  const comoPares = sanearEvento(congelar({ request: { query_string: [["next", codificado], ["page", "2"]] } }));
+  assert.deepEqual(comoPares.request, { query_string: [["next", oculto], ["page", "2"]] });
+
+  const miga = sanearBreadcrumb(congelar({ category: "http", data: { url: "/login", "http.query": { next: codificado } } }));
+  assert.deepEqual(miga?.data, { url: "/login", "http.query": { next: oculto } });
+
+  const transaccion = sanearEvento(
+    congelar({
+      type: "transaction" as const,
+      spans: [{ description: "GET /login", data: { "http.query": [["next", codificado]] } }],
+    }),
+  );
+  assert.deepEqual(transaccion.spans[0]?.data, { "http.query": [["next", oculto]] });
+
+  for (const limpio of [comoObjeto, comoPares, miga, transaccion]) {
+    assert.ok(!JSON.stringify(limpio).includes(token), `quedo el token en ${JSON.stringify(limpio)}`);
+  }
+});
+
+test("una query como objeto sin nada que ocultar sale igual, y la de una URL sin query sale entera", () => {
+  const evento = congelar({ request: { query_string: { q: "sintetico", page: "2" } } });
+  assert.equal(sanearEvento(evento), evento);
+  const miga = congelar({ category: "http", data: { url: "/login", "http.query": { q: "sintetico" } } });
+  assert.equal(sanearBreadcrumb(miga), miga);
+  // La misma regla que la query como texto: la de una URL del panel sale entera.
+  const delPanel = sanearBreadcrumb(
+    congelar({ category: "http", data: { url: "/admin/usuarios", "http.query": { q: "sintetico" } } }),
+  );
+  assert.deepEqual(delPanel?.data, { url: "/admin/usuarios" });
+});
+
 test("sanearEvento limpia la transaccion: span raiz, fetch con fragmento y el snapshot de Apple", () => {
   const consulta = { description: "from(products_services)", data: { "db.table": "products_services" } };
   const transaccion = congelar({

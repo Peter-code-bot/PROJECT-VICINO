@@ -14,7 +14,9 @@
  *   del panel) y de las APIs de Supabase y Apple MapKit; y lo mismo dentro de
  *   un parametro que sea otra URL (/login?next=...). Las claves que solo
  *   llevan la query (http.query, url.query, http.fragment) salen enteras
- *   cuando la URL del mismo span o miga es de esas.
+ *   cuando la URL del mismo span o miga es de esas, vengan como texto, objeto
+ *   o pares. El token de una invitacion sale como [token] tambien en el valor
+ *   codificado de un parametro (?next=%2Fcomunidades%2Funirse%2F...).
  * - En un evento del panel (request.url, la transaccion, la ruta de
  *   onRequestError o la del span raiz son /admin/...) sale request.query_string
  *   entera, venga como texto, objeto o pares.
@@ -71,6 +73,7 @@ import {
   esUrlDeAdmin,
   exigeSinQuery,
   ocultarHexadecimalLargo,
+  ocultarTokenDeInvitacion,
   pareceUrl,
   quitarQuery,
   sanearParametros,
@@ -260,6 +263,11 @@ function sanearValor(clave: string, valor: unknown, ambito: Ambito): unknown {
   if (typeof valor === "string" && (CLAVES_URL.has(clave) || CLAVES_QUERY.has(clave))) {
     return sanearTextoDeDatos(clave, valor, ambito);
   }
+  // La query como objeto o como pares sigue la regla del texto: sale entera
+  // si la URL va sin query y si no, se sanea parametro por parametro.
+  if (CLAVES_QUERY.has(clave) && typeof valor === "object" && valor !== null) {
+    return ambito.sinQuery ? undefined : sanearQueryString(valor);
+  }
   // Cualquier otra clave de ubicacion (latitude, center, vicino_location,
   // radio, zona...) pierde su valor: numero, texto, objeto o lista. Asi
   // tambien lo que la app o una integracion ponga en una miga o un span.
@@ -323,9 +331,16 @@ function sanearLista(lista: unknown, sanear: (elemento: unknown) => unknown): un
   return cambio ? salida : lista;
 }
 
-/** El valor de un parametro de la query que es otra URL (?next=/admin/...), saneado. */
+/**
+ * El valor de un parametro de la query, saneado. El token de una invitacion
+ * sale como [token] aunque el valor no parezca URL: el login guarda a donde
+ * volver codificado (?next=%2Fcomunidades%2Funirse%2F...). Y si es otra URL
+ * (?next=/admin/...), se sanea como tal.
+ */
 function sanearValorDeQuery(valor: unknown): unknown {
-  return typeof valor === "string" && pareceUrl(valor) ? sanearUrl(valor) : valor;
+  if (typeof valor !== "string") return valor;
+  const oculto = ocultarTokenDeInvitacion(valor);
+  return pareceUrl(oculto) ? sanearUrl(oculto) : oculto;
 }
 
 function sanearQueryComoObjeto(datos: Datos): Datos {
