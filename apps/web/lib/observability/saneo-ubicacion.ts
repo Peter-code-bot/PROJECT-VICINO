@@ -264,9 +264,10 @@ function sanearValor(clave: string, valor: unknown, ambito: Ambito): unknown {
     return sanearTextoDeDatos(clave, valor, ambito);
   }
   // La query como objeto o como pares sigue la regla del texto: sale entera
-  // si la URL va sin query y si no, se sanea parametro por parametro.
+  // si la URL va sin query y si no, se sanea parametro por parametro. Y como
+  // todo objeto de `data`, sin coordenadas a ninguna profundidad.
   if (CLAVES_QUERY.has(clave) && typeof valor === "object" && valor !== null) {
-    return ambito.sinQuery ? undefined : sanearQueryString(valor);
+    return ambito.sinQuery ? undefined : redactarCoordenadas(sanearQueryString(valor));
   }
   // Cualquier otra clave de ubicacion (latitude, center, vicino_location,
   // radio, zona...) pierde su valor: numero, texto, objeto o lista. Asi

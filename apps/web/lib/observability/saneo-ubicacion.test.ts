@@ -303,6 +303,31 @@ test("una query como objeto sin nada que ocultar sale igual, y la de una URL sin
   assert.deepEqual(delPanel?.data, { url: "/admin/usuarios" });
 });
 
+test("http.query como objeto o como pares sigue sin coordenadas a ninguna profundidad", () => {
+  const miga = sanearBreadcrumb(
+    congelar({
+      category: "http",
+      data: {
+        url: "/buscar",
+        "http.query": { q: `${LAT},${LNG}`, filtro: { lat: LAT }, vista: [Number(LNG), Number(LAT)], page: "2" },
+      },
+    }),
+  );
+  assert.deepEqual(miga?.data, {
+    url: "/buscar",
+    "http.query": { q: "[redactado]", filtro: { lat: "[redactado]" }, vista: "[redactado]", page: "2" },
+  });
+
+  const transaccion = sanearEvento(
+    congelar({
+      type: "transaction" as const,
+      spans: [{ description: "GET /buscar", data: { "http.query": [["q", `${LAT},${LNG}`], ["page", "2"]] } }],
+    }),
+  );
+  assert.deepEqual(transaccion.spans[0]?.data, { "http.query": [["q", "[redactado]"], ["page", "2"]] });
+  sinCoordenadas([miga, transaccion]);
+});
+
 test("sanearEvento limpia la transaccion: span raiz, fetch con fragmento y el snapshot de Apple", () => {
   const consulta = { description: "from(products_services)", data: { "db.table": "products_services" } };
   const transaccion = congelar({
