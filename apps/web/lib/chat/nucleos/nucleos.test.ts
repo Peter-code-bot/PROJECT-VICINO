@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { sendMessageSchema } from "@vicino/shared";
 import type { Database } from "@/types/database.types";
 import { cargarReal, sentryEspia } from "../../pruebas/cargar-real";
 import { enviarMensaje, prevalidarTexto, type EntradaEnviar } from "./enviar";
@@ -182,10 +183,13 @@ test("enviar: un chatId que no es uuid lo rechaza el esquema Zod, sin insertar",
 
   const resultado = await enviarMensaje({ supabase, userId: A }, entrada({ chatId: "no-es-un-uuid" }));
 
-  assert.ok("error" in resultado, "devuelve un error");
-  assert.equal(typeof resultado.error, "string");
-  assert.notEqual(resultado.error, "Mensaje inválido", "viene del esquema, no del prefiltro");
-  assert.ok(resultado.error.length > 0);
+  // El texto que ve la persona es el primer rechazo del esquema, tal cual (enviar.ts).
+  const analisis = sendMessageSchema.safeParse({ chat_id: "no-es-un-uuid", texto: "hola", attachments: [] });
+  assert.equal(analisis.success, false, "el esquema rechaza el chatId");
+  const esperado = analisis.error?.issues[0]?.message;
+  assert.equal(typeof esperado, "string");
+  assert.notEqual(esperado, "Mensaje inválido", "viene del esquema, no del prefiltro");
+  assert.deepEqual(resultado, { error: esperado });
   assert.deepEqual(peticiones, []);
 });
 
