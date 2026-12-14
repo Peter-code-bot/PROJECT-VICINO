@@ -24,7 +24,7 @@ import { createClient } from "@/lib/supabase/client";
 import { fetchConLimite } from "@/lib/supabase/fetch-con-limite";
 import type { Database } from "@/types/database.types";
 import { conTope } from "@/lib/auth/con-tope";
-import { crearCandado, type Candado } from "./candado";
+import { crearCandado, gestorDeLocks, type Candado } from "./candado";
 import { crearClienteDeCuenta, crearRegistroDeClientes } from "./cliente-de-cuenta";
 import { actualizarTokens, buscarCuenta, guardarCuenta, leerCuentas, quitarCuenta, suscribirBoveda, type Cuenta } from "./boveda";
 import { desmarcarCambioEnCurso, hayCambioEnCursoEnAlgunaPestana, marcarCambioEnCurso } from "./cambio-en-curso";
@@ -45,19 +45,9 @@ export function reportarCuentas(paso: string, error: unknown, nivel: "warning" |
 
 let avisadoSinLocks = false;
 
-/** Candado exclusivo por cuenta sobre navigator.locks (respaldo por pestana si no existe). */
+/** Candado exclusivo por cuenta sobre navigator.locks (respaldo por pestana si no existe o rechaza). */
 export const conCandadoDeCuenta: Candado = crearCandado({
-  locks: () => {
-    if (typeof navigator === "undefined" || !navigator.locks) return null;
-    const reales = navigator.locks;
-    return {
-      // El callback real recibe un `lock` que no se usa. La señal, si la hay, es
-      // el tope de espera (candado.ts): abortada antes de concederse, saca la
-      // peticion de la cola y la tarea ya no corre.
-      request: async <T>(nombre: string, opciones: { mode: "exclusive"; signal?: AbortSignal }, tarea: () => Promise<T>): Promise<T> =>
-        await reales.request(nombre, opciones.signal ? { mode: opciones.mode, signal: opciones.signal } : { mode: opciones.mode }, () => tarea()),
-    };
-  },
+  locks: () => (typeof navigator === "undefined" || !navigator.locks ? null : gestorDeLocks(navigator.locks)),
   avisarSinLocks: () => {
     if (avisadoSinLocks) return;
     avisadoSinLocks = true;

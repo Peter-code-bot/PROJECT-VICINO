@@ -40,6 +40,24 @@ export interface GestorDeCandados {
   request<T>(nombre: string, opciones: { mode: "exclusive"; signal?: AbortSignal }, tarea: () => Promise<T>): Promise<T>;
 }
 
+/** Lo que se usa de navigator.locks (LockManager). Como alli, el callback recibe el lock concedido. */
+export interface LocksDelNavegador {
+  request<T>(nombre: string, opciones: { mode: "exclusive"; signal?: AbortSignal }, alConceder: (lock: unknown) => T): Promise<T>;
+}
+
+/**
+ * GestorDeCandados sobre navigator.locks, que llega como argumento: aqui no se
+ * toca ningun global. La señal, si la hay, es el tope de espera: abortada antes
+ * de concederse, saca la peticion de la cola y la tarea ya no corre. Sin ella
+ * no se manda ni la clave. La tarea corre sin el lock, que no se usa.
+ */
+export function gestorDeLocks(locks: LocksDelNavegador): GestorDeCandados {
+  return {
+    request: async <T>(nombre: string, opciones: { mode: "exclusive"; signal?: AbortSignal }, tarea: () => Promise<T>): Promise<T> =>
+      await locks.request(nombre, opciones.signal ? { mode: opciones.mode, signal: opciones.signal } : { mode: opciones.mode }, () => tarea()),
+  };
+}
+
 export function nombreDeCandado(userId: string): string {
   return `vicino-cuenta:${userId}`;
 }

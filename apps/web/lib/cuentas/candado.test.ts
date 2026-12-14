@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EsperaDeCandadoAgotada, crearCandado, nombreDeCandado, type GestorDeCandados } from "./candado";
+import { EsperaDeCandadoAgotada, crearCandado, gestorDeLocks, nombreDeCandado, type GestorDeCandados, type LocksDelNavegador } from "./candado";
 
 const pausa = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -139,6 +139,39 @@ test("con navigator.locks: sin tope no hay señal; concedido a tiempo, la señal
   assert.equal(senales[0], undefined);
   assert.equal(await candado("u1", async () => { await pausa(40); return 2; }, { esperaMaxMs: 10 }), 2);
   assert.equal(senales[1]?.aborted, false);
+});
+
+test("gestorDeLocks pasa a navigator.locks el nombre, el modo y la tarea, y la señal solo cuando la hay", async () => {
+  const pedidos: Array<{ nombre: string; opciones: { mode: "exclusive"; signal?: AbortSignal } }> = [];
+  const argumentosDeLaTarea: number[] = [];
+  const locks: LocksDelNavegador = {
+    async request(nombre, opciones, alConceder) {
+      pedidos.push({ nombre, opciones });
+      // Como navigator.locks: el callback recibe el lock concedido.
+      return alConceder({ name: nombre, mode: opciones.mode });
+    },
+  };
+  const gestor = gestorDeLocks(locks);
+  const tarea = (valor: number) => async (...argumentos: unknown[]): Promise<number> => {
+    argumentosDeLaTarea.push(argumentos.length);
+    return valor;
+  };
+  const controlador = new AbortController();
+  assert.equal(await gestor.request("vicino-cuenta:u1", { mode: "exclusive" }, tarea(1)), 1);
+  assert.equal(await gestor.request("vicino-cuenta:u1", { mode: "exclusive", signal: undefined }, tarea(2)), 2);
+  assert.equal(await gestor.request("vicino-cuenta:u2", { mode: "exclusive", signal: controlador.signal }, tarea(3)), 3);
+
+  assert.deepEqual(pedidos.map((p) => p.nombre), ["vicino-cuenta:u1", "vicino-cuenta:u1", "vicino-cuenta:u2"]);
+  // Sin señal, ni la clave: lo que se pide es solo el modo.
+  assert.deepEqual(Object.keys(pedidos[0]!.opciones), ["mode"]);
+  assert.deepEqual(Object.keys(pedidos[1]!.opciones), ["mode"]);
+  assert.deepEqual(pedidos.map((p) => p.opciones.mode), ["exclusive", "exclusive", "exclusive"]);
+  // Con señal, la misma.
+  assert.equal(pedidos[2]!.opciones.signal, controlador.signal);
+  // La tarea corre dentro de la peticion, sin el lock, y su resultado (o su error) vuelve tal cual.
+  assert.deepEqual(argumentosDeLaTarea, [0, 0, 0]);
+  const fallo = new Error("la tarea fallo");
+  await assert.rejects(gestor.request("vicino-cuenta:u1", { mode: "exclusive" }, async () => { throw fallo; }), (e: unknown) => e === fallo);
 });
 
 /** Un navigator.locks que rechaza al pedirlo, sin correr nada: documento inactivo, origen opaco. */
