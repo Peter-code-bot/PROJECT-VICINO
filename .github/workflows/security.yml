@@ -265,6 +265,12 @@ jobs:
       - name: Chat, limpieza del texto de los mensajes
         run: cd apps/web && node --import tsx --test lib/chat/quitar-etiquetas.test.ts
 
+      # El preconnect del layout sale de NEXT_PUBLIC_SUPABASE_URL: cada entorno
+      # preconecta a su propio proyecto, y una URL vacia o invalida no pinta
+      # el link.
+      - name: Preconnect al Supabase del entorno
+        run: cd apps/web && node --import tsx --test lib/supabase/origen-preconnect.test.ts
+
       # Liquid Glass web (glisse 0.5.0, spec de Javier del 22-nov-2026): la
       # barra inferior y el header siguen dando a la app iOS (CromoNativo.swift)
       # el marcado que lee para dibujar los suyos; el Switch y el control
