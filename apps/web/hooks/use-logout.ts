@@ -65,13 +65,12 @@ export function useLogout() {
         marcar: marcarCambioEnCurso,
         desmarcar: desmarcarCambioEnCurso,
         olvidarPistas: borrarPistasDeCuenta,
-        reportar(paso, error, nivel = "error", extra) {
+        reportar(paso, error, nivel = "error") {
           const estado = typeof error === "object" && error !== null ? (error as { status?: unknown }).status : undefined;
           Sentry.captureException(error, {
             level: nivel,
             tags: { hook: "useLogout", step: paso },
             contexts: { auth: { status: typeof estado === "number" ? estado : null } },
-            extra,
           });
         },
       },

@@ -33,12 +33,12 @@ export async function marcarLeido(ctx: ContextoChat, chatId: string): Promise<Re
 
   // Solo se registra: marcar leido es un efecto secundario de abrir el chat y
   // no debe romper nada de cara al usuario. Sentry conserva el `details` de
-  // Postgres, que es donde el motor nombra la columna o la policy.
+  // Postgres, que es donde el motor nombra la columna o la policy. Ni el id del
+  // chat ni el de la cuenta (regla de 18a).
   if (markReadErr) {
     Sentry.captureException(markReadErr, {
       tags: { action: "markAsRead" },
       extra: {
-        chatId: parsed.data.chat_id,
         code: markReadErr.code,
         details: markReadErr.details,
         hint: markReadErr.hint,

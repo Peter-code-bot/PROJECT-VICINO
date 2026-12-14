@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
+import { inspect } from "node:util";
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { borrarPistasDeCuenta, guardarPista, leerPista } from "@/lib/chat/pista-de-cuenta";
 import { instalarWindowFalso } from "./pruebas-entorno";
@@ -246,6 +247,21 @@ test("salir de todas con un navigator.locks que no contesta nunca, ni a la seña
   // Nada se revoco ni salio: la activa sigue con su push, y las dormidas en la boveda para reintentar.
   assert.deepEqual(llamadas, ["sesionActual"]);
   assert.deepEqual(leerCuentas().map((c) => c.userId), [A, B, C]);
+});
+
+test("la dormida que no se pudo revocar se reporta sin su id: solo el paso, el error y el nivel", async () => {
+  const reportes: unknown[][] = [];
+  const { p } = puerto({ revocarFalla: new Set([C]) });
+  const r = await cerrarSesionConCuentas({ ...p, reportar: (...argumentos) => reportes.push(argumentos) }, { todas: true });
+  assert.equal(r.ok, false);
+  assert.equal(reportes.length, 1);
+  const [paso, error, nivel, ...resto] = reportes[0] ?? [];
+  assert.equal(paso, "revocar_dormida");
+  assert.ok(error instanceof AuthRetryableFetchError);
+  assert.equal(nivel, "warning");
+  // Nada mas: ni un `extra` con el userId.
+  assert.deepEqual(resto, []);
+  assert.doesNotMatch(inspect(reportes, { depth: 10 }), new RegExp(C));
 });
 
 test("salir de todas se detiene si una dormida no se pudo revocar: la activa sigue viva, con su push, y la fallida sigue en la boveda", async () => {

@@ -242,17 +242,18 @@ test("marcarLeido: error de RPC da 503", async () => {
   const resultado = await marcarLeido({ supabase, userId: A }, CHAT);
 
   assert.deepEqual(resultado, { ok: false, status: 503 });
-  // El mismo reporte de hoy: los tags y extras de markAsRead, sin el userId.
+  // Los tags y lo que Postgres dice del error; ni el id del chat ni el de la cuenta.
   assert.deepEqual(sentry.captureException.llamadas, [
     [
       errorRpc,
       {
         tags: { action: "markAsRead" },
-        extra: { chatId: CHAT, code: errorRpc.code, details: errorRpc.details, hint: errorRpc.hint },
+        extra: { code: errorRpc.code, details: errorRpc.details, hint: errorRpc.hint },
       },
     ],
   ]);
   assert.doesNotMatch(JSON.stringify(sentry.captureException.llamadas), new RegExp(A));
+  assert.doesNotMatch(JSON.stringify(sentry.captureException.llamadas), new RegExp(CHAT));
 });
 
 // --- ocultar ----------------------------------------------------------------

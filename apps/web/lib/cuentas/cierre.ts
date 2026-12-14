@@ -55,7 +55,8 @@ export interface PuertoCierre {
   };
   marcar(userId: string): void;
   desmarcar(): void;
-  reportar(paso: string, error: unknown, nivel?: "warning" | "error", extra?: Record<string, string>): void;
+  /** Para Sentry: el paso y el error. Ni ids, ni tokens, ni correos (regla de 18a). */
+  reportar(paso: string, error: unknown, nivel?: "warning" | "error"): void;
   /** Borra de esta pestaña las pistas de chat de una cuenta que salio del telefono (borrarPistasDeCuenta). */
   olvidarPistas(userId: string): void;
 }
@@ -92,7 +93,8 @@ export async function cerrarSesionConCuentas(puerto: PuertoCierre, opciones: Opc
       const resultado = await puerto.revocar(dormida);
       if (!resultado.ok) {
         fallidas.push(dormida);
-        puerto.reportar("revocar_dormida", resultado.error, "warning", { userId: dormida.userId });
+        // Sin el id de la dormida: un evento por cada una ya cuenta cuantas fallaron.
+        puerto.reportar("revocar_dormida", resultado.error, "warning");
       }
     }
     if (fallidas.length > 0) {
