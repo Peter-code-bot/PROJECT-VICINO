@@ -6,6 +6,9 @@
 > `search_map_publications_v5` (`20261207010000`) están registrados. Se verificó que
 > v5 coincide con la migración y solo el servidor puede ejecutarla. La aplicación
 > pública todavía muestra ubicaciones aproximadas. El PR #101 sigue abierto.
+>
+> Al 14-dic-2026: #101 ya está fusionado y producción sirve `7f6c0c82` desde el 8-dic.
+> La barrera `20261208200000` está aplicada y registrada.
 
 ## Qué pidió el encargo y dónde quedó
 
@@ -48,14 +51,14 @@ Minimapa:  /api/products/[id]/location-map (RLS) → misma función → snapshot
 - **Revisión del minimapa.** Para el punto exacto publicado se usa su revisión. En modo aproximado la caché depende de la celda actualmente visible, sin propagar la revisión interna ni revelar cambios dentro de esa celda.
 - **Revalidación del acceso al minimapa.** Antes de responder con una imagen o permitir al navegador reutilizarla, se verifica otra vez con la sesión que la publicación permanezca visible y que su versión coincida con la autorizada al inicio de la solicitud. Si perdió visibilidad se devuelve `404`. Si cambió de versión se devuelve `409` y el botón de reintento permite volver a consultar.
 - **Fallo cerrado.** El servidor mantiene los formularios anteriores. Al publicar queda aproximada. Al editar, mover el pin vuelve a aproximada y conservarlo mantiene el modo guardado.
-- **Escrituras directas.** La barrera de `20261208200000` limita la activación a la sesión administrativa sin identidad de cliente y a un anuncio visible, con recogida local y perfil de negocio. La barrera deja intactos los cambios normales y permite quitar una ubicación exacta aprobada. Esta migración se prepara para el piloto y está pendiente de aplicación.
+- **Escrituras directas.** La barrera de `20261208200000` limita la activación a la sesión administrativa sin identidad de cliente y a un anuncio visible, con recogida local y perfil de negocio. La barrera deja intactos los cambios normales y permite quitar una ubicación exacta aprobada. Está aplicada y registrada en producción (comprobado el 14-dic-2026). Su reversión es `docs/rollback/20261208200000_mapa_exacta_solo_locales_revisados_rollback.sql`.
 - **Celdas compartidas.** Si una exacta comparte su celda de 110 m con otra publicación, el mapa muestra el número de la celda (no el pin individual) y el detalle lista las dos; no se suelta el punto de la otra. Con la rejilla de 1 km (la de hoy) casi no pasa.
 - **Caída.** Si v5 no está disponible en la caché de esquema, la ruta del mapa usa v2 con la sesión del visitante y la rejilla de 1 km. La ficha y el minimapa conservan la lectura ya autorizada por el servidor.
 
 ## Activación
 
 1. Validar la rama integrada en local con datos sintéticos y comprobar que la ficha conserva la protección de acceso de `master`. Usar la matriz GEO-SW01–12 de Notion para la aceptación funcional. La entrega no depende de abrir otro entorno en Vercel.
-2. La base de producción ya tiene v5. Aplicar primero la barrera `20261208200000` para el piloto. Confirmar su registro y verificar que una sesión normal pueda mantener o revocar un punto exacto sin poder activarlo ni moverlo en modo exacto. Para verificar o cambiar la base remota, usar el **Dashboard de Supabase en el navegador integrado** y confirmar proyecto, entorno y rama.
+2. La base de producción ya tiene v5 y la barrera `20261208200000`, aplicada y registrada (comprobado el 14-dic-2026). Verificar que una sesión normal pueda mantener o revocar un punto exacto sin poder activarlo ni moverlo en modo exacto. Para verificar o cambiar la base remota, usar el **Dashboard de Supabase en el navegador integrado** y confirmar proyecto, entorno y rama.
 3. Comparar los tipos con el esquema vigente, revisar CI y confirmar la reversión antes de integrar a `master`, que despliega en producción. Luego comprobar formulario, ficha, minimapa y mapa en web, Android e iPhone.
 4. **Publicaciones existentes.** Mantener la proyección vigente para el resto y evaluar el punto exacto por publicación, solo cuando corresponde a un negocio establecido. El interruptor global `VICINO_MAPA_RPC=v3` no distingue a esos negocios. La prueba de cartografía y del minimapa usa Apple Maps mediante MapKit.
 
@@ -73,8 +76,8 @@ Minimapa:  /api/products/[id]/location-map (RLS) → misma función → snapshot
 
 - Quitar `VICINO_MAPA_RPC` (si se activó) y redeploy: las aproximadas vuelven a ~1 km.
 - Para revertir la aplicación, verificar que el primer padre del commit de integración sea el SHA de producción anterior. Revertir ese merge con `git revert -m 1` y comprobar que el nuevo despliegue quede activo. Si `master` avanzó, revisar primero el diff para preservar las entregas posteriores. Las columnas de ubicación siguen disponibles para una nueva publicación de la aplicación.
-- Conservar la restricción de `20261208200000` si solamente se revierte la aplicación. Si la restricción provoca una incidencia, revocar primero los puntos exactos del piloto y evaluar la reversión de la migración y su registro en el Dashboard.
-- Si hace falta deshacer el cambio de base, retirar primero v5 y su registro de migración mediante `docs/rollback/20261207010000_mapa_v5_desde_el_servidor_rollback.sql` en el Dashboard integrado. La reversión de `20261108210000` queda aparte, porque borra la elección de precisión y exige preservar sus datos antes.
+- Conservar la restricción de `20261208200000` si solamente se revierte la aplicación. Si la restricción provoca una incidencia, revocar primero los puntos exactos del piloto y evaluar su reversión con `docs/rollback/20261208200000_mapa_exacta_solo_locales_revisados_rollback.sql`, que quita los dos triggers, sus funciones y su registro.
+- Si hace falta deshacer el cambio de base, retirar primero la barrera y v5 con sus reversiones en el Dashboard integrado: la de `20261208200000` y `docs/rollback/20261207010000_mapa_v5_desde_el_servidor_rollback.sql`. La reversión de `20261108210000` va al final y aparte, porque borra la elección de precisión y exige preservar sus datos antes. Si la barrera o v5 siguen aplicadas, aborta sin cambiar nada: con la barrera viva, borrar la columna haría fallar todo INSERT y UPDATE en `products_services` y los cambios de perfil que disparan la revocación. Este orden y cada rama del freno se ensayaron en `vicino-staging` el 14-dic-2026 dentro de transacciones revertidas.
 
 ## Pruebas reportadas en el corte del 8-nov
 
