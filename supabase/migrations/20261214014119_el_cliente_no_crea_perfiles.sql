@@ -44,7 +44,7 @@
 --
 -- Sin BEGIN/COMMIT: la transaccion la pone quien la aplica.
 -- Revision de solo lectura, antes y despues: scripts/sql/revisar-quien-crea-perfiles.sql
--- Reversion: docs/rollback/20261206235517_el_cliente_no_crea_perfiles_rollback.sql
+-- Reversion: docs/rollback/20261214014119_el_cliente_no_crea_perfiles_rollback.sql
 -- Idempotente.
 
 SET LOCAL lock_timeout = '5s';

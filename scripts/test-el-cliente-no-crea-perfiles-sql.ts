@@ -15,7 +15,7 @@
  *     READ ONLY, ve los privilegios efectivos, la politica, los triggers, el
  *     alta y las vistas y reglas que escriben en profiles con los permisos de
  *     su dueno, y no imprime ids, correos ni textos de perfil;
- *   - la migracion 20261206235517: authenticated, anon y PUBLIC se quedan sin
+ *   - la migracion 20261214014119: authenticated, anon y PUBLIC se quedan sin
  *     INSERT en profiles y la politica de INSERT desaparece; el alta, las
  *     semillas de service_role y lo demas de profiles siguen igual; se niega,
  *     sin dejar nada a medias, si authenticated seguiria pudiendo insertar por
@@ -44,13 +44,13 @@ const isolatedRequire = createRequire(path.join(root, "package.json"));
 const { PGlite } = isolatedRequire(process.env.S04_PGLITE_MODULE ?? "@electric-sql/pglite");
 const db = new PGlite();
 
-const ARREGLO = "20261206235517_el_cliente_no_crea_perfiles.sql";
+const ARREGLO = "20261214014119_el_cliente_no_crea_perfiles.sql";
 const REVISION = "scripts/sql/revisar-quien-crea-perfiles.sql";
-const REVERSION = "docs/rollback/20261206235517_el_cliente_no_crea_perfiles_rollback.sql";
+const REVERSION = "docs/rollback/20261214014119_el_cliente_no_crea_perfiles_rollback.sql";
 /** El alta que esta en produccion. */
 const ALTA = "20260714000001_fix_handle_new_user_fail_loudly.sql";
 /** El alta de la rama de topes de largo; la revision la reconoce si llega antes. */
-const ALTA_CON_TOPES = "20261206221000_perfiles_topes_de_largo.sql";
+const ALTA_CON_TOPES = "20261214010920_perfiles_topes_de_largo.sql";
 const POLITICA = "Allow trigger insert profiles";
 
 const V = "00000000-0000-4000-8000-000000000001"; // tiene perfil y lo usa
@@ -516,7 +516,7 @@ async function casosDeRevision() {
       ["20260327000002_fix_signup_and_rls.sql", "20260327000002 (se traga los errores)"],
       [ALTA, "20260714000001"],
     ];
-    if (await leerSiExiste(migrationPath(ALTA_CON_TOPES))) versiones.push([ALTA_CON_TOPES, "20261206221000"]);
+    if (await leerSiExiste(migrationPath(ALTA_CON_TOPES))) versiones.push([ALTA_CON_TOPES, "20261214010920"]);
     else console.log(`     (sin ${ALTA_CON_TOPES} en esta rama: su huella no se comprueba aqui)`);
     for (const [archivo, etiqueta] of versiones) {
       await ponerAlta(await cuerpoDeAlta(archivo));

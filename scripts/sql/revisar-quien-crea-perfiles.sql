@@ -2,7 +2,7 @@
 -- Revision de SOLO LECTURA: quien puede crear filas en profiles
 --
 -- Para que sirve: ver en produccion, antes y despues de
--- 20261206235517_el_cliente_no_crea_perfiles, si authenticated todavia puede
+-- 20261214014119_el_cliente_no_crea_perfiles, si authenticated todavia puede
 -- crear su propia fila de profiles por PostgREST. Antes de esa migracion, la
 -- politica «Allow trigger insert profiles» solo exige auth.uid() = id, y
 -- authenticated tiene INSERT en 23 columnas (20260826171000 y 20260826250000),
@@ -255,9 +255,9 @@ SELECT n, comprobacion, resultado
                          ELSE ' (NO ve todas las filas: la RLS recorta los conteos)' END AS resultado
       FROM quien q
     UNION ALL
-    SELECT 2, 'migracion 20261206235517 (el cliente no crea perfiles) aplicada',
+    SELECT 2, 'migracion 20261214014119 (el cliente no crea perfiles) aplicada',
            CASE WHEN EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations
-                              WHERE version = '20261206235517') THEN 'si' ELSE 'no' END
+                              WHERE version = '20261214014119') THEN 'si' ELSE 'no' END
     UNION ALL
     SELECT 3, 'profiles: dueno / RLS activa / RLS forzada',
            t.dueno || ' / ' || CASE WHEN t.relrowsecurity THEN 'si' ELSE 'NO' END
@@ -310,7 +310,7 @@ SELECT n, comprobacion, resultado
     UNION ALL
     SELECT 15, 'handle_new_user: version del cuerpo / SECURITY DEFINER / dueno / su dueno inserta y salta la RLS',
            coalesce((SELECT CASE a.huella
-                              WHEN '28a174dc4196d2e31ffd410b821dec1b' THEN '20261206221000'
+                              WHEN '28a174dc4196d2e31ffd410b821dec1b' THEN '20261214010920'
                               WHEN '6a7e518775b74a6e07a7b46dd6dd247b' THEN '20260714000001'
                               WHEN 'c2d5f44c1ae9e81d68d792cc5891f98d' THEN '20260327000002 (se traga los errores)'
                               WHEN 'cb52dcad99408530c195ff37f3e0d5a6' THEN '20260320000002'

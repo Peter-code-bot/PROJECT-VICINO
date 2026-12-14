@@ -306,7 +306,7 @@ jobs:
       - name: product-media sin listado anonimo
         run: pnpm exec tsx scripts/test-product-media-sin-listado.ts
 
-      # Solo el alta crea la fila de profiles (20261206235517): PUBLIC, anon y
+      # Solo el alta crea la fila de profiles (20261214014119): PUBLIC, anon y
       # authenticated ya no tienen INSERT y no queda politica de INSERT; la
       # migracion se niega si queda otra puerta (un privilegio heredado o de
       # otro concedente, otra politica, una vista sin security_invoker, una

@@ -1,4 +1,4 @@
--- Reversion de 20261206235517_el_cliente_no_crea_perfiles.sql
+-- Reversion de 20261214014119_el_cliente_no_crea_perfiles.sql
 --
 -- Devuelve a authenticated el INSERT de las 23 columnas de profiles y la
 -- politica "Allow trigger insert profiles", tal como estaban (20260826171000,
@@ -13,7 +13,7 @@
 -- puede correr dos veces. Despues, si se quiere volver a aplicar la migracion
 -- con scripts/apply-migration.mjs, hay que borrar su fila del ledger (la
 -- herramienta se niega a reaplicar una version):
---   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261206235517';
+--   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261214014119';
 
 BEGIN;
 
