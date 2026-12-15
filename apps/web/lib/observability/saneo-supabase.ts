@@ -121,6 +121,9 @@ export const COLUMNAS_REDACTADAS = {
     "p_nombre", "p_bio", "p_foto", "p_ubicacion", "p_nombre_negocio", "p_descripcion_negocio",
   ],
   guardar_enlaces_negocio: ["p_enlaces"],
+  // Estos argumentos vinculan la misma interacción de compra con una ficha o chat.
+  registrar_toque_compra_panel: ["p_clave", "p_producto_id"],
+  registrar_chat_compra_panel: ["p_clave", "p_chat_id"],
   set_username: ["p_username"],
   // Las sugerencias salen del correo y del nombre de la persona.
   consultar_usuarios_onboarding: ["p_username", "p_sugerencias"],
