@@ -3490,10 +3490,6 @@ export type Database = {
         }[]
       }
       cancel_product_video_job: { Args: { p_job_id: string }; Returns: Json }
-      cancel_sale: {
-        Args: { p_reason?: string; p_sale_id: string }
-        Returns: undefined
-      }
       cancelar_solicitud_union: {
         Args: { p_request_id: string }
         Returns: Json
@@ -3571,7 +3567,6 @@ export type Database = {
       }
       comunidades_limite: { Args: { p_clave: string }; Returns: number }
       comunidades_publicas_ids: { Args: never; Returns: string[] }
-      confirm_sale: { Args: { p_sale_id: string }; Returns: undefined }
       confirmar_documentos_cuenta: {
         Args: {
           p_acepta_terminos: boolean
