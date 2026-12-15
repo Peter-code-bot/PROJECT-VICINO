@@ -14,6 +14,7 @@ import { OfflineDetector } from "@/components/offline-detector";
 import { PresenciaPanelCapture } from "@/components/metricas/presencia-panel-capture";
 import { RegistroServiceWorker } from "@/components/registro-service-worker";
 import { Toaster } from "sonner";
+import { origenSupabasePreconnect } from "@/lib/supabase/origen-preconnect";
 // La hoja de glisse va en el HTML del servidor: glisse tambien la inyecta en
 // tiempo de ejecucion, pero eso llega despues de hidratar, y hasta entonces
 // la barra inferior y el header se pintaban sin estilos (sus etiquetas,
@@ -106,6 +107,7 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const origenSupabase = origenSupabasePreconnect();
   return (
     <html
       lang="es"
@@ -119,12 +121,16 @@ export default function RootLayout({
             anonymous es OBLIGATORIO: el TLS connection pool segmenta por el
             atributo crossorigin, y supabase-js manda requests CORS desde el
             browser, asi que sin crossOrigin la conexion preconectada NO se
-            reusa. Project ref hardcoded (preconnect no soporta wildcards). */}
-        <link
-          rel="preconnect"
-          href="https://oxxdkwywprkfghhbnoto.supabase.co"
-          crossOrigin="anonymous"
-        />
+            reusa. El origen sale de NEXT_PUBLIC_SUPABASE_URL (preconnect no
+            soporta wildcards): cada entorno preconecta a su propio proyecto.
+            Sin URL valida no se pinta el link. */}
+        {origenSupabase && (
+          <link
+            rel="preconnect"
+            href={origenSupabase}
+            crossOrigin="anonymous"
+          />
+        )}
         <Script src="/theme-init.js" strategy="beforeInteractive" />
       </head>
       <body className="min-h-full flex flex-col font-sans antialiased bg-background text-foreground">
