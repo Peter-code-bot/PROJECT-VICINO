@@ -22,6 +22,49 @@ const APNS = "https://api.push.apple.com";
 const TIEMPO_MAXIMO_MS = 10_000;
 const TOKENS_POR_LLAMADA = 5;
 const MOTIVOS_TOKEN_INVALIDO = new Set(["BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic", "ExpiredToken"]);
+/**
+ * Los motivos que documenta Apple en "Handling notification responses from
+ * APNs": lista cerrada. El motivo lo escribe quien contesta y el mensaje llega
+ * a Sentry y a la base, asi que entra al error solo si es uno de estos. Uno
+ * nuevo de Apple deja solo el estado HTTP hasta que se agregue aqui.
+ */
+const MOTIVOS_APNS = new Set([
+  // 400
+  "BadCollapseId",
+  "BadDeviceToken",
+  "BadExpirationDate",
+  "BadMessageId",
+  "BadPriority",
+  "BadTopic",
+  "DeviceTokenNotForTopic",
+  "DuplicateHeaders",
+  "IdleTimeout",
+  "InvalidPushType",
+  "MissingDeviceToken",
+  "MissingTopic",
+  "PayloadEmpty",
+  "TopicDisallowed",
+  // 403
+  "BadCertificate",
+  "BadCertificateEnvironment",
+  "ExpiredProviderToken",
+  "Forbidden",
+  "InvalidProviderToken",
+  "MissingProviderToken",
+  "UnrelatedKeyIdInToken",
+  "BadEnvironmentKeyIdInToken",
+  // 404, 405, 410, 413, 429, 500 y 503
+  "BadPath",
+  "MethodNotAllowed",
+  "ExpiredToken",
+  "Unregistered",
+  "PayloadTooLarge",
+  "TooManyProviderTokenUpdates",
+  "TooManyRequests",
+  "InternalServerError",
+  "ServiceUnavailable",
+  "Shutdown",
+]);
 
 export async function notificarApns(config: ConfigApple, pushTokens: string[]): Promise<ResultadoApns> {
   const resultado: ResultadoApns = { enviados: 0, invalidos: [], errores: [] };
@@ -47,14 +90,17 @@ export async function notificarApns(config: ConfigApple, pushTokens: string[]): 
     const respuestas = await Promise.allSettled(tokens.map((token) => enviar(sesion, config.passTypeId, token)));
     respuestas.forEach((respuesta, i) => {
       const token = tokens[i]!;
+      // El token identifica el telefono y el error llega a Sentry y a la base:
+      // se dice cual fallo por su lugar en la lista, sin copiar sus caracteres.
+      const cual = `token ${i + 1} de ${tokens.length}`;
       if (respuesta.status === "rejected") {
-        resultado.errores.push(`${token.slice(0, 8)}…: ${respuesta.reason instanceof Error ? respuesta.reason.message : "fallo"}`);
+        resultado.errores.push(`${cual}: ${respuesta.reason instanceof Error ? respuesta.reason.message : "fallo"}`);
         return;
       }
       const { estado, motivo } = respuesta.value;
       if (estado === 200) resultado.enviados += 1;
       else if (estado === 410 || (estado === 400 && MOTIVOS_TOKEN_INVALIDO.has(motivo))) resultado.invalidos.push(token);
-      else resultado.errores.push(`${token.slice(0, 8)}…: HTTP ${estado}${motivo ? ` ${motivo}` : ""}`);
+      else resultado.errores.push(`${cual}: HTTP ${estado}${MOTIVOS_APNS.has(motivo) ? ` ${motivo}` : ""}`);
     });
   } finally {
     sesion.close();

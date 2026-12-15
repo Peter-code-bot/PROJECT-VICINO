@@ -121,10 +121,50 @@ async function llamar(config: ConfigGoogle, metodo: "GET" | "POST" | "PATCH", ru
   return { status: respuesta.status, datos };
 }
 
+/** Los codigos canonicos de las APIs de Google (google.rpc.Code): lista cerrada. */
+const ESTADOS_GOOGLE = new Set([
+  "CANCELLED",
+  "UNKNOWN",
+  "INVALID_ARGUMENT",
+  "DEADLINE_EXCEEDED",
+  "NOT_FOUND",
+  "ALREADY_EXISTS",
+  "PERMISSION_DENIED",
+  "RESOURCE_EXHAUSTED",
+  "FAILED_PRECONDITION",
+  "ABORTED",
+  "OUT_OF_RANGE",
+  "UNIMPLEMENTED",
+  "INTERNAL",
+  "UNAVAILABLE",
+  "DATA_LOSS",
+  "UNAUTHENTICATED",
+]);
+/** Un motivo de Google es un identificador (`invalid`, `SERVICE_DISABLED`), no una frase. */
+const MOTIVO_GOOGLE = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
+
+/**
+ * Lo que se dice de una respuesta de error sin copiar su texto: el `status`
+ * canonico y los `reason` de `errors` y de `details`. El `message` es texto
+ * libre y puede repetir lo que se mando (el accountName es el nombre del
+ * cliente), y el mensaje del Error llega a Sentry y a la base: no se copia.
+ */
+function codigosDeError(datos: unknown): string {
+  const error = typeof datos === "object" && datos !== null ? (datos as { error?: unknown }).error : undefined;
+  if (typeof error !== "object" || error === null) return "";
+  const { status, errors, details } = error as { status?: unknown; errors?: unknown; details?: unknown };
+  const entradas = [...(Array.isArray(errors) ? errors : []), ...(Array.isArray(details) ? details : [])];
+  const motivos = entradas
+    .map((entrada) => (typeof entrada === "object" && entrada !== null ? (entrada as { reason?: unknown }).reason : undefined))
+    .filter((motivo): motivo is string => typeof motivo === "string" && MOTIVO_GOOGLE.test(motivo));
+  const unicos = [...new Set(motivos)].slice(0, 3);
+  const estado = typeof status === "string" && ESTADOS_GOOGLE.has(status) ? ` ${status}` : "";
+  return `${estado}${unicos.length > 0 ? ` (${unicos.join(", ")})` : ""}`;
+}
+
 function exigir(resultado: { status: number; datos: unknown }, accion: string): void {
   if (resultado.status >= 200 && resultado.status < 300) return;
-  const detalle = typeof resultado.datos === "string" ? resultado.datos.slice(0, 200) : JSON.stringify(resultado.datos).slice(0, 200);
-  throw new Error(`Google Wallet ${accion}: HTTP ${resultado.status} ${detalle}`);
+  throw new Error(`Google Wallet ${accion}: HTTP ${resultado.status}${codigosDeError(resultado.datos)}`);
 }
 
 /** Crea la clase si no existe; si existe, la actualiza con las reglas vigentes. */
