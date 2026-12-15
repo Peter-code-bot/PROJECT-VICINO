@@ -113,7 +113,8 @@ export function FavoritoInactivoCard({
           </span>
         </div>
 
-        {/* Favorite removal button bottom-right */}
+        {/* Favorite removal button bottom-right. Sin backdrop-blur: el rojo
+            es opaco, asi que solo gastaba una capa de vidrio sin verse. */}
         <button
           type="button"
           disabled={isPending}
@@ -122,7 +123,7 @@ export function FavoritoInactivoCard({
           onClick={handleRemove}
           className={cn(
             "absolute bottom-2 right-2 inline-flex h-8 w-8 items-center justify-center rounded-full transition-all duration-200 z-10",
-            "backdrop-blur-md hover:scale-110 active:scale-95 bg-danger text-white shadow-[0_4px_12px_rgba(255,59,48,0.35)]"
+            "hover:scale-110 active:scale-95 bg-danger text-white shadow-[0_4px_12px_rgba(255,59,48,0.35)]"
           )}
         >
           <Heart className="h-4 w-4 fill-current" strokeWidth={2} />

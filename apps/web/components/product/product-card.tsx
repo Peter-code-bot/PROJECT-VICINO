@@ -231,7 +231,11 @@ export function ProductCard({
         {/* Negociable badge — corner ribbon */}
         {precioNegociable && <NegociablePill />}
 
-        {/* Favorite — bottom-right floating */}
+        {/* Favorite — bottom-right floating. Sin backdrop-blur: la spec
+            Liquid Glass prohibe el vidrio en ProductCard y cada corazon
+            desenfocado contaba como capa (tope de 3 por pantalla). El negro
+            va al 55 % para que el corazon blanco tenga 3:1 aun sobre una
+            foto blanca (components/vidrio/vidrio.test.tsx). */}
         <button
           type="button"
           disabled={isPending}
@@ -245,10 +249,10 @@ export function ProductCard({
           aria-label={isFavorite ? "Quitar de favoritos" : "Agregar a favoritos"}
           className={cn(
             "absolute bottom-2 right-2 inline-flex h-8 w-8 items-center justify-center rounded-full transition-all duration-200",
-            "backdrop-blur-md hover:scale-110 active:scale-95",
+            "hover:scale-110 active:scale-95",
             isFavorite
               ? "bg-danger text-white shadow-[0_4px_12px_rgba(255,59,48,0.35)]"
-              : "bg-black/40 text-white hover:bg-black/55"
+              : "bg-black/55 text-white hover:bg-black/70"
           )}
         >
           <Heart className={cn("h-4 w-4", isFavorite && "fill-current")} strokeWidth={2} />
