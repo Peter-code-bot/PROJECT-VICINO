@@ -248,7 +248,9 @@ const titulos = (filas, campo = 'titulo') => (Array.isArray(filas) ? filas.map((
 const superficies = async (u) => {
   const feed = await rpc(cfg, null, 'search_nearby_products_v4', { user_lat: PUEBLA.lat, user_lng: PUEBLA.lng, radius_meters: 5000 });
   const busca = await rpc(cfg, null, 'search_nearby_products_v4', { user_lat: PUEBLA.lat, user_lng: PUEBLA.lng, radius_meters: 5000, search_term: 'sintetico' });
-  const mapa = await rpc(cfg, u.E2.token, 'search_map_publications_v3', { p_request: MAPA });
+  // El mapa como lo llama la ruta (20261207010000): v5 con la llave de servicio y
+  // quien mira en p_viewer. Los clientes ya no ejecutan v3 ni v4 del mapa (20261206234000).
+  const mapa = await rpc(cfg, cfg.service, 'search_map_publications_v5', { p_request: { ...MAPA, rejilla: 2 }, p_viewer: u.E2.id });
   const cerca = await rpc(cfg, null, 'count_nearby_vendors', { user_lat: PUEBLA.lat, user_lng: PUEBLA.lng, radius_meters: 5000 });
   const fichaS1 = await http(cfg, 'GET', `/rest/v1/products_services?select=id&id=eq.${u.pS1}`);
   const fichaSemilla = await http(cfg, 'GET', `/rest/v1/products_services?select=id&id=eq.${SEMILLA.minisplit}`);
