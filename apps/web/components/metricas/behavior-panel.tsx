@@ -33,11 +33,10 @@ function Funnel({ report }: { report: BehaviorReport }) {
 
 export function BehaviorPanel({ result, scope, days }: { result: ReportResult; scope: "vendedor" | "admin"; days: 7 | 30 }) {
   if (result.estado === "desactivado") return null;
-  const path = scope === "admin" ? "/admin" : "/seller/analytics";
   return <section className="space-y-5" aria-label={scope === "admin" ? "Métricas de producto" : "Comportamiento de tus publicaciones"}>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-semibold">{scope === "admin" ? "Métricas de producto" : "Comportamiento de tus publicaciones"}</h2>
-      {scope === "vendedor" ? <nav aria-label="Periodo operativo" className="flex gap-2">{([7, 30] as const).map(period => <Link key={period} href={`${path}?periodo=${period}`} aria-current={days === period ? "page" : undefined} className="min-h-11 rounded-xl px-3 py-3 text-sm underline underline-offset-4">{period} días</Link>)}</nav> : null}
+      {scope === "vendedor" ? <nav aria-label="Periodo operativo" className="flex gap-2">{([7, 30] as const).map(period => <Link key={period} href={`/seller/analytics?periodo=${period}`} aria-current={days === period ? "page" : undefined} className="min-h-11 rounded-xl px-3 py-3 text-sm underline underline-offset-4">{period} días</Link>)}</nav> : null}
     </div>
     {result.estado !== "disponible" ? <p role="status">{result.estado === "sin_acceso" ? "No tienes acceso a estas estadísticas." : result.estado === "requiere_verificacion" ? "Verifica tu sesión con un segundo factor para consultar las métricas de producto." : "No pudimos cargar las estadísticas. Intenta de nuevo en un momento."}</p> : <Report report={result.report} scope={scope} />}
   </section>;

@@ -263,6 +263,14 @@ jobs:
       - name: Panel de admin, lista de usuarios y contador
         run: cd apps/web && node --import tsx --test lib/admin/busqueda-usuarios.test.ts lib/admin/cuentas-fuera-de-metricas.test.ts
 
+      - name: Estadísticas de administración y recorrido de compra
+        run: |
+          node scripts/test-actividad-panel-admin-sql.mjs
+          node scripts/test-activacion-panel-admin-sql.mjs
+          node scripts/test-recorrido-compra-panel-sql.mjs
+          cd apps/web
+          node --import tsx --test lib/atribucion/actions.test.ts lib/atribucion/chat-entry.test.ts lib/atribucion/compra-panel-captura.test.ts
+
       # Saneo de privacidad de Sentry (PR #87): coordenadas, la busqueda del
       # panel de admin (/admin/users?q=...), cuerpos, cookies y credenciales
       # fuera de errores, transacciones, migas y Session Replay, en la web, el

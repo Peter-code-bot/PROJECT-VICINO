@@ -9,6 +9,7 @@ const fechaLocal = new Intl.DateTimeFormat("en", {
 });
 const mes = new Intl.DateTimeFormat("es-MX", { month: "long", year: "numeric", timeZone: "UTC" });
 const fechaCorta = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short", timeZone: "UTC" });
+const fechaDeCorte = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeZone: "UTC" });
 const cantidad = z.number().int().nonnegative();
 
 export const presenciaSchema = z.discriminatedUnion("estado", [
@@ -26,6 +27,11 @@ export type RangoActividad = "semanal" | "mensual";
 
 export function fechaGrafica(fecha: string): Date {
   return new Date(`${fecha}T00:00:00Z`);
+}
+
+export function etiquetaCorte(inicio: string, finExclusivo: string): string {
+  const ultimoDia = new Date(fechaGrafica(finExclusivo).getTime() - 1);
+  return fechaDeCorte.formatRange(fechaGrafica(inicio), ultimoDia);
 }
 
 function sumarDias(fecha: Date, dias: number): Date {

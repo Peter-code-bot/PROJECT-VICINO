@@ -21,17 +21,37 @@ test.beforeAll(async () => {
       import React from 'react';
       import { createRoot } from 'react-dom/client';
       import { actividadPeriodo } from './lib/admin/actividad-panel';
+      import { ActivacionResumen } from './components/metricas/activacion-panel';
+      import { activacionSchema } from './lib/admin/activacion-panel';
+      import { RecorridoCompraPanel } from './components/metricas/recorrido-compra-panel';
+      import { recorridoCompraSchema } from './lib/admin/recorrido-compra-panel';
       import { HistorialActividad } from './components/metricas/historial-actividad';
       import { ResumenAdmin, PorAtender, InventarioVentas } from './components/metricas/resumen-admin';
       import { AdminSidebar } from './components/layout/admin-sidebar';
       const root = createRoot(document.getElementById('root'));
       let hayDatos = true;
+      let activacion = { estado: 'disponible', inicio: '2026-11-30', fin: '2026-12-07', altas: 10, activadas: 5 };
+      let compra = { estado: 'disponible', inicio: '2026-11-30', fin: '2026-12-07', tocaron: 15, intencion: 10, chat: 5 };
+      window.montarActivacion = valor => {
+        const dato = activacionSchema.safeParse(valor);
+        activacion = dato.success ? dato.data : { estado: 'error' };
+        window.montarAdmin(hayDatos);
+      };
+      window.montarRecorridoCompra = valor => {
+        const dato = recorridoCompraSchema.safeParse(valor);
+        compra = dato.success ? dato.data : { estado: 'error' };
+        window.montarAdmin(hayDatos);
+      };
       window.fixtureNavigate = href => {
         history.pushState(null, '', href);
         window.montarAdmin(hayDatos);
       };
       window.montarAdmin = (disponible = true) => {
         hayDatos = disponible;
+        if (location.pathname === '/admin/estadisticas') {
+          root.render(<div className="px-4 pb-24"><AdminSidebar /><main><h1>Estadísticas</h1><ActivacionResumen dato={activacion} /><RecorridoCompraPanel dato={compra} /></main></div>);
+          return;
+        }
         const query = new URLSearchParams(location.search);
         const periodo = actividadPeriodo(query.get('vista'), query.get('desfase'), new Date('2026-12-14T03:00:00Z'));
         const inicio = Date.parse(periodo.inicio + 'T00:00:00Z');
@@ -69,6 +89,22 @@ test.beforeAll(async () => {
     } }],
   });
   script = outputFiles[0].text;
+});
+
+test("purchase telemetry displays only publishable weekly steps", async ({ page }) => {
+  await page.getByRole("link", { name: "Estadísticas" }).click();
+  const compra = page.getByRole("region", { name: "Quiero comprarlo" });
+  await expect(compra.locator("dd")).toHaveText(["15", "10", "5"]);
+  const base = { inicio: "2026-11-30", fin: "2026-12-07" };
+  for (const [dato, estado] of [
+    [{ ...base, estado: "sin_medicion" }, "Sin medición"],
+    [{ ...base, estado: "muestra_insuficiente", tocaron: 6 }, "Muestra insuficiente"],
+    [{ ...base, estado: "disponible", tocaron: 12, intencion: 10, chat: 5 }, "No disponible"],
+  ] as const) {
+    await page.evaluate((valor) => (window as unknown as { montarRecorridoCompra: (dato: unknown) => void }).montarRecorridoCompra(valor), dato);
+    await expect(compra.getByRole("status")).toHaveText(estado);
+    await expect(compra.locator("dd")).toHaveCount(0);
+  }
 });
 
 test.beforeEach(async ({ page }, testInfo) => {
@@ -117,4 +153,34 @@ test("monthly history, earlier month, visits and unavailable activity", async ({
   await page.evaluate(() => (window as unknown as { montarAdmin: (disponible: boolean) => void }).montarAdmin(false));
   await expect(page.getByText("No se pudo consultar el historial.", { exact: true })).toBeVisible();
   await expect(page.getByRole("figure")).toHaveCount(0);
+});
+
+test("statistics navigation and a privacy-safe first cohort", async ({ page }, testInfo) => {
+  const nav = page.getByRole("navigation", { name: "Administración" });
+  const enlace = nav.getByRole("link", { name: "Estadísticas" });
+  await enlace.click();
+  await expect(page).toHaveURL(/\/admin\/estadisticas$/);
+  await expect(enlace).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Estadísticas", level: 1 })).toBeVisible();
+  await expect(page.getByText("5 de 10 cuentas")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await enlace.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
+  if (testInfo.project.name === "mobile") {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const barra = await nav.locator(".barra-vidrio").boundingBox();
+    expect(barra).not.toBeNull();
+    expect((barra?.x ?? -1)).toBeGreaterThanOrEqual(0);
+    expect((barra?.x ?? 0) + (barra?.width ?? 0)).toBeLessThanOrEqual(390);
+  }
+
+  const base = { inicio: "2026-11-30", fin: "2026-12-07" };
+  for (const [dato, texto] of [
+    [{ ...base, estado: "cobertura_parcial" }, "Cobertura parcial"],
+    [{ ...base, estado: "muestra_insuficiente" }, "Muestra insuficiente"],
+    [{ ...base, estado: "disponible", altas: 10, activadas: 2 }, "No disponible"],
+  ] as const) {
+    await page.evaluate((valor) => (window as unknown as { montarActivacion: (dato: unknown) => void }).montarActivacion(valor), dato);
+    await expect(page.getByRole("status")).toHaveText(texto);
+    await expect(page.getByText(/\d+ de \d+ cuentas/)).toHaveCount(0);
+  }
 });

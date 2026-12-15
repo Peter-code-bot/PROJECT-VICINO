@@ -4,11 +4,12 @@ import { TabBar, type TabBarItem } from "glisse";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ComponentProps } from "react";
-import { LayoutDashboard, Users, ShieldCheck, AlertTriangle, Flag, Settings, ChevronRight } from "lucide-react";
+import { LayoutDashboard, ChartNoAxesColumnIncreasing, Users, ShieldCheck, AlertTriangle, Flag, Settings, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { href: "/admin", label: "Panel", icon: LayoutDashboard, exact: true },
+  { href: "/admin/estadisticas", label: "Estadísticas", corto: "Datos", icon: ChartNoAxesColumnIncreasing },
   { href: "/admin/users", label: "Usuarios", icon: Users },
   { href: "/admin/verifications", label: "Verificaciones", corto: "Verificar", icon: ShieldCheck },
   { href: "/admin/disputes", label: "Disputas", icon: AlertTriangle },
@@ -28,7 +29,7 @@ export function AdminSidebar() {
     return {
       href: item.href,
       value: item.href,
-      label: "corto" in item ? <><span className="hidden min-[380px]:inline">{item.label}</span><span className="min-[380px]:hidden">{item.corto}</span></> : item.label,
+      label: "corto" in item ? <><span className="hidden min-[480px]:inline">{item.label}</span><span className="min-[480px]:hidden">{item.corto}</span></> : item.label,
       icon: <Icon aria-hidden="true" />,
     };
   });

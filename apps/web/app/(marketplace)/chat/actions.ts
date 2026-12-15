@@ -298,6 +298,24 @@ export async function sendMessage(
   inquiryProductId?: string | null,
   replyToMessageId?: string | null,
 ) {
+  return guardarMensaje({ chatId, texto, attachments, inquiryProductId, replyToMessageId });
+}
+
+async function guardarMensaje({
+  chatId,
+  texto,
+  attachments = [],
+  inquiryProductId,
+  replyToMessageId,
+  avisoAutomatico = false,
+}: {
+  chatId: string;
+  texto: string;
+  attachments?: ChatAttachment[];
+  inquiryProductId?: string | null;
+  replyToMessageId?: string | null;
+  avisoAutomatico?: boolean;
+}) {
   if (typeof texto !== "string") return { error: "Mensaje inválido" };
   // Strip HTML tags without entity-encoding: chat renders as plain text so React handles XSS
   const safeTexto = quitarEtiquetasHtml(texto.trim());
@@ -345,20 +363,24 @@ export async function sendMessage(
     } catch { /* Deliver without attribution when its evidence is unavailable. */ }
   }
 
-  const { data: inserted, error } = await supabase
-    .from("messages")
-    .insert({
-      chat_id: parsed.data.chat_id,
-      autor_id: user.id,
-      texto: parsed.data.texto,
-      attachments: parsed.data.attachments,
-      ...(metricContext ? { metricas_contexto_id: metricContext } : {}),
-      // BEFORE INSERT resolves only this authorized buyer message. A missing
-      // context on an explicit reply must not fall back to a different inquiry.
-      ...(explicitReply ? { metricas_respuesta_a: explicitReply } : {}),
-    })
-    .select("id")
-    .single();
+  const mensaje = {
+    chat_id: parsed.data.chat_id,
+    autor_id: user.id,
+    texto: parsed.data.texto,
+    attachments: parsed.data.attachments,
+    ...(metricContext ? { metricas_contexto_id: metricContext } : {}),
+    ...(explicitReply ? { metricas_respuesta_a: explicitReply } : {}),
+  };
+  const insertar = (marcarAviso: boolean) => supabase.from("messages")
+    .insert(marcarAviso ? { ...mensaje, es_aviso_automatico: true } : mensaje)
+    .select("id").single();
+  let escritura = await insertar(avisoAutomatico);
+  if (avisoAutomatico && escritura.error?.code === "PGRST204"
+    && escritura.error.message.includes("es_aviso_automatico")) {
+    // La caché de esquema rechazó el INSERT antes de escribir. Conservar el aviso durante el despliegue.
+    escritura = await insertar(false);
+  }
+  const { data: inserted, error } = escritura;
 
   if (error) {
     // 23514 es uno de los dos constraints de arriba rechazando la fila. Es lo
@@ -418,7 +440,7 @@ export async function avisarCitaEnChat(params: {
   const texto =
     `Agende una cita para "${params.tituloProducto}" el ${cuando} a las ${params.hora}.`;
 
-  return sendMessage(chat.chatId, texto);
+  return guardarMensaje({ chatId: chat.chatId, texto, avisoAutomatico: true });
 }
 
 export async function markAsRead(chatId: string) {

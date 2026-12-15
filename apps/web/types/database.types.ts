@@ -1488,6 +1488,7 @@ export type Database = {
           chat_id: string
           clave_idempotencia: string | null
           created_at: string | null
+          es_aviso_automatico: boolean
           id: string
           intent_snapshot: Json | null
           intent_status: string | null
@@ -1507,6 +1508,7 @@ export type Database = {
           chat_id: string
           clave_idempotencia?: string | null
           created_at?: string | null
+          es_aviso_automatico?: boolean
           id?: string
           intent_snapshot?: Json | null
           intent_status?: string | null
@@ -1526,6 +1528,7 @@ export type Database = {
           chat_id?: string
           clave_idempotencia?: string | null
           created_at?: string | null
+          es_aviso_automatico?: boolean
           id?: string
           intent_snapshot?: Json | null
           intent_status?: string | null
@@ -4457,6 +4460,8 @@ export type Database = {
         }
         Returns: undefined
       }
+      obtener_activacion_panel: { Args: never; Returns: Json }
+      obtener_recorrido_compra_panel: { Args: never; Returns: Json }
       onboarding_canonical_snapshot: {
         Args: { p_profile: Database["public"]["Tables"]["profiles"]["Row"] }
         Returns: Json
@@ -4545,6 +4550,10 @@ export type Database = {
           version: string
         }[]
       }
+      registrar_chat_compra_panel: {
+        Args: { p_chat_id: string; p_clave: string }
+        Returns: boolean
+      }
       registrar_clic_enlace_negocio: {
         Args: { p_canal: string; p_vendedor_id: string }
         Returns: boolean
@@ -4552,6 +4561,10 @@ export type Database = {
       registrar_consentimiento_biometrico: {
         Args: { p_aviso_version: string; p_ip?: string; p_user_agent?: string }
         Returns: string
+      }
+      registrar_toque_compra_panel: {
+        Args: { p_clave: string; p_producto_id: string }
+        Returns: boolean
       }
       registration_email_exists: { Args: { p_email: string }; Returns: boolean }
       reject_verification_atomic: {

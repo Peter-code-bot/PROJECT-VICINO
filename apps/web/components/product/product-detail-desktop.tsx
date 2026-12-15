@@ -9,6 +9,7 @@ import { FavoriteButton } from "@/components/shared/favorite-button";
 import { PriceDisplay } from "@/components/shared/price-display";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { priceFallbackLabel } from "@/lib/price-mode";
+import { registrarToqueCompra } from "@/lib/atribucion/compra-panel-captura";
 import { AppointmentButton } from "./appointment-button";
 import { ProductCoupons, ProductReviews } from "./product-extras";
 import { DescriptionBlock } from "./description-block";
@@ -234,6 +235,12 @@ export function ProductDetailDesktop({
                 <>
                   <Link
                     href={buyHref}
+                    onClick={() => { if (!isOwner) void registrarToqueCompra(product.id, purchaseIntentKey); }}
+                    onAuxClick={(event) => {
+                      if (event.button === 1 && !isOwner && event.currentTarget.pathname === "/chat") {
+                        void registrarToqueCompra(product.id, purchaseIntentKey);
+                      }
+                    }}
                     // Esa URL abre la conversacion Y registra la intencion de
                     // compra al renderizarse en el servidor: una precarga
                     // jamas debe ejecutarla.
