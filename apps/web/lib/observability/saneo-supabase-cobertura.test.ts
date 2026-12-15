@@ -75,8 +75,10 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "recompute_seller_rankings",
   "search_map_publications_v1",
   "search_map_publications_v2",
-  "search_map_publications_v3",
+  "search_map_publications_v5",
   "search_nearby_products_v4",
+  "ubicacion_de_mi_publicacion",
+  "ubicacion_publica_de_publicacion",
   // Chat y ventas: ids, revisiones, claves de idempotencia y una intencion de una lista cerrada.
   "confirmar_venta",
   "crear_contexto_consulta_metricas",
@@ -118,15 +120,18 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "moderate_review",
   "moderate_set_content_hidden",
   "tiene_consentimiento_biometrico",
-  // Metricas y atribucion: ids opacos, codigos de campana con formato fijo y dias.
+  // Metricas y atribucion: ids opacos, codigos de campana con formato fijo, dias y presencia.
   "clics_enlaces_negocio_por_canal",
   "iniciar_sesion_metricas",
+  "obtener_actividad_panel",
   "obtener_metricas_admin",
   "obtener_metricas_vendedor",
+  "obtener_presencia_panel",
   "preparar_origen_alta",
   "registrar_clic_enlace_negocio",
   "registrar_evento_comportamiento",
   "registrar_origen_alta",
+  "registrar_presencia_panel",
   // Video de las publicaciones: ids, tipo y tamano del archivo.
   "cancel_product_video_job",
   "mark_product_video_uploaded",
@@ -147,8 +152,8 @@ type LlamadaConNombreVariable = { llamadas: number; nombres: readonly string[]; 
 
 const RPC_CON_NOMBRE_VARIABLE: Readonly<Record<string, LlamadaConNombreVariable>> = {
   "app/api/publications/map/coverage/route.ts": {
-    llamadas: 1,
-    nombres: ["search_map_publications_v2", "search_map_publications_v3"],
+    llamadas: 2,
+    nombres: ["search_map_publications_v2", "search_map_publications_v5"],
     escritosEn: ["app/api/publications/map/coverage/route.ts"],
   },
   // El nombre llega por el puerto: lo fija su tipo en read-report.ts.
