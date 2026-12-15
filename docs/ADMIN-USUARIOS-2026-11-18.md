@@ -4,6 +4,9 @@
 documento solo describe lo técnico: el repositorio es público, así que aquí no
 van nombres de usuarios reales ni cifras de producción.
 
+Actualizado el 6-dic-2026: el contador y las etiquetas ya no usan la lista del
+§2, sino la tabla `cuentas_internas` (§4).
+
 ## 1. Lista de usuarios: todas las cuentas, con páginas
 
 **Antes.** `app/admin/users/page.tsx` pedía los 50 perfiles más recientes
@@ -28,8 +31,8 @@ fallo se pintaba como «Sin resultados».
   servidor. Si algún día hay más, la página lo avisa: no recorta en silencio.
 - El correo se busca completo, pero se pinta enmascarado (`con•••@ejemplo.mx`).
 - Un error de la base se muestra como error y queda en Sentry.
-- Las cuentas que no cuentan en las métricas llevan la etiqueta «Cuenta de
-  prueba».
+- Las cuentas que no cuentan en las métricas llevan una etiqueta. Desde el
+  6-dic-2026 dice el tipo de la marca (§4).
 - El diálogo de la clave dice a qué cuenta se le concede o quita el rol
   (nombre y código), porque una búsqueda puede traer la fila por un dato que no
   se ve a primera vista.
@@ -45,8 +48,11 @@ Código: `lib/admin/busqueda-usuarios.ts` (lógica pura, con pruebas),
 
 ## 2. Contador de la comunidad: sin cuentas de prueba
 
+> Criterio del 18-nov-2026, reemplazado el 6-dic-2026 por `cuentas_internas`
+> (§4). Se deja como historia: lo que sigue ya no describe el panel.
+
 La tarjeta «Comunidad» de `/admin` contaba todos los perfiles, incluidas las
-cuentas de prueba. Ahora no cuenta:
+cuentas de prueba. Desde el 18-nov dejó de contar:
 
 - por dominio de correo, las de datos inventados o de prueba:
   `@mock-appstore.vicino.mx` (el lote creado el 26-sep-2026, hora de Ciudad de
@@ -56,16 +62,16 @@ cuentas de prueba. Ahora no cuenta:
 - por UUID, tres cuentas de prueba con correo normal: una prueba manual del
   equipo, la de QA y la de la revisión de la ficha de Google Play.
 
-Todo lo demás cuenta, tenga o no publicaciones, teléfono o foto, incluidas por
-ahora las cuentas personales del equipo. No se borra, no se oculta y no se toca
-ninguna fila. Lo mismo aplica a «vendedores activos» de esa tarjeta. Debajo, la
-tarjeta dice cuántas cuentas de prueba deja fuera; si el criterio no se puede
-aplicar, muestra el total sin filtrar con un aviso en ámbar.
+Todo lo demás contaba, tuviera o no publicaciones, teléfono o foto, incluidas
+las cuentas personales del equipo. No se borró, no se ocultó ni se tocó ninguna
+fila. Lo mismo aplicaba a «vendedores activos» de esa tarjeta. Debajo, la
+tarjeta decía cuántas cuentas de prueba dejaba fuera; si el criterio no se
+podía aplicar, mostraba el total sin filtrar con un aviso en ámbar (eso sigue
+igual).
 
-El criterio está en `lib/admin/cuentas-fuera-de-metricas.ts`. Para sacar otra
-cuenta, se agrega ahí su UUID con un motivo (nunca su correo). La marca en la
-base (`cuentas_internas`, PR #84) sigue propuesta aparte; si se aplica,
-debería reemplazar esa lista.
+Ese criterio vivía en `lib/admin/cuentas-fuera-de-metricas.ts` como una lista
+de dominios y UUID. La marca en la base (`cuentas_internas`, PR #84) ya está
+aplicada y la reemplazó el 6-dic-2026: ver §4.
 
 Las demás tarjetas (publicaciones, transacciones) no cambian.
 
@@ -119,6 +125,47 @@ toca `has_role`. Reversión:
 en el repositorio. Para saber si está configurada sin ver su valor:
 `vercel env ls production` (lista solo nombres). Cambiar su valor exige un
 nuevo despliegue para que lo tome el servidor.
+
+## 4. 6-dic-2026: el panel cuenta con `cuentas_internas`
+
+**Antes.** La tarjeta «Comunidad» usaba su propia lista (tres dominios y tres
+UUID, §2), que dejaba dentro las cuentas del equipo. Las métricas para terceros
+(`metricas_resumen_externas()` y `metricas_semanales_externas()`,
+`20261102120400`) sacan a todas las cuentas de `cuentas_internas`
+(`20261102120000`). El panel y las métricas daban dos cifras distintas para la
+misma pregunta. Además, la segunda línea decía «vendedores activos» y contaba
+los perfiles con el Modo Vendedor encendido (`es_vendedor`), hubieran publicado
+o no.
+
+**Ahora.**
+- Usuario real = perfil que no está en `cuentas_internas`: el mismo criterio de
+  toda métrica para terceros. La nota de la tarjeta dice cuántas cuentas
+  internas deja fuera.
+- La segunda línea dice «N con modo vendedor».
+- Los tres dominios de prueba ya no sacan a nadie: sirven de alarma. Una cuenta
+  con uno de esos correos que nadie marcó en `cuentas_internas` cuenta como
+  real, igual que en las métricas, y la tarjeta lo avisa en ámbar para que se
+  marque.
+- En `/admin/users` la etiqueta dice el tipo de la marca: «Cuenta del equipo»,
+  «Cuenta de prueba» o «Cuenta de demostración». Si la tabla no se puede leer,
+  la lista lo avisa y no marca ninguna.
+- Si una lectura falla, la tarjeta muestra el total sin filtrar con el aviso en
+  ámbar y el error queda en Sentry, como antes.
+- Las listas que se traen como filas (las cuentas internas y los perfiles con
+  correo de prueba) comparan su conteo exacto con las filas recibidas: PostgREST
+  corta en 1000 filas sin avisar, y una lista corta haría contar de más en
+  silencio. Los perfiles internos se piden en trozos de 100 ids.
+
+**Para sacar otra cuenta de las métricas** se agrega a `cuentas_internas` con
+su tipo y un motivo (el encabezado de `20261102120000` trae la sentencia), nunca
+al código. Con eso sale del panel y de las métricas para terceros a la vez.
+
+No hay migración: la tabla ya existe, y el panel la lee solo con el cliente de
+servicio, después de `requireAdminPage()`.
+
+Código: `lib/admin/cuentas-internas.ts` (lectura),
+`lib/admin/cuentas-fuera-de-metricas.ts` (lógica pura, con pruebas) y
+`lib/admin/metricas-comunidad.ts`.
 
 ## Pruebas
 

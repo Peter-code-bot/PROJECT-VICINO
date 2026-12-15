@@ -7,6 +7,7 @@ import {
   presenciaSchema,
   type PresenciaPanel,
 } from "@/lib/admin/actividad-panel";
+import { avisoSinMarcar, notaDeComunidad } from "@/lib/admin/cuentas-fuera-de-metricas";
 import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
 import { metricsPeriod } from "@/lib/metricas/read-report";
 import { BehaviorPanel } from "@/components/metricas/behavior-panel";
@@ -32,11 +33,18 @@ async function cargarActividad(supabase: AdminClient, periodo: ReturnType<typeof
 }
 
 async function cargarComunidad(supabase: AdminClient) {
+  // Usuarios reales: sin las cuentas de public.cuentas_internas (equipo, prueba
+  // y demostracion), el mismo criterio de las metricas para terceros.
   const resultado = await contarComunidad(createAdminClient());
   if (resultado.ok) {
-    const { usuarios, vendedores, excluidas } = resultado.conteo;
-    const nota = excluidas === 1 ? "Se excluyó una cuenta de prueba." : `Se excluyeron ${excluidas} cuentas de prueba.`;
-    return { usuarios, vendedores, nota: excluidas > 0 ? nota : undefined, aviso: false };
+    const { usuarios, conModoVendedor, excluidas, sinMarcar } = resultado.conteo;
+    return {
+      usuarios,
+      vendedores: conModoVendedor,
+      nota: notaDeComunidad(excluidas) ?? undefined,
+      avisoSinMarcar: avisoSinMarcar(sinMarcar),
+      aviso: false,
+    };
   }
 
   const [todos, vendedores] = await Promise.all([
@@ -46,7 +54,8 @@ async function cargarComunidad(supabase: AdminClient) {
   return {
     usuarios: todos.error ? null : todos.count,
     vendedores: vendedores.error ? null : vendedores.count,
-    nota: todos.error ? "No se pudo contar la comunidad." : "Incluye cuentas de prueba. El filtro no está disponible.",
+    nota: todos.error ? "No se pudo contar la comunidad." : "Incluye las cuentas internas. El filtro no está disponible.",
+    avisoSinMarcar: null,
     aviso: true,
   };
 }
@@ -91,6 +100,9 @@ export default async function AdminDashboardPage({ searchParams }: {
         ventasMes={mes.count}
       />
       {comunidad.aviso && <p role="status" className="text-sm text-muted-foreground">{comunidad.nota}</p>}
+      {comunidad.avisoSinMarcar && (
+        <p role="status" className="text-sm font-medium text-amber-700 dark:text-amber-300">{comunidad.avisoSinMarcar}</p>
+      )}
       <PorAtender verificaciones={verificaciones.count} disputas={disputas.count} reportes={reportes.count} />
       <HistorialActividad datos={actividad.actividad} periodo={periodo} estado={actividad.estado} />
       {(behavior.estado === "disponible" || behavior.estado === "error") && (
