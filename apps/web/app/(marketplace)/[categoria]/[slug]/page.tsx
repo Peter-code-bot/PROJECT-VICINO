@@ -186,16 +186,9 @@ export default async function ProductDetailPage({ params }: Props) {
     try {
       const admin = createAdminClient();
       const lectura = await leerUbicacionPublica(admin, product.id, decimalesRejillaAproximada(process.env.VICINO_MAPA_RPC));
-      if (lectura.estado === "ok") {
-        const { disponible, precision, revision, decimales } = lectura.ubicacion;
-        return { available: disponible, precision, revision: precision === "exacta" ? revision : null, decimales };
-      }
       if (lectura.estado === "error") throw lectura.error;
-      // Migracion 20261108210000 sin aplicar: lo de antes, celda de ~1 km.
-      const { data: mapped, error: mapError } = await admin.from("products_services")
-        .select("id").eq("id", product.id).not("ubicacion_geo", "is", null).maybeSingle();
-      if (mapError) throw mapError;
-      return { available: Boolean(mapped), precision: "aproximada", revision: null, decimales: 2 };
+      const { disponible, precision, revision, decimales } = lectura.ubicacion;
+      return { available: disponible, precision, revision: precision === "exacta" ? revision : null, decimales };
     } catch (error) {
       Sentry.captureException(error, { tags: { action: "productDetailPage", step: "location_map_available" } });
       return { available: false, precision: "aproximada", revision: null, decimales: 2 };

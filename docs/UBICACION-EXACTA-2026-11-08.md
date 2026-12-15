@@ -18,13 +18,13 @@
 | Nueva publicación: aproximada, mapa visible sin pin | `PRECISION_POR_DEFECTO_AL_CREAR = "aproximada"`. El mapa abre sin selección y el servidor rechaza solicitudes de alta en modo exacto. |
 | Activación de la exacta para un local existente | Una revisión administrativa identifica el anuncio y el punto público de recogida. El Dashboard habilita solo ese anuncio. |
 | Centro inicial y GPS fuera del dato público | La selección solo llega por toque, arrastre o búsqueda. El formulario no activa el GPS (`allowGeolocation` sigue apagado) y el centro nunca es selección. |
-| Apagado: cuadrícula aproximada | La vista previa dibuja la celda (círculo) en su centro redondeado; el punto del vendedor no se publica. La etiqueta pública pasa a ser **colonia y ciudad** (`zonaPublica`), nunca calle ni número. |
+| Apagado: cuadrícula aproximada | La vista previa dibuja la celda (círculo) en su centro redondeado; el punto del vendedor no se publica. La etiqueta pública pasa a ser **colonia y ciudad** (`zonaPublica`), nunca calle ni número. Desde el 14-dic el servidor también la comprueba por su forma (`etiquetaPublicaAproximada`). |
 | Al editar: carga el modo guardado y permite revocarlo | `ubicacion_de_mi_publicacion` trae punto, modo y revisión. Mover un punto exacto desde la edición normal devuelve el anuncio a aproximada. |
 | Publicaciones existentes: conservan ubicación y visibilidad, sin avisos | `ubicacion_precision` nace `'aproximada'` por DEFAULT constante (sin reescribir la tabla ni tocar `updated_at`). Con la variable de Vercel como hoy, se ven **exactamente igual** (~1 km). |
 | Editar precio o fotos no cambia la precisión | Acción `conservar`: el servidor no escribe ni punto, ni etiqueta, ni radio, ni modo (antes reescribía `ubicacion_geo` en cada edición y disparaba el trigger de cobertura). |
 | Separar centro, selección y vista previa; al quitar, mapa visible sin pin; cambiar de modo conserva la selección | Centro (`view`) y selección (`position`) ya estaban separados; la vista previa es derivada (pin o celda). Cambiar de modo solo cambia la etiqueta y la vista previa. |
 | Guardar juntos modo, punto público y revisión; separar el punto de `ubicacion_geo` | Una sola escritura (`ubicacion_geo` + `ubicacion_precision`); el trigger `zz_ubicacion_publica_derivada` deriva `ubicacion_exacta` (columna propia, sin SELECT para clientes) y sube `ubicacion_revision`. |
-| Ficha, minimapa y mapa leen el mismo dato autorizado | `public.ubicacion_publica_punto(...)` es la única proyección. La usan `search_map_publications_v4` (mapa) y `ubicacion_publica_de_publicacion` (ficha y minimapa). |
+| Ficha, minimapa y mapa leen el mismo dato autorizado | `public.ubicacion_publica_punto(...)` es la única proyección. La usan `search_map_publications_v5` (mapa, desde `20261207010000`; antes v4) y `ubicacion_publica_de_publicacion` (ficha y minimapa). |
 | La caché deja de servir el punto anterior | El minimapa responde `private, no-cache` con `ETag` de la revisión: cada vista revalida (304 sin otra imagen de Apple) y una revisión nueva trae la imagen nueva. La revisión del mapa incluye modo y revisión de la ubicación. |
 | La variable de Vercel controla la cuadrícula; la elección por publicación conectada | `VICINO_MAPA_RPC` decide la rejilla APROXIMADA de todo (mapa, ficha, minimapa): sin variable ~1 km; `v3` ~110 m. Las exactas funcionan desde el despliegue, con o sin variable. |
 
@@ -38,7 +38,7 @@ Formulario (vender)                      Base (products_services)
                                             ubicacion_revision ◀─ trigger: +1 si cambian modo o punto
 
 P = ubicacion_publica_punto(precision, exacta, geo, decimales)
-  exacta     → el punto elegido
+  exacta     → el punto comercial revisado (solo locales revisados)
   aproximada → geo redondeado a 2 decimales (~1 km) o 3 (~110 m)
 
 Mapa:      /api/publications/map/coverage → search_map_publications_v5(p_request + rejilla, p_viewer)
@@ -68,7 +68,7 @@ Minimapa:  /api/products/[id]/location-map (RLS) → misma función → snapshot
 - Confirmar que el vendedor autorizó mostrar el punto exacto de esa sucursal en el mapa de VICINO antes de cambiar la publicación.
 - Cotejar el anuncio con el pin público de esa sucursal. Si hay varias sucursales, las referencias discrepan o el punto guardado difiere, confirmar el punto público específico antes de cambiar la publicación. Una actualización administrativa individual guarda juntos el punto comercial revisado y el modo exacto. Conservar el modo aproximado mientras falte esa comprobación.
 - Antes de actualizar ese anuncio en el Dashboard, bloquear su perfil con `SELECT … FOR SHARE` dentro de la misma transacción. El orden de bloqueo es perfil y luego anuncio. Cambiar el titular o la modalidad de entrega del anuncio, o dejar de cumplir la condición de negocio visible en el perfil, devuelve el pin a aproximado.
-- Simular la celda con el pin público de Apple Maps y la configuración aproximada vigente. Si el local comparte la celda base de v5 con otro punto, seguirá agrupado al máximo acercamiento. En ese caso la ficha y el minimapa mostrarán el punto elegido y el mapa general seguirá mostrando el grupo. Para el piloto, elegir un anuncio cuyo punto comercial quede en una celda propia con la configuración vigente.
+- Simular la celda con el pin público de Apple Maps y la configuración aproximada vigente. Si el local comparte la celda base de v5 con otro punto, seguirá agrupado al máximo acercamiento. En ese caso la ficha y el minimapa mostrarán el punto comercial revisado y el mapa general seguirá mostrando el grupo. Para el piloto, elegir un anuncio cuyo punto comercial quede en una celda propia con la configuración vigente.
 - Empezar con una publicación confirmada tras desplegar la barrera y la aplicación. Verificar el mismo punto comercial en el mapa y el minimapa y comprobar que el pin propio abra esa publicación en los dispositivos de prueba. Una sucursal ambigua y un vendedor sin local público conservan su precisión. Comparar al mismo zoom y con las mismas publicaciones.
 - Si el piloto muestra una ubicación incorrecta, revocar la exactitud. Cuando haga falta recuperar también el punto anterior, usar la reversión preparada para ese anuncio en el Dashboard. Al recargar, el punto exacto debe desaparecer del mapa y del minimapa.
 
@@ -110,12 +110,20 @@ Quedan, con su motivo:
 
 - **Alto, anterior a este PR:** `search_nearby_products_v4` (feed «Cerca de ti») es SECURITY DEFINER, ejecutable por `anon` y calcula la distancia desde `ubicacion_geo` (redondeada hacia arriba a 100 m). Con tres orígenes elegidos a mano se puede triangular el punto privado de cualquier publicación, también de las aproximadas. Arreglo propuesto, en un PR aparte porque cambia el feed: medir la distancia y el radio sobre `ubicacion_publica_punto`, o llamar la RPC solo desde el servidor.
 - **Consentimiento:** la revisión individual confirma el punto comercial y la autorización del vendedor. Las publicaciones nuevas empiezan en aproximada y los vendedores pueden retirar un punto exacto aprobado.
-- **Bajo:** el servidor no valida la etiqueta según la precisión (un POST a mano del propio vendedor puede guardar calle y número en una aproximada); las etiquetas históricas se conservan.
+- **Bajo, acotado el 14-dic:** el servidor no validaba la etiqueta según la precisión. Ahora en una aproximada la comprueba por su forma (ver «Cambios del 14-dic-2026»). La que arma la app ya sale como colonia y ciudad; una escrita de otra manera puede pasar si tiene la forma de una colonia y una ciudad. Solo la escribe el dueño de la publicación y el punto del mapa sigue en la celda. Las etiquetas históricas se conservan.
 - **Bajo:** la comprobación inicial, la lectura con `service_role` y la comprobación final usan consultas separadas. La comprobación final descarta una versión que haya cambiado durante la lectura del punto.
+
+## Cambios del 14-dic-2026
+
+Pedro confirmó el cambio de producto: aproximada por defecto y exacta solo en locales revisados por la vía administrativa de `20261208200000`. Con esa decisión:
+
+- **Etiqueta.** En una aproximada el servidor comprueba la etiqueta por su forma (`etiquetaPublicaAproximada`): quita el código postal y guarda la genérica (`PUBLIC_LOCATION_FALLBACK`) si quedan más de dos partes, una parte que es solo un número, cinco cifras seguidas o coordenadas. La que arma la app ya sale como colonia y ciudad; la regla no reconoce todos los formatos de una dirección. Vale al publicar y al editar con un punto nuevo. Las etiquetas guardadas no cambian.
+- **Sin el camino anterior a la migración.** La ficha y el minimapa dependen solo de `ubicacion_publica_de_publicacion`. Si esa función falta, el minimapa responde `503` y la ficha oculta el minimapa y avisa a Sentry, en lugar de dibujar la celda de ~1 km desde `ubicacion_geo`. Se retiró `product-map-zone.ts`.
+- **Contadores.** Con `20261214130000`, una vista, una venta o un favorito ya no mueven el `updated_at` de la publicación, así que una vista no puede provocar el `409` del minimapa. Una edición lo sigue moviendo y un `updated_at` puesto a mano no se queda. Un mismo `UPDATE` que cambie un contador y otra columna tampoco lo mueve: hoy cada contador se suma solo, y la prueba fija ese caso para que no pase inadvertido. Se ensayó en `vicino-staging` dentro de una transacción revertida y **no está aplicada en producción**: se aplica solo con el OK de Pedro. Reversión: `docs/rollback/20261214130000_contadores_no_mueven_updated_at_rollback.sql`. Prueba: `scripts/test-contadores-updated-at-sql.ts`, en `security.yml`.
 
 ## Decisiones abiertas (no son de código)
 
 - **Aviso de privacidad (Pedro).** §4.1 prevé ubicación aproximada y exige autorización expresa para la dirección exacta. Confirmar esa autorización para cada anuncio del piloto.
 - **Copy y diseño (Alejandro).** Ayuda del interruptor, vista previa, texto de la ficha para exactas y etiqueta de los pines («ubicación exacta»). El pin exacto usa el mismo marcador que una zona; un estilo propio es decisión de diseño.
-- **Etiquetas históricas.** Las publicaciones anteriores pueden tener calle y número en su texto público (`ubicacion`); se conservan tal cual («sin cambios»). Las nuevas aproximadas guardan colonia y ciudad.
+- **Etiquetas históricas.** Las publicaciones anteriores pueden tener calle y número en su texto público (`ubicacion`); se conservan tal cual («sin cambios»). Las nuevas aproximadas pasan por la comprobación de forma. Limpiar las guardadas es un cambio de datos aparte y espera la decisión de Pedro.
 - **110 m para todas.** Activar `v3` sigue siendo el hallazgo ALTO de la auditoría del #75 (110 m + nombre del vendedor).

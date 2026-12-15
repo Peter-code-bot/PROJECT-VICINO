@@ -39,7 +39,7 @@ export const mapQuerySchema = z.object({
   if (q.price_min !== null && q.price_max !== null && q.price_min > q.price_max) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["price_max"], message: "El precio máximo debe ser mayor al mínimo" });
 }).transform(q => ({ ...q, center: q.mode === "zone" ? null : q.center }));
 
-// GEO-PUB-EXACT (search_map_publications_v4): un nodo o una celda cuyas
+// GEO-PUB-EXACT (search_map_publications_v4 y v5): un nodo o una celda cuyas
 // publicaciones son TODAS exactas y comparten un mismo punto lo dicen con
 // `precision` / `punto`. Opcionales y en grados: v2/v3 no los mandan, los
 // bundles viejos los descartan y projection_version no cambia.

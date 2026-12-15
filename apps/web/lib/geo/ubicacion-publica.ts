@@ -2,10 +2,12 @@
  * Ubicacion publica de una publicacion (encargo GEO-PUB-EXACT-20261104).
  *
  * Cada publicacion guarda su precision en products_services.ubicacion_precision:
- *   - "exacta": el vendedor eligio y confirmo el punto; ficha, minimapa y mapa
+ *   - "aproximada": la de toda publicacion nueva y la de las anteriores al
+ *     cambio. Se publica la rejilla, nunca ubicacion_geo.
+ *   - "exacta": solo para un local revisado; la activa esa revision en la base
+ *     (barrera zy_exacta_solo_local_revisado, 20261208200000) y el vendedor no
+ *     puede pedirla al publicar ni al mover el pin. Ficha, minimapa y mapa
  *     muestran ESE punto (columna ubicacion_exacta, la deriva un trigger).
- *   - "aproximada": se publica la rejilla, nunca ubicacion_geo. Las anteriores
- *     al cambio son todas aproximadas.
  *
  * El dato autorizado lo calcula la base (public.ubicacion_publica_punto) y lo
  * leen igual el mapa (search_map_publications_v5) y la ficha y el minimapa

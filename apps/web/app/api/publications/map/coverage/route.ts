@@ -18,8 +18,8 @@ function reply(body: unknown, status: number, extra = {}) {
 
 /**
  * El mapa sobre el punto público autorizado de cada publicación (GEO-PUB-EXACT,
- * migración 20261108210000): las que el vendedor marcó como exactas salen en su
- * punto; las aproximadas, en la rejilla que decide el servidor con
+ * migración 20261108210000): las exactas (solo locales revisados, 20261208200000)
+ * salen en su punto; las aproximadas, en la rejilla que decide el servidor con
  * `VICINO_MAPA_RPC` (ver decimalesRejillaAproximada): ~1 km sin la variable,
  * ~110 m con `v3`.
  *

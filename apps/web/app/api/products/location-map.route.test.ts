@@ -48,12 +48,6 @@ async function cargar(o: Opciones = {}) {
       const error = (rpc.length > 1 ? o.errorRpcTrasLeer : undefined) ?? o.errorRpc;
       return error ? { data: null, error } : { data: (rpc.length > 1 ? o.ubicacionTrasLeer : undefined) ?? o.ubicacion ?? null, error: null };
     },
-    from: () => {
-      // Camino de antes (migracion pendiente): ubicacion_geo en EWKB hex.
-      const c = { select: () => c, eq: () => c, neq: () => c, is: () => c,
-        maybeSingle: async () => ({ data: { ubicacion_geo: "0101000020E61000008C4AEA04348D58C0ED0DBE30990A3340" }, error: null }) };
-      return c;
-    },
   };
   const ruta = await cargarReal<Ruta>("app/api/products/[id]/location-map/route.ts", {
     stubs: {
@@ -229,15 +223,12 @@ test("sin ubicacion: 404 location_missing", async () => {
   assert.equal((await r.json()).code, "location_missing");
 });
 
-test("con la migracion pendiente (funcion ausente) usa el camino de antes, celda de 1 km", async () => {
+test("sin la funcion de la base (PGRST202): 503, sin imagen y sin el camino de antes", async () => {
   const f = await cargar({ errorRpc: { code: "PGRST202", message: "Could not find the function" } });
   const r = await pedir(f.ruta);
-  assert.equal(r.status, 200);
-  assert.equal(r.headers.get("Cache-Control"), "private, max-age=86400");
-  assert.equal(f.snapshots[0]?.encuadre, undefined);
-  const { lat, lng } = f.snapshots[0]!.zona;
-  assert.equal(Math.round(lat * 100), lat * 100);
-  assert.equal(Math.round(lng * 100), lng * 100);
+  assert.equal(r.status, 503);
+  assert.equal(r.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(f.snapshots.length, 0);
 });
 
 test("otro error de la base: 503, sin imagen", async () => {
