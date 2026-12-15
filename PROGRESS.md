@@ -10,6 +10,14 @@
 - La migración `20261214190000` entrega sólo agregados a administradores con segundo factor. La presencia conserva únicamente la última señal, con ventana de un minuto y purga programada. El panel distingue las muestras pequeñas, los días sin medición y los ceros observados.
 - Staging confirmó la migración, la purga programada, el bloqueo de lectura directa y el historial de 7 y 31 días. Se ensayó el registro de presencia en una transacción revertida. La captura inicia apagada hasta verificar el despliegue.
 
+## 14-dic-2026 — GEO-PRECISION-01 · Barrera comprobada y reversiones
+
+- En producción, `20261208200000` está aplicada. Su fila del ledger guarda el cuerpo de la migración, las dos funciones coinciden con el archivo al normalizar CRLF y los dos triggers están activos. Las cifras de esta revisión van en Notion.
+- La causa del aviso «La ubicación cambió» es la vista de la ficha. `increment_product_view` actualiza la fila, el trigger `products_updated_at` mueve `updated_at` y la ruta anterior usaba esa columna como versión. Con `7f6c0c82` desplegado, el primer acceso respondió `200` aunque la vista cayó en medio de la petición del minimapa. Evitar que los contadores muevan `updated_at` queda como decisión de Pedro.
+- Se añadió la [reversión de `20261208200000`](docs/rollback/20261208200000_mapa_exacta_solo_locales_revisados_rollback.sql) y un freno en la de `20261108210000`, que aborta si la barrera o v5 siguen aplicadas. El orden completo se ensayó en `vicino-staging` dentro de una transacción revertida. Un segundo ensayo probó cada rama del freno por separado: aborta con la barrera sola, con v5 sola y con las dos, y deja pasar sin ninguna. Después de cada ensayo, una lectura confirmó que no quedó ningún cambio. El `name` de las filas del ledger de producción coincide con el que borran las dos reversiones. Staging no tiene publicaciones, así que la rotura de escrituras se comprobó leyendo el código y no en vivo.
+- Ninguno de los puntos de `scripts/test-s13-map-sql.ts` está a menos de 100 m de una publicación o un perfil reales.
+- Sigue pendiente probar en iOS y Android y cotejar en Apple Maps con la aplicación desplegada.
+
 ## 08-dic-2026 — GEO-PRECISION-01 · Activación reservada a locales revisados
 
 - La revisión automática detuvo el primer push a `master` antes del despliegue. Esta versión reserva la activación al Dashboard para anuncios existentes de negocios visibles con recogida en el local. Revisar el punto comercial de Apple Maps y la autorización del vendedor antes de activarlo.
