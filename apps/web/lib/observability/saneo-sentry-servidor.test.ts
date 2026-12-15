@@ -5,6 +5,7 @@ import { pipeline } from "node:stream/promises";
 import { after, before, test } from "node:test";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@supabase/supabase-js";
+import { quedaHuella } from "../pruebas/huella";
 import { REDACTADO } from "./saneo-supabase";
 import { sanearBreadcrumb, sanearEvento } from "./saneo-ubicacion";
 
@@ -80,7 +81,7 @@ function interceptarEnvios(): Sobre[] {
 function sinHuellas(sobres: Sobre[]): void {
   const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
   for (const huella of HUELLAS) {
-    assert.ok(!todo.includes(huella), `quedo ${huella} en lo que se mandaria a Sentry`);
+    assert.ok(!quedaHuella(todo, huella), `quedo ${huella} en lo que se mandaria a Sentry`);
   }
 }
 
