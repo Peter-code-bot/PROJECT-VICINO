@@ -49,22 +49,67 @@ export type ReglasDeRedaccion = Readonly<Record<string, Regla>>;
  * documento de identidad y nada de eso tiene que estar en Sentry.
  *
  * Va `as const` para que saneo-supabase.test.ts compruebe al compilar que cada
- * nombre existe en los tipos de la base: una errata dejaria pasar el dato. Esa
- * prueba no avisa de lo que falta: una RPC nueva (o su version _vN) o un
- * argumento nuevo con datos de persona necesita aqui su linea.
+ * nombre existe en los tipos de la base: una errata dejaria pasar el dato.
+ * saneo-supabase-cobertura.test.ts falla si apps/web llama una RPC (o su
+ * version _vN) o escribe una tabla que no tienen aqui su linea ni estan en su
+ * lista sin datos de persona. Ninguna de las dos ve un argumento o una columna
+ * nuevos en una RPC o una tabla que ya tienen su linea: eso se revisa en el PR
+ * que los agrega.
  */
 export const COLUMNAS_REDACTADAS = {
   // ai_analysis_raw guarda la nota completa del modelo, con el nombre leido de
-  // la INE y observaciones libres; university_name es la universidad declarada.
-  seller_verification: ["ai_analysis_raw", "university_name"],
+  // la INE y observaciones libres; university_name es la universidad declarada;
+  // reviewer_note es la nota del equipo al rechazar (hoy la escribe
+  // reject_verification_atomic, cuyo p_note ya sale tachado).
+  seller_verification: ["ai_analysis_raw", "university_name", "reviewer_note"],
   // fcm_token es la direccion con la que FCM entrega avisos a ese telefono; la
   // escribe usePushNotifications. El null del cierre de sesion pasa tal cual.
-  profiles: ["fcm_token"],
+  // Lo demas identifica o contacta a la persona, como en los argumentos de las
+  // RPC del perfil. Hoy la app solo escribe aqui, ademas, la foto
+  // (avatar-with-upload); con la lista entera un .update() nuevo del perfil ya
+  // sale tachado. Quedan las listas cerradas, las banderas y los pasos.
+  profiles: [
+    "fcm_token",
+    "foto", "nombre", "display_name", "username", "email", "telefono", "whatsapp_numero", "bio",
+    "nombre_negocio", "descripcion_negocio", "rfc",
+    "instagram_usuario", "tiktok_usuario", "x_usuario", "telegram_usuario", "threads_usuario",
+    "pinterest_usuario", "facebook_ruta", "linkedin_ruta", "youtube_ruta",
+    "google_maps_url", "google_resenas_url",
+  ],
   // Registro de Apple Wallet (/api/wallet/apple/v1/devices/...). push_token es la
   // direccion con la que APNs avisa a ese telefono. device_library_identifier lo
   // identifica de forma estable y es la unica llave de la ruta que lista sus
   // pases. Para diagnosticar queda pass_id.
   apple_device_registrations: ["push_token", "device_library_identifier"],
+
+  // Escrituras con .from() (insert, update y upsert de un objeto). La regla tacha
+  // la columna entera aunque sea un objeto: la integracion solo ve las claves de
+  // primer nivel. Se tacha lo que una persona escribe a otra o sobre otra y lo
+  // que el equipo escribe sobre ella; se deja lo que diagnostica: ids, estados,
+  // montos y rutas de imagenes.
+  // El texto del chat, lo mas privado de la app. Los adjuntos son rutas con ids.
+  messages: ["texto"],
+  // metadata lleva la nota del equipo al rechazar una verificacion y el folio de
+  // la denuncia ante la autoridad. Quedan action, target_type y target_id.
+  audit_log: ["metadata"],
+  // La denuncia que escribe quien reporta y lo que anota el equipo al resolverla.
+  reports: ["description", "resolution_notes"],
+  critical_reports: ["notes", "authority_notification_reference"],
+  // Lo que se escribe para otros: suele traer un telefono o una direccion.
+  reviews: ["comentario", "respuesta"],
+  request_responses: ["message_offer"],
+  // Lo que se escriben comprador y vendedor al agendar y al cancelar una venta.
+  appointments: ["notes"],
+  sale_confirmations: ["cancel_reason", "notas"],
+  // Como en las comunidades, el titulo se queda: nombra el producto y dice cual
+  // fallo. La descripcion (y su traduccion) es texto libre para otros.
+  products_services: ["descripcion", "descripcion_en"],
+  // La app solo los marca leidos; los crea la base. El mensaje nombra a la otra
+  // persona; el titulo es una plantilla y data lleva ids y fechas.
+  notifications: ["mensaje"],
+  // La llave con la que el pase se identifica ante el servicio web de Apple
+  // Wallet: con ella se pide el pase. Hoy ningun .from() la escribe.
+  wallet_passes: ["authentication_token"],
 
   // Argumentos de RPC: la clave es el nombre de la funcion. Se tacha lo que
   // identifica o contacta a la persona (nombre, @usuario, correo, enlaces, foto,
