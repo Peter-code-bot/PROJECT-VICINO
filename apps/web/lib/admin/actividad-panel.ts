@@ -15,7 +15,7 @@ export const presenciaSchema = z.discriminatedUnion("estado", [
   z.object({ estado: z.literal("disponible"), total: cantidad }),
   z.object({ estado: z.enum(["sin_medicion", "muestra_insuficiente"]) }),
 ]);
-export type PresenciaPanel = z.infer<typeof presenciaSchema> | { estado: "desactivado" | "requiere_verificacion" | "error" };
+export type PresenciaPanel = z.infer<typeof presenciaSchema> | { estado: "desactivado" | "error" };
 
 export const actividadSchema = z.object({
   dias: z.array(z.object({ dia: z.iso.date(), activos: cantidad.nullable(), visitas: cantidad.nullable() })).max(31),

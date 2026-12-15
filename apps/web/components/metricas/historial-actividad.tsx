@@ -19,7 +19,7 @@ function destino(rango: RangoActividad, periodo: number) {
 export function HistorialActividad({ datos, periodo, estado }: {
   datos: ActividadPanel | null;
   periodo: PeriodoActividad;
-  estado: "disponible" | "requiere_verificacion" | "error";
+  estado: "disponible" | "error";
 }) {
   const [metrica, setMetrica] = useState<Metrica>("activos");
   const etiquetaMetrica = useId();
@@ -84,9 +84,7 @@ export function HistorialActividad({ datos, periodo, estado }: {
         </div>
         {estado !== "disponible" || valores.length === 0 ? (
           <p role="status" className="rounded-xl bg-muted p-3 text-sm text-muted-foreground">
-            {estado === "requiere_verificacion"
-              ? "Verifica tu sesión con un segundo factor para consultar el historial."
-              : estado === "error" ? "No se pudo consultar el historial." : "Sin cifras publicables para este periodo."}
+            {estado === "error" ? "No se pudo consultar el historial." : "Sin cifras publicables para este periodo."}
           </p>
         ) : (
           <>

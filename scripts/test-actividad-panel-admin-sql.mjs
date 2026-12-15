@@ -11,7 +11,7 @@ const presencia = "SELECT public.obtener_presencia_panel() AS valor";
 const registrar = "SELECT public.registrar_presencia_panel() AS valor";
 const historial = `SELECT public.obtener_actividad_panel(${ayer} - 1, ${ayer} + 1) AS valor`;
 
-async function conRol(sql, actor, aal = "aal2", rol = "authenticated", claims = {}) {
+async function conRol(sql, actor, aal = "aal1", rol = "authenticated", claims = {}) {
   await db.exec(`BEGIN; SET LOCAL ROLE ${rol}`);
   try {
     await db.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: actor, aal, ...claims })]);
@@ -59,11 +59,17 @@ try {
   await db.query("INSERT INTO cuentas_internas VALUES ($1)", [interna]);
 
   const denegado = (e) => e.code === "42501";
+  await assert.rejects(() => conRol(presencia, admin), denegado);
+  await assert.rejects(() => conRol(historial, admin), denegado);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261214220000_acceso_metricas_panel_admin.sql", import.meta.url), "utf8"));
+
   for (const sql of [presencia, historial]) {
     await assert.rejects(() => conRol(sql, null, "aal1", "anon"), denegado);
-    await assert.rejects(() => conRol(sql, admin, "aal1"), denegado);
-    await assert.rejects(() => conRol(sql, cuenta(2)), denegado);
-    await assert.rejects(() => conRol(sql, cuenta(3)), denegado);
+    await assert.rejects(() => conRol(sql, null), denegado);
+    await assert.rejects(() => conRol(sql, admin, "aal1", "authenticated", { is_anonymous: true }), denegado);
+    await assert.rejects(() => conRol(sql, cuenta(2), "aal2"), denegado);
+    await assert.rejects(() => conRol(sql, cuenta(3), "aal2"), denegado);
+    assert.deepEqual(await conRol(sql, admin), await conRol(sql, admin, "aal2"));
   }
   await assert.rejects(() => conRol(registrar, null, "aal1", "anon"), denegado);
   await assert.rejects(() => conRol("SELECT * FROM actividad_panel_privada.presencia", admin), denegado);
@@ -105,9 +111,13 @@ try {
   await db.query("DELETE FROM user_roles WHERE user_id = $1", [admin]);
   await assert.rejects(() => conRol(presencia, admin), denegado);
   await assert.rejects(() => conRol(historial, admin), denegado);
+  await db.query("INSERT INTO user_roles VALUES ($1,'admin')", [admin]);
+  await db.exec(await readFile(new URL("../docs/rollback/20261214220000_acceso_metricas_panel_admin_rollback.sql", import.meta.url), "utf8"));
+  await assert.rejects(() => conRol(presencia, admin), denegado);
+  assert.deepEqual(await conRol(presencia, admin, "aal2"), { estado: "disponible", total: 0 });
   await db.exec(await readFile(new URL("../docs/rollback/20261214190000_actividad_panel_admin_rollback.sql", import.meta.url), "utf8"));
   assert.equal((await db.query("SELECT to_regprocedure('public.obtener_presencia_panel()') AS rpc")).rows[0].rpc, null);
-  console.log("OK: roles, second factor, private tables, duplicate presence, suppression, purge, historical ranges and rollback.");
+  console.log("OK: admin AAL1/AAL2, revocación de roles, tablas privadas, deduplicación, supresión, purga, historial y reversión.");
 } finally {
   await db.close();
 }

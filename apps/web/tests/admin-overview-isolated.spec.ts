@@ -23,16 +23,15 @@ test.beforeAll(async () => {
       import { actividadPeriodo } from './lib/admin/actividad-panel';
       import { HistorialActividad } from './components/metricas/historial-actividad';
       import { ResumenAdmin, PorAtender, InventarioVentas } from './components/metricas/resumen-admin';
-      import { VerificarAdmin } from './components/metricas/verificar-admin';
       import { AdminSidebar } from './components/layout/admin-sidebar';
       const root = createRoot(document.getElementById('root'));
-      let acceso = true;
+      let hayDatos = true;
       window.fixtureNavigate = href => {
         history.pushState(null, '', href);
-        window.montarAdmin(acceso);
+        window.montarAdmin(hayDatos);
       };
-      window.montarAdmin = (permitido = true) => {
-        acceso = permitido;
+      window.montarAdmin = (disponible = true) => {
+        hayDatos = disponible;
         const query = new URLSearchParams(location.search);
         const periodo = actividadPeriodo(query.get('vista'), query.get('desfase'), new Date('2026-12-14T03:00:00Z'));
         const inicio = Date.parse(periodo.inicio + 'T00:00:00Z');
@@ -43,10 +42,9 @@ test.beforeAll(async () => {
         root.render(<div className="px-4 pb-24">
           <AdminSidebar />
           <main className="space-y-5">
-            <ResumenAdmin presencia={permitido ? {estado:'disponible',total:12} : {estado:'requiere_verificacion'}} cuentas={72} vendedores={36} ayer={permitido ? 24 : null} ventasMes={4} />
-            {!permitido && <VerificarAdmin />}
+            <ResumenAdmin presencia={disponible ? {estado:'disponible',total:12} : {estado:'error'}} cuentas={72} vendedores={36} ayer={disponible ? 24 : null} ventasMes={4} />
             <PorAtender verificaciones={3} disputas={1} reportes={4} />
-            <HistorialActividad datos={permitido ? {dias,ayer:24} : null} periodo={periodo} estado={permitido ? 'disponible' : 'requiere_verificacion'} />
+            <HistorialActividad datos={disponible ? {dias,ayer:24} : null} periodo={periodo} estado={disponible ? 'disponible' : 'error'} />
             <InventarioVentas publicaciones={84} ventas={14} volumen={9700} />
           </main>
         </div>);
@@ -59,23 +57,14 @@ test.beforeAll(async () => {
       onResolve: (options: object, callback: (args: { path: string }) => object) => void;
       onLoad: (options: object, callback: (args: { path: string }) => object) => void;
     }) {
-      build.onResolve({ filter: /^next\/(link|navigation|image)$|^@\/lib\/supabase\/client$/ }, ({ path }) => ({ path, namespace: "fixture" }));
+      build.onResolve({ filter: /^next\/(link|navigation)$|^@\/lib\/supabase\/client$/ }, ({ path }) => ({ path, namespace: "fixture" }));
       build.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
         loader: "jsx", resolveDir: web,
         contents: path === "next/link"
           ? `import React from 'react'; export default function Link({href,scroll,prefetch,children,...props}){return <a {...props} href={href} onClick={e=>{e.preventDefault();window.fixtureNavigate(href)}}>{children}</a>}`
           : path === "next/navigation"
-            ? "export const useRouter=()=>({push:window.fixtureNavigate,refresh:()=>window.montarAdmin()}); export const usePathname=()=>location.pathname;"
-            : path === "next/image"
-              ? "import React from 'react'; export default function Image({unoptimized,...props}){return <img {...props}/>;}"
-              : `export const createClient=()=>({
-                  rpc:()=>({abortSignal:async()=>({data:{estado:'disponible',total:12},error:null})}),
-                  auth:{mfa:{
-                    listFactors:async()=>({data:{totp:window.nuevoFactor?[]:[{id:'factor-fixture',status:'verified'}]},error:null}),
-                    enroll:async()=>({data:{id:'factor-fixture',totp:{qr_code:'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E',secret:'clave-sintetica'}},error:null}),
-                    challengeAndVerify:async({code})=>({error:code==='123456'?null:new Error('invalid fixture code')}),
-                  }},
-                });`,
+            ? "export const useRouter=()=>({push:window.fixtureNavigate}); export const usePathname=()=>location.pathname;"
+            : "export const createClient=()=>({rpc:()=>({abortSignal:async()=>({data:{estado:'disponible',total:12},error:null})})});",
       }));
     } }],
   });
@@ -114,7 +103,7 @@ test("balanced cards, information and admin links at narrow and wide viewports",
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("monthly history, earlier month, visits and access state", async ({ page }) => {
+test("monthly history, earlier month, visits and unavailable activity", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Semanal" })).toHaveAttribute("aria-current", "true");
   await page.getByRole("link", { name: "Mensual" }).click();
   await expect(page).toHaveURL(/vista=mensual/);
@@ -125,31 +114,7 @@ test("monthly history, earlier month, visits and access state", async ({ page })
   await expect(page.getByText("Día con más visitas registradas")).toBeVisible();
   await page.getByText("Ver cifras por día", { exact: true }).click();
   await expect(page.locator("details dd")).toHaveCount(30);
-  await page.evaluate(() => (window as unknown as { montarAdmin: (permitido: boolean) => void }).montarAdmin(false));
-  await expect(page.getByText("Requiere segundo factor", { exact: true })).toBeVisible();
+  await page.evaluate(() => (window as unknown as { montarAdmin: (disponible: boolean) => void }).montarAdmin(false));
+  await expect(page.getByText("No se pudo consultar el historial.", { exact: true })).toBeVisible();
   await expect(page.getByRole("figure")).toHaveCount(0);
-});
-
-test("admin verification preserves the locked state until the challenge succeeds", async ({ page }) => {
-  await page.evaluate(() => {
-    const fixture = window as unknown as { montarAdmin: (permitido: boolean) => void; nuevoFactor: boolean };
-    fixture.nuevoFactor = true;
-    fixture.montarAdmin(false);
-  });
-  await page.getByRole("button", { name: "Verificar sesión" }).click();
-  await expect(page.getByRole("img", { name: /vincular tu autenticador/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "Configurar autenticador" }).click();
-  await expect(page.getByRole("img", { name: /vincular tu autenticador/ })).toBeVisible();
-  await page.getByText("Configurar en este teléfono", { exact: true }).click();
-  await expect(page.locator("code")).toHaveText("clave-sintetica");
-  const codigo = page.getByRole("textbox", { name: "Código de seis dígitos" });
-  await codigo.fill("654321");
-  await page.getByRole("button", { name: "Confirmar código" }).click();
-  await expect(page.getByRole("alert")).toContainText("No se pudo verificar");
-  await expect(page.getByRole("figure")).toHaveCount(0);
-  await codigo.fill("123456");
-  await page.getByRole("button", { name: "Confirmar código" }).click();
-  await expect(page.getByRole("figure")).toBeVisible();
-  await expect(page.getByRole("img", { name: /vincular tu autenticador/ })).toHaveCount(0);
-  await expect(page.locator("code")).toHaveCount(0);
 });

@@ -12,19 +12,12 @@ import { metricsPeriod } from "@/lib/metricas/read-report";
 import { BehaviorPanel } from "@/components/metricas/behavior-panel";
 import { HistorialActividad } from "@/components/metricas/historial-actividad";
 import { InventarioVentas, PorAtender, ResumenAdmin } from "@/components/metricas/resumen-admin";
-import { VerificarAdmin } from "@/components/metricas/verificar-admin";
 
 export const metadata = { title: "Panel de admin" };
 
 type AdminClient = Awaited<ReturnType<typeof requireAdminPage>>["supabase"];
 
 async function cargarActividad(supabase: AdminClient, periodo: ReturnType<typeof actividadPeriodo>) {
-  const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (error) return { estado: "error", presencia: { estado: "error" }, actividad: null } as const;
-  if (data.currentLevel !== "aal2") {
-    return { estado: "requiere_verificacion", presencia: { estado: "requiere_verificacion" }, actividad: null } as const;
-  }
-
   const [historial, enVivo] = await Promise.all([
     supabase.rpc("obtener_actividad_panel", { p_inicio: periodo.inicio, p_fin: periodo.fin }),
     process.env.VICINO_ADMIN_PRESENCE_ENABLED === "false" ? null : supabase.rpc("obtener_presencia_panel"),
@@ -98,10 +91,9 @@ export default async function AdminDashboardPage({ searchParams }: {
         ventasMes={mes.count}
       />
       {comunidad.aviso && <p role="status" className="text-sm text-muted-foreground">{comunidad.nota}</p>}
-      {actividad.estado === "requiere_verificacion" && <VerificarAdmin />}
       <PorAtender verificaciones={verificaciones.count} disputas={disputas.count} reportes={reportes.count} />
       <HistorialActividad datos={actividad.actividad} periodo={periodo} estado={actividad.estado} />
-      {behavior.estado !== "desactivado" && (
+      {(behavior.estado === "disponible" || behavior.estado === "error") && (
         <details className="rounded-2xl border border-border/55 bg-card px-3">
           <summary className="min-h-11 cursor-pointer py-3 text-lg font-heading font-semibold">Análisis</summary>
           <div className="pb-4"><BehaviorPanel result={behavior} scope="admin" days={diasComportamiento} /></div>

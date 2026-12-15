@@ -1,5 +1,9 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 14-dic-2026 — Acceso a las métricas del panel con sesión de admin
+
+- Activos ahora e Historial de actividad usan la sesión y el rol vigente de admin. La migración `20261214220000` ajusta el control de acceso de los dos agregados del resumen. El informe piloto conserva su control de acceso propio.
+
 ## 14-dic-2026 — Panel de administración móvil y actividad
 
 - `/admin` abre en Resumen con las cifras de presencia y cuentas registradas al mismo nivel. Incluye la cola administrativa, historial semanal y mensual por día, análisis de producto e inventario. La navegación móvil reutiliza Glisse.

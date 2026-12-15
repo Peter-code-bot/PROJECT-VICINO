@@ -8,17 +8,13 @@ import { InfoMetrica } from "./info-metrica";
 const formato = new Intl.NumberFormat("es-MX");
 const actualizarCadaMs = 25_000;
 
-function puedeConsultar(estado: EstadoPresencia["estado"]) {
-  return estado !== "desactivado" && estado !== "requiere_verificacion";
-}
-
 export function PresenciaPanel({ inicial }: { inicial: EstadoPresencia }) {
   const [dato, setDato] = useState<EstadoPresencia | null>(null);
-  const estado = inicial.estado;
-  const valor = puedeConsultar(estado) ? dato ?? inicial : inicial;
+  const activa = inicial.estado !== "desactivado";
+  const valor = activa ? dato ?? inicial : inicial;
 
   useEffect(() => {
-    if (!puedeConsultar(estado)) return;
+    if (!activa) return;
     const cliente = createClient();
     let timer: ReturnType<typeof setTimeout>;
     let consulta: AbortController | undefined;
@@ -58,14 +54,13 @@ export function PresenciaPanel({ inicial }: { inicial: EstadoPresencia }) {
       window.removeEventListener("online", actualizar);
       window.removeEventListener("offline", sinConexion);
     };
-  }, [estado]);
+  }, [activa]);
 
   const contexto = {
     disponible: "Último minuto",
     sin_medicion: "Sin medición",
     muestra_insuficiente: "Muestra insuficiente",
     desactivado: "Sin medición",
-    requiere_verificacion: "Requiere segundo factor",
     error: "No disponible",
   }[valor.estado];
 
