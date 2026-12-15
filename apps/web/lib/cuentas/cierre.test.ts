@@ -21,9 +21,22 @@ interface Escenario {
   aplicarFalla?: "vencida" | "red";
 }
 
+/**
+ * Los argumentos de los reportes como texto. JSON.stringify deja fuera el
+ * mensaje, la pila y la causa de un Error, y es justo donde un id podria viajar
+ * a Sentry (exception.value); aqui entran.
+ */
+function comoTexto(valor: unknown): string {
+  return JSON.stringify(valor, (_clave, v: unknown) =>
+    v instanceof Error ? { ...v, name: v.name, message: v.message, stack: v.stack, cause: v.cause } : v,
+  );
+}
+
 function puerto(e: Escenario) {
   const llamadas: string[] = [];
   const reportes: string[] = [];
+  /** Lo que acompana a cada reporte, despues del paso: error, nivel y lo demas. */
+  const argumentos: unknown[][] = [];
   const p: PuertoCierre = {
     async sesionActual() {
       llamadas.push("sesionActual");
@@ -57,9 +70,12 @@ function puerto(e: Escenario) {
     boveda: { quitar: quitarCuenta, vaciar: vaciarBoveda, cuentaMasReciente, cuentasDormidas },
     marcar: (userId) => llamadas.push(`marcar:${userId}`),
     desmarcar: () => llamadas.push("desmarcar"),
-    reportar: (paso) => reportes.push(paso),
+    reportar: (paso, ...resto: unknown[]) => {
+      reportes.push(paso);
+      argumentos.push(resto);
+    },
   };
-  return { p, llamadas, reportes };
+  return { p, llamadas, reportes, argumentos };
 }
 
 beforeEach(() => {
@@ -141,7 +157,7 @@ test("salir de todas revoca cada dormida ANTES de tocar la activa y deja la bove
 });
 
 test("salir de todas se detiene si una dormida no se pudo revocar: la activa sigue viva, con su push, y la fallida sigue en la boveda", async () => {
-  const { p, llamadas, reportes } = puerto({ revocarFalla: new Set([C]) });
+  const { p, llamadas, reportes, argumentos } = puerto({ revocarFalla: new Set([C]) });
   const r = await cerrarSesionConCuentas(p, { todas: true });
   assert.equal(r.ok, false);
   if (!r.ok) assert.match(r.mensaje, /Vieja/);
@@ -149,4 +165,6 @@ test("salir de todas se detiene si una dormida no se pudo revocar: la activa sig
   assert.equal(llamadas.includes(`soltarPush:${A}`), false);
   assert.deepEqual(leerCuentas().map((c) => c.userId), [A, C]);
   assert.deepEqual(reportes, ["revocar_dormida"]);
+  // El paso ya dice que fallo; el id de la cuenta dormida no viaja a Sentry.
+  assert.ok(!comoTexto(argumentos).includes(C), "el reporte lleva el userId de la cuenta dormida");
 });

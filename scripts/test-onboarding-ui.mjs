@@ -115,7 +115,7 @@ const bundle = await build({
  alias:{'@':web,'@vicino/shared':resolve(root,'packages/shared/src/index.ts')},
  plugins:[{name:'local-boundaries',setup(b){
   b.onLoad({filter:/[\\/]app[\\/]\((?:onboarding|marketplace)\)[\\/](?:completar-perfil|empezar-a-vender|perfil)[\\/]actions\.ts$/},()=>({loader:'tsx',resolveDir:web,contents:serverActions}));
-  b.onResolve({filter:/^(next\/link|next\/navigation|next\/image|next\/dynamic|@sentry\/nextjs|@\/lib\/supabase\/client|@\/hooks\/useGeolocation|@\/components\/map\/onboarding-location-map|@\/components\/profile\/avatar-inline-upload|@capacitor\/(?:core|app|push-notifications))$/},a=>({path:a.path,namespace:'fixture'}));
+  b.onResolve({filter:/^(next\/link|next\/navigation|next\/image|next\/dynamic|@sentry\/nextjs|@\/lib\/observability\/reportar|@\/lib\/supabase\/client|@\/hooks\/useGeolocation|@\/components\/map\/onboarding-location-map|@\/components\/profile\/avatar-inline-upload|@capacitor\/(?:core|app|push-notifications))$/},a=>({path:a.path,namespace:'fixture'}));
   b.onLoad({filter:/.*/,namespace:'fixture'},a=>({loader:'tsx',resolveDir:web,contents:
    a.path==='next/navigation'?navigation:
    a.path==='next/link'?`export default function Link({href,onClick,children,...props}){return <a href={href} {...props} onClick={event=>{onClick?.(event);if(!event.defaultPrevented&&!props.target){event.preventDefault();history.pushState({},'',href);window.__render();}}}>{children}</a>;}`:
@@ -126,6 +126,7 @@ const bundle = await build({
    a.path==='@/components/map/onboarding-location-map'?map:
    a.path==='@/components/profile/avatar-inline-upload'?avatar:
    a.path==='@sentry/nextjs'?`export {captureException,captureMessage} from '@sentry/react';`:
+   a.path==='@/lib/observability/reportar'?`export {captureException as reportarError,captureMessage as reportarMensaje} from '@sentry/react';`:
    a.path==='@capacitor/core'?bridgeCore:
    a.path==='@capacitor/push-notifications'?bridgePush:
    `export const App={addListener:async()=>({remove:async()=>{}})};`}));

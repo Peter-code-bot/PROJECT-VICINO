@@ -156,6 +156,17 @@ export function iniciarSentryNativo(retry = false) {
   return bootstrap.init(retry);
 }
 
+/**
+ * El SDK con el que se reporta a mano en la app (lib/observability/reportar.ts):
+ * @sentry/react 10.43, el que inicia @sentry/capacitor, con su cliente ya
+ * arrancado. Espera al arranque que instrumentation-client.ts puso en marcha
+ * (init no lo repite). undefined fuera de la app, o si el SDK no llego a arrancar.
+ */
+export async function sdkDeLaApp(): Promise<Modules[1] | undefined> {
+  await iniciarSentryNativo();
+  return bootstrap.sdk();
+}
+
 export function categoriaRuta(path: string) {
   if (path === "/") return "home";
   if (path === "/buscar") return "search";
