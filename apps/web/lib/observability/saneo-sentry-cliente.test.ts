@@ -4,6 +4,7 @@ import test from "node:test";
 import { inflateSync } from "node:zlib";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@supabase/supabase-js";
+import { quedaHuella } from "../pruebas/huella";
 import { antesDeEnviarError } from "./ruido-conocido";
 import { REDACTADO } from "./saneo-supabase";
 import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./saneo-ubicacion";
@@ -19,6 +20,21 @@ const SUPABASE_SINTETICO = "https://sintetico.supabase.invalid";
 type Item = [{ type: string }, Record<string, unknown>];
 type Sobre = [unknown, Item[]];
 type Gancho = (evento: Sentry.ErrorEvent, pista: Sentry.EventHint) => unknown;
+
+/** Si en el texto sigue alguna de las huellas. */
+function quedaAlguna(texto: string, huellas: readonly string[]): boolean {
+  return huellas.some((huella) => quedaHuella(texto, huella));
+}
+
+test("quedaAlguna no confunde la hora del sobre con la zona del replay_event", () => {
+  // Las horas que pone el SDK: llevan "19.04" y no son fugas.
+  const conHora = JSON.stringify([{ sent_at: "2026-12-06T10:30:19.045Z" }, [[{ type: "replay_event" }, { timestamp: 1796500019.045 }]]]);
+  assert.equal(quedaAlguna(conHora, ["19.04", "98.20"]), false);
+  // La zona en las urls del replay_event, si quedara: eso si es fuga.
+  const conZona = JSON.stringify([{}, [[{ type: "replay_event" }, { urls: [`https://vicinomarket.com/mapa?lat=${LAT}&lng=${LNG}`] }]]]);
+  assert.equal(quedaAlguna(conZona, ["19.04"]), true);
+  assert.equal(quedaAlguna(conZona, ["98.20"]), true);
+});
 
 /**
  * El CABLEADO de instrumentation-client.ts. En Node, "@sentry/nextjs" resuelve
@@ -75,8 +91,8 @@ test("instrumentation-client.ts sanea ubicacion y cuerpos sin perder su filtro d
     return Buffer.from(valor.subarray(0, salto + 1)).toString("utf8") + inflateSync(valor.subarray(salto + 1)).toString("utf8");
   });
   assert.ok(enviado.includes('"href\\":\\"https://vicinomarket.com/admin/users\\"'), "no se ve la grabacion limpia");
-  assert.ok(!enviado.includes("19.04") && !enviado.includes("98.20"), "el replay_event salio con coordenadas");
-  assert.ok(!enviado.includes("correo"), "la grabacion salio con la busqueda del panel");
+  assert.ok(!quedaAlguna(enviado, ["19.04", "98.20"]), "el replay_event salio con coordenadas");
+  assert.ok(!quedaAlguna(enviado, ["correo"]), "la grabacion salio con la busqueda del panel");
 
   const beforeSend = opciones.beforeSend as Gancho | undefined;
   assert.ok(beforeSend, "falta beforeSend");
@@ -130,7 +146,7 @@ test("instrumentation-client.ts sanea ubicacion y cuerpos sin perder su filtro d
     });
     // Fuera stacktrace: ContextLines adjunta lineas de codigo fuente, no datos del evento.
     const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
-    assert.ok(!todo.includes(UNIVERSIDAD));
+    assert.ok(!quedaAlguna(todo, [UNIVERSIDAD]), "quedo university_name en lo que se mandaria a Sentry");
   } finally {
     await Sentry.close(2_000);
   }
