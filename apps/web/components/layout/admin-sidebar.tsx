@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { href: "/admin", label: "Panel", icon: LayoutDashboard, exact: true },
   { href: "/admin/users", label: "Usuarios", icon: Users },
   { href: "/admin/verifications", label: "Verificaciones", corto: "Verificar", icon: ShieldCheck },
+  { href: "/admin/comunidades", label: "Comunidades", corto: "Comunidad", icon: Users },
   { href: "/admin/disputes", label: "Disputas", icon: AlertTriangle },
   { href: "/admin/moderation", label: "Moderación", corto: "Moderar", icon: Flag },
 ] as const;

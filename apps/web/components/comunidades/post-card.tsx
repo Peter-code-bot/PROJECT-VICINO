@@ -12,6 +12,8 @@ import {
   Send,
   Trash2,
   Lock,
+  Pin,
+  PinOff,
   X,
 } from "lucide-react";
 import { formatRelativeTime, TRUST_LEVELS, type TrustLevel } from "@vicino/shared";
@@ -22,6 +24,7 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { SellerBadge } from "@/components/shared/seller-badge";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { alternarLike, eliminarPublicacion } from "@/app/(marketplace)/comunidades/actions";
+import { fijarPublicacion } from "@/app/(marketplace)/comunidades/acciones-muro";
 import { createClient } from "@/lib/supabase/client";
 import {
   FIRMA_TTL_SEGUNDOS,
@@ -29,7 +32,9 @@ import {
   leerImagenes,
 } from "@/lib/comunidades/media";
 import type { PostComunidad } from "@/lib/comunidades/tipos";
+import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { ConfirmarDialog } from "./confirmar-dialog";
+import { EventoTarjeta } from "./eventos/evento-tarjeta";
 
 function esTrustLevel(v: string | null | undefined): v is TrustLevel {
   return typeof v === "string" && v in TRUST_LEVELS;
@@ -238,6 +243,23 @@ interface PostCardProps {
   onBorrada?: (postId: string) => void;
   /** Reacciones y comentarios actualizados (para que el padre refleje conteos). */
   onCambio?: (post: PostComunidad) => void;
+  /**
+   * El evento de esta publicacion (eventos_de_publicaciones), solo en el muro
+   * de una comunidad: la tarjeta compacta toma el lugar del texto, que es el
+   * titulo del evento. Lleva los NULL reales y la foto firmada (EventoConFoto);
+   * una fila de EventoDePublicacion cabe tal cual.
+   */
+  evento?: EventoConFoto;
+  /** Pinta la etiqueta "Fijada" (en el bloque de fijadas y en su lugar del muro). */
+  fijada?: boolean;
+  /**
+   * El mando: el menu suma "Fijar" o "Quitar de fijadas". Solo lo pasan el
+   * muro y las fijadas, que pintan publicaciones raiz; los comentarios no
+   * pasan por PostCard.
+   */
+  puedoFijar?: boolean;
+  /** La base confirmo fijar o quitar: el padre mueve el bloque de fijadas y la etiqueta. */
+  onFijada?: (post: PostComunidad, fijada: boolean) => void;
 }
 
 export function PostCard({
@@ -250,6 +272,10 @@ export function PostCard({
   esCabeceraDeHilo = false,
   onBorrada,
   onCambio,
+  evento,
+  fijada = false,
+  puedoFijar = false,
+  onFijada,
 }: PostCardProps) {
   const [local, setLocal] = useState<PostComunidad>(post);
   const [menuAbierto, setMenuAbierto] = useState(false);
@@ -316,6 +342,21 @@ export function PostCard({
     },
   });
 
+  // Sin cambio optimista: la base decide el tope de 3 y el bloque de arriba
+  // solo cambia con su respuesta. El error (el tope, por ejemplo) ya viene
+  // traducido por la accion con traducirErrorComunidad.
+  const fijar = useOptimisticMutation((quiereFijar: boolean) => fijarPublicacion(local.id, quiereFijar), {
+    onSuccess: (r) => {
+      if (!("data" in r)) return;
+      toast.success(r.data.fijada ? "Publicación fijada" : "Publicación quitada de fijadas");
+      onFijada?.(local, r.data.fijada);
+    },
+    onError: (err, quiereFijar) =>
+      toast.error(
+        err instanceof Error ? err.message : quiereFijar ? "No se pudo fijar la publicación" : "No se pudo quitar de fijadas",
+      ),
+  });
+
   const esPropia = currentUserId !== null && currentUserId === local.author_id;
   const puedoBorrar = esPropia || puedoModerar;
   const hrefHilo = `/comunidades/${local.community_id}/publicacion/${local.id}`;
@@ -329,7 +370,13 @@ export function PostCard({
   // Con imagenes el texto puede venir vacio (asi lo acepta la RPC): pintar un
   // parrafo vacio dejaria un hueco con su interlineado encima de las fotos.
   const hayTexto = local.cuerpo.trim().length > 0;
-  const cuerpo = !hayTexto ? null : esCabeceraDeHilo ? (
+  // La publicacion de un evento es su titulo: con el evento a la mano, la
+  // tarjeta toma ese lugar. Va suelta y NO dentro del enlace al hilo: la
+  // tarjeta ya es un enlace entero, y un enlace dentro de otro rompe la
+  // navegacion. Al hilo se sigue llegando por "Comentar".
+  const cuerpo = evento ? (
+    <EventoTarjeta evento={evento} communityId={evento.community_id} compacta />
+  ) : !hayTexto ? null : esCabeceraDeHilo ? (
     <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-[color:var(--fg)]">{local.cuerpo}</p>
   ) : (
     <Link href={hrefHilo} className="block">
@@ -341,6 +388,12 @@ export function PostCard({
 
   return (
     <article className="rounded-2xl bg-[color:var(--sidebar-bg)] p-4">
+      {fijada && (
+        <p className="mb-2 flex items-center gap-1 text-[11px] font-bold text-[color:var(--brand-hi)]">
+          <Pin className="h-3 w-3" aria-hidden="true" />
+          Fijada
+        </p>
+      )}
       <div className="flex items-start gap-3">
         <Link href={`/vendedor/${local.author_id}`} aria-label={local.author_nombre}>
           <UserAvatar src={local.author_foto} name={local.author_nombre} size="md" />
@@ -395,6 +448,25 @@ export function PostCard({
                   Reportar publicación
                 </button>
               )}
+              {puedoFijar && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={fijar.isPending}
+                  onClick={() => {
+                    setMenuAbierto(false);
+                    void fijar.mutate(!fijada);
+                  }}
+                  className={cn(
+                    "flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-foreground hover:bg-muted disabled:opacity-60",
+                    !esPropia && "border-t border-border/60",
+                  )}
+                >
+                  {fijada ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />}
+                  {fijada ? "Quitar de fijadas" : "Fijar"}
+                </button>
+              )}
+              {/* Borrar va al final: lo destructivo siempre es lo ultimo del menu. */}
               {puedoBorrar && (
                 <button
                   type="button"
@@ -405,7 +477,7 @@ export function PostCard({
                   }}
                   className={cn(
                     "flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-500/10 dark:text-red-400",
-                    !esPropia && "border-t border-border/60",
+                    (!esPropia || puedoFijar) && "border-t border-border/60",
                   )}
                 >
                   <Trash2 size={14} aria-hidden="true" />

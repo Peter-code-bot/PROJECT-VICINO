@@ -420,6 +420,9 @@ export type Database = {
           miembros_count: number
           nombre: string
           nombre_norm: string
+          organizador_id: string | null
+          organizador_verificado_at: string | null
+          organizador_verificado_por: string | null
           owner_id: string | null
           publicaciones_count: number
           ultima_publicacion_at: string | null
@@ -441,6 +444,9 @@ export type Database = {
           miembros_count?: number
           nombre: string
           nombre_norm?: string
+          organizador_id?: string | null
+          organizador_verificado_at?: string | null
+          organizador_verificado_por?: string | null
           owner_id?: string | null
           publicaciones_count?: number
           ultima_publicacion_at?: string | null
@@ -462,6 +468,9 @@ export type Database = {
           miembros_count?: number
           nombre?: string
           nombre_norm?: string
+          organizador_id?: string | null
+          organizador_verificado_at?: string | null
+          organizador_verificado_por?: string | null
           owner_id?: string | null
           publicaciones_count?: number
           ultima_publicacion_at?: string | null
@@ -478,6 +487,20 @@ export type Database = {
           {
             foreignKeyName: "communities_fundador_id_fkey"
             columns: ["fundador_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "communities_organizador_id_fkey"
+            columns: ["organizador_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "communities_organizador_verificado_por_fkey"
+            columns: ["organizador_verificado_por"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -3133,8 +3156,257 @@ export type Database = {
       }
     }
     Functions: {
+      alternar_asistencia_evento: {
+        Args: {
+          p_asistir: boolean
+          p_event_id: string
+        }
+        Returns: Json
+      }
+      asistentes_de_evento: {
+        Args: {
+          p_desde?: string
+          p_event_id: string
+          p_limite?: number
+        }
+        Returns: {
+          created_at: string
+          foto: string
+          nombre: string
+          user_id: string
+        }[]
+      }
+      buscar_comunidades_admin: {
+        Args: {
+          p_limite?: number
+          p_texto?: string
+        }
+        Returns: {
+          archivada: boolean
+          dueno_id: string
+          dueno_nombre: string
+          es_privada: boolean
+          id: string
+          miembros_count: number
+          nombre: string
+          oculta: boolean
+          verificada: boolean
+          verificada_at: string
+        }[]
+      }
+      cancelar_evento_comunidad: {
+        Args: {
+          p_event_id: string
+        }
+        Returns: Json
+      }
+      canjear_invitacion_comunidad: {
+        Args: {
+          p_token: string
+        }
+        Returns: Json
+      }
+      crear_evento_comunidad: {
+        Args: {
+          p_community_id: string
+          p_cupo?: number
+          p_descripcion?: string
+          p_foto_path?: string
+          p_inicia_at: string
+          p_lugar_direccion?: string
+          p_lugar_lat?: number
+          p_lugar_lng?: number
+          p_lugar_nombre: string
+          p_termina_at?: string
+          p_titulo: string
+        }
+        Returns: Json
+      }
+      crear_invitacion_comunidad: {
+        Args: {
+          p_community_id: string
+          p_dias?: number
+          p_entra_directo?: boolean
+          p_max_usos?: number
+        }
+        Returns: Json
+      }
+      detalle_evento: {
+        Args: {
+          p_event_id: string
+        }
+        Returns: {
+          asistentes_count: number
+          cancelado_at: string
+          community_id: string
+          community_nombre: string
+          cupo: number
+          descripcion: string
+          es_privada: boolean
+          foto_path: string
+          id: string
+          inicia_at: string
+          lugar_direccion: string
+          lugar_lat: number
+          lugar_lng: number
+          lugar_nombre: string
+          post_id: string
+          soy_mando: boolean
+          soy_miembro: boolean
+          termina_at: string
+          titulo: string
+          yo_asisto: boolean
+        }[]
+      }
+      editar_evento_comunidad: {
+        Args: {
+          p_cupo?: number
+          p_descripcion?: string
+          p_event_id: string
+          p_foto_path?: string
+          p_inicia_at: string
+          p_lugar_direccion?: string
+          p_lugar_lat?: number
+          p_lugar_lng?: number
+          p_lugar_nombre: string
+          p_termina_at?: string
+          p_titulo: string
+        }
+        Returns: Json
+      }
+      eventos_de_comunidad: {
+        Args: {
+          p_community_id: string
+          p_limite?: number
+          p_pasados?: boolean
+        }
+        Returns: {
+          asistentes_count: number
+          cancelado_at: string
+          community_id: string
+          cupo: number
+          descripcion: string
+          foto_path: string
+          id: string
+          inicia_at: string
+          lugar_direccion: string
+          lugar_lat: number
+          lugar_lng: number
+          lugar_nombre: string
+          post_id: string
+          termina_at: string
+          titulo: string
+          yo_asisto: boolean
+        }[]
+      }
+      eventos_de_publicaciones: {
+        Args: {
+          p_post_ids: string[]
+        }
+        Returns: {
+          asistentes_count: number
+          cancelado_at: string
+          community_id: string
+          cupo: number
+          descripcion: string
+          foto_path: string
+          id: string
+          inicia_at: string
+          lugar_direccion: string
+          lugar_lat: number
+          lugar_lng: number
+          lugar_nombre: string
+          post_id: string
+          termina_at: string
+          titulo: string
+          yo_asisto: boolean
+        }[]
+      }
+      expulsar_miembro_comunidad: {
+        Args: {
+          p_community_id: string
+          p_user_id: string
+          p_vetar?: boolean
+        }
+        Returns: Json
+      }
+      fijar_publicacion_comunidad: {
+        Args: {
+          p_fijar: boolean
+          p_post_id: string
+        }
+        Returns: Json
+      }
+      identidad_organizador: {
+        Args: {
+          p_community_id: string
+        }
+        Returns: {
+          foto: string
+          nombre: string
+          organizador_id: string
+          verificado_at: string
+        }[]
+      }
+      invitaciones_de_comunidad: {
+        Args: {
+          p_community_id: string
+        }
+        Returns: {
+          created_at: string
+          entra_directo: boolean
+          expira_at: string
+          invite_id: string
+          max_usos: number
+          revocada_at: string
+          token: string
+          usos: number
+        }[]
+      }
+      numeros_de_mi_comunidad: {
+        Args: {
+          p_community_id: string
+        }
+        Returns: {
+          altas_30d: number
+          altas_7d: number
+          altas_por_enlace: number
+          eventos_proximos: number
+          miembros_activos: number
+          ultimos_eventos: Json
+        }[]
+      }
       preparar_origen_alta: {
         Args: { p_codigo: string }
+        Returns: Json
+      }
+      publicaciones_fijadas_de_comunidad: {
+        Args: {
+          p_community_id: string
+        }
+        Returns: {
+          author_foto: string
+          author_id: string
+          author_nombre: string
+          author_trust_level: string
+          comentarios_count: number
+          community_es_privada: boolean
+          community_id: string
+          community_nombre: string
+          created_at: string
+          cuerpo: string
+          fijada_at: string
+          id: string
+          imagenes: string[]
+          le_di_like: boolean
+          likes_count: number
+        }[]
+      }
+      quitar_veto_comunidad: {
+        Args: {
+          p_community_id: string
+          p_user_id: string
+        }
         Returns: Json
       }
       registrar_origen_alta: {
@@ -4591,6 +4863,12 @@ export type Database = {
         }
         Returns: Json
       }
+      revocar_invitacion_comunidad: {
+        Args: {
+          p_invite_id: string
+        }
+        Returns: Json
+      }
       ruta_de_chat_referenciada: { Args: { p_ruta: string }; Returns: boolean }
       search_map_publications_v1: { Args: { p_query: Json }; Returns: Json }
       search_map_publications_v2: { Args: { p_request: Json }; Returns: Json }
@@ -5335,6 +5613,42 @@ export type Database = {
       username_validation_status: {
         Args: { p_username: string }
         Returns: string
+      }
+      verificar_comunidad_organizador: {
+        Args: {
+          p_community_id: string
+          p_verificar: boolean
+        }
+        Returns: Json
+      }
+      vetados_de_comunidad: {
+        Args: {
+          p_community_id: string
+        }
+        Returns: {
+          foto: string
+          nombre: string
+          user_id: string
+          vetado_at: string
+        }[]
+      }
+      vista_invitacion_comunidad: {
+        Args: {
+          p_token: string
+        }
+        Returns: {
+          categoria_id: string
+          es_privada: boolean
+          estado: string
+          evento_inicia_at: string
+          evento_lugar: string
+          evento_titulo: string
+          foto_path: string
+          miembros_count: number
+          nombre: string
+          organizador_id: string
+          organizador_nombre: string
+        }[]
       }
       wallet_job_terminar: {
         Args: {

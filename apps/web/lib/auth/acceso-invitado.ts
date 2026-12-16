@@ -1,7 +1,7 @@
 import { destinoAutenticadoSeguro } from "./destino-seguro";
 import { esRutaLegal } from "../navigation/rutas-legales";
 
-const PUBLICAS = ["/login", "/register", "/forgot-password", "/reset-password", "/centro-de-ayuda", "/cuenta-eliminada"];
+const PUBLICAS = ["/login", "/register", "/forgot-password", "/reset-password", "/centro-de-ayuda", "/cuenta-eliminada", "/comunidades/unirse"];
 const TECNICAS = ["/auth", "/callback", "/.well-known", "/api", "/_next"];
 
 /** Shared by navigation and proxy. Auth callbacks and public Home reads stay reachable. */

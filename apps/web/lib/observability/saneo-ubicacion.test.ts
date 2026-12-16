@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { REDACTADO } from "./saneo-coordenadas";
-import { sanearBreadcrumb, sanearEvento, sanearParametros, sanearUrl } from "./saneo-ubicacion";
+import { sanearBreadcrumb, sanearEvento, sanearParametros, sanearSpanEnviado, sanearUrl } from "./saneo-ubicacion";
 
 // Centro de Puebla, la zona por defecto de la app (change-location-sheet.tsx):
 // una coordenada de ciudad, no la de una persona.
@@ -260,6 +260,75 @@ test("sanearEvento acepta query_string como objeto o como lista de pares", () =>
   assert.deepEqual(comoPares.request, { query_string: [["page", "2"]] });
 });
 
+/**
+ * El login guarda a donde volver codificado (?next=%2Fcomunidades%2Funirse%2F<token>):
+ * el valor no parece URL. Cuando la query no llega como texto (query_string como
+ * objeto o como pares, http.query como objeto) se sanea parametro por parametro.
+ */
+test("sanearEvento y sanearBreadcrumb ocultan el token codificado en una query como objeto o como pares", () => {
+  // Sintetico y de baja entropia, para que el escaneo de secretos no lo confunda con una llave.
+  const token = "ab".repeat(32);
+  const codificado = `%2Fcomunidades%2Funirse%2F${token}`;
+  const oculto = "%2Fcomunidades%2Funirse%2F[token]";
+
+  const comoObjeto = sanearEvento(congelar({ request: { query_string: { next: codificado, page: "2" } } }));
+  assert.deepEqual(comoObjeto.request, { query_string: { next: oculto, page: "2" } });
+  const comoPares = sanearEvento(congelar({ request: { query_string: [["next", codificado], ["page", "2"]] } }));
+  assert.deepEqual(comoPares.request, { query_string: [["next", oculto], ["page", "2"]] });
+
+  const miga = sanearBreadcrumb(congelar({ category: "http", data: { url: "/login", "http.query": { next: codificado } } }));
+  assert.deepEqual(miga?.data, { url: "/login", "http.query": { next: oculto } });
+
+  const transaccion = sanearEvento(
+    congelar({
+      type: "transaction" as const,
+      spans: [{ description: "GET /login", data: { "http.query": [["next", codificado]] } }],
+    }),
+  );
+  assert.deepEqual(transaccion.spans[0]?.data, { "http.query": [["next", oculto]] });
+
+  for (const limpio of [comoObjeto, comoPares, miga, transaccion]) {
+    assert.ok(!JSON.stringify(limpio).includes(token), `quedo el token en ${JSON.stringify(limpio)}`);
+  }
+});
+
+test("una query como objeto sin nada que ocultar sale igual, y la de una URL sin query sale entera", () => {
+  const evento = congelar({ request: { query_string: { q: "sintetico", page: "2" } } });
+  assert.equal(sanearEvento(evento), evento);
+  const miga = congelar({ category: "http", data: { url: "/login", "http.query": { q: "sintetico" } } });
+  assert.equal(sanearBreadcrumb(miga), miga);
+  // La misma regla que la query como texto: la de una URL del panel sale entera.
+  const delPanel = sanearBreadcrumb(
+    congelar({ category: "http", data: { url: "/admin/usuarios", "http.query": { q: "sintetico" } } }),
+  );
+  assert.deepEqual(delPanel?.data, { url: "/admin/usuarios" });
+});
+
+test("http.query como objeto o como pares sigue sin coordenadas a ninguna profundidad", () => {
+  const miga = sanearBreadcrumb(
+    congelar({
+      category: "http",
+      data: {
+        url: "/buscar",
+        "http.query": { q: `${LAT},${LNG}`, filtro: { lat: LAT }, vista: [Number(LNG), Number(LAT)], page: "2" },
+      },
+    }),
+  );
+  assert.deepEqual(miga?.data, {
+    url: "/buscar",
+    "http.query": { q: "[redactado]", filtro: { lat: "[redactado]" }, vista: "[redactado]", page: "2" },
+  });
+
+  const transaccion = sanearEvento(
+    congelar({
+      type: "transaction" as const,
+      spans: [{ description: "GET /buscar", data: { "http.query": [["q", `${LAT},${LNG}`], ["page", "2"]] } }],
+    }),
+  );
+  assert.deepEqual(transaccion.spans[0]?.data, { "http.query": [["q", "[redactado]"], ["page", "2"]] });
+  sinCoordenadas([miga, transaccion]);
+});
+
 test("sanearEvento limpia la transaccion: span raiz, fetch con fragmento y el snapshot de Apple", () => {
   const consulta = { description: "from(products_services)", data: { "db.table": "products_services" } };
   const transaccion = congelar({
@@ -412,6 +481,86 @@ test("sanearEvento quita las cabeceras de geolocalizacion por IP que agrega Verc
   assert.ok(!JSON.stringify(limpio).includes("Sintetica"));
   assert.deepEqual(limpio.request.headers, { host: "vicinomarket.com", "x-vercel-id": "sintetico" });
   assert.deepEqual(limpio.contexts.trace.data, { "http.request.header.x_vercel_id": "sintetico" });
+});
+
+/**
+ * El router de Next manda el arbol de rutas (next-router-state-tree) en cada
+ * Server Action y cada navegacion RSC, con el valor de cada segmento dinamico
+ * en claro: en /comunidades/unirse/<token>, el token de la invitacion. Y una
+ * cabecera con los parametros de la ruta (x-now-route-matches en Vercel) lo
+ * lleva sin que su valor parezca URL.
+ */
+test("sanearEvento quita el arbol de rutas de Next y oculta el token en las demas cabeceras", () => {
+  // Sintetico y de baja entropia, para que el escaneo de secretos no lo confunda con una llave.
+  const token = "ab".repeat(32);
+  // El segmento dinamico [token] como lo codifica prepareFlightRouterStateForRequest.
+  const arbol = encodeURIComponent(JSON.stringify(["", { children: [["token", token, "d", null], {}] }]));
+  const parametros = `nxtPtoken=${token}`;
+
+  const error = sanearEvento(
+    congelar({
+      request: {
+        url: "https://vicinomarket.com/comunidades/unirse/[token]",
+        method: "POST",
+        headers: {
+          host: "vicinomarket.com",
+          "Next-Router-State-Tree": arbol,
+          "next-action": "sintetico",
+          "x-now-route-matches": parametros,
+          "user-agent": "sintetico",
+        },
+      },
+    }),
+  );
+  assert.deepEqual(error.request.headers, {
+    host: "vicinomarket.com",
+    "next-action": "sintetico",
+    "x-now-route-matches": "nxtPtoken=[token]",
+    "user-agent": "sintetico",
+  });
+
+  // El SDK copia las cabeceras al span raiz (contexts.trace.data) como atributos.
+  const transaccion = sanearEvento(
+    congelar({
+      type: "transaction" as const,
+      transaction: "POST /comunidades/unirse/[token]",
+      contexts: {
+        trace: {
+          data: {
+            "http.request.header.next_router_state_tree": arbol,
+            "http.request.header.x_now_route_matches": parametros,
+            "http.request.header.next_action": "sintetico",
+          },
+        },
+      },
+      spans: [
+        {
+          description: "canjearInvitacion",
+          data: {
+            "http.request.header.next_router_state_tree": arbol,
+            "http.request.header.x_now_route_matches": [parametros],
+            "http.request.header.user_agent": "sintetico",
+          },
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(transaccion.contexts.trace.data, {
+    "http.request.header.x_now_route_matches": "nxtPtoken=[token]",
+    "http.request.header.next_action": "sintetico",
+  });
+  assert.deepEqual(transaccion.spans[0]?.data, {
+    "http.request.header.x_now_route_matches": ["nxtPtoken=[token]"],
+    "http.request.header.user_agent": "sintetico",
+  });
+
+  // Un span que sale suelto (beforeSendSpan) tampoco lo lleva.
+  const suelto = sanearSpanEnviado({ data: { "http.request.header.next_router_state_tree": arbol } });
+  assert.deepEqual(suelto.data, {});
+
+  for (const limpio of [error, transaccion, suelto]) {
+    assert.ok(!JSON.stringify(limpio).includes(token), `quedo el token en ${JSON.stringify(limpio)}`);
+  }
 });
 
 test("sanearEvento devuelve el mismo evento si no hay nada que quitar y tolera formas raras", () => {

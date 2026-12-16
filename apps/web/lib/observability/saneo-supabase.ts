@@ -62,6 +62,15 @@ export const COLUMNAS_REDACTADAS = {
   // reviewer_note es la nota del equipo al rechazar (hoy la escribe
   // reject_verification_atomic, cuyo p_note ya sale tachado).
   seller_verification: ["ai_analysis_raw", "university_name", "reviewer_note"],
+  // El token de un enlace de invitacion abre la comunidad a quien lo tenga.
+  // canjear responde P0002 a cada enlace caducado o revocado, y la integracion
+  // captura ese error con el cuerpo: sin estas dos lineas, el token iria en
+  // contexts.supabase.body.
+  canjear_invitacion_comunidad: ["p_token"],
+  vista_invitacion_comunidad: ["p_token"],
+  buscar_comunidades_admin: ["p_texto"],
+  crear_evento_comunidad: ["p_descripcion", "p_lugar_direccion"],
+  editar_evento_comunidad: ["p_descripcion", "p_lugar_direccion"],
   // fcm_token es la direccion con la que FCM entrega avisos a ese telefono; la
   // escribe usePushNotifications. El null del cierre de sesion pasa tal cual.
   // Lo demas identifica o contacta a la persona, como en los argumentos de las

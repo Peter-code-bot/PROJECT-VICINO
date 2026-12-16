@@ -411,6 +411,15 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: securityHeaders,
       },
+      // La invitacion lleva un token secreto en la ruta: sin Referer hacia otros sitios y fuera de buscadores.
+      // Va despues de la entrada global: con la misma llave, la ultima gana.
+      {
+        source: "/comunidades/unirse/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
     ];
   },
   images: {

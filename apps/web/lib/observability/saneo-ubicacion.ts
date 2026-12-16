@@ -14,7 +14,9 @@
  *   del panel) y de las APIs de Supabase y Apple MapKit; y lo mismo dentro de
  *   un parametro que sea otra URL (/login?next=...). Las claves que solo
  *   llevan la query (http.query, url.query, http.fragment) salen enteras
- *   cuando la URL del mismo span o miga es de esas.
+ *   cuando la URL del mismo span o miga es de esas, vengan como texto, objeto
+ *   o pares. El token de una invitacion sale como [token] tambien en el valor
+ *   codificado de un parametro (?next=%2Fcomunidades%2Funirse%2F...).
  * - En un evento del panel (request.url, la transaccion, la ruta de
  *   onRequestError o la del span raiz son /admin/...) sale request.query_string
  *   entera, venga como texto, objeto o pares.
@@ -52,6 +54,14 @@
  *   de fila. Las acciones copian ahi el details, y supabase-js devuelve el
  *   error como objeto plano, que el SDK copia entero a `extra.__serialized__`
  *   al capturarlo (@sentry/core utils/eventbuilder.js).
+ * - La cabecera next-router-state-tree, en `request.headers` y como atributo
+ *   (`http.request.header.next_router_state_tree`): el router de Next la manda
+ *   en cada Server Action y cada navegacion RSC con el valor de cada segmento
+ *   dinamico en claro, el token de /comunidades/unirse/[token] incluido
+ *   (next/dist/client/flight-data-helpers.js). Y en el valor de cualquier otra
+ *   cabecera, de la peticion o de la respuesta, toda tira de 64 hexadecimales
+ *   o mas sale como [token]: los parametros de la ruta (x-now-route-matches)
+ *   llevan el token sin que el valor parezca URL.
  *
  * No cambia QUE se reporta: sanearEvento nunca devuelve null. sanearBreadcrumb
  * solo devuelve null si el propio saneo fallara: es preferible perder la miga
@@ -73,6 +83,8 @@ import {
   esParametroFuera,
   esUrlDeAdmin,
   exigeSinQuery,
+  ocultarHexadecimalLargo,
+  ocultarTokenDeInvitacion,
   pareceUrl,
   quitarQuery,
   sanearParametros,
@@ -146,6 +158,17 @@ const CABECERA_GEO_EN_ATRIBUTO = /^http\.(?:request|response)\.header\.x_vercel_
 
 /** Lo que Postgres escribe en un error y puede traer los valores de una fila. */
 const CLAVES_DE_DETALLE: readonly string[] = ["details", "hint"];
+
+/**
+ * El arbol de rutas que el router de Next manda en cada Server Action y cada
+ * navegacion RSC (prepareFlightRouterStateForRequest, en
+ * next/dist/client/flight-data-helpers.js): cada segmento dinamico va como
+ * [nombre, valor, tipo, null], con el valor en claro. En
+ * /comunidades/unirse/[token], el token de la invitacion. Sale entero.
+ */
+const CABECERA_ARBOL_DE_RUTAS = "next-router-state-tree";
+/** La misma cabecera como atributo del span (@sentry/core utils/request.js, httpHeadersToSpanAttributes). */
+const ARBOL_DE_RUTAS_EN_ATRIBUTO = /^http\.(?:request|response)\.header\.next_router_state_tree(?:\..+)?$/i;
 
 /** Claves de un contexto cuyo valor es una URL o una ruta con query. */
 const CLAVES_CON_URL_EN_CONTEXTO: ReadonlySet<string> = new Set(["request_path", "url", "path", "href"]);
@@ -267,7 +290,8 @@ function sanearValor(clave: string, valor: unknown, ambito: Ambito): unknown {
     CABECERA_GEO_EN_ATRIBUTO.test(clave) ||
     CABECERA_DE_RUTA_EN_ATRIBUTO.test(clave) ||
     COOKIE_EN_ATRIBUTO.test(clave) ||
-    CUERPO_EN_ATRIBUTO.test(clave)
+    CUERPO_EN_ATRIBUTO.test(clave) ||
+    ARBOL_DE_RUTAS_EN_ATRIBUTO.test(clave)
   ) {
     return undefined;
   }
@@ -281,6 +305,12 @@ function sanearValor(clave: string, valor: unknown, ambito: Ambito): unknown {
   if (typeof valor === "string" && (CLAVES_URL.has(clave) || CLAVES_QUERY.has(clave))) {
     return sanearTextoDeDatos(clave, valor, ambito);
   }
+  // La query como objeto o como pares sigue la regla del texto: sale entera
+  // si la URL va sin query y si no, se sanea parametro por parametro. Y como
+  // todo objeto de `data`, sin coordenadas a ninguna profundidad.
+  if (CLAVES_QUERY.has(clave) && typeof valor === "object" && valor !== null) {
+    return ambito.sinQuery ? undefined : redactarCoordenadas(sanearQueryString(valor));
+  }
   // Cualquier otra clave de ubicacion (latitude, center, vicino_location,
   // radio, zona...) pierde su valor: numero, texto, objeto o lista. Asi
   // tambien lo que la app o una integracion ponga en una miga o un span.
@@ -288,6 +318,12 @@ function sanearValor(clave: string, valor: unknown, ambito: Ambito): unknown {
   if (typeof valor === "string") return sanearTextoLibre(clave, valor, ambito);
   // Objetos y listas anidados: las mismas reglas que un cuerpo de peticion.
   return redactarCoordenadas(valor);
+}
+
+/** Un atributo de cabecera pierde ademas toda tira de 64 hexadecimales o mas (el token, fuera de una URL). */
+function sanearValorDeDatos(clave: string, valor: unknown, ambito: Ambito): unknown {
+  const limpio = sanearValor(clave, valor, ambito);
+  return CABECERA_EN_ATRIBUTO.test(clave) ? sinHexadecimalLargo(limpio) : limpio;
 }
 
 /**
@@ -300,7 +336,7 @@ function sanearDatos(datos: Datos, delPanel: boolean): Datos {
   const salida: Array<[string, unknown]> = [];
   let cambio = false;
   for (const [clave, valor] of Object.entries(datos)) {
-    const limpio = sanearValor(clave, valor, ambito);
+    const limpio = sanearValorDeDatos(clave, valor, ambito);
     if (limpio !== valor) cambio = true;
     if (limpio !== undefined) salida.push([clave, limpio]);
   }
@@ -338,9 +374,16 @@ function sanearLista(lista: unknown, sanear: (elemento: unknown) => unknown): un
   return cambio ? salida : lista;
 }
 
-/** El valor de un parametro de la query que es otra URL (?next=/admin/...), saneado. */
+/**
+ * El valor de un parametro de la query, saneado. El token de una invitacion
+ * sale como [token] aunque el valor no parezca URL: el login guarda a donde
+ * volver codificado (?next=%2Fcomunidades%2Funirse%2F...). Y si es otra URL
+ * (?next=/admin/...), se sanea como tal.
+ */
 function sanearValorDeQuery(valor: unknown): unknown {
-  return typeof valor === "string" && pareceUrl(valor) ? sanearUrl(valor) : valor;
+  if (typeof valor !== "string") return valor;
+  const oculto = ocultarTokenDeInvitacion(valor);
+  return pareceUrl(oculto) ? sanearUrl(oculto) : oculto;
 }
 
 function sanearQueryComoObjeto(datos: Datos): Datos {
@@ -386,20 +429,33 @@ function sanearQueryString(query: unknown): unknown {
   return esObjeto(query) ? sanearQueryComoObjeto(query) : query;
 }
 
-/** Referer, y cualquier otra cabecera cuyo valor sea una URL o una ruta (x-forwarded-uri...). */
+/** El valor de una cabecera, texto o lista de textos, sin tiras de 64 hexadecimales o mas. */
+function sinHexadecimalLargo(valor: unknown): unknown {
+  if (typeof valor === "string") return ocultarHexadecimalLargo(valor);
+  return sanearLista(valor, (elemento) =>
+    typeof elemento === "string" ? ocultarHexadecimalLargo(elemento) : elemento,
+  );
+}
+
+/**
+ * Referer, y cualquier otra cabecera cuyo valor sea una URL o una ruta
+ * (x-forwarded-uri...). En todas, el token fuera de una URL sale como [token].
+ */
 function sanearCabecera(valor: unknown): unknown {
-  return typeof valor === "string" && pareceUrl(valor) ? sanearUrl(valor) : valor;
+  return sinHexadecimalLargo(typeof valor === "string" && pareceUrl(valor) ? sanearUrl(valor) : valor);
 }
 
 /**
  * Fuera enteras: la cabecera cookie, las que llevan credenciales, la
- * geolocalizacion por IP de Vercel y los parametros de ruta de una revalidacion.
+ * geolocalizacion por IP de Vercel, los parametros de ruta de una revalidacion
+ * y el arbol de rutas de Next.
  */
 function esCabeceraFuera(nombre: string): boolean {
   const minusculas = nombre.trim().toLowerCase();
   return (
     minusculas === "cookie" ||
     minusculas === CABECERA_DE_RUTA_DE_VERCEL ||
+    minusculas === CABECERA_ARBOL_DE_RUTAS ||
     CABECERA_CON_CREDENCIAL.test(minusculas) ||
     minusculas.startsWith(PREFIJO_CABECERA_GEO)
   );

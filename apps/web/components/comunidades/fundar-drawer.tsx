@@ -274,7 +274,7 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
             <LocationPicker initialLat={posicion?.lat} initialLng={posicion?.lng}
               onChange={setPosicion} allowGeolocation placeholder="Busca el centro de la comunidad…" />
             <p className="text-xs text-fg-muted">
-              Elige una dirección y ajusta el marcador. Se guarda como zona aproximada; podrás mover el centro hasta 1 km después.
+              Elige una dirección y ajusta el marcador. Se guarda como zona aproximada; podrás mover el centro después.
             </p>
           </div>
         </div>

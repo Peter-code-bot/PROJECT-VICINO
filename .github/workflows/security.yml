@@ -353,6 +353,28 @@ jobs:
       - name: Roles solo con la clave del panel
         run: pnpm exec tsx scripts/test-roles-sin-atajos.ts
 
+      # Comunidades para organizadores (20261214120000): invitaciones, eventos,
+      # fijadas, organizador, expulsion y veto, con las funciones reales de
+      # comunidades en PGlite, y las pruebas de comunidades que ya pasaban.
+      # El glob incluye scripts/test-comunidades-invitaciones-vista-sql.ts
+      # (vista previa del enlace y marca de moderacion del evento).
+      # La de contratos importa modulos de apps/web que usan su alias @/: sin
+      # --tsconfig apps/web/tsconfig.json no los resuelve.
+      - name: Comunidades para organizadores
+        run: |
+          pnpm exec tsx --test --test-concurrency=1 scripts/test-pglite-comunidades.ts scripts/test-comunidades-*-sql.ts
+          pnpm exec tsx scripts/test-community-identity-sql.ts
+          pnpm exec tsx --tsconfig apps/web/tsconfig.json scripts/test-community-contracts.ts
+          pnpm exec tsx --test scripts/test-community-navigation-observer.ts
+          pnpm exec tsx --test scripts/test-comunidades-organizadores-contratos.ts
+          pnpm exec tsx scripts/test-home-guest-preview-sql.ts
+          pnpm exec tsx scripts/test-registro-policy.ts
+
+      # Hora de Puebla, calendario (.ics), como llegar y enlaces de invitacion.
+      # TZ=Asia/Tokyo: si algo usa la hora local del equipo, aqui falla.
+      - name: "Comunidades: hora, calendario e invitaciones"
+        run: cd apps/web && TZ=Asia/Tokyo node --import tsx --test "lib/comunidades/*.test.ts" "lib/comunidades/eventos/*.test.ts" "lib/notificaciones/*.test.ts"
+
       # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
       # cliente no crea chats ni mueve updated_at, y en messages solo escribe
       # las columnas de sendMessage. Corre sobre la cadena real de migraciones.

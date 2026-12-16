@@ -513,3 +513,18 @@ test("cada tabla, RPC y nombre de COLUMNAS_REDACTADAS existe en los tipos de la 
     : TablasQueNoExisten | NombresQueNoExisten = true;
   assert.equal(sinErratas, true);
 });
+
+/**
+ * La integracion captura TODO error de PostgREST con el cuerpo de la peticion,
+ * y canjear responde P0002 cada vez que alguien abre un enlace caducado o
+ * revocado: sin esta regla, el token de la invitacion viajaria en
+ * contexts.supabase.body de cada uno de esos eventos.
+ */
+test("el token de una invitacion no sale en el cuerpo de canjear ni de la vista previa", () => {
+  // Con la forma del token (64 hex), sintetico: no abre ninguna comunidad.
+  const token = "ab12".repeat(16);
+  assert.equal(sanitizeBodySupabase("canjear_invitacion_comunidad", "p_token", token), REDACTADO);
+  assert.equal(sanitizeBodySupabase("vista_invitacion_comunidad", "p_token", token), REDACTADO);
+  // Las otras RPC de comunidades siguen mandando su argumento, que sirve para diagnosticar.
+  assert.equal(sanitizeBodySupabase("alternar_membresia_comunidad", "p_community_id", ID_FILA), ID_FILA);
+});
