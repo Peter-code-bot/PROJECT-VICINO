@@ -23,6 +23,9 @@ import { ESTADOS_MIGRACION, pruebasEstados } from "./pagos-sql/t02-estados";
 import { CLIENTE_MIGRACION, FUNCIONES_T03, pruebasCliente } from "./pagos-sql/t03-cliente";
 import { FUNCIONES_T04, SERVICIO_MIGRACION, pruebasServicio } from "./pagos-sql/t04-servicio";
 import { ADMIN_MIGRACION, FUNCIONES_T05, pruebasAdmin } from "./pagos-sql/t05-admin";
+import {
+  DISPARADORES_T06, SIN_PAGOS_TRAS_REVERSA, VENTA_Y_CHAT_MIGRACION, prepararT06, pruebasVentaYChat,
+} from "./pagos-sql/t06-venta-y-chat";
 
 // Migraciones de pagos, en orden. T-02..T-07 agregan la suya al final.
 const MIGRACIONES: readonly string[] = [
@@ -31,6 +34,7 @@ const MIGRACIONES: readonly string[] = [
   CLIENTE_MIGRACION,
   SERVICIO_MIGRACION,
   ADMIN_MIGRACION,
+  VENTA_Y_CHAT_MIGRACION,
 ];
 
 // Reversas en orden de migracion: cada tarea agrega la suya AL FINAL.
@@ -40,16 +44,18 @@ const REVERSAS: readonly string[] = [
   "20261206120200_pagos_rpc_cliente_rollback.sql",
   "20261206120300_pagos_rpc_servicio_rollback.sql",
   "20261206120400_pagos_rpc_admin_rollback.sql",
+  "20261206120500_pagos_cambios_venta_y_chat_rollback.sql",
 ];
 
 // Lo que las migraciones de pagos crean sin el prefijo pagos_: tras las reversas no queda.
 const FUNCIONES_SIN_PREFIJO: readonly string[] = [...FUNCIONES_T03, ...FUNCIONES_T04, ...FUNCIONES_T05];
 const DISPARADORES: readonly (readonly [string, string])[] = [
   ["sale_confirmations", "pagos_guardia_venta_protegida"],
+  ...DISPARADORES_T06,
 ];
 
 // Preparacion del fixture que alguna tarea necesita antes de aplicar las migraciones.
-const PREPARAR: readonly (() => Promise<void>)[] = [];
+const PREPARAR: readonly (() => Promise<void>)[] = [prepararT06];
 
 async function main(): Promise<void> {
   await montarBase();
@@ -64,6 +70,7 @@ async function main(): Promise<void> {
   await pruebasCliente();
   await pruebasServicio();
   await pruebasAdmin();
+  await pruebasVentaYChat();
 
   await test("reversas: dejan la base como antes", async () => {
     const textos = await Promise.all(REVERSAS.map(reversa));
@@ -83,6 +90,12 @@ async function main(): Promise<void> {
       for (const [tabla, disparador] of DISPARADORES)
         assert.equal(await scalar(`SELECT count(*)::int FROM pg_trigger
           WHERE tgrelid=$1::regclass AND tgname=$2`, [`public.${tabla}`, disparador]), 0, `${disparador} sigue`);
+      for (const [funcion, mencion] of SIN_PAGOS_TRAS_REVERSA) {
+        const definiciones = (await db.query(`SELECT pg_get_functiondef(p.oid) AS d FROM pg_proc p
+          WHERE p.pronamespace='public'::regnamespace AND p.proname=$1`, [funcion])).rows as { d: string }[];
+        assert.equal(definiciones.length, 1, `${funcion} debe quedar, con una sola firma`);
+        assert.ok(!definiciones[0].d.includes(mencion), `${funcion} sigue con ${mencion}`);
+      }
       assert.equal(await scalar(`SELECT count(*)::int FROM information_schema.columns
         WHERE table_schema='public' AND table_name='sale_confirmations' AND column_name='modo_cobro'`), 0);
       assert.equal(await scalar("SELECT to_regclass('public.messages_unique_pago_aviso') IS NULL"), true);
