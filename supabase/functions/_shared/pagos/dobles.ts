@@ -2,7 +2,7 @@
 // tsx y con `deno test`. Modulo puro: nada de aqui se usa al servir.
 import { crearProveedorFalso, type ProveedorFalso } from "./proveedor-falso.ts";
 import { crearRpcFalso, type RespuestaRpcFalsa } from "./rpc.ts";
-import type { ConfigPagos, DepsBase } from "./tipos.ts";
+import type { ConfigPagos, DatosOperacion, DepsBase, EstadoOrden } from "./tipos.ts";
 
 export const UUID_COMPRADOR = "00000000-0000-4000-8000-00000000000a";
 export const UUID_VENDEDOR = "00000000-0000-4000-8000-00000000000b";
@@ -86,4 +86,54 @@ export function peticion(cuerpo: unknown, o: { usuario?: string; cabeceras?: Rec
 
 export async function leer(r: Response): Promise<{ status: number; cuerpo: { ok: boolean; error?: string; datos?: any } }> {
   return { status: r.status, cuerpo: await r.json() };
+}
+
+/** Operacion `capturar` pendiente sobre un pago apartado del proveedor falso. */
+export function operacionDePrueba(o: Partial<DatosOperacion> = {}): DatosOperacion {
+  return {
+    operacion_id: UUID_OPERACION,
+    tipo: "capturar",
+    estado: "pendiente",
+    monto: 25000,
+    intentos: 0,
+    creada_at: new Date().toISOString(),
+    orden_id: UUID_ORDEN,
+    proveedor: "falso",
+    cuenta_externa_id: "acct_falso_vendedor",
+    pago_externo_id: null,
+    monto_capturado: 0,
+    monto_reembolsado: 0,
+    ...o,
+  };
+}
+
+/**
+ * RPC de servicio de una operacion en memoria (pagos_datos_operacion y
+ * registrar_resultado_operacion) con las reglas del contrato: sin efecto si ya
+ * no esta pendiente; `ok` exige pago.
+ */
+export function respuestasDeOperacion(op: DatosOperacion): Record<string, RespuestaRpcFalsa> {
+  let estadoOrden: EstadoOrden = op.tipo === "capturar" ? "captura_pendiente" : "cancelada";
+  return {
+    pagos_datos_operacion: () => ({ ...op }),
+    registrar_resultado_operacion: (a) => {
+      let alerta: string | null = null;
+      if (op.estado === "pendiente") {
+        if (a.p_resultado === "ok") {
+          if (!a.p_pago) throw new Error("ok exige p_pago");
+          op.estado = "ok";
+          if (op.tipo === "capturar") estadoOrden = "cobrada";
+        } else if (a.p_resultado === "rechazo") {
+          op.estado = "fallo";
+          if (op.tipo === "capturar") {
+            estadoOrden = "captura_fallida";
+            alerta = "captura_fallida";
+          }
+        } else {
+          op.intentos++;
+        }
+      }
+      return { estado_orden: estadoOrden, estado_operacion: op.estado, alerta };
+    },
+  };
 }
