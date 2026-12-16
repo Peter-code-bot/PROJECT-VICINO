@@ -17,6 +17,13 @@ import {
 import { HINTS_PAGOS, HTTP_DE_HINT, HTTP_DE_SQLSTATE, soloIdsInternos } from "../supabase/functions/_shared/pagos/contrato.ts";
 import { clienteRpcDe } from "../supabase/functions/_shared/pagos/rpc.ts";
 import { ErrorPagos, type EstadoOrden } from "../supabase/functions/_shared/pagos/tipos.ts";
+import {
+  normalizarContracargoStripe,
+  normalizarCuentaStripe,
+  normalizarPagoStripe,
+  resumirEventoStripe,
+} from "../supabase/functions/_shared/pagos/eventos.ts";
+import { clasificarErrorStripe } from "../supabase/functions/_shared/pagos/stripe-errores.ts";
 
 let pruebas = 0;
 async function test(nombre: string, fn: () => void | Promise<void>) {
@@ -199,6 +206,130 @@ async function main() {
       }),
       { orden_id: "11111111-1111-4111-8111-111111111111" },
     );
+  });
+
+
+  // ---------------------------------------------------------------- T-11
+  // Fixtures con la forma de la API de Stripe (tipos de stripe@23.3.0); los ids son inventados.
+  const evento = (type: string, object: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    id: "evt_1Falso", object: "event", type, account: "acct_1Falso", livemode: false,
+    api_version: "2026-11-18.endive", created: 1765900000, data: { object }, ...extra,
+  });
+  const pi = { id: "pi_1Falso", object: "payment_intent", amount: 15000, status: "requires_capture",
+    receipt_email: "comprador@correo.test" };
+  const cargo = { id: "ch_1Falso", object: "charge", payment_intent: "pi_1Falso", amount_refunded: 5000,
+    billing_details: { email: "comprador@correo.test", name: "Nombre" } };
+  const disputa = { id: "dp_1Falso", object: "dispute", payment_intent: "pi_1Falso", charge: "ch_1Falso",
+    amount: 15000, status: "needs_response", reason: "product_not_received" };
+
+  await test("eventos de Stripe: un resumen minimo por tipo", () => {
+    const casos: Array<[string, Record<string, unknown>, string, string, string | null]> = [
+      ["payment_intent.amount_capturable_updated", pi, "reserva.autorizada", "pi_1Falso", null],
+      ["payment_intent.payment_failed", pi, "reserva.fallida", "pi_1Falso", null],
+      ["payment_intent.succeeded", pi, "pago.capturado", "pi_1Falso", null],
+      ["payment_intent.canceled", pi, "pago.anulado", "pi_1Falso", null],
+      ["charge.refunded", cargo, "reembolso.creado", "pi_1Falso", null],
+      ["charge.dispute.created", disputa, "contracargo.abierto", "pi_1Falso", "dp_1Falso"],
+      ["charge.dispute.closed", { ...disputa, status: "won" }, "contracargo.cerrado", "pi_1Falso", "dp_1Falso"],
+      ["account.updated", { id: "acct_1Falso", object: "account", charges_enabled: true }, "cuenta.actualizada", "acct_1Falso", null],
+    ];
+    for (const [tipoStripe, objeto, tipo, objetoId, contracargoId] of casos) {
+      const r = resumirEventoStripe(evento(tipoStripe, objeto));
+      assert.deepEqual(r, { eventoExternoId: "evt_1Falso", cuentaExternaId: "acct_1Falso", livemode: false,
+        tipo, objetoId, contracargoId }, tipoStripe);
+      // Solo campos minimos: nada del objeto (correo, nombre) en el resumen.
+      assert.equal(JSON.stringify(r).includes("correo"), false);
+    }
+    // Un cargo con el PaymentIntent expandido tambien da su id.
+    assert.equal(resumirEventoStripe(evento("charge.refunded", { ...cargo, payment_intent: pi }))?.objetoId, "pi_1Falso");
+    assert.equal(resumirEventoStripe(evento("customer.created", { id: "cus_1Falso" })), null);
+    assert.equal(resumirEventoStripe(evento("payment_intent.succeeded", pi, { account: undefined })), null);
+    assert.equal(resumirEventoStripe(evento("charge.refunded", { ...cargo, payment_intent: null })), null);
+    assert.equal(resumirEventoStripe(evento("payment_intent.succeeded", pi, { livemode: "false" })), null);
+    assert.equal(resumirEventoStripe(null), null);
+    assert.equal(resumirEventoStripe(evento("payment_intent.succeeded", pi, { livemode: true }))?.livemode, true);
+  });
+
+  await test("normalizar pagos de Stripe", () => {
+    const autorizado = normalizarPagoStripe({
+      ...pi, status: "requires_capture", amount_capturable: 15000, amount_received: 0, cancellation_reason: null,
+      latest_charge: { id: "ch_1Falso", object: "charge", amount_refunded: 0,
+        payment_method_details: { type: "card", card: { brand: "visa", last4: "4242", capture_before: 1766500000,
+          three_d_secure: { result: "authenticated", version: "2.2.0" } } } },
+    });
+    assert.deepEqual(autorizado, { estado: "requiere_captura", capturable: 15000, capturado: 0, reembolsado: 0,
+      tresDS: "authenticated", captureBefore: new Date(1766500000 * 1000).toISOString(), porVencimiento: false });
+
+    const vencido = normalizarPagoStripe({ ...pi, status: "canceled", amount_capturable: 0, amount_received: 0,
+      cancellation_reason: "automatic", latest_charge: { id: "ch_1Falso", amount_refunded: 0,
+        payment_method_details: { card: { three_d_secure: null } } } });
+    assert.equal(vencido.estado, "anulado");
+    assert.equal(vencido.porVencimiento, true);
+    assert.equal(vencido.tresDS, null);
+
+    const reembolsoParcial = normalizarPagoStripe({ ...pi, status: "succeeded", amount_capturable: 0,
+      amount_received: 15000, cancellation_reason: null,
+      latest_charge: { id: "ch_1Falso", amount_refunded: 5000, payment_method_details: { card: {} } } });
+    assert.deepEqual(reembolsoParcial, { estado: "capturado", capturable: 0, capturado: 15000, reembolsado: 5000,
+      tresDS: null, captureBefore: null, porVencimiento: false });
+
+    for (const status of ["requires_payment_method", "requires_confirmation", "requires_action", "processing"]) {
+      assert.equal(normalizarPagoStripe({ ...pi, status, amount_capturable: 0, amount_received: 0, latest_charge: null }).estado,
+        "requiere_pago");
+    }
+    // Sin expandir latest_charge no se puede saber lo reembolsado: no se adivina.
+    assert.throws(() => normalizarPagoStripe({ ...pi, status: "succeeded", amount_capturable: 0, amount_received: 15000,
+      latest_charge: "ch_1Falso" }), conCodigo("proveedor_no_disponible"));
+    assert.throws(() => normalizarPagoStripe({ ...pi, status: "inventado", amount_capturable: 0, amount_received: 0 }),
+      conCodigo("proveedor_no_disponible"));
+    assert.throws(() => normalizarPagoStripe({ ...pi, amount_capturable: 1.5, amount_received: 0 }),
+      conCodigo("proveedor_no_disponible"));
+  });
+
+  await test("normalizar contracargos y cuentas de Stripe", () => {
+    const estados: Array<[string, string]> = [
+      ["warning_needs_response", "abierto"], ["warning_under_review", "abierto"], ["needs_response", "abierto"],
+      ["under_review", "abierto"], ["won", "ganado"], ["warning_closed", "ganado"], ["lost", "perdido"],
+    ];
+    for (const [status, estado] of estados) {
+      assert.equal(normalizarContracargoStripe({ ...disputa, status }).estado, estado, status);
+    }
+    assert.deepEqual(
+      normalizarContracargoStripe({ ...disputa, evidence_details: { due_by: 1766500000, has_evidence: false } }),
+      { id: "dp_1Falso", monto: 15000, motivo: "product_not_received", estado: "abierto",
+        fechaLimite: new Date(1766500000 * 1000).toISOString() },
+    );
+    assert.equal(normalizarContracargoStripe({ ...disputa, reason: "Texto Libre" }).motivo, "otro");
+    assert.throws(() => normalizarContracargoStripe({ ...disputa, status: "inventado" }), conCodigo("proveedor_no_disponible"));
+
+    assert.deepEqual(normalizarCuentaStripe({ id: "acct_1Falso", charges_enabled: true, requirements: { disabled_reason: null } }),
+      { estado: "activa", puedeCobrar: true });
+    assert.deepEqual(normalizarCuentaStripe({ id: "acct_1Falso", charges_enabled: false,
+      requirements: { disabled_reason: "requirements.past_due" } }), { estado: "restringida", puedeCobrar: false });
+    assert.deepEqual(normalizarCuentaStripe({ id: "acct_1Falso", charges_enabled: false, requirements: { disabled_reason: null } }),
+      { estado: "pendiente", puedeCobrar: false });
+  });
+
+  await test("errores de Stripe", () => {
+    // Forma de los errores de stripe@23.3.0: `type` es el nombre de la clase.
+    assert.deepEqual(clasificarErrorStripe({ type: "StripeCardError", statusCode: 402, code: "card_declined",
+      message: "Your card was declined." }), { resultado: "rechazo", codigo: "card_declined" });
+    assert.deepEqual(clasificarErrorStripe({ type: "StripeInvalidRequestError", statusCode: 400,
+      code: "payment_intent_unexpected_state" }), { resultado: "rechazo", codigo: "payment_intent_unexpected_state" });
+    assert.deepEqual(clasificarErrorStripe({ type: "StripeInvalidRequestError", statusCode: 400, code: "Con Espacios" }),
+      { resultado: "rechazo", codigo: "rechazo_proveedor" });
+    assert.deepEqual(clasificarErrorStripe({ type: "StripeIdempotencyError", statusCode: 400 }),
+      { resultado: "desconocido", codigo: "clave_en_uso" });
+    assert.deepEqual(clasificarErrorStripe({ type: "StripeInvalidRequestError", statusCode: 409 }),
+      { resultado: "desconocido", codigo: "clave_en_uso" });
+    assert.deepEqual(clasificarErrorStripe({ type: "StripeAuthenticationError", statusCode: 401 }),
+      { resultado: "desconocido", codigo: "llave_sin_permiso" });
+    assert.deepEqual(clasificarErrorStripe({ type: "StripePermissionError", statusCode: 403 }),
+      { resultado: "desconocido", codigo: "llave_sin_permiso" });
+    for (const e of [{ type: "StripeConnectionError" }, { type: "StripeRateLimitError", statusCode: 429 },
+      { type: "StripeAPIError", statusCode: 500 }, new TypeError("fetch failed"), null, "x"]) {
+      assert.deepEqual(clasificarErrorStripe(e), { resultado: "desconocido", codigo: "proveedor_no_disponible" });
+    }
   });
 
   console.log(`${pruebas} pruebas`);
