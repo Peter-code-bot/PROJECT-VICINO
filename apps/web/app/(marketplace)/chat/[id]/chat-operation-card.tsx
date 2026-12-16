@@ -11,6 +11,10 @@ export interface ChatOperationCardProps {
   operation: ChatOperation; currentUserId: string; expanded: boolean; onToggle: () => void;
   busy: boolean; disabled?: boolean; error?: string; onBeforeProduct?: () => void;
   onAction: (action: "accept" | "confirm" | "reject", proposal?: OperationProposal) => Promise<boolean>;
+  /** Pago al recibir: la tarjeta de la orden o el boton para pagar (T-22). */
+  pago?: React.ReactNode;
+  /** Con orden de Pago al recibir la venta se cierra con el codigo o cancelando la orden: sin confirmar ni rechazar. */
+  accionesDeVentaOcultas?: boolean;
 }
 const labels: Record<ChatOperation["status"], string> = {
   requested: "Solicitud de compra", accepted: "Compra aceptada", pending_confirmation: "Pendiente",
@@ -18,7 +22,7 @@ const labels: Record<ChatOperation["status"], string> = {
 };
 const control = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
 
-export function ChatOperationCard({ operation: op, currentUserId, expanded, onToggle, busy, disabled, error, onAction, onBeforeProduct }: ChatOperationCardProps) {
+export function ChatOperationCard({ operation: op, currentUserId, expanded, onToggle, busy, disabled, error, onAction, onBeforeProduct, pago, accionesDeVentaOcultas = false }: ChatOperationCardProps) {
   const detailId = useId();
   const [proposing, setProposing] = useState(false);
   const [price, setPrice] = useState(op.price?.toString() ?? "");
@@ -26,6 +30,9 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
   const [notes, setNotes] = useState(op.notes ?? "");
   const isBuyer = currentUserId === op.buyerId;
   const terminal = ["completed", "rejected", "cancelled", "expired", "legacy"].includes(op.status);
+  const canRespond = op.canRespond && !accionesDeVentaOcultas;
+  const canConfirm = op.canConfirm && !accionesDeVentaOcultas;
+  const canReject = op.canReject && !accionesDeVentaOcultas;
   const detailTitle = op.kind === "service" ? "Servicio" : "Producto";
   const confirmLabel = isBuyer ? (op.kind === "service" ? "Confirmar servicio recibido" : "Confirmar recepción") : "Confirmar venta";
   const productHref = op.product?.slug ? `/${encodeURIComponent(op.product.categoria)}/${encodeURIComponent(op.product.slug)}` : null;
@@ -47,7 +54,7 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         <span>{op.quantity} {op.quantity === 1 ? "unidad" : "unidades"}</span>
       </div>
       {op.status === "legacy" && <p className="text-sm text-fg-muted">Solicitud anterior sin condiciones verificables.</p>}
-      {!terminal && <p className="text-sm text-fg-muted">
+      {!terminal && !accionesDeVentaOcultas && <p className="text-sm text-fg-muted">
         {op.canRespond ? "Acepta la compra; el comprador confirmará la recepción."
           : op.status === "requested" ? "Esperando respuesta del vendedor."
             : op.canConfirm ? isBuyer ? "Confirma tras recibir y revisar lo acordado." : "Confirma tras entregar el producto o servicio."
@@ -75,21 +82,22 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
       </div>
       {error && <p role="alert" className="rounded-lg bg-card-2 p-2 text-sm text-danger">{error}</p>}
       {busy && <p role="status" className="text-sm text-fg-muted">Guardando respuesta…</p>}
-      {op.canRespond && <div className="flex flex-wrap gap-2">
+      {canRespond && <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy || disabled} onClick={() => op.price === null ? setProposing(true) : void onAction("accept")} className={cn(control, "flex-1 bg-brand text-white")}>Confirmar venta</button>
         <button type="button" disabled={busy || disabled} onClick={() => setProposing(value => !value)} className={cn(control, "border border-border bg-card-2")}>Ajustar condiciones</button>
       </div>}
-      {proposing && op.canRespond && <form onSubmit={submitProposal} className="space-y-2 rounded-xl bg-card-2 p-3">
+      {proposing && canRespond && <form onSubmit={submitProposal} className="space-y-2 rounded-xl bg-card-2 p-3">
         <p className="text-sm">Total y cantidad acordados; el comprador confirmará la recepción.</p>
         <label className="block text-sm">Precio acordado total (MXN)<input aria-label="Precio acordado total (MXN)" required type="number" min="0.01" max="99999999" step="0.01" value={price} onChange={e => setPrice(e.target.value)} disabled={busy} className="mt-1 min-h-12 w-full rounded-lg border border-border bg-card px-3" /></label>
         <label className="block text-sm">Cantidad<input aria-label="Cantidad" required type="number" min="1" max="9999" step="1" value={quantity} onChange={e => setQuantity(e.target.value)} disabled={busy} className="mt-1 min-h-12 w-full rounded-lg border border-border bg-card px-3" /></label>
         <label className="block text-sm">Notas (opcional)<textarea aria-label="Notas (opcional)" maxLength={1000} value={notes} onChange={e => setNotes(e.target.value)} disabled={busy} className="mt-1 min-h-12 w-full rounded-lg border border-border bg-card px-3 py-2" /></label>
         <button disabled={busy || disabled} className={cn(control, "w-full bg-brand text-white")}>Enviar propuesta</button>
       </form>}
-      {(op.canConfirm || op.canReject) && <div className="flex flex-wrap gap-2">
-        {op.canConfirm && <button type="button" onClick={() => void onAction("confirm")} disabled={busy || disabled} className={cn(control, "flex-1 bg-brand text-white")}>{confirmLabel}</button>}
-        {op.canReject && <button type="button" onClick={() => void onAction("reject")} disabled={busy || disabled} className={cn(control, "flex-1 border border-border bg-card-2")}>{op.saleId && currentUserId === op.initiatedBy ? "Cancelar confirmación" : "Rechazar venta"}</button>}
+      {(canConfirm || canReject) && <div className="flex flex-wrap gap-2">
+        {canConfirm && <button type="button" onClick={() => void onAction("confirm")} disabled={busy || disabled} className={cn(control, "flex-1 bg-brand text-white")}>{confirmLabel}</button>}
+        {canReject && <button type="button" onClick={() => void onAction("reject")} disabled={busy || disabled} className={cn(control, "flex-1 border border-border bg-card-2")}>{op.saleId && currentUserId === op.initiatedBy ? "Cancelar confirmación" : "Rechazar venta"}</button>}
       </div>}
+      {pago}
       {op.status === "completed" && op.saleId && op.productId && <Link href={`/historial/review?sale=${op.saleId}&type=${isBuyer ? "buyer_to_seller" : "seller_to_buyer"}&product=${op.productId}`} onNavigate={onBeforeProduct} className={cn(control, "w-full text-brand-hi")}>Escribir reseña verificada</Link>}
     </section>
   );
