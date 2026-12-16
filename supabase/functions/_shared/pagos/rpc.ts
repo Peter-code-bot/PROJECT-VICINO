@@ -25,3 +25,27 @@ export function clienteRpcDe(rpc: RpcCrudo): ClienteRpc {
     },
   };
 }
+
+export type RespuestaRpcFalsa = (args: Record<string, unknown>) => unknown;
+
+/**
+ * ClienteRpc en memoria para las pruebas (tsx y Deno): cada funcion responde
+ * con lo que devuelve su manejador, o lanza lo que este lance (un ErrorPagos
+ * hace las veces de un error del RPC). Una funcion sin manejador lanza.
+ */
+export function crearRpcFalso(respuestas: Record<string, RespuestaRpcFalsa>): ClienteRpc & {
+  readonly llamadas: ReadonlyArray<{ funcion: string; args: Record<string, unknown> }>;
+  nombres(): string[];
+} {
+  const llamadas: Array<{ funcion: string; args: Record<string, unknown> }> = [];
+  return {
+    llamadas,
+    nombres: () => llamadas.map((l) => l.funcion),
+    async llamar<T>(funcion: string, args: Record<string, unknown> = {}): Promise<T> {
+      llamadas.push({ funcion, args });
+      const r = respuestas[funcion];
+      if (r === undefined) throw new Error(`rpc falso sin respuesta para ${funcion}`);
+      return (await r(args)) as T;
+    },
+  };
+}

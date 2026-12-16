@@ -15,8 +15,17 @@ import {
   responder,
 } from "../supabase/functions/_shared/pagos/http.ts";
 import { HINTS_PAGOS, HTTP_DE_HINT, HTTP_DE_SQLSTATE, soloIdsInternos } from "../supabase/functions/_shared/pagos/contrato.ts";
-import { clienteRpcDe } from "../supabase/functions/_shared/pagos/rpc.ts";
-import { ErrorPagos, type EstadoOrden } from "../supabase/functions/_shared/pagos/tipos.ts";
+import { clienteRpcDe, crearRpcFalso } from "../supabase/functions/_shared/pagos/rpc.ts";
+import { crearProveedorFalso } from "../supabase/functions/_shared/pagos/proveedor-falso.ts";
+import { debeConsultar, decidirPaso, ejecutarOperacion } from "../supabase/functions/_shared/pagos/ejecutar-operacion.ts";
+import { procesarEvento } from "../supabase/functions/_shared/pagos/procesar-evento.ts";
+import {
+  type DatosOperacion,
+  ErrorPagos,
+  type EstadoOrden,
+  type EventoNormalizado,
+  type PagoNormalizado,
+} from "../supabase/functions/_shared/pagos/tipos.ts";
 import {
   normalizarContracargoStripe,
   normalizarCuentaStripe,
@@ -330,6 +339,226 @@ async function main() {
       { type: "StripeAPIError", statusCode: 500 }, new TypeError("fetch failed"), null, "x"]) {
       assert.deepEqual(clasificarErrorStripe(e), { resultado: "desconocido", codigo: "proveedor_no_disponible" });
     }
+  });
+
+  // ---------------------------------------------------------------- T-12
+  const OP = "30000000-0000-4000-8000-000000000001";
+  const ORDEN = "40000000-0000-4000-8000-000000000001";
+  const EV = "50000000-0000-4000-8000-000000000001";
+  const pagoBase = (p: Partial<PagoNormalizado> = {}): PagoNormalizado => ({ estado: "requiere_captura",
+    capturable: 15000, capturado: 0, reembolsado: 0, tresDS: "authenticated", captureBefore: null, porVencimiento: false, ...p });
+  const opBase = (o: Partial<DatosOperacion> = {}): DatosOperacion => ({ operacion_id: OP, tipo: "capturar",
+    estado: "pendiente", monto: 15000, intentos: 0, creada_at: new Date().toISOString(), orden_id: ORDEN,
+    proveedor: "falso", cuenta_externa_id: "acct_falso_B", pago_externo_id: "pi_falso_B", monto_capturado: 0,
+    monto_reembolsado: 0, ...o });
+
+  /** RPC de servicio con una operacion en memoria que sigue las reglas de registrar_resultado_operacion. */
+  function rpcDeOperacion(op: DatosOperacion) {
+    let estadoOrden: EstadoOrden = op.tipo === "capturar" ? "captura_pendiente" : "cancelada";
+    return crearRpcFalso({
+      pagos_datos_operacion: () => ({ ...op }),
+      registrar_resultado_operacion: (a) => {
+        let alerta: string | null = null;
+        if (op.estado === "pendiente") {
+          if (a.p_resultado === "ok") {
+            assert.ok(a.p_pago, "ok exige p_pago");
+            op.estado = "ok";
+            if (op.tipo === "capturar") estadoOrden = "cobrada";
+          } else if (a.p_resultado === "rechazo") {
+            op.estado = "fallo";
+            if (op.tipo === "capturar") { estadoOrden = "captura_fallida"; alerta = "captura_fallida"; }
+          } else {
+            op.intentos++;
+          }
+        }
+        return { estado_orden: estadoOrden, estado_operacion: op.estado, alerta };
+      },
+    });
+  }
+
+  await test("decidirPaso: tabla completa", () => {
+    const filas: Array<[DatosOperacion["tipo"], Partial<PagoNormalizado>, string]> = [
+      ["capturar", { estado: "capturado" }, "ok"],
+      ["capturar", { estado: "requiere_captura" }, "llamar"],
+      ["capturar", { estado: "anulado" }, "rechazo"],
+      ["capturar", { estado: "requiere_pago" }, "rechazo"],
+      ["anular", { estado: "anulado" }, "ok"],
+      ["anular", { estado: "requiere_captura" }, "llamar"],
+      ["anular", { estado: "requiere_pago" }, "llamar"],
+      ["anular", { estado: "capturado" }, "rechazo"],
+      ["reembolsar", { estado: "capturado", capturado: 15000, reembolsado: 15000 }, "ok"],
+      ["reembolsar", { estado: "capturado", capturado: 15000, reembolsado: 0 }, "llamar"],
+      ["reembolsar", { estado: "anulado", reembolsado: 0 }, "rechazo"],
+    ];
+    for (const [tipo, pago, esperado] of filas) {
+      const paso = decidirPaso(opBase({ tipo }), pagoBase(pago));
+      const obtenido = paso.hacer === "llamar" ? "llamar" : paso.resultado;
+      assert.equal(obtenido, esperado, `${tipo} + ${pago.estado}`);
+    }
+    // Reembolso parcial previo: cuenta lo ya reembolsado de la orden.
+    const parcial = opBase({ tipo: "reembolsar", monto: 5000, monto_reembolsado: 5000 });
+    assert.equal(decidirPaso(parcial, pagoBase({ estado: "capturado", capturado: 15000, reembolsado: 5000 })).hacer, "llamar");
+    assert.equal((decidirPaso(parcial, pagoBase({ estado: "capturado", capturado: 15000, reembolsado: 10000 })) as any).resultado, "ok");
+    for (const tipo of ["capturar", "anular", "reembolsar"] as const) {
+      assert.deepEqual(decidirPaso(opBase({ tipo }), null), { hacer: "llamar" });
+    }
+    assert.throws(() => decidirPaso(opBase({ tipo: "reservar" }), null), conCodigo("operacion_no_disponible"));
+    const ahora = new Date("2026-12-16T12:00:00Z");
+    assert.equal(debeConsultar(opBase({ creada_at: "2026-12-16T11:00:00Z" }), ahora), false);
+    assert.equal(debeConsultar(opBase({ creada_at: "2026-12-16T11:00:00Z", intentos: 1 }), ahora), true);
+    assert.equal(debeConsultar(opBase({ creada_at: "2026-12-15T15:59:00Z" }), ahora), true);
+  });
+
+  await test("ejecutar: primera vez llama con la clave de la operacion", async () => {
+    const proveedor = crearProveedorFalso();
+    proveedor.fijarPago("pi_falso_B", pagoBase());
+    const rpc = rpcDeOperacion(opBase());
+    const r = await ejecutarOperacion({ rpc, proveedor }, OP);
+    assert.deepEqual(r, { estado_orden: "cobrada", estado_operacion: "ok", alerta: null });
+    const capturas = proveedor.llamadas.filter((l) => l.metodo === "capturar");
+    assert.equal(capturas.length, 1);
+    assert.equal(capturas[0]?.clave, OP);
+    assert.equal(proveedor.llamadas.some((l) => l.metodo === "consultarPago"), false);
+    const reg = rpc.llamadas.find((l) => l.funcion === "registrar_resultado_operacion");
+    assert.equal(reg?.args.p_resultado, "ok");
+    assert.equal((reg?.args.p_pago as PagoNormalizado).estado, "capturado");
+  });
+
+  await test("captura con timeout tras capturar no cobra dos veces", async () => {
+    const proveedor = crearProveedorFalso();
+    proveedor.fijarPago("pi_falso_B", pagoBase());
+    proveedor.programar("capturar", "desconocido_tras_efecto");
+    const op = opBase();
+    const rpc = rpcDeOperacion(op);
+    const primera = await ejecutarOperacion({ rpc, proveedor }, OP);
+    assert.equal(primera.estado_operacion, "pendiente");
+    assert.equal(primera.estado_orden, "captura_pendiente");
+    assert.equal(rpc.llamadas.at(-1)?.args.p_resultado, "desconocido");
+    assert.equal(op.intentos, 1);
+    // Segunda corrida (el trabajador): consulta, ve capturado y registra ok sin llamar a capturar.
+    const segunda = await ejecutarOperacion({ rpc, proveedor }, OP);
+    assert.deepEqual(segunda, { estado_orden: "cobrada", estado_operacion: "ok", alerta: null });
+    assert.equal(proveedor.llamadas.filter((l) => l.metodo === "capturar").length, 1);
+    assert.equal(proveedor.llamadas.filter((l) => l.metodo === "consultarPago").length, 1);
+    assert.equal(proveedor.pago("pi_falso_B")?.capturado, 15000);
+  });
+
+  await test("ejecutar: operacion que no esta pendiente no llama", async () => {
+    const proveedor = crearProveedorFalso();
+    proveedor.fijarPago("pi_falso_B", pagoBase({ estado: "capturado", capturado: 15000, capturable: 0 }));
+    const rpc = rpcDeOperacion(opBase({ estado: "ok" }));
+    const r = await ejecutarOperacion({ rpc, proveedor }, OP);
+    assert.equal(r.estado_operacion, "ok");
+    assert.equal(proveedor.llamadas.length, 0);
+  });
+
+  await test("ejecutar: rechazos, avisos y proveedor caido", async () => {
+    // Rechazo definitivo: captura_fallida, alerta y aviso con ids internos.
+    const proveedor = crearProveedorFalso();
+    proveedor.fijarPago("pi_falso_B", pagoBase());
+    proveedor.programar("capturar", "rechazo");
+    const avisos: Array<[string, Record<string, string>]> = [];
+    const r = await ejecutarOperacion({ rpc: rpcDeOperacion(opBase()), proveedor, avisar: (a, ids) => avisos.push([a, ids]) }, OP);
+    assert.deepEqual(r, { estado_orden: "captura_fallida", estado_operacion: "fallo", alerta: "captura_fallida" });
+    assert.deepEqual(avisos, [["captura_fallida", { orden_id: ORDEN, operacion_id: OP }]]);
+
+    // Consulta caida en un reintento: sigue pendiente y no llama a capturar.
+    const p2 = crearProveedorFalso();
+    p2.fijarPago("pi_falso_B", pagoBase());
+    p2.programar("consultarPago", "desconocido");
+    const op2 = opBase({ intentos: 2 });
+    const r2 = await ejecutarOperacion({ rpc: rpcDeOperacion(op2), proveedor: p2 }, OP);
+    assert.equal(r2.estado_operacion, "pendiente");
+    assert.equal(op2.intentos, 3);
+    assert.equal(p2.llamadas.some((l) => l.metodo === "capturar"), false);
+
+    // Anular sin pago externo no llama al proveedor.
+    const p3 = crearProveedorFalso();
+    const rpc3 = rpcDeOperacion(opBase({ tipo: "anular", pago_externo_id: null }));
+    await ejecutarOperacion({ rpc: rpc3, proveedor: p3 }, OP);
+    assert.equal(p3.llamadas.length, 0);
+    assert.equal(rpc3.llamadas.at(-1)?.args.p_resultado, "rechazo");
+
+    // Reservar no se ejecuta aqui.
+    await assert.rejects(ejecutarOperacion({ rpc: rpcDeOperacion(opBase({ tipo: "reservar" })), proveedor: p3 }, OP),
+      conCodigo("operacion_no_disponible"));
+  });
+
+  const pendiente = (o: Partial<Parameters<typeof procesarEvento>[1]> = {}) => ({ id: EV, proveedor: "falso" as const,
+    tipo: "reserva.autorizada" as const, cuenta_externa_id: "acct_falso_B", objeto_id: "pi_falso_B", contracargo_id: null, ...o });
+
+  await test("procesar: evento antes que la orden queda pendiente", async () => {
+    const proveedor = crearProveedorFalso();
+    proveedor.fijarPago("pi_falso_B", pagoBase());
+    let existe = false;
+    const rpc = crearRpcFalso({
+      aplicar_evento_pago: () => existe
+        ? { aplicado: true, motivo: null, orden_id: ORDEN, estado: "autorizada", alerta: null }
+        : { aplicado: false, motivo: "orden_no_encontrada", orden_id: null, estado: null, alerta: null },
+      pagos_marcar_evento: () => null,
+    });
+    assert.equal(await procesarEvento({ rpc, proveedor }, pendiente()), "pendiente");
+    assert.deepEqual(rpc.llamadas.at(-1), { funcion: "pagos_marcar_evento",
+      args: { p_evento_id: EV, p_procesado: false, p_error: "orden_no_encontrada" } });
+    existe = true;
+    assert.equal(await procesarEvento({ rpc, proveedor }, pendiente()), "procesado");
+    assert.deepEqual(rpc.llamadas.at(-1)?.args, { p_evento_id: EV, p_procesado: true, p_error: null });
+
+    // Repetido tambien se da por procesado; proveedor caido lo deja pendiente.
+    const rpc2 = crearRpcFalso({
+      aplicar_evento_pago: () => ({ aplicado: false, motivo: "repetido", orden_id: ORDEN, estado: "autorizada", alerta: null }),
+      pagos_marcar_evento: () => null,
+    });
+    assert.equal(await procesarEvento({ rpc: rpc2, proveedor }, pendiente()), "procesado");
+    proveedor.programar("consultarPago", "desconocido");
+    assert.equal(await procesarEvento({ rpc: rpc2, proveedor }, pendiente()), "pendiente");
+    assert.equal(rpc2.llamadas.at(-1)?.args.p_error, "proveedor_no_disponible");
+  });
+
+  await test("procesar: usa el pago releido, no el del evento", async () => {
+    const proveedor = crearProveedorFalso();
+    proveedor.fijarPago("pi_falso_B", pagoBase({ capturable: 1000 }));
+    const avisos: string[] = [];
+    const rpc = crearRpcFalso({
+      aplicar_evento_pago: () => ({ aplicado: true, motivo: null, orden_id: ORDEN, estado: "cancelada", alerta: "inconsistencia" }),
+      pagos_marcar_evento: () => null,
+    });
+    await procesarEvento({ rpc, proveedor, avisar: (a) => avisos.push(a) }, pendiente());
+    const enviado = rpc.llamadas.find((l) => l.funcion === "aplicar_evento_pago")?.args.p_evento as EventoNormalizado;
+    assert.equal(enviado.pago?.capturable, 1000);
+    assert.deepEqual({ ...enviado, pago: null }, { tipo: "reserva.autorizada", proveedor: "falso",
+      cuentaExternaId: "acct_falso_B", pagoExternoId: "pi_falso_B", pago: null, contracargo: null, cuenta: null });
+    assert.deepEqual(avisos, ["inconsistencia"]);
+
+    // Contracargos y cuentas se releen con su propio metodo.
+    proveedor.fijarContracargo("dp_falso", { id: "dp_falso", monto: 15000, motivo: "fraudulent", estado: "perdido", fechaLimite: null });
+    await procesarEvento({ rpc, proveedor }, pendiente({ tipo: "contracargo.cerrado", contracargo_id: "dp_falso" }));
+    const cc = rpc.llamadas.filter((l) => l.funcion === "aplicar_evento_pago").at(-1)?.args.p_evento as EventoNormalizado;
+    assert.equal(cc.contracargo?.estado, "perdido");
+    assert.equal(cc.pagoExternoId, "pi_falso_B");
+    proveedor.fijarCuenta("acct_falso_B", { estado: "restringida", puedeCobrar: false });
+    await procesarEvento({ rpc, proveedor }, pendiente({ tipo: "cuenta.actualizada", objeto_id: "acct_falso_B" }));
+    const cu = rpc.llamadas.filter((l) => l.funcion === "aplicar_evento_pago").at(-1)?.args.p_evento as EventoNormalizado;
+    assert.deepEqual(cu.cuenta, { estado: "restringida", puedeCobrar: false });
+    assert.equal(cu.pagoExternoId, null);
+  });
+
+  await test("proveedor falso: misma clave, mismo PaymentIntent", async () => {
+    const proveedor = crearProveedorFalso();
+    const a = await proveedor.crearReserva({ ordenId: ORDEN, cuentaId: "acct_falso_B", monto: 15000, comision: 0, clave: OP });
+    const b = await proveedor.crearReserva({ ordenId: ORDEN, cuentaId: "acct_falso_B", monto: 15000, comision: 0, clave: OP });
+    assert.deepEqual(a, b);
+    const c = await proveedor.crearReserva({ ordenId: ORDEN, cuentaId: "acct_falso_B", monto: 15000, comision: 0,
+      clave: "30000000-0000-4000-8000-000000000002" });
+    assert.notEqual(c.pagoId, a.pagoId);
+    proveedor.programar("crearReserva", "desconocido");
+    await assert.rejects(proveedor.crearReserva({ ordenId: ORDEN, cuentaId: "acct_falso_B", monto: 15000, comision: 0,
+      clave: "30000000-0000-4000-8000-000000000003" }), conCodigo("proveedor_no_disponible"));
+    await assert.rejects(proveedor.verificarWebhook("{}", "otra"), conCodigo("firma_invalida"));
+    assert.deepEqual(await proveedor.verificarWebhook('{"id":"evt_x"}', "firma-falsa-valida"), { id: "evt_x" });
+    const cuenta1 = await proveedor.crearCuentaVendedor({ userId: "u", clave: "cuenta-fila-0" });
+    const cuenta2 = await proveedor.crearCuentaVendedor({ userId: "u", clave: "cuenta-fila-0" });
+    assert.equal(cuenta1.cuentaId, cuenta2.cuentaId);
   });
 
   console.log(`${pruebas} pruebas`);
