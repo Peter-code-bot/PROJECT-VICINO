@@ -1,5 +1,6 @@
 // Respuestas y lectura de peticiones de las funciones de pagos. Modulo puro
 // (Request, Response, TextDecoder y TextEncoder existen en Deno y en Node 22).
+import { esUuid } from "./contrato.ts";
 import { ErrorPagos } from "./tipos.ts";
 
 /** Las mismas de supabase/functions/delete-account/index.ts. */
@@ -107,4 +108,11 @@ export function bearer(req: Request): string | null {
   if (v === null) return null;
   const m = /^Bearer\s+(\S+)\s*$/i.exec(v);
   return m ? (m[1] as string) : null;
+}
+
+/** Un campo uuid del cuerpo, o solicitud_invalida. */
+export function campoUuid(cuerpo: Record<string, unknown>, campo: string): string {
+  const v = cuerpo[campo];
+  if (!esUuid(v)) throw solicitudInvalida();
+  return v.toLowerCase();
 }
