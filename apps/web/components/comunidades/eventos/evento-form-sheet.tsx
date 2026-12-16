@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Loader2, MapPin, Plus } from "lucide-react";
-import * as Sentry from "@sentry/nextjs";
+import { reportarError } from "@/lib/observability/reportar";
 import {
   EVENTO_DESCRIPCION_MAX,
   EVENTO_DIRECCION_MAX,
@@ -287,7 +287,7 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
       onOcupado(true);
       await enviar(validado.envio);
     } catch (fallo) {
-      Sentry.captureException(fallo, { tags: TAGS_FORMULARIO_EVENTO });
+      reportarError(fallo, { tags: TAGS_FORMULARIO_EVENTO });
       setError(MENSAJE_GENERICO);
     } finally {
       setFase("libre");

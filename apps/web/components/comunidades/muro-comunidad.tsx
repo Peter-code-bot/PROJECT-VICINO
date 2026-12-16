@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import * as Sentry from "@sentry/nextjs";
 import { Loader2, MessageSquare } from "lucide-react";
+import { reportarError } from "@/lib/observability/reportar";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { cargarMuro, cargarMuroUnificado, publicarEnComunidad } from "@/app/(marketplace)/comunidades/actions";
 import { cargarEventosDePublicaciones } from "@/app/(marketplace)/comunidades/acciones-muro";
@@ -149,7 +149,7 @@ export function MuroComunidad({
       const r = await cargarEventosDePublicaciones(postIds);
       if ("data" in r) setEventos((prev) => conEventos(prev, r.data));
     } catch (fallo) {
-      Sentry.captureException(fallo, { tags: TAGS_EVENTOS });
+      reportarError(fallo, { tags: TAGS_EVENTOS });
     }
   }
 

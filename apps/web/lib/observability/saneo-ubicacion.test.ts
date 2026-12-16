@@ -507,6 +507,7 @@ test("sanearEvento quita el arbol de rutas de Next y oculta el token en las dema
           "Next-Router-State-Tree": arbol,
           "next-action": "sintetico",
           "x-now-route-matches": parametros,
+          "x-matched-path": parametros,
           "user-agent": "sintetico",
         },
       },
@@ -515,7 +516,7 @@ test("sanearEvento quita el arbol de rutas de Next y oculta el token en las dema
   assert.deepEqual(error.request.headers, {
     host: "vicinomarket.com",
     "next-action": "sintetico",
-    "x-now-route-matches": "nxtPtoken=[token]",
+    "x-matched-path": "nxtPtoken=[token]",
     "user-agent": "sintetico",
   });
 
@@ -529,6 +530,7 @@ test("sanearEvento quita el arbol de rutas de Next y oculta el token en las dema
           data: {
             "http.request.header.next_router_state_tree": arbol,
             "http.request.header.x_now_route_matches": parametros,
+            "http.request.header.x_matched_path": parametros,
             "http.request.header.next_action": "sintetico",
           },
         },
@@ -539,6 +541,7 @@ test("sanearEvento quita el arbol de rutas de Next y oculta el token en las dema
           data: {
             "http.request.header.next_router_state_tree": arbol,
             "http.request.header.x_now_route_matches": [parametros],
+            "http.request.header.x_matched_path": [parametros],
             "http.request.header.user_agent": "sintetico",
           },
         },
@@ -546,11 +549,11 @@ test("sanearEvento quita el arbol de rutas de Next y oculta el token en las dema
     }),
   );
   assert.deepEqual(transaccion.contexts.trace.data, {
-    "http.request.header.x_now_route_matches": "nxtPtoken=[token]",
+    "http.request.header.x_matched_path": "nxtPtoken=[token]",
     "http.request.header.next_action": "sintetico",
   });
   assert.deepEqual(transaccion.spans[0]?.data, {
-    "http.request.header.x_now_route_matches": ["nxtPtoken=[token]"],
+    "http.request.header.x_matched_path": ["nxtPtoken=[token]"],
     "http.request.header.user_agent": "sintetico",
   });
 

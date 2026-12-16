@@ -852,6 +852,7 @@ test("el arbol de rutas de Next no deja el token en el error, la transaccion ni 
           "next-router-state-tree": arbol,
           // Los parametros de la ruta, como los manda Vercel (server/base-server.js).
           "x-now-route-matches": `nxtPtoken=${token}`,
+          "x-matched-path": `nxtPtoken=${token}`,
         },
       },
     });
@@ -874,17 +875,19 @@ test("el arbol de rutas de Next no deja el token en el error, la transaccion ni 
   const request = errores[0]?.request as Request;
   assert.equal(request.headers?.["next-router-state-tree"], undefined);
   assert.equal(request.headers?.["next-action"], "sintetico");
-  assert.equal(request.headers?.["x-now-route-matches"], "nxtPtoken=[token]");
+  assert.equal(request.headers?.["x-now-route-matches"], undefined);
+  assert.equal(request.headers?.["x-matched-path"], "nxtPtoken=[token]");
 
   const transacciones = itemsDe(sobres, "transaction");
   assert.equal(transacciones.length, 1);
   const transaccion = transacciones[0] ?? {};
   assert.equal((transaccion.request as Request | undefined)?.headers?.["next-router-state-tree"], undefined);
   const traza = (transaccion.contexts as { trace?: { data?: Record<string, unknown> } }).trace;
-  // El SDK si copio las cabeceras al span raiz: la de la accion se queda; el arbol, no.
+  // El SDK si copio las cabeceras al span raiz: la de la accion se queda; el arbol y x-now-route-matches, no.
   assert.equal(traza?.data?.["http.request.header.next_action"], "sintetico");
   assert.equal(traza?.data?.["http.request.header.next_router_state_tree"], undefined);
-  assert.equal(traza?.data?.["http.request.header.x_now_route_matches"], "nxtPtoken=[token]");
+  assert.equal(traza?.data?.["http.request.header.x_now_route_matches"], undefined);
+  assert.equal(traza?.data?.["http.request.header.x_matched_path"], "nxtPtoken=[token]");
   const spans = (transaccion.spans ?? []) as Array<{ description?: string; data?: Record<string, unknown> }>;
   const accion = spans.find((span) => span.description === "canjearInvitacion");
   assert.ok(accion, "falta el span de la accion");
