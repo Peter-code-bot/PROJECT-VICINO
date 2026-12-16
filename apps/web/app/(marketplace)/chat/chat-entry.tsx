@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { iniciarConversacion } from "./actions";
 import { chatEntryRequest, chatEntryDestination } from "@/lib/atribucion/chat-entry";
+import { prepararAperturaCompra } from "@/lib/atribucion/compra-panel-captura";
 
 export function ChatEntry({ sellerId, productId, intent, purchaseKey }: {
   sellerId: string; productId?: string; intent?: string; purchaseKey?: string;
@@ -18,13 +19,15 @@ export function ChatEntry({ sellerId, productId, intent, purchaseKey }: {
     function enter() {
       if (subscribed || document.visibilityState !== "visible") return;
       subscribed = true;
-      request.current ??= iniciarConversacion(chatEntryRequest(sellerId, productId, intent, purchaseKey));
+      const entrada = chatEntryRequest(sellerId, productId, intent, purchaseKey);
+      request.current ??= iniciarConversacion(entrada);
       request.current.then((result) => {
         if (cancelled) return;
         if (result.error) {
           router.replace(result.error.includes("contigo mismo") ? "/chat?selfChatError=1" : `/chat?chatError=${encodeURIComponent(result.error)}`);
         } else if (result.chatId) {
-          router.replace(chatEntryDestination(result.chatId, productId, intent, purchaseKey));
+          const compraLista = !!result.messageId && !!entrada.clave && prepararAperturaCompra(result.chatId, entrada.clave);
+          router.replace(chatEntryDestination(result.chatId, productId, intent, purchaseKey, compraLista));
         } else setFailed(true);
       }).catch(() => { if (!cancelled) setFailed(true); });
     }

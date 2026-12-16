@@ -8,9 +8,6 @@ import {
   type PresenciaPanel,
 } from "@/lib/admin/actividad-panel";
 import { avisoSinMarcar, notaDeComunidad } from "@/lib/admin/cuentas-fuera-de-metricas";
-import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
-import { metricsPeriod } from "@/lib/metricas/read-report";
-import { BehaviorPanel } from "@/components/metricas/behavior-panel";
 import { HistorialActividad } from "@/components/metricas/historial-actividad";
 import { InventarioVentas, PorAtender, ResumenAdmin } from "@/components/metricas/resumen-admin";
 
@@ -61,20 +58,18 @@ async function cargarComunidad(supabase: AdminClient) {
 }
 
 export default async function AdminDashboardPage({ searchParams }: {
-  searchParams: Promise<{ periodo?: string; vista?: string; desfase?: string }>;
+  searchParams: Promise<{ vista?: string; desfase?: string }>;
 }) {
   // La navegación RSC parcial también tiene que comprobar el rol antes de crear el cliente de servicio.
   const { supabase } = await requireAdminPage();
   const params = await searchParams;
   const ahora = new Date();
   const periodo = actividadPeriodo(params.vista, params.desfase, ahora);
-  const diasComportamiento = metricsPeriod(params.periodo);
   const inicioMes = `${actividadPeriodo("mensual", "0", ahora).inicio}T00:00:00-06:00`;
 
-  const [actividad, comunidad, behavior, inventario, todas, mes, verificaciones, disputas, reportes] = await Promise.all([
+  const [actividad, comunidad, inventario, todas, mes, verificaciones, disputas, reportes] = await Promise.all([
     cargarActividad(supabase, periodo),
     cargarComunidad(supabase),
-    loadBehaviorReport("admin", diasComportamiento),
     supabase.from("products_services").select("id", { count: "exact", head: true }).eq("estatus", "disponible"),
     supabase.from("sale_confirmations").select("precio_acordado", { count: "exact" }).eq("status", "completed"),
     supabase.from("sale_confirmations").select("id", { count: "exact", head: true }).eq("status", "completed").gte("completed_at", inicioMes),
@@ -105,12 +100,6 @@ export default async function AdminDashboardPage({ searchParams }: {
       )}
       <PorAtender verificaciones={verificaciones.count} disputas={disputas.count} reportes={reportes.count} />
       <HistorialActividad datos={actividad.actividad} periodo={periodo} estado={actividad.estado} />
-      {(behavior.estado === "disponible" || behavior.estado === "error") && (
-        <details className="rounded-2xl border border-border/55 bg-card px-3">
-          <summary className="min-h-11 cursor-pointer py-3 text-lg font-heading font-semibold">Análisis</summary>
-          <div className="pb-4"><BehaviorPanel result={behavior} scope="admin" days={diasComportamiento} /></div>
-        </details>
-      )}
       <InventarioVentas publicaciones={inventario.count} ventas={todas.count} volumen={volumen} />
     </div>
   );

@@ -62,6 +62,14 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     tachar: { p_enlaces: { whatsapp_numero: "+52 000 000 0000", instagram_usuario: "cuenta_sintetica_ig", facebook_messenger: true } },
     dejar: {},
   },
+  registrar_toque_compra_panel: {
+    tachar: { p_clave: "6cd578d2-ce3a-45e7-87a1-be0d552b1a48", p_producto_id: "fe97895a-731c-4496-9585-0cd36614dbc4" },
+    dejar: {},
+  },
+  registrar_chat_compra_panel: {
+    tachar: { p_clave: "6cd578d2-ce3a-45e7-87a1-be0d552b1a48", p_chat_id: "86ea5761-f7a0-4cb6-af27-e3469c425c83" },
+    dejar: {},
+  },
   set_username: { tachar: { p_username: USUARIO }, dejar: {} },
   // Las sugerencias salen del correo y del nombre de la persona.
   consultar_usuarios_onboarding: {
