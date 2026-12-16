@@ -165,6 +165,44 @@ export async function fallaCon(sql: string, params: unknown[], code: string): Pr
   await db.exec("ROLLBACK TO SAVEPOINT intento");
 }
 
+/** Dentro de sinRastro: una sentencia con el rol y los claims de una peticion de Supabase, como
+ * comoRol pero en un SAVEPOINT de la transaccion de la prueba: si falla, se deshace solo ella; si
+ * pasa, su efecto se queda hasta el ROLLBACK de sinRastro. Vuelve al dueno al terminar. */
+export async function rolDentro(rol: Rol, claims: Readonly<Record<string, string>>, sql: string,
+  params: unknown[] = []): Promise<any> {
+  assert.ok(dentroDeSinRastro, "rolDentro usa un SAVEPOINT: va dentro de sinRastro (fuera, comoRol)");
+  await db.exec(`SAVEPOINT como_rol; SET LOCAL ROLE ${rol};`);
+  const limpiar = async () => {
+    await db.exec("RESET ROLE");
+    for (const nombre of ["request.jwt.claim.sub", "request.jwt.claim.role", "request.jwt.claims"])
+      await db.query("SELECT set_config($1, '', true)", [nombre]);
+  };
+  try {
+    for (const [nombre, valor] of Object.entries(claims))
+      await db.query("SELECT set_config($1, $2, true)", [nombre, valor]);
+    const result = await scalar(sql, params);
+    await limpiar();
+    await db.exec("RELEASE SAVEPOINT como_rol");
+    return result;
+  } catch (error) {
+    await db.exec("ROLLBACK TO SAVEPOINT como_rol; RELEASE SAVEPOINT como_rol;");
+    await limpiar();
+    throw error;
+  }
+}
+
+/** asActor dentro de sinRastro. */
+export async function actorDentro(actor: string | null, sql: string, params: unknown[] = []): Promise<any> {
+  return rolDentro("authenticated",
+    { "request.jwt.claim.sub": actor ?? "", "request.jwt.claim.role": "authenticated" }, sql, params);
+}
+
+/** asService dentro de sinRastro. */
+export async function servicioDentro(sql: string, params: unknown[] = []): Promise<any> {
+  return rolDentro("service_role", { "request.jwt.claim.role": "service_role",
+    "request.jwt.claims": JSON.stringify({ role: "service_role" }) }, sql, params);
+}
+
 /** Dentro de sinRastro: la sentencia debe fallar con `code` y `hint`; el SAVEPOINT deja viva la transaccion. */
 export async function fallaConHint(sql: string, params: unknown[], code: string, hint: string): Promise<void> {
   assert.ok(dentroDeSinRastro, "fallaConHint usa un SAVEPOINT: va dentro de sinRastro");
