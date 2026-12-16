@@ -1,7 +1,8 @@
 # Arnes de la bandeja de WhatsApp
 
-Ejecuta `supabase/migrations/20261108180000_bandeja_whatsapp.sql` completa en un
-PostgreSQL embebido (paquete `embedded-postgres`, con pgcrypto) imitando lo minimo
+Ejecuta `supabase/migrations/20261216130000_bandeja_whatsapp.sql` completa en un
+PostgreSQL embebido (PGlite, `@electric-sql/pglite` con pgcrypto, devDependency de la
+raiz del repo) imitando lo minimo
 de Supabase que la migracion toca (roles `anon`/`authenticated`/`service_role`,
 `auth.uid()`, `vault.decrypted_secrets`, `extensions.hmac`, `has_role`, `profiles`,
 `user_roles`, la publicacion `supabase_realtime`) y ejercita los RPC bajo roles
@@ -12,11 +13,11 @@ Existe porque `scripts/db-probe.mjs` no acepta PL/pgSQL (rechaza la palabra END)
 pueden ejercitar antes de produccion.
 
 ```bash
-cd scripts/sql/arnes-bandeja-whatsapp && npm install && npm run probar
+pnpm install   # el del repo; no hace falta instalar nada aparte
+node scripts/sql/arnes-bandeja-whatsapp/arnes.mjs
 ```
 
-Levanta un servidor en el puerto 54329 en una carpeta temporal `data-db/` (se borra
-al terminar), imprime una linea `ok`/`FALLO` por comprobacion y sale con 0 solo si
+Corre en memoria (sin puerto ni carpeta de datos), imprime una linea `ok`/`FALLO` por comprobacion y sale con 0 solo si
 todo esta en verde. No tiene nada que ver con produccion ni lee ningun `.env`.
 
 Las comprobaciones cubren: privilegios y RLS, firma valida/invalida/mal formada
@@ -25,4 +26,7 @@ que no son array, timestamps del futuro, avisos fuera de orden, numero no conect
 (evento recortado), aislamiento entre dos negocios y el admin, preparar/cerrar envio,
 estados que no retroceden y estados huerfanos (carrera con cerrar_envio), ventana de
 24 h, ritmo, marcar leida, pausa (solo admin; sigue recibiendo, no responde),
-desconectar un canal (cascada), FK compuestas y las cuatro purgas.
+desconectar un canal (cascada), FK compuestas, las cuatro purgas y que borrar el
+perfil del negocio (lo que hace `delete_user_data` al final) no deja nada de su bandeja.
+
+Hasta el 16-dic-2026 usaba `embedded-postgres` + `pg`, instalados aparte con npm.

@@ -38,7 +38,7 @@ tras haber pasado la ruta, the system SHALL responder 401 y reportarlo a Sentry 
 secretos divergen).
 
 Anclado en `apps/web/app/api/webhooks/whatsapp/route.ts` (POST),
-`apps/web/lib/whatsapp/firma.ts` y `supabase/migrations/20261108180000_bandeja_whatsapp.sql`
+`apps/web/lib/whatsapp/firma.ts` y `supabase/migrations/20261216130000_bandeja_whatsapp.sql`
 (seccion 4).
 
 #### Scenario: Firma valida

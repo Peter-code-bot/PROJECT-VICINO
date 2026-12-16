@@ -168,6 +168,16 @@ export const COLUMNAS_REDACTADAS = {
   // o una direccion. Cada vendedor tiene un solo programa vivo: el nombre no dice
   // cual fallo.
   loyalty_programa_guardar: ["p_nombre", "p_premio", "p_condiciones"],
+
+  // Bandeja de WhatsApp (PR #98). El cuerpo del webhook trae los mensajes, los
+  // numeros y los nombres de perfil de los clientes del negocio; p_texto es lo
+  // que el negocio les responde. El wamid de WhatsApp lleva codificado el numero
+  // del cliente y el detalle de error de Meta puede repetirlo. numero_mostrado
+  // es el telefono del negocio. Quedan la firma, los ids y el codigo de error.
+  ingerir_webhook_whatsapp: ["p_cuerpo"],
+  preparar_envio_whatsapp: ["p_texto"],
+  cerrar_envio_whatsapp: ["p_wamid", "p_error_detalle"],
+  conectar_canal_whatsapp: ["p_numero_mostrado"],
 } as const satisfies ReglasDeRedaccion;
 
 /**

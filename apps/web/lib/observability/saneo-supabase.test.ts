@@ -171,6 +171,20 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     tachar: { p_nombre: "Sellos Sinteticos", p_premio: "Premio sintetico", p_condiciones: TEXTO_LIBRE },
     dejar: { p_meta_sellos: 10, p_color: "#1F5A4E", p_plantilla: "clasica" },
   },
+  // Bandeja de WhatsApp: lo que escriben el cliente y el negocio, y los numeros.
+  ingerir_webhook_whatsapp: {
+    tachar: { p_cuerpo: `{"object":"whatsapp_business_account","entry":[{"changes":[{"value":{"messages":[{"from":"0000000000","text":{"body":"${TEXTO_LIBRE}"}}]}}]}]}` },
+    dejar: { p_firma: `sha256=${"0".repeat(64)}` },
+  },
+  preparar_envio_whatsapp: { tachar: { p_texto: TEXTO_LIBRE }, dejar: { p_conversacion_id: ID_FILA } },
+  cerrar_envio_whatsapp: {
+    tachar: { p_wamid: "wamid.SINTETICO0000000000000000", p_error_detalle: "Detalle sintetico: el 000 000 0000 no recibe" },
+    dejar: { p_mensaje_id: ID_FILA, p_error_codigo: 131030 },
+  },
+  conectar_canal_whatsapp: {
+    tachar: { p_numero_mostrado: "+00 000 000 0000" },
+    dejar: { p_negocio_id: ID_FILA, p_phone_number_id: "000000000000000", p_waba_id: "000000000000000" },
+  },
 };
 
 /** Los textos de un valor, a cualquier profundidad: lo que no puede aparecer en lo que se manda. */

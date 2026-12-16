@@ -158,6 +158,11 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "reserve_product_video_job",
   // Resenas: solo se leen (las que se escriben tienen su linea).
   "leer_resenas_local",
+  // Bandeja de WhatsApp (PR #98): ids y una bandera. Las que llevan texto o
+  // numeros tienen su linea en COLUMNAS_REDACTADAS.
+  "cambiar_estado_canal_whatsapp",
+  "eliminar_canal_whatsapp",
+  "marcar_leida_conversacion_whatsapp",
 ]);
 
 /**

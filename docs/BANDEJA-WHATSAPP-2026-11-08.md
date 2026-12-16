@@ -68,7 +68,7 @@ Negocio abre /seller/bandeja
 
 | Pieza | Archivo |
 | --- | --- |
-| Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261108180000_bandeja_whatsapp.sql` |
+| Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261216130000_bandeja_whatsapp.sql` |
 | Arnes que la ejecuta en un Postgres embebido (120 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
 | Webhook (GET verificacion, POST avisos) | `apps/web/app/api/webhooks/whatsapp/route.ts` |
 | Cliente de Graph (enviar texto, marcar leido; `server-only`) | `apps/web/lib/whatsapp/graph.ts` |
@@ -189,11 +189,11 @@ El token de "Generate access token" de API Setup caduca en horas; no sirve para 
 9. Aplicar la migracion y regenerar tipos:
 
    ```bash
-   node scripts/apply-migration.mjs supabase/migrations/20261108180000_bandeja_whatsapp.sql --dry-run
+   node scripts/apply-migration.mjs supabase/migrations/20261216130000_bandeja_whatsapp.sql --dry-run
    ```
 
    ```bash
-   node scripts/apply-migration.mjs supabase/migrations/20261108180000_bandeja_whatsapp.sql
+   node scripts/apply-migration.mjs supabase/migrations/20261216130000_bandeja_whatsapp.sql
    ```
 
    ```bash
@@ -286,20 +286,21 @@ base (va a Sentry y Meta reintenta).
 
 `scripts/db-probe.mjs` no acepta PL/pgSQL (rechaza la palabra END) y el `--dry-run` de
 `apply-migration.mjs` solo imprime. Por eso existe `scripts/sql/arnes-bandeja-whatsapp/`:
-ejecuta la migracion completa en un **PostgreSQL 18 embebido** (paquete
-`embedded-postgres`, con pgcrypto) imitando lo minimo de Supabase (roles
+ejecuta la migracion completa en un **PostgreSQL embebido** (PGlite,
+`@electric-sql/pglite` con pgcrypto, devDependency de la raiz; hasta el 16-dic-2026 era
+`embedded-postgres`) imitando lo minimo de Supabase (roles
 anon/authenticated, `auth.uid()`, `vault.decrypted_secrets`, `has_role`, `profiles`,
-`user_roles`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy son 120
-comprobaciones en verde: privilegios y RLS, firma valida/invalida/mal formada (P0401),
+`user_roles`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (16-dic-2026) son 123
+comprobaciones en verde, y CI las corre en el job de pruebas unitarias: privilegios y RLS, firma valida/invalida/mal formada (P0401),
 cuerpo no JSON y con U+0000, duplicados por cuerpo y por wamid, contactos que no son array,
 timestamps del futuro, avisos fuera de orden, numero no conectado (evento recortado),
 aislamiento entre dos negocios y el admin, preparar/cerrar envio, estados que no retroceden
 y estados huerfanos (carrera con cerrar_envio), ventana de 24 h, ritmo, marcar leida,
-pausa (solo admin; sigue recibiendo), desconectar un canal (cascada), FK compuestas y las
-cuatro purgas.
+pausa (solo admin; sigue recibiendo), desconectar un canal (cascada), FK compuestas, las
+cuatro purgas y que borrar el perfil del negocio no deja nada de su bandeja.
 
 ```bash
-cd scripts/sql/arnes-bandeja-whatsapp && npm install && npm run probar
+pnpm install && node scripts/sql/arnes-bandeja-whatsapp/arnes.mjs
 ```
 
 El bloque VERIFY de la migracion reproduce lo esencial contra produccion.

@@ -1,32 +1,23 @@
-// Arnes local de la bandeja de WhatsApp: levanta un Postgres embebido, imita lo
-// minimo de Supabase que la migracion toca y ejercita los RPC con roles reales.
-// Nada de esto toca produccion. Ver README.md.
-import EmbeddedPostgres from "embedded-postgres";
-import pg from "pg";
+// Arnes local de la bandeja de WhatsApp: levanta un Postgres embebido (PGlite,
+// con pgcrypto), imita lo minimo de Supabase que la migracion toca y ejercita
+// los RPC con roles reales. Nada de esto toca produccion. Ver README.md.
+//
+// Hasta el 16-dic-2026 usaba embedded-postgres + pg, que se instalaban aparte
+// con npm. Ahora usa @electric-sql/pglite, que ya es devDependency de la raiz
+// (lo usan los demas arneses SQL), asi que basta con el pnpm install del repo.
+import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
-const MIGRACION = path.resolve(process.argv[2] ?? path.join(AQUI, "..", "..", "..", "supabase", "migrations", "20261108180000_bandeja_whatsapp.sql"));
+const MIGRACION = path.resolve(process.argv[2] ?? path.join(AQUI, "..", "..", "..", "supabase", "migrations", "20261216130000_bandeja_whatsapp.sql"));
 if (!fs.existsSync(MIGRACION)) {
   console.error(`No existe la migracion: ${MIGRACION}`);
   process.exit(2);
 }
-const PORT = Number(process.env.PUERTO_ARNES ?? 54329);
-const DATA = path.join(AQUI, "data-db");
-fs.rmSync(DATA, { recursive: true, force: true });
-
-const servidor = new EmbeddedPostgres({
-  databaseDir: DATA,
-  user: "postgres",
-  password: "postgres",
-  port: PORT,
-  persistent: false,
-  autoRehydrateSymlinks: true,
-  initdbFlags: ["--encoding=UTF8", "--locale=C"],
-});
 
 const A = "00000000-0000-4000-8000-00000000000a"; // negocio con numero
 const B = "00000000-0000-4000-8000-00000000000b"; // otro negocio (recibira un segundo numero)
@@ -81,11 +72,12 @@ const ok = (cond, msg, detalle) => {
 };
 
 async function principal() {
-  await servidor.initialise();
-  await servidor.start();
-  const cliente = new pg.Client({ host: "localhost", port: PORT, user: "postgres", password: "postgres", database: "postgres" });
-  await cliente.connect();
-  const q = (sql, params) => cliente.query(sql, params);
+  const db = await PGlite.create({ extensions: { pgcrypto } });
+  // Misma forma que el cliente de pg: { rows, rowCount }.
+  const q = async (sql, params) => {
+    const r = await db.query(sql, params);
+    return { rows: r.rows, rowCount: r.affectedRows ?? 0 };
+  };
 
   async function como(rol, sub, fn) {
     await q("BEGIN");
@@ -148,9 +140,8 @@ async function principal() {
   console.log("== aplicando la migracion");
   const sql = fs.readFileSync(MIGRACION, "utf8");
   ok(!/[^\x00-\x7f]/.test(sql), "la migracion es ASCII puro");
-  await q("BEGIN");
-  await q(sql);
-  await q("COMMIT");
+  // Varias sentencias: exec usa el protocolo simple, como psql.
+  await db.exec(`BEGIN;\n${sql}\nCOMMIT;`);
   console.log("  ok   migracion aplicada sin errores");
 
   console.log("== privilegios y forma");
@@ -419,15 +410,25 @@ async function principal() {
   const sigueConMensajes = (await q(`SELECT count(*)::int n FROM public.conversaciones_whatsapp WHERE id = $1`, [convId])).rows[0].n;
   ok(borradasConv === 1 && sigueConMensajes === 1, "la purga de conversaciones borra la vieja sin mensajes y conserva la que aun tiene", { borradasConv, sigueConMensajes });
 
-  await cliente.end();
-  await servidor.stop();
-  fs.rmSync(DATA, { recursive: true, force: true });
+  console.log("== borrar la cuenta del negocio limpia su bandeja");
+  // delete_user_data (master) borra la fila de profiles al final; todo lo de
+  // la bandeja cuelga de profiles con ON DELETE CASCADE. Aqui se borra el
+  // perfil directo, que es lo que esa funcion hace con la bandeja.
+  await q(`INSERT INTO public.estados_huerfanos_whatsapp (wamid, negocio_id, estado) VALUES ('wamid.HUERFANOBORRADO000000000', $1, 'entregado') ON CONFLICT DO NOTHING`, [A]);
+  const antes = (await q(`SELECT (SELECT count(*)::int FROM public.canales_whatsapp WHERE negocio_id = $1) k, (SELECT count(*)::int FROM public.conversaciones_whatsapp WHERE negocio_id = $1) c, (SELECT count(*)::int FROM public.mensajes_whatsapp WHERE negocio_id = $1) m, (SELECT count(*)::int FROM public.estados_huerfanos_whatsapp WHERE negocio_id = $1) h`, [A])).rows[0];
+  ok(antes.k === 1 && antes.c > 0 && antes.m > 0 && antes.h > 0, "antes del borrado Ana tiene canal, conversaciones, mensajes y un estado huerfano", antes);
+  await q(`DELETE FROM public.profiles WHERE id = $1`, [A]);
+  const despues = (await q(`SELECT (SELECT count(*)::int FROM public.canales_whatsapp WHERE negocio_id = $1) k, (SELECT count(*)::int FROM public.conversaciones_whatsapp WHERE negocio_id = $1) c, (SELECT count(*)::int FROM public.mensajes_whatsapp WHERE negocio_id = $1) m, (SELECT count(*)::int FROM public.estados_huerfanos_whatsapp WHERE negocio_id = $1) h`, [A])).rows[0];
+  ok(despues.k === 0 && despues.c === 0 && despues.m === 0 && despues.h === 0, "al borrar el perfil no queda nada de su bandeja", despues);
+  const deOtros = (await q(`SELECT count(*)::int n FROM public.canales_whatsapp`)).rows[0].n;
+  ok(deOtros === 1, "el canal de otro negocio sigue en su lugar", deOtros);
+
+  await db.close();
   console.log(fallos === 0 ? "\nTODO EN VERDE" : `\n${fallos} FALLO(S)`);
   process.exit(fallos === 0 ? 0 : 1);
 }
 
 principal().catch(async (e) => {
   console.error("ERROR", e.code ?? "", e.message, e.position ? `pos ${e.position}` : "", e.where ?? "");
-  try { await servidor.stop(); } catch {}
   process.exit(1);
 });

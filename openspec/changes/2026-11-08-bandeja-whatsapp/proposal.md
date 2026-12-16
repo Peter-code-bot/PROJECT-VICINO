@@ -48,7 +48,7 @@ Lo que se decidio NO hacer aqui, a proposito:
 
 ## What changes
 
-1. **Migracion `20261108180000_bandeja_whatsapp.sql`**: `canales_whatsapp` (numero ↔
+1. **Migracion `20261216130000_bandeja_whatsapp.sql`**: `canales_whatsapp` (numero ↔
    negocio), `conversaciones_whatsapp`, `mensajes_whatsapp`, `eventos_webhook_whatsapp`;
    RLS solo-lectura por `negocio_id`; RPC `ingerir_webhook_whatsapp` (ejecutable por
    `anon`, verifica la firma de Meta con el App Secret del Vault y escribe en una

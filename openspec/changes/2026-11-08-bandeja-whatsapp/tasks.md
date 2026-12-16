@@ -23,13 +23,13 @@
 
 ## FASE 1 — Datos
 
-- [x] T-10 Migracion `20261108180000_bandeja_whatsapp.sql`: 5 tablas (incluida
+- [x] T-10 Migracion `20261216130000_bandeja_whatsapp.sql`: 5 tablas (incluida
       `estados_huerfanos_whatsapp`), RLS, 7 RPC + 2 ayudantes, FK compuestas, realtime,
       4 jobs de purga, bloque VERIFY.
 - [x] T-11 `database.types.ts` editado a mano (5 tablas, 9 funciones, FK compuestas).
 - [x] T-12 Arnes `scripts/sql/arnes-bandeja-whatsapp/` (PostgreSQL embebido con pgcrypto
       imitando Supabase): 120 comprobaciones bajo roles reales en verde.
-- [ ] T-13 **Pedro**: `node scripts/apply-migration.mjs supabase/migrations/20261108180000_bandeja_whatsapp.sql`
+- [ ] T-13 **Pedro**: `node scripts/apply-migration.mjs supabase/migrations/20261216130000_bandeja_whatsapp.sql`
       (antes `--dry-run`), luego `node scripts/gen-types.mjs` y el bloque VERIFY.
 - [ ] T-14 **Pedro**: crear el secreto `whatsapp_app_secret` en el Vault desde el SQL
       Editor con el App Secret de la app de Meta (docs, paso 10).

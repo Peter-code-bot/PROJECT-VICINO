@@ -645,3 +645,6 @@ jobs:
 
       - name: node --test de todos los *.test.ts
         run: cd apps/web && pnpm test
+
+      - name: Arnes SQL de la bandeja de WhatsApp (PGlite)
+        run: node scripts/sql/arnes-bandeja-whatsapp/arnes.mjs
