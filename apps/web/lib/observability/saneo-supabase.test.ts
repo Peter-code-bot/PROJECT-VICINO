@@ -162,6 +162,11 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     tachar: { p_descripcion: TEXTO_LIBRE },
     dejar: { p_nombre: "Comunidad Sintetica", p_categoria_id: ID_FILA, p_privada: true, p_creation_id: ID_FILA },
   },
+  // El cursor del directorio es el nombre visible del ultimo comercio.
+  comercios_de_comunidad: {
+    tachar: { p_despues_nombre: "Persona Sintetica" },
+    dejar: { p_community_id: ID_FILA, p_despues_id: ID_FILA, p_limite: 30 },
+  },
   editar_descripcion_comunidad: { tachar: { p_descripcion: TEXTO_LIBRE }, dejar: { p_community_id: ID_FILA } },
   // El vendedor explica por que revierte un sello: puede nombrar al cliente.
   loyalty_revertir_evento: { tachar: { p_motivo: "Se equivoco Persona Sintetica" }, dejar: { p_event_id: ID_FILA } },
