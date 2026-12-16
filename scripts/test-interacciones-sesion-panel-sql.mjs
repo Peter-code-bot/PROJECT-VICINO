@@ -5,12 +5,15 @@ import { PGlite } from "@electric-sql/pglite";
 const db = new PGlite();
 const privada = "actividad_panel_privada";
 const migracion = "20261215170000_interacciones_sesion_panel";
+const migracionSecciones = "20261216090000_interacciones_por_seccion";
 const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const admin = 90;
 const vendedor = 91;
 const producto = 101;
 const denegado = (error) => error.code === "42501";
 const agregado = "SELECT public.obtener_interacciones_panel() AS valor";
+const secciones = "SELECT public.obtener_interacciones_secciones_panel() AS valor";
+const puedeCapturar = "SELECT public.puede_capturar_interacciones_panel() AS valor";
 const cuenta = "SELECT public.obtener_sesiones_cuenta_panel($1) AS valor";
 const registrar = "SELECT public.registrar_interaccion_panel($1,$2,$3,$4) AS valor";
 
@@ -234,11 +237,149 @@ try {
   assert.equal(await valor(`SELECT count(*)::int AS valor FROM ${privada}.interacciones_eventos WHERE actor_id=$1`, [uid(1)]), 0);
   assert.equal(await valor(`SELECT count(*)::int AS valor FROM ${privada}.interacciones_accesos`), 2);
 
+  await cargar(`../supabase/migrations/${migracionSecciones}.sql`);
+  await assert.rejects(() => como(1, secciones), denegado);
+  await assert.rejects(() => como(admin, secciones, [], { anonima: true }), denegado);
+  for (const rol of ["anon", "service_role"]) {
+    await assert.rejects(() => como(admin, secciones, [], { rol }), denegado);
+    await assert.rejects(() => como(1, puedeCapturar, [], { rol }), denegado);
+  }
+  for (const rol of ["anon", "authenticated", "service_role"]) {
+    await assert.rejects(() => como(admin, `SELECT * FROM ${privada}.interacciones_exclusiones`, [], { rol }), denegado);
+  }
+
+  let medicion = await como(admin, secciones);
+  assert.equal(medicion.estado, "recopilando");
+  assert.match(medicion.desde, /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/);
+  await db.exec(`UPDATE ${privada}.interacciones_configuracion SET captura_en = NULL WHERE id`);
+  assert.deepEqual(await como(admin, secciones), { estado: "sin_medicion" });
+  assert.equal(await como(1, puedeCapturar), false);
+  await db.exec(`UPDATE ${privada}.interacciones_configuracion SET captura_en = now() + interval '1 hour' WHERE id`);
+  assert.equal(await como(1, puedeCapturar), false);
+  await db.exec(`UPDATE ${privada}.interacciones_configuracion
+    SET captura_en = now() - interval '15 days', secciones_desde = now() - interval '3 days' WHERE id`);
+  assert.equal(await como(1, puedeCapturar), true);
+  assert.equal(await como(null, puedeCapturar), false);
+  assert.equal(await como(1, puedeCapturar, [], { anonima: true }), false);
+  for (const actor of [16, 17, 18, 19, 20]) assert.equal(await como(actor, puedeCapturar), false);
+  for (const evento of ["chat:vista", "perfil:guardar", "mapa:enlace_c0d1e234", "actividad:control_0123abcd", "otras:boton_abcdef12"]) {
+    assert.equal(await capturar(1, 2000, { evento }), true);
+    await db.query(`DELETE FROM ${privada}.interacciones_eventos WHERE actor_id=$1 AND evento_id=$2`, [uid(1), uid(2000)]);
+  }
+  for (const evento of ["private:menu", "chat:datos_personales", "chat:boton_1234", "chat:boton_abcdefAB",
+    "ficha:boton_12345678\n", "Chat:menu", "perfil:menu:extra", "chat:publicacion_creada"]) {
+    assert.equal(await capturar(1, 2000, { evento }), false);
+  }
+  assert.equal(await capturar(1, 2000, { evento: "inicio_vista" }), true);
+  assert.equal(await capturar(1, 2001, { evento: "ficha:comprar", ficha: producto }), true);
+  assert.equal(await capturar(1, 2001, { evento: "ficha:comprar", ficha: producto }), true);
+  assert.equal(await capturar(1, 2001, { evento: "ficha:mensaje", ficha: producto }), false);
+  assert.equal(await capturar(5, 2001, { evento: "ficha:comprar", ficha: producto }), false);
+  assert.equal(await capturar(1, 2002, { evento: "chat:mensaje", ficha: producto }), false);
+  assert.equal(await capturar(1, producto, { evento: "publicar:publicacion_creada" }), false);
+  assert.equal(await capturar(1, producto, { evento: "publicar:publicacion_creada", ficha: producto }), false);
+  assert.equal(await capturar(vendedor, 2002, { evento: "publicar:publicacion_creada", ficha: producto }), false);
+  assert.equal(await capturar(vendedor, producto, { evento: "publicar:publicacion_creada", ficha: producto }), true);
+  assert.equal(await capturar(vendedor, producto, { evento: "publicar:publicacion_creada", ficha: producto }), true);
+  await db.query("UPDATE products_services SET created_at=now()-interval '6 minutes' WHERE id=$1", [uid(producto)]);
+  await db.query(`DELETE FROM ${privada}.interacciones_eventos WHERE actor_id=$1 AND evento_id=$2`, [uid(vendedor), uid(producto)]);
+  assert.equal(await capturar(vendedor, producto, { evento: "publicar:publicacion_creada", ficha: producto }), false);
+  await db.query(`INSERT INTO ${privada}.interacciones_eventos (actor_id, evento_id, sesion_id, evento, ocurrio_en)
+    SELECT $1, ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, $2, 'perfil:vista', now()
+    FROM generate_series(6001,7199) AS n`, [uid(6), uid(100)]);
+  assert.equal(await capturar(6, 7200, { evento: "perfil:menu" }), true);
+  assert.equal(await capturar(6, 7201, { evento: "perfil:menu" }), false);
+  assert.equal(await capturar(6, 7200, { evento: "perfil:menu" }), true);
+  await db.query(`UPDATE ${privada}.interacciones_eventos SET ocurrio_en = now() - interval '22 days' WHERE actor_id=$1`, [uid(6)]);
+  await db.exec(`SELECT ${privada}.interacciones_purgar()`);
+  assert.equal(await valor(`SELECT count(*)::int AS valor FROM ${privada}.interacciones_eventos WHERE actor_id=$1`, [uid(6)]), 0);
+
+  const finDiario = await valor("SELECT (now() AT TIME ZONE 'America/Mexico_City')::date::text AS valor");
+  const inicioDiario = await valor("SELECT ($1::date - 1)::text AS valor", [finDiario]);
+  const insertarDia = (evento, eventoId, actores, horas) => db.query(`
+    INSERT INTO ${privada}.interacciones_eventos (actor_id, evento_id, sesion_id, evento, ocurrio_en)
+    SELECT id, $1, $2, $3, (($4::date::timestamp + $6::int * interval '1 hour') AT TIME ZONE 'America/Mexico_City')
+    FROM profiles WHERE id = ANY($5::uuid[])`, [uid(eventoId), uid(100), evento, inicioDiario, actores, horas]);
+  await insertarDia("mapa:boton_1234abcd", 3000, cuentas.slice(0, 5), 0);
+  await insertarDia("mapa:boton_1234abcd", 3001, [uid(1)], 2);
+  await insertarDia("mapa:boton_1234abcd", 3002, [uid(16), uid(7)], 24);
+  await insertarDia("mapa:boton_1234abcd", 3003, [uid(8)], -1);
+  await insertarDia("mapa:control_12345678", 3004, [uid(1)], 1);
+  await insertarDia("buscar:filtro", 3005, cuentas.slice(0, 5), 1);
+  await insertarDia("buscar:filtro", 3006, cuentas.slice(0, 5), 2);
+  await insertarDia("buscar:filtro", 3007, [uid(16)], 2);
+  await insertarDia("chat:vista", 3008, cuentas.slice(0, 5), 1);
+  await insertarDia("actividad:menu", 3009, cuentas.slice(0, 15), 1);
+  await insertarDia("siguiendo_ir_inicio", 3010, cuentas.slice(0, 5), 3);
+  await insertarDia("otras:menu", 3011, [uid(1)], 2);
+  await insertarDia("ventas:filtro", 3012, cuentas.slice(0, 5), 3);
+  await insertarDia("ventas:filtro", 3013, [uid(1), uid(6)], 1);
+  medicion = await como(admin, secciones);
+  assert.equal(medicion.estado, "disponible");
+  assert.equal(medicion.desde, inicioDiario);
+  assert.equal(medicion.hasta, finDiario);
+  const seccion = (codigo) => medicion.secciones.find((fila) => fila.seccion === codigo);
+  assert.deepEqual(seccion("mapa"), { seccion: "mapa", personas: null, filas: [
+    { evento: "mapa:boton_1234abcd", personas: 5, sesiones: 5, pulsaciones: 6, ultima_hora: null, horas: null },
+  ] });
+  assert.deepEqual(seccion("chat"), { seccion: "chat", personas: null, filas: [
+    { evento: "chat:vista", personas: 5, sesiones: 5, pulsaciones: null, ultima_hora: seccion("chat").filas[0].ultima_hora, horas: null },
+  ] });
+  assert.equal(seccion("buscar").personas, 5);
+  assert.equal(seccion("buscar").filas[0].pulsaciones, 10);
+  const horaSegura = await valor(`SELECT to_jsonb((($1::date::timestamp + interval '2 hours')
+    AT TIME ZONE 'America/Mexico_City')) AS valor`, [inicioDiario]);
+  assert.equal(seccion("buscar").filas[0].ultima_hora, horaSegura);
+  assert.deepEqual(seccion("buscar").filas[0].horas.map(({ pulsaciones }) => pulsaciones), [5, 5]);
+  assert.equal(seccion("ventas").filas[0].ultima_hora, null);
+  assert.equal(seccion("ventas").filas[0].horas, null);
+  assert.equal(seccion("siguiendo").filas[0].evento, "siguiendo_ir_inicio");
+  assert.equal(seccion("actividad"), undefined);
+  assert.equal(seccion("otras"), undefined);
+
+  await db.query(`INSERT INTO ${privada}.interacciones_autorizaciones VALUES ($1,now()-interval '2 days',now()+interval '1 hour')`, [uid(1)]);
+  const detallePorSeccion = await consultar(admin, "@Cuenta_01");
+  assert.equal(detallePorSeccion.estado, "disponible");
+  assert.ok(detallePorSeccion.eventos.some(({ evento }) => evento === "inicio_vista"));
+  assert.ok(detallePorSeccion.eventos.some(({ evento }) => evento === "ficha:comprar"));
+  await db.query(`INSERT INTO ${privada}.interacciones_exclusiones (usuario_id) VALUES ($1)`, [uid(1)]);
+  assert.equal(await como(1, puedeCapturar), false);
+  assert.equal(await capturar(1, 4000, { evento: "buscar:menu" }), false);
+  assert.deepEqual(await consultar(admin, "@Cuenta_01"), sinAutorizacion);
+  medicion = await como(admin, secciones);
+  assert.equal(seccion("mapa"), undefined);
+  assert.equal(seccion("buscar"), undefined);
+
+  await db.query(`UPDATE ${privada}.interacciones_configuracion SET
+    secciones_desde = $1::date::timestamp AT TIME ZONE 'America/Mexico_City',
+    captura_en = ($1::date - 8)::timestamp AT TIME ZONE 'America/Mexico_City' WHERE id`, [fin]);
+  assert.equal((await como(admin, agregado)).estado, "disponible");
+  await db.exec(`UPDATE ${privada}.interacciones_configuracion SET secciones_desde = secciones_desde - interval '1 hour' WHERE id`);
+  assert.deepEqual(await como(admin, agregado), { estado: "sin_medicion" });
+  await db.query(`DELETE FROM ${privada}.interacciones_exclusiones WHERE usuario_id=$1`, [uid(1)]);
+  const previas = await valor(`SELECT count(*)::int AS valor FROM ${privada}.interacciones_eventos WHERE evento LIKE '%:%'`);
+  await cargar(`../docs/rollback/${migracionSecciones}_rollback.sql`);
+  assert.equal(await valor(`SELECT to_regprocedure('public.obtener_interacciones_secciones_panel()') AS valor`), null);
+  assert.equal(await valor(`SELECT to_regprocedure('public.puede_capturar_interacciones_panel()') AS valor`), null);
+  assert.equal(await valor(`SELECT count(*)::int AS valor FROM ${privada}.interacciones_eventos WHERE evento LIKE '%:%'`), previas);
+  assert.equal(await capturar(2, 5000, { evento: "buscar:menu" }), false);
+  assert.equal(await capturar(2, 5000, { evento: "inicio_vista" }), true);
+  assert.deepEqual(await consultar(admin, "@Cuenta_01"), {
+    estado: "disponible",
+    eventos: detallePorSeccion.eventos.filter(({ evento }) => !evento.includes(":")),
+  });
+
+  await cargar(`../supabase/migrations/${migracionSecciones}.sql`);
+  assert.deepEqual(await consultar(admin, "@Cuenta_01"), detallePorSeccion);
+  assert.equal(await como(1, puedeCapturar), true);
+  await cargar(`../docs/rollback/${migracionSecciones}_rollback.sql`);
+
   await cargar(`../docs/rollback/${migracion}_rollback.sql`);
   assert.equal(await valor(`SELECT to_regprocedure('public.obtener_interacciones_panel()') AS valor`), null);
   assert.equal(await valor(`SELECT to_regprocedure('public.obtener_presencia_panel()') IS NOT NULL AS valor`), true);
   assert.equal(await valor("SELECT count(*)::int AS valor FROM cron.job WHERE jobname='vicino-purgar-interacciones-panel'"), 0);
   console.log("Interacciones por sesión: captura, cobertura, privacidad, consentimiento, auditoría, purga y reversión OK.");
+  console.log("Interacciones por sección: acceso, opciones válidas, día civil, supresión, oposición y reversión OK.");
 } finally {
   await db.close();
 }

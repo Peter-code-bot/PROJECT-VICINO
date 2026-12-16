@@ -19,6 +19,7 @@ const ProductMediaCropper = dynamic(
   { ssr: false },
 );
 import { createProduct, updateProductFull } from "./actions";
+import { idSesionParaPublicacion } from "@/components/metricas/interacciones-sesion-capture";
 import { createClient } from "@/lib/supabase/client";
 import { hapticMedium } from "@/lib/haptics";
 import { Loader2, Store, PackageOpen, CheckCircle2, ImagePlus, X, Search, ChevronDown, Star, Play } from "lucide-react";
@@ -676,6 +677,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         }
         // El guardado confirmado vuelve al perfil con la cuadricula visible.
       } else {
+        const sesionInteracciones = idSesionParaPublicacion();
+        if (sesionInteracciones) formData.set("sesion_interacciones", sesionInteracciones);
         saveStarted = true;
         const result = await createProduct(formData);
         if (result?.error) {
@@ -748,6 +751,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           </h1>
           <button
             type="button"
+            data-interaccion-control={isEdit ? "guardar" : "publicar"}
             onClick={() => {
               const form = formRef.current;
               if (!form) return;

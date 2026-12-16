@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { esEventoDeControl, etiquetaDeControl, seccionesDeInteraccion, type EventoDeControl } from "./interacciones-controles";
 
 export const eventosDeSesion = {
   inicio_vista: { pantalla: "Inicio", accion: "Vieron Inicio" },
@@ -18,6 +19,8 @@ export const eventosDeSesion = {
 
 export type EventoDeSesion = keyof typeof eventosDeSesion;
 const evento = z.custom<EventoDeSesion>(value => typeof value === "string" && Object.hasOwn(eventosDeSesion, value));
+export type EventoDeInteraccion = EventoDeSesion | EventoDeControl;
+const eventoAmpliado = z.union([evento, z.custom<EventoDeControl>(esEventoDeControl)]);
 const fecha = z.iso.date();
 const conteo = z.number().int().nonnegative().nullable();
 const conteosDeInteraccion = z.object({ personas: conteo, sesiones: conteo, pulsaciones: conteo });
@@ -36,19 +39,34 @@ export const interaccionesPanelSchema = z.discriminatedUnion("estado", [
 export const sesionesCuentaSchema = z.discriminatedUnion("estado", [
   z.object({ estado: z.literal("sin_autorizacion") }),
   z.object({ estado: z.literal("disponible"), eventos: z.array(z.object({
-    sesion_id: z.string().uuid(), evento, ocurrio_en: z.string().datetime({ offset: true }),
+    sesion_id: z.string().uuid(), evento: eventoAmpliado, ocurrio_en: z.string().datetime({ offset: true }),
     publicacion_id: z.string().uuid().nullable(),
   })).max(150) }),
 ]);
+
+export const interaccionesSeccionesSchema = z.discriminatedUnion("estado", [
+  z.object({ estado: z.literal("sin_medicion") }),
+  z.object({ estado: z.literal("recopilando"), desde: z.iso.datetime({ offset: true }) }),
+  z.object({
+    estado: z.literal("disponible"), desde: fecha, hasta: fecha,
+    secciones: z.array(z.object({
+      seccion: z.enum(Object.keys(seccionesDeInteraccion) as [keyof typeof seccionesDeInteraccion]),
+      personas: conteo,
+      filas: z.array(conteosDeInteraccion.extend({
+        evento: eventoAmpliado, ultima_hora: z.iso.datetime({ offset: true }).nullable(),
+        horas: z.array(z.object({ hora: z.iso.datetime({ offset: true }), pulsaciones: z.number().int().nonnegative() })).max(24).nullish(),
+      })),
+    })).max(Object.keys(seccionesDeInteraccion).length),
+  }),
+]);
+
+export type InteraccionesSecciones = z.infer<typeof interaccionesSeccionesSchema> | { estado: "error" };
+
+export function etiquetaDeInteraccion(evento: EventoDeInteraccion) {
+  return esEventoDeControl(evento) ? etiquetaDeControl(evento) : eventosDeSesion[evento];
+}
 
 export type InteraccionesPanel = z.infer<typeof interaccionesPanelSchema> | { estado: "error" };
 export type SesionesCuenta = z.infer<typeof sesionesCuentaSchema>;
 export type ConsultaSesiones = { estado: "inicial" | "usuario_invalido" | "requiere_verificacion" | "error" | "sin_autorizacion" | "sin_medicion" }
   | { estado: "disponible"; usuario: string; eventos: Array<Extract<SesionesCuenta, { estado: "disponible" }>["eventos"][number] & { titulo: string | null }> };
-
-export function pantallaDeInteraccion(pathname: string, feed: string | null): "inicio" | "siguiendo" | "tienda" | null {
-  if (/^\/vendedor\/[^/]+\/?$/.test(pathname)) return "tienda";
-  if (pathname !== "/") return null;
-  if (feed === "following") return "siguiendo";
-  return feed === "solicitudes" || feed === "comunidades" ? null : "inicio";
-}
