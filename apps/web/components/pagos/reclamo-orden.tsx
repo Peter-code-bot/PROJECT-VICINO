@@ -1,0 +1,263 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { CHAT_BUCKET, subirAdjuntos } from "@/lib/chat/attachments";
+import { crearClientePagos } from "@/lib/pagos/cliente";
+import { mensajePagos } from "@/lib/pagos/errores";
+import { formatearCentavos } from "@/lib/pagos/montos";
+import { MOTIVOS_RECLAMO, type MotivoReclamo, type ReclamoVista } from "@/lib/pagos/tipos";
+import { cn } from "@/lib/utils";
+
+const control =
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold " +
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
+
+const MAX_FOTOS = 3;
+/** Tope de entrada, antes de comprimir; el mismo que las fotos del chat. */
+const MAX_BYTES = 15 * 1024 * 1024;
+
+const MOTIVOS: Readonly<Record<MotivoReclamo, string>> = {
+  no_recibido: "No lo recibí",
+  no_coincide: "No coincide con lo acordado",
+  danado: "Llegó dañado",
+  otro: "Otro",
+};
+
+const RESULTADOS: Readonly<Record<string, string>> = {
+  anular: "Se liberó el monto apartado.",
+  capturar: "Se cobró el pago.",
+  reembolso_total: "Se reembolsó el pago completo.",
+  reembolso_parcial: "Se reembolsó una parte del pago.",
+  sin_efecto: "El pago quedó como estaba.",
+};
+
+function largoValido(texto: string): boolean {
+  const largo = texto.trim().length;
+  return largo >= 10 && largo <= 1000;
+}
+
+function fecha(valor: string): string {
+  return new Date(valor).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" });
+}
+
+/** El reclamo de una orden: lo que se reclamo, la respuesta y, si aplica, el formulario. */
+export function ReclamoOrden(i: {
+  ordenId: string;
+  reclamo: ReclamoVista | null;
+  chatId: string;
+  userId: string;
+  puedeAbrir: boolean;
+  puedeResponder: boolean;
+  onCambio: () => void;
+}) {
+  const { reclamo } = i;
+  return (
+    <div className="space-y-2">
+      {reclamo && <DetalleReclamo reclamo={reclamo} />}
+      {i.puedeAbrir && <AbrirReclamo ordenId={i.ordenId} chatId={i.chatId} userId={i.userId} onCambio={i.onCambio} />}
+      {i.puedeResponder && reclamo && <ResponderReclamo reclamoId={reclamo.id} onCambio={i.onCambio} />}
+    </div>
+  );
+}
+
+function DetalleReclamo({ reclamo }: { reclamo: ReclamoVista }) {
+  return (
+    <div className="space-y-1 rounded-xl bg-card-2 p-3 text-sm break-words">
+      <p className="font-semibold">{reclamo.estado === "abierto" ? "Reclamo en revisión" : "Reclamo resuelto"}</p>
+      <p><strong>Motivo:</strong> {MOTIVOS[reclamo.motivo]}</p>
+      {reclamo.descripcion && <p className="whitespace-pre-wrap">{reclamo.descripcion}</p>}
+      {reclamo.evidencia && reclamo.evidencia.length > 0 && (
+        <p className="text-fg-muted">{reclamo.evidencia.length === 1 ? "1 foto adjunta." : `${reclamo.evidencia.length} fotos adjuntas.`}</p>
+      )}
+      {reclamo.respuesta ? (
+        <p className="whitespace-pre-wrap"><strong>Respuesta del vendedor:</strong> {reclamo.respuesta}</p>
+      ) : (
+        reclamo.estado === "abierto" && reclamo.responder_hasta && (
+          <p className="text-fg-muted">El vendedor puede responder hasta el <time dateTime={reclamo.responder_hasta}>{fecha(reclamo.responder_hasta)}</time>.</p>
+        )
+      )}
+      {reclamo.estado !== "abierto" && reclamo.resultado && (
+        <p>
+          {RESULTADOS[reclamo.resultado] ?? "Un admin resolvió el reclamo."}
+          {reclamo.resultado === "reembolso_parcial" && reclamo.monto_reembolso !== null && ` Monto: ${formatearCentavos(reclamo.monto_reembolso)}.`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; chatId: string; userId: string; onCambio: () => void }) {
+  const supabase = useMemo(() => createClient(), []);
+  const cliente = useMemo(() => crearClientePagos(supabase), [supabase]);
+  const [abierto, setAbierto] = useState(false);
+  const [motivo, setMotivo] = useState<MotivoReclamo | "">("");
+  const [descripcion, setDescripcion] = useState("");
+  const [fotos, setFotos] = useState<File[]>([]);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const enCurso = useRef(false);
+  const inputFotos = useRef<HTMLInputElement>(null);
+
+  function elegirFotos(lista: FileList | null) {
+    const nuevas = [...(lista ?? [])];
+    if (inputFotos.current) inputFotos.current.value = "";
+    const validas = nuevas.filter((f) => f.type.startsWith("image/") && f.size <= MAX_BYTES);
+    const juntas = [...fotos, ...validas];
+    setError(validas.length < nuevas.length || juntas.length > MAX_FOTOS ? mensajePagos("evidencia_invalida") : null);
+    setFotos(juntas.slice(0, MAX_FOTOS));
+  }
+
+  async function enviar(evento: React.FormEvent) {
+    evento.preventDefault();
+    if (enCurso.current) return;
+    if (motivo === "") return setError(mensajePagos("motivo_invalido"));
+    if (!largoValido(descripcion)) return setError(mensajePagos("descripcion_invalida"));
+    if (fotos.length > MAX_FOTOS) return setError(mensajePagos("evidencia_invalida"));
+
+    enCurso.current = true;
+    setEnviando(true);
+    setError(null);
+    let rutas: string[] = [];
+    try {
+      rutas = (await subirAdjuntos(supabase, chatId, userId, fotos)).map((adjunto) => adjunto.path);
+    } catch {
+      enCurso.current = false;
+      setEnviando(false);
+      setError(mensajePagos("evidencia_invalida"));
+      return;
+    }
+    const resultado = await cliente.abrirReclamo({ ordenId, motivo, descripcion: descripcion.trim(), evidencia: rutas });
+    if (!resultado.ok && rutas.length > 0) {
+      // Fotos que ya no van a ningun reclamo. Si la limpieza falla no hay mas que hacer desde aqui.
+      await supabase.storage.from(CHAT_BUCKET).remove(rutas).catch(() => {});
+    }
+    enCurso.current = false;
+    setEnviando(false);
+    onCambio();
+    if (!resultado.ok) {
+      setError(mensajePagos(resultado.error));
+      return;
+    }
+    setAbierto(false);
+    setMotivo("");
+    setDescripcion("");
+    setFotos([]);
+  }
+
+  if (!abierto) {
+    return (
+      <button type="button" onClick={() => setAbierto(true)} className={cn(control, "w-full border border-border bg-card-2")}>
+        Reportar un problema
+      </button>
+    );
+  }
+
+  return (
+    <form onSubmit={enviar} className="space-y-2 rounded-xl bg-card-2 p-3">
+      <fieldset className="space-y-1">
+        <legend className="text-sm font-semibold">¿Qué pasó?</legend>
+        {MOTIVOS_RECLAMO.map((valor) => (
+          <label key={valor} className="flex min-h-12 items-center gap-2 text-sm">
+            <input type="radio" name={`motivo-${ordenId}`} value={valor} checked={motivo === valor} onChange={() => setMotivo(valor)} disabled={enviando} />
+            {MOTIVOS[valor]}
+          </label>
+        ))}
+      </fieldset>
+      <label className="block text-sm">
+        Describe el problema
+        <textarea
+          value={descripcion}
+          onChange={(e) => setDescripcion(e.target.value)}
+          maxLength={1000}
+          required
+          disabled={enviando}
+          className="mt-1 min-h-24 w-full rounded-lg border border-border bg-card px-3 py-2"
+        />
+        <span className="block text-right text-xs text-fg-muted">{descripcion.trim().length}/1000</span>
+      </label>
+      <div className="space-y-1 text-sm">
+        <label className="block">
+          Fotos (opcional, hasta {MAX_FOTOS})
+          <input
+            ref={inputFotos}
+            type="file"
+            accept="image/*"
+            multiple
+            disabled={enviando || fotos.length >= MAX_FOTOS}
+            onChange={(e) => elegirFotos(e.target.files)}
+            className="mt-1 block w-full text-sm"
+          />
+        </label>
+        {fotos.length > 0 && (
+          <ul className="space-y-1">
+            {fotos.map((foto, indice) => (
+              <li key={`${foto.name}-${indice}`} className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate">{foto.name}</span>
+                <button type="button" disabled={enviando} onClick={() => setFotos((actuales) => actuales.filter((_, j) => j !== indice))} className={cn(control, "text-brand-hi")}>
+                  Quitar
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={enviando} className={cn(control, "flex-1 bg-brand text-white")}>
+          {enviando && <Loader2 size={16} aria-hidden className="animate-spin" />}
+          Enviar reclamo
+        </button>
+        <button type="button" disabled={enviando} onClick={() => setAbierto(false)} className={cn(control, "border border-border bg-card")}>
+          Cancelar
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ResponderReclamo({ reclamoId, onCambio }: { reclamoId: string; onCambio: () => void }) {
+  const cliente = useMemo(() => crearClientePagos(createClient()), []);
+  const [respuesta, setRespuesta] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const enCurso = useRef(false);
+
+  async function enviar(evento: React.FormEvent) {
+    evento.preventDefault();
+    if (enCurso.current) return;
+    if (!largoValido(respuesta)) return setError(mensajePagos("respuesta_invalida"));
+    enCurso.current = true;
+    setEnviando(true);
+    setError(null);
+    const resultado = await cliente.responderReclamo(reclamoId, respuesta.trim());
+    enCurso.current = false;
+    setEnviando(false);
+    onCambio();
+    if (!resultado.ok) setError(mensajePagos(resultado.error));
+    else setRespuesta("");
+  }
+
+  return (
+    <form onSubmit={enviar} className="space-y-2 rounded-xl bg-card-2 p-3">
+      <label className="block text-sm">
+        Tu respuesta al reclamo
+        <textarea
+          value={respuesta}
+          onChange={(e) => setRespuesta(e.target.value)}
+          maxLength={1000}
+          required
+          disabled={enviando}
+          className="mt-1 min-h-24 w-full rounded-lg border border-border bg-card px-3 py-2"
+        />
+        <span className="block text-right text-xs text-fg-muted">{respuesta.trim().length}/1000</span>
+      </label>
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      <button type="submit" disabled={enviando} className={cn(control, "w-full bg-brand text-white")}>
+        {enviando && <Loader2 size={16} aria-hidden className="animate-spin" />}
+        Enviar respuesta
+      </button>
+    </form>
+  );
+}
