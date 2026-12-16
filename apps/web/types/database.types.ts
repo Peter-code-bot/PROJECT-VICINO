@@ -601,6 +601,7 @@ export type Database = {
       community_members: {
         Row: {
           community_id: string
+          en_directorio: boolean
           joined_at: string
           left_at: string | null
           role: string
@@ -608,6 +609,7 @@ export type Database = {
         }
         Insert: {
           community_id: string
+          en_directorio?: boolean
           joined_at?: string
           left_at?: string | null
           role?: string
@@ -615,6 +617,7 @@ export type Database = {
         }
         Update: {
           community_id?: string
+          en_directorio?: boolean
           joined_at?: string
           left_at?: string | null
           role?: string
@@ -3159,6 +3162,56 @@ export type Database = {
       }
     }
     Functions: {
+      aparecer_en_directorio_comunidad: {
+        Args: {
+          p_aparecer: boolean
+          p_community_id: string
+        }
+        Returns: Json
+      }
+      comercios_de_comunidad: {
+        Args: {
+          p_community_id: string
+          p_despues_id?: string
+          p_despues_nombre?: string
+          p_limite?: number
+        }
+        Returns: {
+          categoria_negocio: string
+          foto: string
+          nombre: string
+          nombre_orden: string
+          trust_level: string
+          user_id: string
+        }[]
+      }
+      estado_directorio_comunidad: {
+        Args: {
+          p_community_id: string
+        }
+        Returns: {
+          aparezco: boolean
+          puedo_aparecer: boolean
+          total: number
+        }[]
+      }
+      productos_de_comercios: {
+        Args: {
+          p_creadores: string[]
+          p_por_comercio?: number
+        }
+        Returns: {
+          categoria: string
+          categoria_slug: string
+          creador_id: string
+          id: string
+          imagen_principal: string
+          modo_precio: string
+          precio: number
+          slug: string
+          titulo: string
+        }[]
+      }
       alternar_asistencia_evento: {
         Args: {
           p_asistir: boolean
