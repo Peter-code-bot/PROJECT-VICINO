@@ -2,9 +2,10 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
+import { leerCuentasInternas } from "./cuentas-internas";
 import {
-  CUENTAS_FUERA_DE_METRICAS,
-  DOMINIOS_FUERA_DE_METRICAS,
+  DOMINIOS_DE_PRUEBA,
+  enTrozos,
   patronDeDominio,
   resumirComunidad,
   type ConteoComunidad,
@@ -14,36 +15,58 @@ type ClienteDeServicio = SupabaseClient<Database>;
 
 export type ResultadoComunidad = { ok: true; conteo: ConteoComunidad } | { ok: false };
 
+/** 100 UUID en un filtro .in() son unos 3,7 KB de URL: lejos de cualquier limite. */
+const TROZO_DE_IDS = 100;
+
+type IdsDeDominio = { ok: true; ids: string[] } | { ok: false; error: unknown };
+
 /**
- * Usuarios y vendedores reales para la tarjeta "Comunidad" del panel.
+ * Usuarios reales y cuentas con Modo Vendedor para la tarjeta "Comunidad".
  *
- * Necesita el cliente de servicio: el criterio mira el correo, y `email` es
- * una columna que `authenticated` no puede leer ni usar en un filtro (grants
- * por columna). Quien llame tiene que haber pasado antes por
- * requireAdminPage().
+ * Usuario real = perfil que no esta en public.cuentas_internas, el mismo
+ * criterio de metricas_resumen_externas() y de toda metrica para terceros.
  *
- * Los totales y las cuentas por dominio salen de conteos exactos de la base
- * (`count: "exact"`), no de filas traidas y contadas aqui: PostgREST corta las
- * respuestas a 1000 filas sin avisar, y un conteo que se queda corto en
- * silencio es lo que se esta arreglando. Solo la lista corta de UUID se trae
- * como filas, una por UUID, sin riesgo de corte.
+ * Necesita el cliente de servicio: cuentas_internas y la columna `email` no
+ * se leen con el cliente de usuario. Quien llame tiene que haber pasado antes
+ * por requireAdminPage().
+ *
+ * Los totales salen de conteos exactos de la base (`count: "exact"`), no de
+ * filas traidas y contadas aqui: PostgREST corta las respuestas a 1000 filas
+ * sin avisar. Las listas que si se traen como filas (cuentas internas, perfiles
+ * con correo de prueba) comprueban su conteo exacto y fallan si llegan cortas.
  */
 export async function contarComunidad(admin: ClienteDeServicio): Promise<ResultadoComunidad> {
-  const ids = CUENTAS_FUERA_DE_METRICAS.map((cuenta) => cuenta.id);
-
-  const [perfiles, vendedores, porId, porDominio] = await Promise.all([
+  const [perfiles, conModoVendedor, internas, porDominio] = await Promise.all([
     admin.from("profiles").select("id", { count: "exact", head: true }),
     admin.from("profiles").select("id", { count: "exact", head: true }).eq("es_vendedor", true),
-    ids.length > 0
-      ? admin.from("profiles").select("id, email, es_vendedor").in("id", ids)
-      : Promise.resolve({ data: [], error: null }),
-    Promise.all(DOMINIOS_FUERA_DE_METRICAS.map((dominio) => contarDominio(admin, dominio))),
+    leerCuentasInternas(admin),
+    Promise.all(DOMINIOS_DE_PRUEBA.map((dominio) => idsDeDominio(admin, dominio))),
   ]);
 
+  const falloDominio = porDominio.find((dominio) => !dominio.ok);
   const fallo =
-    perfiles.error ?? vendedores.error ?? porId.error ?? porDominio.find((d) => d.error)?.error ?? null;
-  if (fallo || perfiles.count === null || vendedores.count === null) {
-    Sentry.captureException(fallo ?? new Error("conteo nulo"), {
+    perfiles.error ??
+    conModoVendedor.error ??
+    (falloDominio && !falloDominio.ok ? falloDominio.error : null) ??
+    (perfiles.count === null || conModoVendedor.count === null ? new Error("conteo nulo") : null);
+  // Primero el fallo de las otras lecturas, para no perderlo en Sentry si
+  // cuentas_internas tambien fallo (leerCuentasInternas ya mando el suyo).
+  if (fallo || perfiles.count === null || conModoVendedor.count === null) {
+    Sentry.captureException(fallo ?? new Error("conteo nulo"), { tags: { action: "admin.metricas.comunidad" } });
+    return { ok: false };
+  }
+  if (!internas.ok) return { ok: false };
+
+  const trozos = await Promise.all(
+    enTrozos([...internas.tipos.keys()], TROZO_DE_IDS).map((ids) =>
+      admin.from("profiles").select("id, es_vendedor").in("id", ids),
+    ),
+  );
+  // Un trozo sin filas y sin error se tomaria por "cero cuentas internas" e
+  // inflaria la cifra: tambien es un fallo.
+  const falloTrozo = trozos.find((trozo) => trozo.error || !trozo.data);
+  if (falloTrozo) {
+    Sentry.captureException(falloTrozo.error ?? new Error("perfiles internos incompletos"), {
       tags: { action: "admin.metricas.comunidad" },
     });
     return { ok: false };
@@ -51,32 +74,21 @@ export async function contarComunidad(admin: ClienteDeServicio): Promise<Resulta
 
   const conteo = resumirComunidad({
     totalPerfiles: perfiles.count,
-    totalVendedores: vendedores.count,
-    porDominio: porDominio.reduce(
-      (suma, dominio) => ({
-        cuentas: suma.cuentas + dominio.cuentas,
-        vendedores: suma.vendedores + dominio.vendedores,
-      }),
-      { cuentas: 0, vendedores: 0 },
-    ),
-    porId: porId.data ?? [],
+    totalConModoVendedor: conModoVendedor.count,
+    perfilesInternos: trozos.flatMap((trozo) => trozo.data ?? []),
+    idsDeDominioDePrueba: porDominio.flatMap((dominio) => (dominio.ok ? dominio.ids : [])),
   });
   return { ok: true, conteo };
 }
 
-async function contarDominio(admin: ClienteDeServicio, dominio: string) {
-  const patron = patronDeDominio(dominio);
-  const [cuentas, vendedores] = await Promise.all([
-    admin.from("profiles").select("id", { count: "exact", head: true }).ilike("email", patron),
-    admin
-      .from("profiles")
-      .select("id", { count: "exact", head: true })
-      .ilike("email", patron)
-      .eq("es_vendedor", true),
-  ]);
-  const error = cuentas.error ?? vendedores.error ?? null;
-  if (error || cuentas.count === null || vendedores.count === null) {
-    return { cuentas: 0, vendedores: 0, error: error ?? new Error(`conteo nulo para ${dominio}`) };
+/** Ids de los perfiles con correo de un dominio de prueba (para la alarma de cuentas sin marcar). */
+async function idsDeDominio(admin: ClienteDeServicio, dominio: string): Promise<IdsDeDominio> {
+  const { data, count, error } = await admin
+    .from("profiles")
+    .select("id", { count: "exact" })
+    .ilike("email", patronDeDominio(dominio));
+  if (error || !data || count === null || count !== data.length) {
+    return { ok: false, error: error ?? new Error(`perfiles de ${dominio} incompletos`) };
   }
-  return { cuentas: cuentas.count, vendedores: vendedores.count, error: null };
+  return { ok: true, ids: data.map((fila) => fila.id) };
 }

@@ -16,6 +16,12 @@
  * --check es para CI. Es la contraparte del problema de fondo de toda esta
  * jornada: una desviacion que nadie observa. Si el schema cambia y nadie
  * regenera, el build lo dice.
+ *
+ * Sale 0 si todo fue bien, 1 si --check encuentra los tipos desfasados y 2 si
+ * no pudo leer el schema (sin token, token rechazado, fallo del CLI). El 2 es
+ * distinto a proposito, como en check-legal-versions.mjs: hasta el 6-dic-2026
+ * las dos cosas salian con 1, y un token caducado se leyo en la CI como
+ * "Tipos desfasados".
  */
 
 import { spawn } from 'node:child_process';
@@ -23,6 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { protectGeneratedMapColumn } from './lib/database-type-overrides.mjs';
+import { motivoDelFallo } from './lib/fallo-cli-supabase.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROJECT_REF = 'oxxdkwywprkfghhbnoto';
@@ -49,13 +56,14 @@ const readToken = () => {
 
 const generar = () =>
   new Promise((resolve, reject) => {
+    const token = readToken();
     const hijo = spawn(
       process.platform === 'win32' ? 'npx.cmd' : 'npx',
       ['--yes', 'supabase@latest', 'gen', 'types', 'typescript',
        '--project-id', PROJECT_REF, '--schema', 'public,graphql_public'],
       {
         cwd: REPO_ROOT,
-        env: { ...process.env, SUPABASE_ACCESS_TOKEN: readToken() },
+        env: { ...process.env, SUPABASE_ACCESS_TOKEN: token },
         stdio: ['ignore', 'pipe', 'pipe'],
         // Node en Windows se niega a lanzar un .cmd sin shell desde la
         // correccion de CVE-2024-27980. Aqui es inofensivo: todos los
@@ -72,10 +80,7 @@ const generar = () =>
     hijo.on('error', reject);
     hijo.on('close', (codigo) => {
       if (codigo !== 0) {
-        // El CLI puede incluir el token en un mensaje de error de auth.
-        // Se corta a la primera linea y se recorta cualquier cosa larga.
-        const primera = (error.split(/\r?\n/)[0] || 'sin detalle').slice(0, 200);
-        reject(new Error(`supabase gen types salio con ${codigo}: ${primera}`));
+        reject(new Error(`supabase gen types salio con ${codigo}: ${motivoDelFallo(salida, error, token)}`));
         return;
       }
       if (!salida.includes('export type Database')) {
@@ -121,6 +126,7 @@ const main = async () => {
 };
 
 main().catch((e) => {
+  // No pudo leer el schema: 2, no 1. Un 1 diria "desfasados" sin haber mirado.
   console.error(e.message);
-  process.exit(1);
+  process.exit(2);
 });

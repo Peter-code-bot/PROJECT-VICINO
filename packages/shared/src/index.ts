@@ -18,6 +18,7 @@ export * from "./validators/notification";
 export * from "./validators/admin";
 export * from "./validators/moderation";
 export * from "./validators/community";
+export * from "./validators/community-organizadores";
 export * from "./validators/publications-map";
 export * from "./validators/purchase-request";
 export * from "./validators/loyalty";

@@ -431,7 +431,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <Link href={`/vendedor/${store.id}`} className="font-medium text-[color:var(--fg)] truncate block">
+                          <Link href={`/vendedor/${store.id}`} data-interaccion="siguiendo_abrir_tienda" className="font-medium text-[color:var(--fg)] truncate block">
                             {publicProfileName(store)}
                           </Link>
                           <div className="text-[13px] text-[color:var(--fg-muted)] mt-0.5">A 2 km de ti</div>

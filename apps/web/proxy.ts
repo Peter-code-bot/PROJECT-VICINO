@@ -20,11 +20,8 @@ import {
 // callback-server contract so a cached error redirect cannot replay.
 // /login?error=too_many_requests is the query convention the auth surface
 // already uses (oauth-url-listener.tsx redirects with ?error= for
-// auth_callback_failed). NOTE: today the login page does NOT render the
-// ?error= query (documented as a follow-up below in auth-mobile/spec.md
-// under "F-followup -- login error rendering"). Users will land on a
-// clean /login until that follow-up ships, which is still better than
-// the raw 429 dead end.
+// auth_callback_failed). `/login` maps known error codes (`too_many_requests`,
+// `access_denied`, `auth_callback_failed`) and safely ignores raw query text.
 function tooManyRequests(request: NextRequest): NextResponse {
   const url = request.nextUrl.clone();
   url.pathname = "/login";

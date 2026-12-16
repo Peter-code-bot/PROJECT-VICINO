@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { supabaseIntegration } from "@supabase/sentry-js-integration";
+import { quedaHuella } from "../pruebas/huella";
 import { REDACTADO, sanitizeBodySupabase } from "./saneo-supabase";
 import { sanearBreadcrumb, sanearEvento } from "./saneo-ubicacion";
 
@@ -27,6 +28,27 @@ const versionNext = (requerir("@sentry/nextjs/package.json") as { version: strin
 function itemsDe(sobres: Sobre[], tipo: string): Array<Record<string, unknown>> {
   return sobres.flatMap((sobre) => sobre[1]).filter(([cabecera]) => cabecera.type === tipo).map(([, item]) => item);
 }
+
+/** Falla si una huella sigue en los sobres. Fuera stacktrace: son lineas de codigo fuente de este archivo, no datos del evento. */
+function sinHuellas(sobres: Sobre[], huellas: readonly string[]): void {
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  for (const huella of huellas) {
+    assert.ok(!quedaHuella(todo, huella), `quedo ${huella} en lo que se mandaria a Sentry`);
+  }
+}
+
+test("sinHuellas no confunde la hora de las transacciones con la zona", () => {
+  // Las horas que pone el SDK: llevan "19.04" y "98.20" y no son fugas.
+  const conHoras: Sobre = [
+    { sent_at: "2026-12-06T10:30:19.045Z" },
+    [[{ type: "transaction" }, { start_timestamp: 1796500019.045, timestamp: 1796500098.2041 }]],
+  ];
+  assert.doesNotThrow(() => sinHuellas([conHoras], ["19.04", "98.20"]));
+  // La zona en la URL de una miga, si quedara: eso si es fuga.
+  const conZona: Sobre = [{}, [[{ type: "event" }, { breadcrumbs: [{ category: "navigation", data: { to: `/rankings?lat=${LAT}&lng=${LNG}` } }] }]]];
+  assert.throws(() => sinHuellas([conZona], ["19.04"]), /quedo 19\.04/);
+  assert.throws(() => sinHuellas([conZona], ["98.20"]), /quedo 98\.20/);
+});
 
 /**
  * Las mismas opciones que instrumentation-client.ts, sobre el SDK de navegador
@@ -146,11 +168,7 @@ test("el SDK de navegador manda breadcrumbs, errores y transacciones sin coorden
     const rpc = datos.find((dato) => dato["db.table"] === "feed_nearby_requests_v2");
     assert.deepEqual(rpc?.["db.body"], { user_lat: REDACTADO, user_lng: REDACTADO, radius_meters: REDACTADO });
 
-    // Fuera stacktrace: son lineas de codigo fuente de este archivo, no datos del evento.
-    const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
-    for (const huella of ["19.04", "98.20", UNIVERSIDAD]) {
-      assert.ok(!todo.includes(huella), `quedo ${huella} en lo que se mandaria a Sentry`);
-    }
+    sinHuellas(sobres, ["19.04", "98.20", UNIVERSIDAD]);
   } finally {
     await SentryNavegador.close(2_000);
   }
@@ -279,13 +297,79 @@ test("el navegador manda los filtros, las URL de Supabase y el p_query del mapa 
       "falta la transaccion del fetch con su nombre sin query",
     );
 
-    const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
-    for (const huella of ["19.04", "98.20"]) {
-      assert.ok(!todo.includes(huella), `quedo ${huella} en lo que se mandaria a Sentry`);
-    }
+    sinHuellas(sobres, ["19.04", "98.20"]);
     // La cabecera del sobre lleva el contexto de muestreo (trace.transaction): el nombre del span raiz.
     const cabeceras = sobres.map((sobre) => sobre[0] as { trace?: { transaction?: string } });
     assert.ok(cabeceras.some((cabecera) => cabecera.trace?.transaction === `GET ${SUPABASE_SINTETICO}/rest/v1/products_services`));
+  } finally {
+    await SentryNavegador.close(2_000);
+  }
+});
+
+/** El token del enlace de invitacion no debe llegar a Sentry desde el navegador. */
+test("el evento enviado no lleva el token", async () => {
+  const token = "0123456789abcdef".repeat(4);
+  const ruta = `/comunidades/unirse/${token}`;
+  const sobres: Sobre[] = [];
+  SentryNavegador.init({
+    dsn: "https://sintetico@sintetico.invalid/5",
+    transport: () => ({
+      send: async (sobre) => {
+        sobres.push(sobre as unknown as Sobre);
+        return { statusCode: 200 };
+      },
+      flush: async () => true,
+    }),
+    tracesSampleRate: 1,
+    defaultIntegrations: false,
+    integrations: [],
+    beforeBreadcrumb: sanearBreadcrumb,
+    beforeSend: (evento) => sanearEvento(evento),
+    beforeSendTransaction: sanearEvento,
+  });
+  SentryNavegador.addEventProcessor((evento) => ({
+    ...evento,
+    request: {
+      url: `https://vicinomarket.com${ruta}`,
+      headers: { Referer: `https://vicinomarket.com${ruta}/qr`, "User-Agent": "sintetico" },
+    },
+  }));
+
+  try {
+    SentryNavegador.addBreadcrumb({ category: "navigation", data: { from: "/", to: ruta } });
+    SentryNavegador.addBreadcrumb({ category: "navigation", data: { from: ruta, to: "/" } });
+    SentryNavegador.addBreadcrumb({ category: "fetch", type: "http", data: { method: "GET", url: `${ruta}?_rsc=1`, status_code: 200 } });
+    SentryNavegador.startSpan(
+      { name: ruta, op: "navigation", forceTransaction: true, attributes: { "url.full": `https://vicinomarket.com${ruta}` } },
+      () => {},
+    );
+    SentryNavegador.captureException(new Error("sintetico-invitacion"));
+    await SentryNavegador.flush(3_000);
+
+    const errores = itemsDe(sobres, "event");
+    assert.equal(errores.length, 1);
+    const evento = errores[0] ?? {};
+    assert.deepEqual(evento.request, {
+      url: "https://vicinomarket.com/comunidades/unirse/[token]",
+      headers: { Referer: "https://vicinomarket.com/comunidades/unirse/[token]/qr", "User-Agent": "sintetico" },
+    });
+    // Las migas de las pruebas anteriores siguen en el scope: las de esta son las tres ultimas.
+    assert.deepEqual(
+      (evento.breadcrumbs as Miga[]).slice(-3).map((miga) => [miga.category, miga.data?.to ?? miga.data?.url]),
+      [
+        ["navigation", "/comunidades/unirse/[token]"],
+        ["navigation", "/"],
+        ["fetch", "/comunidades/unirse/[token]?_rsc=1"],
+      ],
+    );
+    const transacciones = itemsDe(sobres, "transaction");
+    assert.ok(
+      transacciones.some((transaccion) => transaccion.transaction === "/comunidades/unirse/[token]"),
+      "falta la transaccion de la invitacion con su nombre sin token",
+    );
+
+    const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+    assert.ok(!todo.includes(token), "quedo el token en lo que se mandaria a Sentry");
   } finally {
     await SentryNavegador.close(2_000);
   }

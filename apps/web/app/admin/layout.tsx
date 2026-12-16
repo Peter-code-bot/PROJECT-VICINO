@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { AdminSidebar } from "@/components/layout/admin-sidebar";
 import Link from "next/link";
-import { ShieldAlert, Home } from "lucide-react";
+import { Glass } from "glisse";
+import { Home } from "lucide-react";
 
 export default async function AdminLayout({
   children,
@@ -26,34 +27,21 @@ export default async function AdminLayout({
   if (!adminRole) redirect("/");
 
   return (
-    <div className="flex-1 flex flex-col w-full mx-auto px-4 py-8 animate-fade-in-up">
-      <div className="flex items-center gap-4 mb-10">
-        <Link 
-          href="/" 
-          className="flex items-center gap-2 group p-2 -ml-2 rounded-xl hover:bg-card/50 transition-colors"
-          title="Volver al Inicio"
-        >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-card border border-border/50 group-hover:border-border transition-colors">
-            <Home className="w-5 h-5 text-fg" />
-          </div>
-          <span className="font-heading font-bold text-xl leading-none text-fg">
-            Inicio
-          </span>
+    <div className="mx-auto flex w-full max-w-screen-xl flex-1 flex-col px-4 pb-(--bottom-nav-h) pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-6 md:py-8">
+      <div className="mb-6 flex items-center gap-3 md:mb-8">
+        <Link href="/" aria-label="Volver al inicio" className="shrink-0 rounded-full">
+          <Glass className="regresar vidrio-plano grid size-11 place-items-center rounded-full">
+            <Home className="size-5" aria-hidden="true" />
+          </Glass>
         </Link>
-        <span className="text-muted-foreground/40 font-light text-2xl">/</span>
-        <div className="flex items-center gap-1.5 bg-red-500/10 text-red-600 dark:text-red-400 px-3 py-1.5 rounded-lg">
-          <ShieldAlert className="w-4 h-4 shrink-0" />
-          <span className="font-semibold text-sm tracking-wide uppercase">
-            Panel Admin
-          </span>
-        </div>
+        <span className="font-[Georgia,serif] text-2xl italic leading-tight text-fg sm:text-3xl">Panel de admin</span>
       </div>
 
-      <div className="flex-1 flex flex-col md:flex-row gap-8 lg:gap-12">
-        <aside className="w-full md:w-56 lg:w-64 shrink-0">
+      <div className="flex flex-1 flex-col gap-6 md:flex-row lg:gap-10">
+        <aside className="shrink-0 md:w-52 lg:w-60">
           <AdminSidebar />
         </aside>
-        <main className="flex-1 flex flex-col min-w-0 bg-card rounded-3xl border border-border/40 shadow-sm p-6 lg:p-8">
+        <main className="flex min-w-0 flex-1 flex-col md:rounded-3xl md:border md:border-border/40 md:bg-card md:p-6 md:shadow-sm lg:p-8">
           {children}
         </main>
       </div>

@@ -509,6 +509,11 @@ h1, h2, h3, h4, h5, h6 {
      pieza blanca y no como vidrio (Pedro, 22-nov). Oscuro: mas abajo. */
   --lg-glass: rgb(255 255 255 / 0.5);
 }
+/* Las siete pestañas de administración conservan su área táctil a 320 px. */
+:root .lg-tab-bar.barra-vidrio-admin {
+  --lg-tab-width: clamp(44px, calc((100vw - 32px) / var(--lg-tabs, 7)), 72px);
+  --lg-tab-inset: clamp(0px, calc((100vw - 320px) / 2), 4px);
+}
 :root .lg-tab-bar.barra-vidrio .lg-tab { color: var(--lg-muted); }
 :root .lg-tab-bar.barra-vidrio .lg-tab-icon > svg { width: 24px; height: 24px; }
 :root .lg-tab-bar.barra-vidrio .lg-tab-tint .lg-tab-copy { font-weight: 600; }

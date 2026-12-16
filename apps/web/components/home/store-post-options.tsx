@@ -5,7 +5,7 @@ import { useMuroSesion } from "@/components/auth/muro-sesion";
 import { MoreHorizontal } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
-export function StorePostOptions({ storeId, href }: { storeId: string; href: string | null }) {
+export function StorePostOptions({ storeId, href, productId }: { storeId: string; href: string | null; productId: string }) {
   const { pedirSesion } = useMuroSesion();
   return (
     <DropdownMenu>
@@ -15,8 +15,8 @@ export function StorePostOptions({ storeId, href }: { storeId: string; href: str
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem asChild><Link href={`/vendedor/${storeId}`}>Ver vendedor</Link></DropdownMenuItem>
-        {href && <DropdownMenuItem asChild><Link href={href}>Ver producto</Link></DropdownMenuItem>}
+        <DropdownMenuItem asChild><Link href={`/vendedor/${storeId}`} data-interaccion="siguiendo_abrir_tienda">Ver vendedor</Link></DropdownMenuItem>
+        {href && <DropdownMenuItem asChild><Link href={href} data-interaccion="siguiendo_abrir_ficha" data-interaccion-publicacion={productId}>Ver producto</Link></DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   );

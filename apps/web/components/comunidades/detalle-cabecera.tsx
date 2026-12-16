@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { CommunityBackButton } from "./community-back-button";
 import Link from "next/link";
-import { Settings, Users, MessageSquare } from "lucide-react";
+import { Settings, Users, MessageSquare, BadgeCheck } from "lucide-react";
 import { formatRelativeTime, communityCategoryName } from "@vicino/shared";
 import { CommunityPhoto } from "./community-photo";
-import type { DetalleComunidad } from "@/lib/comunidades/tipos";
+import type { DetalleComunidad, IdentidadOrganizador } from "@/lib/comunidades/tipos";
 import { esMando } from "@/lib/comunidades/tipos";
 import { BadgeVisibilidad, ChipRol } from "./comunidad-card";
 import { JoinButton, type EstadoRelacion } from "./join-button";
@@ -20,6 +20,8 @@ interface DetalleCabeceraProps {
    * abra con las solicitudes ya puestas y no con un spinner.
    */
   solicitudes?: SolicitudesIniciales | null;
+  /** Organizador verificado: null o ausente = sin insignia. */
+  organizador?: IdentidadOrganizador | null;
 }
 
 /**
@@ -47,7 +49,7 @@ function etiquetaIntegrantes(pendientes: number, hayMas: boolean): string {
  * de la fila: el mismo JoinButton en variante "icono", para no reimplementar
  * la confirmacion ni el caso de la ultima persona.
  */
-export function DetalleCabecera({ detalle, solicitudes = null }: DetalleCabeceraProps) {
+export function DetalleCabecera({ detalle, solicitudes = null, organizador = null }: DetalleCabeceraProps) {
   const [relacion, setRelacion] = useState<EstadoRelacion>({
     soy_miembro: detalle.soy_miembro,
     mi_rol: detalle.mi_rol,
@@ -120,6 +122,18 @@ export function DetalleCabecera({ detalle, solicitudes = null }: DetalleCabecera
           <p className="mt-1 text-xs text-fg-muted">{communityCategoryName(detalle.categoria_id)}</p>
         </div>
       </div>
+      {organizador && (
+        <p className="mt-2 flex min-w-0 items-center gap-1.5 text-[13px] text-[color:var(--fg-muted)]">
+          <BadgeCheck className="h-4 w-4 shrink-0 text-[color:var(--brand)]" aria-label="Organizador verificado" />
+          <span className="shrink-0">Organiza:</span>
+          <Link
+            href={`/vendedor/${organizador.organizador_id}`}
+            className="min-w-0 truncate font-medium text-[color:var(--fg)] hover:underline"
+          >
+            {organizador.nombre}
+          </Link>
+        </p>
+      )}
       {detalle.descripcion && (
         <p className="mt-2 whitespace-pre-wrap text-[14.5px] leading-relaxed text-[color:var(--fg-muted)]">
           {detalle.descripcion}

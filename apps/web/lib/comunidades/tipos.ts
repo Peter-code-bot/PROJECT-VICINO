@@ -35,6 +35,42 @@ export type SolicitudMia = Funciones["mis_solicitudes_union"]["Returns"][number]
 /** Centro y cuota de movimientos (solo owner). */
 export type CentroComunidad = Funciones["centro_de_mi_comunidad"]["Returns"][number];
 
+/** Un enlace de invitacion de la lista del mando (invitaciones_de_comunidad). */
+export type InvitacionDeComunidad = Funciones["invitaciones_de_comunidad"]["Returns"][number];
+
+/** Fila de evento (eventos_de_comunidad; eventos_de_publicaciones tiene la misma forma). */
+export type FilaEvento = Funciones["eventos_de_comunidad"]["Returns"][number];
+
+/** Evento con su comunidad, para la pagina del evento (detalle_evento). */
+export type DetalleEvento = Funciones["detalle_evento"]["Returns"][number];
+
+/** Evento colgado del hilo de una publicacion (eventos_de_publicaciones). */
+export type EventoDePublicacion = Funciones["eventos_de_publicaciones"]["Returns"][number];
+
+/** Quien marco "Asistire" (asistentes_de_evento, solo para el mando). */
+export type AsistenteDeEvento = Funciones["asistentes_de_evento"]["Returns"][number];
+
+/** Publicacion fijada del muro: la fila del muro mas fijada_at. */
+export type PublicacionFijada = Funciones["publicaciones_fijadas_de_comunidad"]["Returns"][number];
+
+/** Organizador verificado de una comunidad (identidad_organizador). */
+export type IdentidadOrganizador = Funciones["identidad_organizador"]["Returns"][number];
+
+/** Persona vetada de una comunidad (vetados_de_comunidad). */
+export type VetadoDeComunidad = Funciones["vetados_de_comunidad"]["Returns"][number];
+
+/** Conteos para el mando (numeros_de_mi_comunidad). */
+export type NumerosDeComunidad = Funciones["numeros_de_mi_comunidad"]["Returns"][number];
+
+/** Fila del buscador de comunidades del panel de admin (buscar_comunidades_admin). */
+export type ComunidadParaVerificar = Funciones["buscar_comunidades_admin"]["Returns"][number];
+
+/** Resultado de canjear_invitacion_comunidad. */
+export type ResultadoCanje = "miembro" | "solicitud" | "ya_eras_miembro" | "ya_habias_solicitado";
+
+/** Estado del enlace en vista_invitacion_comunidad. */
+export type EstadoVista = "vigente" | "caducada" | "revocada" | "agotada" | "no_disponible";
+
 /** Miembro vivo, leido por REST (policy: el padron si modero). */
 export interface MiembroComunidad {
   user_id: string;
