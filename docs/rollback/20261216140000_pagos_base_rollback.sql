@@ -1,6 +1,6 @@
--- Reversion de 20261206120000_pagos_base. Se corre a mano, como postgres.
+-- Reversion de 20261216140000_pagos_base. Se corre a mano, como postgres.
 --
--- Antes, correr las reversas de 20261206120100..20261206120600, de la mas nueva
+-- Antes, correr las reversas de 20261216140100..20261216140600, de la mas nueva
 -- a la mas vieja: sus funciones y disparadores usan estas tablas y modo_cobro.
 --
 -- Borra las tablas de pagos CON sus datos (ordenes, bitacora, reclamos,
@@ -17,7 +17,7 @@
 --   DELETE FROM vault.secrets WHERE name = 'pagos_codigo_llave';
 --
 -- Para volver a aplicar la migracion despues, quitar su fila del registro:
---   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261206120000';
+--   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261216140000';
 
 SET LOCAL lock_timeout = '5s';
 

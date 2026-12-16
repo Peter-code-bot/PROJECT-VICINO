@@ -41,13 +41,13 @@ const MIGRACIONES: readonly string[] = [
 
 // Reversas en orden de migracion: cada tarea agrega la suya AL FINAL.
 const REVERSAS: readonly string[] = [
-  "20261206120000_pagos_base_rollback.sql",
-  "20261206120100_pagos_estados_rollback.sql",
-  "20261206120200_pagos_rpc_cliente_rollback.sql",
-  "20261206120300_pagos_rpc_servicio_rollback.sql",
-  "20261206120400_pagos_rpc_admin_rollback.sql",
-  "20261206120500_pagos_cambios_venta_y_chat_rollback.sql",
-  "20261206120600_pagos_cron_rollback.sql",
+  "20261216140000_pagos_base_rollback.sql",
+  "20261216140100_pagos_estados_rollback.sql",
+  "20261216140200_pagos_rpc_cliente_rollback.sql",
+  "20261216140300_pagos_rpc_servicio_rollback.sql",
+  "20261216140400_pagos_rpc_admin_rollback.sql",
+  "20261216140500_pagos_cambios_venta_y_chat_rollback.sql",
+  "20261216140600_pagos_cron_rollback.sql",
 ];
 
 // Lo que las migraciones de pagos crean sin el prefijo pagos_: tras las reversas no queda.

@@ -7,7 +7,7 @@ import {
 } from "./base";
 
 /** La migracion de T-01; el runner la pone primera en su lista de migraciones. */
-export const BASE = "20261206120000_pagos_base.sql";
+export const BASE = "20261216140000_pagos_base.sql";
 
 export async function pruebasBase(): Promise<void> {
   await test("base: tercero y anon no leen ni escriben", async () => {

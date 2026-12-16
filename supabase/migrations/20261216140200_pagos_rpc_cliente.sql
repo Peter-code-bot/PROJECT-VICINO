@@ -19,7 +19,7 @@
 -- contador quede escrito.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
--- Reversion: docs/rollback/20261206120200_pagos_rpc_cliente_rollback.sql
+-- Reversion: docs/rollback/20261216140200_pagos_rpc_cliente_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 

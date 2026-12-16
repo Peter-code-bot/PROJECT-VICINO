@@ -4,7 +4,7 @@
 -- sale_confirmations.modo_cobro, el indice unico de los avisos de pago en el
 -- chat, la semilla de categorias (B7), la fila del latido del trabajador y la
 -- llave HMAC de los codigos de entrega en Vault. No crea logica de negocio: la
--- maquina de estados y los RPC llegan en 20261206120100..20261206120600.
+-- maquina de estados y los RPC llegan en 20261216140100..20261216140600.
 --
 -- Permisos (design.md sec. 5): RLS activo en las 11; anon y authenticated sin
 -- INSERT, UPDATE, DELETE ni TRUNCATE (todo se escribe por RPC SECURITY DEFINER);
@@ -25,7 +25,7 @@
 -- esos dos van al final. lock_timeout corta si alguien retiene una tabla en vez
 -- de formar una fila de espera. Aplicar en horario de poco trafico.
 --
--- Reversion: docs/rollback/20261206120000_pagos_base_rollback.sql
+-- Reversion: docs/rollback/20261216140000_pagos_base_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 
@@ -432,7 +432,7 @@ BEGIN
     PERFORM vault.create_secret(
       encode(extensions.gen_random_bytes(32), 'hex'),
       'pagos_codigo_llave',
-      'Llave HMAC de los codigos de entrega de Pago al recibir (20261206120000). '
+      'Llave HMAC de los codigos de entrega de Pago al recibir (20261216140000). '
         || 'Borrarla invalida los codigos vivos.');
   END IF;
 END

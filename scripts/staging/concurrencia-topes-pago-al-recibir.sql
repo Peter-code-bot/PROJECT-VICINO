@@ -4,7 +4,7 @@
 -- segunda espera a que la primera termine (T-07 de
 -- openspec/changes/2026-12-06-pago-al-recibir/tasks.md).
 --
--- Para DESPUES de aplicar 20261206120000..20261206120600 en STAGING (nunca en
+-- Para DESPUES de aplicar 20261216140000..20261216140600 en STAGING (nunca en
 -- produccion). Se corre por secciones, como postgres, en el SQL Editor:
 -- PREPARAR en una pestana; A, B y C en tres pestanas abiertas a la vez; al
 -- final LIMPIAR. Los ids se pegan en cada pestana en lugar de los marcadores

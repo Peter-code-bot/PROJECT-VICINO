@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { B, cuentaPiloto, db, hace, scalar, sinRastro, test } from "./base";
 
-export const CRON_MIGRACION = "20261206120600_pagos_cron.sql";
+export const CRON_MIGRACION = "20261216140600_pagos_cron.sql";
 
 /** Antes de las migraciones de pagos: los esquemas de prueba cron y net, con las firmas de
  * pg_cron y pg_net que usan las migraciones del repo. */

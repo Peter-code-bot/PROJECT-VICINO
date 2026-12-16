@@ -6,7 +6,7 @@ import {
   ordenDentro, rejects, rejectsHint, rolDentro, scalar, servicioDentro, sinRastro, test,
 } from "./base";
 
-export const SERVICIO_MIGRACION = "20261206120300_pagos_rpc_servicio.sql";
+export const SERVICIO_MIGRACION = "20261216140300_pagos_rpc_servicio.sql";
 
 /** Las RPC de servicio: solo service_role las ejecuta. */
 export const RPC_SERVICIO = [

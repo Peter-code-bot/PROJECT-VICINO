@@ -8,7 +8,7 @@ import {
   migration, nuevaVenta, ordenDentro, rejectsHint, retirar, scalar, servicioDentro, sinRastro, test, tramo,
 } from "./base";
 
-export const VENTA_Y_CHAT_MIGRACION = "20261206120500_pagos_cambios_venta_y_chat.sql";
+export const VENTA_Y_CHAT_MIGRACION = "20261216140500_pagos_cambios_venta_y_chat.sql";
 export const DISPARADORES_T06: readonly (readonly [string, string])[] = [
   ["sale_confirmations", "pagos_guardia_borrado_venta"],
   ["messages", "zz_pagos_codigo_en_chat"],

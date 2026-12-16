@@ -1,18 +1,18 @@
--- Reversion de 20261206120100_pagos_estados. Se corre a mano, como postgres.
+-- Reversion de 20261216140100_pagos_estados. Se corre a mano, como postgres.
 --
--- Antes, correr las reversas de 20261206120200..20261206120600, de la mas nueva
+-- Antes, correr las reversas de 20261216140200..20261216140600, de la mas nueva
 -- a la mas vieja: sus RPC llaman a estas internas.
 --
 -- Quita el disparador pagos_guardia_venta_protegida y las internas de la
 -- maquina de estados. No toca datos. Sin la guardia, una venta 'protegido'
 -- vuelve a confirmarse o cancelarse por los caminos de siempre: correr esta
--- reversa solo sin ordenes vivas, o junto con la de 20261206120000.
+-- reversa solo sin ordenes vivas, o junto con la de 20261216140000.
 --
 -- Sin BEGIN/COMMIT a proposito: scripts/test-pago-al-recibir-sql.ts la corre
 -- dentro de su propia transaccion. En psql, envolverla en BEGIN; ... COMMIT;.
 --
 -- Para volver a aplicar la migracion despues, quitar su fila del registro:
---   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261206120100';
+--   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261216140100';
 
 SET LOCAL lock_timeout = '5s';
 

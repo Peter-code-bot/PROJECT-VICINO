@@ -1,6 +1,6 @@
--- Reversion de 20261206120300_pagos_rpc_servicio. Se corre a mano, como postgres.
+-- Reversion de 20261216140300_pagos_rpc_servicio. Se corre a mano, como postgres.
 --
--- Antes, correr las reversas de 20261206120400..20261206120600, de la mas nueva
+-- Antes, correr las reversas de 20261216140400..20261216140600, de la mas nueva
 -- a la mas vieja: el admin y el cron usan estas funciones.
 --
 -- Quita las RPC de servicio y sus internas. No toca datos. Sin ellas las Edge
@@ -11,7 +11,7 @@
 -- dentro de su propia transaccion. En psql, envolverla en BEGIN; ... COMMIT;.
 --
 -- Para volver a aplicar la migracion despues, quitar su fila del registro:
---   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261206120300';
+--   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261216140300';
 
 SET LOCAL lock_timeout = '5s';
 

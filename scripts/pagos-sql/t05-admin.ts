@@ -7,7 +7,7 @@ import {
   retirar, rolDentro, scalar, servicioDentro, sinRastro, test,
 } from "./base";
 
-export const ADMIN_MIGRACION = "20261206120400_pagos_rpc_admin.sql";
+export const ADMIN_MIGRACION = "20261216140400_pagos_rpc_admin.sql";
 export const FUNCIONES_T05 = ["resolver_reclamo_orden"];
 
 const RPC_ADMIN = [

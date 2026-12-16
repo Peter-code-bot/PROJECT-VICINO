@@ -7,7 +7,7 @@ import {
 } from "./base";
 
 /** La migracion de T-02. */
-export const ESTADOS_MIGRACION = "20261206120100_pagos_estados.sql";
+export const ESTADOS_MIGRACION = "20261216140100_pagos_estados.sql";
 
 const ESTADOS = ["pendiente_pago","autorizada","captura_pendiente","captura_fallida","cobrada",
   "en_disputa","cancelada","expirada","reembolsada"];

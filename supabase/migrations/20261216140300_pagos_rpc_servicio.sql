@@ -21,7 +21,7 @@
 -- van hints (^[a-z][a-z0-9_]*$, si no 'otro') y estados del pago.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
--- Reversion: docs/rollback/20261206120300_pagos_rpc_servicio_rollback.sql
+-- Reversion: docs/rollback/20261216140300_pagos_rpc_servicio_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 
