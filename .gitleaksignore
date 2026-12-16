@@ -55,3 +55,13 @@
 018fbc89554a5b2af99360865541377893d200af:apps/web/lib/observability/saneo-sentry-servidor.test.ts:generic-api-key:500
 018fbc89554a5b2af99360865541377893d200af:apps/web/lib/observability/saneo-sentry-servidor.test.ts:generic-api-key:548
 018fbc89554a5b2af99360865541377893d200af:apps/web/lib/observability/saneo-url.test.ts:generic-api-key:178
+
+# --- 69c9957: adaptador de Stripe para Pago al recibir (T-13) ---
+#
+# Los dos hallazgos son el mismo valor de juguete en las pruebas del adaptador
+# de Stripe: el campo de secreto de cliente de un PaymentIntent FALSO, armado
+# con el id inventado del intento y la palabra FALSO en mayusculas. La prueba
+# solo comprueba que el adaptador lo devuelve tal cual; no abre ningun pago ni
+# existe en ninguna cuenta de Stripe, de prueba o real.
+69c995742ae9dfc5e54e32e634ab24b239735345:supabase/functions/_shared/pagos/proveedor-stripe.test.ts:generic-api-key:26
+69c995742ae9dfc5e54e32e634ab24b239735345:supabase/functions/_shared/pagos/proveedor-stripe.test.ts:generic-api-key:70
