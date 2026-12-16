@@ -3,8 +3,10 @@
  * FIX-solicitudes-fixtures (plan en docs/planes-2026-09-26/): Solicitudes con
  * datos sinteticos del staging.
  *
- *   1. Base, sin UI: feed_nearby_requests como anon filtra por categoria,
- *      contando tambien la segunda categoria de una solicitud.
+ *   1. Base, sin UI: feed_nearby_requests_v2 con la sesion del lector filtra
+ *      por categoria, contando tambien la segunda categoria de una solicitud.
+ *      Es la que usa la app; la vieja (feed_nearby_requests) ya no la ejecuta
+ *      anon desde 20261206233000.
  *   2. /solicitudes/<id>: el header movil queda fijo en top 0 y la barra de la
  *      solicitud justo debajo, sin taparse (209caf7 la cambio sin probarla),
  *      para el visitante y para una sesion.
@@ -98,10 +100,11 @@ const main = async () => {
   const browser = await chromium.launch({ headless: true });
   const errores = [];
   try {
-    await paso('RPC feed_nearby_requests (anon): sin categoria A,B,C; ropa B; postres A; comida A,C', async () => {
+    await paso('RPC feed_nearby_requests_v2 (con sesion): sin categoria A,B,C; ropa B; postres A; comida A,C', async () => {
       const leer = async (cat) => {
-        const r = await rpc(cfg, undefined, 'feed_nearby_requests', {
-          user_lat: PUEBLA.lat, user_lng: PUEBLA.lng, radius_meters: 10_000, cursor_time: null, result_limit: 100, cat_slug: cat,
+        // v2 devuelve como mucho 50, las mas nuevas primero: las tres de esta corrida entran.
+        const r = await rpc(cfg, lector.token, 'feed_nearby_requests_v2', {
+          user_lat: PUEBLA.lat, user_lng: PUEBLA.lng, radius_meters: 10_000, cursor_time: null, cursor_id: null, result_limit: 50, cat_slug: cat,
         });
         if (r.status !== 200) throw new Error(`${cat}: ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
         return r.body.map((f) => nombre[f.id]).filter(Boolean).sort().join(',');

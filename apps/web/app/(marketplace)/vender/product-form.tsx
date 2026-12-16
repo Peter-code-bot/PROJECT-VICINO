@@ -2,6 +2,13 @@
 
 import { CACHE_INMUTABLE } from "@/lib/storage/cache";
 import { startTransition, useState, useRef, useId, useSyncExternalStore, useEffect } from "react";
+import {
+  PRECISION_POR_DEFECTO_AL_CREAR,
+  textoTamanoAproximado,
+  type DecimalesRejilla,
+  type PrecisionUbicacion,
+} from "@/lib/geo/ubicacion-publica";
+import { mismoPunto, type AccionUbicacion } from "@/lib/geo/escritura-ubicacion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { CATEGORIES, DELIVERY_OPTIONS } from "@vicino/shared";
@@ -31,7 +38,7 @@ import { prepareProductImage } from "@/lib/media/prepare-product-image";
 import { prepareProductVideo } from "@/lib/media/prepare-product-video";
 import { readStoredMedia } from "@/lib/media/read-stored-media";
 import { MAX_PRODUCT_MEDIA, IMAGE_OUTPUT_MAX_BYTES, VIDEO_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
-import * as Sentry from "@sentry/nextjs";
+import { reportarError } from "@/lib/observability/reportar";
 import { toast } from "sonner";
 import type { CropResult } from "@/components/product/product-media-cropper";
 
@@ -78,6 +85,8 @@ export interface ProductInitialValues {
   /** Coordenadas guardadas, para hidratar el mapa al editar. */
   ubicacion_lat?: number | null;
   ubicacion_lng?: number | null;
+  /** Modo guardado (GEO-PUB-EXACT). Las publicaciones anteriores son aproximadas. */
+  ubicacion_precision?: PrecisionUbicacion;
   tipo_entrega: string;
   estado?: string | null;
   color?: string | null;
@@ -95,6 +104,46 @@ interface ProductFormProps {
   mode?: Mode;
   initialValues?: ProductInitialValues;
   sellerInactive?: boolean;
+  /** Decimales de la rejilla aproximada que decide el servidor (VICINO_MAPA_RPC). */
+  decimalesAproximada?: DecimalesRejilla;
+}
+
+/**
+ * El interruptor del formulario: el mismo boton role=switch, las mismas clases
+ * y los mismos estados que ya usaban "Permitir agendar citas" y "Precio
+ * negociable", ahora en un solo sitio y con nombre accesible (antes el lector
+ * de pantalla decia solo "interruptor, activado") y anillo de foco visible.
+ */
+function InterruptorFormulario({ activo, onCambio, etiquetaId, descripcionId, disabled = false }: {
+  activo: boolean;
+  onCambio: () => void;
+  etiquetaId: string;
+  descripcionId?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={activo}
+      aria-labelledby={etiquetaId}
+      aria-describedby={descripcionId}
+      disabled={disabled}
+      onClick={onCambio}
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand-tint-strong)] disabled:cursor-not-allowed disabled:opacity-40 ${
+        activo
+          ? "bg-[color:var(--brand)]"
+          : "bg-neutral-300 dark:bg-neutral-700"
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-md transform transition duration-200 ease-in-out ${
+          activo ? "translate-x-5" : "translate-x-0"
+        }`}
+      />
+    </button>
+  );
 }
 
 const VIDEO_EXT_RE = /\.(mp4|webm|mov)$/i;
@@ -216,7 +265,7 @@ function filterCategoriesByTipo(
   );
 }
 
-export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false }: ProductFormProps) {
+export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2 }: ProductFormProps) {
   const navigationId = useId();
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const router = useRouter();
@@ -246,6 +295,15 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     address: initialValues?.ubicacion ?? "",
     radius: initialValues?.delivery_radius_km ?? 5,
   });
+  // Los anuncios nuevos empiezan en aproximada. Al editar, se conserva el
+  // punto exacto autorizado mientras el vendedor mantenga esa ubicación.
+  const precisionGuardada: PrecisionUbicacion = initialValues?.ubicacion_precision ?? "aproximada";
+  const [precision, setPrecision] = useState<PrecisionUbicacion>(
+    mode === "edit" ? precisionGuardada : PRECISION_POR_DEFECTO_AL_CREAR,
+  );
+  // Solo una accion del vendedor sobre el mapa o el modo la enciende: abrir la
+  // edicion y guardar el precio o las fotos deja la ubicacion como estaba.
+  const [ubicacionTocada, setUbicacionTocada] = useState(false);
   const [precioNegociable, setPrecioNegociable] = useState(initialValues?.precio_negociable ?? false);
   const [modoPrecio, setModoPrecio] = useState(initialValues?.modo_precio ?? "precio");
   const [allowAppointments, setAllowAppointments] = useState(initialValues?.allow_appointments ?? false);
@@ -268,6 +326,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       isVideo: isVideoUrl(url),
     })),
   );
+  const [mediaLimitExceeded, setMediaLimitExceeded] = useState(false);
+  const availableMediaSlots = Math.max(0, MAX_PRODUCT_MEDIA - media.length);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [preparing, setPreparing] = useState<string | null>(null);
@@ -328,20 +388,27 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     }
   }
 
+  function openMediaPicker() {
+    if (availableMediaSlots === 0) {
+      setMediaLimitExceeded(true);
+      return;
+    }
+    fileInputRef.current?.click();
+  }
+
   async function handleImageSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (preparationRef.current || cropperOpen || submittingRef.current) return;
+    if (files.length === 0 || preparationRef.current || cropperOpen || submittingRef.current) return;
+    setMediaLimitExceeded(files.length > availableMediaSlots);
+    if (availableMediaSlots === 0) return;
+
     const controller = new AbortController();
     preparationRef.current = controller;
     const queueItems: CropQueueItem[] = [];
     let lastPrepError = "";
     try {
-      for (const original of files) {
-        if (media.length + queueItems.length >= MAX_PRODUCT_MEDIA) {
-          toast.error("Máximo 5 archivos", { duration: 2000 });
-          break;
-        }
+      for (const original of files.slice(0, availableMediaSlots)) {
         setPreparing(`Preparando ${original.name}`);
         try {
           const isVid = original.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(original.name);
@@ -433,6 +500,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   }
 
   function removeMedia(index: number) {
+    setMediaLimitExceeded(false);
     setMedia((prev) => {
       const item = prev[index];
       if (item && item.kind === "pending") {
@@ -512,7 +580,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               else console.warn("Video thumbnail upload failed", thumbError.message);
             }
           } catch (error) {
-            Sentry.captureException(error, { tags: { action: "productForm", step: "video_thumbnail" }, level: "warning" });
+            reportarError(error, { tags: { action: "productForm", step: "video_thumbnail" }, level: "warning" });
           } finally { clearTimeout(timer); }
         }
       }
@@ -521,6 +589,22 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       await cleanupNewUploads();
       throw error;
     } finally { setUploading(false); }
+  }
+
+  const hayPunto = !(locationData.lat === 0 && locationData.lng === 0);
+  const puntoActual = { lat: locationData.lat, lng: locationData.lng };
+  const puntoGuardado = initialValues?.ubicacion_lat != null && initialValues?.ubicacion_lng != null
+    ? { lat: initialValues.ubicacion_lat, lng: initialValues.ubicacion_lng }
+    : null;
+  const esPuntoGuardado = mismoPunto(puntoActual, puntoGuardado);
+  const puedeConservarExacta = mode === "edit" && precisionGuardada === "exacta" && esPuntoGuardado;
+  const huboCambioDeUbicacion = !esPuntoGuardado || precision !== precisionGuardada
+    || (precision === "aproximada" && locationData.address !== (initialValues?.ubicacion ?? ""));
+  const accionUbicacion: AccionUbicacion =
+    mode !== "edit" ? "fijar" : locationCleared ? "quitar" : ubicacionTocada && huboCambioDeUbicacion ? "fijar" : "conservar";
+  function cambiarPrecision() {
+    setPrecision((actual) => (actual === "exacta" ? "aproximada" : "exacta"));
+    if (hayPunto) setUbicacionTocada(true);
   }
 
   function validarAntesDeEnviar(): string | null {
@@ -832,27 +916,15 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <div className="space-y-4 p-4 rounded-2xl product-card-custom">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium text-foreground">Permitir agendar citas</p>
-              <p className="text-xs text-muted-foreground mt-0.5">Los compradores podrán reservar horarios</p>
+              <p id={`${navigationId}-citas`} className="text-sm font-medium text-foreground">Permitir agendar citas</p>
+              <p id={`${navigationId}-citas-ayuda`} className="text-xs text-muted-foreground mt-0.5">Los compradores podrán reservar horarios</p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={allowAppointments}
-              onClick={() => setAllowAppointments(!allowAppointments)}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out focus:outline-none ${
-                allowAppointments
-                  ? "bg-[color:var(--brand)]"
-                  : "bg-neutral-300 dark:bg-neutral-700"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-md transform transition duration-200 ease-in-out ${
-                  allowAppointments ? "translate-x-5" : "translate-x-0"
-                }`}
-              />
-            </button>
+            <InterruptorFormulario
+              activo={allowAppointments}
+              onCambio={() => setAllowAppointments(!allowAppointments)}
+              etiquetaId={`${navigationId}-citas`}
+              descripcionId={`${navigationId}-citas-ayuda`}
+            />
           </div>
           <input type="hidden" name="allow_appointments" value={allowAppointments ? "true" : "false"} />
 
@@ -993,27 +1065,15 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium text-foreground">Precio negociable</p>
-              <p className="text-xs text-muted-foreground mt-0.5">El comprador puede proponer otro precio</p>
+              <p id={`${navigationId}-negociable`} className="text-sm font-medium text-foreground">Precio negociable</p>
+              <p id={`${navigationId}-negociable-ayuda`} className="text-xs text-muted-foreground mt-0.5">El comprador puede proponer otro precio</p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={precioNegociable}
-              onClick={() => setPrecioNegociable(!precioNegociable)}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out focus:outline-none ${
-                precioNegociable
-                  ? "bg-[color:var(--brand)]"
-                  : "bg-neutral-300 dark:bg-neutral-700"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-md transform transition duration-200 ease-in-out ${
-                  precioNegociable ? "translate-x-5" : "translate-x-0"
-                }`}
-              />
-            </button>
+            <InterruptorFormulario
+              activo={precioNegociable}
+              onCambio={() => setPrecioNegociable(!precioNegociable)}
+              etiquetaId={`${navigationId}-negociable`}
+              descripcionId={`${navigationId}-negociable-ayuda`}
+            />
           </div>
           <input type="hidden" name="precio_negociable" value={precioNegociable ? "true" : "false"} />
         </div>
@@ -1241,6 +1301,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           </p>
         )}
         <input type="hidden" name="remove_location" value={String(locationCleared)} />
+        <input type="hidden" name="ubicacion_accion" value={accionUbicacion} />
+        <input type="hidden" name="ubicacion_precision" value={precision} />
         <input type="hidden" name="ubicacion" value={locationData.address} />
         <input type="hidden" name="ubicacion_lat" value={locationData.lat || ""} />
         <input type="hidden" name="ubicacion_lng" value={locationData.lng || ""} />
@@ -1253,7 +1315,36 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           initialLat={initialValues?.ubicacion_lat ?? undefined}
           initialLng={initialValues?.ubicacion_lng ?? undefined}
           initialRadius={initialValues?.delivery_radius_km ?? undefined}
-          onLocationChange={(lat, lng, address) => { setLocationCleared(lat === 0 && lng === 0 && address === ""); setLocationData((p) => ({ ...p, lat, lng, address })); }}
+          initialAddress={initialValues?.ubicacion ?? undefined}
+          precision={precision}
+          decimalesAproximada={decimalesAproximada}
+          controlEntreBuscadorYMapa={puedeConservarExacta ? (
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p id={`${navigationId}-ubicacion-exacta`} className="text-sm font-medium text-foreground">Ubicación exacta</p>
+                <p id={`${navigationId}-ubicacion-exacta-ayuda`} className="text-xs text-muted-foreground mt-0.5">
+                  {precision === "exacta"
+                    ? "Los compradores ven el punto revisado de este local. Puedes volver a ubicación aproximada."
+                    : `Los compradores verán un área de ${textoTamanoAproximado(decimalesAproximada)}.`}
+                </p>
+              </div>
+              <InterruptorFormulario
+                activo={precision === "exacta"}
+                onCambio={cambiarPrecision}
+                etiquetaId={`${navigationId}-ubicacion-exacta`}
+                descripcionId={`${navigationId}-ubicacion-exacta-ayuda`}
+                disabled={loading}
+              />
+            </div>
+          ) : undefined}
+          onLocationChange={(lat, lng, address) => {
+            setLocationCleared(lat === 0 && lng === 0 && address === "");
+            setLocationData((p) => ({ ...p, lat, lng, address }));
+            if (!mismoPunto({ lat, lng }, puntoGuardado)) {
+              setPrecision("aproximada");
+            }
+            setUbicacionTocada(true);
+          }}
           onRadiusChange={(radius) => setLocationData((p) => ({ ...p, radius }))}
         />
       </div>
@@ -1282,8 +1373,11 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       {/* Media Upload */}
       <div className="space-y-3 pt-2">
         <label className="text-sm font-medium text-foreground/80">
-          Fotos y videos <span className="text-muted-foreground font-normal">(máx. 5, arrastra para ordenar)</span>
+          Fotos y videos
         </label>
+        <p role="status" className={mediaLimitExceeded ? "text-sm text-muted-foreground" : "sr-only"}>
+          {mediaLimitExceeded && `Máximo ${MAX_PRODUCT_MEDIA} archivos entre fotos y videos`}
+        </p>
         <DndContext 
           sensors={sensors}
           collisionDetection={closestCenter}
@@ -1304,17 +1398,15 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               ))}
             </SortableContext>
             
-            {media.length < 5 && (
-              <button
-                type="button"
-                disabled={!!preparing || cropperOpen || loading || uploading}
-                onClick={() => fileInputRef.current?.click()}
-                className="w-20 h-20 rounded-xl border-2 border-dashed border-border/50 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors"
-              >
-                <ImagePlus className="w-5 h-5" />
-                <span className="text-[10px] mt-0.5">Agregar</span>
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={!!preparing || cropperOpen || loading || uploading}
+              onClick={openMediaPicker}
+              className="w-20 h-20 rounded-xl border-2 border-dashed border-border/50 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors"
+            >
+              <ImagePlus className="w-5 h-5" />
+              <span className="text-[10px] mt-0.5">Agregar</span>
+            </button>
           </div>
         </DndContext>
         {preparing && <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{preparing}</p>}

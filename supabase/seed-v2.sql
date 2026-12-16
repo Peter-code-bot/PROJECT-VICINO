@@ -137,7 +137,7 @@ INSERT INTO _seed_buyers (email, nombre, ubicacion, lat, lng) VALUES
 -- =============================================================================
 -- 4. CREAR auth.users (trigger handle_new_user auto-crea profiles vacíos)
 -- =============================================================================
-INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, confirmation_token, raw_app_meta_data, raw_user_meta_data)
+INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, confirmation_token, recovery_token, email_change_token_new, email_change, raw_app_meta_data, raw_user_meta_data)
 SELECT
   uuid,
   '00000000-0000-0000-0000-000000000000',
@@ -149,11 +149,14 @@ SELECT
   NOW(),
   NOW(),
   '',
+  '',
+  '',
+  '',
   '{"provider":"email","providers":["email"]}'::jsonb,
   jsonb_build_object('full_name', nombre)
 FROM _seed_vendors;
 
-INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, confirmation_token, raw_app_meta_data, raw_user_meta_data)
+INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, confirmation_token, recovery_token, email_change_token_new, email_change, raw_app_meta_data, raw_user_meta_data)
 SELECT
   uuid,
   '00000000-0000-0000-0000-000000000000',
@@ -164,6 +167,9 @@ SELECT
   NOW(),
   NOW(),
   NOW(),
+  '',
+  '',
+  '',
   '',
   '{"provider":"email","providers":["email"]}'::jsonb,
   jsonb_build_object('full_name', nombre)

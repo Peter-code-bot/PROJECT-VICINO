@@ -6,6 +6,7 @@ import useEmblaCarousel from "embla-carousel-react";
 import { ProductCard } from "@/components/product/product-card";
 import { normalizeCardCategories } from "@vicino/shared";
 import type { TrustLevel } from "@vicino/shared";
+import type { BehaviorSurface } from "@vicino/shared";
 
 interface CarouselProduct {
   id: string;
@@ -32,9 +33,10 @@ interface ProductCarouselProps {
   // priority (LCP). Solo el caller que sabe que es el carousel above-fold
   // debe pasarlo (ej. home /parati "Recientes"). Default false.
   priorityFirstItem?: boolean;
+  metricSurface?: BehaviorSurface;
 }
 
-export function ProductCarousel({ products, priorityFirstItem = false }: ProductCarouselProps) {
+export function ProductCarousel({ products, priorityFirstItem = false, metricSurface }: ProductCarouselProps) {
   const [emblaRef] = useEmblaCarousel({ align: "start", dragFree: true });
 
   return (
@@ -45,6 +47,7 @@ export function ProductCarousel({ products, priorityFirstItem = false }: Product
           return (
             <div key={p.id} className="shrink-0 w-40 sm:w-48">
               <ProductCard
+                metricSurface={metricSurface}
                 id={p.id}
                 titulo={p.titulo}
                 precio={p.precio}

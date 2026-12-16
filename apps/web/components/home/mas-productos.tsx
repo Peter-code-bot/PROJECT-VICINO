@@ -182,6 +182,7 @@ export function MasProductos({ initialCursor, lat, lng }: MasProductosProps) {
                 | undefined;
               return (
                 <ProductCard
+                  metricSurface="inicio"
                   key={p.id}
                   id={p.id}
                   titulo={p.titulo}

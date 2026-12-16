@@ -28,6 +28,13 @@ jobs:
           node-version: '22'
       - name: Validate generated column protection
         run: node scripts/test-database-type-overrides.mjs
+      # A secret that exists is not a token that works. From 24-Nov-2026
+      # Supabase answered 401 and gen-types only showed a CLI deprecation
+      # warning. This step names the real problem once, before the CLI runs.
+      - name: Check that Supabase accepts the token
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/check-token-supabase.mjs
       - name: Generate read-only schema types
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

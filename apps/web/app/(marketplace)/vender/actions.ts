@@ -11,6 +11,7 @@ import { cleanupRemovedMedia } from "@/lib/media/cleanup";
 import { VIDEO_EXT_RE } from "@/lib/video-thumbnail";
 import type { MediaAssetInsert } from "@vicino/shared";
 import { parseProductGallery, validateProductGallery } from "@/lib/media/validate-product-gallery";
+import { cambiosAlEditar, leerEntradaUbicacion, ubicacionAlCrear, type UbicacionGuardada } from "@/lib/geo/escritura-ubicacion";
 
 const RETORNO_PUBLICACION = "/perfil?tab=products";
 
@@ -261,23 +262,15 @@ export async function createProduct(formData: FormData) {
     return { error: "No se pudo determinar la categoría principal" };
   }
 
-  const ubicLat = formData.get("ubicacion_lat") ? Number(formData.get("ubicacion_lat")) : null;
-  const ubicLng = formData.get("ubicacion_lng") ? Number(formData.get("ubicacion_lng")) : null;
   const deliveryRadius = formData.get("delivery_radius_km") ? Number(formData.get("delivery_radius_km")) : 5;
 
-  if (!ubicLat || !ubicLng) {
-    return { error: "Selecciona una ubicación en el mapa para tu publicación" };
-  }
-  if (
-    !Number.isFinite(ubicLat) ||
-    !Number.isFinite(ubicLng) ||
-    ubicLat < -90 ||
-    ubicLat > 90 ||
-    ubicLng < -180 ||
-    ubicLng > 180
-  ) {
-    return { error: "Las coordenadas de la ubicación son inválidas" };
-  }
+  // Las publicaciones nuevas requieren un punto y empiezan como aproximadas.
+  // La etiqueta sale de la validada por el esquema (sin coordenadas) y pasa
+  // por la misma comprobacion que al editar.
+  const entradaUbicacion = leerEntradaUbicacion(formData);
+  if (!entradaUbicacion.ok) return { error: entradaUbicacion.error };
+  const ubicacionNueva = ubicacionAlCrear({ ...entradaUbicacion.valor, etiqueta: result.data.ubicacion ?? null });
+  if (!ubicacionNueva.ok) return { error: ubicacionNueva.error };
 
   const allowAppointments = formData.get("allow_appointments") === "true";
   // Sin precio no hay nada que negociar: los modos cotizacion/reservacion
@@ -312,7 +305,7 @@ export async function createProduct(formData: FormData) {
       modo_precio: result.data.modo_precio,
       tipo: result.data.tipo,
       categoria: primaryCategoria,
-      ubicacion: result.data.ubicacion ?? null,
+      ubicacion: ubicacionNueva.valor.ubicacion,
       tipo_entrega: result.data.tipo_entrega,
       estatus: "disponible",
       // Physical condition only applies to productos; servicios stay null.
@@ -331,9 +324,9 @@ export async function createProduct(formData: FormData) {
       appointment_start_time: allowAppointments ? appointmentStartTime : null,
       appointment_end_time: allowAppointments ? appointmentEndTime : null,
       appointment_duration_minutes: allowAppointments ? appointmentDurationMinutes : null,
-      ...(ubicLat && ubicLng
-        ? { ubicacion_geo: `SRID=4326;POINT(${ubicLng} ${ubicLat})` }
-        : {}),
+      // El punto publico exacto y la revision los deriva la base de estos dos.
+      ubicacion_geo: ubicacionNueva.valor.ubicacion_geo,
+      ubicacion_precision: ubicacionNueva.valor.ubicacion_precision,
     })
     .select("id, slug, categoria")
     .single();
@@ -350,9 +343,11 @@ export async function createProduct(formData: FormData) {
           "Esa ubicación está fuera de la zona donde VICINO opera. Mueve el punto del mapa a una dirección dentro de la zona.",
       };
     }
+    // Sin `details`: en un 23502/23514 Postgres pone ahi la fila entera
+    // ("Failing row contains (...)"), con ubicacion_geo y el punto exacto.
     Sentry.captureException(error, {
       tags: { action: "createProduct" },
-      contexts: { supabase: { code: error.code, details: error.details } },
+      contexts: { supabase: { code: error.code } },
     });
     return { error: "No se pudo publicar. Inténtalo de nuevo." };
   }
@@ -494,27 +489,10 @@ export async function updateProductFull(
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
 
-  // Extra fields outside the partial schema. Handled manually.
-  const ubicLatRaw = formData.get("ubicacion_lat");
-  const ubicLngRaw = formData.get("ubicacion_lng");
-  const ubicLat = ubicLatRaw ? Number(ubicLatRaw) : null;
-  const ubicLng = ubicLngRaw ? Number(ubicLngRaw) : null;
-
-  if (ubicLat !== null && ubicLng !== null) {
-    if (
-      !Number.isFinite(ubicLat) ||
-      !Number.isFinite(ubicLng) ||
-      ubicLat < -90 ||
-      ubicLat > 90 ||
-      ubicLng < -180 ||
-      ubicLng > 180
-    ) {
-      return { error: "Las coordenadas de la ubicación son inválidas" };
-    }
-  }
-
-  const deliveryRadiusRaw = formData.get("delivery_radius_km");
-  const deliveryRadius = deliveryRadiusRaw ? Number(deliveryRadiusRaw) : null;
+  // Extra fields outside the partial schema. Handled manually. La ubicacion
+  // (punto, etiqueta, radio y precision) se decide entera en cambiosAlEditar.
+  const lecturaUbicacion = leerEntradaUbicacion(formData);
+  if (!lecturaUbicacion.ok) return { error: lecturaUbicacion.error };
 
   const allowAppointments = formData.has("allow_appointments")
     ? formData.get("allow_appointments") === "true"
@@ -578,7 +556,6 @@ export async function updateProductFull(
   // queda stale a proposito; la primary canonical es el pivote actualizado
   // por syncProductCategoriesForProduct (L606+). La columna se DROPea en
   // Fase 2. Bloque updateObj.categoria removido aqui.
-  if (parsed.data.ubicacion !== undefined) updateObj.ubicacion = parsed.data.ubicacion;
   if (parsed.data.tipo_entrega !== undefined) updateObj.tipo_entrega = parsed.data.tipo_entrega;
   if (parsed.data.estado !== undefined) {
     updateObj.estado = parsed.data.estado;
@@ -591,9 +568,6 @@ export async function updateProductFull(
     updateObj.color = parsed.data.color;
   }
 
-  if (deliveryRadius !== null && !Number.isNaN(deliveryRadius)) {
-    updateObj.delivery_radius_km = deliveryRadius;
-  }
   // Sin precio no hay nada que negociar: cotizacion/reservacion apagan el flag
   // aunque el form lo mande en true (o no lo mande).
   if (modoPrecio !== "precio") {
@@ -621,15 +595,20 @@ export async function updateProductFull(
     }
   }
 
-  const removal = z.enum(["true", "false"]).safeParse(formData.get("remove_location") ?? "false");
-  if (!removal.success) return { error: "Selección de ubicación inválida" };
-  if (removal.data === "true") {
-    updateObj.ubicacion_geo = null;
-    updateObj.ubicacion = null;
-    updateObj.delivery_radius_km = null;
-  } else if (ubicLat !== null && ubicLng !== null) {
-    updateObj.ubicacion_geo = `SRID=4326;POINT(${ubicLng} ${ubicLat})`;
+  // GEO-PUB-EXACT: editar precio o fotos ("conservar") no escribe nada de la
+  // ubicacion, ni dispara el trigger de cobertura. Un formulario anterior al
+  // cambio no manda la accion: se compara con el punto guardado para saber si
+  // movio el pin, y si lo movio queda aproximada.
+  const entradaEdicion = { ...lecturaUbicacion.valor, etiqueta: parsed.data.ubicacion ?? null };
+  let ubicacionGuardada: UbicacionGuardada | null = null;
+  if (entradaEdicion.accion === null && entradaEdicion.punto && !entradaEdicion.quitarHeredado) {
+    const { data: guardada } = await supabase.rpc("get_product_location", { p_product_id: id });
+    const fila = Array.isArray(guardada) ? guardada[0] : guardada;
+    ubicacionGuardada = fila ? { lat: fila.lat ?? null, lng: fila.lng ?? null } : null;
   }
+  const cambiosUbicacion = cambiosAlEditar(entradaEdicion, ubicacionGuardada);
+  if (!cambiosUbicacion.ok) return { error: cambiosUbicacion.error };
+  Object.assign(updateObj, cambiosUbicacion.valor);
 
   // C1 ORDER OF OPERATIONS: subir fotos en el cliente ya ocurrio antes de
   // llamar este action. Aqui solo confirmamos el UPDATE. Si falla o devuelve
@@ -763,6 +742,29 @@ export async function toggleProductStatus(id: string, newStatus: "disponible" | 
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };
+
+  // Volver a MOSTRAR exige Modo Vendedor. Desactivarlo pausa las publicaciones
+  // (update_profile_and_pause_products) y el aviso promete que no se vuelven a
+  // ver hasta reactivarlo, pero el menu de la ficha las mostraba igual con el
+  // modo apagado. La base tambien lo exige (policy de UPDATE, migracion
+  // 20261108190000); esto da el motivo en palabras. Pausar no lo necesita.
+  if (newStatus === "disponible") {
+    const { data: perfil, error: errorPerfil } = await supabase
+      .from("profiles")
+      .select("es_vendedor")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (errorPerfil) {
+      Sentry.captureException(errorPerfil, {
+        tags: { action: "toggleProductStatus", step: "seller_mode" },
+        contexts: { supabase: { code: errorPerfil.code } },
+      });
+      return { error: "No pudimos comprobar tu Modo Vendedor. Intenta de nuevo." };
+    }
+    if (perfil?.es_vendedor !== true) {
+      return { error: "Activa Modo Vendedor para volver a mostrar tus publicaciones." };
+    }
+  }
 
   // .neq("estatus","eliminado") impide reanimar una publicacion borrada en
   // suave: sin el, pausar y despublicar una eliminada la devolvia al feed.

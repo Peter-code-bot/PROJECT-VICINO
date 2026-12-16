@@ -9,10 +9,12 @@ import { cn } from "@/lib/utils";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { nombrarModerador, quitarModerador } from "@/app/(marketplace)/comunidades/actions";
 import type { MiembroComunidad } from "@/lib/comunidades/tipos";
+import type { PadronCompartido } from "./use-padron";
 
 interface Props {
   communityId: string;
-  miembros: MiembroComunidad[];
+  /** El padron compartido con Miembros (vive en el panel). */
+  padron: PadronCompartido;
   /** Tope de moderadores; espejo de comunidades_limite('moderadores_por_comunidad'). */
   topeModeradores: number;
   error?: string;
@@ -23,8 +25,8 @@ interface Props {
  * el owner nombra). El conteo X/tope se pinta arriba y el boton de nombrar
  * se deshabilita al llegar al tope, antes de que la base diga 23514.
  */
-export function ModeradoresPanel({ communityId, miembros: iniciales, topeModeradores, error }: Props) {
-  const [miembros, setMiembros] = useState<MiembroComunidad[]>(iniciales);
+export function ModeradoresPanel({ communityId, padron, topeModeradores, error }: Props) {
+  const { miembros, hayMas, cargandoMas, cargarMas, cambiarRol } = padron;
   const [enCurso, setEnCurso] = useState<string | null>(null);
 
   const moderadores = miembros.filter((m) => m.role === "moderator").length;
@@ -35,20 +37,18 @@ export function ModeradoresPanel({ communityId, miembros: iniciales, topeModerad
     const nombrar = m.role !== "moderator";
     if (nombrar && topeAlcanzado) return;
     setEnCurso(m.user_id);
-    const previo = miembros;
-    setMiembros((prev) =>
-      prev.map((x) => (x.user_id === m.user_id ? { ...x, role: nombrar ? "moderator" : "member" } : x)),
-    );
+    const rolPrevio = m.role;
+    cambiarRol(m.user_id, nombrar ? "moderator" : "member");
     const r = nombrar
       ? await nombrarModerador({ community_id: communityId, user_id: m.user_id })
       : await quitarModerador({ community_id: communityId, user_id: m.user_id });
     setEnCurso(null);
     if ("error" in r) {
-      setMiembros(previo);
+      cambiarRol(m.user_id, rolPrevio);
       toast.error(r.error);
       return;
     }
-    setMiembros((prev) => prev.map((x) => (x.user_id === m.user_id ? { ...x, role: r.data.role } : x)));
+    cambiarRol(m.user_id, r.data.role);
     toast.success(nombrar ? `${m.nombre} ahora modera la comunidad` : `${m.nombre} ya no modera`);
   }
 
@@ -106,6 +106,19 @@ export function ModeradoresPanel({ communityId, miembros: iniciales, topeModerad
           );
         })}
       </ul>
+      {hayMas && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => void cargarMas()}
+            disabled={cargandoMas}
+            className="inline-flex h-9 items-center gap-2 rounded-full bg-[color:var(--card-2)] px-4 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-60"
+          >
+            {cargandoMas && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+            Cargar más
+          </button>
+        </div>
+      )}
     </div>
   );
 }

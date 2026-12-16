@@ -24,7 +24,7 @@ test.beforeAll(async () => {
         requestAnimationFrame(frame);
         setTimeout(()=>flushSync(()=>root.render(React.createElement('p',null,'Contenido sintetico'))),delay);
       }));
-      window.errorPage=()=>flushSync(()=>root.render(React.createElement(ErrorDePagina,{error:new Error('synthetic'),unstable_retry:()=>{window.retried=true}})));
+      window.errorPage=()=>flushSync(()=>root.render(React.createElement(ErrorDePagina,{error:new Error('synthetic'),reset:()=>{},retry:()=>{window.retried=true}})));
       window.skeleton=()=>flushSync(()=>root.render(React.createElement(SkeletonLista,{n:3})));`, resolveDir: web, loader: "tsx" },
     bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic",
     tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"' },

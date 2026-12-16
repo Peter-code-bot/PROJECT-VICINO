@@ -3,7 +3,8 @@
 import { publicProfileName } from "@vicino/shared";
 
 import { useEffect, useRef, useState } from "react";
-import { Send, Loader2, ImagePlus, X } from "lucide-react";
+import { ArrowUp, Camera, Send, Loader2, ImagePlus, X } from "lucide-react";
+import { Button, Glass } from "glisse";
 import { cn } from "@/lib/utils";
 import { COMMUNITY_POST_MAX } from "@vicino/shared";
 import { UserAvatar } from "@/components/ui/user-avatar";
@@ -195,156 +196,197 @@ export function PostComposer({
     }
   }
 
+  const etiquetaImagenes =
+    huecoDeImagenes <= 0
+      ? `Máximo ${MAX_IMAGENES_POR_PUBLICACION} imágenes`
+      : "Añadir imágenes";
+
+  // El input va apilado detras del boton y no en display:none, para que siga
+  // siendo alcanzable por teclado y por los lectores de pantalla.
+  const inputImagenes = (
+    <input
+      ref={inputRef}
+      type="file"
+      accept="image/*"
+      multiple
+      className="sr-only"
+      onChange={(e) => {
+        const elegidas = Array.from(e.target.files ?? []);
+        // Se limpia el valor SIEMPRE: sin esto, volver a elegir exactamente el
+        // mismo archivo no dispara onChange y parece que la app se colgo.
+        e.target.value = "";
+        if (elegidas.length > 0) elegir(elegidas);
+      }}
+    />
+  );
+
   const botonImagenes = (
     <>
       <button
         type="button"
         onClick={() => inputRef.current?.click()}
         disabled={ocupado || huecoDeImagenes <= 0}
-        aria-label={
-          huecoDeImagenes <= 0
-            ? `Máximo ${MAX_IMAGENES_POR_PUBLICACION} imágenes`
-            : "Añadir imágenes"
-        }
+        aria-label={etiquetaImagenes}
         className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[color:var(--fg-muted)] transition-colors hover:bg-[color:var(--card-2)] hover:text-[color:var(--fg)] disabled:opacity-40"
       >
         <ImagePlus className="h-[18px] w-[18px]" aria-hidden="true" />
       </button>
-      {/* El input va apilado detras del boton y no en display:none, para que
-          siga siendo alcanzable por teclado y por los lectores de pantalla. */}
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/*"
-        multiple
-        className="sr-only"
-        onChange={(e) => {
-          const elegidas = Array.from(e.target.files ?? []);
-          // Se limpia el valor SIEMPRE: sin esto, volver a elegir exactamente el
-          // mismo archivo no dispara onChange y parece que la app se colgo.
-          e.target.value = "";
-          if (elegidas.length > 0) elegir(elegidas);
-        }}
-      />
+      {inputImagenes}
     </>
   );
 
   const botonEnviar = (icono: React.ReactNode) =>
     ocupado ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : icono;
 
-  return (
-    <div className={cn("space-y-2", className)}>
-      <div className="rounded-2xl bg-[color:var(--card)] p-3 shadow-[inset_0_0_0_1px_var(--border)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_var(--brand-hi)]">
-        <div className={cn("flex gap-3", compacto ? "items-end" : "items-start")}>
-          {autor && !compacto && <UserAvatar src={autor.foto} name={publicProfileName(autor)} size="sm" />}
-          <textarea
-            value={texto}
-            onChange={(e) => setTexto(e.target.value.slice(0, COMMUNITY_POST_MAX))}
-            onKeyDown={(e) => {
-              // Enter con Ctrl/Cmd envia; Enter solo hace salto de linea, como
-              // en cualquier muro. En el hilo compacto, Enter envia y Shift+Enter
-              // hace el salto, como en el chat.
-              const enviaConEnter = compacto ? !e.shiftKey : e.ctrlKey || e.metaKey;
-              if (e.key === "Enter" && enviaConEnter) {
-                e.preventDefault();
-                void enviar();
-              }
-            }}
-            placeholder={placeholder}
-            rows={compacto ? 1 : 3}
-            maxLength={COMMUNITY_POST_MAX}
-            disabled={ocupado}
-            aria-label={placeholder}
-            className={cn(
-              "min-w-0 flex-1 resize-none bg-transparent text-sm text-[color:var(--fg)] outline-none placeholder:text-[color:var(--fg-dim)] disabled:opacity-60",
-              compacto ? "max-h-32 py-2" : "min-h-[72px]",
-            )}
-          />
-          {compacto ? (
-            <>
-              {botonImagenes}
-              <button
-                type="button"
-                onClick={() => void enviar()}
-                disabled={!listo}
-                aria-label={etiquetaBoton}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand)] text-white transition-all hover:bg-[color:var(--brand-dark)] active:scale-95 disabled:opacity-40"
-              >
-                {botonEnviar(<Send className="h-4 w-4" aria-hidden="true" />)}
-              </button>
-            </>
-          ) : null}
-        </div>
-
-        {imagenes.length > 0 && (
-          <ul className="mt-3 flex gap-2 overflow-x-auto">
-            {imagenes.map((file, i) => {
-              // El hueco se pinta gris hasta que el efecto crea el object URL:
-              // asi la tira no cambia de alto al aparecer la miniatura.
-              const url = previews[i];
-              return (
-                <li
-                  key={`${file.name}-${file.size}-${file.lastModified}-${i}`}
-                  className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-[color:var(--card-2)]"
-                >
-                  {/* <img> y no next/image: es un object URL local del navegador,
-                      que el optimizador del servidor no puede ni pedir. */}
-                  {url && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={url}
-                      alt={`Imagen ${i + 1} por publicar`}
-                      className="h-full w-full object-cover"
-                    />
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => quitar(file)}
-                    disabled={ocupado}
-                    aria-label={`Quitar la imagen ${i + 1}`}
-                    className="absolute right-0 top-0 rounded-bl-lg bg-[color:var(--fg)]/80 p-1 text-[color:var(--bg)] disabled:opacity-40"
-                  >
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-
-      {!compacto && (
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-1">
-            {botonImagenes}
-            <span className="text-xs text-[color:var(--fg-dim)]">
-              {texto.length}/{COMMUNITY_POST_MAX}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void enviar()}
-            disabled={!listo}
-            className="inline-flex h-9 items-center gap-2 rounded-full bg-[color:var(--brand)] px-4 text-[13px] font-semibold text-white shadow-[var(--shadow-glow)] transition-all hover:bg-[color:var(--brand-dark)] active:scale-[0.97] disabled:opacity-40 disabled:shadow-none"
-          >
-            {botonEnviar(<Send className="h-4 w-4" aria-hidden="true" />)}
-            {etiquetaBoton}
-          </button>
-        </div>
+  const areaDeTexto = (
+    <textarea
+      value={texto}
+      onChange={(e) => setTexto(e.target.value.slice(0, COMMUNITY_POST_MAX))}
+      onKeyDown={(e) => {
+        // Enter con Ctrl/Cmd envia; Enter solo hace salto de linea, como
+        // en cualquier muro. En el hilo compacto, Enter envia y Shift+Enter
+        // hace el salto, como en el chat.
+        const enviaConEnter = compacto ? !e.shiftKey : e.ctrlKey || e.metaKey;
+        if (e.key === "Enter" && enviaConEnter) {
+          e.preventDefault();
+          void enviar();
+        }
+      }}
+      placeholder={placeholder}
+      rows={compacto ? 1 : 3}
+      maxLength={COMMUNITY_POST_MAX}
+      disabled={ocupado}
+      aria-label={placeholder}
+      className={cn(
+        "min-w-0 flex-1 resize-none bg-transparent text-sm text-[color:var(--fg)] outline-none placeholder:text-[color:var(--fg-dim)] disabled:opacity-60",
+        compacto ? "max-h-32 py-2" : "min-h-[72px]",
       )}
+    />
+  );
 
-      {/* Las dos esperas se dicen por separado: "subiendo" puede tardar en un
-          dato movil y sin decirlo parece que el boton no hizo nada. */}
+  const miniaturas = imagenes.length > 0 && (
+    <ul className={cn("flex gap-2 overflow-x-auto", !compacto && "mt-3")}>
+      {imagenes.map((file, i) => {
+        // El hueco se pinta gris hasta que el efecto crea el object URL:
+        // asi la tira no cambia de alto al aparecer la miniatura.
+        const url = previews[i];
+        return (
+          <li
+            key={`${file.name}-${file.size}-${file.lastModified}-${i}`}
+            className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-[color:var(--card-2)]"
+          >
+            {/* <img> y no next/image: es un object URL local del navegador,
+                que el optimizador del servidor no puede ni pedir. */}
+            {url && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={url}
+                alt={`Imagen ${i + 1} por publicar`}
+                className="h-full w-full object-cover"
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => quitar(file)}
+              disabled={ocupado}
+              aria-label={`Quitar la imagen ${i + 1}`}
+              className="absolute right-0 top-0 rounded-bl-lg bg-[color:var(--fg)]/80 p-1 text-[color:var(--bg)] disabled:opacity-40"
+            >
+              <X className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  // Las dos esperas se dicen por separado: "subiendo" puede tardar en un
+  // dato movil y sin decirlo parece que el boton no hizo nada. En el hilo
+  // compacto flotan sobre el contenido: van en una pastilla para leerse.
+  const pastilla = compacto
+    ? "w-fit rounded-xl bg-[color:var(--card)] px-3 py-1.5 shadow-[var(--shadow-sm)]"
+    : undefined;
+  const avisos = (
+    <>
       {ocupado && (
-        <p role="status" aria-live="polite" className="text-xs text-[color:var(--fg-muted)]">
+        <p role="status" aria-live="polite" className={cn("text-xs text-[color:var(--fg-muted)]", pastilla)}>
           {fase === "subiendo" ? "Subiendo imágenes…" : "Publicando…"}
         </p>
       )}
       {error && (
-        <p role="status" aria-live="polite" className="text-xs font-medium text-destructive">
+        <p role="status" aria-live="polite" className={cn("text-xs font-medium text-destructive", pastilla)}>
           {error}
         </p>
       )}
+    </>
+  );
+
+  if (compacto) {
+    // «iOS 26 Flotante» (spec Liquid Glass de Javier, elemento 9), la misma
+    // receta que el composer del chat: el boton de imagenes en su circulo de
+    // vidrio y, aparte, la capsula de escribir con el enviar (flecha arriba)
+    // dentro. Sin fondo propio: entre los dos se ve el hilo.
+    return (
+      <div className={cn("space-y-2", className)}>
+        {miniaturas}
+        <div className="flex items-end gap-2">
+          <Button
+            onClick={() => inputRef.current?.click()}
+            disabled={ocupado || huecoDeImagenes <= 0}
+            aria-label={etiquetaImagenes}
+            icon={<Camera aria-hidden="true" strokeWidth={2.2} />}
+            className="boton-vidrio-44 shrink-0"
+          />
+          {inputImagenes}
+          <Glass className="flex min-h-11 min-w-0 flex-1 items-end gap-1 rounded-[22px] py-1 pl-4 pr-1">
+            {areaDeTexto}
+            <button
+              type="button"
+              onClick={() => void enviar()}
+              disabled={!listo}
+              aria-label={etiquetaBoton}
+              // Tinta del vidrio, no el verde de marca: nada de verde dentro
+              // de la capsula (guardrail de la spec).
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--vidrio-tinta)] text-[color:var(--bg)] transition-opacity active:opacity-80 disabled:opacity-30"
+            >
+              {botonEnviar(<ArrowUp className="h-[18px] w-[18px]" strokeWidth={2.6} aria-hidden="true" />)}
+            </button>
+          </Glass>
+        </div>
+        {avisos}
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn("space-y-2", className)}>
+      <div className="rounded-2xl bg-[color:var(--card)] p-3 shadow-[inset_0_0_0_1px_var(--border)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_var(--brand-hi)]">
+        <div className="flex items-start gap-3">
+          {autor && <UserAvatar src={autor.foto} name={publicProfileName(autor)} size="sm" />}
+          {areaDeTexto}
+        </div>
+        {miniaturas}
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-1">
+          {botonImagenes}
+          <span className="text-xs text-[color:var(--fg-dim)]">
+            {texto.length}/{COMMUNITY_POST_MAX}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => void enviar()}
+          disabled={!listo}
+          className="inline-flex h-9 items-center gap-2 rounded-full bg-[color:var(--brand)] px-4 text-[13px] font-semibold text-white shadow-[var(--shadow-glow)] transition-all hover:bg-[color:var(--brand-dark)] active:scale-[0.97] disabled:opacity-40 disabled:shadow-none"
+        >
+          {botonEnviar(<Send className="h-4 w-4" aria-hidden="true" />)}
+          {etiquetaBoton}
+        </button>
+      </div>
+
+      {avisos}
     </div>
   );
 }

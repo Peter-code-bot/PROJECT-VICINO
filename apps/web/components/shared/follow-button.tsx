@@ -46,6 +46,7 @@ export function FollowButton({
   if (variant === "profile") {
     return (
       <button
+        data-interaccion="tienda_seguir"
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();

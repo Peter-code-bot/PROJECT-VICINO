@@ -59,16 +59,18 @@ export interface StorePostProps {
  */
 function ConEnlace({
   href,
+  publicacionId,
   className,
   children,
 }: {
   href: string | null;
+  publicacionId: string;
   className?: string;
   children: React.ReactNode;
 }) {
   if (!href) return <div className={className}>{children}</div>;
   return (
-    <Link href={href} className={className}>
+    <Link href={href} className={className} data-interaccion="siguiendo_abrir_ficha" data-interaccion-publicacion={publicacionId}>
       {children}
     </Link>
   );
@@ -101,13 +103,14 @@ export function StorePost({
       <header className="flex items-center px-4 py-3 gap-3">
         {/* Perfil y detalle conservan la precarga de Next. Mensaje la desactiva
             mientras la ruta de contacto todavía crea el chat durante el GET. */}
-        <Link href={`/vendedor/${storeId}`} className="shrink-0">
+        <Link href={`/vendedor/${storeId}`} data-interaccion="siguiendo_abrir_tienda" className="shrink-0">
           <UserAvatar key={storeAvatar ?? storeId} src={storeAvatar} name={store} size="md" className="rounded-[12px]" />
         </Link>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5">
             <Link
               href={`/vendedor/${storeId}`}
+              data-interaccion="siguiendo_abrir_tienda"
               className="font-medium product-card-text truncate hover:underline"
             >
               {store}
@@ -120,7 +123,7 @@ export function StorePost({
             <span>{when}</span>
           </div>
         </div>
-        <StorePostOptions storeId={storeId} href={href} />
+        <StorePostOptions storeId={storeId} href={href} productId={id} />
       </header>
 
       {/* 2. Flag opcional */}
@@ -143,6 +146,7 @@ export function StorePost({
       {/* 3. Imagen del producto */}
       <ConEnlace
         href={href}
+        publicacionId={id}
         className="block relative aspect-square bg-[var(--bg-elev-2)] overflow-hidden"
       >
         {imgUrl ? (
@@ -173,7 +177,7 @@ export function StorePost({
 
       {/* 4. Body */}
       <div className="px-4 pt-3 pb-2">
-        <ConEnlace href={href} className="block">
+        <ConEnlace href={href} publicacionId={id} className="block">
           <h3 className="font-display text-[15.5px] leading-snug font-medium product-card-text mb-1.5 line-clamp-2">
             {title}
           </h3>
@@ -201,6 +205,8 @@ export function StorePost({
         {href && (
           <Link
             href={href}
+            data-interaccion="siguiendo_abrir_ficha"
+            data-interaccion-publicacion={id}
             className="flex items-center justify-center h-9 px-4 rounded-full product-card-btn text-[13.5px] font-medium hover:opacity-90 transition-colors"
           >
             Ver producto

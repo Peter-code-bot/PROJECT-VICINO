@@ -1,37 +1,57 @@
 "use client";
 
+import { TabBar, type TabBarItem } from "glisse";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Users, ShieldCheck, AlertTriangle, Flag, Settings, ChevronRight, MessageCircle } from "lucide-react";
+import type { ComponentProps } from "react";
+import { LayoutDashboard, ChartNoAxesColumnIncreasing, Users, ShieldCheck, AlertTriangle, Flag, Settings, ChevronRight, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 
 const NAV_ITEMS = [
   { href: "/admin", label: "Panel", icon: LayoutDashboard, exact: true },
+  { href: "/admin/estadisticas", label: "Estadísticas", corto: "Datos", icon: ChartNoAxesColumnIncreasing },
   { href: "/admin/users", label: "Usuarios", icon: Users },
-  { href: "/admin/verifications", label: "Verificaciones", icon: ShieldCheck },
+  { href: "/admin/verifications", label: "Verificaciones", corto: "Verificar", icon: ShieldCheck },
+  { href: "/admin/comunidades", label: "Comunidades", corto: "Comunidad", icon: Users },
   { href: "/admin/disputes", label: "Disputas", icon: AlertTriangle },
-  { href: "/admin/moderation", label: "Moderación", icon: Flag },
-  // Conectar numeros de WhatsApp a negocios (piloto de la bandeja).
+  { href: "/admin/moderation", label: "Moderación", corto: "Moderar", icon: Flag },
+  // Conectar numeros de WhatsApp a negocios (piloto de la bandeja). Con la
+  // bandera apagada la lista queda igual que en master.
   ...(BANDEJA_WHATSAPP_ACTIVA ? [{ href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle }] : []),
 ] as const;
 
+function EnlaceAdmin({ href, ...props }: ComponentProps<"a"> & { href: string }) {
+  const item = NAV_ITEMS.find((item) => item.href === href);
+  return <Link {...props} href={href} aria-label={item?.label} prefetch={false} />;
+}
+
 export function AdminSidebar() {
   const pathname = usePathname();
-  const visibleItems = NAV_ITEMS;
+  const activo = NAV_ITEMS.find(({ href }) => pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`)))?.href ?? null;
+  const pestanas: TabBarItem[] = NAV_ITEMS.map((item) => {
+    const Icon = item.icon;
+    return {
+      href: item.href,
+      value: item.href,
+      label: "corto" in item ? <><span className="hidden min-[480px]:inline">{item.label}</span><span className="min-[480px]:hidden">{item.corto}</span></> : item.label,
+      icon: <Icon aria-hidden="true" />,
+    };
+  });
 
   return (
     <>
       {/* Desktop sidebar */}
-      <nav className="hidden flex-col gap-1.5 md:flex">
-        {visibleItems.map((item) => {
+      <nav aria-label="Administración" className="hidden flex-col gap-1.5 md:flex">
+        {NAV_ITEMS.map((item) => {
           const { href, label, icon: Icon } = item;
-          const exact = "exact" in item ? item.exact : false;
-          const isActive = exact ? pathname === href : pathname.startsWith(href);
+          const isActive = activo === href;
           return (
             <Link
               key={href}
               href={href}
+              aria-current={isActive ? "page" : undefined}
+              prefetch={false}
               className={cn(
                 "group relative flex items-center justify-between overflow-hidden rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-200",
                 isActive
@@ -63,30 +83,8 @@ export function AdminSidebar() {
         </div>
       </nav>
 
-      {/* Mobile bottom tabs */}
-      <nav className="pb-safe fixed bottom-0 left-0 right-0 z-50 bg-[color:var(--bg-elev-1)] px-2 shadow-[inset_0_1px_0_0_var(--border)] md:hidden">
-        <div className="flex justify-around">
-          {visibleItems.map((item) => {
-            const { href, label, icon: Icon } = item;
-            const exact = "exact" in item ? item.exact : false;
-            const isActive = exact ? pathname === href : pathname.startsWith(href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                className={cn(
-                  "flex min-w-[56px] flex-col items-center gap-0.5 px-1 py-2 transition-colors",
-                  isActive
-                    ? "text-[color:var(--brand-hi)]"
-                    : "text-[color:var(--fg-muted)] hover:text-[color:var(--fg)]"
-                )}
-              >
-                <Icon className="h-5 w-5" />
-                <span className="text-[10px] font-medium">{label}</span>
-              </Link>
-            );
-          })}
-        </div>
+      <nav aria-label="Administración" className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-50 flex justify-center md:hidden">
+        <TabBar items={pestanas} value={activo} link={EnlaceAdmin} role={undefined} className="barra-vidrio barra-vidrio-admin pointer-events-auto" />
       </nav>
     </>
   );

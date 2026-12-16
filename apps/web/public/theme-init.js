@@ -23,6 +23,10 @@
       t = window.matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light';
     }
     document.documentElement.classList.toggle('dark', t === 'dark');
+    // El vidrio de glisse sigue [data-theme], no la clase: se fija aqui para
+    // que el primer pintado ya salga del tema correcto (next-themes lo pone
+    // despues, al hidratar, con attribute={["class","data-theme"]}).
+    document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
 
     // Los mismos valores que --bg en globals.css. Si cambian alli, cambian aqui:
     // el desfase anterior (#0A0F0E contra el #050907 real) dejaba una costura

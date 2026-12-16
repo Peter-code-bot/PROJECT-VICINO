@@ -4,7 +4,7 @@ import { publicProfileName } from "@vicino/shared";
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Settings, Star, ShoppingBag, Handshake, MapPin } from "lucide-react";
+import { Settings, Star, Handshake, MapPin } from "lucide-react";
 import { AvatarWithUpload } from "@/components/profile/avatar-with-upload";
 import { ChipCategoria } from "@/components/profile/chip-categoria";
 import { TrustProgressBadge } from "@/components/profile/trust-progress-badge";
@@ -237,6 +237,7 @@ export function ProfileHeader({
           )}
           <Link
             href={`/chat?seller=${profile.id}`}
+            data-interaccion="tienda_contactar"
             // Esa URL abre una conversacion al renderizarse en el servidor:
             // una precarga jamas debe ejecutarla.
             prefetch={false}

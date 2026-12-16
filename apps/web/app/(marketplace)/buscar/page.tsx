@@ -138,14 +138,14 @@ export default async function SearchPage({ searchParams }: Props) {
     `;
 
   // F10: derive the topUsers element type from the actual SELECT shape so
-  // there's no manual type that could diverge. The reference builder is
-  // never awaited at runtime; typeof reads the inferred result type at
-  // compile time. Same SELECT string is reused below for execution so
-  // the shape is single-sourced.
-  const sellersTypeRef = supabase
-    .from("profiles")
-    .select("id, nombre, avatar_url:foto, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio").throwOnError();
-  type Seller = NonNullable<Awaited<typeof sellersTypeRef>["data"]>[number];
+  // there's no manual type that could diverge. Reutilizamos esta fabrica en
+  // la ejecucion real para mantener una sola definicion sin variables sin uso.
+  const consultaSellers = () =>
+    supabase
+      .from("profiles")
+      .select("id, nombre, avatar_url:foto, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio")
+      .throwOnError();
+  type Seller = NonNullable<Awaited<ReturnType<typeof consultaSellers>>["data"]>[number];
 
   let topUsers: Seller[] = [];
   let sellersFailure: CatalogFailure | null = null;
@@ -180,9 +180,7 @@ export default async function SearchPage({ searchParams }: Props) {
 
     // Buscamos vendedores que coincidan con la búsqueda (ignorando acentos)
     try {
-    const { data: sellers, error: sellersError } = await supabase
-      .from("profiles")
-      .select("id, nombre, avatar_url:foto, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio").throwOnError()
+    const { data: sellers, error: sellersError } = await consultaSellers()
       .or(publicProfileSearchFilter(`%${nombreVendedorLike}%`))
       .limit(4);
 
@@ -211,12 +209,15 @@ export default async function SearchPage({ searchParams }: Props) {
   // (price_asc/desc, most_sold, default created_at desc) DENTRO de cada
   // tier (primary sorted + secondary sorted, concat). En la rama
   // no-category Postgres usa estas columnas via .order() como siempre.
-  const queryTypeRef = supabase
-    .from("products_services")
-    .select(selectFields, { count: "exact" }).throwOnError();
+  const consultaProductosBase = () =>
+    supabase
+      .from("products_services")
+      .select(selectFields, { count: "exact" })
+      .throwOnError();
 
-  let query: typeof queryTypeRef;
-  type ProductsData = Awaited<ReturnType<typeof queryTypeRef.range>>["data"];
+  type ConsultaProductos = ReturnType<typeof consultaProductosBase>;
+  let query: ConsultaProductos;
+  type ProductsData = Awaited<ReturnType<ConsultaProductos["range"]>>["data"];
   type ProductRow = NonNullable<ProductsData>[number];
   let products: ProductsData = [];
   let totalCount: number | null = null;
@@ -254,11 +255,9 @@ export default async function SearchPage({ searchParams }: Props) {
       // sin comprobar y no hay forma de evitarla. La diferencia importa: `any`
       // apagaba el chequeo de todo lo que tocara `query` despues, mientras que
       // esto afirma exactamente una conversion y deja lo demas vigilado.
-      .select(rpcSelectFields) as unknown as typeof queryTypeRef;
+      .select(rpcSelectFields) as unknown as ConsultaProductos;
   } else {
-    query = supabase
-      .from("products_services")
-      .select(selectFields, { count: "exact" }).throwOnError()
+    query = consultaProductosBase()
       .eq("estatus", "disponible");
 
     if (universityOnly) {
@@ -428,7 +427,7 @@ export default async function SearchPage({ searchParams }: Props) {
     // del .in(orderedIds), particionamos en 2 tiers via Set(primaryIds),
     // ordenamos cada tier con sortFn(params.sort), concatenamos y
     // paginamos en JS. Trade-off: para categorias muy grandes (>500
-    // productos post-filtros) el payload server crece; hoy max ~57.
+    // productos post-filtros) el payload server crece (tamanos actuales en Notion).
     const res = await query;
     const allProducts: ProductRow[] = res.data ?? [];
 
@@ -567,7 +566,7 @@ export default async function SearchPage({ searchParams }: Props) {
               ? product.profiles[0]
               : product.profiles;
             return (
-              <ProductCard
+              <ProductCard metricSurface={params.category ? "categoria" : "buscar"}
                 key={product.id}
                 id={product.id}
                 titulo={product.titulo}

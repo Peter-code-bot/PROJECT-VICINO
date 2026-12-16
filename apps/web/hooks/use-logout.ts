@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import * as Sentry from "@sentry/nextjs";
+import { reportarError } from "@/lib/observability/reportar";
 import { conTope } from "@/lib/auth/con-tope";
 import { actualizarTokens, cuentaMasReciente, cuentasDormidas, guardarCuenta, quitarCuenta, vaciarBoveda } from "@/lib/cuentas/boveda";
 import { desmarcarCambioEnCurso, marcarCambioEnCurso } from "@/lib/cuentas/cambio-en-curso";
@@ -68,13 +68,12 @@ export function useLogout() {
         boveda: { quitar: quitarCuenta, vaciar: vaciarBoveda, cuentaMasReciente, cuentasDormidas },
         marcar: marcarCambioEnCurso,
         desmarcar: desmarcarCambioEnCurso,
-        reportar(paso, error, nivel = "error", extra) {
+        reportar(paso, error, nivel = "error") {
           const estado = typeof error === "object" && error !== null ? (error as { status?: unknown }).status : undefined;
-          Sentry.captureException(error, {
+          reportarError(error, {
             level: nivel,
             tags: { hook: "useLogout", step: paso },
             contexts: { auth: { status: typeof estado === "number" ? estado : null } },
-            extra,
           });
         },
       },
