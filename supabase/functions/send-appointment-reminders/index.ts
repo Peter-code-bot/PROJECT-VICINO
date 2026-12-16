@@ -1,5 +1,18 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+async function igualEnTiempoConstante(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(a)),
+    crypto.subtle.digest("SHA-256", enc.encode(b)),
+  ]);
+  const ba = new Uint8Array(ha);
+  const bb = new Uint8Array(hb);
+  let diff = 0;
+  for (let i = 0; i < ba.length; i++) diff |= ba[i]! ^ bb[i]!;
+  return diff === 0;
+}
+
 Deno.serve(async (req: Request) => {
   // Defense in depth (mirror recompute-rankings/index.ts:25-39): pg_cron drives
   // this every 30 minutes from supabase/migrations/20260531000001_pg_cron_schedules.sql,
@@ -14,7 +27,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const auth = req.headers.get("authorization") ?? "";
-  if (auth !== `Bearer ${expected}`) {
+  if (!(await igualEnTiempoConstante(auth, `Bearer ${expected}`))) {
     return new Response(
       JSON.stringify({ ok: false, error: "unauthorized" }),
       { status: 401, headers: { "Content-Type": "application/json" } },
@@ -90,8 +103,9 @@ Deno.serve(async (req: Request) => {
       .from("notifications")
       .insert(notifications);
     if (insertError) {
+      console.error("send-appointment-reminders notifications_insert error:", insertError);
       return new Response(
-        JSON.stringify({ ok: false, step: "notifications_insert", error: insertError.message }),
+        JSON.stringify({ ok: false, step: "notifications_insert", error: "db_error" }),
         { status: 500, headers: { "Content-Type": "application/json" } },
       );
     }
@@ -102,8 +116,9 @@ Deno.serve(async (req: Request) => {
       .update({ reminder_1d_sent: true })
       .in("id", update1d);
     if (flag1dError) {
+      console.error("send-appointment-reminders flag_1d error:", flag1dError);
       return new Response(
-        JSON.stringify({ ok: false, step: "flag_1d", error: flag1dError.message }),
+        JSON.stringify({ ok: false, step: "flag_1d", error: "db_error" }),
         { status: 500, headers: { "Content-Type": "application/json" } },
       );
     }
@@ -114,8 +129,9 @@ Deno.serve(async (req: Request) => {
       .update({ reminder_1h_sent: true })
       .in("id", update1h);
     if (flag1hError) {
+      console.error("send-appointment-reminders flag_1h error:", flag1hError);
       return new Response(
-        JSON.stringify({ ok: false, step: "flag_1h", error: flag1hError.message }),
+        JSON.stringify({ ok: false, step: "flag_1h", error: "db_error" }),
         { status: 500, headers: { "Content-Type": "application/json" } },
       );
     }

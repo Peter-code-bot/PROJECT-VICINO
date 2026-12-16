@@ -384,6 +384,12 @@ jobs:
       - name: "Comunidades: hora, calendario e invitaciones"
         run: cd apps/web && TZ=Asia/Tokyo node --import tsx --test "lib/comunidades/*.test.ts" "lib/comunidades/eventos/*.test.ts" "lib/notificaciones/*.test.ts"
 
+      - name: Permisos de administracion, aislamiento de moderador y guardas RSC
+        run: |
+          pnpm exec tsx scripts/test-permisos-admin-moderador-sql.ts
+          pnpm exec tsx scripts/test-admin-role-security.ts
+          cd apps/web && node --import tsx --test lib/auth/require-admin-or-moderator-page.test.ts lib/admin/clave-de-seguridad.test.ts app/admin/pages-rsc-guards.test.ts app/admin/moderation/actions.test.ts app/api/admin/report-webhook/route.test.ts
+
       # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
       # cliente no crea chats ni mueve updated_at, y en messages solo escribe
       # las columnas de sendMessage. Corre sobre la cadena real de migraciones.

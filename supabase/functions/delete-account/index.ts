@@ -77,10 +77,21 @@ serve(async (req) => {
 
     if (deleteError) {
       console.error("delete_user_data RPC error:", deleteError);
+      const isLastAdmin =
+        deleteError.code === "22023" ||
+        /sole remaining admin/i.test(deleteError.message ?? "");
+      if (isLastAdmin) {
+        return jsonResponse(
+          {
+            error: "No puedes eliminar la última cuenta de administrador activa.",
+            code: "last_admin",
+          },
+          409,
+        );
+      }
       return jsonResponse(
         {
           error: "Failed to delete user data",
-          details: deleteError.message,
         },
         500
       );
@@ -142,7 +153,6 @@ serve(async (req) => {
           error:
             "Datos eliminados, pero falló la baja en autenticación. Contacta a soporte.",
           code: "auth_delete_failed",
-          details: authDeleteError.message,
         },
         500
       );
@@ -167,7 +177,6 @@ serve(async (req) => {
     return jsonResponse(
       {
         error: "Internal server error",
-        details: err instanceof Error ? err.message : String(err),
       },
       500
     );

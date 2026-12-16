@@ -139,6 +139,10 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
   },
   solicitar_union_comunidad: { tachar: { p_mensaje: NOTA_PRIVADA }, dejar: { p_community_id: ID_FILA } },
   reject_verification_atomic: { tachar: { p_note: NOTA_DEL_EQUIPO }, dejar: { p_verification_id: ID_FILA } },
+  moderate_resolve_report_atomic: {
+    tachar: { p_notes: NOTA_DEL_EQUIPO },
+    dejar: { p_report_id: ID_FILA, p_status: "resolved", p_hide_target: false },
+  },
   // El rechazo repite la nota del equipo dentro del aviso.
   notify_user_as_staff: {
     tachar: { p_mensaje: `Tu verificación fue rechazada: ${NOTA_DEL_EQUIPO}.` },

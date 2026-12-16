@@ -25,6 +25,10 @@ export async function loadBehaviorReport(scope: "vendedor" | "admin", days: 7 | 
         return !error && data?.es_vendedor === true && data.is_hidden === false;
       },
       secondFactor: async () => {
+        // Decision D-SEC-ADM-03 / SEC-ADM-06: mientras las tarjetas agregadas de
+        // /admin y /admin/estadisticas operan en aal1 (20261214220000), la
+        // telemetria conductual detallada exige deliberadamente aal2 hasta
+        // activar MFA TOTP individual por administrador (Fase 2).
         const { data, error } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
         return !error && data?.currentLevel === "aal2";
       },

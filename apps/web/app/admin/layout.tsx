@@ -14,14 +14,15 @@ export default async function AdminLayout({
 
   if (!user) redirect("/login?next=/admin");
 
-  const { data: adminRole } = await supabase
+  const { data: roles, error: rolesError } = await supabase
     .from("user_roles")
     .select("role")
     .eq("user_id", user.id)
-    .eq("role", "admin")
-    .maybeSingle();
+    .in("role", ["admin", "moderator"]);
 
-  if (!adminRole) redirect("/");
+  if (rolesError || !roles || roles.length === 0) redirect("/");
 
-  return <AdminShell>{children}</AdminShell>;
+  const esAdmin = roles.some((r) => r.role === "admin");
+
+  return <AdminShell esAdmin={esAdmin}>{children}</AdminShell>;
 }

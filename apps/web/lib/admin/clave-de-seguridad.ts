@@ -1,61 +1,146 @@
 import "server-only";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { enforce, adminSecurityRateLimit } from "@/lib/rate-limit";
 import { frenoEnMemoria } from "@/lib/freno-en-memoria";
 
 /**
- * Segunda llave para los movimientos del panel de admin.
+ * Segunda llave para los movimientos criticos del panel de admin.
  *
- * QUE PROBLEMA RESUELVE. Repartir y quitar el rol de admin se hacia con un
- * clic, sin confirmacion: cualquiera que dejara su sesion abierta un minuto en
- * un telefono o en una pantalla compartida entregaba el panel entero. Pedro
- * pidio "que cada que se quiere hacer un movimiento... hay que escribir la
- * contraseña impuesta".
- *
- * NO ES LA CONTRASEÑA DE NADIE. Es una clave de operacion, compartida por
- * quienes administran, y vive SOLO en el entorno (ADMIN_SECURITY_PASSWORD).
- * Este repositorio es PUBLICO: escribir el valor aqui, aunque fuera como
- * respaldo de un `||`, seria publicarlo. Por eso, si la variable no esta
- * configurada, la accion se RECHAZA en vez de caer a un valor por defecto:
- * un panel sin segunda llave tiene que decirlo, no fingir que la pide.
- *
- * Comparacion en tiempo constante: con `===`, el tiempo de respuesta filtra
- * cuantos caracteres iniciales acerto quien prueba. Es una clave corta y
- * compartida, asi que no se regala esa pista.
+ * Exige ADMIN_SECURITY_PASSWORD en el entorno, compara resúmenes SHA-256
+ * (32 bytes fijos, sin filtrar longitud) con timingSafeEqual, combina freno en
+ * memoria + Redis (fail-closed en produccion para admin-seguridad:) + conteo
+ * persistente en audit_log y registra cada intento fallido sin PII.
  */
 
-/** Suelo que existe aunque Upstash no: los limitadores compartidos son no-op sin credenciales. */
-const suelo = frenoEnMemoria({ tope: 10, ventanaMs: 15 * 60_000 });
+const TOPE_INTENTOS = 10;
+const VENTANA_MS = 15 * 60_000;
+
+const suelo = frenoEnMemoria({ tope: TOPE_INTENTOS, ventanaMs: VENTANA_MS });
 
 export type ResultadoClave = { ok: true } | { ok: false; error: string };
+
+export interface AuditSupabaseLike {
+  from: (table: "audit_log") => unknown;
+}
+
+export interface OpcionesClaveDeSeguridad {
+  supabase?: AuditSupabaseLike;
+  accion?: string;
+}
+
+type AuditSelectBuilder = {
+  select: (cols: string, opts: { count: "exact"; head: boolean }) => {
+    eq: (col: string, val: string) => {
+      eq: (col2: string, val2: string) => {
+        gte: (col3: string, val3: string) => PromiseLike<{ count: number | null; error: unknown }>;
+      };
+    };
+  };
+  insert: (fila: {
+    actor_id: string;
+    action: string;
+    target_type: string;
+    target_id: string;
+    metadata: Record<string, unknown>;
+  }) => PromiseLike<{ error: unknown }>;
+};
+
+function emitirAlertaSeguridad(
+  adminId: string,
+  accion: string,
+  reason: "invalid_key" | "rate_limited",
+): void {
+  console.warn(
+    "[security]",
+    JSON.stringify({
+      type: "admin_security_key_failed",
+      userId: adminId,
+      action: accion,
+      reason,
+      timestamp: new Date().toISOString(),
+    }),
+  );
+}
+
+function resumenSha256(valor: string): Buffer {
+  return createHash("sha256").update(valor, "utf8").digest();
+}
 
 export async function comprobarClaveDeSeguridad(
   adminId: string,
   clave: string | undefined | null,
+  opciones?: OpcionesClaveDeSeguridad,
 ): Promise<ResultadoClave> {
+  const accion = opciones?.accion ?? "admin_action";
   const esperada = process.env.ADMIN_SECURITY_PASSWORD;
   if (!esperada) {
     return {
       ok: false,
       error:
-        "Falta configurar la clave de seguridad del panel (ADMIN_SECURITY_PASSWORD). Pídela a Pedro antes de cambiar roles.",
+        "Falta configurar la clave de seguridad del panel (ADMIN_SECURITY_PASSWORD). Pídela a Pedro antes de continuar.",
     };
   }
+
   if (!suelo.permitir(`admin-seguridad:${adminId}`)) {
+    emitirAlertaSeguridad(adminId, accion, "rate_limited");
     return { ok: false, error: "Demasiados intentos. Espera unos minutos." };
   }
+
   const rate = await enforce(adminSecurityRateLimit, `admin-seguridad:${adminId}`);
-  if (!rate.ok) return { ok: false, error: rate.error };
+  if (!rate.ok) {
+    emitirAlertaSeguridad(adminId, accion, "rate_limited");
+    return { ok: false, error: rate.error };
+  }
+
+  const clienteAudit = opciones?.supabase;
+  const tablaPreview = clienteAudit ? (clienteAudit.from("audit_log") as Partial<AuditSelectBuilder>) : null;
+  const auditCapaz = Boolean(
+    tablaPreview && typeof tablaPreview.select === "function" && typeof tablaPreview.insert === "function",
+  );
+
+  if (auditCapaz && clienteAudit) {
+    const desde = new Date(Date.now() - VENTANA_MS).toISOString();
+    const { count, error: countError } = await (clienteAudit.from("audit_log") as AuditSelectBuilder)
+      .select("id", { count: "exact", head: true })
+      .eq("actor_id", adminId)
+      .eq("action", "admin_security_key_failed")
+      .gte("created_at", desde);
+
+    if (countError && process.env.VERCEL_ENV === "production") {
+      return {
+        ok: false,
+        error: "No pudimos verificar el historial de intentos de seguridad. Intenta de nuevo en unos minutos.",
+      };
+    }
+
+    if ((count ?? 0) >= TOPE_INTENTOS) {
+      emitirAlertaSeguridad(adminId, accion, "rate_limited");
+      return { ok: false, error: "Demasiados intentos. Espera unos minutos." };
+    }
+  }
+
   if (typeof clave !== "string" || clave.length === 0) {
     return { ok: false, error: "Escribe la clave de seguridad para confirmar." };
   }
-  // Longitudes distintas ya no coinciden, y timingSafeEqual exige el mismo
-  // tamaño de buffer: se compara el resumen de bytes para no revelar ni la
-  // longitud de la clave buena.
-  const recibida = Buffer.from(clave, "utf8");
-  const buena = Buffer.from(esperada, "utf8");
-  const iguales =
-    recibida.length === buena.length && timingSafeEqual(recibida, buena);
-  if (!iguales) return { ok: false, error: "Clave de seguridad incorrecta." };
+
+  const digestRecibida = resumenSha256(clave);
+  const digestEsperada = resumenSha256(esperada);
+  if (!timingSafeEqual(digestRecibida, digestEsperada)) {
+    emitirAlertaSeguridad(adminId, accion, "invalid_key");
+    if (auditCapaz && clienteAudit) {
+      const { error: insertError } = await (clienteAudit.from("audit_log") as AuditSelectBuilder).insert({
+        actor_id: adminId,
+        action: "admin_security_key_failed",
+        target_type: "admin_security_key",
+        target_id: adminId,
+        metadata: { attempted_action: accion },
+      });
+      if (insertError) {
+        console.warn("[security] no se pudo guardar admin_security_key_failed en audit_log");
+      }
+    }
+    return { ok: false, error: "Clave de seguridad incorrecta." };
+  }
+
   return { ok: true };
 }

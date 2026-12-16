@@ -1,31 +1,23 @@
 "use server";
 
+import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "@/lib/revalidate-session";
-import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { requireAdminOrModerator } from "@/lib/auth/require-admin-or-moderator";
-import { moderateReviewSchema, type ReportTargetType } from "@vicino/shared";
+import { comprobarClaveDeSeguridad } from "@/lib/admin/clave-de-seguridad";
+import {
+  dismissReportSchema,
+  dismissReportsForTargetSchema,
+  markAuthorityNotifiedSchema,
+  moderateReviewSchema,
+  moderateTargetIdSchema,
+  resolveReportSchema,
+  type ReportTargetType,
+} from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 
-/**
- * Toda escritura de moderación pasa por un RPC `SECURITY DEFINER`, nunca por un
- * UPDATE directo. No es preferencia de estilo: el rol `authenticated` no tiene
- * privilegio de columna sobre `reviews.visible`, `reviews.reportada`,
- * `reviews.is_hidden`, `products_services.is_hidden` ni `profiles.is_hidden`, así
- * que el UPDATE directo muere con 42501. `messages.is_hidden` sí tiene GRANT pero
- * ninguna policy de UPDATE, con lo que afecta cero filas y NO devuelve error —
- * el caso peor, porque el panel pintaba éxito con el contenido aún público.
- *
- * `reports.target_type` habla el idioma del reporte y el RPC habla el de la tabla.
- * Sin este mapeo, ocultar un "listing" o un "user" revienta con `target_type
- * invalido`.
- *
- * `community_post` se llama igual en los dos idiomas (es el nombre de la tabla;
- * rama anadida a moderate_set_content_hidden en 20260912220000). El tipo del
- * mapa es `Record<ReportTargetType, ...>` a proposito: el dia que el enum
- * compartido gane un valor, aqui falla el type-check en vez de devolver
- * "Tipo de contenido no soportado" en produccion.
- */
+type ErrorPostgrest = { code?: string; message?: string };
+
 const MODERATION_TARGET: Record<ReportTargetType, string> = {
   listing: "product",
   review: "review",
@@ -34,8 +26,40 @@ const MODERATION_TARGET: Record<ReportTargetType, string> = {
   community_post: "community_post",
 };
 
+async function requireAdminSafe() {
+  try {
+    return await requireAdmin();
+  } catch {
+    return null;
+  }
+}
+
+function mensajeErrorModeracion(
+  error: ErrorPostgrest,
+  accion: string,
+  fallback: string,
+): string {
+  Sentry.captureException(error, {
+    tags: { action: accion },
+    contexts: { supabase: { code: error.code } },
+  });
+
+  if (error.code === "42501" || error.message?.includes("forbidden")) {
+    return "No autorizado";
+  }
+  if (error.code === "P0002" || error.message?.includes("no encontrado")) {
+    return "El elemento no existe o ya fue procesado.";
+  }
+  if (error.code === "22023") {
+    return "Parámetros inválidos para esta acción de moderación.";
+  }
+  return fallback;
+}
+
 export async function hideReview(reviewId: string) {
-  const { supabase, user } = await requireAdmin();
+  const ctx = await requireAdminSafe();
+  if (!ctx) return { error: "No autorizado" };
+  const { supabase, user } = ctx;
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };
@@ -50,22 +74,20 @@ export async function hideReview(reviewId: string) {
     p_visible: false,
     p_clear_reported: false,
   });
-  if (error) return { error: error.message };
-
-  await supabase.from("audit_log").insert({
-    actor_id: user.id,
-    action: "hide_review",
-    target_type: "review",
-    target_id: reviewId,
-    metadata: {},
-  });
+  if (error) {
+    return {
+      error: mensajeErrorModeracion(error, "hideReview", "No se pudo ocultar la reseña."),
+    };
+  }
 
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
 
 export async function approveReview(reviewId: string) {
-  const { supabase, user } = await requireAdmin();
+  const ctx = await requireAdminSafe();
+  if (!ctx) return { error: "No autorizado" };
+  const { supabase, user } = ctx;
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };
@@ -80,28 +102,20 @@ export async function approveReview(reviewId: string) {
     p_visible: true,
     p_clear_reported: true,
   });
-  if (error) return { error: error.message };
-
-  await supabase.from("audit_log").insert({
-    actor_id: user.id,
-    action: "approve_review",
-    target_type: "review",
-    target_id: reviewId,
-    metadata: {},
-  });
+  if (error) {
+    return {
+      error: mensajeErrorModeracion(error, "approveReview", "No se pudo aprobar la reseña."),
+    };
+  }
 
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
 
 // =============================================================================
-// Acciones sobre tabla `reports`
+// Acciones sobre tabla `reports` (RPCs atomicas con audit_log integrado)
 // =============================================================================
 
-/**
- * Marca un reporte como resuelto. Si hideTarget=true, también oculta el target
- * (útil para casos donde el reporte es válido y el contenido debe desaparecer).
- */
 export async function resolveReport(
   reportId: string,
   options: { hideTarget?: boolean; notes?: string } = {},
@@ -112,66 +126,32 @@ export async function resolveReport(
   const rate = await enforce(writeRateLimit, `write:${ctx.user.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const supabase = await createClient();
-  const { data: report, error: fetchError } = await supabase
-    .from("reports")
-    .select("id, target_type, target_id")
-    .eq("id", reportId)
-    .single();
-
-  if (fetchError || !report) return { error: "Reporte no encontrado" };
-
-  if (options.hideTarget) {
-    const moderationTarget =
-      MODERATION_TARGET[report.target_type as ReportTargetType];
-    if (!moderationTarget) {
-      return { error: `Tipo de contenido no soportado: ${report.target_type}` };
-    }
-
-    // Si ocultar falla, el reporte NO se marca resuelto. Antes el error se
-    // descartaba y se resolvía igual, así que el moderador cerraba la denuncia
-    // convencido de que el contenido había desaparecido, y seguía público.
-    const { error: hideError } = await supabase.rpc("moderate_set_content_hidden", {
-      p_target_type: moderationTarget,
-      p_target_id: report.target_id,
-      p_hidden: true,
-    });
-    if (hideError) return { error: hideError.message };
+  const parsed = resolveReportSchema.safeParse({
+    report_id: reportId,
+    hide_target: options.hideTarget ?? false,
+    notes: options.notes,
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
 
-  const { error } = await supabase
-    .from("reports")
-    .update({
-      status: "resolved",
-      reviewed_by: ctx.user.id,
-      reviewed_at: new Date().toISOString(),
-      resolution_notes: options.notes ?? null,
-    })
-    .eq("id", reportId);
-
-  if (error) return { error: error.message };
-
-  await supabase.from("audit_log").insert({
-    actor_id: ctx.user.id,
-    action: "resolve_report",
-    target_type: "report",
-    target_id: reportId,
-    metadata: {
-      hide_target: options.hideTarget ?? false,
-      target_type: report.target_type,
-      target_id: report.target_id,
-      notes: options.notes ?? null,
-    },
+  const { error } = await ctx.supabase.rpc("moderate_resolve_report_atomic", {
+    p_report_id: parsed.data.report_id,
+    p_status: "resolved",
+    p_hide_target: parsed.data.hide_target,
+    p_notes: parsed.data.notes ?? "",
   });
+
+  if (error) {
+    return {
+      error: mensajeErrorModeracion(error, "resolveReport", "No se pudo resolver el reporte."),
+    };
+  }
 
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
 
-/**
- * Desestima un reporte sin tocar el target. Para casos donde el reporte
- * fue inválido (false-positive, abuso del sistema de reportes, etc).
- */
 export async function dismissReport(reportId: string, notes?: string) {
   const ctx = await requireAdminOrModerator();
   if (!ctx) return { error: "No autorizado" };
@@ -179,35 +159,31 @@ export async function dismissReport(reportId: string, notes?: string) {
   const rate = await enforce(writeRateLimit, `write:${ctx.user.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("reports")
-    .update({
-      status: "dismissed",
-      reviewed_by: ctx.user.id,
-      reviewed_at: new Date().toISOString(),
-      resolution_notes: notes ?? null,
-    })
-    .eq("id", reportId);
-
-  if (error) return { error: error.message };
-
-  await supabase.from("audit_log").insert({
-    actor_id: ctx.user.id,
-    action: "dismiss_report",
-    target_type: "report",
-    target_id: reportId,
-    metadata: { notes: notes ?? null },
+  const parsed = dismissReportSchema.safeParse({
+    report_id: reportId,
+    notes,
   });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+  }
+
+  const { error } = await ctx.supabase.rpc("moderate_resolve_report_atomic", {
+    p_report_id: parsed.data.report_id,
+    p_status: "dismissed",
+    p_hide_target: false,
+    p_notes: parsed.data.notes ?? "",
+  });
+
+  if (error) {
+    return {
+      error: mensajeErrorModeracion(error, "dismissReport", "No se pudo desestimar el reporte."),
+    };
+  }
 
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
 
-/**
- * Marca todos los reportes pendientes de un target como dismissed.
- * Útil cuando el admin determina que el contenido es OK tras la primera revisión.
- */
 export async function dismissReportsForTarget(
   targetType: ReportTargetType,
   targetId: string,
@@ -218,90 +194,102 @@ export async function dismissReportsForTarget(
   const rate = await enforce(writeRateLimit, `write:${ctx.user.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const supabase = await createClient();
-  const { error, count } = await supabase
-    .from("reports")
-    .update(
-      {
-        status: "dismissed",
-        reviewed_by: ctx.user.id,
-        reviewed_at: new Date().toISOString(),
-      },
-      { count: "exact" },
-    )
-    .eq("target_type", targetType)
-    .eq("target_id", targetId)
-    .in("status", ["pending", "reviewed"]);
-
-  if (error) return { error: error.message };
-
-  await supabase.from("audit_log").insert({
-    actor_id: ctx.user.id,
-    action: "dismiss_reports_bulk",
+  const parsed = dismissReportsForTargetSchema.safeParse({
     target_type: targetType,
     target_id: targetId,
-    metadata: { dismissed_count: count ?? 0 },
   });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+  }
+
+  const { error } = await ctx.supabase.rpc("moderate_dismiss_reports_for_target_atomic", {
+    p_target_type: parsed.data.target_type,
+    p_target_id: parsed.data.target_id,
+  });
+
+  if (error) {
+    return {
+      error: mensajeErrorModeracion(
+        error,
+        "dismissReportsForTarget",
+        "No se pudieron desestimar los reportes.",
+      ),
+    };
+  }
 
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
 
 // =============================================================================
-// Acciones de target (suspender/restaurar)
+// Acciones de target (suspender/restaurar) — audit_log dentro del RPC
 // =============================================================================
 
-export async function suspendUser(userId: string) {
-  const { user: admin } = await requireAdmin();
-  if (!admin) return { error: "Solo admin puede suspender usuarios" };
+export async function suspendUser(userId: string, claveDeSeguridad?: string) {
+  const ctx = await requireAdminSafe();
+  if (!ctx) return { error: "Solo admin puede suspender usuarios" };
+  const { supabase, user: admin } = ctx;
+
+  const clave = await comprobarClaveDeSeguridad(admin.id, claveDeSeguridad, {
+    supabase,
+    accion: "suspend_user",
+  });
+  if (!clave.ok) return { error: clave.error };
 
   const rate = await enforce(writeRateLimit, `write:${admin.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const supabase = await createClient();
+  const parsedId = moderateTargetIdSchema.safeParse(userId);
+  if (!parsedId.success) {
+    return { error: parsedId.error.issues[0]?.message ?? "Usuario inválido" };
+  }
+
   const { error } = await supabase.rpc("moderate_set_content_hidden", {
     p_target_type: "profile",
-    p_target_id: userId,
+    p_target_id: parsedId.data,
     p_hidden: true,
   });
 
-  if (error) return { error: error.message };
-
-  await supabase.from("audit_log").insert({
-    actor_id: admin.id,
-    action: "suspend_user",
-    target_type: "user",
-    target_id: userId,
-    metadata: {},
-  });
+  if (error) {
+    return {
+      error: mensajeErrorModeracion(error, "suspendUser", "No se pudo suspender al usuario."),
+    };
+  }
 
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
 
-export async function unsuspendUser(userId: string) {
-  const { user: admin } = await requireAdmin();
-  if (!admin) return { error: "Solo admin puede restaurar usuarios" };
+export async function unsuspendUser(userId: string, claveDeSeguridad?: string) {
+  const ctx = await requireAdminSafe();
+  if (!ctx) return { error: "Solo admin puede restaurar usuarios" };
+  const { supabase, user: admin } = ctx;
+
+  const clave = await comprobarClaveDeSeguridad(admin.id, claveDeSeguridad, {
+    supabase,
+    accion: "unsuspend_user",
+  });
+  if (!clave.ok) return { error: clave.error };
 
   const rate = await enforce(writeRateLimit, `write:${admin.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const supabase = await createClient();
+  const parsedId = moderateTargetIdSchema.safeParse(userId);
+  if (!parsedId.success) {
+    return { error: parsedId.error.issues[0]?.message ?? "Usuario inválido" };
+  }
+
   const { error } = await supabase.rpc("moderate_set_content_hidden", {
     p_target_type: "profile",
-    p_target_id: userId,
+    p_target_id: parsedId.data,
     p_hidden: false,
   });
 
-  if (error) return { error: error.message };
-
-  await supabase.from("audit_log").insert({
-    actor_id: admin.id,
-    action: "unsuspend_user",
-    target_type: "user",
-    target_id: userId,
-    metadata: {},
-  });
+  if (error) {
+    return {
+      error: mensajeErrorModeracion(error, "unsuspendUser", "No se pudo restaurar al usuario."),
+    };
+  }
 
   await revalidatePath("/admin/moderation");
   return { success: true };
@@ -314,33 +302,27 @@ export async function unhideListing(listingId: string) {
   const rate = await enforce(writeRateLimit, `write:${ctx.user.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("moderate_set_content_hidden", {
+  const parsedId = moderateTargetIdSchema.safeParse(listingId);
+  if (!parsedId.success) {
+    return { error: parsedId.error.issues[0]?.message ?? "Publicación inválida" };
+  }
+
+  const { error } = await ctx.supabase.rpc("moderate_set_content_hidden", {
     p_target_type: "product",
-    p_target_id: listingId,
+    p_target_id: parsedId.data,
     p_hidden: false,
   });
 
-  if (error) return { error: error.message };
-
-  await supabase.from("audit_log").insert({
-    actor_id: ctx.user.id,
-    action: "unhide_listing",
-    target_type: "listing",
-    target_id: listingId,
-    metadata: {},
-  });
+  if (error) {
+    return {
+      error: mensajeErrorModeracion(error, "unhideListing", "No se pudo restaurar el producto."),
+    };
+  }
 
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
 
-/**
- * Ocultar / restaurar una publicacion o comentario del muro de una comunidad.
- * Analogo a unhideListing: la misma RPC, con la rama 'community_post'. Vale
- * para las dos direcciones porque el boton "Restaurar" del panel necesita
- * deshacer lo que auto_hide_on_threshold hizo solo a los 3 reportes.
- */
 async function setCommunityPostHidden(postId: string, hidden: boolean) {
   const ctx = await requireAdminOrModerator();
   if (!ctx) return { error: "No autorizado" };
@@ -348,22 +330,26 @@ async function setCommunityPostHidden(postId: string, hidden: boolean) {
   const rate = await enforce(writeRateLimit, `write:${ctx.user.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("moderate_set_content_hidden", {
+  const parsedId = moderateTargetIdSchema.safeParse(postId);
+  if (!parsedId.success) {
+    return { error: parsedId.error.issues[0]?.message ?? "Publicación inválida" };
+  }
+
+  const { error } = await ctx.supabase.rpc("moderate_set_content_hidden", {
     p_target_type: MODERATION_TARGET.community_post,
-    p_target_id: postId,
+    p_target_id: parsedId.data,
     p_hidden: hidden,
   });
 
-  if (error) return { error: error.message };
-
-  await supabase.from("audit_log").insert({
-    actor_id: ctx.user.id,
-    action: hidden ? "hide_community_post" : "unhide_community_post",
-    target_type: "community_post",
-    target_id: postId,
-    metadata: {},
-  });
+  if (error) {
+    return {
+      error: mensajeErrorModeracion(
+        error,
+        hidden ? "hideCommunityPost" : "unhideCommunityPost",
+        "No se pudo actualizar la publicación.",
+      ),
+    };
+  }
 
   await revalidatePath("/admin/moderation");
   return { success: true };
@@ -385,39 +371,70 @@ export async function markAuthorityNotified(
   criticalReportId: string,
   reference: string,
   notes?: string,
+  claveDeSeguridad?: string,
 ) {
-  const { user: admin } = await requireAdmin();
-  if (!admin) return { error: "Solo admin" };
+  const ctx = await requireAdminSafe();
+  if (!ctx) return { error: "Solo admin" };
+  const { supabase, user: admin } = ctx;
+
+  const clave = await comprobarClaveDeSeguridad(admin.id, claveDeSeguridad, {
+    supabase,
+    accion: "mark_authority_notified",
+  });
+  if (!clave.ok) return { error: clave.error };
 
   const rate = await enforce(writeRateLimit, `write:${admin.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const supabase = await createClient();
+  const parsed = markAuthorityNotifiedSchema.safeParse({
+    critical_report_id: criticalReportId,
+    reference,
+    notes,
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+  }
+
+  const notifiedAt = new Date().toISOString();
   const { error } = await supabase
     .from("critical_reports")
     .update({
-      authority_notified_at: new Date().toISOString(),
-      authority_notification_reference: reference,
-      notes: notes ?? null,
+      authority_notified_at: notifiedAt,
+      authority_notification_reference: parsed.data.reference,
+      notes: parsed.data.notes ?? null,
     })
-    .eq("id", criticalReportId);
+    .eq("id", parsed.data.critical_report_id);
 
-  if (error) return { error: error.message };
+  if (error) {
+    return {
+      error: mensajeErrorModeracion(
+        error,
+        "markAuthorityNotified",
+        "No se pudo registrar la denuncia.",
+      ),
+    };
+  }
 
   // CRÍTICO: este audit log es prueba legal de la notificación a autoridad
   // mexicana competente (FGR / Policía Cibernética). Retención mínima 5 años
   // según docs/moderation-setup.md.
-  await supabase.from("audit_log").insert({
+  const { error: auditError } = await supabase.from("audit_log").insert({
     actor_id: admin.id,
     action: "notify_authority",
     target_type: "critical_report",
-    target_id: criticalReportId,
+    target_id: parsed.data.critical_report_id,
     metadata: {
-      authority_reference: reference,
-      notes: notes ?? null,
-      notified_at: new Date().toISOString(),
+      authority_reference: parsed.data.reference,
+      notes: parsed.data.notes ?? null,
+      notified_at: notifiedAt,
     },
   });
+  if (auditError) {
+    Sentry.captureException(auditError, {
+      tags: { action: "markAuthorityNotified", step: "audit_log" },
+      contexts: { supabase: { code: auditError.code } },
+    });
+  }
 
   await revalidatePath("/admin/moderation/critical");
   return { success: true };

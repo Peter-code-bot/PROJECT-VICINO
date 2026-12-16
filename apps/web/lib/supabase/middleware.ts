@@ -66,6 +66,11 @@ export async function updateSession(request: NextRequest, nonce?: string) {
   }
 
   const pathname = request.nextUrl.pathname;
+  const esRutaAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
+  const conCacheAdmin = (res: NextResponse): NextResponse => {
+    if (esRutaAdmin) res.headers.set("Cache-Control", "private, no-store");
+    return res;
+  };
 
   // Un dia con sesion queda en actividad_diaria (privada); una vez por cuenta,
   // dispositivo y dia, despues de responder. Va antes de los redirects: todos
@@ -87,7 +92,7 @@ export async function updateSession(request: NextRequest, nonce?: string) {
       const destino = destinoAutenticadoSeguro(pathname + request.nextUrl.search);
       const response = NextResponse.redirect(new URL(rutaConfirmacionCuenta(destino), request.url));
       for (const cookie of supabaseResponse.cookies.getAll()) response.cookies.set(cookie);
-      return response;
+      return conCacheAdmin(response);
     }
     // Trusted request-only signal. Always overwrite an incoming client header.
     forwardHeaders.set("x-vicino-legal-confirmed", user.id);
@@ -101,7 +106,7 @@ export async function updateSession(request: NextRequest, nonce?: string) {
   if (!user && requiereSesion(pathname + request.nextUrl.search)) {
     const response = NextResponse.redirect(new URL(loginPara(pathname + request.nextUrl.search), request.url));
     for (const cookie of supabaseResponse.cookies.getAll()) response.cookies.set(cookie);
-    return response;
+    return conCacheAdmin(response);
   }
   if (user && pathname === "/bienvenida" && request.nextUrl.searchParams.has("next")) {
     const next = destinoAutenticadoSeguro(request.nextUrl.searchParams.get("next"));
@@ -182,5 +187,5 @@ export async function updateSession(request: NextRequest, nonce?: string) {
     }
   }
 
-  return supabaseResponse;
+  return conCacheAdmin(supabaseResponse);
 }
