@@ -343,6 +343,7 @@ export function PostComposer({
             <button
               type="button"
               onClick={() => void enviar()}
+              data-interaccion-control="publicar_comunidad"
               disabled={!listo}
               aria-label={etiquetaBoton}
               // Tinta del vidrio, no el verde de marca: nada de verde dentro
@@ -378,6 +379,7 @@ export function PostComposer({
         <button
           type="button"
           onClick={() => void enviar()}
+          data-interaccion-control="publicar_comunidad"
           disabled={!listo}
           className="inline-flex h-9 items-center gap-2 rounded-full bg-[color:var(--brand)] px-4 text-[13px] font-semibold text-white shadow-[var(--shadow-glow)] transition-all hover:bg-[color:var(--brand-dark)] active:scale-[0.97] disabled:opacity-40 disabled:shadow-none"
         >

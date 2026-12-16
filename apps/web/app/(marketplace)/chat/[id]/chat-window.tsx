@@ -1094,6 +1094,7 @@ export function ChatWindow({
               type="submit"
               disabled={(!input.trim() && fotos.length === 0) || subiendo || recovery === "denied"}
               aria-label="Enviar mensaje"
+              data-interaccion-control="enviar_mensaje"
               // Tinta del vidrio, no el verde de marca: nada de verde dentro
               // de la capsula (guardrail de la spec).
               className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--vidrio-tinta)] text-[color:var(--bg)] transition-opacity active:opacity-80 disabled:opacity-30"

@@ -4745,6 +4745,7 @@ export type Database = {
       }
       obtener_activacion_panel: { Args: never; Returns: Json }
       obtener_interacciones_panel: { Args: never; Returns: Json }
+      obtener_interacciones_secciones_panel: { Args: never; Returns: Json }
       obtener_recorrido_compra_panel: { Args: never; Returns: Json }
       obtener_sesiones_cuenta_panel: { Args: { p_usuario: string }; Returns: Json }
       onboarding_canonical_snapshot: {

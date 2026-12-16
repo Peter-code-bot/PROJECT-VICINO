@@ -4,13 +4,14 @@ import path from "node:path";
 
 const web = path.resolve(__dirname, "..");
 const requireLocal = createRequire(path.join(web, "package.json"));
-type Llamada = { nombre: string; args: { p_en_primer_plano?: boolean; p_orden?: number; p_sesion_id: string; p_evento?: string } };
+type Llamada = { nombre: string; args: { p_en_primer_plano?: boolean; p_orden?: number; p_sesion_id: string; p_evento?: string; p_publicacion_id?: string } };
 type Ensayo = Window & {
   llamadas: Llamada[];
   montarPresencia: () => void;
   estadoNativo: (activo: boolean) => void;
   montarRuta: (href: string) => void;
   montarInforme: () => void;
+  montarCorteDiario: (corteListo: boolean) => void;
   cambiarCuenta: () => void;
   demorarToque: boolean;
   resolverToque: () => void;
@@ -34,12 +35,29 @@ test.beforeAll(async () => {
         pantallas: [{pantalla:'inicio',personas:6,sesiones:7,pulsaciones:11}],
         filas: [{evento:'inicio_guardar',personas:null,sesiones:null,pulsaciones:null}],
       }} />);
+      window.montarCorteDiario = listo => root.render(<InteraccionesSesionPanel dato={{estado:'sin_medicion'}} secciones={listo ? {
+        estado:'disponible',desde:'2026-12-15',hasta:'2026-12-16',
+        secciones:[{seccion:'publicar',personas:6,filas:[
+          {evento:'publicar:publicar',personas:6,sesiones:7,pulsaciones:11,ultima_hora:'2026-12-15T21:00:00+00:00'},
+          {evento:'publicar:publicacion_creada',personas:6,sesiones:6,pulsaciones:6,ultima_hora:null},
+        ]}],
+      } : {estado:'recopilando',desde:'2026-12-15T21:00:00+00:00'}} />);
       window.montarRuta = href => {
         history.pushState(null, '', href);
         root.render(<><InteraccionesSesionCapture /><a href="#ficha" data-interaccion="inicio_abrir_ficha" data-interaccion-publicacion={ficha}>
           Abrir ficha<button onClick={e => { e.preventDefault(); e.stopPropagation(); }}
             data-interaccion="inicio_guardar" data-interaccion-publicacion={ficha}>Favorito</button>
-        </a>{href === '/vendedor/tienda' && <div data-interaccion-tienda="tienda"><button data-interaccion="tienda_seguir">Seguir</button></div>}</>);
+        </a>{href === '/vendedor/tienda' && <div data-interaccion-tienda="tienda"><button data-interaccion="tienda_seguir">Seguir</button></div>}
+        {href === '/vender' && <form onSubmit={e => e.preventDefault()}>
+          <input required aria-label="Título privado" defaultValue="" />
+          <button type="submit" data-interaccion-control="publicar">Publicar</button>
+          <button type="button" data-interaccion-control="menu">Menú de cuenta</button>
+          <button type="button" aria-label="Dato privado A">Otro botón A</button>
+          <button type="button" aria-label="Dato privado B">Otro botón B</button>
+        </form>}
+        {href === '/?feed=solicitudes' && <button data-interaccion-control="publicar_solicitud">Publicar solicitud</button>}
+        {href === '/comunidades/campus' && <button data-interaccion-control="publicar_comunidad">Publicar en comunidad</button>}
+        </>);
       };
     `, resolveDir: web, loader: "tsx" },
     bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic",
@@ -146,4 +164,40 @@ test("Datos distingue el total por pantalla y abre el recorrido autorizado", asy
   await usuario.fill("permitida");
   await page.getByRole("button", { name: "Consultar", exact: true }).click();
   await expect(page.getByText("Tarjeta de ejemplo")).toBeVisible();
+});
+
+test("registra el menú, un intento inválido y controles sin exponer su texto", async ({ page }) => {
+  await page.evaluate(() => (window as Ensayo).montarRuta("/vender"));
+  const eventos = () => page.evaluate(() => (window as Ensayo).llamadas.map(({ args }) => args.p_evento));
+  await expect.poll(eventos).toEqual(["publicar:vista"]);
+  await page.getByRole("button", { name: "Publicar", exact: true }).click();
+  await page.getByRole("button", { name: "Menú de cuenta" }).click();
+  await page.getByRole("button", { name: "Dato privado A" }).click();
+  await page.getByRole("button", { name: "Dato privado B" }).click();
+  await expect.poll(async () => (await eventos()).length).toBe(5);
+  const acciones = await eventos();
+  expect(acciones.slice(1, 3)).toEqual(["publicar:publicar", "publicar:menu"]);
+  expect(acciones[3]).toMatch(/^publicar:boton_[0-9a-f]{8}$/);
+  expect(acciones[4]).toMatch(/^publicar:boton_[0-9a-f]{8}$/);
+  expect(acciones[3]).not.toBe(acciones[4]);
+  await page.evaluate(() => (window as Ensayo).montarRuta("/?feed=solicitudes"));
+  await page.getByRole("button", { name: "Publicar solicitud" }).click();
+  await page.evaluate(() => (window as Ensayo).montarRuta("/comunidades/campus"));
+  await page.getByRole("button", { name: "Publicar en comunidad" }).click();
+  await expect.poll(async () => (await eventos()).slice(5)).toEqual([
+    "solicitudes:vista", "solicitudes:publicar_solicitud", "comunidades:vista", "comunidades:publicar_comunidad",
+  ]);
+  await page.evaluate(() => (window as Ensayo).montarRuta("/admin"));
+  await page.getByRole("button", { name: "Favorito" }).click();
+  expect((await eventos()).length).toBe(9);
+});
+
+test("muestra recopilación y un corte con intentos, publicaciones y hora de actividad", async ({ page }) => {
+  await page.evaluate(() => (window as Ensayo).montarCorteDiario(false));
+  await expect(page.getByRole("status")).toContainText("Recopilando desde");
+  await page.evaluate(() => (window as Ensayo).montarCorteDiario(true));
+  await page.getByText("Publicar y editar", { exact: true }).click();
+  await expect(page.getByText("11 pulsaciones")).toBeVisible();
+  await expect(page.getByText("6 publicaciones")).toBeVisible();
+  await expect(page.getByText("Última hora con datos")).toBeVisible();
 });

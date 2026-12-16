@@ -1,5 +1,11 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 16-dic-2026 — Captura de interacciones por sección
+
+- La captura reconoce enlaces, botones y otros controles en las superficies de uso de VICINO. Los controles principales tienen nombres de métricas fijos. Los demás tienen un identificador de su estructura, sin transmitir textos, campos de formulario ni URLs. Publicar cuenta el intento, y el servidor registra aparte una publicación guardada y validada.
+- Datos distingue la recopilación activa del último día completo de Ciudad de México. El corte protege muestras pequeñas en personas, sesiones, pulsaciones y horas. Los recorridos individuales conservan el segundo factor, la autorización específica y la auditoría. La captura y los cortes respetan la oposición a la medición y excluyen cuentas internas.
+- Aplicar primero `20261215170000` y después `20261216090000`. El cliente se monta por defecto salvo bandera explícita en `false`. El control privado `captura_en` empieza vacío y habilita la recepción. Verificar la purga y reflejar las oposiciones antes de activarlo. Los periodos anteriores a la activación quedan sin cobertura.
+
 ## 15-dic-2026 — Presencia en vivo e interacciones por sesión
 
 - Javier confirmó que Activos ahora debe contar personas externas y del equipo, incluso cuando sólo hay una activa. La migración `20261215160000` registra entrada y salida por documento, cuenta una vez cada cuenta y conserva los órdenes de salida para descartar latidos atrasados. Las cuentas de prueba y demostración quedan fuera. La protección de grupos pequeños sigue en el historial y en Estadísticas.

@@ -202,6 +202,8 @@ export function ProductDetailDesktop({
                     {user ? (
                       <Link
                         href={contactHref}
+                        data-interaccion-control="mensaje"
+                        data-interaccion-publicacion={product.id}
                         prefetch={false}
                         className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-card-2 px-4 py-3 text-sm font-semibold text-brand-hi shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint"
                       >
@@ -235,6 +237,8 @@ export function ProductDetailDesktop({
                 <>
                   <Link
                     href={buyHref}
+                    data-interaccion-control="comprar"
+                    data-interaccion-publicacion={product.id}
                     onClick={() => { if (!isOwner) void registrarToqueCompra(product.id, purchaseIntentKey); }}
                     onAuxClick={(event) => {
                       if (event.button === 1 && !isOwner && event.currentTarget.pathname === "/chat") {
@@ -268,6 +272,8 @@ export function ProductDetailDesktop({
                   <div className="flex gap-2">
                     <Link
                       href={contactHref}
+                      data-interaccion-control="mensaje"
+                      data-interaccion-publicacion={product.id}
                       // Esa URL abre una conversacion al renderizarse en el
                       // servidor: una precarga jamas debe ejecutarla.
                       prefetch={false}
