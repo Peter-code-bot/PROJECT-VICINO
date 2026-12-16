@@ -168,6 +168,11 @@ export const COLUMNAS_REDACTADAS = {
   // o una direccion. Cada vendedor tiene un solo programa vivo: el nombre no dice
   // cual fallo.
   loyalty_programa_guardar: ["p_nombre", "p_premio", "p_condiciones"],
+  // Pago al recibir: lo que el comprador escribe al reclamar y lo que el
+  // vendedor contesta. Quedan el motivo (lista cerrada), los ids y las rutas de
+  // las fotos (<chat>/<autor>/<uuid>.webp, como los adjuntos del chat).
+  abrir_reclamo_orden: ["p_descripcion"],
+  responder_reclamo_orden: ["p_respuesta"],
 } as const satisfies ReglasDeRedaccion;
 
 /**

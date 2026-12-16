@@ -171,6 +171,12 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     tachar: { p_nombre: "Sellos Sinteticos", p_premio: "Premio sintetico", p_condiciones: TEXTO_LIBRE },
     dejar: { p_meta_sellos: 10, p_color: "#1F5A4E", p_plantilla: "clasica" },
   },
+  // Pago al recibir: el reclamo y su respuesta son texto libre entre comprador y vendedor.
+  abrir_reclamo_orden: {
+    tachar: { p_descripcion: TEXTO_LIBRE },
+    dejar: { p_orden_id: ID_FILA, p_motivo: "no_recibido", p_evidencia: [`${ID_FILA}/${ID_FILA}/${ID_FILA}.webp`] },
+  },
+  responder_reclamo_orden: { tachar: { p_respuesta: TEXTO_LIBRE }, dejar: { p_reclamo_id: ID_FILA } },
 };
 
 /** Los textos de un valor, a cualquier profundidad: lo que no puede aparecer en lo que se manda. */
