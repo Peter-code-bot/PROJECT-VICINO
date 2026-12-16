@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { accionesDeOrden, etiquetaDeEstado, rutaDePago } from "@/lib/pagos/acciones";
 import { crearClientePagos } from "@/lib/pagos/cliente";
 import { mensajePagos } from "@/lib/pagos/errores";
+import { pagosHabilitado } from "@/lib/pagos/flag";
 import { formatearCentavos } from "@/lib/pagos/montos";
 import { MOTIVOS_CANCELACION, type MotivoCancelacion, type OrdenPagoVista, type ReclamoVista } from "@/lib/pagos/tipos";
 import { cn } from "@/lib/utils";
@@ -180,7 +181,11 @@ export function OrdenPagoCard(i: {
     return () => clearInterval(intervalo);
   }, [orden.estado, onCambio]);
 
-  const acciones = accionesDeOrden({ orden, rol, reclamo, ahora: new Date(ahora) });
+  // "Pagar" lleva a /pagar, que es una entrada: con la bandera apagada no se
+  // ofrece (la tarjeta se sigue viendo para terminar lo que ya esta en curso).
+  const acciones = accionesDeOrden({ orden, rol, reclamo, ahora: new Date(ahora) }).filter(
+    (accion) => accion !== "pagar" || pagosHabilitado(),
+  );
   const tiene = (accion: (typeof acciones)[number]) => acciones.includes(accion);
 
   return (

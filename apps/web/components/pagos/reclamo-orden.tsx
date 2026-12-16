@@ -129,8 +129,11 @@ function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; 
       return;
     }
     const resultado = await cliente.abrirReclamo({ ordenId, motivo, descripcion: descripcion.trim(), evidencia: rutas });
-    if (!resultado.ok && rutas.length > 0) {
-      // Fotos que ya no van a ningun reclamo. Si la limpieza falla no hay mas que hacer desde aqui.
+    // Fotos que ya no van a ningun reclamo. Con error_interno no se sabe si el
+    // reclamo se guardo (la respuesta pudo perderse despues del COMMIT): borrar
+    // ahi podria dejar un reclamo sin su evidencia, asi que se dejan. Si la
+    // limpieza falla no hay mas que hacer desde aqui.
+    if (!resultado.ok && resultado.error !== "error_interno" && rutas.length > 0) {
       await supabase.storage.from(CHAT_BUCKET).remove(rutas).catch(() => {});
     }
     enCurso.current = false;
