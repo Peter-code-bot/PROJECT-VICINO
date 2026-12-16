@@ -19,7 +19,7 @@ import { MENSAJES_PAGOS } from "../apps/web/lib/pagos/errores.ts";
 const RAIZ = join(__dirname, "..");
 const MIGRACIONES = join(RAIZ, "supabase/migrations");
 const archivosPagos = readdirSync(MIGRACIONES)
-  .filter((f) => /^20261206120\d00_pagos_.*\.sql$/.test(f))
+  .filter((f) => /^20261216140\d00_pagos_.*\.sql$/.test(f))
   .sort();
 
 let fallas = 0;

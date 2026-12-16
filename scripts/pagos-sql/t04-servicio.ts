@@ -495,6 +495,10 @@ export async function pruebasServicio(): Promise<void> {
       const ev = await registrar("evt_1");
       assert.ok(ev);
       assert.equal(await registrar("evt_1"), null);
+      // Nace arrendado: el trabajador no lo toma mientras el webhook lo procesa.
+      assert.equal(await scalar("SELECT siguiente_intento_at = now() + interval '2 minutes' FROM pagos_eventos WHERE id=$1", [ev]), true);
+      assert.equal((await tomar()).filter((x: any) => x.id === ev).length, 0);
+      await db.query("UPDATE pagos_eventos SET siguiente_intento_at = now() - interval '1 second' WHERE id=$1", [ev]);
       const t1 = await tomar();
       assert.deepEqual(t1.filter((x: any) => x.id === ev), [{ id: ev, proveedor: "falso", tipo: "pago.capturado",
         cuenta_externa_id: "acct_falso_B", objeto_id: "pi_buzon", contracargo_id: null }]);

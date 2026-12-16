@@ -22,12 +22,10 @@
 --                               BEFORE INSERT (zz_) y nunca rompe el chat: si
 --                               falla, deja pasar el mensaje con un WARNING.
 --
--- OJO, orden de archivos: 20261214120000_comunidades_organizadores.sql
--- reescribe delete_user_data y ordena DESPUES de este archivo. En produccion
--- esta migracion se aplica despues (y gana); en una base nueva que corre las
--- migraciones por nombre, la de comunidades pisaria el chequeo de pagos.
--- Quien cambie delete_user_data despues de esto tiene que conservar las dos
--- lineas de pagos.
+-- Orden de archivos: 20261214120000_comunidades_organizadores.sql reescribe
+-- delete_user_data y ordena ANTES de este archivo, asi que aqui se parte de su
+-- cuerpo y este gana. Quien cambie delete_user_data despues de esto tiene que
+-- conservar las dos lineas de pagos.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
 -- Reversion: docs/rollback/20261216140500_pagos_cambios_venta_y_chat_rollback.sql
@@ -509,6 +507,9 @@ BEGIN
       RETURN NEW;
     END IF;
 
+    -- Mismo orden de candados que validar_codigo_entrega y revelar_codigo_entrega
+    -- (primero el chat, luego el codigo), para no trabarse con ellas.
+    PERFORM 1 FROM public.chats c WHERE c.id = NEW.chat_id FOR UPDATE;
     UPDATE public.ordenes_codigo_entrega SET congelado = true WHERE orden_id = v_hallada;
     INSERT INTO public.ordenes_historial (orden_id, de, a, evento, actor_id, datos)
     VALUES (v_hallada, NULL, NULL, 'codigo_en_chat', NEW.autor_id, jsonb_build_object('mensaje', NEW.id));

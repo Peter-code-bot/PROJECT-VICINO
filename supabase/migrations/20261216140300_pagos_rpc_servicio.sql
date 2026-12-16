@@ -668,10 +668,13 @@ BEGIN
        'pago.sincronizado', 'contracargo.abierto', 'contracargo.cerrado', 'cuenta.actualizada') THEN
     RAISE EXCEPTION 'pagos: evento invalido' USING ERRCODE = 'PT422', HINT = 'evento_invalido';
   END IF;
+  -- Nace arrendado 2 minutos, igual que pagos_tomar_eventos: el webhook ya lo
+  -- procesa en segundo plano y el trabajador no debe tomarlo a la vez (si no,
+  -- un reserva.fallida contaria dos intentos fallidos).
   INSERT INTO public.pagos_eventos (proveedor, evento_externo_id, tipo, cuenta_externa_id, objeto_id,
-    contracargo_id, livemode)
+    contracargo_id, livemode, siguiente_intento_at)
   VALUES (p_proveedor, p_evento_externo_id, p_tipo, p_cuenta_externa_id, p_objeto_id,
-    nullif(btrim(p_contracargo_id), ''), p_livemode)
+    nullif(btrim(p_contracargo_id), ''), p_livemode, now() + interval '2 minutes')
   ON CONFLICT (proveedor, evento_externo_id) DO NOTHING
   RETURNING id INTO v_id;
   RETURN v_id;
