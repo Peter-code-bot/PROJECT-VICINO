@@ -4,7 +4,8 @@
 
 - La captura reconoce enlaces, botones y otros controles en las superficies de uso de VICINO. Los controles principales tienen nombres de métricas fijos. Los demás tienen un identificador de su estructura, sin transmitir textos, campos de formulario ni URLs. Publicar cuenta el intento, y el servidor registra aparte una publicación guardada y validada.
 - Datos distingue la recopilación activa del último día completo de Ciudad de México. El corte protege muestras pequeñas en personas, sesiones, pulsaciones y horas. Los recorridos individuales conservan el segundo factor, la autorización específica y la auditoría. La captura y los cortes respetan la oposición a la medición y excluyen cuentas internas.
-- Aplicar primero `20261215170000` y después `20261216090000`. El cliente se monta por defecto salvo bandera explícita en `false`. El control privado `captura_en` empieza vacío y habilita la recepción. Verificar la purga y reflejar las oposiciones antes de activarlo. Los periodos anteriores a la activación quedan sin cobertura.
+- Aplicar primero `20261215170000` y después `20261216090000`. El cliente se monta por defecto salvo bandera explícita en `false` y consulta permiso antes de enviar eventos. El control privado `captura_en` empieza vacío. Verificar la purga y reflejar las oposiciones antes de activarlo. Los periodos anteriores a la activación quedan sin cobertura.
+- Para revertir la versión web junto con la segunda migración, desactivar primero la captura. La reversión conserva las filas y el recorrido individual vuelve a entregar sólo los códigos que entiende la versión anterior.
 
 ## 15-dic-2026 — Presencia en vivo e interacciones por sesión
 

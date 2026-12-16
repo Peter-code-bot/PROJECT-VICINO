@@ -20,6 +20,18 @@ CREATE OR REPLACE VIEW actividad_panel_privada.interacciones_cuentas_externas AS
     AND NOT EXISTS (SELECT 1 FROM public.cuentas_internas i WHERE i.user_id = p.id)
     AND NOT EXISTS (SELECT 1 FROM actividad_panel_privada.interacciones_exclusiones e WHERE e.usuario_id = p.id);
 
+CREATE OR REPLACE FUNCTION public.puede_capturar_interacciones_panel() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT auth.jwt()->>'is_anonymous' IS DISTINCT FROM 'true'
+    AND EXISTS (SELECT 1 FROM actividad_panel_privada.interacciones_cuentas_externas WHERE id = auth.uid())
+    AND EXISTS (
+      SELECT 1 FROM actividad_panel_privada.interacciones_configuracion
+      WHERE id AND captura_en <= statement_timestamp()
+    );
+$$;
+REVOKE ALL ON FUNCTION public.puede_capturar_interacciones_panel() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.puede_capturar_interacciones_panel() TO authenticated;
+
 CREATE OR REPLACE FUNCTION actividad_panel_privada.interacciones_evento_valido(codigo text) RETURNS boolean
 LANGUAGE sql IMMUTABLE STRICT SET search_path = '' AS $$
   SELECT codigo = ANY (actividad_panel_privada.interacciones_codigos())
@@ -134,7 +146,7 @@ REVOKE ALL ON FUNCTION actividad_panel_privada.interacciones_evento_valido(text)
   public.obtener_interacciones_secciones_panel() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.obtener_interacciones_secciones_panel() TO authenticated;
 
--- Las definiciones de captura y agregado semanal mantienen sus firmas y privilegios.
+-- Los RPC existentes mantienen sus firmas y privilegios.
 
 CREATE OR REPLACE FUNCTION public.registrar_interaccion_panel(
   p_sesion_id uuid, p_evento_id uuid, p_evento text, p_publicacion_id uuid DEFAULT NULL
@@ -266,6 +278,50 @@ BEGIN
     INTO filas, pantallas;
   RETURN jsonb_build_object('estado', 'disponible', 'inicio', to_char(inicio, 'YYYY-MM-DD'),
     'fin', to_char(fin, 'YYYY-MM-DD'), 'filas', filas, 'pantallas', pantallas);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.obtener_sesiones_cuenta_panel(p_usuario text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  usuario text;
+  permiso actividad_panel_privada.interacciones_autorizaciones%ROWTYPE;
+  instante timestamptz := statement_timestamp();
+  eventos jsonb;
+  incluir_secciones boolean;
+BEGIN
+  IF NOT actividad_panel_privada.es_admin_aal2() OR (auth.jwt()->>'aal') IS DISTINCT FROM 'aal2' THEN
+    RAISE EXCEPTION 'No autorizado' USING ERRCODE = '42501';
+  END IF;
+  usuario := regexp_replace(btrim(coalesce(p_usuario, '')), '^@', '');
+  IF usuario !~ '^[A-Za-z0-9_]{3,30}$' THEN
+    RETURN jsonb_build_object('estado', 'sin_autorizacion');
+  END IF;
+
+  SELECT a.* INTO permiso FROM actividad_panel_privada.interacciones_autorizaciones a
+  JOIN public.profiles p ON p.id = a.usuario_id
+  JOIN actividad_panel_privada.interacciones_cuentas_externas c ON c.id = a.usuario_id
+  WHERE lower(p.username) = lower(usuario) AND a.desde <= instante AND instante < a.hasta
+  FOR SHARE OF a;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('estado', 'sin_autorizacion');
+  END IF;
+
+  -- Al retirar el reporte, el cliente anterior vuelve a recibir sólo sus códigos.
+  incluir_secciones := to_regprocedure('public.obtener_interacciones_secciones_panel()') IS NOT NULL;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('sesion_id', e.sesion_id, 'evento', e.evento,
+    'ocurrio_en', e.ocurrio_en, 'publicacion_id', e.publicacion_id) ORDER BY e.ocurrio_en DESC, e.evento_id DESC), '[]')
+    INTO eventos FROM (
+      SELECT sesion_id, evento, ocurrio_en, publicacion_id, evento_id
+      FROM actividad_panel_privada.interacciones_eventos
+      WHERE actor_id = permiso.usuario_id AND ocurrio_en >= greatest(permiso.desde, instante - interval '21 days')
+        AND ocurrio_en <= instante AND ocurrio_en < permiso.hasta
+        AND (incluir_secciones OR evento = ANY (actividad_panel_privada.interacciones_codigos()))
+      ORDER BY ocurrio_en DESC, evento_id DESC LIMIT 150
+    ) e;
+  INSERT INTO actividad_panel_privada.interacciones_accesos (admin_id, usuario_id, consultado_en)
+    VALUES (auth.uid(), permiso.usuario_id, instante);
+  RETURN jsonb_build_object('estado', 'disponible', 'eventos', eventos);
 END;
 $$;
 COMMIT;

@@ -144,6 +144,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "obtener_activacion_panel",
   "obtener_interacciones_panel",
   "obtener_interacciones_secciones_panel",
+  "puede_capturar_interacciones_panel",
   "obtener_metricas_admin",
   "obtener_metricas_vendedor",
   "obtener_presencia_panel",

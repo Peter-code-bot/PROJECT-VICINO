@@ -9,6 +9,7 @@ import { eventosDeSesion, type EventoDeInteraccion, type EventoDeSesion } from "
 const STORAGE_KEY = "vicino:interacciones-sesion:v2";
 const INACTIVIDAD_MS = 30 * 60_000;
 const LIMITE_RPC_MS = 5_000;
+const VIGENCIA_PERMISO_MS = 60_000;
 const SELECTOR_CONTROL = [
   "a[href]", "button", "summary", "select", "[role='link']", "[role='button']",
   "[role='switch']", "[role='tab']", "[role='menuitem']", "[role='checkbox']", "[role='radio']",
@@ -64,7 +65,8 @@ export function InteraccionesSesionCapture() {
     let sesion = leerSesion();
     let vista: string | undefined;
     let vistaEnCurso: { clave: string } | undefined;
-    let pausaHasta = 0;
+    let permisoHasta = 0;
+    let capturaPermitida = false;
     let cola: Promise<unknown> = Promise.resolve();
     const solicitudes = new Set<AbortController>();
 
@@ -80,7 +82,7 @@ export function InteraccionesSesionCapture() {
     }
 
     function registrar(evento: EventoDeInteraccion, publicacion?: string) {
-      if (!disponible() || solicitudes.size >= 32 || Date.now() < pausaHasta) return;
+      if (!disponible() || solicitudes.size >= 32 || (!capturaPermitida && Date.now() < permisoHasta)) return;
       const actual = sesionActiva();
       if (!actual) return;
       actual.ultimaAccion = Date.now();
@@ -89,15 +91,22 @@ export function InteraccionesSesionCapture() {
       const eventoId = crypto.randomUUID();
       solicitudes.add(controlador);
       const turno = cola.then(async () => {
-        if (controlador.signal.aborted || !navigator.onLine || Date.now() < pausaHasta) return false;
+        if (controlador.signal.aborted || !navigator.onLine) return false;
         const timer = setTimeout(() => controlador.abort(), LIMITE_RPC_MS);
         try {
+          if (Date.now() >= permisoHasta) {
+            const permiso = await supabase.rpc("puede_capturar_interacciones_panel").abortSignal(controlador.signal);
+            if (controlador.signal.aborted) return false;
+            capturaPermitida = !permiso.error && permiso.data === true;
+            permisoHasta = Date.now() + (permiso.error && permiso.error.code !== "PGRST202" ? LIMITE_RPC_MS : VIGENCIA_PERMISO_MS);
+          }
+          if (!capturaPermitida) return false;
           const { data, error } = await supabase.rpc("registrar_interaccion_panel", {
             p_evento: evento, p_evento_id: eventoId, p_sesion_id: actual.id,
             p_publicacion_id: publicacion,
           }).abortSignal(controlador.signal);
           if (controlador.signal.aborted) return false;
-          if (data === false || error?.code === "PGRST202") pausaHasta = Date.now() + 60_000;
+          if (data === false || error?.code === "PGRST202") permisoHasta = 0;
           return data === true && !error;
         } catch {
           return false;
@@ -159,7 +168,8 @@ export function InteraccionesSesionCapture() {
         sesion = undefined;
         vista = undefined;
         vistaEnCurso = undefined;
-        pausaHasta = 0;
+        permisoHasta = 0;
+        capturaPermitida = false;
       }
       actor = siguiente;
       clearTimeout(inicioSesion);

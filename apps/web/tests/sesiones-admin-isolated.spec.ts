@@ -13,6 +13,8 @@ type Ensayo = Window & {
   montarInforme: () => void;
   montarCorteDiario: (corteListo: boolean) => void;
   cambiarCuenta: () => void;
+  capturaActiva: boolean;
+  consultasCaptura: number;
   demorarToque: boolean;
   resolverToque: () => void;
 };
@@ -29,6 +31,8 @@ test.beforeAll(async () => {
       const root = createRoot(document.getElementById('root'));
       const ficha = '00000000-0000-4000-8000-000000000010';
       window.llamadas = [];
+      window.capturaActiva = true;
+      window.consultasCaptura = 0;
       window.montarPresencia = () => root.render(<PresenciaPanelCapture />);
       window.montarInforme = () => root.render(<InteraccionesSesionPanel dato={{
         estado: 'disponible', inicio: '2026-12-07', fin: '2026-12-14',
@@ -91,6 +95,10 @@ test.beforeAll(async () => {
                         return {data:{subscription:{unsubscribe(){}}}};
                       }},
                       rpc(nombre,args) {
+                        if (nombre === 'puede_capturar_interacciones_panel') {
+                          window.consultasCaptura++;
+                          return {abortSignal:()=>Promise.resolve({data:window.capturaActiva,error:null})};
+                        }
                         window.llamadas.push({nombre,args});
                         const respuesta=window.demorarToque && args.p_evento === 'inicio_guardar'
                           ? new Promise(resolve=>{window.resolverToque=()=>resolve({data:true,error:null});})
@@ -190,6 +198,19 @@ test("registra el menú, un intento inválido y controles sin exponer su texto",
   await page.evaluate(() => (window as Ensayo).montarRuta("/admin"));
   await page.getByRole("button", { name: "Favorito" }).click();
   expect((await eventos()).length).toBe(9);
+});
+
+test("con la captura apagada no envía vistas ni pulsaciones", async ({ page }) => {
+  await page.evaluate(() => {
+    const app = window as Ensayo;
+    app.capturaActiva = false;
+    app.montarRuta("/vender");
+  });
+  await expect.poll(() => page.evaluate(() => (window as Ensayo).consultasCaptura)).toBe(1);
+  await page.getByRole("button", { name: "Publicar", exact: true }).click();
+  await page.getByRole("button", { name: "Menú de cuenta" }).click();
+  expect(await page.evaluate(() => (window as Ensayo).llamadas)).toHaveLength(0);
+  expect(await page.evaluate(() => (window as Ensayo).consultasCaptura)).toBe(1);
 });
 
 test("muestra recopilación y un corte con intentos, publicaciones y hora de actividad", async ({ page }) => {

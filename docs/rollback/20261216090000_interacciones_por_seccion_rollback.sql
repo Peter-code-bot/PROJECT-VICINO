@@ -1,9 +1,10 @@
--- Retira el reporte por sección y vuelve a aceptar sólo eventos originales.
+-- Retira el reporte por sección y limita la captura y la consulta individual a los códigos originales.
 -- Se conservan eventos, exclusiones, purga y el corte semanal para proteger los datos ya publicados.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 DROP FUNCTION IF EXISTS public.obtener_interacciones_secciones_panel();
+DROP FUNCTION IF EXISTS public.puede_capturar_interacciones_panel();
 
 CREATE OR REPLACE FUNCTION public.registrar_interaccion_panel(
   p_sesion_id uuid, p_evento_id uuid, p_evento text, p_publicacion_id uuid DEFAULT NULL

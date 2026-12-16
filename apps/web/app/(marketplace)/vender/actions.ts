@@ -406,12 +406,15 @@ export async function createProduct(formData: FormData) {
   const sesionInteracciones = formData.get("sesion_interacciones");
   if (typeof sesionInteracciones === "string" && uuidDeInteraccion.test(sesionInteracciones)) {
     after(async () => {
+      const signal = AbortSignal.timeout(4_000);
+      const permiso = await supabase.rpc("puede_capturar_interacciones_panel").abortSignal(signal);
+      if (permiso.error || permiso.data !== true) return;
       await supabase.rpc("registrar_interaccion_panel", {
         p_evento: "publicar:publicacion_creada",
         p_sesion_id: sesionInteracciones,
         p_evento_id: data.id,
         p_publicacion_id: data.id,
-      }).abortSignal(AbortSignal.timeout(4_000));
+      }).abortSignal(signal);
     });
   }
 

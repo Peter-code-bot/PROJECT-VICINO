@@ -13,6 +13,7 @@ const producto = 101;
 const denegado = (error) => error.code === "42501";
 const agregado = "SELECT public.obtener_interacciones_panel() AS valor";
 const secciones = "SELECT public.obtener_interacciones_secciones_panel() AS valor";
+const puedeCapturar = "SELECT public.puede_capturar_interacciones_panel() AS valor";
 const cuenta = "SELECT public.obtener_sesiones_cuenta_panel($1) AS valor";
 const registrar = "SELECT public.registrar_interaccion_panel($1,$2,$3,$4) AS valor";
 
@@ -241,6 +242,7 @@ try {
   await assert.rejects(() => como(admin, secciones, [], { anonima: true }), denegado);
   for (const rol of ["anon", "service_role"]) {
     await assert.rejects(() => como(admin, secciones, [], { rol }), denegado);
+    await assert.rejects(() => como(1, puedeCapturar, [], { rol }), denegado);
   }
   for (const rol of ["anon", "authenticated", "service_role"]) {
     await assert.rejects(() => como(admin, `SELECT * FROM ${privada}.interacciones_exclusiones`, [], { rol }), denegado);
@@ -251,8 +253,15 @@ try {
   assert.match(medicion.desde, /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/);
   await db.exec(`UPDATE ${privada}.interacciones_configuracion SET captura_en = NULL WHERE id`);
   assert.deepEqual(await como(admin, secciones), { estado: "sin_medicion" });
+  assert.equal(await como(1, puedeCapturar), false);
+  await db.exec(`UPDATE ${privada}.interacciones_configuracion SET captura_en = now() + interval '1 hour' WHERE id`);
+  assert.equal(await como(1, puedeCapturar), false);
   await db.exec(`UPDATE ${privada}.interacciones_configuracion
     SET captura_en = now() - interval '15 days', secciones_desde = now() - interval '3 days' WHERE id`);
+  assert.equal(await como(1, puedeCapturar), true);
+  assert.equal(await como(null, puedeCapturar), false);
+  assert.equal(await como(1, puedeCapturar, [], { anonima: true }), false);
+  for (const actor of [16, 17, 18, 19, 20]) assert.equal(await como(actor, puedeCapturar), false);
   for (const evento of ["chat:vista", "perfil:guardar", "mapa:enlace_c0d1e234", "actividad:control_0123abcd", "otras:boton_abcdef12"]) {
     assert.equal(await capturar(1, 2000, { evento }), true);
     await db.query(`DELETE FROM ${privada}.interacciones_eventos WHERE actor_id=$1 AND evento_id=$2`, [uid(1), uid(2000)]);
@@ -329,8 +338,12 @@ try {
   assert.equal(seccion("otras"), undefined);
 
   await db.query(`INSERT INTO ${privada}.interacciones_autorizaciones VALUES ($1,now()-interval '2 days',now()+interval '1 hour')`, [uid(1)]);
-  assert.equal((await consultar(admin, "@Cuenta_01")).estado, "disponible");
+  const detallePorSeccion = await consultar(admin, "@Cuenta_01");
+  assert.equal(detallePorSeccion.estado, "disponible");
+  assert.ok(detallePorSeccion.eventos.some(({ evento }) => evento === "inicio_vista"));
+  assert.ok(detallePorSeccion.eventos.some(({ evento }) => evento === "ficha:comprar"));
   await db.query(`INSERT INTO ${privada}.interacciones_exclusiones (usuario_id) VALUES ($1)`, [uid(1)]);
+  assert.equal(await como(1, puedeCapturar), false);
   assert.equal(await capturar(1, 4000, { evento: "buscar:menu" }), false);
   assert.deepEqual(await consultar(admin, "@Cuenta_01"), sinAutorizacion);
   medicion = await como(admin, secciones);
@@ -343,12 +356,23 @@ try {
   assert.equal((await como(admin, agregado)).estado, "disponible");
   await db.exec(`UPDATE ${privada}.interacciones_configuracion SET secciones_desde = secciones_desde - interval '1 hour' WHERE id`);
   assert.deepEqual(await como(admin, agregado), { estado: "sin_medicion" });
+  await db.query(`DELETE FROM ${privada}.interacciones_exclusiones WHERE usuario_id=$1`, [uid(1)]);
   const previas = await valor(`SELECT count(*)::int AS valor FROM ${privada}.interacciones_eventos WHERE evento LIKE '%:%'`);
   await cargar(`../docs/rollback/${migracionSecciones}_rollback.sql`);
   assert.equal(await valor(`SELECT to_regprocedure('public.obtener_interacciones_secciones_panel()') AS valor`), null);
+  assert.equal(await valor(`SELECT to_regprocedure('public.puede_capturar_interacciones_panel()') AS valor`), null);
   assert.equal(await valor(`SELECT count(*)::int AS valor FROM ${privada}.interacciones_eventos WHERE evento LIKE '%:%'`), previas);
   assert.equal(await capturar(2, 5000, { evento: "buscar:menu" }), false);
   assert.equal(await capturar(2, 5000, { evento: "inicio_vista" }), true);
+  assert.deepEqual(await consultar(admin, "@Cuenta_01"), {
+    estado: "disponible",
+    eventos: detallePorSeccion.eventos.filter(({ evento }) => !evento.includes(":")),
+  });
+
+  await cargar(`../supabase/migrations/${migracionSecciones}.sql`);
+  assert.deepEqual(await consultar(admin, "@Cuenta_01"), detallePorSeccion);
+  assert.equal(await como(1, puedeCapturar), true);
+  await cargar(`../docs/rollback/${migracionSecciones}_rollback.sql`);
 
   await cargar(`../docs/rollback/${migracion}_rollback.sql`);
   assert.equal(await valor(`SELECT to_regprocedure('public.obtener_interacciones_panel()') AS valor`), null);
