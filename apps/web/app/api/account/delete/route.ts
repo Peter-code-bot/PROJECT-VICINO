@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { check, writeRateLimit } from "@/lib/rate-limit";
+import { mensajePagos } from "@/lib/pagos/errores";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -69,6 +70,17 @@ export async function POST(request: Request): Promise<NextResponse> {
       code?: string;
       details?: string;
     };
+
+    // Baja bloqueada por Pago al recibir (B30): la cuenta tiene un pago con
+    // tarjeta vivo o cerrado hace menos de 120 dias. No es una falla: no va a
+    // Sentry, nada se borro y la sesion sigue. El texto sale de
+    // lib/pagos/errores.ts, no de la funcion.
+    if (fnResponse.status === 409 && fnData.code === "cuenta_con_ordenes") {
+      return NextResponse.json(
+        { error: mensajePagos("cuenta_con_ordenes"), code: "cuenta_con_ordenes" },
+        { status: 409 }
+      );
+    }
 
     if (!fnResponse.ok) {
       // Antes el fallo se devolvia sin dejar rastro: el del 27-sep (FK de
