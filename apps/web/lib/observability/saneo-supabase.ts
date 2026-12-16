@@ -173,6 +173,14 @@ export const COLUMNAS_REDACTADAS = {
   // las fotos (<chat>/<autor>/<uuid>.webp, como los adjuntos del chat).
   abrir_reclamo_orden: ["p_descripcion"],
   responder_reclamo_orden: ["p_respuesta"],
+  // Panel /admin/pagos: la nota del admin explica la decision y puede nombrar a
+  // las partes o citar lo que dijeron. Quedan los ids, la bandera, el resultado
+  // o la accion (listas cerradas) y el monto en centavos (sin nombre al lado).
+  pagos_habilitar_vendedor_piloto: ["p_nota"],
+  pagos_desvincular_cuenta: ["p_nota"],
+  resolver_reclamo_orden: ["p_nota"],
+  pagos_resolver_captura_fallida: ["p_nota"],
+  pagos_atender_alerta: ["p_nota"],
 } as const satisfies ReglasDeRedaccion;
 
 /**

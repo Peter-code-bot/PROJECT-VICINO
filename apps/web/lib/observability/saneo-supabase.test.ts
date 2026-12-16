@@ -177,6 +177,21 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     dejar: { p_orden_id: ID_FILA, p_motivo: "no_recibido", p_evidencia: [`${ID_FILA}/${ID_FILA}/${ID_FILA}.webp`] },
   },
   responder_reclamo_orden: { tachar: { p_respuesta: TEXTO_LIBRE }, dejar: { p_reclamo_id: ID_FILA } },
+  // Panel /admin/pagos: la nota del admin puede nombrar a las partes.
+  pagos_habilitar_vendedor_piloto: {
+    tachar: { p_nota: TEXTO_LIBRE },
+    dejar: { p_actor_id: ID_FILA, p_user_id: ID_FILA, p_habilitar: true },
+  },
+  pagos_desvincular_cuenta: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA, p_user_id: ID_FILA } },
+  resolver_reclamo_orden: {
+    tachar: { p_nota: TEXTO_LIBRE },
+    dejar: { p_actor_id: ID_FILA, p_reclamo_id: ID_FILA, p_resultado: "reembolso_parcial", p_monto_reembolso: 15050 },
+  },
+  pagos_resolver_captura_fallida: {
+    tachar: { p_nota: TEXTO_LIBRE },
+    dejar: { p_actor_id: ID_FILA, p_orden_id: ID_FILA, p_accion: "reintentar" },
+  },
+  pagos_atender_alerta: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA, p_alerta_id: ID_FILA } },
 };
 
 /** Los textos de un valor, a cualquier profundidad: lo que no puede aparecer en lo que se manda. */
