@@ -157,7 +157,7 @@ export default function RootLayout({
           <EspejoDeTokens />
           <OfflineDetector />
           {process.env.VICINO_ADMIN_PRESENCE_ENABLED !== "false" && <PresenciaPanelCapture />}
-          {process.env.NEXT_PUBLIC_VICINO_INTERACCIONES_SESION_ENABLED === "true" && (
+          {process.env.NEXT_PUBLIC_VICINO_INTERACCIONES_SESION_ENABLED !== "false" && (
             <Suspense fallback={null}><InteraccionesSesionCapture /></Suspense>
           )}
           <RegistroServiceWorker />

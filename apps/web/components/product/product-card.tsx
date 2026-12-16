@@ -159,7 +159,8 @@ export function ProductCard({
       href={`/${categories[0]?.slug ?? categoria}/${slug}`}
       id={`product-${slug}`}
       data-interaccion={metricSurface === "inicio" ? "inicio_abrir_ficha" : undefined}
-      data-interaccion-publicacion={metricSurface === "inicio" ? id : undefined}
+      data-interaccion-publicacion={id}
+      data-ambito-interaccion="tarjeta"
       onClick={handleNavigate}
       onNavigate={() => rememberExploreNavigation(id, metricSurface)}
       className={cn(
@@ -241,6 +242,7 @@ export function ProductCard({
         <button
           type="button"
           data-interaccion={metricSurface === "inicio" ? "inicio_guardar" : undefined}
+          data-interaccion-control="guardar"
           data-interaccion-publicacion={metricSurface === "inicio" ? id : undefined}
           disabled={isPending}
           aria-pressed={isFavorite}
