@@ -80,7 +80,7 @@ export function AdminSidebar() {
       </nav>
 
       <nav aria-label="Administración" className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-50 flex justify-center md:hidden">
-        <TabBar items={pestanas} value={activo} link={EnlaceAdmin} role={undefined} className="barra-vidrio pointer-events-auto" />
+        <TabBar items={pestanas} value={activo} link={EnlaceAdmin} role={undefined} className="barra-vidrio barra-vidrio-admin pointer-events-auto" />
       </nav>
     </>
   );

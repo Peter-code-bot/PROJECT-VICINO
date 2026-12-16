@@ -166,6 +166,13 @@ test("statistics navigation and a privacy-safe first cohort", async ({ page }, t
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect((await enlace.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
   if (testInfo.project.name === "mobile") {
+    const anchos = await nav.getByRole("link").evaluateAll(items => items.map(item => item.getBoundingClientRect().width));
+    expect(anchos).toHaveLength(7);
+    expect(Math.min(...anchos)).toBeGreaterThanOrEqual(44);
+    const barraEstrecha = await nav.locator(".barra-vidrio").boundingBox();
+    expect(barraEstrecha).not.toBeNull();
+    expect(barraEstrecha?.x ?? -1).toBeGreaterThanOrEqual(0);
+    expect((barraEstrecha?.x ?? 0) + (barraEstrecha?.width ?? 0)).toBeLessThanOrEqual(320);
     await page.setViewportSize({ width: 390, height: 844 });
     const barra = await nav.locator(".barra-vidrio").boundingBox();
     expect(barra).not.toBeNull();
