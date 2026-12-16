@@ -26,6 +26,7 @@ import { ADMIN_MIGRACION, FUNCIONES_T05, pruebasAdmin } from "./pagos-sql/t05-ad
 import {
   DISPARADORES_T06, SIN_PAGOS_TRAS_REVERSA, VENTA_Y_CHAT_MIGRACION, prepararT06, pruebasVentaYChat,
 } from "./pagos-sql/t06-venta-y-chat";
+import { CRON_MIGRACION, prepararT07, pruebasCron } from "./pagos-sql/t07-cron";
 
 // Migraciones de pagos, en orden. T-02..T-07 agregan la suya al final.
 const MIGRACIONES: readonly string[] = [
@@ -35,6 +36,7 @@ const MIGRACIONES: readonly string[] = [
   SERVICIO_MIGRACION,
   ADMIN_MIGRACION,
   VENTA_Y_CHAT_MIGRACION,
+  CRON_MIGRACION,
 ];
 
 // Reversas en orden de migracion: cada tarea agrega la suya AL FINAL.
@@ -45,6 +47,7 @@ const REVERSAS: readonly string[] = [
   "20261206120300_pagos_rpc_servicio_rollback.sql",
   "20261206120400_pagos_rpc_admin_rollback.sql",
   "20261206120500_pagos_cambios_venta_y_chat_rollback.sql",
+  "20261206120600_pagos_cron_rollback.sql",
 ];
 
 // Lo que las migraciones de pagos crean sin el prefijo pagos_: tras las reversas no queda.
@@ -55,7 +58,7 @@ const DISPARADORES: readonly (readonly [string, string])[] = [
 ];
 
 // Preparacion del fixture que alguna tarea necesita antes de aplicar las migraciones.
-const PREPARAR: readonly (() => Promise<void>)[] = [prepararT06];
+const PREPARAR: readonly (() => Promise<void>)[] = [prepararT06, prepararT07];
 
 async function main(): Promise<void> {
   await montarBase();
@@ -71,6 +74,7 @@ async function main(): Promise<void> {
   await pruebasServicio();
   await pruebasAdmin();
   await pruebasVentaYChat();
+  await pruebasCron();
 
   await test("reversas: dejan la base como antes", async () => {
     const textos = await Promise.all(REVERSAS.map(reversa));
@@ -99,6 +103,7 @@ async function main(): Promise<void> {
       assert.equal(await scalar(`SELECT count(*)::int FROM information_schema.columns
         WHERE table_schema='public' AND table_name='sale_confirmations' AND column_name='modo_cobro'`), 0);
       assert.equal(await scalar("SELECT to_regclass('public.messages_unique_pago_aviso') IS NULL"), true);
+      assert.equal(await scalar("SELECT count(*)::int FROM cron.job WHERE jobname LIKE 'pagos-%'"), 0);
       assert.equal(await scalar("SELECT count(*)::int FROM sale_confirmations"), ventas);
       // La llave se queda a proposito: borrarla invalida los codigos vivos.
       assert.equal(await scalar("SELECT count(*)::int FROM vault.secrets WHERE name='pagos_codigo_llave'"), 1);
