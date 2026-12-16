@@ -22,6 +22,7 @@ import { BASE, pruebasBase } from "./pagos-sql/t01-base";
 import { ESTADOS_MIGRACION, pruebasEstados } from "./pagos-sql/t02-estados";
 import { CLIENTE_MIGRACION, FUNCIONES_T03, pruebasCliente } from "./pagos-sql/t03-cliente";
 import { FUNCIONES_T04, SERVICIO_MIGRACION, pruebasServicio } from "./pagos-sql/t04-servicio";
+import { ADMIN_MIGRACION, FUNCIONES_T05, pruebasAdmin } from "./pagos-sql/t05-admin";
 
 // Migraciones de pagos, en orden. T-02..T-07 agregan la suya al final.
 const MIGRACIONES: readonly string[] = [
@@ -29,6 +30,7 @@ const MIGRACIONES: readonly string[] = [
   ESTADOS_MIGRACION,
   CLIENTE_MIGRACION,
   SERVICIO_MIGRACION,
+  ADMIN_MIGRACION,
 ];
 
 // Reversas en orden de migracion: cada tarea agrega la suya AL FINAL.
@@ -37,10 +39,11 @@ const REVERSAS: readonly string[] = [
   "20261206120100_pagos_estados_rollback.sql",
   "20261206120200_pagos_rpc_cliente_rollback.sql",
   "20261206120300_pagos_rpc_servicio_rollback.sql",
+  "20261206120400_pagos_rpc_admin_rollback.sql",
 ];
 
 // Lo que las migraciones de pagos crean sin el prefijo pagos_: tras las reversas no queda.
-const FUNCIONES_SIN_PREFIJO: readonly string[] = [...FUNCIONES_T03, ...FUNCIONES_T04];
+const FUNCIONES_SIN_PREFIJO: readonly string[] = [...FUNCIONES_T03, ...FUNCIONES_T04, ...FUNCIONES_T05];
 const DISPARADORES: readonly (readonly [string, string])[] = [
   ["sale_confirmations", "pagos_guardia_venta_protegida"],
 ];
@@ -60,6 +63,7 @@ async function main(): Promise<void> {
   await pruebasEstados();
   await pruebasCliente();
   await pruebasServicio();
+  await pruebasAdmin();
 
   await test("reversas: dejan la base como antes", async () => {
     const textos = await Promise.all(REVERSAS.map(reversa));
