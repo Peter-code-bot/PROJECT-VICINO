@@ -1,5 +1,12 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 15-dic-2026 — Presencia en vivo e interacciones por sesión
+
+- Javier confirmó que Activos ahora debe contar personas externas y del equipo, incluso cuando sólo hay una activa. La migración `20261215160000` registra entrada y salida por documento, cuenta una vez cada cuenta y conserva los órdenes de salida para descartar latidos atrasados. Las cuentas de prueba y demostración quedan fuera. La protección de grupos pequeños sigue en el historial y en Estadísticas.
+- El navegador consulta el agregado cada cuatro segundos en primer plano. La app intenta señalar la salida al perder el primer plano. La señal nueva caduca tras 24 segundos sin renovar y el protocolo anterior mantiene su ventana de 60 segundos durante la transición. Verificar en un teléfono instalado la entrada, la renovación, la salida, la desconexión y el uso desde dos dispositivos con la misma cuenta.
+- Datos incorpora Interacciones por sesión para Inicio, Siguiendo y la tienda pública. Distingue personas únicas, sesiones y vistas o pulsaciones por acción. El total de personas que tocaron algún botón se deduplica por pantalla. Una sesión pertenece a la pestaña y vence tras 30 minutos sin actividad medida. La semana civil de Ciudad de México sólo muestra cifras después de comprobar sus siete días. La consulta por `@usuario` exige rol admin, segundo factor y autorización individual vigente. Cada consulta autorizada se audita y los registros privados se purgan a los 21 días.
+- Las dos migraciones y sus reversiones se pueden verificar por separado. Interacciones arranca apagada en base y requiere `NEXT_PUBLIC_VICINO_INTERACCIONES_SESION_ENABLED=true` en el build de prueba para emitir eventos. El primer ensayo debe comprobar vistas, toques y su orden entre las tres pantallas, cuentas internas excluidas, cambios de cuenta, supresión de muestras y revocación de la autorización individual.
+
 ## 15-dic-2026 — Estadísticas del panel y recorrido de compra
 
 - `/admin/estadisticas` reúne Activación a 7 días, el recorrido de «Quiero comprarlo» y el informe de comportamiento cuando el piloto está habilitado. El seguimiento operativo está en [ANALITICA-GROWTH-20261128](https://app.notion.com/p/39998e8a0cfa8158a548cc7a66cbc79c).

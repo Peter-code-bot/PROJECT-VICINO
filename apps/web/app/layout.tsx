@@ -12,6 +12,7 @@ import { OAuthUrlListener } from "@/components/auth/oauth-url-listener";
 import { EspejoDeTokens } from "@/components/cuentas/espejo-de-tokens";
 import { OfflineDetector } from "@/components/offline-detector";
 import { PresenciaPanelCapture } from "@/components/metricas/presencia-panel-capture";
+import { InteraccionesSesionCapture } from "@/components/metricas/interacciones-sesion-capture";
 import { RegistroServiceWorker } from "@/components/registro-service-worker";
 import { Toaster } from "sonner";
 import { origenSupabasePreconnect } from "@/lib/supabase/origen-preconnect";
@@ -156,6 +157,9 @@ export default function RootLayout({
           <EspejoDeTokens />
           <OfflineDetector />
           {process.env.VICINO_ADMIN_PRESENCE_ENABLED !== "false" && <PresenciaPanelCapture />}
+          {process.env.NEXT_PUBLIC_VICINO_INTERACCIONES_SESION_ENABLED === "true" && (
+            <Suspense fallback={null}><InteraccionesSesionCapture /></Suspense>
+          )}
           <RegistroServiceWorker />
           {children}
           <Toaster richColors position="bottom-center" />

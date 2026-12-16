@@ -6,7 +6,8 @@ import { presenciaSchema, type PresenciaPanel as EstadoPresencia } from "@/lib/a
 import { InfoMetrica } from "./info-metrica";
 
 const formato = new Intl.NumberFormat("es-MX");
-const actualizarCadaMs = 25_000;
+const actualizarCadaMs = 4_000;
+const limiteConsultaMs = 8_000;
 
 export function PresenciaPanel({ inicial }: { inicial: EstadoPresencia }) {
   const [dato, setDato] = useState<EstadoPresencia | null>(null);
@@ -25,14 +26,22 @@ export function PresenciaPanel({ inicial }: { inicial: EstadoPresencia }) {
       if (consulta || document.visibilityState !== "visible" || !navigator.onLine) return;
       const actual = new AbortController();
       consulta = actual;
+      let limite: ReturnType<typeof setTimeout> | undefined;
+      const vencimiento = new Promise<null>(resolver => {
+        limite = setTimeout(() => { actual.abort(); resolver(null); }, limiteConsultaMs);
+      });
       try {
-        const { data, error } = await cliente.rpc("obtener_presencia_panel").abortSignal(actual.signal);
-        if (cancelado || actual.signal.aborted) return;
+        const respuesta = await Promise.race([cliente.rpc("obtener_presencia_panel").abortSignal(actual.signal), vencimiento]);
+        if (cancelado) return;
+        if (!respuesta) { setDato({ estado: "error" }); return; }
+        if (actual.signal.aborted) return;
+        const { data, error } = respuesta;
         const resultado = presenciaSchema.safeParse(data);
         setDato(error || !resultado.success ? { estado: "error" } : resultado.data);
       } catch {
         if (!cancelado && !actual.signal.aborted) setDato({ estado: "error" });
       } finally {
+        clearTimeout(limite);
         consulta = undefined;
         if (!cancelado) timer = setTimeout(actualizar, actualizarCadaMs);
       }
@@ -57,7 +66,7 @@ export function PresenciaPanel({ inicial }: { inicial: EstadoPresencia }) {
   }, [activa]);
 
   const contexto = {
-    disponible: "Último minuto",
+    disponible: "En primer plano",
     sin_medicion: "Sin medición",
     muestra_insuficiente: "Muestra insuficiente",
     desactivado: "Sin medición",
@@ -72,7 +81,7 @@ export function PresenciaPanel({ inicial }: { inicial: EstadoPresencia }) {
           Activos ahora
         </h2>
         <InfoMetrica titulo="Activos ahora">
-          Cuentas externas únicas con VICINO en primer plano durante el último minuto. Los grupos pequeños se ocultan para proteger la privacidad.
+          Cuentas externas y del equipo con VICINO en primer plano. Cada cuenta se cuenta una vez. Si se pierde la conexión, la última señal vence automáticamente.
         </InfoMetrica>
       </div>
       <div className="flex min-w-0 items-baseline justify-between gap-2" role="status">

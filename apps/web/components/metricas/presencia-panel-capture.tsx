@@ -4,9 +4,11 @@ import { useEffect } from "react";
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { createClient } from "@/lib/supabase/client";
 
-const INTERVALO_MS = 35_000;
+const INTERVALO_MS = 8_000;
+const INTERVALO_LEGADO_MS = 35_000;
 const PAUSA_MS = 5 * 60_000;
-const LIMITE_RPC_MS = 15_000;
+const LIMITE_RPC_MS = 6_000;
+const VOLVER_A_COMPROBAR_MS = 60_000;
 
 function observarEstadoNativo<Estado>(
   suscribir: (actualizar: (estado: Estado) => void) => Promise<PluginListenerHandle>,
@@ -33,57 +35,104 @@ export function PresenciaPanelCapture() {
     const nativa = Capacitor.isNativePlatform();
     const listenersNativos: PluginListenerHandle[] = [];
     let montado = true;
-    let autenticado = false;
+    let actor: string | null = null;
+    let sesion = crypto.randomUUID();
+    let orden = 0;
+    let protocolo: "actual" | "legado" | undefined;
+    let comprobarProtocoloEn = 0;
     let appActiva = !nativa;
     let redNativaConectada = !nativa;
-    let proximoLatido = 0;
+    let enPrimerPlano = false;
+    let suspendida = false;
+    let intentoEntrada = false;
     let temporizador: ReturnType<typeof setTimeout> | undefined;
     let enVuelo: AbortController | undefined;
 
-    const puedeEnviar = () => montado && autenticado && appActiva && redNativaConectada &&
+    const puedeEnviar = () => montado && !suspendida && Boolean(actor) && appActiva && redNativaConectada &&
       document.visibilityState === "visible" && navigator.onLine;
 
-    function programar() {
+    function actualizarEstado() {
+      const siguiente = puedeEnviar();
+      if (siguiente === enPrimerPlano) return;
+      enPrimerPlano = siguiente;
       clearTimeout(temporizador);
-      if (!puedeEnviar()) {
-        enVuelo?.abort();
-        return;
+      enVuelo?.abort();
+      enVuelo = undefined;
+      if (enPrimerPlano) {
+        comprobarProtocoloEn = 0;
+        temporizador = setTimeout(() => void enviar(), 0);
+      } else if (intentoEntrada && protocolo !== "legado" && actor && navigator.onLine) {
+        intentoEntrada = false;
+        void supabase.rpc("actualizar_presencia_panel", {
+          p_sesion_id: sesion,
+          p_orden: ++orden,
+          p_en_primer_plano: false,
+        }).then(undefined, () => {});
       }
-      if (!enVuelo) temporizador = setTimeout(() => void enviar(), Math.max(0, proximoLatido - Date.now()));
     }
 
     async function enviar() {
       if (!puedeEnviar() || enVuelo) return;
       const solicitud = new AbortController();
       enVuelo = solicitud;
-      proximoLatido = Date.now() + INTERVALO_MS;
-      let respondio = false;
-      let vencio = false;
-      const limite = setTimeout(() => {
-        vencio = true;
-        solicitud.abort();
-      }, LIMITE_RPC_MS);
+      let espera = INTERVALO_MS;
+      const limite = setTimeout(() => solicitud.abort(), LIMITE_RPC_MS);
       try {
+        if (protocolo !== "legado" || Date.now() >= comprobarProtocoloEn) {
+          intentoEntrada = true;
+          const { data, error } = await supabase.rpc("actualizar_presencia_panel", {
+            p_sesion_id: sesion,
+            p_orden: ++orden,
+            p_en_primer_plano: true,
+          }).abortSignal(solicitud.signal);
+          if (solicitud.signal.aborted || enVuelo !== solicitud) return;
+          if (error?.code === "PGRST202") {
+            protocolo = "legado";
+            comprobarProtocoloEn = Date.now() + VOLVER_A_COMPROBAR_MS;
+            intentoEntrada = false;
+          } else {
+            if (!error) {
+              protocolo = "actual";
+              if (data === false) {
+                intentoEntrada = false;
+                espera = PAUSA_MS;
+              }
+            }
+            return;
+          }
+        }
         const { data, error } = await supabase.rpc("registrar_presencia_panel").abortSignal(solicitud.signal);
-        respondio = data === true && !error;
+        espera = data === true && !error ? INTERVALO_LEGADO_MS : PAUSA_MS;
       } catch {
-        // Una red caída o un despliegue sin el RPC enfrían la próxima petición.
+        // El latido se reintenta mientras la pantalla siga activa.
       } finally {
         clearTimeout(limite);
-        if (!respondio && (!solicitud.signal.aborted || vencio)) proximoLatido = Date.now() + PAUSA_MS;
-        enVuelo = undefined;
-        programar();
+        if (enVuelo === solicitud) {
+          enVuelo = undefined;
+          if (enPrimerPlano) temporizador = setTimeout(() => void enviar(), espera);
+        }
       }
     }
 
     // El callback corre bajo el cerrojo de Auth. El temporizador hace la RPC después.
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_, session) => {
-      autenticado = Boolean(session?.user && !session.user.is_anonymous);
-      programar();
+      const siguiente = session?.user && !session.user.is_anonymous ? session.user.id : null;
+      if (siguiente === actor) return;
+      actor = null;
+      actualizarEstado();
+      actor = siguiente;
+      sesion = crypto.randomUUID();
+      orden = 0;
+      intentoEntrada = false;
+      actualizarEstado();
     });
-    document.addEventListener("visibilitychange", programar);
-    window.addEventListener("online", programar);
-    window.addEventListener("offline", programar);
+    const suspender = () => { suspendida = true; actualizarEstado(); };
+    const reanudar = () => { suspendida = false; actualizarEstado(); };
+    document.addEventListener("visibilitychange", actualizarEstado);
+    window.addEventListener("online", actualizarEstado);
+    window.addEventListener("offline", actualizarEstado);
+    window.addEventListener("pagehide", suspender);
+    window.addEventListener("pageshow", reanudar);
 
     function registrar(handle: PluginListenerHandle) {
       if (!montado) {
@@ -100,24 +149,26 @@ export function PresenciaPanelCapture() {
       void import("@capacitor/app").then(({ App }) => observarEstadoNativo(
         actualizar => App.addListener("appStateChange", actualizar),
         () => App.getState(),
-        ({ isActive }) => { appActiva = isActive; programar(); },
+        ({ isActive }) => { appActiva = isActive; actualizarEstado(); },
         registrar,
       )).catch(() => {});
       void import("@capacitor/network").then(({ Network }) => observarEstadoNativo(
         actualizar => Network.addListener("networkStatusChange", actualizar),
         () => Network.getStatus(),
-        ({ connected }) => { redNativaConectada = connected; programar(); },
+        ({ connected }) => { redNativaConectada = connected; actualizarEstado(); },
         registrar,
       )).catch(() => {});
     }
 
     return () => {
       montado = false;
-      programar();
+      actualizarEstado();
       subscription.unsubscribe();
-      document.removeEventListener("visibilitychange", programar);
-      window.removeEventListener("online", programar);
-      window.removeEventListener("offline", programar);
+      document.removeEventListener("visibilitychange", actualizarEstado);
+      window.removeEventListener("online", actualizarEstado);
+      window.removeEventListener("offline", actualizarEstado);
+      window.removeEventListener("pagehide", suspender);
+      window.removeEventListener("pageshow", reanudar);
       for (const listener of listenersNativos) void listener.remove().catch(() => {});
     };
   }, []);

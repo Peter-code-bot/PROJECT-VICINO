@@ -133,6 +133,9 @@ export const COLUMNAS_REDACTADAS = {
   // Estos argumentos vinculan la misma interacción de compra con una ficha o chat.
   registrar_toque_compra_panel: ["p_clave", "p_producto_id"],
   registrar_chat_compra_panel: ["p_clave", "p_chat_id"],
+  actualizar_presencia_panel: ["p_sesion_id"],
+  registrar_interaccion_panel: ["p_sesion_id", "p_evento_id", "p_publicacion_id"],
+  obtener_sesiones_cuenta_panel: ["p_usuario"],
   set_username: ["p_username"],
   // Las sugerencias salen del correo y del nombre de la persona.
   consultar_usuarios_onboarding: ["p_username", "p_sugerencias"],

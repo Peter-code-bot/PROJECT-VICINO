@@ -3437,6 +3437,10 @@ export type Database = {
         Returns: Json
       }
       obtener_actividad_panel: { Args: { p_fin: string; p_inicio: string }; Returns: Json }
+      actualizar_presencia_panel: {
+        Args: { p_en_primer_plano: boolean; p_orden: number; p_sesion_id: string }
+        Returns: boolean
+      }
       obtener_presencia_panel: { Args: never; Returns: Json }
       registrar_presencia_panel: { Args: never; Returns: boolean }
       _postgis_deprecate: {
@@ -4740,7 +4744,9 @@ export type Database = {
         Returns: undefined
       }
       obtener_activacion_panel: { Args: never; Returns: Json }
+      obtener_interacciones_panel: { Args: never; Returns: Json }
       obtener_recorrido_compra_panel: { Args: never; Returns: Json }
+      obtener_sesiones_cuenta_panel: { Args: { p_usuario: string }; Returns: Json }
       onboarding_canonical_snapshot: {
         Args: { p_profile: Database["public"]["Tables"]["profiles"]["Row"] }
         Returns: Json
@@ -4840,6 +4846,10 @@ export type Database = {
       registrar_consentimiento_biometrico: {
         Args: { p_aviso_version: string; p_ip?: string; p_user_agent?: string }
         Returns: string
+      }
+      registrar_interaccion_panel: {
+        Args: { p_evento: string; p_evento_id: string; p_publicacion_id?: string | null; p_sesion_id: string }
+        Returns: boolean
       }
       registrar_toque_compra_panel: {
         Args: { p_clave: string; p_producto_id: string }

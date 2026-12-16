@@ -70,6 +70,22 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     tachar: { p_clave: "6cd578d2-ce3a-45e7-87a1-be0d552b1a48", p_chat_id: "86ea5761-f7a0-4cb6-af27-e3469c425c83" },
     dejar: {},
   },
+  actualizar_presencia_panel: {
+    tachar: { p_sesion_id: "cc50b2b2-33af-4486-8e89-960d05582053" },
+    dejar: { p_orden: 2, p_en_primer_plano: false },
+  },
+  registrar_interaccion_panel: {
+    tachar: {
+      p_sesion_id: "dbc6c62e-eae1-4c9c-9f71-f3326335ad42",
+      p_evento_id: "cda73c21-491c-4fda-964c-b78196e9bb6e",
+      p_publicacion_id: "4cbe8c37-2afc-47eb-9992-505419ef3043",
+    },
+    dejar: { p_evento: "inicio_abrir_ficha" },
+  },
+  obtener_sesiones_cuenta_panel: {
+    tachar: { p_usuario: "cuenta_sintetica_del_historial" },
+    dejar: {},
+  },
   set_username: { tachar: { p_username: USUARIO }, dejar: {} },
   // Las sugerencias salen del correo y del nombre de la persona.
   consultar_usuarios_onboarding: {

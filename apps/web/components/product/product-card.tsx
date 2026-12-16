@@ -158,6 +158,8 @@ export function ProductCard({
       // esta vacio (caller no migrado o edge sin pivote). Cuando 1C dropee
       href={`/${categories[0]?.slug ?? categoria}/${slug}`}
       id={`product-${slug}`}
+      data-interaccion={metricSurface === "inicio" ? "inicio_abrir_ficha" : undefined}
+      data-interaccion-publicacion={metricSurface === "inicio" ? id : undefined}
       onClick={handleNavigate}
       onNavigate={() => rememberExploreNavigation(id, metricSurface)}
       className={cn(
@@ -238,6 +240,8 @@ export function ProductCard({
             foto blanca (components/vidrio/vidrio.test.tsx). */}
         <button
           type="button"
+          data-interaccion={metricSurface === "inicio" ? "inicio_guardar" : undefined}
+          data-interaccion-publicacion={metricSurface === "inicio" ? id : undefined}
           disabled={isPending}
           aria-pressed={isFavorite}
           aria-busy={isPending}
