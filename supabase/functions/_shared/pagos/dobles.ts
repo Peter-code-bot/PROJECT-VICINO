@@ -1,0 +1,89 @@
+// Dobles para las pruebas de los manejadores (handler.test.ts), que corren con
+// tsx y con `deno test`. Modulo puro: nada de aqui se usa al servir.
+import { crearProveedorFalso, type ProveedorFalso } from "./proveedor-falso.ts";
+import { crearRpcFalso, type RespuestaRpcFalsa } from "./rpc.ts";
+import type { ConfigPagos, DepsBase } from "./tipos.ts";
+
+export const UUID_COMPRADOR = "00000000-0000-4000-8000-00000000000a";
+export const UUID_VENDEDOR = "00000000-0000-4000-8000-00000000000b";
+export const UUID_TERCERO = "00000000-0000-4000-8000-00000000000c";
+export const UUID_ORDEN = "40000000-0000-4000-8000-000000000001";
+export const UUID_VENTA = "60000000-0000-4000-8000-000000000001";
+export const UUID_OPERACION = "30000000-0000-4000-8000-000000000001";
+export const UUID_CUENTA_FILA = "70000000-0000-4000-8000-000000000001";
+
+export function configDePrueba(c: Partial<ConfigPagos> = {}): ConfigPagos {
+  return {
+    habilitado: true,
+    proveedor: "falso",
+    modo: "prueba",
+    sitioUrl: "https://vicino.test",
+    stripeSecreta: null,
+    stripeWebhook: null,
+    stripePublicable: "pk_test_FALSO",
+    trabajadorSecreto: null,
+    sentryDsn: null,
+    ...c,
+  };
+}
+
+export type RpcFalso = ReturnType<typeof crearRpcFalso>;
+
+export interface DepsDePrueba extends DepsBase {
+  servicio: RpcFalso;
+  proveedor: ProveedorFalso;
+  /** RPC con el JWT de cada usuario, por id. */
+  rpcDeUsuario: Map<string, RpcFalso>;
+  avisos: Array<[string, Record<string, string>]>;
+  alFondo: Promise<unknown>[];
+}
+
+/**
+ * Deps con proveedor falso y RPC falsos. La sesion sale de la cabecera
+ * `Authorization: Bearer <id de usuario>` (en Deno la valida Supabase).
+ */
+export function depsDePrueba(o: {
+  config?: Partial<ConfigPagos>;
+  servicio?: Record<string, RespuestaRpcFalsa>;
+  usuarios?: Record<string, Record<string, RespuestaRpcFalsa>>;
+  proveedor?: ProveedorFalso;
+} = {}): DepsDePrueba {
+  const rpcDeUsuario = new Map<string, RpcFalso>();
+  for (const [id, respuestas] of Object.entries(o.usuarios ?? {})) rpcDeUsuario.set(id, crearRpcFalso(respuestas));
+  const avisos: Array<[string, Record<string, string>]> = [];
+  const alFondo: Promise<unknown>[] = [];
+  return {
+    config: configDePrueba(o.config),
+    servicio: crearRpcFalso(o.servicio ?? {}),
+    proveedor: o.proveedor ?? crearProveedorFalso(),
+    rpcDeUsuario,
+    avisos,
+    alFondo,
+    usuario: async (req) => {
+      const m = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "");
+      const id = m?.[1];
+      const rpc = id ? rpcDeUsuario.get(id) : undefined;
+      return id && rpc ? { id, rpc } : null;
+    },
+    avisar: (alerta, ids) => {
+      avisos.push([alerta, ids]);
+    },
+    esperarAlFondo: (p) => {
+      alFondo.push(p);
+    },
+  };
+}
+
+export function peticion(cuerpo: unknown, o: { usuario?: string; cabeceras?: Record<string, string>; crudo?: string } = {}): Request {
+  const cabeceras: Record<string, string> = { "content-type": "application/json", ...(o.cabeceras ?? {}) };
+  if (o.usuario) cabeceras.authorization = `Bearer ${o.usuario}`;
+  return new Request("https://funciones.test/v1/pagos", {
+    method: "POST",
+    headers: cabeceras,
+    body: o.crudo ?? JSON.stringify(cuerpo),
+  });
+}
+
+export async function leer(r: Response): Promise<{ status: number; cuerpo: { ok: boolean; error?: string; datos?: any } }> {
+  return { status: r.status, cuerpo: await r.json() };
+}

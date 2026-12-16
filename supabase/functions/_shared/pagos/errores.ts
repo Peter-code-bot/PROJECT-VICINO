@@ -1,7 +1,7 @@
 // Traduccion de errores a hints del contrato. Modulo puro. Nunca pasa a la
 // respuesta el texto de Postgres ni el del proveedor: solo el hint.
 import { esHint, HINTS_INTERNOS, HTTP_DE_HINT, HTTP_DE_SQLSTATE } from "./contrato.ts";
-import { responder } from "./http.ts";
+import { responder, respuestaOpciones } from "./http.ts";
 import { ErrorPagos } from "./tipos.ts";
 
 export { ErrorPagos };
@@ -35,4 +35,20 @@ export function respuestaDeError(e: unknown): Response {
     return responder(HTTP_DE_HINT[e.codigo] as number, cuerpo);
   }
   return responder(500, { ok: false, error: "error_interno" });
+}
+
+/**
+ * Envoltura comun de los manejadores: CORS previo, solo POST y todo error
+ * convertido a su hint (nunca un texto interno).
+ */
+export function manejador(fn: (req: Request) => Promise<Response>): (req: Request) => Promise<Response> {
+  return async (req) => {
+    if (req.method === "OPTIONS") return respuestaOpciones();
+    if (req.method !== "POST") return respuestaDeError(new ErrorPagos("solicitud_invalida", 400));
+    try {
+      return await fn(req);
+    } catch (e) {
+      return respuestaDeError(e);
+    }
+  };
 }
