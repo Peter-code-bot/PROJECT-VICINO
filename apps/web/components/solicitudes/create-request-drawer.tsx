@@ -522,6 +522,7 @@ export function CreateRequestDrawer({
           <button
             type="button"
             onClick={handleSubmit}
+            data-interaccion-control="publicar_solicitud"
             disabled={submitting || restoring}
             className="w-full rounded-xl bg-primary py-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 flex items-center justify-center gap-2"
           >

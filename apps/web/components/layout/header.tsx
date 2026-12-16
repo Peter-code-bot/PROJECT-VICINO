@@ -170,6 +170,7 @@ function AccionCabecera({
       <button
         type="button"
         aria-label={accion.etiqueta}
+        data-interaccion-control="menu"
         aria-haspopup="dialog"
         className={className}
         draggable={draggable}

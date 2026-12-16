@@ -123,12 +123,16 @@ export function StickyCta({
         // precarga jamas debe ejecutarla.
         prefetch={false}
         aria-label="Contactar al vendedor"
+        data-interaccion-control="mensaje"
+        data-interaccion-publicacion={productId}
         className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-card-2 text-fg-muted transition-colors hover:bg-card"
       >
         <MessageCircle className="h-5 w-5" />
       </Link>
       <Link
         href={`/chat?seller=${sellerId}&product=${productId}&intent=buy&k=${purchaseIntentKey}`}
+        data-interaccion-control="comprar"
+        data-interaccion-publicacion={productId}
         onClick={() => { if (!isOwner) void registrarToqueCompra(productId, purchaseIntentKey); }}
         onAuxClick={(event) => {
           if (event.button === 1 && !isOwner && event.currentTarget.pathname === "/chat") {

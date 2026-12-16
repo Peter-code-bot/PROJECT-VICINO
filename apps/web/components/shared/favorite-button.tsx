@@ -57,6 +57,8 @@ export function FavoriteButton({
       onClick={handleClick}
       disabled={isPending}
       aria-label={isFavorite ? "Quitar de favoritos" : "Agregar a favoritos"}
+      data-interaccion-control="guardar"
+      data-interaccion-publicacion={productId}
       className={cn(
         "rounded-full flex items-center justify-center transition-all duration-200 active:scale-95 disabled:opacity-50",
         !esVidrio && "hover:scale-110",

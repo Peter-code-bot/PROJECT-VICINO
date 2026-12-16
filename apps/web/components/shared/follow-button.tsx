@@ -47,6 +47,7 @@ export function FollowButton({
     return (
       <button
         data-interaccion="tienda_seguir"
+        data-interaccion-control="seguir"
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
