@@ -19,25 +19,39 @@ import {
   TABLAS_PAGOS, cuentaPiloto, cuentaPruebas, db, migration, montarBase, reversa, scalar, sinRastro, test,
 } from "./pagos-sql/base";
 import { BASE, pruebasBase } from "./pagos-sql/t01-base";
+import { ESTADOS_MIGRACION, pruebasEstados } from "./pagos-sql/t02-estados";
 
 // Migraciones de pagos, en orden. T-02..T-07 agregan la suya al final.
 const MIGRACIONES: readonly string[] = [
   BASE,
+  ESTADOS_MIGRACION,
 ];
 
 // Reversas en orden de migracion: cada tarea agrega la suya AL FINAL.
 const REVERSAS: readonly string[] = [
   "20261206120000_pagos_base_rollback.sql",
+  "20261206120100_pagos_estados_rollback.sql",
 ];
+
+// Lo que las migraciones de pagos crean sin el prefijo pagos_: tras las reversas no queda.
+const FUNCIONES_SIN_PREFIJO: readonly string[] = [];
+const DISPARADORES: readonly (readonly [string, string])[] = [
+  ["sale_confirmations", "pagos_guardia_venta_protegida"],
+];
+
+// Preparacion del fixture que alguna tarea necesita antes de aplicar las migraciones.
+const PREPARAR: readonly (() => Promise<void>)[] = [];
 
 async function main(): Promise<void> {
   await montarBase();
+  for (const preparar of PREPARAR) await preparar();
   for (const nombre of MIGRACIONES) await db.exec(await migration(nombre));
 
   await cuentaPiloto();
 
   // Pruebas de cada tarea, en orden. T-02..T-07 registran su modulo aqui, antes de "reversas".
   await pruebasBase();
+  await pruebasEstados();
 
   await test("reversas: dejan la base como antes", async () => {
     const textos = await Promise.all(REVERSAS.map(reversa));
@@ -51,6 +65,12 @@ async function main(): Promise<void> {
         assert.equal(await scalar("SELECT to_regclass($1) IS NULL", [`public.${tabla}`]), true, `${tabla} sigue`);
       assert.equal(await scalar(`SELECT count(*)::int FROM pg_proc
         WHERE pronamespace='public'::regnamespace AND proname LIKE 'pagos\\_%'`), 0);
+      for (const f of FUNCIONES_SIN_PREFIJO)
+        assert.equal(await scalar(`SELECT count(*)::int FROM pg_proc
+          WHERE pronamespace='public'::regnamespace AND proname=$1`, [f]), 0, `${f} sigue`);
+      for (const [tabla, disparador] of DISPARADORES)
+        assert.equal(await scalar(`SELECT count(*)::int FROM pg_trigger
+          WHERE tgrelid=$1::regclass AND tgname=$2`, [`public.${tabla}`, disparador]), 0, `${disparador} sigue`);
       assert.equal(await scalar(`SELECT count(*)::int FROM information_schema.columns
         WHERE table_schema='public' AND table_name='sale_confirmations' AND column_name='modo_cobro'`), 0);
       assert.equal(await scalar("SELECT to_regclass('public.messages_unique_pago_aviso') IS NULL"), true);

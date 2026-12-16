@@ -1,0 +1,234 @@
+/** T-02 (maquina de estados, avisos y guardia de la venta protegida): las pruebas "estados: ...".
+ * Las internas se llaman como dueno, dentro de sinRastro; la guardia, como cliente. */
+import assert from "node:assert/strict";
+import {
+  A, B, C, E, asActor, asAnon, asService, chat, db, fallaConHint, nuevaVenta, ordenDentro, ordenFijada, pf, rejects,
+  rejectsHint, retirar, scalar, sinRastro, test,
+} from "./base";
+
+/** La migracion de T-02. */
+export const ESTADOS_MIGRACION = "20261206120100_pagos_estados.sql";
+
+const ESTADOS = ["pendiente_pago","autorizada","captura_pendiente","captura_fallida","cobrada",
+  "en_disputa","cancelada","expirada","reembolsada"];
+const VALIDAS = new Set(["pendiente_pago>autorizada","pendiente_pago>expirada","pendiente_pago>cancelada",
+  "autorizada>captura_pendiente","autorizada>cancelada","autorizada>en_disputa","captura_pendiente>cobrada",
+  "captura_pendiente>captura_fallida","captura_fallida>captura_pendiente","captura_fallida>cancelada",
+  "captura_fallida>en_disputa","cobrada>en_disputa","cobrada>reembolsada","en_disputa>cobrada",
+  "en_disputa>captura_pendiente","en_disputa>cancelada","en_disputa>reembolsada"]);
+
+/** Las internas de T-02: nadie del cliente ni el canal de servicio las ejecuta. */
+export const INTERNAS_T02 = [
+  "pagos_transicion_valida(text,text)",
+  "pagos_cambiar_estado(uuid,text,text,text,uuid,jsonb)",
+  "pagos_hmac_codigo(uuid,text,text)",
+  "pagos_alertar(text,uuid,uuid,jsonb)",
+  "pagos_aviso_chat(uuid,text)",
+  "pagos_venta_con_orden_viva(uuid)",
+  "pagos_guardia_venta_protegida()",
+];
+
+const cambiar = "SELECT (pagos_cambiar_estado($1,$2,$3,$4,$5)).estado";
+const puntos = "SELECT trust_points FROM profiles WHERE id=$1";
+
+export async function pruebasEstados(): Promise<void> {
+  await test("estados: 17 transiciones validas de 81", async () => {
+    let validas = 0;
+    for (const de of ESTADOS) for (const a of ESTADOS) {
+      const r = await scalar("SELECT pagos_transicion_valida($1,$2)", [de, a]);
+      assert.equal(r, VALIDAS.has(`${de}>${a}`), `${de} -> ${a}`);
+      if (r) validas++;
+    }
+    assert.equal(validas, 17);
+    assert.equal(await scalar("SELECT pagos_transicion_valida('autorizada', NULL)"), false);
+    assert.equal(await scalar("SELECT pagos_transicion_valida('pagada', 'cobrada')"), false);
+    // Internas: ni el cliente ni el canal de servicio las llaman.
+    for (const f of INTERNAS_T02) for (const rol of ["anon", "authenticated", "service_role"])
+      assert.equal(await scalar("SELECT has_function_privilege($1, $2, 'EXECUTE')", [rol, `public.${f}`]), false,
+        `${rol} ejecuta ${f}`);
+    // HMAC: la llave de Vault por defecto, distinto por orden y por codigo.
+    const [o1, o2] = ["00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2"];
+    const h = await scalar("SELECT pagos_hmac_codigo($1,'482913')", [o1]);
+    assert.match(h, /^[0-9a-f]{64}$/);
+    assert.equal(await scalar(`SELECT pagos_hmac_codigo($1,'482913',
+      (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name='pagos_codigo_llave'))`, [o1]), h);
+    assert.equal(await scalar(`SELECT encode(extensions.hmac($1::text || ':482913',
+      (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name='pagos_codigo_llave'), 'sha256'), 'hex')`, [o1]), h);
+    assert.notEqual(await scalar("SELECT pagos_hmac_codigo($1,'482913')", [o2]), h);
+    assert.notEqual(await scalar("SELECT pagos_hmac_codigo($1,'482914')", [o1]), h);
+    await rejects(() => asActor(A, "SELECT pagos_transicion_valida('autorizada','cancelada')"), "42501");
+    await rejects(() => asService("SELECT pagos_alertar('inconsistencia')"), "42501");
+    await rejects(() => asAnon("SELECT pagos_venta_con_orden_viva(gen_random_uuid())"), "42501");
+  });
+
+  await test("estados: cambiar exige el estado esperado y anota", async () => {
+    await sinRastro(async () => {
+      const o = await ordenDentro(await nuevaVenta(), "pendiente_pago");
+      await fallaConHint(cambiar, [o, "autorizada", "captura_pendiente", "x", null], "PT409", "estado_no_permite");
+      await fallaConHint(cambiar, [o, "pendiente_pago", "cobrada", "x", null], "PT409", "estado_no_permite");
+      await fallaConHint(cambiar, [o, "pendiente_pago", "pendiente_pago", "x", null], "PT409", "estado_no_permite");
+      await fallaConHint(cambiar, ["00000000-0000-4000-8000-0000000000ff", "pendiente_pago", "autorizada", "x", null],
+        "PT404", "orden_no_disponible");
+      assert.equal(await scalar(cambiar, [o, "pendiente_pago", "autorizada", "reserva.autorizada", null]), "autorizada");
+      const h = (await db.query("SELECT de, a, evento, actor_id, datos FROM ordenes_historial WHERE orden_id=$1", [o])).rows;
+      assert.deepEqual(h, [{ de: "pendiente_pago", a: "autorizada", evento: "reserva.autorizada", actor_id: null, datos: {} }]);
+      assert.equal(await scalar("SELECT estado FROM ordenes_pago WHERE id=$1", [o]), "autorizada");
+      // Con actor y datos, y la orden se devuelve entera.
+      assert.equal(await scalar(`SELECT (pagos_cambiar_estado($1,'autorizada','en_disputa','reclamo.abierto',$2,
+        '{"reclamo":"r1"}')).cerrada_at IS NULL`, [o, A]), true);
+      assert.deepEqual((await db.query(`SELECT actor_id, datos FROM ordenes_historial WHERE orden_id=$1 ORDER BY id DESC
+        LIMIT 1`, [o])).rows[0], { actor_id: A, datos: { reclamo: "r1" } });
+      // en_disputa -> cobrada solo con algo capturado.
+      await fallaConHint(cambiar, [o, "en_disputa", "cobrada", "x", null], "PT409", "estado_no_permite");
+      // Fuera de la funcion, la bandera de la venta queda apagada.
+      assert.notEqual(await scalar("SELECT current_setting('vicino.pagos_sistema', true)"), "on");
+    });
+  });
+
+  await test("estados: cobrada completa la venta con el disparador de siempre", async () => {
+    await sinRastro(async () => {
+      const v = await nuevaVenta();
+      const o = await ordenDentro(v, "captura_pendiente", { monto_capturado: 15000 });
+      const okAntes = await scalar("SELECT ventas_protegidas_ok FROM pagos_cuentas_vendedor WHERE user_id=$1", [B]);
+      const [pa, pb] = [await scalar(puntos, [A]), await scalar(puntos, [B])];
+      assert.equal(await scalar(cambiar, [o, "captura_pendiente", "cobrada", "operacion.capturar", null]), "cobrada");
+      const venta = (await db.query("SELECT status::text, buyer_confirmed, buyer_confirmed_at IS NOT NULL AS fecha FROM sale_confirmations WHERE id=$1", [v])).rows[0];
+      assert.deepEqual(venta, { status: "completed", buyer_confirmed: true, fecha: true });
+      assert.equal(await scalar(`SELECT reclamo_hasta = cobrada_at + interval '24 hours' AND cerrada_at IS NOT NULL
+        FROM ordenes_pago WHERE id=$1`, [o]), true);
+      assert.equal(await scalar("SELECT ventas_protegidas_ok FROM pagos_cuentas_vendedor WHERE user_id=$1", [B]), okAntes + 1);
+      assert.equal(await scalar(puntos, [A]), pa + 3);
+      assert.equal(await scalar(puntos, [B]), pb + 10);
+      // Volver a cobrada despues de una disputa no repite fechas, contador ni puntos.
+      // now() no avanza dentro de la transaccion: se mueven las fechas al pasado para ver que no cambian.
+      await db.query(`UPDATE ordenes_pago SET cobrada_at = now() - interval '3 hours',
+        reclamo_hasta = now() + interval '21 hours' WHERE id=$1`, [o]);
+      assert.equal(await scalar(cambiar, [o, "cobrada", "en_disputa", "reclamo.abierto", A]), "en_disputa");
+      assert.equal(await scalar("SELECT cerrada_at FROM ordenes_pago WHERE id=$1", [o]), null);
+      assert.equal(await scalar(cambiar, [o, "en_disputa", "cobrada", "reclamo.resuelto", null]), "cobrada");
+      assert.equal(await scalar(`SELECT cobrada_at = now() - interval '3 hours'
+        AND reclamo_hasta = now() + interval '21 hours' FROM ordenes_pago WHERE id=$1`, [o]), true);
+      assert.equal(await scalar("SELECT cerrada_at IS NOT NULL FROM ordenes_pago WHERE id=$1", [o]), true);
+      assert.equal(await scalar("SELECT ventas_protegidas_ok FROM pagos_cuentas_vendedor WHERE user_id=$1", [B]), okAntes + 1);
+      assert.equal(await scalar(puntos, [B]), pb + 10);
+      // Comida: 2 h de reclamo.
+      const f = await ordenDentro(await nuevaVenta({ producto: pf }), "captura_pendiente");
+      await db.query(cambiar, [f, "captura_pendiente", "cobrada", "operacion.capturar", null]);
+      assert.equal(await scalar("SELECT reclamo_hasta = cobrada_at + interval '2 hours' FROM ordenes_pago WHERE id=$1", [f]), true);
+    });
+  });
+
+  await test("estados: cancelada y expirada cierran la venta sin restar puntos", async () => {
+    await sinRastro(async () => {
+      const [pa, pb] = [await scalar(puntos, [A]), await scalar(puntos, [B])];
+      const v1 = await nuevaVenta();
+      const o1 = await ordenDentro(v1, "autorizada");
+      await db.query(cambiar, [o1, "autorizada", "cancelada", "orden.vencida", null]);
+      assert.deepEqual((await db.query(`SELECT status::text, cancelled_by, cancel_reason, cancelled_at IS NOT NULL AS fecha
+        FROM sale_confirmations WHERE id=$1`, [v1])).rows[0],
+        { status: "cancelled", cancelled_by: null, cancel_reason: "pago_al_recibir", fecha: true });
+      assert.equal(await scalar(puntos, [A]), pa);
+      assert.equal(await scalar(puntos, [B]), pb);
+      assert.equal(await scalar("SELECT cerrada_at IS NOT NULL FROM ordenes_pago WHERE id=$1", [o1]), true);
+      const v2 = await nuevaVenta();
+      const o2 = await ordenDentro(v2, "pendiente_pago");
+      await db.query(cambiar, [o2, "pendiente_pago", "expirada", "orden.expirada", null]);
+      assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [v2]), "expired");
+      // Quien cancela, si es parte, queda como cancelled_by; un tercero no.
+      const v3 = await nuevaVenta();
+      const o3 = await ordenDentro(v3, "pendiente_pago");
+      await db.query(cambiar, [o3, "pendiente_pago", "cancelada", "orden.cancelada", A]);
+      assert.equal(await scalar("SELECT cancelled_by FROM sale_confirmations WHERE id=$1", [v3]), A);
+      const v4 = await nuevaVenta();
+      const o4 = await ordenDentro(v4, "pendiente_pago");
+      await db.query(cambiar, [o4, "pendiente_pago", "cancelada", "orden.cancelada", C]);
+      assert.equal(await scalar("SELECT cancelled_by FROM sale_confirmations WHERE id=$1", [v4]), null);
+      // Una venta que ya no esta pendiente no cambia.
+      const v5 = await nuevaVenta();
+      const o5 = await ordenDentro(v5, "pendiente_pago");
+      await db.query("SELECT set_config('vicino.pagos_sistema','on',true)");
+      await db.query("UPDATE sale_confirmations SET status='expired' WHERE id=$1", [v5]);
+      await db.query("SELECT set_config('vicino.pagos_sistema','off',true)");
+      await db.query(cambiar, [o5, "pendiente_pago", "cancelada", "orden.cancelada", A]);
+      assert.deepEqual((await db.query("SELECT status::text, cancelled_by FROM sale_confirmations WHERE id=$1", [v5])).rows[0],
+        { status: "expired", cancelled_by: null });
+    });
+  });
+
+  await test("estados: reembolso tras cobrar no toca la venta", async () => {
+    await sinRastro(async () => {
+      const v = await nuevaVenta();
+      const o = await ordenDentro(v, "captura_pendiente", { monto_capturado: 15000 });
+      await db.query(cambiar, [o, "captura_pendiente", "cobrada", "operacion.capturar", null]);
+      const [pa, pb] = [await scalar(puntos, [A]), await scalar(puntos, [B])];
+      await db.query(cambiar, [o, "cobrada", "en_disputa", "contracargo.abierto", null]);
+      await db.query("UPDATE ordenes_pago SET monto_reembolsado = 15000 WHERE id=$1", [o]);
+      await db.query(cambiar, [o, "en_disputa", "reembolsada", "operacion.reembolsar", null]);
+      assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [v]), "completed");
+      assert.equal(await scalar(puntos, [A]), pa);
+      assert.equal(await scalar(puntos, [B]), pb);
+      assert.equal(await scalar("SELECT estado || ':' || (cerrada_at IS NOT NULL) FROM ordenes_pago WHERE id=$1", [o]),
+        "reembolsada:true");
+      await fallaConHint(cambiar, [o, "reembolsada", "cobrada", "x", null], "PT409", "estado_no_permite");
+    });
+  });
+
+  await test("estados: avisos uno por venta y tipo", async () => {
+    await sinRastro(async () => {
+      const avisos = `SELECT message_type, autor_id, texto FROM messages
+        WHERE sale_confirmation_id=$1 AND message_type IN ('pago_apartado','pago_cobrado') ORDER BY created_at, message_type`;
+      const v = await nuevaVenta({ chat });
+      const o = await ordenDentro(v, "pendiente_pago");
+      await db.query(cambiar, [o, "pendiente_pago", "autorizada", "reserva.autorizada", null]);
+      let filas = (await db.query(avisos, [v])).rows as any[];
+      assert.equal(filas.length, 1);
+      assert.equal(filas[0].message_type, "pago_apartado");
+      assert.equal(filas[0].autor_id, A);
+      assert.equal(filas[0].texto, "Pago al recibir: el banco apartó el monto. Se cobra cuando el comprador da su código.");
+      await db.query("SELECT pagos_aviso_chat($1,'pago_apartado')", [o]);
+      assert.equal((await db.query(avisos, [v])).rows.length, 1);
+      await db.query(cambiar, [o, "autorizada", "captura_pendiente", "codigo.verificado", B]);
+      await db.query(cambiar, [o, "captura_pendiente", "cobrada", "operacion.capturar", null]);
+      filas = (await db.query(avisos, [v])).rows as any[];
+      assert.equal(filas.length, 2);
+      const cobrado = filas.find((f) => f.message_type === "pago_cobrado");
+      assert.equal(cobrado.autor_id, B);
+      assert.equal(cobrado.texto, "Pago al recibir: cobrado.");
+      // Un tipo desconocido no escribe nada.
+      await fallaConHint("SELECT pagos_aviso_chat($1,'pago_otro')", [o], "PT422", "evento_invalido");
+      // Sin chat: ni aviso ni error.
+      const s = await nuevaVenta({ comprador: E });
+      const os = await ordenDentro(s, "pendiente_pago");
+      await db.query(cambiar, [os, "pendiente_pago", "autorizada", "reserva.autorizada", null]);
+      assert.equal((await db.query(avisos, [s])).rows.length, 0);
+    });
+  });
+
+  await test("estados: guardia de la venta protegida", async () => {
+    const v = await nuevaVenta(); const o = await ordenFijada(v, "autorizada");
+    await rejectsHint(() => asActor(A, "SELECT confirmar_venta($1)", [v]), "PT409", "usa_codigo_entrega");
+    await rejectsHint(() => asActor(A, "UPDATE sale_confirmations SET status='cancelled', cancelled_by=$2, cancelled_at=now() WHERE id=$1", [v, A]), "PT409", "usa_cancelar_orden");
+    await rejectsHint(() => asActor(B, "UPDATE sale_confirmations SET status='cancelled', cancelled_by=$2, cancelled_at=now() WHERE id=$1", [v, B]), "PT409", "usa_cancelar_orden");
+    await rejectsHint(() => db.query("UPDATE sale_confirmations SET modo_cobro='directo' WHERE id=$1", [v]), "PT409", "modo_cobro_inmutable");
+    // Por el canal de servicio o como dueno (otras funciones, confirm_sale heredada) tampoco.
+    await rejectsHint(() => db.query("UPDATE sale_confirmations SET buyer_confirmed=true WHERE id=$1", [v]), "PT409", "usa_codigo_entrega");
+    await rejectsHint(() => db.query("UPDATE sale_confirmations SET status='completed' WHERE id=$1", [v]), "PT409", "usa_codigo_entrega");
+    await rejectsHint(() => db.query("UPDATE sale_confirmations SET status='expired' WHERE id=$1", [v]), "PT409", "usa_cancelar_orden");
+    assert.equal(await scalar("SELECT status::text || modo_cobro FROM sale_confirmations WHERE id=$1", [v]), "pending_confirmationprotegido");
+    const d = await nuevaVenta({ comprador: E });                 // venta directa: sigue igual
+    assert.equal((await asActor(E, "SELECT confirmar_venta($1)", [d])).success, true);
+    assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [d]), "completed");
+    // Sin orden viva, la venta protegida se puede cancelar como siempre (pero no confirmar).
+    await retirar(o);
+    await rejectsHint(() => asActor(A, "SELECT confirmar_venta($1)", [v]), "PT409", "usa_codigo_entrega");
+    await asActor(A, "UPDATE sale_confirmations SET status='cancelled', cancelled_by=$2, cancelled_at=now() WHERE id=$1", [v, A]);
+    assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [v]), "cancelled");
+    // directo -> protegido es el unico cambio de modo sin la bandera (el cliente no tiene UPDATE).
+    const x = await nuevaVenta();
+    await db.query("UPDATE sale_confirmations SET modo_cobro='protegido' WHERE id=$1", [x]);
+    await rejectsHint(() => db.query("UPDATE sale_confirmations SET modo_cobro='directo' WHERE id=$1", [x]), "PT409", "modo_cobro_inmutable");
+    await db.query("SELECT set_config('vicino.pagos_sistema','on',false)");
+    await db.query("UPDATE sale_confirmations SET status='cancelled', cancelled_at=now() WHERE id=$1", [x]);
+    await db.query("SELECT set_config('vicino.pagos_sistema','off',false)");
+  });
+}

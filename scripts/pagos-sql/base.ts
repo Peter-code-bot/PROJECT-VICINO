@@ -165,6 +165,14 @@ export async function fallaCon(sql: string, params: unknown[], code: string): Pr
   await db.exec("ROLLBACK TO SAVEPOINT intento");
 }
 
+/** Dentro de sinRastro: la sentencia debe fallar con `code` y `hint`; el SAVEPOINT deja viva la transaccion. */
+export async function fallaConHint(sql: string, params: unknown[], code: string, hint: string): Promise<void> {
+  assert.ok(dentroDeSinRastro, "fallaConHint usa un SAVEPOINT: va dentro de sinRastro");
+  await db.exec("SAVEPOINT intento");
+  await rejectsHint(() => db.query(sql, params), code, hint);
+  await db.exec("ROLLBACK TO SAVEPOINT intento");
+}
+
 function columnasValidas(cambios: Readonly<Record<string, unknown>>): string[] {
   const columnas = Object.keys(cambios);
   for (const c of columnas) assert.match(c, /^[a-z][a-z0-9_]*$/, `columna invalida: ${c}`);
@@ -219,10 +227,31 @@ const CON_CIERRE = new Set(["cobrada", "cancelada", "expirada", "reembolsada"]);
  * cuenta del vendedor (sin crearla: si no tiene, 'falso'/'acct_falso_<letra>'), la clase de plazo
  * de la categoria y fechas coherentes con el estado: pago externo y plazos desde 'autorizada',
  * captura en 'cobrada' y 'reembolsada', cerrada_at al cerrar. `extra` pisa cualquier columna;
- * 'pendiente_pago' nace sin pago_externo_id. */
+ * 'pendiente_pago' nace sin pago_externo_id. Abre y confirma su propia transaccion. */
 export async function ordenFijada(venta: string, estado: string,
   extra: Readonly<Record<string, unknown>> = {}): Promise<string> {
   fueraDeSinRastro("ordenFijada");
+  await db.exec("BEGIN");
+  try {
+    const id = await insertarOrden(venta, estado, extra);
+    await db.exec("COMMIT");
+    return id;
+  } catch (error) {
+    await db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/** Como ordenFijada, pero dentro de sinRastro: no abre transaccion y se deshace con la prueba. */
+export async function ordenDentro(venta: string, estado: string,
+  extra: Readonly<Record<string, unknown>> = {}): Promise<string> {
+  assert.ok(dentroDeSinRastro, "ordenDentro va dentro de sinRastro (fuera, ordenFijada)");
+  return insertarOrden(venta, estado, extra);
+}
+
+/** El cuerpo de ordenFijada y ordenDentro: supone una transaccion abierta. */
+async function insertarOrden(venta: string, estado: string,
+  extra: Readonly<Record<string, unknown>>): Promise<string> {
   const datos = (await db.query(`SELECT s.buyer_id, s.seller_id, s.chat_id,
       round(s.precio_acordado * 100)::int AS monto, coalesce(c.clase_plazo, 'general') AS clase,
       cv.proveedor, cv.cuenta_externa_id
@@ -251,18 +280,30 @@ export async function ordenFijada(venta: string, estado: string,
   const columnas: Readonly<Record<string, unknown>> =
     { ...base, ...autorizacion, ...captura, ...reembolso, ...cierre, ...extra };
   const nombres = columnasValidas(columnas);
-  await db.exec("BEGIN");
-  try {
-    await db.query("SELECT set_config('vicino.pagos_sistema', 'on', true)");
-    await db.query("UPDATE sale_confirmations SET modo_cobro = 'protegido' WHERE id = $1", [venta]);
-    const id = await scalar(`INSERT INTO ordenes_pago (${nombres.join(", ")})
-      VALUES (${nombres.map((_, i) => `$${i + 1}`).join(", ")}) RETURNING id`, nombres.map((n) => columnas[n]));
-    await db.exec("COMMIT");
-    return id;
-  } catch (error) {
-    await db.exec("ROLLBACK");
-    throw error;
-  }
+  await db.query("SELECT set_config('vicino.pagos_sistema', 'on', true)");
+  await db.query("UPDATE sale_confirmations SET modo_cobro = 'protegido' WHERE id = $1", [venta]);
+  const id = await scalar(`INSERT INTO ordenes_pago (${nombres.join(", ")})
+    VALUES (${nombres.map((_, i) => `$${i + 1}`).join(", ")}) RETURNING id`, nombres.map((n) => columnas[n]));
+  await db.query("SELECT set_config('vicino.pagos_sistema', 'off', true)");
+  return id;
+}
+
+/** El chat entre las dos personas (uno por pareja), creado como dueno si falta. */
+export async function chatEntre(comprador: string, vendedor: string): Promise<string> {
+  const existente = await scalar(`SELECT id FROM chats
+    WHERE least(comprador_id, vendedor_id) = least($1::uuid, $2::uuid)
+      AND greatest(comprador_id, vendedor_id) = greatest($1::uuid, $2::uuid)`, [comprador, vendedor]);
+  return existente ?? scalar("INSERT INTO chats(comprador_id, vendedor_id) VALUES ($1, $2) RETURNING id",
+    [comprador, vendedor]);
+}
+
+/** Cancela como dueno una venta pendiente (con la bandera de pagos): libera su chat, que solo
+ * admite una venta pendiente. Sin control de transaccion propio. */
+export async function cerrarVenta(venta: string): Promise<void> {
+  await db.query("SELECT set_config('vicino.pagos_sistema', 'on', true)");
+  await db.query(`UPDATE sale_confirmations SET status = 'cancelled', cancelled_at = now()
+    WHERE id = $1 AND status = 'pending_confirmation'`, [venta]);
+  await db.query("SELECT set_config('vicino.pagos_sistema', 'off', true)");
 }
 
 /** UPDATE directo como dueno, solo para preparar una prueba (se salta la maquina de estados). */
