@@ -74,8 +74,16 @@ export async function updateSession(request: NextRequest, nonce?: string) {
 
   if (user && !exentaDeConfirmacionLegal(pathname)) {
     const { data: legalData, error: legalError } = await supabase.rpc("estado_confirmacion_legal");
+    if (legalError) {
+      const unavailable = new NextResponse("No pudimos comprobar el estado legal de tu cuenta. Intenta de nuevo.", {
+        status: 503,
+        headers: { "Cache-Control": "no-store", "Retry-After": "5" },
+      });
+      for (const cookie of supabaseResponse.cookies.getAll()) unavailable.cookies.set(cookie);
+      return unavailable;
+    }
     const legal = legalStateSchema.safeParse(legalData);
-    if (legalError || !legal.success || !legal.data.confirmed) {
+    if (!legal.success || !legal.data.confirmed) {
       const destino = destinoAutenticadoSeguro(pathname + request.nextUrl.search);
       const response = NextResponse.redirect(new URL(rutaConfirmacionCuenta(destino), request.url));
       for (const cookie of supabaseResponse.cookies.getAll()) response.cookies.set(cookie);

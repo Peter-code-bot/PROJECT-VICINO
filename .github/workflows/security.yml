@@ -507,6 +507,14 @@ jobs:
           echo "Archivos de prueba: ${#patrones[@]}"
           node --import tsx --test --test-concurrency=1 "${patrones[@]}"
 
+      # Timeouts fail-closed de rutas/middleware, navegacion critica sin bloqueos
+      # secundarios y Server Actions de publicaciones (crear, editar, visibilidad).
+      # test-navigation-critical.ts importa test-frontend-routes.ts (19 subtests).
+      - name: Rutas criticas, timeouts y acciones de publicacion
+        run: |
+          node scripts/test-listing-actions.cjs
+          pnpm exec tsx --test scripts/test-navigation-critical.ts
+
       # Lint no estaba en ningun job, asi que sus errores no los miraba nadie.
       # Llevaba 27, y el dia que se revisaron ninguno era un bug: doce `any` que
       # tapaban contratos (uno escondia un `.eq("id", undefined)` que llevaba

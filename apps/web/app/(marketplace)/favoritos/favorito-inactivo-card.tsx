@@ -25,7 +25,6 @@ export function FavoritoInactivoCard({
   productoId,
   titulo,
   imagen,
-  precio,
   vendedorNombre,
   motivo,
   onRemove,

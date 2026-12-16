@@ -4,7 +4,7 @@ import { publicProfileName } from "@vicino/shared";
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Settings, Star, ShoppingBag, Handshake, MapPin } from "lucide-react";
+import { Settings, Star, Handshake, MapPin } from "lucide-react";
 import { AvatarWithUpload } from "@/components/profile/avatar-with-upload";
 import { ChipCategoria } from "@/components/profile/chip-categoria";
 import { TrustProgressBadge } from "@/components/profile/trust-progress-badge";
