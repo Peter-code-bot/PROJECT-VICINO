@@ -13,6 +13,7 @@ import { MuroComunidad } from "@/components/comunidades/muro-comunidad";
 import { MuroDifuminado } from "@/components/comunidades/muro-difuminado";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
 import { ProximoEvento } from "@/components/comunidades/proximo-evento";
+import { EnlaceComercios } from "@/components/comunidades/directorio/enlace-comercios";
 import { esMando, cursorDeUltimo, type IdentidadOrganizador, type PublicacionFijada } from "@/lib/comunidades/tipos";
 import { traducirErrorComunidad, esErrorDePermiso, esErrorNoDisponible } from "@/lib/comunidades/errores";
 import { conFotosFirmadas } from "@/lib/comunidades/eventos/leer-eventos";
@@ -154,6 +155,8 @@ export default async function ComunidadPage({ params }: Props) {
       )}
 
       {mostrarEventos && <ProximoEvento evento={proximoEvento} communityId={detalle.id} />}
+      {/* El directorio de comercios es solo de miembros: la fila no lee nada, la lectura vive en /comercios. */}
+      {detalle.soy_miembro && detalle.disponible && <EnlaceComercios communityId={detalle.id} />}
 
       <section className="px-4" aria-label="Muro">
         {!detalle.disponible ? null : muroBloqueado ? (
