@@ -42,6 +42,26 @@
   .discovery-control { transition: none; }
   .discovery-dialog { animation: none; }
 }
+
+/* Navegacion del marketplace segun orientacion y puntero (IPAD-NAV-01):
+   - Movil y tablet tactil en vertical (iPad portrait): Header + BottomNav.
+   - Tablet en horizontal (>= 768 px, landscape y alto >= 500 px para excluir
+     telefonos apaisados) y escritorio con puntero fino (>= 768 px, hover +
+     pointer fine): Sidebar lateral, sin Header movil ni BottomNav. */
+.shell-barra-lateral { display: none; }
+.shell-pie-escritorio { display: none; }
+.shell-cabecera-movil { display: block; }
+.shell-barra-inferior { display: flex; }
+.shell-relleno-inferior { padding-bottom: 5rem; }
+
+@media (min-width: 768px) and (orientation: landscape) and (min-height: 500px),
+       (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .shell-barra-lateral { display: flex; }
+  .shell-pie-escritorio { display: block; }
+  .shell-cabecera-movil { display: none; }
+  .shell-barra-inferior { display: none; }
+  .shell-relleno-inferior { padding-bottom: 0; }
+}
 }
 
 /* En Tailwind v4 el variant `dark:` es por media query POR DEFECTO, y este
