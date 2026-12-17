@@ -14,7 +14,7 @@ function Cell({ cell }: { cell?: MetricCell }) {
 }
 
 function Metric({ label, cell }: { label: string; cell?: MetricCell }) {
-  return <div className="rounded-2xl bg-card p-4 shadow-sm"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-2 text-lg font-semibold"><Cell cell={cell} /></dd></div>;
+  return <div className="superficie-estadisticas rounded-2xl bg-card p-4 shadow-sm"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-2 text-lg font-semibold"><Cell cell={cell} /></dd></div>;
 }
 
 function Funnel({ report }: { report: BehaviorReport }) {

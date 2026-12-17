@@ -372,6 +372,127 @@ try {
   await cargar(`../supabase/migrations/${migracionSecciones}.sql`);
   assert.deepEqual(await consultar(admin, "@Cuenta_01"), detallePorSeccion);
   assert.equal(await como(1, puedeCapturar), true);
+  await db.exec(`ALTER TABLE sale_confirmations
+    ADD COLUMN chat_id uuid, ADD COLUMN initiated_by uuid, ADD COLUMN created_at timestamptz,
+    ADD COLUMN buyer_confirmed boolean, ADD COLUMN seller_confirmed boolean,
+    ADD COLUMN status text, ADD COLUMN completed_at timestamptz, ADD COLUMN cancelled_at timestamptz,
+    ADD COLUMN cancelled_by uuid`);
+  await cargar("../supabase/migrations/20261216140000_estadisticas_ventas_chat.sql");
+  const ventas = "SELECT public.obtener_estadisticas_ventas_chat() AS valor";
+  await assert.rejects(() => como(1, ventas), denegado);
+  assert.equal((await como(admin, ventas)).filas.length, 5);
+  await assert.rejects(() => como(admin, ventas, [], { aal: "aal2", anonima: true }), denegado);
+  for (const rol of ["anon", "service_role"]) {
+    await assert.rejects(() => como(admin, ventas, [], { rol, aal: "aal2" }), denegado);
+  }
+  const finVentas = await valor("SELECT (now() AT TIME ZONE 'America/Mexico_City')::date::text AS valor");
+  const inicioVentas = await valor("SELECT ($1::date - 1)::text AS valor", [finVentas]);
+  const momento = "($1::date::timestamp AT TIME ZONE 'America/Mexico_City') + interval '1 hour'";
+  for (let n = 1; n <= 5; n++) {
+    for (const inversa of [false, true]) {
+      const comprador = uid(inversa ? n + 5 : n);
+      const vendedorVenta = uid(inversa ? n : n + 5);
+      const chat = uid(600 + n + (inversa ? 10 : 0));
+      await db.query("INSERT INTO chats VALUES ($1,$2,$3)", [chat, comprador, vendedorVenta]);
+      await db.query(`INSERT INTO sale_confirmations
+        (buyer_id,seller_id,chat_id,initiated_by,created_at,buyer_confirmed,seller_confirmed,
+         buyer_confirmed_at,seller_confirmed_at,status,completed_at)
+        VALUES ($2,$3,$4,$5,${momento},true,true,${momento},${momento},'completed',${momento})`,
+      [inicioVentas, comprador, vendedorVenta, chat, inversa ? vendedorVenta : comprador]);
+    }
+  }
+  // Sin chat o con participante interno se excluyen incluso con fechas válidas.
+  await db.query(`INSERT INTO sale_confirmations
+    (buyer_id,seller_id,chat_id,initiated_by,created_at,buyer_confirmed,seller_confirmed,status,completed_at)
+    VALUES ($2,$3,NULL,$2,${momento},true,true,'completed',${momento}),
+           ($2,$4,$5,$2,${momento},true,true,'completed',${momento})`,
+  [inicioVentas, uid(1), uid(2), uid(16), uid(700)]);
+  await db.query("INSERT INTO chats VALUES ($1,$2,$3)", [uid(700), uid(1), uid(16)]);
+  const resultadoVentas = await como(admin, ventas, [], { aal: "aal2" });
+  assert.equal(resultadoVentas.inicio, inicioVentas);
+  assert.equal(resultadoVentas.fin, finVentas);
+  const filaVenta = (accion) => resultadoVentas.filas.find(f => f.accion === accion);
+  assert.deepEqual(filaVenta("solicitadas"), { accion: "solicitadas", total: 10, personas: 5 });
+  assert.deepEqual(filaVenta("comprador"), { accion: "comprador", total: 5, personas: 5 });
+  assert.deepEqual(filaVenta("vendedor"), { accion: "vendedor", total: 5, personas: 5 });
+  assert.deepEqual(filaVenta("completadas"), { accion: "completadas", total: 10, personas: 10 });
+  assert.deepEqual(filaVenta("canceladas"), { accion: "canceladas", total: 0, personas: 0 });
+  await db.query(`INSERT INTO ${privada}.interacciones_exclusiones (usuario_id) VALUES ($1)`, [uid(1)]);
+  const conOposicion = await como(admin, ventas, [], { aal: "aal2" });
+  assert.deepEqual(conOposicion.filas.find(f => f.accion === "solicitadas"),
+    { accion: "solicitadas", total: null, personas: null });
+  await db.query(`DELETE FROM ${privada}.interacciones_exclusiones WHERE usuario_id = $1`, [uid(1)]);
+  const controlesNuevos = [
+    "chat:confirmar_comprador", "comunidades:reaccion_comunidad", "comunidades:publicar_post_comunidad",
+    "inicio:explorar_mapa", "mapa:ver_zonas", "mapa:ocultar_zonas",
+  ];
+  for (const [indice, evento] of controlesNuevos.entries()) {
+    assert.equal(await capturar(1, 7100 + indice, { evento }), true);
+  }
+  assert.equal(await capturar(1, 7110, { evento: "comunidades:confirmar_comprador" }), false);
+
+  await db.exec(`CREATE TABLE public.categories (id uuid PRIMARY KEY, slug text UNIQUE, nombre text, activo boolean);
+    CREATE TABLE public.purchase_request_categories (request_id uuid, categoria_id uuid, PRIMARY KEY (request_id, categoria_id));
+    ALTER TABLE public.products_services ADD COLUMN categoria_id uuid;`);
+  const hogar = uid(8120);
+  await db.query(`INSERT INTO public.categories VALUES ($1,'hogar','Hogar y Jardín',true),($2,'oculta','Oculta',false)`, [hogar, uid(8121)]);
+  await cargar("../supabase/migrations/20261216160000_estadisticas_categorias.sql");
+  const categorias = "SELECT public.obtener_estadisticas_categorias() AS valor";
+  const buscar = "SELECT public.registrar_busqueda_categoria_panel($1,$2) AS valor";
+  await assert.rejects(() => como(1, categorias), denegado);
+  await assert.rejects(() => como(admin, categorias, [], { rol: "anon" }), denegado);
+  assert.equal((await como(admin, categorias)).buscadas.estado, "recopilando");
+  assert.equal(await como(16, buscar, ["hogar", uid(100)]), false);
+  assert.equal(await como(1, buscar, ["oculta", uid(100)]), false);
+  assert.equal(await como(1, buscar, ["consulta libre", uid(100)]), false);
+  assert.equal(await como(1, buscar, ["hogar", uid(100)]), true);
+  assert.equal(await como(1, buscar, ["hogar", uid(100)]), true);
+  assert.equal(await valor(`SELECT count(*)::int AS valor FROM ${privada}.interacciones_eventos WHERE categoria_id=$1`, [hogar]), 1);
+  await db.exec(`UPDATE ${privada}.interacciones_configuracion
+    SET captura_en = now() - interval '9 days', categorias_desde = now() - interval '9 days'`);
+  await db.query(`UPDATE ${privada}.interacciones_eventos SET ocurrio_en=${momento} WHERE categoria_id=$2`, [inicioVentas, hogar]);
+  for (const n of [1, 2, 3, 4, 5, 16]) {
+    if (n !== 1) await db.query(`INSERT INTO ${privada}.interacciones_eventos
+      (actor_id, sesion_id, evento_id, evento, categoria_id, ocurrio_en)
+      VALUES ($2,$3,$4,'buscar:filtro',$5,${momento})`, [inicioVentas, uid(n), uid(100), uid(8200+n), hogar]);
+    const solicitud = uid(8300+n);
+    const ficha = uid(8400+n);
+    await db.query(`INSERT INTO public.purchase_requests VALUES ($2,$3,${momento})`, [inicioVentas, solicitud, uid(n)]);
+    await db.query("INSERT INTO public.purchase_request_categories VALUES ($1,$2)", [solicitud, hogar]);
+    await db.query(`INSERT INTO public.products_services (id,creador_id,estatus,categoria_id) VALUES ($1,$2,'disponible',$3)`, [ficha, uid(n), hogar]);
+    await db.query(`INSERT INTO ${privada}.interacciones_eventos
+      (actor_id, sesion_id, evento_id, evento, publicacion_id, ocurrio_en)
+      VALUES ($2,$3,$4,'publicar:publicacion_creada',$4,${momento})`, [inicioVentas, uid(n), uid(100), ficha]);
+    await db.query("DELETE FROM public.products_services WHERE id=$1", [ficha]);
+  }
+  for (const corte of Object.values(await como(admin, categorias))) {
+    assert.equal(corte.fin, finVentas);
+    assert.deepEqual(corte.filas, [{ categoria: "Hogar y Jardín", slug: "hogar", total: 5 }]);
+  }
+  await db.query(`INSERT INTO ${privada}.interacciones_exclusiones (usuario_id) VALUES ($1)`, [uid(2)]);
+  for (const corte of Object.values(await como(admin, categorias))) assert.deepEqual(corte.filas, []);
+  await db.query(`DELETE FROM ${privada}.interacciones_exclusiones WHERE usuario_id=$1`, [uid(2)]);
+  await cargar("../docs/rollback/20261216160000_estadisticas_categorias_rollback.sql");
+  assert.equal(await valor("SELECT to_regprocedure('public.obtener_estadisticas_categorias()') AS valor"), null);
+  assert.equal(await valor(`SELECT count(*)::int AS valor FROM ${privada}.interacciones_eventos WHERE categoria_id=$1`, [hogar]), 12);
+
+  const accionMarcada = `SELECT jsonb_build_object('codigo', evento, 'original', evento_original_estadisticas,
+    'sesion', sesion_id, 'instante', ocurrio_en) AS valor FROM ${privada}.interacciones_eventos
+    WHERE actor_id = $1 AND evento_id = $2`;
+  const buscarAccion = () => valor(accionMarcada, [uid(1), uid(7100)]);
+  const accionOriginal = await buscarAccion();
+  await cargar("../docs/rollback/20261216140000_estadisticas_ventas_chat_rollback.sql");
+  assert.equal(await valor("SELECT to_regprocedure('public.obtener_estadisticas_ventas_chat()') AS valor"), null);
+  assert.equal(await valor(`SELECT ${privada}.interacciones_evento_valido('chat:confirmar_comprador') AS valor`), false);
+  const accionCompatible = await buscarAccion();
+  assert.match(accionCompatible.codigo, /^chat:control_[0-9a-f]{8}$/);
+  assert.deepEqual(accionCompatible, { ...accionOriginal, codigo: accionCompatible.codigo, original: "chat:confirmar_comprador" });
+  assert.equal(await valor(`SELECT ${privada}.interacciones_evento_valido($1) AS valor`, [accionCompatible.codigo]), true);
+  await cargar(`../docs/rollback/${migracionSecciones}_rollback.sql`);
+  await cargar(`../supabase/migrations/${migracionSecciones}.sql`);
+  await cargar("../supabase/migrations/20261216140000_estadisticas_ventas_chat.sql");
+  assert.deepEqual(await buscarAccion(), accionOriginal);
+  await cargar("../docs/rollback/20261216140000_estadisticas_ventas_chat_rollback.sql");
   await cargar(`../docs/rollback/${migracionSecciones}_rollback.sql`);
 
   await cargar(`../docs/rollback/${migracion}_rollback.sql`);
@@ -380,6 +501,7 @@ try {
   assert.equal(await valor("SELECT count(*)::int AS valor FROM cron.job WHERE jobname='vicino-purgar-interacciones-panel'"), 0);
   console.log("Interacciones por sesión: captura, cobertura, privacidad, consentimiento, auditoría, purga y reversión OK.");
   console.log("Interacciones por sección: acceso, opciones válidas, día civil, supresión, oposición y reversión OK.");
+  console.log("Categorías: sesiones deduplicadas, solicitudes, categoría al publicar, supresión y reversión OK.");
 } finally {
   await db.close();
 }

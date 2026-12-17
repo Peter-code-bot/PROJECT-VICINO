@@ -4,7 +4,7 @@ import path from "node:path";
 
 const web = path.resolve(__dirname, "..");
 const requireLocal = createRequire(path.join(web, "package.json"));
-type Llamada = { nombre: string; args: { p_en_primer_plano?: boolean; p_orden?: number; p_sesion_id: string; p_evento?: string; p_publicacion_id?: string } };
+type Llamada = { nombre: string; args: { p_en_primer_plano?: boolean; p_orden?: number; p_sesion_id: string; p_evento?: string; p_publicacion_id?: string; p_categoria?: string } };
 type Ensayo = Window & {
   llamadas: Llamada[];
   montarPresencia: () => void;
@@ -14,6 +14,7 @@ type Ensayo = Window & {
   montarCorteDiario: (corteListo: boolean) => void;
   cambiarCuenta: () => void;
   capturaActiva: boolean;
+  categoriasActivas: boolean;
   consultasCaptura: number;
   demorarToque: boolean;
   resolverToque: () => void;
@@ -27,25 +28,55 @@ test.beforeAll(async () => {
       import { createRoot } from 'react-dom/client';
       import { PresenciaPanelCapture } from './components/metricas/presencia-panel-capture';
       import { InteraccionesSesionCapture } from './components/metricas/interacciones-sesion-capture';
-      import { InteraccionesSesionPanel } from './components/metricas/interacciones-sesion-panel';
+      import { EstadisticasPanel } from './components/metricas/estadisticas-panel';
+      import { EstadisticasCategoriasPanel } from './components/metricas/estadisticas-categorias-panel';
       const root = createRoot(document.getElementById('root'));
       const ficha = '00000000-0000-4000-8000-000000000010';
       window.llamadas = [];
       window.capturaActiva = true;
+      window.categoriasActivas = true;
       window.consultasCaptura = 0;
       window.montarPresencia = () => root.render(<PresenciaPanelCapture />);
-      window.montarInforme = () => root.render(<InteraccionesSesionPanel dato={{
-        estado: 'disponible', inicio: '2026-12-07', fin: '2026-12-14',
-        pantallas: [{pantalla:'inicio',personas:6,sesiones:7,pulsaciones:11}],
-        filas: [{evento:'inicio_guardar',personas:null,sesiones:null,pulsaciones:null}],
-      }} />);
-      window.montarCorteDiario = listo => root.render(<InteraccionesSesionPanel dato={{estado:'sin_medicion'}} secciones={listo ? {
+      let pantalla = 'estadisticas';
+      let corteListo = true;
+      window.irInforme = href => {
+        history.pushState(null, '', href);
+        dibujarInforme();
+      };
+      function dibujarInforme() {
+        const query = new URLSearchParams(location.search);
+        if (query.get('seccion') === 'categorias') {
+          const corte = {estado:'disponible',inicio:'2026-12-09',fin:'2026-12-16',
+            filas:[{categoria:'Hogar y Jardín',slug:'hogar',total:31}]};
+          root.render(<EstadisticasCategoriasPanel datos={{buscadas:corte,solicitadas:corte,publicadas:{estado:'recopilando',inicio:'2026-12-16'}}} />);
+          return;
+        }
+        root.render(<EstadisticasPanel seccion={query.get('seccion')} subseccion={query.get('subseccion')}
+          dato={corteListo ? {
         estado:'disponible',desde:'2026-12-15',hasta:'2026-12-16',
-        secciones:[{seccion:'publicar',personas:6,filas:[
+        secciones:[{seccion:'chat',personas:12,filas:[
+          {evento:'chat:abrir_confirmacion_venta',personas:8,sesiones:9,pulsaciones:16,ultima_hora:null,
+            horas:[{hora:'2026-12-15T21:00:00+00:00',pulsaciones:16}]},
+        ]},{seccion:'publicar',personas:6,filas:[
           {evento:'publicar:publicar',personas:6,sesiones:7,pulsaciones:11,ultima_hora:'2026-12-15T21:00:00+00:00'},
           {evento:'publicar:publicacion_creada',personas:6,sesiones:6,pulsaciones:6,ultima_hora:null},
         ]}],
-      } : {estado:'recopilando',desde:'2026-12-15T21:00:00+00:00'}} />);
+      } : {estado:'recopilando',desde:'2026-12-15T21:00:00+00:00'}}
+       ventas={pantalla === 'estadisticas' ? {
+        inicio:'2026-12-15',fin:'2026-12-16',filas:[
+          {accion:'solicitadas',total:13,personas:8},
+          {accion:'comprador',total:9,personas:7},
+          {accion:'vendedor',total:null,personas:null},
+          {accion:'completadas',total:7,personas:5},
+          {accion:'canceladas',total:null,personas:null},
+        ]} : undefined} />);
+      }
+      window.montarInforme = () => { pantalla = 'estadisticas'; window.irInforme('/admin/estadisticas'); };
+      window.montarCorteDiario = listo => {
+        pantalla = 'publicar';
+        corteListo = listo;
+        window.irInforme('/admin/estadisticas?seccion=mi-tienda&subseccion=formulario-publicacion');
+      };
       window.montarRuta = href => {
         history.pushState(null, '', href);
         root.render(<><InteraccionesSesionCapture /><a href="#ficha" data-interaccion="inicio_abrir_ficha" data-interaccion-publicacion={ficha}>
@@ -60,7 +91,13 @@ test.beforeAll(async () => {
           <button type="button" aria-label="Dato privado B">Otro botón B</button>
         </form>}
         {href === '/?feed=solicitudes' && <button data-interaccion-control="publicar_solicitud">Publicar solicitud</button>}
-        {href === '/comunidades/campus' && <button data-interaccion-control="publicar_comunidad">Publicar en comunidad</button>}
+        {href === '/comunidades/campus' && <>
+          <button data-interaccion-control="publicar_comunidad">Publicar en comunidad</button>
+          <button data-interaccion-control="comentar_comunidad">Comentar</button>
+        </>}
+        {href === '/chat/prueba' && <button data-interaccion-control="abrir_confirmacion_venta">Confirmar venta</button>}
+        {href.startsWith('/buscar?') && !new URLSearchParams(location.search).has('page') &&
+          <div data-interaccion-categoria={new URLSearchParams(location.search).get('category')}>Resultados</div>}
         </>);
       };
     `, resolveDir: web, loader: "tsx" },
@@ -71,14 +108,13 @@ test.beforeAll(async () => {
       onResolve: (opts: object, cb: (args: { path: string }) => object) => void;
       onLoad: (opts: object, cb: (args: { path: string }) => object) => void;
     }) {
-      build.onResolve({ filter: /^next\/navigation$|^@capacitor\/(core|app|network)$|^@\/lib\/supabase\/client$|^@\/app\/admin\/estadisticas\/consultar-sesiones$/ },
+      build.onResolve({ filter: /^next\/(navigation|link)$|^@capacitor\/(core|app|network)$|^@\/lib\/supabase\/client$/ },
         ({ path }) => ({ path, namespace: "sesiones-fixture" }));
       build.onLoad({ filter: /.*/, namespace: "sesiones-fixture" }, ({ path }) => ({
-        loader: "js",
-        contents: path.endsWith("/consultar-sesiones")
-          ? `export const consultarSesiones=async (_,form)=>form.get('usuario')==='permitida'
-              ? {estado:'disponible',usuario:'permitida',eventos:[{sesion_id:'prueba',evento:'inicio_guardar',ocurrio_en:'2026-12-14T19:00:00Z',titulo:'Tarjeta de ejemplo'}]}
-              : {estado:'sin_autorizacion'};`
+        loader: "jsx",
+        resolveDir: web,
+        contents: path === "next/link"
+          ? "export default function Link({href,prefetch,...props}) { return <a {...props} href={href} onClick={event=>{event.preventDefault();window.irInforme(href)}}/>; }"
           : path === "next/navigation"
           ? "export const usePathname=()=>location.pathname; export const useSearchParams=()=>new URLSearchParams(location.search);"
           : path === "@capacitor/core"
@@ -100,6 +136,9 @@ test.beforeAll(async () => {
                           return {abortSignal:()=>Promise.resolve({data:window.capturaActiva,error:null})};
                         }
                         window.llamadas.push({nombre,args});
+                        if (nombre === 'registrar_busqueda_categoria_panel' && !window.categoriasActivas) {
+                          return {abortSignal:()=>Promise.resolve({data:null,error:{code:'PGRST202'}})};
+                        }
                         const respuesta=window.demorarToque && args.p_evento === 'inicio_guardar'
                           ? new Promise(resolve=>{window.resolverToque=()=>resolve({data:true,error:null});})
                           : Promise.resolve({data:true,error:null});
@@ -118,6 +157,45 @@ test.beforeEach(async ({ page }) => {
     ? route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' }) : route.abort());
   await page.goto("https://sesiones.test/");
   await page.addScriptTag({ content: script });
+});
+
+test("Datos abre los rankings y distingue las categorías sin un día completo", async ({ page }) => {
+  await page.evaluate(() => (window as Ensayo).montarInforme());
+  await page.getByRole("link").filter({ has: page.getByText("Categorías", { exact: true }) }).click();
+  await expect(page.getByRole("list", { name: "Categorías más buscadas" })).toContainText("Hogar y Jardín");
+  await expect(page.getByRole("list", { name: "Categorías más solicitadas" })).toContainText("31 solicitudes");
+  await expect(page.getByRole("region", { name: "Categorías con más publicaciones" })).toContainText("Recopilando el primer día completo");
+});
+
+test("Buscar envía la categoría de los resultados y conserva la sesión al cambiar de filtro", async ({ page }) => {
+  const llamadas = () => page.evaluate(() => (window as Ensayo).llamadas.filter(l => l.nombre === "registrar_busqueda_categoria_panel"));
+  const ruta = (href: string) => page.evaluate(url => (window as Ensayo).montarRuta(url), href);
+  await ruta("/buscar?category=hogar&q=texto-privado");
+  await expect.poll(async () => (await llamadas()).length).toBe(1);
+  await ruta("/buscar?category=hogar&sort=price_asc");
+  await ruta("/buscar?category=comida&page=2");
+  await ruta("/buscar?category=comida&q=otro-texto-privado");
+  await expect.poll(async () => (await llamadas()).map(l => l.args.p_categoria)).toEqual(["hogar", "comida"]);
+  const categorias = await llamadas();
+  expect(categorias[0].args).toEqual({ p_categoria: "hogar", p_sesion_id: categorias[1].args.p_sesion_id });
+  expect(categorias[1].args).toEqual({ p_categoria: "comida", p_sesion_id: categorias[0].args.p_sesion_id });
+});
+
+test("Buscar conserva la captura general mientras falta la migración de categorías", async ({ page }) => {
+  await page.evaluate(() => {
+    const prueba = window as Ensayo;
+    prueba.categoriasActivas = false;
+    prueba.montarRuta("/buscar?category=hogar");
+  });
+  const resumen = () => page.evaluate(() => {
+    const { llamadas, consultasCaptura } = window as Ensayo;
+    return { consultasCaptura,
+      categorias: llamadas.filter(l => l.nombre === "registrar_busqueda_categoria_panel").length,
+      generales: llamadas.filter(l => l.nombre === "registrar_interaccion_panel").length };
+  });
+  await expect.poll(resumen).toEqual({ consultasCaptura: 1, categorias: 1, generales: 1 });
+  await page.getByRole("button", { name: "Favorito" }).click();
+  await expect.poll(resumen).toEqual({ consultasCaptura: 1, categorias: 1, generales: 2 });
 });
 
 test("la app entra, sale y reanuda con órdenes consecutivos en el mismo documento", async ({ page }) => {
@@ -159,19 +237,31 @@ test("los toques anidados se distinguen y la sesión cambia al cambiar de cuenta
   expect((await eventos()).at(-1)?.p_sesion_id).not.toBe(antes[0]?.p_sesion_id);
 });
 
-test("Datos distingue el total por pantalla y abre el recorrido autorizado", async ({ page }) => {
+test("Datos navega a confirmaciones de venta y muestra solo cifras agregadas", async ({ page }) => {
   await page.evaluate(() => (window as Ensayo).montarInforme());
-  await expect(page.getByText("Tocaron algún botón medido")).toBeVisible();
-  await expect(page.getByText("6 personas", { exact: true })).toBeVisible();
-  await expect(page.getByText("Muestra insuficiente", { exact: true })).toBeVisible();
-  await page.getByText("Recorrido de una cuenta", { exact: true }).click();
-  const usuario = page.getByRole("textbox", { name: "@usuario" });
-  await usuario.fill("privada");
-  await page.getByRole("button", { name: "Consultar", exact: true }).click();
-  await expect(page.getByText("No hay un recorrido autorizado para esa cuenta.")).toBeVisible();
-  await usuario.fill("permitida");
-  await page.getByRole("button", { name: "Consultar", exact: true }).click();
-  await expect(page.getByText("Tarjeta de ejemplo")).toBeVisible();
+  await page.getByRole("link").filter({ has: page.getByText("Chat", { exact: true }) }).click();
+  await page.getByRole("link", { name: "Confirmaciones de venta", exact: true }).click();
+  await expect(page).toHaveURL(/seccion=chat&subseccion=confirmaciones-de-venta$/);
+  await expect(page.getByRole("heading", { name: "Confirmaciones de venta" })).toBeVisible();
+  const acciones = page.getByRole("region", { name: "Acciones" });
+  await acciones.getByText("Abrir Confirmar venta", { exact: true }).click();
+  await expect(acciones.getByText("16 pulsaciones")).toBeVisible();
+  const resultados = page.getByRole("region", { name: "Resultados registrados" });
+  await expect(resultados.getByRole("listitem").filter({ hasText: "Ventas completadas" })).toContainText("5 vendedores únicos");
+  await expect(resultados.getByRole("listitem").filter({ hasText: "Confirmadas por el vendedor" })).toContainText("Muestra insuficiente");
+  await expect(page.getByRole("textbox", { name: "@usuario" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Volver a Chat" }).click();
+  await expect(page.getByRole("heading", { name: "Chat", exact: true })).toBeVisible();
+});
+
+test("identifica la confirmación de venta y distingue comentar de publicar en Comunidad", async ({ page }) => {
+  await page.evaluate(() => (window as Ensayo).montarRuta("/chat/prueba"));
+  await page.getByRole("button", { name: "Confirmar venta" }).click();
+  await page.evaluate(() => (window as Ensayo).montarRuta("/comunidades/campus"));
+  await page.getByRole("button", { name: "Comentar", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as Ensayo).llamadas.map(({ args }) => args.p_evento))).toEqual([
+    "chat:vista", "chat:abrir_confirmacion_venta", "comunidades:vista", "comunidades:comentar_comunidad",
+  ]);
 });
 
 test("registra el menú, un intento inválido y controles sin exponer su texto", async ({ page }) => {
@@ -217,8 +307,8 @@ test("muestra recopilación y un corte con intentos, publicaciones y hora de act
   await page.evaluate(() => (window as Ensayo).montarCorteDiario(false));
   await expect(page.getByRole("status")).toContainText("Recopilando desde");
   await page.evaluate(() => (window as Ensayo).montarCorteDiario(true));
-  await page.getByText("Publicar y editar", { exact: true }).click();
-  await expect(page.getByText("11 pulsaciones")).toBeVisible();
-  await expect(page.getByText("6 publicaciones")).toBeVisible();
+  await page.getByText("Pulsar Publicar", { exact: true }).click();
+  await expect(page.getByRole("region", { name: "Acciones" }).getByText("11", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Resultados registrados" }).getByText("6", { exact: true })).toBeVisible();
   await expect(page.getByText("Última hora con datos")).toBeVisible();
 });

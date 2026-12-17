@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { eventoDeControl, seccionDeInteraccion, uuidDeInteraccion } from "@/lib/metricas/interacciones-controles";
 import { eventosDeSesion, type EventoDeInteraccion, type EventoDeSesion } from "@/lib/metricas/interacciones-sesion";
+import { UNIVERSITY_CATEGORY } from "@/lib/university";
 
 const STORAGE_KEY = "vicino:interacciones-sesion:v2";
 const INACTIVIDAD_MS = 30 * 60_000;
@@ -42,22 +43,28 @@ export function idSesionParaPublicacion() {
 
 export function InteraccionesSesionCapture() {
   const pathname = usePathname();
-  const pantalla = seccionDeInteraccion(pathname, useSearchParams().get("feed"));
-  const ubicacion = useRef({ pathname, pantalla });
+  const params = useSearchParams();
+  const pantalla = seccionDeInteraccion(pathname, params.get("feed"));
+  const filtro = params.get("category");
+  const categoria = pantalla === "buscar" && (!params.get("page") || params.get("page") === "1")
+    ? filtro === UNIVERSITY_CATEGORY ? params.get("subcategory") : filtro : null;
+  const ubicacion = useRef({ pathname, pantalla, categoria });
   const registrarVista = useRef<() => void>(undefined);
 
   useEffect(() => {
-    ubicacion.current = { pathname, pantalla };
+    ubicacion.current = { pathname, pantalla, categoria };
     registrarVista.current?.();
-    if (pantalla !== "tienda" || tiendaVisible(pathname)) return;
+    const listo = () => pantalla === "tienda" ? tiendaVisible(pathname)
+      : document.querySelector<HTMLElement>("[data-interaccion-categoria]")?.dataset.interaccionCategoria === categoria;
+    if ((pantalla !== "tienda" && !categoria) || listo()) return;
     const observar = new MutationObserver(() => {
-      if (!tiendaVisible(pathname)) return;
+      if (!listo()) return;
       registrarVista.current?.();
       observar.disconnect();
     });
-    observar.observe(document.body, { childList: true, subtree: true });
+    observar.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-interaccion-categoria"] });
     return () => observar.disconnect();
-  }, [pathname, pantalla]);
+  }, [pathname, pantalla, categoria]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -65,6 +72,8 @@ export function InteraccionesSesionCapture() {
     let sesion = leerSesion();
     let vista: string | undefined;
     let vistaEnCurso: { clave: string } | undefined;
+    let categoriaVista: string | undefined;
+    let reintentarCategoriaDesde = 0;
     let permisoHasta = 0;
     let capturaPermitida = false;
     let cola: Promise<unknown> = Promise.resolve();
@@ -81,8 +90,9 @@ export function InteraccionesSesionCapture() {
       return sesion;
     }
 
-    function registrar(evento: EventoDeInteraccion, publicacion?: string) {
+    function registrar(evento: EventoDeInteraccion, publicacion?: string, filtroCategoria?: string) {
       if (!disponible() || solicitudes.size >= 32 || (!capturaPermitida && Date.now() < permisoHasta)) return;
+      if (filtroCategoria && Date.now() < reintentarCategoriaDesde) return;
       const actual = sesionActiva();
       if (!actual) return;
       actual.ultimaAccion = Date.now();
@@ -92,6 +102,7 @@ export function InteraccionesSesionCapture() {
       solicitudes.add(controlador);
       const turno = cola.then(async () => {
         if (controlador.signal.aborted || !navigator.onLine) return false;
+        if (filtroCategoria && Date.now() < reintentarCategoriaDesde) return false;
         const timer = setTimeout(() => controlador.abort(), LIMITE_RPC_MS);
         try {
           if (Date.now() >= permisoHasta) {
@@ -101,12 +112,17 @@ export function InteraccionesSesionCapture() {
             permisoHasta = Date.now() + (permiso.error && permiso.error.code !== "PGRST202" ? LIMITE_RPC_MS : VIGENCIA_PERMISO_MS);
           }
           if (!capturaPermitida) return false;
-          const { data, error } = await supabase.rpc("registrar_interaccion_panel", {
-            p_evento: evento, p_evento_id: eventoId, p_sesion_id: actual.id,
-            p_publicacion_id: publicacion,
-          }).abortSignal(controlador.signal);
+          const respuesta = filtroCategoria
+            ? supabase.rpc("registrar_busqueda_categoria_panel", { p_categoria: filtroCategoria, p_sesion_id: actual.id })
+            : supabase.rpc("registrar_interaccion_panel", {
+              p_evento: evento, p_evento_id: eventoId, p_sesion_id: actual.id, p_publicacion_id: publicacion,
+            });
+          const { data, error } = await respuesta.abortSignal(controlador.signal);
           if (controlador.signal.aborted) return false;
-          if (data === false || error?.code === "PGRST202") permisoHasta = 0;
+          if (filtroCategoria) {
+            // El agregado por categoría puede llegar después de la captura general.
+            if (error?.code === "PGRST202") reintentarCategoriaDesde = Date.now() + VIGENCIA_PERMISO_MS;
+          } else if (data === false || error?.code === "PGRST202") permisoHasta = 0;
           return data === true && !error;
         } catch {
           return false;
@@ -124,6 +140,19 @@ export function InteraccionesSesionCapture() {
       if (!disponible() || (actual.pantalla === "tienda" && !tiendaVisible(actual.pathname))) return;
       const sesionEnCurso = sesionActiva();
       if (!sesionEnCurso) return;
+      const elegida = actual.categoria;
+      if (elegida && document.querySelector<HTMLElement>("[data-interaccion-categoria]")?.dataset.interaccionCategoria === elegida) {
+        const claveCategoria = `${sesionEnCurso.id}:${elegida}`;
+        if (categoriaVista !== claveCategoria) {
+          const envio = registrar("buscar:filtro", undefined, elegida);
+          if (envio) {
+            categoriaVista = claveCategoria;
+            void envio.then(guardada => {
+              if (!guardada && categoriaVista === claveCategoria) categoriaVista = undefined;
+            });
+          }
+        }
+      } else categoriaVista = undefined;
       const clave = `${sesionEnCurso.id}:${actual.pantalla}:${actual.pathname}`;
       if (vista === clave || vistaEnCurso?.clave === clave) return;
       const codigo = `${actual.pantalla}_vista`;
@@ -168,6 +197,8 @@ export function InteraccionesSesionCapture() {
         sesion = undefined;
         vista = undefined;
         vistaEnCurso = undefined;
+        categoriaVista = undefined;
+        reintentarCategoriaDesde = 0;
         permisoHasta = 0;
         capturaPermitida = false;
       }

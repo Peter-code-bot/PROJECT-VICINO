@@ -15,7 +15,7 @@ export function ActivacionResumen({ dato }: { dato: ActivacionPanel }) {
   const semana = "inicio" in dato ? etiquetaCorte(dato.inicio, dato.fin) : null;
 
   return (
-    <section aria-labelledby="activacion-titulo" className="space-y-3 rounded-2xl border border-border/55 bg-card p-4 sm:p-5">
+    <section aria-labelledby="activacion-titulo" className="superficie-estadisticas space-y-3 rounded-2xl border border-border/55 bg-card p-4 sm:p-5">
       <h2 id="activacion-titulo" className="font-heading text-lg font-semibold">Activación a 7 días</h2>
       <p className="max-w-prose text-sm text-muted-foreground">
         Cuentas externas nuevas que enviaron un mensaje o una intención de compra, o publicaron por primera vez, durante sus primeros siete días.

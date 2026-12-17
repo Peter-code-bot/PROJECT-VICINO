@@ -511,6 +511,7 @@ export function PostCard({
           aria-disabled={!puedoReaccionar || undefined}
           aria-pressed={local.le_di_like}
           aria-label={local.le_di_like ? "Quitar me gusta" : "Me gusta"}
+          data-interaccion-control="reaccion_comunidad"
           className={cn(
             "inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold transition-all active:scale-95",
             local.le_di_like
