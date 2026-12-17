@@ -197,6 +197,7 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
           type="button"
           onClick={() => void crear()}
           disabled={creando || topeInvalido}
+          data-interaccion-control="crear_invitacion"
           className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[color:var(--fg)] px-4 text-[13px] font-semibold text-[color:var(--bg)] transition-opacity disabled:opacity-40"
         >
           {creando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}

@@ -30,6 +30,7 @@ test.beforeAll(async () => {
       import { InteraccionesSesionCapture } from './components/metricas/interacciones-sesion-capture';
       import { EstadisticasPanel } from './components/metricas/estadisticas-panel';
       import { EstadisticasCategoriasPanel } from './components/metricas/estadisticas-categorias-panel';
+      import { RespuestaConsultasPanel } from './components/metricas/respuesta-consultas-panel';
       const root = createRoot(document.getElementById('root'));
       const ficha = '00000000-0000-4000-8000-000000000010';
       window.llamadas = [];
@@ -45,6 +46,10 @@ test.beforeAll(async () => {
       };
       function dibujarInforme() {
         const query = new URLSearchParams(location.search);
+        if (query.get('seccion') === 'general') {
+          root.render(<RespuestaConsultasPanel dato={{estado:'disponible',inicio:'2026-12-21',fin:'2026-12-28',consultas:10,respondidas:5,mediana_minutos:120}} />);
+          return;
+        }
         if (query.get('seccion') === 'categorias') {
           const corte = {estado:'disponible',inicio:'2026-12-09',fin:'2026-12-16',
             filas:[{categoria:'Hogar y Jardín',slug:'hogar',total:31}]};
@@ -69,7 +74,23 @@ test.beforeAll(async () => {
           {accion:'vendedor',total:null,personas:null},
           {accion:'completadas',total:7,personas:5},
           {accion:'canceladas',total:null,personas:null},
-        ]} : undefined} />);
+        ]} : undefined}
+        dominio={pantalla === 'estadisticas' ? {
+          inicio:'2026-12-15',fin:'2026-12-16',filas:[
+            {accion:'solicitudes_creadas',total:6,personas:5},
+            {accion:'ofertas_enviadas',total:7,personas:5},
+            {accion:'mensajes_enviados',total:15,personas:6},
+            {accion:'comunidad_posts',total:null,personas:null},
+            {accion:'comunidad_comentarios',total:0,personas:0},
+            {accion:'comunidad_miembros',total:5,personas:5},
+            {accion:'comunidad_invitaciones_creadas',total:0,personas:0},
+            {accion:'comunidad_invitaciones_canjeadas',total:0,personas:0},
+            {accion:'comunidad_eventos_creados',total:0,personas:0},
+            {accion:'comunidad_eventos_rsvps',total:0,personas:0},
+            {accion:'enlaces_externos',total:8,personas:5},
+            {accion:'citas_creadas',total:0,personas:0},
+            {accion:'resenas_enviadas',total:0,personas:0},
+          ]} : undefined} />);
       }
       window.montarInforme = () => { pantalla = 'estadisticas'; window.irInforme('/admin/estadisticas'); };
       window.montarCorteDiario = listo => {
@@ -90,10 +111,15 @@ test.beforeAll(async () => {
           <button type="button" aria-label="Dato privado A">Otro botón A</button>
           <button type="button" aria-label="Dato privado B">Otro botón B</button>
         </form>}
-        {href === '/?feed=solicitudes' && <button data-interaccion-control="publicar_solicitud">Publicar solicitud</button>}
+        {href === '/' && <button type="button" data-interaccion-control="ir_solicitudes">Ir a Solicitudes</button>}
+        {href === '/?feed=solicitudes' && <>
+          <button data-interaccion-control="publicar_solicitud">Publicar solicitud</button>
+          <a href="/chat?seller=1" onClick={e => e.preventDefault()} data-interaccion-control="aceptar_y_chatear">Aceptar y Chatear</a>
+        </>}
         {href === '/comunidades/campus' && <>
           <button data-interaccion-control="publicar_comunidad">Publicar en comunidad</button>
           <button data-interaccion-control="comentar_comunidad">Comentar</button>
+          <button data-interaccion-control="asistir_evento">Asistiré</button>
         </>}
         {href === '/chat/prueba' && <button data-interaccion-control="abrir_confirmacion_venta">Confirmar venta</button>}
         {href.startsWith('/buscar?') && !new URLSearchParams(location.search).has('page') &&
@@ -311,4 +337,27 @@ test("muestra recopilación y un corte con intentos, publicaciones y hora de act
   await expect(page.getByRole("region", { name: "Acciones" }).getByText("11", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Resultados registrados" }).getByText("6", { exact: true })).toBeVisible();
   await expect(page.getByText("Última hora con datos")).toBeVisible();
+});
+
+test("Datos muestra Respuesta en 24 h, resultados de dominio en Solicitudes y captura controles Fase 2", async ({ page }) => {
+  await page.evaluate(() => (window as Ensayo).montarInforme());
+  await page.getByRole("link").filter({ has: page.getByText("Indicadores generales", { exact: true }) }).click();
+  await expect(page.getByRole("heading", { name: "Respuesta a consultas en 24 h" })).toBeVisible();
+  await expect(page.getByText("5 de 10 consultas · Mediana 2 h")).toBeVisible();
+
+  await page.evaluate(() => (window as Ensayo).montarInforme());
+  await page.getByRole("link").filter({ has: page.getByText("Solicitudes", { exact: true }) }).click();
+  await page.getByRole("link", { name: "Ofertas y contacto", exact: true }).click();
+  const resultados = page.getByRole("region", { name: "Resultados registrados" });
+  await expect(resultados.getByRole("listitem").filter({ hasText: "Ofertas enviadas" })).toContainText("5 personas únicas");
+
+  await page.evaluate(() => (window as Ensayo).montarRuta("/"));
+  await page.getByRole("button", { name: "Ir a Solicitudes" }).click();
+  await page.evaluate(() => (window as Ensayo).montarRuta("/?feed=solicitudes"));
+  await page.getByRole("link", { name: "Aceptar y Chatear" }).click();
+  await page.evaluate(() => (window as Ensayo).montarRuta("/comunidades/campus"));
+  await page.getByRole("button", { name: "Asistiré" }).click();
+  await expect.poll(() => page.evaluate(() => (window as Ensayo).llamadas.map(({ args }) => args.p_evento))).toEqual([
+    "inicio_vista", "inicio:ir_solicitudes", "solicitudes:vista", "solicitudes:aceptar_y_chatear", "comunidades:vista", "comunidades:asistir_evento",
+  ]);
 });

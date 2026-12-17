@@ -34,6 +34,8 @@ export function HomeTabs({ active }: HomeTabsProps) {
               aria-current={isActive ? "page" : undefined}
               data-interaccion={active === "parati" && tab.id === "following" ? "inicio_ir_siguiendo"
                 : active === "following" && tab.id === "parati" ? "siguiendo_ir_inicio" : undefined}
+              data-interaccion-control={active === "parati" && tab.id === "solicitudes" ? "ir_solicitudes"
+                : active === "parati" && tab.id === "comunidades" ? "ir_comunidades" : undefined}
               className={cn(
                 "shrink-0 whitespace-nowrap font-heading text-[19px] font-extrabold tracking-tight transition-colors",
                 tab.brand
