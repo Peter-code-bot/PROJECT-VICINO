@@ -127,6 +127,7 @@ export function EventosSeccion({ communityId, iniciales, error }: EventosSeccion
       <button
         type="button"
         onClick={() => abrirFormulario(null)}
+        data-interaccion-control="crear_evento"
         className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[color:var(--fg)] px-4 text-[13px] font-semibold text-[color:var(--bg)] transition-opacity disabled:opacity-40"
       >
         <Plus className="h-4 w-4" aria-hidden="true" />
@@ -161,6 +162,7 @@ export function EventosSeccion({ communityId, iniciales, error }: EventosSeccion
                       type="button"
                       onClick={() => abrirFormulario(evento)}
                       aria-label={`Editar ${evento.titulo}`}
+                      data-interaccion-control="editar_evento"
                       className={CLASE_BOTON}
                     >
                       <Pencil className="h-4 w-4" aria-hidden="true" />
@@ -170,6 +172,7 @@ export function EventosSeccion({ communityId, iniciales, error }: EventosSeccion
                       type="button"
                       onClick={() => setPorCancelar(evento)}
                       aria-label={`Cancelar ${evento.titulo}`}
+                      data-interaccion-control="cancelar_evento"
                       className={cn(CLASE_BOTON, "text-[color:var(--danger,#dc2626)]")}
                     >
                       <Ban className="h-4 w-4" aria-hidden="true" />
@@ -181,6 +184,7 @@ export function EventosSeccion({ communityId, iniciales, error }: EventosSeccion
                   type="button"
                   onClick={() => abrirAsistentes(evento)}
                   aria-label={`Asistentes de ${evento.titulo}`}
+                  data-interaccion-control="ver_asistentes_evento"
                   className={CLASE_BOTON}
                 >
                   <Users className="h-4 w-4" aria-hidden="true" />

@@ -99,12 +99,12 @@ function PanelQr({ enlace }: { enlace: string }) {
       {/* eslint-disable-next-line @next/next/no-img-element -- data URL generada aqui */}
       <img src={imagen} alt="Código QR de la invitación" className="h-56 w-56 rounded-xl bg-white" />
       {nativa ? (
-        <EnlaceExterno href={`${enlace}/qr`} className={CLASE_BOTON}>
+        <EnlaceExterno href={`${enlace}/qr`} data-interaccion-control="qr_invitacion" className={CLASE_BOTON}>
           <ExternalLink className="h-4 w-4" aria-hidden="true" />
           Abrir imagen
         </EnlaceExterno>
       ) : (
-        <a href={imagen} download="invitacion-vicino.png" className={CLASE_BOTON}>
+        <a href={imagen} download="invitacion-vicino.png" data-interaccion-control="qr_invitacion" className={CLASE_BOTON}>
           <Download className="h-4 w-4" aria-hidden="true" />
           Descargar QR
         </a>
@@ -146,11 +146,11 @@ export function InvitacionFilaItem({ invitacion, nombreComunidad, esPrivada, aho
 
       {vigente && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => void copiar(enlace)} className={CLASE_BOTON}>
+          <button type="button" onClick={() => void copiar(enlace)} data-interaccion-control="copiar_invitacion" className={CLASE_BOTON}>
             <Copy className="h-4 w-4" aria-hidden="true" />
             Copiar
           </button>
-          <EnlaceExterno href={enlaceWhatsApp(textoInvitacion(nombreComunidad, enlace))} className={CLASE_BOTON}>
+          <EnlaceExterno href={enlaceWhatsApp(textoInvitacion(nombreComunidad, enlace))} data-interaccion-control="whatsapp_invitacion" className={CLASE_BOTON}>
             <MessageCircle className="h-4 w-4" aria-hidden="true" />
             WhatsApp
             <span className="sr-only"> (se abre fuera de VICINO)</span>
@@ -159,6 +159,7 @@ export function InvitacionFilaItem({ invitacion, nombreComunidad, esPrivada, aho
             type="button"
             aria-expanded={qrAbierto}
             onClick={() => setQrAbierto((v) => !v)}
+            data-interaccion-control="qr_invitacion"
             className={CLASE_BOTON}
           >
             <QrCode className="h-4 w-4" aria-hidden="true" />
@@ -167,6 +168,7 @@ export function InvitacionFilaItem({ invitacion, nombreComunidad, esPrivada, aho
           <button
             type="button"
             onClick={() => onRevocar(invitacion)}
+            data-interaccion-control="revocar_invitacion"
             className={cn(CLASE_BOTON, "text-[color:var(--danger,#dc2626)]")}
           >
             <Ban className="h-4 w-4" aria-hidden="true" />

@@ -10,6 +10,7 @@ import {
   enlaceEstadisticas, seleccionarEstadisticas, seccionesEstadisticas,
   type AccionEstadistica, type SubseccionEstadistica,
 } from "@/lib/admin/estadisticas-catalogo";
+import type { EstadisticasDominio } from "@/lib/admin/estadisticas-dominio";
 import type { EstadisticasVentasChat } from "@/lib/admin/estadisticas-ventas-chat";
 import type { InteraccionesSecciones } from "@/lib/metricas/interacciones-sesion";
 
@@ -89,7 +90,7 @@ function Portada() {
         </li>
         {otras.map(seccion => <li key={seccion.id}>{mostrar(seccion)}</li>)}
         <li>
-          <Acceso titulo="Indicadores generales" descripcion="Activación y recorrido de compra" href={enlaceEstadisticas("general")} icono={ChartNoAxesColumnIncreasing} />
+          <Acceso titulo="Indicadores generales" descripcion="Activación, respuesta en 24 h y recorrido de compra" href={enlaceEstadisticas("general")} icono={ChartNoAxesColumnIncreasing} />
         </li>
       </ul>
     </div>
@@ -168,20 +169,24 @@ function FilaAccion({ accion, fila, disponible }: {
   );
 }
 
-function Resultados({ grupo, disponibles, ventas }: {
+type FilaDominio = EstadisticasDominio["filas"][number];
+
+function Resultados({ grupo, disponibles, ventas, dominio }: {
   grupo: SubseccionEstadistica;
   disponibles?: Extract<InteraccionesSecciones, { estado: "disponible" }>;
   ventas?: EstadisticasVentasChat;
+  dominio?: EstadisticasDominio;
 }) {
   const resultados = grupo.acciones.filter(accion => typeof accion !== "string" && (
-    "resultadoVenta" in accion || ("evento" in accion && accion.evento === "publicar:publicacion_creada")
+    "resultadoVenta" in accion || "resultadoDominio" in accion || ("evento" in accion && accion.evento === "publicar:publicacion_creada")
   ));
   if (!resultados.length) return null;
+  const corte = ventas ?? dominio;
   return (
     <section aria-labelledby="estadisticas-resultados" className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="estadisticas-resultados" className="font-heading text-lg font-semibold">Resultados registrados</h2>
-        {ventas && <p className="text-xs text-muted-foreground">{etiquetaCorte(ventas.inicio, ventas.fin)} · Ciudad de México</p>}
+        {corte && <p className="text-xs text-muted-foreground">{etiquetaCorte(corte.inicio, corte.fin)} · Ciudad de México</p>}
       </div>
       <ul className="superficie-estadisticas filas-estadisticas divide-y divide-border/40 overflow-hidden rounded-2xl border border-border/40 bg-card">
         {resultados.map(accion => {
@@ -193,6 +198,18 @@ function Resultados({ grupo, disponibles, ventas }: {
               : ventas ? "Muestra insuficiente" : "Sin medición";
             return (
               <li key={accion.resultadoVenta} className="flex min-h-12 items-center gap-3 px-3.5 py-2.5">
+                <ResumenFila etiqueta={accion.etiqueta} personas={personas} total={fila?.total} />
+              </li>
+            );
+          }
+          if ("resultadoDominio" in accion) {
+            const fila: FilaDominio | undefined = dominio?.filas.find(item => item.accion === accion.resultadoDominio);
+            const unidad = accion.resultadoDominio === "enlaces_externos" ? "tiendas únicas" : "personas únicas";
+            const personas = fila?.personas != null
+              ? `${numeros.format(fila.personas)} ${unidad}`
+              : dominio ? "Muestra insuficiente" : "Sin medición";
+            return (
+              <li key={accion.resultadoDominio} className="flex min-h-12 items-center gap-3 px-3.5 py-2.5">
                 <ResumenFila etiqueta={accion.etiqueta} personas={personas} total={fila?.total} />
               </li>
             );
@@ -209,11 +226,16 @@ function Resultados({ grupo, disponibles, ventas }: {
   );
 }
 
-function Detalle({ grupo, dato, ventas }: { grupo: SubseccionEstadistica; dato?: InteraccionesSecciones; ventas?: EstadisticasVentasChat }) {
+function Detalle({ grupo, dato, ventas, dominio }: {
+  grupo: SubseccionEstadistica;
+  dato?: InteraccionesSecciones;
+  ventas?: EstadisticasVentasChat;
+  dominio?: EstadisticasDominio;
+}) {
   const disponibles = dato?.estado === "disponible" ? dato : undefined;
   const porEvento = new Map(disponibles?.secciones.flatMap(item => item.filas.map(fila => [fila.evento, fila] as const)));
   const controles = grupo.acciones.filter(accion => typeof accion === "string" || (
-    !("resultadoVenta" in accion) && (!("evento" in accion) || accion.evento !== "publicar:publicacion_creada")
+    !("resultadoVenta" in accion) && !("resultadoDominio" in accion) && (!("evento" in accion) || accion.evento !== "publicar:publicacion_creada")
   ));
   return (
     <>
@@ -232,16 +254,17 @@ function Detalle({ grupo, dato, ventas }: { grupo: SubseccionEstadistica; dato?:
           ))}
         </ul>
       </section>
-      <Resultados grupo={grupo} disponibles={disponibles} ventas={ventas} />
+      <Resultados grupo={grupo} disponibles={disponibles} ventas={ventas} dominio={dominio} />
     </>
   );
 }
 
-export function EstadisticasPanel({ seccion, subseccion, dato, ventas }: {
+export function EstadisticasPanel({ seccion, subseccion, dato, ventas, dominio }: {
   seccion?: string;
   subseccion?: string;
   dato?: InteraccionesSecciones;
   ventas?: EstadisticasVentasChat;
+  dominio?: EstadisticasDominio;
 }) {
   const { area, grupo } = seleccionarEstadisticas(seccion, subseccion);
   return (
@@ -253,7 +276,7 @@ export function EstadisticasPanel({ seccion, subseccion, dato, ventas }: {
           etiqueta: grupo ? `Volver a ${area.titulo}` : "Volver a Estadísticas",
         } : undefined}
       />
-      {grupo ? <Detalle grupo={grupo} dato={dato} ventas={ventas} /> : area ? (
+      {grupo ? <Detalle grupo={grupo} dato={dato} ventas={ventas} dominio={dominio} /> : area ? (
         <ul className="space-y-2">
           {area.grupos.map(item => (
             <li key={item.id}>

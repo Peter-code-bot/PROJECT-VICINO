@@ -3,10 +3,13 @@ import { BehaviorPanel } from "@/components/metricas/behavior-panel";
 import { EstadisticasCategoriasPanel } from "@/components/metricas/estadisticas-categorias-panel";
 import { EncabezadoEstadisticas, EstadisticasPanel } from "@/components/metricas/estadisticas-panel";
 import { RecorridoCompraPanel } from "@/components/metricas/recorrido-compra-panel";
+import { RespuestaConsultasPanel } from "@/components/metricas/respuesta-consultas-panel";
 import { activacionSchema, type ActivacionPanel } from "@/lib/admin/activacion-panel";
-import { enlaceEstadisticas, seleccionarEstadisticas } from "@/lib/admin/estadisticas-catalogo";
+import { enlaceEstadisticas, seleccionarEstadisticas, subseccionUsaDominio } from "@/lib/admin/estadisticas-catalogo";
 import { estadisticasCategoriasSchema } from "@/lib/admin/estadisticas-categorias";
+import { estadisticasDominioSchema } from "@/lib/admin/estadisticas-dominio";
 import { estadisticasVentasChatSchema } from "@/lib/admin/estadisticas-ventas-chat";
+import { respuestaConsultasSchema, type RespuestaConsultasPanel as CorteRespuesta } from "@/lib/admin/respuesta-consultas-panel";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { recorridoCompraSchema, type RecorridoCompraPanel as CorteDeCompra } from "@/lib/admin/recorrido-compra-panel";
 import { metricsPeriod } from "@/lib/metricas/read-report";
@@ -35,8 +38,9 @@ export default async function AdminEstadisticasPage({ searchParams }: {
 
   if (seccion === "general" || (!seccion && periodo)) {
     const dias = metricsPeriod(periodo);
-    const [resultado, compra, comportamiento] = await Promise.all([
+    const [resultado, respuestaConsultasRes, compra, comportamiento] = await Promise.all([
       supabase.rpc("obtener_activacion_panel"),
+      supabase.rpc("obtener_respuesta_consultas_panel"),
       supabase.rpc("obtener_recorrido_compra_panel"),
       loadBehaviorReport("admin", dias),
     ]);
@@ -44,6 +48,10 @@ export default async function AdminEstadisticasPage({ searchParams }: {
     let activacion: ActivacionPanel = { estado: "error" };
     if (resultado.error?.code === "PGRST202") activacion = { estado: "sin_medicion" };
     else if (!resultado.error && analisis.success) activacion = analisis.data;
+    const analisisRespuesta = respuestaConsultasSchema.safeParse(respuestaConsultasRes.data);
+    let respuestaConsultas: CorteRespuesta = { estado: "error" };
+    if (respuestaConsultasRes.error?.code === "PGRST202") respuestaConsultas = { estado: "sin_medicion" };
+    else if (!respuestaConsultasRes.error && analisisRespuesta.success) respuestaConsultas = analisisRespuesta.data;
     const corteCompra = recorridoCompraSchema.safeParse(compra.data);
     let recorridoCompra: CorteDeCompra = { estado: "error" };
     if (compra.error?.code === "PGRST202") recorridoCompra = { estado: "sin_medicion" };
@@ -53,6 +61,7 @@ export default async function AdminEstadisticasPage({ searchParams }: {
       <div className="space-y-5">
         <EncabezadoEstadisticas titulo="Indicadores generales" regresar={{ href: enlaceEstadisticas(), etiqueta: "Volver a Estadísticas" }} />
         <ActivacionResumen dato={activacion} />
+        <RespuestaConsultasPanel dato={respuestaConsultas} />
         <RecorridoCompraPanel dato={recorridoCompra} />
         <BehaviorPanel result={comportamiento} scope="admin" days={dias} />
       </div>
@@ -62,10 +71,11 @@ export default async function AdminEstadisticasPage({ searchParams }: {
   const { area, grupo } = seleccionarEstadisticas(seccion, subseccion);
   if (!grupo) return <EstadisticasPanel seccion={area?.id} />;
 
-  const [interacciones, confirmaciones] = await Promise.all([
+  const [interacciones, confirmaciones, dominioRes] = await Promise.all([
     supabase.rpc("obtener_interacciones_secciones_panel"),
     area?.id === "chat" && grupo.id === "confirmaciones-de-venta"
       ? supabase.rpc("obtener_estadisticas_ventas_chat") : null,
+    subseccionUsaDominio(grupo) ? supabase.rpc("obtener_estadisticas_dominio_panel") : null,
   ]);
   const corte = interaccionesSeccionesSchema.safeParse(interacciones.data);
   let dato: InteraccionesSecciones = !interacciones.error && corte.success ? corte.data : { estado: "error" };
@@ -87,8 +97,10 @@ export default async function AdminEstadisticasPage({ searchParams }: {
     }
   }
   const ventas = estadisticasVentasChatSchema.safeParse(confirmaciones?.data);
+  const dominio = estadisticasDominioSchema.safeParse(dominioRes?.data);
   return (
     <EstadisticasPanel seccion={area?.id} subseccion={grupo.id} dato={dato}
-      ventas={!confirmaciones?.error && ventas.success ? ventas.data : undefined} />
+      ventas={!confirmaciones?.error && ventas.success ? ventas.data : undefined}
+      dominio={!dominioRes?.error && dominio.success ? dominio.data : undefined} />
   );
 }
