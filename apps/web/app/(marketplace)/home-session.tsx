@@ -275,7 +275,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                   <p className="mb-6 text-sm leading-relaxed text-[color:var(--fg-muted)]">
                     Cambia tu ubicación para explorar otras zonas con más actividad.
                   </p>
-                  <Link
+                  <Link data-interaccion-control="explorar_mapa"
                     href="/buscar"
                     className="inline-flex items-center gap-2 rounded-xl bg-[color:var(--brand)] px-6 py-3 font-semibold text-white shadow-[var(--shadow-glow)] transition-all duration-200 hover:bg-[color:var(--brand-dark)] active:scale-[0.97]"
                   >
@@ -431,7 +431,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <Link href={`/vendedor/${store.id}`} className="font-medium text-[color:var(--fg)] truncate block">
+                          <Link href={`/vendedor/${store.id}`} data-interaccion="siguiendo_abrir_tienda" className="font-medium text-[color:var(--fg)] truncate block">
                             {publicProfileName(store)}
                           </Link>
                           <div className="text-[13px] text-[color:var(--fg-muted)] mt-0.5">A 2 km de ti</div>

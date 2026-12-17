@@ -61,7 +61,7 @@ test("el aviso de pagina sin cargar es una constante, con sus textos letra por l
     detalle: "Comprueba tu conexión e intenta de nuevo.",
   });
   const html = renderToStaticMarkup(
-    createElement(ErrorDePagina, { error: new Error("prueba"), unstable_retry: () => {} }),
+    createElement(ErrorDePagina, { error: new Error("prueba"), reset: () => {}, retry: () => {} }),
   );
   assert.match(html, new RegExp(`<h1[^>]*>${PAGINA_NO_CARGO.titulo}</h1>`));
   assert.match(html, new RegExp(`<p[^>]*>${PAGINA_NO_CARGO.detalle}</p>`));

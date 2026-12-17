@@ -4,7 +4,6 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { productMapZone } from "@/lib/geo/product-map-zone";
 import { ENCUADRE_CERCANO, ENCUADRE_ZONA, productMapSnapshot } from "@/lib/geo/product-map-snapshot";
 import { leerUbicacionPublica } from "@/lib/geo/ubicacion-publica-servidor";
 import { decimalesRejillaAproximada } from "@/lib/geo/ubicacion-publica";
@@ -37,9 +36,10 @@ function unavailable(status: number, code: string, retryAfter?: string) {
 }
 
 /**
- * PNG del dato publico autorizado de una publicacion: el punto exacto que eligio
- * su vendedor o la celda aproximada (~1 km, o ~110 m con VICINO_MAPA_RPC=v3),
+ * PNG del dato publico autorizado de una publicacion: el punto exacto de un
+ * local revisado o la celda aproximada (~1 km, o ~110 m con VICINO_MAPA_RPC=v3),
  * calculado por la base igual que en el mapa (ubicacion_publica_de_publicacion).
+ * Si esa funcion no responde, 503: no hay otro camino.
  *
  * La imagen no lleva coordenadas en la URL ni datos de nadie, y se cachea SOLO
  * en el navegador (`private`): una CDN compartida seguiria sirviendo el mapa de
@@ -69,7 +69,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const admin = createAdminClient();
     // Privileged read only after authorization.
     const lectura = await leerUbicacionPublica(admin, visible.id, decimalesRejillaAproximada(process.env.VICINO_MAPA_RPC));
-    if (lectura.estado === "sin-funcion") return imagenSinMigracion(admin, visible, dark);
     if (lectura.estado === "error") return unavailable(503, "temporarily_unavailable", "5");
     const { ubicacion } = lectura;
     if (!ubicacion.punto) return unavailable(404, "location_missing");
@@ -80,8 +79,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (errorVigencia) return unavailable(503, "temporarily_unavailable", "5");
     if (!vigente) return unavailable(404, "not_available");
     if (vigente.updated_at !== visible.updated_at) {
-      // updated_at pertenece a TODA la fila: una vista u otra edición ajena a
-      // geo puede avanzar mientras se abre la ficha. Solo toleramos ese cambio
+      // updated_at pertenece a TODA la fila: otra edición ajena a geo (y una
+      // vista, mientras 20261214130000 no esté aplicada) puede avanzar mientras
+      // se abre la ficha. Solo toleramos ese cambio
       // si una segunda lectura devuelve exactamente la misma proyección pública
       // (incluida su revisión), seguida de RLS y una versión de fila estable.
       // Una segunda carrera falla cerrado; nunca se reintenta indefinidamente.
@@ -119,28 +119,4 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     });
     return unavailable(503, "temporarily_unavailable", "5");
   }
-}
-
-/**
- * Mientras la migracion 20261108210000 no este aplicada (el preview de la rama
- * apunta a la base de produccion): el camino de antes, celda de ~1 km desde
- * ubicacion_geo, fijado al updated_at ya autorizado para rechazar una edicion
- * concurrente. Se borra cuando la migracion este en produccion.
- */
-async function imagenSinMigracion(
-  admin: ReturnType<typeof createAdminClient>,
-  visible: { id: string; updated_at: string | null },
-  dark: boolean,
-) {
-  const query = admin.from("products_services").select("ubicacion_geo").eq("id", visible.id).neq("estatus", "eliminado");
-  const { data: location, error: locationError } = await (visible.updated_at
-    ? query.eq("updated_at", visible.updated_at) : query.is("updated_at", null)).maybeSingle();
-  if (locationError) return unavailable(503, "temporarily_unavailable", "5");
-  if (!location) return unavailable(409, "location_changed", "1");
-  const zone = productMapZone(location.ubicacion_geo);
-  if (!zone) return unavailable(404, "location_missing");
-  const bytes = await productMapSnapshot(zone, dark);
-  return new Response(bytes, {
-    headers: { ...privateHeaders, "Cache-Control": "private, max-age=86400", "Content-Type": "image/png" },
-  });
 }

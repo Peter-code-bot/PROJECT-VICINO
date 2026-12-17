@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PUBLIC_LOCATION_FALLBACK } from "@vicino/shared";
 import {
   MENSAJE_LOCAL_REVISADO,
   cambiosAlEditar,
+  etiquetaPublicaAproximada,
   leerEntradaUbicacion,
   mismoPunto,
   ubicacionAlCrear,
@@ -103,4 +105,47 @@ test("mismoPunto tolera el ir y volver como texto, y nada mas", () => {
   assert.equal(mismoPunto(PUNTO, { lat: PUNTO.lat + 1e-7, lng: PUNTO.lng }), false);
   assert.equal(mismoPunto(PUNTO, { lat: null, lng: null }), false);
   assert.equal(mismoPunto(null, { lat: PUNTO.lat, lng: PUNTO.lng }), false);
+});
+
+test("etiqueta aproximada: quita el código postal y deja colonia y ciudad", () => {
+  assert.equal(etiquetaPublicaAproximada("Centro, Puebla, CP 72000"), "Centro, Puebla");
+  assert.equal(etiquetaPublicaAproximada("Centro, Puebla, C.P. 72000"), "Centro, Puebla");
+  assert.equal(etiquetaPublicaAproximada(" La Paz ,Puebla "), "La Paz, Puebla");
+  assert.equal(etiquetaPublicaAproximada("Infonavit San Bartolo 2a. Sección, Puebla"), "Infonavit San Bartolo 2a. Sección, Puebla");
+  assert.equal(etiquetaPublicaAproximada(PUBLIC_LOCATION_FALLBACK), PUBLIC_LOCATION_FALLBACK);
+  assert.equal(etiquetaPublicaAproximada(null), null);
+});
+
+test("etiqueta aproximada: lo que es más fino que colonia y ciudad pasa a la genérica", () => {
+  assert.equal(etiquetaPublicaAproximada("Av. Juárez 2915, La Paz, 72160 Puebla, Pue., México"), PUBLIC_LOCATION_FALLBACK);
+  assert.equal(etiquetaPublicaAproximada("Calle Reforma, Centro, Puebla"), PUBLIC_LOCATION_FALLBACK);
+  assert.equal(etiquetaPublicaAproximada("Reforma 72000 Puebla"), PUBLIC_LOCATION_FALLBACK);
+  assert.equal(etiquetaPublicaAproximada("CP 72000"), PUBLIC_LOCATION_FALLBACK);
+  assert.equal(etiquetaPublicaAproximada(" , "), PUBLIC_LOCATION_FALLBACK);
+});
+
+test("etiqueta aproximada: un número de casa sin colonia o unas coordenadas pasan a la genérica", () => {
+  // Sin colonia, el geocodificador pone el número exterior en su lugar.
+  assert.equal(etiquetaPublicaAproximada("2915, Puebla, CP 72160"), PUBLIC_LOCATION_FALLBACK);
+  assert.equal(etiquetaPublicaAproximada("12B, Puebla"), PUBLIC_LOCATION_FALLBACK);
+  assert.equal(etiquetaPublicaAproximada("19.0414, -98.2064"), PUBLIC_LOCATION_FALLBACK);
+});
+
+test("al guardar un punto aproximado, la etiqueta pública no lleva código postal ni calle", () => {
+  const conCp = cambiosAlEditar(entrada({ ...conPunto(OTRO), ubicacion_accion: "fijar", ubicacion_precision: "aproximada", ubicacion: "Centro, Puebla, CP 72000" }), null);
+  assert.ok(conCp.ok);
+  assert.equal(conCp.valor.ubicacion, "Centro, Puebla");
+  // Formulario anterior que mueve el pin con una dirección completa.
+  const calle = cambiosAlEditar(entrada({ ...conPunto(OTRO), ubicacion: "Av. Juárez 2915, La Paz, 72160 Puebla" }), { lat: PUNTO.lat, lng: PUNTO.lng });
+  assert.ok(calle.ok);
+  assert.equal(calle.valor.ubicacion, PUBLIC_LOCATION_FALLBACK);
+});
+
+test("al publicar, la etiqueta pública queda en colonia y ciudad", () => {
+  const conCp = ubicacionAlCrear(entrada({ ...conPunto(), ubicacion: "Centro, Puebla, CP 72000" }));
+  assert.ok(conCp.ok);
+  assert.equal(conCp.valor.ubicacion, "Centro, Puebla");
+  const sinEtiqueta = ubicacionAlCrear(entrada(conPunto()));
+  assert.ok(sinEtiqueta.ok);
+  assert.equal(sinEtiqueta.valor.ubicacion, null);
 });

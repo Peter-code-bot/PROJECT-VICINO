@@ -39,9 +39,9 @@ export async function load(file: string, client: object, overrides: Record<strin
         if (!reales.has(specifier)) { reales.set(specifier, real); archivos.push(real); }
         continue;
       }
-      // zod se carga de verdad: los cargadores validan con el (homeSearchSchema) y
-      // un stub `()=>null` deja `z.enum` sin funcion antes de llegar a la consulta.
-      if (specifier === 'next/server' || specifier === 'zod' || specifier.startsWith('react')) continue;
+      // zod, react y @vicino/shared se cargan de verdad: los cargadores y acciones
+      // validan esquemas compartidos (homeSearchSchema, respondPurchaseIntentSchema, etc.).
+      if (specifier === 'next/server' || specifier === 'zod' || specifier === '@vicino/shared' || specifier === '@/lib/reviews/read' || specifier.startsWith('react')) continue;
       const names = statement.importClause?.namedBindings;
       const lines: string[] = [];
       if (statement.importClause?.name) lines.push('export default ()=>null;');
@@ -58,6 +58,9 @@ export async function load(file: string, client: object, overrides: Record<strin
         if (name === 'filasCampus') value = '()=>({filas:[],truncado:false})';
         if (name === 'redirect' || name === 'notFound') value = `()=>{throw new Error("UNEXPECTED_${name}")}`;
         if (name === 'catalogFailure') value = '()=>({kind:"network",message:"unavailable"})';
+        if (name === 'legalStateSchema') value = '{safeParse:(v)=>({success:true,data:v&&typeof v==="object"&&"confirmed" in v?v:{confirmed:true,documents:[]}})}';
+        if (name === 'rutaConfirmacionCuenta') value = '()=>"/confirmar-cuenta"';
+        if (name === 'esCategoriaDeFicha') value = '(c)=>typeof c==="string"&&c.length>0';
         if (name === 'CATEGORIES') value = '[]';
         if (name === 'parseRadiusCookie') value = '()=>25000';
         // El resolutor de sesion de los cargadores de /api/session (lib/session-auth.ts):
@@ -74,9 +77,15 @@ export async function load(file: string, client: object, overrides: Record<strin
     }
   }
   for (const [name, source] of Object.entries(overrides)) mocks.set(name, source);
-  const result = await esbuild.build({ entryPoints: [file], bundle: true, platform: 'node', format: 'cjs', write: false, jsx: 'automatic',
-    plugins: [{ name: 'isolated-imports', setup(build: { onResolve: (options: object, cb: (args: { path: string; kind: string }) => unknown) => void; onLoad: (options: object, cb: (args: { path: string }) => unknown) => void }) {
-      build.onResolve({ filter: /.*/ }, (args) => args.kind === 'entry-point' ? undefined : reales.has(args.path) ? { path: reales.get(args.path) } : mocks.has(args.path) ? { path: args.path, namespace: 'fake' } : { path: args.path, external: true });
+  const result = await esbuild.build({ entryPoints: [file], bundle: true, platform: 'node', format: 'cjs', write: false, jsx: 'automatic', tsconfig: path.join(web, 'tsconfig.json'),
+    plugins: [{ name: 'isolated-imports', setup(build: { onResolve: (options: object, cb: (args: { path: string; kind: string; importer: string }) => unknown) => void; onLoad: (options: object, cb: (args: { path: string }) => unknown) => void }) {
+      build.onResolve({ filter: /.*/ }, (args) => {
+        if (args.kind === 'entry-point' || args.path === '@/lib/reviews/read') return undefined;
+        if (reales.has(args.path)) return { path: reales.get(args.path) };
+        if (mocks.has(args.path)) return { path: args.path, namespace: 'fake' };
+        if (args.importer.replace(/\\/g, '/').endsWith('/lib/reviews/read.ts') && args.path === './contracts') return undefined;
+        return { path: args.path, external: true };
+      });
       build.onLoad({ filter: /.*/, namespace: 'fake' }, (args) => ({ contents: mocks.get(args.path), loader: 'js' }));
     } }],
   });

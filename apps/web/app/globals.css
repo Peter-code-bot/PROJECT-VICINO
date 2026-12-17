@@ -42,6 +42,26 @@
   .discovery-control { transition: none; }
   .discovery-dialog { animation: none; }
 }
+
+/* Navegacion del marketplace segun orientacion y puntero (IPAD-NAV-01):
+   - Movil y tablet tactil en vertical (iPad portrait): Header + BottomNav.
+   - Tablet en horizontal (>= 768 px, landscape y alto >= 500 px para excluir
+     telefonos apaisados) y escritorio con puntero fino (>= 768 px, hover +
+     pointer fine): Sidebar lateral, sin Header movil ni BottomNav. */
+.shell-barra-lateral { display: none; }
+.shell-pie-escritorio { display: none; }
+.shell-cabecera-movil { display: block; }
+.shell-barra-inferior { display: flex; }
+.shell-relleno-inferior { padding-bottom: 5rem; }
+
+@media (min-width: 768px) and (orientation: landscape) and (min-height: 500px),
+       (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .shell-barra-lateral { display: flex; }
+  .shell-pie-escritorio { display: block; }
+  .shell-cabecera-movil { display: none; }
+  .shell-barra-inferior { display: none; }
+  .shell-relleno-inferior { padding-bottom: 0; }
+}
 }
 
 /* En Tailwind v4 el variant `dark:` es por media query POR DEFECTO, y este
@@ -509,6 +529,11 @@ h1, h2, h3, h4, h5, h6 {
      pieza blanca y no como vidrio (Pedro, 22-nov). Oscuro: mas abajo. */
   --lg-glass: rgb(255 255 255 / 0.5);
 }
+/* Las siete pestañas de administración conservan su área táctil a 320 px. */
+:root .lg-tab-bar.barra-vidrio-admin {
+  --lg-tab-width: clamp(44px, calc((100vw - 32px) / var(--lg-tabs, 7)), 72px);
+  --lg-tab-inset: clamp(0px, calc((100vw - 320px) / 2), 4px);
+}
 :root .lg-tab-bar.barra-vidrio .lg-tab { color: var(--lg-muted); }
 :root .lg-tab-bar.barra-vidrio .lg-tab-icon > svg { width: 24px; height: 24px; }
 :root .lg-tab-bar.barra-vidrio .lg-tab-tint .lg-tab-copy { font-weight: 600; }
@@ -536,6 +561,57 @@ h1, h2, h3, h4, h5, h6 {
    la clase y [data-theme] los pone a la vez public/theme-init.js. */
 :root.dark .lg-tab-bar.barra-vidrio { --lg-glass: rgb(40 40 40 / 0.52); }
 :root.dark .lg-tab-bar.cabecera-vidrio { --lg-glass: rgb(40 40 40 / 0.4); }
+
+/* Superficies de Estadísticas y barra inferior de administración. */
+.admin-contenido:has(.encabezado-estadisticas) {
+  background-color: transparent;
+  border-width: 0;
+  box-shadow: none;
+}
+.admin-contenido .superficie-estadisticas {
+  border-width: 0;
+  box-shadow: var(--shadow-md);
+}
+.admin-contenido .filas-estadisticas > li {
+  border-width: 0;
+}
+.admin-contenido .subdetalle-estadisticas {
+  border-width: 0;
+  background-color: var(--bg-elev-2);
+}
+.dark .admin-contenido:has(.encabezado-estadisticas) {
+  --fondo-bloque-estadisticas: color-mix(in srgb, var(--bg-elev-2) 94%, var(--fg));
+}
+.dark .admin-contenido .superficie-estadisticas {
+  background-color: var(--fondo-bloque-estadisticas);
+  box-shadow: none;
+}
+@media (hover: hover) {
+  .dark .admin-contenido a.superficie-estadisticas:hover {
+    background-color: color-mix(in srgb, var(--fondo-bloque-estadisticas) 92%, var(--fg));
+  }
+}
+:root .lg-tab-bar.barra-vidrio.barra-vidrio-admin {
+  --lg-glass: color-mix(in srgb, var(--card) 94%, transparent);
+  --lg-edge: transparent;
+  --lg-thumb-inset: 3px;
+}
+.dark .lg-tab-bar.barra-vidrio.barra-vidrio-admin {
+  --lg-glass: color-mix(in srgb, var(--bg-elev-2) 91%, var(--fg));
+  /* La lente pasa por encima de la etiqueta. El relleno deja leer el icono. */
+  --lg-selection: rgb(255 255 255 / 0.19);
+  --lg-lens: rgb(255 255 255 / 0.18);
+}
+.barra-vidrio-admin .lg-tab-bar-glass.lg-glass,
+:root .lg-tab-bar.barra-vidrio.barra-vidrio-admin .lg-tab-lens.lg-glass {
+  background-image: none;
+}
+.barra-vidrio-admin .lg-tab-bar-glass.lg-glass {
+  box-shadow: var(--shadow-md);
+}
+:where(.dark) .barra-vidrio-admin .lg-tab-bar-glass.lg-glass {
+  box-shadow: none;
+}
 
 /* Fondo de la cabecera: opaco bajo la barra de estado y bajo el logo, y
    transparente a la derecha, para que el contenido pase por detras de la

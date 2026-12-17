@@ -1,14 +1,40 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, MessageSquare } from "lucide-react";
+import { reportarError } from "@/lib/observability/reportar";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { cargarMuro, cargarMuroUnificado, publicarEnComunidad } from "@/app/(marketplace)/comunidades/actions";
-import type { PostComunidad, CursorComunidad } from "@/lib/comunidades/tipos";
+import { cargarEventosDePublicaciones } from "@/app/(marketplace)/comunidades/acciones-muro";
+import type { PostComunidad, CursorComunidad, PublicacionFijada } from "@/lib/comunidades/tipos";
+import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
+import { Fijadas } from "./fijadas";
 import { PostCard } from "./post-card";
 import { PostComposer, type EnvioDeMuro } from "./post-composer";
 
 const PAGINA = 30;
+
+const TAGS_EVENTOS = { action: "eventos_de_publicaciones@muro", area: "comunidades" } as const;
+
+/** Sin eventos: identidad estable, y lo unico que conoce el muro unificado. */
+const SIN_EVENTOS: ReadonlyMap<string, EventoConFoto> = new Map<string, EventoConFoto>();
+
+/**
+ * Suma eventos al mapa, por la publicacion de su hilo. Devuelve un mapa nuevo,
+ * o el mismo si no hay nada que sumar: un evento sin hilo no tiene donde
+ * pintarse.
+ */
+function conEventos(
+  previos: ReadonlyMap<string, EventoConFoto>,
+  nuevos: readonly EventoConFoto[],
+): ReadonlyMap<string, EventoConFoto> {
+  if (!nuevos.some((e) => e.post_id)) return previos;
+  const siguiente = new Map(previos);
+  for (const evento of nuevos) {
+    if (evento.post_id) siguiente.set(evento.post_id, evento);
+  }
+  return siguiente;
+}
 
 interface MuroComunidadProps {
   /** null = muro unificado de mis comunidades (feed_comunidades_explorar). */
@@ -28,12 +54,24 @@ interface MuroComunidadProps {
   puedoReaccionar?: boolean;
   puedoModerar?: boolean;
   vacio?: { titulo: string; texto: string };
+  /**
+   * Eventos de la primera pagina y de las fijadas (eventos_de_publicaciones):
+   * la publicacion de un evento pinta su tarjeta. Las paginas siguientes los
+   * piden solas. Solo el muro de una comunidad: en el unificado la publicacion
+   * de un evento se queda en su titulo (decision del plan).
+   */
+  initialEventos?: EventoConFoto[];
+  /** Fijadas (publicaciones_fijadas_de_comunidad): van arriba del muro. Solo el muro de una comunidad. */
+  initialFijadas?: PublicacionFijada[];
+  /** El mando: "Fijar" y "Quitar de fijadas" en el menu de cada publicacion. */
+  puedoFijar?: boolean;
 }
 
 /**
- * Muro paginado por cursor (created_at, id) con carga al llegar abajo. El
- * composer va arriba, como en cualquier muro; publicar hace prependLive sin
- * tocar el cursor (la nueva publicacion es mas reciente que todo lo cargado).
+ * Muro paginado por cursor (created_at, id) con carga al llegar abajo. Arriba
+ * van las fijadas y el composer, como en cualquier muro; publicar hace
+ * prependLive sin tocar el cursor (la nueva publicacion es mas reciente que
+ * todo lo cargado).
  */
 export function MuroComunidad({
   communityId,
@@ -46,7 +84,21 @@ export function MuroComunidad({
   puedoReaccionar = true,
   puedoModerar = false,
   vacio,
+  initialEventos,
+  initialFijadas,
+  puedoFijar = false,
 }: MuroComunidadProps) {
+  const deComunidad = communityId !== null;
+  // Eventos y fijadas se leen de los props SOLO al montar, como las
+  // publicaciones en useInfiniteCursor: despues mandan las paginas nuevas,
+  // fijar, quitar y borrar. El muro unificado no los usa aunque le lleguen.
+  const [eventos, setEventos] = useState<ReadonlyMap<string, EventoConFoto>>(() =>
+    deComunidad ? conEventos(SIN_EVENTOS, initialEventos ?? []) : SIN_EVENTOS,
+  );
+  const [fijadas, setFijadas] = useState<PublicacionFijada[]>(() => (deComunidad ? (initialFijadas ?? []) : []));
+  const idsFijadas = useMemo(() => new Set(fijadas.map((f) => f.id)), [fijadas]);
+  const puedoFijarAqui = deComunidad && puedoFijar;
+
   const {
     items: posts,
     isLoading,
@@ -57,10 +109,14 @@ export function MuroComunidad({
     removeItem,
     setItems,
   } = useInfiniteCursor<PostComunidad, CursorComunidad>({
-    action: async ({ cursor, limit }) =>
-      communityId
-        ? cargarMuro({ community_id: communityId, cursor, limit })
-        : cargarMuroUnificado({ cursor, limit }),
+    action: async ({ cursor, limit }) => {
+      if (!communityId) return cargarMuroUnificado({ cursor, limit });
+      const pagina = await cargarMuro({ community_id: communityId, cursor, limit });
+      // Las tarjetas llegan con su pagina: sin esperar, la publicacion de un
+      // evento se pintaria como texto y saltaria a tarjeta un momento despues.
+      if (!pagina.error && pagina.items.length > 0) await sumarEventos(pagina.items.map((p) => p.id));
+      return pagina;
+    },
     initialItems: initialPosts,
     initialCursor,
     limit: PAGINA,
@@ -80,6 +136,56 @@ export function MuroComunidad({
     obs.observe(el);
     return () => obs.disconnect();
   }, [hasMore, loadMore]);
+
+  /**
+   * Los eventos de una pagina nueva. Si la lectura falla, esas publicaciones
+   * se ven como cualquier otra (con su titulo): la tarjeta es un extra y no
+   * puede volver error una pagina del muro que si llego. Un `{ error }` ya lo
+   * reporto la accion si era inesperado; lo que se lanza (la red, el
+   * servidor) va a Sentry desde aqui.
+   */
+  async function sumarEventos(postIds: string[]): Promise<void> {
+    try {
+      const r = await cargarEventosDePublicaciones(postIds);
+      if ("data" in r) setEventos((prev) => conEventos(prev, r.data));
+    } catch (fallo) {
+      reportarError(fallo, { tags: TAGS_EVENTOS });
+    }
+  }
+
+  /**
+   * Un like (o un conteo nuevo) en una copia se refleja en la otra: la del
+   * muro y la fijada. Si la publicacion no esta fijada, las fijadas se
+   * devuelven tal cual y React no vuelve a pintar por ellas (el muro
+   * unificado nunca tiene fijadas).
+   */
+  function alCambiar(fresco: PostComunidad) {
+    setItems((prev) => prev.map((p) => (p.id === fresco.id ? fresco : p)));
+    setFijadas((prev) =>
+      prev.some((f) => f.id === fresco.id)
+        ? prev.map((f) => (f.id === fresco.id ? { ...f, ...fresco, fijada_at: f.fijada_at } : f))
+        : prev,
+    );
+  }
+
+  function alBorrar(postId: string) {
+    removeItem((p) => p.id === postId);
+    setFijadas((prev) => (prev.some((f) => f.id === postId) ? prev.filter((f) => f.id !== postId) : prev));
+  }
+
+  /**
+   * Fijar o quitar, ya confirmado por la base: el bloque de arriba y la
+   * etiqueta en el muro cambian sin recargar. La recien fijada va primero,
+   * como la ordena publicaciones_fijadas_de_comunidad (fijada_at descendente),
+   * y fijar de nuevo una fijada no la mueve.
+   */
+  function alFijar(post: PostComunidad, fijada: boolean) {
+    setFijadas((prev) => {
+      if (!fijada) return prev.filter((f) => f.id !== post.id);
+      if (prev.some((f) => f.id === post.id)) return prev;
+      return [{ ...post, fijada_at: new Date().toISOString() }, ...prev];
+    });
+  }
 
   async function publicar({ texto, imagenes }: EnvioDeMuro): Promise<string | null> {
     if (!communityId || !currentUser) return "Inicia sesión para publicar.";
@@ -111,8 +217,22 @@ export function MuroComunidad({
 
   return (
     <div className="space-y-3">
+      <Fijadas
+        publicaciones={fijadas}
+        eventos={eventos}
+        currentUserId={currentUser?.id ?? null}
+        puedoModerar={puedoModerar}
+        puedoReaccionar={puedoReaccionar}
+        puedoFijar={puedoFijarAqui}
+        nombreComunidad={communityNombre}
+        onFijada={alFijar}
+        onBorrada={alBorrar}
+        onCambio={alCambiar}
+      />
+
       {puedoPublicar && communityId && currentUser && (
         <PostComposer
+          accionInteraccion="publicar_post_comunidad"
           placeholder={`Comparte algo con ${communityNombre ?? "la comunidad"}`}
           communityId={communityId}
           autorId={currentUser.id}
@@ -142,8 +262,12 @@ export function MuroComunidad({
           puedoReaccionar={puedoReaccionar}
           nombreComunidad={communityNombre}
           conComunidad={communityId === null}
-          onBorrada={(id) => removeItem((p) => p.id === id)}
-          onCambio={(fresco) => setItems((prev) => prev.map((p) => (p.id === fresco.id ? fresco : p)))}
+          evento={eventos.get(post.id)}
+          fijada={idsFijadas.has(post.id)}
+          puedoFijar={puedoFijarAqui}
+          onFijada={alFijar}
+          onBorrada={alBorrar}
+          onCambio={alCambiar}
         />
       ))}
 

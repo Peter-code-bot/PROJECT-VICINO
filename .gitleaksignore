@@ -41,3 +41,17 @@
 #    del marcador de posicion en mayusculas, y cuya URL apunta a otro marcador
 #    equivalente en lugar de a un proyecto real.
 310b18bf053e7879a0899f2cc06e38298378a730:.claude/skills/capgo-skills/skills/capacitor-push-notifications/SKILL.md:curl-auth-header:229
+
+# --- 018fbc8: el saneo de Sentry oculta el token de las invitaciones ---
+#
+# Los cuatro hallazgos son tokens SINTETICOS de las pruebas del saneo de
+# Sentry. Cada uno son 64 caracteres hexadecimales que la prueba arma al
+# correr, repitiendo cuatro veces un literal de 16: los digitos y las letras
+# de la a a la f, en orden o al reves. Las pruebas los meten en una URL, una
+# cabecera o un evento para comprobar que salen como [token]; no abren
+# ninguna invitacion ni existen fuera de la prueba. Las pruebas que vinieron
+# despues usan un valor de baja entropia, que el detector no marca.
+018fbc89554a5b2af99360865541377893d200af:apps/web/lib/observability/saneo-sentry-navegador.test.ts:generic-api-key:296
+018fbc89554a5b2af99360865541377893d200af:apps/web/lib/observability/saneo-sentry-servidor.test.ts:generic-api-key:500
+018fbc89554a5b2af99360865541377893d200af:apps/web/lib/observability/saneo-sentry-servidor.test.ts:generic-api-key:548
+018fbc89554a5b2af99360865541377893d200af:apps/web/lib/observability/saneo-url.test.ts:generic-api-key:178

@@ -16,10 +16,10 @@
  * despues del plazo, la cookie cambia igual y session-data-provider, ya sin
  * marca, recarga con la cuenta nueva. Es el estado real, solo que mas tarde.
  */
-import * as Sentry from "@sentry/nextjs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
 import { borrarPistasDeCuenta } from "@/lib/chat/pista-de-cuenta";
+import { reportarError } from "@/lib/observability/reportar";
 import { createClient } from "@/lib/supabase/client";
 import { fetchConLimite } from "@/lib/supabase/fetch-con-limite";
 import type { Database } from "@/types/database.types";
@@ -37,7 +37,7 @@ export function reportarCuentas(paso: string, error: unknown, nivel: "warning" |
   // Solo el paso y la clase del error: por aqui no pasa ningun token.
   const estado = typeof error === "object" && error !== null ? (error as { status?: unknown }).status : undefined;
   try {
-    Sentry.captureException(error, {
+    reportarError(error, {
       level: nivel,
       tags: { modulo: "cuentas", paso },
       contexts: { auth: { status: typeof estado === "number" ? estado : null } },

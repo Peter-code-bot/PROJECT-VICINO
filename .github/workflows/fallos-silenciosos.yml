@@ -47,6 +47,16 @@ jobs:
             exit 1
           fi
 
+      # Que el secreto exista no dice que valga. Del 24-nov al 6-dic-2026 este
+      # workflow fallo en cada corrida con "Management API 401" y un volcado de
+      # error, y nada decia que el token habia caducado. Este paso lo dice una
+      # vez, con su nombre, y si falla no arranca ninguno de los dos de abajo.
+      - name: Comprobar que Supabase acepta el token
+        id: token
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/check-token-supabase.mjs
+
       - name: Leer net._http_response
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -55,11 +65,11 @@ jobs:
       # Otro fallo que no levanta ninguna alarma por su cuenta: texto guardado
       # con el caracter de reemplazo Unicode. Postgres lo acepta como cualquier
       # otro caracter, asi que un nombre corrupto se descubria cuando salia en
-      # una captura de pantalla (16-sep-2026, /admin/users). Va con `if:
-      # always()` para que un fallo del paso anterior no lo deje sin correr:
-      # son dos alarmas independientes.
+      # una captura de pantalla (16-sep-2026, /admin/users). Corre aunque el
+      # paso anterior falle, porque son dos alarmas independientes; pero no sin
+      # un token que Supabase acepte, que solo repetiria el mismo 401.
       - name: Buscar texto corrupto en lo que se lee en pantalla
-        if: always()
+        if: ${{ !cancelled() && steps.token.outcome == 'success' }}
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/check-texto-corrupto.mjs

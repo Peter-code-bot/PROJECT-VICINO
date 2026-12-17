@@ -6,7 +6,8 @@ import type { DecimalesRejilla, PrecisionUbicacion } from "./ubicacion-publica";
 /**
  * Lee el dato publico autorizado de UNA publicacion con el cliente admin:
  * public.ubicacion_publica_de_publicacion, la misma proyeccion que usa el mapa
- * (search_map_publications_v4). Solo service_role puede ejecutarla.
+ * (search_map_publications_v5). Solo service_role puede ejecutarla. Cualquier
+ * error de la base, tambien que la funcion no exista, es "error".
  *
  * NO autoriza: quien llama ya comprobo con el cliente del usuario (RLS) que la
  * publicacion es visible para esa cuenta. Es el mismo orden que seguia la
@@ -32,11 +33,7 @@ export interface UbicacionPublica {
 
 export type LecturaUbicacionPublica =
   | { estado: "ok"; ubicacion: UbicacionPublica }
-  /** La funcion aun no existe: migracion 20261108210000 sin aplicar. */
-  | { estado: "sin-funcion" }
   | { estado: "error"; error: unknown };
-
-const FUNCION_AUSENTE = "PGRST202";
 
 export async function leerUbicacionPublica(
   admin: ReturnType<typeof createAdminClient>,
@@ -47,7 +44,7 @@ export async function leerUbicacionPublica(
     p_product_id: productId,
     p_decimales: decimales,
   });
-  if (error) return error.code === FUNCION_AUSENTE ? { estado: "sin-funcion" } : { estado: "error", error };
+  if (error) return { estado: "error", error };
   const parsed = respuestaSchema.safeParse(data);
   if (!parsed.success) return { estado: "error", error: new Error("Respuesta de ubicacion publica invalida") };
   const r = parsed.data;

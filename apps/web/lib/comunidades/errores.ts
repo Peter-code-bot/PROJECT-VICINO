@@ -49,8 +49,29 @@ export const MENSAJE_GENERICO = "Algo salió mal. Intenta de nuevo.";
  * la palabra y solo una lleva tilde).
  */
 const ACENTUADO: Record<string, string> = {
-  "El centro solo se puede mover hasta 1 km del punto donde se fundo la comunidad.":
-    "El centro solo se puede mover hasta 1 km del punto donde se fundó la comunidad.",
+  // Comunidades para organizadores (20261214120000): enlaces, eventos, fijadas,
+  // organizador y miembros. Las frases sin tilde ("Faltan datos.", "El cupo va
+  // de 1 a 100000.") no entran: acentuar() las deja pasar tal cual.
+  "Caducidad invalida: elige 7, 30, 90 o 365 dias.": "Caducidad inválida: elige 7, 30, 90 o 365 días.",
+  "El evento no puede ser dentro de mas de un ano.": "El evento no puede ser dentro de más de un año.",
+  "El fin debe ser despues del inicio y a lo mas 14 dias despues.":
+    "El fin debe ser después del inicio y a lo más 14 días después.",
+  "El titulo debe tener entre 3 y 120 caracteres.": "El título debe tener entre 3 y 120 caracteres.",
+  "Esa comunidad no tiene dueno.": "Esa comunidad no tiene dueño.",
+  "Ese evento esta cancelado.": "Ese evento está cancelado.",
+  "Ese evento no esta disponible.": "Ese evento no está disponible.",
+  "Ese evento ya paso.": "Ese evento ya pasó.",
+  "Este enlace no existe o ya no esta disponible.": "Este enlace no existe o ya no está disponible.",
+  "Este enlace ya caduco. Pide uno nuevo a quien te lo compartio.":
+    "Este enlace ya caducó. Pide uno nuevo a quien te lo compartió.",
+  "Este enlace ya no esta activo. Pide uno nuevo a quien te lo compartio.":
+    "Este enlace ya no está activo. Pide uno nuevo a quien te lo compartió.",
+  "Este enlace ya se uso todas las veces permitidas. Pide uno nuevo a quien te lo compartio.":
+    "Este enlace ya se usó todas las veces permitidas. Pide uno nuevo a quien te lo compartió.",
+  "Foto invalida.": "Foto inválida.",
+  "La descripcion no puede pasar de 2000 caracteres.": "La descripción no puede pasar de 2000 caracteres.",
+  "La direccion no puede pasar de 200 caracteres.": "La dirección no puede pasar de 200 caracteres.",
+  "Unete a la comunidad para asistir.": "Únete a la comunidad para asistir.",
   "El mando no se quita desde aqui.": "El mando no se quita desde aquí.",
   "Esa comunidad es publica: puedes unirte directamente.": "Esa comunidad es pública: puedes unirte directamente.",
   "Esa comunidad no esta disponible.": "Esa comunidad no está disponible.",
@@ -84,6 +105,19 @@ const ACENTUADO_CON_NUMERO: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [
     /^Ya fundaste (\d+) comunidades \(limite maximo alcanzado\)\.$/,
     (m) => `Ya fundaste ${m[1]} comunidades (límite máximo alcanzado).`,
+  ],
+  // Comunidades para organizadores (20261214120000).
+  [
+    /^Esta comunidad ya creo (\d+) eventos hoy\. Intentalo manana\.$/,
+    (m) => `Esta comunidad ya creó ${m[1]} eventos hoy. Inténtalo mañana.`,
+  ],
+  [
+    /^Ya hay (\d+) eventos proximos en esta comunidad\.$/,
+    (m) => `Ya hay ${m[1]} eventos próximos en esta comunidad.`,
+  ],
+  [
+    /^Ya se crearon (\d+) enlaces hoy en esta comunidad\. Intentalo manana\.$/,
+    (m) => `Ya se crearon ${m[1]} enlaces hoy en esta comunidad. Inténtalo mañana.`,
   ],
 ];
 

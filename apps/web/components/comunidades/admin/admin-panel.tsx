@@ -8,13 +8,21 @@ import { Lock, Globe, MapPin, Loader2, Save } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { COMMUNITY_DESCRIPCION_MAX } from "@vicino/shared";
 import { editarDescripcion, editarVisibilidad } from "@/app/(marketplace)/comunidades/actions";
+import type { CursorPadron } from "@/lib/comunidades/miembros";
 import type {
   DetalleComunidad,
   CentroComunidad,
   SolicitudEnCola,
   MiembroComunidad,
   CursorComunidad,
+  InvitacionDeComunidad,
 } from "@/lib/comunidades/tipos";
+import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
+import { EventosSeccion } from "./eventos-seccion";
+import { InvitarSeccion } from "./invitar-seccion";
+import { MiembrosSeccion } from "./miembros-seccion";
+import { NumerosSeccion } from "./numeros-seccion";
+import { usePadron } from "./use-padron";
 import { MoverCentroSheet } from "./mover-centro-sheet";
 import { ModeradoresPanel } from "./moderadores-panel";
 import { SolicitudesCola } from "./solicitudes-cola";
@@ -25,8 +33,15 @@ interface AdminPanelProps {
   /** null cuando no soy owner (la RPC devuelve cero filas) o fallo la lectura. */
   centro: CentroComunidad | null;
   solicitudes: { items: SolicitudEnCola[]; cursor: CursorComunidad | null; error?: string };
-  miembros: { items: MiembroComunidad[]; error?: string };
+  /** Primera pagina del padron (50), para el mando. */
+  miembros: { items: MiembroComunidad[]; cursor: CursorPadron | null; error?: string };
+  /** Mi id: nadie se saca a si mismo. */
+  miUserId: string;
   topeModeradores: number;
+  /** Enlaces de invitacion (owner y moderador). */
+  invitaciones: { items: InvitacionDeComunidad[]; error?: string };
+  /** Eventos proximos, cancelados incluidos (owner y moderador). */
+  eventos: { items: EventoConFoto[]; error?: string };
 }
 
 function Seccion({
@@ -51,10 +66,19 @@ function Seccion({
 
 /**
  * Administracion de una comunidad. El owner ve todo; un moderador solo la
- * cola de solicitudes (decision 5). El nombre no se edita: es inmutable
- * (decision 1).
+ * cola de solicitudes (decision 5), los enlaces de invitacion y los eventos.
+ * El nombre no se edita: es inmutable (decision 1).
  */
-export function AdminPanel({ detalle, centro: centroInicial, solicitudes, miembros, topeModeradores }: AdminPanelProps) {
+export function AdminPanel({
+  detalle,
+  centro: centroInicial,
+  solicitudes,
+  miembros,
+  miUserId,
+  topeModeradores,
+  invitaciones,
+  eventos,
+}: AdminPanelProps) {
   const router = useRouter();
   const esOwner = detalle.mi_rol === "owner";
 
@@ -64,6 +88,8 @@ export function AdminPanel({ detalle, centro: centroInicial, solicitudes, miembr
   const [cambiandoVis, setCambiandoVis] = useState(false);
   const [centro, setCentro] = useState<CentroComunidad | null>(centroInicial);
   const [moverAbierto, setMoverAbierto] = useState(false);
+  // Un solo padron para Miembros y Moderadores.
+  const padron = usePadron(detalle.id, miembros);
 
   const descCambiada = descripcion.trim() !== (detalle.descripcion ?? "").trim();
 
@@ -119,6 +145,38 @@ export function AdminPanel({ detalle, centro: centroInicial, solicitudes, miembr
           />
         </Seccion>
       )}
+
+      <Seccion
+        titulo="Invitar"
+        texto="Enlaces para que la gente entre. Compártelos por WhatsApp o con un QR."
+      >
+        <InvitarSeccion
+          communityId={detalle.id}
+          nombreComunidad={detalle.nombre}
+          esPrivada={privada}
+          iniciales={invitaciones}
+        />
+      </Seccion>
+
+      <Seccion
+        titulo="Eventos"
+        texto="Crea y corrige los eventos de la comunidad. Avisamos a los miembros de cada evento nuevo."
+      >
+        <EventosSeccion communityId={detalle.id} iniciales={eventos.items} error={eventos.error} />
+      </Seccion>
+
+      <Seccion titulo="Miembros" texto="Quién está en la comunidad. Puedes sacar a quien no deba estar y vetarlo.">
+        <MiembrosSeccion
+          communityId={detalle.id}
+          miRol={esOwner ? "owner" : "moderator"}
+          miUserId={miUserId}
+          padron={padron}
+        />
+      </Seccion>
+
+      <Seccion titulo="Números" texto="Cuánta gente entra y cuántos van a tus eventos. Solo conteos.">
+        <NumerosSeccion communityId={detalle.id} />
+      </Seccion>
 
       {esOwner && (
         <>
@@ -220,7 +278,7 @@ export function AdminPanel({ detalle, centro: centroInicial, solicitudes, miembr
           <Seccion titulo="Moderadores" texto="Nombra a personas de confianza. Solo tú puedes nombrar o quitar.">
             <ModeradoresPanel
               communityId={detalle.id}
-              miembros={miembros.items}
+              padron={padron}
               topeModeradores={topeModeradores}
               error={miembros.error}
             />

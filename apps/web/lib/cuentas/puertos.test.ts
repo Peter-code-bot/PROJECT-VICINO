@@ -21,7 +21,8 @@ interface Puertos {
 }
 
 async function cargar(globales: Record<string, unknown> = {}, sentryDado?: ReturnType<typeof sentryEspia>) {
-  const sentry = sentryDado ?? sentryEspia();
+  // getClient: reportarError (lib/observability/reportar) solo usa @sentry/nextjs si tiene cliente.
+  const sentry = sentryDado ?? { ...sentryEspia(), getClient: () => ({}) };
   const registros: unknown[][] = [];
   const modulo = await cargarReal<Puertos>("lib/cuentas/puertos.ts", {
     globales,
@@ -99,6 +100,7 @@ test("un Sentry que lanza no cambia lo que recibe quien llama: reportar nunca ro
     captureMessage: () => {
       throw new Error("el SDK fallo");
     },
+    getClient: () => ({}),
   } as unknown as ReturnType<typeof sentryEspia>;
   const { modulo } = await cargar({ navigator: {} }, roto);
   // El respaldo avisa a Sentry (que lanza) y la tarea corre y devuelve lo de siempre.

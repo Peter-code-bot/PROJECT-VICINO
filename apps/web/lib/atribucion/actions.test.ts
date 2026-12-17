@@ -159,7 +159,7 @@ test("human message carries atomic immutable context; unavailable analytics stil
       const calls: string[] = [];
       const actions = await cargarReal<typeof import("../../app/(marketplace)/chat/actions")>("app/(marketplace)/chat/actions.ts", {
         // sendMessage delega el insert y las metricas en el nucleo de enviar.
-        aislarEntrada: { reales: ["@vicino/shared", "@/lib/atribucion/contrato", "@/lib/chat/nucleos/enviar"] },
+        aislarEntrada: { reales: ["@vicino/shared", "@/lib/atribucion/contrato", "@/lib/chat/nucleos/enviar", "@/lib/chat/quitar-etiquetas"] },
         stubs: {
           "@sentry/nextjs": {},
           "@/lib/rate-limit": { writeRateLimit: null, enforce: async () => ({ ok: true }) },
@@ -195,4 +195,37 @@ test("human message carries atomic immutable context; unavailable analytics stil
       process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED = "true";
     }
   } finally { if (before === undefined) delete process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED; else process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED = before; }
+});
+
+test("appointment notices survive a missing analytics column without retrying other failures", async () => {
+  for (const error of [null, { code: "PGRST204", message: "Column es_aviso_automatico is missing" },
+    { code: "PGRST204", message: "Another column is missing" }]) {
+    const marcas: unknown[] = [];
+    const actions = await cargarReal<typeof import("../../app/(marketplace)/chat/actions")>("app/(marketplace)/chat/actions.ts", {
+      // El aviso de cita pasa por el nucleo de enviar (lib/chat/nucleos/enviar.ts).
+      aislarEntrada: { reales: ["@vicino/shared", "@/lib/chat/nucleos/enviar", "@/lib/chat/quitar-etiquetas"] },
+      stubs: {
+        "@sentry/nextjs": {},
+        "@/lib/rate-limit": { enforce: async () => ({ ok: true }) },
+        "@/lib/supabase/server": { createClient: async () => ({
+          auth: { getUser: async () => ({ data: { user: { id: TOKEN } } }) },
+          rpc: async () => ({ data: TOKEN, error: null }),
+          from: () => ({ insert: (payload: Record<string, unknown>) => {
+            marcas.push(payload.es_aviso_automatico);
+            const errorActual = marcas.length === 1 ? error : null;
+            return { select: () => ({ single: async () => ({ data: errorActual ? null : { id: TOKEN }, error: errorActual }) }) };
+          } }),
+        }) },
+      },
+    });
+    const respuesta = await actions.avisarCitaEnChat({ sellerId: "22222222-2222-4222-8222-222222222222",
+      productId: "33333333-3333-4333-8333-333333333333", tituloProducto: "Prueba", fecha: "2026-12-15", hora: "10:00" });
+    if (error?.message === "Another column is missing") {
+      assert.deepEqual(respuesta, { error: error.message });
+      assert.deepEqual(marcas, [true]);
+    } else {
+      assert.ok("success" in respuesta && respuesta.success);
+      assert.deepEqual(marcas, error ? [true, undefined] : [true]);
+    }
+  }
 });

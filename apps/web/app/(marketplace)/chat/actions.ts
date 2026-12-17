@@ -202,6 +202,24 @@ export async function sendMessage(
   inquiryProductId?: string | null,
   replyToMessageId?: string | null,
 ) {
+  return guardarMensaje({ chatId, texto, attachments, inquiryProductId, replyToMessageId });
+}
+
+async function guardarMensaje({
+  chatId,
+  texto,
+  attachments = [],
+  inquiryProductId,
+  replyToMessageId,
+  avisoAutomatico = false,
+}: {
+  chatId: string;
+  texto: string;
+  attachments?: ChatAttachment[];
+  inquiryProductId?: string | null;
+  replyToMessageId?: string | null;
+  avisoAutomatico?: boolean;
+}) {
   // Antes de Auth y del rate limit, como siempre: un texto que no pasa no gasta
   // ni una consulta ni la cuota.
   if (!prevalidarTexto(texto, attachments).ok) return { error: "Mensaje inválido" };
@@ -220,7 +238,7 @@ export async function sendMessage(
   // una sola vez (ver prevalidarTexto).
   const resultado = await enviarMensaje(
     { supabase, userId: user.id },
-    { chatId, texto, adjuntos: attachments, inquiryProductId, replyToMessageId },
+    { chatId, texto, adjuntos: attachments, inquiryProductId, replyToMessageId, avisoAutomatico },
   );
   if ("error" in resultado) return { error: resultado.error };
   return { success: true as const, data: { id: resultado.data.id } };
@@ -273,7 +291,7 @@ export async function avisarCitaEnChat(params: {
   const texto =
     `Agende una cita para "${params.tituloProducto}" el ${cuando} a las ${params.hora}.`;
 
-  return sendMessage(chat.chatId, texto);
+  return guardarMensaje({ chatId: chat.chatId, texto, avisoAutomatico: true });
 }
 
 export async function markAsRead(chatId: string) {

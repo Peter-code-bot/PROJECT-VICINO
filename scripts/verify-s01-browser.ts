@@ -101,6 +101,7 @@ async function buildComponentBundles() {
     "@/lib/supabase/client": `export function createClient(){ return { storage: { from: () => ({ upload: async () => ({ error: null }) }) } }; }`,
     "@/lib/haptics": `export async function hapticMedium(){}`,
     "@sentry/nextjs": `export function captureException(){}`,
+    "@/lib/observability/reportar": `export function reportarError(){}`,
     "sonner": `export const toast = { error: () => {}, success: () => {} };`,
     "@/components/map/delivery-map": `export default function DeliveryMap(){ return null; }`,
     "@/components/product/product-media-cropper": `export function ProductMediaCropper(){ return null; }`,

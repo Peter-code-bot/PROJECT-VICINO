@@ -32,6 +32,7 @@ class Query {
   then(resolve, reject) { return Promise.resolve(this.result()).then(resolve, reject); }
   result() {
     if (this.table === "categories") return { data: (this.values ?? []).map((slug, i) => ({ id: i + 1, slug })), error: null };
+    if (this.table === "profiles") return { data: { id: state.userId, es_vendedor: state.esVendedor ?? true }, error: null };
     if (this.table !== "products_services") return { data: [], error: null };
     if (state.error) return { data: null, error: state.error };
     if (this.op === "insert") {
@@ -81,7 +82,7 @@ function loadTs(filename) {
   mod.require = (name) => {
     if (mocks[name]) return mocks[name];
     if (name.startsWith("@/")) return loadTs(path.resolve(web, `${name.slice(2)}.ts`));
-    if (name === "@vicino/shared") return loadTs(path.resolve(__dirname, "../packages/shared/src/validators/product.ts"));
+    if (name === "@vicino/shared") return loadTs(path.resolve(__dirname, "../packages/shared/src/index.ts"));
     if (name.startsWith(".")) return loadTs(path.resolve(path.dirname(filename), name.endsWith(".ts") ? name : `${name}.ts`));
     return requireWeb(name);
   };
@@ -180,6 +181,14 @@ async function test() {
       assert.deepEqual(state.revalidated, ["/perfil", "/", "/seller/listings"]);
     });
   }
+  await run("visibilidad disponible sin perfil vendedor: rechazado sin escribir", async () => {
+    state.esVendedor = false;
+    state.record.estatus = "pausado";
+    const result = await invoke("toggleProductStatus", PRODUCT_ID, "disponible");
+    assert.ok(result.error);
+    assert.equal(state.record.estatus, "pausado");
+    assert.equal(state.writes.length, 0);
+  });
   for (const scenario of ["ajeno", "eliminado", "error"]) {
     await run(`visibilidad ${scenario}: fallo sin exito ni invalidacion`, async () => {
       if (scenario === "ajeno") state.record.creador_id = "otro";

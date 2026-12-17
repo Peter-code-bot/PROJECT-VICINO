@@ -39,8 +39,8 @@ export function publicZoneBounds(bounds: MapBounds, units: number): MapBounds {
     south: cell.south - latitudeMargin, north: cell.north + latitudeMargin }) ?? MAP_AREA;
 }
 /**
- * Punto exacto que el servidor adjunta a una celda (v4: todas sus publicaciones
- * son exactas y comparten ese punto). Se usa solo si cae DENTRO de la celda que
+ * Punto exacto que el servidor adjunta a una celda (desde v4, hoy v5: todas sus
+ * publicaciones son exactas y comparten ese punto). Se usa solo si cae DENTRO de la celda que
  * lo trae: media unidad, mas un margen por los redondeos distintos de Postgres
  * (la mitad se aleja del cero) y de JS. Si no, la celda se pinta en su nodo.
  */

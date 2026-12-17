@@ -35,6 +35,7 @@ export function FollowingRail({ stores }: FollowingRailProps) {
           <Link
             key={store.id}
             href={`/vendedor/${store.id}`}
+            data-interaccion="siguiendo_abrir_tienda"
             className="flex flex-col items-center gap-1.5 snap-start shrink-0"
             style={{ width: "60px" }}
             // Prefetch por defecto: /vendedor/[id] ya tiene su loading.tsx.

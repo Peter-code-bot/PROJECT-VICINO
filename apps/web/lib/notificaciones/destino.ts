@@ -1,0 +1,46 @@
+export function esUuid(v: unknown): v is string {
+  return typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
+}
+
+export function getNotificationHref(tipo: string, data: Record<string, unknown>): string | null {
+  switch (tipo) {
+    case "cita_agendada":
+    case "recordatorio_cita_1d":
+    case "recordatorio_cita_1h":
+      return data.appointment_id ? `/citas/${data.appointment_id}` : "/citas";
+    case "message":
+      return data.chat_id ? `/chat/${data.chat_id}` : "/chat";
+    case "sale_confirmation":
+      return data.chat_id ? `/chat/${data.chat_id}` : "/chat";
+    case "sale_completed":
+      return "/historial";
+    case "review_reminder":
+      return "/seller/reviews";
+    case "trust_upgrade":
+      return "/perfil";
+    case "dispute":
+      return "/historial";
+    // Deep link al hilo (decision 11): data.post_id es la publicacion madre,
+    // no el comentario; el hilo ya carga los comentarios.
+    case "comunidad_comentario":
+      return esUuid(data.community_id) && esUuid(data.post_id)
+        ? `/comunidades/${data.community_id}/publicacion/${data.post_id}`
+        : esUuid(data.community_id)
+          ? `/comunidades/${data.community_id}`
+          : "/?feed=comunidades";
+    case "comunidad_solicitud":
+      return esUuid(data.community_id) ? `/comunidades/${data.community_id}/administrar` : "/?feed=comunidades";
+    case "comunidad_solicitud_resuelta":
+    case "comunidad_moderador":
+      return esUuid(data.community_id) ? `/comunidades/${data.community_id}` : "/?feed=comunidades";
+    // Avisos de eventos (nuevo, cambio, cancelado): abren la pagina del evento.
+    case "comunidad_evento":
+      return esUuid(data.community_id) && esUuid(data.event_id)
+        ? `/comunidades/${data.community_id}/eventos/${data.event_id}`
+        : esUuid(data.community_id)
+          ? `/comunidades/${data.community_id}`
+          : "/?feed=comunidades";
+    default:
+      return null;
+  }
+}

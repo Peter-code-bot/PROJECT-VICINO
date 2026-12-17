@@ -36,7 +36,8 @@ test("salir de todas: cada dormida que no se pudo revocar deja un warning sin su
   guardarCuenta(cuenta(A, "Pedro", 300), 300);
   guardarCuenta(cuenta(B, "Tienda", 200), 200);
   guardarCuenta(cuenta(C, "Vieja", 100), 100);
-  const sentry = sentryEspia();
+  // getClient: reportarError (lib/observability/reportar) solo usa @sentry/nextjs si tiene cliente.
+  const sentry = { ...sentryEspia(), getClient: () => ({}) };
   const sinRed = new AuthRetryableFetchError("sin red", 0);
   const { useLogout } = await cargarReal<{ useLogout: () => Salir }>("hooks/use-logout.ts", {
     stubs: {
