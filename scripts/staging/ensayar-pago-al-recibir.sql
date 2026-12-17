@@ -12,6 +12,10 @@
 -- staging (nunca de produccion): un comprador, un vendedor y un producto
 -- disponible del vendedor, tipo 'producto', de una categoria permitida del
 -- piloto. Si un marcador queda sin reemplazar, el cast a uuid falla aqui.
+-- Si staging no tiene datos, usar en su lugar el bloque de
+-- scripts/staging/ensayo-datos-de-prueba.sql (crea los tres dentro de la
+-- transaccion). Prechequeo del 17-dic-2026: staging tiene todo lo que estas
+-- migraciones tocan y aun no tiene las tablas de pagos.
 --
 -- Validaciones (leccion 2 de CLAUDE.md: SET LOCAL ROLE, no solo claims):
 --   1. privilegios por columna (information_schema.column_privileges) y de
