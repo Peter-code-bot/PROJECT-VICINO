@@ -101,7 +101,7 @@ async function main() {
       await expect(directory).toContainText("Descubrir zona B"); await expect(directory).not.toContainText("Descubrir zona A");
       await page.getByRole("button", { name: "Membresía fresca del servidor" }).click();
       await expect(directory).toContainText("Ya estás en todas las comunidades cercanas"); await expect(directory).not.toContainText("Descubrir zona B");
-      await directory.getByRole("tab", { name: "Mis comunidades" }).click();
+      await directory.getByRole("radio", { name: "Mis comunidades" }).click();
       await expect(directory).toContainText("Mi comunidad lejana"); pass(`${width}px_server_payload_refreshes_discover_and_keeps_far_memberships`);
       await page.getByRole("button", { name: "Abrir fundador" }).click();
       await page.getByLabel("Nombre", { exact: true }).fill("Grupo nuevo");

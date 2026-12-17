@@ -230,7 +230,7 @@ export default async function MarketplaceLayout({
                 nativa de iOS (CromoNativo) coloca la capsula de acciones
                 sobre la posicion de este header y no la re-mide al hacer
                 scroll: si el header no esta fijo, la capsula se desalinea. */}
-            <div className="md:hidden sticky top-0 z-40">
+            <div className="shell-cabecera-movil sticky top-0 z-40">
               <Header
                 isAdmin={isAdmin}
                 user={user ? { id: user.id } : null}
@@ -252,7 +252,7 @@ export default async function MarketplaceLayout({
                 <PageSwipeWrapper isVendedor={isVendedor}>{children}</PageSwipeWrapper>
               </PullToRefreshWrapper>
             </MainWrapper>
-            <div className="hidden md:block">
+            <div className="shell-pie-escritorio">
               <ConditionalFooter isVendedor={isVendedor} />
             </div>
             <BottomNav isVendedor={isVendedor} />

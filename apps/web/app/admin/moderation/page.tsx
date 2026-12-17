@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { Star, ShoppingBag, User, MessageSquare, AlertOctagon, Users } from "lucide-react";
 import type { ReportTargetType } from "@vicino/shared";
 
 export const metadata = { title: "Admin — Moderación" };
 
 export default async function ModerationIndexPage() {
-  const supabase = await createClient();
+  const { supabase, isAdmin } = await requireAdminOrModeratorPage();
 
   // Conteos de pending por target_type
   const { data: pendingRows } = await supabase
@@ -28,11 +28,15 @@ export default async function ModerationIndexPage() {
     if (key in counts) counts[key] += 1;
   });
 
-  // Conteo de critical_reports pendientes de denuncia
-  const { count: criticalCount } = await supabase
-    .from("critical_reports")
-    .select("id", { count: "exact", head: true })
-    .is("authority_notified_at", null);
+  // Conteo de critical_reports pendientes de denuncia: exclusivo para admin (D-SEC-ADM-02).
+  let criticalCount = 0;
+  if (isAdmin) {
+    const { count } = await supabase
+      .from("critical_reports")
+      .select("id", { count: "exact", head: true })
+      .is("authority_notified_at", null);
+    criticalCount = count ?? 0;
+  }
 
   return (
     <div className="space-y-6">
@@ -43,8 +47,8 @@ export default async function ModerationIndexPage() {
         </p>
       </div>
 
-      {/* Critical / CSAM banner */}
-      {(criticalCount ?? 0) > 0 && (
+      {/* Critical / CSAM banner (admin-only) */}
+      {isAdmin && criticalCount > 0 && (
         <Link
           href="/admin/moderation/critical"
           className="block rounded-2xl border border-red-500/40 bg-red-500/5 p-4 hover:bg-red-500/10 transition-colors"

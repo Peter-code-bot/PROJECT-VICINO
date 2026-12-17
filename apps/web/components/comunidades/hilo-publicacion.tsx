@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -27,6 +27,12 @@ interface HiloPublicacionProps {
   currentUser: { id: string; nombre: string; foto: string | null };
   puedoComentar: boolean;
   puedoModerar: boolean;
+  /**
+   * Sustituye la cabecera (regreso + tarjeta de la publicacion). La pagina de
+   * un evento pone ahi el evento y debajo quedan los comentarios de su hilo,
+   * con el mismo composer, cargar mas, reportar y borrar.
+   */
+  encabezado?: ReactNode;
 }
 
 /**
@@ -47,6 +53,7 @@ export function HiloPublicacion({
   currentUser,
   puedoComentar,
   puedoModerar,
+  encabezado,
 }: HiloPublicacionProps) {
   const router = useRouter();
   const [cabecera, setCabecera] = useState<PostComunidad>(post);
@@ -108,33 +115,37 @@ export function HiloPublicacion({
     // El padding inferior reserva el hueco del composer fijo + la barra
     // inferior en movil; en escritorio solo el del composer.
     <div className="mx-auto flex w-full max-w-lg flex-col pb-[calc(env(safe-area-inset-bottom)+10rem)] md:pb-24">
-      <div className="flex items-center gap-3 px-4 pt-3 pb-2">
-        <BotonRegresar onClick={() => router.back()} aria-label="Volver" />
-        <div className="min-w-0">
-          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">Publicación</p>
-          <Link href={`/comunidades/${post.community_id}`} className="flex items-center gap-1 truncate font-heading text-[15px] font-bold text-[color:var(--fg)] hover:underline">
-            {post.community_es_privada && <Lock className="h-3.5 w-3.5 shrink-0" />}
-            {post.community_nombre}
-          </Link>
-        </div>
-      </div>
+      {encabezado ?? (
+        <>
+          <div className="flex items-center gap-3 px-4 pt-3 pb-2">
+            <BotonRegresar onClick={() => router.back()} aria-label="Volver" />
+            <div className="min-w-0">
+              <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">Publicación</p>
+              <Link href={`/comunidades/${post.community_id}`} className="flex items-center gap-1 truncate font-heading text-[15px] font-bold text-[color:var(--fg)] hover:underline">
+                {post.community_es_privada && <Lock className="h-3.5 w-3.5 shrink-0" />}
+                {post.community_nombre}
+              </Link>
+            </div>
+          </div>
 
-      <div className="px-4">
-        <PostCard
-          post={cabecera}
-          currentUserId={currentUser.id}
-          puedoModerar={puedoModerar}
-          puedoReaccionar={puedoComentar}
-          nombreComunidad={post.community_nombre}
-          esCabeceraDeHilo
-          onCambio={setCabecera}
-          onBorrada={() => {
-            const destination = `/comunidades/${post.community_id}`;
-            markCommunityNavigationReplace(destination);
-            router.replace(destination);
-          }}
-        />
-      </div>
+          <div className="px-4">
+            <PostCard
+              post={cabecera}
+              currentUserId={currentUser.id}
+              puedoModerar={puedoModerar}
+              puedoReaccionar={puedoComentar}
+              nombreComunidad={post.community_nombre}
+              esCabeceraDeHilo
+              onCambio={setCabecera}
+              onBorrada={() => {
+                const destination = `/comunidades/${post.community_id}`;
+                markCommunityNavigationReplace(destination);
+                router.replace(destination);
+              }}
+            />
+          </div>
+        </>
+      )}
 
       <section className="mt-4 px-4" aria-label="Comentarios">
         {comentarios.length === 0 && !isLoading && (
@@ -228,6 +239,7 @@ export function HiloPublicacion({
               onEnviar={comentar}
               compacto
               etiquetaBoton="Comentar"
+              accionInteraccion="comentar_comunidad"
             />
           </div>
         </div>

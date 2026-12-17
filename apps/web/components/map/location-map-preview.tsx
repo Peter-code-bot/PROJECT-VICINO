@@ -103,7 +103,8 @@ export function LocationMapPreview({ initialPosition = null, href = "/mapa", vie
           </div>
         )}
       </Link>
-      <div className="absolute left-3 top-3"><ZoneCard hayUbicacionEnServidor={!!center} positionOverride={center ?? null} resolveName={false} /></div>
+      {/* Flota sobre el mapa: vidrio de glisse (spec Liquid Glass, elemento 4). */}
+      <div className="absolute left-3 top-3"><ZoneCard hayUbicacionEnServidor={!!center} positionOverride={center ?? null} resolveName={false} superficie="vidrio" /></div>
       {unavailable && <button type="button" onClick={() => { presupuestoRecargas.reponer(); setAttempt(value => value + 1); }} className="discovery-control absolute right-3 bottom-3 px-4 text-sm">Reintentar</button>}
     </section>
   );

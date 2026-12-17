@@ -1,16 +1,20 @@
 /**
  * `ejemplos` es la palabra del vendedor, no la del catalogo.
  *
- * Existe por un caso real: alguien que vende gomitas no encontro donde
- * publicar y acabo en "Comida y Bebidas", mientras "Postres y Reposteria"
- * estaba vacia al lado. El problema no era que faltara un cajon —hay 42
- * categorias para 14 publicaciones— sino que el cajon correcto no decia su
- * palabra. Por eso esa categoria pasa a llamarse "Dulces y Postres" y cada
+ * Existe por un caso real: alguien que vende dulces no encontro donde
+ * publicar y acabo en "Comida y Bebidas", con "Postres y Reposteria" al
+ * lado. El problema no era que faltara un cajon —hay 42 categorias— sino que
+ * el cajon correcto no decia su palabra. Por eso esa categoria pasa a llamarse "Dulces y Postres" y cada
  * opcion del selector muestra debajo de que se trata.
  *
  * El slug NO cambia al renombrar: es lo que casa con la tabla categories,
  * con el pivote product_categories y con las URLs /[categoria]/[slug] ya
  * compartidas. Cambiarlo romperia enlaces existentes.
+ *
+ * De esta lista depende tambien que /<slug>/<publicacion> abra la ficha
+ * (apps/web/lib/navigation/ruta-de-ficha.ts): una categoria que entre en la
+ * tabla categories tiene que entrar aqui en el mismo cambio, o sus fichas
+ * daran 404.
  */
 export const CATEGORIES = [
   // Productos

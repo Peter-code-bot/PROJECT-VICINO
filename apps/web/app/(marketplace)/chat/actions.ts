@@ -7,8 +7,10 @@ import { drenarColaWallet } from "@/lib/wallet/sincronizar";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import type { ProductoChat } from "@/lib/chat/producto-activo";
+import { quitarEtiquetasHtml } from "@/lib/chat/quitar-etiquetas";
 import { loadChatCatalog, type CatalogoChat } from "@/lib/chat/catalogo-chat";
 import type { Database } from "@/types/database.types";
+import { inquiryContext, opaqueId } from "@/lib/atribucion/contrato";
 import {
   sendMessageSchema,
   getOrCreateChatSchema,
@@ -293,10 +295,30 @@ export async function sendMessage(
   chatId: string,
   texto: string,
   attachments: ChatAttachment[] = [],
+  inquiryProductId?: string | null,
+  replyToMessageId?: string | null,
 ) {
+  return guardarMensaje({ chatId, texto, attachments, inquiryProductId, replyToMessageId });
+}
+
+async function guardarMensaje({
+  chatId,
+  texto,
+  attachments = [],
+  inquiryProductId,
+  replyToMessageId,
+  avisoAutomatico = false,
+}: {
+  chatId: string;
+  texto: string;
+  attachments?: ChatAttachment[];
+  inquiryProductId?: string | null;
+  replyToMessageId?: string | null;
+  avisoAutomatico?: boolean;
+}) {
   if (typeof texto !== "string") return { error: "Mensaje inválido" };
   // Strip HTML tags without entity-encoding: chat renders as plain text so React handles XSS
-  const safeTexto = texto.trim().replace(/<[^>]*>/g, "");
+  const safeTexto = quitarEtiquetasHtml(texto.trim());
   if (safeTexto.length > 2000) return { error: "Mensaje inválido" };
   if (!safeTexto && attachments.length === 0) return { error: "Mensaje inválido" };
 
@@ -326,16 +348,39 @@ export async function sendMessage(
     return { error: "Adjunto inválido" };
   }
 
-  const { data: inserted, error } = await supabase
-    .from("messages")
-    .insert({
-      chat_id: parsed.data.chat_id,
-      autor_id: user.id,
-      texto: parsed.data.texto,
-      attachments: parsed.data.attachments,
-    })
-    .select("id")
-    .single();
+  // The private context is checked by SQL for buyer/chat/listing ownership.
+  // Creating it has no contact effect. The message insert derives the fact
+  // atomically, avoiding a second analytics write after delivery.
+  let metricContext: string | null = null;
+  const explicitReply = process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED === "true" ? opaqueId(replyToMessageId) : null;
+  const inquiryProduct = opaqueId(inquiryProductId);
+  if (process.env.VICINO_BEHAVIOR_ATTRIBUTION_ENABLED === "true" && inquiryProduct && !explicitReply) {
+    try {
+      const { data, error } = await supabase.rpc("crear_contexto_consulta_metricas", {
+        p_chat_id: parsed.data.chat_id, p_publicacion_id: inquiryProduct,
+      });
+      if (!error) metricContext = inquiryContext(data);
+    } catch { /* Deliver without attribution when its evidence is unavailable. */ }
+  }
+
+  const mensaje = {
+    chat_id: parsed.data.chat_id,
+    autor_id: user.id,
+    texto: parsed.data.texto,
+    attachments: parsed.data.attachments,
+    ...(metricContext ? { metricas_contexto_id: metricContext } : {}),
+    ...(explicitReply ? { metricas_respuesta_a: explicitReply } : {}),
+  };
+  const insertar = (marcarAviso: boolean) => supabase.from("messages")
+    .insert(marcarAviso ? { ...mensaje, es_aviso_automatico: true } : mensaje)
+    .select("id").single();
+  let escritura = await insertar(avisoAutomatico);
+  if (avisoAutomatico && escritura.error?.code === "PGRST204"
+    && escritura.error.message.includes("es_aviso_automatico")) {
+    // La caché de esquema rechazó el INSERT antes de escribir. Conservar el aviso durante el despliegue.
+    escritura = await insertar(false);
+  }
+  const { data: inserted, error } = escritura;
 
   if (error) {
     // 23514 es uno de los dos constraints de arriba rechazando la fila. Es lo
@@ -395,7 +440,7 @@ export async function avisarCitaEnChat(params: {
   const texto =
     `Agende una cita para "${params.tituloProducto}" el ${cuando} a las ${params.hora}.`;
 
-  return sendMessage(chat.chatId, texto);
+  return guardarMensaje({ chatId: chat.chatId, texto, avisoAutomatico: true });
 }
 
 export async function markAsRead(chatId: string) {
