@@ -2,48 +2,43 @@
  * Cuentas que existen, se conservan y siguen funcionando, pero NO son usuarios
  * reales: no cuentan en las metricas del panel de admin.
  *
- * Criterio acordado el 18-nov-2026. Quedan fuera:
- *   - por dominio de correo, las cuentas de datos inventados y de prueba:
- *       @mock-appstore.vicino.mx  el lote creado el 26-sep-2026 (hora de
- *                                 Ciudad de Mexico) para las capturas de las
- *                                 tiendas de apps,
- *       @demo.vicino.mx           compradores inventados de demostracion,
- *       @example.com              cuentas de diagnostico del registro (es un
- *                                 dominio reservado: ninguna persona lo tiene);
- *   - por UUID, cuentas de prueba sueltas con correo normal (abajo).
- * Todo lo demas cuenta, tenga o no publicaciones, telefono o foto. Las
- * cuentas personales del equipo siguen contando mientras no se decida otra
- * cosa.
+ * Desde el 6-dic-2026 el panel usa el mismo criterio que toda metrica para
+ * terceros: la tabla public.cuentas_internas (migracion 20261102120000), con
+ * su tipo (sintetica, equipo o prueba). Antes tenia su propia lista (tres
+ * dominios de correo y tres UUID) que dejaba dentro las cuentas personales del
+ * equipo, y por eso el panel y las metricas daban cifras distintas.
  *
- * No se borra, no se oculta y no se toca ninguna fila: solo se deja de contar.
- * Las cuentas sueltas van por UUID y no por correo porque este repositorio es
- * publico.
+ * Los dominios de prueba ya no sacan a nadie: sirven de alarma. Una cuenta
+ * nueva con uno de esos correos que nadie marco en cuentas_internas cuenta como
+ * real, igual que en las metricas, y el panel lo avisa para que se marque.
  *
- * Para sacar otra cuenta de las metricas, agregala aqui con su motivo. La
- * marca en la base (tabla cuentas_internas) sigue propuesta aparte; si se
- * aplica, deberia reemplazar esta lista.
+ * Para sacar otra cuenta de las metricas se agrega a cuentas_internas (ver el
+ * encabezado de esa migracion), no a este archivo. No se borra, no se oculta y
+ * no se toca ninguna fila: solo se deja de contar.
  */
 
-export const DOMINIOS_FUERA_DE_METRICAS: readonly string[] = [
+export const DOMINIOS_DE_PRUEBA: readonly string[] = [
   "mock-appstore.vicino.mx",
   "demo.vicino.mx",
   "example.com",
 ];
 
-export const CUENTAS_FUERA_DE_METRICAS: ReadonlyArray<{ id: string; motivo: string }> = [
-  {
-    id: "24ab61a7-4460-4980-a7c5-c7d4f7c93731",
-    motivo: "Cuenta de prueba manual del equipo, fuera del lote de capturas",
-  },
-  {
-    id: "bb84e164-96b0-4f29-9cbd-bc695de52e1e",
-    motivo: "Cuenta de QA del equipo",
-  },
-  {
-    id: "099140fe-4600-4060-a689-43d7e0f4d101",
-    motivo: "Cuenta para la revision de la ficha de Google Play",
-  },
-];
+/** Los tipos que admite el CHECK de cuentas_internas.tipo. */
+export type TipoCuentaInterna = "sintetica" | "equipo" | "prueba";
+
+const ETIQUETA_TIPO: Readonly<Record<TipoCuentaInterna, string>> = {
+  sintetica: "Cuenta de demostración",
+  equipo: "Cuenta del equipo",
+  prueba: "Cuenta de prueba",
+};
+
+/**
+ * Etiqueta para la lista de usuarios. Un tipo que no conoce (si el CHECK
+ * cambia) cae en una etiqueta generica en vez de romper la pagina.
+ */
+export function etiquetaCuentaInterna(tipo: string): string {
+  return Object.hasOwn(ETIQUETA_TIPO, tipo) ? ETIQUETA_TIPO[tipo as TipoCuentaInterna] : "Cuenta interna";
+}
 
 /** Dominio del correo en minusculas, o null si no parece un correo. */
 export function dominioDeCorreo(correo: unknown): string | null {
@@ -54,15 +49,9 @@ export function dominioDeCorreo(correo: unknown): string | null {
   return limpio.slice(arroba + 1);
 }
 
-export function esDominioFueraDeMetricas(correo: unknown): boolean {
+export function esDominioDePrueba(correo: unknown): boolean {
   const dominio = dominioDeCorreo(correo);
-  return dominio !== null && DOMINIOS_FUERA_DE_METRICAS.includes(dominio);
-}
-
-const IDS_FUERA_DE_METRICAS = new Set(CUENTAS_FUERA_DE_METRICAS.map((cuenta) => cuenta.id.toLowerCase()));
-
-export function estaFueraDeMetricas(cuenta: { id: string; email?: string | null }): boolean {
-  return IDS_FUERA_DE_METRICAS.has(cuenta.id.toLowerCase()) || esDominioFueraDeMetricas(cuenta.email);
+  return dominio !== null && DOMINIOS_DE_PRUEBA.includes(dominio);
 }
 
 /**
@@ -73,40 +62,69 @@ export function patronDeDominio(dominio: string): string {
   return `%@${dominio.replace(/[\\%_]/g, (caracter) => `\\${caracter}`)}`;
 }
 
+/** Parte una lista en trozos de `tamano`, para filtros .in() que no alarguen la URL. */
+export function enTrozos<T>(lista: readonly T[], tamano: number): T[][] {
+  if (!Number.isInteger(tamano) || tamano < 1) {
+    throw new RangeError("El tamano del trozo tiene que ser un entero positivo");
+  }
+  const trozos: T[][] = [];
+  for (let inicio = 0; inicio < lista.length; inicio += tamano) {
+    trozos.push(lista.slice(inicio, inicio + tamano));
+  }
+  return trozos;
+}
+
 export interface ConteoComunidad {
   /** Perfiles que cuentan como usuarios reales. */
   usuarios: number;
-  /** De ellos, con el Modo Vendedor activo. */
-  vendedores: number;
-  /** Perfiles que existen pero no cuentan. */
+  /** De ellos, con el Modo Vendedor encendido (no quiere decir que hayan publicado). */
+  conModoVendedor: number;
+  /** Perfiles de cuentas internas: existen pero no cuentan. */
   excluidas: number;
-  /** De las excluidas, con el Modo Vendedor activo. */
-  excluidasVendedoras: number;
+  /** Perfiles con correo de un dominio de prueba que no estan en cuentas_internas: cuentan, con aviso. */
+  sinMarcar: number;
 }
 
 /**
- * Cuentas de la comunidad sin las cuentas fuera de metricas.
+ * Cuentas de la comunidad sin las internas.
  *
- * `porDominio` llega ya contado por la base (es exacto aunque un dominio
- * crezca); `porId` trae las filas de la lista de UUID que existen. Una cuenta
- * de la lista que ademas cae por dominio ya esta en `porDominio`: no se resta
- * dos veces.
+ * `perfilesInternos` son los perfiles que existen de las cuentas de
+ * cuentas_internas: una cuenta interna sin perfil no resta nada, porque
+ * tampoco esta en el total. `idsDeDominioDePrueba` son los perfiles con correo
+ * de un dominio de prueba; los que no son internos van a `sinMarcar`. Una
+ * cuenta repetida o escrita en mayusculas cuenta una sola vez.
  */
 export function resumirComunidad(entrada: {
   totalPerfiles: number;
-  totalVendedores: number;
-  porDominio: { cuentas: number; vendedores: number };
-  porId: ReadonlyArray<{ id: string; email: string | null; es_vendedor: boolean | null }>;
+  totalConModoVendedor: number;
+  perfilesInternos: ReadonlyArray<{ id: string; es_vendedor: boolean | null }>;
+  idsDeDominioDePrueba: ReadonlyArray<string>;
 }): ConteoComunidad {
-  const unicas = new Map(entrada.porId.map((cuenta) => [cuenta.id.toLowerCase(), cuenta]));
-  const soloPorId = [...unicas.values()].filter((cuenta) => !esDominioFueraDeMetricas(cuenta.email));
-  const excluidas = entrada.porDominio.cuentas + soloPorId.length;
-  const excluidasVendedoras =
-    entrada.porDominio.vendedores + soloPorId.filter((cuenta) => cuenta.es_vendedor === true).length;
+  const internos = new Map(entrada.perfilesInternos.map((perfil) => [perfil.id.toLowerCase(), perfil]));
+  const internosConModoVendedor = [...internos.values()].filter((perfil) => perfil.es_vendedor === true).length;
+  const sinMarcar = new Set(
+    entrada.idsDeDominioDePrueba.map((id) => id.toLowerCase()).filter((id) => !internos.has(id)),
+  ).size;
   return {
-    usuarios: Math.max(0, entrada.totalPerfiles - excluidas),
-    vendedores: Math.max(0, entrada.totalVendedores - excluidasVendedoras),
-    excluidas,
-    excluidasVendedoras,
+    usuarios: Math.max(0, entrada.totalPerfiles - internos.size),
+    conModoVendedor: Math.max(0, entrada.totalConModoVendedor - internosConModoVendedor),
+    excluidas: internos.size,
+    sinMarcar,
   };
+}
+
+/** Nota bajo el total de la comunidad; null si no hay cuentas internas. */
+export function notaDeComunidad(excluidas: number): string | null {
+  if (excluidas <= 0) return null;
+  return excluidas === 1
+    ? "Sin contar 1 cuenta interna (del equipo, de prueba o de demostración)"
+    : `Sin contar ${excluidas} cuentas internas (del equipo, de prueba y de demostración)`;
+}
+
+/** Aviso cuando hay cuentas con correo de prueba sin marcar; null si no hay. */
+export function avisoSinMarcar(sinMarcar: number): string | null {
+  if (sinMarcar <= 0) return null;
+  return sinMarcar === 1
+    ? "1 cuenta con correo de prueba no está marcada como interna: cuenta como real hasta que se marque."
+    : `${sinMarcar} cuentas con correo de prueba no están marcadas como internas: cuentan como reales hasta que se marquen.`;
 }

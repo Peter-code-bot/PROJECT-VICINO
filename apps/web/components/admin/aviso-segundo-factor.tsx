@@ -7,7 +7,7 @@ import { ShieldCheck } from "lucide-react";
  *
  * Vive fuera de components/metricas/behavior-panel.tsx a propósito: ese
  * componente lo cambia también otra rama (métricas de comportamiento), y así
- * los dos cambios no se pisan. app/admin/page.tsx lo pinta solo cuando el
+ * los dos cambios no se pisan. app/admin/estadisticas/page.tsx lo pinta solo cuando el
  * panel está en `requiere_verificacion`.
  */
 export function AvisoSegundoFactor() {

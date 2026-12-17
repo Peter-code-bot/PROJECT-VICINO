@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { redirect, RedirectType } from "next/navigation";
+import { after } from "next/server";
 import { revalidatePath } from "@/lib/revalidate-session";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
@@ -12,6 +13,7 @@ import { VIDEO_EXT_RE } from "@/lib/video-thumbnail";
 import type { MediaAssetInsert } from "@vicino/shared";
 import { parseProductGallery, validateProductGallery } from "@/lib/media/validate-product-gallery";
 import { cambiosAlEditar, leerEntradaUbicacion, ubicacionAlCrear, type UbicacionGuardada } from "@/lib/geo/escritura-ubicacion";
+import { uuidDeInteraccion } from "@/lib/metricas/interacciones-controles";
 
 const RETORNO_PUBLICACION = "/perfil?tab=products";
 
@@ -265,9 +267,11 @@ export async function createProduct(formData: FormData) {
   const deliveryRadius = formData.get("delivery_radius_km") ? Number(formData.get("delivery_radius_km")) : 5;
 
   // Las publicaciones nuevas requieren un punto y empiezan como aproximadas.
+  // La etiqueta sale de la validada por el esquema (sin coordenadas) y pasa
+  // por la misma comprobacion que al editar.
   const entradaUbicacion = leerEntradaUbicacion(formData);
   if (!entradaUbicacion.ok) return { error: entradaUbicacion.error };
-  const ubicacionNueva = ubicacionAlCrear(entradaUbicacion.valor);
+  const ubicacionNueva = ubicacionAlCrear({ ...entradaUbicacion.valor, etiqueta: result.data.ubicacion ?? null });
   if (!ubicacionNueva.ok) return { error: ubicacionNueva.error };
 
   const allowAppointments = formData.get("allow_appointments") === "true";
@@ -303,7 +307,7 @@ export async function createProduct(formData: FormData) {
       modo_precio: result.data.modo_precio,
       tipo: result.data.tipo,
       categoria: primaryCategoria,
-      ubicacion: result.data.ubicacion ?? null,
+      ubicacion: ubicacionNueva.valor.ubicacion,
       tipo_entrega: result.data.tipo_entrega,
       estatus: "disponible",
       // Physical condition only applies to productos; servicios stay null.
@@ -398,6 +402,22 @@ export async function createProduct(formData: FormData) {
   await revalidatePath("/");
 
   await revalidatePath("/seller/listings");
+
+  const sesionInteracciones = formData.get("sesion_interacciones");
+  if (typeof sesionInteracciones === "string" && uuidDeInteraccion.test(sesionInteracciones)) {
+    after(async () => {
+      const signal = AbortSignal.timeout(4_000);
+      const permiso = await supabase.rpc("puede_capturar_interacciones_panel").abortSignal(signal);
+      if (permiso.error || permiso.data !== true) return;
+      await supabase.rpc("registrar_interaccion_panel", {
+        p_evento: "publicar:publicacion_creada",
+        p_sesion_id: sesionInteracciones,
+        p_evento_id: data.id,
+        p_publicacion_id: data.id,
+      }).abortSignal(signal);
+    });
+  }
+
   // Sustituye el formulario completado; la ficha conserva un regreso explícito al perfil.
   redirect(`/${primaryCategoria}/${data.slug}?from=publication`, RedirectType.replace);
 }

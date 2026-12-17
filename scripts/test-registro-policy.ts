@@ -65,3 +65,12 @@ test("build de producción exige Redis; preview conserva compilación sin creden
     if (expected === 1) assert.match(run.stderr, /Registro requiere UPSTASH/);
   }
 });
+
+test("la invitacion a una comunidad abre sin sesion y nada mas de /comunidades", () => {
+  const hex = "0123456789abcdef".repeat(4);
+  const uuid = "11111111-1111-4111-8111-111111111111";
+  for (const route of [`/comunidades/unirse/${hex}`, `/comunidades/unirse/${hex}/qr`, `/comunidades/unirse/${hex}?x=1`, "/comunidades/unirse"]) assert.equal(requiereSesion(route), false, route);
+  for (const route of [`/comunidades/${uuid}`, "/comunidades", "/comunidades/unirsexyz", `/comunidades/unirsexyz/${hex}`, `/comunidades/${uuid}/unirse/${hex}`]) assert.equal(requiereSesion(route), true, route);
+  assert.equal(destinoAutenticadoSeguro(`/comunidades/unirse/${hex}`), `/comunidades/unirse/${hex}`);
+  assert.equal(loginPara(`/comunidades/unirse/${hex}`), `/login?next=%2Fcomunidades%2Funirse%2F${hex}`);
+});

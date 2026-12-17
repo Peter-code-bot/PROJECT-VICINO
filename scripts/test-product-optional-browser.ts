@@ -29,6 +29,7 @@ async function main(){
   '@/lib/supabase/client':`export const createClient=()=>({storage:{from(){throw Error('unexpected storage operation')}}});`,
   '@/lib/haptics':`export const hapticMedium=async()=>{}`,
   '@sentry/nextjs':`export const captureException=e=>{window.f.reports.push(String(e))};export const captureMessage=()=>{}`,
+  '@/lib/observability/reportar':`export const reportarError=e=>{window.f.reports.push(String(e))};export const reportarMensaje=()=>{}`,
   'sonner':`export const toast={error(){},success(){}}`,
   '@/components/ui/boton-regresar':`export const BotonRegresar=()=>null`,
   '@/components/shared/favorite-button':`export const FavoriteButton=()=>null`,

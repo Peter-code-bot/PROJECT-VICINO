@@ -312,15 +312,16 @@ final class CromoNativo: NSObject, WKScriptMessageHandler {
     ]
 
     private func aplicarCabecera(_ acciones: [EstadoWeb.Accion]) {
-        guard let primera = acciones.first, let ultima = acciones.last else {
+        let visibles = acciones.filter { $0.ancho > 0 && $0.alto > 0 }
+        guard let primera = visibles.first, let ultima = visibles.last else {
             fundir(cabecera, visible: false)
             return
         }
-        let etiquetas = acciones.map { $0.etiqueta }
+        let etiquetas = visibles.map { $0.etiqueta }
         if etiquetas != etiquetasCabecera {
             etiquetasCabecera = etiquetas
             filaCabecera.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            for (indice, accion) in acciones.enumerated() {
+            for (indice, accion) in visibles.enumerated() {
                 let b = UIButton(type: .system)
                 let conf = UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
                 b.setImage(UIImage(systemName: CromoNativo.simbolosCabecera[accion.etiqueta] ?? "circle", withConfiguration: conf), for: .normal)
@@ -347,20 +348,21 @@ final class CromoNativo: NSObject, WKScriptMessageHandler {
                 filaCabecera.addArrangedSubview(b)
             }
         }
-        for (b, accion) in zip(filaCabecera.arrangedSubviews, acciones) {
+        for (b, accion) in zip(filaCabecera.arrangedSubviews, visibles) {
             b.viewWithTag(7)?.isHidden = !accion.aviso
             b.accessibilityValue = accion.aviso ? "Sin leer" : nil
         }
         // Conserva el borde derecho del último botón web y crece hacia la
         // izquierda; 46 pt por botón, 44 de alto.
-        let ancho = CGFloat(acciones.count) * 46
+        let ancho = CGFloat(visibles.count) * 46
         let derecha = ultima.x + ultima.ancho / 2 + 22
         cabecera.frame = CGRect(x: derecha - ancho, y: primera.y + primera.alto / 2 - 22, width: ancho, height: 44)
         fundir(cabecera, visible: true)
     }
 
     private func aplicarFlotantes(_ lista: [EstadoWeb.Flotante]) {
-        let porTipo = Dictionary(lista.map { ($0.tipo, $0) }, uniquingKeysWith: { a, _ in a })
+        let visibles = lista.filter { $0.ancho > 0 && $0.alto > 0 }
+        let porTipo = Dictionary(visibles.map { ($0.tipo, $0) }, uniquingKeysWith: { a, _ in a })
 
         if let r = porTipo["regreso"] {
             // Centrado sobre el control web al que sustituye.
@@ -798,9 +800,18 @@ final class CromoNativo: NSObject, WKScriptMessageHandler {
       // Acciones del header, en su orden visual.
       var SEL_CABECERA = 'header a[aria-label="Panel de admin"], header a[aria-label="Rankings"], ' +
         'header a[aria-label="Notificaciones"], header button[aria-label="Menú de cuenta"]';
+      // Un control oculto con visibility:hidden conserva su caja; uno apagado
+      // por diseno responsivo (display:none, p. ej. Header/BottomNav cuando
+      // manda Sidebar o GalleryTopBar en ficha de escritorio) no tiene cajas
+      // de cliente y getBoundingClientRect() da (0,0,0,0).
+      function tieneCaja(el) {
+        if (!el || typeof el.getClientRects !== 'function' || el.getClientRects().length === 0) return false;
+        var r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      }
       function accionesCabecera() {
-        var els = Array.prototype.slice.call(document.querySelectorAll(SEL_CABECERA));
-        if (els.length && !els[0].parentElement.hasAttribute('data-cromo-cabecera')) {
+        var els = Array.prototype.slice.call(document.querySelectorAll(SEL_CABECERA)).filter(tieneCaja);
+        if (els.length && els[0].parentElement && !els[0].closest('[data-cromo-cabecera]')) {
           els[0].parentElement.setAttribute('data-cromo-cabecera', '');
         }
         return els;
@@ -812,9 +823,14 @@ final class CromoNativo: NSObject, WKScriptMessageHandler {
       // abra anclado donde está el botón nativo.
       var fila = null, desplazado = 0;
       function filaGaleria() {
-        var regreso = document.querySelector(SEL_REGRESO);
+        var candidatos = document.querySelectorAll(SEL_REGRESO);
+        var regreso = Array.prototype.find.call(candidatos, tieneCaja) || null;
         var actual = regreso ? regreso.parentElement : null;
         if (actual !== fila) {
+          if (fila) {
+            fila.removeAttribute('data-cromo-fila');
+            fila.style.transform = '';
+          }
           fila = actual;
           desplazado = 0;
           if (fila) fila.setAttribute('data-cromo-fila', '');
@@ -830,11 +846,11 @@ final class CromoNativo: NSObject, WKScriptMessageHandler {
       function flotantes() {
         if (!fila) return [];
         var piezas = [
-          ['regreso', fila.querySelector(SEL_REGRESO)],
+          ['regreso', Array.prototype.find.call(fila.querySelectorAll(SEL_REGRESO), tieneCaja) || null],
           ['favorito', fila.querySelector('button[aria-pressed]')],
           ['opciones', fila.querySelector('button[aria-label="Mas opciones"]')]
         ];
-        return piezas.filter(function (p) { return p[1]; }).map(function (p) {
+        return piezas.filter(function (p) { return tieneCaja(p[1]); }).map(function (p) {
           var r = p[1].getBoundingClientRect();
           // Posición FIJADA: se descuenta lo que el scroll haya movido desde
           // el último fijarFila(), así lo nativo no tiembla entre fotogramas.
@@ -884,7 +900,7 @@ final class CromoNativo: NSObject, WKScriptMessageHandler {
       var ultimo = '';
       function reportar() {
         fijarFila();
-        var nav = document.querySelector(SEL_NAV);
+        var nav = Array.prototype.find.call(document.querySelectorAll(SEL_NAV), tieneCaja) || null;
         var pestanas = null;
         if (nav) {
           pestanas = Array.prototype.map.call(nav.querySelectorAll('a[id^="nav-"]'), function (a) {
@@ -897,6 +913,7 @@ final class CromoNativo: NSObject, WKScriptMessageHandler {
               insignia: badge ? badge.textContent : null
             };
           });
+          if (!pestanas.length) pestanas = null;
         }
         var estado = JSON.stringify({
           pestanas: pestanas,

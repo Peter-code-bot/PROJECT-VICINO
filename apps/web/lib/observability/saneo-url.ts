@@ -27,9 +27,16 @@
  * - Lo mismo DENTRO del valor de un parametro que sea otra URL: el middleware
  *   manda a /login?next=<ruta con su query codificada>, asi que una sesion de
  *   admin que caduca en /admin/users?q=... deja la busqueda en el next.
+ * - El parametro username de cualquier query: el onboarding prueba el @usuario
+ *   que escribe la persona en /api/onboarding/usuario?username=...
+ * - En la RUTA, aunque no haya query: el identificador del dispositivo de
+ *   Apple Wallet (/api/wallet/apple/v1/devices/<dispositivo>/...), que lo
+ *   identifica de forma estable. Sale como [redactado].
+ * - Los parametros que la CDN de Vercel anade a la query de una ruta dinamica
+ *   (nxtP<segmento>, nxtI<segmento>): repiten la ruta, dispositivo incluido.
  */
 
-import { esClaveDeUbicacion } from "./saneo-coordenadas";
+import { REDACTADO, esClaveDeUbicacion } from "./saneo-coordenadas";
 
 /**
  * Hosts que llevan coordenadas, firmas o filtros en la query: se mandan sin
@@ -59,6 +66,48 @@ const SEPARADORES_DE_QUERY = /([&;])/;
  * manda sin query: mas vale perder un parametro que dejar uno sin revisar.
  */
 const PROFUNDIDAD_MAXIMA = 4;
+
+/**
+ * Parametros que identifican a una persona: el @usuario que se prueba en el
+ * onboarding. Solo la clave exacta, en mayusculas o minusculas.
+ */
+const PARAMETROS_DE_PERSONA: ReadonlySet<string> = new Set(["username"]);
+
+/**
+ * El segmento del dispositivo en la ruta del servicio web de Apple Wallet, en
+ * cualquier parte del texto (con host, con metodo delante), en mayusculas y con
+ * barras invertidas o repetidas. Un iPhone pide la ruta tal cual la da
+ * webServiceURL; una con separadores codificados (%2F) no la manda un
+ * dispositivo real. Sin cuantificadores anidados: la busqueda es lineal.
+ */
+const DISPOSITIVO_DE_WALLET = /((?:^|[\\/])wallet[\\/]+apple[\\/]+v1[\\/]+devices[\\/]+)([^\\/?#]+)/gi;
+/** [deviceId] en la plantilla de la ruta (http.route) o el [redactado] de una pasada anterior. */
+const MARCADOR_DE_RUTA = /^\[[^\]]*\]$/;
+
+/**
+ * Al enrutar una ruta dinamica, la CDN de Vercel le anade a la query sus
+ * parametros: nxtP<segmento>, y nxtI<segmento> en una ruta interceptada. Next
+ * los quita de req.url (normalizeCdnUrl en next/dist/server/server-utils.js),
+ * pero el SDK ya leyo la URL antes. Mismo prefijo que reconoce Next.
+ */
+const PARAMETRO_DE_RUTA_DE_NEXT = /^nxt[PI]/;
+
+/** El parametro sale entero de la query: es de ubicacion, identifica a una persona o repite la ruta. */
+export function esParametroFuera(clave: string): boolean {
+  const limpia = clave.trim();
+  return (
+    esClaveDeUbicacion(clave) ||
+    PARAMETROS_DE_PERSONA.has(limpia.toLowerCase()) ||
+    PARAMETRO_DE_RUTA_DE_NEXT.test(limpia)
+  );
+}
+
+/** La ruta (o lo que haya antes de ? y #) sin el identificador del dispositivo de Apple Wallet. */
+export function sanearRuta(ruta: string): string {
+  return ruta.replace(DISPOSITIVO_DE_WALLET, (coincidencia: string, prefijo: string, segmento: string) =>
+    MARCADOR_DE_RUTA.test(segmento) ? coincidencia : `${prefijo}${REDACTADO}`,
+  );
+}
 
 function decodificarSeguro(texto: string): string {
   try {
@@ -172,9 +221,9 @@ function sanearValorDelPar(valor: string, profundidad: number): string {
   return limpio === decodificado ? valor : encodeURIComponent(limpio);
 }
 
-/** Un par clave=valor: undefined si es de ubicacion; si su valor es otra URL, saneada. */
+/** Un par clave=valor: undefined si sale entero (esParametroFuera); si su valor es otra URL, saneada. */
 function sanearPar(par: string, profundidad: number): string | undefined {
-  if (esClaveDeUbicacion(claveDelPar(par))) return undefined;
+  if (esParametroFuera(claveDelPar(par))) return undefined;
   const igual = par.indexOf("=");
   if (igual === -1) return par;
   const valor = par.slice(igual + 1);
@@ -202,14 +251,16 @@ function sanearUrlCon(url: string, sinQuery: boolean, profundidad: number): stri
   const inicioFragmento = url.indexOf("#");
   const sinFragmento = inicioFragmento === -1 ? url : url.slice(0, inicioFragmento);
   const inicioQuery = sinFragmento.indexOf("?");
-  if (inicioQuery === -1 && inicioFragmento === -1) return url;
-  const base = inicioQuery === -1 ? sinFragmento : sinFragmento.slice(0, inicioQuery);
+  const ruta = inicioQuery === -1 ? sinFragmento : sinFragmento.slice(0, inicioQuery);
+  // La ruta se sanea siempre, tenga o no query: el dispositivo de Wallet va en ella.
+  const base = sanearRuta(ruta);
+  if (inicioQuery === -1 && inicioFragmento === -1) return base;
   if (sinQuery || profundidad >= PROFUNDIDAD_MAXIMA || exigeSinQuery(base)) return base;
   const query = inicioQuery === -1 ? undefined : sinFragmento.slice(inicioQuery + 1);
   const fragmento = inicioFragmento === -1 ? undefined : url.slice(inicioFragmento + 1);
   const queryLimpia = query === undefined ? undefined : filtrarPares(query, profundidad);
   const fragmentoLimpio = fragmento === undefined ? undefined : filtrarPares(fragmento, profundidad);
-  if (queryLimpia === query && fragmentoLimpio === fragmento) return url;
+  if (base === ruta && queryLimpia === query && fragmentoLimpio === fragmento) return url;
   return `${base}${queryLimpia ? `?${queryLimpia}` : ""}${fragmentoLimpio ? `#${fragmentoLimpio}` : ""}`;
 }
 
@@ -221,18 +272,61 @@ function sanearConMetodo(texto: string, sinQuery: boolean, profundidad: number):
   return limpio === resto ? texto : `${conMetodo[1] ?? ""}${limpio}`;
 }
 
+/**
+ * Una barra, tal cual o codificada (%2F, %2f, y %252F si se codifico dos veces).
+ * Los cuantificadores no se anidan: cada alternativa gasta caracteres distintos.
+ */
+const BARRA = "(?:/|%(?:25)*2f)";
+/** El tramo termina en una barra, en ? o # (tal cual o codificados), en & o en un espacio. */
+const FIN_DE_TRAMO = `(?!${BARRA}|%(?:25)*(?:3f|23))[^?#&\\s]`;
+/**
+ * `/comunidades/unirse/<tramo>`: el tramo es el token de una invitacion, un
+ * secreto que deja entrar a una comunidad. Se reemplaza lo que haya, sea o no
+ * hexadecimal, en cualquier mayuscula y con las barras codificadas (el
+ * `next=` del login las lleva asi).
+ */
+const TOKEN_DE_INVITACION = new RegExp(`(${BARRA}comunidades${BARRA}unirse${BARRA})((?:${FIN_DE_TRAMO})+)`, "gi");
+const TOKEN_YA_OCULTO = /^(?:\[token\]|%5btoken%5d)$/i;
+
+/**
+ * Cambia el token de `/comunidades/unirse/<token>` por `[token]` en cualquier
+ * texto (URL absoluta o relativa, "GET /ruta", o el `next=` codificado de un
+ * login). Lo que sigue al token (`/qr`, la query, el fragmento) se conserva, y
+ * una segunda pasada no cambia nada.
+ */
+export function ocultarTokenDeInvitacion(texto: string): string {
+  if (!/unirse/i.test(texto)) return texto;
+  return texto.replace(TOKEN_DE_INVITACION, (completo, prefijo: string, tramo: string) =>
+    TOKEN_YA_OCULTO.test(tramo) ? completo : `${prefijo}[token]`,
+  );
+}
+
+/**
+ * 64 caracteres hexadecimales seguidos, o mas: un token de invitacion fuera de
+ * una URL, como en una cabecera con los parametros de la ruta. Sale la tira
+ * entera y no solo 64: lo que va pegado delante (el 22 de un %22) correria la
+ * coincidencia y dejaria a la vista el final del token.
+ */
+const HEXADECIMAL_LARGO = /[\da-f]{64,}/gi;
+
+/** Cambia por `[token]` toda tira de 64 o mas caracteres hexadecimales. */
+export function ocultarHexadecimalLargo(texto: string): string {
+  return texto.replace(HEXADECIMAL_LARGO, "[token]");
+}
+
 /** URL absoluta o relativa (o "METODO url") sin lo que no debe llegar a Sentry. */
 export function sanearUrl(url: string): string {
-  return sanearConMetodo(url, false, 0);
+  return sanearConMetodo(ocultarTokenDeInvitacion(url), false, 0);
 }
 
 /** La URL (o "METODO url") sin query ni fragmento. */
 export function quitarQuery(url: string): string {
-  return sanearConMetodo(url, true, 0);
+  return sanearConMetodo(ocultarTokenDeInvitacion(url), true, 0);
 }
 
 /** Query o fragmento sueltos, como `http.query`; devuelve "" si no queda nada. */
-export function sanearParametros(texto: string): string {
+export function sanearParametros(original: string): string {
+  const texto = ocultarTokenDeInvitacion(original);
   const prefijo = texto.startsWith("?") || texto.startsWith("#") ? texto.slice(0, 1) : "";
   const cuerpo = texto.slice(prefijo.length);
   const filtrado = filtrarPares(cuerpo, 0);

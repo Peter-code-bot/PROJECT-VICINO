@@ -10,6 +10,12 @@
  * vendedores en la misma manzana de Tlaxcalancingo (y uno a ~350 m) y comprueba
  * que v2 los apila en UNA celda de 1 km y v3 los separa. Retira los fixtures al
  * final. Sale con 1 si algún caso no cumple.
+ *
+ * Desde 20261206234000 solo service_role ejecuta v3 (y v4). Los casos de la
+ * rejilla fina llaman a v3 con la llave de servicio del staging, sin visitante
+ * (auth.uid() nulo, cursores de invitado), y un caso comprueba que anon y la
+ * sesión reciben 42501. El mapa que sirve la app es v5 desde el servidor
+ * (20261207010000); lo prueba probar-ubicacion-exacta.mjs.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,14 +48,20 @@ const PUNTOS = {
 const base = { bounds: { west: -98.26, south: 19.0, east: -98.16, north: 19.08 } };
 const centro = { lat: 19.04, lng: -98.21 };
 const peticion = (action, extra = {}) => ({ p_request: { action, query: base, coverage_center: centro, revision: null, cell_cursor: null, ...extra } });
+// v3 solo la ejecuta service_role (20261206234000): la rejilla fina se mide con
+// la llave de servicio del staging, nunca devolviéndole EXECUTE a un cliente.
+const v3 = (args) => rpc(cfg, cfg.service, 'search_map_publications_v3', args);
 
 const asegurarMigracion = async () => {
   const [fn] = await sql(cfg.ref, "select count(*)::int as n from pg_proc where proname = 'search_map_publications_v3'");
   if (fn.n === 1) return 'ya estaba aplicada';
   const archivo = path.join(REPO_ROOT, 'supabase', 'migrations', MIGRACION);
   await sql(cfg.ref, fs.readFileSync(archivo, 'utf8'));
+  // Como en producción desde 20261206234000: v3 solo para service_role. Sin esto
+  // el GRANT de 20261020150000 le devolvería EXECUTE a authenticated.
+  await sql(cfg.ref, 'revoke execute on function public.search_map_publications_v3(jsonb) from public, anon, authenticated');
   await sql(cfg.ref, `insert into supabase_migrations.schema_migrations(version, name) values (${q(MIGRACION.slice(0, 14))}, ${q(MIGRACION.slice(15, -4))}) on conflict do nothing`);
-  return 'aplicada en esta corrida';
+  return 'aplicada en esta corrida, con el revoke de 20261206234000';
 };
 
 /**
@@ -123,7 +135,7 @@ const main = async () => {
       esperar(viejo.status === 200, `v2: HTTP ${viejo.status} ${JSON.stringify(viejo.body).slice(0, 200)}`);
       const celdasViejas = viejo.body.cells.filter((c) => c.x === -9821 && c.y === 1904);
       esperar(celdasViejas.length === 1 && celdasViejas[0].count >= 4, `v2 cells: ${JSON.stringify(viejo.body.cells)}`);
-      const nuevo = await rpc(cfg, visitante.token, 'search_map_publications_v3', peticion('cells'));
+      const nuevo = await v3(peticion('cells'));
       esperar(nuevo.status === 200, `v3: HTTP ${nuevo.status} ${JSON.stringify(nuevo.body).slice(0, 200)}`);
       esperar(nuevo.body.projection_version === 2, `projection_version ${nuevo.body.projection_version}`);
       const manzana = nuevo.body.cells.find((c) => c.x === -98206 && c.y === 19041);
@@ -135,21 +147,31 @@ const main = async () => {
       return `v2: 1 celda con ${celdasViejas[0].count}; v3: manzana ${manzana.count}/${manzana.seller_count} vendedores + 1 aparte`;
     });
     await caso('el detalle de la celda de 110 m lista exactamente a sus miembros con nombre público', async () => {
-      const vista = await rpc(cfg, visitante.token, 'search_map_publications_v3', peticion('overview'));
-      const detalle = await rpc(cfg, visitante.token, 'search_map_publications_v3', peticion('listings', { query: { ...base, cell_id: 'cell:1:-98206:19041' }, revision: vista.body.revision }));
+      const vista = await v3(peticion('overview'));
+      const detalle = await v3(peticion('listings', { query: { ...base, cell_id: 'cell:1:-98206:19041' }, revision: vista.body.revision }));
       esperar(detalle.status === 200, `listings: HTTP ${detalle.status} ${JSON.stringify(detalle.body).slice(0, 200)}`);
       const titulos = detalle.body.listings.map((l) => l.titulo).filter((t) => t.startsWith('[FIXTURE]')).sort();
       esperar(titulos.length === 3 && !titulos.some((t) => t.includes('guitarra')), `titulos: ${titulos.join(', ')}`);
       esperar(detalle.body.listings.every((l) => l.cell_id === 'cell:1:-98206:19041' && !('ubicacion' in l) && !('public_lat' in l)), 'campos privados o celda ajena en el detalle');
       return titulos.join(', ');
     });
-    await caso('sin sesión no se puede ejecutar v3 (igual que v2)', async () => {
-      const r = await rpc(cfg, null, 'search_map_publications_v3', peticion('overview'));
-      esperar(r.status === 401 || r.status === 403, `anon obtuvo HTTP ${r.status}`);
-      return `HTTP ${r.status}`;
+    await caso('v3 solo para service_role: anon y la sesión reciben 42501 (catálogo y PostgREST)', async () => {
+      const funcion = 'public.search_map_publications_v3(jsonb)';
+      const [priv] = await sql(cfg.ref, `select has_function_privilege('anon', ${q(funcion)}, 'EXECUTE') as anon,
+        has_function_privilege('authenticated', ${q(funcion)}, 'EXECUTE') as auth,
+        has_function_privilege('service_role', ${q(funcion)}, 'EXECUTE') as service`);
+      esperar(priv.anon === false && priv.auth === false && priv.service === true, `privilegios: ${JSON.stringify(priv)}`);
+      const anon = await rpc(cfg, null, 'search_map_publications_v3', peticion('overview'));
+      const sesion = await rpc(cfg, visitante.token, 'search_map_publications_v3', peticion('overview'));
+      // Rechazo por permiso (42501): un token caducado también da 401, con otro código.
+      const negado = (r) => (r.status === 401 || r.status === 403) && r.body?.code === '42501';
+      esperar(negado(anon), `anon obtuvo HTTP ${anon.status} ${anon.body?.code ?? ''}`);
+      esperar(negado(sesion), `la sesión obtuvo HTTP ${sesion.status} ${sesion.body?.code ?? ''}`);
+      return `anon HTTP ${anon.status} · sesión HTTP ${sesion.status} (42501)`;
     });
     await caso('v1, v2 y v3 existen exactamente una vez y el índice GiST está', async () => {
-      const fns = await sql(cfg.ref, "select proname, count(*)::int as n from pg_proc where proname like 'search_map_publications_v%' group by 1 order by 1");
+      // Solo estas tres: el staging, como producción, ya tiene versiones posteriores.
+      const fns = await sql(cfg.ref, "select proname, count(*)::int as n from pg_proc where proname in ('search_map_publications_v1', 'search_map_publications_v2', 'search_map_publications_v3') group by 1 order by 1");
       esperar(fns.length === 3 && fns.every((f) => f.n === 1), JSON.stringify(fns));
       const idx = await sql(cfg.ref, "select indexname from pg_indexes where tablename = 'products_services' and indexname = 'idx_products_services_publica'");
       esperar(idx.length === 1, 'falta idx_products_services_publica');
@@ -158,7 +180,7 @@ const main = async () => {
       const tiempos = [];
       for (let i = 0; i < 10; i++) {
         const t0 = performance.now();
-        const r = await rpc(cfg, visitante.token, 'search_map_publications_v3', peticion('overview'));
+        const r = await v3(peticion('overview'));
         esperar(r.status === 200, `HTTP ${r.status}`);
         tiempos.push(performance.now() - t0);
       }

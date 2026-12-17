@@ -76,8 +76,13 @@ WHEN the user loads any page of the app, the HTML `<head>` SHALL include
 `<link rel="preconnect">` declarations for every CORS origin contacted in the
 first 1000 ms of page life by the critical-path JS:
 
-- `https://oxxdkwywprkfghhbnoto.supabase.co` (REST, Auth, Storage) — with
-  `crossOrigin="anonymous"` for CORS connection-pool reuse
+- the Supabase project of the environment (REST, Auth, Storage): the origin of
+  `NEXT_PUBLIC_SUPABASE_URL`, the same URL the client uses — in production
+  `https://oxxdkwywprkfghhbnoto.supabase.co` — with `crossOrigin="anonymous"`
+  for CORS connection-pool reuse. A build whose `NEXT_PUBLIC_SUPABASE_URL`
+  points to another project (a Preview against staging) SHALL preconnect to
+  that project, never to production. Without a valid http(s) URL no
+  Supabase preconnect is rendered.
 
 The `crossOrigin="anonymous"` attribute is REQUIRED on the Supabase preconnect
 because `supabase-js` issues CORS requests from the browser; the TLS
@@ -221,9 +226,12 @@ on both Windows (PowerShell, cmd, Git Bash) and Unix (Linux Vercel runners).
   `next.config.ts` `images.remotePatterns`, otherwise Next.js refuses to
   optimize and throws. Removing `unoptimized` from a component is safe only
   after auditing every src origin against `remotePatterns`.
-- **`preconnect` semantics**: does not support wildcards. The exact Supabase
-  project hostname is hardcoded in `app/layout.tsx`. Per memory
-  `reference_supabase_project`, the ref is `oxxdkwywprkfghhbnoto`.
+- **`preconnect` semantics**: does not support wildcards, so it needs the exact
+  Supabase project origin. `app/layout.tsx` takes it from
+  `NEXT_PUBLIC_SUPABASE_URL` through `lib/supabase/origen-preconnect.ts`
+  (origin only, http(s) only, never throws; `null` means no link). In
+  production the ref is `oxxdkwywprkfghhbnoto`. Do not hardcode it again: a
+  Preview against staging would preconnect to production.
 - **TLS pool segmentation by `crossorigin`**: a preconnect without
   `crossOrigin="anonymous"` will NOT be reused by `supabase-js` CORS requests.
 - **`wss://`** resource hints are not standardized; the `https://` preconnect

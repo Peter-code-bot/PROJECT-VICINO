@@ -3,7 +3,7 @@ import test from "node:test";
 import { mapCoverageResultSchema, MAP_AREA, type MapCell } from "@vicino/shared";
 import { clusterMapLayer, puntoExactoDeCelda } from "./map-coverage";
 
-// v4 (GEO-PUB-EXACT): una celda de una sola ubicacion exacta trae su punto en
+// v4 y v5 (GEO-PUB-EXACT): una celda de una sola ubicacion exacta trae su punto en
 // grados; el cliente la pinta ahi y no en el nodo de 110 m.
 const UNITS = 1000;
 const EXACTO = { lat: 19.04138, lng: -98.20637 };

@@ -10,7 +10,7 @@ import {
 } from "@/hooks/usePushNotifications";
 import { OnboardingActions, OnboardingShell } from "@/components/onboarding/onboarding-shell";
 import { conTope, esTope } from "@/lib/auth/con-tope";
-import * as Sentry from "@sentry/nextjs";
+import { reportarError } from "@/lib/observability/reportar";
 
 interface PedirPermisoProps {
   /** The legacy page validates this against its destination whitelist. */
@@ -93,7 +93,7 @@ export function PedirPermiso({
         setSaliendo(false);
         setError("No pudimos guardar tu avance. Revisa tu conexión e inténtalo de nuevo.");
         if (!esTope(err)) {
-          Sentry.captureException(err, {
+          reportarError(err, {
             tags: { pantalla: "activar-notificaciones", accion: "guardarAvance" },
           });
         }
@@ -115,7 +115,7 @@ export function PedirPermiso({
       if (!vivo) return;
       setPermiso("error");
       if (!esTope(err)) {
-        Sentry.captureException(err, {
+        reportarError(err, {
           tags: { pantalla: "activar-notificaciones", accion: "leerPermiso" },
         });
       }
@@ -137,7 +137,7 @@ export function PedirPermiso({
       estado = await conTope(pedirPermisoPush(), TOPE_PERMISO_MS);
     } catch (err) {
       if (!esTope(err)) {
-        Sentry.captureException(err, {
+        reportarError(err, {
           tags: { pantalla: "activar-notificaciones", accion: "pedirPermiso" },
         });
       }

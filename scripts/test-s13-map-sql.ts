@@ -1,6 +1,11 @@
 /** S13 SQL contract: projection v2 (~110 m public cells) and search_map_publications_v3
  * in isolated PostgreSQL/PGlite. Spatial shims are NOT real PostGIS: the same migration
- * is exercised on PostGIS 3.3 by scripts/staging/probar-mapa-v3.mjs. */
+ * is exercised on PostGIS 3.3 by scripts/staging/probar-mapa-v3.mjs.
+ * Since 20261206234000 only service_role executes v3 (and v4), so the contract runs
+ * with that role. auth.uid() still comes from the request claim, so the per-viewer
+ * checks (blocks, cursor keys) keep covering the body; the real service key carries
+ * no viewer. The map the app serves is v5 from the server (20261207010000), with v2
+ * and the visitor's session as its fallback. */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
@@ -13,8 +18,9 @@ const id=(n:number)=>`10000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const base={bounds:{west:-98.26,south:19.00,east:-98.16,north:19.08}};
 const center={lat:19.04,lng:-98.21};
 let passed=0;
-async function query(input:unknown,actor:string|null=null,fn='search_map_publications_v3'){
- await db.exec(`BEGIN;SET LOCAL ROLE ${actor?'authenticated':'anon'};`);
+type Role='anon'|'authenticated'|'service_role';
+async function query(input:unknown,actor:string|null=null,fn='search_map_publications_v3',role:Role=fn==='search_map_publications_v3'?'service_role':actor?'authenticated':'anon'){
+ await db.exec(`BEGIN;SET LOCAL ROLE ${role};`);
  try{await db.query("SELECT set_config('request.jwt.claim.sub',$1,true)",[actor??'']);
  const result=await db.query<{result:any}>(`SELECT ${fn}($1::jsonb) result`,[JSON.stringify(input)]);
  await db.exec('COMMIT');return result.rows[0]!.result;
@@ -67,6 +73,9 @@ async function main(){
   await db.exec(identidad.slice(0,identidad.indexOf('DO $migration$')));
   await db.exec(await migration('20261004202352_guest_map_permissions_after_s02.sql'));
   await db.exec(await migration('20261020150000_mapa_puntos_precisos_v3.sql'));
+  // 20261206234000 (applied in production on 2026-12-06): v3 and v4 for service_role
+  // only. The same statement runs for v4 right after 20261108210000 creates it.
+  await db.exec('REVOKE EXECUTE ON FUNCTION public.search_map_publications_v3(jsonb) FROM PUBLIC, anon, authenticated;');
 
   await test('v1 projection still stacks the whole block into one 1 km cell; v2 separates the 350 m neighbour',async()=>{
     const old=await query(req('cells',base),viewer,'search_map_publications_v2');
@@ -132,10 +141,15 @@ async function main(){
     assert.equal(mapCoverageRequestSchema.safeParse(req('cells',base,{cell_cursor:{x:-98230,y:19040}})).success,true);
     assert.equal(mapCoverageRequestSchema.safeParse(req('overview',{...base,cell_id:'cell:1:-98206:19041'})).success,true);
   });
-  await test('the new column is unreadable by clients and anon cannot execute v3; v1/v2/v3 exist exactly once',async()=>{
+  await test('the new column is unreadable by clients; only service_role executes v3 while v1/v2 stay open to authenticated; v1/v2/v3 exist exactly once',async()=>{
     for(const role of ['anon','authenticated'])for(const column of ['ubicacion_geo','ubicacion_mapa','ubicacion_publica','ubicacion']){
       const p=await db.query<{ok:boolean}>("SELECT has_column_privilege($1,'products_services',$2,'SELECT') ok",[role,column]);assert.equal(p.rows[0]!.ok,false,`${role}.${column}`);}
-    await assert.rejects(()=>query(req(),null),(e:any)=>code(e)==='42501');
+    // 42501 for a client, without a session or with one.
+    await assert.rejects(()=>query(req(),null,'search_map_publications_v3','anon'),(e:any)=>code(e)==='42501');
+    await assert.rejects(()=>query(req(),viewer,'search_map_publications_v3','authenticated'),(e:any)=>code(e)==='42501');
+    for(const [role,fn,ok] of [['anon','v3',false],['authenticated','v3',false],['service_role','v3',true],['authenticated','v1',true],['authenticated','v2',true]] as const){
+      const p=await db.query<{ok:boolean}>("SELECT has_function_privilege($1,$2,'EXECUTE') ok",[role,`public.search_map_publications_${fn}(jsonb)`]);assert.equal(p.rows[0]!.ok,ok,`${role} EXECUTE ${fn}`);}
+    assert.ok((await query(req(),viewer,'search_map_publications_v2')).total>0,'v2 with the session still answers');
     const dup=await db.query<{proname:string;n:number}>("SELECT proname,count(*)::int n FROM pg_proc WHERE proname LIKE 'search_map_publications_v%' GROUP BY 1 ORDER BY 1");
     assert.deepEqual(dup.rows,[{proname:'search_map_publications_v1',n:1},{proname:'search_map_publications_v2',n:1},{proname:'search_map_publications_v3',n:1}]);
     const v1=await db.query<{r:any}>('SELECT search_map_publications_v1($1::jsonb) r',[JSON.stringify(base)]);assert.ok(v1.rows[0]!.r.total>0);
@@ -183,8 +197,22 @@ async function main(){
   // PGlite uses a domain over point in place of PostGIS, so it has no geometry typmod.
   const exactMigration = await migration('20261108210000_ubicacion_exacta_por_publicacion.sql');
   await db.exec(exactMigration.replace('ubicacion_exacta public.geometry(Point, 4326)', 'ubicacion_exacta public.geometry'));
+  // 20261206234000, the v4 half (see the v3 revoke above).
+  await db.exec('REVOKE EXECUTE ON FUNCTION public.search_map_publications_v4(jsonb) FROM PUBLIC, anon, authenticated;');
   await db.exec(await migration('20261207010000_mapa_v5_desde_el_servidor.sql'));
   await db.exec(await migration('20261208200000_mapa_exacta_solo_locales_revisados.sql'));
+
+  await test('only service_role executes v4 (20261206234000): anon and authenticated get 42501', async () => {
+    // v4 is SECURITY DEFINER: with EXECUTE, a client would run it with the owner's rights.
+    const denied = (e: any) => code(e) === '42501' && /search_map_publications_v4/.test(e.message);
+    await assert.rejects(() => query(req(), null, 'search_map_publications_v4', 'anon'), denied);
+    await assert.rejects(() => query(req(), viewer, 'search_map_publications_v4', 'authenticated'), denied);
+    for (const [role, ok] of [['anon', false], ['authenticated', false], ['service_role', true]] as const) {
+      const { rows } = await db.query<{ ok: boolean }>(
+        "SELECT has_function_privilege($1,'public.search_map_publications_v4(jsonb)','EXECUTE') ok", [role]);
+      assert.equal(rows[0]!.ok, ok, `${role} EXECUTE v4`);
+    }
+  });
 
   const writeAsClient = async (role: 'authenticated' | 'service_role', sql: string, args: unknown[] = []) => {
     await db.exec(`BEGIN; SET LOCAL ROLE ${role};`);

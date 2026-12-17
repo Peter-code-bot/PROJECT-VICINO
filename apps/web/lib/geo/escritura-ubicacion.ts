@@ -12,10 +12,13 @@
  * Un formulario abierto antes del despliegue no manda ubicacion_accion: si
  * movio el pin, la publicacion queda aproximada. El modo, el punto y la
  * etiqueta van en la MISMA escritura; la base deriva el punto publico y la
- * revision (trigger zz_ubicacion_publica_derivada).
+ * revision (trigger zz_ubicacion_publica_derivada). Toda escritura del vendedor
+ * es aproximada, asi que la etiqueta pasa por etiquetaPublicaAproximada, que
+ * la comprueba por su forma.
  *
  * Funciones puras: reciben FormData o valores, no tocan la red.
  */
+import { PUBLIC_LOCATION_FALLBACK, containsCoordinatePair } from "@vicino/shared";
 import type { PrecisionUbicacion } from "./ubicacion-publica";
 
 export type AccionUbicacion = "conservar" | "fijar" | "quitar";
@@ -97,9 +100,37 @@ export function leerEntradaUbicacion(formData: FormData): Resultado<EntradaUbica
 
 const ewkt = (p: { lat: number; lng: number }) => `SRID=4326;POINT(${p.lng} ${p.lat})`;
 
+/** Un tramo que solo es el codigo postal: "CP 72000", "C.P. 72000" o "72000". */
+const TRAMO_CODIGO_POSTAL = /^(c\.?\s*p\.?\s*)?\d{5}$/i;
+/** Un tramo que solo es un numero exterior: "2915", "12B". */
+const TRAMO_NUMERO_EXTERIOR = /^\d+[a-z]?$/i;
+
+/**
+ * Etiqueta publica de una ubicacion APROXIMADA: colonia y ciudad, nada mas
+ * fino. El formulario ya manda la zona (ReverseGeocodeResult.zona); esto lo
+ * comprueba en el servidor ante un formulario viejo o una peticion a mano.
+ * La comprobacion es por forma: no reconoce todos los formatos de una
+ * direccion.
+ * La etiqueta detallada del geocodificador suele ser "colonia, ciudad, CP":
+ * se quitan los tramos que solo son el codigo postal. Si quedan mas de dos
+ * tramos, un numero de cinco cifras, un tramo que es solo un numero exterior
+ * (sin colonia, el geocodificador lo pone en su lugar) o unas coordenadas, se
+ * publica la etiqueta generica.
+ */
+export function etiquetaPublicaAproximada(etiqueta: string | null): string | null {
+  if (etiqueta === null) return null;
+  if (containsCoordinatePair(etiqueta)) return PUBLIC_LOCATION_FALLBACK;
+  const tramos = etiqueta.split(",").map((t) => t.trim()).filter((t) => t !== "" && !TRAMO_CODIGO_POSTAL.test(t));
+  const masFina = tramos.some((t) => /\d{5}/.test(t) || TRAMO_NUMERO_EXTERIOR.test(t));
+  if (tramos.length === 0 || tramos.length > 2 || masFina) return PUBLIC_LOCATION_FALLBACK;
+  return tramos.join(", ");
+}
+
 export interface UbicacionAlCrear {
   ubicacion_geo: string;
   ubicacion_precision: PrecisionUbicacion;
+  /** Etiqueta publica ya comprobada (etiquetaPublicaAproximada); null si no llego. */
+  ubicacion: string | null;
 }
 
 /**
@@ -108,7 +139,14 @@ export interface UbicacionAlCrear {
 export function ubicacionAlCrear(entrada: EntradaUbicacion): Resultado<UbicacionAlCrear> {
   if (!entrada.punto) return { ok: false, error: "Selecciona una ubicación en el mapa para tu publicación" };
   if (entrada.precision === "exacta") return { ok: false, error: MENSAJE_LOCAL_REVISADO };
-  return { ok: true, valor: { ubicacion_geo: ewkt(entrada.punto), ubicacion_precision: "aproximada" } };
+  return {
+    ok: true,
+    valor: {
+      ubicacion_geo: ewkt(entrada.punto),
+      ubicacion_precision: "aproximada",
+      ubicacion: etiquetaPublicaAproximada(entrada.etiqueta),
+    },
+  };
 }
 
 /** Lo que el dueno tiene guardado (ubicacion_de_mi_publicacion o get_product_location). */
@@ -138,7 +176,7 @@ export function cambiosAlEditar(entrada: EntradaUbicacion, guardada: UbicacionGu
   const conPunto = (punto: { lat: number; lng: number }) => ({
     ubicacion_geo: ewkt(punto),
     ubicacion_precision: "aproximada",
-    ...(entrada.etiqueta !== null ? { ubicacion: entrada.etiqueta } : {}),
+    ...(entrada.etiqueta !== null ? { ubicacion: etiquetaPublicaAproximada(entrada.etiqueta) } : {}),
     ...(entrada.radioKm !== null ? { delivery_radius_km: entrada.radioKm } : {}),
   });
 

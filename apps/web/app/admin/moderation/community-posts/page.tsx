@@ -2,7 +2,7 @@ import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { ReportRowActions } from "../report-row-actions";
 import { reporterosPorId } from "@/lib/admin/reporteros";
@@ -20,12 +20,7 @@ export const metadata = { title: "Admin — Publicaciones de comunidad reportada
  * asi que ese hueco solo se ve entre el borrado y el siguiente render.
  */
 export default async function CommunityPostsModerationPage() {
-  const supabase = await createClient();
-
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: isAdmin } = user
-    ? await supabase.rpc("has_role", { _user_id: user.id, _role: "admin" })
-    : { data: false };
+  const { supabase, isAdmin } = await requireAdminOrModeratorPage();
 
   // Sin embed de reporter (ver lib/admin/reporteros.ts: la FK va a auth.users
   // y el embed daba 400). Y el error de la consulta se ensena, no se traga.
@@ -143,7 +138,7 @@ export default async function CommunityPostsModerationPage() {
                   targetType="community_post"
                   targetId={rep.target_id}
                   targetHidden={post?.is_hidden ?? false}
-                  isAdmin={!!isAdmin}
+                  isAdmin={isAdmin}
                 />
               </div>
             );

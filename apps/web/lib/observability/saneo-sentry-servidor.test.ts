@@ -5,6 +5,9 @@ import { pipeline } from "node:stream/promises";
 import { after, before, test } from "node:test";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@supabase/supabase-js";
+import { quedaHuella } from "../pruebas/huella";
+import { prepareFlightRouterStateForRequest } from "next/dist/client/flight-data-helpers";
+import type { FlightRouterState } from "next/dist/shared/lib/app-router-types";
 import { REDACTADO } from "./saneo-supabase";
 import { sanearBreadcrumb, sanearEvento } from "./saneo-ubicacion";
 
@@ -80,7 +83,7 @@ function interceptarEnvios(): Sobre[] {
 function sinHuellas(sobres: Sobre[]): void {
   const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
   for (const huella of HUELLAS) {
-    assert.ok(!todo.includes(huella), `quedo ${huella} en lo que se mandaria a Sentry`);
+    assert.ok(!quedaHuella(todo, huella), `quedo ${huella} en lo que se mandaria a Sentry`);
   }
 }
 
@@ -431,6 +434,60 @@ test("el servidor manda Storage sin el token y los filtros de PostgREST sin coor
   sinHuellas(sobres);
 });
 
+/**
+ * Una Server Action que reporta el error de supabase-js como lo hacen chat,
+ * reviews o tarjetas: el error tal cual (un objeto plano, que el SDK copia
+ * entero a extra.__serialized__) y su details en contexts.supabase y en extra.
+ * Sin RLS (la llave de servicio) Postgres pone en ese details el valor de la fila.
+ */
+test("el servidor manda los errores de Postgres sin los valores de la fila en contexts.supabase ni en extra", async () => {
+  const sobres = interceptarEnvios();
+  const tokenDeFila = "TOKEN-DE-FILA-SINTETICO";
+  const fetchFalso: typeof fetch = async () =>
+    new Response(
+      JSON.stringify({
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "profiles_fcm_token_key"',
+        details: `Key (fcm_token)=(${tokenDeFila}) already exists.`,
+        hint: null,
+      }),
+      { status: 409, headers: { "Content-Type": "application/json" } },
+    );
+  const supabase = createClient(SUPABASE_SINTETICO, "llave-anonima-sintetica", {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: fetchFalso },
+  });
+
+  await Sentry.withIsolationScope(async () => {
+    const { error } = await supabase.from("profiles").update({ notificaciones_push: true }).eq("id", ID_FILA);
+    assert.equal(error?.code, "23505");
+    Sentry.captureException(error, {
+      tags: { action: "guardarTokenSintetico" },
+      contexts: { supabase: { code: error?.code, details: error?.details, hint: error?.hint } },
+      extra: { code: error?.code, details: error?.details, hint: error?.hint },
+    });
+  });
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  // El que captura la integracion de Supabase y el que reporta la accion.
+  assert.equal(errores.length, 2);
+  const reportado = errores.find(
+    (evento) => (evento.tags as Record<string, unknown> | undefined)?.action === "guardarTokenSintetico",
+  );
+  assert.ok(reportado, "falta el error que reporta la accion");
+  const tachado = `Key (fcm_token)=(${REDACTADO}) already exists.`;
+  assert.equal((reportado.contexts as { supabase?: { details?: unknown } }).supabase?.details, tachado);
+  const extra = reportado.extra as { details?: unknown; __serialized__?: { code?: unknown; details?: unknown } };
+  assert.equal(extra.details, tachado);
+  assert.equal(extra.__serialized__?.details, tachado);
+  assert.equal(extra.__serialized__?.code, "23505");
+
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  assert.ok(!todo.includes(tokenDeFila), `quedo ${tokenDeFila} en lo que se mandaria a Sentry`);
+  sinHuellas(sobres);
+});
+
 /** La pagina del panel con su busqueda (/admin/users?q=...), en el servidor real. */
 test("el servidor manda las paginas del panel de admin sin su busqueda", async () => {
   const sobres = interceptarEnvios();
@@ -493,4 +550,349 @@ test("onRequestError de una pagina del panel no deja la busqueda en request_path
   assert.equal(error.transaction, "GET /admin/users");
   assert.equal((error.request as Request).headers?.referer, "https://vicinomarket.com/admin/users");
   sinHuellas(sobres);
+});
+
+const ID_DISPOSITIVO = "dispositivo-sintetico-wallet-0000";
+const TOKEN_APNS = "a1b2c3d4".repeat(8);
+const TOKEN_APNS_DOS = "e5f6a7b8".repeat(8);
+
+/** La lista de filtros como texto ordenado: el orden de llegada de los sobres no importa. */
+function filtrosOrdenados(listas: unknown[]): string[] {
+  return listas.map((lista) => JSON.stringify(lista)).sort();
+}
+
+/**
+ * Las consultas de las rutas de Apple Wallet (app/api/wallet/apple/v1/devices/...)
+ * y de lib/wallet/sincronizar.ts, con la configuracion real del servidor
+ * (tracing: true, tracesSampleRate 1.0): el dispositivo y los tokens de APNs no
+ * llegan ni en el `db.query` del span ni en `contexts.supabase.query` del error.
+ */
+test("el servidor manda los filtros de Apple Wallet sin el dispositivo ni los tokens de APNs", async () => {
+  const sobres = interceptarEnvios();
+  const fetchFalso: typeof fetch = async () =>
+    new Response(JSON.stringify({ code: "57014", message: "sintetico", details: "sintetico", hint: null }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
+  const supabase = createClient(SUPABASE_SINTETICO, "llave-anonima-sintetica", {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: fetchFalso },
+  });
+
+  await Sentry.withIsolationScope(async () => {
+    await Sentry.startSpan(
+      { name: "GET /api/wallet/apple/v1/devices/[deviceId]/registrations/[passTypeId]", op: "http.server", forceTransaction: true },
+      async () => {
+        const lista = await supabase
+          .from("apple_device_registrations")
+          .select("pass_id")
+          .eq("device_library_identifier", ID_DISPOSITIVO);
+        assert.equal(lista.error?.code, "57014");
+        const limpieza = await supabase
+          .from("apple_device_registrations")
+          .delete()
+          .eq("pass_id", ID_FILA)
+          .in("push_token", [TOKEN_APNS, TOKEN_APNS_DOS]);
+        assert.equal(limpieza.error?.code, "57014");
+      },
+    );
+  });
+  await Sentry.flush(3_000);
+
+  const esperados = filtrosOrdenados([
+    ["select(pass_id)", `eq(device_library_identifier, ${REDACTADO})`],
+    [`eq(pass_id, ${ID_FILA})`, `in(push_token, ${REDACTADO})`],
+  ]);
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 2);
+  assert.deepEqual(
+    filtrosOrdenados(errores.map((error) => (error.contexts as { supabase?: { query?: unknown } }).supabase?.query)),
+    esperados,
+  );
+  const transacciones = itemsDe(sobres, "transaction");
+  assert.equal(transacciones.length, 1);
+  const spans = (transacciones[0]?.spans ?? []) as Array<{ data?: Record<string, unknown> }>;
+  const consultas = spans.filter((span) => span.data?.["db.table"] === "apple_device_registrations");
+  assert.deepEqual(filtrosOrdenados(consultas.map((span) => span.data?.["db.query"])), esperados);
+
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  for (const huella of [ID_DISPOSITIVO, TOKEN_APNS, TOKEN_APNS_DOS]) {
+    assert.ok(!todo.includes(huella), `quedo ${huella} en lo que se mandaria a Sentry`);
+  }
+});
+
+const USUARIO_SINTETICO = "persona_sintetica";
+
+/**
+ * Una peticion de un iPhone a la ruta de Apple Wallet (el dispositivo va en la
+ * ruta) y la busqueda de @usuario del onboarding (va en ?username=), en el
+ * servidor real: ni el dispositivo ni el @usuario llegan en request.url,
+ * query_string, los atributos del span raiz, el nombre de la transaccion ni el
+ * contexto de muestreo de la cabecera del sobre.
+ */
+test("el servidor manda la ruta de Apple Wallet sin el dispositivo y la del onboarding sin el username", async () => {
+  const sobres = interceptarEnvios();
+  const rutaWallet = `/api/wallet/apple/v1/devices/${ID_DISPOSITIVO}/registrations/pass.sintetico.vicino`;
+  const limpia = `/api/wallet/apple/v1/devices/${REDACTADO}/registrations/pass.sintetico.vicino`;
+  await Sentry.withIsolationScope(async (scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: `https://vicinomarket.com${rutaWallet}?passesUpdatedSince=1733500000`,
+        method: "GET",
+        query_string: "passesUpdatedSince=1733500000",
+        headers: { host: "vicinomarket.com" },
+      },
+    });
+    await Sentry.startSpan(
+      {
+        name: `GET ${rutaWallet}`,
+        op: "http.server",
+        forceTransaction: true,
+        attributes: {
+          "http.target": `${rutaWallet}?passesUpdatedSince=1733500000`,
+          "url.path": rutaWallet,
+          "http.route": "/api/wallet/apple/v1/devices/[deviceId]/registrations/[passTypeId]",
+        },
+      },
+      async () => {
+        Sentry.captureException(new Error("sintetico-wallet"));
+      },
+    );
+  });
+  await Sentry.withIsolationScope(async (scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: `https://vicinomarket.com/api/onboarding/usuario?username=${USUARIO_SINTETICO}`,
+        method: "GET",
+        query_string: `username=${USUARIO_SINTETICO}`,
+        headers: { host: "vicinomarket.com" },
+      },
+    });
+    await Sentry.startSpan(
+      {
+        name: "GET /api/onboarding/usuario",
+        op: "http.server",
+        forceTransaction: true,
+        attributes: {
+          "http.target": `/api/onboarding/usuario?username=${USUARIO_SINTETICO}`,
+          "url.path": "/api/onboarding/usuario",
+          "url.query": `?username=${USUARIO_SINTETICO}`,
+        },
+      },
+      async () => {
+        Sentry.captureException(new Error("sintetico-onboarding"));
+      },
+    );
+  });
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 2);
+  const urls = errores.map((error) => String((error.request as Request).url)).sort();
+  assert.ok(urls[0]?.startsWith("https://vicinomarket.com/api/onboarding/usuario"), urls[0]);
+  assert.ok(urls[1]?.startsWith(`https://vicinomarket.com${limpia}`), urls[1]);
+  const transacciones = itemsDe(sobres, "transaction");
+  assert.equal(transacciones.length, 2);
+  assert.deepEqual(transacciones.map((transaccion) => transaccion.transaction).sort(), [
+    "GET /api/onboarding/usuario",
+    `GET ${limpia}`,
+  ]);
+
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  for (const huella of [ID_DISPOSITIVO, USUARIO_SINTETICO]) {
+    assert.ok(!todo.includes(huella), `quedo ${huella} en lo que se mandaria a Sentry`);
+  }
+});
+
+/**
+ * En Vercel la peticion llega a la funcion con los parametros de la ruta
+ * dinamica en la query (?nxtPdeviceId=...): la CDN los anade al enrutar y Next
+ * los quita despues (normalizeCdnUrl), cuando el SDK ya leyo la URL. En una
+ * revalidacion los repite en la cabecera x-now-route-matches. Aqui la ruta es
+ * la plantilla, asi que el dispositivo solo viaja en la query y la cabecera.
+ */
+test("el servidor manda la URL que arma la CDN sin los parametros de ruta nxtP", async () => {
+  const sobres = interceptarEnvios();
+  const plantilla = "/api/wallet/apple/v1/devices/[deviceId]/registrations/[passTypeId]";
+  const query = `nxtPdeviceId=${ID_DISPOSITIVO}&nxtPpassTypeId=pass.sintetico.vicino`;
+  await Sentry.withIsolationScope(async (scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: `https://vicinomarket.com${plantilla}?${query}`,
+        method: "GET",
+        query_string: query,
+        headers: { host: "vicinomarket.com", "x-now-route-matches": query },
+      },
+    });
+    await Sentry.startSpan(
+      {
+        name: `GET ${plantilla}`,
+        op: "http.server",
+        forceTransaction: true,
+        attributes: {
+          "http.target": `${plantilla}?${query}`,
+          "url.query": `?${query}`,
+          "http.route": plantilla,
+          "http.request.header.x_now_route_matches": query,
+        },
+      },
+      async () => {
+        Sentry.captureException(new Error("sintetico-cdn"));
+      },
+    );
+  });
+  await Sentry.flush(3_000);
+
+  assert.equal(itemsDe(sobres, "event").length, 1);
+  assert.equal(itemsDe(sobres, "transaction").length, 1);
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  assert.ok(!todo.includes(ID_DISPOSITIVO), "quedo el dispositivo en lo que se mandaria a Sentry");
+});
+
+/** El enlace de invitacion a una comunidad: su token es un secreto y no debe llegar a Sentry. */
+test("el evento enviado no lleva el token", async () => {
+  const token = "0123456789abcdef".repeat(4);
+  const ruta = `/comunidades/unirse/${token}`;
+  const sobres = interceptarEnvios();
+  await Sentry.withIsolationScope(async (scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: `https://vicinomarket.com${ruta}?x=1`,
+        method: "GET",
+        query_string: "x=1",
+        headers: { host: "vicinomarket.com", referer: `https://vicinomarket.com${ruta}/qr` },
+      },
+    });
+    Sentry.addBreadcrumb({ category: "navigation", data: { from: "/", to: ruta } });
+    await Sentry.startSpan(
+      {
+        name: `GET ${ruta}`,
+        op: "http.server",
+        forceTransaction: true,
+        attributes: { "http.target": ruta, "url.path": ruta, "url.full": `https://vicinomarket.com${ruta}` },
+      },
+      async () => {
+        Sentry.captureException(new Error("sintetico-invitacion"));
+      },
+    );
+  });
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 1);
+  const error = errores[0] ?? {};
+  const request = error.request as Request;
+  assert.equal(request.url, "https://vicinomarket.com/comunidades/unirse/[token]?x=1");
+  assert.equal(request.headers?.referer, "https://vicinomarket.com/comunidades/unirse/[token]/qr");
+  const migas = (error.breadcrumbs as Array<{ category?: string; data?: Record<string, unknown> }>) ?? [];
+  assert.equal(migas.find((miga) => miga.category === "navigation")?.data?.to, "/comunidades/unirse/[token]");
+
+  const transacciones = itemsDe(sobres, "transaction");
+  assert.equal(transacciones.length, 1);
+  assert.equal(transacciones[0]?.transaction, "GET /comunidades/unirse/[token]");
+  const traza = (transacciones[0]?.contexts as { trace?: { data?: Record<string, unknown> } }).trace;
+  assert.equal(traza?.data?.["http.target"], "/comunidades/unirse/[token]");
+  assert.equal(traza?.data?.["url.path"], "/comunidades/unirse/[token]");
+
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  assert.ok(!todo.includes(token), "quedo el token en lo que se mandaria a Sentry");
+});
+
+test("onRequestError de la invitacion no deja el token en request_path", async () => {
+  const token = "fedcba9876543210".repeat(4);
+  const ruta = `/comunidades/unirse/${token}`;
+  const { onRequestError } = await import("../../instrumentation");
+  const sobres = interceptarEnvios();
+  onRequestError(
+    new Error("sintetico-invitacion"),
+    { path: ruta, method: "GET", headers: { host: "vicinomarket.com", referer: `https://vicinomarket.com${ruta}` } },
+    { routerKind: "App Router", routePath: "/comunidades/unirse/[token]", routeType: "render" },
+  );
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 1);
+  const error = errores[0] ?? {};
+  const nextjs = (error.contexts as { nextjs?: Record<string, unknown> }).nextjs;
+  assert.equal(nextjs?.request_path, "/comunidades/unirse/[token]");
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  assert.ok(!todo.includes(token), "quedo el token en lo que se mandaria a Sentry");
+});
+
+/** El arbol del App Router en app/(marketplace)/comunidades/unirse/[token]/page.tsx. */
+function arbolDeLaInvitacion(token: string): FlightRouterState {
+  const pagina: FlightRouterState = ["__PAGE__", {}];
+  const invitacion: FlightRouterState = [["token", token, "d", null], { children: pagina }];
+  const unirse: FlightRouterState = ["unirse", { children: invitacion }];
+  const comunidades: FlightRouterState = ["comunidades", { children: unirse }];
+  return ["", { children: ["(marketplace)", { children: comunidades }] }];
+}
+
+/**
+ * Al tocar "Unirme", la Server Action y la navegacion que la sigue llevan la
+ * cabecera next-router-state-tree: el arbol de rutas que arma el cliente de
+ * Next (prepareFlightRouterStateForRequest), con el token en claro. El SDK la
+ * copia a request.headers del error y de la transaccion y, como atributo, al
+ * span raiz. Cabecera hecha con el codigo REAL de Next 16.
+ */
+test("el arbol de rutas de Next no deja el token en el error, la transaccion ni sus spans", async () => {
+  // Sintetico y de baja entropia, para que el escaneo de secretos no lo confunda con una llave.
+  const token = "ab".repeat(32);
+  const arbol = prepareFlightRouterStateForRequest(arbolDeLaInvitacion(token));
+  assert.ok(arbol.includes(token), "el arbol codificado ya no lleva el token: la prueba no probaria nada");
+  const sobres = interceptarEnvios();
+  await Sentry.withIsolationScope(async (scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: `https://vicinomarket.com/comunidades/unirse/${token}`,
+        method: "POST",
+        headers: {
+          host: "vicinomarket.com",
+          "next-action": "sintetico",
+          "next-router-state-tree": arbol,
+          // Los parametros de la ruta, como los manda Vercel (server/base-server.js).
+          "x-now-route-matches": `nxtPtoken=${token}`,
+          "x-matched-path": `nxtPtoken=${token}`,
+        },
+      },
+    });
+    await Sentry.startSpan(
+      { name: "POST /comunidades/unirse/[token]", op: "http.server", forceTransaction: true },
+      async () => {
+        // Un span con la cabecera como atributo (asi la deja el span de segmento con span streaming).
+        Sentry.startSpan(
+          { name: "canjearInvitacion", op: "function", attributes: { "http.request.header.next_router_state_tree": arbol } },
+          () => {},
+        );
+        Sentry.captureException(new Error("sintetico-canje"));
+      },
+    );
+  });
+  await Sentry.flush(3_000);
+
+  const errores = itemsDe(sobres, "event");
+  assert.equal(errores.length, 1);
+  const request = errores[0]?.request as Request;
+  assert.equal(request.headers?.["next-router-state-tree"], undefined);
+  assert.equal(request.headers?.["next-action"], "sintetico");
+  assert.equal(request.headers?.["x-now-route-matches"], undefined);
+  assert.equal(request.headers?.["x-matched-path"], "nxtPtoken=[token]");
+
+  const transacciones = itemsDe(sobres, "transaction");
+  assert.equal(transacciones.length, 1);
+  const transaccion = transacciones[0] ?? {};
+  assert.equal((transaccion.request as Request | undefined)?.headers?.["next-router-state-tree"], undefined);
+  const traza = (transaccion.contexts as { trace?: { data?: Record<string, unknown> } }).trace;
+  // El SDK si copio las cabeceras al span raiz: la de la accion se queda; el arbol y x-now-route-matches, no.
+  assert.equal(traza?.data?.["http.request.header.next_action"], "sintetico");
+  assert.equal(traza?.data?.["http.request.header.next_router_state_tree"], undefined);
+  assert.equal(traza?.data?.["http.request.header.x_now_route_matches"], undefined);
+  assert.equal(traza?.data?.["http.request.header.x_matched_path"], "nxtPtoken=[token]");
+  const spans = (transaccion.spans ?? []) as Array<{ description?: string; data?: Record<string, unknown> }>;
+  const accion = spans.find((span) => span.description === "canjearInvitacion");
+  assert.ok(accion, "falta el span de la accion");
+  assert.equal(accion.data?.["http.request.header.next_router_state_tree"], undefined);
+
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  assert.ok(!todo.includes(token), "quedo el token en lo que se mandaria a Sentry");
 });

@@ -43,7 +43,7 @@ export function useRouter(){return router}
 export function redirect(href){throw {redirect:href}}
 `;
 const bundle = await build({
- stdin: { contents: `import {createRoot} from 'react-dom/client'; import Page from './app/(account)/historial/page'; import ReviewPage from './app/(account)/historial/review/page'; import ReviewError from './app/(account)/historial/review/error'; const root=createRoot(document.body); const render=()=>{const component=location.pathname==='/historial/review'?ReviewPage:Page;component({searchParams:Promise.resolve(Object.fromEntries(new URLSearchParams(location.search)))}).then(page=>root.render(page)).catch(error=>{if(error.redirect)location.replace(error.redirect);else root.render(<ReviewError reset={render}/>)});}; window.__refresh=render; render();`, resolveDir:web, loader:'tsx' },
+ stdin: { contents: `import {createRoot} from 'react-dom/client'; import Page from './app/(account)/historial/page'; import ReviewPage from './app/(account)/historial/review/page'; import ReviewError from './app/(account)/historial/review/error'; const root=createRoot(document.body); const render=()=>{const component=location.pathname==='/historial/review'?ReviewPage:Page;component({searchParams:Promise.resolve(Object.fromEntries(new URLSearchParams(location.search)))}).then(page=>root.render(page)).catch(error=>{if(error.redirect)location.replace(error.redirect);else root.render(<ReviewError reset={render} retry={render}/>)});}; window.__refresh=render; render();`, resolveDir:web, loader:'tsx' },
  bundle:true, write:false, format:'iife', platform:'browser', jsx:'automatic',
  alias:{'@':web,'@vicino/shared':resolve(root,'packages/shared/src/index.ts')},
  plugins:[{name:'synthetic-boundaries',setup(b){

@@ -16,6 +16,7 @@ import { guardarPendiente, borrarPendiente } from "@/lib/auth/verificacion-pendi
 import { LegalFooter } from "@/components/auth/legal-footer";
 import { PARAM_AGREGANDO, hrefAgregarCuenta } from "@/lib/cuentas/agregando-cuenta";
 import { AvisoAgregandoCuenta } from "@/components/cuentas/aviso-agregando-cuenta";
+import { mensajeErrorDeLogin } from "@/lib/auth/mensaje-error-login";
 
 export function LoginForm() {
   const [email, setEmail] = useCorreoAuth();
@@ -23,11 +24,14 @@ export function LoginForm() {
   const [verificar, setVerificar] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [errorUrlDescartado, setErrorUrlDescartado] = useState(false);
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
   const router = useRouter();
   const searchParams = useSearchParams();
   const destino = searchParams.get("next");
+  const errorDeUrl = mensajeErrorDeLogin(searchParams.get("error"));
+  const errorMostrado = error || (!errorUrlDescartado ? errorDeUrl : "");
   // Agregando OTRA cuenta (lib/cuentas/agregando-cuenta.ts): hay sesion, se
   // pinta el aviso y el salto a registro conserva la intencion.
   const agregando = searchParams.get(PARAM_AGREGANDO) === "1";
@@ -42,6 +46,7 @@ export function LoginForm() {
     if (submittingRef.current) return;
     submittingRef.current = true;
     setError("");
+    setErrorUrlDescartado(true);
     setSinConfirmar(false);
     setLoading(true);
     try {
@@ -78,6 +83,7 @@ export function LoginForm() {
   async function handleGoogleLogin() {
     void hapticLight();
     setError("");
+    setErrorUrlDescartado(true);
     const result = await signInWithGoogle(destino ?? undefined);
     if (result.error) setError(result.error);
   }
@@ -85,6 +91,7 @@ export function LoginForm() {
   async function handleAppleLogin() {
     void hapticLight();
     setError("");
+    setErrorUrlDescartado(true);
     const result = await signInWithApple(destino ?? undefined);
     if (result.error) setError(result.error);
   }
@@ -92,6 +99,7 @@ export function LoginForm() {
   async function confirmarCorreo() {
     if (submittingRef.current) return;
     submittingRef.current = true;
+    setErrorUrlDescartado(true);
     setLoading(true);
     try {
       const result = await conTope(reenviarCodigo(email));
@@ -109,9 +117,9 @@ export function LoginForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {agregando && <AvisoAgregandoCuenta />}
-      {error && (
+      {errorMostrado && (
         <div role="alert" className="rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.25)]">
-          {error}
+          {errorMostrado}
         </div>
       )}
       {sinConfirmar && <button type="button" disabled={loading} onClick={() => void confirmarCorreo()} className="min-h-12 w-full rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-primary">Enviar código de confirmación</button>}
@@ -124,7 +132,7 @@ export function LoginForm() {
           id="email"
           type="email"
           value={email}
-          onChange={(e) => { setEmail(e.target.value); setSinConfirmar(false); }}
+          onChange={(e) => { setEmail(e.target.value); setSinConfirmar(false); setErrorUrlDescartado(true); }}
           required
           placeholder="tu@email.com"
           className="w-full rounded-xl border border-border/50 bg-auth-input text-auth-text px-4 py-3 text-sm outline-none transition-all focus:border-primary/50 focus:ring-2 focus:ring-primary/20"
@@ -148,7 +156,7 @@ export function LoginForm() {
           id="password"
           type="password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => { setPassword(e.target.value); setErrorUrlDescartado(true); }}
           required
           placeholder="••••••••"
           className="w-full rounded-xl border border-border/50 bg-auth-input text-auth-text px-4 py-3 text-sm outline-none transition-all focus:border-primary/50 focus:ring-2 focus:ring-primary/20"

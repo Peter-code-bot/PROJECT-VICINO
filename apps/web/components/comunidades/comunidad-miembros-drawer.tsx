@@ -1,21 +1,19 @@
 "use client";
 
-import { publicProfileName } from "@vicino/shared";
-
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import { toast } from "sonner";
 import { X, Loader2, Crown, Shield, Users, RotateCcw } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { createClient } from "@/lib/supabase/client";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { traducirErrorComunidad } from "@/lib/comunidades/errores";
+import { leerPaginaPadron } from "@/lib/comunidades/leer-padron";
+import { unirPadron, type CursorPadron } from "@/lib/comunidades/miembros";
 import type { MiembroComunidad, SolicitudEnCola, CursorComunidad } from "@/lib/comunidades/tipos";
 import { SolicitudesCola } from "./admin/solicitudes-cola";
-
-/** Padron de una comunidad de barrio: 200 filas cubren el tope real de miembros. */
-const LIMITE_PADRON = 200;
 
 export interface SolicitudesIniciales {
   items: SolicitudEnCola[];
@@ -37,37 +35,8 @@ interface ComunidadMiembrosDrawerProps {
 
 type EstadoPadron =
   | { fase: "cargando" }
-  | { fase: "listo"; items: MiembroComunidad[] }
+  | { fase: "listo"; items: MiembroComunidad[]; cursor: CursorPadron | null }
   | { fase: "error"; mensaje: string };
-
-/** Fila cruda de community_members con el perfil embebido por la FK. */
-interface FilaPadron {
-  user_id: string;
-  role: string;
-  joined_at: string;
-  profiles: { nombre: string; foto: string | null } | { nombre: string; foto: string | null }[] | null;
-}
-
-/**
- * PostgREST devuelve el embed como objeto o como array segun deduzca la
- * cardinalidad; el mismo normalizado que usa la pantalla de administrar.
- * Una fila sin perfil se descarta en vez de pintarse sin nombre.
- */
-function normalizarPadron(filas: FilaPadron[]): MiembroComunidad[] {
-  return filas.flatMap((f) => {
-    const perfil = Array.isArray(f.profiles) ? f.profiles[0] : f.profiles;
-    if (!perfil) return [];
-    return [
-      {
-        user_id: f.user_id,
-        role: f.role,
-        joined_at: f.joined_at,
-        nombre: publicProfileName(perfil),
-        foto: perfil.foto ?? null,
-      },
-    ];
-  });
-}
 
 /**
  * Drawer de la cabecera: solicitudes arriba (solo si mandas) e integrantes
@@ -91,6 +60,7 @@ export function ComunidadMiembrosDrawer({
   const [mounted, setMounted] = useState(false);
   const [padron, setPadron] = useState<EstadoPadron>({ fase: "cargando" });
   const [intento, setIntento] = useState(0);
+  const [cargandoMas, setCargandoMas] = useState(false);
 
   useBodyScrollLock(true);
 
@@ -103,19 +73,13 @@ export function ComunidadMiembrosDrawer({
     let vivo = true;
     void (async () => {
       try {
-        const { data, error } = await createClient()
-          .from("community_members")
-          .select("user_id, role, joined_at, profiles!community_members_user_id_fkey(nombre, foto, es_vendedor, seller_type, nombre_negocio)")
-          .eq("community_id", communityId)
-          .is("left_at", null)
-          .order("joined_at", { ascending: true })
-          .limit(LIMITE_PADRON);
+        const r = await leerPaginaPadron(createClient(), communityId, null);
         if (!vivo) return;
-        if (error) {
-          setPadron({ fase: "error", mensaje: traducirErrorComunidad(error) });
+        if ("error" in r) {
+          setPadron({ fase: "error", mensaje: traducirErrorComunidad(r.error) });
           return;
         }
-        setPadron({ fase: "listo", items: normalizarPadron(data ?? []) });
+        setPadron({ fase: "listo", items: r.data.items, cursor: r.data.cursor });
       } catch {
         // Sin red la promesa revienta: el reintento es la unica salida, y sin
         // este brazo el drawer se quedaria girando para siempre.
@@ -134,6 +98,25 @@ export function ComunidadMiembrosDrawer({
     document.addEventListener("keydown", alTeclear);
     return () => document.removeEventListener("keydown", alTeclear);
   }, [onClose]);
+
+  async function cargarMas() {
+    if (padron.fase !== "listo" || !padron.cursor || cargandoMas) return;
+    setCargandoMas(true);
+    try {
+      const r = await leerPaginaPadron(createClient(), communityId, padron.cursor);
+      if ("error" in r) {
+        toast.error(traducirErrorComunidad(r.error));
+        return;
+      }
+      setPadron((p) =>
+        p.fase === "listo" ? { fase: "listo", items: unirPadron(p.items, r.data.items), cursor: r.data.cursor } : p,
+      );
+    } catch {
+      toast.error("No se pudo cargar la lista. Revisa tu conexión.");
+    } finally {
+      setCargandoMas(false);
+    }
+  }
 
   function reintentar() {
     setPadron({ fase: "cargando" });
@@ -282,6 +265,20 @@ export function ComunidadMiembrosDrawer({
                   </li>
                 ))}
               </ul>
+            )}
+
+            {padron.fase === "listo" && padron.cursor && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void cargarMas()}
+                  disabled={cargandoMas}
+                  className="inline-flex h-9 items-center gap-2 rounded-full bg-[color:var(--card-2)] px-4 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-60"
+                >
+                  {cargandoMas && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                  Cargar más
+                </button>
+              </div>
             )}
 
             {notaPrivacidad !== null && listos.length > 0 && (
