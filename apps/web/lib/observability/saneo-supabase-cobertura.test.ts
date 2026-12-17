@@ -133,7 +133,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "admin_set_user_role_secure",
   "approve_verification_atomic",
   "consumir_cuota_verificacion_ia",
-  "has_role",
+  "moderate_dismiss_reports_for_target_atomic",
   "moderate_review",
   "moderate_set_content_hidden",
   "tiene_consentimiento_biometrico",

@@ -52,7 +52,15 @@ function mensajeDeVeredicto(error: ErrorDeRpc, verbo: "aprobar" | "rechazar"): s
 }
 
 export async function approveVerification(verificationId: string, userId: string) {
-  const { supabase, user } = await requireAdmin();
+  let supabase: Awaited<ReturnType<typeof requireAdmin>>["supabase"];
+  let user: Awaited<ReturnType<typeof requireAdmin>>["user"];
+  try {
+    const ctx = await requireAdmin();
+    supabase = ctx.supabase;
+    user = ctx.user;
+  } catch {
+    return { error: "No autorizado" };
+  }
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };
@@ -156,7 +164,15 @@ export async function approveVerification(verificationId: string, userId: string
 }
 
 export async function rejectVerification(verificationId: string, note: string) {
-  const { supabase, user } = await requireAdmin();
+  let supabase: Awaited<ReturnType<typeof requireAdmin>>["supabase"];
+  let user: Awaited<ReturnType<typeof requireAdmin>>["user"];
+  try {
+    const ctx = await requireAdmin();
+    supabase = ctx.supabase;
+    user = ctx.user;
+  } catch {
+    return { error: "No autorizado" };
+  }
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };

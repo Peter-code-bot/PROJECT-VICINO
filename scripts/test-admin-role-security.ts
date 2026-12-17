@@ -71,7 +71,8 @@ const bundle = await esbuild.build({entryPoints:[path.join(root,"apps/web/app/ad
 function fixture(options:any={}) {
   const key = randomBytes(32).toString("base64url");
   const state:any={calls:[],adminCreated:0,rpcResult:options.rpcResult??{error:null},rate:options.rate??{ok:true}};
-  state.client={auth:{getUser:async()=>({data:{user:options.guest?null:{id:actor}}})},from:()=>({select:()=>({eq:()=>({eq:()=>({single:async()=>({data:options.nonAdmin?null:{role:"admin"}})})})})}),rpc:()=>{throw Error("Client RPC forbidden");}};
+  const roleResult = async () => ({ data: options.nonAdmin ? null : { role: "admin" } });
+  state.client={auth:{getUser:async()=>({data:{user:options.guest?null:{id:actor}}})},from:()=>({select:()=>({eq:()=>({eq:()=>({single:roleResult,maybeSingle:roleResult})})})}),rpc:()=>{throw Error("Client RPC forbidden");}};
   const module={exports:{} as any};
   const context=vm.createContext({module,exports:module.exports,require,state,process:{env:options.unconfigured?{}:{ADMIN_SECURITY_PASSWORD:key}},Buffer,Date,console,setTimeout,clearTimeout});
   new vm.Script(bundle.outputFiles[0].text).runInContext(context);

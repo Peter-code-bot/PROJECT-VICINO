@@ -26,11 +26,23 @@ export async function POST(request: Request): Promise<NextResponse> {
     const supabase = await createClient();
 
     const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      return NextResponse.json(
+        { error: "Sesión inválida. Inicia sesión nuevamente." },
+        { status: 401 }
+      );
+    }
+
+    const {
       data: { session },
       error: sessionError,
     } = await supabase.auth.getSession();
 
-    if (sessionError || !session) {
+    if (sessionError || !session || session.user.id !== user.id) {
       return NextResponse.json(
         { error: "Sesión inválida. Inicia sesión nuevamente." },
         { status: 401 }
@@ -46,7 +58,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     //
     // check() y no enforce() porque aqui se responde con un codigo HTTP, no
     // con un string de Server Action.
-    const cuota = await check(writeRateLimit, `write:${session.user.id}`);
+    const cuota = await check(writeRateLimit, `write:${user.id}`);
     if (!cuota.success) {
       return NextResponse.json(
         { error: "Demasiadas solicitudes. Espera un momento e inténtalo de nuevo." },
@@ -102,12 +114,21 @@ export async function POST(request: Request): Promise<NextResponse> {
           Sentry.captureException(signOutErr, { tags: { route: "account/delete", step: "sign_out_a_medias" } });
         }
       }
+      const esUltimoAdmin =
+        fnData.code === "last_admin" ||
+        /sole remaining admin/i.test(fnData.details ?? "") ||
+        /sole remaining admin/i.test(fnData.error ?? "");
+      if (esUltimoAdmin) {
+        return NextResponse.json(
+          { error: "No puedes eliminar tu cuenta mientras seas el único administrador." },
+          { status: 409 },
+        );
+      }
       return NextResponse.json(
         {
           error: fnData.error ?? "No se pudo eliminar la cuenta.",
-          details: fnData.details,
         },
-        { status: fnResponse.status }
+        { status: fnResponse.status },
       );
     }
 

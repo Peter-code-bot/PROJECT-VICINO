@@ -151,6 +151,7 @@ export const COLUMNAS_REDACTADAS = {
   responder_intencion_compra: ["p_notas"],
   solicitar_union_comunidad: ["p_mensaje"],
   reject_verification_atomic: ["p_note"],
+  moderate_resolve_report_atomic: ["p_notes"],
   // El aviso del rechazo repite la nota del equipo.
   notify_user_as_staff: ["p_mensaje"],
   resolve_dispute_admin: ["p_nota"],

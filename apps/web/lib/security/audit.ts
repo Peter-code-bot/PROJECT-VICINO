@@ -5,7 +5,8 @@ export type SecurityEvent =
   | { type: "rate_limit_exceeded"; path: string; ip: string }
   | { type: "failed_login"; email: string }
   | { type: "suspicious_verification"; userId: string }
-  | { type: "open_redirect_blocked"; attempted: string };
+  | { type: "open_redirect_blocked"; attempted: string }
+  | { type: "admin_security_key_failed"; userId: string; action: string; reason: "invalid_key" | "rate_limited" };
 
 export function logSecurityEvent(event: SecurityEvent): void {
   const safeEvent = event.type === "failed_login"

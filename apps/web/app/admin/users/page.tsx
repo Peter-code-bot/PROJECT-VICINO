@@ -259,8 +259,8 @@ export default async function AdminUsersPage({ searchParams }: Props) {
 
       <div className="mt-6 p-4 rounded-xl bg-muted/50 text-sm text-muted-foreground space-y-1">
         <p className="font-medium text-foreground">Roles disponibles:</p>
-        <p>• <strong>Admin</strong> — Acceso completo: usuarios, métricas financieras, verificaciones, disputas, moderación</p>
-        <p>• <strong>Moderador</strong> — Acceso limitado: verificaciones, disputas, moderación de contenido (sin gestión de usuarios ni métricas financieras)</p>
+        <p>• <strong>Admin</strong> — Acceso completo: usuarios, métricas financieras, verificaciones, disputas, moderación y reportes críticos</p>
+        <p>• <strong>Moderador</strong> — Acceso limitado: únicamente moderación de contenido reportado en /admin/moderation (sin resumen, estadísticas, usuarios, verificaciones, disputas ni reportes legales críticos)</p>
         <p>• <strong>Cuenta del equipo, de prueba o de demostración</strong> — Se conserva, pero está marcada como interna: no cuenta en las métricas</p>
       </div>
     </div>

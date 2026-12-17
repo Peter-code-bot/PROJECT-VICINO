@@ -34,31 +34,41 @@
  *     - HTTP Headers: x-webhook-secret: <SUPABASE_WEBHOOK_SECRET>
  */
 
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 import { NextResponse } from "next/server";
 
+import { REPORT_TARGET_TYPES } from "@vicino/shared";
 import { check, getClientIp, reportIpRateLimit } from "@/lib/rate-limit";
 import * as Sentry from "@sentry/nextjs";
 import { sendAdminEmail, escapeHtml } from "@/lib/email/resend";
+import { z } from "zod";
 
-interface SupabaseWebhookPayload {
-  type: "INSERT" | "UPDATE" | "DELETE";
-  table: string;
-  schema: string;
-  record: ReportRecord | null;
-  old_record: ReportRecord | null;
-}
+const webhookEnvelopeSchema = z.object({
+  type: z.enum(["INSERT", "UPDATE", "DELETE"]),
+  table: z.string().min(1),
+  schema: z.string().optional().default("public"),
+  record: z.unknown().nullable().optional(),
+  old_record: z.unknown().nullable().optional(),
+});
 
-interface ReportRecord {
-  id: string;
-  reporter_id: string;
-  target_type: "listing" | "user" | "message" | "review";
-  target_id: string;
-  reason: string;
-  description: string | null;
-  status: string;
-  created_at: string;
+const reportRecordSchema = z.object({
+  id: z.string().min(1),
+  reporter_id: z.string().min(1),
+  target_type: z.enum(REPORT_TARGET_TYPES),
+  target_id: z.string().min(1),
+  reason: z.string().min(1),
+  description: z.string().nullable().optional().default(null),
+  status: z.string().optional().default("pending"),
+  created_at: z.string().min(1),
+});
+
+type ReportRecord = z.infer<typeof reportRecordSchema>;
+
+function secretosIguales(a: string, b: string): boolean {
+  const ha = createHash("sha256").update(a, "utf8").digest();
+  const hb = createHash("sha256").update(b, "utf8").digest();
+  return timingSafeEqual(ha, hb);
 }
 
 // In-memory burst tracker — per isolate
@@ -144,30 +154,11 @@ export async function POST(request: Request): Promise<Response> {
   const providedSecret = request.headers.get("x-webhook-secret");
 
   if (!expectedSecret) {
-    // Config rota: log y respondemos 200 para no exponer detalle
     console.error("[report-webhook] SUPABASE_WEBHOOK_SECRET no configurado");
-    return NextResponse.json({ ok: true }, { status: 200 });
+    return NextResponse.json({ ok: false, error: "Webhook secret not configured" }, { status: 500 });
   }
 
-  // Comparacion en tiempo constante. `!==` sobre cadenas corta en el primer
-  // byte distinto, asi que el tiempo de respuesta filtra cuantos caracteres
-  // acerto quien prueba: con suficientes intentos el secreto se adivina byte a
-  // byte sin conocerlo. timingSafeEqual siempre recorre los dos buffers.
-  //
-  // La longitud si se compara antes, y no pasa nada: timingSafeEqual exige
-  // buffers del mismo tamano, y la longitud del secreto no es lo que hay que
-  // proteger.
-  //
-  // Esto NO convierte el header en HMAC — sigue siendo un secreto compartido
-  // que viaja en claro y que no firma el cuerpo, o sea que no prueba que el
-  // payload venga de Supabase ni que no se haya alterado. El TODO de la
-  // cabecera sigue vigente; esto solo cierra el canal lateral de tiempo.
-  const esperado = Buffer.from(expectedSecret);
-  const recibido = Buffer.from(providedSecret ?? "");
-  if (
-    esperado.length !== recibido.length ||
-    !timingSafeEqual(esperado, recibido)
-  ) {
+  if (!providedSecret || !secretosIguales(expectedSecret, providedSecret)) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
 
@@ -190,23 +181,30 @@ export async function POST(request: Request): Promise<Response> {
     });
   }
 
-  // 2. Parsear payload
-  let payload: SupabaseWebhookPayload;
+  // 2. Parsear y validar payload
+  let rawBody: unknown;
   try {
-    payload = (await request.json()) as SupabaseWebhookPayload;
+    rawBody = await request.json();
   } catch {
     return new NextResponse("Bad Request", { status: 400 });
   }
 
-  if (
-    payload.type !== "INSERT" ||
-    payload.table !== "reports" ||
-    !payload.record
-  ) {
+  const parsedEnvelope = webhookEnvelopeSchema.safeParse(rawBody);
+  if (!parsedEnvelope.success) {
+    return new NextResponse("Bad Request", { status: 400 });
+  }
+
+  const payload = parsedEnvelope.data;
+  if (payload.type !== "INSERT" || payload.table !== "reports" || !payload.record) {
     return NextResponse.json({ ok: true, skipped: true }, { status: 200 });
   }
 
-  const record = payload.record;
+  const parsedRecord = reportRecordSchema.safeParse(payload.record);
+  if (!parsedRecord.success) {
+    return new NextResponse("Bad Request", { status: 400 });
+  }
+
+  const record: ReportRecord = parsedRecord.data;
 
   // 3. CSAM siempre dispara email URGENTE (no se incluye en burst dedup)
   if (record.reason === "child_safety") {
