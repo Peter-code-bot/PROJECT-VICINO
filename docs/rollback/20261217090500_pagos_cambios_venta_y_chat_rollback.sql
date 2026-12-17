@@ -3,8 +3,8 @@
 -- Antes, correr la reversa de 20261217090600 (el cron).
 --
 -- Devuelve expire_stale_confirmations al cuerpo de 20260320000007:96-108 y
--- delete_user_data al de 20261214120000 (seccion 7), la ultima definicion
--- antes de pagos; si otra migracion la cambio despues, restaurar esa en vez
+-- delete_user_data al de 20261215200000 (seccion 6, con la guardia del ultimo
+-- admin), la ultima definicion antes de pagos; si otra migracion la cambio despues, restaurar esa en vez
 -- de la de aqui. Quita pagos_bloquea_baja, pagos_anonimizar_usuario y los
 -- disparadores pagos_guardia_borrado_venta y zz_pagos_codigo_en_chat. No toca
 -- datos: lo ya anonimizado y los mensajes ya tapados se quedan asi.
@@ -56,6 +56,20 @@ BEGIN
      AND session_user <> 'postgres' THEN
     RAISE EXCEPTION 'Unauthorized: sin sesion propia esta funcion solo la puede llamar service_role'
       USING ERRCODE = '42501';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.user_roles
+     WHERE user_id = target_user_id AND role = 'admin'::public.app_role
+  ) THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('vicino:user_roles:admin', 0));
+    IF NOT EXISTS (
+      SELECT 1 FROM public.user_roles
+       WHERE role = 'admin'::public.app_role AND user_id <> target_user_id
+    ) THEN
+      RAISE EXCEPTION 'Cannot delete the sole remaining admin account'
+        USING ERRCODE = '22023';
+    END IF;
   END IF;
 
   -- ---------------------------------------------------------------------
@@ -165,7 +179,7 @@ BEGIN
   GET DIAGNOSTICS cnt = ROW_COUNT;
   deleted_summary := deleted_summary || jsonb_build_object('reviews_received_anonymized', cnt);
 
-  -- Sale confirmations (English column names in this table)
+  -- Sale confirmations
   DELETE FROM public.sale_confirmations
     WHERE buyer_id = target_user_id OR seller_id = target_user_id;
   GET DIAGNOSTICS cnt = ROW_COUNT;
@@ -243,11 +257,7 @@ BEGIN
   GET DIAGNOSTICS cnt = ROW_COUNT;
   deleted_summary := deleted_summary || jsonb_build_object('user_roles', cnt);
 
-  -- ---------------------------------------------------------------------
-  -- COMUNIDADES (bloque de 20260912220000, con las dos sentencias de
-  -- solicitudes anadidas en 20260912230000). Primero el MANDO, luego el
-  -- CONTENIDO.
-  -- ---------------------------------------------------------------------
+  -- Comunidades
   FOR v_comunidad IN
     SELECT m.community_id
       FROM public.community_members m
@@ -275,10 +285,6 @@ BEGIN
   GET DIAGNOSTICS cnt = ROW_COUNT;
   deleted_summary := deleted_summary || jsonb_build_object('community_posts', cnt);
 
-  -- NUEVO (20260912230000): las solicitudes propias se borran (la FK ya lo
-  -- haria en cascada; se enumera para que el log de cumplimiento lo cuente) y
-  -- las que esta persona RESOLVIO pierden el resolved_by (ON DELETE SET NULL
-  -- tambien lo haria; se hace explicito y se cuenta, como reviews_received).
   DELETE FROM public.community_join_requests WHERE user_id = target_user_id;
   GET DIAGNOSTICS cnt = ROW_COUNT;
   deleted_summary := deleted_summary || jsonb_build_object('community_join_requests', cnt);
@@ -301,7 +307,7 @@ BEGIN
   GET DIAGNOSTICS cnt = ROW_COUNT;
   deleted_summary := deleted_summary || jsonb_build_object('profile', cnt);
 
-  -- Audit log
+  -- Account deletion compliance log
   INSERT INTO public.account_deletion_log (
     deleted_user_id,
     deleted_at,
@@ -322,7 +328,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.delete_user_data(uuid) IS
-  'Borrado de cuenta. Enumera y cuenta a mano cada tabla porque deleted_summary se archiva en account_deletion_log como evidencia. Desde 20261214120000, antes de escribir nada, toma la llave comunidad:membresia de la persona, bloquea sus enlaces y les pone creada_por a NULL (community_invites_anonymized), toma la llave de mando de cada comunidad de la que es duena y bloquea con FOR UPDATE, por id, las publicaciones y los eventos que va a escribir: el orden de la cabecera de esa migracion, para no cruzarse (40P01) con salir, sacar, asistir, canjear ni con moderar el hilo de un evento. Incluye el traspaso determinista del mando (comunidad_traspasa_mando), las solicitudes de union propias y la anonimizacion de resolved_by. Solo service_role (o SQL directo como postgres).';
+  'Borrado de cuenta. Enumera y cuenta a mano cada tabla porque deleted_summary se archiva en account_deletion_log como evidencia. Desde 20261214120000, antes de escribir nada, toma la llave comunidad:membresia de la persona, bloquea sus enlaces y les pone creada_por a NULL (community_invites_anonymized), toma la llave de mando de cada comunidad de la que es duena y bloquea con FOR UPDATE, por id, las publicaciones y los eventos que va a escribir: el orden de la cabecera de esa migracion, para no cruzarse (40P01) con salir, sacar, asistir, canjear ni con moderar el hilo de un evento. Incluye el traspaso determinista del mando (comunidad_traspasa_mando), las solicitudes de union propias y la anonimizacion de resolved_by, mas la guardia serializada contra baja de la unica cuenta admin activa (20261215200000). Solo service_role (o SQL directo como postgres).';
 
 revoke all on function public.delete_user_data(uuid) from public, anon, authenticated;
 grant execute on function public.delete_user_data(uuid) to service_role;

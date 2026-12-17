@@ -376,13 +376,14 @@ export async function montarBase(): Promise<void> {
     CREATE PUBLICATION supabase_realtime;
     CREATE TYPE sale_status AS ENUM ('pending_confirmation','completed','cancelled','expired');
     CREATE TYPE review_type AS ENUM ('buyer_to_seller','seller_to_buyer');
+    CREATE TYPE app_role AS ENUM ('admin','moderator','user');
     CREATE TABLE profiles (id uuid PRIMARY KEY, nombre text, foto text, trust_level text DEFAULT 'nuevo', es_vendedor boolean DEFAULT false, seller_type text, nombre_negocio text, is_hidden boolean NOT NULL DEFAULT false,
       trust_points integer NOT NULL DEFAULT 0, total_sales integer NOT NULL DEFAULT 0,
       average_rating numeric(3,2) NOT NULL DEFAULT 0, reviews_count integer NOT NULL DEFAULT 0,
       average_rating_as_seller numeric(3,2) NOT NULL DEFAULT 0, reviews_count_as_seller integer NOT NULL DEFAULT 0,
       average_rating_as_buyer numeric(3,2) NOT NULL DEFAULT 0, reviews_count_as_buyer integer NOT NULL DEFAULT 0,
       updated_at timestamptz DEFAULT now());
-    CREATE TABLE user_roles (user_id uuid, role text);
+    CREATE TABLE user_roles (user_id uuid, role app_role);
     CREATE TABLE user_blocks (blocker_id uuid, blocked_id uuid);
     CREATE TABLE products_services (id uuid PRIMARY KEY, creador_id uuid NOT NULL REFERENCES profiles(id),
       titulo text NOT NULL, tipo text DEFAULT 'producto', slug text, categoria text DEFAULT 'otros', precio numeric(10,2), modo_precio text NOT NULL DEFAULT 'precio', precio_negociable boolean NOT NULL DEFAULT false,

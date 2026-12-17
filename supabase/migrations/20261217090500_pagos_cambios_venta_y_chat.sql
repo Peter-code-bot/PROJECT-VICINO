@@ -5,10 +5,12 @@
 --                               AND modo_cobro = 'directo': una venta
 --                               protegida vence por su orden (vencer_ordenes),
 --                               y pagos_guardia_venta_protegida la rechazaria.
---   delete_user_data            el cuerpo de 20261214120000 (seccion 7, la
---                               ultima definicion al escribir esto) con el
---                               chequeo de pagos entre las guardas y los
---                               CANDADOS. Mismos permisos: solo service_role.
+--   delete_user_data            el cuerpo de 20261215200000 (seccion 6, la
+--                               ultima definicion al escribir esto: la de
+--                               20261214120000 mas la guardia del ultimo
+--                               admin) con el chequeo de pagos entre las
+--                               guardas y los CANDADOS. Mismos permisos: solo
+--                               service_role.
 --   pagos_bloquea_baja          orden viva o cerrada hace menos de 120 dias.
 --   pagos_anonimizar_usuario    quita a la persona de ordenes, reclamos,
 --                               bitacora y cuenta de cobro.
@@ -22,9 +24,9 @@
 --                               BEFORE INSERT (zz_) y nunca rompe el chat: si
 --                               falla, deja pasar el mensaje con un WARNING.
 --
--- Orden de archivos: 20261214120000_comunidades_organizadores.sql reescribe
--- delete_user_data y ordena ANTES de este archivo, asi que aqui se parte de su
--- cuerpo y este gana. Quien cambie delete_user_data despues de esto tiene que
+-- Orden de archivos: 20261215200000_permisos_admin_moderador_y_bitacora.sql
+-- reescribe delete_user_data (sobre la de 20261214120000) y ordena ANTES de
+-- este archivo, asi que aqui se parte de su cuerpo y este gana. Quien cambie delete_user_data despues de esto tiene que
 -- conservar las dos lineas de pagos.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
@@ -129,8 +131,9 @@ BEGIN
 END
 $$;
 
--- delete_user_data: el cuerpo de 20261214120000 sin cambiar una linea, con el
--- bloque PAGO AL RECIBIR entre las dos guardas y los CANDADOS.
+-- delete_user_data: el cuerpo de 20261215200000 sin cambiar una linea, con el
+-- bloque PAGO AL RECIBIR despues de las guardas (la del ultimo admin incluida)
+-- y antes de los CANDADOS.
 CREATE OR REPLACE FUNCTION public.delete_user_data(target_user_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -154,6 +157,20 @@ BEGIN
      AND session_user <> 'postgres' THEN
     RAISE EXCEPTION 'Unauthorized: sin sesion propia esta funcion solo la puede llamar service_role'
       USING ERRCODE = '42501';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.user_roles
+     WHERE user_id = target_user_id AND role = 'admin'::public.app_role
+  ) THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('vicino:user_roles:admin', 0));
+    IF NOT EXISTS (
+      SELECT 1 FROM public.user_roles
+       WHERE role = 'admin'::public.app_role AND user_id <> target_user_id
+    ) THEN
+      RAISE EXCEPTION 'Cannot delete the sole remaining admin account'
+        USING ERRCODE = '22023';
+    END IF;
   END IF;
 
   -- PAGO AL RECIBIR (20261217090500). Con una orden viva o cerrada hace menos
@@ -272,7 +289,7 @@ BEGIN
   GET DIAGNOSTICS cnt = ROW_COUNT;
   deleted_summary := deleted_summary || jsonb_build_object('reviews_received_anonymized', cnt);
 
-  -- Sale confirmations (English column names in this table)
+  -- Sale confirmations
   DELETE FROM public.sale_confirmations
     WHERE buyer_id = target_user_id OR seller_id = target_user_id;
   GET DIAGNOSTICS cnt = ROW_COUNT;
@@ -350,11 +367,7 @@ BEGIN
   GET DIAGNOSTICS cnt = ROW_COUNT;
   deleted_summary := deleted_summary || jsonb_build_object('user_roles', cnt);
 
-  -- ---------------------------------------------------------------------
-  -- COMUNIDADES (bloque de 20260912220000, con las dos sentencias de
-  -- solicitudes anadidas en 20260912230000). Primero el MANDO, luego el
-  -- CONTENIDO.
-  -- ---------------------------------------------------------------------
+  -- Comunidades
   FOR v_comunidad IN
     SELECT m.community_id
       FROM public.community_members m
@@ -382,10 +395,6 @@ BEGIN
   GET DIAGNOSTICS cnt = ROW_COUNT;
   deleted_summary := deleted_summary || jsonb_build_object('community_posts', cnt);
 
-  -- NUEVO (20260912230000): las solicitudes propias se borran (la FK ya lo
-  -- haria en cascada; se enumera para que el log de cumplimiento lo cuente) y
-  -- las que esta persona RESOLVIO pierden el resolved_by (ON DELETE SET NULL
-  -- tambien lo haria; se hace explicito y se cuenta, como reviews_received).
   DELETE FROM public.community_join_requests WHERE user_id = target_user_id;
   GET DIAGNOSTICS cnt = ROW_COUNT;
   deleted_summary := deleted_summary || jsonb_build_object('community_join_requests', cnt);
@@ -408,7 +417,7 @@ BEGIN
   GET DIAGNOSTICS cnt = ROW_COUNT;
   deleted_summary := deleted_summary || jsonb_build_object('profile', cnt);
 
-  -- Audit log
+  -- Account deletion compliance log
   INSERT INTO public.account_deletion_log (
     deleted_user_id,
     deleted_at,
@@ -429,7 +438,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.delete_user_data(uuid) IS
-  'Borrado de cuenta. Enumera y cuenta a mano cada tabla porque deleted_summary se archiva en account_deletion_log como evidencia. Desde 20261217090500 (Pago al recibir), justo despues de las guardas: con una orden de pago viva o cerrada hace menos de 120 dias rechaza con PT409 cuenta_con_ordenes (pagos_bloquea_baja), y si no, quita a la persona de ordenes, reclamos, bitacora y cuenta de cobro (pagos_anonimizar_usuario). Desde 20261214120000, antes de escribir nada, toma la llave comunidad:membresia de la persona, bloquea sus enlaces y les pone creada_por a NULL (community_invites_anonymized), toma la llave de mando de cada comunidad de la que es duena y bloquea con FOR UPDATE, por id, las publicaciones y los eventos que va a escribir: el orden de la cabecera de esa migracion, para no cruzarse (40P01) con salir, sacar, asistir, canjear ni con moderar el hilo de un evento. Incluye el traspaso determinista del mando (comunidad_traspasa_mando), las solicitudes de union propias y la anonimizacion de resolved_by. Solo service_role (o SQL directo como postgres).';
+  'Borrado de cuenta. Enumera y cuenta a mano cada tabla porque deleted_summary se archiva en account_deletion_log como evidencia. Desde 20261217090500 (Pago al recibir), justo despues de las guardas: con una orden de pago viva o cerrada hace menos de 120 dias rechaza con PT409 cuenta_con_ordenes (pagos_bloquea_baja), y si no, quita a la persona de ordenes, reclamos, bitacora y cuenta de cobro (pagos_anonimizar_usuario). Desde 20261214120000, antes de escribir nada, toma la llave comunidad:membresia de la persona, bloquea sus enlaces y les pone creada_por a NULL (community_invites_anonymized), toma la llave de mando de cada comunidad de la que es duena y bloquea con FOR UPDATE, por id, las publicaciones y los eventos que va a escribir: el orden de la cabecera de esa migracion, para no cruzarse (40P01) con salir, sacar, asistir, canjear ni con moderar el hilo de un evento. Incluye el traspaso determinista del mando (comunidad_traspasa_mando), las solicitudes de union propias y la anonimizacion de resolved_by, mas la guardia serializada contra baja de la unica cuenta admin activa (20261215200000). Solo service_role (o SQL directo como postgres).';
 
 REVOKE ALL ON FUNCTION public.delete_user_data(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_user_data(uuid) TO service_role;
@@ -565,6 +574,9 @@ BEGIN
   END LOOP;
   IF position('pagos_bloquea_baja' IN pg_get_functiondef('public.delete_user_data(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'pagos: delete_user_data sin el chequeo de pagos';
+  END IF;
+  IF position('Cannot delete the sole remaining admin account' IN pg_get_functiondef('public.delete_user_data(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'pagos: delete_user_data perdio la guardia del ultimo admin de 20261215200000';
   END IF;
   IF position('modo_cobro' IN pg_get_functiondef('public.expire_stale_confirmations()'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'pagos: expire_stale_confirmations sin el filtro de modo_cobro';

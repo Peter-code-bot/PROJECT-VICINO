@@ -20,12 +20,13 @@ export const SIN_PAGOS_TRAS_REVERSA: readonly (readonly [string, string])[] = [
 ];
 
 /** Antes de las migraciones de pagos: la delete_user_data vigente (la ultima es la de
- * 20261214120000, seccion 7; solo se prueba su camino de rechazo) y la FK en cascada de
- * sale_confirmations.product_id de 20260505000001, como en produccion. */
+ * 20261215200000, seccion 6, con la guardia del ultimo admin; solo se prueba su camino de
+ * rechazo) y la FK en cascada de sale_confirmations.product_id de 20260505000001, como en
+ * produccion. */
 export async function prepararT06(): Promise<void> {
-  const comunidades = await migration("20261214120000_comunidades_organizadores.sql");
-  await db.exec(tramo(comunidades, "CREATE OR REPLACE FUNCTION public.delete_user_data(target_user_id uuid)",
-    "-- UNA SOLA FIRMA POR FUNCION"));
+  const permisos = await migration("20261215200000_permisos_admin_moderador_y_bitacora.sql");
+  await db.exec(tramo(permisos, "CREATE OR REPLACE FUNCTION public.delete_user_data(target_user_id uuid)",
+    "-- 7. Verificacion en la misma transaccion"));
   const cascada = await migration("20260505000001_fix_delete_user_cascade.sql");
   await db.exec(tramo(cascada, "ALTER TABLE sale_confirmations DROP CONSTRAINT sale_confirmations_product_id_fkey",
     "ALTER TABLE reviews DROP CONSTRAINT reviews_product_id_fkey"));
