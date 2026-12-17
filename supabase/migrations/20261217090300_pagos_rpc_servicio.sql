@@ -277,8 +277,8 @@ BEGIN
     ELSE
       IF v_orden.estado = 'pendiente_pago' THEN
         PERFORM public.pagos_cambiar_estado(p_orden_id, 'pendiente_pago', 'cancelada', 'pago.fuera_de_banda');
-      ELSIF v_orden.estado = 'autorizada' THEN
-        PERFORM public.pagos_cambiar_estado(p_orden_id, 'autorizada', 'en_disputa', 'pago.fuera_de_banda');
+      ELSIF v_orden.estado IN ('autorizada', 'captura_fallida') THEN
+        PERFORM public.pagos_cambiar_estado(p_orden_id, v_orden.estado, 'en_disputa', 'pago.fuera_de_banda');
       END IF;
       PERFORM public.pagos_fuera_de_banda(p_orden_id, p_evento);
       v_alerta := 'fuera_de_banda';
@@ -818,7 +818,10 @@ END
 $$;
 
 -- No procesado: reintento en 2^intentos min (hasta 60); al 20o, alerta y
--- fuera de la cola. p_error es un hint.
+-- fuera de la cola. p_error es un hint. Excepcion: cuenta_no_encontrada (un
+-- cuenta.actualizada de una cuenta que ningun vendedor vinculo) se da por
+-- cumplido al 3er intento, sin alerta: la plataforma recibe eventos de cuentas
+-- ajenas y el alta (pagos-alta-vendedor) relee el estado de la cuenta.
 CREATE FUNCTION public.pagos_marcar_evento(p_evento_id uuid, p_procesado boolean, p_error text DEFAULT NULL)
 RETURNS void
 LANGUAGE plpgsql
@@ -834,6 +837,15 @@ BEGIN
   IF coalesce(p_procesado, false) THEN
     UPDATE public.pagos_eventos
        SET procesado_at = now(), error = NULL, siguiente_intento_at = NULL
+     WHERE id = p_evento_id AND procesado_at IS NULL;
+    RETURN;
+  END IF;
+  IF p_error = 'cuenta_no_encontrada' THEN
+    UPDATE public.pagos_eventos
+       SET intentos = intentos + 1, error = 'cuenta_no_encontrada',
+           procesado_at = CASE WHEN intentos + 1 >= 3 THEN now() END,
+           siguiente_intento_at = CASE WHEN intentos + 1 >= 3 THEN NULL
+                                       ELSE now() + make_interval(mins => least(power(2, intentos + 1)::integer, 60)) END
      WHERE id = p_evento_id AND procesado_at IS NULL;
     RETURN;
   END IF;

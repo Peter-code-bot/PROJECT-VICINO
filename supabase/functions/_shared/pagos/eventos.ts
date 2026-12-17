@@ -114,6 +114,7 @@ const ESTADOS_PAGO: Readonly<Record<string, PagoNormalizado["estado"]>> = Object
  * PaymentIntent (con `latest_charge` expandido) -> PagoNormalizado. Lanza
  * proveedor_no_disponible si el objeto no se puede leer o si `latest_charge`
  * llega sin expandir: con el cargo sin leer no se sabe lo reembolsado ni el 3DS.
+ * Tambien si la moneda no es mxn.
  */
 export function normalizarPagoStripe(pi: unknown): PagoNormalizado {
   if (!esObjeto(pi)) throw ilegible();
@@ -121,6 +122,9 @@ export function normalizarPagoStripe(pi: unknown): PagoNormalizado {
   const capturable = entero(pi.amount_capturable);
   const capturado = entero(pi.amount_received);
   if (estado === undefined || capturable === null || capturado === null) throw ilegible();
+  // Pago al recibir solo cobra en pesos: otra moneda no es un pago de VICINO
+  // que se pueda reconciliar en centavos de MXN.
+  if (pi.currency !== "mxn") throw ilegible();
 
   const cargo = pi.latest_charge;
   let reembolsado = 0;

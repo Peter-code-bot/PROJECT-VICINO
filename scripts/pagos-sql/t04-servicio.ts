@@ -323,6 +323,11 @@ export async function pruebasServicio(): Promise<void> {
       assert.equal((await aplicar(await evento("pago.anulado", pp, { estado: "anulado", capturable: 0 }))).estado, "cancelada");
       assert.equal((await cuentaB()).estado, "suspendida");
       await cuentaPiloto();
+      // Captura fallida anulada por fuera, sin vencimiento: en_disputa, como una autorizada.
+      const cfb = await ordenDentro(await nuevaVenta(), "captura_fallida");
+      const rcfb = await aplicar(await evento("pago.anulado", cfb, { estado: "anulado", capturable: 0 }));
+      assert.deepEqual([rcfb.estado, rcfb.alerta], ["en_disputa", "fuera_de_banda"]);
+      await cuentaPiloto();
       // Anulacion propia: la operacion queda ok; repetir no hace nada.
       const c = await ordenDentro(await nuevaVenta(), "cancelada", { pago_externo_id: "pi_c" });
       const op = await opDe(c, "anular");
@@ -514,6 +519,14 @@ export async function pruebasServicio(): Promise<void> {
       assert.equal(await alertas("evento_atascado"), 1);
       await marcar(true, null);
       assert.equal(await scalar("SELECT procesado_at = now() FROM pagos_eventos WHERE id=$1", [ev]), true);
+      // Cuenta que ningun vendedor vinculo: al 3er intento se da por cumplido, sin alerta.
+      const ajena = await registrar("evt_cuenta_ajena");
+      for (let i = 0; i < 3; i++)
+        await servicioDentro("SELECT pagos_marcar_evento($1,false,'cuenta_no_encontrada')", [ajena]);
+      assert.deepEqual((await db.query(`SELECT intentos, error, procesado_at = now() AS p, siguiente_intento_at
+        FROM pagos_eventos WHERE id=$1`, [ajena])).rows[0],
+        { intentos: 3, error: "cuenta_no_encontrada", p: true, siguiente_intento_at: null });
+      assert.equal(await alertas("evento_atascado"), 1, "sin alerta nueva");
       // Operaciones: sin reservar, con arriendo.
       const o = await ordenDentro(await nuevaVenta(), "captura_pendiente");
       const cap = await opDe(o, "capturar");
