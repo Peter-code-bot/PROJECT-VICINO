@@ -239,6 +239,7 @@ export function HiloPublicacion({
               onEnviar={comentar}
               compacto
               etiquetaBoton="Comentar"
+              accionInteraccion="comentar_comunidad"
             />
           </div>
         </div>

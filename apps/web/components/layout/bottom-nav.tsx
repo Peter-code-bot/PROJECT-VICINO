@@ -71,7 +71,7 @@ interface BottomNavProps {
  *   - Que la barra desaparezca dentro del detalle de un chat, en /perfil/editar y en /vender, donde el teclado
  *     y la caja de escribir necesitan el sitio, y dentro de la ficha de
  *     producto, donde manda el StickyCta.
- *   - `md:hidden`: en escritorio manda el Sidebar.
+ *   - `shell-barra-inferior`: en iPad horizontal y escritorio con puntero fino manda el Sidebar.
  *   - `scroll={false}` y la marca de restauracion en cada pestaña: sin
  *     ellas, volver a una pestaña pierde el scroll donde se dejo (ver
  *     lib/navigation/restauracion-ui.ts). Vender no es pestaña de ida y
@@ -105,7 +105,7 @@ export function BottomNav({ isVendedor }: BottomNavProps) {
 
   return (
     <nav
-      className="fixed inset-x-0 z-50 flex justify-center md:hidden"
+      className="shell-barra-inferior fixed inset-x-0 z-50 justify-center"
       style={{ bottom: "calc(env(safe-area-inset-bottom) + 12px)" }}
       aria-label="Navegación principal"
     >

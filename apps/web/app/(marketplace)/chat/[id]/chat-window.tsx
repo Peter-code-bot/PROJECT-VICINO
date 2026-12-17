@@ -809,6 +809,7 @@ export function ChatWindow({
         {(hayQueVender || pendingOperation) && (
           <Button
             disabled={!operations.ready}
+            data-interaccion-control={!pendingOperation && eligibleProduct && product && !showSaleForm ? "abrir_confirmacion_venta" : undefined}
             onClick={(event) => {
               if (pendingOperation) {
                 historyOpenerRef.current = event.currentTarget;
