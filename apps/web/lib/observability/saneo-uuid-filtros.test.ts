@@ -99,6 +99,14 @@ const CASOS: readonly Caso[] = [
 const ENTRADAS = Object.freeze(CASOS.map(([entrada]) => entrada));
 const CON_BANDEJA = CASOS.map(([, conBandeja]) => conBandeja);
 const SIN_BANDEJA = CASOS.map(([, , sinBandeja]) => sinBandeja);
+/**
+ * sanearFiltrosSupabase (saneo-filtros.ts, de master) aplica ademas las reglas
+ * de columnas del cuerpo: "metadata" esta en COLUMNAS_REDACTADAS, asi que un
+ * filtro sobre una ruta suya pierde el valor aun con la bandeja apagada.
+ */
+const SIN_BANDEJA_FILTROS = SIN_BANDEJA.map((filtro) =>
+  filtro.startsWith("eq(metadata->") ? filtro.replace(/, [^,]*\)$/, `, ${REDACTADO})`) : filtro,
+);
 
 test("con la bandeja encendida, un UUID en un filtro sale como una coordenada", async () => {
   await conInterruptor("1", () => {
@@ -114,7 +122,7 @@ test("con la bandeja apagada o sin definir, los filtros salen como antes", async
   for (const valor of APAGADO) {
     await conInterruptor(valor, () => {
       assert.deepEqual(sanearConsultaPostgrest(ENTRADAS), SIN_BANDEJA, `interruptor ${String(valor)}`);
-      assert.deepEqual(sanearFiltrosSupabase(ENTRADAS), SIN_BANDEJA, `interruptor ${String(valor)}`);
+      assert.deepEqual(sanearFiltrosSupabase(ENTRADAS), SIN_BANDEJA_FILTROS, `interruptor ${String(valor)}`);
     });
   }
 });
