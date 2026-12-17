@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import Stripe from "npm:stripe@23.3.0";
 
+import { normalizarPagoStripe } from "./eventos.ts";
 import { crearProveedorStripe } from "./proveedor-stripe.ts";
 import { ErrorPagos } from "./tipos.ts";
 
@@ -124,4 +125,13 @@ Deno.test("un error de red en capturar es desconocido", async () => {
   // maxNetworkRetries: 1 -> dos intentos, los dos con la misma clave.
   assert.equal(peticiones.length, 2);
   for (const p of peticiones) assert.equal(p.cabeceras.get("Idempotency-Key"), "op-4");
+});
+
+Deno.test("normalizarPagoStripe solo acepta pagos en mxn", () => {
+  assert.equal(normalizarPagoStripe(PI).capturado, 15000);
+  const esIlegible = (e: unknown) =>
+    e instanceof ErrorPagos && e.codigo === "proveedor_no_disponible";
+  assert.throws(() => normalizarPagoStripe({ ...PI, currency: "usd" }), esIlegible);
+  assert.throws(() => normalizarPagoStripe({ ...PI, currency: "MXN" }), esIlegible);
+  assert.throws(() => normalizarPagoStripe({ ...PI, currency: undefined }), esIlegible);
 });
