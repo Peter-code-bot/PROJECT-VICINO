@@ -85,6 +85,7 @@ export function BotonAsistire({ eventId, asistire, lleno, puedeAsistir, classNam
         disabled={bloqueado}
         loading={pendiente}
         aria-pressed={marcado}
+        data-interaccion-control={marcado ? "quitar_asistencia_evento" : "asistir_evento"}
       >
         {!pendiente && marcado && <Check className="h-5 w-5" aria-hidden="true" />}
         {!marcado && lleno ? "Cupo lleno" : "Asistiré"}
