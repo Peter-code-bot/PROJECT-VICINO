@@ -224,7 +224,7 @@ async function main() {
     id: "evt_1Falso", object: "event", type, account: "acct_1Falso", livemode: false,
     api_version: "2026-11-18.endive", created: 1765900000, data: { object }, ...extra,
   });
-  const pi = { id: "pi_1Falso", object: "payment_intent", amount: 15000, status: "requires_capture",
+  const pi = { id: "pi_1Falso", object: "payment_intent", amount: 15000, currency: "mxn", status: "requires_capture",
     receipt_email: "comprador@correo.test" };
   const cargo = { id: "ch_1Falso", object: "charge", payment_intent: "pi_1Falso", amount_refunded: 5000,
     billing_details: { email: "comprador@correo.test", name: "Nombre" } };
@@ -285,6 +285,12 @@ async function main() {
     for (const status of ["requires_payment_method", "requires_confirmation", "requires_action", "processing"]) {
       assert.equal(normalizarPagoStripe({ ...pi, status, amount_capturable: 0, amount_received: 0, latest_charge: null }).estado,
         "requiere_pago");
+    }
+    // Otra moneda (o ninguna) no se interpreta: solo se cobra en pesos.
+    for (const currency of ["usd", undefined]) {
+      assert.throws(() => normalizarPagoStripe({ ...pi, currency, status: "succeeded", amount_capturable: 0,
+        amount_received: 15000, latest_charge: { id: "ch_1Falso", amount_refunded: 0 } }),
+        conCodigo("proveedor_no_disponible"));
     }
     // Sin expandir latest_charge no se puede saber lo reembolsado: no se adivina.
     assert.throws(() => normalizarPagoStripe({ ...pi, status: "succeeded", amount_capturable: 0, amount_received: 15000,
