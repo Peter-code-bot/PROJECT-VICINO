@@ -222,6 +222,7 @@ export default async function SearchPage({ searchParams }: Props) {
   let products: ProductsData = [];
   let totalCount: number | null = null;
   let searchFailure: CatalogFailure | null = null;
+  let categoriaMedida: string | undefined;
   try {
   if (universityOnly && universityFailure) throw universityFailure;
   if (userLocation) {
@@ -296,11 +297,12 @@ export default async function SearchPage({ searchParams }: Props) {
     // es canonico; el maybeSingle defiende del caso de URL manipulada.
     const { data: cat } = await supabase
       .from("categories")
-      .select("id").throwOnError()
+      .select("id, activo").throwOnError()
       .eq("slug", categoriaFiltro)
       .maybeSingle();
 
     if (cat) {
+      if (cat.activo) categoriaMedida = categoriaFiltro;
       const [primariesRes, secondariesRes] = await Promise.all([
         supabase
           .from("product_categories")
@@ -477,7 +479,9 @@ export default async function SearchPage({ searchParams }: Props) {
   }
 
   return (
-    <div data-navigation-kind="search" data-navigation-ready={crypto.randomUUID()} className="w-full max-w-7xl mx-auto px-4 py-6 space-y-4">
+    <div data-navigation-kind="search" data-navigation-ready={crypto.randomUUID()}
+      data-interaccion-categoria={!searchFailure && currentPage === 1 && (!universityOnly || viewerUniversity) ? categoriaMedida : undefined}
+      className="w-full max-w-7xl mx-auto px-4 py-6 space-y-4">
       <SearchFilters
         viewerUniversity={viewerUniversity}
         initialQuery={params.q}

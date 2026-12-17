@@ -14,7 +14,7 @@ test.beforeAll(async () => {
   const postcss = requireLocal(requireLocal.resolve("postcss", { paths: [requireLocal.resolve("@tailwindcss/postcss")] }));
   const stylesheet = path.join(web, "app/globals.css");
   const source = readFileSync(stylesheet, "utf8").replace('@import "tailwindcss";',
-    '@import "tailwindcss" source(none);\n@source "../components/metricas";\n@source "../components/layout/admin-sidebar.tsx";');
+    '@import "tailwindcss" source(none);\n@source "../components/metricas";\n@source "../components/layout/admin-sidebar.tsx";\n@source "../components/layout/admin-shell.tsx";');
   css = readFileSync(requireLocal.resolve("glisse/styles.css"), "utf8") + (await postcss([tailwind()]).process(source, { from: stylesheet })).css;
   const { outputFiles } = await esbuild.build({
     stdin: { contents: `
@@ -28,6 +28,8 @@ test.beforeAll(async () => {
       import { HistorialActividad } from './components/metricas/historial-actividad';
       import { ResumenAdmin, PorAtender, InventarioVentas } from './components/metricas/resumen-admin';
       import { AdminSidebar } from './components/layout/admin-sidebar';
+      import { AdminShell } from './components/layout/admin-shell';
+      import { EncabezadoEstadisticas, EstadisticasPanel } from './components/metricas/estadisticas-panel';
       const root = createRoot(document.getElementById('root'));
       let hayDatos = true;
       let activacion = { estado: 'disponible', inicio: '2026-11-30', fin: '2026-12-07', altas: 10, activadas: 5 };
@@ -49,7 +51,11 @@ test.beforeAll(async () => {
       window.montarAdmin = (disponible = true) => {
         hayDatos = disponible;
         if (location.pathname === '/admin/estadisticas') {
-          root.render(<div className="px-4 pb-24"><AdminSidebar /><main><h1>Estadísticas</h1><ActivacionResumen dato={activacion} /><RecorridoCompraPanel dato={compra} /></main></div>);
+          const query = new URLSearchParams(location.search);
+          root.render(<AdminShell esAdmin>{query.get('seccion') === 'general' ? <>
+            <EncabezadoEstadisticas titulo="Indicadores generales" />
+            <ActivacionResumen dato={activacion} /><RecorridoCompraPanel dato={compra} />
+          </> : <EstadisticasPanel seccion={query.get('seccion')} subseccion={query.get('subseccion')} />}</AdminShell>);
           return;
         }
         const query = new URLSearchParams(location.search);
@@ -60,7 +66,7 @@ test.beforeAll(async () => {
           dia:new Date(inicio + i * 864e5).toISOString().slice(0,10), activos:i === 0 ? null : i+10, visitas:i+15,
         }));
         root.render(<div className="px-4 pb-24">
-          <AdminSidebar />
+          <AdminSidebar esAdmin />
           <main className="space-y-5">
             <ResumenAdmin presencia={disponible ? {estado:'disponible',total:12} : {estado:'error'}} cuentas={72} vendedores={36} ayer={disponible ? 24 : null} ventasMes={4} />
             <PorAtender verificaciones={3} disputas={1} reportes={4} />
@@ -68,6 +74,10 @@ test.beforeAll(async () => {
             <InventarioVentas publicaciones={84} ventas={14} volumen={9700} />
           </main>
         </div>);
+      };
+      window.montarModerador = () => {
+        history.pushState(null, '', '/admin/moderation');
+        root.render(<AdminShell esAdmin={false}><div>Moderación</div></AdminShell>);
       };
       window.montarAdmin();
     `, resolveDir: web, loader: "tsx" },
@@ -93,6 +103,7 @@ test.beforeAll(async () => {
 
 test("purchase telemetry displays only publishable weekly steps", async ({ page }) => {
   await page.getByRole("link", { name: "Estadísticas" }).click();
+  await page.getByRole("link", { name: /^Indicadores generales/ }).click();
   const compra = page.getByRole("region", { name: "Quiero comprarlo" });
   await expect(compra.locator("dd")).toHaveText(["15", "10", "5"]);
   const base = { inicio: "2026-11-30", fin: "2026-12-07" };
@@ -162,7 +173,8 @@ test("statistics navigation and a privacy-safe first cohort", async ({ page }, t
   await expect(page).toHaveURL(/\/admin\/estadisticas$/);
   await expect(enlace).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Estadísticas", level: 1 })).toBeVisible();
-  await expect(page.getByText("5 de 10 cuentas")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Inicio Tarjetas/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Mi tienda Publicaciones/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect((await enlace.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
   if (testInfo.project.name === "mobile") {
@@ -180,6 +192,8 @@ test("statistics navigation and a privacy-safe first cohort", async ({ page }, t
     expect((barra?.x ?? 0) + (barra?.width ?? 0)).toBeLessThanOrEqual(390);
   }
 
+  await page.getByRole("link", { name: /^Indicadores generales/ }).click();
+  await expect(page.getByText("5 de 10 cuentas")).toBeVisible();
   const base = { inicio: "2026-11-30", fin: "2026-12-07" };
   for (const [dato, texto] of [
     [{ ...base, estado: "cobertura_parcial" }, "Cobertura parcial"],
@@ -190,4 +204,22 @@ test("statistics navigation and a privacy-safe first cohort", async ({ page }, t
     await expect(page.getByRole("status")).toHaveText(texto);
     await expect(page.getByText(/\d+ de \d+ cuentas/)).toHaveCount(0);
   }
+});
+
+test("moderator sidebar exposes only Moderación and hides all admin sections", async ({ page }, testInfo) => {
+  await page.evaluate(() => (window as unknown as { montarModerador: () => void }).montarModerador());
+  await expect(page).toHaveURL(/\/admin\/moderation$/);
+  await expect(page.getByText("Panel de moderación", { exact: true })).toBeVisible();
+  await expect(page.getByText("Panel de admin", { exact: true })).toHaveCount(0);
+  const nav = page.getByRole("navigation", { name: "Administración" });
+  const links = nav.getByRole("link");
+  await expect(links).toHaveCount(testInfo.project.name === "mobile" ? 1 : 2);
+  await expect(nav.getByRole("link", { name: "Moderación" })).toHaveAttribute("href", "/admin/moderation");
+  if (testInfo.project.name !== "mobile") {
+    await expect(nav.getByRole("link", { name: "Moderación" })).toHaveAttribute("aria-current", "page");
+  }
+  for (const oculto of ["Panel", "Estadísticas", "Usuarios", "Verificaciones", "Comunidades", "Comunidad", "Disputas"]) {
+    await expect(nav.getByRole("link", { name: oculto })).toHaveCount(0);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

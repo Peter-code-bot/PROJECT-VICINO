@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { esEventoDeControl, etiquetaDeControl, seccionesDeInteraccion, type EventoDeControl } from "./interacciones-controles";
+import { esEventoDeControl, seccionesDeInteraccion, type EventoDeControl } from "./interacciones-controles";
 
 export const eventosDeSesion = {
   inicio_vista: { pantalla: "Inicio", accion: "Vieron Inicio" },
@@ -24,7 +24,6 @@ const eventoAmpliado = z.union([evento, z.custom<EventoDeControl>(esEventoDeCont
 const fecha = z.iso.date();
 const conteo = z.number().int().nonnegative().nullable();
 const conteosDeInteraccion = z.object({ personas: conteo, sesiones: conteo, pulsaciones: conteo });
-export type ConteosDeInteraccion = z.infer<typeof conteosDeInteraccion>;
 
 export const interaccionesPanelSchema = z.discriminatedUnion("estado", [
   z.object({ estado: z.literal("sin_medicion") }),
@@ -34,14 +33,6 @@ export const interaccionesPanelSchema = z.discriminatedUnion("estado", [
     filas: z.array(conteosDeInteraccion.extend({ evento })).max(Object.keys(eventosDeSesion).length),
     pantallas: z.array(conteosDeInteraccion.extend({ pantalla: z.enum(["inicio", "siguiendo", "tienda"]) })).length(3),
   }),
-]);
-
-export const sesionesCuentaSchema = z.discriminatedUnion("estado", [
-  z.object({ estado: z.literal("sin_autorizacion") }),
-  z.object({ estado: z.literal("disponible"), eventos: z.array(z.object({
-    sesion_id: z.string().uuid(), evento: eventoAmpliado, ocurrio_en: z.string().datetime({ offset: true }),
-    publicacion_id: z.string().uuid().nullable(),
-  })).max(150) }),
 ]);
 
 export const interaccionesSeccionesSchema = z.discriminatedUnion("estado", [
@@ -60,13 +51,4 @@ export const interaccionesSeccionesSchema = z.discriminatedUnion("estado", [
   }),
 ]);
 
-export type InteraccionesSecciones = z.infer<typeof interaccionesSeccionesSchema> | { estado: "error" };
-
-export function etiquetaDeInteraccion(evento: EventoDeInteraccion) {
-  return esEventoDeControl(evento) ? etiquetaDeControl(evento) : eventosDeSesion[evento];
-}
-
-export type InteraccionesPanel = z.infer<typeof interaccionesPanelSchema> | { estado: "error" };
-export type SesionesCuenta = z.infer<typeof sesionesCuentaSchema>;
-export type ConsultaSesiones = { estado: "inicial" | "usuario_invalido" | "requiere_verificacion" | "error" | "sin_autorizacion" | "sin_medicion" }
-  | { estado: "disponible"; usuario: string; eventos: Array<Extract<SesionesCuenta, { estado: "disponible" }>["eventos"][number] & { titulo: string | null }> };
+export type InteraccionesSecciones = z.infer<typeof interaccionesSeccionesSchema> | { estado: "cobertura_parcial" | "error" };

@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { enforce, getClientIp, readHeavyRateLimit } from "@/lib/rate-limit";
+import { leerEventoPublico } from "@/lib/comunidades/eventos/leer-evento-publico";
 import { respuestaCalendario } from "@/lib/comunidades/eventos/respuesta-calendario";
 import { aEventoCalendario, urlPublicaEvento, type DetalleEventoLeido } from "@/lib/comunidades/eventos/vista-evento";
 
@@ -16,11 +17,10 @@ function noDisponible(status: 429 | 503, code: string, retryAfter: string): Resp
 }
 
 /**
- * El .ics de un evento, solo con sesion (el proxy ya manda al login a quien no
- * la tiene; el 401 es la segunda barrera). Lee detalle_evento con el cliente
- * de quien pide, asi que un evento que no ve -- privado ajeno, oculto por
- * moderacion, inexistente -- es un 404, igual que uno de otra comunidad.
- * Lo demas lo decide respuestaCalendario, que tiene sus pruebas.
+ * El .ics de un evento: con sesion lee `detalle_evento` (respetando miembro,
+ * bloqueo y moderacion). Sin sesion solo atiende eventos de comunidades vivas
+ * y publicas via `leerEventoPublico`; una comunidad privada o un UUID
+ * malformado devuelve 401 sin revelar si el evento existe.
  */
 export async function GET(
   request: Request,
@@ -35,7 +35,23 @@ export async function GET(
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (!user) return respuestaCalendario(null, false, new Date());
+
+    if (!user) {
+      if (!UUID_RE.test(id) || !UUID_RE.test(eventId)) return respuestaCalendario(null, false, new Date());
+      const resultado = await leerEventoPublico(id, eventId);
+      if (resultado.estado === "error") {
+        Sentry.captureException(resultado.error, { tags: TAGS });
+        return noDisponible(503, "temporarily_unavailable", "5");
+      }
+      if (resultado.estado === "privada") return respuestaCalendario(null, false, new Date());
+      if (resultado.estado === "no_encontrado") return respuestaCalendario(null, true, new Date());
+      const evento = aEventoCalendario(
+        resultado.evento,
+        urlPublicaEvento(resultado.evento.community_id, resultado.evento.id),
+      );
+      return respuestaCalendario(evento, true, new Date());
+    }
+
     if (!UUID_RE.test(id) || !UUID_RE.test(eventId)) return respuestaCalendario(null, true, new Date());
 
     const { data, error } = await supabase.rpc("detalle_evento", { p_event_id: eventId });

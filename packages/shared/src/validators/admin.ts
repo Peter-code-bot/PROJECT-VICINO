@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { REPORT_TARGET_TYPES } from "./moderation";
 
 const roleEnum = z.enum(["admin", "moderator", "user"]);
 
@@ -14,6 +15,34 @@ export const removeRoleSchema = z.object({
 
 export const moderateReviewSchema = z.object({
   review_id: z.string().uuid(),
+});
+
+export const moderateTargetIdSchema = z.string().uuid("ID inválido");
+
+export const resolveReportSchema = z.object({
+  report_id: z.string().uuid("ID de reporte inválido"),
+  hide_target: z.boolean().optional().default(false),
+  notes: z.string().trim().max(1000, "Las notas no pueden superar 1000 caracteres").optional(),
+});
+
+export const dismissReportSchema = z.object({
+  report_id: z.string().uuid("ID de reporte inválido"),
+  notes: z.string().trim().max(1000, "Las notas no pueden superar 1000 caracteres").optional(),
+});
+
+export const dismissReportsForTargetSchema = z.object({
+  target_type: z.enum(REPORT_TARGET_TYPES),
+  target_id: z.string().uuid("ID de contenido inválido"),
+});
+
+export const markAuthorityNotifiedSchema = z.object({
+  critical_report_id: z.string().uuid("ID de reporte crítico inválido"),
+  reference: z
+    .string()
+    .trim()
+    .min(2, "Ingresa el folio o expediente de la autoridad.")
+    .max(200, "El folio no puede superar 200 caracteres."),
+  notes: z.string().trim().max(2000, "Las notas no pueden superar 2000 caracteres").optional(),
 });
 
 export const approveVerificationSchema = z.object({
@@ -48,6 +77,10 @@ export type DisputeDecision = z.infer<typeof disputeDecisionEnum>;
 export type AssignRoleInput = z.infer<typeof assignRoleSchema>;
 export type RemoveRoleInput = z.infer<typeof removeRoleSchema>;
 export type ModerateReviewInput = z.infer<typeof moderateReviewSchema>;
+export type ResolveReportInput = z.infer<typeof resolveReportSchema>;
+export type DismissReportInput = z.infer<typeof dismissReportSchema>;
+export type DismissReportsForTargetInput = z.infer<typeof dismissReportsForTargetSchema>;
+export type MarkAuthorityNotifiedInput = z.infer<typeof markAuthorityNotifiedSchema>;
 export type ApproveVerificationInput = z.infer<typeof approveVerificationSchema>;
 export type RejectVerificationInput = z.infer<typeof rejectVerificationSchema>;
 export type ResolveDisputeInput = z.infer<typeof resolveDisputeSchema>;

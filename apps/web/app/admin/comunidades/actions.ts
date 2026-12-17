@@ -13,7 +13,13 @@ import { traducirErrorComunidad } from "@/lib/comunidades/errores";
  * el cliente de la sesion y no con el de servicio.
  */
 export async function verificarComunidad(communityId: string, verificar: boolean) {
-  const { supabase, user } = await requireAdmin();
+  let ctx: Awaited<ReturnType<typeof requireAdmin>>;
+  try {
+    ctx = await requireAdmin();
+  } catch {
+    return { error: "No autorizado" };
+  }
+  const { supabase, user } = ctx;
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };

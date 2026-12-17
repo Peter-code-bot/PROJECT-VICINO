@@ -1,7 +1,14 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { periodosARecalcular } from "@/lib/rankings/periodos";
+
+function bearerValido(authHeader: string, cronSecret: string): boolean {
+  const hashRecibido = createHash("sha256").update(authHeader, "utf8").digest();
+  const hashEsperado = createHash("sha256").update(`Bearer ${cronSecret}`, "utf8").digest();
+  return timingSafeEqual(hashRecibido, hashEsperado);
+}
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +34,7 @@ async function recomputeRankings(request: NextRequest) {
   }
 
   const auth = request.headers.get("authorization") ?? "";
-  if (auth !== `Bearer ${cronSecret}`) {
+  if (!bearerValido(auth, cronSecret)) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
 
@@ -83,14 +90,14 @@ async function recomputeRankings(request: NextRequest) {
   try {
     const { error } = await createAdminClient().rpc("recompute_seller_rankings", { p_period: anterior });
     if (error) {
-      errorAnterior = error.message;
+      errorAnterior = "rpc_failed";
       Sentry.captureException(error, {
         tags: { action: "cron_recompute_rankings", paso: "mes_anterior" },
         extra: { periodo: anterior, code: error.code },
       });
     }
   } catch (error: unknown) {
-    errorAnterior = error instanceof Error ? error.message : "rpc failed";
+    errorAnterior = "rpc_failed";
     Sentry.captureException(error, { tags: { action: "cron_recompute_rankings", paso: "mes_anterior" } });
   }
 

@@ -37,9 +37,29 @@ const acciones = {
 } as const;
 
 type Accion = keyof typeof acciones;
-const tipoDeControl = { boton: "Botón", enlace: "Enlace", control: "Control" } as const;
-type TipoDeControl = keyof typeof tipoDeControl;
-export type EventoDeControl = `${SeccionDeInteraccion}:${Accion | `${TipoDeControl}_${string}`}`;
+const accionesLocales = {
+  inicio: ["explorar_mapa"],
+  mapa: ["limpiar_busqueda", "ver_busqueda", "ver_zonas", "ocultar_zonas", "seleccionar_zona", "ver_area"],
+  chat: [
+    "abrir_confirmacion_venta", "enviar_propuesta_venta", "aceptar_intencion_venta", "rechazar_intencion_compra",
+    "confirmar_comprador", "confirmar_vendedor", "cancelar_operacion", "proponer_condiciones_venta",
+  ],
+  comunidades: ["comentar_comunidad", "reaccion_comunidad", "publicar_post_comunidad"],
+} as const;
+type SeccionConAcciones = keyof typeof accionesLocales;
+type EventoLocal = {
+  [Seccion in SeccionConAcciones]: `${Seccion}:${(typeof accionesLocales)[Seccion][number]}`;
+}[SeccionConAcciones];
+
+function accionNombrada(seccion: string, accion: string) {
+  if (Object.hasOwn(acciones, accion)) return true;
+  if (!Object.hasOwn(accionesLocales, seccion)) return false;
+  const locales: readonly string[] = accionesLocales[seccion as SeccionConAcciones];
+  return locales.includes(accion);
+}
+
+type TipoDeControl = "boton" | "enlace" | "control";
+export type EventoDeControl = `${SeccionDeInteraccion}:${Accion | `${TipoDeControl}_${string}`}` | EventoLocal;
 const controlesGenericos = /^(boton|enlace|control)_[0-9a-f]{8}$/;
 export const uuidDeInteraccion = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
@@ -75,16 +95,7 @@ export function esEventoDeControl(value: unknown): value is EventoDeControl {
   const [seccion, accion, extra] = value.split(":");
   return extra === undefined && seccion !== undefined && accion !== undefined
     && Object.hasOwn(seccionesDeInteraccion, seccion)
-    && (Object.hasOwn(acciones, accion) || controlesGenericos.test(accion));
-}
-
-export function etiquetaDeControl(evento: EventoDeControl) {
-  const [seccion, accion] = evento.split(":") as [SeccionDeInteraccion, Accion | `${TipoDeControl}_${string}`];
-  const [tipo, codigo] = accion.split("_");
-  return {
-    pantalla: seccionesDeInteraccion[seccion],
-    accion: Object.hasOwn(acciones, accion) ? acciones[accion as Accion] : `${tipoDeControl[tipo as TipoDeControl]} · ${codigo}`,
-  };
+    && (accionNombrada(seccion, accion) || controlesGenericos.test(accion));
 }
 
 // Sólo usa estructura y posiciones de elementos. Los textos, destinos y valores
@@ -108,8 +119,9 @@ function firmaControl(control: Element) {
 
 export function eventoDeControl(seccion: SeccionDeInteraccion, control: Element): EventoDeControl {
   const accion = control.getAttribute("data-interaccion-control");
-  if (accion && accion !== "vista" && accion !== "publicacion_creada" && Object.hasOwn(acciones, accion)) {
-    return `${seccion}:${accion as Accion}`;
+  const evento = accion ? `${seccion}:${accion}` : null;
+  if (accion !== "vista" && accion !== "publicacion_creada" && esEventoDeControl(evento)) {
+    return evento;
   }
   const tipo = control.matches("a[href], [role='link']") ? "enlace"
     : control.matches("button, input[type='button'], input[type='submit'], [role='button']") ? "boton" : "control";
