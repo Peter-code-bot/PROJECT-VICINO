@@ -46,6 +46,7 @@ const mocks = {
   "@/lib/supabase/client": `export const createClient=()=>({auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})},storage:{from:()=>({})}});`,
   "@/lib/haptics": `export const hapticMedium=async()=>{};`,
   "@sentry/nextjs": `export const captureException=()=>{}; export const captureMessage=()=>{};`,
+  "@/lib/observability/reportar": `export const reportarError=()=>{}; export const reportarMensaje=()=>{};`,
   "sonner": `export const toast={error:()=>{},success:()=>{}};`,
 };
 const result = await esbuild.build({

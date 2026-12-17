@@ -312,6 +312,8 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
                       <Link
                         key={p.id}
                         href={`/${primaryCategorySlug(p.product_categories) ?? p.categoria}/${p.slug}`}
+                        data-interaccion="tienda_abrir_ficha"
+                        data-interaccion-publicacion={p.id}
                         className="block" // Wrapped Link so layout matches
                       >
                         <SortableProductCard p={p} isEditing={false} />

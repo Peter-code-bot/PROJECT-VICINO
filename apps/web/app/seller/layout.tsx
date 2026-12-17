@@ -6,6 +6,7 @@ import { SellerMobileDrawer } from "@/components/layout/seller-mobile-drawer";
 import { SellerBadge } from "@/components/shared/seller-badge";
 import type { TrustLevel } from "@vicino/shared";
 import Link from "next/link";
+import { Glass } from "glisse";
 import { Store, Home } from "lucide-react";
 
 export default async function SellerLayout({
@@ -40,7 +41,10 @@ export default async function SellerLayout({
   return (
     <div className="w-full px-4 sm:px-6 md:px-8 lg:px-12 py-8 md:py-10 animate-fade-in">
       {/* Header. En movil flota en vidrio y queda fijo bajo el area segura
-          (antes eran pastillas blancas sin safe-area, bajo la barra de estado). */}
+          (antes eran pastillas blancas sin safe-area, bajo la barra de estado).
+          Circulos [☰] y [🏠] de 44 px y la capsula con el nombre de la tienda,
+          en el vidrio de glisse (spec Liquid Glass, elemento 5): tres capas,
+          el tope por pantalla (aqui no hay barra inferior). */}
       <div className="sticky top-[calc(env(safe-area-inset-top)+0.5rem)] z-30 md:static flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 min-w-0">
         <div className="flex items-center gap-3 md:gap-4 min-w-0">
           <div className="shrink-0 flex items-center">
@@ -52,21 +56,21 @@ export default async function SellerLayout({
             title="Volver al Inicio"
             aria-label="Volver al Inicio"
           >
-            <div className="regresar vidrio flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
+            <Glass className="regresar flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
               <Home className="w-5 h-5" aria-hidden="true" />
-            </div>
+            </Glass>
             <span className="font-heading font-bold text-xl leading-none hidden sm:block text-fg">
               Inicio
             </span>
           </Link>
           <span className="text-muted-foreground/40 font-light text-2xl hidden sm:block shrink-0">/</span>
 
-          <div className="vidrio flex h-11 items-center gap-2 sm:gap-3 px-4 rounded-full min-w-0 flex-1 sm:flex-none overflow-hidden">
+          <Glass className="flex h-11 items-center gap-2 sm:gap-3 px-4 rounded-full min-w-0 flex-1 sm:flex-none overflow-hidden">
             <div className="flex items-center gap-2 min-w-0 flex-1">
-              <Store className="w-4 h-4 text-foreground shrink-0" />
+              <Store className="w-4 h-4 text-foreground shrink-0" aria-hidden="true" />
               <span className="font-semibold text-sm truncate">{storeName}</span>
             </div>
-          </div>
+          </Glass>
         </div>
       </div>
 

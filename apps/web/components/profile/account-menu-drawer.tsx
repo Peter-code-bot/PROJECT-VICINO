@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import Link, { useLinkStatus } from "next/link";
+import { Switch } from "glisse";
 import {
   User, Store, BadgeCheck, ShoppingBag, Calendar, Heart, Star,
   Bell, Lock, Sun, Moon, HelpCircle, MessageCircle, FileText,
@@ -14,7 +15,11 @@ import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { HojaCuentas } from "@/components/cuentas/hoja-cuentas";
 
 interface AccountMenuDrawerProps {
-  trigger: React.ReactNode;
+  /** Lo que abre el cajon. Sin el, lo abre quien controle `open` (el header). */
+  trigger?: React.ReactNode;
+  /** Abierto o cerrado desde fuera; sin esto, el cajon lleva su propio estado. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   /** La cuenta con sesion. Con el, la fila de perfil abre la hoja "Cuentas". */
   userId?: string;
   userName?: string;
@@ -24,8 +29,13 @@ interface AccountMenuDrawerProps {
   userIsVendedor?: boolean;
 }
 
-export function AccountMenuDrawer({ trigger, userId, userName, userAvatar, username, userIsVendedor = false }: AccountMenuDrawerProps) {
-  const [open, setOpen] = useState(false);
+export function AccountMenuDrawer({ trigger, open: openControlado, onOpenChange, userId, userName, userAvatar, username, userIsVendedor = false }: AccountMenuDrawerProps) {
+  const [openPropio, setOpenPropio] = useState(false);
+  const open = openControlado ?? openPropio;
+  const setOpen = useCallback((siguiente: boolean) => {
+    if (openControlado === undefined) setOpenPropio(siguiente);
+    onOpenChange?.(siguiente);
+  }, [openControlado, onOpenChange]);
   // La hoja "Cuentas" (cambio de cuenta, decision D1): la fila de perfil la
   // abre encima del cajon, como el selector de Instagram.
   const [hojaAbierta, setHojaAbierta] = useState(false);
@@ -52,7 +62,7 @@ export function AccountMenuDrawer({ trigger, userId, userName, userAvatar, usern
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [open, hojaAbierta]);
+  }, [open, hojaAbierta, setOpen]);
 
   function cerrarTodo() {
     setHojaAbierta(false);
@@ -61,7 +71,7 @@ export function AccountMenuDrawer({ trigger, userId, userName, userAvatar, usern
 
   return (
     <>
-      <div onClick={() => setOpen(true)}>{trigger}</div>
+      {trigger && <div onClick={() => setOpen(true)}>{trigger}</div>}
 
       {/* Backdrop + Drawer — portaled to body to escape the PageSwipeWrapper's
           transform ancestor (Phase 6), which would otherwise constrain
@@ -174,12 +184,16 @@ export function AccountMenuDrawer({ trigger, userId, userName, userAvatar, usern
                   {mounted && theme === "dark" ? <Moon className="w-5 h-5 text-foreground shrink-0" /> : <Sun className="w-5 h-5 text-foreground shrink-0" />}
                   <span className="flex-1 text-foreground text-sm">Modo oscuro</span>
                   {mounted && (
-                    <button
-                      onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-                      className={`w-11 h-6 rounded-full transition-colors relative ${theme === "dark" ? "bg-primary" : "bg-muted"}`}
-                    >
-                      <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${theme === "dark" ? "translate-x-5" : ""}`} />
-                    </button>
+                    <Switch
+                      checked={theme === "dark"}
+                      onCheckedChange={(oscuro) => setTheme(oscuro ? "dark" : "light")}
+                      aria-label="Modo oscuro"
+                      // La app iOS (CromoNativo.swift) lee si este interruptor
+                      // esta encendido buscando \bbg-primary\b en su clase.
+                      // «cromo-bg-primary» cumple ese patron y no es una
+                      // utilidad de Tailwind: no pinta nada.
+                      className={theme === "dark" ? "cromo-bg-primary" : undefined}
+                    />
                   )}
                 </div>
               </Section>

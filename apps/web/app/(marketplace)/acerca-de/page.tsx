@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 export const metadata = { title: "Acerca de VICINO" };
 
 export default function AcercaDePage() {

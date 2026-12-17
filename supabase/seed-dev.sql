@@ -27,13 +27,13 @@ DECLARE
 BEGIN
 
 -- Crear auth.users (trigger auto-crea profiles básicos)
-INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, confirmation_token, raw_app_meta_data, raw_user_meta_data)
+INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, confirmation_token, recovery_token, email_change_token_new, email_change, raw_app_meta_data, raw_user_meta_data)
 VALUES
-  (v_maria, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'maria.garcia@demo.vicino.mx', crypt('demo12345', gen_salt('bf')), NOW(), NOW(), NOW(), '', '{"provider":"email","providers":["email"]}', '{"full_name":"María García"}'),
-  (v_carlos, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'carlos.ramirez@demo.vicino.mx', crypt('demo12345', gen_salt('bf')), NOW(), NOW(), NOW(), '', '{"provider":"email","providers":["email"]}', '{"full_name":"Carlos Ramírez"}'),
-  (v_ana, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ana.lopez@demo.vicino.mx', crypt('demo12345', gen_salt('bf')), NOW(), NOW(), NOW(), '', '{"provider":"email","providers":["email"]}', '{"full_name":"Ana López"}'),
-  (v_jorge, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'jorge.hernandez@demo.vicino.mx', crypt('demo12345', gen_salt('bf')), NOW(), NOW(), NOW(), '', '{"provider":"email","providers":["email"]}', '{"full_name":"Jorge Hernández"}'),
-  (v_sofia, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'sofia.martinez@demo.vicino.mx', crypt('demo12345', gen_salt('bf')), NOW(), NOW(), NOW(), '', '{"provider":"email","providers":["email"]}', '{"full_name":"Sofía Martínez"}');
+  (v_maria, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'maria.garcia@demo.vicino.mx', crypt('demo12345', gen_salt('bf')), NOW(), NOW(), NOW(), '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"María García"}'),
+  (v_carlos, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'carlos.ramirez@demo.vicino.mx', crypt('demo12345', gen_salt('bf')), NOW(), NOW(), NOW(), '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Carlos Ramírez"}'),
+  (v_ana, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ana.lopez@demo.vicino.mx', crypt('demo12345', gen_salt('bf')), NOW(), NOW(), NOW(), '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Ana López"}'),
+  (v_jorge, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'jorge.hernandez@demo.vicino.mx', crypt('demo12345', gen_salt('bf')), NOW(), NOW(), NOW(), '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Jorge Hernández"}'),
+  (v_sofia, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'sofia.martinez@demo.vicino.mx', crypt('demo12345', gen_salt('bf')), NOW(), NOW(), NOW(), '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Sofía Martínez"}');
 
 -- ---- María García — comida ---- (UPDATE, no INSERT — profile ya existe via trigger)
 UPDATE profiles SET

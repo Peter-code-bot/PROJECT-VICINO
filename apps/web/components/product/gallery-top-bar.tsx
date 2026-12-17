@@ -1,30 +1,23 @@
 "use client";
 
-import Link from "@/components/auth/auth-link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type PointerEvent } from "react";
+import { Button, Glass, Menu, type MenuEntry } from "glisse";
 import {
+  ChevronLeft,
   Pencil,
   Eye,
   EyeOff,
   Flag,
-  MoreHorizontal,
   Share2,
   Trash2,
 } from "lucide-react";
 import { FavoriteButton } from "@/components/shared/favorite-button";
-import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { useMuroSesion } from "@/components/auth/muro-sesion";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { toggleProductStatus } from "@/app/(marketplace)/vender/actions";
 import { DeleteListingDialog } from "./delete-listing-dialog";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 
 interface GalleryTopBarProps {
   productId: string;
@@ -34,6 +27,22 @@ interface GalleryTopBarProps {
   estatus: string;
 }
 
+/** Como lo buscan la app iOS (CromoNativo.swift) y este componente. */
+const ETIQUETA_OPCIONES = "Mas opciones";
+
+/**
+ * Controles sobre la foto de la ficha (spec Liquid Glass de Javier,
+ * 22-nov-2026): regreso redondo de 44 px a la izquierda y, a la derecha, una
+ * capsula [favorito | mas opciones] de 92 x 44, los dos de vidrio de glisse.
+ * Se quedan FIJOS bajo el header al hacer scroll (cuelgan de la franja fija
+ * de la ficha, ver product-detail-mobile.tsx), como los nativos de iOS.
+ *
+ * Contrato con la app iOS (CromoNativo.swift), que oculta esta fila y dibuja
+ * la suya: el regreso es `[data-cromo-galeria] button.regresar-flotante`, el
+ * favorito `button[aria-pressed]` y las opciones `button[aria-label="Mas
+ * opciones"]`, los tres dentro del padre del regreso. El «⋯» nativo abre el
+ * menu despachando un pointerdown sintetico: ver abrirDesdeLaAppIOS.
+ */
 export function GalleryTopBar({
   productId,
   productTitle,
@@ -44,12 +53,18 @@ export function GalleryTopBar({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [reportOpen, setReportOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [statusPending, startStatusTransition] = useTransition();
   const togglingStatus = useRef(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // El dialogo de borrar devuelve el foco al disparador del menu al cerrar.
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const { pedirSesion } = useMuroSesion();
+
+  useEffect(() => {
+    menuTriggerRef.current =
+      menuRef.current?.querySelector<HTMLButtonElement>(`button[aria-label="${ETIQUETA_OPCIONES}"]`) ?? null;
+  });
 
   const isPaused = estatus === "pausado";
 
@@ -94,6 +109,75 @@ export function GalleryTopBar({
     }
   }
 
+  function volver() {
+    if (isOwner && searchParams.get("from") === "publication") {
+      router.replace("/perfil?tab=products");
+    } else if (typeof window !== "undefined" && window.history.length > 1) {
+      router.back();
+    } else {
+      router.push("/");
+    }
+  }
+
+  /**
+   * La app iOS abre el menu con un pointerdown SINTETICO sobre el boton web
+   * oculto (asi abria el menu de Radix). El de glisse abre con click: se
+   * traduce. Solo para eventos sinteticos: el dedo real ya hace click.
+   */
+  function abrirDesdeLaAppIOS(event: PointerEvent<HTMLDivElement>) {
+    if (event.nativeEvent.isTrusted) return;
+    const boton = (event.target as HTMLElement).closest<HTMLButtonElement>(
+      `button[aria-label="${ETIQUETA_OPCIONES}"]`,
+    );
+    boton?.click();
+  }
+
+  const opciones: MenuEntry[] = isOwner
+    ? [
+        {
+          label: "Editar producto",
+          icon: <Pencil aria-hidden="true" />,
+          onSelect: () => router.push(`/vender/${productId}/editar`),
+        },
+        {
+          label: isPaused ? "Mostrar publicación" : "Ocultar publicación",
+          icon: isPaused ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />,
+          disabled: statusPending,
+          onSelect: () => void handleToggleStatus(),
+        },
+        {
+          label: "Compartir",
+          icon: <Share2 aria-hidden="true" />,
+          onSelect: () => void handleShare(),
+        },
+        "separator",
+        {
+          label: "Eliminar publicación",
+          icon: <Trash2 aria-hidden="true" />,
+          destructive: true,
+          disabled: statusPending,
+          onSelect: () => setDeleteOpen(true),
+        },
+      ]
+    : [
+        {
+          label: "Compartir",
+          icon: <Share2 aria-hidden="true" />,
+          onSelect: () => void handleShare(),
+        },
+        {
+          label: "Reportar producto",
+          icon: <Flag aria-hidden="true" />,
+          onSelect: () => {
+            // El aviso llega ANTES de escribir, no despues: sin sesion, el
+            // modal dejaba elegir motivo y redactar, y al enviar moria en un
+            // 401 sin salida a login.
+            if (!pedirSesion("Inicia sesión para reportar contenido")) return;
+            setReportOpen(true);
+          },
+        },
+      ];
+
   return (
     <>
       <div
@@ -103,112 +187,25 @@ export function GalleryTopBar({
         className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-4"
         style={{ paddingTop: "calc(env(safe-area-inset-top) + 0.75rem)" }}
       >
-        <BotonRegresar
-          variante="flotante"
-          onClick={() => {
-            if (isOwner && searchParams.get("from") === "publication") {
-              router.replace("/perfil?tab=products");
-            } else if (typeof window !== "undefined" && window.history.length > 1) {
-              router.back();
-            } else {
-              router.push("/");
-            }
-          }}
+        <Button
+          icon={<ChevronLeft aria-hidden="true" strokeWidth={2.4} />}
           aria-label="Volver"
-          className="pointer-events-auto"
+          onClick={volver}
+          // regresar-flotante: contrato con la app iOS (ver arriba); el
+          // material lo pone glisse (globals.css, LIQUID GLASS).
+          className="regresar-flotante boton-vidrio-44 pointer-events-auto"
         />
 
-        <div className="pointer-events-auto flex items-center gap-2">
+        <Glass className="capsula-vidrio pointer-events-auto flex h-11 w-[92px] items-center justify-between rounded-full px-0.5">
           <FavoriteButton
             productId={productId}
             initialFavorite={isFavorite}
-            size="md"
-            variant="overlay"
+            variant="vidrio"
           />
-
-          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
-            <DropdownMenuTrigger asChild>
-              <button
-                ref={menuTriggerRef}
-                type="button"
-                aria-label="Mas opciones"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition-colors hover:bg-black/40 focus:outline-none focus:ring-2 focus:ring-white/40"
-              >
-                <MoreHorizontal className="h-5 w-5" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={8} onCloseAutoFocus={(event) => { if (deleteOpen) event.preventDefault(); }} className="min-w-0 p-1.5 rounded-2xl bg-card border-0 shadow-[0_8px_30px_rgba(0,0,0,0.14)] flex flex-col items-center gap-1">
-              {isOwner ? (
-                <>
-                  <DropdownMenuItem asChild>
-                    <Link
-                      href={`/vender/${productId}/editar`}
-                      className="flex h-9 w-9 items-center justify-center rounded-xl text-foreground hover:bg-[color:var(--bg-elev-2)] transition-colors focus:bg-[color:var(--bg-elev-2)]"
-                      title="Editar producto"
-                      aria-label="Editar producto"
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    disabled={statusPending}
-                    onSelect={() => {
-                      void handleToggleStatus();
-                    }}
-                    className="flex h-9 w-9 items-center justify-center rounded-xl text-foreground hover:bg-[color:var(--bg-elev-2)] transition-colors focus:bg-[color:var(--bg-elev-2)] cursor-pointer"
-                    title={isPaused ? "Publicación oculta (clic para mostrar)" : "Publicación visible (clic para ocultar)"}
-                    aria-label={isPaused ? "Mostrar publicación" : "Ocultar publicación"}
-                  >
-                    {isPaused ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    destructive
-                    disabled={statusPending}
-                    onSelect={(event) => {
-                      event.preventDefault();
-                      setMenuOpen(false);
-                      setDeleteOpen(true);
-                    }}
-                    className="flex h-9 w-9 items-center justify-center rounded-xl text-danger hover:bg-danger/10 transition-colors focus:bg-danger/10 focus:text-danger cursor-pointer"
-                    title="Eliminar publicación"
-                    aria-label="Eliminar publicación"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </DropdownMenuItem>
-                </>
-              ) : (
-                <>
-                  <DropdownMenuItem
-                    onSelect={(e: Event) => {
-                      e.preventDefault();
-                      // El aviso llega ANTES de escribir, no despues. Sin
-                      // sesion, el modal se abria, dejaba elegir motivo y
-                      // redactar, y al enviar moria en un toast de 401 sin
-                      // salida a login: se pedia el trabajo y luego se
-                      // rechazaba. Es el unico de los 6 puntos de reporte que
-                      // se pintaba sin sesion, y es el de la ficha movil, que
-                      // es la que ve la app.
-                      if (!pedirSesion("Inicia sesión para reportar contenido")) return;
-                      setReportOpen(true);
-                    }}
-                  >
-                    <Flag className="h-4 w-4" />
-                    Reportar producto
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={(e: Event) => {
-                      e.preventDefault();
-                      void handleShare();
-                    }}
-                  >
-                    <Share2 className="h-4 w-4" />
-                    Compartir
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+          <div ref={menuRef} className="flex" onPointerDownCapture={abrirDesdeLaAppIOS}>
+            <Menu aria-label={ETIQUETA_OPCIONES} items={opciones} align="end" />
+          </div>
+        </Glass>
       </div>
 
       {isOwner && <DeleteListingDialog productId={productId} open={deleteOpen} onOpenChange={setDeleteOpen} triggerRef={menuTriggerRef} />}

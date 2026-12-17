@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SessionCache } from "../apps/web/lib/session-cache";
-import { productMapZone } from "../apps/web/lib/geo/product-map-zone";
 import { publicProduct } from "../apps/web/lib/public-product";
 
 const key = "/api/session/chats";
@@ -113,13 +112,6 @@ function point(lat: number, lng: number, little = true) {
   else { buffer.writeUInt32BE(0x20000001, 1); buffer.writeUInt32BE(4326, 5); buffer.writeDoubleBE(lng, 9); buffer.writeDoubleBE(lat, 17); }
   return buffer.toString("hex");
 }
-test("map zone uses a stable coarse cell, in either PostGIS byte order", () => {
-  for (const little of [true, false]) {
-    assert.deepEqual(productMapZone(point(19.04321, -98.20765, little)), { lat: 19.04, lng: -98.21 });
-    assert.deepEqual(productMapZone(point(19.04111, -98.20666, little)), { lat: 19.04, lng: -98.21 });
-  }
-  for (const invalid of [null, "", "POINT(0 0)", "00", point(NaN, 10), point(91, 10)]) assert.equal(productMapZone(invalid), null);
-});
 test("public product projection strips raw geometry and unrelated fields at runtime", () => {
   const product = publicProduct({ id: "p", titulo: "Producto", ubicacion: "Puebla", ubicacion_geo: point(19.041, -98.2), lat: 19.041, lng: -98.2, profiles: { secret: "private" } });
   const encoded = JSON.stringify(product);

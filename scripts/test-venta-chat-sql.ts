@@ -607,6 +607,67 @@ async function main() {
       assert.match(message,/Public business name/); assert.doesNotMatch(message,/Private personal name/);
     } finally { await db.exec("ROLLBACK"); }
   });
+  await test("metrics rollback preserves authenticated chat and real purchase confirmation RPCs",async()=>{
+    await db.exec(`
+      CREATE ROLE service_role NOLOGIN BYPASSRLS;
+      CREATE TABLE auth.users (id uuid PRIMARY KEY, email_confirmed_at timestamptz, phone_confirmed_at timestamptz);
+      CREATE TABLE public.cuentas_internas (user_id uuid PRIMARY KEY REFERENCES auth.users(id));
+      INSERT INTO auth.users(id,email_confirmed_at) SELECT id,now() FROM public.profiles;
+    `);
+    await db.exec(await migration("20260320000010_favorites.sql"));
+    await db.query("UPDATE products_services SET modo_precio='precio',precio=30,precio_negociable=false,estatus='disponible',is_hidden=false WHERE id=$1",[pb]);
+    await db.query("UPDATE sale_confirmations SET status='cancelled',cancelled_by=$1 WHERE chat_id=$2 AND status='pending_confirmation'",[B,chat]);
+
+    const operation=async (actor:string, id:string)=>{
+      const page=await asActor(actor,"SELECT get_chat_operations($1,NULL,20,ARRAY[$2]::uuid[])",[chat,id]);
+      assert.equal(page.items.length,1);
+      return page.items[0];
+    };
+    const existing=await operation(A,saleId);
+    const completePurchase=async (capture:boolean)=>{
+      const key=await scalar("SELECT gen_random_uuid()");
+      const intent=await asActor(A,"SELECT iniciar_conversacion($1,$2,'compra',$3)",[B,pb,key]);
+      assert.equal(intent.mensaje_nuevo,true);
+      const context=capture?await scalar("SELECT id FROM metricas_privadas.contextos WHERE primer_mensaje=$1",[intent.message_id]):null;
+      if(capture) assert.ok(context,"the installed migration must capture the persisted purchase intent");
+      const text=capture?"Reply with analytics installed":"Reply after analytics rollback";
+      const message=await asActor(B,capture
+        ? "INSERT INTO messages(chat_id,autor_id,texto,metricas_respuesta_a) VALUES($1,$2,$3,$4) RETURNING id"
+        : "INSERT INTO messages(chat_id,autor_id,texto) VALUES($1,$2,$3) RETURNING id",
+        capture?[chat,B,text,intent.message_id]:[chat,B,text]);
+      assert.equal(await asActor(A,"SELECT texto FROM messages WHERE id=$1",[message]),text);
+      assert.equal(await asActor(C,"SELECT texto FROM messages WHERE id=$1",[message]),undefined);
+      if(capture) assert.equal(await scalar("SELECT metricas_contexto_id FROM messages WHERE id=$1",[message]),context);
+      const accepted=await asActor(B,"SELECT responder_intencion_compra($1,'aceptar')",[intent.message_id]);
+      assert.equal(accepted.confirmation.buyer_id,A);
+      assert.equal(accepted.confirmation.seller_id,B);
+      assert.equal(accepted.confirmation.status,"pending_confirmation");
+      const id=accepted.confirmation.id;
+      const confirmed=await asActor(A,"SELECT confirmar_venta($1)",[id]);
+      assert.equal(confirmed.success,true);
+      assert.equal(confirmed.alreadyConfirmed,false);
+      const result=await operation(A,id);
+      assert.equal(result.status,"completed");
+      assert.equal((await operation(B,id)).status,"completed");
+      return {id,result,message,text};
+    };
+
+    await db.exec(await migration("20261202120000_metricas_comportamiento_privadas.sql"));
+    await db.query("INSERT INTO metricas_privadas.piloto_vendedores(vendedor_id) VALUES($1)",[B]);
+    await db.exec("UPDATE metricas_privadas.configuracion SET captura=true");
+    const before=await completePurchase(true);
+    assert.equal((await asActor(A,"SELECT confirmar_venta($1)",[before.id])).alreadyConfirmed,true);
+    await db.query("UPDATE sale_confirmations SET buyer_confirmed=buyer_confirmed WHERE id=$1",[before.id]);
+    assert.equal(await scalar("SELECT count(*)::int FROM metricas_privadas.hechos WHERE tipo='venta' AND clave=$1 AND contexto_id IS NOT NULL",[before.id]),1);
+    await db.exec(await readFile(path.join(root,"docs/rollback/20261202120000_metricas_comportamiento_privadas_rollback.sql"),"utf8"));
+    assert.equal(await scalar("SELECT to_regnamespace('metricas_privadas')"),null);
+    assert.deepEqual(await operation(A,saleId),existing);
+    assert.deepEqual(await operation(A,before.id),before.result);
+    assert.equal(await asActor(A,"SELECT texto FROM messages WHERE id=$1",[before.message]),before.text);
+    const after=await completePurchase(false);
+    assert.notEqual(after.id,before.id);
+    assert.deepEqual(await operation(A,before.id),before.result);
+  });
   await test("rollback preserves accumulated local rows and live trigger dependencies",async()=>{
     const snapshots=await scalar("SELECT jsonb_agg(jsonb_build_array(id,intent_snapshot) ORDER BY id) FROM messages WHERE intent_snapshot IS NOT NULL");
     const terms=await scalar("SELECT jsonb_agg(jsonb_build_array(id,precio_acordado,cantidad,terms_snapshot) ORDER BY id) FROM sale_confirmations");

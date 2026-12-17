@@ -115,14 +115,14 @@ export function HomeCategoryOrder({ rows, intro, afterIntro, university, univers
           <Link href="/buscar" id="home-see-all-categories" className="inline-flex items-center gap-1 text-xs font-semibold text-brand-hi">Ver todas<ArrowRight className="h-3 w-3" /></Link>
         </div>
         {(rows.length > 0 || viewerUniversity) && <div className="-mx-4 -my-3 flex gap-3 overflow-x-auto px-4 py-3 scrollbar-hide">
-          {viewerUniversity && <button type="button" id="cat-universidad" aria-label={`Comunidad Universitaria: ${viewerUniversity}`} aria-pressed={universitySelected} onClick={() => toggle(UNIVERSITY_CATEGORY)} className="group flex min-w-[72px] flex-col items-center gap-1.5 text-center">
+          {viewerUniversity && <button type="button" id="cat-universidad" data-interaccion="inicio_categoria" aria-label={`Comunidad Universitaria: ${viewerUniversity}`} aria-pressed={universitySelected} onClick={() => toggle(UNIVERSITY_CATEGORY)} className="group flex min-w-[72px] flex-col items-center gap-1.5 text-center">
             <span style={universitySelected ? { backgroundColor: "#000000", color: "#ffffff" } : universityStyle(viewerUniversity)} className="flex h-16 w-16 items-center justify-center rounded-[14px]"><GraduationCap className="h-[22px] w-[22px]" strokeWidth={1.8} /></span>
             <span className="text-[11px] font-medium text-fg">Comunidad<br />Universitaria</span>
           </button>}
           {rows.map(row => {
             const Icon = iconoDeCategoria(row.slug);
             const active = selectedSet.has(row.slug);
-            return <button key={row.slug} type="button" id={`cat-${row.slug}`} aria-pressed={active} onClick={() => toggle(row.slug)} className="group flex min-w-[72px] flex-col items-center gap-1.5 text-center">
+            return <button key={row.slug} type="button" id={`cat-${row.slug}`} data-interaccion="inicio_categoria" aria-pressed={active} onClick={() => toggle(row.slug)} className="group flex min-w-[72px] flex-col items-center gap-1.5 text-center">
               <span className={`flex h-16 w-16 items-center justify-center rounded-[14px] ${active ? "category-tile-selected" : "category-tile-unselected"}`}><Icon className="h-[22px] w-[22px]" strokeWidth={1.8} /></span>
               <span className={`text-[11px] font-medium ${active ? "text-fg" : "text-fg-muted"}`}>{row.name}</span>
             </button>;

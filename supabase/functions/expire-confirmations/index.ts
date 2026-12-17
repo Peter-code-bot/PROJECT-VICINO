@@ -6,6 +6,19 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+async function igualEnTiempoConstante(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(a)),
+    crypto.subtle.digest("SHA-256", enc.encode(b)),
+  ]);
+  const ba = new Uint8Array(ha);
+  const bb = new Uint8Array(hb);
+  let diff = 0;
+  for (let i = 0; i < ba.length; i++) diff |= ba[i]! ^ bb[i]!;
+  return diff === 0;
+}
+
 Deno.serve(async (req: Request) => {
   // Defense in depth (mirror recompute-rankings/index.ts:25-39): even though
   // pg_cron drives this from the same Supabase project, reject any request
@@ -19,7 +32,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const auth = req.headers.get("authorization") ?? "";
-  if (auth !== `Bearer ${expected}`) {
+  if (!(await igualEnTiempoConstante(auth, `Bearer ${expected}`))) {
     return new Response(
       JSON.stringify({ ok: false, error: "unauthorized" }),
       { status: 401, headers: { "Content-Type": "application/json" } },
@@ -34,7 +47,8 @@ Deno.serve(async (req: Request) => {
   const { data, error } = await supabase.rpc("expire_stale_confirmations");
 
   if (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
+    console.error("expire-confirmations RPC error:", error);
+    return new Response(JSON.stringify({ ok: false, error: "rpc_failed" }), {
       status: 500,
       headers: { "Content-Type": "application/json" },
     });

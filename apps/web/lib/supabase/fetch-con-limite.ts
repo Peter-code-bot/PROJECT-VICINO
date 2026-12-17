@@ -15,6 +15,11 @@ export function fetchConLimite(original: typeof fetch, supabaseUrl: string): typ
     const request = input instanceof Request ? input : undefined;
     const url = new URL(request ? request.url : String(input), origin);
     const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+    if (url.origin === origin && method === "POST"
+      && (url.pathname === "/rest/v1/rpc/actualizar_presencia_panel" || url.pathname === "/rest/v1/rpc/registrar_interaccion_panel")) {
+      // El WebView puede suspender la página al salir o al seguir un enlace.
+      return original(input, { ...init, keepalive: true });
+    }
     const selected = url.origin === origin && (
       ((method === "GET" || method === "HEAD") && /^\/rest\/v1\/[^/]+$/.test(url.pathname) && url.pathname !== "/rest/v1/rpc") ||
       ((method === "GET" || method === "HEAD" || method === "POST") && RPC_LECTURA.has(url.pathname))

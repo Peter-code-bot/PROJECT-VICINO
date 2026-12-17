@@ -15,7 +15,10 @@ function Pending({ busyRef }: { busyRef: { current: boolean } }) {
 export function SellLink({ children, ...props }: Omit<ComponentProps<typeof Link>, "href">) {
   const busy = useRef(false);
   return <Link {...props} href="/vender" prefetch={false} data-sell-prefetch="true"
-    onClick={() => { void hapticLight(); }}
+    // En la barra de glisse (bottom-nav.tsx) el toque llega dos veces: el
+    // click() que glisse lanza al soltar y el click real, que glisse cancela.
+    // El cancelado no cuenta, o la háptica sonaria doble.
+    onClick={event => { if (!event.defaultPrevented) void hapticLight(); }}
     onNavigate={event => { if (busy.current) event.preventDefault(); else busy.current = true; }}>
     {children}<Pending busyRef={busy} />
   </Link>;

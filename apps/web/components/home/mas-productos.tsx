@@ -186,6 +186,7 @@ export function MasProductos({ initialCursor, usarZona = false }: MasProductosPr
                 | undefined;
               return (
                 <ProductCard
+                  metricSurface="inicio"
                   key={p.id}
                   id={p.id}
                   titulo={p.titulo}
