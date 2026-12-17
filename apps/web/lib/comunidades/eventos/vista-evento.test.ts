@@ -8,6 +8,7 @@ import {
   rutaEvento,
   rutaIcs,
   textoCupo,
+  textoCompartirEvento,
   textoHorario,
   urlPublicaEvento,
   type EventoLeido,
@@ -154,4 +155,28 @@ test("calendario: mapea la fila y respeta los NULL", () => {
   const media = aEventoCalendario(fila({ lugar_lat: 19.04, lugar_lng: null }), url);
   assert.equal(media.lat, null);
   assert.equal(media.lng, null);
+});
+
+test("compartir evento: arma mensaje limpio con horario, lugar y enlace", () => {
+  const url = urlPublicaEvento(COMUNIDAD, EVENTO);
+  assert.equal(
+    textoCompartirEvento({
+      titulo: "  Bazar de diciembre ",
+      comunidadNombre: "Mercado Centro",
+      horario: "24/12/2026, 7:30 p.m.",
+      lugarNombre: "Parque Juarez",
+      url,
+    }),
+    `Bazar de diciembre (Mercado Centro) — 24/12/2026, 7:30 p.m. · Parque Juarez\n${url}`,
+  );
+  assert.equal(
+    textoCompartirEvento({
+      titulo: "Bazar",
+      comunidadNombre: "",
+      horario: "",
+      lugarNombre: "",
+      url,
+    }),
+    `Bazar\n${url}`,
+  );
 });

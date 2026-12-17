@@ -3,6 +3,8 @@ import { esRutaLegal } from "../navigation/rutas-legales";
 
 const PUBLICAS = ["/login", "/register", "/forgot-password", "/reset-password", "/centro-de-ayuda", "/cuenta-eliminada", "/comunidades/unirse"];
 const TECNICAS = ["/auth", "/callback", "/.well-known", "/api", "/_next"];
+const RUTA_EVENTO_PUBLICABLE_RE =
+  /^\/comunidades\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/eventos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\/calendario)?$/i;
 
 /** Shared by navigation and proxy. Auth callbacks and public Home reads stay reachable. */
 export function requiereSesion(ruta: string): boolean {
@@ -20,6 +22,7 @@ export function requiereSesion(ruta: string): boolean {
         tabs.some(tab => !["", "muro", "descubrir"].includes(tab));
     }
     if (esRutaLegal(path)) return false;
+    if (RUTA_EVENTO_PUBLICABLE_RE.test(path)) return false;
     return ![...PUBLICAS, ...TECNICAS].some(base => path === base || path.startsWith(`${base}/`));
   } catch { return true; }
 }

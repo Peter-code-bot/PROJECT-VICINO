@@ -126,6 +126,20 @@ export function rutaEvento(communityId: string, eventId: string): string {
   return `/comunidades/${encodeURIComponent(communityId)}/eventos/${encodeURIComponent(eventId)}`;
 }
 
+export function textoCompartirEvento(datos: {
+  titulo: string;
+  comunidadNombre: string;
+  horario: string;
+  lugarNombre: string;
+  url: string;
+}): string {
+  const titulo = datos.titulo.trim();
+  const comunidad = datos.comunidadNombre.trim();
+  const detalles = [datos.horario.trim(), datos.lugarNombre.trim()].filter(Boolean).join(" · ");
+  const encabezado = comunidad ? `${titulo} (${comunidad})` : titulo;
+  return detalles ? `${encabezado} — ${detalles}\n${datos.url}` : `${encabezado}\n${datos.url}`;
+}
+
 /** URL absoluta del evento, la que viaja dentro del .ics y del enlace de Google. */
 export function urlPublicaEvento(communityId: string, eventId: string): string {
   return new URL(rutaEvento(communityId, eventId), ORIGEN_PUBLICO).href;
