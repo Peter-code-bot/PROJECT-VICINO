@@ -54,13 +54,13 @@ export function AgregarCalendario({ evento }: { evento: EventoCalendario }) {
       <div className="flex flex-wrap gap-2">
         {ics && (
           // <a> y no <Link>: es un archivo, no una pagina del router.
-          <a href={ics} className={CLASE_BOTON_EVENTO}>
+          <a href={ics} data-interaccion-control="calendario_evento" className={CLASE_BOTON_EVENTO}>
             <Download className="h-4 w-4" aria-hidden="true" />
             Descargar .ics
           </a>
         )}
         {google && (
-          <EnlaceExterno href={google} className={CLASE_BOTON_EVENTO}>
+          <EnlaceExterno href={google} data-interaccion-control="calendario_evento" className={CLASE_BOTON_EVENTO}>
             <CalendarPlus className="h-4 w-4" aria-hidden="true" />
             Google Calendar
           </EnlaceExterno>

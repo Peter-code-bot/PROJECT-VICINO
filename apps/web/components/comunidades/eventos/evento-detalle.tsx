@@ -118,6 +118,7 @@ export function EventoDetalle({ evento, ahora, organizadorNombre, accesoInvitado
         ) : (
           <EnlaceExterno
             href={enlaceComoLlegar({ lat: null, lng: null, nombre: evento.lugar_nombre, direccion: calendario.lugarDireccion })}
+            data-interaccion-control="como_llegar_evento"
             className={CLASE_BOTON_EVENTO}
           >
             <Navigation className="h-4 w-4" aria-hidden="true" />

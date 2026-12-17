@@ -153,7 +153,7 @@ export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId }: Soli
         : <RequestOverview key={zoneKey} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} onViewMore={openCollection} />}
     </div>
     {/* FAB de vidrio de glisse: 56 px en el mismo sitio de siempre (globals.css, .boton-flotante-vidrio). */}
-    {userId && <Button onClick={() => setDrawerOpen(true)} icon={<Plus aria-hidden="true" strokeWidth={2.5} />} aria-label="Crear solicitud" className="boton-flotante-vidrio" />}
+    {userId && <Button onClick={() => setDrawerOpen(true)} icon={<Plus aria-hidden="true" strokeWidth={2.5} />} aria-label="Crear solicitud" data-interaccion-control="abrir_crear_solicitud" className="boton-flotante-vidrio" />}
     {drawerOpen && <CreateRequestDrawer onClose={() => setDrawerOpen(false)} onCreated={() => { setDrawerOpen(false); setRevision(revision+1); }} />}
   </div>;
 }

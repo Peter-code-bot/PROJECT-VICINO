@@ -38,13 +38,19 @@ const acciones = {
 
 type Accion = keyof typeof acciones;
 const accionesLocales = {
-  inicio: ["explorar_mapa"],
+  inicio: ["explorar_mapa", "ir_solicitudes", "ir_comunidades"],
   mapa: ["limpiar_busqueda", "ver_busqueda", "ver_zonas", "ocultar_zonas", "seleccionar_zona", "ver_area"],
+  solicitudes: ["abrir_crear_solicitud", "abrir_oferta", "enviar_oferta", "aceptar_y_chatear"],
   chat: [
     "abrir_confirmacion_venta", "enviar_propuesta_venta", "aceptar_intencion_venta", "rechazar_intencion_compra",
     "confirmar_comprador", "confirmar_vendedor", "cancelar_operacion", "proponer_condiciones_venta",
   ],
-  comunidades: ["comentar_comunidad", "reaccion_comunidad", "publicar_post_comunidad"],
+  comunidades: [
+    "comentar_comunidad", "reaccion_comunidad", "publicar_post_comunidad",
+    "crear_invitacion", "copiar_invitacion", "whatsapp_invitacion", "qr_invitacion", "revocar_invitacion",
+    "asistir_evento", "quitar_asistencia_evento", "como_llegar_evento", "calendario_evento",
+    "crear_evento", "editar_evento", "cancelar_evento", "ver_asistentes_evento",
+  ],
 } as const;
 type SeccionConAcciones = keyof typeof accionesLocales;
 type EventoLocal = {

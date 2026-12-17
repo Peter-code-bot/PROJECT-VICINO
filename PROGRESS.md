@@ -1,5 +1,11 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 17-dic-2026 — Estadísticas Fase 2: Respuesta a consultas en 24 h, resultados de dominio y 19 controles prioritarios
+
+- `20261217003000_estadisticas_fase2_respuesta_y_resultados.sql` añade `obtener_respuesta_consultas_panel()` (porcentaje y mediana en minutos de primeras consultas externas de comprador respondidas por el vendedor en 24 h dentro de semana civil madura CDMX, con cobertura desde `activacion_dia_inicial()` y supresión anti-inferencia `<5` / `1..4`) y `obtener_estadisticas_dominio_panel()` (13 resultados diarios reales desde `purchase_requests`, `request_responses`, `messages`, `community_posts`, `community_members`, `community_invites`, `community_invite_redemptions`, `community_events`, `community_event_rsvps`, `clics_enlaces_negocio`, `appointments` y `reviews`, excluyendo `cuentas_internas`, `interacciones_exclusiones` y `es_aviso_automatico`).
+- Se amplía `interacciones_evento_de_estadisticas` con 19 claves estables en Inicio (`ir_solicitudes`, `ir_comunidades`), Solicitudes (`abrir_crear_solicitud`, `abrir_oferta`, `enviar_oferta`, `aceptar_y_chatear`) y Comunidades (5 acciones de invitaciones y 8 de eventos), con reversión pareada que conserva filas en `evento_original_estadisticas`.
+- `/admin/estadisticas?seccion=general` incorpora `RespuestaConsultasPanel`, y `<EstadisticasPanel />` conecta los 13 `resultadoDominio` dentro de **Resultados registrados**.
+
 ## 16-dic-2026 — Permisos de administración, aislamiento de moderador y bitácora atómica
 
 - El rol `moderator` queda estrictamente acotado en interfaz, servidor y base de datos a `/admin/moderation` y sus cinco colas (`listings`, `reviews`, `users`, `messages`, `community-posts`), con respuesta `404` por navegación directa o parcial RSC sobre el resto de rutas administrativas (incluyendo `/admin/estadisticas`, `/admin/users`, `/admin/verifications`, `/admin/comunidades`, `/admin/disputes` y `/admin/moderation/critical`), redirección de `/admin` a `/admin/moderation`, barra lateral/móvil filtrada y ausencia de consulta o aviso de reportes críticos.
