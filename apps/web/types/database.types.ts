@@ -4975,13 +4975,15 @@ export type Database = {
         Returns: undefined
       }
       obtener_activacion_panel: { Args: never; Returns: Json }
+      obtener_estadisticas_categorias: { Args: never; Returns: Json }
+      obtener_estadisticas_dominio_panel: { Args: never; Returns: Json }
+      obtener_estadisticas_ventas_chat: { Args: never; Returns: Json }
       obtener_interacciones_panel: { Args: never; Returns: Json }
       obtener_interacciones_secciones_panel: { Args: never; Returns: Json }
-      obtener_estadisticas_categorias: { Args: never; Returns: Json }
-      obtener_estadisticas_ventas_chat: { Args: never; Returns: Json }
-      puede_capturar_interacciones_panel: { Args: never; Returns: boolean }
       obtener_recorrido_compra_panel: { Args: never; Returns: Json }
+      obtener_respuesta_consultas_panel: { Args: never; Returns: Json }
       obtener_sesiones_cuenta_panel: { Args: { p_usuario: string }; Returns: Json }
+      puede_capturar_interacciones_panel: { Args: never; Returns: boolean }
       onboarding_canonical_snapshot: {
         Args: { p_profile: Database["public"]["Tables"]["profiles"]["Row"] }
         Returns: Json

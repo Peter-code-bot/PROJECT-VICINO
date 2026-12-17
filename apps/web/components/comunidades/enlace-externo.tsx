@@ -10,6 +10,7 @@ interface EnlaceExternoProps {
   children: ReactNode;
   className?: string;
   ariaLabel?: string;
+  "data-interaccion-control"?: string;
 }
 
 /** El enlace apunta al mismo origen de la app (por ejemplo la imagen del QR). */
@@ -33,7 +34,7 @@ function esDelMismoOrigen(href: string): boolean {
  * wa.me incluido, sigue el camino normal: el sistema abre la app del canal
  * (WhatsApp) y no una pestana del navegador.
  */
-export function EnlaceExterno({ href, children, className, ariaLabel }: EnlaceExternoProps) {
+export function EnlaceExterno({ href, children, className, ariaLabel, "data-interaccion-control": dataInteraccionControl }: EnlaceExternoProps) {
   const abrir = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!Capacitor.isNativePlatform()) return;
     if (!cargaDentroDelWebView(href, Capacitor.getPlatform()) && !esDelMismoOrigen(href)) return;
@@ -50,6 +51,7 @@ export function EnlaceExterno({ href, children, className, ariaLabel }: EnlaceEx
       target="_blank"
       rel="noopener noreferrer"
       aria-label={ariaLabel}
+      data-interaccion-control={dataInteraccionControl}
       onClick={abrir}
       className={className}
     >

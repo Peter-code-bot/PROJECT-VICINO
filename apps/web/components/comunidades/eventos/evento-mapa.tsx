@@ -116,7 +116,7 @@ export function EventoMapa({ lat, lng }: EventoMapaProps) {
           )}
         </div>
       )}
-      <EnlaceExterno href={enlaceComoLlegar({ lat, lng, nombre: "", direccion: null })} className={CLASE_BOTON_EVENTO}>
+      <EnlaceExterno href={enlaceComoLlegar({ lat, lng, nombre: "", direccion: null })} data-interaccion-control="como_llegar_evento" className={CLASE_BOTON_EVENTO}>
         <Navigation className="h-4 w-4" aria-hidden="true" />
         Cómo llegar
       </EnlaceExterno>

@@ -1,3 +1,4 @@
+import type { ResultadoDominio } from "@/lib/admin/estadisticas-dominio";
 import type { EventoDeInteraccion } from "@/lib/metricas/interacciones-sesion";
 
 export type ResultadoVentaChat = "solicitadas" | "comprador" | "vendedor" | "completadas" | "canceladas";
@@ -5,6 +6,7 @@ export type ResultadoVentaChat = "solicitadas" | "comprador" | "vendedor" | "com
 export type AccionEstadistica =
   | { etiqueta: string; evento: EventoDeInteraccion }
   | { etiqueta: string; resultadoVenta: ResultadoVentaChat }
+  | { etiqueta: string; resultadoDominio: ResultadoDominio }
   | { etiqueta: string };
 
 export type SubseccionEstadistica = {
@@ -22,6 +24,7 @@ export type SeccionEstadistica = {
 
 const medida = (etiqueta: string, evento: EventoDeInteraccion) => ({ etiqueta, evento });
 const resultado = (etiqueta: string, resultadoVenta: ResultadoVentaChat) => ({ etiqueta, resultadoVenta });
+const resultadoDominio = (etiqueta: string, key: ResultadoDominio) => ({ etiqueta, resultadoDominio: key });
 
 export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
   {
@@ -39,7 +42,9 @@ export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
       ] },
       { id: "categorias", titulo: "Categorías y pestañas", acciones: [
         medida("Tocar una categoría", "inicio_categoria"), "Ver todas las categorías", "Quitar un filtro",
-        medida("Ir a Siguiendo", "inicio_ir_siguiendo"), "Ir a Solicitudes", "Ir a Comunidades",
+        medida("Ir a Siguiendo", "inicio_ir_siguiendo"),
+        medida("Ir a Solicitudes", "inicio:ir_solicitudes"),
+        medida("Ir a Comunidades", "inicio:ir_comunidades"),
       ] },
       { id: "cabecera", titulo: "Cabecera de Inicio", acciones: [
         medida("Abrir menú de cuenta", "inicio:menu"), "Abrir notificaciones", "Abrir rankings", "Cambiar ubicación",
@@ -84,7 +89,9 @@ export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
     grupos: [
       { id: "perfil", titulo: "Perfil de tienda", acciones: [
         medida("Abrir tienda pública", "tienda_vista"), medida("Seguir o dejar de seguir", "tienda_seguir"),
-        medida("Mensaje o Contactar", "tienda_contactar"), "Abrir enlaces externos", "Compartir o reportar tienda",
+        medida("Mensaje o Contactar", "tienda_contactar"),
+        resultadoDominio("Abrir enlaces externos", "enlaces_externos"),
+        "Compartir o reportar tienda",
       ] },
       { id: "catalogo", titulo: "Tarjetas de la tienda", acciones: [
         medida("Abrir ficha", "tienda_abrir_ficha"), medida("Agregar o quitar de Favoritos", "tienda:guardar"),
@@ -112,11 +119,16 @@ export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
         "Ver categoría o ubicación", "Ver más solicitudes",
       ] },
       { id: "publicar", titulo: "Crear solicitud", acciones: [
-        "Abrir Crear solicitud", medida("Pulsar Publicar solicitud", "solicitudes:publicar_solicitud"),
-        "Publicaciones de solicitud completadas", "Cambiar categoría o ubicación", "Cerrar formulario",
+        medida("Abrir Crear solicitud", "solicitudes:abrir_crear_solicitud"),
+        medida("Pulsar Publicar solicitud", "solicitudes:publicar_solicitud"),
+        resultadoDominio("Publicaciones de solicitud completadas", "solicitudes_creadas"),
+        "Cambiar categoría o ubicación", "Cerrar formulario",
       ] },
       { id: "ofertas", titulo: "Ofertas y contacto", acciones: [
-        "Abrir formulario de oferta", "Pulsar Enviar oferta", "Ofertas enviadas", "Aceptar y Chatear",
+        medida("Abrir formulario de oferta", "solicitudes:abrir_oferta"),
+        medida("Pulsar Enviar oferta", "solicitudes:enviar_oferta"),
+        resultadoDominio("Ofertas enviadas", "ofertas_enviadas"),
+        medida("Aceptar y Chatear", "solicitudes:aceptar_y_chatear"),
       ] },
     ],
   },
@@ -127,12 +139,15 @@ export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
         medida("Abrir Comunidades", "comunidades:vista"), medida("Pulsar Publicar", "comunidades:publicar_post_comunidad"),
         medida("Pulsar Comentar", "comunidades:comentar_comunidad"),
         medida("Agregar o quitar Me gusta", "comunidades:reaccion_comunidad"),
+        resultadoDominio("Publicaciones guardadas", "comunidad_posts"),
+        resultadoDominio("Comentarios guardados", "comunidad_comentarios"),
         "Abrir publicación o hilo", "Abrir fotografía", "Abrir perfil del autor", "Escribir por chat",
         "Adjuntar foto", "Reportar o borrar publicación o comentario", "Fijar o quitar fijación",
       ] },
       { id: "membresias", titulo: "Mis comunidades y Descubrir", acciones: [
         "Cambiar entre Muro, Mis comunidades y Descubrir", "Ver más", "Cambiar ubicación", "Abrir comunidad",
         "Ver fundador o integrantes", "Fundar comunidad", "Unirse o salir", "Solicitar acceso privado", "Cancelar solicitud propia",
+        resultadoDominio("Altas de miembros", "comunidad_miembros"),
       ] },
       { id: "administracion", titulo: "Administración y solicitudes", acciones: [
         "Abrir Administración", "Aceptar o rechazar solicitud de ingreso", "Ver miembros y vetados",
@@ -140,12 +155,27 @@ export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
         "Cambiar privacidad o centro de la comunidad",
       ] },
       { id: "invitaciones", titulo: "Invitaciones", acciones: [
-        "Crear invitación", "Copiar invitación", "Abrir WhatsApp", "Ver o descargar QR",
-        "Revocar invitación", "Abrir enlace de invitación", "Canjear invitación",
+        medida("Crear invitación", "comunidades:crear_invitacion"),
+        medida("Copiar invitación", "comunidades:copiar_invitacion"),
+        medida("Abrir WhatsApp", "comunidades:whatsapp_invitacion"),
+        medida("Ver o descargar QR", "comunidades:qr_invitacion"),
+        medida("Revocar invitación", "comunidades:revocar_invitacion"),
+        resultadoDominio("Invitaciones creadas", "comunidad_invitaciones_creadas"),
+        resultadoDominio("Invitaciones canjeadas", "comunidad_invitaciones_canjeadas"),
+        "Abrir enlace de invitación",
       ] },
       { id: "eventos", titulo: "Eventos", acciones: [
-        "Abrir evento o listado", "Ver eventos pasados", "Asistiré", "Quitar asistencia",
-        "Cómo llegar", "Agregar al calendario", "Crear evento", "Editar evento", "Cancelar evento", "Ver asistentes",
+        "Abrir evento o listado", "Ver eventos pasados",
+        medida("Asistiré", "comunidades:asistir_evento"),
+        medida("Quitar asistencia", "comunidades:quitar_asistencia_evento"),
+        medida("Cómo llegar", "comunidades:como_llegar_evento"),
+        medida("Agregar al calendario", "comunidades:calendario_evento"),
+        medida("Crear evento", "comunidades:crear_evento"),
+        medida("Editar evento", "comunidades:editar_evento"),
+        medida("Cancelar evento", "comunidades:cancelar_evento"),
+        medida("Ver asistentes", "comunidades:ver_asistentes_evento"),
+        resultadoDominio("Eventos creados", "comunidad_eventos_creados"),
+        resultadoDominio("Asistencias registradas", "comunidad_eventos_rsvps"),
       ] },
     ],
   },
@@ -156,7 +186,8 @@ export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
         "Abrir bandeja", "Buscar o filtrar conversaciones", "Abrir conversación",
       ] },
       { id: "mensajes", titulo: "Conversación", acciones: [
-        medida("Pulsar Enviar mensaje", "chat:enviar_mensaje"), "Mensajes enviados",
+        medida("Pulsar Enviar mensaje", "chat:enviar_mensaje"),
+        resultadoDominio("Mensajes enviados", "mensajes_enviados"),
         "Adjuntar, quitar o ver fotografía", "Abrir ficha o perfil", "Ver información del contacto",
         "Bloquear, desbloquear o reportar", "Marcar como leído",
       ] },
@@ -201,9 +232,14 @@ export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
     grupos: [
       { id: "notificaciones", titulo: "Notificaciones", acciones: ["Abrir notificaciones", "Abrir notificación", "Marcar como leídas"] },
       { id: "citas", titulo: "Citas", acciones: [
-        "Abrir citas", "Abrir detalle de cita", "Confirmar o rechazar cita", "Reprogramar cita", "Cancelar cita",
+        "Abrir citas", "Abrir detalle de cita",
+        resultadoDominio("Citas solicitadas", "citas_creadas"),
+        "Confirmar o rechazar cita", "Reprogramar cita", "Cancelar cita",
       ] },
-      { id: "historial", titulo: "Historial y reseñas", acciones: ["Abrir historial", "Abrir operación", "Enviar reseña"] },
+      { id: "historial", titulo: "Historial y reseñas", acciones: [
+        "Abrir historial", "Abrir operación",
+        resultadoDominio("Enviar reseña", "resenas_enviadas"),
+      ] },
     ],
   },
   {
@@ -226,6 +262,10 @@ export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
 export function seleccionarEstadisticas(seccion?: string, subseccion?: string) {
   const area = seccionesEstadisticas.find(dato => dato.id === seccion);
   return { area, grupo: area?.grupos.find(dato => dato.id === subseccion) };
+}
+
+export function subseccionUsaDominio(grupo?: SubseccionEstadistica) {
+  return Boolean(grupo?.acciones.some(accion => typeof accion !== "string" && "resultadoDominio" in accion));
 }
 
 export function enlaceEstadisticas(seccion?: string, subseccion?: string) {
