@@ -270,17 +270,39 @@ export async function enforce(
   limit: Ratelimit | null,
   identifier: string,
 ): Promise<EnforceResult> {
+  const estrictoAdmin =
+    identifier.startsWith("admin-seguridad:") && process.env.VERCEL_ENV === "production";
+
   if (!limit) {
     avisarSiNoHayFreno();
+    if (estrictoAdmin) {
+      return {
+        ok: false,
+        error: "El límite de seguridad del panel no está disponible en producción. Intenta de nuevo más tarde.",
+      };
+    }
     return { ok: true };
   }
   try {
-    const { success } = await limit.limit(identifier);
+    const { success, reason } = await limit.limit(identifier);
+    if (estrictoAdmin && reason === "timeout") {
+      return {
+        ok: false,
+        error: "No pudimos validar el límite de seguridad del panel. Intenta de nuevo más tarde.",
+      };
+    }
     if (!success) {
       return { ok: false, error: "Demasiadas solicitudes. Espera un momento e intenta de nuevo." };
     }
     return { ok: true };
   } catch (err) {
+    if (estrictoAdmin) {
+      console.error("[rate-limit] fail-closed admin-seguridad:", err);
+      return {
+        ok: false,
+        error: "No pudimos validar el límite de seguridad del panel. Intenta de nuevo más tarde.",
+      };
+    }
     console.warn("[rate-limit] fail-open after error:", err);
     return { ok: true };
   }

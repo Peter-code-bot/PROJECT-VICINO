@@ -232,6 +232,7 @@ export function SaleConfirmationForm({
         </p>
         <button
           type="submit"
+          data-interaccion-control="enviar_propuesta_venta"
           aria-describedby="sale-form-guidance"
           disabled={loading || !eligible || stale || invalidTotal}
           className={styles.submit}

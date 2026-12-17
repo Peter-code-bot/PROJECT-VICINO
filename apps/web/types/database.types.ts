@@ -4972,6 +4972,22 @@ export type Database = {
           status: string
         }[]
       }
+      moderate_dismiss_reports_for_target_atomic: {
+        Args: {
+          p_target_id: string
+          p_target_type: Database["public"]["Enums"]["report_target_type"]
+        }
+        Returns: number
+      }
+      moderate_resolve_report_atomic: {
+        Args: {
+          p_hide_target?: boolean
+          p_notes?: string
+          p_report_id: string
+          p_status: string
+        }
+        Returns: undefined
+      }
       moderate_review: {
         Args: {
           p_clear_reported?: boolean
@@ -5031,6 +5047,8 @@ export type Database = {
       obtener_activacion_panel: { Args: never; Returns: Json }
       obtener_interacciones_panel: { Args: never; Returns: Json }
       obtener_interacciones_secciones_panel: { Args: never; Returns: Json }
+      obtener_estadisticas_categorias: { Args: never; Returns: Json }
+      obtener_estadisticas_ventas_chat: { Args: never; Returns: Json }
       puede_capturar_interacciones_panel: { Args: never; Returns: boolean }
       obtener_recorrido_compra_panel: { Args: never; Returns: Json }
       obtener_sesiones_cuenta_panel: { Args: { p_usuario: string }; Returns: Json }
@@ -5137,6 +5155,10 @@ export type Database = {
       registrar_consentimiento_biometrico: {
         Args: { p_aviso_version: string; p_ip?: string; p_user_agent?: string }
         Returns: string
+      }
+      registrar_busqueda_categoria_panel: {
+        Args: { p_categoria: string; p_sesion_id: string }
+        Returns: boolean
       }
       registrar_interaccion_panel: {
         Args: { p_evento: string; p_evento_id: string; p_publicacion_id?: string | null; p_sesion_id: string }

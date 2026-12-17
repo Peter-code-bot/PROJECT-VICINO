@@ -232,6 +232,7 @@ export function MuroComunidad({
 
       {puedoPublicar && communityId && currentUser && (
         <PostComposer
+          accionInteraccion="publicar_post_comunidad"
           placeholder={`Comparte algo con ${communityNombre ?? "la comunidad"}`}
           communityId={communityId}
           autorId={currentUser.id}

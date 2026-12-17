@@ -135,6 +135,7 @@ export const COLUMNAS_REDACTADAS = {
   registrar_chat_compra_panel: ["p_clave", "p_chat_id"],
   actualizar_presencia_panel: ["p_sesion_id"],
   registrar_interaccion_panel: ["p_sesion_id", "p_evento_id", "p_publicacion_id"],
+  registrar_busqueda_categoria_panel: ["p_sesion_id", "p_categoria"],
   obtener_sesiones_cuenta_panel: ["p_usuario"],
   set_username: ["p_username"],
   // Las sugerencias salen del correo y del nombre de la persona.
@@ -150,6 +151,7 @@ export const COLUMNAS_REDACTADAS = {
   responder_intencion_compra: ["p_notas"],
   solicitar_union_comunidad: ["p_mensaje"],
   reject_verification_atomic: ["p_note"],
+  moderate_resolve_report_atomic: ["p_notes"],
   // El aviso del rechazo repite la nota del equipo.
   notify_user_as_staff: ["p_mensaje"],
   resolve_dispute_admin: ["p_nota"],

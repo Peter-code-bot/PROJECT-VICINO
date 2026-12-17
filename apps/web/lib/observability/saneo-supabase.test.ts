@@ -82,6 +82,10 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     },
     dejar: { p_evento: "inicio_abrir_ficha" },
   },
+  registrar_busqueda_categoria_panel: {
+    tachar: { p_sesion_id: "4eef2649-ab7d-42a1-b360-86a8416d268a", p_categoria: "servicios-hogar" },
+    dejar: {},
+  },
   obtener_sesiones_cuenta_panel: {
     tachar: { p_usuario: "cuenta_sintetica_del_historial" },
     dejar: {},
@@ -135,6 +139,10 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
   },
   solicitar_union_comunidad: { tachar: { p_mensaje: NOTA_PRIVADA }, dejar: { p_community_id: ID_FILA } },
   reject_verification_atomic: { tachar: { p_note: NOTA_DEL_EQUIPO }, dejar: { p_verification_id: ID_FILA } },
+  moderate_resolve_report_atomic: {
+    tachar: { p_notes: NOTA_DEL_EQUIPO },
+    dejar: { p_report_id: ID_FILA, p_status: "resolved", p_hide_target: false },
+  },
   // El rechazo repite la nota del equipo dentro del aviso.
   notify_user_as_staff: {
     tachar: { p_mensaje: `Tu verificación fue rechazada: ${NOTA_DEL_EQUIPO}.` },

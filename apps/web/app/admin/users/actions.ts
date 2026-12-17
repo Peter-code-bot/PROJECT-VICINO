@@ -7,13 +7,16 @@ import { comprobarClaveDeSeguridad } from "@/lib/admin/clave-de-seguridad";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function assignRole(userId: string, role: string, claveDeSeguridad?: string) {
-  const { user } = await requireAdmin();
+  const { supabase, user } = await requireAdmin();
 
   // La clave va PRIMERO, antes de la cuota de escritura y de la validacion:
   // repartir el rol de admin es el movimiento mas caro del panel y no puede
   // depender de un clic suelto en una sesion abierta. Ver
   // lib/admin/clave-de-seguridad.ts.
-  const clave = await comprobarClaveDeSeguridad(user.id, claveDeSeguridad);
+  const clave = await comprobarClaveDeSeguridad(user.id, claveDeSeguridad, {
+    supabase,
+    accion: "assign_role",
+  });
   if (!clave.ok) return { error: clave.error };
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
@@ -38,9 +41,12 @@ export async function assignRole(userId: string, role: string, claveDeSeguridad?
 }
 
 export async function removeRole(userId: string, role: string, claveDeSeguridad?: string) {
-  const { user } = await requireAdmin();
+  const { supabase, user } = await requireAdmin();
 
-  const clave = await comprobarClaveDeSeguridad(user.id, claveDeSeguridad);
+  const clave = await comprobarClaveDeSeguridad(user.id, claveDeSeguridad, {
+    supabase,
+    accion: "remove_role",
+  });
   if (!clave.ok) return { error: clave.error };
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
