@@ -82,6 +82,10 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     },
     dejar: { p_evento: "inicio_abrir_ficha" },
   },
+  registrar_busqueda_categoria_panel: {
+    tachar: { p_sesion_id: "4eef2649-ab7d-42a1-b360-86a8416d268a", p_categoria: "servicios-hogar" },
+    dejar: {},
+  },
   obtener_sesiones_cuenta_panel: {
     tachar: { p_usuario: "cuenta_sintetica_del_historial" },
     dejar: {},
