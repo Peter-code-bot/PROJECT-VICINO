@@ -1,7 +1,7 @@
 # Fase siguiente — Instagram y Messenger en la misma bandeja (solo diseño)
 
 Estado: **propuesta, sin código**. Escrito el 16-dic-2026 sobre la bandeja de WhatsApp
-(PR #98, migración `20261216130000_bandeja_whatsapp.sql`). Nada de esto se construye hasta
+(PR #98, migración `20261217100000_bandeja_whatsapp.sql`). Nada de esto se construye hasta
 que la app de Meta tenga App Review aprobado (ver abajo). Los nombres de permisos, campos y
 formatos de Meta cambian seguido: confirmarlos en la documentación oficial al implementar.
 

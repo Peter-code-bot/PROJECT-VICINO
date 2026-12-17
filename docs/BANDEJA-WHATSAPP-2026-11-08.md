@@ -68,7 +68,7 @@ Negocio abre /seller/bandeja
 
 | Pieza | Archivo |
 | --- | --- |
-| Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261216130000_bandeja_whatsapp.sql` |
+| Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261217100000_bandeja_whatsapp.sql` |
 | Arnes que la ejecuta en un Postgres embebido (120 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
 | Webhook (GET verificacion, POST avisos) | `apps/web/app/api/webhooks/whatsapp/route.ts` |
 | Cliente de Graph (enviar texto, marcar leido; `server-only`) | `apps/web/lib/whatsapp/graph.ts` |
@@ -189,11 +189,11 @@ El token de "Generate access token" de API Setup caduca en horas; no sirve para 
 9. Aplicar la migracion y regenerar tipos:
 
    ```bash
-   node scripts/apply-migration.mjs supabase/migrations/20261216130000_bandeja_whatsapp.sql --dry-run
+   node scripts/apply-migration.mjs supabase/migrations/20261217100000_bandeja_whatsapp.sql --dry-run
    ```
 
    ```bash
-   node scripts/apply-migration.mjs supabase/migrations/20261216130000_bandeja_whatsapp.sql
+   node scripts/apply-migration.mjs supabase/migrations/20261217100000_bandeja_whatsapp.sql
    ```
 
    ```bash

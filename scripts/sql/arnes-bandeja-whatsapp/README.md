@@ -1,6 +1,6 @@
 # Arnes de la bandeja de WhatsApp
 
-Ejecuta `supabase/migrations/20261216130000_bandeja_whatsapp.sql` completa en un
+Ejecuta `supabase/migrations/20261217100000_bandeja_whatsapp.sql` completa en un
 PostgreSQL embebido (PGlite, `@electric-sql/pglite` con pgcrypto, devDependency de la
 raiz del repo) imitando lo minimo
 de Supabase que la migracion toca (roles `anon`/`authenticated`/`service_role`,

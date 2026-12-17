@@ -4,6 +4,6 @@
   "description": "Ejecuta la migracion de la bandeja de WhatsApp en PGlite (con pgcrypto) imitando lo minimo de Supabase, y ejercita sus RPC bajo roles reales. No toca produccion. Usa el @electric-sql/pglite de la raiz del repo.",
   "type": "module",
   "scripts": {
-    "probar": "node arnes.mjs ../../../supabase/migrations/20261216130000_bandeja_whatsapp.sql"
+    "probar": "node arnes.mjs ../../../supabase/migrations/20261217100000_bandeja_whatsapp.sql"
   }
 }
