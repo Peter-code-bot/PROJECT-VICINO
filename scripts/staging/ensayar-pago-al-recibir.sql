@@ -1,5 +1,5 @@
 -- Ensayo STAGING de Pago al recibir: cuerpos exactos de las migraciones
--- 20261216140000 a 20261216140500, en orden, y validaciones que lanzan si algo
+-- 20261217090000 a 20261217090500, en orden, y validaciones que lanzan si algo
 -- falla. Generado desde esas migraciones (T-07 de
 -- openspec/changes/2026-12-06-pago-al-recibir/tasks.md). El cron (120600) no
 -- entra: crea jobs de pg_cron fuera de esta transaccion logica.
@@ -29,7 +29,7 @@ SELECT '<uuid-comprador>'::uuid AS comprador,
        '<uuid-producto>'::uuid  AS producto;
 
 -- ===========================================================================
--- supabase/migrations/20261216140000_pagos_base.sql (cuerpo exacto)
+-- supabase/migrations/20261217090000_pagos_base.sql (cuerpo exacto)
 -- ===========================================================================
 -- Pago al recibir, base (T-01 de openspec/changes/2026-12-06-pago-al-recibir/tasks.md).
 --
@@ -37,7 +37,7 @@ SELECT '<uuid-comprador>'::uuid AS comprador,
 -- sale_confirmations.modo_cobro, el indice unico de los avisos de pago en el
 -- chat, la semilla de categorias (B7), la fila del latido del trabajador y la
 -- llave HMAC de los codigos de entrega en Vault. No crea logica de negocio: la
--- maquina de estados y los RPC llegan en 20261216140100..20261216140600.
+-- maquina de estados y los RPC llegan en 20261217090100..20261217090600.
 --
 -- Permisos (design.md sec. 5): RLS activo en las 11; anon y authenticated sin
 -- INSERT, UPDATE, DELETE ni TRUNCATE (todo se escribe por RPC SECURITY DEFINER);
@@ -58,7 +58,7 @@ SELECT '<uuid-comprador>'::uuid AS comprador,
 -- esos dos van al final. lock_timeout corta si alguien retiene una tabla en vez
 -- de formar una fila de espera. Aplicar en horario de poco trafico.
 --
--- Reversion: docs/rollback/20261216140000_pagos_base_rollback.sql
+-- Reversion: docs/rollback/20261217090000_pagos_base_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 
@@ -465,7 +465,7 @@ BEGIN
     PERFORM vault.create_secret(
       encode(extensions.gen_random_bytes(32), 'hex'),
       'pagos_codigo_llave',
-      'Llave HMAC de los codigos de entrega de Pago al recibir (20261216140000). '
+      'Llave HMAC de los codigos de entrega de Pago al recibir (20261217090000). '
         || 'Borrarla invalida los codigos vivos.');
   END IF;
 END
@@ -636,12 +636,12 @@ $verify$;
 --   SELECT name FROM vault.secrets WHERE name = 'pagos_codigo_llave';  -- 1 fila
 
 -- ===========================================================================
--- supabase/migrations/20261216140100_pagos_estados.sql (cuerpo exacto)
+-- supabase/migrations/20261217090100_pagos_estados.sql (cuerpo exacto)
 -- ===========================================================================
 -- Pago al recibir, maquina de estados (T-02 de openspec/changes/2026-12-06-pago-al-recibir/tasks.md).
 --
 -- Internas, sin EXECUTE para nadie mas que el dueno (las llaman los RPC de
--- 20261216140200..20261216140400):
+-- 20261217090200..20261217090400):
 --   pagos_transicion_valida   los 17 pares validos del contrato.
 --   pagos_cambiar_estado      toda transicion de una orden: estado esperado,
 --                             fechas, bitacora, efecto en la venta y avisos.
@@ -662,7 +662,7 @@ $verify$;
 -- tomar la orden con FOR UPDATE (reentrante) por si quien llama la olvido.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
--- Reversion: docs/rollback/20261216140100_pagos_estados_rollback.sql
+-- Reversion: docs/rollback/20261217090100_pagos_estados_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 
@@ -700,7 +700,7 @@ $$;
 -- ---------------------------------------------------------------------------
 
 -- Una sola alerta abierta por (tipo, orden, cuenta): el ON CONFLICT repite las
--- expresiones del indice pagos_alertas_una_abierta (20261216140000).
+-- expresiones del indice pagos_alertas_una_abierta (20261217090000).
 CREATE FUNCTION public.pagos_alertar(p_tipo text, p_orden_id uuid DEFAULT NULL,
   p_cuenta_id uuid DEFAULT NULL, p_detalle jsonb DEFAULT '{}'::jsonb)
 RETURNS boolean
@@ -996,7 +996,7 @@ END
 $verify$;
 
 -- ===========================================================================
--- supabase/migrations/20261216140200_pagos_rpc_cliente.sql (cuerpo exacto)
+-- supabase/migrations/20261217090200_pagos_rpc_cliente.sql (cuerpo exacto)
 -- ===========================================================================
 -- Pago al recibir, RPC de cliente (T-03 de openspec/changes/2026-12-06-pago-al-recibir/tasks.md).
 --
@@ -1019,7 +1019,7 @@ $verify$;
 -- contador quede escrito.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
--- Reversion: docs/rollback/20261216140200_pagos_rpc_cliente_rollback.sql
+-- Reversion: docs/rollback/20261217090200_pagos_rpc_cliente_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 
@@ -1736,7 +1736,7 @@ END
 $verify$;
 
 -- ===========================================================================
--- supabase/migrations/20261216140300_pagos_rpc_servicio.sql (cuerpo exacto)
+-- supabase/migrations/20261217090300_pagos_rpc_servicio.sql (cuerpo exacto)
 -- ===========================================================================
 -- Pago al recibir, RPC de servicio (T-04 de openspec/changes/2026-12-06-pago-al-recibir/tasks.md).
 --
@@ -1761,7 +1761,7 @@ $verify$;
 -- van hints (^[a-z][a-z0-9_]*$, si no 'otro') y estados del pago.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
--- Reversion: docs/rollback/20261216140300_pagos_rpc_servicio_rollback.sql
+-- Reversion: docs/rollback/20261217090300_pagos_rpc_servicio_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 
@@ -2866,7 +2866,7 @@ END
 $verify$;
 
 -- ===========================================================================
--- supabase/migrations/20261216140400_pagos_rpc_admin.sql (cuerpo exacto)
+-- supabase/migrations/20261217090400_pagos_rpc_admin.sql (cuerpo exacto)
 -- ===========================================================================
 -- Pago al recibir, RPC de admin (T-05 de openspec/changes/2026-12-06-pago-al-recibir/tasks.md).
 --
@@ -2889,7 +2889,7 @@ $verify$;
 -- admin; nunca nombres, correos, telefonos ni textos de las partes.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
--- Reversion: docs/rollback/20261216140400_pagos_rpc_admin_rollback.sql
+-- Reversion: docs/rollback/20261217090400_pagos_rpc_admin_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 
@@ -3229,7 +3229,7 @@ END
 $verify$;
 
 -- ===========================================================================
--- supabase/migrations/20261216140500_pagos_cambios_venta_y_chat.sql (cuerpo exacto)
+-- supabase/migrations/20261217090500_pagos_cambios_venta_y_chat.sql (cuerpo exacto)
 -- ===========================================================================
 -- Pago al recibir: la venta, la baja y el chat (T-06 de
 -- openspec/changes/2026-12-06-pago-al-recibir/tasks.md).
@@ -3263,7 +3263,7 @@ $verify$;
 -- lineas de pagos.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
--- Reversion: docs/rollback/20261216140500_pagos_cambios_venta_y_chat_rollback.sql
+-- Reversion: docs/rollback/20261217090500_pagos_cambios_venta_y_chat_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 
@@ -3391,7 +3391,7 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  -- PAGO AL RECIBIR (20261216140500). Con una orden viva o cerrada hace menos
+  -- PAGO AL RECIBIR (20261217090500). Con una orden viva o cerrada hace menos
   -- de 120 dias no hay baja (PT409 cuenta_con_ordenes, antes de tomar ni
   -- escribir nada); si no, las ordenes, sus reclamos y la bitacora quedan sin
   -- la persona antes de los borrados de abajo.
@@ -3664,7 +3664,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.delete_user_data(uuid) IS
-  'Borrado de cuenta. Enumera y cuenta a mano cada tabla porque deleted_summary se archiva en account_deletion_log como evidencia. Desde 20261216140500 (Pago al recibir), justo despues de las guardas: con una orden de pago viva o cerrada hace menos de 120 dias rechaza con PT409 cuenta_con_ordenes (pagos_bloquea_baja), y si no, quita a la persona de ordenes, reclamos, bitacora y cuenta de cobro (pagos_anonimizar_usuario). Desde 20261214120000, antes de escribir nada, toma la llave comunidad:membresia de la persona, bloquea sus enlaces y les pone creada_por a NULL (community_invites_anonymized), toma la llave de mando de cada comunidad de la que es duena y bloquea con FOR UPDATE, por id, las publicaciones y los eventos que va a escribir: el orden de la cabecera de esa migracion, para no cruzarse (40P01) con salir, sacar, asistir, canjear ni con moderar el hilo de un evento. Incluye el traspaso determinista del mando (comunidad_traspasa_mando), las solicitudes de union propias y la anonimizacion de resolved_by. Solo service_role (o SQL directo como postgres).';
+  'Borrado de cuenta. Enumera y cuenta a mano cada tabla porque deleted_summary se archiva en account_deletion_log como evidencia. Desde 20261217090500 (Pago al recibir), justo despues de las guardas: con una orden de pago viva o cerrada hace menos de 120 dias rechaza con PT409 cuenta_con_ordenes (pagos_bloquea_baja), y si no, quita a la persona de ordenes, reclamos, bitacora y cuenta de cobro (pagos_anonimizar_usuario). Desde 20261214120000, antes de escribir nada, toma la llave comunidad:membresia de la persona, bloquea sus enlaces y les pone creada_por a NULL (community_invites_anonymized), toma la llave de mando de cada comunidad de la que es duena y bloquea con FOR UPDATE, por id, las publicaciones y los eventos que va a escribir: el orden de la cabecera de esa migracion, para no cruzarse (40P01) con salir, sacar, asistir, canjear ni con moderar el hilo de un evento. Incluye el traspaso determinista del mando (comunidad_traspasa_mando), las solicitudes de union propias y la anonimizacion de resolved_by. Solo service_role (o SQL directo como postgres).';
 
 REVOKE ALL ON FUNCTION public.delete_user_data(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_user_data(uuid) TO service_role;

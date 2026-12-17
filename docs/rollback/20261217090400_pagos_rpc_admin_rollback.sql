@@ -1,6 +1,6 @@
--- Reversion de 20261216140400_pagos_rpc_admin. Se corre a mano, como postgres.
+-- Reversion de 20261217090400_pagos_rpc_admin. Se corre a mano, como postgres.
 --
--- Antes, correr las reversas de 20261216140500 y 20261216140600, de la mas
+-- Antes, correr las reversas de 20261217090500 y 20261217090600, de la mas
 -- nueva a la mas vieja.
 --
 -- Quita las cinco RPC de admin y su interna pagos_exigir_admin. No toca datos:

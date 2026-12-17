@@ -1,7 +1,7 @@
 -- Pago al recibir, maquina de estados (T-02 de openspec/changes/2026-12-06-pago-al-recibir/tasks.md).
 --
 -- Internas, sin EXECUTE para nadie mas que el dueno (las llaman los RPC de
--- 20261216140200..20261216140400):
+-- 20261217090200..20261217090400):
 --   pagos_transicion_valida   los 17 pares validos del contrato.
 --   pagos_cambiar_estado      toda transicion de una orden: estado esperado,
 --                             fechas, bitacora, efecto en la venta y avisos.
@@ -22,7 +22,7 @@
 -- tomar la orden con FOR UPDATE (reentrante) por si quien llama la olvido.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
--- Reversion: docs/rollback/20261216140100_pagos_estados_rollback.sql
+-- Reversion: docs/rollback/20261217090100_pagos_estados_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 
@@ -60,7 +60,7 @@ $$;
 -- ---------------------------------------------------------------------------
 
 -- Una sola alerta abierta por (tipo, orden, cuenta): el ON CONFLICT repite las
--- expresiones del indice pagos_alertas_una_abierta (20261216140000).
+-- expresiones del indice pagos_alertas_una_abierta (20261217090000).
 CREATE FUNCTION public.pagos_alertar(p_tipo text, p_orden_id uuid DEFAULT NULL,
   p_cuenta_id uuid DEFAULT NULL, p_detalle jsonb DEFAULT '{}'::jsonb)
 RETURNS boolean

@@ -1,6 +1,6 @@
--- Reversion de 20261216140500_pagos_cambios_venta_y_chat. Se corre a mano, como postgres.
+-- Reversion de 20261217090500_pagos_cambios_venta_y_chat. Se corre a mano, como postgres.
 --
--- Antes, correr la reversa de 20261216140600 (el cron).
+-- Antes, correr la reversa de 20261217090600 (el cron).
 --
 -- Devuelve expire_stale_confirmations al cuerpo de 20260320000007:96-108 y
 -- delete_user_data al de 20261214120000 (seccion 7), la ultima definicion

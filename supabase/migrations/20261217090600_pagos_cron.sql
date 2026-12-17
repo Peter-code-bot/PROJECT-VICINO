@@ -23,7 +23,7 @@
 -- Sin ellos los jobs corren y no llaman: el NOTICE queda en cron.job_run_details.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
--- Reversion: docs/rollback/20261216140600_pagos_cron_rollback.sql
+-- Reversion: docs/rollback/20261217090600_pagos_cron_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 

@@ -189,7 +189,7 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
   toca el producto y el aviso toca el chat. El camino `repetida` de `crear_orden_protegida` lee
   la orden sin `FOR UPDATE`. Toda transicion pasa por `pagos_cambiar_estado`, que supone esos
   bloqueos tomados.
-- Migraciones nuevas `20261216140000` a `20261216140600`, cada una con su reversa en
+- Migraciones nuevas `20261217090000` a `20261217090600`, cada una con su reversa en
   `docs/rollback/<archivo>_rollback.sql`; la de cron (`120600`) se aplica la ultima.
 - Nunca en Sentry, logs, push, correo, Realtime ni en `datos` de la bitacora: codigos, montos con
   nombre, textos del usuario ni mensajes del proveedor. Solo hints e ids internos.
@@ -672,10 +672,10 @@ los de hoy `SUPABASE_URL`, `SB_PUBLISHABLE_KEY`, `SB_SECRET_KEY`.
 
 ## Mapa de archivos por carril
 
-- **DB:** crear `supabase/migrations/20261216140000_pagos_base.sql`,
-  `20261216140100_pagos_estados.sql`, `20261216140200_pagos_rpc_cliente.sql`,
-  `20261216140300_pagos_rpc_servicio.sql`, `20261216140400_pagos_rpc_admin.sql`,
-  `20261216140500_pagos_cambios_venta_y_chat.sql`, `20261216140600_pagos_cron.sql`; sus siete
+- **DB:** crear `supabase/migrations/20261217090000_pagos_base.sql`,
+  `20261217090100_pagos_estados.sql`, `20261217090200_pagos_rpc_cliente.sql`,
+  `20261217090300_pagos_rpc_servicio.sql`, `20261217090400_pagos_rpc_admin.sql`,
+  `20261217090500_pagos_cambios_venta_y_chat.sql`, `20261217090600_pagos_cron.sql`; sus siete
   reversas en `docs/rollback/`; `scripts/test-pago-al-recibir-sql.ts`;
   `scripts/staging/ensayar-pago-al-recibir.sql`;
   `scripts/staging/concurrencia-topes-pago-al-recibir.sql`.
@@ -736,8 +736,8 @@ prueba, `N pruebas de pagos` y salida 0.
 
 - [ ] T-01 **Tablas, permisos, semilla y llave del codigo**
 
-  Archivos: crear `supabase/migrations/20261216140000_pagos_base.sql`,
-  `docs/rollback/20261216140000_pagos_base_rollback.sql`, `scripts/test-pago-al-recibir-sql.ts`.
+  Archivos: crear `supabase/migrations/20261217090000_pagos_base.sql`,
+  `docs/rollback/20261217090000_pagos_base_rollback.sql`, `scripts/test-pago-al-recibir-sql.ts`.
 
   Interfaces. Usa: nada. Deja: las tablas de "Tablas y columnas visibles", `modo_cobro`, el indice
   de avisos, el secreto `pagos_codigo_llave`, y para las pruebas los ids `A` (comprador), `B`
@@ -820,7 +820,7 @@ prueba, `N pruebas de pagos` y salida 0.
        // ninguna funcion 'pagos\_%'; columna modo_cobro ausente; sale_confirmations conserva sus filas; ROLLBACK
      });
      ```
-  3. Correr. Esperado: falla con `ENOENT` de `20261216140000_pagos_base.sql`.
+  3. Correr. Esperado: falla con `ENOENT` de `20261217090000_pagos_base.sql`.
   4. Escribir la migracion: tablas, CHECK e indices del contrato; RLS y GRANT por columna;
      `modo_cobro` con `GRANT SELECT (modo_cobro) ON public.sale_confirmations TO authenticated`;
      disparador `pagos_historial_inmutable`; indice `messages_unique_pago_aviso`; semilla de
@@ -833,13 +833,13 @@ prueba, `N pruebas de pagos` y salida 0.
   6. Reversa: `DROP` en orden inverso, `DROP INDEX messages_unique_pago_aviso`, `ALTER TABLE
      public.sale_confirmations DROP COLUMN modo_cobro`; la llave de Vault se queda, con un
      comentario (borrarla invalida los codigos vivos).
-  7. `git add supabase/migrations/20261216140000_pagos_base.sql
-     docs/rollback/20261216140000_pagos_base_rollback.sql scripts/test-pago-al-recibir-sql.ts &&
+  7. `git add supabase/migrations/20261217090000_pagos_base.sql
+     docs/rollback/20261217090000_pagos_base_rollback.sql scripts/test-pago-al-recibir-sql.ts &&
      git commit -m "feat(pagos): tablas base de Pago al recibir"`
 
 - [ ] T-02 **Maquina de estados, avisos y guardia de la venta**
 
-  Archivos: crear `supabase/migrations/20261216140100_pagos_estados.sql` y su reversa; modificar
+  Archivos: crear `supabase/migrations/20261217090100_pagos_estados.sql` y su reversa; modificar
   la prueba.
 
   Interfaces. Usa: T-01. Deja: las internas de T-02 del contrato y la bandera
@@ -898,7 +898,7 @@ prueba, `N pruebas de pagos` y salida 0.
 
 - [ ] T-03 **RPC de cliente**
 
-  Archivos: crear `supabase/migrations/20261216140200_pagos_rpc_cliente.sql` y su reversa;
+  Archivos: crear `supabase/migrations/20261217090200_pagos_rpc_cliente.sql` y su reversa;
   modificar la prueba.
 
   Interfaces. Usa: T-01, T-02. Deja: las siete RPC de cliente con las firmas, retornos y hints
@@ -981,7 +981,7 @@ prueba, `N pruebas de pagos` y salida 0.
 
 - [ ] T-04 **RPC de servicio, eventos y vencimientos**
 
-  Archivos: crear `supabase/migrations/20261216140300_pagos_rpc_servicio.sql` y su reversa;
+  Archivos: crear `supabase/migrations/20261217090300_pagos_rpc_servicio.sql` y su reversa;
   modificar la prueba.
 
   Interfaces. Usa: T-01..T-03. Deja: las RPC de servicio, `pagos_reconciliar_pago` y la forma JSON
@@ -1058,7 +1058,7 @@ prueba, `N pruebas de pagos` y salida 0.
 
 - [ ] T-05 **RPC de admin**
 
-  Archivos: crear `supabase/migrations/20261216140400_pagos_rpc_admin.sql` y su reversa;
+  Archivos: crear `supabase/migrations/20261217090400_pagos_rpc_admin.sql` y su reversa;
   modificar la prueba.
 
   Interfaces. Usa: T-01..T-04. Deja: las cinco RPC de admin.
@@ -1101,7 +1101,7 @@ prueba, `N pruebas de pagos` y salida 0.
 
 - [ ] T-06 **Cambios a la venta, la baja y el chat**
 
-  Archivos: crear `supabase/migrations/20261216140500_pagos_cambios_venta_y_chat.sql` y su
+  Archivos: crear `supabase/migrations/20261217090500_pagos_cambios_venta_y_chat.sql` y su
   reversa; modificar la prueba.
 
   Interfaces. Usa: T-01..T-05. Deja: `expire_stale_confirmations` y `delete_user_data` nuevas,
@@ -1172,7 +1172,7 @@ prueba, `N pruebas de pagos` y salida 0.
 
 - [ ] T-07 **Cron del trabajador, latido y ensayos de staging**
 
-  Archivos: crear `supabase/migrations/20261216140600_pagos_cron.sql` y su reversa,
+  Archivos: crear `supabase/migrations/20261217090600_pagos_cron.sql` y su reversa,
   `scripts/staging/ensayar-pago-al-recibir.sql`,
   `scripts/staging/concurrencia-topes-pago-al-recibir.sql`; modificar la prueba.
 

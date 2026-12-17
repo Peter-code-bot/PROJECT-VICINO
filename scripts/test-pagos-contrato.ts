@@ -19,7 +19,7 @@ import { MENSAJES_PAGOS } from "../apps/web/lib/pagos/errores.ts";
 const RAIZ = join(__dirname, "..");
 const MIGRACIONES = join(RAIZ, "supabase/migrations");
 const archivosPagos = readdirSync(MIGRACIONES)
-  .filter((f) => /^20261216140\d00_pagos_.*\.sql$/.test(f))
+  .filter((f) => /^20261217090\d00_pagos_.*\.sql$/.test(f))
   .sort();
 
 let fallas = 0;
@@ -86,7 +86,7 @@ async function main() {
   });
 
   await prueba("TRANSICIONES coincide con pagos_transicion_valida en los 81 pares", async () => {
-    const sql = readFileSync(join(MIGRACIONES, archivosPagos.find((f) => f.startsWith("20261216140100"))!), "utf8");
+    const sql = readFileSync(join(MIGRACIONES, archivosPagos.find((f) => f.startsWith("20261217090100"))!), "utf8");
     const m = sql.match(/CREATE FUNCTION public\.pagos_transicion_valida[\s\S]*?\$\$[\s\S]*?\$\$;/);
     assert.ok(m, "no se encontro pagos_transicion_valida en la migracion 120100");
     const db = new PGlite();

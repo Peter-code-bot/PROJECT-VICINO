@@ -9,7 +9,7 @@ import {
 } from "./base";
 
 /** La migracion de T-03. */
-export const CLIENTE_MIGRACION = "20261216140200_pagos_rpc_cliente.sql";
+export const CLIENTE_MIGRACION = "20261217090200_pagos_rpc_cliente.sql";
 
 /** Las RPC de cliente: solo authenticated las ejecuta. */
 export const RPC_CLIENTE = [

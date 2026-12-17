@@ -1,6 +1,6 @@
--- Reversion de 20261216140200_pagos_rpc_cliente. Se corre a mano, como postgres.
+-- Reversion de 20261217090200_pagos_rpc_cliente. Se corre a mano, como postgres.
 --
--- Antes, correr las reversas de 20261216140300..20261216140600, de la mas nueva
+-- Antes, correr las reversas de 20261217090300..20261217090600, de la mas nueva
 -- a la mas vieja: sus RPC llaman a pagos_bloquear_orden y pagos_crear_operacion.
 --
 -- Quita las siete RPC de cliente y sus internas. No toca datos: las ordenes,
@@ -11,7 +11,7 @@
 -- dentro de su propia transaccion. En psql, envolverla en BEGIN; ... COMMIT;.
 --
 -- Para volver a aplicar la migracion despues, quitar su fila del registro:
---   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261216140200';
+--   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261217090200';
 
 SET LOCAL lock_timeout = '5s';
 

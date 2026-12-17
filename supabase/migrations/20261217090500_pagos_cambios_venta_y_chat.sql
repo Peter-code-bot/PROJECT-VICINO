@@ -28,7 +28,7 @@
 -- conservar las dos lineas de pagos.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
--- Reversion: docs/rollback/20261216140500_pagos_cambios_venta_y_chat_rollback.sql
+-- Reversion: docs/rollback/20261217090500_pagos_cambios_venta_y_chat_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 
@@ -156,7 +156,7 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  -- PAGO AL RECIBIR (20261216140500). Con una orden viva o cerrada hace menos
+  -- PAGO AL RECIBIR (20261217090500). Con una orden viva o cerrada hace menos
   -- de 120 dias no hay baja (PT409 cuenta_con_ordenes, antes de tomar ni
   -- escribir nada); si no, las ordenes, sus reclamos y la bitacora quedan sin
   -- la persona antes de los borrados de abajo.
@@ -429,7 +429,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.delete_user_data(uuid) IS
-  'Borrado de cuenta. Enumera y cuenta a mano cada tabla porque deleted_summary se archiva en account_deletion_log como evidencia. Desde 20261216140500 (Pago al recibir), justo despues de las guardas: con una orden de pago viva o cerrada hace menos de 120 dias rechaza con PT409 cuenta_con_ordenes (pagos_bloquea_baja), y si no, quita a la persona de ordenes, reclamos, bitacora y cuenta de cobro (pagos_anonimizar_usuario). Desde 20261214120000, antes de escribir nada, toma la llave comunidad:membresia de la persona, bloquea sus enlaces y les pone creada_por a NULL (community_invites_anonymized), toma la llave de mando de cada comunidad de la que es duena y bloquea con FOR UPDATE, por id, las publicaciones y los eventos que va a escribir: el orden de la cabecera de esa migracion, para no cruzarse (40P01) con salir, sacar, asistir, canjear ni con moderar el hilo de un evento. Incluye el traspaso determinista del mando (comunidad_traspasa_mando), las solicitudes de union propias y la anonimizacion de resolved_by. Solo service_role (o SQL directo como postgres).';
+  'Borrado de cuenta. Enumera y cuenta a mano cada tabla porque deleted_summary se archiva en account_deletion_log como evidencia. Desde 20261217090500 (Pago al recibir), justo despues de las guardas: con una orden de pago viva o cerrada hace menos de 120 dias rechaza con PT409 cuenta_con_ordenes (pagos_bloquea_baja), y si no, quita a la persona de ordenes, reclamos, bitacora y cuenta de cobro (pagos_anonimizar_usuario). Desde 20261214120000, antes de escribir nada, toma la llave comunidad:membresia de la persona, bloquea sus enlaces y les pone creada_por a NULL (community_invites_anonymized), toma la llave de mando de cada comunidad de la que es duena y bloquea con FOR UPDATE, por id, las publicaciones y los eventos que va a escribir: el orden de la cabecera de esa migracion, para no cruzarse (40P01) con salir, sacar, asistir, canjear ni con moderar el hilo de un evento. Incluye el traspaso determinista del mando (comunidad_traspasa_mando), las solicitudes de union propias y la anonimizacion de resolved_by. Solo service_role (o SQL directo como postgres).';
 
 REVOKE ALL ON FUNCTION public.delete_user_data(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_user_data(uuid) TO service_role;

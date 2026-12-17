@@ -1,4 +1,4 @@
--- Reversion de 20261216140600_pagos_cron. Se corre a mano, como postgres.
+-- Reversion de 20261217090600_pagos_cron. Se corre a mano, como postgres.
 --
 -- Quita los jobs pagos-trabajador-1m y pagos-revisar-latido-5m y sus dos
 -- funciones. No toca datos ni los secretos de Vault (pagos_trabajador_url,

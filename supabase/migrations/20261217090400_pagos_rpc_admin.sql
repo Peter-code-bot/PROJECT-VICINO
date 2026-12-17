@@ -19,7 +19,7 @@
 -- admin; nunca nombres, correos, telefonos ni textos de las partes.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
--- Reversion: docs/rollback/20261216140400_pagos_rpc_admin_rollback.sql
+-- Reversion: docs/rollback/20261217090400_pagos_rpc_admin_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 
