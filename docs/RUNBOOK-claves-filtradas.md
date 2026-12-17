@@ -1,6 +1,6 @@
 # Runbook — la clave de servicio filtrada
 
-**Estado: ABIERTO.** Escrito el 27 de agosto de 2026 y **corregido el mismo día**
+**Estado: CERRADO EN PRODUCCIÓN (22-nov-2026) · Registro histórico conservado.** Escrito el 27 de agosto de 2026 y **corregido el mismo día**
 tras una segunda verificación que encontró un error grave en la primera versión.
 Ver la nota al final: seguir la versión anterior habría dejado sin servicio a las
 seis Edge Functions.
@@ -169,7 +169,7 @@ Cada paso deja el sistema funcionando. El interruptor es lo último.
    node scripts/smoke-produccion.mjs
    ```
 
-   Las 8 comprobaciones en verde, y que el bundle servido ya traiga
+   Todas las comprobaciones en verde, y que el bundle servido ya traiga
    `sb_publishable_` y ningún `eyJ`.
 
 4. **`SB_SECRET_KEY` → una clave secreta nueva** (`sb_secret_…`) en los secretos

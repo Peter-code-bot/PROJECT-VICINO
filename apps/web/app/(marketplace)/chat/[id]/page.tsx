@@ -3,10 +3,12 @@ import { createClient } from "@/lib/supabase/server";
 import { ChatWindow } from "./chat-window";
 import type { SalesSeed } from "@/hooks/use-deferred-sales";
 import { opaqueId } from "@/lib/atribucion/contrato";
+import { claveCompra } from "@/lib/atribucion/chat-entry";
+import { CapturaCompra } from "./captura-compra";
 
 interface Props {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ intentFailed?: string; sinIntencion?: string; consultaProducto?: string }>;
+  searchParams: Promise<{ intentFailed?: string; sinIntencion?: string; consultaProducto?: string; k?: string | string[] }>;
 }
 
 export async function generateMetadata() {
@@ -20,7 +22,7 @@ export default async function ChatDetailPage({ params, searchParams }: Props) {
   // vivir DENTRO de ChatWindow: chat/[id]/layout.tsx es un flex column de
   // altura fija con overflow-hidden y ChatWindow monta con h-full, asi que
   // un hermano encima lo desbordaria y quedaria recortado.
-  const { intentFailed, sinIntencion, consultaProducto } = await searchParams;
+  const { intentFailed, sinIntencion, consultaProducto, k } = await searchParams;
   const supabase = await createClient();
 
   // `getUser()` VA SOLO Y VA PRIMERO. NO LO METAS EN EL Promise.all DE ABAJO.
@@ -146,7 +148,7 @@ export default async function ChatDetailPage({ params, searchParams }: Props) {
     ? chat.ultimo_producto[0]
     : chat.ultimo_producto;
 
-  return (
+  const ventana = (
     <ChatWindow
       key={`${user.id}:${chatId}`}
       chatId={chatId}
@@ -167,4 +169,8 @@ export default async function ChatDetailPage({ params, searchParams }: Props) {
       hayProductosDisponibles={catalogo.error ? null : (catalogo.data?.length ?? 0) > 0}
     />
   );
+  const clave = claveCompra(k);
+  return clave && !intentFailed && !sinIntencion && !consultaProducto
+    ? <><CapturaCompra key={`${user.id}:${chatId}:${clave}`} chatId={chatId} clave={clave} />{ventana}</>
+    : ventana;
 }

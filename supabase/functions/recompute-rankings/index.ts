@@ -8,6 +8,19 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+async function igualEnTiempoConstante(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(a)),
+    crypto.subtle.digest("SHA-256", enc.encode(b)),
+  ]);
+  const ba = new Uint8Array(ha);
+  const bb = new Uint8Array(hb);
+  let diff = 0;
+  for (let i = 0; i < ba.length; i++) diff |= ba[i]! ^ bb[i]!;
+  return diff === 0;
+}
+
 function currentPeriodInMexicoCity(): string {
   // en-CA yields ISO-like YYYY-MM-DD; we want YYYY-MM in CDMX.
   const fmt = new Intl.DateTimeFormat("en-CA", {
@@ -31,7 +44,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const auth = req.headers.get("authorization") ?? "";
-  if (auth !== `Bearer ${expected}`) {
+  if (!(await igualEnTiempoConstante(auth, `Bearer ${expected}`))) {
     return new Response(
       JSON.stringify({ ok: false, error: "unauthorized" }),
       { status: 401, headers: { "Content-Type": "application/json" } },
@@ -49,8 +62,9 @@ Deno.serve(async (req: Request) => {
   });
 
   if (error) {
+    console.error("recompute-rankings RPC error:", error);
     return new Response(
-      JSON.stringify({ ok: false, period, error: error.message }),
+      JSON.stringify({ ok: false, period, error: "rpc_failed" }),
       { status: 500, headers: { "Content-Type": "application/json" } },
     );
   }

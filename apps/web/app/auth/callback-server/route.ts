@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { destinoCallbackSeguro, destinoTrasErrorAuth } from "@/lib/auth/destino-seguro";
 import { legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
+import {
+  construirUrlsAppCallback,
+  escaparAtributoHtml,
+  serializarJsonParaScript,
+} from "@/lib/auth/callback-html";
 
 // F4 (optimize-auth-session-hydration): all redirects use status 303 (See Other,
 // RFC 6749 recommendation for OAuth PRG) and Cache-Control: private, no-store.
@@ -18,8 +23,6 @@ export async function GET(request: Request) {
   const code = searchParams.get("code");
   const next = destinoCallbackSeguro(searchParams.get("next"));
 
-  let errorMessage = "no_code_provided";
-
   if (code) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
@@ -31,17 +34,12 @@ export async function GET(request: Request) {
       return NextResponse.redirect(`${origin}${destino}`, NO_CACHE_REDIRECT_INIT);
     }
     
-    errorMessage = error.message;
-    
-    // If PKCE verification fails (common when an email in-app browser opens the link, 
-    // missing the PKCE cookie from the app/main browser), DO NOT redirect to /login.
     // Redirecting drops the `code` from the URL, breaking the flow if the user later 
     // switches to the app. Returning 200 OK HTML preserves the URL so Android App Links 
     // can pass the `code` to the app successfully.
     if (error.message.includes("PKCE") || error.message.includes("verifier")) {
-      const urlWithoutScheme = request.url.replace(/^https?:\/\//, '');
-      const intentUrl = `intent://${urlWithoutScheme}#Intent;scheme=https;package=com.vicino.mx;end`;
-      
+      const { reintentoUrl, intentUrl } = construirUrlsAppCallback(request.url);
+
       return new NextResponse(`
         <!DOCTYPE html>
         <html lang="es">
@@ -59,12 +57,12 @@ export async function GET(request: Request) {
         <body>
           <h2>Casi listo</h2>
           <p>Para proteger tu seguridad, este enlace debe abrirse en la aplicación o navegador donde lo solicitaste.</p>
-          <a href="${intentUrl}">Abrir en la app (Android)</a>
-          <a href="${request.url}" class="secondary">Abrir en la app (iOS) / Reintentar</a>
+          <a href="${escaparAtributoHtml(intentUrl)}">Abrir en la app (Android)</a>
+          <a href="${escaparAtributoHtml(reintentoUrl)}" class="secondary">Abrir en la app (iOS) / Reintentar</a>
           <script>
             // Intentar abrir la app automáticamente en Android
             if (/android/i.test(navigator.userAgent)) {
-              window.location.href = "${intentUrl}";
+              window.location.href = ${serializarJsonParaScript(intentUrl)};
             }
           </script>
         </body>
@@ -76,10 +74,10 @@ export async function GET(request: Request) {
     }
   }
 
-  // Auth error — redirect to login with error details
+  // Auth error — redirect to login with fixed error code
   const destino = destinoTrasErrorAuth(next);
   return NextResponse.redirect(
-    `${origin}/login?error=auth_callback_failed&details=${encodeURIComponent(errorMessage)}&next=${encodeURIComponent(destino)}`,
+    `${origin}/login?error=auth_callback_failed&next=${encodeURIComponent(destino)}`,
     NO_CACHE_REDIRECT_INIT,
   );
 }

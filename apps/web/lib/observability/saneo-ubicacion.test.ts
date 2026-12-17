@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sanearBreadcrumb, sanearEvento, sanearParametros, sanearUrl } from "./saneo-ubicacion";
+import { REDACTADO } from "./saneo-coordenadas";
+import { sanearBreadcrumb, sanearEvento, sanearParametros, sanearSpanEnviado, sanearUrl } from "./saneo-ubicacion";
 
 // Centro de Puebla, la zona por defecto de la app (change-location-sheet.tsx):
 // una coordenada de ciudad, no la de una persona.
@@ -259,6 +260,75 @@ test("sanearEvento acepta query_string como objeto o como lista de pares", () =>
   assert.deepEqual(comoPares.request, { query_string: [["page", "2"]] });
 });
 
+/**
+ * El login guarda a donde volver codificado (?next=%2Fcomunidades%2Funirse%2F<token>):
+ * el valor no parece URL. Cuando la query no llega como texto (query_string como
+ * objeto o como pares, http.query como objeto) se sanea parametro por parametro.
+ */
+test("sanearEvento y sanearBreadcrumb ocultan el token codificado en una query como objeto o como pares", () => {
+  // Sintetico y de baja entropia, para que el escaneo de secretos no lo confunda con una llave.
+  const token = "ab".repeat(32);
+  const codificado = `%2Fcomunidades%2Funirse%2F${token}`;
+  const oculto = "%2Fcomunidades%2Funirse%2F[token]";
+
+  const comoObjeto = sanearEvento(congelar({ request: { query_string: { next: codificado, page: "2" } } }));
+  assert.deepEqual(comoObjeto.request, { query_string: { next: oculto, page: "2" } });
+  const comoPares = sanearEvento(congelar({ request: { query_string: [["next", codificado], ["page", "2"]] } }));
+  assert.deepEqual(comoPares.request, { query_string: [["next", oculto], ["page", "2"]] });
+
+  const miga = sanearBreadcrumb(congelar({ category: "http", data: { url: "/login", "http.query": { next: codificado } } }));
+  assert.deepEqual(miga?.data, { url: "/login", "http.query": { next: oculto } });
+
+  const transaccion = sanearEvento(
+    congelar({
+      type: "transaction" as const,
+      spans: [{ description: "GET /login", data: { "http.query": [["next", codificado]] } }],
+    }),
+  );
+  assert.deepEqual(transaccion.spans[0]?.data, { "http.query": [["next", oculto]] });
+
+  for (const limpio of [comoObjeto, comoPares, miga, transaccion]) {
+    assert.ok(!JSON.stringify(limpio).includes(token), `quedo el token en ${JSON.stringify(limpio)}`);
+  }
+});
+
+test("una query como objeto sin nada que ocultar sale igual, y la de una URL sin query sale entera", () => {
+  const evento = congelar({ request: { query_string: { q: "sintetico", page: "2" } } });
+  assert.equal(sanearEvento(evento), evento);
+  const miga = congelar({ category: "http", data: { url: "/login", "http.query": { q: "sintetico" } } });
+  assert.equal(sanearBreadcrumb(miga), miga);
+  // La misma regla que la query como texto: la de una URL del panel sale entera.
+  const delPanel = sanearBreadcrumb(
+    congelar({ category: "http", data: { url: "/admin/usuarios", "http.query": { q: "sintetico" } } }),
+  );
+  assert.deepEqual(delPanel?.data, { url: "/admin/usuarios" });
+});
+
+test("http.query como objeto o como pares sigue sin coordenadas a ninguna profundidad", () => {
+  const miga = sanearBreadcrumb(
+    congelar({
+      category: "http",
+      data: {
+        url: "/buscar",
+        "http.query": { q: `${LAT},${LNG}`, filtro: { lat: LAT }, vista: [Number(LNG), Number(LAT)], page: "2" },
+      },
+    }),
+  );
+  assert.deepEqual(miga?.data, {
+    url: "/buscar",
+    "http.query": { q: "[redactado]", filtro: { lat: "[redactado]" }, vista: "[redactado]", page: "2" },
+  });
+
+  const transaccion = sanearEvento(
+    congelar({
+      type: "transaction" as const,
+      spans: [{ description: "GET /buscar", data: { "http.query": [["q", `${LAT},${LNG}`], ["page", "2"]] } }],
+    }),
+  );
+  assert.deepEqual(transaccion.spans[0]?.data, { "http.query": [["q", "[redactado]"], ["page", "2"]] });
+  sinCoordenadas([miga, transaccion]);
+});
+
 test("sanearEvento limpia la transaccion: span raiz, fetch con fragmento y el snapshot de Apple", () => {
   const consulta = { description: "from(products_services)", data: { "db.table": "products_services" } };
   const transaccion = congelar({
@@ -413,6 +483,89 @@ test("sanearEvento quita las cabeceras de geolocalizacion por IP que agrega Verc
   assert.deepEqual(limpio.contexts.trace.data, { "http.request.header.x_vercel_id": "sintetico" });
 });
 
+/**
+ * El router de Next manda el arbol de rutas (next-router-state-tree) en cada
+ * Server Action y cada navegacion RSC, con el valor de cada segmento dinamico
+ * en claro: en /comunidades/unirse/<token>, el token de la invitacion. Y una
+ * cabecera con los parametros de la ruta (x-now-route-matches en Vercel) lo
+ * lleva sin que su valor parezca URL.
+ */
+test("sanearEvento quita el arbol de rutas de Next y oculta el token en las demas cabeceras", () => {
+  // Sintetico y de baja entropia, para que el escaneo de secretos no lo confunda con una llave.
+  const token = "ab".repeat(32);
+  // El segmento dinamico [token] como lo codifica prepareFlightRouterStateForRequest.
+  const arbol = encodeURIComponent(JSON.stringify(["", { children: [["token", token, "d", null], {}] }]));
+  const parametros = `nxtPtoken=${token}`;
+
+  const error = sanearEvento(
+    congelar({
+      request: {
+        url: "https://vicinomarket.com/comunidades/unirse/[token]",
+        method: "POST",
+        headers: {
+          host: "vicinomarket.com",
+          "Next-Router-State-Tree": arbol,
+          "next-action": "sintetico",
+          "x-now-route-matches": parametros,
+          "x-matched-path": parametros,
+          "user-agent": "sintetico",
+        },
+      },
+    }),
+  );
+  assert.deepEqual(error.request.headers, {
+    host: "vicinomarket.com",
+    "next-action": "sintetico",
+    "x-matched-path": "nxtPtoken=[token]",
+    "user-agent": "sintetico",
+  });
+
+  // El SDK copia las cabeceras al span raiz (contexts.trace.data) como atributos.
+  const transaccion = sanearEvento(
+    congelar({
+      type: "transaction" as const,
+      transaction: "POST /comunidades/unirse/[token]",
+      contexts: {
+        trace: {
+          data: {
+            "http.request.header.next_router_state_tree": arbol,
+            "http.request.header.x_now_route_matches": parametros,
+            "http.request.header.x_matched_path": parametros,
+            "http.request.header.next_action": "sintetico",
+          },
+        },
+      },
+      spans: [
+        {
+          description: "canjearInvitacion",
+          data: {
+            "http.request.header.next_router_state_tree": arbol,
+            "http.request.header.x_now_route_matches": [parametros],
+            "http.request.header.x_matched_path": [parametros],
+            "http.request.header.user_agent": "sintetico",
+          },
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(transaccion.contexts.trace.data, {
+    "http.request.header.x_matched_path": "nxtPtoken=[token]",
+    "http.request.header.next_action": "sintetico",
+  });
+  assert.deepEqual(transaccion.spans[0]?.data, {
+    "http.request.header.x_matched_path": ["nxtPtoken=[token]"],
+    "http.request.header.user_agent": "sintetico",
+  });
+
+  // Un span que sale suelto (beforeSendSpan) tampoco lo lleva.
+  const suelto = sanearSpanEnviado({ data: { "http.request.header.next_router_state_tree": arbol } });
+  assert.deepEqual(suelto.data, {});
+
+  for (const limpio of [error, transaccion, suelto]) {
+    assert.ok(!JSON.stringify(limpio).includes(token), `quedo el token en ${JSON.stringify(limpio)}`);
+  }
+});
+
 test("sanearEvento devuelve el mismo evento si no hay nada que quitar y tolera formas raras", () => {
   const limpio = congelar({ event_id: "1".repeat(32), request: { url: "https://vicinomarket.com/perfil" } });
   assert.equal(sanearEvento(limpio), limpio);
@@ -506,4 +659,123 @@ test("sanearBreadcrumb y sanearEvento redactan el data de migas y spans bajo cla
   assert.ok(!JSON.stringify(limpio).includes("firma"), "el snapshot de Apple sale sin query");
   assert.equal(limpio.spans[0]?.data["lcp.size"], 1200);
   assert.equal(limpio.contexts.trace.data["sentry.op"], "pageload");
+});
+
+// Valores de una fila que Postgres pone en el details de un error (sinteticos).
+const TOKEN_FILA = "TOKEN-SINTETICO";
+const PERSONA_FILA = "PERSONA SINTETICA";
+const ID_FILA = "00000000-0000-4000-8000-000000000000";
+const LLAVE_REPETIDA = `Key (fcm_token)=(${TOKEN_FILA}) already exists.`;
+const FILA_QUE_FALLA = `Failing row contains (${ID_FILA}, ${PERSONA_FILA}, null, ${LAT}, ${LNG}).`;
+
+function sinValoresDeFila(valor: unknown): void {
+  const texto = JSON.stringify(valor);
+  for (const huella of [TOKEN_FILA, PERSONA_FILA]) {
+    assert.ok(!texto.includes(huella), `quedo ${huella} en ${texto}`);
+  }
+}
+
+test("sanearEvento tacha los valores de fila del details y el hint de contexts.supabase y conserva columna y frase", () => {
+  // Lo que mandan a mano las Server Actions (tarjetas, configuracion/notificaciones...).
+  const evento = congelar({
+    exception: {
+      values: [{ type: "Error", value: 'duplicate key value violates unique constraint "profiles_fcm_token_key"' }],
+    },
+    contexts: {
+      supabase: { code: "23505", details: LLAVE_REPETIDA, hint: FILA_QUE_FALLA },
+      trace: { trace_id: "a".repeat(32), span_id: "b".repeat(16) },
+    },
+  });
+  const limpio = sanearEvento(evento);
+
+  sinValoresDeFila(limpio);
+  sinCoordenadas(limpio);
+  assert.deepEqual(limpio.contexts.supabase, {
+    code: "23505",
+    details: `Key (fcm_token)=(${REDACTADO}) already exists.`,
+    hint: `Failing row contains (${REDACTADO}).`,
+  });
+  // El constraint va en el mensaje, que no se toca.
+  assert.equal(limpio.exception, evento.exception);
+  assert.equal(limpio.contexts.trace, evento.contexts.trace);
+});
+
+test("sanearEvento redacta coordenadas y valores de fila en extra, tambien en el __serialized__ del error de supabase-js", () => {
+  const evento = congelar({
+    extra: {
+      chatId: ID_FILA,
+      code: "23505",
+      details: LLAVE_REPETIDA,
+      hint: null,
+      lat: Number(LAT),
+      zona: { lat: Number(LAT), lng: Number(LNG) },
+      // supabase-js devuelve el error como objeto plano y el SDK, al capturarlo, lo copia aqui entero.
+      __serialized__: {
+        code: "23502",
+        details: FILA_QUE_FALLA,
+        hint: null,
+        message: 'null value in column "nombre" of relation "profiles" violates not-null constraint',
+      },
+    },
+  });
+  const limpio = sanearEvento(evento);
+
+  sinValoresDeFila(limpio);
+  sinCoordenadas(limpio);
+  assert.deepEqual(limpio.extra, {
+    chatId: ID_FILA,
+    code: "23505",
+    details: `Key (fcm_token)=(${REDACTADO}) already exists.`,
+    hint: null,
+    lat: REDACTADO,
+    zona: REDACTADO,
+    __serialized__: {
+      code: "23502",
+      details: `Failing row contains (${REDACTADO}).`,
+      hint: null,
+      message: 'null value in column "nombre" of relation "profiles" violates not-null constraint',
+    },
+  });
+});
+
+test("sanearEvento tacha la coordenada aunque el corte de la fila caiga antes de su marcador", () => {
+  // Una coordenada se reconoce por el texto entero ("coordinates":, SRID=). Si el corte
+  // de la fila se llevara antes ese marcador, la coordenada de antes del corte saldria.
+  const geojson = `{"type":"Feature","bbox":[${LNG},${LAT}],"properties":{"formula":"f(x)=(y)"},"geometry":{"type":"Point","coordinates":[${LNG},${LAT}]}}`;
+  const evento = congelar({
+    contexts: {
+      supabase: { code: "23514", details: `${LAT},${LNG} Failing row contains (SRID=4326;POINT(${LNG} ${LAT})).`, hint: null },
+    },
+    extra: { respuesta: geojson },
+  });
+  const limpio = sanearEvento(evento);
+
+  sinCoordenadas(limpio);
+  assert.equal(limpio.contexts.supabase.details, REDACTADO);
+  assert.equal(limpio.extra.respuesta, REDACTADO);
+});
+
+test("sanearEvento deja igual el details sin valores de fila y los hint que la app usa como codigo", () => {
+  const evento = congelar({
+    // Con RLS activo, Postgres omite la llave entera.
+    contexts: { supabase: { code: "23503", details: 'Key is not present in table "profiles".', hint: null } },
+    extra: { code: "PT409", hint: "intent_already_accepted", details: "The result contains 0 rows", intentos: 2 },
+  });
+  assert.equal(sanearEvento(evento), evento);
+});
+
+test("si el saneo revienta, el respaldo tampoco deja extra", () => {
+  const evento = {
+    event_id: "4".repeat(32),
+    request: {
+      get url(): string {
+        throw new Error("sintetico");
+      },
+    },
+    extra: { details: LLAVE_REPETIDA, lat: Number(LAT) },
+  };
+  const resultado = sanearEvento(evento);
+
+  assert.equal(resultado.event_id, evento.event_id);
+  assert.equal(resultado.extra, undefined);
 });

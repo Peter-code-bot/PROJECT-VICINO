@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { staging, http, rpc, crearUsuario } from './fixtures.mjs';
+import { staging, http, rpc, crearUsuario, cabeceras } from './fixtures.mjs';
 import { sql, REPO_ROOT } from './lib.mjs';
 
 const cfg = staging();
@@ -102,7 +102,7 @@ const limpiarPropios = async () => {
 const admin = async (method, ruta, body) => {
   const res = await fetch(`${cfg.url}${ruta}`, {
     method,
-    headers: { apikey: cfg.service, Authorization: `Bearer ${cfg.service}`, 'Content-Type': 'application/json' },
+    headers: { ...cabeceras(cfg, cfg.service), 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -248,7 +248,9 @@ const titulos = (filas, campo = 'titulo') => (Array.isArray(filas) ? filas.map((
 const superficies = async (u) => {
   const feed = await rpc(cfg, null, 'search_nearby_products_v4', { user_lat: PUEBLA.lat, user_lng: PUEBLA.lng, radius_meters: 5000 });
   const busca = await rpc(cfg, null, 'search_nearby_products_v4', { user_lat: PUEBLA.lat, user_lng: PUEBLA.lng, radius_meters: 5000, search_term: 'sintetico' });
-  const mapa = await rpc(cfg, u.E2.token, 'search_map_publications_v3', { p_request: MAPA });
+  // El mapa como lo llama la ruta (20261207010000): v5 con la llave de servicio y
+  // quien mira en p_viewer. Los clientes ya no ejecutan v3 ni v4 del mapa (20261206234000).
+  const mapa = await rpc(cfg, cfg.service, 'search_map_publications_v5', { p_request: { ...MAPA, rejilla: 2 }, p_viewer: u.E2.id });
   const cerca = await rpc(cfg, null, 'count_nearby_vendors', { user_lat: PUEBLA.lat, user_lng: PUEBLA.lng, radius_meters: 5000 });
   const fichaS1 = await http(cfg, 'GET', `/rest/v1/products_services?select=id&id=eq.${u.pS1}`);
   const fichaSemilla = await http(cfg, 'GET', `/rest/v1/products_services?select=id&id=eq.${SEMILLA.minisplit}`);
@@ -486,7 +488,7 @@ const main = async () => {
     await caso('vistas previas de invitado sin lo sintetico (si el staging tiene cobertura de operacion)', async () => {
       const adm = (fn) => fetch(`${cfg.url}/rest/v1/rpc/${fn}`, {
         method: 'POST',
-        headers: { apikey: cfg.service, Authorization: `Bearer ${cfg.service}`, 'Content-Type': 'application/json' },
+        headers: { ...cabeceras(cfg, cfg.service), 'Content-Type': 'application/json' },
         body: JSON.stringify({ result_limit: 50 }),
       }).then((r) => r.json());
       const [sol, com, posts] = await Promise.all([adm('home_guest_requests_preview'), adm('home_guest_communities_preview'), adm('home_guest_posts_preview')]);
@@ -546,7 +548,7 @@ const main = async () => {
       // ese rol, que no tiene USAGE sobre vicino_guard ni lee cuentas_internas.
       const ins = await fetch(`${cfg.url}/rest/v1/reviews`, {
         method: 'POST',
-        headers: { apikey: cfg.service, Authorization: `Bearer ${cfg.service}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        headers: { ...cabeceras(cfg, cfg.service), 'Content-Type': 'application/json', Prefer: 'return=minimal' },
         body: JSON.stringify({ sale_confirmation_id: v, product_id: u.pT1c, reviewer_id: u.E2.id, reviewed_id: JAVIER,
           review_type: 'buyer_to_seller', rating: 5, comentario: 'Resena [FIXTURE]' }),
       });

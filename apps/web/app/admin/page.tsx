@@ -1,216 +1,110 @@
-import Link from "next/link";
-import { requireAdminPage } from "@/lib/auth/require-admin-page";
+import { redirect } from "next/navigation";
+import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { contarComunidad } from "@/lib/admin/metricas-comunidad";
-import { formatPrice } from "@vicino/shared";
-import { Users, Package, Handshake, TrendingUp, AlertCircle, ShieldAlert } from "lucide-react";
-import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
-import { metricsPeriod } from "@/lib/metricas/read-report";
-import { BehaviorPanel } from "@/components/metricas/behavior-panel";
+import {
+  actividadPeriodo,
+  actividadSchema,
+  presenciaSchema,
+  type PresenciaPanel,
+} from "@/lib/admin/actividad-panel";
+import { avisoSinMarcar, notaDeComunidad } from "@/lib/admin/cuentas-fuera-de-metricas";
+import { HistorialActividad } from "@/components/metricas/historial-actividad";
+import { InventarioVentas, PorAtender, ResumenAdmin } from "@/components/metricas/resumen-admin";
 
-export const metadata = { title: "Panel Admin — VICINO" };
+export const metadata = { title: "Panel de admin" };
 
-export default async function AdminDashboardPage({ searchParams }: { searchParams: Promise<{ periodo?: string }> }) {
-  // El contador de la comunidad lee correos con el cliente de servicio, asi
-  // que esta pagina comprueba el rol ella misma antes de crearlo: el guard del
-  // layout no corre en una navegacion RSC parcial (lib/supabase/admin.ts).
-  // requireAdminPage() exige el rol de admin, asi que aqui ya no hace falta
-  // volver a preguntarlo para mostrar las transacciones.
-  const { supabase } = await requireAdminPage();
-  const days = metricsPeriod((await searchParams).periodo);
-  const behavior = await loadBehaviorReport("admin", days);
+type AdminClient = Awaited<ReturnType<typeof requireAdminOrModeratorPage>>["supabase"];
 
-  // Usuarios reales: sin las cuentas de prueba que existen y se conservan
-  // pero no son gente (lib/admin/cuentas-fuera-de-metricas.ts). Si el
-  // criterio no se puede aplicar, se muestra el total sin filtrar y se dice
-  // con un aviso que no se confunde con la nota normal.
-  const comunidad = await contarComunidad(createAdminClient());
-  let totalUsers: number | null;
-  let totalSellers: number | null;
-  let notaComunidad: string | null;
-  if (comunidad.ok) {
-    const { excluidas } = comunidad.conteo;
-    totalUsers = comunidad.conteo.usuarios;
-    totalSellers = comunidad.conteo.vendedores;
-    notaComunidad =
-      excluidas === 0
-        ? null
-        : excluidas === 1
-          ? "Sin contar 1 cuenta de prueba"
-          : `Sin contar ${excluidas} cuentas de prueba`;
-  } else {
-    const [todos, vendedores] = await Promise.all([
-      supabase.from("profiles").select("id", { count: "exact", head: true }),
-      supabase.from("profiles").select("id", { count: "exact", head: true }).eq("es_vendedor", true),
-    ]);
-    totalUsers = todos.error ? null : todos.count;
-    totalSellers = vendedores.error ? null : vendedores.count;
-    notaComunidad =
-      totalUsers === null
-        ? "No se pudo contar la comunidad"
-        : "Incluye cuentas de prueba: no se pudo aplicar el filtro";
+async function cargarActividad(supabase: AdminClient, periodo: ReturnType<typeof actividadPeriodo>) {
+  const [historial, enVivo] = await Promise.all([
+    supabase.rpc("obtener_actividad_panel", { p_inicio: periodo.inicio, p_fin: periodo.fin }),
+    process.env.VICINO_ADMIN_PRESENCE_ENABLED === "false" ? null : supabase.rpc("obtener_presencia_panel"),
+  ]);
+  const dias = actividadSchema.safeParse(historial.data);
+  const ahora = presenciaSchema.safeParse(enVivo?.data);
+  const presencia: PresenciaPanel = enVivo === null ? { estado: "desactivado" }
+    : enVivo.error || !ahora.success ? { estado: "error" } : ahora.data;
+
+  if (historial.error || !dias.success) return { estado: "error", presencia, actividad: null } as const;
+  return { estado: "disponible", presencia, actividad: dias.data } as const;
+}
+
+async function cargarComunidad(supabase: AdminClient) {
+  // Usuarios reales: sin las cuentas de public.cuentas_internas (equipo, prueba
+  // y demostracion), el mismo criterio de las metricas para terceros.
+  const resultado = await contarComunidad(createAdminClient());
+  if (resultado.ok) {
+    const { usuarios, conModoVendedor, excluidas, sinMarcar } = resultado.conteo;
+    return {
+      usuarios,
+      vendedores: conModoVendedor,
+      nota: notaDeComunidad(excluidas) ?? undefined,
+      avisoSinMarcar: avisoSinMarcar(sinMarcar),
+      aviso: false,
+    };
   }
 
-  const { count: activeProducts } = await supabase
-    .from("products_services")
-    .select("id", { count: "exact", head: true })
-    .eq("estatus", "disponible");
+  const [todos, vendedores] = await Promise.all([
+    supabase.from("profiles").select("id", { count: "exact", head: true }),
+    supabase.from("profiles").select("id", { count: "exact", head: true }).eq("es_vendedor", true),
+  ]);
+  return {
+    usuarios: todos.error ? null : todos.count,
+    vendedores: vendedores.error ? null : vendedores.count,
+    nota: todos.error ? "No se pudo contar la comunidad." : "Incluye las cuentas internas. El filtro no está disponible.",
+    avisoSinMarcar: null,
+    aviso: true,
+  };
+}
 
-  const { data: allSales } = await supabase
-    .from("sale_confirmations")
-    .select("precio_acordado")
-    .eq("status", "completed");
+export default async function AdminDashboardPage({ searchParams }: {
+  searchParams: Promise<{ vista?: string; desfase?: string }>;
+}) {
+  // La navegación RSC parcial también comprueba el rol antes de crear el cliente de servicio.
+  // Quien solo tiene rol moderator se redirige a su única área autorizada (/admin/moderation);
+  // cuentas sin rol admin ni moderator reciben 404 vía notFound().
+  const { supabase, isAdmin } = await requireAdminOrModeratorPage();
+  if (!isAdmin) redirect("/admin/moderation");
+  const params = await searchParams;
+  const ahora = new Date();
+  const periodo = actividadPeriodo(params.vista, params.desfase, ahora);
+  const inicioMes = `${actividadPeriodo("mensual", "0", ahora).inicio}T00:00:00-06:00`;
 
-  const totalSales = allSales?.length ?? 0;
-  const totalValue = allSales?.reduce((s, r) => s + Number(r.precio_acordado), 0) ?? 0;
+  const [actividad, comunidad, inventario, todas, mes, verificaciones, disputas, reportes] = await Promise.all([
+    cargarActividad(supabase, periodo),
+    cargarComunidad(supabase),
+    supabase.from("products_services").select("id", { count: "exact", head: true }).eq("estatus", "disponible"),
+    supabase.from("sale_confirmations").select("precio_acordado", { count: "exact" }).eq("status", "completed"),
+    supabase.from("sale_confirmations").select("id", { count: "exact", head: true }).eq("status", "completed").gte("completed_at", inicioMes),
+    // NULL también cuenta como pendiente, igual que en verifyDocument.
+    supabase.from("seller_verification").select("id", { count: "exact", head: true }).or("status.is.null,status.eq.pending"),
+    supabase.from("disputes").select("id", { count: "exact", head: true }).in("status", ["open", "under_review"]),
+    supabase.from("reports").select("id", { count: "exact", head: true }).eq("status", "pending"),
+  ]);
 
-  // This month
-  const startOfMonth = new Date();
-  startOfMonth.setDate(1);
-  startOfMonth.setHours(0, 0, 0, 0);
-
-  const { data: monthlySales } = await supabase
-    .from("sale_confirmations")
-    .select("precio_acordado")
-    .eq("status", "completed")
-    .gte("completed_at", startOfMonth.toISOString());
-
-  const monthCount = monthlySales?.length ?? 0;
-
-  // Pending verifications
-  const { count: pendingVerifications } = await supabase
-    .from("seller_verification")
-    .select("id", { count: "exact", head: true })
-    // NULL cuenta como pendiente, igual que en verifyDocument y en la policy:
-    // si no, poner la fila en NULL la sacaba de la cola con su nota negativa.
-    .or("status.is.null,status.eq.pending");
-
-  // Open disputes
-  const { count: openDisputes } = await supabase
-    .from("disputes")
-    .select("id", { count: "exact", head: true })
-    .in("status", ["open", "under_review"]);
+  // PostgREST limita el número de filas. Evita publicar un total parcial como completo.
+  const volumen = todas.data && todas.data.length === todas.count
+    ? todas.data.reduce((suma, venta) => suma + Number(venta.precio_acordado), 0)
+    : null;
 
   return (
-    <div className="space-y-8 animate-fade-in">
-      <BehaviorPanel result={behavior} scope="admin" days={days} />
-      <div>
-        <h1 className="text-2xl font-heading font-bold mb-1">Métricas Generales</h1>
-        <p className="text-sm text-muted-foreground">Un resumen de la actividad de la plataforma en tiempo real.</p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 stagger">
-        <div className="relative overflow-hidden rounded-2xl border border-border/50 bg-card p-5 shadow-sm group hover:border-primary/30 transition-colors">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400">
-              <Users className="h-5 w-5" />
-            </div>
-            <span className="text-sm font-medium text-muted-foreground">Comunidad</span>
-          </div>
-          <p className="text-3xl font-heading font-bold mb-1">{totalUsers ?? "—"}</p>
-          <p className="text-sm font-medium text-blue-600/80 dark:text-blue-400/80">{totalSellers ?? "—"} vendedores activos</p>
-          {notaComunidad && (
-            <p
-              className={
-                comunidad.ok
-                  ? "mt-1 text-xs text-muted-foreground"
-                  : "mt-1 text-xs font-medium text-amber-700 dark:text-amber-300"
-              }
-            >
-              {notaComunidad}
-            </p>
-          )}
-          <div className="absolute right-0 bottom-0 opacity-5 group-hover:opacity-10 transition-opacity translate-x-1/4 translate-y-1/4">
-            <Users className="w-24 h-24" />
-          </div>
-        </div>
-
-        <div className="relative overflow-hidden rounded-2xl border border-border/50 bg-card p-5 shadow-sm group hover:border-primary/30 transition-colors">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
-              <Package className="h-5 w-5" />
-            </div>
-            <span className="text-sm font-medium text-muted-foreground">Inventario</span>
-          </div>
-          <p className="text-3xl font-heading font-bold mb-1">{activeProducts ?? 0}</p>
-          <p className="text-sm font-medium text-primary/80">Publicaciones disponibles</p>
-          <div className="absolute right-0 bottom-0 opacity-5 group-hover:opacity-10 transition-opacity translate-x-1/4 translate-y-1/4">
-            <Package className="w-24 h-24" />
-          </div>
-        </div>
-
-        <div className="relative overflow-hidden rounded-2xl border border-border/50 bg-card p-5 shadow-sm group hover:border-primary/30 transition-colors">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2.5 rounded-xl bg-emerald-trust/10 text-emerald-trust">
-              <Handshake className="h-5 w-5" />
-            </div>
-            <span className="text-sm font-medium text-muted-foreground">Transacciones</span>
-          </div>
-          <p className="text-3xl font-heading font-bold mb-1 tabular-nums">{totalSales}</p>
-          <p className="text-sm font-medium text-emerald-trust/80">{formatPrice(totalValue)} vol. histórico</p>
-          <div className="absolute right-0 bottom-0 opacity-5 group-hover:opacity-10 transition-opacity translate-x-1/4 translate-y-1/4">
-            <Handshake className="w-24 h-24" />
-          </div>
-        </div>
-
-        <div className="relative overflow-hidden rounded-2xl border border-border/50 bg-card p-5 shadow-sm group hover:border-primary/30 transition-colors">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400">
-              <TrendingUp className="h-5 w-5" />
-            </div>
-            <span className="text-sm font-medium text-muted-foreground">Rendimiento Mes</span>
-          </div>
-          <p className="text-3xl font-heading font-bold mb-1 tabular-nums">{monthCount}</p>
-          <p className="text-sm font-medium text-purple-600/80 dark:text-purple-400/80">Ventas completadas</p>
-          <div className="absolute right-0 bottom-0 opacity-5 group-hover:opacity-10 transition-opacity translate-x-1/4 translate-y-1/4">
-            <TrendingUp className="w-24 h-24" />
-          </div>
-        </div>
-      </div>
-
-      {/* Alerts */}
-      {((pendingVerifications ?? 0) > 0 || (openDisputes ?? 0) > 0) && (
-        <div className="space-y-4 pt-4 border-t border-border/40">
-          <h2 className="font-heading font-semibold text-lg">Acción Requerida</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {(pendingVerifications ?? 0) > 0 && (
-              <Link
-                href="/admin/verifications"
-                className="group flex items-center gap-4 rounded-2xl border border-amber-200/50 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-800/50 p-4 transition-all hover:shadow-md hover:bg-amber-100 dark:hover:bg-amber-900/40"
-              >
-                <div className="w-10 h-10 rounded-full bg-amber-200 dark:bg-amber-800 flex items-center justify-center shrink-0">
-                  <ShieldAlert className="w-5 h-5 text-amber-700 dark:text-amber-200" />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-amber-900 dark:text-amber-100 flex items-center gap-2">
-                    Verificaciones Pendientes
-                    <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-xs">{pendingVerifications}</span>
-                  </h3>
-                  <p className="text-sm text-amber-700 dark:text-amber-300 group-hover:underline">Revisar solicitudes →</p>
-                </div>
-              </Link>
-            )}
-            
-            {(openDisputes ?? 0) > 0 && (
-              <Link
-                href="/admin/disputes"
-                className="group flex items-center gap-4 rounded-2xl border border-red-200/50 bg-red-50 dark:bg-red-900/20 dark:border-red-800/50 p-4 transition-all hover:shadow-md hover:bg-red-100 dark:hover:bg-red-900/40"
-              >
-                <div className="w-10 h-10 rounded-full bg-red-200 dark:bg-red-800 flex items-center justify-center shrink-0">
-                  <AlertCircle className="w-5 h-5 text-red-700 dark:text-red-200" />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-red-900 dark:text-red-100 flex items-center gap-2">
-                    Disputas Abiertas
-                    <span className="px-2 py-0.5 rounded-full bg-red-200 text-red-900 text-xs">{openDisputes}</span>
-                  </h3>
-                  <p className="text-sm text-red-700 dark:text-red-300 group-hover:underline">Resolver conflictos →</p>
-                </div>
-              </Link>
-            )}
-          </div>
-        </div>
+    <div className="space-y-5 md:space-y-7">
+      <ResumenAdmin
+        presencia={actividad.presencia}
+        cuentas={comunidad.usuarios}
+        vendedores={comunidad.vendedores}
+        notaComunidad={comunidad.nota}
+        ayer={actividad.actividad?.ayer ?? null}
+        ventasMes={mes.count}
+      />
+      {comunidad.aviso && <p role="status" className="text-sm text-muted-foreground">{comunidad.nota}</p>}
+      {comunidad.avisoSinMarcar && (
+        <p role="status" className="text-sm font-medium text-amber-700 dark:text-amber-300">{comunidad.avisoSinMarcar}</p>
       )}
+      <PorAtender verificaciones={verificaciones.count} disputas={disputas.count} reportes={reportes.count} />
+      <HistorialActividad datos={actividad.actividad} periodo={periodo} estado={actividad.estado} />
+      <InventarioVentas publicaciones={inventario.count} ventas={todas.count} volumen={volumen} />
     </div>
   );
 }

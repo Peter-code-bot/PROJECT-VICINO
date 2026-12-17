@@ -64,7 +64,7 @@ test("chat RSC renders latest messages without any receipt write or prefetch sid
   const result = await page.default({ params: Promise.resolve({ id: chatId }), searchParams: Promise.resolve({}) }) as { props: { initialMessages: Array<{ id: string }> } };
   assert.deepEqual(Array.from(result.props.initialMessages, message => message.id), ["old", "new"]);
   assert.ok(operations.every(operation => operation.startsWith("GET:")), operations.join(","));
-  assert.equal(operations.length, 3);
+  assert.equal(operations.length, 4);
 });
 
 test("markAsRead verifies session and membership before the SECURITY DEFINER RPC", async () => {
@@ -76,7 +76,6 @@ test("markAsRead verifies session and membership before the SECURITY DEFINER RPC
       return new Response(null, { status: 204 });
     }, scenario === "guest" ? null : userId);
     const loaded = await load(path.join(web, "app/(marketplace)/chat/actions.ts"), sdk, {
-      "@vicino/shared": "export const {sendMessageSchema,getOrCreateChatSchema,iniciarConversacionSchema,markChatReadSchema,createSaleConfirmationSchema,confirmSaleSchema,cancelSaleSchema,formatPrice,getChatProductsSchema,selectChatProductSchema}=globalThis.__testShared;",
       "@/lib/rate-limit": "export const writeRateLimit=null;export const chatReadRateLimit=null;export const enforce=async()=>({ok:true});",
     });
     const action = loaded as unknown as { markAsRead: (id: string) => Promise<{ ok: boolean; status: number }> };
@@ -123,7 +122,10 @@ test("receipt POST rejects cross-origin before executing the authenticated actio
 const productPage = path.join(web, "app/(marketplace)/[categoria]/[slug]/page.tsx");
 const productMocks = {
   "@/lib/supabase/admin": "export const createAdminClient=()=>globalThis.__testClient;",
-  "@/lib/public-product": "export const publicProduct=row=>row;", "@sentry/nextjs": "export const captureMessage=()=>{};export const captureException=()=>{};" };
+  "@/lib/geo/ubicacion-publica-servidor": "export const leerUbicacionPublica=async()=>({estado:'ok',ubicacion:{disponible:false,precision:'aproximada',revision:0,decimales:2,punto:null}});",
+  "@/lib/public-product": "export const publicProduct=row=>row;",
+  "@sentry/nextjs": "export const captureMessage=()=>{};export const captureException=()=>{};",
+};
 
 test("product core returns while reviews and coupons are unresolved; RSC never counts a view", async () => {
   let release!: () => void;
@@ -132,9 +134,17 @@ test("product core returns while reviews and coupons are unresolved; RSC never c
   const sdk = client(async (url, options) => {
     operations.push(`${options.method}:${url.pathname}`);
     if (url.pathname.endsWith("/products_services")) return json({ id: chatId, slug: "synthetic", titulo: "Synthetic", categoria: "hogar", creador_id: sellerId, profiles: { id: sellerId } });
-    if (url.pathname.endsWith("/reviews") || url.pathname.endsWith("/coupons")) await gate;
+    if (url.pathname.endsWith("/favorites")) return json(null);
+    if (url.pathname.endsWith("/rpc/leer_resenas_local")) {
+      await gate;
+      return json({ reviews: [], summary: { count: 0, average: 0, buckets: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } }, own_local_review: null });
+    }
+    if (url.pathname.endsWith("/coupons")) {
+      await gate;
+      return json([]);
+    }
     return json([]);
-  }, null);
+  });
   const loaded = await load(productPage, sdk, productMocks);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -144,9 +154,9 @@ test("product core returns while reviews and coupons are unresolved; RSC never c
     ]) as { props: { children: Array<{ props?: { children?: { props: { extras: Promise<unknown>; product: { titulo: string } } } } }> } };
     const mobile = result.props.children.find(child => child?.props?.children?.props?.extras)?.props?.children;
     assert.equal(mobile?.props.product.titulo, "Synthetic");
-    assert.ok(operations.some(op => op.endsWith("/reviews")));
+    assert.ok(operations.some(op => op.endsWith("/rpc/leer_resenas_local")));
     assert.ok(operations.some(op => op.endsWith("/coupons")));
-    assert.ok(operations.every(op => op.startsWith("GET:")));
+    assert.ok(operations.every(op => op.startsWith("GET:") || op === "POST:/rest/v1/rpc/leer_resenas_local"), operations.join(","));
     release();
     await mobile?.props.extras;
   } finally { clearTimeout(timer); release(); }
@@ -179,18 +189,19 @@ test("failed profile panels reject instead of fabricating empty products or revi
 });
 
 test("product read failure is recoverable instead of a false 404", async () => {
-  const sdk = client(async () => Response.json({ message: "synthetic unavailable" }, { status: 503 }), null);
+  const sdk = client(async () => Response.json({ message: "synthetic unavailable" }, { status: 503 }));
   const loaded = await load(productPage, sdk, productMocks);
-  await assert.rejects(loaded.default({ params: Promise.resolve({ slug: "synthetic" }) }), /No se pudo cargar el producto/);
+  await assert.rejects(loaded.default({ params: Promise.resolve({ slug: "synthetic", categoria: "hogar" }) }), /No se pudo cargar el producto/);
 });
 
 test("unavailable extras retain explicit error states instead of claiming zero reviews or coupons", async () => {
   const sdk = client(async url => {
     if (url.pathname.endsWith("/products_services")) return json({ id: chatId, slug: "synthetic", titulo: "Synthetic", categoria: "hogar", creador_id: sellerId, profiles: { id: sellerId } });
+    if (url.pathname.endsWith("/favorites")) return json(null);
     return Response.json({ message: "synthetic unavailable" }, { status: 503 });
-  }, null);
+  });
   const loaded = await load(productPage, sdk, productMocks);
-  const result = await loaded.default({ params: Promise.resolve({ slug: "synthetic" }) }) as { props: { children: Array<{ props?: { children?: { props: { extras: Promise<{ reviewsError?: string; couponsError?: string }> } } } }> } };
+  const result = await loaded.default({ params: Promise.resolve({ slug: "synthetic", categoria: "hogar" }) }) as { props: { children: Array<{ props?: { children?: { props: { extras: Promise<{ reviewsError?: string; couponsError?: string }> } } } }> } };
   const mobile = result.props.children.find(child => child?.props?.children?.props?.extras)?.props?.children;
   const extras = await mobile?.props.extras;
   assert.ok(extras?.reviewsError);

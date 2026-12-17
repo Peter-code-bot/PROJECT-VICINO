@@ -38,6 +38,8 @@ export interface Peticion {
   metodo: string;
   recurso: string;
   url: string;
+  /** El JSON que mando supabase-js (escrituras y RPC); undefined si no hubo cuerpo. */
+  cuerpo?: unknown;
 }
 
 const OBJETO = "application/vnd.pgrst.object+json";
@@ -67,12 +69,12 @@ export function crearSupabaseFalso(opciones: OpcionesSupabaseFalso) {
     const metodo = (init?.method ?? "GET").toUpperCase();
     const cabeceras = new Headers(init?.headers);
     const recurso = url.pathname.replace(/^\/rest\/v1\//, "");
-    peticiones.push({ metodo, recurso, url: url.toString() });
+    const cuerpo: unknown = typeof init?.body === "string" && init.body ? JSON.parse(init.body) : undefined;
+    peticiones.push({ metodo, recurso, url: url.toString(), cuerpo });
 
     if (recurso.startsWith("rpc/")) {
       const manejador = opciones.rpc?.[recurso.slice(4)];
       if (!manejador) return respuesta(404, { code: "PGRST202", message: `rpc ${recurso} sin manejador en la prueba` });
-      const cuerpo = typeof init?.body === "string" && init.body ? JSON.parse(init.body) : undefined;
       const r = manejador(cuerpo);
       return respuesta(r.status, r.body);
     }

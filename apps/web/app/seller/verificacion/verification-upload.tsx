@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import * as Sentry from "@sentry/nextjs";
+import { reportarError } from "@/lib/observability/reportar";
 import { AVISO_PRIVACIDAD_VERSION } from "@vicino/shared";
 import { registrarConsentimientoBiometrico } from "@/app/actions/consentimiento";
 import { useRouter } from "next/navigation";
@@ -497,7 +497,7 @@ export function VerificationUpload({
       // Storage contesta en ingles y con jerga —"mime type image/heic is not
       // supported"—, y este era el unico setError del archivo que llegaba sin
       // traducir. El detalle no se pierde: va a Sentry, que es donde sirve.
-      Sentry.captureException(uploadError, {
+      reportarError(uploadError, {
         tags: { action: "verification_upload" },
         extra: { ranura: key, tipoDeArchivo: file.type, tamanoBytes: file.size },
       });

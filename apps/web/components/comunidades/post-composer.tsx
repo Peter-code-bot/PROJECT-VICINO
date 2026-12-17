@@ -40,6 +40,7 @@ interface PostComposerProps {
   /** Compacto: una linea que crece, para el hilo (molde: chat-window). */
   compacto?: boolean;
   etiquetaBoton?: string;
+  accionInteraccion: "publicar_post_comunidad" | "comentar_comunidad";
   className?: string;
 }
 
@@ -92,6 +93,7 @@ export function PostComposer({
   autor,
   compacto = false,
   etiquetaBoton = "Publicar",
+  accionInteraccion,
   className,
 }: PostComposerProps) {
   const [texto, setTexto] = useState("");
@@ -343,6 +345,7 @@ export function PostComposer({
             <button
               type="button"
               onClick={() => void enviar()}
+              data-interaccion-control={accionInteraccion}
               disabled={!listo}
               aria-label={etiquetaBoton}
               // Tinta del vidrio, no el verde de marca: nada de verde dentro
@@ -378,6 +381,7 @@ export function PostComposer({
         <button
           type="button"
           onClick={() => void enviar()}
+          data-interaccion-control={accionInteraccion}
           disabled={!listo}
           className="inline-flex h-9 items-center gap-2 rounded-full bg-[color:var(--brand)] px-4 text-[13px] font-semibold text-white shadow-[var(--shadow-glow)] transition-all hover:bg-[color:var(--brand-dark)] active:scale-[0.97] disabled:opacity-40 disabled:shadow-none"
         >

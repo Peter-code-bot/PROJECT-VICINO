@@ -44,6 +44,19 @@
 // release is itself the §15 event); pass 2 logs only actual deletions. Either
 // way a second consecutive run adds no new log rows.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+async function igualEnTiempoConstante(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(a)),
+    crypto.subtle.digest("SHA-256", enc.encode(b)),
+  ]);
+  const ba = new Uint8Array(ha);
+  const bb = new Uint8Array(hb);
+  let diff = 0;
+  for (let i = 0; i < ba.length; i++) diff |= ba[i]! ^ bb[i]!;
+  return diff === 0;
+}
 const BUCKET = "verification-documents";
 const ORPHAN_MAX_AGE_DAYS = 90;
 const LIST_PAGE = 100;
@@ -136,7 +149,7 @@ Deno.serve(async (req)=>{
     }, 500);
   }
   const auth = req.headers.get("authorization") ?? "";
-  if (auth !== "Bearer " + expected) {
+  if (!(await igualEnTiempoConstante(auth, "Bearer " + expected))) {
     return jsonResponse({
       ok: false,
       error: "unauthorized"
@@ -430,8 +443,7 @@ Deno.serve(async (req)=>{
     console.error("purge-verification-documents fatal:", err);
     return jsonResponse({
       ok: false,
-      error: err.message,
-      partial: logRows
+      error: "internal_error"
     }, 500);
   }
 });

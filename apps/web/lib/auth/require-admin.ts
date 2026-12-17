@@ -8,14 +8,14 @@ export async function requireAdmin() {
 
   if (!user) throw new Error("Unauthorized");
 
-  const { data: adminRole } = await supabase
+  const { data: adminRole, error } = await supabase
     .from("user_roles")
     .select("role")
     .eq("user_id", user.id)
     .eq("role", "admin")
-    .single();
+    .maybeSingle();
 
-  if (!adminRole) throw new Error("Forbidden");
+  if (error || !adminRole) throw new Error("Forbidden");
 
   return { supabase, user };
 }

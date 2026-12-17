@@ -35,6 +35,8 @@ const DESCRIPCION = "Descripcion sintetica: estamos en Calle Inventada 000";
 const IP = "192.0.2.123";
 const NOTA_PRIVADA = "Nota sintetica: nos vemos en Calle Inventada 000";
 const NOTA_DEL_EQUIPO = "Nota sintetica del equipo sobre la persona";
+/** Lo que la gente escribe para otros, con un telefono y una calle inventados. */
+const TEXTO_LIBRE = "Texto sintetico: escribeme al 000 000 0000 o ven a Calle Inventada 000";
 
 type CasoRpc = { tachar: Readonly<Record<string, unknown>>; dejar: Readonly<Record<string, unknown>> };
 
@@ -58,6 +60,34 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
   },
   guardar_enlaces_negocio: {
     tachar: { p_enlaces: { whatsapp_numero: "+52 000 000 0000", instagram_usuario: "cuenta_sintetica_ig", facebook_messenger: true } },
+    dejar: {},
+  },
+  registrar_toque_compra_panel: {
+    tachar: { p_clave: "6cd578d2-ce3a-45e7-87a1-be0d552b1a48", p_producto_id: "fe97895a-731c-4496-9585-0cd36614dbc4" },
+    dejar: {},
+  },
+  registrar_chat_compra_panel: {
+    tachar: { p_clave: "6cd578d2-ce3a-45e7-87a1-be0d552b1a48", p_chat_id: "86ea5761-f7a0-4cb6-af27-e3469c425c83" },
+    dejar: {},
+  },
+  actualizar_presencia_panel: {
+    tachar: { p_sesion_id: "cc50b2b2-33af-4486-8e89-960d05582053" },
+    dejar: { p_orden: 2, p_en_primer_plano: false },
+  },
+  registrar_interaccion_panel: {
+    tachar: {
+      p_sesion_id: "dbc6c62e-eae1-4c9c-9f71-f3326335ad42",
+      p_evento_id: "cda73c21-491c-4fda-964c-b78196e9bb6e",
+      p_publicacion_id: "4cbe8c37-2afc-47eb-9992-505419ef3043",
+    },
+    dejar: { p_evento: "inicio_abrir_ficha" },
+  },
+  registrar_busqueda_categoria_panel: {
+    tachar: { p_sesion_id: "4eef2649-ab7d-42a1-b360-86a8416d268a", p_categoria: "servicios-hogar" },
+    dejar: {},
+  },
+  obtener_sesiones_cuenta_panel: {
+    tachar: { p_usuario: "cuenta_sintetica_del_historial" },
     dejar: {},
   },
   set_username: { tachar: { p_username: USUARIO }, dejar: {} },
@@ -109,12 +139,46 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
   },
   solicitar_union_comunidad: { tachar: { p_mensaje: NOTA_PRIVADA }, dejar: { p_community_id: ID_FILA } },
   reject_verification_atomic: { tachar: { p_note: NOTA_DEL_EQUIPO }, dejar: { p_verification_id: ID_FILA } },
+  moderate_resolve_report_atomic: {
+    tachar: { p_notes: NOTA_DEL_EQUIPO },
+    dejar: { p_report_id: ID_FILA, p_status: "resolved", p_hide_target: false },
+  },
   // El rechazo repite la nota del equipo dentro del aviso.
   notify_user_as_staff: {
     tachar: { p_mensaje: `Tu verificación fue rechazada: ${NOTA_DEL_EQUIPO}.` },
     dejar: { p_user_id: ID_FILA, p_tipo: "trust_upgrade", p_titulo: "Verificación rechazada", p_data: { verification_id: ID_FILA } },
   },
   resolve_dispute_admin: { tachar: { p_nota: NOTA_DEL_EQUIPO }, dejar: { p_dispute_id: ID_FILA, p_decision: "resolved" } },
+  // Texto libre que la persona escribe para otros. Quedan el nombre de la
+  // comunidad (nombra a un grupo) y las rutas de las imagenes.
+  publicar_en_comunidad: {
+    tachar: { p_texto: TEXTO_LIBRE },
+    dejar: { p_community_id: ID_FILA, p_imagenes: ["comunidades/sintetica/imagen-0000.webp"] },
+  },
+  publicar_resena_local: { tachar: { p_comentario: TEXTO_LIBRE }, dejar: { p_reviewed_id: ID_FILA, p_rating: 5 } },
+  create_purchase_request_v2: {
+    tachar: { request_title: "Busco plomero sintetico, llamar al 000 000 0000", request_description: TEXTO_LIBRE },
+    dejar: {
+      operation_id: ID_FILA,
+      category_slugs: ["hogar"],
+      request_budget: 300,
+      request_image_url: "https://sintetico.supabase.invalid/storage/v1/object/public/solicitudes/imagen-0000.webp",
+      expiry_hours: 24,
+    },
+  },
+  fundar_comunidad_v2: {
+    tachar: { p_descripcion: TEXTO_LIBRE },
+    dejar: { p_nombre: "Comunidad Sintetica", p_categoria_id: ID_FILA, p_privada: true, p_creation_id: ID_FILA },
+  },
+  editar_descripcion_comunidad: { tachar: { p_descripcion: TEXTO_LIBRE }, dejar: { p_community_id: ID_FILA } },
+  // El vendedor explica por que revierte un sello: puede nombrar al cliente.
+  loyalty_revertir_evento: { tachar: { p_motivo: "Se equivoco Persona Sintetica" }, dejar: { p_event_id: ID_FILA } },
+  // El vendedor escribe para sus clientes; en las condiciones cabe un WhatsApp o
+  // una direccion. Cada vendedor tiene un solo programa vivo: el nombre no dice cual fallo.
+  loyalty_programa_guardar: {
+    tachar: { p_nombre: "Sellos Sinteticos", p_premio: "Premio sintetico", p_condiciones: TEXTO_LIBRE },
+    dejar: { p_meta_sellos: 10, p_color: "#1F5A4E", p_plantilla: "clasica" },
+  },
 };
 
 /** Los textos de un valor, a cualquier profundidad: lo que no puede aparecer en lo que se manda. */
@@ -480,4 +544,19 @@ test("cada tabla, RPC y nombre de COLUMNAS_REDACTADAS existe en los tipos de la 
     ? true
     : TablasQueNoExisten | NombresQueNoExisten = true;
   assert.equal(sinErratas, true);
+});
+
+/**
+ * La integracion captura TODO error de PostgREST con el cuerpo de la peticion,
+ * y canjear responde P0002 cada vez que alguien abre un enlace caducado o
+ * revocado: sin esta regla, el token de la invitacion viajaria en
+ * contexts.supabase.body de cada uno de esos eventos.
+ */
+test("el token de una invitacion no sale en el cuerpo de canjear ni de la vista previa", () => {
+  // Con la forma del token (64 hex), sintetico: no abre ninguna comunidad.
+  const token = "ab12".repeat(16);
+  assert.equal(sanitizeBodySupabase("canjear_invitacion_comunidad", "p_token", token), REDACTADO);
+  assert.equal(sanitizeBodySupabase("vista_invitacion_comunidad", "p_token", token), REDACTADO);
+  // Las otras RPC de comunidades siguen mandando su argumento, que sirve para diagnosticar.
+  assert.equal(sanitizeBodySupabase("alternar_membresia_comunidad", "p_community_id", ID_FILA), ID_FILA);
 });
