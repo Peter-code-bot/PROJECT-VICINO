@@ -1,7 +1,7 @@
 import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { formatDate, formatPrice, primaryCategorySlug, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { ReportRowActions } from "../report-row-actions";
@@ -10,12 +10,7 @@ import { reporterosPorId } from "@/lib/admin/reporteros";
 export const metadata = { title: "Admin — Productos reportados" };
 
 export default async function ListingsModerationPage() {
-  const supabase = await createClient();
-
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: isAdmin } = user
-    ? await supabase.rpc("has_role", { _user_id: user.id, _role: "admin" })
-    : { data: false };
+  const { supabase, isAdmin } = await requireAdminOrModeratorPage();
 
   // Sin embed de reporter: ver lib/admin/reporteros.ts (la FK va a auth.users
   // y `profiles!reporter_id` respondia 400, que se leia como "sin reportes").
@@ -117,7 +112,7 @@ export default async function ListingsModerationPage() {
                   targetType="listing"
                   targetId={rep.target_id}
                   targetHidden={listing?.is_hidden ?? false}
-                  isAdmin={!!isAdmin}
+                  isAdmin={isAdmin}
                 />
               </div>
             );

@@ -4687,6 +4687,22 @@ export type Database = {
           status: string
         }[]
       }
+      moderate_dismiss_reports_for_target_atomic: {
+        Args: {
+          p_target_id: string
+          p_target_type: Database["public"]["Enums"]["report_target_type"]
+        }
+        Returns: number
+      }
+      moderate_resolve_report_atomic: {
+        Args: {
+          p_hide_target?: boolean
+          p_notes?: string
+          p_report_id: string
+          p_status: string
+        }
+        Returns: undefined
+      }
       moderate_review: {
         Args: {
           p_clear_reported?: boolean

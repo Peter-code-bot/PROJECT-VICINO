@@ -1,12 +1,12 @@
 import { publicProfileName } from "@vicino/shared";
-import { createClient } from "@/lib/supabase/server";
+import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { formatDate } from "@vicino/shared";
 import { DisputeActions } from "./dispute-actions";
 
 export const metadata = { title: "Admin — Disputas" };
 
 export default async function DisputesPage() {
-  const supabase = await createClient();
+  const { supabase } = await requireAdminPage();
 
   const { data: disputes } = await supabase
     .from("disputes")

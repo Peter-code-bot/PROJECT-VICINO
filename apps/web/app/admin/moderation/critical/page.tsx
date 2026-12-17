@@ -1,8 +1,8 @@
 import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
 import { ArrowLeft, AlertOctagon } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
-import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
+import { requireAdminPage } from "@/lib/auth/require-admin-page";
+import { formatDate } from "@vicino/shared";
 import { CriticalReportForm } from "./critical-report-form";
 import { reporterosPorId } from "@/lib/admin/reporteros";
 
@@ -14,7 +14,7 @@ export const metadata = { title: "Admin — Reportes críticos" };
  * ante autoridad mexicana competente — Policía Cibernética / FGR).
  */
 export default async function CriticalReportsPage() {
-  const supabase = await createClient();
+  const { supabase } = await requireAdminPage();
 
   // Sin el embed reporter:profiles!reporter_id dentro del reporte: la FK de
   // reports.reporter_id va a auth.users y PostgREST respondia 400 PGRST200 a

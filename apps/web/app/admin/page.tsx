@@ -1,4 +1,5 @@
-import { requireAdminPage } from "@/lib/auth/require-admin-page";
+import { redirect } from "next/navigation";
+import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { contarComunidad } from "@/lib/admin/metricas-comunidad";
 import {
@@ -13,7 +14,7 @@ import { InventarioVentas, PorAtender, ResumenAdmin } from "@/components/metrica
 
 export const metadata = { title: "Panel de admin" };
 
-type AdminClient = Awaited<ReturnType<typeof requireAdminPage>>["supabase"];
+type AdminClient = Awaited<ReturnType<typeof requireAdminOrModeratorPage>>["supabase"];
 
 async function cargarActividad(supabase: AdminClient, periodo: ReturnType<typeof actividadPeriodo>) {
   const [historial, enVivo] = await Promise.all([
@@ -60,8 +61,11 @@ async function cargarComunidad(supabase: AdminClient) {
 export default async function AdminDashboardPage({ searchParams }: {
   searchParams: Promise<{ vista?: string; desfase?: string }>;
 }) {
-  // La navegación RSC parcial también tiene que comprobar el rol antes de crear el cliente de servicio.
-  const { supabase } = await requireAdminPage();
+  // La navegación RSC parcial también comprueba el rol antes de crear el cliente de servicio.
+  // Quien solo tiene rol moderator se redirige a su única área autorizada (/admin/moderation);
+  // cuentas sin rol admin ni moderator reciben 404 vía notFound().
+  const { supabase, isAdmin } = await requireAdminOrModeratorPage();
+  if (!isAdmin) redirect("/admin/moderation");
   const params = await searchParams;
   const ahora = new Date();
   const periodo = actividadPeriodo(params.vista, params.desfase, ahora);

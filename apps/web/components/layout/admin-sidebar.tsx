@@ -22,10 +22,16 @@ function EnlaceAdmin({ href, ...props }: ComponentProps<"a"> & { href: string })
   return <Link {...props} href={href} aria-label={item?.label} prefetch={false} />;
 }
 
-export function AdminSidebar() {
+export function AdminSidebar({ esAdmin = false }: { esAdmin?: boolean }) {
   const pathname = usePathname();
-  const activo = NAV_ITEMS.find(({ href }) => pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`)))?.href ?? null;
-  const pestanas: TabBarItem[] = NAV_ITEMS.map((item) => {
+  const itemsVisibles = esAdmin
+    ? NAV_ITEMS
+    : NAV_ITEMS.filter((item) => item.href === "/admin/moderation");
+  const activo =
+    itemsVisibles.find(
+      ({ href }) => pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`)),
+    )?.href ?? null;
+  const pestanas: TabBarItem[] = itemsVisibles.map((item) => {
     const Icon = item.icon;
     return {
       href: item.href,
@@ -39,7 +45,7 @@ export function AdminSidebar() {
     <>
       {/* Desktop sidebar */}
       <nav aria-label="Administración" className="hidden flex-col gap-1.5 md:flex">
-        {NAV_ITEMS.map((item) => {
+        {itemsVisibles.map((item) => {
           const { href, label, icon: Icon } = item;
           const isActive = activo === href;
           return (

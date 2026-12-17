@@ -52,7 +52,7 @@ test.beforeAll(async () => {
         hayDatos = disponible;
         if (location.pathname === '/admin/estadisticas') {
           const query = new URLSearchParams(location.search);
-          root.render(<AdminShell>{query.get('seccion') === 'general' ? <>
+          root.render(<AdminShell esAdmin>{query.get('seccion') === 'general' ? <>
             <EncabezadoEstadisticas titulo="Indicadores generales" />
             <ActivacionResumen dato={activacion} /><RecorridoCompraPanel dato={compra} />
           </> : <EstadisticasPanel seccion={query.get('seccion')} subseccion={query.get('subseccion')} />}</AdminShell>);
@@ -66,7 +66,7 @@ test.beforeAll(async () => {
           dia:new Date(inicio + i * 864e5).toISOString().slice(0,10), activos:i === 0 ? null : i+10, visitas:i+15,
         }));
         root.render(<div className="px-4 pb-24">
-          <AdminSidebar />
+          <AdminSidebar esAdmin />
           <main className="space-y-5">
             <ResumenAdmin presencia={disponible ? {estado:'disponible',total:12} : {estado:'error'}} cuentas={72} vendedores={36} ayer={disponible ? 24 : null} ventasMes={4} />
             <PorAtender verificaciones={3} disputas={1} reportes={4} />
@@ -74,6 +74,10 @@ test.beforeAll(async () => {
             <InventarioVentas publicaciones={84} ventas={14} volumen={9700} />
           </main>
         </div>);
+      };
+      window.montarModerador = () => {
+        history.pushState(null, '', '/admin/moderation');
+        root.render(<AdminShell esAdmin={false}><div>Moderación</div></AdminShell>);
       };
       window.montarAdmin();
     `, resolveDir: web, loader: "tsx" },
@@ -200,4 +204,22 @@ test("statistics navigation and a privacy-safe first cohort", async ({ page }, t
     await expect(page.getByRole("status")).toHaveText(texto);
     await expect(page.getByText(/\d+ de \d+ cuentas/)).toHaveCount(0);
   }
+});
+
+test("moderator sidebar exposes only Moderación and hides all admin sections", async ({ page }, testInfo) => {
+  await page.evaluate(() => (window as unknown as { montarModerador: () => void }).montarModerador());
+  await expect(page).toHaveURL(/\/admin\/moderation$/);
+  await expect(page.getByText("Panel de moderación", { exact: true })).toBeVisible();
+  await expect(page.getByText("Panel de admin", { exact: true })).toHaveCount(0);
+  const nav = page.getByRole("navigation", { name: "Administración" });
+  const links = nav.getByRole("link");
+  await expect(links).toHaveCount(testInfo.project.name === "mobile" ? 1 : 2);
+  await expect(nav.getByRole("link", { name: "Moderación" })).toHaveAttribute("href", "/admin/moderation");
+  if (testInfo.project.name !== "mobile") {
+    await expect(nav.getByRole("link", { name: "Moderación" })).toHaveAttribute("aria-current", "page");
+  }
+  for (const oculto of ["Panel", "Estadísticas", "Usuarios", "Verificaciones", "Comunidades", "Comunidad", "Disputas"]) {
+    await expect(nav.getByRole("link", { name: oculto })).toHaveCount(0);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
