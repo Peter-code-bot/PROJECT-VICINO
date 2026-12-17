@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { captureMessage } from "@sentry/nextjs";
+import { reportarMensaje } from "@/lib/observability/reportar";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
@@ -64,7 +64,7 @@ function api(): ApiMfa {
 /** Solo lo inesperado, con etiquetas fijas: nunca el error, la clave ni el código. */
 function reportar(etapa: Etapa, fallo: Fallo) {
   if (!fallo.reportar) return;
-  captureMessage("Segundo factor: fallo inesperado", { level: "warning", tags: etiquetasDeFallo(etapa, fallo) });
+  reportarMensaje("Segundo factor: fallo inesperado", { level: "warning", tags: etiquetasDeFallo(etapa, fallo) });
 }
 
 /**
@@ -122,7 +122,7 @@ export function SegundoFactor() {
     switch (resultado.tipo) {
       case "lista":
         if (!resultado.qr) {
-          captureMessage("Segundo factor: QR inutilizable", {
+          reportarMensaje("Segundo factor: QR inutilizable", {
             level: "warning",
             tags: { pantalla: "segundo-factor", etapa: "preparar", motivo: "qr" },
           });

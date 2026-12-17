@@ -64,7 +64,7 @@ test.beforeAll(async () => {
             namespace: archivo.includes("sentry") ? "sentry-espia" : "supabase-falso",
           }));
           build.onLoad({ filter: /.*/, namespace: "sentry-espia" }, () => ({
-            contents: "export function captureMessage(...args){ window.sentry.push(args); } export function captureException(...args){ window.sentry.push(args); }",
+            contents: "export function getClient(){ return {}; } export function captureMessage(...args){ window.sentry.push(args); } export function captureException(...args){ window.sentry.push(args); }",
             loader: "js",
           }));
           // supabase.auth.mfa con el comportamiento de supabase-js: { data, error }.
