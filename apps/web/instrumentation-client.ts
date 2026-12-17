@@ -8,6 +8,7 @@ import {
   opcionesDeReplay,
   transporteConSaneoDeReplay,
 } from "./lib/observability/saneo-replay";
+import { rutaSinReplay } from "./lib/observability/rutas-sin-replay";
 import { sanitizeBodySupabase } from "./lib/observability/saneo-supabase";
 import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./lib/observability/saneo-ubicacion";
 
@@ -84,7 +85,8 @@ if (!isCapacitor) {
     // Es el mismo beforeSend de la app nativa (lib/observability/ruido-conocido.ts).
     beforeSend: antesDeEnviarError,
   });
-  void cargarReplay();
+  // En /pagar Replay no se carga (Pago al recibir, B15); la pantalla lo detiene si ya venia cargado.
+  if (typeof window === "undefined" || !rutaSinReplay(window.location.pathname)) void cargarReplay();
 } else {
   // Arranca imports del SDK antes de hidratar; el componente es fallback.
   void iniciarSentryNativo().catch(() => {});

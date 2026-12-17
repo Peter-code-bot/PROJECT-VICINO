@@ -40,6 +40,8 @@
     "@sentry/capacitor": "4.0.0",
     "@sentry/nextjs": "10.75.2",
     "@sentry/react": "10.43.0",
+    "@stripe/react-stripe-js": "8.0.1",
+    "@stripe/stripe-js": "10.5.1",
     "@supabase/sentry-js-integration": "0.3.0",
     "@supabase/ssr": "^0.9.0",
     "@supabase/supabase-js": "^2.99.3",

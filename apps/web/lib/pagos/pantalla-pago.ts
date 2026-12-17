@@ -1,0 +1,93 @@
+import type { Stripe } from "@stripe/stripe-js";
+import { rutaDePago } from "./acciones";
+import type { EstadoOrden } from "./tipos";
+
+/**
+ * Logica de la pantalla /pagar/[orden], sin React ni red, para probarla con
+ * node:test. La pantalla (app/(marketplace)/pagar/[orden]/pagar-orden.tsx)
+ * solo pinta lo que sale de aqui.
+ */
+
+/** Lo que dice la pantalla antes del formulario de la tarjeta (riesgo de debito del design). */
+export const TEXTO_APARTADO =
+  "Tu banco aparta el monto en tu tarjeta, pero nadie lo cobra todavía. Solo se cobra cuando " +
+  "recibes el producto y le das el código al vendedor. Si la entrega no ocurre, el apartado se libera.";
+export const TEXTO_DEBITO =
+  "Con tarjeta de débito, tu banco puede mostrar el apartado como un cargo desde ahora. Si la " +
+  "venta se cancela o vence, el banco lo libera, aunque algunos tardan unos días.";
+
+type CargarStripe = (llave: string, opciones: { stripeAccount: string }) => Promise<Stripe | null>;
+
+const enMemoria = new Map<string, Promise<Stripe | null>>();
+
+/**
+ * Stripe.js para la cuenta del vendedor (cargos directos): `stripeAccount` va
+ * en la carga, no en cada llamada. Una sola carga por llave y cuenta, porque
+ * <Elements> exige que la promesa no cambie entre renders. `cargar` se inyecta
+ * en las pruebas; en la pantalla es loadStripe de @stripe/stripe-js/pure, que
+ * no mete el script de Stripe hasta que se llama.
+ */
+export function cargarStripeDeCuenta(llave: string, cuenta: string, cargar: CargarStripe): Promise<Stripe | null> {
+  const clave = `${llave}\u0000${cuenta}`;
+  let promesa = enMemoria.get(clave);
+  if (!promesa) {
+    promesa = cargar(llave, { stripeAccount: cuenta }).catch((error: unknown) => {
+      // Una carga fallida (red, bloqueador) no se queda en memoria: el reintento vuelve a pedirla.
+      enMemoria.delete(clave);
+      throw error;
+    });
+    enMemoria.set(clave, promesa);
+  }
+  return promesa;
+}
+
+/** Solo para pruebas. */
+export function olvidarCargasDeStripe(): void {
+  enMemoria.clear();
+}
+
+/**
+ * A donde regresa Stripe si el banco pide salir de la pagina (3D Secure fuera
+ * del iframe, metodos con redireccion). Siempre el mismo origen de la app; el
+ * `volver=1` hace que la pantalla sincronice al cargar.
+ */
+export function urlDeRegreso(origen: string, ordenId: string): string {
+  const url = new URL(rutaDePago(ordenId), origen);
+  url.searchParams.set("volver", "1");
+  return url.toString();
+}
+
+export type SiguientePaso =
+  | { tipo: "pagar" }
+  | { tipo: "apartado" }
+  | { tipo: "cerrada"; mensaje: string };
+
+/**
+ * Que hace la pantalla con el estado que devuelve `sincronizar`. Solo
+ * `autorizada` (o algo posterior) cuenta como apartado: la pantalla nunca lo
+ * da por hecho con la sola respuesta de Stripe.js, la funcion vuelve a leer el
+ * PaymentIntent (I1).
+ */
+export function siguientePaso(estado: EstadoOrden): SiguientePaso {
+  switch (estado) {
+    case "pendiente_pago":
+      return { tipo: "pagar" };
+    case "autorizada":
+    case "captura_pendiente":
+    case "captura_fallida":
+    case "cobrada":
+    case "en_disputa":
+      return { tipo: "apartado" };
+    case "cancelada":
+      return { tipo: "cerrada", mensaje: "Esta orden se canceló y no se apartó nada en tu tarjeta." };
+    case "expirada":
+      return { tipo: "cerrada", mensaje: "Se acabó el tiempo para pagar esta orden. Puedes pedirle al vendedor una nueva." };
+    case "reembolsada":
+      return { tipo: "cerrada", mensaje: "Esta orden ya se reembolsó." };
+  }
+}
+
+/** Ruta del chat al que vuelve el comprador; sin chat (orden anonima tras una baja), a mensajes. */
+export function rutaDeRegresoAlChat(chatId: string | null): string {
+  return chatId ? `/chat/${encodeURIComponent(chatId)}` : "/chat";
+}
