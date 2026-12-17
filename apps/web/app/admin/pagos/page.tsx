@@ -10,6 +10,7 @@ import {
   FormCapturaFallida,
   FormDesvincularCuenta,
   FormHabilitarVendedor,
+  FormResolverDisputa,
   FormResolverReclamo,
 } from "./panel-pagos";
 
@@ -82,7 +83,7 @@ export default async function AdminPagosPage() {
   await requireAdminPage();
   const admin = createAdminClient();
 
-  const [cuentas, alertas, reclamos, fallidas, recientes] = await Promise.all([
+  const [cuentas, alertas, reclamos, fallidas, recientes, disputas] = await Promise.all([
     admin
       .from("pagos_cuentas_vendedor")
       .select("id, user_id, habilitado_piloto, estado, puede_cobrar, suspendida_motivo, cuenta_externa_id, ventas_protegidas_ok, vinculaciones, actualizada_at")
@@ -102,7 +103,12 @@ export default async function AdminPagosPage() {
       .limit(100),
     admin.from("ordenes_pago").select(COLUMNAS_ORDEN).eq("estado", "captura_fallida").order("creada_at", { ascending: true }).limit(100),
     admin.from("ordenes_pago").select(COLUMNAS_ORDEN).order("creada_at", { ascending: false }).limit(50),
+    admin.from("ordenes_pago").select(COLUMNAS_ORDEN).eq("estado", "en_disputa").order("creada_at", { ascending: true }).limit(100),
   ]);
+  // En disputa sin reclamo abierto: pago o reembolso fuera de banda. Las de
+  // reclamo abierto se resuelven en su reclamo.
+  const ordenesConReclamo = new Set((reclamos.data ?? []).map((r) => r.orden_id));
+  const disputasSinReclamo = ((disputas.data ?? []) as FilaOrden[]).filter((o) => !ordenesConReclamo.has(o.id));
 
   // Las ordenes de los reclamos abiertos, por si no estan entre las recientes.
   const idsOrdenesReclamo = [...new Set((reclamos.data ?? []).map((r) => r.orden_id))];
@@ -118,7 +124,7 @@ export default async function AdminPagosPage() {
     ...new Set(
       [
         ...(cuentas.data ?? []).map((c) => c.user_id),
-        ...[...ordenPorId.values(), ...((fallidas.data ?? []) as FilaOrden[])].flatMap((o) => [o.buyer_id, o.seller_id]),
+        ...[...ordenPorId.values(), ...((fallidas.data ?? []) as FilaOrden[]), ...disputasSinReclamo].flatMap((o) => [o.buyer_id, o.seller_id]),
       ].filter((id): id is string => !!id),
     ),
   ];
@@ -220,6 +226,24 @@ export default async function AdminPagosPage() {
                 </li>
               );
             })}
+          </ul>
+        )}
+      </Seccion>
+
+      <Seccion titulo="Disputas sin reclamo" vacio={!disputas.error && !reclamos.error && disputasSinReclamo.length === 0}>
+        {disputas.error || reclamos.error ? (
+          <ErrorDeLectura que="las disputas" />
+        ) : (
+          <ul className="space-y-3">
+            {disputasSinReclamo.map((o) => (
+              <li key={o.id} className="space-y-2 rounded-lg border p-4 text-sm">
+                {filaOrden(o)}
+                <p className="text-muted-foreground">
+                  El procesador movió este pago por fuera de VICINO. Revisa el pago en el procesador antes de decidir.
+                </p>
+                <FormResolverDisputa ordenId={o.id} />
+              </li>
+            ))}
           </ul>
         )}
       </Seccion>

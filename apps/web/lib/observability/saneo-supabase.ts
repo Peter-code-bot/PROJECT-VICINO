@@ -181,6 +181,7 @@ export const COLUMNAS_REDACTADAS = {
   pagos_desvincular_cuenta: ["p_nota"],
   resolver_reclamo_orden: ["p_nota"],
   pagos_resolver_captura_fallida: ["p_nota"],
+  pagos_resolver_disputa: ["p_nota"],
   pagos_atender_alerta: ["p_nota"],
 } as const satisfies ReglasDeRedaccion;
 

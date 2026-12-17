@@ -14,7 +14,7 @@ const VISIBLES = [
   "categoria_no_permitida", "estado_no_permite", "orden_no_autorizada", "sin_codigo", "codigo_bloqueado",
   "codigo_congelado", "codigo_vencido", "limite_revelaciones", "cuenta_no_coincide", "reclamo_fuera_de_plazo",
   "reclamo_ya_abierto", "reclamo_ya_respondido", "respuesta_fuera_de_plazo", "reclamo_cerrado",
-  "resultado_no_aplicable", "cuenta_ya_vinculada", "cuenta_en_uso", "cuenta_con_ordenes", "cuenta_con_ordenes_vivas",
+  "resultado_no_aplicable", "reclamo_abierto", "contracargo_abierto", "operacion_pendiente", "cuenta_ya_vinculada", "cuenta_en_uso", "cuenta_con_ordenes", "cuenta_con_ordenes_vivas",
   "venta_con_orden_viva", "usa_codigo_entrega", "usa_cancelar_orden", "tope_primeras_ventas", "tope_semanal_vendedor",
   "tope_ordenes_abiertas", "tope_semanal_comprador", "demasiados_intentos",
   "monto_fuera_de_rango", "codigo_invalido", "motivo_invalido", "descripcion_invalida", "evidencia_invalida",

@@ -3,7 +3,7 @@
 -- Antes, correr las reversas de 20261217090500 y 20261217090600, de la mas
 -- nueva a la mas vieja.
 --
--- Quita las cinco RPC de admin y su interna pagos_exigir_admin. No toca datos:
+-- Quita las seis RPC de admin y su interna pagos_exigir_admin. No toca datos:
 -- lo que escribieron (audit_log, reclamos, alertas, operaciones) se queda. Sin
 -- ellas /admin/pagos falla: apagar antes PAGOS_HABILITADO.
 --
@@ -13,6 +13,7 @@
 SET LOCAL lock_timeout = '5s';
 
 DROP FUNCTION IF EXISTS public.pagos_atender_alerta(uuid, uuid, text);
+DROP FUNCTION IF EXISTS public.pagos_resolver_disputa(uuid, uuid, text, text, integer);
 DROP FUNCTION IF EXISTS public.pagos_resolver_captura_fallida(uuid, uuid, text, text);
 DROP FUNCTION IF EXISTS public.resolver_reclamo_orden(uuid, uuid, text, text, integer);
 DROP FUNCTION IF EXISTS public.pagos_desvincular_cuenta(uuid, uuid, text);

@@ -3334,6 +3334,16 @@ export type Database = {
         }
         Returns: Json
       }
+      pagos_resolver_disputa: {
+        Args: {
+          p_actor_id: string
+          p_monto_reembolso?: number
+          p_nota: string
+          p_orden_id: string
+          p_resultado: string
+        }
+        Returns: Json
+      }
       resolver_reclamo_orden: {
         Args: {
           p_actor_id: string

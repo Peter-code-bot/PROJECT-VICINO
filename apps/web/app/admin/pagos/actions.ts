@@ -13,13 +13,14 @@ import {
   habilitarVendedorSchema,
   leerFormulario,
   resolverCapturaFallidaSchema,
+  resolverDisputaSchema,
   resolverReclamoSchema,
 } from "@/lib/pagos/admin-esquemas";
 
 export type EstadoAccionPagos = { error?: string; ok?: true };
 
 /**
- * Lo comun de las cinco acciones, en el orden de app/admin/users/actions.ts:
+ * Lo comun de las seis acciones, en el orden de app/admin/users/actions.ts:
  * sesion de admin -> segunda clave -> cuota de escritura -> zod. El actor sale
  * de la sesion, nunca del formulario, y el RPC vuelve a comprobar que sea admin
  * y que no sea parte. El cliente de servicio se crea solo despues de todo eso.
@@ -84,6 +85,20 @@ export async function resolverReclamo(_prev: EstadoAccionPagos, formData: FormDa
   const { error } = await createAdminClient().rpc("resolver_reclamo_orden", {
     p_actor_id: listo.actorId,
     p_reclamo_id: reclamoId,
+    p_resultado: resultado,
+    p_nota: nota,
+    ...(montoCentavos === null ? {} : { p_monto_reembolso: montoCentavos }),
+  });
+  return terminar(error);
+}
+
+export async function resolverDisputa(_prev: EstadoAccionPagos, formData: FormData): Promise<EstadoAccionPagos> {
+  const listo = await preparar(resolverDisputaSchema, formData);
+  if (!listo.ok) return listo.estado;
+  const { ordenId, resultado, nota, montoCentavos } = listo.datos;
+  const { error } = await createAdminClient().rpc("pagos_resolver_disputa", {
+    p_actor_id: listo.actorId,
+    p_orden_id: ordenId,
     p_resultado: resultado,
     p_nota: nota,
     ...(montoCentavos === null ? {} : { p_monto_reembolso: montoCentavos }),

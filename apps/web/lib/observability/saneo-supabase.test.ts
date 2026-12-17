@@ -195,6 +195,10 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     tachar: { p_nota: TEXTO_LIBRE },
     dejar: { p_actor_id: ID_FILA, p_orden_id: ID_FILA, p_accion: "reintentar" },
   },
+  pagos_resolver_disputa: {
+    tachar: { p_nota: TEXTO_LIBRE },
+    dejar: { p_actor_id: ID_FILA, p_orden_id: ID_FILA, p_resultado: "reembolso_parcial", p_monto_reembolso: 15050 },
+  },
   pagos_atender_alerta: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA, p_alerta_id: ID_FILA } },
 };
 

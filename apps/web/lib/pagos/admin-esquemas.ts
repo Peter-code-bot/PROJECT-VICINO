@@ -56,6 +56,33 @@ export const resolverReclamoSchema = z
     return { reclamoId: datos.reclamoId, resultado: datos.resultado, nota: datos.nota, montoCentavos };
   });
 
+/** Disputa sin reclamo (pagos_resolver_disputa): mismos resultados que un reclamo. */
+export const resolverDisputaSchema = z
+  .object({
+    ordenId: id,
+    resultado: z.enum(RESULTADOS_RECLAMO, { error: "accion_invalida" }),
+    nota,
+    monto: z.string().optional(),
+  })
+  .transform((datos, ctx) => {
+    const monto = datos.monto?.trim() ?? "";
+    let montoCentavos: number | null = null;
+    if (datos.resultado === "reembolso_parcial") {
+      const centavos = pesosACentavos(monto);
+      if (centavos === null || centavos <= 0) {
+        ctx.addIssue({ code: "custom", message: "monto_invalido", path: ["monto"] });
+        return z.NEVER;
+      }
+      montoCentavos = centavos;
+    } else if (monto !== "") {
+      // Un monto con otro resultado no se ignora: es una senal de que quien
+      // resuelve creyo estar reembolsando una parte.
+      ctx.addIssue({ code: "custom", message: "monto_invalido", path: ["monto"] });
+      return z.NEVER;
+    }
+    return { ordenId: datos.ordenId, resultado: datos.resultado, nota: datos.nota, montoCentavos };
+  });
+
 export const resolverCapturaFallidaSchema = z.object({
   ordenId: id,
   accion: z.enum(ACCIONES_CAPTURA_FALLIDA, { error: "accion_invalida" }),

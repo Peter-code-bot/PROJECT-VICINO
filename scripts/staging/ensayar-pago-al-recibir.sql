@@ -1,7 +1,7 @@
 -- Ensayo STAGING de Pago al recibir: cuerpos exactos de las migraciones
 -- 20261217090000 a 20261217090500, en orden, y validaciones que lanzan si algo
 -- falla. Generado desde esas migraciones (T-07 de
--- openspec/changes/2026-12-06-pago-al-recibir/tasks.md). El cron (120600) no
+-- openspec/changes/2026-12-06-pago-al-recibir/tasks.md). El cron (20261217090600) no
 -- entra: crea jobs de pg_cron fuera de esta transaccion logica.
 --
 -- Una sola transaccion que termina en ROLLBACK: no deja nada. NO pegar un
@@ -2408,10 +2408,13 @@ BEGIN
        'pago.sincronizado', 'contracargo.abierto', 'contracargo.cerrado', 'cuenta.actualizada') THEN
     RAISE EXCEPTION 'pagos: evento invalido' USING ERRCODE = 'PT422', HINT = 'evento_invalido';
   END IF;
+  -- Nace arrendado 2 minutos, igual que pagos_tomar_eventos: el webhook ya lo
+  -- procesa en segundo plano y el trabajador no debe tomarlo a la vez (si no,
+  -- un reserva.fallida contaria dos intentos fallidos).
   INSERT INTO public.pagos_eventos (proveedor, evento_externo_id, tipo, cuenta_externa_id, objeto_id,
-    contracargo_id, livemode)
+    contracargo_id, livemode, siguiente_intento_at)
   VALUES (p_proveedor, p_evento_externo_id, p_tipo, p_cuenta_externa_id, p_objeto_id,
-    nullif(btrim(p_contracargo_id), ''), p_livemode)
+    nullif(btrim(p_contracargo_id), ''), p_livemode, now() + interval '2 minutes')
   ON CONFLICT (proveedor, evento_externo_id) DO NOTHING
   RETURNING id INTO v_id;
   RETURN v_id;
@@ -2881,6 +2884,7 @@ $verify$;
 --   pagos_desvincular_cuenta         suelta la cuenta del proveedor
 --   resolver_reclamo_orden           cierra un reclamo con su resultado
 --   pagos_resolver_captura_fallida   reintenta o cancela una captura fallida
+--   pagos_resolver_disputa           cierra una disputa sin reclamo
 --   pagos_atender_alerta             marca una alerta como atendida
 -- Interna nueva, sin EXECUTE salvo el dueno:
 --   pagos_exigir_admin  canal, admin y nota, en ese orden.
@@ -3149,6 +3153,109 @@ BEGIN
 END
 $$;
 
+-- Disputa sin reclamo (pago o reembolso fuera de banda): sin esta RPC la orden
+-- se quedaba en en_disputa para siempre. Mismos resultados y reglas que
+-- resolver_reclamo_orden. No aplica con un reclamo abierto (eso es
+-- resolver_reclamo_orden), con un contracargo abierto (lo cierra el proveedor)
+-- ni con una operacion pendiente (el trabajador aun no termina).
+CREATE FUNCTION public.pagos_resolver_disputa(p_actor_id uuid, p_orden_id uuid, p_resultado text, p_nota text,
+  p_monto_reembolso integer DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_orden     public.ordenes_pago%ROWTYPE;
+  v_pendiente integer;
+  v_monto     integer;
+  v_a         text;
+  v_op        uuid;
+  v_verif     boolean;
+BEGIN
+  PERFORM public.pagos_exigir_admin(p_actor_id, p_nota);
+  v_orden := public.pagos_bloquear_orden(p_orden_id);
+  IF v_orden.id IS NULL THEN
+    RAISE EXCEPTION 'pagos: orden no disponible' USING ERRCODE = 'PT404', HINT = 'orden_no_disponible';
+  END IF;
+  IF p_actor_id IN (v_orden.buyer_id, v_orden.seller_id) THEN
+    RAISE EXCEPTION 'pagos: el admin es parte' USING ERRCODE = '42501', HINT = 'admin_es_parte';
+  END IF;
+  IF p_resultado IS NULL
+     OR p_resultado NOT IN ('anular', 'capturar', 'reembolso_total', 'reembolso_parcial', 'sin_efecto') THEN
+    RAISE EXCEPTION 'pagos: accion invalida' USING ERRCODE = 'PT422', HINT = 'accion_invalida';
+  END IF;
+  IF v_orden.estado <> 'en_disputa' THEN
+    RAISE EXCEPTION 'pagos: estado no permite' USING ERRCODE = 'PT409', HINT = 'estado_no_permite';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.ordenes_reclamos r WHERE r.orden_id = v_orden.id AND r.estado = 'abierto') THEN
+    RAISE EXCEPTION 'pagos: hay un reclamo abierto' USING ERRCODE = 'PT409', HINT = 'reclamo_abierto';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.pagos_contracargos c WHERE c.orden_id = v_orden.id AND c.estado = 'abierto') THEN
+    RAISE EXCEPTION 'pagos: hay un contracargo abierto' USING ERRCODE = 'PT409', HINT = 'contracargo_abierto';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.pagos_operaciones op WHERE op.orden_id = v_orden.id AND op.estado = 'pendiente') THEN
+    RAISE EXCEPTION 'pagos: operacion pendiente' USING ERRCODE = 'PT409', HINT = 'operacion_pendiente';
+  END IF;
+
+  v_pendiente := v_orden.monto_capturado - v_orden.monto_reembolsado;
+  IF p_resultado IN ('anular', 'capturar') THEN
+    IF v_orden.monto_capturado > 0 THEN
+      RAISE EXCEPTION 'pagos: resultado no aplicable' USING ERRCODE = 'PT409', HINT = 'resultado_no_aplicable';
+    END IF;
+    IF p_resultado = 'capturar' THEN
+      SELECT ce.verificado_at IS NOT NULL INTO v_verif
+        FROM public.ordenes_codigo_entrega ce WHERE ce.orden_id = v_orden.id;
+      IF NOT coalesce(v_verif, false) OR v_orden.pago_externo_id IS NULL THEN
+        RAISE EXCEPTION 'pagos: resultado no aplicable' USING ERRCODE = 'PT409', HINT = 'resultado_no_aplicable';
+      END IF;
+    END IF;
+  ELSE
+    IF v_orden.monto_capturado = 0 OR (p_resultado <> 'sin_efecto' AND v_pendiente <= 0) THEN
+      RAISE EXCEPTION 'pagos: resultado no aplicable' USING ERRCODE = 'PT409', HINT = 'resultado_no_aplicable';
+    END IF;
+    IF p_resultado = 'reembolso_parcial'
+       AND (p_monto_reembolso IS NULL OR p_monto_reembolso <= 0 OR p_monto_reembolso >= v_pendiente) THEN
+      RAISE EXCEPTION 'pagos: monto invalido' USING ERRCODE = 'PT422', HINT = 'monto_invalido';
+    END IF;
+  END IF;
+
+  v_monto := CASE p_resultado WHEN 'reembolso_total' THEN v_pendiente
+                              WHEN 'reembolso_parcial' THEN p_monto_reembolso END;
+  v_a := CASE p_resultado WHEN 'anular' THEN 'cancelada'
+                          WHEN 'capturar' THEN 'captura_pendiente'
+                          WHEN 'sin_efecto' THEN 'cobrada' END;
+
+  IF v_a IS NOT NULL THEN
+    PERFORM public.pagos_cambiar_estado(v_orden.id, 'en_disputa', v_a, 'disputa.resuelta', p_actor_id,
+      jsonb_build_object('resultado', p_resultado));
+  ELSE
+    INSERT INTO public.ordenes_historial (orden_id, de, a, evento, actor_id, datos)
+    VALUES (v_orden.id, NULL, NULL, 'disputa.resuelta', p_actor_id,
+            jsonb_build_object('resultado', p_resultado, 'monto', v_monto));
+  END IF;
+
+  IF p_resultado = 'anular' AND v_orden.pago_externo_id IS NOT NULL THEN
+    v_op := public.pagos_crear_operacion(v_orden.id, 'anular', v_orden.monto_autorizado, p_actor_id, interval '0');
+  ELSIF p_resultado = 'capturar' THEN
+    v_op := public.pagos_crear_operacion(v_orden.id, 'capturar', v_orden.monto_autorizado, p_actor_id, interval '0');
+  ELSIF v_monto IS NOT NULL THEN
+    v_op := public.pagos_crear_operacion(v_orden.id, 'reembolsar', v_monto, p_actor_id, interval '0');
+  END IF;
+
+  UPDATE public.pagos_alertas
+     SET atendida_at = now(), atendida_por = p_actor_id, nota = btrim(p_nota)
+   WHERE tipo = 'fuera_de_banda' AND orden_id = v_orden.id AND atendida_at IS NULL;
+
+  INSERT INTO public.audit_log (actor_id, action, target_type, target_id, metadata)
+  VALUES (p_actor_id, 'pagos.pagos_resolver_disputa', 'orden_pago', v_orden.id::text,
+          jsonb_build_object('resultado', p_resultado, 'monto_reembolso', v_monto,
+                             'operacion_id', v_op, 'nota', btrim(p_nota)));
+
+  RETURN jsonb_build_object('estado', coalesce(v_a, v_orden.estado), 'operacion_id', v_op);
+END
+$$;
+
 -- Una alerta ya atendida cuenta como no disponible: no se pisa la nota.
 CREATE FUNCTION public.pagos_atender_alerta(p_actor_id uuid, p_alerta_id uuid, p_nota text)
 RETURNS void
@@ -3183,12 +3290,14 @@ REVOKE ALL ON FUNCTION public.pagos_habilitar_vendedor_piloto(uuid, uuid, boolea
 REVOKE ALL ON FUNCTION public.pagos_desvincular_cuenta(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.resolver_reclamo_orden(uuid, uuid, text, text, integer) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.pagos_resolver_captura_fallida(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.pagos_resolver_disputa(uuid, uuid, text, text, integer) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.pagos_atender_alerta(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.pagos_habilitar_vendedor_piloto(uuid, uuid, boolean, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.pagos_desvincular_cuenta(uuid, uuid, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.resolver_reclamo_orden(uuid, uuid, text, text, integer) TO service_role;
 GRANT EXECUTE ON FUNCTION public.pagos_resolver_captura_fallida(uuid, uuid, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.pagos_resolver_disputa(uuid, uuid, text, text, integer) TO service_role;
 GRANT EXECUTE ON FUNCTION public.pagos_atender_alerta(uuid, uuid, text) TO service_role;
 
 DO $verify$
@@ -3208,6 +3317,7 @@ BEGIN
     'public.pagos_desvincular_cuenta(uuid, uuid, text)',
     'public.resolver_reclamo_orden(uuid, uuid, text, text, integer)',
     'public.pagos_resolver_captura_fallida(uuid, uuid, text, text)',
+    'public.pagos_resolver_disputa(uuid, uuid, text, text, integer)',
     'public.pagos_atender_alerta(uuid, uuid, text)']
   LOOP
     IF f <> 'public.pagos_exigir_admin(uuid, text)' THEN
@@ -3255,12 +3365,10 @@ $verify$;
 --                               BEFORE INSERT (zz_) y nunca rompe el chat: si
 --                               falla, deja pasar el mensaje con un WARNING.
 --
--- OJO, orden de archivos: 20261214120000_comunidades_organizadores.sql
--- reescribe delete_user_data y ordena DESPUES de este archivo. En produccion
--- esta migracion se aplica despues (y gana); en una base nueva que corre las
--- migraciones por nombre, la de comunidades pisaria el chequeo de pagos.
--- Quien cambie delete_user_data despues de esto tiene que conservar las dos
--- lineas de pagos.
+-- Orden de archivos: 20261214120000_comunidades_organizadores.sql reescribe
+-- delete_user_data y ordena ANTES de este archivo, asi que aqui se parte de su
+-- cuerpo y este gana. Quien cambie delete_user_data despues de esto tiene que
+-- conservar las dos lineas de pagos.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
 -- Reversion: docs/rollback/20261217090500_pagos_cambios_venta_y_chat_rollback.sql
@@ -3742,6 +3850,9 @@ BEGIN
       RETURN NEW;
     END IF;
 
+    -- Mismo orden de candados que validar_codigo_entrega y revelar_codigo_entrega
+    -- (primero el chat, luego el codigo), para no trabarse con ellas.
+    PERFORM 1 FROM public.chats c WHERE c.id = NEW.chat_id FOR UPDATE;
     UPDATE public.ordenes_codigo_entrega SET congelado = true WHERE orden_id = v_hallada;
     INSERT INTO public.ordenes_historial (orden_id, de, a, evento, actor_id, datos)
     VALUES (v_hallada, NULL, NULL, 'codigo_en_chat', NEW.autor_id, jsonb_build_object('mensaje', NEW.id));
@@ -3811,7 +3922,6 @@ BEGIN
   END IF;
 END
 $verify$;
-
 
 -- ===========================================================================
 -- VALIDACIONES (como postgres)

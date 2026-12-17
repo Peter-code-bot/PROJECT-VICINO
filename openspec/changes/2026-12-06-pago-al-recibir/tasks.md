@@ -461,6 +461,15 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   proveedor confirme; `reembolso_parcial` (con captura y `0 < monto < capturado - reembolsado`,
   si no `PT422 monto_invalido`) -> `reembolsar`; `sin_efecto` (con captura) -> `cobrada`. Lo que
   no aplica -> `PT409 resultado_no_aplicable`; otro texto -> `PT422 accion_invalida`.
+- `pagos_resolver_disputa(p_actor_id, p_orden_id, p_resultado, p_nota, p_monto_reembolso DEFAULT NULL)`
+  (anadida el 17-dic tras la revision T-32): la salida de una orden `en_disputa` SIN reclamo (pago o
+  reembolso fuera de banda). Mismos resultados y reglas que `resolver_reclamo_orden`, evento
+  `disputa.resuelta`, atiende la alerta `fuera_de_banda`. `PT409 reclamo_abierto` (va por su reclamo),
+  `contracargo_abierto` (lo cierra el proveedor), `operacion_pendiente` (el trabajador no ha terminado),
+  `estado_no_permite` fuera de `en_disputa`. Mensajes: `reclamo_abierto` "Esta orden tiene un reclamo
+  abierto: resuelvelo desde el reclamo."; `contracargo_abierto` "Hay un contracargo abierto: lo cierra
+  el procesador."; `operacion_pendiente` "Hay un movimiento en curso con el procesador. Espera a que
+  termine.".
 - `pagos_resolver_captura_fallida(p_actor_id uuid, p_orden_id uuid, p_accion text, p_nota text)
   RETURNS jsonb` -> `{estado, operacion_id}`. Solo `captura_fallida` (`PT409 estado_no_permite`);
   `reintentar` -> `captura_pendiente` + `capturar`; `cancelar` -> `cancelada` + `anular`; otro ->

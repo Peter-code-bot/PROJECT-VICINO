@@ -6,6 +6,7 @@ import {
   habilitarVendedorSchema,
   leerFormulario,
   resolverCapturaFallidaSchema,
+  resolverDisputaSchema,
   resolverReclamoSchema,
 } from "./admin-esquemas";
 
@@ -60,6 +61,21 @@ test("admin-esquemas: los otros resultados rechazan monto y no lo mandan", () =>
     leerFormulario(resolverReclamoSchema, form({ reclamoId: ID, resultado: "regalar", nota: NOTA })),
     { ok: false, error: "accion_invalida" },
   );
+});
+
+test("admin-esquemas: disputa sin reclamo, con la orden y las mismas reglas de monto", () => {
+  const disputa = (resultado: string, monto?: string) =>
+    leerFormulario(resolverDisputaSchema, form({ ordenId: ID, resultado, nota: NOTA, ...(monto === undefined ? {} : { monto }) }));
+  assert.deepEqual(disputa("reembolso_parcial", "150.5"), {
+    ok: true,
+    datos: { ordenId: ID, resultado: "reembolso_parcial", nota: NOTA, montoCentavos: 15050 },
+  });
+  assert.deepEqual(disputa("reembolso_parcial"), { ok: false, error: "monto_invalido" });
+  assert.deepEqual(disputa("sin_efecto"), { ok: true, datos: { ordenId: ID, resultado: "sin_efecto", nota: NOTA, montoCentavos: null } });
+  assert.deepEqual(disputa("sin_efecto", "100"), { ok: false, error: "monto_invalido" });
+  assert.deepEqual(disputa("regalar"), { ok: false, error: "accion_invalida" });
+  assert.deepEqual(leerFormulario(resolverDisputaSchema, form({ ordenId: "x", resultado: "anular", nota: NOTA })),
+    { ok: false, error: "solicitud_invalida" });
 });
 
 test("admin-esquemas: ids, acciones y banderas", () => {

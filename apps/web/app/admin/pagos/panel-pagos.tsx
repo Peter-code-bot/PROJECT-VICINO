@@ -8,6 +8,7 @@ import {
   desvincularCuenta,
   habilitarVendedor,
   resolverCapturaFallida,
+  resolverDisputa,
   resolverReclamo,
   type EstadoAccionPagos,
 } from "./actions";
@@ -106,6 +107,36 @@ export function FormResolverReclamo({ reclamoId }: { reclamoId: string }) {
   return (
     <FormularioAdmin accion={resolverReclamo} boton="Resolver reclamo" hecho="Listo: el reclamo quedó resuelto.">
       <input type="hidden" name="reclamoId" value={reclamoId} />
+      <label htmlFor={idResultado} className="block text-sm">
+        Resultado
+        <select id={idResultado} name="resultado" required value={resultado} onChange={(e) => setResultado(e.target.value)} className={campo}>
+          <option value="" disabled>
+            Elige un resultado
+          </option>
+          <option value="anular">Anular: liberar el monto (sin cobro)</option>
+          <option value="capturar">Cobrar: el código se verificó (sin cobro aún)</option>
+          <option value="reembolso_total">Reembolso total (ya cobrado)</option>
+          <option value="reembolso_parcial">Reembolso parcial (ya cobrado)</option>
+          <option value="sin_efecto">Sin efecto: dejar el cobro (ya cobrado)</option>
+        </select>
+      </label>
+      {resultado === "reembolso_parcial" && (
+        <label htmlFor={idMonto} className="block text-sm">
+          Monto a reembolsar en pesos (por ejemplo 150.50)
+          <input id={idMonto} name="monto" required inputMode="decimal" autoComplete="off" pattern="\d{1,9}(\.\d{1,2})?" className={campo} />
+        </label>
+      )}
+    </FormularioAdmin>
+  );
+}
+
+export function FormResolverDisputa({ ordenId }: { ordenId: string }) {
+  const [resultado, setResultado] = useState("");
+  const idResultado = useId();
+  const idMonto = useId();
+  return (
+    <FormularioAdmin accion={resolverDisputa} boton="Resolver disputa" hecho="Listo: la disputa quedó resuelta.">
+      <input type="hidden" name="ordenId" value={ordenId} />
       <label htmlFor={idResultado} className="block text-sm">
         Resultado
         <select id={idResultado} name="resultado" required value={resultado} onChange={(e) => setResultado(e.target.value)} className={campo}>
