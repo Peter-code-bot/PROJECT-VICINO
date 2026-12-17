@@ -1,7 +1,7 @@
 "use server";
 
 /**
- * Directorio de comercios de una comunidad (20261216120000): la pagina
+ * Directorio de comercios de una comunidad (20261217110000): la pagina
  * siguiente ("Ver mas") y el interruptor "Aparecer en el directorio".
  *
  * SOLO se exportan funciones async: en un archivo "use server" cualquier otra

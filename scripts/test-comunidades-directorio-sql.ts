@@ -1,5 +1,5 @@
 /**
- * Comunidades, fase 2: directorio de comercios (20261216120000), con las funciones REALES de comunidades cargadas en
+ * Comunidades, fase 2: directorio de comercios (20261217110000), con las funciones REALES de comunidades cargadas en
  * PGlite (scripts/lib/pglite-comunidades.ts) mas la migracion de organizadores (20261214120000) y la del directorio.
  *
  * El arnes trae products_services reducida a lo que toca el borrado de cuenta. Aqui se le agregan las columnas que
@@ -28,8 +28,8 @@ import {
 } from "./lib/pglite-comunidades";
 import { acentuar } from "../apps/web/lib/comunidades/errores";
 
-const MIGRACION = "supabase/migrations/20261216120000_comunidades_directorio.sql";
-const ROLLBACK = "docs/rollback/20261216120000_comunidades_directorio_rollback.sql";
+const MIGRACION = "supabase/migrations/20261217110000_comunidades_directorio.sql";
+const ROLLBACK = "docs/rollback/20261217110000_comunidades_directorio_rollback.sql";
 
 interface Comercio {
   user_id: string;

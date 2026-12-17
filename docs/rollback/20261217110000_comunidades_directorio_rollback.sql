@@ -1,5 +1,5 @@
 -- ===========================================================================
--- Reversion de 20261216120000_comunidades_directorio.sql
+-- Reversion de 20261217110000_comunidades_directorio.sql
 --
 -- Deja la base como estaba antes de la migracion:
 --   1. Se borran las cinco funciones nuevas (las RPC y la puerta de lectura).

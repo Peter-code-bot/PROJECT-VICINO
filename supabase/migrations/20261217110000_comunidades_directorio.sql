@@ -18,7 +18,7 @@
 -- BEGIN ni COMMIT. Es idempotente (add column if not exists, create or
 -- replace, drop trigger if exists antes de crear): aplicarla dos veces no
 -- falla. Exige 20261214120000_comunidades_organizadores (community_bans).
--- Reversion: docs/rollback/20261216120000_comunidades_directorio_rollback.sql.
+-- Reversion: docs/rollback/20261217110000_comunidades_directorio_rollback.sql.
 --
 -- El archivo va por secciones:
 --   0. Cabecera: lock_timeout y preflight.

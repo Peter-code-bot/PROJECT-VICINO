@@ -1,5 +1,5 @@
 /**
- * Directorio de comercios de una comunidad (fase 2, 20261216120000).
+ * Directorio de comercios de una comunidad (fase 2, 20261217110000).
  *
  * Solo lo puro: tipos derivados de las RPC, el cursor y como se juntan los
  * comercios con su vista previa de productos. La lectura con el cliente de
