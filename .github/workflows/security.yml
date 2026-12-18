@@ -287,6 +287,15 @@ jobs:
       - name: Panel de admin, lista de usuarios y contador
         run: cd apps/web && node --import tsx --test lib/admin/busqueda-usuarios.test.ts lib/admin/cuentas-fuera-de-metricas.test.ts
 
+      # Segundo factor de los admins (14-dic-2026): el panel de metricas exige
+      # una sesion aal2 y no habia pantalla para darla. Aqui van que pantalla
+      # toca segun los factores y el aal, la validacion del codigo, el QR, los
+      # fallos sin detalles internos, el orden de las llamadas a Supabase
+      # (quitar los TOTP colgados antes de inscribir) y que la pagina es solo
+      # para admins.
+      - name: Segundo factor de admins
+        run: cd apps/web && node --import tsx --test lib/admin/segundo-factor.test.ts lib/admin/segundo-factor-flujo.test.ts app/admin/segundo-factor/guarda.test.ts
+
       - name: Estadísticas de administración y recorrido de compra
         run: |
           node scripts/test-actividad-panel-admin-sql.mjs
