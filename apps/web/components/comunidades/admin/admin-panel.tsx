@@ -27,6 +27,7 @@ import { MoverCentroSheet } from "./mover-centro-sheet";
 import { ModeradoresPanel } from "./moderadores-panel";
 import { SolicitudesCola } from "./solicitudes-cola";
 import { CommunityIdentityEditor } from "./community-identity-editor";
+import { EliminarComunidad } from "./eliminar-comunidad";
 
 interface AdminPanelProps {
   detalle: DetalleComunidad;
@@ -65,8 +66,9 @@ function Seccion({
 }
 
 /**
- * Administracion de una comunidad. El owner ve todo; un moderador solo la
- * cola de solicitudes (decision 5), los enlaces de invitacion y los eventos.
+ * Administracion de una comunidad. El owner ve todo, incluido "Eliminar
+ * comunidad" al final; un moderador solo la cola de solicitudes (decision 5),
+ * los enlaces de invitacion y los eventos.
  * El nombre no se edita: es inmutable (decision 1).
  */
 export function AdminPanel({
@@ -288,6 +290,10 @@ export function AdminPanel({
               topeModeradores={topeModeradores}
               error={miembros.error}
             />
+          </Seccion>
+
+          <Seccion titulo="Eliminar comunidad" texto="Solo tú puedes hacerlo, porque administras la comunidad.">
+            <EliminarComunidad communityId={detalle.id} nombre={detalle.nombre} />
           </Seccion>
         </>
       )}

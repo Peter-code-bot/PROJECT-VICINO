@@ -531,6 +531,15 @@ export async function archivarComunidad(
   const { data, error } = await s.supabase.rpc("archivar_comunidad", {
     p_community_id: communityId,
   });
+  // P0002 = ya estaba archivada (o el id no existe): para "Eliminar comunidad"
+  // ese es justo el estado que se pedia, asi que un segundo toque (doble clic,
+  // reintento tras un corte de red) termina igual que el primero y la pantalla
+  // sale de la comunidad en vez de quedarse con un error rojo.
+  if (error && error.code === CODIGO_NO_EXISTE) {
+    await revalidatePath(`/comunidades/${communityId}`);
+    await revalidatePath("/");
+    return { data: { archivada: true } };
+  }
   if (error) {
     reportarSiInesperado(error, "archivar_comunidad");
     return { error: traducirErrorComunidad(error) };
