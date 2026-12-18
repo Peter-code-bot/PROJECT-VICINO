@@ -170,6 +170,11 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     tachar: { p_descripcion: TEXTO_LIBRE },
     dejar: { p_nombre: "Comunidad Sintetica", p_categoria_id: ID_FILA, p_privada: true, p_creation_id: ID_FILA },
   },
+  // El cursor del directorio es el nombre visible del ultimo comercio.
+  comercios_de_comunidad: {
+    tachar: { p_despues_nombre: "Persona Sintetica" },
+    dejar: { p_community_id: ID_FILA, p_despues_id: ID_FILA, p_limite: 30 },
+  },
   editar_descripcion_comunidad: { tachar: { p_descripcion: TEXTO_LIBRE }, dejar: { p_community_id: ID_FILA } },
   // El vendedor explica por que revierte un sello: puede nombrar al cliente.
   loyalty_revertir_evento: { tachar: { p_motivo: "Se equivoco Persona Sintetica" }, dejar: { p_event_id: ID_FILA } },
@@ -178,6 +183,45 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
   loyalty_programa_guardar: {
     tachar: { p_nombre: "Sellos Sinteticos", p_premio: "Premio sintetico", p_condiciones: TEXTO_LIBRE },
     dejar: { p_meta_sellos: 10, p_color: "#1F5A4E", p_plantilla: "clasica" },
+  },
+  // Pago al recibir: el reclamo y su respuesta son texto libre entre comprador y vendedor.
+  abrir_reclamo_orden: {
+    tachar: { p_descripcion: TEXTO_LIBRE },
+    dejar: { p_orden_id: ID_FILA, p_motivo: "no_recibido", p_evidencia: [`${ID_FILA}/${ID_FILA}/${ID_FILA}.webp`] },
+  },
+  responder_reclamo_orden: { tachar: { p_respuesta: TEXTO_LIBRE }, dejar: { p_reclamo_id: ID_FILA } },
+  // Panel /admin/pagos: la nota del admin puede nombrar a las partes.
+  pagos_habilitar_vendedor_piloto: {
+    tachar: { p_nota: TEXTO_LIBRE },
+    dejar: { p_actor_id: ID_FILA, p_user_id: ID_FILA, p_habilitar: true },
+  },
+  pagos_desvincular_cuenta: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA, p_user_id: ID_FILA } },
+  resolver_reclamo_orden: {
+    tachar: { p_nota: TEXTO_LIBRE },
+    dejar: { p_actor_id: ID_FILA, p_reclamo_id: ID_FILA, p_resultado: "reembolso_parcial", p_monto_reembolso: 15050 },
+  },
+  pagos_resolver_captura_fallida: {
+    tachar: { p_nota: TEXTO_LIBRE },
+    dejar: { p_actor_id: ID_FILA, p_orden_id: ID_FILA, p_accion: "reintentar" },
+  },
+  pagos_resolver_disputa: {
+    tachar: { p_nota: TEXTO_LIBRE },
+    dejar: { p_actor_id: ID_FILA, p_orden_id: ID_FILA, p_resultado: "reembolso_parcial", p_monto_reembolso: 15050 },
+  },
+  pagos_atender_alerta: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA, p_alerta_id: ID_FILA } },
+  // Bandeja de WhatsApp: lo que escriben el cliente y el negocio, y los numeros.
+  ingerir_webhook_whatsapp: {
+    tachar: { p_cuerpo: `{"object":"whatsapp_business_account","entry":[{"changes":[{"value":{"messages":[{"from":"0000000000","text":{"body":"${TEXTO_LIBRE}"}}]}}]}]}` },
+    dejar: { p_firma: `sha256=${"0".repeat(64)}` },
+  },
+  preparar_envio_whatsapp: { tachar: { p_texto: TEXTO_LIBRE }, dejar: { p_conversacion_id: ID_FILA } },
+  cerrar_envio_whatsapp: {
+    tachar: { p_wamid: "wamid.SINTETICO0000000000000000", p_error_detalle: "Detalle sintetico: el 000 000 0000 no recibe" },
+    dejar: { p_mensaje_id: ID_FILA, p_error_codigo: 131030 },
+  },
+  conectar_canal_whatsapp: {
+    tachar: { p_numero_mostrado: "+00 000 000 0000" },
+    dejar: { p_negocio_id: ID_FILA, p_phone_number_id: "000000000000000", p_waba_id: "000000000000000" },
   },
 };
 

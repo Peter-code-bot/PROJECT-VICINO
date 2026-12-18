@@ -1,0 +1,156 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Browser } from "@capacitor/browser";
+import { CreditCard, Loader2 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { abrirAlta } from "@/lib/pagos/alta";
+import { crearClientePagos } from "@/lib/pagos/cliente";
+import { mensajePagos } from "@/lib/pagos/errores";
+import type { DatosEstadoAlta } from "@/lib/pagos/tipos";
+import { cn } from "@/lib/utils";
+
+const boton =
+  "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold " +
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
+
+function textoDeEstado(estado: DatosEstadoAlta): string {
+  if (estado.estado === "activa" && estado.puedeCobrar) return "Listo: ya puedes recibir Pago al recibir en tus ventas.";
+  switch (estado.estado) {
+    case null:
+      return "Aún no activas tus cobros con tarjeta.";
+    case "pendiente":
+      return "Falta completar tus datos con el procesador de pagos.";
+    case "activa":
+    case "restringida":
+      return "El procesador de pagos pide más datos para activar tus cobros.";
+    case "suspendida":
+      return "Tus cobros con tarjeta están pausados. Escríbenos para revisarlo.";
+    case "desconectada":
+      return "Tu cuenta de cobro se desvinculó. Escríbenos para revisarlo.";
+  }
+}
+
+/** Si tiene sentido mandar al vendedor a las paginas del proveedor. */
+function puedeContinuarAlta(estado: DatosEstadoAlta): boolean {
+  if (!estado.habilitado) return false;
+  if (estado.estado === "suspendida" || estado.estado === "desconectada") return false;
+  return !(estado.estado === "activa" && estado.puedeCobrar);
+}
+
+export function AltaPagos({ volviendoDelProveedor }: { volviendoDelProveedor: boolean }) {
+  const cliente = useMemo(() => crearClientePagos(createClient()), []);
+  const [estado, setEstado] = useState<DatosEstadoAlta | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const [abriendo, setAbriendo] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const consultarEstado = useCallback(async () => {
+    setCargando(true);
+    const resultado = await cliente.estadoAlta();
+    setCargando(false);
+    if (resultado.ok) {
+      setEstado(resultado.datos);
+      setError(null);
+    } else {
+      setError(mensajePagos(resultado.error));
+    }
+  }, [cliente]);
+
+  useEffect(() => {
+    let vigente = true;
+    void cliente.estadoAlta().then((resultado) => {
+      if (!vigente) return;
+      setCargando(false);
+      if (resultado.ok) setEstado(resultado.datos);
+      else setError(mensajePagos(resultado.error));
+    });
+    return () => {
+      vigente = false;
+    };
+  }, [cliente]);
+
+  async function activar() {
+    if (abriendo) return;
+    setAbriendo(true);
+    setError(null);
+    const resultado = await cliente.iniciarAlta();
+    if (!resultado.ok) {
+      setAbriendo(false);
+      setError(mensajePagos(resultado.error));
+      return;
+    }
+    const esNativo = Capacitor.isNativePlatform();
+    try {
+      await abrirAlta(resultado.datos.url, {
+        esNativo,
+        abrirNavegador: (url) => Browser.open({ url, presentationStyle: "popover" }),
+        alCerrarNavegador: async (cb) => {
+          const oyente = await Browser.addListener("browserFinished", cb);
+          return () => void oyente.remove();
+        },
+        irA: (url) => window.location.assign(url),
+        alVolver: () => void consultarEstado(),
+      });
+      // En la web la pagina se va; en Capacitor el navegador queda encima.
+      if (esNativo) setAbriendo(false);
+    } catch {
+      setAbriendo(false);
+      setError(mensajePagos("error_interno"));
+    }
+  }
+
+  return (
+    <section className="space-y-4" aria-busy={cargando}>
+      <div className="space-y-2 rounded-2xl bg-[color:var(--sidebar-bg)] p-4 text-sm text-[color:var(--fg)]">
+        <h2 className="flex items-center gap-2 font-semibold">
+          <CreditCard className="h-4 w-4" aria-hidden /> Pago al recibir
+        </h2>
+        <p>
+          Tu comprador paga con tarjeta desde el chat. Su banco aparta el monto y se cobra cuando te da su código al
+          recibir el producto en persona.
+        </p>
+        <p className="font-semibold">No entregues hasta ver Cobrado.</p>
+        <p className="text-[color:var(--fg-muted)]">El procesador cobra su tarifa por cada pago con tarjeta.</p>
+      </div>
+
+      {volviendoDelProveedor && cargando && (
+        <p role="status" className="text-sm text-[color:var(--fg-muted)]">
+          Revisando tus datos con el procesador de pagos…
+        </p>
+      )}
+      {cargando && !volviendoDelProveedor && (
+        <p role="status" className="flex items-center gap-2 text-sm text-[color:var(--fg-muted)]">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Consultando tu cuenta de cobro…
+        </p>
+      )}
+      {!cargando && estado && (
+        <p role="status" className="rounded-2xl bg-[color:var(--card-2)] p-4 text-sm text-[color:var(--fg)]">
+          {textoDeEstado(estado)}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="rounded-xl bg-[color:var(--card-2)] p-3 text-sm text-[color:var(--danger)]">
+          {error}
+        </p>
+      )}
+
+      {!cargando && estado && puedeContinuarAlta(estado) && (
+        <button type="button" onClick={() => void activar()} disabled={abriendo} className={cn(boton, "bg-brand text-white")}>
+          {abriendo ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+          {estado.estado === null ? "Activar Pago al recibir" : "Continuar con el alta"}
+        </button>
+      )}
+      {!cargando && (error || estado?.estado === "pendiente" || estado?.estado === "restringida") && (
+        <button
+          type="button"
+          onClick={() => void consultarEstado()}
+          className={cn(boton, "border border-[color:var(--border)] bg-[color:var(--card-2)] text-[color:var(--fg)]")}
+        >
+          Actualizar estado
+        </button>
+      )}
+    </section>
+  );
+}

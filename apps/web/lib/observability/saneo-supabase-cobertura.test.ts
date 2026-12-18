@@ -39,6 +39,7 @@ const CARPETAS = ["app", "lib", "components", "hooks"] as const;
  */
 const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   // Comunidades: ids, banderas y cursores. La foto de la comunidad es la de un grupo.
+  "aparecer_en_directorio_comunidad",
   "alternar_asistencia_evento",
   "alternar_like_publicacion",
   "alternar_membresia_comunidad",
@@ -58,6 +59,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "editar_visibilidad_comunidad",
   "eliminar_publicacion_comunidad",
   "estado_cuota_fundacion",
+  "estado_directorio_comunidad",
   "eventos_de_comunidad",
   "eventos_de_publicaciones",
   "expulsar_miembro_comunidad",
@@ -154,6 +156,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "obtener_presencia_panel",
   "obtener_recorrido_compra_panel",
   "preparar_origen_alta",
+  // Ids de comercios ya visibles en el directorio y un tope.
+  "productos_de_comercios",
   "registrar_clic_enlace_negocio",
   "registrar_evento_comportamiento",
   "registrar_origen_alta",
@@ -164,6 +168,16 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "reserve_product_video_job",
   // Resenas: solo se leen (las que se escriben tienen su linea).
   "leer_resenas_local",
+  // Pago al recibir: solo ids. El codigo de entrega viaja en la RESPUESTA de
+  // revelar_codigo_entrega, que la integracion no adjunta (solo el cuerpo de la
+  // peticion); validarlo va por la Edge Function pagos-entrega, no por .rpc().
+  "pagos_puede_ofrecer",
+  "revelar_codigo_entrega",
+  // Bandeja de WhatsApp (PR #98): ids y una bandera. Las que llevan texto o
+  // numeros tienen su linea en COLUMNAS_REDACTADAS.
+  "cambiar_estado_canal_whatsapp",
+  "eliminar_canal_whatsapp",
+  "marcar_leida_conversacion_whatsapp",
 ]);
 
 /**
