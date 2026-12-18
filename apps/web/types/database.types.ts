@@ -47,6 +47,7 @@ export type Database = {
           id: string
           summary: Json | null
         }
+        ComputedFields: never
         Insert: {
           deleted_at?: string
           deleted_user_id: string
@@ -69,6 +70,7 @@ export type Database = {
           primera_vez: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           dia: string
           primera_vez?: string
@@ -88,6 +90,7 @@ export type Database = {
           pass_id: string
           push_token: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           device_library_identifier: string
@@ -125,6 +128,7 @@ export type Database = {
           seller_id: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           appointment_date: string
           appointment_end: string
@@ -187,6 +191,7 @@ export type Database = {
           target_id: string | null
           target_type: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_id?: string | null
@@ -222,6 +227,7 @@ export type Database = {
           updated_at: string | null
           vendedor_id: string
         }
+        ComputedFields: never
         Insert: {
           comprador_id: string
           created_at?: string | null
@@ -272,6 +278,7 @@ export type Database = {
           updated_at: string
           waba_id: string
         }
+        ComputedFields: never
         Insert: {
           conectado_por?: string | null
           created_at?: string
@@ -322,6 +329,7 @@ export type Database = {
           parent_id: string | null
           slug: string
         }
+        ComputedFields: never
         Insert: {
           activo?: boolean | null
           created_at?: string | null
@@ -368,6 +376,7 @@ export type Database = {
           updated_at: string | null
           vendedor_id: string
         }
+        ComputedFields: never
         Insert: {
           comprador_id: string
           created_at?: string | null
@@ -430,6 +439,7 @@ export type Database = {
           id: string
           vendedor_id: string
         }
+        ComputedFields: never
         Insert: {
           canal: string
           con_sesion?: boolean
@@ -479,6 +489,7 @@ export type Database = {
           ultima_publicacion_at: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           archived_at?: string | null
           categoria_id?: string
@@ -565,6 +576,50 @@ export type Database = {
           },
         ]
       }
+      community_bans: {
+        Row: {
+          community_id: string
+          created_at: string
+          user_id: string
+          vetado_por: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          community_id: string
+          created_at?: string
+          user_id: string
+          vetado_por?: string | null
+        }
+        Update: {
+          community_id?: string
+          created_at?: string
+          user_id?: string
+          vetado_por?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "community_bans_community_id_fkey"
+            columns: ["community_id"]
+            isOneToOne: false
+            referencedRelation: "communities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "community_bans_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "community_bans_vetado_por_fkey"
+            columns: ["vetado_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       community_categories: {
         Row: {
           activo: boolean
@@ -572,6 +627,7 @@ export type Database = {
           nombre: string
           source_category_id: string | null
         }
+        ComputedFields: never
         Insert: {
           activo?: boolean
           id: string
@@ -594,6 +650,224 @@ export type Database = {
           },
         ]
       }
+      community_event_rsvps: {
+        Row: {
+          created_at: string
+          event_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          event_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "community_event_rsvps_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "community_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "community_event_rsvps_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      community_events: {
+        Row: {
+          asistentes_count: number
+          cancelado_at: string | null
+          community_id: string
+          creado_por: string | null
+          created_at: string
+          cupo: number | null
+          descripcion: string
+          foto_path: string | null
+          id: string
+          inicia_at: string
+          lugar_direccion: string | null
+          lugar_lat: number | null
+          lugar_lng: number | null
+          lugar_nombre: string
+          oculto_por_moderacion: boolean
+          post_id: string | null
+          termina_at: string | null
+          titulo: string
+          ultimo_aviso_cambio_at: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          asistentes_count?: number
+          cancelado_at?: string | null
+          community_id: string
+          creado_por?: string | null
+          created_at?: string
+          cupo?: number | null
+          descripcion?: string
+          foto_path?: string | null
+          id?: string
+          inicia_at: string
+          lugar_direccion?: string | null
+          lugar_lat?: number | null
+          lugar_lng?: number | null
+          lugar_nombre: string
+          oculto_por_moderacion?: boolean
+          post_id?: string | null
+          termina_at?: string | null
+          titulo: string
+          ultimo_aviso_cambio_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          asistentes_count?: number
+          cancelado_at?: string | null
+          community_id?: string
+          creado_por?: string | null
+          created_at?: string
+          cupo?: number | null
+          descripcion?: string
+          foto_path?: string | null
+          id?: string
+          inicia_at?: string
+          lugar_direccion?: string | null
+          lugar_lat?: number | null
+          lugar_lng?: number | null
+          lugar_nombre?: string
+          oculto_por_moderacion?: boolean
+          post_id?: string | null
+          termina_at?: string | null
+          titulo?: string
+          ultimo_aviso_cambio_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "community_events_community_id_fkey"
+            columns: ["community_id"]
+            isOneToOne: false
+            referencedRelation: "communities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "community_events_creado_por_fkey"
+            columns: ["creado_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "community_events_post_fkey"
+            columns: ["post_id", "community_id"]
+            isOneToOne: false
+            referencedRelation: "community_posts"
+            referencedColumns: ["id", "community_id"]
+          },
+        ]
+      }
+      community_invite_redemptions: {
+        Row: {
+          created_at: string
+          invite_id: string
+          resultado: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          invite_id: string
+          resultado: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          invite_id?: string
+          resultado?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "community_invite_redemptions_invite_id_fkey"
+            columns: ["invite_id"]
+            isOneToOne: false
+            referencedRelation: "community_invites"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "community_invite_redemptions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      community_invites: {
+        Row: {
+          community_id: string
+          creada_por: string | null
+          created_at: string
+          entra_directo: boolean
+          expira_at: string
+          id: string
+          max_usos: number | null
+          revocada_at: string | null
+          token: string
+          usos: number
+        }
+        ComputedFields: never
+        Insert: {
+          community_id: string
+          creada_por?: string | null
+          created_at?: string
+          entra_directo?: boolean
+          expira_at: string
+          id?: string
+          max_usos?: number | null
+          revocada_at?: string | null
+          token: string
+          usos?: number
+        }
+        Update: {
+          community_id?: string
+          creada_por?: string | null
+          created_at?: string
+          entra_directo?: boolean
+          expira_at?: string
+          id?: string
+          max_usos?: number | null
+          revocada_at?: string | null
+          token?: string
+          usos?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "community_invites_community_id_fkey"
+            columns: ["community_id"]
+            isOneToOne: false
+            referencedRelation: "communities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "community_invites_creada_por_fkey"
+            columns: ["creada_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       community_join_requests: {
         Row: {
           community_id: string
@@ -605,6 +879,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           community_id: string
           created_at?: string
@@ -658,6 +933,7 @@ export type Database = {
           role: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           community_id: string
           en_directorio?: boolean
@@ -697,6 +973,7 @@ export type Database = {
           post_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           post_id: string
@@ -724,6 +1001,50 @@ export type Database = {
           },
         ]
       }
+      community_post_pins: {
+        Row: {
+          community_id: string
+          created_at: string
+          fijada_por: string | null
+          post_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          community_id: string
+          created_at?: string
+          fijada_por?: string | null
+          post_id: string
+        }
+        Update: {
+          community_id?: string
+          created_at?: string
+          fijada_por?: string | null
+          post_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "community_post_pins_community_id_fkey"
+            columns: ["community_id"]
+            isOneToOne: false
+            referencedRelation: "communities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "community_post_pins_fijada_por_fkey"
+            columns: ["fijada_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "community_post_pins_post_fkey"
+            columns: ["post_id", "community_id"]
+            isOneToOne: false
+            referencedRelation: "community_posts"
+            referencedColumns: ["id", "community_id"]
+          },
+        ]
+      }
       community_post_quota: {
         Row: {
           created_at: string
@@ -731,6 +1052,7 @@ export type Database = {
           tipo: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: never
@@ -766,6 +1088,7 @@ export type Database = {
           likes_count: number
           parent_post_id: string | null
         }
+        ComputedFields: never
         Insert: {
           author_id: string
           comentarios_count?: number
@@ -828,6 +1151,7 @@ export type Database = {
           updated_at: string
           wa_id: string
         }
+        ComputedFields: never
         Insert: {
           canal_id: string
           created_at?: string
@@ -856,18 +1180,18 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "conversaciones_whatsapp_canal_id_negocio_id_fkey"
-            columns: ["canal_id", "negocio_id"]
-            isOneToOne: false
-            referencedRelation: "canales_whatsapp"
-            referencedColumns: ["id", "negocio_id"]
-          },
-          {
             foreignKeyName: "conversaciones_whatsapp_canal_id_fkey"
             columns: ["canal_id"]
             isOneToOne: false
             referencedRelation: "canales_whatsapp"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "conversaciones_whatsapp_canal_id_negocio_id_fkey"
+            columns: ["canal_id", "negocio_id"]
+            isOneToOne: false
+            referencedRelation: "canales_whatsapp"
+            referencedColumns: ["id", "negocio_id"]
           },
           {
             foreignKeyName: "conversaciones_whatsapp_negocio_id_fkey"
@@ -893,6 +1217,7 @@ export type Database = {
           valor: number
           vendedor_id: string
         }
+        ComputedFields: never
         Insert: {
           activo?: boolean | null
           codigo: string
@@ -933,6 +1258,7 @@ export type Database = {
           report_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           authority_notification_reference?: string | null
           authority_notified_at?: string | null
@@ -968,6 +1294,7 @@ export type Database = {
           tipo: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           marcada_en?: string
           motivo: string
@@ -998,6 +1325,7 @@ export type Database = {
           status: Database["public"]["Enums"]["dispute_status"] | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           admin_id?: string | null
           created_at?: string | null
@@ -1068,6 +1396,7 @@ export type Database = {
           recibido_at: string
           wamid: string
         }
+        ComputedFields: never
         Insert: {
           error_codigo?: number | null
           error_detalle?: string | null
@@ -1096,21 +1425,22 @@ export type Database = {
       }
       eventos_webhook_whatsapp: {
         Row: {
-          cuerpo: Json
+          cuerpo: NonNullable<Json>
           huella: string
           id: string
           recibido_at: string
           resultado: Json | null
         }
+        ComputedFields: never
         Insert: {
-          cuerpo: Json
+          cuerpo: NonNullable<Json>
           huella: string
           id?: string
           recibido_at?: string
           resultado?: Json | null
         }
         Update: {
-          cuerpo?: Json
+          cuerpo?: NonNullable<Json>
           huella?: string
           id?: string
           recibido_at?: string
@@ -1125,6 +1455,7 @@ export type Database = {
           producto_id: string
           usuario_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -1162,6 +1493,7 @@ export type Database = {
           user_id: string
           version: string
         }
+        ComputedFields: never
         Insert: {
           aceptado_en?: string
           confirmacion_en?: string | null
@@ -1216,6 +1548,7 @@ export type Database = {
           version: string
           vigente_desde: string
         }
+        ComputedFields: never
         Insert: {
           documento: string
           publicado_en?: string
@@ -1247,6 +1580,7 @@ export type Database = {
           sellos: number
           tipo: string
         }
+        ComputedFields: never
         Insert: {
           actor_id?: string | null
           created_at?: string
@@ -1310,6 +1644,7 @@ export type Database = {
           version_aceptada: number
           wallet_version: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           customer_profile_id: string
@@ -1366,6 +1701,7 @@ export type Database = {
           publicado_at: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           condiciones?: string | null
           id?: string
@@ -1412,6 +1748,7 @@ export type Database = {
           updated_at: string
           version_actual: number
         }
+        ComputedFields: never
         Insert: {
           color?: string
           condiciones?: string | null
@@ -1470,6 +1807,7 @@ export type Database = {
           updated_at: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           clave_idempotencia: string
           codigo: string
@@ -1543,6 +1881,7 @@ export type Database = {
           sale_id: string
           seller_id: string
         }
+        ComputedFields: never
         Insert: {
           buyer_id: string
           created_at?: string
@@ -1584,6 +1923,7 @@ export type Database = {
           url_thumbnail: string | null
           width: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           duration_sec?: number | null
@@ -1639,6 +1979,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           created_at?: string
@@ -1698,6 +2039,7 @@ export type Database = {
           tipo: string
           wamid: string | null
         }
+        ComputedFields: never
         Insert: {
           contexto_wamid?: string | null
           conversacion_id: string
@@ -1732,18 +2074,18 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "mensajes_whatsapp_conversacion_id_negocio_id_fkey"
-            columns: ["conversacion_id", "negocio_id"]
-            isOneToOne: false
-            referencedRelation: "conversaciones_whatsapp"
-            referencedColumns: ["id", "negocio_id"]
-          },
-          {
             foreignKeyName: "mensajes_whatsapp_conversacion_id_fkey"
             columns: ["conversacion_id"]
             isOneToOne: false
             referencedRelation: "conversaciones_whatsapp"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mensajes_whatsapp_conversacion_id_negocio_id_fkey"
+            columns: ["conversacion_id", "negocio_id"]
+            isOneToOne: false
+            referencedRelation: "conversaciones_whatsapp"
+            referencedColumns: ["id", "negocio_id"]
           },
           {
             foreignKeyName: "mensajes_whatsapp_enviado_por_fkey"
@@ -1775,13 +2117,14 @@ export type Database = {
           is_hidden: boolean
           leido_por_comprador: boolean | null
           leido_por_vendedor: boolean | null
+          message_type: string
           metricas_contexto_id: string | null
           metricas_respuesta_a: string | null
-          message_type: string
           publicacion_id: string | null
           sale_confirmation_id: string | null
           texto: string
         }
+        ComputedFields: never
         Insert: {
           attachments?: Json | null
           autor_id: string
@@ -1795,9 +2138,9 @@ export type Database = {
           is_hidden?: boolean
           leido_por_comprador?: boolean | null
           leido_por_vendedor?: boolean | null
+          message_type?: string
           metricas_contexto_id?: string | null
           metricas_respuesta_a?: string | null
-          message_type?: string
           publicacion_id?: string | null
           sale_confirmation_id?: string | null
           texto: string
@@ -1815,9 +2158,9 @@ export type Database = {
           is_hidden?: boolean
           leido_por_comprador?: boolean | null
           leido_por_vendedor?: boolean | null
+          message_type?: string
           metricas_contexto_id?: string | null
           metricas_respuesta_a?: string | null
-          message_type?: string
           publicacion_id?: string | null
           sale_confirmation_id?: string | null
           texto?: string
@@ -1835,6 +2178,13 @@ export type Database = {
             columns: ["chat_id"]
             isOneToOne: false
             referencedRelation: "chats"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "messages_metricas_respuesta_a_fkey"
+            columns: ["metricas_respuesta_a"]
+            isOneToOne: false
+            referencedRelation: "messages"
             referencedColumns: ["id"]
           },
           {
@@ -1865,6 +2215,7 @@ export type Database = {
           titulo: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           data?: Json | null
@@ -1901,22 +2252,23 @@ export type Database = {
         Row: {
           created_at: string
           operation_id: string
-          payload: Json
-          response: Json
+          payload: NonNullable<Json>
+          response: NonNullable<Json>
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           operation_id: string
-          payload: Json
-          response: Json
+          payload: NonNullable<Json>
+          response: NonNullable<Json>
           user_id: string
         }
         Update: {
           created_at?: string
           operation_id?: string
-          payload?: Json
-          response?: Json
+          payload?: NonNullable<Json>
+          response?: NonNullable<Json>
           user_id?: string
         }
         Relationships: [
@@ -1925,6 +2277,90 @@ export type Database = {
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ordenes_codigo_entrega: {
+        Row: {
+          bloqueado_hasta: string | null
+          codigo_hmac: string | null
+          congelado: boolean
+          intentos_fallidos: number
+          orden_id: string
+          revelaciones: number
+          vence_at: string | null
+          verificado_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          bloqueado_hasta?: string | null
+          codigo_hmac?: string | null
+          congelado?: boolean
+          intentos_fallidos?: number
+          orden_id: string
+          revelaciones?: number
+          vence_at?: string | null
+          verificado_at?: string | null
+        }
+        Update: {
+          bloqueado_hasta?: string | null
+          codigo_hmac?: string | null
+          congelado?: boolean
+          intentos_fallidos?: number
+          orden_id?: string
+          revelaciones?: number
+          vence_at?: string | null
+          verificado_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ordenes_codigo_entrega_orden_id_fkey"
+            columns: ["orden_id"]
+            isOneToOne: true
+            referencedRelation: "ordenes_pago"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ordenes_historial: {
+        Row: {
+          a: string | null
+          actor_id: string | null
+          creado_at: string
+          datos: NonNullable<Json>
+          de: string | null
+          evento: string
+          id: number
+          orden_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          a?: string | null
+          actor_id?: string | null
+          creado_at?: string
+          datos?: NonNullable<Json>
+          de?: string | null
+          evento: string
+          id?: never
+          orden_id: string
+        }
+        Update: {
+          a?: string | null
+          actor_id?: string | null
+          creado_at?: string
+          datos?: NonNullable<Json>
+          de?: string | null
+          evento?: string
+          id?: never
+          orden_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ordenes_historial_orden_id_fkey"
+            columns: ["orden_id"]
+            isOneToOne: false
+            referencedRelation: "ordenes_pago"
             referencedColumns: ["id"]
           },
         ]
@@ -1961,13 +2397,78 @@ export type Database = {
           tipo_entrega: string
           vence_autorizacion_at: string | null
         }
+        ComputedFields: never
         Insert: {
-          [_ in never]: never
+          actualizada_at?: string
+          autorizada_at?: string | null
+          buyer_id?: string | null
+          capture_before?: string | null
+          cerrada_at?: string | null
+          chat_id?: string | null
+          clase_plazo: string
+          cobrada_at?: string | null
+          comision_vicino?: number
+          creada_at?: string
+          cuenta_externa_id: string
+          entregar_antes_de?: string | null
+          estado?: string
+          id?: string
+          intentos_pago_fallidos?: number
+          monto_autorizado: number
+          monto_capturado?: number
+          monto_envio?: number
+          monto_producto: number
+          monto_reembolsado?: number
+          pagar_antes_de: string
+          pago_externo_id?: string | null
+          proveedor: string
+          reclamo_hasta?: string | null
+          sale_confirmation_id?: string | null
+          seller_id?: string | null
+          terminos_version?: string
+          tipo_entrega?: string
+          vence_autorizacion_at?: string | null
         }
         Update: {
-          [_ in never]: never
+          actualizada_at?: string
+          autorizada_at?: string | null
+          buyer_id?: string | null
+          capture_before?: string | null
+          cerrada_at?: string | null
+          chat_id?: string | null
+          clase_plazo?: string
+          cobrada_at?: string | null
+          comision_vicino?: number
+          creada_at?: string
+          cuenta_externa_id?: string
+          entregar_antes_de?: string | null
+          estado?: string
+          id?: string
+          intentos_pago_fallidos?: number
+          monto_autorizado?: number
+          monto_capturado?: number
+          monto_envio?: number
+          monto_producto?: number
+          monto_reembolsado?: number
+          pagar_antes_de?: string
+          pago_externo_id?: string | null
+          proveedor?: string
+          reclamo_hasta?: string | null
+          sale_confirmation_id?: string | null
+          seller_id?: string | null
+          terminos_version?: string
+          tipo_entrega?: string
+          vence_autorizacion_at?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "ordenes_pago_sale_confirmation_id_fkey"
+            columns: ["sale_confirmation_id"]
+            isOneToOne: true
+            referencedRelation: "sale_confirmations"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       ordenes_reclamos: {
         Row: {
@@ -1981,20 +2482,59 @@ export type Database = {
           motivo: string
           nota_admin: string | null
           orden_id: string
-          respondido_at: string | null
           responder_hasta: string | null
+          respondido_at: string | null
           respuesta: string | null
           resuelto_at: string | null
           resuelto_por: string | null
           resultado: string | null
         }
+        ComputedFields: never
         Insert: {
-          [_ in never]: never
+          abierto_at?: string
+          codigo_en_chat?: boolean
+          descripcion?: string | null
+          estado?: string
+          evidencia?: string[]
+          id?: string
+          monto_reembolso?: number | null
+          motivo: string
+          nota_admin?: string | null
+          orden_id: string
+          responder_hasta?: string | null
+          respondido_at?: string | null
+          respuesta?: string | null
+          resuelto_at?: string | null
+          resuelto_por?: string | null
+          resultado?: string | null
         }
         Update: {
-          [_ in never]: never
+          abierto_at?: string
+          codigo_en_chat?: boolean
+          descripcion?: string | null
+          estado?: string
+          evidencia?: string[]
+          id?: string
+          monto_reembolso?: number | null
+          motivo?: string
+          nota_admin?: string | null
+          orden_id?: string
+          responder_hasta?: string | null
+          respondido_at?: string | null
+          respuesta?: string | null
+          resuelto_at?: string | null
+          resuelto_por?: string | null
+          resultado?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "ordenes_reclamos_orden_id_fkey"
+            columns: ["orden_id"]
+            isOneToOne: false
+            referencedRelation: "ordenes_pago"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       pagos_alertas: {
         Row: {
@@ -2002,19 +2542,121 @@ export type Database = {
           atendida_por: string | null
           creada_at: string
           cuenta_id: string | null
-          detalle: Json
+          detalle: NonNullable<Json>
           id: string
           nota: string | null
           orden_id: string | null
           tipo: string
         }
+        ComputedFields: never
         Insert: {
-          [_ in never]: never
+          atendida_at?: string | null
+          atendida_por?: string | null
+          creada_at?: string
+          cuenta_id?: string | null
+          detalle?: NonNullable<Json>
+          id?: string
+          nota?: string | null
+          orden_id?: string | null
+          tipo: string
         }
         Update: {
-          [_ in never]: never
+          atendida_at?: string | null
+          atendida_por?: string | null
+          creada_at?: string
+          cuenta_id?: string | null
+          detalle?: NonNullable<Json>
+          id?: string
+          nota?: string | null
+          orden_id?: string | null
+          tipo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pagos_alertas_cuenta_id_fkey"
+            columns: ["cuenta_id"]
+            isOneToOne: false
+            referencedRelation: "pagos_cuentas_vendedor"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pagos_alertas_orden_id_fkey"
+            columns: ["orden_id"]
+            isOneToOne: false
+            referencedRelation: "ordenes_pago"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pagos_categorias: {
+        Row: {
+          actualizada_at: string
+          clase_plazo: string
+          permitida: boolean
+          slug: string
+        }
+        ComputedFields: never
+        Insert: {
+          actualizada_at?: string
+          clase_plazo?: string
+          permitida?: boolean
+          slug: string
+        }
+        Update: {
+          actualizada_at?: string
+          clase_plazo?: string
+          permitida?: boolean
+          slug?: string
         }
         Relationships: []
+      }
+      pagos_contracargos: {
+        Row: {
+          actualizado_at: string
+          contracargo_externo_id: string
+          creado_at: string
+          estado: string
+          fecha_limite: string | null
+          id: string
+          monto: number | null
+          motivo: string | null
+          orden_id: string
+          proveedor: string
+        }
+        ComputedFields: never
+        Insert: {
+          actualizado_at?: string
+          contracargo_externo_id: string
+          creado_at?: string
+          estado?: string
+          fecha_limite?: string | null
+          id?: string
+          monto?: number | null
+          motivo?: string | null
+          orden_id: string
+          proveedor: string
+        }
+        Update: {
+          actualizado_at?: string
+          contracargo_externo_id?: string
+          creado_at?: string
+          estado?: string
+          fecha_limite?: string | null
+          id?: string
+          monto?: number | null
+          motivo?: string | null
+          orden_id?: string
+          proveedor?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pagos_contracargos_orden_id_fkey"
+            columns: ["orden_id"]
+            isOneToOne: false
+            referencedRelation: "ordenes_pago"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       pagos_cuentas_vendedor: {
         Row: {
@@ -2031,13 +2673,166 @@ export type Database = {
           ventas_protegidas_ok: number
           vinculaciones: number
         }
+        ComputedFields: never
         Insert: {
-          [_ in never]: never
+          actualizada_at?: string
+          creada_at?: string
+          cuenta_externa_id?: string | null
+          estado?: string
+          habilitado_piloto?: boolean
+          id?: string
+          proveedor?: string
+          puede_cobrar?: boolean
+          suspendida_motivo?: string | null
+          user_id?: string | null
+          ventas_protegidas_ok?: number
+          vinculaciones?: number
         }
         Update: {
-          [_ in never]: never
+          actualizada_at?: string
+          creada_at?: string
+          cuenta_externa_id?: string | null
+          estado?: string
+          habilitado_piloto?: boolean
+          id?: string
+          proveedor?: string
+          puede_cobrar?: boolean
+          suspendida_motivo?: string | null
+          user_id?: string | null
+          ventas_protegidas_ok?: number
+          vinculaciones?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pagos_cuentas_vendedor_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pagos_eventos: {
+        Row: {
+          contracargo_id: string | null
+          cuenta_externa_id: string
+          error: string | null
+          evento_externo_id: string
+          id: string
+          intentos: number
+          livemode: boolean
+          objeto_id: string
+          procesado_at: string | null
+          proveedor: string
+          recibido_at: string
+          siguiente_intento_at: string | null
+          tipo: string
+        }
+        ComputedFields: never
+        Insert: {
+          contracargo_id?: string | null
+          cuenta_externa_id: string
+          error?: string | null
+          evento_externo_id: string
+          id?: string
+          intentos?: number
+          livemode: boolean
+          objeto_id: string
+          procesado_at?: string | null
+          proveedor: string
+          recibido_at?: string
+          siguiente_intento_at?: string | null
+          tipo: string
+        }
+        Update: {
+          contracargo_id?: string | null
+          cuenta_externa_id?: string
+          error?: string | null
+          evento_externo_id?: string
+          id?: string
+          intentos?: number
+          livemode?: boolean
+          objeto_id?: string
+          procesado_at?: string | null
+          proveedor?: string
+          recibido_at?: string
+          siguiente_intento_at?: string | null
+          tipo?: string
         }
         Relationships: []
+      }
+      pagos_latido: {
+        Row: {
+          detalle: NonNullable<Json>
+          id: boolean
+          ultimo_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          detalle?: NonNullable<Json>
+          id?: boolean
+          ultimo_at?: string
+        }
+        Update: {
+          detalle?: NonNullable<Json>
+          id?: boolean
+          ultimo_at?: string
+        }
+        Relationships: []
+      }
+      pagos_operaciones: {
+        Row: {
+          actor_id: string | null
+          creada_at: string
+          estado: string
+          id: string
+          intentos: number
+          monto: number
+          orden_id: string
+          respuesta: NonNullable<Json>
+          resuelta_at: string | null
+          siguiente_intento_at: string | null
+          tipo: string
+          ultimo_intento_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id?: string | null
+          creada_at?: string
+          estado?: string
+          id?: string
+          intentos?: number
+          monto: number
+          orden_id: string
+          respuesta?: NonNullable<Json>
+          resuelta_at?: string | null
+          siguiente_intento_at?: string | null
+          tipo: string
+          ultimo_intento_at?: string | null
+        }
+        Update: {
+          actor_id?: string | null
+          creada_at?: string
+          estado?: string
+          id?: string
+          intentos?: number
+          monto?: number
+          orden_id?: string
+          respuesta?: NonNullable<Json>
+          resuelta_at?: string | null
+          siguiente_intento_at?: string | null
+          tipo?: string
+          ultimo_intento_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pagos_operaciones_orden_id_fkey"
+            columns: ["orden_id"]
+            isOneToOne: false
+            referencedRelation: "ordenes_pago"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       product_categories: {
         Row: {
@@ -2046,6 +2841,7 @@ export type Database = {
           is_primary: boolean
           product_id: string
         }
+        ComputedFields: never
         Insert: {
           categoria_id: string
           created_at?: string | null
@@ -2091,6 +2887,7 @@ export type Database = {
           talla: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           alto?: number | null
           ancho?: number | null
@@ -2175,6 +2972,7 @@ export type Database = {
           ventas_count: number | null
           vistas_count: number | null
         }
+        ComputedFields: never
         Insert: {
           allow_appointments?: boolean | null
           appointment_duration_minutes?: number | null
@@ -2200,7 +2998,7 @@ export type Database = {
           modo_precio?: string
           precio?: number | null
           precio_negociable?: boolean
-          search_vector?: unknown
+          search_vector?: never
           slug?: string | null
           sort_order?: number
           tipo?: Database["public"]["Enums"]["listing_type"]
@@ -2243,7 +3041,7 @@ export type Database = {
           modo_precio?: string
           precio?: number | null
           precio_negociable?: boolean
-          search_vector?: unknown
+          search_vector?: never
           slug?: string | null
           sort_order?: number
           tipo?: Database["public"]["Enums"]["listing_type"]
@@ -2308,7 +3106,7 @@ export type Database = {
           metodos_pago_aceptados: string | null
           nombre: string
           nombre_negocio: string | null
-          notification_preferences: Json
+          notification_preferences: NonNullable<Json>
           onboarding_camino: string | null
           onboarding_paso: string | null
           onboarding_revision: number
@@ -2337,7 +3135,9 @@ export type Database = {
           whatsapp_numero: string | null
           x_usuario: string | null
           youtube_ruta: string | null
+          onboarding_canonical_snapshot: Json | null
         }
+        ComputedFields: "onboarding_canonical_snapshot"
         Insert: {
           alta_vendedor_paso?: string | null
           average_rating?: number | null
@@ -2367,7 +3167,7 @@ export type Database = {
           metodos_pago_aceptados?: string | null
           nombre?: string
           nombre_negocio?: string | null
-          notification_preferences?: Json
+          notification_preferences?: NonNullable<Json>
           onboarding_camino?: string | null
           onboarding_paso?: string | null
           onboarding_revision?: number
@@ -2426,7 +3226,7 @@ export type Database = {
           metodos_pago_aceptados?: string | null
           nombre?: string
           nombre_negocio?: string | null
-          notification_preferences?: Json
+          notification_preferences?: NonNullable<Json>
           onboarding_camino?: string | null
           onboarding_paso?: string | null
           onboarding_revision?: number
@@ -2464,6 +3264,7 @@ export type Database = {
           created_at: string | null
           request_id: string
         }
+        ComputedFields: never
         Insert: {
           categoria_id: string
           created_at?: string | null
@@ -2505,6 +3306,7 @@ export type Database = {
           ubicacion_geo: unknown
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           budget_estimated?: number | null
           buyer_id: string
@@ -2556,6 +3358,7 @@ export type Database = {
           target_type: Database["public"]["Enums"]["report_target_type"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -2596,6 +3399,7 @@ export type Database = {
           request_id: string
           seller_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -2660,6 +3464,7 @@ export type Database = {
           updated_at: string | null
           visible: boolean | null
         }
+        ComputedFields: never
         Insert: {
           anonymized_at?: string | null
           comentario?: string | null
@@ -2763,6 +3568,7 @@ export type Database = {
           tipo_entrega: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           buyer_confirmed?: boolean | null
           buyer_confirmed_at?: string | null
@@ -2888,6 +3694,7 @@ export type Database = {
           trust_points_snapshot: number
           ventas_count: number
         }
+        ComputedFields: never
         Insert: {
           category_id: string
           composite_score?: number
@@ -2953,6 +3760,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           ai_analizado_en?: string | null
           ai_analysis_raw?: Json | null
@@ -3014,6 +3822,7 @@ export type Database = {
           servicio_id: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           activo?: boolean | null
           created_at?: string | null
@@ -3056,6 +3865,7 @@ export type Database = {
           srid: number
           srtext: string | null
         }
+        ComputedFields: never
         Insert: {
           auth_name?: string | null
           auth_srid?: number | null
@@ -3082,6 +3892,7 @@ export type Database = {
           path: string
           resolved_at: string | null
         }
+        ComputedFields: never
         Insert: {
           bucket: string
           created_at?: string
@@ -3109,6 +3920,7 @@ export type Database = {
           id: string
           store_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           follower_id: string
@@ -3153,6 +3965,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           address_proof_url?: string | null
           address_verified?: boolean | null
@@ -3204,6 +4017,7 @@ export type Database = {
           created_at: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           blocked_id: string
           blocker_id: string
@@ -3225,6 +4039,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -3245,6 +4060,7 @@ export type Database = {
           id: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: never
@@ -3275,6 +4091,7 @@ export type Database = {
           user_agent: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           aceptado_at?: string
           aviso_version: string
@@ -3316,6 +4133,7 @@ export type Database = {
           user_id: string | null
           verification_status: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_count?: number
@@ -3351,6 +4169,7 @@ export type Database = {
           modo: string
           radio_km: number | null
         }
+        ComputedFields: never
         Insert: {
           actualizado?: string
           centro_lat?: number | null
@@ -3387,6 +4206,7 @@ export type Database = {
           version_deseada: number
           version_sincronizada: number
         }
+        ComputedFields: never
         Insert: {
           authentication_token?: string | null
           class_id?: string | null
@@ -3443,6 +4263,7 @@ export type Database = {
           updated_at: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: never
@@ -3487,6 +4308,7 @@ export type Database = {
           srid: number | null
           type: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
       geometry_columns: {
@@ -3499,6 +4321,7 @@ export type Database = {
           srid: number | null
           type: string | null
         }
+        ComputedFields: never
         Insert: {
           coord_dimension?: number | null
           f_geometry_column?: unknown
@@ -3525,446 +4348,11 @@ export type Database = {
           target_id: string | null
           target_type: Database["public"]["Enums"]["report_target_type"] | null
         }
+        ComputedFields: never
         Relationships: []
       }
     }
     Functions: {
-      abrir_reclamo_orden: {
-        Args: {
-          p_descripcion: string
-          p_evidencia?: string[]
-          p_motivo: string
-          p_orden_id: string
-        }
-        Returns: string
-      }
-      cancelar_orden: {
-        Args: {
-          p_motivo?: string
-          p_orden_id: string
-        }
-        Returns: Json
-      }
-      crear_orden_protegida: {
-        Args: {
-          p_sale_id: string
-        }
-        Returns: Json
-      }
-      pagos_atender_alerta: {
-        Args: {
-          p_actor_id: string
-          p_alerta_id: string
-          p_nota: string
-        }
-        Returns: undefined
-      }
-      pagos_desvincular_cuenta: {
-        Args: {
-          p_actor_id: string
-          p_nota: string
-          p_user_id: string
-        }
-        Returns: undefined
-      }
-      pagos_habilitar_vendedor_piloto: {
-        Args: {
-          p_actor_id: string
-          p_habilitar: boolean
-          p_nota: string
-          p_user_id: string
-        }
-        Returns: Json
-      }
-      pagos_puede_ofrecer: {
-        Args: {
-          p_sale_id: string
-        }
-        Returns: boolean
-      }
-      pagos_resolver_captura_fallida: {
-        Args: {
-          p_accion: string
-          p_actor_id: string
-          p_nota: string
-          p_orden_id: string
-        }
-        Returns: Json
-      }
-      pagos_resolver_disputa: {
-        Args: {
-          p_actor_id: string
-          p_monto_reembolso?: number
-          p_nota: string
-          p_orden_id: string
-          p_resultado: string
-        }
-        Returns: Json
-      }
-      resolver_reclamo_orden: {
-        Args: {
-          p_actor_id: string
-          p_monto_reembolso?: number
-          p_nota: string
-          p_reclamo_id: string
-          p_resultado: string
-        }
-        Returns: Json
-      }
-      responder_reclamo_orden: {
-        Args: {
-          p_reclamo_id: string
-          p_respuesta: string
-        }
-        Returns: undefined
-      }
-      revelar_codigo_entrega: {
-        Args: {
-          p_orden_id: string
-        }
-        Returns: Json
-      }
-      validar_codigo_entrega: {
-        Args: {
-          p_codigo: string
-          p_orden_id: string
-        }
-        Returns: Json
-      }
-      aparecer_en_directorio_comunidad: {
-        Args: {
-          p_aparecer: boolean
-          p_community_id: string
-        }
-        Returns: Json
-      }
-      comercios_de_comunidad: {
-        Args: {
-          p_community_id: string
-          p_despues_id?: string
-          p_despues_nombre?: string
-          p_limite?: number
-        }
-        Returns: {
-          categoria_negocio: string
-          foto: string
-          nombre: string
-          nombre_orden: string
-          trust_level: string
-          user_id: string
-        }[]
-      }
-      estado_directorio_comunidad: {
-        Args: {
-          p_community_id: string
-        }
-        Returns: {
-          aparezco: boolean
-          puedo_aparecer: boolean
-          total: number
-        }[]
-      }
-      productos_de_comercios: {
-        Args: {
-          p_creadores: string[]
-          p_por_comercio?: number
-        }
-        Returns: {
-          categoria: string
-          categoria_slug: string
-          creador_id: string
-          id: string
-          imagen_principal: string
-          modo_precio: string
-          precio: number
-          slug: string
-          titulo: string
-        }[]
-      }
-      alternar_asistencia_evento: {
-        Args: {
-          p_asistir: boolean
-          p_event_id: string
-        }
-        Returns: Json
-      }
-      asistentes_de_evento: {
-        Args: {
-          p_desde?: string
-          p_event_id: string
-          p_limite?: number
-        }
-        Returns: {
-          created_at: string
-          foto: string
-          nombre: string
-          user_id: string
-        }[]
-      }
-      buscar_comunidades_admin: {
-        Args: {
-          p_limite?: number
-          p_texto?: string
-        }
-        Returns: {
-          archivada: boolean
-          dueno_id: string
-          dueno_nombre: string
-          es_privada: boolean
-          id: string
-          miembros_count: number
-          nombre: string
-          oculta: boolean
-          verificada: boolean
-          verificada_at: string
-        }[]
-      }
-      cancelar_evento_comunidad: {
-        Args: {
-          p_event_id: string
-        }
-        Returns: Json
-      }
-      canjear_invitacion_comunidad: {
-        Args: {
-          p_token: string
-        }
-        Returns: Json
-      }
-      crear_evento_comunidad: {
-        Args: {
-          p_community_id: string
-          p_cupo?: number
-          p_descripcion?: string
-          p_foto_path?: string
-          p_inicia_at: string
-          p_lugar_direccion?: string
-          p_lugar_lat?: number
-          p_lugar_lng?: number
-          p_lugar_nombre: string
-          p_termina_at?: string
-          p_titulo: string
-        }
-        Returns: Json
-      }
-      crear_invitacion_comunidad: {
-        Args: {
-          p_community_id: string
-          p_dias?: number
-          p_entra_directo?: boolean
-          p_max_usos?: number
-        }
-        Returns: Json
-      }
-      detalle_evento: {
-        Args: {
-          p_event_id: string
-        }
-        Returns: {
-          asistentes_count: number
-          cancelado_at: string
-          community_id: string
-          community_nombre: string
-          cupo: number
-          descripcion: string
-          es_privada: boolean
-          foto_path: string
-          id: string
-          inicia_at: string
-          lugar_direccion: string
-          lugar_lat: number
-          lugar_lng: number
-          lugar_nombre: string
-          post_id: string
-          soy_mando: boolean
-          soy_miembro: boolean
-          termina_at: string
-          titulo: string
-          yo_asisto: boolean
-        }[]
-      }
-      editar_evento_comunidad: {
-        Args: {
-          p_cupo?: number
-          p_descripcion?: string
-          p_event_id: string
-          p_foto_path?: string
-          p_inicia_at: string
-          p_lugar_direccion?: string
-          p_lugar_lat?: number
-          p_lugar_lng?: number
-          p_lugar_nombre: string
-          p_termina_at?: string
-          p_titulo: string
-        }
-        Returns: Json
-      }
-      eventos_de_comunidad: {
-        Args: {
-          p_community_id: string
-          p_limite?: number
-          p_pasados?: boolean
-        }
-        Returns: {
-          asistentes_count: number
-          cancelado_at: string
-          community_id: string
-          cupo: number
-          descripcion: string
-          foto_path: string
-          id: string
-          inicia_at: string
-          lugar_direccion: string
-          lugar_lat: number
-          lugar_lng: number
-          lugar_nombre: string
-          post_id: string
-          termina_at: string
-          titulo: string
-          yo_asisto: boolean
-        }[]
-      }
-      eventos_de_publicaciones: {
-        Args: {
-          p_post_ids: string[]
-        }
-        Returns: {
-          asistentes_count: number
-          cancelado_at: string
-          community_id: string
-          cupo: number
-          descripcion: string
-          foto_path: string
-          id: string
-          inicia_at: string
-          lugar_direccion: string
-          lugar_lat: number
-          lugar_lng: number
-          lugar_nombre: string
-          post_id: string
-          termina_at: string
-          titulo: string
-          yo_asisto: boolean
-        }[]
-      }
-      expulsar_miembro_comunidad: {
-        Args: {
-          p_community_id: string
-          p_user_id: string
-          p_vetar?: boolean
-        }
-        Returns: Json
-      }
-      fijar_publicacion_comunidad: {
-        Args: {
-          p_fijar: boolean
-          p_post_id: string
-        }
-        Returns: Json
-      }
-      identidad_organizador: {
-        Args: {
-          p_community_id: string
-        }
-        Returns: {
-          foto: string
-          nombre: string
-          organizador_id: string
-          verificado_at: string
-        }[]
-      }
-      invitaciones_de_comunidad: {
-        Args: {
-          p_community_id: string
-        }
-        Returns: {
-          created_at: string
-          entra_directo: boolean
-          expira_at: string
-          invite_id: string
-          max_usos: number
-          revocada_at: string
-          token: string
-          usos: number
-        }[]
-      }
-      numeros_de_mi_comunidad: {
-        Args: {
-          p_community_id: string
-        }
-        Returns: {
-          altas_30d: number
-          altas_7d: number
-          altas_por_enlace: number
-          eventos_proximos: number
-          miembros_activos: number
-          ultimos_eventos: Json
-        }[]
-      }
-      preparar_origen_alta: {
-        Args: { p_codigo: string }
-        Returns: Json
-      }
-      publicaciones_fijadas_de_comunidad: {
-        Args: {
-          p_community_id: string
-        }
-        Returns: {
-          author_foto: string
-          author_id: string
-          author_nombre: string
-          author_trust_level: string
-          comentarios_count: number
-          community_es_privada: boolean
-          community_id: string
-          community_nombre: string
-          created_at: string
-          cuerpo: string
-          fijada_at: string
-          id: string
-          imagenes: string[]
-          le_di_like: boolean
-          likes_count: number
-        }[]
-      }
-      quitar_veto_comunidad: {
-        Args: {
-          p_community_id: string
-          p_user_id: string
-        }
-        Returns: Json
-      }
-      registrar_origen_alta: {
-        Args: { p_token?: string }
-        Returns: Json
-      }
-      crear_contexto_consulta_metricas: {
-        Args: { p_chat_id: string; p_publicacion_id: string }
-        Returns: Json
-      }
-      iniciar_sesion_metricas: {
-        Args: { p_sesion_id?: string }
-        Returns: Json
-      }
-      registrar_evento_comportamiento: {
-        Args: { p_evento: string; p_publicacion_id: string; p_superficie: string; p_evento_id: string; p_sesion_id: string; p_exposicion_id?: string | null; p_version?: number }
-        Returns: Json
-      }
-      obtener_metricas_vendedor: {
-        Args: { p_dias?: number }
-        Returns: Json
-      }
-      obtener_metricas_admin: {
-        Args: { p_dias?: number }
-        Returns: Json
-      }
-      obtener_actividad_panel: { Args: { p_fin: string; p_inicio: string }; Returns: Json }
-      actualizar_presencia_panel: {
-        Args: { p_en_primer_plano: boolean; p_orden: number; p_sesion_id: string }
-        Returns: boolean
-      }
-      obtener_presencia_panel: { Args: never; Returns: Json }
-      registrar_presencia_panel: { Args: never; Returns: boolean }
       _postgis_deprecate: {
         Args: { newname: string; oldname: string; version: string }
         Returns: undefined
@@ -3973,8 +4361,14 @@ export type Database = {
         Args: { col: string; tbl: unknown }
         Returns: unknown
       }
-      _postgis_pgsql_version: { Args: never; Returns: string }
-      _postgis_scripts_pgsql_version: { Args: never; Returns: string }
+      _postgis_pgsql_version: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      _postgis_scripts_pgsql_version: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       _postgis_selectivity: {
         Args: { att_name: string; geom: unknown; mode?: string; tbl: unknown }
         Returns: number
@@ -4054,6 +4448,15 @@ export type Database = {
         Returns: unknown
       }
       _st_within: { Args: { geom1: unknown; geom2: unknown }; Returns: boolean }
+      abrir_reclamo_orden: {
+        Args: {
+          p_descripcion: string
+          p_evidencia?: string[]
+          p_motivo: string
+          p_orden_id: string
+        }
+        Returns: string
+      }
       acepta_notificacion: {
         Args: { p_tipo: string; p_user_id: string }
         Returns: boolean
@@ -4077,6 +4480,14 @@ export type Database = {
           p_whatsapp_numero?: string
         }
         Returns: Json
+      }
+      actualizar_presencia_panel: {
+        Args: {
+          p_en_primer_plano: boolean
+          p_orden: number
+          p_sesion_id: string
+        }
+        Returns: boolean
       }
       addauth: { Args: { "": string }; Returns: boolean }
       addgeometrycolumn:
@@ -4147,7 +4558,7 @@ export type Database = {
           metodos_pago_aceptados: string | null
           nombre: string
           nombre_negocio: string | null
-          notification_preferences: Json
+          notification_preferences: NonNullable<Json>
           onboarding_camino: string | null
           onboarding_paso: string | null
           onboarding_revision: number
@@ -4185,7 +4596,7 @@ export type Database = {
         }
       }
       admin_list_users: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           alta_vendedor_paso: string | null
           average_rating: number | null
@@ -4215,7 +4626,7 @@ export type Database = {
           metodos_pago_aceptados: string | null
           nombre: string
           nombre_negocio: string | null
-          notification_preferences: Json
+          notification_preferences: NonNullable<Json>
           onboarding_camino: string | null
           onboarding_paso: string | null
           onboarding_revision: number
@@ -4269,11 +4680,20 @@ export type Database = {
         }
         Returns: undefined
       }
+      alternar_asistencia_evento: {
+        Args: { p_asistir: boolean; p_event_id: string }
+        Returns: Json
+      }
       alternar_like_publicacion: { Args: { p_post_id: string }; Returns: Json }
       alternar_membresia_comunidad: {
         Args: { p_community_id: string }
         Returns: Json
       }
+      aparecer_en_directorio_comunidad: {
+        Args: { p_aparecer: boolean; p_community_id: string }
+        Returns: Json
+      }
+      aplicar_evento_pago: { Args: { p_evento: Json }; Returns: Json }
       approve_verification_atomic: {
         Args: { p_user_id: string; p_verification_id: string }
         Returns: Json
@@ -4286,10 +4706,19 @@ export type Database = {
           ruta: string
         }[]
       }
+      asistentes_de_evento: {
+        Args: { p_desde?: string; p_event_id: string; p_limite?: number }
+        Returns: {
+          created_at: string
+          foto: string
+          nombre: string
+          user_id: string
+        }[]
+      }
       autor_vetado_para_mi: { Args: { p_autor: string }; Returns: boolean }
       avanzar_alta_vendedor: { Args: { p_paso?: string }; Returns: string }
       avisos_legales_pendientes: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           documento: string
           resumen: string
@@ -4297,15 +4726,36 @@ export type Database = {
           vigente_desde: string
         }[]
       }
+      buscar_comunidades_admin: {
+        Args: { p_limite?: number; p_texto?: string }
+        Returns: {
+          archivada: boolean
+          dueno_id: string
+          dueno_nombre: string
+          es_privada: boolean
+          id: string
+          miembros_count: number
+          nombre: string
+          oculta: boolean
+          verificada: boolean
+          verificada_at: string
+        }[]
+      }
       cambiar_estado_canal_whatsapp: {
         Args: { p_activo: boolean; p_canal_id: string }
         Returns: boolean
       }
       cancel_product_video_job: { Args: { p_job_id: string }; Returns: Json }
+      cancelar_evento_comunidad: { Args: { p_event_id: string }; Returns: Json }
+      cancelar_orden: {
+        Args: { p_motivo?: string; p_orden_id: string }
+        Returns: Json
+      }
       cancelar_solicitud_union: {
         Args: { p_request_id: string }
         Returns: Json
       }
+      canjear_invitacion_comunidad: { Args: { p_token: string }; Returns: Json }
       centro_de_mi_comunidad: {
         Args: { p_community_id: string }
         Returns: {
@@ -4331,8 +4781,14 @@ export type Database = {
         Args: { p_attachments: Json; p_autor_id: string; p_chat_id: string }
         Returns: boolean
       }
-      claim_product_video_job: { Args: never; Returns: Json }
-      cleanup_old_deletion_logs: { Args: never; Returns: number }
+      claim_product_video_job: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      cleanup_old_deletion_logs: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       clics_enlaces_negocio_por_canal: {
         Args: { p_dias?: number }
         Returns: {
@@ -4358,6 +4814,22 @@ export type Database = {
           puedo_borrar: boolean
         }[]
       }
+      comercios_de_comunidad: {
+        Args: {
+          p_community_id: string
+          p_despues_id?: string
+          p_despues_nombre?: string
+          p_limite?: number
+        }
+        Returns: {
+          categoria_negocio: string
+          foto: string
+          nombre: string
+          nombre_orden: string
+          trust_level: string
+          user_id: string
+        }[]
+      }
       community_post_imagenes_validas: {
         Args: {
           p_author_id: string
@@ -4366,10 +4838,21 @@ export type Database = {
         }
         Returns: boolean
       }
-      complete_user_onboarding: { Args: never; Returns: undefined }
+      complete_user_onboarding: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       comunidad_bloqueo_con_mando: {
         Args: { p_community_id: string; p_user: string }
         Returns: boolean
+      }
+      comunidad_evento_fin: {
+        Args: { p_inicia: string; p_termina: string }
+        Returns: string
+      }
+      comunidad_exige_directorio: {
+        Args: { p_community_id: string }
+        Returns: undefined
       }
       comunidad_fundacion_estado: { Args: { p_viewer: string }; Returns: Json }
       comunidad_notifica: {
@@ -4382,12 +4865,29 @@ export type Database = {
         }
         Returns: undefined
       }
+      comunidad_notifica_varios: {
+        Args: {
+          p_data: Json
+          p_mensaje: string
+          p_tipo: string
+          p_titulo: string
+          p_user_ids: string[]
+        }
+        Returns: number
+      }
       comunidad_traspasa_mando: {
         Args: { p_community_id: string; p_saliente: string }
         Returns: undefined
       }
+      comunidad_ve_eventos: {
+        Args: { p_community_id: string }
+        Returns: boolean
+      }
       comunidades_limite: { Args: { p_clave: string }; Returns: number }
-      comunidades_publicas_ids: { Args: never; Returns: string[] }
+      comunidades_publicas_ids: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       conectar_canal_whatsapp: {
         Args: {
           p_negocio_id: string
@@ -4411,11 +4911,44 @@ export type Database = {
         Args: { p_sugerencias?: string[]; p_username?: string }
         Returns: Json
       }
-      consumir_cuota_verificacion_ia: { Args: never; Returns: Json }
+      consumir_cuota_verificacion_ia: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       count_nearby_vendors: {
         Args: { radius_meters?: number; user_lat: number; user_lng: number }
         Returns: number
       }
+      crear_contexto_consulta_metricas: {
+        Args: { p_chat_id: string; p_publicacion_id: string }
+        Returns: Json
+      }
+      crear_evento_comunidad: {
+        Args: {
+          p_community_id: string
+          p_cupo?: number
+          p_descripcion?: string
+          p_foto_path?: string
+          p_inicia_at: string
+          p_lugar_direccion?: string
+          p_lugar_lat?: number
+          p_lugar_lng?: number
+          p_lugar_nombre: string
+          p_termina_at?: string
+          p_titulo: string
+        }
+        Returns: Json
+      }
+      crear_invitacion_comunidad: {
+        Args: {
+          p_community_id: string
+          p_dias?: number
+          p_entra_directo?: boolean
+          p_max_usos?: number
+        }
+        Returns: Json
+      }
+      crear_orden_protegida: { Args: { p_sale_id: string }; Returns: Json }
       create_notification: {
         Args: {
           p_data?: Json
@@ -4486,7 +5019,35 @@ export type Database = {
           ultima_publicacion_at: string
         }[]
       }
-      disablelongtransactions: { Args: never; Returns: string }
+      detalle_evento: {
+        Args: { p_event_id: string }
+        Returns: {
+          asistentes_count: number
+          cancelado_at: string
+          community_id: string
+          community_nombre: string
+          cupo: number
+          descripcion: string
+          es_privada: boolean
+          foto_path: string
+          id: string
+          inicia_at: string
+          lugar_direccion: string
+          lugar_lat: number
+          lugar_lng: number
+          lugar_nombre: string
+          post_id: string
+          soy_mando: boolean
+          soy_miembro: boolean
+          termina_at: string
+          titulo: string
+          yo_asisto: boolean
+        }[]
+      }
+      disablelongtransactions: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       dropgeometrycolumn:
         | {
             Args: {
@@ -4525,6 +5086,22 @@ export type Database = {
         Args: { p_community_id: string; p_descripcion?: string }
         Returns: Json
       }
+      editar_evento_comunidad: {
+        Args: {
+          p_cupo?: number
+          p_descripcion?: string
+          p_event_id: string
+          p_foto_path?: string
+          p_inicia_at: string
+          p_lugar_direccion?: string
+          p_lugar_lat?: number
+          p_lugar_lng?: number
+          p_lugar_nombre: string
+          p_termina_at?: string
+          p_titulo: string
+        }
+        Returns: Json
+      }
       editar_identidad_comunidad: {
         Args: {
           p_categoria_id: string
@@ -4537,12 +5114,18 @@ export type Database = {
         Args: { p_community_id: string; p_privada: boolean }
         Returns: Json
       }
-      eliminar_canal_whatsapp: { Args: { p_canal_id: string }; Returns: boolean }
+      eliminar_canal_whatsapp: {
+        Args: { p_canal_id: string }
+        Returns: boolean
+      }
       eliminar_publicacion_comunidad: {
         Args: { p_post_id: string }
         Returns: Json
       }
-      enablelongtransactions: { Args: never; Returns: string }
+      enablelongtransactions: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       equals: { Args: { geom1: unknown; geom2: unknown }; Returns: boolean }
       es_miembro_de_comunidad: {
         Args: { p_community_id: string }
@@ -4556,13 +5139,82 @@ export type Database = {
         Args: { p_community_id: string }
         Returns: boolean
       }
-      estado_confirmacion_legal: { Args: never; Returns: Json }
-      estado_cuota_fundacion: { Args: never; Returns: Json }
-      exigir_confirmacion_legal: { Args: never; Returns: undefined }
-      expire_product_video_jobs: { Args: never; Returns: undefined }
-      expire_stale_confirmations: { Args: never; Returns: number }
+      estado_confirmacion_legal: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      estado_cuota_fundacion: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      estado_directorio_comunidad: {
+        Args: { p_community_id: string }
+        Returns: {
+          aparezco: boolean
+          puedo_aparecer: boolean
+          total: number
+        }[]
+      }
+      eventos_de_comunidad: {
+        Args: { p_community_id: string; p_limite?: number; p_pasados?: boolean }
+        Returns: {
+          asistentes_count: number
+          cancelado_at: string
+          community_id: string
+          cupo: number
+          descripcion: string
+          foto_path: string
+          id: string
+          inicia_at: string
+          lugar_direccion: string
+          lugar_lat: number
+          lugar_lng: number
+          lugar_nombre: string
+          post_id: string
+          termina_at: string
+          titulo: string
+          yo_asisto: boolean
+        }[]
+      }
+      eventos_de_publicaciones: {
+        Args: { p_post_ids: string[] }
+        Returns: {
+          asistentes_count: number
+          cancelado_at: string
+          community_id: string
+          cupo: number
+          descripcion: string
+          foto_path: string
+          id: string
+          inicia_at: string
+          lugar_direccion: string
+          lugar_lat: number
+          lugar_lng: number
+          lugar_nombre: string
+          post_id: string
+          termina_at: string
+          titulo: string
+          yo_asisto: boolean
+        }[]
+      }
+      exigir_confirmacion_legal: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      expire_product_video_jobs: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      expire_stale_confirmations: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       expire_unlinked_product_video_outputs: {
         Args: { p_public_base_url: string }
+        Returns: Json
+      }
+      expulsar_miembro_comunidad: {
+        Args: { p_community_id: string; p_user_id: string; p_vetar?: boolean }
         Returns: Json
       }
       feed_comunidades_explorar: {
@@ -4662,6 +5314,10 @@ export type Database = {
           status: Database["public"]["Enums"]["request_status"]
           title: string
         }[]
+      }
+      fijar_publicacion_comunidad: {
+        Args: { p_fijar: boolean; p_post_id: string }
+        Returns: Json
       }
       finalizar_onboarding_v3: {
         Args: {
@@ -4802,7 +5458,7 @@ export type Database = {
       }
       geomfromewkt: { Args: { "": string }; Returns: unknown }
       get_available_ranking_periods: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           is_frozen: boolean
           period: string
@@ -4824,7 +5480,7 @@ export type Database = {
         Returns: Json
       }
       get_my_profile: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           alta_vendedor_paso: string | null
           average_rating: number | null
@@ -4854,7 +5510,7 @@ export type Database = {
           metodos_pago_aceptados: string | null
           nombre: string
           nombre_negocio: string | null
-          notification_preferences: Json
+          notification_preferences: NonNullable<Json>
           onboarding_camino: string | null
           onboarding_paso: string | null
           onboarding_revision: number
@@ -4926,7 +5582,7 @@ export type Database = {
           trust_points: number
         }[]
       }
-      gettransactionid: { Args: never; Returns: unknown }
+      gettransactionid: { Args: Record<PropertyKey, never>; Returns: unknown }
       guardar_checkpoint_onboarding_v3: {
         Args: {
           p_camino: string
@@ -5032,6 +5688,15 @@ export type Database = {
           titulo: string
         }[]
       }
+      identidad_organizador: {
+        Args: { p_community_id: string }
+        Returns: {
+          foto: string
+          nombre: string
+          organizador_id: string
+          verificado_at: string
+        }[]
+      }
       increment_product_view: { Args: { p_id: string }; Returns: undefined }
       ingerir_webhook_whatsapp: {
         Args: { p_cuerpo: string; p_firma: string }
@@ -5060,12 +5725,29 @@ export type Database = {
         }
         Returns: Json
       }
+      iniciar_sesion_metricas: { Args: { p_sesion_id?: string }; Returns: Json }
+      invitaciones_de_comunidad: {
+        Args: { p_community_id: string }
+        Returns: {
+          created_at: string
+          entra_directo: boolean
+          expira_at: string
+          invite_id: string
+          max_usos: number
+          revocada_at: string
+          token: string
+          usos: number
+        }[]
+      }
       leer_resenas_local: {
         Args: { p_limit?: number; p_offset?: number; p_reviewed_id: string }
         Returns: Json
       }
-      longtransactionsenabled: { Args: never; Returns: boolean }
-      loyalty_actor: { Args: never; Returns: string }
+      longtransactionsenabled: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      loyalty_actor: { Args: Record<PropertyKey, never>; Returns: string }
       loyalty_aplicar_evento: {
         Args: {
           p_actor: string
@@ -5111,13 +5793,19 @@ export type Database = {
       loyalty_inscribirse: { Args: { p_program_id: string }; Returns: Json }
       loyalty_meta_canje: {
         Args: {
-          p_membership: Database["public"]["Tables"]["loyalty_memberships"]["Row"]
-          p_program: Database["public"]["Tables"]["loyalty_programs"]["Row"]
+          p_membership: Omit<
+            Database["public"]["Tables"]["loyalty_memberships"]["Row"],
+            Database["public"]["Tables"]["loyalty_memberships"]["ComputedFields"]
+          >
+          p_program: Omit<
+            Database["public"]["Tables"]["loyalty_programs"]["Row"],
+            Database["public"]["Tables"]["loyalty_programs"]["ComputedFields"]
+          >
         }
         Returns: number
       }
       loyalty_mi_tarjeta: { Args: { p_membership_id: string }; Returns: Json }
-      loyalty_mis_tarjetas: { Args: never; Returns: Json }
+      loyalty_mis_tarjetas: { Args: Record<PropertyKey, never>; Returns: Json }
       loyalty_nombre_corto: { Args: { p_nombre: string }; Returns: string }
       loyalty_programa_estado: { Args: { p_estado: string }; Returns: Json }
       loyalty_programa_guardar: {
@@ -5134,11 +5822,17 @@ export type Database = {
       loyalty_registrar_venta_interna: {
         Args: {
           p_actor: string
-          p_venta: Database["public"]["Tables"]["sale_confirmations"]["Row"]
+          p_venta: Omit<
+            Database["public"]["Tables"]["sale_confirmations"]["Row"],
+            Database["public"]["Tables"]["sale_confirmations"]["ComputedFields"]
+          >
         }
         Returns: Json
       }
-      loyalty_resumen_negocio: { Args: never; Returns: Json }
+      loyalty_resumen_negocio: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       loyalty_revertir_evento: {
         Args: { p_event_id: string; p_motivo?: string }
         Returns: Json
@@ -5157,7 +5851,7 @@ export type Database = {
         Args: { p_conversacion_id: string }
         Returns: string
       }
-      marcar_visto: { Args: never; Returns: undefined }
+      marcar_visto: { Args: Record<PropertyKey, never>; Returns: undefined }
       mark_messages_as_read: {
         Args: { p_chat_id: string; p_user_id: string }
         Returns: undefined
@@ -5172,7 +5866,7 @@ export type Database = {
       }
       mark_product_video_uploaded: { Args: { p_job_id: string }; Returns: Json }
       metricas_resumen_externas: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           chats_calificados: number
           cuentas_externas: number
@@ -5207,7 +5901,7 @@ export type Database = {
         }[]
       }
       mis_comunidades: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           archivada: boolean
           categoria_id: string
@@ -5227,9 +5921,12 @@ export type Database = {
           ultima_publicacion_at: string
         }[]
       }
-      mis_comunidades_ids: { Args: never; Returns: string[] }
+      mis_comunidades_ids: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       mis_solicitudes_union: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           community_id: string
           community_nombre: string
@@ -5312,19 +6009,354 @@ export type Database = {
         }
         Returns: undefined
       }
-      obtener_activacion_panel: { Args: never; Returns: Json }
-      obtener_estadisticas_categorias: { Args: never; Returns: Json }
-      obtener_estadisticas_dominio_panel: { Args: never; Returns: Json }
-      obtener_estadisticas_ventas_chat: { Args: never; Returns: Json }
-      obtener_interacciones_panel: { Args: never; Returns: Json }
-      obtener_interacciones_secciones_panel: { Args: never; Returns: Json }
-      obtener_recorrido_compra_panel: { Args: never; Returns: Json }
-      obtener_respuesta_consultas_panel: { Args: never; Returns: Json }
-      obtener_sesiones_cuenta_panel: { Args: { p_usuario: string }; Returns: Json }
-      puede_capturar_interacciones_panel: { Args: never; Returns: boolean }
-      onboarding_canonical_snapshot: {
-        Args: { p_profile: Database["public"]["Tables"]["profiles"]["Row"] }
+      numeros_de_mi_comunidad: {
+        Args: { p_community_id: string }
+        Returns: {
+          altas_30d: number
+          altas_7d: number
+          altas_por_enlace: number
+          eventos_proximos: number
+          miembros_activos: number
+          ultimos_eventos: Json
+        }[]
+      }
+      obtener_activacion_panel: {
+        Args: Record<PropertyKey, never>
         Returns: Json
+      }
+      obtener_actividad_panel: {
+        Args: { p_fin: string; p_inicio: string }
+        Returns: Json
+      }
+      obtener_estadisticas_categorias: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      obtener_estadisticas_dominio_panel: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      obtener_estadisticas_ventas_chat: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      obtener_interacciones_panel: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      obtener_interacciones_secciones_panel: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      obtener_metricas_admin: { Args: { p_dias?: number }; Returns: Json }
+      obtener_metricas_vendedor: { Args: { p_dias?: number }; Returns: Json }
+      obtener_presencia_panel: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      obtener_recorrido_compra_panel: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      obtener_respuesta_consultas_panel: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      obtener_sesiones_cuenta_panel: {
+        Args: { p_usuario: string }
+        Returns: Json
+      }
+      onboarding_canonical_snapshot: {
+        Args: {
+          p_profile: Omit<
+            Database["public"]["Tables"]["profiles"]["Row"],
+            Database["public"]["Tables"]["profiles"]["ComputedFields"]
+          >
+        }
+        Returns: Json
+      }
+      pagos_actualizar_cuenta: {
+        Args: {
+          p_cuenta_externa_id: string
+          p_estado: string
+          p_proveedor: string
+          p_puede_cobrar: boolean
+        }
+        Returns: boolean
+      }
+      pagos_alertar: {
+        Args: {
+          p_cuenta_id?: string
+          p_detalle?: Json
+          p_orden_id?: string
+          p_tipo: string
+        }
+        Returns: boolean
+      }
+      pagos_anonimizar_usuario: { Args: { p_user_id: string }; Returns: number }
+      pagos_atender_alerta: {
+        Args: { p_actor_id: string; p_alerta_id: string; p_nota: string }
+        Returns: undefined
+      }
+      pagos_autorizar: {
+        Args: { p_capture_before: string; p_evento: string; p_orden_id: string }
+        Returns: {
+          actualizada_at: string
+          autorizada_at: string | null
+          buyer_id: string | null
+          capture_before: string | null
+          cerrada_at: string | null
+          chat_id: string | null
+          clase_plazo: string
+          cobrada_at: string | null
+          comision_vicino: number
+          creada_at: string
+          cuenta_externa_id: string
+          entregar_antes_de: string | null
+          estado: string
+          id: string
+          intentos_pago_fallidos: number
+          monto_autorizado: number
+          monto_capturado: number
+          monto_envio: number
+          monto_producto: number
+          monto_reembolsado: number
+          pagar_antes_de: string
+          pago_externo_id: string | null
+          proveedor: string
+          reclamo_hasta: string | null
+          sale_confirmation_id: string | null
+          seller_id: string | null
+          terminos_version: string
+          tipo_entrega: string
+          vence_autorizacion_at: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "ordenes_pago"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      pagos_aviso_chat: {
+        Args: { p_orden_id: string; p_tipo: string }
+        Returns: undefined
+      }
+      pagos_bloquea_baja: { Args: { p_user_id: string }; Returns: boolean }
+      pagos_bloquear_orden: {
+        Args: { p_orden_id: string }
+        Returns: {
+          actualizada_at: string
+          autorizada_at: string | null
+          buyer_id: string | null
+          capture_before: string | null
+          cerrada_at: string | null
+          chat_id: string | null
+          clase_plazo: string
+          cobrada_at: string | null
+          comision_vicino: number
+          creada_at: string
+          cuenta_externa_id: string
+          entregar_antes_de: string | null
+          estado: string
+          id: string
+          intentos_pago_fallidos: number
+          monto_autorizado: number
+          monto_capturado: number
+          monto_envio: number
+          monto_producto: number
+          monto_reembolsado: number
+          pagar_antes_de: string
+          pago_externo_id: string | null
+          proveedor: string
+          reclamo_hasta: string | null
+          sale_confirmation_id: string | null
+          seller_id: string | null
+          terminos_version: string
+          tipo_entrega: string
+          vence_autorizacion_at: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "ordenes_pago"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      pagos_cambiar_estado: {
+        Args: {
+          p_a: string
+          p_actor?: string
+          p_datos?: Json
+          p_de: string
+          p_evento: string
+          p_orden_id: string
+        }
+        Returns: {
+          actualizada_at: string
+          autorizada_at: string | null
+          buyer_id: string | null
+          capture_before: string | null
+          cerrada_at: string | null
+          chat_id: string | null
+          clase_plazo: string
+          cobrada_at: string | null
+          comision_vicino: number
+          creada_at: string
+          cuenta_externa_id: string
+          entregar_antes_de: string | null
+          estado: string
+          id: string
+          intentos_pago_fallidos: number
+          monto_autorizado: number
+          monto_capturado: number
+          monto_envio: number
+          monto_producto: number
+          monto_reembolsado: number
+          pagar_antes_de: string
+          pago_externo_id: string | null
+          proveedor: string
+          reclamo_hasta: string | null
+          sale_confirmation_id: string | null
+          seller_id: string | null
+          terminos_version: string
+          tipo_entrega: string
+          vence_autorizacion_at: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "ordenes_pago"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      pagos_crear_operacion: {
+        Args: {
+          p_actor?: string
+          p_espera?: string
+          p_monto: number
+          p_orden_id: string
+          p_tipo: string
+        }
+        Returns: string
+      }
+      pagos_datos_cuenta: { Args: { p_user_id: string }; Returns: Json }
+      pagos_datos_operacion: { Args: { p_operacion_id: string }; Returns: Json }
+      pagos_datos_orden: {
+        Args: { p_orden_id: string; p_user_id: string }
+        Returns: Json
+      }
+      pagos_desvincular_cuenta: {
+        Args: { p_actor_id: string; p_nota: string; p_user_id: string }
+        Returns: undefined
+      }
+      pagos_exigir_admin: {
+        Args: { p_actor_id: string; p_nota: string }
+        Returns: undefined
+      }
+      pagos_fuera_de_banda: {
+        Args: { p_evento: string; p_orden_id: string }
+        Returns: undefined
+      }
+      pagos_habilitar_vendedor_piloto: {
+        Args: {
+          p_actor_id: string
+          p_habilitar: boolean
+          p_nota: string
+          p_user_id: string
+        }
+        Returns: Json
+      }
+      pagos_hint_seguro: { Args: { p_texto: string }; Returns: string }
+      pagos_hmac_codigo: {
+        Args: { p_codigo: string; p_llave?: string; p_orden_id: string }
+        Returns: string
+      }
+      pagos_iniciar_reserva: {
+        Args: { p_orden_id: string; p_user_id: string }
+        Returns: Json
+      }
+      pagos_llamar_trabajador: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      pagos_marcar_evento: {
+        Args: { p_error?: string; p_evento_id: string; p_procesado: boolean }
+        Returns: undefined
+      }
+      pagos_motivo_no_elegible: { Args: { p_sale_id: string }; Returns: string }
+      pagos_pago_valido: { Args: { p_pago: Json }; Returns: boolean }
+      pagos_puede_ofrecer: { Args: { p_sale_id: string }; Returns: boolean }
+      pagos_purgar_eventos: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      pagos_reconciliar_pago: {
+        Args: {
+          p_evento: string
+          p_operacion_id?: string
+          p_orden_id: string
+          p_pago: Json
+        }
+        Returns: Json
+      }
+      pagos_registrar_cuenta: {
+        Args: {
+          p_cuenta_externa_id: string
+          p_proveedor: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
+      pagos_registrar_evento: {
+        Args: {
+          p_contracargo_id: string
+          p_cuenta_externa_id: string
+          p_evento_externo_id: string
+          p_livemode: boolean
+          p_objeto_id: string
+          p_proveedor: string
+          p_tipo: string
+        }
+        Returns: string
+      }
+      pagos_registrar_latido: { Args: { p_detalle?: Json }; Returns: undefined }
+      pagos_registrar_reserva: {
+        Args: { p_operacion_id: string; p_pago_externo_id: string }
+        Returns: undefined
+      }
+      pagos_resolver_captura_fallida: {
+        Args: {
+          p_accion: string
+          p_actor_id: string
+          p_nota: string
+          p_orden_id: string
+        }
+        Returns: Json
+      }
+      pagos_resolver_disputa: {
+        Args: {
+          p_actor_id: string
+          p_monto_reembolso?: number
+          p_nota: string
+          p_orden_id: string
+          p_resultado: string
+        }
+        Returns: Json
+      }
+      pagos_revisar_latido: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      pagos_tomar_eventos: { Args: { p_limite?: number }; Returns: Json }
+      pagos_tomar_operaciones: { Args: { p_limite?: number }; Returns: Json }
+      pagos_transicion_valida: {
+        Args: { p_a: string; p_de: string }
+        Returns: boolean
+      }
+      pagos_venta_con_orden_viva: {
+        Args: { p_sale_id: string }
+        Returns: boolean
       }
       populate_geometry_columns:
         | { Args: { tbl_oid: unknown; use_typmod?: boolean }; Returns: number }
@@ -5341,21 +6373,60 @@ export type Database = {
         Args: { geomcolumn: string; geomschema: string; geomtable: string }
         Returns: string
       }
-      postgis_extensions_upgrade: { Args: never; Returns: string }
-      postgis_full_version: { Args: never; Returns: string }
-      postgis_geos_version: { Args: never; Returns: string }
-      postgis_lib_build_date: { Args: never; Returns: string }
-      postgis_lib_revision: { Args: never; Returns: string }
-      postgis_lib_version: { Args: never; Returns: string }
-      postgis_libjson_version: { Args: never; Returns: string }
-      postgis_liblwgeom_version: { Args: never; Returns: string }
-      postgis_libprotobuf_version: { Args: never; Returns: string }
-      postgis_libxml_version: { Args: never; Returns: string }
-      postgis_proj_version: { Args: never; Returns: string }
-      postgis_scripts_build_date: { Args: never; Returns: string }
-      postgis_scripts_installed: { Args: never; Returns: string }
-      postgis_scripts_released: { Args: never; Returns: string }
-      postgis_svn_version: { Args: never; Returns: string }
+      postgis_extensions_upgrade: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_full_version: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_geos_version: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_lib_build_date: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_lib_revision: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_lib_version: { Args: Record<PropertyKey, never>; Returns: string }
+      postgis_libjson_version: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_liblwgeom_version: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_libprotobuf_version: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_libxml_version: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_proj_version: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_scripts_build_date: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_scripts_installed: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_scripts_released: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      postgis_svn_version: { Args: Record<PropertyKey, never>; Returns: string }
       postgis_type_name: {
         Args: {
           coord_dimension: number
@@ -5364,11 +6435,29 @@ export type Database = {
         }
         Returns: string
       }
-      postgis_version: { Args: never; Returns: string }
-      postgis_wagyu_version: { Args: never; Returns: string }
+      postgis_version: { Args: Record<PropertyKey, never>; Returns: string }
+      postgis_wagyu_version: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       preparar_envio_whatsapp: {
         Args: { p_conversacion_id: string; p_texto: string }
         Returns: Json
+      }
+      preparar_origen_alta: { Args: { p_codigo: string }; Returns: Json }
+      productos_de_comercios: {
+        Args: { p_creadores: string[]; p_por_comercio?: number }
+        Returns: {
+          categoria: string
+          categoria_slug: string
+          creador_id: string
+          id: string
+          imagen_principal: string
+          modo_precio: string
+          precio: number
+          slug: string
+          titulo: string
+        }[]
       }
       profile_public_name: {
         Args: {
@@ -5378,6 +6467,26 @@ export type Database = {
           p_seller_type: string
         }
         Returns: string
+      }
+      publicaciones_fijadas_de_comunidad: {
+        Args: { p_community_id: string }
+        Returns: {
+          author_foto: string
+          author_id: string
+          author_nombre: string
+          author_trust_level: string
+          comentarios_count: number
+          community_es_privada: boolean
+          community_id: string
+          community_nombre: string
+          created_at: string
+          cuerpo: string
+          fijada_at: string
+          id: string
+          imagenes: string[]
+          le_di_like: boolean
+          likes_count: number
+        }[]
       }
       publicar_en_comunidad: {
         Args: {
@@ -5392,13 +6501,24 @@ export type Database = {
         Args: { p_comentario?: string; p_rating: number; p_reviewed_id: string }
         Returns: Json
       }
+      puede_capturar_interacciones_panel: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       puedo_ver_media_de_comunidad: {
         Args: { p_ruta: string }
         Returns: boolean
       }
       puedo_ver_publicacion: { Args: { p_post_id: string }; Returns: boolean }
-      purgar_verificacion_ia_consumo: { Args: never; Returns: undefined }
+      purgar_verificacion_ia_consumo: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       quitar_moderador_comunidad: {
+        Args: { p_community_id: string; p_user_id: string }
+        Returns: Json
+      }
+      quitar_veto_comunidad: {
         Args: { p_community_id: string; p_user_id: string }
         Returns: Json
       }
@@ -5414,6 +6534,10 @@ export type Database = {
           version: string
         }[]
       }
+      registrar_busqueda_categoria_panel: {
+        Args: { p_categoria: string; p_sesion_id: string }
+        Returns: boolean
+      }
       registrar_chat_compra_panel: {
         Args: { p_chat_id: string; p_clave: string }
         Returns: boolean
@@ -5426,13 +6550,40 @@ export type Database = {
         Args: { p_aviso_version: string; p_ip?: string; p_user_agent?: string }
         Returns: string
       }
-      registrar_busqueda_categoria_panel: {
-        Args: { p_categoria: string; p_sesion_id: string }
-        Returns: boolean
+      registrar_evento_comportamiento: {
+        Args: {
+          p_evento: string
+          p_evento_id: string
+          p_exposicion_id?: string
+          p_publicacion_id: string
+          p_sesion_id: string
+          p_superficie: string
+          p_version?: number
+        }
+        Returns: Json
       }
       registrar_interaccion_panel: {
-        Args: { p_evento: string; p_evento_id: string; p_publicacion_id?: string | null; p_sesion_id: string }
+        Args: {
+          p_evento: string
+          p_evento_id: string
+          p_publicacion_id?: string
+          p_sesion_id: string
+        }
         Returns: boolean
+      }
+      registrar_origen_alta: { Args: { p_token?: string }; Returns: Json }
+      registrar_presencia_panel: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      registrar_resultado_operacion: {
+        Args: {
+          p_codigo?: string
+          p_operacion_id: string
+          p_pago?: Json
+          p_resultado: string
+        }
+        Returns: Json
       }
       registrar_toque_compra_panel: {
         Args: { p_clave: string; p_producto_id: string }
@@ -5455,6 +6606,16 @@ export type Database = {
         }
         Returns: string
       }
+      resolver_reclamo_orden: {
+        Args: {
+          p_actor_id: string
+          p_monto_reembolso?: number
+          p_nota: string
+          p_reclamo_id: string
+          p_resultado: string
+        }
+        Returns: Json
+      }
       resolver_solicitud_union: {
         Args: { p_aceptar: boolean; p_request_id: string }
         Returns: Json
@@ -5469,10 +6630,13 @@ export type Database = {
         }
         Returns: Json
       }
+      responder_reclamo_orden: {
+        Args: { p_reclamo_id: string; p_respuesta: string }
+        Returns: undefined
+      }
+      revelar_codigo_entrega: { Args: { p_orden_id: string }; Returns: Json }
       revocar_invitacion_comunidad: {
-        Args: {
-          p_invite_id: string
-        }
+        Args: { p_invite_id: string }
         Returns: Json
       }
       ruta_de_chat_referenciada: { Args: { p_ruta: string }; Returns: boolean }
@@ -6220,17 +7384,17 @@ export type Database = {
         Args: { p_username: string }
         Returns: string
       }
+      validar_codigo_entrega: {
+        Args: { p_codigo: string; p_orden_id: string }
+        Returns: Json
+      }
+      vencer_ordenes: { Args: Record<PropertyKey, never>; Returns: Json }
       verificar_comunidad_organizador: {
-        Args: {
-          p_community_id: string
-          p_verificar: boolean
-        }
+        Args: { p_community_id: string; p_verificar: boolean }
         Returns: Json
       }
       vetados_de_comunidad: {
-        Args: {
-          p_community_id: string
-        }
+        Args: { p_community_id: string }
         Returns: {
           foto: string
           nombre: string
@@ -6239,9 +7403,7 @@ export type Database = {
         }[]
       }
       vista_invitacion_comunidad: {
-        Args: {
-          p_token: string
-        }
+        Args: { p_token: string }
         Returns: {
           categoria_id: string
           es_privada: boolean
