@@ -1,10 +1,14 @@
 "use client";
 
-import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { cleanDisplayName } from "@vicino/shared";
 import { ChatItemCard } from "./chat-item-card";
+import { AvisoDeCuenta, BandejaUnificada, useVencidas } from "@/components/chat/bandeja-unificada";
+import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
+import { filaDeChat } from "@/lib/chat/fila-de-chat";
+import { sesionVencida } from "@/lib/chat/textos-de-cuenta";
+import { cuentasParaVivo } from "@/lib/chat/vivo-de-cuenta";
+import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { SessionScroll, useSessionData, DataRetry, type SessionSeed } from "@/components/layout/session-data-provider";
 import { SkeletonLista } from "@/components/shared/loading-skeletons";
 import type { getChatList } from "@/lib/chat-list-data";
@@ -16,6 +20,11 @@ export interface ChatListProps {
 export function ChatList({ seed }: ChatListProps) {
   const params = useSearchParams();
   const { data, error, retry, userId, updatedAt, mutate } = useSessionData<Data>("/api/session/chats", seed);
+  // La bandeja de todas las cuentas del telefono: solo con el interruptor
+  // encendido y alguna cuenta dormida en la boveda. Si no, la lista de hoy.
+  const unificable = bandejaUnificadaActiva();
+  const cuentas = useCuentas();
+  const { vencidas, avisar } = useVencidas(unificable, cuentas);
   if (!data) {
     // Sin datos utilizables ni error se pinta la FORMA de la lista, no una
     // frase: es el mismo esqueleto que master pintaba desde loading.tsx y lo
@@ -25,7 +34,6 @@ export function ChatList({ seed }: ChatListProps) {
     return <div className="max-w-2xl mx-auto px-4 py-6"><h1 className="font-heading text-2xl font-bold">Mensajes</h1><DataRetry error={error} retry={retry} /></div>;
   }
   const { visibleChats } = data;
-  const user = { id: userId };
   const showSelfChatBanner = params.get("selfChatError") === "1";
   // Motivo real cuando la conversacion no se pudo abrir: vendedor o producto
   // ya no disponibles, cuenta suspendida, cuota diaria agotada. Viene ya
@@ -33,6 +41,28 @@ export function ChatList({ seed }: ChatListProps) {
   // no hay razon para pintar mas de una frase.
   const chatError = params.get("chatError");
   const chatErrorBanner = chatError && chatError.length > 0 ? chatError.slice(0, 160) : null;
+  const unificada = unificable && cuentasParaVivo(cuentas, userId, true).length > 0;
+  const quitarDeActiva = (chatId: string) =>
+    mutate(current => ({ ...current, visibleChats: current.visibleChats.filter(item => item.id !== chatId) }));
+  const vacio = (
+    <div className="rounded-3xl product-card-custom px-4 py-20 text-center">
+      <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-3xl product-card-btn">
+        <span className="translate-y-1 text-4xl">💬</span>
+      </div>
+      <h2 className="mb-2 font-heading text-xl font-bold text-[color:var(--fg)]">
+        Sin conversaciones
+      </h2>
+      <p className="mx-auto max-w-xs text-sm text-[color:var(--fg-muted)]">
+        Tus chats con vendedores y compradores aparecerán aquí cuando empieces a interactuar.
+      </p>
+      <Link
+        href="/buscar"
+        className="mt-6 inline-flex items-center justify-center rounded-xl bg-[color:var(--brand)] px-6 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[color:var(--brand-dark)]"
+      >
+        Explorar productos
+      </Link>
+    </div>
+  );
   return (
     <div data-navigation-kind="chat_list" data-navigation-ready={`chats:${userId}:${updatedAt}`} className="max-w-2xl mx-auto px-4 pt-2 pb-8 sm:pt-4">
       <SessionScroll route="/chat" />
@@ -56,53 +86,31 @@ export function ChatList({ seed }: ChatListProps) {
         </h1>
       </div>
 
-      {visibleChats.length > 0 ? (
-        <div className="space-y-3 stagger">
-          {visibleChats.map((chat) => {
-            const compradorProfile = Array.isArray(chat.comprador) ? chat.comprador[0] : chat.comprador;
-            const vendedorProfile = Array.isArray(chat.vendedor) ? chat.vendedor[0] : chat.vendedor;
-            const isBuyer = compradorProfile?.id === user.id;
-            const otherProfile = isBuyer ? vendedorProfile : compradorProfile;
-            const unread = isBuyer ? chat.no_leidos_comprador : chat.no_leidos_vendedor;
-            const producto = Array.isArray(chat.ultimo_producto)
-              ? chat.ultimo_producto[0]
-              : chat.ultimo_producto;
+      {/* Sigue aunque la bandeja se desmonte: la vencida pudo ser la unica dormida. */}
+      {vencidas.map((cuenta) => (
+        <AvisoDeCuenta key={cuenta.userId} texto={sesionVencida(cuenta.nombre)} />
+      ))}
 
-            return (
-              <ChatItemCard
-                key={chat.id}
-                onHidden={() => mutate(current => ({ ...current, visibleChats: current.visibleChats.filter(item => item.id !== chat.id) }))}
-                chat={{
-                  id: chat.id,
-                  updated_at: chat.updated_at,
-                  otherUser: otherProfile
-                    ? { id: otherProfile.id, nombre: cleanDisplayName(publicProfileName(otherProfile)), foto: otherProfile.foto }
-                    : null,
-                  unread: unread ?? 0,
-                  productoTitulo: producto?.titulo ?? null,
-                }}
-              />
-            );
-          })}
+      {unificada ? (
+        <BandejaUnificada
+          activa={userId}
+          chatsDeActiva={visibleChats}
+          alOcultarDeActiva={quitarDeActiva}
+          alVencida={avisar}
+          vacio={vacio}
+        />
+      ) : visibleChats.length > 0 ? (
+        <div className="space-y-3 stagger">
+          {visibleChats.map((chat) => (
+            <ChatItemCard
+              key={chat.id}
+              onHidden={() => quitarDeActiva(chat.id)}
+              chat={filaDeChat(chat, userId)}
+            />
+          ))}
         </div>
       ) : (
-        <div className="rounded-3xl product-card-custom px-4 py-20 text-center">
-          <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-3xl product-card-btn">
-            <span className="translate-y-1 text-4xl">💬</span>
-          </div>
-          <h2 className="mb-2 font-heading text-xl font-bold text-[color:var(--fg)]">
-            Sin conversaciones
-          </h2>
-          <p className="mx-auto max-w-xs text-sm text-[color:var(--fg-muted)]">
-            Tus chats con vendedores y compradores aparecerán aquí cuando empieces a interactuar.
-          </p>
-          <Link
-            href="/buscar"
-            className="mt-6 inline-flex items-center justify-center rounded-xl bg-[color:var(--brand)] px-6 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[color:var(--brand-dark)]"
-          >
-            Explorar productos
-          </Link>
-        </div>
+        vacio
       )}
     </div>
   );

@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Trash2, MoreVertical } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { EtiquetaCuenta } from "@/components/chat/etiqueta-cuenta";
 import { formatRelativeTime, cleanDisplayName } from "@vicino/shared";
 import { toast } from "sonner";
+import { etiquetaNoLeidos, paraCuenta } from "@/lib/chat/textos-de-cuenta";
 import { hideChat } from "./actions";
 import {
   DropdownMenu,
@@ -14,6 +16,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
+
+/** Lo que devuelven hideChat y accionesDeOtraCuenta(...).ocultar. */
+type ResultadoAlOcultar = { error?: string; success?: boolean };
 
 interface ChatItemCardProps {
   onHidden?: () => void;
@@ -25,9 +30,15 @@ interface ChatItemCardProps {
     unread: number;
     productoTitulo: string | null;
   };
+  /** En la bandeja unificada, la cuenta que recibio el chat: su mini avatar y «Para <cuenta> · ». */
+  cuenta?: { nombre: string; foto: string | null };
+  /** Como se oculta. Por defecto, la accion de servidor con la cookie de la cuenta activa. */
+  ocultar?: (chatId: string) => Promise<ResultadoAlOcultar>;
+  /** Corre antes de navegar: la fila de una cuenta dormida guarda ahi su pista de cuenta. */
+  alAbrir?: () => void;
 }
 
-export function ChatItemCard({ chat, onHidden }: ChatItemCardProps) {
+export function ChatItemCard({ chat, onHidden, cuenta, ocultar = hideChat, alAbrir }: ChatItemCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -43,12 +54,21 @@ export function ChatItemCard({ chat, onHidden }: ChatItemCardProps) {
     }
 
     setDeleting(true);
-    const result = await hideChat(chat.id);
-    if (result.error) {
+    // El detalle va en una caja: un rechazo con undefined no puede pasar por exito.
+    let fallo: { detalle: unknown } | null = null;
+    try {
+      const resultado = await ocultar(chat.id);
+      if (resultado.error) fallo = { detalle: resultado.error };
+    } catch (error) {
+      // Rechaza sin red, con un 5xx o sin token de la cuenta dormida (R24).
+      // Antes, un rechazo dejaba el menu en «Eliminando...» para siempre.
+      fallo = { detalle: error };
+    }
+    if (fallo) {
       // El detalle crudo viene de PostgREST y no le sirve a nadie en pantalla:
       // se queda en consola. Lo que faltaba era decir que el toque no hizo nada;
       // hasta ahora el menú se quedaba igual y en silencio tras confirmar.
-      console.error(result.error);
+      console.error(fallo.detalle);
       toast.error("No se pudo eliminar el chat. Intenta de nuevo.");
       setDeleting(false);
       setConfirming(false);
@@ -83,6 +103,7 @@ export function ChatItemCard({ chat, onHidden }: ChatItemCardProps) {
             : "bg-[color:var(--sidebar-bg)] hover:opacity-90"
         } ${menuOpen ? "scale-[0.98] opacity-90" : ""}`}
         draggable={false}
+        onClick={alAbrir}
       >
         {chat.unread > 0 && (
           <div className="absolute left-0 top-0 bottom-0 w-1 bg-white" />
@@ -95,10 +116,15 @@ export function ChatItemCard({ chat, onHidden }: ChatItemCardProps) {
             size="lg"
             className="shadow-[0_0_0_2px_#121212]"
           />
-          {chat.unread > 0 && (
-            <span className="absolute -bottom-0.5 -right-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-white px-1 text-[10px] font-bold leading-none text-black shadow-[0_0_0_2px_#121212]">
-              {chat.unread > 99 ? "99+" : chat.unread}
-            </span>
+          {/* Con cuenta, ese rincon es de su mini avatar y el contador pasa junto a la hora. */}
+          {cuenta ? (
+            <EtiquetaCuenta nombre={cuenta.nombre} foto={cuenta.foto} />
+          ) : (
+            chat.unread > 0 && (
+              <span className="absolute -bottom-0.5 -right-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-white px-1 text-[10px] font-bold leading-none text-black shadow-[0_0_0_2px_#121212]">
+                {chat.unread > 99 ? "99+" : chat.unread}
+              </span>
+            )
           )}
         </div>
 
@@ -113,13 +139,43 @@ export function ChatItemCard({ chat, onHidden }: ChatItemCardProps) {
             >
               {cleanDisplayName(chat.otherUser?.nombre)}
             </span>
-            <span className="ml-2 whitespace-nowrap text-xs text-[color:var(--fg-dim)]">
-              {chat.updated_at ? formatRelativeTime(chat.updated_at) : null}
-            </span>
+            {cuenta ? (
+              <span className="ml-2 flex shrink-0 items-center gap-2">
+                <span className="whitespace-nowrap text-xs text-[color:var(--fg-dim)]">
+                  {chat.updated_at ? formatRelativeTime(chat.updated_at) : null}
+                </span>
+                {chat.unread > 0 && (
+                  <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-white px-1 text-[10px] font-bold leading-none text-black">
+                    <span aria-hidden="true">{chat.unread > 99 ? "99+" : chat.unread}</span>
+                    <span className="sr-only">{etiquetaNoLeidos(chat.unread)}</span>
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span className="ml-2 whitespace-nowrap text-xs text-[color:var(--fg-dim)]">
+                {chat.updated_at ? formatRelativeTime(chat.updated_at) : null}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
-            {chat.productoTitulo ? (
+            {cuenta ? (
+              <p
+                className={`truncate text-sm ${
+                  chat.unread > 0
+                    ? "font-medium text-[color:var(--fg)]"
+                    : "text-[color:var(--fg-muted)]"
+                }`}
+              >
+                {paraCuenta(cuenta.nombre)}
+                {/* Un titulo vacio cuenta como sin titulo, igual que en la rama sin cuenta. */}
+                {chat.productoTitulo ? (
+                  chat.productoTitulo
+                ) : (
+                  <span className="italic text-[color:var(--fg-dim)]">Chat general</span>
+                )}
+              </p>
+            ) : chat.productoTitulo ? (
               <p
                 className={`truncate text-sm ${
                   chat.unread > 0
