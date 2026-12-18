@@ -1,0 +1,41 @@
+name: Desplegar funciones de pagos en staging
+
+# Solo staging (vicino-staging, fautpkprtlspugbqhnfy). Nunca produccion.
+# Corre al empujar a la rama deploy/pagos-staging o a mano con "Run workflow".
+on:
+  push:
+    branches: [deploy/pagos-staging]
+  workflow_dispatch:
+
+concurrency:
+  group: pagos-staging-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-latest
+    env:
+      PROYECTO_STAGING: fautpkprtlspugbqhnfy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Desplegar las 6 funciones de pagos en staging
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::Falta el secreto SUPABASE_ACCESS_TOKEN."
+            exit 1
+          fi
+          supabase functions deploy \
+            pagos-alta-vendedor pagos-reserva pagos-entrega pagos-cancelar pagos-webhook pagos-trabajador \
+            --project-ref "$PROYECTO_STAGING" --use-api
+      - name: Comprobar que las funciones existen en staging
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions list --project-ref "$PROYECTO_STAGING"
