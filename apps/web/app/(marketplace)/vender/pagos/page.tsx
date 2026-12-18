@@ -33,8 +33,9 @@ export default async function PagosVendedorPage({
     .maybeSingle();
   if (error || !cuenta?.habilitado_piloto) notFound();
 
-  // Solo se mira si el proveedor nos regreso aqui; el estado lo lee el servidor.
-  const { volver } = await searchParams;
+  // Solo se mira si el proveedor nos regreso aqui (volver) o si el enlace de
+  // alta vencio (reintentar); el estado siempre lo lee el servidor.
+  const { volver, reintentar } = await searchParams;
 
   return (
     <div className="mx-auto max-w-lg space-y-6 px-4 py-8 animate-fade-in-up">
@@ -48,7 +49,7 @@ export default async function PagosVendedorPage({
         </Link>
         <h1 className="font-heading text-2xl font-bold text-[color:var(--fg)]">Cobros con tarjeta</h1>
       </div>
-      <AltaPagos volviendoDelProveedor={volver === "1"} />
+      <AltaPagos volviendoDelProveedor={volver === "1"} enlaceVencido={reintentar === "1"} />
     </div>
   );
 }
