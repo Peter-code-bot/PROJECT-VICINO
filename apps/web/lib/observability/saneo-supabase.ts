@@ -69,6 +69,9 @@ export const COLUMNAS_REDACTADAS = {
   canjear_invitacion_comunidad: ["p_token"],
   vista_invitacion_comunidad: ["p_token"],
   buscar_comunidades_admin: ["p_texto"],
+  // El cursor del directorio de comercios es el nombre visible del ultimo
+  // comercio de la pagina: nombra a una persona o a su negocio.
+  comercios_de_comunidad: ["p_despues_nombre"],
   crear_evento_comunidad: ["p_descripcion", "p_lugar_direccion"],
   editar_evento_comunidad: ["p_descripcion", "p_lugar_direccion"],
   // fcm_token es la direccion con la que FCM entrega avisos a ese telefono; la

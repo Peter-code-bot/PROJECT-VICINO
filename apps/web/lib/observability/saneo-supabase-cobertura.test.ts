@@ -39,6 +39,7 @@ const CARPETAS = ["app", "lib", "components", "hooks"] as const;
  */
 const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   // Comunidades: ids, banderas y cursores. La foto de la comunidad es la de un grupo.
+  "aparecer_en_directorio_comunidad",
   "alternar_asistencia_evento",
   "alternar_like_publicacion",
   "alternar_membresia_comunidad",
@@ -58,6 +59,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "editar_visibilidad_comunidad",
   "eliminar_publicacion_comunidad",
   "estado_cuota_fundacion",
+  "estado_directorio_comunidad",
   "eventos_de_comunidad",
   "eventos_de_publicaciones",
   "expulsar_miembro_comunidad",
@@ -154,6 +156,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "obtener_presencia_panel",
   "obtener_recorrido_compra_panel",
   "preparar_origen_alta",
+  // Ids de comercios ya visibles en el directorio y un tope.
+  "productos_de_comercios",
   "registrar_clic_enlace_negocio",
   "registrar_evento_comportamiento",
   "registrar_origen_alta",
