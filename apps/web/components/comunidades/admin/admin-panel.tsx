@@ -120,6 +120,9 @@ export function AdminPanel({
     }
     setPrivada(r.data.es_privada);
     toast.success(r.data.es_privada ? "La comunidad ahora es privada" : "La comunidad ahora es pública");
+    // Siendo publica, la pagina no pidio solicitudes: se recarga para que la
+    // cola de una comunidad recien hecha privada no salga vacia.
+    router.refresh();
   }
 
   return (
@@ -138,6 +141,9 @@ export function AdminPanel({
           texto="Quienes piden entrar. Tú y los moderadores pueden aceptar o rechazar."
         >
           <SolicitudesCola
+            // Cambia cuando el servidor ya sabe que es privada (tras el
+            // refresh) y la cola se vuelve a montar con sus solicitudes.
+            key={detalle.es_privada ? "servidor" : "local"}
             communityId={detalle.id}
             iniciales={solicitudes.items}
             cursor={solicitudes.cursor}

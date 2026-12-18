@@ -19,6 +19,8 @@ import { ConfirmarDialog } from "./confirmar-dialog";
 import { markCommunityNavigationReplace } from "@/lib/navigation/retorno-comunidad";
 
 const PAGINA = 30;
+// Estable entre renders: useInfiniteCursor la usa como dependencia de loadMore.
+const claveComentario = (c: ComentarioComunidad) => c.id;
 
 interface HiloPublicacionProps {
   post: PostComunidad;
@@ -76,6 +78,9 @@ export function HiloPublicacion({
     initialItems: iniciales,
     initialCursor: cursor,
     limit: PAGINA,
+    // Sin esto, un comentario propio agregado en vivo vuelve a llegar al cargar
+    // las paginas siguientes y sale dos veces (misma key de React).
+    getKey: claveComentario,
   });
 
   async function comentar({ texto, imagenes }: EnvioDeMuro): Promise<string | null> {
