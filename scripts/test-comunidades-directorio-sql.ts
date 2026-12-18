@@ -667,10 +667,13 @@ function argumentosSql(sql: string, nombre: string) {
 }
 
 function argsDeTipos(tipos: string, nombre: string) {
-  const m = tipos.match(new RegExp(`\\n      ${nombre}: \\{\\n        Args: \\{\\n([^}]*?) {8}\\}\\n`));
-  assert.ok(m, `no hay entrada con Args para ${nombre} en database.types.ts`);
-  return m[1]!
-    .split("\n")
+  // El generador escribe Args en varias lineas o, cuando cabe, en una sola
+  // (`Args: { p_a: string; p_b?: number }`). Las dos formas valen.
+  const multi = tipos.match(new RegExp(`\\n      ${nombre}: \\{\\n        Args: \\{\\n([^}]*?) {8}\\}\\n`));
+  const una = multi ? null : tipos.match(new RegExp(`\\n      ${nombre}: \\{\\n        Args: \\{ ([^}\\n]*?) \\}\\n`));
+  assert.ok(multi || una, `no hay entrada con Args para ${nombre} en database.types.ts`);
+  const lineas = multi ? multi[1]!.split("\n") : una![1]!.split("; ").map((l) => `          ${l}`);
+  return lineas
     .filter((l) => l.trim() !== "")
     .map((l) => {
       const k = l.match(/^ {10}([a-z_0-9]+)(\?)?: (.+)$/);
