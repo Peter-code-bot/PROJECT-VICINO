@@ -42,6 +42,17 @@
 #    equivalente en lugar de a un proyecto real.
 310b18bf053e7879a0899f2cc06e38298378a730:.claude/skills/capgo-skills/skills/capacitor-push-notifications/SKILL.md:curl-auth-header:229
 
+# --- 2073725: bandeja de WhatsApp (PR #98) ---
+#
+# Dos aserciones de una prueba unitaria (lib/whatsapp/config.test.ts) que
+# comprueban el largo minimo que exige secretoAppWhatsApp: 16 caracteres pasan
+# y 15 no. El valor era una cadena de juguete de digitos y letras consecutivos
+# escrita para medir el largo, no un App Secret de Meta. Desde el commit
+# siguiente la prueba arma el valor en ejecucion y ya no hay literal que
+# detectar; estas dos huellas solo perdonan ese primer commit.
+2073725003202fe3fb7fbaaaf0f1066569b23884:apps/web/lib/whatsapp/config.test.ts:generic-api-key:31
+2073725003202fe3fb7fbaaaf0f1066569b23884:apps/web/lib/whatsapp/config.test.ts:generic-api-key:32
+
 # --- 018fbc8: el saneo de Sentry oculta el token de las invitaciones ---
 #
 # Los cuatro hallazgos son tokens SINTETICOS de las pruebas del saneo de
@@ -55,3 +66,13 @@
 018fbc89554a5b2af99360865541377893d200af:apps/web/lib/observability/saneo-sentry-servidor.test.ts:generic-api-key:500
 018fbc89554a5b2af99360865541377893d200af:apps/web/lib/observability/saneo-sentry-servidor.test.ts:generic-api-key:548
 018fbc89554a5b2af99360865541377893d200af:apps/web/lib/observability/saneo-url.test.ts:generic-api-key:178
+
+# --- 69c9957: adaptador de Stripe para Pago al recibir (T-13) ---
+#
+# Los dos hallazgos son el mismo valor de juguete en las pruebas del adaptador
+# de Stripe: el campo de secreto de cliente de un PaymentIntent FALSO, armado
+# con el id inventado del intento y la palabra FALSO en mayusculas. La prueba
+# solo comprueba que el adaptador lo devuelve tal cual; no abre ningun pago ni
+# existe en ninguna cuenta de Stripe, de prueba o real.
+69c995742ae9dfc5e54e32e634ab24b239735345:supabase/functions/_shared/pagos/proveedor-stripe.test.ts:generic-api-key:26
+69c995742ae9dfc5e54e32e634ab24b239735345:supabase/functions/_shared/pagos/proveedor-stripe.test.ts:generic-api-key:70
