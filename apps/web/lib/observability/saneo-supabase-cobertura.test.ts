@@ -168,6 +168,11 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "reserve_product_video_job",
   // Resenas: solo se leen (las que se escriben tienen su linea).
   "leer_resenas_local",
+  // Pago al recibir: solo ids. El codigo de entrega viaja en la RESPUESTA de
+  // revelar_codigo_entrega, que la integracion no adjunta (solo el cuerpo de la
+  // peticion); validarlo va por la Edge Function pagos-entrega, no por .rpc().
+  "pagos_puede_ofrecer",
+  "revelar_codigo_entrega",
   // Bandeja de WhatsApp (PR #98): ids y una bandera. Las que llevan texto o
   // numeros tienen su linea en COLUMNAS_REDACTADAS.
   "cambiar_estado_canal_whatsapp",

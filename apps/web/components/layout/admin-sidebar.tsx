@@ -4,11 +4,12 @@ import { TabBar, type TabBarItem } from "glisse";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ComponentProps } from "react";
-import { LayoutDashboard, ChartNoAxesColumnIncreasing, Users, ShieldCheck, AlertTriangle, Flag, Settings, ChevronRight, MessageCircle } from "lucide-react";
+import { LayoutDashboard, ChartNoAxesColumnIncreasing, Users, ShieldCheck, AlertTriangle, Flag, Settings, ChevronRight, CreditCard, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { pagosHabilitado } from "@/lib/pagos/flag";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 
-const NAV_ITEMS = [
+const NAV_ITEMS_BASE = [
   { href: "/admin", label: "Panel", icon: LayoutDashboard, exact: true },
   { href: "/admin/estadisticas", label: "Estadísticas", corto: "Datos", icon: ChartNoAxesColumnIncreasing },
   { href: "/admin/users", label: "Usuarios", icon: Users },
@@ -20,6 +21,12 @@ const NAV_ITEMS = [
   // bandera apagada la lista queda igual que en master.
   ...(BANDEJA_WHATSAPP_ACTIVA ? [{ href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle }] : []),
 ] as const;
+
+// Pago al recibir: la entrada sale con la bandera. La pagina sigue abierta por
+// URL con la bandera apagada, para resolver las ordenes que queden vivas.
+const NAV_ITEMS = pagosHabilitado()
+  ? [...NAV_ITEMS_BASE, { href: "/admin/pagos", label: "Pagos", icon: CreditCard } as const]
+  : NAV_ITEMS_BASE;
 
 function EnlaceAdmin({ href, ...props }: ComponentProps<"a"> & { href: string }) {
   const item = NAV_ITEMS.find((item) => item.href === href);

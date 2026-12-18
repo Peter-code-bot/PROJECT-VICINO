@@ -1929,6 +1929,116 @@ export type Database = {
           },
         ]
       }
+      ordenes_pago: {
+        Row: {
+          actualizada_at: string
+          autorizada_at: string | null
+          buyer_id: string | null
+          capture_before: string | null
+          cerrada_at: string | null
+          chat_id: string | null
+          clase_plazo: string
+          cobrada_at: string | null
+          comision_vicino: number
+          creada_at: string
+          cuenta_externa_id: string
+          entregar_antes_de: string | null
+          estado: string
+          id: string
+          intentos_pago_fallidos: number
+          monto_autorizado: number
+          monto_capturado: number
+          monto_envio: number
+          monto_producto: number
+          monto_reembolsado: number
+          pagar_antes_de: string
+          pago_externo_id: string | null
+          proveedor: string
+          reclamo_hasta: string | null
+          sale_confirmation_id: string | null
+          seller_id: string | null
+          terminos_version: string
+          tipo_entrega: string
+          vence_autorizacion_at: string | null
+        }
+        Insert: {
+          [_ in never]: never
+        }
+        Update: {
+          [_ in never]: never
+        }
+        Relationships: []
+      }
+      ordenes_reclamos: {
+        Row: {
+          abierto_at: string
+          codigo_en_chat: boolean
+          descripcion: string | null
+          estado: string
+          evidencia: string[]
+          id: string
+          monto_reembolso: number | null
+          motivo: string
+          nota_admin: string | null
+          orden_id: string
+          respondido_at: string | null
+          responder_hasta: string | null
+          respuesta: string | null
+          resuelto_at: string | null
+          resuelto_por: string | null
+          resultado: string | null
+        }
+        Insert: {
+          [_ in never]: never
+        }
+        Update: {
+          [_ in never]: never
+        }
+        Relationships: []
+      }
+      pagos_alertas: {
+        Row: {
+          atendida_at: string | null
+          atendida_por: string | null
+          creada_at: string
+          cuenta_id: string | null
+          detalle: Json
+          id: string
+          nota: string | null
+          orden_id: string | null
+          tipo: string
+        }
+        Insert: {
+          [_ in never]: never
+        }
+        Update: {
+          [_ in never]: never
+        }
+        Relationships: []
+      }
+      pagos_cuentas_vendedor: {
+        Row: {
+          actualizada_at: string
+          creada_at: string
+          cuenta_externa_id: string | null
+          estado: string
+          habilitado_piloto: boolean
+          id: string
+          proveedor: string
+          puede_cobrar: boolean
+          suspendida_motivo: string | null
+          user_id: string | null
+          ventas_protegidas_ok: number
+          vinculaciones: number
+        }
+        Insert: {
+          [_ in never]: never
+        }
+        Update: {
+          [_ in never]: never
+        }
+        Relationships: []
+      }
       product_categories: {
         Row: {
           categoria_id: string
@@ -2639,6 +2749,7 @@ export type Database = {
           id: string
           initiated_by: string
           metodo_pago: string | null
+          modo_cobro: string
           notas: string | null
           precio_acordado: number
           product_id: string
@@ -2667,6 +2778,7 @@ export type Database = {
           id?: string
           initiated_by: string
           metodo_pago?: string | null
+          modo_cobro?: string
           notas?: string | null
           precio_acordado: number
           product_id: string
@@ -2695,6 +2807,7 @@ export type Database = {
           id?: string
           initiated_by?: string
           metodo_pago?: string | null
+          modo_cobro?: string
           notas?: string | null
           precio_acordado?: number
           product_id?: string
@@ -3416,6 +3529,108 @@ export type Database = {
       }
     }
     Functions: {
+      abrir_reclamo_orden: {
+        Args: {
+          p_descripcion: string
+          p_evidencia?: string[]
+          p_motivo: string
+          p_orden_id: string
+        }
+        Returns: string
+      }
+      cancelar_orden: {
+        Args: {
+          p_motivo?: string
+          p_orden_id: string
+        }
+        Returns: Json
+      }
+      crear_orden_protegida: {
+        Args: {
+          p_sale_id: string
+        }
+        Returns: Json
+      }
+      pagos_atender_alerta: {
+        Args: {
+          p_actor_id: string
+          p_alerta_id: string
+          p_nota: string
+        }
+        Returns: undefined
+      }
+      pagos_desvincular_cuenta: {
+        Args: {
+          p_actor_id: string
+          p_nota: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
+      pagos_habilitar_vendedor_piloto: {
+        Args: {
+          p_actor_id: string
+          p_habilitar: boolean
+          p_nota: string
+          p_user_id: string
+        }
+        Returns: Json
+      }
+      pagos_puede_ofrecer: {
+        Args: {
+          p_sale_id: string
+        }
+        Returns: boolean
+      }
+      pagos_resolver_captura_fallida: {
+        Args: {
+          p_accion: string
+          p_actor_id: string
+          p_nota: string
+          p_orden_id: string
+        }
+        Returns: Json
+      }
+      pagos_resolver_disputa: {
+        Args: {
+          p_actor_id: string
+          p_monto_reembolso?: number
+          p_nota: string
+          p_orden_id: string
+          p_resultado: string
+        }
+        Returns: Json
+      }
+      resolver_reclamo_orden: {
+        Args: {
+          p_actor_id: string
+          p_monto_reembolso?: number
+          p_nota: string
+          p_reclamo_id: string
+          p_resultado: string
+        }
+        Returns: Json
+      }
+      responder_reclamo_orden: {
+        Args: {
+          p_reclamo_id: string
+          p_respuesta: string
+        }
+        Returns: undefined
+      }
+      revelar_codigo_entrega: {
+        Args: {
+          p_orden_id: string
+        }
+        Returns: Json
+      }
+      validar_codigo_entrega: {
+        Args: {
+          p_codigo: string
+          p_orden_id: string
+        }
+        Returns: Json
+      }
       aparecer_en_directorio_comunidad: {
         Args: {
           p_aparecer: boolean

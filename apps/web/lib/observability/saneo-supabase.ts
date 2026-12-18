@@ -173,6 +173,20 @@ export const COLUMNAS_REDACTADAS = {
   // o una direccion. Cada vendedor tiene un solo programa vivo: el nombre no dice
   // cual fallo.
   loyalty_programa_guardar: ["p_nombre", "p_premio", "p_condiciones"],
+  // Pago al recibir: lo que el comprador escribe al reclamar y lo que el
+  // vendedor contesta. Quedan el motivo (lista cerrada), los ids y las rutas de
+  // las fotos (<chat>/<autor>/<uuid>.webp, como los adjuntos del chat).
+  abrir_reclamo_orden: ["p_descripcion"],
+  responder_reclamo_orden: ["p_respuesta"],
+  // Panel /admin/pagos: la nota del admin explica la decision y puede nombrar a
+  // las partes o citar lo que dijeron. Quedan los ids, la bandera, el resultado
+  // o la accion (listas cerradas) y el monto en centavos (sin nombre al lado).
+  pagos_habilitar_vendedor_piloto: ["p_nota"],
+  pagos_desvincular_cuenta: ["p_nota"],
+  resolver_reclamo_orden: ["p_nota"],
+  pagos_resolver_captura_fallida: ["p_nota"],
+  pagos_resolver_disputa: ["p_nota"],
+  pagos_atender_alerta: ["p_nota"],
 
   // Bandeja de WhatsApp (PR #98). El cuerpo del webhook trae los mensajes, los
   // numeros y los nombres de perfil de los clientes del negocio; p_texto es lo

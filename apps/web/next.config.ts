@@ -312,7 +312,9 @@ const cspReportUri =
 
 const cspDirectives = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.apple-mapkit.com",
+  // js.stripe.com: Payment Element de /pagar (Pago al recibir); su iframe y el
+  // de 3D Secure van en frame-src, y la API en connect-src.
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.apple-mapkit.com https://js.stripe.com https://*.js.stripe.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://*.supabase.co https://firebasestorage.googleapis.com https://picsum.photos https://i.pravatar.cc https://images.unsplash.com https://*.googleusercontent.com https://*.apple-mapkit.com https://*.apple.com",
   // media-src NO EXISTIA, asi que el video caia en default-src 'self' y cada
@@ -331,7 +333,8 @@ const cspDirectives = [
   // service worker de next-pwa registra un NetworkFirst para TODO lo
   // cross-origin, asi que re-pide cada tile por fetch() y eso se mide contra
   // connect-src, no contra img-src.
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.upstash.io https://*.apple-mapkit.com https://*.apple.com https://*.ingest.us.sentry.io",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.upstash.io https://*.apple-mapkit.com https://*.apple.com https://*.ingest.us.sentry.io https://api.stripe.com",
+  "frame-src 'self' https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com",
   "worker-src 'self' blob:",
   "manifest-src 'self'",
   "frame-ancestors 'none'",
@@ -410,6 +413,12 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: securityHeaders,
+      },
+      // Pago al recibir: la pantalla de pago no se puede meter en un iframe ajeno.
+      // Es la unica CSP aplicada (no de reporte); la global sigue en Report-Only.
+      {
+        source: "/pagar/:path*",
+        headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }],
       },
       // La invitacion lleva un token secreto en la ruta: sin Referer hacia otros sitios y fuera de buscadores.
       // Va despues de la entrada global: con la misma llave, la ultima gana.
