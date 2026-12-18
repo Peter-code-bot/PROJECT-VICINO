@@ -212,6 +212,19 @@ jobs:
           pnpm exec tsx --test scripts/test-delete-account-rutas.ts scripts/test-delete-account-barrido.ts
           pnpm exec tsx scripts/test-delete-account-sql.ts
 
+      # Pago al recibir (openspec/changes/2026-12-06-pago-al-recibir): el contrato
+      # SQL en PGlite (estados, RPC, topes, codigo, baja y cron), la logica pura
+      # de las Edge Functions y sus manejadores con el proveedor falso, el
+      # contrato compartido entre carriles (hints, transiciones, textos) y la
+      # biblioteca de la web. Nada de esto habla con Stripe ni con Supabase.
+      - name: Pago al recibir
+        run: |
+          pnpm exec tsx scripts/test-pago-al-recibir-sql.ts
+          pnpm exec tsx scripts/test-pagos-logica.ts
+          pnpm exec tsx --test supabase/functions/pagos-*/handler.test.ts
+          pnpm exec tsx scripts/test-pagos-contrato.ts
+          cd apps/web && node --import tsx --test "lib/pagos/*.test.ts"
+
       - name: Contrato de confirmacion de venta y precio fijo
         run: |
           pnpm exec tsx --test scripts/test-precio-confirmacion.ts scripts/test-s04b-server.ts
@@ -638,3 +651,29 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/check-legal-versions.mjs
+
+  # Las pruebas unitarias de apps/web (node:test + tsx). Hasta el 8-nov-2026
+  # nadie las ejecutaba en CI: solo corrian si alguien se acordaba antes del
+  # push. La bandeja de WhatsApp (webhook publico) depende de ellas.
+  unitarias:
+    name: Pruebas unitarias (apps/web)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: node --test de todos los *.test.ts
+        run: cd apps/web && pnpm test
+
+      - name: Arnes SQL de la bandeja de WhatsApp (PGlite)
+        run: node scripts/sql/arnes-bandeja-whatsapp/arnes.mjs
