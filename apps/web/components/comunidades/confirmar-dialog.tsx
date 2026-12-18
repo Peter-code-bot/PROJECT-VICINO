@@ -24,7 +24,8 @@ interface ConfirmarDialogProps {
 
 /**
  * Confirmacion modal reutilizada para borrar publicaciones (copy exacto de la
- * decision 11), salir de una comunidad y archivarla. Va sobre el Dialog de
+ * decision 11) y salir de una comunidad. Eliminarla tiene su propio dialogo
+ * (admin/eliminar-comunidad.tsx), porque pide escribir el nombre. Va sobre el Dialog de
  * Radix que ya usa la app, con el foco atrapado y Escape para cerrar.
  */
 export function ConfirmarDialog({

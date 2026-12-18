@@ -211,6 +211,12 @@ export function ComunidadesFeed({
   // mis_comunidades lista tambien las archivadas u ocultas donde sigo siendo
   // miembro (para poder salir); para "estoy en alguna" cuentan solo las vivas.
   const miasVivas = mias.filter((c) => c.disponible);
+  // Las archivadas (eliminadas por quien administra, o archivadas al salir la
+  // ultima persona) no se pintan: "Eliminar comunidad" promete que desaparece
+  // para todos. Ya no ocupan plaza (los topes cuentan solo comunidades vivas),
+  // asi que no hace falta salir de ellas. Las ocultas por moderacion si se
+  // siguen pintando, atenuadas, para que se pueda salir.
+  const miasVisibles = mias.filter((c) => !c.archivada);
   // "Nadie ha fundado" solo se afirma cuando Descubrir YA miro y volvio
   // vacio: con cercanas === null (sin ubicacion en la cookie y sin pedirla
   // aun) no se sabe, y el texto neutro es el honesto (decision 8).
@@ -316,7 +322,7 @@ export function ComunidadesFeed({
 
             {errores?.mias ? (
               <p className="py-10 text-center text-sm text-[color:var(--fg-muted)]">{errores.mias}</p>
-            ) : mias.length === 0 ? (
+            ) : miasVisibles.length === 0 ? (
               <EstadoVacio
                 titulo="Todavía no estás en ninguna comunidad"
                 texto={
@@ -328,7 +334,7 @@ export function ComunidadesFeed({
                 {botonFundar}
               </EstadoVacio>
             ) : (
-              <CommunityCarousel items={mias} />
+              <CommunityCarousel items={miasVisibles} />
             )}
           </div>
         )}

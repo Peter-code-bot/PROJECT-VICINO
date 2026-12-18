@@ -67,8 +67,8 @@ function mensajeDeErrorRpc(error: { code?: string; message?: string }, paso: str
 }
 
 function revalidarBandeja(conversacionId: string) {
-  revalidatePath("/seller/bandeja");
-  revalidatePath(`/seller/bandeja/${conversacionId}`);
+  revalidatePath("/chat");
+  revalidatePath(`/chat/whatsapp/${conversacionId}`);
 }
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -222,7 +222,7 @@ export async function marcarLeidaWhatsApp(input: unknown): Promise<{ ok: boolean
     return { ok: false };
   }
 
-  revalidatePath("/seller/bandeja");
+  revalidatePath("/chat");
 
   // Palomitas azules para el cliente: mejor esfuerzo, sin bloquear la pantalla
   // si Meta no responde. Hace falta el numero del negocio, que esta en su canal.

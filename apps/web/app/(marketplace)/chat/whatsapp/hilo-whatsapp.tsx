@@ -166,7 +166,7 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex items-center gap-3 min-w-0">
-        <BotonRegresar href="/seller/bandeja" aria-label="Volver a la bandeja de WhatsApp" />
+        <BotonRegresar href="/chat" aria-label="Volver a tus mensajes" />
         <div className="min-w-0">
           <h1 className="text-lg font-bold truncate">{nombre}</h1>
           <p className="text-xs text-[color:var(--fg-dim)] truncate">{numero}</p>

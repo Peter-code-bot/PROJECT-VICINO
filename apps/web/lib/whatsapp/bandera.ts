@@ -1,9 +1,10 @@
 /**
  * Bandera de la bandeja de WhatsApp (fase 2 de INT-CRM-20261104).
  *
- * Es NEXT_PUBLIC a proposito: la leen el menu del vendedor (componente de
- * cliente) y las paginas de /seller/bandeja (servidor) y tienen que ver el
- * MISMO valor, horneado en el build. No revela nada: solo si la pantalla
+ * Es NEXT_PUBLIC a proposito: la leen la lista de /chat (componente de
+ * cliente) y las paginas y lecturas del servidor (/chat/whatsapp/[id], la
+ * lista de chats, el contador) y tienen que ver el MISMO valor, horneado en
+ * el build. No revela nada: solo si la pantalla
  * existe. Solo la cadena "1" la enciende; cualquier otra cosa la deja apagada
  * (falla cerrado, como VICINO_MAPA_RPC).
  *
