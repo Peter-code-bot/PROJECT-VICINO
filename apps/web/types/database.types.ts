@@ -2118,6 +2118,8 @@ export type Database = {
           leido_por_comprador: boolean | null
           leido_por_vendedor: boolean | null
           message_type: string
+          metricas_contexto_id: string | null
+          metricas_respuesta_a: string | null
           publicacion_id: string | null
           sale_confirmation_id: string | null
           texto: string
@@ -2137,6 +2139,8 @@ export type Database = {
           leido_por_comprador?: boolean | null
           leido_por_vendedor?: boolean | null
           message_type?: string
+          metricas_contexto_id?: string | null
+          metricas_respuesta_a?: string | null
           publicacion_id?: string | null
           sale_confirmation_id?: string | null
           texto: string
@@ -2155,6 +2159,8 @@ export type Database = {
           leido_por_comprador?: boolean | null
           leido_por_vendedor?: boolean | null
           message_type?: string
+          metricas_contexto_id?: string | null
+          metricas_respuesta_a?: string | null
           publicacion_id?: string | null
           sale_confirmation_id?: string | null
           texto?: string
@@ -2172,6 +2178,13 @@ export type Database = {
             columns: ["chat_id"]
             isOneToOne: false
             referencedRelation: "chats"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "messages_metricas_respuesta_a_fkey"
+            columns: ["metricas_respuesta_a"]
+            isOneToOne: false
+            referencedRelation: "messages"
             referencedColumns: ["id"]
           },
           {
@@ -4906,6 +4919,10 @@ export type Database = {
         Args: { radius_meters?: number; user_lat: number; user_lng: number }
         Returns: number
       }
+      crear_contexto_consulta_metricas: {
+        Args: { p_chat_id: string; p_publicacion_id: string }
+        Returns: Json
+      }
       crear_evento_comunidad: {
         Args: {
           p_community_id: string
@@ -5708,6 +5725,7 @@ export type Database = {
         }
         Returns: Json
       }
+      iniciar_sesion_metricas: { Args: { p_sesion_id?: string }; Returns: Json }
       invitaciones_de_comunidad: {
         Args: { p_community_id: string }
         Returns: {
@@ -6030,6 +6048,8 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      obtener_metricas_admin: { Args: { p_dias?: number }; Returns: Json }
+      obtener_metricas_vendedor: { Args: { p_dias?: number }; Returns: Json }
       obtener_presencia_panel: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -6424,6 +6444,7 @@ export type Database = {
         Args: { p_conversacion_id: string; p_texto: string }
         Returns: Json
       }
+      preparar_origen_alta: { Args: { p_codigo: string }; Returns: Json }
       productos_de_comercios: {
         Args: { p_creadores: string[]; p_por_comercio?: number }
         Returns: {
@@ -6529,6 +6550,18 @@ export type Database = {
         Args: { p_aviso_version: string; p_ip?: string; p_user_agent?: string }
         Returns: string
       }
+      registrar_evento_comportamiento: {
+        Args: {
+          p_evento: string
+          p_evento_id: string
+          p_exposicion_id?: string
+          p_publicacion_id: string
+          p_sesion_id: string
+          p_superficie: string
+          p_version?: number
+        }
+        Returns: Json
+      }
       registrar_interaccion_panel: {
         Args: {
           p_evento: string
@@ -6538,6 +6571,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      registrar_origen_alta: { Args: { p_token?: string }; Returns: Json }
       registrar_presencia_panel: {
         Args: Record<PropertyKey, never>
         Returns: boolean
