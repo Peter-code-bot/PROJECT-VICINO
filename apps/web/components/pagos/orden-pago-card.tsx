@@ -1,0 +1,225 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { CheckCircle2, CreditCard, Loader2 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { accionesDeOrden, etiquetaDeEstado, rutaDePago } from "@/lib/pagos/acciones";
+import { crearClientePagos } from "@/lib/pagos/cliente";
+import { mensajePagos } from "@/lib/pagos/errores";
+import { pagosHabilitado } from "@/lib/pagos/flag";
+import { formatearCentavos } from "@/lib/pagos/montos";
+import { MOTIVOS_CANCELACION, type MotivoCancelacion, type OrdenPagoVista, type ReclamoVista } from "@/lib/pagos/tipos";
+import { cn } from "@/lib/utils";
+import { CodigoEntrega } from "./codigo-entrega";
+import { ReclamoOrden } from "./reclamo-orden";
+import { TeclearCodigo } from "./teclear-codigo";
+
+const control =
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold " +
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
+
+/** Cada cuanto se vuelve a leer una orden que espera al proveedor (no hay aviso si la captura falla). */
+const SONDEO_CAPTURA_MS = 15_000;
+
+const MOTIVOS_CANCELAR: Readonly<Record<MotivoCancelacion, string>> = {
+  cambio_de_planes: "Cambio de planes",
+  no_se_presento: "La otra persona no se presentó",
+  otro: "Otro",
+};
+
+function fecha(valor: string): string {
+  return new Date(valor).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" });
+}
+
+function Plazo({ texto, valor }: { texto: string; valor: string | null }) {
+  if (!valor) return null;
+  return (
+    <p className="text-xs text-fg-muted">
+      {texto} <time dateTime={valor}>{fecha(valor)}</time>.
+    </p>
+  );
+}
+
+/** Lo que dice la tarjeta en cada estado, segun quien la mira. */
+function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" | "vendedor" }) {
+  const comprador = rol === "comprador";
+  switch (orden.estado) {
+    case "pendiente_pago":
+      return (
+        <>
+          <p className="text-sm text-fg-muted">
+            {comprador ? "Tu banco aparta el monto; se cobra cuando das tu código." : "El comprador aún no termina el pago. No entregues hasta ver Cobrado."}
+          </p>
+          {comprador && <p className="text-xs text-fg-muted">Si usas tarjeta de débito, tu banco puede mostrarlo como cargo; se libera si no hay entrega.</p>}
+          <Plazo texto="Se cancela si no se paga antes del" valor={orden.pagar_antes_de} />
+        </>
+      );
+    case "autorizada":
+      return (
+        <>
+          <p className="text-sm text-fg-muted">
+            {comprador ? "El banco apartó el monto. Se cobra cuando das tu código al recibir." : "El banco apartó el monto. Pide el código al comprador al entregar."}
+          </p>
+          <Plazo texto="Si no hay entrega, se libera el" valor={orden.entregar_antes_de} />
+        </>
+      );
+    case "captura_pendiente":
+      return (
+        <p className="text-sm text-fg-muted">
+          {comprador ? "Estamos cobrando el pago." : "Cobrando… No entregues hasta ver Cobrado."}
+        </p>
+      );
+    case "captura_fallida":
+      return (
+        <p className="text-sm text-danger">
+          {comprador ? "No se pudo cobrar. Un admin lo revisa." : "No se pudo cobrar. No entregues hasta ver Cobrado; un admin lo revisa."}
+        </p>
+      );
+    case "cobrada":
+      return comprador ? (
+        <Plazo texto="Si algo salió mal, puedes reportarlo hasta el" valor={orden.reclamo_hasta} />
+      ) : (
+        <p className="flex items-center gap-2 font-display text-lg font-semibold text-brand-hi">
+          <CheckCircle2 size={20} aria-hidden />
+          Cobrado
+        </p>
+      );
+    case "en_disputa":
+      return <p className="text-sm text-fg-muted">Un admin revisa este pago.</p>;
+    case "cancelada":
+    case "expirada":
+      return <p className="text-sm text-fg-muted">No se cobró nada.</p>;
+    case "reembolsada":
+      return <p className="text-sm text-fg-muted">Se reembolsaron {formatearCentavos(orden.monto_reembolsado)}.</p>;
+  }
+}
+
+function CancelarOrden({ ordenId, estado, onCambio }: { ordenId: string; estado: OrdenPagoVista["estado"]; onCambio: () => void }) {
+  const cliente = useMemo(() => crearClientePagos(createClient()), []);
+  const [abierto, setAbierto] = useState(false);
+  const [motivo, setMotivo] = useState<MotivoCancelacion | "">("");
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const enCurso = useRef(false);
+
+  async function cancelar() {
+    if (enCurso.current) return;
+    enCurso.current = true;
+    setEnviando(true);
+    setError(null);
+    const resultado = await cliente.cancelar(ordenId, motivo === "" ? undefined : motivo);
+    enCurso.current = false;
+    setEnviando(false);
+    onCambio();
+    if (!resultado.ok) setError(mensajePagos(resultado.error));
+    else setAbierto(false);
+  }
+
+  if (!abierto) {
+    return (
+      <button type="button" onClick={() => setAbierto(true)} className={cn(control, "w-full border border-border bg-card-2")}>
+        Cancelar pago
+      </button>
+    );
+  }
+
+  return (
+    <div className="space-y-2 rounded-xl bg-card-2 p-3">
+      <p className="text-sm font-semibold">
+        {estado === "autorizada" ? "¿Cancelar? Se libera el monto apartado y la venta se cancela." : "¿Cancelar? La venta se cancela."}
+      </p>
+      <fieldset className="space-y-1">
+        <legend className="text-sm">Motivo (opcional)</legend>
+        {MOTIVOS_CANCELACION.map((valor) => (
+          <label key={valor} className="flex min-h-12 items-center gap-2 text-sm">
+            <input type="radio" name={`cancelar-${ordenId}`} value={valor} checked={motivo === valor} onChange={() => setMotivo(valor)} disabled={enviando} />
+            {MOTIVOS_CANCELAR[valor]}
+          </label>
+        ))}
+      </fieldset>
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => void cancelar()} disabled={enviando} className={cn(control, "flex-1 border border-border bg-card text-danger")}>
+          {enviando && <Loader2 size={16} aria-hidden className="animate-spin" />}
+          Sí, cancelar
+        </button>
+        <button type="button" onClick={() => setAbierto(false)} disabled={enviando} className={cn(control, "flex-1 border border-border bg-card")}>
+          No
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * La tarjeta de una orden de Pago al recibir dentro de la tarjeta de la venta.
+ * Los botones salen de `accionesDeOrden`; cada accion la vuelve a comprobar la
+ * base o la funcion, y despues de cada una se pide refrescar.
+ */
+export function OrdenPagoCard(i: {
+  orden: OrdenPagoVista;
+  reclamo: ReclamoVista | null;
+  rol: "comprador" | "vendedor";
+  chatId: string;
+  userId: string;
+  onCambio: () => void;
+}) {
+  const { orden, reclamo, rol, onCambio } = i;
+  const [ahora, setAhora] = useState(() => Date.now());
+
+  // Los plazos (reclamar, responder) cambian lo que se ofrece sin que cambie la orden.
+  useEffect(() => {
+    const intervalo = setInterval(() => setAhora(Date.now()), 30_000);
+    return () => clearInterval(intervalo);
+  }, []);
+
+  // Si la captura falla no llega ningun aviso al chat: se vuelve a leer mientras espera.
+  useEffect(() => {
+    if (orden.estado !== "captura_pendiente") return;
+    const intervalo = setInterval(onCambio, SONDEO_CAPTURA_MS);
+    return () => clearInterval(intervalo);
+  }, [orden.estado, onCambio]);
+
+  // "Pagar" lleva a /pagar, que es una entrada: con la bandera apagada no se
+  // ofrece (la tarjeta se sigue viendo para terminar lo que ya esta en curso).
+  const acciones = accionesDeOrden({ orden, rol, reclamo, ahora: new Date(ahora) }).filter(
+    (accion) => accion !== "pagar" || pagosHabilitado(),
+  );
+  const tiene = (accion: (typeof acciones)[number]) => acciones.includes(accion);
+
+  return (
+    <section aria-label="Pago al recibir" className="space-y-2 rounded-xl border border-border bg-card p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="inline-flex items-center gap-1.5 text-sm font-semibold">
+          <CreditCard size={16} aria-hidden />
+          Pago al recibir
+        </h4>
+        <span className={cn("rounded-full bg-card-2 px-2 py-1 text-xs font-medium", orden.estado === "cobrada" && "bg-brand-tint text-brand-hi")}>
+          {etiquetaDeEstado(orden.estado)}
+        </span>
+      </div>
+      <p className="font-display font-semibold text-brand-hi">{formatearCentavos(orden.monto_autorizado)} MXN</p>
+      <Explicacion orden={orden} rol={rol} />
+      {tiene("pagar") && (
+        <Link href={rutaDePago(orden.id)} className={cn(control, "w-full bg-brand text-white")}>
+          Pagar ahora
+        </Link>
+      )}
+      {tiene("revelar_codigo") && <CodigoEntrega ordenId={orden.id} onCambio={onCambio} />}
+      {tiene("teclear_codigo") && <TeclearCodigo ordenId={orden.id} onCambio={onCambio} />}
+      {(reclamo || tiene("abrir_reclamo") || tiene("responder_reclamo")) && (
+        <ReclamoOrden
+          ordenId={orden.id}
+          reclamo={reclamo}
+          chatId={i.chatId}
+          userId={i.userId}
+          puedeAbrir={tiene("abrir_reclamo")}
+          puedeResponder={tiene("responder_reclamo")}
+          onCambio={onCambio}
+        />
+      )}
+      {tiene("cancelar") && <CancelarOrden ordenId={orden.id} estado={orden.estado} onCambio={onCambio} />}
+    </section>
+  );
+}

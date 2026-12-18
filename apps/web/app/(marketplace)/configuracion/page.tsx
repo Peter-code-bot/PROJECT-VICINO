@@ -1,7 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { User, Shield, Bell, Stamp } from "lucide-react";
+import { User, Shield, Bell, Stamp, CreditCard } from "lucide-react";
+import { pagosHabilitado } from "@/lib/pagos/flag";
 import { LogoutSection } from "./logout-section";
 import { DeleteAccountSection } from "./delete-account-section";
 import { SalirDeTodasSection } from "@/components/cuentas/salir-de-todas-section";
@@ -14,6 +15,19 @@ export default async function ConfiguracionPage() {
   } = await supabase.auth.getUser();
 
   if (!user) redirect("/login?next=/configuracion");
+
+  // Cobros con tarjeta: solo con la bandera y para vendedores del piloto. Con la
+  // bandera apagada ni se consulta (la tabla puede no existir todavia). Un
+  // error al leer esconde la entrada: la pantalla vuelve a comprobarlo.
+  let cobrosConTarjeta = false;
+  if (pagosHabilitado()) {
+    const { data: cuentaPagos } = await supabase
+      .from("pagos_cuentas_vendedor")
+      .select("habilitado_piloto")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    cobrosConTarjeta = cuentaPagos?.habilitado_piloto === true;
+  }
 
   return (
     <div className="mx-auto max-w-lg space-y-6 px-4 py-8 animate-fade-in-up">
@@ -52,6 +66,15 @@ export default async function ConfiguracionPage() {
             <Stamp className="h-4 w-4 shrink-0 text-[color:var(--fg)]" />
             <span className="flex-1">Mis tarjetas de lealtad</span>
           </Link>
+          {cobrosConTarjeta && (
+            <Link
+              href="/vender/pagos"
+              className="flex items-center gap-3 px-4 py-3 text-sm text-[color:var(--fg)] transition-colors shadow-[inset_0_-1px_0_0_var(--border)] hover:bg-[color:var(--bg-elev-2)]/60"
+            >
+              <CreditCard className="h-4 w-4 shrink-0 text-[color:var(--fg)]" />
+              <span className="flex-1">Cobros con tarjeta</span>
+            </Link>
+          )}
           <Link
             href="/privacidad"
             className="flex items-center gap-3 px-4 py-3 text-sm text-[color:var(--fg)] transition-colors hover:bg-[color:var(--bg-elev-2)]/60"

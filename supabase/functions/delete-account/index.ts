@@ -76,6 +76,18 @@ serve(async (req) => {
     );
 
     if (deleteError) {
+      // Pago al recibir: delete_user_data rechaza la baja con PT409
+      // cuenta_con_ordenes mientras haya una orden viva o cerrada hace menos
+      // de 120 dias. Es un rechazo esperado, no un fallo: 409 con texto fijo.
+      if (deleteError.hint === "cuenta_con_ordenes") {
+        return jsonResponse(
+          {
+            error: "Tienes pagos con tarjeta recientes. Podrás borrar tu cuenta 120 días después del último.",
+            code: "cuenta_con_ordenes",
+          },
+          409
+        );
+      }
       console.error("delete_user_data RPC error:", deleteError);
       const isLastAdmin =
         deleteError.code === "22023" ||

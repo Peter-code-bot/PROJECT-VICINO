@@ -48,6 +48,12 @@ import { useFirmasAdjuntos } from "@/hooks/use-firmas-adjuntos";
 import { MessagePhotos } from "./message-photos";
 import { PhotoPickerButton, PhotoTray, admitirFotos } from "./photo-tray";
 import { MAX_ADJUNTOS_POR_MENSAJE, type ChatAttachment } from "@vicino/shared";
+import { usePagosDeOperaciones } from "@/hooks/use-pagos-de-operaciones";
+import { pagosHabilitado } from "@/lib/pagos/flag";
+import { esAvisoDePago } from "@/lib/pagos/oferta";
+import { AvisoDePago } from "@/components/pagos/aviso-de-pago";
+import { BotonPagarAlRecibir } from "@/components/pagos/boton-pagar-al-recibir";
+import { OrdenPagoCard } from "@/components/pagos/orden-pago-card";
 
 // A5.1: initial SSR fetch page size. Must match lib/chat/cargar-chat.ts's .limit(50).
 // If the initial fetch returns exactly INITIAL_PAGE_SIZE items, the chat
@@ -214,6 +220,14 @@ export function ChatWindow({
   const refreshOperationsRef = useRef<() => void>(() => {});
   const { refresh: refreshOperations } = operations;
   useEffect(() => { refreshOperationsRef.current = () => { void refreshOperations(); }; }, [refreshOperations]);
+  // Pago al recibir (T-22). Con la bandera apagada solo se leen ordenes si el
+  // chat ya tiene un aviso de pago (la tarjeta de una orden que existe se sigue
+  // viendo); sin bandera ni avisos no se consulta nada.
+  const hayAvisoDePago = messages.some((message) => !!message.message_type && esAvisoDePago(message.message_type));
+  const pagos = usePagosDeOperaciones({ operaciones: operations.operations, userId: currentUserId, habilitado: pagosHabilitado() || hayAvisoDePago });
+  const refrescarPagosRef = useRef<() => void>(() => {});
+  const { refrescar: refrescarPagos } = pagos;
+  useEffect(() => { refrescarPagosRef.current = refrescarPagos; }, [refrescarPagos]);
   const [expandedOperations, setExpandedOperations] = useState<Set<string>>(new Set());
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
   const historyOpenerRef = useRef<HTMLButtonElement | null>(null);
@@ -563,6 +577,7 @@ export function ChatWindow({
           if (!vigente() || !authorized) return;
           const message = payload.new as Message;
           if (message.message_type && message.message_type !== "user_text") refreshOperationsRef.current();
+          if (message.message_type && (esAvisoDePago(message.message_type) || message.message_type === "sale_confirmed")) refrescarPagosRef.current();
           changedMessages.set(message.id, message);
           if (message.autor_id === currentUserId && inFlightSendsRef.current.size > 0) return;
           setMessages((prev) => fusionarMensajes(prev, [message], new Map(), deletedAtRef.current));
@@ -1041,6 +1056,15 @@ export function ChatWindow({
           </p>
         )}
         {messages.map((msg) => {
+          // Avisos de Pago al recibir: centrados, sin responder ni reportar
+          // (los escribe la base, no la otra persona).
+          if (msg.message_type && esAvisoDePago(msg.message_type)) {
+            return (
+              <div key={msg.id} data-message-id={msg.id} className="flex justify-center px-2">
+                <AvisoDePago tipo={msg.message_type} creadoAt={msg.created_at} />
+              </div>
+            );
+          }
           const isOwn = msg.autor_id === currentUserId;
           // En el chat de otra cuenta, las de intencion y venta van como texto
           // de solo lectura (R8): sus operaciones no se consultan.
@@ -1080,10 +1104,23 @@ export function ChatWindow({
                   const operation = operationForMessage(operations.operations, msg);
                   if (!operation) return <p className="text-sm text-fg-muted" role="status">{operations.error ?? "Consultando operación…"}</p>;
                   const key = operation.intentMessageId ?? operation.id;
+                  const pago = operation.saleId ? pagos.porVenta.get(operation.saleId) : undefined;
+                  const rolPago = pago?.orden ? (pago.orden.buyer_id === currentUserId ? "comprador" : pago.orden.seller_id === currentUserId ? "vendedor" : null) : null;
                   return <ChatOperationCard operation={operation} currentUserId={currentUserId}
                     expanded={expandedOperations.has(key)} onToggle={() => toggleOperation(key)}
                     busy={operations.isPending(operation)} disabled={!operations.ready} error={operations.errorFor(operation)}
-                    onBeforeProduct={saveView} onAction={(action, proposal) => operations.mutate(operation, action, proposal)} />;
+                    onBeforeProduct={saveView}
+                    onAction={async (action, proposal) => {
+                      const hecho = await operations.mutate(operation, action, proposal);
+                      refrescarPagos();
+                      return hecho;
+                    }}
+                    accionesDeVentaOcultas={!!pago?.orden}
+                    pago={pago?.orden && rolPago
+                      ? <OrdenPagoCard orden={pago.orden} reclamo={pago.reclamo} rol={rolPago} chatId={chatId} userId={currentUserId} onCambio={refrescarPagos} />
+                      : pago?.puedeOfrecer && operation.saleId
+                        ? <BotonPagarAlRecibir saleId={operation.saleId} disabled={operations.isPending(operation) || !operations.ready} onCambio={refrescarPagos} />
+                        : undefined} />;
                 })()}
                 {!isOperation && msg.texto.trim() !== "" && (
                   <p className="whitespace-pre-wrap break-words">{msg.texto}</p>
