@@ -7,7 +7,7 @@
  *   node scripts/staging/e2e-comunidades.mjs
  *
  * Reglas que se prueban, TODAS leidas del codigo (ninguna inventada):
- *   - fundar_comunidad: nombre 3-40 tras btrim, descripcion <= 300, lat/lng en
+ *   - fundar_comunidad_v2 (la v1 se retiro el 18-dic): nombre 3-40 tras btrim, descripcion <= 300, lat/lng en
  *     rango, sesion (anon no tiene EXECUTE), cuenta no suspendida.
  *   - CUOTA A: 3 comunidades vivas por fundador (comunidad_fundacion_estado).
  *   - CUOTA B (una cada 24 h): ELIMINADA el 16-sep; fundar dos seguidas vale.
@@ -41,6 +41,10 @@ const PUEBLA = { lat: 19.0414, lng: -98.2063 };
 const NORTE = { lat: 19.1, lng: -98.2 };
 const PONIENTE = { lat: 18.98, lng: -98.3 };
 const SUR = { lat: 18.9, lng: -98.1 };
+// Fundar va por la v2 (la v1 se retiro el 18-dic, 20261218090000). Categoria
+// fija 'otros': la v2 la exige y no es lo que se prueba aqui.
+const FUNDAR_RPC = 'fundar_comunidad_v2';
+const fundar = (conf, jwt, args) => rpc(conf, jwt, FUNDAR_RPC, { p_categoria_id: 'otros', ...args });
 const UUID_RE = /\/comunidades\/([0-9a-f-]{36})$/;
 const cfg = staging();
 const resultados = [];
@@ -222,7 +226,7 @@ const main = async () => {
       ];
       const vistos = [];
       for (const [que, token, args, code, re] of casos) {
-        const r = await rpc(cfg, token, 'fundar_comunidad', args);
+        const r = await fundar(cfg, token, args);
         exigir(r.status >= 400 && r.body?.code === code && re.test(r.body?.message ?? ''), `${que}: ${r.status} ${JSON.stringify(r.body)}`);
         vistos.push(`${que}=${r.status}/${code}`);
       }
@@ -373,7 +377,7 @@ const main = async () => {
 
     await paso('RPC: la tercera vale; con 3 vivas estado_cuota dice que no y sin reloj (CUOTA A)', async () => {
       requiere(id1, id2);
-      const r = await rpc(cfg, A.token, 'fundar_comunidad', { p_nombre: `[FIXTURE] Tercera ${marca}`, p_lat: PONIENTE.lat, p_lng: PONIENTE.lng });
+      const r = await fundar(cfg, A.token, { p_nombre: `[FIXTURE] Tercera ${marca}`, p_lat: PONIENTE.lat, p_lng: PONIENTE.lng });
       exigir(r.status === 200 && r.body?.id, `tercera: ${r.status} ${JSON.stringify(r.body)}`);
       id3 = r.body.id;
       const e = (await rpc(cfg, A.token, 'estado_cuota_fundacion', {})).body;
@@ -401,7 +405,7 @@ const main = async () => {
     await paso('RPC: la cuarta (lejos de las otras) se rechaza 23514 y no crea nada', async () => {
       requiere(id1, id2, id3);
       const antes = await conteo(ids);
-      const r = await rpc(cfg, A.token, 'fundar_comunidad', { p_nombre: `[FIXTURE] Cuarta ${marca}`, p_lat: SUR.lat, p_lng: SUR.lng });
+      const r = await fundar(cfg, A.token, { p_nombre: `[FIXTURE] Cuarta ${marca}`, p_lat: SUR.lat, p_lng: SUR.lng });
       exigir(r.status === 400 && r.body?.code === '23514' && /Ya fundaste 3/.test(r.body?.message ?? ''), `${r.status} ${JSON.stringify(r.body)}`);
       mismoConteo(antes, await conteo(ids), 'tras la cuarta');
       return r.body.message;
@@ -536,7 +540,7 @@ const main = async () => {
       try {
         const e = (await rpc(cfg, B.token, 'estado_cuota_fundacion', {})).body;
         exigir(e.puede_fundar === false && /suspendida/.test(e.motivo ?? ''), JSON.stringify(e));
-        const r = await rpc(cfg, B.token, 'fundar_comunidad', { p_nombre: `[FIXTURE] Suspendida ${marca}`, p_lat: SUR.lat, p_lng: SUR.lng });
+        const r = await fundar(cfg, B.token, { p_nombre: `[FIXTURE] Suspendida ${marca}`, p_lat: SUR.lat, p_lng: SUR.lng });
         exigir(r.status === 403 && r.body?.code === '42501', `${r.status} ${JSON.stringify(r.body)}`);
         return `${e.motivo} / ${r.status}`;
       } finally {
