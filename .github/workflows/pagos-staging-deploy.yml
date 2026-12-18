@@ -34,7 +34,7 @@ jobs:
           fi
           supabase functions deploy \
             pagos-alta-vendedor pagos-reserva pagos-entrega pagos-cancelar pagos-webhook pagos-trabajador \
-            --project-ref "$PROYECTO_STAGING" --use-api
+            --project-ref "$PROYECTO_STAGING" --use-api --yes
       - name: Comprobar que las funciones existen en staging
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
