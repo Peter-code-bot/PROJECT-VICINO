@@ -260,6 +260,57 @@ export type Database = {
           },
         ]
       }
+      canales_whatsapp: {
+        Row: {
+          conectado_por: string | null
+          created_at: string
+          estado: string
+          id: string
+          negocio_id: string
+          numero_mostrado: string | null
+          phone_number_id: string
+          updated_at: string
+          waba_id: string
+        }
+        Insert: {
+          conectado_por?: string | null
+          created_at?: string
+          estado?: string
+          id?: string
+          negocio_id: string
+          numero_mostrado?: string | null
+          phone_number_id: string
+          updated_at?: string
+          waba_id: string
+        }
+        Update: {
+          conectado_por?: string | null
+          created_at?: string
+          estado?: string
+          id?: string
+          negocio_id?: string
+          numero_mostrado?: string | null
+          phone_number_id?: string
+          updated_at?: string
+          waba_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "canales_whatsapp_conectado_por_fkey"
+            columns: ["conectado_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "canales_whatsapp_negocio_id_fkey"
+            columns: ["negocio_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       categories: {
         Row: {
           activo: boolean | null
@@ -601,6 +652,7 @@ export type Database = {
       community_members: {
         Row: {
           community_id: string
+          en_directorio: boolean
           joined_at: string
           left_at: string | null
           role: string
@@ -608,6 +660,7 @@ export type Database = {
         }
         Insert: {
           community_id: string
+          en_directorio?: boolean
           joined_at?: string
           left_at?: string | null
           role?: string
@@ -615,6 +668,7 @@ export type Database = {
         }
         Update: {
           community_id?: string
+          en_directorio?: boolean
           joined_at?: string
           left_at?: string | null
           role?: string
@@ -757,6 +811,70 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "community_posts"
             referencedColumns: ["id", "community_id"]
+          },
+        ]
+      }
+      conversaciones_whatsapp: {
+        Row: {
+          canal_id: string
+          created_at: string
+          id: string
+          negocio_id: string
+          no_leidos: number
+          nombre_perfil: string | null
+          ultimo_entrante_at: string | null
+          ultimo_mensaje_at: string | null
+          ultimo_mensaje_texto: string | null
+          updated_at: string
+          wa_id: string
+        }
+        Insert: {
+          canal_id: string
+          created_at?: string
+          id?: string
+          negocio_id: string
+          no_leidos?: number
+          nombre_perfil?: string | null
+          ultimo_entrante_at?: string | null
+          ultimo_mensaje_at?: string | null
+          ultimo_mensaje_texto?: string | null
+          updated_at?: string
+          wa_id: string
+        }
+        Update: {
+          canal_id?: string
+          created_at?: string
+          id?: string
+          negocio_id?: string
+          no_leidos?: number
+          nombre_perfil?: string | null
+          ultimo_entrante_at?: string | null
+          ultimo_mensaje_at?: string | null
+          ultimo_mensaje_texto?: string | null
+          updated_at?: string
+          wa_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conversaciones_whatsapp_canal_id_negocio_id_fkey"
+            columns: ["canal_id", "negocio_id"]
+            isOneToOne: false
+            referencedRelation: "canales_whatsapp"
+            referencedColumns: ["id", "negocio_id"]
+          },
+          {
+            foreignKeyName: "conversaciones_whatsapp_canal_id_fkey"
+            columns: ["canal_id"]
+            isOneToOne: false
+            referencedRelation: "canales_whatsapp"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "conversaciones_whatsapp_negocio_id_fkey"
+            columns: ["negocio_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -940,6 +1058,65 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      estados_huerfanos_whatsapp: {
+        Row: {
+          error_codigo: number | null
+          error_detalle: string | null
+          estado: string
+          negocio_id: string
+          recibido_at: string
+          wamid: string
+        }
+        Insert: {
+          error_codigo?: number | null
+          error_detalle?: string | null
+          estado: string
+          negocio_id: string
+          recibido_at?: string
+          wamid: string
+        }
+        Update: {
+          error_codigo?: number | null
+          error_detalle?: string | null
+          estado?: string
+          negocio_id?: string
+          recibido_at?: string
+          wamid?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "estados_huerfanos_whatsapp_negocio_id_fkey"
+            columns: ["negocio_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      eventos_webhook_whatsapp: {
+        Row: {
+          cuerpo: Json
+          huella: string
+          id: string
+          recibido_at: string
+          resultado: Json | null
+        }
+        Insert: {
+          cuerpo: Json
+          huella: string
+          id?: string
+          recibido_at?: string
+          resultado?: Json | null
+        }
+        Update: {
+          cuerpo?: Json
+          huella?: string
+          id?: string
+          recibido_at?: string
+          resultado?: Json | null
+        }
+        Relationships: []
       }
       favorites: {
         Row: {
@@ -1504,6 +1681,86 @@ export type Database = {
         }
         Relationships: []
       }
+      mensajes_whatsapp: {
+        Row: {
+          contexto_wamid: string | null
+          conversacion_id: string
+          created_at: string
+          direccion: string
+          enviado_por: string | null
+          error_codigo: number | null
+          error_detalle: string | null
+          estado: string
+          id: string
+          marca_tiempo: string
+          negocio_id: string
+          texto: string | null
+          tipo: string
+          wamid: string | null
+        }
+        Insert: {
+          contexto_wamid?: string | null
+          conversacion_id: string
+          created_at?: string
+          direccion: string
+          enviado_por?: string | null
+          error_codigo?: number | null
+          error_detalle?: string | null
+          estado: string
+          id?: string
+          marca_tiempo: string
+          negocio_id: string
+          texto?: string | null
+          tipo: string
+          wamid?: string | null
+        }
+        Update: {
+          contexto_wamid?: string | null
+          conversacion_id?: string
+          created_at?: string
+          direccion?: string
+          enviado_por?: string | null
+          error_codigo?: number | null
+          error_detalle?: string | null
+          estado?: string
+          id?: string
+          marca_tiempo?: string
+          negocio_id?: string
+          texto?: string | null
+          tipo?: string
+          wamid?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mensajes_whatsapp_conversacion_id_negocio_id_fkey"
+            columns: ["conversacion_id", "negocio_id"]
+            isOneToOne: false
+            referencedRelation: "conversaciones_whatsapp"
+            referencedColumns: ["id", "negocio_id"]
+          },
+          {
+            foreignKeyName: "mensajes_whatsapp_conversacion_id_fkey"
+            columns: ["conversacion_id"]
+            isOneToOne: false
+            referencedRelation: "conversaciones_whatsapp"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mensajes_whatsapp_enviado_por_fkey"
+            columns: ["enviado_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mensajes_whatsapp_negocio_id_fkey"
+            columns: ["negocio_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       messages: {
         Row: {
           attachments: Json | null
@@ -1671,6 +1928,116 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      ordenes_pago: {
+        Row: {
+          actualizada_at: string
+          autorizada_at: string | null
+          buyer_id: string | null
+          capture_before: string | null
+          cerrada_at: string | null
+          chat_id: string | null
+          clase_plazo: string
+          cobrada_at: string | null
+          comision_vicino: number
+          creada_at: string
+          cuenta_externa_id: string
+          entregar_antes_de: string | null
+          estado: string
+          id: string
+          intentos_pago_fallidos: number
+          monto_autorizado: number
+          monto_capturado: number
+          monto_envio: number
+          monto_producto: number
+          monto_reembolsado: number
+          pagar_antes_de: string
+          pago_externo_id: string | null
+          proveedor: string
+          reclamo_hasta: string | null
+          sale_confirmation_id: string | null
+          seller_id: string | null
+          terminos_version: string
+          tipo_entrega: string
+          vence_autorizacion_at: string | null
+        }
+        Insert: {
+          [_ in never]: never
+        }
+        Update: {
+          [_ in never]: never
+        }
+        Relationships: []
+      }
+      ordenes_reclamos: {
+        Row: {
+          abierto_at: string
+          codigo_en_chat: boolean
+          descripcion: string | null
+          estado: string
+          evidencia: string[]
+          id: string
+          monto_reembolso: number | null
+          motivo: string
+          nota_admin: string | null
+          orden_id: string
+          respondido_at: string | null
+          responder_hasta: string | null
+          respuesta: string | null
+          resuelto_at: string | null
+          resuelto_por: string | null
+          resultado: string | null
+        }
+        Insert: {
+          [_ in never]: never
+        }
+        Update: {
+          [_ in never]: never
+        }
+        Relationships: []
+      }
+      pagos_alertas: {
+        Row: {
+          atendida_at: string | null
+          atendida_por: string | null
+          creada_at: string
+          cuenta_id: string | null
+          detalle: Json
+          id: string
+          nota: string | null
+          orden_id: string | null
+          tipo: string
+        }
+        Insert: {
+          [_ in never]: never
+        }
+        Update: {
+          [_ in never]: never
+        }
+        Relationships: []
+      }
+      pagos_cuentas_vendedor: {
+        Row: {
+          actualizada_at: string
+          creada_at: string
+          cuenta_externa_id: string | null
+          estado: string
+          habilitado_piloto: boolean
+          id: string
+          proveedor: string
+          puede_cobrar: boolean
+          suspendida_motivo: string | null
+          user_id: string | null
+          ventas_protegidas_ok: number
+          vinculaciones: number
+        }
+        Insert: {
+          [_ in never]: never
+        }
+        Update: {
+          [_ in never]: never
+        }
+        Relationships: []
       }
       product_categories: {
         Row: {
@@ -2382,6 +2749,7 @@ export type Database = {
           id: string
           initiated_by: string
           metodo_pago: string | null
+          modo_cobro: string
           notas: string | null
           precio_acordado: number
           product_id: string
@@ -2410,6 +2778,7 @@ export type Database = {
           id?: string
           initiated_by: string
           metodo_pago?: string | null
+          modo_cobro?: string
           notas?: string | null
           precio_acordado: number
           product_id: string
@@ -2438,6 +2807,7 @@ export type Database = {
           id?: string
           initiated_by?: string
           metodo_pago?: string | null
+          modo_cobro?: string
           notas?: string | null
           precio_acordado?: number
           product_id?: string
@@ -3159,6 +3529,158 @@ export type Database = {
       }
     }
     Functions: {
+      abrir_reclamo_orden: {
+        Args: {
+          p_descripcion: string
+          p_evidencia?: string[]
+          p_motivo: string
+          p_orden_id: string
+        }
+        Returns: string
+      }
+      cancelar_orden: {
+        Args: {
+          p_motivo?: string
+          p_orden_id: string
+        }
+        Returns: Json
+      }
+      crear_orden_protegida: {
+        Args: {
+          p_sale_id: string
+        }
+        Returns: Json
+      }
+      pagos_atender_alerta: {
+        Args: {
+          p_actor_id: string
+          p_alerta_id: string
+          p_nota: string
+        }
+        Returns: undefined
+      }
+      pagos_desvincular_cuenta: {
+        Args: {
+          p_actor_id: string
+          p_nota: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
+      pagos_habilitar_vendedor_piloto: {
+        Args: {
+          p_actor_id: string
+          p_habilitar: boolean
+          p_nota: string
+          p_user_id: string
+        }
+        Returns: Json
+      }
+      pagos_puede_ofrecer: {
+        Args: {
+          p_sale_id: string
+        }
+        Returns: boolean
+      }
+      pagos_resolver_captura_fallida: {
+        Args: {
+          p_accion: string
+          p_actor_id: string
+          p_nota: string
+          p_orden_id: string
+        }
+        Returns: Json
+      }
+      pagos_resolver_disputa: {
+        Args: {
+          p_actor_id: string
+          p_monto_reembolso?: number
+          p_nota: string
+          p_orden_id: string
+          p_resultado: string
+        }
+        Returns: Json
+      }
+      resolver_reclamo_orden: {
+        Args: {
+          p_actor_id: string
+          p_monto_reembolso?: number
+          p_nota: string
+          p_reclamo_id: string
+          p_resultado: string
+        }
+        Returns: Json
+      }
+      responder_reclamo_orden: {
+        Args: {
+          p_reclamo_id: string
+          p_respuesta: string
+        }
+        Returns: undefined
+      }
+      revelar_codigo_entrega: {
+        Args: {
+          p_orden_id: string
+        }
+        Returns: Json
+      }
+      validar_codigo_entrega: {
+        Args: {
+          p_codigo: string
+          p_orden_id: string
+        }
+        Returns: Json
+      }
+      aparecer_en_directorio_comunidad: {
+        Args: {
+          p_aparecer: boolean
+          p_community_id: string
+        }
+        Returns: Json
+      }
+      comercios_de_comunidad: {
+        Args: {
+          p_community_id: string
+          p_despues_id?: string
+          p_despues_nombre?: string
+          p_limite?: number
+        }
+        Returns: {
+          categoria_negocio: string
+          foto: string
+          nombre: string
+          nombre_orden: string
+          trust_level: string
+          user_id: string
+        }[]
+      }
+      estado_directorio_comunidad: {
+        Args: {
+          p_community_id: string
+        }
+        Returns: {
+          aparezco: boolean
+          puedo_aparecer: boolean
+          total: number
+        }[]
+      }
+      productos_de_comercios: {
+        Args: {
+          p_creadores: string[]
+          p_por_comercio?: number
+        }
+        Returns: {
+          categoria: string
+          categoria_slug: string
+          creador_id: string
+          id: string
+          imagen_principal: string
+          modo_precio: string
+          precio: number
+          slug: string
+          titulo: string
+        }[]
+      }
       alternar_asistencia_evento: {
         Args: {
           p_asistir: boolean
@@ -3775,6 +4297,10 @@ export type Database = {
           vigente_desde: string
         }[]
       }
+      cambiar_estado_canal_whatsapp: {
+        Args: { p_activo: boolean; p_canal_id: string }
+        Returns: boolean
+      }
       cancel_product_video_job: { Args: { p_job_id: string }; Returns: Json }
       cancelar_solicitud_union: {
         Args: { p_request_id: string }
@@ -3791,6 +4317,15 @@ export type Database = {
           movimientos_restantes_24h: number
           radio_metros: number
         }[]
+      }
+      cerrar_envio_whatsapp: {
+        Args: {
+          p_error_codigo?: number
+          p_error_detalle?: string
+          p_mensaje_id: string
+          p_wamid?: string
+        }
+        Returns: boolean
       }
       chat_attachments_validos: {
         Args: { p_attachments: Json; p_autor_id: string; p_chat_id: string }
@@ -3853,6 +4388,15 @@ export type Database = {
       }
       comunidades_limite: { Args: { p_clave: string }; Returns: number }
       comunidades_publicas_ids: { Args: never; Returns: string[] }
+      conectar_canal_whatsapp: {
+        Args: {
+          p_negocio_id: string
+          p_numero_mostrado?: string
+          p_phone_number_id: string
+          p_waba_id: string
+        }
+        Returns: string
+      }
       confirmar_documentos_cuenta: {
         Args: {
           p_acepta_terminos: boolean
@@ -3993,6 +4537,7 @@ export type Database = {
         Args: { p_community_id: string; p_privada: boolean }
         Returns: Json
       }
+      eliminar_canal_whatsapp: { Args: { p_canal_id: string }; Returns: boolean }
       eliminar_publicacion_comunidad: {
         Args: { p_post_id: string }
         Returns: Json
@@ -4488,6 +5033,10 @@ export type Database = {
         }[]
       }
       increment_product_view: { Args: { p_id: string }; Returns: undefined }
+      ingerir_webhook_whatsapp: {
+        Args: { p_cuerpo: string; p_firma: string }
+        Returns: Json
+      }
       iniciar_confirmacion_venta: {
         Args: {
           p_cantidad: number
@@ -4603,6 +5152,10 @@ export type Database = {
           p_user_id: string
         }
         Returns: undefined
+      }
+      marcar_leida_conversacion_whatsapp: {
+        Args: { p_conversacion_id: string }
+        Returns: string
       }
       marcar_visto: { Args: never; Returns: undefined }
       mark_messages_as_read: {
@@ -4813,6 +5366,10 @@ export type Database = {
       }
       postgis_version: { Args: never; Returns: string }
       postgis_wagyu_version: { Args: never; Returns: string }
+      preparar_envio_whatsapp: {
+        Args: { p_conversacion_id: string; p_texto: string }
+        Returns: Json
+      }
       profile_public_name: {
         Args: {
           p_es_vendedor: boolean
@@ -5741,6 +6298,8 @@ export type Database = {
         Args: { p_membership_id: string }
         Returns: Json
       }
+      whatsapp_rango_estado: { Args: { p_estado: string }; Returns: number }
+      whatsapp_texto_de_mensaje: { Args: { p_msg: Json }; Returns: string }
     }
     Enums: {
       app_role: "admin" | "moderator" | "user"

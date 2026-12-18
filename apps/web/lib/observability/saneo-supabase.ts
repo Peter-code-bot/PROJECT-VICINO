@@ -69,6 +69,9 @@ export const COLUMNAS_REDACTADAS = {
   canjear_invitacion_comunidad: ["p_token"],
   vista_invitacion_comunidad: ["p_token"],
   buscar_comunidades_admin: ["p_texto"],
+  // El cursor del directorio de comercios es el nombre visible del ultimo
+  // comercio de la pagina: nombra a una persona o a su negocio.
+  comercios_de_comunidad: ["p_despues_nombre"],
   crear_evento_comunidad: ["p_descripcion", "p_lugar_direccion"],
   editar_evento_comunidad: ["p_descripcion", "p_lugar_direccion"],
   // fcm_token es la direccion con la que FCM entrega avisos a ese telefono; la
@@ -170,6 +173,30 @@ export const COLUMNAS_REDACTADAS = {
   // o una direccion. Cada vendedor tiene un solo programa vivo: el nombre no dice
   // cual fallo.
   loyalty_programa_guardar: ["p_nombre", "p_premio", "p_condiciones"],
+  // Pago al recibir: lo que el comprador escribe al reclamar y lo que el
+  // vendedor contesta. Quedan el motivo (lista cerrada), los ids y las rutas de
+  // las fotos (<chat>/<autor>/<uuid>.webp, como los adjuntos del chat).
+  abrir_reclamo_orden: ["p_descripcion"],
+  responder_reclamo_orden: ["p_respuesta"],
+  // Panel /admin/pagos: la nota del admin explica la decision y puede nombrar a
+  // las partes o citar lo que dijeron. Quedan los ids, la bandera, el resultado
+  // o la accion (listas cerradas) y el monto en centavos (sin nombre al lado).
+  pagos_habilitar_vendedor_piloto: ["p_nota"],
+  pagos_desvincular_cuenta: ["p_nota"],
+  resolver_reclamo_orden: ["p_nota"],
+  pagos_resolver_captura_fallida: ["p_nota"],
+  pagos_resolver_disputa: ["p_nota"],
+  pagos_atender_alerta: ["p_nota"],
+
+  // Bandeja de WhatsApp (PR #98). El cuerpo del webhook trae los mensajes, los
+  // numeros y los nombres de perfil de los clientes del negocio; p_texto es lo
+  // que el negocio les responde. El wamid de WhatsApp lleva codificado el numero
+  // del cliente y el detalle de error de Meta puede repetirlo. numero_mostrado
+  // es el telefono del negocio. Quedan la firma, los ids y el codigo de error.
+  ingerir_webhook_whatsapp: ["p_cuerpo"],
+  preparar_envio_whatsapp: ["p_texto"],
+  cerrar_envio_whatsapp: ["p_wamid", "p_error_detalle"],
+  conectar_canal_whatsapp: ["p_numero_mostrado"],
 } as const satisfies ReglasDeRedaccion;
 
 /**
