@@ -4,9 +4,10 @@ import { TabBar, type TabBarItem } from "glisse";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ComponentProps } from "react";
-import { LayoutDashboard, ChartNoAxesColumnIncreasing, Users, ShieldCheck, AlertTriangle, Flag, Settings, ChevronRight, CreditCard } from "lucide-react";
+import { LayoutDashboard, ChartNoAxesColumnIncreasing, Users, ShieldCheck, AlertTriangle, Flag, Settings, ChevronRight, CreditCard, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { pagosHabilitado } from "@/lib/pagos/flag";
+import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 
 const NAV_ITEMS_BASE = [
   { href: "/admin", label: "Panel", icon: LayoutDashboard, exact: true },
@@ -16,6 +17,9 @@ const NAV_ITEMS_BASE = [
   { href: "/admin/comunidades", label: "Comunidades", corto: "Comunidad", icon: Users },
   { href: "/admin/disputes", label: "Disputas", icon: AlertTriangle },
   { href: "/admin/moderation", label: "Moderación", corto: "Moderar", icon: Flag },
+  // Conectar numeros de WhatsApp a negocios (piloto de la bandeja). Con la
+  // bandera apagada la lista queda igual que en master.
+  ...(BANDEJA_WHATSAPP_ACTIVA ? [{ href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle }] : []),
 ] as const;
 
 // Pago al recibir: la entrada sale con la bandera. La pagina sigue abierta por
