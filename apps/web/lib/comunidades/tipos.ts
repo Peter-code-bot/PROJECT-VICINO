@@ -12,7 +12,11 @@ import { acentuar } from "./errores";
 type Funciones = Database["public"]["Functions"];
 
 /** Fila del muro (feed_muro_comunidad y feed_comunidades_explorar comparten forma). */
-export type PostComunidad = Funciones["feed_muro_comunidad"]["Returns"][number];
+type EstadoTarjeta = "guardada" | "puedo_guardar" | "puedo_moderar" | "puedo_reaccionar";
+/** Las semillas de una sesion anterior pueden no traer los estados nuevos. */
+type TarjetaCompatible<T extends Record<EstadoTarjeta, boolean>> =
+  Omit<T, EstadoTarjeta> & Partial<Pick<T, EstadoTarjeta>>;
+export type PostComunidad = TarjetaCompatible<Funciones["feed_muro_comunidad"]["Returns"][number]>;
 
 /** Fila del hilo de comentarios. */
 export type ComentarioComunidad = Funciones["comentarios_de_publicacion"]["Returns"][number];
@@ -51,7 +55,7 @@ export type EventoDePublicacion = Funciones["eventos_de_publicaciones"]["Returns
 export type AsistenteDeEvento = Funciones["asistentes_de_evento"]["Returns"][number];
 
 /** Publicacion fijada del muro: la fila del muro mas fijada_at. */
-export type PublicacionFijada = Funciones["publicaciones_fijadas_de_comunidad"]["Returns"][number];
+export type PublicacionFijada = TarjetaCompatible<Funciones["publicaciones_fijadas_de_comunidad"]["Returns"][number]>;
 
 /** Organizador verificado de una comunidad (identidad_organizador). */
 export type IdentidadOrganizador = Funciones["identidad_organizador"]["Returns"][number];

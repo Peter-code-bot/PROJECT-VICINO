@@ -1075,6 +1075,40 @@ export type Database = {
           },
         ]
       }
+      community_post_saves: {
+        Row: {
+          created_at: string
+          post_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          post_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          post_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "community_post_saves_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "community_posts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "community_post_saves_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       community_posts: {
         Row: {
           author_id: string
@@ -5143,6 +5177,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      establecer_publicacion_guardada: {
+        Args: { p_guardada: boolean; p_post_id: string }
+        Returns: Json
+      }
       estado_cuota_fundacion: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -5234,10 +5272,14 @@ export type Database = {
           community_nombre: string
           created_at: string
           cuerpo: string
+          guardada: boolean
           id: string
           imagenes: string[]
           le_di_like: boolean
           likes_count: number
+          puedo_guardar: boolean
+          puedo_moderar: boolean
+          puedo_reaccionar: boolean
         }[]
       }
       feed_muro_comunidad: {
@@ -5258,10 +5300,14 @@ export type Database = {
           community_nombre: string
           created_at: string
           cuerpo: string
+          guardada: boolean
           id: string
           imagenes: string[]
           le_di_like: boolean
           likes_count: number
+          puedo_guardar: boolean
+          puedo_moderar: boolean
+          puedo_reaccionar: boolean
         }[]
       }
       feed_nearby_requests: {
@@ -6482,10 +6528,42 @@ export type Database = {
           created_at: string
           cuerpo: string
           fijada_at: string
+          guardada: boolean
           id: string
           imagenes: string[]
           le_di_like: boolean
           likes_count: number
+          puedo_guardar: boolean
+          puedo_moderar: boolean
+          puedo_reaccionar: boolean
+        }[]
+      }
+      publicaciones_guardadas: {
+        Args: {
+          cursor_id?: string
+          cursor_time?: string
+          result_limit?: number
+        }
+        Returns: {
+          author_foto: string
+          author_id: string
+          author_nombre: string
+          author_trust_level: string
+          comentarios_count: number
+          community_es_privada: boolean
+          community_id: string
+          community_nombre: string
+          created_at: string
+          cuerpo: string
+          guardada: boolean
+          guardada_at: string
+          id: string
+          imagenes: string[]
+          le_di_like: boolean
+          likes_count: number
+          puedo_guardar: boolean
+          puedo_moderar: boolean
+          puedo_reaccionar: boolean
         }[]
       }
       publicar_en_comunidad: {
@@ -7321,6 +7399,10 @@ export type Database = {
       tiene_consentimiento_biometrico: {
         Args: { p_user_id: string }
         Returns: boolean
+      }
+      total_publicaciones_guardadas: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
       ubicacion_de_mi_publicacion: {
         Args: { p_product_id: string }

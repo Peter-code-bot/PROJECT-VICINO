@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
+  Bookmark,
   Heart,
   ImageOff,
   MessageCircle,
   MoreVertical,
   Flag,
   Send,
+  Share2,
   Trash2,
   Lock,
   Pin,
@@ -21,10 +23,11 @@ import { cn } from "@/lib/utils";
 import { hapticLight } from "@/lib/haptics";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { PublicationOptionsSheet, type PublicationOption } from "@/components/shared/publication-options-sheet";
 import { SellerBadge } from "@/components/shared/seller-badge";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { alternarLike, eliminarPublicacion } from "@/app/(marketplace)/comunidades/actions";
-import { fijarPublicacion } from "@/app/(marketplace)/comunidades/acciones-muro";
+import { fijarPublicacion, establecerPublicacionGuardada } from "@/app/(marketplace)/comunidades/acciones-muro";
 import { createClient } from "@/lib/supabase/client";
 import {
   FIRMA_TTL_SEGUNDOS,
@@ -243,6 +246,7 @@ interface PostCardProps {
   onBorrada?: (postId: string) => void;
   /** Reacciones y comentarios actualizados (para que el padre refleje conteos). */
   onCambio?: (post: PostComunidad) => void;
+  onGuardada?: (postId: string, guardada: boolean) => void;
   /**
    * El evento de esta publicacion (eventos_de_publicaciones), solo en el muro
    * de una comunidad: la tarjeta compacta toma el lugar del texto, que es el
@@ -272,37 +276,20 @@ export function PostCard({
   esCabeceraDeHilo = false,
   onBorrada,
   onCambio,
+  onGuardada,
   evento,
   fijada = false,
   puedoFijar = false,
   onFijada,
 }: PostCardProps) {
   const [local, setLocal] = useState<PostComunidad>(post);
-  const [menuAbierto, setMenuAbierto] = useState(false);
   const [reportar, setReportar] = useState(false);
   const [confirmarBorrar, setConfirmarBorrar] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- resincronizar con la fila fresca del padre
     setLocal(post);
   }, [post]);
-
-  useEffect(() => {
-    if (!menuAbierto) return;
-    function fuera(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuAbierto(false);
-    }
-    function esc(e: KeyboardEvent) {
-      if (e.key === "Escape") setMenuAbierto(false);
-    }
-    document.addEventListener("mousedown", fuera);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", fuera);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [menuAbierto]);
 
   function aplicar(siguiente: PostComunidad) {
     setLocal(siguiente);
@@ -357,9 +344,37 @@ export function PostCard({
       ),
   });
 
+  const guardar = useOptimisticMutation((guardada: boolean) => establecerPublicacionGuardada(local.id, guardada), {
+    onSuccess: (r) => {
+      if ("data" in r) {
+        aplicar({ ...local, guardada: r.data.guardada });
+        onGuardada?.(local.id, r.data.guardada);
+        toast.success(r.data.guardada ? "Publicación guardada" : "Publicación quitada de guardadas");
+      }
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "No se pudo guardar la publicación"),
+  });
+
   const esPropia = currentUserId !== null && currentUserId === local.author_id;
-  const puedoBorrar = esPropia || puedoModerar;
+  const puedoBorrar = currentUserId !== null && (esPropia || (local.puedo_moderar ?? puedoModerar));
   const hrefHilo = `/comunidades/${local.community_id}/publicacion/${local.id}`;
+  const opciones: PublicationOption[] = [];
+  if (currentUserId && (local.guardada || local.puedo_guardar !== false)) opciones.push({
+    label: local.guardada ? "Quitar de guardadas" : "Guardar publicación",
+    icon: <Bookmark aria-hidden="true" className={local.guardada ? "fill-current" : undefined} />,
+    disabled: guardar.isPending || like.isPending,
+    onSelect: () => void guardar.mutate(!local.guardada),
+  });
+  opciones.push({ label: "Compartir publicación", icon: <Share2 aria-hidden="true" />, opensShare: true });
+  if (currentUserId && !esPropia) opciones.push({ label: "Reportar publicación", icon: <Flag aria-hidden="true" />, onSelect: () => setReportar(true), afterClose: true });
+  if (currentUserId && puedoFijar) opciones.push({
+    label: fijada ? "Quitar de fijadas" : "Fijar",
+    icon: fijada ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />,
+    disabled: fijar.isPending,
+    onSelect: () => void fijar.mutate(!fijada),
+  });
+  if (puedoBorrar) opciones.push({ label: "Borrar publicación", icon: <Trash2 aria-hidden="true" />, destructive: true, onSelect: () => setConfirmarBorrar(true), afterClose: true });
+  const puedeReaccionar = local.puedo_reaccionar ?? puedoReaccionar;
   // La columna llega como unknown hasta que se regeneren los tipos, y ademas es
   // contenido de otra persona: se comprueba la forma antes de pintarla.
   const imagenes = useMemo(() => leerImagenes(local.imagenes), [local.imagenes]);
@@ -387,7 +402,7 @@ export function PostCard({
   );
 
   return (
-    <article className="rounded-2xl bg-[color:var(--sidebar-bg)] p-4">
+    <article className="rounded-2xl bg-[color:var(--sidebar-bg)] p-4 shadow-[0_3px_9px_rgba(26,26,46,.13)]">
       {fijada && (
         <p className="mb-2 flex items-center gap-1 text-[11px] font-bold text-[color:var(--brand-hi)]">
           <Pin className="h-3 w-3" aria-hidden="true" />
@@ -407,86 +422,22 @@ export function PostCard({
               <SellerBadge level={local.author_trust_level} size="sm" />
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-[color:var(--fg-muted)]">
-            {conComunidad && (
-              <>
-                <Link href={`/comunidades/${local.community_id}`} className="inline-flex items-center gap-1 font-medium text-[color:var(--brand-hi)] hover:underline">
-                  {local.community_es_privada && <Lock className="h-3 w-3" />}
-                  {local.community_nombre}
-                </Link>
-                <span>·</span>
-              </>
-            )}
-            <time dateTime={local.created_at}>{formatRelativeTime(local.created_at)}</time>
-          </div>
-        </div>
-
-        <div ref={menuRef} className="relative">
-          <button
-            type="button"
-            onClick={() => setMenuAbierto((v) => !v)}
-            aria-label="Más opciones"
-            aria-haspopup="menu"
-            aria-expanded={menuAbierto}
-            className="-mr-1.5 -mt-1 rounded-full p-1.5 text-[color:var(--fg-muted)] transition-colors hover:bg-[color:var(--card)] hover:text-[color:var(--fg)]"
-          >
-            <MoreVertical size={18} aria-hidden="true" />
-          </button>
-          {menuAbierto && (
-            <div role="menu" className="absolute right-0 top-full z-50 mt-1 min-w-[190px] overflow-hidden rounded-xl border border-border bg-card shadow-lg">
-              {!esPropia && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuAbierto(false);
-                    setReportar(true);
-                  }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-foreground hover:bg-muted"
-                >
-                  <Flag size={14} aria-hidden="true" />
-                  Reportar publicación
-                </button>
-              )}
-              {puedoFijar && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={fijar.isPending}
-                  onClick={() => {
-                    setMenuAbierto(false);
-                    void fijar.mutate(!fijada);
-                  }}
-                  className={cn(
-                    "flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-foreground hover:bg-muted disabled:opacity-60",
-                    !esPropia && "border-t border-border/60",
-                  )}
-                >
-                  {fijada ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />}
-                  {fijada ? "Quitar de fijadas" : "Fijar"}
-                </button>
-              )}
-              {/* Borrar va al final: lo destructivo siempre es lo ultimo del menu. */}
-              {puedoBorrar && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuAbierto(false);
-                    setConfirmarBorrar(true);
-                  }}
-                  className={cn(
-                    "flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-500/10 dark:text-red-400",
-                    (!esPropia || puedoFijar) && "border-t border-border/60",
-                  )}
-                >
-                  <Trash2 size={14} aria-hidden="true" />
-                  Borrar publicación
-                </button>
-              )}
-            </div>
+          {conComunidad && (
+            <Link href={`/comunidades/${local.community_id}`} className="inline-flex items-center gap-1 text-xs font-medium text-[#3D3D48] hover:underline dark:text-fg-muted">
+              {local.community_es_privada && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
+              {local.community_nombre}
+            </Link>
           )}
         </div>
+        <PublicationOptionsSheet
+          trigger={(
+            <button type="button" aria-label="Más opciones" className="-mr-1.5 -mt-1 inline-flex size-11 shrink-0 items-center justify-center rounded-full border-0 bg-transparent p-1.5 text-fg-muted shadow-none hover:text-fg">
+              <MoreVertical size={18} aria-hidden="true" />
+            </button>
+          )}
+          options={opciones}
+          share={{ pathname: hrefHilo, private: local.community_es_privada ?? false }}
+        />
       </div>
 
       {cuerpo && <div className="mt-3">{cuerpo}</div>}
@@ -500,7 +451,7 @@ export function PostCard({
           type="button"
           onClick={() => {
             void hapticLight();
-            if (!puedoReaccionar) {
+            if (!puedeReaccionar) {
               // Decision 3: el muro de una publica se ve desde fuera, pero
               // reaccionar exige pertenencia. Sin viaje al servidor ni parpadeo.
               toast.info(`Únete a ${nombreComunidad ?? "la comunidad"} para reaccionar`);
@@ -508,33 +459,32 @@ export function PostCard({
             }
             void like.mutate(undefined);
           }}
-          aria-disabled={!puedoReaccionar || undefined}
+          disabled={guardar.isPending}
+          aria-disabled={!puedeReaccionar || undefined}
           aria-pressed={local.le_di_like}
           aria-label={local.le_di_like ? "Quitar me gusta" : "Me gusta"}
           data-interaccion-control="reaccion_comunidad"
           className={cn(
-            "inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold transition-all active:scale-95",
-            local.le_di_like
-              ? "bg-[color:var(--brand-tint-strong)] text-[color:var(--brand-hi)]"
-              : "text-[color:var(--fg-muted)] hover:bg-[color:var(--card)] hover:text-[color:var(--fg)]",
-            !puedoReaccionar && "opacity-60",
+            "inline-flex h-11 min-w-11 items-center justify-center gap-1.5 px-1 text-[13px] font-semibold transition-transform active:scale-95 text-fg-muted focus-visible:outline-2 focus-visible:outline-brand-hi",
+            !puedeReaccionar && "opacity-60",
           )}
         >
-          <Heart className={cn("h-4 w-4", local.le_di_like && "fill-current")} />
+          <Heart className={cn("size-[22px]", local.le_di_like && "fill-current text-danger")} aria-hidden="true" />
           {local.likes_count > 0 ? local.likes_count : ""}
         </button>
         {esCabeceraDeHilo ? (
-          <span className="inline-flex h-9 items-center gap-1.5 px-3 text-[13px] font-semibold text-[color:var(--fg-muted)]">
-            <MessageCircle className="h-4 w-4" />
-            {local.comentarios_count} {local.comentarios_count === 1 ? "comentario" : "comentarios"}
+          <span className="inline-flex h-11 min-w-11 items-center justify-center gap-1.5 px-1.5 text-[13px] font-semibold text-fg-muted" aria-label={`${local.comentarios_count} comentarios`}>
+            <MessageCircle className="size-5" aria-hidden="true" />
+            {local.comentarios_count > 0 ? local.comentarios_count : ""}
           </span>
         ) : (
           <Link
             href={hrefHilo}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-[color:var(--fg-muted)] transition-colors hover:bg-[color:var(--card)] hover:text-[color:var(--fg)]"
+            aria-label={`Comentar, ${local.comentarios_count} comentarios`}
+            className="inline-flex h-11 min-w-11 items-center justify-center gap-1.5 px-1.5 text-[13px] font-semibold text-fg-muted transition-colors hover:text-fg focus-visible:outline-2 focus-visible:outline-brand-hi"
           >
-            <MessageCircle className="h-4 w-4" />
-            {local.comentarios_count > 0 ? local.comentarios_count : "Comentar"}
+            <MessageCircle className="size-5" aria-hidden="true" />
+            {local.comentarios_count > 0 ? local.comentarios_count : ""}
           </Link>
         )}
 
@@ -545,12 +495,15 @@ export function PostCard({
             // precarga jamas debe ejecutarla.
             prefetch={false}
             aria-label={`Escribirle a ${local.author_nombre} por chat`}
-            className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-[color:var(--brand-hi)] transition-colors hover:bg-[color:var(--brand-tint-strong)]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-[color:var(--brand-hi)] transition-colors hover:bg-[color:var(--brand-tint-strong)]"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
             Mensaje
           </Link>
         )}
+        <time dateTime={local.created_at} title={formatRelativeTime(local.created_at)} className="ml-auto shrink-0 whitespace-nowrap self-end pb-1 text-[11px] text-fg-muted">
+          {formatRelativeTime(local.created_at).replace(/^hace (\d+) minutos?$/, "hace $1 min").replace(/^hace (\d+) horas?$/, "hace $1 h").replace(/^hace (\d+) días?$/, "hace $1 d")}
+        </time>
       </div>
 
       <ReportModal

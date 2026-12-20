@@ -20,6 +20,11 @@ async function main() {
     "@/lib/geo/location-storage": "export const readLocation=()=>null;",
     "@/hooks/useGeolocation": "export const useGeolocation=()=>({state:{status:'idle'},request:()=>{}});",
     "./muro-comunidad": "export const MuroComunidad=()=>null;",
+    "./post-card": `export function PostCard({post,onGuardada,onCambio}){return <article><p>{post.cuerpo}</p><button onClick={()=>{window.fixture.saved=[];onCambio({...post,guardada:false});onGuardada(post.id,false);}}>Quitar de guardadas</button></article>;}`,
+    "@/app/(marketplace)/comunidades/acciones-muro": `export const cargarPublicacionesGuardadas=async({limit})=>{
+      if(window.fixture.savedError && limit>1){window.fixture.savedError=false;return {items:[],total:0,nextCursor:null,error:'No se pudieron cargar las publicaciones guardadas.'};}
+      return {items:window.fixture.saved.slice(0,limit),total:window.fixture.saved.length,nextCursor:null};
+    };`,
     "@/components/map/location-picker": "import React from 'react';export default function Picker(){return <div>Zona de prueba</div>;}",
     "@/lib/supabase/client": "export const createClient=()=>({auth:{getUser:async()=>({data:{user:{id:'20000000-0000-4000-8000-000000000001'}}})}});",
     "@/lib/comunidades/group-photo": "export const uploadCommunityPhoto=async()=>{throw new Error('fixture photo upload failure');};export const removeCommunityPhoto=async()=>{};export const cleanupUnreferencedCommunityPhoto=async()=>{};",
@@ -47,7 +52,7 @@ async function main() {
       <div data-testid='feed-fixture'><ComunidadesFeed user={{id:id(1),nombre:'Persona',foto:null}} userLat={feedPayload===1?18:17.99} userLng={-92.94} initialTab='descubrir' muro={{posts:[],cursor:null}} mias={[{...common,id:id(40),nombre:'Mi comunidad lejana',categoria_id:'otros',soy_miembro:true}]} misSolicitudes={[]}
         cercanas={feedPayload===2?[]:[{...common,id:id(feedPayload===1?42:41),nombre:feedPayload===1?'Descubrir zona B':'Descubrir zona A',categoria_id:'tecnologia'}]} cuota={{puede_fundar:true,siguiente_en:null,motivo:null}}/></div>
       {open&&<FundarDrawer lat={17.99} lng={-92.94} cuotaInicial={{puede_fundar:true,siguiente_en:null,motivo:null}} onClose={()=>setOpen(false)}/>}</main></MuroSesionProvider>;}
-    window.fixture={creations:[],routes:[],router:{push:route=>window.fixture.routes.push(route),refresh:()=>{}}};createRoot(document.getElementById('root')).render(<App/>);`;
+    window.fixture={creations:[],routes:[],saved:[{id:id(80),cuerpo:'Publicación privada de prueba',guardada:true}],savedError:true,router:{push:route=>window.fixture.routes.push(route),refresh:()=>{}}};createRoot(document.getElementById('root')).render(<App/>);`;
   const bundle = await esbuild.build({ stdin: { contents: fixture, loader: "tsx", resolveDir: web }, bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"),
     define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" }, plugins: [{ name: "app-boundaries", setup(build: any) {
       build.onResolve({ filter: /.*/ }, (args: any) => Object.hasOwn(mocks, args.path) ? { path: args.path, namespace: "mock" } : undefined);
@@ -103,6 +108,19 @@ async function main() {
       await expect(directory).toContainText("Ya estás en todas las comunidades cercanas"); await expect(directory).not.toContainText("Descubrir zona B");
       await directory.getByRole("radio", { name: "Mis comunidades" }).click();
       await expect(directory).toContainText("Mi comunidad lejana"); pass(`${width}px_server_payload_refreshes_discover_and_keeps_far_memberships`);
+      const accesoGuardadas = directory.getByRole("button", { name: /Publicaciones guardadas/ });
+      await expect(accesoGuardadas).toContainText("1");
+      await accesoGuardadas.click();
+      await expect(directory.getByRole("alert")).toContainText("No se pudieron cargar las publicaciones guardadas");
+      await directory.getByRole("button", { name: "Reintentar" }).click();
+      await expect(directory.getByText("Publicación privada de prueba")).toBeVisible();
+      await directory.getByRole("button", { name: "Quitar de guardadas" }).click();
+      await expect(directory.getByText("Aún no tienes publicaciones guardadas")).toBeVisible();
+      await directory.getByRole("button", { name: "Volver a Mis comunidades" }).click();
+      await expect(accesoGuardadas).toContainText("0");
+      await accesoGuardadas.click();
+      await expect(directory.getByText("Aún no tienes publicaciones guardadas")).toBeVisible();
+      pass(`${width}px_saved_entry_count_error_retry_remove_and_reopen`);
       await page.getByRole("button", { name: "Abrir fundador" }).click();
       await page.getByLabel("Nombre", { exact: true }).fill("Grupo nuevo");
       const submit = page.getByRole("dialog", { name: "Fundar comunidad" }).getByRole("button", { name: "Fundar comunidad", exact: true });

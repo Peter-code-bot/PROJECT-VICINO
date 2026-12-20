@@ -334,6 +334,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
         /* ─── COMUNIDADES FEED ─────────────────────────────── */
         <div className="pt-3">
           {!user ? <GuestCommunitiesFeed preview={guestPreview?.kind === "comunidades" ? guestPreview : null} activeTab={subTabComunidades} /> : <ComunidadesFeed
+            key={user.id}
             user={comunidades?.user ?? null}
             userLat={userLat}
             userLng={userLng}

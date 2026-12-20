@@ -97,6 +97,7 @@ export const FUNCIONES_REALES: readonly string[] = [
   "public.publicar_en_comunidad",
   "public.eliminar_publicacion_comunidad",
   "public.feed_muro_comunidad",
+  "public.feed_comunidades_explorar",
   "public.detalle_comunidad",
   "public.delete_user_data",
 ];
@@ -143,6 +144,7 @@ const EJECUTAN: Readonly<Record<string, readonly RolDeSesion[]>> = {
   "public.publicar_en_comunidad": ["authenticated"],
   "public.eliminar_publicacion_comunidad": ["authenticated"],
   "public.feed_muro_comunidad": ["authenticated"],
+  "public.feed_comunidades_explorar": ["authenticated"],
   "public.detalle_comunidad": ["authenticated"],
 };
 

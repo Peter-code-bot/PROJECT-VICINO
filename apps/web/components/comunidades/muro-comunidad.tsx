@@ -65,6 +65,8 @@ interface MuroComunidadProps {
   initialFijadas?: PublicacionFijada[];
   /** El mando: "Fijar" y "Quitar de fijadas" en el menu de cada publicacion. */
   puedoFijar?: boolean;
+  onGuardada?: (postId: string, guardada: boolean) => void;
+  onBorrada?: (postId: string) => void;
 }
 
 /**
@@ -87,6 +89,8 @@ export function MuroComunidad({
   initialEventos,
   initialFijadas,
   puedoFijar = false,
+  onGuardada,
+  onBorrada,
 }: MuroComunidadProps) {
   const deComunidad = communityId !== null;
   // Eventos y fijadas se leen de los props SOLO al montar, como las
@@ -171,6 +175,7 @@ export function MuroComunidad({
   function alBorrar(postId: string) {
     removeItem((p) => p.id === postId);
     setFijadas((prev) => (prev.some((f) => f.id === postId) ? prev.filter((f) => f.id !== postId) : prev));
+    onBorrada?.(postId);
   }
 
   /**
@@ -211,6 +216,7 @@ export function MuroComunidad({
       likes_count: 0,
       comentarios_count: 0,
       le_di_like: false,
+      guardada: false,
     });
     return null;
   }
@@ -268,6 +274,7 @@ export function MuroComunidad({
           onFijada={alFijar}
           onBorrada={alBorrar}
           onCambio={alCambiar}
+          onGuardada={onGuardada}
         />
       ))}
 
