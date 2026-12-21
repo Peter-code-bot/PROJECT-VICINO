@@ -1,7 +1,7 @@
 /** Route provenance only: fake browser history, no accounts or remote requests. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COMMUNITY_NAVIGATION_UPDATED, createCommunityNavigationObserver, currentCommunityReturn, markCommunityNavigationReplace, notifyCommunityNavigationReplacement } from "../apps/web/lib/navigation/retorno-comunidad";
+import { COMMUNITY_NAVIGATION_UPDATED, createCommunityNavigationObserver, currentCommunityReturn, markCommunityNavigationReplace, notifyCommunityNavigationReplacement, replaceCommunityNavigationUrl } from "../apps/web/lib/navigation/retorno-comunidad";
 
 const KEY = "vicinoCommunityNavigation";
 const root = "/comunidades/one";
@@ -126,6 +126,43 @@ test("explicit local filter notification observes a URL replacement without a ro
     assert.deepEqual(fixture.history.state?.framework, { opaque: "preserved" });
     fixture.navigate("/comunidades/two");
     assert.deepEqual(currentCommunityReturn("two", false), { back: true, href: filtered });
+  } finally { fixture.close(); }
+});
+
+test("local tab replacement updates the Next canonical URL and preserves return metadata", () => {
+  const origin = "/?feed=comunidades";
+  const fixture = browser();
+  try {
+    fixture.navigate(origin);
+    const originalReplace = fixture.history.replaceState.bind(fixture.history);
+    originalReplace({ ...fixture.history.state, __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ["home"] }, "");
+    let canonical = origin;
+    // Next 16's patched replaceState ignores URL changes carrying its internal
+    // __NA/_N flags; it otherwise copies its own state and updates the router.
+    fixture.history.replaceState = (data, unused, url) => {
+      if (data?.__NA || data?._N) return originalReplace(data, unused, url);
+      if (url) canonical = new URL(url, location.href).pathname + new URL(url, location.href).search;
+      originalReplace({ ...data, __NA: fixture.history.state?.__NA, __PRIVATE_NEXTJS_INTERNALS_TREE: fixture.history.state?.__PRIVATE_NEXTJS_INTERNALS_TREE }, unused, url);
+    };
+    const entry = fixture.history.state?.[KEY] as { entryId: string };
+    const selected = new URL(origin + "&tab=mias", location.href);
+    replaceCommunityNavigationUrl(selected);
+    assert.equal(canonical, origin + "&tab=mias");
+    assert.equal(location.href, selected.href);
+    assert.deepEqual(fixture.history.state?.__PRIVATE_NEXTJS_INTERNALS_TREE, ["home"]);
+    const metadata = fixture.history.state?.[KEY] as { entryId: string; previous: string };
+    assert.equal(metadata.entryId, entry.entryId);
+    assert.equal(metadata.previous, "/buscar?q=grupo");
+
+    // Next's subsequent revalidation writes its canonical URL to the entry.
+    fixture.history.replaceState(fixture.history.state, "", canonical);
+    fixture.observer.observe();
+    assert.equal(location.href, selected.href);
+    fixture.navigate(root);
+    assert.deepEqual(currentCommunityReturn("one", false), { back: true, href: origin + "&tab=mias" });
+    fixture.traverse(1);
+    assert.equal(location.href, selected.href);
+    assert.equal(fixture.entries.length, 3);
   } finally { fixture.close(); }
 });
 

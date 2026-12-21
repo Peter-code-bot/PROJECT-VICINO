@@ -9,7 +9,7 @@ import { useGeolocation } from "@/hooks/useGeolocation";
 import { cargarDescubrir, cancelarSolicitud } from "@/app/(marketplace)/comunidades/actions";
 import { tiempoQueFalta } from "@/lib/comunidades/errores";
 import { esFalloDeRed } from "@/lib/net/fallo-de-red";
-import { notifyCommunityNavigationReplacement } from "@/lib/navigation/retorno-comunidad";
+import { replaceCommunityNavigationUrl } from "@/lib/navigation/retorno-comunidad";
 import type {
   PostComunidad,
   ComunidadMia,
@@ -91,8 +91,7 @@ export function ComunidadesFeed({
     url.searchParams.set("feed", "comunidades");
     if (siguiente === "muro") url.searchParams.delete("tab");
     else url.searchParams.set("tab", siguiente);
-    window.history.replaceState(window.history.state, "", url.toString());
-    notifyCommunityNavigationReplacement();
+    replaceCommunityNavigationUrl(url);
   }, []);
 
   function alGuardar(postId: string, guardada: boolean) {

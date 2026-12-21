@@ -6,6 +6,7 @@
 - Guardadas personales con RLS, autorización vigente al leer y guardar, paginación y retirada. El acceso está en Mis comunidades. La revisión integral de esa pestaña es una fase posterior.
 - La migración `20261220140000_comunidades_publicaciones_guardadas.sql` se prepara en una rama aislada. La publicación depende de las comprobaciones del Dashboard de Supabase y de la aplicación con cuentas de prueba. Registro de diseño y evidencia en [Notion](https://app.notion.com/p/c8098e8a0cfa83c2b32d01df5ec49663).
 - Segunda revisión local: se preservan los cambios simultáneos entre tarjetas, se corrige el total de guardadas durante la paginación y se endurecen los permisos y la visibilidad de publicaciones fijadas. Compilación 70/70, pruebas SQL 5/5, comunidades 22/22 y menú de publicaciones 8/8. Pendientes la sesión en el Dashboard y las verificaciones de privacidad con cuentas independientes antes del despliegue.
+- 21-dic-2026: migración aplicada y permisos comprobados en staging mediante el Dashboard. Pruebas funcionales con dos sesiones sintéticas confirmaron aislamiento del muro privado y guardadas, permisos del menú, fijación y borrado. Corregida la navegación de pestañas tras revalidación de Next y la hidratación de la fecha relativa. Datos sintéticos retirados. Evidencia y condiciones de publicación en el registro de Notion.
 
 ## 17-dic-2026 — Estadísticas Fase 2: Respuesta a consultas en 24 h, resultados de dominio y 19 controles prioritarios
 

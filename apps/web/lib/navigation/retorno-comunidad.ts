@@ -90,6 +90,14 @@ export function notifyCommunityNavigationReplacement(): void {
   window.dispatchEvent(new Event(COMMUNITY_NAVIGATION_UPDATED));
 }
 
+/** Replace a local filter URL while allowing the App Router to adopt it. */
+export function replaceCommunityNavigationUrl(url: URL): void {
+  // Next copies its own history state. Passing that state back to replaceState
+  // would bypass its URL observer. Retain our entry metadata for the return path.
+  history.replaceState({ [KEY]: history.state?.[KEY] }, "", url);
+  notifyCommunityNavigationReplacement();
+}
+
 export interface CommunityNavigationObserver {
   observe: () => void;
   dispose: () => void;

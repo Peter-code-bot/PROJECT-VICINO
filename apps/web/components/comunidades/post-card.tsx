@@ -357,6 +357,7 @@ export function PostCard({
   const esPropia = currentUserId !== null && currentUserId === local.author_id;
   const puedoBorrar = currentUserId !== null && (esPropia || (local.puedo_moderar ?? puedoModerar));
   const hrefHilo = `/comunidades/${local.community_id}/publicacion/${local.id}`;
+  const tiempoRelativo = formatRelativeTime(local.created_at);
   const opciones: PublicationOption[] = [];
   if (currentUserId && (local.guardada || local.puedo_guardar !== false)) opciones.push({
     label: local.guardada ? "Quitar de guardadas" : "Guardar publicación",
@@ -500,8 +501,9 @@ export function PostCard({
             Mensaje
           </Link>
         )}
-        <time dateTime={local.created_at} title={formatRelativeTime(local.created_at)} className="ml-auto shrink-0 whitespace-nowrap self-end pb-1 text-[11px] text-fg-muted">
-          {formatRelativeTime(local.created_at).replace(/^hace (\d+) minutos?$/, "hace $1 min").replace(/^hace (\d+) horas?$/, "hace $1 h").replace(/^hace (\d+) días?$/, "hace $1 d")}
+        {/* La fecha relativa puede avanzar un minuto entre el HTML y la hidratación. */}
+        <time suppressHydrationWarning dateTime={local.created_at} title={tiempoRelativo} className="ml-auto shrink-0 whitespace-nowrap self-end pb-1 text-[11px] text-fg-muted">
+          {tiempoRelativo.replace(/^hace (\d+) minutos?$/, "hace $1 min").replace(/^hace (\d+) horas?$/, "hace $1 h").replace(/^hace (\d+) días?$/, "hace $1 d")}
         </time>
       </div>
 
