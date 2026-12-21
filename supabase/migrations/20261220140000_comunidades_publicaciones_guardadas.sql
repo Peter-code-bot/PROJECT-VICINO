@@ -182,7 +182,7 @@ returns table (
 )
 language plpgsql
 stable security definer
-set search_path to 'public'
+set search_path to ''
 as $function$
 DECLARE
   v_viewer  UUID;
@@ -205,7 +205,7 @@ BEGIN
   END IF;
 
   SELECT c.nombre, c.es_privada, c.owner_id INTO v_nombre, v_privada, v_owner
-    FROM communities c
+    FROM public.communities c
    WHERE c.id = p_community_id
      AND c.is_hidden = FALSE
      AND c.archived_at IS NULL;
@@ -232,9 +232,9 @@ BEGIN
 
   SELECT COALESCE(array_agg(DISTINCT u), ARRAY[]::UUID[]) INTO v_vetados
     FROM (
-      SELECT ub.blocked_id AS u FROM user_blocks ub WHERE ub.blocker_id = v_viewer
+      SELECT ub.blocked_id AS u FROM public.user_blocks ub WHERE ub.blocker_id = v_viewer
       UNION ALL
-      SELECT ub.blocker_id     FROM user_blocks ub WHERE ub.blocked_id = v_viewer
+      SELECT ub.blocker_id     FROM public.user_blocks ub WHERE ub.blocked_id = v_viewer
     ) x;
 
   RETURN QUERY
@@ -247,20 +247,20 @@ BEGIN
     FROM (
       SELECT p.id, p.author_id, p.cuerpo, p.imagenes, p.created_at,
              p.likes_count, p.comentarios_count
-        FROM community_posts p
+        FROM public.community_posts p
        WHERE p.community_id   = p_community_id
          AND p.parent_post_id IS NULL
          AND p.is_hidden      = FALSE
          AND p.author_id <> ALL (v_vetados)
-         AND NOT EXISTS (SELECT 1 FROM profiles pf
+         AND NOT EXISTS (SELECT 1 FROM public.profiles pf
                           WHERE pf.id = p.author_id AND pf.is_hidden)
          AND (cursor_time IS NULL
               OR (p.created_at, p.id) < (cursor_time, cursor_id))
        ORDER BY p.created_at DESC, p.id DESC
        LIMIT v_limite
     ) k
-    JOIN profiles au ON au.id = k.author_id
-    LEFT JOIN community_post_likes l
+    JOIN public.profiles au ON au.id = k.author_id
+    LEFT JOIN public.community_post_likes l
            ON l.post_id = k.id AND l.user_id = v_viewer
     CROSS JOIN LATERAL vicino_guard.metadatos_publicacion(k.id, p_community_id) meta
    ORDER BY k.created_at DESC, k.id DESC;
@@ -286,7 +286,7 @@ returns table (
 )
 language plpgsql
 stable security definer
-set search_path to 'public'
+set search_path to ''
 as $function$
 DECLARE
   v_viewer  UUID;
@@ -306,27 +306,27 @@ BEGIN
 
   SELECT COALESCE(array_agg(DISTINCT u), ARRAY[]::UUID[]) INTO v_vetados
     FROM (
-      SELECT ub.blocked_id AS u FROM user_blocks ub WHERE ub.blocker_id = v_viewer
+      SELECT ub.blocked_id AS u FROM public.user_blocks ub WHERE ub.blocker_id = v_viewer
       UNION ALL
-      SELECT ub.blocker_id     FROM user_blocks ub WHERE ub.blocked_id = v_viewer
+      SELECT ub.blocker_id     FROM public.user_blocks ub WHERE ub.blocked_id = v_viewer
     ) x;
 
   RETURN QUERY
   WITH candidatas AS (
     SELECT p.p_id, p.p_created
-      FROM community_members m
-      JOIN communities c
+      FROM public.community_members m
+      JOIN public.communities c
         ON c.id = m.community_id
        AND c.is_hidden = FALSE
        AND c.archived_at IS NULL
       CROSS JOIN LATERAL (
         SELECT cp.id AS p_id, cp.created_at AS p_created
-          FROM community_posts cp
+          FROM public.community_posts cp
          WHERE cp.community_id   = m.community_id
            AND cp.parent_post_id IS NULL
            AND cp.is_hidden      = FALSE
            AND cp.author_id <> ALL (v_vetados)
-           AND NOT EXISTS (SELECT 1 FROM profiles pf
+           AND NOT EXISTS (SELECT 1 FROM public.profiles pf
                             WHERE pf.id = cp.author_id AND pf.is_hidden)
            AND (cursor_time IS NULL
                 OR (cp.created_at, cp.id) < (cursor_time, cursor_id))
@@ -349,10 +349,10 @@ BEGIN
          (l.user_id IS NOT NULL),
          meta.guardada, meta.puedo_moderar, meta.puedo_reaccionar, meta.puedo_guardar
     FROM pagina g
-    JOIN community_posts p  ON p.id  = g.p_id
-    JOIN communities     c  ON c.id  = p.community_id
-    JOIN profiles        au ON au.id = p.author_id
-    LEFT JOIN community_post_likes l
+    JOIN public.community_posts p ON p.id = g.p_id
+    JOIN public.communities c ON c.id = p.community_id
+    JOIN public.profiles au ON au.id = p.author_id
+    LEFT JOIN public.community_post_likes l
            ON l.post_id = p.id AND l.user_id = v_viewer
     CROSS JOIN LATERAL vicino_guard.metadatos_publicacion(p.id, p.community_id) meta
    ORDER BY p.created_at DESC, p.id DESC;
@@ -396,11 +396,14 @@ as $function$
    where x.community_id = p_community_id
      and p.parent_post_id is null
      and public.puedo_ver_publicacion(p.id)
+     and (public.es_miembro_de_comunidad(c.id)
+          or c.owner_id is null
+          or not public.hay_bloqueo_con(c.owner_id))
    order by x.created_at desc, p.id desc
    limit public.comunidades_limite('fijadas');
 $function$;
 comment on function public.publicaciones_fijadas_de_comunidad(uuid) is
-  'Las publicaciones fijadas de una comunidad: las columnas de feed_muro_comunidad en el mismo orden mas fijada_at. Cada fila pasa por puedo_ver_publicacion, asi que quien no puede ver la publicacion (privada sin pertenencia, bloqueo, autor suspendido, oculta, comunidad caida) no la recibe. author_nombre con profile_public_name. A lo mas comunidades_limite(''fijadas'') filas, por fijada_at descendente. Nunca devuelve quien fijo. Incluye la guardada y los permisos de tarjeta de quien consulta.';
+  'Las publicaciones fijadas de una comunidad: las columnas de feed_muro_comunidad en el mismo orden mas fijada_at. Cada fila pasa por puedo_ver_publicacion y por el bloqueo con el propietario para visitantes, como el muro. author_nombre con profile_public_name. A lo mas comunidades_limite(''fijadas'') filas, por fijada_at descendente. Nunca devuelve quien fijo. Incluye la guardada y los permisos de tarjeta de quien consulta.';
 revoke all on function public.publicaciones_fijadas_de_comunidad(uuid) from public, anon, authenticated;
 grant execute on function public.publicaciones_fijadas_de_comunidad(uuid) to authenticated;
 

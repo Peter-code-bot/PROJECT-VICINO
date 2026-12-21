@@ -141,7 +141,7 @@ export function HiloPublicacion({
               puedoReaccionar={puedoComentar}
               nombreComunidad={post.community_nombre}
               esCabeceraDeHilo
-              onCambio={setCabecera}
+              onCambio={(_, cambios) => setCabecera((prev) => ({ ...prev, ...cambios }))}
               onBorrada={() => {
                 const destination = `/comunidades/${post.community_id}`;
                 markCommunityNavigationReplace(destination);

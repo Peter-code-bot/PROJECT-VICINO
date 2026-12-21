@@ -245,7 +245,7 @@ interface PostCardProps {
   esCabeceraDeHilo?: boolean;
   onBorrada?: (postId: string) => void;
   /** Reacciones y comentarios actualizados (para que el padre refleje conteos). */
-  onCambio?: (post: PostComunidad) => void;
+  onCambio?: (postId: string, cambios: Partial<PostComunidad>) => void;
   onGuardada?: (postId: string, guardada: boolean) => void;
   /**
    * El evento de esta publicacion (eventos_de_publicaciones), solo en el muro
@@ -291,23 +291,22 @@ export function PostCard({
     setLocal(post);
   }, [post]);
 
-  function aplicar(siguiente: PostComunidad) {
-    setLocal(siguiente);
-    onCambio?.(siguiente);
+  function aplicar(cambios: Partial<PostComunidad>) {
+    setLocal((prev) => ({ ...prev, ...cambios }));
+    onCambio?.(local.id, cambios);
   }
 
   const like = useOptimisticMutation(() => alternarLike(local.id), {
     onMutate: () => {
-      const previo = local;
+      const previo = { le_di_like: local.le_di_like, likes_count: local.likes_count };
       aplicar({
-        ...previo,
         le_di_like: !previo.le_di_like,
         likes_count: Math.max(0, previo.likes_count + (previo.le_di_like ? -1 : 1)),
       });
       return () => aplicar(previo);
     },
     onSuccess: (r) => {
-      if ("data" in r) aplicar({ ...local, le_di_like: r.data.le_di_like, likes_count: r.data.likes_count });
+      if ("data" in r) aplicar({ le_di_like: r.data.le_di_like, likes_count: r.data.likes_count });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "No se pudo reaccionar"),
   });
@@ -347,7 +346,7 @@ export function PostCard({
   const guardar = useOptimisticMutation((guardada: boolean) => establecerPublicacionGuardada(local.id, guardada), {
     onSuccess: (r) => {
       if ("data" in r) {
-        aplicar({ ...local, guardada: r.data.guardada });
+        aplicar({ guardada: r.data.guardada });
         onGuardada?.(local.id, r.data.guardada);
         toast.success(r.data.guardada ? "Publicación guardada" : "Publicación quitada de guardadas");
       }

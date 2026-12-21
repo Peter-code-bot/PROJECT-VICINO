@@ -104,11 +104,9 @@ function ListadoGuardadas({ inicial, userId, onGuardada, onBorrada }: {
 }) {
   const [total, setTotal] = useState(inicial.total);
   const { items, hasMore, error, isLoading, loadMore, setItems, removeItem } = useInfiniteCursor<PostComunidad, CursorComunidad>({
-    action: async ({ cursor, limit }) => {
-      const resultado = await cargarPublicacionesGuardadas({ cursor, limit });
-      if (!resultado.error) setTotal(resultado.total);
-      return resultado;
-    },
+    // El total es el de la apertura menos las retiradas confirmadas durante
+    // esta visita. Una página en vuelo puede traer un total anterior a una retirada.
+    action: cargarPublicacionesGuardadas,
     initialItems: inicial.items,
     initialCursor: inicial.nextCursor,
     limit: 30,
@@ -139,7 +137,7 @@ function ListadoGuardadas({ inicial, userId, onGuardada, onBorrada }: {
           currentUserId={userId}
           puedoReaccionar={false}
           conComunidad
-          onCambio={(fresco) => setItems((prev) => prev.map((item) => item.id === fresco.id ? fresco : item))}
+          onCambio={(id, cambios) => setItems((prev) => prev.map((item) => item.id === id ? { ...item, ...cambios } : item))}
           onGuardada={(id, guardada) => {
             onGuardada(id, guardada);
             if (!guardada) retirar(id);

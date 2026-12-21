@@ -163,11 +163,11 @@ export function MuroComunidad({
    * devuelven tal cual y React no vuelve a pintar por ellas (el muro
    * unificado nunca tiene fijadas).
    */
-  function alCambiar(fresco: PostComunidad) {
-    setItems((prev) => prev.map((p) => (p.id === fresco.id ? fresco : p)));
+  function alCambiar(postId: string, cambios: Partial<PostComunidad>) {
+    setItems((prev) => prev.map((p) => (p.id === postId ? { ...p, ...cambios } : p)));
     setFijadas((prev) =>
-      prev.some((f) => f.id === fresco.id)
-        ? prev.map((f) => (f.id === fresco.id ? { ...f, ...fresco, fijada_at: f.fijada_at } : f))
+      prev.some((f) => f.id === postId)
+        ? prev.map((f) => (f.id === postId ? { ...f, ...cambios, fijada_at: f.fijada_at } : f))
         : prev,
     );
   }

@@ -44,6 +44,24 @@ async function total(u: string | null) {
 const ids = (filas: Fila[]) => filas.map((f) => f.id);
 const NO_DISPONIBLE = /^Esa publicacion ya no esta disponible\.$/;
 
+test("la migracion fija el search_path y conserva los permisos de los feeds", async () => {
+  for (const firma of [
+    "public.feed_muro_comunidad(uuid,timestamptz,uuid,integer)",
+    "public.feed_comunidades_explorar(timestamptz,uuid,integer)",
+    "public.publicaciones_fijadas_de_comunidad(uuid)",
+  ]) {
+    const [funcion] = (await db.query<{ definer: boolean; config: string[] }>(
+      "select prosecdef as definer, proconfig as config from pg_proc where oid=$1::regprocedure", [firma])).rows;
+    assert.equal(funcion?.definer, true);
+    assert.ok(funcion?.config.some(valor => /^search_path=(?:\"\")?$/.test(valor)));
+    for (const rol of ["public", "anon", "authenticated"]) {
+      const [permiso] = (await db.query<{ p: boolean }>(
+        "select has_function_privilege($1,$2,'EXECUTE') as p", [rol, firma])).rows;
+      assert.equal(permiso?.p, rol === "authenticated");
+    }
+  }
+});
+
 test("guardadas privadas, idempotencia, lectura y permisos en las tres tarjetas", async () => {
   const owner = await nuevoPerfil(db);
   const miembro = await nuevoPerfil(db);
@@ -150,9 +168,15 @@ test("visibilidad vigente: privacidad, salida, moderacion, bloqueos, veto, archi
   await invisible();
   await db.query("update public.communities set es_privada=false where id=$1",[comunidad]);
   assert.equal(await total(miembro), 1);
+  await como(owner, "select public.fijar_publicacion_comunidad($1,true)", [post]);
+  const leerFijadas = async () => ids((await como<Fila>(miembro,
+    "select * from public.publicaciones_fijadas_de_comunidad($1)", [comunidad])).rows);
+  assert.deepEqual(await leerFijadas(), [post]);
   await bloquear(db, owner, miembro);
   await invisible();
+  assert.deepEqual(await leerFijadas(), []);
   await db.query("delete from public.user_blocks where blocker_id=$1 and blocked_id=$2",[owner,miembro]);
+  assert.deepEqual(await leerFijadas(), [post]);
   await db.query("insert into public.community_bans(community_id,user_id,vetado_por) values ($1,$2,$3)",[comunidad,miembro,owner]);
   await invisible();
   const vetado = (await como<Fila>(miembro, "select * from public.feed_muro_comunidad($1)", [comunidad])).rows[0]!;
