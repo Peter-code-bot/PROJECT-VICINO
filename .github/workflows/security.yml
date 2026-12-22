@@ -454,7 +454,7 @@ jobs:
       # estado solo por los RPC, cada veredicto y cada aviso a la autoridad deja
       # su fila en la bitacora, un evento de comunidad se reporta, se oculta y se
       # restaura por su id, se reporta lo que existe y es de otra persona, una
-      # cuenta guarda hasta 10 reportes por hora, sin contar los de seguridad
+      # cuenta guarda por hora hasta 10 reportes y, aparte, 60 de seguridad
       # infantil, y lo reportado por ese motivo lo restaura un admin. Corren
       # sobre las migraciones reales, con sus reversiones.
       - name: Moderacion del equipo, de los eventos y ritmo de reportes
@@ -464,6 +464,7 @@ jobs:
           pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
           pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
+          pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
 
       # PostgREST carga safeupdate: un UPDATE o DELETE sin WHERE dentro de una
       # funcion o trigger falla con 21000 para toda escritura que la dispare,
