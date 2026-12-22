@@ -1,19 +1,30 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useFormularioQueConserva } from "@/hooks/use-formulario-que-conserva";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { cambiarEstadoCanalWhatsApp, conectarCanalWhatsApp, eliminarCanalWhatsApp, type EstadoConexion } from "./actions";
 
 const INICIAL: EstadoConexion = { ok: false, mensaje: null };
 
 const CAMPO = "w-full rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500";
 
+/** Si la llamada se corta, contesta con la misma forma que las acciones de esta pagina. */
+async function sinCorte(accion: Promise<EstadoConexion>): Promise<EstadoConexion> {
+  const resultado = await sinLanzar(accion);
+  return "error" in resultado ? { ok: false, mensaje: resultado.error } : resultado;
+}
+
 export function ConectarCanalForm() {
-  const [estado, accion, pendiente] = useActionState(conectarCanalWhatsApp, INICIAL);
+  const { estado, pendiente, formulario } = useFormularioQueConserva<EstadoConexion>(
+    (previo, datos) => sinCorte(conectarCanalWhatsApp(previo, datos)),
+    INICIAL,
+  );
 
   return (
-    <form action={accion} className="space-y-3 rounded-lg border p-4">
+    <form {...formulario} className="space-y-3 rounded-lg border p-4">
       <h2 className="font-semibold text-sm">Conectar un número a un negocio</h2>
       <p className="text-xs text-[color:var(--fg-muted)]">
         Los dos identificadores están en Meta for Developers → tu app → WhatsApp → API Setup. El negocio se
@@ -55,7 +66,7 @@ export function AccionesCanal({ canalId, activo, etiqueta }: { canalId: string; 
 
   const ejecutar = (fn: () => Promise<EstadoConexion>) =>
     start(async () => {
-      setResultado(await fn());
+      setResultado(await sinCorte(fn()));
     });
 
   return (

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { verificarComunidad } from "./actions";
 
 interface VerificarBotonProps {
@@ -20,7 +21,7 @@ export function VerificarBoton({ communityId, verificada }: VerificarBotonProps)
     if (loading) return;
     setBusy(true);
     startTransition(async () => {
-      const res = await verificarComunidad(communityId, !verificada);
+      const res = await sinLanzar(verificarComunidad(communityId, !verificada));
       setBusy(false);
       if ("error" in res && res.error) {
         toast.error(res.error);
