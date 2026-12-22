@@ -1,5 +1,5 @@
 /**
- * Webhook handler de Supabase Database Webhook para tabla `reports`.
+ * La llama el trigger `report-notifier` al guardar una fila en `reports`.
  *
  * Recibe POST con payload { type, table, record, old_record } cuando
  * Supabase detecta INSERT/UPDATE/DELETE en public.reports. Aquí solo
@@ -7,7 +7,8 @@
  *
  * Behavior:
  *   - Verifica header x-webhook-secret contra SUPABASE_WEBHOOK_SECRET.
- *   - Si reason === 'child_safety' → email URGENTE inmediato (no digest).
+ *   - Si reason === 'child_safety' → email URGENTE inmediato (sin digest y con
+ *     su propia cuota por hora).
  *   - Si recientemente (5 min) ya se enviaron >5 emails → coalesce:
  *     1 email "burst" y los siguientes en la ventana se omiten.
  *   - Resto → email normal inmediato.
@@ -24,14 +25,8 @@
  *     de Supabase ni que no se haya alterado. TODO post-MVP migrar a HMAC.
  *     Ver docs/moderation-setup.md.
  *
- * Configuración del webhook en Supabase Dashboard:
- *   Database > Webhooks > Create:
- *     - Name: report-notifier
- *     - Table: public.reports
- *     - Events: Insert
- *     - Method: POST
- *     - URL: https://<vercel-domain>/api/admin/report-webhook
- *     - HTTP Headers: x-webhook-secret: <SUPABASE_WEBHOOK_SECRET>
+ * Lo llama el trigger report-notifier (notify_report_created), que crean las
+ * migraciones y que lee el secreto de Vault. Ver docs/moderation-setup.md 2.5.
  */
 
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -119,7 +114,8 @@ function renderUrgentEmail(record: ReportRecord): { subject: string; html: strin
         <li><strong>Descripción:</strong> ${escapeHtml(record.description) || "<em>(sin descripción)</em>"}</li>
         <li><strong>Fecha:</strong> ${escapeHtml(record.created_at)}</li>
       </ul>
-      <p><strong>El target ya fue auto-ocultado por trigger de DB.</strong></p>
+      <p><strong>Comprueba en el panel si ya está oculto.</strong> No siempre se
+      oculta solo: una cuenta, por ejemplo, la suspende un admin.</p>
       <p>Conforme a T&C sección 14 y Aviso de Privacidad sección 8, este reporte
       requiere denuncia ante <strong>Policía Cibernética / FGR</strong>.
       Una vez presentada la denuncia, registra <code>authority_notified_at</code> y
@@ -162,25 +158,6 @@ export async function POST(request: Request): Promise<Response> {
     return new NextResponse("Unauthorized", { status: 401 });
   }
 
-  // Freno por IP, DESPUES del secreto.
-  //
-  // El orden importa: puesto antes, cualquiera podria agotarle la cuota al
-  // webhook legitimo de Supabase sin conocer el secreto, que es una denegacion
-  // de servicio sobre las notificaciones de moderacion — justo lo que no
-  // conviene apagar.
-  //
-  // Cubeta propia y holgada: el emisor legitimo es un solo origen y su
-  // cadencia la marca cuantos reportes entran. Esto no es la defensa, es el
-  // tope que impide que alguien con el secreto en la mano inunde la bandeja.
-  const ipWebhook = getClientIp(request.headers);
-  const cuotaWebhook = await check(reportIpRateLimit, `webhook:${ipWebhook}`);
-  if (!cuotaWebhook.success) {
-    return new NextResponse("Too Many Requests", {
-      status: 429,
-      headers: { "Retry-After": "60" },
-    });
-  }
-
   // 2. Parsear y validar payload
   let rawBody: unknown;
   try {
@@ -205,18 +182,42 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const record: ReportRecord = parsedRecord.data;
+  const urgente = record.reason === "child_safety";
 
-  // 3. CSAM siempre dispara email URGENTE (no se incluye en burst dedup)
-  if (record.reason === "child_safety") {
+  // 3. Freno por IP, DESPUES del secreto.
+  //
+  // El orden importa: puesto antes, cualquiera podria agotarle la cuota al
+  // webhook legitimo de Supabase sin conocer el secreto, que es una denegacion
+  // de servicio sobre las notificaciones de moderacion — justo lo que no
+  // conviene apagar.
+  //
+  // Cubeta propia y holgada: el emisor legitimo es un solo origen y su
+  // cadencia la marca cuantos reportes entran. Esto no es la defensa, es el
+  // tope que impide que alguien con el secreto en la mano inunde la bandeja.
+  // Los de seguridad infantil llevan la suya, para que los demas no se la gasten.
+  const ipWebhook = getClientIp(request.headers);
+  const cuotaWebhook = await check(
+    reportIpRateLimit,
+    `${urgente ? "webhook-urgente" : "webhook"}:${ipWebhook}`,
+  );
+  if (!cuotaWebhook.success) {
+    return new NextResponse("Too Many Requests", {
+      status: 429,
+      headers: { "Retry-After": "60" },
+    });
+  }
+
+  // 4. CSAM siempre dispara email URGENTE (no se incluye en burst dedup)
+  if (urgente) {
     const urgentResult = await sendAdminEmail({
       ...renderUrgentEmail(record),
       urgent: true,
     });
 
     if (!urgentResult.sent) {
-      // Seguimos respondiendo 200: el trigger trg_reports_child_safety ya ocultó
-      // el target y dejó la fila en critical_reports, y notify_report_created
-      // dispara con net.http_post sin reintentos, así que un status de error no
+      // Seguimos respondiendo 200: el trigger trg_reports_child_safety ya dejó
+      // la fila en critical_reports, y notify_report_created dispara con
+      // net.http_post sin reintentos, así que un status de error no
       // reenviaría el correo — solo ensuciaría net._http_response. Lo que no
       // puede pasar es que el único canal de alerta muera en un console.error:
       // esto va a Sentry con el id del reporte para poder atenderlo a mano.
@@ -249,7 +250,7 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  // 4. Burst dedup
+  // 5. Burst dedup
   const now = Date.now();
   pruneRecent(now);
 
@@ -271,7 +272,7 @@ export async function POST(request: Request): Promise<Response> {
     return NextResponse.json({ ok: true, suppressed: true }, { status: 200 });
   }
 
-  // 5. Modo normal
+  // 6. Modo normal
   recentEmails.push(now);
   const normalResult = await sendAdminEmail(renderNormalEmail(record));
   return NextResponse.json(
