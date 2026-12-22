@@ -422,7 +422,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           queueItems.push({ file, src: previewUrl(preview), isVideo: isVid });
         } catch (error) {
           if (controller.signal.aborted) break;
-          lastPrepError = `${original.name}: ${error instanceof Error ? error.message : "No pudimos preparar el archivo."}`;
+          lastPrepError = `${original.name}: ${traducirError(error, "No pudimos preparar el archivo.")}`;
           toast.error(lastPrepError, { duration: 5000 });
         }
       }
