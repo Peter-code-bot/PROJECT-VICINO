@@ -17,7 +17,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  comoUsuario, crearBaseComunidades, crearBaseConOrganizadores, darRol, esperaError, extraerFuncion,
+  comoUsuario, crearBaseComunidades, crearBaseSoloOrganizadores, darRol, esperaError, extraerFuncion,
   MIGRACION_ORGANIZADORES, nuevaComunidad, nuevoMiembro, nuevoPerfil,
 } from "./lib/pglite-comunidades";
 
@@ -88,7 +88,7 @@ interface Mutacion { que: string; sql: string; error: RegExp }
 type Foto = Record<string, string[]>;
 
 let db: PGlite;
-before(async () => { db = await crearBaseConOrganizadores(); });
+before(async () => { db = await crearBaseSoloOrganizadores(); });
 after(async () => { await db?.close(); });
 
 // --- Ayudantes de esta prueba ------------------------------------------------
@@ -458,7 +458,7 @@ test("delete_user_data toma lo que va a tocar antes de escribir communities", as
 });
 
 test("la migracion se aplica dos veces sin error", async () => {
-  const base = await crearBaseConOrganizadores();
+  const base = await crearBaseSoloOrganizadores();
   try {
     await sembrar(base);
     const antes = await foto(base);

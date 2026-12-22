@@ -5,7 +5,8 @@ import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderat
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { ReportRowActions } from "../report-row-actions";
 import { firmarAdjuntos, leerAdjuntos } from "@/lib/chat/attachments";
-import { reporterosPorId } from "@/lib/admin/reporteros";
+import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
+import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 
 export const metadata = { title: "Admin — Mensajes reportados" };
 
@@ -28,6 +29,7 @@ export default async function MessagesModerationPage() {
 
   const reporterById = await reporterosPorId(supabase, (reports ?? []).map((r) => r.reporter_id));
   const targetIds = (reports ?? []).map((r) => r.target_id);
+  const deSeguridadInfantil = await reportadosPorSeguridadInfantil("message", targetIds);
   const { data: messages } = targetIds.length > 0
     ? await supabase
         .from("messages")
@@ -81,12 +83,11 @@ export default async function MessagesModerationPage() {
           {reports.map((rep) => {
             const message = messageById.get(rep.target_id);
             const autor = message && (Array.isArray(message.autor) ? message.autor[0] : message.autor);
-            const reporter = reporterById.get(rep.reporter_id);
             return (
               <div key={rep.id} className="rounded-lg border p-4 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-muted-foreground">
-                    Reportado por {publicProfileName(reporter, "?")} · {formatDate(rep.created_at)}
+                    Reportado por {nombreDeReportero(reporterById, rep.reporter_id)} · {formatDate(rep.created_at)}
                   </span>
                   <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600">
                     {REPORT_REASON_LABELS[rep.reason as ReportReason] ?? rep.reason}
@@ -158,6 +159,7 @@ export default async function MessagesModerationPage() {
                   targetId={rep.target_id}
                   targetHidden={message?.is_hidden ?? false}
                   isAdmin={isAdmin}
+                  seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
                 />
               </div>
             );
