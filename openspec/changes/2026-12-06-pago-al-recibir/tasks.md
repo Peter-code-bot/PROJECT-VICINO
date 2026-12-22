@@ -63,7 +63,8 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
   tipo (indice unico parcial); `chat-window.tsx` los pinta como aviso centrado. Entre dos personas
   bloqueadas no hay aviso, y un aviso que falla no frena el pago: abre la alerta `aviso_fallido`
   (21-dic). No hay CHECK de `message_type` (20260501000001:14) y las metricas solo cuentan
-  `user_text`/`purchase_intent`.
+  `user_text`/`purchase_intent`. Desde 20261223220000 hay nueve avisos mas, para lo que pasa con
+  el monto ya apartado; esos pueden repetirse (22-dic).
   design sec. 3 y sec. 5; T-01, T-02, T-22.
 - **B7. Categorias** (decidido por recomendacion). Tabla `pagos_categorias(slug, permitida,
   clase_plazo)` que Pedro edita en el SQL Editor; semilla con los 30 slugs de producto de
@@ -533,7 +534,7 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   `ON CONFLICT ... DO NOTHING`. Desde `20261222140000`: con un bloqueo entre las partes no escribe;
   si el aviso ya existe no lo intenta (los `BEFORE INSERT` sumarian un no leido); un error queda en
   un WARNING y en la alerta `aviso_fallido` (`detalle`: `aviso` y `sqlstate`), nadie lo reintenta y
-  el pago sigue. Textos (ASCII en el SQL; acentos con `chr()`): `'Pago al recibir:
+  el pago sigue; desde `20261223220000`, tambien con un tipo que no conoce. Textos (ASCII en el SQL; acentos con `chr()`): `'Pago al recibir:
   el banco apart' || chr(243) || ' el monto. Se cobra cuando el comprador da su c' || chr(243) ||
   'digo.'` y `'Pago al recibir: cobrado.'`.
 - `pagos_venta_con_orden_viva(p_sale_id uuid) RETURNS boolean` (T-02).

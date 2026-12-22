@@ -90,7 +90,12 @@ pg_cron + pg_net ─secreto─────▶  pagos-trabajador     ──▶ re
    que solo escribe el RPC, con autor el comprador; `pago_cobrado` al cobrar, con autor el
    vendedor; uno por venta y tipo). Si las partes se bloquearon no hay aviso, y un aviso que
    falla no frena el pago: nadie lo reintenta y queda la alerta `aviso_fallido` (decidido por
-   recomendacion, 21-dic).
+   recomendacion, 21-dic). Con el monto ya apartado, tambien avisan la cancelacion, el plazo
+   vencido, el reclamo, la revision y su resultado (`20261223220000`): quien no abria el chat no
+   se enteraba. El push y el no leido de un mensaje son de quien no es su autor, asi que el autor
+   es la parte que ya lo sabe. Lo que no hizo ninguna de las dos (el plazo, un admin, el banco) le llega a
+   quien mas le sirve y la otra lo ve al abrir el chat; avisarle tambien pide un tipo nuevo en la
+   campana. Una orden que nunca se pago no avisa (decidido por recomendacion, 22-dic).
 6. **Encuentro.** El comprador toca "Ya estoy con el vendedor" → `revelar_codigo_entrega`:
    genera un codigo nuevo de 6 digitos, valido 60 minutos, y lo muestra con el aviso
    "Nunca lo envies por mensaje. Quien te lo pida por chat te quiere estafar" (C2).
@@ -177,7 +182,7 @@ usuario y chat en NULL, textos de reclamos borrados). La purga a los 5 anios no 
 | `expire_stale_confirmations` (20260320000007:96) | No toca una venta `protegido` con orden viva: la orden tiene sus propios plazos. Si la orden termino sin cobrarse, la venta vence como las demas (decidido por recomendacion, 21-dic). |
 | `delete_user_data` (20260912230000:2064) | Rechaza la baja con una orden viva o terminada hace menos de 120 dias (C6, `cuenta_con_ordenes`); pasado ese plazo la baja sigue y la orden queda anonima (c2). Las ventas no se conservan. |
 | `sale_confirmations` | `BEFORE DELETE` que rechaza borrar una venta con orden viva (`venta_con_orden_viva`): borrar un producto borra sus ventas en cascada (20260505000001:86-88). |
-| `messages` | `message_type` `pago_apartado` y `pago_cobrado`, solo por RPC, con indice unico por venta y tipo; y el filtro del codigo (seccion 9). |
+| `messages` | `message_type` `pago_apartado` y `pago_cobrado`, solo por RPC, con indice unico por venta y tipo; nueve mas que pueden repetirse: `pago_cancelado_comprador`, `pago_cancelado_vendedor`, `pago_vencido`, `pago_cancelado`, `pago_reclamo`, `pago_contracargo_abierto`, `pago_contracargo`, `pago_en_revision` y `pago_resuelto`; y el filtro del codigo (seccion 9). |
 
 `expire_stale_confirmations` y `delete_user_data` se reescriben a partir de su **ultima**
 version en `supabase/migrations/` (PASO 0, leccion 3).

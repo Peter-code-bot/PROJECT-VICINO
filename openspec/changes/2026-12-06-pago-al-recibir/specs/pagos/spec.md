@@ -181,8 +181,8 @@ freeze the code and log `codigo_en_chat`. A claim on such an order SHALL carry t
 `codigo_en_chat` as evidence for the admin; the flag SHALL NOT decide the claim by itself
 (c3, decidido por recomendacion). A failure of this filter SHALL NOT block the message; once
 the code is found, the text SHALL stay replaced even if the freeze or the log fails. Payment
-notices SHALL NOT be posted between blocked users, and a notice that fails SHALL NOT stop the
-payment and SHALL raise an alert (decidido por recomendacion).
+notices SHALL NOT be posted between blocked users, and a notice that fails, or whose type is not
+known, SHALL NOT stop the payment and SHALL raise an alert (decidido por recomendacion).
 
 ### Scenario: The buyer pastes the code in the chat
 
@@ -201,6 +201,49 @@ payment and SHALL raise an alert (decidido por recomendacion).
 - GIVEN an order whose notice fails to be stored in the chat
 - WHEN the order moves to `cobrada`
 - THEN the order is `cobrada`, its sale is completed and an `aviso_fallido` alert is open for it
+
+## ADDED Requirement: Lo que le pasa a un pago apartado se avisa en el chat
+
+Once the bank has held the amount, the system SHALL post a notice in the chat of the sale when
+the order is cancelled, runs out of its delivery deadline, gets a claim, enters review or leaves
+it. The author of the notice SHALL be the party that already knows, so that the push of the
+message reaches the other one; when neither party caused the change, it SHALL reach the one that
+needs it most: the seller when the sale must not be delivered, the buyer when a review ends. The
+notice SHALL state what happens with the money from the amounts of the order; a release SHALL be
+told as something the bank will do, because the provider has not confirmed it yet. Notices SHALL
+keep the order in which the changes happened even when one request causes two of them. An order
+that was never paid, a capture in progress and a rejected capture SHALL NOT post a notice (decidido
+por recomendacion, 22-dic).
+
+### Scenario: The seller learns that the buyer cancelled
+
+- GIVEN an `autorizada` order
+- WHEN the buyer cancels it
+- THEN the chat has one notice by the buyer that says the bank will release the amount, and only the seller has one more unread message
+
+### Scenario: The buyer learns how the review ended
+
+- GIVEN an `en_disputa` order of $150 with a claim
+- WHEN an admin decides a partial refund of $50 and the provider confirms it
+- THEN the order is `cobrada` again and the chat has a notice by the seller that says that $50.00 were refunded in total
+
+### Scenario: The buyer learns that the money moved outside VICINO
+
+- GIVEN a `cobrada` order
+- WHEN the provider reports a refund that VICINO did not ask for
+- THEN the order is `en_disputa` and the chat has a notice by the seller that says that the payment is under review
+
+### Scenario: Two changes in one request
+
+- GIVEN a `captura_pendiente` order whose bank dispute arrived before the capture
+- WHEN the capture is confirmed
+- THEN the chat shows first that it was charged and last that it is under review
+
+### Scenario: An unpaid order ends in silence
+
+- GIVEN a `pendiente_pago` order
+- WHEN it is cancelled or its payment deadline passes
+- THEN no notice is written in the chat
 
 ## ADDED Requirement: Cobro en la misma peticion y sin doble operacion
 
