@@ -8,12 +8,17 @@ import { quitarCuenta } from "@/lib/cuentas/boveda";
 
 const CONFIRM_WORD = "ELIMINAR";
 
-/**
- * `agrupado`: ultima fila del grupo de "Sesion" en /configuracion.
- * `userId`: para purgar la entrada de la boveda de cuentas al borrar; las demas
- * cuentas del telefono se quedan (la persona borro UNA cuenta, no el telefono).
- */
-export function DeleteAccountSection({ agrupado = false, userId }: { agrupado?: boolean; userId?: string }) {
+interface DeleteAccountSectionProps {
+  /** Ultima fila del grupo de "Sesion" en /configuracion. */
+  agrupado?: boolean;
+  /** La cuenta que se borra: la ruta no toca otra si la sesion ya cambio. Al
+   *  terminar sale de la boveda; las demas cuentas del telefono se quedan (la
+   *  persona borro UNA cuenta, no el telefono). */
+  userId: string;
+  correo: string | null;
+}
+
+export function DeleteAccountSection({ agrupado = false, userId, correo }: DeleteAccountSectionProps) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [inputValue, setInputValue] = useState("");
@@ -32,7 +37,7 @@ export function DeleteAccountSection({ agrupado = false, userId }: { agrupado?: 
       const res = await fetch("/api/account/delete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmText: CONFIRM_WORD }),
+        body: JSON.stringify({ confirmText: CONFIRM_WORD, userId }),
       });
 
       const data = (await res.json()) as { error?: string };
@@ -42,7 +47,7 @@ export function DeleteAccountSection({ agrupado = false, userId }: { agrupado?: 
       }
 
       // La cuenta ya no existe: su refresh token guardado no vale para nada.
-      if (userId) quitarCuenta(userId);
+      quitarCuenta(userId);
       router.push("/cuenta-eliminada");
       router.refresh();
     } catch (err: unknown) {
@@ -65,6 +70,11 @@ export function DeleteAccountSection({ agrupado = false, userId }: { agrupado?: 
           Esta acción es irreversible. Se borrarán tu perfil, publicaciones,
           chats, reseñas y todos tus datos.
         </p>
+        {correo && (
+          <p className="mb-4 text-xs text-[color:var(--fg-muted)]">
+            Cuenta: <span className="break-all font-medium text-[color:var(--fg)]">{correo}</span>
+          </p>
+        )}
         <p className="mb-2 text-xs font-medium text-[color:var(--fg)]">
           Escribe{" "}
           <span className="font-mono font-bold text-[color:var(--danger)]">

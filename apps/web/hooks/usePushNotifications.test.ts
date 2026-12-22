@@ -1,12 +1,16 @@
 /**
- * El token de push que llega sin sesion (CAPACITOR-B).
+ * Que token de push se guarda y cuando, con el hook real y el telefono de
+ * mentira.
  *
- * Firebase crea el token por su cuenta la primera vez que se abre la app, antes
- * de que nadie entre, y el plugin de Android lo entrega por el mismo evento que
- * el que si pedimos (MessagingService.onNewToken). No hay donde guardarlo
- * (fcm_token vive en profiles) y no se pierde nada: al entrar, el hook registra
- * el telefono y el token vuelve a llegar. Eso es lo que se prueba aqui, con el
- * hook real y el telefono de mentira.
+ * SIN SESION (CAPACITOR-B). Firebase crea el token por su cuenta la primera vez
+ * que se abre la app, antes de que nadie entre, y el plugin de Android lo
+ * entrega por el mismo evento que el que si pedimos (MessagingService.onNewToken).
+ * No hay donde guardarlo (fcm_token vive en profiles) y no se pierde nada: al
+ * entrar, el hook registra el telefono y el token vuelve a llegar.
+ *
+ * EN IPHONE. El plugin entrega el token de APNs, que no sirve para FCM; el
+ * bueno llega un momento despues por el puente del AppDelegate. Se guarda solo
+ * como respuesta a un registro que acaba de pedir la app.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -18,30 +22,82 @@ type Lectura = { data: { session: { user: { id: string } } | null }; error: Erro
 const SIN_SESION: Lectura = { data: { session: null }, error: null };
 const conSesion = (id: string): Lectura => ({ data: { session: { user: { id } } }, error: null });
 const unTurno = () => new Promise((seguir) => setImmediate(seguir));
+const asentar = async () => { for (let i = 0; i < 10; i++) await unTurno(); };
 
-/** Un Android con el permiso concedido y la app recien abierta. */
-async function abrirApp(leerSesion: () => Lectura, guardado: object = { data: [{ id: "u1" }], error: null }) {
+/** Como lo escribe AppDelegate.swift: el prefijo es un trato con la app nativa. */
+const porElPuente = (token: string) => ({ url: `vicino://fcm-token/${token}` });
+
+/** Lo que cambia de un telefono a otro. Sin nada, un Android con el permiso concedido. */
+interface Telefono {
+  plataforma?: "android" | "ios";
+  /** Se consulta cada vez que la app mira el permiso. */
+  permiso?: () => string | Promise<string>;
+  /** El token que ya esperaba en el puente cuando la app empezo a escuchar. */
+  tokenEnEspera?: string;
+  /** El token que el puente entrega sin esperar a que register() termine. */
+  tokenAlRegistrar?: string;
+  /** Lo que contesta register(). Si lanza, el telefono no se registro. */
+  registrar?: () => void;
+  /** Lo que contesta la base al guardar. */
+  guardado?: object;
+}
+
+interface Modulo {
+  usePushNotifications: () => void;
+  pedirPermisoPush: () => Promise<string>;
+}
+
+/** La app recien abierta. */
+async function abrirApp(leerSesion: () => Lectura, telefono: Telefono = {}) {
+  const { plataforma = "android", permiso = () => "granted", tokenEnEspera, tokenAlRegistrar, registrar = () => {} } = telefono;
+  const guardado = telefono.guardado ?? { data: [{ id: "u1" }], error: null };
   const reportarError = espia<[unknown, Record<string, unknown>?]>();
   const reportarMensaje = espia();
+  const register = espia<[]>();
   const guardados: Array<{ token: unknown; perfil: string }> = [];
+  const consola: string[] = [];
+  const anotar = (...partes: unknown[]) => { consola.push(partes.join(" ")); };
+  const reloj = { ahora: 1_766_000_000_000 };
   const ventana = new EventTarget();
   let entregarToken: (token: { value: string }) => Promise<void> = async () => assert.fail("el hook no escucha el token");
+  let abrirEnlace: (enlace: { url: string }) => Promise<void> = async () => assert.fail("el hook no escucha el puente");
+  let cambiarEstado: (estado: { isActive: boolean }) => void = () => assert.fail("el hook no escucha el primer plano");
+  let fallarRegistro: (error: { error: string }) => void = () => assert.fail("el hook no escucha el fallo del registro");
   const listener = { remove: async () => {} };
 
-  const { usePushNotifications: montar } = await cargarReal<{ usePushNotifications: () => void }>("hooks/usePushNotifications.ts", {
+  const { usePushNotifications: montar, pedirPermisoPush } = await cargarReal<Modulo>("hooks/usePushNotifications.ts", {
     stubs: {
       react: { useRef: (current: unknown) => ({ current }), useEffect: (efecto: () => void) => { efecto(); } },
       "next/navigation": { useRouter: () => ({}) },
       sonner: { toast: () => {} },
-      "@capacitor/core": { Capacitor: { isNativePlatform: () => true, getPlatform: () => "android" } },
-      "@capacitor/app": { App: { addListener: async () => listener } },
+      "@capacitor/core": { Capacitor: { isNativePlatform: () => true, getPlatform: () => plataforma } },
+      "@capacitor/app": {
+        App: {
+          addListener: async (evento: string, oyente: never) => {
+            if (evento === "appStateChange") cambiarEstado = oyente;
+            if (evento === "appUrlOpen") {
+              abrirEnlace = oyente;
+              // Lo que el sistema tenia guardado se entrega en cuanto hay quien escuche.
+              if (tokenEnEspera) void abrirEnlace(porElPuente(tokenEnEspera));
+            }
+            return listener;
+          },
+        },
+      },
       "@capacitor/push-notifications": {
         PushNotifications: {
-          checkPermissions: async () => ({ receive: "granted" }),
+          checkPermissions: async () => ({ receive: await permiso() }),
+          requestPermissions: async () => ({ receive: await permiso() }),
           createChannel: async () => {},
-          register: async () => { void entregarToken({ value: "token-pedido" }); },
-          addListener: async (evento: string, oyente: typeof entregarToken) => {
+          register: async () => {
+            register();
+            registrar();
+            void entregarToken({ value: plataforma === "ios" ? "token-de-apns" : "token-pedido" });
+            if (tokenAlRegistrar) void abrirEnlace(porElPuente(tokenAlRegistrar));
+          },
+          addListener: async (evento: string, oyente: never) => {
             if (evento === "registration") entregarToken = oyente;
+            if (evento === "registrationError") fallarRegistro = oyente;
             return listener;
           },
         },
@@ -63,14 +119,23 @@ async function abrirApp(leerSesion: () => Lectura, guardado: object = { data: [{
       },
       "@/lib/observability/reportar": { reportarError, reportarMensaje },
     },
-    // Los reintentos esperan un segundo cada uno: aqui, un turno.
-    globales: { window: ventana, setTimeout: (seguir: () => void) => setImmediate(seguir), console: { log() {}, error() {} } },
+    globales: {
+      window: ventana,
+      Date: { now: () => reloj.ahora },
+      // Los reintentos esperan un segundo cada uno: aqui, un turno.
+      setTimeout: (seguir: () => void) => setImmediate(seguir),
+      console: { log: anotar, warn: anotar, error: anotar },
+    },
   });
   montar();
-  for (let i = 0; i < 10; i++) await unTurno();
+  await asentar();
   return {
-    reportarError, reportarMensaje, guardados, ventana,
+    reportarError, reportarMensaje, register, guardados, consola, reloj, ventana, pedirPermisoPush,
     entregarToken: (value: string) => entregarToken({ value }),
+    entregarPorElPuente: (token: string) => abrirEnlace(porElPuente(token)),
+    fallarRegistro: () => fallarRegistro({ error: "sin conexion con APNs" }),
+    salir: () => cambiarEstado({ isActive: false }),
+    volver: async () => { cambiarEstado({ isActive: true }); await asentar(); },
   };
 }
 
@@ -85,7 +150,7 @@ test("sin sesion el token se descarta sin avisar, y al entrar el telefono queda 
 
   lectura = conSesion("u1");
   app.ventana.dispatchEvent(new Event(EVENTO_PUSH_REGISTRAR));
-  for (let i = 0; i < 10; i++) await unTurno();
+  await asentar();
   assert.deepEqual(app.guardados, [{ token: "token-pedido", perfil: "u1" }]);
 });
 
@@ -103,7 +168,7 @@ test("si la sesion no se pudo leer, se avisa con la causa: la persona puede esta
 
 test("si la base rechaza el token, se sigue reportando como error", async () => {
   const rechazo = Object.assign(new Error("permission denied"), { code: "42501", details: null, hint: null });
-  const app = await abrirApp(() => conSesion("u1"), { data: null, error: rechazo });
+  const app = await abrirApp(() => conSesion("u1"), { guardado: { data: null, error: rechazo } });
 
   // El del arranque ya fallo sus tres intentos; este es otro token.
   const antes = app.reportarError.llamadas.length;
@@ -112,4 +177,140 @@ test("si la base rechaza el token, se sigue reportando como error", async () => 
   const [error, pista] = app.reportarError.llamadas.at(-1) ?? [];
   assert.equal(error, rechazo);
   assert.equal(pista?.level, undefined);
+});
+
+test("en iPhone se guarda el token de FCM que responde al registro, y no el de APNs", async () => {
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios" });
+  assert.equal(app.register.llamadas.length, 1);
+  assert.deepEqual(app.guardados, []);
+
+  await app.entregarPorElPuente("token-fcm");
+  assert.deepEqual(app.guardados, [{ token: "token-fcm", perfil: "u1" }]);
+});
+
+test("en iPhone tambien se guarda si llega antes de que register() termine", async () => {
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", tokenAlRegistrar: "token-fcm" });
+  assert.deepEqual(app.guardados, [{ token: "token-fcm", perfil: "u1" }]);
+});
+
+test("en iPhone se guarda el token que llega tras conceder el permiso en la pantalla que lo pide", async () => {
+  let permiso = "prompt";
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", permiso: () => permiso });
+  assert.equal(app.register.llamadas.length, 0);
+
+  permiso = "granted";
+  assert.equal(await app.pedirPermisoPush(), "concedido");
+  await app.entregarPorElPuente("token-fcm");
+  assert.deepEqual(app.guardados, [{ token: "token-fcm", perfil: "u1" }]);
+});
+
+test("en iPhone conceder el permiso registra dos veces, porque el dialogo saca de la app, y se guarda una", async () => {
+  let permiso = "prompt";
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", permiso: () => permiso });
+  app.salir();
+  permiso = "granted";
+  await Promise.all([app.pedirPermisoPush(), app.volver()]);
+  assert.equal(app.register.llamadas.length, 2);
+
+  await app.entregarPorElPuente("token-fcm");
+  await app.entregarPorElPuente("token-fcm");
+  assert.deepEqual(app.guardados, [{ token: "token-fcm", perfil: "u1" }]);
+});
+
+test("en iPhone cada registro vale para una entrega; lo demas se descarta y se anota sin el token", async () => {
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios" });
+  await app.entregarPorElPuente("token-fcm");
+  await app.entregarPorElPuente("token-repetido");
+  assert.deepEqual(app.guardados, [{ token: "token-fcm", perfil: "u1" }]);
+  assert.match(app.consola.at(-1) ?? "", /descartado/);
+  assert.doesNotMatch(app.consola.join("\n"), /token-(fcm|repetido)/);
+
+  // Al volver a la app se registra otra vez, y esa respuesta si se guarda.
+  await app.volver();
+  await app.entregarPorElPuente("token-renovado");
+  assert.deepEqual(app.guardados.at(-1), { token: "token-renovado", perfil: "u1" });
+});
+
+test("en iPhone el token que ya esperaba al abrir la app no responde a ningun registro", async () => {
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", tokenEnEspera: "token-anterior" });
+  assert.deepEqual(app.guardados, []);
+
+  await app.entregarPorElPuente("token-fcm");
+  assert.deepEqual(app.guardados, [{ token: "token-fcm", perfil: "u1" }]);
+});
+
+test("en iPhone el registro vence a los 30 segundos, y tambien si atrasan la hora del telefono", async () => {
+  for (const [pasan, cuantos] of [[29_999, 1], [30_000, 0], [-1, 0]] as const) {
+    const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios" });
+    app.reloj.ahora += pasan;
+    await app.entregarPorElPuente("token-fcm");
+    assert.equal(app.guardados.length, cuantos, `pasan ${pasan} ms`);
+  }
+});
+
+test("en iPhone un registro que falla deja de contar", async () => {
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios" });
+  app.fallarRegistro();
+  await app.entregarPorElPuente("token-fcm");
+  assert.deepEqual(app.guardados, []);
+});
+
+test("en iPhone el registro deja de contar al salir de la app, y al volver se pide otra vez", async () => {
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios" });
+  app.salir();
+  await app.entregarPorElPuente("token-fuera");
+  assert.deepEqual(app.guardados, []);
+
+  await app.volver();
+  assert.equal(app.register.llamadas.length, 2);
+  await app.entregarPorElPuente("token-fcm");
+  assert.deepEqual(app.guardados, [{ token: "token-fcm", perfil: "u1" }]);
+});
+
+test("en iPhone no se guarda nada si ya no hay permiso de avisos", async () => {
+  let permiso = "granted";
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", permiso: () => permiso });
+  permiso = "denied";
+  await app.entregarPorElPuente("token-fcm");
+  assert.deepEqual(app.guardados, []);
+});
+
+test("en iPhone cuenta si el registro estaba pedido al llegar el token, no al terminar de leer el permiso", async () => {
+  const permisos: Array<Promise<string>> = [];
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", permiso: () => permisos.shift() ?? "granted" });
+  await app.entregarPorElPuente("token-fcm");
+
+  // La siguiente lectura del permiso tarda, y mientras tanto la app se registra.
+  let contestar: (permiso: string) => void = () => assert.fail("nadie leyo el permiso");
+  permisos.push(new Promise((seguir) => { contestar = seguir; }));
+  const suelto = app.entregarPorElPuente("token-suelto");
+  await app.volver();
+  contestar("granted");
+  await suelto;
+  await asentar();
+  assert.deepEqual(app.guardados, [{ token: "token-fcm", perfil: "u1" }]);
+});
+
+test("en iPhone, si el registro lanza un error, no queda ninguna entrega esperandose", async () => {
+  const roto = new Error("el puente no contesta");
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", registrar: () => { throw roto; } });
+  // El fallo se sigue avisando: cerrar la espera no se lo traga.
+  assert.deepEqual(app.reportarError.llamadas.map(([error]) => error), [roto]);
+
+  await app.entregarPorElPuente("token-suelto");
+  assert.deepEqual(app.guardados, []);
+});
+test("en iPhone una entrega vacia no gasta el registro", async () => {
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios" });
+  await app.entregarPorElPuente("");
+  await app.entregarPorElPuente("token-fcm");
+  assert.deepEqual(app.guardados, [{ token: "token-fcm", perfil: "u1" }]);
+});
+
+test("en Android el puente no cuenta: el token llega por el evento del plugin", async () => {
+  const app = await abrirApp(() => conSesion("u1"));
+  assert.deepEqual(app.guardados, [{ token: "token-pedido", perfil: "u1" }]);
+
+  await app.entregarPorElPuente("token-fcm");
+  assert.deepEqual(app.guardados, [{ token: "token-pedido", perfil: "u1" }]);
 });

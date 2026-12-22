@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { updateProfile, setUsername } from "./actions";
 import { invalidateSessionData } from "@/lib/session-events";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { Loader2, ShieldAlert, User, Store } from "lucide-react";
 import { MetodosPagoSelector } from "@/components/profile/metodos-pago-selector";
 import { AvatarInlineUpload } from "@/components/profile/avatar-inline-upload";
@@ -259,7 +260,7 @@ export function ProfileForm({
           apaisada, eso es una cara cortada. */}
       <AvatarInlineUpload
         conRecorte
-        initial={publicProfileName(profile).charAt(0).toUpperCase()}
+        initial={inicialDeNombre(publicProfileName(profile))}
         avatarUrl={avatarUrl}
         onUploadSuccess={(url) => setAvatarUrl(url)}
         onError={(msg) => setError(msg)}
