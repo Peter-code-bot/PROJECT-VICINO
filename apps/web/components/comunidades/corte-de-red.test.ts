@@ -8,8 +8,12 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MENSAJE_GENERICO } from "../../lib/comunidades/errores";
-import { MENSAJE_SIN_RESPUESTA } from "../../lib/sin-lanzar";
+import {
+  MENSAJE_ENLACE_SIN_CONFIRMAR,
+  MENSAJE_GENERICO,
+  MENSAJE_SE_PUEDE_REPETIR,
+} from "../../lib/comunidades/errores";
+import { MENSAJE_OTRA_VERSION } from "../../lib/sin-lanzar";
 import { buscarElementos, buscarPorProp, cargarReal } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 
@@ -32,6 +36,10 @@ const REALES = [
 
 const cortada = async () => {
   throw new TypeError("Failed to fetch");
+};
+/** Lo que lanza Next si la pagina es de un despliegue anterior. */
+const deOtraVersion = async () => {
+  throw Object.assign(new Error("Server Action was not found on the server."), { name: "UnrecognizedActionError" });
 };
 const reposo = () => new Promise((listo) => setImmediate(listo));
 
@@ -167,7 +175,7 @@ test("moderadores: si se corta «Nombrar», vuelve el rol de antes, los botones 
   await panel.tocar("Nombrar");
   await reposo();
   assert.deepEqual(roles, [["ana", "moderator"], ["ana", "member"]]);
-  assert.deepEqual(panel.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  assert.deepEqual(panel.avisos, [["mal", MENSAJE_SE_PUEDE_REPETIR]]);
   await panel.tocar("Nombrar");
 });
 
@@ -224,7 +232,7 @@ test("administrar: si se corta el cambio de privada, vuelve lo de antes y el avi
   await reposo();
   assert.equal(panel.uno("role", "switch")["aria-checked"], false);
   assert.equal(panel.uno("role", "switch").disabled, false);
-  assert.deepEqual(panel.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  assert.deepEqual(panel.avisos, [["mal", MENSAJE_SE_PUEDE_REPETIR]]);
 });
 
 test("administrar: si se corta al guardar la descripcion, el boton se libera y el texto se queda", async () => {
@@ -375,7 +383,7 @@ test("miembros: si se corta «Sacar», nadie sale de la lista y el dialogo se pu
   await seccion.tocar("Sacar a Ana");
   seccion.uno("variant", "danger").onClick?.();
   await reposo();
-  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SE_PUEDE_REPETIR]]);
   assert.equal(seccion.uno("variant", "danger").loading, false);
   assert.equal(seccion.uno("variant", "secondary").disabled, false, "«Cancelar» vuelve a servir");
   assert.deepEqual(seccion.quitadas, []);
@@ -385,7 +393,7 @@ test("miembros: si se corta «Quitar veto», la persona sigue en la lista y el b
   const seccion = await miembros({ quitarVeto: cortada });
   await seccion.tocar("Quitar veto a Beto");
   await reposo();
-  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SE_PUEDE_REPETIR]]);
   await seccion.tocar("Quitar veto a Beto");
 });
 
@@ -420,7 +428,7 @@ test("invitar: si se corta «Crear enlace», no da por hecho que fallo, lo escri
   seccion.escribir("input", "5");
   await seccion.tocar("Crear enlace");
   await reposo();
-  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_ENLACE_SIN_CONFIRMAR]]);
   assert.equal(seccion.uno("id", "invitacion-tope").value, "5");
   await seccion.tocar("Crear enlace");
 });
@@ -451,11 +459,40 @@ test("invitar: si se corta «Revocar», el enlace no se da por revocado y el dia
   assert.equal(dialogo().open, true);
   dialogo().onConfirmar();
   await reposo();
-  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SE_PUEDE_REPETIR]]);
   assert.equal(dialogo().pendiente, false);
   assert.equal(seccion.fila().invitacion.revocada_at, null);
   dialogo().onOpenChange(false);
   assert.equal(dialogo().open, false);
+});
+
+test("los avisos de Administrar no piden recargar: dentro de la app esa pantalla no tiene con que", () => {
+  for (const aviso of [MENSAJE_SE_PUEDE_REPETIR, MENSAJE_ENLACE_SIN_CONFIRMAR]) {
+    assert.match(aviso, /^No sabemos si /, "tampoco afirman que fallo");
+    assert.doesNotMatch(aviso, /recarga|actualiza/i);
+  }
+});
+
+test("miembros e invitar: desde una pagina de la version anterior, el aviso no invita a repetir", async () => {
+  const conMiembros = await miembros({ expulsarMiembro: deOtraVersion, quitarVeto: deOtraVersion });
+  await conMiembros.tocar("Quitar veto a Beto");
+  await reposo();
+  await conMiembros.tocar("Sacar a Ana");
+  conMiembros.uno("variant", "danger").onClick?.();
+  await reposo();
+  assert.deepEqual(conMiembros.avisos, [["mal", MENSAJE_OTRA_VERSION], ["mal", MENSAJE_OTRA_VERSION]]);
+
+  const conEnlaces = await invitar({
+    crearInvitacion: deOtraVersion,
+    revocarInvitacion: deOtraVersion,
+    cargarInvitaciones: deOtraVersion,
+  });
+  await conEnlaces.tocar("Crear enlace");
+  await reposo();
+  conEnlaces.fila().onRevocar(conEnlaces.fila().invitacion);
+  (conEnlaces.uno("titulo", "Revocar enlace") as Props & { onConfirmar: () => void }).onConfirmar();
+  await reposo();
+  assert.deepEqual(conEnlaces.avisos, [["mal", MENSAJE_OTRA_VERSION], ["mal", MENSAJE_OTRA_VERSION]]);
 });
 
 test("copiar una invitacion: si no se puede, el aviso manda a botones que si estan en la fila", async () => {
