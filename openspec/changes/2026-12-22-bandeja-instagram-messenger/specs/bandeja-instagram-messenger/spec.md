@@ -71,9 +71,12 @@ escribir en las tablas.
 
 ### Requirement: Las conversaciones salen en la lista de chats
 
-The system SHALL mostrar en `/chat` las 100 conversaciones más recientes de Instagram y Messenger,
-ordenadas con las demás por su último mensaje y con la etiqueta de su red, y sumar sus no leídos al
-contador.
+The system SHALL mostrar en `/chat` hasta 100 conversaciones de Instagram y Messenger, ordenadas con las
+demás por su último mensaje y con la etiqueta de su red, y sumar sus no leídos al contador.
+
+#### Scenario: Hay más de 100
+- THEN se ven primero las que tienen algo sin leer, aunque sean viejas, y se completa con las más
+  recientes; el contador suma esas mismas
 
 #### Scenario: No se pueden leer
 - WHEN falla la consulta de Instagram y Messenger

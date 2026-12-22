@@ -532,7 +532,8 @@ export async function getTotalUnreadChats(): Promise<ResultadoTotalNoLeidos> {
 /**
  * Los no leidos que el negocio con sesion tiene en otra red. La RLS deja ver solo
  * sus conversaciones; quien no tiene una cuenta conectada suma 0. Cuenta las mismas
- * que se ven en la lista: una que no se pudiera abrir dejaria el globo encendido.
+ * que se ven en la lista (LIMITE_POR_RED): una que no se pudiera abrir dejaria el
+ * globo encendido.
  */
 async function noLeidosDeOtraRed(
   { supabase, userId }: ContextoChat,
@@ -542,6 +543,7 @@ async function noLeidosDeOtraRed(
     .from(tabla)
     .select("no_leidos")
     .eq("negocio_id", userId)
+    .gt("no_leidos", 0)
     .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
     .limit(LIMITE_POR_RED);
   return { count: data?.reduce((sum, c) => sum + (c.no_leidos ?? 0), 0) ?? 0, error };

@@ -5,7 +5,10 @@ import type { FilaDeChat } from "./fila-de-chat";
 /** De donde viene una conversacion que no es un chat de VICINO. */
 export type CanalExterno = "whatsapp" | Red;
 
-/** Las que se ven de cada red, y las que cuenta el globo: las mas recientes. */
+/**
+ * Cuantas se ven de cada red. Con mas, van primero las que tienen algo sin leer,
+ * aunque sean viejas, y se completa con las mas recientes. El globo cuenta esas mismas.
+ */
 export const LIMITE_POR_RED = 100;
 
 /** Su fila en la lista: la de un chat, mas de donde viene y su ultimo mensaje. */

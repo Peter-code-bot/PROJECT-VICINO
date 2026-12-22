@@ -90,7 +90,8 @@ Por compartir pantallas, tres cosas de WhatsApp cambian también con la bandera 
 - La etiqueta de la red baja al renglón del mensaje y se oscurece en el tema claro. Junto al nombre, en
   un teléfono solo dejaba ver sus primeras letras.
 - Un texto que no cabe ya no se recorta al pegarlo: se avisa, y «Enviar» se apaga.
-- El contador suma las 100 conversaciones que se ven, y no otras que no se pueden abrir desde la lista.
+- El contador suma las conversaciones que se ven, y no otras que no se pueden abrir desde la lista. Se
+  ven 100 por red: con más, van primero las que tienen algo sin leer y se completa con las recientes.
 
 ## Datos
 

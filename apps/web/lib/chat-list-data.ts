@@ -76,18 +76,21 @@ async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<EnL
   try {
     // La RLS ya limita ambas tablas al negocio con sesion; el filtro por
     // negocio_id es para que el plan use el indice, no por seguridad.
-    const [canal, conversaciones] = await Promise.all([
-      supabase.from("canales_whatsapp").select("id").eq("negocio_id", userId).maybeSingle(),
+    const recientes = () =>
       supabase
         .from("conversaciones_whatsapp")
         .select("id, wa_id, nombre_perfil, ultimo_mensaje_texto, ultimo_mensaje_at, no_leidos")
         .eq("negocio_id", userId)
         .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
-        .limit(LIMITE_POR_RED),
+        .limit(LIMITE_POR_RED);
+    const [canal, conversaciones] = await Promise.all([
+      supabase.from("canales_whatsapp").select("id").eq("negocio_id", userId).maybeSingle(),
+      recientes(),
     ]);
     if (canal.error || conversaciones.error) throw canal.error ?? conversaciones.error;
     if (!canal.data) return null;
-    return { conversaciones: conversaciones.data ?? [], error: false };
+    const vistas = await aLaVista(conversaciones.data ?? [], () => recientes().gt("no_leidos", 0).throwOnError());
+    return { conversaciones: vistas, error: false };
   } catch (error) {
     Sentry.captureException(error, { tags: { surface: "chat", query: "chat_list_whatsapp" } });
     return { conversaciones: [], error: true };
@@ -98,23 +101,37 @@ async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<EnL
 async function getRedesChats({ supabase, userId }: ContextoChat): Promise<EnLista<RedChatItem>> {
   if (!BANDEJA_META_ACTIVA) return null;
   try {
-    const [canales, conversaciones] = await Promise.all([
-      supabase.from("canales_meta").select("id").eq("negocio_id", userId).throwOnError(),
+    const recientes = () =>
       supabase
         .from("conversaciones_meta")
         .select("id, plataforma, nombre_perfil, usuario_perfil, perfil_consultado_at, ultimo_mensaje_texto, ultimo_mensaje_at, no_leidos")
         .eq("negocio_id", userId)
         .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
         .limit(LIMITE_POR_RED)
-        .throwOnError(),
+        .throwOnError();
+    const [canales, conversaciones] = await Promise.all([
+      supabase.from("canales_meta").select("id").eq("negocio_id", userId).throwOnError(),
+      recientes(),
     ]);
     if (canales.data.length === 0) return null;
-    if (conversaciones.data.some((c) => !c.perfil_consultado_at)) after(() => completarNombres({ supabase, userId }));
-    return { conversaciones: conversaciones.data, error: false };
+    const vistas = await aLaVista(conversaciones.data, () => recientes().gt("no_leidos", 0));
+    if (vistas.some((c) => !c.perfil_consultado_at)) after(() => completarNombres({ supabase, userId }));
+    return { conversaciones: vistas, error: false };
   } catch (error) {
     Sentry.captureException(error, { tags: { surface: "chat", query: "chat_list_redes" } });
     return { conversaciones: [], error: true };
   }
+}
+
+/**
+ * Las que se ven de una red (LIMITE_POR_RED). Las que tienen algo sin leer se piden
+ * aparte solo si las recientes llenaron el tope: si no, ya vinieron todas.
+ */
+async function aLaVista<T extends { id: string }>(recientes: T[], pedirSinLeer: () => PromiseLike<{ data: T[] }>): Promise<T[]> {
+  if (recientes.length < LIMITE_POR_RED) return recientes;
+  const { data: sinLeer } = await pedirSinLeer();
+  const yaEstan = new Set(sinLeer.map((c) => c.id));
+  return [...sinLeer, ...recientes.filter((c) => !yaEstan.has(c.id))].slice(0, LIMITE_POR_RED);
 }
 
 async function resolverSesion(): Promise<ChatListContext | null> {
