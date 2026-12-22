@@ -2,8 +2,8 @@
  * Las internas se llaman como dueno, dentro de sinRastro; la guardia, como cliente. */
 import assert from "node:assert/strict";
 import {
-  A, B, C, E, asActor, asAnon, asService, chat, db, fallaConHint, nuevaVenta, ordenDentro, ordenFijada, pf, rejects,
-  rejectsHint, retirar, scalar, sinRastro, test,
+  A, B, C, E, asActor, asAnon, asService, chat, chatEntre, db, fallaConHint, fallarAlInsertar, nuevaVenta, ordenDentro, ordenFijada,
+  pf, rejects, rejectsHint, retirar, scalar, sinRastro, test,
 } from "./base";
 
 /** La migracion de T-02. */
@@ -201,6 +201,61 @@ export async function pruebasEstados(): Promise<void> {
       const os = await ordenDentro(s, "pendiente_pago");
       await db.query(cambiar, [os, "pendiente_pago", "autorizada", "reserva.autorizada", null]);
       assert.equal((await db.query(avisos, [s])).rows.length, 0);
+      // Otra venta recibe el suyo aunque esta ya tenga los dos.
+      const w = await nuevaVenta({ comprador: E, chat: await chatEntre(E, B) });
+      await db.query(cambiar, [await ordenDentro(w, "pendiente_pago"), "pendiente_pago", "autorizada", "reserva.autorizada", null]);
+      assert.equal((await db.query(avisos, [w])).rows.length, 1);
+    });
+  });
+
+  await test("estados: un aviso que ya existe no suma otro no leido", async () => {
+    await sinRastro(async () => {
+      const noLeidos = async () => (await db.query(
+        "SELECT no_leidos_comprador AS a, no_leidos_vendedor AS b FROM chats WHERE id=$1", [chat])).rows[0] as any;
+      const antes = await noLeidos();
+      const o = await ordenDentro(await nuevaVenta({ chat }), "captura_pendiente", { monto_capturado: 15000 });
+      await db.query(cambiar, [o, "captura_pendiente", "cobrada", "operacion.capturar", null]);
+      const cobrada = await noLeidos();
+      assert.deepEqual(cobrada, { a: antes.a + 1, b: antes.b });
+      // Un contracargo la saca de cobrada; ganado, vuelve: el aviso es el mismo.
+      await db.query(cambiar, [o, "cobrada", "en_disputa", "contracargo.abierto", null]);
+      await db.query(cambiar, [o, "en_disputa", "cobrada", "contracargo.ganado", null]);
+      assert.deepEqual(await noLeidos(), cobrada);
+    });
+  });
+
+  await test("estados: entre bloqueados el pago sigue, sin escribir en el chat", async () => {
+    await sinRastro(async () => {
+      for (const [quien, aQuien] of [[A, B], [B, A]]) {
+        await db.query("INSERT INTO user_blocks VALUES ($1,$2)", [quien, aQuien]);
+        const v = await nuevaVenta({ chat });
+        const o = await ordenDentro(v, "pendiente_pago");
+        await db.query(cambiar, [o, "pendiente_pago", "autorizada", "reserva.autorizada", null]);
+        await db.query(cambiar, [o, "autorizada", "captura_pendiente", "codigo.verificado", B]);
+        await db.query("UPDATE ordenes_pago SET monto_capturado = 15000 WHERE id=$1", [o]);
+        await db.query(cambiar, [o, "captura_pendiente", "cobrada", "operacion.capturar", null]);
+        assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [v]), "completed");
+        assert.equal(await scalar(`SELECT count(*)::int FROM messages WHERE sale_confirmation_id=$1
+          AND message_type IN ('pago_apartado','pago_cobrado')`, [v]), 0);
+        await db.query("DELETE FROM user_blocks");
+      }
+      // Un bloqueo con otra persona no cuenta.
+      await db.query("INSERT INTO user_blocks VALUES ($1,$2),($2,$1),($2,$3),($3,$2)", [A, C, B]);
+      const v = await nuevaVenta({ chat });
+      await db.query(cambiar, [await ordenDentro(v, "pendiente_pago"), "pendiente_pago", "autorizada", "reserva.autorizada", null]);
+      assert.equal(await scalar("SELECT count(*)::int FROM messages WHERE sale_confirmation_id=$1 AND message_type='pago_apartado'", [v]), 1);
+    });
+  });
+
+  await test("estados: si el aviso falla, el cobro no", async () => {
+    await sinRastro(async () => {
+      const v = await nuevaVenta({ chat });
+      const o = await ordenDentro(v, "captura_pendiente", { monto_capturado: 15000 });
+      await fallarAlInsertar("messages", "NEW.message_type = 'pago_cobrado'");
+      await db.query(cambiar, [o, "captura_pendiente", "cobrada", "operacion.capturar", null]);
+      assert.equal(await scalar("SELECT estado FROM ordenes_pago WHERE id=$1", [o]), "cobrada");
+      assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [v]), "completed");
+      assert.equal(await scalar("SELECT count(*)::int FROM messages WHERE sale_confirmation_id=$1 AND message_type='pago_cobrado'", [v]), 0);
     });
   });
 

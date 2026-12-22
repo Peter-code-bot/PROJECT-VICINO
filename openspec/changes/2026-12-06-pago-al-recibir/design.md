@@ -85,7 +85,8 @@ pg_cron + pg_net ─secreto─────▶  pagos-trabajador     ──▶ re
    fallido del comprador (decidido por recomendacion). La orden pasa a `autorizada`; ambos
    ven en el chat el aviso `pago_apartado` (decidido por recomendacion: `message_type` nuevo
    que solo escribe el RPC, con autor el comprador; `pago_cobrado` al cobrar, con autor el
-   vendedor; uno por venta y tipo).
+   vendedor; uno por venta y tipo). Si las partes se bloquearon no hay aviso, y un aviso que
+   falla no frena el pago (decidido por recomendacion, 21-dic).
 6. **Encuentro.** El comprador toca "Ya estoy con el vendedor" → `revelar_codigo_entrega`:
    genera un codigo nuevo de 6 digitos, valido 60 minutos, y lo muestra con el aviso
    "Nunca lo envies por mensaje. Quien te lo pida por chat te quiere estafar" (C2).
@@ -326,8 +327,9 @@ antes de reintentar** (C5.3). La clave de idempotencia es el `id` de la fila de
   codigo paso por el chat, el reclamo lleva la marca `codigo_en_chat` como evidencia para el
   admin; no lo gana solo (c3, decidido por recomendacion). El disparador se llama
   `zz_pagos_codigo_en_chat` para correr despues de los `BEFORE INSERT` de hoy; el push de
-  produccion es `AFTER INSERT` y manda la fila completa, asi que ya ve el texto tapado. Si el
-  filtro falla, deja pasar el mensaje con un WARNING para no romper el chat.
+  produccion es `AFTER INSERT` y manda la fila completa, asi que ya ve el texto tapado. Tapa
+  antes de congelar y de anotar: si eso falla, el mensaje sale tapado igual. Si no puede
+  comprobar el codigo, deja pasar el mensaje con un WARNING para no romper el chat.
 - "Sesion reciente" (I3) no existe en el repo y no se promete. Queda como mejora: OTP o
   biometria nativa antes de revelar.
 

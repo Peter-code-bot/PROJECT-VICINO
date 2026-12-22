@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
-  A, B, C, actorDentro, cerrarVenta, chat, chatEntre, cuentaPiloto, db, fallaConHint, forzarOrden, hace,
+  A, B, C, actorDentro, cerrarVenta, chat, chatEntre, cuentaPiloto, db, fallaConHint, fallarAlInsertar, forzarOrden, hace,
   migration, nuevaVenta, ordenDentro, rejectsHint, retirar, scalar, servicioDentro, sinRastro, test, tramo,
 } from "./base";
 
@@ -183,6 +183,15 @@ export async function pruebasVentaYChat(): Promise<void> {
       await db.query("UPDATE ordenes_codigo_entrega SET vence_at = now() - interval '1 minute' WHERE orden_id=$1", [dos.orden]);
       assert.equal(await textoDe(await mandar(A, dos.codigo)), dos.codigo);
       assert.equal(await congelado(dos.orden), false);
+    });
+  });
+
+  await test("el filtro tapa el codigo aunque no pueda anotarlo", async () => {
+    await sinRastro(async () => {
+      const { orden, codigo } = await ordenEnChat();
+      await fallarAlInsertar("ordenes_historial", "NEW.evento = 'codigo_en_chat'");
+      assert.equal(await textoDe(await mandar(A, `el codigo es ${codigo}`)), AVISO);
+      assert.equal(await enChat(orden), 0);
     });
   });
 

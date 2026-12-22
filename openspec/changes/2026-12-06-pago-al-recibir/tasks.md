@@ -60,7 +60,8 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
   design sec. 5, spec; T-01.
 - **B6. Avisos del chat** (decidido por recomendacion). `message_type` nuevos `pago_apartado`
   (autor: el comprador) y `pago_cobrado` (autor: el vendedor), solo desde RPC, uno por venta y
-  tipo (indice unico parcial); `chat-window.tsx` los pinta como aviso centrado. No hay CHECK de
+  tipo (indice unico parcial); `chat-window.tsx` los pinta como aviso centrado. Entre dos personas
+  bloqueadas no hay aviso, y un aviso que falla no frena el pago (21-dic). No hay CHECK de
   `message_type` (20260501000001:14) y las metricas solo cuentan `user_text`/`purchase_intent`.
   design sec. 3 y sec. 5; T-01, T-02, T-22.
 - **B7. Categorias** (decidido por recomendacion). Tabla `pagos_categorias(slug, permitida,
@@ -144,8 +145,9 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
   (bandera de transaccion `vicino.pagos_sistema`), venga de donde venga. design sec. 5; T-02.
 - **B29. Disparadores de `messages`.** Los `BEFORE INSERT` de hoy no copian `texto` y el push de
   produccion es `AFTER INSERT` con la fila completa: el filtro va `BEFORE INSERT`, se llama
-  `zz_pagos_codigo_en_chat` para correr el ultimo y, si falla, deja pasar el mensaje con un
-  WARNING. design sec. 9; T-06.
+  `zz_pagos_codigo_en_chat` para correr el ultimo y, si no puede comprobar el codigo, deja pasar
+  el mensaje con un WARNING; si lo hallo, sale tapado aunque no se pueda anotar. design sec. 9;
+  T-06.
 - **B30. Mensaje de la baja** (decidido por recomendacion). `delete-account` devolvia 500 con el
   texto de Postgres; con la baja bloqueada devuelve 409 `{code: 'cuenta_con_ordenes', error:
   <mensaje>}` y `/api/account/delete` no lo manda a Sentry. T-17, T-21.
@@ -496,7 +498,9 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
 - `pagos_alertar(p_tipo text, p_orden_id uuid DEFAULT NULL, p_cuenta_id uuid DEFAULT NULL,
   p_detalle jsonb DEFAULT '{}') RETURNS boolean` (T-02); `false` si ya habia una abierta igual.
 - `pagos_aviso_chat(p_orden_id uuid, p_tipo text) RETURNS void` (T-02); sin chat no hace nada;
-  `ON CONFLICT ... DO NOTHING`. Textos (ASCII en el SQL; acentos con `chr()`): `'Pago al recibir:
+  `ON CONFLICT ... DO NOTHING`. Desde `20261222140000`: con un bloqueo entre las partes no escribe;
+  si el aviso ya existe no lo intenta (los `BEFORE INSERT` sumarian un no leido); un error queda en
+  un WARNING y el pago sigue. Textos (ASCII en el SQL; acentos con `chr()`): `'Pago al recibir:
   el banco apart' || chr(243) || ' el monto. Se cobra cuando el comprador da su c' || chr(243) ||
   'digo.'` y `'Pago al recibir: cobrado.'`.
 - `pagos_venta_con_orden_viva(p_sale_id uuid) RETURNS boolean` (T-02).
