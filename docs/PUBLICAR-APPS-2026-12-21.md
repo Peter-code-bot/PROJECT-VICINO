@@ -148,16 +148,19 @@ En la Mac, con Xcode 26 y la cuenta de Apple.
    Connect ya tiene ese número de build, tomar el siguiente.
 4. Product → Archive. En Organizer, clic derecho sobre el archivo → **Generate Privacy Report** y
    comparar con la etiqueta de privacidad de App Store Connect (App Privacy). Tienen que decir lo
-   mismo, y también el aviso de privacidad. El manifiesto declara once tipos de datos; la tabla está
-   en `ios-prep/HANDOFF-MAC.md`, 7.3. Cuatro son nuevos y **hay que marcarlos en la etiqueta**,
-   ligados a la persona y sin rastreo:
+   mismo, y también el aviso de privacidad. El informe suma trece tipos de datos: once de nuestro
+   manifiesto y dos que declaran Sentry y Firebase en el suyo. La tabla completa está en
+   `ios-prep/HANDOFF-MAC.md`, 7.3. Seis son nuevos y **hay que marcarlos en la etiqueta**, todos sin
+   rastreo:
 
-   | En la etiqueta | Qué guarda VICINO | Para qué |
-   |---|---|---|
-   | Phone Number | El teléfono del perfil (opcional) y el WhatsApp que publica el vendedor | App Functionality |
-   | Device ID | El identificador con el que llegan los avisos y se actualizan los pases de Wallet | App Functionality |
-   | Emails or Text Messages | Los mensajes del chat; Apple cuenta así los mensajes dentro de la app | App Functionality |
-   | Product Interaction | Favoritos, días de uso y, con las métricas del panel encendidas, qué se abre y qué se toca | App Functionality y Analytics |
+   | En la etiqueta | Qué es | Ligado a la persona | Para qué |
+   |---|---|---|---|
+   | Phone Number | El teléfono del perfil (opcional) y el WhatsApp que publica el vendedor | sí | App Functionality |
+   | Device ID | El identificador con el que llegan los avisos y se actualizan los pases de Wallet | sí | App Functionality |
+   | Emails or Text Messages | Los mensajes del chat; Apple cuenta así los mensajes dentro de la app | sí | App Functionality |
+   | Product Interaction | Favoritos, días de uso y, con las métricas del panel encendidas, qué se abre y qué se toca | sí | App Functionality y Analytics |
+   | Other Diagnostic Data | Datos técnicos que declaran Sentry (fallos) y Firebase (avisos) | no | App Functionality y Analytics |
+   | Other Data Types | Lo declara Firebase para los avisos | no | Analytics |
 
 5. Distribute App → App Store Connect → Upload.
 6. Subir a Sentry los nombres de esa versión. Toma el archivo más reciente de VICINO y pide el token:
