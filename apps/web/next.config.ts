@@ -82,6 +82,10 @@ const withPWA = withPWAInit({
   reloadOnOnline: false,
   extendDefaultRuntimeCaching: true,
   workboxOptions: {
+      // Vercel pide cada archivo del codigo con ?dpl=<publicacion>, y su nombre ya lleva la huella del
+      // contenido. Sin ignorarlo, cada publicacion bajaba otra vez lo que el telefono ya tenia.
+      // Esta lista reemplaza la de workbox: por eso repite sus dos primeras.
+      ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^dpl$/],
       runtimeCaching: [
         {
           // These POST responses contain private viewer context or buyer maps.

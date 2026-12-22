@@ -191,9 +191,12 @@ leaking state across remount cycles.
 This applies to ALL listeners currently registered in
 `capacitor-init.tsx`:
 - `App.addListener("backButton", ...)`
-- `App.addListener("appUrlOpen", ...)`
 - `Keyboard.addListener("keyboardWillShow", ...)`
 - `Keyboard.addListener("keyboardWillHide", ...)`
+
+Links (`appUrlOpen`) are the exception: `lib/navigation/enlaces-nativos.ts`
+listens once per page load and the components only subscribe and
+unsubscribe (see `openspec/specs/auth-session/spec.md`).
 
 This closes the known follow-up from A1's
 `openspec/specs/auth-session/spec.md` and prevents listener accumulation
@@ -201,7 +204,7 @@ under React StrictMode (dev) or HMR remounts.
 
 ### Scenario: Unmount removes all listeners
 
-- GIVEN `CapacitorInit` is mounted and 4 listeners are registered
+- GIVEN `CapacitorInit` is mounted and 3 listeners are registered
 - WHEN the component unmounts (or the effect re-runs in StrictMode dev)
 - THEN every handle has `remove()` called
 - AND no duplicate listener fires on subsequent events

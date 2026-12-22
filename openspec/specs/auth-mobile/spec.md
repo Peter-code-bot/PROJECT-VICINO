@@ -37,7 +37,7 @@ WHEN a user taps "Continuar con Google" in a real browser (any platform where `C
 
 ## Requirement: Deep link returns the APK to the app with the session code
 
-WHEN Supabase completes the Google OAuth handshake and redirects the user to `vicino://auth/callback?code=<code>`, the system SHALL deliver the URL to the app via the Android intent-filter declared in `AndroidManifest.xml:32-38`, AND the in-app `OAuthUrlListener` component SHALL receive the URL via `App.addListener('appUrlOpen', ...)` (hot-launch) or via `App.getLaunchUrl()` (cold-launch).
+WHEN Supabase completes the Google OAuth handshake and redirects the user to `vicino://auth/callback?code=<code>`, the system SHALL deliver the URL to the app via the Android intent-filter declared in `AndroidManifest.xml:32-38`, AND the in-app `OAuthUrlListener` component SHALL receive the URL from `apps/web/lib/navigation/enlaces-nativos.ts`, whether the app was open (hot-launch) or the link started it (cold-launch).
 
 ### Scenario: Hot-launch deep link processes the session
 
@@ -45,7 +45,7 @@ WHEN Supabase completes the Google OAuth handshake and redirects the user to `vi
 - AND the user successfully authenticates and is redirected to `vicino://auth/callback?code=ABC123`
 - WHEN Android delivers the URL to the app
 - THEN the app comes to the foreground
-- AND the `OAuthUrlListener` `useEffect` `appUrlOpen` listener fires with the URL
+- AND `OAuthUrlListener` receives the URL
 - AND the listener calls `supabase.auth.exchangeCodeForSession('ABC123')`
 - AND on success, `Browser.close()` is called and the user is routed to `/`
 
@@ -54,7 +54,7 @@ WHEN Supabase completes the Google OAuth handshake and redirects the user to `vi
 - GIVEN the APK was killed while the Custom Tab was open
 - AND the user authenticates and the URL `vicino://auth/callback?code=ABC123` is the cold-start intent
 - WHEN the app launches
-- THEN `App.getLaunchUrl()` returns `{ url: 'vicino://auth/callback?code=ABC123' }`
+- THEN `OAuthUrlListener` receives `vicino://auth/callback?code=ABC123`
 - AND the listener processes the URL identically to the hot-launch scenario
 - AND the user is routed to `/` logged-in
 
@@ -64,7 +64,7 @@ WHEN Supabase completes the Google OAuth handshake and redirects the user to `vi
 - AND the WebView navigates to `https://vicinomarket.com/callback`
 - THEN `apps/web/app/callback/page.tsx` catches the landing
 - AND immediately redirects to `/auth/callback` forwarding any query params
-- AND the `OAuthUrlListener` processes the `code` in parallel via `getLaunchUrl()` or `appUrlOpen`
+- AND the `OAuthUrlListener` processes the `code` in parallel
 - AND the user lands at `/` logged-in (the redirect to `/auth/callback` is a visual cover; the actual session exchange runs independently)
 
 ---
