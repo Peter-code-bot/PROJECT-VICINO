@@ -94,8 +94,9 @@ function PanelQr({ enlace }: { enlace: string }) {
       </div>
     );
   }
+  // Como en codigo-entrega.tsx: este bloque no se graba.
   return (
-    <div className="flex flex-col items-center gap-3">
+    <div data-sentry-block className="flex flex-col items-center gap-3">
       {/* eslint-disable-next-line @next/next/no-img-element -- data URL generada aqui */}
       <img src={imagen} alt="Código QR de la invitación" className="h-56 w-56 rounded-xl bg-white" />
       {nativa ? (

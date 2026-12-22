@@ -8,6 +8,7 @@ import { formatRelativeTime } from "@vicino/shared";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { cargarSolicitudes, resolverSolicitud } from "@/app/(marketplace)/comunidades/actions";
+import { avisarError } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import type { SolicitudEnCola, CursorComunidad } from "@/lib/comunidades/tipos";
@@ -58,7 +59,7 @@ export function SolicitudesCola({ communityId, iniciales, cursor, error: errorIn
         copia.splice(Math.min(indice, copia.length), 0, s);
         return copia;
       });
-      toast.error(r.error);
+      avisarError(r.error);
       return;
     }
     if (r.data.resueltaPorOtro) {
