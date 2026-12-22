@@ -42,6 +42,17 @@ const enMinutos = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.
 const nombreDelDia = (fecha: string) =>
   new Date(fecha + "T12:00:00").toLocaleDateString("es-MX", { weekday: "long", day: "numeric" });
 
+const ESPERA_MS = 10_000;
+
+/** Una peticion colgada ni contesta ni falla: pasado el plazo, cuenta como fallida. */
+function aTiempo<T>(peticion: PromiseLike<T>): Promise<T> {
+  let plazo: ReturnType<typeof setTimeout> | undefined;
+  const vencido = new Promise<never>((_, rechazar) => {
+    plazo = setTimeout(() => rechazar(new Error("sin respuesta")), ESPERA_MS);
+  });
+  return Promise.race([peticion, vencido]).finally(() => clearTimeout(plazo));
+}
+
 export function AppointmentScheduler({ product, open, onClose }: AppointmentSchedulerProps) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
@@ -54,7 +65,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   // Dia y hora de la cita recien guardada; vacio si no hay.
   const [success, setSuccess] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [month, setMonth] = useState(new Date());
+  // El mes de Puebla, no el del telefono: el 31 en la noche, en otro huso ya es el siguiente.
+  const [month, setMonth] = useState(() => new Date(`${partesEnPuebla(new Date().toISOString()).fecha}T12:00:00`));
   const supabase = createClient();
 
   // Genera los horarios disponibles a partir de la ventana del vendedor.
@@ -135,16 +147,17 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     if (!selectedDate) return;
     let vigente = true;
     const terminar = (ratos: Rato[] | null) => {
-      // Ya se eligio otro dia: esta respuesta no es la suya.
-      if (!vigente) return;
-      setErrorMsg(null);
-      setLista({ dia: selectedDate, ratos });
+      clearTimeout(plazo);
+      // Si ya se eligio otro dia, esta respuesta no es la suya.
+      if (vigente) setLista({ dia: selectedDate, ratos });
     };
     // Un fallo no es «nada apartado»: se ofrecerian como libres los ya ocupados.
     const fallo = (motivo: unknown) => {
       if (vigente) console.error("[citas] no se pudieron leer los horarios ocupados:", motivo);
       terminar(null);
     };
+    // Si la lista llega despues del plazo, sirve igual.
+    const plazo = setTimeout(() => fallo("sin respuesta"), ESPERA_MS);
     // La RLS de appointments solo deja leer las citas propias: leyendo la tabla,
     // lo que aparto otra persona salia libre. get_booked_ranges da los ratos
     // apartados por todos, sin decir de quien son, de ese dia, el anterior y el siguiente.
@@ -161,6 +174,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       }, fallo);
     return () => {
       vigente = false;
+      clearTimeout(plazo);
     };
   }, [selectedDate, product.id, intento]);
 
@@ -218,36 +232,58 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     setLoading(true);
     // Sin conexion o con la sesion vencida no hay usuario, y antes el boton no
     // hacia nada ni lo decia.
-    const user = await supabase.auth.getUser().then(({ data }) => data.user, () => null);
+    const user = await aTiempo(supabase.auth.getUser()).then(({ data }) => data.user, () => null);
     if (!user) {
       noSeAgendo("No pudimos comprobar tu sesión. Revisa tu conexión o vuelve a entrar.");
       return;
     }
-    const { data: newAppt, error } = await supabase
-      .from("appointments")
-      .insert({
-        product_id: product.id,
-        buyer_id: user.id,
-        seller_id: product.creador_id,
-        appointment_date: elegido.fecha,
-        appointment_start: elegido.start,
-        appointment_end: elegido.end,
-        notes: notes.trim() || null,
-      })
-      .select("id")
-      .single();
+    const error = await aTiempo(
+      supabase
+        .from("appointments")
+        .insert({
+          product_id: product.id,
+          buyer_id: user.id,
+          seller_id: product.creador_id,
+          appointment_date: elegido.fecha,
+          appointment_start: elegido.start,
+          appointment_end: elegido.end,
+          notes: notes.trim() || null,
+        })
+        .select("id")
+        .single(),
+    ).then((respuesta) => respuesta.error, (motivo: unknown) => ({ code: "", motivo }));
+
+    // La cita pudo guardarse y perderse la respuesta. Antes de decir que no, se
+    // mira si ese turno ya es suyo: null si tampoco eso se pudo leer.
+    const yaEsSuya = error && await aTiempo(
+      supabase
+        .from("appointments")
+        .select("id")
+        .eq("product_id", product.id)
+        .eq("buyer_id", user.id)
+        .eq("appointment_date", elegido.fecha)
+        .eq("appointment_start", elegido.start)
+        .eq("status", "confirmed")
+        .limit(1),
+    ).then(({ data }) => data && data.length > 0, () => null);
 
     // Antes era `if (error) return;`: el spinner se apagaba y no pasaba nada
     // mas. La persona pulsaba Confirmar, no veia ni exito ni fallo, y se
     // quedaba sin saber si tenia cita.
-    if (error) {
+    if (error && !yaEsSuya) {
       console.error("[citas] no se pudo agendar:", error);
-      if (error.code === "23505") {
+      if (error.code === "23505" && yaEsSuya === false) {
         noSeAgendo("Ese horario acaba de ocuparse. Elige otro.");
-        setLista((actual) => (actual?.ratos ? { ...actual, ratos: [...actual.ratos, elegido] } : actual));
         setSelectedSlot(null);
-      } else {
+        // Sale ocupado desde ya, y se vuelve a pedir la lista: pudo ocuparse mas de uno.
+        setLista((actual) => (actual?.ratos ? { ...actual, ratos: [...actual.ratos, elegido] } : actual));
+        setIntento((n) => n + 1);
+      } else if (error.code && error.code !== "23505") {
         noSeAgendo("No se pudo agendar la cita. Intenta de nuevo.");
+      } else {
+        // Nadie sabe si se guardo. Con otro horario podrian quedar dos citas; con
+        // el mismo no: la base no lo repite, y ahi se ve si ya es suyo.
+        noSeAgendo("No pudimos confirmar tu cita. Revisa tu conexión y vuelve a intentarlo con el mismo horario.");
       }
       return;
     }
@@ -257,7 +293,6 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     // habia aqui escribia en `notifications` desde el navegador, y esa tabla no
     // tiene policy de INSERT: moria con 42501 en cada agendamiento, descartado
     // por un `await` sin comprobar. Nadie se entero nunca de una cita.
-    void newAppt;
 
     setLoading(false);
     setErrorMsg(null);
@@ -380,7 +415,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                   const isToday = dateStr === today;
                   return (
                     <button key={day} disabled={isPast || loading}
-                      onClick={() => { setSelectedDate(dateStr); setSelectedSlot(null); }}
+                      onClick={() => { setSelectedDate(dateStr); setSelectedSlot(null); setErrorMsg(null); }}
                       className={cn(
                         "w-full aspect-square rounded-xl text-sm font-medium transition-all",
                         isPast && "text-muted-foreground/30 cursor-not-allowed",

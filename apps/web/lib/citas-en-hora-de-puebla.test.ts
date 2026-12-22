@@ -247,6 +247,17 @@ test("se puede agendar para hoy hasta la medianoche de Puebla", async () => {
   });
 });
 
+test("el calendario abre en el mes de Puebla, no en el del telefono", async () => {
+  // El 31 a las 6 de la tarde, en UTC ya es enero.
+  for (const [momento, mes, hoy] of [["2026-12-31 18:00", "diciembre", "31"], ["2027-01-01 00:00", "enero", "1"]] as const) {
+    await aLas(momento, async () => {
+      const cal = await agendador();
+      assert.match(cal.texto(), new RegExp(`${mes} de 202[67]`), momento);
+      assert.equal(cal.seOfrece(hoy), true, momento);
+    });
+  }
+});
+
 test("para hoy solo se ofrecen las horas que faltan", async () => {
   await aLas("2026-12-22 18:30", async () => {
     const cal = await agendador();
