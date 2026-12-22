@@ -7,7 +7,7 @@ import { rutaDePago } from "@/lib/pagos/acciones";
 import { rutaDeRegresoAlChat } from "@/lib/pagos/pantalla-pago";
 import { PagarOrden } from "./pagar-orden";
 
-export const metadata = { title: "Pagar al recibir — VICINO", robots: { index: false, follow: false } };
+export const metadata = { title: "Pagar al recibir", robots: { index: false, follow: false } };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

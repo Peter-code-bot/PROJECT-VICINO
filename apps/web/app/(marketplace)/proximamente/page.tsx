@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, Sparkles } from "lucide-react";
 
-export const metadata = { title: "Próximamente — VICINO" };
+export const metadata = { title: "Próximamente" };
 
 export default function ProximamentePage() {
   return (

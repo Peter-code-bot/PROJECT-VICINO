@@ -10,7 +10,7 @@ import { isPublicationMapEnabled } from "@/lib/publication-map-feature";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioOInvitado } from "@/lib/session-auth";
 
-export const metadata: Metadata = { title: "Explorar el mapa | VICINO", robots: { index: false, follow: true } };
+export const metadata: Metadata = { title: "Explorar el mapa", robots: { index: false, follow: true } };
 export default async function MapPage({ searchParams }: { searchParams: Promise<Record<string,string|string[]|undefined>> }) {
   if (!isPublicationMapEnabled()) return <div className="mx-auto max-w-xl space-y-4 px-5 py-12"><h1 className="text-2xl font-bold">Estamos preparando el mapa</h1><p>Pronto podrás explorar las publicaciones por ubicación.</p><Link href="/buscar" className="text-[color:var(--brand-hi)] underline">Explorar publicaciones</Link></div>;
   const jar = await cookies();

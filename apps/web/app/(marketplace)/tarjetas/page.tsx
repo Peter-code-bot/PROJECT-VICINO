@@ -7,7 +7,7 @@ import { misTarjetas } from "@/lib/lealtad/datos";
 import type { TarjetaResumen } from "@/lib/lealtad/esquemas";
 import { TarjetaLealtad } from "@/components/lealtad/tarjeta-lealtad";
 
-export const metadata = { title: "Mis tarjetas de lealtad — VICINO" };
+export const metadata = { title: "Mis tarjetas de lealtad" };
 
 export default async function TarjetasPage() {
   const supabase = await createClient();
