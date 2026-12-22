@@ -9,12 +9,14 @@ export const dynamic = "force-dynamic";
 
 interface DeleteAccountBody {
   confirmText?: string;
+  /** La cuenta que la persona vio en pantalla. No la mandan las pestañas viejas. */
+  userId?: string;
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
   try {
     const body = (await request.json().catch(() => ({}))) as DeleteAccountBody;
-    const { confirmText } = body;
+    const { confirmText, userId } = body;
 
     if (confirmText !== "ELIMINAR") {
       return NextResponse.json(
@@ -66,6 +68,18 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
+    // La sesion pudo cambiar de cuenta en otra pestaña: se borra la que la
+    // persona vio en pantalla, o ninguna.
+    if (userId !== undefined && userId !== user.id) {
+      return NextResponse.json(
+        {
+          error: "Tu sesión cambió a otra cuenta. No se borró nada: recarga la página para ver con cuál estás.",
+          code: "cuenta_distinta",
+        },
+        { status: 409 },
+      );
+    }
+
     const fnUrl = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/delete-account`;
 
     const fnResponse = await fetch(fnUrl, {
@@ -103,8 +117,9 @@ export async function POST(request: Request): Promise<NextResponse> {
         extra: { status: fnResponse.status, error: fnData.error, details: fnData.details },
       });
       // Borrado a medias (datos borrados, Auth vivo): la sesion local apunta a
-      // una cuenta que ya no tiene perfil. Se cierra aqui tambien; el mensaje
-      // de error al usuario no cambia. La v13 desplegada no manda `code`.
+      // una cuenta que ya no tiene perfil. Se cierra aqui tambien, y al volver
+      // a entrar /confirmar-cuenta la lleva a terminar la baja. La v13
+      // desplegada no manda `code`.
       const aMedias =
         fnData.code === "auth_delete_failed" || fnData.error?.startsWith("Datos eliminados") === true;
       if (aMedias) {
@@ -113,6 +128,14 @@ export async function POST(request: Request): Promise<NextResponse> {
         } catch (signOutErr) {
           Sentry.captureException(signOutErr, { tags: { route: "account/delete", step: "sign_out_a_medias" } });
         }
+        return NextResponse.json(
+          {
+            error:
+              "Borramos tus datos, pero faltó cerrar tu cuenta. Vuelve a iniciar sesión y te llevaremos a terminar. " +
+              "Si vuelve a pasar, escríbenos a admin@vicinomarket.com.",
+          },
+          { status: fnResponse.status },
+        );
       }
       const esUltimoAdmin =
         fnData.code === "last_admin" ||

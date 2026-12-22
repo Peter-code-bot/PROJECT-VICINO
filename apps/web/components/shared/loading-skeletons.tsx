@@ -85,11 +85,23 @@ export function SkeletonPerfil() {
   );
 }
 
-/** Lista vertical de filas con avatar + dos lineas. Chat, historial, citas. */
-export function SkeletonLista({ n = 6, etiqueta = "Cargando" }: { n?: number; etiqueta?: string }) {
+/**
+ * Lista vertical de filas con avatar + dos lineas. Chat, historial, citas.
+ * `sinRelleno` quita su px-4 pt-4 propio, para ponerla dentro de un contenedor
+ * que ya trae el suyo (la bandeja de /chat); por omision pinta lo de siempre.
+ */
+export function SkeletonLista({
+  n = 6,
+  etiqueta = "Cargando",
+  sinRelleno = false,
+}: {
+  n?: number;
+  etiqueta?: string;
+  sinRelleno?: boolean;
+}) {
   return (
     <Envoltorio etiqueta={etiqueta}>
-      <div className="space-y-3 px-4 pt-4">
+      <div className={sinRelleno ? "space-y-3" : "space-y-3 px-4 pt-4"}>
         {Array.from({ length: n }).map((_, i) => (
           <div key={i} className="flex items-center gap-3 rounded-2xl border border-border/40 bg-card p-3">
             <div className="h-12 w-12 shrink-0 rounded-full skeleton" />
