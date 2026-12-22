@@ -1,4 +1,4 @@
-export const metadata = { title: "Acerca de VICINO" };
+export const metadata = { title: { absolute: "Acerca de VICINO" } };
 
 export default function AcercaDePage() {
   return (

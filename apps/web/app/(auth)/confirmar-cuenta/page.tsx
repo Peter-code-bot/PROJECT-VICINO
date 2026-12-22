@@ -8,7 +8,7 @@ import { avisarSesionSinPerfil, faltaElPerfil } from "@/lib/sesion-sin-perfil";
 import { CerrarSesion } from "./cerrar-sesion";
 import { ConfirmacionCuenta } from "./confirmacion-cuenta";
 
-export const metadata = { title: "Confirma tu cuenta — VICINO" };
+export const metadata = { title: "Confirma tu cuenta" };
 
 export default async function ConfirmarCuentaPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const params = await searchParams;

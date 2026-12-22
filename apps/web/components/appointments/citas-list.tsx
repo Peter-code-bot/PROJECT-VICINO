@@ -23,7 +23,7 @@ interface Appointment {
   notes: string | null;
   buyer_id: string;
   seller_id: string;
-  products_services: { id: string; titulo: string; imagen_principal: string | null; precio: number | null } | { id: string; titulo: string; imagen_principal: string | null; precio: number | null }[] | null;
+  products_services: { titulo: string } | { titulo: string }[] | null;
   buyer: { id: string; nombre: string; foto: string | null } | { id: string; nombre: string; foto: string | null }[] | null;
   seller: { id: string; nombre: string; foto: string | null } | { id: string; nombre: string; foto: string | null }[] | null;
 }
