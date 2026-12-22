@@ -37,6 +37,7 @@ async function cerrar({ cookie, copia = { ok: true }, cierre = null, seVaAlCerra
   const cerradas: string[] = [];
   const haySesion = cookie === SESION;
   const documento = { cookie };
+  let limpiezas = 0;
   const modulo = await cargarReal<{ useLogout: (cuenta: string) => () => Promise<{ error?: string }> }>("hooks/use-logout.ts", {
     globales: { document: documento },
     stubs: {
@@ -63,14 +64,16 @@ async function cerrar({ cookie, copia = { ok: true }, cierre = null, seVaAlCerra
         },
       },
       "@/lib/push/registro": { pedirRegistroPush() {} },
+      // Qué borra lo prueba lib/auth/limpiar-al-salir.test.ts; aquí, cuándo.
+      "@/lib/auth/limpiar-al-salir": { limpiarAlSalir: () => { limpiezas += 1; } },
     },
   });
   const resultado = await modulo.useLogout(LUPE)();
-  return { resultado, rutas, avisos: avisos.llamadas.flat(), cerradas, guardada: buscarCuenta(LUPE) };
+  return { resultado, rutas, avisos: avisos.llamadas.flat(), cerradas, guardada: buscarCuenta(LUPE), limpiezas };
 }
 
 test("sin la cookie cierra con la sesión guardada, y la cuenta no queda en la lista de /login", async () => {
-  assert.deepEqual(await cerrar({ cookie: SIN_SESION }), { resultado: {}, rutas: ["/login"], avisos: [], cerradas: ["refresco"], guardada: null });
+  assert.deepEqual(await cerrar({ cookie: SIN_SESION }), { resultado: {}, rutas: ["/login"], avisos: [], cerradas: ["refresco"], guardada: null, limpiezas: 1 });
 });
 
 test("si tampoco se pudo cerrar así, sale igual de este dispositivo y se dice que faltan los demás", async () => {
@@ -87,8 +90,9 @@ test("si la cookie se pierde al cerrar, la persona ya está fuera: se cierra con
 });
 
 test("con la cookie y un error al cerrar, la persona sigue dentro y se le dice", async () => {
-  const { resultado, rutas, cerradas, guardada } = await cerrar({ cookie: SESION, cierre: new AuthRetryableFetchError("x", 0) });
+  const { resultado, rutas, cerradas, guardada, limpiezas } = await cerrar({ cookie: SESION, cierre: new AuthRetryableFetchError("x", 0) });
   assert.match(resultado.error ?? "", /No se pudo cerrar tu sesión/);
+  assert.equal(limpiezas, 0, "sigue dentro: su zona y sus búsquedas se quedan");
   assert.deepEqual([rutas, cerradas, guardada], [[], [], null]);
 });
 

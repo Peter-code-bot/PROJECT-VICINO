@@ -14,6 +14,7 @@ export interface GeoPosition {
 }
 
 export const STORAGE_KEY = "vicino_last_location";
+export const RECENT_LOCATIONS_KEY = "vicino_recent_locations";
 export const COOKIE_LOCATION = "vicino_location";
 export const COOKIE_RADIUS = "vicino_radius";
 
