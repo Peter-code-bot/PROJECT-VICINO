@@ -713,8 +713,12 @@ test("una tira de 64 hexadecimales o mas sale entera como [token], fuera de toda
   assert.equal(ocultarHexadecimalLargo(T.toUpperCase()), "[token]");
   // Los parametros de la ruta en una cabecera, sin nada que parezca URL.
   assert.equal(ocultarHexadecimalLargo(`nxtPtoken=${T}`), "nxtPtoken=[token]");
-  // El 22 de %22 va pegado al token: entra en la tira y el final del token no queda a la vista.
-  assert.equal(ocultarHexadecimalLargo(`%2C%22${T}%22%2C`), "%2C%[token]%22%2C");
+  // El 22 de %22 va pegado al token y no es suyo: se queda, y el final del token no queda a la vista.
+  assert.equal(ocultarHexadecimalLargo(`%2C%22${T}%22%2C`), "%2C%22[token]%22%2C");
+  assert.equal(ocultarHexadecimalLargo(`%C3%A1${T}`), "%C3%A1[token]");
+  assert.equal(ocultarHexadecimalLargo(`%2522${T}%2522`), "%2522[token]%2522");
+  // Un porcentaje suelto no es un codigo: no se lleva las dos primeras letras del token.
+  assert.equal(ocultarHexadecimalLargo(`100%${T}`), "100%[token]");
   assert.equal(ocultarHexadecimalLargo(`${T}${T}`), "[token]");
   // Menos de 64 se queda: identificadores de traza (32) o de una Server Action (42).
   const corto = T.slice(0, 63);
@@ -752,4 +756,103 @@ test("una direccion con miles de digitos dentro de una frase no frena la pagina"
   const inicio = Date.now();
   sanearBreadcrumb({ category: "console", message: `ver https://vicinomarket.com/?${"1".repeat(100_000)}a=1` });
   assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
+});
+
+test("el token de invitacion tampoco sale si el enlace llega escrito de otra forma", () => {
+  const T = TOKEN_INVITACION;
+  const rutas = [
+    // Letras codificadas en la ruta.
+    `/%63omunidades/unirse/${T}`,
+    `/comunidades/%75nirse/${T}`,
+    `/%63omunidades/%75nirse/${T.toUpperCase()}/qr`,
+    // Segmentos de punto entre medias, tal cual o codificados.
+    `/comunidades/./unirse/${T}`,
+    `/comunidades/unirse/./${T}`,
+    `/comunidades/unirse/%2E/${T}`,
+    `/comunidades/x/../unirse/${T}`,
+  ];
+  for (const ruta of rutas) {
+    const formas: Array<[string, (texto: string) => string]> = [
+      [ruta, sanearUrl],
+      [`https://vicinomarket.com${ruta}?x=1#ancla`, sanearUrl],
+      [`/login?next=${encodeURIComponent(ruta)}`, sanearUrl],
+      [`/login?next=${encodeURIComponent(encodeURIComponent(ruta))}`, sanearUrl],
+      [`GET ${ruta}?x=1`, quitarQuery],
+      [`?a=1&next=${encodeURIComponent(ruta)}`, sanearParametros],
+      [`next=${ruta}`, sanearParametros],
+    ];
+    for (const [texto, limpiar] of formas) {
+      const limpio = limpiar(texto);
+      assert.doesNotMatch(limpio, /[\da-f]{32}/i, `quedo el token en ${limpio}`);
+      assert.ok(limpio.includes("[token]"), limpio);
+      assert.equal(limpiar(limpio), limpio, "una segunda pasada no cambia nada");
+    }
+  }
+  // Solo cambia el token: las barras de alrededor, tal cual o codificadas, se quedan.
+  assert.equal(sanearUrl(`/comunidades/./unirse/${T}/qr?x=1`), "/comunidades/./unirse/[token]/qr?x=1");
+  assert.equal(
+    sanearUrl(`/login?next=%2Fcomunidades%2F.%2Funirse%2F${T}%2Fqr`),
+    "/login?next=%2Fcomunidades%2F.%2Funirse%2F[token]%2Fqr",
+  );
+  assert.equal(
+    sanearUrl(`/login?next=%252F%2563omunidades%252Funirse%252F${T}`),
+    "/login?next=%252F%2563omunidades%252Funirse%252F[token]",
+  );
+  // Lineal: miles de porcentajes, o un porcentaje con miles de 25 detras, no lo cuelgan.
+  const inicio = Date.now();
+  sanearUrl(`/x?a=${"%25".repeat(50_000)}`);
+  sanearUrl(`/x?a=%${"25".repeat(100_000)}`);
+  assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
+});
+
+test("el token tampoco sale si alguna de sus letras llega codificada, una o dos veces", () => {
+  const T = TOKEN_INVITACION;
+  const una = (letra: string) => `%${letra.charCodeAt(0).toString(16)}`;
+  const dos = (letra: string) => encodeURIComponent(una(letra));
+  /** El token con la letra de cada sitio de `sitios` escrita con `forma`. */
+  const con = (forma: (letra: string) => string, ...sitios: number[]) =>
+    [...T].map((letra, i) => (sitios.includes(i) ? forma(letra) : letra)).join("");
+  const formas = [
+    con(una, 0),
+    con(una, 63),
+    con(una, 31),
+    con(una, 5, 6, 40).toUpperCase(),
+    con(dos, 0, 20, 63),
+    [...T].map(una).join(""),
+    [...T].map(dos).join(""),
+  ];
+  for (const forma of formas) {
+    assert.equal(ocultarHexadecimalLargo(forma), "[token]");
+    assert.equal(ocultarHexadecimalLargo(`"${forma}"`), '"[token]"');
+    // Con la ruta tambien codificada, la regla de /comunidades/unirse/ no la reconoce.
+    for (const ruta of [`/%63omunidades/unirse/${forma}`, `/comunidades/%75nirse/${forma}/qr?x=1`]) {
+      for (const limpio of [
+        sanearUrl(ruta),
+        sanearUrl(`https://vicinomarket.com${ruta}`),
+        sanearUrl(`/login?next=${encodeURIComponent(ruta)}`),
+        quitarQuery(`GET ${ruta}`),
+        sanearParametros(`?a=1&next=${encodeURIComponent(ruta)}`),
+      ]) {
+        const abierto = decodeURIComponent(decodeURIComponent(limpio));
+        assert.doesNotMatch(abierto, /[\da-f]{16}/i, `quedo el token en ${limpio}`);
+        assert.ok(limpio.includes("[token]"), limpio);
+      }
+    }
+  }
+  assert.equal(sanearUrl(`/%63omunidades/unirse/${con(una, 0)}/qr`), "/%63omunidades/unirse/[token]/qr");
+  // El identificador de una Server Action (42) se queda, tambien codificado.
+  const corto = [...T.slice(0, 42)].map(una).join("");
+  assert.equal(ocultarHexadecimalLargo(corto), corto);
+  // Lineal: tiras que casi llegan a 64, una tras otra, no lo cuelgan.
+  const inicio = Date.now();
+  ocultarHexadecimalLargo(`${[...T.slice(0, 62)].map(una).join("")}-`.repeat(3_000));
+  ocultarHexadecimalLargo("%61".repeat(100_000));
+  assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
+});
+
+test("una imagen incrustada se queda como esta, aunque sus letras parezcan un token", () => {
+  // En base64, una franja del mismo color son muchas A seguidas, y la A tambien es hexadecimal.
+  const imagen = `data:image/png;base64,iVBORw0KGgo${"A".repeat(200)}ggg==`;
+  assert.equal(sanearUrl(imagen), imagen);
+  assert.equal(quitarQuery(imagen), imagen);
 });

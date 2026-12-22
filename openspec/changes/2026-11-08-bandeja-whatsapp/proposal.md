@@ -36,6 +36,10 @@ Lo que se decidio NO hacer aqui, a proposito:
 - La `service_role` NO esta en Vercel (openspec/changes/2026-07-09-eradicate-vercel-
   service-role-key): una ruta que escriba sin sesion tiene que hacerlo por un RPC al que
   `anon` pueda llamar sin riesgo.
+  > Nota del 22-dic-2026: esa ya no es regla del repo. El change que se cita se archivo
+  > sin completar (`openspec/changes/archive/2026-07-09-eradicate-vercel-service-role-key/`)
+  > y la regla vigente esta en `openspec/project.md`, seccion 2. El webhook de esta bandeja
+  > no cambia: sigue sin sesion, con la llave anon y por RPC.
 - Produccion tiene pgcrypto (`extensions.hmac`), supabase_vault (secretos `cron_secret`,
   `service_role_key`, `webhook_secret`), pg_cron (7 jobs como `postgres`) y la publicacion
   `supabase_realtime` con `chats`, `messages`, `notifications`, `sale_confirmations`.

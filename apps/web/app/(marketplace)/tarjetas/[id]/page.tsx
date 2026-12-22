@@ -11,7 +11,7 @@ import { disponibilidadWallet } from "@/lib/wallet/config";
 import { TarjetaLealtad } from "@/components/lealtad/tarjeta-lealtad";
 import { AccionesTarjeta } from "./acciones-tarjeta";
 
-export const metadata = { title: "Mi tarjeta de lealtad — VICINO" };
+export const metadata = { title: "Mi tarjeta de lealtad" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

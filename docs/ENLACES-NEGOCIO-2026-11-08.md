@@ -116,9 +116,8 @@ prueba bajo rol real que ahi se describe.
   enlace en si (que ya es publico en Google).
 - Los clics no guardan quien toco. La IP de un invitado entra en la cubeta del freno
   como resumen SHA-256 con la fecha del dia (nunca en claro) y `clicEnlaceRateLimit` va
-  **sin analitica**: la analitica de `@upstash/ratelimit` persiste el identificador de
-  cada cubeta en Redis sin caducidad. Hallazgo colateral, fuera de esta rama: el resto de
-  limitadores del repo la llevan encendida y guardan IPs e ids de usuario por hora.
+  **sin analitica**, porque la de `@upstash/ratelimit` persiste el identificador de cada
+  cubeta en Redis sin caducidad. Desde el 22-dic-2026 ningun limitador del repo la lleva.
 - El texto prellenado de WhatsApp no lleva nada de la persona.
 
 ## Como se abren los enlaces en la app
@@ -205,7 +204,5 @@ node --import tsx --test lib/perfil/enlaces-negocio.test.ts lib/perfil/abrir-enl
   son enfocables con Tab cuando el modo vendedor esta apagado; patron previo del bloque).
 - Ofrecer el enlace de resena de Google tambien al cerrar la resena interna de una compra.
 - Decidir si los enlaces aparecen tambien en la ficha de producto.
-- Fuera de esta rama: los demas limitadores de `rate-limit.ts` llevan `analytics: true` y
-  persisten IPs e ids por hora en Upstash sin caducidad; revisar.
 - Lo que no entra aqui: leer o responder mensajes y resenas (bandeja). Es otra decision,
   con sus requisitos de Meta y Google; ver la propuesta OpenSpec.

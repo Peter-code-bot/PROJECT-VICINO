@@ -20,7 +20,7 @@ interface Props {
 }
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Eventos — Comunidades VICINO" };
+export const metadata = { title: "Eventos — Comunidades" };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Estados de la base que no son un incidente: la comunidad dejo de verse entre una lectura y otra. */

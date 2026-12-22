@@ -3,10 +3,15 @@
  * la URL de /rankings: cuentan con que la pagina la lee de la cookie. Aqui se
  * comprueba ese otro extremo, y que los enlaces viejos, que si llevan lat y
  * lng, siguen valiendo.
+ *
+ * Quien no ha dado su zona llega desde la tira del inicio con las coordenadas
+ * por defecto en el enlace y ve el podio del centro de Puebla bajo un «cerca de
+ * ti»: la pagina dice de que zona es ese podio.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
+import { textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 type Pagina = typeof import("./page");
 interface Consulta { user_lat: number; user_lng: number }
@@ -42,11 +47,13 @@ async function abrir(galletas: Record<string, string>, url: Record<string, strin
   return {
     ensena: buscarElementos(arbol, Podio).length ? "el podio" : buscarElementos(arbol, Tarjeta).length ? "activar ubicacion" : "otra cosa",
     desde: consulta && [consulta.user_lat, consulta.user_lng],
+    /** Lo que la pagina dice bajo el nombre de la categoria. */
+    zona: buscarElementos(arbol, "p").map(textoDe),
   };
 }
 
 test("con la zona en la cookie y sin coordenadas en la URL, /rankings ensena el podio de esa zona", async () => {
-  assert.deepEqual(await abrir({ vicino_location: "19.072,-98.224" }, { category: "c1" }), { ensena: "el podio", desde: [19.072, -98.224] });
+  assert.deepEqual(await abrir({ vicino_location: "19.072,-98.224" }, { category: "c1" }), { ensena: "el podio", desde: [19.072, -98.224], zona: [] });
 });
 
 test("sin zona y sin coordenadas en la URL, /rankings pide activar la ubicacion", async () => {
@@ -54,5 +61,32 @@ test("sin zona y sin coordenadas en la URL, /rankings pide activar la ubicacion"
 });
 
 test("un enlace viejo con lat y lng sigue ensenando el podio de ese punto", async () => {
-  assert.deepEqual(await abrir({}, { category: "c1", lat: "19.0500", lng: "-98.2100" }), { ensena: "el podio", desde: [19.05, -98.21] });
+  assert.deepEqual(await abrir({}, { category: "c1", lat: "19.0500", lng: "-98.2100" }), { ensena: "el podio", desde: [19.05, -98.21], zona: [] });
+});
+
+test("con las coordenadas por defecto en la URL (el enlace de la tira del inicio sin zona), /rankings dice que el podio es de Puebla centro", async () => {
+  assert.deepEqual(await abrir({}, { category: "c1", lat: "19.0414", lng: "-98.2063" }), { ensena: "el podio", desde: [19.0414, -98.2063], zona: ["Zona: Puebla centro"] });
+});
+
+test("una cookie de zona que no se puede leer deja el podio del punto por defecto, y tambien se dice de donde es", async () => {
+  assert.deepEqual(await abrir({ vicino_location: "abc" }, { category: "c1" }), { ensena: "el podio", desde: [19.0414, -98.2063], zona: ["Zona: Puebla centro"] });
+});
+
+test("mientras pide activar la ubicacion, /rankings no nombra ninguna zona: no hay podio", async () => {
+  assert.deepEqual((await abrir({}, { category: "c1" })).zona, []);
+});
+
+test("si el entorno cambia las coordenadas por defecto, su podio no se nombra: la pagina no sabe como se llama ese punto", async () => {
+  const entorno = { NEXT_PUBLIC_DEFAULT_COORDS_LAT: "20.5", NEXT_PUBLIC_DEFAULT_COORDS_LNG: "-99.25" };
+  const antes = Object.fromEntries(Object.keys(entorno).map((clave) => [clave, process.env[clave]]));
+  Object.assign(process.env, entorno);
+  try {
+    assert.deepEqual(await abrir({}, { category: "c1", lat: "20.5000", lng: "-99.2500" }), { ensena: "el podio", desde: [20.5, -99.25], zona: [] });
+    assert.deepEqual(await abrir({ vicino_location: "abc" }, { category: "c1" }), { ensena: "el podio", desde: [20.5, -99.25], zona: [] });
+  } finally {
+    for (const [clave, valor] of Object.entries(antes)) {
+      if (valor === undefined) delete process.env[clave];
+      else process.env[clave] = valor;
+    }
+  }
 });

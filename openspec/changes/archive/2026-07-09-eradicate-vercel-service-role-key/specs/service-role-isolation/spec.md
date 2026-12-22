@@ -1,5 +1,10 @@
 # Spec -- service-role-isolation (delta)
 
+> **Nota del 22-dic-2026 -- este delta NO se fusionó en `openspec/specs/`.** El change se
+> archivó sin completar (ver la nota del principio de `proposal.md`), así que no existe
+> `openspec/specs/service-role-isolation/spec.md` y estos requisitos no son una spec
+> vigente. Se conservan como registro del 9-jul-2026.
+
 > Domain: isolation of the Supabase service-role key away from the Vercel runtime, and
 > the two user-facing capabilities that previously leaked it (in-app account deletion,
 > admin verification-docs review).

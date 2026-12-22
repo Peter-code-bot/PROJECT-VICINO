@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Cuenta eliminada — VICINO",
+  title: "Cuenta eliminada",
   robots: { index: false, follow: false },
 };
 

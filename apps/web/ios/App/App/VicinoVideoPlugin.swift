@@ -11,6 +11,7 @@ public final class VicinoVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "begin", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "writeChunk", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "finish", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readChunk", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise)
     ]
     private let queue = DispatchQueue(label: "mx.vicino.video")
@@ -18,6 +19,9 @@ public final class VicinoVideoPlugin: CAPPlugin, CAPBridgedPlugin {
     private let outputMax = 10 * 1024 * 1024
     private let chunkMax = 192 * 1024
     private let ttl: TimeInterval = 15 * 60
+    // AVFoundation elige cómo leer un archivo por su extensión: sin ella no ve ninguna pista y todo
+    // video se rechaza. Con .mov abre los MP4 y los MOV.
+    private static let inputName = "input.mov"
     private var active: Session?
     private var root: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -31,6 +35,7 @@ public final class VicinoVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         let output: URL
         var written = 0
         var finishing = false
+        var ready = false
         var exporter: AVAssetExportSession?
         var pending: CAPPluginCall?
         var inputDimensions = CGSize.zero
@@ -40,7 +45,7 @@ public final class VicinoVideoPlugin: CAPPlugin, CAPBridgedPlugin {
             self.id = id
             self.expected = expected
             directory = root.appendingPathComponent(id, isDirectory: true)
-            input = directory.appendingPathComponent("input")
+            input = directory.appendingPathComponent(VicinoVideoPlugin.inputName)
             output = directory.appendingPathComponent("output.mp4")
         }
     }
@@ -58,7 +63,7 @@ public final class VicinoVideoPlugin: CAPPlugin, CAPBridgedPlugin {
     }
     private func erase(_ directory: URL) {
         // Delete fixed filenames only; never recursively follow caller-controlled paths.
-        try? FileManager.default.removeItem(at: directory.appendingPathComponent("input"))
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(Self.inputName))
         try? FileManager.default.removeItem(at: directory.appendingPathComponent("output.mp4"))
         try? FileManager.default.removeItem(at: directory)
     }
@@ -178,8 +183,10 @@ public final class VicinoVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         poll(session)
     }
+    // Del disco: URL guarda la primera lectura, que llega con el archivo recién creado y vacío.
     private func fileSize(_ url: URL) -> Int {
-        (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        return (attributes?[.size] as? NSNumber)?.intValue ?? 0
     }
     private func poll(_ session: Session) {
         guard active === session, session.pending != nil, let exporter = session.exporter else { return }
@@ -211,8 +218,24 @@ public final class VicinoVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         session.pending = nil
         session.exporter = nil
         try? FileManager.default.removeItem(at: session.input)
-        pending?.resolve(["uri": session.output.absoluteString, "size": size, "duration": duration])
-        // Keep output until JS has fetched it; cancel is also the idempotent release method.
+        session.ready = true
+        pending?.resolve(["size": size, "duration": duration])
+        // Keep output until JS has read it; cancel is also the idempotent release method.
+    }
+    // El iPhone no deja que la página, que es https, lea capacitor://. El video regresa por el puente,
+    // en bloques como los de ida.
+    @objc func readChunk(_ call: CAPPluginCall) {
+        queue.async {
+            do {
+                let session = try self.session(call)
+                guard session.ready, let offset = call.getInt("offset"), offset >= 0 else { throw Failure.invalid }
+                let handle = try FileHandle(forReadingFrom: session.output)
+                defer { try? handle.close() }
+                try handle.seek(toOffset: UInt64(offset))
+                guard let data = try handle.read(upToCount: self.chunkMax), !data.isEmpty else { throw Failure.invalid }
+                call.resolve(["data": data.base64EncodedString()])
+            } catch { call.reject("Bloque de video inválido") }
+        }
     }
     @objc func cancel(_ call: CAPPluginCall) {
         queue.async {

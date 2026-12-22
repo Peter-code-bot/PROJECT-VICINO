@@ -9,7 +9,9 @@ import { cn } from "@/lib/utils";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { createClient } from "@/lib/supabase/client";
 import { nombrarModerador, quitarModerador } from "@/app/(marketplace)/comunidades/actions";
+import { avisarError } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
+import { MENSAJE_SE_PUEDE_REPETIR } from "@/lib/comunidades/errores";
 import type { MiembroComunidad } from "@/lib/comunidades/tipos";
 import type { PadronCompartido } from "./use-padron";
 
@@ -68,11 +70,12 @@ export function ModeradoresPanel({ communityId, padron, topeModeradores, error }
       nombrar
         ? nombrarModerador({ community_id: communityId, user_id: m.user_id })
         : quitarModerador({ community_id: communityId, user_id: m.user_id }),
+      MENSAJE_SE_PUEDE_REPETIR,
     );
     setEnCurso(null);
     if ("error" in r) {
       cambiarRol(m.user_id, rolPrevio);
-      toast.error(r.error);
+      avisarError(r.error);
       return;
     }
     cambiarRol(m.user_id, r.data.role);

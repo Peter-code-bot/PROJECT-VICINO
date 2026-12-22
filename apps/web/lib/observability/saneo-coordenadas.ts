@@ -242,22 +242,29 @@ const UUID = /[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}/i;
  * Con la bandeja unificada (chat multicuentas) encendida, el navegador de una
  * cuenta tambien consulta como otra cuenta guardada en el telefono, y esos
  * filtros llevan el id de la otra cuenta y los de sus chats:
- * "or(buyer_id.eq.<id>,seller_id.eq.<id>)". En Sentry quedarian dentro de la
- * sesion de la primera y unirian dos cuentas de la misma persona, asi que un
- * UUID sale como una coordenada. Con el interruptor apagado los ids se quedan:
- * sirven para diagnosticar y no unen nada.
+ * "or(buyer_id.eq.<id>,seller_id.eq.<id>)". Tambien los lleva lo que escribe
+ * como ella (un mensaje, marcar leido) y la direccion de su chat y de sus fotos.
+ * En Sentry quedarian dentro de la sesion de la primera y unirian dos cuentas de
+ * la misma persona, asi que un UUID sale como una coordenada. Con el interruptor
+ * apagado los ids se quedan: sirven para diagnosticar y no unen nada.
  *
  * El interruptor se lee en cada llamada y con la referencia literal: Next solo
  * sustituye NEXT_PUBLIC_* en el bundle del navegador cuando aparece escrita
  * completa. Si no la sustituyo y el runtime no tiene process, leerla lanza:
  * entonces la bandeja no esta encendida, y un gancho de Sentry no debe lanzar.
  */
-function podriaUnirCuentas(texto: string): boolean {
+export function podriaUnirCuentas(valor: unknown): boolean {
   try {
-    return process.env.NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA === "1" && UUID.test(texto);
+    if (process.env.NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA !== "1") return false;
+    return UUID.test(typeof valor === "string" ? valor : (JSON.stringify(valor) ?? ""));
   } catch {
     return false;
   }
+}
+
+/** Con la bandeja unificada encendida, el texto con cada UUID como [redactado]. */
+export function sinUuids(texto: string): string {
+  return podriaUnirCuentas(texto) ? texto.replace(new RegExp(UUID, "gi"), REDACTADO) : texto;
 }
 
 /**

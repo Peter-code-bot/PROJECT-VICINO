@@ -1,9 +1,15 @@
+import { tomarMapaTemprano } from "./mapa-temprano";
+
 export type MapPreviewInput = { center: { lat: number; lng: number } | null; theme: "light" | "dark" };
 export type MapPreviewState = { url: string | null; status: "empty" | "pending" | "ready" | "error" | "expired" };
 const EMPTY: MapPreviewState = { url: null, status: "empty" };
 const TTL_MS = 300_000;
 type Entry = { snapshot: MapPreviewState; promise: Promise<string>; controller: AbortController; expires: number; timer?: ReturnType<typeof setTimeout> };
-type Resources = { fetch: typeof fetch; createURL: (blob: Blob) => string; revokeURL: (url: string) => void; now: () => number };
+type Resources = {
+  fetch: typeof fetch; createURL: (blob: Blob) => string; revokeURL: (url: string) => void; now: () => number;
+  /** La imagen que la pagina ya habia pedido con ese mismo cuerpo, si la hay (mapa-temprano.ts). */
+  adelantada?: (cuerpo: string, corte: AbortSignal) => Promise<string> | null;
+};
 
 /** Small document-session cache. No image is written to storage or a service worker. */
 export class MapPreviewCache {
@@ -31,6 +37,15 @@ export class MapPreviewCache {
     for (const entry of this.entries.values()) this.dispose(entry);
     this.entries.clear(); keys.forEach(key => this.emit(key));
   }
+  private async descargar(cuerpo: string, corte: AbortSignal): Promise<string> {
+    const response = await this.resources.fetch("/api/map-preview", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: cuerpo, cache: "no-store", signal: corte,
+    });
+    if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) throw new Error("Preview unavailable");
+    const blob = await response.blob();
+    if (!blob.size || blob.size > 2 * 1024 * 1024 || corte.aborted) throw new Error("Preview unavailable");
+    return this.resources.createURL(blob);
+  }
   load(key: string, body: MapPreviewInput, force = false): Promise<string> {
     const cached = this.entries.get(key);
     if (!force && cached && cached.expires > this.resources.now()) return cached.promise;
@@ -45,14 +60,9 @@ export class MapPreviewCache {
     this.entries.set(key, entry);
     entry.promise = (async () => {
       try {
-        const response = await this.resources.fetch("/api/map-preview", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-          cache: "no-store", signal: entry.controller.signal,
-        });
-        if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) throw new Error("Preview unavailable");
-        const blob = await response.blob();
-        if (!blob.size || blob.size > 2 * 1024 * 1024 || entry.controller.signal.aborted || this.entries.get(key) !== entry) throw new Error("Preview unavailable");
-        const url = this.resources.createURL(blob);
+        const cuerpo = JSON.stringify(body);
+        const url = await (this.resources.adelantada?.(cuerpo, entry.controller.signal) ?? this.descargar(cuerpo, entry.controller.signal));
+        if (entry.controller.signal.aborted || this.entries.get(key) !== entry) { this.resources.revokeURL(url); throw new Error("Preview unavailable"); }
         clearTimeout(entry.timer);
         entry.snapshot = { url, status: "ready" };
         entry.expires = this.resources.now() + this.ttl;
@@ -74,7 +84,7 @@ export class MapPreviewCache {
 
 export const mapPreviewCache = new MapPreviewCache({
   fetch: (...args) => fetch(...args), createURL: blob => URL.createObjectURL(blob),
-  revokeURL: url => URL.revokeObjectURL(url), now: () => Date.now(),
+  revokeURL: url => URL.revokeObjectURL(url), now: () => Date.now(), adelantada: tomarMapaTemprano,
 });
 export const emptyMapPreview = () => EMPTY;
 export const clearMapPreviews = () => mapPreviewCache.clear();

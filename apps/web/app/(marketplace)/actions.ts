@@ -92,8 +92,7 @@ export async function getMoreFeedProducts(
   //
   // Ya no se manda un evento a Sentry por peticion bloqueada. El escenario
   // que este guard existe para frenar --un script raspando-- es exactamente
-  // el que habria inundado Sentry; el volumen vive en las analytics de
-  // Upstash, que es donde no cuesta cuota de errores.
+  // el que habria inundado Sentry.
   //
   // LO QUE ESTO NO CUBRE: search_nearby_products_v4 es SECURITY DEFINER con
   // GRANT EXECUTE a anon, y la anon key viaja en el bundle del cliente. Quien

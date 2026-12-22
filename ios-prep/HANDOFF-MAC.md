@@ -261,7 +261,16 @@ Javier ya implementó FCM end-to-end para web + Android (commits `3b72435`, `7f1
 | Emails or Text Messages | Yes | No | App Functionality | Chat entre usuarios |
 | Product Interaction | Yes | No | App Functionality, Analytics | Favoritos, actividad diaria y métricas del panel |
 | **Crash Data** | **No** | **No** | **App Functionality** | **Sentry (H2)** |
-| **Performance Data** | **No** | **No** | **Analytics** | **Sentry (H2)** |
+| **Performance Data** | **No** | **No** | **App Functionality, Analytics** | **Sentry (H2)** |
+| **Other Diagnostic Data** | **No** | **No** | **App Functionality, Analytics** | **Lo declaran Sentry y Firebase** |
+| **Other Data Types** | **No** | **No** | **Analytics** | **Lo declara Firebase Messaging (avisos)** |
+
+Las dos últimas filas no están en nuestro `PrivacyInfo.xcprivacy`, ni hacen falta ahí: cada librería
+trae su propio manifiesto y Xcode los suma en el informe. En la etiqueta sí van, porque Apple pide
+incluir [lo que recogen las librerías](https://developer.apple.com/app-store/app-privacy-details/).
+Firebase también declara Device ID sin ligarlo a la persona; nosotros lo guardamos con la cuenta, así
+que va ligado. Revisado el 22-dic-2026 con sentry-cocoa 9.28.0 y firebase-ios-sdk 12.14.0: si cambia
+la versión de alguna, volver a mirar el informe.
 
 NSPrivacyTracking = false. Tracking Domains = vacío.
 
@@ -288,6 +297,7 @@ NSPrivacyTracking = false. Tracking Domains = vacío.
 
 - Scheme toolbar → destination = **Any iOS Device (arm64)**.
 - **Product → Archive** (2-10 min).
+- Después de archivar, subir a Sentry los nombres de esa versión: `bash scripts/subir-simbolos-iphone.sh` (paso 6 de iPhone en `docs/PUBLICAR-APPS-2026-12-21.md`).
 - Organizer → seleccionar archive → **Distribute App → App Store Connect → Upload**.
 - Xcode genera certs Distribution + profile App Store automáticamente (Automatic signing).
 - Upload (~5 min) + procesamiento Apple (10-60 min). Llega email cuando esté listo.

@@ -4,7 +4,7 @@ import { NotificationList } from "./notification-list";
 import { WeeklyAppointmentsWidget } from "@/components/appointments/weekly-widget";
 import { Bell } from "lucide-react";
 
-export const metadata = { title: "Notificaciones — VICINO" };
+export const metadata = { title: "Notificaciones" };
 
 // Instancia unica y congelada: la comparten todas las filas cuyo `data` no es
 // un diccionario, y nadie debe escribir en ella.

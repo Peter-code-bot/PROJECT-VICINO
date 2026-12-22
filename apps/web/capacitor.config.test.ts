@@ -170,6 +170,34 @@ test("Android: el plugin de video no lee numeros con getLong", () => {
   assert.doesNotMatch(leer("android/app/src/main/java/com/vicino/mx/VicinoVideoPlugin.java"), /\.getLong\(/);
 });
 
+test("iPhone: el plugin de video guarda el archivo con extension", () => {
+  // AVFoundation elige como leer un archivo por su extension: con uno llamado «input» no ve
+  // ninguna pista y la app rechazaba todos los videos. Guardar y borrar usan el mismo nombre.
+  const plugin = leer("ios/App/App/VicinoVideoPlugin.swift");
+  assert.match(plugin, /inputName = "input\.mov"/);
+  assert.equal(plugin.match(/appendingPathComponent\((Self|VicinoVideoPlugin)\.inputName\)/g)?.length, 2);
+  assert.doesNotMatch(plugin, /"input"/);
+});
+
+test("iPhone: el video convertido regresa por el puente, no por una direccion", () => {
+  // La pagina es https y el iPhone no le deja leer capacitor://. Se probo el 22-dic-2026 en iOS 26.5:
+  // con .mp4, por rangos y con otra extension, la lectura muere con «Load failed».
+  const plugin = leer("ios/App/App/VicinoVideoPlugin.swift");
+  assert.match(plugin, /CAPPluginMethod\(name: "readChunk", returnType: CAPPluginReturnPromise\)/);
+  assert.match(plugin, /@objc func readChunk\(_ call: CAPPluginCall\)/);
+  assert.match(plugin, /guard session\.ready,/, "solo se lee un video ya revisado");
+  assert.match(plugin, /read\(upToCount: self\.chunkMax\)/, "nunca cruza el video entero en un mensaje");
+  assert.doesNotMatch(plugin, /"uri":/);
+  // Con «uri» la pagina sabe que es Android, que si puede leer el archivo por su direccion.
+  assert.match(leer("android/app/src/main/java/com/vicino/mx/VicinoVideoPlugin.java"), /\.put\("uri",/);
+});
+
+test("iPhone: el plugin de video lee el tamano del disco, no el que URL guardo", () => {
+  // URL se queda con la primera lectura fuera del hilo principal. La primera llega con el
+  // archivo recien creado, asi que el plugin leia 0 y rechazaba todo lo que convertia.
+  assert.doesNotMatch(leer("ios/App/App/VicinoVideoPlugin.swift"), /SizeKey/);
+});
+
 test("Android: la version de tienda sale con el codigo reducido", () => {
   // Google Play lo pide desde el 15-feb-2027 a las apps con mas de 10 MB de
   // codigo compilado (VICINO: 15.5 MB en el AAB 9): al menos 25 % de ofuscacion,
@@ -194,4 +222,27 @@ test("Android: las reglas conservan las anotaciones de Capacitor sin apagar la r
   // Cualquiera de estas baja los porcentajes de toda la app.
   assert.doesNotMatch(reglas, /-dont(obfuscate|optimize|shrink)\b/);
   assert.doesNotMatch(reglas, /-keep\s+(?:public\s+)?class\s+(?:\*\*|com\.getcapacitor\.\*\*|androidx\.\*\*|com\.google\.\*\*)/);
+});
+
+test("TestFlight: solo se lanza a mano y la llave de Apple solo entra al trabajo protegido", () => {
+  // El repositorio es publico. Con otro disparador, o con la llave fuera del entorno que pide
+  // aprobacion, cualquier rama podria usarla (docs/TESTFLIGHT-DESDE-GITHUB.md).
+  const flujo = leer("../../.github/workflows/testflight.yml").replace(/\r\n/g, "\n");
+  assert.equal(flujo.match(/^on:\n((?: .*\n)+)/m)?.[1], "  workflow_dispatch:\n");
+  const [cabeza = "", trabajos = ""] = flujo.split(/^jobs:$/m);
+  assert.deepEqual(trabajos.match(/^ {2}[^\s#].*/gm), ["  antes:", "  compilar:", "  subir:"]);
+  const [, antes = "", compilar = "", subir = ""] = trabajos.split(/^ {2}[^\s#].*$/m);
+  // Guardado para todo el repositorio, un secreto llega a cualquier rama. Este trabajo no entra al
+  // entorno: solo pregunta si ve alguno, nunca recibe su valor.
+  for (const secreto of ["KEY_ID", "ISSUER_ID", "KEY_P8"]) {
+    assert.ok(antes.includes(`secrets.APP_STORE_CONNECT_${secreto} != ''`), secreto);
+  }
+  // Fuera de esas preguntas, solo «subir» toca los secretos o el entorno. GitHub no distingue mayúsculas.
+  const sinLlave = [cabeza, antes.replace(/secrets\.\w+ != ''/g, ""), compilar].join("\n");
+  assert.doesNotMatch(sinLlave, /secrets|environment/i);
+  assert.match(compilar, /^ {4}needs: antes$/m);
+  assert.match(subir, /^ {4}environment: app-store$/m);
+  assert.doesNotMatch(subir, /pnpm|npm |setup-node/, "esta maquina no instala nada");
+  // Una etiqueta como @v4 la puede mover quien controle esa accion; un commit no.
+  for (const [, version] of flujo.matchAll(/uses: \S+@(\S+)/g)) assert.match(version ?? "", /^[0-9a-f]{40}$/);
 });

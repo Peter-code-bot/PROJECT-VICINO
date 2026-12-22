@@ -31,7 +31,7 @@
  * diagnosticar.
  */
 
-import { REDACTADO, esClaveDeUbicacion, redactarCoordenadas } from "./saneo-coordenadas";
+import { REDACTADO, esClaveDeUbicacion, podriaUnirCuentas, redactarCoordenadas } from "./saneo-coordenadas";
 
 export { REDACTADO } from "./saneo-coordenadas";
 
@@ -240,4 +240,10 @@ export function crearSanitizeBody(
   };
 }
 
-export const sanitizeBodySupabase: SanitizeBody = crearSanitizeBody(COLUMNAS_REDACTADAS);
+const sinDatosDePersona = crearSanitizeBody(COLUMNAS_REDACTADAS);
+
+/** Con la bandeja unificada encendida, ademas sale lo que lleve un UUID, como en los filtros (podriaUnirCuentas). */
+export const sanitizeBodySupabase: SanitizeBody = (tabla, clave, valor) => {
+  const limpio = sinDatosDePersona(tabla, clave, valor);
+  return podriaUnirCuentas(limpio) ? REDACTADO : limpio;
+};
