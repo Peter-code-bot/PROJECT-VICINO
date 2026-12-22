@@ -119,7 +119,9 @@ export function AdminPanel({
   function escribirDescripcion(texto: string) {
     setDescripcion(texto);
     setDescRecuperada(false);
-    recordarDescripcionPendiente(detalle.id, miUserId, texto.trim() === descGuardada ? null : texto);
+    // Mientras se guarda otra, volver a la de antes tambien es un cambio por guardar.
+    const nadaPorGuardar = !guardandoDesc && texto.trim() === descGuardada;
+    recordarDescripcionPendiente(detalle.id, miUserId, nadaPorGuardar ? null : texto);
   }
 
   async function guardarDescripcion() {

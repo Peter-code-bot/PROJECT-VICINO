@@ -259,18 +259,20 @@ test("administrar: sin nada por guardar no queda ninguna descripcion pendiente",
   assert.equal(sessionStorage.guardado.size, 0, "se guardo");
 });
 
-test("administrar: lo que se escribe mientras se guarda sigue pendiente", async () => {
-  const sessionStorage = pestana();
-  let contestar: (respuesta: unknown) => void = () => {};
-  const panel = await administrar(() => new Promise((listo) => (contestar = listo)), { sessionStorage });
-  panel.escribir("textarea", "La nueva");
-  const envio = panel.tocar("Guardar");
-  panel.escribir("textarea", "La nueva, y algo mas");
-  contestar({ data: { descripcion: "La nueva" } });
-  await envio;
-  await reposo();
-  assert.equal(descripcionDe(await administrar(cortada, { sessionStorage })), "La nueva, y algo mas");
-});
+for (const texto of ["La nueva, y algo mas", "La de antes"]) {
+  test(`administrar: «${texto}», escrito mientras se guarda «La nueva», sigue pendiente`, async () => {
+    const sessionStorage = pestana();
+    let contestar: (respuesta: unknown) => void = () => {};
+    const panel = await administrar(() => new Promise((listo) => (contestar = listo)), { sessionStorage });
+    panel.escribir("textarea", "La nueva");
+    const envio = panel.tocar("Guardar");
+    panel.escribir("textarea", texto);
+    contestar({ data: { descripcion: "La nueva" } });
+    await envio;
+    await reposo();
+    assert.equal(descripcionDe(await administrar(cortada, { sessionStorage, descripcion: "La nueva" })), texto);
+  });
+}
 
 test("administrar: si se perdio la respuesta pero la descripcion si se guardo, al volver no queda nada pendiente", async () => {
   const sessionStorage = pestana();
