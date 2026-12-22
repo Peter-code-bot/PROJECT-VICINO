@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 interface UserAvatarProps {
   src?: string | null;
@@ -35,7 +36,7 @@ const SIZES_HINT = {
 
 export function UserAvatar({ src, name, size = "md", className }: UserAvatarProps) {
   const [errored, setErrored] = useState(false);
-  const initial = (name?.trim()[0] ?? "?").toUpperCase();
+  const initial = inicialDeNombre(name);
   const show = src && !errored;
 
   return (

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { createClient } from "@supabase/supabase-js";
-import { cargarReal } from "../../../lib/pruebas/cargar-real";
+import { cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
 
 type ModerationActions = typeof import("./actions");
 
@@ -26,8 +26,13 @@ async function cargarAcciones(options: {
   roles: Array<{ role: string }>;
   usuario?: { id: string } | null;
   rpcHandler?: (name: string, cuerpo: unknown) => { status: number; body: unknown };
+  /** Lo que contesta el limite de escrituras cuando ya no queda cupo. */
+  sinCupo?: string;
+  /** Las filas que devuelve critical_reports al guardar el aviso. */
+  avisos?: Array<{ id: string }>;
 }) {
   const rpcCalls: Array<{ name: string; cuerpo: unknown }> = [];
+  const escrituras: Array<{ metodo: string; recurso: string; id: string | null; cuerpo: unknown }> = [];
   const fetchFalso: typeof fetch = async (entrada, init) => {
     const url = new URL(entrada instanceof Request ? entrada.url : String(entrada));
     const recurso = url.pathname.replace(/^\/rest\/v1\//, "");
@@ -64,7 +69,15 @@ async function cargarAcciones(options: {
     if (metodo === "HEAD") {
       return new Response(null, { status: 200, headers: { "Content-Range": "0-0/0" } });
     }
-    return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (metodo !== "GET") {
+      escrituras.push({ metodo, recurso, id: url.searchParams.get("id"), cuerpo });
+      // Como PostgREST: sin .select() una escritura no devuelve filas.
+      if (!new Headers(init?.headers).get("Prefer")?.includes("return=representation")) {
+        return new Response(null, { status: 204 });
+      }
+    }
+    const filas = recurso === "critical_reports" ? (options.avisos ?? []) : [];
+    return new Response(JSON.stringify(filas), { status: 200, headers: { "Content-Type": "application/json" } });
   };
 
   const client = createClient("https://supabase-falso.invalid", "anon-prueba", {
@@ -84,20 +97,21 @@ async function cargarAcciones(options: {
     },
   };
 
+  const sentry = sentryEspia();
   const mod = await cargarReal<ModerationActions>("app/admin/moderation/actions.ts", {
     stubs: {
-      "@sentry/nextjs": { captureMessage: () => {}, captureException: () => {} },
+      "@sentry/nextjs": sentry,
       "@/lib/revalidate-session": { revalidatePath: async () => {} },
       "@/lib/supabase/server": { createClient: async () => supabaseFalso },
       "@/lib/rate-limit": {
         writeRateLimit: null,
         adminSecurityRateLimit: null,
-        enforce: async () => ({ ok: true }),
+        enforce: async () => (options.sinCupo ? { ok: false, error: options.sinCupo } : { ok: true }),
       },
     },
   });
 
-  return { mod, rpcCalls };
+  return { mod, rpcCalls, escrituras, sentry };
 }
 
 test("suspendUser, unsuspendUser y markAuthorityNotified rechazan moderadores sin lanzar excepcion y exigen clave a admins", async (t) => {
@@ -129,6 +143,30 @@ test("suspendUser, unsuspendUser y markAuthorityNotified rechazan moderadores si
   });
 });
 
+test("el aviso a la autoridad guarda folio, nota y fecha; su fila de la bitacora la escribe la base", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const id = "00000000-0000-4000-8000-000000000066";
+  const clave = randomBytes(20).toString("base64url");
+
+  await conEntorno({ ADMIN_SECURITY_PASSWORD: clave, VERCEL_ENV: "preview" }, async () => {
+    const guardado = await cargarAcciones({ roles: [{ role: "admin" }], avisos: [{ id }] });
+    assert.deepEqual(await guardado.mod.markAuthorityNotified(id, "FOLIO-DE-PRUEBA", "Por telefono", clave), {
+      success: true,
+    });
+    assert.deepEqual(guardado.escrituras.map(({ metodo, recurso, id: cual }) => [metodo, recurso, cual]), [
+      ["PATCH", "critical_reports", `eq.${id}`],
+    ]);
+    const { authority_notified_at: fecha, ...resto } = guardado.escrituras[0]?.cuerpo as Record<string, string>;
+    assert.ok(Math.abs(Date.now() - Date.parse(fecha ?? "")) < 60_000);
+    assert.deepEqual(resto, { authority_notification_reference: "FOLIO-DE-PRUEBA", notes: "Por telefono" });
+
+    const ninguno = await cargarAcciones({ roles: [{ role: "admin" }], avisos: [] });
+    assert.deepEqual(await ninguno.mod.markAuthorityNotified(id, "FOLIO-DE-PRUEBA", undefined, clave), {
+      error: "El elemento no existe o ya fue procesado.",
+    });
+  });
+});
+
 test("resolveReport usa RPC atomica, valida UUID con Zod y no filtra mensajes crudos de Postgres", async () => {
   const reportId = "00000000-0000-4000-8000-000000000077";
   const { mod, rpcCalls } = await cargarAcciones({
@@ -144,4 +182,68 @@ test("resolveReport usa RPC atomica, valida UUID con Zod y no filtra mensajes cr
   assert.equal(errResp.error, "No se pudo resolver el reporte.");
   assert.ok(!errResp.error.includes("detalle interno sensible sql"));
   assert.equal(rpcCalls[0]?.name, "moderate_resolve_report_atomic");
+});
+
+test("quien modera oculta o restaura cada contenido por su tipo y su id", async () => {
+  const id = "00000000-0000-4000-8000-000000000088";
+  for (const [accion, tipo, oculto] of [
+    ["unhideListing", "product", false],
+    ["unhideReview", "review", false],
+    ["unhideMessage", "message", false],
+    ["hideCommunityPost", "community_post", true],
+    ["unhideCommunityPost", "community_post", false],
+    ["unhideCommunityEvent", "community_event", false],
+  ] as const) {
+    const moderador = await cargarAcciones({ roles: [{ role: "moderator" }] });
+    assert.deepEqual(await moderador.mod[accion](id), { success: true }, accion);
+    assert.deepEqual(
+      moderador.rpcCalls,
+      [
+        {
+          name: "moderate_set_content_hidden",
+          cuerpo: { p_target_type: tipo, p_target_id: id, p_hidden: oculto },
+        },
+      ],
+      accion,
+    );
+
+    assert.ok((await moderador.mod[accion]("no-es-uuid")).error, `${accion} valida el id`);
+    assert.equal(moderador.rpcCalls.length, 1, `${accion} no llama con un id invalido`);
+
+    const sinRol = await cargarAcciones({ roles: [] });
+    assert.deepEqual(await sinRol.mod[accion](id), { error: "No autorizado" }, accion);
+    assert.equal(sinRol.rpcCalls.length, 0, accion);
+
+    const sinCupo = await cargarAcciones({ roles: [{ role: "moderator" }], sinCupo: "Demasiados cambios" });
+    assert.deepEqual(await sinCupo.mod[accion](id), { error: "Demasiados cambios" }, accion);
+    assert.equal(sinCupo.rpcCalls.length, 0, `${accion} respeta el limite de escrituras`);
+  }
+});
+
+test("moderar lo propio se explica con su motivo y no cuenta como fallo del sistema", async () => {
+  const id = "00000000-0000-4000-8000-000000000088";
+  const propio = await cargarAcciones({
+    roles: [{ role: "moderator" }],
+    rpcHandler: () => ({ status: 403, body: { code: "42501", message: "forbidden: contenido propio" } }),
+  });
+  for (const respuesta of [
+    await propio.mod.unhideReview(id),
+    await propio.mod.unhideListing(id),
+    await propio.mod.resolveReport(id, { hideTarget: true }),
+    await propio.mod.dismissReport(id),
+    await propio.mod.dismissReportsForTarget("listing", id),
+  ]) {
+    assert.deepEqual(respuesta, {
+      error: "No puedes moderar tu propio contenido. Pídeselo a otra persona del equipo.",
+    });
+  }
+  assert.equal(propio.rpcCalls.length, 5);
+  assert.equal(propio.sentry.captureException.llamadas.length, 0);
+
+  const sinPermiso = await cargarAcciones({
+    roles: [{ role: "moderator" }],
+    rpcHandler: () => ({ status: 403, body: { code: "42501", message: "forbidden: admin or moderator required" } }),
+  });
+  assert.deepEqual(await sinPermiso.mod.dismissReport(id), { error: "No autorizado" });
+  assert.equal(sinPermiso.sentry.captureException.llamadas.length, 1);
 });

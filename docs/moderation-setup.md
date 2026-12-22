@@ -34,11 +34,23 @@ por email y flujo CSAM.
   triggers `BEFORE UPDATE/DELETE` con `RAISE EXCEPTION` en
   `critical_reports` y `audit_log` (defense-in-depth contra
   `service_role` BYPASSRLS).
+- `supabase/migrations/20261221201500_moderacion_permisos_del_equipo.sql`
+  Quien modera no decide sobre su propio contenido, los reportes cambian de
+  estado solo por los RPC del panel y cada veredicto de verificación escribe
+  su fila de `audit_log` en la misma transacción.
+- `supabase/migrations/20261221203500_reports_tipo_evento.sql` y
+  `supabase/migrations/20261221203600_moderacion_de_eventos.sql`
+  El evento de comunidad como contenido reportable (`community_event`): se
+  oculta y se restaura por su id, junto con su hilo si lo tiene.
+- `supabase/migrations/20261221220500_reportes_ritmo_y_aviso_anotado.sql`
+  Hasta 10 reportes por hora y por cuenta, contados al guardar, y la fila de
+  `audit_log` del aviso a la autoridad en la misma transacción que el aviso.
 
 ### 1.2 API routes
 - `apps/web/app/api/reports/route.ts` (POST) — crea reportes con validación zod,
-  self-report check, manejo amistoso de UNIQUE constraint, rate limit aplicado
-  vía middleware (10/hora/IP en `lib/security/rate-limit.ts`).
+  self-report check, manejo amistoso de UNIQUE constraint y rate limit en la
+  propia ruta (10/hora por cuenta y 30/hora por IP, en `lib/rate-limit.ts`). El
+  de la cuenta lo vuelve a contar la base al guardar.
 - `apps/web/app/api/admin/report-webhook/route.ts` (POST) — handler del
   Database Webhook de Supabase. Verifica `x-webhook-secret`, manda email vía
   Resend, dedup de bursts (>5 en 5 min), email URGENTE para CSAM.
@@ -54,12 +66,14 @@ por email y flujo CSAM.
   - `app/(marketplace)/perfil/profile-header.tsx` (perfil público)
   - `app/(marketplace)/perfil/profile-tabs.tsx` (reseñas en perfil)
   - `app/(marketplace)/chat/[id]/chat-window.tsx` (mensajes ajenos)
+  - `components/comunidades/eventos/evento-detalle.tsx` (evento, con sesión)
 
 ### 1.4 Admin panel
-- Índice `/admin/moderation` con 4 cards + banner CSAM.
-- Sub-páginas: `/reviews`, `/listings`, `/users`, `/messages`, `/critical`.
+- Índice `/admin/moderation` con una card por tipo de contenido + banner CSAM.
+- Sub-páginas: `/reviews`, `/listings`, `/users`, `/messages`,
+  `/community-posts`, `/community-events`, `/critical`.
 - Componente compartido `report-row-actions.tsx` con acciones Resolver,
-  Desestimar, Suspender (admin-only).
+  Restaurar, Desestimar (o las dos a la vez), Suspender (admin-only).
 - Form CSAM `critical/critical-report-form.tsx` para registrar denuncia.
 
 ### 1.5 Legales
@@ -198,8 +212,9 @@ infantil`:
    - Banner rojo en `/admin/moderation`.
 
 ### 4.5 Rate limit
-1. Hacer 11 POST consecutivos a `/api/reports` desde la misma IP.
-2. El 11º debe responder 429 con `Retry-After`.
+1. Con una misma cuenta, enviar 11 reportes de contenidos distintos en menos de
+   una hora.
+2. El 11º debe responder 429.
 
 ### 4.6 Self-report
 1. Como B (autor), intentar reportar tu propio producto via el modal.
@@ -228,7 +243,8 @@ Supabase enviará el webhook desde IPs conocidas. **TODO post-MVP:** migrar
 a HMAC del payload con `timingSafeEqual` cross-runtime para resistir leaks
 de logs.
 
-### 5.3 Auto-hide solo en `listing` y `review`
+### 5.3 Auto-hide a los 3 reportes: no en `user` ni en `message`
+`listing`, `review`, `community_post` y `community_event` se ocultan solos.
 Para `user` y `message`, el threshold de 3 reportes NO oculta automáticamente
 (riesgo de abuso > beneficio). Solo CSAM dispara auto-hide en estos targets.
 El admin debe ocultarlos manualmente via panel.
@@ -273,9 +289,9 @@ un falso negativo expone contenido CSAM real durante horas.
    hora desde la alerta. Si el reporte es abusivo:
    a. **Desestimar** el reporte en `/admin/moderation/users` (o el target
       type correspondiente). Esto cambia `reports.status='dismissed'`.
-   b. **Unhide manual** del target: `UPDATE products_services SET is_hidden
-      = FALSE WHERE id = ...` (o equivalente para los otros 3 tipos),
-      registrado en `audit_log` vía la action server-side.
+   b. **Restaurar** el contenido desde la misma fila de su cola
+      («Desestimar y restaurar» hace las dos cosas); queda en `audit_log`.
+      Una cuenta la restaura un admin con la clave de seguridad del panel.
    c. **Considerar suspender al reporter** si el patrón de abuso es
       reiterado (≥2 falsos positivos child_safety en 30 días).
 3. **`critical_reports` row queda registrado** (es inmutable post-Fase 5
@@ -303,10 +319,10 @@ payload, comparado con `timingSafeEqual`.
 Eliminar también el trigger `trg_reviews_sync_visibility`. La fuente única
 pasa a ser `reviews.is_hidden` y `public.reports`.
 
-### 6.3 Migrar rate limit a Vercel KV
-**Cuándo:** cuando volumen >= 1000 reportes/mes.
-**Qué:** reemplazar `Map` in-memory en `lib/security/rate-limit.ts` por
-Vercel KV / Upstash Redis para que el límite sea consistente cross-isolate.
+### 6.3 Rate limit compartido entre instancias (hecho)
+`lib/rate-limit.ts` usa Upstash Redis. Además, la base cuenta los reportes de
+cada cuenta al guardarlos (`20261221220500`), así que ese tope vale aunque
+Upstash no responda.
 
 ### 6.4 Migrar ReportModal a Drawer
 **Cuándo:** cuando se ejecute el bloque de a11y estructural (Bloque 7).
@@ -322,11 +338,9 @@ derivado de reportes y bloqueos. Esta corrida NO modifica el aviso.
 
 ### 6.6 Coordinación con Bloque 6 (auth security middleware)
 **Cuándo:** cuando se ejecute Bloque 6.
-**Qué:** el rate limit de `/api/reports` está implementado dentro del
-`middleware.ts` existente vía la entrada en `RATE_LIMITS`. Cuando Bloque 6
-introduzca middleware adicional para auth/login/register, **mantener un
-solo `middleware.ts` con un `matcher`** y consolidar reglas de rate limit en
-el mismo `RATE_LIMITS` map.
+**Qué:** el rate limit de `/api/reports` va en la propia ruta, con los límites de
+`lib/rate-limit.ts`; `proxy.ts` no lo aplica. Un límite nuevo para auth, login o
+registro se define en ese mismo archivo.
 
 ### 6.7 Auto-recálculo de ratings cuando admin oculta review
 **Cuándo:** mejora menor.
@@ -350,7 +364,7 @@ trigger AFTER UPDATE OF is_hidden que dispare el recálculo.
 | Webhook handler | `apps/web/app/api/admin/report-webhook/route.ts` |
 | Modal de reporte | `apps/web/components/moderation/report-modal.tsx` |
 | Bloqueo de usuario | `apps/web/lib/moderation/use-block-user.ts` |
-| Rate limit config | `apps/web/lib/security/rate-limit.ts` |
+| Rate limit config | `apps/web/lib/rate-limit.ts` |
 | Acciones server admin | `apps/web/app/admin/moderation/actions.ts` |
 | Tipos compartidos | `packages/shared/src/validators/moderation.ts` |
 | T&C secciones 13–14 | `apps/web/app/(marketplace)/terminos/page.tsx` |

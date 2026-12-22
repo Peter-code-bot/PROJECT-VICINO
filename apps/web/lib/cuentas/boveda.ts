@@ -120,6 +120,22 @@ export function suscribirBoveda(alCambiar: () => void): () => void {
   };
 }
 
+/**
+ * La boveda que ve el registro de clientes por cuenta (BovedaDelRegistro, en
+ * cliente-de-cuenta.ts): oye cada cambio, de esta pestaña o de otra, y cuenta
+ * lo que hay AHORA en localStorage. Nunca la instantanea de React: en la pasada
+ * de hidratacion es la del servidor, sin cuentas, y el registro soltaria el
+ * cliente del chat recien abierto. Vive aqui para que puertos.ts y las pruebas
+ * usen la misma.
+ */
+export const bovedaDelRegistro: {
+  suscribir(alCambiar: () => void): () => void;
+  cuentas(): ReadonlySet<string>;
+} = {
+  suscribir: suscribirBoveda,
+  cuentas: () => new Set(leerCuentas().map((cuenta) => cuenta.userId)),
+};
+
 function escribir(cuentas: Cuenta[]): boolean {
   let escrito = false;
   try {

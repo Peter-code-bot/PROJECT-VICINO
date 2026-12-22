@@ -3,7 +3,7 @@ import { Capacitor, type PluginListenerHandle, type PermissionState } from "@cap
 import { App } from "@capacitor/app";
 import { PushNotifications, Token, PushNotificationSchema, ActionPerformed } from "@capacitor/push-notifications";
 import { createClient } from "@/lib/supabase/client";
-import { reportarError, reportarMensaje } from "@/lib/observability/reportar";
+import { reportarError } from "@/lib/observability/reportar";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { FCM_TOKEN_DEEP_LINK_PREFIX } from "@/lib/auth/deep-link-constants";
@@ -43,13 +43,15 @@ function rutaInternaDePush(data: unknown): string | null {
 async function saveTokenToProfile(tokenValue: string, retries = 3) {
   const supabase = createClient();
   let lastError: Error | null = null;
+  let errorDeSesion: Error | null = null;
   let lastContext: { code: string | null; details: string | null; hint: string | null } = {
     code: null,
     details: null,
     hint: null,
   };
   for (let i = 0; i < retries; i++) {
-    const { data: { session } } = await supabase.auth.getSession();
+    const { data: { session }, error: falloAlLeer } = await supabase.auth.getSession();
+    errorDeSesion = falloAlLeer;
     if (session?.user) {
       // Un UPDATE de 0 filas no es error en PostgREST (204 sin cuerpo): sin
       // .select() un perfil inexistente o una fila filtrada por la policy
@@ -77,27 +79,21 @@ async function saveTokenToProfile(tokenValue: string, retries = 3) {
       await new Promise(r => setTimeout(r, 1000));
     }
   }
-  // "No hubo sesion activa" NO es un error, y reportarlo como tal enterraba la
-  // senal de verdad.
-  //
-  // El hook vive en el layout raiz, o sea que tambien se monta en /login. Tras
-  // cerrar sesion —y en cada arranque en frio sobre /login— el permiso sigue
-  // concedido, el registro devolvia su token y esta funcion gastaba sus tres
-  // reintentos contra una sesion que no existe para acabar reportando a Sentry
-  // un fallo que no lo era, una vez por cada cierre de sesion. Es exactamente
-  // el tipo de ruido que ya sepulto senales reales en este proyecto.
-  //
-  // Se queda como aviso informativo en vez de desaparecer porque el caso sigue
-  // siendo interesante cuando NO viene de /login: un token que llega justo
-  // mientras la sesion se va (el puente de iOS es asincrono) es una carrera
-  // real, y el registro siguiente la arregla. El registro solo se intenta ya
-  // con sesion comprobada (ver registrarDispositivo), asi que esto pasa a ser
-  // una rareza y no la norma.
   if (!lastError) {
-    reportarMensaje("Token de push recibido sin sesion activa: no se guardo", {
-      level: "info",
-      tags: { hook: "usePushNotifications", platform: Capacitor.getPlatform() },
-    });
+    // Que no haya sesion no es un fallo. Firebase crea el token por su cuenta la
+    // primera vez que se abre la app, antes de que nadie entre, y el plugin lo
+    // entrega por el mismo evento que el que si pedimos. No hay fila de profiles
+    // donde guardarlo y no se pierde: al entrar, registrarDispositivo lo vuelve
+    // a pedir. Avisarlo solo metia ruido (CAPACITOR-B).
+    //
+    // No poder LEER la sesion si importa: la persona puede estar dentro. Es
+    // aviso y no error porque se reintenta en el siguiente paso a primer plano.
+    if (errorDeSesion) {
+      reportarError(errorDeSesion, {
+        level: "warning",
+        tags: { hook: "usePushNotifications", accion: "guardarToken", platform: Capacitor.getPlatform() },
+      });
+    }
     return;
   }
 
@@ -158,6 +154,48 @@ async function crearCanalAndroid(): Promise<void> {
 }
 
 /**
+ * Cuanto se espera la respuesta a un registro. En iOS el token de FCM no viene
+ * con el evento del plugin: el AppDelegate se lo pide a Firebase y lo entrega
+ * por appUrlOpen. La primera vez eso sale a la red, y el margen es para una
+ * conexion lenta.
+ */
+const ESPERA_DEL_TOKEN_MS = 30_000;
+
+/**
+ * Cuando pidio la app el registro que sigue sin respuesta, o null.
+ *
+ * Es del modulo y no del hook porque lo piden dos sitios: pedirPermisoPush(),
+ * desde su pantalla, y registrarDispositivo(), desde el layout.
+ */
+let registroPedidoEn: number | null = null;
+
+async function registrarTelefono(): Promise<void> {
+  // Antes de llamar: la respuesta puede llegar sin esperar a que register() acabe.
+  registroPedidoEn = Date.now();
+  try {
+    await PushNotifications.register();
+  } catch (error) {
+    // Sin registro no hay respuesta que esperar.
+    cerrarEsperaDelToken();
+    throw error;
+  }
+}
+
+/**
+ * Cierra la espera y dice si seguia abierta: cada registro vale para UNA
+ * entrega. La que llegue fuera de la espera se descarta; al volver a la app el
+ * telefono se registra otra vez y el token vuelve a llegar.
+ */
+function cerrarEsperaDelToken(): boolean {
+  const pedidoEn = registroPedidoEn;
+  registroPedidoEn = null;
+  if (pedidoEn === null) return false;
+  const pasaron = Date.now() - pedidoEn;
+  // Negativo: atrasaron la hora del telefono. Se da por vencida.
+  return pasaron >= 0 && pasaron < ESPERA_DEL_TOKEN_MS;
+}
+
+/**
  * Lee el permiso sin pedir nada. Seguro de llamar en cualquier render.
  */
 export async function leerPermisoPush(): Promise<EstadoPermisoPush> {
@@ -197,7 +235,7 @@ export async function pedirPermisoPush(): Promise<EstadoPermisoPush> {
     if (estado !== "concedido") return estado;
 
     await crearCanalAndroid();
-    await PushNotifications.register();
+    await registrarTelefono();
     return "concedido";
   } catch (err) {
     reportarError(err, {
@@ -264,7 +302,7 @@ export function usePushNotifications() {
         if (!isSubscribed) return;
 
         await crearCanalAndroid();
-        await PushNotifications.register();
+        await registrarTelefono();
         // La marca se mantiene aqui, donde se sabe de verdad para quien se
         // registro. Asi el aviso de sesion de abajo no repite el registro que
         // acaba de hacer el arranque.
@@ -291,12 +329,20 @@ export function usePushNotifications() {
         // HACK DE PLAN C: El AppDelegate nativo nos envía el token FCM por un evento de Deep Link interno.
         fcmUrlHandle = await App.addListener('appUrlOpen', async (data) => {
           if (!isSubscribed) return;
-          if (data.url.startsWith(FCM_TOKEN_DEEP_LINK_PREFIX)) {
+          // El puente es solo de iOS: en Android el token llega por 'registration'.
+          if (Capacitor.getPlatform() === "ios" && data.url.startsWith(FCM_TOKEN_DEEP_LINK_PREFIX)) {
             const nativeFcmToken = data.url.split(FCM_TOKEN_DEEP_LINK_PREFIX)[1];
             // Guard: bajo noUncheckedIndexedAccess split(...)[1] es string|undefined.
             // Tambien protege contra un URL "vicino://fcm-token/" sin token.
             if (!nativeFcmToken) {
               console.error("FCM bridge: deep link sin token");
+              return;
+            }
+            // La espera se cierra ANTES del primer await: cuenta si el registro
+            // estaba pedido cuando llego el token, no cuando se termine de leer
+            // el permiso.
+            if (!cerrarEsperaDelToken() || (await leerPermisoPush()) !== "concedido") {
+              console.warn("FCM bridge: token descartado, no responde a un registro vigente");
               return;
             }
             console.log("Push token received via native bridge (ios)"); // sin el token: pendiente A1
@@ -329,6 +375,8 @@ export function usePushNotifications() {
 
         // 1b. Error de registro
         await PushNotifications.addListener('registrationError', (error: unknown) => {
+          // El registro fallo: ya no hay respuesta que esperar.
+          cerrarEsperaDelToken();
           // Dato externo: viene del puente nativo, no del tipo de nadie.
           const detalle =
             error instanceof Error
@@ -459,7 +507,11 @@ export function usePushNotifications() {
         //    deduplica por cuenta a proposito: aqui lo que pudo cambiar es el
         //    permiso o el token, no quien esta dentro.
         const handle = await App.addListener("appStateChange", ({ isActive }) => {
-          if (!isActive) return;
+          if (!isActive) {
+            // Al volver se pide otro registro: el de antes ya no cuenta.
+            cerrarEsperaDelToken();
+            return;
+          }
           void registrarDispositivo("primer-plano");
         });
         if (!isSubscribed) {

@@ -78,6 +78,8 @@ export async function approveVerification(verificationId: string, userId: string
   // profiles UPDATE + trust_level_verification upsert) with a single
   // SECURITY DEFINER function that runs them in one implicit
   // transaction. Migration: 20260528000003_rpc_approve_verification_atomic.
+  // Desde 20261221201500 la misma transaccion escribe tambien la fila de
+  // audit_log: aqui no se escribe otra.
   const { error: rpcError } = await supabase.rpc(
     "approve_verification_atomic",
     {
@@ -134,32 +136,6 @@ export async function approveVerification(verificationId: string, userId: string
     // NO abortar — el approval ya fue atomico en el RPC.
   }
 
-  // audit_log fuera del RPC atomico: rastro legal post-hoc, la prueba canonica
-  // de la aprobacion es seller_verification.reviewed_at que escribe el RPC.
-  // La policy admins_insert_audit si permite esta escritura, pero supabase-js
-  // no lanza en error de PostgREST: sin leer `error` un fallo se perdia entero.
-  const { error: auditError } = await supabase.from("audit_log").insert({
-    actor_id: user.id,
-    action: "approve_verification",
-    target_type: "verification",
-    target_id: parsed.data.verification_id,
-    metadata: { userId: parsed.data.user_id },
-  });
-
-  if (auditError) {
-    Sentry.captureException(auditError, {
-      tags: { action: "approveVerification", step: "post_rpc_audit_log" },
-      contexts: {
-        verification: { id: parsed.data.verification_id },
-        supabase: {
-          code: (auditError as { code?: string }).code,
-          details: (auditError as { details?: string }).details,
-        },
-      },
-    });
-    // NO abortar — audit_log es trazabilidad post-hoc, no estado canonico.
-  }
-
   return { success: true };
 }
 
@@ -208,7 +184,8 @@ export async function rejectVerification(verificationId: string, note: string) {
   // que cualquier policy.
   //
   // Por eso aprobar si funcionaba: pasa por approve_verification_atomic, que
-  // es SECURITY DEFINER. Rechazar ahora tiene su espejo.
+  // es SECURITY DEFINER. Rechazar ahora tiene su espejo, que tambien escribe su
+  // fila de audit_log (20261221201500).
   // `p_note` viaja como cadena y no como null porque el codegen de Supabase
   // NO declara nulables los argumentos de una RPC: el tipo generado dice
   // `p_note: string`. No cambia el dato guardado — la funcion hace
@@ -230,30 +207,6 @@ export async function rejectVerification(verificationId: string, note: string) {
       });
     }
     return { error: mensajeDeVeredicto(rpcError, "rechazar") };
-  }
-
-  // La policy admins_insert_audit permite esta escritura, pero supabase-js no
-  // lanza en error de PostgREST: sin leer `error` un fallo se pierde entero.
-  const { error: auditError } = await supabase.from("audit_log").insert({
-    actor_id: user.id,
-    action: "reject_verification",
-    target_type: "verification",
-    target_id: parsed.data.verification_id,
-    metadata: { note: nota },
-  });
-
-  if (auditError) {
-    Sentry.captureException(auditError, {
-      tags: { action: "rejectVerification", step: "audit_log" },
-      contexts: {
-        verification: { id: parsed.data.verification_id },
-        supabase: {
-          code: (auditError as { code?: string }).code,
-          details: (auditError as { details?: string }).details,
-        },
-      },
-    });
-    // NO abortar — audit_log es trazabilidad post-hoc, no estado canonico.
   }
 
   // Avisar al vendedor. Via notify_user_as_staff (SECURITY DEFINER, valida

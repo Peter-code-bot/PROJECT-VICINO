@@ -129,6 +129,31 @@ async function test() {
     await invoke("createProduct", form({ ...base, descripcion: "a".repeat(5000) }));
     assert.equal(state.record.descripcion.length, 5000);
   });
+  // La acción no recibe el FormData como se armó: en el multipart cada salto de
+  // línea viaja como \r\n. En el campo y en la base cuenta uno.
+  const recibido = (data) => new Response(data).formData();
+  const llena = "linea\n".repeat(10).padEnd(5000, "x");
+  await run("crear guarda una descripción que llena su campo, con sus saltos de línea", async () => {
+    const result = await invoke("createProduct", await recibido(form({ ...base, descripcion: llena })));
+    assert.equal(result.redirect, "/comida/producto-prueba?from=publication");
+    assert.equal(state.record.descripcion, llena);
+  });
+  await run("editar guarda una descripción que llena su campo, con sus saltos de línea", async () => {
+    const result = await invoke("updateProductFull", PRODUCT_ID, await recibido(form({ descripcion: llena })));
+    assert.equal(result.redirect, "/comida/producto-prueba?from=publication");
+    assert.equal(state.record.descripcion, llena);
+  });
+  for (const [campo, valor, error] of [
+    ["titulo", "x".repeat(121), "Título: máximo 120 caracteres."],
+    ["descripcion", "x".repeat(5001), "Descripción: máximo 5,000 caracteres."],
+    ["precio", 100000000, "Precio: el máximo es 99,999,999."],
+  ]) {
+    await run(`pasarse del tope de ${campo} se explica en español al crear y al editar`, async () => {
+      assert.deepEqual(await invoke("createProduct", form({ ...base, [campo]: valor })), { error });
+      assert.deepEqual(await invoke("updateProductFull", PRODUCT_ID, form({ ...base, [campo]: valor })), { error });
+      assert.equal(state.writes.length, 0);
+    });
+  }
   for (const [campo, valor] of [["descripcion", "a".repeat(5001)], ["estado", "inventado"]]) {
     await run(`crear rechaza ${campo} inválido sin escribir`, async () => {
       assert.ok((await invoke("createProduct", form({ ...base, [campo]: valor }))).error);
@@ -183,6 +208,12 @@ async function test() {
     await invoke("createProduct", form(base));
     assert.equal(state.writes[0].ubicacion_precision, "aproximada");
   });
+  await run("crear no inventa un radio de entrega, tampoco con el 5 que manda un formulario abierto de antes", async () => {
+    // Va null escrito: la columna tiene DEFAULT 5 y omitirla guardaria ese 5.
+    await invoke("createProduct", form(base));
+    await invoke("createProduct", form({ ...base, delivery_radius_km: 5 }));
+    assert.deepEqual(state.writes.map((fila) => fila.delivery_radius_km), [null, null]);
+  });
   await run("crear en exacta sin confirmar no escribe", async () => {
     assert.ok((await invoke("createProduct", form({ ...base, ubicacion_precision: "exacta" }))).error);
     assert.equal(state.writes.length, 0);
@@ -201,7 +232,7 @@ async function test() {
     assert.equal(state.writes.length, 0);
     await invoke("updateProductFull", PRODUCT_ID, form({ ...campos, ubicacion_precision: "aproximada" }));
     assert.equal(state.writes.length, 1);
-    assert.deepEqual(tocaUbicacion(state.writes[0]).sort(), [...UBICACION].sort());
+    assert.deepEqual(tocaUbicacion(state.writes[0]).sort(), ["ubicacion", "ubicacion_geo", "ubicacion_precision"]);
     assert.equal(state.writes[0].ubicacion_geo, "SRID=4326;POINT(-98.1 19.1)");
     assert.equal(state.writes[0].ubicacion_precision, "aproximada");
   });

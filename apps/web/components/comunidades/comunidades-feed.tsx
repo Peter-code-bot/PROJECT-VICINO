@@ -245,6 +245,7 @@ export function ComunidadesFeed({
   const botonFundar = (
     <div className="flex flex-col items-center gap-2">
       <button
+        suppressHydrationWarning
         type="button"
         onClick={() => setFundar(true)}
         disabled={fundarBloqueado}
@@ -332,7 +333,7 @@ export function ComunidadesFeed({
                         <Link href={`/comunidades/${s.community_id}`} className="block truncate font-medium text-[color:var(--fg)]">
                           {s.community_nombre}
                         </Link>
-                        <p className="text-xs text-[color:var(--fg-muted)]">Enviada {formatRelativeTime(s.created_at)}</p>
+                        <p suppressHydrationWarning className="text-xs text-[color:var(--fg-muted)]">Enviada {formatRelativeTime(s.created_at)}</p>
                       </div>
                       <button
                         type="button"
@@ -444,7 +445,7 @@ export function ComunidadesFeed({
         className="boton-flotante-vidrio"
         data-extendido={fundarBloqueado ? "" : undefined}
       >
-        {fundarBloqueado ? (falta ? `En ${falta}` : "Sin cupo") : undefined}
+        {fundarBloqueado ? <span suppressHydrationWarning>{falta ? `En ${falta}` : "Sin cupo"}</span> : undefined}
       </Button>}
 
       {fundar && (

@@ -17,6 +17,9 @@ import {
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 
 type ErrorPostgrest = { code?: string; message?: string };
+type ResultadoModeracion = { error?: string; success?: boolean };
+
+const NO_EXISTE = "El elemento no existe o ya fue procesado.";
 
 const MODERATION_TARGET: Record<ReportTargetType, string> = {
   listing: "product",
@@ -24,6 +27,7 @@ const MODERATION_TARGET: Record<ReportTargetType, string> = {
   message: "message",
   user: "profile",
   community_post: "community_post",
+  community_event: "community_event",
 };
 
 async function requireAdminSafe() {
@@ -39,6 +43,11 @@ function mensajeErrorModeracion(
   accion: string,
   fallback: string,
 ): string {
+  // Una regla del equipo, no un fallo: quien modera no decide sobre lo suyo.
+  if (error.message?.includes("contenido propio")) {
+    return "No puedes moderar tu propio contenido. Pídeselo a otra persona del equipo.";
+  }
+
   Sentry.captureException(error, {
     tags: { action: accion },
     contexts: { supabase: { code: error.code } },
@@ -48,7 +57,7 @@ function mensajeErrorModeracion(
     return "No autorizado";
   }
   if (error.code === "P0002" || error.message?.includes("no encontrado")) {
-    return "El elemento no existe o ya fue procesado.";
+    return NO_EXISTE;
   }
   if (error.code === "22023") {
     return "Parámetros inválidos para esta acción de moderación.";
@@ -295,72 +304,67 @@ export async function unsuspendUser(userId: string, claveDeSeguridad?: string) {
   return { success: true };
 }
 
-export async function unhideListing(listingId: string) {
+/**
+ * Oculta o restaura un contenido por su id. Las cuentas no pasan por aqui:
+ * suspender y restaurar personas es de admin y pide la clave.
+ */
+async function setContentHidden(
+  targetType: Exclude<ReportTargetType, "user">,
+  targetId: string,
+  hidden: boolean,
+  accion: string,
+  fallback: string,
+): Promise<ResultadoModeracion> {
   const ctx = await requireAdminOrModerator();
   if (!ctx) return { error: "No autorizado" };
 
   const rate = await enforce(writeRateLimit, `write:${ctx.user.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const parsedId = moderateTargetIdSchema.safeParse(listingId);
+  const parsedId = moderateTargetIdSchema.safeParse(targetId);
   if (!parsedId.success) {
-    return { error: parsedId.error.issues[0]?.message ?? "Publicación inválida" };
+    return { error: parsedId.error.issues[0]?.message ?? "Contenido inválido" };
   }
 
   const { error } = await ctx.supabase.rpc("moderate_set_content_hidden", {
-    p_target_type: "product",
-    p_target_id: parsedId.data,
-    p_hidden: false,
-  });
-
-  if (error) {
-    return {
-      error: mensajeErrorModeracion(error, "unhideListing", "No se pudo restaurar el producto."),
-    };
-  }
-
-  await revalidatePath("/admin/moderation");
-  return { success: true };
-}
-
-async function setCommunityPostHidden(postId: string, hidden: boolean) {
-  const ctx = await requireAdminOrModerator();
-  if (!ctx) return { error: "No autorizado" };
-
-  const rate = await enforce(writeRateLimit, `write:${ctx.user.id}`);
-  if (!rate.ok) return { error: rate.error };
-
-  const parsedId = moderateTargetIdSchema.safeParse(postId);
-  if (!parsedId.success) {
-    return { error: parsedId.error.issues[0]?.message ?? "Publicación inválida" };
-  }
-
-  const { error } = await ctx.supabase.rpc("moderate_set_content_hidden", {
-    p_target_type: MODERATION_TARGET.community_post,
+    p_target_type: MODERATION_TARGET[targetType],
     p_target_id: parsedId.data,
     p_hidden: hidden,
   });
-
-  if (error) {
-    return {
-      error: mensajeErrorModeracion(
-        error,
-        hidden ? "hideCommunityPost" : "unhideCommunityPost",
-        "No se pudo actualizar la publicación.",
-      ),
-    };
-  }
+  if (error) return { error: mensajeErrorModeracion(error, accion, fallback) };
 
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
 
-export async function hideCommunityPost(postId: string) {
-  return setCommunityPostHidden(postId, true);
+export async function unhideListing(listingId: string): Promise<ResultadoModeracion> {
+  return setContentHidden("listing", listingId, false, "unhideListing", "No se pudo restaurar el producto.");
 }
 
-export async function unhideCommunityPost(postId: string) {
-  return setCommunityPostHidden(postId, false);
+export async function unhideReview(reviewId: string): Promise<ResultadoModeracion> {
+  return setContentHidden("review", reviewId, false, "unhideReview", "No se pudo restaurar la reseña.");
+}
+
+export async function unhideMessage(messageId: string): Promise<ResultadoModeracion> {
+  return setContentHidden("message", messageId, false, "unhideMessage", "No se pudo restaurar el mensaje.");
+}
+
+export async function hideCommunityPost(postId: string): Promise<ResultadoModeracion> {
+  return setContentHidden("community_post", postId, true, "hideCommunityPost", "No se pudo ocultar la publicación.");
+}
+
+export async function unhideCommunityPost(postId: string): Promise<ResultadoModeracion> {
+  return setContentHidden(
+    "community_post",
+    postId,
+    false,
+    "unhideCommunityPost",
+    "No se pudo restaurar la publicación.",
+  );
+}
+
+export async function unhideCommunityEvent(eventId: string): Promise<ResultadoModeracion> {
+  return setContentHidden("community_event", eventId, false, "unhideCommunityEvent", "No se pudo restaurar el evento.");
 }
 
 // =============================================================================
@@ -395,15 +399,19 @@ export async function markAuthorityNotified(
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
 
-  const notifiedAt = new Date().toISOString();
-  const { error } = await supabase
+  // La fila de audit_log es prueba legal de la notificación a la autoridad
+  // mexicana competente (FGR / Policía Cibernética), con retención mínima de 5
+  // años según docs/moderation-setup.md. La escribe la base en la misma
+  // transacción que este UPDATE (20261221220500): se guardan los dos o ninguno.
+  const { data: guardados, error } = await supabase
     .from("critical_reports")
     .update({
-      authority_notified_at: notifiedAt,
+      authority_notified_at: new Date().toISOString(),
       authority_notification_reference: parsed.data.reference,
       notes: parsed.data.notes ?? null,
     })
-    .eq("id", parsed.data.critical_report_id);
+    .eq("id", parsed.data.critical_report_id)
+    .select("id");
 
   if (error) {
     return {
@@ -415,26 +423,8 @@ export async function markAuthorityNotified(
     };
   }
 
-  // CRÍTICO: este audit log es prueba legal de la notificación a autoridad
-  // mexicana competente (FGR / Policía Cibernética). Retención mínima 5 años
-  // según docs/moderation-setup.md.
-  const { error: auditError } = await supabase.from("audit_log").insert({
-    actor_id: admin.id,
-    action: "notify_authority",
-    target_type: "critical_report",
-    target_id: parsed.data.critical_report_id,
-    metadata: {
-      authority_reference: parsed.data.reference,
-      notes: parsed.data.notes ?? null,
-      notified_at: notifiedAt,
-    },
-  });
-  if (auditError) {
-    Sentry.captureException(auditError, {
-      tags: { action: "markAuthorityNotified", step: "audit_log" },
-      contexts: { supabase: { code: auditError.code } },
-    });
-  }
+  // Sin fila no se guardó ningún aviso, y no puede darse por registrado.
+  if (guardados.length === 0) return { error: NO_EXISTE };
 
   await revalidatePath("/admin/moderation/critical");
   return { success: true };

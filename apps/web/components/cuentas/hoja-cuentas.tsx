@@ -6,7 +6,10 @@ import Link from "next/link";
 import { Check, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { BottomSheet } from "@/components/product/bottom-sheet";
+import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { useNoLeidosPorCuenta } from "@/hooks/use-no-leidos-cuentas";
+import { etiquetaNoLeidos } from "@/lib/chat/textos-de-cuenta";
 import { cn } from "@/lib/utils";
 import { buscarCuenta, guardarCuenta, MAX_CUENTAS, type Cuenta } from "@/lib/cuentas/boveda";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
@@ -43,6 +46,8 @@ type Ocupado =
 export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasProps) {
   const router = useRouter();
   const cuentas = useCuentas();
+  // Los no leidos de cada dormida (ChatUnreadProvider); vacio con el interruptor apagado.
+  const { porCuenta } = useNoLeidosPorCuenta();
   const [ocupado, setOcupado] = useState<Ocupado>(null);
   const [error, setError] = useState<string | null>(null);
   const abiertaRef = useRef(open);
@@ -204,6 +209,7 @@ export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasPro
         {dormidas.map((cuenta) => {
           const nombre = nombreVisible(cuenta);
           const cambiando = ocupado?.tipo === "cambiar" && ocupado.userId === cuenta.userId;
+          const noLeidos = porCuenta.get(cuenta.userId) ?? 0;
           return (
             <li key={cuenta.userId} className="border-t border-border/15">
               <div className="flex items-stretch">
@@ -212,8 +218,9 @@ export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasPro
                   onClick={() => void cambiar(cuenta)}
                   disabled={!!ocupado}
                   aria-label={`Cambiar a ${nombre}`}
-                  aria-describedby={idCorreo(cuenta)}
-                  className="flex min-h-14 flex-1 items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
+                  aria-describedby={noLeidos > 0 ? `${idCorreo(cuenta)} ${idNoLeidos(cuenta)}` : idCorreo(cuenta)}
+                  // min-w-0: sin el, un nombre largo ensancha la fila y el globo queda fuera de la hoja.
+                  className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
                 >
                   {cambiando ? (
                     <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2 text-[color:var(--brand)]" aria-hidden="true" />
@@ -221,6 +228,17 @@ export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasPro
                     <UserAvatar src={cuenta.foto} name={nombre} size="md" />
                   )}
                   <FilaTexto cuenta={cuenta} />
+                  {/* «no leídos», nunca «sin leer»: el selector de la barra
+                      nativa de iOS solo debe ver el globo de Chat. */}
+                  {noLeidos > 0 && (
+                    <Badge
+                      id={idNoLeidos(cuenta)}
+                      aria-label={etiquetaNoLeidos(noLeidos)}
+                      className="h-5 min-w-5 shrink-0 justify-center border-transparent bg-danger px-1.5 font-bold text-white"
+                    >
+                      {noLeidos > 99 ? "99+" : noLeidos}
+                    </Badge>
+                  )}
                 </button>
               </div>
             </li>
@@ -264,6 +282,11 @@ export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasPro
 /** El id del correo de cada fila: las filas lo enlazan con aria-describedby. */
 function idCorreo(cuenta: Cuenta): string {
   return `cuenta-correo-${cuenta.userId}`;
+}
+
+/** El id del globo de no leidos de una dormida: su fila lo suma a la descripcion. */
+function idNoLeidos(cuenta: Cuenta): string {
+  return `cuenta-no-leidos-${cuenta.userId}`;
 }
 
 function FilaTexto({ cuenta, className }: { cuenta: Cuenta; className?: string }) {

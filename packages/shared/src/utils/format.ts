@@ -14,12 +14,17 @@ export function formatPrice(
   return mxnFormatter.format(n);
 }
 
+// Con zona fija: Vercel corre en UTC y el telefono en hora de Puebla. Sin ella,
+// todo lo creado despues de las 18:00 salia con un dia en el HTML y otro al
+// hidratar, y React volvia a pintar la pagina (VICINO-WEB-1).
 const dateFormatter = new Intl.DateTimeFormat("es-MX", {
   year: "numeric",
   month: "short",
   day: "numeric",
+  timeZone: "America/Mexico_City",
 });
 
+/** El dia de Puebla de un instante. Un dia sin hora (medianoche UTC) saldria uno antes. */
 export function formatDate(date: string | Date): string {
   return dateFormatter.format(new Date(date));
 }
@@ -28,6 +33,12 @@ const relativeFormatter = new Intl.RelativeTimeFormat("es-MX", {
   numeric: "auto",
 });
 
+/**
+ * «hace 5 minutos», con el reloj de quien lo pinta: si el minuto cambia entre
+ * medias, el servidor y el telefono escriben textos distintos. En pantalla va
+ * directo en un elemento con suppressHydrationWarning; sin eso, React repinta
+ * la pagina entera. Lo vigila apps/web/lib/textos-del-reloj.test.ts.
+ */
 export function formatRelativeTime(date: string | Date): string {
   const now = new Date();
   const target = new Date(date);
