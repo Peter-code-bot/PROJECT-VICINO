@@ -15,12 +15,16 @@ type Envio =
   | { ok: true; wamid: string }
   | { ok: false; codigo: number | null; detalle: string; mensajeUsuario: string; sinConfirmar: boolean };
 
+type RespuestaRpc = { data?: unknown; error?: { code?: string; message?: string } };
+
 interface Opciones {
   bandera?: string;
   token?: string | null;
   userId?: string | null;
   permitir?: boolean;
-  rpc?: Record<string, { data?: unknown; error?: { code?: string; message?: string } }>;
+  rpc?: Record<string, RespuestaRpc>;
+  /** Lo que contesta cerrar_envio_whatsapp cada vez que se llama. */
+  cerrar?: RespuestaRpc[];
   envio?: Envio;
   /** Lo que contesta Meta a la confirmacion de lectura; por defecto la acepta. */
   lectura?: { ok: boolean; codigo: number | null; detalle: string | null };
@@ -47,7 +51,7 @@ async function cargar(o: Opciones = {}) {
           auth: { getUser: async () => ({ data: { user: o.userId === null ? null : { id: o.userId ?? NEGOCIO } } }) },
           rpc: async (name: string, args: unknown) => {
             llamadas.push({ name, args });
-            const r = o.rpc?.[name];
+            const r = (name === "cerrar_envio_whatsapp" ? o.cerrar?.shift() : undefined) ?? o.rpc?.[name];
             return { data: r && "data" in r ? r.data : null, error: r?.error ?? null };
           },
           from: () => ({
@@ -206,6 +210,18 @@ test("si cerrar falla despues de un envio aceptado, el resultado sigue siendo ok
   const r2 = await noEncontrado.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" });
   assert.deepEqual(r2, { ok: true, mensajeId: MENSAJE });
   assert.equal(noEncontrado.sentry.captureMessage.llamadas.length, 1);
+});
+
+test("si la base falla al cerrar, se intenta una vez mas con lo mismo: si a la segunda queda, no hay nada que avisar", async () => {
+  const caida = { error: { code: "57P01", message: "caida" } };
+  // `false` a la segunda es que la primera si lo cerro y se perdio la respuesta.
+  for (const data of [true, false]) {
+    const f = await cargar({ rpc: { preparar_envio_whatsapp: { data: PREPARADO } }, cerrar: [caida, { data }] });
+    assert.deepEqual(await f.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" }), { ok: true, mensajeId: MENSAJE });
+    const args = { p_mensaje_id: MENSAJE, p_wamid: WAMID };
+    assert.deepEqual(cerrarDe(f).map((l) => l.args), [args, args]);
+    assert.equal(f.sentry.captureException.llamadas.length + f.sentry.captureMessage.llamadas.length, 0);
+  }
 });
 
 test("marcar leida: pone a cero en la base y manda la confirmacion de lectura con el numero del negocio", async () => {
