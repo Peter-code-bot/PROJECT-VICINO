@@ -1,7 +1,8 @@
 /**
  * Buscar con coma o paréntesis sin ubicación guardada. El término iba sin comillas
- * en el filtro .or() de PostgREST, donde la coma separa condiciones y el paréntesis
- * las cierra: la consulta fallaba y la página culpaba a la conexión.
+ * en el filtro .or() de PostgREST. La coma separa condiciones: la consulta fallaba y
+ * la página culpaba a la conexión. El paréntesis las cierra: se buscaba solo lo de
+ * antes, así que «mesa (usada)» no encontraba nada y «a)» devolvía todo.
  *
  * Corre la página real con supabase-js de verdad, y aquí se lee el filtro que sale
  * como lo lee PostgREST.
@@ -13,14 +14,14 @@ import { crearSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
 
 type Pagina = { default: (props: { searchParams: Promise<{ q: string }> }) => Promise<unknown> };
 
-/** Columna y patrón de cada condición. Lo que no se puede leer es lo que PostgREST contesta con PGRST100. */
+/** Columna y patrón de cada condición. Donde algo no encaja, PostgREST rechaza el filtro o deja de leerlo. */
 function condicionesDe(or: string): [columna: string, patron: string][] {
   const condicion = /([a-z_]+)\.ilike\.(?:"((?:[^"\\]|\\.)*)"|([^,)]*))(?:,|$)/y;
   const texto = or.slice(1, -1);
   const leidas: [string, string][] = [];
   while (condicion.lastIndex < texto.length) {
     const partes = condicion.exec(texto);
-    assert.ok(partes, `PostgREST no puede leer ${or}`);
+    assert.ok(partes, `PostgREST no lee entero ${or}`);
     leidas.push([partes[1] ?? "", partes[2]?.replace(/\\(.)/g, "$1") ?? partes[3] ?? ""]);
   }
   return leidas;
