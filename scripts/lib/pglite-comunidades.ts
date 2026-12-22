@@ -32,9 +32,9 @@
  * - Solo los indices unicos (cambian el comportamiento); ninguno de
  *   rendimiento.
  * - Como en Supabase: zona UTC, service_role con BYPASSRLS y todo lo de
- *   public, y lo que se crea despues de la base (la migracion de
- *   organizadores) nace con privilegios para anon y authenticated hasta que
- *   la migracion los revoque.
+ *   public, y lo que se crea despues de la base (las migraciones de
+ *   organizadores y de indices y cursores) nace con privilegios para anon y
+ *   authenticated hasta que la migracion los revoque.
  * - En PGlite session_user siempre es postgres: las guardas que miran
  *   session_user (la de delete_user_data) aqui siempre pasan.
  */
@@ -114,6 +114,8 @@ export const TRIGGERS_REALES: readonly string[] = [
 
 export const MIGRACION_ORGANIZADORES =
   "supabase/migrations/20261214120000_comunidades_organizadores.sql";
+export const MIGRACION_INDICES_Y_CURSORES =
+  "supabase/migrations/20261221234500_comunidades_indices_y_cursores.sql";
 
 type RolDeSesion = "authenticated" | "anon" | "service_role";
 const ROLES_DE_SESION: readonly RolDeSesion[] = ["authenticated", "anon", "service_role"];
@@ -652,25 +654,40 @@ export async function crearBaseComunidades(): Promise<PGlite> {
   }
 }
 
-/** crearBaseComunidades + MIGRACION_ORGANIZADORES, en una transaccion como apply-migration.mjs. */
-export async function crearBaseConOrganizadores(): Promise<PGlite> {
-  const ruta = join(raizDelRepo(), MIGRACION_ORGANIZADORES);
-  let migracion: string;
+/** El texto de una migracion, por su ruta desde la raiz del repo. */
+async function leerRuta(ruta: string): Promise<string> {
   try {
-    migracion = await readFile(ruta, "utf8");
+    return await readFile(join(raizDelRepo(), ruta), "utf8");
   } catch (error) {
-    throw new Error(`No pude leer ${MIGRACION_ORGANIZADORES}`, { cause: error });
+    throw new Error(`No pude leer ${ruta}`, { cause: error });
   }
+}
+
+/** crearBaseComunidades y encima cada migracion, en orden y en su propia transaccion como apply-migration.mjs. */
+async function crearBaseCon(rutas: readonly string[]): Promise<PGlite> {
+  const migraciones = await Promise.all(rutas.map(leerRuta));
   const db = await crearBaseComunidades();
   try {
-    await db.transaction(async (tx) => {
-      await tx.exec(migracion);
-    });
+    for (const migracion of migraciones) {
+      await db.transaction(async (tx) => {
+        await tx.exec(migracion);
+      });
+    }
     return db;
   } catch (error) {
     await db.close();
     throw error;
   }
+}
+
+/** crearBaseComunidades + MIGRACION_ORGANIZADORES: la base sobre la que se aplica MIGRACION_INDICES_Y_CURSORES. */
+export function crearBaseSoloOrganizadores(): Promise<PGlite> {
+  return crearBaseCon([MIGRACION_ORGANIZADORES]);
+}
+
+/** crearBaseComunidades + MIGRACION_ORGANIZADORES + MIGRACION_INDICES_Y_CURSORES. */
+export function crearBaseConOrganizadores(): Promise<PGlite> {
+  return crearBaseCon([MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES]);
 }
 
 // ---------------------------------------------------------------------------
