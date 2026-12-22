@@ -579,6 +579,11 @@ jobs:
       - name: La cita dice que es y donde aunque la publicacion este en pausa
         run: pnpm exec tsx scripts/test-citas-con-publicacion-en-pausa-sql.ts
 
+      # Desde la app, una cita se agenda de hoy a 180 dias en fecha de Puebla (20261223235000), los
+      # mismos dias que ofrece la hoja.
+      - name: Una cita se agenda de hoy a 180 dias
+        run: pnpm exec tsx scripts/test-citas-hasta-seis-meses-sql.ts
+
       # Editar una oferta pide lo mismo que hacerla (20261222210000), y nadie ve ni oferta
       # distinto que antes. La migracion se detiene si las reglas vivas no son las conocidas.
       - name: Editar una oferta pide lo mismo que hacerla

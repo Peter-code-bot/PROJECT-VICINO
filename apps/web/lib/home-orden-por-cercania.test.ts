@@ -1,7 +1,8 @@
 /**
  * Con ubicación, las filas de categoría y del campus van de lo más cercano a lo más
- * lejano. Sin ella, o si la distancia no se pudo consultar, sale primero lo más
- * nuevo. «Recientes» va siempre por fecha.
+ * lejano; sin ella, sale primero lo más nuevo. Si la distancia no se pudo consultar,
+ * las categorías salen por fecha, y el campus y «Cerca de ti» dicen que fallaron.
+ * «Recientes» va siempre por fecha.
  *
  * Corre el cargador real del inicio con supabase-js de verdad. La base contesta
  * como search_nearby_products_v4: por distancia solo si se le pide, por fecha si
@@ -18,6 +19,7 @@ type Valor = {
   categoryCarousels: [string, Lista][];
   universityProducts: Lista;
   universityCarousels: [string, Lista][];
+  universityFailure: unknown;
   masProductosInitialCursor: string | null;
   cercaDeTiResultado: { products: Lista; error?: string };
 };
@@ -42,14 +44,15 @@ const fila = ({ id, minutos, metros, categoria }: Publicada, conDistancia: boole
 const porFecha = (a: Publicada, b: Publicada) => a.minutos - b.minutos;
 
 interface Caso {
+  usuario?: { id: string } | null;
   ubicacion?: string | null;
   universidad?: string | null;
   distanciaCaida?: boolean;
 }
 
-async function inicio(publicadas: readonly Publicada[], { ubicacion = "19.0437,-98.1987", universidad = null, distanciaCaida = false }: Caso = {}) {
+async function inicio(publicadas: readonly Publicada[], { usuario = { id: "yo" }, ubicacion = "19.0437,-98.1987", universidad = null, distanciaCaida = false }: Caso = {}) {
   const { cliente } = crearSupabaseFalso({
-    usuario: { id: "yo" },
+    usuario,
     tablas: { profiles: [{ es_vendedor: false }], products_services: publicadas.toSorted(porFecha).map((p) => fila(p, false)) },
     rpc: {
       search_nearby_products_v4: (cuerpo) => {
@@ -71,7 +74,7 @@ async function inicio(publicadas: readonly Publicada[], { ubicacion = "19.0437,-
       "@sentry/nextjs": sentryEspia(),
     },
   });
-  return (await getHomeSession({ feed: "parati" }, { supabase: cliente, user: { id: "yo" } } as never)).value;
+  return (await getHomeSession({ feed: "parati" }, { supabase: cliente, user: usuario } as never)).value;
 }
 
 const leer = (lista: Lista) => lista.map(({ id }) => id).join(" ");
@@ -141,10 +144,18 @@ test("sin ubicación, primero lo más nuevo", async () => {
   assert.deepEqual(cercaDeTiResultado, { products: [] });
 });
 
-test("si la distancia no se pudo consultar, las filas salen por fecha y «Cerca de ti» lo dice", async () => {
-  const { all, categoryCarousels, cercaDeTiResultado } = await inicio(alReves(30), { distanciaCaida: true });
+test("sin sesión es igual: con ubicación, lo más cercano; sin ella, lo más nuevo", async () => {
+  for (const [ubicacion, esperadas] of [["19.0437,-98.1987", seguidas(30, 1)], [null, seguidas(1, 30)]] as const) {
+    const { categoryCarousels } = await inicio(alReves(30), { usuario: null, ubicacion });
+    assert.equal(leer(categoryCarousels[0]?.[1] ?? []), esperadas);
+  }
+});
+
+test("si la distancia no se pudo consultar, las categorías salen por fecha, y el campus y «Cerca de ti» lo dicen", async () => {
+  const { all, categoryCarousels, cercaDeTiResultado, universityFailure } = await inicio(alReves(30), { distanciaCaida: true, universidad: "BUAP" });
   assert.equal(leer(all), seguidas(1, 30));
   assert.equal(leer(categoryCarousels[0]?.[1] ?? []), seguidas(1, 30));
   assert.deepEqual(cercaDeTiResultado.products, []);
   assert.ok(cercaDeTiResultado.error);
+  assert.ok(universityFailure);
 });

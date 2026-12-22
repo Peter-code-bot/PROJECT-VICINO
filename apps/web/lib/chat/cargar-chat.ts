@@ -18,7 +18,7 @@ export type ResultadoCargarChat =
  * navegador servira para abrir el chat de otra cuenta. Isomorfo: ver contexto.ts.
  *
  * No decide la respuesta: devuelve un resultado y quien llama lo traduce (la
- * pagina, a notFound() o a un error con el texto de siempre).
+ * pagina, a la lista de chats o a un error con el texto de siempre).
  */
 export async function cargarChat(
   ctx: ContextoChat,
