@@ -1,0 +1,94 @@
+/**
+ * Lo que ve quien entra a una tienda.
+ *
+ * El orden: quien vende acomoda su cuadrícula a su gusto y solo ella veía ese
+ * orden; en su tienda salía por fecha. Los fallos: si la base no contestaba, la
+ * tienda «no existía» (404) o salía vacía, sin publicaciones ni reseñas.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buscarElementos, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
+import { crearSupabaseFalso, type OpcionesSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
+
+type Pagina = { default: (props: { params: Promise<{ id: string }> }) => Promise<unknown> };
+
+const TIENDA = "11111111-1111-4111-8111-111111111111";
+const ProfileTabs = () => null;
+const ProfileHeader = () => null;
+const CatalogQueryState = () => null;
+const CAIDA = { status: 503, body: { code: "PGRST002", message: "Could not query the database for the schema cache", details: null, hint: null } };
+const PERFIL = { id: TIENDA, nombre: "Ana", es_vendedor: true };
+
+async function tienda({ perfiles = [PERFIL], ...opciones }: Partial<OpcionesSupabaseFalso> & { perfiles?: object[] } = {}, id = TIENDA) {
+  const sentry = sentryEspia();
+  const { cliente, peticiones } = crearSupabaseFalso({
+    usuario: null,
+    tablas: { profiles: perfiles as Record<string, unknown>[], products_services: [{ id: "p1" }], reviews: [{ id: "r1" }], store_follows: [{ id: "s1" }] },
+    ...opciones,
+  });
+  const { default: Tienda } = await cargarReal<Pagina>("app/(marketplace)/vendedor/[id]/page.tsx", {
+    stubs: {
+      "@sentry/nextjs": sentry,
+      "next/navigation": { notFound: () => { throw new Error("404"); } },
+      "@/lib/supabase/server": { createClient: async () => cliente },
+      "@/lib/lealtad/datos": { membresiaPropiaEn: async () => null, programaActivoDe: async () => null },
+      "@/components/shared/catalog-query-state": { CatalogQueryState },
+      "../../perfil/profile-header": { ProfileHeader },
+      "../../perfil/profile-tabs": { ProfileTabs },
+    },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta"] },
+  });
+  const arbol = await Tienda({ params: Promise.resolve({ id }) });
+  const props = (tipo: unknown) => buscarElementos(arbol, tipo)[0]?.props as Record<string, unknown>;
+  const aviso = (panel: unknown) => (buscarElementos(panel, CatalogQueryState)[0]?.props as { section?: string } | undefined)?.section;
+  const { productsPanel, reviewsPanel, ...pestanas } = props(ProfileTabs);
+  return {
+    cabecera: props(ProfileHeader), pestanas, peticiones,
+    avisos: [aviso(productsPanel), aviso(reviewsPanel)],
+    reportados: sentry.captureException.llamadas.map(([, contexto]) => (contexto?.tags as { query?: string }).query),
+  };
+}
+
+test("las publicaciones salen en el orden que eligió quien vende", async () => {
+  const { peticiones } = await tienda();
+  const lectura = peticiones.find(({ recurso }) => recurso === "products_services");
+  assert.equal(new URL(lectura!.url).searchParams.get("order"), "sort_order.asc,created_at.desc");
+});
+
+test("sin fallos no hay avisos y los conteos son los de la base", async () => {
+  const { avisos, cabecera, pestanas, reportados } = await tienda();
+  assert.deepEqual(avisos, [undefined, undefined]);
+  assert.deepEqual([cabecera.productCount, cabecera.followersCount, cabecera.followingCount], [1, 1, 1]);
+  assert.equal(pestanas.reviewCount, undefined, "las pestañas cuentan las reseñas");
+  assert.deepEqual(reportados, []);
+});
+
+test("si las publicaciones no cargan se dice, en vez de una tienda vacía", async () => {
+  const { avisos, cabecera, reportados } = await tienda({ errores: { products_services: CAIDA } });
+  assert.deepEqual(avisos, ["las publicaciones", undefined]);
+  assert.equal(cabecera.productCount, "—");
+  assert.deepEqual(reportados, ["products_services"]);
+});
+
+for (const lado of ["buyer_to_seller", "seller_to_buyer"]) {
+  test(`si no cargan las reseñas (${lado}) se dice, y no se cuentan cero`, async () => {
+    const { avisos, pestanas, reportados } = await tienda({
+      errores: { reviews: (url) => (url.searchParams.get("review_type") === `eq.${lado}` ? CAIDA : undefined) },
+    });
+    assert.deepEqual(avisos, [undefined, "las reseñas"]);
+    assert.equal(pestanas.reviewCount, null);
+    assert.deepEqual(reportados, ["reviews"]);
+  });
+}
+
+test("un conteo de seguidores que no llega no se vuelve cero", async () => {
+  const { cabecera } = await tienda({ errores: { store_follows: CAIDA } });
+  assert.deepEqual([cabecera.followersCount, cabecera.followingCount], ["—", "—"]);
+});
+
+test("solo es 404 la tienda que no existe; si la base falla, se puede reintentar", async () => {
+  await assert.rejects(tienda({ perfiles: [] }), /^Error: 404$/);
+  const sinId = { status: 400, body: { code: "22P02", message: "invalid input syntax for type uuid", details: null, hint: null } };
+  await assert.rejects(tienda({ errores: { profiles: sinId } }, "hola"), /^Error: 404$/);
+  await assert.rejects(tienda({ errores: { profiles: CAIDA } }), /No se pudo leer la tienda/);
+});
