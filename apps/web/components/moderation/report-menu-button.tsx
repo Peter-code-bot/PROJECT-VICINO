@@ -3,9 +3,15 @@
 import { useState, useRef, useEffect } from "react";
 import { MoreVertical, Flag, UserX, Loader2, Share2 } from "lucide-react";
 import { toast } from "sonner";
-import type { ReportTargetType } from "@vicino/shared";
+import { REPORT_TARGET_LABELS, type ReportTargetType } from "@vicino/shared";
 import { ReportModal } from "./report-modal";
 import { useBlockUser } from "@/lib/moderation/use-block-user";
+
+/** Lo que sigue a «Reportar» en el menu. */
+const PALABRA_DEL_MENU: Record<ReportTargetType, string> = {
+  ...REPORT_TARGET_LABELS,
+  listing: "este producto",
+};
 
 interface ReportMenuButtonProps {
   targetType: ReportTargetType;
@@ -67,16 +73,7 @@ export function ReportMenuButton({
 
   if (hidden) return null;
 
-  const targetWord =
-    targetType === "listing"
-      ? "este producto"
-      : targetType === "user"
-        ? "usuario"
-        : targetType === "message"
-          ? "mensaje"
-          : targetType === "community_post"
-            ? "publicación"
-            : "reseña";
+  const targetWord = PALABRA_DEL_MENU[targetType];
 
   function openReportModal() {
     setMenuOpen(false);

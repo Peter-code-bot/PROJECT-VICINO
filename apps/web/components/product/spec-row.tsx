@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { formatRelativeTime } from "@vicino/shared";
 import { formatProductCondition } from "@/lib/product-condition";
 
@@ -29,7 +30,7 @@ function shortDeliveryLabel(label: string): string {
 
 interface SpecCellProps {
   label: string;
-  value: string;
+  value: ReactNode;
 }
 
 function SpecCell({ label, value }: SpecCellProps) {
@@ -58,7 +59,11 @@ export function SpecRow({ estado, deliveryLabel, createdAt, color, tipo }: SpecR
       )}
       {hasColor && <SpecCell label="COLOR" value={colorTrimmed} />}
       <SpecCell label="ENTREGA" value={shortDeliveryLabel(deliveryLabel)} />
-      <SpecCell label="PUBLICADO" value={formatRelativeTime(createdAt)} />
+      {/* «hace 5 minutos» puede ser ya 6 cuando el telefono hidrata: no es un error. */}
+      <SpecCell
+        label="PUBLICADO"
+        value={<time suppressHydrationWarning dateTime={createdAt}>{formatRelativeTime(createdAt)}</time>}
+      />
     </div>
   );
 }

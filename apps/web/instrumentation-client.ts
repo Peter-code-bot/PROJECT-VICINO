@@ -28,7 +28,13 @@ const isCapacitor =
  */
 const sentryParaSupabase = {
   startInactiveSpan: Sentry.startInactiveSpan,
-  captureException: Sentry.captureException,
+  // Una consulta que cancelamos no es un fallo, pero supabase-js la devuelve
+  // como error y la integracion la reportaba (VICINO-WEB-20 y 21): el latido de
+  // presencia al ocultar la pantalla. Si avisan lo que se corta por tiempo, que
+  // aborta con un TimeoutError como fetchConLimite, y el cerrojo (lock) de la
+  // sesion que robo otra pestaña, que el navegador tambien llama AbortError.
+  captureException: (error: unknown, pista?: Parameters<typeof Sentry.captureException>[1]) =>
+    error instanceof Error && /^AbortError: (?!.*\block\b)/i.test(error.message) ? undefined : Sentry.captureException(error, pista),
   addBreadcrumb: Sentry.addBreadcrumb,
   SEMANTIC_ATTRIBUTE_SENTRY_OP: Sentry.SEMANTIC_ATTRIBUTE_SENTRY_OP,
   SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN: Sentry.SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN,

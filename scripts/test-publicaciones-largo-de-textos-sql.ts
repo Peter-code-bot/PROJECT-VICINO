@@ -12,7 +12,9 @@
  *   - la migracion 20261214010500: cada tope vale para todos los roles, el
  *     tope exacto entra (tambien con emojis), una fila en el tope se sigue
  *     editando, y la migracion se niega si alguna fila ya pasa de un tope. Se
- *     puede reaplicar y revertir.
+ *     puede reaplicar y revertir;
+ *   - la migracion 20261221193000, que va encima: lo mismo para el tope de
+ *     2048 caracteres de cada URL de la galeria.
  *
  * La base es la cadena real de migraciones que arma products_services, sin
  * PostGIS (ubicacion_geo queda como text). estado se creo fuera de banda y aqui
@@ -39,6 +41,8 @@ const db = new PGlite();
 const ARREGLO = "20261214010500_publicaciones_topes_de_largo.sql";
 const MEDICION = "scripts/sql/medir-largo-de-textos-de-publicaciones.sql";
 const REVERSION = "docs/rollback/20261214010500_publicaciones_topes_de_largo_rollback.sql";
+const POR_URL = "20261221193000_publicaciones_tope_por_url_de_galeria.sql";
+const REVERSION_POR_URL = "docs/rollback/20261221193000_publicaciones_tope_por_url_de_galeria_rollback.sql";
 
 const V = "00000000-0000-4000-8000-000000000001"; // vendedora, duena de pv
 const W = "00000000-0000-4000-8000-000000000002"; // otro vendedor
@@ -73,6 +77,30 @@ const TOPES: Tope[] = [
   { restriccion: "products_services_gallery_sizes_hasta_2000", columna: "gallery_sizes",
     enElTope: "jsonb_build_object('a', repeat('x', 1991))",
     pasado: "jsonb_build_object('a', repeat('x', 1992))" },
+];
+/** El CHECK de 20261221193000. */
+const TOPE_POR_URL = "products_services_galeria_url_hasta_2048";
+/** Galerias con una sola URL de mas de 2048. Caben en los 10 archivos y en los
+ *  20480 del total, asi que solo puede frenarlas el tope por URL. */
+const GALERIAS_PASADAS: Array<[string, string]> = [
+  ["la unica", "ARRAY[repeat('u', 2049)]"],
+  ["la ultima de 10", "array_fill('https://a.b/c.jpg'::text, ARRAY[9]) || repeat('u', 2049)"],
+  ["de 2049 emojis", "ARRAY[repeat('\u{1F600}', 2049)]"],
+  ["de 2048 y un espacio al final", "ARRAY[repeat('u', 2048) || ' ']"],
+  ["de 2048 y un salto de linea al final", "ARRAY[repeat('u', 2048) || chr(10)]"],
+  ["despues de un NULL", "ARRAY[NULL, repeat('u', 2049)]"],
+  ["en un arreglo que empieza en el indice 5", "('[5:6]={a,' || repeat('u', 2049) || '}')::text[]"],
+  ["en un arreglo de dos dimensiones", "ARRAY[ARRAY['a', 'b'], ARRAY['c', repeat('u', 2049)]]"],
+];
+const GALERIAS_QUE_ENTRAN: Array<[string, string]> = [
+  ["10 URLs de 2048", "array_fill(repeat('u', 2048), ARRAY[10])"],
+  ["una URL de 2048 emojis", "ARRAY[repeat('\u{1F600}', 2048)]"],
+  ["una URL corta con un espacio al final", "ARRAY['https://a.b/c.jpg ']"],
+  ["un elemento NULL", "ARRAY['https://a.b/c.jpg', NULL]"],
+  ["un arreglo que empieza en el indice 5", "'[5:6]={a,b}'"],
+  ["un arreglo de dos dimensiones", "ARRAY[ARRAY['a', 'b'], ARRAY['c', 'd']]"],
+  ["una galeria vacia", "'{}'"],
+  ["NULL", "NULL"],
 ];
 /** Las columnas que mide la consulta (filas 30 a 34 y 41). */
 const MEDIDAS = [...new Set([...TEXTOS.map(([c]) => c), "galeria_imagenes", "gallery_sizes"])];
@@ -315,10 +343,11 @@ async function casosDeMedicion() {
   await caso("medicion: corre completa en una transaccion READ ONLY", async () => {
     await db.exec("SET TRANSACTION READ ONLY");
     const { filas, fila } = await medir();
-    assert.equal(filas.length, 29, `se esperaban 29 filas, salieron ${filas.length}`);
+    assert.equal(filas.length, 30, `se esperaban 30 filas, salieron ${filas.length}`);
     assert.match(fila("corre como"), /\(ve todas las filas de products_services\)$/);
     assert.match(fila("products_services: filas y primer y ultimo dia"), /^1 filas; del \d{4}-\d\d-\d\d al \d{4}-\d\d-\d\d$/);
     assert.equal(fila("migracion 20261214010500 (topes de largo) aplicada"), "no");
+    assert.equal(fila("migracion 20261221193000 (tope por URL de la galeria) aplicada"), "no");
     // Lo que pide el encabezado de la consulta: en una base sana, todas en 0.
     for (const r of filas.filter((f) => f.n >= 10 && f.n <= 25)) {
       assert.match(r.resultado, / \/ 0$/, `fila ${r.n} (${r.comprobacion}): ${r.resultado}`);
@@ -384,15 +413,24 @@ async function casosDeMedicion() {
   });
 
   await caso("medicion: ve los privilegios de tabla y los de columna", async () => {
-    await db.exec(`GRANT INSERT ON products_services TO authenticated;
-      REVOKE UPDATE (slug) ON products_services FROM authenticated;
+    await db.exec(`REVOKE INSERT (color), UPDATE (slug) ON products_services FROM authenticated;
       GRANT UPDATE (color) ON products_services TO anon;`);
-    const { fila } = await medir();
-    assert.equal(fila("authenticated: INSERT de tabla / UPDATE de tabla"), "SI / no");
-    assert.equal(fila("authenticated puede INSERT en (columnas medidas)"), await enOrden(MEDIDAS));
-    assert.equal(fila("authenticated puede UPDATE en (columnas medidas)"),
+    const porColumna = await medir();
+    assert.equal(porColumna.fila("authenticated: INSERT de tabla / UPDATE de tabla"), "no / no");
+    assert.equal(porColumna.fila("authenticated puede INSERT en (columnas medidas)"),
+      await enOrden(MEDIDAS.filter((c) => c !== "color")));
+    assert.equal(porColumna.fila("authenticated puede UPDATE en (columnas medidas)"),
       await enOrden(EDITABLES.filter((c) => c !== "slug")));
-    assert.equal(fila("anon puede INSERT o UPDATE en (columnas medidas)"), "color");
+    assert.equal(porColumna.fila("anon puede INSERT o UPDATE en (columnas medidas)"), "color");
+    // Un grant de tabla abre todas las columnas, tambien las que no tienen uno
+    // propio: color en el INSERT; slug y categoria en el UPDATE.
+    await db.exec(`GRANT INSERT, UPDATE ON products_services TO authenticated;
+      GRANT INSERT ON products_services TO anon;`);
+    const deTabla = await medir();
+    assert.equal(deTabla.fila("authenticated: INSERT de tabla / UPDATE de tabla"), "SI / SI");
+    for (const comprobacion of ["authenticated puede INSERT en", "authenticated puede UPDATE en", "anon puede INSERT o UPDATE en"]) {
+      assert.equal(deTabla.fila(`${comprobacion} (columnas medidas)`), await enOrden(MEDIDAS), comprobacion);
+    }
   });
 }
 
@@ -525,6 +563,74 @@ async function casosDeLaMigracion(arreglo: string | null, reversion: string | nu
   });
 }
 
+/** El tope por URL de la galeria, encima de los de 20261214010500. */
+async function casosDelTopePorUrl({ arreglo, reversion, antes, con }: Aplicado) {
+  for (const [cual, galeria] of GALERIAS_PASADAS) {
+    await caso(`url: una URL de mas de 2048 (${cual}) falla con 23514, la mande quien la mande`, async () => {
+      for (const rol of ["authenticated", "service_role", "postgres"]) {
+        rechazadoPor(await actualizar("galeria_imagenes", galeria, rol), TOPE_POR_URL, `${rol} guardo una URL ${cual}`);
+      }
+    });
+  }
+  await caso("url: un INSERT directo con una URL de 2049 falla con 23514", async () => {
+    rechazadoPor(await como(V,
+      `INSERT INTO public.products_services(creador_id, titulo, descripcion, precio, categoria, galeria_imagenes)
+       VALUES ($1, 't', 'd', 10, 'otros', ARRAY[repeat('u', 2049)]) RETURNING id`, [V]),
+    TOPE_POR_URL, "V publico una URL de 2049");
+  });
+  await caso("control: las demas galerias entran, se guardan tal cual y la fila se sigue editando", async () => {
+    for (const [cual, galeria] of GALERIAS_QUE_ENTRAN) {
+      aceptado(await actualizar("galeria_imagenes", galeria), `V guarda ${cual}`);
+      aceptado(await actualizar("precio", "45"), `V cambia el precio con ${cual}`);
+      assert.equal(await scalar(`SELECT galeria_imagenes IS NOT DISTINCT FROM (${galeria})::text[]
+        FROM products_services WHERE id = $1`, [pv]), true, `la galeria no quedo como se mando: ${cual}`);
+    }
+  });
+  await caso("migracion por URL: se niega si una publicacion ya trae una URL de mas de 2048", async () => {
+    await db.exec(sinTransaccion(requerir(reversion, REVERSION_POR_URL)));
+    aceptado(await actualizar("galeria_imagenes", "ARRAY['a', repeat('u', 2049)]"), "sin el tope, V guarda una URL de 2049");
+    rechazadoPor(await intentar(requerir(arreglo, POR_URL)), TOPE_POR_URL, "la migracion se aplico");
+  });
+  await caso("migracion por URL: espera el candado 5 s como mucho y deja el CHECK validado", async () => {
+    await db.exec(requerir(arreglo, POR_URL));
+    assert.equal(await scalar("SELECT current_setting('lock_timeout')"), "5s");
+    assert.equal(await scalar(`SELECT convalidated FROM pg_constraint
+      WHERE conrelid = 'public.products_services'::regclass AND conname = $1`, [TOPE_POR_URL]), true);
+  });
+  await caso("medicion: tras la migracion por URL ve su CHECK y su marca", async () => {
+    const { fila } = await medir();
+    assert.equal(fila("migracion 20261221193000 (tope por URL de la galeria) aplicada"), "si");
+    const checks = fila("CHECK de products_services").split(", ");
+    assert.ok(checks.includes(TOPE_POR_URL), `falta ${TOPE_POR_URL} o no esta validado: ${checks.join(", ")}`);
+  });
+  await caso("migracion por URL: se puede reaplicar, revertir y volver a aplicar", async () => {
+    await db.exec(requerir(arreglo, POR_URL));
+    assert.deepEqual(diferencias(con, await estado()), [], "la segunda aplicacion cambio algo");
+    await db.exec(sinTransaccion(requerir(reversion, REVERSION_POR_URL)));
+    assert.deepEqual(diferencias(antes, await estado()), [], "la reversion no deja todo como estaba");
+    await db.exec(requerir(arreglo, POR_URL));
+    assert.deepEqual(diferencias(con, await estado()), [], "reaplicar tras revertir no da lo mismo");
+  });
+}
+
+/** Una migracion, su reversion y el estado de la tabla antes y despues de ella. */
+type Aplicado = { arreglo: string | null; reversion: string | null; antes: Map<string, string>; con: Map<string, string> };
+
+/** Aplica la migracion como scripts/apply-migration.mjs: el archivo entero en
+ *  una transaccion. Con SIN_ARREGLO=1, o si falta el archivo, no aplica nada. */
+async function aplicarArreglo(nombre: string, rutaReversion: string): Promise<Aplicado> {
+  const arreglo = process.env.SIN_ARREGLO ? null : await leerSiExiste(migrationPath(nombre));
+  const reversion = process.env.SIN_ARREGLO ? null : await leerSiExiste(path.join(root, rutaReversion));
+  const antes = await estado();
+  if (arreglo) {
+    await db.exec(`BEGIN;\n${arreglo}\n;COMMIT;`);
+    await db.query("INSERT INTO supabase_migrations.schema_migrations(version) VALUES ($1)", [nombre.slice(0, 14)]);
+  } else {
+    console.log(`\n(sin ${nombre}: los casos de los huecos deben salir en rojo)\n`);
+  }
+  return { arreglo, reversion, antes, con: await estado() };
+}
+
 async function main() {
   await montarBase();
   await db.exec("CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY, name text);");
@@ -535,20 +641,10 @@ async function main() {
   // La medicion va antes de la migracion: siembra filas por encima de los topes.
   await casosDeMedicion();
 
-  const arreglo = process.env.SIN_ARREGLO ? null : await leerSiExiste(migrationPath(ARREGLO));
-  const reversion = process.env.SIN_ARREGLO ? null : await leerSiExiste(path.join(root, REVERSION));
-  const antes = await estado();
-  let con = antes;
-  if (arreglo) {
-    // Como scripts/apply-migration.mjs: el archivo entero en una transaccion.
-    await db.exec(`BEGIN;\n${arreglo}\n;COMMIT;`);
-    await db.query("INSERT INTO supabase_migrations.schema_migrations(version) VALUES ($1)", [ARREGLO.slice(0, 14)]);
-    con = await estado();
-  } else {
-    console.log(`\n(sin ${ARREGLO}: los casos de los huecos deben salir en rojo)\n`);
-  }
+  const topes = await aplicarArreglo(ARREGLO, REVERSION);
   await casosDeLargo();
-  await casosDeLaMigracion(arreglo, reversion, antes, con);
+  await casosDeLaMigracion(topes.arreglo, topes.reversion, topes.antes, topes.con);
+  await casosDelTopePorUrl(await aplicarArreglo(POR_URL, REVERSION_POR_URL));
 
   console.log(`\n${pasaron} pasaron, ${fallidos.length} fallaron`);
   if (fallidos.length) {

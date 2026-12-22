@@ -128,6 +128,17 @@ or a VICINO admin or moderator SHALL cancel it.
 - THEN `eventos_de_comunidad`, `detalle_evento` and `eventos_de_publicaciones` stop
   returning the event
 
+### Scenario: Un evento se reporta y se modera por su id
+
+- GIVEN an event, with or without its linked post
+- WHEN a signed-in person who can see the event reports it
+- THEN the report is stored with `target_type = 'community_event'`, and a person who
+  cannot see the event cannot report it
+- WHEN moderation hides the event by its id
+- THEN `eventos_de_comunidad`, `detalle_evento` and the public page stop returning it, and
+  its linked post is hidden too if it still exists
+- AND restoring the event by its id brings both back
+
 ### Scenario: El evento sobrevive a quien lo creo
 
 - GIVEN an event created by a moderator, with attendees
