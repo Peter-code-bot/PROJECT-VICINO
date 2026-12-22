@@ -10,8 +10,10 @@
  *           when push is asked again.
  *   E6      The account is no longer in the vault: «Esa cuenta ya no está en este teléfono.»
  *   E7      A's own chat (no provider) keeps today's paths.
- *   E8      A's chat renders the same DOM as the base commit 10e29e2a (the chat every
- *           user sees, with the flag on or off), glisse ids and rim images normalized.
+ *   E8      With one account on the phone, A's chat renders the same DOM as master's
+ *           chat-window.tsx (the chat every user sees, with the flag on or off), glisse
+ *           ids and rim images normalized. The base is MASTER_FUSIONADO, the last commit
+ *           of master merged here: move it with every merge that changes that file.
  *   E9-E10b «Comprobando la cuenta» and its 6 s fallbacks («Reintentar», «ya no está»).
  *   F1, F2  Item 8f. «Volver a Chats» in the shell's two notices (the chat could
  *           not open; «Esa cuenta ya no está en este teléfono.»). The shell of
@@ -48,7 +50,7 @@
  * Needs: installed Chrome (or VICINO_BROWSER_EXECUTABLE, for example the headless
  * shell: C:/Users/pc/AppData/Local/ms-playwright/chromium_headless_shell-1228/chrome-headless-shell-win64/chrome-headless-shell.exe),
  * a Next build of apps/web (.next/static, for the fonts) and the git history (it
- * reads 5383bcfd and 10e29e2a). Screenshots go to the OS temp folder.
+ * reads 5383bcfd and MASTER_FUSIONADO). Screenshots go to the OS temp folder.
  *
  * WHAT IT DEPENDS ON. It bundles real sources from strings that tsc does not
  * check. Whoever changes any of these must run it:
@@ -127,6 +129,7 @@ async function main() {
   // Task 18b.
   const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const ANTES_DE_8F = "5383bcfd";
+  const MASTER_FUSIONADO = "e287fff7";
   const NO_CARGO = "No pudimos cargar esta página";
   const NO_CARGO_DETALLE = "Comprueba tu conexión e intenta de nuevo.";
   const VOLVER = "Volver a Chats";
@@ -259,12 +262,12 @@ async function main() {
         return c;};`,
   };
 
-  const baseText = execFileSync("git", ["show", "10e29e2a:apps/web/app/(marketplace)/chat/[id]/chat-window.tsx"], { cwd: root, maxBuffer: 1 << 24 }).toString("utf8");
+  const baseText = execFileSync("git", ["show", MASTER_FUSIONADO + ":apps/web/app/(marketplace)/chat/[id]/chat-window.tsx"], { cwd: root, maxBuffer: 1 << 24 }).toString("utf8");
   // F1, F2: the shell as it was before item 8f.
   const cascaronAntesDe8f = execFileSync("git", ["show", ANTES_DE_8F + ":apps/web/app/(marketplace)/chat/[id]/chat-de-otra-cuenta.tsx"], { cwd: root, maxBuffer: 1 << 24 }).toString("utf8");
 
   /**
-   * "actual": the files on disk. "base": E8's ChatWindow of 10e29e2a.
+   * "actual": the files on disk. "base": E8's ChatWindow of MASTER_FUSIONADO.
    * "antes8f": the shell of 5383bcfd. "sesion": entradaSesion. "otra": entradaOtra.
    */
   async function bundle(version) {
@@ -625,7 +628,8 @@ async function main() {
 
   const domDe = async (version) => {
     let html = "";
-    await scenario("E8 A's chat renders (" + version + ")", { modo: "activa", pista: null, version }, async ({ page, state }) => {
+    // One account: with two, A's header also says «Respondes como», which master does not have.
+    await scenario("E8 A's chat renders (" + version + ")", { modo: "activa", pista: null, vault: [cuenta(A, "Pedro Prueba", 3)], version }, async ({ page, state }) => {
       await expect(page.getByRole("button", { name: "Confirmar venta" })).toBeEnabled();
       await expect.poll(async () => (await state()).acciones.filter((a) => a === "getChatOperations").length).toBeGreaterThan(1);
       await page.waitForTimeout(200);
@@ -649,9 +653,9 @@ async function main() {
     const domBase = sinRuidoDeGlisse(crudoBase);
     const domActual = sinRuidoDeGlisse(crudoActual);
     assert.ok(domBase.length > 1000);
-    assert.ok(domActual === domBase, "A's chat: the same DOM as the base commit 10e29e2a; " + primeraDiferencia(domActual, domBase));
+    assert.ok(domActual === domBase, "A's chat: the same DOM as master " + MASTER_FUSIONADO + "; " + primeraDiferencia(domActual, domBase));
     passed++;
-    console.log("ok   E8 A's chat DOM is identical to 10e29e2a (" + domActual.length + " chars" + (crudoActual === crudoBase ? ", byte for byte" : ", glisse ids and rim images normalized") + ")");
+    console.log("ok   E8 A's chat DOM is identical to master " + MASTER_FUSIONADO + " (" + domActual.length + " chars" + (crudoActual === crudoBase ? ", byte for byte" : ", glisse ids and rim images normalized") + ")");
   }
 
   await scenario("E9 the keychain says «activa» and the session is B: «Comprobando la cuenta», refresh; 6 s without replacement → «Reintentar»", { cfg: { [B]: { participa: "participa", cargarSiempre: "ok", realtimeToken: null, token: "activa" } }, session: { user: { id: B } } }, async ({ page, state, run }) => {
