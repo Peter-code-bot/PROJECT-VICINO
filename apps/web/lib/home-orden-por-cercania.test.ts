@@ -1,6 +1,7 @@
 /**
- * Con ubicación, las filas del inicio van de lo más cercano a lo más lejano. Sin
- * ella, o si la distancia no se pudo consultar, sale primero lo más nuevo.
+ * Con ubicación, las filas de categoría y del campus van de lo más cercano a lo más
+ * lejano. Sin ella, o si la distancia no se pudo consultar, sale primero lo más
+ * nuevo. «Recientes» va siempre por fecha.
  *
  * Corre el cargador real del inicio con supabase-js de verdad. La base contesta
  * como search_nearby_products_v4: por distancia solo si se le pide, por fecha si
@@ -80,9 +81,9 @@ const seguidas = (desde: number, hasta: number) =>
 /** p1 es la más nueva y la más lejana; la última, la más vieja y la más cercana. */
 const alReves = (cuantas: number) => Array.from({ length: cuantas }, (_, i) => publicada(`p${i + 1}`, i + 1, (cuantas - i) * 10));
 
-test("«Recientes» son las 20 más nuevas, de la más cercana a la más lejana", async () => {
+test("«Recientes» sigue por fecha, también con ubicación", async () => {
   const { all } = await inicio(alReves(120));
-  assert.equal(leer(all.slice(0, 20)), seguidas(20, 1));
+  assert.equal(leer(all), seguidas(1, 120));
 });
 
 test("cada categoría va de lo más cercano a lo más lejano y las filas no cambian de lugar", async () => {
@@ -118,7 +119,7 @@ test("en las demás filas la distancia solo sirve para ordenar: no viaja al tel�
     publicada("pan", 1, 5000), publicada("apuntes", 2, 100, "libros", "campus"),
   ], { universidad: "BUAP" });
   const filas = [all, universityProducts, ...[...categoryCarousels, ...universityCarousels].map(([, lista]) => lista)];
-  assert.deepEqual(filas.map(leer), ["apuntes pan", "apuntes", "pan", "apuntes", "apuntes"]);
+  assert.deepEqual(filas.map(leer), ["pan apuntes", "apuntes", "pan", "apuntes", "apuntes"]);
   assert.deepEqual(filas.flat().filter(({ distance_meters }) => distance_meters != null), []);
   assert.ok(cercaDeTiResultado.products.every(({ distance_meters }) => distance_meters), "«Cerca de ti» sí la enseña");
 });
