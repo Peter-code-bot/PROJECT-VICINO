@@ -19,15 +19,19 @@ function conMenosMovimiento(css: string): Array<{ desde: number; cuerpo: string 
   });
 }
 
-test("con «reducir movimiento» ningún esqueleto brilla", () => {
+test("con «reducir movimiento» ningún esqueleto brilla ni se queda con la franja detenida", () => {
   // Desde apps/web, como corre el paso de CI.
   const css = readFileSync(join(process.cwd(), "app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const brilla = css.search(/^\.skeleton \{[^}]*animation: shimmer/m);
   assert.ok(brilla >= 0, "cambió la regla que hace brillar los esqueletos");
-  const apagados = conMenosMovimiento(css)
+  const reglas = conMenosMovimiento(css)
     // Con el mismo peso, gana la regla que va después.
     .filter(({ desde }) => desde > brilla)
-    .flatMap(({ cuerpo }) => [...cuerpo.matchAll(/([^{}]+)\{\s*animation: none;?\s*\}/g)])
-    .flatMap(([, selectores = ""]) => selectores.split(",").map((selector) => selector.trim()));
-  assert.ok(apagados.includes(".skeleton"), `solo se apagan: ${apagados.join(" · ")}`);
+    .flatMap(({ cuerpo }) => [...cuerpo.matchAll(/([^{}]+)\{([^{}]*)\}/g)])
+    .filter(([, selectores = ""]) => selectores.split(",").some((selector) => selector.trim() === ".skeleton"))
+    .map(([, , declaraciones = ""]) => declaraciones)
+    .join(";");
+  assert.match(reglas, /(^|[;\s])animation: none/, "los esqueletos siguen moviéndose");
+  const fondo = /(?:^|[;\s])background: ([^;]+)/.exec(reglas)?.[1];
+  assert.ok(fondo && !fondo.includes("gradient"), "la franja queda detenida, como una mancha");
 });
