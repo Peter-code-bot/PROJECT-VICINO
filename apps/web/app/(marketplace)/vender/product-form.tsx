@@ -11,7 +11,7 @@ import {
 import { mismoPunto, type AccionUbicacion } from "@/lib/geo/escritura-ubicacion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega } from "@vicino/shared";
+import { CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega, updateProductSchema } from "@vicino/shared";
 
 const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr: false });
 const ProductMediaCropper = dynamic(
@@ -272,6 +272,46 @@ function filterCategoriesByTipo(
       return !!meta && (meta.type === tipo || meta.type === "otro");
     }),
   );
+}
+
+/**
+ * Lo que la accion rechazaria por lo escrito en los campos, con su mismo esquema y su mismo
+ * aviso. Se revisa antes de subir las fotos: si no, el aviso llega despues de subirlas, se
+ * quitan del almacen y el siguiente intento las sube otra vez.
+ *
+ * Lee cada campo como lo lee la accion en ese modo, y ninguno mas. Al editar, la accion no
+ * mira un titulo vacio ni cruza el tipo con las categorias: aqui tampoco, para no frenar
+ * un guardado que el servidor si acepta. Un campo que no viene en el envio no se revisa.
+ */
+function rechazoDeLosCampos(formData: FormData, mode: Mode): string | null {
+  const texto = (nombre: string) => {
+    const valor = formData.get(nombre);
+    return typeof valor === "string" ? valor : undefined;
+  };
+  const alCrear = mode === "create";
+  const campos: Record<string, unknown> = {};
+
+  const titulo = texto("titulo");
+  if (titulo !== undefined && (alCrear || titulo)) campos.titulo = titulo;
+  campos.descripcion = texto("descripcion");
+  if (alCrear) campos.tipo = texto("tipo");
+
+  const categorias = texto("categories");
+  if (categorias !== undefined && (alCrear || categorias)) {
+    try {
+      campos.categories = categorias ? JSON.parse(categorias) : [];
+    } catch {
+      campos.categories = [];
+    }
+  }
+
+  const ubicacion = texto("ubicacion");
+  if (ubicacion) campos.ubicacion = ubicacion;
+  const color = texto("color");
+  if (color !== undefined) campos.color = color.trim() === "" ? null : color;
+
+  const revision = updateProductSchema.safeParse(campos);
+  return revision.success ? null : revision.error.issues[0]?.message ?? "Datos inválidos";
 }
 
 /** El servidor es de una version nueva y ya no conoce la accion de este formulario: repetir el envio no sirve. */
@@ -659,7 +699,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
 
   async function handleSubmit(formData: FormData) {
     if (submittingRef.current || preparationRef.current || cropperOpen) return;
-    const validationError = validarAntesDeEnviar();
+    const validationError = validarAntesDeEnviar() ?? rechazoDeLosCampos(formData, mode);
     if (validationError) {
       setError(validationError);
       setLoading(false);
