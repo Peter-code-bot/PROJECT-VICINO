@@ -19,12 +19,39 @@
 -- que no esta en la lista usa es_admin_aal2 sin comprobar su nivel a la vista, la
 -- verificacion se detiene y la nombra: hay que decidir cual de las dos le toca.
 --
+-- No entra si es_admin_aal2 o es_admin_panel cambiaron desde que se escribio.
+--
 -- Sin BEGIN/COMMIT: la transaccion la pone quien la aplica.
 -- Reversion: docs/rollback/20261223110000_metricas_panel_rol_y_segundo_factor_rollback.sql
 -- Prueba: scripts/test-metricas-panel-segundo-factor-sql.mjs
 -- Idempotente.
 
 SET LOCAL lock_timeout = '5s';
+
+-- ---------------------------------------------------------------------------
+-- 0. Las dos comprobaciones son las que esta migracion conoce
+-- ---------------------------------------------------------------------------
+DO $preflight$
+DECLARE
+  v_aal2 text;
+  v_panel text;
+BEGIN
+  SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_aal2
+    FROM pg_catalog.pg_proc p WHERE p.oid = to_regprocedure('actividad_panel_privada.es_admin_aal2()');
+  SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_panel
+    FROM pg_catalog.pg_proc p WHERE p.oid = to_regprocedure('actividad_panel_privada.es_admin_panel()');
+
+  -- La de 20261214220000 o la que deja este archivo.
+  IF v_aal2 IS NULL OR v_aal2 NOT IN ('cdd26fea6bc464e39b278949ad3d9d72', '8e1834c67ad51c7cb613ec64862fb9f4') THEN
+    RAISE EXCEPTION 'es_admin_aal2 no es la conocida (%): parte de su cuerpo vivo y rehaz esta migracion',
+      coalesce(v_aal2, 'no existe');
+  END IF;
+  -- La crea este archivo: o todavia no existe, o es la suya.
+  IF v_panel <> 'cdd26fea6bc464e39b278949ad3d9d72' THEN
+    RAISE EXCEPTION 'es_admin_panel no es la conocida (%): parte de su cuerpo vivo y rehaz esta migracion', v_panel;
+  END IF;
+END
+$preflight$;
 
 -- ---------------------------------------------------------------------------
 -- 1. Solo el rol. Es el cuerpo que es_admin_aal2 tiene desde 20261214220000

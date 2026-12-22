@@ -79,6 +79,15 @@ const enTransaccion = async (sql) => {
   }
 };
 const nombres = AGREGADOS.map((f) => f.replace(/\(.*$/, "")).sort();
+/** Otra version de una de las dos comprobaciones, la que alguien podria poner despues. */
+const cambiarComprobacion = (nombre) => db.exec(`CREATE OR REPLACE FUNCTION actividad_panel_privada.${nombre}() RETURNS boolean
+  LANGUAGE sql STABLE SET search_path = '' AS $f$ SELECT false /* cambio posterior */ $f$`);
+/** Una funcion que se fia de es_admin_aal2, sin mirar el nivel por su cuenta. */
+const crearFicha = () => db.exec(`CREATE FUNCTION public.ficha_nueva() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $f$
+  BEGIN
+    IF NOT actividad_panel_privada.es_admin_aal2() THEN RAISE EXCEPTION 'No autorizado' USING ERRCODE = '42501'; END IF;
+    RETURN 1;
+  END $f$; GRANT EXECUTE ON FUNCTION public.ficha_nueva() TO authenticated;`);
 
 try {
   await db.exec(`
@@ -175,6 +184,18 @@ try {
     await assert.rejects(() => sesionesDe({ aal: "aal1" }), denegado, "la consulta por cuenta ya pedia aal2");
   });
 
+  await check("si una de las dos comprobaciones no es la conocida, la migracion no entra", async () => {
+    for (const nombre of ["es_admin_aal2", "es_admin_panel"]) {
+      const vigente = await valor("SELECT pg_get_functiondef(to_regprocedure($1)) AS valor", [`actividad_panel_privada.${nombre}()`]);
+      await cambiarComprobacion(nombre);
+      const cambiada = await cuerpos();
+      await assert.rejects(() => enTransaccion(migracion), new RegExp(`${nombre} no es la conocida`));
+      assert.deepEqual(await cuerpos(), cambiada, "no dejo nada a medias");
+      await db.exec(vigente ?? `DROP FUNCTION actividad_panel_privada.${nombre}()`);
+    }
+    assert.deepEqual(await cuerpos(), antes.cuerpos);
+  });
+
   await enTransaccion(migracion);
 
   await check("los diez agregados responden lo mismo en aal1 y en aal2", async () => {
@@ -262,6 +283,41 @@ try {
     assert.deepEqual(await respuestas("aal1"), antes.respuestas);
     await enTransaccion(migracion);
     assert.deepEqual(await respuestas("aal1"), antes.respuestas);
+  });
+
+  await check("un agregado que vuelve con el nombre anterior se arregla repitiendo la migracion", async () => {
+    const actual = await valor("SELECT pg_get_functiondef('public.obtener_presencia_panel()'::regprocedure) AS valor");
+    await db.exec(actual.replaceAll("es_admin_panel", "es_admin_aal2"));
+    await assert.rejects(() => pedir({ aal: "aal1" }, "obtener_presencia_panel()"), denegado);
+    await enTransaccion(migracion);
+    assert.deepEqual(await respuestas("aal1"), antes.respuestas);
+  });
+
+  await check("la reversion no le quita el segundo factor a una funcion posterior: se detiene y la nombra", async () => {
+    await crearFicha();
+    const ahora = await cuerpos();
+    await assert.rejects(() => enTransaccion(reversion), /ficha_nueva/);
+    assert.deepEqual(await cuerpos(), ahora, "no dejo nada a medias");
+    await assert.rejects(() => pedir({ aal: "aal1" }, "ficha_nueva()"), denegado);
+    assert.equal(await pedir({ aal: "aal2" }, "ficha_nueva()"), 1);
+    await db.exec("DROP FUNCTION public.ficha_nueva()");
+    // Un agregado que volvio con el nombre anterior no la detiene: sin segundo factor es como estaba.
+    const actual = await valor("SELECT pg_get_functiondef('public.obtener_presencia_panel()'::regprocedure) AS valor");
+    await db.exec(actual.replaceAll("es_admin_panel", "es_admin_aal2"));
+    await enTransaccion(reversion);
+    assert.deepEqual(await cuerpos(), antes.cuerpos);
+    await enTransaccion(migracion);
+  });
+
+  await check("la reversion tampoco pisa una comprobacion que cambio despues", async () => {
+    for (const nombre of ["es_admin_aal2", "es_admin_panel"]) {
+      const vigente = await valor("SELECT pg_get_functiondef(to_regprocedure($1)) AS valor", [`actividad_panel_privada.${nombre}()`]);
+      await cambiarComprobacion(nombre);
+      const cambiada = await cuerpos();
+      await assert.rejects(() => enTransaccion(reversion), new RegExp(`${nombre} cambio despues`));
+      assert.deepEqual(await cuerpos(), cambiada, "no dejo nada a medias");
+      await db.exec(vigente);
+    }
   });
 } finally {
   await db.close();
