@@ -79,6 +79,11 @@ async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/
   };
   /** Lo que recibe el armazón: título, flecha y si está ocupado. */
   const armazon = () => (arbol() as { props: Record<string, unknown> }).props;
+  /** «Continuar» tal como está pintado ahora, para tocarlo cuando haga falta. */
+  const continuar = () => {
+    const enviar = buscarElementos(arbol(), "form")[0]!.props!.onSubmit as (evento: object) => void;
+    return async () => { enviar({ preventDefault() {} }); await esperar(); };
+  };
   return {
     navegador,
     replace,
@@ -90,10 +95,8 @@ async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/
     desaparecer: () => { for (const limpiar of limpiezas) limpiar?.(); },
     flecha: async () => { (armazon().onBack as () => void)(); await esperar(); },
     atrasDelTelefono: async () => { navegador.window.history.back(); await esperar(); },
-    seguir: async () => {
-      (buscarElementos(arbol(), "form")[0]!.props!.onSubmit as (evento: object) => void)({ preventDefault() {} });
-      await esperar();
-    },
+    continuar,
+    seguir: () => continuar()(),
     omitir: async () => {
       ((armazon().footer as { props: Record<string, unknown> }).props.onSkip as () => void)();
       await esperar();
@@ -311,6 +314,28 @@ for (const [caso, hacer, borradas] of DESCARTES) {
     assert.deepEqual(pantalla.borradas, borradas);
   });
 }
+
+test("foto del alta: si termina de subirse justo al tocar «Continuar», queda elegida y no se borra", async () => {
+  const pantalla = await enLaFoto();
+  // El toque es de la pantalla de antes, que todavía enseña la del perfil.
+  const tocar = pantalla.continuar();
+  pantalla.subir("A");
+  await tocar();
+  await pantalla.alFinal();
+  await pantalla.seguir();
+  assert.deepEqual([pantalla.mandado.map(({ foto }) => foto), pantalla.borradas], [[direccion("A")], []]);
+});
+
+test("foto del alta: tras omitir una, al regresar está la de antes y es la que se manda", async () => {
+  const pantalla = await enLaFoto();
+  pantalla.subir("A");
+  await pantalla.omitir();
+  await pantalla.atrasDelTelefono();
+  await pantalla.seguir();
+  await pantalla.alFinal();
+  await pantalla.seguir();
+  assert.deepEqual([pantalla.mandado.map(({ foto }) => foto), pantalla.borradas], [[DEL_PERFIL], ["A"]]);
+});
 
 for (const [caso, contestar] of [
   ["se guardó", async () => ({ success: true })],

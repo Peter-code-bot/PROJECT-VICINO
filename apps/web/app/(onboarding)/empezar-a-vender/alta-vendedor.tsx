@@ -190,12 +190,14 @@ export function AltaVendedor({
       setError(NEGOCIO_CON_CORREO);
       return;
     }
-    if (paso === "foto") soltarFotos(subidas, fotoUrl);
+    // La que llegó después de esta pintada todavía no está en fotoUrl, y es la elegida.
+    const foto = subidas.current.at(-1)?.url ?? fotoUrl;
+    if (paso === "foto") soltarFotos(subidas, foto);
     const nextAccepted = { ...accepted };
     if (paso === "categoria") nextAccepted.categoria = categoria;
     if (paso === "tipo") nextAccepted.tipo = tipo;
     if (paso === "nombre") nextAccepted.nombre = nombreNegocio.trim();
-    if (paso === "foto") nextAccepted.foto = fotoUrl;
+    if (paso === "foto") nextAccepted.foto = foto;
     if (paso === "descripcion") nextAccepted.descripcion = descripcionNegocio.trim();
     if (paso === "pagos") nextAccepted.pagos = [...metodosPago];
     setAccepted(nextAccepted);

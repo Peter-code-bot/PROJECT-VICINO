@@ -61,12 +61,12 @@ async function cargarFoto() {
           createClient: () => ({
             auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
             storage: {
-              from: () => ({
+              from: (almacen: string) => ({
                 upload: (ruta: string) => new Promise((listo) => {
-                  subidas.push({ ruta, url: direccion(ruta), terminar: async (error) => { listo({ error: error ?? null }); await esperar(); } });
+                  subidas.push({ ruta: `${almacen}/${ruta}`, url: direccion(ruta), terminar: async (error) => { listo({ error: error ?? null }); await esperar(); } });
                 }),
                 getPublicUrl: (ruta: string) => ({ data: { publicUrl: direccion(ruta) } }),
-                remove: async (rutas: string[]) => { borradas.push(...rutas); return { data: [], error: alBorrar.error }; },
+                remove: async (rutas: string[]) => { borradas.push(...rutas.map((ruta) => `${almacen}/${ruta}`)); return { data: [], error: alBorrar.error }; },
               }),
             },
           }),
