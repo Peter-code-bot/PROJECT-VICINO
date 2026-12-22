@@ -115,3 +115,23 @@ test("con 51 solo llegan 50: no dice «Estás al día», dice que son las más r
   assert.doesNotMatch(leido, /Estás al día/);
   assert.match(leido, /Las 50 más recientes · entra a una tienda para ver más/);
 });
+
+test("«Te sugerimos seguir» sale siempre en el mismo orden y nunca con la tienda propia", async () => {
+  const { cliente, peticiones } = crearSupabaseFalso({
+    usuario: { id: "u1" },
+    tablas: { store_follows: [], profiles: [tienda("t1", "Ana", null)] },
+  });
+  const { getHomeSession } = await cargarReal<typeof import("./home-session-data")>("lib/home-session-data.ts", {
+    stubs: {
+      "next/headers": { cookies: async () => ({ get: () => undefined }) },
+      "@/lib/supabase/server": { createClient: async () => cliente },
+      "@sentry/nextjs": sentryEspia(),
+    },
+  });
+  await getHomeSession({ feed: "following" }, { supabase: cliente, user: { id: "u1" } } as never);
+  const sugeridas = peticiones.map(({ url }) => new URL(url)).find(({ pathname, searchParams }) =>
+    pathname.endsWith("/profiles") && searchParams.get("limit") === "3");
+  assert.ok(sugeridas, "pidió las sugerencias");
+  assert.equal(sugeridas.searchParams.get("id"), "neq.u1");
+  assert.equal(sugeridas.searchParams.get("order"), "average_rating.desc.nullslast,id.asc");
+});
