@@ -1,15 +1,20 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { normalizarNumeroWhatsApp } from "@vicino/shared";
 import { desglosarWhatsApp, digitosWhatsApp, mostrarWhatsApp, PAISES_WHATSAPP, type TelefonoWhatsApp } from "@/lib/perfil/telefono-whatsapp";
 
 const control = "min-h-11 rounded-lg border border-border/35 bg-transparent px-2 text-base text-foreground focus-visible:ring-2 focus-visible:ring-primary/40";
+const sinSuscripcion = () => () => {};
 
 export function CampoWhatsApp({ inicial, activo }: { inicial: string; activo: boolean }) {
   const [original] = useState(() => desglosarWhatsApp(inicial));
   const [telefono, setTelefono] = useState(original);
   const numeroRef = useRef<HTMLInputElement>(null);
+  // Intl pone los nombres y su orden, y el servidor y el teléfono pueden traer versiones
+  // distintas. El primer pintado tiene que salir igual en los dos: solo lleva el país elegido.
+  const montado = useSyncExternalStore(sinSuscripcion, () => true, () => false);
+  const paises = montado ? PAISES_WHATSAPP : PAISES_WHATSAPP.filter(({ pais }) => pais === telefono.pais);
 
   function valorParaGuardar(siguiente: TelefonoWhatsApp) {
     return siguiente.pais === original.pais && siguiente.nacional === original.nacional
@@ -76,9 +81,8 @@ export function CampoWhatsApp({ inicial, activo }: { inicial: string; activo: bo
         }}
       >
         {!telefono.pais && <option value="">Internacional</option>}
-        {PAISES_WHATSAPP.map(({ pais, nombre, lada }) => (
-          // El servidor y el teléfono no siempre le dicen igual al país.
-          <option key={pais} value={pais} suppressHydrationWarning>{nombre} (+{lada})</option>
+        {paises.map(({ pais, nombre, lada }) => (
+          <option key={pais} value={pais}>{nombre} (+{lada})</option>
         ))}
       </select>
       <input
