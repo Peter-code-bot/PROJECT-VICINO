@@ -27,6 +27,11 @@
 -- transaccion. Se puede correr dos veces: todo es CREATE OR REPLACE o IF EXISTS.
 -- lock_timeout corta la espera si una sesion larga tiene tomada alguna tabla; en
 -- ese caso nada se aplica y se vuelve a correr.
+--
+-- DESPUES. La fila de la migracion se queda en el historial. Para volver a
+-- aplicarla con scripts/apply-migration.mjs hay que borrarla antes (la
+-- herramienta se niega a reaplicar una version):
+--   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261221190000';
 -- ===========================================================================
 BEGIN;
 
