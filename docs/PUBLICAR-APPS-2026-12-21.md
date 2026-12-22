@@ -13,6 +13,7 @@ versión nueva salga en cada tienda.
 | El código sale reducido con R8. Google Play lo pide desde el 15-feb-2027 | sí | no aplica |
 | `PrivacyInfo.xcprivacy` va dentro de la app; antes el proyecto de Xcode no lo incluía. Declara once tipos de datos; antes, siete | no aplica | sí |
 | El convertidor de video de la app funciona; antes rechazaba todos los videos por un error al leer su tamaño, y quedaba la conversión del navegador | sí | no tenía ese fallo |
+| Si la app se cierra de golpe, el aviso llega a Sentry con nombres legibles. Necesita el token de abajo | sí | sí |
 
 **Se probó en teléfonos virtuales, no en uno real.** Por eso las dos listas de pruebas de abajo
 siguen yendo antes de publicar.
@@ -50,9 +51,26 @@ era temporal. Sigue en el historial por si hay que repetirlo: `daa9d0b8` lo tien
   ubicación (de 20.3 a 2.7 MB), un HEVC en MOV y uno sin sonido. Uno de 12 segundos se rechaza.
   Cancelar a media conversión la detiene, deja convertir otro y no quedan archivos en el teléfono.
 
+- **Los nombres en Sentry** (22-dic-2026, con un Sentry de mentira; al de verdad no se ha subido nada).
+  Android: el código y el mapa de R8 salen idénticos con el plugin y sin él, y lo que se sube lleva el
+  mismo identificador que va dentro del AAB. iPhone, con Xcode 26: se suben los símbolos de la app y de
+  sus dos librerías, con el identificador del binario archivado.
+
 **No se probó:** recibir avisos, entrar con Google o Apple, publicar ni comprar, la cámara de verdad,
 un video en HDR, cuánto tarda la conversión en un teléfono real (en el virtual, 44 segundos el de
 20 MB), la instalación desde las tiendas, ni un teléfono real.
+
+## Una sola vez: el token de Sentry
+
+Sin él la app se publica igual, pero si se cierra de golpe Sentry solo muestra nombres cortos o
+direcciones de memoria.
+
+1. Pedro lo crea en Sentry: Organization Settings → Developer Settings → **Organization Tokens**. Se ve
+   una sola vez. Solo sirve para crear versiones y subir mapas.
+2. En la PC donde se compila Android, guardarlo como variable de usuario `SENTRY_TOKEN_APPS` (Win+R →
+   `rundll32 sysdm.cpl,EditEnvironmentVariables`) y abrir una terminal nueva. No es el
+   `VICINO_SENTRY_TOKEN` de los agentes, que solo lee.
+3. En la Mac no hace falta guardarlo: el script lo pide.
 
 ## Android
 
@@ -74,6 +92,15 @@ En Windows, con la llave de firma (`apps/web/android/keystore.properties`).
    ```powershell
    cd android
    .\gradlew.bat bundleRelease
+   ```
+
+   Con el token puesto, al final sube a Sentry el mapa de esta versión. Sin él, el build termina igual
+   y avisa: «falta SENTRY_TOKEN_APPS; el mapa de este build no se subió». Si lo único que falla es
+   `uploadSentryProguardMappingsRelease`, el AAB ya está hecho y sirve. Con el token corregido, y sin
+   cambiar nada del código entre medio, se repite solo la subida:
+
+   ```powershell
+   .\gradlew.bat :app:uploadSentryProguardMappingsRelease
    ```
 
 4. Subirlo a **prueba interna**, no directo a producción. Si a R8 le falta una regla, la app falla
@@ -101,9 +128,8 @@ En Windows, con la llave de firma (`apps/web/android/keystore.properties`).
 Si la app se cierra, guardar el registro con `adb logcat -b crash -d` y no promoverla. Para salir
 del paso, `minifyEnabled false` y `shrinkResources false` dejan el build como estaba.
 
-Con R8, los fallos nativos llegan a Sentry con nombres cortos, ilegibles, hasta que se le suba el
-mapa de cada build ([cómo](https://docs.sentry.io/platforms/android/enhance-errors/proguard/)). No
-está montado y necesita un token de Sentry. En Play Console sí se leen: el mapa va dentro del AAB.
+En Play Console los cierres se leen siempre: el mapa va dentro del AAB. En Sentry, solo los de las
+versiones compiladas con el token puesto.
 
 ## iPhone
 
@@ -134,7 +160,17 @@ En la Mac, con Xcode 26 y la cuenta de Apple.
    | Product Interaction | Favoritos, días de uso y, con las métricas del panel encendidas, qué se abre y qué se toca | App Functionality y Analytics |
 
 5. Distribute App → App Store Connect → Upload.
-6. Instalarla desde TestFlight, hacer la prueba de abajo y mandarla a revisión.
+6. Subir a Sentry los nombres de esa versión. Toma el archivo más reciente de VICINO y pide el token:
+
+   ```bash
+   bash scripts/subir-simbolos-iphone.sh
+   ```
+
+   También sirve para la 1.1 (6) que ya está publicada, si su archivo sigue en la Mac: escribe el
+   comando y arrastra el `.xcarchive` desde Organizer (clic derecho → Show in Finder) a la Terminal.
+   Un archivo nuevo de esa misma versión no sirve, sus nombres no coinciden. Guarda el `.xcarchive` y
+   el AAB de cada versión publicada: Sentry borra los símbolos que no usa en 90 días.
+7. Instalarla desde TestFlight, hacer la prueba de abajo y mandarla a revisión.
 
 **Con la 1.2 instalada en algún teléfono, no regresar la web (Instant Rollback) a un despliegue anterior
 al de este cambio.** Esa web no sabe pedirle el token a la app: quien cierre sesión y vuelva a entrar se

@@ -13,7 +13,7 @@
  *   - GET /rest/v1/<tabla>: las filas configuradas (respeta `limit`, NO aplica
  *     los filtros: la prueba configura las filas que la consulta devolveria).
  *     Con Accept de objeto (lo que pide `.single()`), una fila o 406 PGRST116.
- *   - HEAD: el recuento en content-range.
+ *   - HEAD: el recuento en content-range. Sin cuerpo tampoco cuando falla.
  *   - POST /rest/v1/rpc/<nombre>: lo que diga el manejador configurado.
  * Nunca sale a la red.
  */
@@ -29,8 +29,8 @@ export interface OpcionesSupabaseFalso {
   /** null = invitado (auth.getUser devuelve AuthSessionMissingError). */
   usuario: { id: string; email?: string } | null;
   tablas?: Record<string, Fila[]>;
-  /** Tabla -> respuesta de error de PostgREST (p. ej. un 42501 sin GRANT). */
-  errores?: Record<string, RespuestaFalsa>;
+  /** Tabla -> respuesta de error de PostgREST (p. ej. un 42501 sin GRANT), o cual segun la consulta. */
+  errores?: Record<string, RespuestaFalsa | ((url: URL) => RespuestaFalsa | undefined)>;
   rpc?: Record<string, (cuerpo: unknown) => RespuestaFalsa>;
 }
 
@@ -79,13 +79,15 @@ export function crearSupabaseFalso(opciones: OpcionesSupabaseFalso) {
       return respuesta(r.status, r.body);
     }
 
-    const fallo = opciones.errores?.[recurso];
-    if (fallo) return respuesta(fallo.status, fallo.body);
+    const error = opciones.errores?.[recurso];
+    const fallo = typeof error === "function" ? error(url) : error;
+    if (fallo) return respuesta(fallo.status, metodo === "HEAD" ? undefined : fallo.body);
 
     const todas = opciones.tablas?.[recurso] ?? [];
     const limite = Number(url.searchParams.get("limit") ?? Number.NaN);
     const filas = Number.isInteger(limite) ? todas.slice(0, limite) : todas;
-    const rango = { "Content-Range": `0-${Math.max(filas.length - 1, 0)}/${filas.length}` };
+    // El total es de todas: `limit` recorta las filas, no el recuento.
+    const rango = { "Content-Range": `0-${Math.max(filas.length - 1, 0)}/${todas.length}` };
 
     if (metodo === "HEAD") return respuesta(200, undefined, rango);
     if (cabeceras.get("Accept") === OBJETO) {

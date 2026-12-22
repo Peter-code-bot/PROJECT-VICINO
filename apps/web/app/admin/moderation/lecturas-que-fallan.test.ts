@@ -15,6 +15,8 @@ const REPORTADO = "00000000-0000-4000-8000-00000000000a";
 const COMUNIDAD = "00000000-0000-4000-8000-00000000000c";
 const FOTO = `${COMUNIDAD}/00000000-0000-4000-8000-000000000002/foto.webp`;
 const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fallo sintetico" } };
+/** Lo que contesta PostgREST mientras no conoce una tabla. */
+const SIN_TABLA: RespuestaFalsa = { status: 404, body: { code: "PGRST205", message: "fallo sintetico" } };
 
 /** Cada cola con la tabla de su contenido y lo que dice cuando ya no existe. */
 const COLAS = [
@@ -43,23 +45,34 @@ interface Escena {
   contenido?: Record<string, Fila[]>;
   /** Tablas cuya lectura falla, con la sesion y con el cliente de servidor. */
   fallan?: string[];
-  sinFirmas?: boolean;
+  /** Con que falla, o cual segun la consulta. */
+  fallo?: RespuestaFalsa | ((url: URL) => RespuestaFalsa | undefined);
+  /** El almacen no contesta, o contesta que no a cada foto. */
+  sinFirmas?: "caido" | "negadas";
 }
 
 async function abrir(
   pagina: string,
-  { rol = "moderator", reportes = [REPORTE], contenido = {}, fallan = [], sinFirmas = false }: Escena = {},
+  { rol = "moderator", reportes = [REPORTE], contenido = {}, fallan = [], fallo = FALLO, sinFirmas }: Escena = {},
 ) {
   const base = {
     tablas: { user_roles: [{ role: rol }], reports: reportes, ...contenido },
-    errores: Object.fromEntries(fallan.map((tabla) => [tabla, FALLO])),
+    errores: Object.fromEntries(fallan.map((tabla) => [tabla, fallo])),
   };
   const storage = {
     from: () => ({
-      createSignedUrls: async (rutas: string[]) =>
-        sinFirmas
-          ? { data: null, error: new Error("almacen caido") }
-          : { data: rutas.map((path) => ({ path, signedUrl: `https://fotos.invalid/${path}` })), error: null },
+      createSignedUrls: async (rutas: string[]) => {
+        if (sinFirmas === "caido") return { data: null, error: new Error("almacen caido") };
+        const negada = sinFirmas === "negadas";
+        return {
+          data: rutas.map((path) => ({
+            path,
+            signedUrl: negada ? null : `https://fotos.invalid/${path}`,
+            error: negada ? "sin acceso" : null,
+          })),
+          error: null,
+        };
+      },
     }),
   };
   const conFotos = (usuario: { id: string } | null) => ({ ...crearSupabaseFalso({ usuario, ...base }).cliente, storage });
@@ -95,6 +108,7 @@ async function abrir(
   return {
     html: renderToStaticMarkup(await Pagina()),
     avisados: sentry.captureException.llamadas.map(([, contexto]) => (contexto?.tags as { action: string }).action),
+    errores: sentry.captureException.llamadas.map(([error]) => (error as { message?: string } | null)?.message),
   };
 }
 
@@ -105,14 +119,15 @@ for (const { cola, tabla, yaNoExiste } of COLAS) {
 
   test(`${cola}: si no se pueden leer los reportes, no dice que no hay`, async () => {
     const { html, avisados } = await abrir(pagina, { fallan: ["reports"] });
-    assert.match(html, /No se pudieron cargar los reportes/);
-    assert.doesNotMatch(html, /✅|pendientes/);
+    assert.match(html, /role="alert".*No se pudieron cargar los reportes/);
+    assert.doesNotMatch(html, /✅|pendientes|fallo sintetico/);
     assert.deepEqual(avisados, [`reports@${cola.replace("-", "_")}`]);
   });
 
   test(`${cola}: si no se puede leer lo reportado, no lo da por borrado ni ofrece botones`, async () => {
     const { html, avisados } = await abrir(pagina, { fallan: [tabla] });
     assert.match(html, /No se pudo leer .+\. Recarga la página en un momento\./);
+    assert.doesNotMatch(html, /fallo sintetico/);
     assert.equal(cuantas(html, yaNoExiste), 0);
     assert.equal(cuantas(html, "BOTONES"), 0);
     assert.ok(avisados.includes(`${tabla}@moderation`), `Sentry recibio: ${avisados.join(", ")}`);
@@ -144,10 +159,13 @@ const CON_FOTO: Record<string, Fila> = {
 for (const [cola, fila] of Object.entries(CON_FOTO)) {
   test(`${cola}: si no se pueden firmar las fotos, quien modera sabe que las hay`, async () => {
     const contenido = { [cola.replace("-", "_")]: [{ id: REPORTADO, ...fila }] };
-    const rota = await abrir(`${cola}/page.tsx`, { contenido, sinFirmas: true });
-    assert.equal(cuantas(rota.html, "Foto no disponible"), 1);
-    assert.equal(cuantas(rota.html, "BOTONES"), 1);
-    assert.deepEqual(rota.avisados, [`firmar_fotos@${cola.replace("-", "_")}`]);
+    for (const [sinFirmas, motivo] of [["caido", "almacen caido"], ["negadas", "sin acceso"]] as const) {
+      const rota = await abrir(`${cola}/page.tsx`, { contenido, sinFirmas });
+      assert.equal(cuantas(rota.html, "Foto no disponible"), 1, sinFirmas);
+      assert.equal(cuantas(rota.html, "BOTONES"), 1, sinFirmas);
+      assert.deepEqual(rota.avisados, [`firmar_fotos@${cola.replace("-", "_")}`], sinFirmas);
+      assert.deepEqual(rota.errores, [motivo]);
+    }
 
     const bien = await abrir(`${cola}/page.tsx`, { contenido });
     assert.equal(cuantas(bien.html, `src="https://fotos.invalid/${FOTO}"`), 1);
@@ -156,13 +174,30 @@ for (const [cola, fila] of Object.entries(CON_FOTO)) {
   });
 }
 
-test("reportes criticos: si no se pueden leer, no dice que no hay ni esconde el historial", async () => {
-  const { html, avisados } = await abrir("critical/page.tsx", { rol: "admin", fallan: ["critical_reports"] });
-  assert.match(html, /No se pudieron cargar los reportes críticos/);
-  assert.match(html, /No se pudo cargar el historial de denuncias/);
-  assert.doesNotMatch(html, /Sin reportes críticos pendientes/);
-  assert.deepEqual(avisados, ["critical_reports@pendientes", "critical_reports@historial"]);
+/** La pagina de criticos lee dos veces la misma tabla: falla solo la que lleva ese filtro. */
+const soloFalla = (denunciados: "is.null" | "not.is.null") => (url: URL) =>
+  url.searchParams.get("authority_notified_at") === denunciados ? FALLO : undefined;
 
+test("reportes criticos: si no se pueden leer los pendientes, no dice que no hay", async () => {
+  const { html, avisados } = await abrir("critical/page.tsx", {
+    rol: "admin", fallan: ["critical_reports"], fallo: soloFalla("is.null"),
+  });
+  assert.match(html, /role="alert".*No se pudieron cargar los reportes críticos/);
+  assert.doesNotMatch(html, /Sin reportes críticos pendientes|historial de denuncias|fallo sintetico/);
+  assert.deepEqual(avisados, ["critical_reports@pendientes"]);
+});
+
+test("reportes criticos: si no se puede leer el historial, lo dice sin tapar los pendientes", async () => {
+  const { html, avisados } = await abrir("critical/page.tsx", {
+    rol: "admin", fallan: ["critical_reports"], fallo: soloFalla("not.is.null"),
+  });
+  assert.match(html, /Sin reportes críticos pendientes/);
+  assert.match(html, /role="alert"[^>]*>No se pudo cargar el historial de denuncias/);
+  assert.doesNotMatch(html, /No se pudieron cargar los reportes|fallo sintetico/);
+  assert.deepEqual(avisados, ["critical_reports@historial"]);
+});
+
+test("reportes criticos: sin ninguno, lo dice", async () => {
   const vacia = await abrir("critical/page.tsx", { rol: "admin" });
   assert.match(vacia.html, /Sin reportes críticos pendientes/);
   assert.doesNotMatch(vacia.html, /No se pud/);
@@ -181,10 +216,18 @@ test("indice: si no se pudieron contar, ninguna tarjeta dice «Sin pendientes»"
 });
 
 test("indice: si no se pudieron contar los criticos, el admin ve que falta revisarlos", async () => {
-  const { html, avisados } = await abrir("page.tsx", { rol: "admin", fallan: ["critical_reports"] });
-  assert.match(html, /href="\/admin\/moderation\/critical".*No se pudieron contar los reportes críticos/);
-  assert.deepEqual(avisados, ["critical_reports@moderation"]);
+  for (const fallo of [SIN_TABLA, FALLO]) {
+    const { html, avisados, errores } = await abrir("page.tsx", { rol: "admin", fallan: ["critical_reports"], fallo });
+    assert.match(html, /href="\/admin\/moderation\/critical".*No se pudieron contar los reportes críticos/);
+    assert.deepEqual(avisados, ["critical_reports@moderation"], String(fallo.status));
+    // Lo que llega a Sentry dice que paso.
+    assert.deepEqual(errores, ["fallo sintetico"], String(fallo.status));
+  }
 
   const sinCriticos = await abrir("page.tsx", { rol: "admin" });
   assert.equal(cuantas(sinCriticos.html, "/admin/moderation/critical"), 0);
+  const conTres = await abrir("page.tsx", {
+    rol: "admin", contenido: { critical_reports: [{ id: "a" }, { id: "b" }, { id: "c" }] },
+  });
+  assert.match(conTres.html, /3 reportes críticos pendientes de denuncia/);
 });
