@@ -11,7 +11,8 @@ export function OnboardingViewport({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const viewport = window.visualViewport;
-    const resize = () => setViewportHeight(viewport?.height ?? window.innerHeight);
+    // Por la escala: al ampliar la pagina, `height` encoge sin que falte sitio.
+    const resize = () => setViewportHeight(viewport ? viewport.height * viewport.scale : window.innerHeight);
     resize();
     viewport?.addEventListener("resize", resize);
     window.addEventListener("resize", resize);
