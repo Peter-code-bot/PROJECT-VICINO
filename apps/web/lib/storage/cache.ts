@@ -10,8 +10,7 @@
  * una ruta nueva y NINGUN objeto se sobrescribe jamas. Editar una foto no
  * reemplaza el archivo: crea otro y cambia la URL guardada en la fila.
  *
- * NO usar en verification-documents: esa ruta si es determinista y se
- * sobrescribe a proposito (para no acumular un archivo por reintento), asi que
- * un cache largo serviria el documento viejo despues de resubirlo.
+ * NO usar en verification-documents: son documentos privados que se borran al
+ * resolverse la solicitud, y no deben quedarse un ano en la cache de nadie.
  */
 export const CACHE_INMUTABLE = "31536000"; // 1 ano, en segundos

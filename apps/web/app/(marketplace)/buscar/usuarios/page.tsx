@@ -3,7 +3,10 @@ import * as Sentry from "@sentry/nextjs";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { ChevronLeft, ChevronRight, Star, ShieldCheck } from "lucide-react";
 import { SearchFilters } from "../search-filters";
 
@@ -45,6 +48,18 @@ export default async function UserSearchPage({ searchParams }: Props) {
     .order("id", { ascending: true })
     .range(offset, offset + PAGE_SIZE - 1);
 
+  function pageUrl(page: number) {
+    const p = new URLSearchParams();
+    if (params.q) p.set("q", params.q);
+    if (page > 1) p.set("page", String(page));
+    const qs = p.toString();
+    return qs ? `/buscar/usuarios?${qs}` : "/buscar/usuarios";
+  }
+
+  // PGRST103: la pagina pedida queda mas alla del total (un enlace viejo, o la
+  // lista se acorto). No es un fallo: se vuelve a la primera.
+  if (usersError?.code === "PGRST103" && currentPage > 1) redirect(pageUrl(1));
+
   // Mismo fallo que en /buscar: pedia avatar_url, que no existe. Esta
   // pagina ni siquiera exige termino de busqueda, asi que salia vacia
   // entrara como entrara.
@@ -53,15 +68,10 @@ export default async function UserSearchPage({ searchParams }: Props) {
       tags: { surface: "buscar/usuarios" },
     });
   }
+  // Un fallo no es «no se encontraron usuarios»: se dice que no cargo y se ofrece reintentar.
+  const usersFailure = usersError ? catalogFailure(usersError) : null;
 
   const totalPages = Math.ceil((totalCount ?? 0) / PAGE_SIZE);
-
-  function pageUrl(page: number) {
-    const p = new URLSearchParams();
-    if (params.q) p.set("q", params.q);
-    if (page > 1) p.set("page", String(page));
-    return `/buscar/usuarios?${p.toString()}`;
-  }
 
   return (
     <div className="w-full max-w-3xl mx-auto px-4 py-6 space-y-6">
@@ -74,7 +84,8 @@ export default async function UserSearchPage({ searchParams }: Props) {
         </h1>
       </div>
 
-      <div className="flex items-center justify-between">
+      {usersFailure && <CatalogQueryState failure={usersFailure} section="los usuarios" />}
+      {!usersFailure && <div className="flex items-center justify-between">
         <p className="text-sm text-[color:var(--fg-muted)]">
           <span className="font-semibold text-[color:var(--fg)]">
             {totalCount ?? 0}
@@ -94,9 +105,9 @@ export default async function UserSearchPage({ searchParams }: Props) {
             Página {currentPage} de {totalPages}
           </p>
         )}
-      </div>
+      </div>}
 
-      {users && users.length > 0 ? (
+      {usersFailure ? null : users && users.length > 0 ? (
         <div className="flex flex-col gap-3">
           {users.map((user) => (
             <Link

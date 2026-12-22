@@ -63,3 +63,11 @@ test("errores: el hint de un PostgrestError se conserva solo si es del contrato"
   assert.equal(hintDeErrorRpc(null), "error_interno");
   assert.equal(hintDeErrorRpc("tope_semanal_vendedor"), "error_interno");
 });
+
+test("errores: si la respuesta no llego, el texto no dice que fallo", () => {
+  const texto = mensajePagos("sin_respuesta");
+  assert.equal(texto, "No sabemos si se completó. Si en un momento no ves el cambio, inténtalo de nuevo.");
+  for (const palabra of PROHIBIDAS) assert.ok(!sinAcentos(texto).includes(palabra), palabra);
+  // Lo decide la pantalla: no es del contrato, y si el servidor mandara esa palabra seria un error cualquiera.
+  assert.equal(normalizarHint("sin_respuesta"), "error_interno");
+});

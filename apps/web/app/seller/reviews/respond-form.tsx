@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { avisarError } from "@/lib/avisar-error";
 import { respondToReview } from "./actions";
 
 export function RespondForm({ reviewId }: { reviewId: string }) {
@@ -34,7 +35,7 @@ export function RespondForm({ reviewId }: { reviewId: string }) {
       // existia. En el fallo dejamos el formulario abierto y el texto intacto
       // para que pueda reintentar sin volver a escribirlo.
       if ("error" in res) {
-        toast.error(res.error);
+        avisarError(res.error ?? "No se pudo publicar tu respuesta. Intenta de nuevo.");
         return;
       }
       toast.success("Respuesta publicada");

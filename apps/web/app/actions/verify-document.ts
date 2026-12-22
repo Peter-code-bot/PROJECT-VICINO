@@ -510,8 +510,8 @@ export async function verifyDocument(
 
   // QUE VERSION DE LAS FOTOS SE VA A ANALIZAR (BUG-VERIF-IA, 27-sep).
   //
-  // Cada foto vive en una ruta fija y se sube con upsert, asi que se puede
-  // reemplazar en el bucket sin tocar la fila: ni el bloqueo por updated_at de
+  // Un objeto se puede reemplazar en el bucket sin tocar la fila (asi subia las
+  // fotos la pantalla, con ruta fija y upsert): ni el bloqueo por updated_at de
   // mas abajo ni el trigger que marca la nota como desfasada lo ven. Lo que si
   // cambia es el updated_at del objeto. Se lee AQUI, antes de descargar, y el
   // mas reciente se guarda en ai_analizado_en; el panel marca la nota como de

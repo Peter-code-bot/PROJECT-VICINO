@@ -157,7 +157,7 @@ const FALLO: RespuestaFalsa = {
 test("si no se pueden leer las ventas, lo dice en vez de pintar las gráficas vacías", async () => {
   const { graficas, html, reportes } = await estadisticas({ estado: "desactivado" }, [], { sale_confirmations: FALLO });
   assert.deepEqual(graficas, []);
-  assert.match(html, /role="status"[^>]*>No pudimos cargar tus ventas ahora\. Recarga en un momento\.</);
+  assert.match(html, /role="status"[^>]*>No pudimos cargar tus ventas ahora\. Recarga la página en un momento\.</);
   assert.deepEqual(reportes, [{ surface: "seller-analytics", query: "sale_confirmations" }]);
 });
 
@@ -165,15 +165,24 @@ test("si no se pueden leer los enlaces, no dice que no hay ninguno", async () =>
   const { graficas, html, reportes } = await estadisticas({ estado: "desactivado" }, UNA_VENTA, { profiles: FALLO });
   assert.equal(graficas.length, 1);
   assert.doesNotMatch(html, /Todavía no tienes enlaces/);
-  assert.match(html, /role="status"[^>]*>No pudimos cargar tus enlaces ahora\. Recarga en un momento\.</);
+  assert.match(html, /role="status"[^>]*>No pudimos cargar tus enlaces ahora\. Recarga la página en un momento\.</);
   assert.deepEqual(reportes, [{ surface: "seller-analytics", query: "profiles" }]);
 });
 
 test("si no se pueden leer los clics, lo dice y lo reporta", async () => {
   const { graficas, html, reportes } = await estadisticas({ estado: "desactivado" }, UNA_VENTA, { "rpc/clics": FALLO });
   assert.equal(graficas.length, 1);
-  assert.match(html, /role="status"[^>]*>No pudimos cargar los clics ahora\. Recarga en un momento\.</);
+  assert.match(html, /role="status"[^>]*>No pudimos cargar los clics ahora\. Recarga la página en un momento\.</);
   assert.deepEqual(reportes, [{ surface: "seller-analytics", query: "clics_enlaces_negocio_por_canal" }]);
+});
+
+test("falle una lectura o las tres, sale un solo «Actualizar»; sin fallos, ninguno", async () => {
+  const botones = async (fallos: Record<string, RespuestaFalsa>) =>
+    (await estadisticas({ estado: "desactivado" }, UNA_VENTA, fallos)).html.split(">Actualizar</button>").length - 1;
+  const todas = { sale_confirmations: FALLO, profiles: FALLO, "rpc/clics": FALLO };
+  assert.equal(await botones({}), 0);
+  for (const [lectura, fallo] of Object.entries(todas)) assert.equal(await botones({ [lectura]: fallo }), 1, lectura);
+  assert.equal(await botones(todas), 1);
 });
 
 /** Desde qué instante pide /seller las ventas de «Mes Actual». */

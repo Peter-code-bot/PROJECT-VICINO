@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { notFound } from "next/navigation";
 import { MENSAJE_OTRA_VERSION, MENSAJE_SIN_RESPUESTA, sinLanzar } from "./sin-lanzar";
 
 test("lo que la accion contesta llega tal cual, sea que si o que no", async () => {
@@ -23,4 +24,8 @@ test("si la pagina es de una version anterior, no pide repetir algo que nunca va
 test("una redireccion de Next no se atrapa", async () => {
   const redireccion = Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/login;307;" });
   await assert.rejects(sinLanzar(Promise.reject(redireccion)), redireccion);
+});
+
+test("el notFound() de verdad tampoco: la persona ve «no existe», no «sin respuesta»", async () => {
+  await assert.rejects(sinLanzar((async () => notFound())()), (error: { digest?: string }) => error.digest === "NEXT_HTTP_ERROR_FALLBACK;404");
 });
