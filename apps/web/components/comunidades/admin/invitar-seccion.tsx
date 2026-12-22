@@ -10,7 +10,7 @@ import {
   revocarInvitacion,
   cargarInvitaciones,
 } from "@/app/(marketplace)/comunidades/acciones-invitaciones";
-import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
+import { MENSAJE_GENERICO, MENSAJE_LISTA_SIN_CONEXION } from "@/lib/comunidades/errores";
 import type { InvitacionDeComunidad } from "@/lib/comunidades/tipos";
 import { ConfirmarDialog } from "../confirmar-dialog";
 import { InvitacionFilaItem, type InvitacionFila } from "./invitacion-fila";
@@ -52,6 +52,7 @@ function etiquetaDias(dias: number): string {
 export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, iniciales }: InvitarSeccionProps) {
   const [lista, setLista] = useState<InvitacionFila[]>(() => normalizar(iniciales.items));
   const [errorLista, setErrorLista] = useState<string | undefined>(iniciales.error);
+  const [recargando, setRecargando] = useState(false);
   const [ahora, setAhora] = useState(() => new Date());
   const [dias, setDias] = useState<number>(DIAS_POR_DEFECTO);
   const [topeTexto, setTopeTexto] = useState("");
@@ -61,6 +62,9 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
   const [revocando, setRevocando] = useState(false);
   // Solo vale la respuesta del ultimo pedido de la lista (ver EventosSeccion).
   const pedidoRef = useRef(0);
+  // Si hay un motivo encima de la lista. En una ref porque revocar lo mira
+  // despues de esperar, y el estado que ve es el de cuando se pulso el boton.
+  const hayMotivoRef = useRef(Boolean(iniciales.error));
 
   const topeInvalido =
     topeTexto !== "" &&
@@ -73,13 +77,16 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
    */
   async function recargar(): Promise<string | undefined> {
     const pedido = ++pedidoRef.current;
+    setRecargando(true);
     let r: Awaited<ReturnType<typeof cargarInvitaciones>>;
     try {
       r = await cargarInvitaciones(communityId);
     } catch {
-      r = { error: MENSAJE_GENERICO };
+      r = { error: MENSAJE_LISTA_SIN_CONEXION };
     }
     if (pedido !== pedidoRef.current) return undefined;
+    setRecargando(false);
+    hayMotivoRef.current = "error" in r;
     if ("error" in r) {
       setErrorLista(r.error);
       return r.error;
@@ -88,6 +95,12 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
     setLista(normalizar(r.data));
     setAhora(new Date());
     return undefined;
+  }
+
+  /** Recarga y avisa si falla. Despues de una accion que fallo se usa recargar: de ese fallo ya se aviso. */
+  async function recargarYAvisar(): Promise<void> {
+    const fallo = await recargar();
+    if (fallo) toast.error(fallo);
   }
 
   async function crear() {
@@ -105,8 +118,7 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
         toast.error(r.error);
         return;
       }
-      const falloLista = await recargar();
-      if (falloLista) toast.error(falloLista);
+      await recargarYAvisar();
       setTopeTexto("");
       toast.success("Enlace creado");
     } catch {
@@ -129,13 +141,15 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
         return;
       }
       setPorRevocar(null);
-      // Se actualiza en local: no hace falta volver a pedir los 50.
+      // Se actualiza en local: no hace falta volver a pedir los 50, salvo que
+      // hubiera un motivo encima de la lista, que se quedaria ahi.
       const ahoraIso = new Date().toISOString();
       setLista((actual) =>
         actual.map((i) => (i.invite_id === objetivo.invite_id ? { ...i, revocada_at: i.revocada_at ?? ahoraIso } : i)),
       );
       setAhora(new Date());
       toast.success("Enlace revocado");
+      if (hayMotivoRef.current) void recargarYAvisar();
     } catch {
       // No se sabe si se revoco: la lista dira la verdad, y revocar otra vez no falla.
       toast.error(MENSAJE_GENERICO);
@@ -236,7 +250,15 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
 
       {errorLista && (
         <p className="rounded-2xl bg-[color:var(--card-2)] px-4 py-3 text-xs text-[color:var(--fg-muted)] shadow-[inset_0_0_0_1px_var(--border)]">
-          {errorLista}
+          {errorLista}{" "}
+          <button
+            type="button"
+            onClick={() => void recargarYAvisar()}
+            disabled={recargando}
+            className="font-semibold text-[color:var(--brand-hi)] hover:underline disabled:opacity-50"
+          >
+            Reintentar
+          </button>
         </p>
       )}
 

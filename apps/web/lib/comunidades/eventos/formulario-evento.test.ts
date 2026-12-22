@@ -6,7 +6,11 @@ import {
   direccionDelBuscador,
   direccionTrasMoverElPunto,
   instanteParaEnviar,
+  recordarPunto,
+  SIN_PUNTO,
   valoresIniciales,
+  type PuntoDelMapa,
+  type UltimoPunto,
   type ValoresEvento,
 } from "./formulario-evento";
 
@@ -168,32 +172,92 @@ test("direccion del buscador: la etiqueta generica no es una direccion", () => {
   assert.equal(direccionDelBuscador("x".repeat(250))?.length, 200);
 });
 
-// Lo que puso el mapa, lo que da para el punto nuevo y la guardada con el evento.
+// Dos puntos, y las direcciones: la que puso el mapa, la que da ahora, una escrita y la guardada con el evento.
+const AQUI = { lat: 19.04, lng: -98.2 };
+const ALLA = { lat: 19.05, lng: -98.21 };
 const DEL_MAPA = "Av. Reforma 2, Puebla";
 const NUEVA = "Calle 5 de Mayo 10, Puebla";
+const A_MANO = "Frente al kiosco";
 const GUARDADA = valoresIniciales(EVENTO).lugarDireccion;
 
+/** El ultimo punto fue AQUI, con la direccion que el mapa puso en el campo o null. */
+const estaba = (direccion: string | null, escritaDespues = false): UltimoPunto => ({
+  ...AQUI,
+  direccion,
+  escritaDespues,
+});
+/** El mapa manda otro punto. */
+const otro = (direccion: string | null): PuntoDelMapa => ({ ...ALLA, direccion });
+/** El mapa vuelve a avisar del mismo. */
+const elMismo = (direccion: string | null): PuntoDelMapa => ({ ...AQUI, direccion });
+
 test("direccion tras mover el punto: la que da el mapa reemplaza a la que habia", () => {
-  assert.equal(direccionTrasMoverElPunto("", null, NUEVA), NUEVA);
-  assert.equal(direccionTrasMoverElPunto(DEL_MAPA, DEL_MAPA, NUEVA), NUEVA);
-  assert.equal(direccionTrasMoverElPunto("Frente al kiosco", null, NUEVA), NUEVA);
-  assert.equal(direccionTrasMoverElPunto("Av. Reforma 2, local 3", DEL_MAPA, NUEVA), NUEVA);
-  assert.equal(direccionTrasMoverElPunto(GUARDADA, null, NUEVA), NUEVA);
+  assert.equal(direccionTrasMoverElPunto("", SIN_PUNTO, otro(NUEVA)), NUEVA);
+  assert.equal(direccionTrasMoverElPunto(DEL_MAPA, estaba(DEL_MAPA), otro(NUEVA)), NUEVA);
+  assert.equal(direccionTrasMoverElPunto(A_MANO, estaba(null), otro(NUEVA)), NUEVA);
+  assert.equal(direccionTrasMoverElPunto("Av. Reforma 2, local 3", estaba(DEL_MAPA), otro(NUEVA)), NUEVA);
+  assert.equal(direccionTrasMoverElPunto(GUARDADA, SIN_PUNTO, otro(NUEVA)), NUEVA);
 });
 
 test("direccion tras mover el punto: si el mapa no da ninguna, la que puso el se vacia", () => {
-  assert.equal(direccionTrasMoverElPunto(DEL_MAPA, DEL_MAPA, null), "");
+  assert.equal(direccionTrasMoverElPunto(DEL_MAPA, estaba(DEL_MAPA), otro(null)), "");
   // Ya vacia, sigue vacia.
-  assert.equal(direccionTrasMoverElPunto("", null, null), "");
-  assert.equal(direccionTrasMoverElPunto("", DEL_MAPA, null), "");
+  assert.equal(direccionTrasMoverElPunto("", SIN_PUNTO, otro(null)), "");
+  assert.equal(direccionTrasMoverElPunto("", estaba(DEL_MAPA), otro(null)), "");
 });
 
 test("direccion tras mover el punto: si el mapa no da ninguna, lo escrito a mano y lo guardado se quedan", () => {
-  assert.equal(direccionTrasMoverElPunto("Frente al kiosco", null, null), "Frente al kiosco");
-  assert.equal(direccionTrasMoverElPunto("Frente al kiosco", DEL_MAPA, null), "Frente al kiosco");
+  assert.equal(direccionTrasMoverElPunto(A_MANO, estaba(null), otro(null)), A_MANO);
+  assert.equal(direccionTrasMoverElPunto(A_MANO, estaba(DEL_MAPA), otro(null)), A_MANO);
   // La del mapa, corregida a mano: hasta un espacio de mas la hace otra.
-  assert.equal(direccionTrasMoverElPunto("Av. Reforma 2, local 3", DEL_MAPA, null), "Av. Reforma 2, local 3");
-  assert.equal(direccionTrasMoverElPunto(`${DEL_MAPA} `, DEL_MAPA, null), `${DEL_MAPA} `);
+  assert.equal(
+    direccionTrasMoverElPunto("Av. Reforma 2, local 3", estaba(DEL_MAPA), otro(null)),
+    "Av. Reforma 2, local 3",
+  );
+  assert.equal(direccionTrasMoverElPunto(`${DEL_MAPA} `, estaba(DEL_MAPA), otro(null)), `${DEL_MAPA} `);
   // La guardada con el evento: no se sabe quien la puso.
-  assert.equal(direccionTrasMoverElPunto(GUARDADA, null, null), GUARDADA);
+  assert.equal(direccionTrasMoverElPunto(GUARDADA, SIN_PUNTO, otro(null)), GUARDADA);
+});
+
+test("direccion tras mover el punto: lo escrito despues de moverlo se queda si el mapa avisa otra vez de ese punto", () => {
+  assert.equal(direccionTrasMoverElPunto(A_MANO, estaba(null, true), elMismo(NUEVA)), A_MANO);
+  // Vaciar el campo tambien es cambiarlo.
+  assert.equal(direccionTrasMoverElPunto("", estaba(null, true), elMismo(NUEVA)), "");
+  // La del mapa, corregida o vuelta a dejar igual, y el mapa avisa otra vez con ella o sin ninguna.
+  assert.equal(
+    direccionTrasMoverElPunto("Av. Reforma 2, local 3", estaba(DEL_MAPA, true), elMismo(DEL_MAPA)),
+    "Av. Reforma 2, local 3",
+  );
+  assert.equal(direccionTrasMoverElPunto(DEL_MAPA, estaba(DEL_MAPA, true), elMismo(null)), DEL_MAPA);
+  // Sin escribir nada despues de moverlo, la que llega tarde si entra: tambien sobre lo escrito antes.
+  assert.equal(direccionTrasMoverElPunto("", estaba(null), elMismo(NUEVA)), NUEVA);
+  assert.equal(direccionTrasMoverElPunto(A_MANO, estaba(null), elMismo(NUEVA)), NUEVA);
+});
+
+test("direccion tras mover el punto: lo escrito para un punto no vale para otro", () => {
+  assert.equal(direccionTrasMoverElPunto(A_MANO, estaba(null, true), otro(NUEVA)), NUEVA);
+  // Es otro punto en cuanto cambia una de las dos coordenadas.
+  assert.equal(direccionTrasMoverElPunto(A_MANO, estaba(null, true), { ...otro(NUEVA), lat: AQUI.lat }), NUEVA);
+  assert.equal(direccionTrasMoverElPunto(A_MANO, estaba(null, true), { ...otro(NUEVA), lng: AQUI.lng }), NUEVA);
+  // Escrito antes del primer punto, o despues de quitar la ubicacion.
+  assert.equal(direccionTrasMoverElPunto(A_MANO, { ...SIN_PUNTO, escritaDespues: true }, otro(NUEVA)), NUEVA);
+});
+
+test("recordar el punto: el nuevo, con la direccion que puso el mapa y sin nada escrito todavia", () => {
+  assert.deepEqual(recordarPunto(SIN_PUNTO, otro(NUEVA)), { ...ALLA, direccion: NUEVA, escritaDespues: false });
+  assert.deepEqual(recordarPunto(estaba(DEL_MAPA, true), otro(null)), {
+    ...ALLA,
+    direccion: null,
+    escritaDespues: false,
+  });
+  assert.deepEqual(recordarPunto(estaba(null), elMismo(NUEVA)), estaba(NUEVA));
+});
+
+test("recordar el punto: una direccion que no entro en el campo no cuenta como puesta por el mapa", () => {
+  const despues = recordarPunto(estaba(null, true), elMismo(NUEVA));
+  assert.deepEqual(despues, estaba(null, true));
+  // Aunque lo escrito sea lo mismo: con otro punto sin direccion, se queda.
+  assert.equal(direccionTrasMoverElPunto(NUEVA, despues, otro(null)), NUEVA);
+  // Y si el mapa avisa otra vez del mismo, tampoco entra.
+  assert.equal(direccionTrasMoverElPunto(A_MANO, despues, elMismo(DEL_MAPA)), A_MANO);
 });

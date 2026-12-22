@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
+import { MENSAJE_GENERICO, MENSAJE_LISTA_SIN_CONEXION } from "@/lib/comunidades/errores";
 import { puedoSacar } from "@/lib/comunidades/miembros";
 import { unirPorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 import type { PadronCompartido } from "./use-padron";
@@ -38,8 +38,6 @@ type Vetados =
   | { fase: "cargando" }
   | { fase: "listo"; items: VetadoDeComunidad[]; cursor: CursorPersona | null }
   | { fase: "error"; mensaje: string };
-
-const SIN_CONEXION = "No se pudo cargar la lista. Revisa tu conexión.";
 
 function comoRol(rol: string): RolComunidad {
   return rol === "owner" || rol === "moderator" ? rol : "member";
@@ -79,7 +77,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
     try {
       r = await cargarVetados(communityId);
     } catch {
-      r = { error: SIN_CONEXION };
+      r = { error: MENSAJE_LISTA_SIN_CONEXION };
     }
     if (pedido !== pedidoRef.current) return;
     const nueva: Vetados =
@@ -117,7 +115,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
           : v,
       );
     } catch {
-      toast.error(SIN_CONEXION);
+      toast.error(MENSAJE_LISTA_SIN_CONEXION);
     } finally {
       setCargandoMasVetados(false);
     }
@@ -289,6 +287,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
               type="button"
               onClick={() => void cargarMasVetados()}
               disabled={cargandoMasVetados}
+              aria-label="Cargar más vetados"
               className={CLASE_CARGAR_MAS}
             >
               {cargandoMasVetados && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}

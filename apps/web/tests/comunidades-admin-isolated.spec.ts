@@ -11,7 +11,9 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { InvitacionFila } from "../components/comunidades/admin/invitacion-fila";
 import { siguienteCursorPersona, type CursorPersona } from "../lib/comunidades/cursor-persona";
+import type { PuntoDelMapa } from "../lib/comunidades/eventos/formulario-evento";
 import type { EventoConFoto } from "../lib/comunidades/eventos/vista-evento";
+import type { CursorPadron } from "../lib/comunidades/miembros";
 import type { MiembroComunidad, VetadoDeComunidad } from "../lib/comunidades/tipos";
 
 const web = path.resolve(__dirname, "..");
@@ -20,6 +22,8 @@ const requireLocal = createRequire(path.join(web, "package.json"));
 const COMUNIDAD = "00000000-0000-4000-8000-000000000001";
 const GENERICO = "Algo salió mal. Intenta de nuevo.";
 const LISTA_SIN_CONEXION = "No se pudo cargar la lista. Revisa tu conexión.";
+/** Lo que contesta la base al sacar a alguien que ya salio (expulsar_miembro_comunidad, P0002). */
+const YA_NO_ES_MIEMBRO = "Esa persona no es miembro de la comunidad.";
 /** Vetados por pagina, como en cargarVetados. */
 const PAGINA_VETADOS = 50;
 
@@ -49,11 +53,12 @@ interface Llamada {
 type Ensayo = Window & {
   avisos: Aviso[];
   llamadas: Llamada[];
-  contestar: (accion: Accion, respuesta: Respuesta, cual: "primera" | "ultima") => Promise<boolean>;
-  montarMiembros: (communityId: string, miembros: readonly MiembroComunidad[]) => void;
+  contestar: (accion: Accion, respuesta: Respuesta, cual: "primera" | "ultima") => boolean;
+  siguienteCuadro: () => Promise<void>;
+  montarMiembros: (communityId: string, miembros: readonly MiembroComunidad[], cursor?: CursorPadron) => void;
   montarInvitar: (communityId: string, enlaces: InvitacionFila[]) => void;
   montarEvento: (communityId: string, evento: EventoConFoto | null) => void;
-  moverPunto: (...direcciones: Array<string | null>) => Promise<void>;
+  avisarDelMapa: (...puntos: PuntoDelMapa[]) => Promise<void>;
   quitarUbicacion: () => Promise<void>;
   /** Los onChange distintos que ha recibido el mapa. */
   alCambiarVistos: Set<unknown>;
@@ -92,7 +97,7 @@ const SUSTITUTOS: Record<string, string> = {
   "@sentry/capacitor": "export {};",
   "@sentry/react": "export {};",
   // El mapa no se pinta: se queda con el primer onChange que recibe, como el de verdad en sus callbacks, y la prueba
-  // lo llama (moverPunto).
+  // lo llama (avisarDelMapa).
   "@/components/map/location-picker": `
     import { useState } from "react";
     export default function LocationPicker({ onChange }) {
@@ -115,6 +120,7 @@ const ENTRADA = `
   // Hasta el siguiente cuadro: lo que el componente hace al recibir algo ya esta pintado, y comprobar que algo NO
   // cambio dice la verdad.
   const siguienteCuadro = () => new Promise((listo) => requestAnimationFrame(() => setTimeout(listo)));
+  window.siguienteCuadro = siguienteCuadro;
 
   window.avisos = [];
   window.llamadas = [];
@@ -124,33 +130,32 @@ const ENTRADA = `
     pendientes.push({ accion, resolver, rechazar });
   });
   // false si el componente aun no ha hecho esa llamada.
-  window.contestar = async (accion, respuesta, cual) => {
+  window.contestar = (accion, respuesta, cual) => {
     const esa = (p) => p.accion === accion;
     const lugar = cual === "ultima" ? pendientes.findLastIndex(esa) : pendientes.findIndex(esa);
     if (lugar < 0) return false;
     const [llamada] = pendientes.splice(lugar, 1);
     if (respuesta === "rechaza") llamada.rechazar(new TypeError("Failed to fetch"));
     else llamada.resolver(respuesta);
-    await siguienteCuadro();
     return true;
   };
 
   const raiz = createRoot(document.getElementById("root"));
-  function Miembros({ communityId, miembros }) {
-    const padron = usePadron(communityId, { items: miembros, cursor: null });
+  function Miembros({ communityId, miembros, cursor }) {
+    const padron = usePadron(communityId, { items: miembros, cursor });
     return <MiembrosSeccion communityId={communityId} miRol="owner" miUserId="yo" padron={padron} />;
   }
-  window.montarMiembros = (communityId, miembros) =>
-    raiz.render(<Miembros communityId={communityId} miembros={miembros} />);
+  window.montarMiembros = (communityId, miembros, cursor = null) =>
+    raiz.render(<Miembros communityId={communityId} miembros={miembros} cursor={cursor} />);
   window.montarInvitar = (communityId, items) =>
     raiz.render(<InvitarSeccion communityId={communityId} nombreComunidad="Vecinos" esPrivada iniciales={{ items }} />);
 
   window.alCambiarVistos = new Set();
-  // Avisos del mapa, uno tras otro antes de que React pinte: cada uno trae la direccion del punto o, con null, la
+  // Avisos del mapa, uno tras otro antes de que React pinte: cada uno trae un punto con su direccion o, con null, la
   // etiqueta generica de cuando no la tiene.
-  window.moverPunto = (...direcciones) => {
-    for (const direccion of direcciones) {
-      window.alCambiarLugar({ lat: 19.05, lng: -98.21, address: direccion ?? PUBLIC_LOCATION_FALLBACK });
+  window.avisarDelMapa = (...puntos) => {
+    for (const { lat, lng, direccion } of puntos) {
+      window.alCambiarLugar({ lat, lng, address: direccion ?? PUBLIC_LOCATION_FALLBACK });
     }
     return siguienteCuadro();
   };
@@ -166,6 +171,9 @@ const ENTRADA = `
 
 let script: string;
 let fallosDePagina: string[] = [];
+
+// Abrir la pagina y su primer cuadro cuentan dentro de la primera prueba: con la maquina ocupada es lo mas lento.
+test.describe.configure({ timeout: 60_000 });
 
 test.beforeAll(async () => {
   // Solo para este paso: empaquetar en frio, con la maquina ocupada, tarda mas que cualquier prueba.
@@ -221,7 +229,7 @@ test.afterEach(() => {
 
 /**
  * Contesta una llamada pendiente a esa accion, la mas vieja si no se dice otra cosa; si el componente aun no la
- * hizo, la espera.
+ * hizo, la espera. Vuelve cuando lo que hace con la respuesta ya esta pintado.
  */
 async function contestar(
   page: Page,
@@ -239,6 +247,8 @@ async function contestar(
       { message: `el componente llama a ${accion}` },
     )
     .toBe(true);
+  // Aparte, con el limite de la prueba: recien abierto el navegador, el primer cuadro puede tardar mas que esa espera.
+  await page.evaluate(() => (window as unknown as Ensayo).siguienteCuadro());
 }
 
 const avisos = (page: Page): Promise<Aviso[]> => page.evaluate(() => (window as unknown as Ensayo).avisos);
@@ -275,10 +285,11 @@ const pagina = (items: VetadoDeComunidad[]): { data: { items: VetadoDeComunidad[
 
 const filasDeVetados = (page: Page): Locator => page.getByRole("button", { name: /^Quitar veto a / });
 
-async function abrirMiembros(page: Page, items: VetadoDeComunidad[]): Promise<void> {
+/** Con Ana y Beto en el padron; con cursor, al padron le quedan mas paginas. */
+async function abrirMiembros(page: Page, items: VetadoDeComunidad[], cursor?: CursorPadron): Promise<void> {
   await page.evaluate(
-    ([id, miembros]) => (window as unknown as Ensayo).montarMiembros(id, miembros),
-    [COMUNIDAD, [miembro("Ana"), miembro("Beto")]] as const,
+    ([id, miembros, c]) => (window as unknown as Ensayo).montarMiembros(id, miembros, c),
+    [COMUNIDAD, [miembro("Ana"), miembro("Beto")], cursor] as const,
   );
   await contestar(page, "cargarVetados", pagina(items));
   await expect(page.getByText("Cargando vetados")).toHaveCount(0);
@@ -306,13 +317,33 @@ test("Sacar: si la llamada falla, un aviso, el dialogo sigue abierto y el boton 
     { accion: "cargarVetados", args: [COMUNIDAD] },
   ]);
 
-  // Sacar otra vez da la respuesta del servidor; Ana queda una sola vez entre los vetados.
+  // Sacarla otra vez da la respuesta del servidor: ya no es miembro. El dialogo sigue abierto y el padron, que no se
+  // vuelve a pedir, se queda como estaba.
+  await boton(dialogo, "Sacar").click();
+  await contestar(page, "expulsarMiembro", { error: YA_NO_ES_MIEMBRO });
+  await expect(dialogo).toBeVisible();
+  await expect(boton(dialogo, "Sacar")).toBeEnabled();
+  expect((await avisos(page)).slice(1)).toEqual([{ tipo: "error", texto: YA_NO_ES_MIEMBRO }]);
+  await boton(dialogo, "Cancelar").click();
+  await expect(dialogo).toHaveCount(0);
+  await expect(boton(page, "Sacar a Ana")).toBeVisible();
+  await expect(boton(page, "Sacar a Beto")).toBeVisible();
+  await expect(boton(page, "Quitar veto a Ana")).toHaveCount(1);
+});
+
+test("Sacar: quien ya salia en la lista de vetados queda una sola vez, con el veto nuevo", async ({ page }) => {
+  // La lista se leyo cuando Ana estaba vetada; despues le quitaron el veto y volvio a entrar, asi que la base si la
+  // saca y la vuelve a vetar.
+  await abrirMiembros(page, [vetado(1), { ...vetado(2), user_id: "m-Ana", nombre: "Ana" }]);
+  await boton(page, "Sacar a Ana").click();
+  const dialogo = page.getByRole("dialog");
   await boton(dialogo, "Sacar").click();
   await contestar(page, "expulsarMiembro", { data: { vetado: true } });
   await expect(dialogo).toHaveCount(0);
   await expect(boton(page, "Sacar a Ana")).toHaveCount(0);
-  await expect(boton(page, "Quitar veto a Ana")).toHaveCount(1);
-  expect((await avisos(page)).slice(1)).toEqual([{ tipo: "success", texto: "Ana salió y quedó vetada" }]);
+  await expect(filasDeVetados(page)).toHaveCount(2);
+  await expect(filasDeVetados(page).first()).toHaveAccessibleName("Quitar veto a Ana");
+  expect(await avisos(page)).toEqual([{ tipo: "success", texto: "Ana salió y quedó vetada" }]);
 });
 
 test("Sacar: el dialogo no se cierra mientras espera y si despues de una llamada que falla", async ({ page }) => {
@@ -371,14 +402,20 @@ test("Quitar veto: si la lista tampoco llega, la que habia se queda y no hay otr
   expect((await avisos(page)).slice(1)).toEqual([{ tipo: "success", texto: "Vetado 1 ya puede volver a entrar" }]);
 });
 
+test("Miembros: si al padron y a los vetados les quedan paginas, cada boton se llama distinto", async ({ page }) => {
+  await abrirMiembros(page, vetados(1, 50), { joined_at: "2026-12-01T10:00:00+00:00", user_id: "m-Beto" });
+  await expect(boton(page, "Cargar más")).toHaveCount(1);
+  await expect(boton(page, "Cargar más vetados")).toHaveCount(1);
+});
+
 test("Vetados: una pagina pedida antes de releer la lista no se pega a la primera pagina nueva", async ({ page }) => {
   await abrirMiembros(page, vetados(1, 50));
-  await boton(page, "Cargar más").click();
+  await boton(page, "Cargar más vetados").click();
   await contestar(page, "cargarVetados", pagina(vetados(51, 100)));
   await expect(filasDeVetados(page)).toHaveCount(100);
 
   // La tercera pagina queda en camino y, mientras, quitar el veto 3 falla en la red pero si se hizo.
-  await boton(page, "Cargar más").click();
+  await boton(page, "Cargar más vetados").click();
   await boton(page, "Quitar veto a Vetado 3").click();
   await contestar(page, "quitarVeto", "rechaza");
   await expect(boton(page, "Quitar veto a Vetado 3")).toBeEnabled();
@@ -387,11 +424,11 @@ test("Vetados: una pagina pedida antes de releer la lista no se pega a la primer
 
   // La tercera pagina llega tarde: pegada aqui dejaria fuera del 52 al 100, sin boton para pedirlos.
   await contestar(page, "cargarVetados", pagina(vetados(101, 120)));
-  await expect(boton(page, "Cargar más")).toBeEnabled();
+  await expect(boton(page, "Cargar más vetados")).toBeEnabled();
   await expect(filasDeVetados(page)).toHaveCount(50);
 
   // Se sigue desde el corte de la lista nueva, sin huecos.
-  await boton(page, "Cargar más").click();
+  await boton(page, "Cargar más vetados").click();
   await contestar(page, "cargarVetados", pagina(vetados(52, 101)));
   await expect(filasDeVetados(page)).toHaveCount(100);
   await expect(boton(page, "Quitar veto a Vetado 52")).toBeVisible();
@@ -401,13 +438,13 @@ test("Vetados: una pagina pedida antes de releer la lista no se pega a la primer
 
 test("Vetados: si la lista releida tiene el mismo corte, la pagina en camino si entra", async ({ page }) => {
   await abrirMiembros(page, vetados(1, 50));
-  await boton(page, "Cargar más").click();
+  await boton(page, "Cargar más vetados").click();
   await boton(page, "Quitar veto a Vetado 3").click();
   await contestar(page, "quitarVeto", "rechaza");
   await contestar(page, "cargarVetados", pagina(vetados(1, 50)), "ultima");
   await contestar(page, "cargarVetados", pagina(vetados(51, 60)));
   await expect(filasDeVetados(page)).toHaveCount(60);
-  await expect(boton(page, "Cargar más")).toHaveCount(0);
+  await expect(boton(page, "Cargar más vetados")).toHaveCount(0);
 });
 
 test("Vetados: si dos lecturas de la lista contestan en desorden, vale la ultima que se pidio", async ({ page }) => {
@@ -525,7 +562,7 @@ test("Crear enlace: si ni la creacion ni la lista llegan, un solo aviso y el bot
   await boton(page, "Crear enlace").click();
   await contestar(page, "crearInvitacion", "rechaza");
   await contestar(page, "cargarInvitaciones", "rechaza");
-  await expect(page.getByText(GENERICO)).toBeVisible();
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
   await expect(filasDeEnlaces(page)).toHaveCount(1);
   expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
 
@@ -533,12 +570,14 @@ test("Crear enlace: si ni la creacion ni la lista llegan, un solo aviso y el bot
   await contestar(page, "crearInvitacion", { data: { inviteId: "i-2" } });
   await contestar(page, "cargarInvitaciones", { data: [enlace(2), enlace(1)] });
   await expect(filasDeEnlaces(page)).toHaveCount(2);
-  await expect(page.getByText(GENERICO)).toHaveCount(0);
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toHaveCount(0);
   await expect(tope(page)).toHaveValue("");
   expect((await avisos(page)).slice(1)).toEqual([{ tipo: "success", texto: "Enlace creado" }]);
 });
 
-test("Crear enlace: si se creo y solo falla la lista, un aviso del fallo y otro de que se creo", async ({ page }) => {
+test("Crear enlace: si se creo y solo falla la lista, un aviso del fallo y Reintentar la vuelve a pedir", async ({
+  page,
+}) => {
   await abrirInvitar(page, [enlace(1)]);
   await tope(page).fill("25");
   await boton(page, "Crear enlace").click();
@@ -546,13 +585,44 @@ test("Crear enlace: si se creo y solo falla la lista, un aviso del fallo y otro 
   await contestar(page, "cargarInvitaciones", "rechaza");
   await expect(boton(page, "Crear enlace")).toBeEnabled();
   await expect(tope(page)).toHaveValue("");
-  expect(await avisos(page)).toEqual([
-    { tipo: "error", texto: GENERICO },
+  const alCrear: Aviso[] = [
+    { tipo: "error", texto: LISTA_SIN_CONEXION },
     { tipo: "success", texto: "Enlace creado" },
-  ]);
+  ];
+  expect(await avisos(page)).toEqual(alCrear);
   // La lista que habia se queda, con el motivo encima.
-  await expect(page.getByText(GENERICO)).toBeVisible();
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
   await expect(filasDeEnlaces(page)).toHaveCount(1);
+
+  await boton(page, "Reintentar").click();
+  await expect(boton(page, "Reintentar")).toBeDisabled();
+  await contestar(page, "cargarInvitaciones", { data: [enlace(2), enlace(1)] });
+  await expect(filasDeEnlaces(page)).toHaveCount(2);
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toHaveCount(0);
+  await expect(boton(page, "Reintentar")).toHaveCount(0);
+  expect(await avisos(page)).toEqual(alCrear);
+});
+
+test("Reintentar: si la lista vuelve a fallar, el motivo de ahora, un aviso mas y el boton sirve otra vez", async ({
+  page,
+}) => {
+  await abrirInvitar(page, [enlace(1)]);
+  await boton(page, "Crear enlace").click();
+  await contestar(page, "crearInvitacion", { data: { inviteId: "i-2" } });
+  await contestar(page, "cargarInvitaciones", { error: "Demasiadas consultas." });
+  await expect(page.getByText("Demasiadas consultas.")).toBeVisible();
+
+  await boton(page, "Reintentar").click();
+  await contestar(page, "cargarInvitaciones", "rechaza");
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
+  await expect(page.getByText("Demasiadas consultas.")).toHaveCount(0);
+  await expect(filasDeEnlaces(page)).toHaveCount(1);
+  await expect(boton(page, "Reintentar")).toBeEnabled();
+  expect(await avisos(page)).toEqual([
+    { tipo: "error", texto: "Demasiadas consultas." },
+    { tipo: "success", texto: "Enlace creado" },
+    { tipo: "error", texto: LISTA_SIN_CONEXION },
+  ]);
 });
 
 test("Revocar: si la llamada falla, un aviso, el dialogo sigue abierto y la lista se vuelve a pedir", async ({ page }) => {
@@ -587,12 +657,64 @@ test("Revocar: si la lista tampoco llega, la que habia se queda y no hay otro av
   await boton(dialogo, "Revocar").click();
   await contestar(page, "revocarInvitacion", "rechaza");
   await contestar(page, "cargarInvitaciones", "rechaza");
-  await expect(page.getByText(GENERICO)).toBeVisible();
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
   await expect(boton(dialogo, "Revocar")).toBeEnabled();
   expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
   await page.keyboard.press("Escape");
   await expect(dialogo).toHaveCount(0);
   await expect(page.getByText("Activo")).toBeVisible();
+});
+
+test("Revocar: si sale bien y habia un motivo encima de la lista, se vuelve a pedir y el motivo se va", async ({
+  page,
+}) => {
+  await abrirInvitar(page, [enlace(1)]);
+  await boton(page, "Revocar").click();
+  const dialogo = page.getByRole("dialog");
+  await boton(dialogo, "Revocar").click();
+  await contestar(page, "revocarInvitacion", "rechaza");
+  await contestar(page, "cargarInvitaciones", "rechaza");
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
+
+  await boton(dialogo, "Revocar").click();
+  await contestar(page, "revocarInvitacion", { data: { revocada: true } });
+  await expect(dialogo).toHaveCount(0);
+  await expect(page.getByText("Revocado")).toBeVisible();
+  // Ya se esta pidiendo.
+  await expect(boton(page, "Reintentar")).toBeDisabled();
+  await contestar(page, "cargarInvitaciones", {
+    data: [enlace(2), enlace(1, { revocada_at: "2026-12-21T10:00:00+00:00" })],
+  });
+  await expect(filasDeEnlaces(page)).toHaveCount(2);
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toHaveCount(0);
+  expect(await avisos(page)).toEqual([
+    { tipo: "error", texto: GENERICO },
+    { tipo: "success", texto: "Enlace revocado" },
+  ]);
+});
+
+test("Revocar: cuenta el motivo que hay cuando sale bien, aunque no estuviera al pulsar el boton", async ({ page }) => {
+  await abrirInvitar(page, [enlace(1)]);
+  await boton(page, "Revocar").click();
+  const dialogo = page.getByRole("dialog");
+  await boton(dialogo, "Revocar").click();
+  await contestar(page, "revocarInvitacion", "rechaza");
+  // Se pulsa otra vez con la lista todavia en camino, y la lista falla antes de que conteste.
+  await boton(dialogo, "Revocar").click();
+  await contestar(page, "cargarInvitaciones", "rechaza");
+  await contestar(page, "revocarInvitacion", { data: { revocada: true } });
+  await expect(dialogo).toHaveCount(0);
+
+  // Si la lista falla otra vez, el motivo se queda, con su aviso: el de la revocacion dice que salio bien.
+  await contestar(page, "cargarInvitaciones", "rechaza");
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
+  await expect(page.getByText("Revocado")).toBeVisible();
+  await expect(boton(page, "Reintentar")).toBeEnabled();
+  expect(await avisos(page)).toEqual([
+    { tipo: "error", texto: GENERICO },
+    { tipo: "success", texto: "Enlace revocado" },
+    { tipo: "error", texto: LISTA_SIN_CONEXION },
+  ]);
 });
 
 test("Invitar: si dos recargas contestan en desorden, vale la ultima que se pidio", async ({ page }) => {
@@ -606,7 +728,7 @@ test("Invitar: si dos recargas contestan en desorden, vale la ultima que se pidi
   // La primera recarga se pidio antes de crear el segundo, y falla tarde: ni la lista ni un motivo.
   await contestar(page, "cargarInvitaciones", "rechaza");
   await expect(filasDeEnlaces(page)).toHaveCount(2);
-  await expect(page.getByText(GENERICO)).toHaveCount(0);
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toHaveCount(0);
   expect(await avisos(page)).toEqual([
     { tipo: "error", texto: GENERICO },
     { tipo: "success", texto: "Enlace creado" },
@@ -660,6 +782,12 @@ test("Invitar: con una respuesta normal, con error o sin el, la lista solo se pi
 
 const DEL_MAPA = "Av. Reforma 2, Puebla";
 const OTRA_DEL_MAPA = "Calle 5 de Mayo 10, Puebla";
+const A_MANO = "Frente al kiosco, puerta 3";
+
+// Tres puntos distintos.
+const PARQUE = { lat: 19.05, lng: -98.21 };
+const MERCADO = { lat: 19.06, lng: -98.22 };
+const PLAZA = { lat: 19.07, lng: -98.23 };
 
 const EVENTO_GUARDADO: EventoConFoto = {
   id: "e-1",
@@ -682,9 +810,21 @@ const EVENTO_GUARDADO: EventoConFoto = {
 
 const direccion = (page: Page): Locator => page.getByLabel("Dirección (opcional)");
 
-/** El mapa avisa de un punto nuevo con su direccion, o sin ella (null); si son varios, van en el mismo lote. */
-const moverPunto = (page: Page, ...delMapa: Array<string | null>): Promise<void> =>
-  page.evaluate((avisosDelMapa) => (window as unknown as Ensayo).moverPunto(...avisosDelMapa), delMapa);
+/**
+ * Un aviso del mapa. Al mover el punto avisa sin direccion (null) y, si la encuentra, avisa otra vez del mismo punto ya
+ * con ella; lo que se elige en el buscador la trae desde el primer aviso.
+ */
+const en = (punto: { lat: number; lng: number }, suDireccion: string | null): PuntoDelMapa => ({
+  ...punto,
+  direccion: suDireccion,
+});
+
+/** Si son varios avisos, van en el mismo lote. */
+const avisaElMapa = (page: Page, ...puntos: PuntoDelMapa[]): Promise<void> =>
+  page.evaluate((avisosDelMapa) => (window as unknown as Ensayo).avisarDelMapa(...avisosDelMapa), puntos);
+
+const quitarUbicacion = (page: Page): Promise<void> =>
+  page.evaluate(() => (window as unknown as Ensayo).quitarUbicacion());
 
 async function abrirEvento(page: Page, evento: EventoConFoto | null): Promise<void> {
   await page.evaluate(([id, e]) => (window as unknown as Ensayo).montarEvento(id, e), [COMUNIDAD, evento] as const);
@@ -695,13 +835,13 @@ test("Evento: la direccion que puso el mapa se vacia con el punto nuevo, y vuelv
   page,
 }) => {
   await abrirEvento(page, null);
-  await moverPunto(page, DEL_MAPA);
+  await avisaElMapa(page, en(PARQUE, DEL_MAPA));
   await expect(direccion(page)).toHaveValue(DEL_MAPA);
-  await moverPunto(page, null);
+  await avisaElMapa(page, en(MERCADO, null));
   await expect(direccion(page)).toHaveValue("");
-  await moverPunto(page, null);
+  await avisaElMapa(page, en(PLAZA, null));
   await expect(direccion(page)).toHaveValue("");
-  await moverPunto(page, OTRA_DEL_MAPA);
+  await avisaElMapa(page, en(PLAZA, OTRA_DEL_MAPA));
   await expect(direccion(page)).toHaveValue(OTRA_DEL_MAPA);
   // El mapa guarda el onChange: es siempre el mismo.
   expect(await page.evaluate(() => (window as unknown as Ensayo).alCambiarVistos.size)).toBe(1);
@@ -711,44 +851,88 @@ test("Evento: con dos avisos seguidos del mapa queda lo mismo que con uno tras o
   await abrirEvento(page, null);
   // En el mismo lote React corre dos veces la funcion que calcula los valores: la segunda vez tiene que saber todavia
   // que esa direccion la puso el mapa.
-  await moverPunto(page, DEL_MAPA, null);
+  await avisaElMapa(page, en(PARQUE, DEL_MAPA), en(MERCADO, null));
   await expect(direccion(page)).toHaveValue("");
-  await moverPunto(page, DEL_MAPA, null, OTRA_DEL_MAPA);
+  await avisaElMapa(page, en(PARQUE, DEL_MAPA), en(MERCADO, null), en(MERCADO, OTRA_DEL_MAPA));
   await expect(direccion(page)).toHaveValue(OTRA_DEL_MAPA);
 });
 
 test("Evento: lo escrito o corregido a mano se queda si el mapa no da direccion", async ({ page }) => {
   await abrirEvento(page, null);
   await direccion(page).fill("Frente al kiosco");
-  await moverPunto(page, null);
+  await avisaElMapa(page, en(PARQUE, null));
   await expect(direccion(page)).toHaveValue("Frente al kiosco");
-  await moverPunto(page, DEL_MAPA);
+  // Se escribio antes de mover el punto: la que el mapa encuentra despues si la reemplaza.
+  await avisaElMapa(page, en(PARQUE, DEL_MAPA));
   await expect(direccion(page)).toHaveValue(DEL_MAPA);
   await direccion(page).fill(`${DEL_MAPA}, local 3`);
-  await moverPunto(page, null);
+  await avisaElMapa(page, en(MERCADO, null));
   await expect(direccion(page)).toHaveValue(`${DEL_MAPA}, local 3`);
   // Escrita a mano despues, aunque sea igual a la que dio el mapa para otro punto.
   await direccion(page).fill(DEL_MAPA);
-  await moverPunto(page, null);
+  await avisaElMapa(page, en(PLAZA, null));
   await expect(direccion(page)).toHaveValue(DEL_MAPA);
+});
+
+test("Evento: lo que se escribe despues de mover el punto no lo reemplaza la direccion que llega tarde", async ({
+  page,
+}) => {
+  await abrirEvento(page, null);
+  await avisaElMapa(page, en(PARQUE, null));
+  await direccion(page).fill(A_MANO);
+  await avisaElMapa(page, en(PARQUE, DEL_MAPA));
+  await expect(direccion(page)).toHaveValue(A_MANO);
+  // Cuenta como escrito a mano: otro punto sin direccion no lo vacia.
+  await avisaElMapa(page, en(MERCADO, null));
+  await expect(direccion(page)).toHaveValue(A_MANO);
+  // En ese punto todavia no se ha escrito nada: la que llega tarde si entra.
+  await avisaElMapa(page, en(MERCADO, OTRA_DEL_MAPA));
+  await expect(direccion(page)).toHaveValue(OTRA_DEL_MAPA);
+});
+
+test("Evento: lo escrito a mano no pasa a ser del mapa porque el mapa encuentre despues lo mismo", async ({ page }) => {
+  await abrirEvento(page, null);
+  await avisaElMapa(page, en(PARQUE, null));
+  await direccion(page).fill(DEL_MAPA);
+  await avisaElMapa(page, en(PARQUE, DEL_MAPA));
+  await avisaElMapa(page, en(MERCADO, null));
+  await expect(direccion(page)).toHaveValue(DEL_MAPA);
+});
+
+test("Evento: lo escrito antes de elegir un lugar lo reemplaza la direccion de ese lugar", async ({ page }) => {
+  await abrirEvento(page, EVENTO_GUARDADO);
+  await direccion(page).fill(A_MANO);
+  // El punto con que se guardo el evento no llego del mapa: elegirlo es elegir uno nuevo.
+  await avisaElMapa(page, en({ lat: 19.04, lng: -98.2 }, DEL_MAPA));
+  await expect(direccion(page)).toHaveValue(DEL_MAPA);
+  await direccion(page).fill(A_MANO);
+  await avisaElMapa(page, en(MERCADO, OTRA_DEL_MAPA));
+  await expect(direccion(page)).toHaveValue(OTRA_DEL_MAPA);
 });
 
 test("Evento: al editar, la direccion guardada solo la cambia otra del mapa", async ({ page }) => {
   await abrirEvento(page, EVENTO_GUARDADO);
-  await moverPunto(page, null);
+  await avisaElMapa(page, en(PARQUE, null));
   await expect(direccion(page)).toHaveValue("Av. Juarez 1, Puebla");
-  await moverPunto(page, DEL_MAPA);
+  await avisaElMapa(page, en(PARQUE, DEL_MAPA));
   await expect(direccion(page)).toHaveValue(DEL_MAPA);
-  await moverPunto(page, null);
+  await avisaElMapa(page, en(MERCADO, null));
   await expect(direccion(page)).toHaveValue("");
 });
 
-test("Evento: Quitar ubicacion deja la direccion en el campo", async ({ page }) => {
+test("Evento: Quitar ubicacion deja la direccion en el campo y olvida el punto", async ({ page }) => {
   await abrirEvento(page, null);
-  await moverPunto(page, DEL_MAPA);
-  await page.evaluate(() => (window as unknown as Ensayo).quitarUbicacion());
+  await avisaElMapa(page, en(PARQUE, DEL_MAPA));
+  await quitarUbicacion(page);
   await expect(direccion(page)).toHaveValue(DEL_MAPA);
   // Sigue siendo la que puso el mapa: un punto nuevo sin direccion la vacia.
-  await moverPunto(page, null);
+  await avisaElMapa(page, en(MERCADO, null));
   await expect(direccion(page)).toHaveValue("");
+
+  // Lo escrito tambien se queda; pero elegir otra vez ese punto ya es elegir uno nuevo.
+  await direccion(page).fill(A_MANO);
+  await quitarUbicacion(page);
+  await expect(direccion(page)).toHaveValue(A_MANO);
+  await avisaElMapa(page, en(MERCADO, DEL_MAPA));
+  await expect(direccion(page)).toHaveValue(DEL_MAPA);
 });
