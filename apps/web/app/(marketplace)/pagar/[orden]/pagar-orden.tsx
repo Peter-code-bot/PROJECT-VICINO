@@ -46,7 +46,7 @@ type Fase =
  * que decide si el monto quedo apartado es `sincronizar`: la funcion vuelve a
  * leer el PaymentIntent en Stripe (I1). Replay no graba esta pantalla (B15).
  */
-export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos: number; volviendoDelBanco: boolean }) {
+export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos: number }) {
   const cliente = useMemo(() => crearClientePagos(createClient()), []);
   const [fase, setFase] = useState<Fase>({ tipo: "cargando" });
 
@@ -82,37 +82,37 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
     if (await sigueSinPagar()) setFase({ tipo: "procesando" });
   }, [sigueSinPagar]);
 
-  /** Sin Stripe.js, o sin el recuadro que pone, no hay donde escribir la tarjeta: se dice y se puede intentar otra vez. */
-  const sinFormulario = useCallback((causa: unknown) => {
+  /**
+   * Sin Stripe.js, o sin el recuadro que pone, no hay donde escribir la tarjeta. El recuadro tampoco abre un pago que
+   * ya se aparto en otra pestaña: se pregunta antes de culpar a la conexion.
+   */
+  const sinFormulario = useCallback(async (causa: unknown) => {
     reportarError(causa, { tags: { action: "pagarOrden", paso: "formulario" } });
-    setFase({ tipo: "error", mensaje: SIN_FORMULARIO });
-  }, []);
+    setFase({ tipo: "cargando" });
+    if (await sigueSinPagar()) setFase({ tipo: "error", mensaje: SIN_FORMULARIO });
+  }, [sigueSinPagar]);
 
   const preparar = useCallback(async () => {
     const resultado = await cliente.prepararPago(i.ordenId);
-    if (resultado.ok) {
-      const { llavePublicable, cuentaConectada } = resultado.datos;
-      try {
-        await cargarStripeDeCuenta(llavePublicable, cuentaConectada, loadStripe);
-      } catch (error: unknown) {
-        // Sin conexion, un bloqueador o la CSP. <Elements> no avisa: dejaria el formulario vacio y su boton apagado.
-        return sinFormulario(error);
-      }
-      return setFase({ tipo: "formulario", pago: resultado.datos });
+    if (!resultado.ok) return setFase({ tipo: "error", mensaje: mensajePagos(resultado.error) });
+    const { llavePublicable, cuentaConectada } = resultado.datos;
+    try {
+      await cargarStripeDeCuenta(llavePublicable, cuentaConectada, loadStripe);
+    } catch (error: unknown) {
+      // Sin conexion, un bloqueador o la CSP. <Elements> no avisa: dejaria el formulario vacio y su boton apagado.
+      return sinFormulario(error);
     }
-    // No deja pagar: la orden se cerro con la pantalla abierta (otra pestaña, una
-    // cancelacion, el plazo), hay un bloqueo o los cobros estan en pausa. El banco
-    // pudo apartar el monto antes: se pregunta como quedo, y repetir el intento
-    // solo se ofrece si sigue pendiente.
-    if (resultado.error !== "proveedor_no_disponible" && !(await sigueSinPagar())) return;
-    setFase({ tipo: "error", mensaje: mensajePagos(resultado.error) });
-  }, [cliente, i.ordenId, sigueSinPagar, sinFormulario]);
+    setFase({ tipo: "formulario", pago: resultado.datos });
+  }, [cliente, i.ordenId, sinFormulario]);
 
-  /** Al volver del banco primero se lee el estado: el pago pudo quedar apartado fuera de esta pagina. */
+  /**
+   * Antes de pedir la tarjeta siempre se pregunta como va el pago. El banco pudo apartar el monto y su aviso venir en
+   * camino (una recarga, el regreso del banco o de iniciar sesion, otra pestaña, un bloqueo, los cobros en pausa), y
+   * la base todavia diria «pendiente».
+   */
   const empezar = useCallback(async (vigente: () => boolean = () => true) => {
-    if (i.volviendoDelBanco && !(await sincronizar())) return;
-    if (vigente()) await preparar();
-  }, [i.volviendoDelBanco, preparar, sincronizar]);
+    if ((await sincronizar()) && vigente()) await preparar();
+  }, [preparar, sincronizar]);
 
   useEffect(() => {
     let vigente = true;
@@ -213,7 +213,7 @@ interface FormularioProps {
   ordenId: string;
   sigueSinPagar: () => Promise<boolean>;
   alAceptar: () => Promise<void>;
-  alNoCargar: (causa: unknown) => void;
+  alNoCargar: (causa: unknown) => Promise<void>;
 }
 
 function FormularioConStripe(p: FormularioProps & { pago: DatosPrepararPago }) {
@@ -285,7 +285,7 @@ function Formulario(p: FormularioProps) {
       <PaymentElement
         options={{ layout: "tabs" }}
         // Solo el tipo y el codigo: el error completo puede traer el PaymentIntent con su secreto.
-        onLoadError={({ error: causa }) => p.alNoCargar(new Error(`payment_element ${causa.type} ${causa.code ?? "sin_codigo"}`))}
+        onLoadError={({ error: causa }) => void p.alNoCargar(new Error(`payment_element ${causa.type} ${causa.code ?? "sin_codigo"}`))}
       />
       {error && (
         <p className="text-sm text-danger" role="alert">

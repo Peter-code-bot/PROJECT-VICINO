@@ -242,7 +242,8 @@ export function ChatWindow({
   useEffect(() => { refreshOperationsRef.current = () => { void refreshOperations(); }; }, [refreshOperations]);
   // Pago al recibir (T-22). Con la bandera apagada solo se leen ordenes si el
   // chat ya tiene un aviso de pago (la tarjeta de una orden que existe se sigue
-  // viendo); sin bandera ni avisos no se consulta nada.
+  // viendo); sin bandera ni avisos no se consulta nada, salvo en un chat que no
+  // puede leer sus ventas (PagosSinVentas, abajo).
   const hayAvisoDePago = messages.some((message) => !!message.message_type && esAvisoDePago(message.message_type));
   const leerPagos = pagosHabilitado() || hayAvisoDePago;
   const pagos = usePagosDeOperaciones({ operaciones: operations.operations, userId: currentUserId, habilitado: leerPagos });
@@ -1207,8 +1208,10 @@ export function ChatWindow({
           );
         })}
         {/* Sin ventas que leer (un bloqueo, una cuenta oculta) no hay tarjetas
-            donde poner los pagos: se leen aparte. */}
-        {!otraCuenta && leerPagos && operations.error && operations.operations.length === 0 && (
+            donde poner los pagos: se leen aparte. Tambien con la bandera
+            apagada: el bloqueo le esconde al vendedor los avisos de pago, que
+            firma el comprador, y sin la tarjeta no puede teclear el codigo. */}
+        {!otraCuenta && operations.error && operations.operations.length === 0 && (
           <PagosSinVentas chatId={chatId} userId={currentUserId} vuelta={pagos.vuelta} onCambio={refrescarPagos} />
         )}
         {(recovery !== "synced" || liveConnection === "pending") && (

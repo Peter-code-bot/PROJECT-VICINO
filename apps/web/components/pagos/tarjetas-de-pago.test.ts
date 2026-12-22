@@ -94,6 +94,30 @@ test("un reembolso parcial se da por hecho solo cuando el procesador lo confirmo
   }
 });
 
+test("una orden cancelada o vencida no cobro nada, y quien compra sabe que el banco suelta lo que aparto", async () => {
+  for (const estado of ["cancelada", "expirada"] as const) {
+    const cerrada = orden({ estado, monto_capturado: 0 });
+    assert.match((await pintar({ orden: cerrada })).texto, /No se cobró nada\. Si tu banco apartó el monto, lo libera\./, estado);
+    const vendedor = await pintar({ orden: cerrada, rol: "vendedor" });
+    assert.match(vendedor.texto, /No se cobró nada\./, estado);
+    assert.doesNotMatch(vendedor.texto, /tu banco/, estado);
+  }
+});
+
+test("si alguien cobro desde el panel del procesador una orden ya cerrada, no dice que no se cobro nada", async () => {
+  // La base anota el cobro y pide el reembolso, pero la orden sigue cancelada o vencida.
+  for (const estado of ["cancelada", "expirada"] as const) {
+    for (const rol of ["comprador", "vendedor"] as const) {
+      const cobrada = await pintar({ orden: orden({ estado }), rol });
+      assert.match(cobrada.texto, /Se cobraron \$100\.00 con la orden ya cerrada\. .*reembolsando/, `${estado} ${rol}`);
+      const devuelta = await pintar({ orden: orden({ estado, monto_reembolsado: 10_000 }), rol });
+      assert.match(devuelta.texto, /Se reembolsaron \$100\.00\./, `${estado} ${rol}`);
+      for (const { texto } of [cobrada, devuelta]) assert.doesNotMatch(texto, /No se cobró nada/, `${estado} ${rol}`);
+      assert.doesNotMatch(devuelta.texto, /reembolsando/, `${estado} ${rol}`);
+    }
+  }
+});
+
 test("con el chat cerrado se puede cancelar un pago sin empezar, no empezarlo; lo que ya esta apartado sigue igual", async () => {
   const pendiente = orden({ estado: "pendiente_pago" });
   assert.match((await pintar({ orden: pendiente })).texto, /Pagar ahora/);

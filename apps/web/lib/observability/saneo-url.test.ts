@@ -282,6 +282,25 @@ test("el ?username= del onboarding no sale en ninguna URL", () => {
   assert.equal(sanearUrl("/perfil?username_disponible=1"), "/perfil?username_disponible=1");
 });
 
+test("el secreto de un pago, que Stripe deja en la direccion al volver del banco, no sale en ninguna URL", () => {
+  const SECRETO = "pi_1_sintetico";
+  const vuelta = `/pagar/o1?payment_intent=pi_1&payment_intent_client_secret=${SECRETO}&redirect_status=succeeded`;
+  const limpia = "/pagar/o1?redirect_status=succeeded";
+  const casos: Array<[string, string]> = [
+    [vuelta, limpia],
+    [`https://vicinomarket.com${vuelta}`, `https://vicinomarket.com${limpia}`],
+    [`GET ${vuelta}`, `GET ${limpia}`],
+    [`/login?next=${encodeURIComponent(vuelta)}`, `/login?next=${encodeURIComponent(limpia)}`],
+  ];
+  for (const [entrada, esperada] of casos) assert.equal(sanearUrl(entrada), esperada, entrada);
+
+  const evento = sanearEvento({
+    request: { url: `https://vicinomarket.com${vuelta}`, query_string: vuelta.slice(vuelta.indexOf("?") + 1), headers: { referer: `https://vicinomarket.com${vuelta}` } },
+    breadcrumbs: [{ category: "navigation", data: { from: vuelta, to: "/chat/c1" } }],
+  });
+  assert.doesNotMatch(JSON.stringify(evento), /pi_1/);
+});
+
 test("una direccion escrita dentro de un texto de la consola pierde lo mismo que suelta", () => {
   const CUENTA = "00000000-0000-4000-8000-00000000000a";
   const enConfirmar = (url: string) => `https://vicinomarket.com/confirmar-cuenta?next=${encodeURIComponent(url)}`;

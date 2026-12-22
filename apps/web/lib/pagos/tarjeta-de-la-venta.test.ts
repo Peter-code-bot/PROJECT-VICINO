@@ -8,14 +8,17 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ChatOperation } from "../chat/operations";
 import { buscarPorProp, cargarReal } from "../pruebas/cargar-real";
+import { pintorDeCliente } from "../pruebas/pintar-cliente";
 
 type Tarjeta = typeof import("../../app/(marketplace)/chat/[id]/chat-operation-card");
 type Historial = typeof import("../../app/(marketplace)/chat/[id]/chat-sales-history-drawer");
+type Hook = typeof import("../../hooks/use-chat-operations");
+type Estado = ChatOperation["status"];
 
 const COMPRADOR = "00000000-0000-4000-8000-00000000000b";
 const VENDEDOR = "00000000-0000-4000-8000-00000000000c";
 const VENTA = "00000000-0000-4000-8000-000000000002";
-const ERROR = "Cancela desde la tarjeta del pago.";
+const ERROR = "No se pudo: la venta ya cambió.";
 const enlace = { default: (p: { href: string; children: ReactNode }) => createElement("a", { href: p.href }, p.children) };
 const nada = () => {};
 
@@ -52,9 +55,51 @@ test("un rechazo de verdad se sigue leyendo como rechazo, con su motivo", async 
   assert.match(texto, /Motivo: Ya la vendí/);
 });
 
-test("el error de un intento anterior se quita cuando la venta termina", async () => {
-  assert.match(await leer(operacion(), { error: ERROR }), /Cancela desde la tarjeta del pago/);
-  assert.doesNotMatch(await leer(operacion({ status: "completed" }), { error: ERROR }), /Cancela desde la tarjeta del pago/);
+/** Un intento que la base rechaza cuando la venta ya esta `alFallar`; si luego cambia a `despues`, el chat la vuelve a leer. */
+async function fallar(accion: "confirm" | "reject", alFallar: Estado, despues: Estado = alFallar): Promise<string> {
+  let status: Estado = "accepted";
+  const rechazar = async () => {
+    status = alFallar;
+    return { error: ERROR };
+  };
+  const pintor = pintorDeCliente();
+  const efectos: Array<() => unknown> = [];
+  const { useChatOperations } = await cargarReal<Hook>("hooks/use-chat-operations.ts", {
+    stubs: {
+      react: { ...pintor.react, useCallback: (fn: unknown) => fn, useEffect: (efecto: () => unknown) => void efectos.push(efecto) },
+      "@/app/(marketplace)/chat/sales-actions": { getChatOperations: async () => ({ items: [operacion({ status })], nextCursor: null }) },
+      "@/app/(marketplace)/chat/actions": { confirmSale: rechazar, cancelSale: rechazar },
+    },
+    globales: { window: { addEventListener: nada, removeEventListener: nada } },
+  });
+  const pantalla = pintor.montar(() => useChatOperations("c1", []), undefined);
+  const chat = () => pantalla.arbol() as ReturnType<Hook["useChatOperations"]>;
+  chat();
+  for (const efecto of efectos) efecto();
+  await chat().refresh();
+  const [abierta] = chat().operations;
+  assert.ok(abierta, "la venta no llego al chat");
+  await chat().mutate(abierta, accion);
+  if (despues !== alFallar) {
+    status = despues;
+    await chat().refresh();
+  }
+  const [venta] = chat().operations;
+  assert.equal(venta?.status, despues);
+  return leer(venta as ChatOperation, { error: chat().errorFor(venta as ChatOperation) });
+}
+
+test("si la venta termino al reves de lo que la persona pidio, se queda el error que lo explica", async () => {
+  assert.match(await fallar("reject", "accepted"), /ya cambió/, "la venta sigue abierta");
+  assert.match(await fallar("reject", "completed"), /Venta completada.*ya cambió/, "quiso cancelarla y la otra parte la confirmo");
+  assert.match(await fallar("confirm", "cancelled"), /Venta cancelada.*ya cambió/, "quiso confirmarla y la otra parte la cancelo");
+});
+
+test("si termino como la persona pidio, o termino despues, el error de su intento se quita", async () => {
+  assert.doesNotMatch(await fallar("reject", "cancelled"), /ya cambió/, "la cancelo la otra parte");
+  assert.doesNotMatch(await fallar("confirm", "completed"), /ya cambió/, "ya estaba confirmada");
+  // Quiso cancelar por el camino de siempre una venta con pago, y luego la cerro con el codigo de entrega.
+  assert.doesNotMatch(await fallar("reject", "accepted", "completed"), /ya cambió/);
 });
 
 test("el historial no ofrece confirmar ni cancelar una venta que ya tiene pago con tarjeta", async () => {

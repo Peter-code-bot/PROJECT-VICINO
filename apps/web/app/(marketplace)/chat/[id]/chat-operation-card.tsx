@@ -4,13 +4,13 @@ import { useId, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Check, ChevronDown, Clock, X } from "lucide-react";
 import { formatPrice } from "@vicino/shared";
-import type { ChatOperation, OperationProposal } from "@/lib/chat/operations";
+import { operacionCerrada, type ChatOperation, type OperationAction, type OperationProposal } from "@/lib/chat/operations";
 import { cn } from "@/lib/utils";
 
 export interface ChatOperationCardProps {
   operation: ChatOperation; currentUserId: string; expanded: boolean; onToggle: () => void;
   busy: boolean; disabled?: boolean; error?: string; onBeforeProduct?: () => void;
-  onAction: (action: "accept" | "confirm" | "reject", proposal?: OperationProposal) => Promise<boolean>;
+  onAction: (action: OperationAction, proposal?: OperationProposal) => Promise<boolean>;
   /** Pago al recibir: la tarjeta de la orden o el boton para pagar (T-22). */
   pago?: React.ReactNode;
   /** Con orden de Pago al recibir la venta se cierra con el codigo o cancelando la orden: sin confirmar ni rechazar. */
@@ -31,7 +31,7 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
   const [quantity, setQuantity] = useState(op.quantity.toString());
   const [notes, setNotes] = useState(op.notes ?? "");
   const isBuyer = currentUserId === op.buyerId;
-  const terminal = ["completed", "rejected", "cancelled", "expired", "legacy"].includes(op.status);
+  const terminal = operacionCerrada(op.status);
   const canRespond = op.canRespond && !accionesDeVentaOcultas;
   const canConfirm = op.canConfirm && !accionesDeVentaOcultas;
   const canReject = op.canReject && !accionesDeVentaOcultas;
@@ -84,7 +84,7 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         {op.cancelReason && !cerradaPorSuPago && <p>Motivo: {op.cancelReason}</p>}
         <p>{op.buyerConfirmed ? "Comprador confirmado" : "Comprador pendiente"} · {op.sellerConfirmed ? "Vendedor confirmado" : "Vendedor pendiente"}</p>
       </div>
-      {error && !terminal && <p role="alert" className="rounded-lg bg-card-2 p-2 text-sm text-danger">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-card-2 p-2 text-sm text-danger">{error}</p>}
       {busy && <p role="status" className="text-sm text-fg-muted">Guardando respuesta…</p>}
       {canRespond && <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy || disabled} onClick={() => op.price === null ? setProposing(true) : void onAction("accept")}

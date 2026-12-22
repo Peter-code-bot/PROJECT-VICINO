@@ -1746,9 +1746,11 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
      void cargarReplay();`. `pagar-orden.tsx` llama `Sentry.getReplay()?.stop()` al montar,
      `prepararPago` -> `<Elements stripe={cargarStripeDeCuenta(...)} options={{clientSecret}}>` con
      `<PaymentElement>`, el texto del apartado y el de debito; `confirmPayment({elements, redirect:
-     'if_required', confirmParams: {return_url: <origen>/pagar/<orden>?volver=1}})` y despues
-     `sincronizar`; al volver con `?volver=1`, `sincronizar`. `page.tsx`: `notFound()` sin bandera;
-     si la orden no es del usuario como comprador o no esta `pendiente_pago`, volver al chat.
+     'if_required', confirmParams: {return_url: <origen>/pagar/<orden>}})` y despues `sincronizar`.
+     Al abrir, siempre `sincronizar` antes de `prepararPago`: el banco pudo apartar el monto y su
+     aviso venir en camino. `page.tsx`: `notFound()` sin bandera; si Stripe dejo el secreto del pago
+     en la direccion, `redirect` a la misma sin el; si la lectura falla, `error.tsx`; si la orden no
+     es del usuario como comprador o no esta `pendiente_pago`, volver al chat.
      `next.config.ts`: en `headers()` una entrada `{ source: "/pagar/:path*", headers: [{ key:
      "Content-Security-Policy", value: "frame-ancestors 'none'" }] }`; en la CSP de reporte,
      `https://js.stripe.com` y `https://*.js.stripe.com` en `script-src`, `frame-src 'self'

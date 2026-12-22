@@ -31,6 +31,9 @@
  *   que escribe la persona en /api/onboarding/usuario?username=...
  * - El parametro eliminar: el id de la cuenta que se va a borrar, cuando la
  *   persona vuelve de identificarse (rutaParaTerminarBaja).
+ * - Los parametros payment_intent y payment_intent_client_secret: Stripe los
+ *   pone en /pagar/<orden> cuando el banco saco a la persona de la pagina, y
+ *   con el secreto se puede leer y confirmar ese pago.
  * - En la RUTA, aunque no haya query: el identificador del dispositivo de
  *   Apple Wallet (/api/wallet/apple/v1/devices/<dispositivo>/...), que lo
  *   identifica de forma estable. Sale como [redactado].
@@ -76,6 +79,9 @@ const PROFUNDIDAD_MAXIMA = 4;
  */
 const PARAMETROS_DE_PERSONA: ReadonlySet<string> = new Set(["username", "eliminar"]);
 
+/** El pago y su secreto, que Stripe anade a la direccion al volver del banco. */
+const PARAMETROS_DE_PAGO: ReadonlySet<string> = new Set(["payment_intent", "payment_intent_client_secret"]);
+
 /**
  * El segmento del dispositivo en la ruta del servicio web de Apple Wallet, en
  * cualquier parte del texto (con host, con metodo delante), en mayusculas y con
@@ -95,12 +101,13 @@ const MARCADOR_DE_RUTA = /^\[[^\]]*\]$/;
  */
 const PARAMETRO_DE_RUTA_DE_NEXT = /^nxt[PI]/;
 
-/** El parametro sale entero de la query: es de ubicacion, identifica a una persona o repite la ruta. */
+/** El parametro sale entero de la query: es de ubicacion, identifica a una persona, es de un pago o repite la ruta. */
 export function esParametroFuera(clave: string): boolean {
   const limpia = clave.trim();
   return (
     esClaveDeUbicacion(clave) ||
     PARAMETROS_DE_PERSONA.has(limpia.toLowerCase()) ||
+    PARAMETROS_DE_PAGO.has(limpia.toLowerCase()) ||
     PARAMETRO_DE_RUTA_DE_NEXT.test(limpia)
   );
 }

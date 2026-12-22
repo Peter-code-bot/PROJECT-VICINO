@@ -149,7 +149,13 @@ test("si el chat no puede leer sus ventas (un bloqueo), los pagos se leen aparte
   assert.equal(buscarElementos((await abrirChat(aviso)).pintar(), PagosSinVentas).length, 0, "con sus ventas leidas, cada pago va en su tarjeta");
   const conVentas = { ...sinVentas, operations: [{ saleId: "v1", kind: "product", status: "accepted" }] };
   assert.equal(buscarElementos((await abrirChat(aviso, conVentas)).pintar(), PagosSinVentas).length, 0, "si falla al releer, las tarjetas de antes siguen ahi: el pago saldria dos veces");
-  assert.equal(buscarElementos((await abrirChat([], sinVentas)).pintar(), PagosSinVentas).length, 0, "con los pagos apagados y sin avisos no se consulta nada");
+});
+
+test("apagar la bandera de la web no le esconde al vendedor un pago en curso, ni a los demas chats les cuesta una consulta", async () => {
+  // Con un bloqueo, el vendedor tampoco lee el aviso «pago_apartado»: lo firma la otra persona. Sin la tarjeta no hay donde teclear el codigo.
+  const chat = await abrirChat([], { error: "No se pudieron consultar las operaciones. Reintenta." });
+  assert.equal(buscarElementos(chat.pintar(), PagosSinVentas).length, 1);
+  assert.equal(buscarElementos((await abrirChat()).pintar(), PagosSinVentas).length, 0);
 });
 
 test("el historial sabe que ventas llevan un pago: en esas no se confirma ni se rechaza por el camino de siempre", async () => {

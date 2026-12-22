@@ -48,13 +48,11 @@ export function olvidarCargasDeStripe(): void {
 
 /**
  * A donde regresa Stripe si el banco pide salir de la pagina (3D Secure fuera
- * del iframe, metodos con redireccion). Siempre el mismo origen de la app; el
- * `volver=1` hace que la pantalla sincronice al cargar.
+ * del iframe, metodos con redireccion). Siempre el mismo origen de la app; la
+ * pantalla pregunta como va el pago cada vez que se abre.
  */
 export function urlDeRegreso(origen: string, ordenId: string): string {
-  const url = new URL(rutaDePago(ordenId), origen);
-  url.searchParams.set("volver", "1");
-  return url.toString();
+  return new URL(rutaDePago(ordenId), origen).toString();
 }
 
 export type SiguientePaso =

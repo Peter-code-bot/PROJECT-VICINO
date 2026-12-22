@@ -97,7 +97,16 @@ function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" |
       );
     case "cancelada":
     case "expirada":
-      return <p className="text-sm text-fg-muted">No se cobró nada.</p>;
+      if (orden.monto_capturado === 0) {
+        return <p className="text-sm text-fg-muted">No se cobró nada.{comprador && " Si tu banco apartó el monto, lo libera."}</p>;
+      }
+      // Cobrada desde el panel del procesador cuando ya estaba cerrada: la base pide el reembolso sin cambiar el estado.
+      if (orden.monto_reembolsado >= orden.monto_capturado) return reembolsado;
+      return (
+        <p className="text-sm text-fg-muted">
+          Se cobraron {formatearCentavos(orden.monto_capturado)} con la orden ya cerrada. {comprador ? "Te los estamos reembolsando." : "Se le están reembolsando al comprador."}
+        </p>
+      );
     case "reembolsada":
       return reembolsado;
   }
