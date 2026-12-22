@@ -1,5 +1,5 @@
 /**
- * Migracion "al eliminar" (20261222233812): que pasa cuando el owner elimina su comunidad (archivar_comunidad), con
+ * Migracion "al eliminar" (20261222235000): que pasa cuando el owner elimina su comunidad (archivar_comunidad), con
  * las funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts):
  * - los eventos que faltan por terminar se cancelan y se avisa a quien marco "Asistire", con los filtros de
  *   cancelar_evento_comunidad;

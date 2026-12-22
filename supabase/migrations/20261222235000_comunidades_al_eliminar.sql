@@ -41,7 +41,7 @@
 -- de sus migraciones (md5 del cuerpo, sin \r). Si alguna es otra, se detiene
 -- sin aplicar nada y hay que rehacer el cambio sobre la definicion viva.
 --
--- Reversion: docs/rollback/20261222233812_comunidades_al_eliminar_rollback.sql
+-- Reversion: docs/rollback/20261222235000_comunidades_al_eliminar_rollback.sql
 -- ===========================================================================
 
 -- ===========================================================================

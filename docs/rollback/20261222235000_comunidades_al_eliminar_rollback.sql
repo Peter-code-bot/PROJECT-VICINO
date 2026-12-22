@@ -1,5 +1,5 @@
 -- ===========================================================================
--- Reversion de 20261222233812_comunidades_al_eliminar.sql
+-- Reversion de 20261222235000_comunidades_al_eliminar.sql
 --
 -- archivar_comunidad, mis_solicitudes_union, nombrar_moderador_comunidad y
 -- quitar_moderador_comunidad vuelven a la definicion que tenian antes, copiada
@@ -17,7 +17,7 @@
 -- correr dos veces.
 --
 -- DESPUES. La fila de la migracion se queda en el historial
--- (supabase_migrations.schema_migrations, version '20261222233812'). Para volver a
+-- (supabase_migrations.schema_migrations, version '20261222235000'). Para volver a
 -- aplicarla con scripts/apply-migration.mjs hay que quitar antes esa fila: la
 -- herramienta se niega a reaplicar una version.
 -- ===========================================================================

@@ -36,7 +36,7 @@ const DESTINO_TRAS_ELIMINAR = "/?feed=comunidades&tab=mias";
  * un error. Por eso no hay DELETE: un borrado en cascada de un muro entero por
  * un toque equivocado no tendria vuelta (nota de la migracion base). Los eventos
  * que faltan por terminar si se cancelan, con aviso a quien iba, y recuperarla
- * no los devuelve (20261222233812).
+ * no los devuelve (20261222235000).
  *
  * Confirmacion escribiendo el nombre (sin distinguir mayusculas ni tildes,
  * ver lib/comunidades/confirmar-nombre.ts). El boton de confirmar no se activa
