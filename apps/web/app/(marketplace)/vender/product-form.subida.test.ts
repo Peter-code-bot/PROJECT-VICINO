@@ -163,3 +163,35 @@ test("al editar no se frena lo que la acción no revisa", async () => {
   await conTituloCorto.enviar();
   assert.deepEqual([conTituloCorto.aviso(), conTituloCorto.subidas.length, conTituloCorto.recibidos.length], ["Mínimo 3 caracteres", 0, 0]);
 });
+
+test("si la subida de una foto falla a la mitad, no se publica a medias y el reintento sale completo", async () => {
+  const formulario = await montar({ fallaLaSubida: 2 });
+  for (const foto of ["uno", "dos", "tres"]) formulario.agregarFoto(foto);
+  await formulario.enviar();
+  assert.equal(formulario.aviso(), "No pudimos subir uno de los archivos. Inténtalo de nuevo.");
+  assert.equal(formulario.recibidos.length, 0, "con una foto sin subir no se llama a la acción");
+  // La que sí subió se quita del almacén: nadie la va a usar si la persona se va.
+  assert.deepEqual(formulario.quitadas, [formulario.subidas[0]]);
+  assert.ok(formulario.listo(), "el botón vuelve a estar listo, con lo escrito y las tres fotos en su sitio");
+
+  formulario.yaNoFalla();
+  await formulario.enviar();
+  assert.equal(formulario.aviso(), "");
+  assert.equal(formulario.recibidos.length, 1);
+  // Cada foto conserva su ruta entre intentos, y la galería sale en el orden en que se eligieron.
+  const [primera, segunda, , , tercera] = formulario.subidas;
+  assert.deepEqual(formulario.subidas.slice(2, 4), [primera, segunda]);
+  assert.deepEqual(formulario.galeria(0).map((url) => url.split("/product-media/")[1]), [primera, segunda, tercera]);
+  assert.equal(new Set(formulario.galeria(0)).size, 3);
+});
+
+test("dos toques seguidos en Publicar mandan un solo envío", async () => {
+  const formulario = await montar();
+  formulario.agregarFoto("uno");
+  await formulario.enviarDosVeces();
+  assert.deepEqual([formulario.subidas.length, formulario.recibidos.length], [1, 1]);
+
+  const alEditar = await montar({ mode: "edit" });
+  await alEditar.enviarDosVeces();
+  assert.equal(alEditar.recibidos.length, 1);
+});
