@@ -55,6 +55,7 @@ const pagina = cargarReal<{ default: (props: object) => Promise<ReactElement> }>
     reales: [
       "react", "@vicino/shared", "@/lib/public-product", "@/lib/geo/ubicacion-publica",
       "@/lib/navigation/ruta-de-ficha", "@/lib/auth/acceso-invitado", "@/lib/og-image",
+      "@/lib/comunidades/eventos/hora-puebla",
     ],
   },
 });

@@ -18,9 +18,14 @@ export function publicProfileName(value: unknown, fallback = "Usuario"): string 
   return personal || fallback;
 }
 
+/** A value for a PostgREST OR filter: quoted, so its commas and parentheses stay text. */
+export function quotedFilterValue(value: string): string {
+  // PostgREST quoted values escape both quotes and backslashes; Supabase encodes the URL.
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
 /** PostgREST OR filter for the same visible identity. The caller supplies an ILIKE pattern. */
 export function publicProfileSearchFilter(pattern: string): string {
-  // PostgREST quoted values escape both quotes and backslashes; Supabase encodes the URL.
-  const quoted = `"${pattern.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+  const quoted = quotedFilterValue(pattern);
   return `and(es_vendedor.eq.true,seller_type.eq.business,nombre_negocio.ilike.${quoted}),and(or(es_vendedor.is.null,es_vendedor.eq.false,seller_type.is.null,seller_type.neq.business),nombre.ilike.${quoted})`;
 }

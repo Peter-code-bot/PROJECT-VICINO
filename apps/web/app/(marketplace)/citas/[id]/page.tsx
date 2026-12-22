@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { primaryCategorySlug } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
+import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { CancelAppointmentButton } from "@/components/appointments/cancel-appointment-button";
@@ -88,11 +89,10 @@ export default async function CitaDetailPage({ params }: PageProps) {
   const [eh, em] = cita.appointment_end.split(":").map(Number);
   const durationMin = ((eh ?? 0) * 60 + (em ?? 0)) - ((sh ?? 0) * 60 + (sm ?? 0));
 
-  const today = new Date().toISOString().split("T")[0]!;
-  const nowTime = new Date().toTimeString().slice(0, 5);
+  const ahora = partesEnPuebla(new Date().toISOString());
   const isPast =
-    cita.appointment_date < today ||
-    (cita.appointment_date === today && cita.appointment_end < nowTime);
+    cita.appointment_date < ahora.fecha ||
+    (cita.appointment_date === ahora.fecha && cita.appointment_end < ahora.hora);
   const isUpcoming = cita.status === "confirmed" && !isPast;
   const isCompleted = cita.status === "completed";
 

@@ -1,4 +1,4 @@
-import { publicProfileName, publicProfileSearchFilter } from "@vicino/shared";
+import { publicProfileName, publicProfileSearchFilter, quotedFilterValue } from "@vicino/shared";
 import * as Sentry from "@sentry/nextjs";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import Link from "next/link";
@@ -269,7 +269,8 @@ export default async function SearchPage({ searchParams }: Props) {
     }
 
     if (terminoSinGeo) {
-      let orQuery = `titulo.ilike.%${terminoSinGeo}%,descripcion.ilike.%${terminoSinGeo}%`;
+      const patron = quotedFilterValue(`%${terminoSinGeo}%`);
+      let orQuery = `titulo.ilike.${patron},descripcion.ilike.${patron}`;
       if (!universityOnly && sellerIds.length > 0) {
         orQuery += `,creador_id.in.(${sellerIds.join(",")})`;
       }
