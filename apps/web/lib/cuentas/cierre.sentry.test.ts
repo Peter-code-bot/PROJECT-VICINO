@@ -39,7 +39,8 @@ test("salir de todas: cada dormida que no se pudo revocar deja un warning sin su
   // getClient: reportarError (lib/observability/reportar) solo usa @sentry/nextjs si tiene cliente.
   const sentry = { ...sentryEspia(), getClient: () => ({}) };
   const sinRed = new AuthRetryableFetchError("sin red", 0);
-  const { useLogout } = await cargarReal<{ useLogout: () => Salir }>("hooks/use-logout.ts", {
+  const { useLogout } = await cargarReal<{ useLogout: (cuenta: string) => Salir }>("hooks/use-logout.ts", {
+    globales: { document: { cookie: "sb-prueba-auth-token=x" } },
     stubs: {
       "next/navigation": { useRouter: () => ({ push() {}, refresh() {} }) },
       sonner: { toast: { error() {} } },
@@ -60,7 +61,7 @@ test("salir de todas: cada dormida que no se pudo revocar deja un warning sin su
     },
   });
 
-  const resultado = await useLogout()({ todas: true });
+  const resultado = await useLogout(A)({ todas: true });
 
   // No se cerro nada: la persona ve el aviso de red y las cuentas siguen ahi.
   assert.match(resultado.error ?? "", /No se pudo salir de Tienda, Vieja/);

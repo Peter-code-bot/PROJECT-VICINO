@@ -1,5 +1,5 @@
 /**
- * «Continuar como»: entrar desde /login a una cuenta guardada, sin su contraseña.
+ * «Continuar como»: entrar desde /login a una cuenta guardada sin su contraseña, o quitarla.
  *
  * El cambio de cuenta y la lista guardada son los de verdad. Solo se sustituyen
  * React, Next, la acción de servidor y Supabase.
@@ -10,7 +10,7 @@ import { AuthApiError, AuthRetryableFetchError } from "@supabase/supabase-js";
 import { buscarCuenta, guardarCuenta, quitarCuenta } from "../../lib/cuentas/boveda";
 import { instalarWindowFalso } from "../../lib/cuentas/pruebas-entorno";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../lib/pruebas/cargar-real";
-import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
+import { pintorDeCliente, textoDe, type ComponentePintado } from "../../lib/pruebas/pintar-cliente";
 
 const LUPE = "00000000-0000-4000-8000-00000000000a";
 const TIENDA = "00000000-0000-4000-8000-00000000000b";
@@ -22,7 +22,28 @@ interface Opciones {
   /** Con qué contesta Supabase al probar la sesión guardada; sin esto, sirve. */
   falla?: AuthApiError | AuthRetryableFetchError;
   sinAccion?: boolean;
+  /** Un fallo que nadie espera al tomar el candado de la cuenta. */
+  truena?: boolean;
+  /** Ya se está entrando con el formulario o con un proveedor. */
+  bloqueado?: boolean;
+  /** Auth no contesta al quitar una. */
+  noQuita?: boolean;
 }
+
+interface PropsConfirmacion {
+  open: boolean;
+  titulo: string;
+  descripcion: string;
+  children?: unknown;
+  onConfirmar: () => void;
+  restaurarFoco: () => void;
+}
+
+const nombreDe = (boton: { props?: Record<string, unknown> }) => String(boton.props?.["aria-label"] ?? textoDe(boton)).trim();
+const apagados = (pantalla: ComponentePintado) =>
+  buscarElementos(pantalla.arbol(), "button").filter(({ props }) => props?.disabled === true).map(nombreDe);
+/** A quién ofrece entrar, sin los «Quitar». */
+const ofrece = (pantalla: ComponentePintado) => pantalla.botones().filter((boton) => boton.startsWith("Continuar como "));
 
 let pasos: string[];
 beforeEach(() => {
@@ -33,7 +54,7 @@ beforeEach(() => {
   guardarCuenta({ userId: LUPE, email: "lupe@example.invalid", nombre: "Lupe", username: null, foto: null, accessToken: "acceso-a", refreshToken: "refresco-a" }, 100);
 });
 
-async function abrir({ destino = null, falla, sinAccion = false }: Opciones = {}) {
+async function abrir({ destino = null, falla, sinAccion = false, truena = false, bloqueado = false, noQuita = false }: Opciones = {}) {
   const pintor = pintorDeCliente();
   const setError = espia<[string]>();
   const setEmail = espia<[string]>();
@@ -51,11 +72,18 @@ async function abrir({ destino = null, falla, sinAccion = false }: Opciones = {}
     boveda: { guardar: guardarCuenta, quitar: quitarCuenta, buscar: buscarCuenta },
     marcar: () => undefined,
     desmarcar: () => undefined,
-    candado: (_id: string, tarea: () => Promise<unknown>) => tarea(),
+    candado: async (_id: string, tarea: () => Promise<unknown>) => {
+      if (truena) throw new Error("inesperado");
+      return tarea();
+    },
     reportar: () => undefined,
   };
-  const { ContinuarComo } = await cargarReal<{ ContinuarComo: (props: object) => unknown }>("components/cuentas/continuar-como.tsx", {
+  const ConfirmacionCuenta = () => null;
+  const { ContinuarComo } = await cargarReal<{ ContinuarComo: (props: PropsContinuar) => unknown }>("components/cuentas/continuar-como.tsx", {
+    globales: { document: { getElementById: (id: string) => ({ focus: () => pasos.push(`foco a ${id}`) }) } },
     stubs: {
+      sonner: { toast: { success: (texto: string) => pasos.push(`aviso: ${texto}`), error: (texto: string) => pasos.push(`aviso de error: ${texto}`) } },
+      "./confirmacion-cuenta": { ConfirmacionCuenta },
       react: {
         ...pintor.react,
         useMemo: (calcular: () => unknown) => calcular(),
@@ -68,15 +96,35 @@ async function abrir({ destino = null, falla, sinAccion = false }: Opciones = {}
           if (sinAccion) throw new TypeError("Failed to fetch");
         },
       },
-      "@/lib/cuentas/puertos": { puertoCambioReal: () => puerto },
+      "@/lib/cuentas/puertos": {
+        puertoCambioReal: () => puerto,
+        reportarCuentas: (paso: string) => pasos.push(`reporta ${paso}`),
+        revocarCuentaGuardada: async (cuenta: { userId: string; refreshToken: string }) => {
+          pasos.push(`cierra ${cuenta.refreshToken}`);
+          if (noQuita) return { ok: false, clase: "red", error: SIN_RED };
+          quitarCuenta(cuenta.userId);
+          return { ok: true, yaInvalida: false };
+        },
+      },
       "@/components/ui/user-avatar": { UserAvatar: () => null },
     },
   });
-  const pantalla = pintor.montar(ContinuarComo, { destino, setError, setEmail });
+  // La cuenta que entra la guarda /login, para no enviar el formulario mientras tanto.
+  const useState = pintor.react.useState as <T>(inicial: T) => [T, (valor: T) => void];
+  const pantalla = pintor.montar(() => {
+    const [entrando, setEntrando] = useState<string | null>(null);
+    return ContinuarComo({ destino, entrando, setEntrando, bloqueado, setError, setEmail });
+  }, {});
   return {
     pantalla,
     setError,
     setEmail,
+    confirmacion: () => buscarElementos(pantalla.arbol(), ConfirmacionCuenta)[0]?.props as unknown as PropsConfirmacion | undefined,
+    pedirQuitar: (nombre: string, sigueEnPantalla = true) => {
+      const boton = buscarPorProp(pantalla.arbol(), "aria-label", `Quitar ${nombre} de este dispositivo`)[0];
+      const tocado = { isConnected: sigueEnPantalla, focus: () => pasos.push("foco al botón") };
+      (boton?.onClick as (evento: object) => void)({ currentTarget: tocado });
+    },
     tocar: async (nombre: string) => {
       await pantalla.tocar(nombre);
       await new Promise((seguir) => setTimeout(seguir, 80));
@@ -86,10 +134,15 @@ async function abrir({ destino = null, falla, sinAccion = false }: Opciones = {}
 
 test("ofrece cada cuenta guardada con su nombre y su correo, la más reciente primero", async () => {
   const { pantalla } = await abrir();
-  assert.deepEqual(pantalla.botones(), ["Continuar como Lupe", "Continuar como Tienda Lupe"]);
-  const correos = buscarElementos(pantalla.arbol(), "button").map((boton) =>
-    textoDe(buscarPorProp(boton, "id", String(boton.props?.["aria-describedby"]))[0]?.children));
-  assert.deepEqual(correos, ["lupe@example.invalid", "tienda@example.invalid"]);
+  assert.deepEqual(pantalla.botones(), [
+    "Continuar como Lupe", "Quitar Lupe de este dispositivo",
+    "Continuar como Tienda Lupe", "Quitar Tienda Lupe de este dispositivo",
+  ]);
+  const entradas = buscarElementos(pantalla.arbol(), "button").filter(({ props }) => props?.["aria-describedby"]);
+  const ids = entradas.map(({ props }) => String(props?.["aria-describedby"]));
+  assert.deepEqual(entradas.map((boton, i) => textoDe(buscarPorProp(boton, "id", ids[i])[0]?.children)), ["lupe@example.invalid", "tienda@example.invalid"]);
+  // El id de un elemento acaba en Sentry cuando alguien lo toca.
+  assert.ok(!ids.some((id) => id.includes(LUPE) || id.includes(TIENDA)), ids.join(" "));
 });
 
 test("sin cuentas guardadas no aparece nada", async () => {
@@ -98,8 +151,9 @@ test("sin cuentas guardadas no aparece nada", async () => {
 });
 
 test("al tocar una entra con su sesión guardada y va a donde iba la persona", async () => {
-  const { tocar, setError } = await abrir({ destino: "/chat/123?a=1" });
+  const { pantalla, tocar, setError } = await abrir({ destino: "/chat/123?a=1" });
   await tocar("Continuar como Tienda Lupe");
+  assert.deepEqual(apagados(pantalla), pantalla.botones(), "nada se puede tocar hasta que la pantalla se va");
   assert.deepEqual(pasos, ["olvida los desvíos", "entra refresco-b-nuevo", "navega /chat/123?a=1"]);
   assert.deepEqual(setError.llamadas, [[""]]);
 });
@@ -122,7 +176,7 @@ test("si esa sesión ya venció lo dice, deja su correo escrito y la quita de la
   await tocar("Continuar como Lupe");
   assert.deepEqual(setError.llamadas, [[""], ["La sesión de Lupe venció. Vuelve a entrar."]]);
   assert.deepEqual(setEmail.llamadas, [["lupe@example.invalid"]]);
-  assert.deepEqual(pantalla.botones(), ["Continuar como Tienda Lupe"]);
+  assert.deepEqual(ofrece(pantalla), ["Continuar como Tienda Lupe"]);
   assert.deepEqual(pasos, ["olvida los desvíos"], "ni entra ni navega");
 });
 
@@ -131,9 +185,56 @@ test("sin conexión lo dice, conserva la cuenta y se puede repetir", async () =>
   await tocar("Continuar como Lupe");
   assert.deepEqual(setError.llamadas.at(-1), ["Sin conexión. Inténtalo de nuevo."]);
   assert.deepEqual(setEmail.llamadas, []);
-  assert.deepEqual(pantalla.botones(), ["Continuar como Lupe", "Continuar como Tienda Lupe"]);
+  assert.deepEqual(ofrece(pantalla), ["Continuar como Lupe", "Continuar como Tienda Lupe"]);
   await tocar("Continuar como Lupe");
   assert.equal(setError.llamadas.length, 4);
+});
+
+test("una cuenta se quita sin entrar en ella, y solo tras confirmarlo", async () => {
+  const { pantalla, pedirQuitar, confirmacion } = await abrir();
+  pedirQuitar("Lupe");
+  assert.equal(confirmacion()?.open, true);
+  assert.equal(confirmacion()?.titulo, "¿Quitar Lupe?");
+  assert.match(String(confirmacion()?.descripcion), /guardada en este dispositivo/);
+  assert.deepEqual(pasos, [], "antes de confirmar no se cierra nada");
+
+  confirmacion()?.onConfirmar();
+  await new Promise(setImmediate);
+  assert.deepEqual(pasos, ["cierra refresco-a", "aviso: Lupe ya no está en este dispositivo"]);
+  assert.deepEqual(ofrece(pantalla), ["Continuar como Tienda Lupe"]);
+  assert.equal(confirmacion()?.open, false);
+});
+
+test("si no se pudo quitar, lo dice ahí mismo y la cuenta sigue", async () => {
+  const { pantalla, pedirQuitar, confirmacion } = await abrir({ noQuita: true });
+  pedirQuitar("Lupe");
+  confirmacion()?.onConfirmar();
+  await new Promise(setImmediate);
+  assert.equal(confirmacion()?.open, true);
+  assert.equal(textoDe(confirmacion()?.children), "No se pudo quitar la cuenta. Revisa tu conexión e inténtalo de nuevo.");
+  assert.deepEqual(pasos, ["cierra refresco-a", "reporta revocar"]);
+  assert.deepEqual(ofrece(pantalla), ["Continuar como Lupe", "Continuar como Tienda Lupe"]);
+});
+
+test("al cerrar la confirmación el foco regresa al botón, o al correo si su fila ya no está", async () => {
+  const { pedirQuitar, confirmacion } = await abrir();
+  pedirQuitar("Lupe");
+  confirmacion()?.restaurarFoco();
+  pedirQuitar("Lupe", false);
+  confirmacion()?.restaurarFoco();
+  assert.deepEqual(pasos, ["foco al botón", "foco a email"]);
+});
+
+test("mientras se entra de otra forma, la lista no se puede tocar", async () => {
+  const { pantalla } = await abrir({ bloqueado: true });
+  assert.equal(pantalla.botones().length, 4);
+  assert.deepEqual(apagados(pantalla), pantalla.botones());
+});
+
+test("si algo truena al entrar, /login no se queda bloqueado", async () => {
+  const { pantalla, tocar } = await abrir({ truena: true });
+  await assert.rejects(tocar("Continuar como Lupe"), /inesperado/);
+  assert.deepEqual(apagados(pantalla), []);
 });
 
 test("mientras entra no se puede tocar otra", async () => {
@@ -146,12 +247,17 @@ test("mientras entra no se puede tocar otra", async () => {
 
 interface PropsContinuar {
   destino: string | null;
+  entrando: string | null;
+  setEntrando: (userId: string | null) => void;
+  bloqueado: boolean;
   setError: (mensaje: string) => void;
   setEmail: (correo: string) => void;
 }
 
+const SIN_CONFIRMAR = async (): Promise<{ error: string; requiereConfirmacion?: boolean }> => ({ error: "Email not confirmed", requiereConfirmacion: true });
+
 /** El formulario de /login en esa dirección, con lo que le pasa a «Continuar como». */
-async function enLogin(consulta: string) {
+async function enLogin(consulta: string, { alEnviar = SIN_CONFIRMAR, conProveedor = false } = {}) {
   const pintor = pintorDeCliente();
   const ContinuarComo = () => null;
   let actual = new URL(`https://vicino.invalid/login?${consulta}`);
@@ -160,12 +266,12 @@ async function enLogin(consulta: string) {
     stubs: {
       react: pintor.react,
       "next/navigation": { useRouter: () => ({}), useSearchParams: () => new URLSearchParams(actual.search) },
-      "../actions": { signInWithPassword: async () => ({ error: "Email not confirmed", requiereConfirmacion: true }) },
+      "../actions": { signInWithPassword: alEnviar },
       "@/lib/auth/contexto-temporal": {
         useCorreoAuth: () => (pintor.react.useState as (inicial: string) => unknown)(""),
         guardarCorreoAuth: () => undefined, limpiarCorreoAuth: () => undefined, hrefAuth: () => "/",
       },
-      "@/hooks/use-entrar-con-proveedor": { useEntrarConProveedor: () => ({ ocupado: false }) },
+      "@/hooks/use-entrar-con-proveedor": { useEntrarConProveedor: () => ({ ocupado: conProveedor }) },
       "@/components/cuentas/continuar-como": { ContinuarComo },
     },
     globales: {
@@ -203,4 +309,33 @@ test("el correo de una cuenta vencida no se queda con el «Enviar código» de l
   continuar()[0]?.setEmail("lupe@example.invalid");
   assert.equal(correo(), "lupe@example.invalid");
   assert.ok(!pantalla.botones().includes("Enviar código de confirmación"));
+});
+
+test("mientras entra una cuenta de la lista, no se puede entrar en otra con el formulario ni con un proveedor", async () => {
+  let envios = 0;
+  const { pantalla, continuar, enviar } = await enLogin("", { alEnviar: () => { envios += 1; return SIN_CONFIRMAR(); } });
+  await enviar();
+  assert.deepEqual(apagados(pantalla), []);
+
+  continuar()[0]?.setEntrando(LUPE);
+  assert.equal(continuar()[0]?.entrando, LUPE);
+  assert.deepEqual(apagados(pantalla), ["Enviar código de confirmación", "Iniciar sesión", "Google", "Continuar con Apple"]);
+  await enviar();
+  assert.equal(envios, 1);
+
+  continuar()[0]?.setEntrando(null);
+  assert.deepEqual(apagados(pantalla), []);
+});
+
+test("mientras se envía el formulario o se abre un proveedor, la lista espera", async () => {
+  let contestar: (respuesta: { error: string }) => void = () => undefined;
+  const { continuar, enviar } = await enLogin("", { alEnviar: () => new Promise((listo) => { contestar = listo; }) });
+  assert.equal(continuar()[0]?.bloqueado, false);
+  const enviando = enviar();
+  assert.equal(continuar()[0]?.bloqueado, true);
+  contestar({ error: "Invalid login credentials" });
+  await enviando;
+  assert.equal(continuar()[0]?.bloqueado, false);
+
+  assert.equal((await enLogin("", { conProveedor: true })).continuar()[0]?.bloqueado, true);
 });

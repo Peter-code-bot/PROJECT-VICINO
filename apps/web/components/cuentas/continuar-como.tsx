@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { olvidarDesvios } from "@/app/(auth)/confirmar-cuenta/acciones";
@@ -11,10 +11,16 @@ import type { Cuenta } from "@/lib/cuentas/boveda";
 import { aplicarCuenta, nombreVisible } from "@/lib/cuentas/cambio";
 import { puertoCambioReal } from "@/lib/cuentas/puertos";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
+import { useQuitarCuenta } from "./use-quitar-cuenta";
 
 interface ContinuarComoProps {
   /** El `next` de la dirección, sin revisar. */
   destino: string | null;
+  /** La cuenta que está entrando. La guarda /login, que mientras tanto no envía el formulario. */
+  entrando: string | null;
+  setEntrando: (userId: string | null) => void;
+  /** Si ya se está entrando con el formulario o con un proveedor. */
+  bloqueado: boolean;
   setError: (mensaje: string) => void;
   setEmail: (correo: string) => void;
 }
@@ -24,49 +30,62 @@ interface ContinuarComoProps {
  *
  * Hay cuentas guardadas y no hay sesión cuando la sesión se perdió, cuando no se pudo pasar
  * a la siguiente al salir o cuando se eliminó la que estaba abierta. La cuenta que se cierra
- * con «Cerrar sesión» deja de estar guardada, así que no aparece aquí.
+ * con «Cerrar sesión» deja de estar guardada al tocar el botón, conteste lo que conteste Auth,
+ * así que no aparece aquí. La que se cerró desde otro dispositivo sí: su sesión ya no sirve,
+ * pero su nombre, su correo y su foto siguen a la vista hasta que alguien la quita.
  */
-export function ContinuarComo({ destino, setError, setEmail }: ContinuarComoProps) {
+export function ContinuarComo({ destino, entrando, setEntrando, bloqueado, setError, setEmail }: ContinuarComoProps) {
   const router = useRouter();
   const cuentas = useCuentas();
-  const [entrando, setEntrando] = useState<string | null>(null);
+  const tituloRef = useRef<HTMLParagraphElement>(null);
+  const { pedir, dialogo } = useQuitarCuenta({
+    aparato: "dispositivo",
+    enfocarSinFila: () => (tituloRef.current ?? document.getElementById("email"))?.focus(),
+  });
 
   if (cuentas.length === 0) return null;
+  const ocupada = bloqueado || entrando !== null;
 
   async function entrar(cuenta: Cuenta) {
     setError("");
     setEntrando(cuenta.userId);
-    // Quien llegó desviado a /login volvería aquí si el navegador recuerda ese desvío. Va antes
-    // de entrar: con sesión, el proxy ya no deja que una acción llegue a /login.
-    const olvidados = await conTope(olvidarDesvios()).then(() => true, () => false);
-    const resultado = await aplicarCuenta(cuenta, puertoCambioReal());
-    if (!resultado.ok) {
-      setEntrando(null);
-      setError(resultado.mensaje);
-      if (resultado.motivo === "vencida") setEmail(cuenta.email);
-      return;
+    let dentro = false;
+    try {
+      // Quien llegó desviado a /login volvería aquí si el navegador recuerda ese desvío. Va antes
+      // de entrar: con sesión, el proxy ya no deja que una acción llegue a /login.
+      const olvidados = await conTope(olvidarDesvios()).then(() => true, () => false);
+      const resultado = await aplicarCuenta(cuenta, puertoCambioReal());
+      if (!resultado.ok) {
+        setError(resultado.mensaje);
+        if (resultado.motivo === "vencida") setEmail(cuenta.email);
+        return;
+      }
+      dentro = true;
+      const ruta = destinoAutenticadoSeguro(destino);
+      // Mismo compás que al cambiar de cuenta: en iOS la cookie tarda en guardarse.
+      setTimeout(() => (olvidados ? router.replace(ruta) : window.location.replace(ruta)), 50);
+    } finally {
+      // Si entró, sigue bloqueado hasta que la pantalla se va; si no, por lo que sea, se libera.
+      if (!dentro) setEntrando(null);
     }
-    const ruta = destinoAutenticadoSeguro(destino);
-    // Mismo compás que al cambiar de cuenta: en iOS la cookie tarda en guardarse.
-    setTimeout(() => (olvidados ? router.replace(ruta) : window.location.replace(ruta)), 50);
   }
 
   return (
     <div className="space-y-2">
-      <p className="text-sm font-medium text-foreground/80">Continuar como</p>
+      <p ref={tituloRef} tabIndex={-1} className="text-sm font-medium text-foreground/80">Continuar como</p>
       <ul className="space-y-2" aria-label="Cuentas guardadas en este dispositivo">
-        {cuentas.map((cuenta) => {
+        {cuentas.map((cuenta, indice) => {
           const nombre = nombreVisible(cuenta);
-          const idCorreo = `continuar-como-${cuenta.userId}`;
+          const idCorreo = `continuar-como-${indice}`;
           return (
-            <li key={cuenta.userId}>
+            <li key={cuenta.userId} className="flex items-center rounded-xl border border-border/50">
               <button
                 type="button"
                 onClick={() => entrar(cuenta)}
-                disabled={entrando !== null}
+                disabled={ocupada}
                 aria-label={`Continuar como ${nombre}`}
                 aria-describedby={idCorreo}
-                className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-border/50 px-3 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
+                className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
               >
                 {entrando === cuenta.userId ? (
                   <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2 text-[color:var(--brand)]" aria-hidden="true" />
@@ -78,10 +97,20 @@ export function ContinuarComo({ destino, setError, setEmail }: ContinuarComoProp
                   <span id={idCorreo} className="block truncate text-xs text-muted-foreground">{cuenta.email}</span>
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={(evento) => pedir(cuenta, evento.currentTarget)}
+                disabled={ocupada}
+                aria-label={`Quitar ${nombre} de este dispositivo`}
+                className="min-h-12 shrink-0 rounded-xl px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-[color:var(--danger)] disabled:opacity-60"
+              >
+                Quitar
+              </button>
             </li>
           );
         })}
       </ul>
+      {dialogo}
       <div className="relative py-2">
         <div className="absolute inset-0 flex items-center">
           <span className="w-full border-t border-border/50" />

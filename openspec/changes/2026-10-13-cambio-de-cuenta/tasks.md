@@ -116,8 +116,8 @@
       perfil, que sigue llevando a `/perfil`. Hecho el 22-dic-2026 (ver
       `design.md`, "En la computadora y en `/login`").
 - [x] T-32 — En `/login` sin sesión y con bóveda no vacía: "Continuar como
-      @x" (lo que Instagram llama recordar datos de inicio de sesión). Hecho el
-      22-dic-2026. Quien rechaza los Términos al agregar una cuenta ya no lo
+      @x" (lo que Instagram llama recordar datos de inicio de sesión), con
+      "Quitar" en cada fila. Hecho el 22-dic-2026. Quien rechaza los Términos al agregar una cuenta ya no lo
       necesita: el "Cerrar sesión" de `/confirmar-cuenta` lo regresa a A.
 - [ ] T-33 — Push para todas las cuentas del dispositivo (D6=b): tabla
       `dispositivos_push` + `send-push`. **Es un change OpenSpec propio** con

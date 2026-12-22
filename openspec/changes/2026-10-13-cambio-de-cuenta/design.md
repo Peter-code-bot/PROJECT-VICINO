@@ -214,7 +214,8 @@ la consigna de refutarlo. 11 hallazgos; 6 confirmados por los dos escépticos
    refrescar por dentro) se leía como "sin sesión", la "más reciente" de la
    bóveda era el espejo de la propia cuenta activa, y el cierre acababa
    volviendo a entrar en ella sin revocar nada. Ahora el error aborta con
-   mensaje, y sin cookie no hay "siguiente".
+   mensaje. (Cambió el 22-dic-2026: ver la tabla de "La cuenta que se cierra
+   es la que enseña la pantalla".)
 4. **El paso 1 del cambio lee el error de `getSession()`**: con menos de 90 s
    de token auth-js refresca por dentro, y un 429/500 ahí borra la cookie y
    devuelve `session: null` con error. Se trataba como "sin sesión" a secas;
@@ -485,6 +486,25 @@ cerrarSesion({ todas? }):
 sesión" ha hecho siempre y lo que la gente espera de él en un teléfono
 compartido. "Quitar cuenta" (abajo) es lo que es local.
 
+**La cuenta que se cierra es la que enseña la pantalla** (22-dic-2026): cada
+botón le pasa su `userId` a `useLogout`. Sale de la bóveda al tocar el botón,
+antes de hablar con Auth, y otra vez después de cada paso que pueda renovar la
+sesión, porque `RegistroCuentaActiva` la repone con cada renovación. Así
+`/login` nunca la ofrece en "Continuar como", conteste lo que conteste Auth. La
+cookie solo dice cómo cerrarla:
+
+| Cookie | Qué se hace |
+|---|---|
+| De esa cuenta | `signOut()` global, como arriba |
+| Ya no está, o se va durante el cierre | Se cierra, también global, con la copia que había en la bóveda (`cerrarCuentaGuardada`). Si Auth no lo confirma, se sale igual y se avisa |
+| De otra cuenta (otra pestaña ya cambió) | Igual, con la copia, y la sesión de la cookie no se toca |
+
+Mientras se cierra con la copia la marca de cambio está puesta también sin
+siguiente: sin ella, `session-data-provider` navega a `/login` a los 1.5 s del
+`SIGNED_OUT` y corta la llamada. Si el cierre falla y la cookie sigue ahí, la
+sesión sigue viva y su entrada vuelve con la siguiente renovación o carga; hasta
+entonces la hoja "Cuentas" no enseña la cuenta activa.
+
 **"Salir de todas las cuentas"**: fila propia en el grupo "Sesión" de
 `/configuracion` (junto a `LogoutSection`) y al final de la hoja. Revoca cada
 cuenta dormida con el cliente aislado, luego la activa con `signOut()`, vacía
@@ -568,7 +588,8 @@ despedida); al volver a `/login` aparecen en "Continuar como" (T-32).
 | Agregar | Entra con la **misma** cuenta A | Vuelve a `/perfil` como A | `RegistroCuentaActiva` actualiza la entrada de A, no la duplica (clave = `userId`) |
 | Quitar | Red | "No se pudo quitar. Revisa tu conexión." | La entrada sigue |
 | Quitar | 400/401 | Se quita sin aviso | Entrada fuera; no había nada que revocar |
-| Cerrar sesión | `signOut()` de A falla por red | Mensaje de hoy | Igual que hoy: sigue en A |
+| Cerrar sesión | `signOut()` de A falla por red | Mensaje de hoy | Sigue en A; su entrada vuelve a la bóveda con la siguiente renovación o carga |
+| Cerrar sesión | No hay cookie, o se pierde en el camino | Nada, o "Saliste en este dispositivo, pero no pudimos cerrar tus sesiones en los demás…" si Auth no lo confirma | A fuera de la bóveda |
 | Cerrar sesión | A cerrada, pero `cambiarACuenta(siguiente)` falla | "Vuelve a entrar en @b" en `/login` | Siguiente fuera de la bóveda si fue 400/401; dentro si fue red |
 
 Sobre la rotación concurrente (fila 5): el proxy refresca la cookie en el
@@ -683,8 +704,13 @@ porque ahí se viene a entrar con otra. Al tocar uno:
 
 Vencida: sale de la bóveda, se dice y su correo queda escrito para entrar con la
 contraseña. Sin red: se dice y la cuenta se queda. Lo que ve quien abra la app
-son nombres y correos, lo mismo que ya enseñaba la hoja: quien no los quiera ahí
-tiene "Salir de todas las cuentas", que vacía la lista.
+son nombres, correos y fotos, lo mismo que ya enseñaba la hoja. Quien no los
+quiera ahí tiene "Quitar" en cada fila, con la misma confirmación que en
+`/configuracion` (`use-quitar-cuenta.tsx`), y "Salir de todas las cuentas".
+
+Una entrada a la vez: mientras entra una de la lista no se puede enviar el
+formulario ni abrir Google o Apple, y al revés. Con dos, la cookie se queda con la
+última en contestar y la pantalla puede enseñar la otra.
 
 ## Qué NO se toca
 

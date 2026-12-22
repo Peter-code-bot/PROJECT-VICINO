@@ -27,6 +27,9 @@ export function LoginForm() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
+  // Una entrada a la vez: con dos, la cookie se queda con la última en contestar y la pantalla puede enseñar la otra.
+  const [entrandoGuardada, setEntrandoGuardada] = useState<string | null>(null);
+  const ocupado = loading || entrandoGuardada !== null;
   const router = useRouter();
   const searchParams = useSearchParams();
   const destino = searchParams.get("next");
@@ -64,7 +67,7 @@ export function LoginForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (submittingRef.current) return;
+    if (submittingRef.current || entrandoGuardada !== null) return;
     submittingRef.current = true;
     mostrarError("");
     setSinConfirmar(false);
@@ -126,13 +129,16 @@ export function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {agregando ? <AvisoAgregandoCuenta /> : <ContinuarComo destino={destino} setError={mostrarError} setEmail={cambiarCorreo} />}
+      {agregando ? <AvisoAgregandoCuenta /> : (
+        <ContinuarComo destino={destino} entrando={entrandoGuardada} setEntrando={setEntrandoGuardada}
+          bloqueado={loading || proveedor.ocupado} setError={mostrarError} setEmail={cambiarCorreo} />
+      )}
       {errorMostrado && (
         <div role="alert" className="rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.25)]">
           {errorMostrado}
         </div>
       )}
-      {sinConfirmar && <button type="button" disabled={loading} onClick={() => void confirmarCorreo()} className="min-h-12 w-full rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-primary">Enviar código de confirmación</button>}
+      {sinConfirmar && <button type="button" disabled={ocupado} onClick={() => void confirmarCorreo()} className="min-h-12 w-full rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-primary">Enviar código de confirmación</button>}
 
       <div className="space-y-2">
         <label htmlFor="email" className="text-sm font-medium text-foreground/80">
@@ -175,7 +181,7 @@ export function LoginForm() {
 
       <button
         type="submit"
-        disabled={loading}
+        disabled={ocupado}
         className="group relative flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-sm transition-all duration-200 hover:bg-primary/90 hover:shadow-md active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none mt-2"
       >
         {loading ? (
@@ -200,7 +206,7 @@ export function LoginForm() {
       <button
         type="button"
         onClick={() => entrarCon("google")}
-        disabled={proveedor.ocupado}
+        disabled={proveedor.ocupado || entrandoGuardada !== null}
         className="flex w-full items-center justify-center gap-3 rounded-xl border border-border/50 bg-white text-black px-4 py-3 text-sm font-medium transition-colors hover:bg-gray-50 disabled:opacity-50"
       >
         <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
@@ -215,7 +221,7 @@ export function LoginForm() {
       <button
         type="button"
         onClick={() => entrarCon("apple")}
-        disabled={proveedor.ocupado}
+        disabled={proveedor.ocupado || entrandoGuardada !== null}
         aria-label="Continuar con Apple"
         className="flex w-full items-center justify-center gap-3 rounded-xl bg-black text-white dark:bg-white dark:text-black px-4 py-3 text-sm font-medium transition-colors hover:bg-black/90 dark:hover:bg-white/90 disabled:opacity-50"
       >

@@ -5,16 +5,17 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { reportarError } from "@/lib/observability/reportar";
 import { conTope } from "@/lib/auth/con-tope";
-import { cuentaMasReciente, cuentasDormidas, quitarCuenta, vaciarBoveda } from "@/lib/cuentas/boveda";
+import { hayCookieDeSesion } from "@/lib/auth/cookie-de-sesion";
+import { buscarCuenta, cuentaMasReciente, cuentasDormidas, quitarCuenta, vaciarBoveda } from "@/lib/cuentas/boveda";
 import { desmarcarCambioEnCurso, marcarCambioEnCurso } from "@/lib/cuentas/cambio-en-curso";
 import { aplicarCuenta } from "@/lib/cuentas/cambio";
 import { cerrarSesionConCuentas, type OpcionesCierre } from "@/lib/cuentas/cierre";
-import { puertoCambioReal, revocarCuentaGuardada } from "@/lib/cuentas/puertos";
+import { cerrarCuentaGuardada, puertoCambioReal, revocarCuentaGuardada } from "@/lib/cuentas/puertos";
 import { DESTINO_TRAS_AGREGAR } from "@/lib/cuentas/agregando-cuenta";
 import { borrarPistasDeCuenta } from "@/lib/chat/pista-de-cuenta";
 import { pedirRegistroPush } from "@/lib/push/registro";
 
-export interface OpcionesLogout extends OpcionesCierre {
+export interface OpcionesLogout extends Omit<OpcionesCierre, "cuenta"> {
   /** Al pasar a la otra cuenta, carga la app de nuevo en vez de navegar por dentro. */
   recargar?: boolean;
 }
@@ -37,9 +38,12 @@ export interface OpcionesLogout extends OpcionesCierre {
  * con puertos y pruebas; aqui solo estan los cables (Supabase, boveda, Sentry)
  * y la navegacion. signOut() sigue siendo GLOBAL a proposito (es lo que este
  * boton ha hecho siempre y lo que se espera de el en un telefono compartido);
- * lo local es "Quitar" en la hoja de cuentas.
+ * lo local es "Quitar" (components/cuentas/use-quitar-cuenta.tsx).
+ *
+ * `cuenta` es la que enseña la pantalla: sin ella no se sabria a quien cerrar
+ * cuando la cookie ya no esta.
  */
-export function useLogout() {
+export function useLogout(cuenta: string) {
   const router = useRouter();
 
   return async (opciones?: OpcionesLogout): Promise<{ error?: string }> => {
@@ -53,6 +57,7 @@ export function useLogout() {
           if (error) throw error;
           return data.session?.user.id ?? null;
         },
+        hayCookie: () => hayCookieDeSesion(document.cookie),
         // El token de FCM es por dispositivo, no por persona. Si no se limpia, el
         // perfil del que se va sigue apuntando a ESTE telefono, y cuando otra
         // persona entra, las notificaciones del anterior aterrizan en su
@@ -62,9 +67,10 @@ export function useLogout() {
         // Con el candado de la cuenta y su entrada releida dentro; guarda los
         // tokens rotados sin subir `ultimoUso` (lib/cuentas/revocar-guardada.ts).
         revocar: revocarCuentaGuardada,
+        cerrarCopia: cerrarCuentaGuardada,
         signOut: () => conTope(supabase.auth.signOut()),
         aplicar: (destino) => aplicarCuenta(destino, puertoCambioReal()),
-        boveda: { quitar: quitarCuenta, vaciar: vaciarBoveda, cuentaMasReciente, cuentasDormidas },
+        boveda: { buscar: buscarCuenta, quitar: quitarCuenta, vaciar: vaciarBoveda, cuentaMasReciente, cuentasDormidas },
         marcar: marcarCambioEnCurso,
         desmarcar: desmarcarCambioEnCurso,
         olvidarPistas: borrarPistasDeCuenta,
@@ -77,14 +83,14 @@ export function useLogout() {
           });
         },
       },
-      opciones,
+      { cuenta, todas: opciones?.todas },
     );
 
     if (!resultado.ok) return { error: resultado.mensaje };
 
+    // Ya se salio: el aviso va por toast porque quien llamo se desmonta.
+    if (resultado.aviso) toast.error(resultado.aviso);
     if (!resultado.siguiente) {
-      // Ya no hay sesion: el aviso va por toast porque quien llamo se desmonta.
-      if (resultado.aviso) toast.error(resultado.aviso);
       router.push("/login");
       router.refresh();
       return {};

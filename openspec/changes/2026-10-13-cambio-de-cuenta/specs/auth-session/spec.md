@@ -109,8 +109,7 @@ is kept and the user is told to retry.
 
 WHEN the active account signs out successfully and other accounts remain in
 the vault, the system SHALL switch to the most recently used one instead of
-navigating to `/login`, resolving the leaving account from the cookie (not
-from a network call) and setting the switch-in-progress marker BEFORE calling
+navigating to `/login`, and SHALL set the switch-in-progress marker BEFORE calling
 `signOut()` so the `SIGNED_OUT` event does not trigger a hard navigation. The
 confirmation dialog SHALL say which account comes next and offer "Salir de
 todas las cuentas". "Salir de todas las cuentas" SHALL revoke every stored
@@ -118,6 +117,24 @@ session BEFORE signing out the active one; if any revocation fails, it SHALL
 stop, keep the failed entries and the active session, and tell the user to
 retry. Only when all are revoked does it sign out the active one, empty the
 vault and navigate to `/login`.
+
+The account that signs out is the one the screen shows, whatever the cookie says.
+With "Cerrar sesión" the system SHALL remove it from the vault when the user taps,
+before any call to Auth. It SHALL never offer it on `/login` after a sign-out that
+reached `/login`.
+
+### Scenario: There is no session cookie any more
+
+- GIVEN the screen still shows account A and its session cookie is gone, or goes away while signing out
+- WHEN the user taps "Cerrar sesión"
+- THEN A leaves the vault and its sessions are revoked on every device with the tokens the vault had
+- AND if Auth does not confirm it, the user still leaves and is told that the sessions on other devices may be open
+
+### Scenario: The cookie belongs to another account
+
+- GIVEN the screen shows account A and another tab already switched to B
+- WHEN the user taps "Cerrar sesión"
+- THEN A is signed out with the tokens the vault had, and B's session is not touched
 
 ## ADDED Requirement: Accounts are reachable on a computer
 
@@ -138,7 +155,14 @@ recently used first, each with its email. It SHALL NOT ask for the password.
 - WHEN the user taps "Continuar como A"
 - THEN the client asks the server to forget the redirects the browser remembers BEFORE there is a session, validates A's tokens on the isolated client, stores the returned tokens and calls `auth.setSession`
 - AND navigates to the `next` of the address once it is checked by `destinoAutenticadoSeguro`, or loads that address anew if the redirects could not be forgotten
-- AND no other account can be tapped meanwhile
+- AND meanwhile no other account can be tapped, the form is not sent, and Google and Apple cannot be opened
+- AND the list cannot be tapped while the form is being sent or a provider is being opened
+
+### Scenario: Removing a stored account
+
+- WHEN the user taps "Quitar" next to A and confirms
+- THEN A's stored session is revoked locally, A leaves the vault and the list, and no session is started
+- AND if Auth does not answer, A stays in the list and the dialog says so
 
 ### Scenario: The stored session is no longer valid
 

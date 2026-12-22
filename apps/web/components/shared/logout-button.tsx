@@ -7,13 +7,14 @@ import { LogOut } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface LogoutButtonProps {
+  userId: string;
   variant?: "default" | "sidebar" | "mobile";
   className?: string;
 }
 
-export function LogoutButton({ variant = "default", className }: LogoutButtonProps) {
+export function LogoutButton({ userId, variant = "default", className }: LogoutButtonProps) {
   const [loading, setLoading] = useState(false);
-  const logout = useLogout();
+  const logout = useLogout(userId);
 
   async function handleLogout() {
     setLoading(true);
