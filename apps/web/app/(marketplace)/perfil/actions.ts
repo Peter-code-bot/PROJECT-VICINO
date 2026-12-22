@@ -66,6 +66,7 @@ export async function updateProfile(formData: FormData) {
   const es_vendedor = guardado ? guardado.data.es_vendedor === true : casilla;
   // Vende, pero el formulario se abrió sin los campos del negocio: se queda como está.
   const negocioIntacto = es_vendedor && alAbrir === "no" ? guardado?.data : undefined;
+  const esNegocio = es_vendedor && !negocioIntacto && seller_type_input === "business";
 
   const raw = {
     nombre: cleanDisplayName(((formData.get("nombre") as string) ?? "").trim()),
@@ -73,15 +74,9 @@ export async function updateProfile(formData: FormData) {
     foto: ((formData.get("foto") as string) ?? "").trim() || null,
     ubicacion: ((formData.get("ubicacion") as string) ?? "").trim() || null,
     es_vendedor,
-    seller_type: es_vendedor && seller_type_input === "business" ? "business" : "casual",
-    nombre_negocio:
-      es_vendedor && seller_type_input === "business"
-        ? ((formData.get("nombre_negocio") as string) ?? "").trim() || null
-        : null,
-    descripcion_negocio:
-      es_vendedor && seller_type_input === "business"
-        ? ((formData.get("descripcion_negocio") as string) ?? "").trim() || null
-        : null,
+    seller_type: esNegocio ? "business" : "casual",
+    nombre_negocio: esNegocio ? ((formData.get("nombre_negocio") as string) ?? "").trim() || null : null,
+    descripcion_negocio: esNegocio ? ((formData.get("descripcion_negocio") as string) ?? "").trim() || null : null,
     metodos_pago_aceptados: es_vendedor
       ? ((formData.get("metodos_pago_aceptados") as string) ?? "").trim() || null
       : null,

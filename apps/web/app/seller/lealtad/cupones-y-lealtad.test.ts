@@ -182,6 +182,15 @@ test("programa de lealtad: las condiciones enviadas antes de que cargue la pági
   assert.equal(buscarPorProp(pantalla.arbol(), "name", "condiciones")[0]?.value, "Sin vigencia");
 });
 
+test("programa de lealtad: las condiciones que se siguieron escribiendo después de enviar no se pierden", async () => {
+  const pantalla = await programa({ error: "Revisa los datos" });
+  pantalla.cargar({ nombre: "Mi tarjeta", condiciones: "Sin vigencia ni mínimo" });
+  const enviado = new FormData();
+  enviado.set("condiciones", "Sin vigencia");
+  await (pantalla.primero("form").action as (enviado: FormData) => Promise<void>)(enviado);
+  assert.equal(buscarPorProp(pantalla.arbol(), "name", "condiciones")[0]?.value, "Sin vigencia ni mínimo");
+});
+
 test("cupón: si la llamada se corta, se dice y el botón vuelve", async () => {
   const pantalla = await cupon(CORTE);
   const [envio] = await pantalla.enviar({ codigo: "NUEVO10" });
