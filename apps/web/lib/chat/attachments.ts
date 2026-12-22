@@ -85,7 +85,10 @@ export async function subirAdjuntos(
 
   try {
     for (const file of files) {
-      const { blob, w, h } = await comprimirFoto(file);
+      const { blob, w, h } = await comprimirFoto(file).catch((fallo: unknown) => {
+        // El navegador lo dice en ingles: la foto esta dañada o no es una imagen.
+        throw new Error(traducirError(fallo, "una de ellas no se pudo abrir. Elige otra."));
+      });
       const path = `${chatId}/${userId}/${crypto.randomUUID()}.webp`;
 
       const { error } = await supabase.storage
