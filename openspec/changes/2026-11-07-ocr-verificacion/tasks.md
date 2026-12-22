@@ -57,10 +57,11 @@
 
 ## Antes de apagar el rechazo automático (P1)
 
-- [ ] T-20 — Llevar `rechazable` al historial: `normalizarAnterior` y
+- [x] T-20 — Llevar `rechazable` al historial: `normalizarAnterior` y
       `esRechazo` en `lib/verificacion/vigencia-analisis.ts`, para que esas notas
-      sigan en el cupo de rechazos. Toca la etiqueta del historial en el panel:
-      revisión de Javier.
+      sigan en el cupo de rechazos. Con el rechazo encendido, como hoy, el panel
+      no cambia. Con él apagado, su historial las etiqueta «rechazo» en vez de
+      «no cuadra» o «revisión humana»: que Javier lo revise antes de T-21.
 - [ ] T-21 — Pedro pone `VERIFICACION_RECHAZO_AUTOMATICO=false` en Production y
       redespliega; comprobar en staging que una nota rechazable deja la fila en
       la cola.
