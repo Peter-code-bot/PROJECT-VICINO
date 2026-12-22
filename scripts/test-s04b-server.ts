@@ -69,6 +69,8 @@ async function load(state: ReturnType<typeof fixture>) {
         "@/lib/wallet/sincronizar": "export const drenarColaWallet=async()=>{};",
         "@sentry/nextjs": "export const captureException=()=>{};export const captureMessage=()=>{};",
         "@/lib/rate-limit": "export const writeRateLimit={};export const chatReadRateLimit={};export const enforce=async()=>globalThis.state.rate;",
+        // La bandera lee process.env al cargar, y este contexto no tiene process.
+        "@/lib/whatsapp/bandera": "export const BANDEJA_WHATSAPP_ACTIVA=false;",
       };
       const output = await esbuild.build({ stdin: { contents: 'export * from "./app/(marketplace)/chat/actions"; export * from "./app/(marketplace)/chat/sales-actions";', resolveDir: web, loader: "ts" },
         bundle: true, platform: "node", format: "cjs", packages: "external", write: false,

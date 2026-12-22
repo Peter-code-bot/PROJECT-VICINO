@@ -5,9 +5,12 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { cleanDisplayName } from "@vicino/shared";
 import { ChatItemCard } from "./chat-item-card";
+import { WhatsAppEnVivo } from "./whatsapp/whatsapp-en-vivo";
+import { etiquetaUltimoMensaje, numeroLegible } from "@/lib/whatsapp/presentacion";
 import { SessionScroll, useSessionData, DataRetry, type SessionSeed } from "@/components/layout/session-data-provider";
 import { SkeletonLista } from "@/components/shared/loading-skeletons";
 import type { getChatList } from "@/lib/chat-list-data";
+import { mezclarPorFecha } from "@/lib/chat/mezclar-whatsapp";
 type Data = NonNullable<Awaited<ReturnType<typeof getChatList>>>["value"];
 export interface ChatListProps {
   /** Lo que trajo el render del servidor; sin ella (loading.tsx) se pide a la memoria de sesion. */
@@ -25,7 +28,10 @@ export function ChatList({ seed }: ChatListProps) {
     return <div className="max-w-2xl mx-auto px-4 py-6"><h1 className="font-heading text-2xl font-bold">Mensajes</h1><DataRetry error={error} retry={retry} /></div>;
   }
   const { visibleChats } = data;
+  // Una copia en memoria vieja (de antes de este cambio) no trae la clave.
+  const whatsapp = data.whatsapp ?? null;
   const user = { id: userId };
+  const filas = mezclarPorFecha(visibleChats, whatsapp?.conversaciones ?? []);
   const showSelfChatBanner = params.get("selfChatError") === "1";
   // Motivo real cuando la conversacion no se pudo abrir: vendedor o producto
   // ya no disponibles, cuenta suspendida, cuota diaria agotada. Viene ya
@@ -36,6 +42,7 @@ export function ChatList({ seed }: ChatListProps) {
   return (
     <div data-navigation-kind="chat_list" data-navigation-ready={`chats:${userId}:${updatedAt}`} className="max-w-2xl mx-auto px-4 pt-2 pb-8 sm:pt-4">
       <SessionScroll route="/chat" />
+      {whatsapp ? <WhatsAppEnVivo negocioId={userId} /> : null}
       <DataRetry error={error} retry={retry} />
       {showSelfChatBanner && (
         <div className="mb-4 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]">
@@ -56,9 +63,33 @@ export function ChatList({ seed }: ChatListProps) {
         </h1>
       </div>
 
-      {visibleChats.length > 0 ? (
+      {whatsapp?.error ? (
+        <p role="status" className="mb-4 text-sm text-[color:var(--fg-muted)]">
+          No se pudieron cargar tus conversaciones de WhatsApp. Se reintentará solo.
+        </p>
+      ) : null}
+
+      {filas.length > 0 ? (
         <div className="space-y-3 stagger">
-          {visibleChats.map((chat) => {
+          {filas.map((fila) => {
+            if (fila.tipo === "whatsapp") {
+              const c = fila.conversacion;
+              return (
+                <ChatItemCard
+                  key={`wa:${c.id}`}
+                  origen="whatsapp"
+                  chat={{
+                    id: c.id,
+                    updated_at: c.ultimo_mensaje_at,
+                    otherUser: { id: c.wa_id, nombre: c.nombre_perfil ? cleanDisplayName(c.nombre_perfil) : numeroLegible(c.wa_id), foto: null },
+                    unread: c.no_leidos ?? 0,
+                    productoTitulo: null,
+                    vistaPrevia: etiquetaUltimoMensaje(c.ultimo_mensaje_texto),
+                  }}
+                />
+              );
+            }
+            const chat = fila.chat;
             const compradorProfile = Array.isArray(chat.comprador) ? chat.comprador[0] : chat.comprador;
             const vendedorProfile = Array.isArray(chat.vendedor) ? chat.vendedor[0] : chat.vendedor;
             const isBuyer = compradorProfile?.id === user.id;

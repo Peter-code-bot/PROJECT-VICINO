@@ -242,3 +242,11 @@ export function tiempoQueFalta(hasta: string | null | undefined, ahora: number =
   const dias = Math.floor(horas / 24);
   return `${dias} d ${horas % 24} h`;
 }
+
+/**
+ * true si fundar_comunidad_v2 rechazo repetir un creation_id con datos
+ * distintos: la comunidad de ese id ya se guardo en un envio anterior.
+ */
+export function creacionYaGuardada(mensaje: string): boolean {
+  return /creaci[oó]n ya no se puede repetir/i.test(mensaje);
+}

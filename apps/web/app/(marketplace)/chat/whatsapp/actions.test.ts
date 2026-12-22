@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cargarReal, espia, sentryEspia } from "../../../lib/pruebas/cargar-real";
-import { CODIGO_RESPUESTA_INESPERADA, CODIGO_SIN_CONFIGURAR, MENSAJE_SIN_CONFIRMAR } from "../../../lib/whatsapp/presentacion";
+import { cargarReal, espia, sentryEspia } from "../../../../lib/pruebas/cargar-real";
+import { CODIGO_RESPUESTA_INESPERADA, CODIGO_SIN_CONFIGURAR, MENSAJE_SIN_CONFIRMAR } from "../../../../lib/whatsapp/presentacion";
 
 type Acciones = typeof import("./actions");
 
@@ -38,7 +38,7 @@ async function cargar(o: Opciones = {}) {
   const revalidadas = espia<[string]>();
   const sentry = sentryEspia();
 
-  const acciones = await cargarReal<Acciones>("app/seller/bandeja/actions.ts", {
+  const acciones = await cargarReal<Acciones>("app/(marketplace)/chat/whatsapp/actions.ts", {
     stubs: {
       "@/lib/supabase/server": {
         createClient: async () => ({
@@ -119,7 +119,7 @@ test("el flujo completo: preparar -> enviar con el token del servidor -> cerrar 
   assert.equal(f.envios.length, 1);
   assert.deepEqual(f.envios[0]?.envio, { phoneNumberId: "123456789012345", waId: "5215512345678", texto: "Hola" });
   assert.deepEqual(f.envios[0]?.config, { token: "TOKEN-DE-PRUEBA", version: "v27.0", baseUrl: "https://graph.facebook.com" });
-  assert.deepEqual(f.revalidadas.llamadas.map((l) => l[0]).sort(), ["/seller/bandeja", `/seller/bandeja/${CONV}`]);
+  assert.deepEqual(f.revalidadas.llamadas.map((l) => l[0]).sort(), ["/chat", `/chat/whatsapp/${CONV}`]);
   assert.equal(f.sentry.captureException.llamadas.length + f.sentry.captureMessage.llamadas.length, 0);
 });
 
@@ -179,7 +179,7 @@ test("un envio SIN CONFIRMAR (red, tiempo agotado, 2xx sin id) NO se cierra: que
   assert.deepEqual(r, { ok: false, error: MENSAJE_SIN_CONFIRMAR });
   assert.equal(cerrarDe(f).length, 0, "no se llama a cerrar_envio");
   assert.equal(f.sentry.captureMessage.llamadas.length, 1);
-  assert.deepEqual(f.revalidadas.llamadas.map((l) => l[0]).sort(), ["/seller/bandeja", `/seller/bandeja/${CONV}`]);
+  assert.deepEqual(f.revalidadas.llamadas.map((l) => l[0]).sort(), ["/chat", `/chat/whatsapp/${CONV}`]);
 });
 
 test("sin WHATSAPP_ACCESS_TOKEN en el servidor no se intenta enviar: el mensaje se cierra como fallido con el codigo propio y se avisa", async () => {
@@ -211,7 +211,7 @@ test("marcar leida: pone a cero en la base y manda la confirmacion de lectura co
   assert.deepEqual(await f.acciones.marcarLeidaWhatsApp({ conversacionId: CONV }), { ok: true });
   assert.deepEqual(f.llamadas, [{ name: "marcar_leida_conversacion_whatsapp", args: { p_conversacion_id: CONV } }]);
   assert.deepEqual(f.lecturas, [{ phoneNumberId: "123456789012345", wamid: "wamid.ULTIMOENTRANTE00000000000" }]);
-  assert.deepEqual(f.revalidadas.llamadas, [["/seller/bandeja"]]);
+  assert.deepEqual(f.revalidadas.llamadas, [["/chat"]]);
   assert.deepEqual(f.cubetas, [`wa-leida:${NEGOCIO}`]);
 });
 

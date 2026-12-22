@@ -14,7 +14,7 @@
 
 import { headers } from "next/headers";
 import * as Sentry from "@sentry/nextjs";
-import { fijarPublicacionSchema } from "@vicino/shared";
+import { fijarPublicacionSchema, guardarPublicacionSchema, publicacionesGuardadasSchema } from "@vicino/shared";
 import { z } from "zod";
 import { revalidatePath } from "@/lib/revalidate-session";
 import { createClient } from "@/lib/supabase/server";
@@ -27,7 +27,7 @@ import {
   CODIGO_ARGUMENTO,
   CODIGO_DUPLICADO,
 } from "@/lib/comunidades/errores";
-import { leerBooleano, PAGINA_MURO } from "@/lib/comunidades/tipos";
+import { leerBooleano, PAGINA_MURO, type CursorComunidad, type PostComunidad } from "@/lib/comunidades/tipos";
 import { conFotosFirmadas } from "@/lib/comunidades/eventos/leer-eventos";
 import type { EventoConFoto, EventoLeido } from "@/lib/comunidades/eventos/vista-evento";
 
@@ -46,6 +46,8 @@ const CODIGOS_ESPERADOS = new Set([
 
 const TAGS_EVENTOS = { action: "eventos_de_publicaciones", area: "comunidades" } as const;
 const TAGS_FIJAR = { action: "fijar_publicacion_comunidad", area: "comunidades" } as const;
+const TAGS_GUARDAR = { action: "establecer_publicacion_guardada", area: "comunidades" } as const;
+const TAGS_LISTA_GUARDADAS = { action: "publicaciones_guardadas", area: "comunidades" } as const;
 
 /** El mismo mensaje que las demas acciones para una entrada que no sirve. */
 const DATOS_INVALIDOS = "Datos inválidos.";
@@ -128,4 +130,75 @@ export async function fijarPublicacion(
   // que es la unica que pinta fijadas.
   await revalidatePath("/(marketplace)/comunidades/[id]", "page");
   return { data: { fijada: leerBooleano(data, "fijada", parsed.data.fijar) } };
+}
+
+/** Una guardada es personal. Repetir la misma peticion conserva el estado. */
+export async function establecerPublicacionGuardada(
+  postId: string,
+  guardada: boolean,
+): Promise<{ data: { guardada: boolean } } | { error: string }> {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: "Inicia sesión para continuar." };
+
+  const freno = await enforce(writeRateLimit, `write:${user.id}`);
+  if (!freno.ok) return { error: freno.error };
+
+  const parsed = guardarPublicacionSchema.safeParse({ postId, guardada });
+  if (!parsed.success) return { error: DATOS_INVALIDOS };
+
+  const { data, error } = await supabase.rpc("establecer_publicacion_guardada", {
+    p_post_id: parsed.data.postId,
+    p_guardada: parsed.data.guardada,
+  });
+  if (error) {
+    reportarSiInesperado(error, TAGS_GUARDAR);
+    return { error: traducirErrorComunidad(error) };
+  }
+
+  // Refresca tambien la memoria de la sesion al visitar otro muro o hilo.
+  await revalidatePath("/");
+  await revalidatePath("/(marketplace)/comunidades/[id]", "page");
+  await revalidatePath("/(marketplace)/comunidades/[id]/publicacion/[postId]", "page");
+  return { data: { guardada: leerBooleano(data, "guardada", parsed.data.guardada) } };
+}
+
+/** Lista personal por instante de guardado, con total de publicaciones aun visibles. */
+export async function cargarPublicacionesGuardadas(input: {
+  cursor: CursorComunidad | null;
+  limit?: number;
+}): Promise<{ items: PostComunidad[]; nextCursor: CursorComunidad | null; total: number; error?: string }> {
+  const vacio = { items: [], nextCursor: null, total: 0 };
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { ...vacio, error: "Inicia sesión para continuar." };
+
+  const freno = await enforce(readHeavyRateLimit, `read:${getClientIp(await headers())}`);
+  if (!freno.ok) return { ...vacio, error: freno.error };
+
+  const parsed = publicacionesGuardadasSchema.safeParse(input);
+  if (!parsed.success) return { ...vacio, error: DATOS_INVALIDOS };
+  const { cursor, limit } = parsed.data;
+
+  const [pagina, conteo] = await Promise.all([
+    supabase.rpc("publicaciones_guardadas", {
+      cursor_time: cursor?.time,
+      cursor_id: cursor?.id,
+      result_limit: limit,
+    }),
+    supabase.rpc("total_publicaciones_guardadas"),
+  ]);
+  const error = pagina.error ?? conteo.error;
+  if (error) {
+    reportarSiInesperado(error, TAGS_LISTA_GUARDADAS);
+    return { ...vacio, error: traducirErrorComunidad(error) };
+  }
+
+  const filas = pagina.data ?? [];
+  const ultima = filas[filas.length - 1];
+  return {
+    items: filas,
+    nextCursor: filas.length === limit && ultima ? { time: ultima.guardada_at, id: ultima.id } : null,
+    total: conteo.data ?? 0,
+  };
 }

@@ -29,6 +29,37 @@ packages:
 # picomatch en package.json, correr pnpm install y borrar este bloque. Y si
 # algun dia un patron glob sale de datos o lleva extglobs, esta excepcion deja
 # de estar justificada.
+#
+# GHSA-rwwr-mcmf-whxp (CVE-2026-124078), anadida el 21-dic-2026: un plist
+# BINARIO diminuto agota la memoria en parseBinary() de plist. GitHub marca todo
+# lo menor que 5.0.1, pero esa funcion nacio en plist 5.0.0: la 3.1.0 del
+# lockfile solo sabe leer XML. El rango corregido (>= 5.0.0 < 5.0.1) esta pedido
+# en github/advisory-database#13036, abierto ese mismo dia.
+#
+# Por que no aplica aqui: la version instalada no trae la funcion. Ademas:
+#   - plist entra solo por herramientas: @capacitor/cli, native-run y
+#     @capacitor/assets (por @trapezedev/project y simple-plist). Ningun archivo
+#     de apps/, packages/ ni scripts/ lo importa y ningun workflow las corre; a
+#     mano si, como el `cap sync ios` de scripts/prepare-mac.mjs y de
+#     scripts/ios-local/lab.mjs.
+#   - Lee los .plist de apps/web/ios, que son XML y estan en el repo, y los
+#     mensajes XML entre native-run y un iPhone conectado por USB. Los mensajes
+#     binarios de ese iPhone los lee bplist-parser, que es otro paquete.
+#
+# Por que no un override a ^5.0.1, probado ese dia con el CLI real y un iPhone
+# simulado: lee y escribe igual los .plist del repo, pero native-run ya no puede
+# leer el registro de un iPhone ya emparejado, y sin eso `cap run ios` no
+# instala en un telefono. plist 5 entrega los <data> como Uint8Array y
+# native-run espera un Buffer; su ultima version, 2.1.0, trae el mismo codigo.
+# Y plist 5 es solo ESM: con Node 22.11 `cap sync` muere con ERR_REQUIRE_ESM y
+# sale con codigo 0.
+#
+# RETIRAR cuando GitHub corrija el rango o cuando el lockfile ya no tenga ningun
+# plist menor que 5.0.1: borrar este bloque y su linea de abajo. La CI no avisa;
+# el rango vigente sale en https://github.com/advisories/GHSA-rwwr-mcmf-whxp
+# Si antes llegara plist 5.0.0 al lockfile, esta excepcion deja de estar
+# justificada.
 auditConfig:
   ignoreGhsas:
     - GHSA-fc5q-39xc-vjpf
+    - GHSA-rwwr-mcmf-whxp

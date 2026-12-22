@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Shield, ShieldOff, Crown, Loader2 } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
 import { cn } from "@/lib/utils";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { createClient } from "@/lib/supabase/client";
 import { nombrarModerador, quitarModerador } from "@/app/(marketplace)/comunidades/actions";
 import type { MiembroComunidad } from "@/lib/comunidades/tipos";
 import type { PadronCompartido } from "./use-padron";
@@ -29,7 +30,30 @@ export function ModeradoresPanel({ communityId, padron, topeModeradores, error }
   const { miembros, hayMas, cargandoMas, cargarMas, cambiarRol } = padron;
   const [enCurso, setEnCurso] = useState<string | null>(null);
 
-  const moderadores = miembros.filter((m) => m.role === "moderator").length;
+  // El padron llega de 50 en 50 por fecha de ingreso: contar solo lo cargado
+  // dejaba fuera a moderadores de paginas sin abrir y el boton de nombrar se
+  // quedaba activo hasta que la base respondia 23514. Mientras falten
+  // paginas, manda el conteo del servidor mas los cambios hechos aqui.
+  const [modsServidor, setModsServidor] = useState<number | null>(null);
+  const [ajuste, setAjuste] = useState(0);
+  useEffect(() => {
+    let vivo = true;
+    createClient()
+      .from("community_members")
+      .select("user_id", { count: "exact", head: true })
+      .eq("community_id", communityId)
+      .is("left_at", null)
+      .eq("role", "moderator")
+      .then(({ count, error: e }) => {
+        if (vivo && !e && typeof count === "number") setModsServidor(count);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [communityId]);
+
+  const cargados = miembros.filter((m) => m.role === "moderator").length;
+  const moderadores = !hayMas || modsServidor === null ? cargados : Math.max(cargados, modsServidor + ajuste);
   const topeAlcanzado = moderadores >= topeModeradores;
 
   async function alternar(m: MiembroComunidad) {
@@ -49,6 +73,7 @@ export function ModeradoresPanel({ communityId, padron, topeModeradores, error }
       return;
     }
     cambiarRol(m.user_id, r.data.role);
+    setAjuste((a) => a + (r.data.role === "moderator" ? 1 : 0) - (rolPrevio === "moderator" ? 1 : 0));
     toast.success(nombrar ? `${m.nombre} ahora modera la comunidad` : `${m.nombre} ya no modera`);
   }
 
