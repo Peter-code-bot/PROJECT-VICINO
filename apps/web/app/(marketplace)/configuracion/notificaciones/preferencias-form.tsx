@@ -22,17 +22,19 @@ import {
   type EstadoPermisoPush,
 } from "@/hooks/usePushNotifications";
 import type { ClaveNotificacion } from "@/lib/notificaciones/claves";
+import { conTope } from "@/lib/auth/con-tope";
 import { avisarError, pideActualizar } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { guardarPreferenciaNotificacion } from "./actions";
 
 /**
- * Lo que se dice cuando la peticion se corta. No afirma que fallo: la escritura
- * pudo llegar y perderse solo la respuesta. Repetirla no hace dano —guarda el
- * mismo valor en la misma clave—, asi que se ofrece reintentar.
+ * Lo que se dice cuando la peticion se corta o no contesta. No afirma que fallo:
+ * la escritura pudo llegar y perderse solo la respuesta. Repetirla no hace dano
+ * —guarda el mismo valor en la misma clave—, asi que se ofrece reintentar. Dice
+ * de que habla porque puede salir cuando ya se esta en otra pantalla.
  */
 const SIN_CONFIRMAR =
-  "No pudimos confirmar que se guardó. Revisa tu conexión e inténtalo de nuevo.";
+  "No pudimos confirmar que se guardó tu preferencia. Revisa tu conexión e inténtalo de nuevo.";
 
 /**
  * El catalogo visual: como se cuenta cada tipo. QUE tipos existen lo decide
@@ -200,10 +202,11 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
     setEnVuelo((previas) => (previas.includes(clave) ? previas : [...previas, clave]));
 
     // La accion devuelve { error } cuando dice que no, pero LANZA si la peticion
-    // se corta o si la pagina es de una version anterior. Sin atraparlo, nada de
+    // se corta o si la pagina es de una version anterior, y sin señal puede pasar
+    // minutos sin contestar ni fallar: de ahi el tope. Sin las dos cosas, nada de
     // lo de abajo corria: el interruptor se quedaba movido, apagado y girando,
     // sin aviso, diciendo algo que la cuenta no tenia guardado.
-    const resultado = await sinLanzar(guardarPreferenciaNotificacion(clave, deseado), SIN_CONFIRMAR);
+    const resultado = await sinLanzar(conTope(guardarPreferenciaNotificacion(clave, deseado)), SIN_CONFIRMAR);
 
     // Ya hay otra llamada mas nueva para esta clave: ella manda. Ni se apaga su
     // spinner, ni se revierte la pantalla a un valor que nadie pidio, ni se

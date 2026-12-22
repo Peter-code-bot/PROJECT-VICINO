@@ -100,6 +100,33 @@ test("si la petición se corta al guardar, el interruptor vuelve a su sitio, dej
   assert.deepEqual({ encendido: tras.encendido, guardando: tras.guardando }, { encendido: false, guardando: false });
 });
 
+test("si la petición se queda colgada, a los 20 segundos deja de esperar y ofrece reintentar", async (t) => {
+  // Es lo que hace un teléfono que pierde la señal a mitad: ni contesta ni falla.
+  let colgada = true;
+  const pantalla = await montar(() => (colgada ? new Promise<never>(() => undefined) : Promise.resolve({ success: true })));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await pantalla.interruptor("Mensajes de chat").tocar();
+
+  t.mock.timers.tick(19_999);
+  await asentar();
+  assert.equal(pantalla.interruptor("Mensajes de chat").guardando, true, "antes del plazo sigue esperando");
+  assert.equal(pantalla.avisos.length, 0);
+
+  t.mock.timers.tick(1);
+  await asentar();
+  const chat = pantalla.interruptor("Mensajes de chat");
+  assert.deepEqual({ encendido: chat.encendido, guardando: chat.guardando }, { encendido: true, guardando: false });
+  assert.equal(pantalla.avisos.length, 1);
+  // Para entonces se puede estar en otra pantalla: el aviso tiene que decir de qué habla.
+  assert.match(pantalla.avisos[0]?.mensaje ?? "", /tu preferencia/);
+
+  colgada = false;
+  pantalla.avisos[0]?.alTocar?.();
+  await asentar();
+  const tras = pantalla.interruptor("Mensajes de chat");
+  assert.deepEqual({ encendido: tras.encendido, guardando: tras.guardando }, { encendido: false, guardando: false });
+});
+
 test("el corte de un interruptor no deja girando ni mueve a los demás", async () => {
   const pantalla = await montar(async (clave) => {
     if (clave === "ventas") throw new TypeError("Load failed");
@@ -160,7 +187,7 @@ test("si se guardó, se queda en lo elegido y no avisa de nada", async () => {
  * leía una sola vez, al abrirse: quien iba a Ajustes a encenderlo —que es lo que
  * el propio aviso le pide— volvía a una pantalla que seguía diciendo «bloqueadas».
  */
-async function montarConPermiso(leer: () => Promise<string>) {
+async function montarConPermiso(leer: () => Promise<string>, alEscuchar: () => Promise<void> = async () => undefined) {
   const pintor = pintorDeCliente();
   // Como React con dependencias vacías: el efecto corre una vez, tras la primera pintada.
   const efectos: Array<() => void | (() => void)> = [];
@@ -177,6 +204,7 @@ async function montarConPermiso(leer: () => Promise<string>) {
           App: {
             addListener: async (evento: string, oyente: (estado: { isActive: boolean }) => void) => {
               assert.equal(evento, "appStateChange");
+              await alEscuchar();
               alVolver = oyente;
               return { remove: async () => { oyentesQuitados += 1; } };
             },
@@ -205,6 +233,7 @@ async function montarConPermiso(leer: () => Promise<string>) {
       await asentar();
       return oyentesQuitados;
     },
+    oyentesQuitados: () => oyentesQuitados,
   };
 }
 
@@ -237,4 +266,19 @@ test("al salir de la pantalla deja de escuchar, y una lectura que llega tarde no
   permiso = "concedido";
   await pantalla.volverALaApp();
   assert.equal(pantalla.permiso(), "denegado");
+});
+
+test("si se sale antes de que el teléfono conteste, el oyente no se queda puesto", async () => {
+  let contestar: () => void = () => undefined;
+  const pantalla = await montarConPermiso(async () => "concedido", () => new Promise((resolver) => { contestar = resolver; }));
+  assert.equal(await pantalla.salir(), 0, "todavía no hay nada que quitar");
+  contestar();
+  await asentar();
+  assert.equal(pantalla.oyentesQuitados(), 1);
+});
+
+test("si el teléfono no deja escuchar, la pantalla se queda con la lectura de entrada", async () => {
+  const pantalla = await montarConPermiso(async () => "denegado", () => Promise.reject(new Error("sin plugin")));
+  assert.equal(pantalla.permiso(), "denegado");
+  assert.equal(await pantalla.salir(), 0);
 });
