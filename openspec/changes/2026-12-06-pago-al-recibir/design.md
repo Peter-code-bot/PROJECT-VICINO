@@ -307,6 +307,8 @@ antes de reintentar** (C5.3). La clave de idempotencia es el `id` de la fila de
   cada 5 minutos y abre una alerta si falta (decidido por recomendacion).
 - `vencer_ordenes()` mueve hasta 20 ordenes en una transaccion, asi que no espera los candados
   de nadie: la orden en uso queda para la siguiente pasada y la que falla no detiene a las demas.
+  Mira 60 por pasada: las que ya fallaron van al final y por turno al azar, para que no les quiten
+  el lugar. Atender la alerta de una que sigue fallando no la calla: vuelve a las 24 horas.
   Si la llamada entera falla, las operaciones y la purga siguen y esa pasada no deja latido
   (decidido por recomendacion, 21-dic).
 - Alertas (decidido por recomendacion): filas en `pagos_alertas`, visibles en `/admin/pagos`,

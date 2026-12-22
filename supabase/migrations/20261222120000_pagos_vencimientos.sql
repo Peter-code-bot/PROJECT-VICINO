@@ -2,8 +2,10 @@
 --
 --   vencer_ordenes              varias ordenes van en una transaccion, asi que ya no espera los candados de
 --                               nadie: la ocupada queda para la siguiente vuelta y la que falla no detiene a
---                               las demas. Hasta 20 por vuelta (corre cada minuto). Las alertas se abren una vez
---                               por episodio y se devuelven en una lista, la que pagos-trabajador manda a Sentry.
+--                               las demas ni les quita el lugar. Hasta 20 por vuelta (corre cada minuto). Las
+--                               alertas se abren una vez por episodio, salvo la de la orden que no puede vencer,
+--                               que vuelve cada 24 horas aunque la atiendan. Se devuelven en una lista, la que
+--                               pagos-trabajador manda a Sentry.
 --   expire_stale_confirmations  vence tambien la venta protegida cuya orden ya termino sin cobrarse; antes se
 --                               quedaba pendiente para siempre.
 --
@@ -63,13 +65,18 @@ BEGIN
   END IF;
 
   -- pendiente_pago vencida -> expirada; autorizada sin entrega a tiempo -> cancelada; las dos con anular si
-  -- hay pago externo. Hasta 20 por vuelta. Mira 60: las ocupadas y las que fallan no les quitan el lugar.
+  -- hay pago externo. Hasta 20 por vuelta. Mira 60, por las ocupadas. Las que ya fallaron (tuvieron una alerta
+  -- inconsistencia) van al final y al azar: por muchas que sean no tapan a las demas, y todas se vuelven a intentar.
   FOR v_fila IN
     SELECT o.id, o.chat_id, o.sale_confirmation_id, o.seller_id
       FROM public.ordenes_pago o
+     CROSS JOIN LATERAL (SELECT EXISTS (
+             SELECT 1 FROM public.pagos_alertas a
+              WHERE a.tipo = 'inconsistencia' AND a.orden_id = o.id) AS ya_fallo) f
      WHERE (o.estado = 'pendiente_pago' AND o.pagar_antes_de < now())
         OR (o.estado = 'autorizada' AND o.entregar_antes_de < now())
-     ORDER BY CASE o.estado WHEN 'autorizada' THEN o.entregar_antes_de ELSE o.pagar_antes_de END, o.id
+     ORDER BY f.ya_fallo, CASE WHEN f.ya_fallo THEN random() END,
+              CASE o.estado WHEN 'autorizada' THEN o.entregar_antes_de ELSE o.pagar_antes_de END, o.id
      LIMIT 60
   LOOP
     EXIT WHEN v_expiradas + v_canceladas >= 20;
@@ -113,22 +120,26 @@ BEGIN
 
   -- Alertas: captura_pendiente sin cambios hace mas de 10 min (nunca anula), viva sin captura y cerca del
   -- vencimiento de la autorizacion, y la que no pudo vencer. Una por episodio: si desde el ultimo cambio de la
-  -- orden ya hubo una de ese tipo, abierta o atendida, no se repite.
+  -- orden ya hubo una de ese tipo, abierta o atendida, no se repite. La que no pudo vencer no cambia al fallar, asi
+  -- que atenderla no la calla: vuelve a las 24 horas. Tampoco la calla otra inconsistencia ya atendida.
   FOR v_fila IN
-    SELECT o.id, t.tipo
+    SELECT o.id, t.tipo, t.detalle
       FROM public.ordenes_pago o
      CROSS JOIN LATERAL (VALUES
-             ('captura_atascada', o.estado = 'captura_pendiente' AND o.actualizada_at < now() - interval '10 minutes'),
+             ('captura_atascada', o.estado = 'captura_pendiente' AND o.actualizada_at < now() - interval '10 minutes',
+                '{}'::jsonb),
              ('autorizacion_por_vencer', o.estado IN ('autorizada', 'captura_pendiente', 'captura_fallida', 'en_disputa')
-                AND o.monto_capturado = 0 AND o.vence_autorizacion_at - interval '6 hours' < now()),
-             ('inconsistencia', o.id = ANY (v_fallidas))
-           ) t(tipo, toca)
+                AND o.monto_capturado = 0 AND o.vence_autorizacion_at - interval '6 hours' < now(), '{}'),
+             ('inconsistencia', o.id = ANY (v_fallidas), '{"motivo": "vencimiento_fallido"}')
+           ) t(tipo, toca, detalle)
      WHERE t.toca AND NOT EXISTS (
              SELECT 1 FROM public.pagos_alertas a
-              WHERE a.tipo = t.tipo AND a.orden_id = o.id AND a.creada_at >= o.actualizada_at)
+              WHERE a.tipo = t.tipo AND a.orden_id = o.id AND a.creada_at >= o.actualizada_at
+                AND a.detalle @> t.detalle
+                AND (t.tipo <> 'inconsistencia' OR coalesce(a.atendida_at, now()) > now() - interval '24 hours'))
   LOOP
     BEGIN
-      IF public.pagos_alertar(v_fila.tipo, v_fila.id) THEN
+      IF public.pagos_alertar(v_fila.tipo, v_fila.id, NULL, v_fila.detalle) THEN
         v_alertas := v_alertas || jsonb_build_object('alerta', v_fila.tipo, 'orden_id', v_fila.id);
       END IF;
     EXCEPTION WHEN lock_not_available THEN

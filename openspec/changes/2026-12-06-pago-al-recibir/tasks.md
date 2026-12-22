@@ -438,11 +438,13 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   `entregar_antes_de < now()` -> `cancelada` + `anular`; `captura_pendiente` sin cambios hace mas
   de 10 min -> alerta `captura_atascada` (nunca anula); viva sin captura con
   `vence_autorizacion_at - 6 h < now()` -> alerta `autorizacion_por_vencer`; `reservar` pendiente
-  de orden terminal -> `fallo`. Hasta 20 ordenes por vuelta, primero la de plazo mas viejo, y
-  nunca espera un candado: la que esta en uso queda para la siguiente vuelta y la que falla deja
-  un WARNING y la alerta `inconsistencia` sin detener a las demas. Cada alerta se abre una vez
-  por episodio: si desde el ultimo cambio de la orden ya hubo una igual, abierta o atendida, no
-  se repite.
+  de orden terminal -> `fallo`. Hasta 20 ordenes por vuelta de las 60 que mira, primero la de
+  plazo mas viejo, y nunca espera un candado: la que esta en uso queda para la siguiente vuelta y
+  la que falla deja un WARNING y la alerta `inconsistencia` (`detalle.motivo =
+  'vencimiento_fallido'`) sin detener a las demas. Las que ya fallaron (tuvieron una
+  `inconsistencia`) van al final y al azar. Cada alerta se abre una vez por episodio: si desde el
+  ultimo cambio de la orden ya hubo una igual, abierta o atendida, no se repite; la de
+  `vencimiento_fallido` se repite a las 24 horas de atendida.
 - `pagos_registrar_latido(p_detalle jsonb DEFAULT '{}') RETURNS void`.
 - `pagos_purgar_eventos() RETURNS integer`: borra procesados de mas de 90 dias.
 

@@ -512,17 +512,17 @@ export async function pruebasServicio(): Promise<void> {
 
   await test("vencer_ordenes: una alerta atendida vuelve solo si la orden cambia", async () => {
     await sinRastro(async () => {
-      const atascada = await ordenDentro(await nuevaVenta(), "captura_pendiente", { actualizada_at: hace(2) });
+      const atascada = await ordenDentro(await nuevaVenta(), "captura_pendiente", { actualizada_at: hace(50) });
       const porVencer = await ordenDentro(await nuevaVenta(), "captura_fallida",
-        { actualizada_at: hace(2), vence_autorizacion_at: en(5) });
+        { actualizada_at: hace(50), vence_autorizacion_at: en(5) });
       const dos = [atascada, porVencer];
       const LAS_DOS = ["autorizacion_por_vencer", "captura_atascada"];
       /** Lo que esta vuelta avisa de esas ordenes. */
       const avisa = async (ordenes = dos): Promise<string[]> => (await servicioDentro("SELECT vencer_ordenes()")).alertas
         .filter((a: { orden_id: string }) => ordenes.includes(a.orden_id)).map((a: { alerta: string }) => a.alerta).sort();
       assert.deepEqual(await avisa(), LAS_DOS);
-      await db.query("UPDATE pagos_alertas SET atendida_at = now(), creada_at = $2 WHERE orden_id = ANY($1)", [dos, hace(1)]);
-      assert.deepEqual(await avisa(), [], "atendidas, y la orden sigue igual");
+      await db.query("UPDATE pagos_alertas SET atendida_at = $2, creada_at = $2 WHERE orden_id = ANY($1)", [dos, hace(26)]);
+      assert.deepEqual(await avisa(), [], "atendidas ayer, y la orden sigue igual");
       for (const o of dos) await forzarOrden(o, { actualizada_at: hace(0.5) });
       assert.deepEqual(await avisa(), LAS_DOS, "la orden cambio despues de la alerta");
       await db.query("UPDATE pagos_alertas SET creada_at = $2 WHERE orden_id = ANY($1) AND atendida_at IS NULL", [dos, hace(1)]);
@@ -547,25 +547,83 @@ export async function pruebasServicio(): Promise<void> {
     });
   });
 
+  /** Las ventas de 151 pesos fallan al vencer, como si fallara un disparador ajeno a pagos, salvo la arreglada. */
+  const fallanAlVencer = (): Promise<unknown> => db.exec(`CREATE FUNCTION public.falla_de_prueba() RETURNS trigger
+      LANGUAGE plpgsql AS $f$ BEGIN
+        IF NEW.id::text = current_setting('prueba.arreglada', true) THEN RETURN NEW; END IF;
+        RAISE EXCEPTION 'falla de prueba';
+      END $f$;
+    CREATE TRIGGER falla_de_prueba BEFORE UPDATE ON public.sale_confirmations FOR EACH ROW
+      WHEN (NEW.status = 'expired' AND NEW.precio_acordado = 151) EXECUTE FUNCTION public.falla_de_prueba()`);
+  /** Una orden vencida hace `h` horas que falla al vencer. */
+  const rota = async (h: number): Promise<string> =>
+    ordenDentro(await nuevaVenta({ precio: 151 }), "pendiente_pago", { pagar_antes_de: hace(h), actualizada_at: hace(h) });
+  /** Las ordenes de las que esta vuelta avisa que no pudieron vencer. */
+  const noPudieron = async (): Promise<string[]> => (await servicioDentro("SELECT vencer_ordenes()")).alertas
+    .filter((a: { alerta: string }) => a.alerta === "inconsistencia").map((a: { orden_id: string }) => a.orden_id).sort();
+
   await test("vencer_ordenes: la que no puede vencer no detiene a las demas", async () => {
     await sinRastro(async () => {
-      // Las ventas de 151 pesos fallan al vencer, como si fallara un disparador ajeno a pagos.
-      await db.exec(`CREATE FUNCTION public.falla_de_prueba() RETURNS trigger LANGUAGE plpgsql AS
-          $f$ BEGIN RAISE EXCEPTION 'falla de prueba'; END $f$;
-        CREATE TRIGGER falla_de_prueba BEFORE UPDATE ON public.sale_confirmations FOR EACH ROW
-          WHEN (NEW.status = 'expired' AND NEW.precio_acordado = 151) EXECUTE FUNCTION public.falla_de_prueba()`);
+      await fallanAlVencer();
       const rotas: string[] = [];
-      for (let i = 0; i < 21; i++)
-        rotas.push(await ordenDentro(await nuevaVenta({ precio: 151 }), "pendiente_pago", { pagar_antes_de: hace(30) }));
+      for (let i = 0; i < 21; i++) rotas.push(await rota(30));
       const sana = await ordenDentro(await nuevaVenta(), "pendiente_pago", { pagar_antes_de: hace(1) });
-      const vuelta = async () => (await servicioDentro("SELECT vencer_ordenes()")).alertas
-        .filter((a: { alerta: string }) => a.alerta === "inconsistencia").map((a: { orden_id: string }) => a.orden_id).sort();
-      assert.deepEqual(await vuelta(), [...rotas].sort());
+      assert.deepEqual(await noPudieron(), [...rotas].sort());
       assert.equal(await estadoDe(sana), "expirada");
       for (const o of rotas) assert.equal(await estadoDe(o), "pendiente_pago");
-      // Sigue sin poder vencer: se vuelve a intentar, pero no se vuelve a avisar.
+      assert.deepEqual(await noPudieron(), [], "su alerta sigue abierta");
+    });
+  });
+
+  await test("vencer_ordenes: la que sigue sin poder vencer avisa otra vez cada 24 horas", async () => {
+    await sinRastro(async () => {
+      await fallanAlVencer();
+      const o = await rota(60);
+      const atendida = (h: number) => db.query(
+        "UPDATE pagos_alertas SET creada_at = $2, atendida_at = $2 WHERE orden_id = $1", [o, hace(h)]);
+      assert.deepEqual(await noPudieron(), [o]);
+      await atendida(23);
+      assert.deepEqual(await noPudieron(), [], "atendida hace menos de un dia");
+      await atendida(25);
+      assert.deepEqual(await noPudieron(), [o], "atenderla no la arreglo");
+      assert.deepEqual(await scalar("SELECT detalle FROM pagos_alertas WHERE orden_id = $1 AND atendida_at IS NULL", [o]),
+        { motivo: "vencimiento_fallido" });
+      // Otra inconsistencia de la orden la tapa solo mientras siga abierta.
+      const p = await rota(60);
+      await db.query("INSERT INTO pagos_alertas(tipo, orden_id, creada_at) VALUES ('inconsistencia', $1, $2)", [p, hace(1)]);
+      assert.deepEqual(await noPudieron(), []);
+      await db.query("UPDATE pagos_alertas SET atendida_at = now() WHERE orden_id = $1", [p]);
+      assert.deepEqual(await noPudieron(), [p]);
+    });
+  });
+
+  await test("vencer_ordenes: las que siempre fallan no tapan a las demas, por muchas que sean", async () => {
+    await sinRastro(async () => {
+      await servicioDentro("SELECT vencer_ordenes()"); // lo que otras pruebas dejaron vencido
+      await fallanAlVencer();
+      const rotas: string[] = [];
+      for (let i = 0; i < 75; i++) rotas.push(await rota(100 - i));
+      const sana = async (): Promise<string> =>
+        ordenDentro(await nuevaVenta(), "pendiente_pago", { pagar_antes_de: hace(1) });
+      const nueva = await sana();
+      // Una alerta de otro tipo no la manda al final.
+      const apartada = await ordenDentro(await nuevaVenta(), "autorizada", { entregar_antes_de: hace(200) });
+      await db.query("INSERT INTO pagos_alertas(tipo, orden_id) VALUES ('autorizacion_por_vencer', $1)", [apartada]);
+      assert.equal((await noPudieron()).length, 59, "una vuelta mira 60: la apartada y 59 de las que fallan");
+      assert.equal(await estadoDe(apartada), "cancelada");
+      assert.equal((await noPudieron()).length, 16, "la segunda, primero las que no han fallado");
+      assert.equal(await estadoDe(nueva), "expirada");
+      // Con su alerta ya atendida siguen yendo al final.
       await db.query("UPDATE pagos_alertas SET atendida_at = now() WHERE orden_id = ANY($1)", [rotas]);
-      assert.deepEqual(await vuelta(), []);
+      const otra = await sana();
+      await noPudieron();
+      assert.equal(await estadoDe(otra), "expirada");
+      // Una se arregla. Es la de plazo mas nuevo de 75: solo le toca si las que fallan se turnan.
+      const arreglada = rotas[74]!;
+      await db.query(`SELECT set_config('prueba.arreglada', o.sale_confirmation_id::text, true)
+        FROM ordenes_pago o WHERE o.id = $1`, [arreglada]);
+      for (let i = 0; i < 40 && (await estadoDe(arreglada)) !== "expirada"; i++) await noPudieron();
+      assert.equal(await estadoDe(arreglada), "expirada");
     });
   });
 
