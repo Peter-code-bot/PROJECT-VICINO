@@ -63,7 +63,8 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
   tipo (indice unico parcial); `chat-window.tsx` los pinta como aviso centrado. Entre dos personas
   bloqueadas no hay aviso, y un aviso que falla no frena el pago: abre la alerta `aviso_fallido`
   (21-dic). No hay CHECK de `message_type` (20260501000001:14) y las metricas solo cuentan
-  `user_text`/`purchase_intent`.
+  `user_text`/`purchase_intent`. Desde 20261223220000 hay nueve avisos mas, para lo que pasa con
+  el monto ya apartado; esos pueden repetirse (22-dic).
   design sec. 3 y sec. 5; T-01, T-02, T-22.
 - **B7. Categorias** (decidido por recomendacion). Tabla `pagos_categorias(slug, permitida,
   clase_plazo)` que Pedro edita en el SQL Editor; semilla con los 30 slugs de producto de
