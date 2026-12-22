@@ -42,11 +42,15 @@ por email y flujo CSAM.
   `supabase/migrations/20261221203600_moderacion_de_eventos.sql`
   El evento de comunidad como contenido reportable (`community_event`): se
   oculta y se restaura por su id, junto con su hilo si lo tiene.
+- `supabase/migrations/20261221220500_reportes_ritmo_y_aviso_anotado.sql`
+  Hasta 10 reportes por hora y por cuenta, contados al guardar, y la fila de
+  `audit_log` del aviso a la autoridad en la misma transacción que el aviso.
 
 ### 1.2 API routes
 - `apps/web/app/api/reports/route.ts` (POST) — crea reportes con validación zod,
-  self-report check, manejo amistoso de UNIQUE constraint, rate limit aplicado
-  vía middleware (10/hora/IP en `lib/security/rate-limit.ts`).
+  self-report check, manejo amistoso de UNIQUE constraint y rate limit en la
+  propia ruta (10/hora por cuenta y 30/hora por IP, en `lib/rate-limit.ts`). El
+  de la cuenta lo vuelve a contar la base al guardar.
 - `apps/web/app/api/admin/report-webhook/route.ts` (POST) — handler del
   Database Webhook de Supabase. Verifica `x-webhook-secret`, manda email vía
   Resend, dedup de bursts (>5 en 5 min), email URGENTE para CSAM.
@@ -237,8 +241,9 @@ infantil`:
    - Banner rojo en `/admin/moderation`.
 
 ### 4.5 Rate limit
-1. Hacer 11 POST consecutivos a `/api/reports` desde la misma IP.
-2. El 11º debe responder 429 con `Retry-After`.
+1. Con una misma cuenta, enviar 11 reportes de contenidos distintos en menos de
+   una hora.
+2. El 11º debe responder 429.
 
 ### 4.6 Self-report
 1. Como B (autor), intentar reportar tu propio producto via el modal.
@@ -343,10 +348,10 @@ payload, comparado con `timingSafeEqual`.
 Eliminar también el trigger `trg_reviews_sync_visibility`. La fuente única
 pasa a ser `reviews.is_hidden` y `public.reports`.
 
-### 6.3 Migrar rate limit a Vercel KV
-**Cuándo:** cuando volumen >= 1000 reportes/mes.
-**Qué:** reemplazar `Map` in-memory en `lib/security/rate-limit.ts` por
-Vercel KV / Upstash Redis para que el límite sea consistente cross-isolate.
+### 6.3 Rate limit compartido entre instancias (hecho)
+`lib/rate-limit.ts` usa Upstash Redis. Además, la base cuenta los reportes de
+cada cuenta al guardarlos (`20261221220500`), así que ese tope vale aunque
+Upstash no responda.
 
 ### 6.4 Migrar ReportModal a Drawer
 **Cuándo:** cuando se ejecute el bloque de a11y estructural (Bloque 7).
@@ -362,11 +367,9 @@ derivado de reportes y bloqueos. Esta corrida NO modifica el aviso.
 
 ### 6.6 Coordinación con Bloque 6 (auth security middleware)
 **Cuándo:** cuando se ejecute Bloque 6.
-**Qué:** el rate limit de `/api/reports` está implementado dentro del
-`middleware.ts` existente vía la entrada en `RATE_LIMITS`. Cuando Bloque 6
-introduzca middleware adicional para auth/login/register, **mantener un
-solo `middleware.ts` con un `matcher`** y consolidar reglas de rate limit en
-el mismo `RATE_LIMITS` map.
+**Qué:** el rate limit de `/api/reports` va en la propia ruta, con los límites de
+`lib/rate-limit.ts`; `proxy.ts` no lo aplica. Un límite nuevo para auth, login o
+registro se define en ese mismo archivo.
 
 ### 6.7 Auto-recálculo de ratings cuando admin oculta review
 **Cuándo:** mejora menor.
@@ -390,7 +393,7 @@ trigger AFTER UPDATE OF is_hidden que dispare el recálculo.
 | Webhook handler | `apps/web/app/api/admin/report-webhook/route.ts` |
 | Modal de reporte | `apps/web/components/moderation/report-modal.tsx` |
 | Bloqueo de usuario | `apps/web/lib/moderation/use-block-user.ts` |
-| Rate limit config | `apps/web/lib/security/rate-limit.ts` |
+| Rate limit config | `apps/web/lib/rate-limit.ts` |
 | Acciones server admin | `apps/web/app/admin/moderation/actions.ts` |
 | Tipos compartidos | `packages/shared/src/validators/moderation.ts` |
 | T&C secciones 13–14 | `apps/web/app/(marketplace)/terminos/page.tsx` |

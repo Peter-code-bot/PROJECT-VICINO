@@ -71,7 +71,7 @@ test("ambos botones autenticados capturan la misma clave y los enlaces de invita
   ] as const;
   for (const [archivo, componente] of componentes) {
     const mod = await cargarReal<Record<string, (props: object) => unknown>>(`components/product/${archivo}.tsx`, {
-      aislarEntrada: { reales: [] },
+      aislarEntrada: { reales: ["@/lib/chat/entrada-chat"] },
       stubs: {
         "@/components/auth/auth-link": { default: Link },
         "@/lib/atribucion/compra-panel-captura": { registrarToqueCompra: (...args: unknown[]) => { calls.push(args); } },
@@ -85,7 +85,7 @@ test("ambos botones autenticados capturan la misma clave y los enlaces de invita
       product: { id: FICHA, estatus: "disponible" }, seller: { id: CHAT } };
     const enlaces = buscarElementos(render({ ...comun, hasSession: true, user: { id: CLAVE } }), Link);
     const compra = enlaces.find(({ props }) => String(props?.href).includes("intent=buy"));
-    const contacto = enlaces.find(({ props }) => String(props?.href).startsWith("/chat?") && !props?.onClick);
+    const contacto = enlaces.find(({ props }) => String(props?.href).startsWith("/chat?") && !String(props?.href).includes("intent=buy"));
     assert.ok(contacto);
     assert.equal(compra?.props?.href, `/chat?seller=${CHAT}&product=${FICHA}&intent=buy&k=${CLAVE}`);
     assert.equal(compra?.props?.prefetch, false);
