@@ -1,3 +1,6 @@
+// Pone en espanol los avisos de zod (solo por su efecto)
+import "./validators/zod-en-espanol";
+
 // Constants
 export * from "./constants/categories";
 export * from "./constants/community-categories";
@@ -32,6 +35,7 @@ export * from "./utils/profile-name";
 export * from "./utils/public-location-label";
 export * from "./utils/enlaces-negocio";
 export * from "./utils/redes-negocio";
+export * from "./utils/saltos-de-linea";
 
 // Types
 export * from "./types/media";

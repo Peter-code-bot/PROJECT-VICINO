@@ -4,22 +4,32 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { iniciarConversacion } from "./actions";
+import { ConfirmarEntrada } from "./confirmar-entrada";
 import { chatEntryRequest, chatEntryDestination } from "@/lib/atribucion/chat-entry";
 import { prepararAperturaCompra } from "@/lib/atribucion/compra-panel-captura";
+import { tomarToque } from "@/lib/chat/entrada-chat";
 
 export function ChatEntry({ sellerId, productId, intent, purchaseKey }: {
   sellerId: string; productId?: string; intent?: string; purchaseKey?: string;
 }) {
   const router = useRouter();
   const request = useRef<ReturnType<typeof iniciarConversacion> | null>(null);
+  const aceptada = useRef<boolean | null>(null);
+  const [preguntar, setPreguntar] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    const entrada = chatEntryRequest(sellerId, productId, intent, purchaseKey);
+    // El toque se gasta al leerlo y React puede montar dos veces: se lee una sola.
+    aceptada.current ??= tomarToque(entrada);
+    if (!aceptada.current) {
+      setPreguntar(true);
+      return;
+    }
     let cancelled = false;
     let subscribed = false;
     function enter() {
       if (subscribed || document.visibilityState !== "visible") return;
       subscribed = true;
-      const entrada = chatEntryRequest(sellerId, productId, intent, purchaseKey);
       request.current ??= iniciarConversacion(entrada);
       request.current.then((result) => {
         if (cancelled) return;
@@ -34,7 +44,16 @@ export function ChatEntry({ sellerId, productId, intent, purchaseKey }: {
     enter();
     document.addEventListener("visibilitychange", enter);
     return () => { cancelled = true; document.removeEventListener("visibilitychange", enter); };
-  }, [sellerId, productId, intent, purchaseKey, router]);
+  }, [sellerId, productId, intent, purchaseKey, router, preguntar]);
+
+  if (preguntar) {
+    return <ConfirmarEntrada
+      vendedorId={sellerId}
+      productoId={productId}
+      compra={chatEntryRequest(sellerId, productId, intent, purchaseKey).intencion === "compra"}
+      onAceptar={() => { aceptada.current = true; setPreguntar(false); }}
+    />;
+  }
   return <div className="p-6 text-center" role="status">{failed
     ? <><p>No se pudo abrir la conversación. Revisa tu conexión.</p><Link href="/chat" className="text-primary underline">Volver a conversaciones</Link></>
     : "Abriendo conversación…"}</div>;
