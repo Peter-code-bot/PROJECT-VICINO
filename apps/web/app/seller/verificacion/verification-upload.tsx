@@ -161,15 +161,40 @@ const ESTADO_SIN_COMPROBAR =
 const ESTADO_CAMBIADO =
   "Tu verificación cambió mientras guardábamos, así que no la tocamos. Arriba ves cómo quedó.";
 
+/** Lo que la pantalla lee de la solicitud justo antes de escribirla. */
+type SolicitudLeida = Pick<
+  Database["public"]["Tables"]["seller_verification"]["Row"],
+  "status" | "selfie_url" | "ine_front_url" | "ine_back_url"
+>;
+
+/** Antes de la primera foto no hay fila: ni estado que pisar ni fotos que retirar. */
+const SIN_SOLICITUD: SolicitudLeida = {
+  status: null,
+  selfie_url: null,
+  ine_front_url: null,
+  ine_back_url: null,
+};
+
 /**
  * El filtro para que una escritura solo pise el estado que leyo la pantalla.
  *
  * Las tres devuelven la fila a 'pending'. Sin el, una aprobacion que llegaba
- * justo antes de guardar se perdia sin preguntar. "none" es una fila sin estado,
+ * justo antes de guardar se perdia sin preguntar. Hay filas antiguas sin estado,
  * y en SQL eso se pide con IS.
  */
-function soloSiSigue(leido: string): ["status", "eq" | "is", string] {
-  return leido === "none" ? ["status", "is", "null"] : ["status", "eq", leido];
+function soloSiSigue({ status }: SolicitudLeida): ["status", "eq" | "is", string] {
+  return status === null ? ["status", "is", "null"] : ["status", "eq", status];
+}
+
+/** Las rutas de esas fotos en el bucket, sin las ranuras vacias. */
+function rutasDe(
+  solicitud: Omit<SolicitudLeida, "status">,
+  claves: readonly ClaveDocumento[],
+): string[] {
+  return claves
+    .map((clave) => solicitud[`${clave}_url` as const])
+    .filter((valor): valor is string => Boolean(valor))
+    .map(rutaEnElBucket);
 }
 
 /**
@@ -257,8 +282,8 @@ export function VerificationUpload({
   const [cambioPendiente, setCambioPendiente] = useState<
     | { destino: "tipo"; tipo: TipoDocumento }
     | { destino: "universidad"; universidad: string }
-    | { destino: "foto"; clave: ClaveDocumento }
-    | { destino: "subida"; clave: ClaveDocumento; file: File }
+    | { destino: "foto"; clave: ClaveDocumento; leido: SolicitudLeida }
+    | { destino: "subida"; clave: ClaveDocumento; file: File; leido: SolicitudLeida }
     | null
   >(null);
   const [descartando, setDescartando] = useState(false);
@@ -275,7 +300,7 @@ export function VerificationUpload({
   const [rutasLocales, setRutasLocales] = useState<Record<string, string | null>>({});
 
   /**
-   * El estado que leyo `leerEstado`, y la prop que habia entonces. Vale hasta
+   * El estado que leyo `leerSolicitud`, y la prop que habia entonces. Vale hasta
    * que el servidor mande otra fila: desde ahi manda ella.
    */
   const [estadoLeido, setEstadoLeido] = useState<{
@@ -410,28 +435,28 @@ export function VerificationUpload({
     (estadoLeido?.fila === sellerVerification ? estadoLeido : sellerVerification)?.status ?? "none";
 
   /**
-   * Lee el estado en la base justo antes de un cambio que quita la insignia.
+   * Lee la solicitud justo antes de un cambio que quita la insignia.
    *
-   * La prop trae el de cuando se abrio la pantalla: a quien se la aprobaban con
-   * ella abierta se le iba la insignia sin que nadie le preguntara. Null es que
-   * no se pudo saber; sin fila todavia no hay nada que leer.
+   * La prop la trae como estaba al abrir la pantalla: a quien se la aprobaban con
+   * ella abierta se le iba la insignia sin que nadie le preguntara. Las fotos se
+   * leen por lo mismo: pudieron cambiar desde otro telefono. Null es que no se
+   * pudo saber; sin fila todavia no hay nada que leer.
    */
-  async function leerEstado(): Promise<string | null> {
+  async function leerSolicitud(): Promise<SolicitudLeida | null> {
     const filaId = filaIdRef.current;
-    if (!filaId) return "none";
+    if (!filaId) return SIN_SOLICITUD;
     try {
       const { data, error: dbError } = await conTope(
         (async () =>
           await supabase
             .from("seller_verification")
-            .select("status")
+            .select("status, selfie_url, ine_front_url, ine_back_url")
             .eq("id", filaId)
             .maybeSingle())(),
       );
       if (dbError || !data) return null;
-      const leido = data.status ?? "none";
-      setEstadoLeido({ fila: sellerVerification, status: leido });
-      return leido;
+      setEstadoLeido({ fila: sellerVerification, status: data.status ?? "none" });
+      return data;
     } catch {
       return null;
     }
@@ -441,20 +466,20 @@ export function VerificationUpload({
    * Que decir cuando el guardado toco 0 filas. Si el estado ya no es el leido, la
    * pantalla se pone al dia y lo dice; si es el mismo, vale `siNo`.
    */
-  async function porQueNoSeGuardo(leido: string, siNo: string): Promise<string> {
-    const ahora = await leerEstado();
-    if (ahora === null || ahora === leido) return siNo;
+  async function porQueNoSeGuardo(leido: SolicitudLeida, siNo: string): Promise<string> {
+    const ahora = await leerSolicitud();
+    if (!ahora || ahora.status === leido.status) return siNo;
     router.refresh();
     return ESTADO_CAMBIADO;
   }
 
   /**
-   * Si alguna solicitud de la persona nombra esa foto.
+   * Las fotos que nombran las solicitudes de la persona; null si no se pudo saber.
    *
    * Se miran todas y no solo la de esta pantalla: las rutas eran fijas, y dos
-   * solicitudes pueden nombrar la misma foto. Sin poder leerlas, contesta que si.
+   * solicitudes pueden nombrar la misma foto.
    */
-  async function algunaSolicitudNombra(ruta: string): Promise<boolean> {
+  async function fotosNombradas(): Promise<ReadonlySet<string> | null> {
     try {
       const { data, error: dbError } = await conTope(
         (async () =>
@@ -463,12 +488,10 @@ export function VerificationUpload({
             .select("selfie_url, ine_front_url, ine_back_url")
             .eq("user_id", userId))(),
       );
-      if (dbError || !data) return true;
-      return data.some((solicitud) =>
-        Object.values(solicitud).some((valor) => valor !== null && rutaEnElBucket(valor) === ruta),
-      );
+      if (dbError || !data) return null;
+      return new Set(data.flatMap((solicitud) => rutasDe(solicitud, CLAVES_DOCUMENTO)));
     } catch {
-      return true;
+      return null;
     }
   }
 
@@ -532,7 +555,26 @@ export function VerificationUpload({
     setNotice(avisoDeExito);
   }
 
-  async function handleUpload(key: ClaveDocumento, file: File, confirmado = false) {
+  /**
+   * Sube la foto. Si falla o pasa el tope, la retira cuando termine: ya no la
+   * seguiria ningun guardado, asi que no la nombraria nadie.
+   */
+  async function subirFoto(path: string, file: File) {
+    const subiendo = supabase.storage
+      .from("verification-documents")
+      .upload(path, file, { contentType: file.type });
+    let subida = false;
+    try {
+      const { error: uploadError } = await conTope(subiendo);
+      subida = !uploadError;
+      return uploadError;
+    } finally {
+      if (!subida) limpiarAlTerminar(subiendo, [path]);
+    }
+  }
+
+  /** `confirmado` es lo que se habia leido al preguntar, si la persona ya dijo que si. */
+  async function handleUpload(key: ClaveDocumento, file: File, confirmado?: SolicitudLeida) {
     if (uploadInFlightRef.current) return;
     setError("");
     setNotice("");
@@ -577,14 +619,14 @@ export function VerificationUpload({
     // Subir una foto devuelve la fila a 'pending', y con eso se va la insignia.
     // Se lee con el candado ya puesto: un segundo toque no sube otra vez, y el
     // finally lo suelta tambien si se pregunta o si no se pudo leer. Con la
-    // pregunta ya confirmada, el estado es el que ella decia.
-    const leido = confirmado ? "approved" : await leerEstado();
-    if (leido === null) {
+    // pregunta ya confirmada, vale lo que ella decia.
+    const leido = confirmado ?? (await leerSolicitud());
+    if (!leido) {
       setError(ESTADO_SIN_COMPROBAR);
       return;
     }
-    if (leido === "approved" && !confirmado) {
-      setCambioPendiente({ destino: "subida", clave: key, file });
+    if (leido.status === "approved" && !confirmado) {
+      setCambioPendiente({ destino: "subida", clave: key, file, leido });
       return;
     }
 
@@ -595,9 +637,7 @@ export function VerificationUpload({
     // La anterior se retira al guardar; dejarlas fue lo que junto 23 archivos para
     // 3 verificaciones. Sin extension: el tipo real viaja en contentType.
     const path = `${userId}/${key}-${crypto.randomUUID()}`;
-    const { error: uploadError } = await conTope(supabase.storage
-      .from("verification-documents")
-      .upload(path, file, { contentType: file.type }));
+    const uploadError = await subirFoto(path, file);
 
     if (uploadError) {
       // Storage contesta en ingles y con jerga —"mime type image/heic is not
@@ -638,7 +678,7 @@ export function VerificationUpload({
     // aterriza el refresh: leerla era lo que abria una segunda fila al subir la
     // segunda foto.
     const filaId = filaIdRef.current;
-    const { data: filas, error: dbError } = await conTope((async () => filaId
+    const guardando = (async () => filaId
       ? await supabase
           .from("seller_verification")
           .update(payload)
@@ -648,7 +688,11 @@ export function VerificationUpload({
       : await supabase.from("seller_verification").insert({
           user_id: userId,
           ...payload,
-        }).select("id"))());
+        }).select("id"))();
+    // Se guarde o no, una de las dos sobra: la anterior o la nueva. Lo dice la base
+    // y no la respuesta, que se pudo perder con el guardado ya hecho.
+    limpiarAlTerminar(guardando, [path, ...rutasDe(leido, [key])]);
+    const { data: filas, error: dbError } = await conTope(guardando);
 
     const filaAfectada = filas?.[0]?.id ?? null;
 
@@ -661,9 +705,6 @@ export function VerificationUpload({
           ? "No se pudo guardar el documento. Intenta de nuevo."
           : await porQueNoSeGuardo(leido, FILA_PERDIDA),
       );
-      // Se comprueba antes de retirarla: el guardado pudo aplicarse y perderse solo
-      // la respuesta, y entonces la fila ya apunta a esta foto.
-      void retirarSiSobra(path);
       return;
     }
 
@@ -677,8 +718,6 @@ export function VerificationUpload({
     // juego y el analisis no arrancaria jamas.
     setRutasLocales((prev) => ({ ...prev, [key]: path }));
     mostrarVistaLocal(key, file);
-    const anterior = docsPropios[key];
-    if (anterior) void retirarSiSobra(rutaEnElBucket(anterior));
 
     const rutasTrasSubir: Record<ClaveDocumento, string | null> = {
       selfie: key === "selfie" ? path : docsPropios.selfie,
@@ -757,14 +796,29 @@ export function VerificationUpload({
   }
 
   /**
-   * Retira una foto que ya no hace falta, si ninguna solicitud la nombra.
+   * Borra del bucket, de esas fotos, las que ninguna solicitud nombra.
    *
-   * Va de fondo y no avisa si falla: la persona no puede hacer nada con eso, y la
-   * purga vacia la carpeta entera cuando sus solicitudes quedan resueltas.
+   * Dice si ya no queda ninguna de las pedidas. Sin poder leer las solicitudes no
+   * borra nada: una foto suelta la recoge la purga, y una borrada no vuelve.
    */
-  async function retirarSiSobra(ruta: string): Promise<void> {
-    if (await algunaSolicitudNombra(ruta)) return;
-    await borrarDelBucket([ruta]).catch(() => false);
+  async function retirarLasQueSobran(rutas: readonly string[]): Promise<boolean> {
+    const nombradas = await fotosNombradas();
+    const sobran = nombradas ? rutas.filter((ruta) => !nombradas.has(ruta)) : [];
+    const limpio = await borrarDelBucket(sobran);
+    return limpio && sobran.length === rutas.length;
+  }
+
+  /**
+   * Cuando termine lo que va en camino, retira de esas fotos las que sobren.
+   *
+   * Se espera aunque la pantalla ya no lo haga: pasado el tope, la subida o el
+   * guardado todavia pueden llegar. Va de fondo y no avisa si falla: la persona no
+   * puede hacer nada con eso, y la purga vacia la carpeta entera cuando sus
+   * solicitudes quedan resueltas.
+   */
+  function limpiarAlTerminar(enCamino: Promise<unknown>, rutas: readonly string[]) {
+    const limpiar = () => retirarLasQueSobran(rutas);
+    void enCamino.then(limpiar, limpiar).catch(() => false);
   }
 
   /**
@@ -815,21 +869,21 @@ export function VerificationUpload({
     // exige—, o sea que una verificacion aprobada pierde su aprobacion. Eso se
     // pregunta, no se hace de callado al primer toque en la papelera.
     setUploading(clave); // Igual que borrarFoto: bloquea el UI mientras se lee
-    const estado = await leerEstado();
+    const leido = await leerSolicitud();
     setUploading(null);
-    if (estado === null) {
+    if (!leido) {
       setError(ESTADO_SIN_COMPROBAR);
       return;
     }
-    if (estado === "approved") {
-      setCambioPendiente({ destino: "foto", clave });
+    if (leido.status === "approved") {
+      setCambioPendiente({ destino: "foto", clave, leido });
       return;
     }
 
-    await borrarFotoYAvisar(clave, estado);
+    await borrarFotoYAvisar(clave, leido);
   }
 
-  async function borrarFotoYAvisar(clave: ClaveDocumento, leido: string) {
+  async function borrarFotoYAvisar(clave: ClaveDocumento, leido: SolicitudLeida) {
     const resultado = await borrarFoto(clave, leido);
     pintarResultado(resultado, "Eliminamos el documento. Vuelve a subirlo cuando quieras.");
   }
@@ -837,11 +891,13 @@ export function VerificationUpload({
   /**
    * Quita una foto de la fila y luego del bucket.
    *
+   * La foto es la que tiene la solicitud y no la que recuerda la pantalla: si otro
+   * telefono la reemplazo, decir "eliminamos el documento" dejaria la otra guardada.
+   *
    * No pinta mensajes: los devuelve, para que quien llama elija UNO.
    */
-  async function borrarFoto(clave: ClaveDocumento, leido: string): Promise<ResultadoEscritura> {
-    const ruta = docsPropios[clave];
-    if (!ruta) return { aplicado: true, error: null, avisoAlmacenamiento: null };
+  async function borrarFoto(clave: ClaveDocumento, leido: SolicitudLeida): Promise<ResultadoEscritura> {
+    const rutas = rutasDe(leido, [clave]);
 
     const filaId = filaIdRef.current;
     if (!filaId) return { aplicado: false, error: FILA_PERDIDA, avisoAlmacenamiento: null };
@@ -901,7 +957,7 @@ export function VerificationUpload({
       router.refresh();
 
       try {
-        const limpio = await borrarDelBucket([rutaEnElBucket(ruta)]);
+        const limpio = await retirarLasQueSobran(rutas);
         return {
           aplicado: true,
           error: null,
@@ -949,14 +1005,9 @@ export function VerificationUpload({
   async function descartarDocumentos(
     tipoDestino: TipoDocumento,
     universidadDestino: string,
-    leido: string,
+    leido: SolicitudLeida,
   ): Promise<ResultadoEscritura> {
-    const rutas = CLAVES_DOCUMENTO
-      .map((clave) => docsPropios[clave])
-      .filter((ruta): ruta is string => Boolean(ruta))
-      .map(rutaEnElBucket);
-
-    if (rutas.length === 0) return { aplicado: true, error: null, avisoAlmacenamiento: null };
+    const rutas = rutasDe(leido, CLAVES_DOCUMENTO);
 
     const filaId = filaIdRef.current;
     if (!filaId) return { aplicado: false, error: FILA_PERDIDA, avisoAlmacenamiento: null };
@@ -1006,7 +1057,7 @@ export function VerificationUpload({
       router.refresh();
 
       try {
-        const limpio = await borrarDelBucket(rutas);
+        const limpio = await retirarLasQueSobran(rutas);
         return {
           aplicado: true,
           error: null,
@@ -1053,7 +1104,7 @@ export function VerificationUpload({
     setCambioPendiente({ destino: "tipo", tipo: nuevo });
     // Aqui se pregunta siempre, asi que la pregunta sale sin esperar a la red. Si
     // ya la aprobaron, el aviso aparece al leerlo.
-    void leerEstado();
+    void leerSolicitud();
   }
 
   function pedirCambioDeUniversidad(nueva: string) {
@@ -1065,7 +1116,7 @@ export function VerificationUpload({
       return;
     }
     setCambioPendiente({ destino: "universidad", universidad: nueva });
-    void leerEstado();
+    void leerSolicitud();
   }
 
   async function confirmarCambio() {
@@ -1074,7 +1125,7 @@ export function VerificationUpload({
 
     if (cambio.destino === "subida") {
       setCambioPendiente(null);
-      await handleUpload(cambio.clave, cambio.file, true);
+      await handleUpload(cambio.clave, cambio.file, cambio.leido);
       return;
     }
 
@@ -1085,7 +1136,7 @@ export function VerificationUpload({
     // El borrado de UNA foto tambien pasa por aqui cuando el tramite esta
     // aprobado: lo que se confirma es la perdida de la aprobacion.
     if (cambio.destino === "foto") {
-      const resultado = await borrarFoto(cambio.clave, "approved");
+      const resultado = await borrarFoto(cambio.clave, cambio.leido);
       setDescartando(false);
       setCambioPendiente(null);
       pintarResultado(resultado, "Eliminamos el documento. Tu verificación volvió a revisión.");
@@ -1095,17 +1146,19 @@ export function VerificationUpload({
     // La aprobacion pudo llegar con la pregunta abierta. Si la pregunta no lo
     // decia, no se tira nada: se queda abierta, ahora con el aviso, y hay que
     // confirmarla otra vez.
-    const leido = status === "approved" ? status : await leerEstado();
-    if (leido === "approved" && status !== "approved") {
+    const ahora = await leerSolicitud();
+    if (ahora?.status === "approved" && status !== "approved") {
       setDescartando(false);
       return;
     }
-    if (leido === null) {
+    if (!ahora) {
       setDescartando(false);
       setCambioPendiente(null);
       setError(ESTADO_SIN_COMPROBAR);
       return;
     }
+    // Y al reves: si se confirmo perder la aprobacion, solo se guarda sobre ella.
+    const leido: SolicitudLeida = status === "approved" ? { ...ahora, status } : ahora;
 
     const tipoDestino = cambio.destino === "tipo" ? cambio.tipo : docType;
     const universidadDestino =
