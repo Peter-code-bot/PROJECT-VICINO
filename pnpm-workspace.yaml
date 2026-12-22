@@ -48,10 +48,16 @@ packages:
 # para generar iconos, con el HTML del repo. La copia que iba en la web entraba
 # por sanitize-html, que ningun archivo importaba, y se quito ese dia.
 #
-# RETIRAR cuando el lockfile ya no tenga ningun domutils menor que 4.0.3. Si
-# otra dependencia de la web vuelve a traer uno, esta excepcion deja de estar
-# justificada: antes hay que subirlo.
+# GHSA-67qx-9g9r-35qr, publicado horas despues: getFeed() de domutils multiplica
+# los elementos multimedia de un feed con entradas anidadas. Es la misma copia y
+# el mismo arreglo (4.0.3). Tampoco corre aqui: ni css-select 4.3.0 ni
+# node-html-parser 5.4.2 ni ningun archivo del repo nombran getFeed.
+#
+# RETIRAR las dos cuando el lockfile ya no tenga ningun domutils menor que 4.0.3.
+# Si otra dependencia de la web vuelve a traer uno, dejan de estar justificadas:
+# antes hay que subirlo.
 auditConfig:
   ignoreGhsas:
     - GHSA-rwwr-mcmf-whxp
     - GHSA-42h4-gpjh-8xhf
+    - GHSA-67qx-9g9r-35qr
