@@ -11,12 +11,14 @@ import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 /** El historial del navegador: `go` avisa después, como el de verdad. */
-function historial(inicial: string) {
+function historial(inicial: string, antes: string[]) {
   const oyentes = new Set<() => void>();
-  let entradas = ["/perfil", inicial];
-  let donde = 1;
+  let entradas = [...antes, inicial];
+  let donde = antes.length;
   const location = { get search() { return new URL(entradas[donde]!, "https://x.invalid").search; } };
   const go = (n: number) => {
+    // Pedir una entrada que no existe no mueve nada ni avisa.
+    if (!entradas[donde + n]) return;
     setImmediate(() => { donde += n; for (const avisar of [...oyentes]) avisar(); });
   };
   return {
@@ -28,6 +30,7 @@ function historial(inicial: string) {
           entradas = [...entradas.slice(0, donde + 1), url];
           donde += 1;
         },
+        get length() { return entradas.length; },
         go,
         back: () => go(-1),
       },
@@ -42,9 +45,9 @@ function historial(inicial: string) {
 
 const esperar = () => new Promise((seguir) => setTimeout(seguir, 5));
 
-async function montar({ props = {}, direccion = "/empezar-a-vender", activar = async (): Promise<object> => ({ success: true }) } = {}) {
+async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/perfil"], activar = async (): Promise<object> => ({ success: true }) } = {}) {
   const pintor = pintorDeCliente();
-  const navegador = historial(direccion);
+  const navegador = historial(direccion, antes);
   const replace = espia<[string]>();
   const efectos: Array<() => void> = [];
   const { AltaVendedor } = await cargarReal<{ AltaVendedor: (props: object) => unknown }>(
@@ -180,6 +183,12 @@ test("al recargar a la mitad se empieza por el primer paso, porque lo escrito ya
   assert.equal(pantalla.titulo(), "¿Cómo vas a vender?");
   await pantalla.atrasDelTelefono();
   assert.equal(pantalla.titulo(), "¿Qué vendes?");
+});
+
+test("abierta con un paso en la dirección y sin nada detrás, la flecha sale igual", async () => {
+  const pantalla = await montar({ direccion: "/empezar-a-vender?paso=tipo", antes: [] });
+  await pantalla.flecha();
+  assert.deepEqual(pantalla.replace.llamadas, [["/"]]);
 });
 
 test("quien ya vende va directo a publicar", async () => {

@@ -96,7 +96,8 @@ export function AltaVendedor({
   /** Regresa antes al primer paso: así Atrás, desde la siguiente pantalla, no vuelve a entrar aquí. */
   async function irA(ruta: string) {
     const avances = pasos.indexOf(pasoEnDireccion());
-    if (avances > 0) {
+    // Abierta con un paso en la dirección puede no haber nada detrás: regresar no avisaría nunca.
+    if (avances > 0 && avances < window.history.length) {
       saliendo.current = true;
       await new Promise((llegar) => {
         window.addEventListener("popstate", llegar, { once: true });
