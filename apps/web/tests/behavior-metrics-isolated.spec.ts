@@ -21,13 +21,14 @@ test.beforeAll(async () => {
       import {BehaviorPanel} from './components/metricas/behavior-panel';
       import {syntheticBehaviorReport} from './lib/metricas/fixtures';
       import {useVisibleImpression} from './hooks/use-visible-impression';
-      import {ProductView} from './components/product/product-view'; import {rememberExploreNavigation} from './lib/metricas/capture';
+      import {ProductView} from './components/product/product-view'; import {recordExploreImpression,rememberExploreNavigation} from './lib/metricas/capture';
       const root=createRoot(document.getElementById('root')); let sequence=0;
       window.calls=[]; window.unique=new Set();
       window.mountMetric=(scope,state='disponible')=>flushSync(()=>root.render(<BehaviorPanel scope={scope} days={7} result={state==='disponible'?{estado:state,report:syntheticBehaviorReport()}:{estado:state}}/>));
       function Card(){const ref=useRef(null);useVisibleImpression(ref,'00000000-0000-4000-8000-000000000001','inicio');return <a href='#ficha' onClick={e=>{e.preventDefault();rememberExploreNavigation('00000000-0000-4000-8000-000000000001','inicio');window.mountDetail();}} style={{display:'block',width:100,height:100}}><div id='visible-card' ref={ref} style={{height:100}}>Tarjeta</div></a>}
       window.mountCard=()=>flushSync(()=>root.render(<Card key={++sequence}/>));
       window.mountDetail=()=>flushSync(()=>root.render(<ProductView key={++sequence} productId='00000000-0000-4000-8000-000000000001'/>));
+      window.recordImpression=(publication)=>recordExploreImpression(publication,'inicio',crypto.randomUUID());
       window.setForeground=(visible)=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:visible?'visible':'hidden'});document.dispatchEvent(new Event('visibilitychange'));};
     `, resolveDir: web, loader: "tsx" },
     bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"),
@@ -45,12 +46,15 @@ test.beforeAll(async () => {
         export function createClient() {
           return {
             auth: {
-              getUser: async () => ({data: {user: user()}, error: null}),
+              getUser: async () => { window.authChecks = (window.authChecks ?? 0) + 1; return {data: {user: user()}, error: null}; },
               onAuthStateChange: callback => { onAuth = callback; return {data: {subscription: {unsubscribe(){}}}}; }
             },
             rpc: async (name, args) => {
               window.calls.push({name,args});
-              if (name === 'iniciar_sesion_metricas') return {data: {habilitada: true, sesion_id: uuid(account ? '87' : '88'), vence_en: '2099-01-01T00:00:00Z'}, error: null};
+              if (name === 'iniciar_sesion_metricas') {
+                if (args.p_publicacion_id.includes('-0000000002')) return new Promise(() => {}); // outside the pilot, and slow to say so
+                return {data: {habilitada: true, sesion_id: uuid(account ? '87' : '88'), vence_en: '2099-01-01T00:00:00Z'}, error: null};
+              }
               if (name === 'registrar_evento_comportamiento') {
                 const impression = args.p_evento === 'explore_impression';
                 if (window.deferImpression && impression) await new Promise(resolve => { window.resolveImpression = resolve; });
@@ -119,6 +123,20 @@ test("same-tab reload uses the prior opaque session for impression deduplication
   await page.addScriptTag({ content: script });
   await mount();
   await expect.poll(sessionRequests).toEqual(["00000000-0000-4000-8000-000000000088"]);
+});
+
+test("listings outside the pilot do not hold back the one inside it", async ({ page }) => {
+  const inside = "00000000-0000-4000-8000-000000000001";
+  await page.evaluate(inside => {
+    const { recordImpression } = window as unknown as { recordImpression: (publication: string) => void };
+    for (let card = 10; card < 20; card++) recordImpression(`00000000-0000-4000-8000-0000000002${card}`);
+    recordImpression(inside);
+  }, inside);
+  await expect.poll(() => page.evaluate(() => {
+    const { calls } = window as unknown as { calls: Array<{ name: string; args: { p_publicacion_id: string } }> };
+    return calls.filter(call => call.name === "registrar_evento_comportamiento").map(call => call.args.p_publicacion_id);
+  })).toEqual([inside]);
+  expect(await page.evaluate(() => (window as unknown as { authChecks: number }).authChecks)).toBe(1);
 });
 
 test("switching accounts discards the previous account's in-flight exposure", async ({ page }) => {

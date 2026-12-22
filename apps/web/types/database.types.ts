@@ -5817,7 +5817,10 @@ export type Database = {
         }
         Returns: Json
       }
-      iniciar_sesion_metricas: { Args: { p_sesion_id?: string }; Returns: Json }
+      iniciar_sesion_metricas: {
+        Args: { p_publicacion_id: string; p_sesion_id?: string }
+        Returns: Json
+      }
       invitaciones_de_comunidad: {
         Args: { p_community_id: string }
         Returns: {
