@@ -339,3 +339,25 @@ export async function check(
     return { success: true };
   }
 }
+
+/**
+ * check() para lo que no se hace sin tope, como probar una contraseña: si el
+ * freno falta, falla o no contesta a tiempo, lo dice en vez de dejar pasar.
+ */
+export async function checkStrict(
+  limit: Ratelimit | null,
+  identifier: string,
+): Promise<"pasa" | "tope" | "sin_freno"> {
+  if (!limit) {
+    avisarSiNoHayFreno();
+    return "sin_freno";
+  }
+  try {
+    const { success, reason } = await limit.limit(identifier);
+    if (reason === "timeout") return "sin_freno";
+    return success ? "pasa" : "tope";
+  } catch (err) {
+    console.error("[rate-limit] fail-closed after error:", err);
+    return "sin_freno";
+  }
+}

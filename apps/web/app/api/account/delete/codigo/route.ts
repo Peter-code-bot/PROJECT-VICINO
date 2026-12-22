@@ -3,13 +3,15 @@ import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 import { rutaParaTerminarBaja } from "@/lib/auth/identidad-reciente";
 import { segundosDeEspera } from "@/lib/auth/otp-formato";
-import { check, otpResendRateLimit } from "@/lib/rate-limit";
+import { checkStrict, otpResendRateLimit } from "@/lib/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const peticionDeCodigo = z.object({ userId: z.string().uuid() });
+
+const SIN_ENVIAR = "No pudimos enviarte el código. Confirma de otra forma o inténtalo más tarde.";
 
 const responder = (status: number, code: string, error: string, extra: { segundos?: number } = {}): NextResponse =>
   NextResponse.json({ error, code, ...extra }, { status });
@@ -33,9 +35,17 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     if (!user.email) return responder(409, "sin_correo", "Tu cuenta no tiene un correo al que enviarte un código.");
 
-    const cuota = await check(otpResendRateLimit, `baja:${user.id}`);
-    if (!cuota.success) {
+    const envios = await checkStrict(otpResendRateLimit, `baja:${user.id}`);
+    if (envios === "tope") {
       return responder(429, "limite", "Ya te enviamos varios códigos. Espera una hora o confirma de otra forma.");
+    }
+    // Sin tope no se manda: los correos de la hora son de todos, y sin el
+    // tampoco se podria comprobar el codigo (POST /api/account/delete).
+    if (envios === "sin_freno") {
+      Sentry.captureException(new Error("El tope de codigos de la baja no contesta"), {
+        tags: { route: "account/delete/codigo", step: "tope" },
+      });
+      return responder(503, "sin_enviar", SIN_ENVIAR);
     }
 
     // El correo trae solo el codigo. El regreso queda por si la plantilla del
@@ -61,7 +71,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
     return error.status === 429
       ? responder(429, "limite", "Ahora no podemos enviar más correos. Confirma de otra forma o inténtalo en una hora.")
-      : responder(502, "sin_enviar", "No pudimos enviarte el código. Confirma de otra forma o inténtalo más tarde.");
+      : responder(502, "sin_enviar", SIN_ENVIAR);
   } catch (err: unknown) {
     Sentry.captureException(err, { tags: { route: "account/delete/codigo", step: "catch_final" } });
     return responder(500, "error", "Error interno del servidor.");

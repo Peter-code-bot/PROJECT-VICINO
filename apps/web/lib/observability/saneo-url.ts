@@ -29,6 +29,8 @@
  *   admin que caduca en /admin/users?q=... deja la busqueda en el next.
  * - El parametro username de cualquier query: el onboarding prueba el @usuario
  *   que escribe la persona en /api/onboarding/usuario?username=...
+ * - El parametro eliminar: el id de la cuenta que se va a borrar, cuando la
+ *   persona vuelve de identificarse (rutaParaTerminarBaja).
  * - En la RUTA, aunque no haya query: el identificador del dispositivo de
  *   Apple Wallet (/api/wallet/apple/v1/devices/<dispositivo>/...), que lo
  *   identifica de forma estable. Sale como [redactado].
@@ -69,9 +71,10 @@ const PROFUNDIDAD_MAXIMA = 4;
 
 /**
  * Parametros que identifican a una persona: el @usuario que se prueba en el
- * onboarding. Solo la clave exacta, en mayusculas o minusculas.
+ * onboarding y la cuenta que se va a borrar. Solo la clave exacta, en
+ * mayusculas o minusculas.
  */
-const PARAMETROS_DE_PERSONA: ReadonlySet<string> = new Set(["username"]);
+const PARAMETROS_DE_PERSONA: ReadonlySet<string> = new Set(["username", "eliminar"]);
 
 /**
  * El segmento del dispositivo en la ruta del servicio web de Apple Wallet, en

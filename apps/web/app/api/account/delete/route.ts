@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { authRateLimit, check, otpVerifyRateLimit, writeRateLimit } from "@/lib/rate-limit";
+import { authRateLimit, check, checkStrict, otpVerifyRateLimit, writeRateLimit } from "@/lib/rate-limit";
 import { comprobarIdentidad, type ResultadoIdentidad } from "@/lib/auth/comprobar-identidad";
 import { identidadReciente, metodosDeIdentidad, type Credencial } from "@/lib/auth/identidad-reciente";
 import { LARGO_CODIGO } from "@/lib/auth/otp-formato";
@@ -45,10 +45,14 @@ async function identificar(
   credencial: Credencial,
 ): Promise<Extract<ResultadoIdentidad, { ok: true }> | NextResponse> {
   const conCodigo = "codigo" in credencial;
-  const intentos = await check(conCodigo ? otpVerifyRateLimit : authRateLimit, `baja:${usuario.id}`);
-  const identidad: ResultadoIdentidad = intentos.success
-    ? await comprobarIdentidad(usuario, credencial)
-    : { ok: false, motivo: "limite" };
+  // Sin tope no se prueba nada: con una sesion abierta seria adivinar sin limite.
+  const intentos = await checkStrict(conCodigo ? otpVerifyRateLimit : authRateLimit, `baja:${usuario.id}`);
+  const identidad: ResultadoIdentidad =
+    intentos === "pasa"
+      ? await comprobarIdentidad(usuario, credencial)
+      : intentos === "tope"
+        ? { ok: false, motivo: "limite" }
+        : { ok: false, motivo: "no_disponible", error: new Error("El tope de intentos de la baja no contesta") };
   if (identidad.ok) return identidad;
 
   if (identidad.motivo === "limite") {

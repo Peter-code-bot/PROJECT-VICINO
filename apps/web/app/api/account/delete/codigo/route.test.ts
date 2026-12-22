@@ -12,6 +12,8 @@ interface Opciones {
   sinSesion?: boolean;
   correo?: string | null;
   freno?: boolean;
+  /** El tope de envios no esta o no contesta. */
+  sinFreno?: boolean;
   error?: { status?: number; code?: string; message: string };
 }
 
@@ -38,9 +40,10 @@ async function pedir(opciones: Opciones = {}, cuerpo: Record<string, unknown> = 
       },
       "@/lib/rate-limit": {
         otpResendRateLimit: "envios",
-        check: async (freno: string, quien: string) => {
+        checkStrict: async (freno: string, quien: string) => {
           frenos.push(`${freno}|${quien}`);
-          return { success: !opciones.freno };
+          if (opciones.sinFreno) return "sin_freno";
+          return opciones.freno ? "tope" : "pasa";
         },
       },
     },
@@ -82,6 +85,15 @@ test("pasado el tope de la cuenta no manda otro correo", async () => {
   assert.equal(r.status, 429);
   assert.equal(r.cuerpo.code, "limite");
   assert.deepEqual(r.enviados, []);
+});
+
+test("si el tope de envíos no contesta, no manda correo y manda a otra forma", async () => {
+  const r = await pedir({ sinFreno: true });
+  assert.equal(r.status, 503);
+  assert.equal(r.cuerpo.code, "sin_enviar");
+  assert.match(String(r.cuerpo.error), /otra forma/);
+  assert.deepEqual(r.enviados, []);
+  assert.equal(r.sentry.captureException.llamadas.length, 1);
 });
 
 test("dice cuántos segundos faltan cuando Auth pide esperar", async () => {

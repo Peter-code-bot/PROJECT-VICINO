@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { rutaParaTerminarBaja } from "../auth/identidad-reciente";
 import { REDACTADO } from "./saneo-coordenadas";
 import { sanearEvento } from "./saneo-ubicacion";
 import {
@@ -279,6 +280,38 @@ test("el ?username= del onboarding no sale en ninguna URL", () => {
   assert.equal(sanearParametros(`username=${USUARIO}&page=2`), "page=2");
   // Solo la clave exacta: otra que contiene la palabra no lleva el @usuario.
   assert.equal(sanearUrl("/perfil?username_disponible=1"), "/perfil?username_disponible=1");
+});
+
+test("el id de la cuenta que se va a borrar no sale en ninguna URL", () => {
+  const CUENTA = "00000000-0000-4000-8000-00000000000a";
+  for (const pantalla of ["/configuracion", "/eliminar-cuenta"]) {
+    // La direccion la arma la app: si el parametro cambia de nombre, esto falla.
+    const vuelta = rutaParaTerminarBaja(CUENTA, pantalla);
+    assert.ok(vuelta.includes(CUENTA));
+    const enNext = (url: string) => `https://vicinomarket.com/auth/callback-server?next=${encodeURIComponent(url)}`;
+    const casos: Array<[string, string]> = [
+      [vuelta, pantalla],
+      [`https://vicinomarket.com${vuelta}`, `https://vicinomarket.com${pantalla}`],
+      [`GET ${vuelta}&_rsc=abc`, `GET ${pantalla}?_rsc=abc`],
+      // La vuelta de Google, de Apple y del correo, en la web y en la app.
+      [enNext(vuelta), enNext(pantalla)],
+      [`vicino://auth/callback?next=${encodeURIComponent(vuelta)}`, `vicino://auth/callback?next=${encodeURIComponent(pantalla)}`],
+      // Y esa vuelta dentro de otra direccion.
+      [`/login?next=${encodeURIComponent(enNext(vuelta))}`, `/login?next=${encodeURIComponent(enNext(pantalla))}`],
+    ];
+    for (const [entrada, esperada] of casos) assert.equal(sanearUrl(entrada), esperada, entrada);
+
+    const evento = sanearEvento({
+      transaction: `GET ${vuelta}`,
+      request: {
+        url: `https://vicinomarket.com${vuelta}`,
+        query_string: vuelta.slice(vuelta.indexOf("?") + 1),
+        headers: { referer: enNext(vuelta) },
+      },
+      breadcrumbs: [{ category: "navigation", data: { from: enNext(vuelta), to: vuelta } }],
+    });
+    assert.ok(!JSON.stringify(evento).includes(CUENTA), JSON.stringify(evento));
+  }
 });
 
 test("sanearEvento quita el dispositivo y el username de la peticion, los contextos y la transaccion", () => {

@@ -34,6 +34,8 @@ interface Opciones {
   /** El fallo de Auth al cerrar la identificacion aparte. */
   falloAlCerrar?: Error;
   frenos?: string[];
+  /** El tope de intentos no esta o no contesta. */
+  sinFreno?: boolean;
   funcion?: { status: number; cuerpo: Record<string, unknown> };
 }
 
@@ -93,6 +95,11 @@ async function preparar(opciones: Opciones = {}) {
         check: async (freno: string, quien: string) => {
           s.frenos.push(`${freno}|${quien}`);
           return { success: !opciones.frenos?.includes(freno) };
+        },
+        checkStrict: async (freno: string, quien: string) => {
+          s.frenos.push(`${freno}|${quien}`);
+          if (opciones.sinFreno) return "sin_freno";
+          return opciones.frenos?.includes(freno) ? "tope" : "pasa";
         },
       },
     },
@@ -205,6 +212,27 @@ for (const [credencial, freno] of [
     nadaBorrado(s);
   });
 }
+
+for (const [nombre, credencial] of [
+  ["la contraseña", { contrasena: "la-de-ana" }],
+  ["el código", { codigo: "135790" }],
+] as const) {
+  test(`si el tope de intentos no contesta, no se prueba ${nombre} ni se borra nada`, async () => {
+    const { s, pedir } = await preparar({ sinFreno: true });
+    const { status, cuerpo } = await pedir(credencial);
+    assert.equal(status, 503);
+    assert.equal(cuerpo.code, "identidad_no_disponible");
+    assert.deepEqual(s.comprobado, [], "sin tope no se pregunta a Auth");
+    nadaBorrado(s);
+    assert.equal(s.sentry.captureException.llamadas.length, 1);
+  });
+}
+
+test("aunque el tope de intentos no conteste, quien acaba de entrar puede borrar", async () => {
+  const { s, pedir } = await preparar({ token: RECIENTE, sinFreno: true });
+  assert.equal((await pedir()).status, 200);
+  assert.equal(s.baja.length, 1);
+});
 
 test("si Auth no contesta, se dice, se registra y no se borra", async () => {
   const { s, pedir } = await preparar({ comprobacion: { error: { status: 503, message: "upstream" } } });

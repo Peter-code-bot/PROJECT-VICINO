@@ -68,3 +68,19 @@ test("fuera de produccion sin Upstash: ni logs ni Sentry (desarrollo y previews)
   assert.equal(sentry.captureMessage.llamadas.length, 0);
   assert.equal(consola.mock.callCount(), 0);
 });
+
+test("checkStrict no deja pasar sin freno: ni si falta, ni si falla, ni si tarda", async (t) => {
+  const consola = t.mock.method(console, "error", () => {});
+  const rl = await cargarReal<RateLimit>("lib/rate-limit.ts");
+  const freno = (limit: () => Promise<object>) => ({ limit }) as unknown as typeof rl.authRateLimit;
+  const caido = freno(async () => {
+    throw new Error("fetch failed");
+  });
+  assert.equal(await rl.checkStrict(null, "baja:u1"), "sin_freno");
+  assert.equal(await rl.checkStrict(caido, "baja:u1"), "sin_freno");
+  // A los 5 s el SDK deja de esperar a Redis y contesta que si, con este motivo.
+  assert.equal(await rl.checkStrict(freno(async () => ({ success: true, reason: "timeout" })), "baja:u1"), "sin_freno");
+  assert.equal(await rl.checkStrict(freno(async () => ({ success: false })), "baja:u1"), "tope");
+  assert.equal(await rl.checkStrict(freno(async () => ({ success: true })), "baja:u1"), "pasa");
+  assert.equal(consola.mock.callCount(), 1, "un fallo de Upstash queda en los logs");
+});
