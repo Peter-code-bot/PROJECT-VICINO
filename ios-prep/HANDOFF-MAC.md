@@ -274,7 +274,8 @@ La etiqueta publicada con la 1.1, más dos datos que le faltan. El tercero va de
 | **Other Diagnostic Data** | Yes | No | App Functionality, Analytics | Sentry y Firebase. **Falta marcarlo en la etiqueta** |
 
 - **Other Data Types** (Analytics, no ligado) también va en la etiqueta y tampoco está marcado. No sale
-  aquí porque lo declara Firebase en su propio manifiesto, que viaja dentro de la app.
+  aquí porque lo declara Firebase en su propio manifiesto, que viaja dentro de la app. Comprobado con
+  sentry-cocoa 9.28.0 y firebase-ios-sdk 12.14.0: si cambia alguna, volver a comparar.
 - **Payment Info** no va mientras los pagos estén apagados. El formulario de la tarjeta es de Stripe,
   pero está dentro de la app: al encenderlos hay que marcarlo en la etiqueta, que no pide versión
   nueva, y sumarlo a la tabla y al manifiesto.

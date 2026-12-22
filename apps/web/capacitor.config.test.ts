@@ -242,3 +242,26 @@ test("Android: las reglas conservan las anotaciones de Capacitor sin apagar la r
   assert.doesNotMatch(reglas, /-dont(obfuscate|optimize|shrink)\b/);
   assert.doesNotMatch(reglas, /-keep\s+(?:public\s+)?class\s+(?:\*\*|com\.getcapacitor\.\*\*|androidx\.\*\*|com\.google\.\*\*)/);
 });
+
+test("TestFlight: solo se lanza a mano y la llave de Apple solo entra al trabajo protegido", () => {
+  // El repositorio es publico. Con otro disparador, o con la llave fuera del entorno que pide
+  // aprobacion, cualquier rama podria usarla (docs/TESTFLIGHT-DESDE-GITHUB.md).
+  const flujo = leer("../../.github/workflows/testflight.yml").replace(/\r\n/g, "\n");
+  assert.equal(flujo.match(/^on:\n((?: .*\n)+)/m)?.[1], "  workflow_dispatch:\n");
+  const [cabeza = "", trabajos = ""] = flujo.split(/^jobs:$/m);
+  assert.deepEqual(trabajos.match(/^ {2}[^\s#].*/gm), ["  antes:", "  compilar:", "  subir:"]);
+  const [, antes = "", compilar = "", subir = ""] = trabajos.split(/^ {2}[^\s#].*$/m);
+  // Guardado para todo el repositorio, un secreto llega a cualquier rama. Este trabajo no entra al
+  // entorno: solo pregunta si ve alguno, nunca recibe su valor.
+  for (const secreto of ["KEY_ID", "ISSUER_ID", "KEY_P8"]) {
+    assert.ok(antes.includes(`secrets.APP_STORE_CONNECT_${secreto} != ''`), secreto);
+  }
+  // Fuera de esas preguntas, solo «subir» toca los secretos o el entorno. GitHub no distingue mayúsculas.
+  const sinLlave = [cabeza, antes.replace(/secrets\.\w+ != ''/g, ""), compilar].join("\n");
+  assert.doesNotMatch(sinLlave, /secrets|environment/i);
+  assert.match(compilar, /^ {4}needs: antes$/m);
+  assert.match(subir, /^ {4}environment: app-store$/m);
+  assert.doesNotMatch(subir, /pnpm|npm |setup-node/, "esta maquina no instala nada");
+  // Una etiqueta como @v4 la puede mover quien controle esa accion; un commit no.
+  for (const [, version] of flujo.matchAll(/uses: \S+@(\S+)/g)) assert.match(version ?? "", /^[0-9a-f]{40}$/);
+});
