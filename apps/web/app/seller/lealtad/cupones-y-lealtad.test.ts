@@ -94,8 +94,8 @@ async function montar(ruta: string, componente: string, props: object, acciones:
 
 const cupon = (respuesta: Respuesta) =>
   montar("app/seller/cupones/nuevo/coupon-form.tsx", "CouponForm", {}, { archivo: "../actions", nombre: "createCoupon" }, respuesta);
-const programa = (respuesta: Respuesta) =>
-  montar("app/seller/lealtad/editar/programa-form.tsx", "ProgramaForm", { negocio: "Tienda", inicial: null }, { archivo: "../actions", nombre: "guardarPrograma" }, respuesta);
+const programa = (respuesta: Respuesta, inicial: object | null = null) =>
+  montar("app/seller/lealtad/editar/programa-form.tsx", "ProgramaForm", { negocio: "Tienda", inicial }, { archivo: "../actions", nombre: "guardarPrograma" }, respuesta);
 
 for (const [nombre, abrir, cargando] of [["cupón", cupon, "Creando..."], ["programa de lealtad", programa, "Guardando…"]] as const) {
   test(`${nombre}: el botón queda en «${cargando}» en cuanto se toca`, async () => {
@@ -176,6 +176,16 @@ test("programa de lealtad: lo escrito antes de que cargue la página no vuelve a
 test("programa de lealtad: las condiciones enviadas antes de que cargue la página vuelven a su campo", async () => {
   // Al cargar, React devuelve ese campo a lo guardado.
   const pantalla = await programa({ error: "Revisa los datos" });
+  const enviado = new FormData();
+  enviado.set("condiciones", "Sin vigencia");
+  await (pantalla.primero("form").action as (enviado: FormData) => Promise<void>)(enviado);
+  assert.equal(buscarPorProp(pantalla.arbol(), "name", "condiciones")[0]?.value, "Sin vigencia");
+});
+
+test("programa de lealtad: unas condiciones guardadas con saltos de Windows también vuelven a lo enviado", async () => {
+  // El campo contesta con `\n` aunque lo guardado traiga `\r\n`.
+  const pantalla = await programa({ error: "Revisa los datos" }, { nombre: "Mi tarjeta", premio: "1 café", meta_sellos: 5, condiciones: "Uno\r\nDos", color: "#2E8773", plantilla: "minimal", status: "activo" });
+  pantalla.cargar({ nombre: "Mi tarjeta", condiciones: "Uno\nDos" });
   const enviado = new FormData();
   enviado.set("condiciones", "Sin vigencia");
   await (pantalla.primero("form").action as (enviado: FormData) => Promise<void>)(enviado);

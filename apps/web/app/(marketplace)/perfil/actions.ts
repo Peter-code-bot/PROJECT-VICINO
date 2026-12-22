@@ -176,7 +176,7 @@ export async function updateProfile(formData: FormData) {
         });
       }
       const detalle = delUsuario ? errorEnlaces.message : "No se pudieron guardar. Intenta de nuevo.";
-      return { error: `Tu perfil se guardó, pero los enlaces de tu negocio no. ${detalle}` };
+      return { error: `Tu perfil se guardó, pero los enlaces de tu negocio no. ${detalle}`, perfilGuardado: true };
     }
   }
 
