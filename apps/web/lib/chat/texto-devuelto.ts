@@ -5,6 +5,7 @@
  */
 import { comparar, type Cursor } from "../realtime/reconciliar-chat";
 import { leerAdjuntos } from "./attachments";
+import { quitarEtiquetasHtml } from "./quitar-etiquetas";
 
 /**
  * Una llamada cortada pudo dejar el mensaje guardado. No sirve el aviso general
@@ -18,7 +19,8 @@ export interface Devuelto {
   id: string;
   texto: string;
   fotos: File[];
-  rutas: string[];
+  /** Donde quedaron sus fotos. null si no subieron: no se mando, y ningun mensaje prueba lo contrario. */
+  rutas: string[] | null;
   /** Lo que se le dijo a la persona cuando fallo. */
   aviso: string;
   /** Mensajes que ya se veian o que son de otro envio: no prueban que este saliera. */
@@ -67,7 +69,8 @@ export function conDueno(caja: Caja, ids: string[]): Caja {
 }
 
 function esElEnvio(m: MensajeDelHilo, { texto, rutas, vistos, desde }: Devuelto): boolean {
-  if (m.texto !== texto || !m.created_at || vistos.includes(m.id)) return false;
+  // El servidor guarda el texto sin lo que parece una etiqueta.
+  if (!rutas || m.texto !== quitarEtiquetasHtml(texto) || !m.created_at || vistos.includes(m.id)) return false;
   if (desde && comparar({ id: m.id, created_at: m.created_at }, desde) <= 0) return false;
   return leerAdjuntos(m.attachments).map((a) => a.path).join() === rutas.join();
 }
@@ -91,7 +94,8 @@ export function retirarLosQueSalieron(caja: Caja, mensajes: readonly MensajeDelH
   return {
     caja: conDueno({ texto, devueltos: quedan }, usados),
     fotos: salieron.flatMap((d) => d.fotos),
-    /** Los avisos que ya no son de ningun envio pendiente. */
-    avisos: salieron.map((d) => d.aviso).filter((aviso) => !quedan.some((d) => d.aviso === aviso)),
+    /** Los avisos que sobran, y el que va en su lugar: el del ultimo que sigue en la caja. */
+    avisos: salieron.map((d) => d.aviso),
+    aviso: quedan.at(-1)?.aviso ?? "",
   };
 }
