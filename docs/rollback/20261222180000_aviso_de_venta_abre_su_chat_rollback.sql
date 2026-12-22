@@ -51,3 +51,13 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+-- Si el texto llego estropeado, por ejemplo por los acentos, se detiene aqui.
+DO $verify$
+BEGIN
+  IF (SELECT md5(regexp_replace(p.prosrc, '\s+', '', 'g')) FROM pg_proc p
+       WHERE p.oid = 'public.notify_sale_confirmation_created()'::regprocedure) <> '430e9630c5ad6268280e671afa72c5cf' THEN
+    RAISE EXCEPTION 'notify_sale_confirmation_created no quedo como se espera';
+  END IF;
+END
+$verify$;

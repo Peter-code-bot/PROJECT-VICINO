@@ -56,7 +56,7 @@ export function AltaVendedor({
   const [error, setError] = useState("");
   const [enviando, startTransition] = useTransition();
   const activating = useRef(false);
-  const saliendo = useRef(false);
+  const saliendo = useRef<Promise<unknown>>(undefined);
   const [accepted, setAccepted] = useState({ categoria: categoriaInicial, tipo: tipoInicial, nombre: nombreNegocioInicial,
     descripcion: descripcionNegocioInicial, pagos: metodosPagoIniciales, foto: fotoInicial });
   const ocupado = enviando || fotoBusy;
@@ -78,7 +78,8 @@ export function AltaVendedor({
   // Atrás, del teléfono o del navegador, cambia de paso sin perder lo escrito.
   useEffect(() => {
     const alMoverse = () => {
-      if (saliendo.current) return;
+      // Si la dirección ya es de otra pantalla, esta se queda como está mientras aquella carga.
+      if (saliendo.current || window.location.pathname !== "/empezar-a-vender") return;
       setError("");
       setFotoBusy(false);
       setPaso(pasoEnDireccion());
@@ -98,12 +99,13 @@ export function AltaVendedor({
     const avances = pasos.indexOf(pasoEnDireccion());
     // Abierta con un paso en la dirección puede no haber nada detrás: regresar no avisaría nunca.
     if (avances > 0 && avances < window.history.length) {
-      saliendo.current = true;
-      await new Promise((llegar) => {
+      saliendo.current ??= new Promise((llegar) => {
         window.addEventListener("popstate", llegar, { once: true });
+        setTimeout(llegar, 1000);
         window.history.go(-avances);
       });
     }
+    await saliendo.current;
     router.replace(ruta);
   }
 
@@ -146,7 +148,7 @@ export function AltaVendedor({
   function continuar() {
     if (ocupado || !canContinue) return;
     if (paso === "listo") {
-      if (yaEsVendedor) router.replace("/vender");
+      if (yaEsVendedor) void irA("/vender");
       else activar();
       return;
     }

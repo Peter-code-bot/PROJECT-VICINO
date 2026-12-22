@@ -521,6 +521,17 @@ jobs:
       - name: El aviso de una oferta recibida
         run: pnpm exec tsx scripts/test-aviso-de-oferta-sql.ts
 
+      # Dos citas de una misma publicacion no comparten ni un minuto (20261222200000): se
+      # compara el rato completo y la hora de fin la pone la base. Las citas entran con el rol
+      # del cliente. Dos a la vez no se prueban aqui: PGlite tiene una sola conexion.
+      - name: Citas que no se enciman
+        run: pnpm exec tsx scripts/test-citas-sin-encimarse-sql.ts
+
+      # Editar una oferta pide lo mismo que hacerla (20261222210000), y nadie ve ni oferta
+      # distinto que antes. La migracion se detiene si las reglas vivas no son las conocidas.
+      - name: Editar una oferta pide lo mismo que hacerla
+        run: pnpm exec tsx scripts/test-editar-oferta-sql.ts
+
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos
       # scripts es node:test; cada uno sale distinto de 0 al primer fallo. Las

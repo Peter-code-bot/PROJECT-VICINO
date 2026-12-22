@@ -1,9 +1,9 @@
 import { StorePostOptions } from "@/components/home/store-post-options";
 import Link from "@/components/auth/auth-link";
-import Image from "next/image";
 import { MessageCircle, Tag, ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { TrustLevel } from "@vicino/shared";
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { SellerBadge } from "@/components/shared/seller-badge";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { FavoriteButton } from "@/components/shared/favorite-button";
@@ -148,20 +148,19 @@ export function StorePost({
         publicacionId={id}
         className="block relative aspect-square bg-[var(--bg-elev-2)] overflow-hidden"
       >
-        {imgUrl ? (
-          <Image
-            src={imgUrl}
-            alt={title}
-            fill
-            className="object-cover"
-            sizes="(max-width: 768px) 100vw, 512px"
-            priority={priority}
-          />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center text-[var(--fg-muted)] text-sm font-medium">
-            {imgLabel}
-          </div>
-        )}
+        <FotoPublicacion
+          src={imgUrl}
+          alt={title}
+          fill
+          className="object-cover"
+          sizes="(max-width: 768px) 100vw, 512px"
+          priority={priority}
+          hueco={
+            <div className="absolute inset-0 flex items-center justify-center text-[var(--fg-muted)] text-sm font-medium">
+              {imgLabel}
+            </div>
+          }
+        />
         <div className="absolute top-3 right-3">
           <FavoriteButton productId={id} initialFavorite={heart} size="md" variant="overlay" />
         </div>

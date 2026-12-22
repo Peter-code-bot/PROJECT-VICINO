@@ -255,7 +255,8 @@ on both Windows (PowerShell, cmd, Git Bash) and Unix (Linux Vercel runners).
   baseline post-A3 shows two big shared chunks (8228=887 KB, main=793 KB
   uncompressed); investigate which of these libs dominate before deciding
   replacement vs dynamic import
-- CSP enforce promotion (currently Report-Only) — separate change
+- CSP enforce promotion — done apart in December 2026
+  (`docs/CSP-BLOQUEO-2026-12-21.md`)
 - Auth / RLS — A1 and A2 are in production. Not touched.
 - Upstash preconnect — rate limit is not on the critical path of any public
   route; opportunity cost of an extra connection slot exceeds the gain

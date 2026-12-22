@@ -2,11 +2,11 @@
 
 import { useRef, type RefObject } from "react";
 import Link from "@/components/auth/auth-link";
-import Image from "next/image";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion, useDragControls } from "framer-motion";
 import { ArrowRight, Loader2, Store, X } from "lucide-react";
 import type { MapCoverageResult, MapFeature } from "@vicino/shared";
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { PriceDisplay } from "@/components/shared/price-display";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { usePrefersReducedMotion } from "@/hooks/use-prefers-reduced-motion";
@@ -65,7 +65,7 @@ export function PublicationResultsDrawer({ feature, data, pending, error, onClos
               {data && !data.listings.length && !pending && !error && <div className="space-y-2 py-6"><Store className="h-7 w-7" /><p className="font-semibold">Ya no hay publicaciones en esta zona</p><p className="text-sm">Prueba otra zona o cambia los filtros.</p></div>}
               <div className="space-y-4">{data?.listings.map(item => <article key={item.id} className="product-card-custom rounded-2xl p-4">
                 <Link href={item.slug ? `/${encodeURIComponent(item.categoria)}/${encodeURIComponent(item.slug)}` : `/vendedor/${item.creador_id}`} className="flex gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-[color:var(--fg)]">
-                  <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-[color:var(--sidebar-bg)]">{item.imagen_principal ? <Image src={item.imagen_principal} alt="" fill sizes="80px" className="object-cover" /> : <Store className="m-6 h-8 w-8" />}</div>
+                  <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-[color:var(--sidebar-bg)]"><FotoPublicacion src={item.imagen_principal} alt="" fill sizes="80px" className="object-cover" hueco={<Store className="m-6 h-8 w-8" />} /></div>
                   <div className="min-w-0 flex-1 space-y-2"><h3 className="line-clamp-2 font-heading text-base leading-snug font-semibold">{item.titulo}</h3><p className="text-base font-bold tabular-nums"><PriceDisplay amount={item.precio} fallback={priceFallbackLabel(item.modo_precio)} /></p></div>
                 </Link>
                 <Link href={`/vendedor/${item.creador_id}`} className="mt-3 flex min-h-12 items-center justify-between gap-3 rounded-xl px-1 text-sm focus-visible:outline-2 focus-visible:outline-[color:var(--fg)]"><span className="truncate">{item.vendedor_nombre}</span><span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold">Ver negocio<ArrowRight aria-hidden="true" className="h-3 w-3" /></span></Link>

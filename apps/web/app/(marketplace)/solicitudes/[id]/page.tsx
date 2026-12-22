@@ -116,7 +116,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     .eq("request_id", id);
 
   // Fetch responses/offers
-  const { data: responses } = await supabase
+  const { data: allResponses } = await supabase
     .from("request_responses")
     .select(
       `
@@ -135,6 +135,10 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     )
     .eq("request_id", id)
     .order("created_at", { ascending: true });
+
+  // La oferta de una cuenta que ya no se puede ver llega con el perfil vacío, aunque el
+  // tipo diga que no. No se enseña, igual que lo suyo en el inicio y en la búsqueda.
+  const responses = allResponses?.filter((r) => r.profiles);
 
   // Check if current user already has an offer
   const userHasOffer =
