@@ -6,6 +6,7 @@ import { useState, useMemo } from "react";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { CalendarOff, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import Link from "next/link";
 
 interface Appointment {
@@ -43,7 +44,9 @@ function unwrap<T>(val: T | T[] | null): T | null {
 
 export function CitasList({ appointments, currentUserId }: Props) {
   const [tab, setTab] = useState<"proximas" | "pasadas" | "canceladas">("proximas");
-  const today = new Date().toISOString().split("T")[0]!;
+  const ahora = new Date();
+  const today = partesEnPuebla(ahora.toISOString()).fecha;
+  const tomorrow = partesEnPuebla(new Date(ahora.getTime() + 86400000).toISOString()).fecha;
 
   const groups = useMemo(() => {
     const proximas: Appointment[] = [];
@@ -120,10 +123,8 @@ export function CitasList({ appointments, currentUserId }: Props) {
             const other = unwrap(isBuyer ? a.seller : a.buyer);
             const product = unwrap(a.products_services);
             const d = new Date(a.appointment_date + "T12:00:00");
-            const todayDate = new Date();
             const isToday = a.appointment_date === today;
-            const tmrw = new Date(todayDate.getTime() + 86400000).toISOString().split("T")[0];
-            const isTomorrow = a.appointment_date === tmrw;
+            const isTomorrow = a.appointment_date === tomorrow;
             const dayLabel = isToday ? "Hoy" : isTomorrow ? "Mañana" : d.toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" });
             const [h, m] = a.appointment_start.split(":");
             const hr = parseInt(h ?? "0");

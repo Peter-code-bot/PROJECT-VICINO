@@ -295,10 +295,12 @@ export async function createProduct(formData: FormData) {
     return { error: "No pudimos validar las fotos o videos. Revisa los archivos e inténtalo de nuevo." };
   }
   const imagenPrincipal = galeriaImagenes[0] ?? null;
+  const publicacionId = z.uuid().safeParse(formData.get("publicacion_id")).data;
 
   const { data, error } = await supabase
     .from("products_services")
     .insert({
+      ...(publicacionId ? { id: publicacionId } : {}),
       creador_id: user.id,
       titulo: result.data.titulo,
       descripcion: result.data.descripcion,
@@ -334,6 +336,12 @@ export async function createProduct(formData: FormData) {
     .single();
 
   if (error) {
+    // El formulario repite el id en cada intento: si ya existe, el anterior se
+    // guardo y solo se perdio la respuesta. Se le aplica lo que trae este, y
+    // updateProductFull comprueba que la publicacion sea de quien publica.
+    if (publicacionId && error.code === "23505" && error.message.includes("products_services_pkey")) {
+      return updateProductFull(publicacionId, formData);
+    }
     // 22023 es la cobertura de operacion: el trigger
     // exigir_cobertura_products_services rechaza una ubicacion fuera de la
     // zona donde VICINO opera. Se nombra aqui para que no caiga en el

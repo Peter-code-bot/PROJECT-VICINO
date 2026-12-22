@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { avisarCitaEnChat } from "@/app/(marketplace)/chat/actions";
 import { X, ChevronLeft, ChevronRight, Check, User } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 
 interface AppointmentSchedulerProps {
   product: {
@@ -192,8 +193,11 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   const firstDayOfWeek = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
   // Adjust so Monday=0
   const startPad = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
-  const today = new Date().toISOString().split("T")[0];
+  const ahora = partesEnPuebla(new Date().toISOString());
+  const today = ahora.fecha;
   const slots = getSlots();
+  // De hoy, solo las horas que faltan.
+  const disponibles = selectedDate === today ? slots.filter((slot) => slot.start > ahora.hora) : slots;
 
   // Selected day label
   const selectedDayLabel = selectedDate
@@ -265,7 +269,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                 {Array.from({ length: daysInMonth }).map((_, i) => {
                   const day = i + 1;
                   const dateStr = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-                  const isPast = dateStr < (today ?? "");
+                  const isPast = dateStr < today;
                   const isSelected = dateStr === selectedDate;
                   const isToday = dateStr === today;
                   return (
@@ -302,8 +306,13 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                       vendedor para acordar una hora.
                     </p>
                   )}
+                  {slots.length > 0 && disponibles.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                      Ya no quedan horarios para hoy. Elige otro día.
+                    </p>
+                  )}
                   <div className="grid grid-cols-2 gap-2.5">
-                    {slots.map((slot) => {
+                    {disponibles.map((slot) => {
                       const isBooked = bookedSlots.includes(slot.start);
                       const isSelected = slot.start === selectedSlot;
                       return (

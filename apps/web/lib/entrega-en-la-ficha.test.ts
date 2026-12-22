@@ -55,6 +55,7 @@ const pagina = cargarReal<{ default: (props: object) => Promise<ReactElement> }>
     reales: [
       "react", "@vicino/shared", "@/lib/public-product", "@/lib/geo/ubicacion-publica",
       "@/lib/navigation/ruta-de-ficha", "@/lib/auth/acceso-invitado", "@/lib/og-image",
+      "@/lib/comunidades/eventos/hora-puebla",
     ],
   },
 });
@@ -92,14 +93,21 @@ const OPCIONES: readonly (readonly [valor: string, texto: string])[] = [
   ["acordar_chat", "Acordar por chat"],
 ];
 
-for (const [value, label] of OPCIONES) {
+/** Las de antes de 20260411000003: ya no se ofrecen, pero quedan publicaciones que las tienen. */
+const ANTERIORES: typeof OPCIONES = [
+  ["pickup", "Recoger en punto local"],
+  ["envio", "Envío disponible"],
+  ["ambos", "Recoger en punto local o envío"],
+];
+
+for (const [value, label] of [...OPCIONES, ...ANTERIORES]) {
   test(`«${value}» se lee «${label}», sin un alcance que nadie eligió`, async () => {
     assert.deepEqual(await entregaCon(value), { texto: label, celda: label });
   });
 }
 
 test("sin una opción conocida no se inventa ninguna: la celda no sale", async () => {
-  for (const valor of [null, "pickup", "envio"]) {
+  for (const valor of [null, "otra"]) {
     assert.equal((await entregaCon(valor)).celda, null, String(valor));
   }
 });

@@ -5,6 +5,7 @@ import { revalidatePath } from "@/lib/revalidate-session";
 import { createClient } from "@/lib/supabase/server";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
+import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 
 export async function cancelAppointment(appointmentId: string): Promise<{ ok: boolean; message?: string }> {
   const supabase = await createClient();
@@ -36,9 +37,10 @@ export async function cancelAppointment(appointmentId: string): Promise<{ ok: bo
     return { ok: false, message: "No puedes cancelar una cita completada" };
   }
 
-  const now = new Date();
-  const apptDateTime = new Date(`${cita.appointment_date}T${cita.appointment_start}`);
-  if (apptDateTime <= now) {
+  // La cita guarda su dia y su hora en Puebla; el servidor corre en UTC.
+  const ahora = partesEnPuebla(new Date().toISOString());
+  const inicio = `${cita.appointment_date} ${cita.appointment_start.slice(0, 5)}`;
+  if (inicio <= `${ahora.fecha} ${ahora.hora}`) {
     return { ok: false, message: "No puedes cancelar una cita pasada" };
   }
 

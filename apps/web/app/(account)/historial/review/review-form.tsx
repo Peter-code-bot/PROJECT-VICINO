@@ -61,14 +61,8 @@ export function ReviewForm({
     // usuario ya hubiera grabado y elegido el archivo.
     //
     // Se rechaza AQUI, antes de gastar la subida, y con un mensaje que dice que
-    // hacer. Se admiten heic y heif porque es lo que produce un iPhone.
-    const TIPOS_ADMITIDOS = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-      "image/heic",
-      "image/heif",
-    ];
+    // hacer. heic y heif tampoco: el bucket no los guarda.
+    const TIPOS_ADMITIDOS = ["image/jpeg", "image/png", "image/webp"];
     const MAX_BYTES = 5 * 1024 * 1024;
 
     for (const file of files) {
@@ -76,7 +70,7 @@ export function ReviewForm({
         setError(
           file.type.startsWith("video/")
             ? "Por ahora las reseñas solo admiten fotos, no videos."
-            : "Ese archivo no es una imagen. Sube una foto en JPG, PNG o WEBP.",
+            : "Ese formato no se admite. Sube una foto en JPG, PNG o WEBP.",
         );
         return;
       }
@@ -324,7 +318,7 @@ export function ReviewForm({
         <input
           ref={fileRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+          accept="image/jpeg,image/png,image/webp"
           multiple
           className="hidden"
           onChange={handleFileSelect}
