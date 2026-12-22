@@ -203,9 +203,11 @@ pantalla traduce; nunca el texto de Postgres al usuario.
 - `validar_codigo_entrega(p_orden_id, p_codigo)` — solo el vendedor de la orden, con la
   misma cuenta que la orden (C4) y sin suspension. 5 fallos bloquean 15 minutos; 10 fallos
   congelan el codigo hasta otra revelacion; 20 fallos en 30 dias suspenden el cobro del
-  vendedor. Exito: `verificado_at`, orden a `captura_pendiente`, operacion `capturar`;
-  devuelve solo el id de la operacion. Un codigo incorrecto devuelve `{ok: false, ...}` en vez
-  de lanzar, para que el rollback no deshaga el contador de intentos.
+  vendedor, contando hasta 5 por comprador (Pedro, 14-dic-2026: un solo comprador no puede
+  dejarlo sin cobros) y solo los posteriores a su ultima reactivacion. Exito: `verificado_at`,
+  orden a `captura_pendiente`, operacion `capturar`; devuelve solo el id de la operacion. Un
+  codigo incorrecto devuelve `{ok: false, ...}` en vez de lanzar, para que el rollback no
+  deshaga el contador de intentos.
 - `cancelar_orden(p_orden_id, p_motivo)` — comprador o vendedor mientras no haya codigo
   verificado; crea la operacion `anular` si ya hay pago externo.
 - `abrir_reclamo_orden(p_orden_id, p_motivo, p_descripcion, p_evidencia)` — solo el
@@ -218,7 +220,8 @@ pantalla traduce; nunca el texto de Postgres al usuario.
 **Admin** (rol de admin del repo, nunca parte de la venta, nota obligatoria, `audit_log`):
 `pagos_habilitar_vendedor_piloto`, `resolver_reclamo_orden` (anular, capturar con codigo
 verificado, reembolso total o parcial, sin efecto), `pagos_desvincular_cuenta` (C4: volver a
-vincular exige admin), `pagos_resolver_captura_fallida` y `pagos_atender_alerta`. Decidido por
+vincular exige admin; no levanta una suspension), `pagos_reactivar_cuenta` (la unica salida de una
+suspension), `pagos_resolver_captura_fallida` y `pagos_atender_alerta`. Decidido por
 recomendacion: solo `service_role` las ejecuta, con `p_actor_id` explicito; las llaman Server
 Actions de `/admin/pagos` que piden la clave del panel (patron de 20261118120000 y
 20261118130000). Admin es una fila en `user_roles` con `role = 'admin'`, porque `has_role`

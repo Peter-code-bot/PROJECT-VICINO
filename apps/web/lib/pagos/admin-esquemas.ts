@@ -30,6 +30,8 @@ export const habilitarVendedorSchema = z.object({
 
 export const desvincularCuentaSchema = z.object({ userId: id, nota });
 
+export const reactivarCuentaSchema = z.object({ userId: id, nota });
+
 export const resolverReclamoSchema = z
   .object({
     reclamoId: id,

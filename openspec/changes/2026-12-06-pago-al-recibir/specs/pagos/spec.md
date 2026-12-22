@@ -91,9 +91,17 @@ minutes, SHALL be stored only as an HMAC with a server key, and SHALL never be s
 email, Realtime or Sentry. Each reveal SHALL invalidate the previous code and be logged; more
 than 10 reveals per order SHALL be refused. A new reveal SHALL clear a frozen code and reset
 that code's attempt counter, but SHALL NOT lift an active lock (decidido por recomendacion). Five wrong attempts SHALL lock entry for 15
-minutes; ten SHALL freeze the code until a new reveal; twenty wrong attempts across a
-seller's orders in 30 days SHALL suspend that seller's card payments. Only the seller of the
-order, with the order's provider account, SHALL be able to validate a code.
+minutes; ten SHALL freeze the code until a new reveal, and a frozen code SHALL answer as frozen
+even while entry is locked; twenty wrong attempts across a seller's orders in 30 days SHALL
+suspend that seller's card payments. That count SHALL take at most five attempts per buyer
+(decidido por Pedro, 14-dic-2026) and only those after the account's last reactivation. Only the
+seller of the order, with the order's provider account, SHALL be able to validate a code.
+
+### Scenario: A single buyer cannot suspend a seller
+
+- GIVEN a seller whose 20 wrong attempts of the last 30 days come from orders of one buyer
+- WHEN the next wrong attempt on an order of that buyer is logged
+- THEN the seller account stays `activa`
 
 ### Scenario: A third party cannot validate or read a code
 
@@ -152,7 +160,9 @@ enabled for the pilot before the account exists: `cuenta_externa_id` stays NULL 
 onboarding and is unique once set (decidido por recomendacion). The onboarding
 return SHALL read the account from the server, never from the URL. Unlinking SHALL require an
 admin and a note; the order SHALL keep the account it was created with and capture SHALL check
-it still matches.
+it still matches. A suspended account SHALL stay suspended until an admin reactivates it with a
+note, even if it is unlinked meanwhile. An admin SHALL NOT act on their own account or attend the
+alerts of their own account or orders (decidido por recomendacion).
 
 ### Scenario: A stolen session tries to link another account
 

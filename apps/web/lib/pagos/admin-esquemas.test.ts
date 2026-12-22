@@ -5,6 +5,7 @@ import {
   desvincularCuentaSchema,
   habilitarVendedorSchema,
   leerFormulario,
+  reactivarCuentaSchema,
   resolverCapturaFallidaSchema,
   resolverDisputaSchema,
   resolverReclamoSchema,
@@ -95,6 +96,12 @@ test("admin-esquemas: ids, acciones y banderas", () => {
     ok: false,
     error: "solicitud_invalida",
   });
+  assert.deepEqual(leerFormulario(reactivarCuentaSchema, form({ userId: ID, nota: NOTA })), {
+    ok: true,
+    datos: { userId: ID, nota: NOTA },
+  });
+  assert.deepEqual(leerFormulario(reactivarCuentaSchema, form({ nota: NOTA })), { ok: false, error: "solicitud_invalida" });
+  assert.deepEqual(leerFormulario(reactivarCuentaSchema, form({ userId: ID })), { ok: false, error: "nota_requerida" });
   assert.deepEqual(leerFormulario(resolverCapturaFallidaSchema, form({ ordenId: ID, accion: "reintentar", nota: NOTA })), {
     ok: true,
     datos: { ordenId: ID, accion: "reintentar", nota: NOTA },
