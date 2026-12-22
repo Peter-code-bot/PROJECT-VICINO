@@ -13,7 +13,8 @@ export type ResultadoInternas = { ok: true; tipos: ReadonlyMap<string, string> }
  *
  * La tabla no tiene grants para anon ni authenticated (que una cuenta sea
  * interna no es dato publico): se lee con el cliente de servicio, y quien
- * llame tiene que haber pasado antes por requireAdminPage().
+ * llame tiene que haber pasado antes por requireAdminPage(). «Contenido oculto»
+ * tambien la abre un moderador, pero solo filtra con ella: no se la ensena.
  *
  * PostgREST corta las respuestas a 1000 filas sin avisar. Si el conteo exacto
  * no coincide con las filas recibidas, devuelve error en vez de una lista
