@@ -20,6 +20,7 @@ import { StorePost } from "@/components/home/store-post";
 import { SolicitudesFeed } from "@/components/solicitudes/solicitudes-feed";
 import { UNIVERSITY_COLORS, getContrastYIQ } from "@/lib/utils";
 import { FollowButton } from "@/components/shared/follow-button";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import {
@@ -424,18 +425,11 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                   <div className="bg-[color:var(--card)] rounded-[20px] shadow-[inset_0_0_0_1px_var(--border)] overflow-hidden divide-y divide-[color:var(--border)]">
                     {nearbyStores.map((store) => (
                       <div key={store.id} className="flex items-center gap-3 p-4">
-                        <div className="w-12 h-12 rounded-xl bg-[color:var(--bg-elev-2)] flex items-center justify-center overflow-hidden shrink-0">
-                          {store.foto ? (
-                            <img src={store.foto} alt={publicProfileName(store)} className="w-full h-full object-cover" />
-                          ) : (
-                            <span className="font-bold text-[color:var(--fg-muted)]">{publicProfileName(store).charAt(0)}</span>
-                          )}
-                        </div>
+                        <UserAvatar src={store.foto} name={publicProfileName(store)} size="md" className="w-12 h-12 rounded-xl" />
                         <div className="flex-1 min-w-0">
                           <Link href={`/vendedor/${store.id}`} data-interaccion="siguiendo_abrir_tienda" className="font-medium text-[color:var(--fg)] truncate block">
                             {publicProfileName(store)}
                           </Link>
-                          <div className="text-[13px] text-[color:var(--fg-muted)] mt-0.5">A 2 km de ti</div>
                         </div>
                         <FollowButton storeId={store.id} following={false} size="sm" full={false} />
                       </div>
@@ -492,7 +486,6 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                       title={post.titulo}
                       price={post.precio}
                       modoPrecio={post.modo_precio}
-                      distance="A 2.5 km"
                       rating={post.profiles.average_rating ?? 0}
                       count={post.profiles.reviews_count ?? 0}
                       imgUrl={
