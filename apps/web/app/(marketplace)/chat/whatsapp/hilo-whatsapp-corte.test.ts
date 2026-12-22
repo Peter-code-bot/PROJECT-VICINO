@@ -146,11 +146,25 @@ test("la respuesta que se corto no quita el error de un envio posterior", async 
   assert.deepEqual(hilo.ver(conRespuesta()), { aviso: "Espera un momento.", texto: RESPUESTA });
 });
 
+/** La memoria de la pestaña: sigue ahi cuando la pagina se recarga. */
+function pestana(inicial: Record<string, string> = {}) {
+  const guardado = new Map(Object.entries(inicial));
+  return {
+    guardado,
+    getItem: (clave: string) => guardado.get(clave) ?? null,
+    setItem: (clave: string, valor: string) => { guardado.set(clave, valor); },
+    removeItem: (clave: string) => { guardado.delete(clave); },
+  };
+}
+
+const CLARA = "11111111-1111-4111-8111-111111111111";
+
 /**
  * El mismo hilo con sus efectos y su canal en vivo, para ver cuando vuelve a pedir
- * la pagina. El reloj es de mentira: lo adelanta cada prueba.
+ * la pagina. El reloj es de mentira: lo adelanta cada prueba. Abrirlo otra vez con la
+ * misma memoria es recargar la pagina.
  */
-async function abrirEnVivo() {
+async function abrirEnVivo({ sesion = pestana() as object, mensajes = MENSAJES, conversacionId = CLARA } = {}) {
   type Efecto = { deps?: unknown[]; salir?: void | (() => void) };
   const memoria: unknown[] = [];
   const efectos: Array<() => void> = [];
@@ -188,7 +202,7 @@ async function abrirEnVivo() {
         useSyncExternalStore: () => true,
         useState: (inicial: unknown) => {
           const celda = recordar(() => (typeof inicial === "function" ? inicial() : inicial));
-          return [celda.valor, (valor: unknown) => { celda.valor = valor; }];
+          return [celda.valor, (valor: unknown) => { celda.valor = typeof valor === "function" ? valor(celda.valor) : valor; }];
         },
         useTransition: () => [
           enviando,
@@ -217,16 +231,17 @@ async function abrirEnVivo() {
         }),
       },
     },
-    aislarEntrada: { reales: ["@/lib/whatsapp/presentacion", "@/lib/whatsapp/ventana", "@/lib/utils"] },
+    aislarEntrada: { reales: ["@/lib/whatsapp/presentacion", "@/lib/whatsapp/ventana", "@/lib/whatsapp/borrador", "@/lib/utils"] },
+    globales: { sessionStorage: sesion },
   });
   const props = {
-    conversacionId: "11111111-1111-4111-8111-111111111111",
+    conversacionId,
     nombre: "Clara",
     numero: "+5215512345678",
     ultimoEntranteAt: new Date().toISOString(),
     estadoCanal: "activo",
     errorCarga: false,
-    mensajes: MENSAJES,
+    mensajes,
   } as unknown as Props;
   function pintar() {
     turno = 0;
@@ -258,6 +273,18 @@ async function abrirEnVivo() {
     escrito: () => {
       pintar();
       return buscarElementos(arbol, "textarea")[0]?.props?.value;
+    },
+    escribir: (value: string) => {
+      llamar("textarea", "onChange", { target: { value } });
+      pintar();
+    },
+    /** El aviso bajo la caja y lo escrito en ella, cuando ya no queda nada por pintar. */
+    ver: () => {
+      for (let vuelta = 0; vuelta < 4; vuelta++) pintar();
+      return {
+        aviso: buscarElementos(arbol, "span")[0]?.props?.children ?? null,
+        texto: buscarElementos(arbol, "textarea")[0]?.props?.value,
+      };
     },
   };
 }
@@ -322,4 +349,59 @@ test("sin nada en camino, un cambio se pide a los 300 ms; al volver la conexion,
   hilo.conexion("SUBSCRIBED");
   t.mock.timers.tick(300);
   assert.equal(hilo.refrescos(), 2, "lo que paso sin conexion no se vuelve a avisar");
+});
+
+test("si la pagina se recarga, lo que se estaba escribiendo vuelve a su caja y a ninguna otra", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const sesion = pestana();
+  (await abrirEnVivo({ sesion })).escribir(RESPUESTA);
+  assert.deepEqual((await abrirEnVivo({ sesion })).ver(), { aviso: null, texto: RESPUESTA });
+  const deOtroCliente = await abrirEnVivo({ sesion, conversacionId: "22222222-2222-4222-8222-222222222222" });
+  assert.deepEqual(deOtroCliente.ver(), { aviso: null, texto: "" });
+});
+
+test("si se recarga con una respuesta en camino, vuelve con la duda; si ya salio, la caja queda vacia", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  for (const seCortaAntes of [false, true]) {
+    const sesion = pestana();
+    const hilo = await abrirEnVivo({ sesion });
+    hilo.responder(` ${RESPUESTA} `);
+    if (seCortaAntes) await hilo.seCorta();
+    assert.deepEqual((await abrirEnVivo({ sesion })).ver(), { aviso: MENSAJE_SIN_CONFIRMAR, texto: ` ${RESPUESTA} ` });
+    assert.deepEqual((await abrirEnVivo({ sesion, mensajes: conRespuesta() })).ver(), { aviso: null, texto: "" });
+    assert.equal(sesion.guardado.size, 0, "y ya no vuelve");
+  }
+});
+
+test("si no habian cargado los mensajes, la duda tambien vuelve al recargar", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const sesion = pestana();
+  (await abrirEnVivo({ sesion, mensajes: [] })).responder(RESPUESTA);
+  assert.deepEqual((await abrirEnVivo({ sesion })).ver(), { aviso: MENSAJE_SIN_CONFIRMAR, texto: RESPUESTA });
+});
+
+test("lo que ya se envio no vuelve al recargar; lo que se rechazo, si, y sin la duda", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const sesion = pestana();
+  const hilo = await abrirEnVivo({ sesion });
+  hilo.responder(RESPUESTA);
+  await hilo.contesta({ ok: false, error: "Espera un momento." });
+  assert.deepEqual((await abrirEnVivo({ sesion })).ver(), { aviso: null, texto: RESPUESTA });
+  hilo.responder(RESPUESTA);
+  await hilo.contesta({ ok: true });
+  assert.equal(sesion.guardado.size, 0);
+  assert.deepEqual((await abrirEnVivo({ sesion })).ver(), { aviso: null, texto: "" });
+});
+
+test("sin almacenamiento, o con algo ilegible guardado, el hilo funciona igual", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const falla = () => { throw new Error("SecurityError"); };
+  const casos = [{ getItem: falla, setItem: falla, removeItem: falla }, { ...pestana(), getItem: () => "{no es json" }];
+  for (const sesion of casos) {
+    const hilo = await abrirEnVivo({ sesion });
+    hilo.responder(RESPUESTA);
+    assert.deepEqual(hilo.ver(), { aviso: null, texto: RESPUESTA });
+    await hilo.contesta({ ok: true });
+    assert.deepEqual(hilo.ver(), { aviso: null, texto: "" });
+  }
 });
