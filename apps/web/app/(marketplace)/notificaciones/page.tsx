@@ -13,6 +13,9 @@ export const metadata = { title: "Notificaciones" };
 // un diccionario, y nadie debe escribir en ella.
 const SIN_DATOS: Record<string, unknown> = Object.freeze({});
 
+/** Cuantos avisos trae cada lectura. La lista no tiene pagina siguiente. */
+const TOPE_DE_LISTA = 50;
+
 export default async function NotificacionesPage() {
   const supabase = await createClient();
   const {
@@ -20,15 +23,23 @@ export default async function NotificacionesPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/notificaciones");
 
-  const [{ data: notifications, error: errorDeLista }, { data: perfil }] = await Promise.all([
+  const [{ data: notifications, error: errorDeLista }, { data: perfil }, { count: sinLeerEnTotal }] = await Promise.all([
     supabase
       .from("notifications")
       .select("*")
       .eq("user_id", user.id)
       .neq("tipo", "message")
       .order("created_at", { ascending: false })
-      .limit(50),
+      .limit(TOPE_DE_LISTA),
     supabase.from("profiles").select("es_vendedor").eq("id", user.id).maybeSingle(),
+    // El mismo recuento que el globo de la campana (layout.tsx): la cabecera de
+    // esta pagina contaba solo dentro de los 50 que trae la lista.
+    supabase
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("leida", false)
+      .neq("tipo", "message"),
   ]);
 
   // Una consulta que falla llega sin filas, igual que una cuenta sin avisos. Sin
@@ -41,13 +52,49 @@ export default async function NotificacionesPage() {
   }
   const falloDeLista = errorDeLista ? catalogFailure(errorDeLista) : null;
 
-  const unreadCount = notifications?.filter((n) => !n.leida).length ?? 0;
+  // LO QUE FALTA POR LEER Y QUEDO DETRAS DE LOS 50 MAS NUEVOS.
+  //
+  // Sin pagina siguiente, un aviso sin leer mas viejo que esos 50 contaba en el
+  // globo y no salia en ningun lado: ni se podia abrir ni marcar, y «Marcar todo
+  // como leido» solo aparece cuando la lista trae alguno sin leer. Se anaden al
+  // final, que es su sitio por fecha. `lte` y no `lt`: dos avisos pueden compartir
+  // la hora del ultimo de la lista, y el que ya esta a la vista se descarta por id.
+  const recientes = notifications ?? [];
+  const ultimo = recientes.at(-1);
+  let rezagados: typeof recientes = [];
+  if (
+    !falloDeLista &&
+    recientes.length >= TOPE_DE_LISTA &&
+    ultimo?.created_at &&
+    (sinLeerEnTotal ?? 0) > recientes.filter((n) => !n.leida).length
+  ) {
+    const { data: masViejos, error: errorDeViejos } = await supabase
+      .from("notifications")
+      .select("*")
+      .eq("user_id", user.id)
+      .neq("tipo", "message")
+      .eq("leida", false)
+      .lte("created_at", ultimo.created_at)
+      .order("created_at", { ascending: false })
+      .limit(TOPE_DE_LISTA);
+    // Si esta lectura falla, la lista de los 50 sale igual, que es lo que habia;
+    // el fallo queda en Sentry y la cabecera sigue diciendo cuantos faltan.
+    if (errorDeViejos) {
+      Sentry.captureException(errorDeViejos, { tags: { surface: "notificaciones", lectura: "sin-leer-anteriores" } });
+    }
+    const aLaVista = new Set(recientes.map((n) => n.id));
+    rezagados = (masViejos ?? []).filter((n) => !aLaVista.has(n.id));
+  }
+  const todas = [...recientes, ...rezagados];
+
+  // El recuento de la base manda; si no se pudo leer, lo que hay a la vista.
+  const unreadCount = Math.max(sinLeerEnTotal ?? 0, todas.filter((n) => !n.leida).length);
 
   // `data` es una columna jsonb: la base acepta ahi un escalar, un arreglo o
   // NULL, no solo un diccionario. La lista lee claves sueltas (chat_id,
   // appointment_id) para armar el enlace, asi que la forma se comprueba aqui,
   // en la frontera, y lo que no sea diccionario entra como vacio.
-  const items = (notifications ?? []).map((n) => ({
+  const items = todas.map((n) => ({
     ...n,
     data:
       n.data !== null && typeof n.data === "object" && !Array.isArray(n.data)
