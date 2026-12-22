@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 import { markAsRead, markAllAsRead } from "./actions";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { useNotificationUnread } from "@/components/layout/notification-unread-provider";
@@ -27,6 +26,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getNotificationHref } from "@/lib/notificaciones/destino";
+import { avisarError } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
 
 interface TipoConfig {
@@ -179,7 +179,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
  * Sin pedir que recargue aunque se pierda la respuesta: repetirlo no hace dano,
  * y tocar una notificacion puede haber abierto ya otra pantalla.
  */
-const avisar = (e: unknown) => toast.error(e instanceof Error ? e.message : "No se pudo completar");
+const avisar = (e: unknown) => avisarError(e instanceof Error ? e.message : "No se pudo completar");
 
 interface Notification {
   id: string;
