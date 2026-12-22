@@ -36,7 +36,8 @@ Holder** o **Admin** del equipo de VICINO.
 
 Abre <https://github.com/Peter-code-bot/PROJECT-VICINO/settings/environments>, entra a `app-store` y,
 en **Environment secrets**, pulsa **Add environment secret** una vez por renglón. No uses *Repository
-secrets*: esos los puede leer cualquier workflow del repositorio.
+secrets*: esos los puede leer cualquier workflow del repositorio. Si los pones ahí, la corrida se
+detiene antes de compilar.
 
 | Nombre exacto | Qué se pega |
 |---|---|
@@ -56,8 +57,8 @@ Después borra el `.p8` de Descargas y vacía la papelera, o guárdalo en tu ges
    más ha cambiado lo que usa la llave desde la última vez:
    [los guiones](https://github.com/Peter-code-bot/PROJECT-VICINO/commits/master/scripts/testflight) y
    [el workflow](https://github.com/Peter-code-bot/PROJECT-VICINO/commits/master/.github/workflows/testflight.yml).
-   Si algo no cuadra, **Reject**. Si todo cuadra, en esa corrida **Review deployments** → marca
-   `app-store` → **Approve and deploy**. Hazlo el mismo día: la app compilada se borra a las 24 horas.
+   Si algo no cuadra, o la corrida es de otro día, **Reject**: subiría la app de ese día. Si todo
+   cuadra, en esa corrida **Review deployments** → marca `app-store` → **Approve and deploy**.
 4. Cuando acabe, Apple la procesa en unos minutos y aparece en
    [App Store Connect](https://appstoreconnect.apple.com/apps) → VICINO → **TestFlight**.
 
@@ -68,28 +69,39 @@ Subirla no la publica: la App Store sigue igual hasta que se mande a revisión d
 Los probadores internos la reciben sin revisión, solos si su grupo tiene la distribución automática; si
 no, hay que agregarla al grupo. Cada compilación dura 90 días en TestFlight.
 
+La corrida también guarda 90 días el archivo `app-sin-firma`, con los símbolos (`dSYMs`) de esa
+versión. Son los que Sentry necesita para mostrar con nombres un cierre de la app.
+
 ## Si falla
+
+Después de arreglarlo, empieza de nuevo con **Run workflow**. *Re-run failed jobs* no vuelve a revisar
+el entorno ni los secretos, y repite el número.
 
 | Dice | Qué hacer |
 |---|---|
-| No se pudo leer el entorno, no pide aprobación, o tiene que aceptar solo `master` | Falta algo del paso 1 |
-| Falta el secreto… | Falta un secreto del paso 3, o quedó en *Repository secrets* |
+| No se pudo leer el entorno, no pide aprobación, deja que un administrador se la salte, o tiene que aceptar solo `master` | Falta algo del paso 1 |
+| Hay secretos de Apple en *Repository secrets* | Cualquier rama pudo leerlos: revoca esa llave (al final de esta página), bórralos [de ahí](https://github.com/Peter-code-bot/PROJECT-VICINO/settings/secrets/actions) y repite los pasos 2 y 3 con una llave nueva |
+| Falta el secreto… | Falta uno de los tres del paso 3 |
 | `APP_STORE_CONNECT_KEY_P8` no es el contenido completo | Vuelve a pegar el `.p8` entero, con `BEGIN` y `END` |
 | La 1.x ya está en la App Store | Sube `MARKETING_VERSION` en `master` y vuelve a lanzarlo |
 | Apple no reconoció la llave | El Key ID, el Issuer ID o el `.p8` son de otra llave, o la llave está revocada. Vuelve a pegar los tres |
 | Esa llave no puede firmar | No es de equipo o no es **Admin**. El rol no se puede cambiar: crea otra y revoca esa. Si ya es Admin, es un permiso de la cuenta y lo resuelve [Apple](https://developer.apple.com/contact/) |
 | Apple no dejó firmar, y el motivo habla de un contrato (`agreement`, `PLA`) | La cuenta Account Holder tiene que aceptarlo en <https://developer.apple.com/account> |
-| Apple no confirmó la subida, y el motivo habla de un número repetido (`DUPLICATE`, `already been used`) | Esa compilación ya está arriba: mírala en TestFlight. Para subir otra usa **Run workflow**, no *Re-run*, que repite el número |
+| Apple no confirmó la subida, y el motivo habla de un número repetido (`DUPLICATE`, `already been used`) | Esa compilación ya está arriba: mírala en TestFlight. Para subir otra, **Run workflow** |
 | La corrida no avanza y dice *Waiting* o *Queued* | Hay otra esperando permiso. Apruébala o recházala |
+| El sitio que abre «se esperaba» `https://vicinomarket.com` y dice otro | No se subió nada. Cambió `server.url` en `apps/web/capacitor.config.ts`; si nadie lo tocó, fue una dependencia: no apruebes otra corrida hasta saber cuál |
 | Un permiso «se esperaba» y dice otra cosa | La app firmada salió sin avisos, sin «Continuar con Apple» o sin enlaces. No se subió nada; hay que revisar `App.entitlements` y los permisos de `com.vicino.mx` en Apple |
 
 ## Por qué está hecho así
 
 - **La llave es de administrador** porque Apple solo deja firmar con el certificado que ella guarda a
   las llaves de ese rol. Con ella se puede casi todo en App Store Connect, y el repositorio es público.
-- Por eso son **dos máquinas**. La que instala las dependencias y compila no ve la llave. La que la
-  usa no instala nada, solo corre `scripts/testflight/` de `master` y espera tu aprobación: por eso
-  importa mirar qué cambió antes de darla.
+  Quien aprueba necesita la [verificación en dos pasos](https://github.com/settings/security) en su
+  cuenta de GitHub, y conviene revocar la llave si no se va a publicar en un tiempo; para volver a
+  subir se repiten los pasos 2 y 3.
+- Por eso compilar y firmar van en **dos máquinas**. La que instala las dependencias y compila no ve
+  la llave. La que la usa no instala nada, solo corre `scripts/testflight/` de `master` y espera tu
+  aprobación: por eso importa mirar qué cambió antes de darla.
 - **Compila sin firma** para no crear un certificado de desarrollo nuevo en cada corrida; Apple tiene
   un tope. Los permisos se dejan puestos en el archivo y Apple los conserva al firmar. Antes de subir
   se comprueba que estén.

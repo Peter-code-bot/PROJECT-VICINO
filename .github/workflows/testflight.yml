@@ -1,8 +1,8 @@
 # Compila la app de iPhone y la sube a TestFlight sin necesitar una Mac.
 #
-# Solo corre a mano y sobre master. Usa dos máquinas a propósito: la primera instala las
-# dependencias y compila sin firma; la segunda firma y sube. La llave de Apple solo entra a la
-# segunda, que no instala nada, y solo cuando alguien aprueba el entorno «app-store».
+# Solo corre a mano y sobre master. Usa dos Mac a propósito: la primera instala las dependencias
+# y compila sin firma; la segunda firma y sube. La llave de Apple solo entra a la segunda, que no
+# instala nada, y solo cuando alguien aprueba el entorno «app-store».
 #
 # Pasos, secretos y qué hacer si falla: docs/TESTFLIGHT-DESDE-GITHUB.md
 name: Subir a TestFlight
@@ -17,10 +17,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  compilar:
-    name: Compilar sin firma
-    runs-on: macos-26
-    timeout-minutes: 60
+  antes:
+    name: Revisar lo que hace falta
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       actions: read # leer si el entorno «app-store» está protegido
       contents: read
@@ -30,11 +30,28 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: Revisar lo que hace falta antes de compilar
-        id: antes
+          sparse-checkout: |
+            scripts/testflight
+            apps/web/ios/App/App.xcodeproj
+      - id: antes
         env:
           GH_TOKEN: ${{ github.token }}
+          # Este trabajo no entra al entorno: si ve un secreto, es que está a la vista de todo el
+          # repositorio. Solo recibe un sí o un no, nunca el valor.
+          SECRETOS_SUELTOS: ${{ secrets.APP_STORE_CONNECT_KEY_ID != '' || secrets.APP_STORE_CONNECT_ISSUER_ID != '' || secrets.APP_STORE_CONNECT_KEY_P8 != '' }}
         run: bash scripts/testflight/antes.sh
+
+  compilar:
+    name: Compilar sin firma
+    needs: antes
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -44,7 +61,7 @@ jobs:
         run: pnpm --dir apps/web exec cap sync ios
       - name: Compilar
         env:
-          NUMERO: ${{ steps.antes.outputs.numero }}
+          NUMERO: ${{ needs.antes.outputs.numero }}
         run: bash scripts/testflight/compilar.sh "$NUMERO" "$RUNNER_TEMP/app.tgz"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -52,11 +69,11 @@ jobs:
           path: ${{ runner.temp }}/app.tgz
           compression-level: 0
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 90 # trae los símbolos, que Sentry necesita para leer un cierre de la app
 
   subir:
     name: Firmar y subir
-    needs: compilar
+    needs: [antes, compilar]
     runs-on: macos-26
     timeout-minutes: 45
     environment: app-store
@@ -75,7 +92,7 @@ jobs:
         run: tar -xzf "$RUNNER_TEMP/app/app.tgz" -C "$RUNNER_TEMP/app"
       - name: Firmar, revisar y subir
         env:
-          NUMERO: ${{ needs.compilar.outputs.numero }}
+          NUMERO: ${{ needs.antes.outputs.numero }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}

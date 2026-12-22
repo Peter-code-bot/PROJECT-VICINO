@@ -24,9 +24,13 @@ ajuste() {
 [ "$GITHUB_REF" = "refs/heads/master" ] || falla "Solo se sube lo que está en master. Elige la rama master al darle a «Run workflow»."
 
 # El repositorio es público: sin estas reglas, la llave de Apple quedaría al alcance de cualquier rama.
-reglas="$(gh api "repos/$GITHUB_REPOSITORY/environments/$ENTORNO" --jq '[.protection_rules[].type] | join(" ")' 2>/dev/null)" ||
+[ "${SECRETOS_SUELTOS:-}" = false ] ||
+  falla "Hay secretos de Apple en «Repository secrets», donde los puede leer cualquier rama. Revoca esa llave, bórralos de ahí y guarda los de una llave nueva en el entorno «${ENTORNO}». Pasos: $GUIA"
+reglas="$(gh api "repos/$GITHUB_REPOSITORY/environments/$ENTORNO" --jq '[.protection_rules[].type, "administradores=\(.can_admins_bypass)"] | join(" ")' 2>/dev/null)" ||
   falla "No se pudo leer el entorno «${ENTORNO}»: no existe, o GitHub no contestó. Pasos: $GUIA"
 [[ " $reglas " == *" required_reviewers "* ]] || falla "El entorno «${ENTORNO}» no pide aprobación. Pasos: $GUIA"
+[[ " $reglas " == *" administradores=false "* ]] ||
+  falla "El entorno «${ENTORNO}» deja que un administrador se salte la aprobación. Quita la marca de «Allow administrators to bypass configured protection rules». Pasos: $GUIA"
 ramas="$(gh api "repos/$GITHUB_REPOSITORY/environments/$ENTORNO/deployment-branch-policies" --jq '[.branch_policies[] | if .type == "tag" then "etiqueta \(.name)" else .name end] | join(", ")' 2>/dev/null || true)"
 [ "$ramas" = "master" ] || falla "El entorno «${ENTORNO}» tiene que aceptar solo la rama master (hoy: ${ramas:-cualquiera}). Pasos: $GUIA"
 
