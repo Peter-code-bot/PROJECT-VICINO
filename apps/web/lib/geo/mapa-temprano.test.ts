@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { MapPreviewCache, type MapPreviewInput } from "./map-preview-cache";
+import { createElement, type ComponentType, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { cargarReal } from "../pruebas/cargar-real";
+import { MapPreviewCache, mapPreviewCache, type MapPreviewInput } from "./map-preview-cache";
 import { guionMapaTemprano, tomarMapaTemprano, type MapaTemprano } from "./mapa-temprano";
 
 type Tema = MapPreviewInput["theme"];
@@ -80,6 +83,30 @@ test("la app toma esa misma imagen y no paga otra", async () => {
   assert.deepEqual(mapas.snapshot("zona"), { url: "blob:mapa-1", status: "ready" });
   assert.equal(pedidos.length, 1); assert.deepEqual(creadas, ["blob:mapa-1"]);
   mapas.clear(); assert.deepEqual(soltadas, ["blob:mapa-1"], "la imagen se suelta una vez");
+});
+
+test("la cache que usa la app es la que toma la imagen: si no, cada visita pagaria dos", async () => {
+  leerPagina(PUEBLA); pedidos[0]!.contestar(png()); await asentar();
+  const deVerdad = globalThis.fetch; let otras = 0;
+  globalThis.fetch = (async () => { otras++; return png(); }) as typeof fetch;
+  try {
+    assert.equal(await mapPreviewCache.load("zona", cuerpo(PUEBLA)), "blob:mapa-1"); assert.equal(otras, 0);
+  } finally { globalThis.fetch = deVerdad; mapPreviewCache.clear(); }
+});
+
+test("el guion va pegado al enlace, con la imagen y su hueco donde los busca", async () => {
+  Reflect.deleteProperty(globalThis, "window"); // asi pinta el servidor
+  const { LocationMapPreview } = await cargarReal<{ LocationMapPreview: ComponentType<{ initialPosition: object; conLaPagina?: boolean }> }>("components/map/location-map-preview.tsx", {
+    stubs: {
+      "next-themes": { useTheme: () => ({ resolvedTheme: undefined }) },
+      "@/components/auth/auth-link": { default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children) },
+      "@/components/home/zone-card": { ZoneCard: () => null },
+    },
+  });
+  const pintar = (conLaPagina: boolean): string => renderToStaticMarkup(createElement(LocationMapPreview, { initialPosition: { lat: 19.04312, lng: -98.19817 }, conLaPagina }));
+  assert.match(pintar(true), /<a [^>]*><img [^>]*hidden=""[^>]*\/><div /);
+  assert.ok(pintar(true).includes(`</div></a><script type="text/javascript">${guionMapaTemprano(PUEBLA)}</script>`));
+  assert.ok(!pintar(false).includes("<script"));
 });
 
 test("si la app arranca con la peticion en camino, la espera en vez de repetirla", async () => {
