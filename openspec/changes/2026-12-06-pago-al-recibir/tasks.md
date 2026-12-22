@@ -460,11 +460,17 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   captura) -> `reembolsar` por `capturado - reembolsado`, la orden sigue `en_disputa` hasta que el
   proveedor confirme; `reembolso_parcial` (con captura y `0 < monto < capturado - reembolsado`,
   si no `PT422 monto_invalido`) -> `reembolsar`; `sin_efecto` (con captura) -> `cobrada`. Lo que
-  no aplica -> `PT409 resultado_no_aplicable`; otro texto -> `PT422 accion_invalida`.
+  no aplica -> `PT409 resultado_no_aplicable`; otro texto -> `PT422 accion_invalida`. Desde
+  `20261222130000`: con un contracargo abierto -> `PT409 contracargo_abierto`; con una operacion
+  pendiente -> `PT409 operacion_pendiente`; con todo ya reembolsado solo aplica `reembolso_total`,
+  que deja la orden `reembolsada` sin otra operacion; si la orden ya salio de `en_disputa` por otro
+  camino, el reclamo se cierra solo con lo que ya paso (`cancelada` -> `anular`, `reembolsada` ->
+  `reembolso_total`, `cobrada` -> `sin_efecto`), sin operacion ni cambio de estado.
 - `pagos_resolver_disputa(p_actor_id, p_orden_id, p_resultado, p_nota, p_monto_reembolso DEFAULT NULL)`
   (anadida el 17-dic tras la revision T-32): la salida de una orden `en_disputa` SIN reclamo (pago o
   reembolso fuera de banda). Mismos resultados y reglas que `resolver_reclamo_orden`, evento
-  `disputa.resuelta`, atiende la alerta `fuera_de_banda`. `PT409 reclamo_abierto` (va por su reclamo),
+  `disputa.resuelta`, atiende las alertas `fuera_de_banda`, `inconsistencia` y `reembolso_fallido`
+  de la orden. `PT409 reclamo_abierto` (va por su reclamo),
   `contracargo_abierto` (lo cierra el proveedor), `operacion_pendiente` (el trabajador no ha terminado),
   `estado_no_permite` fuera de `en_disputa`. Mensajes: `reclamo_abierto` "Esta orden tiene un reclamo
   abierto: resuelvelo desde el reclamo."; `contracargo_abierto` "Hay un contracargo abierto: lo cierra
