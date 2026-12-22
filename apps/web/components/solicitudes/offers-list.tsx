@@ -5,6 +5,8 @@ import { publicProfileName } from "@vicino/shared";
 import { useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { enlaceAlChat } from "@/lib/chat/entrada-chat";
 import { createClient } from "@/lib/supabase/client";
 import { Star, MessageCircle, Send, Loader2, User } from "lucide-react";
@@ -45,6 +47,7 @@ export function OffersList({
   userHasOffer,
   userId,
 }: OffersListProps) {
+  const router = useRouter();
   const [showForm, setShowForm] = useState(false);
   const [message, setMessage] = useState("");
   const [price, setPrice] = useState("");
@@ -52,6 +55,7 @@ export function OffersList({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [localResponses, setLocalResponses] = useState<OfferData[]>(responses);
+  const yaOferto = userHasOffer || localResponses.some((offer) => offer.seller_id === userId);
 
   const handleSubmitOffer = async () => {
     if (!message.trim()) {
@@ -134,6 +138,9 @@ export function OffersList({
     setMessage("");
     setPrice("");
     setSubmitting(false);
+    toast.success("Oferta enviada");
+    // El numero de ofertas del titulo lo pinta el servidor.
+    router.refresh();
   };
 
   return (
@@ -223,7 +230,7 @@ export function OffersList({
       )}
 
       {/* Add offer button / form */}
-      {isOpen && userId && !isOwner && !userHasOffer && (
+      {isOpen && userId && !isOwner && !yaOferto && (
         <>
           {!showForm ? (
             <button

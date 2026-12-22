@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { appendRequestPage, decodeRequestPage, refreshRequestPage, REQUEST_PAGE_SIZE, type RequestCursor, type RequestPage } from "@/lib/solicitudes/request-feed";
+import { appendRequestPage, decodeRequestPage, refreshRequestPage, REQUEST_PAGE_SIZE, REQUEST_REFRESH_MAX, type RequestCursor, type RequestPage } from "@/lib/solicitudes/request-feed";
 import { useSessionUI } from "@/components/layout/session-data-provider";
 
 export interface RequestZone { lat: number; lng: number; radius: number; cacheScope?: string }
@@ -34,9 +34,9 @@ export function useRequestPage(zone: RequestZone, category: string | null) {
   const generation = useRef(0);
   const busy = useRef(false);
   const { lat, lng, radius } = zone;
-  const ask = useCallback((from: RequestCursor | null) => createClient().rpc("feed_nearby_requests_v2", {
+  const ask = useCallback((from: RequestCursor | null, size: number) => createClient().rpc("feed_nearby_requests_v2", {
     user_lat: lat, user_lng: lng, radius_meters: Math.max(1000, Math.min(50000, radius)),
-    cat_slug: category ?? undefined, result_limit: REQUEST_PAGE_SIZE + 1,
+    cat_slug: category ?? undefined, result_limit: size + 1,
     cursor_time: from?.created_at, cursor_id: from?.id,
   }), [lat, lng, radius, category]);
   const show = useCallback((next: RequestPage) => { loaded.current = next; setPage(next); saveRef.current(next); }, []);
@@ -48,7 +48,7 @@ export function useRequestPage(zone: RequestZone, category: string | null) {
     setLoading(true);
     setError(false);
     try {
-      const { data, error: rpcError } = await ask(loaded.current.cursor);
+      const { data, error: rpcError } = await ask(loaded.current.cursor, REQUEST_PAGE_SIZE);
       if (currentGeneration !== generation.current) return;
       if (rpcError || !data) { setError(true); return; }
       const next = decodeRequestPage(data);
@@ -59,15 +59,16 @@ export function useRequestPage(zone: RequestZone, category: string | null) {
       if (currentGeneration === generation.current) { busy.current = false; setLoading(false); }
     }
   }, [ask, show]);
-  /** Vuelve a pedir la primera pagina sin quitar lo que se ve. Si falla, se queda como estaba. */
+  /** Vuelve a pedir lo que ya se ve, sin quitarlo mientras llega. Si falla, se queda como estaba. */
   const refresh = useCallback(async () => {
     if (busy.current) return;
     const currentGeneration = ++generation.current;
+    const size = Math.min(REQUEST_REFRESH_MAX, Math.max(REQUEST_PAGE_SIZE, loaded.current.requests.length));
     try {
-      const { data } = await ask(null);
+      const { data } = await ask(null, size);
       // Si mientras tanto tocaron «Cargar mas», manda lo que pidio la persona.
       if (!data || busy.current || currentGeneration !== generation.current) return;
-      show(refreshRequestPage(loaded.current, decodeRequestPage(data)));
+      show(refreshRequestPage(loaded.current, decodeRequestPage(data, size)));
       setError(false);
     } catch { /* Sin red: lo guardado sigue a la vista y se vuelve a intentar a la siguiente señal. */ }
   }, [ask, show]);

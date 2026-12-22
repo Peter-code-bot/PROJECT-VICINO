@@ -33,16 +33,17 @@ async function montarFormulario(profile: object, respuesta: object = { success: 
   return {
     guardar,
     arbol: pintado.arbol,
+    tocar: pintado.tocar,
     leer: () => textoDe(pintado.arbol()),
     enviar: async (campos: Record<string, string>) => {
       const escrito = new FormData();
       for (const [campo, valor] of Object.entries(campos)) escrito.set(campo, valor);
       const props = buscarElementos(pintado.arbol(), "form")[0]?.props;
-      assert.notEqual(typeof props?.action, "function", "con una función en `action`, React vacía el formulario al terminar aunque haya error");
       const preventDefault = espia<[]>();
+      assert.equal(typeof props?.onSubmit, "function", "solo con `action`, React vacía el formulario al terminar aunque haya error");
       (props?.onSubmit as (evento: object) => void)({ preventDefault, currentTarget: escrito });
       await new Promise((seguir) => setImmediate(seguir));
-      assert.equal(preventDefault.llamadas.length, 1, "sin preventDefault el navegador recarga la página");
+      assert.equal(preventDefault.llamadas.length, 1, "sin preventDefault React lo envía otra vez por `action`");
     },
   };
 }
@@ -66,10 +67,18 @@ test("si guardar falla, sale el motivo y el formulario no se vacía", async () =
   assert.match(formulario.leer(), /Ese nombre no se puede usar/);
 });
 
+test("lo enviado antes de que cargue la página no se pierde", async () => {
+  // React solo retiene ese envío si el formulario tiene una función en `action`.
+  const { arbol } = await montarFormulario(COMPRADOR);
+  assert.equal(typeof buscarElementos(arbol(), "form")[0]?.props?.action, "function");
+});
+
 test("cancelar el aviso de desactivar tampoco vacía el formulario ni guarda", async () => {
   const formulario = await montarFormulario(VENDEDOR);
   await formulario.enviar({ username: "ana", nombre: "Ana", bio: "La bio nueva" });
   assert.match(formulario.leer(), /tus publicaciones se pausarán/);
+  await formulario.tocar("Cancelar");
+  assert.doesNotMatch(formulario.leer(), /tus publicaciones se pausarán/);
   assert.deepEqual(formulario.guardar.llamadas, []);
 });
 

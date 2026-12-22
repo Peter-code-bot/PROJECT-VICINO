@@ -13,14 +13,20 @@ const OFERTA = { id: "o1", seller_id: "v2", message_offer: "Va", linked_product_
 
 /** El formulario abierto, en la cuenta de quien vende. `codigo` es el error con que contesta la base. */
 async function abrir(codigo?: string, responses: object[] = []) {
+  const avisos: string[] = [];
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: { id: "v1" },
-    tablas: { request_responses: [] },
+    tablas: { request_responses: [{ ...OFERTA, id: "o2", seller_id: "v1", price_offer: null }] },
     errores: codigo ? { request_responses: { status: 400, body: { code: codigo, message: "rechazada" } } } : {},
   });
   const pintor = pintorDeCliente();
   const { OffersList } = await cargarReal<{ OffersList: (props: object) => unknown }>("components/solicitudes/offers-list.tsx", {
-    stubs: { react: pintor.react, "@/lib/supabase/client": { createClient: () => cliente } },
+    stubs: {
+      react: pintor.react,
+      sonner: { toast: { success: (texto: string) => avisos.push(texto) } },
+      "next/navigation": { useRouter: () => ({ refresh: () => avisos.push("se actualiza la página") }) },
+      "@/lib/supabase/client": { createClient: () => cliente },
+    },
     aislarEntrada: { reales: ["@vicino/shared", "@/lib/utils"] },
   });
   const pintado = pintor.montar(OffersList, {
@@ -44,6 +50,8 @@ async function abrir(codigo?: string, responses: object[] = []) {
       if (ref) ref.current = { validity: { badInput: ilegible } };
       await pintado.tocar("Enviar");
       return {
+        avisos,
+        botones: pintado.botones(),
         texto: textoDe(pintado.arbol()),
         enviadas: peticiones.filter(({ metodo }) => metodo === "POST").map(({ cuerpo }) => (cuerpo as { price_offer: unknown }).price_offer),
       };
@@ -81,6 +89,17 @@ for (const [precio, guardado] of [["", null], ["0", 0], ["120.50", 120.5]] as co
     assert.deepEqual((await (await abrir()).ofertar(precio)).enviadas, [guardado]);
   });
 }
+
+test("al enviar lo dice, actualiza el número de ofertas y ya no ofrece otra", async () => {
+  const { avisos, botones, texto } = await (await abrir()).ofertar("50");
+  assert.deepEqual(avisos, ["Oferta enviada", "se actualiza la página"]);
+  assert.deepEqual(botones, [], "solo se puede hacer una oferta por solicitud");
+  assert.match(texto, /Ana/, "la oferta queda en la lista");
+});
+
+test("si no se guardó, no dice que se envió", async () => {
+  assert.deepEqual((await (await abrir("08006")).ofertar("50")).avisos, []);
+});
 
 for (const [codigo, aviso] of [
   ["23514", /Revisa tu oferta: el mensaje admite hasta 1,000 caracteres y el precio no puede ser negativo\./],

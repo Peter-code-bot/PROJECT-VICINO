@@ -195,9 +195,10 @@ export function ProfileForm({
 
   return (
     <form
-      // Con una función en `action`, React vacía los campos al terminar aunque
-      // haya error. `post`: enviado antes de que cargue, no pone los datos en la URL.
-      method="post"
+      // `action` recoge lo que se envíe antes de que cargue la página, pero al terminar
+      // React vacía los campos aunque haya error. Ya cargada se envía a mano, como en
+      // vender/product-form.tsx.
+      action={handleSubmit}
       onSubmit={(event) => {
         event.preventDefault();
         void handleSubmit(new FormData(event.currentTarget));

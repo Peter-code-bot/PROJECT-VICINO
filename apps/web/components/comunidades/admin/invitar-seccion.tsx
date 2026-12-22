@@ -65,7 +65,7 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
     (!/^\d+$/.test(topeTexto) || Number(topeTexto) < 1 || Number(topeTexto) > INVITACION_MAX_USOS);
 
   async function recargar(): Promise<void> {
-    const r = await sinLanzar(cargarInvitaciones(communityId), "No se pudo cargar la lista. Revisa tu conexión.");
+    const r = await sinLanzar(cargarInvitaciones(communityId), "No se pudo cargar la lista. Vuelve a abrir Administrar para verla.");
     if ("error" in r) {
       setErrorLista(r.error);
       toast.error(r.error);

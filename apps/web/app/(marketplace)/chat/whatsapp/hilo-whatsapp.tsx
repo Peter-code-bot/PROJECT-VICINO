@@ -7,6 +7,7 @@ import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import { canalesGestionados } from "@/lib/realtime/canales-gestionados";
+import { guardarBorrador, leerBorrador, type EnvioDudoso } from "@/lib/whatsapp/borrador";
 import { MENSAJE_SIN_CONFIRMAR, TEXTO_MAXIMO_WHATSAPP, mensajeParaUsuario, textoDeMensaje } from "@/lib/whatsapp/presentacion";
 import { etiquetaVentana, ventanaWhatsApp } from "@/lib/whatsapp/ventana";
 import { cn } from "@/lib/utils";
@@ -81,7 +82,7 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
   const [texto, setTexto] = useState("");
   const [error, setError] = useState<string | null>(null);
   /** Lo que se mandaba cuando se corto la llamada, y la hora del ultimo mensaje que se veia. */
-  const [cortado, setCortado] = useState<{ texto: string; desde: number } | null>(null);
+  const [cortado, setCortado] = useState<EnvioDudoso | null>(null);
   const [enviando, startEnviar] = useTransition();
   // Reloj del cliente: la ventana se calcula aqui para que la etiqueta no salga
   // en la hora del servidor (UTC) ni se quede vieja.
@@ -111,6 +112,22 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
     return () => clearInterval(t);
   }, []);
 
+  // Si la pagina se recargo, lo escrito vuelve a la caja. Lo que iba en camino vuelve
+  // con la duda de si salio, y arriba se resuelve en cuanto aparece en el hilo.
+  const enCamino = useRef<EnvioDudoso | null>(null);
+  useEffect(() => {
+    const borrador = leerBorrador(conversacionId);
+    if (!borrador) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- el servidor no tiene sessionStorage: leerlo al pintar daria otro HTML
+    setTexto(borrador.texto);
+    if (!borrador.envio) return;
+    setCortado(borrador.envio);
+    setError(MENSAJE_SIN_CONFIRMAR);
+  }, [conversacionId]);
+  useEffect(() => {
+    guardarBorrador(conversacionId, { texto, envio: enviando ? enCamino.current : cortado });
+  }, [conversacionId, texto, cortado, enviando]);
+
   // Marcar leida al abrir y cada vez que llega algo nuevo del cliente.
   useEffect(() => {
     if (ultimo?.direccion === "entrante" || mensajes.length === 0) {
@@ -127,18 +144,36 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
     finRef.current?.scrollIntoView({ block: "end" });
   }, [ultimo]);
 
+  // Con una respuesta en camino no se refresca: el refresco se forma detras y, si se
+  // corta la red, Next recarga la pagina entera y se pierde lo escrito. Se hace al
+  // acabar; tras un corte, con el siguiente aviso en vivo, que prueba que hay red.
+  const envio = useRef({ enCurso: false, cortes: 0, falta: false });
+  useEffect(() => {
+    const e = envio.current;
+    const acabo = e.enCurso && !enviando;
+    e.enCurso = enviando;
+    if (!acabo) return;
+    if (error === MENSAJE_SIN_CONFIRMAR) e.cortes += 1;
+    else if (e.falta) router.refresh();
+    e.falta = false;
+  }, [enviando, error, router]);
+
   // Cambios en vivo: mensajes nuevos o estados (entregado, leido) de esta
   // conversacion. Tras responder no hace falta refrescar a mano: la accion ya
-  // revalida y realtime trae lo demas.
+  // revalida y realtime trae lo demas. Al conectarse tambien se refresca: lo que
+  // llego mientras tanto, o con la app en segundo plano, no se vuelve a avisar.
   useEffect(() => {
     const supabase = createClient();
     const controller = canalesGestionados(supabase);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
     const programar = () => {
+      const { cortes } = envio.current;
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (!disposed) router.refresh();
+        if (disposed || cortes !== envio.current.cortes) return;
+        if (envio.current.enCurso) envio.current.falta = true;
+        else router.refresh();
       }, 300);
     };
     const unregister = controller.registrar(`wa-hilo:${conversacionId}`, ({ vigente }) =>
@@ -158,7 +193,9 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
             if (vigente()) programar();
           },
         )
-        .subscribe(),
+        .subscribe((status) => {
+          if (vigente() && status === "SUBSCRIBED") programar();
+        }),
     );
     return () => {
       disposed = true;
@@ -170,6 +207,9 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
   const enviar = () => {
     const limpio = texto.trim();
     if (!limpio || enviando) return;
+    // Sin mensajes a la vista no habria con que reconocerla: la duda se queda.
+    const envio = { texto: limpio, desde: ultimo ? Date.parse(ultimo.marca_tiempo) : Number.MAX_SAFE_INTEGER };
+    enCamino.current = envio;
     setError(null);
     setCortado(null);
     startEnviar(async () => {
@@ -181,7 +221,7 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
         // Se corto la llamada y pudo haber salido. Sin este catch React cambia
         // la pantalla por la de error y se pierde lo escrito.
         setError(MENSAJE_SIN_CONFIRMAR);
-        if (ultimo) setCortado({ texto: limpio, desde: Date.parse(ultimo.marca_tiempo) });
+        setCortado(envio);
       }
     });
   };
