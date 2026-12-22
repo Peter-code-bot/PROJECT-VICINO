@@ -688,7 +688,7 @@ test("el evento toma la moderacion de su hilo en un trigger BEFORE solo de UPDAT
   - `asistentes_de_evento(p_event_id uuid, p_limite integer default 100, p_desde
     timestamptz default null) returns table (user_id uuid, nombre text, foto text,
     created_at timestamptz)`: solo mando; sin perfiles ocultos; por `created_at`.
-    Desde `20261221190000` recibe ademas `p_desde_user uuid default null` y va por
+    Desde `20261221234500` recibe ademas `p_desde_user uuid default null` y va por
     `(created_at, user_id)`; `p_desde` sin `p_desde_user` pagina por la hora.
 
 - [ ] **Paso 1: escribir la prueba que falla:**
@@ -900,7 +900,7 @@ test("buscar_comunidades_admin solo para admin y escapa comodines", ...);
     `{veto_quitado}` (false si no habia).
   - `vetados_de_comunidad(p_community_id uuid) returns table (user_id uuid, nombre text,
     foto text, vetado_at timestamptz)`: solo mando.
-    Desde `20261221190000` recibe ademas `p_limite integer default 50, p_desde timestamptz
+    Desde `20261221234500` recibe ademas `p_limite integer default 50, p_desde timestamptz
     default null, p_desde_user uuid default null`: de 1 a 50 por pagina, del veto mas nuevo
     al mas viejo, con el cursor completo o sin cursor (`22023` si va a medias).
   - `numeros_de_mi_comunidad(p_community_id uuid) returns table (miembros_activos

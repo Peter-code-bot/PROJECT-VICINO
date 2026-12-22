@@ -315,7 +315,7 @@ borrar una cuenta con eventos, invitaciones, asistencias, fijadas y vetos no fal
   `docs/rollback/20261214120000_comunidades_organizadores_rollback.sql`, como las demas.
   No reescribe el cuerpo de ninguna funcion existente salvo `comunidades_limite` (D9) y,
   si hace falta para el borrado de cuenta, `delete_user_data` (D10).
-- Cierre del 21-dic, `20261221190000_comunidades_indices_y_cursores.sql`: indices que
+- Cierre del 21-dic, `20261221234500_comunidades_indices_y_cursores.sql`: indices que
   empiezan por cada llave foranea de una columna, `asistentes_de_evento` y
   `vetados_de_comunidad` por paginas (fecha, persona) y el sello de la rechazada en
   `expulsar_miembro_comunidad`. No cambia tablas, policies ni filas. Comprueba antes que
@@ -323,7 +323,7 @@ borrar una cuenta con eventos, invitaciones, asistencias, fijadas y vetos no fal
   Va antes que la web que manda los argumentos nuevos.
 - Desde el 15-dic hay migraciones posteriores que tambien definen `delete_user_data`, asi
   que la reversion de `20261214120000` ya no se corre sola: habria que rehacerla antes a
-  partir de los cuerpos vivos, y correr primero la de `20261221190000`.
+  partir de los cuerpos vivos, y correr primero la de `20261221234500`.
 - `apps/web/types/database.types.ts` se edita a mano. El check "Production database
   types" queda en rojo hasta que Pedro aplique la migracion; despues se baja el
   artefacto `database-types-production` de la CI y se sube tal cual.

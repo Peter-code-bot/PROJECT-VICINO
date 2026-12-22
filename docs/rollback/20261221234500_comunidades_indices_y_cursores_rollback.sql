@@ -1,5 +1,5 @@
 -- ===========================================================================
--- Reversion de 20261221190000_comunidades_indices_y_cursores.sql
+-- Reversion de 20261221234500_comunidades_indices_y_cursores.sql
 --
 -- Deja la base como estaba antes de la migracion:
 --   1. Se quitan las firmas con cursor compuesto de asistentes_de_evento y de
@@ -31,7 +31,7 @@
 -- DESPUES. La fila de la migracion se queda en el historial. Para volver a
 -- aplicarla con scripts/apply-migration.mjs hay que borrarla antes (la
 -- herramienta se niega a reaplicar una version):
---   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261221190000';
+--   DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261221234500';
 -- ===========================================================================
 BEGIN;
 

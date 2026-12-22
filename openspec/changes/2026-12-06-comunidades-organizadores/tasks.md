@@ -110,18 +110,20 @@
 > Lo aprobado el 14-dic que no alcanzo a entrar en el #156. Rama
 > `claude/comunidades-cierre-20261221`, base `master` `e287fff7`.
 
-- [x] T-60 Migracion `20261221190000_comunidades_indices_y_cursores.sql`, con su reversion
+- [x] T-60 Migracion `20261221234500_comunidades_indices_y_cursores.sql`, con su reversion
       en `docs/rollback` y `scripts/test-comunidades-indices-cursores-sql.ts`: un indice
       que empieza por cada llave foranea de una columna, asistentes y vetados por paginas
       (fecha, persona) y el sello de la rechazada al sacar a alguien.
 - [x] T-61 Web: asistentes y vetados piden la pagina siguiente con el par (fecha,
       persona); limite propio y saneo de rutas de `/comunidades/unirse`; los botones de
-      Miembros e Invitar se recuperan de una llamada que no llega; la direccion del evento
-      sigue al punto del mapa.
+      Miembros e Invitar se recuperan de una llamada que no llega, e Invitar lleva
+      Reintentar; la direccion del evento sigue al punto del mapa, y lo que se escribe
+      despues de moverlo se queda.
 - [x] T-62 Ensayo en staging (Postgres 17.6): revertir, aplicar, prueba de humo, revertir y
-      volver a aplicar. Hecho el 21-dic: 56 comprobaciones, 0 fallos.
+      volver a aplicar. Hecho el 21-dic: 56 comprobaciones, 0 fallos. Despues solo cambio
+      el numero del archivo, para que sea mayor que el de la ultima aplicada en produccion.
 - [ ] T-63 PR en borrador con la CI en verde, salvo los tipos.
-- [ ] T-64 **Pedro**: aplicar `20261221190000` en produccion ANTES del merge. La web nueva
+- [ ] T-64 **Pedro**: aplicar `20261221234500` en produccion ANTES del merge. La web nueva
       manda argumentos que la base anterior no recibe; las llamadas de la web anterior
       siguen valiendo con la base nueva.
 - [ ] T-65 **Pedro**: volver a correr "Production database types" y hacer el merge poco

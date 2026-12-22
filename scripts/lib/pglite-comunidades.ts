@@ -115,7 +115,7 @@ export const TRIGGERS_REALES: readonly string[] = [
 export const MIGRACION_ORGANIZADORES =
   "supabase/migrations/20261214120000_comunidades_organizadores.sql";
 export const MIGRACION_INDICES_Y_CURSORES =
-  "supabase/migrations/20261221190000_comunidades_indices_y_cursores.sql";
+  "supabase/migrations/20261221234500_comunidades_indices_y_cursores.sql";
 
 type RolDeSesion = "authenticated" | "anon" | "service_role";
 const ROLES_DE_SESION: readonly RolDeSesion[] = ["authenticated", "anon", "service_role"];

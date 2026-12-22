@@ -231,7 +231,7 @@ const INTERNOS = ["PREFLIGHT", "FRENO", "VERIFY", "SOBRECARGAS", "Unauthorized",
 /** Las migraciones de organizadores, en el orden en que se aplican: la ultima definicion de cada funcion gana. */
 const MIGRACIONES: readonly string[] = [
   "supabase/migrations/20261214120000_comunidades_organizadores.sql",
-  "supabase/migrations/20261221190000_comunidades_indices_y_cursores.sql",
+  "supabase/migrations/20261221234500_comunidades_indices_y_cursores.sql",
 ];
 const leerMigraciones = (): string =>
   MIGRACIONES.map((ruta) => readFileSync(resolve(process.cwd(), ruta), "utf8")).join("\n");

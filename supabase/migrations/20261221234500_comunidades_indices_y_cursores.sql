@@ -32,7 +32,7 @@
 -- vetados llega de 50 en 50, del veto mas nuevo al mas viejo: una web que no
 -- pide la pagina siguiente muestra los 50 mas nuevos.
 --
--- Reversion: docs/rollback/20261221190000_comunidades_indices_y_cursores_rollback.sql
+-- Reversion: docs/rollback/20261221234500_comunidades_indices_y_cursores_rollback.sql
 -- La reversion de 20261214120000 ya no se puede correr sola: devuelve
 -- delete_user_data a como estaba antes de 20261215200000 y 20261217090500, y
 -- quita estas funciones por su firma anterior. Para revertir 20261214120000 hay
@@ -56,7 +56,7 @@ BEGIN
     'public.vetados_de_comunidad(uuid, integer, timestamptz, uuid)'
   ] LOOP
     IF to_regprocedure(v_firma) IS NOT NULL THEN
-      RAISE EXCEPTION 'FRENO: ya existe %: esta migracion, o una version anterior de ella, ya esta aplicada. No se aplica nada: antes de volver a aplicarla hay que correr su reversion (docs/rollback/20261221190000_comunidades_indices_y_cursores_rollback.sql).', v_firma;
+      RAISE EXCEPTION 'FRENO: ya existe %: esta migracion, o una version anterior de ella, ya esta aplicada. No se aplica nada: antes de volver a aplicarla hay que correr su reversion (docs/rollback/20261221234500_comunidades_indices_y_cursores_rollback.sql).', v_firma;
     END IF;
   END LOOP;
 

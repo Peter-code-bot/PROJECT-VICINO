@@ -1,11 +1,11 @@
 /**
- * Migracion de indices y cursores (20261221190000), encima de la de organizadores (20261214120000), con las funciones
+ * Migracion de indices y cursores (20261221234500), encima de la de organizadores (20261214120000), con las funciones
  * REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts):
  * - cada llave foranea de una sola columna tiene un indice que empieza por ella (la regla de 20260827140000);
  * - DO $freno$: se aplica solo sobre las definiciones que espera; sobre otras no cambia nada y dice cual es;
  * - la base va antes que la web: la app llama por nombre y sin p_desde_user, y cada funcion tiene una sola firma;
  * - DO $verify$ nombra cada desvio;
- * - la reversion (docs/rollback/20261221190000_comunidades_indices_y_cursores_rollback.sql) deja las funciones y los
+ * - la reversion (docs/rollback/20261221234500_comunidades_indices_y_cursores_rollback.sql) deja las funciones y los
  *   indices como en 20261214120000.
  * Que responde cada funcion: test-comunidades-eventos-lecturas-sql.ts y test-comunidades-expulsion-sql.ts.
  *
@@ -20,7 +20,7 @@ import {
   MIGRACION_INDICES_Y_CURSORES, MIGRACION_ORGANIZADORES, nuevaComunidad, nuevoMiembro, nuevoPerfil,
 } from "./lib/pglite-comunidades";
 
-const REVERSION = "docs/rollback/20261221190000_comunidades_indices_y_cursores_rollback.sql";
+const REVERSION = "docs/rollback/20261221234500_comunidades_indices_y_cursores_rollback.sql";
 
 interface Funcion { nombre: string; anterior: string; firma: string; md5: string; ruta: string }
 interface Llave { llave: string; cubierta: boolean }
