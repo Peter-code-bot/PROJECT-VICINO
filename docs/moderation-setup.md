@@ -58,9 +58,9 @@ por email y flujo CSAM.
   `lib/rate-limit.ts`; los de seguridad infantil, solo 30/minuto por cuenta). No
   busca el contenido: contesta 403, 404, 409 o 429 según lo que la base rechace al
   guardar, que repite el tope por cuenta.
-- `apps/web/app/api/admin/report-webhook/route.ts` (POST) — handler del
-  Database Webhook de Supabase. Verifica `x-webhook-secret`, manda email vía
-  Resend, dedup de bursts (>5 en 5 min), email URGENTE para CSAM.
+- `apps/web/app/api/admin/report-webhook/route.ts` (POST) — lo llama el trigger
+  `report-notifier` al guardar un reporte. Verifica `x-webhook-secret`, manda
+  email vía Resend, dedup de bursts (>5 en 5 min), email URGENTE para CSAM.
 
 ### 1.3 Frontend
 - Modal: `apps/web/components/moderation/report-modal.tsx`
