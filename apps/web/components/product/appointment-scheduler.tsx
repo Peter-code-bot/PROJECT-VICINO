@@ -42,7 +42,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   const [bookedSlots, setBookedSlots] = useState<number[]>([]);
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
+  // Dia y hora de la cita recien guardada; vacio si no hay.
+  const [success, setSuccess] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [month, setMonth] = useState(new Date());
   const supabase = createClient();
@@ -116,7 +117,9 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     // La RLS de appointments solo deja leer las citas propias: leyendo la tabla,
     // lo que aparto otra persona salia libre. get_booked_slots da la hora de
     // las citas confirmadas de todos, sin decir de quien son.
-    const dias = [...new Set(getSlots(selectedDate).map((slot) => slot.fecha))];
+    const dias = getSlots(selectedDate).some((slot) => slot.hasta > UN_DIA)
+      ? [selectedDate, diaSiguiente(selectedDate)]
+      : [selectedDate];
     Promise.all(dias.map((p_date) => supabase.rpc("get_booked_slots", { p_product_id: product.id, p_date })))
       .then((respuestas) => {
         // Ya se eligio otro dia: esta respuesta no es la suya.
@@ -142,7 +145,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   // al volver sigue en «Agendando...» y no se manda dos veces.
   function cerrar() {
     if (success) {
-      setSuccess(false);
+      setSuccess("");
       setSelectedDate(null);
       setSelectedSlot(null);
       setNotes("");
@@ -216,7 +219,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
 
     setLoading(false);
     setErrorMsg(null);
-    setSuccess(true);
+    setSuccess(`${nombreDelDia(elegido.fecha)} a las ${elegido.start}`);
 
     // Item 99: dejar constancia en el chat. Va DESPUES y aparte a proposito.
     // La cita ya esta guardada y el trigger ya mando los avisos, asi que si
@@ -247,7 +250,11 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   const slots = selectedDate ? getSlots(selectedDate) : [];
   // De hoy, solo las horas que faltan.
   const disponibles = slots.filter((slot) => `${slot.fecha} ${slot.start}` > `${ahora.fecha} ${ahora.hora}`);
-  const elegido = slots.find((slot) => slot.start === selectedSlot);
+  // Tambien si la otra cita empieza a la mitad: pasa cuando cambian la duracion.
+  const ocupado = (slot: { desde: number; hasta: number }) =>
+    bookedSlots.some((min) => min >= slot.desde && min < slot.hasta);
+  // Si al llegar la lista esa hora ya estaba apartada, deja de estar elegida.
+  const elegido = slots.find((slot) => slot.start === selectedSlot && !ocupado(slot));
 
   // Selected day label
   const selectedDayLabel = selectedDate ? nombreDelDia(selectedDate) : "";
@@ -288,7 +295,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
           <div className="p-8 text-center space-y-3">
             <span className="text-4xl">✅</span>
             <h3 className="font-heading font-bold text-lg">¡Cita agendada!</h3>
-            <p className="text-sm text-muted-foreground">{elegido && nombreDelDia(elegido.fecha)} a las {selectedSlot}</p>
+            <p className="text-sm text-muted-foreground">{success}</p>
           </div>
         ) : (
           <>
@@ -361,9 +368,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                   )}
                   <div className="grid grid-cols-2 gap-2.5">
                     {disponibles.map((slot) => {
-                      // Tambien si la otra cita empieza a la mitad: pasa cuando cambian la duracion.
-                      const isBooked = bookedSlots.some((min) => min >= slot.desde && min < slot.hasta);
-                      const isSelected = slot.start === selectedSlot;
+                      const isBooked = ocupado(slot);
+                      const isSelected = slot === elegido;
                       return (
                         <button key={slot.start} disabled={isBooked || loading}
                           onClick={() => setSelectedSlot(slot.start)}

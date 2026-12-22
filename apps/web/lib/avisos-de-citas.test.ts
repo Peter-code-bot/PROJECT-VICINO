@@ -358,6 +358,30 @@ test("un horario que se cruza con una cita sale ocupado, aunque no empiecen igua
   assert.deepEqual(cal.horarios(), ["9:00 AM - 10:00 AM", "Ocupado", "11:00 AM - 12:00 PM", "12:00 PM - 1:00 PM"]);
 });
 
+test("si la hora elegida resulta ocupada cuando llega la lista, no se puede confirmar", async () => {
+  const cal = await agendador({ rpc: { get_booked_slots: (cuerpo) => ({
+    status: 200, body: (cuerpo as { p_date: string }).p_date.endsWith("-16") ? [{ appointment_start: "10:30:00" }] : [],
+  }) } });
+  await cal.tocar("16");
+  cal.asentar();
+  // La lista del 16 todavia no llega.
+  const eleccion = cal.tocar("10:00 AM - 11:00 AM");
+  await eleccion;
+  await new Promise((listo) => setTimeout(listo, 20));
+  assert.deepEqual(cal.horarios(), ["9:00 AM - 10:00 AM", "Ocupado", "11:00 AM - 12:00 PM", "12:00 PM - 1:00 PM"]);
+  assert.equal(cal.desactivado("Confirmar y Agendar"), true);
+});
+
+test("la que termina pasada la medianoche mira tambien las citas del dia siguiente", async () => {
+  const cal = await agendador({
+    horario: ["20:30", "00:30", 60],
+    rpc: { get_booked_slots: (cuerpo) => ({
+      status: 200, body: (cuerpo as { p_date: string }).p_date.endsWith("-16") ? [{ appointment_start: "00:00:00" }] : [],
+    }) },
+  });
+  assert.deepEqual(cal.horarios(), ["8:30 PM - 9:30 PM", "9:30 PM - 10:30 PM", "10:30 PM - 11:30 PM", "Ocupado"]);
+});
+
 test("las horas de madrugada se revisan en el dia que les toca", async () => {
   mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T09:00:00-06:00") });
   try {
