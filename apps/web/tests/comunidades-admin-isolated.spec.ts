@@ -639,8 +639,11 @@ test("Miembros: con una respuesta normal, con error o sin el, los vetados no se 
 test("Vetados: si la primera lectura falla, el motivo; y la de otra comunidad que llega tarde no se pinta", async ({
   page,
 }) => {
-  const montar = (id: string): Promise<void> =>
-    page.evaluate((c) => (window as unknown as Ensayo).montarMiembros(c, []), id);
+  const montar = async (id: string): Promise<void> => {
+    await page.evaluate((c) => (window as unknown as Ensayo).montarMiembros(c, []), id);
+    // Hasta que pida lo suyo: si no, en una maquina lenta se contesta a la comunidad de antes.
+    await expect.poll(async () => (await llamadas(page)).at(-1)?.args[0]).toBe(id);
+  };
   await montar(COMUNIDAD);
   await contestar(page, "cargarVetados", "rechaza");
   await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
