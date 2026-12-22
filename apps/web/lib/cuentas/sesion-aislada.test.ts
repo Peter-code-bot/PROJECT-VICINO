@@ -88,6 +88,12 @@ test("revocar carga la sesion y cierra SOLO esa (scope local); avisa de los toke
   assert.deepEqual(avisos, []);
 });
 
+test("con alcance global cierra tambien las sesiones de sus otros dispositivos", async () => {
+  const { auth, llamadas } = authFalso({});
+  assert.deepEqual(await revocarSesion(tokens, undefined, auth, "global"), { ok: true, yaInvalida: false });
+  assert.deepEqual(llamadas, ["setSession:refresh-viejo", "signOut:global"]);
+});
+
 test("las operaciones del aislado van en serie: una prueba no se cuela entre el setSession y el signOut de una revocacion", async () => {
   const orden: string[] = [];
   let soltar!: () => void;

@@ -214,7 +214,8 @@ la consigna de refutarlo. 11 hallazgos; 6 confirmados por los dos escépticos
    refrescar por dentro) se leía como "sin sesión", la "más reciente" de la
    bóveda era el espejo de la propia cuenta activa, y el cierre acababa
    volviendo a entrar en ella sin revocar nada. Ahora el error aborta con
-   mensaje, y sin cookie no hay "siguiente".
+   mensaje. (Cambió el 22-dic-2026: ver la tabla de "La cuenta que se cierra
+   es la que enseña la pantalla".)
 4. **El paso 1 del cambio lee el error de `getSession()`**: con menos de 90 s
    de token auth-js refresca por dentro, y un 429/500 ahí borra la cookie y
    devuelve `session: null` con error. Se trataba como "sin sesión" a secas;
@@ -436,7 +437,7 @@ abierta). Los tres leen la misma cookie con `estaAgregandoCuenta()`
    (paso 4) y, si no, caduca sola.
 3. **`login-form.tsx` y `register-form.tsx`**: con `?agregar=1` pintan arriba
    `AvisoAgregandoCuenta`: *"Estás agregando otra cuenta. La actual sigue
-   guardada en este teléfono."* con "Cancelar", que borra la cookie y vuelve a
+   guardada en este dispositivo."* con "Cancelar", que borra la cookie y vuelve a
    `/perfil`. El enlace cruzado entre las dos pantallas conserva `agregar=1`.
    El destino viaja en `next=/perfil`, que `destinoAutenticadoSeguro` acepta,
    así que la persona ve en el acto que entró con la cuenta nueva.
@@ -484,6 +485,25 @@ cerrarSesion({ todas? }):
 `signOut()` sigue siendo **global** a propósito: es lo que el botón "Cerrar
 sesión" ha hecho siempre y lo que la gente espera de él en un teléfono
 compartido. "Quitar cuenta" (abajo) es lo que es local.
+
+**La cuenta que se cierra es la que enseña la pantalla** (22-dic-2026): cada
+botón le pasa su `userId` a `useLogout`. Sale de la bóveda al tocar el botón,
+antes de hablar con Auth, y otra vez después de cada paso que pueda renovar la
+sesión, porque `RegistroCuentaActiva` la repone con cada renovación. Así
+`/login` nunca la ofrece en "Continuar como", conteste lo que conteste Auth. La
+cookie solo dice cómo cerrarla:
+
+| Cookie | Qué se hace |
+|---|---|
+| De esa cuenta | `signOut()` global, como arriba |
+| Ya no está, o se va durante el cierre | Se cierra, también global, con la copia que había en la bóveda (`cerrarCuentaGuardada`). Si Auth no lo confirma, se sale igual y se avisa |
+| De otra cuenta (otra pestaña ya cambió) | Igual, con la copia, y la sesión de la cookie no se toca |
+
+Mientras se cierra con la copia la marca de cambio está puesta también sin
+siguiente: sin ella, `session-data-provider` navega a `/login` a los 1.5 s del
+`SIGNED_OUT` y corta la llamada. Si el cierre falla y la cookie sigue ahí, la
+sesión sigue viva y su entrada vuelve con la siguiente renovación o carga; hasta
+entonces la hoja "Cuentas" no enseña la cuenta activa.
 
 **"Salir de todas las cuentas"**: fila propia en el grupo "Sesión" de
 `/configuracion` (junto a `LogoutSection`) y al final de la hoja. Revoca cada
@@ -544,7 +564,7 @@ Tras el `res.ok` de `/api/account/delete` (`:35-40`) y antes de navegar a
 `/cuenta-eliminada`: `quitarDeBoveda(userId)`. La ruta ya hizo `signOut()`. Las
 demás cuentas se quedan en la bóveda: la persona borró **una** cuenta, no el
 teléfono. En `/cuenta-eliminada` no se ofrece cambiar a otra (es una página de
-despedida); al volver a `/login`, la fase 2 puede ofrecer "Continuar como @x".
+despedida); al volver a `/login` aparecen en "Continuar como" (T-32).
 
 ## Tabla de fallos
 
@@ -568,7 +588,8 @@ despedida); al volver a `/login`, la fase 2 puede ofrecer "Continuar como @x".
 | Agregar | Entra con la **misma** cuenta A | Vuelve a `/perfil` como A | `RegistroCuentaActiva` actualiza la entrada de A, no la duplica (clave = `userId`) |
 | Quitar | Red | "No se pudo quitar. Revisa tu conexión." | La entrada sigue |
 | Quitar | 400/401 | Se quita sin aviso | Entrada fuera; no había nada que revocar |
-| Cerrar sesión | `signOut()` de A falla por red | Mensaje de hoy | Igual que hoy: sigue en A |
+| Cerrar sesión | `signOut()` de A falla por red | Mensaje de hoy | Sigue en A; su entrada vuelve a la bóveda con la siguiente renovación o carga |
+| Cerrar sesión | No hay cookie, o se pierde en el camino | Nada, o "Saliste en este dispositivo, pero no pudimos cerrar tus sesiones en los demás…" si Auth no lo confirma | A fuera de la bóveda |
 | Cerrar sesión | A cerrada, pero `cambiarACuenta(siguiente)` falla | "Vuelve a entrar en @b" en `/login` | Siguiente fuera de la bóveda si fue 400/401; dentro si fue red |
 
 Sobre la rotación concurrente (fila 5): el proxy refresca la cookie en el
@@ -607,7 +628,8 @@ caducaba justo entonces. Se cubre igual porque el coste es una comprobación de
 ## La hoja "Cuentas" — `components/cuentas/hoja-cuentas.tsx`
 
 Sobre `BottomSheet` (`components/product/bottom-sheet.tsx`) con
-`side="bottom"`, `title="Cuentas"`. Hereda `data-modal-open` + Escape
+`title="Cuentas"` y `side="bottom"` (`"right"` desde la barra lateral de la
+computadora, T-31). Hereda `data-modal-open` + Escape
 (`bottom-sheet.tsx:67-77,84`), así que el botón Atrás de la APK la cierra sin
 hacer nada más (`capacitor-init.tsx:98-104`).
 
@@ -657,11 +679,44 @@ la hoja, el segundo el cajón.
 **Quitar** pide confirmación en la misma fila ("¿Quitar X de este teléfono?")
 antes de revocar; mientras revoca, la fila muestra un spinner.
 
+## En la computadora y en `/login` (T-31 y T-32, 22-dic-2026)
+
+**Barra lateral** (`components/layout/cuentas-en-barra.tsx`). La fila «Cuentas»
+va debajo de la de perfil y está siempre, también con una sola cuenta: es como
+se llega a "Agregar cuenta". Abre la hoja en un portal, porque la barra es
+`sticky` y dentro de ella quedaría por debajo del contenido. La barra también
+sale en el iPad apaisado: el panel de la derecha deja libre la barra de estado.
+Los textos de la hoja dicen "dispositivo" y no "teléfono".
+
+**`/login`** (`components/cuentas/continuar-como.tsx`). Un botón por cuenta
+guardada, con nombre y correo, encima del formulario; con `agregar=1` no sale,
+porque ahí se viene a entrar con otra. Al tocar uno:
+
+1. `olvidarDesvios()` borra los desvíos que recuerda el navegador: quien llegó a
+   `/login` desde `/perfil` volvería a `/login` ya con sesión. Va **antes** de
+   entrar, porque con sesión el proxy desvía también las acciones que salen de
+   `/login`. Si no se pudo, se entra cargando la app de nuevo.
+2. `aplicarCuenta` prueba la sesión guardada y la aplica. No `cambiarACuenta`:
+   el servidor ya dijo que no hay sesión, y con una cookie rechazada de esa misma
+   cuenta contestaría "listo" sin probar nada.
+3. Va al `next` de la dirección, revisado, a los 50 ms de siempre. Sin
+   `router.refresh()`: refrescar `/login` con sesión es pedir otro desvío.
+
+Vencida: sale de la bóveda, se dice y su correo queda escrito para entrar con la
+contraseña. Sin red: se dice y la cuenta se queda. Lo que ve quien abra la app
+son nombres, correos y fotos, lo mismo que ya enseñaba la hoja. Quien no los
+quiera ahí tiene "Quitar" en cada fila, con la misma confirmación que en
+`/configuracion` (`use-quitar-cuenta.tsx`), y "Salir de todas las cuentas".
+
+Una entrada a la vez: mientras entra una de la lista no se puede enviar el
+formulario ni abrir Google o Apple, y al revés. Con dos, la cookie se queda con la
+última en contestar y la pantalla puede enseñar la otra.
+
 ## Qué NO se toca
 
 OAuth (`native-oauth.ts`, `oauth-url-listener.tsx`, `callback-server/route.ts`),
 `signOut` de servidor (`app/(auth)/actions.ts`, lo usa `/confirmar-cuenta`), la
-Edge Function `delete-account`, `send-push`, el `Sidebar`, `SessionCache`
+Edge Function `delete-account`, `send-push`, `SessionCache`
 (solo se consulta la marca desde su `invalidSession`), y cualquier tabla. El
 `BottomSheet` y `UserAvatar` se usan tal cual. De `actions.ts` solo cambia la
 guarda de sesión de `signUp` (lee la cookie de agregar).

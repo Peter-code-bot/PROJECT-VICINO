@@ -103,7 +103,7 @@ export default async function ConfiguracionPage({ searchParams }: ConfiguracionP
         <div className="overflow-hidden rounded-2xl bg-[color:var(--sidebar-bg)]">
           <LogoutSection agrupado userId={user.id} />
           {/* Solo con mas de una cuenta guardada en el telefono (cambio de cuenta). */}
-          <SalirDeTodasSection agrupado />
+          <SalirDeTodasSection agrupado userId={user.id} />
           <DeleteAccountSection
             key={user.id}
             agrupado
