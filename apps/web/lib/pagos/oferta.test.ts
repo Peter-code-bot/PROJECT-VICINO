@@ -42,7 +42,9 @@ test("oferta: venta candidata solo para el comprador de una venta de producto pe
   assert.equal(ventaCandidata(operacion(), ""), false, "sin sesion");
   assert.equal(ventaCandidata(operacion({ saleId: null }), COMPRADOR), false, "solicitud sin venta");
   assert.equal(ventaCandidata(operacion({ kind: "service" }), COMPRADOR), false, "servicio");
-  for (const status of ["requested", "accepted", "completed", "rejected", "cancelled", "expired", "legacy"] as const) {
+  // La compra que pidio el comprador y acepto el vendedor: en la base esta pendiente y el chat la llama `accepted`.
+  assert.equal(ventaCandidata(operacion({ status: "accepted", intentMessageId: "00000000-0000-4000-8000-000000000011" }), COMPRADOR), true);
+  for (const status of ["requested", "completed", "rejected", "cancelled", "expired", "legacy"] as const) {
     assert.equal(ventaCandidata(operacion({ status }), COMPRADOR), false, status);
   }
   // B2: la que inicio el comprador nace confirmada por el; tampoco sin la del vendedor.
@@ -51,9 +53,9 @@ test("oferta: venta candidata solo para el comprador de una venta de producto pe
 });
 
 test("oferta: avisos de pago del chat", () => {
-  assert.equal(esAvisoDePago("pago_apartado"), true);
-  assert.equal(esAvisoDePago("pago_cobrado"), true);
-  for (const otro of ["user_text", "purchase_intent", "sale_confirmed", "sale_proposed", "", "pago"]) {
+  // Los dos de siempre y los que la base agregue despues: un tipo nuevo no debe salir como mensaje de la otra persona.
+  for (const aviso of ["pago_apartado", "pago_cobrado", "pago_cancelado"]) assert.equal(esAvisoDePago(aviso), true, aviso);
+  for (const otro of ["user_text", "purchase_intent", "sale_confirmed", "sale_proposed", "", "pago", "pagos", "no_pago_x"]) {
     assert.equal(esAvisoDePago(otro), false, otro);
   }
 });

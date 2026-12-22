@@ -1,6 +1,13 @@
 import type { ChatOperation } from "@/lib/chat/operations";
 
 /**
+ * Como llama el chat (get_chat_operations) a una venta que en la base esta
+ * pendiente de confirmar: `accepted` si nacio de la solicitud de compra que el
+ * vendedor acepto, `pending_confirmation` si la escribio a mano.
+ */
+const VENTA_PENDIENTE: ReadonlySet<ChatOperation["status"]> = new Set(["accepted", "pending_confirmation"]);
+
+/**
  * Si vale la pena preguntarle a la base (pagos_puede_ofrecer) por esta venta.
  * Es el filtro barato del lado de la web, con lo que la operacion del chat ya
  * trae: solo el comprador, solo una venta de producto pendiente que el
@@ -11,7 +18,7 @@ import type { ChatOperation } from "@/lib/chat/operations";
 export function ventaCandidata(op: ChatOperation, userId: string): boolean {
   return (
     op.saleId !== null &&
-    op.status === "pending_confirmation" &&
+    VENTA_PENDIENTE.has(op.status) &&
     op.kind === "product" &&
     userId !== "" &&
     op.buyerId === userId &&
@@ -20,7 +27,11 @@ export function ventaCandidata(op: ChatOperation, userId: string): boolean {
   );
 }
 
-/** Avisos del chat que escribe la base al apartar y al cobrar (B6). */
-export function esAvisoDePago(t: string): t is "pago_apartado" | "pago_cobrado" {
-  return t === "pago_apartado" || t === "pago_cobrado";
+/**
+ * Avisos del chat que escribe la base cuando el pago de una venta cambia (B6).
+ * Basta el prefijo: `message_type` solo lo pone la base, el cliente no tiene ese
+ * GRANT, y asi un aviso nuevo no sale como mensaje de la otra persona.
+ */
+export function esAvisoDePago(tipo: string): boolean {
+  return tipo.startsWith("pago_");
 }

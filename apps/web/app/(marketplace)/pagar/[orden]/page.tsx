@@ -29,6 +29,10 @@ export default async function PagarPage({
   const { orden: ordenId } = await params;
   if (!UUID.test(ordenId)) notFound();
 
+  // Al volver del banco, Stripe deja el secreto del pago en la direccion: se vuelve a entrar sin el, para que no
+  // se quede en el historial. La pantalla no lo necesita: pregunta a la funcion como va el pago.
+  if ((await searchParams).payment_intent_client_secret) redirect(rutaDePago(ordenId));
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -41,12 +45,12 @@ export default async function PagarPage({
     .select("id, buyer_id, chat_id, estado, monto_autorizado")
     .eq("id", ordenId)
     .maybeSingle();
-  if (error || !orden) notFound();
+  // No poder leerla no es que no exista: error.tsx deja reintentar y manda a los mensajes.
+  if (error) throw new Error(`No se pudo leer la orden de pago (${error.code}).`);
+  if (!orden) notFound();
 
   const chat = rutaDeRegresoAlChat(orden.chat_id);
   if (orden.buyer_id !== user.id || orden.estado !== "pendiente_pago") redirect(chat);
-
-  const { volver } = await searchParams;
 
   return (
     <div className="mx-auto max-w-lg space-y-6 px-4 py-8 animate-fade-in-up">
@@ -57,7 +61,7 @@ export default async function PagarPage({
         </Link>
         <h1 className="font-heading text-2xl font-bold text-[color:var(--fg)]">Pagar al recibir</h1>
       </div>
-      <PagarOrden ordenId={orden.id} rutaChat={chat} montoCentavos={orden.monto_autorizado} volviendoDelBanco={volver === "1"} />
+      <PagarOrden ordenId={orden.id} rutaChat={chat} montoCentavos={orden.monto_autorizado} />
     </div>
   );
 }
