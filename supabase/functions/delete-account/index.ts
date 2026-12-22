@@ -4,6 +4,7 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
+  barrerVideosRezagados,
   borrarArchivosDeLaCuenta,
   recolectar,
   type Almacen,
@@ -170,6 +171,16 @@ serve(async (req) => {
       );
     }
 
+    // 6) Un video que se termino de convertir entre el barrido y este punto. La
+    // cuenta ya se borro: va al fondo para no cambiar ni retrasar la respuesta.
+    const segundaPasada = barrerVideosRezagados({ almacen, consultas, usuario: userId })
+      .then((tardios) => {
+        if (tardios.pendientes > 0) console.warn("delete-account: quedaron videos por borrar", tardios);
+      })
+      .catch((e) => console.error("delete-account: la segunda pasada de videos se interrumpio", e));
+    if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(segundaPasada);
+    else await segundaPasada;
+
     return jsonResponse({
       success: true,
       message: "Account and all associated data deleted successfully.",
@@ -194,6 +205,8 @@ serve(async (req) => {
     );
   }
 });
+
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

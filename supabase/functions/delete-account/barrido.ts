@@ -17,6 +17,7 @@
 //         sube el worker de video sin dueno);
 //      d. las imagenes sueltas de comentarios ajenos que se fueron;
 //      e. otra vez por dueno: lo que siga ahi se anota.
+//   3. Con la cuenta de Auth YA borrada, barrerVideosRezagados().
 //   Todo lo que no se pudo borrar o comprobar queda en storage_cleanup_pending:
 //   despues se borra la cuenta de Auth y, sin esa fila, nadie sabria que falta.
 
@@ -460,5 +461,30 @@ export async function borrarArchivosDeLaCuenta(args: {
     sinComprobar,
     anotacionFallida,
     descartados: plan.descartados.length,
+  };
+}
+
+/**
+ * El proceso de video (workers/product-media) sube con la service role y puede
+ * terminar uno mientras se borra la cuenta, despues del barrido. Se llama con
+ * la cuenta de Auth ya borrada: su trabajo se fue con ella, y el mismo proceso
+ * retira lo que suba a partir de aqui.
+ */
+export async function barrerVideosRezagados(args: {
+  almacen: Almacen;
+  consultas: Consultas;
+  usuario: string;
+}): Promise<Pick<ResumenBarrido, "borrados" | "pendientes" | "anotacionFallida">> {
+  const { almacen, consultas, usuario } = args;
+  if (!esUuid(usuario)) throw new Error("barrerVideosRezagados: usuario invalido");
+  const barridos = [
+    await barrerCarpeta(almacen, "product-media", usuario),
+    await barrerCarpeta(almacen, "media-processing", usuario),
+  ];
+  const pendientes = barridos.flatMap((b) => b.pendientes);
+  return {
+    borrados: barridos.reduce((suma, b) => suma + b.borrados, 0),
+    pendientes: pendientes.length,
+    anotacionFallida: pendientes.length > 0 && !(await anotarTodo(consultas, usuario, pendientes)),
   };
 }

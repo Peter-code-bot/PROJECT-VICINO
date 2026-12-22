@@ -274,6 +274,13 @@ jobs:
       - name: Galeria de fotos y videos del producto
         run: cd apps/web && node --test scripts/test-product-media-server.cjs
 
+      # Proceso que convierte los videos, sin ffmpeg: que limites acepta, que
+      # solo toca sus propias rutas y que, si la cuenta se borra mientras
+      # convierte, retira lo que alcanzo a subir. Con ffmpeg se corre a mano
+      # (ver workers/product-media/README.md).
+      - name: Proceso de video del producto
+        run: node --test workers/product-media/api.test.mjs
+
       # review-media y avatars ya no se listan sin sesion: cada cuenta lee solo
       # su carpeta. El avatar sigue subiendo con upsert y la resena retira sus
       # fotos con remove(); las fotos se ven por su URL publica, sin RLS.
