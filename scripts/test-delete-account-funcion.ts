@@ -150,7 +150,9 @@ for (const [nombre, token] of [
     const s = escena();
     const respuesta = await (await cargar(s))(pedir(`Bearer ${token}`));
     assert.equal(respuesta.status, 403);
-    assert.equal((await respuesta.json()).code, "identidad_requerida");
+    const { code, error } = await respuesta.json();
+    assert.equal(code, "identidad_requerida");
+    assert.match(error, /Recarga la página o vuelve a abrir la app\.$/, "quien no sabe confirmar aquí tiene que saber qué hacer");
     assert.deepEqual(s.admin, [], "no debe usar el cliente con permisos de servidor");
   });
 }
