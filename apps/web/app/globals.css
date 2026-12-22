@@ -357,6 +357,20 @@ body {
   }
 }
 
+/* El iPhone acerca la pantalla solo al tocar un campo con letra de menos de
+ * 16 px, y dentro de la app no hay pellizco para volver. En pantallas tactiles
+ * ningun campo baja de ahi: ni el que hereda su tamano, ni el que lleva
+ * text-xs o text-sm (por eso se cambian sus variables). Con raton, todo igual. */
+@layer base {
+  @media (pointer: coarse) {
+    input, textarea, select {
+      --text-xs: max(16px, 1rem);
+      --text-sm: max(16px, 1rem);
+      font-size: max(16px, 1em);
+    }
+  }
+}
+
 ::selection {
   background: var(--brand-tint-strong);
   color: var(--fg);

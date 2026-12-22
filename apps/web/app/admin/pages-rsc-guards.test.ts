@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient } from "@supabase/supabase-js";
-import { buscarElementos, cargarReal, espia } from "../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../lib/pruebas/cargar-real";
 import type { Fila } from "../../lib/pruebas/supabase-falso";
 
 type PageFn = (props?: { searchParams?: Promise<Record<string, string | undefined>> }) => Promise<unknown>;
@@ -159,9 +159,10 @@ const MODERATION_PAGES = [
   "app/admin/moderation/users/page.tsx",
   "app/admin/moderation/messages/page.tsx",
   "app/admin/moderation/community-posts/page.tsx",
+  "app/admin/moderation/community-events/page.tsx",
 ] as const;
 
-test("invitados y cuentas sin rol reciben notFound en las 13 rutas admin sin tocar service_role", async () => {
+test("invitados y cuentas sin rol reciben notFound en las 14 rutas admin sin tocar service_role", async () => {
   const todas = ["app/admin/page.tsx", ...ADMIN_ONLY_PAGES, ...MODERATION_PAGES] as const;
   for (const perfil of [{ label: "guest", user: null, roles: [] }, { label: "user", user: { id: "u-1" }, roles: [] }]) {
     for (const pagina of todas) {
@@ -264,13 +265,14 @@ test("moderator en /admin/moderation nunca consulta critical_reports ni recibe b
   assert.ok(JSON.stringify(arbolAdmin).includes("/admin/moderation/critical"));
 });
 
-test("las 5 colas de moderacion pasan isAdmin=false al renderizar para un moderador", async () => {
+test("las 6 colas de moderacion pasan isAdmin=false al renderizar para un moderador", async () => {
   const queues = [
     ["app/admin/moderation/listings/page.tsx", "listing"],
     ["app/admin/moderation/reviews/page.tsx", "review"],
     ["app/admin/moderation/users/page.tsx", "user"],
     ["app/admin/moderation/messages/page.tsx", "message"],
     ["app/admin/moderation/community-posts/page.tsx", "community_post"],
+    ["app/admin/moderation/community-events/page.tsx", "community_event"],
   ] as const;
 
   for (const [ruta, targetType] of queues) {
@@ -295,4 +297,14 @@ test("las 5 colas de moderacion pasan isAdmin=false al renderizar para un modera
     assert.equal(acciones[0]?.props?.isAdmin, false, `${ruta} debe pasar isAdmin=false al moderador`);
     assert.equal(acciones[0]?.props?.targetType, targetType);
   }
+});
+
+test("el indice de moderacion cuenta los eventos reportados y lleva a su cola", async () => {
+  const { componente } = await cargarPagina("app/admin/moderation/page.tsx", [{ role: "moderator" }], { id: "mod-1" }, {
+    reports: [{ target_type: "community_event" }, { target_type: "community_event" }, { target_type: "listing" }],
+  });
+  const tarjetas = buscarPorProp(await componente(), "href", "/admin/moderation/community-events");
+  assert.equal(tarjetas.length, 1);
+  assert.equal(tarjetas[0]?.count, 2);
+  assert.equal(tarjetas[0]?.label, "Eventos reportados");
 });

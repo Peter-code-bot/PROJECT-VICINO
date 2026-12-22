@@ -16,10 +16,8 @@
 -- cada INSERT y en cada UPDATE de la fila, aunque el UPDATE toque otra
 -- columna: una sola fila vieja por encima del tope haria fallar su edicion,
 -- sus contadores y su moderacion. Por eso el ultimo numero de las filas 10 a
--- 25 ("filas de mas de N") tiene que dar 0. La excepcion es la fila 23, que
--- cuenta URLs de la galeria de mas de 2048: la migracion no pone tope a cada
--- URL, solo a los archivos (fila 22) y al total (fila 24). Se mide por si
--- ese tope se agrega despues.
+-- 25 ("de mas de N") tiene que dar 0. La fila 23, el largo de cada URL de la
+-- galeria, es el tope de 20261221193000; las demas, los de 20261214010500.
 --
 -- Como correrla: Supabase Studio > SQL Editor > pegar TODO > Run.
 -- Es un solo SELECT: no escribe nada. La prueba
@@ -175,6 +173,10 @@ SELECT n, comprobacion, resultado
     SELECT 4, 'migracion 20261214010500 (topes de largo) aplicada',
            CASE WHEN EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations
                               WHERE version = '20261214010500') THEN 'si' ELSE 'no' END
+    UNION ALL
+    SELECT 5, 'migracion 20261221193000 (tope por URL de la galeria) aplicada',
+           CASE WHEN EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations
+                              WHERE version = '20261221193000') THEN 'si' ELSE 'no' END
     UNION ALL
     SELECT c.n, c.columna || ': largo maximo / p99 / filas de mas de ' || c.tope,
            coalesce(c.maximo::text, '-') || ' / ' || coalesce(c.p99::text, '-') || ' / ' || c.sobre
