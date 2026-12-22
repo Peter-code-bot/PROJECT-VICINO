@@ -356,7 +356,7 @@ async function main() {
     const raro = describirErrorStripe({ type: "Stripe Error 1", statusCode: "400", code: "rk_test_FALSO1234",
       param: "correo ana@example.com", requestId: "Bearer rk_test_1" });
     assert.deepEqual(raro, { tipo: null, estado: null, codigo: null, parametro: null, peticion: null });
-    for (const v of ["rk_test_falso1234", "acct_1falso", "pi_1falso"]) {
+    for (const v of ["rk_test_falso1234", "acct_1falso", "person_1falso", "pi_1falso"]) {
       const d = describirErrorStripe({ code: v, param: v });
       assert.deepEqual([d.codigo, d.parametro], [null, null], v);
     }
