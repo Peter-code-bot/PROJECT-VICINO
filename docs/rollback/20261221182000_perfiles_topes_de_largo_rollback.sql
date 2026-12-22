@@ -10,9 +10,9 @@
 -- 500 a 800) no hace falta revertir todo: una migracion nueva quita ese CHECK y
 -- lo pone con el numero nuevo.
 --
--- Si handle_new_user ya no es la de 20261221182000, esta reversion se niega sin
--- tocar nada: alguien la cambio despues, y devolverle el cuerpo viejo borraria
--- ese cambio.
+-- Si handle_new_user ya no es la de 20261221182000 (cuerpo, SECURITY DEFINER y
+-- search_path), esta reversion se niega sin tocar nada: alguien la cambio
+-- despues, y devolverle la version vieja borraria ese cambio.
 --
 -- Correr en el SQL Editor como postgres. Despues, si se quiere volver a aplicar
 -- la migracion con scripts/apply-migration.mjs, hay que borrar su fila del
@@ -25,16 +25,19 @@ SET LOCAL lock_timeout = '5s';
 DO $reversion$
 DECLARE
   v_alta text;
+  v_atributos boolean;
 BEGIN
-  SELECT md5(btrim(regexp_replace(p.prosrc, '\s+', ' ', 'g')))
-    INTO v_alta
+  SELECT md5(btrim(regexp_replace(p.prosrc, '\s+', ' ', 'g'))),
+         p.prosecdef AND p.proconfig = ARRAY['search_path=public, pg_temp']
+    INTO v_alta, v_atributos
     FROM pg_catalog.pg_proc AS p
    WHERE p.oid = to_regprocedure('public.handle_new_user()');
   -- 28a174dc... es el cuerpo de 20261221182000; 6a7e5187... el de
   -- 20260714000001, si la reversion ya corrio.
   IF v_alta IS NULL
-     OR v_alta NOT IN ('28a174dc4196d2e31ffd410b821dec1b', '6a7e518775b74a6e07a7b46dd6dd247b') THEN
-    RAISE EXCEPTION 'handle_new_user no es la de 20261221182000 (huella %): revisar quien la cambio antes de revertir.', coalesce(v_alta, 'no existe');
+     OR v_alta NOT IN ('28a174dc4196d2e31ffd410b821dec1b', '6a7e518775b74a6e07a7b46dd6dd247b')
+     OR v_atributos IS NOT TRUE THEN
+    RAISE EXCEPTION 'handle_new_user no es la de 20261221182000 (huella %; SECURITY DEFINER con search_path public, pg_temp: %): revisar quien la cambio antes de revertir.', coalesce(v_alta, 'no existe'), CASE WHEN v_atributos THEN 'si' ELSE 'no' END;
   END IF;
 END;
 $reversion$;

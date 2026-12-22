@@ -15,8 +15,8 @@
  *   - la migracion 20261221182000: cada tope vale para todos los roles y por
  *     cada camino; el alta recorta el nombre y deja sin foto una URL demasiado
  *     larga, en vez de fallar; la migracion se niega si alguna fila ya pasa de
- *     un tope o si handle_new_user no es la version que conoce. Se puede
- *     reaplicar y revertir.
+ *     un tope, si handle_new_user no es la version que conoce o si ningun
+ *     trigger activo de auth.users la llama. Se puede reaplicar y revertir.
  *
  * La base es la cadena real de migraciones que arma profiles y su alta, mas el
  * RPC real de edicion del perfil (20260826390000, envuelto en 20261011120000).
@@ -636,14 +636,46 @@ async function casosDeLaMigracion(arreglo: string | null, reversion: string | nu
     const mensaje = rechazado(await intentar(requerir(arreglo, ARREGLO)), "P0001", "la migracion se aplico");
     assert.equal(fuera(mensaje), "profiles_nombre_hasta_100 (2), profiles_bio_hasta_500 (1)");
   });
-  await caso("migracion: se niega si handle_new_user no es la version que conoce, sin tocar nada", async () => {
-    await revertir();
-    await ponerAlta((await cuerpoDeAlta(ALTA_ANTERIOR)).replace("RETURN NEW;", "RAISE LOG 'otra cosa'; RETURN NEW;"));
-    const mensaje = rechazado(await intentar(requerir(arreglo, ARREGLO)), "P0001",
-      "la migracion reemplazo un handle_new_user que no conoce");
-    assert.match(mensaje, /handle_new_user/);
-    await sinTopes();
-  });
+  // Una version es el cuerpo y tambien sus atributos: CREATE OR REPLACE los
+  // pisaria, y la reversion ya no dejaria lo que habia.
+  const OTRAS_VERSIONES: Array<[string, () => Promise<unknown>]> = [
+    ["tiene otro cuerpo", async () => ponerAlta(
+      (await cuerpoDeAlta(ALTA_ANTERIOR)).replace("RETURN NEW;", "RAISE LOG 'otra cosa'; RETURN NEW;"))],
+    ["es SECURITY INVOKER", () => db.exec("ALTER FUNCTION public.handle_new_user() SECURITY INVOKER")],
+    ["tiene otro search_path", () => db.exec("ALTER FUNCTION public.handle_new_user() SET search_path = ''")],
+    ["no fija el search_path", () => db.exec("ALTER FUNCTION public.handle_new_user() RESET search_path")],
+  ];
+  for (const [cual, cambiar] of OTRAS_VERSIONES) {
+    await caso(`migracion: se niega si handle_new_user ${cual}, sin tocar nada`, async () => {
+      await revertir();
+      await cambiar();
+      assert.match(rechazado(await intentar(requerir(arreglo, ARREGLO)), "P0001",
+        "la migracion reemplazo un alta que no conoce"), /handle_new_user\(\) no es la version de 20260714000001/);
+      await sinTopes();
+    });
+    await caso(`reversion: se niega si handle_new_user ${cual}`, async () => {
+      await cambiar();
+      assert.match(rechazado(await intentar(sinTransaccion(requerir(reversion, REVERSION))), "P0001",
+        "la reversion piso un cambio posterior del alta"), /handle_new_user no es la de 20261221182000/);
+    });
+  }
+  // Si el alta la escribe otra funcion, recortar en handle_new_user no la libra
+  // de los CHECK.
+  for (const [cual, sql] of [
+    ["llama a otra funcion", `CREATE FUNCTION public.otra_alta() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+      DROP TRIGGER on_auth_user_created ON auth.users;
+      CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users
+        FOR EACH ROW EXECUTE FUNCTION public.otra_alta();`],
+    ["esta desactivado", "ALTER TABLE auth.users DISABLE TRIGGER on_auth_user_created"],
+  ]) {
+    await caso(`migracion: se niega si el trigger del alta ${cual}, sin tocar nada`, async () => {
+      await revertir();
+      await db.exec(sql);
+      assert.match(rechazado(await intentar(requerir(arreglo, ARREGLO)), "P0001",
+        "la migracion se aplico con un alta que no pasa por handle_new_user"), /ningun trigger activo de auth\.users/);
+      await sinTopes();
+    });
+  }
   await caso("migracion: se niega si handle_new_user no existe", async () => {
     await revertir();
     await db.exec("DROP FUNCTION public.handle_new_user() CASCADE");

@@ -39,13 +39,14 @@
 -- El alta: handle_new_user ahora recorta el nombre a 100 con left() y deja la
 -- foto en '' si pasa de 2048 (una URL recortada ya no sirve), en vez de hacer
 -- fallar el registro con 23514; GoTrue lo mostraria como "Database error saving
--- new user". Antes de reemplazarla, la migracion comprueba que el cuerpo vivo
--- sea el de 20260714000001, o ya el de esta migracion si se reaplica. Si alguien
--- lo cambio fuera del repo, se niega sin tocar nada: hay que partir de ese
--- cuerpo. La huella es el md5 del cuerpo con los espacios colapsados, asi que el
--- CRLF que deja el panel no la cambia. Un alta en vuelo justo al aplicar, con
--- un nombre de mas de 100, puede fallar una vez: su trigger ya corria con el
--- cuerpo viejo y espera al candado.
+-- new user". Antes de reemplazarla, la migracion comprueba que la funcion viva
+-- sea la de 20260714000001 (cuerpo, SECURITY DEFINER y search_path), o ya la de
+-- esta migracion si se reaplica, y que la llame un trigger activo de
+-- auth.users. Si alguien la cambio fuera del repo, se niega sin tocar nada: hay
+-- que partir de esa version. La huella es el md5 del cuerpo con los espacios
+-- colapsados, asi que el CRLF que deja el panel no la cambia. Un alta en vuelo
+-- justo al aplicar, con un nombre de mas de 100, puede fallar una vez: su
+-- trigger ya corria con el cuerpo viejo y espera al candado.
 --
 -- Sin BEGIN/COMMIT propio: scripts/apply-migration.mjs envuelve el archivo y
 -- su fila del ledger en una sola transaccion. Idempotente.
@@ -53,9 +54,10 @@
 
 -- profiles queda cerrada desde el principio: entre la revision de abajo y los
 -- CHECK no puede entrar una fila larga, y no hay que subir de candado a mitad
--- de camino. Tambien frena las lecturas de profiles mientras dura (la ficha,
--- el feed, el chat): un recorrido de la tabla (fila 3 de la medicion). Si el
--- candado no llega en 5 s, la migracion falla sin cambiar nada y se reintenta.
+-- de camino. Mientras dura, un recorrido de la tabla (fila 3 de la medicion),
+-- tambien frena las lecturas de profiles (la ficha, el feed, el chat) y las
+-- escrituras en tablas con una FK a profiles. Si el candado no llega en 5 s, la
+-- migracion falla sin cambiar nada y se reintenta.
 SET LOCAL lock_timeout = '5s';
 LOCK TABLE public.profiles IN ACCESS EXCLUSIVE MODE;
 
@@ -82,20 +84,29 @@ DECLARE
   c_alta_anterior CONSTANT text := '6a7e518775b74a6e07a7b46dd6dd247b';  -- 20260714000001
   c_alta_nueva    CONSTANT text := '28a174dc4196d2e31ffd410b821dec1b';  -- esta migracion
   v_alta text;
+  v_atributos boolean;
   v_conteos bigint[];
   v_fuera text;
   v_faltan text;
 BEGIN
-  -- Premisa 1: handle_new_user es la version que esta migracion reemplaza.
-  SELECT md5(btrim(regexp_replace(p.prosrc, '\s+', ' ', 'g')))
-    INTO v_alta
+  -- Premisa 1: handle_new_user es la version que esta migracion reemplaza,
+  -- con sus atributos, y es la que corre en cada alta.
+  SELECT md5(btrim(regexp_replace(p.prosrc, '\s+', ' ', 'g'))),
+         p.prosecdef AND p.proconfig = ARRAY['search_path=public, pg_temp']
+    INTO v_alta, v_atributos
     FROM pg_catalog.pg_proc AS p
    WHERE p.oid = to_regprocedure('public.handle_new_user()');
   IF v_alta IS NULL THEN
     RAISE EXCEPTION 'no existe public.handle_new_user(), el trigger del alta. Esta migracion la reemplaza y no la crea. Ver el encabezado de 20261221182000.';
   END IF;
-  IF v_alta NOT IN (c_alta_anterior, c_alta_nueva) THEN
-    RAISE EXCEPTION 'public.handle_new_user() no es la version de 20260714000001 (huella %): alguien la cambio fuera del repo, y hay que partir de ese cuerpo. Ver el encabezado de 20261221182000.', v_alta;
+  IF v_alta NOT IN (c_alta_anterior, c_alta_nueva) OR v_atributos IS NOT TRUE THEN
+    RAISE EXCEPTION 'public.handle_new_user() no es la version de 20260714000001 (huella %; SECURITY DEFINER con search_path public, pg_temp: %): alguien la cambio fuera del repo, y hay que partir de esa version. Ver el encabezado de 20261221182000.', v_alta, CASE WHEN v_atributos THEN 'si' ELSE 'no' END;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t
+                  WHERE t.tgrelid = 'auth.users'::regclass
+                    AND t.tgfoid = 'public.handle_new_user()'::regprocedure
+                    AND t.tgenabled IN ('O', 'A')) THEN
+    RAISE EXCEPTION 'ningun trigger activo de auth.users llama a public.handle_new_user(): si el perfil lo crea otra funcion, los CHECK harian fallar un alta con textos largos. Ver el encabezado de 20261221182000.';
   END IF;
 
   -- Premisa 2: ninguna fila pasa de un tope. Un solo recorrido de la tabla; un

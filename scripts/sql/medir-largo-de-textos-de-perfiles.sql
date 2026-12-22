@@ -13,9 +13,12 @@
 -- encima del tope haria fallar su last_seen_at, sus calificaciones y cualquier
 -- edicion. Por eso el ultimo numero de las filas 10 a 21 ("filas de mas de N")
 -- tiene que dar 0. Las filas 22 a 26 son contexto y no tienen por que dar 0.
--- La fila 35 tiene que decir 20260714000001 antes de aplicarla, porque la
--- migracion reescribe handle_new_user y se niega si el cuerpo vivo es otro, y
--- 20261221182000 despues.
+-- La migracion tambien reescribe handle_new_user, y se niega si no es la version
+-- que conoce o si ningun trigger del alta la llama. Antes de aplicarla:
+--   fila 35: 20260714000001 / si / search_path public, pg_temp
+--   fila 36: on_auth_user_created -> handle_new_user()
+--   fila 40: ninguno de los CHECK que pone la migracion (profiles_X_hasta_N)
+-- Despues, la fila 35 empieza por 20261221182000 y la 40 trae los doce.
 --
 -- Como correrla: Supabase Studio > SQL Editor > pegar TODO > Run.
 -- Es un solo SELECT: no escribe nada. La prueba
