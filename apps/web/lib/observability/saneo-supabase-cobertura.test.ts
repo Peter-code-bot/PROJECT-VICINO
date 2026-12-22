@@ -89,6 +89,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "count_nearby_vendors",
   "feed_nearby_requests_v2",
   "get_available_ranking_periods",
+  "get_booked_slots",
   "get_product_location",
   "get_ranking_hiperlocal",
   "home_guest_requests_preview",

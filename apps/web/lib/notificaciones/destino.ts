@@ -5,6 +5,7 @@ export function esUuid(v: unknown): v is string {
 export function getNotificationHref(tipo: string, data: Record<string, unknown>): string | null {
   switch (tipo) {
     case "cita_agendada":
+    case "cita_cancelada":
     case "recordatorio_cita_1d":
     case "recordatorio_cita_1h":
       return data.appointment_id ? `/citas/${data.appointment_id}` : "/citas";
