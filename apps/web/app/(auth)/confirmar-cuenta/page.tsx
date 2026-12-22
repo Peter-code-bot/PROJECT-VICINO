@@ -4,6 +4,7 @@ import { AVISO_PRIVACIDAD_VERSION, TERMINOS_VERSION } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
+import { avisarSesionSinPerfil, faltaElPerfil } from "@/lib/sesion-sin-perfil";
 import { signOut } from "../actions";
 import { ConfirmacionCuenta } from "./confirmacion-cuenta";
 
@@ -21,9 +22,18 @@ export default async function ConfirmarCuentaPage({ searchParams }: { searchPara
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(rutaConfirmacionCuenta(destino))}`);
+  // Borrar la cuenta no espera a las casillas. Por aqui pasa quien vuelve de
+  // identificarse con Google o con Apple para terminar la baja.
+  if (destino.split(/[?#]/, 1)[0] === "/eliminar-cuenta") redirect(destino);
   const { data, error } = await supabase.rpc("estado_confirmacion_legal");
   const state = legalStateSchema.safeParse(data);
   if (!error && state.success && state.data.confirmed) redirect(destino);
+  // Una cuenta a medio borrar no tiene perfil al que apuntarle la confirmacion:
+  // marcar las casillas fallaria siempre. Lo que le falta es terminar la baja.
+  if (await faltaElPerfil(supabase, user.id)) {
+    avisarSesionSinPerfil("confirmar-cuenta");
+    redirect("/eliminar-cuenta");
+  }
   const matches = state.success && state.data.documents.some(d => d.documento === "terminos" && d.version === TERMINOS_VERSION)
     && state.data.documents.some(d => d.documento === "aviso" && d.version === AVISO_PRIVACIDAD_VERSION);
   return <main className="min-h-dvh bg-background px-5 pb-10 pt-[calc(env(safe-area-inset-top)+2rem)] text-foreground">

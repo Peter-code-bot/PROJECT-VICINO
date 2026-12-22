@@ -1,5 +1,6 @@
-// La pantalla REAL de /configuracion en un navegador, para recorrer la baja de
-// cuenta: sesion, rutas de la API, Google, Apple y navegacion son de mentira.
+// Las pantallas REALES de /configuracion y /eliminar-cuenta en un navegador, para
+// recorrer la baja de cuenta: sesion, rutas de la API, Google, Apple y
+// navegacion son de mentira.
 // No comprueba Auth ni el borrado: eso lo cubren las pruebas de las rutas y de
 // la Edge Function.
 //
@@ -39,7 +40,10 @@ const dobles = {
   'next/image': `export default function Image({priority,fill,unoptimized,...p}){return <img {...p}/>;}`,
   '@sentry/nextjs': `export const captureException=()=>{};export const captureMessage=()=>{};`,
   'next/link': `export default function Link({href,children,prefetch,...p}){return <a {...p} href={href}>{children}</a>;}`,
-  '@/lib/supabase/server': `export const createClient=async()=>({auth:{getUser:async()=>({data:{user:window.__f.usuario}})}});`,
+  '@/lib/supabase/server': `export const createClient=async()=>({
+    auth:{getUser:async()=>({data:{user:window.__f.usuario}})},
+    from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:window.__f.perfil,error:null})})})}),
+  });`,
   '@/lib/supabase/client': `export const createClient=()=>({auth:{}});`,
   '@/lib/pagos/flag': `export const pagosHabilitado=()=>false;`,
   '@/hooks/use-logout': `export const useLogout=()=>async()=>({});`,
@@ -52,6 +56,7 @@ const paquete = await build({
   stdin: { resolveDir: web, loader: 'tsx', contents: `
     import {createRoot} from 'react-dom/client';
     import ConfiguracionPage from './app/(marketplace)/configuracion/page';
+    import EliminarCuentaPage from './app/(marketplace)/eliminar-cuenta/page';
     window.__f=JSON.parse(sessionStorage.getItem('escena'));
     document.documentElement.classList.toggle('dark',window.__f.oscuro);
     window.fetch=async(url,opciones)=>{
@@ -62,7 +67,8 @@ const paquete = await build({
       return new Response(JSON.stringify(respuesta.cuerpo),{status:respuesta.status});
     };
     const q=new URLSearchParams(location.search);
-    const contenido=await ConfiguracionPage({searchParams:Promise.resolve({eliminar:q.get('eliminar')??undefined})});
+    const Pagina=location.pathname==='/eliminar-cuenta'?EliminarCuentaPage:ConfiguracionPage;
+    const contenido=await Pagina({searchParams:Promise.resolve({eliminar:q.get('eliminar')??undefined})});
     createRoot(document.getElementById('raiz')).render(<main>{contenido}</main>);
   ` },
   bundle: true, write: false, format: 'esm', platform: 'browser', jsx: 'automatic',
@@ -254,6 +260,52 @@ const casos = {
       assert.equal((await estado(pagina)).peticiones.length, 1);
     },
   },
+  'pagina publica con sesion: se borra ahi mismo, y Google regresa ahi': {
+    ruta: '/eliminar-cuenta',
+    titulo: 'Elimina tu cuenta desde aquí',
+    respuestas: [pide({ proveedores: ['google'] }), BORRADA],
+    async recorrer(pagina, foto) {
+      await foto('publica');
+      await llegarAlPaso(pagina);
+      await pagina.getByRole('link', { name: 'Pide la baja por correo' }).click();
+      await pagina.waitForFunction(() => {
+        const { top } = document.getElementById('por-correo').getBoundingClientRect();
+        return top >= 0 && top < innerHeight;
+      });
+      await boton(pagina, 'Volver a entrar con Google').click();
+      await boton(pagina, 'Continuar con Google').click();
+      assert.deepEqual((await estado(pagina)).entradas, [['google', `/eliminar-cuenta?eliminar=${ANA}`, { elegirCuenta: true }]]);
+      await escribirEliminar(pagina);
+      await terminada(pagina);
+    },
+  },
+  'cuenta a medio borrar: la pagina publica abre la baja y se termina': {
+    ruta: '/eliminar-cuenta',
+    titulo: 'Falta un paso para eliminar tu cuenta',
+    perfil: null,
+    respuestas: [BORRADA],
+    async recorrer(pagina, foto) {
+      await boton(pagina, 'Cerrar sesión').waitFor();
+      assert.deepEqual((await estado(pagina)).peticiones, [], 'abrir la pagina no borra nada');
+      await foto('a-medias');
+      await escribirEliminar(pagina);
+      await terminada(pagina);
+      assert.deepEqual((await estado(pagina)).peticiones, [baja()]);
+    },
+  },
+  'pagina publica sin sesion: las instrucciones de siempre y un enlace para entrar': {
+    ruta: '/eliminar-cuenta',
+    titulo: 'Eliminar tu cuenta de VICINO',
+    usuario: null,
+    respuestas: [],
+    async recorrer(pagina, foto) {
+      assert.equal(await boton(pagina, 'Eliminar mi cuenta').count(), 0);
+      for (const nombre of ['inicia sesión', 'sign in']) {
+        assert.equal(await pagina.getByRole('link', { name: nombre, exact: true }).getAttribute('href'), '/login?next=%2Feliminar-cuenta');
+      }
+      await foto('publica-sin-sesion');
+    },
+  },
   'sin red: lo dice en español y se puede reintentar': {
     respuestas: [{ sinRed: true }, BORRADA],
     async recorrer(pagina) {
@@ -275,12 +327,14 @@ const navegador = await chromium.launch({ channel: process.env.CANAL });
 let fallos = 0;
 try {
   for (const { nombre: pantalla, viewport, tema } of pantallas) {
-    for (const [caso, { busqueda = '', entrada = {}, respuestas, recorrer }] of Object.entries(casos)) {
+    for (const [caso, datos] of Object.entries(casos)) {
+      const { ruta = '/configuracion', titulo = 'Configuración', busqueda = '', entrada = {}, respuestas, recorrer } = datos;
+      const { usuario = { id: ANA, email: CORREO }, perfil = { id: ANA } } = datos;
       const pagina = await navegador.newPage({ viewport, colorScheme: tema });
-      pagina.setDefaultTimeout(8000);
+      pagina.setDefaultTimeout(15_000);
       const errores = [];
       pagina.on('pageerror', (error) => errores.push(error.message));
-      const escena = { usuario: { id: ANA, email: CORREO }, oscuro: tema === 'dark', respuestas, entrada, peticiones: [], rutas: [], entradas: [] };
+      const escena = { usuario, perfil, oscuro: tema === 'dark', respuestas, entrada, peticiones: [], rutas: [], entradas: [] };
       await pagina.addInitScript((texto) => sessionStorage.setItem('escena', texto), JSON.stringify(escena));
       const foto = async (paso) => {
         const ancho = await pagina.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -288,8 +342,8 @@ try {
         await pagina.screenshot({ path: resolve(out, `${pantalla}-${paso}.png`), fullPage: true });
       };
       try {
-        await pagina.goto(`${base}/configuracion${busqueda}`);
-        await pagina.getByRole('heading', { name: 'Configuración' }).waitFor();
+        await pagina.goto(`${base}${ruta}${busqueda}`);
+        await pagina.getByRole('heading', { name: titulo }).waitFor();
         await recorrer(pagina, foto);
         assert.deepEqual(errores, []);
         console.log(`✔ [${pantalla}] ${caso}`);

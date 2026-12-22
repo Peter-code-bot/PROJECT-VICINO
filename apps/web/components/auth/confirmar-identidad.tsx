@@ -250,7 +250,7 @@ export function ConfirmarIdentidad({ userId, metodos, pantalla, onConfirmar, onS
         ))}
         <p>
           ¿No puedes confirmar?{" "}
-          <Link href="/eliminar-cuenta" className="font-semibold text-[color:var(--fg)] underline">
+          <Link href="/eliminar-cuenta#por-correo" className="font-semibold text-[color:var(--fg)] underline">
             Pide la baja por correo
           </Link>
           .

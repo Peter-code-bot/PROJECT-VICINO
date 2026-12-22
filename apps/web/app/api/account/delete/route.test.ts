@@ -229,6 +229,22 @@ test("si la cuenta no se pudo borrar, la identificación aparte se cierra y la s
   }
 });
 
+test("si la cuenta se queda a medio borrar, se dice cómo terminar y se cierra la sesión", async () => {
+  for (const cuerpo of [
+    { code: "auth_delete_failed", error: "Datos eliminados, pero falló la baja en autenticación. Contacta a soporte." },
+    // La función de antes no mandaba `code`.
+    { error: "Datos eliminados, pero falló la baja en autenticación. Contacta a soporte." },
+  ]) {
+    const { s, pedir } = await preparar({ token: RECIENTE, funcion: { status: 500, cuerpo } });
+    const respuesta = await pedir();
+    assert.equal(respuesta.status, 500);
+    assert.match(String(respuesta.cuerpo.error), /vuelve a iniciar sesión/i);
+    assert.match(String(respuesta.cuerpo.error), /si vuelve a pasar.*admin@vicinomarket\.com/i);
+    assert.equal(s.cierresDeSesion, 1);
+    assert.equal(s.sentry.captureException.llamadas.length, 1);
+  }
+});
+
 test("si la identificación aparte no se puede cerrar, se registra y la respuesta no cambia", async () => {
   const falloAlCerrar = new Error("Auth no contesta");
   const { s, pedir } = await preparar({ falloAlCerrar, funcion: { status: 409, cuerpo: { code: "cuenta_con_ordenes" } } });
