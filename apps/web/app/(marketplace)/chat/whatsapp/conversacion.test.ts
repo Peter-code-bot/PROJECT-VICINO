@@ -60,7 +60,7 @@ async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false }: Op
   });
   const elemento = await pagina.default({ params: Promise.resolve({ id: CONV }), searchParams: Promise.resolve({ antes }) });
   const pedido = (paso: string) => (pasos.mensajes_whatsapp ?? []).filter((p) => p[0] === paso).map((p) => p.slice(1));
-  return { props: elemento.props, pedido };
+  return { llave: elemento.key, props: elemento.props, pedido };
 }
 
 test("con 300 mensajes o menos se ven todos y no hay anteriores", async () => {
@@ -93,6 +93,11 @@ test("un ?antes= que no es una hora se ignora", async () => {
     assert.deepEqual(pedido("lte"), [], String(antes));
     assert.equal(props.viendoAnteriores, false);
   }
+});
+
+test("el hilo es de su conversacion: al pasar a otra no se queda con lo que se estaba escribiendo", async () => {
+  // Next reutiliza la pagina entre /chat/whatsapp/A y /B; sin la llave, el texto de A quedaria en la caja de B.
+  assert.equal((await abrir()).llave, CONV);
 });
 
 test("lo que falta por leer va con su fecha, para que cada mensaje nuevo cuente", async () => {

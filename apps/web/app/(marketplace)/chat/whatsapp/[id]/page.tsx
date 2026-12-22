@@ -76,6 +76,7 @@ export default async function ConversacionWhatsAppPage({ params, searchParams }:
 
   return (
     <HiloWhatsApp
+      key={conversacion.id}
       conversacionId={conversacion.id}
       nombre={nombre}
       numero={numeroLegible(conversacion.wa_id)}
