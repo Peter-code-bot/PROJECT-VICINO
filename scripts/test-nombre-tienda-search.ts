@@ -107,7 +107,7 @@ test("fallback category/page/price/type filters remain intact after a store rena
   assert.ok(query.filters.some(([column, value]) => column === "gte:precio" && value === 100));
   assert.ok(query.filters.some(([column, value]) => column === "lte:precio" && value === 2000));
   assert.ok(query.filters.some(([column, value]) => column === "id" && Array.isArray(value) && value.length === 21));
-  assert.ok(query.filters.some(([column, value]) => column === "or" && String(value).includes("titulo.ilike.")));
+  assert.ok(query.filters.some(([column, value]) => column === "or" && String(value).includes("titulo.imatch.")));
   const category = result.calls.find(call => call.executed && call.table === "categories")!;
   assert.ok(category.filters.some(([column, value]) => column === "slug" && value === "ropa"));
   assert.match(result.html, /Página 2 de 2/);

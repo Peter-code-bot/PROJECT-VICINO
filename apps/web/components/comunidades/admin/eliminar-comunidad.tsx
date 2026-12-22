@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/dialog";
 import { archivarComunidad } from "@/app/(marketplace)/comunidades/actions";
 import { nombreConfirmado } from "@/lib/comunidades/confirmar-nombre";
+import { sinLanzar } from "@/lib/sin-lanzar";
+import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 
 interface EliminarComunidadProps {
   communityId: string;
@@ -56,7 +58,7 @@ export function EliminarComunidad({ communityId, nombre }: EliminarComunidadProp
     if (!coincide || pendiente) return;
     setPendiente(true);
     void hapticMedium();
-    const r = await archivarComunidad(communityId);
+    const r = await sinLanzar(archivarComunidad(communityId), MENSAJE_GENERICO);
     if ("error" in r) {
       setPendiente(false);
       toast.error(r.error);

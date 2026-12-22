@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Plus } from "lucide-react";
 import { INVITACION_DIAS, INVITACION_MAX_USOS } from "@vicino/shared";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { cn } from "@/lib/utils";
 import {
   crearInvitacion,
@@ -64,7 +65,7 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
     (!/^\d+$/.test(topeTexto) || Number(topeTexto) < 1 || Number(topeTexto) > INVITACION_MAX_USOS);
 
   async function recargar(): Promise<void> {
-    const r = await cargarInvitaciones(communityId);
+    const r = await sinLanzar(cargarInvitaciones(communityId), "No se pudo cargar la lista. Revisa tu conexión.");
     if ("error" in r) {
       setErrorLista(r.error);
       toast.error(r.error);
@@ -78,13 +79,13 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
   async function crear() {
     if (creando || topeInvalido) return;
     setCreando(true);
-    const r = await crearInvitacion({
+    const r = await sinLanzar(crearInvitacion({
       communityId,
       dias: dias as (typeof INVITACION_DIAS)[number],
       maxUsos: topeTexto === "" ? null : Number(topeTexto),
       // En una publica no se ofrece y la base guarda false.
       entraDirecto: esPrivada ? entraDirecto : true,
-    });
+    }));
     if ("error" in r) {
       setCreando(false);
       toast.error(r.error);
@@ -100,7 +101,7 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
     if (!porRevocar || revocando) return;
     const objetivo = porRevocar;
     setRevocando(true);
-    const r = await revocarInvitacion(objetivo.invite_id);
+    const r = await sinLanzar(revocarInvitacion(objetivo.invite_id));
     setRevocando(false);
     if ("error" in r) {
       toast.error(r.error);

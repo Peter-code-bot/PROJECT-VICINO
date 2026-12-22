@@ -38,7 +38,12 @@ function ForgotPasswordForm() {
     if (submittingRef.current) return;
     submittingRef.current = true;
     setError("");
+    setSent(false);
     setLoading(true);
+    // El aviso ya cumplio. En la app la pantalla sigue montada: si el motivo se
+    // quedara en la direccion, el siguiente enlace vencido no la cambiaria y la
+    // persona no se enteraria.
+    if (enlaceVencido) window.history.replaceState(null, "", hrefAuth("/forgot-password", destino));
     try {
     // /auth/callback is the CLIENT loader page (no code exchange happens
     // there; web hits this path only as an APK-shared legacy and gets a
@@ -79,7 +84,7 @@ function ForgotPasswordForm() {
           <p className="text-muted-foreground">Recuperar contraseña</p>
         </div>
 
-        {sent ? (
+        {sent && !enlaceVencido ? (
           <div className="space-y-4 text-center">
             <p className="text-sm">
               Si este correo puede recibir recuperación, encontrarás un enlace en <strong>{email}</strong>.
@@ -93,7 +98,9 @@ function ForgotPasswordForm() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {enlaceVencido && (
               <p role="status" className="rounded-md bg-[color:var(--brand-tint)] p-3 text-sm text-foreground shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
-                Ese enlace venció o ya se usó. Pide otro y te llegará a tu correo.
+                Ese enlace venció o ya se usó. {correoDeSesion
+                  ? "Pide otro aquí mismo; si era de otra cuenta, cambia antes el correo."
+                  : "Pide otro y te llegará a tu correo."}
               </p>
             )}
             {error && (

@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { puedoSacar } from "@/lib/comunidades/miembros";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import type { PadronCompartido } from "./use-padron";
 import type { MiembroComunidad, RolComunidad, VetadoDeComunidad } from "@/lib/comunidades/tipos";
 import {
@@ -79,7 +80,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
     if (!porSacar || sacando) return;
     const objetivo = porSacar;
     setSacando(true);
-    const r = await expulsarMiembro({ communityId, userId: objetivo.user_id, vetar: tambienVetar });
+    const r = await sinLanzar(expulsarMiembro({ communityId, userId: objetivo.user_id, vetar: tambienVetar }));
     setSacando(false);
     if ("error" in r) {
       toast.error(r.error);
@@ -104,7 +105,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
   async function levantarVeto(v: VetadoDeComunidad) {
     if (quitandoVeto) return;
     setQuitandoVeto(v.user_id);
-    const r = await quitarVeto({ communityId, userId: v.user_id });
+    const r = await sinLanzar(quitarVeto({ communityId, userId: v.user_id }));
     setQuitandoVeto(null);
     if ("error" in r) {
       toast.error(r.error);

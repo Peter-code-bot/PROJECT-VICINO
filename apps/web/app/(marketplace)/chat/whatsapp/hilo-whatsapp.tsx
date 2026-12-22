@@ -7,7 +7,7 @@ import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import { canalesGestionados } from "@/lib/realtime/canales-gestionados";
-import { TEXTO_MAXIMO_WHATSAPP, mensajeParaUsuario, textoDeMensaje } from "@/lib/whatsapp/presentacion";
+import { MENSAJE_SIN_CONFIRMAR, TEXTO_MAXIMO_WHATSAPP, mensajeParaUsuario, textoDeMensaje } from "@/lib/whatsapp/presentacion";
 import { etiquetaVentana, ventanaWhatsApp } from "@/lib/whatsapp/ventana";
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
@@ -80,6 +80,8 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
   const hidratado = useHidratado();
   const [texto, setTexto] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** Lo que se mandaba cuando se corto la llamada, y la hora del ultimo mensaje que se veia. */
+  const [cortado, setCortado] = useState<{ texto: string; desde: number } | null>(null);
   const [enviando, startEnviar] = useTransition();
   // Reloj del cliente: la ventana se calcula aqui para que la etiqueta no salga
   // en la hora del servidor (UTC) ni se quede vieja.
@@ -90,6 +92,19 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
   const ventana = ventanaWhatsApp(ultimoEntranteAt, ahora);
   const puedeResponder = estadoCanal === "activo" && ventana.abierta;
   const ultimo = mensajes[mensajes.length - 1];
+
+  // La llamada se corto, pero la respuesta ya aparecio en el hilo y su burbuja dice
+  // como acabo. Si salio, se quita tambien de la caja: ahi invita a mandarla otra vez.
+  if (cortado) {
+    const burbuja = mensajes.find(
+      (m) => m.direccion === "saliente" && m.estado !== "pendiente" && m.texto === cortado.texto && Date.parse(m.marca_tiempo) > cortado.desde,
+    );
+    if (burbuja) {
+      setCortado(null);
+      setError(null);
+      if (burbuja.estado !== "fallido" && texto.trim() === cortado.texto) setTexto("");
+    }
+  }
 
   useEffect(() => {
     const t = setInterval(() => setAhora(Date.now()), 60_000);
@@ -156,10 +171,18 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
     const limpio = texto.trim();
     if (!limpio || enviando) return;
     setError(null);
+    setCortado(null);
     startEnviar(async () => {
-      const r = await responderWhatsApp({ conversacionId, texto: limpio });
-      if (r.ok) setTexto("");
-      else setError(r.error);
+      try {
+        const r = await responderWhatsApp({ conversacionId, texto: limpio });
+        if (r.ok) setTexto("");
+        else setError(r.error);
+      } catch {
+        // Se corto la llamada y pudo haber salido. Sin este catch React cambia
+        // la pantalla por la de error y se pierde lo escrito.
+        setError(MENSAJE_SIN_CONFIRMAR);
+        if (ultimo) setCortado({ texto: limpio, desde: Date.parse(ultimo.marca_tiempo) });
+      }
     });
   };
 

@@ -1,7 +1,9 @@
 "use client";
 
-import { useActionState, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { useFormularioQueConserva } from "@/hooks/use-formulario-que-conserva";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { cn } from "@/lib/utils";
 import {
   atenderAlerta,
@@ -39,11 +41,14 @@ function FormularioAdmin({
   peligroso?: boolean;
   children?: React.ReactNode;
 }) {
-  const [estado, enviar, pendiente] = useActionState(accion, {});
+  const { estado, pendiente, formulario } = useFormularioQueConserva<EstadoAccionPagos>(
+    (previo, datos) => sinLanzar(accion(previo, datos)),
+    {},
+  );
   const idNota = useId();
   const idClave = useId();
   return (
-    <form action={enviar} className="space-y-2 rounded-xl bg-card-2 p-3">
+    <form {...formulario} className="space-y-2 rounded-xl bg-card-2 p-3">
       {children}
       <label htmlFor={idNota} className="block text-sm">
         Nota (10 a 1000 caracteres)

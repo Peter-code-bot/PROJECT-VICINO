@@ -11,6 +11,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
+import { MENSAJE_SIN_RESPUESTA } from "../../../lib/sin-lanzar";
 
 type Fila = typeof import("./report-row-actions");
 type Props = Parameters<Fila["ReportRowActions"]>[0];
@@ -21,13 +22,18 @@ const texto = (nodo: unknown): string => {
   return typeof nodo === "string" || typeof nodo === "number" ? String(nodo) : "";
 };
 
-async function pintar(props: Partial<Props>, respuesta: { error?: string; success?: boolean } = { success: true }) {
+async function pintar(
+  props: Partial<Props>,
+  respuesta: { error?: string; success?: boolean } | Error = { success: true },
+) {
   const llamadas: unknown[][] = [];
   const avisos: string[] = [];
   const casillas: unknown[] = [];
   let turno = 0;
   const accion = (nombre: string) => async (...argumentos: unknown[]) => {
     llamadas.push([nombre, ...argumentos]);
+    // Sin red, una accion del servidor lanza en vez de contestar.
+    if (respuesta instanceof Error) throw respuesta;
     return respuesta;
   };
   const { ReportRowActions } = await cargarReal<Fila>("app/admin/moderation/report-row-actions.tsx", {
@@ -99,6 +105,18 @@ test("si no se acepta, el motivo se queda en el dialogo para corregir la clave",
   assert.equal(fila.dialogo(), true);
   assert.match(fila.texto(), /Clave de seguridad incorrecta\./);
   assert.deepEqual(fila.avisos, []);
+});
+
+test("si la llamada se corta, el dialogo lo dice y se puede cerrar", async () => {
+  const fila = await pintar({ isAdmin: true }, new Error("Failed to fetch"));
+  fila.tocar("Resolver y ocultar");
+  fila.escribirClave("la-clave");
+  await fila.confirmar();
+  assert.equal(fila.dialogo(), true);
+  assert.ok(fila.texto().includes(MENSAJE_SIN_RESPUESTA));
+  assert.deepEqual(fila.avisos, []);
+  fila.tocar("Cancelar");
+  assert.equal(fila.dialogo(), false);
 });
 
 test("cancelar no se arrastra: «Suspender autor» despues solo suspende", async () => {

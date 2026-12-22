@@ -1,9 +1,11 @@
 "use server";
 
+import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import type { FeedProduct } from "@/types/feed";
 import { parseFeedCursor, makeFeedCursor } from "@/lib/feed-cursor";
 import { enforce, getClientIp, readHeavyRateLimit } from "@/lib/rate-limit";
+import { traducirError } from "@/lib/errores/traducir";
 import { headers, cookies } from "next/headers";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 
@@ -170,7 +172,10 @@ export async function getMoreFeedProducts(
     error = res.error;
   }
 
-  if (error) return { items: [], nextCursor: null, error: error.message };
+  if (error) {
+    const aviso = traducirError(error, "No se pudieron cargar más publicaciones. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "getMoreFeedProducts" } }));
+    return { items: [], nextCursor: null, error: aviso };
+  }
 
   const items = (data ?? []) as FeedProduct[];
 

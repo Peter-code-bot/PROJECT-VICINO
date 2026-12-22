@@ -225,6 +225,13 @@ jobs:
           pnpm exec tsx scripts/test-pagos-contrato.ts
           cd apps/web && node --import tsx --test "lib/pagos/*.test.ts"
 
+      # Recordatorios de citas (Edge Function send-appointment-reminders): las
+      # citas estan en hora de Puebla y la funcion corre en UTC. A quien le toca
+      # aviso y a que hora, con reloj fijo, y el index.ts real contra una base
+      # en memoria que aplica sus filtros.
+      - name: Recordatorios de citas a su hora
+        run: pnpm exec tsx --test supabase/functions/send-appointment-reminders/recordatorios.test.ts
+
       - name: Contrato de confirmacion de venta y precio fijo
         run: |
           pnpm exec tsx --test scripts/test-precio-confirmacion.ts scripts/test-s04b-server.ts
@@ -451,17 +458,19 @@ jobs:
         run: pnpm exec tsx scripts/test-chat-bloqueo-y-permisos-sql.ts
 
       # Moderacion desde el panel (20261221201500, 20261221203500,
-      # 20261221203600 y 20261221220500): quien modera no decide sobre su propio
-      # contenido, los reportes cambian de estado solo por los RPC, cada veredicto
-      # y cada aviso a la autoridad deja su fila en la bitacora, un evento de
-      # comunidad se reporta, se oculta y se restaura por su id, y una cuenta
-      # guarda hasta 10 reportes por hora. Corren sobre las migraciones reales,
-      # con sus reversiones.
+      # 20261221203600, 20261221220500 y 20261222160000): quien modera no decide
+      # sobre su propio contenido, los reportes cambian de estado solo por los
+      # RPC, cada veredicto y cada aviso a la autoridad deja su fila en la
+      # bitacora, un evento de comunidad se reporta, se oculta y se restaura por
+      # su id, se reporta lo que existe y es de otra persona, y una cuenta guarda
+      # hasta 10 reportes por hora, sin contar los de seguridad infantil. Corren
+      # sobre las migraciones reales, con sus reversiones.
       - name: Moderacion del equipo, de los eventos y ritmo de reportes
         run: |
           pnpm exec tsx scripts/test-moderacion-permisos-del-equipo-sql.ts
           pnpm exec tsx scripts/test-moderacion-de-eventos-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
+          pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
 
       # PostgREST carga safeupdate: un UPDATE o DELETE sin WHERE dentro de una
       # funcion o trigger falla con 21000 para toda escritura que la dispare,
@@ -515,6 +524,12 @@ jobs:
       # ensayo de staging y falla si su copia de la migracion se desfasa.
       - name: Disputas sin escritura del cliente
         run: pnpm exec tsx scripts/test-disputas-sin-insert.ts
+
+      # El aviso de confirmar una venta guarda el chat de esa venta (20261222180000) y
+      # la campana lo abre. La migracion parte del cuerpo vivo de la funcion y se niega
+      # si es otro.
+      - name: El aviso de una venta abre su chat
+        run: pnpm exec tsx scripts/test-aviso-de-venta-sql.ts
 
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos
