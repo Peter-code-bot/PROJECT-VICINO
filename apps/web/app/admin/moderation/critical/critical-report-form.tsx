@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { markAuthorityNotified } from "../actions";
 
 interface CriticalReportFormProps {
@@ -23,11 +24,8 @@ export function CriticalReportForm({ criticalReportId }: CriticalReportFormProps
     setError(null);
 
     startTransition(async () => {
-      const res = await markAuthorityNotified(
-        criticalReportId,
-        reference.trim(),
-        notes.trim() || undefined,
-        clave,
+      const res = await sinLanzar(
+        markAuthorityNotified(criticalReportId, reference.trim(), notes.trim() || undefined, clave),
       );
       if (res.error) {
         setError(res.error);

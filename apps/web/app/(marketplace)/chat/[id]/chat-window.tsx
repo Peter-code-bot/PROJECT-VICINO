@@ -449,7 +449,6 @@ export function ChatWindow({
       // while the first is still in flight; idempotent-toggle pattern of
       // the default mode would swallow the second message.
       allowConcurrent: true,
-      sinRespuesta: AVISO_ENVIAR,
     },
   );
 

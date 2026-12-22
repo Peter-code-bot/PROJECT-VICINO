@@ -7,7 +7,7 @@
  *   - «Confirmar y Agendar» siempre contesta algo, tambien sin sesion.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { getNotificationHref } from "./notificaciones/destino";
 import { buscarElementos, cargarReal, sentryEspia } from "./pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "./pruebas/pintar-cliente";
@@ -110,15 +110,17 @@ async function agendador(
   { getUser, avisar = async () => ({}), ...opciones }: Partial<OpcionesSupabaseFalso> & {
     getUser?: () => Promise<unknown>; avisar?: () => Promise<object>;
   },
+  dia?: string,
 ) {
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: { id: COMPRA }, rpc: { get_booked_slots: () => ({ status: 200, body: [] }) }, ...opciones,
   });
   const pintor = pintorDeCliente();
-  let efecto: (() => void) | undefined;
+  let efectos: Array<() => unknown> = [];
+  let cierre: (() => void) | undefined;
   const { AppointmentScheduler } = await cargarReal<{ AppointmentScheduler: (props: object) => unknown }>("components/product/appointment-scheduler.tsx", {
     stubs: {
-      react: { ...pintor.react, useEffect: (hacer: () => void) => { efecto = hacer; } },
+      react: { ...pintor.react, useEffect: (hacer: () => unknown) => { efectos.push(hacer); } },
       "@/hooks/use-body-scroll-lock": { useBodyScrollLock: () => {} },
       "@/hooks/use-cerrar-con-escape": { useCerrarConEscape: () => {} },
       "@/lib/supabase/client": {
@@ -126,7 +128,11 @@ async function agendador(
       },
       "@/app/(marketplace)/chat/actions": { avisarCitaEnChat: avisar },
     },
-    globales: { console: { ...console, error: () => {}, warn: () => {} }, setTimeout: () => 0 },
+    globales: {
+      console: { ...console, error: () => {}, warn: () => {} },
+      setTimeout: (hacer: () => void) => { cierre = hacer; return 1; },
+      clearTimeout: () => { cierre = undefined; },
+    },
   });
   const pintado = pintor.montar(AppointmentScheduler, {
     open: true, onClose: () => {},
@@ -135,12 +141,19 @@ async function agendador(
       appointment_start_time: "09:00", appointment_end_time: "13:00", appointment_duration_minutes: 60,
     },
   });
-  // El mes que viene: ningun dia ha pasado, corra cuando corra la prueba.
-  const flechas = buscarElementos(pintado.arbol(), "button").filter((b) => textoDe(b) === "");
-  (flechas.at(-1)?.props?.onClick as () => void)();
-  await pintado.tocar("15");
-  pintado.arbol();
-  efecto?.();
+  // Sin dia, el 15 del mes que viene: no ha pasado, corra cuando corra la prueba.
+  if (!dia) {
+    const flechas = buscarElementos(pintado.arbol(), "button").filter((b) => textoDe(b) === "");
+    (flechas.at(-1)?.props?.onClick as () => void)();
+  }
+  await pintado.tocar(dia ?? "15");
+  /** Corre los efectos de la ultima pintada y da lo que devuelven: sus limpiezas. */
+  const correrEfectos = () => {
+    efectos = [];
+    pintado.arbol();
+    return efectos.map((hacer) => hacer());
+  };
+  correrEfectos();
   for (let i = 0; i < 20; i++) await new Promise((listo) => setImmediate(listo));
   return {
     horarios: () => pintado.botones().filter((nombre) => /Ocupado|^\d+:\d\d (AM|PM) - /.test(nombre)),
@@ -148,7 +161,9 @@ async function agendador(
     alerta: () => buscarElementos(pintado.arbol(), "p").filter((p) => p.props?.role === "alert").map(textoDe).join(""),
     texto: () => textoDe(pintado.arbol()),
     confirmar: () => buscarElementos(pintado.arbol(), "button").find((b) => /Agendar|Agendando/.test(textoDe(b)))?.props?.disabled,
-    diaDesactivado: (dia: string) => buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b) === dia)?.props?.disabled,
+    desactivado: (boton: string) => buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b) === boton)?.props?.disabled,
+    correrEfectos,
+    seVaACerrar: () => cierre !== undefined,
     agendo: () => peticiones.some(({ metodo, recurso }) => metodo === "POST" && recurso === "appointments"),
   };
 }
@@ -166,6 +181,8 @@ test("si alguien aparta el horario mientras tanto, se dice y deja de ofrecerse",
   assert.match(cal.alerta(), /Ese horario acaba de ocuparse/);
   assert.deepEqual(cal.horarios(), ["9:00 AM - 10:00 AM", "Ocupado", "11:00 AM - 12:00 PM", "12:00 PM - 1:00 PM"]);
   assert.equal(cal.confirmar(), true, "sin horario elegido no se puede confirmar");
+  await cal.tocar("11:00 AM - 12:00 PM");
+  assert.equal(cal.confirmar(), false, "con otro horario, si");
 });
 
 test("sin sesion o sin conexion, «Confirmar y Agendar» lo dice y se puede volver a intentar", async () => {
@@ -180,19 +197,68 @@ test("sin sesion o sin conexion, «Confirmar y Agendar» lo dice y se puede volv
   }
 });
 
-test("mientras se agenda no se puede confirmar otra vez ni cambiar de dia", async () => {
-  // La cita ya esta guardada y falta el mensaje del chat: un segundo toque
-  // chocaria con la cita propia y diria que el horario se ocupo.
-  let terminarAviso = () => {};
-  const aviso = new Promise<object>((listo) => { terminarAviso = () => listo({}); });
-  const cal = await agendador({ tablas: { appointments: [{ id: "c1" }] }, avisar: () => aviso });
+test("mientras se guarda no se puede confirmar otra vez ni cambiar de dia ni de hora", async () => {
+  let entrar = () => {};
+  const sesion = new Promise((listo) => { entrar = () => listo({ data: { user: { id: COMPRA } } }); });
+  const cal = await agendador({ tablas: { appointments: [{ id: "c1" }] }, getUser: () => sesion });
   await cal.tocar("10:00 AM - 11:00 AM");
   const enCurso = cal.tocar("Confirmar y Agendar");
-  while (!cal.agendo()) await new Promise((listo) => setImmediate(listo));
-  for (let i = 0; i < 20; i++) await new Promise((listo) => setImmediate(listo));
-  assert.deepEqual([cal.confirmar(), cal.diaDesactivado("16")], [true, true]);
-
-  terminarAviso();
+  assert.deepEqual([cal.confirmar(), cal.desactivado("16"), cal.desactivado("11:00 AM - 12:00 PM")], [true, true, true]);
+  entrar();
   await enCurso;
   assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00/);
+});
+
+test("el exito sale en cuanto la cita queda guardada, sin esperar al mensaje del chat", async () => {
+  // Con mala red esa llamada puede no terminar, y la cita ya existe.
+  const cal = await agendador({ tablas: { appointments: [{ id: "c1" }] }, avisar: () => new Promise<object>(() => {}) });
+  await cal.tocar("10:00 AM - 11:00 AM");
+  void cal.tocar("Confirmar y Agendar");
+  for (let i = 0; i < 40; i++) await new Promise((listo) => setImmediate(listo));
+  assert.equal(cal.agendo(), true);
+  assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00/);
+});
+
+test("el cierre automatico es de esta hoja: si se cierra antes, no cierra la siguiente", async () => {
+  const cal = await agendador({ tablas: { appointments: [{ id: "c1" }] } });
+  await cal.tocar("10:00 AM - 11:00 AM");
+  await cal.tocar("Confirmar y Agendar");
+  const limpiezas = cal.correrEfectos();
+  assert.equal(cal.seVaACerrar(), true);
+  for (const limpiar of limpiezas) (limpiar as (() => void) | undefined)?.();
+  assert.equal(cal.seVaACerrar(), false);
+});
+
+test("una hora que paso con la hoja abierta ya no se agenda", async () => {
+  // Elegida a las 9:59 y confirmada a las 10:05, en Puebla.
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T09:59:00-06:00") });
+  try {
+    const cal = await agendador({ tablas: { appointments: [{ id: "c1" }] } }, "22");
+    await cal.tocar("10:00 AM - 11:00 AM");
+    mock.timers.setTime(Date.parse("2026-12-22T10:05:00-06:00"));
+    await cal.tocar("Confirmar y Agendar");
+    assert.equal(cal.agendo(), false);
+    assert.match(cal.alerta(), /Ese horario ya pasó/);
+    assert.deepEqual(cal.horarios(), ["11:00 AM - 12:00 PM", "12:00 PM - 1:00 PM"]);
+    assert.equal(cal.confirmar(), true, "hay que elegir otro");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("al cerrar la hoja se vacia: despues de una cita se puede agendar otra", async () => {
+  // Montada siempre, al abrirla de nuevo seguia diciendo «¡Cita agendada!».
+  const pintor = pintorDeCliente();
+  const Hoja = () => null;
+  const { AppointmentButton } = await cargarReal<{ AppointmentButton: (props: object) => unknown }>("components/product/appointment-button.tsx", {
+    aislarEntrada: { reales: [] },
+    stubs: { react: pintor.react, "./appointment-scheduler": { AppointmentScheduler: Hoja } },
+  });
+  const pintado = pintor.montar(AppointmentButton, { product: { id: "p1" } });
+  const hojas = () => buscarElementos(pintado.arbol(), Hoja);
+  assert.equal(hojas().length, 0);
+  await pintado.tocar("Agendar cita");
+  assert.equal(hojas().length, 1);
+  (hojas()[0]?.props?.onClose as () => void)();
+  assert.equal(hojas().length, 0);
 });

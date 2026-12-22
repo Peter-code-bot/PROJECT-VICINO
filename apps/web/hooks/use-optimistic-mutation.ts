@@ -1,9 +1,8 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { traducirError } from "@/lib/errores/traducir";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
-import { MENSAJE_SIN_RESPUESTA } from "@/lib/sin-lanzar";
+import { sinLanzar } from "@/lib/sin-lanzar";
 
 export interface OptimisticMutationOpts<TArgs, TResult> {
   /**
@@ -22,15 +21,8 @@ export interface OptimisticMutationOpts<TArgs, TResult> {
    * Fires when the action throws or returns `{ error: string }`. The
    * rollback function from `onMutate` has already been invoked at this
    * point, so this is for user-visible feedback (toast, banner) only.
-   * `error` is always an Error whose message can be shown; what was thrown
-   * goes in `cause`.
    */
   onError?: (error: unknown, args: TArgs) => void;
-  /**
-   * Lo que se dice si la accion lanza en vez de contestar (sin red, servidor
-   * caido). Por omision, que no se sabe si el cambio se hizo.
-   */
-  sinRespuesta?: string;
   /**
    * Allow multiple mutations to be in-flight at the same time. Default
    * is `false` so a fast double-tap on an idempotent toggle (favorite,
@@ -83,21 +75,24 @@ export function useOptimisticMutation<TArgs, TResult>(
     return new Promise<void>((resolve) => {
       startTransition(async () => {
         try {
-          const result = await action(args);
+          // Si la llamada se corta, el texto del navegador viene en ingles y las
+          // pantallas lo pintan tal cual: aqui llega ya como { error } en espanol.
+          const result = await sinLanzar(action(args));
           const actionError = readErrorFromResult(result);
           if (actionError) {
             if (typeof rollback === "function") rollback();
             setError(actionError);
             opts.onError?.(new Error(actionError), args);
           } else {
-            opts.onSuccess?.(result, args);
+            opts.onSuccess?.(result as TResult, args);
           }
         } catch (err) {
           if (esNavegacionDeNext(err)) throw err;
           if (typeof rollback === "function") rollback();
-          const aviso = traducirError(err, opts.sinRespuesta ?? MENSAJE_SIN_RESPUESTA);
-          setError(aviso);
-          opts.onError?.(new Error(aviso, { cause: err }), args);
+          const message =
+            err instanceof Error && err.message ? err.message : "Algo salio mal";
+          setError(message);
+          opts.onError?.(err, args);
         } finally {
           inFlightRef.current = false;
           resolve();

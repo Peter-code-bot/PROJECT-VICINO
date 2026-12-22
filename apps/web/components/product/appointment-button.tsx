@@ -27,7 +27,8 @@ export function AppointmentButton({ product }: AppointmentButtonProps) {
         <Calendar className="h-4 w-4" />
         Agendar cita
       </button>
-      <AppointmentScheduler product={product} open={open} onClose={() => setOpen(false)} />
+      {/* Se monta al abrir: si no, despues de una cita se quedaba en «¡Cita agendada!». */}
+      {open && <AppointmentScheduler product={product} open onClose={() => setOpen(false)} />}
     </>
   );
 }

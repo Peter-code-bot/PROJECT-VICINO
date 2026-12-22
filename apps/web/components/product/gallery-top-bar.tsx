@@ -13,6 +13,7 @@ import {
   Share2,
   Trash2,
 } from "lucide-react";
+import { toast } from "sonner";
 import { PublicationOptionsSheet, type PublicationOption } from "@/components/shared/publication-options-sheet";
 import { FavoriteButton } from "@/components/shared/favorite-button";
 import { useMuroSesion } from "@/components/auth/muro-sesion";
@@ -98,16 +99,16 @@ export function GalleryTopBar({
       try {
         await navigator.share({ title: productTitle, url: shareUrl });
         return;
-      } catch {
-        // User cancelled or share unavailable -> fall through to clipboard.
+      } catch (error) {
+        // Cerro la hoja: no queria compartir, asi que no se copia nada.
+        if (error instanceof DOMException && error.name === "AbortError") return;
       }
     }
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(shareUrl);
-      } catch {
-        // Best effort: ignore.
-      }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      toast.success("Enlace copiado");
+    } catch {
+      toast.error("No se pudo copiar el enlace");
     }
   }
 
