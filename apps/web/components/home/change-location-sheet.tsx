@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useMemo, startTransition } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -236,24 +236,24 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
   // Reset state al abrir
   useEffect(() => {
     if (!open || draftTouchedRef.current) return;
-    startTransition(() => {
-      setRecents(readRecents());
-      setCenter(previewPosition ?? PUEBLA_DEFAULT);
-      setView(previewPosition ?? PUEBLA_DEFAULT);
-      const previous = previewPosition;
-      setDraft(previous ? { ...previous, name: previous.name ?? "Mi ubicación", fullName: previous.fullName ?? "Mi ubicación", timestamp: Date.now() } : null);
-      setDraftRadius(previous?.radius !== undefined && isValidRadius(previous.radius) ? previous.radius : 10000);
-      setQuery("");
-      setResults([]);
-      setSearching(false);
-      setGpsError(null);
-      setRequestingGps(false);
-      setSearchNotice(null);
-      setSearchFailed(false);
-      setResolvingGpsLabel(false);
-      setGpsLabelError(null);
-      setSelectionReady(true);
-    });
+    // Sin startTransition: con una página en camino (elegir la zona ya la pide), React deja en espera las demás
+    // transiciones, y «Listo» se quedaba apagado hasta que llegaba.
+    setRecents(readRecents());
+    setCenter(previewPosition ?? PUEBLA_DEFAULT);
+    setView(previewPosition ?? PUEBLA_DEFAULT);
+    const previous = previewPosition;
+    setDraft(previous ? { ...previous, name: previous.name ?? "Mi ubicación", fullName: previous.fullName ?? "Mi ubicación", timestamp: Date.now() } : null);
+    setDraftRadius(previous?.radius !== undefined && isValidRadius(previous.radius) ? previous.radius : 10000);
+    setQuery("");
+    setResults([]);
+    setSearching(false);
+    setGpsError(null);
+    setRequestingGps(false);
+    setSearchNotice(null);
+    setSearchFailed(false);
+    setResolvingGpsLabel(false);
+    setGpsLabelError(null);
+    setSelectionReady(true);
   }, [open, previewPosition]);
 
   // Reverse geocode del centro para overlays del mapa
