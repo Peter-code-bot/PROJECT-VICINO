@@ -219,5 +219,6 @@ test("si falla la lectura lo dice: ni «sin reportes» ni «no encontrado»", as
   const sinEventos = await pintarCola({ errorEventos: FALLO });
   assert.match(sinEventos.texto, /No se pudo leer el evento/);
   assert.doesNotMatch(sinEventos.texto, /no encontrado/i);
-  assert.ok(sinEventos.sentry.captureException.llamadas.length >= 1);
+  // La pagina y la marca de seguridad infantil leen los eventos: avisa cada una.
+  assert.equal(sinEventos.sentry.captureException.llamadas.length, 2);
 });
