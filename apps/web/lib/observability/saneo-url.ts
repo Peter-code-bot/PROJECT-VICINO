@@ -1,8 +1,8 @@
 /**
  * URLs para Sentry sin coordenadas, sin la busqueda del panel de admin y sin
- * la query de las APIs que la usan para filtros o firmas. Funciones puras: no
- * leen el entorno ni tocan la red, y devuelven el MISMO texto si no habia nada
- * que quitar.
+ * la query de las APIs que la usan para filtros o firmas. No tocan la red, y
+ * devuelven el MISMO texto si no habia nada que quitar. Del entorno solo leen el
+ * interruptor de la bandeja unificada (sinUuids).
  *
  * Que se quita y por que:
  *
@@ -33,12 +33,13 @@
  *   persona vuelve de identificarse (rutaParaTerminarBaja).
  * - En la RUTA, aunque no haya query: el identificador del dispositivo de
  *   Apple Wallet (/api/wallet/apple/v1/devices/<dispositivo>/...), que lo
- *   identifica de forma estable. Sale como [redactado].
+ *   identifica de forma estable. Sale como [redactado]. Con la bandeja
+ *   unificada encendida, tambien los ids de un chat y de sus fotos (RUTA_DE_CHAT).
  * - Los parametros que la CDN de Vercel anade a la query de una ruta dinamica
  *   (nxtP<segmento>, nxtI<segmento>): repiten la ruta, dispositivo incluido.
  */
 
-import { REDACTADO, esClaveDeUbicacion } from "./saneo-coordenadas";
+import { REDACTADO, esClaveDeUbicacion, sinUuids } from "./saneo-coordenadas";
 
 /**
  * Hosts que llevan coordenadas, firmas o filtros en la query: se mandan sin
@@ -84,6 +85,11 @@ const PARAMETROS_DE_PERSONA: ReadonlySet<string> = new Set(["username", "elimina
  * dispositivo real. Sin cuantificadores anidados: la busqueda es lineal.
  */
 const DISPOSITIVO_DE_WALLET = /((?:^|[\\/])wallet[\\/]+apple[\\/]+v1[\\/]+devices[\\/]+)([^\\/?#]+)/gi;
+/**
+ * El chat abierto, /chat/<conversacion>, y sus fotos en Storage (CHAT_BUCKET):
+ * chat-media/<conversacion>/<cuenta que manda>/<foto>.
+ */
+const RUTA_DE_CHAT = /(?:^|[\\/])chat(?:-media)?[\\/][^?#\s]+/gi;
 /** [deviceId] en la plantilla de la ruta (http.route) o el [redactado] de una pasada anterior. */
 const MARCADOR_DE_RUTA = /^\[[^\]]*\]$/;
 
@@ -105,11 +111,16 @@ export function esParametroFuera(clave: string): boolean {
   );
 }
 
-/** La ruta (o lo que haya antes de ? y #) sin el identificador del dispositivo de Apple Wallet. */
+/**
+ * La ruta (o lo que haya antes de ? y #) sin el identificador del dispositivo de
+ * Apple Wallet ni, con la bandeja unificada, los de un chat.
+ */
 export function sanearRuta(ruta: string): string {
-  return ruta.replace(DISPOSITIVO_DE_WALLET, (coincidencia: string, prefijo: string, segmento: string) =>
-    MARCADOR_DE_RUTA.test(segmento) ? coincidencia : `${prefijo}${REDACTADO}`,
-  );
+  return ruta
+    .replace(DISPOSITIVO_DE_WALLET, (coincidencia: string, prefijo: string, segmento: string) =>
+      MARCADOR_DE_RUTA.test(segmento) ? coincidencia : `${prefijo}${REDACTADO}`,
+    )
+    .replace(RUTA_DE_CHAT, sinUuids);
 }
 
 function decodificarSeguro(texto: string): string {

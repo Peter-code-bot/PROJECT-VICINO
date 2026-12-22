@@ -194,6 +194,10 @@ async function main() {
     "@/hooks/use-visible-chat-read": "export const useVisibleChatRead=(chatId,userId,last,leer)=>{window.t16.leerHook={userId,conCuenta:leer!==undefined};};",
     "@/hooks/use-firmas-adjuntos": "export const useFirmasAdjuntos=()=>new Map();",
     "@/lib/haptics": "export const hapticMedium=()=>{};export const hapticLight=()=>{};",
+    // lib/observability/reportar.ts reaches it since the chat reports failed photos. The real
+    // one brings next/router, which esbuild cannot bundle for a browser.
+    "@sentry/nextjs": `const anotar=(que)=>()=>{window.t16.events.push('sentry:'+que);};
+      export const getClient=()=>({});export const captureException=anotar('captureException');export const captureMessage=anotar('captureMessage');`,
     "@/lib/realtime/canales-gestionados": "export const canalesGestionados=()=>({registrar:()=>()=>{},reintentar:()=>{}});export const refrescoCoalescido=()=>({solicitar:()=>{},cancelar:()=>{}});",
     "@/lib/realtime/recuperacion-conexion": "export const recuperacionConexion=()=>({reintentar(){},cancelar(){},pausar(){},esperando(){},confirmada(){},falloConsulta(){},estado(){}});",
   };
