@@ -59,6 +59,11 @@ por email y flujo CSAM.
 - `supabase/migrations/20261222230000_reportes_ritmo_por_motivo.sql`
   Por hora, una cuenta guarda hasta 10 reportes y, aparte, hasta 60 de seguridad
   infantil.
+- `supabase/migrations/20261223140000_publicacion_de_comunidad_al_eliminar.sql`
+  Una publicación o un comentario de comunidad que se elimina mientras está en
+  revisión por seguridad infantil se conserva oculto, con fecha en `eliminada_at`,
+  hasta que se desestima el último de esos reportes. Lo que se reportó por seguridad
+  infantil lo lee solo un admin.
 
 ### 1.2 API routes
 - `apps/web/app/api/reports/route.ts` (POST) — crea reportes con validación zod y
@@ -88,9 +93,11 @@ por email y flujo CSAM.
 - Sub-páginas: `/reviews`, `/listings`, `/users`, `/messages`,
   `/community-posts`, `/community-events`, `/critical`.
 - Componente compartido `report-row-actions.tsx` con acciones Resolver,
-  Restaurar, Desestimar (o las dos a la vez), Suspender (admin-only). Si lo
-  oculto se reportó por seguridad infantil, un moderador no lo restaura ni
-  cierra el reporte: la fila le dice que lo decide un admin.
+  Restaurar, Desestimar (o las dos a la vez), Suspender (admin-only). Lo que se
+  reportó por seguridad infantil lo decide un admin, y la fila lo dice: un moderador
+  solo puede ocultarlo, si sigue a la vista. En `/community-posts` tampoco lo ve.
+- Una publicación de comunidad que ya se eliminó y se conserva va marcada: no se
+  restaura, y desestimar su reporte pide confirmar porque la borra del todo.
 - `/hidden` («Contenido oculto»): lo que sigue oculto y ya no tiene un reporte
   abierto, para restaurarlo; un evento y su hilo cuentan como uno. Parte de los
   últimos 100 reportes cerrados de cada tipo. Solo un admin ve los mensajes, las

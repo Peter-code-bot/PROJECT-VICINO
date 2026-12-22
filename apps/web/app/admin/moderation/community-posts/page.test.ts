@@ -89,7 +89,7 @@ async function pintarCola({
     },
     alPedir: (peticion) => {
       if (peticion.recurso !== "community_posts") return undefined;
-      if (parametros(peticion).has("eliminada_at")) return filas(conservadas);
+      if (parametros(peticion).get("eliminada_at") === "not.is.null") return filas(conservadas);
       const pedidas = parametros(peticion).get("id") ?? "";
       return { status: 200, body: publicaciones.filter(({ id }) => pedidas.includes(String(id))) };
     },
@@ -120,6 +120,7 @@ async function pintarCola({
           "@vicino/shared",
           "@/components/admin/aviso-de-fallo",
           "@/lib/auth/require-admin-or-moderator-page",
+          "@/lib/admin/publicaciones-conservadas",
           "@/lib/admin/reporteros",
           "@/lib/comunidades/media",
         ],

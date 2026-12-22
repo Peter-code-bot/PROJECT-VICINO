@@ -92,6 +92,7 @@ async function abrir(
           "@/components/admin/aviso-de-fallo",
           "@/lib/auth/require-admin-page",
           "@/lib/auth/require-admin-or-moderator-page",
+          "@/lib/admin/publicaciones-conservadas",
           "@/lib/admin/reporteros",
           "@/lib/admin/seguridad-infantil",
           "@/lib/chat/attachments",

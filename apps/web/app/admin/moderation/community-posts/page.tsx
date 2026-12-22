@@ -8,6 +8,7 @@ import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderat
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { ReportRowActions } from "../report-row-actions";
+import { AVISO_DE_CONSERVADA, publicacionesConservadas } from "@/lib/admin/publicaciones-conservadas";
 import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 
@@ -62,16 +63,11 @@ export default async function CommunityPostsModerationPage() {
     Sentry.captureException(errorLectura, { tags: { action: "community_posts@moderation" } });
   }
 
-  // Lo que ya se elimino y se conserva: desestimar su reporte lo borra. Una base
-  // que todavia no tiene la columna (42703) no conserva ninguna.
-  const { data: eliminadas, error: errorEliminadas } = isAdmin && targetIds.length > 0
-    ? await supabase.from("community_posts").select("id").in("id", targetIds).not("eliminada_at", "is", null)
-    : { data: [], error: null };
-  const sinSaberSiSeConserva = errorEliminadas?.code === "42703" ? null : errorEliminadas;
-  if (sinSaberSiSeConserva) {
-    Sentry.captureException(sinSaberSiSeConserva, { tags: { action: "community_posts@conservadas" } });
+  // Desestimar el reporte de lo que se conserva lo borra: la fila tiene que saberlo.
+  const { conservadas, error: errorConservadas } = await publicacionesConservadas(supabase, isAdmin ? targetIds : []);
+  if (errorConservadas) {
+    Sentry.captureException(errorConservadas, { tags: { action: "community_posts@conservadas" } });
   }
-  const conservadas = new Set((eliminadas ?? []).map(({ id }) => id));
 
   // De lo que no ve, quien no es admin solo puede ocultar lo que sigue a la
   // vista. Se pregunta con el cliente de servidor, y nada mas que eso.
@@ -87,7 +83,7 @@ export default async function CommunityPostsModerationPage() {
   }
   const aLaVista = new Set((visibles ?? []).map(({ id }) => id));
 
-  const errorPosts = errorLectura ?? sinSaberSiSeConserva;
+  const errorPosts = errorLectura ?? errorConservadas;
   const leidas = errorPosts ? [] : posts ?? [];
   const postById = new Map(leidas.map((p) => [p.id, p]));
 
@@ -151,11 +147,7 @@ export default async function CommunityPostsModerationPage() {
 
                 {post ? (
                   <div className="rounded-md bg-muted/40 p-3 space-y-1.5">
-                    {conservada && (
-                      <p className="text-xs font-medium text-danger">
-                        Ya se eliminó de la comunidad. Se conserva mientras no se desestime el reporte.
-                      </p>
-                    )}
+                    {conservada && <p className="text-xs font-medium text-danger">{AVISO_DE_CONSERVADA}</p>}
                     {post.cuerpo.trim() !== "" && (
                       <p className="text-sm whitespace-pre-wrap break-words">{post.cuerpo}</p>
                     )}
