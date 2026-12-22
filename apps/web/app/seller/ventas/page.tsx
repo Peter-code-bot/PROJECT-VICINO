@@ -22,6 +22,7 @@ export default async function VentasPage() {
       buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio)
     `
     )
+    .throwOnError()
     .eq("seller_id", user.id)
     .order("created_at", { ascending: false })
     .limit(50);
@@ -30,6 +31,7 @@ export default async function VentasPage() {
   const { data: myReviews } = await supabase
     .from("reviews")
     .select("sale_confirmation_id")
+    .throwOnError()
     .eq("reviewer_id", user.id)
     .eq("review_type", "seller_to_buyer");
 
@@ -82,7 +84,7 @@ export default async function VentasPage() {
                     {/* created_at admite NULL: sin fecha no se pinta nada. `new Date(null)`
                         no falla, coacciona a 0 y pintaria "01/01/70" como si fuera real. */}
                     {s.created_at && (
-                      <span className="shrink-0">{new Date(s.created_at).toLocaleDateString('es-MX', {day: '2-digit', month: '2-digit', year: '2-digit'})}</span>
+                      <span className="shrink-0">{new Date(s.created_at).toLocaleDateString('es-MX', {day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'America/Mexico_City'})}</span>
                     )}
                     <span className="truncate max-w-[120px] sm:max-w-[200px]">{product?.titulo ?? "Producto"}</span>
                     {canReview && (
@@ -104,7 +106,8 @@ export default async function VentasPage() {
                   </span>
                   <span className="font-semibold text-sm">
                     {formatPrice(s.precio_acordado)}
-                    {s.cantidad > 1 && ` x${s.cantidad}`}
+                    {/* precio_acordado es el total de la venta, no el precio por pieza. */}
+                    {s.cantidad > 1 && ` total · ${s.cantidad} unidades`}
                   </span>
                 </div>
               </div>

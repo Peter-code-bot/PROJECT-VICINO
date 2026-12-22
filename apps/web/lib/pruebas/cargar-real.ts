@@ -185,6 +185,7 @@ export async function cargarReal<T>(relativo: string, opciones: OpcionesCarga = 
 /** Elemento de React tal como lo devuelve un componente de servidor sin renderizar. */
 interface Elemento {
   type: unknown;
+  key?: string | null;
   props?: { children?: unknown } & Record<string, unknown>;
 }
 
@@ -201,6 +202,17 @@ export function buscarElementos(nodo: unknown, tipo: unknown): Elemento[] {
   if (!esElemento(nodo)) return [];
   const propios = nodo.type === tipo ? [nodo] : [];
   return [...propios, ...buscarElementos(nodo.props?.children, tipo)];
+}
+
+/**
+ * Las props de los elementos cuyo `prop` vale `valor`. Para lo que buscarElementos
+ * no alcanza: un componente que el archivo no exporta, o un enlace por su href.
+ */
+export function buscarPorProp(nodo: unknown, prop: string, valor: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(nodo)) return nodo.flatMap((hijo) => buscarPorProp(hijo, prop, valor));
+  if (!esElemento(nodo)) return [];
+  const props = nodo.props ?? {};
+  return [...(props[prop] === valor ? [props] : []), ...buscarPorProp(props.children, prop, valor)];
 }
 
 /** Espia minimo: guarda los argumentos de cada llamada. */

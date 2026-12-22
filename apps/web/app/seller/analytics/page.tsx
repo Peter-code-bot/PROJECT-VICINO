@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
+import type { PostgrestError } from "@supabase/supabase-js";
 import {
   CANALES_ENLACE_NEGOCIO,
   ETIQUETAS_CANAL_ENLACE_NEGOCIO,
@@ -11,7 +12,8 @@ import { createClient } from "@/lib/supabase/server";
 import dynamic from "next/dynamic";
 import { SkeletonPanel } from "@/components/shared/loading-skeletons";
 import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
-import { metricsPeriod } from "@/lib/metricas/read-report";
+import { metricsPeriod, reporteTraeVentas } from "@/lib/metricas/read-report";
+import { diaEnCdmx } from "@/lib/actividad/marcar-visto";
 import { BehaviorPanel } from "@/components/metricas/behavior-panel";
 
 /**
@@ -31,6 +33,17 @@ const AnalyticsCharts = dynamic(
 
 export const metadata = { title: "Estadísticas" };
 
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+/** Un fallo no se pinta como cero: cero es un dato y esto no lo es. La pantalla lo dice y aqui queda el aviso. */
+function reportar(error: PostgrestError | null, query: string): void {
+  if (!error) return;
+  Sentry.captureException(error, {
+    tags: { surface: "seller-analytics", query },
+    contexts: { supabase: { code: error.code } },
+  });
+}
+
 export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ periodo?: string }> }) {
   const days = metricsPeriod((await searchParams).periodo);
   const supabase = await createClient();
@@ -39,33 +52,39 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
   const behavior = await loadBehaviorReport("vendedor", days);
+  const conGraficas = !reporteTraeVentas(behavior);
 
-  // Sales last 30 days
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+  // Hoy y los 29 dias anteriores, completos y en dias de Puebla (UTC-6 todo el año).
+  const ahora = new Date();
+  const desde = `${diaEnCdmx(new Date(ahora.getTime() - 29 * DIA_MS))}T00:00:00-06:00`;
 
-  const { data: recentSales } = behavior.estado !== "desactivado" ? { data: null } : await supabase
+  const { data: recentSales, error: errorVentas } = !conGraficas ? { data: null, error: null } : await supabase
     .from("sale_confirmations")
-    .select("completed_at, precio_acordado, products_services(titulo)")
+    .select("completed_at, product_id, products_services(titulo)")
     .eq("seller_id", user.id)
     .eq("status", "completed")
-    .gte("completed_at", thirtyDaysAgo.toISOString())
+    .gte("completed_at", desde)
     .order("completed_at", { ascending: true });
+  reportar(errorVentas, "sale_confirmations");
 
   // Aggregate by day
   const salesByDay: Record<string, number> = {};
-  const productSales: Record<string, number> = {};
+  // Por id y no por titulo: dos publicaciones pueden llamarse igual.
+  const productSales = new Map<string, { id: string; name: string; ventas: number }>();
 
   recentSales?.forEach((s) => {
     if (s.completed_at) {
-      const day = s.completed_at.slice(0, 10);
+      const day = diaEnCdmx(new Date(s.completed_at));
       salesByDay[day] = (salesByDay[day] ?? 0) + 1;
     }
     const product = Array.isArray(s.products_services)
       ? s.products_services[0]
       : s.products_services;
-    const name = product?.titulo ?? "Producto";
-    productSales[name] = (productSales[name] ?? 0) + 1;
+    productSales.set(s.product_id, {
+      id: s.product_id,
+      name: product?.titulo ?? "Producto",
+      ventas: (productSales.get(s.product_id)?.ventas ?? 0) + 1,
+    });
   });
 
   const dailyData = Object.entries(salesByDay).map(([date, count]) => ({
@@ -73,17 +92,16 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     ventas: count,
   }));
 
-  const topProducts = Object.entries(productSales)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5)
-    .map(([name, count]) => ({ name, ventas: count }));
+  const topProducts = [...productSales.values()]
+    .sort((a, b) => b.ventas - a.ventas)
+    .slice(0, 5);
 
   // Clics a los enlaces externos del negocio, por canal, en UNA consulta
   // (clics_enlaces_negocio_por_canal, 20261108230000: count agrupado, sin el
   // tope de 1000 filas de PostgREST). RLS deja ver solo los propios. Un clic es
   // una apertura del enlace y nada mas: no sabemos si hubo mensaje ni venta, y
   // la pantalla lo dice en voz alta.
-  const [{ data: conteos, error: errorClics }, { data: enlacesPropios }] = await Promise.all([
+  const [{ data: conteos, error: errorClics }, { data: enlacesPropios, error: errorEnlaces }] = await Promise.all([
     supabase.rpc("clics_enlaces_negocio_por_canal", { p_dias: 30 }),
     supabase
       .from("profiles")
@@ -93,13 +111,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       .eq("id", user.id)
       .maybeSingle(),
   ]);
-  if (errorClics) {
-    // Un fallo no se pinta como cero: cero es un dato y esto no lo es.
-    Sentry.captureException(errorClics, {
-      tags: { surface: "seller-analytics", query: "clics_enlaces_negocio_por_canal" },
-      contexts: { supabase: { code: errorClics.code } },
-    });
-  }
+  reportar(errorClics, "clics_enlaces_negocio_por_canal");
+  reportar(errorEnlaces, "profiles");
   const clicsPorCanal = new Map<string, number>((conteos ?? []).map((fila) => [fila.canal, Number(fila.clics)]));
   // Con trece canales, solo los que importan: los que el negocio tiene puestos
   // hoy y los que recibieron clics en estos 30 dias (aunque ya los haya quitado).
@@ -114,12 +127,17 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     <div className="space-y-6 min-w-0">
       <h1 className="text-xl font-bold truncate">Estadísticas</h1>
       <BehaviorPanel result={behavior} scope="vendedor" days={days} />
-      {behavior.estado === "desactivado" ? <div className="w-full min-w-0">
+      {errorVentas ? (
+        <p className="text-xs text-destructive" role="status">
+          No pudimos cargar tus ventas ahora. Recarga en un momento.
+        </p>
+      ) : null}
+      {conGraficas && !errorVentas ? <div className="w-full min-w-0">
         <AnalyticsCharts dailyData={dailyData} topProducts={topProducts} />
       </div> : null}
       <section className="space-y-3">
         <h2 className="text-sm font-medium">Clics a tus enlaces (últimos 30 días)</h2>
-        {canalesAMostrar.length === 0 ? (
+        {canalesAMostrar.length === 0 && !errorEnlaces ? (
           <p className="text-sm text-muted-foreground">Todavía no tienes enlaces de contacto ni redes en tu perfil.</p>
         ) : null}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -134,6 +152,11 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             </div>
           ))}
         </div>
+        {errorEnlaces ? (
+          <p className="text-xs text-destructive" role="status">
+            No pudimos cargar tus enlaces ahora. Recarga en un momento.
+          </p>
+        ) : null}
         {errorClics ? (
           <p className="text-xs text-destructive" role="status">
             No pudimos cargar los clics ahora. Recarga en un momento.

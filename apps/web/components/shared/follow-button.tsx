@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toggleFollowStore } from "@/app/actions";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
-import { toast } from "sonner";
+import { avisarError } from "@/lib/avisar-error";
 import { useMuroSesion } from "@/components/auth/muro-sesion";
 
 export interface FollowButtonProps {
@@ -38,7 +38,7 @@ export function FollowButton({
         return () => setFollowing(following); // rollback
       },
       onError: (err) => {
-        toast.error(err instanceof Error ? err.message : "No se pudo seguir a la tienda");
+        avisarError(err instanceof Error ? err.message : "No se pudo seguir a la tienda");
       }
     }
   );

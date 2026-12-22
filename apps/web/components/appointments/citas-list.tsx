@@ -6,6 +6,7 @@ import { useState, useMemo } from "react";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { CalendarOff, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import Link from "next/link";
 
 interface Appointment {
@@ -43,7 +44,9 @@ function unwrap<T>(val: T | T[] | null): T | null {
 
 export function CitasList({ appointments, currentUserId }: Props) {
   const [tab, setTab] = useState<"proximas" | "pasadas" | "canceladas">("proximas");
-  const today = new Date().toISOString().split("T")[0]!;
+  const ahora = new Date();
+  const today = partesEnPuebla(ahora.toISOString()).fecha;
+  const tomorrow = partesEnPuebla(new Date(ahora.getTime() + 86400000).toISOString()).fecha;
 
   const groups = useMemo(() => {
     const proximas: Appointment[] = [];
@@ -109,7 +112,7 @@ export function CitasList({ appointments, currentUserId }: Props) {
           </p>
           <p className="text-sm text-[color:var(--fg-muted)] max-w-xs">
             {tab === "proximas" && "Cuando agendes o recibas citas, aparecerán aquí."}
-            {tab === "pasadas" && "Tu historial de citas completadas aparecerá aquí."}
+            {tab === "pasadas" && "Tus citas pasadas aparecerán aquí."}
             {tab === "canceladas" && "Las citas canceladas aparecerán aquí."}
           </p>
         </div>
@@ -120,10 +123,8 @@ export function CitasList({ appointments, currentUserId }: Props) {
             const other = unwrap(isBuyer ? a.seller : a.buyer);
             const product = unwrap(a.products_services);
             const d = new Date(a.appointment_date + "T12:00:00");
-            const todayDate = new Date();
             const isToday = a.appointment_date === today;
-            const tmrw = new Date(todayDate.getTime() + 86400000).toISOString().split("T")[0];
-            const isTomorrow = a.appointment_date === tmrw;
+            const isTomorrow = a.appointment_date === tomorrow;
             const dayLabel = isToday ? "Hoy" : isTomorrow ? "Mañana" : d.toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" });
             const [h, m] = a.appointment_start.split(":");
             const hr = parseInt(h ?? "0");
@@ -141,7 +142,7 @@ export function CitasList({ appointments, currentUserId }: Props) {
                         <span className="text-xs text-[color:var(--fg-muted)]">{isBuyer ? "Con" : "Para"}</span>
                         <span className="text-sm font-semibold text-[color:var(--fg)] truncate">{publicProfileName(other)}</span>
                       </div>
-                      {product && <p className="text-sm text-[color:var(--fg)] truncate mb-1">{product.titulo}</p>}
+                      <p className="text-sm text-[color:var(--fg)] truncate mb-1">{product?.titulo ?? "Publicación que ya no está visible"}</p>
                       <div className="flex items-center gap-1.5 text-xs">
                         <Clock className="w-3 h-3 text-[color:var(--fg-muted)] shrink-0" />
                         <span className="text-[color:var(--fg-muted)] tabular-nums">

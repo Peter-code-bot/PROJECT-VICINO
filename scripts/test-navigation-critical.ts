@@ -124,6 +124,7 @@ const productMocks = {
   "@/lib/supabase/admin": "export const createAdminClient=()=>globalThis.__testClient;",
   "@/lib/geo/ubicacion-publica-servidor": "export const leerUbicacionPublica=async()=>({estado:'ok',ubicacion:{disponible:false,precision:'aproximada',revision:0,decimales:2,punto:null}});",
   "@/lib/public-product": "export const publicProduct=row=>row;",
+  "@/lib/comunidades/eventos/hora-puebla": "export const partesEnPuebla=()=>({fecha:'2026-12-22',hora:'12:00'});",
   "@sentry/nextjs": "export const captureMessage=()=>{};export const captureException=()=>{};",
 };
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { assignRole, removeRole } from "./actions";
 import { Shield, ShieldCheck, Loader2 } from "lucide-react";
 
@@ -58,9 +59,11 @@ export function RoleActions({ userId, currentRoles, cuenta }: RoleActionsProps) 
     if (!pendiente || loading) return;
     setLoading(true);
     setError(null);
-    const res = pendiente.tieneRol
-      ? await removeRole(userId, pendiente.rol, clave)
-      : await assignRole(userId, pendiente.rol, clave);
+    const res = await sinLanzar(
+      pendiente.tieneRol
+        ? removeRole(userId, pendiente.rol, clave)
+        : assignRole(userId, pendiente.rol, clave),
+    );
     setLoading(false);
     // Descartar el retorno hacia que un fallo (rate limit, RLS) se viera igual
     // que un exito: la pantalla se refrescaba con los mismos roles y no habia
@@ -116,6 +119,7 @@ export function RoleActions({ userId, currentRoles, cuenta }: RoleActionsProps) 
       {pendiente &&
         createPortal(
           <div
+            data-modal-open="true"
             role="dialog"
             aria-modal="true"
             aria-label="Confirmar acción de seguridad"

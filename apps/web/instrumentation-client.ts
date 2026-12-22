@@ -3,6 +3,7 @@ import { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseIntegration } from "@supabase/sentry-js-integration";
 import { iniciarSentryNativo, empezarRutaNativa } from "./lib/observability/sentry-nativo";
 import { antesDeEnviarError } from "./lib/observability/ruido-conocido";
+import { esFalloDeRed } from "./lib/net/fallo-de-red";
 import {
   integracionSaneoDeReplay,
   opcionesDeReplay,
@@ -22,13 +23,33 @@ const isCapacitor =
     ?.isNativePlatform?.() === true;
 
 /**
+ * La integracion reporta todo `{ error }` de supabase-js, y tres no son fallos de
+ * la app. Quien hizo la consulta recibe el error igual.
+ * - La que cancelamos nosotros (VICINO-WEB-20 y 21): el latido de presencia al
+ *   ocultar la pantalla. Si avisan lo que se corta por tiempo, que aborta con un
+ *   TimeoutError como fetchConLimite, y el cerrojo (lock) de la sesion que robo
+ *   otra pestaña, que el navegador tambien llama AbortError.
+ * - Un corte de red del telefono: supabase-js le antepone "TypeError: ".
+ * - La reseña repetida: ya estaba publicada y la pantalla lo dice.
+ */
+function noEsUnFallo(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    /^AbortError: (?!.*\block\b)/i.test(error.message) ||
+    esFalloDeRed(new Error(error.message.replace(/^TypeError: /, ""))) ||
+    error.message === 'duplicate key value violates unique constraint "unique_review_per_sale"'
+  );
+}
+
+/**
  * Lo unico que @supabase/sentry-js-integration lee del SDK (v8.js:156-232 en
  * 0.3.0). Si una version nueva de la integracion usa algo mas, hay que anadirlo
  * aqui: su tipo (index.d.ts) exige las tres funciones.
  */
 const sentryParaSupabase = {
   startInactiveSpan: Sentry.startInactiveSpan,
-  captureException: Sentry.captureException,
+  captureException: (error: unknown, pista?: Parameters<typeof Sentry.captureException>[1]) =>
+    noEsUnFallo(error) ? undefined : Sentry.captureException(error, pista),
   addBreadcrumb: Sentry.addBreadcrumb,
   SEMANTIC_ATTRIBUTE_SENTRY_OP: Sentry.SEMANTIC_ATTRIBUTE_SENTRY_OP,
   SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN: Sentry.SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN,

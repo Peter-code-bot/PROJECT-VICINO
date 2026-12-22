@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { createClient } from "@/lib/supabase/client";
 import { nombrarModerador, quitarModerador } from "@/app/(marketplace)/comunidades/actions";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import type { MiembroComunidad } from "@/lib/comunidades/tipos";
 import type { PadronCompartido } from "./use-padron";
 
@@ -63,9 +64,11 @@ export function ModeradoresPanel({ communityId, padron, topeModeradores, error }
     setEnCurso(m.user_id);
     const rolPrevio = m.role;
     cambiarRol(m.user_id, nombrar ? "moderator" : "member");
-    const r = nombrar
-      ? await nombrarModerador({ community_id: communityId, user_id: m.user_id })
-      : await quitarModerador({ community_id: communityId, user_id: m.user_id });
+    const r = await sinLanzar(
+      nombrar
+        ? nombrarModerador({ community_id: communityId, user_id: m.user_id })
+        : quitarModerador({ community_id: communityId, user_id: m.user_id }),
+    );
     setEnCurso(null);
     if ("error" in r) {
       cambiarRol(m.user_id, rolPrevio);
@@ -102,7 +105,7 @@ export function ModeradoresPanel({ communityId, padron, topeModeradores, error }
                   {esOwner && <Crown className="h-3.5 w-3.5 shrink-0 text-[color:var(--gold,#D4A853)]" aria-label="Administra" />}
                   {esMod && <Shield className="h-3.5 w-3.5 shrink-0 text-[color:var(--brand-hi)]" aria-label="Modera" />}
                 </div>
-                <p className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
+                <p suppressHydrationWarning className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
               </div>
               {!esOwner && (
                 <button

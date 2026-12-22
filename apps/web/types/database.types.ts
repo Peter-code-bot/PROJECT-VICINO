@@ -2695,6 +2695,7 @@ export type Database = {
       pagos_cuentas_vendedor: {
         Row: {
           actualizada_at: string
+          codigos_contados_desde: string | null
           creada_at: string
           cuenta_externa_id: string | null
           estado: string
@@ -2710,6 +2711,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           actualizada_at?: string
+          codigos_contados_desde?: string | null
           creada_at?: string
           cuenta_externa_id?: string | null
           estado?: string
@@ -2724,6 +2726,7 @@ export type Database = {
         }
         Update: {
           actualizada_at?: string
+          codigos_contados_desde?: string | null
           creada_at?: string
           cuenta_externa_id?: string | null
           estado?: string
@@ -5173,12 +5176,12 @@ export type Database = {
         Args: { p_community_id: string }
         Returns: boolean
       }
-      estado_confirmacion_legal: {
-        Args: Record<PropertyKey, never>
-        Returns: Json
-      }
       establecer_publicacion_guardada: {
         Args: { p_guardada: boolean; p_post_id: string }
+        Returns: Json
+      }
+      estado_confirmacion_legal: {
+        Args: Record<PropertyKey, never>
         Returns: Json
       }
       estado_cuota_fundacion: {
@@ -5508,6 +5511,14 @@ export type Database = {
         Returns: {
           is_frozen: boolean
           period: string
+        }[]
+      }
+      get_booked_ranges: {
+        Args: { p_date: string; p_product_id: string }
+        Returns: {
+          appointment_date: string
+          appointment_end: string
+          appointment_start: string
         }[]
       }
       get_booked_slots: {
@@ -6296,6 +6307,7 @@ export type Database = {
         Args: { p_actor_id: string; p_nota: string; p_user_id: string }
         Returns: undefined
       }
+      pagos_disputa_abierta: { Args: { p_orden_id: string }; Returns: boolean }
       pagos_exigir_admin: {
         Args: { p_actor_id: string; p_nota: string }
         Returns: undefined
@@ -6336,6 +6348,10 @@ export type Database = {
       pagos_purgar_eventos: {
         Args: Record<PropertyKey, never>
         Returns: number
+      }
+      pagos_reactivar_cuenta: {
+        Args: { p_actor_id: string; p_nota: string; p_user_id: string }
+        Returns: Json
       }
       pagos_reconciliar_pago: {
         Args: {
@@ -7579,6 +7595,7 @@ export type Database = {
         | "message"
         | "review"
         | "community_post"
+        | "community_event"
       request_status: "open" | "closed" | "expired"
       review_type: "buyer_to_seller" | "seller_to_buyer"
       sale_status:
@@ -7762,6 +7779,7 @@ export const Constants = {
         "message",
         "review",
         "community_post",
+        "community_event",
       ],
       request_status: ["open", "closed", "expired"],
       review_type: ["buyer_to_seller", "seller_to_buyer"],

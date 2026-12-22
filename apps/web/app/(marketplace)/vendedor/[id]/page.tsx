@@ -184,7 +184,8 @@ export default async function VendedorPage({ params }: Props) {
         products={products ?? []}
         reviewsAsSeller={reviewsAsSeller ?? []}
         reviewsAsBuyer={reviewsAsBuyer ?? []}
-        isVendedor={publicProfile.es_vendedor ?? false}
+        // Aqui dice si quien MIRA puede publicar y ordenar: solo en su propia tienda.
+        isVendedor={currentUserId === id && (publicProfile.es_vendedor ?? false)}
         currentUserId={currentUserId}
       />
     </div>

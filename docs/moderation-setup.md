@@ -34,14 +34,33 @@ por email y flujo CSAM.
   triggers `BEFORE UPDATE/DELETE` con `RAISE EXCEPTION` en
   `critical_reports` y `audit_log` (defense-in-depth contra
   `service_role` BYPASSRLS).
+- `supabase/migrations/20261221201500_moderacion_permisos_del_equipo.sql`
+  Quien modera no decide sobre su propio contenido, los reportes cambian de
+  estado solo por los RPC del panel y cada veredicto de verificación escribe
+  su fila de `audit_log` en la misma transacción.
+- `supabase/migrations/20261221203500_reports_tipo_evento.sql` y
+  `supabase/migrations/20261221203600_moderacion_de_eventos.sql`
+  El evento de comunidad como contenido reportable (`community_event`): se
+  oculta y se restaura por su id, junto con su hilo si lo tiene.
+- `supabase/migrations/20261221220500_reportes_ritmo_y_aviso_anotado.sql`
+  Hasta 10 reportes por hora y por cuenta, contados al guardar, y la fila de
+  `audit_log` del aviso a la autoridad en la misma transacción que el aviso.
+- `supabase/migrations/20261222160000_reportes_comprobados.sql`
+  Qué se puede reportar lo decide la base al guardar: lo que existe y no es
+  propio, lo vea o no en ese momento quien reporta; un mensaje, solo quien está en
+  esa conversación. Los de seguridad infantil no entran en el tope de 10: se
+  guardan siempre y mandan hasta 10 correos por hora y cuenta. Al borrar el hilo de
+  un evento, sus reportes pasan al evento y se cuentan otra vez.
 
 ### 1.2 API routes
-- `apps/web/app/api/reports/route.ts` (POST) — crea reportes con validación zod,
-  self-report check, manejo amistoso de UNIQUE constraint, rate limit aplicado
-  vía middleware (10/hora/IP en `lib/security/rate-limit.ts`).
-- `apps/web/app/api/admin/report-webhook/route.ts` (POST) — handler del
-  Database Webhook de Supabase. Verifica `x-webhook-secret`, manda email vía
-  Resend, dedup de bursts (>5 en 5 min), email URGENTE para CSAM.
+- `apps/web/app/api/reports/route.ts` (POST) — crea reportes con validación zod y
+  rate limit en la propia ruta (10/hora por cuenta y 30/hora por IP, en
+  `lib/rate-limit.ts`; los de seguridad infantil, solo 30/minuto por cuenta). No
+  busca el contenido: contesta 403, 404, 409 o 429 según lo que la base rechace al
+  guardar, que repite el tope por cuenta.
+- `apps/web/app/api/admin/report-webhook/route.ts` (POST) — lo llama el trigger
+  `report-notifier` al guardar un reporte. Verifica `x-webhook-secret`, manda
+  email vía Resend, dedup de bursts (>5 en 5 min), email URGENTE para CSAM.
 
 ### 1.3 Frontend
 - Modal: `apps/web/components/moderation/report-modal.tsx`
@@ -54,12 +73,14 @@ por email y flujo CSAM.
   - `app/(marketplace)/perfil/profile-header.tsx` (perfil público)
   - `app/(marketplace)/perfil/profile-tabs.tsx` (reseñas en perfil)
   - `app/(marketplace)/chat/[id]/chat-window.tsx` (mensajes ajenos)
+  - `components/comunidades/eventos/evento-detalle.tsx` (evento, con sesión)
 
 ### 1.4 Admin panel
-- Índice `/admin/moderation` con 4 cards + banner CSAM.
-- Sub-páginas: `/reviews`, `/listings`, `/users`, `/messages`, `/critical`.
+- Índice `/admin/moderation` con una card por tipo de contenido + banner CSAM.
+- Sub-páginas: `/reviews`, `/listings`, `/users`, `/messages`,
+  `/community-posts`, `/community-events`, `/critical`.
 - Componente compartido `report-row-actions.tsx` con acciones Resolver,
-  Desestimar, Suspender (admin-only).
+  Restaurar, Desestimar (o las dos a la vez), Suspender (admin-only).
 - Form CSAM `critical/critical-report-form.tsx` para registrar denuncia.
 
 ### 1.5 Legales
@@ -84,7 +105,7 @@ openssl rand -hex 32
 ```
 Guardar el resultado en lugar seguro.
 
-### 2.3 Configurar variables de entorno (Netlify Dashboard)
+### 2.3 Configurar variables de entorno (Vercel)
 Para preview Y producción:
 ```
 RESEND_API_KEY=<api key de Resend>
@@ -103,22 +124,18 @@ O desde el Dashboard: Database > Migrations > Apply.
 
 > ⚠️ **Backup primero.** En producción haz `supabase db dump` antes de aplicar.
 
-### 2.5 Crear el Database Webhook en Supabase Dashboard
-1. Database > Webhooks > Create a new webhook.
-2. Configuración:
-   - **Name:** `report-notifier`
-   - **Table:** `public.reports`
-   - **Events:** `Insert` (solo)
-   - **Type:** HTTP Request
-   - **HTTP Method:** POST
-   - **URL:** `https://<dominio-de-prod>/api/admin/report-webhook`
-   - **HTTP Headers:**
-     - `Content-Type: application/json`
-     - `x-webhook-secret: <SUPABASE_WEBHOOK_SECRET>`
-3. Save.
+### 2.5 El aviso por correo de cada reporte
+El trigger `report-notifier` lo crean las migraciones
+(`20260826070000_report_notifier_prod_url_and_vault_secret.sql`). No hay que
+crear un webhook en Database > Webhooks: otro sobre `public.reports` mandaría
+cada correo dos veces.
 
-> Esta config NO se guarda en el repo (UI-only). Documentarla aquí es la
-> única forma de no perderla al recrear el proyecto.
+Solo falta el secreto en Vault (Dashboard > Vault): uno llamado
+`webhook_secret`, con el mismo valor que `SUPABASE_WEBHOOK_SECRET` en Vercel.
+Sin él, el reporte se guarda pero no sale ningún correo.
+
+La ruta manda por hora hasta 30 correos de seguridad infantil y, aparte, hasta 30
+de los demás. Lo que pase de ahí está en el panel.
 
 ### 2.6 Asignar rol admin
 Desde el panel: `/admin/users` → «Hacer Admin» o «Hacer Mod», y la clave de
@@ -153,7 +170,9 @@ infantil`:
 1. **No abrir el contenido en presencia de terceros.** Acceder solo desde el
    panel admin en una sesión privada.
 2. **Recopilar evidencia:** capturas del contenido, target_id, reporter info.
-   El target ya quedó auto-oculto por trigger, pero el row sigue en DB.
+   Comprobar en el panel si ya está oculto: una cuenta no se oculta sola, y el
+   contenido puede no estarlo si esa persona ya reportó tres veces por este motivo
+   en 24 horas.
 3. **Presentar denuncia:**
    - **Policía Cibernética CDMX:** policia.cibernetica@ssc.cdmx.gob.mx · 55 5242-5100 ext 5086
    - **Policía Cibernética Puebla:** 222 219 8155
@@ -198,8 +217,10 @@ infantil`:
    - Banner rojo en `/admin/moderation`.
 
 ### 4.5 Rate limit
-1. Hacer 11 POST consecutivos a `/api/reports` desde la misma IP.
-2. El 11º debe responder 429 con `Retry-After`.
+1. Con una misma cuenta, enviar 11 reportes de contenidos distintos en menos de
+   una hora, con un motivo que no sea «Seguridad infantil».
+2. El 11º debe responder 429.
+3. Uno más, con motivo «Seguridad infantil», se guarda.
 
 ### 4.6 Self-report
 1. Como B (autor), intentar reportar tu propio producto via el modal.
@@ -210,6 +231,10 @@ infantil`:
 1. Como A, reportar el mismo producto dos veces.
 2. El segundo intento responde 409 con toast informativo "Ya reportaste este
    contenido".
+
+### 4.8 Reportar a quien se acaba de bloquear
+1. Como A, abrir el perfil de B y elegir "⋯" → "Bloquear usuario".
+2. En ese mismo menú, "Reportar usuario" → motivo → enviar. Se guarda.
 
 ---
 
@@ -222,16 +247,15 @@ escala MVP/Closed Testing. **Migrar a Vercel KV o Upstash Redis** cuando
 volumen lo justifique.
 
 ### 5.2 Webhook secret simple
-Se valida con comparación `===` (no HMAC, no `timingSafeEqual`). Suficiente
-para esta etapa porque (a) el secret tiene 256 bits de entropía y (b)
-Supabase enviará el webhook desde IPs conocidas. **TODO post-MVP:** migrar
-a HMAC del payload con `timingSafeEqual` cross-runtime para resistir leaks
-de logs.
+Se compara en tiempo constante (`timingSafeEqual`), pero el secreto no firma el
+cuerpo: no es un HMAC. Suficiente para esta etapa, con un secreto de 256 bits.
+**TODO post-MVP:** migrar a HMAC del payload.
 
-### 5.3 Auto-hide solo en `listing` y `review`
+### 5.3 Auto-hide a los 3 reportes: no en `user` ni en `message`
+`listing`, `review`, `community_post` y `community_event` se ocultan solos.
 Para `user` y `message`, el threshold de 3 reportes NO oculta automáticamente
-(riesgo de abuso > beneficio). Solo CSAM dispara auto-hide en estos targets.
-El admin debe ocultarlos manualmente via panel.
+(riesgo de abuso > beneficio). A un mensaje lo oculta un reporte de seguridad
+infantil; una cuenta no se oculta sola con ningún motivo, la suspende un admin.
 
 ### 5.4 Sin push notifications
 El admin se entera por email. Latencia depende del check de inbox. En el
@@ -253,13 +277,14 @@ nativa via Capacitor plugin de gestos.
 ### 5.7 CSAM auto-hide unilateral sin threshold (known tradeoff)
 A diferencia del auto-hide normal (`auto_hide_on_threshold` requiere 3+
 reportes activos), CSAM dispara `handle_child_safety_report` con un solo
-reporte. El target queda oculto inmediatamente, sin importar quién reporta
-ni si el reporte es genuino.
+reporte (en un evento, `reporte_oculta_evento`). El contenido queda oculto
+inmediatamente, sea o no genuino el reporte, salvo que esa cuenta ya lleve tres
+por este motivo en 24 horas.
 
 **Riesgo de abuso:** un atacante con 1 cuenta puede reportar a un competidor
 o a contenido legítimo con `reason='child_safety'` y ese target queda oculto
-hasta intervención manual del admin. Aplica a los 4 tipos: `listing`,
-`review`, `user`, `message`.
+hasta intervención manual del admin. Aplica al contenido (`listing`, `review`,
+`message`, `community_post` y `community_event`), no a las cuentas.
 
 **Por qué se acepta:** la prioridad legal de Compliance MX (Policía
 Cibernética / FGR) supera el costo de no ocultar contenido CSAM real durante
@@ -273,9 +298,9 @@ un falso negativo expone contenido CSAM real durante horas.
    hora desde la alerta. Si el reporte es abusivo:
    a. **Desestimar** el reporte en `/admin/moderation/users` (o el target
       type correspondiente). Esto cambia `reports.status='dismissed'`.
-   b. **Unhide manual** del target: `UPDATE products_services SET is_hidden
-      = FALSE WHERE id = ...` (o equivalente para los otros 3 tipos),
-      registrado en `audit_log` vía la action server-side.
+   b. **Restaurar** el contenido desde la misma fila de su cola
+      («Desestimar y restaurar» hace las dos cosas); queda en `audit_log`.
+      Una cuenta la restaura un admin con la clave de seguridad del panel.
    c. **Considerar suspender al reporter** si el patrón de abuso es
       reiterado (≥2 falsos positivos child_safety en 30 días).
 3. **`critical_reports` row queda registrado** (es inmutable post-Fase 5
@@ -285,7 +310,7 @@ un falso negativo expone contenido CSAM real durante horas.
 **Métricas a monitorear (post-MVP):**
 - % de `critical_reports` que terminan con `reports.status='dismissed'`
   (proxy de tasa de abuso). Si > 30% sostenido, evaluar threshold=2 para
-  `user` y `message`.
+  `message`.
 - Tiempo medio entre reporte CSAM y resolución admin. Objetivo < 1h.
 
 ---
@@ -303,10 +328,11 @@ payload, comparado con `timingSafeEqual`.
 Eliminar también el trigger `trg_reviews_sync_visibility`. La fuente única
 pasa a ser `reviews.is_hidden` y `public.reports`.
 
-### 6.3 Migrar rate limit a Vercel KV
-**Cuándo:** cuando volumen >= 1000 reportes/mes.
-**Qué:** reemplazar `Map` in-memory en `lib/security/rate-limit.ts` por
-Vercel KV / Upstash Redis para que el límite sea consistente cross-isolate.
+### 6.3 Rate limit compartido entre instancias (hecho)
+`lib/rate-limit.ts` usa Upstash Redis. Además, la base cuenta los reportes de
+cada cuenta al guardarlos (`20261221220500`), así que ese tope vale aunque
+Upstash no responda. Los de seguridad infantil no entran en él
+(`20261222160000`): la ruta solo les pone 30 por minuto y cuenta.
 
 ### 6.4 Migrar ReportModal a Drawer
 **Cuándo:** cuando se ejecute el bloque de a11y estructural (Bloque 7).
@@ -322,11 +348,9 @@ derivado de reportes y bloqueos. Esta corrida NO modifica el aviso.
 
 ### 6.6 Coordinación con Bloque 6 (auth security middleware)
 **Cuándo:** cuando se ejecute Bloque 6.
-**Qué:** el rate limit de `/api/reports` está implementado dentro del
-`middleware.ts` existente vía la entrada en `RATE_LIMITS`. Cuando Bloque 6
-introduzca middleware adicional para auth/login/register, **mantener un
-solo `middleware.ts` con un `matcher`** y consolidar reglas de rate limit en
-el mismo `RATE_LIMITS` map.
+**Qué:** el rate limit de `/api/reports` va en la propia ruta, con los límites de
+`lib/rate-limit.ts`; `proxy.ts` no lo aplica. Un límite nuevo para auth, login o
+registro se define en ese mismo archivo.
 
 ### 6.7 Auto-recálculo de ratings cuando admin oculta review
 **Cuándo:** mejora menor.
@@ -350,7 +374,7 @@ trigger AFTER UPDATE OF is_hidden que dispare el recálculo.
 | Webhook handler | `apps/web/app/api/admin/report-webhook/route.ts` |
 | Modal de reporte | `apps/web/components/moderation/report-modal.tsx` |
 | Bloqueo de usuario | `apps/web/lib/moderation/use-block-user.ts` |
-| Rate limit config | `apps/web/lib/security/rate-limit.ts` |
+| Rate limit config | `apps/web/lib/rate-limit.ts` |
 | Acciones server admin | `apps/web/app/admin/moderation/actions.ts` |
 | Tipos compartidos | `packages/shared/src/validators/moderation.ts` |
 | T&C secciones 13–14 | `apps/web/app/(marketplace)/terminos/page.tsx` |

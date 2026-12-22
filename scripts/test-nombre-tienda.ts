@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import vm from "node:vm";
 import { PGlite } from "@electric-sql/pglite";
-import { publicProfileName, publicProfileSearchFilter } from "../packages/shared/src/utils/profile-name";
+import { publicProfileName, publicProfileSearchFilter, searchPattern } from "../packages/shared/src/utils/profile-name";
 import { updateProfileSchema } from "../packages/shared/src/validators/profile";
 import { loadChatCatalog } from "../apps/web/lib/chat/catalogo-chat";
 
@@ -49,11 +49,11 @@ test("store activation rejects missing/blank names; individual profiles remain e
 });
 
 test("search values keep punctuation and quotes inside one PostgREST value", async () => {
-  const pattern = '%Zafiro, ("local")\\%';
-  const filter = publicProfileSearchFilter(pattern);
-  const match = /nombre_negocio\.ilike\.("(?:\\.|[^"\\])*")/.exec(filter);
+  const typed = 'Zafiro, ("local")\\%';
+  const filter = publicProfileSearchFilter(typed);
+  const match = /nombre_negocio\.imatch\.("(?:\\.|[^"\\])*")/.exec(filter);
   assert.ok(match);
-  assert.equal(JSON.parse(match[1]!), pattern);
+  assert.equal(JSON.parse(match[1]!), searchPattern(typed));
   assert.ok(filter.includes("and(es_vendedor.eq.true,seller_type.eq.business,"));
   // Exercise the real Supabase URL builder; no HTTP request is sent.
   const { PostgrestClient } = createRequire(webRequire.resolve("@supabase/supabase-js"))("@supabase/postgrest-js");
@@ -107,13 +107,13 @@ test("real profile action authenticates, validates, and awaits global cache inva
     "@/lib/supabase/server": { createClient: async () => ({ auth: { getUser: async () => ({ data: { user: actor ? { id: actor } : null } }) }, rpc: async () => { writes++; return { error: fail ? { message: "offline" } : null }; } }) },
     "@/lib/rate-limit": { writeRateLimit: {}, enforce: async () => ({ ok: true }) },
     "@/lib/revalidate-session": { revalidatePath: async (route: string, type: string) => { await Promise.resolve(); assert.equal(route, "/"); assert.equal(type, "layout"); invalidated = true; } },
-    "@sentry/nextjs": {},
+    "@sentry/nextjs": { captureException: () => undefined },
   });
   const form = new FormData(); form.set("nombre", store.nombre); form.set("es_vendedor", "on"); form.set("seller_type", "business");
   assert.ok((await updateProfile(form)).error); assert.equal(writes, 0);
   form.set("nombre_negocio", "Zafiro"); actor = null;
   assert.equal((await updateProfile(form)).error, "No autenticado"); assert.equal(writes, 0);
-  actor = store.id; fail = true; assert.equal((await updateProfile(form)).error, "offline"); assert.equal(invalidated, false);
+  actor = store.id; fail = true; assert.equal((await updateProfile(form)).error, "No se pudo guardar tu perfil. Intenta de nuevo."); assert.equal(invalidated, false);
   fail = false; assert.equal((await updateProfile(form)).success, true); assert.equal(invalidated, true);
 });
 

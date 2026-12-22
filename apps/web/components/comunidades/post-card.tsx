@@ -21,6 +21,7 @@ import {
 import { formatRelativeTime, TRUST_LEVELS, type TrustLevel } from "@vicino/shared";
 import { cn } from "@/lib/utils";
 import { hapticLight } from "@/lib/haptics";
+import { enlaceAlChat } from "@/lib/chat/entrada-chat";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { PublicationOptionsSheet, type PublicationOption } from "@/components/shared/publication-options-sheet";
@@ -194,6 +195,7 @@ export function ImagenesPublicacion({
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
           onClick={() => setAbierta(null)}
+          data-modal-open="true"
           role="dialog"
           aria-modal="true"
           aria-label="Imagen ampliada"
@@ -490,10 +492,7 @@ export function PostCard({
 
         {puedoEscribirle && (
           <Link
-            href={`/chat?seller=${local.author_id}`}
-            // Esa URL ABRE una conversacion al renderizarse en el servidor: una
-            // precarga jamas debe ejecutarla.
-            prefetch={false}
+            {...enlaceAlChat({ vendedorId: local.author_id })}
             aria-label={`Escribirle a ${local.author_nombre} por chat`}
             className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-[color:var(--brand-hi)] transition-colors hover:bg-[color:var(--brand-tint-strong)]"
           >

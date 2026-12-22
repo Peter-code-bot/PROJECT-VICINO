@@ -4,7 +4,7 @@ import type { DecimalesRejilla, PrecisionUbicacion } from "@/lib/geo/ubicacion-p
 import LocationPicker, { type LocationSelection } from "./location-picker";
 interface DeliveryMapProps {
   onLocationChange: (lat: number, lng: number, address: string) => void;
-  onRadiusChange: (km: number) => void;
+  onRadiusChange?: (km: number) => void;
   initialLat?: number;
   initialLng?: number;
   initialRadius?: number;

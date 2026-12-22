@@ -28,7 +28,7 @@ export function PresenciaPanel({ inicial }: { inicial: EstadoPresencia }) {
       consulta = actual;
       let limite: ReturnType<typeof setTimeout> | undefined;
       const vencimiento = new Promise<null>(resolver => {
-        limite = setTimeout(() => { actual.abort(); resolver(null); }, limiteConsultaMs);
+        limite = setTimeout(() => { actual.abort(new DOMException("VICINO_METRICA_TIMEOUT", "TimeoutError")); resolver(null); }, limiteConsultaMs);
       });
       try {
         const respuesta = await Promise.race([cliente.rpc("obtener_presencia_panel").abortSignal(actual.signal), vencimiento]);

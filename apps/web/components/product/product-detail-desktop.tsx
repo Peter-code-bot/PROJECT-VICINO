@@ -10,6 +10,7 @@ import { PriceDisplay } from "@/components/shared/price-display";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { registrarToqueCompra } from "@/lib/atribucion/compra-panel-captura";
+import { enlaceAlChat } from "@/lib/chat/entrada-chat";
 import { AppointmentButton } from "./appointment-button";
 import { ProductCoupons, ProductReviews } from "./product-extras";
 import { DescriptionBlock } from "./description-block";
@@ -69,8 +70,8 @@ export function ProductDetailDesktop({
   // ficha y que este detalle comparte con el de movil (StickyCta): pulsar aqui
   // o alli produce UN solo aviso, no dos. Un enlace sin `k` —uno viejo, o uno
   // truncado al reenviarlo— abre la conversacion pero no afirma una compra.
-  const buyHref = `/chat?seller=${seller.id}&product=${product.id}&intent=buy&k=${purchaseIntentKey}`;
-  const contactHref = `/chat?seller=${seller.id}&product=${product.id}`;
+  const compra = enlaceAlChat({ vendedorId: seller.id, productoId: product.id, claveCompra: purchaseIntentKey });
+  const contacto = enlaceAlChat({ vendedorId: seller.id, productoId: product.id });
 
   return (
     <div className="flex flex-col gap-10">
@@ -201,10 +202,9 @@ export function ProductDetailDesktop({
                   <div className="flex gap-2">
                     {user ? (
                       <Link
-                        href={contactHref}
+                        {...contacto}
                         data-interaccion-control="mensaje"
                         data-interaccion-publicacion={product.id}
-                        prefetch={false}
                         className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-card-2 px-4 py-3 text-sm font-semibold text-brand-hi shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint"
                       >
                         <MessageCircle className="h-4 w-4" />
@@ -236,19 +236,19 @@ export function ProductDetailDesktop({
               ) : (
                 <>
                   <Link
-                    href={buyHref}
+                    {...compra}
                     data-interaccion-control="comprar"
                     data-interaccion-publicacion={product.id}
-                    onClick={() => { if (!isOwner) void registrarToqueCompra(product.id, purchaseIntentKey); }}
+                    onClick={() => {
+                      compra.onClick();
+                      if (!isOwner) void registrarToqueCompra(product.id, purchaseIntentKey);
+                    }}
                     onAuxClick={(event) => {
+                      compra.onAuxClick(event);
                       if (event.button === 1 && !isOwner && event.currentTarget.pathname === "/chat") {
                         void registrarToqueCompra(product.id, purchaseIntentKey);
                       }
                     }}
-                    // Esa URL abre la conversacion Y registra la intencion de
-                    // compra al renderizarse en el servidor: una precarga
-                    // jamas debe ejecutarla.
-                    prefetch={false}
                     className="inline-flex items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-4 text-base font-semibold text-white transition-transform active:scale-95"
                   >
                     <ShoppingBag className="h-5 w-5" />
@@ -271,12 +271,9 @@ export function ProductDetailDesktop({
                   ) : null}
                   <div className="flex gap-2">
                     <Link
-                      href={contactHref}
+                      {...contacto}
                       data-interaccion-control="mensaje"
                       data-interaccion-publicacion={product.id}
-                      // Esa URL abre una conversacion al renderizarse en el
-                      // servidor: una precarga jamas debe ejecutarla.
-                      prefetch={false}
                       className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-card-2 px-4 py-3 text-sm font-semibold text-brand-hi shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint"
                     >
                       <MessageCircle className="h-4 w-4" />

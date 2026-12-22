@@ -1,6 +1,8 @@
 import * as Sentry from "@sentry/nextjs";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseIntegration } from "@supabase/sentry-js-integration";
+import { LECTURA_SUSPENDIDA } from "./lib/supabase/fetch-con-limite";
+import { RECHAZOS_DE_REPORTE } from "./lib/moderation/rechazos-de-reporte";
 import { sanitizeBodySupabase } from "./lib/observability/saneo-supabase";
 import { sanearBreadcrumb, sanearEvento } from "./lib/observability/saneo-ubicacion";
 
@@ -35,6 +37,17 @@ Sentry.init({
   beforeBreadcrumb: sanearBreadcrumb,
   beforeSend: sanearEvento,
   beforeSendTransaction: sanearEvento,
+  // Vercel suspende la funcion cuando ya no atiende a nadie. La lectura que
+  // quedo a medias vence al despertar, sin nadie que la espere (VICINO-WEB-19).
+  // Mensaje exacto: un texto suelto callaria tambien un error que lo cite.
+  // Un reporte que la base rechaza a proposito tampoco es un fallo.
+  ignoreErrors: [
+    new RegExp(`^(TimeoutError: )?${LECTURA_SUSPENDIDA}$`),
+    // Volver a publicar lo que ya se habia guardado: el formulario repite el id y
+    // createProduct sigue por updateProductFull. Solo esa llave.
+    /^duplicate key value violates unique constraint "products_services_pkey"$/,
+    ...Object.values(RECHAZOS_DE_REPORTE).map(({ enLaBase }) => enLaBase),
+  ],
   integrations: [
     supabaseIntegration(SupabaseClient, Sentry, {
       tracing: true,

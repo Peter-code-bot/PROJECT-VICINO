@@ -18,6 +18,7 @@ export default async function CitasPage() {
       buyer:profiles!buyer_id(id, nombre, foto, es_vendedor, seller_type, nombre_negocio),
       seller:profiles!seller_id(id, nombre, foto, es_vendedor, seller_type, nombre_negocio)
     `)
+    .throwOnError()
     .or(`buyer_id.eq.${user.id},seller_id.eq.${user.id}`)
     .order("appointment_date", { ascending: true })
     .order("appointment_start", { ascending: true });

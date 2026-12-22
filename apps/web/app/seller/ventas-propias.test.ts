@@ -1,0 +1,208 @@
+/**
+ * Las ventas que un vendedor ve de su propia tienda (/seller y /seller/analytics).
+ *
+ * Los fallos que esto vigila:
+ *  - Con el panel de comportamiento encendido, las gráficas de ventas se
+ *    quitaban a TODOS los vendedores, aunque el reporte solo trae las ventas de
+ *    quienes están en el piloto. El resto se quedaba sin una cifra que ya tenía.
+ *  - Los días y el mes se cortaban con la hora del servidor (UTC): una venta de
+ *    las 21:00 en Puebla salía al día siguiente, y «Mes Actual» empezaba a las
+ *    18:00 del último día del mes anterior. «Últimos 30 días» empezaba a la
+ *    hora en que se abría la página y dejaba el primer día incompleto.
+ *  - Dos publicaciones con el mismo título se sumaban como una.
+ *  - Un fallo al leer se pintaba como «Sin ventas» o «Todavía no tienes enlaces».
+ *
+ * Se cargan las páginas reales. TZ=UTC reproduce el servidor de producción: en
+ * un equipo con hora de México el fallo de los días no se ve.
+ */
+import assert from "node:assert/strict";
+import test, { mock } from "node:test";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { buscarElementos, cargarReal, espia, sentryEspia } from "../../lib/pruebas/cargar-real";
+import { crearSupabaseFalso, type Fila, type Peticion, type RespuestaFalsa } from "../../lib/pruebas/supabase-falso";
+import { syntheticBehaviorReport } from "../../lib/metricas/fixtures";
+import type { ReportResult } from "../../lib/metricas/read-report";
+
+process.env.TZ = "UTC";
+
+const VENDEDOR = { id: "00000000-0000-4000-8000-0000000000b1" };
+
+const venta = (completed_at: string, titulo: string, product_id = titulo): Fila =>
+  ({ completed_at, product_id, products_services: { titulo } });
+
+/** Desde qué instante se pidieron las ventas. */
+function desdeCuando(peticiones: Peticion[]): string {
+  const filtro = peticiones.map(({ url }) => new URL(url).searchParams.get("completed_at") ?? "").find(Boolean) ?? "";
+  assert.match(filtro, /^gte\./, "la página ya no pide las ventas desde una fecha");
+  return new Date(filtro.slice("gte.".length)).toISOString();
+}
+
+async function estadisticas(behavior: ReportResult, ventas: Fila[], errores: Record<string, RespuestaFalsa> = {}) {
+  const { cliente, peticiones } = crearSupabaseFalso({
+    usuario: VENDEDOR,
+    tablas: { sale_confirmations: ventas, profiles: [{}] },
+    errores,
+    rpc: { clics_enlaces_negocio_por_canal: () => errores["rpc/clics"] ?? { status: 200, body: [] } },
+  });
+  const AnalyticsCharts = () => null;
+  const sentry = sentryEspia();
+  const { default: AnalyticsPage } = await cargarReal<{
+    default: (props: { searchParams: Promise<{ periodo?: string }> }) => Promise<ReactElement>;
+  }>("app/seller/analytics/page.tsx", {
+    stubs: {
+      "@sentry/nextjs": sentry,
+      "next/dynamic": { default: () => AnalyticsCharts },
+      "next/navigation": { redirect: espia() },
+      "@/lib/supabase/server": { createClient: async () => cliente },
+      "@/lib/metricas/read-report.server": { loadBehaviorReport: async () => behavior },
+      "@/components/metricas/behavior-panel": { BehaviorPanel: () => null },
+    },
+  });
+  const arbol = await AnalyticsPage({ searchParams: Promise.resolve({}) });
+  return {
+    graficas: buscarElementos(arbol, AnalyticsCharts).map((elemento) => elemento.props),
+    html: renderToStaticMarkup(arbol),
+    peticiones,
+    reportes: sentry.captureException.llamadas.map(([, opciones]) => opciones?.tags),
+  };
+}
+
+const abrirEstadisticas = async (behavior: ReportResult, ventas: Fila[]) => (await estadisticas(behavior, ventas)).graficas;
+
+/** El reporte de una cuenta fuera del piloto: «disponible», con las ventas sin medir. */
+function reporteSinVentas(): ReportResult {
+  const report = syntheticBehaviorReport();
+  return { estado: "disponible", report: { ...report, resumen: { ...report.resumen, ventas: { estado: "sin_medicion" } } } };
+}
+
+const UNA_VENTA = [venta("2026-12-10T18:00:00+00:00", "Pan de muerto")];
+const SIN_VENTAS_EN_EL_REPORTE: Array<[string, ReportResult]> = [
+  ["panel apagado", { estado: "desactivado" }],
+  ["cuenta fuera del piloto", reporteSinVentas()],
+  ["reporte con error", { estado: "error" }],
+  ["reporte sin acceso", { estado: "sin_acceso" }],
+];
+
+for (const [caso, behavior] of SIN_VENTAS_EN_EL_REPORTE) {
+  test(`${caso}: el vendedor conserva las gráficas de sus ventas`, async () => {
+    assert.deepEqual(await abrirEstadisticas(behavior, UNA_VENTA), [
+      { dailyData: [{ date: "2026-12-10", ventas: 1 }], topProducts: [{ id: "Pan de muerto", name: "Pan de muerto", ventas: 1 }] },
+    ]);
+  });
+}
+
+test("si el reporte ya trae las ventas, no se repiten en las gráficas", async () => {
+  assert.deepEqual(await abrirEstadisticas({ estado: "disponible", report: syntheticBehaviorReport() }, UNA_VENTA), []);
+});
+
+test("las ventas se agrupan por día de Puebla, no por día UTC", async () => {
+  const [graficas] = await abrirEstadisticas({ estado: "desactivado" }, [
+    venta("2026-12-09T18:00:00+00:00", "Pan"), // 9-dic, 12:00
+    venta("2026-12-10T03:00:00+00:00", "Pan"), // 9-dic, 21:00
+    venta("2026-12-10T06:00:00+00:00", "Pan"), // 10-dic, 00:00
+  ]);
+  assert.deepEqual(graficas?.dailyData, [{ date: "2026-12-09", ventas: 2 }, { date: "2026-12-10", ventas: 1 }]);
+});
+
+test("dos publicaciones con el mismo título no se suman como una", async () => {
+  const [graficas] = await abrirEstadisticas({ estado: "desactivado" }, [
+    venta("2026-12-09T18:00:00+00:00", "Pan", "pan-de-ayer"),
+    venta("2026-12-09T19:00:00+00:00", "Pan", "pan-de-hoy"),
+    venta("2026-12-10T18:00:00+00:00", "Pan", "pan-de-hoy"),
+  ]);
+  assert.deepEqual(graficas?.topProducts, [
+    { id: "pan-de-hoy", name: "Pan", ventas: 2 },
+    { id: "pan-de-ayer", name: "Pan", ventas: 1 },
+  ]);
+});
+
+test("la gráfica no confunde dos productos con el mismo título", async () => {
+  const piezas = ["LineChart", "Line", "BarChart", "Bar", "XAxis", "YAxis", "CartesianGrid", "Tooltip", "ResponsiveContainer"];
+  const recharts = Object.fromEntries(piezas.map((pieza) => [pieza, () => null]));
+  const { AnalyticsCharts } = await cargarReal<{ AnalyticsCharts: (props: object) => ReactElement }>(
+    "app/seller/analytics/analytics-charts.tsx",
+    { stubs: { recharts } },
+  );
+  const productos: Array<Record<string, unknown>> = [
+    { id: "pan-de-hoy", name: "Pan", ventas: 2 },
+    { id: "pan-de-ayer", name: "Pan", ventas: 1 },
+  ];
+  const arbol = AnalyticsCharts({ dailyData: [], topProducts: productos });
+  const eje = buscarElementos(arbol, recharts.YAxis)[0]?.props;
+  const recuadro = buscarElementos(arbol, recharts.Tooltip)[0]?.props;
+  // recharts busca la fila del recuadro por esta clave: si se repite, enseña la cifra del primero.
+  const claves = productos.map((producto) => producto[String(eje?.dataKey)]);
+  assert.equal(new Set(claves).size, 2);
+  const titulos = (formato: unknown) => claves.map((clave) => (formato as (valor: unknown) => string)(clave));
+  assert.deepEqual(titulos(eje?.tickFormatter), ["Pan", "Pan"]);
+  assert.deepEqual(titulos(recuadro?.labelFormatter), ["Pan", "Pan"]);
+});
+
+test("los 30 días empiezan a las 00:00 de Puebla, no a la hora en que se abre la página", async () => {
+  // 21-dic, 20:00 en Puebla; en UTC ya es 22-dic. Con hoy, 30 días: desde el 22-nov.
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T02:00:00Z") });
+  try {
+    assert.equal(desdeCuando((await estadisticas({ estado: "desactivado" }, [])).peticiones), "2026-11-22T06:00:00.000Z");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+const FALLO: RespuestaFalsa = {
+  status: 500,
+  body: { code: "57014", message: "canceling statement due to statement timeout", details: null, hint: null },
+};
+
+test("si no se pueden leer las ventas, lo dice en vez de pintar las gráficas vacías", async () => {
+  const { graficas, html, reportes } = await estadisticas({ estado: "desactivado" }, [], { sale_confirmations: FALLO });
+  assert.deepEqual(graficas, []);
+  assert.match(html, /role="status"[^>]*>No pudimos cargar tus ventas ahora\. Recarga en un momento\.</);
+  assert.deepEqual(reportes, [{ surface: "seller-analytics", query: "sale_confirmations" }]);
+});
+
+test("si no se pueden leer los enlaces, no dice que no hay ninguno", async () => {
+  const { graficas, html, reportes } = await estadisticas({ estado: "desactivado" }, UNA_VENTA, { profiles: FALLO });
+  assert.equal(graficas.length, 1);
+  assert.doesNotMatch(html, /Todavía no tienes enlaces/);
+  assert.match(html, /role="status"[^>]*>No pudimos cargar tus enlaces ahora\. Recarga en un momento\.</);
+  assert.deepEqual(reportes, [{ surface: "seller-analytics", query: "profiles" }]);
+});
+
+test("si no se pueden leer los clics, lo dice y lo reporta", async () => {
+  const { graficas, html, reportes } = await estadisticas({ estado: "desactivado" }, UNA_VENTA, { "rpc/clics": FALLO });
+  assert.equal(graficas.length, 1);
+  assert.match(html, /role="status"[^>]*>No pudimos cargar los clics ahora\. Recarga en un momento\.</);
+  assert.deepEqual(reportes, [{ surface: "seller-analytics", query: "clics_enlaces_negocio_por_canal" }]);
+});
+
+/** Desde qué instante pide /seller las ventas de «Mes Actual». */
+async function inicioDeMesActual(ahora: string): Promise<string> {
+  mock.timers.enable({ apis: ["Date"], now: new Date(ahora) });
+  try {
+    const { cliente, peticiones } = crearSupabaseFalso({
+      usuario: VENDEDOR,
+      tablas: { profiles: [{ trust_level: "nuevo", trust_points: 0, average_rating: 0, reviews_count: 0, total_sales: 0 }] },
+    });
+    const { default: SellerOverviewPage } = await cargarReal<{ default: () => Promise<unknown> }>("app/seller/page.tsx", {
+      aislarEntrada: { reales: ["@vicino/shared", "@/lib/rankings/periodos"] },
+      stubs: {
+        "next/navigation": { redirect: espia() },
+        "@/lib/supabase/server": { createClient: async () => cliente },
+      },
+    });
+    await SellerOverviewPage();
+    return desdeCuando(peticiones);
+  } finally {
+    mock.timers.reset();
+  }
+}
+
+test("«Mes Actual» empieza a las 00:00 del día 1 en Puebla", async () => {
+  assert.equal(await inicioDeMesActual("2026-12-15T18:00:00Z"), "2026-12-01T06:00:00.000Z");
+});
+
+test("«Mes Actual» no se reinicia a las 18:00 del último día del mes", async () => {
+  // 30-nov, 20:00 en Puebla; en UTC ya es 1-dic.
+  assert.equal(await inicioDeMesActual("2026-12-01T02:00:00Z"), "2026-11-01T06:00:00.000Z");
+});

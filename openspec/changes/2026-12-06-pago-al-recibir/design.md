@@ -169,7 +169,7 @@ usuario y chat en NULL, textos de reclamos borrados). La purga a los 5 anios no 
 | Pieza | Cambio |
 |---|---|
 | `confirmar_venta` (20260925010000:164) y guard del UPDATE de cliente (:224-256) | **No se reescriben.** Un disparador nuevo, `pagos_guardia_venta_protegida`, rechaza confirmar o completar una venta `protegido` (`usa_codigo_entrega`), cancelarla o vencerla con orden viva (`usa_cancelar_orden`, I10) y cambiar `modo_cobro` salvo de `directo` a `protegido` (`modo_cobro_inmutable`), excepto dentro del camino de pagos (bandera de transaccion `vicino.pagos_sistema`). Asi cubre tambien `confirm_sale` y `cancel_sale`, que existen en la base fuera del repo (las retira el PR 138). El cliente no tiene UPDATE sobre `modo_cobro`. |
-| `expire_stale_confirmations` (20260320000007:96) | Excluye `protegido`: la orden tiene sus propios plazos. |
+| `expire_stale_confirmations` (20260320000007:96) | No toca una venta `protegido` con orden viva: la orden tiene sus propios plazos. Si la orden termino sin cobrarse, la venta vence como las demas (decidido por recomendacion, 21-dic). |
 | `delete_user_data` (20260912230000:2064) | Rechaza la baja con una orden viva o terminada hace menos de 120 dias (C6, `cuenta_con_ordenes`); pasado ese plazo la baja sigue y la orden queda anonima (c2). Las ventas no se conservan. |
 | `sale_confirmations` | `BEFORE DELETE` que rechaza borrar una venta con orden viva (`venta_con_orden_viva`): borrar un producto borra sus ventas en cascada (20260505000001:86-88). |
 | `messages` | `message_type` `pago_apartado` y `pago_cobrado`, solo por RPC, con indice unico por venta y tipo; y el filtro del codigo (seccion 9). |
@@ -203,9 +203,11 @@ pantalla traduce; nunca el texto de Postgres al usuario.
 - `validar_codigo_entrega(p_orden_id, p_codigo)` — solo el vendedor de la orden, con la
   misma cuenta que la orden (C4) y sin suspension. 5 fallos bloquean 15 minutos; 10 fallos
   congelan el codigo hasta otra revelacion; 20 fallos en 30 dias suspenden el cobro del
-  vendedor. Exito: `verificado_at`, orden a `captura_pendiente`, operacion `capturar`;
-  devuelve solo el id de la operacion. Un codigo incorrecto devuelve `{ok: false, ...}` en vez
-  de lanzar, para que el rollback no deshaga el contador de intentos.
+  vendedor, contando hasta 5 por comprador (Pedro, 14-dic-2026: un solo comprador no puede
+  dejarlo sin cobros) y solo los posteriores a su ultima reactivacion. Exito: `verificado_at`,
+  orden a `captura_pendiente`, operacion `capturar`; devuelve solo el id de la operacion. Un
+  codigo incorrecto devuelve `{ok: false, ...}` en vez de lanzar, para que el rollback no
+  deshaga el contador de intentos.
 - `cancelar_orden(p_orden_id, p_motivo)` — comprador o vendedor mientras no haya codigo
   verificado; crea la operacion `anular` si ya hay pago externo.
 - `abrir_reclamo_orden(p_orden_id, p_motivo, p_descripcion, p_evidencia)` — solo el
@@ -218,12 +220,15 @@ pantalla traduce; nunca el texto de Postgres al usuario.
 **Admin** (rol de admin del repo, nunca parte de la venta, nota obligatoria, `audit_log`):
 `pagos_habilitar_vendedor_piloto`, `resolver_reclamo_orden` (anular, capturar con codigo
 verificado, reembolso total o parcial, sin efecto), `pagos_desvincular_cuenta` (C4: volver a
-vincular exige admin), `pagos_resolver_captura_fallida` y `pagos_atender_alerta`. Decidido por
+vincular exige admin; no levanta una suspension), `pagos_reactivar_cuenta` (la unica salida de una
+suspension), `pagos_resolver_captura_fallida` y `pagos_atender_alerta`. Decidido por
 recomendacion: solo `service_role` las ejecuta, con `p_actor_id` explicito; las llaman Server
 Actions de `/admin/pagos` que piden la clave del panel (patron de 20261118120000 y
 20261118130000). Admin es una fila en `user_roles` con `role = 'admin'`, porque `has_role`
 falla por el canal de servicio. Todo efecto de dinero es una operacion que ejecuta el
-trabajador.
+trabajador. Ninguna resolucion contradice al proveedor (decidido por recomendacion, 21-dic): espera
+a que cierre el contracargo y a que termine la operacion en curso, y si la orden ya termino por otro
+camino solo cierra el reclamo con lo que ya paso.
 
 **Servicio (`service_role`):** `pagos_registrar_cuenta`, `pagos_actualizar_cuenta`,
 `pagos_iniciar_reserva` (antes `pagos_iniciar_operacion`), `pagos_registrar_reserva`,
@@ -236,11 +241,22 @@ evento **normalizado** (`reserva.autorizada`, `reserva.fallida`, `pago.capturado
 `pago.anulado`, `reembolso.creado`, `contracargo.abierto`, `contracargo.cerrado`,
 `cuenta.actualizada`) y la orden se busca por `pago_externo_id` **y** cuenta. Un capturado,
 anulado o reembolso que no nace de una operacion de VICINO es **fuera de banda** (C1.3):
-orden a `en_disputa`, vendedor `suspendida`, alerta y, si no habia codigo verificado,
-operacion de reembolso total. El estado del pago releido manda sobre el tipo del evento. Una
+orden a `en_disputa`, vendedor `suspendida`, alerta y, si no habia codigo verificado, operacion
+de reembolso por lo que falte devolver. El estado del pago releido manda sobre el tipo del evento. Una
 anulacion por vencimiento de la autorizacion (`cancellation_reason = 'automatic'`) no es fuera
 de banda: la orden pasa a `cancelada` sin suspender a nadie, con alerta si habia codigo
 verificado (decidido por recomendacion).
+
+Cada fila del buzon se aplica **una sola vez**: viaja su id (`eventoId`) y la base la bloquea,
+la aplica y la marca procesada en la misma transaccion. Una relectura (`sincronizar`) no trae id
+y por eso solo cuenta lo que la orden aun no tiene anotado: una captura, una anulacion o un
+reembolso que ya estan no vuelven a contar como fuera de banda. Con un reclamo o un contracargo
+abierto, la orden no vuelve de `en_disputa` a `cobrada` (decidido por recomendacion, 21-dic). Un
+contracargo que llega antes de anotar la captura da el mismo resultado que si llegara despues: abierto,
+la orden queda `en_disputa`; perdido, su monto se anota con la captura.
+`monto_reembolsado` incluye lo perdido en contracargos y la cifra del proveedor no: antes de
+compararlas, se le suma. Un reembolso pendiente pide al proveedor a lo mas lo que falta por devolver, y
+con eso queda hecho: el vendedor o el banco pudieron devolver una parte despues de pedirlo.
 
 ## 7. Proveedor
 
@@ -266,7 +282,8 @@ pago. Las firmas exactas de cada metodo estan en el contrato de `tasks.md` (por 
 
 `ResultadoOperacion` distingue `ok`, `rechazo` (definitivo) y `desconocido` (red, 5xx,
 tiempo agotado): con `desconocido` la operacion queda `pendiente` y el trabajador **consulta
-antes de reintentar** (C5.3). La clave de idempotencia es el `id` de la fila de
+antes de reintentar** (C5.3), cada vez mas tarde (hasta 30 min); lo mismo si el pago releido no
+refleja un `ok`. La clave de idempotencia es el `id` de la fila de
 `pagos_operaciones`, estable entre reintentos (C5.2). Las claves de Stripe caducan a las
 24 h: una operacion con mas de 20 h solo se reintenta despues de `consultarPago`.
 
@@ -305,6 +322,12 @@ antes de reintentar** (C5.3). La clave de idempotencia es el `id` de la fila de
   `pendiente` (consulta antes de reintentar), `vencer_ordenes()`, purga de eventos de mas de
   90 dias y latido en una fila (`pagos_latido`). Un job de pg_cron aparte revisa el latido
   cada 5 minutos y abre una alerta si falta (decidido por recomendacion).
+- `vencer_ordenes()` mueve hasta 20 ordenes en una transaccion, asi que no espera los candados
+  de nadie: la orden en uso queda para la siguiente pasada y la que falla no detiene a las demas.
+  Mira 60 por pasada: las que ya fallaron van al final y por turno al azar, para que no les quiten
+  el lugar. Atender la alerta de una que sigue fallando no la calla: vuelve a las 24 horas.
+  Si la llamada entera falla, las operaciones y la purga siguen y esa pasada no deja latido
+  (decidido por recomendacion, 21-dic).
 - Alertas (decidido por recomendacion): filas en `pagos_alertas`, visibles en `/admin/pagos`,
   y un evento de Sentry desde las funciones con `npm:@sentry/deno` y el secreto `SENTRY_DSN`,
   solo con el tipo de alerta e ids internos.
@@ -336,9 +359,10 @@ antes de reintentar** (C5.3). La clave de idempotencia es el `id` de la fila de
 - **Pantalla de pago** `/pagar/[orden]`: Stripe Payment Element de la cuenta conectada
   (`loadStripe(pk, { stripeAccount })`), sin Sentry Replay ni scripts de terceros,
   `frame-ancestors 'none'`. Decidido por recomendacion: Replay no se carga en `/pagar` y se
-  detiene al montar la pagina; `Content-Security-Policy: frame-ancestors 'none'` se aplica de
-  verdad solo en `/pagar/:path*`, y los dominios de Stripe entran en la CSP de reporte. La CSP
-  estricta con nonce (I8) es una tarea aparte: hoy la CSP del sitio esta en modo reporte. La tarjeta solo toca los marcos de Stripe (SAQ A). Apple y
+  detiene al montar la pagina. Desde diciembre de 2026 la CSP del sitio bloquea en todas las
+  rutas, con `frame-ancestors 'none'` y los dominios de Stripe dentro; `/pagar` ya no lleva
+  una propia (`docs/CSP-BLOQUEO-2026-12-21.md`). La estricta con nonce (I8) sigue siendo una
+  tarea aparte. La tarjeta solo toca los marcos de Stripe (SAQ A). Apple y
   Google piden no usar su compra integrada para bienes fisicos: Stripe es lo correcto.
 - **Capacitor:** el Payment Element y su 3D Secure viven en marcos dentro de la pagina, asi
   que no hace falta ampliar `allowNavigation`. Hay que probarlo en Android e iOS antes del

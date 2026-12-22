@@ -58,6 +58,8 @@ export function AvatarInlineUpload({
   useEffect(() => {
     onBusyChange?.(avatarUploading || preparing || !!recorteSrc);
   }, [avatarUploading, preparing, recorteSrc, onBusyChange]);
+  // Si la foto desaparece estando ocupada, su pantalla no se queda esperándola.
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
   /**
    * Comprime y sube. Se extrajo del onChange para que el camino con recorte y

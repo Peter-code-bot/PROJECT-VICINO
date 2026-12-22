@@ -362,3 +362,26 @@ test("evento cancelado publico: noindex en metadata y .ics con STATUS:CANCELLED;
   assert.equal(resError.status, 503);
   assert.equal(sentryCal.captureException.llamadas.length, 1);
 });
+
+test("evento cancelado publico: sin direccion ni punto del mapa, ni en la lectura ni en el .ics", async () => {
+  const vigente = await (await cargarLector({})).leerEventoPublico(COMUNIDAD, EVENTO);
+  assert.equal(vigente.estado, "publico");
+  assert.equal(vigente.evento.lugar_direccion, "Calle 17 Ote 201, Puebla");
+  assert.notEqual(vigente.evento.lugar_lat, null);
+
+  const opciones: OpcionesFake = { evento: crearEventoBase({ cancelado_at: "2026-12-10T10:00:00Z" }) };
+  const cancelado = await (await cargarLector(opciones)).leerEventoPublico(COMUNIDAD, EVENTO);
+  assert.equal(cancelado.estado, "publico");
+  assert.equal(cancelado.evento.titulo, "Mercado de Fin de Semana");
+  assert.equal(cancelado.evento.lugar_nombre, "Parque El Carmen");
+  assert.equal(cancelado.evento.lugar_direccion, null);
+  assert.equal(cancelado.evento.lugar_lat, null);
+  assert.equal(cancelado.evento.lugar_lng, null);
+
+  const { route } = await cargarCalendario(opciones);
+  const ics = await route.GET(new Request(`https://vicinomarket.com/comunidades/${COMUNIDAD}/eventos/${EVENTO}/calendario`), {
+    params: Promise.resolve({ id: COMUNIDAD, eventId: EVENTO }),
+  });
+  assert.equal(ics.status, 200);
+  assert.doesNotMatch(await ics.text(), /Calle 17 Ote|GEO:/);
+});

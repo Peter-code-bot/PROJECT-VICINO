@@ -5,16 +5,19 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { reportarError } from "@/lib/observability/reportar";
 import { conTope } from "@/lib/auth/con-tope";
-import { actualizarTokens, cuentaMasReciente, cuentasDormidas, guardarCuenta, quitarCuenta, vaciarBoveda } from "@/lib/cuentas/boveda";
+import { cuentaMasReciente, cuentasDormidas, quitarCuenta, vaciarBoveda } from "@/lib/cuentas/boveda";
 import { desmarcarCambioEnCurso, marcarCambioEnCurso } from "@/lib/cuentas/cambio-en-curso";
 import { aplicarCuenta } from "@/lib/cuentas/cambio";
 import { cerrarSesionConCuentas, type OpcionesCierre } from "@/lib/cuentas/cierre";
-import { puertoCambioReal } from "@/lib/cuentas/puertos";
-import { revocarSesion } from "@/lib/cuentas/sesion-aislada";
+import { puertoCambioReal, revocarCuentaGuardada } from "@/lib/cuentas/puertos";
 import { DESTINO_TRAS_AGREGAR } from "@/lib/cuentas/agregando-cuenta";
+import { borrarPistasDeCuenta } from "@/lib/chat/pista-de-cuenta";
 import { pedirRegistroPush } from "@/lib/push/registro";
 
-export type { OpcionesCierre as OpcionesLogout };
+export interface OpcionesLogout extends OpcionesCierre {
+  /** Al pasar a la otra cuenta, carga la app de nuevo en vez de navegar por dentro. */
+  recargar?: boolean;
+}
 
 /**
  * Implementacion unica de cierre de sesion en cliente.
@@ -39,7 +42,7 @@ export type { OpcionesCierre as OpcionesLogout };
 export function useLogout() {
   const router = useRouter();
 
-  return async (opciones?: OpcionesCierre): Promise<{ error?: string }> => {
+  return async (opciones?: OpcionesLogout): Promise<{ error?: string }> => {
     const supabase = createClient();
     const resultado = await cerrarSesionConCuentas(
       {
@@ -56,18 +59,15 @@ export function useLogout() {
         // pantalla. Ya hubo dos cuentas compartiendo token en produccion.
         soltarTokenPush: (userId) => puertoCambioReal().soltarTokenPush(userId),
         pedirRegistroPush,
-        // Solo los tokens rotados, sin subir `ultimoUso`: una dormida cuya
-        // revocacion fallo por red no debe pasar a ser "la mas reciente".
-        revocar: (cuenta) =>
-          revocarSesion(cuenta, (sesion) => {
-            const tokens = { accessToken: sesion.access_token, refreshToken: sesion.refresh_token };
-            if (!actualizarTokens(cuenta.userId, tokens)) guardarCuenta({ ...cuenta, ...tokens });
-          }),
+        // Con el candado de la cuenta y su entrada releida dentro; guarda los
+        // tokens rotados sin subir `ultimoUso` (lib/cuentas/revocar-guardada.ts).
+        revocar: revocarCuentaGuardada,
         signOut: () => conTope(supabase.auth.signOut()),
         aplicar: (destino) => aplicarCuenta(destino, puertoCambioReal()),
         boveda: { quitar: quitarCuenta, vaciar: vaciarBoveda, cuentaMasReciente, cuentasDormidas },
         marcar: marcarCambioEnCurso,
         desmarcar: desmarcarCambioEnCurso,
+        olvidarPistas: borrarPistasDeCuenta,
         reportar(paso, error, nivel = "error") {
           const estado = typeof error === "object" && error !== null ? (error as { status?: unknown }).status : undefined;
           reportarError(error, {
@@ -87,6 +87,11 @@ export function useLogout() {
       if (resultado.aviso) toast.error(resultado.aviso);
       router.push("/login");
       router.refresh();
+      return {};
+    }
+    if (opciones?.recargar) {
+      // Mismo compas de 50 ms: en iOS, una carga pegada a la cookie puede salir sin ella.
+      setTimeout(() => window.location.replace(DESTINO_TRAS_AGREGAR), 50);
       return {};
     }
     // Navegacion blanda, como en la hoja de cuentas (carrera de la cookie en iOS).

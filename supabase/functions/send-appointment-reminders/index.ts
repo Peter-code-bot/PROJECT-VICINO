@@ -1,5 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import { fechasEnPuebla, recordatoriosPorEnviar } from "./recordatorios.ts";
+
 async function igualEnTiempoConstante(a: string, b: string): Promise<boolean> {
   const enc = new TextEncoder();
   const [ha, hb] = await Promise.all([
@@ -40,58 +42,31 @@ Deno.serve(async (req: Request) => {
   );
 
   const now = new Date();
-  const notifications: Record<string, unknown>[] = [];
-  const update1d: string[] = [];
-  const update1h: string[] = [];
+  // Las citas se guardan en hora de Puebla y esta funcion corre en UTC: que dia
+  // es alla, y a quien le toca aviso, lo decide recordatorios.ts.
+  const { hoy, manana } = fechasEnPuebla(now);
 
   // 1-day reminders: appointments starting in 23-25 hours
-  const in23h = new Date(now.getTime() + 23 * 3600000).toISOString().split("T")[0];
-  const in25h = new Date(now.getTime() + 25 * 3600000).toISOString().split("T")[0];
-
   const { data: oneDayDue } = await supabase
     .from("appointments")
     .select("id, buyer_id, seller_id, appointment_date, appointment_start, products_services(titulo)")
-    .gte("appointment_date", in23h)
-    .lte("appointment_date", in25h)
+    .eq("appointment_date", manana)
     .eq("reminder_1d_sent", false)
     .eq("status", "confirmed");
 
-  for (const a of oneDayDue ?? []) {
-    const prod = Array.isArray(a.products_services) ? a.products_services[0] : a.products_services;
-    const titulo = (prod as { titulo?: string })?.titulo ?? "Servicio";
-    const body = `Recordatorio: "${titulo}" mañana a las ${a.appointment_start?.slice(0, 5)}`;
-    notifications.push(
-      { user_id: a.buyer_id, tipo: "review_reminder", titulo: "Cita mañana", mensaje: body, data: {} },
-      { user_id: a.seller_id, tipo: "review_reminder", titulo: "Cita mañana", mensaje: body, data: {} }
-    );
-    update1d.push(a.id);
-  }
-
   // 1-hour reminders: appointments starting in 45-75 minutes
-  const nowDate = now.toISOString().split("T")[0];
+  // Hoy o manana: una cita de las 00:30 se avisa a las 23:30 del dia anterior.
   const { data: oneHourDue } = await supabase
     .from("appointments")
     .select("id, buyer_id, seller_id, appointment_date, appointment_start, products_services(titulo)")
-    .eq("appointment_date", nowDate)
+    .in("appointment_date", [hoy, manana])
     .eq("reminder_1h_sent", false)
     .eq("status", "confirmed");
 
-  for (const a of oneHourDue ?? []) {
-    const [h, m] = (a.appointment_start ?? "00:00").split(":").map(Number);
-    const apptTime = new Date(now);
-    apptTime.setHours(h ?? 0, m ?? 0, 0, 0);
-    const diffMin = (apptTime.getTime() - now.getTime()) / 60000;
-    if (diffMin >= 45 && diffMin < 75) {
-      const prod = Array.isArray(a.products_services) ? a.products_services[0] : a.products_services;
-      const titulo = (prod as { titulo?: string })?.titulo ?? "Servicio";
-      const body = `Tu cita "${titulo}" es en 1 hora (${a.appointment_start?.slice(0, 5)})`;
-      notifications.push(
-        { user_id: a.buyer_id, tipo: "review_reminder", titulo: "Cita en 1 hora", mensaje: body, data: {} },
-        { user_id: a.seller_id, tipo: "review_reminder", titulo: "Cita en 1 hora", mensaje: body, data: {} }
-      );
-      update1h.push(a.id);
-    }
-  }
+  const { avisos: notifications, marcar1d: update1d, marcar1h: update1h } = recordatoriosPorEnviar(
+    { para1d: oneDayDue ?? [], para1h: oneHourDue ?? [] },
+    now,
+  );
 
   // Marcar reminder_*_sent sin comprobar el INSERT era perdida permanente y en
   // silencio: esas citas ya no vuelven a entrar en la consulta nunca, el aviso

@@ -119,7 +119,7 @@ test("chat detail preserves explicit listing A when the shared header is B, in b
       const other = current === buyer ? seller : buyer;
       const filters: Array<[string, unknown]> = [];
       const page = await cargarReal<{ default: (input: unknown) => Promise<{ props: { inquiryProduct: { id: string; titulo: string }; product: { id: string } } }> }>("app/(marketplace)/chat/[id]/page.tsx", {
-        aislarEntrada: { reales: ["@/lib/atribucion/contrato"] },
+        aislarEntrada: { reales: ["@/lib/atribucion/contrato", "@/lib/chat/cargar-chat"] },
         stubs: {
           "next/navigation": { redirect: () => assert.fail("unexpected redirect"), notFound: () => assert.fail("unexpected notFound") },
           "@/lib/supabase/server": { createClient: async () => ({
@@ -158,7 +158,8 @@ test("human message carries atomic immutable context; unavailable analytics stil
       const inserts: Array<Record<string, unknown>> = [];
       const calls: string[] = [];
       const actions = await cargarReal<typeof import("../../app/(marketplace)/chat/actions")>("app/(marketplace)/chat/actions.ts", {
-        aislarEntrada: { reales: ["@vicino/shared", "@/lib/atribucion/contrato", "@/lib/chat/quitar-etiquetas"] },
+        // sendMessage delega el insert y las metricas en el nucleo de enviar.
+        aislarEntrada: { reales: ["@vicino/shared", "@/lib/atribucion/contrato", "@/lib/chat/nucleos/enviar", "@/lib/chat/quitar-etiquetas"] },
         stubs: {
           "@sentry/nextjs": {},
           "@/lib/rate-limit": { writeRateLimit: null, enforce: async () => ({ ok: true }) },
@@ -201,9 +202,10 @@ test("appointment notices survive a missing analytics column without retrying ot
     { code: "PGRST204", message: "Another column is missing" }]) {
     const marcas: unknown[] = [];
     const actions = await cargarReal<typeof import("../../app/(marketplace)/chat/actions")>("app/(marketplace)/chat/actions.ts", {
-      aislarEntrada: { reales: ["@vicino/shared", "@/lib/chat/quitar-etiquetas"] },
+      // El aviso de cita pasa por el nucleo de enviar (lib/chat/nucleos/enviar.ts).
+      aislarEntrada: { reales: ["@vicino/shared", "@/lib/chat/nucleos/enviar", "@/lib/chat/quitar-etiquetas"] },
       stubs: {
-        "@sentry/nextjs": {},
+        "@sentry/nextjs": { captureException: () => undefined },
         "@/lib/rate-limit": { enforce: async () => ({ ok: true }) },
         "@/lib/supabase/server": { createClient: async () => ({
           auth: { getUser: async () => ({ data: { user: { id: TOKEN } } }) },
@@ -219,7 +221,7 @@ test("appointment notices survive a missing analytics column without retrying ot
     const respuesta = await actions.avisarCitaEnChat({ sellerId: "22222222-2222-4222-8222-222222222222",
       productId: "33333333-3333-4333-8333-333333333333", tituloProducto: "Prueba", fecha: "2026-12-15", hora: "10:00" });
     if (error?.message === "Another column is missing") {
-      assert.deepEqual(respuesta, { error: error.message });
+      assert.deepEqual(respuesta, { error: "No se pudo enviar el mensaje. Intenta de nuevo." });
       assert.deepEqual(marcas, [true]);
     } else {
       assert.ok("success" in respuesta && respuesta.success);

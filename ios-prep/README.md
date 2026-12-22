@@ -6,7 +6,7 @@ hasta correr `cap add ios` en la Mac. Aquí está el mapa de dónde va cada uno.
 ## Mapa archivo → destino (en la Mac, tras `npx cap add ios`)
 | Archivo en ios-prep/            | Destino en la Mac                          | Acción |
 |---------------------------------|--------------------------------------------|--------|
-| `PrivacyInfo.xcprivacy`         | `ios/App/App/PrivacyInfo.xcprivacy`        | copiar + agregar al target en Xcode (Build Phases → Copy Bundle Resources) |
+| `PrivacyInfo.xcprivacy`         | `ios/App/App/PrivacyInfo.xcprivacy`        | hecho el 21-dic-2026: el proyecto de Xcode ya lo incluye; solo comprobarlo |
 | `Info.plist.usage-strings.md`   | `ios/App/App/Info.plist`                   | pegar los bloques `<key>...</key>` dentro del `<dict>` raíz |
 
 ## Verificación en la Mac (tras pegar)

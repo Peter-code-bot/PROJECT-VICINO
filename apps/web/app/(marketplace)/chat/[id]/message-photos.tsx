@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { X, ImageOff } from "lucide-react";
+import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
 import { cn } from "@/lib/utils";
 import type { ChatAttachment } from "@vicino/shared";
 
@@ -31,6 +32,7 @@ export function MessagePhotos({
   esPropio: boolean;
 }) {
   const [abierta, setAbierta] = useState<string | null>(null);
+  useCerrarConEscape(abierta !== null, () => setAbierta(null));
   if (adjuntos.length === 0) return null;
 
   const sola = adjuntos.length === 1;
@@ -90,6 +92,7 @@ export function MessagePhotos({
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
           onClick={() => setAbierta(null)}
+          data-modal-open="true"
           role="dialog"
           aria-modal="true"
           aria-label="Foto ampliada"

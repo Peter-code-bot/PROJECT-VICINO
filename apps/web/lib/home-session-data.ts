@@ -20,6 +20,7 @@ import { traducirErrorComunidad } from "@/lib/comunidades/errores";
 import { withCommunityPhotos } from "@/lib/comunidades/group-photo";
 import type { SubTabComunidades } from "@/components/comunidades/sub-tabs";
 import { getGuestHomePreview } from "@/lib/home-guest-preview";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 /**
  * Parametros de busqueda que acepta el inicio, tanto en la URL de la pagina
@@ -398,7 +399,7 @@ export async function getHomeSession(
         return [{
           id: store.id,
           name: publicProfileName(store),
-          letter: publicProfileName(store).charAt(0).toUpperCase(),
+          letter: inicialDeNombre(publicProfileName(store)),
           imgUrl: store.foto,
           hasRecentPosts: hasPosts,
         }];

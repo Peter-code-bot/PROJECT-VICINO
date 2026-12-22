@@ -225,6 +225,13 @@ jobs:
           pnpm exec tsx scripts/test-pagos-contrato.ts
           cd apps/web && node --import tsx --test "lib/pagos/*.test.ts"
 
+      # Recordatorios de citas (Edge Function send-appointment-reminders): las
+      # citas estan en hora de Puebla y la funcion corre en UTC. A quien le toca
+      # aviso y a que hora, con reloj fijo, y el index.ts real contra una base
+      # en memoria que aplica sus filtros.
+      - name: Recordatorios de citas a su hora
+        run: pnpm exec tsx --test supabase/functions/send-appointment-reminders/recordatorios.test.ts
+
       - name: Contrato de confirmacion de venta y precio fijo
         run: |
           pnpm exec tsx --test scripts/test-precio-confirmacion.ts scripts/test-s04b-server.ts
@@ -240,9 +247,10 @@ jobs:
         run: |
           cd apps/web && node --import tsx --test lib/geo/escritura-ubicacion.test.ts lib/geo/ubicacion-publica.test.ts lib/geo/map-coverage.exacta.test.ts app/api/products/location-map.route.test.ts app/api/publications/map/coverage/route.v4.test.ts
 
-      # Topes de largo de los textos de una publicacion (20261214010500): la
-      # consulta de medicion para produccion, cada tope para todos los roles,
-      # la negativa de la migracion si ya hay filas largas y su reversion.
+      # Topes de largo de los textos de una publicacion (20261214010500 y, por
+      # URL de la galeria, 20261221193000): la consulta de medicion para
+      # produccion, cada tope para todos los roles, la negativa de la migracion
+      # si ya hay filas largas y su reversion.
       - name: Topes de largo de las publicaciones
         run: pnpm exec tsx scripts/test-publicaciones-largo-de-textos-sql.ts
 
@@ -260,6 +268,14 @@ jobs:
         run: |
           cd apps/web && node --import tsx --test lib/perfil/enlaces-negocio.test.ts lib/perfil/redes-negocio.test.ts lib/perfil/abrir-enlace-externo.test.ts app/actions/enlaces-negocio.test.ts "app/(marketplace)/perfil/actions.enlaces.test.ts"
 
+      # Topes de largo del perfil (20261221182000): ni el RPC de edicion, ni el
+      # UPDATE directo, ni service_role guardan un texto por encima de su tope;
+      # el alta recorta el nombre en vez de fallar, y otra migracion que la
+      # redefina tiene que conservar ese recorte. Tambien prueba la medicion
+      # para produccion (solo lectura) y la reversion.
+      - name: Topes de largo del perfil
+        run: pnpm exec tsx scripts/test-perfiles-largo-de-textos-sql.ts
+
       # Una base armada desde el repo ya no lee email ni telefono de profiles
       # ni edita los contadores de una publicacion: los candados de columnas
       # de profiles, products_services y reviews quedan declarados como estan
@@ -271,8 +287,14 @@ jobs:
       # dueno, decodificacion real de imagenes con sharp y lecturas acotadas.
       # 0971ea0 subio el tope de 5 a 10 y esta prueba siguio esperando el viejo
       # sin que nadie lo viera, porque solo se corria a mano.
+      # Tambien se corrian solo a mano las de los dos caminos del video: el plugin
+      # del telefono y la subida al servidor.
       - name: Galeria de fotos y videos del producto
-        run: cd apps/web && node --test scripts/test-product-media-server.cjs
+        run: |
+          cd apps/web
+          node --test scripts/test-product-media-server.cjs
+          node scripts/test-native-video.mjs
+          node scripts/test-video-upload.cjs
 
       # Proceso que convierte los videos, sin ffmpeg: que limites acepta, que
       # solo toca sus propias rutas y que, si la cuenta se borra mientras
@@ -298,6 +320,7 @@ jobs:
         run: |
           node scripts/test-actividad-panel-admin-sql.mjs
           node scripts/test-activacion-panel-admin-sql.mjs
+          node scripts/test-activacion-certificacion-sql.mjs
           node scripts/test-recorrido-compra-panel-sql.mjs
           node scripts/test-interacciones-sesion-panel-sql.mjs
           node scripts/test-estadisticas-fase2-sql.mjs
@@ -411,11 +434,32 @@ jobs:
           pnpm exec tsx scripts/test-admin-role-security.ts
           cd apps/web && node --import tsx --test lib/auth/require-admin-or-moderator-page.test.ts lib/admin/clave-de-seguridad.test.ts app/admin/pages-rsc-guards.test.ts app/admin/moderation/actions.test.ts app/api/admin/report-webhook/route.test.ts
 
+      # reports (20261221190500): el cliente inserta solo las columnas que
+      # manda /api/reports. Compara el permiso con el insert de la ruta: una
+      # columna nueva sin su GRANT falla aqui, no en produccion.
+      - name: Columnas que el cliente inserta en reports
+        run: pnpm exec tsx scripts/test-reports-columnas-del-cliente-sql.ts
+
       # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
       # cliente no crea chats ni mueve updated_at, y en messages solo escribe
       # las columnas de sendMessage. Corre sobre la cadena real de migraciones.
       - name: Chat con bloqueo y permisos minimos
         run: pnpm exec tsx scripts/test-chat-bloqueo-y-permisos-sql.ts
+
+      # Moderacion desde el panel (20261221201500, 20261221203500,
+      # 20261221203600, 20261221220500 y 20261222160000): quien modera no decide
+      # sobre su propio contenido, los reportes cambian de estado solo por los
+      # RPC, cada veredicto y cada aviso a la autoridad deja su fila en la
+      # bitacora, un evento de comunidad se reporta, se oculta y se restaura por
+      # su id, se reporta lo que existe y es de otra persona, y una cuenta guarda
+      # hasta 10 reportes por hora, sin contar los de seguridad infantil. Corren
+      # sobre las migraciones reales, con sus reversiones.
+      - name: Moderacion del equipo, de los eventos y ritmo de reportes
+        run: |
+          pnpm exec tsx scripts/test-moderacion-permisos-del-equipo-sql.ts
+          pnpm exec tsx scripts/test-moderacion-de-eventos-sql.ts
+          pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
+          pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
 
       # PostgREST carga safeupdate: un UPDATE o DELETE sin WHERE dentro de una
       # funcion o trigger falla con 21000 para toda escritura que la dispare,
@@ -429,6 +473,14 @@ jobs:
       # (DELETE ... RETURNING); review-media no cambia.
       - name: product-media sin listado anonimo
         run: pnpm exec tsx scripts/test-product-media-sin-listado.ts
+
+      # Chat multicuenta (bandeja unificada): la ruta /api/chat/como con sus
+      # llaves de rate limit. Las pruebas de lib/cuentas corren en «Cuentas y
+      # cierre de sesion» y las de lib/chat y lib/chat/nucleos en «Pruebas
+      # unitarias de apps/web». Los E2E de la bandeja y las pruebas con Chrome
+      # local siguen a mano.
+      - name: Chat como otra cuenta del telefono
+        run: pnpm exec tsx --test scripts/test-chat-como-server.ts
 
       # Token de Supabase y fallos de gen-types (6-dic-2026): un token caducado
       # tiene que leerse como token caducado, no como "Tipos desfasados". Sin
@@ -461,6 +513,29 @@ jobs:
       # ensayo de staging y falla si su copia de la migracion se desfasa.
       - name: Disputas sin escritura del cliente
         run: pnpm exec tsx scripts/test-disputas-sin-insert.ts
+
+      # El aviso de confirmar una venta guarda el chat de esa venta (20261222180000) y
+      # la campana lo abre. La migracion parte del cuerpo vivo de la funcion y se niega
+      # si es otro.
+      - name: El aviso de una venta abre su chat
+        run: pnpm exec tsx scripts/test-aviso-de-venta-sql.ts
+
+      # Quien publico una solicitud recibe un aviso cuando le hacen una oferta
+      # (20261222190000). Las ofertas entran con el rol del cliente, y si el aviso falla
+      # la oferta se guarda igual.
+      - name: El aviso de una oferta recibida
+        run: pnpm exec tsx scripts/test-aviso-de-oferta-sql.ts
+
+      # Dos citas de una misma publicacion no comparten ni un minuto (20261222200000): se
+      # compara el rato completo y la hora de fin la pone la base. Las citas entran con el rol
+      # del cliente. Dos a la vez no se prueban aqui: PGlite tiene una sola conexion.
+      - name: Citas que no se enciman
+        run: pnpm exec tsx scripts/test-citas-sin-encimarse-sql.ts
+
+      # Editar una oferta pide lo mismo que hacerla (20261222210000), y nadie ve ni oferta
+      # distinto que antes. La migracion se detiene si las reglas vivas no son las conocidas.
+      - name: Editar una oferta pide lo mismo que hacerla
+        run: pnpm exec tsx scripts/test-editar-oferta-sql.ts
 
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos

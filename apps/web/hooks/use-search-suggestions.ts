@@ -1,6 +1,6 @@
 "use client";
 
-import { publicProfileName, publicProfileSearchFilter } from "@vicino/shared";
+import { publicProfileName, publicProfileSearchFilter, searchPattern } from "@vicino/shared";
 
 import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -23,22 +23,20 @@ export function useSearchSuggestions(query: string) {
 
     const fetchSuggestions = async () => {
       const supabase = createClient();
-      
-      const unaccentedLike = `%${trimmed.replace(/[aeiouáéíóúüAEIOUÁÉÍÓÚÜ]/g, "_")}%`;
 
       // Full-text search on products_services to get matching titles
       const productsPromise = supabase
         .from("products_services")
         .select("titulo")
         .eq("estatus", "disponible")
-        .ilike("titulo", unaccentedLike)
+        .regexIMatch("titulo", searchPattern(trimmed))
         .limit(4);
 
       // Search the visible identity: stores by their store name, people by their name.
       const usersPromise = supabase
         .from("profiles")
         .select("nombre, es_vendedor, seller_type, nombre_negocio")
-        .or(publicProfileSearchFilter(unaccentedLike))
+        .or(publicProfileSearchFilter(trimmed))
         .limit(2);
 
       const [productsRes, usersRes] = await Promise.all([productsPromise, usersPromise]);

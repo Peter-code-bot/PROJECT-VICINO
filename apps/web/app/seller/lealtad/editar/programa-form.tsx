@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { startTransition, useState } from "react";
 import {
   ETIQUETAS_PLANTILLA,
   LIMITES_LEALTAD,
@@ -72,7 +72,18 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
 
   return (
     <div className="grid gap-6 md:grid-cols-[1fr_minmax(0,320px)] md:items-start">
-      <form action={enviar} className="space-y-4">
+      <form
+        // `action` recoge lo que se envíe antes de que cargue la página, pero al terminar
+        // React vacía los campos aunque haya error. Ya cargada se envía a mano, como en
+        // vender/product-form.tsx.
+        action={enviar}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const formData = new FormData(event.currentTarget);
+          startTransition(async () => { await enviar(formData); });
+        }}
+        className="space-y-4"
+      >
         {error ? (
           <div role="alert" className="rounded-[var(--r-md)] bg-danger/10 px-3 py-2 text-sm text-danger">
             {error}

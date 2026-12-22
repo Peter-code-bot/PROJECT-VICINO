@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import type { MapCoverageResult, MapCursor, MapQuery } from '@vicino/shared';
+import { traducirError } from '@/lib/errores/traducir';
 import { COVERAGE_TTL, coverageQuery } from '@/lib/geo/map-coverage';
 import { clearCoverages, CoverageError, requestCoverage, type CoverageCenter } from '@/lib/geo/coverage-client';
 
@@ -63,7 +64,7 @@ export function useCoverageListings(query: MapQuery, center: CoverageCenter, nod
       } catch (error) {
         if (!abort.signal.aborted && sequence.current === id) {
           if (error instanceof CoverageError && error.status === 429) blockedUntil.current = Date.now() + error.retryAfter * 1000;
-          setState({ key, attempt, data: retained, pending: false, error: error instanceof Error ? error.message : 'No pudimos cargar las publicaciones.' });
+          setState({ key, attempt, data: retained, pending: false, error: traducirError(error, 'No pudimos cargar las publicaciones.') });
         }
       } finally { running = false; }
     };

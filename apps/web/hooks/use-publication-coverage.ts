@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import type { MapCoverageResult, MapQuery } from '@vicino/shared';
+import { traducirError } from '@/lib/errores/traducir';
 import { COVERAGE_TTL, coverageQuery } from '@/lib/geo/map-coverage';
 import { cachedCoverage, clearCoverages, coverageIsLimited, CoverageError, preloadCoverage, requestCoverage, saveCoverage, type CoverageCenter } from '@/lib/geo/coverage-client';
 
@@ -82,7 +83,7 @@ export function usePublicationCoverage(query: MapQuery, coverageCenter: Coverage
       } catch (error) {
         if (!abort.signal.aborted && sequence.current === id) {
           if (error instanceof CoverageError && error.status === 429) blockedUntil.current = Date.now() + error.retryAfter * 1000;
-          reportError(error instanceof Error ? error.message : 'No pudimos cargar el mapa.', cachedCoverage(key)?.data);
+          reportError(traducirError(error, 'No pudimos cargar el mapa.'), cachedCoverage(key)?.data);
         }
       } finally { running = false; }
     };

@@ -34,6 +34,7 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         // BridgeActivity crea el bridge dentro de super.onCreate (load()).
         if (bridge != null) {
+            bridge.addWebViewListener(new SplashSinRed(bridge));
             bridge.addWebViewListener(
                 new WebViewListener() {
                     // El sistema solo llama a este callback en API 26+ (minSdk es 24).
