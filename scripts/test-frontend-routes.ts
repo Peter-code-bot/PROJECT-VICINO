@@ -23,6 +23,8 @@ const REALES: Record<string, string> = {
   '@/lib/chat/nucleos/marcar-leido': path.join(web, 'lib/chat/nucleos/marcar-leido.ts'),
   // Ordena las filas del inicio: un stub las dejaria sin publicaciones.
   '@/lib/geo/orden-por-cercania': path.join(web, 'lib/geo/orden-por-cercania.ts'),
+  // Lee las resenas del perfil y lanza si la lectura falla: un stub diria que no hay.
+  '@/lib/perfil/resenas': path.join(web, 'lib/perfil/resenas.ts'),
 };
 
 export async function load(file: string, client: object, overrides: Record<string, string> = {}) {

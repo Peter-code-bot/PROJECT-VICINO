@@ -66,8 +66,7 @@ export async function getActiveCategoryIdsForPeriod(period: string): Promise<str
     .eq("period", period);
 
   if (error) {
-    console.error("Error fetching active category ids:", error);
-    return [];
+    throw new Error(`getActiveCategoryIdsForPeriod failed: ${error.message}`);
   }
 
   return Array.from(new Set((data ?? []).map((r) => r.category_id as string)));

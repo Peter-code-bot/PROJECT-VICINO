@@ -82,17 +82,22 @@ export function usePagosDeOperaciones(i: {
       const ofertas = await Promise.all(sinOrden.map(async (venta) => [venta, await cliente.puedeOfrecer(venta)] as const));
       if (!vigente) return;
 
-      const siguiente = new Map<string, PagoDeVenta>();
-      for (const venta of ids) {
-        const leida = ordenPorVenta.get(venta);
-        const oferta = ofertas.find(([id]) => id === venta)?.[1];
-        siguiente.set(venta, {
-          orden: leida?.orden ?? null,
-          reclamo: leida?.reclamo ?? null,
-          puedeOfrecer: !leida && oferta?.ok === true && oferta.datos === true,
-        });
-      }
-      setPorVenta(siguiente);
+      setPorVenta((anterior) => {
+        const siguiente = new Map<string, PagoDeVenta>();
+        for (const venta of ids) {
+          const leida = ordenPorVenta.get(venta);
+          const oferta = ofertas.find(([id]) => id === venta)?.[1];
+          // Si la pregunta fallo no se sabe, y se queda lo que ya decia: quitar
+          // el boton se llevaria tambien el aviso que acaba de dar.
+          const sePuede = oferta?.ok === false ? anterior.get(venta)?.puedeOfrecer : oferta?.datos;
+          siguiente.set(venta, {
+            orden: leida?.orden ?? null,
+            reclamo: leida?.reclamo ?? null,
+            puedeOfrecer: !leida && sePuede === true,
+          });
+        }
+        return siguiente;
+      });
     })();
 
     return () => {
