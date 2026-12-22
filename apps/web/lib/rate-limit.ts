@@ -127,9 +127,11 @@ export const readHeavyRateLimit = makeLimiter("1 m", 60, "rl:read");
 // enlace se reparte en eventos, a menudo como QR, y la sala entera lo abre a la
 // vez detras de la misma Wi-Fi. Unas 100 personas en un minuto, a 2 o 3 cargas
 // cada una (la pagina, "Unirme" y algun refresco), ya pasan de 60. Con 300 caben,
-// y quien recorra tokens al azar sigue sin pasar de 5 por segundo por IP, de
-// media.
-export const unirseRateLimit = makeLimiter("1 m", 300, "rl:unirse");
+// y una sola IP sigue sin pasar de 5 cargas por segundo, de media. `analytics`
+// en false: no queda registro de que IP abrio un enlace de invitacion. Solo se
+// guarda el contador de la ventana, con la IP en su clave, y caduca a los dos
+// minutos.
+export const unirseRateLimit = makeLimiter("1 m", 300, "rl:unirse", false);
 
 // Contraseña de seguridad del panel de admin (cambios de rol). Por cuenta
 // admin. Sin un freno propio, el modal de confirmacion seria un oraculo:

@@ -5,9 +5,9 @@
  * Se vigilan tres piezas: paginaConLimite (lib/pagina-con-limite.ts), que
  * decide que rutas cuentan y en que cubo; el proxy REAL, cargado con
  * cargarReal y con la sesion y el freno de Upstash sustituidos, que da a cada
- * cubo su limitador; y unirseRateLimit (lib/rate-limit.ts), que sin
- * credenciales no frena, como los demas. Vive en lib/comunidades para que la
- * corra el paso de CI de comunidades.
+ * cubo su limitador; y unirseRateLimit (lib/rate-limit.ts), que se construye
+ * sin analitica y que sin credenciales no frena, como los demas. Vive en
+ * lib/comunidades para que la corra el paso de CI de comunidades.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -197,6 +197,35 @@ test("proxy: sin las variables de Upstash el limite deja pasar todo, como hasta 
       assert.equal(await proxy(peticion(INVITACION)), SESION);
     }
     assert.equal(sesiones.length, 100);
+  });
+});
+
+/** Doble de Ratelimit: guarda las opciones con que se construye cada limitador. */
+class RatelimitDoble {
+  readonly opciones: Record<string, unknown>;
+  constructor(opciones: Record<string, unknown>) {
+    this.opciones = opciones;
+  }
+  static slidingWindow(tope: number, ventana: string) {
+    return { tope, ventana };
+  }
+}
+
+test("unirseRateLimit: se construye sin analitica, para no guardar que IP abrio una invitacion", async () => {
+  // sinUpstash repone al final las variables que hubiera; aqui dentro son sinteticas.
+  await sinUpstash(async () => {
+    process.env.UPSTASH_REDIS_REST_URL = "https://sintetico.invalid";
+    process.env.UPSTASH_REDIS_REST_TOKEN = "sintetico";
+    const rl = await cargarReal<RateLimit>("lib/rate-limit.ts", {
+      stubs: {
+        "@upstash/ratelimit": { Ratelimit: RatelimitDoble },
+        "@upstash/redis": { Redis: { fromEnv: () => ({}) } },
+      },
+    });
+    const { opciones } = rl.unirseRateLimit as unknown as RatelimitDoble;
+    assert.equal(opciones.analytics, false);
+    assert.equal(opciones.prefix, "rl:unirse");
+    assert.deepEqual(opciones.limiter, { tope: 300, ventana: "1 m" });
   });
 });
 

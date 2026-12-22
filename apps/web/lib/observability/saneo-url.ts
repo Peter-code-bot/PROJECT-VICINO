@@ -292,8 +292,14 @@ const FIN_DE_TRAMO = `(?!${BARRA}|%(?:25)*(?:3f|23))[^?#&\\s]`;
  * la busqueda empieza en la ultima y las de antes quedan fuera, igual de
  * intactas. Repetir ese primer separador haria que el tiempo creciera con el
  * cuadrado de una tira larga de barras.
+ *
+ * Si tras el prefijo viene otro `comunidades/unirse/`, ese `comunidades` no es
+ * el token: la busqueda sigue, y se reemplaza el tramo que va tras el ultimo.
  */
-const TOKEN_DE_INVITACION = new RegExp(`(${BARRA}comunidades${BARRAS}unirse${BARRAS})((?:${FIN_DE_TRAMO})+)`, "gi");
+const TOKEN_DE_INVITACION = new RegExp(
+  `(${BARRA}comunidades${BARRAS}unirse${BARRAS})(?!comunidades${BARRAS}unirse${BARRA})((?:${FIN_DE_TRAMO})+)`,
+  "gi",
+);
 const TOKEN_YA_OCULTO = /^(?:\[token\]|%5btoken%5d)$/i;
 
 /**
