@@ -50,7 +50,7 @@ export async function respondToReview(reviewId: string, respuesta: string) {
   // otro vendedor o un id ya borrado no lanzan 42501: simplemente no tocan nada.
   // Sin este chequeo devolviamos exito y la respuesta nunca se guardaba.
   if (!updated) {
-    return { error: "Esta reseña ya no está disponible. Actualiza la página e intenta de nuevo." };
+    return { error: "Esta reseña ya no está disponible." };
   }
 
   return { success: true };

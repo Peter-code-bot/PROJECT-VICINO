@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-const STORAGE_KEY = "vicino:search-history";
+export const SEARCH_HISTORY_KEY = "vicino:search-history";
 const MAX_ENTRIES = 10;
 
 export interface SearchHistoryEntry {
@@ -13,7 +13,7 @@ export interface SearchHistoryEntry {
 function readStorage(): SearchHistoryEntry[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(SEARCH_HISTORY_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -35,7 +35,7 @@ function readStorage(): SearchHistoryEntry[] {
 function writeStorage(entries: SearchHistoryEntry[]): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(entries));
   } catch {
     // Quota exceeded / private browsing / storage blocked — silent degrade.
   }
