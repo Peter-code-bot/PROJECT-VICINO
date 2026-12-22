@@ -93,12 +93,12 @@ test("Mis publicaciones: el motivo que da el servidor sale tal cual, sin boton",
 
 const AVISO = { id: "n1", tipo: "review", titulo: "Nueva reseña", mensaje: "", leida: false, created_at: null, data: {} };
 
-async function notificaciones(una: Accion, todas: Accion) {
+async function notificaciones(una: Accion, todas: Accion, abre: string | null = null) {
   const cuenta: string[] = [];
   const abierta = await abrir("app/(marketplace)/notificaciones/notification-list.tsx", "NotificationList", { notifications: [AVISO] }, {
     "./actions": { markAsRead: una, markAllAsRead: todas },
     "next/navigation": { useRouter: () => ({ push: () => undefined }) },
-    "@/lib/notificaciones/destino": { getNotificationHref: () => null },
+    "@/lib/notificaciones/destino": { getNotificationHref: () => abre },
     "@/components/layout/notification-unread-provider": {
       useNotificationUnread: () => ({
         decrement: () => cuenta.push("-1"), decrementAll: () => cuenta.push("-todas"), increment: () => cuenta.push("+1"),
@@ -128,6 +128,19 @@ test("Notificaciones: si la pagina es de una version anterior, repetir no sirve 
   const { pantalla, dichos } = await notificaciones(cortada, deOtraVersion);
   await pantalla.tocar("Marcar todo como leído");
   assert.deepEqual(dichos(), [conOtraVersion]);
+});
+
+// El boton recargaria la pantalla recien abierta, con lo que se este escribiendo en ella.
+test("Notificaciones: con una version anterior, solo ofrece recargar si al tocarla no se abrio otra pantalla", async () => {
+  for (const [abre, dicho] of [
+    [null, conOtraVersion],
+    ["/chat/c1", { texto: "No se pudo marcar como leída. Intenta de nuevo." }],
+  ] as const) {
+    const { pantalla, dichos } = await notificaciones(deOtraVersion, cortada, abre);
+    const [, tarjeta] = pantalla.botones();
+    await pantalla.tocar(String(tarjeta));
+    assert.deepEqual(dichos(), [dicho], String(abre));
+  }
 });
 
 test("Notificaciones: si no se pudieron marcar todas, lo dice", async () => {
@@ -252,10 +265,12 @@ test("solo trae boton el aviso que pide recargar", () => {
   for (const texto of [
     MENSAJE_SIN_RESPUESTA, MENSAJE_OTRA_VERSION, CADUCO,
     "La cuenta cambió. Recarga antes de continuar.", "Tu sesión cambió a otra cuenta. No se borró nada: recarga la página.",
+    "Los documentos cambiaron. Recarga y revisa las versiones actuales.", "No encontramos tu verificación. Recarga la pantalla e intenta de nuevo.",
   ]) assert.equal(pideActualizar(texto), true, texto);
   for (const texto of [
     "", "El precio cambió. Actualiza el producto y revisa el total antes de confirmar.",
     "VICINO se actualizó.", "Tu tarjeta se actualiza sola.", "No se pudo guardar. Intenta de nuevo.",
+    "Tu recarga no se registró. Intenta de nuevo.", "La recarga de saldo ya no está disponible.",
   ]) assert.equal(pideActualizar(texto), false, texto);
 });
 

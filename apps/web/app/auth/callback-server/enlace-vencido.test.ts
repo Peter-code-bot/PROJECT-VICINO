@@ -186,8 +186,17 @@ test("en la app, quien cancelo con Google o Apple sigue leyendo que cancelo", as
   assert.match(await pantalla(ruta), /Cancelaste el inicio de sesión/);
 });
 
-test("en la web, quien cancelo con Google o Apple vuelve al login como hasta ahora", async () => {
-  assert.equal(await enLaWeb(CANCELADO), "/login?error=auth_callback_failed&next=%2F");
+test("en la web, quien cancelo con Google o Apple tambien lee que cancelo", async () => {
+  const ruta = await enLaWeb(`${CANCELADO}&next=%2Fbuscar%3Fq%3Dmesa`);
+  assert.equal(ruta, "/login?error=access_denied&next=%2Fbuscar%3Fq%3Dmesa");
+  assert.match(await pantalla(ruta), /Cancelaste el inicio de sesión/);
+});
+
+test("en la web, otro motivo sin codigo no viaja a la pantalla, y un canje que falla no dice que cancelo", async () => {
+  assert.equal(await enLaWeb("error=Llama+al+555-0100"), "/login?error=auth_callback_failed&next=%2F");
+  assert.equal(await enLaWeb(""), "/login?error=auth_callback_failed&next=%2F");
+  const canje = { code: "", message: "fetch failed" };
+  assert.equal(await enLaWeb(`code=sintetico&${CANCELADO}`, canje), "/login?error=auth_callback_failed&next=%2F");
 });
 
 test("un inicio con Google que caduco no habla de enlaces", async () => {

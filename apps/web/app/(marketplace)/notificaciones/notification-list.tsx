@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getNotificationHref } from "@/lib/notificaciones/destino";
-import { avisarError } from "@/lib/avisar-error";
+import { avisarError, pideActualizar } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
 
 interface TipoConfig {
@@ -179,7 +179,8 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
  * Sin pedir que recargue aunque se pierda la respuesta: repetirlo no hace dano,
  * y tocar una notificacion puede haber abierto ya otra pantalla.
  */
-const avisar = (e: unknown) => avisarError(e instanceof Error ? e.message : "No se pudo completar");
+const NO_SE_MARCO = "No se pudo marcar como leída. Intenta de nuevo.";
+const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : "No se pudo completar");
 
 interface Notification {
   id: string;
@@ -214,7 +215,7 @@ export function NotificationList({ notifications, esVendedor }: NotificationList
   }, [notifications]);
 
   const markOneMutation = useOptimisticMutation(
-    (notificationId: string) => sinLanzar(markAsRead(notificationId), "No se pudo marcar como leída. Intenta de nuevo."),
+    (notificationId: string) => sinLanzar(markAsRead(notificationId), NO_SE_MARCO),
     {
       onMutate: (notificationId) => {
         const previous = localNotifs;
@@ -232,7 +233,12 @@ export function NotificationList({ notifications, esVendedor }: NotificationList
           if (affectsBadge) increment();
         };
       },
-      onError: avisar,
+      onError: (e, notificationId) => {
+        const tocada = localNotifs.find((n) => n.id === notificationId);
+        const abrioOtra = tocada && getNotificationHref(tocada.tipo, tocada.data ?? {}, esVendedor);
+        // Recargar la pantalla recien abierta borraria lo que se escriba en ella.
+        avisarError(abrioOtra && pideActualizar(mensajeDe(e)) ? NO_SE_MARCO : mensajeDe(e));
+      },
     },
   );
 
@@ -253,7 +259,7 @@ export function NotificationList({ notifications, esVendedor }: NotificationList
           for (let i = 0; i < unreadBadgeCount; i += 1) increment();
         };
       },
-      onError: avisar,
+      onError: (e) => avisarError(mensajeDe(e)),
     },
   );
 
