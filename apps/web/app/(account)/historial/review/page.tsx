@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { ReviewForm } from "./review-form";
 import { ChevronLeft } from "lucide-react";
 import { historialHref, parseHistorialLocation, type HistorialParams } from "@/lib/historial/navigation";
+import { tituloAcordado } from "@/lib/historial/titulo-acordado";
 
 export const metadata = {
   title: "Dejar reseña",
@@ -43,7 +44,7 @@ export default async function ReviewPage({ searchParams }: Props) {
   // Verify the sale exists and is completed
   const { data: sale, error: saleError } = await supabase
     .from("sale_confirmations")
-    .select("id, buyer_id, seller_id, product_id, status, products_services(titulo)")
+    .select("id, buyer_id, seller_id, product_id, status, terms_snapshot, products_services(titulo)")
     .eq("id", params.sale)
     .eq("status", "completed")
     .maybeSingle();
@@ -93,7 +94,7 @@ export default async function ReviewPage({ searchParams }: Props) {
       <h1 className="text-xl font-bold mb-2">Dejar reseña</h1>
       <p className="text-sm text-muted-foreground mb-6">
         Evalúa a <strong>{publicProfileName(reviewedProfile, "Usuario")}</strong> por{" "}
-        <strong>{product?.titulo ?? "Producto"}</strong>
+        <strong>{product?.titulo ?? tituloAcordado(sale.terms_snapshot) ?? "una publicación que ya no está visible"}</strong>
       </p>
       <ReviewForm
         saleConfirmationId={params.sale}

@@ -54,9 +54,6 @@ const AJENOS: Array<[code: string | undefined, message: string]> = [
   ["PGRST301", "JWT expired"],
   ["over_email_send_rate_limit", "For security purposes, you can only request this after 43 seconds."],
   ["", "TypeError: fetch failed"],
-  [undefined, "Failed to fetch"],
-  [undefined, "Load failed"],
-  [undefined, "NetworkError when attempting to fetch resource."],
   [undefined, "An unexpected response was received from the server."],
   [undefined, "Internal Server Error"],
   [undefined, "The object exceeded the maximum allowed size"],
@@ -81,16 +78,42 @@ for (const [code, message] of AJENOS) {
   });
 }
 
+// Lo que dice cada navegador al quedarse sin red. supabase-js lo devuelve como objeto y con el nombre delante.
+for (const mensaje of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
+  test(`sin red sale el generico y no se reporta: «${mensaje}»`, () => {
+    const reportados: unknown[] = [];
+    // Sentry le agrega el servidor al texto del navegador.
+    const conServidor = `${mensaje} (proyecto.supabase.co)`;
+    for (const error of [mensaje, conServidor].flatMap((m) => [new TypeError(m), { code: "", message: `TypeError: ${m}` }])) {
+      assert.equal(traducirError(error, GENERICO, (e) => reportados.push(e)), GENERICO);
+    }
+    assert.deepEqual(reportados, [], "que el telefono pierda la red no es un fallo nuestro");
+  });
+}
+
+// Avisos nuestros sin ninguna de las palabras mas comunes: se perdian al traducirlos.
+for (const mensaje of ["Elige entre 1 y 5 intereses.", "Máximo 60 caracteres.", "Revisa cómo quieres entrar a VICINO.", "Consulta demasiado grande.", "Datos inválidos"]) {
+  test(`se respeta «${mensaje}»`, () => {
+    assert.equal(traducirError(new Error(mensaje), GENERICO), mensaje);
+  });
+}
+
+test("un archivo que ya no existe tras publicar si se reporta, aunque empiece igual que un corte de red", () => {
+  const reportados: unknown[] = [];
+  traducirError(new TypeError("Failed to fetch dynamically imported module: https://vicino.test/a.js"), GENERICO, (e) => reportados.push(e));
+  assert.equal(reportados.length, 1);
+});
+
 test("un Error lanzado se traduce igual que un error de la base, y conserva su pila al reportarse", () => {
   const reportados: unknown[] = [];
   const reportar = (e: unknown) => reportados.push(e);
   assert.equal(traducirError(new Error("Uno de los archivos supera el tamaño permitido."), GENERICO, reportar), "Uno de los archivos supera el tamaño permitido.");
-  const fallo = new TypeError("Failed to fetch");
+  const fallo = new TypeError("x is not a function");
   assert.equal(traducirError(fallo, GENERICO, reportar), GENERICO);
   assert.equal(reportados.length, 1);
   const [reportado] = reportados;
   assert.ok(reportado instanceof Error);
-  assert.deepEqual([reportado.name, reportado.message, reportado.stack], ["TypeError", "Failed to fetch", fallo.stack]);
+  assert.deepEqual([reportado.name, reportado.message, reportado.stack], ["TypeError", "x is not a function", fallo.stack]);
 });
 
 test("se carga en el Safari de iOS 15, que no entiende mirar atras en una expresion regular", () => {
