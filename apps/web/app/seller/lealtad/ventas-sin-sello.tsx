@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { formatDate } from "@vicino/shared";
+import { avisarError } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { selloDesdeVenta } from "./actions";
 
@@ -35,7 +36,7 @@ export function VentasSinSello({ ventas }: VentasSinSelloProps) {
       const resultado: Awaited<ReturnType<typeof selloDesdeVenta>> = await sinLanzar(selloDesdeVenta(saleId));
       setEnCurso(null);
       if (resultado.error) {
-        toast.error(resultado.error);
+        avisarError(resultado.error);
         return;
       }
       toast.success(resultado.motivo ? (MOTIVOS[resultado.motivo] ?? "Revisado: no corresponde sello.") : "Sello registrado");

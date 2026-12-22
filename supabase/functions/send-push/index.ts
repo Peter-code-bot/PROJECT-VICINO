@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.6";
-import { avisarTelefonos, construirAps, contarNoLeidos, leerTelefonos } from "./avisos.ts";
+import { AVISOS_DE_LA_CAMPANA, avisarTelefonos, construirAps, contarNoLeidos, leerTelefonos } from "./avisos.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -42,15 +42,17 @@ function igualEnTiempoConstante(a: string, b: string): boolean {
  * Deno, no comparte tsconfig ni alias con apps/web, asi que un renombre alla no
  * rompe nada aqui — solo deja de casar. Al tocar los grupos hay que venir.
  *
- * Solo hay dos grupos porque solo hay tres tablas que manden push. Los otros
- * dos del catalogo —comunidades y novedades— todavia no tienen quien empuje
- * nada: su preferencia se guarda y vale el dia que exista el emisor
- * (docs/AUDITORIA-push-2026-09-16.md, secciones 3 y 6).
+ * Solo hay dos grupos porque nada mas manda push. De notifications solo salen
+ * recordatorios de cita y ofertas recibidas (AVISOS_DE_LA_CAMPANA), y los tres son
+ * de «ventas». Los otros dos del catalogo —comunidades y novedades— todavia no
+ * tienen quien empuje nada: su preferencia se guarda y vale el dia que exista el
+ * emisor (docs/AUDITORIA-push-2026-09-16.md, secciones 3 y 6).
  */
 const GRUPOS_DE_PREFERENCIA: Record<string, string> = {
   messages: "chat",
   appointments: "ventas",
   sale_confirmations: "ventas",
+  notifications: "ventas",
 };
 
 serve(async (req) => {
@@ -110,7 +112,7 @@ serve(async (req) => {
   try {
     const payload: WebhookPayload = await req.json();
 
-    const allowedTables = ["messages", "appointments", "sale_confirmations"];
+    const allowedTables = ["messages", "appointments", "sale_confirmations", "notifications"];
     if (!allowedTables.includes(payload.table) || payload.type !== "INSERT") {
       return new Response(JSON.stringify({ error: "Unsupported table/event" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -168,6 +170,21 @@ serve(async (req) => {
         } else {
             pushUrl = `/historial`;
         }
+
+    } else if (payload.table === "notifications") {
+        // La fila de la campana ya trae para quien es y que dice.
+        const aviso = payload.record;
+        const abrir = AVISOS_DE_LA_CAMPANA.get(aviso.tipo);
+        if (!abrir) {
+            return new Response(JSON.stringify({ error: "Unsupported notification type" }), {
+                headers: { ...corsHeaders, "Content-Type": "application/json" },
+                status: 400,
+            });
+        }
+        receiverId = aviso.user_id;
+        pushTitle = aviso.titulo;
+        pushBody = aviso.mensaje;
+        pushUrl = abrir(aviso.data ?? {});
     }
 
     if (!receiverId) {
@@ -190,8 +207,8 @@ serve(async (req) => {
     // no hacen falta.
     const grupo = GRUPOS_DE_PREFERENCIA[payload.table];
     if (!grupo) {
-      // Hoy no puede pasar: las tres tablas de allowedTables estan en el mapa.
-      // Si alguien anade una cuarta y se olvida del mapa, el push sale sin
+      // Hoy no puede pasar: las tablas de allowedTables estan en el mapa.
+      // Si alguien anade otra y se olvida del mapa, el push sale sin
       // consultar la preferencia — y que eso no sea silencioso es justo la
       // leccion de esta area.
       console.error(

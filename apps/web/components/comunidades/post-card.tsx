@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { formatRelativeTime, TRUST_LEVELS, type TrustLevel } from "@vicino/shared";
 import { cn } from "@/lib/utils";
+import { cortarTexto } from "@/lib/cortar-texto";
 import { hapticLight } from "@/lib/haptics";
 import { enlaceAlChat } from "@/lib/chat/entrada-chat";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
@@ -513,7 +514,7 @@ export function PostCard({
         targetId={local.id}
         // Una publicacion de solo imagenes no tiene texto que ensenarle a quien
         // modera: decirlo es mejor que mandarle una etiqueta vacia.
-        targetLabel={hayTexto ? local.cuerpo.slice(0, 60) : "Publicación con imágenes"}
+        targetLabel={hayTexto ? cortarTexto(local.cuerpo, 60) : "Publicación con imágenes"}
       />
       <ConfirmarDialog
         open={confirmarBorrar}

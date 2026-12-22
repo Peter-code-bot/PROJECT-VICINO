@@ -1,6 +1,6 @@
 /**
- * Cupones y lealtad cuando guardar falla o la llamada se corta, con las
- * pantallas reales. Las acciones del servidor son de mentira.
+ * Cupones y lealtad cuando guardar falla, la llamada se corta o se toca dos
+ * veces, con las pantallas reales. Las acciones del servidor son de mentira.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -18,11 +18,13 @@ async function montar(ruta: string, componente: string, props: object, acciones:
   const pintor = pintorDeCliente();
   const accion = espia<[unknown]>();
   const avisos: string[] = [];
-  const transiciones: Promise<unknown>[] = [];
   const refrescos = espia<[]>();
+  let enEspera: Array<() => Promise<unknown>> = [];
+  /** React no pinta lo que cambia en una transición hasta que acaba: aquí espera entera a `terminar`. */
+  const startTransition = (tarea: () => Promise<unknown>) => { enEspera = [...enEspera, tarea]; };
   const modulo = await cargarReal<Record<string, (props: object) => unknown>>(ruta, {
     stubs: {
-      react: { ...pintor.react, startTransition: (tarea: () => Promise<unknown>) => { transiciones.push(tarea()); } },
+      react: { ...pintor.react, startTransition },
       sonner: { toast: { success: (texto: string) => avisos.push(`bien: ${texto}`), error: (texto: string) => avisos.push(texto) } },
       "next/navigation": { useRouter: () => ({ refresh: refrescos }) },
       [acciones.archivo]: {
@@ -33,31 +35,49 @@ async function montar(ruta: string, componente: string, props: object, acciones:
         },
       },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/sin-lanzar"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/sin-lanzar", "@/lib/avisar-error"] },
     // Sin navegador no hay formulario que leer: lo escrito llega ya como FormData.
     globales: { FormData: class { constructor(escrito: FormData) { return escrito; } } },
   });
   const pantalla = pintor.montar(modulo[componente]!, props);
   const primero = (tipo: string) => buscarElementos(pantalla.arbol(), tipo)[0]?.props as Record<string, unknown>;
+  const boton = () => {
+    const [props] = buscarPorProp(pantalla.arbol(), "type", "submit");
+    return { dice: textoDe(props?.children), apagado: props?.disabled };
+  };
+  /** Toca el botón de enviar. Con el botón apagado, el navegador no envía. */
+  const tocarEnviar = (campos: Record<string, string> = {}) => {
+    if (boton().apagado) return;
+    const escrito = new FormData();
+    for (const [campo, valor] of Object.entries(campos)) escrito.set(campo, valor);
+    const props = primero("form");
+    const preventDefault = espia<[]>();
+    assert.equal(typeof props.onSubmit, "function", "solo con `action`, React vacía el formulario al terminar aunque haya error");
+    (props.onSubmit as (evento: object) => void)({ preventDefault, currentTarget: escrito });
+    assert.equal(preventDefault.llamadas.length, 1, "sin preventDefault React lo envía otra vez por `action`");
+  };
+  /** Deja terminar lo que se envió y devuelve cómo acabó cada transición. */
+  const terminar = async () => {
+    const tareas = enEspera;
+    enEspera = [];
+    const resultados = await Promise.allSettled(tareas.map((tarea) => tarea()));
+    await new Promise((seguir) => setImmediate(seguir));
+    return resultados;
+  };
   return {
     ...pantalla,
     accion,
     avisos,
     refrescos,
     primero,
+    boton,
+    startTransition,
+    tocarEnviar,
+    terminar,
     leer: () => textoDe(pantalla.arbol()),
-    /** Envía el formulario y devuelve cómo terminó la transición de cada envío. */
     enviar: async (campos: Record<string, string> = {}) => {
-      const escrito = new FormData();
-      for (const [campo, valor] of Object.entries(campos)) escrito.set(campo, valor);
-      const props = primero("form");
-      const preventDefault = espia<[]>();
-      assert.equal(typeof props.onSubmit, "function", "solo con `action`, React vacía el formulario al terminar aunque haya error");
-      (props.onSubmit as (evento: object) => void)({ preventDefault, currentTarget: escrito });
-      const resultados = await Promise.allSettled(transiciones);
-      await new Promise((seguir) => setImmediate(seguir));
-      assert.equal(preventDefault.llamadas.length, 1, "sin preventDefault React lo envía otra vez por `action`");
-      return resultados;
+      tocarEnviar(campos);
+      return terminar();
     },
   };
 }
@@ -67,7 +87,43 @@ const cupon = (respuesta: Respuesta) =>
 const programa = (respuesta: Respuesta) =>
   montar("app/seller/lealtad/editar/programa-form.tsx", "ProgramaForm", { negocio: "Tienda", inicial: null }, { archivo: "../actions", nombre: "guardarPrograma" }, respuesta);
 
-for (const [nombre, abrir] of [["cupón", cupon], ["programa de lealtad", programa]] as const) {
+for (const [nombre, abrir, cargando] of [["cupón", cupon, "Creando..."], ["programa de lealtad", programa, "Guardando…"]] as const) {
+  test(`${nombre}: el botón queda en «${cargando}» en cuanto se toca`, async () => {
+    const pantalla = await abrir(REDIRECT);
+    pantalla.tocarEnviar();
+    assert.deepEqual(pantalla.boton(), { dice: cargando, apagado: true });
+    await pantalla.terminar();
+    assert.deepEqual(pantalla.boton(), { dice: cargando, apagado: true }, "ya guardado, sigue así hasta que cambia la pantalla");
+  });
+
+  test(`${nombre}: otro toque mientras se envía no lo manda dos veces`, async () => {
+    const pantalla = await abrir(REDIRECT);
+    pantalla.tocarEnviar();
+    pantalla.tocarEnviar();
+    await pantalla.terminar();
+    assert.equal(pantalla.accion.llamadas.length, 1);
+  });
+
+  test(`${nombre}: lo tocado antes de que cargue la página tampoco se manda dos veces`, async () => {
+    const pantalla = await abrir(REDIRECT);
+    // Al cargar, React repite por `action` cada toque que retuvo, en su propia transición.
+    const action = pantalla.primero("form").action as (escrito: FormData) => Promise<void>;
+    pantalla.startTransition(() => action(new FormData()));
+    pantalla.startTransition(() => action(new FormData()));
+    pantalla.tocarEnviar();
+    await pantalla.terminar();
+    assert.equal(pantalla.accion.llamadas.length, 1);
+  });
+
+  test(`${nombre}: tras un fallo, el siguiente toque sí se manda y quita el motivo anterior`, async () => {
+    const pantalla = await abrir({ error: "Revisa los datos" });
+    await pantalla.enviar();
+    pantalla.tocarEnviar();
+    assert.doesNotMatch(pantalla.leer(), /Revisa los datos/);
+    await pantalla.terminar();
+    assert.equal(pantalla.accion.llamadas.length, 2);
+  });
+
   test(`${nombre}: si guardar falla, sale el motivo y el formulario no se vacía`, async () => {
     const pantalla = await abrir({ error: "Revisa los datos" });
     await pantalla.enviar({ codigo: "NUEVO10", nombre: "Mi tarjeta" });
@@ -97,6 +153,20 @@ test("cupón: si la llamada se corta, se dice y el botón vuelve", async () => {
   assert.equal(buscarPorProp(pantalla.arbol(), "type", "submit")[0]?.disabled, false);
 });
 
+for (const [caso, fallo] of [
+  ["la llamada se corta", CORTE],
+  ["el servidor falla", new Error("An unexpected response was received from the server.")],
+] as const) {
+  test(`programa de lealtad: si ${caso}, dice que no se sabe si se guardó y no culpa a la conexión`, async () => {
+    const pantalla = await programa(fallo);
+    const [envio] = await pantalla.enviar({ nombre: "Mi tarjeta" });
+    assert.equal(envio?.status, "fulfilled", "lanzar aquí cambia la pantalla por la de error");
+    assert.match(pantalla.leer(), /No sabemos si el programa se guardó\. Vuelve a guardarlo: no saldrá repetido\./);
+    assert.doesNotMatch(pantalla.leer(), /[Cc]onexión/);
+    assert.deepEqual(pantalla.boton(), { dice: "Guardar borrador", apagado: false });
+  });
+}
+
 const canje = (respuesta: Respuesta) =>
   montar("app/seller/lealtad/confirmar-canje-form.tsx", "ConfirmarCanjeForm", {}, { archivo: "./actions", nombre: "confirmarCanje" }, respuesta);
 
@@ -111,6 +181,13 @@ test("canje: si la llamada se corta, se dice y el código sigue escrito para rep
   assert.match(pantalla.leer(), /Vuelve a tocar «Confirmar canje» con el mismo código/);
   assert.equal(pantalla.primero("input").value, "123456");
   assert.deepEqual([pantalla.avisos, pantalla.refrescos.llamadas], [[], []], "no se da por hecho");
+});
+
+test("canje: el aviso no pide recargar la página, que en la app no se puede", async () => {
+  const pantalla = await canje(CORTE);
+  await escribirCodigo(pantalla);
+  assert.match(pantalla.leer(), /Si sigue igual, sal de esta pantalla y vuelve a entrar\./);
+  assert.doesNotMatch(pantalla.leer(), /recarga/i);
 });
 
 test("canje: confirmado, dice qué entregar y a quién", async () => {

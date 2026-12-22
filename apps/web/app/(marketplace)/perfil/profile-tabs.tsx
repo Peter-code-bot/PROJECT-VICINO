@@ -35,6 +35,7 @@ import { toast } from "sonner";
 import { updateProductsOrder } from "./actions";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+import { cortarTexto } from "@/lib/cortar-texto";
 
 // --- Subcomponente SortableProductCard ---
 // F10: p type derived from ProfileTabsProps["products"] element so the
@@ -375,7 +376,7 @@ export function ProfileReviews({ reviewsAsSeller, reviewsAsBuyer, currentUserId 
                       <ReportMenuButton
                         targetType="review"
                         targetId={r.id}
-                        targetLabel={r.comentario ? r.comentario.slice(0, 60) : `Reseña de ${publicProfileName(reviewer, "usuario")}`}
+                        targetLabel={r.comentario ? cortarTexto(r.comentario, 60) : `Reseña de ${publicProfileName(reviewer, "usuario")}`}
                         iconSize={14}
                         ariaLabel="Reportar reseña"
                       />

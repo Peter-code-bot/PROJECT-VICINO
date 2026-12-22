@@ -47,7 +47,7 @@ Deno.serve(async (req: Request) => {
   const { hoy, manana } = fechasEnPuebla(now);
 
   // 1-day reminders: appointments starting in 23-25 hours
-  const { data: oneDayDue } = await supabase
+  const { data: oneDayDue, error: oneDayError } = await supabase
     .from("appointments")
     .select("id, buyer_id, seller_id, appointment_date, appointment_start, products_services(titulo)")
     .eq("appointment_date", manana)
@@ -56,64 +56,48 @@ Deno.serve(async (req: Request) => {
 
   // 1-hour reminders: appointments starting in 45-75 minutes
   // Hoy o manana: una cita de las 00:30 se avisa a las 23:30 del dia anterior.
-  const { data: oneHourDue } = await supabase
+  const { data: oneHourDue, error: oneHourError } = await supabase
     .from("appointments")
     .select("id, buyer_id, seller_id, appointment_date, appointment_start, products_services(titulo)")
     .in("appointment_date", [hoy, manana])
     .eq("reminder_1h_sent", false)
     .eq("status", "confirmed");
 
-  const { avisos: notifications, marcar1d: update1d, marcar1h: update1h } = recordatoriosPorEnviar(
+  const readErrors = [oneDayError, oneHourError].filter((error) => error !== null);
+  for (const error of readErrors) {
+    console.error("send-appointment-reminders appointments_select error:", error);
+  }
+
+  // Cita por cita, primero el aviso y luego su bandera: la que falla se queda sin
+  // marcar para la corrida siguiente y no deja sin aviso a las demas. Marcar sin
+  // comprobar el INSERT era perderlo para siempre, porque una cita marcada no
+  // vuelve a salir en la consulta.
+  let failed = readErrors.length;
+  const sent = { reminder_1d_sent: 0, reminder_1h_sent: 0 };
+  for (const { cita, marca, avisos } of recordatoriosPorEnviar(
     { para1d: oneDayDue ?? [], para1h: oneHourDue ?? [] },
     now,
-  );
-
-  // Marcar reminder_*_sent sin comprobar el INSERT era perdida permanente y en
-  // silencio: esas citas ya no vuelven a entrar en la consulta nunca, el aviso
-  // no se envia jamas y la funcion respondia ok:true con los contadores como si
-  // hubiera salido. Abortamos sin marcar nada; las banderas siguen en false y la
-  // corrida de dentro de 30 minutos recoge las mismas citas.
-  if (notifications.length > 0) {
-    const { error: insertError } = await supabase
-      .from("notifications")
-      .insert(notifications);
-    if (insertError) {
-      console.error("send-appointment-reminders notifications_insert error:", insertError);
-      return new Response(
-        JSON.stringify({ ok: false, step: "notifications_insert", error: "db_error" }),
-        { status: 500, headers: { "Content-Type": "application/json" } },
-      );
-    }
-  }
-  if (update1d.length > 0) {
-    const { error: flag1dError } = await supabase
-      .from("appointments")
-      .update({ reminder_1d_sent: true })
-      .in("id", update1d);
-    if (flag1dError) {
-      console.error("send-appointment-reminders flag_1d error:", flag1dError);
-      return new Response(
-        JSON.stringify({ ok: false, step: "flag_1d", error: "db_error" }),
-        { status: 500, headers: { "Content-Type": "application/json" } },
-      );
-    }
-  }
-  if (update1h.length > 0) {
-    const { error: flag1hError } = await supabase
-      .from("appointments")
-      .update({ reminder_1h_sent: true })
-      .in("id", update1h);
-    if (flag1hError) {
-      console.error("send-appointment-reminders flag_1h error:", flag1hError);
-      return new Response(
-        JSON.stringify({ ok: false, step: "flag_1h", error: "db_error" }),
-        { status: 500, headers: { "Content-Type": "application/json" } },
-      );
+  )) {
+    const { error: insertError } = await supabase.from("notifications").insert(avisos);
+    const { error } = insertError
+      ? { error: insertError }
+      : await supabase.from("appointments").update({ [marca]: true }).eq("id", cita);
+    if (error) {
+      failed++;
+      console.error(`send-appointment-reminders ${insertError ? "insert" : marca} error:`, cita, error);
+    } else {
+      sent[marca]++;
     }
   }
 
+  // Un 500 deja el fallo a la vista en las respuestas del cron.
   return new Response(
-    JSON.stringify({ ok: true, reminders_1d: update1d.length, reminders_1h: update1h.length }),
-    { headers: { "Content-Type": "application/json" } }
+    JSON.stringify({
+      ok: failed === 0,
+      reminders_1d: sent.reminder_1d_sent,
+      reminders_1h: sent.reminder_1h_sent,
+      failed,
+    }),
+    { status: failed === 0 ? 200 : 500, headers: { "Content-Type": "application/json" } },
   );
 });

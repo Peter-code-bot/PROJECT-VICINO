@@ -6,6 +6,7 @@ import { firmarImagenesComunidad, leerImagenes } from "@/lib/comunidades/media";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
+import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { ReportRowActions } from "../report-row-actions";
 import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
@@ -41,7 +42,7 @@ export default async function CommunityPostsModerationPage() {
 
   const targetIds = (reports ?? []).map((r) => r.target_id);
   const deSeguridadInfantil = await reportadosPorSeguridadInfantil("community_post", targetIds);
-  const { data: posts } = targetIds.length > 0
+  const { data: posts, error: errorPosts } = targetIds.length > 0
     ? await supabase
         .from("community_posts")
         .select(`
@@ -50,7 +51,10 @@ export default async function CommunityPostsModerationPage() {
           comunidad:communities!community_id(nombre)
         `)
         .in("id", targetIds)
-    : { data: [] };
+    : { data: [], error: null };
+  if (errorPosts) {
+    Sentry.captureException(errorPosts, { tags: { action: "community_posts@moderation" } });
+  }
 
   const postById = new Map((posts ?? []).map((p) => [p.id, p]));
 
@@ -59,7 +63,11 @@ export default async function CommunityPostsModerationPage() {
   // leer lo de una comunidad privada a sus miembros, sin excepcion para quien
   // modera. El rol ya se comprobo arriba, y solo se firma lo reportado.
   const fotosPorPost = new Map((posts ?? []).map((p) => [p.id, leerImagenes(p.imagenes)]));
-  const firmas = await firmarImagenesComunidad(createAdminClient(), [...fotosPorPost.values()].flat());
+  const firmas = await firmarImagenesComunidad(
+    createAdminClient(),
+    [...fotosPorPost.values()].flat(),
+    (error) => Sentry.captureException(error, { tags: { action: "firmar_fotos@community_posts" } }),
+  );
 
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
@@ -76,11 +84,7 @@ export default async function CommunityPostsModerationPage() {
       </p>
 
       {errorReports ? (
-        <div className="flex-1 flex flex-col items-center justify-center text-center py-12 space-y-2">
-          <p className="text-4xl">⚠️</p>
-          <p className="font-medium">No se pudieron cargar los reportes</p>
-          <p className="text-xs text-muted-foreground">Ya quedó registrado. Recarga la página en un momento.</p>
-        </div>
+        <AvisoDeFallo>No se pudieron cargar los reportes</AvisoDeFallo>
       ) : !reports || reports.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center text-center py-12 space-y-2">
           <p className="text-4xl">✅</p>
@@ -168,17 +172,24 @@ export default async function CommunityPostsModerationPage() {
                     </div>
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground italic">Publicación no encontrada (borrada)</p>
+                  <p className="text-xs text-muted-foreground italic">
+                    {errorPosts
+                      ? "No se pudo leer la publicación. Recarga la página en un momento."
+                      : "Publicación no encontrada (borrada)"}
+                  </p>
                 )}
 
-                <ReportRowActions
-                  reportId={rep.id}
-                  targetType="community_post"
-                  targetId={rep.target_id}
-                  targetHidden={post?.is_hidden ?? false}
-                  isAdmin={isAdmin}
-                  seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
-                />
+                {/* Sin leerla no se sabe si ya está oculta: nada que decidir todavía. */}
+                {!errorPosts && (
+                  <ReportRowActions
+                    reportId={rep.id}
+                    targetType="community_post"
+                    targetId={rep.target_id}
+                    targetHidden={post?.is_hidden ?? false}
+                    isAdmin={isAdmin}
+                    seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
+                  />
+                )}
               </div>
             );
           })}

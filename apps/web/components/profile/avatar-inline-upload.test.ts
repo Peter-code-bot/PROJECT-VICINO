@@ -13,13 +13,21 @@ import { buscarElementos, cargarReal, espia } from "../../lib/pruebas/cargar-rea
 import { pintorDeCliente } from "../../lib/pruebas/pintar-cliente";
 
 const esperar = () => new Promise((seguir) => setTimeout(seguir, 5));
+const NO_SE_SUBIO = "No se pudo subir la foto. Revisa tu conexión e inténtalo de nuevo.";
 
 /** La pantalla que tiene la foto: lo que la foto le avisa y le entrega. */
 function pantallaConFoto() {
   const avisos: boolean[] = [];
   const fotos: string[] = [];
-  const errores: string[] = [];
-  return { avisos, fotos, errores, ocupada: () => avisos.at(-1), onBusyChange: (busy: boolean) => { avisos.push(busy); } };
+  let error = "";
+  return {
+    avisos, fotos,
+    /** El aviso que se lee ahora mismo. */
+    error: () => error,
+    onError: (aviso: string) => { error = aviso; },
+    ocupada: () => avisos.at(-1),
+    onBusyChange: (busy: boolean) => { avisos.push(busy); },
+  };
 }
 
 /**
@@ -92,7 +100,7 @@ async function cargarFoto() {
     };
     const vista = pintor.montar(AvatarInlineUpload, {
       initial: "A", avatarUrl: "", conRecorte,
-      onError: (aviso: string) => { pantalla.errores.push(aviso); },
+      onError: pantalla.onError,
       onUploadSuccess: (foto: string) => { pantalla.fotos.push(foto); },
       onBusyChange: pantalla.onBusyChange,
     });
@@ -106,6 +114,7 @@ async function cargarFoto() {
       return arbol;
     };
     pintar();
+    const recortador = () => buscarElementos(pintar(), "recortador")[0]!.props as { onCropComplete: (recorte: object) => void; onCancel: () => void };
     return {
       /** Elige una foto y deja que avance hasta el recortador o hasta la subida. */
       elegir: async () => {
@@ -115,6 +124,13 @@ async function cargarFoto() {
         await esperar();
         pintar();
       },
+      /** Acepta el encuadre, y ahí empieza a subirse. */
+      recortar: async () => {
+        recortador().onCropComplete({ type: "image", blob: new Blob(["x"]) });
+        await esperar();
+        pintar();
+      },
+      cancelarRecorte: () => { recortador().onCancel(); pintar(); },
       pintar,
       desaparecer: () => { for (const { limpiar } of efectos) limpiar?.(); },
     };
@@ -193,7 +209,7 @@ test("con dos fotos subiendo, si falla la primera su aviso no sale sobre la segu
   const { pantalla, subidas, reportarError } = await dosFotosSubiendo();
   await subidas[0]!.terminar(new Error("sin red"));
   await subidas[2]!.terminar(new Error("sin red"));
-  assert.deepEqual(pantalla.errores, []);
+  assert.equal(pantalla.error(), "");
   assert.equal(reportarError.llamadas.length, 1, "el fallo se sigue reportando");
   await subidas[1]!.terminar();
   assert.deepEqual(pantalla.fotos, [subidas[1]!.url]);
@@ -205,5 +221,35 @@ test("si falla la única que se subía, el aviso sí sale", async () => {
   await montar(pantalla).elegir();
   await subidas[0]!.terminar(new Error("sin red"));
   await subidas[1]!.terminar(new Error("sin red"));
-  assert.deepEqual(pantalla.errores, ["No se pudo subir la foto. Revisa tu conexión e inténtalo de nuevo."]);
+  assert.equal(pantalla.error(), NO_SE_SUBIO);
+});
+
+/** Se regresa a media subida, se elige otra y la primera falla mientras se encuadra. */
+async function fallaMientrasSeEncuadra() {
+  const pantalla = pantallaConFoto();
+  const { montar, subidas } = await cargarFoto();
+  const anterior = montar(pantalla, { conRecorte: true });
+  await anterior.elegir();
+  await anterior.recortar();
+  anterior.desaparecer();
+  const nueva = montar(pantalla, { conRecorte: true });
+  await nueva.elegir();
+  await subidas[0]!.terminar(new Error("sin red"));
+  await subidas[1]!.terminar(new Error("sin red"));
+  return { pantalla, nueva, subidas };
+}
+
+test("si la primera falla mientras se encuadra la segunda, su aviso se quita al mandar la segunda", async () => {
+  const { pantalla, nueva, subidas } = await fallaMientrasSeEncuadra();
+  await nueva.recortar();
+  assert.equal(pantalla.error(), "");
+  await subidas[2]!.terminar();
+  assert.deepEqual(pantalla.fotos, [subidas[2]!.url]);
+  assert.equal(pantalla.error(), "");
+});
+
+test("si la primera falla y la segunda no se manda, el aviso se queda", async () => {
+  const { pantalla, nueva } = await fallaMientrasSeEncuadra();
+  nueva.cancelarRecorte();
+  assert.equal(pantalla.error(), NO_SE_SUBIO);
 });

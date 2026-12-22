@@ -28,16 +28,18 @@ export interface HiloDeEvento {
 /**
  * Firma en el servidor las fotos de los eventos (bucket privado
  * community-media, una peticion para todas). Una foto que no se puede firmar
- * sale con foto_url null y la tarjeta sigue sin ella.
+ * sale con foto_url null y la tarjeta sigue sin ella. `alFallar`: ver
+ * firmarImagenesComunidad.
  */
 export async function conFotosFirmadas<T extends Pick<EventoLeido, "foto_path">>(
   supabase: ClienteServidor,
   filas: T[],
+  alFallar?: (error: unknown) => void,
 ): Promise<Array<T & { foto_url: string | null }>> {
   const rutas = [
     ...new Set(filas.map((f) => f.foto_path).filter((r): r is string => typeof r === "string" && r.length > 0)),
   ];
-  const firmas = await firmarImagenesComunidad(supabase, rutas);
+  const firmas = await firmarImagenesComunidad(supabase, rutas, alFallar);
   return filas.map((f) => ({
     ...f,
     foto_url: typeof f.foto_path === "string" ? (firmas.get(f.foto_path) ?? null) : null,

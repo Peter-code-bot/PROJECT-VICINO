@@ -34,7 +34,9 @@ const DESTINO_TRAS_ELIMINAR = "/?feed=comunidades&tab=mias";
  * Por debajo se ARCHIVA (archivar_comunidad): no se borra nada, el muro, los
  * eventos y el padron se quedan, y un admin de VICINO puede recuperarla si fue
  * un error. Por eso no hay DELETE: un borrado en cascada de un muro entero por
- * un toque equivocado no tendria vuelta (nota de la migracion base).
+ * un toque equivocado no tendria vuelta (nota de la migracion base). Los eventos
+ * que faltan por terminar si se cancelan, con aviso a quien iba, y recuperarla
+ * no los devuelve (20261222235000).
  *
  * Confirmacion escribiendo el nombre (sin distinguir mayusculas ni tildes,
  * ver lib/comunidades/confirmar-nombre.ts). El boton de confirmar no se activa
@@ -94,7 +96,9 @@ export function EliminarComunidad({ communityId, nombre }: EliminarComunidadProp
             <DialogTitle className="font-heading text-lg font-bold">Eliminar {nombre}</DialogTitle>
             <DialogDescription className="text-sm leading-relaxed text-[color:var(--fg-muted)]">
               La comunidad desaparecerá para todos al momento: nadie podrá ver su muro ni sus eventos, ni
-              unirse con un enlace. Si fue un error, escribe a admin@vicinomarket.com para recuperarla.
+              unirse con un enlace. Sus próximos eventos se cancelarán y avisaremos a quienes marcaron
+              Asistiré. Si fue un error, escribe a admin@vicinomarket.com para recuperarla; los eventos
+              cancelados no vuelven.
             </DialogDescription>
           </DialogHeader>
           <form

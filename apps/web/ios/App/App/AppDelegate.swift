@@ -14,29 +14,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+      // Antes de avisar a la web: con este token en la mano, Firebase ya puede
+      // dar el suyo cuando la pagina lo pida (VicinoAvisosPlugin.swift).
       Messaging.messaging().apnsToken = deviceToken
-
-      // PLAN C (Deep Link Bridge): @capacitor/push-notifications solo entrega el
-      // token APNs (64 chars) en iOS, pero el backend exige el token FCM nativo
-      // (~142 chars). Lo generamos aqui y lo inyectamos al pipeline openURL de
-      // Capacitor como vicino://fcm-token/<token>; el listener JS en
-      // usePushNotifications.ts lo recibe via appUrlOpen. Mismo mecanismo
-      // ApplicationDelegateProxy.shared que ya se usa para deep links reales.
-      Messaging.messaging().token { token, error in
-        if let token = token {
-          // Solo la longitud: el token completo identifica el dispositivo y no
-          // debe quedar en el log del candidato (plan A1, 26-sep-2026).
-          print("🔥 FIREBASE NATIVE TOKEN recibido (\(token.count) chars)")
-          DispatchQueue.main.async {
-            if let url = URL(string: "vicino://fcm-token/\(token)") {
-              _ = ApplicationDelegateProxy.shared.application(application, open: url, options: [:])
-            }
-          }
-        } else {
-          print("🔥 FIREBASE ERROR: \(String(describing: error))")
-        }
-      }
-
       NotificationCenter.default.post(name: .capacitorDidRegisterForRemoteNotifications, object: deviceToken)
     }
 
@@ -74,6 +54,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
         // Called when the app was launched with a url. Feel free to add additional processing here,
         // but if you want the App API to support tracking app url opens, make sure to keep this call
+        //
+        // vicino://fcm-token/ era el puente interno del token hasta la 1.1. Ya no lo usa nadie.
+        if url.scheme?.lowercased() == "vicino", url.host?.lowercased() == "fcm-token" { return false }
         return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
     }
 
