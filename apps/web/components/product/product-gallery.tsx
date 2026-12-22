@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { derivedThumbnailUrl, isVideoUrl as isVideo } from "@/lib/video-thumbnail";
+import { ANCHO_FOTO_FICHA, FotoYaVista } from "./foto-ya-vista";
 
 /**
  * Grid-cell video preview. Tries the path-convention thumbnail (uploaded
@@ -126,7 +127,10 @@ export function ProductGallery({
             className="w-full h-full object-contain bg-black"
           />
         ) : (
-          <Image src={url} alt={title} fill className="object-cover" priority />
+          <>
+            <FotoYaVista src={url} />
+            <Image src={url} alt={title} fill className="object-cover" sizes={ANCHO_FOTO_FICHA} priority />
+          </>
         )}
       </div>
     );
@@ -168,7 +172,10 @@ export function ProductGallery({
               {isVideo(url) ? (
                 <VideoGridThumbnail url={url} />
               ) : (
-                <Image src={url} alt={title} fill className="object-cover" sizes="(max-width:768px) 100vw, 50vw" />
+                <>
+                  <FotoYaVista src={url} />
+                  <Image src={url} alt={title} fill className="object-cover" sizes={i === 0 ? ANCHO_FOTO_FICHA : "(max-width:768px) 100vw, 50vw"} />
+                </>
               )}
               {editMode && (
                 <>
