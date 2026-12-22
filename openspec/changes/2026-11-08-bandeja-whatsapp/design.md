@@ -9,11 +9,11 @@ Meta → POST /api/webhooks/whatsapp  (cuerpo JSON crudo + X-Hub-Signature-256)
     2. WHATSAPP_APP_SECRET obligatorio (si falta: 503 + Sentry)
     3. tope 3 MB (cabecera y bytes)
     4. FIRMA verificada aqui con ese secreto (timingSafeEqual) → 401 si no coincide, sin tocar la base
-    5. JSON parseable, forma minima (object + entry[]); otro `object` → 200 ignorado
+    5. JSON parseable, forma minima (object + entry[]); otro `object` → 200 ignorado (Sentry warning)
     6. rpc ingerir_webhook_whatsapp(p_firma, p_cuerpo CRUDO) con la llave anon (sin sesion)
          a. formato de la firma; HMAC-SHA256 con vault.decrypted_secrets['whatsapp_app_secret'];
             comparacion por resumenes (tiempo constante); fallo → P0401
-         b. jsonb (si falla, reintento sin el escape \u0000); `object` con IS DISTINCT FROM
+         b. jsonb (si falla, reintento sin \u0000 ni medio emoji); `object` con IS DISTINCT FROM
          c. huella sha256(cuerpo) → eventos_webhook_whatsapp (ON CONFLICT → duplicado)
          d. UN cerrojo pg_advisory_xact_lock('whatsapp:webhook')
          e. entry[].changes[field=messages].value (typeof comprobado en cada nivel):
@@ -21,7 +21,8 @@ Meta → POST /api/webhooks/whatsapp  (cuerpo JSON crudo + X-Hub-Signature-256)
               messages[] → upsert conversacion (canal, wa_id) + insert mensaje (UNIQUE wamid)
                 + contadores; ultimo_mensaje_texto solo si es el mas reciente; timestamp acotado
               statuses[] → avanza el estado del saliente (nunca retrocede, solo su negocio);
-                sin fila con ese wamid → estados_huerfanos_whatsapp (el de mayor rango)
+                sin fila con ese wamid → el saliente pendiente con el id que mandamos
+                (biz_opaque_callback_data); si no, estados_huerfanos_whatsapp (el de mayor rango)
          f. resumen {duplicado, nuevos, estados, estados_sin_mensaje, sin_canal, ignorados}
             → eventos.resultado; si no dejo nada, eventos.cuerpo se recorta (sin contenido)
     7. 200 + resumen | 401 (P0401: secretos distintos → Sentry) | 400 (22023 → Sentry)
