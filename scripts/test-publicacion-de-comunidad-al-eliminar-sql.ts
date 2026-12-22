@@ -13,8 +13,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { comoUsuario, darRol, nuevaComunidad, nuevoMiembro, nuevoPerfil } from "./lib/pglite-comunidades";
 import {
-  aplicar, crearMarcador, deshaciendo, estado, leerDelRepo, nuevaPublicacion, nuevoEvento, nuevoProducto, nuevoReporte,
-  rechaza, revertir,
+  aplicar, bitacora, crearMarcador, deshaciendo, estado, leerDelRepo, nuevaPublicacion, nuevoEvento, nuevoProducto,
+  nuevoReporte, rechaza, revertir,
 } from "./lib/pglite-moderacion";
 import { crearBaseDeReportes } from "./lib/pglite-reportes";
 
@@ -146,6 +146,14 @@ async function main() {
         await db.exec(laDeSiempre);
         assert.deepEqual(await estado(db), antes.estado);
       }
+    });
+
+    await check("si falta la que deja estos reportes a un admin, se niega", async () => {
+      const renombrar = (de: string, a: string) => db.exec(`alter function vicino_guard.${de}(text, uuid) rename to ${a}`);
+      await renombrar("lo_decide_un_admin", "todavia_no");
+      await assert.rejects(aplicar(db, MIGRACION), /falta aplicar 20261223150000/);
+      await renombrar("todavia_no", "lo_decide_un_admin");
+      assert.deepEqual([await estado(db), await forma()], [antes.estado, antes.forma]);
     });
 
     await check("la migracion se aplica y se puede repetir, tambien con saltos de linea de Windows", async () => {
@@ -350,6 +358,32 @@ async function main() {
       await cerrar(dos, "dismissed");
       assert.deepEqual(await siguen(id, respuesta), []);
       assert.equal((await reporte(dos))?.estado, "dismissed");
+    });
+
+    await prueba("lo que se termina de quitar queda anotado: quien, cual y de quien, sin lo que decia", async () => {
+      const quitadas = async () => (await bitacora(db))
+        .filter((f) => f.action === "delete_community_post")
+        .map((f) => [f.actor_id, f.target_type, f.target_id, f.metadata]);
+      const id = await nuevaPublicacion(db, comunidad, ana);
+      const suyo = await comentario(id, beto);
+      for (const autor of [ana, dani]) await comentario(id, autor);
+      const [uno, dos, delSuyo] = [await infantil(caro, id), await infantil(dani, id), await infantil(caro, suyo)];
+      await eliminar(ana, id);
+      await cerrar(uno, "dismissed");
+      assert.deepEqual(await quitadas(), [], "se sigue conservando");
+      await cerrar(dos, "dismissed");
+      const publicacion = [admin, "community_post", id, { userId: ana, comment_count: 2 }];
+      assert.deepEqual(await quitadas(), [publicacion], "el comentario que sigue en revision no se cuenta");
+      // Sin sesion, por SQL: se anota igual, sin persona.
+      await db.query("update public.reports set status = 'dismissed' where id = $1", [delSuyo]);
+      const delComentario = [null, "community_post", suyo, { userId: beto, comment_count: 0 }];
+      assert.deepEqual(new Set(await quitadas()), new Set([publicacion, delComentario]));
+
+      const sinReporte = await nuevaPublicacion(db, comunidad, ana);
+      await eliminar(ana, sinReporte);
+      const nadieLaElimino = await nuevaPublicacion(db, comunidad, ana);
+      await cerrar(await infantil(caro, nadieLaElimino), "dismissed");
+      assert.equal((await quitadas()).length, 2, "solo se anota lo que se conservaba");
     });
 
     await prueba("lo que se conserva no lo suelta un moderador", async () => {

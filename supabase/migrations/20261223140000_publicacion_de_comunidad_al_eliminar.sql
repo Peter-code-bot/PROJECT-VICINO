@@ -7,7 +7,9 @@
 --      eliminada_at: una publicacion, con sus comentarios; un comentario, el solo.
 --   2. Lo que lleva esa fecha no se puede restaurar.
 --   3. Lo que se reporto por seguridad infantil lo lee un admin, que es quien lo decide.
---   4. Al desestimar el ultimo de esos reportes, se termina de quitar.
+--   4. Al desestimar el ultimo de esos reportes, se termina de quitar, y queda en audit_log
+--      (delete_community_post): quien, cual, de quien y con cuantos comentarios. Nada de lo que
+--      decia.
 --   5. Una cuenta suspendida no elimina, igual que no publica.
 --
 -- La respuesta de eliminar es la de siempre, y ninguna fila cambia al aplicar esto.
@@ -31,6 +33,9 @@ DECLARE
 BEGIN
   IF to_regprocedure('vicino_guard.reportado_por_seguridad_infantil(text,uuid)') IS NULL THEN
     RAISE EXCEPTION 'falta aplicar 20261222170000_restauracion_y_resenas';
+  END IF;
+  IF to_regprocedure('vicino_guard.lo_decide_un_admin(text,uuid)') IS NULL THEN
+    RAISE EXCEPTION 'falta aplicar 20261223150000_seguridad_infantil_lo_decide_un_admin';
   END IF;
 
   -- md5 de cada cuerpo sin retornos de carro: el vigente el 22-dic-2026 y el de este archivo.
@@ -191,6 +196,17 @@ BEGIN
      SET parent_post_id = NULL
    WHERE p.id = ANY (v_en_revision);
 
+  -- De lo que se conservaba queda constancia, sin lo que decia. Por SQL, sin persona.
+  IF p_solo_conservada THEN
+    INSERT INTO public.audit_log (actor_id, action, target_type, target_id, metadata)
+    SELECT (SELECT auth.uid()), 'delete_community_post', 'community_post', p.id::text,
+           jsonb_build_object(
+             'userId', p.author_id,
+             'comment_count', (SELECT count(*) FROM public.community_posts c WHERE c.parent_post_id = p.id))
+      FROM public.community_posts p
+     WHERE p.id = p_id;
+  END IF;
+
   DELETE FROM public.community_posts p WHERE p.id = p_id;
 END;
 $function$;
@@ -199,7 +215,7 @@ REVOKE ALL ON FUNCTION vicino_guard.quitar_publicacion(uuid, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
 
 COMMENT ON FUNCTION vicino_guard.quitar_publicacion(uuid, boolean) IS
-  'Quita una publicacion, con sus comentarios, o un comentario. Lo que tenga un reporte de child_safety sin desestimar se queda oculto y con fecha en eliminada_at: una publicacion, con sus comentarios; un comentario de una publicacion que si se quita, suelto. Con p_solo_conservada no toca lo que nadie ha eliminado. No comprueba permisos: lo hace eliminar_publicacion_comunidad. Ninguna sesion la puede ejecutar.';
+  'Quita una publicacion, con sus comentarios, o un comentario. Lo que tenga un reporte de child_safety sin desestimar se queda oculto y con fecha en eliminada_at: una publicacion, con sus comentarios; un comentario de una publicacion que si se quita, suelto. Con p_solo_conservada no toca lo que nadie ha eliminado, y anota en audit_log lo que quita. No comprueba permisos: lo hace eliminar_publicacion_comunidad. Ninguna sesion la puede ejecutar.';
 
 -- Cuerpo de 20260912200000, con la cuenta suspendida, lo ya eliminado y la funcion de arriba.
 CREATE OR REPLACE FUNCTION public.eliminar_publicacion_comunidad(p_post_id uuid)
