@@ -79,16 +79,17 @@ function avisarSiNoHayFreno(): void {
   console.error(mensaje);
 }
 
-// `analytics: true` hace que @upstash/ratelimit escriba en Redis, por cada
-// limit(), el identificador de la cubeta (IP o id de usuario) con hora y
-// resultado, en claves `<prefix>:events:<hora>` SIN caducidad (la retencion
-// que pide el SDK la ignora @upstash/core-analytics 0.0.10). Un limitador que
-// prometa no guardar nada de la persona tiene que pasar `analytics = false`.
+// `analytics` va apagado para todos. El freno no lo necesita: encendido,
+// @upstash/ratelimit escribe ademas, por cada limit(), el identificador de la
+// cubeta (IP o id de usuario) con hora y resultado en claves
+// `<prefix>:events:<hora>` SIN caducidad (la retencion que pide el SDK la
+// ignora @upstash/core-analytics 0.0.10). Las claves del contador si caducan.
+// Lo vigila lib/rate-limit.test.ts en cada freno de este archivo.
 function makeLimiter(
   window: Parameters<typeof Ratelimit.slidingWindow>[1],
   count: number,
   prefix: string,
-  analytics = true,
+  analytics = false,
 ) {
   if (!redis) return null;
   return new Ratelimit({
