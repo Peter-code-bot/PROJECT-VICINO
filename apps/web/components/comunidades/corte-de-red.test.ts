@@ -55,6 +55,7 @@ async function pantalla<P>(
       react: {
         ...pintor.react,
         useCallback: (fn: unknown) => fn,
+        useId: () => "id",
         startTransition: (fn: () => void) => fn(),
         useEffect: (efecto: () => unknown) => {
           if (montando) efecto();
@@ -428,10 +429,13 @@ test("invitar: si el enlace se creo y se corta la lista, dice las dos cosas y no
   });
   await seccion.tocar("Crear enlace");
   await reposo();
+  // Sin la lista no se ve el enlace nuevo: el texto que se queda dice como verlo, para no crear otro.
+  const sinLista = "No se pudo cargar la lista. Vuelve a abrir Administrar para verla.";
   assert.deepEqual(seccion.avisos, [
-    ["mal", "No se pudo cargar la lista. Revisa tu conexión."],
+    ["mal", sinLista],
     ["bien", "Enlace creado"],
   ]);
+  assert.ok(textoDe(seccion.arbol()).includes(sinLista));
   assert.equal(seccion.fila().invitacion.revocada_at, null);
   await seccion.tocar("Crear enlace");
 });
@@ -464,4 +468,17 @@ test("copiar una invitacion: si no se puede, el aviso manda a botones que si est
   assert.deepEqual(fila.avisos, [["mal", "No se pudo copiar el enlace. Compártelo con WhatsApp o con el QR."]]);
   assert.ok(fila.botones().includes("QR"));
   assert.ok(fila.uno("data-interaccion-control", "whatsapp_invitacion"));
+});
+
+test("copiar el enlace de un evento: si no se puede, el aviso manda a un boton que si esta", async () => {
+  const evento = await pantalla(
+    "eventos/compartir-evento.tsx",
+    "CompartirEvento",
+    { titulo: "Café", comunidadNombre: "Vecinos", horario: "Hoy, 18:00", lugarNombre: "Zócalo", url: "https://example.invalid/e1" },
+    {},
+  );
+  await evento.tocar("Copiar enlace");
+  await reposo();
+  assert.deepEqual(evento.avisos, [["mal", "No se pudo copiar el enlace. Compártelo con WhatsApp."]]);
+  assert.ok(textoDe(evento.arbol()).includes("WhatsApp"));
 });
