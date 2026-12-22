@@ -47,9 +47,10 @@ const webhookEnvelopeSchema = z.object({
   old_record: z.unknown().nullable().optional(),
 });
 
+// La fila trae mas columnas y zod descarta las que no estan aqui. Quien reporto
+// se queda fuera a proposito: se ve en el panel, no en un correo.
 const reportRecordSchema = z.object({
   id: z.string().min(1),
-  reporter_id: z.string().min(1),
   target_type: z.enum(REPORT_TARGET_TYPES),
   target_id: z.string().min(1),
   reason: z.string().min(1),
@@ -91,7 +92,6 @@ function renderNormalEmail(record: ReportRecord): { subject: string; html: strin
       <ul>
         <li><strong>Target:</strong> ${escapeHtml(record.target_type)} / <code>${escapeHtml(record.target_id)}</code></li>
         <li><strong>Razón:</strong> ${escapeHtml(record.reason)}</li>
-        <li><strong>Reporter:</strong> <code>${escapeHtml(record.reporter_id)}</code></li>
         <li><strong>Descripción:</strong> ${escapeHtml(record.description) || "<em>(sin descripción)</em>"}</li>
         <li><strong>Fecha:</strong> ${escapeHtml(record.created_at)}</li>
       </ul>
@@ -110,7 +110,6 @@ function renderUrgentEmail(record: ReportRecord): { subject: string; html: strin
       <p>Se recibió un reporte con motivo <strong>child_safety</strong>.</p>
       <ul>
         <li><strong>Target:</strong> ${escapeHtml(record.target_type)} / <code>${escapeHtml(record.target_id)}</code></li>
-        <li><strong>Reporter:</strong> <code>${escapeHtml(record.reporter_id)}</code></li>
         <li><strong>Descripción:</strong> ${escapeHtml(record.description) || "<em>(sin descripción)</em>"}</li>
         <li><strong>Fecha:</strong> ${escapeHtml(record.created_at)}</li>
       </ul>
