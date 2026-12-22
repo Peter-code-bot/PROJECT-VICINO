@@ -184,7 +184,7 @@ test("preparador: prepara la foto y la deja al tamano de una publicacion, entera
   const lista = jpg(1200, 900);
   const recortes = espia<[string, { x: number; y: number; width: number; height: number }]>();
   const liberadas: string[] = [];
-  let falla = false;
+  let falla = "";
   const { prepararFotoDeSolicitud } = await cargarReal<{ prepararFotoDeSolicitud: (f: File) => Promise<Blob> }>("lib/solicitudes/preparar-foto.ts", {
     stubs: {
       "@/lib/media/prepare-product-image": {
@@ -194,7 +194,7 @@ test("preparador: prepara la foto y la deja al tamano de una publicacion, entera
       "@/lib/crop-image": {
         getCroppedProductBlob: async (url: string, area: { x: number; y: number; width: number; height: number }) => {
           recortes(url, area);
-          if (falla) throw new Error("No pudimos abrir la imagen.");
+          if (falla) throw new Error(falla);
           return lista;
         },
       },
@@ -206,9 +206,22 @@ test("preparador: prepara la foto y la deja al tamano de una publicacion, entera
   assert.deepEqual(recortes.llamadas, [["blob:previa", { x: 0, y: 0, width: 2400, height: 1800 }]], "el recorte tiene que ser la foto entera");
   assert.deepEqual(liberadas, ["blob:previa"]);
 
-  falla = true;
+  falla = "No pudimos abrir la imagen.";
   await assert.rejects(prepararFotoDeSolicitud(original), /No pudimos abrir la imagen/);
   assert.deepEqual(liberadas, ["blob:previa", "blob:previa"], "si falla, la copia en memoria tambien se libera");
+
+  // El formulario ensena el mensaje del preparador tal cual: los avisos internos
+  // del recorte no pueden llegar a la persona.
+  for (const interno of ["No canvas context", "toBlob failed"]) {
+    falla = interno;
+    await assert.rejects(prepararFotoDeSolicitud(original), (fallo: unknown) => {
+      assert.ok(fallo instanceof Error);
+      assert.equal(fallo.name, "Error", "el formulario solo ensena los fallos de nombre Error");
+      assert.equal(fallo.message, "No pudimos preparar la foto. Prueba con otra imagen.", `el aviso interno «${interno}» llego tal cual`);
+      return true;
+    });
+  }
+  assert.equal(liberadas.length, 4, "la copia en memoria se libera en cada intento");
 });
 
 // --- La accion del servidor --------------------------------------------------
