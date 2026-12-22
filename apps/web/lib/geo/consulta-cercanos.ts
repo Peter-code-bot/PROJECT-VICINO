@@ -87,8 +87,13 @@ export interface ConsultaCercanosResult {
   error?: string;
 }
 
+/**
+ * `maximo` va fuera de `params` a propósito: `params` lo puede mandar el
+ * navegador (lib/geo/actions.ts) y el tope lo pone quien llama desde el servidor.
+ */
 export async function consultarProductosCercanos(
   params: ConsultaCercanosParams,
+  maximo = 100,
 ): Promise<ConsultaCercanosResult> {
   if (!Number.isFinite(params.lat) || !Number.isFinite(params.lng)) {
     return { products: [], error: "Coordenadas inválidas" };
@@ -98,7 +103,7 @@ export async function consultarProductosCercanos(
   }
 
   const radius = Math.min(Math.max(params.radiusMeters ?? 5000, 100), 50_000);
-  const limit = Math.min(Math.max(params.limit ?? 20, 1), 100);
+  const limit = Math.min(Math.max(params.limit ?? 20, 1), maximo);
 
   // Snap inputs to a 100m grid before the proximity filter runs.
   // Without this, an attacker can binary-search the exact distance to a

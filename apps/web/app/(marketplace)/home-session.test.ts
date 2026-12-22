@@ -1,6 +1,8 @@
 /**
- * «Explorar mapa», el botón que sale cuando no hay vendedores cerca, abre el mapa.
- * Abría el buscador, que usa la misma ubicación y tampoco tenía resultados.
+ * A dónde llevan los enlaces del inicio.
+ *
+ * «Explorar mapa», el botón que sale cuando no hay vendedores cerca, abría el
+ * buscador, que usa la misma ubicación y tampoco tenía resultados.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -30,6 +32,25 @@ test("sin vendedores cerca, «Explorar mapa» lleva al mapa", async () => {
   });
   const [, atributos = ""] = /<a ([^>]*)>Explorar mapa/.exec(renderToStaticMarkup(createElement(HomeSession, { ranking: null }))) ?? [];
   assert.match(atributos, /href="\/mapa"/);
+});
+
+test("«Ver más» de «Recientes» abre el buscador en el mismo orden, por fecha", async () => {
+  const { HomeSession } = await cargarReal<{ HomeSession: ComponentType<{ ranking: ReactNode }> }>("app/(marketplace)/home-session.tsx", {
+    stubs: {
+      "next/navigation": { useSearchParams: () => new URLSearchParams() },
+      "@/components/auth/auth-link": { default: (props: object) => createElement("a", props) },
+      "@/components/layout/session-data-provider": {
+        SessionScroll: () => null,
+        DataRetry: () => null,
+        useLocationScope: () => null,
+        useSessionData: () => ({ data: datos, error: null, retry: () => undefined, updatedAt: 0 }),
+      },
+      "@/components/home/home-category-order": { HomeCategoryOrder: ({ recent }: { recent: ReactNode }) => recent },
+    },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/university", "@/lib/catalogo/estado-consulta"] },
+  });
+  const [, atributos = ""] = /<a ([^>]*)>Ver más/.exec(renderToStaticMarkup(createElement(HomeSession, { ranking: null }))) ?? [];
+  assert.match(atributos, /href="\/buscar\?sort=newest"/);
 });
 
 test("el mapa se pide con la página cuando el servidor ya trae la zona, no desde la pantalla de espera", async () => {

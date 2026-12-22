@@ -3,10 +3,34 @@ import type { ReportTargetType } from "@vicino/shared";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
+ * Un evento y la publicacion de su hilo se ocultan y se restauran juntos: cuentan
+ * como uno. De esos contenidos, la otra mitad de cada uno -> el que se pidio.
+ * community_events no se puede leer con ninguna sesion: llamar SOLO despues de
+ * comprobar el rol.
+ */
+export async function otrasMitades(
+  tipo: ReportTargetType,
+  ids: ReadonlyArray<string>,
+): Promise<{ mitades: Map<string, string>; error: unknown }> {
+  if (tipo !== "community_event" && tipo !== "community_post") return { mitades: new Map(), error: null };
+  const esEvento = tipo === "community_event";
+  const { data, error } = await createAdminClient()
+    .from("community_events")
+    .select("id, post_id")
+    .in(esEvento ? "id" : "post_id", ids);
+  const mitades = new Map(
+    (data ?? []).flatMap(({ id, post_id }): Array<[string, string]> => {
+      if (!post_id) return [];
+      return [esEvento ? [post_id, id] : [id, post_id]];
+    }),
+  );
+  return { mitades, error };
+}
+
+/**
  * De esos contenidos, los que alguien reporto por seguridad infantil, con el
- * reporte abierto o ya cerrado. Un evento y la publicacion de su hilo cuentan
- * como uno. Es lo que mira la base al restaurar
- * (vicino_guard.reportado_por_seguridad_infantil).
+ * reporte abierto o ya cerrado, en el o en su otra mitad. Es lo que mira la base
+ * al restaurar (vicino_guard.reportado_por_seguridad_infantil).
  *
  * Va con el cliente de servidor porque community_events no se puede leer con
  * ninguna sesion: llamar SOLO despues de comprobar el rol. Si algo no se pudo
@@ -18,32 +42,17 @@ export async function reportadosPorSeguridadInfantil(
 ): Promise<Set<string>> {
   const unicos = [...new Set(ids)];
   if (unicos.length === 0) return new Set();
-  const admin = createAdminClient();
 
-  // La otra mitad de cada uno: el hilo de un evento, o el evento de un hilo.
-  let parejas = new Map<string, string>();
-  if (tipo === "community_event" || tipo === "community_post") {
-    const esEvento = tipo === "community_event";
-    const { data, error } = await admin
-      .from("community_events")
-      .select("id, post_id")
-      .in(esEvento ? "id" : "post_id", unicos);
-    if (error) return todosPorSiAcaso(error, unicos);
-    parejas = new Map(
-      data.flatMap(({ id, post_id }): Array<[string, string]> => {
-        if (!post_id) return [];
-        return [esEvento ? [post_id, id] : [id, post_id]];
-      }),
-    );
-  }
+  const { mitades, error: errorMitades } = await otrasMitades(tipo, unicos);
+  if (errorMitades) return todosPorSiAcaso(errorMitades, unicos);
 
-  const { data, error } = await admin
+  const { data, error } = await createAdminClient()
     .from("reports")
     .select("target_id")
     .eq("reason", "child_safety")
-    .in("target_id", [...unicos, ...parejas.keys()]);
+    .in("target_id", [...unicos, ...mitades.keys()]);
   if (error) return todosPorSiAcaso(error, unicos);
-  return new Set(data.map(({ target_id }) => parejas.get(target_id) ?? target_id));
+  return new Set(data.map(({ target_id }) => mitades.get(target_id) ?? target_id));
 }
 
 function todosPorSiAcaso(error: unknown, ids: string[]): Set<string> {

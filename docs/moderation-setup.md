@@ -91,6 +91,11 @@ por email y flujo CSAM.
   Restaurar, Desestimar (o las dos a la vez), Suspender (admin-only). Si lo
   oculto se reportó por seguridad infantil, un moderador no lo restaura ni
   cierra el reporte: la fila le dice que lo decide un admin.
+- `/hidden` («Contenido oculto»): lo que sigue oculto y ya no tiene un reporte
+  abierto, para restaurarlo; un evento y su hilo cuentan como uno. Parte de los
+  últimos 100 reportes cerrados de cada tipo. Solo un admin ve los mensajes, las
+  cuentas suspendidas y lo reportado por seguridad infantil. Lo de las cuentas
+  internas no sale: se ocultó a propósito.
 - Form CSAM `critical/critical-report-form.tsx` para registrar denuncia.
 
 ### 1.5 Legales
@@ -300,6 +305,12 @@ infantil`:
 2. Como admin, en esa misma fila, "Desestimar y restaurar": vuelve a verse y queda
    en `audit_log`.
 
+### 4.10 Restaurar algo cuyo reporte ya se cerró
+1. Como moderador, "Resolver y ocultar" en la cola de productos: el reporte sale de
+   la cola y el producto deja de verse.
+2. En `/admin/moderation` → «Contenido oculto»: ahí está, con su motivo.
+   "Restaurar producto": vuelve a verse y sale de esa lista.
+
 ---
 
 ## 5. Limitaciones conocidas
@@ -366,8 +377,10 @@ un falso negativo expone contenido CSAM real durante horas.
       restaurar» hace las dos cosas y queda en `audit_log`. Lo hace un admin, y
       no con algo suyo: eso lo restaura otro admin. Una cuenta se restaura con la
       clave de seguridad del panel. Las colas solo enseñan reportes abiertos: si
-      ya se desestimó sin restaurar, el contenido no sale en ninguna y hay que
-      restaurarlo con la RPC `moderate_set_content_hidden`.
+      ya se cerró sin restaurar, el contenido sale en `/admin/moderation/hidden`,
+      con el mismo botón. Ahí solo caben los últimos 100 reportes cerrados de cada
+      tipo: lo que ya no salga se restaura con la RPC `moderate_set_content_hidden`,
+      con la sesión de un admin.
    c. **Considerar suspender al reporter** si el patrón de abuso es
       reiterado (≥2 falsos positivos child_safety en 30 días).
 3. **`critical_reports` row queda registrado** (es inmutable post-Fase 5

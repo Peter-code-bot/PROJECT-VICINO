@@ -6,6 +6,7 @@ import { Check, ChevronDown, MapPin, SlidersHorizontal, X } from "lucide-react";
 import { CATEGORIES } from "@vicino/shared";
 import { ChangeLocationSheet } from "@/components/home/change-location-sheet";
 import type { GeoPosition } from "@/lib/geo/location-storage";
+import { ordenDeBusqueda } from "@/lib/geo/orden-por-cercania";
 import { UNIVERSITY_CATEGORY } from "@/lib/university";
 import { cn } from "@/lib/utils";
 
@@ -64,11 +65,12 @@ export function DiscoveryFilters({
   const distanceValid = !showDistance || !draft.nearby || (
     Number.isFinite(radiusMeters) && radiusMeters >= 1000 && radiusMeters <= 50000
   );
+  const orden = (sort?: string) => ordenDeBusqueda(sort, Boolean(initialPosition));
   const activeCount = value.categories.length
     + Number(Boolean(value.tipo))
     + Number(Boolean(value.priceMin || value.priceMax))
     + Number(showDistance && Boolean(value.nearby))
-    + Number(showSort && Boolean(value.sort && value.sort !== "newest"));
+    + Number(showSort && orden(value.sort) !== orden());
 
   // Applying starts a navigation that temporarily disables the trigger. Radix
   // closes before it can receive focus; restore it when navigation settles.
@@ -143,6 +145,8 @@ export function DiscoveryFilters({
     onApply({
       ...draft,
       categories: [...draft.categories],
+      // El orden de entrada no se manda: cambia solo si la persona pone o quita su ubicación.
+      sort: orden(draft.sort) === orden() ? undefined : draft.sort,
       subcategory: draft.categories.includes(UNIVERSITY_CATEGORY) ? draft.subcategory : undefined,
       ...(showDistance && draft.nearby ? { radiusMeters } : {}),
     });
@@ -337,7 +341,8 @@ export function DiscoveryFilters({
             {showSort && (
               <label className="block text-sm font-semibold">
                 Ordenar por
-                <select value={draft.sort ?? "newest"} onChange={(event) => setDraft((previous) => ({ ...previous, sort: event.target.value }))} className="discovery-input mt-2">
+                <select value={orden(draft.sort)} onChange={(event) => setDraft((previous) => ({ ...previous, sort: event.target.value }))} className="discovery-input mt-2">
+                  {initialPosition && <option value="nearest">Más cercanos</option>}
                   <option value="newest">Más recientes</option>
                   <option value="price_asc">Precio: menor a mayor</option>
                   <option value="price_desc">Precio: mayor a menor</option>
@@ -374,7 +379,7 @@ export function DiscoveryFilters({
             <button
               type="button"
               className="discovery-control px-3"
-              onClick={() => setDraft({ categories: [], tipo: "", priceMin: "", priceMax: "", sort: "newest", nearby: false, radiusMeters: value.radiusMeters })}
+              onClick={() => setDraft({ categories: [], tipo: "", priceMin: "", priceMax: "", nearby: false, radiusMeters: value.radiusMeters })}
             >Limpiar</button>
             <Dialog.Close asChild><button type="button" className="discovery-control px-3">Cancelar</button></Dialog.Close>
             <button type="button" disabled={!pricesValid || !distanceValid || pending} className="discovery-control discovery-active flex-1" onClick={apply}>Aplicar</button>

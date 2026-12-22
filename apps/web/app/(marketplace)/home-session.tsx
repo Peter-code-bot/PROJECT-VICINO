@@ -231,7 +231,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                       Recientes
                     </h2>
                     <Link
-                      href="/buscar"
+                      href="/buscar?sort=newest"
                       id="home-see-all-products"
                       className="inline-flex items-center gap-1 text-xs font-semibold text-[color:var(--brand-hi)] transition-colors hover:text-[color:var(--brand)]"
                     >
