@@ -71,7 +71,11 @@ test("cancelar el latido no llega a Sentry, y quien lo pidio sigue viendo el err
 });
 
 test("lo que si es un fallo se sigue reportando: tiempo agotado, red y rechazo de la base", async () => {
-  await supabaseCon(queEspera).from("products_services").select("id").abortSignal(AbortSignal.timeout(5));
+  // Como los limites de la app. AbortSignal.timeout no mantiene vivo el proceso:
+  // Node 22 (el de la CI) terminaba antes de que saltara y cancelaba las pruebas.
+  const limite = new AbortController();
+  setTimeout(() => limite.abort(new DOMException("agotado", "TimeoutError")), 5);
+  await supabaseCon(queEspera).from("products_services").select("id").abortSignal(limite.signal);
   await supabaseCon(async () => { throw new TypeError("Failed to fetch"); }).from("products_services").select("id");
   await supabaseCon(async () => Response.json({ code: "42501", message: "permission denied" }, { status: 403 })).from("products_services").select("id");
   await Sentry.flush(2_000);
