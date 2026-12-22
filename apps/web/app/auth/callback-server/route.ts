@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { destinoCallbackSeguro, destinoTrasErrorAuth } from "@/lib/auth/destino-seguro";
+import { destinoCallbackSeguro } from "@/lib/auth/destino-seguro";
+import { pantallaTrasErrorAuth } from "@/lib/auth/pantalla-tras-error";
 import { legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
 import {
   construirUrlsAppCallback,
@@ -22,10 +23,12 @@ export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
   const next = destinoCallbackSeguro(searchParams.get("next"));
+  let errorCode: string | null | undefined = searchParams.get("error_code");
 
   if (code) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
+    errorCode = error?.code;
     if (!error) {
       if (next.startsWith("/reset-password?")) return NextResponse.redirect(`${origin}${next}`, NO_CACHE_REDIRECT_INIT);
       const { data: legalData, error: legalError } = await supabase.rpc("estado_confirmacion_legal");
@@ -74,10 +77,9 @@ export async function GET(request: Request) {
     }
   }
 
-  // Auth error — redirect to login with fixed error code
-  const destino = destinoTrasErrorAuth(next);
+  // Auth error — redirect with a fixed error code, never the text in the URL
   return NextResponse.redirect(
-    `${origin}/login?error=auth_callback_failed&next=${encodeURIComponent(destino)}`,
+    `${origin}${pantallaTrasErrorAuth(next, "auth_callback_failed", errorCode)}`,
     NO_CACHE_REDIRECT_INIT,
   );
 }

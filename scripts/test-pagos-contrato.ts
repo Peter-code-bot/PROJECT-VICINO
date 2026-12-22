@@ -18,8 +18,9 @@ import { MENSAJES_PAGOS } from "../apps/web/lib/pagos/errores.ts";
 
 const RAIZ = join(__dirname, "..");
 const MIGRACIONES = join(RAIZ, "supabase/migrations");
+const REVERSAS = join(RAIZ, "docs/rollback");
 const archivosPagos = readdirSync(MIGRACIONES)
-  .filter((f) => /^20261217090\d00_pagos_.*\.sql$/.test(f))
+  .filter((f) => /^\d{14}_pagos_\w+\.sql$/.test(f))
   .sort();
 
 let fallas = 0;
@@ -55,8 +56,10 @@ function archivosDe(dir: string): string[] {
 }
 
 async function main() {
-  await prueba("hay siete migraciones de pagos", () => {
-    assert.equal(archivosPagos.length, 7, archivosPagos.join(", "));
+  await prueba("cada migracion de pagos trae su reversa", () => {
+    assert.ok(archivosPagos.length >= 7, archivosPagos.join(", "));
+    const reversas = new Set(readdirSync(REVERSAS));
+    assert.deepEqual(archivosPagos.filter((f) => !reversas.has(f.replace(/\.sql$/, "_rollback.sql"))), []);
   });
 
   const hintsSql = new Set<string>();

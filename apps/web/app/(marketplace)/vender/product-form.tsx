@@ -82,7 +82,6 @@ export interface ProductInitialValues {
   // [{slug: product.categoria, is_primary: true}] desde el TEXT.
   categories: CategorySelection[];
   ubicacion?: string | null;
-  delivery_radius_km?: number | null;
   /** Coordenadas guardadas, para hidratar el mapa al editar. */
   ubicacion_lat?: number | null;
   ubicacion_lng?: number | null;
@@ -294,7 +293,6 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     lat: initialValues?.ubicacion_lat ?? 0,
     lng: initialValues?.ubicacion_lng ?? 0,
     address: initialValues?.ubicacion ?? "",
-    radius: initialValues?.delivery_radius_km ?? 5,
   });
   // Los anuncios nuevos empiezan en aproximada. Al editar, se conserva el
   // punto exacto autorizado mientras el vendedor mantenga esa ubicación.
@@ -1310,15 +1308,11 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <input type="hidden" name="ubicacion" value={locationData.address} />
         <input type="hidden" name="ubicacion_lat" value={locationData.lat || ""} />
         <input type="hidden" name="ubicacion_lng" value={locationData.lng || ""} />
-        <input type="hidden" name="delivery_radius_km" value={locationData.radius} />
         {!isEdit && <p className="text-xs text-muted-foreground">Elige en el mapa dónde realizarás la entrega.</p>}
         <DeliveryMap
           showMapInitially
-          showRadiusControl={false}
-          showRadiusPreview={false}
           initialLat={initialValues?.ubicacion_lat ?? undefined}
           initialLng={initialValues?.ubicacion_lng ?? undefined}
-          initialRadius={initialValues?.delivery_radius_km ?? undefined}
           initialAddress={initialValues?.ubicacion ?? undefined}
           precision={precision}
           decimalesAproximada={decimalesAproximada}
@@ -1349,7 +1343,6 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             }
             setUbicacionTocada(true);
           }}
-          onRadiusChange={(radius) => setLocationData((p) => ({ ...p, radius }))}
         />
       </div>
 

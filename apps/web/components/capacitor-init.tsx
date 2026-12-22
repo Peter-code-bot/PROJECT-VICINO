@@ -21,7 +21,9 @@ const LAUNCH_URL_CONSUMIDA = "vicino:launch-url-consumida";
  * Convencion para custom modals: setear data-modal-open="true" en el root
  * del modal cuando abierto + escuchar keydown Escape para cerrarse. Radix
  * Dialog/DropdownMenu/Popover lo hacen automaticamente (renderean
- * [data-state="open"] y ya escuchan Escape).
+ * [data-state="open"] y ya escuchan Escape). Un menu propio que no tapa la
+ * pantalla se reconoce por su boton (aria-haspopup + aria-expanded), sin
+ * marca: las de arriba esconden la barra nativa en iPhone.
  */
 
 const TOAST_GRACE_MS = 2000;
@@ -92,11 +94,11 @@ export function CapacitorInit() {
         // de sonner falla por red) burbujearia como unhandledRejection sin
         // este wrapper. Fail-silent: el back button no debe crashear la app.
         try {
-          // (1) Radix modal abierto? Dispatch Escape sintetico, Radix cierra
-          // automaticamente. NO triggers el backButton evento nativo (es JS
+          // (1) Radix modal o menu propio abierto? Dispatch Escape sintetico y
+          // se cierran solos. NO triggers el backButton evento nativo (es JS
           // keydown, distinto layer), asi que no hay loop.
           const radixOpen = document.querySelector(
-            '[data-state="open"][role="dialog"], [data-state="open"][role="menu"], [data-state="open"][role="alertdialog"]',
+            '[data-state="open"][role="dialog"], [data-state="open"][role="menu"], [data-state="open"][role="alertdialog"], [aria-haspopup][aria-expanded="true"]',
           );
           if (radixOpen) {
             document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

@@ -1,3 +1,4 @@
+import { unificarSaltosDeLinea } from "@vicino/shared";
 import { z } from "zod";
 import { esHintPagos, type HintPagos } from "./errores";
 import { pesosACentavos } from "./montos";
@@ -13,6 +14,7 @@ const id = z.string({ error: "solicitud_invalida" }).uuid({ error: "solicitud_in
 /** p_nota de los RPC de admin: 10 a 1000 caracteres (PT422 nota_requerida). */
 const nota = z
   .string({ error: "nota_requerida" })
+  .overwrite(unificarSaltosDeLinea)
   .trim()
   .min(10, { error: "nota_requerida" })
   .max(1000, { error: "nota_requerida" });
@@ -29,6 +31,8 @@ export const habilitarVendedorSchema = z.object({
 });
 
 export const desvincularCuentaSchema = z.object({ userId: id, nota });
+
+export const reactivarCuentaSchema = z.object({ userId: id, nota });
 
 export const resolverReclamoSchema = z
   .object({

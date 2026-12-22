@@ -183,6 +183,7 @@ export const COLUMNAS_REDACTADAS = {
   // o la accion (listas cerradas) y el monto en centavos (sin nombre al lado).
   pagos_habilitar_vendedor_piloto: ["p_nota"],
   pagos_desvincular_cuenta: ["p_nota"],
+  pagos_reactivar_cuenta: ["p_nota"],
   resolver_reclamo_orden: ["p_nota"],
   pagos_resolver_captura_fallida: ["p_nota"],
   pagos_resolver_disputa: ["p_nota"],

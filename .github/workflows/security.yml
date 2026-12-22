@@ -280,8 +280,14 @@ jobs:
       # dueno, decodificacion real de imagenes con sharp y lecturas acotadas.
       # 0971ea0 subio el tope de 5 a 10 y esta prueba siguio esperando el viejo
       # sin que nadie lo viera, porque solo se corria a mano.
+      # Tambien se corrian solo a mano las de los dos caminos del video: el plugin
+      # del telefono y la subida al servidor.
       - name: Galeria de fotos y videos del producto
-        run: cd apps/web && node --test scripts/test-product-media-server.cjs
+        run: |
+          cd apps/web
+          node --test scripts/test-product-media-server.cjs
+          node scripts/test-native-video.mjs
+          node scripts/test-video-upload.cjs
 
       # review-media y avatars ya no se listan sin sesion: cada cuenta lee solo
       # su carpeta. El avatar sigue subiendo con upsert y la resena retira sus
@@ -426,16 +432,18 @@ jobs:
       - name: Chat con bloqueo y permisos minimos
         run: pnpm exec tsx scripts/test-chat-bloqueo-y-permisos-sql.ts
 
-      # Moderacion desde el panel (20261221201500, 20261221203500 y
-      # 20261221203600): quien modera no decide sobre su propio contenido, los
-      # reportes cambian de estado solo por los RPC, cada veredicto deja su fila
-      # en la bitacora y un evento de comunidad se reporta, se oculta y se
-      # restaura por su id. Corren sobre las migraciones reales, con sus
-      # reversiones.
-      - name: Moderacion del equipo y de los eventos
+      # Moderacion desde el panel (20261221201500, 20261221203500,
+      # 20261221203600 y 20261221220500): quien modera no decide sobre su propio
+      # contenido, los reportes cambian de estado solo por los RPC, cada veredicto
+      # y cada aviso a la autoridad deja su fila en la bitacora, un evento de
+      # comunidad se reporta, se oculta y se restaura por su id, y una cuenta
+      # guarda hasta 10 reportes por hora. Corren sobre las migraciones reales,
+      # con sus reversiones.
+      - name: Moderacion del equipo, de los eventos y ritmo de reportes
         run: |
           pnpm exec tsx scripts/test-moderacion-permisos-del-equipo-sql.ts
           pnpm exec tsx scripts/test-moderacion-de-eventos-sql.ts
+          pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
 
       # PostgREST carga safeupdate: un UPDATE o DELETE sin WHERE dentro de una
       # funcion o trigger falla con 21000 para toda escritura que la dispare,
@@ -449,6 +457,14 @@ jobs:
       # (DELETE ... RETURNING); review-media no cambia.
       - name: product-media sin listado anonimo
         run: pnpm exec tsx scripts/test-product-media-sin-listado.ts
+
+      # Chat multicuenta (bandeja unificada): la ruta /api/chat/como con sus
+      # llaves de rate limit. Las pruebas de lib/cuentas corren en «Cuentas y
+      # cierre de sesion» y las de lib/chat y lib/chat/nucleos en «Pruebas
+      # unitarias de apps/web». Los E2E de la bandeja y las pruebas con Chrome
+      # local siguen a mano.
+      - name: Chat como otra cuenta del telefono
+        run: pnpm exec tsx --test scripts/test-chat-como-server.ts
 
       # Token de Supabase y fallos de gen-types (6-dic-2026): un token caducado
       # tiene que leerse como token caducado, no como "Tipos desfasados". Sin

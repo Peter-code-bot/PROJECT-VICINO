@@ -10,6 +10,7 @@ import {
   FormCapturaFallida,
   FormDesvincularCuenta,
   FormHabilitarVendedor,
+  FormReactivarCuenta,
   FormResolverDisputa,
   FormResolverReclamo,
 } from "./panel-pagos";
@@ -281,6 +282,7 @@ export default async function AdminPagosPage() {
                   {c.suspendida_motivo && ` · motivo: ${c.suspendida_motivo}`}
                 </p>
                 {c.user_id && <p className="font-mono text-xs text-muted-foreground">Usuario {c.user_id}</p>}
+                {c.user_id && c.estado === "suspendida" && <FormReactivarCuenta userId={c.user_id} />}
                 {c.user_id && c.cuenta_externa_id && <FormDesvincularCuenta userId={c.user_id} />}
               </li>
             ))}

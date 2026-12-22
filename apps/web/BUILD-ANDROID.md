@@ -51,6 +51,15 @@ apps\web\android\app\build\outputs\bundle\release\app-release.aab
 
 Requiere keystore configurado en `android\app\build.gradle` (sección `signingConfigs`).
 
+Desde el 21-dic-2026 esta versión sale reducida con R8; la de debug no. Si falta una regla en
+`android\app\proguard-rules.pro`, la app falla solo aquí, así que hay que probarla desde la prueba
+interna de Play antes de publicar. Pasos y lista de pruebas:
+[docs/PUBLICAR-APPS-2026-12-21.md](../../docs/PUBLICAR-APPS-2026-12-21.md).
+
+R8 acorta los nombres, así que un fallo de esta versión solo se lee con el mapa de ese mismo build
+(`android\app\build\outputs\mapping\release\mapping.txt`). Play lo toma del AAB. Sentry no: hay que
+subírselo aparte, y todavía no está montado.
+
 ## Instalar en celular (USB debugging activado)
 
 ```powershell

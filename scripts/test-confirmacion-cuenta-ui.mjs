@@ -1,7 +1,7 @@
 // Real /confirmar-cuenta page and client form in a local production React bundle.
 // Auth, RPC, Server Actions and Next navigation are controlled boundaries.
 // This is not a real Auth/RSC/native-device or remote database validation.
-// node scripts/test-confirmacion-cuenta-ui.mjs
+// node scripts/test-confirmacion-cuenta-ui.mjs  (CANAL=msedge uses the installed Edge)
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
@@ -30,6 +30,7 @@ export function useSearchParams(){return new URLSearchParams(location.search);}
 const auth = `
 export function createClient(){return {
  auth:{getUser:async()=>({data:{user:window.__fixture.userId?{id:window.__fixture.userId}:null}})},
+ from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{id:window.__fixture.userId},error:null})})})}),
  rpc:async name=>{const f=window.__fixture;f.trace.push({action:'legal-read',name});return {
   error:f.rpcError?{message:'Controlled RPC unavailable'}:null,
   data:{confirmed:f.confirmed,documents:[{documento:'terminos',version:f.terminosVersion,confirmada:f.confirmed},{documento:'aviso',version:f.avisoVersion,confirmada:f.confirmed}]}
@@ -83,9 +84,10 @@ window.addEventListener('popstate',window.__render);window.__render();
   plugins: [{ name: 'explicit-local-boundaries', setup(b) {
     b.onLoad({ filter: /[\\/]app[\\/]actions[\\/]legal\.ts$/ }, () => ({ loader: 'tsx', resolveDir: web, contents: legal }));
     b.onLoad({ filter: /[\\/]app[\\/]\(auth\)[\\/]actions\.ts$/ }, () => ({ loader: 'tsx', resolveDir: web, contents: `export async function signOut(){window.__fixture.trace.push({action:'logout'});window.__fixture.userId=null;history.replaceState({},'','/login');window.__render();}` }));
-    b.onResolve({ filter: /^(next\/link|next\/navigation|@\/lib\/supabase\/server)$/ }, a => ({ path: a.path, namespace: 'fixture' }));
+    b.onResolve({ filter: /^(next\/link|next\/navigation|@\/lib\/supabase\/server|@sentry\/nextjs)$/ }, a => ({ path: a.path, namespace: 'fixture' }));
     b.onLoad({ filter: /.*/, namespace: 'fixture' }, a => ({ loader: 'tsx', resolveDir: web, contents:
       a.path === 'next/navigation' ? navigation : a.path === '@/lib/supabase/server' ? auth :
+      a.path === '@sentry/nextjs' ? 'export const captureException=()=>{};export const captureMessage=()=>{};' :
       `export default function Link({href,children,prefetch,...props}){return <a {...props} href={href} onClick={event=>{if(!props.target){event.preventDefault();history.pushState({},'',href);window.__render();}}}>{children}</a>;}`,
     }));
   } }],
@@ -154,7 +156,7 @@ async function assertContext(page) {
 }
 
 try {
-  browser = await chromium.launch();
+  browser = await chromium.launch({ channel: process.env.CANAL });
   for (const [name, viewport, theme] of [['mobile-light-initial', { width: 375, height: 812 }, 'light'], ['desktop-dark-initial', { width: 1280, height: 800 }, 'dark']]) {
     await runCase(name, '', async page => {
       const boxes = page.getByRole('checkbox'); assert.equal(await boxes.count(), 2);

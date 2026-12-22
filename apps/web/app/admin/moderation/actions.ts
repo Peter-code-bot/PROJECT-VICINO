@@ -19,6 +19,8 @@ import { enforce, writeRateLimit } from "@/lib/rate-limit";
 type ErrorPostgrest = { code?: string; message?: string };
 type ResultadoModeracion = { error?: string; success?: boolean };
 
+const NO_EXISTE = "El elemento no existe o ya fue procesado.";
+
 const MODERATION_TARGET: Record<ReportTargetType, string> = {
   listing: "product",
   review: "review",
@@ -55,7 +57,7 @@ function mensajeErrorModeracion(
     return "No autorizado";
   }
   if (error.code === "P0002" || error.message?.includes("no encontrado")) {
-    return "El elemento no existe o ya fue procesado.";
+    return NO_EXISTE;
   }
   if (error.code === "22023") {
     return "Parámetros inválidos para esta acción de moderación.";
@@ -397,15 +399,19 @@ export async function markAuthorityNotified(
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
 
-  const notifiedAt = new Date().toISOString();
-  const { error } = await supabase
+  // La fila de audit_log es prueba legal de la notificación a la autoridad
+  // mexicana competente (FGR / Policía Cibernética), con retención mínima de 5
+  // años según docs/moderation-setup.md. La escribe la base en la misma
+  // transacción que este UPDATE (20261221220500): se guardan los dos o ninguno.
+  const { data: guardados, error } = await supabase
     .from("critical_reports")
     .update({
-      authority_notified_at: notifiedAt,
+      authority_notified_at: new Date().toISOString(),
       authority_notification_reference: parsed.data.reference,
       notes: parsed.data.notes ?? null,
     })
-    .eq("id", parsed.data.critical_report_id);
+    .eq("id", parsed.data.critical_report_id)
+    .select("id");
 
   if (error) {
     return {
@@ -417,26 +423,8 @@ export async function markAuthorityNotified(
     };
   }
 
-  // CRÍTICO: este audit log es prueba legal de la notificación a autoridad
-  // mexicana competente (FGR / Policía Cibernética). Retención mínima 5 años
-  // según docs/moderation-setup.md.
-  const { error: auditError } = await supabase.from("audit_log").insert({
-    actor_id: admin.id,
-    action: "notify_authority",
-    target_type: "critical_report",
-    target_id: parsed.data.critical_report_id,
-    metadata: {
-      authority_reference: parsed.data.reference,
-      notes: parsed.data.notes ?? null,
-      notified_at: notifiedAt,
-    },
-  });
-  if (auditError) {
-    Sentry.captureException(auditError, {
-      tags: { action: "markAuthorityNotified", step: "audit_log" },
-      contexts: { supabase: { code: auditError.code } },
-    });
-  }
+  // Sin fila no se guardó ningún aviso, y no puede darse por registrado.
+  if (guardados.length === 0) return { error: NO_EXISTE };
 
   await revalidatePath("/admin/moderation/critical");
   return { success: true };

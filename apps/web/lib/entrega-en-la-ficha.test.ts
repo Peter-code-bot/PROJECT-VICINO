@@ -1,0 +1,91 @@
+/**
+ * Lo que la ficha dice de la entrega: la opción que eligió quien vende.
+ *
+ * La celda ENTREGA solo conocía «pickup» y «envio», que la base dejó de
+ * guardar en 20260411000003, y todo lo demás caía en «Pickup / envio»: también
+ * un servicio en línea o un punto de encuentro. Al texto le añadía «hasta
+ * 5 km», un alcance que nadie había elegido.
+ *
+ * Aquí corre la página real con la fila de la base, y la fila de datos real
+ * pinta lo que la página le pasa.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement, type ComponentType, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DELIVERY_OPTIONS } from "@vicino/shared";
+import { buscarElementos, cargarReal, sentryEspia } from "./pruebas/cargar-real";
+
+const PUBLICACION = {
+  id: "p1", creador_id: "v1", titulo: "Pan de prueba", slug: "pan-de-prueba", categoria: "comida",
+  tipo: "producto", estatus: "disponible", created_at: "2026-12-01T12:00:00Z", delivery_radius_km: 5,
+  profiles: { id: "v1", nombre: "Ana" },
+  product_categories: [{ is_primary: true, categories: { slug: "comida", nombre: "Comida" } }],
+};
+
+/** Contesta lo mismo se encadenen los filtros que se encadenen. */
+function consulta(data: unknown): object {
+  const respuesta = Promise.resolve({ data, error: null });
+  const cadena: object = new Proxy({}, {
+    get: (_objetivo, metodo) => (metodo === "then" ? respuesta.then.bind(respuesta) : () => cadena),
+  });
+  return cadena;
+}
+
+const DetalleMovil = () => null;
+let tipoEntrega: string | null = null;
+
+const pagina = cargarReal<{ default: (props: object) => Promise<ReactElement> }>("app/(marketplace)/[categoria]/[slug]/page.tsx", {
+  stubs: {
+    "@sentry/nextjs": sentryEspia(),
+    "next/navigation": {},
+    "@/lib/supabase/server": {
+      createClient: async () => ({
+        auth: { getUser: async () => ({ data: { user: { id: "u1" } }, error: null }) },
+        from: (tabla: string) => consulta(tabla === "products_services" ? { ...PUBLICACION, tipo_entrega: tipoEntrega } : null),
+      }),
+    },
+    "@/lib/supabase/admin": { createAdminClient: () => ({}) },
+    "@/lib/geo/ubicacion-publica-servidor": {
+      leerUbicacionPublica: async () => ({ estado: "ok", ubicacion: { disponible: false, precision: "aproximada", revision: null, decimales: 2 } }),
+    },
+    "@/lib/reviews/read": { readSellerReviews: async () => ({ reviews: [], summary: null, own_local_review: null }) },
+    "@/components/product/product-detail-mobile": { ProductDetailMobile: DetalleMovil },
+  },
+  aislarEntrada: {
+    reales: [
+      "react", "@vicino/shared", "@/lib/public-product", "@/lib/geo/ubicacion-publica",
+      "@/lib/navigation/ruta-de-ficha", "@/lib/auth/acceso-invitado", "@/lib/og-image",
+    ],
+  },
+});
+const fila = cargarReal<{ SpecRow: ComponentType<Record<string, unknown>> }>("components/product/spec-row.tsx");
+
+/** El texto que la página pasa a la ficha y el que se lee en la celda ENTREGA (null si no hay celda). */
+async function entregaCon(valor: string | null): Promise<{ texto: unknown; celda: string | null }> {
+  tipoEntrega = valor;
+  const { default: Pagina } = await pagina;
+  const arbol = await Pagina({ params: Promise.resolve({ categoria: "comida", slug: PUBLICACION.slug }) });
+  const [detalle] = buscarElementos(arbol, DetalleMovil);
+  assert.ok(detalle, "la página pinta el detalle");
+  const texto = detalle.props?.deliveryLabel;
+  const { SpecRow } = await fila;
+  const html = renderToStaticMarkup(createElement(SpecRow, {
+    estado: null, deliveryLabel: texto, createdAt: PUBLICACION.created_at, tipo: "producto",
+  }));
+  const celdas = html.replace(/<[^>]+>/g, "\n").split("\n").filter(Boolean);
+  const titulo = celdas.indexOf("ENTREGA");
+  return { texto, celda: titulo < 0 ? null : (celdas[titulo + 1] ?? null) };
+}
+
+for (const { value, label } of DELIVERY_OPTIONS) {
+  test(`«${value}» se lee «${label}», sin un alcance que nadie eligió`, async () => {
+    assert.deepEqual(await entregaCon(value), { texto: label, celda: label });
+  });
+}
+
+test("sin una opción conocida no se inventa ninguna: la celda no sale", async () => {
+  for (const valor of [null, "pickup", "envio"]) {
+    assert.equal((await entregaCon(valor)).celda, null, String(valor));
+  }
+});

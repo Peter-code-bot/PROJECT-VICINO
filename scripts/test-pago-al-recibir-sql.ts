@@ -3,12 +3,12 @@
  * stubs de Supabase que pagos necesita, y los helpers), aplica las migraciones de pagos en orden,
  * corre las pruebas de cada tarea y al final "reversas". Sin base remota, credenciales ni .env.
  *
- * Donde pone cada tarea del carril DB (T-02..T-07) lo suyo:
- * - sus pruebas, en scripts/pagos-sql/t0N-<tema>.ts: una funcion async que exporta, junto con el
- *   nombre de su migracion, y que se registra abajo, en orden y antes de "reversas";
- * - su migracion, al final de MIGRACIONES;
- * - su reversa, AL FINAL de REVERSAS (la prueba las aplica de la mas nueva a la mas vieja), y en
- *   "reversas" la comprobacion de sus objetos sin el prefijo pagos_ (RPC, disparadores);
+ * Que trae un cambio de pagos:
+ * - su migracion, supabase/migrations/<version>_pagos_<tema>.sql, y su reversa,
+ *   docs/rollback/<migracion>_rollback.sql: se descubren por el nombre, no hay lista que tocar
+ *   (la prueba aplica las reversas de la mas nueva a la mas vieja);
+ * - sus pruebas, junto a las del mismo tema en scripts/pagos-sql/t0N-<tema>.ts;
+ * - en "reversas", la comprobacion de sus objetos sin el prefijo pagos_ (RPC, disparadores);
  * - los helpers que compartan, en base.ts.
  * Cada prueba deja inertes sus ordenes con `retirar` y prepara lo demas dentro de `sinRastro`.
  * Las ventas de `nuevaVenta` se quedan (pendientes y sin chat). Los topes y las ordenes vivas se
@@ -16,7 +16,8 @@
  * Comando: pnpm exec tsx scripts/test-pago-al-recibir-sql.ts */
 import assert from "node:assert/strict";
 import {
-  TABLAS_PAGOS, cuentaPiloto, cuentaPruebas, db, migration, montarBase, reversa, scalar, sinRastro, test,
+  TABLAS_PAGOS, bloque, cuentaPiloto, cuentaPruebas, db, migracionesPagos, migration, montarBase, nombreReversa,
+  reversa, scalar, sinRastro, test,
 } from "./pagos-sql/base";
 import { BASE, pruebasBase } from "./pagos-sql/t01-base";
 import { ESTADOS_MIGRACION, pruebasEstados } from "./pagos-sql/t02-estados";
@@ -28,8 +29,8 @@ import {
 } from "./pagos-sql/t06-venta-y-chat";
 import { CRON_MIGRACION, prepararT07, pruebasCron } from "./pagos-sql/t07-cron";
 
-// Migraciones de pagos, en orden. T-02..T-07 agregan la suya al final.
-const MIGRACIONES: readonly string[] = [
+// Las siete con las que nacio pagos, en orden: lo que se descubre por el nombre empieza por ellas.
+const PRIMERAS: readonly string[] = [
   BASE,
   ESTADOS_MIGRACION,
   CLIENTE_MIGRACION,
@@ -37,17 +38,6 @@ const MIGRACIONES: readonly string[] = [
   ADMIN_MIGRACION,
   VENTA_Y_CHAT_MIGRACION,
   CRON_MIGRACION,
-];
-
-// Reversas en orden de migracion: cada tarea agrega la suya AL FINAL.
-const REVERSAS: readonly string[] = [
-  "20261217090000_pagos_base_rollback.sql",
-  "20261217090100_pagos_estados_rollback.sql",
-  "20261217090200_pagos_rpc_cliente_rollback.sql",
-  "20261217090300_pagos_rpc_servicio_rollback.sql",
-  "20261217090400_pagos_rpc_admin_rollback.sql",
-  "20261217090500_pagos_cambios_venta_y_chat_rollback.sql",
-  "20261217090600_pagos_cron_rollback.sql",
 ];
 
 // Lo que las migraciones de pagos crean sin el prefijo pagos_: tras las reversas no queda.
@@ -63,7 +53,9 @@ const PREPARAR: readonly (() => Promise<void>)[] = [prepararT06, prepararT07];
 async function main(): Promise<void> {
   await montarBase();
   for (const preparar of PREPARAR) await preparar();
-  for (const nombre of MIGRACIONES) await db.exec(await migration(nombre));
+  const migraciones = await migracionesPagos();
+  assert.deepEqual(migraciones.slice(0, PRIMERAS.length), PRIMERAS);
+  for (const nombre of migraciones) await db.exec(await migration(nombre));
 
   await cuentaPiloto();
 
@@ -77,13 +69,19 @@ async function main(): Promise<void> {
   await pruebasCron();
 
   await test("reversas: dejan la base como antes", async () => {
-    const textos = await Promise.all(REVERSAS.map(reversa));
+    const reversas = migraciones.map(nombreReversa);
+    const textos = await Promise.all(reversas.map(reversa));
     // La prueba las corre dentro de su transaccion: un BEGIN o COMMIT propio la romperia.
     textos.forEach((texto, i) => assert.doesNotMatch(texto,
-      /^\s*(BEGIN|COMMIT|ROLLBACK|START\s+TRANSACTION)\b\s*;/im, `${REVERSAS[i]} trae control de transaccion`));
+      /^\s*(BEGIN|COMMIT|ROLLBACK|START\s+TRANSACTION)\b\s*;/im, `${reversas[i]} trae control de transaccion`));
     const ventas = await scalar("SELECT count(*)::int FROM sale_confirmations");
     await sinRastro(async () => {
-      for (const texto of [...textos].reverse()) await db.exec(texto);
+      for (let i = textos.length - 1; i >= 0; i--) {
+        await db.exec(textos[i]);
+        // El freno de una migracion exige los cuerpos que reemplaza: tras su reversa vuelve a pasar.
+        const texto = await migration(migraciones[i]);
+        if (texto.includes("DO $freno$")) await db.exec(bloque(texto, "freno"));
+      }
       for (const tabla of TABLAS_PAGOS)
         assert.equal(await scalar("SELECT to_regclass($1) IS NULL", [`public.${tabla}`]), true, `${tabla} sigue`);
       assert.equal(await scalar(`SELECT count(*)::int FROM pg_proc
