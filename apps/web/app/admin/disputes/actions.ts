@@ -60,7 +60,7 @@ export async function resolveDispute(args: ResolveDisputeArgs) {
     });
     const msg = String(error.message ?? "");
     if (msg.includes("dispute not found or already resolved")) {
-      return { error: "Dispute no encontrada o ya resuelta" };
+      return { error: "Esta disputa ya se resolvió o ya no existe. Recarga la página." };
     }
     if (msg.includes("forbidden") || msg.includes("unauthenticated")) {
       return { error: "No autorizado" };
