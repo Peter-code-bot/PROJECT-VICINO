@@ -16,7 +16,8 @@ interface CarouselProduct {
   categoria: string;
   slug: string | null;
   precio_negociable?: boolean | null;
-  modo_precio?: string | null;
+  // Obligatorio: sin él, la tarjeta dice «Consultar» y la ficha «Cotización».
+  modo_precio: string | null;
   profiles:
     | { nombre: string; trust_level: string; average_rating: number; reviews_count: number }
     | { nombre: string; trust_level: string; average_rating: number; reviews_count: number }[]

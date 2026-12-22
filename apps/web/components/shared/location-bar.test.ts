@@ -1,0 +1,28 @@
+/**
+ * «Cerca de ti» tiraba el modo de precio al armar sus tarjetas: un servicio por
+ * cotización decía «Consultar» en la tarjeta y «Cotización» al abrir la ficha.
+ * Aquí se pintan la barra, el carrusel y la tarjeta reales.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { LocationBar } from "@/components/shared/location-bar";
+import type { NearbyProduct } from "@/lib/geo/consulta-cercanos";
+import { priceFallbackLabel } from "@/lib/price-mode";
+
+const SIN_PRECIO: NearbyProduct = {
+  id: "11111111-1111-4111-8111-111111111111", titulo: "Instalación de cámaras", slug: "instalacion-de-camaras",
+  precio: null, modo_precio: null, imagen_principal: null, categoria: "servicios", tipo_entrega: "acordar", distance_meters: 300,
+  vendedor_nombre: "Ana", vendedor_trust: "nuevo", vendedor_rating: 0, vendedor_reviews: 0, product_categories: [],
+};
+
+for (const modo of ["cotizacion", "reservacion"]) {
+  test(`«Cerca de ti»: una publicación por ${modo} dice lo mismo que su ficha`, () => {
+    const html = renderToStaticMarkup(createElement(LocationBar, {
+      managed: true, hayUbicacionEnServidor: true, productosIniciales: [{ ...SIN_PRECIO, modo_precio: modo }],
+    }));
+    assert.ok(html.includes(SIN_PRECIO.titulo), "no se pintó la tarjeta");
+    assert.ok(html.includes(`>${priceFallbackLabel(modo)}<`), `la tarjeta no dice «${priceFallbackLabel(modo)}»`);
+  });
+}
