@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent, type RefObject } from "react";
 import { useRouter } from "next/navigation";
+import { NEGOCIO_CON_CORREO, nombreSinCorreo } from "@vicino/shared";
 import { conTope } from "@/lib/auth/con-tope";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { activarModoVendedor } from "./actions";
@@ -23,6 +24,18 @@ const TITULOS: Record<Paso, { title: string; description: string }> = {
 
 /** El paso que dice la dirección; sin él, el primero. */
 const pasoEnDireccion = () => (new URLSearchParams(window.location.search).get("paso") ?? "categoria") as Paso;
+
+interface FotoSubida {
+  url: string;
+  descartar: () => void;
+}
+
+/** Borra del almacén las fotos de la lista, menos la que sigue elegida. */
+function soltarFotos(subidas: RefObject<FotoSubida[]>, elegida?: string) {
+  const sobran = subidas.current.filter((foto) => foto.url !== elegida);
+  subidas.current = subidas.current.filter((foto) => foto.url === elegida);
+  for (const foto of sobran) foto.descartar();
+}
 
 /** Existing accounts convert here; new accounts use the shared onboarding. */
 export function AltaVendedor({
@@ -57,6 +70,9 @@ export function AltaVendedor({
   const [enviando, startTransition] = useTransition();
   const activating = useRef(false);
   const saliendo = useRef<Promise<unknown>>(undefined);
+  // Solo las que se suben aquí y no se han mandado a guardar: la del perfil nunca entra.
+  const subidas = useRef<FotoSubida[]>([]);
+  const seFue = useRef(false);
   const [accepted, setAccepted] = useState({ categoria: categoriaInicial, tipo: tipoInicial, nombre: nombreNegocioInicial,
     descripcion: descripcionNegocioInicial, pagos: metodosPagoIniciales, foto: fotoInicial });
   const ocupado = enviando || fotoBusy;
@@ -87,6 +103,22 @@ export function AltaVendedor({
     window.addEventListener("popstate", alMoverse);
     return () => window.removeEventListener("popstate", alMoverse);
   }, []);
+
+  // Al salir sin activar, por donde sea, lo que se subió sobra.
+  useEffect(() => {
+    seFue.current = false;
+    return () => {
+      seFue.current = true;
+      soltarFotos(subidas);
+    };
+  }, []);
+
+  function alSubirFoto(url: string, descartar: () => void) {
+    // Terminó de subirse cuando la persona ya no estaba aquí.
+    if (seFue.current) return descartar();
+    subidas.current = [...subidas.current, { url, descartar }];
+    setFotoUrl(url);
+  }
 
   function irAPaso(next: Paso) {
     setError("");
@@ -124,6 +156,8 @@ export function AltaVendedor({
     if (activating.current) return;
     activating.current = true;
     setError("");
+    // Desde aquí ya puede ser la del perfil, aunque la respuesta se pierda: no se borra.
+    subidas.current = subidas.current.filter((foto) => foto.url !== accepted.foto);
     startTransition(async () => {
       try {
         const result = await conTope(activarModoVendedor({
@@ -152,6 +186,11 @@ export function AltaVendedor({
       else activar();
       return;
     }
+    if (paso === "nombre" && !nombreSinCorreo(nombreNegocio)) {
+      setError(NEGOCIO_CON_CORREO);
+      return;
+    }
+    if (paso === "foto") soltarFotos(subidas, fotoUrl);
     const nextAccepted = { ...accepted };
     if (paso === "categoria") nextAccepted.categoria = categoria;
     if (paso === "tipo") nextAccepted.tipo = tipo;
@@ -173,8 +212,9 @@ export function AltaVendedor({
     } else if (paso === "nombre") {
       setNombreNegocio(accepted.nombre); irAPaso("foto");
     } else if (paso === "foto") {
-      // Uploads only create a storage file. Skip keeps the saved profile photo.
+      // Skip keeps the photo accepted before and discards the one just uploaded.
       setFotoUrl(accepted.foto);
+      soltarFotos(subidas, accepted.foto);
       irAPaso("descripcion");
     } else if (paso === "descripcion") {
       setDescripcionNegocio(accepted.descripcion);
@@ -239,7 +279,7 @@ export function AltaVendedor({
               conRecorte
               initial={inicialDeNombre(nombreNegocio.trim() || nombre)}
               avatarUrl={fotoUrl}
-              onUploadSuccess={setFotoUrl}
+              onUploadSuccess={alSubirFoto}
               onError={setError}
               onBusyChange={setFotoBusy}
             />

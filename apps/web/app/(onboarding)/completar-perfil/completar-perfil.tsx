@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CATEGORIES } from "@vicino/shared";
+import { CATEGORIES, NEGOCIO_CON_CORREO, NOMBRE_CON_CORREO, nombreSinCorreo } from "@vicino/shared";
 import { Check } from "lucide-react";
 import { iconoDeCategoria } from "@/lib/categories/icons";
 import { useGeolocation } from "@/hooks/useGeolocation";
@@ -131,6 +131,8 @@ export function CompletarPerfil() {
 
   function continueStep() {
     if (!canContinue[paso] || session.blocked || ocupado) return;
+    // Se avisa antes de guardar: lo que el servidor rechaza se queda en la cola y no deja seguir.
+    if (paso === "nombre" && !nombreSinCorreo(nombreValue)) { setError(negocio ? NEGOCIO_CON_CORREO : NOMBRE_CON_CORREO); return; }
     startOnboardingNavigation(paso, paso === "listo" ? "finish" : "continue");
     const expectedLocation = window.location.pathname + window.location.search;
     run(async () => {

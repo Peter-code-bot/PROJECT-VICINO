@@ -20,6 +20,7 @@ import {
   soloDigitos,
   type ResultadoOtp,
 } from "@/lib/auth/otp-formato";
+import { cubetaPorCorreo } from "@/lib/cubeta-ip";
 import {
   authRateLimit,
   enforce,
@@ -180,7 +181,7 @@ export async function verificarCodigo(email: string, codigo: string): Promise<Re
   }
 
   const ip = getClientIp(await headers());
-  const porCorreo = await enforce(otpVerifyRateLimit, `otp:v:${correo}`);
+  const porCorreo = await enforce(otpVerifyRateLimit, cubetaPorCorreo("otp:v", correo));
   if (!porCorreo.ok) {
     return {
       ok: false,
@@ -260,7 +261,7 @@ export async function reenviarCodigo(email: string): Promise<ResultadoOtp> {
   }
 
   const ip = getClientIp(await headers());
-  const porCorreo = await enforce(otpResendRateLimit, `otp:r:${correo}`);
+  const porCorreo = await enforce(otpResendRateLimit, cubetaPorCorreo("otp:r", correo));
   if (!porCorreo.ok) {
     return {
       ok: false,
