@@ -86,6 +86,13 @@ test("el título adelantado parte las líneas donde las partirá el de la ficha"
   assert.doesNotMatch(titulo(conSesion(false)) ?? "", /\bmd:mr-/);
 });
 
+test("en computadora, el pie de la página no sube a media pantalla mientras llega la ficha", () => {
+  recordarTarjetaTocada(TARJETA);
+  // Lo adelantado es más corto que la ficha; el pie va justo debajo de este contenedor.
+  const contenedor = pintar(createElement(CargandoFicha)).match(/<div class="([^"]*)"/)?.[1];
+  assert.match(contenedor ?? "", /\bmd:min-h-dvh\b/);
+});
+
 test("en computadora, las miniaturas de la galería no piden la foto al ancho de la principal", () => {
   const html = pintar(createElement(ProductGallery, { images: [FOTO, OTRA], title: "Bicicleta" }));
   const [principal, miniatura] = imagenes(html).filter((img) => atributo(img, "srcset")).map((img) => atributo(img, "sizes"));

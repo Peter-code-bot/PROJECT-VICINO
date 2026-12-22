@@ -24,7 +24,7 @@ export function FichaEnCamino({ children }: { children: ReactNode }): ReactNode 
   const { imagen, titulo, precio, modoPrecio } = tarjeta;
 
   return (
-    <div className="mx-auto max-w-4xl md:py-8">
+    <div className="mx-auto max-w-4xl md:min-h-dvh md:py-8">
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">Cargando la publicación</span>
       {/* 84 px: lo que en computadora ocupan arriba la ruta de navegación y su espacio. */}
       <div className="grid grid-cols-1 md:mt-[84px] md:gap-10 lg:grid-cols-[1.1fr_1fr]">
