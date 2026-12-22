@@ -10,6 +10,14 @@ export const MENSAJE_OTRA_VERSION =
   "VICINO se actualizó y esta página es de la versión anterior. Si escribiste algo, cópialo; luego actualízala e inténtalo de nuevo.";
 
 /**
+ * El aviso para quien atrapa el error por su cuenta, sin `sinLanzar`. Desde una
+ * página de la versión anterior repetir no sirve, diga lo que diga `mensaje`.
+ */
+export function avisoDeCorte(error: unknown, mensaje: string): string {
+  return esAccionDeOtraVersion(error) ? MENSAJE_OTRA_VERSION : mensaje;
+}
+
+/**
  * Espera una acción del servidor y devuelve `{ error }` si se cae a medias.
  *
  * Una acción contesta `{ error }` cuando dice que no, pero lanza si la petición
@@ -27,6 +35,6 @@ export async function sinLanzar<R>(
     return await accion;
   } catch (error) {
     if (esNavegacionDeNext(error)) throw error;
-    return { error: esAccionDeOtraVersion(error) ? MENSAJE_OTRA_VERSION : mensaje };
+    return { error: avisoDeCorte(error, mensaje) };
   }
 }

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { COMMUNITY_DESCRIPCION_MAX } from "@vicino/shared";
 import { editarDescripcion, editarVisibilidad } from "@/app/(marketplace)/comunidades/actions";
 import { sinLanzar } from "@/lib/sin-lanzar";
-import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
+import { MENSAJE_GENERICO, MENSAJE_SE_PUEDE_REPETIR } from "@/lib/comunidades/errores";
 import type { CursorPadron } from "@/lib/comunidades/miembros";
 import type {
   DetalleComunidad,
@@ -118,9 +118,12 @@ export function AdminPanel({
     const siguiente = !privada;
     setCambiandoVis(true);
     setPrivada(siguiente);
-    // Sin otro mensaje: si la respuesta se perdio, la comunidad ya puede ser
-    // publica aunque aqui vuelva a verse privada.
-    const r = await sinLanzar(editarVisibilidad({ community_id: detalle.id, es_privada: siguiente }));
+    // El aviso no afirma que fallo: si la respuesta se perdio, la comunidad ya
+    // puede ser publica aunque aqui vuelva a verse privada. Repetir pide lo mismo.
+    const r = await sinLanzar(
+      editarVisibilidad({ community_id: detalle.id, es_privada: siguiente }),
+      MENSAJE_SE_PUEDE_REPETIR,
+    );
     setCambiandoVis(false);
     if ("error" in r) {
       setPrivada(!siguiente);

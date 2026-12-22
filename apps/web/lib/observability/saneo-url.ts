@@ -323,17 +323,31 @@ export function ocultarTokenDeInvitacion(texto: string): string {
  * una URL, como en una cabecera con los parametros de la ruta. Sale la tira
  * entera y no solo 64: lo que va pegado delante (el 22 de un %22) correria la
  * coincidencia y dejaria a la vista el final del token.
+ *
+ * Lo que separa tramos (/, ? o #, codificados) se queda donde estaba: sin el,
+ * un token detras de otro ya oculto dejaria de parecer un tramo aparte y la
+ * segunda pasada daria otro texto.
  */
-const HEXADECIMAL_LARGO = /[\da-f]{64,}/gi;
+const HEXADECIMAL_LARGO = /(%(?:25)*(?:2f|3f|23))?[\da-f]{64,}/gi;
 
 /** Cambia por `[token]` toda tira de 64 o mas caracteres hexadecimales. */
 export function ocultarHexadecimalLargo(texto: string): string {
-  return texto.replace(HEXADECIMAL_LARGO, "[token]");
+  return texto.replace(HEXADECIMAL_LARGO, "$1[token]");
+}
+
+/**
+ * Ultimo paso de toda URL: el token que siga ahi porque la ruta llego escrita de
+ * una forma que TOKEN_DE_INVITACION no reconoce (letras codificadas, segmentos
+ * de punto). Una imagen incrustada (data:) se queda igual: en base64, una franja
+ * lisa son muchas A seguidas, y la A tambien es hexadecimal.
+ */
+function sinTokenSuelto(url: string): string {
+  return /^data:/i.test(url) ? url : ocultarHexadecimalLargo(url);
 }
 
 /** URL absoluta o relativa (o "METODO url") sin lo que no debe llegar a Sentry. */
 export function sanearUrl(url: string): string {
-  return sanearConMetodo(ocultarTokenDeInvitacion(url), false, 0);
+  return sinTokenSuelto(sanearConMetodo(ocultarTokenDeInvitacion(url), false, 0));
 }
 
 /**
@@ -351,7 +365,7 @@ export function sanearUrlsIncrustadas(texto: string): string {
 
 /** La URL (o "METODO url") sin query ni fragmento. */
 export function quitarQuery(url: string): string {
-  return sanearConMetodo(ocultarTokenDeInvitacion(url), true, 0);
+  return sinTokenSuelto(sanearConMetodo(ocultarTokenDeInvitacion(url), true, 0));
 }
 
 /** Query o fragmento sueltos, como `http.query`; devuelve "" si no queda nada. */
@@ -360,6 +374,6 @@ export function sanearParametros(original: string): string {
   const prefijo = texto.startsWith("?") || texto.startsWith("#") ? texto.slice(0, 1) : "";
   const cuerpo = texto.slice(prefijo.length);
   const filtrado = filtrarPares(cuerpo, 0);
-  if (filtrado === cuerpo) return texto;
-  return filtrado === "" ? "" : `${prefijo}${filtrado}`;
+  if (filtrado === "" && cuerpo !== "") return "";
+  return ocultarHexadecimalLargo(`${prefijo}${filtrado}`);
 }
