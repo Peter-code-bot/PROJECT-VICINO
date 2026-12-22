@@ -117,22 +117,15 @@ O desde el Dashboard: Database > Migrations > Apply.
 
 > ⚠️ **Backup primero.** En producción haz `supabase db dump` antes de aplicar.
 
-### 2.5 Crear el Database Webhook en Supabase Dashboard
-1. Database > Webhooks > Create a new webhook.
-2. Configuración:
-   - **Name:** `report-notifier`
-   - **Table:** `public.reports`
-   - **Events:** `Insert` (solo)
-   - **Type:** HTTP Request
-   - **HTTP Method:** POST
-   - **URL:** `https://<dominio-de-prod>/api/admin/report-webhook`
-   - **HTTP Headers:**
-     - `Content-Type: application/json`
-     - `x-webhook-secret: <SUPABASE_WEBHOOK_SECRET>`
-3. Save.
+### 2.5 El aviso por correo de cada reporte
+El trigger `report-notifier` lo crean las migraciones
+(`20260826070000_report_notifier_prod_url_and_vault_secret.sql`). No hay que
+crear un webhook en Database > Webhooks: otro sobre `public.reports` mandaría
+cada correo dos veces.
 
-> Esta config NO se guarda en el repo (UI-only). Documentarla aquí es la
-> única forma de no perderla al recrear el proyecto.
+Solo falta el secreto en Vault (Dashboard > Vault): uno llamado
+`webhook_secret`, con el mismo valor que `SUPABASE_WEBHOOK_SECRET` en Vercel.
+Sin él, el reporte se guarda pero no sale ningún correo.
 
 ### 2.6 Asignar rol admin
 Desde el panel: `/admin/users` → «Hacer Admin» o «Hacer Mod», y la clave de
@@ -167,7 +160,9 @@ infantil`:
 1. **No abrir el contenido en presencia de terceros.** Acceder solo desde el
    panel admin en una sesión privada.
 2. **Recopilar evidencia:** capturas del contenido, target_id, reporter info.
-   El target ya quedó auto-oculto por trigger, pero el row sigue en DB.
+   Comprobar en el panel si ya está oculto: una cuenta no se oculta sola, y el
+   contenido tampoco cuando esa persona ya reportó tres veces por este motivo en
+   24 horas. El row sigue en DB en todos los casos.
 3. **Presentar denuncia:**
    - **Policía Cibernética CDMX:** policia.cibernetica@ssc.cdmx.gob.mx · 55 5242-5100 ext 5086
    - **Policía Cibernética Puebla:** 222 219 8155
