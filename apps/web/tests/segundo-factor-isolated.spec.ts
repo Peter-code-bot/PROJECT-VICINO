@@ -100,6 +100,7 @@ test.beforeAll(async () => {
                 },
                 challengeAndVerify: async ({ factorId, code }) => {
                   anotar('challengeAndVerify', factorId);
+                  if (e().tardaVerificarMs) await new Promise(listo => setTimeout(listo, e().tardaVerificarMs));
                   if (code !== e().codigoBueno) return { data: null, error: error({ name: 'AuthApiError', code: 'mfa_verification_failed', status: 422, mensaje: 'Invalid TOTP code entered' }) };
                   e().nivel = 'aal2';
                   e().factores = e().factores.map(f => f.id === factorId ? { ...f, status: 'verified' } : f);
@@ -120,6 +121,7 @@ interface Escenario {
   nivel: "aal1" | "aal2";
   factores: Array<{ id: string; factor_type: string; status: string; friendly_name?: string; created_at?: string }>;
   codigoBueno: string;
+  tardaVerificarMs?: number;
   errorFactores?: { name: string; code?: string; status: number };
   errorInscribir?: { name: string; code?: string; status: number; mensaje?: string };
 }
@@ -244,6 +246,32 @@ test("reto con varios factores: deja elegir y verifica el elegido", async ({ pag
   await page.getByRole("radio", { name: "Autenticador viejo" }).check();
   await page.getByLabel("Código de 6 dígitos", { exact: true }).fill("123456");
   await page.getByRole("button", { name: "Verificar", exact: true }).click();
+  await page.waitForURL(`${ORIGEN}${RUTA_METRICAS_PRODUCTO}`);
+});
+
+test("si la verificacion acaba bien despues del tope, la pantalla se va sola al panel", async ({ page }) => {
+  await page.clock.install();
+  await montar(page, { nivel: "aal1", factores: [totp("bueno", "verified")], codigoBueno: "123456", tardaVerificarMs: 60_000 });
+  await page.getByLabel("Código de 6 dígitos", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verificar", exact: true }).click();
+  await page.clock.fastForward(21_000);
+  await expect(page.getByRole("alert")).toContainText("Tardó demasiado");
+  await page.clock.fastForward(60_000);
+  await page.waitForURL(`${ORIGEN}${RUTA_METRICAS_PRODUCTO}`);
+});
+
+test("generar otro QR con la verificacion viva no quita el factor: espera a que acabe y se va al panel", async ({ page }) => {
+  await page.clock.install();
+  await montar(page, { nivel: "aal1", factores: [], codigoBueno: "123456", tardaVerificarMs: 30_000 });
+  await page.getByRole("button", { name: "Configurar app de autenticación" }).click();
+  await page.getByLabel("Código de 6 dígitos de la app").fill("123456");
+  await page.getByRole("button", { name: "Verificar y activar" }).click();
+  await page.clock.fastForward(21_000);
+  await expect(page.getByRole("alert")).toContainText("Tardó demasiado");
+  await page.getByRole("button", { name: "Generar otro código QR" }).click();
+  await expect(page.getByRole("button", { name: "Configurar app de autenticación" })).toBeDisabled();
+  expect((await llamadas(page)).filter((l) => l.startsWith("unenroll") || l === "enroll")).toEqual(["enroll"]);
+  await page.clock.fastForward(10_000);
   await page.waitForURL(`${ORIGEN}${RUTA_METRICAS_PRODUCTO}`);
 });
 

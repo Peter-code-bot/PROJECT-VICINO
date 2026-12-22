@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createClient } from "@supabase/supabase-js";
 import { cargarEstado, prepararInscripcion, verificarCodigo, type ApiMfa } from "./segundo-factor-flujo";
 import type { FactorMfa } from "./segundo-factor";
 
@@ -233,7 +234,6 @@ test("un codigo equivocado vuelve como fallo de codigo, sin reporte", async () =
   const resultado = await verificarCodigo(api, "f1", "123456");
   assert.equal(!resultado.ok && resultado.fallo.motivo, "codigo");
   assert.equal(!resultado.ok && resultado.fallo.reportar, false);
-  // La respuesta llegó: no hay nada que volver a leer.
   assert.deepEqual(metodos(), ["challengeAndVerify"]);
 });
 
@@ -248,40 +248,145 @@ test("una verificacion colgada acaba en tope", async () => {
   const { api, metodos } = apiFalsa({ colgar: ["challengeAndVerify"] });
   const resultado = await verificarCodigo(api, "f1", "123456", 20);
   assert.equal(!resultado.ok && resultado.fallo.motivo, "tope");
-  // Antes de decir que tardó demasiado se mira si la sesión ya subió.
-  assert.deepEqual(metodos(), ["challengeAndVerify", "getAuthenticatorAssuranceLevel"]);
+  assert.deepEqual(metodos(), ["challengeAndVerify"]);
 });
 
-test("si la verificacion termina despues del tope y la sesion ya es aal2, vale", async () => {
-  // Como en supabase-js: la verificación tiene tomado el candado de la sesión,
-  // así que leer el nivel espera a que termine.
-  let nivel = "aal1";
-  let candado: Promise<void> = Promise.resolve();
+const espera = (ms: number) => new Promise<void>((listo) => setTimeout(listo, ms));
+
+/** Verificar son dos peticiones, el reto y el código: cualquiera de las dos puede ser la lenta. */
+function apiLenta(retoMs: number, verificarMs: number, final: () => { error: unknown }) {
   const api: ApiMfa = {
     ...apiFalsa().api,
     challengeAndVerify: async () => {
-      candado = new Promise<void>((listo) => setTimeout(listo, 130)).then(() => {
-        nivel = "aal2";
-      });
-      await candado;
-      return { data: {}, error: null };
-    },
-    getAuthenticatorAssuranceLevel: async () => {
-      await candado;
-      return { data: { currentLevel: nivel }, error: null };
+      await espera(retoMs);
+      await espera(verificarMs);
+      return { data: null, ...final() };
     },
   };
-  assert.deepEqual(await verificarCodigo(api, "f1", "123456", 100), { ok: true });
+  return api;
+}
+
+test("una verificacion que termina bien despues del tope se avisa, sea lento el reto o la verificacion", async () => {
+  for (const [retoMs, verificarMs] of [
+    [120, 10],
+    [10, 120],
+  ] as const) {
+    const resultado = await verificarCodigo(apiLenta(retoMs, verificarMs, () => ({ error: null })), "f1", "123456", 40);
+    assert.equal(!resultado.ok && resultado.fallo.motivo, "tope", `reto ${retoMs}`);
+    assert.equal(!resultado.ok && (await resultado.tarde), true, `reto ${retoMs}`);
+  }
 });
 
-test("si tras el tope tampoco se puede leer el nivel, queda el aviso del tope", async () => {
-  const sinNivel: Config[] = [
-    { colgar: ["challengeAndVerify", "getAuthenticatorAssuranceLevel"] },
-    { colgar: ["challengeAndVerify"], lanzar: "getAuthenticatorAssuranceLevel" },
-    { colgar: ["challengeAndVerify"], errorNivel: errorAuth(undefined, 0, "AuthRetryableFetchError") },
+test("si despues del tope el codigo no vale o la llamada se rompe, no se da por verificada", async () => {
+  const finales = [
+    () => ({ error: errorAuth("mfa_verification_failed", 422) }),
+    () => {
+      throw new TypeError("fallo de programacion");
+    },
   ];
-  for (const config of sinNivel) {
-    const resultado = await verificarCodigo(apiFalsa(config).api, "f1", "123456", 20);
+  for (const final of finales) {
+    const resultado = await verificarCodigo(apiLenta(10, 60, final), "f1", "123456", 30);
     assert.equal(!resultado.ok && resultado.fallo.motivo, "tope");
+    assert.equal(!resultado.ok && (await resultado.tarde), false);
   }
+});
+
+test("sin tope no queda nada pendiente", async () => {
+  const resultado = await verificarCodigo(apiFalsa({ errorVerificar: errorAuth("mfa_verification_failed", 422) }).api, "f1", "123456");
+  assert.equal(!resultado.ok && resultado.tarde, undefined);
+});
+
+// ---------------------------------- otro QR con una verificación viva
+
+test("con una verificacion viva no se lee ni se quita nada: si no acaba, tope", async () => {
+  const { api: base, metodos } = apiFalsa({ factores: [totp("f1", "unverified")] });
+  const api: ApiMfa = {
+    ...base,
+    // El primer intento no acaba nunca. Que acabe el segundo no cambia nada.
+    challengeAndVerify: ({ code }) =>
+      code === "123456" ? new Promise(() => {}) : Promise.resolve({ data: null, error: errorAuth("mfa_verification_failed", 422) }),
+  };
+  await verificarCodigo(api, "f1", "123456", 10);
+  await verificarCodigo(api, "f1", "654321", 10);
+  const preparacion = await prepararInscripcion(api, AHORA, 20);
+  assert.equal(preparacion.tipo === "fallo" && preparacion.fallo.motivo, "tope");
+  assert.deepEqual(metodos(), []);
+});
+
+/**
+ * supabase-js de verdad contra un servidor falso con f1 sin verificar, un reto
+ * lento y cualquier código por bueno. Tiene que ser el de verdad: no pone en
+ * fila el borrado de un factor, y la lista de factores puede llegar después de
+ * una verificación que aún no recoge.
+ */
+function clienteReal() {
+  const VENCE = 4_102_444_800;
+  const sesion = (aal: string) => ({
+    access_token: `e30.${Buffer.from(JSON.stringify({ aal, exp: VENCE })).toString("base64url")}.ZmlybWE`,
+    refresh_token: "r",
+    token_type: "bearer",
+    expires_in: 3600,
+    expires_at: VENCE,
+    user: { id: "u1" },
+  });
+  const guardado = new Map([["sf", JSON.stringify(sesion("aal1"))]]);
+  let factores = [totp("f1", "unverified")];
+  const servidor: typeof fetch = async (entrada, opciones) => {
+    const responder = (cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { headers: { "content-type": "application/json" } });
+    switch (`${opciones?.method ?? "GET"} ${new URL(String(entrada)).pathname}`) {
+      case "POST /auth/v1/factors/f1/challenge":
+        await espera(60);
+        return responder({ id: "reto", type: "totp" });
+      case "POST /auth/v1/factors/f1/verify":
+        factores = [totp("f1", "verified")];
+        return responder(sesion("aal2"));
+      case "GET /auth/v1/user": {
+        const respuesta = responder({ id: "u1", factors: factores });
+        await espera(20);
+        return respuesta;
+      }
+      case "DELETE /auth/v1/factors/f1":
+        factores = [];
+        return responder({ id: "f1" });
+      default:
+        return responder({ id: "f2", type: "totp", totp: { qr_code: SVG, secret: CLAVE, uri: URI } });
+    }
+  };
+  const { mfa } = createClient("http://auth.test", "publica", {
+    auth: {
+      storageKey: "sf",
+      storage: {
+        getItem: (llave) => guardado.get(llave) ?? null,
+        setItem: (llave, valor) => void guardado.set(llave, valor),
+        removeItem: (llave) => void guardado.delete(llave),
+      },
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      // Como navigator.locks: quien lo suelta se entera un poco después.
+      lock: async (_nombre, _tope, tarea) => {
+        const resultado = await tarea();
+        await espera(0);
+        return resultado;
+      },
+    },
+    global: { fetch: servidor },
+  }).auth;
+  const api: ApiMfa = {
+    getAuthenticatorAssuranceLevel: () => mfa.getAuthenticatorAssuranceLevel(),
+    listFactors: () => mfa.listFactors(),
+    unenroll: (args) => mfa.unenroll(args),
+    enroll: (args) => mfa.enroll(args),
+    challengeAndVerify: (args) => mfa.challengeAndVerify(args),
+  };
+  return { api, factores: () => factores.map((f) => `${f.id} ${f.status}`) };
+}
+
+test("generar otro QR con una verificacion viva no quita el factor recien verificado", async () => {
+  const { api, factores } = clienteReal();
+  await cargarEstado(api);
+  const resultado = await verificarCodigo(api, "f1", "123456", 10);
+  assert.equal(!resultado.ok && resultado.fallo.motivo, "tope");
+  const preparacion = await prepararInscripcion(api, AHORA);
+  assert.deepEqual(factores(), ["f1 verified"]);
+  assert.deepEqual(preparacion, { tipo: "cambio", pantalla: { tipo: "verificada" } });
 });

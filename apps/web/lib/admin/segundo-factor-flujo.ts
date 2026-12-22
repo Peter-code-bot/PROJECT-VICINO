@@ -44,6 +44,12 @@ export interface ApiMfa {
   challengeAndVerify(parametros: { factorId: string; code: string }): Promise<Respuesta<unknown>>;
 }
 
+/**
+ * Las verificaciones de cada cliente, hasta que acaban de verdad: un tope no
+ * las cancela y pueden durar más que la pantalla que las pidió.
+ */
+const verificaciones = new WeakMap<ApiMfa, Promise<unknown>>();
+
 export type Estado = { ok: true; pantalla: Pantalla } | { ok: false; fallo: Fallo };
 
 async function leerEstado(api: ApiMfa, etapa: Etapa, topeMs: number): Promise<Estado> {
@@ -84,8 +90,17 @@ export type Preparacion =
  *
  * Un colgado que ya no existe (mfa_factor_not_found) no frena nada; cualquier
  * otro fallo al quitarlo sí, para no seguir a ciegas.
+ *
+ * Con una verificación viva no se lee ni se quita nada: supabase-js puede
+ * devolver la lista de antes y la sesión ya en aal2, y se borraría como colgado
+ * el factor que se acaba de verificar.
  */
 export async function prepararInscripcion(api: ApiMfa, ahora: Date, topeMs: number = TOPE_ACCION_MS): Promise<Preparacion> {
+  try {
+    await conTope(verificaciones.get(api) ?? Promise.resolve(), topeMs);
+  } catch (error) {
+    return { tipo: "fallo", fallo: falloDeError(error, "preparar") };
+  }
   const estado = await leerEstado(api, "preparar", topeMs);
   if (!estado.ok) return { tipo: "fallo", fallo: estado.fallo };
   if (estado.pantalla.tipo !== "inscripcion") return { tipo: "cambio", pantalla: estado.pantalla };
@@ -120,20 +135,13 @@ export async function prepararInscripcion(api: ApiMfa, ahora: Date, topeMs: numb
   }
 }
 
-export type Verificacion = { ok: true } | { ok: false; fallo: Fallo };
-
-/** Lo que se espera, como mucho, para releer el nivel después de un tope. */
-const TOPE_RELECTURA_MS = 5_000;
-
-/** Si la sesión ya es aal2. Ante cualquier duda, no: se enseña el fallo que ya había. */
-async function sesionYaVerificada(api: ApiMfa, topeMs: number): Promise<boolean> {
-  try {
-    const { data } = await conTope(api.getAuthenticatorAssuranceLevel(), topeMs);
-    return data?.currentLevel === "aal2";
-  } catch {
-    return false;
-  }
-}
+export type Verificacion =
+  | { ok: true }
+  /**
+   * `tarde` solo viene con un tope: es la misma verificación, que sigue viva.
+   * Da true si al final salió bien, o sea, si la sesión ya es aal2.
+   */
+  | { ok: false; fallo: Fallo; tarde?: Promise<boolean> };
 
 /**
  * Verifica un código de seis dígitos contra el factor. Sin seis dígitos no se
@@ -141,9 +149,10 @@ async function sesionYaVerificada(api: ApiMfa, topeMs: number): Promise<boolean>
  * cookies de @supabase/ssr) y la página puede volver al panel.
  *
  * Un tope no dice que haya fallado: la petición sigue viva y puede terminar
- * bien un momento después (lib/auth/con-tope.ts). Antes de decir que tardó
- * demasiado se vuelve a leer el nivel, que en supabase-js espera a que la
- * verificación suelte la sesión.
+ * bien después (lib/auth/con-tope.ts), así que se devuelve también `tarde`.
+ * Releer el nivel de la sesión no serviría: supabase-js toma su candado por
+ * separado para pedir el reto y para verificarlo, y la lectura puede colarse
+ * entre los dos.
  */
 export async function verificarCodigo(
   api: ApiMfa,
@@ -152,12 +161,14 @@ export async function verificarCodigo(
   topeMs: number = TOPE_ACCION_MS,
 ): Promise<Verificacion> {
   if (!codigoCompleto(codigo)) return { ok: false, fallo: falloDeFormato() };
+  const verificacion = api.challengeAndVerify({ factorId, code: codigo });
+  const final = verificacion.then(({ error }) => !error, () => false);
+  verificaciones.set(api, Promise.all([verificaciones.get(api), final]));
   try {
-    const { error } = await conTope(api.challengeAndVerify({ factorId, code: codigo }), topeMs);
+    const { error } = await conTope(verificacion, topeMs);
     return error ? { ok: false, fallo: falloDeError(error, "verificar") } : { ok: true };
   } catch (error) {
     const fallo = falloDeError(error, "verificar");
-    if (fallo.motivo === "tope" && (await sesionYaVerificada(api, Math.min(topeMs, TOPE_RELECTURA_MS)))) return { ok: true };
-    return { ok: false, fallo };
+    return fallo.motivo === "tope" ? { ok: false, fallo, tarde: final } : { ok: false, fallo };
   }
 }

@@ -54,7 +54,8 @@ let apiCompartida: ApiMfa | null = null;
  * `supabase.auth.mfa` del cliente del navegador. Al verificar, supabase-js
  * guarda la sesión aal2 en las cookies de @supabase/ssr y el servidor la ve
  * en la siguiente petición. Se crea al primer uso (en un efecto o un clic),
- * nunca durante el render del servidor.
+ * nunca durante el render del servidor. Uno solo por página: el flujo recuerda
+ * por él qué verificaciones siguen vivas.
  */
 function api(): ApiMfa {
   if (apiCompartida) return apiCompartida;
@@ -97,6 +98,7 @@ export function SegundoFactor() {
   // Una sola operación a la vez: mientras se prepara o se verifica no se
   // genera otro QR (eso borraría el factor que se está verificando).
   const ocupado = useRef(false);
+  const montada = useRef(false);
 
   const aplicarEstado = useCallback((estado: Estado) => {
     if (estado.ok) {
@@ -109,11 +111,13 @@ export function SegundoFactor() {
 
   useEffect(() => {
     let activa = true;
+    montada.current = true;
     void cargarEstado(api()).then((estado) => {
       if (activa) aplicarEstado(estado);
     });
     return () => {
       activa = false;
+      montada.current = false;
     };
   }, [aplicarEstado]);
 
@@ -148,17 +152,26 @@ export function SegundoFactor() {
     }
   }
 
+  function salirAlPanel() {
+    setFase({ tipo: "saliendo" });
+    irAlPanel();
+  }
+
   /** null = verificado: la pantalla se va al panel. */
   async function verificar(factorId: string, codigo: string, enReto: boolean): Promise<Fallo | null> {
     ocupado.current = true;
     const resultado = await verificarCodigo(api(), factorId, codigo);
     if (resultado.ok) {
-      setFase({ tipo: "saliendo" });
-      irAlPanel();
+      salirAlPanel();
       return null;
     }
     ocupado.current = false;
     reportar("verificar", resultado.fallo);
+    // Tras un tope la verificación sigue viva: si acaba bien, el aviso de que
+    // tardó demasiado ya no es cierto y la sesión sí puede ver el panel.
+    void resultado.tarde?.then((verificada) => {
+      if (verificada && montada.current) salirAlPanel();
+    });
     // En el reto, un factor que ya no existe (lo quitaron mientras tanto)
     // significa que la cuenta cambió: se vuelve a leer qué toca.
     if (enReto && resultado.fallo.motivo === "factor_perdido") recargar();
