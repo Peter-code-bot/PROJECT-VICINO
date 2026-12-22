@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Crown, Loader2, Shield, UserX } from "lucide-react";
@@ -14,8 +14,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { MENSAJE_LISTA_SIN_CONEXION } from "@/lib/comunidades/errores";
 import { puedoSacar } from "@/lib/comunidades/miembros";
-import { sinLanzar } from "@/lib/sin-lanzar";
+import { MENSAJE_SIN_RESPUESTA } from "@/lib/sin-lanzar";
+import { unirPorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 import type { PadronCompartido } from "./use-padron";
 import type { MiembroComunidad, RolComunidad, VetadoDeComunidad } from "@/lib/comunidades/tipos";
 import {
@@ -32,7 +34,11 @@ interface MiembrosSeccionProps {
   padron: PadronCompartido;
 }
 
-type Vetados = { fase: "cargando" } | { fase: "listo"; items: VetadoDeComunidad[] } | { fase: "error"; mensaje: string };
+/** La lista de vetados, de 50 en 50 como el padron; cursor null = no hay mas paginas. */
+type Vetados =
+  | { fase: "cargando" }
+  | { fase: "listo"; items: VetadoDeComunidad[]; cursor: CursorPersona | null }
+  | { fase: "error"; mensaje: string };
 
 function comoRol(rol: string): RolComunidad {
   return rol === "owner" || rol === "moderator" ? rol : "member";
@@ -41,35 +47,80 @@ function comoRol(rol: string): RolComunidad {
 const CLASE_BOTON =
   "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[color:var(--card)] px-3 text-[12px] font-semibold text-[color:var(--fg-muted)] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:text-[color:var(--danger)] disabled:opacity-50";
 
+/** "Cargar más" del padron y de los vetados: el mismo boton en las dos listas. */
+const CLASE_CARGAR_MAS =
+  "inline-flex h-9 items-center gap-2 rounded-full bg-[color:var(--card-2)] px-4 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-60";
+
 /**
  * Administrar > Miembros: el padron de 50 en 50 con "Sacar" donde el rol lo
  * permite (espejo de la base, que vuelve a comprobarlo) y la lista de
- * vetados con "Quitar veto". Sacar deja a la persona fuera del padron y, si
- * quedo vetada, la pasa a la lista de vetados sin recargar.
+ * vetados, tambien de 50 en 50, con "Quitar veto". Sacar deja a la persona
+ * fuera del padron y, si quedo vetada, la pasa a la lista de vetados sin
+ * recargar.
  */
 export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: MiembrosSeccionProps) {
   const { miembros, hayMas, cargandoMas, error: errorPadron, cargarMas, quitar } = padron;
   const [vetados, setVetados] = useState<Vetados>({ fase: "cargando" });
+  const [cargandoMasVetados, setCargandoMasVetados] = useState(false);
   const [porSacar, setPorSacar] = useState<MiembroComunidad | null>(null);
   const [tambienVetar, setTambienVetar] = useState(true);
   const [sacando, setSacando] = useState(false);
   const [quitandoVeto, setQuitandoVeto] = useState<string | null>(null);
+  // Solo vale la respuesta del ultimo pedido de la primera pagina (ver EventosSeccion).
+  const pedidoRef = useRef(0);
+
+  // La primera pagina de vetados: al abrir, y otra vez si una llamada se rompe
+  // y no se sabe que quedo hecho. No lanza ni avisa: si falla, la lista que ya
+  // habia se queda con sus botones; si no habia ninguna, se ve el motivo.
+  const cargarPrimeraPagina = useCallback(async (): Promise<void> => {
+    const pedido = ++pedidoRef.current;
+    let r: Awaited<ReturnType<typeof cargarVetados>>;
+    try {
+      r = await cargarVetados(communityId);
+    } catch {
+      r = { error: MENSAJE_LISTA_SIN_CONEXION };
+    }
+    if (pedido !== pedidoRef.current) return;
+    const nueva: Vetados =
+      "error" in r
+        ? { fase: "error", mensaje: r.error }
+        : { fase: "listo", items: r.data.items, cursor: r.data.cursor };
+    setVetados((v) => (nueva.fase === "error" && v.fase === "listo" ? v : nueva));
+  }, [communityId]);
 
   useEffect(() => {
-    let vivo = true;
-    void (async () => {
-      try {
-        const r = await cargarVetados(communityId);
-        if (!vivo) return;
-        setVetados("error" in r ? { fase: "error", mensaje: r.error } : { fase: "listo", items: r.data });
-      } catch {
-        if (vivo) setVetados({ fase: "error", mensaje: "No se pudo cargar la lista. Revisa tu conexión." });
-      }
-    })();
+    void cargarPrimeraPagina();
     return () => {
-      vivo = false;
+      // Lo que llegue despues de salir, o de cambiar de comunidad, ya no vale.
+      pedidoRef.current += 1;
     };
-  }, [communityId]);
+  }, [cargarPrimeraPagina]);
+
+  // Como el "Cargar más" del padron (use-padron): la siguiente pagina desde la
+  // ultima fila, sin repetir a nadie; si falla, un aviso y la lista se queda.
+  // Si mientras tanto la lista se volvio a pedir y ahora termina en otra fila,
+  // esta pagina ya no va detras y pegarla dejaria un hueco: no se aplica.
+  async function cargarMasVetados() {
+    if (cargandoMasVetados || vetados.fase !== "listo" || !vetados.cursor) return;
+    const desde = vetados.cursor;
+    setCargandoMasVetados(true);
+    try {
+      const r = await cargarVetados(communityId, desde);
+      if ("error" in r) {
+        toast.error(r.error);
+        return;
+      }
+      setVetados((v) =>
+        v.fase === "listo" && v.cursor?.desde === desde.desde && v.cursor.user_id === desde.user_id
+          ? { fase: "listo", items: unirPorPersona(v.items, r.data.items), cursor: r.data.cursor }
+          : v,
+      );
+    } catch {
+      toast.error(MENSAJE_LISTA_SIN_CONEXION);
+    } finally {
+      setCargandoMasVetados(false);
+    }
+  }
 
   function abrirSacar(m: MiembroComunidad) {
     setTambienVetar(true);
@@ -80,41 +131,60 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
     if (!porSacar || sacando) return;
     const objetivo = porSacar;
     setSacando(true);
-    const r = await sinLanzar(expulsarMiembro({ communityId, userId: objetivo.user_id, vetar: tambienVetar }));
-    setSacando(false);
-    if ("error" in r) {
-      toast.error(r.error);
-      return;
+    try {
+      const r = await expulsarMiembro({ communityId, userId: objetivo.user_id, vetar: tambienVetar });
+      if ("error" in r) {
+        toast.error(r.error);
+        return;
+      }
+      setPorSacar(null);
+      quitar(objetivo.user_id);
+      if (r.data.vetado) {
+        const nuevo: VetadoDeComunidad = {
+          user_id: objetivo.user_id,
+          nombre: objetivo.nombre,
+          foto: objetivo.foto ?? "",
+          vetado_at: new Date().toISOString(),
+        };
+        // El cursor no cambia: apunta a la ultima fila que dio la base, y el
+        // veto nuevo es mas reciente que todas.
+        setVetados((v) =>
+          v.fase === "listo"
+            ? { ...v, items: [nuevo, ...v.items.filter((x) => x.user_id !== nuevo.user_id)] }
+            : v,
+        );
+      }
+      toast.success(r.data.vetado ? `${objetivo.nombre} salió y quedó vetada` : `${objetivo.nombre} salió de la comunidad`);
+    } catch {
+      // No se sabe si salio: los vetados se vuelven a pedir, y sacar otra vez
+      // da la respuesta del servidor.
+      toast.error(MENSAJE_SIN_RESPUESTA);
+      void cargarPrimeraPagina();
+    } finally {
+      setSacando(false);
     }
-    setPorSacar(null);
-    quitar(objetivo.user_id);
-    if (r.data.vetado) {
-      const nuevo: VetadoDeComunidad = {
-        user_id: objetivo.user_id,
-        nombre: objetivo.nombre,
-        foto: objetivo.foto ?? "",
-        vetado_at: new Date().toISOString(),
-      };
-      setVetados((v) =>
-        v.fase === "listo" ? { fase: "listo", items: [nuevo, ...v.items.filter((x) => x.user_id !== nuevo.user_id)] } : v,
-      );
-    }
-    toast.success(r.data.vetado ? `${objetivo.nombre} salió y quedó vetada` : `${objetivo.nombre} salió de la comunidad`);
   }
 
   async function levantarVeto(v: VetadoDeComunidad) {
     if (quitandoVeto) return;
     setQuitandoVeto(v.user_id);
-    const r = await sinLanzar(quitarVeto({ communityId, userId: v.user_id }));
-    setQuitandoVeto(null);
-    if ("error" in r) {
-      toast.error(r.error);
-      return;
+    try {
+      const r = await quitarVeto({ communityId, userId: v.user_id });
+      if ("error" in r) {
+        toast.error(r.error);
+        return;
+      }
+      setVetados((actual) =>
+        actual.fase === "listo" ? { ...actual, items: actual.items.filter((x) => x.user_id !== v.user_id) } : actual,
+      );
+      toast.success(`${v.nombre} ya puede volver a entrar`);
+    } catch {
+      // No se sabe si se quito: la lista dira la verdad, y quitarlo otra vez no falla.
+      toast.error(MENSAJE_SIN_RESPUESTA);
+      void cargarPrimeraPagina();
+    } finally {
+      setQuitandoVeto(null);
     }
-    setVetados((actual) =>
-      actual.fase === "listo" ? { fase: "listo", items: actual.items.filter((x) => x.user_id !== v.user_id) } : actual,
-    );
-    toast.success(`${v.nombre} ya puede volver a entrar`);
   }
 
   return (
@@ -166,12 +236,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
           </ul>
           {hayMas && (
             <div className="flex justify-center">
-              <button
-                type="button"
-                onClick={() => void cargarMas()}
-                disabled={cargandoMas}
-                className="inline-flex h-9 items-center gap-2 rounded-full bg-[color:var(--card-2)] px-4 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-60"
-              >
+              <button type="button" onClick={() => void cargarMas()} disabled={cargandoMas} className={CLASE_CARGAR_MAS}>
                 {cargandoMas && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                 Cargar más
               </button>
@@ -189,7 +254,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
           </div>
         )}
         {vetados.fase === "error" && <p className="px-1 text-sm text-[color:var(--fg-muted)]">{vetados.mensaje}</p>}
-        {vetados.fase === "listo" && vetados.items.length === 0 && (
+        {vetados.fase === "listo" && vetados.items.length === 0 && vetados.cursor === null && (
           <p className="px-1 text-sm text-[color:var(--fg-muted)]">Nadie está vetado.</p>
         )}
         {vetados.fase === "listo" && vetados.items.length > 0 && (
@@ -216,6 +281,20 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
               </li>
             ))}
           </ul>
+        )}
+        {vetados.fase === "listo" && vetados.cursor !== null && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => void cargarMasVetados()}
+              disabled={cargandoMasVetados}
+              aria-label="Cargar más vetados"
+              className={CLASE_CARGAR_MAS}
+            >
+              {cargandoMasVetados && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+              Cargar más
+            </button>
+          </div>
         )}
       </div>
 

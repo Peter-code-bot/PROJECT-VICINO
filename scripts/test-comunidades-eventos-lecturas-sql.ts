@@ -31,6 +31,7 @@ interface FilaAsistente { user_id: string; nombre: string; foto: string | null; 
 interface OpcionesDirecto { cancelado?: boolean; oculto?: boolean }
 
 const SIN_SESION = /^Necesitas iniciar sesion\.$/;
+const FALTAN_DATOS = /^Faltan datos\.$/;
 const SOLO_MANDO = /^Solo quien administra la comunidad puede hacer esto\.$/;
 const EVENTO_NO_DISPONIBLE = /^Ese evento no esta disponible\.$/;
 const UNETE = /^Unete a la comunidad para asistir\.$/;
@@ -41,7 +42,7 @@ const RPC_DE_SESION = [
     + "double precision, text, integer)",
   "public.alternar_asistencia_evento(uuid, boolean)", "public.eventos_de_comunidad(uuid, boolean, integer)",
   "public.detalle_evento(uuid)", "public.eventos_de_publicaciones(uuid[])",
-  "public.asistentes_de_evento(uuid, integer, timestamptz)",
+  "public.asistentes_de_evento(uuid, integer, timestamptz, uuid)",
 ] as const;
 const AYUDAS = ["public.comunidad_notifica_varios(uuid[], text, text, text, jsonb)",
   "public.comunidad_ve_eventos(uuid)"] as const;
@@ -102,11 +103,33 @@ const eventosDe = async (u: string | null, comunidad: string, pasados: boolean |
     [comunidad, pasados, limite])).rows;
 const deHilos = async (u: string | null, posts: (string | null)[] | null): Promise<FilaEvento[]> =>
   (await como<FilaEvento>(u, "select * from public.eventos_de_publicaciones($1::uuid[])", [posts])).rows;
-const pedirAsistentes = (u: string | null, evento: string, limite: number | null = 100, desde: string | null = null) =>
+/** Una pagina de asistentes; el cursor es (desde, desdeUser), los de la ultima fila de la pagina anterior. */
+const pedirAsistentes = (u: string | null, evento: string, limite: number | null = 100, desde: string | null = null,
+  desdeUser: string | null = null) =>
   como<FilaAsistente>(u, `select user_id, nombre, foto, created_at::text as desde
-                            from public.asistentes_de_evento($1, $2, $3::timestamptz)`, [evento, limite, desde]);
+                            from public.asistentes_de_evento($1, $2, $3::timestamptz, $4::uuid)`,
+  [evento, limite, desde, desdeUser]);
 const asistentes = async (u: string, evento: string): Promise<string[]> =>
   (await pedirAsistentes(u, evento)).rows.map((f) => f.user_id);
+/**
+ * Todas las paginas de `limite` en `limite`: pide otra, con el cursor de la ultima fila, mientras la anterior venga
+ * llena. La ultima puede venir vacia.
+ */
+async function paginasDeAsistentes(u: string, evento: string, limite: number): Promise<string[][]> {
+  const paginas: string[][] = [];
+  let ultima: FilaAsistente | undefined;
+  for (let vuelta = 0; vuelta < 20; vuelta++) {
+    const filas = (await pedirAsistentes(u, evento, limite, ultima?.desde ?? null, ultima?.user_id ?? null)).rows;
+    paginas.push(filas.map((f) => f.user_id));
+    if (filas.length < limite) return paginas;
+    ultima = filas[filas.length - 1];
+  }
+  throw new Error("las paginas de asistentes no terminan");
+}
+/** Fecha la asistencia de una persona. */
+const fecharAsistencia = (evento: string, persona: string, cuando: string) =>
+  db.query("update public.community_event_rsvps set created_at = $3::timestamptz where event_id = $1 and user_id = $2",
+    [evento, persona, cuando]);
 
 /** Cuantas veces sale el evento en detalle_evento, eventos_de_comunidad y eventos_de_publicaciones. */
 async function lecturas(u: string | null, comunidad: string, { event_id, post_id }: Creado): Promise<number[]> {
@@ -214,13 +237,72 @@ test("asistentes_de_evento solo para el mando", async () => {
     assert.deepEqual(filas.map((f) => [f.user_id, f.nombre, f.foto]),
       [[a, nombreA, null], [b, "Tienda de la esquina", "perfil-b.webp"]]);
   }
-  // Paginas por created_at: la segunda empieza despues de la ultima de la primera.
+  // Paginas por (created_at, user_id): la segunda empieza despues de la ultima de la primera.
   const primera = sola((await pedirAsistentes(owner, event_id, 1)).rows);
   assert.equal(primera.user_id, a);
-  assert.deepEqual((await pedirAsistentes(owner, event_id, 1, primera.desde)).rows.map((f) => f.user_id), [b]);
+  assert.deepEqual((await pedirAsistentes(owner, event_id, 1, primera.desde, primera.user_id)).rows
+    .map((f) => f.user_id), [b]);
   assert.equal((await pedirAsistentes(owner, event_id, 0)).rows.length, 1);
   // Un evento que no existe.
   await esperaError(pedirAsistentes(owner, randomUUID()), EVENTO_NO_DISPONIBLE, "P0002");
+});
+
+test("asistentes_de_evento: dos asistencias a la misma hora en el borde de una pagina salen las dos, una vez", async () => {
+  const [owner, moderador, a, b, c, d] = await perfiles(6);
+  const comunidad = await nuevaComunidad(db, owner);
+  await nuevoMiembro(db, comunidad, moderador, "moderator");
+  for (const m of [a, b, c, d]) await nuevoMiembro(db, comunidad, m);
+  const { event_id } = await crearEvento(owner, comunidad);
+  for (const u of [a, b, c, d]) await asistir(u, event_id, true);
+  // a llega primero, b y c en el mismo microsegundo y d al final.
+  await fecharAsistencia(event_id, a, "2026-12-14 10:00:00.000001+00");
+  await fecharAsistencia(event_id, b, "2026-12-14 10:00:01.000001+00");
+  await fecharAsistencia(event_id, c, "2026-12-14 10:00:01.000001+00");
+  await fecharAsistencia(event_id, d, "2026-12-14 10:00:02.000001+00");
+  // En el empate decide user_id (el texto de un uuid ordena como el uuid).
+  const [x, y] = [b, c].sort();
+
+  // De 2 en 2 el empate queda entre la primera y la segunda pagina; de 1 en 1, en cada borde. El dueno y un
+  // moderador ven las mismas paginas.
+  for (const u of [owner, moderador]) {
+    assert.deepEqual(await paginasDeAsistentes(u, event_id, 2), [[a, x], [y, d], []]);
+    assert.deepEqual(await paginasDeAsistentes(u, event_id, 1), [[a], [x], [y], [d], []]);
+  }
+});
+
+test("asistentes_de_evento: p_desde_user pide p_desde, y p_desde solo pagina por la hora", async () => {
+  const [owner, a, b, c, d, ajeno] = await perfiles(6);
+  const comunidad = await nuevaComunidad(db, owner);
+  for (const m of [a, b, c, d]) await nuevoMiembro(db, comunidad, m);
+  const { event_id } = await crearEvento(owner, comunidad);
+  for (const u of [a, b, c, d]) await asistir(u, event_id, true);
+  // a; b y c a la misma hora; d.
+  await fecharAsistencia(event_id, a, "2026-12-14 11:00:00.000001+00");
+  await fecharAsistencia(event_id, b, "2026-12-14 11:00:01.000001+00");
+  await fecharAsistencia(event_id, c, "2026-12-14 11:00:01.000001+00");
+  await fecharAsistencia(event_id, d, "2026-12-14 11:00:02.000001+00");
+
+  // p_desde_user sin p_desde: faltan datos (22023), antes de mirar el evento o el mando. Sin sesion, 42501 primero.
+  for (const u of [owner, a, ajeno]) {
+    await esperaError(pedirAsistentes(u, event_id, 1, null, a), FALTAN_DATOS, "22023");
+  }
+  await esperaError(pedirAsistentes(owner, randomUUID(), 1, null, a), FALTAN_DATOS, "22023");
+  await esperaError(pedirAsistentes(null, event_id, 1, null, a), SIN_SESION, "42501");
+
+  // p_desde solo, como lo manda un cliente que guarda nada mas la hora: exactamente las filas de una hora posterior,
+  // tambien cuando la hora es la de un empate o no es la de ninguna fila.
+  const filas = (await pedirAsistentes(owner, event_id)).rows;
+  assert.deepEqual(filas.map((f) => f.user_id), [a, ...[b, c].sort(), d]);
+  for (const desde of [...filas.map((f) => f.desde), "2026-12-14 10:59:59+00", "2026-12-14 11:00:01.5+00"]) {
+    const { rows: posteriores } = await db.query<{ user_id: string }>(
+      `select user_id from public.community_event_rsvps where event_id = $1 and created_at > $2::timestamptz
+        order by created_at, user_id`, [event_id, desde]);
+    assert.deepEqual((await pedirAsistentes(owner, event_id, 100, desde)).rows.map((f) => f.user_id),
+      posteriores.map((f) => f.user_id), `p_desde = ${desde}`);
+  }
+  // Los dos, o ninguno.
+  assert.deepEqual((await pedirAsistentes(owner, event_id, 100, filas[3]?.desde, filas[3]?.user_id)).rows, []);
+  assert.deepEqual((await pedirAsistentes(owner, event_id, 1, null, null)).rows.map((f) => f.user_id), [a]);
 });
 
 // --- Mas de lo que piden las lecturas ------------------------------------------

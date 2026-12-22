@@ -17,7 +17,12 @@ import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import { borrarImagenesComunidad } from "@/lib/comunidades/media";
 import {
   direccionDelBuscador,
+  direccionTrasMoverElPunto,
+  recordarPunto,
+  SIN_PUNTO,
   valoresIniciales,
+  type PuntoDelMapa,
+  type UltimoPunto,
   type ValoresEvento,
 } from "@/lib/comunidades/eventos/formulario-evento";
 import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
@@ -196,6 +201,10 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
   const [fase, setFase] = useState<Fase>("libre");
   const [error, setError] = useState<string | null>(null);
   const enviandoRef = useRef(false);
+  // El ultimo punto que mando el mapa. El guardado con el evento no cuenta, y su
+  // direccion vale como escrita a mano: no se sabe quien la puso, y el
+  // formulario no la borra solo.
+  const ultimoPuntoRef = useRef<UltimoPunto>(SIN_PUNTO);
 
   const ocupado = fase !== "libre";
   const urlNueva = fotoNueva?.url ?? null;
@@ -219,16 +228,33 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
     setValores((v) => ({ ...v, [campo]: valor }));
   }
 
+  function escribirDireccion(texto: string) {
+    ultimoPuntoRef.current = { ...ultimoPuntoRef.current, escritaDespues: true };
+    cambiar("lugarDireccion", texto);
+  }
+
   // Estable: LocationPicker la guarda en los callbacks del mapa.
   const alCambiarLugar = useCallback((sel: LocationSelection | null) => {
-    setValores((v) => {
-      // "Quitar ubicacion" quita el punto; la direccion escrita se queda.
-      if (!sel) return { ...v, lat: null, lng: null };
-      // Mientras el mapa busca la direccion de un punto manda una etiqueta
-      // generica: esa no pisa la que ya habia.
-      const direccion = direccionDelBuscador(sel.address);
-      return { ...v, lat: sel.lat, lng: sel.lng, lugarDireccion: direccion ?? v.lugarDireccion };
-    });
+    // La ref se lee y se cambia aqui, no dentro de setValores: React puede
+    // correr esa funcion dos veces.
+    const antes = ultimoPuntoRef.current;
+    // "Quitar ubicacion" quita el punto, tambien de lo recordado; la direccion
+    // se queda.
+    if (!sel) {
+      ultimoPuntoRef.current = { ...antes, lat: null, lng: null };
+      setValores((v) => ({ ...v, lat: null, lng: null }));
+      return;
+    }
+    // Mientras el mapa busca la direccion de un punto manda una etiqueta
+    // generica, y si la encuentra vuelve a llamar con el mismo punto.
+    const punto: PuntoDelMapa = { lat: sel.lat, lng: sel.lng, direccion: direccionDelBuscador(sel.address) };
+    ultimoPuntoRef.current = recordarPunto(antes, punto);
+    setValores((v) => ({
+      ...v,
+      lat: sel.lat,
+      lng: sel.lng,
+      lugarDireccion: direccionTrasMoverElPunto(v.lugarDireccion, antes, punto),
+    }));
   }, []);
 
   async function enviar(envio: EnvioEvento): Promise<void> {
@@ -398,7 +424,7 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
             id={`${id}-direccion`}
             etiqueta="Dirección (opcional)"
             valor={valores.lugarDireccion}
-            onCambio={(v) => cambiar("lugarDireccion", v)}
+            onCambio={escribirDireccion}
             maxLength={EVENTO_DIRECCION_MAX}
             placeholder="Se llena al elegir el lugar en el buscador"
           />

@@ -189,3 +189,69 @@ export function direccionDelBuscador(etiqueta: string): string | null {
   if (limpia === "" || limpia === PUBLIC_LOCATION_FALLBACK) return null;
   return limpia.slice(0, EVENTO_DIRECCION_MAX);
 }
+
+/** Un punto que manda el mapa. */
+export interface PuntoDelMapa {
+  lat: number;
+  lng: number;
+  /** null mientras el mapa la busca, y si no la encuentra. */
+  direccion: string | null;
+}
+
+/** Lo que el formulario recuerda del ultimo punto que mando el mapa. */
+export interface UltimoPunto {
+  /** null si no hay punto: al abrir, y despues de quitar la ubicacion. */
+  lat: number | null;
+  lng: number | null;
+  /** La direccion que el mapa puso en el campo; null si no puso ninguna. */
+  direccion: string | null;
+  /** Si el campo se cambio a mano despues de ese punto. */
+  escritaDespues: boolean;
+  /** Si el ultimo aviso llego sin direccion: el mapa vuelve a avisar del mismo punto si la encuentra. */
+  buscando: boolean;
+}
+
+export const SIN_PUNTO: UltimoPunto = {
+  lat: null,
+  lng: null,
+  direccion: null,
+  escritaDespues: false,
+  buscando: false,
+};
+
+/**
+ * El mapa contesta tarde sobre un punto, y el campo se cambio a mano despues de moverlo ahi. Si el aviso anterior ya
+ * traia direccion no es una respuesta que llega tarde: se volvio a elegir el mismo lugar.
+ */
+function yaSeEscribio(antes: UltimoPunto, punto: PuntoDelMapa): boolean {
+  return antes.buscando && antes.escritaDespues && antes.lat === punto.lat && antes.lng === punto.lng;
+}
+
+/**
+ * Lo que queda en el campo de la direccion cuando el mapa manda un punto. Lo
+ * que se escribio despues de moverlo se queda: la direccion que el mapa
+ * encuentra tarde para ese mismo punto no lo reemplaza. Por lo demas, la que da
+ * el mapa reemplaza a la que habia. Si no da ninguna, se vacia solo la que puso
+ * el mapa y nadie ha tocado, porque es la de otro punto: lo escrito o corregido
+ * a mano se queda.
+ */
+export function direccionTrasMoverElPunto(actual: string, antes: UltimoPunto, punto: PuntoDelMapa): string {
+  if (yaSeEscribio(antes, punto)) return actual;
+  if (punto.direccion !== null) return punto.direccion;
+  return actual === antes.direccion ? "" : actual;
+}
+
+/**
+ * Lo que el formulario recuerda de ese punto para el siguiente aviso. Una
+ * direccion que no entro en el campo no cuenta como puesta por el mapa: lo que
+ * hay es lo escrito a mano, aunque diga lo mismo.
+ */
+export function recordarPunto(antes: UltimoPunto, punto: PuntoDelMapa): UltimoPunto {
+  const escritaDespues = yaSeEscribio(antes, punto);
+  return {
+    ...punto,
+    direccion: escritaDespues ? null : punto.direccion,
+    escritaDespues,
+    buscando: punto.direccion === null,
+  };
+}

@@ -1,8 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
+import { paginaConLimite, type PrefijoDeLimite } from "@/lib/pagina-con-limite";
 import {
   oauthCallbackRateLimit,
   readHeavyRateLimit,
+  unirseRateLimit,
   check,
   getClientIp,
 } from "@/lib/rate-limit";
@@ -31,6 +33,16 @@ function tooManyRequests(request: NextRequest): NextResponse {
     headers: { "Cache-Control": "private, no-store" },
   });
 }
+
+/**
+ * El limitador de cada cubo de paginaConLimite. Por que cada uno, en el
+ * comentario del limite de paginas dentro de proxy(). Un cubo nuevo en
+ * PrefijoDeLimite no compila sin el suyo.
+ */
+const LIMITE_DEL_CUBO = {
+  pagina: readHeavyRateLimit,
+  unirse: unirseRateLimit,
+} satisfies Record<PrefijoDeLimite, unknown>;
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
@@ -78,18 +90,32 @@ export async function proxy(request: NextRequest) {
   // (marketplace)/actions.ts — raspar el feed no debe dejar sin home a quien
   // comparte NAT.
   //
+  // La pagina de un enlace de invitacion (/comunidades/unirse/<token>) entra
+  // con la misma respuesta, en su propio cubo (`unirse:`) y por la misma
+  // razon: es publica, cada carga con un token de forma valida lee la base, y
+  // un bucle sobre ella no debe dejar sin home a quien comparte NAT. La clave
+  // es el prefijo y la IP, nunca el token. Que rutas cuentan y en que cubo lo
+  // decide paginaConLimite (lib/pagina-con-limite.ts).
+  //
+  // Cada cubo tiene su limitador (LIMITE_DEL_CUBO). En el home y /buscar,
   // 60/min por IP viene de readHeavyRateLimit. Es holgado a proposito: una IP
   // no es una persona (Telcel e Izzi meten barrios enteros detras del mismo
   // NAT), y 60 cargas de pagina por minuto desde una sola IP ya no es gente
   // navegando. Si aparecieran falsos positivos, el arreglo es subir el tope,
-  // no volver a dejarlo pasar.
+  // no volver a dejarlo pasar. La invitacion usa unirseRateLimit, 300/min por
+  // IP: en un evento la sala entera abre el mismo enlace detras de la misma
+  // Wi-Fi (el detalle esta junto al limitador, en lib/rate-limit.ts).
   //
-  // OJO: hoy esto es un no-op en produccion. Sin UPSTASH_REDIS_REST_URL ni
-  // UPSTASH_REDIS_REST_TOKEN, check() devuelve success siempre. El codigo
-  // queda listo y empieza a frenar el dia que existan esas credenciales.
-  if (path === "/" || path === "/buscar") {
+  // Esto solo es un no-op si falta UPSTASH_REDIS_REST_URL o
+  // UPSTASH_REDIS_REST_TOKEN: entonces los limitadores valen null y check()
+  // devuelve success siempre. En produccion no pueden faltar: sin ellas el
+  // build de produccion falla (apps/web/scripts/check-rate-limit-env.mjs, que
+  // corre el script build de apps/web), asi que en produccion el limite esta
+  // activo.
+  const prefijo = paginaConLimite(path);
+  if (prefijo) {
     const ip = getClientIp(request.headers);
-    const { success } = await check(readHeavyRateLimit, `pagina:${ip}`);
+    const { success } = await check(LIMITE_DEL_CUBO[prefijo], `${prefijo}:${ip}`);
     if (!success) return demasiadasPaginas();
   }
 

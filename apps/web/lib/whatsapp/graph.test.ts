@@ -154,16 +154,27 @@ test("sin red y con tiempo agotado se distingue el motivo, no hay codigo y queda
   assert.equal(r2.sinConfirmar, true);
 });
 
-test("un 5xx sin JSON (HTML de un proxy) dice que WhatsApp no esta disponible, no 'revisa tu conexion'", async () => {
+const errorDeMeta = (codigo: number) => ({ error: { message: `(#${codigo}) sintetico`, code: codigo } });
+
+test("un 5xx en el que Meta fallo por dentro queda sin confirmar: el mensaje pudo haber salido", async () => {
   const g = await cargar();
-  const { cliente } = clienteFalso({ status: 502, texto: "<html>Bad Gateway</html>" });
-  const r = await g.enviarTextoWhatsApp(cliente, { phoneNumberId: PHONE, waId: WA_ID, texto: "Hola" });
-  assert.equal(r.ok, false);
-  if (r.ok) return;
-  assert.equal(r.codigo, null);
-  assert.equal(r.sinConfirmar, false);
-  assert.match(r.mensajeUsuario, /no está disponible en este momento \(HTTP 502\)/);
-  assert.equal(r.detalle, "HTTP 502: respuesta sin detalle");
+  const enviar = async (respuesta: Parameters<typeof clienteFalso>[0]) =>
+    g.enviarTextoWhatsApp(clienteFalso(respuesta).cliente, { phoneNumberId: PHONE, waId: WA_ID, texto: "Hola" });
+  const dudoso = { ok: false, mensajeUsuario: MENSAJE_SIN_CONFIRMAR, sinConfirmar: true };
+
+  // El HTML de un proxy, sin codigo.
+  assert.deepEqual(await enviar({ status: 502, texto: "<html>Bad Gateway</html>" }), { ...dudoso, codigo: null, detalle: "HTTP 502: respuesta sin detalle" });
+  for (const codigo of [1, 2, 131000, 131016]) {
+    assert.deepEqual(await enviar({ status: 500, json: errorDeMeta(codigo) }), { ...dudoso, codigo, detalle: `HTTP 500: (#${codigo}) sintetico` });
+  }
+});
+
+test("si el codigo dice que Meta lo rechazo, es un fallo aunque venga con un 5xx", async () => {
+  const g = await cargar();
+  for (const [status, codigo] of [[500, 3], [503, 190], [400, 1], [400, 131000], [400, 131016]] as const) {
+    const r = await g.enviarTextoWhatsApp(clienteFalso({ status, json: errorDeMeta(codigo) }).cliente, { phoneNumberId: PHONE, waId: WA_ID, texto: "Hola" });
+    assert.deepEqual(r, { ok: false, codigo, detalle: `HTTP ${status}: (#${codigo}) sintetico`, mensajeUsuario: g.mensajeParaUsuario(codigo), sinConfirmar: false });
+  }
 });
 
 test("datos invalidos no llegan a la red", async () => {

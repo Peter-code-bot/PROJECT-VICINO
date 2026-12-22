@@ -43,9 +43,13 @@ function mensajeErrorModeracion(
   accion: string,
   fallback: string,
 ): string {
-  // Una regla del equipo, no un fallo: quien modera no decide sobre lo suyo.
+  // Reglas del equipo, no fallos: quien modera no decide sobre lo suyo, y lo
+  // reportado por seguridad infantil lo restaura un admin.
   if (error.message?.includes("contenido propio")) {
     return "No puedes moderar tu propio contenido. Pídeselo a otra persona del equipo.";
+  }
+  if (error.message?.includes("seguridad infantil")) {
+    return "Se reportó por seguridad infantil: solo un admin puede restaurarlo.";
   }
 
   Sentry.captureException(error, {

@@ -15,12 +15,16 @@ type Envio =
   | { ok: true; wamid: string }
   | { ok: false; codigo: number | null; detalle: string; mensajeUsuario: string; sinConfirmar: boolean };
 
+type RespuestaRpc = { data?: unknown; error?: { code?: string; message?: string } };
+
 interface Opciones {
   bandera?: string;
   token?: string | null;
   userId?: string | null;
   permitir?: boolean;
-  rpc?: Record<string, { data?: unknown; error?: { code?: string; message?: string } }>;
+  rpc?: Record<string, RespuestaRpc>;
+  /** Lo que contesta cerrar_envio_whatsapp cada vez que se llama. */
+  cerrar?: RespuestaRpc[];
   envio?: Envio;
   /** Lo que contesta Meta a la confirmacion de lectura; por defecto la acepta. */
   lectura?: { ok: boolean; codigo: number | null; detalle: string | null };
@@ -47,7 +51,7 @@ async function cargar(o: Opciones = {}) {
           auth: { getUser: async () => ({ data: { user: o.userId === null ? null : { id: o.userId ?? NEGOCIO } } }) },
           rpc: async (name: string, args: unknown) => {
             llamadas.push({ name, args });
-            const r = o.rpc?.[name];
+            const r = (name === "cerrar_envio_whatsapp" ? o.cerrar?.shift() : undefined) ?? o.rpc?.[name];
             return { data: r && "data" in r ? r.data : null, error: r?.error ?? null };
           },
           from: () => ({
@@ -174,14 +178,27 @@ test("si Meta rechaza, el mensaje queda 'fallido' con el codigo y se le dice a l
   assert.equal(token.sentry.captureMessage.llamadas.length, 1);
 });
 
-test("un envio SIN CONFIRMAR (red, tiempo agotado, 2xx sin id) NO se cierra: queda pendiente, se avisa y no se invita a reenviar", async () => {
-  const envio: Envio = { ok: false, codigo: null, detalle: "tiempo de espera agotado", mensajeUsuario: MENSAJE_SIN_CONFIRMAR, sinConfirmar: true };
-  const f = await cargar({ rpc: preparadoOk, envio });
-  const r = await f.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" });
-  assert.deepEqual(r, { ok: false, error: MENSAJE_SIN_CONFIRMAR });
-  assert.equal(cerrarDe(f).length, 0, "no se llama a cerrar_envio");
-  assert.equal(f.sentry.captureMessage.llamadas.length, 1);
-  assert.deepEqual(f.revalidadas.llamadas.map((l) => l[0]).sort(), ["/chat", `/chat/whatsapp/${CONV}`]);
+test("un envio SIN CONFIRMAR (red, tiempo agotado, fallo interno de Meta, 2xx sin id) NO se cierra: queda pendiente, se avisa y no se invita a reenviar", async () => {
+  for (const [codigo, detalle] of [[null, "tiempo de espera agotado"], [131016, "HTTP 500: (#131016) sintetico | fbtrace SINTETICO"]] as const) {
+    const envio: Envio = { ok: false, codigo, detalle, mensajeUsuario: MENSAJE_SIN_CONFIRMAR, sinConfirmar: true };
+    const f = await cargar({ rpc: preparadoOk, envio });
+    const r = await f.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" });
+    assert.deepEqual(r, { ok: false, error: MENSAJE_SIN_CONFIRMAR });
+    assert.equal(cerrarDe(f).length, 0, "no se llama a cerrar_envio");
+    // El detalle no va en el titulo: el fbtrace cambia en cada envio y abriria un problema por cada uno.
+    assert.deepEqual(f.sentry.captureMessage.llamadas, [
+      [
+        "WhatsApp: envio sin confirmar",
+        {
+          level: "warning",
+          fingerprint: ["whatsapp_envio_sin_confirmar", String(codigo ?? "sin-codigo")],
+          tags: { action: "responderWhatsApp", paso: "enviar", codigo: String(codigo ?? "sin-codigo") },
+          extra: { mensajeId: MENSAJE, detalle },
+        },
+      ],
+    ]);
+    assert.deepEqual(f.revalidadas.llamadas.map((l) => l[0]).sort(), ["/chat", `/chat/whatsapp/${CONV}`]);
+  }
 });
 
 test("sin WHATSAPP_ACCESS_TOKEN en el servidor no se intenta enviar: el mensaje se cierra como fallido con el codigo propio y se avisa", async () => {
@@ -206,6 +223,18 @@ test("si cerrar falla despues de un envio aceptado, el resultado sigue siendo ok
   const r2 = await noEncontrado.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" });
   assert.deepEqual(r2, { ok: true, mensajeId: MENSAJE });
   assert.equal(noEncontrado.sentry.captureMessage.llamadas.length, 1);
+});
+
+test("si la base falla al cerrar, se intenta una vez mas con lo mismo: si a la segunda queda, no hay nada que avisar", async () => {
+  const caida = { error: { code: "57P01", message: "caida" } };
+  // `false` a la segunda es que la primera si lo cerro y se perdio la respuesta.
+  for (const data of [true, false]) {
+    const f = await cargar({ rpc: { preparar_envio_whatsapp: { data: PREPARADO } }, cerrar: [caida, { data }] });
+    assert.deepEqual(await f.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" }), { ok: true, mensajeId: MENSAJE });
+    const args = { p_mensaje_id: MENSAJE, p_wamid: WAMID };
+    assert.deepEqual(cerrarDe(f).map((l) => l.args), [args, args]);
+    assert.equal(f.sentry.captureException.llamadas.length + f.sentry.captureMessage.llamadas.length, 0);
+  }
 });
 
 test("marcar leida: pone a cero en la base y manda la confirmacion de lectura con el numero del negocio", async () => {

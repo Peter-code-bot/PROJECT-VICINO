@@ -5,7 +5,8 @@ import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderat
 import { formatDate, formatPrice, primaryCategorySlug, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { ReportRowActions } from "../report-row-actions";
-import { reporterosPorId } from "@/lib/admin/reporteros";
+import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
+import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 
 export const metadata = { title: "Admin — Productos reportados" };
 
@@ -23,6 +24,7 @@ export default async function ListingsModerationPage() {
 
   const reporterById = await reporterosPorId(supabase, (reports ?? []).map((r) => r.reporter_id));
   const targetIds = (reports ?? []).map((r) => r.target_id);
+  const deSeguridadInfantil = await reportadosPorSeguridadInfantil("listing", targetIds);
   // MP#08 #4 Fase 1B: SELECT incluye product_categories embed (solo slug)
   // para derivar el href via primaryCategorySlug. nombre no necesario aqui.
   const { data: listings } = targetIds.length > 0
@@ -58,12 +60,11 @@ export default async function ListingsModerationPage() {
           {reports.map((rep) => {
             const listing = listingById.get(rep.target_id);
             const creador = listing && (Array.isArray(listing.creador) ? listing.creador[0] : listing.creador);
-            const reporter = reporterById.get(rep.reporter_id);
             return (
               <div key={rep.id} className="rounded-lg border p-4 space-y-2 w-full">
                 <div className="flex items-start justify-between gap-4">
                   <span className="text-xs text-muted-foreground flex-1 min-w-0 break-words">
-                    Reportado por {publicProfileName(reporter, "?")} · {formatDate(rep.created_at)}
+                    Reportado por {nombreDeReportero(reporterById, rep.reporter_id)} · {formatDate(rep.created_at)}
                   </span>
                   <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-warning shrink-0 text-center">
                     {REPORT_REASON_LABELS[rep.reason as ReportReason] ?? rep.reason}
@@ -113,6 +114,7 @@ export default async function ListingsModerationPage() {
                   targetId={rep.target_id}
                   targetHidden={listing?.is_hidden ?? false}
                   isAdmin={isAdmin}
+                  seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
                 />
               </div>
             );

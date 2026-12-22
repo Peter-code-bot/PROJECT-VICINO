@@ -77,10 +77,16 @@ async function main(): Promise<void> {
     const ventas = await scalar("SELECT count(*)::int FROM sale_confirmations");
     await sinRastro(async () => {
       for (let i = textos.length - 1; i >= 0; i--) {
-        await db.exec(textos[i]);
-        // El freno de una migracion exige los cuerpos que reemplaza: tras su reversa vuelve a pasar.
+        // El freno de una migracion exige los cuerpos que reemplaza: con ella puesta se niega, y tras su reversa pasa.
         const texto = await migration(migraciones[i]);
-        if (texto.includes("DO $freno$")) await db.exec(bloque(texto, "freno"));
+        const freno = texto.includes("DO $freno$") ? bloque(texto, "freno") : null;
+        if (freno) {
+          await db.exec("SAVEPOINT freno");
+          await assert.rejects(() => db.exec(freno), /el cuerpo vivo de .+ no es el revisado/, migraciones[i]);
+          await db.exec("ROLLBACK TO SAVEPOINT freno");
+        }
+        await db.exec(textos[i]);
+        if (freno) await db.exec(freno);
       }
       for (const tabla of TABLAS_PAGOS)
         assert.equal(await scalar("SELECT to_regclass($1) IS NULL", [`public.${tabla}`]), true, `${tabla} sigue`);

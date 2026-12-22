@@ -35,6 +35,7 @@ import {
 } from "@/lib/comunidades/errores";
 import { leerBooleano, leerNumero, leerTexto } from "@/lib/comunidades/tipos";
 import { esRutaDeAutor } from "@/lib/comunidades/media";
+import { argumentosDeCursor, siguienteCursorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 import { leerEventosConFoto } from "@/lib/comunidades/eventos/leer-eventos";
 import type { AsistenteLeido, EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 
@@ -67,8 +68,8 @@ const listaSchema = z.object({ communityId: z.string().uuid(), pasados: z.boolea
 const eventoIdSchema = z.string().uuid();
 const asistentesSchema = z.object({
   eventId: z.string().uuid(),
-  // Se valida pero no se transforma: viaja a la base tal cual llego.
-  desde: z.iso.datetime({ offset: true }).optional(),
+  // El par de la ultima fila. Se valida pero no se transforma: viaja a la base tal cual llego.
+  desde: z.object({ desde: z.iso.datetime({ offset: true }), user_id: z.string().uuid() }).optional(),
 });
 
 type ClienteServidor = Awaited<ReturnType<typeof createClient>>;
@@ -288,14 +289,16 @@ export async function cancelarEvento(
 
 /**
  * Quienes marcaron "Asistire", solo para el mando, de 50 en 50. `desde` es el
- * created_at de la ultima fila de la pagina anterior TAL CUAL lo dio la base,
- * y el cursor que vuelve tambien: pasarlo por Date perderia los microsegundos
- * y repetiria filas en la pagina siguiente. cursor null = no hay mas.
+ * par (created_at, user_id) de la ultima fila de la pagina anterior, con el
+ * created_at TAL CUAL lo dio la base, y el cursor que vuelve tambien: pasarlo
+ * por Date perderia los microsegundos y repetiria filas en la pagina
+ * siguiente. El user_id desempata dos asistencias del mismo instante en el
+ * borde de una pagina. cursor null = no hay mas.
  */
 export async function cargarAsistentes(
   eventId: string,
-  desde?: string,
-): Promise<{ data: { items: AsistenteLeido[]; cursor: string | null } } | { error: string }> {
+  desde?: CursorPersona,
+): Promise<{ data: { items: AsistenteLeido[]; cursor: CursorPersona | null } } | { error: string }> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -311,7 +314,7 @@ export async function cargarAsistentes(
   const { data, error } = await supabase.rpc("asistentes_de_evento", {
     p_event_id: parsed.data.eventId,
     p_limite: PAGINA_ASISTENTES,
-    p_desde: parsed.data.desde,
+    ...argumentosDeCursor(parsed.data.desde),
   });
   if (error) {
     reportarSiInesperado(error, TAGS_ASISTENTES);
@@ -327,11 +330,7 @@ export async function cargarAsistentes(
     foto: typeof f.foto === "string" && f.foto.length > 0 ? f.foto : null,
     created_at: f.created_at,
   }));
-  const ultima = filas[filas.length - 1];
   return {
-    data: {
-      items,
-      cursor: filas.length === PAGINA_ASISTENTES && ultima ? ultima.created_at : null,
-    },
+    data: { items, cursor: siguienteCursorPersona(filas, PAGINA_ASISTENTES, (f) => f.created_at) },
   };
 }

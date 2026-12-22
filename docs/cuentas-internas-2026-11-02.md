@@ -120,6 +120,7 @@ recalculadas.
   su cuenta, hay que decidir si esa reputación cuenta y cambiar el criterio en
   `check_sale_completion`, `update_user_rating_on_review`, `sync_reviews_visibility`
   y `handle_sale_cancellation`. Las métricas y el ranking se quedan como están.
-- **`actividad_diaria`** no tiene caducidad todavía. El aviso de privacidad cubre
-  "métricas de uso (frecuencia de inicio de sesión…)", pero conviene fijar una
-  retención.
+- **`actividad_diaria`** dura 45 días desde `20261222150000`. Antes de borrar cada
+  semana se guarda cuántas personas entraron cada día y esa semana, sin decir quiénes
+  (`actividad_panel_privada.visitas_totales`). Tampoco guarda a quien se opuso a las
+  estadísticas. Ver `docs/ESTADISTICAS-ADMIN-ACCIONES.md`.
