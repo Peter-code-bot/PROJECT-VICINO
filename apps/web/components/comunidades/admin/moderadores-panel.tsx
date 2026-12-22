@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/client";
 import { nombrarModerador, quitarModerador } from "@/app/(marketplace)/comunidades/actions";
 import { avisarError } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
-import { MENSAJE_SE_PUEDE_REPETIR } from "@/lib/comunidades/errores";
+import { MENSAJE_SE_PUEDE_REPETIR, yaNoEsMiembro } from "@/lib/comunidades/errores";
 import type { MiembroComunidad } from "@/lib/comunidades/tipos";
 import type { PadronCompartido } from "./use-padron";
 
@@ -30,13 +30,14 @@ interface Props {
  * se deshabilita al llegar al tope, antes de que la base diga 23514.
  */
 export function ModeradoresPanel({ communityId, padron, topeModeradores, error }: Props) {
-  const { miembros, hayMas, cargandoMas, cargarMas, cambiarRol } = padron;
+  const { miembros, hayMas, cargandoMas, moderadoresFuera, cargarMas, quitar, cambiarRol } = padron;
   const [enCurso, setEnCurso] = useState<string | null>(null);
 
   // El padron llega de 50 en 50 por fecha de ingreso: contar solo lo cargado
   // dejaba fuera a moderadores de paginas sin abrir y el boton de nombrar se
   // quedaba activo hasta que la base respondia 23514. Mientras falten
-  // paginas, manda el conteo del servidor mas los cambios hechos aqui.
+  // paginas, manda el conteo del servidor mas los cambios hechos aqui y en
+  // Miembros.
   const [modsServidor, setModsServidor] = useState<number | null>(null);
   const [ajuste, setAjuste] = useState(0);
   useEffect(() => {
@@ -56,7 +57,8 @@ export function ModeradoresPanel({ communityId, padron, topeModeradores, error }
   }, [communityId]);
 
   const cargados = miembros.filter((m) => m.role === "moderator").length;
-  const moderadores = !hayMas || modsServidor === null ? cargados : Math.max(cargados, modsServidor + ajuste);
+  const moderadores =
+    !hayMas || modsServidor === null ? cargados : Math.max(cargados, modsServidor + ajuste - moderadoresFuera);
   const topeAlcanzado = moderadores >= topeModeradores;
 
   async function alternar(m: MiembroComunidad) {
@@ -73,6 +75,11 @@ export function ModeradoresPanel({ communityId, padron, topeModeradores, error }
       MENSAJE_SE_PUEDE_REPETIR,
     );
     setEnCurso(null);
+    if ("error" in r && yaNoEsMiembro(r.error)) {
+      quitar(m.user_id);
+      toast.info(`${m.nombre} ya no estaba en la comunidad.`);
+      return;
+    }
     if ("error" in r) {
       cambiarRol(m.user_id, rolPrevio);
       avisarError(r.error);

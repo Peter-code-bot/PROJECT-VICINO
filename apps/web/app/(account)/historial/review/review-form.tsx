@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { normalizarError, traducirError } from "@/lib/errores/traducir";
 import { reportarError } from "@/lib/observability/reportar";
+import { prepararFotoDeSolicitud } from "@/lib/solicitudes/preparar-foto";
 
 const textoDelFallo = (error: unknown) =>
   // Una por venta: se publico desde otra pestaña o se perdio la respuesta.
@@ -34,7 +35,8 @@ export function ReviewForm({
   const [rating, setRating] = useState(0);
   const [hoveredRating, setHoveredRating] = useState(0);
   const [comentario, setComentario] = useState("");
-  const [media, setMedia] = useState<{ file: File; preview: string; type: "image" | "video" }[]>([]);
+  const [media, setMedia] = useState<{ file: Blob; preview: string; type: "image" | "video" }[]>([]);
+  const [preparando, setPreparando] = useState(false);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState("");
@@ -50,15 +52,17 @@ export function ReviewForm({
     return () => window.clearTimeout(timer);
   }, [success, returnHref, router]);
 
-  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
+    // Antes de cualquier salida: si no, elegir otra vez la misma foto no hace nada.
+    e.target.value = "";
     if (media.length + files.length > 3) {
       setError("Máximo 3 archivos");
       return;
     }
     // El bucket review-media admite UNICAMENTE image/jpeg, image/png y
-    // image/webp, y su tope es de 5 MB. Comprobado en storage.buckets, no
-    // supuesto. El formulario ofrecia ademas video/mp4, video/webm y
+    // image/webp. Comprobado en storage.buckets, no supuesto.
+    // El formulario ofrecia ademas video/mp4, video/webm y
     // video/quicktime con un tope de 50 MB: toda subida de video fallaba, y lo
     // hacia con el mensaje crudo de Supabase, en ingles, despues de que el
     // usuario ya hubiera grabado y elegido el archivo.
@@ -66,7 +70,6 @@ export function ReviewForm({
     // Se rechaza AQUI, antes de gastar la subida, y con un mensaje que dice que
     // hacer. heic y heif tampoco: el bucket no los guarda.
     const TIPOS_ADMITIDOS = ["image/jpeg", "image/png", "image/webp"];
-    const MAX_BYTES = 5 * 1024 * 1024;
 
     for (const file of files) {
       if (!TIPOS_ADMITIDOS.includes(file.type)) {
@@ -77,19 +80,24 @@ export function ReviewForm({
         );
         return;
       }
-      if (file.size > MAX_BYTES) {
-        setError(`${file.name} pesa más de 5 MB. Sube una foto más ligera.`);
-        return;
-      }
     }
     setError("");
-    const newMedia = files.map((file) => ({
-      file,
-      preview: URL.createObjectURL(file),
-      type: (file.type.startsWith("video/") ? "video" : "image") as "image" | "video",
-    }));
-    setMedia((prev) => [...prev, ...newMedia]);
-    if (e.target) e.target.value = "";
+    // Como en Publicar: del archivo elegido solo sale la foto ya preparada, un JPG
+    // de hasta 2 MB. Por eso no hay tope propio de peso, aunque el bucket guarde
+    // hasta 5 MB. La que no se puede preparar no entra, y se dice por que.
+    setPreparando(true);
+    const avisos: string[] = [];
+    for (const file of files) {
+      try {
+        const preparada = await prepararFotoDeSolicitud(file);
+        const preview = URL.createObjectURL(preparada);
+        setMedia((prev) => [...prev, { file: preparada, preview, type: "image" }]);
+      } catch (fallo) {
+        avisos.push(`${file.name}: ${traducirError(fallo, "No pudimos preparar el archivo.")}`);
+      }
+    }
+    if (avisos.length > 0) setError(avisos.join(" "));
+    setPreparando(false);
   }
 
   function removeMedia(index: number) {
@@ -121,8 +129,7 @@ export function ReviewForm({
     const ts = Date.now();
     for (let i = 0; i < media.length; i++) {
       const m = media[i]!;
-      const ext = m.file.name.split(".").pop() ?? "jpg";
-      const path = `${userId}/${saleConfirmationId}/${ts}-${i}.${ext}`;
+      const path = `${userId}/${saleConfirmationId}/${ts}-${i}.jpg`;
       const { error: err } = await supabase.storage
         .from("review-media")
         .upload(path, m.file, { cacheControl: CACHE_INMUTABLE });
@@ -311,10 +318,11 @@ export function ReviewForm({
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="w-20 h-20 rounded-xl border-2 border-dashed border-border/50 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors"
+              disabled={loading || preparando}
+              className="w-20 h-20 rounded-xl border-2 border-dashed border-border/50 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors disabled:opacity-50"
             >
               <ImagePlus className="w-5 h-5" />
-              <span className="text-[10px] mt-0.5">Agregar</span>
+              <span className="text-[10px] mt-0.5">{preparando ? "Preparando…" : "Agregar"}</span>
             </button>
           )}
         </div>
@@ -330,7 +338,7 @@ export function ReviewForm({
 
       <button
         type="submit"
-        disabled={loading || rating === 0}
+        disabled={loading || preparando || rating === 0}
         className="w-full rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
       >
         {loading ? "Enviando..." : "Enviar reseña"}
