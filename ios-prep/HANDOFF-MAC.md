@@ -252,10 +252,14 @@ Javier ya implementó FCM end-to-end para web + Android (commits `3b72435`, `7f1
 | Data type | Linked | Tracking | Purpose | Origen |
 |---|---|---|---|---|
 | Email Addresses | Yes | No | App Functionality | Supabase auth |
+| Phone Number | Yes | No | App Functionality | Perfil (opcional) y WhatsApp público del vendedor |
 | Name | Yes | No | App Functionality | Registro / perfil |
 | User ID | Yes | No | App Functionality | Supabase user UUID |
+| Device ID | Yes | No | App Functionality | Identificador de avisos (FCM) y pases de Wallet |
 | Precise Location | Yes | No | App Functionality | `@capacitor/geolocation` + PostGIS |
 | Photos or Videos | Yes | No | App Functionality | `@capacitor/camera` + Storage |
+| Emails or Text Messages | Yes | No | App Functionality | Chat entre usuarios |
+| Product Interaction | Yes | No | App Functionality, Analytics | Favoritos, actividad diaria y métricas del panel |
 | **Crash Data** | **No** | **No** | **App Functionality** | **Sentry (H2)** |
 | **Performance Data** | **No** | **No** | **Analytics** | **Sentry (H2)** |
 
