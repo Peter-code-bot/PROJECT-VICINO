@@ -79,6 +79,18 @@ test("lo que si es un fallo se sigue reportando: tiempo agotado, red y rechazo d
   assert.deepEqual(errores.map((mensaje) => mensaje.split(":")[0]).sort(), ["TimeoutError", "TypeError", "permission denied"]);
 });
 
+test("si otra pestaña robo el cerrojo de la sesion, la lectura fallo y se reporta aunque se llame AbortError", async () => {
+  // auth-js (lib/locks.ts) deja salir tal cual el error del navegador, y supabase-js lo recibe al pedir el token.
+  const robado = "Lock broken by another request with the 'steal' option.";
+  const cliente = createClient("https://sintetico.supabase.invalid", "llave-anonima-sintetica", {
+    accessToken: async () => { throw new DOMException(robado, "AbortError"); },
+    global: { fetch: async () => Response.json([]) },
+  });
+  await cliente.from("products_services").select("id");
+  await Sentry.flush(2_000);
+  assert.deepEqual(errores, [`AbortError: ${robado}`]);
+});
+
 /** Un modulo de metricas real, con sesion, la pantalla visible, la red colgada y un reloj que adelanta la prueba. */
 async function montar<T>(ruta: string) {
   const unTurno = () => new Promise((seguir) => setImmediate(seguir));
