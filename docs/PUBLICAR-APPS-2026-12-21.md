@@ -125,6 +125,9 @@ En Windows, con la llave de firma (`apps/web/android/keystore.properties`).
       barra avanza y el video publicado se ve derecho y con sonido. Si el teléfono graba en HDR,
       probar también uno así; el teléfono virtual no puede.
 - [ ] Avisos: aceptar el permiso, recibir un mensaje de otra cuenta y tocar el aviso.
+- [ ] Abrir VICINO desde un enlace, pasar a otra app y volver mucho después: sale el inicio, no el
+      enlace de antes. Con un aviso, igual. Para no esperar a que Android la cierre:
+      `adb shell am kill com.vicino.mx` con VICINO en segundo plano.
 - [ ] En un chat: teclado, foto ampliada y botón Atrás.
 - [ ] «Cómo llegar» y un enlace de Instagram o WhatsApp se abren fuera de la app.
 - [ ] Sin conexión, primera vez: borrar los datos de la app, poner modo avión y abrirla. «Sin
