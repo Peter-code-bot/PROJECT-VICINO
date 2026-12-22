@@ -58,7 +58,7 @@ export function AltaVendedor({
   yaEsVendedor?: boolean;
 }) {
   const router = useRouter();
-  const [pedido, setPaso] = useState<Paso>(yaEsVendedor ? "listo" : "categoria");
+  const [pedido, setPaso] = useState<Paso>("categoria");
   const [categoria, setCategoria] = useState(categoriaInicial);
   const [tipo, setTipo] = useState<SellerType>(tipoInicial);
   const [nombreNegocio, setNombreNegocio] = useState(nombreNegocioInicial);
@@ -73,6 +73,7 @@ export function AltaVendedor({
   // Solo las que se suben aquí y no se han mandado a guardar: la del perfil nunca entra.
   const subidas = useRef<FotoSubida[]>([]);
   const seFue = useRef(false);
+  const regreso = useRef(false);
   const [accepted, setAccepted] = useState({ categoria: categoriaInicial, tipo: tipoInicial, nombre: nombreNegocioInicial,
     descripcion: descripcionNegocioInicial, pagos: metodosPagoIniciales, foto: fotoInicial });
   const ocupado = enviando || fotoBusy;
@@ -82,7 +83,8 @@ export function AltaVendedor({
     : ["categoria", "tipo", "listo"];
   // Tras recargar, la dirección puede pedir un paso que ya no toca: vale el primero.
   const indice = Math.max(0, pasos.indexOf(pedido));
-  const paso = pasos[indice]!;
+  // Quien ya vende solo tiene el último: los demás ya los contestó.
+  const paso = yaEsVendedor ? "listo" : pasos[indice]!;
   const nombreValido = nombreNegocio.trim().length >= 2 && nombreNegocio.trim().length <= 100;
   const canContinue = paso === "categoria" ? Boolean(categoria)
     : paso === "nombre" ? nombreValido
@@ -104,6 +106,15 @@ export function AltaVendedor({
     return () => window.removeEventListener("popstate", alMoverse);
   }, []);
 
+  // Al recargar a la mitad se empieza de nuevo, pero los pasos de antes seguían detrás:
+  // Atrás los iba sacando uno por uno, vacíos. Se regresa a la entrada del primero.
+  useEffect(() => {
+    const dados: unknown = window.history.state?.pasosDelAlta;
+    if (regreso.current || typeof dados !== "number" || dados < 1) return;
+    regreso.current = true;
+    window.history.go(-dados);
+  }, []);
+
   // Al salir sin activar, por donde sea, lo que se subió sobra.
   useEffect(() => {
     seFue.current = false;
@@ -123,7 +134,8 @@ export function AltaVendedor({
   function irAPaso(next: Paso) {
     setError("");
     setPaso(next);
-    window.history.pushState(null, "", `?paso=${next}`);
+    // Cuántos pasos hay detrás de esta entrada. Sobrevive a una recarga; lo escrito, no.
+    window.history.pushState({ pasosDelAlta: indice + 1 }, "", `?paso=${next}`);
   }
 
   /** Regresa antes al primer paso: así Atrás, desde la siguiente pantalla, no vuelve a entrar aquí. */

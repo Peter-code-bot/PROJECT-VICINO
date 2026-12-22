@@ -76,12 +76,29 @@ un video en HDR en Android, cuánto tarda la conversión en un teléfono real (e
 Sin él la app se publica igual, pero si se cierra de golpe Sentry solo muestra nombres cortos o
 direcciones de memoria.
 
-1. Pedro lo crea en Sentry: Organization Settings → Developer Settings → **Organization Tokens**. Se ve
-   una sola vez. Solo sirve para crear versiones y subir mapas.
-2. En la PC donde se compila Android, guardarlo como variable de usuario `SENTRY_TOKEN_APPS` (Win+R →
-   `rundll32 sysdm.cpl,EditEnvironmentVariables`) y abrir una terminal nueva. No es el
-   `VICINO_SENTRY_TOKEN` de los agentes, que solo lee.
-3. En la Mac no hace falta guardarlo: el script lo pide.
+1. **Crearlo, en la organización de VICINO.** Entra a Sentry y mira la dirección de la página: tiene
+   que decir `vicino-5r`. Si tu cuenta tiene más de una organización, cámbiala arriba a la izquierda; un
+   token creado en otra no sirve y el error solo dice que no tiene permiso. Settings → Developer
+   Settings → **Organization Tokens** → crear uno nuevo, con un nombre que lo explique, como «mapas de
+   las apps». Solo sirve para crear versiones y subir mapas.
+2. **Guardarlo en el gestor de contraseñas, en ese momento.** Sentry lo enseña una sola vez. No va en un
+   chat, un correo, una nota ni un archivo del proyecto. Si se pierde no pasa nada: se crea otro y se
+   borra el anterior en esa misma página.
+3. **En la PC donde se compila Android**, ponerlo como variable de usuario:
+   - Win+R → `rundll32 sysdm.cpl,EditEnvironmentVariables` → Enter.
+   - En la lista de arriba (variables de usuario), «Nueva». Nombre: `SENTRY_TOKEN_APPS`. Valor: el token,
+     pegado desde el gestor. Aceptar en las dos ventanas.
+   - **Cerrar del todo el programa desde donde compilas** (la terminal, Android Studio o el editor, con
+     todas sus ventanas) y volver a abrirlo. Un programa que ya estaba abierto no ve la variable nueva, y
+     abrir otra pestaña no basta.
+
+   No es el `VICINO_SENTRY_TOKEN` de los agentes, que solo lee.
+4. **En la Mac no hace falta guardarlo:** el script lo pide. Se copia del gestor y se pega; al pegarlo no
+   se ve nada, es normal.
+5. **Comprobar que el mapa llegó,** después de compilar una versión. En Sentry, proyecto `capacitor` →
+   Project Settings → Processing: el de Android está en **ProGuard** y los del iPhone en **Debug Files**.
+   Tiene que haber una fila con la fecha y la hora de ese build. Si no está, el final del build de
+   Android dice por qué.
 
 ## Android
 

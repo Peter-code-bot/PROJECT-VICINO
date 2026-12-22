@@ -12,7 +12,12 @@ import type { MapPreviewInput } from "./map-preview-cache";
  * Con una red lenta no se adelanta. La imagen pesa mas de 700 KB y le quitaria red
  * al codigo: medido con «Slow 4G», la app tardaba 1.2 s mas en responder. Con 4G
  * normal tarda 0.1 s mas y el mapa se ve mas de 2 s antes (22-dic-2026, 17 cargas de
- * cada una). Safari no dice como es la red: ahi se adelanta siempre.
+ * cada una). Tampoco se adelanta si la persona pidio ahorrar datos.
+ *
+ * Safari no dice como es la red. Ahi se mira lo que tardo en empezar a llegar esta misma
+ * pagina, que es una ida y vuelta mas lo que tarda el servidor: «Slow 4G» no baja de
+ * 560 ms y 4G normal ronda los 165. Si el lento fue el servidor el mapa llega como
+ * antes, que es el error barato.
  *
  * Solo corre al cargar la pagina entera. Al volver al inicio desde otra pantalla
  * React no ejecuta guiones, y la cache pide como siempre.
@@ -34,14 +39,21 @@ declare global {
   }
 }
 
+/** Desde aqui la red cuenta como lenta cuando el navegador no dice como es. */
+const RESPUESTA_LENTA_MS = 500;
+
 /**
  * Va como texto porque corre antes que el codigo de la app: no puede importar nada.
  * Las comprobaciones de la respuesta son las mismas que hace map-preview-cache.
  */
 const GUION = `(function (centro, guion) {
   try {
-    var red = navigator.connection;
-    if (red && /[23]g/.test(red.effectiveType)) return;
+    var red = navigator.connection || {};
+    if (red.saveData || /[23]g/.test(red.effectiveType)) return;
+    if (!red.effectiveType) {
+      var carga = performance.getEntriesByType("navigation")[0] || performance.timing;
+      if (carga && carga.responseStart - carga.requestStart > ${RESPUESTA_LENTA_MS}) return;
+    }
     var w = window, imagen = guion.previousElementSibling.querySelector("img"), espera = imagen.nextElementSibling;
     var tema = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
     var cuerpo = '{"center":' + centro + ',"theme":"' + tema + '"}', corte = new AbortController();

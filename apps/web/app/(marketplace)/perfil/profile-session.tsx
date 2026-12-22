@@ -89,7 +89,11 @@ export function ProfileSession({ seeds }: ProfileSessionProps) {
       <div className="mt-4">
         <InvitacionVendedor
           esVendedor={profile?.es_vendedor ?? false}
-          altaPaso={profile?.alta_vendedor_paso ?? null}
+          // Quien ya publico no tiene el alta a medias, diga lo que diga el
+          // marcador: volver a encender el modo vendedor lo pone otra vez, y si
+          // falla al cerrarse nadie lo reintenta. Sin saber si hay
+          // publicaciones no se le pide que publique.
+          altaPaso={products.data?.length === 0 ? profile?.alta_vendedor_paso ?? null : null}
         />
       </div>
 
