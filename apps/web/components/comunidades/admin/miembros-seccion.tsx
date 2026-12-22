@@ -14,9 +14,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { MENSAJE_LISTA_SIN_CONEXION } from "@/lib/comunidades/errores";
+import { MENSAJE_LISTA_SIN_CONEXION, MENSAJE_SE_PUEDE_REPETIR } from "@/lib/comunidades/errores";
 import { puedoSacar } from "@/lib/comunidades/miembros";
-import { MENSAJE_SIN_RESPUESTA } from "@/lib/sin-lanzar";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { unirPorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 import type { PadronCompartido } from "./use-padron";
 import type { MiembroComunidad, RolComunidad, VetadoDeComunidad } from "@/lib/comunidades/tipos";
@@ -155,10 +155,10 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
         );
       }
       toast.success(r.data.vetado ? `${objetivo.nombre} salió y quedó vetada` : `${objetivo.nombre} salió de la comunidad`);
-    } catch {
+    } catch (error) {
       // No se sabe si salio: los vetados se vuelven a pedir, y sacar otra vez
       // da la respuesta del servidor.
-      toast.error(MENSAJE_SIN_RESPUESTA);
+      toast.error(avisoDeCorte(error, MENSAJE_SE_PUEDE_REPETIR));
       void cargarPrimeraPagina();
     } finally {
       setSacando(false);
@@ -178,9 +178,9 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
         actual.fase === "listo" ? { ...actual, items: actual.items.filter((x) => x.user_id !== v.user_id) } : actual,
       );
       toast.success(`${v.nombre} ya puede volver a entrar`);
-    } catch {
+    } catch (error) {
       // No se sabe si se quito: la lista dira la verdad, y quitarlo otra vez no falla.
-      toast.error(MENSAJE_SIN_RESPUESTA);
+      toast.error(avisoDeCorte(error, MENSAJE_SE_PUEDE_REPETIR));
       void cargarPrimeraPagina();
     } finally {
       setQuitandoVeto(null);
