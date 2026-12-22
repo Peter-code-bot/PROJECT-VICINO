@@ -21,7 +21,7 @@ const MENSAJES_DE_RED =
   /^(Load failed|Failed to fetch|NetworkError when attempting to fetch resource\.?|Network request failed|cancelled|The network connection was lost\.?|The Internet connection appears to be offline\.?)(?: \([^\s()]+\))?$/i;
 
 export function esFalloDeRed(error: unknown): boolean {
-  if (error instanceof DOMException && error.name === "AbortError") return true;
+  if (typeof DOMException !== "undefined" && error instanceof DOMException && error.name === "AbortError") return true;
   if (!(error instanceof Error)) return false;
   if (error.name === "AbortError") return true;
   return MENSAJES_DE_RED.test(error.message.trim());
