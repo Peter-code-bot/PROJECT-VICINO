@@ -3,6 +3,7 @@ import test from "node:test";
 import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError, PostgrestError } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
+import { TOPE_ACCION_MS } from "@/lib/auth/con-tope";
 import { crearClientePagos } from "./cliente";
 
 const ORDEN = "00000000-0000-4000-8000-000000000001";
@@ -173,4 +174,48 @@ test("cliente: una respuesta ok:false con status 200 o un codigo mal formado no 
   );
   assert.deepEqual(await cliente.crearOrden(VENTA), { ok: false, error: "error_interno" });
   assert.deepEqual(await cliente.revelarCodigo(ORDEN), { ok: false, error: "error_interno" });
+});
+
+/** Deja correr las promesas pendientes sin mover el reloj de la prueba. */
+const vuelta = () => new Promise<void>((listo) => setImmediate(listo));
+
+test("cliente: sin respuesta en 20 segundos contesta, y de lo que cambia algo dice que no se sabe", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { cliente } = falso(() => new Promise<never>(() => {}));
+  const reclamo = { ordenId: ORDEN, motivo: "no_recibido" as const, descripcion: "Descripcion sintetica", evidencia: [] };
+  const casos: Array<[string, () => Promise<unknown>, string]> = [
+    ["crearOrden", () => cliente.crearOrden(VENTA), "sin_respuesta"],
+    ["entregar", () => cliente.entregar(ORDEN, "048213"), "sin_respuesta"],
+    ["cancelar", () => cliente.cancelar(ORDEN), "sin_respuesta"],
+    ["abrirReclamo", () => cliente.abrirReclamo(reclamo), "sin_respuesta"],
+    ["responderReclamo", () => cliente.responderReclamo(RECLAMO, "Respuesta sintetica"), "sin_respuesta"],
+    // Lo que solo trae algo para la pantalla: basta con volver a pedirlo.
+    ["prepararPago", () => cliente.prepararPago(ORDEN), "error_interno"],
+    ["sincronizar", () => cliente.sincronizar(ORDEN), "error_interno"],
+    ["iniciarAlta", () => cliente.iniciarAlta(), "error_interno"],
+    ["estadoAlta", () => cliente.estadoAlta(), "error_interno"],
+    ["revelarCodigo", () => cliente.revelarCodigo(ORDEN), "error_interno"],
+    ["puedeOfrecer", () => cliente.puedeOfrecer(VENTA), "error_interno"],
+  ];
+  for (const [nombre, llamar, error] of casos) {
+    let resultado: unknown = "esperando";
+    void llamar().then((r) => { resultado = r; });
+    t.mock.timers.tick(TOPE_ACCION_MS - 1);
+    await vuelta();
+    assert.equal(resultado, "esperando", nombre);
+    t.mock.timers.tick(1);
+    await vuelta();
+    assert.deepEqual(resultado, { ok: false, error }, nombre);
+  }
+});
+
+test("cliente: el limite cubre tambien un error que llega sin terminar", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { cliente } = falso(() => ({ data: null, error: new FunctionsHttpError(new Response(new ReadableStream(), { status: 409 })) }));
+  let resultado: unknown = "esperando";
+  void cliente.entregar(ORDEN, "048213").then((r) => { resultado = r; });
+  await vuelta();
+  t.mock.timers.tick(TOPE_ACCION_MS);
+  await vuelta();
+  assert.deepEqual(resultado, { ok: false, error: "sin_respuesta" });
 });
