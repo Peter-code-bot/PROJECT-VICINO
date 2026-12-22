@@ -18,7 +18,7 @@ const ESPERA_A_IRSE_MS = 10_000;
  * primero ya no encuentra la suya y la entrada falla.
  */
 export function useEntrarConProveedor(destino: string | null, alFallar: (mensaje: string) => void) {
-  const enCurso = useRef(false);
+  const enCurso = useRef<object | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
   // En la web la página se va al proveedor. Al regresar con «atrás», el navegador puede
@@ -26,7 +26,7 @@ export function useEntrarConProveedor(destino: string | null, alFallar: (mensaje
   useEffect(() => {
     const alMostrarse = (evento: PageTransitionEvent) => {
       if (!evento.persisted) return;
-      enCurso.current = false;
+      enCurso.current = null;
       setOcupado(false);
     };
     window.addEventListener("pageshow", alMostrarse);
@@ -35,10 +35,13 @@ export function useEntrarConProveedor(destino: string | null, alFallar: (mensaje
 
   async function entrar(proveedor: ProveedorDeEntrada): Promise<void> {
     if (enCurso.current) return;
-    enCurso.current = true;
+    const intento = {};
+    enCurso.current = intento;
     setOcupado(true);
     const liberar = () => {
-      enCurso.current = false;
+      // Al regresar con «atrás» este intento ya terminó, y puede haber otro empezado.
+      if (enCurso.current !== intento) return;
+      enCurso.current = null;
       setOcupado(false);
     };
 

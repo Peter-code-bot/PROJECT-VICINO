@@ -94,6 +94,19 @@ for (const nombre of ["Google", "Continuar con Apple"]) {
   });
 }
 
+test("en la web, la espera de un intento que ya terminó no suelta el siguiente", async (t) => {
+  const pantalla = await abrir(LOGIN);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await pantalla.tocar("Google");
+  t.mock.timers.tick(7_000);
+  pantalla.volverConAtras(true);
+  await pantalla.tocar("Google");
+  t.mock.timers.tick(5_000);
+  assert.deepEqual(pantalla.apagados(), ["Google", "Continuar con Apple"], "van 12 s del primero y 5 s del segundo");
+  t.mock.timers.tick(5_000);
+  assert.deepEqual(pantalla.apagados(), [], "a los 10 s la página sigue aquí: se puede repetir");
+});
+
 test("al escribir se quita el motivo, sin perder a dónde iba la persona", async () => {
   const pantalla = await abrir({ ...LOGIN, direccion: CANCELADO });
   assert.equal(pantalla.aviso(), CANCELASTE);

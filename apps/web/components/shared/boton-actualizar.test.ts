@@ -67,7 +67,7 @@ test("Verificación: si la solicitud ya no está, el error trae el botón", asyn
   assert.ok(textoDe(pantalla.arbol()).includes(String(mensaje)));
 });
 
-test("Confirmar un canje: si sin respuesta pide recargar, el error trae el botón", async () => {
+test("Confirmar un canje: si la respuesta pide recargar, el error trae el botón", async () => {
   const pintor = pintorDeCliente();
   const BotonActualizar = () => null;
   const { ConfirmarCanjeForm } = await cargarReal<{ ConfirmarCanjeForm: Componente }>("app/seller/lealtad/confirmar-canje-form.tsx", {
@@ -75,7 +75,7 @@ test("Confirmar un canje: si sin respuesta pide recargar, el error trae el botó
       react: pintor.react,
       sonner: { toast: { success: () => undefined } },
       "next/navigation": { useRouter: () => ({ refresh: () => undefined }) },
-      "./actions": { confirmarCanje: () => Promise.reject(new TypeError("Failed to fetch")) },
+      "./actions": { confirmarCanje: async () => ({ error: "No se pudo leer la respuesta. Actualiza la página." }) },
       "@/components/shared/boton-actualizar": { BotonActualizar },
     },
   });
@@ -83,5 +83,7 @@ test("Confirmar un canje: si sin respuesta pide recargar, el error trae el botó
   const [formulario] = buscarElementos(pantalla.arbol(), "form");
   (formulario?.props?.onSubmit as (evento: object) => void)({ preventDefault: () => undefined });
   await new Promise((seguir) => setTimeout(seguir, 10));
-  assert.match(String(mensajeDelBoton(pantalla.arbol(), BotonActualizar)), /Si sigue igual, recarga la página\.$/);
+  const mensaje = mensajeDelBoton(pantalla.arbol(), BotonActualizar);
+  assert.equal(mensaje, "No se pudo leer la respuesta. Actualiza la página.");
+  assert.ok(textoDe(pantalla.arbol()).includes(String(mensaje)));
 });
