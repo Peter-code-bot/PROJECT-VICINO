@@ -228,9 +228,16 @@ async function agendador() {
       appointment_start_time: "09:00", appointment_end_time: "21:00", appointment_duration_minutes: 60,
     },
   });
-  const boton = (nombre: string) => buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b) === nombre);
+  const boton = (nombre: string) => buscarElementos(pintado.arbol(), "button")
+    .find((b) => textoDe(b) === nombre || b.props?.["aria-label"] === nombre);
   return {
     seOfrece: (dia: string) => boton(dia)?.props?.disabled === false,
+    /** Avanza un mes; false si ya no se puede. */
+    mesSiguiente: () => {
+      const { disabled, onClick } = boton("Mes siguiente")?.props ?? {};
+      if (disabled === false) (onClick as () => void)();
+      return disabled === false;
+    },
     /** Toca el dia y espera a su lista de ocupados: sin ella no hay horarios. */
     elegir: async (dia: string) => {
       await pintado.tocar(dia);
@@ -264,6 +271,19 @@ test("el calendario abre en el mes de Puebla, no en el del telefono", async () =
       const cal = await agendador();
       assert.match(cal.texto(), new RegExp(`${mes} de 202[67]`), momento);
       assert.equal(cal.seOfrece(hoy), true, momento);
+    });
+  }
+});
+
+test("se agenda de hoy a 180 dias, contados en Puebla", async () => {
+  // El 22 de diciembre mas 180 dias es el 20 de junio. A las 18:00, en UTC ya es 23.
+  for (const momento of ["2026-12-22 09:00", "2026-12-22 18:00"]) {
+    await aLas(momento, async () => {
+      const cal = await agendador();
+      let meses = 0;
+      while (meses < 12 && cal.mesSiguiente()) meses++;
+      assert.match(cal.texto(), /junio de 2027/, momento);
+      assert.deepEqual(["19", "20", "21", "30"].map(cal.seOfrece), [true, true, false, false], momento);
     });
   }
 });
