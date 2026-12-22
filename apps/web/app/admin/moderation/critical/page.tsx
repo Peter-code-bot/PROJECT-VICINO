@@ -5,6 +5,8 @@ import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { formatDate } from "@vicino/shared";
 import { CriticalReportForm } from "./critical-report-form";
 import { reporterosPorId } from "@/lib/admin/reporteros";
+import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
+import { sesionConSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 
 export const metadata = { title: "Admin — Reportes críticos" };
 
@@ -15,6 +17,7 @@ export const metadata = { title: "Admin — Reportes críticos" };
  */
 export default async function CriticalReportsPage() {
   const { supabase } = await requireAdminPage();
+  const verificada = await sesionConSegundoFactor(supabase);
 
   // Sin el embed reporter:profiles!reporter_id dentro del reporte: la FK de
   // reports.reporter_id va a auth.users y PostgREST respondia 400 PGRST200 a
@@ -88,6 +91,11 @@ export default async function CriticalReportsPage() {
         </div>
       ) : (
         <div className="space-y-3">
+          {!verificada && (
+            <AvisoSegundoFactor volver="denuncias">
+              Para marcar una denuncia como presentada, verifica antes tu sesión con tu segundo factor.
+            </AvisoSegundoFactor>
+          )}
           {pending.map((cr) => {
             const r = Array.isArray(cr.report) ? cr.report[0] : cr.report;
             const reporter = r ? reporterById.get(r.reporter_id) : undefined;

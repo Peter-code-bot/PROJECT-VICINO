@@ -65,14 +65,14 @@ const mocks: Record<string,string> = {
   "server-only":"export {};",
   "@/lib/supabase/server":"export const createClient=async()=>globalThis.state.client;",
   "@/lib/supabase/admin":"export const createAdminClient=()=>{globalThis.state.adminCreated++;return {rpc:async(name,args)=>{globalThis.state.calls.push({name,args});return globalThis.state.rpcResult;}};};",
-  "@/lib/rate-limit":"export const writeRateLimit={};export const adminSecurityRateLimit={};export const enforce=async()=>globalThis.state.rate;",
+  "@/lib/rate-limit":"export const writeRateLimit={};export const adminSecurityRateLimit={limit:async()=>({success:true})};export const enforce=async()=>globalThis.state.rate;",
 };
 const bundle = await esbuild.build({entryPoints:[path.join(root,"apps/web/app/admin/users/actions.ts")],bundle:true,platform:"node",format:"cjs",write:false,tsconfig:path.join(root,"apps/web/tsconfig.json"),plugins:[{name:"boundaries",setup(build:any){build.onResolve({filter:/.*/},(a:any)=>Object.hasOwn(mocks,a.path)?{path:a.path,namespace:"mock"}:undefined);build.onLoad({filter:/.*/,namespace:"mock"},(a:any)=>({contents:mocks[a.path],loader:"js"}));}}]});
 function fixture(options:any={}) {
   const key = randomBytes(32).toString("base64url");
   const state:any={calls:[],adminCreated:0,rpcResult:options.rpcResult??{error:null},rate:options.rate??{ok:true}};
   const roleResult = async () => ({ data: options.nonAdmin ? null : { role: "admin" } });
-  state.client={auth:{getUser:async()=>({data:{user:options.guest?null:{id:actor}}})},from:()=>({select:()=>({eq:()=>({eq:()=>({single:roleResult,maybeSingle:roleResult})})})}),rpc:()=>{throw Error("Client RPC forbidden");}};
+  state.client={auth:{getUser:async()=>({data:{user:options.guest?null:{id:actor}}}),mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:options.aal??"aal2"},error:null})}},from:()=>({select:()=>({eq:()=>({eq:()=>({single:roleResult,maybeSingle:roleResult})})})}),rpc:()=>{throw Error("Client RPC forbidden");}};
   const module={exports:{} as any};
   const context=vm.createContext({module,exports:module.exports,require,state,process:{env:options.unconfigured?{}:{ADMIN_SECURITY_PASSWORD:key}},Buffer,Date,console,setTimeout,clearTimeout});
   new vm.Script(bundle.outputFiles[0].text).runInContext(context);
@@ -80,6 +80,7 @@ function fixture(options:any={}) {
 }
 for (const method of ["assignRole","removeRole"]) {
   for(const options of [{guest:true},{nonAdmin:true}]) await check(`${method}: sesión y admin antes de cliente privilegiado`,async()=>{const f=fixture(options);await assert.rejects(()=>f.api[method](target,"admin",f.key));assert.equal(f.state.adminCreated,0);});
+  for(const mode of ["right","wrong"]) await check(`${method}: sin segundo factor no llega al RPC (clave ${mode})`,async()=>{const f=fixture({aal:"aal1"});const result=await f.api[method](target,"admin",mode==="right"?f.key:"incorrecta");assert.match(result.error??"",/^Esta acción pide tu segundo factor\./);assert.equal(f.state.adminCreated,0);});
   for(const mode of ["unconfigured","empty","wrong"]) await check(`${method}: clave ${mode} no llega al RPC`,async()=>{const f=fixture({unconfigured:mode==="unconfigured"});const result=await f.api[method](target,"admin",mode==="empty"?"":mode==="wrong"?randomBytes(24).toString("hex"):f.key);assert.ok(result.error);assert.equal(f.state.adminCreated,0);});
   await check(`${method}: datos inválidos no llegan al RPC`,async()=>{const f=fixture();assert.ok((await f.api[method]("not-uuid","admin",f.key)).error);assert.equal(f.state.adminCreated,0);});
   await check(`${method}: canal correcto liga actor verificado y decisión`,async()=>{const f=fixture();assert.equal((await f.api[method](target,"admin",f.key)).success,true);assert.deepEqual(JSON.parse(JSON.stringify(f.state.calls)),[{name:"admin_set_user_role_secure",args:{p_actor_id:actor,p_user_id:target,p_role:"admin",p_grant:method==="assignRole"}}]);});

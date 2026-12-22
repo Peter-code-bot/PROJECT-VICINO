@@ -21,6 +21,7 @@ import {
   limpiarCodigo,
   nombreDeFactor,
   qrComoDataUrl,
+  rutaDeVuelta,
   type FactorMfa,
 } from "./segundo-factor";
 
@@ -36,6 +37,28 @@ const totp = (id: string, status: "verified" | "unverified", created_at = "2026-
 
 test("se vuelve a los indicadores generales, que es donde vive el panel de metricas", () => {
   assert.equal(RUTA_METRICAS_PRODUCTO, enlaceEstadisticas("general"));
+});
+
+test("la vuelta sale de una lista cerrada: ni una ruta escrita a mano ni otro sitio", () => {
+  assert.equal(rutaDeVuelta("usuarios"), "/admin/users");
+  assert.equal(rutaDeVuelta("disputas"), "/admin/disputes");
+  assert.equal(rutaDeVuelta("usuarios-reportados"), "/admin/moderation/users");
+  assert.equal(rutaDeVuelta("denuncias"), "/admin/moderation/critical");
+  for (const otra of [
+    undefined,
+    null,
+    "",
+    "Usuarios",
+    "/admin/users",
+    "//otro.example",
+    "https://otro.example",
+    "javascript:alert(1)",
+    "constructor",
+    "__proto__",
+    ["usuarios"],
+  ]) {
+    assert.equal(rutaDeVuelta(otra), RUTA_METRICAS_PRODUCTO, String(otra));
+  }
 });
 
 // ---------------------------------------------------------------- pantalla

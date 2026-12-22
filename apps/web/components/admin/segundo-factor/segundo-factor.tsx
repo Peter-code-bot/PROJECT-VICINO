@@ -82,18 +82,18 @@ function reportar(etapa: Etapa, fallo: Fallo) {
  * layouts compartidos no se vuelven a pedir en una navegación blanda: con un
  * <Link> se vería el aviso de aal1 de antes aunque la sesión ya sea aal2.
  */
-function irAlPanel() {
-  window.location.replace(RUTA_METRICAS_PRODUCTO);
+function irAlPanel(destino: string) {
+  window.location.replace(destino);
 }
 
 /**
  * Pantalla del segundo factor (TOTP) de los admins: inscribir la app de
  * autenticación si no hay un factor verificado, o pedir el código si ya lo
- * hay. Al terminar, la sesión es aal2 y vuelve a los indicadores generales,
- * donde el panel de métricas ya carga. La lógica vive en
- * lib/admin/segundo-factor*.ts.
+ * hay. Al terminar, la sesión es aal2 y vuelve a `destino`; si no se dice otro,
+ * a los indicadores generales, donde el panel de métricas ya carga. La lógica
+ * vive en lib/admin/segundo-factor*.ts.
  */
-export function SegundoFactor() {
+export function SegundoFactor({ destino = RUTA_METRICAS_PRODUCTO }: { destino?: string }) {
   const [fase, setFase] = useState<Fase>({ tipo: "cargando" });
   // Una sola operación a la vez: mientras se prepara o se verifica no se
   // genera otro QR (eso borraría el factor que se está verificando).
@@ -154,7 +154,7 @@ export function SegundoFactor() {
 
   function salirAlPanel() {
     setFase({ tipo: "saliendo" });
-    irAlPanel();
+    irAlPanel(destino);
   }
 
   /** null = verificado: la pantalla se va al panel. */
@@ -203,10 +203,10 @@ export function SegundoFactor() {
               <h2 id="sf-verificada-titulo" className="font-heading text-lg font-semibold">
                 Tu sesión ya está verificada
               </h2>
-              <p className="text-sm text-muted-foreground">Ya puedes consultar las métricas de producto.</p>
+              <p className="text-sm text-muted-foreground">Ya puedes continuar en el panel.</p>
             </div>
           </div>
-          <EnlaceAlPanel texto="Ir al panel" />
+          <EnlaceAlPanel destino={destino} texto="Ir al panel" />
         </section>
       );
     case "otro_factor":
@@ -218,7 +218,7 @@ export function SegundoFactor() {
           <p className="text-sm text-muted-foreground">
             Tu cuenta tiene otro tipo de segundo factor que esta pantalla no maneja. Pide al equipo técnico que lo revise.
           </p>
-          <EnlaceAlPanel texto="Volver al panel" />
+          <EnlaceAlPanel destino={destino} texto="Volver al panel" />
         </section>
       );
     case "reto":
@@ -231,8 +231,7 @@ export function SegundoFactor() {
           </h2>
           <p className="text-sm text-muted-foreground">
             Necesitas una app de autenticación en tu teléfono, como Google Authenticator, Microsoft Authenticator o
-            1Password. Se configura una sola vez; después, para ver las métricas de producto te pediremos el código que
-            muestre.
+            1Password. Se configura una sola vez; después, el panel te pedirá el código que muestre.
           </p>
           {fase.fallo ? <AvisoDeFallo fallo={fase.fallo} /> : null}
           <Button type="button" size="lg" className="min-h-12 w-full" loading={fase.preparando} onClick={() => void preparar()}>
@@ -261,10 +260,10 @@ export function SegundoFactor() {
  * Enlace normal, no <Link>: navegación dura a propósito (ver irAlPanel). Un
  * <Link> podría enseñar el panel cacheado con el aviso de aal1.
  */
-function EnlaceAlPanel({ texto }: { texto: string }) {
+function EnlaceAlPanel({ destino, texto }: { destino: string; texto: string }) {
   return (
     <a
-      href={RUTA_METRICAS_PRODUCTO}
+      href={destino}
       className="inline-flex min-h-11 items-center justify-center rounded-xl bg-card-2 px-4 text-sm font-semibold text-fg shadow-[inset_0_0_0_1px_var(--border)]"
     >
       {texto}

@@ -3,6 +3,7 @@
 import { revalidatePath } from "@/lib/revalidate-session";
 import * as Sentry from "@sentry/nextjs";
 import { requireAdmin } from "@/lib/auth/require-admin";
+import { avisoDeSegundoFactor, exigirSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { resolveDisputeSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 
@@ -22,6 +23,9 @@ export async function resolveDispute(args: ResolveDisputeArgs) {
   } catch {
     return { error: "No autorizado" };
   }
+
+  const factor = await exigirSegundoFactor(supabase);
+  if (!factor.ok) return { error: factor.error };
 
   const rate = await enforce(writeRateLimit, `write:${userId}`);
   if (!rate.ok) return { error: rate.error };
@@ -48,6 +52,9 @@ export async function resolveDispute(args: ResolveDisputeArgs) {
   });
 
   if (error) {
+    const avisoDeLaBase = avisoDeSegundoFactor(error);
+    if (avisoDeLaBase) return { error: avisoDeLaBase };
+
     // Log to Sentry without leaking the full error.message (may contain
     // PII from the RPC payload). Only the supabase code is safe to ship
     // as structured context. Follow-up MP07 #11 firma.

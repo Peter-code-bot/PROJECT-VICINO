@@ -83,10 +83,11 @@ producción. Se conservan sus registros.
 ## 3. Roles: solo con la clave del panel
 
 Las Server Actions `assignRole` y `removeRole` comprueban la sesión de admin y,
-justo después, la clave (`ADMIN_SECURITY_PASSWORD`), antes de la cuota de
-escritura y de la validación. Luego llaman a `admin_set_user_role_secure`, que
-solo acepta `service_role` (`20261011213000`). Sin la variable, rechazan el
-cambio con «Falta configurar la clave de seguridad del panel».
+justo después, el segundo factor (desde el #154) y la clave
+(`ADMIN_SECURITY_PASSWORD`), antes de la cuota de escritura y de la
+validación. Luego llaman a `admin_set_user_role_secure`, que solo acepta
+`service_role` (`20261011213000`). Sin la variable, rechazan el cambio con
+«Falta configurar la clave de seguridad del panel».
 
 **Lo que faltaba.** En producción quedaban dos funciones `SECURITY DEFINER`
 más viejas con `EXECUTE` para `authenticated`: `manage_user_role(uuid,

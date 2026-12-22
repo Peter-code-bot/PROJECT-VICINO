@@ -13,7 +13,7 @@ import test from "node:test";
 import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
 import { crearSupabaseFalso, type Fila, type OpcionesSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
 
-type Pagina = { default: () => Promise<unknown> };
+type Pagina = { default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
 
 /** Sustituye a la pantalla de cliente: aquí solo importa si la página la pinta. */
 function Pantalla() {
@@ -35,7 +35,7 @@ async function pintar(opciones: { usuario: OpcionesSupabaseFalso["usuario"]; rol
       "@/components/admin/segundo-factor/segundo-factor": { SegundoFactor: Pantalla },
     },
   });
-  return pagina.default();
+  return pagina.default({ searchParams: Promise.resolve({}) });
 }
 
 test("un admin ve la pantalla del segundo factor", async () => {

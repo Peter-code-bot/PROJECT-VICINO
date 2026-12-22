@@ -4,12 +4,18 @@ import { requireAdmin } from "@/lib/auth/require-admin";
 import { assignRoleSchema, removeRoleSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { comprobarClaveDeSeguridad } from "@/lib/admin/clave-de-seguridad";
+import { exigirSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function assignRole(userId: string, role: string, claveDeSeguridad?: string) {
   const { supabase, user } = await requireAdmin();
 
-  // La clave va PRIMERO, antes de la cuota de escritura y de la validacion:
+  // Aqui es donde se comprueba el segundo factor de los roles: el RPC de abajo
+  // corre como service_role y no ve la sesion del admin.
+  const factor = await exigirSegundoFactor(supabase);
+  if (!factor.ok) return { error: factor.error };
+
+  // La clave va antes de la cuota de escritura y de la validacion:
   // repartir el rol de admin es el movimiento mas caro del panel y no puede
   // depender de un clic suelto en una sesion abierta. Ver
   // lib/admin/clave-de-seguridad.ts.
@@ -42,6 +48,9 @@ export async function assignRole(userId: string, role: string, claveDeSeguridad?
 
 export async function removeRole(userId: string, role: string, claveDeSeguridad?: string) {
   const { supabase, user } = await requireAdmin();
+
+  const factor = await exigirSegundoFactor(supabase);
+  if (!factor.ok) return { error: factor.error };
 
   const clave = await comprobarClaveDeSeguridad(user.id, claveDeSeguridad, {
     supabase,

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { cleanDisplayName, publicProfileName } from "@vicino/shared";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
+import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
+import { sesionConSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SellerBadge } from "@/components/shared/seller-badge";
 import { Constants } from "@/types/database.types";
@@ -32,7 +34,8 @@ export default async function AdminUsersPage({ searchParams }: Props) {
   // Solo admins (no moderadores). Esta pagina crea el cliente de servicio
   // para leer y buscar correos, asi que comprueba el rol ella misma: el guard
   // del layout no corre en una navegacion RSC parcial (lib/supabase/admin.ts).
-  await requireAdminPage();
+  const { supabase } = await requireAdminPage();
+  const verificada = await sesionConSegundoFactor(supabase);
 
   const params = await searchParams;
   // Lo que se busca, lo que se repite en pantalla y lo que llevan los enlaces
@@ -66,6 +69,12 @@ export default async function AdminUsersPage({ searchParams }: Props) {
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
       <h1 className="text-xl font-bold">Usuarios</h1>
+
+      {!verificada && (
+        <AvisoSegundoFactor volver="usuarios">
+          Para dar o quitar roles, verifica antes tu sesión con tu segundo factor.
+        </AvisoSegundoFactor>
+      )}
 
       <div className="space-y-1.5">
         <form className="flex flex-col sm:flex-row flex-wrap gap-2">

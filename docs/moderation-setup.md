@@ -121,8 +121,9 @@ O desde el Dashboard: Database > Migrations > Apply.
 > única forma de no perderla al recrear el proyecto.
 
 ### 2.6 Asignar rol admin
-Desde el panel: `/admin/users` → «Hacer Admin» o «Hacer Mod», y la clave de
-seguridad del panel (`ADMIN_SECURITY_PASSWORD`, solo en el entorno de Vercel).
+Desde el panel: `/admin/users` → «Hacer Admin» o «Hacer Mod», con el segundo
+factor verificado (2.8) y la clave de seguridad del panel
+(`ADMIN_SECURITY_PASSWORD`, solo en el entorno de Vercel).
 Es el único camino para una sesión: desde `20261118120000` ni `make_admin`
 ni `manage_user_role` se pueden llamar desde un cliente (ver
 `docs/ADMIN-USUARIOS-2026-11-18.md`).
@@ -143,6 +144,28 @@ pnpm install
 ```
 La dep `resend` ya quedó añadida a `apps/web/package.json`.
 
+### 2.8 Segundo factor de los admins
+Cada admin lo configura una vez en `/admin/segundo-factor` con una app de
+autenticación. Después, en cada sesión nueva, escribe el código una vez y ya
+puede hacer lo que lo pide:
+
+| Acción | Además del segundo factor | Dónde se comprueba |
+|---|---|---|
+| Dar o quitar roles | clave del panel | servidor (la base solo acepta al servidor) |
+| Suspender o restaurar una cuenta, también con «Resolver y ocultar» | clave del panel | servidor y base |
+| Registrar una denuncia presentada | clave del panel | servidor y base |
+| Resolver una disputa | — | servidor y base |
+| Ver las métricas de producto | — | servidor y base |
+
+En el servidor lo exige `apps/web/lib/admin/exigir-segundo-factor.ts`; en la
+base, `20261223100000_segundo_factor_acciones_admin.sql`. Una acción nueva de
+este tipo se añade en los dos sitios. Los agregados de `/admin/estadisticas`
+piden solo el rol (`actividad_panel_privada.es_admin_panel()`).
+
+**Teléfono perdido:** en el Dashboard de Supabase, Authentication → Users → la
+cuenta → Danger zone → «Remove MFA factors». Si fue un robo, que cambie también
+su contraseña.
+
 ---
 
 ## 3. Procedimiento ante reporte CSAM (acción humana)
@@ -161,7 +184,8 @@ infantil`:
    - Online: https://www.gob.mx/sspc/acciones-y-programas/ciberseguridad
 4. **Obtener folio o expediente** de la autoridad.
 5. **Registrar en panel admin:** `/admin/moderation/critical` → marcar el
-   reporte con el folio + notas.
+   reporte con el folio + notas. Pide el segundo factor (2.8) y la clave del
+   panel.
 6. **Conservar comprobantes ≥ 5 años** (carpeta legal segura).
 
 ---

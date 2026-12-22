@@ -5,6 +5,7 @@ import { revalidatePath } from "@/lib/revalidate-session";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { requireAdminOrModerator } from "@/lib/auth/require-admin-or-moderator";
 import { comprobarClaveDeSeguridad } from "@/lib/admin/clave-de-seguridad";
+import { avisoDeSegundoFactor, exigirSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import {
   dismissReportSchema,
   dismissReportsForTargetSchema,
@@ -54,6 +55,28 @@ function mensajeErrorModeracion(
     return "Parámetros inválidos para esta acción de moderación.";
   }
   return fallback;
+}
+
+/**
+ * Lo que piden suspender o restaurar a una persona y registrar una denuncia, en
+ * este orden: ser admin, el segundo factor y la clave de seguridad del panel.
+ */
+async function autorizarAccionDelicada(
+  accion: string,
+  claveDeSeguridad: string | undefined,
+  sinRol: string,
+) {
+  const ctx = await requireAdminSafe();
+  if (!ctx) return { ok: false as const, error: sinRol };
+  const { supabase, user: admin } = ctx;
+
+  const factor = await exigirSegundoFactor(supabase);
+  if (!factor.ok) return factor;
+
+  const clave = await comprobarClaveDeSeguridad(admin.id, claveDeSeguridad, { supabase, accion });
+  if (!clave.ok) return clave;
+
+  return { ok: true as const, supabase, admin };
 }
 
 export async function hideReview(reviewId: string) {
@@ -118,7 +141,7 @@ export async function approveReview(reviewId: string) {
 
 export async function resolveReport(
   reportId: string,
-  options: { hideTarget?: boolean; notes?: string } = {},
+  options: { hideTarget?: boolean; notes?: string; claveDeSeguridad?: string } = {},
 ) {
   const ctx = await requireAdminOrModerator();
   if (!ctx) return { error: "No autorizado" };
@@ -135,6 +158,33 @@ export async function resolveReport(
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
 
+  // Ocultar a una persona es suspenderla: pide lo mismo que suspendUser. De qué
+  // es el reporte lo dice la base; si no existe, contesta el RPC.
+  if (parsed.data.hide_target) {
+    const { data: reporte, error: errorDeLectura } = await ctx.supabase
+      .from("reports")
+      .select("target_type")
+      .eq("id", parsed.data.report_id)
+      .maybeSingle();
+    if (errorDeLectura) {
+      return {
+        error: mensajeErrorModeracion(
+          errorDeLectura,
+          "resolveReport",
+          "No se pudo resolver el reporte.",
+        ),
+      };
+    }
+    if (reporte?.target_type === "user") {
+      const permiso = await autorizarAccionDelicada(
+        "suspend_user",
+        options.claveDeSeguridad,
+        "Solo admin puede suspender usuarios",
+      );
+      if (!permiso.ok) return { error: permiso.error };
+    }
+  }
+
   const { error } = await ctx.supabase.rpc("moderate_resolve_report_atomic", {
     p_report_id: parsed.data.report_id,
     p_status: "resolved",
@@ -144,7 +194,9 @@ export async function resolveReport(
 
   if (error) {
     return {
-      error: mensajeErrorModeracion(error, "resolveReport", "No se pudo resolver el reporte."),
+      error:
+        avisoDeSegundoFactor(error) ??
+        mensajeErrorModeracion(error, "resolveReport", "No se pudo resolver el reporte."),
     };
   }
 
@@ -226,15 +278,13 @@ export async function dismissReportsForTarget(
 // =============================================================================
 
 export async function suspendUser(userId: string, claveDeSeguridad?: string) {
-  const ctx = await requireAdminSafe();
-  if (!ctx) return { error: "Solo admin puede suspender usuarios" };
-  const { supabase, user: admin } = ctx;
-
-  const clave = await comprobarClaveDeSeguridad(admin.id, claveDeSeguridad, {
-    supabase,
-    accion: "suspend_user",
-  });
-  if (!clave.ok) return { error: clave.error };
+  const permiso = await autorizarAccionDelicada(
+    "suspend_user",
+    claveDeSeguridad,
+    "Solo admin puede suspender usuarios",
+  );
+  if (!permiso.ok) return { error: permiso.error };
+  const { supabase, admin } = permiso;
 
   const rate = await enforce(writeRateLimit, `write:${admin.id}`);
   if (!rate.ok) return { error: rate.error };
@@ -252,7 +302,9 @@ export async function suspendUser(userId: string, claveDeSeguridad?: string) {
 
   if (error) {
     return {
-      error: mensajeErrorModeracion(error, "suspendUser", "No se pudo suspender al usuario."),
+      error:
+        avisoDeSegundoFactor(error) ??
+        mensajeErrorModeracion(error, "suspendUser", "No se pudo suspender al usuario."),
     };
   }
 
@@ -261,15 +313,13 @@ export async function suspendUser(userId: string, claveDeSeguridad?: string) {
 }
 
 export async function unsuspendUser(userId: string, claveDeSeguridad?: string) {
-  const ctx = await requireAdminSafe();
-  if (!ctx) return { error: "Solo admin puede restaurar usuarios" };
-  const { supabase, user: admin } = ctx;
-
-  const clave = await comprobarClaveDeSeguridad(admin.id, claveDeSeguridad, {
-    supabase,
-    accion: "unsuspend_user",
-  });
-  if (!clave.ok) return { error: clave.error };
+  const permiso = await autorizarAccionDelicada(
+    "unsuspend_user",
+    claveDeSeguridad,
+    "Solo admin puede restaurar usuarios",
+  );
+  if (!permiso.ok) return { error: permiso.error };
+  const { supabase, admin } = permiso;
 
   const rate = await enforce(writeRateLimit, `write:${admin.id}`);
   if (!rate.ok) return { error: rate.error };
@@ -287,7 +337,9 @@ export async function unsuspendUser(userId: string, claveDeSeguridad?: string) {
 
   if (error) {
     return {
-      error: mensajeErrorModeracion(error, "unsuspendUser", "No se pudo restaurar al usuario."),
+      error:
+        avisoDeSegundoFactor(error) ??
+        mensajeErrorModeracion(error, "unsuspendUser", "No se pudo restaurar al usuario."),
     };
   }
 
@@ -373,15 +425,13 @@ export async function markAuthorityNotified(
   notes?: string,
   claveDeSeguridad?: string,
 ) {
-  const ctx = await requireAdminSafe();
-  if (!ctx) return { error: "Solo admin" };
-  const { supabase, user: admin } = ctx;
-
-  const clave = await comprobarClaveDeSeguridad(admin.id, claveDeSeguridad, {
-    supabase,
-    accion: "mark_authority_notified",
-  });
-  if (!clave.ok) return { error: clave.error };
+  const permiso = await autorizarAccionDelicada(
+    "mark_authority_notified",
+    claveDeSeguridad,
+    "Solo admin",
+  );
+  if (!permiso.ok) return { error: permiso.error };
+  const { supabase, admin } = permiso;
 
   const rate = await enforce(writeRateLimit, `write:${admin.id}`);
   if (!rate.ok) return { error: rate.error };
@@ -407,11 +457,9 @@ export async function markAuthorityNotified(
 
   if (error) {
     return {
-      error: mensajeErrorModeracion(
-        error,
-        "markAuthorityNotified",
-        "No se pudo registrar la denuncia.",
-      ),
+      error:
+        avisoDeSegundoFactor(error) ??
+        mensajeErrorModeracion(error, "markAuthorityNotified", "No se pudo registrar la denuncia."),
     };
   }
 

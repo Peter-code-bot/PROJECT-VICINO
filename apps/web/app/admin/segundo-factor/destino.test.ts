@@ -7,11 +7,14 @@
  * sin las métricas. Aquí se abre la página REAL del destino y se comprueba que
  * pinta el panel, y que el enlace al segundo factor sale solo cuando falta.
  *
+ * Lo mismo con las páginas del panel cuyas acciones lo piden: avisan antes de
+ * que alguien escriba nada, y se vuelve a la página de la que se salió.
+ *
  *   cd apps/web && node --import tsx --test app/admin/segundo-factor/destino.test.ts
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RUTA_METRICAS_PRODUCTO } from "../../../lib/admin/segundo-factor";
+import { RUTA_METRICAS_PRODUCTO, VUELTAS_AL_PANEL, type VueltaAlPanel } from "../../../lib/admin/segundo-factor";
 import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
 import { crearSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
 
@@ -62,4 +65,84 @@ test("si a la sesion le falta el segundo factor, esa misma pagina enlaza a la pa
   const arbol = await abrirDestino({ estado: "requiere_verificacion" });
   assert.equal(buscarElementos(arbol, Panel).length, 1);
   assert.equal(buscarElementos(arbol, Aviso).length, 1);
+});
+
+// ------------------------------------------- las paginas con acciones delicadas
+
+const FILA = { id: "1", target_id: "2", reporter_id: "3", created_at: "2026-12-01T10:00:00Z", report: { id: "9", reporter_id: "3" } };
+
+/** Abre la pagina REAL a la que vuelve `volver` y devuelve los avisos que pinta. */
+async function avisosDe(volver: VueltaAlPanel, { aal = "aal1", rol = "admin", pendientes = [FILA] } = {}) {
+  const { cliente } = crearSupabaseFalso({
+    usuario: { id: "admin-1" },
+    tablas: { user_roles: [{ role: rol }], disputes: pendientes, reports: pendientes, critical_reports: pendientes },
+  });
+  const mfa = { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: aal }, error: null }) };
+  const pagina = await cargarReal<Pagina>(`app${VUELTAS_AL_PANEL[volver]}/page.tsx`, {
+    aislarEntrada: {
+      reales: [
+        "@/lib/auth/require-admin-page",
+        "@/lib/auth/require-admin-or-moderator-page",
+        "@/lib/admin/exigir-segundo-factor",
+        "@/lib/admin/busqueda-usuarios",
+        "@/types/database.types",
+      ],
+    },
+    stubs: {
+      "@/lib/supabase/server": { createClient: async () => ({ ...cliente, auth: { ...cliente.auth, mfa } }) },
+      "@/lib/admin/reporteros": { reporterosPorId: async () => new Map() },
+      "@/lib/admin/usuarios-del-panel": { leerUsuariosDelPanel: async () => ({ ok: false }) },
+      "@/lib/admin/cuentas-internas": { leerCuentasInternas: async () => ({ ok: false }) },
+      "@/components/admin/aviso-segundo-factor": { AvisoSegundoFactor: Aviso },
+    },
+  });
+  return buscarElementos(await pagina.default({ searchParams: Promise.resolve({}) }), Aviso);
+}
+
+for (const volver of Object.keys(VUELTAS_AL_PANEL) as VueltaAlPanel[]) {
+  test(`${VUELTAS_AL_PANEL[volver]}: avisa si falta el segundo factor, y el aviso trae de vuelta`, async () => {
+    const avisos = await avisosDe(volver);
+    assert.deepEqual(avisos.map((aviso) => aviso.props?.volver), [volver]);
+    assert.ok(avisos[0]?.props?.children, "dice para que se pide");
+    assert.equal((await avisosDe(volver, { aal: "aal2" })).length, 0);
+  });
+}
+
+test("no se avisa a quien modera, que no suspende cuentas, ni donde no hay nada pendiente", async () => {
+  assert.equal((await avisosDe("usuarios-reportados", { rol: "moderator" })).length, 0);
+  for (const volver of ["disputas", "usuarios-reportados", "denuncias"] as const) {
+    assert.equal((await avisosDe(volver, { pendientes: [] })).length, 0, volver);
+  }
+});
+
+test("el enlace del aviso lleva el nombre de la pagina, no su ruta", async () => {
+  const Enlace = () => null;
+  const { AvisoSegundoFactor } = await cargarReal<typeof import("../../../components/admin/aviso-segundo-factor")>(
+    "components/admin/aviso-segundo-factor.tsx",
+    { stubs: { "next/link": { default: Enlace } } },
+  );
+  const enlaces = (arbol: unknown) => buscarElementos(arbol, Enlace).map((enlace) => enlace.props?.href);
+  assert.deepEqual(enlaces(AvisoSegundoFactor({})), ["/admin/segundo-factor"]);
+  assert.deepEqual(enlaces(AvisoSegundoFactor({ volver: "disputas", children: "Para resolver" })), [
+    "/admin/segundo-factor?volver=disputas",
+  ]);
+});
+
+test("la pantalla vuelve a donde dice la direccion si esta en la lista; si no, a las metricas", async () => {
+  const Pantalla = () => null;
+  const { cliente } = crearSupabaseFalso({ usuario: { id: "admin-1" }, tablas: { user_roles: [{ role: "admin" }] } });
+  const pagina = await cargarReal<Pagina>("app/admin/segundo-factor/page.tsx", {
+    stubs: {
+      "@/lib/supabase/server": { createClient: async () => cliente },
+      "@/components/admin/segundo-factor/segundo-factor": { SegundoFactor: Pantalla },
+    },
+  });
+  for (const [direccion, esperado] of [
+    [{ volver: "disputas" }, "/admin/disputes"],
+    [{ volver: "https://otro.example" }, RUTA_METRICAS_PRODUCTO],
+    [{}, RUTA_METRICAS_PRODUCTO],
+  ] as Array<[Record<string, string>, string]>) {
+    const arbol = await pagina.default({ searchParams: Promise.resolve(direccion) });
+    assert.deepEqual(buscarElementos(arbol, Pantalla).map((pantalla) => pantalla.props?.destino), [esperado]);
+  }
 });

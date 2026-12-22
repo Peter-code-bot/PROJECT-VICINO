@@ -7,7 +7,8 @@
  * la app no tenía ninguna pantalla para inscribir ni usar un segundo factor:
  * con correo y contraseña la sesión se queda en aal1 y ningún admin podía ver
  * el panel. La pantalla vive en app/admin/segundo-factor; el TOTP lo valida
- * Supabase, aquí no se calcula ningún código.
+ * Supabase, aquí no se calcula ningún código. También lo piden las acciones
+ * delicadas del panel (lib/admin/exigir-segundo-factor.ts).
  *
  * NADA DE AQUÍ VE LA CLAVE NI EL CÓDIGO PARA MANDARLOS A NINGÚN SITIO: los
  * fallos se quedan con un motivo y un código de error de GoTrue saneado, nunca
@@ -23,6 +24,28 @@ import { esTope } from "@/lib/auth/con-tope";
  * página tiene el panel.
  */
 export const RUTA_METRICAS_PRODUCTO = "/admin/estadisticas?seccion=general";
+
+/**
+ * Las páginas con acciones que piden el segundo factor, por el nombre con que
+ * se pide la vuelta: /admin/segundo-factor?volver=usuarios. La lista es cerrada
+ * y la dirección nunca lleva una ruta: nadie puede preparar un enlace que mande
+ * a otro sitio a quien acaba de verificarse.
+ */
+export const VUELTAS_AL_PANEL = {
+  usuarios: "/admin/users",
+  disputas: "/admin/disputes",
+  "usuarios-reportados": "/admin/moderation/users",
+  denuncias: "/admin/moderation/critical",
+} as const;
+
+export type VueltaAlPanel = keyof typeof VUELTAS_AL_PANEL;
+
+/** A dónde se vuelve. Sin nombre, o con uno que no está en la lista, a las métricas de producto. */
+export function rutaDeVuelta(volver: unknown): string {
+  return typeof volver === "string" && Object.hasOwn(VUELTAS_AL_PANEL, volver)
+    ? VUELTAS_AL_PANEL[volver as VueltaAlPanel]
+    : RUTA_METRICAS_PRODUCTO;
+}
 
 /** TOTP de Supabase: seis dígitos cada 30 segundos. No es el largo del código
  *  del correo (lib/auth/otp-formato.ts), que depende de otra configuración. */
