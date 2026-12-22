@@ -41,6 +41,7 @@ final class VicinoBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(VicinoVideoPlugin())
+        bridge?.registerPluginInstance(VicinoAvisosPlugin())
         guard let webView else { return }
         cromo.instalar(en: webView.configuration.userContentController)
         cromo.montar(sobre: webView)
