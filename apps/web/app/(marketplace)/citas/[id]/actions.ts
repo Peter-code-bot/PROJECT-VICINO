@@ -4,6 +4,8 @@ import { avisarCancelacion } from "@/lib/citas/avisar-cancelacion";
 import { revalidatePath } from "@/lib/revalidate-session";
 import { createClient } from "@/lib/supabase/server";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
+import * as Sentry from "@sentry/nextjs";
+import { traducirError } from "@/lib/errores/traducir";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 
 export async function cancelAppointment(appointmentId: string): Promise<{ ok: boolean; message?: string }> {
@@ -48,7 +50,7 @@ export async function cancelAppointment(appointmentId: string): Promise<{ ok: bo
     .update({ status: "cancelled" })
     .eq("id", appointmentId);
 
-  if (error) return { ok: false, message: error.message };
+  if (error) return { ok: false, message: traducirError(error, "No se pudo cancelar la cita. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "cancelAppointment" } })) };
 
   await avisarCancelacion({ supabase, userId: user.id }, { ...cita, titulo: cita.products_services?.titulo ?? null });
 

@@ -107,13 +107,13 @@ test("real profile action authenticates, validates, and awaits global cache inva
     "@/lib/supabase/server": { createClient: async () => ({ auth: { getUser: async () => ({ data: { user: actor ? { id: actor } : null } }) }, rpc: async () => { writes++; return { error: fail ? { message: "offline" } : null }; } }) },
     "@/lib/rate-limit": { writeRateLimit: {}, enforce: async () => ({ ok: true }) },
     "@/lib/revalidate-session": { revalidatePath: async (route: string, type: string) => { await Promise.resolve(); assert.equal(route, "/"); assert.equal(type, "layout"); invalidated = true; } },
-    "@sentry/nextjs": {},
+    "@sentry/nextjs": { captureException: () => undefined },
   });
   const form = new FormData(); form.set("nombre", store.nombre); form.set("es_vendedor", "on"); form.set("seller_type", "business");
   assert.ok((await updateProfile(form)).error); assert.equal(writes, 0);
   form.set("nombre_negocio", "Zafiro"); actor = null;
   assert.equal((await updateProfile(form)).error, "No autenticado"); assert.equal(writes, 0);
-  actor = store.id; fail = true; assert.equal((await updateProfile(form)).error, "offline"); assert.equal(invalidated, false);
+  actor = store.id; fail = true; assert.equal((await updateProfile(form)).error, "No se pudo guardar tu perfil. Intenta de nuevo."); assert.equal(invalidated, false);
   fail = false; assert.equal((await updateProfile(form)).success, true); assert.equal(invalidated, true);
 });
 

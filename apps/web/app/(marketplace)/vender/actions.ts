@@ -8,6 +8,7 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { createProductSchema, updateProductSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
+import { traducirError } from "@/lib/errores/traducir";
 import { cleanupRemovedMedia } from "@/lib/media/cleanup";
 import { VIDEO_EXT_RE } from "@/lib/video-thumbnail";
 import type { MediaAssetInsert } from "@vicino/shared";
@@ -806,7 +807,7 @@ export async function toggleProductStatus(id: string, newStatus: "disponible" | 
     .maybeSingle();
 
   if (error) {
-    return { error: error.message };
+    return { error: traducirError(error, "No se pudo cambiar la visibilidad. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "toggleProductStatus" } })) };
   }
 
   if (!updated) {

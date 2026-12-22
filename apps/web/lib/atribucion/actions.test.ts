@@ -205,7 +205,7 @@ test("appointment notices survive a missing analytics column without retrying ot
       // El aviso de cita pasa por el nucleo de enviar (lib/chat/nucleos/enviar.ts).
       aislarEntrada: { reales: ["@vicino/shared", "@/lib/chat/nucleos/enviar", "@/lib/chat/quitar-etiquetas"] },
       stubs: {
-        "@sentry/nextjs": {},
+        "@sentry/nextjs": { captureException: () => undefined },
         "@/lib/rate-limit": { enforce: async () => ({ ok: true }) },
         "@/lib/supabase/server": { createClient: async () => ({
           auth: { getUser: async () => ({ data: { user: { id: TOKEN } } }) },
@@ -221,7 +221,7 @@ test("appointment notices survive a missing analytics column without retrying ot
     const respuesta = await actions.avisarCitaEnChat({ sellerId: "22222222-2222-4222-8222-222222222222",
       productId: "33333333-3333-4333-8333-333333333333", tituloProducto: "Prueba", fecha: "2026-12-15", hora: "10:00" });
     if (error?.message === "Another column is missing") {
-      assert.deepEqual(respuesta, { error: error.message });
+      assert.deepEqual(respuesta, { error: "No se pudo enviar el mensaje. Intenta de nuevo." });
       assert.deepEqual(marcas, [true]);
     } else {
       assert.ok("success" in respuesta && respuesta.success);
