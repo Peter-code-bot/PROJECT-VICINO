@@ -164,8 +164,8 @@ infantil`:
    panel admin en una sesión privada.
 2. **Recopilar evidencia:** capturas del contenido, target_id, reporter info.
    Comprobar en el panel si ya está oculto: una cuenta no se oculta sola, y el
-   contenido tampoco cuando esa persona ya reportó tres veces por este motivo en
-   24 horas.
+   contenido puede no estarlo si esa persona ya reportó tres veces por este motivo
+   en 24 horas.
 3. **Presentar denuncia:**
    - **Policía Cibernética CDMX:** policia.cibernetica@ssc.cdmx.gob.mx · 55 5242-5100 ext 5086
    - **Policía Cibernética Puebla:** 222 219 8155
@@ -265,8 +265,9 @@ nativa via Capacitor plugin de gestos.
 ### 5.7 CSAM auto-hide unilateral sin threshold (known tradeoff)
 A diferencia del auto-hide normal (`auto_hide_on_threshold` requiere 3+
 reportes activos), CSAM dispara `handle_child_safety_report` con un solo
-reporte. El target queda oculto inmediatamente, sin importar quién reporta
-ni si el reporte es genuino.
+reporte (en un evento, `reporte_oculta_evento`). El contenido queda oculto
+inmediatamente, sea o no genuino el reporte, salvo que esa cuenta ya lleve tres
+por este motivo en 24 horas.
 
 **Riesgo de abuso:** un atacante con 1 cuenta puede reportar a un competidor
 o a contenido legítimo con `reason='child_safety'` y ese target queda oculto

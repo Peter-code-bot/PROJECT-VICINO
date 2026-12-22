@@ -1,5 +1,5 @@
 /**
- * Webhook handler de Supabase Database Webhook para tabla `reports`.
+ * La llama el trigger `report-notifier` al guardar una fila en `reports`.
  *
  * Recibe POST con payload { type, table, record, old_record } cuando
  * Supabase detecta INSERT/UPDATE/DELETE en public.reports. Aquí solo
