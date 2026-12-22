@@ -77,7 +77,8 @@ export function CampoWhatsApp({ inicial, activo }: { inicial: string; activo: bo
       >
         {!telefono.pais && <option value="">Internacional</option>}
         {PAISES_WHATSAPP.map(({ pais, nombre, lada }) => (
-          <option key={pais} value={pais}>{nombre} (+{lada})</option>
+          // El servidor y el teléfono no siempre le dicen igual al país.
+          <option key={pais} value={pais} suppressHydrationWarning>{nombre} (+{lada})</option>
         ))}
       </select>
       <input
