@@ -36,8 +36,8 @@ interface Config {
   errorInscribir?: unknown;
   inscrito?: { id: string; totp: { qr_code: string; secret: string; uri: string } };
   errorVerificar?: unknown;
-  /** Método que se queda colgado para siempre. */
-  colgar?: keyof ApiMfa;
+  /** Métodos que se quedan colgados para siempre. */
+  colgar?: Array<keyof ApiMfa>;
   /** Método que lanza en vez de devolver { error }. */
   lanzar?: keyof ApiMfa;
 }
@@ -46,7 +46,7 @@ function apiFalsa(config: Config = {}) {
   const llamadas: Array<{ metodo: keyof ApiMfa; args?: unknown }> = [];
   const responder = <T>(metodo: keyof ApiMfa, args: unknown, respuesta: () => T): Promise<T> => {
     llamadas.push({ metodo, args });
-    if (config.colgar === metodo) return new Promise<T>(() => {});
+    if (config.colgar?.includes(metodo)) return new Promise<T>(() => {});
     if (config.lanzar === metodo) return Promise.reject(new TypeError("fallo de programacion"));
     return Promise.resolve(respuesta());
   };
@@ -108,7 +108,7 @@ test("un fallo al leer el nivel corta antes de pedir los factores", async () => 
 });
 
 test("una llamada colgada no deja la pantalla cargando para siempre", async () => {
-  const { api } = apiFalsa({ colgar: "listFactors" });
+  const { api } = apiFalsa({ colgar: ["listFactors"] });
   const estado = await cargarEstado(api, 20);
   assert.equal(!estado.ok && estado.fallo.motivo, "tope");
 });
@@ -206,7 +206,7 @@ test("sin un QR utilizable se sigue adelante: la clave se puede escribir a mano"
 });
 
 test("una inscripcion colgada acaba en tope", async () => {
-  const { api } = apiFalsa({ colgar: "enroll" });
+  const { api } = apiFalsa({ colgar: ["enroll"] });
   const preparacion = await prepararInscripcion(api, AHORA, 20);
   assert.equal(preparacion.tipo === "fallo" && preparacion.fallo.motivo, "tope");
 });
@@ -229,10 +229,12 @@ test("con seis digitos se reta y verifica ese factor con ese codigo", async () =
 });
 
 test("un codigo equivocado vuelve como fallo de codigo, sin reporte", async () => {
-  const { api } = apiFalsa({ errorVerificar: errorAuth("mfa_verification_failed", 422) });
+  const { api, metodos } = apiFalsa({ errorVerificar: errorAuth("mfa_verification_failed", 422) });
   const resultado = await verificarCodigo(api, "f1", "123456");
   assert.equal(!resultado.ok && resultado.fallo.motivo, "codigo");
   assert.equal(!resultado.ok && resultado.fallo.reportar, false);
+  // La respuesta llegó: no hay nada que volver a leer.
+  assert.deepEqual(metodos(), ["challengeAndVerify"]);
 });
 
 test("el factor borrado mientras se escribia el codigo pide empezar de nuevo", async () => {
@@ -243,7 +245,43 @@ test("el factor borrado mientras se escribia el codigo pide empezar de nuevo", a
 });
 
 test("una verificacion colgada acaba en tope", async () => {
-  const { api } = apiFalsa({ colgar: "challengeAndVerify" });
+  const { api, metodos } = apiFalsa({ colgar: ["challengeAndVerify"] });
   const resultado = await verificarCodigo(api, "f1", "123456", 20);
   assert.equal(!resultado.ok && resultado.fallo.motivo, "tope");
+  // Antes de decir que tardó demasiado se mira si la sesión ya subió.
+  assert.deepEqual(metodos(), ["challengeAndVerify", "getAuthenticatorAssuranceLevel"]);
+});
+
+test("si la verificacion termina despues del tope y la sesion ya es aal2, vale", async () => {
+  // Como en supabase-js: la verificación tiene tomado el candado de la sesión,
+  // así que leer el nivel espera a que termine.
+  let nivel = "aal1";
+  let candado: Promise<void> = Promise.resolve();
+  const api: ApiMfa = {
+    ...apiFalsa().api,
+    challengeAndVerify: async () => {
+      candado = new Promise<void>((listo) => setTimeout(listo, 130)).then(() => {
+        nivel = "aal2";
+      });
+      await candado;
+      return { data: {}, error: null };
+    },
+    getAuthenticatorAssuranceLevel: async () => {
+      await candado;
+      return { data: { currentLevel: nivel }, error: null };
+    },
+  };
+  assert.deepEqual(await verificarCodigo(api, "f1", "123456", 100), { ok: true });
+});
+
+test("si tras el tope tampoco se puede leer el nivel, queda el aviso del tope", async () => {
+  const sinNivel: Config[] = [
+    { colgar: ["challengeAndVerify", "getAuthenticatorAssuranceLevel"] },
+    { colgar: ["challengeAndVerify"], lanzar: "getAuthenticatorAssuranceLevel" },
+    { colgar: ["challengeAndVerify"], errorNivel: errorAuth(undefined, 0, "AuthRetryableFetchError") },
+  ];
+  for (const config of sinNivel) {
+    const resultado = await verificarCodigo(apiFalsa(config).api, "f1", "123456", 20);
+    assert.equal(!resultado.ok && resultado.fallo.motivo, "tope");
+  }
 });

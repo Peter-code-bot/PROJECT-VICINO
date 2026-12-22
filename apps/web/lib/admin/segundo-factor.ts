@@ -2,7 +2,7 @@
  * Segundo factor (TOTP) de los admins: lo que decide la pantalla, sin React
  * ni red, para poder probarlo (segundo-factor.test.ts).
  *
- * POR QUE EXISTE. El panel de métricas de /admin exige una sesión aal2
+ * POR QUE EXISTE. El panel de métricas de producto exige una sesión aal2
  * (lib/metricas/read-report.server.ts y la RPC obtener_metricas_admin), pero
  * la app no tenía ninguna pantalla para inscribir ni usar un segundo factor:
  * con correo y contraseña la sesión se queda en aal1 y ningún admin podía ver
@@ -14,6 +14,15 @@
  * con el mensaje del error.
  */
 import { esTope } from "@/lib/auth/con-tope";
+
+/**
+ * La página que pinta el panel de métricas de producto: a donde se vuelve con
+ * la sesión ya verificada. Es enlaceEstadisticas("general") escrito a mano para
+ * no llevar el catálogo de estadísticas al navegador; segundo-factor.test.ts
+ * comprueba que coinciden y app/admin/segundo-factor/destino.test.ts, que esa
+ * página tiene el panel.
+ */
+export const RUTA_METRICAS_PRODUCTO = "/admin/estadisticas?seccion=general";
 
 /** TOTP de Supabase: seis dígitos cada 30 segundos. No es el largo del código
  *  del correo (lib/auth/otp-formato.ts), que depende de otra configuración. */

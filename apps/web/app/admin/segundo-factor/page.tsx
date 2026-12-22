@@ -4,10 +4,11 @@ import { SegundoFactor } from "@/components/admin/segundo-factor/segundo-factor"
 export const metadata = { title: "Segundo factor — VICINO" };
 
 /**
- * Segundo factor (TOTP) para los admins. El panel de métricas de /admin exige
- * una sesión aal2 (lib/metricas/read-report.server.ts y la RPC
- * obtener_metricas_admin); aquí se inscribe la app de autenticación o se
- * escribe su código, todo en el navegador con supabase-js.
+ * Segundo factor (TOTP) para los admins. El panel de métricas de producto, en
+ * los indicadores generales de /admin/estadisticas, exige una sesión aal2
+ * (lib/metricas/read-report.server.ts y la RPC obtener_metricas_admin); aquí
+ * se inscribe la app de autenticación o se escribe su código, todo en el
+ * navegador con supabase-js.
  */
 export default async function SegundoFactorPage() {
   // El layout de /admin ya exige el rol, pero no corre en una navegación RSC

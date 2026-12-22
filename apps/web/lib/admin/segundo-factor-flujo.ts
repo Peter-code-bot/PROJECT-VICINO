@@ -122,10 +122,28 @@ export async function prepararInscripcion(api: ApiMfa, ahora: Date, topeMs: numb
 
 export type Verificacion = { ok: true } | { ok: false; fallo: Fallo };
 
+/** Lo que se espera, como mucho, para releer el nivel después de un tope. */
+const TOPE_RELECTURA_MS = 5_000;
+
+/** Si la sesión ya es aal2. Ante cualquier duda, no: se enseña el fallo que ya había. */
+async function sesionYaVerificada(api: ApiMfa, topeMs: number): Promise<boolean> {
+  try {
+    const { data } = await conTope(api.getAuthenticatorAssuranceLevel(), topeMs);
+    return data?.currentLevel === "aal2";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Verifica un código de seis dígitos contra el factor. Sin seis dígitos no se
  * llama a Supabase. Si sale bien, supabase-js ya guardó la sesión aal2 (en las
  * cookies de @supabase/ssr) y la página puede volver al panel.
+ *
+ * Un tope no dice que haya fallado: la petición sigue viva y puede terminar
+ * bien un momento después (lib/auth/con-tope.ts). Antes de decir que tardó
+ * demasiado se vuelve a leer el nivel, que en supabase-js espera a que la
+ * verificación suelte la sesión.
  */
 export async function verificarCodigo(
   api: ApiMfa,
@@ -138,6 +156,8 @@ export async function verificarCodigo(
     const { error } = await conTope(api.challengeAndVerify({ factorId, code: codigo }), topeMs);
     return error ? { ok: false, fallo: falloDeError(error, "verificar") } : { ok: true };
   } catch (error) {
-    return { ok: false, fallo: falloDeError(error, "verificar") };
+    const fallo = falloDeError(error, "verificar");
+    if (fallo.motivo === "tope" && (await sesionYaVerificada(api, Math.min(topeMs, TOPE_RELECTURA_MS)))) return { ok: true };
+    return { ok: false, fallo };
   }
 }

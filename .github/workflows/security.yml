@@ -291,10 +291,10 @@ jobs:
       # una sesion aal2 y no habia pantalla para darla. Aqui van que pantalla
       # toca segun los factores y el aal, la validacion del codigo, el QR, los
       # fallos sin detalles internos, el orden de las llamadas a Supabase
-      # (quitar los TOTP colgados antes de inscribir) y que la pagina es solo
-      # para admins.
+      # (quitar los TOTP colgados antes de inscribir), que la pagina es solo
+      # para admins y que al verificar se vuelve a la pagina del panel.
       - name: Segundo factor de admins
-        run: cd apps/web && node --import tsx --test lib/admin/segundo-factor.test.ts lib/admin/segundo-factor-flujo.test.ts app/admin/segundo-factor/guarda.test.ts
+        run: cd apps/web && node --import tsx --test lib/admin/segundo-factor.test.ts lib/admin/segundo-factor-flujo.test.ts app/admin/segundo-factor/guarda.test.ts app/admin/segundo-factor/destino.test.ts
 
       - name: Estadísticas de administración y recorrido de compra
         run: |

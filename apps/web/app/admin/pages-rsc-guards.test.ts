@@ -145,6 +145,7 @@ async function cargarPagina(
 
 const ADMIN_ONLY_PAGES = [
   "app/admin/estadisticas/page.tsx",
+  "app/admin/segundo-factor/page.tsx",
   "app/admin/users/page.tsx",
   "app/admin/verifications/page.tsx",
   "app/admin/comunidades/page.tsx",
@@ -161,7 +162,7 @@ const MODERATION_PAGES = [
   "app/admin/moderation/community-posts/page.tsx",
 ] as const;
 
-test("invitados y cuentas sin rol reciben notFound en las 13 rutas admin sin tocar service_role", async () => {
+test("invitados y cuentas sin rol reciben notFound en las 14 rutas admin sin tocar service_role", async () => {
   const todas = ["app/admin/page.tsx", ...ADMIN_ONLY_PAGES, ...MODERATION_PAGES] as const;
   for (const perfil of [{ label: "guest", user: null, roles: [] }, { label: "user", user: { id: "u-1" }, roles: [] }]) {
     for (const pagina of todas) {

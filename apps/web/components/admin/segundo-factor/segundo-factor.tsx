@@ -5,7 +5,15 @@ import { reportarMensaje } from "@/lib/observability/reportar";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
-import { etiquetaDeFactor, etiquetasDeFallo, type Etapa, type FactorMfa, type Fallo, type Pantalla } from "@/lib/admin/segundo-factor";
+import {
+  etiquetaDeFactor,
+  etiquetasDeFallo,
+  RUTA_METRICAS_PRODUCTO,
+  type Etapa,
+  type FactorMfa,
+  type Fallo,
+  type Pantalla,
+} from "@/lib/admin/segundo-factor";
 import {
   cargarEstado,
   prepararInscripcion,
@@ -69,19 +77,20 @@ function reportar(etapa: Etapa, fallo: Fallo) {
 
 /**
  * Vuelta al panel con navegación DURA. El caché del router del cliente guarda
- * /admin hasta 30 s (staleTimes.dynamic en next.config.ts) y los layouts
- * compartidos no se vuelven a pedir en una navegación blanda: con un <Link>
- * se vería el aviso de aal1 de antes aunque la sesión ya sea aal2.
+ * la página del panel hasta 30 s (staleTimes.dynamic en next.config.ts) y los
+ * layouts compartidos no se vuelven a pedir en una navegación blanda: con un
+ * <Link> se vería el aviso de aal1 de antes aunque la sesión ya sea aal2.
  */
 function irAlPanel() {
-  window.location.replace("/admin");
+  window.location.replace(RUTA_METRICAS_PRODUCTO);
 }
 
 /**
  * Pantalla del segundo factor (TOTP) de los admins: inscribir la app de
  * autenticación si no hay un factor verificado, o pedir el código si ya lo
- * hay. Al terminar, la sesión es aal2 y vuelve a /admin, donde el panel de
- * métricas ya carga. La lógica vive en lib/admin/segundo-factor*.ts.
+ * hay. Al terminar, la sesión es aal2 y vuelve a los indicadores generales,
+ * donde el panel de métricas ya carga. La lógica vive en
+ * lib/admin/segundo-factor*.ts.
  */
 export function SegundoFactor() {
   const [fase, setFase] = useState<Fase>({ tipo: "cargando" });
@@ -235,12 +244,14 @@ export function SegundoFactor() {
   }
 }
 
-/** Enlace normal, no <Link>: navegación dura a propósito (ver irAlPanel). */
+/**
+ * Enlace normal, no <Link>: navegación dura a propósito (ver irAlPanel). Un
+ * <Link> podría enseñar el panel cacheado con el aviso de aal1.
+ */
 function EnlaceAlPanel({ texto }: { texto: string }) {
   return (
-    // eslint-disable-next-line @next/next/no-html-link-for-pages -- un <Link> podría enseñar el /admin cacheado con el aviso de aal1
     <a
-      href="/admin"
+      href={RUTA_METRICAS_PRODUCTO}
       className="inline-flex min-h-11 items-center justify-center rounded-xl bg-card-2 px-4 text-sm font-semibold text-fg shadow-[inset_0_0_0_1px_var(--border)]"
     >
       {texto}

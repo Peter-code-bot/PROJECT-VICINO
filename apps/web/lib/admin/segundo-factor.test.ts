@@ -6,7 +6,9 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { enlaceEstadisticas } from "./estadisticas-catalogo";
 import {
+  RUTA_METRICAS_PRODUCTO,
   agruparClave,
   claveNormalizada,
   codigoCompleto,
@@ -28,6 +30,12 @@ const totp = (id: string, status: "verified" | "unverified", created_at = "2026-
   status,
   friendly_name: `Autenticador ${id}`,
   created_at,
+});
+
+// ----------------------------------------------------------------- destino
+
+test("se vuelve a los indicadores generales, que es donde vive el panel de metricas", () => {
+  assert.equal(RUTA_METRICAS_PRODUCTO, enlaceEstadisticas("general"));
 });
 
 // ---------------------------------------------------------------- pantalla

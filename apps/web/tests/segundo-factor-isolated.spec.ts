@@ -10,6 +10,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { RUTA_METRICAS_PRODUCTO } from "../lib/admin/segundo-factor";
 
 const requireLocal = createRequire(path.resolve(__dirname, "../package.json"));
 const esbuild = requireLocal(requireLocal.resolve("esbuild", { paths: [requireLocal.resolve("tsx")] })) as {
@@ -216,7 +217,7 @@ test("inscripcion: quita el colgado, muestra QR y clave, rechaza un codigo malo 
   await page.screenshot({ path: testInfo.outputPath("escanear.png"), fullPage: true });
 
   await page.getByRole("button", { name: "Verificar y activar" }).click();
-  await page.waitForURL(`${ORIGEN}/admin`);
+  await page.waitForURL(`${ORIGEN}${RUTA_METRICAS_PRODUCTO}`);
 });
 
 test("reto: con un factor verificado pide el codigo, enfoca el campo y vuelve al panel", async ({ page }) => {
@@ -228,7 +229,7 @@ test("reto: con un factor verificado pide el codigo, enfoca el campo y vuelve al
   expect(await sinScrollHorizontal(page)).toBe(true);
   await campo.fill("123456");
   await page.getByRole("button", { name: "Verificar", exact: true }).click();
-  await page.waitForURL(`${ORIGEN}/admin`);
+  await page.waitForURL(`${ORIGEN}${RUTA_METRICAS_PRODUCTO}`);
 });
 
 test("reto con varios factores: deja elegir y verifica el elegido", async ({ page }) => {
@@ -243,13 +244,13 @@ test("reto con varios factores: deja elegir y verifica el elegido", async ({ pag
   await page.getByRole("radio", { name: "Autenticador viejo" }).check();
   await page.getByLabel("Código de 6 dígitos", { exact: true }).fill("123456");
   await page.getByRole("button", { name: "Verificar", exact: true }).click();
-  await page.waitForURL(`${ORIGEN}/admin`);
+  await page.waitForURL(`${ORIGEN}${RUTA_METRICAS_PRODUCTO}`);
 });
 
 test("con la sesion ya en aal2 no pide nada y enlaza al panel", async ({ page }) => {
   await montar(page, { nivel: "aal2", factores: [totp("bueno", "verified")], codigoBueno: "123456" });
   await expect(page.getByRole("heading", { name: "Tu sesión ya está verificada" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Ir al panel" })).toHaveAttribute("href", "/admin");
+  await expect(page.getByRole("link", { name: "Ir al panel" })).toHaveAttribute("href", RUTA_METRICAS_PRODUCTO);
   expect(await llamadas(page)).toEqual(["aal"]);
 });
 
