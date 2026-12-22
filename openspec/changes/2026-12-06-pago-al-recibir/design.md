@@ -239,11 +239,22 @@ evento **normalizado** (`reserva.autorizada`, `reserva.fallida`, `pago.capturado
 `pago.anulado`, `reembolso.creado`, `contracargo.abierto`, `contracargo.cerrado`,
 `cuenta.actualizada`) y la orden se busca por `pago_externo_id` **y** cuenta. Un capturado,
 anulado o reembolso que no nace de una operacion de VICINO es **fuera de banda** (C1.3):
-orden a `en_disputa`, vendedor `suspendida`, alerta y, si no habia codigo verificado,
-operacion de reembolso total. El estado del pago releido manda sobre el tipo del evento. Una
+orden a `en_disputa`, vendedor `suspendida`, alerta y, si no habia codigo verificado, operacion
+de reembolso por lo que falte devolver. El estado del pago releido manda sobre el tipo del evento. Una
 anulacion por vencimiento de la autorizacion (`cancellation_reason = 'automatic'`) no es fuera
 de banda: la orden pasa a `cancelada` sin suspender a nadie, con alerta si habia codigo
 verificado (decidido por recomendacion).
+
+Cada fila del buzon se aplica **una sola vez**: viaja su id (`eventoId`) y la base la bloquea,
+la aplica y la marca procesada en la misma transaccion. Una relectura (`sincronizar`) no trae id
+y por eso solo cuenta lo que la orden aun no tiene anotado: una captura, una anulacion o un
+reembolso que ya estan no vuelven a contar como fuera de banda. Con un reclamo o un contracargo
+abierto, la orden no vuelve de `en_disputa` a `cobrada` (decidido por recomendacion, 21-dic). Un
+contracargo que llega antes de anotar la captura da el mismo resultado que si llegara despues: abierto,
+la orden queda `en_disputa`; perdido, su monto se anota con la captura.
+`monto_reembolsado` incluye lo perdido en contracargos y la cifra del proveedor no: antes de
+compararlas, se le suma. Un reembolso pendiente pide al proveedor a lo mas lo que falta por devolver, y
+con eso queda hecho: el vendedor o el banco pudieron devolver una parte despues de pedirlo.
 
 ## 7. Proveedor
 
@@ -269,7 +280,8 @@ pago. Las firmas exactas de cada metodo estan en el contrato de `tasks.md` (por 
 
 `ResultadoOperacion` distingue `ok`, `rechazo` (definitivo) y `desconocido` (red, 5xx,
 tiempo agotado): con `desconocido` la operacion queda `pendiente` y el trabajador **consulta
-antes de reintentar** (C5.3). La clave de idempotencia es el `id` de la fila de
+antes de reintentar** (C5.3), cada vez mas tarde (hasta 30 min); lo mismo si el pago releido no
+refleja un `ok`. La clave de idempotencia es el `id` de la fila de
 `pagos_operaciones`, estable entre reintentos (C5.2). Las claves de Stripe caducan a las
 24 h: una operacion con mas de 20 h solo se reintenta despues de `consultarPago`.
 
