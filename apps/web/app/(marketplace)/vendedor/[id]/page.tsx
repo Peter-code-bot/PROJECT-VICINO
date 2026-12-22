@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { ProfileHeader } from "../../perfil/profile-header";
 import { ProfileTabs } from "../../perfil/profile-tabs";
 import { EnlacesNegocio } from "@/components/profile/enlaces-negocio";
+import { CatalogQueryState } from "@/components/shared/catalog-query-state";
+import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { OfertaLealtad } from "@/components/lealtad/oferta-lealtad";
 import { membresiaPropiaEn, programaActivoDe } from "@/lib/lealtad/datos";
 import * as Sentry from "@sentry/nextjs";
@@ -25,6 +27,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: name };
 }
 
+/** Avisa del fallo de una lectura y lo devuelve listo para pintar; null si no fallo. */
+function falloDe(error: unknown, query: string) {
+  if (!error) return null;
+  Sentry.captureException(error, { tags: { surface: "vendedor", query } });
+  return catalogFailure(error);
+}
+
 export default async function VendedorPage({ params }: Props) {
   const { id } = await params;
   const supabase = await createClient();
@@ -32,14 +41,17 @@ export default async function VendedorPage({ params }: Props) {
   // Public profile — explicitly exclude PII (email, telefono) and any field
   // not consumed by ProfileHeader/ProfileTabs. RLS allows anonymous read of
   // profiles, so the field list here is the actual privacy boundary.
-  const { data: profile } = await supabase
+  const { data: profile, error: falloPerfil } = await supabase
     .from("profiles")
     .select(
       "id, nombre, foto, bio, user_id, username, ubicacion, es_vendedor, seller_type, nombre_negocio, categoria_negocio, metodos_pago_aceptados, trust_level, trust_points, total_sales, average_rating, reviews_count, is_verified, created_at, instagram_usuario, whatsapp_numero, google_maps_url, google_resenas_url, facebook_ruta, facebook_messenger, tiktok_usuario, youtube_ruta, x_usuario, linkedin_ruta, threads_usuario, pinterest_usuario, telegram_usuario"
     )
     .eq("id", id)
-    .single();
+    .maybeSingle();
 
+  // 22P02: el enlace no trae un id. Cualquier otro fallo no es «esta tienda no
+  // existe»: se lanza y app/error.tsx ofrece reintentar.
+  if (falloPerfil && falloPerfil.code !== "22P02") throw new Error("No se pudo leer la tienda", { cause: falloPerfil });
   if (!profile) notFound();
 
   // ProfileHeader expects an `email` field; on public profiles we never
@@ -51,14 +63,17 @@ export default async function VendedorPage({ params }: Props) {
   // SortableProductCard esta DIFERIDO a 5c-4-bis: ese componente es image-only
   // y requiere diseno de overlay propio (colision con badge PAUSADO + precio
   // hover). Misma decision que perfil/page.tsx.
-  const { data: products } = await supabase
+  const { data: products, error: errorProductos } = await supabase
     .from("products_services")
     .select("id, titulo, precio, modo_precio, imagen_principal, categoria, slug, estatus, ventas_count, product_categories(is_primary, categories(slug, nombre))")
     .eq("creador_id", id)
     .eq("estatus", "disponible")
+    // El orden que quien vende acomodo en su cuadricula, igual que en su perfil.
+    .order("sort_order", { ascending: true })
     .order("created_at", { ascending: false });
+  const falloProductos = falloDe(errorProductos, "products_services");
 
-  const { data: reviewsAsSeller } = await supabase
+  const { data: reviewsAsSeller, error: errorComoVendedor } = await supabase
     .from("reviews")
     .select("id, rating, comentario, created_at, review_type, reviewer_id, profiles!reviewer_id(nombre, foto, es_vendedor, seller_type, nombre_negocio), products_services!product_id(id, titulo, categoria, slug, imagen_principal, product_categories(is_primary, categories(slug)))")
     .eq("reviewed_id", id)
@@ -72,7 +87,7 @@ export default async function VendedorPage({ params }: Props) {
     .order("created_at", { ascending: false })
     .limit(10);
 
-  const { data: reviewsAsBuyer } = await supabase
+  const { data: reviewsAsBuyer, error: errorComoComprador } = await supabase
     .from("reviews")
     .select("id, rating, comentario, created_at, review_type, reviewer_id, profiles!reviewer_id(nombre, foto, es_vendedor, seller_type, nombre_negocio), products_services!product_id(id, titulo, categoria, slug, imagen_principal, product_categories(is_primary, categories(slug)))")
     .eq("reviewed_id", id)
@@ -86,11 +101,7 @@ export default async function VendedorPage({ params }: Props) {
     .order("created_at", { ascending: false })
     .limit(10);
 
-  const { count: purchaseCount } = await supabase
-    .from("sale_confirmations")
-    .select("id", { count: "exact", head: true })
-    .eq("buyer_id", id)
-    .eq("status", "completed");
+  const falloResenas = falloDe(errorComoVendedor ?? errorComoComprador, "reviews");
 
   // Usuario autenticado actual (para esconder botón de reportar contenido propio)
   const {
@@ -153,13 +164,12 @@ export default async function VendedorPage({ params }: Props) {
     <div data-interaccion-tienda={id} className="max-w-3xl mx-auto px-4 py-6 pb-24 md:pb-8 animate-fade-in-up">
       <ProfileHeader
         profile={publicProfile}
-        productCount={products?.length ?? 0}
-        purchaseCount={purchaseCount ?? 0}
+        productCount={products?.length ?? "—"}
         isPublic
         currentUserId={currentUserId}
         isFollowing={isFollowing}
-        followersCount={followersCount ?? 0}
-        followingCount={followingCount ?? 0}
+        followersCount={followersCount ?? "—"}
+        followingCount={followingCount ?? "—"}
         enlacesNegocio={
           publicProfile.es_vendedor && tieneEnlacesNegocio(publicProfile) ? (
             <EnlacesNegocio
@@ -184,6 +194,9 @@ export default async function VendedorPage({ params }: Props) {
         products={products ?? []}
         reviewsAsSeller={reviewsAsSeller ?? []}
         reviewsAsBuyer={reviewsAsBuyer ?? []}
+        productsPanel={falloProductos ? <CatalogQueryState failure={falloProductos} section="las publicaciones" /> : undefined}
+        reviewsPanel={falloResenas ? <CatalogQueryState failure={falloResenas} section="las reseñas" /> : undefined}
+        reviewCount={falloResenas ? null : undefined}
         // Aqui dice si quien MIRA puede publicar y ordenar: solo en su propia tienda.
         isVendedor={currentUserId === id && (publicProfile.es_vendedor ?? false)}
         currentUserId={currentUserId}

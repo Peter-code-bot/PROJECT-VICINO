@@ -72,7 +72,6 @@ export function ProfileSession({ seeds }: ProfileSessionProps) {
       <ProfileHeader
         profile={profile}
         productCount={products.data?.length ?? <EnEspera dato={products} label="publicaciones" />}
-        purchaseCount={0}
         followersCount={counts.data?.followers ?? <EnEspera dato={counts} label="seguidores" />}
         followingCount={counts.data?.following ?? <EnEspera dato={counts} label="siguiendo" />}
         // El dueno ve sus enlaces tal como los vera un comprador (y la resena
