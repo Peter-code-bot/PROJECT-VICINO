@@ -304,6 +304,7 @@ jobs:
           node scripts/test-recorrido-compra-panel-sql.mjs
           node scripts/test-interacciones-sesion-panel-sql.mjs
           node scripts/test-estadisticas-fase2-sql.mjs
+          node scripts/test-oposicion-estadisticas-sql.mjs
           cd apps/web
           node --import tsx --test lib/admin/estadisticas-fase2.test.ts lib/atribucion/actions.test.ts lib/atribucion/chat-entry.test.ts lib/atribucion/compra-panel-captura.test.ts
 
