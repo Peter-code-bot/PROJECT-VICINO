@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { archivarComunidad } from "@/app/(marketplace)/comunidades/actions";
 import { nombreConfirmado } from "@/lib/comunidades/confirmar-nombre";
+import { avisarError } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 
@@ -63,7 +64,7 @@ export function EliminarComunidad({ communityId, nombre }: EliminarComunidadProp
     const r = await sinLanzar(archivarComunidad(communityId), MENSAJE_GENERICO);
     if ("error" in r) {
       setPendiente(false);
-      toast.error(r.error);
+      avisarError(r.error);
       return;
     }
     toast.success(`Eliminaste ${nombre}.`);
