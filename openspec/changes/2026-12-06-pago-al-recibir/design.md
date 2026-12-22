@@ -247,6 +247,8 @@ la aplica y la marca procesada en la misma transaccion. Una relectura (`sincroni
 y por eso solo cuenta lo que la orden aun no tiene anotado: una captura, una anulacion o un
 reembolso que ya estan no vuelven a contar como fuera de banda. Con un reclamo o un contracargo
 abierto, la orden no vuelve de `en_disputa` a `cobrada` (decidido por recomendacion, 21-dic).
+`monto_reembolsado` incluye lo perdido en contracargos y la cifra del proveedor no: antes de
+compararlas, se le suma.
 
 ## 7. Proveedor
 

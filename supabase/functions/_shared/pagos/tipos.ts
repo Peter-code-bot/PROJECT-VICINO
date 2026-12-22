@@ -99,6 +99,7 @@ export interface DatosOperacion {
   cuenta_externa_id: string;
   pago_externo_id: string | null;
   monto_capturado: number;
+  /** Sin lo perdido en contracargos: se compara con `PagoNormalizado.reembolsado`. */
   monto_reembolsado: number;
 }
 

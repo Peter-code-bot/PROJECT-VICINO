@@ -412,7 +412,8 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   cuenta_externa_id, pago_externo_id, monto_autorizado}`; `PT404 orden_no_disponible` si
   `p_user_id` no es parte.
 - `pagos_datos_operacion(p_operacion_id uuid) RETURNS jsonb` -> `DatosOperacion` (tipos TS);
-  `PT404 operacion_no_disponible`.
+  `PT404 operacion_no_disponible`. Desde `20261222110000`, su `monto_reembolsado` va sin lo
+  perdido en contracargos (salvo con todo devuelto), porque se compara con el del proveedor.
 - `registrar_resultado_operacion(p_operacion_id uuid, p_resultado text, p_pago jsonb DEFAULT NULL,
   p_codigo text DEFAULT NULL) RETURNS jsonb` -> `{estado_orden, estado_operacion, alerta}`.
   `p_resultado` en `ok`, `rechazo`, `desconocido` (`PT422 evento_invalido`); `ok` exige `p_pago`;
@@ -542,8 +543,9 @@ releido manda sobre el tipo del evento. `pagos_reconciliar_pago`, con la orden `
    captura fallara). Si no -> fuera de banda: `pendiente_pago` -> `cancelada`, `autorizada` ->
    `en_disputa`, los demas sin cambio (solo su fila en la bitacora), cuenta `suspendida`, alerta
    `fuera_de_banda`.
-5. Reembolso (`pago.reembolsado > monto_reembolsado`): con `reembolsar` pendiente y monto cubierto
-   -> `ok`, `monto_reembolsado = least(pago.reembolsado, monto_capturado)`; si iguala lo capturado
+5. Reembolso (`v > monto_reembolsado`, con `v = least(pago.reembolsado + lo perdido en
+   contracargos, monto_capturado)`: el proveedor no cuenta un contracargo como reembolso): con
+   `reembolsar` pendiente y monto cubierto -> `ok`, `monto_reembolsado = v`; si iguala lo capturado
    y la orden no es terminal -> `reembolsada`; si no, esta `en_disputa` y no tiene nada abierto
    (`pagos_disputa_abierta`) -> `cobrada`. Sin operacion, o menor que la pendiente -> fuera de
    banda: actualiza el monto, `cobrada` -> `en_disputa`, suspende y alerta.

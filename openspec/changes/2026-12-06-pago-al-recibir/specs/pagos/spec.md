@@ -138,7 +138,8 @@ code was verified, the system SHALL create a full refund operation. A void that 
 applies because the authorization lapsed (`cancellation_reason = 'automatic'`) is not out of
 band: the order SHALL move to `cancelada` without suspending anyone (decidido por
 recomendacion). Each webhook event SHALL change the order at most once, and a capture, void or
-refund already recorded SHALL NOT count again as out of band. While a claim or a chargeback is
+refund already recorded SHALL NOT count again as out of band. Money lost to a chargeback SHALL NOT
+be taken for a provider refund, nor the other way around. While a claim or a chargeback is
 open, the order SHALL NOT return from `en_disputa` to `cobrada` (decidido por recomendacion).
 
 ### Scenario: The seller captures from the provider dashboard

@@ -1,7 +1,7 @@
 -- Reversion de 20261222110000_pagos_eventos_una_vez. Se corre a mano, como postgres.
 --
--- Devuelve pagos_reconciliar_pago, registrar_resultado_operacion y aplicar_evento_pago a los cuerpos de
--- 20261217090300 y quita pagos_disputa_abierta. No hace falta revertir Edge: la base anterior ignora eventoId.
+-- Devuelve pagos_reconciliar_pago, pagos_datos_operacion, registrar_resultado_operacion y
+-- aplicar_evento_pago a los cuerpos de 20261217090300 y quita pagos_disputa_abierta. No hace falta revertir Edge: la base anterior ignora eventoId.
 --
 -- Sin BEGIN/COMMIT a proposito: scripts/test-pago-al-recibir-sql.ts la corre dentro de su propia
 -- transaccion. En psql, envolverla en BEGIN; ... COMMIT;.
@@ -208,6 +208,34 @@ BEGIN
     'motivo', coalesce(v_motivo, CASE WHEN v_hizo THEN NULL ELSE 'repetido' END),
     'estado', (SELECT o.estado FROM public.ordenes_pago o WHERE o.id = p_orden_id),
     'alerta', v_alerta);
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public.pagos_datos_operacion(p_operacion_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_datos jsonb;
+BEGIN
+  IF coalesce((SELECT auth.role()), '') <> 'service_role' THEN
+    RAISE EXCEPTION 'canal' USING ERRCODE = '42501', HINT = 'canal_de_servidor';
+  END IF;
+  SELECT jsonb_build_object('operacion_id', op.id, 'tipo', op.tipo, 'estado', op.estado, 'monto', op.monto,
+           'intentos', op.intentos, 'creada_at', op.creada_at, 'orden_id', o.id, 'proveedor', o.proveedor,
+           'cuenta_externa_id', o.cuenta_externa_id, 'pago_externo_id', o.pago_externo_id,
+           'monto_capturado', o.monto_capturado, 'monto_reembolsado', o.monto_reembolsado)
+    INTO v_datos
+    FROM public.pagos_operaciones op
+    JOIN public.ordenes_pago o ON o.id = op.orden_id
+   WHERE op.id = p_operacion_id;
+  IF v_datos IS NULL THEN
+    RAISE EXCEPTION 'pagos: operacion no disponible' USING ERRCODE = 'PT404', HINT = 'operacion_no_disponible';
+  END IF;
+  RETURN v_datos;
 END
 $$;
 

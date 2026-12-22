@@ -4,7 +4,9 @@
 --                                  vuelva a procesar. Sin el, como hasta ahora.
 --   pagos_reconciliar_pago         una captura o una anulacion fuera de banda ya anotada no cuenta otra
 --                                  vez como nueva; un reembolso fuera de banda se anota aunque haya otro
---                                  pendiente por mas monto.
+--                                  pendiente por mas monto. Lo perdido en contracargos se suma a lo que
+--                                  dice el proveedor antes de comparar, porque el no lo cuenta.
+--   pagos_datos_operacion          por lo mismo, da lo reembolsado sin lo perdido en contracargos.
 --   pagos_disputa_abierta          nueva, interna: la orden tiene un reclamo o un contracargo abierto.
 --                                  Mientras lo tenga, no vuelve de en_disputa a cobrada.
 --   registrar_resultado_operacion  una operacion que sigue pendiente espera cada vez mas (hasta 30 min),
@@ -13,7 +15,7 @@
 -- Va con supabase/functions: Edge manda eventoId desde esta version. El orden da igual, porque el Edge
 -- anterior no lo manda y la base anterior lo ignora.
 --
--- FRENO. Las tres que se reemplazan parten de los cuerpos de 20261217090300. Si los vivos son otros, se
+-- FRENO. Las cuatro que se reemplazan parten de los cuerpos de 20261217090300. Si los vivos son otros, se
 -- detiene sin aplicar nada: hay que rehacer el cambio sobre la definicion viva.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
@@ -28,6 +30,7 @@ DECLARE
 BEGIN
   FOR v IN SELECT * FROM (VALUES
       ('public.pagos_reconciliar_pago(uuid, jsonb, text, uuid)',        '8a0bc76650a77abb5b1d6234232d6762'),
+      ('public.pagos_datos_operacion(uuid)',                            '1bcd9334c717007de37e5912b4209766'),
       ('public.registrar_resultado_operacion(uuid, text, jsonb, text)', '8f1710485c9c5bc26b52d66ae9cc266a'),
       ('public.aplicar_evento_pago(jsonb)',                             'a5133a6c7723645b5785547d22365095')
     ) t(funcion, esperado)
@@ -228,13 +231,15 @@ BEGIN
     END IF;
   END IF;
 
-  -- 5. Reembolsos.
+  -- 5. Reembolsos. Lo perdido en contracargos ya esta en monto_reembolsado y el proveedor no lo cuenta.
   SELECT * INTO v_orden FROM public.ordenes_pago o WHERE o.id = p_orden_id;
-  IF v_reembolsado > v_orden.monto_reembolsado AND v_orden.monto_capturado > 0 THEN
-    v_monto := least(v_reembolsado, v_orden.monto_capturado);
+  v_monto := least(v_orden.monto_capturado, v_reembolsado + (
+    SELECT coalesce(sum(c.monto), 0) FROM public.pagos_contracargos c
+     WHERE c.orden_id = p_orden_id AND c.estado = 'perdido'));
+  IF v_monto > v_orden.monto_reembolsado THEN
     SELECT * INTO v_op FROM public.pagos_operaciones op
      WHERE op.orden_id = p_orden_id AND op.tipo = 'reembolsar' AND op.estado = 'pendiente' FOR UPDATE;
-    IF FOUND AND v_reembolsado >= v_orden.monto_reembolsado + v_op.monto THEN
+    IF FOUND AND v_monto >= v_orden.monto_reembolsado + v_op.monto THEN
       UPDATE public.pagos_operaciones
          SET estado = 'ok', resuelta_at = now(), respuesta = respuesta || jsonb_build_object('estado_pago', v_estado_pago)
        WHERE id = v_op.id;
@@ -263,6 +268,39 @@ BEGIN
     'motivo', coalesce(v_motivo, CASE WHEN v_hizo THEN NULL ELSE 'repetido' END),
     'estado', (SELECT o.estado FROM public.ordenes_pago o WHERE o.id = p_orden_id),
     'alerta', v_alerta);
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public.pagos_datos_operacion(p_operacion_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_datos jsonb;
+BEGIN
+  IF coalesce((SELECT auth.role()), '') <> 'service_role' THEN
+    RAISE EXCEPTION 'canal' USING ERRCODE = '42501', HINT = 'canal_de_servidor';
+  END IF;
+  -- monto_reembolsado, sin lo perdido en contracargos: Edge lo compara con el del proveedor, que no lo
+  -- cuenta. Con todo devuelto va entero: ya no hay reembolso que dar por hecho.
+  SELECT jsonb_build_object('operacion_id', op.id, 'tipo', op.tipo, 'estado', op.estado, 'monto', op.monto,
+           'intentos', op.intentos, 'creada_at', op.creada_at, 'orden_id', o.id, 'proveedor', o.proveedor,
+           'cuenta_externa_id', o.cuenta_externa_id, 'pago_externo_id', o.pago_externo_id,
+           'monto_capturado', o.monto_capturado, 'monto_reembolsado', o.monto_reembolsado
+             - CASE WHEN o.monto_reembolsado < o.monto_capturado THEN (
+                 SELECT coalesce(sum(c.monto), 0) FROM public.pagos_contracargos c
+                  WHERE c.orden_id = o.id AND c.estado = 'perdido') ELSE 0 END)
+    INTO v_datos
+    FROM public.pagos_operaciones op
+    JOIN public.ordenes_pago o ON o.id = op.orden_id
+   WHERE op.id = p_operacion_id;
+  IF v_datos IS NULL THEN
+    RAISE EXCEPTION 'pagos: operacion no disponible' USING ERRCODE = 'PT404', HINT = 'operacion_no_disponible';
+  END IF;
+  RETURN v_datos;
 END
 $$;
 
@@ -514,7 +552,7 @@ BEGIN
 END
 $$;
 
--- CREATE OR REPLACE conserva los permisos de las otras tres.
+-- CREATE OR REPLACE conserva los permisos de las otras cuatro.
 REVOKE ALL ON FUNCTION public.pagos_disputa_abierta(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
 DO $verify$
@@ -525,6 +563,7 @@ BEGIN
   FOR f IN SELECT * FROM (VALUES
       ('public.pagos_disputa_abierta(uuid)',                            false),
       ('public.pagos_reconciliar_pago(uuid, jsonb, text, uuid)',        false),
+      ('public.pagos_datos_operacion(uuid)',                            true),
       ('public.registrar_resultado_operacion(uuid, text, jsonb, text)', true),
       ('public.aplicar_evento_pago(jsonb)',                             true)
     ) t(firma, servicio)

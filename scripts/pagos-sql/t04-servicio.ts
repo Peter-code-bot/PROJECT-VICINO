@@ -559,6 +559,42 @@ export async function pruebasServicio(): Promise<void> {
     });
   });
 
+  await test("aplicar: lo perdido en un contracargo no es un reembolso del proveedor", async () => {
+    await sinRastro(async () => {
+      // Cada orden gana un contracargo de 30, que no cuenta, y pierde otro.
+      const contracargos = async (o: string, perdido: number, reembolsado = 0): Promise<void> => {
+        for (const [id, monto, fin] of [["g", 3000, "ganado"], ["p", perdido, "perdido"]] as const)
+          for (const estado of ["abierto", fin] as const)
+            await aplicar(await evento(estado === "abierto" ? "contracargo.abierto" : "contracargo.cerrado", o,
+              { ...CAPTURADO, reembolsado },
+              { contracargo: { id: `dp_${id}_${o}`, monto, motivo: "fraudulent", estado, fechaLimite: null } }));
+      };
+      const yaReembolsado = async (op: string): Promise<number> =>
+        (await servicioDentro("SELECT pagos_datos_operacion($1)", [op])).monto_reembolsado;
+      // Perdio 50 de 150: los 100 que devuelve el admin son su reembolso, y el trabajador los mide sin esos 50.
+      const o = await cobrada();
+      await contracargos(o, 5000);
+      const op = await opDe(o, "reembolsar", 10000);
+      assert.equal(await yaReembolsado(op), 0);
+      const r = await resultado(op, "ok", { ...CAPTURADO, reembolsado: 10000 });
+      assert.deepEqual([r.estado_operacion, r.estado_orden, r.alerta], ["ok", "reembolsada", null]);
+      assert.equal(await montoDe(o, "monto_reembolsado"), 15000);
+      // Devolvio 40 y perdio los 150: releer el pago no trae nada nuevo, y esos 40 no pasan por otro reembolso.
+      const t = await cobrada();
+      await resultado(await opDe(t, "reembolsar", 4000), "ok", { ...CAPTURADO, reembolsado: 4000 });
+      await contracargos(t, 15000, 4000);
+      assert.deepEqual(await aplicar(await evento("pago.sincronizado", t, { ...CAPTURADO, reembolsado: 4000 })),
+        repetido(t, "reembolsada"));
+      assert.equal(await yaReembolsado(await opDe(t, "reembolsar", 4000)), 15000);
+      // Un reembolso ajeno se anota aunque sea menor que lo perdido.
+      const f = await cobrada();
+      await contracargos(f, 5000);
+      const { alerta } = await aplicar(await evento("reembolso.creado", f, { ...CAPTURADO, reembolsado: 2000 }));
+      assert.deepEqual([alerta, await montoDe(f, "monto_reembolsado")], ["fuera_de_banda", 7000]);
+      assert.equal(await yaReembolsado(await opDe(f, "reembolsar", 1000)), 2000);
+    });
+  });
+
   await test("aplicar: con un reclamo o un contracargo abiertos la orden no vuelve a cobrada", async () => {
     await sinRastro(async () => {
       const contra = async (o: string, id: string, estado: "abierto" | "ganado" | "perdido"): Promise<string> =>
