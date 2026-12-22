@@ -121,6 +121,8 @@ export const MIGRACION_INDICES_Y_CURSORES =
   "supabase/migrations/20261221234500_comunidades_indices_y_cursores.sql";
 export const MIGRACION_AL_ELIMINAR =
   "supabase/migrations/20261222235000_comunidades_al_eliminar.sql";
+export const MIGRACION_PUBLICAR_UNA_VEZ =
+  "supabase/migrations/20261223180000_comunidades_publicar_una_vez.sql";
 
 type RolDeSesion = "authenticated" | "anon" | "service_role";
 const ROLES_DE_SESION: readonly RolDeSesion[] = ["authenticated", "anon", "service_role"];
@@ -708,9 +710,16 @@ export function crearBaseConIndicesYCursores(): Promise<PGlite> {
   return crearBaseCon([MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES]);
 }
 
+/** La anterior + MIGRACION_AL_ELIMINAR: la base sobre la que se aplica MIGRACION_PUBLICAR_UNA_VEZ. */
+export function crearBaseConAlEliminar(): Promise<PGlite> {
+  return crearBaseCon([MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES, MIGRACION_AL_ELIMINAR]);
+}
+
 /** Todas las migraciones de comunidades: la base de hoy. */
 export function crearBaseConOrganizadores(): Promise<PGlite> {
-  return crearBaseCon([MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES, MIGRACION_AL_ELIMINAR]);
+  return crearBaseCon([
+    MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES, MIGRACION_AL_ELIMINAR, MIGRACION_PUBLICAR_UNA_VEZ,
+  ]);
 }
 
 // ---------------------------------------------------------------------------
