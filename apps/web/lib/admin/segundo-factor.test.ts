@@ -278,6 +278,8 @@ test("cada familia de fallo tiene su motivo", () => {
     [errorAuth(undefined, 503, "AuthRetryableFetchError"), "red"],
     [errorAuth(undefined, 400, "AuthSessionMissingError"), "sesion"],
     [errorAuth("refresh_token_not_found", 400), "sesion"],
+    // Pasaron los 15 minutos de una sesión sin código (MINUTOS_SIN_CODIGO).
+    [errorAuth("session_expired", 400), "sesion"],
     [errorAuth("mfa_challenge_expired", 422), "vencido"],
     [errorAuth("mfa_factor_not_found", 404), "factor_perdido"],
     [errorAuth("mfa_ip_address_mismatch", 422), "ip"],

@@ -196,6 +196,12 @@ test("inscripcion: quita el colgado, muestra QR y clave, rechaza un codigo malo 
   await montar(page, { nivel: "aal1", factores: [totp("colgado", "unverified")], codigoBueno: "123456" });
 
   await expect(page.getByRole("heading", { name: "Configura tu app de autenticación" })).toBeVisible();
+  // Lo que cambia para la persona se dice antes de que lo active, no después.
+  const consecuencias = page.getByText("Al terminar se cierran tus sesiones en otros dispositivos.");
+  await expect(consecuencias).toBeVisible();
+  await expect(consecuencias).toContainText("Cada vez que inicies sesión, vuelve aquí y escribe el código antes de 15 minutos");
+  expect(await sinScrollHorizontal(page)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("inscripcion.png"), fullPage: true });
   // Nada se inscribe solo al abrir la pantalla.
   expect(await llamadas(page)).toEqual(["aal", "listFactors"]);
   await page.getByRole("button", { name: "Configurar app de autenticación" }).click();

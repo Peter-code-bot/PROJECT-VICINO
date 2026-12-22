@@ -51,6 +51,14 @@ export function rutaDeVuelta(volver: unknown): string {
  *  del correo (lib/auth/otp-formato.ts), que depende de otra configuración. */
 export const LARGO_CODIGO_TOTP = 6;
 
+/**
+ * Lo que dura una sesión nueva sin escribir el código, en una cuenta que ya
+ * tiene segundo factor. No lo decide la app: es el ajuste «Limit duration of
+ * AAL1 sessions» de Supabase (Authentication → Multi-Factor), encendido y con
+ * plazo fijo. Si se apaga, sobra la frase de la pantalla que lo cuenta.
+ */
+export const MINUTOS_SIN_CODIGO = 15;
+
 /** Lo que esta pantalla lee de un factor de supabase-js (`Factor`). */
 export interface FactorMfa {
   id: string;

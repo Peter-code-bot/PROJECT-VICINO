@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import {
   etiquetaDeFactor,
   etiquetasDeFallo,
+  MINUTOS_SIN_CODIGO,
   RUTA_METRICAS_PRODUCTO,
   type Etapa,
   type FactorMfa,
@@ -231,7 +232,11 @@ export function SegundoFactor({ destino = RUTA_METRICAS_PRODUCTO }: { destino?: 
           </h2>
           <p className="text-sm text-muted-foreground">
             Necesitas una app de autenticación en tu teléfono, como Google Authenticator, Microsoft Authenticator o
-            1Password. Se configura una sola vez; después, el panel te pedirá el código que muestre.
+            1Password. Se configura una sola vez.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Al terminar se cierran tus sesiones en otros dispositivos. Cada vez que inicies sesión, vuelve aquí y escribe
+            el código antes de {MINUTOS_SIN_CODIGO} minutos; si no, esa sesión se cierra.
           </p>
           {fase.fallo ? <AvisoDeFallo fallo={fase.fallo} /> : null}
           <Button type="button" size="lg" className="min-h-12 w-full" loading={fase.preparando} onClick={() => void preparar()}>

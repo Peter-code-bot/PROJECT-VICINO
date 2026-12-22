@@ -172,6 +172,11 @@ base, `20261223100000_segundo_factor_acciones_admin.sql`. Una acción nueva de
 este tipo se añade en los dos sitios. Los agregados de `/admin/estadisticas`
 piden solo el rol (`actividad_panel_privada.es_admin_panel()`).
 
+**Sesiones:** al configurarlo se cierran las demás sesiones de esa cuenta.
+Desde entonces, una sesión nueva sin código dura 15 minutos, también en la app;
+con el código, lo de siempre. El plazo lo pone Supabase (Authentication →
+Multi-Factor → «Limit duration of AAL1 sessions»).
+
 **Teléfono perdido:** en el Dashboard de Supabase, Authentication → Users → la
 cuenta → Danger zone → «Remove MFA factors». Si fue un robo, que cambie también
 su contraseña.
