@@ -556,3 +556,28 @@ test("una tira de 64 hexadecimales o mas sale entera como [token], fuera de toda
   ocultarHexadecimalLargo(`${corto}-`.repeat(5_000));
   assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
 });
+
+test("lo que el SDK de Upstash escribe en la consola llega a Sentry sin las ordenes que mando", () => {
+  // «Failed to record analytics»: lo escribe el SDK, con el error entero, si el freno contesta y su analitica no.
+  const ordenes = JSON.stringify([["zincrby", "rl:auth:events:1", 1, { identifier: "otp:v:ana@example.invalid" }]]);
+  const error = Object.assign(new Error(`ERR max daily request limit exceeded, command was: ${ordenes}`), { name: "UpstashError" });
+  const miga = {
+    category: "console",
+    message: `Failed to record analytics ${error}`,
+    data: { logger: "console", arguments: ["Failed to record analytics", error] },
+  };
+  assert.deepEqual(sanearBreadcrumb(miga), {
+    category: "console",
+    message: "Failed to record analytics UpstashError: ERR max daily request limit exceeded",
+    data: { logger: "console", arguments: ["Failed to record analytics", "UpstashError: ERR max daily request limit exceeded"] },
+  });
+  // Cualquier otro error pasa tal cual, con su pila.
+  const otra = { category: "console", message: "fallo Error: x", data: { arguments: ["fallo", new Error("x")] } };
+  assert.equal(sanearBreadcrumb(otra), otra);
+});
+
+test("una direccion con miles de digitos dentro de una frase no frena la pagina", () => {
+  const inicio = Date.now();
+  sanearBreadcrumb({ category: "console", message: `ver https://vicinomarket.com/?${"1".repeat(100_000)}a=1` });
+  assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
+});

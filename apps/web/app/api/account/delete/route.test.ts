@@ -241,6 +241,8 @@ test("si Auth no contesta, se dice, se registra y no se borra", async () => {
   const { status, cuerpo } = await pedir({ contrasena: "la-de-ana" });
   assert.equal(status, 503);
   assert.equal(cuerpo.code, "identidad_no_disponible");
+  // Volver a entrar usa lo mismo que no contesta: si sale, se queda fuera.
+  assert.doesNotMatch(String(cuerpo.error), /cierra sesión/);
   nadaBorrado(s);
   assert.equal(s.sentry.captureException.llamadas.length, 1);
   assert.ok(!JSON.stringify(s.sentry.captureException.llamadas).includes("la-de-ana"), "la contraseña no va a Sentry");

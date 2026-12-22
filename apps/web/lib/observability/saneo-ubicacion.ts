@@ -69,7 +69,8 @@
  *
  * Replay no pasa por estos ganchos: lo cubre saneo-replay.ts. Del texto de una
  * miga y de los argumentos de console se limpian las URLs que lleven dentro:
- * si una navegacion falla, Next escribe en la consola la direccion entera.
+ * si una navegacion falla, Next escribe en la consola la direccion entera. Y
+ * un error de Upstash pierde las ordenes que trae pegadas (saneo-upstash.ts).
  */
 
 import {
@@ -79,6 +80,7 @@ import {
   redactarCoordenadas,
 } from "./saneo-coordenadas";
 import { redactarDatosDeFila } from "./saneo-postgres";
+import { sinOrdenesDeUpstash } from "./saneo-upstash";
 import {
   esHostSinQuery,
   esParametroFuera,
@@ -253,7 +255,8 @@ function ambitoDe(datos: Datos, delPanel: boolean): Ambito {
  */
 function sanearArgumentos(argumentos: unknown): unknown {
   if (!Array.isArray(argumentos)) return argumentos;
-  return sanearLista(argumentos, (argumento) => {
+  return sanearLista(argumentos, (original) => {
+    const argumento = sinOrdenesDeUpstash(original);
     if (typeof argumento !== "string") return redactarCoordenadas(argumento);
     if (pareceCoordenada(argumento)) return REDACTADO;
     return pareceUrl(argumento) ? sanearUrl(argumento) : sanearUrlsIncrustadas(argumento);
@@ -349,7 +352,7 @@ function sanearMiga<T extends object>(miga: T, delPanel: boolean): T {
   const datos: unknown = "data" in miga ? miga.data : undefined;
   const texto: unknown = "message" in miga ? miga.message : undefined;
   const data = esObjeto(datos) ? sanearDatos(datos, delPanel) : datos;
-  const message = typeof texto === "string" ? sanearUrlsIncrustadas(texto) : texto;
+  const message = typeof texto === "string" ? sanearUrlsIncrustadas(sinOrdenesDeUpstash(texto)) : texto;
   if (data === datos && message === texto) return miga;
   return { ...miga, ...(data !== datos && { data }), ...(message !== texto && { message }) };
 }

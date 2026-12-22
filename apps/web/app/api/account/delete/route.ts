@@ -75,8 +75,11 @@ async function identificar(
   });
   return NextResponse.json(
     {
-      // Volver a entrar tambien identifica, y no pasa por este tope.
-      error: "No pudimos comprobar que eres tú. Inténtalo en unos minutos, o cierra sesión, vuelve a entrar y elimina tu cuenta.",
+      // Volver a entrar tambien identifica, y no pasa por este tope. Si lo que no contesta es Auth, no serviria.
+      error:
+        intentos === "sin_freno"
+          ? "No pudimos comprobar que eres tú. Inténtalo en unos minutos, o cierra sesión, vuelve a entrar y elimina tu cuenta."
+          : "No pudimos comprobar que eres tú. Inténtalo de nuevo en unos minutos.",
       code: "identidad_no_disponible",
     },
     { status: 503 },

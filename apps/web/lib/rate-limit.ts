@@ -1,5 +1,6 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
+import { sinOrdenesDeUpstash } from "./observability/saneo-upstash";
 
 /**
  * Extract the client IP from request/headers. Prefers x-forwarded-for
@@ -257,12 +258,14 @@ export const walletWebServiceRateLimit = makeLimiter("1 m", 60, "rl:wallet-apple
 type EnforceResult = { ok: true } | { ok: false; error: string };
 
 /**
- * Por que fallo el freno, sin de quien era. El SDK pega a su error el comando
- * entero, con el id, el correo o la IP; y lo que se escribe en la consola llega
- * a Sentry junto al siguiente error.
+ * Por que fallo el freno, sin de quien era: el SDK pega a su error las ordenes
+ * que mando, y lo que se escribe en la consola llega a Sentry junto al
+ * siguiente error. Sin conexion el error solo dice «fetch failed»: el codigo
+ * de la causa va detras.
  */
-function motivoDe(err: unknown, identifier: string): string {
-  return String(err).replaceAll(identifier, "[quien]");
+function motivoDe(err: unknown): string {
+  const causa = err instanceof Error ? (err.cause as { code?: unknown } | undefined)?.code : undefined;
+  return `${sinOrdenesDeUpstash(String(err))}${causa ? ` (${String(causa)})` : ""}`;
 }
 
 /**
@@ -306,13 +309,13 @@ export async function enforce(
     return { ok: true };
   } catch (err) {
     if (estrictoAdmin) {
-      console.error("[rate-limit] fail-closed admin-seguridad:", motivoDe(err, identifier));
+      console.error("[rate-limit] fail-closed admin-seguridad:", motivoDe(err));
       return {
         ok: false,
         error: "No pudimos validar el límite de seguridad del panel. Intenta de nuevo más tarde.",
       };
     }
-    console.warn("[rate-limit] fail-open after error:", motivoDe(err, identifier));
+    console.warn("[rate-limit] fail-open after error:", motivoDe(err));
     return { ok: true };
   }
 }
@@ -344,7 +347,7 @@ export async function check(
   try {
     return await limit.limit(identifier);
   } catch (err) {
-    console.warn("[rate-limit] fail-open after error:", motivoDe(err, identifier));
+    console.warn("[rate-limit] fail-open after error:", motivoDe(err));
     return { success: true };
   }
 }
@@ -366,7 +369,7 @@ export async function checkStrict(
     if (reason === "timeout") return "sin_freno";
     return success ? "pasa" : "tope";
   } catch (err) {
-    console.error("[rate-limit] fail-closed after error:", motivoDe(err, identifier));
+    console.error("[rate-limit] fail-closed after error:", motivoDe(err));
     return "sin_freno";
   }
 }
