@@ -7,29 +7,6 @@ packages:
 # (--audit-level=high) y se quita en cuanto deja de hacer falta: una que ya no
 # coincide con nada solo puede tapar una regresion futura.
 #
-# GHSA-fc5q-39xc-vjpf (CVE-2026-112366), anadida el 17-nov-2026: ReDoS en
-# picomatch <= 4.0.7 cuando quien ataca ELIGE EL PATRON glob, con extglobs
-# repetidos de una sola rama como +(*) o +(*a). Ese dia no hay version
-# corregida: la ultima publicada es 4.0.7 y el aviso no trae parche, asi que no
-# hay suelo que subir en pnpm.overrides.
-#
-# Por que no aplica aqui: ningun patron viene de un usuario.
-#   - El picomatch que ve el audit entra solo por herramientas de lint y build
-#     (eslint-config-next, typescript-eslint, next-pwa/workbox y el plugin de
-#     rollup de @sentry/nextjs), con globs escritos en el repo.
-#   - Next trae otra copia empaquetada (next/dist/compiled/picomatch) que el
-#     audit no ve. En runtime solo compila los patrones de images de
-#     apps/web/next.config.ts: hosts fijos, **.supabase.co y
-#     **.googleusercontent.com, con el pathname ** por defecto y sin extglobs.
-#     La peticion pone la URL que se compara, nunca el patron.
-#   - Ningun archivo de apps/, packages/ ni scripts/ importa picomatch,
-#     micromatch, minimatch ni anymatch.
-#
-# RETIRAR cuando salga picomatch > 4.0.7: subir a ese suelo el override de
-# picomatch en package.json, correr pnpm install y borrar este bloque. Y si
-# algun dia un patron glob sale de datos o lleva extglobs, esta excepcion deja
-# de estar justificada.
-#
 # GHSA-rwwr-mcmf-whxp (CVE-2026-124078), anadida el 21-dic-2026: un plist
 # BINARIO diminuto agota la memoria en parseBinary() de plist. GitHub marca todo
 # lo menor que 5.0.1, pero esa funcion nacio en plist 5.0.0: la 3.1.0 del
@@ -61,5 +38,4 @@ packages:
 # justificada.
 auditConfig:
   ignoreGhsas:
-    - GHSA-fc5q-39xc-vjpf
     - GHSA-rwwr-mcmf-whxp
