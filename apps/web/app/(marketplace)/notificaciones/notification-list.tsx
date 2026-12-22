@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { markAsRead, markAllAsRead } from "./actions";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { useNotificationUnread } from "@/components/layout/notification-unread-provider";
@@ -26,6 +27,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getNotificationHref } from "@/lib/notificaciones/destino";
+import { sinLanzar } from "@/lib/sin-lanzar";
 
 interface TipoConfig {
   icon: typeof Bell;
@@ -173,6 +175,12 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
   },
 };
 
+/**
+ * Sin pedir que recargue aunque se pierda la respuesta: repetirlo no hace dano,
+ * y tocar una notificacion puede haber abierto ya otra pantalla.
+ */
+const avisar = (e: unknown) => toast.error(e instanceof Error ? e.message : "No se pudo completar");
+
 interface Notification {
   id: string;
   tipo: string;
@@ -205,7 +213,7 @@ export function NotificationList({ notifications }: NotificationListProps) {
   }, [notifications]);
 
   const markOneMutation = useOptimisticMutation(
-    (notificationId: string) => markAsRead(notificationId),
+    (notificationId: string) => sinLanzar(markAsRead(notificationId), "No se pudo marcar como leída. Intenta de nuevo."),
     {
       onMutate: (notificationId) => {
         const previous = localNotifs;
@@ -223,11 +231,12 @@ export function NotificationList({ notifications }: NotificationListProps) {
           if (affectsBadge) increment();
         };
       },
+      onError: avisar,
     },
   );
 
   const markAllMutation = useOptimisticMutation(
-    () => markAllAsRead(),
+    () => sinLanzar(markAllAsRead(), "No se pudieron marcar como leídas. Intenta de nuevo."),
     {
       onMutate: () => {
         const previous = localNotifs;
@@ -243,6 +252,7 @@ export function NotificationList({ notifications }: NotificationListProps) {
           for (let i = 0; i < unreadBadgeCount; i += 1) increment();
         };
       },
+      onError: avisar,
     },
   );
 
