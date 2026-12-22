@@ -36,9 +36,11 @@ interface Opciones {
   campos?: Record<string, string>;
   /** Qué subida falla, contando desde 1. */
   fallaLaSubida?: number;
+  /** La primera subida no termina hasta soltarSubida(): red lenta. */
+  subidaLenta?: boolean;
 }
 
-async function montar({ mode = "create", campos = {}, fallaLaSubida }: Opciones = {}) {
+async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta = false }: Opciones = {}) {
   const pintor = pintorDeCliente();
   const escrito: Record<string, string> = { ...CAMPOS, ...campos };
   const recibidos: FormData[] = [];
@@ -47,6 +49,8 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida }: Opciones 
   const quitadas: string[] = [];
   const envios: unknown[] = [];
   let falla = fallaLaSubida;
+  let soltarSubida = () => {};
+  const subidaSuelta = subidaLenta ? new Promise<void>((soltar) => { soltarSubida = soltar; }) : Promise.resolve();
 
   const accion = async (formData: FormData) => {
     recibidos.push(formData);
@@ -55,6 +59,7 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida }: Opciones 
   const almacen = {
     upload: async (ruta: string) => {
       subidas.push(ruta);
+      if (subidas.length === 1) await subidaSuelta;
       if (subidas.length === falla) return { error: { message: "Failed to fetch" } };
       return { error: null };
     },
@@ -107,6 +112,18 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida }: Opciones 
       (recortador?.onCropComplete as (resultado: object) => void)({ type: "image", blob: new Blob([nombre], { type: "image/jpeg" }) });
     },
     yaNoFalla: () => { falla = undefined; },
+    soltarSubida: () => soltarSubida(),
+    /** Toca Publicar y vuelve sin esperar a que termine. */
+    empezarAEnviar: async () => {
+      enviar();
+      await new Promise((seguir) => setImmediate(seguir));
+    },
+    terminarDeEnviar: () => Promise.all(envios.splice(0)),
+    /** Las fotos que se ven en el formulario; quitar(n) toca la X de la foto n. */
+    fotos: () => conProp(pintado.arbol(), "onRemove").length,
+    quitar: (n: number) => (conProp(pintado.arbol(), "onRemove")[n]?.onRemove as () => void)(),
+    /** El formulario no deja tocar sus campos. */
+    cerrado: () => buscarElementos(pintado.arbol(), "form")[0]?.props?.inert === true,
     aviso: () => textoDe(conProp(pintado.arbol(), "role").find((props) => props.role === "alert")?.children).replace("⚠️", "").trim(),
     /** El botón de la cabecera se puede volver a tocar. */
     listo: () => pintado.botones().includes(mode === "edit" ? "Guardar" : "Publicar"),
@@ -194,4 +211,30 @@ test("dos toques seguidos en Publicar mandan un solo envío", async () => {
   const alEditar = await montar({ mode: "edit" });
   await alEditar.enviarDosVeces();
   assert.equal(alEditar.recibidos.length, 1);
+});
+
+test("mientras se publica, el formulario no admite cambios que ya no saldrían", async () => {
+  const formulario = await montar({ subidaLenta: true });
+  formulario.agregarFoto("uno");
+  formulario.agregarFoto("dos");
+  assert.equal(formulario.cerrado(), false);
+
+  await formulario.empezarAEnviar();
+  // Lo que se manda se leyó al tocar Publicar. Con la primera foto subiendo, quitar la segunda
+  // la borraba de la pantalla y la publicación salía con las dos.
+  formulario.quitar(1);
+  assert.equal(formulario.fotos(), 2, "la foto que va a salir sigue a la vista");
+  assert.equal(formulario.cerrado(), true);
+  formulario.respuestas.push({ error: "Aviso sintético de la acción" });
+  formulario.soltarSubida();
+  await formulario.terminarDeEnviar();
+  assert.equal(formulario.galeria(0).length, formulario.fotos(), "sale lo que se ve");
+
+  // Con el aviso de la acción en pantalla se puede volver a cambiar todo.
+  assert.equal(formulario.aviso(), "Aviso sintético de la acción");
+  assert.equal(formulario.cerrado(), false);
+  formulario.quitar(1);
+  assert.equal(formulario.fotos(), 1);
+  await formulario.enviar();
+  assert.equal(formulario.galeria(1).length, 1);
 });

@@ -436,6 +436,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   );
 
   function handleDragEnd(event: DragEndEvent) {
+    // Mientras se envia, la galeria que sale es la del momento de tocar el boton.
+    if (submittingRef.current) return;
     const { active, over } = event;
 
     if (over && active.id !== over.id) {
@@ -559,6 +561,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   }
 
   function removeMedia(index: number) {
+    // Quitarla ahora la borraria de la pantalla y saldria publicada igual.
+    if (submittingRef.current) return;
     setMediaLimitExceeded(false);
     setMedia((prev) => {
       const item = prev[index];
@@ -912,6 +916,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         data-navigation-ready={hydrated && !isEdit ? navigationId : undefined}
         data-navigation-kind="sell"
         ref={formRef}
+        // Lo que se manda se leyo al tocar el boton: un cambio hecho mientras sube no saldria.
+        // El boton y el aviso van fuera del formulario y siguen vivos.
+        inert={loading}
         onSubmit={(event) => {
           event.preventDefault();
           // React reinicia los inputs no controlados si una form action
