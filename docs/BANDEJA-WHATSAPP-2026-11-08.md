@@ -46,7 +46,8 @@ Cliente escribe al numero del negocio
                     upsert conversaciones_whatsapp (canal, wa_id), insert mensajes_whatsapp
                     (unico por wamid), no_leidos+1, ultimo_entrante_at = ventana de 24 h
                  4. por cada statuses[]: avanza el estado del mensaje saliente (nunca
-                    retrocede); si el mensaje aun no tiene wamid, lo guarda como huerfano
+                    retrocede); si nadie tiene ese wamid, busca el envio pendiente por el id
+                    que mandamos con el; si tampoco, lo guarda como huerfano
                  5. si el aviso no dejo nada (numero sin conectar, ruido) recorta el evento
             └─ 200 {ok, nuevos, estados, estados_sin_mensaje, sin_canal, ignorados, duplicado}
 
@@ -57,11 +58,13 @@ Negocio abre /seller/bandeja
        └─ responderWhatsApp(texto)
             1. rpc preparar_envio_whatsapp: dueno, canal activo, ventana de 24 h, 1-4096
                caracteres, ritmo por negocio → mensaje 'pendiente'
-            2. Graph API: POST /{version}/{phone_number_id}/messages (token del servidor)
+            2. Graph API: POST /{version}/{phone_number_id}/messages (token del servidor),
+               con el id del mensaje en biz_opaque_callback_data
             3. rpc cerrar_envio_whatsapp: 'enviado' + wamid (y aplica el estado huerfano si
                Meta se adelanto), o 'fallido' + codigo de Meta. Si NO se pudo confirmar
                (sin red, tiempo agotado, 2xx sin id, 5xx por una falla de Meta) se queda
                'pendiente' y se avisa: no se invita a reenviar algo que quiza ya llego.
+               Si llego, el primer estado que mande Meta lo confirma
 ```
 
 ## Donde esta cada cosa
@@ -69,7 +72,7 @@ Negocio abre /seller/bandeja
 | Pieza | Archivo |
 | --- | --- |
 | Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261217100000_bandeja_whatsapp.sql` |
-| Arnes que la ejecuta en un Postgres embebido (130 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
+| Arnes que la ejecuta en un Postgres embebido (148 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
 | Webhook (GET verificacion, POST avisos) | `apps/web/app/api/webhooks/whatsapp/route.ts` |
 | Revision diaria: avisa si Meta, o un numero, deja de mandar durante 24 h | `apps/web/app/api/cron/whatsapp-latido/route.ts` (Vercel Cron, `apps/web/vercel.json`) |
 | Cliente de Graph (enviar texto, marcar leido; `server-only`) | `apps/web/lib/whatsapp/graph.ts` |
@@ -103,8 +106,9 @@ Negocio abre /seller/bandeja
 - **Idempotencia**: huella sha256 del cuerpo (Meta reintenta hasta 7 dias lo que no ve con
   200) y unicidad por `wamid`. Un reintento responde 200 `duplicado: true` sin escribir.
 - **Estados que se adelantan**: Meta puede mandar `sent`/`delivered` antes de que el
-  servidor termine de registrar el envio; esos estados se guardan en
-  `estados_huerfanos_whatsapp` y `cerrar_envio_whatsapp` los aplica al cerrar.
+  servidor termine de registrar el envio. Cada estado trae el id del mensaje que mandamos
+  con el envio, y el webhook lo confirma con el. Un estado sin ese id se guarda en
+  `estados_huerfanos_whatsapp` y `cerrar_envio_whatsapp` lo aplica al cerrar.
 - **Quien ve que**: conversaciones y mensajes, **solo el negocio dueno** (RLS por
   `negocio_id`, atado al canal con FK compuestas para que no pueda divergir). El admin ve
   que numero esta conectado a que negocio, no los mensajes. `eventos_webhook_whatsapp` y
@@ -337,12 +341,12 @@ ejecuta la migracion completa en un **PostgreSQL embebido** (PGlite,
 `@electric-sql/pglite` con pgcrypto, devDependency de la raiz; hasta el 16-dic-2026 era
 `embedded-postgres`) imitando lo minimo de Supabase (roles
 anon/authenticated, `auth.uid()`, `vault.decrypted_secrets`, `has_role`, `profiles`,
-`user_roles`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (22-dic-2026) son 130
+`user_roles`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (22-dic-2026) son 148
 comprobaciones en verde, y CI las corre en el job de pruebas unitarias: privilegios y RLS, firma valida/invalida/mal formada (P0401),
-cuerpo no JSON y con U+0000, duplicados por cuerpo y por wamid, contactos que no son array,
+cuerpo no JSON, con U+0000 y con medio emoji, duplicados por cuerpo y por wamid, contactos que no son array,
 timestamps del futuro, avisos fuera de orden, numero no conectado (evento recortado),
 aislamiento entre dos negocios y el admin, preparar/cerrar envio, estados que no retroceden
-y estados huerfanos (carrera con cerrar_envio), ventana de 24 h, ritmo, marcar leida,
+y estados huerfanos (carrera con cerrar_envio), envios que se confirman por nuestro id, ventana de 24 h, ritmo, marcar leida,
 pausa (solo admin; sigue recibiendo), desconectar un canal (cascada), FK compuestas, las
 cuatro purgas y que borrar el perfil del negocio no deja nada de su bandeja.
 
@@ -370,7 +374,8 @@ El bloque VERIFY de la migracion reproduce lo esencial contra produccion.
   FK compuestas (canal, negocio) y (conversacion, negocio) impiden que la RLS diverja.
 - **D5** Los estados solo avanzan (pendiente < enviado < entregado < leido; fallido
   siempre). Si llega `read` sin `delivered`, se acepta el salto, como documenta Meta. Un
-  estado que llega antes de que el envio tenga wamid se guarda huerfano y se aplica al cerrar.
+  estado que llega antes de que el envio tenga wamid lo confirma por el id que mandamos; sin
+  ese id, se guarda huerfano y se aplica al cerrar.
 - **D6** Texto hasta 4096 caracteres (limite de WhatsApp); se manda `to` con `+`, como
   recomienda Meta para que no anteponga la lada del negocio.
 - **D7** Lo que no es texto se registra por tipo con su pie; `edit` y `revoke` se ignoran;
@@ -384,8 +389,8 @@ El bloque VERIFY de la migracion reproduce lo esencial contra produccion.
   boton de pausa para el negocio es una decision aparte (T-53).
 - **D11** Un envio que no se pudo confirmar (sin red, tiempo agotado, falla interna de Meta con
   un 5xx, 2xx sin id) se queda 'pendiente' y la pantalla dice que pudo haber llegado y que
-  repetirlo puede duplicarlo; nunca se marca 'fallido' ni se invita a reenviar. No promete una
-  palomita: sin el id que da Meta, los estados de ese mensaje no encuentran su fila.
+  repetirlo puede duplicarlo; nunca se marca 'fallido' ni se invita a reenviar. Si llego, el
+  primer estado de Meta lo confirma. No se promete la palomita: ese aviso puede no llegar.
 - **D12** Al navegador solo viaja el codigo de un envio fallido, traducido por
   `mensajeParaUsuario`; el detalle crudo de Meta se queda en la base y en Sentry.
 - **D13** Un fallo de firma es `P0401` (codigo propio) y no `42501`, para que un fallo de
@@ -440,8 +445,6 @@ Del piloto (Pedro / Alejandro):
 - Metodo de pago en la cuenta de WhatsApp Business: no hace falta con el numero de
   prueba, si con numeros reales (Meta lo exige desde el 30-sep-2026; hay 1,000 mensajes
   de servicio gratis al mes por numero).
-- Mandar a Meta un identificador propio en cada envio (`biz_opaque_callback_data`): vuelve en los
-  estados y dejaria resolver solo lo que hoy se queda «Sin confirmar».
 - E2E de Playwright de `/seller/bandeja` en un entorno con la migracion y la bandera encendida.
 
 Siguiente fase, cuando el piloto lo justifique (todo investigado el 8-nov-2026):
@@ -477,3 +480,15 @@ A pedido de Pedro, las conversaciones de WhatsApp ya no tienen una sección prop
 - **Al abrir el hilo** el último mensaje queda a la vista; antes el formulario lo tapaba.
 - **Envío sin confirmar:** si se corta la red al enviar, o Meta contesta con una falla suya (5xx), el texto sigue en la caja y se dice que pudo haber llegado. Si fue la red y después la respuesta aparece con palomita en la conversación, el aviso y el texto se quitan solos. En la burbuja sale solo si pasan 30 segundos sin respuesta de Meta. Si falla el registro del envío, se intenta una vez más.
 - **Migración `20261222003000_whatsapp_envio_y_cierre.sql`:** `preparar_envio_whatsapp` aplica la misma regla de cuenta que el chat y `cerrar_envio_whatsapp` toma el mismo candado que el webhook, para que un estado que llega durante el cierre no se pierda.
+
+## Cambio 22-dic-2026: un envío «Sin confirmar» se confirma solo
+
+- **Qué cambia:** cada respuesta lleva a Meta el id del mensaje en nuestra base (`biz_opaque_callback_data`). Meta [lo repite en cada estado](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status), y el webhook confirma con él un mensaje al que Meta no contestó a tiempo. En el hilo, el aviso y el texto que se quedó en la caja se quitan solos.
+- **Texto roto:** un mensaje con medio emoji, o con dos nulos seguidos, entra sin esos caracteres. Antes se rechazaba el aviso entero.
+- **Otro producto de Meta:** si alguien pega aquí la dirección del webhook de Instagram o Messenger, se contesta 200 como antes y ahora avisa a Sentry, porque esos mensajes se pierden.
+- **Migración `20261223235500_whatsapp_estado_por_id_propio.sql`:** solo reemplaza `ingerir_webhook_whatsapp`. Da igual si entra antes o después del código; hacen falta los dos.
+- **Cómo comprobarlo:** tras responder un mensaje, los estados guardados deben traer el id. Si sale 0, Meta no lo está repitiendo:
+
+  ```sql
+  SELECT count(*) FROM public.eventos_webhook_whatsapp WHERE cuerpo::text LIKE '%biz_opaque_callback_data%';
+  ```
