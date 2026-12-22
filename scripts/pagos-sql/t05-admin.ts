@@ -176,10 +176,81 @@ export async function pruebasAdmin(): Promise<void> {
       await rejectsHint(() => resolver(D, otro.reclamo, "regalar"), "PT422", "accion_invalida");
       await rejectsHint(() => resolver(D, randomUUID(), "anular"), "PT404", "reclamo_no_disponible");
       await rejectsHint(() => resolver(D, otro.reclamo, "sin_efecto", null, "corta"), "PT422", "nota_requerida");
-      // Orden que ya no esta en disputa: nada aplica.
-      const fuera = await enDisputa({}, "cancelada");
-      await rejectsHint(() => resolver(D, fuera.reclamo, "anular"), "PT409", "resultado_no_aplicable");
       assert.equal(await auditoria("resolver_reclamo_orden"), 5);
+    });
+  });
+
+  await test("admin: un reclamo espera al contracargo y a la operacion en curso", async () => {
+    await sinRastro(async () => {
+      const cc = await enDisputa({ monto_capturado: 15000 });
+      const contracargo = await scalar(`INSERT INTO pagos_contracargos(orden_id, proveedor, contracargo_externo_id)
+        VALUES ($1, 'falso', 'dp_reclamo') RETURNING id`, [cc.orden]);
+      const op = await enDisputa({ monto_capturado: 15000 });
+      const reembolso = await scalar(
+        "INSERT INTO pagos_operaciones(orden_id, tipo, monto) VALUES ($1, 'reembolsar', 15000) RETURNING id", [op.orden]);
+      for (const r of ["reembolso_total", "reembolso_parcial", "sin_efecto"]) {
+        const monto = r === "reembolso_parcial" ? 5000 : null;
+        await rejectsHint(() => resolver(D, cc.reclamo, r, monto), "PT409", "contracargo_abierto");
+        await rejectsHint(() => resolver(D, op.reclamo, r, monto), "PT409", "operacion_pendiente");
+      }
+      await db.query("UPDATE pagos_contracargos SET estado = 'ganado' WHERE id=$1", [contracargo]);
+      assert.equal((await resolver(D, cc.reclamo, "sin_efecto")).estado, "cobrada");
+      await db.query("UPDATE pagos_operaciones SET estado = 'fallo', resuelta_at = now() WHERE id=$1", [reembolso]);
+      assert.equal((await resolver(D, op.reclamo, "reembolso_total")).estado, "en_disputa");
+      assert.deepEqual((await ops(op.orden)).map((x) => [x.tipo, x.monto, x.estado]).sort(),
+        [["reembolsar", 15000, "fallo"], ["reembolsar", 15000, "pendiente"]]);
+    });
+  });
+
+  await test("admin: si la orden ya termino, el reclamo se cierra con lo que ya paso", async () => {
+    await sinRastro(async () => {
+      const TODOS = ["anular", "capturar", "reembolso_total", "reembolso_parcial", "sin_efecto"];
+      for (const [estado, resultado] of [["cancelada", "anular"], ["reembolsada", "reembolso_total"], ["cobrada", "sin_efecto"]]) {
+        const { orden, reclamo } = await enDisputa({}, estado);
+        for (const otro of TODOS.filter((r) => r !== resultado))
+          await rejectsHint(() => resolver(D, reclamo, otro, 100), "PT409", "resultado_no_aplicable");
+        assert.deepEqual(await resolver(D, reclamo, resultado!), { estado, operacion_id: null }, estado);
+        assert.deepEqual([await estadoDe(orden), await ops(orden)], [estado, []], "ni dinero ni cambio de estado");
+        assert.deepEqual((await db.query("SELECT estado, resultado, monto_reembolso FROM ordenes_reclamos WHERE id=$1", [reclamo])).rows[0],
+          { estado: "resuelto", resultado, monto_reembolso: null });
+        assert.equal(await scalar(`SELECT count(*)::int FROM ordenes_historial
+          WHERE orden_id=$1 AND evento='reclamo.resuelto' AND a IS NULL`, [orden]), 1);
+        assert.equal(await scalar("SELECT atendida_por FROM pagos_alertas WHERE tipo='reclamo_abierto' AND orden_id=$1", [orden]), D);
+      }
+      const enCurso = await enDisputa({}, "captura_pendiente");
+      for (const r of TODOS) await rejectsHint(() => resolver(D, enCurso.reclamo, r, 100), "PT409", "resultado_no_aplicable");
+    });
+  });
+
+  await test("admin: con todo ya reembolsado, reembolso total cierra sin mover dinero", async () => {
+    await sinRastro(async () => {
+      const devuelto = { monto_capturado: 15000, monto_reembolsado: 15000 };
+      const conReclamo = await enDisputa(devuelto);
+      const sinReclamo = await enDisputaSinReclamo(devuelto);
+      for (const [orden, cerrar] of [
+        [conReclamo.orden, (r: string, m: number | null = null) => resolver(D, conReclamo.reclamo, r, m)],
+        [sinReclamo, (r: string, m: number | null = null) => disputa(D, sinReclamo, r, m)],
+      ] as const) {
+        await rejectsHint(() => cerrar("sin_efecto"), "PT409", "resultado_no_aplicable");
+        await rejectsHint(() => cerrar("reembolso_parcial", 100), "PT409", "resultado_no_aplicable");
+        assert.deepEqual(await cerrar("reembolso_total"), { estado: "reembolsada", operacion_id: null });
+        assert.deepEqual([await estadoDe(orden), await ops(orden)], ["reembolsada", []]);
+      }
+    });
+  });
+
+  await test("admin: resolver una disputa atiende todas las alertas de su caso", async () => {
+    await sinRastro(async () => {
+      const orden = await enDisputaSinReclamo({ monto_capturado: 15000 });
+      const otra = await enDisputaSinReclamo({ monto_capturado: 15000 });
+      for (const tipo of ["inconsistencia", "reembolso_fallido", "contracargo"])
+        await db.query("INSERT INTO pagos_alertas(tipo, orden_id) VALUES ($1, $2)", [tipo, orden]);
+      await disputa(D, orden, "sin_efecto");
+      const abiertas = async (o: string) => (await db.query(
+        "SELECT tipo FROM pagos_alertas WHERE orden_id=$1 AND atendida_at IS NULL ORDER BY tipo", [o])).rows.map((x: any) => x.tipo);
+      assert.deepEqual([await abiertas(orden), await abiertas(otra)], [["contracargo"], ["fuera_de_banda"]]);
+      assert.equal(await scalar("SELECT count(*)::int FROM pagos_alertas WHERE orden_id=$1 AND atendida_por=$2 AND nota=$3",
+        [orden, D, NOTA]), 3);
     });
   });
 

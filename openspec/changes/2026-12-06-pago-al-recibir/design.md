@@ -226,7 +226,9 @@ recomendacion: solo `service_role` las ejecuta, con `p_actor_id` explicito; las 
 Actions de `/admin/pagos` que piden la clave del panel (patron de 20261118120000 y
 20261118130000). Admin es una fila en `user_roles` con `role = 'admin'`, porque `has_role`
 falla por el canal de servicio. Todo efecto de dinero es una operacion que ejecuta el
-trabajador.
+trabajador. Ninguna resolucion contradice al proveedor (decidido por recomendacion, 21-dic): espera
+a que cierre el contracargo y a que termine la operacion en curso, y si la orden ya termino por otro
+camino solo cierra el reclamo con lo que ya paso.
 
 **Servicio (`service_role`):** `pagos_registrar_cuenta`, `pagos_actualizar_cuenta`,
 `pagos_iniciar_reserva` (antes `pagos_iniciar_operacion`), `pagos_registrar_reserva`,

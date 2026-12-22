@@ -233,13 +233,22 @@ private-bucket paths. Only the seller SHALL answer it. An admin who is not a par
 resolve it with a note, recorded in `audit_log`; each money effect SHALL be an operation. No
 money effect SHALL read `disputes.status`. Admin RPC SHALL run only on the server channel,
 with the admin passed as explicit actor (`p_actor_id`), from the admin panel that asks for the
-panel password (decidido por recomendacion).
+panel password (decidido por recomendacion). No claim or dispute SHALL be resolved while a
+chargeback is open or an operation of the order is pending. If the order already ended by another
+way, its claim SHALL be closed only with the result that already happened, without moving money
+(decidido por recomendacion).
 
 ### Scenario: An admin who is a party cannot resolve
 
 - GIVEN a claim on an order where admin A is the seller
 - WHEN A resolves it from the admin panel (`resolver_reclamo_orden` with `p_actor_id` = A)
 - THEN the call fails with hint `admin_es_parte`
+
+### Scenario: The claim waits for an open chargeback
+
+- GIVEN a captured order with an open claim and an open chargeback
+- WHEN the admin resolves the claim with `reembolso_total`
+- THEN the call fails with hint `contracargo_abierto` and no refund operation is created
 
 ## ADDED Requirement: Baja de cuenta con ordenes
 
