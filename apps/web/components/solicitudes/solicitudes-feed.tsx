@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useSessionUI } from "@/components/layout/session-data-provider";
 import { useRequestReturnScroll } from "@/hooks/use-request-return-scroll";
@@ -10,7 +10,7 @@ import { RequestCard } from "./request-card";
 import { RequestCarousel } from "./request-rows";
 import { CreateRequestDrawer } from "./create-request-drawer";
 import { FiltroCategoriasDrawer } from "@/components/shared/filtro-categorias-drawer";
-import { useRequestPage, type RequestZone } from "@/hooks/use-request-page";
+import { useRefreshSignal, useRequestPage, type RequestZone } from "@/hooks/use-request-page";
 import { CATEGORIES } from "@vicino/shared";
 import { Plus, Inbox, ArrowLeft } from "lucide-react";
 import { Button } from "glisse";
@@ -88,22 +88,23 @@ function CategoryRow({ zone, category, eager = false, onViewMore, onNavigate }: 
 function RequestOverview({ zone, onViewMore }: { zone: RequestZone; onViewMore: (category: Category | null) => void }) {
   const saveY = useRequestReturnScroll(`${zone.cacheScope}:overview`);
   const [cachedCategories, saveCategories] = useSessionUI<Category[] | null>(`request-catalog:${zone.cacheScope}`, null);
-  const initialCategories = useRef(cachedCategories);
   const saveCatalog = useRef(saveCategories);
   const [categories, setCategories] = useState<Category[]>(cachedCategories ?? []);
   const [state, setState] = useState<"loading" | "ready" | "error">(cachedCategories ? "ready" : "loading");
   const [retry, setRetry] = useState(0);
   const { lat, lng, radius } = zone;
+  useRefreshSignal(useCallback(() => setRetry(value => value+1), []));
   useEffect(() => {
-    if (initialCategories.current) return;
     let cancelled = false;
+    // Con categorias a la vista, un fallo no las quita.
+    const failed = () => { if (!cancelled) setState(current => current === "ready" ? current : "error"); };
     void (async () => {
       try {
         const { data, error } = await createClient().rpc("nearby_request_categories", { user_lat: lat, user_lng: lng, radius_meters: Math.max(1000, Math.min(50000,radius)) });
         if (cancelled) return;
-        if (error || !data) { setState("error"); return; }
+        if (error || !data) { failed(); return; }
         saveCatalog.current(data); setCategories(data); setState("ready");
-      } catch { if (!cancelled) setState("error"); }
+      } catch { failed(); }
     })();
     return () => { cancelled = true; };
   }, [lat,lng,radius,retry]);
