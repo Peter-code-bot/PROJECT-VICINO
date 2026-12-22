@@ -119,13 +119,13 @@ firmada, lo que rompe todas las URLs ya emitidas. La alternativa acotada es
 borrar los objetos al moderar, que es destructivo e irreversible. Es una
 decisión de producto, no un parche.
 
-### CSP en `Report-Only` con `unsafe-inline` y `unsafe-eval`
+### CSP con `unsafe-inline` y `unsafe-eval`
 
-Ninguna directiva bloquea nada, solo reporta a Sentry. Y aun promovida a
-bloqueante, `script-src 'unsafe-inline' 'unsafe-eval'` deja la defensa contra
-XSS nominal: una inyección ejecuta igual. Promoverla sin quitar antes esos dos
-requiere auditar cada script inline de la app, y hacerlo a ciegas rompe la
-página.
+La política bloquea desde diciembre de 2026 (`docs/CSP-BLOQUEO-2026-12-21.md`):
+no carga scripts, conexiones, marcos ni imágenes de sitios que no estén en la
+lista. Pero `script-src 'unsafe-inline' 'unsafe-eval'` sigue ahí, así que un
+script inyectado en la propia página ejecuta igual. Quitar esos dos requiere
+auditar cada script inline de la app, y hacerlo a ciegas rompe la página.
 
 ---
 
