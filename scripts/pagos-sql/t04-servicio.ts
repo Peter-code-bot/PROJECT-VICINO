@@ -1,8 +1,9 @@
 /** T-04 (RPC de servicio): cuentas, reserva, aplicar eventos (Reconciliacion), resultado de
  * operaciones, vencimientos y buzon. Todo dentro de sinRastro, como service_role con servicioDentro. */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import {
-  A, B, C, E, actorDentro, asActor, asService, chat, cuentaPiloto, db, en, forzarOrden, hace, nuevaVenta,
+  A, B, C, D, E, actorDentro, asActor, asService, chat, cuentaPiloto, db, en, forzarOrden, hace, nuevaVenta,
   ordenDentro, rejects, rejectsHint, rolDentro, scalar, servicioDentro, sinRastro, test,
 } from "./base";
 
@@ -68,6 +69,24 @@ const opDe = (o: string, tipo: string, monto = 15000): Promise<string> => scalar
   "INSERT INTO pagos_operaciones(orden_id, tipo, monto) VALUES ($1,$2,$3) RETURNING id", [o, tipo, monto]);
 const verificar = (o: string): Promise<unknown> => db.query(
   "INSERT INTO ordenes_codigo_entrega(orden_id, verificado_at, revelaciones) VALUES ($1, now(), 1)", [o]);
+/** Un evento recien guardado en el buzon: su id es el eventoId con el que se aplica. */
+const enBuzon = (tipo: string, objeto: string,
+  o: { cuenta?: string; proveedor?: string; contracargo?: string } = {}): Promise<string> => servicioDentro(
+  "SELECT pagos_registrar_evento($1,$2,$3,$4,$5,$6,false)",
+  [o.proveedor ?? "falso", `evt_${randomTag()}`, tipo, o.cuenta ?? "acct_falso_B", objeto, o.contracargo ?? null]);
+const enCola = (ev: string): Promise<boolean> => scalar("SELECT procesado_at IS NULL FROM pagos_eventos WHERE id=$1", [ev]);
+/** Lo que responde aplicar cuando el pago ya estaba anotado. */
+const repetido = (orden_id: string | null, estado: string | null) =>
+  ({ aplicado: false, motivo: "repetido", orden_id, estado, alerta: null });
+const montoDe = (o: string, columna: "monto_capturado" | "monto_reembolsado"): Promise<number> =>
+  scalar(`SELECT ${columna} FROM ordenes_pago WHERE id=$1`, [o]);
+const resolverDisputa = (o: string, r: string, monto: number | null = null): Promise<any> => servicioDentro(
+  "SELECT pagos_resolver_disputa($1,$2,$3,'resuelta en la prueba',$4)", [D, o, r, monto]);
+/** El admin ya la reviso: sin alertas abiertas y con la cuenta de B activa otra vez. */
+async function revisada(o: string): Promise<void> {
+  await db.query("UPDATE pagos_alertas SET atendida_at = now() WHERE orden_id=$1 AND atendida_at IS NULL", [o]);
+  await cuentaPiloto();
+}
 
 /** Orden cobrada por el camino de siempre: captura propia sobre captura_pendiente. La venta queda completed. */
 async function cobrada(venta?: string): Promise<string> {
@@ -404,6 +423,201 @@ export async function pruebasServicio(): Promise<void> {
       const a = await ordenDentro(await nuevaVenta(), "pendiente_pago", { pago_externo_id: "pi_luego" });
       assert.equal((await aplicar(await evento("reserva.fallida", a, {}))).estado, "autorizada");
       assert.equal(await scalar("SELECT intentos_pago_fallidos FROM ordenes_pago WHERE id=$1", [a]), 0);
+    });
+  });
+
+  await test("aplicar: un evento del buzon se aplica una sola vez", async () => {
+    await sinRastro(async () => {
+      const o = await ordenDentro(await nuevaVenta(), "pendiente_pago", { pago_externo_id: "pi_una" });
+      const fallidos = (): Promise<number> => scalar("SELECT intentos_pago_fallidos FROM ordenes_pago WHERE id=$1", [o]);
+      const fallar = async (eventoId: unknown): Promise<any> => aplicar(await evento("reserva.fallida", o,
+        { estado: "requiere_pago", capturable: 0, tresDS: null }, { eventoId }));
+      const uno = await enBuzon("reserva.fallida", "pi_una");
+      assert.equal((await fallar(uno)).aplicado, true);
+      // El arriendo lo devolvio ya aplicado, antes de que alguien lo marcara.
+      assert.deepEqual(await fallar(uno), repetido(null, null));
+      assert.equal(await fallidos(), 1);
+      assert.equal(await enCola(uno), false);
+      // Otro evento es otro fallo.
+      assert.equal((await fallar(await enBuzon("reserva.fallida", "pi_una"))).aplicado, true);
+      assert.equal(await fallidos(), 2);
+      // Un id que no es el de este evento no aplica nada.
+      const ajenos = [null, 7, "", "no-es-uuid", randomUUID(), await enBuzon("pago.anulado", "pi_una"),
+        await enBuzon("reserva.fallida", "pi_una", { cuenta: "acct_otra" }),
+        await enBuzon("reserva.fallida", "pi_una", { proveedor: "stripe" })];
+      for (const id of ajenos) await rejectsHint(() => fallar(id), "PT422", "evento_invalido");
+      assert.equal(await fallidos(), 2);
+    });
+  });
+
+  await test("aplicar: sin orden o sin cuenta el evento sigue en el buzon", async () => {
+    await sinRastro(async () => {
+      await cuentaPiloto();
+      const captura = { tipo: "pago.capturado", proveedor: "falso", cuentaExternaId: "acct_falso_B", pagoExternoId: "pi_tarde",
+        pago: pago(CAPTURADO), contracargo: null, cuenta: null, eventoId: await enBuzon("pago.capturado", "pi_tarde") };
+      assert.equal((await aplicar(captura)).motivo, "orden_no_encontrada");
+      assert.equal(await enCola(captura.eventoId), true);
+      const o = await ordenDentro(await nuevaVenta(), "captura_pendiente", { pago_externo_id: "pi_tarde" });
+      await opDe(o, "capturar");
+      assert.equal((await aplicar(captura)).estado, "cobrada");
+      assert.equal(await enCola(captura.eventoId), false);
+      // Un contracargo, igual.
+      const dp = await enBuzon("contracargo.abierto", "pi_tarde", { contracargo: "dp_buzon" });
+      assert.equal((await aplicar(await evento("contracargo.abierto", o, CAPTURADO, { eventoId: dp,
+        contracargo: { id: "dp_buzon", monto: 15000, motivo: "fraudulent", estado: "abierto", fechaLimite: null } }))).estado,
+        "en_disputa");
+      assert.equal(await enCola(dp), false);
+      // La cuenta que nadie ha vinculado espera; la vinculada se aplica.
+      for (const [cuenta, espera] of [["acct_nadie", true], ["acct_falso_B", false]] as const) {
+        const eventoId = await enBuzon("cuenta.actualizada", cuenta, { cuenta });
+        assert.equal((await aplicar({ tipo: "cuenta.actualizada", proveedor: "falso", cuentaExternaId: cuenta, pagoExternoId: null,
+          pago: null, contracargo: null, cuenta: { estado: "activa", puedeCobrar: true }, eventoId })).aplicado, !espera);
+        assert.equal(await enCola(eventoId), espera);
+      }
+    });
+  });
+
+  await test("aplicar: una captura fuera de banda ya anotada no se repite", async () => {
+    await sinRastro(async () => {
+      await cuentaPiloto();
+      const capturar = async (o: string, capturado: number, tipo = "pago.capturado"): Promise<any> =>
+        aplicar(await evento(tipo, o, { ...CAPTURADO, capturado }));
+      const o = await ordenDentro(await nuevaVenta(), "autorizada");
+      await verificar(o);
+      await capturar(o, 15000);
+      assert.deepEqual(await capturar(o, 15000), repetido(o, "en_disputa"));
+      // El admin la dejo sin efecto y reactivo la cuenta: otra lectura del mismo pago no la reabre.
+      assert.equal((await resolverDisputa(o, "sin_efecto")).estado, "cobrada");
+      await revisada(o);
+      assert.deepEqual(await capturar(o, 15000, "pago.sincronizado"), repetido(o, "cobrada"));
+      assert.deepEqual([(await cuentaB()).estado, await alertas("fuera_de_banda", o)], ["activa", 1]);
+      // Un monto mayor que el anotado si es dinero nuevo.
+      const mas = await ordenDentro(await nuevaVenta(), "autorizada");
+      await capturar(mas, 10000);
+      await revisada(mas);
+      assert.equal((await capturar(mas, 15000)).alerta, "fuera_de_banda");
+      assert.equal(await montoDe(mas, "monto_capturado"), 15000);
+      // Lo que pasa de lo autorizado se anota hasta lo autorizado, y tampoco se repite.
+      const tope = await ordenDentro(await nuevaVenta(), "autorizada");
+      await capturar(tope, 16000);
+      assert.deepEqual(await capturar(tope, 16000), repetido(tope, "en_disputa"));
+      // Un cobro sin monto no cuadra con nada: no pasa por ya anotado.
+      assert.equal((await capturar(await ordenDentro(await nuevaVenta(), "autorizada"), 0)).alerta, "fuera_de_banda");
+    });
+  });
+
+  await test("aplicar: una anulacion fuera de banda ya anotada no se repite", async () => {
+    await sinRastro(async () => {
+      const anular = async (o: string, tipo: string): Promise<any> =>
+        aplicar(await evento(tipo, o, { estado: "anulado", capturable: 0 }));
+      for (const [desde, queda] of [["autorizada", "en_disputa"], ["captura_pendiente", "captura_pendiente"],
+        ["en_disputa", "en_disputa"]] as const) {
+        const o = await ordenDentro(await nuevaVenta(), desde);
+        const r = await anular(o, "pago.anulado");
+        assert.deepEqual([r.estado, r.alerta], [queda, "fuera_de_banda"], desde);
+        await revisada(o);
+        // Stripe tambien avisa con un reembolso al soltar la autorizacion.
+        assert.deepEqual(await anular(o, "reembolso.creado"), repetido(o, queda), desde);
+        assert.deepEqual([(await cuentaB()).estado, await alertas("fuera_de_banda", o)], ["activa", 1], desde);
+      }
+      // Con dinero capturado, una anulacion no cuadra con nada: no pasa por ya anotada.
+      const c = await ordenDentro(await nuevaVenta(), "autorizada");
+      await aplicar(await evento("pago.capturado", c, CAPTURADO));
+      assert.equal((await anular(c, "pago.anulado")).alerta, "fuera_de_banda");
+    });
+  });
+
+  await test("aplicar: el reembolso parcial que decide el admin no arrastra el resto", async () => {
+    await sinRastro(async () => {
+      await cuentaPiloto();
+      const o = await ordenDentro(await nuevaVenta(), "autorizada");
+      await aplicar(await evento("pago.capturado", o, CAPTURADO));
+      await resultado((await ops(o, "reembolsar"))[0].id, "rechazo", null, "x");
+      const { operacion_id } = await resolverDisputa(o, "reembolso_parcial", 5000);
+      await revisada(o);
+      const parcial = { ...CAPTURADO, reembolsado: 5000 };
+      await resultado(operacion_id, "ok", parcial);
+      await aplicar(await evento("reembolso.creado", o, parcial));
+      assert.deepEqual((await ops(o, "reembolsar")).map((x) => [x.monto, x.estado]).sort(), [[15000, "fallo"], [5000, "ok"]]);
+      assert.deepEqual([await estadoDe(o), (await cuentaB()).estado], ["cobrada", "activa"]);
+    });
+  });
+
+  await test("aplicar: un reembolso ajeno menor que el pendiente tambien se anota", async () => {
+    await sinRastro(async () => {
+      const o = await cobrada();
+      const op = await opDe(o, "reembolsar");
+      const r = await aplicar(await evento("reembolso.creado", o, { ...CAPTURADO, reembolsado: 3000 }));
+      assert.deepEqual([r.estado, r.alerta], ["en_disputa", "fuera_de_banda"]);
+      assert.equal(await montoDe(o, "monto_reembolsado"), 3000);
+      assert.deepEqual((await ops(o, "reembolsar")).map((x) => x.estado), ["pendiente"]);
+      // El pendiente ya no cabe y el proveedor lo rechaza: el admin pide lo que falta, no el total.
+      await resultado(op, "rechazo", null, "x");
+      const { operacion_id } = await resolverDisputa(o, "reembolso_total");
+      assert.equal(await scalar("SELECT monto FROM pagos_operaciones WHERE id=$1", [operacion_id]), 12000);
+      assert.equal((await resultado(operacion_id, "ok", { ...CAPTURADO, reembolsado: 15000 })).estado_orden, "reembolsada");
+    });
+  });
+
+  await test("aplicar: con un reclamo o un contracargo abiertos la orden no vuelve a cobrada", async () => {
+    await sinRastro(async () => {
+      const contra = async (o: string, id: string, estado: "abierto" | "ganado" | "perdido"): Promise<string> =>
+        (await aplicar(await evento(estado === "abierto" ? "contracargo.abierto" : "contracargo.cerrado", o, CAPTURADO,
+          { contracargo: { id, monto: 5000, motivo: "fraudulent", estado, fechaLimite: null } }))).estado;
+      const reembolsar = async (o: string, reembolsado = 5000): Promise<string> => {
+        await opDe(o, "reembolsar", 5000);
+        return (await aplicar(await evento("reembolso.creado", o, { ...CAPTURADO, reembolsado }))).estado;
+      };
+      // Un reembolso parcial confirmado, con un reclamo abierto; ya resuelto, el siguiente si la devuelve.
+      const r = await cobrada();
+      await forzarOrden(r, { estado: "en_disputa", cerrada_at: null });
+      await db.query("INSERT INTO ordenes_reclamos(orden_id, motivo, descripcion) VALUES ($1,'otro','descripcion larga')", [r]);
+      assert.equal(await reembolsar(r), "en_disputa");
+      assert.equal(await montoDe(r, "monto_reembolsado"), 5000);
+      await db.query("UPDATE ordenes_reclamos SET estado = 'resuelto' WHERE orden_id=$1", [r]);
+      assert.equal(await reembolsar(r, 10000), "cobrada");
+      // Lo mismo con un contracargo abierto; al cerrarse, vuelve.
+      const c = await cobrada();
+      await contra(c, "dp_solo", "abierto");
+      assert.equal(await reembolsar(c), "en_disputa");
+      assert.equal(await contra(c, "dp_solo", "ganado"), "cobrada");
+      // De dos contracargos, cerrar uno no la devuelve: falta el otro.
+      for (const fin of ["ganado", "perdido"] as const) {
+        const o = await cobrada();
+        await contra(o, `dp_${fin}_1`, "abierto");
+        await contra(o, `dp_${fin}_2`, "abierto");
+        assert.equal(await contra(o, `dp_${fin}_1`, fin), "en_disputa", fin);
+        assert.equal(await contra(o, `dp_${fin}_2`, fin), "cobrada", fin);
+      }
+    });
+  });
+
+  await test("resultado: un ok que el pago no refleja espera cada vez mas y avisa una vez", async () => {
+    await sinRastro(async () => {
+      const op = await opDe(await ordenDentro(await nuevaVenta(), "captura_pendiente"), "capturar");
+      const espera = (): Promise<number> => scalar(
+        "SELECT extract(epoch FROM siguiente_intento_at - now())::int / 60 FROM pagos_operaciones WHERE id=$1", [op]);
+      const avisos: Array<string | null> = [];
+      const esperas: number[] = [];
+      for (let i = 1; i <= 11; i++) {
+        avisos.push((await resultado(op, "ok", {})).alerta);
+        esperas.push(await espera());
+      }
+      assert.deepEqual(esperas, [2, 4, 8, 16, 30, 30, 30, 30, 30, 30, 30]);
+      assert.deepEqual(avisos, ["inconsistencia", ...Array(8).fill(null), "operacion_atascada", null]);
+      // Si el pago ya trajo su propia alerta, esa es la que se devuelve.
+      const tarde = await ordenDentro(await nuevaVenta(), "cancelada", { pago_externo_id: "pi_cobrado_tarde" });
+      assert.equal((await resultado(await opDe(tarde, "anular"), "ok", CAPTURADO)).alerta, "fuera_de_banda");
+    });
+  });
+
+  await test("resultado: el intento 31 de una operacion se anota como los demas", async () => {
+    await sinRastro(async () => {
+      const op = await opDe(await ordenDentro(await nuevaVenta(), "captura_pendiente"), "capturar");
+      await db.query("UPDATE pagos_operaciones SET intentos=30 WHERE id=$1", [op]);
+      assert.equal((await resultado(op, "desconocido", null, "red")).estado_operacion, "pendiente");
+      assert.deepEqual((await db.query(`SELECT intentos, siguiente_intento_at = now() + interval '30 minutes' AS s
+        FROM pagos_operaciones WHERE id=$1`, [op])).rows[0], { intentos: 31, s: true });
     });
   });
 

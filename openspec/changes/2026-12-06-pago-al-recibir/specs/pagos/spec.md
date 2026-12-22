@@ -137,13 +137,21 @@ move the order to `en_disputa`, suspend the seller's card payments and raise an 
 code was verified, the system SHALL create a full refund operation. A void that the provider
 applies because the authorization lapsed (`cancellation_reason = 'automatic'`) is not out of
 band: the order SHALL move to `cancelada` without suspending anyone (decidido por
-recomendacion).
+recomendacion). Each webhook event SHALL change the order at most once, and a capture, void or
+refund already recorded SHALL NOT count again as out of band. While a claim or a chargeback is
+open, the order SHALL NOT return from `en_disputa` to `cobrada` (decidido por recomendacion).
 
 ### Scenario: The seller captures from the provider dashboard
 
 - GIVEN an `autorizada` order without a verified code
 - WHEN the provider reports the payment as captured
 - THEN the order is `en_disputa`, the seller account is `suspendida` and a refund operation exists
+
+### Scenario: The same webhook event is processed twice
+
+- GIVEN a stored event that was already applied to its order
+- WHEN the worker processes that event again
+- THEN the answer is `repetido` and the order, its history, its operations and its alerts stay the same
 
 ## ADDED Requirement: La cuenta de cobro no se cambia desde una sesion
 

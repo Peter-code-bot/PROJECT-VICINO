@@ -72,6 +72,8 @@ export interface EventoPendiente {
 }
 
 export interface EventoNormalizado {
+  /** La fila del buzon (pagos_eventos): la base la aplica una sola vez. Sin ella es una relectura. */
+  eventoId?: string;
   tipo: TipoEvento;
   proveedor: IdProveedor;
   cuentaExternaId: string;

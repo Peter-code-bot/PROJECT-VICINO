@@ -242,6 +242,12 @@ anulacion por vencimiento de la autorizacion (`cancellation_reason = 'automatic'
 de banda: la orden pasa a `cancelada` sin suspender a nadie, con alerta si habia codigo
 verificado (decidido por recomendacion).
 
+Cada fila del buzon se aplica **una sola vez**: viaja su id (`eventoId`) y la base la bloquea,
+la aplica y la marca procesada en la misma transaccion. Una relectura (`sincronizar`) no trae id
+y por eso solo cuenta lo que la orden aun no tiene anotado: una captura, una anulacion o un
+reembolso que ya estan no vuelven a contar como fuera de banda. Con un reclamo o un contracargo
+abierto, la orden no vuelve de `en_disputa` a `cobrada` (decidido por recomendacion, 21-dic).
+
 ## 7. Proveedor
 
 ```ts
@@ -266,7 +272,8 @@ pago. Las firmas exactas de cada metodo estan en el contrato de `tasks.md` (por 
 
 `ResultadoOperacion` distingue `ok`, `rechazo` (definitivo) y `desconocido` (red, 5xx,
 tiempo agotado): con `desconocido` la operacion queda `pendiente` y el trabajador **consulta
-antes de reintentar** (C5.3). La clave de idempotencia es el `id` de la fila de
+antes de reintentar** (C5.3), cada vez mas tarde (hasta 30 min); lo mismo si el pago releido no
+refleja un `ok`. La clave de idempotencia es el `id` de la fila de
 `pagos_operaciones`, estable entre reintentos (C5.2). Las claves de Stripe caducan a las
 24 h: una operacion con mas de 20 h solo se reintenta despues de `consultarPago`.
 

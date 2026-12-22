@@ -6296,6 +6296,7 @@ export type Database = {
         Args: { p_actor_id: string; p_nota: string; p_user_id: string }
         Returns: undefined
       }
+      pagos_disputa_abierta: { Args: { p_orden_id: string }; Returns: boolean }
       pagos_exigir_admin: {
         Args: { p_actor_id: string; p_nota: string }
         Returns: undefined

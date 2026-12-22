@@ -84,6 +84,7 @@ test("trabajador: eventos, vencer, operaciones, purga y latido en ese orden", as
     "pagos_purgar_eventos",
     "pagos_registrar_latido",
   ]);
+  assert.equal((deps.servicio.llamadas[1]!.args.p_evento as { eventoId?: string }).eventoId, eventoCuenta(1).id);
   assert.equal(op.estado, "ok");
   assert.deepEqual(deps.proveedor.llamadas.filter((l) => l.metodo === "anular"), [{ metodo: "anular", clave: UUID_OPERACION, pagoId: PAGO }]);
   // La alerta de vencer_ordenes va a Sentry solo con ids internos.
