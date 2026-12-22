@@ -127,6 +127,7 @@ async function agendador(
   const pendientes: Array<{ hacer: () => unknown; deps: unknown[] }> = [];
   let turno = 0;
   let cierre: { hacer: () => void; plazo: number } | undefined;
+  const avisos: string[][] = [];
   const { AppointmentScheduler } = await cargarReal<{ AppointmentScheduler: (props: object) => unknown }>("components/product/appointment-scheduler.tsx", {
     stubs: {
       react: { ...pintor.react, useEffect: (hacer: () => unknown, deps: unknown[]) => { pendientes[turno++] = { hacer, deps }; } },
@@ -136,6 +137,10 @@ async function agendador(
         createClient: () => (getUser ? { ...cliente, auth: { getUser } } : cliente),
       },
       "@/app/(marketplace)/chat/actions": { avisarCitaEnChat: avisar },
+      sonner: { toast: {
+        success: (titulo: string, { description }: { description: string }) => { avisos.push([titulo, description]); },
+        error: (titulo: string) => { avisos.push([titulo]); },
+      } },
     },
     globales: {
       console: { ...console, error: () => {}, warn: () => {} },
@@ -178,6 +183,10 @@ async function agendador(
     confirmar: () => buscarElementos(pintado.arbol(), "button").find((b) => /Agendar|Agendando/.test(textoDe(b)))?.props?.disabled,
     desactivado: (boton: string) => buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b) === boton)?.props?.disabled,
     asentar,
+    /** Los avisos que salieron fuera de la hoja. */
+    avisos: () => avisos,
+    /** Se fue a otra pagina: React corre las limpiezas de todos los efectos. */
+    desmontar: () => efectos.forEach((efecto) => (efecto.limpiar as (() => void) | undefined)?.()),
     /** El cierre automatico que esta en marcha, si lo hay. */
     cierre: () => cierre,
     abierta: () => props.open,
@@ -291,6 +300,39 @@ test("si se cierra mientras se guarda, al volver sigue ahi: no se agendan dos", 
   cal.abrir();
   assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00/);
   assert.deepEqual([cal.citas(), cal.cierre()?.plazo], [1, 2000]);
+});
+
+test("si la hoja ya no esta a la vista cuando termina de guardar, el resultado se dice fuera de ella", async () => {
+  const ocupada = { appointments: { status: 409, body: { code: "23505", message: "duplicate key" } } };
+  for (const irse of ["cerrar", "desmontar"] as const) {
+    for (const { errores, sesion, sale } of [
+      { errores: undefined, sesion: { id: COMPRA }, sale: /^¡Cita agendada!\|\S+,? 15 a las 10:00$/ },
+      { errores: ocupada, sesion: { id: COMPRA }, sale: /^Ese horario acaba de ocuparse/ },
+      { errores: undefined, sesion: null, sale: /^No pudimos comprobar tu sesión/ },
+    ]) {
+      let contestar = (_: unknown) => {};
+      const cal = await agendador({
+        tablas: { appointments: [{ id: "c1" }] }, errores, getUser: () => new Promise((listo) => { contestar = listo; }),
+      });
+      await cal.tocar("10:00 AM - 11:00 AM");
+      const guardando = cal.tocar("Confirmar y Agendar");
+      cal[irse]();
+      contestar({ data: { user: sesion } });
+      await guardando;
+      await new Promise((listo) => setTimeout(listo, 20));
+      const [aviso, ...otros] = cal.avisos();
+      assert.match(aviso?.join("|") ?? "sin aviso", sale, irse);
+      assert.deepEqual(otros, []);
+    }
+  }
+});
+
+test("con la hoja a la vista el resultado sale en ella, sin aviso aparte", async () => {
+  const cal = await agendador({ tablas: { appointments: [{ id: "c1" }] } });
+  await cal.tocar("10:00 AM - 11:00 AM");
+  await cal.tocar("Confirmar y Agendar");
+  assert.match(cal.texto(), /¡Cita agendada!/);
+  assert.deepEqual(cal.avisos(), []);
 });
 
 test("una hora que paso con la hoja abierta ya no se agenda", async () => {
