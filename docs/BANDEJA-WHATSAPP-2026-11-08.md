@@ -411,3 +411,13 @@ Siguiente fase, cuando el piloto lo justifique (todo investigado el 8-nov-2026):
 - Adjuntos: descargar con el token desde Graph a un bucket privado.
 - Instagram (Messaging API: acceso avanzado + App Review) y Messenger; resenas de Google
   (Business Profile API: formulario de acceso, perfil verificado).
+
+## Cambio 18-dic-2026: WhatsApp dentro del chat principal
+
+A pedido de Pedro, las conversaciones de WhatsApp ya no tienen una sección propia en el panel del vendedor:
+
+- Salen en `/chat`, en la misma lista que los chats de VICINO, ordenadas por fecha y con una etiqueta verde de "WhatsApp".
+- El hilo se abre en `/chat/whatsapp/[id]` (antes `/seller/bandeja/[id]`). Las rutas viejas redirigen a las nuevas.
+- Se quitó la entrada "WhatsApp" del menú del vendedor.
+- Los no leídos de WhatsApp cuentan en el mismo globo del chat.
+- No hubo migración: la RLS y la publicación de Realtime de `conversaciones_whatsapp` ya cubrían la lectura.

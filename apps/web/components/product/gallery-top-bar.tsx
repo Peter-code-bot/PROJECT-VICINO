@@ -2,9 +2,10 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type PointerEvent } from "react";
-import { Button, Glass, Menu, type MenuEntry } from "glisse";
+import { Button, Glass } from "glisse";
 import {
   ChevronLeft,
+  MoreHorizontal,
   Pencil,
   Eye,
   EyeOff,
@@ -12,6 +13,7 @@ import {
   Share2,
   Trash2,
 } from "lucide-react";
+import { PublicationOptionsSheet, type PublicationOption } from "@/components/shared/publication-options-sheet";
 import { FavoriteButton } from "@/components/shared/favorite-button";
 import { useMuroSesion } from "@/components/auth/muro-sesion";
 import { ReportModal } from "@/components/moderation/report-modal";
@@ -91,7 +93,7 @@ export function GalleryTopBar({
 
   async function handleShare() {
     if (typeof window === "undefined") return;
-    const shareUrl = window.location.href;
+    const shareUrl = new URL(window.location.pathname, window.location.origin).href;
     if (typeof navigator !== "undefined" && "share" in navigator) {
       try {
         await navigator.share({ title: productTitle, url: shareUrl });
@@ -121,7 +123,7 @@ export function GalleryTopBar({
 
   /**
    * La app iOS abre el menu con un pointerdown SINTETICO sobre el boton web
-   * oculto (asi abria el menu de Radix). El de glisse abre con click: se
+   * oculto (asi abria el menu de Radix). La hoja abre con click: se
    * traduce. Solo para eventos sinteticos: el dedo real ya hace click.
    */
   function abrirDesdeLaAppIOS(event: PointerEvent<HTMLDivElement>) {
@@ -132,7 +134,7 @@ export function GalleryTopBar({
     boton?.click();
   }
 
-  const opciones: MenuEntry[] = isOwner
+  const opciones: PublicationOption[] = isOwner
     ? [
         {
           label: "Editar producto",
@@ -150,13 +152,13 @@ export function GalleryTopBar({
           icon: <Share2 aria-hidden="true" />,
           onSelect: () => void handleShare(),
         },
-        "separator",
         {
           label: "Eliminar publicación",
           icon: <Trash2 aria-hidden="true" />,
           destructive: true,
           disabled: statusPending,
           onSelect: () => setDeleteOpen(true),
+          afterClose: true,
         },
       ]
     : [
@@ -167,6 +169,7 @@ export function GalleryTopBar({
         },
         {
           label: "Reportar producto",
+          afterClose: true,
           icon: <Flag aria-hidden="true" />,
           onSelect: () => {
             // El aviso llega ANTES de escribir, no despues: sin sesion, el
@@ -203,7 +206,14 @@ export function GalleryTopBar({
             variant="vidrio"
           />
           <div ref={menuRef} className="flex" onPointerDownCapture={abrirDesdeLaAppIOS}>
-            <Menu aria-label={ETIQUETA_OPCIONES} items={opciones} align="end" />
+            <PublicationOptionsSheet
+              trigger={(
+                <button type="button" aria-label={ETIQUETA_OPCIONES} className="grid size-11 place-items-center rounded-full bg-transparent text-fg active:bg-[color:var(--lg-selection)]">
+                  <MoreHorizontal size={20} aria-hidden="true" />
+                </button>
+              )}
+              options={opciones}
+            />
           </div>
         </Glass>
       </div>

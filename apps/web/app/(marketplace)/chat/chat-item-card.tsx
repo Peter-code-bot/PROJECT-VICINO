@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Trash2, MoreVertical } from "lucide-react";
+import { Trash2, MoreVertical, MessageCircle } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { formatRelativeTime, cleanDisplayName } from "@vicino/shared";
 import { toast } from "sonner";
@@ -17,6 +17,13 @@ import {
 
 interface ChatItemCardProps {
   onHidden?: () => void;
+  /**
+   * De donde viene la conversacion. Las de WhatsApp salen en la misma lista
+   * que los chats de VICINO, con una etiqueta que lo dice, abren su propio
+   * hilo (/chat/whatsapp/[id]) y no tienen menu de eliminar: no hay una
+   * accion para ocultarlas.
+   */
+  origen?: "vicino" | "whatsapp";
   chat: {
     id: string;
     // Nulable en la base (DEFAULT now()).
@@ -24,10 +31,13 @@ interface ChatItemCardProps {
     otherUser: { id: string; nombre: string; foto: string | null } | null;
     unread: number;
     productoTitulo: string | null;
+    /** Solo WhatsApp: el ultimo mensaje, ya convertido en texto para la persona. */
+    vistaPrevia?: string | null;
   };
 }
 
-export function ChatItemCard({ chat, onHidden }: ChatItemCardProps) {
+export function ChatItemCard({ chat, onHidden, origen = "vicino" }: ChatItemCardProps) {
+  const esWhatsApp = origen === "whatsapp";
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -76,8 +86,8 @@ export function ChatItemCard({ chat, onHidden }: ChatItemCardProps) {
   return (
     <div className="relative overflow-hidden rounded-2xl group">
       <Link
-        href={`/chat/${chat.id}`}
-        className={`relative flex items-center gap-4 overflow-hidden rounded-2xl p-4 pr-12 transition-all duration-300 ${
+        href={esWhatsApp ? `/chat/whatsapp/${chat.id}` : `/chat/${chat.id}`}
+        className={`relative flex items-center gap-4 overflow-hidden rounded-2xl p-4 ${esWhatsApp ? "pr-4" : "pr-12"} transition-all duration-300 ${
           chat.unread > 0
             ? "bg-[color:var(--sidebar-bg)] shadow-sm"
             : "bg-[color:var(--sidebar-bg)] hover:opacity-90"
@@ -104,14 +114,22 @@ export function ChatItemCard({ chat, onHidden }: ChatItemCardProps) {
 
         <div className="min-w-0 flex-1">
           <div className="mb-1 flex items-center justify-between">
-            <span
-              className={`truncate text-base transition-colors ${
-                chat.unread > 0
-                  ? "font-semibold text-[color:var(--fg)]"
-                  : "font-medium text-[color:var(--fg)] group-hover:opacity-70"
-              }`}
-            >
-              {cleanDisplayName(chat.otherUser?.nombre)}
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className={`truncate text-base transition-colors ${
+                  chat.unread > 0
+                    ? "font-semibold text-[color:var(--fg)]"
+                    : "font-medium text-[color:var(--fg)] group-hover:opacity-70"
+                }`}
+              >
+                {cleanDisplayName(chat.otherUser?.nombre)}
+              </span>
+              {esWhatsApp ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-600/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  <MessageCircle className="h-3 w-3" aria-hidden="true" />
+                  WhatsApp
+                </span>
+              ) : null}
             </span>
             <span className="ml-2 whitespace-nowrap text-xs text-[color:var(--fg-dim)]">
               {chat.updated_at ? formatRelativeTime(chat.updated_at) : null}
@@ -119,7 +137,17 @@ export function ChatItemCard({ chat, onHidden }: ChatItemCardProps) {
           </div>
 
           <div className="flex items-center gap-2">
-            {chat.productoTitulo ? (
+            {esWhatsApp ? (
+              <p
+                className={`truncate text-sm ${
+                  chat.unread > 0
+                    ? "font-medium text-[color:var(--fg)]"
+                    : "text-[color:var(--fg-muted)]"
+                }`}
+              >
+                {chat.vistaPrevia ?? "Conversación de WhatsApp"}
+              </p>
+            ) : chat.productoTitulo ? (
               <p
                 className={`truncate text-sm ${
                   chat.unread > 0
@@ -138,6 +166,7 @@ export function ChatItemCard({ chat, onHidden }: ChatItemCardProps) {
         </div>
       </Link>
 
+      {esWhatsApp ? null : (
       <div className="absolute right-2 top-1/2 -translate-y-1/2 z-10">
         <DropdownMenu open={menuOpen} onOpenChange={(open) => {
           setMenuOpen(open);
@@ -168,6 +197,7 @@ export function ChatItemCard({ chat, onHidden }: ChatItemCardProps) {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      )}
     </div>
   );
 }
