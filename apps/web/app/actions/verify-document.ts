@@ -54,7 +54,7 @@ const TIPO_UNIVERSITARIA = "Credencial Universitaria";
  * puntos de confianza y la fila de trust_level_verification. Nada de eso
  * ocurria por este camino, asi que un 'approved' escrito aqui dejaba a la
  * persona SIN insignia, SIN puntos y SIN nivel, con la pantalla diciendole
- * «Verificación aprobada automáticamente por IA».
+ * «Verificación aprobada».
  *
  * Y lo cerraba por los dos lados: 'approved' es un estado RESUELTO, asi que el
  * cron horario de purge-verification-documents borra sus tres imagenes sin
