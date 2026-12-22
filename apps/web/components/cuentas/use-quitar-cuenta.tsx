@@ -58,9 +58,11 @@ export function useQuitarCuenta({ aparato, activa, enfocarSinFila }: OpcionesQui
       // ultimoUso ni olvidar una sesión aún válida. Revocada, sale de la
       // bóveda antes de soltar el candado (lib/cuentas/revocar-guardada.ts).
       const resultado = await revocarCuentaGuardada(cuenta);
-      if (!resultado.ok) {
-        reportarCuentas("revocar", resultado.error, "warning");
-        const mensaje = "No se pudo quitar la cuenta. Revisa tu conexión e inténtalo de nuevo.";
+      if (!resultado.ok || resultado.sigueGuardada) {
+        if (!resultado.ok) reportarCuentas("revocar", resultado.error, "warning");
+        const mensaje = resultado.ok
+          ? `La sesión de ${nombreVisible(cuenta)} ya se cerró, pero la cuenta sigue guardada en este ${aparato}. Inténtalo de nuevo.`
+          : "No se pudo quitar la cuenta. Revisa tu conexión e inténtalo de nuevo.";
         if (abiertaRef.current) setError(mensaje);
         else toast.error(mensaje);
         return;
