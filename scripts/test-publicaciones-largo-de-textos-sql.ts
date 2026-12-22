@@ -97,6 +97,8 @@ const GALERIAS_QUE_ENTRAN: Array<[string, string]> = [
   ["una URL de 2048 emojis", "ARRAY[repeat('\u{1F600}', 2048)]"],
   ["una URL corta con un espacio al final", "ARRAY['https://a.b/c.jpg ']"],
   ["un elemento NULL", "ARRAY['https://a.b/c.jpg', NULL]"],
+  ["un arreglo que empieza en el indice 5", "'[5:6]={a,b}'"],
+  ["un arreglo de dos dimensiones", "ARRAY[ARRAY['a', 'b'], ARRAY['c', 'd']]"],
   ["una galeria vacia", "'{}'"],
   ["NULL", "NULL"],
 ];

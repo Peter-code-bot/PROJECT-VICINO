@@ -24,8 +24,10 @@
 -- su fila del ledger en una sola transaccion. Idempotente.
 -- Reversion: docs/rollback/20261221193000_publicaciones_tope_por_url_de_galeria_rollback.sql
 
--- Si el candado de la tabla no llega en 5 s, la migracion falla sin cambiar
--- nada y se reintenta.
+-- El ALTER cierra products_services mientras la recorre (su tamano, en la fila
+-- 3 de la medicion): ese rato tambien frena el feed, la ficha y las escrituras
+-- en tablas con una FK a ella. Si el candado no llega en 5 s, la migracion
+-- falla sin cambiar nada y se reintenta.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public.products_services
