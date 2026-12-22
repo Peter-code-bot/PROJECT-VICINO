@@ -167,6 +167,7 @@ const MODERATION_PAGES = [
   "app/admin/moderation/messages/page.tsx",
   "app/admin/moderation/community-posts/page.tsx",
   "app/admin/moderation/community-events/page.tsx",
+  "app/admin/moderation/hidden/page.tsx",
 ] as const;
 
 test("invitados y cuentas sin rol reciben notFound en todas las rutas admin sin tocar service_role", async () => {
@@ -304,6 +305,11 @@ test("las 6 colas de moderacion pasan isAdmin=false al renderizar para un modera
     assert.equal(acciones[0]?.props?.isAdmin, false, `${ruta} debe pasar isAdmin=false al moderador`);
     assert.equal(acciones[0]?.props?.targetType, targetType);
   }
+});
+
+test("el indice de moderacion lleva a lo que se oculto y ya no esta en ninguna cola", async () => {
+  const { componente } = await cargarPagina("app/admin/moderation/page.tsx", [{ role: "moderator" }]);
+  assert.equal(buscarPorProp(await componente(), "href", "/admin/moderation/hidden").length, 1);
 });
 
 test("el indice de moderacion cuenta los eventos reportados y lleva a su cola", async () => {

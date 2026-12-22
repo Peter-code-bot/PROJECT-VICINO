@@ -113,9 +113,9 @@ export function mensajeParaUsuario(codigo: number | null | undefined): string {
 export const MENSAJE_DEMASIADO_LARGO = "El mensaje es demasiado largo. Divídelo en dos.";
 
 /**
- * Para un envio que no se pudo CONFIRMAR (red, tiempo agotado, falla de Meta). No
- * promete una palomita: sin el wamid, los estados que mande Meta no encuentran su
- * mensaje.
+ * Para un envio que no se pudo CONFIRMAR (red, tiempo agotado, falla de Meta). Si
+ * llego, el aviso de Meta lo confirma y esta frase se quita sola; no promete una
+ * palomita porque ese aviso puede no llegar.
  */
 export const MENSAJE_SIN_CONFIRMAR =
   "Sin confirmar: el mensaje puede haber llegado. Si lo mandas otra vez, tu cliente podría recibirlo dos veces.";

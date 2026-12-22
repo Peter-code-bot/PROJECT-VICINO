@@ -29,9 +29,10 @@ export function CouponForm() {
   return (
     <form
       // `action` recoge lo que se envíe antes de que cargue la página, pero al terminar
-      // React vacía los campos aunque haya error. Ya cargada se envía a mano, como en
-      // vender/product-form.tsx.
+      // React vacía los campos aunque haya error: `onReset` lo impide. Ya cargada se envía
+      // a mano, como en vender/product-form.tsx.
       action={handleSubmit}
+      onReset={(event) => event.preventDefault()}
       onSubmit={(event) => {
         event.preventDefault();
         const formData = new FormData(event.currentTarget);

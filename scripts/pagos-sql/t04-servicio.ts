@@ -211,6 +211,29 @@ export async function pruebasServicio(): Promise<void> {
     });
   });
 
+  await test("reserva: con un bloqueo entre las dos personas no se aparta el monto", async () => {
+    await sinRastro(async () => {
+      const iniciar = (o: string) => servicioDentro("SELECT pagos_iniciar_reserva($1,$2)", [o, A]);
+      const nueva = await ordenDentro(await nuevaVenta(), "pendiente_pago");
+      const empezada = await ordenDentro(await nuevaVenta(), "pendiente_pago");
+      const { operacion_id } = await iniciar(empezada);
+      const apartada = await ordenDentro(await nuevaVenta(), "autorizada");
+      for (const [quien, aQuien] of [[B, A], [A, B]]) {
+        await db.query("INSERT INTO user_blocks VALUES ($1,$2)", [quien, aQuien]);
+        // Tampoco la que ya tenia su intento: la pantalla no recibe con que pagar.
+        for (const o of [nueva, empezada]) await rejectsHint(() => iniciar(o), "PT404", "orden_no_disponible");
+        // La que ya se aparto contesta igual que sin bloqueo.
+        await rejectsHint(() => iniciar(apartada), "PT409", "estado_no_permite");
+        await db.query("DELETE FROM user_blocks");
+      }
+      // Un bloqueo con alguien mas no estorba; sin el bloqueo, cada una sigue donde iba.
+      await db.query("INSERT INTO user_blocks VALUES ($1,$2),($2,$1),($2,$3),($3,$2)", [A, C, B]);
+      assert.equal((await iniciar(empezada)).operacion_id, operacion_id);
+      await iniciar(nueva);
+      assert.deepEqual((await ops(nueva)).map((x) => [x.tipo, x.estado]), [["reservar", "pendiente"]]);
+    });
+  });
+
   await test("aplicar: autorizacion valida", async () => {
     await sinRastro(async () => {
       const v = await nuevaVenta({ chat });
@@ -767,6 +790,56 @@ export async function pruebasServicio(): Promise<void> {
             `${antes} ${abierto}`);
         }
     });
+  });
+
+  await test("avisos del chat: cada cambio deja el suyo, en el orden en que paso", async () => {
+    // El chat ordena por created_at y, si empata, por un id al azar. Este reloj avanza de milisegundo en
+    // milisegundo: cada aviso espera al siguiente.
+    const ESPERAR = `CREATE FUNCTION public.espera_de_prueba() RETURNS trigger LANGUAGE plpgsql AS $f$
+        DECLARE v timestamptz := clock_timestamp();
+        BEGIN WHILE clock_timestamp() < v + interval '2 ms' LOOP NULL; END LOOP; RETURN NULL; END $f$;
+      CREATE TRIGGER espera_de_prueba AFTER INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.espera_de_prueba()`;
+    const capturar = async (o: string): Promise<unknown> => aplicar(await evento("pago.capturado", o, CAPTURADO));
+    const CASOS: ReadonlyArray<readonly [string, (orden: string) => Promise<unknown>, string]> = [
+      ["autorizada", (o) => actorDentro(A, "SELECT cancelar_orden($1,NULL)", [o]), "pago_cancelado_comprador A"],
+      ["autorizada", (o) => actorDentro(B, "SELECT cancelar_orden($1,'otro')", [o]), "pago_cancelado_vendedor B"],
+      ["autorizada", async (o) => {
+        await forzarOrden(o, { entregar_antes_de: hace(1) });
+        await servicioDentro("SELECT count(*) FROM vencer_ordenes()");
+      }, "pago_vencido A"],
+      ["autorizada", async (o) => aplicar(await evento("pago.anulado", o,
+        { estado: "anulado", capturable: 0, porVencimiento: true })), "pago_cancelado A"],
+      ["cobrada", async (o) => {
+        const reclamo = await actorDentro(A, "SELECT abrir_reclamo_orden($1,'no_recibido','no llego el producto','{}')", [o]);
+        await servicioDentro("SELECT resolver_reclamo_orden($1,$2,'sin_efecto','nota de la prueba',NULL)", [D, reclamo]);
+      }, "pago_reclamo A, pago_resuelto B"],
+      ["cobrada", async (o) => {
+        await contra(o, "dp_aviso", "abierto");
+        await contra(o, "dp_aviso", "ganado");
+      }, "pago_contracargo_abierto A, pago_contracargo A"],
+      ["cobrada", async (o) => aplicar(await evento("reembolso.creado", o, { ...CAPTURADO, reembolsado: 15000 })),
+        "pago_en_revision B"],
+      // Un cobro por fuera sobre una orden sin pagar: no dice que falta el codigo, porque ya se cobro.
+      ["pendiente_pago", capturar, "pago_en_revision B"],
+      // Dos cambios en la misma peticion.
+      ["captura_pendiente", async (o) => {
+        await opDe(o, "capturar");
+        await contra(o, "dp_antes", "abierto");
+        await capturar(o);
+      }, "pago_cobrado B, pago_contracargo_abierto A"],
+    ];
+    for (const [estado, cambio, avisos] of CASOS)
+      await sinRastro(async () => {
+        await cuentaPiloto();
+        await db.exec(ESPERAR);
+        const venta = await nuevaVenta({ chat });
+        await cambio(await ordenDentro(venta, estado, estado === "pendiente_pago" ? { pago_externo_id: "pi_aviso" } : {}));
+        const { rows } = await db.query(`SELECT message_type || CASE autor_id WHEN $2 THEN ' A' ELSE ' B' END AS aviso,
+          created_at::text AS hora FROM messages WHERE sale_confirmation_id=$1 ORDER BY created_at`, [venta, A]);
+        const filas = rows as Array<{ aviso: string; hora: string }>;
+        assert.equal(filas.map((f) => f.aviso).join(", "), avisos);
+        assert.equal(new Set(filas.map((f) => f.hora)).size, filas.length, `${avisos}: dos con la misma hora`);
+      });
   });
 
   await test("resultado: un ok que el pago no refleja espera cada vez mas y avisa una vez", async () => {

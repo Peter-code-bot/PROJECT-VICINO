@@ -167,10 +167,10 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
       await expect(page.getByText(`Para ${nombreB} · `)).toHaveCount(0);
     });
 
-    test("un chat que ninguna cuenta tiene da 404", async () => {
+    test("un chat que ninguna cuenta tiene abre la lista y dice por que", async () => {
       // Un UUID inventado: nada se pinta, asi que nada se marca leido.
       await page.goto(`/chat/${CHAT_INEXISTENTE}`);
-      await expect(page.getByRole("heading", { name: "404" })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("Esa conversación ya no está disponible.")).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText(/Respondes como/)).toHaveCount(0);
     });
 

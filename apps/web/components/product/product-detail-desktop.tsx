@@ -96,8 +96,9 @@ export function ProductDetailDesktop({
         </div>
 
         {/* `sticky` encierra el z-index de lo que lleva dentro: sin `lg:z-20`, las reseñas (que van
-            después) tapan las hojas que se abren desde aquí. Va por debajo del visor de fotos, z-50. */}
-        <div className="flex flex-col gap-5 lg:sticky lg:top-24 lg:z-20 lg:self-start">
+            después) tapan las hojas que se abren desde aquí. Con una hoja abierta sube también sobre
+            la franja de estado y el encabezado. Siempre por debajo del visor de fotos, z-50. */}
+        <div className="flex flex-col gap-5 lg:sticky lg:top-24 lg:z-20 lg:self-start lg:has-[[data-modal-open=true]]:z-[45]">
           <div>
             <MetaRow
               categoria={product.categoria}

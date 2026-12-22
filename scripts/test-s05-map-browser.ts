@@ -27,7 +27,7 @@ async function main() {
       export const resolveLocationCoordinates=async s=>window.f.holdResolve?new Promise(resolve=>window.f.resolve=()=>resolve(s)):s;`,
     '@/components/profile/avatar-inline-upload': `export const AvatarInlineUpload=()=>null;`,
     '@/app/(marketplace)/perfil/actions': `export const completeOnboarding=async()=>({});`,
-    './onboarding-session': `const draft={nombre:'Prueba',nombreNegocio:'',bio:'Prueba',descripcionNegocio:'',foto:'',tipo:'casual',intereses:[],pagos:[],categoria:''};export const useOnboardingSession=()=>({profile:{onboarding_paso:'ubicacion',onboarding_camino:'comprar'},draft,update:()=>{},ready:true,notificacionesResueltas:false,busy:false,blocked:false,checkpoint:async()=>{},discardStep:()=>{},waitForSaved:async()=>{},finalize:async()=>{}});`,
+    './onboarding-session': `const draft={nombre:'Prueba',username:'prueba',nombreNegocio:'',bio:'Prueba',descripcionNegocio:'',foto:'',tipo:'casual',intereses:[],pagos:[],categoria:''};export const useOnboardingSession=()=>({profile:{onboarding_paso:'ubicacion',onboarding_camino:'comprar'},draft,update:()=>{},ready:true,notificacionesResueltas:false,busy:false,blocked:false,checkpoint:async()=>{},discardStep:()=>{},waitForSaved:async()=>{},finalize:async()=>{}});`,
     './actions': `export const guardarPasoOnboarding=async()=>({});`,
   };
   const bundle = await esbuild.build({ stdin: { resolveDir: web, loader: 'tsx', contents: `
