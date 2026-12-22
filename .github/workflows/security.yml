@@ -307,6 +307,13 @@ jobs:
           cd apps/web
           node --import tsx --test lib/admin/estadisticas-fase2.test.ts lib/atribucion/actions.test.ts lib/atribucion/chat-entry.test.ts lib/atribucion/compra-panel-captura.test.ts
 
+      # Metricas de comportamiento (metricas_privadas), apagadas en produccion:
+      # a quien se captura y a quien no, supresion de grupos chicos, reportes
+      # congelados, lista de oposicion, purga y las dos reversiones. Hasta
+      # 20261221200000 estos casos solo se corrian a mano.
+      - name: Metricas de comportamiento privadas
+        run: node scripts/test-metricas-sql.mjs
+
       # Saneo de privacidad de Sentry (PR #87): coordenadas, la busqueda del
       # panel de admin (/admin/users?q=...), cuerpos, cookies y credenciales
       # fuera de errores, transacciones, migas y Session Replay, en la web, el
