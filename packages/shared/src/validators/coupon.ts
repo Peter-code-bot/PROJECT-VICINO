@@ -10,6 +10,9 @@ export const createCouponSchema = z.object({
   valor: z.number().positive("El valor debe ser mayor a 0"),
   fecha_expiracion: z.string().optional(),
   usos_maximos: z.number().int().positive().optional(),
+}).refine((cupon) => cupon.tipo_descuento !== "porcentaje" || cupon.valor <= 100, {
+  message: "El porcentaje no puede pasar de 100",
+  path: ["valor"],
 });
 
 export type CreateCouponInput = z.infer<typeof createCouponSchema>;
