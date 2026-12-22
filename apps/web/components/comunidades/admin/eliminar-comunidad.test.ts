@@ -1,6 +1,6 @@
 /**
  * Lo que el dialogo de eliminar promete sobre los eventos tiene que ser lo que
- * hace archivar_comunidad (20261222220000): los que faltan por terminar se
+ * hace archivar_comunidad (20261222233812): los que faltan por terminar se
  * cancelan con aviso, y recuperar la comunidad no los devuelve.
  */
 import assert from "node:assert/strict";

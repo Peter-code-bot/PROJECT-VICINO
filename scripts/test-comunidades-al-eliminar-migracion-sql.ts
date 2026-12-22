@@ -1,10 +1,10 @@
 /**
- * Migracion "al eliminar" (20261222220000) como migracion, encima de la de indices y cursores (20261221234500), con las
+ * Migracion "al eliminar" (20261222233812) como migracion, encima de la de indices y cursores (20261221234500), con las
  * funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts):
  * - cambia cuatro funciones y nada mas, y fuera de lo suyo el cuerpo es el de antes;
  * - DO $freno$: se aplica solo sobre las definiciones que espera; sobre otras no cambia nada y dice cual es;
  * - DO $verify$ nombra cada desvio;
- * - la reversion (docs/rollback/20261222220000_comunidades_al_eliminar_rollback.sql) deja las funciones como estaban.
+ * - la reversion (docs/rollback/20261222233812_comunidades_al_eliminar_rollback.sql) deja las funciones como estaban.
  * Que responde cada funcion: test-comunidades-al-eliminar-sql.ts.
  *
  * Correr: pnpm exec tsx --test scripts/test-comunidades-al-eliminar-migracion-sql.ts
@@ -16,7 +16,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { comoUsuario, crearBaseConIndicesYCursores, crearBaseConOrganizadores, esperaError, extraerFuncion,
   MIGRACION_AL_ELIMINAR, nuevaComunidad, nuevoMiembro, nuevoPerfil } from "./lib/pglite-comunidades";
 
-const REVERSION = "docs/rollback/20261222220000_comunidades_al_eliminar_rollback.sql";
+const REVERSION = "docs/rollback/20261222233812_comunidades_al_eliminar_rollback.sql";
 const BASE = "supabase/migrations/20260912200000_comunidades_base.sql";
 const VISIBILIDAD = "supabase/migrations/20260912230000_comunidades_visibilidad_solicitudes_moderadores_centro.sql";
 const CORRECCIONES = "supabase/migrations/20260912240000_comunidades_correcciones.sql";

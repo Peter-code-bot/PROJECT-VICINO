@@ -1,5 +1,5 @@
 /**
- * Migracion "al eliminar" (20261222220000): que pasa cuando el owner elimina su comunidad (archivar_comunidad), con
+ * Migracion "al eliminar" (20261222233812): que pasa cuando el owner elimina su comunidad (archivar_comunidad), con
  * las funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts):
  * - los eventos que faltan por terminar se cancelan y se avisa a quien marco "Asistire", con los filtros de
  *   cancelar_evento_comunidad;
@@ -247,6 +247,16 @@ test("solo el owner o un admin de VICINO: nadie mas la elimina", async () => {
   assert.deepEqual(await avisosDe(vecino), [await aviso(vecino, comunidad, id)]);
   // Un id que no existe no se da por eliminado.
   await esperaError(archivar(admin, "00000000-0000-4000-8000-000000000000"), NO_DISPONIBLE, "P0002");
+});
+
+test("un admin de VICINO la elimina como antes, tambien con su propia cuenta suspendida", async () => {
+  const [owner, admin] = await perfiles(2);
+  const comunidad = await nuevaComunidad(db, owner);
+  await darRol(db, admin, "admin");
+  await suspender(admin);
+
+  assert.deepEqual(sola((await archivar(admin, comunidad)).rows).r, { id: comunidad, archivada: true });
+  assert.equal(await archivada(comunidad), true);
 });
 
 test("con la cuenta suspendida no se nombra ni se quita a un moderador", async () => {

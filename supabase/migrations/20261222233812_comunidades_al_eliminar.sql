@@ -25,7 +25,8 @@
 -- comunidad_notifica_varios salta el perfil que este bloqueado.
 -- Residuo conocido: crear_evento_comunidad mira que la comunidad siga viva antes
 -- de pedir su llave. Un evento creado en el mismo instante en que se elimina la
--- comunidad puede quedar sin cancelar; su pagina no abre y nadie puede asistir.
+-- comunidad puede quedar sin cancelar y mandar su aviso de evento nuevo; su
+-- pagina no abre y nadie puede asistir.
 --
 -- EL AVISO va sin community_id ni event_id: esas dos paginas dejan de abrir al
 -- archivar, y sin ellos la app lleva a la lista de comunidades.
@@ -40,7 +41,7 @@
 -- de sus migraciones (md5 del cuerpo, sin \r). Si alguna es otra, se detiene
 -- sin aplicar nada y hay que rehacer el cambio sobre la definicion viva.
 --
--- Reversion: docs/rollback/20261222220000_comunidades_al_eliminar_rollback.sql
+-- Reversion: docs/rollback/20261222233812_comunidades_al_eliminar_rollback.sql
 -- ===========================================================================
 
 -- ===========================================================================

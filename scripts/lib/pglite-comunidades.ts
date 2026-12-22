@@ -120,7 +120,7 @@ export const MIGRACION_ORGANIZADORES =
 export const MIGRACION_INDICES_Y_CURSORES =
   "supabase/migrations/20261221234500_comunidades_indices_y_cursores.sql";
 export const MIGRACION_AL_ELIMINAR =
-  "supabase/migrations/20261222220000_comunidades_al_eliminar.sql";
+  "supabase/migrations/20261222233812_comunidades_al_eliminar.sql";
 
 type RolDeSesion = "authenticated" | "anon" | "service_role";
 const ROLES_DE_SESION: readonly RolDeSesion[] = ["authenticated", "anon", "service_role"];
