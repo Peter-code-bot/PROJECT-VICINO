@@ -80,7 +80,8 @@ export default async function CommunityPostsModerationPage() {
       <h1 className="text-xl font-bold">Publicaciones de comunidad reportadas</h1>
       <p className="text-xs text-muted-foreground">
         A los 3 reportes activos la publicación se oculta sola. &ldquo;Restaurar&rdquo; deshace ese
-        ocultamiento; &ldquo;Desestimar&rdquo; solo cierra el reporte.
+        ocultamiento; &ldquo;Desestimar&rdquo; solo cierra el reporte, salvo que la publicación ya se
+        hubiera eliminado: entonces se borra del todo.
       </p>
 
       {errorReports ? (
