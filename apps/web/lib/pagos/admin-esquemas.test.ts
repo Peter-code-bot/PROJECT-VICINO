@@ -9,6 +9,7 @@ import {
   resolverDisputaSchema,
   resolverReclamoSchema,
 } from "./admin-esquemas";
+import { formularioRecibido } from "../pruebas/formulario-recibido";
 
 const ID = "00000000-0000-4000-8000-000000000001";
 const NOTA = "Revisado con las dos partes.";
@@ -28,6 +29,15 @@ test("admin-esquemas: la nota va de 10 a 1000 caracteres, sin contar espacios de
   assert.deepEqual(conNota(`  ${"x".repeat(1000)}  `), { ok: true, datos: { alertaId: ID, nota: "x".repeat(1000) } });
   // Sin nota en el formulario tambien es nota_requerida, no un error generico.
   assert.deepEqual(leerFormulario(atenderAlertaSchema, form({ alertaId: ID })), { ok: false, error: "nota_requerida" });
+});
+
+test("admin-esquemas: en la nota un salto de linea cuenta uno, como en el campo y en la base", async () => {
+  const conNota = async (nota: string) =>
+    leerFormulario(atenderAlertaSchema, await formularioRecibido(form({ alertaId: ID, nota })));
+  const llena = "linea\n".repeat(10).padEnd(1000, "x");
+  assert.deepEqual(await conNota(llena), { ok: true, datos: { alertaId: ID, nota: llena } });
+  // Y al reves: nueve caracteres no llegan a diez por ir en dos renglones.
+  assert.deepEqual(await conNota("1234\n6789"), { ok: false, error: "nota_requerida" });
 });
 
 test("admin-esquemas: reembolso_parcial exige un monto en pesos valido y mayor que cero", () => {

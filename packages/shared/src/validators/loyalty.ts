@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { LIMITES_LEALTAD, PALETA_LEALTAD, PLANTILLAS_LEALTAD } from "../constants/loyalty";
+import { unificarSaltosDeLinea } from "../utils/saltos-de-linea";
 
 // El vendedor y el cliente nunca viajan en el payload: la base los deriva de
 // auth.uid() (misma regla que sale-confirmation.ts).
@@ -22,6 +23,7 @@ export const loyaltyProgramSchema = z.object({
     .max(LIMITES_LEALTAD.metaMax, `Máximo ${LIMITES_LEALTAD.metaMax} sellos`),
   condiciones: z
     .string()
+    .overwrite(unificarSaltosDeLinea)
     .trim()
     .max(LIMITES_LEALTAD.condiciones, `Las condiciones tienen máximo ${LIMITES_LEALTAD.condiciones} caracteres`)
     .optional()
