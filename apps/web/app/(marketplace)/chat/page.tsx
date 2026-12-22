@@ -6,7 +6,7 @@ import { ChatEntry } from "./chat-entry";
 import { ChatList } from "./chat-list";
 
 export const metadata = {
-  title: "Chat — VICINO",
+  title: "Chat",
 };
 
 interface Props {

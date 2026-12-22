@@ -5,7 +5,7 @@ import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { createClient } from "@/lib/supabase/server";
 import { ProfileForm } from "../profile-form";
 
-export const metadata = { title: "Editar perfil — VICINO" };
+export const metadata = { title: "Editar perfil" };
 
 export default async function EditarPerfilPage() {
   const supabase = await createClient();

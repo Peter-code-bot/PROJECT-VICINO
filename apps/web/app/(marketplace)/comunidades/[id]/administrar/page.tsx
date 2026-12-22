@@ -14,7 +14,7 @@ interface Props {
 }
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Administrar comunidad — VICINO" };
+export const metadata = { title: "Administrar comunidad" };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGINA_SOLICITUDES = 30;

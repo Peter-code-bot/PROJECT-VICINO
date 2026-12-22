@@ -11,7 +11,7 @@ import {
 import type { SessionSeed } from "@/components/layout/session-data-provider";
 import { ProfileSession, type ProfileSessionSeeds } from "./profile-session";
 
-export const metadata = { title: "Mi perfil — VICINO" };
+export const metadata = { title: "Mi perfil" };
 
 export default async function PerfilPage() {
   const supabase = await createClient();

@@ -38,7 +38,7 @@ function fmt12(timeStr: string): string {
 }
 
 export async function generateMetadata() {
-  return { title: "Detalle de cita — VICINO" };
+  return { title: "Detalle de cita" };
 }
 
 export default async function CitaDetailPage({ params }: PageProps) {
