@@ -40,6 +40,9 @@ export type ResultadoEventoPublico =
  * comunidad esta viva y es publica (`es_privada = false`). Si la comunidad
  * esta viva y es privada responde `privada` ANTES de consultar `community_events`
  * para no filtrar si un UUID de evento existe dentro de una comunidad privada.
+ *
+ * Un evento cancelado se sigue leyendo (quien tenga el enlace ve que ya no se
+ * hace), pero sin direccion ni punto del mapa: ya no hay a donde llegar.
  */
 export async function leerEventoPublico(
   communityId: string,
@@ -119,6 +122,7 @@ export async function leerEventoPublico(
     organizadorNombre = publicProfileName(organizadorR.data, "").trim() || null;
   }
 
+  const cancelado = fila.cancelado_at !== null;
   const evento: DetalleEventoLeido & { foto_url: string | null } = {
     id: fila.id,
     community_id: fila.community_id,
@@ -127,9 +131,9 @@ export async function leerEventoPublico(
     inicia_at: fila.inicia_at,
     termina_at: fila.termina_at,
     lugar_nombre: fila.lugar_nombre,
-    lugar_direccion: fila.lugar_direccion,
-    lugar_lat: fila.lugar_lat,
-    lugar_lng: fila.lugar_lng,
+    lugar_direccion: cancelado ? null : fila.lugar_direccion,
+    lugar_lat: cancelado ? null : fila.lugar_lat,
+    lugar_lng: cancelado ? null : fila.lugar_lng,
     foto_path: fila.foto_path,
     cupo: fila.cupo,
     asistentes_count: fila.asistentes_count,

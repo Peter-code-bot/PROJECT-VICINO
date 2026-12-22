@@ -1,0 +1,131 @@
+/**
+ * Los botones de una fila de la cola de moderacion y lo que hace cada uno.
+ *
+ * Lo que un reporte puede ocultar se tiene que poder devolver desde el panel:
+ * antes solo tenian boton el anuncio, la publicacion de comunidad y la cuenta,
+ * y una reseña o un mensaje se quedaban ocultos aunque el reporte se
+ * desestimara. Las cuentas van aparte: restaurarlas es de admin y pide la clave.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ReportTargetType } from "@vicino/shared";
+import { cargarReal } from "../../../lib/pruebas/cargar-real";
+import { pintorDeCliente } from "../../../lib/pruebas/pintar-cliente";
+
+type Acciones = typeof import("./actions");
+type Fila = typeof import("./report-row-actions");
+
+const REPORTE = "00000000-0000-4000-8000-000000000077";
+const CONTENIDO = "00000000-0000-4000-8000-000000000099";
+
+const ACCIONES = [
+  "resolveReport",
+  "dismissReport",
+  "suspendUser",
+  "unsuspendUser",
+  "unhideListing",
+  "unhideReview",
+  "unhideMessage",
+  "unhideCommunityPost",
+  "unhideCommunityEvent",
+] as const satisfies ReadonlyArray<keyof Acciones>;
+type Accion = (typeof ACCIONES)[number];
+
+const RESTAURABLES = [
+  ["listing", "Restaurar producto", "unhideListing"],
+  ["review", "Restaurar reseña", "unhideReview"],
+  ["message", "Restaurar mensaje", "unhideMessage"],
+  ["community_post", "Restaurar publicación", "unhideCommunityPost"],
+  ["community_event", "Restaurar evento", "unhideCommunityEvent"],
+] as const satisfies ReadonlyArray<readonly [ReportTargetType, string, Accion]>;
+
+async function pintarFila(
+  props: { targetType: ReportTargetType; targetHidden?: boolean; isAdmin?: boolean },
+  respuestas: Partial<Record<Accion, { error: string }>> = {},
+) {
+  const llamadas: Array<[Accion, ...unknown[]]> = [];
+  const avisos: Array<["bien" | "mal", string]> = [];
+  const refrescos: true[] = [];
+  const pintor = pintorDeCliente();
+  const { ReportRowActions } = await cargarReal<Fila>("app/admin/moderation/report-row-actions.tsx", {
+    stubs: {
+      react: pintor.react,
+      sonner: {
+        toast: {
+          success: (texto: string) => avisos.push(["bien", texto]),
+          error: (texto: string) => avisos.push(["mal", texto]),
+        },
+      },
+      "next/navigation": { useRouter: () => ({ refresh: () => refrescos.push(true) }) },
+      "./actions": Object.fromEntries(
+        ACCIONES.map((accion) => [
+          accion,
+          async (...argumentos: unknown[]) => {
+            llamadas.push([accion, ...argumentos]);
+            return respuestas[accion] ?? { success: true };
+          },
+        ]),
+      ),
+    },
+  });
+  const fila = pintor.montar(ReportRowActions, { reportId: REPORTE, targetId: CONTENIDO, ...props });
+  return { fila, llamadas, avisos, refrescos };
+}
+
+for (const [targetType, boton, accion] of RESTAURABLES) {
+  test(`${targetType} oculto: «${boton}» lo devuelve sin cerrar el reporte`, async () => {
+    const { fila, llamadas, avisos, refrescos } = await pintarFila({ targetType, targetHidden: true });
+    await fila.tocar(boton);
+    assert.deepEqual(llamadas, [[accion, CONTENIDO]]);
+    assert.equal(avisos[0]?.[0], "bien");
+    assert.equal(refrescos.length, 1);
+  });
+
+  test(`${targetType} oculto: «Desestimar y restaurar» lo devuelve y luego cierra el reporte`, async () => {
+    const { fila, llamadas, avisos, refrescos } = await pintarFila({ targetType, targetHidden: true });
+    await fila.tocar("Desestimar y restaurar");
+    assert.deepEqual(llamadas, [
+      [accion, CONTENIDO],
+      ["dismissReport", REPORTE],
+    ]);
+    assert.equal(avisos[0]?.[0], "bien");
+    assert.equal(refrescos.length, 1);
+  });
+
+  test(`${targetType} a la vista: no hay nada que restaurar`, async () => {
+    const { fila } = await pintarFila({ targetType, targetHidden: false });
+    assert.deepEqual(fila.botones(), ["Resolver y ocultar", "Desestimar"]);
+  });
+}
+
+test("si el contenido no se pudo restaurar, el reporte sigue abierto y se ve el motivo", async () => {
+  const { fila, llamadas, avisos } = await pintarFila(
+    { targetType: "review", targetHidden: true },
+    { unhideReview: { error: "No puedes moderar tu propio contenido." } },
+  );
+  await fila.tocar("Desestimar y restaurar");
+  assert.deepEqual(llamadas, [["unhideReview", CONTENIDO]]);
+  assert.deepEqual(avisos, [["mal", "No puedes moderar tu propio contenido."]]);
+});
+
+test("si se restauro pero el reporte no se pudo cerrar, el aviso dice las dos cosas y la fila se refresca", async () => {
+  const { fila, avisos, refrescos } = await pintarFila(
+    { targetType: "message", targetHidden: true },
+    { dismissReport: { error: "No se pudo desestimar el reporte." } },
+  );
+  await fila.tocar("Desestimar y restaurar");
+  assert.deepEqual(avisos, [
+    ["mal", "Mensaje restaurado, pero el reporte sigue abierto. No se pudo desestimar el reporte."],
+  ]);
+  assert.equal(refrescos.length, 1);
+});
+
+test("una cuenta suspendida solo se restaura con la clave, y solo la ve un admin", async () => {
+  const admin = await pintarFila({ targetType: "user", targetHidden: true, isAdmin: true });
+  assert.deepEqual(admin.fila.botones(), ["Resolver y ocultar", "Desestimar", "Restaurar autor"]);
+  await admin.fila.tocar("Restaurar autor");
+  assert.deepEqual(admin.llamadas, [], "tocar el boton abre el dialogo de la clave, no restaura");
+
+  const moderador = await pintarFila({ targetType: "user", targetHidden: true, isAdmin: false });
+  assert.deepEqual(moderador.fila.botones(), ["Marcar resuelto", "Desestimar"]);
+});
