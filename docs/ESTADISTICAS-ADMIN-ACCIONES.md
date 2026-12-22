@@ -15,7 +15,7 @@ El catálogo de acciones vive en [estadisticas-catalogo.ts](../apps/web/lib/admi
 | Comunidades → Muro | Publicar, comentar, Me gusta, abrir post, hilo, foto o perfil, adjuntar, escribir, reportar, borrar y fijar | Se distinguen los toques de publicar un post, comentar y agregar o quitar Me gusta. `community_posts` alimenta resultados guardados de publicaciones y comentarios mediante `parent_post_id`. |
 | Comunidades → Membresías y administración | Mis comunidades, Descubrir, entrar, salir, fundar, acceso privado, solicitudes, miembros, roles, expulsión, veto, ajustes | `community_members` alimenta el resultado de altas de miembros del último día civil. La visita de Comunidades ya tiene clave; las acciones de rol requieren claves propias. |
 | Comunidades → Invitaciones y eventos | Crear, copiar, compartir por WhatsApp, ver o descargar QR, revocar, canjear, abrir eventos, asistir, retirar asistencia, indicaciones, calendario, crear, editar o cancelar eventos y consultar asistentes | Tienen clave los toques de crear/copiar/WhatsApp/QR/revocar invitación y asistir/quitar asistencia/cómo llegar/calendario/crear/editar/cancelar/asistentes de eventos. `community_invites`, `community_invite_redemptions`, `community_events` y `community_event_rsvps` alimentan los resultados de servidor. |
-| Chat → Confirmaciones de venta | Abrir formulario, confirmar propuesta, aceptar o rechazar intención, proponer condiciones, confirmar por lado y cancelar | La instrumentación usa el contexto del control para distinguir ventas pendientes de intenciones de compra. El agregado lee `sale_confirmations` usando `created_at`, `buyer_confirmed_at`, `seller_confirmed_at`, `completed_at` y `cancelled_at`. La confirmación automática del iniciador se excluye de las confirmaciones por lado. Las ventas completadas se deduplican por operación. El rechazo de intención carece de fecha propia en la transición actual. |
+| Chat → Confirmaciones de venta | Abrir formulario, confirmar propuesta, aceptar o rechazar intención, proponer condiciones, confirmar por lado y cancelar | La instrumentación usa el contexto del control para distinguir ventas pendientes de intenciones de compra. El agregado lee `sale_confirmations` usando `created_at`, `buyer_confirmed_at`, `seller_confirmed_at`, `completed_at` y `cancelled_at`. La confirmación automática del iniciador se excluye de las confirmaciones por lado. Las ventas completadas se deduplican por operación. Cuentan compre quien compre de las dos personas del chat. El rechazo de intención carece de fecha propia en la transición actual. |
 | Chat → Bandeja y conversación | Abrir conversación, buscar, enviar, adjuntar, abrir ficha o contacto, bloquear, reportar y marcar lectura | Hay clave para pulsar Enviar y `messages` alimenta los envíos guardados sin texto y excluyendo `es_aviso_automatico`. Los controles de bandeja, archivos y menús requieren su propia clave. |
 | Otras superficies | Buscar, Perfil, Favoritos, Notificaciones, Citas, Historial, Configuración, Rankings, Tarjetas y Ayuda | `appointments` y `reviews` alimentan los resultados diarios de citas solicitadas y reseñas enviadas. Los demás controles interactivos usan claves disponibles o siguen pendientes de clave específica. |
 
@@ -23,7 +23,27 @@ La migración local <code>20261216140000</code> incorpora confirmaciones de vent
 
 ## Respuesta a consultas en 24 horas
 
-**Datos → Estadísticas → Indicadores generales** muestra el porcentaje de primeras consultas externas de compradores en chat (`user_text` o `purchase_intent` válido, excluyendo `es_aviso_automatico`) que reciben su primera respuesta humana del vendedor dentro de las 24 horas siguientes, junto con la mediana en minutos cuando hay muestra publicable. Usa semanas civiles cerradas de Ciudad de México con 24 h de margen y respeta `activacion_dia_inicial()` como fecha de inicio de cobertura confiable.
+**Datos → Estadísticas → Indicadores generales** muestra qué parte de las consultas de una semana recibió respuesta de quien vende en las 24 horas siguientes, junto con la mediana en minutos cuando hay muestra publicable. Usa semanas civiles cerradas de Ciudad de México con 24 h de margen y respeta `activacion_dia_inicial()` como fecha de inicio de cobertura confiable.
+
+| Qué | Cuenta | No cuenta |
+| --- | --- | --- |
+| Consulta | La primera vez que una persona externa le pregunta a otra en su chat, con un texto o con una solicitud de compra (`purchase_intent` con sus condiciones guardadas). Va en la semana de ese primer mensaje | Lo que siga escribiendo en ese chat, aunque sea otra semana. Los avisos automáticos (`es_aviso_automatico`) y los mensajes ocultos |
+| Respuesta | Lo primero que haga quien vende en las 24 horas siguientes: escribir, aceptar la solicitud o proponer la venta | Una venta que propone quien compra |
+| Rechazo con el botón | Si además hubo otra respuesta en 24 horas, cuenta esa | El rechazo no guarda su hora. Sin otra respuesta no se sabe si llegó a tiempo, y la consulta queda fuera del total |
+
+Una pareja comparte un solo chat, aunque después compre quien vendía. En una solicitud de compra, quién compra y quién vende sale de la propia solicitud. Un texto no guarda la publicación: se toma como comprador a quien figura así en el chat, salvo que la otra persona haya empezado la conversación sobre una publicación de quien figura como comprador. Queda un límite: si una pareja ya había conversado y después se invierten los papeles solo con texto, esa consulta nueva no se cuenta.
+
+### Desde cuándo cambia cada cifra
+
+Estas cifras se calculan al abrir el panel y no se guardan. La definición de arriba rige desde que se aplica `20261221220000`.
+
+| Cifra | Antes | Ahora |
+| --- | --- | --- |
+| Consultas | Un chat que seguía otra semana volvía a contar | Cuenta una vez |
+| Respondidas y mediana | Solo contaba escribir. Aceptar o rechazar con el botón quedaba como sin respuesta | También cuenta aceptar la solicitud o proponer la venta, y el rechazo sin otra respuesta sale del total |
+| Confirmaciones de venta del chat | Se perdían si compraba quien figura como vendedor en el chat | Cuentan compre quien compre de los dos |
+
+La tarjeta de respuesta enseña su primera semana, la del 21 al 27 de diciembre de 2026, a partir del martes 29. Si la migración se aplica antes de ese día, ninguna cifra ya mostrada cambia. Las confirmaciones de venta enseñan solo el día anterior, así que cambian desde el día en que se aplique.
 
 ## Categorías
 

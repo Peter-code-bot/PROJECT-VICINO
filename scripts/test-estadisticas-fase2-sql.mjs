@@ -59,9 +59,9 @@ try {
     CREATE TABLE products_services (id uuid PRIMARY KEY, creador_id uuid REFERENCES profiles,
       estatus text, created_at timestamptz DEFAULT now(), is_hidden boolean NOT NULL DEFAULT false);
     CREATE TABLE user_blocks (blocker_id uuid, blocked_id uuid, PRIMARY KEY (blocker_id, blocked_id));
-    CREATE TABLE chats (id uuid PRIMARY KEY, comprador_id uuid, vendedor_id uuid);
+    CREATE TABLE chats (id uuid PRIMARY KEY, comprador_id uuid, vendedor_id uuid, ultimo_producto_id uuid);
     CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), chat_id uuid, autor_id uuid,
-      message_type text, created_at timestamptz, is_hidden boolean NOT NULL DEFAULT false, intent_snapshot jsonb);
+      message_type text, created_at timestamptz, is_hidden boolean NOT NULL DEFAULT false, intent_snapshot jsonb, intent_status text);
     ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
     CREATE POLICY permitir_mensaje ON messages FOR INSERT WITH CHECK (auth.uid() = autor_id);
     CREATE TABLE purchase_requests (id uuid PRIMARY KEY, buyer_id uuid, created_at timestamptz);
@@ -245,6 +245,133 @@ try {
   assert.equal(await como(1, "SELECT public.registrar_interaccion_panel($1,$2,$3,$4) AS valor",
     [uid(100), uid(9201), "chat:confirmar_comprador", null]), true);
 
+  // Qué cuenta como consulta, como respuesta y como venta (20261221220000)
+  const definiciones = "20261221220000_estadisticas_consulta_respuesta_venta";
+  const rpcVentas = "SELECT public.obtener_estadisticas_ventas_chat() AS valor";
+  const huellas = async () => (await db.query(`SELECT proname, md5(regexp_replace(prosrc, '\\s+', '', 'g')) AS huella
+    FROM pg_proc WHERE proname IN ('obtener_respuesta_consultas_panel', 'obtener_estadisticas_ventas_chat') ORDER BY 1`)).rows;
+  const cuerposAnteriores = await huellas();
+  await cargar(`../supabase/migrations/${definiciones}.sql`);
+
+  const cifraRespuesta = async () => {
+    const { consultas, respondidas } = await como(admin, rpcRespuesta);
+    return `${consultas}/${respondidas}`;
+  };
+  // Los casos simples dan lo mismo que antes.
+  assert.equal(await cifraRespuesta(), "10/5");
+
+  for (let i = 1; i <= 20; i++) {
+    await db.query("INSERT INTO public.products_services (id, creador_id, estatus) VALUES ($1, $2, 'disponible')", [uid(800 + i), uid(i)]);
+  }
+  // Pasos de una conversación, en minutos desde el inicio de la semana que se informa.
+  const texto = (minuto, de) => ({ minuto, de, tipo: "user_text" });
+  const oculto = (paso) => ({ ...paso, oculto: true });
+  const automatico = (paso) => ({ ...paso, automatico: true });
+  const solicitud = (minuto, de, a, estado = "pending") => ({
+    minuto, de, tipo: "purchase_intent", estado, condiciones: { buyerId: uid(de), sellerId: uid(a), productId: uid(800 + a) },
+  });
+  const venta = (minuto, compra, vende, inicia) => ({ minuto, compra, vende, inicia });
+  let numeroChat = 5100;
+  async function conversar({ comprador, vendedor, publicacionDe = vendedor }, pasos) {
+    const chat = uid(numeroChat++);
+    await db.query("INSERT INTO public.chats VALUES ($1, $2, $3, $4)", [chat, uid(comprador), uid(vendedor), uid(800 + publicacionDe)]);
+    for (const paso of pasos) {
+      const momento = `${semanaInicio} + interval '${paso.minuto} minutes'`;
+      if (paso.inicia) {
+        await db.query(`INSERT INTO public.sale_confirmations (id, chat_id, buyer_id, seller_id, initiated_by, created_at, status)
+          VALUES (gen_random_uuid(), $1, $2, $3, $4, ${momento}, 'pending_confirmation')`, [chat, uid(paso.compra), uid(paso.vende), uid(paso.inicia)]);
+      } else {
+        await db.query(`INSERT INTO public.messages
+          (chat_id, autor_id, message_type, created_at, intent_snapshot, intent_status, is_hidden, es_aviso_automatico)
+          VALUES ($1, $2, $3, ${momento}, $4, $5, $6, $7)`,
+        [chat, uid(paso.de), paso.tipo, paso.condiciones ?? null, paso.estado ?? null, paso.oculto ?? false, paso.automatico ?? false]);
+      }
+    }
+  }
+
+  const casos = [
+    // Consulta: la primera vez que una persona le pregunta a la otra en su chat.
+    ["una conversación de la semana anterior que sigue", "10/5",
+      { comprador: 1, vendedor: 20 }, [texto(-2880, 1), texto(-2870, 20), texto(30, 1)]],
+    ["una solicitud antigua, sin condiciones guardadas", "10/5",
+      { comprador: 3, vendedor: 20 }, [{ ...solicitud(60, 3, 20), condiciones: null }]],
+    ["un mensaje oculto", "10/5",
+      { comprador: 4, vendedor: 20 }, [oculto(texto(60, 4))]],
+    ["le pregunta a una cuenta interna", "10/5",
+      { comprador: 2, vendedor: interno }, [texto(60, 2), texto(70, interno)]],
+    // La pareja comparte un solo chat aunque después compre quien vendía.
+    ["quien vendía ahora pide comprar", "11/6",
+      { comprador: 2, vendedor: 14, publicacionDe: 2 }, [texto(-30000, 2), texto(-29990, 14), solicitud(60, 14, 2), texto(75, 2)]],
+    ["empieza la otra persona, sobre lo que vende quien figura como comprador", "12/7",
+      { comprador: 3, vendedor: 15, publicacionDe: 3 }, [texto(100, 15), texto(120, 3)]],
+    ["quien vende escribe primero sobre lo suyo", "13/7",
+      { comprador: 4, vendedor: 16 }, [texto(100, 16), texto(110, 4)]],
+    ["la publicación del chat cambió después de la consulta", "14/8",
+      { comprador: 5, vendedor: 17, publicacionDe: 5 }, [texto(100, 5), texto(110, 17)]],
+    ["lo primero que escribió la otra persona está oculto", "15/9",
+      { comprador: 4, vendedor: 17, publicacionDe: 4 }, [oculto(texto(90, 17)), texto(100, 4), texto(115, 17)]],
+    ["lo primero de la otra persona fue un aviso automático", "16/10",
+      { comprador: 3, vendedor: 17, publicacionDe: 3 }, [automatico(texto(90, 17)), texto(100, 3), texto(115, 17)]],
+    // Respuesta: escribir, aceptar la solicitud o proponer la venta.
+    ["acepta la solicitud con el botón", "17/11",
+      { comprador: 1, vendedor: 18 }, [solicitud(200, 1, 18, "accepted"), venta(202, 1, 18, 18)]],
+    ["propone la venta sin escribir", "18/12",
+      { comprador: 2, vendedor: 18 }, [texto(200, 2), venta(203, 2, 18, 18)]],
+    ["la venta la propone quien compra", "19/12",
+      { comprador: 3, vendedor: 18 }, [texto(200, 3), venta(203, 3, 18, 3)]],
+    ["en vez de responder, propone comprarle algo a quien preguntó", "20/12",
+      { comprador: 3, vendedor: 19 }, [texto(200, 3), venta(203, 19, 3, 19)]],
+    ["la respuesta está oculta", "21/12",
+      { comprador: 4, vendedor: 19 }, [texto(200, 4), oculto(texto(210, 19))]],
+    ["acepta cuando ya pasaron 24 h", "22/12",
+      { comprador: 2, vendedor: 19 }, [solicitud(200, 2, 19, "accepted"), venta(1641, 2, 19, 19)]],
+    // El rechazo no guarda su hora: sin otra respuesta no se sabe si llegó a tiempo y la consulta no se cuenta.
+    ["rechaza con el botón", "22/12",
+      { comprador: 4, vendedor: 18 }, [solicitud(200, 4, 18, "rejected")]],
+    ["rechaza y además escribe", "23/13",
+      { comprador: 5, vendedor: 18 }, [solicitud(200, 5, 18, "rejected"), texto(230, 18)]],
+    ["rechaza una solicitud enviada cuando ya habían pasado 24 h sin respuesta", "24/13",
+      { comprador: 1, vendedor: 19 }, [texto(200, 1), solicitud(1641, 1, 19, "rejected")]],
+  ];
+  for (const [caso, esperado, pareja, pasos] of casos) {
+    await conversar(pareja, pasos);
+    assert.equal(await cifraRespuesta(), esperado, caso);
+  }
+  // 2, 3, 10, 15, 15, 15, 20, 30, 30, 60, 120, 1439 y 1440 minutos: el botón también entra en la mediana.
+  assert.equal((await como(admin, rpcRespuesta)).mediana_minutos, 20);
+
+  // Venta: cuenta con los papeles en cualquier sentido, solo entre las dos personas del chat y solo externas.
+  const completarAyer = (chat, compra, vende) => db.query(`INSERT INTO public.sale_confirmations
+    (id, chat_id, buyer_id, seller_id, initiated_by, created_at, buyer_confirmed, buyer_confirmed_at,
+     seller_confirmed, seller_confirmed_at, status, completed_at)
+    VALUES (gen_random_uuid(), $1, $2, $3, $3, ${ayerMomento}, true, ${ayerMomento}, true, ${ayerMomento}, 'completed', ${ayerMomento})`,
+  [uid(chat), uid(compra), uid(vende)]);
+  for (let i = 1; i <= 5; i++) await completarAyer(6100 + i, i, i + 10);
+  await completarAyer(6101, 11, 1);
+  await completarAyer(6101, 1, 12);
+  await db.query("INSERT INTO public.chats VALUES ($1, $2, $3)", [uid(6190), uid(2), uid(interno)]);
+  await completarAyer(6190, interno, 2);
+  assert.deepEqual((await como(admin, rpcVentas)).filas.find((fila) => fila.accion === "completadas"),
+    { accion: "completadas", total: 6, personas: 6 });
+
+  for (const rpc of [rpcRespuesta, rpcVentas]) {
+    await assert.rejects(() => como(1, rpc), denegado);
+    await assert.rejects(() => como(admin, rpc, [], { anonima: true }), denegado);
+    for (const rol of ["anon", "service_role"]) await assert.rejects(() => como(admin, rpc, [], { rol }), denegado);
+  }
+
+  // La vuelta atrás deja los cuerpos anteriores, y la migración no pisa un cuerpo que no sea ese.
+  await cargar(`../docs/rollback/${definiciones}_rollback.sql`);
+  assert.deepEqual(await huellas(), cuerposAnteriores);
+  for (const { proname } of cuerposAnteriores) {
+    await db.exec(`CREATE OR REPLACE FUNCTION public.${proname}() RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$`);
+    await assert.rejects(() => cargar(`../supabase/migrations/${definiciones}.sql`), new RegExp(`revisado: ${proname}$`));
+    await db.exec("ROLLBACK");
+    await cargar(`../docs/rollback/${definiciones}_rollback.sql`);
+  }
+  await cargar(`../supabase/migrations/${definiciones}.sql`);
+  assert.equal(await cifraRespuesta(), "24/13");
+
   // Rollback completo de Fase 2 y reaplicación
   await cargar("../docs/rollback/20261217003000_estadisticas_fase2_respuesta_y_resultados_rollback.sql");
   assert.equal(await valor("SELECT to_regprocedure('public.obtener_respuesta_consultas_panel()') AS valor"), null);
@@ -259,7 +386,7 @@ try {
   await cargar("../supabase/migrations/20261217003000_estadisticas_fase2_respuesta_y_resultados.sql");
   assert.equal(await valor(`SELECT evento AS valor FROM ${privada}.interacciones_eventos WHERE evento_id = $1`, [uid(9100)]), "inicio:ir_solicitudes");
 
-  console.log("OK Fase 2 SQL: respuesta 24h, 13 resultados de dominio, 19 controles, supresión y rollback.");
+  console.log("OK Fase 2 SQL: respuesta 24h, 13 resultados de dominio, 19 controles, definiciones, supresión y rollback.");
 } finally {
   await db.close();
 }
