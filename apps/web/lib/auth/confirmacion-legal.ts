@@ -21,6 +21,6 @@ export function rutaConfirmacionCuenta(next: unknown): string {
 /** A valid session with no acknowledgement can still reach these routes. */
 export function exentaDeConfirmacionLegal(ruta: string): boolean {
   const path = ruta.split(/[?#]/, 1)[0] ?? "/";
-  return esRutaLegal(path) || ["/confirmar-cuenta", "/auth", "/callback", "/forgot-password", "/reset-password", "/logout", "/cuenta-eliminada", "/centro-de-ayuda"]
+  return esRutaLegal(path) || ["/confirmar-cuenta", "/segundo-factor", "/auth", "/callback", "/forgot-password", "/reset-password", "/logout", "/cuenta-eliminada", "/centro-de-ayuda"]
     .some(base => path === base || path.startsWith(`${base}/`));
 }

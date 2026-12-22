@@ -325,7 +325,9 @@ jobs:
       # (quitar los TOTP colgados antes de inscribir), que la pagina es solo
       # para admins, que al verificar se vuelve a la pagina del panel y que el
       # QR, la clave y el enlace quedan fuera de la grabacion de Sentry.
-      # Y que recuperar la contrasena con segundo factor diga que hacer.
+      # Y que recuperar la contrasena con segundo factor diga que hacer, que al
+      # entrar se pida el codigo solo a quien lo tiene, y que la pantalla de ese
+      # codigo sirva (y deje quitarlo) tambien a quien ya no es admin.
       # Las dos primeras van en la base (20261223100000 y 20261223110000): el
       # interruptor nace apagado y no se deja prender si a un admin le falta el
       # suyo; prendido, suspender, registrar una denuncia y resolver una disputa
@@ -334,7 +336,7 @@ jobs:
         run: |
           pnpm exec tsx scripts/test-segundo-factor-acciones-sql.ts
           node scripts/test-metricas-panel-segundo-factor-sql.mjs
-          cd apps/web && node --import tsx --test lib/admin/segundo-factor.test.ts lib/admin/segundo-factor-flujo.test.ts lib/admin/exigir-segundo-factor.test.ts lib/freno-en-memoria.test.ts app/admin/segundo-factor/guarda.test.ts app/admin/segundo-factor/destino.test.ts app/admin/disputes/actions.test.ts app/admin/moderation/resolver-y-ocultar-persona.test.ts components/admin/segundo-factor/paso-escanear.test.tsx lib/auth/recuperar-con-segundo-factor.test.ts
+          cd apps/web && node --import tsx --test lib/admin/segundo-factor.test.ts lib/admin/segundo-factor-flujo.test.ts lib/admin/exigir-segundo-factor.test.ts lib/freno-en-memoria.test.ts app/admin/segundo-factor/guarda.test.ts app/admin/segundo-factor/destino.test.ts app/admin/disputes/actions.test.ts app/admin/moderation/resolver-y-ocultar-persona.test.ts components/admin/segundo-factor/paso-escanear.test.tsx lib/auth/recuperar-con-segundo-factor.test.ts lib/auth/segundo-factor-al-entrar.test.ts "app/(auth)/segundo-factor/pantalla.test.ts"
 
       - name: Estadísticas de administración y recorrido de compra
         run: |

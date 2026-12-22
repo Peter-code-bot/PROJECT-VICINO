@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient } from "@supabase/supabase-js";
-import { cargarEstado, prepararInscripcion, verificarCodigo, type ApiMfa } from "./segundo-factor-flujo";
+import { cargarEstado, prepararInscripcion, quitarFactores, verificarCodigo, type ApiMfa } from "./segundo-factor-flujo";
 import type { FactorMfa } from "./segundo-factor";
 
 const AHORA = new Date("2026-12-14T16:05:03.456Z");
@@ -389,4 +389,34 @@ test("generar otro QR con una verificacion viva no quita el factor recien verifi
   const preparacion = await prepararInscripcion(api, AHORA);
   assert.deepEqual(factores(), ["f1 verified"]);
   assert.deepEqual(preparacion, { tipo: "cambio", pantalla: { tipo: "verificada" } });
+});
+
+// ---------------------------------------------------------------- quitar
+
+const TODOS = [totp("usado", "verified"), totp("otro", "verified"), totp("colgado", "unverified")];
+const quitados = (llamadas: Array<{ metodo: string; args?: unknown }>) =>
+  llamadas.filter(({ metodo }) => metodo === "unenroll").map(({ args }) => (args as { factorId: string }).factorId);
+
+test("quita todos los factores y deja para el final el que verifico la sesion", async () => {
+  const { api, llamadas } = apiFalsa({ factores: TODOS });
+  assert.deepEqual(await quitarFactores(api, "usado"), { ok: true });
+  assert.deepEqual(quitados(llamadas), ["otro", "colgado", "usado"]);
+});
+
+test("uno que ya no existe no frena nada; cualquier otro fallo para antes del que verifico la sesion", async () => {
+  const yaNoEsta = apiFalsa({ factores: TODOS, errorQuitar: { otro: errorAuth("mfa_factor_not_found", 404) } });
+  assert.deepEqual(await quitarFactores(yaNoEsta.api, "usado"), { ok: true });
+  const roto = apiFalsa({ factores: TODOS, errorQuitar: { otro: errorAuth("unexpected_failure", 500) } });
+  const baja = await quitarFactores(roto.api, "usado");
+  assert.equal(!baja.ok && baja.fallo.mensaje, "No pudimos quitar tu segundo factor. Intenta de nuevo.");
+  assert.equal(!baja.ok && baja.fallo.reportar, true);
+  assert.deepEqual(quitados(roto.llamadas), ["otro"]);
+});
+
+test("sin la lista de factores, o si se cuelga, no se quita nada", async () => {
+  for (const config of [{ errorFactores: errorAuth("unexpected_failure", 500) }, { colgar: ["listFactors" as const] }]) {
+    const { api, llamadas } = apiFalsa({ factores: TODOS, ...config });
+    assert.equal((await quitarFactores(api, "usado", 20)).ok, false);
+    assert.deepEqual(quitados(llamadas), []);
+  }
 });

@@ -3,8 +3,15 @@ import { AlertCircle } from "lucide-react";
 import { loginPara } from "@/lib/auth/acceso-invitado";
 import type { Fallo } from "@/lib/admin/segundo-factor";
 
-/** Donde vive la pantalla: a donde se vuelve después de iniciar sesión. */
+/** La pantalla del panel: a donde se vuelve después de iniciar sesión si no se dice otra. */
 export const RUTA_SEGUNDO_FACTOR = "/admin/segundo-factor";
+
+interface Props {
+  id?: string;
+  fallo: Fallo;
+  ref?: Ref<HTMLDivElement>;
+  volverA?: string;
+}
 
 /**
  * Un fallo, para la persona: el mensaje ya viene en español y sin detalles
@@ -17,7 +24,7 @@ export const RUTA_SEGUNDO_FACTOR = "/admin/segundo-factor";
  * scroll-mb: si quien lo pinta lo lleva a la vista, no queda detrás de la
  * barra de abajo de /admin.
  */
-export function AvisoDeFallo({ id, fallo, ref }: { id?: string; fallo: Fallo; ref?: Ref<HTMLDivElement> }) {
+export function AvisoDeFallo({ id, fallo, ref, volverA = RUTA_SEGUNDO_FACTOR }: Props) {
   return (
     <div
       ref={ref}
@@ -29,7 +36,7 @@ export function AvisoDeFallo({ id, fallo, ref }: { id?: string; fallo: Fallo; re
       <div className="min-w-0 space-y-1">
         <p>{fallo.mensaje}</p>
         {fallo.motivo === "sesion" ? (
-          <a href={loginPara(RUTA_SEGUNDO_FACTOR)} className="inline-block min-h-11 py-2 font-semibold underline underline-offset-4">
+          <a href={loginPara(volverA)} className="inline-block min-h-11 py-2 font-semibold underline underline-offset-4">
             Iniciar sesión
           </a>
         ) : null}

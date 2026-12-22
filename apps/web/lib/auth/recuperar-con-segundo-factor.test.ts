@@ -11,7 +11,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AuthApiError } from "@supabase/supabase-js";
-import { cargarReal } from "../pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal } from "../pruebas/cargar-real";
+import { pintorDeCliente } from "../pruebas/pintar-cliente";
+import { rutaDelCodigo } from "./segundo-factor-al-entrar";
 
 type Acciones = Pick<typeof import("../../app/(auth)/actions"), "cambiarPasswordRecuperada">;
 
@@ -48,12 +50,30 @@ async function cambiarCon(error: AuthApiError | null, session = sesion("recovery
   return { cambios, resultado: await acciones.cambiarPasswordRecuperada("clave-nueva-de-prueba", "/buscar") };
 }
 
-test("con segundo factor y la sesion sin verificar, dice donde escribir el codigo", async () => {
+const CODIGO_Y_VUELTA = rutaDelCodigo("/reset-password?next=%2Fbuscar");
+
+test("con segundo factor y la sesion sin verificar, dice que hacer y lleva al codigo", async () => {
   const mensaje = "AAL2 session is required to update email or password when MFA is enabled.";
   const { resultado } = await cambiarCon(new AuthApiError(mensaje, 401, "insufficient_aal"));
   assert.match(resultado.error ?? "", /segundo factor/);
-  assert.match(resultado.error ?? "", /\/admin\/segundo-factor/);
+  assert.equal(resultado.codigoEn, CODIGO_Y_VUELTA);
   assert.doesNotMatch(resultado.error ?? "", /AAL2|MFA/);
+});
+
+test("la pantalla de la contraseña pone ese enlace junto al aviso", async () => {
+  const pintor = pintorDeCliente();
+  const { ResetPasswordForm } = await cargarReal<typeof import("../../app/(auth)/reset-password/reset-password-form")>("app/(auth)/reset-password/reset-password-form.tsx", {
+    stubs: {
+      react: pintor.react,
+      "next/navigation": { useRouter: () => ({}) },
+      "../actions": { cambiarPasswordRecuperada: async () => ({ error: "Tu cuenta tiene segundo factor.", codigoEn: CODIGO_Y_VUELTA }) },
+    },
+  });
+  const pantalla = pintor.montar(ResetPasswordForm, { destino: "/buscar" });
+  assert.equal(buscarPorProp(pantalla.arbol(), "href", CODIGO_Y_VUELTA).length, 0);
+  const [formulario] = buscarElementos(pantalla.arbol(), "form");
+  await (formulario?.props?.onSubmit as (evento: object) => Promise<void>)({ preventDefault: () => {} });
+  assert.equal(buscarPorProp(pantalla.arbol(), "href", CODIGO_Y_VUELTA).length, 1);
 });
 
 test("cualquier otro fallo conserva el mensaje de siempre", async () => {

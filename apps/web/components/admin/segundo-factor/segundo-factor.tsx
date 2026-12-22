@@ -4,13 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { reportarMensaje } from "@/lib/observability/reportar";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { createClient } from "@/lib/supabase/client";
 import {
-  etiquetaDeFactor,
-  etiquetasDeFallo,
   MINUTOS_SIN_CODIGO,
   RUTA_METRICAS_PRODUCTO,
-  type Etapa,
   type FactorMfa,
   type Fallo,
   type Pantalla,
@@ -19,11 +15,12 @@ import {
   cargarEstado,
   prepararInscripcion,
   verificarCodigo,
-  type ApiMfa,
   type Estado,
 } from "@/lib/admin/segundo-factor-flujo";
-import { AvisoDeFallo } from "./aviso-de-fallo";
-import { FormularioCodigo } from "./formulario-codigo";
+import { apiDeMfa, reportarFallo, salirA } from "@/lib/admin/segundo-factor-navegador";
+import { rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
+import { AvisoDeFallo, RUTA_SEGUNDO_FACTOR } from "./aviso-de-fallo";
+import { CodigoDeFactor } from "./codigo-de-factor";
 import { PasoEscanear } from "./paso-escanear";
 
 type Fase =
@@ -52,44 +49,6 @@ function faseDe(pantalla: Pantalla): Fase {
 /** Al verificar, Supabase cierra las sesiones de esa cuenta que no han puesto el código. */
 const OTRAS_SESIONES = "Al verificar, se cerrará tu sesión en tus otros dispositivos; solo vuelve a entrar.";
 
-let apiCompartida: ApiMfa | null = null;
-
-/**
- * `supabase.auth.mfa` del cliente del navegador. Al verificar, supabase-js
- * guarda la sesión aal2 en las cookies de @supabase/ssr y el servidor la ve
- * en la siguiente petición. Se crea al primer uso (en un efecto o un clic),
- * nunca durante el render del servidor. Uno solo por página: el flujo recuerda
- * por él qué verificaciones siguen vivas.
- */
-function api(): ApiMfa {
-  if (apiCompartida) return apiCompartida;
-  const { mfa } = createClient().auth;
-  apiCompartida = {
-    getAuthenticatorAssuranceLevel: () => mfa.getAuthenticatorAssuranceLevel(),
-    listFactors: () => mfa.listFactors(),
-    unenroll: (parametros) => mfa.unenroll(parametros),
-    enroll: (parametros) => mfa.enroll(parametros),
-    challengeAndVerify: (parametros) => mfa.challengeAndVerify(parametros),
-  };
-  return apiCompartida;
-}
-
-/** Solo lo inesperado, con etiquetas fijas: nunca el error, la clave ni el código. */
-function reportar(etapa: Etapa, fallo: Fallo) {
-  if (!fallo.reportar) return;
-  reportarMensaje("Segundo factor: fallo inesperado", { level: "warning", tags: etiquetasDeFallo(etapa, fallo) });
-}
-
-/**
- * Vuelta al panel con navegación DURA. El caché del router del cliente guarda
- * la página del panel hasta 30 s (staleTimes.dynamic en next.config.ts) y los
- * layouts compartidos no se vuelven a pedir en una navegación blanda: con un
- * <Link> se vería el aviso de aal1 de antes aunque la sesión ya sea aal2.
- */
-function irAlPanel(destino: string) {
-  window.location.replace(destino);
-}
-
 /**
  * Pantalla del segundo factor (TOTP) de los admins: inscribir la app de
  * autenticación si no hay un factor verificado, o pedir el código si ya lo
@@ -109,14 +68,14 @@ export function SegundoFactor({ destino = RUTA_METRICAS_PRODUCTO }: { destino?: 
       setFase(faseDe(estado.pantalla));
       return;
     }
-    reportar("cargar", estado.fallo);
+    reportarFallo("cargar", estado.fallo);
     setFase({ tipo: "error", fallo: estado.fallo });
   }, []);
 
   useEffect(() => {
     let activa = true;
     montada.current = true;
-    void cargarEstado(api()).then((estado) => {
+    void cargarEstado(apiDeMfa()).then((estado) => {
       if (activa) aplicarEstado(estado);
     });
     return () => {
@@ -127,14 +86,14 @@ export function SegundoFactor({ destino = RUTA_METRICAS_PRODUCTO }: { destino?: 
 
   function recargar() {
     setFase({ tipo: "cargando" });
-    void cargarEstado(api()).then(aplicarEstado);
+    void cargarEstado(apiDeMfa()).then(aplicarEstado);
   }
 
   async function preparar() {
     if (ocupado.current) return;
     ocupado.current = true;
     setFase({ tipo: "inscripcion", preparando: true, fallo: null });
-    const resultado = await prepararInscripcion(api(), new Date());
+    const resultado = await prepararInscripcion(apiDeMfa(), new Date());
     ocupado.current = false;
     switch (resultado.tipo) {
       case "lista":
@@ -150,7 +109,7 @@ export function SegundoFactor({ destino = RUTA_METRICAS_PRODUCTO }: { destino?: 
         setFase(faseDe(resultado.pantalla));
         return;
       case "fallo":
-        reportar("preparar", resultado.fallo);
+        reportarFallo("preparar", resultado.fallo);
         setFase({ tipo: "inscripcion", preparando: false, fallo: resultado.fallo });
         return;
     }
@@ -158,19 +117,19 @@ export function SegundoFactor({ destino = RUTA_METRICAS_PRODUCTO }: { destino?: 
 
   function salirAlPanel() {
     setFase({ tipo: "saliendo" });
-    irAlPanel(destino);
+    salirA(destino);
   }
 
   /** null = verificado: la pantalla se va al panel. */
   async function verificar(factorId: string, codigo: string, enReto: boolean): Promise<Fallo | null> {
     ocupado.current = true;
-    const resultado = await verificarCodigo(api(), factorId, codigo);
+    const resultado = await verificarCodigo(apiDeMfa(), factorId, codigo);
     if (resultado.ok) {
       salirAlPanel();
       return null;
     }
     ocupado.current = false;
-    reportar("verificar", resultado.fallo);
+    reportarFallo("verificar", resultado.fallo);
     // Tras un tope la verificación sigue viva: si acaba bien, el aviso de que
     // tardó demasiado ya no es cierto y la sesión sí puede ver el panel.
     void resultado.tarde?.then((verificada) => {
@@ -211,6 +170,13 @@ export function SegundoFactor({ destino = RUTA_METRICAS_PRODUCTO }: { destino?: 
             </div>
           </div>
           <EnlaceAlPanel destino={destino} texto="Ir al panel" />
+          <p className="text-sm text-muted-foreground">
+            ¿Cambiaste de teléfono?{" "}
+            <a href={rutaDelCodigo(RUTA_SEGUNDO_FACTOR)} className="inline-block py-2 font-semibold text-foreground underline underline-offset-4">
+              Quita este segundo factor
+            </a>{" "}
+            y configura otro.
+          </p>
         </section>
       );
     case "otro_factor":
@@ -238,8 +204,8 @@ export function SegundoFactor({ destino = RUTA_METRICAS_PRODUCTO }: { destino?: 
             1Password. Se configura una sola vez.
           </p>
           <p className="text-sm text-muted-foreground">
-            {OTRAS_SESIONES} Cada vez que inicies sesión, vuelve aquí y escribe el código antes de {MINUTOS_SIN_CODIGO}{" "}
-            minutos; si no, esa sesión se cierra.
+            {OTRAS_SESIONES} Cada vez que inicies sesión, VICINO te pedirá el código. Tienes {MINUTOS_SIN_CODIGO} minutos
+            para escribirlo; si no, esa sesión se cierra.
           </p>
           {fase.fallo ? <AvisoDeFallo fallo={fase.fallo} /> : null}
           <Button type="button" size="lg" className="min-h-12 w-full" loading={fase.preparando} onClick={() => void preparar()}>
@@ -265,7 +231,7 @@ export function SegundoFactor({ destino = RUTA_METRICAS_PRODUCTO }: { destino?: 
 }
 
 /**
- * Enlace normal, no <Link>: navegación dura a propósito (ver irAlPanel). Un
+ * Enlace normal, no <Link>: navegación dura a propósito (ver salirA). Un
  * <Link> podría enseñar el panel cacheado con el aviso de aal1.
  */
 function EnlaceAlPanel({ destino, texto }: { destino: string; texto: string }) {
@@ -295,7 +261,6 @@ function Reto({
   factores: FactorMfa[];
   onVerificar: (factorId: string, codigo: string) => Promise<Fallo | null>;
 }) {
-  const [elegido, setElegido] = useState(factores[0]?.id ?? "");
   return (
     <section aria-labelledby="sf-reto-titulo" className="space-y-5">
       <div className="space-y-1">
@@ -305,34 +270,7 @@ function Reto({
         <p className="text-sm text-muted-foreground">Abre tu app de autenticación y escribe el código que muestra para esta cuenta.</p>
         <p className="text-sm text-muted-foreground">{OTRAS_SESIONES}</p>
       </div>
-      {factores.length > 1 ? (
-        <fieldset className="space-y-2">
-          <legend className="mb-2 text-sm font-medium text-foreground">¿Con qué app?</legend>
-          {factores.map((factor, indice) => (
-            <label
-              key={factor.id}
-              className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm text-foreground shadow-[inset_0_0_0_1px_var(--border)]"
-            >
-              <input
-                type="radio"
-                name="sf-factor"
-                value={factor.id}
-                checked={elegido === factor.id}
-                onChange={() => setElegido(factor.id)}
-                className="h-4 w-4 accent-brand"
-              />
-              {etiquetaDeFactor(factor, indice)}
-            </label>
-          ))}
-        </fieldset>
-      ) : null}
-      <FormularioCodigo
-        id="sf-codigo-reto"
-        etiqueta="Código de 6 dígitos"
-        textoBoton="Verificar"
-        onEnviar={(codigo) => onVerificar(elegido, codigo)}
-        enfocarAlMontar
-      />
+      <CodigoDeFactor factores={factores} textoBoton="Verificar" onVerificar={onVerificar} />
       <p className="text-xs text-muted-foreground">
         ¿Perdiste acceso a tu app? Pide al equipo técnico que quite tu segundo factor para volver a configurarlo.
       </p>

@@ -56,7 +56,7 @@ export const LARGO_CODIGO_TOTP = 6;
  * Lo que dura una sesión nueva sin escribir el código, en una cuenta que ya
  * tiene segundo factor. No lo decide la app: es el ajuste «Limit duration of
  * AAL1 sessions» de Supabase (Authentication → Multi-Factor), encendido y con
- * plazo fijo. Si se apaga, sobra la frase de la pantalla que lo cuenta.
+ * plazo fijo. Si se apaga, sobran las frases de las dos pantallas que lo cuentan.
  */
 export const MINUTOS_SIN_CODIGO = 15;
 
@@ -91,6 +91,11 @@ function instante(factor: FactorMfa): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+/** Los TOTP que ya sirven, el más reciente primero: es el que se ofrece por defecto. */
+export function totpVerificados(factores: readonly FactorMfa[] | null | undefined): FactorMfa[] {
+  return (factores ?? []).filter((f) => esTotp(f) && esVerificado(f)).sort((a, b) => instante(b) - instante(a));
+}
+
 /**
  * Qué pantalla toca según los factores de la cuenta (`listFactors().all`) y
  * el nivel de la sesión (`getAuthenticatorAssuranceLevel().currentLevel`).
@@ -102,11 +107,8 @@ function instante(factor: FactorMfa): number {
 export function decidirPantalla(factores: readonly FactorMfa[] | null | undefined, nivel: string | null | undefined): Pantalla {
   if (nivel === "aal2") return { tipo: "verificada" };
   const lista = factores ?? [];
-  const totpVerificados = lista.filter((f) => esTotp(f) && esVerificado(f));
-  if (totpVerificados.length > 0) {
-    // El más reciente primero: es el que se ofrece por defecto.
-    return { tipo: "reto", factores: [...totpVerificados].sort((a, b) => instante(b) - instante(a)) };
-  }
+  const listos = totpVerificados(lista);
+  if (listos.length > 0) return { tipo: "reto", factores: listos };
   if (lista.some(esVerificado)) return { tipo: "otro_factor" };
   return { tipo: "inscripcion", colgados: lista.filter((f) => esTotp(f) && !esVerificado(f)).map((f) => f.id) };
 }
@@ -227,7 +229,7 @@ export function etiquetaDeFactor(factor: FactorMfa, indice: number): string {
 
 // ---------------------------------------------------------------- fallos
 
-export type Etapa = "cargar" | "preparar" | "verificar";
+export type Etapa = "cargar" | "preparar" | "verificar" | "quitar";
 
 export type Motivo =
   | "formato"
@@ -305,6 +307,7 @@ const DESCONOCIDO: Readonly<Record<Etapa, string>> = {
   cargar: "No pudimos comprobar tu verificación. Intenta de nuevo.",
   preparar: "No pudimos preparar la inscripción. Intenta de nuevo.",
   verificar: "No pudimos verificar el código. Intenta de nuevo.",
+  quitar: "No pudimos quitar tu segundo factor. Intenta de nuevo.",
 };
 
 function mensajeDe(motivo: Motivo, etapa: Etapa): string {
@@ -334,7 +337,7 @@ function mensajeDe(motivo: Motivo, etapa: Etapa): string {
     case "demasiados":
       return "Tu cuenta tiene demasiados factores registrados. Pide al equipo técnico que los revise.";
     case "otro_factor":
-      return "Tu cuenta ya tiene otro segundo factor. Pide al equipo técnico que lo revise.";
+      return etapa === "quitar" ? DESCONOCIDO.quitar : "Tu cuenta ya tiene otro segundo factor. Pide al equipo técnico que lo revise.";
     case "rechazado":
       return "La verificación fue rechazada. Espera un momento e intenta de nuevo.";
     case "desconocido":

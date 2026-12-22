@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { destinoCallbackSeguro } from "@/lib/auth/destino-seguro";
 import { pantallaTrasErrorAuth } from "@/lib/auth/pantalla-tras-error";
 import { legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
+import { faltaElCodigo, rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
 import {
   construirUrlsAppCallback,
   escaparAtributoHtml,
@@ -27,9 +28,10 @@ export async function GET(request: Request) {
 
   if (code) {
     const supabase = await createClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     errorCode = error?.code;
     if (!error) {
+      if (faltaElCodigo(data)) return NextResponse.redirect(`${origin}${rutaDelCodigo(next)}`, NO_CACHE_REDIRECT_INIT);
       if (next.startsWith("/reset-password?")) return NextResponse.redirect(`${origin}${next}`, NO_CACHE_REDIRECT_INIT);
       const { data: legalData, error: legalError } = await supabase.rpc("estado_confirmacion_legal");
       const legal = legalStateSchema.safeParse(legalData);

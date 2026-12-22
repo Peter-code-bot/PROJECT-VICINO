@@ -15,6 +15,8 @@ interface Props {
   textoBoton: string;
   /** null = salió bien y quien llama se encarga de lo siguiente (navegar). */
   onEnviar: (codigo: string) => Promise<Fallo | null>;
+  /** A dónde se regresa si la sesión se perdió y hay que entrar otra vez. */
+  volverA?: string;
   enfocarAlMontar?: boolean;
 }
 
@@ -31,7 +33,7 @@ interface Props {
  * El código no se guarda en ningún sitio más que en el estado del campo, ni
  * se registra.
  */
-export function FormularioCodigo({ id, etiqueta, textoBoton, onEnviar, enfocarAlMontar = false }: Props) {
+export function FormularioCodigo({ id, etiqueta, textoBoton, onEnviar, volverA, enfocarAlMontar = false }: Props) {
   const [codigo, setCodigo] = useState("");
   const [fallo, setFallo] = useState<Fallo | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -111,7 +113,7 @@ export function FormularioCodigo({ id, etiqueta, textoBoton, onEnviar, enfocarAl
           Son 6 dígitos y cambian cada 30 segundos.
         </p>
       </div>
-      {fallo ? <AvisoDeFallo ref={aviso} id={idError} fallo={fallo} /> : null}
+      {fallo ? <AvisoDeFallo ref={aviso} id={idError} fallo={fallo} volverA={volverA} /> : null}
       <Button type="submit" size="lg" loading={enviando} className="min-h-12 w-full">
         {textoBoton}
       </Button>

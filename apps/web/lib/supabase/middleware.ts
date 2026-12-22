@@ -7,6 +7,7 @@ import { usuarioOInvitado } from "../session-auth";
 import { CABECERA_RUTA } from "../navigation/rutas-legales";
 import { requiereSesion, loginPara, COOKIE_DESTINO_ONBOARDING } from "../auth/acceso-invitado";
 import { exentaDeConfirmacionLegal, legalStateSchema, rutaConfirmacionCuenta } from "../auth/confirmacion-legal";
+import { faltaElCodigo, rutaDelCodigo } from "../auth/segundo-factor-al-entrar";
 import { COOKIE_AGREGANDO_CUENTA, expulsarDePantallaDeEntrada } from "../cuentas/agregando-cuenta";
 import { marcarVistoHoy } from "../actividad/marcar-visto";
 
@@ -130,7 +131,10 @@ export async function updateSession(request: NextRequest, nonce?: string) {
   if (expulsarDePantallaDeEntrada(!!user, pathname, request.cookies.get(COOKIE_AGREGANDO_CUENTA)?.value)) {
     const next = request.nextUrl.searchParams.get("next");
     const destino = destinoAutenticadoSeguro(next);
-    const redirectUrl = new URL(destino, request.url);
+    // Con segundo factor y sin su código, regresar aquí tampoco se lo salta. La
+    // sesión ya está en las cookies, y solo se lee en cuentas que tienen factor.
+    const { data: abierta } = user?.factors?.length ? await supabase.auth.getSession() : { data: null };
+    const redirectUrl = new URL(faltaElCodigo(abierta) ? rutaDelCodigo(destino) : destino, request.url);
     const redirectResponse = NextResponse.redirect(redirectUrl);
     for (const cookie of supabaseResponse.cookies.getAll()) {
       redirectResponse.cookies.set(cookie);

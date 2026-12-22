@@ -172,3 +172,29 @@ export async function verificarCodigo(
     return fallo.motivo === "tope" ? { ok: false, fallo, tarde: final } : { ok: false, fallo };
   }
 }
+
+export type Baja = { ok: true } | { ok: false; fallo: Fallo };
+
+/**
+ * Quita el segundo factor de la cuenta, con la sesión recién verificada por `usado`.
+ *
+ * Supabase solo deja quitar un factor verificado desde aal2, y al quitar el que
+ * verificó la sesión la regresa a aal1: los demás van antes y ese, al final. Uno
+ * que ya no existe no frena nada.
+ */
+export async function quitarFactores(api: ApiMfa, usado: string, topeMs: number = TOPE_ACCION_MS): Promise<Baja> {
+  try {
+    const { data, error } = await conTope(api.listFactors(), topeMs);
+    if (error || !data) return { ok: false, fallo: falloDeError(error, "quitar") };
+    const demas = data.all.map(({ id }) => id).filter((id) => id !== usado);
+    for (const factorId of [...demas, usado]) {
+      const respuesta = await conTope(api.unenroll({ factorId }), topeMs);
+      if (!respuesta.error) continue;
+      const fallo = falloDeError(respuesta.error, "quitar");
+      if (fallo.motivo !== "factor_perdido") return { ok: false, fallo };
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, fallo: falloDeError(error, "quitar") };
+  }
+}
