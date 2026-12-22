@@ -11,6 +11,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MENSAJE_GENERICO } from "../../lib/comunidades/errores";
+import { MENSAJE_SIN_RESPUESTA } from "../../lib/sin-lanzar";
 import { buscarElementos, buscarPorProp, cargarReal } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 
@@ -141,7 +142,7 @@ for (const [boton, aceptar] of [["Aceptar a Ana", true], ["Rechazar a Ana", fals
   });
 }
 
-test("moderadores: si se corta «Nombrar», la persona vuelve a su rol y los botones siguen vivos", async () => {
+test("moderadores: si se corta «Nombrar», vuelve el rol de antes, los botones siguen vivos y el aviso no afirma que fallo", async () => {
   const roles: unknown[][] = [];
   const miembro = { user_id: "ana", nombre: "Ana", foto: "", role: "member", joined_at: "2026-12-01T08:00:00Z" };
   const panel = await pantalla(
@@ -163,7 +164,7 @@ test("moderadores: si se corta «Nombrar», la persona vuelve a su rol y los bot
   await panel.tocar("Nombrar");
   await reposo();
   assert.deepEqual(roles, [["ana", "moderator"], ["ana", "member"]]);
-  assert.deepEqual(panel.avisos, [["mal", MENSAJE_GENERICO]]);
+  assert.deepEqual(panel.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
   await panel.tocar("Nombrar");
 });
 
@@ -214,13 +215,13 @@ async function administrar() {
   );
 }
 
-test("administrar: si se corta el cambio, la comunidad no se ve privada sin serlo", async () => {
+test("administrar: si se corta el cambio de privada, vuelve lo de antes y el aviso no afirma que fallo", async () => {
   const panel = await administrar();
   await (panel.uno("role", "switch").onClick?.() as Promise<void> | undefined);
   await reposo();
   assert.equal(panel.uno("role", "switch")["aria-checked"], false);
   assert.equal(panel.uno("role", "switch").disabled, false);
-  assert.deepEqual(panel.avisos, [["mal", MENSAJE_GENERICO]]);
+  assert.deepEqual(panel.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
 });
 
 test("administrar: si se corta al guardar la descripcion, el boton se libera y el texto se queda", async () => {

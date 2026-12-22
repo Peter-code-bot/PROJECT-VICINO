@@ -118,10 +118,9 @@ export function AdminPanel({
     const siguiente = !privada;
     setCambiandoVis(true);
     setPrivada(siguiente);
-    const r = await sinLanzar(
-      editarVisibilidad({ community_id: detalle.id, es_privada: siguiente }),
-      MENSAJE_GENERICO,
-    );
+    // Sin otro mensaje: si la respuesta se perdio, la comunidad ya puede ser
+    // publica aunque aqui vuelva a verse privada.
+    const r = await sinLanzar(editarVisibilidad({ community_id: detalle.id, es_privada: siguiente }));
     setCambiandoVis(false);
     if ("error" in r) {
       setPrivada(!siguiente);
