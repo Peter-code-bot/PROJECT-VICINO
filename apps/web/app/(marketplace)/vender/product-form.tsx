@@ -35,6 +35,7 @@ import {
 import { cn } from "@/lib/utils";
 import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
+import { useRespaldo } from "./use-respaldo";
 import { generateVideoThumbnail } from "@/lib/video-thumbnail";
 import { prepareProductImage } from "@/lib/media/prepare-product-image";
 import { prepareProductVideo } from "@/lib/media/prepare-product-video";
@@ -322,6 +323,12 @@ const OTRA_VERSION = {
   editar: "VICINO se actualizó mientras editabas y estos cambios ya no se pueden guardar. Copia lo que escribiste, actualiza la página y vuelve a hacerlos.",
 } as const;
 
+/** Publicada: la accion redirige a su ficha. A /login tambien redirige, y ahi no se guardo nada. */
+function yaSePublico(redireccion: unknown): boolean {
+  const { digest } = redireccion as { digest?: unknown };
+  return typeof digest === "string" && digest.includes("from=publication");
+}
+
 export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2 }: ProductFormProps) {
   const navigationId = useId();
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
@@ -340,6 +347,16 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const [categories, setCategories] = useState<CategorySelection[]>(
     initialValues?.categories ?? [],
   );
+  const respaldo = useRespaldo({
+    formRef, userId, activo: mode === "create", categories,
+    ponerCategorias: (guardadas) => {
+      // El tipo no se guarda: lo dicen las categorias, y sin el las de un servicio se descartarian.
+      const deServicio = guardadas.some(({ slug }) => CATEGORIES.find((c) => c.slug === slug)?.type === "servicio");
+      const tipo = deServicio ? "servicio" : "producto";
+      setTipoSeleccionado(tipo);
+      setCategories(filterCategoriesByTipo(guardadas, tipo).slice(0, 3));
+    },
+  });
   const [estado, setEstado] = useState<string>(initialValues?.estado ?? "");
   const [color, setColor] = useState<string>(initialValues?.color ?? "");
   const [categorySearch, setCategorySearch] = useState("");
@@ -758,7 +775,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         }
       }
     } catch (err) {
-      if (esNavegacionDeNext(err)) throw err;
+      if (esNavegacionDeNext(err)) {
+        if (yaSePublico(err)) respaldo.terminar();
+        throw err;
+      }
       if (esAccionDeOtraVersion(err)) {
         // La accion no llego a correr: lo que se subio en este intento no lo usa nadie.
         await cleanupNewUploads().catch(() => undefined);
@@ -769,6 +789,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         // A lost action response may hide a committed row. Preserve its files across later retries too.
         newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
         setRespuestaPerdida(true);
+        respaldo.quedoLaDuda();
         setError(mode === "edit"
           ? "No pudimos confirmar si se guardó. Vuelve a tocar «Guardar»."
           : "No pudimos confirmar si se publicó. Vuelve a tocar «Publicar»: no saldrá repetida.");
@@ -925,6 +946,18 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         </div>
       )}
 
+      {respaldo.recuperado && (
+        <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-[color:var(--card-2)] p-4 text-sm text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)]">
+          <p className="min-w-0 flex-1 basis-48">
+            Recuperamos lo que habías escrito.
+            {respaldo.recuperado === "con duda" && " Puede que ya se haya publicado: revisa tu perfil antes de volver a publicarla."}
+          </p>
+          <button type="button" onClick={respaldo.empezarDeNuevo} className="min-h-11 shrink-0 rounded-full px-3 font-semibold text-[color:var(--brand-hi)] underline underline-offset-4">
+            Empezar de nuevo
+          </button>
+        </div>
+      )}
+
       <form
         data-navigation-ready={hydrated && !isEdit ? navigationId : undefined}
         data-navigation-kind="sell"
@@ -932,6 +965,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         // Lo que se manda se leyo al tocar el boton: un cambio hecho mientras sube no saldria.
         // El boton y el aviso van fuera del formulario y siguen vivos.
         inert={loading}
+        onInput={respaldo.alEscribir}
         onSubmit={(event) => {
           event.preventDefault();
           enviarFormulario(event.currentTarget);
@@ -955,7 +989,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">
                 {isEdit
                   ? "No se puede cambiar después de publicar."
-                  : "Puede que ya se haya publicado así, y después no se puede cambiar. Para elegir otro, sal y vuelve a entrar a «Vender»; lo que escribiste no se guarda."}
+                  : "Puede que ya se haya publicado así, y después no se puede cambiar. Para elegir otro, sal y vuelve a entrar a «Vender»; las fotos y la ubicación no se guardan."}
               </p>
             </div>
           </div>
