@@ -4,6 +4,9 @@ import { createPurchaseRequestSchema } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { isKnownRequestRejection, type RequestCreationResult } from "@/lib/solicitudes/request-creation";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
+import { IMAGE_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
+import { readStoredMedia } from "@/lib/media/read-stored-media";
+import { validateImageOutput } from "@/lib/media/validate-image-output.server";
 
 export async function createPurchaseRequest(input: unknown): Promise<RequestCreationResult> {
   const parsed = createPurchaseRequestSchema.safeParse(input);
@@ -19,6 +22,14 @@ export async function createPurchaseRequest(input: unknown): Promise<RequestCrea
       const image = new URL(request.request_image_url);
       const origin = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).origin;
       if (image.origin !== origin || !image.pathname.startsWith(`/storage/v1/object/public/product-media/${user.id}/solicitudes-${request.operation_id}.`)) {
+        return { status: "rejected", message: "La imagen de referencia no es válida" };
+      }
+      // La foto llega preparada por el formulario, con la forma de las fotos de
+      // una publicación (lib/solicitudes/preparar-foto.ts). Aquí se comprueba
+      // sobre el archivo guardado, igual que la galería al publicar.
+      try {
+        await validateImageOutput(await readStoredMedia(request.request_image_url, IMAGE_OUTPUT_MAX_BYTES));
+      } catch {
         return { status: "rejected", message: "La imagen de referencia no es válida" };
       }
     }

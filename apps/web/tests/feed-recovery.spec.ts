@@ -50,7 +50,7 @@ test.beforeAll(async () => {
             ? "export const getMoreFeedProducts = async (cursor) => window.testCall(cursor);"
             : file.includes("product-card")
               ? "import React from 'react'; export const ProductCard = (p) => React.createElement('article', {'data-id': p.id}, p.titulo);"
-              : "export const normalizeCardCategories = () => [];",
+              : "export const normalizeCardCategories = () => []; export const publicProfileName = (_perfil, respaldo) => respaldo;",
           loader: "js",
           resolveDir: web,
         }));

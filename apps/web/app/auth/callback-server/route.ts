@@ -77,9 +77,11 @@ export async function GET(request: Request) {
     }
   }
 
-  // Auth error — redirect with a fixed error code, never the text in the URL
+  // Auth error — redirect with a fixed error code, never the text in the URL.
+  // The URL only tells whether the person cancelled with Google or Apple.
+  const cancelo = !code && searchParams.get("error") === "access_denied";
   return NextResponse.redirect(
-    `${origin}${pantallaTrasErrorAuth(next, "auth_callback_failed", errorCode)}`,
+    `${origin}${pantallaTrasErrorAuth(next, cancelo ? "access_denied" : "auth_callback_failed", errorCode)}`,
     NO_CACHE_REDIRECT_INIT,
   );
 }

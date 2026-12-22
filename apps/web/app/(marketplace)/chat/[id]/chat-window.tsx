@@ -42,6 +42,7 @@ import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 // El Button de components/ui; el de glisse (arriba) es el de la cabecera.
 import { Button as UiButton } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { cortarTexto } from "@/lib/cortar-texto";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { posterUrl } from "@/lib/video-thumbnail";
 import Link from "next/link";
@@ -1156,7 +1157,7 @@ export function ChatWindow({
                   ["user_text", "purchase_intent"].includes(msg.message_type ?? "user_text") && (
                   <button type="button" className="mt-1 min-h-12 rounded-xl border border-border px-3 text-xs text-primary focus-visible:outline-2 focus-visible:outline-primary"
                     aria-pressed={replyTo?.id === msg.id}
-                    onClick={() => setReplyTo({ id: msg.id, label: msg.texto.trim().slice(0, 80) || "Mensaje con foto" })}>
+                    onClick={() => setReplyTo({ id: msg.id, label: cortarTexto(msg.texto.trim(), 80) || "Mensaje con foto" })}>
                     Responder a este mensaje
                   </button>
                 )}
@@ -1198,7 +1199,7 @@ export function ChatWindow({
                 <ReportMenuButton
                   targetType="message"
                   targetId={msg.id}
-                  targetLabel={msg.texto.trim().slice(0, 60) || "Foto enviada en el chat"}
+                  targetLabel={cortarTexto(msg.texto.trim(), 60) || "Foto enviada en el chat"}
                   iconSize={14}
                   ariaLabel="Reportar mensaje"
                   className="opacity-40 group-hover:opacity-100 transition-opacity"

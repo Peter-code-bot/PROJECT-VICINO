@@ -21,5 +21,6 @@ test("/comunidades lleva a la seccion de Comunidades del inicio, que tambien se 
   });
   assert.throws(() => pagina.default(), /NEXT_REDIRECT/);
   assert.deepEqual(destinos, ["/?feed=comunidades"]);
-  assert.equal(requiereSesion("/?feed=comunidades"), false);
+  // Sin cuenta se llega igual: pedir sesion en la direccion corta mandaba a /login para ensenar algo publico.
+  for (const ruta of ["/comunidades", "/?feed=comunidades"]) assert.equal(requiereSesion(ruta), false, ruta);
 });

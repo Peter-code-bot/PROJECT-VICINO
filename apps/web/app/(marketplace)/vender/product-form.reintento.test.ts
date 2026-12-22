@@ -107,7 +107,7 @@ test("si se perdió la respuesta, el tipo ya no se cambia: la publicación pudo 
   assert.deepEqual(formulario.tipos(), ["radio", "radio"], "ese envío no llegó a correr: no hay nada guardado");
   await formulario.enviar();
   assert.deepEqual(formulario.tipos(), ["hidden"]);
-  assert.match(formulario.leer(), /Producto físico\s*Puede que ya se haya publicado así, y después no se puede cambiar\./);
+  assert.match(formulario.leer(), /Producto físico\s*Puede que ya se haya publicado así, y después no se puede cambiar\. Para elegir otro, sal y vuelve a entrar a «Vender»\./);
 });
 
 test("si antes se perdió una respuesta, manda a revisar el perfil: esa pudo haber salido", async () => {

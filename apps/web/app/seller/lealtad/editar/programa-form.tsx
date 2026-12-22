@@ -6,9 +6,11 @@ import {
   LIMITES_LEALTAD,
   PALETA_LEALTAD,
   PLANTILLAS_LEALTAD,
+  unificarSaltosDeLinea,
   type ColorLealtad,
   type PlantillaLealtad,
 } from "@vicino/shared";
+import { conTope } from "@/lib/auth/con-tope";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { cn } from "@/lib/utils";
 import { TarjetaLealtad } from "@/components/lealtad/tarjeta-lealtad";
@@ -73,13 +75,15 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
     if (enviandoRef.current) return;
     enviandoRef.current = true;
     // Al cargar la página, React devuelve el <textarea> a lo guardado: si esto se envió
-    // antes, vuelve a su campo.
-    setCondiciones(String(formData.get("condiciones") ?? ""));
+    // antes, vuelve a su campo. Si ahí ya hay otra cosa, se siguió escribiendo y se queda.
+    setCondiciones((escrito) => unificarSaltosDeLinea(escrito) === unificarSaltosDeLinea(inicial?.condiciones ?? "")
+      ? String(formData.get("condiciones") ?? "")
+      : escrito);
     setError("");
     setEnviando(true);
     // Repetirlo no hace daño: la base guarda sobre el mismo programa, y sin cambios no crea versión.
     const resultado = await sinLanzar(
-      guardarPrograma(formData),
+      conTope(guardarPrograma(formData)),
       "No sabemos si el programa se guardó. Vuelve a guardarlo: no saldrá repetido.",
     );
     if (resultado?.error) {

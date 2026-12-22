@@ -6,6 +6,7 @@ import { Star, Plus } from "lucide-react";
 import { RatingStars } from "@/components/shared/rating-stars";
 import type { ProductDetailReview } from "./types";
 import type { SellerReviewSummary } from "@/lib/reviews/contracts";
+import { cortarTexto } from "@/lib/cortar-texto";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 interface ReviewsSummaryProps {
@@ -35,7 +36,7 @@ function pickBestReview(reviews: ProductDetailReview[]): ProductDetailReview | n
 
 function truncate(s: string, n: number): string {
   if (s.length <= n) return s;
-  return `${s.slice(0, n).trimEnd()}...`;
+  return `${cortarTexto(s, n)}...`;
 }
 
 export function ReviewsSummary({

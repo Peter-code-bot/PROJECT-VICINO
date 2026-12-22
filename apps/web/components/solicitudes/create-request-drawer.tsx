@@ -120,8 +120,19 @@ export function CreateRequestDrawer({
           if (!extension || imageFile.size > 5 * 1024 * 1024) {
             setError("Usa una imagen JPG, PNG o WebP de hasta 5 MB"); return;
           }
-          const path = user.id + "/solicitudes-" + attempt.input.operation_id + "." + extension;
-          const { error: uploadError } = await supabase.storage.from("product-media").upload(path, imageFile, { contentType: imageFile.type, cacheControl: CACHE_INMUTABLE });
+          // Se sube preparada como las fotos de una publicación: JPG de hasta 1200 px de lado.
+          // El preparador se carga aquí, al publicar con foto, para no sumarle peso al inicio.
+          let foto: Blob;
+          try {
+            const { prepararFotoDeSolicitud } = await import("@/lib/solicitudes/preparar-foto");
+            foto = await prepararFotoDeSolicitud(imageFile);
+          } catch (fallo) {
+            // Los avisos del preparador ya dicen qué hacer; cualquier otro fallo (no bajó el código, por ejemplo) no.
+            const propio = fallo instanceof Error && fallo.name === "Error" && fallo.message;
+            setError(propio || "No pudimos preparar la foto. Revisa tu conexión o prueba con otra imagen."); return;
+          }
+          const path = user.id + "/solicitudes-" + attempt.input.operation_id + ".jpg";
+          const { error: uploadError } = await supabase.storage.from("product-media").upload(path, foto, { contentType: "image/jpeg", cacheControl: CACHE_INMUTABLE });
           if (uploadError) {
             await supabase.storage.from("product-media").remove([path]);
             setError("No se pudo subir la imagen. Intenta de nuevo."); return;

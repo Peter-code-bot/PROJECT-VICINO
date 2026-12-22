@@ -1,0 +1,93 @@
+name: Pruebas de navegador
+
+# Componentes reales pintados en Chrome, con las acciones de servidor, el mapa y
+# el puente nativo sustituidos: sin servidor, sin cuentas, sin red y sin
+# secretos. Hasta el 22-dic-2026 solo corrian si alguien se acordaba, y ese dia
+# habia siete en rojo sin que nadie lo supiera.
+#
+# Va en su propio archivo para correr en paralelo con security.yml. Alli los
+# pasos van en fila y el primero que falla detiene a los demas: asi un fallo de
+# un lado no tapa uno del otro.
+#
+# Chrome es el que ya trae ubuntu-latest: todas las configuraciones piden
+# `channel: "chrome"`. No se baja ningun navegador.
+#
+# Una prueba nueva entra sola si se agrega al testMatch de una de estas; en la de
+# phases hay que nombrarla abajo. Quedan fuera las que necesitan una app
+# compilada, un servidor o cuentas: phases-location y las de playwright.config.ts.
+
+on:
+  pull_request:
+    branches: [master, design]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: navegador-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Dos maquinas a la vez: en una sola tarda casi tres minutos, y con mas hilos no
+  # va mas rapido porque el limite es el procesador.
+  aisladas:
+    name: Componentes en Chrome (${{ matrix.grupo }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - grupo: inicio, mapa y comunidades
+            carpeta: pantallas
+            configuraciones: |
+              playwright.frontend.config.ts
+              playwright.phases.config.ts phases-publication-map phases-session
+          - grupo: gestos, metricas, resenas y telefono
+            carpeta: gestos
+            configuraciones: |
+              playwright.gestures.config.ts
+              tests/behavior-metrics.playwright.config.ts
+              tests/reviews-ui.playwright.config.ts
+              tests/app-movil.playwright.config.ts
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      # Corren todas aunque falle una, para ver todos los rojos de una vez.
+      - name: Pintar y probar
+        working-directory: apps/web
+        env:
+          CONFIGURACIONES: ${{ matrix.configuraciones }}
+          CAPTURAS: ${{ runner.temp }}/capturas
+        run: |
+          rojo=0
+          while read -r configuracion pruebas; do
+            [ -n "$configuracion" ] || continue
+            echo "##### $configuracion $pruebas"
+            pnpm exec playwright test -c "$configuracion" $pruebas --forbid-only --workers=3 --reporter=list,github \
+              --output "$CAPTURAS/$(basename "$configuracion" .config.ts)" < /dev/null || rojo=1
+          done <<< "$CONFIGURACIONES"
+          exit $rojo
+
+      # Las capturas son de datos inventados en las propias pruebas.
+      - name: Guardar las capturas de lo que fallo
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-${{ matrix.carpeta }}
+          path: ${{ runner.temp }}/capturas
+          if-no-files-found: ignore
+          retention-days: 3
