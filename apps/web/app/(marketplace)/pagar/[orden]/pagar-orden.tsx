@@ -70,7 +70,7 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
     return false;
   }, [cliente, i.ordenId, mostrar]);
 
-  /** Como `sincronizar`, pero no saberlo cuenta como que sigue sin pagarse: la tarjeta ya esta escrita, o Stripe ya acepto. */
+  /** Como `sincronizar`, pero no saberlo cuenta como que sigue sin pagarse: la pantalla ya tiene algo mejor que decir que un fallo de conexion. */
   const sigueSinPagar = useCallback(async (): Promise<boolean> => {
     const resultado = await cliente.sincronizar(i.ordenId);
     return !resultado.ok || mostrar(resultado.datos.estado);
@@ -104,9 +104,9 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
     // cancelacion, el plazo), hay un bloqueo o los cobros estan en pausa. El banco
     // pudo apartar el monto antes: se pregunta como quedo, y repetir el intento
     // solo se ofrece si sigue pendiente.
-    if (resultado.error !== "proveedor_no_disponible" && !(await sincronizar())) return;
+    if (resultado.error !== "proveedor_no_disponible" && !(await sigueSinPagar())) return;
     setFase({ tipo: "error", mensaje: mensajePagos(resultado.error) });
-  }, [cliente, i.ordenId, sincronizar, sinFormulario]);
+  }, [cliente, i.ordenId, sigueSinPagar, sinFormulario]);
 
   /** Al volver del banco primero se lee el estado: el pago pudo quedar apartado fuera de esta pagina. */
   const empezar = useCallback(async (vigente: () => boolean = () => true) => {

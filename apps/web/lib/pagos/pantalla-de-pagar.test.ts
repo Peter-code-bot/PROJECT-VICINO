@@ -195,14 +195,17 @@ test("si la orden sigue pendiente, o no se pudo saber, se puede intentar otra ve
 test("si el servidor no deja pagar, primero se pregunta si el banco ya aparto el monto", async () => {
   // El aviso del banco puede venir en camino cuando una parte bloquea a la otra o se pausan los cobros.
   const NEGATIVAS = [["orden_no_disponible", /Este pago ya no está disponible\./], ["cobro_suspendido", /están pausados/],
-    ["pagos_apagados", /no está disponible por ahora/]] as const;
+    ["pagos_apagados", /no está disponible por ahora/], ["demasiados_intentos", /Intenta mañana\./]] as const;
   for (const [error, dice] of NEGATIVAS) {
     const apartado = await abrir({ preparar: error, sincronizar: "autorizada" });
     assert.match(apartado.html, APARTADO, error);
     assert.deepEqual(apartado.llamadas, ["preparar", "sincronizar"], error);
-    const sinPagar = await abrir({ preparar: error, sincronizar: "pendiente_pago" });
-    assert.match(sinPagar.html, dice, error);
-    assert.match(sinPagar.html, REINTENTAR, error);
+    // Si tampoco se puede saber como quedo, vale mas el motivo que ya se tiene que un fallo de conexion.
+    for (const sincronizar of ["pendiente_pago", SIN_RED] as const) {
+      const sinPagar = await abrir({ preparar: error, sincronizar });
+      assert.match(sinPagar.html, dice, error);
+      assert.match(sinPagar.html, REINTENTAR, error);
+    }
   }
 });
 
