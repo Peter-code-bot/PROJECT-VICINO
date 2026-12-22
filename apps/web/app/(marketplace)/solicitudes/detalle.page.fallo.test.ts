@@ -7,12 +7,15 @@
  * fallo y va al limite de error, que ofrece reintentar. Y si lo que no carga
  * son las ofertas, la solicitud se sigue viendo y se dice que las ofertas no
  * cargaron, en vez de «Ofertas (0) · Aun no hay ofertas».
+ *
+ * Vive fuera de la carpeta [id] a proposito: node --test lee los corchetes de
+ * una ruta como un patron y se saltaria el archivo sin avisar.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cargarReal, sentryEspia } from "../../../../lib/pruebas/cargar-real";
-import { textoDe } from "../../../../lib/pruebas/pintar-cliente";
-import { crearSupabaseFalso, errorNoEsUnaFila, type Fila, type RespuestaFalsa } from "../../../../lib/pruebas/supabase-falso";
+import { cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
+import { textoDe } from "../../../lib/pruebas/pintar-cliente";
+import { crearSupabaseFalso, errorNoEsUnaFila, type Fila, type RespuestaFalsa } from "../../../lib/pruebas/supabase-falso";
 
 type Pagina = { default: (props: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, never>> }) => Promise<unknown> };
 interface Elemento { type: unknown; props: Record<string, unknown> }
