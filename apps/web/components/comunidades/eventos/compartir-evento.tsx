@@ -50,7 +50,7 @@ export function CompartirEvento({
       await navigator.clipboard.writeText(url);
       toast.success("Enlace del evento copiado");
     } catch {
-      toast.error("No se pudo copiar el enlace. Mantenlo presionado para copiarlo.");
+      toast.error("No se pudo copiar el enlace. Compártelo con WhatsApp.");
     }
   }
 
