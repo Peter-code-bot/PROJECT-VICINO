@@ -996,7 +996,7 @@ export function VerificationUpload({
         <div className="flex items-start sm:items-center gap-2 rounded-[var(--r-lg)] bg-[color:var(--sidebar-bg)] p-2 sm:p-3">
           <div className="shrink-0 mt-0.5 sm:mt-0">{statusIcon}</div>
           <span className="text-xs sm:text-sm font-medium">
-            {status === "approved" && "Verificación aprobada automáticamente por IA"}
+            {status === "approved" && "Verificación aprobada"}
             {status === "pending" &&
               (fotosQueFaltan.length > 0
                 ? `Falta subir: ${fotosQueFaltan.join(", ")}. La revisión empieza cuando estén las 3 fotos.`
