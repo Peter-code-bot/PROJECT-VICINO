@@ -11,7 +11,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { ChevronRight } from "lucide-react";
 import * as Sentry from "@sentry/nextjs";
-import { DELIVERY_OPTIONS, primaryCategoryFull, primaryCategorySlug } from "@vicino/shared";
+import { primaryCategoryFull, primaryCategorySlug, textoDeEntrega } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { ProductView } from "@/components/product/product-view";
 import { ProductDetailMobile } from "@/components/product/product-detail-mobile";
@@ -219,9 +219,9 @@ export default async function ProductDetailPage({ params }: Props) {
     isFavorite = !!fav;
   }
 
-  // La entrega se dice con las palabras de la opcion que eligio quien vende.
-  // Un valor que no este en la lista no se traduce a otro: la celda no sale.
-  const deliveryLabel = DELIVERY_OPTIONS.find((opcion) => opcion.value === product.tipo_entrega)?.label ?? "";
+  // La entrega se dice con las palabras de la opcion que eligio quien vende,
+  // aunque ya no se ofrezca. Una desconocida no se traduce a otra: la celda no sale.
+  const deliveryLabel = textoDeEntrega(product.tipo_entrega) ?? "";
 
   const isOwner = user?.id === product.creador_id;
 
