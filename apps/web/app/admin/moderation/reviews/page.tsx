@@ -5,7 +5,7 @@ import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderat
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReportRowActions } from "../report-row-actions";
-import { reporterosPorId } from "@/lib/admin/reporteros";
+import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 
 export const metadata = { title: "Admin — Reseñas reportadas" };
 
@@ -60,12 +60,11 @@ export default async function ReviewsModerationPage() {
             const review = reviewById.get(rep.target_id);
             const reviewer = review && (Array.isArray(review.reviewer) ? review.reviewer[0] : review.reviewer);
             const reviewed = review && (Array.isArray(review.reviewed) ? review.reviewed[0] : review.reviewed);
-            const reporter = reporterById.get(rep.reporter_id);
             return (
               <div key={rep.id} className="rounded-lg border p-4 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-muted-foreground">
-                    Reportado por {publicProfileName(reporter, "?")} · {formatDate(rep.created_at)}
+                    Reportado por {nombreDeReportero(reporterById, rep.reporter_id)} · {formatDate(rep.created_at)}
                   </span>
                   <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600">
                     {REPORT_REASON_LABELS[rep.reason as ReportReason] ?? rep.reason}
