@@ -94,7 +94,8 @@ por email y flujo CSAM.
 - `/hidden` («Contenido oculto»): lo que sigue oculto y ya no tiene un reporte
   abierto, para restaurarlo; un evento y su hilo cuentan como uno. Parte de los
   últimos 100 reportes cerrados de cada tipo. Solo un admin ve los mensajes, las
-  cuentas suspendidas y las fotos de lo reportado por seguridad infantil.
+  cuentas suspendidas y lo reportado por seguridad infantil. Lo de las cuentas
+  internas no sale: se ocultó a propósito.
 - Form CSAM `critical/critical-report-form.tsx` para registrar denuncia.
 
 ### 1.5 Legales
@@ -331,7 +332,9 @@ un falso negativo expone contenido CSAM real durante horas.
       no con algo suyo: eso lo restaura otro admin. Una cuenta se restaura con la
       clave de seguridad del panel. Las colas solo enseñan reportes abiertos: si
       ya se cerró sin restaurar, el contenido sale en `/admin/moderation/hidden`,
-      con el mismo botón.
+      con el mismo botón. Ahí solo caben los últimos 100 reportes cerrados de cada
+      tipo: lo que ya no salga se restaura con la RPC `moderate_set_content_hidden`,
+      con la sesión de un admin.
    c. **Considerar suspender al reporter** si el patrón de abuso es
       reiterado (≥2 falsos positivos child_safety en 30 días).
 3. **`critical_reports` row queda registrado** (es inmutable post-Fase 5

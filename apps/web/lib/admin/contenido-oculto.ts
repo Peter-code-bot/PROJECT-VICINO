@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { publicProfileName, type ReportReason, type ReportTargetType } from "@vicino/shared";
+import { leerCuentasInternas } from "@/lib/admin/cuentas-internas";
 import { otrasMitades, reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 import { firmarAdjuntos, leerAdjuntos } from "@/lib/chat/attachments";
 import { textoHorario } from "@/lib/comunidades/eventos/vista-evento";
@@ -14,6 +15,7 @@ export const ULTIMOS_REPORTES = 100;
 
 interface Leido {
   id: string;
+  dueno: string | null;
   titulo: string | null;
   texto: string | null;
   /** De quien es y lo que ayude a reconocerlo. */
@@ -22,7 +24,7 @@ interface Leido {
   fotos: string[];
 }
 
-export interface Oculto extends Omit<Leido, "fotos"> {
+export interface Oculto extends Omit<Leido, "dueno" | "fotos"> {
   /** null: hay una foto, pero no se pudo firmar. */
   fotos: Array<string | null>;
   motivos: ReportReason[];
@@ -31,7 +33,15 @@ export interface Oculto extends Omit<Leido, "fotos"> {
   seguridadInfantil: boolean;
 }
 
-export type LecturaDeOcultos = { fallo: true } | { fallo: false; ocultos: Oculto[]; alTope: boolean };
+export type LecturaDeOcultos =
+  | { fallo: true }
+  | {
+      fallo: false;
+      ocultos: Oculto[];
+      /** Cuantos mas hay que solo ve y decide un admin. De esos no sale nada de aqui. */
+      reservados: number;
+      alTope: boolean;
+    };
 
 interface Lector {
   /** De esos, los que estan ocultos. */
@@ -52,14 +62,15 @@ const LECTORES: Record<ReportTargetType, Lector> = {
       const { data, error } = await sesion
         .from("products_services")
         .select(`
-          id, titulo, descripcion, estatus, imagen_principal,
+          id, creador_id, titulo, descripcion, estatus, imagen_principal,
           creador:profiles!creador_id(nombre, es_vendedor, seller_type, nombre_negocio)
         `)
         .in("id", ids)
         .eq("is_hidden", true)
         .neq("estatus", "eliminado");
-      const leidos = (data ?? []).map(({ id, titulo, descripcion, estatus, imagen_principal, creador }) => ({
+      const leidos = (data ?? []).map(({ id, creador_id, titulo, descripcion, estatus, imagen_principal, creador }) => ({
         id,
+        dueno: creador_id,
         titulo,
         texto: descripcion,
         detalle: juntar(`Vendedor: ${publicProfileName(creador, "?")}`, estatus),
@@ -77,6 +88,7 @@ const LECTORES: Record<ReportTargetType, Lector> = {
         .eq("is_hidden", true);
       const leidos = (data ?? []).map((perfil) => ({
         id: perfil.id,
+        dueno: perfil.id,
         titulo: publicProfileName(perfil),
         texto: null,
         detalle: perfil.username ? `@${perfil.username}` : "",
@@ -89,11 +101,12 @@ const LECTORES: Record<ReportTargetType, Lector> = {
     leer: async (sesion, ids) => {
       const { data, error } = await sesion
         .from("messages")
-        .select("id, texto, attachments, autor:profiles!autor_id(nombre, es_vendedor, seller_type, nombre_negocio)")
+        .select("id, autor_id, texto, attachments, autor:profiles!autor_id(nombre, es_vendedor, seller_type, nombre_negocio)")
         .in("id", ids)
         .eq("is_hidden", true);
-      const leidos = (data ?? []).map(({ id, texto, attachments, autor }) => ({
+      const leidos = (data ?? []).map(({ id, autor_id, texto, attachments, autor }) => ({
         id,
+        dueno: autor_id,
         titulo: null,
         texto,
         detalle: `De ${publicProfileName(autor, "?")}`,
@@ -108,14 +121,15 @@ const LECTORES: Record<ReportTargetType, Lector> = {
       const { data, error } = await sesion
         .from("reviews")
         .select(`
-          id, rating, comentario,
+          id, reviewer_id, rating, comentario,
           reviewer:profiles!reviewer_id(nombre, es_vendedor, seller_type, nombre_negocio),
           reviewed:profiles!reviewed_id(nombre, es_vendedor, seller_type, nombre_negocio)
         `)
         .in("id", ids)
         .eq("is_hidden", true);
-      const leidos = (data ?? []).map(({ id, rating, comentario, reviewer, reviewed }) => ({
+      const leidos = (data ?? []).map(({ id, reviewer_id, rating, comentario, reviewer, reviewed }) => ({
         id,
+        dueno: reviewer_id,
         titulo: null,
         texto: comentario,
         detalle: juntar(
@@ -132,14 +146,15 @@ const LECTORES: Record<ReportTargetType, Lector> = {
       const { data, error } = await sesion
         .from("community_posts")
         .select(`
-          id, cuerpo, imagenes, parent_post_id,
+          id, author_id, cuerpo, imagenes, parent_post_id,
           autor:profiles!author_id(nombre, es_vendedor, seller_type, nombre_negocio),
           comunidad:communities!community_id(nombre)
         `)
         .in("id", ids)
         .eq("is_hidden", true);
-      const leidos = (data ?? []).map(({ id, cuerpo, imagenes, parent_post_id, autor, comunidad }) => ({
+      const leidos = (data ?? []).map(({ id, author_id, cuerpo, imagenes, parent_post_id, autor, comunidad }) => ({
         id,
+        dueno: author_id,
         titulo: null,
         texto: cuerpo,
         detalle: juntar(
@@ -158,7 +173,7 @@ const LECTORES: Record<ReportTargetType, Lector> = {
       const { data, error } = await createAdminClient()
         .from("community_events")
         .select(`
-          id, titulo, descripcion, inicia_at, termina_at, foto_path,
+          id, creado_por, titulo, descripcion, inicia_at, termina_at, foto_path,
           creador:profiles!creado_por(nombre, es_vendedor, seller_type, nombre_negocio),
           comunidad:communities!community_id(nombre)
         `)
@@ -166,6 +181,7 @@ const LECTORES: Record<ReportTargetType, Lector> = {
         .eq("oculto_por_moderacion", true);
       const leidos = (data ?? []).map((evento) => ({
         id: evento.id,
+        dueno: evento.creado_por,
         titulo: evento.titulo,
         texto: evento.descripcion,
         detalle: juntar(
@@ -184,15 +200,33 @@ const LECTORES: Record<ReportTargetType, Lector> = {
 const ABIERTOS: ReadonlySet<string> = new Set(["pending", "reviewed"]);
 
 /**
+ * Sin lo de las cuentas internas, que se oculto a proposito (20261102120000) y no se
+ * restaura. Si no se sabe cuales son sale todo: leerCuentasInternas ya deja el aviso.
+ */
+async function sinLoInterno(leidos: Leido[]): Promise<Leido[]> {
+  if (leidos.length === 0) return leidos;
+  const internas = await leerCuentasInternas(createAdminClient());
+  if (!internas.ok) return leidos;
+  return leidos.filter(({ dueno }) => !dueno || !internas.tipos.has(dueno));
+}
+
+/**
  * De los ultimos reportes cerrados, lo que sigue oculto y no tiene otro abierto,
  * ni el ni su otra mitad: ese esta en su cola. Primero lo ultimo que se cerro.
  * Parte de los reportes y no de lo oculto porque tambien hay cosas ocultas que
  * nadie reporto (cuentas internas, siembras) y esas no se restauran aqui.
  *
+ * Lo reportado por seguridad infantil lo restaura un admin: a quien no lo es solo
+ * se le dice cuantos hay, sin firmar sus fotos.
+ *
  * Los eventos y las fotos de comunidades se leen con el cliente de servidor:
  * llamar SOLO despues de comprobar el rol.
  */
-export async function leerOcultos(tipo: ReportTargetType, sesion: Sesion): Promise<LecturaDeOcultos> {
+export async function leerOcultos(
+  tipo: ReportTargetType,
+  sesion: Sesion,
+  isAdmin: boolean,
+): Promise<LecturaDeOcultos> {
   const avisar = (error: unknown) => {
     Sentry.captureException(error, { tags: { action: `ocultos_${tipo}@moderation` } });
   };
@@ -210,12 +244,13 @@ export async function leerOcultos(tipo: ReportTargetType, sesion: Sesion): Promi
     .limit(ULTIMOS_REPORTES);
   if (errorUltimos) return noSePudo(errorUltimos);
   const alTope = ultimos.length === ULTIMOS_REPORTES;
-  if (ultimos.length === 0) return { fallo: false, ocultos: [], alTope };
+  if (ultimos.length === 0) return { fallo: false, ocultos: [], reservados: 0, alTope };
 
   const { leer, firmar } = LECTORES[tipo];
-  const { leidos, error } = await leer(sesion, [...new Set(ultimos.map(({ target_id }) => target_id))]);
+  const { leidos: todos, error } = await leer(sesion, [...new Set(ultimos.map(({ target_id }) => target_id))]);
   if (error) return noSePudo(error);
-  if (leidos.length === 0) return { fallo: false, ocultos: [], alTope };
+  const leidos = await sinLoInterno(todos);
+  if (leidos.length === 0) return { fallo: false, ocultos: [], reservados: 0, alTope };
 
   const ids = leidos.map(({ id }) => id);
   const { mitades, error: errorMitades } = await otrasMitades(tipo, ids);
@@ -237,15 +272,22 @@ export async function leerOcultos(tipo: ReportTargetType, sesion: Sesion): Promi
 
   const infantiles =
     tipo === "user" ? new Set<string>() : await reportadosPorSeguridadInfantil(tipo, cerrados.map(({ id }) => id));
-  const firmas = await firmar?.(sesion, cerrados.flatMap(({ fotos }) => fotos), avisar);
+  const suyos = isAdmin ? cerrados : cerrados.filter(({ id }) => !infantiles.has(id));
+  const firmas = await firmar?.(sesion, suyos.flatMap(({ fotos }) => fotos), avisar);
 
   return {
     fallo: false,
     alTope,
-    ocultos: cerrados.map((oculto) => ({
-      ...oculto,
-      fotos: oculto.fotos.map((foto) => (firmas ? (firmas.get(foto) ?? null) : foto)),
-      seguridadInfantil: infantiles.has(oculto.id),
+    reservados: cerrados.length - suyos.length,
+    ocultos: suyos.map(({ id, titulo, texto, detalle, fotos, motivos, cerradoAt }) => ({
+      id,
+      titulo,
+      texto,
+      detalle,
+      fotos: fotos.map((foto) => (firmas ? (firmas.get(foto) ?? null) : foto)),
+      motivos,
+      cerradoAt,
+      seguridadInfantil: infantiles.has(id),
     })),
   };
 }

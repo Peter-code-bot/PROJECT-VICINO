@@ -30,9 +30,11 @@ export default async function HiddenContentPage() {
 
   const tipos = (Object.keys(SECCIONES) as ReportTargetType[]).filter((tipo) => isAdmin || !SOLO_ADMIN.has(tipo));
   const lecturas = await Promise.all(
-    tipos.map(async (tipo) => ({ tipo, lectura: await leerOcultos(tipo, supabase) })),
+    tipos.map(async (tipo) => ({ tipo, lectura: await leerOcultos(tipo, supabase, isAdmin) })),
   );
-  const conAlgo = lecturas.filter(({ lectura }) => lectura.fallo || lectura.alTope || lectura.ocultos.length > 0);
+  const conAlgo = lecturas.filter(
+    ({ lectura }) => lectura.fallo || lectura.alTope || lectura.ocultos.length > 0 || lectura.reservados > 0,
+  );
 
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
@@ -58,7 +60,7 @@ export default async function HiddenContentPage() {
         conAlgo.map(({ tipo, lectura }) => (
           <section key={tipo} className="space-y-3">
             <h2 className="text-sm font-semibold">{SECCIONES[tipo]}</h2>
-            <Lista tipo={tipo} lectura={lectura} isAdmin={isAdmin} />
+            <Lista tipo={tipo} lectura={lectura} />
           </section>
         ))
       )}
@@ -66,7 +68,7 @@ export default async function HiddenContentPage() {
   );
 }
 
-function Lista({ tipo, lectura, isAdmin }: { tipo: ReportTargetType; lectura: LecturaDeOcultos; isAdmin: boolean }) {
+function Lista({ tipo, lectura }: { tipo: ReportTargetType; lectura: LecturaDeOcultos }) {
   if (lectura.fallo) {
     return (
       <p role="alert" className="text-sm">
@@ -76,22 +78,17 @@ function Lista({ tipo, lectura, isAdmin }: { tipo: ReportTargetType; lectura: Le
   }
   return (
     <>
-      {lectura.ocultos.map((oculto) => {
-        const loDecideUnAdmin = oculto.seguridadInfantil && !isAdmin;
-        return (
-          <div key={oculto.id} className="rounded-lg border p-4 space-y-2 w-full">
-            <Ficha oculto={loDecideUnAdmin ? { ...oculto, fotos: [] } : oculto} />
-            {loDecideUnAdmin ? (
-              <p className="text-xs text-muted-foreground">
-                Se reportó por seguridad infantil: lo decide un admin.
-                {oculto.fotos.length > 0 && " Aquí no salen sus fotos."}
-              </p>
-            ) : (
-              <RestaurarOculto tipo={tipo} id={oculto.id} />
-            )}
-          </div>
-        );
-      })}
+      {lectura.ocultos.map((oculto) => (
+        <div key={oculto.id} className="rounded-lg border p-4 space-y-2 w-full">
+          <Ficha oculto={oculto} />
+          <RestaurarOculto tipo={tipo} id={oculto.id} />
+        </div>
+      ))}
+      {lectura.reservados > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Hay {lectura.reservados} que, por seguridad infantil, solo ve y decide un admin.
+        </p>
+      )}
       {lectura.alTope && (
         <p className="text-xs text-muted-foreground">
           Aquí solo sale lo de los últimos {ULTIMOS_REPORTES} reportes cerrados.

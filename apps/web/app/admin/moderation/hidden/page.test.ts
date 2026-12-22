@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { inspect } from "node:util";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReportTargetType } from "@vicino/shared";
@@ -16,6 +17,7 @@ const UNO = "00000000-0000-4000-8000-00000000000a";
 const DOS = "00000000-0000-4000-8000-00000000000b";
 const TRES = "00000000-0000-4000-8000-00000000000d";
 const COMUNIDAD = "00000000-0000-4000-8000-00000000000c";
+const AUTOR = "00000000-0000-4000-8000-00000000000e";
 const RUTA = `${COMUNIDAD}/00000000-0000-4000-8000-000000000002/foto.webp`;
 const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fallo sintetico" } };
 const ANA = { nombre: "Ana Ruiz", user_id: "ana", es_vendedor: false, seller_type: null, nombre_negocio: null };
@@ -33,7 +35,7 @@ const CASOS: Record<ReportTargetType, Caso> = {
     tabla: "products_services",
     fila: {
       id: UNO, titulo: "Pastel de tres leches", descripcion: "Para diez personas", estatus: "pausado",
-      imagen_principal: "https://fotos.invalid/pastel.webp", creador: ANA,
+      imagen_principal: "https://fotos.invalid/pastel.webp", creador_id: AUTOR, creador: ANA,
     },
     dice: ["Pastel de tres leches", "Para diez personas", "Ana Ruiz", "pausado", "https://fotos.invalid/pastel.webp"],
   },
@@ -45,19 +47,22 @@ const CASOS: Record<ReportTargetType, Caso> = {
   },
   message: {
     tabla: "messages",
-    fila: { id: UNO, texto: "Te veo en el centro", attachments: [{ path: RUTA, tipo: "image" }], autor: ANA },
+    fila: { id: UNO, texto: "Te veo en el centro", attachments: [{ path: RUTA, tipo: "image" }], autor_id: AUTOR, autor: ANA },
     dice: ["Te veo en el centro", "Ana Ruiz", `https://firmadas.invalid/${RUTA}`],
     soloAdmin: true,
   },
   review: {
     tabla: "reviews",
-    fila: { id: UNO, rating: 2, comentario: "Llego tarde", reviewer: ANA, reviewed: { ...ANA, nombre: "Beto Paz" } },
+    fila: {
+      id: UNO, rating: 2, comentario: "Llego tarde", reviewer_id: AUTOR, reviewer: ANA,
+      reviewed: { ...ANA, nombre: "Beto Paz" },
+    },
     dice: ["Llego tarde", "Ana Ruiz", "Beto Paz", "2 de 5"],
   },
   community_post: {
     tabla: "community_posts",
     fila: {
-      id: UNO, cuerpo: "Se vende todo", imagenes: [RUTA], parent_post_id: null, autor: ANA,
+      id: UNO, cuerpo: "Se vende todo", imagenes: [RUTA], parent_post_id: null, author_id: AUTOR, autor: ANA,
       comunidad: { nombre: "Cholula corre" },
     },
     dice: ["Se vende todo", "Ana Ruiz", "Cholula corre", `https://firmadas.invalid/${RUTA}`],
@@ -66,7 +71,8 @@ const CASOS: Record<ReportTargetType, Caso> = {
     tabla: "community_events",
     fila: {
       id: UNO, post_id: DOS, titulo: "Carrera nocturna", descripcion: "Cinco kilometros", foto_path: RUTA,
-      inicia_at: "2027-01-10T02:00:00Z", termina_at: null, creador: ANA, comunidad: { nombre: "Cholula corre" },
+      inicia_at: "2027-01-10T02:00:00Z", termina_at: null, creado_por: AUTOR, creador: ANA,
+      comunidad: { nombre: "Cholula corre" },
     },
     dice: ["Carrera nocturna", "Cinco kilometros", "Ana Ruiz", "Cholula corre", `https://firmadas.invalid/${RUTA}`],
   },
@@ -84,20 +90,24 @@ interface Escena {
   reportes?: Fila[];
   /** Lo reportado por seguridad infantil. */
   infantiles?: string[];
+  /** Las cuentas de demo, del equipo y de prueba. */
+  internas?: string[];
   fallan?: string[];
+  /** Lo que falla solo con el cliente de servidor. */
+  fallanEnElServidor?: string[];
   /** Se leen los cerrados, pero no si queda alguno abierto. */
   sinSaberSiHayAbiertos?: boolean;
   sinFirmas?: boolean;
 }
 
 async function abrir({
-  rol = "admin", ocultos = {}, reportes = [reporte(UNO)], infantiles = [], fallan = [], sinFirmas = false,
-  sinSaberSiHayAbiertos = false,
+  rol = "admin", ocultos = {}, reportes = [reporte(UNO)], infantiles = [], internas = [], fallan = [],
+  fallanEnElServidor = [], sinFirmas = false, sinSaberSiHayAbiertos = false,
 }: Escena = {}) {
-  const cliente = (usuario: { id: string } | null, tablas: Record<string, Fila[]>) => {
+  const cliente = (usuario: { id: string } | null, tablas: Record<string, Fila[]>, rotas = fallan) => {
     const firmadas: string[] = [];
     const falso = crearSupabaseFalso({
-      usuario, tablas, errores: Object.fromEntries(fallan.map((tabla) => [tabla, FALLO])),
+      usuario, tablas, errores: Object.fromEntries(rotas.map((tabla) => [tabla, FALLO])),
     });
     const storage = {
       from: () => ({
@@ -116,7 +126,8 @@ async function abrir({
   });
   const servidor = cliente(null, {
     reports: infantiles.map((target_id) => ({ target_id })), community_events: ocultos.community_events ?? [],
-  });
+    cuentas_internas: internas.map((user_id) => ({ user_id, tipo: "sintetica" })),
+  }, [...fallan, ...fallanEnElServidor]);
   if (sinSaberSiHayAbiertos) {
     const roto = crearSupabaseFalso({ usuario: null, errores: { reports: FALLO } }).cliente;
     const { from } = sesion.cliente;
@@ -154,8 +165,11 @@ async function abrir({
       },
     },
   );
+  const arbol = await Pagina();
   return {
-    html: renderToStaticMarkup(await Pagina()),
+    html: renderToStaticMarkup(arbol),
+    /** Lo que la pagina le pasa a cada componente, se pinte o no. */
+    arbol: inspect(arbol, { depth: null }),
     peticiones: [...sesion.peticiones, ...servidor.peticiones],
     firmadas: { sesion: sesion.firmadas, servidor: servidor.firmadas },
     avisados: sentry.captureException.llamadas.map(([, contexto]) => (contexto?.tags as { action: string }).action),
@@ -291,21 +305,63 @@ test("a un moderador no se le leen mensajes ni cuentas, y se le dice", async () 
 });
 
 for (const tipo of TIPOS.filter((cada) => cada !== "user")) {
-  test(`${tipo}: lo de seguridad infantil lo decide un admin, y sus fotos no se abren solas`, async () => {
-    const { tabla, fila, soloAdmin } = CASOS[tipo];
+  test(`${tipo}: lo de seguridad infantil lo ve y lo decide un admin, y sus fotos no se abren solas`, async () => {
+    const { tabla, fila, dice, soloAdmin } = CASOS[tipo];
     const escena = { ocultos: { [tabla]: [fila] }, infantiles: [UNO] };
     const admin = await abrir(escena);
+    for (const texto of dice) assert.ok(admin.html.includes(texto), `el admin no ve «${texto}»`);
     assert.match(admin.html, /RESTAURAR/);
     assert.doesNotMatch(admin.html, /<details[^>]* open/);
     const comun = await abrir({ ...escena, infantiles: [] });
     if (tipo !== "review") assert.match(comun.html, /<details[^>]* open/);
     if (soloAdmin) return;
-    const modera = await abrir({ ...escena, rol: "moderator" });
-    assert.match(modera.html, /Se reportó por seguridad infantil: lo decide un admin\./);
-    assert.doesNotMatch(modera.html, /RESTAURAR/);
-    // No le sirven para decidir: ni la foto ni su direccion firmada llegan a su pantalla.
-    assert.doesNotMatch(modera.html, /<img|\.webp/);
-    assert.equal(modera.html.includes("Aquí no salen sus fotos."), tipo !== "review");
+    // Tampoco cuando no se puede saber cuales son.
+    for (const cambio of [{}, { infantiles: [], fallanEnElServidor: ["reports"] }]) {
+      const modera = await abrir({ ...escena, ...cambio, rol: "moderator" });
+      assert.match(modera.html, /Hay 1 que, por seguridad infantil, solo ve y decide un admin\./);
+      assert.doesNotMatch(modera.html, /RESTAURAR|<img|<details/);
+      // Ni en la pantalla ni en lo que React manda con ella, y sus fotos ni se firman.
+      for (const dato of [...dice, UNO, RUTA]) {
+        assert.ok(!modera.html.includes(dato), `la pantalla trae «${dato}»`);
+        assert.ok(!modera.arbol.includes(dato), `la pagina lleva «${dato}»`);
+      }
+      assert.deepEqual(modera.firmadas, { sesion: [], servidor: [] });
+    }
+  });
+}
+
+test("un moderador sigue viendo y restaurando lo demas, y se le dice cuantos no", async () => {
+  const publicacion = (id: string, cuerpo: string, foto: string) => ({
+    ...CASOS.community_post.fila, id, cuerpo, imagenes: [foto],
+  });
+  const { html, firmadas } = await abrir({
+    rol: "moderator",
+    ocultos: {
+      community_posts: [
+        publicacion(UNO, "Se vende todo", RUTA), publicacion(DOS, "Esto no", RUTA.replace("foto", "dos")),
+        publicacion(TRES, "Ni esto", RUTA.replace("foto", "tres")),
+      ],
+    },
+    reportes: [reporte(UNO), reporte(DOS), reporte(TRES)],
+    infantiles: [DOS, TRES],
+  });
+  assert.match(html, new RegExp(`Se vende todo.*RESTAURAR community_post ${UNO}`, "s"));
+  assert.doesNotMatch(html, /Esto no|Ni esto/);
+  assert.match(html, /Hay 2 que, por seguridad infantil, solo ve y decide un admin\./);
+  assert.deepEqual(firmadas, { sesion: [], servidor: [RUTA] });
+});
+
+for (const tipo of TIPOS) {
+  test(`${tipo}: lo de una cuenta interna no sale, porque se oculto a proposito`, async () => {
+    const { tabla, fila, dice } = CASOS[tipo];
+    const escena = { ocultos: { [tabla]: [fila] }, internas: [tipo === "user" ? UNO : AUTOR] };
+    const { html, avisados } = await abrir(escena);
+    assert.match(html, /✅/);
+    assert.deepEqual(avisados, []);
+    // Sin poder leer cuales son, sale todo y queda avisado: esconderlo pareceria que no hay nada.
+    const aCiegas = await abrir({ ...escena, fallanEnElServidor: ["cuentas_internas"] });
+    assert.ok(aCiegas.html.includes(dice[0] ?? "?"));
+    assert.deepEqual(aCiegas.avisados, ["admin.cuentas_internas"]);
   });
 }
 
