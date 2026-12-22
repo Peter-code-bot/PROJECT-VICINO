@@ -161,6 +161,11 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
             de México, hasta 5 años).
           </li>
           <li>
+            Reportes que enviaste, desligados de tu cuenta (se conserva el texto
+            que escribiste), hasta 5 años; los de seguridad infantil, al menos 5
+            — para terminar de revisarlos y prevenir abusos.
+          </li>
+          <li>
             Logs de auditoría del sistema (90 días, requeridos por seguridad).
           </li>
         </ul>
@@ -268,6 +273,11 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
           <li>
             Confirmed transaction records (Mexican legal requirements, up to
             5 years).
+          </li>
+          <li>
+            Reports you submitted, detached from your account (the text you wrote
+            is kept), up to 5 years; child safety reports, at least 5 — to finish
+            reviewing them and prevent abuse.
           </li>
           <li>System audit logs (90 days, required for security).</li>
         </ul>

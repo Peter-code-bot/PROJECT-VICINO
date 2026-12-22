@@ -9,8 +9,9 @@
  * servidor (lib/whatsapp/config.ts); el cliente nunca lo ve ni habla con Meta.
  *
  * Un envio que NO se pudo confirmar (sin respuesta, tiempo agotado, 2xx sin
- * identificador) se deja 'pendiente' a proposito: Meta pudo haberlo mandado y
- * cerrarlo como 'fallido' invitaria a reenviar un mensaje que ya llego.
+ * identificador, 5xx por una falla de Meta) se deja 'pendiente' a proposito: Meta
+ * pudo haberlo mandado y cerrarlo como 'fallido' invitaria a reenviar un mensaje
+ * que ya llego.
  *
  * marcarLeidaWhatsApp: pone a cero los no leidos y, si hay token, manda a Meta
  * la confirmacion de lectura del ultimo mensaje del cliente (mejor esfuerzo).
@@ -82,19 +83,26 @@ function revalidarBandeja(conversacionId: string) {
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
-/** Cierra el envio y deja rastro si la base no lo acepto. Devuelve lo que dijo el RPC. */
+/**
+ * Cierra el envio y deja rastro si la base no lo acepto. Devuelve si quedo cerrado.
+ *
+ * Un fallo se intenta una vez mas: sin el wamid guardado, los estados que mande
+ * Meta no encuentran su mensaje y se queda «sin confirmar» para siempre.
+ */
 async function cerrar(
   supabase: Supabase,
   args: { p_mensaje_id: string; p_wamid?: string; p_error_codigo?: number; p_error_detalle?: string },
   paso: string,
 ): Promise<boolean> {
-  const { data, error } = await supabase.rpc("cerrar_envio_whatsapp", args);
+  const primero = await supabase.rpc("cerrar_envio_whatsapp", args);
+  const { data, error } = primero.error ? await supabase.rpc("cerrar_envio_whatsapp", args) : primero;
   if (error) {
     Sentry.captureException(error, { tags: { action: "responderWhatsApp", paso } });
     return false;
   }
-  if (data !== true) {
-    // Ya estaba cerrado (o no era suyo): no deberia pasar en este flujo.
+  if (data !== true && !primero.error) {
+    // Ya estaba cerrado (o no era suyo): no deberia pasar en este flujo. En el
+    // segundo intento si: el primero lo cerro y se perdio la respuesta.
     Sentry.captureMessage("cerrar_envio_whatsapp no encontro el mensaje pendiente", {
       level: "warning",
       tags: { action: "responderWhatsApp", paso },
@@ -165,13 +173,16 @@ export async function responderWhatsApp(input: unknown): Promise<ResultadoRespon
 
   if (!envio.ok && envio.sinConfirmar) {
     // No se sabe si salio: queda 'pendiente' (la bandeja lo pinta como
-    // "Enviando") y NO se invita a reenviar. Si Meta lo mando, sus estados
+    // "Sin confirmar") y NO se invita a reenviar. Si Meta lo mando, sus estados
     // llegaran por webhook... sin fila que casar hasta que alguien lo cierre;
     // por eso se avisa a Sentry para mirarlo.
-    Sentry.captureMessage(`WhatsApp: envio sin confirmar (${envio.detalle})`, {
+    const codigo = String(envio.codigo ?? "sin-codigo");
+    Sentry.captureMessage("WhatsApp: envio sin confirmar", {
       level: "warning",
-      tags: { action: "responderWhatsApp", paso: "enviar" },
-      extra: { mensajeId },
+      // Un problema por codigo: las fallas que Meta reconoce no se esconden en un corte de red viejo.
+      fingerprint: ["whatsapp_envio_sin_confirmar", codigo],
+      tags: { action: "responderWhatsApp", paso: "enviar", codigo },
+      extra: { mensajeId, detalle: envio.detalle },
     });
     revalidarBandeja(parsed.data.conversacionId);
     return { ok: false, error: envio.mensajeUsuario };
@@ -200,8 +211,8 @@ export async function responderWhatsApp(input: unknown): Promise<ResultadoRespon
 
   if (!cerrado) {
     // El mensaje SI salio en Meta; lo que no quedo es el registro. Se dice la
-    // verdad: salio, y la bandeja lo mostrara como pendiente hasta que la
-    // base se recupere (Sentry ya tiene el error).
+    // verdad: salio, y la bandeja lo mostrara sin confirmar (Sentry ya tiene
+    // el error).
     return { ok: true, mensajeId };
   }
 

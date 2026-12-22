@@ -1343,6 +1343,36 @@ export type Database = {
         }
         Relationships: []
       }
+      dispositivos_push: {
+        Row: {
+          registrado_en: string
+          sesion_id: string | null
+          token: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          registrado_en?: string
+          sesion_id?: string | null
+          token: string
+          user_id: string
+        }
+        Update: {
+          registrado_en?: string
+          sesion_id?: string | null
+          token?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dispositivos_push_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       disputes: {
         Row: {
           admin_id: string | null
@@ -3386,7 +3416,7 @@ export type Database = {
           description: string | null
           id: string
           reason: Database["public"]["Enums"]["report_reason"]
-          reporter_id: string
+          reporter_id: string | null
           resolution_notes: string | null
           reviewed_at: string | null
           reviewed_by: string | null
@@ -3401,7 +3431,7 @@ export type Database = {
           description?: string | null
           id?: string
           reason: Database["public"]["Enums"]["report_reason"]
-          reporter_id: string
+          reporter_id?: string | null
           resolution_notes?: string | null
           reviewed_at?: string | null
           reviewed_by?: string | null
@@ -3415,7 +3445,7 @@ export type Database = {
           description?: string | null
           id?: string
           reason?: Database["public"]["Enums"]["report_reason"]
-          reporter_id?: string
+          reporter_id?: string | null
           resolution_notes?: string | null
           reviewed_at?: string | null
           reviewed_by?: string | null
@@ -4744,7 +4774,12 @@ export type Database = {
         }[]
       }
       asistentes_de_evento: {
-        Args: { p_desde?: string; p_event_id: string; p_limite?: number }
+        Args: {
+          p_desde?: string
+          p_desde_user?: string
+          p_event_id: string
+          p_limite?: number
+        }
         Returns: {
           created_at: string
           foto: string
@@ -7492,7 +7527,12 @@ export type Database = {
         Returns: Json
       }
       vetados_de_comunidad: {
-        Args: { p_community_id: string }
+        Args: {
+          p_community_id: string
+          p_desde?: string
+          p_desde_user?: string
+          p_limite?: number
+        }
         Returns: {
           foto: string
           nombre: string

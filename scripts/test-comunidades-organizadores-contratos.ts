@@ -225,8 +225,16 @@ const SIN_ACENTO: readonly string[] = [
   "No puedes unirte a esa comunidad.",
 ];
 
-/** Mensajes internos de la migracion (comprobaciones y guardas): nadie los lee en la app. */
-const INTERNOS = ["PREFLIGHT", "VERIFY", "SOBRECARGAS", "Unauthorized", "limite desconocido"];
+/** Mensajes internos de las migraciones (comprobaciones y guardas): nadie los lee en la app. */
+const INTERNOS = ["PREFLIGHT", "FRENO", "VERIFY", "SOBRECARGAS", "Unauthorized", "limite desconocido"];
+
+/** Las migraciones de organizadores, en el orden en que se aplican: la ultima definicion de cada funcion gana. */
+const MIGRACIONES: readonly string[] = [
+  "supabase/migrations/20261214120000_comunidades_organizadores.sql",
+  "supabase/migrations/20261221234500_comunidades_indices_y_cursores.sql",
+];
+const leerMigraciones = (): string =>
+  MIGRACIONES.map((ruta) => readFileSync(resolve(process.cwd(), ruta), "utf8")).join("\n");
 
 test("traducirErrorComunidad acentua cada mensaje nuevo", () => {
   for (const [crudo, esperado] of NUEVOS) {
@@ -255,10 +263,11 @@ interface ArgSql {
   opcional: boolean;
 }
 
-/** Argumentos de public.<nombre>(...) leidos de su CREATE OR REPLACE FUNCTION. */
+/** Argumentos de public.<nombre>(...) leidos de su ultimo CREATE OR REPLACE FUNCTION. */
 function argumentosSql(sql: string, nombre: string): ArgSql[] {
-  const m = sql.match(new RegExp(`create or replace function public\\.${nombre}\\s*\\(([^)]*)\\)\\s*returns`, "i"));
-  assert.ok(m, `no se encontro la firma de ${nombre} en la migracion`);
+  const firma = new RegExp(`create or replace function public\\.${nombre}\\s*\\(([^)]*)\\)\\s*returns`, "gi");
+  const m = [...sql.matchAll(firma)].at(-1);
+  assert.ok(m, `no se encontro la firma de ${nombre} en las migraciones`);
   return m[1]!
     .split(",")
     .map((p) => p.trim().replace(/\s+/g, " "))
@@ -291,8 +300,8 @@ function argsDeTipos(tipos: string, nombre: string): Array<{ nombre: string; tip
     });
 }
 
-test("database.types.ts lleva los argumentos de las 22 RPC como la migracion", () => {
-  const sql = readFileSync(resolve(process.cwd(), "supabase/migrations/20261214120000_comunidades_organizadores.sql"), "utf8");
+test("database.types.ts lleva los argumentos de las 22 RPC como su ultima definicion", () => {
+  const sql = leerMigraciones();
   const tipos = readFileSync(resolve(process.cwd(), "apps/web/types/database.types.ts"), "utf8");
   const rpc = [...sql.matchAll(/grant execute on function public\.([a-z_]+)\(/gi)]
     .map((m) => m[1]!)
@@ -308,11 +317,8 @@ test("database.types.ts lleva los argumentos de las 22 RPC como la migracion", (
   }
 });
 
-test("ningun mensaje de la migracion se queda sin su version acentuada", () => {
-  const sql = readFileSync(
-    resolve(process.cwd(), "supabase/migrations/20261214120000_comunidades_organizadores.sql"),
-    "utf8",
-  );
+test("ningun mensaje de las migraciones se queda sin su version acentuada", () => {
+  const sql = leerMigraciones();
   const literales = [...sql.matchAll(/raise\s+exception\s+'((?:[^']|'')*)'/gi)].map((m) =>
     // '' es la comilla escapada y % el hueco del numero.
     m[1]!.replace(/''/g, "'").replace(/%/g, "5"),

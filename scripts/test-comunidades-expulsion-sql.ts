@@ -20,6 +20,8 @@ type Ids<N extends number, T extends string[] = []> = T["length"] extends N ? T 
 interface Expulsion { expulsado: boolean; vetado: boolean }
 interface VetoQuitado { veto_quitado: boolean }
 interface Vetado { user_id: string; nombre: string; foto: string | null; vetado_at: Date }
+/** Una fila de una pagina de vetados, con su vetado_at como texto (al microsegundo) para el cursor. */
+interface VetadoEnPagina { user_id: string; desde: string }
 interface UltimoEvento { event_id: string; titulo: string; inicia_at: string; asistentes_count: number }
 interface Numeros {
   miembros_activos: number; altas_7d: number; altas_30d: number; altas_por_enlace: number;
@@ -47,7 +49,7 @@ const REVOCADO = /^Este enlace ya no esta activo\. Pide uno nuevo a quien te lo 
 
 const SACAR_FIRMA = "public.expulsar_miembro_comunidad(uuid, uuid, boolean)";
 const QUITAR_FIRMA = "public.quitar_veto_comunidad(uuid, uuid)";
-const VETADOS_FIRMA = "public.vetados_de_comunidad(uuid)";
+const VETADOS_FIRMA = "public.vetados_de_comunidad(uuid, integer, timestamptz, uuid)";
 const NUMEROS_FIRMA = "public.numeros_de_mi_comunidad(uuid)";
 const CORRECCIONES = "supabase/migrations/20260912240000_comunidades_correcciones.sql";
 
@@ -97,6 +99,15 @@ const pedirQuitar = (u: string | null, comunidad: string | null, persona: string
   rpc<VetoQuitado>(u, "quitar_veto_comunidad", [comunidad, persona]);
 const vetados = async (u: string | null, comunidad: string): Promise<Vetado[]> =>
   (await como<Vetado>(u, "select * from public.vetados_de_comunidad($1)", [comunidad])).rows;
+/** Una pagina de vetados; el cursor es el par (desde, desdeUser), los de la ultima fila de la pagina anterior. */
+const pedirVetados = (u: string | null, comunidad: string, limite: number | null = 50, desde: string | null = null,
+  desdeUser: string | null = null) =>
+  como<VetadoEnPagina>(u, `select user_id, vetado_at::text as desde
+                             from public.vetados_de_comunidad($1, $2, $3::timestamptz, $4::uuid)`,
+  [comunidad, limite, desde, desdeUser]);
+const paginaDeVetados = async (u: string | null, comunidad: string, limite: number | null = 50,
+  ultima: VetadoEnPagina | null = null): Promise<VetadoEnPagina[]> =>
+  (await pedirVetados(u, comunidad, limite, ultima?.desde ?? null, ultima?.user_id ?? null)).rows;
 const numeros = async (u: string | null, comunidad: string): Promise<Numeros> =>
   sola((await como<Numeros>(u, "select * from public.numeros_de_mi_comunidad($1)", [comunidad])).rows);
 
@@ -126,6 +137,9 @@ const pendienteDe = async (comunidad: string, persona: string): Promise<string> 
   (await fila<{ id: string }>(
     `select id from public.community_join_requests
       where community_id = $1 and user_id = $2 and status = 'pendiente'`, [comunidad, persona])).id;
+/** El pase de una privada: la ultima solicitud resuelta de la persona es una aceptada. */
+const pase = async (comunidad: string, persona: string): Promise<boolean> =>
+  (await fila<{ p: boolean }>("select public.solicitud_aceptada_vigente($1, $2) as p", [comunidad, persona])).p;
 const usos = (invite: string) => numero("select usos as n from public.community_invites where id = $1", [invite]);
 /** revocada_at de un enlace como texto (al microsegundo), o null si sigue activo. */
 const revocadaDe = async (invite: string): Promise<string | null> =>
@@ -430,6 +444,112 @@ test("vetados solo para el mando", async () => {
   assert.deepEqual(await vetados(mod, comunidad), lista, "un moderador ve lo mismo");
 });
 
+test("vetados de 50 en 50: con el cursor (vetado_at, user_id) cada persona sale una vez", async () => {
+  const [owner, mod] = await perfiles(2);
+  const comunidad = await nuevaComunidad(db, owner);
+  await nuevoMiembro(db, comunidad, mod, "moderator");
+  const personas: string[] = [];
+  for (let i = 0; i < 51; i++) personas.push(await nuevoPerfil(db));
+  // Del 1 (el veto mas nuevo) al 49, un segundo entre cada uno; el 50 y el 51, a la misma hora y al final.
+  await db.query(
+    `insert into public.community_bans (community_id, user_id, vetado_por, created_at)
+     select $1, t.u, $2, '2026-12-14 10:00:00.000001+00'::timestamptz - make_interval(secs => least(t.i, 50))
+       from unnest($3::uuid[]) with ordinality t(u, i)`, [comunidad, owner, personas]);
+  // Del mas nuevo al mas viejo; en el empate, por user_id tambien descendente (el texto de un uuid ordena como el
+  // uuid).
+  const [x, y] = [personas[49] ?? "", personas[50] ?? ""].sort().reverse();
+  const esperado = [...personas.slice(0, 49), x, y];
+
+  const primera = await paginaDeVetados(owner, comunidad);
+  assert.equal(primera.length, 50);
+  assert.deepEqual(primera.map((v) => v.user_id), esperado.slice(0, 50));
+  const segunda = await paginaDeVetados(owner, comunidad, 50, primera[49]);
+  assert.deepEqual(segunda.map((v) => v.user_id), [y], "del empate, uno en cada pagina");
+  assert.equal(new Set([...primera, ...segunda].map((v) => v.user_id)).size, 51, "sin repetir a nadie");
+  assert.deepEqual(await paginaDeVetados(owner, comunidad, 50, segunda[0]), []);
+  // De 1 en 1 por el empate.
+  const delEmpate = await paginaDeVetados(owner, comunidad, 1, primera[48]);
+  assert.deepEqual(delEmpate.map((v) => v.user_id), [x]);
+  assert.deepEqual((await paginaDeVetados(owner, comunidad, 1, delEmpate[0])).map((v) => v.user_id), [y]);
+  // El limite va de 1 a 50, y sin limite son 50.
+  assert.equal((await paginaDeVetados(owner, comunidad, 0)).length, 1);
+  assert.equal((await paginaDeVetados(owner, comunidad, 51)).length, 50);
+  assert.equal((await paginaDeVetados(owner, comunidad, null)).length, 50);
+  assert.equal((await vetados(owner, comunidad)).length, 50, "solo con la comunidad, la primera pagina de 50");
+  // Un moderador pagina igual.
+  assert.deepEqual(await paginaDeVetados(mod, comunidad, 50, primera[49]), segunda);
+});
+
+test("vetados: el cursor va completo o no va, y la lista es solo del mando", async () => {
+  const [owner, miembro, fuera, vetado] = await perfiles(4);
+  const comunidad = await nuevaComunidad(db, owner);
+  await nuevoMiembro(db, comunidad, miembro);
+  await nuevoMiembro(db, comunidad, vetado);
+  await sacar(owner, comunidad, vetado);
+  const ultima = sola(await paginaDeVetados(owner, comunidad));
+  assert.equal(ultima.user_id, vetado);
+
+  // Uno solo de los dos: faltan datos (22023), con mando o sin el; sin sesion, 42501 primero.
+  for (const u of [owner, miembro, fuera]) {
+    await esperaError(pedirVetados(u, comunidad, 50, ultima.desde, null), FALTAN_DATOS, "22023");
+    await esperaError(pedirVetados(u, comunidad, 50, null, ultima.user_id), FALTAN_DATOS, "22023");
+  }
+  await esperaError(pedirVetados(null, comunidad, 50, ultima.desde, null), SIN_SESION, "42501");
+  // Con el cursor completo, o sin el, solo pagina el mando.
+  for (const u of [miembro, fuera, vetado]) {
+    await esperaError(paginaDeVetados(u, comunidad, 50, ultima), SOLO_MANDO, "42501");
+    await esperaError(paginaDeVetados(u, comunidad), SOLO_MANDO, "42501");
+  }
+  await esperaError(paginaDeVetados(null, comunidad, 50, ultima), SIN_SESION, "42501");
+  assert.deepEqual(await paginaDeVetados(owner, comunidad, 50, ultima), []);
+});
+
+test("sacar sella la rechazada un microsegundo despues de la ultima resuelta de la persona", async () => {
+  const [owner, vecina] = await perfiles(2);
+  const privada = await nuevaComunidad(db, owner, { privada: true });
+  await nuevoMiembro(db, privada, vecina);
+  // Su ultima resuelta es una aceptada con hora posterior a la de la transaccion que saca: un minuto, de sobra para
+  // que lo siga siendo en una maquina lenta.
+  await db.query(
+    `insert into public.community_join_requests (community_id, user_id, status, resolved_at, resolved_by)
+     values ($1, $2, 'aceptada', now() + interval '1 minute', $3)`, [privada, vecina, owner]);
+  assert.equal(await pase(privada, vecina), true);
+
+  assert.deepEqual(await sacar(owner, privada, vecina, false), { expulsado: true, vetado: false });
+
+  // La rechazada es la ultima resuelta y quita el pase.
+  const { rows } = await db.query<{ status: string; despues: string | null }>(
+    `select status, (resolved_at - lag(resolved_at) over (order by resolved_at, id))::text as despues
+       from public.community_join_requests
+      where community_id = $1 and user_id = $2
+      order by resolved_at, id`, [privada, vecina]);
+  assert.deepEqual(rows, [{ status: "aceptada", despues: null }, { status: "rechazada", despues: "00:00:00.000001" }]);
+  assert.equal(await pase(privada, vecina), false);
+  await esperaError(alternar(vecina, privada), PRIVADA, "42501");
+});
+
+test("sacar sella la rechazada con la hora de la salida si la persona no tiene una resuelta posterior", async () => {
+  const [owner, sinSolicitud, aceptada, vecina] = await perfiles(4);
+  const privada = await nuevaComunidad(db, owner, { privada: true });
+  const otra = await nuevaComunidad(db, owner, { privada: true });
+  await nuevoMiembro(db, privada, sinSolicitud);
+  await valor(resolver(owner, (await valor(solicitar(aceptada, privada))).id, true));
+  // Solo cuentan las suyas en esa comunidad: ni la de una vecina ahi mismo, ni las de las dos en otra comunidad.
+  await db.query(
+    `insert into public.community_join_requests (community_id, user_id, status, resolved_at, resolved_by)
+     select t.c, t.u, 'aceptada', now() + interval '1 minute', $1 from unnest($2::uuid[], $3::uuid[]) t(c, u)`,
+    [owner, [privada, otra, otra], [vecina, sinSolicitud, aceptada]]);
+  for (const persona of [sinSolicitud, aceptada]) {
+    await sacar(owner, privada, persona, false);
+    assert.deepEqual(await fila(
+      `select r.resolved_at = m.left_at as misma
+         from public.community_join_requests r
+         join public.community_members m on m.community_id = r.community_id and m.user_id = r.user_id
+        where r.community_id = $1 and r.user_id = $2 and r.status = 'rechazada'`, [privada, persona]), { misma: true });
+    assert.equal(await pase(privada, persona), false);
+  }
+});
+
 // --- Pruebas de esta tarea, ademas de las del plan ---------------------------------
 
 test("sacar pide sesion, datos, cuenta activa, mando y un miembro activo", async () => {
@@ -709,7 +829,8 @@ test("permisos: authenticated ejecuta las cuatro, con search_path vacio y coment
     { args: "p_community_id uuid, p_user_id uuid, p_vetar boolean DEFAULT true", res: "jsonb" });
   assert.deepEqual(await firma(QUITAR_FIRMA), { args: "p_community_id uuid, p_user_id uuid", res: "jsonb" });
   assert.deepEqual(await firma(VETADOS_FIRMA), {
-    args: "p_community_id uuid",
+    args: "p_community_id uuid, p_limite integer DEFAULT 50, p_desde timestamp with time zone DEFAULT "
+      + "NULL::timestamp with time zone, p_desde_user uuid DEFAULT NULL::uuid",
     res: "TABLE(user_id uuid, nombre text, foto text, vetado_at timestamp with time zone)",
   });
   assert.deepEqual(await firma(NUMEROS_FIRMA), {

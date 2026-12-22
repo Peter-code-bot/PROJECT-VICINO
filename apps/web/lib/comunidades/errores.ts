@@ -36,6 +36,9 @@ const GENERICO_POR_CODIGO: Record<string, string> = {
 
 export const MENSAJE_GENERICO = "Algo salió mal. Intenta de nuevo.";
 
+/** Cuando la llamada que pide una lista se rompe (sin red, o el servidor cae) en vez de contestar { error }. */
+export const MENSAJE_LISTA_SIN_CONEXION = "No se pudo cargar la lista. Revisa tu conexión.";
+
 /**
  * Las RPC hablan en ASCII (regla de estilo del SQL) y la persona lee con
  * tildes. Este es el UNICO diccionario: clave = texto exacto que lanza la

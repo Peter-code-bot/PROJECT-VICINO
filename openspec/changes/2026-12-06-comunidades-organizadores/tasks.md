@@ -4,6 +4,8 @@
 > `proposal.md` y `design.md` el 6-dic. El detalle de cada tarea (archivos, firmas y
 > pruebas) esta en `plan.md`. Lo que necesita produccion, un telefono o una decision
 > queda marcado **Pedro**.
+>
+> Las fases 0 a 4 entraron a master con el #156. Desde aqui solo se siguen las fases 5 y 6.
 
 ## FASE 0 - GATE 0
 
@@ -88,15 +90,44 @@
 
 ## FASE 5 - Produccion
 
-- [ ] T-50 **Pedro**: `node scripts/apply-migration.mjs
+- [x] T-50 **Pedro**: `node scripts/apply-migration.mjs
       supabase/migrations/20261214120000_comunidades_organizadores.sql --dry-run`, luego
-      aplicar fuera de las 09:00 UTC.
-- [ ] T-51 Bajar el artefacto `database-types-production` de la CI y subirlo tal cual si
-      difiere del archivo editado a mano.
-- [ ] T-52 **Pedro**: merge cuando la CI este en verde.
+      aplicar fuera de las 09:00 UTC. Hecho: la version esta en el historial de produccion.
+- [x] T-51 Bajar el artefacto `database-types-production` de la CI y subirlo tal cual si
+      difiere del archivo editado a mano. Hecho en el #167 (17-dic).
+- [x] T-52 **Pedro**: merge cuando la CI este en verde. Hecho: #156 (15-dic).
 - [ ] T-53 Revision en produccion a 375 px con una comunidad de prueba del equipo y
       Sentry durante 24 h.
 - [ ] T-54 **Pedro** (o un admin): verificar la comunidad del primer organizador.
+
+> La reversion de `20261214120000` ya no se corre sola: devuelve `delete_user_data` a como
+> estaba antes de `20261215200000` y `20261217090500`, y quita funciones por su firma
+> anterior. Si algo falla se revierte la web, no la base; para revertir la base hay que
+> rehacer antes ese archivo a partir de los cuerpos vivos.
+
+## FASE 6 - Cierre sobre master (21-dic)
+
+> Lo aprobado el 14-dic que no alcanzo a entrar en el #156. Rama
+> `claude/comunidades-cierre-20261221`, base `master` `e287fff7`.
+
+- [x] T-60 Migracion `20261221234500_comunidades_indices_y_cursores.sql`, con su reversion
+      en `docs/rollback` y `scripts/test-comunidades-indices-cursores-sql.ts`: un indice
+      que empieza por cada llave foranea de una columna, asistentes y vetados por paginas
+      (fecha, persona) y el sello de la rechazada al sacar a alguien.
+- [x] T-61 Web: asistentes y vetados piden la pagina siguiente con el par (fecha,
+      persona); limite propio y saneo de rutas de `/comunidades/unirse`; los botones de
+      Miembros e Invitar se recuperan de una llamada que no llega, e Invitar lleva
+      Reintentar; la direccion del evento sigue al punto del mapa, y lo que se escribe
+      despues de moverlo se queda.
+- [x] T-62 Ensayo en staging (Postgres 17.6): revertir, aplicar, prueba de humo, revertir y
+      volver a aplicar. Hecho el 21-dic: 56 comprobaciones, 0 fallos. Despues solo cambio
+      el numero del archivo, para que sea mayor que el de la ultima aplicada en produccion.
+- [ ] T-63 PR en borrador con la CI en verde, salvo los tipos.
+- [ ] T-64 **Pedro**: aplicar `20261221234500` en produccion ANTES del merge. La web nueva
+      manda argumentos que la base anterior no recibe; las llamadas de la web anterior
+      siguen valiendo con la base nueva.
+- [ ] T-65 **Pedro**: volver a correr "Production database types" y hacer el merge poco
+      despues de aplicar.
 
 ## Despues
 

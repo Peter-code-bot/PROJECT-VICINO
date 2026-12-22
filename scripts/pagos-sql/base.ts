@@ -369,6 +369,15 @@ export async function retirar(...ordenes: string[]): Promise<void> {
     await forzarOrden(orden, { estado: "cancelada", creada_at: hace(200 * 24), cerrada_at: hace(200 * 24) });
 }
 
+/** Hace fallar un INSERT en la tabla, como si fallara un disparador ajeno a pagos. Dentro de sinRastro. */
+export async function fallarAlInsertar(tabla: string, cuando: string): Promise<void> {
+  assert.ok(dentroDeSinRastro, "fallarAlInsertar va dentro de sinRastro");
+  await db.exec(`CREATE FUNCTION public.falla_de_prueba() RETURNS trigger LANGUAGE plpgsql AS
+      $f$ BEGIN RAISE EXCEPTION 'falla de prueba'; END $f$;
+    CREATE TRIGGER falla_de_prueba BEFORE INSERT ON public.${tabla} FOR EACH ROW
+      WHEN (${cuando}) EXECUTE FUNCTION public.falla_de_prueba()`);
+}
+
 /** Fixture hasta antes de las migraciones de pagos: roles, esquemas y stubs de Supabase, las
  * migraciones del chat y la venta, los perfiles A..E, los productos y los privilegios por defecto. */
 export async function montarBase(): Promise<void> {

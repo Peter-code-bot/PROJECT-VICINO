@@ -280,6 +280,8 @@ function sanearConMetodo(texto: string, sinQuery: boolean, profundidad: number):
  * Los cuantificadores no se anidan: cada alternativa gasta caracteres distintos.
  */
 const BARRA = "(?:/|%(?:25)*2f)";
+/** Una barra o varias seguidas, de cualquier forma: el router lee `//` como `/`. */
+const BARRAS = `(?:${BARRA})+`;
 /** El tramo termina en una barra, en ? o # (tal cual o codificados), en & o en un espacio. */
 const FIN_DE_TRAMO = `(?!${BARRA}|%(?:25)*(?:3f|23))[^?#&\\s]`;
 /**
@@ -287,8 +289,20 @@ const FIN_DE_TRAMO = `(?!${BARRA}|%(?:25)*(?:3f|23))[^?#&\\s]`;
  * secreto que deja entrar a una comunidad. Se reemplaza lo que haya, sea o no
  * hexadecimal, en cualquier mayuscula y con las barras codificadas (el
  * `next=` del login las lleva asi).
+ *
+ * Entre `comunidades`, `unirse` y el tramo puede haber varias barras, y el
+ * prefijo sale tal cual llego. Delante de `comunidades` basta una: si hay mas,
+ * la busqueda empieza en la ultima y las de antes quedan fuera, igual de
+ * intactas. Repetir ese primer separador haria que el tiempo creciera con el
+ * cuadrado de una tira larga de barras.
+ *
+ * Si tras el prefijo viene otro `comunidades/unirse/`, ese `comunidades` no es
+ * el token: la busqueda sigue, y se reemplaza el tramo que va tras el ultimo.
  */
-const TOKEN_DE_INVITACION = new RegExp(`(${BARRA}comunidades${BARRA}unirse${BARRA})((?:${FIN_DE_TRAMO})+)`, "gi");
+const TOKEN_DE_INVITACION = new RegExp(
+  `(${BARRA}comunidades${BARRAS}unirse${BARRAS})(?!comunidades${BARRAS}unirse${BARRA})((?:${FIN_DE_TRAMO})+)`,
+  "gi",
+);
 const TOKEN_YA_OCULTO = /^(?:\[token\]|%5btoken%5d)$/i;
 
 /**

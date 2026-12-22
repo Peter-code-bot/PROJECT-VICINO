@@ -27,6 +27,8 @@ interface ReportRowActionsProps {
   targetHidden?: boolean;
   /** Solo se muestra cuando targetType === 'user' y el actor es admin */
   isAdmin?: boolean;
+  /** Ese contenido tiene un reporte de seguridad infantil: oculto, solo lo restaura un admin */
+  seguridadInfantil?: boolean;
 }
 
 type AccionSeguridad = "suspend" | "unsuspend" | null;
@@ -61,6 +63,7 @@ export function ReportRowActions({
   targetId,
   targetHidden = false,
   isAdmin = false,
+  seguridadInfantil = false,
 }: ReportRowActionsProps) {
   const [pending, startTransition] = useTransition();
   const router = useRouter();
@@ -125,6 +128,9 @@ export function ReportRowActions({
   const puedeOcultarAlResolver = !targetHidden && !(targetType === "user" && !isAdmin);
 
   const oculto = targetType !== "user" && targetHidden ? RESTAURAR[targetType] : null;
+  // Un moderador no lo restaura: la base no se lo permite. Tampoco lo cierra,
+  // ni resuelto ni desestimado: quedaria oculto algo que ya nadie va a revisar.
+  const loDecideUnAdmin = oculto !== null && seguridadInfantil && !isAdmin;
 
   // Primero el contenido: si no se pudo restaurar, el reporte sigue abierto y
   // no se queda oculto algo que ya nadie va a revisar.
@@ -146,7 +152,7 @@ export function ReportRowActions({
             puedeOcultarAlResolver ? "Resuelto y ocultado" : "Reporte marcado como resuelto",
           )
         }
-        disabled={busy || pending}
+        disabled={busy || pending || loDecideUnAdmin}
         className="px-2 py-1 rounded-md text-red-600 hover:bg-red-500/10 disabled:opacity-50"
       >
         {puedeOcultarAlResolver ? "Resolver y ocultar" : "Marcar resuelto"}
@@ -154,7 +160,7 @@ export function ReportRowActions({
 
       {/* Los reportes ocultan contenido solos (a los 3, o al primero de
           seguridad infantil); sin estos botones no se podria deshacer. */}
-      {oculto && (
+      {oculto && !loDecideUnAdmin && (
         <>
           <button
             onClick={() => handle(() => oculto.restaurar(targetId), oculto.aviso)}
@@ -175,13 +181,19 @@ export function ReportRowActions({
         </>
       )}
 
-      <button
-        onClick={() => handle(() => dismissReport(reportId), "Reporte desestimado")}
-        disabled={busy || pending}
-        className="px-2 py-1 rounded-md text-muted-foreground hover:bg-muted disabled:opacity-50"
-      >
-        Desestimar
-      </button>
+      {loDecideUnAdmin ? (
+        <span className="px-2 py-1 text-muted-foreground">
+          Reportado por seguridad infantil: lo decide un admin.
+        </span>
+      ) : (
+        <button
+          onClick={() => handle(() => dismissReport(reportId), "Reporte desestimado")}
+          disabled={busy || pending}
+          className="px-2 py-1 rounded-md text-muted-foreground hover:bg-muted disabled:opacity-50"
+        >
+          Desestimar
+        </button>
+      )}
 
       {targetType === "user" && isAdmin && (
         <>
