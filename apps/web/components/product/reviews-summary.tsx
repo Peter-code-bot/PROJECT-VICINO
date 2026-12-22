@@ -6,6 +6,7 @@ import { Star, Plus } from "lucide-react";
 import { RatingStars } from "@/components/shared/rating-stars";
 import type { ProductDetailReview } from "./types";
 import type { SellerReviewSummary } from "@/lib/reviews/contracts";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 interface ReviewsSummaryProps {
   reviews: ProductDetailReview[];
@@ -146,7 +147,7 @@ export function ReviewsSummary({
                 />
               ) : (
                 <div className="flex h-full w-full items-center justify-center text-xs font-semibold text-fg-muted">
-                  {(publicProfileName(bestReviewer)).charAt(0).toUpperCase()}
+                  {inicialDeNombre(publicProfileName(bestReviewer))}
                 </div>
               )}
             </div>

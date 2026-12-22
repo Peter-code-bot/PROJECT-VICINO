@@ -8,6 +8,7 @@ import type { HistorialData } from "@/lib/historial/data";
 import { HISTORIAL_PAGE_SIZE, historialHref, parseHistorialLocation, reviewHref, type HistorialTab } from "@/lib/historial/navigation";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { formatPrice, formatDate } from "@vicino/shared";
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
@@ -186,7 +187,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
 
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span className="w-7 h-7 rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)] text-xs font-bold flex items-center justify-center shrink-0">
-                    {publicProfileName(otherUser)?.charAt(0).toUpperCase() ?? "U"}
+                    {inicialDeNombre(publicProfileName(otherUser))}
                   </span>
                   <span className="text-xs text-[color:var(--fg-dim)]">
                     {tab === "ventas" ? "Comprador" : "Vendedor"}
