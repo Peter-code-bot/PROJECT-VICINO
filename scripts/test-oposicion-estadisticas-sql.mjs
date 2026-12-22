@@ -30,7 +30,8 @@ const CADENA = [
   "20261221210000_activacion_certificar_dias", "20261221220000_estadisticas_consulta_respuesta_venta",
 ];
 
-const leer = (ruta) => readFile(new URL(ruta, import.meta.url), "utf8");
+// En Windows, git deja la guía con CRLF: se lee igual que en la CI.
+const leer = async (ruta) => (await readFile(new URL(ruta, import.meta.url), "utf8")).replace(/\r\n/g, "\n");
 const migracion = (nombre) => leer(`../supabase/migrations/${nombre}.sql`);
 /** La reversión trae su BEGIN/COMMIT para el SQL Editor; dentro de un caso no. */
 const sinTransaccion = (sql) => sql.replace(/^\s*(BEGIN|COMMIT);\s*$/gm, "");
