@@ -48,6 +48,11 @@ export default function EliminarCuentaPage() {
           <li>
             Confirma escribiendo la palabra <code>ELIMINAR</code>.
           </li>
+          <li>
+            Si llevas un rato con la sesión abierta, confirma que eres tú: con
+            tu contraseña, con un código que te enviamos por correo o volviendo
+            a entrar con Google o Apple.
+          </li>
           <li>Tu cuenta y datos serán eliminados de inmediato.</li>
         </ol>
 
@@ -145,6 +150,11 @@ export default function EliminarCuentaPage() {
           </li>
           <li>
             Confirm by typing the word <code>ELIMINAR</code>.
+          </li>
+          <li>
+            If you have been signed in for a while, confirm it&apos;s you: with
+            your password, with a code we email you, or by signing in again
+            with Google or Apple.
           </li>
           <li>Your account and data will be deleted immediately.</li>
         </ol>

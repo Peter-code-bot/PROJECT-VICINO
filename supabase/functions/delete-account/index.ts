@@ -10,6 +10,7 @@ import {
   type Consultas,
   type ResumenBarrido,
 } from "./barrido.ts";
+import { identidadReciente } from "./identidad.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -33,11 +34,13 @@ serve(async (req) => {
       return jsonResponse({ error: "Missing authorization header" }, 401);
     }
 
+    const token = authHeader.replace(/^Bearer\s+/i, "");
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabasePublishableKey = Deno.env.get("SB_PUBLISHABLE_KEY")!;
     const supabaseSecretKey = Deno.env.get("SB_SECRET_KEY")!;
 
-    // 1) Validate identity using caller's session
+    // 1) Validate identity using caller's session. El token va explicito para
+    // que el que se comprueba sea el mismo del que se lee la hora en 1b.
     const userClient = createClient(supabaseUrl, supabasePublishableKey, {
       global: { headers: { Authorization: authHeader } },
     });
@@ -45,10 +48,20 @@ serve(async (req) => {
     const {
       data: { user },
       error: userError,
-    } = await userClient.auth.getUser();
+    } = await userClient.auth.getUser(token);
 
     if (userError || !user) {
       return jsonResponse({ error: "Invalid session" }, 401);
+    }
+
+    // 1b) Esto no se deshace: una sesion abierta no basta, la persona tuvo que
+    // identificarse hace poco. La app lo pide antes de llamar; aqui se exige
+    // para cualquiera que llegue con un token.
+    if (!identidadReciente(token)) {
+      return jsonResponse(
+        { error: "Confirma que eres tú para eliminar tu cuenta.", code: "identidad_requerida" },
+        403,
+      );
     }
 
     const userId = user.id;
@@ -154,8 +167,7 @@ serve(async (req) => {
       // quede dentro de una cuenta vacia. Si esto tambien falla se registra y
       // se sigue: la respuesta de error no cambia.
       try {
-        const jwt = authHeader.replace(/^Bearer\s+/i, "");
-        const { error: signOutError } = await adminClient.auth.admin.signOut(jwt, "global");
+        const { error: signOutError } = await adminClient.auth.admin.signOut(token, "global");
         if (signOutError) console.error("auth.admin.signOut(global) error:", signOutError);
       } catch (signOutErr) {
         console.error("auth.admin.signOut(global) threw:", signOutErr);

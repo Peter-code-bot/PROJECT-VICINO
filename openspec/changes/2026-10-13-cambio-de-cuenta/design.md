@@ -238,6 +238,37 @@ Es exactamente lo que hace Instagram al cambiar de cuenta, pero Instagram pide
 la contraseña para borrar la cuenta. Queda como T-35 (fase 2): reautenticación
 en `/api/account/delete` y en los cambios de contraseña y correo.
 
+### Confirmar que eres tú (T-35, 21-dic-2026)
+
+**Regla:** la cuenta solo se borra si la persona se identificó hace diez minutos
+o menos. La fecha sale del `amr` del token de Auth, que un refresco no renueva.
+La exige la Edge Function `delete-account`; `/api/account/delete` la adelanta y
+dice con qué puede confirmar cada cuenta:
+
+| Cuenta | Se le ofrece, en orden |
+|---|---|
+| Con contraseña | contraseña · código por correo · Google o Apple si los usa |
+| Google o Apple | código por correo · volver a entrar con Google o Apple |
+| Apple con correo oculto | volver a entrar con Apple · código por correo |
+
+- La contraseña y el código los comprueba el servidor en una sesión aparte, que
+  se cierra al terminar. No se cambia la sesión del navegador: la bóveda guarda
+  sus tokens y los tomaría por otra cuenta.
+- Quien vuelve de Google o Apple regresa a `/configuracion?eliminar=<cuenta>` y
+  escribe ELIMINAR otra vez. Si entró con otra cuenta, no se le abre la baja. En
+  la app esa pantalla puede seguir montada debajo del navegador: al salir ya
+  queda en el campo de ELIMINAR, sin depender de que el router la monte de nuevo.
+- Último recurso, siempre a la vista: la baja por correo (`/eliminar-cuenta`).
+- No se usa `supabase.auth.reauthenticate()`: su código solo sirve para cambiar
+  la contraseña, no demuestra nada en otra llamada.
+
+**Contraseña:** la única pantalla que la cambia es la de recuperación, y pide
+haber abierto el correo hace media hora o menos.
+
+**Si algún día se activa** la entrada por teléfono, revisar la lista de métodos
+(`identidad.ts`): el `otp` de un SMS y el de un correo no se distinguen. Si se
+activa el captcha de Auth, estas dos llamadas de servidor necesitan su token.
+
 ## El modelo en una frase
 
 **La cookie de Supabase sigue siendo la única sesión viva; la bóveda es una

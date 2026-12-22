@@ -10,7 +10,7 @@ import type { ResultadoRegistro } from "@/lib/auth/registro-resultado";
 import { reservarRegistro } from "@/lib/auth/registro-exclusivo";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { z } from "zod";
-import { usuarioOInvitado } from "@/lib/session-auth";
+import { usuarioEnRecuperacion, usuarioOInvitado } from "@/lib/session-auth";
 import { signUpSchema } from "@vicino/shared";
 import {
   LARGO_CODIGO,
@@ -333,7 +333,7 @@ export async function requestPasswordReset(email: string, redirectTo: string) {
 export async function cambiarPasswordRecuperada(password: string, next: unknown) {
   if (!z.string().min(6).safeParse(password).success) return { error: "La contraseña debe tener al menos 6 caracteres." };
   const supabase = await createClient();
-  const user = await usuarioOInvitado(supabase);
+  const user = await usuarioEnRecuperacion(supabase);
   if (!user) return { error: "El enlace venció. Solicita un nuevo enlace de recuperación." };
   const rate = await throttleAuth("reset");
   if (!rate.ok) return { error: rate.error };
