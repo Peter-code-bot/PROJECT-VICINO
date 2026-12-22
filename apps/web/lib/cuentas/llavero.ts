@@ -89,7 +89,8 @@ type Renovacion =
 
 export function crearLlavero(puerto: PuertoLlavero): Llavero {
   const vuelos = new Map<string, Promise<Renovacion>>();
-  const esperas = new Map<string, { hasta: number; paso: number }>();
+  /** Solo mientras dura una racha de fallos. `avisados`: de que ya se aviso en ella. */
+  const esperas = new Map<string, { hasta: number; paso: number; avisados: readonly string[] }>();
   const oyentes = new Set<OyenteVencidas>();
 
   function vidaMs(cuenta: Cuenta): number {
@@ -116,10 +117,19 @@ export function crearLlavero(puerto: PuertoLlavero): Llavero {
     return restante > 0 && restante <= RETRASOS_REINTENTO_MS[espera.paso]!;
   }
 
-  function esperar(userId: string): void {
-    const paso = Math.min((esperas.get(userId)?.paso ?? -1) + 1, RETRASOS_REINTENTO_MS.length - 1);
+  /**
+   * Un fallo que no dice nada de la cuenta: se queda y se reintenta con la
+   * espera. Cada motivo se avisa una vez por racha: un telefono sin red
+   * reintenta cada 5 min, y serian 14 avisos por hora de lo mismo.
+   */
+  function esperar(userId: string, motivo: string, error: unknown): { ok: false; estado: "sin_red" } {
+    const previa = esperas.get(userId);
+    const avisados = previa?.avisados ?? [];
+    if (!avisados.includes(motivo)) puerto.reportar(motivo, error, "warning");
+    const paso = Math.min((previa?.paso ?? -1) + 1, RETRASOS_REINTENTO_MS.length - 1);
     // `paso` queda acotado al ultimo retraso, que se repite desde ahi.
-    esperas.set(userId, { hasta: puerto.ahora() + RETRASOS_REINTENTO_MS[paso]!, paso });
+    esperas.set(userId, { hasta: puerto.ahora() + RETRASOS_REINTENTO_MS[paso]!, paso, avisados: [...new Set([...avisados, motivo])] });
+    return { ok: false, estado: "sin_red" };
   }
 
   function avisarVencida(cuenta: { userId: string; nombre: string }): void {
@@ -141,9 +151,7 @@ export function crearLlavero(puerto: PuertoLlavero): Llavero {
       activa = await puerto.cuentaActiva();
     } catch (error) {
       // Sin saber de quien es la cookie no se refresca nada: podria ser esta.
-      puerto.reportar("llavero_cuenta_activa", error, "warning");
-      esperar(userId);
-      return { ok: false, estado: "sin_red" };
+      return esperar(userId, "llavero_cuenta_activa", error);
     }
     if (activa === userId) return { ok: false, estado: "activa" };
     const cuenta = puerto.leer(userId);
@@ -156,16 +164,12 @@ export function crearLlavero(puerto: PuertoLlavero): Llavero {
         puerto.quitar(userId);
         return { ok: false, estado: "vencida", nombre: nombreVisible(cuenta) };
       }
-      puerto.reportar("llavero_refrescar", resultado.error, "warning");
-      esperar(userId);
-      return { ok: false, estado: "sin_red" };
+      return esperar(userId, "llavero_refrescar", resultado.error);
     }
     const tokens: Tokens = { accessToken: resultado.sesion.access_token, refreshToken: resultado.sesion.refresh_token };
     if (!tokens.accessToken || !tokens.refreshToken) {
       // Anomalia, no veredicto: la cuenta no se quita por esto (mismo criterio que refrescarSesion).
-      puerto.reportar("llavero_refrescar", new Error("refreshSession sin tokens"), "warning");
-      esperar(userId);
-      return { ok: false, estado: "sin_red" };
+      return esperar(userId, "llavero_refrescar", new Error("refreshSession sin tokens"));
     }
     if (!puerto.guardarTokens(userId, tokens)) {
       // Tokens que no quedaron en la boveda no se usan: la boveda es lo unico
@@ -186,9 +190,7 @@ export function crearLlavero(puerto: PuertoLlavero): Llavero {
       // en segundo plano) ni lo inesperado (navigator.locks que rechaza, un
       // puerto que lanza) son un veredicto sobre la cuenta: se queda y se
       // reintenta con la espera.
-      puerto.reportar(error instanceof EsperaDeCandadoAgotada ? "llavero_espera_candado" : "llavero_inesperado", error, "warning");
-      esperar(userId);
-      return { ok: false, estado: "sin_red" };
+      return esperar(userId, error instanceof EsperaDeCandadoAgotada ? "llavero_espera_candado" : "llavero_inesperado", error);
     }
     if (renovacion.ok || renovacion.estado === "vencida") esperas.delete(userId);
     // Ya fuera del candado: un oyente nunca corre con el candado de una cuenta tomado.
