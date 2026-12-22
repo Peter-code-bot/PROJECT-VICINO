@@ -263,6 +263,21 @@ El token de "Generate access token" de API Setup caduca en horas; no sirve para 
 Si algo no cuadra: `scripts/whatsapp-simular-webhook.mjs` (abajo) manda un aviso firmado sin
 pasar por Meta y aisla si el problema esta en Meta o en VICINO.
 
+### Si Sentry avisa «WhatsApp rechazo la confirmacion de lectura (codigo)»
+
+El problema esta en el token, no en VICINO. Los mensajes siguen entrando (el webhook no usa
+el token), pero el cliente no ve las palomitas azules y **responder va a fallar igual**: usa
+el mismo token y el mismo endpoint. En `detalle` viene lo que contesto Meta.
+
+| Codigo | Que significa segun Meta | Que hacer |
+| --- | --- | --- |
+| 3, 10, 200 a 299, 131005 | el token no tiene el permiso, o se lo quitaron | abrir el token en el [depurador de Meta](https://developers.facebook.com/tools/debug/accesstoken): tiene que listar `whatsapp_business_messaging`. Si falta, repetir el paso 8 con ese permiso marcado |
+| 0, 190 | el token caduco o se invalido | repetir el paso 8 con caducidad **Never** (el token de «API Setup» dura horas) |
+
+Despues, pasos 13 y 16: pegar el token en Vercel y **Redeploy**. Se comprueba abriendo una
+conversacion en la bandeja y respondiendo desde ahi. Si el permiso esta y sigue fallando,
+revisar en el paso 7 que el system user tenga asignada la cuenta de WhatsApp.
+
 ## Como probar sin Meta
 
 Con el App Secret en el entorno de la terminal (no en el repo):
