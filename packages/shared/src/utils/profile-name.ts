@@ -24,8 +24,23 @@ export function quotedFilterValue(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-/** PostgREST OR filter for the same visible identity. The caller supplies an ILIKE pattern. */
-export function publicProfileSearchFilter(pattern: string): string {
-  const quoted = quotedFilterValue(pattern);
-  return `and(es_vendedor.eq.true,seller_type.eq.business,nombre_negocio.ilike.${quoted}),and(or(es_vendedor.is.null,es_vendedor.eq.false,seller_type.is.null,seller_type.neq.business),nombre.ilike.${quoted})`;
+/** Each letter with its accented forms: the same table search_nearby_products_v4 uses. */
+const LETTERS_WITH_ACCENTS = ["aáàâä", "eéèêë", "iíìîï", "oóòôö", "uúùûü", "nñ", "cç"];
+
+/**
+ * What a person typed as a pattern for PostgREST `imatch`: found anywhere, ignoring case
+ * and accents, with every sign taken literally. Only the first 100 characters count,
+ * because the pattern travels in the URL.
+ */
+export function searchPattern(text: string): string {
+  return Array.from(text.normalize("NFC").toLowerCase()).slice(0, 100).map((char) => {
+    const forms = LETTERS_WITH_ACCENTS.find((letters) => letters.includes(char));
+    return forms ? `[${forms}]` : char.replace(/[\\^$.|?*+()[\]{}]/, "\\$&");
+  }).join("");
+}
+
+/** PostgREST OR filter that looks for the text a person typed in that same visible identity. */
+export function publicProfileSearchFilter(text: string): string {
+  const pattern = quotedFilterValue(searchPattern(text));
+  return `and(es_vendedor.eq.true,seller_type.eq.business,nombre_negocio.imatch.${pattern}),and(or(es_vendedor.is.null,es_vendedor.eq.false,seller_type.is.null,seller_type.neq.business),nombre.imatch.${pattern})`;
 }
