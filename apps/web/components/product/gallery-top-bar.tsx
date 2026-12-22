@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type PointerEvent } from "react";
 import { Button, Glass } from "glisse";
@@ -10,6 +11,7 @@ import {
   Eye,
   EyeOff,
   Flag,
+  QrCode,
   Share2,
   Trash2,
 } from "lucide-react";
@@ -21,6 +23,9 @@ import { ReportModal } from "@/components/moderation/report-modal";
 import { toggleProductStatus } from "@/app/(marketplace)/vender/actions";
 import { DeleteListingDialog } from "./delete-listing-dialog";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
+
+// Solo la usa quien vende, y solo si la abre: no va en el codigo de la ficha.
+const EnlaceYQr = dynamic(() => import("./enlace-y-qr").then((modulo) => modulo.EnlaceYQr), { ssr: false });
 
 interface GalleryTopBarProps {
   productId: string;
@@ -57,6 +62,8 @@ export function GalleryTopBar({
   const searchParams = useSearchParams();
   const [reportOpen, setReportOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // null: nunca se ha abierto y su codigo no se ha pedido.
+  const [enlaceAbierto, setEnlaceAbierto] = useState<boolean | null>(null);
   const [statusPending, startStatusTransition] = useTransition();
   const togglingStatus = useRef(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -154,6 +161,12 @@ export function GalleryTopBar({
           onSelect: () => void handleShare(),
         },
         {
+          label: "Enlace y QR",
+          icon: <QrCode aria-hidden="true" />,
+          onSelect: () => setEnlaceAbierto(true),
+          afterClose: true,
+        },
+        {
           label: "Eliminar publicación",
           icon: <Trash2 aria-hidden="true" />,
           destructive: true,
@@ -220,6 +233,10 @@ export function GalleryTopBar({
       </div>
 
       {isOwner && <DeleteListingDialog productId={productId} open={deleteOpen} onOpenChange={setDeleteOpen} triggerRef={menuTriggerRef} />}
+
+      {isOwner && enlaceAbierto !== null && (
+        <EnlaceYQr open={enlaceAbierto} onClose={() => setEnlaceAbierto(false)} estatus={estatus} />
+      )}
 
       {isOwner ? null : (
         <ReportModal
