@@ -404,6 +404,12 @@ jobs:
           pnpm exec tsx scripts/test-admin-role-security.ts
           cd apps/web && node --import tsx --test lib/auth/require-admin-or-moderator-page.test.ts lib/admin/clave-de-seguridad.test.ts app/admin/pages-rsc-guards.test.ts app/admin/moderation/actions.test.ts app/api/admin/report-webhook/route.test.ts
 
+      # reports (20261221190500): el cliente inserta solo las columnas que
+      # manda /api/reports. Compara el permiso con el insert de la ruta: una
+      # columna nueva sin su GRANT falla aqui, no en produccion.
+      - name: Columnas que el cliente inserta en reports
+        run: pnpm exec tsx scripts/test-reports-columnas-del-cliente-sql.ts
+
       # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
       # cliente no crea chats ni mueve updated_at, y en messages solo escribe
       # las columnas de sendMessage. Corre sobre la cadena real de migraciones.
