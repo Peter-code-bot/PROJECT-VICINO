@@ -4,7 +4,8 @@
  *   - quien cancela no deja plantada a la otra persona: le llega un aviso en
  *     la campana y un mensaje en el chat, que es el que suena en el telefono;
  *   - el agendador enseña los horarios que ya aparto otra persona;
- *   - «Confirmar y Agendar» siempre contesta algo, tambien sin sesion.
+ *   - «Confirmar y Agendar» siempre contesta algo, tambien sin sesion;
+ *   - la cita de madrugada se guarda en su dia, y no se ofrece lo que se cruza con otra.
  */
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
@@ -107,8 +108,9 @@ test("si la cita no se cancelo, no se avisa", async () => {
 
 /** El agendador abierto, con un servicio de 9:00 a 13:00 en turnos de una hora. */
 async function agendador(
-  { getUser, avisar = async () => ({}), ...opciones }: Partial<OpcionesSupabaseFalso> & {
-    getUser?: () => Promise<unknown>; avisar?: () => Promise<object>;
+  { getUser, avisar = async () => ({}), horario = ["09:00", "13:00", 60], ...opciones }: Partial<OpcionesSupabaseFalso> & {
+    getUser?: () => Promise<unknown>; avisar?: (cita: object) => Promise<object>;
+    horario?: [abre: string, cierra: string, minutos: number];
   },
   dia?: string,
 ) {
@@ -140,7 +142,7 @@ async function agendador(
     open: true, onClose: () => { props.open = false; },
     product: {
       id: "p1", titulo: "Corte de pelo", creador_id: VENDE,
-      appointment_start_time: "09:00", appointment_end_time: "13:00", appointment_duration_minutes: 60,
+      appointment_start_time: horario[0], appointment_end_time: horario[1], appointment_duration_minutes: horario[2],
     },
   };
   const pintado = pintor.montar(AppointmentScheduler, props);
@@ -182,6 +184,11 @@ async function agendador(
     },
     agendo: () => peticiones.some(({ metodo, recurso }) => metodo === "POST" && recurso === "appointments"),
     citas: () => peticiones.filter(({ metodo, recurso }) => metodo === "POST" && recurso === "appointments").length,
+    /** Dia, inicio y fin de la cita que se mando guardar. */
+    guardada: () => {
+      const cita = peticiones.find(({ metodo, recurso }) => metodo === "POST" && recurso === "appointments")?.cuerpo as Record<string, string>;
+      return [cita.appointment_date, cita.appointment_start, cita.appointment_end];
+    },
   };
 }
 
@@ -293,6 +300,73 @@ test("una hora que paso con la hoja abierta ya no se agenda", async () => {
     assert.match(cal.alerta(), /Ese horario ya pasó/);
     assert.deepEqual(cal.horarios(), ["11:00 AM - 12:00 PM", "12:00 PM - 1:00 PM"]);
     assert.equal(cal.confirmar(), true, "hay que elegir otro");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+/** De 8:30 PM a 2:00 AM: el ultimo turno ya es del dia siguiente. */
+const NOCHE: [string, string, number] = ["20:30", "02:00", 60];
+
+test("la cita de madrugada se guarda en su dia y con horas que existen", async () => {
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T09:00:00-06:00") });
+  try {
+    const avisos: object[] = [];
+    const abrir = () => agendador({
+      horario: NOCHE, tablas: { appointments: [{ id: "c1" }] }, avisar: async (cita) => { avisos.push(cita); return {}; },
+    }, "31");
+
+    // Termina a las 12:30 AM: antes mandaba «24:30» y la base no la aceptaba nunca.
+    const antes = await abrir();
+    await antes.tocar("11:30 PM - 12:30 AM");
+    await antes.tocar("Confirmar y Agendar");
+    assert.deepEqual(antes.guardada(), ["2026-12-31", "23:30", "00:30"]);
+
+    // Empieza a las 12:30 AM: ya es viernes 1, y antes quedaba guardada el jueves 31.
+    const despues = await abrir();
+    const madrugada = despues.horarios().at(-1) ?? "";
+    assert.match(madrugada, /^12:30 AM - 1:30 AM \(viernes,? 1\)$/);
+    await despues.tocar(madrugada);
+    await despues.tocar("Confirmar y Agendar");
+    assert.deepEqual(despues.guardada(), ["2027-01-01", "00:30", "01:30"]);
+    assert.match(despues.texto(), /¡Cita agendada!viernes,? 1 a las 00:30/);
+    assert.deepEqual(
+      avisos.map((cita) => { const { fecha, hora } = cita as { fecha: string; hora: string }; return [fecha, hora]; }),
+      [["2026-12-31", "23:30"], ["2027-01-01", "00:30"]],
+    );
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("de esta noche se ofrecen tambien las horas de despues de medianoche", async () => {
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T22:00:00-06:00") });
+  try {
+    const cal = await agendador({ horario: NOCHE, tablas: { appointments: [{ id: "c1" }] } }, "22");
+    assert.deepEqual(cal.horarios().map((nombre) => nombre.split(" - ")[0]), ["10:30 PM", "11:30 PM", "12:30 AM"]);
+    await cal.tocar(cal.horarios().at(-1) ?? "");
+    await cal.tocar("Confirmar y Agendar");
+    assert.deepEqual(cal.guardada(), ["2026-12-23", "00:30", "01:30"]);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("un horario que se cruza con una cita sale ocupado, aunque no empiecen igual", async () => {
+  // Quedo una cita a las 10:30 y quien vende cambio la duracion: ahora los turnos son de 10:00 y de 11:00.
+  const cal = await agendador({ rpc: { get_booked_slots: () => ({ status: 200, body: [{ appointment_start: "10:30:00" }] }) } });
+  assert.deepEqual(cal.horarios(), ["9:00 AM - 10:00 AM", "Ocupado", "11:00 AM - 12:00 PM", "12:00 PM - 1:00 PM"]);
+});
+
+test("las horas de madrugada se revisan en el dia que les toca", async () => {
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T09:00:00-06:00") });
+  try {
+    const ocupadas = (cuerpo: unknown) =>
+      (cuerpo as { p_date: string }).p_date === "2027-01-01" ? [{ appointment_start: "00:30:00" }] : [{ appointment_start: "21:30:00" }];
+    const cal = await agendador({
+      horario: NOCHE, rpc: { get_booked_slots: (cuerpo) => ({ status: 200, body: ocupadas(cuerpo) }) },
+    }, "31");
+    assert.deepEqual(cal.horarios(), ["8:30 PM - 9:30 PM", "Ocupado", "10:30 PM - 11:30 PM", "11:30 PM - 12:30 AM", "Ocupado"]);
   } finally {
     mock.timers.reset();
   }

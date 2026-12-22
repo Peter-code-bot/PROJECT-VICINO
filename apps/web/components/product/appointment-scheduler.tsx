@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { avisarCitaEnChat } from "@/app/(marketplace)/chat/actions";
 import { X, ChevronLeft, ChevronRight, Check, User } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
+import { diaSiguiente, partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 
 interface AppointmentSchedulerProps {
   product: {
@@ -28,10 +28,18 @@ function fmt12(h: number, m: number) {
   return `${h12}:${String(m).padStart(2, "0")} ${p}`;
 }
 
+const UN_DIA = 24 * 60;
+
+const enMinutos = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5));
+
+const nombreDelDia = (fecha: string) =>
+  new Date(fecha + "T12:00:00").toLocaleDateString("es-MX", { weekday: "long", day: "numeric" });
+
 export function AppointmentScheduler({ product, open, onClose }: AppointmentSchedulerProps) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
-  const [bookedSlots, setBookedSlots] = useState<string[]>([]);
+  // A que minuto empieza cada cita ya apartada, contado desde las 0:00 del dia elegido.
+  const [bookedSlots, setBookedSlots] = useState<number[]>([]);
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -59,8 +67,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   // formulario enviado vacio. Generar 48 huecos ahi seria inventar
   // disponibilidad que el vendedor nunca ofrecio, asi que se devuelve vacio y la
   // interfaz lo dice.
-  function getSlots() {
-    const result: { start: string; label: string }[] = [];
+  function getSlots(dia: string) {
+    const result: { fecha: string; start: string; end: string; desde: number; hasta: number; label: string }[] = [];
     const [sh, sm] = (product.appointment_start_time ?? "09:00").split(":").map(Number);
     const [eh, em] = (product.appointment_end_time ?? "18:00").split(":").map(Number);
 
@@ -73,7 +81,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     if (rawEnd === start) return result;
 
     let cur = start;
-    const end = rawEnd < start ? rawEnd + 24 * 60 : rawEnd;
+    const end = rawEnd < start ? rawEnd + UN_DIA : rawEnd;
+    const siguiente = diaSiguiente(dia);
 
     while (cur + dur <= end) {
       // El %24 es lo que hace utilizable el cruce de medianoche: pasada la
@@ -85,9 +94,16 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       const endMin = cur + dur;
       const eH = Math.floor(endMin / 60) % 24;
       const eM = endMin % 60;
+      // Pasada la medianoche la cita ya es del dia siguiente: se guarda con esa
+      // fecha y se dice en el boton.
+      const deMadrugada = cur >= UN_DIA;
       result.push({
+        fecha: deMadrugada ? siguiente : dia,
         start: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`,
-        label: `${fmt12(h, m)} - ${fmt12(eH, eM)}`,
+        end: `${String(eH).padStart(2, "0")}:${String(eM).padStart(2, "0")}`,
+        desde: cur,
+        hasta: endMin,
+        label: `${fmt12(h, m)} - ${fmt12(eH, eM)}${deMadrugada ? ` (${nombreDelDia(siguiente)})` : ""}`,
       });
       cur += dur;
     }
@@ -100,11 +116,12 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     // La RLS de appointments solo deja leer las citas propias: leyendo la tabla,
     // lo que aparto otra persona salia libre. get_booked_slots da la hora de
     // las citas confirmadas de todos, sin decir de quien son.
-    supabase
-      .rpc("get_booked_slots", { p_product_id: product.id, p_date: selectedDate })
-      .then(({ data, error }) => {
+    const dias = [...new Set(getSlots(selectedDate).map((slot) => slot.fecha))];
+    Promise.all(dias.map((p_date) => supabase.rpc("get_booked_slots", { p_product_id: product.id, p_date })))
+      .then((respuestas) => {
         // Ya se eligio otro dia: esta respuesta no es la suya.
         if (!vigente) return;
+        const error = respuestas.find((respuesta) => respuesta.error)?.error;
         if (error) {
           // Sin este catch, un fallo dejaba bookedSlots vacio y se ofrecian como
           // libres TODOS los horarios, incluidos los ya ocupados.
@@ -113,7 +130,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
           return;
         }
         setErrorMsg(null);
-        setBookedSlots(data?.map((a) => a.appointment_start.slice(0, 5)) ?? []);
+        setBookedSlots(respuestas.flatMap(({ data }, i) =>
+          (data ?? []).map((a) => i * UN_DIA + enMinutos(a.appointment_start))));
       });
     return () => {
       vigente = false;
@@ -142,10 +160,10 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   }, [open, success]);
 
   async function handleConfirm() {
-    if (!selectedDate || !selectedSlot) return;
+    if (!elegido) return;
     // La lista ya esconde las horas pasadas, pero esta pudo pasar con la hoja abierta.
     const { fecha, hora } = partesEnPuebla(new Date().toISOString());
-    if (`${selectedDate} ${selectedSlot}` <= `${fecha} ${hora}`) {
+    if (`${elegido.fecha} ${elegido.start}` <= `${fecha} ${hora}`) {
       setErrorMsg("Ese horario ya pasó. Elige otro.");
       setSelectedSlot(null);
       return;
@@ -159,18 +177,15 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       setErrorMsg("No pudimos comprobar tu sesión. Revisa tu conexión o vuelve a entrar.");
       return;
     }
-    const [h, m] = selectedSlot.split(":").map(Number);
-    const endMin = (h ?? 0) * 60 + (m ?? 0) + (product.appointment_duration_minutes ?? 60);
-    const endTime = `${String(Math.floor(endMin / 60)).padStart(2, "0")}:${String(endMin % 60).padStart(2, "0")}`;
     const { data: newAppt, error } = await supabase
       .from("appointments")
       .insert({
         product_id: product.id,
         buyer_id: user.id,
         seller_id: product.creador_id,
-        appointment_date: selectedDate,
-        appointment_start: selectedSlot,
-        appointment_end: endTime,
+        appointment_date: elegido.fecha,
+        appointment_start: elegido.start,
+        appointment_end: elegido.end,
         notes: notes.trim() || null,
       })
       .select("id")
@@ -184,7 +199,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       console.error("[citas] no se pudo agendar:", error);
       if (error.code === "23505") {
         setErrorMsg("Ese horario acaba de ocuparse. Elige otro.");
-        setBookedSlots((ocupados) => [...ocupados, selectedSlot]);
+        setBookedSlots((ocupados) => [...ocupados, elegido.desde]);
         setSelectedSlot(null);
       } else {
         setErrorMsg("No se pudo agendar la cita. Intenta de nuevo.");
@@ -216,8 +231,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       sellerId: product.creador_id,
       productId: product.id,
       tituloProducto: product.titulo,
-      fecha: selectedDate,
-      hora: selectedSlot,
+      fecha: elegido.fecha,
+      hora: elegido.start,
     }).then((aviso) => {
       if (aviso?.error) sinAviso(aviso.error);
     }, sinAviso);
@@ -229,14 +244,13 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   const startPad = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
   const ahora = partesEnPuebla(new Date().toISOString());
   const today = ahora.fecha;
-  const slots = getSlots();
+  const slots = selectedDate ? getSlots(selectedDate) : [];
   // De hoy, solo las horas que faltan.
-  const disponibles = selectedDate === today ? slots.filter((slot) => slot.start > ahora.hora) : slots;
+  const disponibles = slots.filter((slot) => `${slot.fecha} ${slot.start}` > `${ahora.fecha} ${ahora.hora}`);
+  const elegido = slots.find((slot) => slot.start === selectedSlot);
 
   // Selected day label
-  const selectedDayLabel = selectedDate
-    ? new Date(selectedDate + "T12:00:00").toLocaleDateString("es-MX", { weekday: "long", day: "numeric" })
-    : "";
+  const selectedDayLabel = selectedDate ? nombreDelDia(selectedDate) : "";
 
   // Fija el scroll (y con el, el swipe de pestana de gestures.ts) mientras
   // esta abierto. Va antes del return temprano: es un hook.
@@ -274,7 +288,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
           <div className="p-8 text-center space-y-3">
             <span className="text-4xl">✅</span>
             <h3 className="font-heading font-bold text-lg">¡Cita agendada!</h3>
-            <p className="text-sm text-muted-foreground">{selectedDayLabel} a las {selectedSlot}</p>
+            <p className="text-sm text-muted-foreground">{elegido && nombreDelDia(elegido.fecha)} a las {selectedSlot}</p>
           </div>
         ) : (
           <>
@@ -347,7 +361,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                   )}
                   <div className="grid grid-cols-2 gap-2.5">
                     {disponibles.map((slot) => {
-                      const isBooked = bookedSlots.includes(slot.start);
+                      // Tambien si la otra cita empieza a la mitad: pasa cuando cambian la duracion.
+                      const isBooked = bookedSlots.some((min) => min >= slot.desde && min < slot.hasta);
                       const isSelected = slot.start === selectedSlot;
                       return (
                         <button key={slot.start} disabled={isBooked || loading}
@@ -397,7 +412,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                 </p>
               )}
               <button onClick={handleConfirm}
-                disabled={!selectedDate || !selectedSlot || loading}
+                disabled={!elegido || loading}
                 className="w-full rounded-full py-4 bg-primary text-primary-foreground font-semibold text-base disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary/90 transition-colors">
                 {loading ? "Agendando..." : "Confirmar y Agendar"}
               </button>
