@@ -1,4 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/types/database.types";
 
 /**
  * Una sesion de Auth viva SIN fila en public.profiles.
@@ -12,9 +14,13 @@ import * as Sentry from "@sentry/nextjs";
  * distintos: la FK de legal_acceptances en POST / y dos «Cannot coerce the
  * result to a single JSON object» en /perfil y /api/session/profile.
  *
+ * COMO SALE LA PERSONA. Entre a donde entre acaba en /confirmar-cuenta, que la
+ * manda a /eliminar-cuenta a terminar la baja: repetirla sin perfil funciona.
+ *
  * POR QUE UN AVISO Y NO UNA EXCEPCION. No es un fallo del codigo, es un estado
- * de los DATOS que solo se arregla terminando de borrar la cuenta (Dashboard
- * de Supabase, Authentication). La baja fallida ya se reporta como error en
+ * de los DATOS que solo se arregla terminando de borrar la cuenta (la persona
+ * en /eliminar-cuenta, o nosotros en el Dashboard de Supabase, Authentication).
+ * La baja fallida ya se reporta como error en
  * app/api/account/delete/route.ts. Aqui se deja una sola senal, de nivel
  * warning y con una huella fija, para que todas las superficies caigan en el
  * MISMO issue en vez de abrir uno por pagina. Ojo: warning no la saca del
@@ -45,6 +51,16 @@ export class PerfilInexistenteError extends Error {
 /** Por nombre y no por instanceof: sobrevive a que el modulo se cargue dos veces. */
 export function esPerfilInexistente(error: unknown): boolean {
   return error instanceof Error && error.name === "PerfilInexistenteError";
+}
+
+/** Solo si la consulta contesto y no hay fila: un fallo no es «sin perfil». */
+export async function faltaElPerfil(
+  supabase: Pick<SupabaseClient<Database>, "from">,
+  userId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase.from("profiles").select("id").eq("id", userId).maybeSingle();
+  if (error) Sentry.captureException(error, { tags: { query: "profiles", paso: "falta_el_perfil" } });
+  return !error && data === null;
 }
 
 export function avisarSesionSinPerfil(superficie: string): void {

@@ -36,7 +36,7 @@ export async function confirmarDocumentosCuenta(input: unknown) {
     if (error.code === "22023" && error.message === "Los documentos cambiaron. Recarga y revisa las versiones actuales.")
       return { error: "Los documentos cambiaron. Recarga y revisa las versiones actuales." };
     if (error.code === "P0002")
-      return { error: "Tu perfil aún no está listo. Espera unos segundos e intenta de nuevo." };
+      return { error: "No encontramos tu perfil. Recarga la página para continuar." };
     Sentry.captureException(error, { tags: { action: "confirmar_documentos_cuenta" } });
     return { error: "No pudimos guardar tu confirmación. Intenta de nuevo." };
   }
