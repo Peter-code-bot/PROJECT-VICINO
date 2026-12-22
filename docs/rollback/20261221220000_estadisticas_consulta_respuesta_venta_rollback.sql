@@ -1,4 +1,6 @@
--- Reversión de 20261221220000: devuelve los cuerpos de 20261217003000 y 20261216140000. No toca datos.
+-- Reversión de 20261221220000: devuelve los cuerpos de 20261217003000 y 20261216140000.
+-- Borra la hora de los rechazos anotados desde que se aplicó; los mensajes y las ventas no se tocan.
+-- Si una migración posterior cambió alguna de las dos funciones, no la corras: la pisaría.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -159,5 +161,9 @@ BEGIN
   RETURN resultado;
 END;
 $$;
+
+DROP TRIGGER IF EXISTS registrar_solicitud_rechazada ON public.messages;
+DROP FUNCTION IF EXISTS actividad_panel_privada.registrar_solicitud_rechazada();
+DROP TABLE IF EXISTS actividad_panel_privada.solicitudes_rechazadas;
 
 COMMIT;

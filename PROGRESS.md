@@ -2,8 +2,8 @@
 
 ## 21-dic-2026 — Estadísticas: qué cuenta como consulta, como respuesta y como venta
 
-- `20261221220000_estadisticas_consulta_respuesta_venta.sql` corrige dos funciones de lectura del panel. Una conversación que sigue otra semana ya no vuelve a contar como consulta. Aceptar la solicitud o proponer la venta cuenta como respuesta. Una venta cuenta compre quien compre de las dos personas del chat.
-- Rechazar con el botón no guarda la hora: si no hubo otra respuesta en 24 horas, esa consulta sale del total en vez de quedar como no respondida.
+- `20261221220000_estadisticas_consulta_respuesta_venta.sql` corrige dos funciones de lectura del panel. Una conversación que sigue otra semana ya no vuelve a contar como consulta. Aceptar o rechazar la solicitud y proponer la venta cuentan como respuesta. Una venta cuenta compre quien compre de las dos personas del chat.
+- Rechazar con el botón no dejaba la hora en ningún lado. La migración agrega un disparador en `messages` que la anota en `actividad_panel_privada.solicitudes_rechazadas`; se borra con el mensaje y no la lee nadie más que el panel.
 - Falta aplicarla en producción. Comprobado allí, solo con lectura, que las dos funciones vivas son las del repo; si alguna cambia antes, la migración se detiene. No depende de la certificación de días. Las definiciones y desde cuándo cambia cada cifra están en [ESTADISTICAS-ADMIN-ACCIONES.md](docs/ESTADISTICAS-ADMIN-ACCIONES.md).
 
 ## 20-dic-2026 — COM-UX-20261217: Muro general y publicaciones guardadas

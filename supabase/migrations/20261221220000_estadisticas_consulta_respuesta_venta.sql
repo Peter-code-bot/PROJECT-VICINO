@@ -1,8 +1,9 @@
 -- Qué cuenta como consulta, como respuesta y como venta en Estadísticas.
 -- Consulta: la primera vez que una persona le pregunta a la otra en su chat. Antes se repetía cada semana que el chat siguiera.
--- Respuesta: escribir, aceptar la solicitud o proponer la venta. Antes solo contaba escribir.
+-- Respuesta: escribir, aceptar o rechazar la solicitud, o proponer la venta. Antes solo contaba escribir.
 -- Venta: entre las dos personas del chat, compre quien compre. Antes se perdía si compraba quien figura como vendedor.
--- Solo cambian dos funciones de lectura. Reversión: docs/rollback/20261221220000_estadisticas_consulta_respuesta_venta_rollback.sql.
+-- Cambia dos funciones de lectura y anota la hora de cada rechazo, que no quedaba en ningún lado.
+-- Reversión: docs/rollback/20261221220000_estadisticas_consulta_respuesta_venta_rollback.sql.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -23,6 +24,30 @@ BEGIN
   END IF;
 END;
 $$;
+
+-- Aceptar deja una fila en sale_confirmations. Rechazar solo cambia intent_status: la hora se anota aquí.
+CREATE TABLE actividad_panel_privada.solicitudes_rechazadas (
+  mensaje_id uuid PRIMARY KEY REFERENCES public.messages(id) ON DELETE CASCADE,
+  rechazada_en timestamptz NOT NULL
+);
+ALTER TABLE actividad_panel_privada.solicitudes_rechazadas ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON actividad_panel_privada.solicitudes_rechazadas FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION actividad_panel_privada.registrar_solicitud_rechazada() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  INSERT INTO actividad_panel_privada.solicitudes_rechazadas (mensaje_id, rechazada_en)
+  VALUES (NEW.id, statement_timestamp())
+  ON CONFLICT (mensaje_id) DO NOTHING;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION actividad_panel_privada.registrar_solicitud_rechazada() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER registrar_solicitud_rechazada
+  AFTER UPDATE OF intent_status ON public.messages
+  FOR EACH ROW WHEN (NEW.intent_status = 'rejected' AND OLD.intent_status IS DISTINCT FROM 'rejected')
+  EXECUTE FUNCTION actividad_panel_privada.registrar_solicitud_rechazada();
 
 CREATE OR REPLACE FUNCTION public.obtener_respuesta_consultas_panel() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -56,37 +81,37 @@ BEGIN
 
   WITH externas AS MATERIALIZED (
     SELECT id FROM actividad_panel_privada.interacciones_cuentas_externas
-  ), conversaciones AS (
-    -- La pareja comparte un solo chat y sus columnas no cambian si después compra quien vendía.
-    -- Un texto no guarda la publicación: pregunta quien figura como comprador, salvo que la otra persona
-    -- haya empezado la conversación sobre algo que vende quien figura como comprador.
-    SELECT c.id, c.comprador_id, c.vendedor_id,
-      CASE WHEN p.creador_id = c.comprador_id AND primero.autor_id = c.vendedor_id
-        THEN c.vendedor_id ELSE c.comprador_id END AS pregunta_id
-    FROM public.chats c
-    JOIN externas bc ON bc.id = c.comprador_id
-    JOIN externas vc ON vc.id = c.vendedor_id
-    LEFT JOIN public.products_services p ON p.id = c.ultimo_producto_id
-    LEFT JOIN LATERAL (
+  ), conversaciones AS MATERIALIZED (
+    -- La pareja comparte un solo chat, y sus papeles no cambian si después compra quien vendía. Un texto no
+    -- dice sobre qué publicación es: solo es consulta si con él empieza el chat quien figura como comprador.
+    SELECT c.id, c.comprador_id, c.vendedor_id, (
       SELECT m.autor_id
       FROM public.messages m
       WHERE m.chat_id = c.id AND m.message_type IN ('user_text', 'purchase_intent')
-        AND m.is_hidden IS FALSE AND m.es_aviso_automatico IS FALSE
+        AND m.es_aviso_automatico IS FALSE
       ORDER BY m.created_at
       LIMIT 1
-    ) primero ON true
+    ) AS empieza_id
+    FROM public.chats c
+    JOIN externas bc ON bc.id = c.comprador_id
+    JOIN externas vc ON vc.id = c.vendedor_id
     WHERE c.comprador_id <> c.vendedor_id
+      AND EXISTS (
+        SELECT 1 FROM public.messages m
+        WHERE m.chat_id = c.id AND m.created_at >= desde AND m.created_at < hasta
+      )
   ), preguntas AS (
-    SELECT c.id AS chat_id, m.autor_id AS comprador_id, otra.id AS vendedor_id, m.created_at
+    SELECT c.id AS chat_id, m.autor_id AS comprador_id, otra.id AS vendedor_id, m.created_at, m.is_hidden
     FROM conversaciones c
     JOIN public.messages m ON m.chat_id = c.id AND m.autor_id IN (c.comprador_id, c.vendedor_id)
     CROSS JOIN LATERAL (
       SELECT CASE WHEN m.autor_id = c.comprador_id THEN c.vendedor_id ELSE c.comprador_id END AS id
     ) otra
     WHERE m.created_at < hasta
-      AND m.is_hidden IS FALSE AND m.es_aviso_automatico IS FALSE
+      AND m.message_type IN ('user_text', 'purchase_intent') AND m.es_aviso_automatico IS FALSE
       AND (
-        (m.message_type = 'user_text' AND m.autor_id = c.pregunta_id)
+        (m.autor_id = c.comprador_id AND c.empieza_id = c.comprador_id)
+        -- Una solicitud de compra sí guarda quién compra y quién vende.
         OR (
           m.message_type = 'purchase_intent'
           AND m.intent_snapshot->>'buyerId' = m.autor_id::text
@@ -95,12 +120,13 @@ BEGIN
         )
       )
   ), consultas AS (
-    SELECT chat_id, comprador_id, vendedor_id, min(created_at) AS consulta_en
+    -- Un mensaje oculto no cuenta, pero ocultar el primero no convierte en nueva una conversación vieja.
+    SELECT chat_id, comprador_id, vendedor_id, min(created_at) FILTER (WHERE is_hidden IS FALSE) AS consulta_en
     FROM preguntas
     GROUP BY chat_id, comprador_id, vendedor_id
-    HAVING min(created_at) >= desde
+    HAVING min(created_at) >= desde AND bool_or(is_hidden IS FALSE)
   ), respuestas AS (
-    SELECT q.chat_id, q.comprador_id, q.vendedor_id, q.consulta_en, resp.respuesta_en
+    SELECT q.comprador_id, q.vendedor_id, q.consulta_en, resp.respuesta_en
     FROM consultas q
     LEFT JOIN LATERAL (
       SELECT min(r.en) AS respuesta_en
@@ -115,20 +141,14 @@ BEGIN
         FROM public.sale_confirmations s
         WHERE s.chat_id = q.chat_id AND s.initiated_by = q.vendedor_id
           AND s.seller_id = q.vendedor_id AND s.buyer_id = q.comprador_id
+        UNION ALL
+        SELECT z.rechazada_en
+        FROM actividad_panel_privada.solicitudes_rechazadas z
+        JOIN public.messages m ON m.id = z.mensaje_id
+        WHERE m.chat_id = q.chat_id AND m.autor_id = q.comprador_id
       ) r
       WHERE r.en > q.consulta_en AND r.en <= q.consulta_en + interval '24 hours'
     ) resp ON true
-  ), medibles AS (
-    -- Rechazar la solicitud con el botón también es responder, pero no guarda la hora. Si no hubo otra
-    -- respuesta en 24 h no se sabe si llegó a tiempo, y esa consulta no se cuenta.
-    SELECT r.comprador_id, r.vendedor_id, r.consulta_en, r.respuesta_en
-    FROM respuestas r
-    WHERE r.respuesta_en IS NOT NULL OR NOT EXISTS (
-      SELECT 1 FROM public.messages m
-      WHERE m.chat_id = r.chat_id AND m.autor_id = r.comprador_id
-        AND m.message_type = 'purchase_intent' AND m.intent_status = 'rejected'
-        AND m.created_at >= r.consulta_en AND m.created_at <= r.consulta_en + interval '24 hours'
-    )
   )
   SELECT
     count(*),
@@ -140,7 +160,7 @@ BEGIN
       ORDER BY extract(epoch FROM (respuesta_en - consulta_en)) / 60.0
     ) FILTER (WHERE respuesta_en IS NOT NULL))::integer
   INTO total_consultas, total_respondidas, total_compradores, compradores_respondidos, total_vendedores, mediana_min
-  FROM medibles;
+  FROM respuestas;
 
   IF total_consultas < 5 OR total_compradores < 5 OR total_vendedores < 5
     OR actividad_panel_privada.conteo_publicable(total_respondidas, total_consultas) IS NULL
