@@ -536,14 +536,14 @@ test("un evento oculto por moderacion se queda como esta; restaurado, se edita o
   // Oculto, no abre para nadie: el mismo error que uno que no existe, y no cambia nada ni sale ningun aviso.
   const guardado = await fila<Guardado>(GUARDADO, [event_id]);
   await moderar(moderadorVicino, post_id, true);
-  const avisosEnTotal = "select count(*)::int as n from public.notifications";
-  const avisosAntes = await numero(avisosEnTotal, []);
+  const todosLosAvisos = "select coalesce(string_agg(id::text, ',' order by id), '') as ids from public.notifications";
+  const avisosAntes = await fila(todosLosAvisos, []);
   for (const cambio of [{ titulo: "Limpieza y convivencia" }, { descripcion: "Otra cosa" }, { inicia: "4 days" }, {}]) {
     await esperaError(pedirEditar(owner, event_id, cambio), EVENTO_NO_DISPONIBLE, "P0002");
   }
   assert.deepEqual(await fila(GUARDADO, [event_id]), guardado);
   assert.deepEqual(await hilo(), { titulo: "Limpieza del parque", cuerpo: "Limpieza del parque" });
-  assert.equal(await numero(avisosEnTotal, []), avisosAntes);
+  assert.deepEqual(await fila(todosLosAvisos, []), avisosAntes);
   // Restaurado, se edita como cualquiera.
   await moderar(moderadorVicino, post_id, false);
   assert.deepEqual(await editar(owner, event_id, { titulo: "Limpieza de domingo" }), { aviso_cambio: false, post_id });
