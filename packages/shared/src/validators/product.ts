@@ -25,6 +25,19 @@ export const DELIVERY_OPTIONS = [
 
 export const deliveryValues = DELIVERY_OPTIONS.map((o) => o.value) as [string, ...string[]];
 
+// Opciones de antes de 20260411000003. Ya no se ofrecen ni se aceptan al
+// guardar, pero quedan publicaciones que las tienen.
+const ENTREGAS_ANTERIORES = [
+  { value: "pickup", label: "Recoger en punto local" },
+  { value: "envio", label: "Envío disponible" },
+  { value: "ambos", label: "Recoger en punto local o envío" },
+] as const;
+
+/** Cómo se lee la entrega guardada en una publicación; null si no es una conocida. */
+export function textoDeEntrega(valor: string | null | undefined): string | null {
+  return [...DELIVERY_OPTIONS, ...ENTREGAS_ANTERIORES].find((opcion) => opcion.value === valor)?.label ?? null;
+}
+
 export const PRODUCT_CONDITION_VALUES = [
   "nuevo",
   "como_nuevo",

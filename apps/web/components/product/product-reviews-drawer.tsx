@@ -10,6 +10,7 @@ import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { loadSellerReviews } from "@/app/(marketplace)/reviews/actions";
 import type { ProductDetailReview } from "./types";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 export type DrawerReview = ProductDetailReview;
 
@@ -88,7 +89,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
       onCloseAutoFocus={(event) => { event.preventDefault(); opener.current?.focus(); }}>
       <div className="flex items-center gap-3 border-b border-border bg-card px-4 py-3">
         <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-card-2 text-brand">
-          {sellerAvatar ? <Image src={sellerAvatar} alt="" fill className="object-cover" unoptimized /> : sellerName.charAt(0).toUpperCase()}
+          {sellerAvatar ? <Image src={sellerAvatar} alt="" fill className="object-cover" unoptimized /> : inicialDeNombre(sellerName)}
         </div>
         <div className="min-w-0 flex-1">
           <DialogTitle className="truncate text-base">{sellerName}</DialogTitle>
@@ -104,7 +105,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
           const own = currentUserId === review.reviewer_id;
           return <article key={review.id} className="space-y-3 rounded-2xl border border-border bg-card p-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-card-2 font-medium text-brand">{publicProfileName(reviewer, "Usuario").charAt(0).toUpperCase()}</div>
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-card-2 font-medium text-brand">{inicialDeNombre(publicProfileName(reviewer, "Usuario"))}</div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5"><span className="truncate text-sm font-semibold">{publicProfileName(reviewer, "Usuario")}</span>{review.is_verified === true ? <VerifiedReviewLabel /> : null}</div>
                 <RatingStars rating={review.rating} size="sm" />

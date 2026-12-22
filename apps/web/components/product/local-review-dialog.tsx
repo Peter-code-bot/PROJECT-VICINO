@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { publishLocalReview } from "@/app/(marketplace)/reviews/actions";
 import type { OwnLocalReview } from "@/lib/reviews/contracts";
 import { localReviewReturnPath } from "@/lib/reviews/navigation";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 interface LocalReviewDialogProps {
   open: boolean;
@@ -96,7 +97,7 @@ function LocalReviewSession({ onClose, sellerId, sellerName, sellerAvatar, ownRe
           <form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
             <div className="flex items-center gap-3 rounded-xl bg-card-2 p-3">
               <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-card text-brand">
-                {sellerAvatar ? <Image src={sellerAvatar} alt="" fill className="object-cover" unoptimized /> : sellerName.charAt(0).toUpperCase()}
+                {sellerAvatar ? <Image src={sellerAvatar} alt="" fill className="object-cover" unoptimized /> : inicialDeNombre(sellerName)}
               </div>
               <p className="truncate text-sm font-semibold">{sellerName}</p>
             </div>

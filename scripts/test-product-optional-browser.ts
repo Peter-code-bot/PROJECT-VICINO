@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { DELIVERY_OPTIONS, textoDeEntrega } from '../packages/shared/src/validators/product';
 const web=path.resolve(__dirname,'../apps/web');
 const req=createRequire(path.join(web,'package.json'));
 const esbuild=req(req.resolve('esbuild',{paths:[req.resolve('tsx')]}));
@@ -18,6 +19,11 @@ function textGeometry(grid:Element){
  const overlaps=[];for(let i=0;i<texts.length;i++)for(let j=i+1;j<texts.length;j++)if(texts[i].index!==texts[j].index&&texts[i].rects.some(a=>texts[j].rects.some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)))overlaps.push([texts[i].text,texts[j].text]);
  return {outside,overlaps};
 }
+// Words drawn on more than one line, i.e. broken in the middle.
+function brokenWords(grid:Element){
+ return [...grid.querySelectorAll('span')].flatMap(span=>{const node=document.createTreeWalker(span,NodeFilter.SHOW_TEXT).nextNode();if(!node)return [];
+ return [...node.textContent!.matchAll(/\S+/g)].filter(word=>{const range=document.createRange();range.setStart(node,word.index);range.setEnd(node,word.index+word[0].length);return new Set([...range.getClientRects()].map(r=>Math.round(r.top))).size>1;}).map(word=>word[0]);});
+}
 async function main(){
  const mocks:Record<string,string>={
   'next/navigation':`export const useSearchParams=()=>new URLSearchParams();export const usePathname=()=>'/producto/prueba';export const useRouter=()=>({push(){},replace(){},back(){},refresh(){}});`,
@@ -26,7 +32,7 @@ async function main(){
   'next/image':`import React from 'react';export default function Image({fill,priority,sizes,...p}){return <img {...p}/>}`,
   'next/dynamic':`export default function dynamic(){return ()=>null}`,
   './actions':`async function send(name,id,fd){const r=await fetch('/action',{method:'POST',body:JSON.stringify({name,id,entries:[...fd.entries()]})});const data=await r.json();window.f.saved=data;return data.result?.error?data.result:undefined;}export const createProduct=fd=>send('createProduct',null,fd);export const updateProductFull=(id,fd)=>send('updateProductFull',id,fd);`,
-  '@/lib/supabase/client':`export const createClient=()=>({storage:{from(){throw Error('unexpected storage operation')}}});`,
+  '@/lib/supabase/client':`export const createClient=()=>({storage:{from(){const unexpected=()=>{throw Error('unexpected storage operation')};return {upload:unexpected,remove:unexpected}}}});`,
   '@/lib/haptics':`export const hapticMedium=async()=>{}`,
   '@sentry/nextjs':`export const captureException=e=>{window.f.reports.push(String(e))};export const captureMessage=()=>{}`,
   '@/lib/observability/reportar':`export const reportarError=e=>{window.f.reports.push(String(e))};export const reportarMensaje=()=>{}`,
@@ -53,7 +59,7 @@ async function main(){
  const initial={...product,descripcion:'Texto anterior',estado:'bueno',categories:[{slug:'comida',is_primary:true}],ubicacion_lat:19.04,ubicacion_lng:-98.21,tipo_entrega:'punto_encuentro',precio_negociable:false,allow_appointments:false};
  function Harness(){const [n,setN]=useState(0);f.mount=(next)=>{Object.assign(f,next);setN(x=>x+1)};
  if(f.view==='form')return <ProductForm key={n} userId={product.creador_id} mode={f.mode} initialValues={{...initial,...f.initial}}/>;
- const props={purchaseIntentKey:'local',product:{...product,...f.product},seller:{id:product.creador_id,nombre:'Vendedor de prueba'},reviews:[],coupons:[],extras:{},user:null,isFavorite:false,isOwner:false,deliveryLabel:'Mano a mano',categoryName:'Comida'};
+ const props={purchaseIntentKey:'local',product:{...product,...f.product},seller:{id:product.creador_id,nombre:'Vendedor de prueba'},reviews:[],coupons:[],extras:{},user:null,isFavorite:false,isOwner:false,deliveryLabel:f.deliveryLabel??'Punto de encuentro seguro',categoryName:'Comida'};
  return <><div id="mobile" className="lg:hidden"><ProductDetailMobile {...props}/></div><div id="desktop" className="hidden lg:block"><ProductDetailDesktop {...props}/></div></>;}
  createRoot(document.getElementById('root')).render(<Harness/>);`},bundle:true,write:false,platform:'browser',format:'iife',jsx:'automatic',tsconfig:path.join(web,'tsconfig.json'),define:{'process.env.NODE_ENV':'"production"','process.env':'{}'},plugins:[{name:'boundaries',setup(b:any){b.onResolve({filter:/.*/},(a:any)=>Object.hasOwn(mocks,a.path)?{path:a.path,namespace:'mock'}:undefined);b.onLoad({filter:/.*/,namespace:'mock'},(a:any)=>({contents:mocks[a.path],loader:'tsx',resolveDir:web}));}}]});
  const postcss=createRequire(req.resolve('@tailwindcss/postcss'))('postcss');
@@ -122,6 +128,17 @@ async function main(){
  pass(`${engineName} Q07 320 ${theme} text200% long unbroken color wraps inside cell without collisions`);
  }
  await page.evaluate(()=>{document.documentElement.style.fontSize='';});
+ // ENTREGA shows the seller's option as is, next to condition and color: no word may break on a narrow phone.
+ for(const width of [320,344,360,375]){
+ await page.setViewportSize({width,height:900});const broken:string[]=[];
+ for(const label of [...DELIVERY_OPTIONS.map(o=>o.label),...['pickup','envio','ambos'].map(v=>textoDeEntrega(v)!)]){
+ await page.evaluate(deliveryLabel=>(window as any).f.mount({view:'detail',deliveryLabel,product:{tipo:'producto',descripcion:'',estado:'como_nuevo',color:'Verde'}}),label);
+ await expect(page.locator('#mobile').getByText(label,{exact:true})).toBeVisible();
+ broken.push(...await page.locator('#mobile .grid.product-card-custom').evaluate(brokenWords));
+ }
+ assert.deepEqual(broken,[],`${width}px`);pass(`${engineName} ${width}px delivery options keep their words whole`);
+ }
+ await page.evaluate(()=>{delete (window as any).f.deliveryLabel;});
  await page.setViewportSize({width:390,height:900});
  for(let i=0;i<4;i++){
  const descripcion=i===1||i===3?'ok':'';const estado=i>=2?'bueno':'';
@@ -141,6 +158,15 @@ async function main(){
  await expect(page.locator('#mobile').getByText('ESTADO',{exact:true})).toHaveCount(estado?1:0);
  }
  pass(`${engineName} form matrix ${i}: native optional + create + edit cleanup + saved detail`);
+ }
+ // An option from before 20260411000003 is shown by name and survives an unrelated edit.
+ for(const [option,sent] of [[null,undefined],['paqueteria','paqueteria']] as const){
+ await page.evaluate(()=>{(window as any).f.saved=null;(window as any).f.mount({view:'form',mode:'edit',initial:{tipo_entrega:'ambos'}})});
+ const delivery=page.locator('select[name=tipo_entrega]');await expect(delivery.locator('option:checked')).toHaveText(textoDeEntrega('ambos')!);
+ if(option)await delivery.selectOption(option);await page.locator('[name=precio]').fill('30');
+ await page.getByRole('button',{name:'Guardar',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as any).f.saved?.writes.length)).toBe(1);
+ const [write]=await page.evaluate(()=>(window as any).f.saved.writes);assert.equal(write.precio,30);assert.equal(write.tipo_entrega,sent);
+ pass(`${engineName} edit from an old delivery option: ${sent??'kept'}`);
  }
  await page.evaluate(()=>{(window as any).f.saved=null;(window as any).f.mount({view:'form',mode:'create',initial:{tipo:'servicio',descripcion:'',estado:'bueno',color:'Verde',categories:[{slug:'servicios-hogar',is_primary:true}]}})});
  await expect(page.locator('select[name=estado]')).toHaveCount(0);await expect(page.locator('[name=color]')).toHaveCount(0);

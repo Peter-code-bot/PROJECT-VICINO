@@ -40,10 +40,9 @@
  * prueba lo que la boveda tiene AHORA (otra pestaña o el llavero pudieron
  * rotarla mientras se esperaba) y, si ya no esta, el cambio falla como vencida
  * sin tocar la cookie. Si nadie suelta el candado en TOPE_ESPERA_CANDADO_MS,
- * falla como sin red y todo se queda como estaba.
- * El paso 1 queda fuera: es de A, no de B. Orden: el
- * candado de B se pide sin tener el de auth-js, y getSession/setSession toman
- * el de auth-js ya dentro del de B, nunca al reves.
+ * falla como sin red y B queda intacta. El paso 1 queda fuera: es de A, no de
+ * B. Orden: el candado de B se pide sin tener el de auth-js, y
+ * getSession/setSession toman el de auth-js ya dentro del de B, nunca al reves.
  *
  * La navegacion (router.refresh + router.replace("/perfil")) la hace quien
  * llama: necesita el router y es la unica parte que no se puede probar aqui.
@@ -278,7 +277,7 @@ async function trasFalloDeAplicar(actual: Session, destino: Cuenta, puerto: Puer
  * prueba y se aplica lo que la boveda tiene ahora, no lo que traia quien
  * llamo. Si ya no esta (Quitar, o el llavero con un 4xx, mientras se
  * esperaba), falla como vencida sin tocar la cookie. Si otra pestaña no suelta
- * el candado, se rinde como sin red: nada corrio y se puede repetir.
+ * el candado, se rinde como sin red: `pasos` no corrio y se puede repetir.
  */
 async function conCandadoDeDestino(
   destino: Cuenta,

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toggleProductStatus } from "@/app/(marketplace)/vender/actions";
 import { DeleteListingDialog } from "@/components/product/delete-listing-dialog";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
+import { avisarError } from "@/lib/avisar-error";
 import { Pencil, Eye, EyeOff, Trash2 } from "lucide-react";
 
 interface ListingActionsProps {
@@ -27,6 +28,7 @@ export function ListingActions({ id, estatus: initialEstatus }: ListingActionsPr
         setEstatus(newStatus);
         return () => setEstatus(previous);
       },
+      onError: (e) => avisarError(e instanceof Error ? e.message : "No se pudo completar"),
       // No reconciliation: the server confirms exactly the newStatus we
       // requested or returns { error }, which triggers the rollback above.
     },

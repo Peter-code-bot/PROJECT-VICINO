@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AVISO_PRIVACIDAD_VERSION, TERMINOS_VERSION } from "@vicino/shared";
-import { cargarReal, sentryEspia } from "../../lib/pruebas/cargar-real";
+import { cargarReal, espia, sentryEspia } from "../../lib/pruebas/cargar-real";
 
 type Legal = typeof import("./legal");
 const UID = "00000000-0000-4000-8000-000000000001";
@@ -11,6 +11,7 @@ const STATE = { confirmed: true, documents: [{ documento: "terminos", version: T
 async function load(options: { user?: { id: string } | null; error?: object; data?: unknown } = {}) {
   const calls: Array<{ name: string; args: unknown }> = [];
   const sentry = sentryEspia();
+  const revalidatePath = espia<[string]>();
   const cliente = {
     auth: { getUser: async () => ({ data: { user: options.user === undefined ? { id: UID } : options.user } }) },
     rpc: async (name: string, args: unknown) => { calls.push({ name, args }); return { data: options.data ?? STATE, error: options.error ?? null }; },
@@ -18,9 +19,10 @@ async function load(options: { user?: { id: string } | null; error?: object; dat
   const legal = await cargarReal<Legal>("app/actions/legal.ts", { stubs: {
     "@/lib/supabase/server": { createClient: async () => cliente },
     "@/lib/rate-limit": { writeRateLimit: null, enforce: async () => ({ ok: true }) },
+    "@/lib/revalidate-session": { revalidatePath },
     "@sentry/nextjs": sentry,
   } });
-  return { legal, calls, sentry };
+  return { legal, calls, sentry, revalidatePath };
 }
 
 test("compatibilidad: el registro invisible anterior ya no escribe nada", async () => {
@@ -48,6 +50,16 @@ test("acción expresa manda versiones visibles y dos decisiones, nunca fecha/mod
   assert.deepEqual(f.calls, [{ name: "confirmar_documentos_cuenta", args: {
     p_terminos_version: TERMINOS_VERSION, p_aviso_version: AVISO_PRIVACIDAD_VERSION, p_acepta_terminos: true, p_acusa_aviso: true,
   } }]);
+});
+test("al confirmar se olvida el desvío que el navegador guardó; si no se confirmó, no", async () => {
+  // Quien llegó desviado desde el inicio de sesión tiene guardado que su destino
+  // lleva a esta pantalla: sin esto, aceptar lo deja en blanco, saltando entre las dos.
+  const f = await load();
+  await f.legal.confirmarDocumentosCuenta(INPUT);
+  assert.deepEqual(f.revalidatePath.llamadas, [["/confirmar-cuenta"]]);
+  const fallida = await load({ error: { code: "P0002", message: "sin perfil" } });
+  await fallida.legal.confirmarDocumentosCuenta(INPUT);
+  assert.deepEqual(fallida.revalidatePath.llamadas, []);
 });
 test("cambio de versión durante la petición devuelve error y no anuncia confirmación", async () => {
   const message = "Los documentos cambiaron. Recarga y revisa las versiones actuales.";

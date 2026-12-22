@@ -7,6 +7,7 @@ import { Clock, MessageSquare } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
 import { OffersList } from "@/components/solicitudes/offers-list";
 import { safeRequestReturn } from "@/lib/solicitudes/request-navigation";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -115,7 +116,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     .eq("request_id", id);
 
   // Fetch responses/offers
-  const { data: responses } = await supabase
+  const { data: allResponses } = await supabase
     .from("request_responses")
     .select(
       `
@@ -134,6 +135,10 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     )
     .eq("request_id", id)
     .order("created_at", { ascending: true });
+
+  // La oferta de una cuenta que ya no se puede ver llega con el perfil vacío, aunque el
+  // tipo diga que no. No se enseña, igual que lo suyo en el inicio y en la búsqueda.
+  const responses = allResponses?.filter((r) => r.profiles);
 
   // Check if current user already has an offer
   const userHasOffer =
@@ -183,7 +188,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
               />
             ) : (
               <span className="font-semibold text-foreground">
-                {publicProfileName(buyerProfile).charAt(0).toUpperCase()}
+                {inicialDeNombre(publicProfileName(buyerProfile))}
               </span>
             )}
           </div>

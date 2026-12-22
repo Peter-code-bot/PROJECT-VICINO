@@ -29,7 +29,7 @@ const BOTONES: { archivo: string; componente: string; props: object; enlaces: st
   { archivo: "components/product/product-detail-desktop.tsx", componente: "ProductDetailDesktop", props: ficha("pausado"), enlaces: [PREGUNTAR] },
   {
     archivo: "components/home/store-post.tsx", componente: "StorePost", enlaces: [PREGUNTAR],
-    props: { id: FICHA, storeId: VENDEDOR, href: null, store: "Panadería", letter: "P", tier: "nuevo", cat: "", when: "", title: "", price: 1, distance: "", rating: 0, count: 0, imgLabel: "" },
+    props: { id: FICHA, storeId: VENDEDOR, href: null, store: "Panadería", letter: "P", tier: "nuevo", cat: "", when: "", title: "", price: 1, rating: 0, count: 0, imgLabel: "" },
   },
   {
     archivo: "components/comunidades/post-card.tsx", componente: "PostCard", enlaces: [ESCRIBIR],
@@ -62,6 +62,7 @@ for (const { archivo, componente, props, enlaces } of BOTONES) {
           useState: (inicial: unknown) => [inicial, () => {}],
           useEffect: () => {},
           useMemo: (calcular: () => unknown) => calcular(),
+          useRef: (inicial: unknown) => ({ current: inicial }),
         },
         "next/link": { default: Link },
         "@/components/auth/auth-link": { default: Link },
