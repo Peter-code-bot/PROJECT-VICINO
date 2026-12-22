@@ -56,6 +56,9 @@ async function montar(
     contestar: async (): Promise<object> => ({ data: { status: base.status }, error: null }),
     /** Lo que pasa en la base mientras la foto sube. */
     alSubir: () => {},
+    guardar: async (): Promise<object> => ({ data: [{ id: "fila" }], error: null }),
+    /** Todas las solicitudes de la persona, también las que esta pantalla no conoce. */
+    solicitudes: async (): Promise<object> => ({ data: [], error: null }),
   };
   const { VerificationUpload } = await cargarReal<{ VerificationUpload: (props: object) => unknown }>(
     "app/seller/verificacion/verification-upload.tsx",
@@ -75,12 +78,16 @@ async function montar(
               select: (columnas: string) => ({
                 eq: (columna: string, valor: string) => ({
                   maybeSingle: () => { lecturas(columnas, columna, valor); return base.contestar(); },
+                  then: (bien: (respuesta: object) => void, mal: (motivo: unknown) => void) => {
+                    assert.deepEqual([columnas, columna, valor], ["selfie_url, ine_front_url, ine_back_url", "user_id", "u1"]);
+                    return base.solicitudes().then(bien, mal);
+                  },
                 }),
               }),
               update: (datos: Record<string, unknown>) => {
                 guardados.push(datos);
                 base.status = String(datos.status);
-                return { eq: () => ({ select: async () => ({ data: [{ id: "fila" }], error: null }) }) };
+                return { eq: () => ({ select: () => base.guardar() }) };
               },
               insert: (datos: Record<string, unknown>) => {
                 guardados.push(datos);
@@ -274,8 +281,30 @@ test("si aprueban la verificación mientras sube la foto, vuelve a revisión con
   pantalla.base.alSubir = () => { pantalla.base.status = "approved"; };
   await pantalla.elegir();
   assert.deepEqual(pantalla.guardados.map(({ status, selfie_url }) => [status, selfie_url]), [["pending", "u1/selfie"]]);
+  assert.match(pantalla.leer(), /Documento guardado/);
   assert.deepEqual(pantalla.borradas.llamadas, []);
 });
+
+const SIN_FOTOS = { selfie_url: null, ine_front_url: null, ine_back_url: null };
+const hay = (...solicitudes: object[]) => async () => ({ data: solicitudes, error: null });
+
+for (const [caso, solicitudes, seRetira] of [
+  ["ninguna solicitud la nombra", hay({ ...SIN_FOTOS, ine_front_url: "u1/ine_front" }), true],
+  ["la nombra una solicitud anterior", hay(SIN_FOTOS, { ...SIN_FOTOS, selfie_url: "u1/selfie" }), false],
+  ["la nombra con la dirección completa", hay({ ...SIN_FOTOS, selfie_url: "https://x.test/sign/verification-documents/u1/selfie?token=t" }), false],
+  ["las solicitudes no se pueden leer", async () => ({ data: null, error: { code: "42501" } }), false],
+  ["la lectura no contesta", () => new Promise<never>(() => {}), false],
+] as const) {
+  test(`si la foto no se pudo guardar y ${caso}, ${seRetira ? "se retira" : "se queda"}`, async () => {
+    const pantalla = await montar("pending");
+    pantalla.base.guardar = async () => ({ data: null, error: { code: "57014" } });
+    pantalla.base.solicitudes = solicitudes;
+    await pantalla.elegir();
+    await reposo(40);
+    assert.deepEqual(pantalla.borradas.llamadas, seRetira ? [[["u1/selfie"]]] : []);
+    assert.match(pantalla.leer(), /No se pudo guardar el documento\. Intenta de nuevo\./);
+  });
+}
 
 test("dos toques seguidos suben una sola foto", async () => {
   const pantalla = await montar("pending");
