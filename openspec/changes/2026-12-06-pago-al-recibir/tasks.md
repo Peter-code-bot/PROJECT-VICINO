@@ -407,7 +407,8 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   `desconectada` solo cambia `puede_cobrar`.
 - `pagos_iniciar_reserva(p_orden_id uuid, p_user_id uuid) RETURNS jsonb` -> `{operacion_id, monto,
   comision, cuenta_externa_id, pago_externo_id, estado_orden}`. `p_user_id` debe ser el comprador
-  (`PT404 orden_no_disponible`); `pendiente_pago` (`PT409 estado_no_permite`); cuenta del vendedor
+  (`PT404 orden_no_disponible`); `pendiente_pago` (`PT409 estado_no_permite`); desde
+  `20261223234000`, sin bloqueo entre las partes (`PT404 orden_no_disponible`); cuenta del vendedor
   igual a la de la orden, `activa` y con `puede_cobrar` (`PT409 cobro_suspendido`). Devuelve la
   `reservar` pendiente u `ok`; crea otra solo si no hay o la ultima fue `fallo` sin
   `pago_externo_id`.

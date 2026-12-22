@@ -211,6 +211,30 @@ export async function pruebasServicio(): Promise<void> {
     });
   });
 
+  await test("reserva: con un bloqueo entre las dos personas no se aparta el monto", async () => {
+    await sinRastro(async () => {
+      const iniciar = (o: string) => servicioDentro("SELECT pagos_iniciar_reserva($1,$2)", [o, A]);
+      const nueva = await ordenDentro(await nuevaVenta(), "pendiente_pago");
+      const empezada = await ordenDentro(await nuevaVenta(), "pendiente_pago");
+      const { operacion_id } = await iniciar(empezada);
+      const apartada = await ordenDentro(await nuevaVenta(), "autorizada");
+      for (const [quien, aQuien] of [[B, A], [A, B]]) {
+        await db.query("INSERT INTO user_blocks VALUES ($1,$2)", [quien, aQuien]);
+        // Tampoco la que ya tenia su intento: la pantalla no recibe con que pagar.
+        for (const o of [nueva, empezada]) await rejectsHint(() => iniciar(o), "PT404", "orden_no_disponible");
+        // La que ya se aparto contesta igual que sin bloqueo: con esa respuesta la pantalla pregunta como quedo.
+        await rejectsHint(() => iniciar(apartada), "PT409", "estado_no_permite");
+        await db.query("DELETE FROM user_blocks");
+      }
+      assert.deepEqual([(await ops(nueva)).length, (await ops(empezada)).length], [0, 1]);
+      // Un bloqueo con alguien mas no estorba; sin el bloqueo, cada una sigue donde iba.
+      await db.query("INSERT INTO user_blocks VALUES ($1,$2),($2,$1),($2,$3),($3,$2)", [A, C, B]);
+      assert.equal((await iniciar(empezada)).operacion_id, operacion_id);
+      await iniciar(nueva);
+      assert.deepEqual((await ops(nueva)).map((x) => [x.tipo, x.estado]), [["reservar", "pendiente"]]);
+    });
+  });
+
   await test("aplicar: autorizacion valida", async () => {
     await sinRastro(async () => {
       const v = await nuevaVenta({ chat });
