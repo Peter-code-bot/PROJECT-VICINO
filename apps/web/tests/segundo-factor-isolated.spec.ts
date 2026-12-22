@@ -222,6 +222,32 @@ test("inscripcion: quita el colgado, muestra QR y clave, rechaza un codigo malo 
   await page.waitForURL(`${ORIGEN}${RUTA_METRICAS_PRODUCTO}`);
 });
 
+test("tras un codigo malo el aviso queda a la vista aunque el campo este al borde de la pantalla", async ({ page }) => {
+  // Lo que ocupa la barra de abajo de /admin en un teléfono (--bottom-nav-h, sin zona segura).
+  const barra = 98;
+  await montar(page, { nivel: "aal1", factores: [], codigoBueno: "123456" });
+  await page.getByRole("button", { name: "Configurar app de autenticación" }).click();
+  const campo = page.getByLabel("Código de 6 dígitos de la app");
+  // El campo, justo encima de la barra: el sitio del aviso queda detrás o fuera.
+  const fondo = await campo.evaluate((input) => Math.ceil(window.scrollY + input.getBoundingClientRect().bottom));
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width, height: Math.min(height, fondo + barra) });
+  const hueco = await campo.evaluate((input: HTMLInputElement, alto) => {
+    window.scrollTo({ top: window.scrollY + input.getBoundingClientRect().bottom - (window.innerHeight - alto), behavior: "instant" });
+    input.focus({ preventScroll: true });
+    return window.innerHeight - alto - input.getBoundingClientRect().bottom;
+  }, barra);
+  expect(Math.abs(hueco)).toBeLessThanOrEqual(1);
+  await page.keyboard.type("654321");
+  await page.keyboard.press("Enter");
+  const aviso = page.getByRole("alert");
+  await expect(aviso).toContainText("El código no es correcto");
+  await expect.poll(() => aviso.evaluate((caja) => window.innerHeight - caja.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(barra - 1);
+  await expect(aviso).toBeInViewport({ ratio: 1 });
+  await expect(campo).toBeInViewport({ ratio: 1 });
+  await expect(campo).toBeFocused();
+});
+
 test("reto: con un factor verificado pide el codigo, enfoca el campo y vuelve al panel", async ({ page }) => {
   await montar(page, { nivel: "aal1", factores: [totp("bueno", "verified")], codigoBueno: "123456" });
   await expect(page.getByRole("heading", { name: "Escribe el código de tu app" })).toBeVisible();

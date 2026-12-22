@@ -37,10 +37,17 @@ export function FormularioCodigo({ id, etiqueta, textoBoton, onEnviar, enfocarAl
   const [enviando, setEnviando] = useState(false);
   const enCurso = useRef(false);
   const campo = useRef<HTMLInputElement>(null);
+  const aviso = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (enfocarAlMontar) campo.current?.focus();
   }, [enfocarAlMontar]);
+
+  // El aviso sale debajo del campo. Con el campo al borde de la pantalla quedaría
+  // fuera o detrás de la barra, y solo se vería el campo vaciarse sin explicación.
+  useEffect(() => {
+    if (fallo) aviso.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [fallo]);
 
   const idAyuda = `${id}-ayuda`;
   const idError = `${id}-error`;
@@ -104,7 +111,7 @@ export function FormularioCodigo({ id, etiqueta, textoBoton, onEnviar, enfocarAl
           Son 6 dígitos y cambian cada 30 segundos.
         </p>
       </div>
-      {fallo ? <AvisoDeFallo id={idError} fallo={fallo} /> : null}
+      {fallo ? <AvisoDeFallo ref={aviso} id={idError} fallo={fallo} /> : null}
       <Button type="submit" size="lg" loading={enviando} className="min-h-12 w-full">
         {textoBoton}
       </Button>

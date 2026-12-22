@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { AlertCircle } from "lucide-react";
 import { loginPara } from "@/lib/auth/acceso-invitado";
 import type { Fallo } from "@/lib/admin/segundo-factor";
@@ -12,13 +13,17 @@ export const RUTA_SEGUNDO_FACTOR = "/admin/segundo-factor";
  *
  * El texto va en el color de siempre sobre el fondo rojizo: el rojo de marca
  * sobre blanco no llega al contraste mínimo para texto pequeño.
+ *
+ * scroll-mb: si quien lo pinta lo lleva a la vista, no queda detrás de la
+ * barra de abajo de /admin.
  */
-export function AvisoDeFallo({ id, fallo }: { id?: string; fallo: Fallo }) {
+export function AvisoDeFallo({ id, fallo, ref }: { id?: string; fallo: Fallo; ref?: Ref<HTMLDivElement> }) {
   return (
     <div
+      ref={ref}
       id={id}
       role="alert"
-      className="flex gap-2 rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-foreground shadow-[inset_0_0_0_1px_rgba(255,59,48,0.35)]"
+      className="flex scroll-mb-(--bottom-nav-h) gap-2 rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-foreground shadow-[inset_0_0_0_1px_rgba(255,59,48,0.35)]"
     >
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--danger)]" aria-hidden="true" />
       <div className="min-w-0 space-y-1">
