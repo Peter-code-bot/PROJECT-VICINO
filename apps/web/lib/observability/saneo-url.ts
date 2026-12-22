@@ -318,17 +318,20 @@ export function ocultarTokenDeInvitacion(texto: string): string {
   );
 }
 
+/** Un caracter hexadecimal, tal cual o codificado una o mas veces: a, %61, %2561. */
+const HEXADECIMAL = "(?:[\\da-f]|%(?:25)*(?:3\\d|[46][1-6]))";
 /**
  * 64 caracteres hexadecimales seguidos, o mas: un token de invitacion fuera de
  * una URL, como en una cabecera con los parametros de la ruta. Sale la tira
- * entera y no solo 64: lo que va pegado delante (el 22 de un %22) correria la
- * coincidencia y dejaria a la vista el final del token.
+ * entera y no solo 64: lo que va pegado delante correria la coincidencia y
+ * dejaria a la vista el final del token.
  *
- * Lo que separa tramos (/, ? o #, codificados) se queda donde estaba: sin el,
- * un token detras de otro ya oculto dejaria de parecer un tramo aparte y la
- * segunda pasada daria otro texto.
+ * Un codigo de otra cosa justo delante (%22, %2F...) se queda donde estaba: su
+ * 22 no es del token, y sin la barra un token detras de otro ya oculto dejaria
+ * de parecer un tramo aparte y la segunda pasada daria otro texto. El grupo es
+ * perezoso para que un codigo que si es del token (%61) entre en la tira.
  */
-const HEXADECIMAL_LARGO = /(%(?:25)*(?:2f|3f|23))?[\da-f]{64,}/gi;
+const HEXADECIMAL_LARGO = new RegExp(`(%(?:25)*[\\da-f]{2})??${HEXADECIMAL}{64,}`, "gi");
 
 /** Cambia por `[token]` toda tira de 64 o mas caracteres hexadecimales. */
 export function ocultarHexadecimalLargo(texto: string): string {
