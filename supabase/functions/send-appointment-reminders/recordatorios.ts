@@ -78,13 +78,15 @@ const horaEnPuebla = (ms: number): number => (ms - DESFASE_PUEBLA_H * MS_HORA) %
 /**
  * El aviso de un dia antes sale la vispera a la hora de la cita, de una hora
  * antes a una despues. El de una cita de madrugada espera a que abra, y el de
- * una de noche se adelanta para salir antes de que cierre.
+ * una de noche se adelanta para salir antes de que cierre. Los topes van una
+ * hora hacia adentro para que quepa la ventana entera: cuatro corridas del cron
+ * para cualquier cita.
  */
 function tocaUnDiaAntes(cita: Cita, ahora: Date): boolean {
   const inicio = inicioDeLaCita(cita);
   if (inicio === null || cita.appointment_date !== fechasEnPuebla(ahora).manana) return false;
   const reloj = horaEnPuebla(ahora.getTime());
-  const aviso = Math.min(Math.max(horaEnPuebla(inicio), ABRE), CIERRA);
+  const aviso = Math.min(Math.max(horaEnPuebla(inicio), ABRE + MS_HORA), CIERRA - MS_HORA);
   return reloj >= ABRE && reloj < CIERRA && reloj > aviso - MS_HORA && reloj <= aviso + MS_HORA;
 }
 
@@ -103,6 +105,14 @@ function tituloDe(cita: Cita): string {
 }
 
 const horaDe = (cita: Cita): string => (cita.appointment_start ?? "").slice(0, 5);
+
+const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
+/** "martes 22". El aviso puede leerse tarde, y entonces «mañana» solo seria otro dia. */
+function diaDe(cita: Cita): string {
+  const fecha = new Date(`${cita.appointment_date}T00:00:00Z`);
+  return `${DIAS[fecha.getUTCDay()]} ${fecha.getUTCDate()}`;
+}
 
 /**
  * `para1d` y `para1h` son las citas confirmadas que aun no tienen ese aviso.
@@ -123,7 +133,7 @@ export function recordatoriosPorEnviar(
       avisos: avisosDe(cita, {
         tipo: "recordatorio_cita_1d",
         titulo: "Cita mañana",
-        mensaje: `Recordatorio: "${tituloDe(cita)}" mañana a las ${horaDe(cita)}`,
+        mensaje: `Recordatorio: "${tituloDe(cita)}" mañana, ${diaDe(cita)}, a las ${horaDe(cita)}`,
       }),
     })),
     ...de1h.map((cita): Recordatorio => ({
