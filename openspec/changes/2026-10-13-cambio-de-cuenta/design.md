@@ -436,7 +436,7 @@ abierta). Los tres leen la misma cookie con `estaAgregandoCuenta()`
    (paso 4) y, si no, caduca sola.
 3. **`login-form.tsx` y `register-form.tsx`**: con `?agregar=1` pintan arriba
    `AvisoAgregandoCuenta`: *"Estás agregando otra cuenta. La actual sigue
-   guardada en este teléfono."* con "Cancelar", que borra la cookie y vuelve a
+   guardada en este dispositivo."* con "Cancelar", que borra la cookie y vuelve a
    `/perfil`. El enlace cruzado entre las dos pantallas conserva `agregar=1`.
    El destino viaja en `next=/perfil`, que `destinoAutenticadoSeguro` acepta,
    así que la persona ve en el acto que entró con la cuenta nueva.
@@ -544,7 +544,7 @@ Tras el `res.ok` de `/api/account/delete` (`:35-40`) y antes de navegar a
 `/cuenta-eliminada`: `quitarDeBoveda(userId)`. La ruta ya hizo `signOut()`. Las
 demás cuentas se quedan en la bóveda: la persona borró **una** cuenta, no el
 teléfono. En `/cuenta-eliminada` no se ofrece cambiar a otra (es una página de
-despedida); al volver a `/login`, la fase 2 puede ofrecer "Continuar como @x".
+despedida); al volver a `/login` aparecen en "Continuar como" (T-32).
 
 ## Tabla de fallos
 
@@ -607,7 +607,8 @@ caducaba justo entonces. Se cubre igual porque el coste es una comprobación de
 ## La hoja "Cuentas" — `components/cuentas/hoja-cuentas.tsx`
 
 Sobre `BottomSheet` (`components/product/bottom-sheet.tsx`) con
-`side="bottom"`, `title="Cuentas"`. Hereda `data-modal-open` + Escape
+`title="Cuentas"` y `side="bottom"` (`"right"` desde la barra lateral de la
+computadora, T-31). Hereda `data-modal-open` + Escape
 (`bottom-sheet.tsx:67-77,84`), así que el botón Atrás de la APK la cierra sin
 hacer nada más (`capacitor-init.tsx:98-104`).
 
@@ -657,11 +658,39 @@ la hoja, el segundo el cajón.
 **Quitar** pide confirmación en la misma fila ("¿Quitar X de este teléfono?")
 antes de revocar; mientras revoca, la fila muestra un spinner.
 
+## En la computadora y en `/login` (T-31 y T-32, 22-dic-2026)
+
+**Barra lateral** (`components/layout/cuentas-en-barra.tsx`). La fila «Cuentas»
+va debajo de la de perfil y está siempre, también con una sola cuenta: es como
+se llega a "Agregar cuenta". Abre la hoja en un portal, porque la barra es
+`sticky` y dentro de ella quedaría por debajo del contenido. La barra también
+sale en el iPad apaisado: el panel de la derecha deja libre la barra de estado.
+Los textos de la hoja dicen "dispositivo" y no "teléfono".
+
+**`/login`** (`components/cuentas/continuar-como.tsx`). Un botón por cuenta
+guardada, con nombre y correo, encima del formulario; con `agregar=1` no sale,
+porque ahí se viene a entrar con otra. Al tocar uno:
+
+1. `olvidarDesvios()` borra los desvíos que recuerda el navegador: quien llegó a
+   `/login` desde `/perfil` volvería a `/login` ya con sesión. Va **antes** de
+   entrar, porque con sesión el proxy desvía también las acciones que salen de
+   `/login`. Si no se pudo, se entra cargando la app de nuevo.
+2. `aplicarCuenta` prueba la sesión guardada y la aplica. No `cambiarACuenta`:
+   el servidor ya dijo que no hay sesión, y con una cookie rechazada de esa misma
+   cuenta contestaría "listo" sin probar nada.
+3. Va al `next` de la dirección, revisado, a los 50 ms de siempre. Sin
+   `router.refresh()`: refrescar `/login` con sesión es pedir otro desvío.
+
+Vencida: sale de la bóveda, se dice y su correo queda escrito para entrar con la
+contraseña. Sin red: se dice y la cuenta se queda. Lo que ve quien abra la app
+son nombres y correos, lo mismo que ya enseñaba la hoja: quien no los quiera ahí
+tiene "Salir de todas las cuentas", que vacía la lista.
+
 ## Qué NO se toca
 
 OAuth (`native-oauth.ts`, `oauth-url-listener.tsx`, `callback-server/route.ts`),
 `signOut` de servidor (`app/(auth)/actions.ts`, lo usa `/confirmar-cuenta`), la
-Edge Function `delete-account`, `send-push`, el `Sidebar`, `SessionCache`
+Edge Function `delete-account`, `send-push`, `SessionCache`
 (solo se consulta la marca desde su `invalidSession`), y cualquier tabla. El
 `BottomSheet` y `UserAvatar` se usan tal cual. De `actions.ts` solo cambia la
 guarda de sesión de `signUp` (lee la cookie de agregar).

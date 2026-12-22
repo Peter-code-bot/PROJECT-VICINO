@@ -301,8 +301,9 @@ async function conCandadoDeDestino(
 
 /**
  * Pasos 3, 5 y 6 sin cuenta activa que guardar, con el candado de `destino`:
- * lo usa use-logout.ts tras cerrar la sesion activa, y RegistroCuentaActiva
- * para reintentar un cambio que aterrizo en la cuenta equivocada.
+ * lo usa use-logout.ts tras cerrar la sesion activa, RegistroCuentaActiva para
+ * reintentar un cambio que aterrizo en la cuenta equivocada, y «Continuar como»
+ * en /login, donde el servidor ya dijo que no hay sesion aunque quede la cookie.
  */
 export async function aplicarCuenta(destino: Cuenta, puerto: PuertoCambio): Promise<ResultadoCambio> {
   return conCandadoDeDestino(destino, puerto, async (vigente) => {

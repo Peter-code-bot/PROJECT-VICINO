@@ -22,7 +22,7 @@ const PANEL_BY_SIDE: Record<Side, string> = {
   bottom:
     "left-0 right-0 bottom-0 max-h-[85vh] rounded-t-[var(--r-lg)] border-t border-border",
   right:
-    "right-0 top-0 bottom-0 w-[min(480px,92vw)] border-l border-border",
+    "right-0 top-0 bottom-0 w-[min(480px,92vw)] border-l border-border pt-[env(safe-area-inset-top)]",
 };
 
 const ENTER_BY_SIDE: Record<Side, { hidden: string; visible: string }> = {

@@ -119,6 +119,37 @@ stop, keep the failed entries and the active session, and tell the user to
 retry. Only when all are revoked does it sign out the active one, empty the
 vault and navigate to `/login`.
 
+## ADDED Requirement: Accounts are reachable on a computer
+
+WHEN the sidebar is shown with a session, the system SHALL offer "Cuentas" right
+after the profile link, also with a single stored account, and open the same
+"Cuentas" sheet from the right. The profile link SHALL keep leading to
+`/perfil`. Without a session the row SHALL NOT be shown.
+
+## ADDED Requirement: /login offers the stored accounts
+
+WHEN `/login` is shown without `agregar=1` and the vault is not empty, the system
+SHALL offer one "Continuar como {nombre}" button per stored account, most
+recently used first, each with its email. It SHALL NOT ask for the password.
+
+### Scenario: Entering with a stored account
+
+- GIVEN there is no session and account A is stored
+- WHEN the user taps "Continuar como A"
+- THEN the client asks the server to forget the redirects the browser remembers BEFORE there is a session, validates A's tokens on the isolated client, stores the returned tokens and calls `auth.setSession`
+- AND navigates to the `next` of the address once it is checked by `destinoAutenticadoSeguro`, or loads that address anew if the redirects could not be forgotten
+- AND no other account can be tapped meanwhile
+
+### Scenario: The stored session is no longer valid
+
+- WHEN the validation of A's tokens gets a credential verdict
+- THEN A is removed from the vault, the form says "La sesión de A venció. Vuelve a entrar." and A's email is left written in the form
+
+### Scenario: No connection
+
+- WHEN the validation fails without a verdict
+- THEN A stays in the vault, the form says "Sin conexión. Inténtalo de nuevo." and the button can be tapped again
+
 ## ADDED Requirement: Account deletion purges the vault entry
 
 WHEN `/api/account/delete` succeeds, the client SHALL remove that account's

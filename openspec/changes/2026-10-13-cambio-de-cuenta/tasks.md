@@ -108,16 +108,17 @@
 
 ## FASE 2 — Opcional (tras ver la fase 1 en producción)
 
-- [ ] T-30 — No leídos **por cuenta** en la hoja (punto rojo en la cuenta
-      dormida que tiene mensajes). Requiere una lectura con el token dormido
-      o una RPC: se decide entonces.
-- [ ] T-31 — `Sidebar` de escritorio (`sidebar.tsx`): la misma hoja con
-      `side="right"` desde la fila de perfil (D5).
-- [ ] T-32 — En `/login` sin sesión y con bóveda no vacía: "Continuar como
-      @x" (lo que Instagram llama recordar datos de inicio de sesión). Cubre
-      también a quien rechaza los Términos al agregar una cuenta: el `signOut`
-      de servidor de `/confirmar-cuenta` lo deja en `/login` con A todavía en
-      la bóveda.
+- [x] T-30 — No leídos **por cuenta** en la hoja (punto rojo en la cuenta
+      dormida que tiene mensajes). Hecho con la bandeja unificada
+      (`openspec/changes/chat-multicuentas`) y detrás de su interruptor.
+- [x] T-31 — `Sidebar` de escritorio (`sidebar.tsx`): la misma hoja con
+      `side="right"` (D5). Con una fila propia, «Cuentas», debajo de la de
+      perfil, que sigue llevando a `/perfil`. Hecho el 22-dic-2026 (ver
+      `design.md`, "En la computadora y en `/login`").
+- [x] T-32 — En `/login` sin sesión y con bóveda no vacía: "Continuar como
+      @x" (lo que Instagram llama recordar datos de inicio de sesión). Hecho el
+      22-dic-2026. Quien rechaza los Términos al agregar una cuenta ya no lo
+      necesita: el "Cerrar sesión" de `/confirmar-cuenta` lo regresa a A.
 - [ ] T-33 — Push para todas las cuentas del dispositivo (D6=b): tabla
       `dispositivos_push` + `send-push`. **Es un change OpenSpec propio** con
       migración, grants por columna y RLS.
