@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { rutaParaTerminarBaja } from "../auth/identidad-reciente";
 import { REDACTADO } from "./saneo-coordenadas";
-import { sanearEvento } from "./saneo-ubicacion";
+import { sanearBreadcrumb, sanearEvento } from "./saneo-ubicacion";
 import {
   esUrlDeAdmin,
   exigeSinQuery,
@@ -281,6 +282,64 @@ test("el ?username= del onboarding no sale en ninguna URL", () => {
   assert.equal(sanearUrl("/perfil?username_disponible=1"), "/perfil?username_disponible=1");
 });
 
+test("una direccion escrita dentro de un texto de la consola pierde lo mismo que suelta", () => {
+  const CUENTA = "00000000-0000-4000-8000-00000000000a";
+  const enConfirmar = (url: string) => `https://vicinomarket.com/confirmar-cuenta?next=${encodeURIComponent(url)}`;
+  // Lo que escribe Next cuando falla la navegacion, al volver de Google o Apple.
+  const frase = (url: string, punto = "") => `Failed to fetch RSC payload for ${enConfirmar(url)}${punto} Falling back to browser navigation.`;
+  const miga = (texto: string) => ({
+    category: "console",
+    message: `${texto} TypeError: Load failed`,
+    data: { logger: "console", arguments: [texto, "sin direccion"] },
+  });
+  const entrada = miga(frase(rutaParaTerminarBaja(CUENTA), "."));
+  assert.ok(JSON.stringify(entrada).includes(CUENTA));
+  assert.deepEqual(sanearBreadcrumb(entrada), miga(frase("/configuracion")));
+  assert.deepEqual(sanearEvento({ breadcrumbs: [entrada] }).breadcrumbs, [miga(frase("/configuracion"))]);
+
+  const casos: Array<[string, string]> = [
+    ["500 en https://vicinomarket.com/admin/users?q=ana@example.invalid al cargar", "500 en https://vicinomarket.com/admin/users al cargar"],
+    ['pidio "https://vicinomarket.com/api/onboarding/usuario?username=ana" y (https://vicinomarket.com/rankings?lat=19.04)', 'pidio "https://vicinomarket.com/api/onboarding/usuario" y (https://vicinomarket.com/rankings)'],
+  ];
+  for (const [texto, esperado] of casos) assert.equal(sanearBreadcrumb({ message: texto })?.message, esperado);
+
+  // Sin nada que quitar sale el mismo objeto.
+  const limpia = { category: "console", message: "1/2 listo: ver https://vicinomarket.com/buscar?q=pan. ¿Seguir? y/n", data: { arguments: ["a/b"] } };
+  assert.equal(sanearBreadcrumb(limpia), limpia);
+});
+
+test("el id de la cuenta que se va a borrar no sale en ninguna URL", () => {
+  const CUENTA = "00000000-0000-4000-8000-00000000000a";
+  for (const pantalla of ["/configuracion", "/eliminar-cuenta"]) {
+    // La direccion la arma la app: si el parametro cambia de nombre, esto falla.
+    const vuelta = rutaParaTerminarBaja(CUENTA, pantalla);
+    assert.ok(vuelta.includes(CUENTA));
+    const enNext = (url: string) => `https://vicinomarket.com/auth/callback-server?next=${encodeURIComponent(url)}`;
+    const casos: Array<[string, string]> = [
+      [vuelta, pantalla],
+      [`https://vicinomarket.com${vuelta}`, `https://vicinomarket.com${pantalla}`],
+      [`GET ${vuelta}&_rsc=abc`, `GET ${pantalla}?_rsc=abc`],
+      // La vuelta de Google, de Apple y del correo, en la web y en la app.
+      [enNext(vuelta), enNext(pantalla)],
+      [`vicino://auth/callback?next=${encodeURIComponent(vuelta)}`, `vicino://auth/callback?next=${encodeURIComponent(pantalla)}`],
+      // Y esa vuelta dentro de otra direccion.
+      [`/login?next=${encodeURIComponent(enNext(vuelta))}`, `/login?next=${encodeURIComponent(enNext(pantalla))}`],
+    ];
+    for (const [entrada, esperada] of casos) assert.equal(sanearUrl(entrada), esperada, entrada);
+
+    const evento = sanearEvento({
+      transaction: `GET ${vuelta}`,
+      request: {
+        url: `https://vicinomarket.com${vuelta}`,
+        query_string: vuelta.slice(vuelta.indexOf("?") + 1),
+        headers: { referer: enNext(vuelta) },
+      },
+      breadcrumbs: [{ category: "navigation", data: { from: enNext(vuelta), to: vuelta } }],
+    });
+    assert.ok(!JSON.stringify(evento).includes(CUENTA), JSON.stringify(evento));
+  }
+});
+
 test("sanearEvento quita el dispositivo y el username de la peticion, los contextos y la transaccion", () => {
   const ruta = `${RUTA_WALLET}/${DISPOSITIVO}/registrations/${TIPO_DE_PASE}`;
   const evento = {
@@ -475,6 +534,178 @@ test("el token de invitacion tambien se oculta en la query como texto y en el ev
   assert.ok(!JSON.stringify(evento).toLowerCase().includes(T), JSON.stringify(evento));
 });
 
+test("el token de invitacion se oculta tambien tras barras repetidas, tal cual o codificadas", () => {
+  // Sintetico y de baja entropia, para que el escaneo de secretos no lo confunda con una llave.
+  const T = "ab".repeat(32);
+  const casos: Array<[string, string]> = [
+    // Dos barras o mas en cada separador: antes de comunidades, antes de unirse y antes del token.
+    [`/comunidades/unirse//${T}`, "/comunidades/unirse//[token]"],
+    [`/comunidades//unirse/${T}`, "/comunidades//unirse/[token]"],
+    [`//comunidades/unirse/${T}`, "//comunidades/unirse/[token]"],
+    [`///comunidades///unirse///${T}/qr`, "///comunidades///unirse///[token]/qr"],
+    [`https://vicinomarket.com/comunidades/unirse//${T}?x=1`, "https://vicinomarket.com/comunidades/unirse//[token]?x=1"],
+    [
+      `https://vicinomarket.com//comunidades//unirse//${T}#ancla`,
+      "https://vicinomarket.com//comunidades//unirse//[token]#ancla",
+    ],
+    [`GET /comunidades//unirse//${T}`, "GET /comunidades//unirse//[token]"],
+    // Codificadas (%2F%2F), dos veces (%252F%252F) y mezcladas con las barras tal cual.
+    [`/login?next=%2Fcomunidades%2Funirse%2F%2F${T}`, "/login?next=%2Fcomunidades%2Funirse%2F%2F[token]"],
+    [
+      `/login?next=%2F%2Fcomunidades%2F%2Funirse%2F%2F${T}&x=1`,
+      "/login?next=%2F%2Fcomunidades%2F%2Funirse%2F%2F[token]&x=1",
+    ],
+    [
+      `/login?next=%252Fcomunidades%252F%252Funirse%252F%252F${T}`,
+      "/login?next=%252Fcomunidades%252F%252Funirse%252F%252F[token]",
+    ],
+    [
+      `/login?next=%2fcomunidades%2F%252funirse/%2F${T}%2Fqr`,
+      "/login?next=%2fcomunidades%2F%252funirse/%2F[token]%2Fqr",
+    ],
+    [`/comunidades/%2Funirse%2F/${T}`, "/comunidades/%2Funirse%2F/[token]"],
+  ];
+  for (const [entrada, esperada] of casos) {
+    const limpia = sanearUrl(entrada);
+    assert.equal(limpia, esperada, entrada);
+    assert.ok(!limpia.toLowerCase().includes(T), limpia);
+    assert.equal(sanearUrl(limpia), limpia, `segunda pasada de ${entrada}`);
+  }
+  // En la query suelta: el valor de un parametro, codificado o no.
+  assert.equal(
+    sanearParametros(`next=%2Fcomunidades%2F%2Funirse%2F%2F${T}`),
+    "next=%2Fcomunidades%2F%2Funirse%2F%2F[token]",
+  );
+  assert.equal(sanearParametros(`?a=1&next=/comunidades//unirse//${T}`), "?a=1&next=/comunidades//unirse//[token]");
+  assert.equal(quitarQuery(`GET /comunidades/unirse//${T}?x=1`), "GET /comunidades/unirse//[token]");
+  // En una miga de navegacion y en el evento (query como texto y como objeto).
+  const miga = sanearBreadcrumb({
+    category: "navigation",
+    data: { from: `/comunidades//unirse//${T}`, to: `https://vicinomarket.com/comunidades/unirse/%2F${T}/qr` },
+  });
+  assert.deepEqual(miga?.data, {
+    from: "/comunidades//unirse//[token]",
+    to: "https://vicinomarket.com/comunidades/unirse/%2F[token]/qr",
+  });
+  const evento = sanearEvento({
+    request: {
+      url: `https://vicinomarket.com/login?next=%2Fcomunidades%2F%2Funirse%2F%2F${T}`,
+      query_string: `next=%252Fcomunidades%252F%252Funirse%252F%252F${T}`,
+    },
+    breadcrumbs: [{ category: "http", data: { url: "/login", "http.query": { next: `%2Fcomunidades%2F/unirse/%2F${T}` } } }],
+  });
+  assert.deepEqual(evento.request, {
+    url: "https://vicinomarket.com/login?next=%2Fcomunidades%2F%2Funirse%2F%2F[token]",
+    query_string: "next=%252Fcomunidades%252F%252Funirse%252F%252F[token]",
+  });
+  assert.deepEqual(evento.breadcrumbs?.[0]?.data, {
+    url: "/login",
+    "http.query": { next: "%2Fcomunidades%2F/unirse/%2F[token]" },
+  });
+  for (const limpio of [miga, evento]) {
+    assert.ok(!JSON.stringify(limpio).toLowerCase().includes(T), JSON.stringify(limpio));
+  }
+  // Sin tramo detras de las barras, o en una ruta que solo se parece, no hay nada que ocultar.
+  for (const texto of [
+    "/comunidades/unirse/",
+    "/comunidades/unirse//",
+    "/comunidades//unirse///",
+    "/comunidades/unirse//?x=1",
+    "/comunidades/unirse//#ancla",
+    "/login?next=%2Fcomunidades%2Funirse%2F%2F",
+    "/login?next=%2Fcomunidades%2Funirse%2F%2F&x=1",
+    "/comunidades//otra-cosa//abc",
+    "/micomunidades//unirse//abc",
+  ]) {
+    assert.equal(ocultarTokenDeInvitacion(texto), texto);
+    assert.equal(sanearUrl(texto), texto);
+  }
+  // Lineal: tiras enormes de barras, delante o detras de comunidades y unirse, no lo cuelgan.
+  const inicio = Date.now();
+  ocultarTokenDeInvitacion(`unirse${"/".repeat(200_000)}comunidades`);
+  ocultarTokenDeInvitacion(`/comunidades${"/".repeat(200_000)}unirse`);
+  ocultarTokenDeInvitacion(`/comunidades${"%2F".repeat(60_000)}`);
+  ocultarTokenDeInvitacion(`/comunidades/unirse${"%2F".repeat(60_000)}?`);
+  ocultarTokenDeInvitacion(`/comunidades/unirse/${"%252F".repeat(40_000)}`);
+  ocultarTokenDeInvitacion("/comunidades/unirse".repeat(20_000));
+  assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
+});
+
+test("con el prefijo de invitacion repetido, el token es lo que va tras el ultimo", () => {
+  // Sintetico y de baja entropia, para que el escaneo de secretos no lo confunda con una llave.
+  const T = "ab".repeat(32);
+  const casos: Array<[string, string]> = [
+    [`/comunidades/unirse/comunidades/unirse/${T}`, "/comunidades/unirse/comunidades/unirse/[token]"],
+    [`/comunidades/unirse//comunidades/unirse/${T}`, "/comunidades/unirse//comunidades/unirse/[token]"],
+    [`/comunidades//unirse/comunidades/unirse/${T}`, "/comunidades//unirse/comunidades/unirse/[token]"],
+    // Tres veces, en cualquier mayuscula, y con lo que sigue al token.
+    [
+      `/comunidades/unirse/comunidades/unirse///comunidades//unirse//${T}/qr?x=1`,
+      "/comunidades/unirse/comunidades/unirse///comunidades//unirse//[token]/qr?x=1",
+    ],
+    [`/Comunidades/Unirse/COMUNIDADES/UNIRSE/${T.toUpperCase()}`, "/Comunidades/Unirse/COMUNIDADES/UNIRSE/[token]"],
+    // Con host, y con el metodo delante.
+    [
+      `https://vicinomarket.com/comunidades/unirse//comunidades/unirse/${T}?x=1`,
+      "https://vicinomarket.com/comunidades/unirse//comunidades/unirse/[token]?x=1",
+    ],
+    [
+      `https://vicinomarket.com/comunidades/unirse/comunidades/unirse/${T}#ancla`,
+      "https://vicinomarket.com/comunidades/unirse/comunidades/unirse/[token]#ancla",
+    ],
+    [`GET /comunidades//unirse/comunidades/unirse/${T}`, "GET /comunidades//unirse/comunidades/unirse/[token]"],
+    // En el next= del login: tal cual, codificado, dos veces y mezclado.
+    [
+      `/login?next=/comunidades/unirse/comunidades/unirse/${T}&x=1`,
+      "/login?next=/comunidades/unirse/comunidades/unirse/[token]&x=1",
+    ],
+    [
+      `/login?next=%2Fcomunidades%2Funirse%2Fcomunidades%2Funirse%2F${T}&x=1`,
+      "/login?next=%2Fcomunidades%2Funirse%2Fcomunidades%2Funirse%2F[token]&x=1",
+    ],
+    [
+      `/login?next=%2Fcomunidades%2Funirse%2F%2Fcomunidades%2Funirse%2F${T}`,
+      "/login?next=%2Fcomunidades%2Funirse%2F%2Fcomunidades%2Funirse%2F[token]",
+    ],
+    [
+      `/login?next=%2fcomunidades%2F%2funirse%2fcomunidades%2Funirse%2f${T}%2Fqr`,
+      "/login?next=%2fcomunidades%2F%2funirse%2fcomunidades%2Funirse%2f[token]%2Fqr",
+    ],
+    [
+      `/login?next=%252Fcomunidades%252Funirse%252Fcomunidades%252Funirse%252F${T}`,
+      "/login?next=%252Fcomunidades%252Funirse%252Fcomunidades%252Funirse%252F[token]",
+    ],
+    [`/comunidades/unirse/%2Fcomunidades%2Funirse/${T}`, "/comunidades/unirse/%2Fcomunidades%2Funirse/[token]"],
+  ];
+  for (const [entrada, esperada] of casos) {
+    const limpia = sanearUrl(entrada);
+    assert.equal(limpia, esperada, entrada);
+    assert.ok(!limpia.toLowerCase().includes(T), limpia);
+    assert.equal(sanearUrl(limpia), limpia, `segunda pasada de ${entrada}`);
+  }
+  assert.equal(
+    sanearParametros(`next=%2Fcomunidades%2Funirse%2F%2Fcomunidades%2Funirse%2F${T}`),
+    "next=%2Fcomunidades%2Funirse%2F%2Fcomunidades%2Funirse%2F[token]",
+  );
+  assert.equal(
+    quitarQuery(`GET /comunidades/unirse/comunidades/unirse/${T}?x=1`),
+    "GET /comunidades/unirse/comunidades/unirse/[token]",
+  );
+  // Un tramo que solo empieza como el prefijo es un tramo como cualquier otro.
+  assert.equal(sanearUrl("/comunidades/unirse/comunidades"), "/comunidades/unirse/[token]");
+  assert.equal(sanearUrl("/comunidades/unirse/comunidades?x=1"), "/comunidades/unirse/[token]?x=1");
+  assert.equal(sanearUrl(`/comunidades/unirse/comunidades${T}`), "/comunidades/unirse/[token]");
+  // Lineal: el prefijo miles de veces, y tiras enormes de barras alrededor del segundo, no lo cuelgan.
+  const inicio = Date.now();
+  ocultarTokenDeInvitacion("/comunidades/unirse/".repeat(20_000));
+  ocultarTokenDeInvitacion("/comunidades/unirse/comunidades////////".repeat(10_000));
+  ocultarTokenDeInvitacion(`/comunidades/unirse${"/".repeat(200_000)}comunidades/unirse/x`);
+  ocultarTokenDeInvitacion(`/comunidades/unirse/comunidades${"/".repeat(200_000)}`);
+  ocultarTokenDeInvitacion(`/comunidades/unirse/comunidades${"%2F".repeat(60_000)}unirse`);
+  ocultarTokenDeInvitacion(`/comunidades/unirse${"%252F".repeat(40_000)}comunidades%252Funirse%252F`);
+  assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
+});
+
 test("una tira de 64 hexadecimales o mas sale entera como [token], fuera de toda URL", () => {
   // Sintetico y de baja entropia, para que el escaneo de secretos no lo confunda con una llave.
   const T = "ab".repeat(32);
@@ -495,5 +726,30 @@ test("una tira de 64 hexadecimales o mas sale entera como [token], fuera de toda
   // Lineal: tiras de 63 una tras otra no lo cuelgan.
   const inicio = Date.now();
   ocultarHexadecimalLargo(`${corto}-`.repeat(5_000));
+  assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
+});
+
+test("lo que el SDK de Upstash escribe en la consola llega a Sentry sin las ordenes que mando", () => {
+  // «Failed to record analytics»: lo escribe el SDK, con el error entero, si el freno contesta y su analitica no.
+  const ordenes = JSON.stringify([["zincrby", "rl:auth:events:1", 1, { identifier: "otp:v:ana@example.invalid" }]]);
+  const error = Object.assign(new Error(`ERR max daily request limit exceeded, command was: ${ordenes}`), { name: "UpstashError" });
+  const miga = {
+    category: "console",
+    message: `Failed to record analytics ${error}`,
+    data: { logger: "console", arguments: ["Failed to record analytics", error] },
+  };
+  assert.deepEqual(sanearBreadcrumb(miga), {
+    category: "console",
+    message: "Failed to record analytics UpstashError: ERR max daily request limit exceeded",
+    data: { logger: "console", arguments: ["Failed to record analytics", "UpstashError: ERR max daily request limit exceeded"] },
+  });
+  // Cualquier otro error pasa tal cual, con su pila.
+  const otra = { category: "console", message: "fallo Error: x", data: { arguments: ["fallo", new Error("x")] } };
+  assert.equal(sanearBreadcrumb(otra), otra);
+});
+
+test("una direccion con miles de digitos dentro de una frase no frena la pagina", () => {
+  const inicio = Date.now();
+  sanearBreadcrumb({ category: "console", message: `ver https://vicinomarket.com/?${"1".repeat(100_000)}a=1` });
   assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
 });

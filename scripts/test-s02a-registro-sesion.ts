@@ -16,6 +16,11 @@ const web = fileURLToPath(new URL("../apps/web", import.meta.url));
 const copies = new Map<string, string>();
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 const missing = { name: "AuthSessionMissingError", status: 400 };
+/** Sesión abierta hace un momento con el correo de recuperación. */
+const recuperacion = () => {
+  const amr = [{ method: "recovery", timestamp: Math.floor(Date.now() / 1000) }];
+  return `e30.${Buffer.from(JSON.stringify({ amr })).toString("base64url")}.firma`;
+};
 
 function fixture(options: any = {}) {
   const calls: unknown[] = [];
@@ -37,6 +42,7 @@ function fixture(options: any = {}) {
       if (options.throws) throw new Error("offline");
       return { data: { user: options.user ?? null }, error: options.error ?? null };
     },
+    getSession: async () => ({ data: { session: options.user ? { access_token: recuperacion() } : null }, error: null }),
     signUp: async (input: unknown) => {
       calls.push(input);
       if (options.signupFn) return options.signupFn(input);
@@ -83,7 +89,7 @@ async function load(file: string, state: ReturnType<typeof fixture>) {
     copies.set(file, output.outputFiles[0].text);
   }
   const module = { exports: {} as any };
-  const context = vm.createContext({ module, exports: module.exports, require, state, URL, URLSearchParams, Headers, Request, Response, AbortSignal, Date: (state as any).clock ?? Date,
+  const context = vm.createContext({ module, exports: module.exports, require, state, URL, URLSearchParams, Headers, Request, Response, AbortSignal, atob, TextDecoder, Date: (state as any).clock ?? Date,
     process: { env: { UPSTASH_REDIS_REST_URL: "https://synthetic.invalid", UPSTASH_REDIS_REST_TOKEN: "synthetic", NEXT_PUBLIC_SUPABASE_URL: "https://synthetic.invalid", NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic", NEXT_PUBLIC_SITE_URL: "https://app.invalid" } },
     fetch: () => { throw new Error("NETWORK_FORBIDDEN"); }, console: { ...console, error: () => {} },
   });

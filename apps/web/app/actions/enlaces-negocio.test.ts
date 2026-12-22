@@ -82,6 +82,23 @@ test("sin sesion, la cubeta es un resumen con fecha de la primera IP de x-forwar
   assert.deepEqual(Object.keys((f.llamadas[0]?.args ?? {}) as object).sort(), ["p_canal", "p_vendedor_id"]);
 });
 
+test("con VICINO_SAL_CUBETAS el resumen lleva la sal: sin ella no se puede deshacer probando todas las IP", (t) => {
+  const entrada = { userId: null, ip: "203.0.113.9", dia: "2026-12-21" };
+  const previa = process.env.VICINO_SAL_CUBETAS;
+  t.after(() => {
+    if (previa === undefined) delete process.env.VICINO_SAL_CUBETAS;
+    else process.env.VICINO_SAL_CUBETAS = previa;
+  });
+  delete process.env.VICINO_SAL_CUBETAS;
+  const sinSal = cubetaDeClic(entrada);
+  process.env.VICINO_SAL_CUBETAS = "una-sal-de-prueba-larga";
+  const conSal = cubetaDeClic(entrada);
+  assert.match(conSal, /^clic-ip:[A-Za-z0-9_-]{22}$/);
+  assert.notEqual(conSal, sinSal);
+  process.env.VICINO_SAL_CUBETAS = "otra-sal-de-prueba-larga";
+  assert.notEqual(cubetaDeClic(entrada), conSal);
+});
+
 test("entrada invalida (canal desconocido, id que no es uuid, clave extra, basura) no llega al RPC", async () => {
   const f = await cargar();
   assert.deepEqual(await f.acciones.registrarClicEnlaceNegocio({ vendedorId: VENDEDOR, canal: "snapchat" }), { registrado: false });

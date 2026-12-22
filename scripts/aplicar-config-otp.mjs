@@ -39,6 +39,11 @@
  *   plantilla + asunto           El cuerpo pasa a llevar el código, y termina
  *                                en la línea "@dominio #código" que es lo que
  *                                mira iOS para ofrecer el autorrelleno.
+ *   correo de «magic link»       Lo manda signInWithOtp a quien YA tiene
+ *                                cuenta. La app solo lo pide para confirmar
+ *                                que eres tú antes de eliminarla
+ *                                (app/api/account/delete/codigo). De fábrica
+ *                                viene en inglés, con un enlace y sin código.
  *
  * Y, si hay RESEND_SMTP_PASS, el SMTP propio. Esto último no es cosmético:
  * sin SMTP propio, Supabase impone DOS correos por hora para todo el proyecto,
@@ -78,14 +83,27 @@ const DOMINIO = "vicinomarket.com";
 // dominio sea el mismo que el del sitio donde está el campo, y solo entonces
 // ofrece el código en el teclado. Cualquier cosa escrita debajo la anula, así
 // que ahí no va nada más.
-const PLANTILLA = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;color:#1a1a1a;">
+const correoConCodigo = ({ para, aviso, enlace = "" }) => `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;color:#1a1a1a;">
   <h1 style="font-size:20px;font-weight:700;margin:0 0 8px;color:#1F5A4E;">Tu código de VICINO</h1>
-  <p style="font-size:15px;line-height:1.5;margin:0 0 24px;color:#555555;">Escríbelo en la app para confirmar tu cuenta.</p>
+  <p style="font-size:15px;line-height:1.5;margin:0 0 24px;color:#555555;">${para}</p>
   <p style="font-size:34px;font-weight:700;letter-spacing:10px;text-align:center;margin:0 0 24px;padding:18px 0;background:#F4ECE0;border-radius:12px;color:#1F5A4E;">{{ .Token }}</p>
-  <p style="font-size:14px;line-height:1.5;margin:0 0 20px;color:#555555;">Vence en 10 minutos. Si tú no creaste una cuenta en VICINO, ignora este correo.</p>
-  <p style="font-size:13px;line-height:1.5;margin:0 0 28px;color:#888888;">¿No puedes escribirlo? <a href="{{ .ConfirmationURL }}" style="color:#1F5A4E;">Confirma desde este enlace</a>.</p>
+  <p style="font-size:14px;line-height:1.5;margin:0 0 20px;color:#555555;">Vence en 10 minutos. ${aviso}</p>${enlace}
   <p style="font-size:12px;color:#aaaaaa;margin:0;">@${DOMINIO} #{{ .Token }}</p>
 </div>`;
+
+const PLANTILLA = correoConCodigo({
+  para: "Escríbelo en la app para confirmar tu cuenta.",
+  aviso: "Si tú no creaste una cuenta en VICINO, ignora este correo.",
+  enlace: `
+  <p style="font-size:13px;line-height:1.5;margin:0 0 28px;color:#888888;">¿No puedes escribirlo? <a href="{{ .ConfirmationURL }}" style="color:#1F5A4E;">Confirma desde este enlace</a>.</p>`,
+});
+
+// Sin enlace a propósito: hay filtros de correo que abren los enlaces antes que
+// la persona, y abrirlo gasta el código.
+const PLANTILLA_IDENTIDAD = correoConCodigo({
+  para: "Escríbelo en la app para confirmar que eres tú.",
+  aviso: "No se lo des a nadie. Si tú no lo pediste, ignora este correo: a tu cuenta no le pasa nada.",
+});
 
 function leerEnv(ruta, clave) {
   try {
@@ -124,6 +142,8 @@ const cambios = {
   mailer_otp_exp: 600,
   mailer_subjects_confirmation: "Tu código de VICINO",
   mailer_templates_confirmation_content: PLANTILLA,
+  mailer_subjects_magic_link: "Tu código de VICINO",
+  mailer_templates_magic_link_content: PLANTILLA_IDENTIDAD,
 };
 
 const clave = process.env.RESEND_SMTP_PASS;

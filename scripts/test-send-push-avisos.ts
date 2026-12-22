@@ -1,32 +1,45 @@
 /**
- * PT07: badge real y limpieza de tokens UNREGISTERED en send-push.
+ * send-push: globo real, a que telefonos se avisa y que pasa con los tokens que
+ * FCM ya no conoce. Sin red: FCM, Google y la base son falsos.
  *
- *   apps/web/node_modules/.bin/jiti scripts/test-send-push-avisos.ts
+ *   pnpm exec tsx --test scripts/test-send-push-avisos.ts
  */
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { createRequire } from "node:module";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
+  avisarTelefonos,
   construirAps,
   contarNoLeidos,
   esTokenMuerto,
+  leerTelefonos,
   soltarTokenMuerto,
 } from "../supabase/functions/send-push/avisos.ts";
 
-// Base de datos falsa: registra los filtros y devuelve lo que diga cada tabla.
+const require = createRequire(import.meta.url);
+const esbuild = require(require.resolve("esbuild", { paths: [require.resolve("tsx")] }));
+
+// Base de datos falsa: registra lo que se le pide y devuelve lo que diga cada tabla.
 type Resp = { data?: unknown; error?: unknown; count?: number | null };
 function dbFalsa(respuestas: Record<string, Resp | ((filtros: string[]) => Resp)>) {
   const llamadas: { tabla: string; filtros: string[] }[] = [];
   return {
     llamadas,
+    rpc: async () => ({ data: true, error: null }),
     from(tabla: string) {
       const filtros: string[] = [];
       llamadas.push({ tabla, filtros });
       const clave = () => {
-        if (tabla !== "chats") return tabla;
+        if (tabla !== "chats" || filtros.some((f) => f.startsWith("id="))) return tabla;
         return filtros.some((f) => f.startsWith("comprador_id")) ? "chats:comprador" : "chats:vendedor";
       };
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "update", "neq"]) b[m] = (..._: unknown[]) => b;
+      for (const m of ["select", "neq", "single"]) b[m] = (..._: unknown[]) => b;
+      b.delete = () => { filtros.push("borrar"); return b; };
+      b.order = (col: string, { ascending }: { ascending: boolean }) => { filtros.push(`${col} ${ascending ? "asc" : "desc"}`); return b; };
+      b.limit = (filas: number) => { filtros.push(`${filas} filas`); return b; };
       b.eq = (col: string, val: unknown) => { filtros.push(`${col}=${String(val)}`); return b; };
       b.then = (ok: (r: Resp) => unknown, ko: (e: unknown) => unknown) => {
         const r = respuestas[clave()];
@@ -99,15 +112,120 @@ test("construirAps: badge null omite la clave; numeros se recortan", () => {
   assert.equal("badge" in construirAps("T", "C", Number.NaN), false);
 });
 
-test("soltarTokenMuerto: compare-and-set por id Y token", async () => {
-  const db = dbFalsa({ profiles: { data: [{ id: "u1" }] } });
+test("soltarTokenMuerto: quita ese telefono y solo si sigue siendo de la cuenta", async () => {
+  const db = dbFalsa({ dispositivos_push: { data: [{ token: "tok-A" }] } });
   const r = await soltarTokenMuerto(db, "u1", "tok-A");
   assert.deepEqual(r, { ok: true, filas: 1 });
-  assert.deepEqual(db.llamadas[0].filtros, ["id=u1", "fcm_token=tok-A"]);
+  assert.deepEqual(db.llamadas, [{ tabla: "dispositivos_push", filtros: ["borrar", "user_id=u1", "token=tok-A"] }]);
 });
 
-test("soltarTokenMuerto: token ya cambiado = 0 filas; error = fallo, no exito", async () => {
-  assert.deepEqual(await soltarTokenMuerto(dbFalsa({ profiles: { data: [] } }), "u1", "viejo"), { ok: true, filas: 0 });
-  const r = await soltarTokenMuerto(dbFalsa({ profiles: { error: { code: "42501" } } }), "u1", "tok");
+test("soltarTokenMuerto: si ya no estaba = 0 filas; error = fallo, no exito", async () => {
+  assert.deepEqual(await soltarTokenMuerto(dbFalsa({ dispositivos_push: { data: [] } }), "u1", "viejo"), { ok: true, filas: 0 });
+  const r = await soltarTokenMuerto(dbFalsa({ dispositivos_push: { error: { code: "42501" } } }), "u1", "tok");
   assert.equal(r.ok, false);
+});
+
+test("leerTelefonos: los de la cuenta, del mas reciente al mas viejo y con tope", async () => {
+  const db = dbFalsa({ dispositivos_push: { data: [{ token: "t2" }, { token: "t1" }] } });
+  assert.deepEqual(await leerTelefonos(db, "u1"), ["t2", "t1"]);
+  assert.deepEqual(db.llamadas, [{ tabla: "dispositivos_push", filtros: ["user_id=u1", "registrado_en desc", "10 filas"] }]);
+});
+
+test("leerTelefonos: no poder leerlos es un error, no una cuenta sin telefonos", async () => {
+  await assert.rejects(leerTelefonos(dbFalsa({ dispositivos_push: { error: { code: "42P01" } } }), "u1"), /42P01/);
+});
+
+test("avisarTelefonos: lo que falla en un telefono no frena a los demas", async () => {
+  const db = dbFalsa({ dispositivos_push: { data: [{ token: "t-muerto" }] } });
+  const respuestas: Record<string, () => Response> = {
+    "t-roto": () => { throw new TypeError("sin red"); },
+    "t-500": () => new Response("<html>", { status: 500 }),
+    "t-muerto": () => new Response(FCM_UNREGISTERED, { status: 404 }),
+    "t-bien": () => new Response("{}"),
+  };
+  const envios = await avisarTelefonos(db, "u1", Object.keys(respuestas), async (token) => respuestas[token]());
+  assert.deepEqual(envios, ["fallo", "fallo", "quitado", "enviado"]);
+  assert.deepEqual(db.llamadas.map((l) => l.filtros), [["borrar", "user_id=u1", "token=t-muerto"]]);
+});
+
+test("avisarTelefonos: un token muerto que no se pudo quitar cuenta como fallo", async () => {
+  const db = dbFalsa({ dispositivos_push: { error: { code: "42501" } } });
+  const envios = await avisarTelefonos(db, "u1", ["t1"], async () => new Response(FCM_UNREGISTERED, { status: 404 }));
+  assert.deepEqual(envios, ["fallo"]);
+});
+
+/** Un mensaje nuevo de "comprador" para "vendedor", por la funcion entera. */
+async function mensajeNuevo(telefonos: Resp, fcm: (token: string) => Response) {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const entorno: Record<string, string> = {
+    SB_SECRET_KEY: "secreto",
+    FIREBASE_SERVICE_ACCOUNT: JSON.stringify({ project_id: "p", private_key: privateKey.export({ type: "pkcs8", format: "pem" }) }),
+  };
+  const db = dbFalsa({
+    chats: { data: { comprador_id: "comprador", vendedor_id: "vendedor" } },
+    notifications: { count: 0 },
+    "chats:comprador": { data: [] },
+    "chats:vendedor": { data: [{ no_leidos_vendedor: 3 }] },
+    dispositivos_push: (filtros) => filtros.includes("borrar") ? { data: [{ token: "x" }] } : telefonos,
+  });
+  const avisos: Record<string, any> = {};
+  const fetch = async (url: string, { body }: { body: string }) => {
+    if (url.startsWith("https://oauth2.googleapis.com/")) return Response.json({ access_token: "a" });
+    const { message } = JSON.parse(body);
+    avisos[message.token] = message;
+    return fcm(message.token);
+  };
+  const { outputFiles: [{ text }] } = await esbuild.build({
+    entryPoints: [fileURLToPath(new URL("../supabase/functions/send-push/index.ts", import.meta.url))],
+    bundle: true, platform: "node", format: "cjs", write: false,
+  });
+  let atender = async (_: Request): Promise<Response> => { throw new Error("la funcion no llamo a serve()"); };
+  const remotos = { serve: (fn: typeof atender) => { atender = fn; }, createClient: () => db };
+  new Function("require", "module", "Deno", "fetch", text)(
+    () => remotos, { exports: {} }, { env: { get: (nombre: string) => entorno[nombre] } }, fetch);
+  const respuesta = await atender(new Request("https://x.test", {
+    method: "POST",
+    headers: { authorization: "Bearer secreto" },
+    body: JSON.stringify({ type: "INSERT", table: "messages", record: { id: "m1", chat_id: "c1", autor_id: "comprador", texto: "hola" } }),
+  }));
+  return { status: respuesta.status, cuerpo: await respuesta.json(), avisos, llamadas: db.llamadas };
+}
+
+test("la funcion avisa a todos los telefonos de quien recibe y quita el que ya no existe", async () => {
+  const { status, cuerpo, avisos, llamadas } = await mensajeNuevo(
+    { data: [{ token: "t1" }, { token: "t2" }, { token: "t3" }] },
+    (token) => token === "t2" ? new Response(FCM_UNREGISTERED, { status: 404 }) : new Response("{}"),
+  );
+  assert.deepEqual([status, cuerpo], [200, { success: true, targetId: "m1" }]);
+  assert.deepEqual(Object.keys(avisos), ["t1", "t2", "t3"]);
+  for (const aviso of Object.values(avisos)) {
+    assert.deepEqual(aviso.notification, { title: "Nuevo mensaje en Vicino", body: "hola" });
+    assert.deepEqual(aviso.data, { url: "/chat/c1", recordId: "m1" });
+    assert.equal(aviso.apns.payload.aps.badge, 3);
+  }
+  assert.deepEqual(llamadas.filter((l) => l.tabla === "dispositivos_push").map((l) => l.filtros), [
+    ["user_id=vendedor", "registrado_en desc", "10 filas"],
+    ["borrar", "user_id=vendedor", "token=t2"],
+  ]);
+});
+
+test("la funcion: sin telefonos vivos se ignora; un fallo de FCM o de la base se ve como 500", async () => {
+  const nadie = await mensajeNuevo({ data: [] }, () => new Response("{}"));
+  assert.deepEqual([nadie.status, nadie.cuerpo.ignored, nadie.avisos], [200, true, {}]);
+  const muertos = await mensajeNuevo({ data: [{ token: "t1" }] }, () => new Response(FCM_UNREGISTERED, { status: 404 }));
+  assert.deepEqual([muertos.status, muertos.cuerpo.ignored], [200, true]);
+  const conFallo = await mensajeNuevo({ data: [{ token: "t1" }, { token: "t2" }] }, (t) => new Response("{}", { status: t === "t1" ? 200 : 503 }));
+  assert.equal(conFallo.status, 500);
+  assert.equal((await mensajeNuevo({ error: { code: "42P01" } }, () => new Response("{}"))).status, 500);
+});
+
+test("ningun token llega a los registros", async (t) => {
+  const escrito: unknown[] = [];
+  for (const nivel of ["log", "info", "warn", "error"] as const) t.mock.method(console, nivel, (...args: unknown[]) => { escrito.push(...args); });
+  await mensajeNuevo({ data: [{ token: "tok-muerto" }, { token: "tok-500" }, { token: "tok-roto" }] }, (token) => {
+    if (token === "tok-roto") throw new TypeError("sin red");
+    return token === "tok-muerto" ? new Response(FCM_UNREGISTERED, { status: 404 }) : new Response("boom", { status: 500 });
+  });
+  assert.ok(escrito.length >= 3);
+  assert.doesNotMatch(escrito.map(String).join("\n"), /tok-/);
 });

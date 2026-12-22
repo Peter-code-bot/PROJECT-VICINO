@@ -39,9 +39,9 @@ export type ResultadoEnvioWhatsApp =
       mensajeUsuario: string;
       /**
        * true cuando NO se sabe si el mensaje salio (sin respuesta, tiempo
-       * agotado, o Meta respondio 2xx sin un identificador usable). En ese
-       * caso el mensaje debe quedar 'pendiente', nunca 'fallido': reenviarlo
-       * podria duplicarlo en el telefono del cliente.
+       * agotado, Meta fallo por dentro, o respondio 2xx sin un identificador
+       * usable). En ese caso el mensaje debe quedar 'pendiente', nunca
+       * 'fallido': reenviarlo podria duplicarlo en el telefono del cliente.
        */
       sinConfirmar: boolean;
     };
@@ -59,6 +59,14 @@ const RE_PHONE_NUMBER_ID = /^[0-9]{5,32}$/;
 const RE_WA_ID = /^[1-9][0-9]{6,15}$/;
 const RE_WAMID = /^[A-Za-z0-9._+/=-]{10,200}$/;
 const TIMEOUT_POR_DEFECTO_MS = 15_000;
+
+/**
+ * Codigos con los que Meta reconoce una falla suya sin decir la causa: 1 (posible
+ * error del servidor), 2 y 131016 (servicio caido) y 131000 (error desconocido al
+ * enviar). Los demas explican un rechazo. Tabla de errores de la Cloud API,
+ * consultada el 22-dic-2026.
+ */
+const CODIGOS_DE_FALLO_INTERNO = new Set([1, 2, 131000, 131016]);
 
 interface ErrorGraph {
   message?: unknown;
@@ -167,8 +175,9 @@ export async function enviarTextoWhatsApp(cliente: ClienteGraph, envio: EnvioTex
   }
 
   const { codigo, detalle } = leerError(r.json, cliente.token);
-  if (codigo === null && r.status >= 500) {
-    return fallo(null, `HTTP ${r.status}: ${detalle}`, `WhatsApp no está disponible en este momento (HTTP ${r.status}). Intenta en unos minutos.`);
+  // Un 5xx puede llegar cuando Meta ya acepto el mensaje.
+  if (r.status >= 500 && (codigo === null || CODIGOS_DE_FALLO_INTERNO.has(codigo))) {
+    return fallo(codigo, `HTTP ${r.status}: ${detalle}`, MENSAJE_SIN_CONFIRMAR, true);
   }
   return fallo(codigo, `HTTP ${r.status}: ${detalle}`, codigo === null ? `Meta rechazó la solicitud (HTTP ${r.status}).` : mensajeParaUsuario(codigo));
 }

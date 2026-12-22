@@ -1,0 +1,98 @@
+import { timingSafeEqual } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import * as Sentry from "@sentry/nextjs";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const HORA_MS = 60 * 60 * 1000;
+const DIA_MS = 24 * HORA_MS;
+/**
+ * Aunque Vercel se salte una corrida, la siguiente todavia avisa. La hora de mas
+ * es porque cada corrida puede salir hasta 59 minutos tarde.
+ */
+const TOPE_DE_SILENCIO_MS = 3 * DIA_MS + HORA_MS;
+
+/**
+ * Lo ultimo que recibio es de hace uno a tres dias: se acaba de callar. Lo que
+ * lleva mas tiempo asi ya se aviso, y lo que nunca ha recibido nada no se usa,
+ * como el numero de prueba de Meta: ninguno de los dos avisa cada dia.
+ */
+function seAcabaDeCallar(ultimo: string | null | undefined, ahora: number): boolean {
+  if (!ultimo) return false;
+  const silencio = ahora - Date.parse(ultimo);
+  return silencio > DIA_MS && silencio <= TOPE_DE_SILENCIO_MS;
+}
+
+/**
+ * Avisa en Sentry si Meta venia mandando mensajes de WhatsApp y lleva 24 horas
+ * sin mandar nada. Cuando se cae el webhook no falla nada: la bandeja solo se
+ * queda quieta, y sin esto no se entera nadie.
+ *
+ * Un numero que se calla mientras los demas reciben queda como advertencia,
+ * porque puede ser un dia sin clientes. Vercel Cron la llama una vez al dia
+ * (apps/web/vercel.json), igual que a wallet-sync: el aviso llega uno o dos dias
+ * despues de lo ultimo que se recibio, tres si Vercel se salta una corrida.
+ */
+async function revisar(request: NextRequest) {
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret) {
+    return NextResponse.json({ ok: false, error: "CRON_SECRET not configured" }, { status: 500 });
+  }
+  const esperado = Buffer.from(`Bearer ${cronSecret}`);
+  const recibido = Buffer.from(request.headers.get("authorization") ?? "");
+  if (recibido.length !== esperado.length || !timingSafeEqual(recibido, esperado)) {
+    return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  }
+  if (!BANDEJA_WHATSAPP_ACTIVA) return NextResponse.json({ ok: true, omitido: "bandeja_apagada" });
+
+  const ahora = Date.now();
+  const suConversacion = { referencedTable: "conversaciones_whatsapp" };
+  const supabase = createAdminClient();
+  const [canales, recibidos] = await Promise.all([
+    // Cada numero con la conversacion donde le escribieron por ultima vez. Con la
+    // llave nombrada, porque hay dos entre estas tablas.
+    supabase
+      .from("canales_whatsapp")
+      .select("id, conversaciones_whatsapp!conversaciones_whatsapp_canal_id_fkey(ultimo_entrante_at)")
+      .eq("estado", "activo")
+      .lt("created_at", new Date(ahora - DIA_MS).toISOString())
+      .order("ultimo_entrante_at", { ...suConversacion, ascending: false, nullsFirst: false })
+      .limit(1, suConversacion),
+    // Lo ultimo que mando Meta, de cualquier numero: mensajes, entregados o leidos.
+    supabase.from("eventos_webhook_whatsapp").select("recibido_at").order("recibido_at", { ascending: false }).limit(1),
+  ]);
+  if (canales.error || recibidos.error) {
+    Sentry.captureException(canales.error ?? recibidos.error, { tags: { action: "cron_whatsapp_latido" } });
+    return NextResponse.json({ ok: false, error: "query_failed" }, { status: 500 });
+  }
+
+  const callados = canales.data.filter((c) => seAcabaDeCallar(c.conversaciones_whatsapp[0]?.ultimo_entrante_at, ahora));
+  const ultimo = recibidos.data[0]?.recibido_at;
+  const sinAvisos = canales.data.length > 0 && seAcabaDeCallar(ultimo, ahora);
+  if (sinAvisos) {
+    // Con la hora de lo ultimo recibido, cada caida es otro problema. Sentry avisa
+    // cuando se abre uno: en uno compartido, si nadie lo cerro, no diria nada.
+    Sentry.captureMessage("WhatsApp: Meta lleva 24 horas sin mandar nada", {
+      level: "error",
+      fingerprint: ["cron_whatsapp_latido", String(ultimo)],
+      tags: { action: "cron_whatsapp_latido" },
+      extra: { ultimo },
+    });
+  } else {
+    for (const { id } of callados) {
+      Sentry.captureMessage("WhatsApp: un numero activo lleva 24 horas sin recibir mensajes", {
+        level: "warning",
+        fingerprint: ["cron_whatsapp_latido", id],
+        tags: { action: "cron_whatsapp_latido" },
+        extra: { canal: id },
+      });
+    }
+  }
+  return NextResponse.json({ ok: true, activos: canales.data.length, callados: callados.length, sinAvisos });
+}
+
+export const GET = revisar;
+export const POST = revisar;

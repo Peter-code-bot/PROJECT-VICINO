@@ -29,6 +29,8 @@
  *   admin que caduca en /admin/users?q=... deja la busqueda en el next.
  * - El parametro username de cualquier query: el onboarding prueba el @usuario
  *   que escribe la persona en /api/onboarding/usuario?username=...
+ * - El parametro eliminar: el id de la cuenta que se va a borrar, cuando la
+ *   persona vuelve de identificarse (rutaParaTerminarBaja).
  * - En la RUTA, aunque no haya query: el identificador del dispositivo de
  *   Apple Wallet (/api/wallet/apple/v1/devices/<dispositivo>/...), que lo
  *   identifica de forma estable. Sale como [redactado].
@@ -69,9 +71,10 @@ const PROFUNDIDAD_MAXIMA = 4;
 
 /**
  * Parametros que identifican a una persona: el @usuario que se prueba en el
- * onboarding. Solo la clave exacta, en mayusculas o minusculas.
+ * onboarding y la cuenta que se va a borrar. Solo la clave exacta, en
+ * mayusculas o minusculas.
  */
-const PARAMETROS_DE_PERSONA: ReadonlySet<string> = new Set(["username"]);
+const PARAMETROS_DE_PERSONA: ReadonlySet<string> = new Set(["username", "eliminar"]);
 
 /**
  * El segmento del dispositivo en la ruta del servicio web de Apple Wallet, en
@@ -277,6 +280,8 @@ function sanearConMetodo(texto: string, sinQuery: boolean, profundidad: number):
  * Los cuantificadores no se anidan: cada alternativa gasta caracteres distintos.
  */
 const BARRA = "(?:/|%(?:25)*2f)";
+/** Una barra o varias seguidas, de cualquier forma: el router lee `//` como `/`. */
+const BARRAS = `(?:${BARRA})+`;
 /** El tramo termina en una barra, en ? o # (tal cual o codificados), en & o en un espacio. */
 const FIN_DE_TRAMO = `(?!${BARRA}|%(?:25)*(?:3f|23))[^?#&\\s]`;
 /**
@@ -284,8 +289,20 @@ const FIN_DE_TRAMO = `(?!${BARRA}|%(?:25)*(?:3f|23))[^?#&\\s]`;
  * secreto que deja entrar a una comunidad. Se reemplaza lo que haya, sea o no
  * hexadecimal, en cualquier mayuscula y con las barras codificadas (el
  * `next=` del login las lleva asi).
+ *
+ * Entre `comunidades`, `unirse` y el tramo puede haber varias barras, y el
+ * prefijo sale tal cual llego. Delante de `comunidades` basta una: si hay mas,
+ * la busqueda empieza en la ultima y las de antes quedan fuera, igual de
+ * intactas. Repetir ese primer separador haria que el tiempo creciera con el
+ * cuadrado de una tira larga de barras.
+ *
+ * Si tras el prefijo viene otro `comunidades/unirse/`, ese `comunidades` no es
+ * el token: la busqueda sigue, y se reemplaza el tramo que va tras el ultimo.
  */
-const TOKEN_DE_INVITACION = new RegExp(`(${BARRA}comunidades${BARRA}unirse${BARRA})((?:${FIN_DE_TRAMO})+)`, "gi");
+const TOKEN_DE_INVITACION = new RegExp(
+  `(${BARRA}comunidades${BARRAS}unirse${BARRAS})(?!comunidades${BARRAS}unirse${BARRA})((?:${FIN_DE_TRAMO})+)`,
+  "gi",
+);
 const TOKEN_YA_OCULTO = /^(?:\[token\]|%5btoken%5d)$/i;
 
 /**
@@ -317,6 +334,19 @@ export function ocultarHexadecimalLargo(texto: string): string {
 /** URL absoluta o relativa (o "METODO url") sin lo que no debe llegar a Sentry. */
 export function sanearUrl(url: string): string {
   return sanearConMetodo(ocultarTokenDeInvitacion(url), false, 0);
+}
+
+/**
+ * Una URL absoluta dentro de un texto mas largo: lo que escribe console, el
+ * segundo candidato de un srcset, un style con url(...), el CSS de una hoja.
+ * Una coma seguida de espacio separa candidatos de srcset; una coma pegada es
+ * parte de la URL.
+ */
+const URL_INCRUSTADA = /(?:https?|wss?):\/\/(?:[^\s"'()<>,]|,(?!\s))+/gi;
+
+/** El texto con cada URL absoluta que lleve dentro saneada, y lo demas tal cual. */
+export function sanearUrlsIncrustadas(texto: string): string {
+  return texto.includes("://") ? texto.replace(URL_INCRUSTADA, (url) => sanearUrl(url)) : texto;
 }
 
 /** La URL (o "METODO url") sin query ni fragmento. */

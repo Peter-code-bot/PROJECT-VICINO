@@ -110,7 +110,8 @@ function palabrasDe(clave: string): string[] {
     .replace(/([a-z\d])([A-Z])/g, "$1_$2")
     .toLowerCase()
     .split(/[^a-z\d]+/)
-    .map((palabra) => palabra.replace(/\d+$/, ""))
+    // Sin el numero del final. Con /\d+$/ una tira de miles de digitos y una letra tarda minutos.
+    .map((palabra) => palabra.replace(/\d+/g, (n, desde: number) => (desde + n.length === palabra.length ? "" : n)))
     .filter(Boolean);
 }
 
