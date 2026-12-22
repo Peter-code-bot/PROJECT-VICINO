@@ -60,8 +60,8 @@ Negocio abre /seller/bandeja
             2. Graph API: POST /{version}/{phone_number_id}/messages (token del servidor)
             3. rpc cerrar_envio_whatsapp: 'enviado' + wamid (y aplica el estado huerfano si
                Meta se adelanto), o 'fallido' + codigo de Meta. Si NO se pudo confirmar
-               (sin red, tiempo agotado, 2xx sin id) se queda 'pendiente' y se avisa: no
-               se invita a reenviar algo que quiza ya llego.
+               (sin red, tiempo agotado, 2xx sin id, 5xx por una falla de Meta) se queda
+               'pendiente' y se avisa: no se invita a reenviar algo que quiza ya llego.
 ```
 
 ## Donde esta cada cosa
@@ -69,8 +69,9 @@ Negocio abre /seller/bandeja
 | Pieza | Archivo |
 | --- | --- |
 | Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261217100000_bandeja_whatsapp.sql` |
-| Arnes que la ejecuta en un Postgres embebido (120 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
+| Arnes que la ejecuta en un Postgres embebido (130 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
 | Webhook (GET verificacion, POST avisos) | `apps/web/app/api/webhooks/whatsapp/route.ts` |
+| Revision diaria: avisa si Meta, o un numero, deja de mandar durante 24 h | `apps/web/app/api/cron/whatsapp-latido/route.ts` (Vercel Cron, `apps/web/vercel.json`) |
 | Cliente de Graph (enviar texto, marcar leido; `server-only`) | `apps/web/lib/whatsapp/graph.ts` |
 | Frases para la persona, etiquetas y constantes compartidas | `apps/web/lib/whatsapp/presentacion.ts` |
 | Firma HMAC y comparacion en tiempo constante | `apps/web/lib/whatsapp/firma.ts` |
@@ -98,7 +99,7 @@ Negocio abre /seller/bandeja
   pasar por la ruta. Si pasa la primera y falla la segunda (P0401), los dos secretos
   divergen: la ruta responde 401 y lo reporta a Sentry en el acto, porque si no Meta
   reintentaria 7 dias y luego descartaria los mensajes sin que nadie lo viera. Asi
-  **Vercel no necesita la service_role key**.
+  **el webhook no necesita la service_role key** (la tarea diaria si la usa).
 - **Idempotencia**: huella sha256 del cuerpo (Meta reintenta hasta 7 dias lo que no ve con
   200) y unicidad por `wamid`. Un reintento responde 200 `duplicado: true` sin escribir.
 - **Estados que se adelantan**: Meta puede mandar `sent`/`delivered` antes de que el
@@ -283,6 +284,32 @@ conversacion en la bandeja y respondiendo desde ahi. Si el permiso esta y sigue 
 revisar en el paso 7 que el system user tenga asignada la cuenta de WhatsApp, y en el paso 20
 que el Phone number ID sea el de esa cuenta.
 
+### Si Sentry avisa que WhatsApp lleva 24 horas sin recibir nada
+
+Lo revisa una tarea diaria de Vercel (09:30 en Puebla), asi que llega uno o dos dias despues
+de lo ultimo que se recibio (tres si Vercel se salta una corrida). Solo avisa de lo que se
+acaba de callar: lo que venia recibiendo y lleva entre uno y tres dias sin recibir nada. Un
+numero que nunca ha recibido nada, o que lleva mas de tres dias asi, no avisa. Hay dos avisos:
+
+| Aviso | Que significa |
+| --- | --- |
+| Error «Meta lleva 24 horas sin mandar nada» | ningun numero recibio nada, ni mensajes ni palomitas: lo mas probable es una caida. Con un solo numero conectado puede ser un dia sin clientes; con el de prueba de Meta sale despues de cada dia de pruebas |
+| Advertencia «un numero activo lleva 24 horas sin recibir mensajes» | los demas si reciben: casi siempre es un negocio al que nadie le escribio ese dia. En `canal` viene el id del numero, nunca el telefono |
+
+1. Escribirle a ese numero desde un celular (con el de prueba de Meta, uno de los autorizados
+   en el paso 4). Si el aviso es el error, a cada numero activo. Si el mensaje sale en la
+   bandeja, no hay falla. Hacerlo tambien al conectar o reactivar un numero: esta tarea no
+   nota uno que nunca ha recibido nada.
+2. Si no sale, mandar un aviso con `scripts/whatsapp-simular-webhook.mjs` (abajo). Si ese si
+   entra, el problema esta en Meta: pasos 18 y 19. Si tampoco entra, esta en VICINO: la
+   respuesta del script dice la causa.
+3. Un numero que no se va a usar se pausa en `/admin/whatsapp`: los pausados no avisan.
+
+Cada caida abre su propio problema en Sentry y sale ahi unos dos dias seguidos. Despues no
+se repite aunque siga caida: el problema abierto es lo que recuerda que falta arreglarla.
+Las advertencias se juntan en un problema por numero: al revisarlo hay que marcarlo como
+resuelto, o la siguiente de ese numero no avisa.
+
 ## Como probar sin Meta
 
 Con el App Secret en el entorno de la terminal (no en el repo):
@@ -310,7 +337,7 @@ ejecuta la migracion completa en un **PostgreSQL embebido** (PGlite,
 `@electric-sql/pglite` con pgcrypto, devDependency de la raiz; hasta el 16-dic-2026 era
 `embedded-postgres`) imitando lo minimo de Supabase (roles
 anon/authenticated, `auth.uid()`, `vault.decrypted_secrets`, `has_role`, `profiles`,
-`user_roles`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (16-dic-2026) son 123
+`user_roles`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (22-dic-2026) son 130
 comprobaciones en verde, y CI las corre en el job de pruebas unitarias: privilegios y RLS, firma valida/invalida/mal formada (P0401),
 cuerpo no JSON y con U+0000, duplicados por cuerpo y por wamid, contactos que no son array,
 timestamps del futuro, avisos fuera de orden, numero no conectado (evento recortado),
@@ -355,8 +382,10 @@ El bloque VERIFY de la migracion reproduce lo esencial contra produccion.
 - **D10** Pausar = no responder; sigue recibiendo. Solo el equipo pausa, reactiva y
   desconecta (un control que el propio negocio pudiera deshacer no seria un control). El
   boton de pausa para el negocio es una decision aparte (T-53).
-- **D11** Un envio que no se pudo confirmar (sin red, tiempo agotado, 2xx sin id) se queda
-  'pendiente' y la pantalla pide esperar; nunca se marca 'fallido' ni se invita a reenviar.
+- **D11** Un envio que no se pudo confirmar (sin red, tiempo agotado, falla interna de Meta con
+  un 5xx, 2xx sin id) se queda 'pendiente' y la pantalla dice que pudo haber llegado y que
+  repetirlo puede duplicarlo; nunca se marca 'fallido' ni se invita a reenviar. No promete una
+  palomita: sin el id que da Meta, los estados de ese mensaje no encuentran su fila.
 - **D12** Al navegador solo viaja el codigo de un envio fallido, traducido por
   `mensajeParaUsuario`; el detalle crudo de Meta se queda en la base y en Sentry.
 - **D13** Un fallo de firma es `P0401` (codigo propio) y no `42501`, para que un fallo de
@@ -383,18 +412,19 @@ evento crudo guardaba 7 dias mensajes de numeros sin conectar; el arnes SQL vivi
 del repo y las pruebas no corrian en CI. El resto (robustez, textos y documentacion),
 tambien.
 
-Los 5 que quedaron en parte (lo que falta esta en Pendientes):
+Los 5 que quedaron en parte (el 2, el 3 y el 4 se cerraron el 21-dic-2026; lo que falta esta en
+Pendientes):
 
 1. La llamada DIRECTA al RPC del webhook con la llave anon (sin pasar por la ruta) sigue
    siendo posible, como la de cualquier RPC publico del proyecto: lo forjado ya muere en la
    ruta y el RPC tiene `statement_timeout` de 8 s, pero a quien llame a PostgREST directo la
    base todavia le calcula un HMAC por peticion.
-2. La cubeta del freno por IP del webhook ya es un HMAC con sal (`VICINO_SAL_CUBETAS`); la
-   de los clics de la fase 1 (`lib/perfil/cubeta-clic.ts`) sigue siendo sha256 sin sal.
-3. Se quito el refresco redundante tras responder, pero marcar como leida revalida la lista
-   en cada apertura aunque no haya cambiado nada.
-4. Un cambio del secreto en un solo lado ya avisa en Sentry al instante; falta el "latido"
-   que avise si el webhook deja de recibir avisos 24 h.
+2. (Cerrado.) La cubeta del freno por IP del webhook y la de los clics de la fase 1
+   (`lib/perfil/cubeta-clic.ts`) son el mismo HMAC con sal (`VICINO_SAL_CUBETAS`).
+3. (Cerrado.) Se quito el refresco redundante tras responder, y marcar como leida solo llama al
+   servidor, y revalida la lista, cuando hay mensajes sin leer.
+4. (Cerrado.) Un cambio del secreto en un solo lado avisa en Sentry al instante, y 24 h sin
+   recibir nada de Meta, en la revision diaria.
 5. Hay prueba unitaria de las etiquetas del hilo, pero no E2E de Playwright de la bandeja:
    en la laptop no se corren navegadores (regla tras los pantallazos del 8-nov) y hace
    falta un entorno con la migracion aplicada.
@@ -410,12 +440,8 @@ Del piloto (Pedro / Alejandro):
 - Metodo de pago en la cuenta de WhatsApp Business: no hace falta con el numero de
   prueba, si con numeros reales (Meta lo exige desde el 30-sep-2026; hay 1,000 mensajes
   de servicio gratis al mes por numero).
-- Un "latido": avisar si hay canales activos y el webhook no recibe nada en 24 h
-  (pg_cron o un check de Sentry). Hoy, si Meta deja de mandar, nadie se entera hasta que
-  un negocio lo nota.
-- Paginar hacia atras en el hilo (hoy se muestran los ultimos 300 y se dice).
-- Freno de clics de la fase 1 con HMAC y sal, como el del webhook (`lib/perfil/cubeta-clic.ts`).
-- Que marcar como leida solo revalide la lista cuando de verdad cambie el contador.
+- Mandar a Meta un identificador propio en cada envio (`biz_opaque_callback_data`): vuelve en los
+  estados y dejaria resolver solo lo que hoy se queda «Sin confirmar».
 - E2E de Playwright de `/seller/bandeja` en un entorno con la migracion y la bandera encendida.
 
 Siguiente fase, cuando el piloto lo justifique (todo investigado el 8-nov-2026):
@@ -441,3 +467,13 @@ A pedido de Pedro, las conversaciones de WhatsApp ya no tienen una sección prop
 - Se quitó la entrada "WhatsApp" del menú del vendedor.
 - Los no leídos de WhatsApp cuentan en el mismo globo del chat.
 - No hubo migración: la RLS y la publicación de Realtime de `conversaciones_whatsapp` ya cubrían la lectura.
+
+## Cambio 21-dic-2026: avisos, mensajes anteriores y envíos sin confirmar
+
+- **Aviso de 24 horas:** ver «Si Sentry avisa» arriba.
+- **Mensajes anteriores:** el hilo muestra los últimos 300 y un enlace para ver los que siguen hacia atrás, con su día. Viéndolos no se responde ni se marca nada como leído.
+- **Leído solo si se ve:** las palomitas azules salen cuando hay mensajes sin leer y la página está a la vista, también si el último mensaje del hilo es una respuesta del negocio. Con la pestaña oculta esperan a que la persona vuelva.
+- **Globo del chat:** se actualiza solo con los mensajes de WhatsApp.
+- **Al abrir el hilo** el último mensaje queda a la vista; antes el formulario lo tapaba.
+- **Envío sin confirmar:** si se corta la red al enviar, o Meta contesta con una falla suya (5xx), el texto sigue en la caja y se dice que pudo haber llegado. Si fue la red y después la respuesta aparece con palomita en la conversación, el aviso y el texto se quitan solos. En la burbuja sale solo si pasan 30 segundos sin respuesta de Meta. Si falla el registro del envío, se intenta una vez más.
+- **Migración `20261222003000_whatsapp_envio_y_cierre.sql`:** `preparar_envio_whatsapp` aplica la misma regla de cuenta que el chat y `cerrar_envio_whatsapp` toma el mismo candado que el webhook, para que un estado que llega durante el cierre no se pierda.
