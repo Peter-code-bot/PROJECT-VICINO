@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cargarReal } from "../../../../lib/pruebas/cargar-real";
+import { cargarReal, sentryEspia } from "../../../../lib/pruebas/cargar-real";
 
 type RouteModule = typeof import("./route");
 
@@ -22,10 +22,10 @@ async function conEntorno(valores: Record<string, string | undefined>, fn: () =>
 
 type Correo = { subject: string; html: string; urgent?: boolean };
 
-async function cargarWebhook(emails: unknown[], agotada?: string) {
+async function cargarWebhook(emails: unknown[], agotada?: string, sentry = sentryEspia(), sale = true) {
   return cargarReal<RouteModule>("app/api/admin/report-webhook/route.ts", {
     stubs: {
-      "@sentry/nextjs": { captureMessage: () => {}, captureException: () => {} },
+      "@sentry/nextjs": sentry,
       "@/lib/rate-limit": {
         reportIpRateLimit: null,
         getClientIp: () => "192.0.2.1",
@@ -35,7 +35,7 @@ async function cargarWebhook(emails: unknown[], agotada?: string) {
         escapeHtml: (s: string | null | undefined) => s ?? "",
         sendAdminEmail: async (args: unknown) => {
           emails.push(args);
-          return { sent: true };
+          return sale ? { sent: true } : { sent: false, reason: "provider_error", detail: "prueba" };
         },
       },
     },
@@ -164,4 +164,27 @@ test("el correo urgente pide comprobar si el contenido ya se oculto, no lo da po
     assert.doesNotMatch(html, /auto-ocultado/);
     assert.match(html, /Comprueba en el panel si ya está oculto/);
   }
+});
+
+test("un correo urgente que no sale se avisa en Sentry con el id del reporte, sea cual sea la causa", async () => {
+  await conEntorno({ SUPABASE_WEBHOOK_SECRET: "secreto-webhook-prueba" }, async () => {
+    for (const [cuotaAgotada, sale, estado, causa] of [
+      ["webhook-urgente:192.0.2.1", true, 429, "sin_cuota"],
+      [undefined, false, 200, "provider_error"],
+    ] as const) {
+      const sentry = sentryEspia();
+      const route = await cargarWebhook([], cuotaAgotada, sentry, sale);
+      assert.equal((await route.POST(avisoDe("child_safety"))).status, estado);
+      const [[, contexto] = []] = sentry.captureMessage.llamadas;
+      assert.equal(sentry.captureMessage.llamadas.length, 1, causa);
+      assert.equal(contexto?.level, "fatal");
+      assert.equal((contexto?.tags as Record<string, unknown>).email_failure, causa);
+      assert.match(JSON.stringify(contexto?.contexts), /00000000-0000-4000-8000-000000000001/);
+    }
+    // Los demas motivos tienen un resumen y la cola del panel: no son una emergencia.
+    const sentry = sentryEspia();
+    const route = await cargarWebhook([], "webhook:192.0.2.1", sentry);
+    assert.equal((await route.POST(avisoDe("spam"))).status, 429);
+    assert.equal(sentry.captureMessage.llamadas.length, 0);
+  });
 });
