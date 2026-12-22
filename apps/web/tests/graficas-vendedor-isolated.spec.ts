@@ -107,7 +107,8 @@ const medir = (page: Page) =>
       fechas: [...(fechas ?? [])].map((nodo) => ({ texto: nodo.textContent ?? "", ...caja(nodo) })),
       puntos: document.querySelectorAll(".recharts-line-dots circle, .recharts-line-dot").length,
       barras: [...document.querySelectorAll(".recharts-bar-rectangle path")].map(caja),
-      ancho: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      // Del contenedor y no de la pagina: el hueco de la barra de desplazamiento cuenta en una y no en la otra.
+      deMas: ((raiz) => raiz.scrollWidth - raiz.clientWidth)(document.getElementById("root")!),
     };
   });
 
@@ -124,7 +125,7 @@ async function comprobar(page: Page): Promise<Medida> {
       expect(svg?.height, "y a lo alto").toBeCloseTo(256, 0);
       expect(fuera, "nada se sale de la grafica").toEqual([]);
     }
-    expect(ahora.ancho, "la pagina no se desplaza de lado").toBe(0);
+    expect(ahora.deMas, "nada se sale de lado").toBe(0);
     expect(ahora.puntos, "un punto por dia").toBe(30);
     // Las barras van a escala: 12, 6 y 3 ventas.
     expect(ahora.barras).toHaveLength(3);
