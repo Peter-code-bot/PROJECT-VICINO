@@ -73,7 +73,7 @@ COMMENT ON FUNCTION vicino_guard.reporte_con_ritmo() IS
 
 DO $verify$
 BEGIN
-  IF (SELECT md5(p.prosrc) FROM pg_proc p
+  IF (SELECT md5(replace(p.prosrc, chr(13), '')) FROM pg_proc p
        WHERE p.oid = to_regprocedure('vicino_guard.reporte_con_ritmo()'))
      IS DISTINCT FROM '6c90ec3f5736c8113a63e4ac6abc0622' THEN
     RAISE EXCEPTION 'vicino_guard.reporte_con_ritmo() no quedo como se esperaba';

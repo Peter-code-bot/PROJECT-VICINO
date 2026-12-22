@@ -5,16 +5,15 @@
 //
 // Las tablas, politicas, disparadores y funciones salen de las migraciones
 // (lib/pglite-reportes.ts). Cada comprobacion corre en una transaccion que se deshace, asi
-// que no dependen unas de otras. Dos reportes a la vez no se prueban aqui: PGlite tiene una
-// sola conexion. Lo que los ordena, la llave por cuenta, esta en
-// test-reportes-comprobados-sql.ts.
+// que no dependen unas de otras. Dos reportes a la vez no se prueban: PGlite tiene una sola
+// conexion. Se prueba lo que los ordena, la llave por cuenta.
 //
 //   pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { comoUsuario, nuevoPerfil } from "./lib/pglite-comunidades";
 import {
-  aplicar, crearMarcador, deshaciendo, estado, nuevoProducto, nuevoReporte, rechaza, revertir,
+  aplicar, crearMarcador, deshaciendo, estado, leerDelRepo, nuevoProducto, nuevoReporte, rechaza, revertir,
 } from "./lib/pglite-moderacion";
 import { crearBaseDeReportes } from "./lib/pglite-reportes";
 import { RECHAZOS_DE_REPORTE } from "../apps/web/lib/moderation/rechazos-de-reporte";
@@ -73,6 +72,10 @@ async function main() {
       (await db.query<{ n: number }>(`select count(*)::int as n from public.${tabla}`)).rows[0]?.n;
     const envejecer = (quien: string, minutos: number) =>
       db.query("update public.reports set created_at = now() - make_interval(mins => $2) where reporter_id = $1", [quien, minutos]);
+    const llaveTomada = async (quien: string) => (await db.query(
+      `select 1 from pg_locks where locktype = 'advisory' and granted
+          and ((classid::bigint << 32) | objid::bigint) = hashtextextended('reports:ritmo:' || $1::text, 0)`, [quien],
+    )).rows.length === 1;
 
     for (const previa of PREVIAS) await aplicar(db, previa);
     const antes = await estado(db);
@@ -91,6 +94,13 @@ async function main() {
     await check("la migracion se aplica y se puede repetir", async () => {
       await aplicar(db, MIGRACION);
       const una = await estado(db);
+      await aplicar(db, MIGRACION);
+      assert.deepEqual(await estado(db), una);
+    });
+
+    await check("tambien se aplica si el texto llega con saltos de linea de Windows", async () => {
+      const una = await estado(db);
+      await db.exec((await leerDelRepo(MIGRACION)).replaceAll("\n", "\r\n"));
       await aplicar(db, MIGRACION);
       assert.deepEqual(await estado(db), una);
     });
@@ -122,6 +132,23 @@ async function main() {
       await reportar(beto, INFANTIL, POR_HORA_INFANTIL);
       await reportar(beto, "spam", POR_HORA);
       await noCabe(beto, "spam");
+    });
+
+    await prueba("los de una cuenta se cuentan uno detras de otro, sean del grupo que sean", async () => {
+      assert.equal(await llaveTomada(ana), false);
+      await reportar(ana, INFANTIL);
+      await reportar(beto, "spam");
+      assert.deepEqual([await llaveTomada(ana), await llaveTomada(beto)], [true, true]);
+      const { rows } = await db.query<{ cuerpo: string }>("select prosrc as cuerpo from pg_proc where oid = $1::regprocedure", [FUNCION]);
+      const cuerpo = rows[0]?.cuerpo ?? "";
+      const llave = cuerpo.indexOf("pg_advisory_xact_lock(");
+      assert.ok(llave > 0 && cuerpo.indexOf("FROM public.reports") > llave, "se cuenta despues de tomar la llave");
+    });
+
+    await prueba("a nombre de otra persona lo rechaza la politica, sin decir cuantos lleva", async () => {
+      await reportar(beto, "spam", POR_HORA);
+      const deBeto = await envio(beto, "spam", 1);
+      await comoUsuario(db, ana, () => rechaza(db, REPORTAR, deBeto, "42501", /row-level security/));
     });
 
     await prueba("un envio de varias filas entra entero o no entra", async () => {
