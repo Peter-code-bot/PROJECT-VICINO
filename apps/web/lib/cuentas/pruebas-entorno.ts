@@ -8,6 +8,8 @@
  */
 export interface AlmacenFalso extends Storage {
   lanzar: boolean;
+  /** Se lee, pero ya no se puede escribir. */
+  lleno: boolean;
   datos: Map<string, string>;
 }
 
@@ -15,6 +17,7 @@ export function crearAlmacenFalso(): AlmacenFalso {
   const datos = new Map<string, string>();
   const almacen = {
     lanzar: false,
+    lleno: false,
     datos,
     get length() {
       return datos.size;
@@ -34,7 +37,7 @@ export function crearAlmacenFalso(): AlmacenFalso {
       datos.delete(clave);
     },
     setItem(clave: string, valor: string) {
-      if (almacen.lanzar) throw new Error("cuota llena");
+      if (almacen.lanzar || almacen.lleno) throw new Error("cuota llena");
       datos.set(clave, valor);
     },
   };
