@@ -46,8 +46,9 @@ const MARGEN_CANDADO_MS = 10_000;
 
 /**
  * Lo mas que se espera para CONSEGUIR el candado de una cuenta (candado.ts) en
- * el camino del token (llavero.ts) y en Quitar y Salir de todas
- * (revocar-guardada.ts). Cubre UNA renovacion del llavero en otra pestaña:
+ * el camino del token (llavero.ts), en Quitar y Salir de todas
+ * (revocar-guardada.ts) y en el cambio de cuenta (cambio.ts). Cubre UNA
+ * renovacion del llavero en otra pestaña:
  *   - cuentaActiva: getSession del cliente principal con conTope, 20 s (TOPE_ACCION_MS);
  *   - el cerrojo de auth-js del cliente aislado, que lo roba a los 5 s;
  *   - /token: el ultimo reintento de auth-js sale antes de 30 s y dura hasta
@@ -60,7 +61,7 @@ const MARGEN_CANDADO_MS = 10_000;
  * uno con su tope de 35 s), o un cambio de cuenta a esa cuenta, pueden tenerlo
  * mas. Entonces quien espera se rinde
  * sin tocar nada: el llavero lo cuenta como sin red y reintenta despues, y
- * Quitar y Salir de todas contestan con el aviso de red.
+ * Quitar, Salir de todas y el cambio contestan con el aviso de red.
  */
 export const TOPE_ESPERA_CANDADO_MS =
   TOPE_ACCION_MS + CERROJO_AUTH_MS + VENTANA_REINTENTO_AUTH_MS + TOPE_AUTH_AISLADO_MS + MARGEN_CANDADO_MS;

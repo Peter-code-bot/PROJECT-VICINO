@@ -39,7 +39,9 @@
  * recibiria un refresh token ya gastado. Dentro del candado se relee B: se
  * prueba lo que la boveda tiene AHORA (otra pestaña o el llavero pudieron
  * rotarla mientras se esperaba) y, si ya no esta, el cambio falla como vencida
- * sin tocar la cookie. El paso 1 queda fuera: es de A, no de B. Orden: el
+ * sin tocar la cookie. Si nadie suelta el candado en TOPE_ESPERA_CANDADO_MS,
+ * falla como sin red y todo se queda como estaba.
+ * El paso 1 queda fuera: es de A, no de B. Orden: el
  * candado de B se pide sin tener el de auth-js, y getSession/setSession toman
  * el de auth-js ya dentro del de B, nunca al reves.
  *
@@ -48,9 +50,9 @@
  */
 import { isAuthRetryableFetchError, type AuthError, type Session } from "@supabase/supabase-js";
 import type { Cuenta, DatosCuenta, ResultadoGuardar } from "./boveda";
-import type { Candado } from "./candado";
+import { EsperaDeCandadoAgotada, type Candado } from "./candado";
 import { clasificarErrorAuth } from "./clasificar-error-auth";
-import type { ResultadoProbar, Tokens } from "./sesion-aislada";
+import { TOPE_ESPERA_CANDADO_MS, type ResultadoProbar, type Tokens } from "./sesion-aislada";
 
 type RespuestaSesion = Promise<{ data: { session: Session | null }; error: AuthError | null }>;
 
@@ -275,18 +277,27 @@ async function trasFalloDeAplicar(actual: Session, destino: Cuenta, puerto: Puer
  * Corre `pasos` con el candado de `destino` y su entrada releida DENTRO: se
  * prueba y se aplica lo que la boveda tiene ahora, no lo que traia quien
  * llamo. Si ya no esta (Quitar, o el llavero con un 4xx, mientras se
- * esperaba), falla como vencida sin tocar la cookie.
+ * esperaba), falla como vencida sin tocar la cookie. Si otra pestaña no suelta
+ * el candado, se rinde como sin red: nada corrio y se puede repetir.
  */
-function conCandadoDeDestino(
+async function conCandadoDeDestino(
   destino: Cuenta,
   puerto: PuertoCambio,
   pasos: (vigente: Cuenta) => Promise<ResultadoCambio>,
+  actualNombre?: string,
 ): Promise<ResultadoCambio> {
-  return puerto.candado(destino.userId, async () => {
+  const releerYSeguir = async (): Promise<ResultadoCambio> => {
     const vigente = puerto.boveda.buscar(destino.userId);
     if (!vigente) return vencida(destino, puerto);
     return pasos(vigente);
-  });
+  };
+  try {
+    return await puerto.candado(destino.userId, releerYSeguir, { esperaMaxMs: TOPE_ESPERA_CANDADO_MS });
+  } catch (error) {
+    if (!(error instanceof EsperaDeCandadoAgotada)) throw error;
+    puerto.reportar("espera_candado", error, "warning");
+    return sinConexion(actualNombre);
+  }
 }
 
 /**
@@ -348,7 +359,7 @@ async function ejecutarCambio(destino: Cuenta, puerto: PuertoCambio): Promise<Re
     const nombreA = nombreVisible(datosA);
 
     // Pasos 3 a 6, con el candado de B.
-    return conCandadoDeDestino(destino, puerto, (vigente) => probarYAplicar(vigente, actual, nombreA, puerto));
+    return conCandadoDeDestino(destino, puerto, (vigente) => probarYAplicar(vigente, actual, nombreA, puerto), nombreA);
   }
 }
 
