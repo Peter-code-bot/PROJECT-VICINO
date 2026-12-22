@@ -5,10 +5,12 @@
 -- personas ya no pueden acordar.
 --
 --   pagos_iniciar_reserva  la misma regla, solo para una orden sin pagar. Contesta como si la orden no fuera suya:
---                          no dice que hay un bloqueo.
+--                          no dice que hay un bloqueo. Si el banco ya aparto y el aviso viene en camino, aqui la orden
+--                          sigue sin pagar: la pantalla de pagar relee el pago antes de darlo por no disponible.
 --
 -- Lo demas queda igual: cancelar, el codigo de un pago ya apartado, reclamar y responder siguen con el bloqueo. Quien
--- ya tenia abierto el formulario de la tarjeta todavia puede apartar el monto, y cancelarlo.
+-- ya habia recibido el formulario de la tarjeta todavia puede apartar el monto mientras la orden no venza, y
+-- cancelarlo.
 --
 -- FRENO. Parte del cuerpo de 20261217090300. Si el vivo es otro, se detiene sin aplicar nada: hay que rehacer el
 -- cambio sobre la definicion viva.
@@ -58,7 +60,7 @@ BEGIN
   IF v_orden.estado <> 'pendiente_pago' THEN
     RAISE EXCEPTION 'pagos: estado no permite' USING ERRCODE = 'PT409', HINT = 'estado_no_permite';
   END IF;
-  -- Despues del estado: quien ya aparto el monto recibe estado_no_permite, y su pantalla pregunta como quedo.
+  -- Despues del estado: una orden que ya se pago o se cerro contesta lo mismo con bloqueo que sin el.
   IF EXISTS (SELECT 1 FROM public.user_blocks b
               WHERE (b.blocker_id = v_orden.buyer_id AND b.blocked_id = v_orden.seller_id)
                  OR (b.blocker_id = v_orden.seller_id AND b.blocked_id = v_orden.buyer_id)) THEN
