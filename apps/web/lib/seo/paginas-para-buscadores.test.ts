@@ -26,7 +26,7 @@ import robots from "../../app/robots";
 import sitemap from "../../app/sitemap";
 import { requiereSesion } from "../auth/acceso-invitado";
 import { WEB } from "../pruebas/cargar-real";
-import { OTRAS_PAGINAS_ABIERTAS, PAGINAS_DEL_MAPA, PATRON_DE_EVENTOS, RECURSOS } from "./paginas-para-buscadores";
+import { PAGINAS_DEL_MAPA, PATRON_DE_EVENTOS, RECURSOS, ROBOTS_DE_TARJETA } from "./paginas-para-buscadores";
 
 const requireWeb = createRequire(path.join(WEB, "package.json"));
 const ORIGEN = process.env.NEXT_PUBLIC_SITE_URL ?? "https://vicinomarket.com";
@@ -79,19 +79,34 @@ const pasaPorElProxy = (ruta: string) => correElProxy(ruta, { headers: {} }, {})
 
 // ---------------------------------------------------------------------------
 // robots.txt tal como lo escribe Next, y leido como lo lee un buscador
-// (RFC 9309): gana la regla mas larga que case; `*` es cualquier cosa y `$`,
-// el final de la direccion. En empate gana Allow.
+// (RFC 9309): cada robot sigue el grupo que lo nombra y, si ninguno lo nombra,
+// el de `*`; dentro del grupo gana la regla mas larga que case; `*` es
+// cualquier cosa y `$`, el final de la direccion. En empate gana Allow.
 const TEXTO_ROBOTS = resolveRobots(robots());
 
 interface Regla {
   permite: boolean;
   patron: string;
 }
-function reglasDe(texto: string): Regla[] {
-  return texto.split("\n").flatMap((linea) => {
-    const [, clave, valor] = /^(Allow|Disallow):\s*(\S+)\s*$/i.exec(linea) ?? [];
-    return clave && valor ? [{ permite: clave.toLowerCase() === "allow", patron: valor }] : [];
-  });
+interface Grupo {
+  agentes: string[];
+  reglas: Regla[];
+}
+function gruposDe(texto: string): Grupo[] {
+  const grupos: Grupo[] = [];
+  let actual: Grupo | null = null;
+  for (const linea of texto.split("\n")) {
+    const [, clave = "", valor = ""] = /^(User-Agent|Allow|Disallow):\s*(\S+)\s*$/i.exec(linea) ?? [];
+    if (!clave) continue;
+    if (clave.toLowerCase() === "user-agent") {
+      // Varias lineas User-Agent seguidas nombran el mismo grupo.
+      if (!actual || actual.reglas.length > 0) grupos.push((actual = { agentes: [], reglas: [] }));
+      actual.agentes.push(valor.toLowerCase());
+    } else if (actual) {
+      actual.reglas.push({ permite: clave.toLowerCase() === "allow", patron: valor });
+    }
+  }
+  return grupos;
 }
 function casa(patron: string, ruta: string): boolean {
   const hastaElFinal = patron.endsWith("$");
@@ -101,9 +116,13 @@ function casa(patron: string, ruta: string): boolean {
     .join(".*");
   return new RegExp(`^${cuerpo}${hastaElFinal ? "$" : ""}`).test(ruta);
 }
-const REGLAS = reglasDe(TEXTO_ROBOTS);
-function seDejaLeer(ruta: string): boolean {
-  const candidatas = REGLAS.filter((regla) => casa(regla.patron, ruta)).sort(
+const GRUPOS = gruposDe(TEXTO_ROBOTS);
+const reglasPara = (agente: string): Regla[] =>
+  (GRUPOS.find((grupo) => grupo.agentes.includes(agente.toLowerCase())) ?? GRUPOS.find((grupo) => grupo.agentes.includes("*")))?.reglas ?? [];
+/** Las reglas de un buscador cualquiera: el grupo de `*`. */
+const REGLAS = reglasPara("*");
+function seDejaLeer(ruta: string, agente = "Googlebot"): boolean {
+  const candidatas = reglasPara(agente).filter((regla) => casa(regla.patron, ruta)).sort(
     (a, b) => b.patron.length - a.patron.length || Number(b.permite) - Number(a.permite),
   );
   return candidatas[0]?.permite ?? true;
@@ -161,8 +180,9 @@ test("robots.txt cierra todo y abre solo lo apuntado: no nombra ninguna ruta pri
   assert.deepEqual(REGLAS.filter((regla) => !regla.permite), [{ permite: false, patron: "/" }], "la unica regla que cierra es Disallow: /");
   assert.deepEqual(
     REGLAS.filter((regla) => regla.permite).map((regla) => regla.patron),
-    [...[...PAGINAS_DEL_MAPA, ...OTRAS_PAGINAS_ABIERTAS].map((ruta) => `${ruta}$`), PATRON_DE_EVENTOS, ...RECURSOS],
+    [...PAGINAS_DEL_MAPA.map((ruta) => `${ruta}$`), PATRON_DE_EVENTOS, ...RECURSOS],
   );
+  assert.deepEqual(GRUPOS.map((grupo) => grupo.agentes.length), [1, ROBOTS_DE_TARJETA.length], "hay dos grupos: el general y el de las tarjetas");
   for (const privada of ["admin", "seller", "chat", "pagar", "pagos", "unirse", "perfil", "vender", "configuracion", "notificaciones", "api", "auth"]) {
     assert.equal(new RegExp(`/${privada}\\b`).test(TEXTO_ROBOTS), false, `robots.txt nombra /${privada}`);
     assert.equal(new RegExp(`/${privada}\\b`).test(resolveSitemap(sitemap())), false, `sitemap.xml nombra /${privada}`);
@@ -202,7 +222,7 @@ test("lo que cuelga de una pagina abierta, lo privado con segmento dinamico y la
 });
 
 test("lo que se deja leer abre sin sesion: las paginas apuntadas, el evento publico y lo que una pagina necesita para pintarse", () => {
-  for (const ruta of [...PAGINAS_DEL_MAPA, ...OTRAS_PAGINAS_ABIERTAS]) {
+  for (const ruta of PAGINAS_DEL_MAPA) {
     assert.equal(seDejaLeer(ruta), true, `robots.txt cierra ${ruta}`);
     assert.equal(requiereSesion(ruta), false, `${ruta} pide sesion: ya no puede ir en robots.txt`);
     assert.equal(PAGINAS_FIJAS.includes(ruta), true, `${ruta} no es una pagina de la app`);
@@ -218,11 +238,35 @@ test("lo que se deja leer abre sin sesion: las paginas apuntadas, el evento publ
   }
 });
 
+test("los verificadores de enlaces de Android y iPhone pueden leer sus dos archivos de /.well-known", () => {
+  for (const archivo of ["/.well-known/assetlinks.json", "/.well-known/apple-app-site-association"]) {
+    assert.equal(seDejaLeer(archivo), true, `robots.txt cierra ${archivo}: los enlaces dejarian de abrir la app`);
+    assert.equal(pasaPorElProxy(archivo), false, `${archivo} pasa por el proxy: sin sesion no se serviria`);
+    assert.equal(existsSync(path.join(WEB, "public", archivo)), true, `${archivo} ya no esta en public/`);
+  }
+});
+
+test("quien solo arma la tarjeta de un enlace puede leerlo; un buscador, no", () => {
+  const publicacion = "/comida/publicacion-de-prueba-0a1b2c";
+  assert.deepEqual(GRUPOS[1]?.agentes, ROBOTS_DE_TARJETA.map((agente) => agente.toLowerCase()));
+  assert.deepEqual(GRUPOS[1]?.reglas, [{ permite: true, patron: "/" }], "el grupo de las tarjetas solo abre: no cierra ni nombra nada");
+  for (const agente of ROBOTS_DE_TARJETA) {
+    assert.equal(seDejaLeer(publicacion, agente), true, `${agente} no puede leer el enlace de una publicacion: no saldria su tarjeta`);
+    assert.equal(seDejaLeer("/", agente), true);
+  }
+  for (const buscador of ["Googlebot", "bingbot", "*"]) {
+    assert.equal(seDejaLeer(publicacion, buscador), false, `${buscador} puede leer una publicacion, que pide sesion`);
+  }
+  // No abre nada nuevo: esa direccion sigue pasando por el proxy y pidiendo sesion.
+  assert.equal(pasaPorElProxy(publicacion), true);
+  assert.equal(requiereSesion(publicacion), true);
+});
+
 test("el mapa del sitio lleva solo las paginas que abren sin sesion, una vez cada una y bajo el dominio publico", () => {
   const urls = sitemap().map((entrada) => entrada.url);
   assert.deepEqual(urls, PAGINAS_DEL_MAPA.map((ruta) => new URL(ruta, ORIGEN).href));
   assert.equal(new Set(urls).size, urls.length);
-  assert.deepEqual([...PAGINAS_DEL_MAPA], ["/", "/login", "/register", "/privacidad", "/terminos", "/eliminar-cuenta"]);
+  assert.deepEqual([...PAGINAS_DEL_MAPA], ["/", "/login", "/register", "/privacidad", "/terminos", "/eliminar-cuenta", "/centro-de-ayuda"]);
   for (const url of urls) {
     const { origin, pathname, search } = new URL(url);
     assert.equal(origin, new URL(ORIGEN).origin);

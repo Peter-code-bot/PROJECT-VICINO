@@ -7,7 +7,7 @@ import { reglasParaBuscadores, urlPublica } from "@/lib/seo/paginas-para-buscado
  */
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: { userAgent: "*", ...reglasParaBuscadores() },
+    rules: reglasParaBuscadores(),
     sitemap: urlPublica("/sitemap.xml"),
   };
 }

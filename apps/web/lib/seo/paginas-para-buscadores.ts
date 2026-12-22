@@ -5,6 +5,7 @@
  * robots.txt va al reves de lo habitual: cierra todo y abre solo lo que hoy se
  * ve sin sesion. Asi no hay que nombrar ninguna ruta privada para dejarla
  * fuera, y una pagina nueva nace cerrada hasta que alguien la apunte aqui.
+ * Los que solo arman la tarjeta de un enlace tienen su propio grupo, abierto.
  *
  * Modulo puro: lo importan app/robots.ts, app/sitemap.ts y su prueba, que
  * compara cada ruta de aqui con requiereSesion() (lib/auth/acceso-invitado.ts).
@@ -14,10 +15,15 @@
 const ORIGEN_PUBLICO = process.env.NEXT_PUBLIC_SITE_URL ?? "https://vicinomarket.com";
 
 /** Las paginas del mapa del sitio: abren sin sesion y tienen algo que leer. */
-export const PAGINAS_DEL_MAPA = ["/", "/login", "/register", "/privacidad", "/terminos", "/eliminar-cuenta"] as const;
-
-/** Abren sin sesion y se pueden leer, pero no se anuncian en el mapa. */
-export const OTRAS_PAGINAS_ABIERTAS = ["/centro-de-ayuda"] as const;
+export const PAGINAS_DEL_MAPA = [
+  "/",
+  "/login",
+  "/register",
+  "/privacidad",
+  "/terminos",
+  "/eliminar-cuenta",
+  "/centro-de-ayuda",
+] as const;
 
 /**
  * La pagina publica de un evento y su archivo de calendario: se comparten por
@@ -26,8 +32,13 @@ export const OTRAS_PAGINAS_ABIERTAS = ["/centro-de-ayuda"] as const;
  */
 export const PATRON_DE_EVENTOS = "/comunidades/*/eventos/";
 
-/** Lo que una pagina necesita para pintarse: sin esto el buscador la ve rota. */
+/**
+ * Lo que una pagina necesita para pintarse (sin esto el buscador la ve rota) y
+ * /.well-known/: ahi estan los dos archivos con que Android y iPhone comprueban
+ * que los enlaces de VICINO abren la app. Sus verificadores leen robots.txt.
+ */
 export const RECURSOS = [
+  "/.well-known/",
   "/_next/static/",
   "/_next/image",
   "/icons/",
@@ -44,10 +55,36 @@ export function urlPublica(ruta: string): string {
 }
 
 /**
- * Las reglas de robots.txt. Cada pagina va con `$`: se abre esa direccion
- * exacta, no lo que cuelgue de ella ni sus variantes con parametros.
+ * Los que solo arman la tarjeta de un enlace pegado en un chat o en una red.
+ * No indexan: piden la pagina una vez, sin sesion, y reciben lo mismo que
+ * cualquiera sin sesion. Con la regla general cerrada no sacarian tarjeta.
  */
-export function reglasParaBuscadores(): { allow: string[]; disallow: string } {
-  const paginas = [...PAGINAS_DEL_MAPA, ...OTRAS_PAGINAS_ABIERTAS].map((ruta) => `${ruta}$`);
-  return { allow: [...paginas, PATRON_DE_EVENTOS, ...RECURSOS], disallow: "/" };
+export const ROBOTS_DE_TARJETA = [
+  "facebookexternalhit",
+  "Facebot",
+  "meta-externalfetcher",
+  "Twitterbot",
+  "LinkedInBot",
+  "WhatsApp",
+  "TelegramBot",
+  "Slackbot-LinkExpanding",
+  "Discordbot",
+] as const;
+
+export interface GrupoDeReglas {
+  userAgent: string | string[];
+  allow: string | string[];
+  disallow?: string;
+}
+
+/**
+ * Los grupos de robots.txt. En el general, cada pagina va con `$`: se abre esa
+ * direccion exacta, no lo que cuelgue de ella ni sus variantes con parametros.
+ */
+export function reglasParaBuscadores(): GrupoDeReglas[] {
+  const paginas = PAGINAS_DEL_MAPA.map((ruta) => `${ruta}$`);
+  return [
+    { userAgent: "*", allow: [...paginas, PATRON_DE_EVENTOS, ...RECURSOS], disallow: "/" },
+    { userAgent: [...ROBOTS_DE_TARJETA], allow: "/" },
+  ];
 }
