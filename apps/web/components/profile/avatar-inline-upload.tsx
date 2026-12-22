@@ -78,6 +78,8 @@ export function AvatarInlineUpload({
       busy.current = true;
       setAvatarUploading(true);
       const estaFoto = ++fotosMandadas;
+      // El aviso de una foto anterior no se queda encima de esta.
+      onError("");
       /** Si ya se eligió otra, lo que le pase a esta no se enseña. */
       const avisar = (msg: string) => {
         if (estaFoto === fotosMandadas) onError(msg);
