@@ -82,6 +82,15 @@ export function revocarCuentaGuardada(cuenta: Cuenta): Promise<ResultadoRevocar>
   });
 }
 
+/**
+ * Cierra en todos los dispositivos, con sus propios tokens, una cuenta que ya
+ * salio de la boveda: "Cerrar sesion" sin cookie (cierre.ts). Sin candado ni
+ * `alRotar`: los de revocarCuentaGuardada la volverian a guardar.
+ */
+export function cerrarCuentaGuardada({ accessToken, refreshToken }: Cuenta): Promise<ResultadoRevocar> {
+  return conTope(revocarSesion({ accessToken, refreshToken }, undefined, undefined, "global"));
+}
+
 let llavero: Llavero | null = null;
 
 /**

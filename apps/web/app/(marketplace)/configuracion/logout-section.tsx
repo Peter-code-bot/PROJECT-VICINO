@@ -18,10 +18,10 @@ import { cn } from "@/lib/utils";
  * cuenta del negocio es justo lo contrario de lo que alguien espera al prestar
  * el telefono. Salir de todas vive en su propia fila y confirmacion.
  */
-export function LogoutSection({ agrupado = false, userId }: { agrupado?: boolean; userId?: string }) {
+export function LogoutSection({ agrupado = false, userId }: { agrupado?: boolean; userId: string }) {
   const [confirming, setConfirming] = useState(false);
   const [loading, setLoading] = useState<"una" | "todas" | null>(null);
-  const logout = useLogout();
+  const logout = useLogout(userId);
   const cuentas = useCuentas();
   const siguiente = cuentas.find((c) => c.userId !== userId) ?? null;
 
