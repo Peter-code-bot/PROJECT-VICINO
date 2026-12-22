@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PALETA_LEALTAD } from "@vicino/shared";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 import { MENSAJE_SIN_RESPUESTA } from "../../../lib/sin-lanzar";
@@ -20,11 +21,12 @@ async function montar(ruta: string, componente: string, props: object, acciones:
   const avisos: string[] = [];
   const refrescos = espia<[]>();
   let enEspera: Array<() => Promise<unknown>> = [];
+  let alMontar: Array<() => void> = [];
   /** React no pinta lo que cambia en una transición hasta que acaba: aquí espera entera a `terminar`. */
   const startTransition = (tarea: () => Promise<unknown>) => { enEspera = [...enEspera, tarea]; };
   const modulo = await cargarReal<Record<string, (props: object) => unknown>>(ruta, {
     stubs: {
-      react: { ...pintor.react, startTransition },
+      react: { ...pintor.react, startTransition, useEffect: (efecto: () => void) => { alMontar = [...alMontar, efecto]; } },
       sonner: { toast: { success: (texto: string) => avisos.push(`bien: ${texto}`), error: (texto: string) => avisos.push(texto) } },
       "next/navigation": { useRouter: () => ({ refresh: refrescos }) },
       [acciones.archivo]: {
@@ -75,6 +77,14 @@ async function montar(ruta: string, componente: string, props: object, acciones:
     tocarEnviar,
     terminar,
     leer: () => textoDe(pantalla.arbol()),
+    /** La página termina de cargar con esto ya escrito en los campos. */
+    cargar: (campos: Record<string, string>) => {
+      alMontar = [];
+      const { ref } = primero("form") as { ref: { current: FormData } };
+      ref.current = new FormData();
+      for (const [campo, valor] of Object.entries(campos)) ref.current.set(campo, valor);
+      for (const efecto of alMontar) efecto();
+    },
     enviar: async (campos: Record<string, string> = {}) => {
       tocarEnviar(campos);
       return terminar();
@@ -137,6 +147,13 @@ for (const [nombre, abrir, cargando] of [["cupón", cupon, "Creando..."], ["prog
     assert.equal(typeof (await abrir({})).primero("form").action, "function");
   });
 
+  test(`${nombre}: si falla lo enviado antes de que cargue la página, tampoco se vacía`, async () => {
+    // Al terminar lo que retuvo, React reinicia el formulario aunque haya error.
+    const preventDefault = espia<[]>();
+    ((await abrir({})).primero("form").onReset as (evento: object) => void)({ preventDefault });
+    assert.equal(preventDefault.llamadas.length, 1);
+  });
+
   test(`${nombre}: el redirect del guardado no se toma por un fallo`, async () => {
     const pantalla = await abrir(REDIRECT);
     const [envio] = await pantalla.enviar();
@@ -144,6 +161,26 @@ for (const [nombre, abrir, cargando] of [["cupón", cupon, "Creando..."], ["prog
     assert.doesNotMatch(pantalla.leer(), /No sabemos|Sin conexión/);
   });
 }
+
+test("programa de lealtad: lo escrito antes de que cargue la página no vuelve atrás al volver a pintar", async () => {
+  const pantalla = await programa({});
+  const [, otroColor] = PALETA_LEALTAD;
+  const escrito = { nombre: "Mi tarjeta", premio: "1 café", meta_sellos: "8", condiciones: "Sin vigencia", plantilla: "sellos" };
+  pantalla.cargar({ ...escrito, color: otroColor });
+  const valor = (campo: string) => buscarPorProp(pantalla.arbol(), "name", campo)[0]?.value;
+  assert.deepEqual(Object.fromEntries(Object.keys(escrito).map((campo) => [campo, valor(campo)])), escrito);
+  const elegido = buscarPorProp(pantalla.arbol(), "name", "color").find((color) => color.checked);
+  assert.equal(elegido?.value, otroColor);
+});
+
+test("programa de lealtad: las condiciones enviadas antes de que cargue la página vuelven a su campo", async () => {
+  // Al cargar, React devuelve ese campo a lo guardado.
+  const pantalla = await programa({ error: "Revisa los datos" });
+  const enviado = new FormData();
+  enviado.set("condiciones", "Sin vigencia");
+  await (pantalla.primero("form").action as (enviado: FormData) => Promise<void>)(enviado);
+  assert.equal(buscarPorProp(pantalla.arbol(), "name", "condiciones")[0]?.value, "Sin vigencia");
+});
 
 test("cupón: si la llamada se corta, se dice y el botón vuelve", async () => {
   const pantalla = await cupon(CORTE);
