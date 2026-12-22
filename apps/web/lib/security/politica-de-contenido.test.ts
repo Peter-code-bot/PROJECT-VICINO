@@ -145,15 +145,18 @@ test("cabe lo que la app usa y no lo ajeno", async () => {
   ]) {
     assert.equal(cabe(politica, directiva, "https://ajeno.example/"), false, directiva);
   }
+  assert.equal(cabe(politica, "connect-src", "wss://ajeno.example/"), false);
   assert.deepEqual(politica.get("frame-ancestors"), ["'none'"]);
 });
 
 test("con un Supabase en esta maquina la app tambien cabe, y solo entonces", async () => {
-  const local = await politicaDe("preview", "http://127.0.0.1:54321");
-  assert.equal(cabe(local, "connect-src", "http://127.0.0.1:54321/rest/v1/chats"), true);
-  assert.equal(cabe(local, "connect-src", "ws://127.0.0.1:54321/realtime/v1/websocket"), true);
-  assert.equal(cabe(local, "img-src", "http://127.0.0.1:54321/storage/v1/object/public/a.jpg"), true);
-  assert.equal(cabe(local, "media-src", "http://127.0.0.1:54321/storage/v1/object/public/a.mp4"), true);
+  for (const maquina of ["127.0.0.1:54321", "localhost:54321"]) {
+    const local = await politicaDe("preview", `http://${maquina}`);
+    assert.equal(cabe(local, "connect-src", `http://${maquina}/rest/v1/chats`), true, maquina);
+    assert.equal(cabe(local, "connect-src", `ws://${maquina}/realtime/v1/websocket`), true, maquina);
+    assert.equal(cabe(local, "img-src", `http://${maquina}/storage/v1/object/public/a.jpg`), true, maquina);
+    assert.equal(cabe(local, "media-src", `http://${maquina}/storage/v1/object/public/a.mp4`), true, maquina);
+  }
 
   const produccion = await politicaDe("production");
   assert.equal([...produccion.values()].flat().some((fuente) => /^(http|ws):/.test(fuente)), false);
