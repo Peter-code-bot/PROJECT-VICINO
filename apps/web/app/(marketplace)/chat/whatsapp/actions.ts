@@ -9,8 +9,9 @@
  * servidor (lib/whatsapp/config.ts); el cliente nunca lo ve ni habla con Meta.
  *
  * Un envio que NO se pudo confirmar (sin respuesta, tiempo agotado, 2xx sin
- * identificador) se deja 'pendiente' a proposito: Meta pudo haberlo mandado y
- * cerrarlo como 'fallido' invitaria a reenviar un mensaje que ya llego.
+ * identificador, 5xx por una falla de Meta) se deja 'pendiente' a proposito: Meta
+ * pudo haberlo mandado y cerrarlo como 'fallido' invitaria a reenviar un mensaje
+ * que ya llego.
  *
  * marcarLeidaWhatsApp: pone a cero los no leidos y, si hay token, manda a Meta
  * la confirmacion de lectura del ultimo mensaje del cliente (mejor esfuerzo).
@@ -175,10 +176,13 @@ export async function responderWhatsApp(input: unknown): Promise<ResultadoRespon
     // "Sin confirmar") y NO se invita a reenviar. Si Meta lo mando, sus estados
     // llegaran por webhook... sin fila que casar hasta que alguien lo cierre;
     // por eso se avisa a Sentry para mirarlo.
-    Sentry.captureMessage(`WhatsApp: envio sin confirmar (${envio.detalle})`, {
+    const codigo = String(envio.codigo ?? "sin-codigo");
+    Sentry.captureMessage("WhatsApp: envio sin confirmar", {
       level: "warning",
-      tags: { action: "responderWhatsApp", paso: "enviar" },
-      extra: { mensajeId },
+      // Un problema por codigo: las fallas que Meta reconoce no se esconden en un corte de red viejo.
+      fingerprint: ["whatsapp_envio_sin_confirmar", codigo],
+      tags: { action: "responderWhatsApp", paso: "enviar", codigo },
+      extra: { mensajeId, detalle: envio.detalle },
     });
     revalidarBandeja(parsed.data.conversacionId);
     return { ok: false, error: envio.mensajeUsuario };

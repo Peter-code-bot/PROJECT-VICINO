@@ -111,8 +111,9 @@ export function mensajeParaUsuario(codigo: number | null | undefined): string {
 }
 
 /**
- * Para un envio que no se pudo CONFIRMAR (red, tiempo agotado). No promete una
- * palomita: sin el wamid, los estados que mande Meta no encuentran su mensaje.
+ * Para un envio que no se pudo CONFIRMAR (red, tiempo agotado, falla de Meta). No
+ * promete una palomita: sin el wamid, los estados que mande Meta no encuentran su
+ * mensaje.
  */
 export const MENSAJE_SIN_CONFIRMAR =
   "Sin confirmar: el mensaje puede haber llegado. Si lo mandas otra vez, tu cliente podría recibirlo dos veces.";

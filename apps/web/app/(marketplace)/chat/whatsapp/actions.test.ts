@@ -178,14 +178,27 @@ test("si Meta rechaza, el mensaje queda 'fallido' con el codigo y se le dice a l
   assert.equal(token.sentry.captureMessage.llamadas.length, 1);
 });
 
-test("un envio SIN CONFIRMAR (red, tiempo agotado, 2xx sin id) NO se cierra: queda pendiente, se avisa y no se invita a reenviar", async () => {
-  const envio: Envio = { ok: false, codigo: null, detalle: "tiempo de espera agotado", mensajeUsuario: MENSAJE_SIN_CONFIRMAR, sinConfirmar: true };
-  const f = await cargar({ rpc: preparadoOk, envio });
-  const r = await f.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" });
-  assert.deepEqual(r, { ok: false, error: MENSAJE_SIN_CONFIRMAR });
-  assert.equal(cerrarDe(f).length, 0, "no se llama a cerrar_envio");
-  assert.equal(f.sentry.captureMessage.llamadas.length, 1);
-  assert.deepEqual(f.revalidadas.llamadas.map((l) => l[0]).sort(), ["/chat", `/chat/whatsapp/${CONV}`]);
+test("un envio SIN CONFIRMAR (red, tiempo agotado, fallo interno de Meta, 2xx sin id) NO se cierra: queda pendiente, se avisa y no se invita a reenviar", async () => {
+  for (const [codigo, detalle] of [[null, "tiempo de espera agotado"], [131016, "HTTP 500: (#131016) sintetico | fbtrace SINTETICO"]] as const) {
+    const envio: Envio = { ok: false, codigo, detalle, mensajeUsuario: MENSAJE_SIN_CONFIRMAR, sinConfirmar: true };
+    const f = await cargar({ rpc: preparadoOk, envio });
+    const r = await f.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" });
+    assert.deepEqual(r, { ok: false, error: MENSAJE_SIN_CONFIRMAR });
+    assert.equal(cerrarDe(f).length, 0, "no se llama a cerrar_envio");
+    // El detalle no va en el titulo: el fbtrace cambia en cada envio y abriria un problema por cada uno.
+    assert.deepEqual(f.sentry.captureMessage.llamadas, [
+      [
+        "WhatsApp: envio sin confirmar",
+        {
+          level: "warning",
+          fingerprint: ["whatsapp_envio_sin_confirmar", String(codigo ?? "sin-codigo")],
+          tags: { action: "responderWhatsApp", paso: "enviar", codigo: String(codigo ?? "sin-codigo") },
+          extra: { mensajeId: MENSAJE, detalle },
+        },
+      ],
+    ]);
+    assert.deepEqual(f.revalidadas.llamadas.map((l) => l[0]).sort(), ["/chat", `/chat/whatsapp/${CONV}`]);
+  }
 });
 
 test("sin WHATSAPP_ACCESS_TOKEN en el servidor no se intenta enviar: el mensaje se cierra como fallido con el codigo propio y se avisa", async () => {
