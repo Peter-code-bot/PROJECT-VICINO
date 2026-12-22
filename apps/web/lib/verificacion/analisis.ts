@@ -20,6 +20,15 @@ import { UMBRAL_CONFIANZA, type AnalisisDocumento } from "./veredicto";
 const TIPO_UNIVERSITARIA = "Credencial Universitaria";
 
 /**
+ * Los textos del modelo dicen que falla, sin repetir datos del documento. Se lo piden las
+ * instrucciones, y aqui se quita lo que traiga cinco cifras o mas; un anio o un porcentaje se quedan.
+ */
+const sinDatosDelDocumento = (texto: string): string =>
+  texto.replace(/[\p{L}\d]+(?:(?:[/.-]|(?<=\d)\s+(?=\d))[\p{L}\d]+)*/gu, (pieza) =>
+    pieza.replace(/\D/g, "").length >= 5 ? "[dato omitido]" : pieza,
+  );
+
+/**
  * Normalizadores que NO fallan.
  *
  * Un `z.string().max(600)` tumbaba el parseo entero cuando el modelo se
@@ -31,7 +40,7 @@ const TIPO_UNIVERSITARIA = "Credencial Universitaria";
 const textoOpcional = z
   .unknown()
   .optional()
-  .transform((v) => (typeof v === "string" && v.trim() !== "" ? v.trim().slice(0, 600) : null));
+  .transform((v) => (typeof v === "string" && v.trim() !== "" ? sinDatosDelDocumento(v.trim()).slice(0, 600) : null));
 
 const booleanoOpcional = z.unknown().optional().transform((v) => (typeof v === "boolean" ? v : null));
 
@@ -155,7 +164,7 @@ Devuelve SOLO un JSON válido, sin backticks y sin texto alrededor, con esta for
   "motivo_rechazo_o_duda": string | null
 }
 
-"motivo_rechazo_o_duda" lo lee una persona en el panel de revisión: escríbelo en español, en una frase, diciendo qué viste. No lo dejes en null si el veredicto no es "aprobar".`;
+"motivo_rechazo_o_duda" lo lee una persona en el panel de revisión: escríbelo en español, en una frase, diciendo qué viste. No lo dejes en null si el veredicto no es "aprobar". En ese texto y en las observaciones no copies datos del documento (nombre, números, fechas ni domicilio): di solo qué falla.`;
 }
 
 /**
