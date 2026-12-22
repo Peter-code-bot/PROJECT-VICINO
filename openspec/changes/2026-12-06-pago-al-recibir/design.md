@@ -342,9 +342,16 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
   recomendacion).
 - La relectura existe porque el aviso del proveedor se puede perder y la persona puede cerrar la
   pantalla despues de pagar: sin ella, la orden venceria con el monto apartado. Toca a las que vencen
-  en los proximos dos minutos o ya vencieron, y se aplica igual que `sincronizar`. Si el proveedor no
-  contesta en esos intentos, la orden vence y `anular` suelta el monto (decidido por recomendacion,
+  en los proximos dos minutos o ya vencieron, hasta 100 por pasada y empezando por la de plazo mas
+  viejo, porque esas vencen en esa pasada. Se aplica igual que `sincronizar`. Una orden vence sin esa
+  lectura, y `anular` suelta el monto, si en esos intentos falla la lista, el proveedor o aplicar lo
+  leido, si la pasada agota antes sus 20 s o si hay mas de 100 a la vez (decidido por recomendacion,
   22-dic).
+- Limite conocido de la relectura: la lista no distingue a las que ya fallaron al vencer. Son las de
+  plazo mas viejo, asi que se pregunta primero por ellas. Unas 50 juntas (a 0.4 s por pregunta) gastan
+  los 20 s: las demas vencen sin lectura y las operaciones esperan hasta que alguien las arregle; cada
+  una tiene su alerta. Se quita con una migracion: que `pagos_por_vencer` las ponga al final, como ya
+  hace `vencer_ordenes()`.
 - `vencer_ordenes()` mueve hasta 20 ordenes en una transaccion, asi que no espera los candados
   de nadie: la orden en uso queda para la siguiente pasada y la que falla no detiene a las demas.
   Mira 60 por pasada: las que ya fallaron van al final y por turno al azar, para que no les quiten

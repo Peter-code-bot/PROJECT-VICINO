@@ -448,8 +448,9 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
 - `pagos_por_vencer(p_limite integer DEFAULT 20) RETURNS jsonb` (anadida el 22-dic,
   `20261223235600`; `STABLE`) -> arreglo de `{orden_id, proveedor, cuenta_externa_id,
   pago_externo_id}`: las `pendiente_pago` con pago externo y `pagar_antes_de < now() + 2 min`, la de
-  plazo mas nuevo primero. El trabajador relee cada pago y lo aplica como `pago.sincronizado` antes
-  de llamar a `vencer_ordenes`.
+  plazo mas nuevo primero; da 100 a lo mas. El trabajador pide las 100 y, hasta donde alcanzan sus
+  20 s, relee cada pago desde la de plazo mas viejo y lo aplica como `pago.sincronizado` antes de
+  llamar a `vencer_ordenes`.
 - `vencer_ordenes() RETURNS jsonb` -> `{expiradas, canceladas, alertas}`, con `alertas` =
   `[{alerta, orden_id}]`, las que abrio (desde `20261222120000`; antes era un conteo):
   `pendiente_pago` vencida -> `expirada` (+ `anular` si hay pago externo); `autorizada` con

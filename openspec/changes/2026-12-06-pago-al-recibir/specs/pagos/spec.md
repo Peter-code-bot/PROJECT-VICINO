@@ -123,6 +123,12 @@ recomendacion).
 - WHEN the worker runs
 - THEN it reads the payment again, the order becomes `autorizada` and `vencer_ordenes` does not touch it
 
+### Scenario: More overdue orders than one run expires
+
+- GIVEN 21 `pendiente_pago` orders past `pagar_antes_de`, all with a provider payment, and the bank already held the amount of the oldest one
+- WHEN the worker runs
+- THEN it reads all the payments again, the oldest order becomes `autorizada` and the other 20 become `expirada`
+
 ### Scenario: One overdue order that cannot expire does not stop the rest
 
 - GIVEN two overdue `pendiente_pago` orders and one of them fails when its sale expires
