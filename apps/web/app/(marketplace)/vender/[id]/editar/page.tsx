@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
+import { PostgrestError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { ProductForm, type CategorySelection } from "../../product-form";
 import { decimalesRejillaAproximada, esPrecisionUbicacion, type PrecisionUbicacion } from "@/lib/geo/ubicacion-publica";
@@ -37,7 +38,7 @@ export default async function EditarPublicacionPage({ params }: Props) {
 
   // Un fallo no se pinta como dato que falta: el formulario se abriria sin el
   // y, al guardar, lo borraria. 22P02 es un id que no es uuid: no existe.
-  if (error && error.code !== "22P02") throw error;
+  if (error && error.code !== "22P02") throw new PostgrestError(error);
   if (!product) notFound();
 
   // Las coordenadas van por RPC y no en el SELECT de arriba: ubicacion_geo es
@@ -158,7 +159,7 @@ async function leerMiUbicacion(supabase: ClienteServidor, id: string): Promise<{
       revision: typeof fila.revision === "number" ? fila.revision : 0,
     };
   }
-  if (error.code !== "PGRST202") throw error;
+  if (error.code !== "PGRST202") throw new PostgrestError(error);
   const { data: coords } = await supabase.rpc("get_product_location", { p_product_id: id }).throwOnError();
   const legado = Array.isArray(coords) ? coords[0] : null;
   return legado ? { lat: legado.lat ?? null, lng: legado.lng ?? null, precision: "aproximada", revision: 0 } : null;

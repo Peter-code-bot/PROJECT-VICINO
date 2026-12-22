@@ -3,7 +3,7 @@
  *
  * Los fallos que esto vigila:
  *  - Una venta de varias piezas enseñaba su total como si fuera el precio de
- *    cada una: «$300 x3» por tres piezas de $100.
+ *    cada una: «$300 x2» por dos piezas de $150.
  *  - Si fallaba la lectura, decia «Sin ventas aún» a quien si tiene, o volvia a
  *    pedir reseñas ya dejadas.
  */
@@ -39,9 +39,9 @@ async function misVentas(ventas: Fila[], errores: Record<string, RespuestaFalsa>
 }
 
 test("una venta de varias piezas dice que es el total", async () => {
-  const html = await misVentas([venta({ cantidad: 3 })]);
-  assert.match(html, /\$300 total · 3 unidades/);
-  assert.doesNotMatch(html, /x3/);
+  const html = await misVentas([venta({ cantidad: 2 })]);
+  assert.match(html, /\$300 total · 2 unidades/);
+  assert.doesNotMatch(html, /x2/);
 });
 
 test("una venta de una pieza solo lleva su precio", async () => {

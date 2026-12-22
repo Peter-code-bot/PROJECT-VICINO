@@ -70,6 +70,9 @@ async function abrir({ producto = [PRODUCTO], errores, ubicacion, ubicacionAnter
   return buscarElementos(arbol, ProductForm)[0]?.props?.initialValues as Record<string, unknown> | undefined;
 }
 
+// Un Error de verdad: a Sentry, un objeto suelto le llega sin titulo.
+const FALLO_DE_LECTURA = { name: "PostgrestError", code: "57014" };
+
 test("abre con todas las categorias y la ubicacion guardada", async () => {
   const valores = await abrir();
   assert.deepEqual(valores?.categories, [
@@ -81,18 +84,18 @@ test("abre con todas las categorias y la ubicacion guardada", async () => {
 });
 
 test("si no se pueden leer las categorias, no abre con una sola", async () => {
-  await assert.rejects(abrir({ errores: { product_categories: FALLO } }), { code: "57014" });
+  await assert.rejects(abrir({ errores: { product_categories: FALLO } }), FALLO_DE_LECTURA);
 });
 
 test("si no se puede leer la ubicacion, no abre con el mapa vacio", async () => {
-  await assert.rejects(abrir({ ubicacion: FALLO }), { code: "57014" });
-  await assert.rejects(abrir({ ubicacion: SIN_FUNCION, ubicacionAnterior: FALLO }), { code: "57014" });
+  await assert.rejects(abrir({ ubicacion: FALLO }), FALLO_DE_LECTURA);
+  await assert.rejects(abrir({ ubicacion: SIN_FUNCION, ubicacionAnterior: FALLO }), FALLO_DE_LECTURA);
   // Sin la funcion nueva en la base, se lee con la anterior.
   assert.equal((await abrir({ ubicacion: SIN_FUNCION }))?.ubicacion_lat, 19.05);
 });
 
 test("si no se puede leer la publicacion, no dice que no existe", async () => {
-  await assert.rejects(abrir({ errores: { products_services: FALLO } }), { code: "57014" });
+  await assert.rejects(abrir({ errores: { products_services: FALLO } }), FALLO_DE_LECTURA);
   await assert.rejects(abrir({ producto: [] }), NoExiste);
   // Un id que no es uuid en la direccion: eso si es una pagina que no existe.
   await assert.rejects(abrir({ errores: { products_services: conError(400, "22P02") } }), NoExiste);

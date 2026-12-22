@@ -94,7 +94,7 @@ export default async function ReviewPage({ searchParams }: Props) {
       <h1 className="text-xl font-bold mb-2">Dejar reseña</h1>
       <p className="text-sm text-muted-foreground mb-6">
         Evalúa a <strong>{publicProfileName(reviewedProfile, "Usuario")}</strong> por{" "}
-        <strong>{product?.titulo ?? tituloAcordado(sale.terms_snapshot) ?? "Producto"}</strong>
+        <strong>{product?.titulo ?? tituloAcordado(sale.terms_snapshot) ?? "una publicación que ya no está visible"}</strong>
       </p>
       <ReviewForm
         saleConfirmationId={params.sale}

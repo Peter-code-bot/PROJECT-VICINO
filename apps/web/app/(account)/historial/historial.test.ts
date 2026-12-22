@@ -69,6 +69,11 @@ test("al reseñar una compra que ya no esta publicada, dice de cual se trata", a
   assert.ok(columnas.includes("terms_snapshot"), "la consulta no pide el titulo guardado");
 });
 
+test("al reseñar una compra sin titulo guardado, no la llama «Producto»", async () => {
+  const { html } = await abrir("app/(account)/historial/review/page.tsx", compra({ products_services: null }), { sale: "v1", type: "buyer_to_seller" });
+  assert.match(html, /por <strong>una publicación que ya no está visible<\/strong>/);
+});
+
 test("si sigue publicada, manda el titulo de hoy", async () => {
   const { html } = await misCompras(compra({ terms_snapshot: { title: "Pan de ayer" } }));
   assert.equal(titulo(html), "Pan de hoy");
@@ -82,8 +87,8 @@ for (const [caso, terms_snapshot] of [["sin titulo guardado", null], ["con el ti
 }
 
 test("una compra de varias piezas dice que es el total", async () => {
-  const { html } = await misCompras(compra({ cantidad: 3 }));
-  assert.match(html, /\$300 total · 3 unidades/);
-  assert.doesNotMatch(html, /x3/);
+  const { html } = await misCompras(compra({ cantidad: 2 }));
+  assert.match(html, /\$300 total · 2 unidades/);
+  assert.doesNotMatch(html, /x2/);
   assert.match((await misCompras(compra())).html, />\$300<\/span>/);
 });
