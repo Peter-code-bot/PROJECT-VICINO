@@ -8,6 +8,8 @@ import { Lock, Globe, MapPin, Loader2, Save } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { COMMUNITY_DESCRIPCION_MAX } from "@vicino/shared";
 import { editarDescripcion, editarVisibilidad } from "@/app/(marketplace)/comunidades/actions";
+import { sinLanzar } from "@/lib/sin-lanzar";
+import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import type { CursorPadron } from "@/lib/comunidades/miembros";
 import type {
   DetalleComunidad,
@@ -98,7 +100,10 @@ export function AdminPanel({
   async function guardarDescripcion() {
     if (!descCambiada || guardandoDesc) return;
     setGuardandoDesc(true);
-    const r = await editarDescripcion({ community_id: detalle.id, descripcion: descripcion.trim() || null });
+    const r = await sinLanzar(
+      editarDescripcion({ community_id: detalle.id, descripcion: descripcion.trim() || null }),
+      MENSAJE_GENERICO,
+    );
     setGuardandoDesc(false);
     if ("error" in r) {
       toast.error(r.error);
@@ -113,7 +118,10 @@ export function AdminPanel({
     const siguiente = !privada;
     setCambiandoVis(true);
     setPrivada(siguiente);
-    const r = await editarVisibilidad({ community_id: detalle.id, es_privada: siguiente });
+    const r = await sinLanzar(
+      editarVisibilidad({ community_id: detalle.id, es_privada: siguiente }),
+      MENSAJE_GENERICO,
+    );
     setCambiandoVis(false);
     if ("error" in r) {
       setPrivada(!siguiente);

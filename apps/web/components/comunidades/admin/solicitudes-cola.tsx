@@ -8,6 +8,8 @@ import { formatRelativeTime } from "@vicino/shared";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { cargarSolicitudes, resolverSolicitud } from "@/app/(marketplace)/comunidades/actions";
+import { sinLanzar } from "@/lib/sin-lanzar";
+import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import type { SolicitudEnCola, CursorComunidad } from "@/lib/comunidades/tipos";
 
 const PAGINA = 30;
@@ -44,7 +46,10 @@ export function SolicitudesCola({ communityId, iniciales, cursor, error: errorIn
     setEnCurso(s.id);
     const indice = items.findIndex((x) => x.id === s.id);
     removeItem((x) => x.id === s.id);
-    const r = await resolverSolicitud({ request_id: s.id, aceptar, community_id: communityId });
+    const r = await sinLanzar(
+      resolverSolicitud({ request_id: s.id, aceptar, community_id: communityId }),
+      MENSAJE_GENERICO,
+    );
     setEnCurso(null);
     if ("error" in r) {
       // Vuelve a su sitio: el orden de la cola es por fecha y se respeta.

@@ -192,6 +192,10 @@ export function PostComposer({
       subidaRef.current = null;
       setTexto("");
       setImagenes([]);
+    } catch {
+      // La llamada se corto y no se sabe si llego. Decir que fallo invita a
+      // repetir, y repetir puede dejar dos publicaciones iguales.
+      setError("No sabemos si se envió. Revisa tu conexión y mira si ya aparece antes de intentarlo de nuevo.");
     } finally {
       setFase("libre");
       enviandoRef.current = false;
