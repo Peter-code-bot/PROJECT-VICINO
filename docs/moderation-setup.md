@@ -45,15 +45,22 @@ por email y flujo CSAM.
 - `supabase/migrations/20261221220500_reportes_ritmo_y_aviso_anotado.sql`
   Hasta 10 reportes por hora y por cuenta, contados al guardar, y la fila de
   `audit_log` del aviso a la autoridad en la misma transacción que el aviso.
+- `supabase/migrations/20261222160000_reportes_comprobados.sql`
+  Qué se puede reportar lo decide la base al guardar: lo que existe y no es
+  propio, lo vea o no en ese momento quien reporta; un mensaje, solo quien está en
+  esa conversación. Los de seguridad infantil no entran en el tope de 10: se
+  guardan siempre y mandan hasta 10 correos por hora y cuenta. Al borrar el hilo de
+  un evento, sus reportes pasan al evento y se cuentan otra vez.
 
 ### 1.2 API routes
-- `apps/web/app/api/reports/route.ts` (POST) — crea reportes con validación zod,
-  self-report check, manejo amistoso de UNIQUE constraint y rate limit en la
-  propia ruta (10/hora por cuenta y 30/hora por IP, en `lib/rate-limit.ts`). El
-  de la cuenta lo vuelve a contar la base al guardar.
-- `apps/web/app/api/admin/report-webhook/route.ts` (POST) — handler del
-  Database Webhook de Supabase. Verifica `x-webhook-secret`, manda email vía
-  Resend, dedup de bursts (>5 en 5 min), email URGENTE para CSAM.
+- `apps/web/app/api/reports/route.ts` (POST) — crea reportes con validación zod y
+  rate limit en la propia ruta (10/hora por cuenta y 30/hora por IP, en
+  `lib/rate-limit.ts`; los de seguridad infantil, solo 30/minuto por cuenta). No
+  busca el contenido: contesta 403, 404, 409 o 429 según lo que la base rechace al
+  guardar, que repite el tope por cuenta.
+- `apps/web/app/api/admin/report-webhook/route.ts` (POST) — lo llama el trigger
+  `report-notifier` al guardar un reporte. Verifica `x-webhook-secret`, manda
+  email vía Resend, dedup de bursts (>5 en 5 min), email URGENTE para CSAM.
 
 ### 1.3 Frontend
 - Modal: `apps/web/components/moderation/report-modal.tsx`
@@ -213,8 +220,9 @@ infantil`:
 
 ### 4.5 Rate limit
 1. Con una misma cuenta, enviar 11 reportes de contenidos distintos en menos de
-   una hora.
+   una hora, con un motivo que no sea «Seguridad infantil».
 2. El 11º debe responder 429.
+3. Uno más, con motivo «Seguridad infantil», se guarda.
 
 ### 4.6 Self-report
 1. Como B (autor), intentar reportar tu propio producto via el modal.
@@ -225,6 +233,10 @@ infantil`:
 1. Como A, reportar el mismo producto dos veces.
 2. El segundo intento responde 409 con toast informativo "Ya reportaste este
    contenido".
+
+### 4.8 Reportar a quien se acaba de bloquear
+1. Como A, abrir el perfil de B y elegir "⋯" → "Bloquear usuario".
+2. En ese mismo menú, "Reportar usuario" → motivo → enviar. Se guarda.
 
 ---
 
@@ -322,7 +334,8 @@ pasa a ser `reviews.is_hidden` y `public.reports`.
 ### 6.3 Rate limit compartido entre instancias (hecho)
 `lib/rate-limit.ts` usa Upstash Redis. Además, la base cuenta los reportes de
 cada cuenta al guardarlos (`20261221220500`), así que ese tope vale aunque
-Upstash no responda.
+Upstash no responda. Los de seguridad infantil no entran en él
+(`20261222160000`): la ruta solo les pone 30 por minuto y cuenta.
 
 ### 6.4 Migrar ReportModal a Drawer
 **Cuándo:** cuando se ejecute el bloque de a11y estructural (Bloque 7).
