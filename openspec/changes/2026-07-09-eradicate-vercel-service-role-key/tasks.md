@@ -9,8 +9,9 @@
 > stays untouched.
 
 > **Nota del 22-dic-2026.** Antes de retomar estas tareas, leer «Inventario real al
-> 22-dic-2026 y pregunta para Pedro» en `proposal.md`: la meta de este change está en
-> pregunta, y C-04 parte de un conteo que ya no es cierto (hoy 27 importadores, no 2).
+> 22-dic-2026 y pregunta para Pedro» en `proposal.md`: Pedro contestó que la meta de
+> este change ya no sigue en pie, y C-04 parte de un conteo que ya no es cierto (hoy 27
+> importadores, no 2). No seguir la FASE C.
 
 ## FASE A -- OpenSpec (this directory)
 

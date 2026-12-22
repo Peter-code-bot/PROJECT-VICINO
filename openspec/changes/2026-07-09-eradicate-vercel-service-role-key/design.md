@@ -127,8 +127,8 @@ importers -> **DELETE the file in Subfase 2's commit**. If any future server-sid
 need appears, the sanctioned home is a new Edge Function, not a Vercel-side client.
 
 > **Nota del 22-dic-2026.** Ese grep es del 9-jul-2026. Hoy el helper tiene 27 importadores
-> y la decisión de borrarlo depende de una pregunta abierta: ver «Inventario real al
-> 22-dic-2026 y pregunta para Pedro» en `proposal.md`.
+> y Pedro contestó el 22-dic-2026 que la meta de este change ya no sigue en pie: ver
+> «Inventario real al 22-dic-2026 y pregunta para Pedro» en `proposal.md`. No borrar el helper.
 
 ## Out of scope (documented product decision)
 

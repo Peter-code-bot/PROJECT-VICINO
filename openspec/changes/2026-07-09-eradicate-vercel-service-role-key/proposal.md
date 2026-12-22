@@ -1,9 +1,10 @@
 # Proposal -- Eradicate SUPABASE_SERVICE_ROLE_KEY from the Vercel runtime
 
-> **Estado al 22-dic-2026 — hay una pregunta abierta para Pedro.** La premisa de este
-> change («exactly TWO consumers») ya no describe el repo: hoy **27 archivos** de `apps/web`
-> importan el cliente administrador. El inventario y la pregunta (¿la meta sigue en pie?)
-> están al final, en
+> **Estado al 22-dic-2026 — la meta de este change ya no sigue en pie.** La premisa
+> («exactly TWO consumers») ya no describe el repo: hoy **27 archivos** de `apps/web`
+> importan el cliente administrador. Se le preguntó a Pedro si la meta seguía en pie y
+> contestó «Ya no» (22-dic-2026). El inventario, la pregunta, su respuesta y lo que queda por
+> poner al día están al final, en
 > [«Inventario real al 22-dic-2026 y pregunta para Pedro»](#inventario-real-al-22-dic-2026-y-pregunta-para-pedro).
 > Lo de abajo se conserva tal cual, como registro del 9-jul-2026.
 
@@ -251,7 +252,12 @@ Rutas relativas a `apps/web/`. Cada línea dice para qué se usa el cliente ahí
 > `SUPABASE_SERVICE_ROLE_KEY`— ahora que 27 archivos de `apps/web` importan el cliente
 > administrador (eran 2 cuando se escribió)?**
 
-Esta nota no la contesta. Lo que cambia según la respuesta:
+**Respuesta de Pedro (22-dic-2026): «Ya no».** La meta de sacar
+`SUPABASE_SERVICE_ROLE_KEY` del runtime de Vercel deja de estar en pie. Eso deja por hacer lo
+de la opción «No, ya no» de abajo; este cambio de documentos no lo hace, porque cerrar o
+archivar un change y reescribir una regla del proyecto es un paso aparte.
+
+Lo que cambiaba según la respuesta, como se planteó antes de tenerla:
 
 - **Sí, sigue en pie.** El alcance ya no son dos subfases: habría que planear por áreas los
   27 usos de arriba y decidir qué pasa con los usos nuevos mientras tanto.
@@ -260,5 +266,5 @@ Esta nota no la contesta. Lo que cambia según la respuesta:
 - **A medias.** Habría que dejar escrito qué áreas pueden usar el cliente administrador en
   Vercel y cuáles no.
 
-Mientras no haya respuesta: C-04 de `tasks.md` pide borrar `lib/supabase/admin.ts` solo si
-no quedan importadores. Hoy quedan 27, así que ese paso cae en su propio «STOP and document».
+Con la respuesta en «Ya no», C-04 de `tasks.md` (borrar `lib/supabase/admin.ts` si no
+quedan importadores) ya no se persigue: hoy quedan 27 y la meta que lo pedía no sigue.
