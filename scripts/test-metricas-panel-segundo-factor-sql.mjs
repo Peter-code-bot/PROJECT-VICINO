@@ -119,7 +119,7 @@ try {
       deleted_at_comprador timestamptz, deleted_at_vendedor timestamptz);
     CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), chat_id uuid, autor_id uuid,
       message_type text, created_at timestamptz, is_hidden boolean NOT NULL DEFAULT false, intent_snapshot jsonb,
-      clave_idempotencia uuid, publicacion_id uuid);
+      intent_status text, texto text, clave_idempotencia uuid, publicacion_id uuid);
     CREATE UNIQUE INDEX messages_autor_clave_idempotencia_unica
       ON messages (autor_id, clave_idempotencia) WHERE clave_idempotencia IS NOT NULL;
     CREATE TABLE purchase_requests (id uuid PRIMARY KEY, buyer_id uuid, created_at timestamptz);
@@ -143,7 +143,8 @@ try {
     CREATE TABLE community_event_rsvps (event_id uuid, user_id uuid, created_at timestamptz);
     CREATE TABLE clics_enlaces_negocio (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), vendedor_id uuid,
       con_sesion boolean NOT NULL DEFAULT true, created_at timestamptz);
-    CREATE TABLE appointments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), buyer_id uuid, seller_id uuid, created_at timestamptz);
+    CREATE TABLE appointments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), buyer_id uuid, seller_id uuid,
+      appointment_date date, appointment_start time, created_at timestamptz);
   `);
   for (const archivo of [
     "20261214190000_actividad_panel_admin",
@@ -156,6 +157,8 @@ try {
     "20261216140000_estadisticas_ventas_chat",
     "20261216160000_estadisticas_categorias",
     "20261217003000_estadisticas_fase2_respuesta_y_resultados",
+    "20261221210000_activacion_certificar_dias",
+    "20261221220000_estadisticas_consulta_respuesta_venta",
   ]) await db.exec(await leer(`supabase/migrations/${archivo}.sql`));
   for (const n of [1, admin]) {
     await db.query("INSERT INTO auth.users (id, email_confirmed_at) VALUES ($1, now())", [uid(n)]);
