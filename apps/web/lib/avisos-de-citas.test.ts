@@ -106,6 +106,11 @@ test("si la cita no se cancelo, no se avisa", async () => {
   assert.deepEqual([campana.length, mensajes.length], [0, 0]);
 });
 
+/** Lo que contesta get_booked_ranges: los ratos apartados del dia pedido, el anterior y el siguiente. */
+const apartado = (dia: string, inicio: string, fin: string) =>
+  ({ appointment_date: dia, appointment_start: `${inicio}:00`, appointment_end: `${fin}:00` });
+const elDia = (cuerpo: unknown) => (cuerpo as { p_date: string }).p_date;
+
 /** El agendador abierto, con un servicio de 9:00 a 13:00 en turnos de una hora. */
 async function agendador(
   { getUser, avisar = async () => ({}), horario = ["09:00", "13:00", 60], ...opciones }: Partial<OpcionesSupabaseFalso> & {
@@ -115,7 +120,7 @@ async function agendador(
   dia?: string,
 ) {
   const { cliente, peticiones } = crearSupabaseFalso({
-    usuario: { id: COMPRA }, rpc: { get_booked_slots: () => ({ status: 200, body: [] }) }, ...opciones,
+    usuario: { id: COMPRA }, rpc: { get_booked_ranges: () => ({ status: 200, body: [] }) }, ...opciones,
   });
   const pintor = pintorDeCliente();
   let efectos: Array<{ hacer: () => unknown; deps: unknown[]; limpiar?: unknown }> = [];
@@ -193,8 +198,8 @@ async function agendador(
 }
 
 test("los horarios que aparto otra persona salen ocupados", async () => {
-  // La tabla solo deja leer las citas propias: los horarios de los demas los da get_booked_slots.
-  const cal = await agendador({ rpc: { get_booked_slots: () => ({ status: 200, body: [{ appointment_start: "10:00:00" }] }) } });
+  // La tabla solo deja leer las citas propias: los horarios de los demas los da get_booked_ranges.
+  const cal = await agendador({ rpc: { get_booked_ranges: (cuerpo) => ({ status: 200, body: [apartado(elDia(cuerpo), "10:00", "11:00")] }) } });
   assert.deepEqual(cal.horarios(), ["9:00 AM - 10:00 AM", "Ocupado", "11:00 AM - 12:00 PM", "12:00 PM - 1:00 PM"]);
 });
 
@@ -353,18 +358,56 @@ test("de esta noche se ofrecen tambien las horas de despues de medianoche", asyn
 });
 
 test("un horario que se cruza con una cita sale ocupado, aunque no empiecen igual", async () => {
-  // Quedo una cita a las 10:30 y quien vende cambio la duracion: ahora los turnos son de 10:00 y de 11:00.
-  const cal = await agendador({ rpc: { get_booked_slots: () => ({ status: 200, body: [{ appointment_start: "10:30:00" }] }) } });
+  // Quedo una cita de 10:30 a 11:00 y quien vende cambio la duracion: ahora los turnos son de 10:00 y de 11:00.
+  const cal = await agendador({ rpc: { get_booked_ranges: (cuerpo) => ({ status: 200, body: [apartado(elDia(cuerpo), "10:30", "11:00")] }) } });
   assert.deepEqual(cal.horarios(), ["9:00 AM - 10:00 AM", "Ocupado", "11:00 AM - 12:00 PM", "12:00 PM - 1:00 PM"]);
+});
+
+test("los turnos que caen dentro de una cita mas larga salen ocupados", async () => {
+  // La cita es de 9:30 a 11:30, de cuando los turnos eran de dos horas.
+  const cal = await agendador({ rpc: { get_booked_ranges: (cuerpo) => ({ status: 200, body: [apartado(elDia(cuerpo), "09:30", "11:30")] }) } });
+  assert.deepEqual(cal.horarios(), ["Ocupado", "Ocupado", "Ocupado", "12:00 PM - 1:00 PM"]);
+});
+
+test("una cita de anoche que termina hoy ocupa la primera hora de hoy", async () => {
+  const cal = await agendador({
+    horario: ["00:00", "03:00", 60],
+    // De 11:30 PM del 14 a 12:30 AM del 15.
+    rpc: { get_booked_ranges: (cuerpo) => ({ status: 200, body: [apartado(elDia(cuerpo).replace(/15$/, "14"), "23:30", "00:30")] }) },
+  });
+  assert.deepEqual(cal.horarios(), ["Ocupado", "1:00 AM - 2:00 AM", "2:00 AM - 3:00 AM"]);
+});
+
+test("si la hora elegida resulta ocupada cuando llega la lista, no se puede confirmar", async () => {
+  const cal = await agendador({ rpc: { get_booked_ranges: (cuerpo) => ({
+    status: 200, body: elDia(cuerpo).endsWith("-16") ? [apartado(elDia(cuerpo), "10:30", "11:00")] : [],
+  }) } });
+  await cal.tocar("16");
+  cal.asentar();
+  // La lista del 16 todavia no llega.
+  const eleccion = cal.tocar("10:00 AM - 11:00 AM");
+  await eleccion;
+  await new Promise((listo) => setTimeout(listo, 20));
+  assert.deepEqual(cal.horarios(), ["9:00 AM - 10:00 AM", "Ocupado", "11:00 AM - 12:00 PM", "12:00 PM - 1:00 PM"]);
+  assert.equal(cal.desactivado("Confirmar y Agendar"), true);
+});
+
+test("la que termina pasada la medianoche mira tambien las citas del dia siguiente", async () => {
+  const cal = await agendador({
+    horario: ["20:30", "00:30", 60],
+    rpc: { get_booked_ranges: (cuerpo) => ({ status: 200, body: [apartado(elDia(cuerpo).replace(/15$/, "16"), "00:00", "01:00")] }) },
+  });
+  assert.deepEqual(cal.horarios(), ["8:30 PM - 9:30 PM", "9:30 PM - 10:30 PM", "10:30 PM - 11:30 PM", "Ocupado"]);
 });
 
 test("las horas de madrugada se revisan en el dia que les toca", async () => {
   mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T09:00:00-06:00") });
   try {
-    const ocupadas = (cuerpo: unknown) =>
-      (cuerpo as { p_date: string }).p_date === "2027-01-01" ? [{ appointment_start: "00:30:00" }] : [{ appointment_start: "21:30:00" }];
     const cal = await agendador({
-      horario: NOCHE, rpc: { get_booked_slots: (cuerpo) => ({ status: 200, body: ocupadas(cuerpo) }) },
+      horario: NOCHE,
+      rpc: { get_booked_ranges: () => ({
+        status: 200, body: [apartado("2026-12-31", "21:30", "22:30"), apartado("2027-01-01", "00:30", "01:30")],
+      }) },
     }, "31");
     assert.deepEqual(cal.horarios(), ["8:30 PM - 9:30 PM", "Ocupado", "10:30 PM - 11:30 PM", "11:30 PM - 12:30 AM", "Ocupado"]);
   } finally {
