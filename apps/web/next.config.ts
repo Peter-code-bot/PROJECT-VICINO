@@ -220,6 +220,38 @@ const withPWA = withPWAInit({
         options: { cacheName: "supabase-sin-cache" },
       },
       {
+        // De otros sitios, aqui solo se atienden las fotos y videos de Supabase.
+        //
+        // La regla "cross-origin" de next-pwa repite con fetch() todo lo ajeno,
+        // y el navegador mide ese fetch contra connect-src aunque sea una foto o
+        // un script que la pagina si permite. Con la CSP aplicada eso quitaria
+        // las fotos de perfil de Google, el Stripe de /pagar y los estilos del
+        // traductor de Chrome. Lo que esta regla no atiende lo pide la pagina, y
+        // decide su propia directiva.
+        //
+        // El cacheName es el de next-pwa: por eso la reemplaza.
+        urlPattern: ({ url, sameOrigin }) =>
+          !sameOrigin && url.hostname.endsWith(".supabase.co"),
+        handler: "NetworkFirst",
+        options: {
+          cacheName: "cross-origin",
+          expiration: { maxEntries: 32, maxAgeSeconds: 3600 },
+          networkTimeoutSeconds: 10,
+        },
+      },
+      // Las dos de Google Fonts, apagadas por lo mismo. La app sirve sus propias
+      // fuentes: a esos hosts solo va el traductor de Chrome.
+      {
+        urlPattern: () => false,
+        handler: "NetworkOnly",
+        options: { cacheName: "google-fonts-webfonts" },
+      },
+      {
+        urlPattern: () => false,
+        handler: "NetworkOnly",
+        options: { cacheName: "google-fonts-stylesheets" },
+      },
+      {
         // El token de MapKit NUNCA se cachea.
         //
         // La regla por defecto de next-pwa para todo /api/ es NetworkFirst con
@@ -254,10 +286,9 @@ const withBundleAnalyzer = bundleAnalyzer({
 
 // Content-Security-Policy
 //
-// Starts as Report-Only so the PWA service-worker registration, Realtime
-// websocket, and Leaflet tile loads cannot break production silently if a
-// directive is misjudged. Promote to "Content-Security-Policy" (enforce)
-// after monitoring the browser console for blocked requests for 1–2 days.
+// Bloquea desde diciembre de 2026 (antes iba en Report-Only): lo que no este en
+// la lista no carga. Un servicio externo nuevo entra aqui en el mismo cambio que
+// lo estrena. Que se comprobo y como volver atras: docs/CSP-BLOQUEO-2026-12-21.md.
 //
 // connect-src must include both https://*.supabase.co (REST/Auth/Storage)
 // AND wss://*.supabase.co (chat Realtime) — without wss the chat breaks.
@@ -268,15 +299,12 @@ const withBundleAnalyzer = bundleAnalyzer({
 /**
  * Endpoint de reportes de CSP, derivado del DSN de Sentry.
  *
- * La politica lleva meses en Report-Only con la intencion de "monitorear la
- * consola del navegador 1-2 dias y luego promoverla a enforce". Nunca se
- * promovio, y no por descuido: sin un destino donde reportar, las violaciones
- * solo aparecen en la consola de quien casualmente tenga las DevTools abiertas.
- * No hay forma de saber si es seguro promoverla.
+ * Sin un destino, un bloqueo solo aparece en la consola de quien casualmente
+ * tenga las DevTools abiertas. Con esto llega a Sentry: es como nos enteramos de
+ * que algo que la app necesita se quedo fuera de la lista.
  *
- * Con esto las violaciones llegan a Sentry y la decision pasa a tener datos.
- * Anadir report-uri no puede romper nada: los reportes de CSP no estan sujetos a
- * la propia CSP, asi que no hace falta tocar connect-src.
+ * Los reportes de CSP no estan sujetos a la propia CSP, asi que no hace falta
+ * tocar connect-src.
  *
  * Se usa report-uri y no el Report-To moderno a proposito: es lo que documenta
  * Sentry y lo que entienden todos los navegadores hoy.
@@ -325,15 +353,12 @@ const cspDirectives = [
   // *.ingest.us.sentry.io NO es laxitud, es algo que la app de verdad pide: en
   // el shell de Capacitor, si el SDK nativo no arranca, @sentry/capacitor
   // reinicia el SDK de JS con su transporte fetch por defecto y manda los
-  // envelopes directo al ingest, sin pasar por el tunel. Sin esta entrada,
-  // promover la CSP apagaria el Sentry del movil.
+  // envelopes directo al ingest, sin pasar por el tunel. Sin esta entrada, la
+  // CSP apagaria el Sentry del movil.
   //
-  // Las entradas de OpenStreetMap (tiles y nominatim) se fueron con Leaflet en
-  // 14b9251. Si alguien vuelve a meter un mapa que no sea MapKit, ojo: el
-  // service worker de next-pwa registra un NetworkFirst para TODO lo
-  // cross-origin, asi que re-pide cada tile por fetch() y eso se mide contra
-  // connect-src, no contra img-src.
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.upstash.io https://*.apple-mapkit.com https://*.apple.com https://*.ingest.us.sentry.io https://api.stripe.com",
+  // capacitor://localhost: la app del iPhone lee de ahi el video que preparo
+  // (lib/media/native-video.ts). En Android esa direccion es la del sitio.
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.upstash.io https://*.apple-mapkit.com https://*.apple.com https://*.ingest.us.sentry.io https://api.stripe.com capacitor://localhost",
   "frame-src 'self' https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com",
   "worker-src 'self' blob:",
   "manifest-src 'self'",
@@ -355,7 +380,7 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "geolocation=(self), camera=(), microphone=()",
   },
-  { key: "Content-Security-Policy-Report-Only", value: cspDirectives },
+  { key: "Content-Security-Policy", value: cspDirectives },
 ];
 
 const nextConfig: NextConfig = {
@@ -413,12 +438,6 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: securityHeaders,
-      },
-      // Pago al recibir: la pantalla de pago no se puede meter en un iframe ajeno.
-      // Es la unica CSP aplicada (no de reporte); la global sigue en Report-Only.
-      {
-        source: "/pagar/:path*",
-        headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }],
       },
       // La invitacion lleva un token secreto en la ruta: sin Referer hacia otros sitios y fuera de buscadores.
       // Va despues de la entrada global: con la misma llave, la ultima gana.
