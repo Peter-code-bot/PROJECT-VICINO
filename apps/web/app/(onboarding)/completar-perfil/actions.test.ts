@@ -120,6 +120,19 @@ test("colisión de username y guard legal conocidos mantienen mensajes públicos
     assert.equal(f.sentry.captureException.llamadas.length, 0);
   }
 });
+test("a quien ya terminó, o manda un paso que no existe, se le contesta sin la jerga de la base", async () => {
+  const terminado = await load({ error: { code: "22023", message: "El onboarding ya terminó." } });
+  for (const { error } of [
+    await terminado.actions.guardarCheckpointOnboarding(CHECKPOINT),
+    await terminado.actions.guardarPasoOnboarding({ nombre: "Vecino" }),
+  ]) assert.equal(error, "Ya terminaste de completar tu perfil.");
+  assert.equal(terminado.sentry.captureException.llamadas.length, 0, "es una respuesta, no un fallo");
+
+  const f = await load();
+  const inventado = await f.actions.guardarPasoOnboarding({ paso: "inventado" as never });
+  assert.equal(inventado.error, "Ese paso no existe. Vuelve a intentarlo.");
+  assert.equal(f.calls.length, 0);
+});
 test("final preserva retorno seguro durante RSC y sólo invalida una vez al final", async () => {
   const finalSnapshot = { ...snapshot, has_seen_onboarding: true, onboarding_paso: null };
   const f = await load({ data: { ...RESPONSE, paso: null, snapshot: finalSnapshot } });

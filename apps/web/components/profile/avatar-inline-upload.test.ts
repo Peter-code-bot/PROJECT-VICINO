@@ -19,9 +19,10 @@ const NO_SE_SUBIO = "No se pudo subir la foto. Revisa tu conexión e inténtalo 
 function pantallaConFoto() {
   const avisos: boolean[] = [];
   const fotos: string[] = [];
+  const descartes: Array<() => void> = [];
   let error = "";
   return {
-    avisos, fotos,
+    avisos, fotos, descartes,
     /** El aviso que se lee ahora mismo. */
     error: () => error,
     onError: (aviso: string) => { error = aviso; },
@@ -38,7 +39,9 @@ async function cargarFoto() {
   type Efecto = { deps: unknown[]; limpiar?: () => void };
   let enPantalla: { react: Record<string, unknown>; useEffect: (efecto: () => void, deps: unknown[]) => void };
   const delaQuePinta = (hook: string) => (...args: unknown[]) => (enPantalla.react[hook] as (...a: unknown[]) => unknown)(...args);
-  const subidas: Array<{ url: string; terminar: (error?: Error) => Promise<void> }> = [];
+  const subidas: Array<{ url: string; ruta: string; terminar: (error?: Error) => Promise<void> }> = [];
+  const borradas: string[] = [];
+  const alBorrar: { error: Error | null } = { error: null };
   const direccion = (ruta: string) => `https://x.invalid/${ruta}`;
   const reportarError = espia<[unknown, object]>();
   const { AvatarInlineUpload } = await cargarReal<{ AvatarInlineUpload: (props: object) => unknown }>(
@@ -58,11 +61,12 @@ async function cargarFoto() {
           createClient: () => ({
             auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
             storage: {
-              from: () => ({
+              from: (almacen: string) => ({
                 upload: (ruta: string) => new Promise((listo) => {
-                  subidas.push({ url: direccion(ruta), terminar: async (error) => { listo({ error: error ?? null }); await esperar(); } });
+                  subidas.push({ ruta: `${almacen}/${ruta}`, url: direccion(ruta), terminar: async (error) => { listo({ error: error ?? null }); await esperar(); } });
                 }),
                 getPublicUrl: (ruta: string) => ({ data: { publicUrl: direccion(ruta) } }),
+                remove: async (rutas: string[]) => { borradas.push(...rutas.map((ruta) => `${almacen}/${ruta}`)); return { data: [], error: alBorrar.error }; },
               }),
             },
           }),
@@ -101,7 +105,7 @@ async function cargarFoto() {
     const vista = pintor.montar(AvatarInlineUpload, {
       initial: "A", avatarUrl: "", conRecorte,
       onError: pantalla.onError,
-      onUploadSuccess: (foto: string) => { pantalla.fotos.push(foto); },
+      onUploadSuccess: (foto: string, descartar: () => void) => { pantalla.fotos.push(foto); pantalla.descartes.push(descartar); },
       onBusyChange: pantalla.onBusyChange,
     });
     const pintar = () => {
@@ -136,7 +140,7 @@ async function cargarFoto() {
     };
   }
 
-  return { montar, subidas, reportarError };
+  return { montar, subidas, borradas, alBorrar, reportarError };
 }
 
 for (const [caso, conRecorte] of [["con el recortador abierto", true], ["a media subida", false]] as const) {
@@ -176,15 +180,15 @@ test("si se regresa a media subida y no se elige otra, la foto llega igual", asy
 /** Se elige una foto, se regresa a media subida, se vuelve a entrar y se elige otra. */
 async function dosFotosSubiendo() {
   const pantalla = pantallaConFoto();
-  const { montar, subidas, reportarError } = await cargarFoto();
+  const { montar, ...almacen } = await cargarFoto();
   const anterior = montar(pantalla);
   await anterior.elegir();
   anterior.desaparecer();
   const nueva = montar(pantalla);
   assert.equal(pantalla.ocupada(), false, "se entra con los botones encendidos");
   await nueva.elegir();
-  assert.equal(subidas.length, 2);
-  return { pantalla, nueva, subidas, reportarError };
+  assert.equal(almacen.subidas.length, 2);
+  return { pantalla, nueva, ...almacen };
 }
 
 test("con dos fotos subiendo, vale la última elegida aunque la primera termine después", async () => {
@@ -252,4 +256,40 @@ test("si la primera falla y la segunda no se manda, el aviso se queda", async ()
   const { pantalla, nueva } = await fallaMientrasSeEncuadra();
   nueva.cancelarRecorte();
   assert.equal(pantalla.error(), NO_SE_SUBIO);
+});
+
+for (const orden of [[0, 1], [1, 0]] as const) {
+  test(`con dos fotos subiendo, la primera se borra del almacén y la que vale se queda (termina antes la ${orden[0] + 1})`, async () => {
+    const { pantalla, subidas, borradas } = await dosFotosSubiendo();
+    for (const cual of orden) await subidas[cual]!.terminar();
+    assert.deepEqual(pantalla.fotos, [subidas[1]!.url]);
+    assert.deepEqual(borradas, [subidas[0]!.ruta]);
+  });
+}
+
+test("quien recibe la foto puede descartarla: se borra esa y ninguna más", async () => {
+  const pantalla = pantallaConFoto();
+  const { montar, subidas, borradas } = await cargarFoto();
+  const foto = montar(pantalla);
+  for (const vez of [0, 1]) {
+    await foto.elegir();
+    await subidas[vez]!.terminar();
+    foto.pintar();
+  }
+  assert.deepEqual(borradas, [], "por sí sola no borra lo que entregó");
+  pantalla.descartes[0]!();
+  await esperar();
+  assert.deepEqual(borradas, [subidas[0]!.ruta]);
+});
+
+test("si no se puede borrar una descartada, se reporta y la persona no ve un error", async () => {
+  const pantalla = pantallaConFoto();
+  const { montar, subidas, alBorrar, reportarError } = await cargarFoto();
+  await montar(pantalla).elegir();
+  await subidas[0]!.terminar();
+  alBorrar.error = new Error("sin red");
+  pantalla.descartes[0]!();
+  await esperar();
+  assert.equal(pantalla.error(), "");
+  assert.deepEqual(reportarError.llamadas.map(([error]) => error), [alBorrar.error]);
 });
