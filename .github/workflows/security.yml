@@ -509,6 +509,14 @@ jobs:
       - name: El cliente no crea filas de profiles
         run: pnpm exec tsx scripts/test-el-cliente-no-crea-perfiles-sql.ts
 
+      # Avisos push por dispositivo (20261222001500): de que cuenta es cada
+      # telefono despues de entrar, cambiar de cuenta y salir, que el cliente no
+      # toca la tabla, y que send-push avisa a todos los telefonos de la cuenta.
+      - name: Avisos push por dispositivo
+        run: |
+          pnpm exec tsx scripts/test-dispositivos-push-sql.ts
+          pnpm exec tsx --test scripts/test-send-push-avisos.ts
+
       # disputes (hallazgo C7): el cliente ya no escribe; el admin lee por su
       # politica y resuelve solo con resolve_dispute_admin. Tambien corre el
       # ensayo de staging y falla si su copia de la migracion se desfasa.
