@@ -127,18 +127,36 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
     finRef.current?.scrollIntoView({ block: "end" });
   }, [ultimo]);
 
+  // Con una respuesta en camino no se refresca: el refresco se forma detras y, si se
+  // corta la red, Next recarga la pagina entera y se pierde lo escrito. Se hace al
+  // acabar; tras un corte, con el siguiente aviso en vivo, que prueba que hay red.
+  const envio = useRef({ enCurso: false, cortes: 0, falta: false });
+  useEffect(() => {
+    const e = envio.current;
+    const acabo = e.enCurso && !enviando;
+    e.enCurso = enviando;
+    if (!acabo) return;
+    if (error === MENSAJE_SIN_CONFIRMAR) e.cortes += 1;
+    else if (e.falta) router.refresh();
+    e.falta = false;
+  }, [enviando, error, router]);
+
   // Cambios en vivo: mensajes nuevos o estados (entregado, leido) de esta
   // conversacion. Tras responder no hace falta refrescar a mano: la accion ya
-  // revalida y realtime trae lo demas.
+  // revalida y realtime trae lo demas. Al conectarse tambien se refresca: lo que
+  // llego mientras tanto, o con la app en segundo plano, no se vuelve a avisar.
   useEffect(() => {
     const supabase = createClient();
     const controller = canalesGestionados(supabase);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
     const programar = () => {
+      const { cortes } = envio.current;
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (!disposed) router.refresh();
+        if (disposed || cortes !== envio.current.cortes) return;
+        if (envio.current.enCurso) envio.current.falta = true;
+        else router.refresh();
       }, 300);
     };
     const unregister = controller.registrar(`wa-hilo:${conversacionId}`, ({ vigente }) =>
@@ -158,7 +176,9 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
             if (vigente()) programar();
           },
         )
-        .subscribe(),
+        .subscribe((status) => {
+          if (vigente() && status === "SUBSCRIBED") programar();
+        }),
     );
     return () => {
       disposed = true;
