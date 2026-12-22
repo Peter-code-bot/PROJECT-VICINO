@@ -103,7 +103,9 @@ está montado y necesita un token de Sentry. En Play Console sí se leen: el map
 
 ## iPhone
 
-En la Mac, con Xcode 26 y la cuenta de Apple.
+En la Mac, con Xcode 26 y la cuenta de Apple. Sin Mac, GitHub la compila y la sube a TestFlight:
+[TESTFLIGHT-DESDE-GITHUB.md](TESTFLIGHT-DESDE-GITHUB.md). El paso 4 (privacidad) y las pruebas de abajo
+valen igual.
 
 1. Traer los cambios y sincronizar:
 

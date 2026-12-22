@@ -180,3 +180,16 @@ test("Android: las reglas conservan las anotaciones de Capacitor sin apagar la r
   assert.doesNotMatch(reglas, /-dont(obfuscate|optimize|shrink)\b/);
   assert.doesNotMatch(reglas, /-keep\s+(?:public\s+)?class\s+(?:\*\*|com\.getcapacitor\.\*\*|androidx\.\*\*|com\.google\.\*\*)/);
 });
+
+test("TestFlight: solo se lanza a mano y la llave de Apple solo entra al trabajo protegido", () => {
+  // El repositorio es publico. Con otro disparador, o con la llave fuera del entorno que pide
+  // aprobacion, cualquier rama podria usarla (docs/TESTFLIGHT-DESDE-GITHUB.md).
+  const flujo = leer("../../.github/workflows/testflight.yml").replace(/\r\n/g, "\n");
+  assert.equal(flujo.match(/^on:\n((?: .*\n)+)/m)?.[1], "  workflow_dispatch:\n");
+  const [sinLlave = "", conLlave = ""] = flujo.split(/^ {2}subir:$/m);
+  assert.doesNotMatch(sinLlave, /secrets/);
+  assert.match(conLlave, /^ {4}environment: app-store$/m);
+  assert.doesNotMatch(conLlave, /pnpm|npm |setup-node/, "esta maquina no instala nada");
+  // Una etiqueta como @v4 la puede mover quien controle esa accion; un commit no.
+  for (const [, version] of flujo.matchAll(/uses: \S+@(\S+)/g)) assert.match(version ?? "", /^[0-9a-f]{40}$/);
+});
