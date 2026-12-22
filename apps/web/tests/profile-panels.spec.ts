@@ -19,6 +19,7 @@ test.beforeAll(async () => {
     "@vicino/shared": "export const formatPrice=()=>'';export const formatDate=()=>'';export const primaryCategorySlug=()=>null;export const publicProfileName=(profile,fallback)=>profile?.nombre??fallback;",
     "@/lib/price-mode": "export const priceFallbackLabel=()=>'';",
     "@/lib/video-thumbnail": "export const posterUrl=x=>x;",
+    "@/lib/perfil/cargar-mas-resenas": "export const cargarMasResenas=()=>async()=>({items:[],nextCursor:null});",
     "@/components/shared/rating-stars": "export const RatingStars=()=>null;",
     "@/components/shared/review-product-link": "export const ReviewProductLink=()=>null;",
     "@/components/moderation/report-menu-button": "export const ReportMenuButton=()=>null;",

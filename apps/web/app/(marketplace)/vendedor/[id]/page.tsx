@@ -6,6 +6,7 @@ import { ProfileTabs } from "../../perfil/profile-tabs";
 import { EnlacesNegocio } from "@/components/profile/enlaces-negocio";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { leerResenasDelPerfil } from "@/lib/perfil/resenas";
 import { OfertaLealtad } from "@/components/lealtad/oferta-lealtad";
 import { membresiaPropiaEn, programaActivoDe } from "@/lib/lealtad/datos";
 import * as Sentry from "@sentry/nextjs";
@@ -73,35 +74,10 @@ export default async function VendedorPage({ params }: Props) {
     .order("created_at", { ascending: false });
   const falloProductos = falloDe(errorProductos, "products_services");
 
-  const { data: reviewsAsSeller, error: errorComoVendedor } = await supabase
-    .from("reviews")
-    .select("id, rating, comentario, created_at, review_type, reviewer_id, profiles!reviewer_id(nombre, foto, es_vendedor, seller_type, nombre_negocio), products_services!product_id(id, titulo, categoria, slug, imagen_principal, product_categories(is_primary, categories(slug)))")
-    .eq("reviewed_id", id)
-    .eq("review_type", "buyer_to_seller")
-    .eq("visible", true)
-    // LEFT JOIN deliberada: queremos preservar la reseña aunque el producto esté
-    // eliminado. <ReviewProductLink> degrada a "Producto no disponible" si el
-    // join devuelve null. NO cambiar a !inner — esconde reseñas históricas válidas.
-    .eq("products_services.estatus", "disponible")
-    .eq("products_services.is_hidden", false)
-    .order("created_at", { ascending: false })
-    .limit(10);
-
-  const { data: reviewsAsBuyer, error: errorComoComprador } = await supabase
-    .from("reviews")
-    .select("id, rating, comentario, created_at, review_type, reviewer_id, profiles!reviewer_id(nombre, foto, es_vendedor, seller_type, nombre_negocio), products_services!product_id(id, titulo, categoria, slug, imagen_principal, product_categories(is_primary, categories(slug)))")
-    .eq("reviewed_id", id)
-    .eq("review_type", "seller_to_buyer")
-    .eq("visible", true)
-    // LEFT JOIN deliberada: queremos preservar la reseña aunque el producto esté
-    // eliminado. <ReviewProductLink> degrada a "Producto no disponible" si el
-    // join devuelve null. NO cambiar a !inner — esconde reseñas históricas válidas.
-    .eq("products_services.estatus", "disponible")
-    .eq("products_services.is_hidden", false)
-    .order("created_at", { ascending: false })
-    .limit(10);
-
-  const falloResenas = falloDe(errorComoVendedor ?? errorComoComprador, "reviews");
+  const resenas = await leerResenasDelPerfil(supabase, id).catch((error: unknown) => ({
+    reviewsAsSeller: [], reviewsAsBuyer: [], masResenas: undefined, fallo: falloDe(error, "reviews"),
+  }));
+  const falloResenas = "fallo" in resenas ? resenas.fallo : null;
 
   // Usuario autenticado actual (para esconder botón de reportar contenido propio)
   const {
@@ -192,8 +168,9 @@ export default async function VendedorPage({ params }: Props) {
       ) : null}
       <ProfileTabs
         products={products ?? []}
-        reviewsAsSeller={reviewsAsSeller ?? []}
-        reviewsAsBuyer={reviewsAsBuyer ?? []}
+        reviewsAsSeller={resenas.reviewsAsSeller}
+        reviewsAsBuyer={resenas.reviewsAsBuyer}
+        masResenas={resenas.masResenas}
         productsPanel={falloProductos ? <CatalogQueryState failure={falloProductos} section="las publicaciones" /> : undefined}
         reviewsPanel={falloResenas ? <CatalogQueryState failure={falloResenas} section="las reseñas" /> : undefined}
         reviewCount={falloResenas ? null : undefined}

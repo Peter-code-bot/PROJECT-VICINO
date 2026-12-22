@@ -36,7 +36,7 @@ async function tienda({ perfiles = [PERFIL], ...opciones }: Partial<OpcionesSupa
       "../../perfil/profile-header": { ProfileHeader },
       "../../perfil/profile-tabs": { ProfileTabs },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/perfil/resenas"] },
   });
   const arbol = await Tienda({ params: Promise.resolve({ id }) });
   const props = (tipo: unknown) => buscarElementos(arbol, tipo)[0]?.props as Record<string, unknown>;
@@ -59,7 +59,8 @@ test("sin fallos no hay avisos y los conteos son los de la base", async () => {
   const { avisos, cabecera, pestanas, reportados } = await tienda();
   assert.deepEqual(avisos, [undefined, undefined]);
   assert.deepEqual([cabecera.productCount, cabecera.followersCount, cabecera.followingCount], [1, 1, 1]);
-  assert.equal(pestanas.reviewCount, undefined, "las pestañas cuentan las reseñas");
+  assert.equal(pestanas.reviewCount, undefined, "las pestañas dicen cuántas reseñas hay");
+  assert.equal((pestanas.masResenas as { total: number }).total, 2);
   assert.deepEqual(reportados, []);
 });
 
