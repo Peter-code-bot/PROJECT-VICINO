@@ -8,9 +8,11 @@
  * No hay donde guardarlo (fcm_token vive en profiles) y no se pierde nada: al
  * entrar, el hook registra el telefono y el token vuelve a llegar.
  *
- * EN IPHONE. El plugin entrega el token de APNs, que no sirve para FCM; el
- * bueno llega un momento despues por el puente del AppDelegate. Se guarda solo
- * como respuesta a un registro que acaba de pedir la app.
+ * EN IPHONE. El plugin entrega el token de APNs, que no sirve para FCM. El
+ * bueno lo da la app cuando la web se lo pide (VicinoAvisos, desde la 1.2). Las
+ * versiones anteriores lo mandan un momento despues por el puente del
+ * AppDelegate, y se guarda solo como respuesta a un registro que acaba de pedir
+ * la app.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -38,6 +40,8 @@ interface Telefono {
   tokenAlRegistrar?: string;
   /** Lo que contesta register(). Si falla, el telefono no se registro. */
   registrar?: () => void | Promise<void>;
+  /** Lo que contesta VicinoAvisos.token(). Sin esto, la app es anterior al plugin. */
+  pluginDeAvisos?: () => unknown;
   /** Lo que contesta la base al guardar. */
   guardado?: object;
 }
@@ -49,11 +53,12 @@ interface Modulo {
 
 /** La app recien abierta. */
 async function abrirApp(leerSesion: () => Lectura, telefono: Telefono = {}) {
-  const { plataforma = "android", permiso = () => "granted", tokenEnEspera, tokenAlRegistrar, registrar = () => {} } = telefono;
+  const { plataforma = "android", permiso = () => "granted", tokenEnEspera, tokenAlRegistrar, registrar = () => {}, pluginDeAvisos } = telefono;
   const guardado = telefono.guardado ?? { data: [{ id: "u1" }], error: null };
   const reportarError = espia<[unknown, Record<string, unknown>?]>();
   const reportarMensaje = espia();
   const register = espia<[]>();
+  const pedirToken = espia<[]>();
   const guardados: Array<{ token: unknown; perfil: string }> = [];
   const consola: string[] = [];
   const anotar = (...partes: unknown[]) => { consola.push(partes.join(" ")); };
@@ -70,7 +75,17 @@ async function abrirApp(leerSesion: () => Lectura, telefono: Telefono = {}) {
       react: { useRef: (current: unknown) => ({ current }), useEffect: (efecto: () => void) => { efecto(); } },
       "next/navigation": { useRouter: () => ({}) },
       sonner: { toast: () => {} },
-      "@capacitor/core": { Capacitor: { isNativePlatform: () => true, getPlatform: () => plataforma } },
+      "@capacitor/core": {
+        Capacitor: {
+          isNativePlatform: () => true,
+          getPlatform: () => plataforma,
+          isPluginAvailable: (nombre: string) => nombre === "VicinoAvisos" && pluginDeAvisos !== undefined,
+        },
+        registerPlugin: (nombre: string) => {
+          assert.equal(nombre, "VicinoAvisos");
+          return { token: async () => { pedirToken(); return pluginDeAvisos?.(); } };
+        },
+      },
       "@capacitor/app": {
         App: {
           addListener: async (evento: string, oyente: never) => {
@@ -130,7 +145,7 @@ async function abrirApp(leerSesion: () => Lectura, telefono: Telefono = {}) {
   montar();
   await asentar();
   return {
-    reportarError, reportarMensaje, register, guardados, consola, reloj, ventana, pedirPermisoPush,
+    reportarError, reportarMensaje, register, pedirToken, guardados, consola, reloj, ventana, pedirPermisoPush,
     entregarToken: (value: string) => entregarToken({ value }),
     entregarPorElPuente: (token: string) => abrirEnlace(porElPuente(token)),
     fallarRegistro: () => fallarRegistro({ error: "sin conexion con APNs" }),
@@ -352,5 +367,64 @@ test("en Android el puente no cuenta: el token llega por el evento del plugin", 
   assert.deepEqual(app.guardados, [{ token: "token-pedido", perfil: "u1" }]);
 
   await app.entregarPorElPuente("token-fcm");
+  assert.deepEqual(app.guardados, [{ token: "token-pedido", perfil: "u1" }]);
+});
+
+test("en iPhone con el plugin de avisos, el token es la respuesta a la pregunta de la web", async () => {
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", pluginDeAvisos: () => ({ token: "token-fcm" }) });
+  assert.equal(app.register.llamadas.length, 1);
+  assert.equal(app.pedirToken.llamadas.length, 1);
+  assert.deepEqual(app.guardados, [{ token: "token-fcm", perfil: "u1" }]);
+  assert.doesNotMatch(app.consola.join("\n"), /token-fcm/);
+});
+
+test("en iPhone con el plugin, el puente de las versiones anteriores ya no cuenta", async () => {
+  const app = await abrirApp(() => conSesion("u1"), {
+    plataforma: "ios",
+    pluginDeAvisos: () => ({ token: "token-fcm" }),
+    tokenAlRegistrar: "token-suelto",
+  });
+  await app.volver();
+  await app.entregarPorElPuente("token-suelto");
+  await asentar();
+  assert.deepEqual([...new Set(app.guardados.map(({ token }) => token))], ["token-fcm"]);
+});
+
+test("en iPhone con el plugin, si Firebase no da el token se avisa y no se guarda nada", async () => {
+  const roto = new Error("Firebase no entrego el token de avisos");
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", pluginDeAvisos: () => { throw roto; } });
+  assert.deepEqual(app.guardados, []);
+  assert.equal(app.reportarError.llamadas.length, 1);
+  const [error, pista] = app.reportarError.llamadas[0] ?? [];
+  assert.equal(error, roto);
+  assert.equal(pista?.level, "warning");
+});
+
+test("en iPhone con el plugin, una respuesta sin token no se guarda y se avisa", async () => {
+  for (const respuesta of [undefined, null, {}, { token: "" }, { token: 7 }]) {
+    const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", pluginDeAvisos: () => respuesta });
+    assert.deepEqual(app.guardados, [], JSON.stringify(respuesta));
+    assert.equal(app.reportarError.llamadas.length, 1, JSON.stringify(respuesta));
+  }
+});
+
+test("en iPhone con el plugin, al volver a la app se pide otra vez y se guarda el renovado", async () => {
+  const tokens = ["token-fcm", "token-renovado"];
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", pluginDeAvisos: () => ({ token: tokens.shift() }) });
+  app.salir();
+  await app.volver();
+  assert.deepEqual(app.guardados.map(({ token }) => token), ["token-fcm", "token-renovado"]);
+});
+
+test("en iPhone con el plugin, sin sesion no se registra ni se pide el token", async () => {
+  const app = await abrirApp(() => SIN_SESION, { plataforma: "ios", pluginDeAvisos: () => ({ token: "token-fcm" }) });
+  assert.equal(app.register.llamadas.length, 0);
+  assert.equal(app.pedirToken.llamadas.length, 0);
+  assert.deepEqual(app.guardados, []);
+});
+
+test("en Android el plugin de avisos de iPhone no se consulta", async () => {
+  const app = await abrirApp(() => conSesion("u1"), { pluginDeAvisos: () => ({ token: "token-fcm" }) });
+  assert.equal(app.pedirToken.llamadas.length, 0);
   assert.deepEqual(app.guardados, [{ token: "token-pedido", perfil: "u1" }]);
 });

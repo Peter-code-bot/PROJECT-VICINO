@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 import withPWAInit from "@ducanh2912/next-pwa";
@@ -18,39 +15,6 @@ import bundleAnalyzer from "@next/bundle-analyzer";
 //
 // WEB: el SHA del commit que Vercel ya expone. No hace falta configurar nada.
 const RELEASE_WEB = process.env.VERCEL_GIT_COMMIT_SHA ?? "local";
-
-// MOVIL: la version se LEE de android/app/build.gradle en cada build, en vez de
-// pedir tres variables de entorno a mano.
-//
-// Por que asi y no con variables: el release movil ya declaraba
-// `vicino@${NEXT_PUBLIC_VERSION}`, pero esa variable no existia en ningun sitio
-// del repo -- ni en .env.example, ni en Vercel, ni en Gradle -- asi que en
-// produccion el release era literalmente "vicino@dev" y el dist "1", mientras
-// el AAB que esta en Play es el versionCode 7. Un crash del AAB 7 llegaba
-// etiquetado igual que el emulador de un martes.
-//
-// Definirlas a mano lo habria arreglado solo hasta el siguiente AAB: en cuanto
-// alguien suba el 8 sin acordarse de tocar Vercel, Sentry vuelve a mentir y en
-// verde. Leyendo el gradle no hay nada que recordar y no se pueden
-// desincronizar. El shell de Capacitor carga el bundle remoto, asi que estos
-// valores se hornean aqui, en el build de Vercel, y no en Gradle.
-function leerVersionAndroid(): { version: string; build: string } {
-  try {
-    const gradle = readFileSync(
-      join(process.cwd(), "android", "app", "build.gradle"),
-      "utf8",
-    );
-    const version = /versionName\s+"([^"]+)"/.exec(gradle)?.[1];
-    const build = /versionCode\s+(\d+)/.exec(gradle)?.[1];
-    if (version && build) return { version, build };
-  } catch {
-    // En un entorno sin la carpeta android (CI parcial, un contenedor sin el
-    // proyecto nativo) no se rompe el build por esto.
-  }
-  return { version: "desconocida", build: "0" };
-}
-
-const VERSION_MOVIL = leerVersionAndroid();
 
 // El HTML de navegacion NO se cachea. Es el punto 0 del plan de onboarding, y
 // es un arreglo independiente de el.
@@ -220,6 +184,38 @@ const withPWA = withPWAInit({
         options: { cacheName: "supabase-sin-cache" },
       },
       {
+        // De otros sitios, aqui solo se atienden las fotos y videos de Supabase.
+        //
+        // La regla "cross-origin" de next-pwa repite con fetch() todo lo ajeno,
+        // y el navegador mide ese fetch contra connect-src aunque sea una foto o
+        // un script que la pagina si permite. Con la CSP aplicada eso quitaria
+        // las fotos de perfil de Google, el Stripe de /pagar y los estilos del
+        // traductor de Chrome. Lo que esta regla no atiende lo pide la pagina, y
+        // decide su propia directiva.
+        //
+        // El cacheName es el de next-pwa: por eso la reemplaza.
+        urlPattern: ({ url, sameOrigin }) =>
+          !sameOrigin && url.hostname.endsWith(".supabase.co"),
+        handler: "NetworkFirst",
+        options: {
+          cacheName: "cross-origin",
+          expiration: { maxEntries: 32, maxAgeSeconds: 3600 },
+          networkTimeoutSeconds: 10,
+        },
+      },
+      // Las dos de Google Fonts, apagadas por lo mismo. La app sirve sus propias
+      // fuentes: a esos hosts solo va el traductor de Chrome.
+      {
+        urlPattern: () => false,
+        handler: "NetworkOnly",
+        options: { cacheName: "google-fonts-webfonts" },
+      },
+      {
+        urlPattern: () => false,
+        handler: "NetworkOnly",
+        options: { cacheName: "google-fonts-stylesheets" },
+      },
+      {
         // El token de MapKit NUNCA se cachea.
         //
         // La regla por defecto de next-pwa para todo /api/ es NetworkFirst con
@@ -254,10 +250,9 @@ const withBundleAnalyzer = bundleAnalyzer({
 
 // Content-Security-Policy
 //
-// Starts as Report-Only so the PWA service-worker registration, Realtime
-// websocket, and Leaflet tile loads cannot break production silently if a
-// directive is misjudged. Promote to "Content-Security-Policy" (enforce)
-// after monitoring the browser console for blocked requests for 1–2 days.
+// Bloquea desde diciembre de 2026 (antes iba en Report-Only): lo que no este en
+// la lista no carga. Un servicio externo nuevo entra aqui en el mismo cambio que
+// lo estrena. Que se comprobo y como volver atras: docs/CSP-BLOQUEO-2026-12-21.md.
 //
 // connect-src must include both https://*.supabase.co (REST/Auth/Storage)
 // AND wss://*.supabase.co (chat Realtime) — without wss the chat breaks.
@@ -268,15 +263,12 @@ const withBundleAnalyzer = bundleAnalyzer({
 /**
  * Endpoint de reportes de CSP, derivado del DSN de Sentry.
  *
- * La politica lleva meses en Report-Only con la intencion de "monitorear la
- * consola del navegador 1-2 dias y luego promoverla a enforce". Nunca se
- * promovio, y no por descuido: sin un destino donde reportar, las violaciones
- * solo aparecen en la consola de quien casualmente tenga las DevTools abiertas.
- * No hay forma de saber si es seguro promoverla.
+ * Sin un destino, un bloqueo solo aparece en la consola de quien casualmente
+ * tenga las DevTools abiertas. Con esto llega a Sentry: es como nos enteramos de
+ * que algo que la app necesita se quedo fuera de la lista.
  *
- * Con esto las violaciones llegan a Sentry y la decision pasa a tener datos.
- * Anadir report-uri no puede romper nada: los reportes de CSP no estan sujetos a
- * la propia CSP, asi que no hace falta tocar connect-src.
+ * Los reportes de CSP no estan sujetos a la propia CSP, asi que no hace falta
+ * tocar connect-src.
  *
  * Se usa report-uri y no el Report-To moderno a proposito: es lo que documenta
  * Sentry y lo que entienden todos los navegadores hoy.
@@ -310,32 +302,42 @@ function sentryCspReportUri(): string | null {
 const cspReportUri =
   process.env.VERCEL_ENV === "production" ? sentryCspReportUri() : null;
 
+/**
+ * Supabase en esta maquina (`supabase start`) va por http y no cabe en
+ * *.supabase.co. Entra solo si la app apunta a el: en produccion queda vacio.
+ */
+const supabaseLocal =
+  /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?=\/|$)/.exec(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "")?.[0];
+const mediosLocales = supabaseLocal ? ` ${supabaseLocal}` : "";
+const conexionesLocales = supabaseLocal ? ` ${supabaseLocal} ${supabaseLocal.replace("http:", "ws:")}` : "";
+
 const cspDirectives = [
   "default-src 'self'",
   // js.stripe.com: Payment Element de /pagar (Pago al recibir); su iframe y el
   // de 3D Secure van en frame-src, y la API en connect-src.
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.apple-mapkit.com https://js.stripe.com https://*.js.stripe.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.supabase.co https://firebasestorage.googleapis.com https://picsum.photos https://i.pravatar.cc https://images.unsplash.com https://*.googleusercontent.com https://*.apple-mapkit.com https://*.apple.com",
+  `img-src 'self' data: blob: https://*.supabase.co https://firebasestorage.googleapis.com https://picsum.photos https://i.pravatar.cc https://images.unsplash.com https://*.googleusercontent.com https://*.apple-mapkit.com https://*.apple.com${mediosLocales}`,
   // media-src NO EXISTIA, asi que el video caia en default-src 'self' y cada
   // reproduccion se reportaba: los .mov/.mp4 de product-media en Supabase y las
   // previsualizaciones blob: de /vender y de la resena.
-  "media-src 'self' blob: https://*.supabase.co",
+  `media-src 'self' blob: https://*.supabase.co${mediosLocales}`,
   "font-src 'self' data:",
   // *.ingest.us.sentry.io NO es laxitud, es algo que la app de verdad pide: en
   // el shell de Capacitor, si el SDK nativo no arranca, @sentry/capacitor
   // reinicia el SDK de JS con su transporte fetch por defecto y manda los
-  // envelopes directo al ingest, sin pasar por el tunel. Sin esta entrada,
-  // promover la CSP apagaria el Sentry del movil.
+  // envelopes directo al ingest, sin pasar por el tunel. Sin esta entrada, la
+  // CSP apagaria el Sentry del movil.
   //
-  // Las entradas de OpenStreetMap (tiles y nominatim) se fueron con Leaflet en
-  // 14b9251. Si alguien vuelve a meter un mapa que no sea MapKit, ojo: el
-  // service worker de next-pwa registra un NetworkFirst para TODO lo
-  // cross-origin, asi que re-pide cada tile por fetch() y eso se mide contra
-  // connect-src, no contra img-src.
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.upstash.io https://*.apple-mapkit.com https://*.apple.com https://*.ingest.us.sentry.io https://api.stripe.com",
-  "frame-src 'self' https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com",
-  "worker-src 'self' blob:",
+  // capacitor://localhost: la app del iPhone lee de ahi el video que preparo
+  // (lib/media/native-video.ts). En Android esa direccion es la del sitio.
+  //
+  // blob: aqui y *.apple-mapkit.com en frame-src y worker-src los documenta
+  // Apple para MapKit JS. La libreria se actualiza sola (mk/5.x.x): va completo
+  // aunque la version de hoy no los use todos.
+  `connect-src 'self' blob: https://*.supabase.co wss://*.supabase.co https://*.upstash.io https://*.apple-mapkit.com https://*.apple.com https://*.ingest.us.sentry.io https://api.stripe.com capacitor://localhost${conexionesLocales}`,
+  "frame-src 'self' https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://*.apple-mapkit.com",
+  "worker-src 'self' blob: https://*.apple-mapkit.com",
   "manifest-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
@@ -355,21 +357,16 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "geolocation=(self), camera=(), microphone=()",
   },
-  { key: "Content-Security-Policy-Report-Only", value: cspDirectives },
+  { key: "Content-Security-Policy", value: cspDirectives },
 ];
 
 const nextConfig: NextConfig = {
   turbopack: {},
   // VERCEL_GIT_COMMIT_SHA no es NEXT_PUBLIC_, asi que el navegador no la ve.
   // Aqui se expone con nombre propio para que la Sentry.init del cliente pueda
-  // etiquetar sus eventos con el mismo release que el servidor. Las dos de
-  // movil salen del build.gradle leido arriba, no de variables que alguien
-  // tenga que acordarse de actualizar.
-  env: {
-    NEXT_PUBLIC_RELEASE: RELEASE_WEB,
-    NEXT_PUBLIC_VERSION: VERSION_MOVIL.version,
-    NEXT_PUBLIC_ANDROID_BUILD: VERSION_MOVIL.build,
-  },
+  // etiquetar sus eventos con el mismo release que el servidor. La app no usa
+  // esto: cada telefono manda la version que tiene instalada (sentry-nativo.ts).
+  env: { NEXT_PUBLIC_RELEASE: RELEASE_WEB },
   // www -> apex con 308, conservando ruta y query, SALVO los dos archivos de
   // asociacion: /.well-known/assetlinks.json y
   // /.well-known/apple-app-site-association.
@@ -413,12 +410,6 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: securityHeaders,
-      },
-      // Pago al recibir: la pantalla de pago no se puede meter en un iframe ajeno.
-      // Es la unica CSP aplicada (no de reporte); la global sigue en Report-Only.
-      {
-        source: "/pagar/:path*",
-        headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }],
       },
       // La invitacion lleva un token secreto en la ruta: sin Referer hacia otros sitios y fuera de buscadores.
       // Va despues de la entrada global: con la misma llave, la ultima gana.
@@ -536,7 +527,11 @@ const nextConfig: NextConfig = {
 // intercepta build stats cuando ANALYZE=true; con enabled=false es identity.
 export default withSentryConfig(withBundleAnalyzer(withPWA(nextConfig)), {
   org: "vicino-5r",
-  project: "vicino-web",
+  // Los dos proyectos que reciben errores de este codigo. La app carga esta misma
+  // web, pero reporta a "capacitor", y Sentry solo busca el mapa en el proyecto
+  // del error. Si el token no llega a uno de los dos, no sube ninguno y el build
+  // sale en verde igual: se ve en el registro, en la linea "Projects:".
+  project: ["vicino-web", "capacitor"],
   authToken: process.env.SENTRY_AUTH_TOKEN,
   silent: !process.env.CI,
   tunnelRoute: "/sentry-tunnel",

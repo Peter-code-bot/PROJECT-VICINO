@@ -88,7 +88,7 @@ function ForgotPasswordForm() {
           <div className="space-y-4 text-center">
             <p className="text-sm">
               Si este correo puede recibir recuperación, encontrarás un enlace en <strong>{email}</strong>.
-              Revisa tu bandeja de entrada.
+              Revisa tu bandeja de entrada. Si pediste varios, solo sirve el más reciente.
             </p>
             <Link href={hrefAuth("/login", destino)} className="text-sm text-primary hover:underline">
               Volver a iniciar sesión
@@ -98,9 +98,9 @@ function ForgotPasswordForm() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {enlaceVencido && (
               <p role="status" className="rounded-md bg-[color:var(--brand-tint)] p-3 text-sm text-foreground shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
-                Ese enlace venció o ya se usó. {correoDeSesion
-                  ? "Pide otro aquí mismo; si era de otra cuenta, cambia antes el correo."
-                  : "Pide otro y te llegará a tu correo."}
+                Ese enlace venció o ya se usó. Si pediste varios, solo sirve el del correo más reciente. Si era ese, {correoDeSesion
+                  ? "pide otro aquí mismo; si era de otra cuenta, cambia antes el correo."
+                  : "pide otro y te llegará a tu correo."}
               </p>
             )}
             {error && (

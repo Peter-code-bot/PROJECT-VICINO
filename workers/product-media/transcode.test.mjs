@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { transcode, probe, inspectProbe, thumbnail, runTool, videoFilters } from './transcode.mjs';
+import { MediaError, transcode, probe, inspectProbe, thumbnail, runTool, videoFilters } from './transcode.mjs';
 import { processJob } from './worker.mjs';
 const exec=promisify(execFile);
 const ffmpeg=process.env.FFMPEG_PATH || 'ffmpeg', ffprobe=process.env.FFPROBE_PATH || 'ffprobe';
@@ -54,12 +54,12 @@ test('real FFmpeg: overlong and malformed inputs reject, subprocess wall timeout
   await assert.rejects(transcode(broken,join(directory,'broken-output.mp4'),tools),/DECODE_FAILED/);
   await assert.rejects(runTool(process.execPath,['-e','setTimeout(()=>{},10000)'],{timeout:20}),/PROCESS_TIMEOUT/);
 });
-test('real worker pipeline: ready CAS, immutable retry adoption, cancellation and ambiguous commit preserve ready outputs', {timeout:240000},async()=>{
+test('real worker pipeline: ready CAS, immutable retry adoption, cancellation, deleted account and ambiguous commit preserve ready outputs', {timeout:240000},async()=>{
   const original=await fixture('worker.mp4',{audio:false});
   const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',user='11111111-1111-4111-8111-111111111111',lease='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   const base={id,user_id:user,lease_id:lease,lease_until:new Date(Date.now()+900000).toISOString(),input_path:`${user}/${id}/source`,output_path:`${user}/processed/${id}.mp4`,input_size:(await stat(original)).size,mime:'video/mp4',status:'processing'};
   let stored;
-  for(const mode of ['ready','adopt','cancelled','other-lease','ambiguous']) {
+  for(const mode of ['ready','adopt','cancelled','account-deleted','other-lease','ambiguous']) {
     let current={...base};const removed=[];
     const api={
       download:async(bucket,_path,target)=>{if(bucket==='media-processing')await copyFile(original,target);else await writeFile(target,stored);return(await stat(target)).size;},
@@ -68,14 +68,15 @@ test('real worker pipeline: ready CAS, immutable retry adoption, cancellation an
           if(mode==='adopt')return false;
           stored=await readFile(file);
           if(mode==='cancelled')current={...current,status:'cancelled',lease_id:null};
+          if(mode==='account-deleted')current=null;
           if(mode==='other-lease')current={...current,lease_id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc'};
         }
         return true;
       },
-      job:async()=>current,
+      job:async()=>{if(!current)throw new MediaError('JOB_NOT_FOUND');return current;},
       rpc:async(name,params)=>{
         if(name!=='finish_product_video_job')return true;
-        if(params.p_lease_id!==current.lease_id||current.status!=='processing')return false;
+        if(!current||params.p_lease_id!==current.lease_id||current.status!=='processing')return false;
         current={...current,status:params.p_status};
         if(mode==='ambiguous'&&params.p_status==='ready')throw Object.assign(new Error('NETWORK_ERROR'),{name:'MediaError',code:'NETWORK_ERROR'});
         return true;
@@ -87,6 +88,7 @@ test('real worker pipeline: ready CAS, immutable retry adoption, cancellation an
     else assert.equal(result,false);
     if(['other-lease','ambiguous'].includes(mode))assert.equal(removed.length,0,`Unsafe cleanup ${mode}`);
     if(mode==='cancelled')assert.ok(removed.some(row=>row.bucket==='product-media'));
+    if(mode==='account-deleted')assert.deepEqual(removed,[{bucket:'product-media',paths:[base.output_path,base.output_path.replace('.mp4','_thumb.jpg')]},{bucket:'media-processing',paths:[base.input_path]}]);
   }
 });
 

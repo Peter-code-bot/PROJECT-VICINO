@@ -4,6 +4,8 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { inscribirse } from "@/app/(marketplace)/tarjetas/actions";
+import { avisarError } from "@/lib/avisar-error";
+import { sinLanzar } from "@/lib/sin-lanzar";
 
 interface UnirmeBotonProps {
   programId: string;
@@ -15,9 +17,9 @@ export function UnirmeBoton({ programId }: UnirmeBotonProps) {
 
   function unirse() {
     iniciar(async () => {
-      const resultado = await inscribirse(programId);
+      const resultado: Awaited<ReturnType<typeof inscribirse>> = await sinLanzar(inscribirse(programId));
       if (resultado.error || !resultado.membershipId) {
-        toast.error(resultado.error ?? "No se pudo crear tu tarjeta.");
+        avisarError(resultado.error ?? "No se pudo crear tu tarjeta.");
         return;
       }
       toast.success("Ya tienes tu tarjeta");

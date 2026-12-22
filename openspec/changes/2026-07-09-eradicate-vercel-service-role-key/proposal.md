@@ -1,5 +1,13 @@
 # Proposal -- Eradicate SUPABASE_SERVICE_ROLE_KEY from the Vercel runtime
 
+> **Estado al 22-dic-2026 — la meta de este change ya no sigue en pie.** La premisa
+> («exactly TWO consumers») ya no describe el repo: hoy **27 archivos** de `apps/web`
+> importan el cliente administrador. Se le preguntó a Pedro si la meta seguía en pie y
+> contestó «Ya no» (22-dic-2026). El inventario, la pregunta, su respuesta y lo que queda por
+> poner al día están al final, en
+> [«Inventario real al 22-dic-2026 y pregunta para Pedro»](#inventario-real-al-22-dic-2026-y-pregunta-para-pedro).
+> Lo de abajo se conserva tal cual, como registro del 9-jul-2026.
+
 ## Why
 
 Exactly TWO consumers of `createAdminClient()` (`apps/web/lib/supabase/admin.ts`, which
@@ -114,3 +122,149 @@ exactly what `delete_user_data` already implements (decision: do not reinvent th
 - Admin no-key pattern: comment block `apps/web/app/admin/verifications/page.tsx:50-56`;
   deleted policy migration `20260429000001` (rls-performance spec follow-ups)
 - FASE 0 audit: full FK cascade graph + store/legal analysis (session 2026-07-09)
+
+---
+
+## Inventario real al 22-dic-2026 y pregunta para Pedro
+
+> Sección añadida el 22-dic-2026, contada sobre `master` `c4a706a1`. No cambia nada de lo de
+> arriba, que queda como registro del 9-jul-2026. Es solo documentación: no acompaña ningún
+> cambio de código.
+
+### Qué cambió desde el 9-jul-2026
+
+- El «Why» parte de «exactly TWO consumers» y `design.md` planea borrar
+  `apps/web/lib/supabase/admin.ts` cuando se quede sin importadores. Hoy ese helper tiene
+  **27 importadores** en el runtime de `apps/web`: 20 en `app/`, 7 en `lib/` y ninguno en
+  `components/`. De los 27, 26 crean el cliente y 1 importa solo el tipo y recibe el cliente
+  ya creado.
+- La cuenta en `master` a lo largo del tiempo, con el mismo comando: 1 (16-jul) → 2 (31-ago)
+  → 6 (30-sep) → 14 (24-oct) → 16 (22-nov) → 20 (17-dic) → 22 (20-dic) → 27 (22-dic).
+  Sube casi a diario: antes de usar el número, vuelve a contarlo con el comando de abajo.
+- **Subfase 1:** el código ya está en `master` (commit `aa601e01`, del 9-jul-2026). El botón
+  llama a `/api/account/delete` y `configuracion/actions.ts` ya no existe. Las casillas B-01
+  a B-10 de `tasks.md` siguen sin marcar; los pasos de infraestructura (B-07 a B-09) no se
+  pueden comprobar desde el repo.
+- **Subfase 2:** no se hizo. `app/admin/verifications/page.tsx` sigue importando el helper.
+- La única lectura de `SUPABASE_SERVICE_ROLE_KEY` en `app/`, `lib/` y `components/` sigue
+  siendo `lib/supabase/admin.ts`: ningún otro archivo del runtime la lee por su cuenta.
+- Para esta nota **no se comprobó** si la variable existe hoy en el entorno de Vercel (no se
+  consultó el panel). El «Why» decía que no existía; los 27 usos de abajo dependen de ella.
+
+### Cómo se contó
+
+```bash
+# Importadores del helper en apps/web (hoy: 27)
+git grep -l -E "from ['\"]@/lib/supabase/admin['\"]" -- apps/web | wc -l
+
+# Lecturas directas de la variable en el runtime (hoy: solo lib/supabase/admin.ts)
+git grep -l "SUPABASE_SERVICE_ROLE_KEY" -- apps/web/app apps/web/lib apps/web/components
+```
+
+Qué **no** entra en los 27, porque este change habla del runtime de Vercel:
+
+- **Pruebas.** 13 archivos `*.test.ts` de `apps/web` y 6 scripts de `scripts/` sustituyen el
+  helper por uno falso; ninguno lo importa.
+- **Herramientas locales** que leen la variable directo y no se despliegan: los 9 scripts
+  sueltos de `apps/web/*.ts` (seeds y utilidades), `apps/web/scripts/qa-delete-account.mjs` y
+  la prueba `scripts/test-registro-http.ts`. El criterio 3 de arriba ya dejaba fuera las de
+  `apps/web`.
+- **`workers/product-media/worker.mjs`**: un proceso aparte, que no corre en Vercel.
+- **Las Edge Functions** de `supabase/functions/`: leen su propio secreto con `Deno.env`, que
+  es el lugar que este change da por bueno.
+- **Módulos que reciben el cliente ya creado** como parámetro sin importar el helper (por
+  ejemplo, los lectores que usan las páginas de admin y las rutas de Wallet). No aparecen en
+  el grep y no se contaron.
+
+### Los 27 archivos, por área
+
+Rutas relativas a `apps/web/`. Cada línea dice para qué se usa el cliente ahí, nada más.
+
+**Panel de administración (9)**
+
+- `app/admin/page.tsx` — cifras del tablero.
+- `app/admin/users/page.tsx` — lista y búsqueda de usuarios.
+- `app/admin/users/actions.ts` — asignar y quitar roles.
+- `app/admin/verifications/page.tsx` — cola de verificaciones y enlaces firmados de sus
+  documentos (la Subfase 2 de este change).
+- `app/admin/pagos/page.tsx` — lecturas del panel de pagos.
+- `app/admin/pagos/actions.ts` — acciones del panel de pagos.
+- `app/admin/moderation/community-events/page.tsx` — eventos reportados y su foto.
+- `app/admin/moderation/community-posts/page.tsx` — fotos de las publicaciones reportadas.
+- `lib/admin/seguridad-infantil.ts` — qué contenidos de la cola de moderación tienen un
+  reporte de seguridad infantil.
+
+**Registro y verificación de identidad (2)**
+
+- `app/(auth)/actions.ts` — registro de cuenta (comprobación previa del correo).
+- `app/actions/verify-document.ts` — verificación de documento: historial del trámite y
+  guardado del resultado.
+
+**Tareas programadas (3)**
+
+- `app/api/cron/recompute-rankings/route.ts` — recálculo de rankings.
+- `app/api/cron/wallet-sync/route.ts` — cola de actualizaciones de los pases de Wallet.
+- `app/api/cron/whatsapp-latido/route.ts` — aviso cuando WhatsApp deja de recibir mensajes.
+
+**Pases de Wallet y lealtad (4)**
+
+- `app/api/wallet/apple/v1/devices/[deviceId]/registrations/[passTypeId]/[serial]/route.ts` —
+  alta y baja de un dispositivo para un pase.
+- `app/api/wallet/apple/v1/devices/[deviceId]/registrations/[passTypeId]/route.ts` — lista
+  de pases que cambiaron.
+- `app/api/wallet/apple/v1/passes/[passTypeId]/[serial]/route.ts` — descarga del pase.
+- `lib/wallet/sincronizar.ts` — vaciado de la cola de Wallet después de una acción.
+
+**Mapa y ubicación pública (4)**
+
+- `app/api/publications/map/coverage/route.ts` — búsqueda del mapa de publicaciones.
+- `app/api/products/[id]/location-map/route.ts` — imagen del minimapa de una ficha.
+- `app/(marketplace)/[categoria]/[slug]/page.tsx` — ubicación pública en la ficha.
+- `lib/geo/ubicacion-publica-servidor.ts` — lectura de la ubicación pública de una
+  publicación (es el que importa solo el tipo).
+
+**Comunidades e inicio (3)**
+
+- `app/(marketplace)/comunidades/unirse/[token]/page.tsx` — página de un enlace de
+  invitación.
+- `lib/comunidades/eventos/leer-evento-publico.ts` — lectura de un evento de una comunidad
+  pública.
+- `lib/home-guest-preview.ts` — vista previa del inicio.
+
+**Otros (2)**
+
+- `lib/university-data.ts` — vendedores verificados de una misma universidad (modo campus).
+- `lib/citas/avisar-cancelacion.ts` — aviso en la campana al cancelar una cita.
+
+### Quién cita hoy este change
+
+- Como regla vigente («la service_role no está en Vercel»):
+  `openspec/changes/2026-11-08-bandeja-whatsapp/proposal.md` y su `tasks.md`,
+  `apps/web/lib/supabase/sin-sesion.ts` y la migración `20261217100000_bandeja_whatsapp.sql`.
+- Como change abierto cuya premisa ya no se cumple:
+  `openspec/changes/2026-12-06-pago-al-recibir/design.md` (sección 2) y su `tasks.md` (B1).
+- `openspec/project.md` conserva la regla «Service Role solo en Edge Functions, jamás en
+  cliente».
+
+### Pregunta para Pedro
+
+> **¿Sigue en pie la meta de este change —que ningún código del runtime de Vercel use
+> `SUPABASE_SERVICE_ROLE_KEY`— ahora que 27 archivos de `apps/web` importan el cliente
+> administrador (eran 2 cuando se escribió)?**
+
+**Respuesta de Pedro (22-dic-2026): «Ya no».** La meta de sacar
+`SUPABASE_SERVICE_ROLE_KEY` del runtime de Vercel deja de estar en pie. Eso deja por hacer lo
+de la opción «No, ya no» de abajo; este cambio de documentos no lo hace, porque cerrar o
+archivar un change y reescribir una regla del proyecto es un paso aparte.
+
+Lo que cambiaba según la respuesta, como se planteó antes de tenerla:
+
+- **Sí, sigue en pie.** El alcance ya no son dos subfases: habría que planear por áreas los
+  27 usos de arriba y decidir qué pasa con los usos nuevos mientras tanto.
+- **No, ya no.** Habría que cerrar o archivar este change y poner al día la regla de
+  `openspec/project.md` y los documentos que la citan como vigente.
+- **A medias.** Habría que dejar escrito qué áreas pueden usar el cliente administrador en
+  Vercel y cuáles no.
+
+Con la respuesta en «Ya no», C-04 de `tasks.md` (borrar `lib/supabase/admin.ts` si no
+quedan importadores) ya no se persigue: hoy quedan 27 y la meta que lo pedía no sigue.

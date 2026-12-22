@@ -7,6 +7,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useSessionUI } from "@/components/layout/session-data-provider";
 import { cn } from "@/lib/utils";
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
 import { formatPrice, formatDate, primaryCategorySlug } from "@vicino/shared";
@@ -34,6 +35,7 @@ import { toast } from "sonner";
 import { updateProductsOrder } from "./actions";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+import { cortarTexto } from "@/lib/cortar-texto";
 
 // --- Subcomponente SortableProductCard ---
 // F10: p type derived from ProfileTabsProps["products"] element so the
@@ -60,18 +62,15 @@ function SortableProductCard({ p, isEditing }: { p: SortableProduct; isEditing: 
       {...(isEditing ? attributes : {})}
       {...(isEditing ? listeners : {})}
     >
-      {p.imagen_principal ? (
-        <Image
-          src={posterUrl(p.imagen_principal)}
-          alt={p.titulo}
-          fill
-          className={cn("object-cover transition-opacity", !isEditing && "group-hover:opacity-80")}
-          sizes="33vw"
-          draggable={false}
-        />
-      ) : (
-        <div className="w-full h-full flex items-center justify-center text-2xl">📷</div>
-      )}
+      <FotoPublicacion
+        src={p.imagen_principal && posterUrl(p.imagen_principal)}
+        alt={p.titulo}
+        fill
+        className={cn("object-cover transition-opacity", !isEditing && "group-hover:opacity-80")}
+        sizes="33vw"
+        draggable={false}
+        hueco={<div className="w-full h-full flex items-center justify-center text-2xl">📷</div>}
+      />
       
       {!isEditing && (
         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
@@ -377,7 +376,7 @@ export function ProfileReviews({ reviewsAsSeller, reviewsAsBuyer, currentUserId 
                       <ReportMenuButton
                         targetType="review"
                         targetId={r.id}
-                        targetLabel={r.comentario ? r.comentario.slice(0, 60) : `Reseña de ${publicProfileName(reviewer, "usuario")}`}
+                        targetLabel={r.comentario ? cortarTexto(r.comentario, 60) : `Reseña de ${publicProfileName(reviewer, "usuario")}`}
                         iconSize={14}
                         ariaLabel="Reportar reseña"
                       />

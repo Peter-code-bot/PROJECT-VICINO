@@ -276,8 +276,11 @@ async function mountSeller(page: any, props: Record<string, unknown>, options: {
       build.onLoad({ filter: /.*/, namespace: "fixture" }, (args: any) => ({ contents: mocks[args.path], loader: "js", resolveDir: web }));
     } }],
   });
-  await page.route("**/*", (route: any) => route.abort());
-  await page.setContent('<div id="root"></div>');
+  // Los pasos van en el historial, y about:blank no admite direcciones.
+  const pantalla = "http://vicino.invalid/empezar-a-vender";
+  await page.route("**/*", (route: any) => route.request().url() === pantalla
+    ? route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' }) : route.abort());
+  await page.goto(pantalla);
   await page.evaluate(({ props, options }: { props: Record<string, unknown>; options: { holdActivation?: boolean } }) => { (window as any).fixture = { props, ...options, calls: [], routes: [] }; }, { props, options });
   await page.addScriptTag({ content: result.outputFiles[0].text });
 }

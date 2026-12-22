@@ -105,6 +105,12 @@ or a VICINO admin or moderator SHALL cancel it.
 - THEN exactly one is attending, `asistentes_count` is 1 and the other is told it is full
 - AND a non-member is told to join first, and nobody can attend a cancelled or past event
 
+### Scenario: La lista de asistentes no salta ni repite a nadie
+
+- GIVEN an event with more attendees than one page, several of them with the same date
+- WHEN the mando asks for every page with the date and the person of the last row
+- THEN each attendee comes exactly once, by date and then by person
+
 ### Scenario: Cambiar la hora avisa a quien va, una vez por hora
 
 - GIVEN an event with two attendees
@@ -120,6 +126,18 @@ or a VICINO admin or moderator SHALL cancel it.
 - WHEN the mando cancels it
 - THEN `cancelado_at` is set, attendees get `data.accion = 'cancelado'` and nobody can
   mark attendance anymore
+
+### Scenario: Eliminar la comunidad cancela sus proximos eventos
+
+- GIVEN a community with an event that has not ended, one that already ended and one that
+  was already cancelled, all with attendees
+- WHEN the owner or a VICINO admin deletes the community with `archivar_comunidad`
+- THEN only the event that had not ended gets `cancelado_at`, and its attendees get
+  `data.accion = 'cancelado'` without `community_id` or `event_id`, because those pages
+  stop opening
+- AND an event hidden by moderation, or any event of a hidden community, is cancelled
+  without notices
+- AND restoring the community by hand does not bring its events back
 
 ### Scenario: La moderacion de la publicacion manda sobre el evento
 
@@ -216,6 +234,15 @@ bans. The removed person SHALL not be notified.
 - WHEN the mando removes them without a ban
 - THEN their `alternar_membresia_comunidad` fails until a new request is accepted
 - AND `solicitar_union_comunidad` still works for them
+- AND the `rechazada` that stays is their last resolved request in that community,
+  whatever the order in which the transactions began
+
+### Scenario: La lista de vetados va por paginas
+
+- GIVEN a community with more bans than one page, several of them with the same date
+- WHEN the mando asks for every page with the date and the person of the last row
+- THEN each banned person comes exactly once, newest ban first, at most 50 per page
+- AND half a cursor (only the date, or only the person) fails with `22023`
 
 ### Scenario: Quitar el veto
 

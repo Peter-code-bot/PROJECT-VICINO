@@ -166,12 +166,19 @@ async function main() {
     assert.equal((await vender(db, comprador, chat)).abre, `/chat/${chat}`);
   });
 
+  await check("si el texto llega con los acentos estropeados, se detienen y no cambia nada", async () => {
+    const previa = await funcion(db);
+    for (const sql of [migracion, reversion]) {
+      await assert.rejects(db.exec(sql.replace("Confirmación", "ConfirmaciÃ³n")), /no quedo como se espera/);
+      assert.deepEqual(await funcion(db), previa);
+    }
+  });
+
   await check("si la funcion viva es otra, ni la migracion ni la reversion la tocan", async () => {
     await db.exec("CREATE OR REPLACE FUNCTION public.notify_sale_confirmation_created() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$");
     const otra = await funcion(db);
     for (const sql of [migracion, reversion]) {
       await assert.rejects(db.exec(sql), /no es la conocida/);
-      await db.exec("ROLLBACK").catch(() => {});
       assert.deepEqual(await funcion(db), otra);
     }
   });

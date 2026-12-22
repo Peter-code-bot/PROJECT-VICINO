@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { canalesGestionados, refrescoCoalescido } from "@/lib/realtime/canales-gestionados";
 import { getTotalUnreadChats } from "@/app/(marketplace)/chat/actions";
+import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 
 
 export function useChatUnreadCount(userId: string, initialCount: number) {
@@ -74,6 +75,13 @@ export function useChatUnreadCount(userId: string, initialCount: number) {
           else pending();
         });
       }, pending),
+      // getTotalUnreadChats suma los de WhatsApp. Si este canal falla el conteo no
+      // queda pendiente: los chats se siguen escuchando.
+      ...(BANDEJA_WHATSAPP_ACTIVA ? [controller.registrar(`chat-unread-whatsapp:${userId}`, ({ vigente }) => supabase
+        .channel(`chat-unread-whatsapp:${userId}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "conversaciones_whatsapp", filter: `negocio_id=eq.${userId}` },
+          () => { if (vigente()) debounce(true); })
+        .subscribe((status) => { if (vigente() && status === "SUBSCRIBED") debounce(); }))] : []),
     ];
     return () => {
       disposed = true;

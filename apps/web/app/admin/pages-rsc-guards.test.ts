@@ -112,6 +112,7 @@ async function cargarPagina(
     },
     "@/lib/admin/reporteros": {
       reporterosPorId: async () => new Map(),
+      nombreDeReportero: () => "Usuario",
     },
     "@/lib/chat/attachments": {
       leerAdjuntos: () => [],
@@ -128,7 +129,11 @@ async function cargarPagina(
 
   const mod = await cargarReal<{ default: PageFn & LayoutFn }>(relativo, {
     aislarEntrada: {
-      reales: ["@/lib/auth/require-admin-page", "@/lib/auth/require-admin-or-moderator-page"],
+      reales: [
+        "@/lib/auth/require-admin-page",
+        "@/lib/auth/require-admin-or-moderator-page",
+        "@/lib/admin/seguridad-infantil",
+      ],
     },
     stubs,
   });

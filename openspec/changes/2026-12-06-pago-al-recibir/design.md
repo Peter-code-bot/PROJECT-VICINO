@@ -85,7 +85,9 @@ pg_cron + pg_net ─secreto─────▶  pagos-trabajador     ──▶ re
    fallido del comprador (decidido por recomendacion). La orden pasa a `autorizada`; ambos
    ven en el chat el aviso `pago_apartado` (decidido por recomendacion: `message_type` nuevo
    que solo escribe el RPC, con autor el comprador; `pago_cobrado` al cobrar, con autor el
-   vendedor; uno por venta y tipo).
+   vendedor; uno por venta y tipo). Si las partes se bloquearon no hay aviso, y un aviso que
+   falla no frena el pago: nadie lo reintenta y queda la alerta `aviso_fallido` (decidido por
+   recomendacion, 21-dic).
 6. **Encuentro.** El comprador toca "Ya estoy con el vendedor" → `revelar_codigo_entrega`:
    genera un codigo nuevo de 6 digitos, valido 60 minutos, y lo muestra con el aviso
    "Nunca lo envies por mensaje. Quien te lo pida por chat te quiere estafar" (C2).
@@ -290,11 +292,17 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
 **Adaptador Stripe** (`npm:stripe` con version fijada; Deno con
 `Stripe.createSubtleCryptoProvider()` y `constructEventAsync`):
 
-- Cuenta: `accounts.create` con `controller` = panel Express, `fees.payer = 'account'`,
-  `losses.payments = 'stripe'`, `requirement_collection = 'stripe'`, capacidades
-  `card_payments` y `transfers`, pais `MX`. Es la combinacion de C1; Stripe la anuncio para
-  cuentas Express el 18-nov-2026 y sus paginas se contradicen: **se confirma en sandbox y por
-  escrito antes del piloto** (seccion 11). Queda en una constante unica.
+- Cuenta: `v2.core.accounts.create` con `dashboard: 'express'`, `fees_collector: 'stripe'` (la
+  tarifa la paga el vendedor), `losses_collector: 'stripe'`, pais `MX` y la configuracion
+  `merchant` con `card_payments`. Es la combinacion de C1; Stripe la anuncio para cuentas Express
+  el 18-nov-2026 y sus paginas se contradicen: **se confirma en sandbox y por escrito antes del
+  piloto** (seccion 11). Queda en una constante unica. Hasta el 22-dic-2026 era `accounts.create`
+  (v1) con `controller`, pero Stripe la rechaza con 400 en una plataforma nueva. No se pide
+  `transfers`: solo hace falta para recibir transferencias de la plataforma, y aqui no hay.
+- Enlace de alta: `v2.core.accountLinks.create`; dura unos minutos y sirve una vez. El estado se
+  sigue leyendo con `accounts.retrieve` (v1), que acepta las cuentas v2 y trae `charges_enabled`.
+- Cada llamada que falla deja una linea en el registro de la funcion (`pagos.proveedor`:
+  operacion, tipo, HTTP, codigo, parametro e id de la peticion), nunca el texto del error.
 - Reserva: `paymentIntents.create` en la cuenta conectada (`stripeAccount`), `currency:
   'mxn'`, `capture_method: 'manual'`, `payment_method_types: ['card']`,
   `payment_method_options.card.request_three_d_secure: 'any'`, `metadata.orden_id` (solo
@@ -349,8 +357,9 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
   codigo paso por el chat, el reclamo lleva la marca `codigo_en_chat` como evidencia para el
   admin; no lo gana solo (c3, decidido por recomendacion). El disparador se llama
   `zz_pagos_codigo_en_chat` para correr despues de los `BEFORE INSERT` de hoy; el push de
-  produccion es `AFTER INSERT` y manda la fila completa, asi que ya ve el texto tapado. Si el
-  filtro falla, deja pasar el mensaje con un WARNING para no romper el chat.
+  produccion es `AFTER INSERT` y manda la fila completa, asi que ya ve el texto tapado. Tapa
+  antes de congelar y de anotar: si eso falla, el mensaje sale tapado igual. Si no puede
+  comprobar el codigo, deja pasar el mensaje con un WARNING para no romper el chat.
 - "Sesion reciente" (I3) no existe en el repo y no se promete. Queda como mejora: OTP o
   biometria nativa antes de revelar.
 
@@ -359,9 +368,10 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
 - **Pantalla de pago** `/pagar/[orden]`: Stripe Payment Element de la cuenta conectada
   (`loadStripe(pk, { stripeAccount })`), sin Sentry Replay ni scripts de terceros,
   `frame-ancestors 'none'`. Decidido por recomendacion: Replay no se carga en `/pagar` y se
-  detiene al montar la pagina; `Content-Security-Policy: frame-ancestors 'none'` se aplica de
-  verdad solo en `/pagar/:path*`, y los dominios de Stripe entran en la CSP de reporte. La CSP
-  estricta con nonce (I8) es una tarea aparte: hoy la CSP del sitio esta en modo reporte. La tarjeta solo toca los marcos de Stripe (SAQ A). Apple y
+  detiene al montar la pagina. Desde diciembre de 2026 la CSP del sitio bloquea en todas las
+  rutas, con `frame-ancestors 'none'` y los dominios de Stripe dentro; `/pagar` ya no lleva
+  una propia (`docs/CSP-BLOQUEO-2026-12-21.md`). La estricta con nonce (I8) sigue siendo una
+  tarea aparte. La tarjeta solo toca los marcos de Stripe (SAQ A). Apple y
   Google piden no usar su compra integrada para bienes fisicos: Stripe es lo correcto.
 - **Capacitor:** el Payment Element y su 3D Secure viven en marcos dentro de la pagina, asi
   que no hace falta ampliar `allowNavigation`. Hay que probarlo en Android e iOS antes del
@@ -388,6 +398,16 @@ Con la cuenta de Stripe en modo prueba y las llaves como secretos de las funcion
 1. Crear una cuenta de vendedor con la configuracion de la seccion 7 y comprobar que el
    vendedor **no** puede capturar, cancelar ni reembolsar desde su panel (C1). Si puede, no
    hay piloto con esa configuracion.
+
+   **Decision pendiente de Pedro (22-dic-2026).** La parte de «reembolsar» no se puede cumplir
+   asi: segun la documentacion de Stripe, si Stripe cubre los saldos negativos, el panel Express
+   siempre deja al vendedor reembolsar y contestar contracargos. Sobre capturar o cancelar un
+   apartado no dice nada: se mira en la prueba.
+   - *Recomendacion:* aceptar que pueda reembolsar. Sale de su saldo y le devuelve el dinero al
+     comprador. La base ya lo trata como fuera de banda: orden en disputa, cuenta suspendida y
+     alerta; un admin la reactiva desde `/admin/pagos`.
+   - *Si no se acepta:* `dashboard: 'none'` con los componentes de Stripe dentro de VICINO
+     (avisos, cuenta, contracargos y agregar fondos). Es una pantalla nueva.
 2. Confirmar por escrito con Stripe que en Mexico esa cuenta deja los saldos negativos a
    Stripe y la tarifa al vendedor.
 3. Autorizar, capturar, capturar parcial, anular y reembolsar; webhook firmado; evento

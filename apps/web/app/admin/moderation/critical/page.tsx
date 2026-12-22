@@ -1,12 +1,13 @@
-import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
+import * as Sentry from "@sentry/nextjs";
 import { ArrowLeft, AlertOctagon } from "lucide-react";
 import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
 import { faltaSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { formatDate } from "@vicino/shared";
+import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { CriticalReportForm } from "./critical-report-form";
-import { reporterosPorId } from "@/lib/admin/reporteros";
+import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 
 export const metadata = { title: "Admin — Reportes críticos" };
 
@@ -24,7 +25,7 @@ export default async function CriticalReportsPage() {
   // la consulta ENTERA, con lo que esta pagina --la de la denuncia legal--
   // pintaba "sin reportes criticos pendientes" con pendientes reales. Ver
   // lib/admin/reporteros.ts.
-  const { data: pending } = await supabase
+  const { data: pending, error: errorPendientes } = await supabase
     .from("critical_reports")
     .select(`
       id, created_at, notes,
@@ -34,6 +35,9 @@ export default async function CriticalReportsPage() {
     `)
     .is("authority_notified_at", null)
     .order("created_at", { ascending: true });
+  if (errorPendientes) {
+    Sentry.captureException(errorPendientes, { tags: { action: "critical_reports@pendientes" } });
+  }
 
   const reporterById = await reporterosPorId(
     supabase,
@@ -43,12 +47,15 @@ export default async function CriticalReportsPage() {
     }),
   );
 
-  const { data: notified, count: notifiedCount } = await supabase
+  const { data: notified, count: notifiedCount, error: errorHistorial } = await supabase
     .from("critical_reports")
     .select("id, authority_notified_at, authority_notification_reference, created_at", { count: "exact" })
     .not("authority_notified_at", "is", null)
     .order("authority_notified_at", { ascending: false })
     .limit(10);
+  if (errorHistorial) {
+    Sentry.captureException(errorHistorial, { tags: { action: "critical_reports@historial" } });
+  }
 
   return (
     <div className="space-y-6">
@@ -84,7 +91,9 @@ export default async function CriticalReportsPage() {
         </ol>
       </div>
 
-      {!pending || pending.length === 0 ? (
+      {errorPendientes ? (
+        <AvisoDeFallo>No se pudieron cargar los reportes críticos</AvisoDeFallo>
+      ) : !pending || pending.length === 0 ? (
         <div className="text-center py-12 space-y-2">
           <p className="text-4xl">✅</p>
           <p className="font-medium">Sin reportes críticos pendientes</p>
@@ -98,8 +107,8 @@ export default async function CriticalReportsPage() {
           )}
           {pending.map((cr) => {
             const r = Array.isArray(cr.report) ? cr.report[0] : cr.report;
-            const reporter = r ? reporterById.get(r.reporter_id) : undefined;
             if (!r) return null;
+            const reporter = r.reporter_id === null ? undefined : reporterById.get(r.reporter_id);
             return (
               <div key={cr.id} className="rounded-lg border border-red-500/40 p-4 space-y-3">
                 <div className="flex items-center justify-between">
@@ -116,7 +125,7 @@ export default async function CriticalReportsPage() {
                     <strong>Target:</strong> {r.target_type} / <code className="text-xs">{r.target_id}</code>
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Reportado por: {publicProfileName(reporter, "?")}
+                    Reportado por: {nombreDeReportero(reporterById, r.reporter_id)}
                     {reporter?.user_id ? ` (@${reporter.user_id})` : ""}
                   </p>
                   {r.description && (
@@ -131,6 +140,11 @@ export default async function CriticalReportsPage() {
         </div>
       )}
 
+      {errorHistorial && (
+        <p role="alert" className="text-xs text-muted-foreground">
+          No se pudo cargar el historial de denuncias. Recarga la página en un momento.
+        </p>
+      )}
       {notified && notified.length > 0 && (
         <details className="rounded-xl border border-border/40 p-4">
           <summary className="text-sm font-medium cursor-pointer">

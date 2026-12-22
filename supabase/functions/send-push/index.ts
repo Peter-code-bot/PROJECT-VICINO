@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.6";
-import { construirAps, contarNoLeidos, esTokenMuerto, soltarTokenMuerto } from "./avisos.ts";
+import { AVISOS_DE_LA_CAMPANA, avisarTelefonos, construirAps, contarNoLeidos, leerTelefonos } from "./avisos.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -42,15 +42,17 @@ function igualEnTiempoConstante(a: string, b: string): boolean {
  * Deno, no comparte tsconfig ni alias con apps/web, asi que un renombre alla no
  * rompe nada aqui — solo deja de casar. Al tocar los grupos hay que venir.
  *
- * Solo hay dos grupos porque solo hay tres tablas que manden push. Los otros
- * dos del catalogo —comunidades y novedades— todavia no tienen quien empuje
- * nada: su preferencia se guarda y vale el dia que exista el emisor
- * (docs/AUDITORIA-push-2026-09-16.md, secciones 3 y 6).
+ * Solo hay dos grupos porque nada mas manda push. De notifications solo salen
+ * recordatorios de cita y ofertas recibidas (AVISOS_DE_LA_CAMPANA), y los tres son
+ * de «ventas». Los otros dos del catalogo —comunidades y novedades— todavia no
+ * tienen quien empuje nada: su preferencia se guarda y vale el dia que exista el
+ * emisor (docs/AUDITORIA-push-2026-09-16.md, secciones 3 y 6).
  */
 const GRUPOS_DE_PREFERENCIA: Record<string, string> = {
   messages: "chat",
   appointments: "ventas",
   sale_confirmations: "ventas",
+  notifications: "ventas",
 };
 
 serve(async (req) => {
@@ -110,7 +112,7 @@ serve(async (req) => {
   try {
     const payload: WebhookPayload = await req.json();
 
-    const allowedTables = ["messages", "appointments", "sale_confirmations"];
+    const allowedTables = ["messages", "appointments", "sale_confirmations", "notifications"];
     if (!allowedTables.includes(payload.table) || payload.type !== "INSERT") {
       return new Response(JSON.stringify({ error: "Unsupported table/event" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -168,6 +170,21 @@ serve(async (req) => {
         } else {
             pushUrl = `/historial`;
         }
+
+    } else if (payload.table === "notifications") {
+        // La fila de la campana ya trae para quien es y que dice.
+        const aviso = payload.record;
+        const abrir = AVISOS_DE_LA_CAMPANA.get(aviso.tipo);
+        if (!abrir) {
+            return new Response(JSON.stringify({ error: "Unsupported notification type" }), {
+                headers: { ...corsHeaders, "Content-Type": "application/json" },
+                status: 400,
+            });
+        }
+        receiverId = aviso.user_id;
+        pushTitle = aviso.titulo;
+        pushBody = aviso.mensaje;
+        pushUrl = abrir(aviso.data ?? {});
     }
 
     if (!receiverId) {
@@ -186,12 +203,12 @@ serve(async (req) => {
     // repo. O sea que la pantalla prometia un control que el backend no
     // ejercia, que es peor que no tener la pantalla.
     //
-    // Se pregunta ANTES de leer el perfil: si la persona lo tiene apagado no
-    // hace falta ni su token.
+    // Se pregunta ANTES de leer sus telefonos: si la persona lo tiene apagado
+    // no hacen falta.
     const grupo = GRUPOS_DE_PREFERENCIA[payload.table];
     if (!grupo) {
-      // Hoy no puede pasar: las tres tablas de allowedTables estan en el mapa.
-      // Si alguien anade una cuarta y se olvida del mapa, el push sale sin
+      // Hoy no puede pasar: las tablas de allowedTables estan en el mapa.
+      // Si alguien anade otra y se olvida del mapa, el push sale sin
       // consultar la preferencia — y que eso no sea silencioso es justo la
       // leccion de esta area.
       console.error(
@@ -236,14 +253,8 @@ serve(async (req) => {
       }
     }
 
-    // Obtener el perfil del destinatario
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("fcm_token, nombre")
-      .eq("id", receiverId)
-      .single();
-
-    if (!profile || !profile.fcm_token) {
+    const telefonos = await leerTelefonos(supabase, receiverId);
+    if (telefonos.length === 0) {
         return new Response(JSON.stringify({ ignored: true, reason: "User has no FCM token" }), {
             headers: { ...corsHeaders, "Content-Type": "application/json" },
             status: 200, 
@@ -264,9 +275,9 @@ serve(async (req) => {
 
     const fcmUrl = `https://fcm.googleapis.com/v1/projects/${serviceAccount.project_id}/messages:send`;
     
-    const fcmPayload = {
+    const fcmPayload = (telefono: string) => ({
       message: {
-        token: profile.fcm_token,
+        token: telefono,
         notification: {
           title: pushTitle,
           body: pushBody,
@@ -292,38 +303,24 @@ serve(async (req) => {
           },
         },
       }
-    };
+    });
 
-    const response = await fetch(fcmUrl, {
+    const envios = await avisarTelefonos(supabase, receiverId, telefonos, (telefono) => fetch(fcmUrl, {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(fcmPayload),
-    });
+      body: JSON.stringify(fcmPayload(telefono)),
+    }));
 
-    if (!response.ok) {
-        // text() y no json(): FCM o un proxy pueden devolver HTML o nada, y
-        // un json() que revienta tapaba el error real.
-        const cuerpo = await response.text();
-        if (esTokenMuerto(response.status, cuerpo)) {
-            // El token ya no existe en FCM (app desinstalada o token rotado).
-            // Se suelta solo si sigue siendo el mismo, para que el siguiente
-            // aviso no vuelva a intentarlo. Nunca se registra el token.
-            const limpieza = await soltarTokenMuerto(supabase, receiverId, profile.fcm_token);
-            if (limpieza.ok) {
-                console.warn("send-push: token UNREGISTERED, se solto", JSON.stringify({ receiverId, filas: limpieza.filas }));
-                return new Response(JSON.stringify({ ignored: true, reason: "Token unregistered, cleared" }), {
-                    headers: { ...corsHeaders, "Content-Type": "application/json" },
-                    status: 200,
-                });
-            }
-            console.error("send-push: token UNREGISTERED y no se pudo soltar", JSON.stringify({ receiverId }));
-            throw new Error("FCM unregistered, cleanup failed");
-        }
-        console.error("FCM Error", response.status, cuerpo.slice(0, 2000));
-        throw new Error("FCM request failed");
+    // Un 500 no repite el aviso (pg_net llama una sola vez): deja el fallo a la vista.
+    if (envios.includes("fallo")) throw new Error("FCM request failed");
+    if (!envios.includes("enviado")) {
+        return new Response(JSON.stringify({ ignored: true, reason: "Token unregistered, cleared" }), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+            status: 200,
+        });
     }
 
     return new Response(JSON.stringify({ success: true, targetId }), {

@@ -1,6 +1,28 @@
 // Piezas puras de send-push, sin imports remotos: corren en Deno (la funcion)
 // y en node:test (scripts/test-send-push-avisos.ts). PT07, 27-sep-2026.
 
+type Datos = Record<string, unknown>;
+
+/** `base/id` si el dato es un uuid; si no, la lista. */
+const ruta = (base: string, id: unknown, lista: string): string =>
+  typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id) ? `${base}/${id}` : lista;
+
+const abrirCita = (data: Datos): string => ruta("/citas", data.appointment_id, "/citas");
+
+/**
+ * Los avisos de la campana que tambien suenan en el telefono, y lo que abre cada uno.
+ *
+ * Los tipos son los del disparador push_on_notification_pgnet (20261222224103) y las rutas,
+ * las de getNotificationHref (apps/web/lib/notificaciones/destino.ts), que desde aqui no se
+ * puede importar. scripts/test-avisos-al-telefono-sql.ts y scripts/test-send-push-avisos.ts
+ * fallan si alguna de las copias cambia sola.
+ */
+export const AVISOS_DE_LA_CAMPANA: ReadonlyMap<string, (data: Datos) => string> = new Map([
+  ["recordatorio_cita_1d", abrirCita],
+  ["recordatorio_cita_1h", abrirCita],
+  ["solicitud_oferta", (data: Datos) => ruta("/solicitudes", data.request_id, "/?feed=solicitudes")],
+]);
+
 // El cliente de supabase-js se usa solo por su forma: from().select()...
 // deno-lint-ignore no-explicit-any
 type Db = { from: (tabla: string) => any };
@@ -69,9 +91,8 @@ export function esTokenMuerto(status: number, cuerpo: string): boolean {
 }
 
 /**
- * Suelta el token muerto SOLO si sigue siendo el mismo (compare-and-set): si
- * el usuario ya registro uno nuevo mientras tanto, no se toca. Un error del
- * UPDATE se devuelve como fallo, nunca como exito.
+ * Quita el telefono de un token muerto SOLO si sigue siendo de esa cuenta. Un
+ * error del DELETE se devuelve como fallo, nunca como exito.
  */
 export async function soltarTokenMuerto(
   db: Db,
@@ -79,14 +100,68 @@ export async function soltarTokenMuerto(
   token: string,
 ): Promise<{ ok: true; filas: number } | { ok: false; error: unknown }> {
   try {
-    const { data, error } = await db.from("profiles")
-      .update({ fcm_token: null })
-      .eq("id", userId)
-      .eq("fcm_token", token)
-      .select("id");
+    const { data, error } = await db.from("dispositivos_push")
+      .delete()
+      .eq("user_id", userId)
+      .eq("token", token)
+      .select("token");
     if (error) return { ok: false, error };
     return { ok: true, filas: Array.isArray(data) ? data.length : 0 };
   } catch (error) {
     return { ok: false, error };
   }
+}
+
+/** A cuantos telefonos de una cuenta se avisa: los ultimos que abrieron la app. */
+const TOPE_TELEFONOS = 10;
+
+/**
+ * Los tokens de los telefonos de la cuenta (dispositivos_push, 20261222001500).
+ * Si no se pueden leer, lanza: no es lo mismo que no tener ninguno.
+ */
+export async function leerTelefonos(db: Db, userId: string): Promise<string[]> {
+  const { data, error } = await db.from("dispositivos_push")
+    .select("token")
+    .eq("user_id", userId)
+    .order("registrado_en", { ascending: false })
+    .limit(TOPE_TELEFONOS);
+  if (error) throw new Error(`Could not read devices: ${error.code ?? error.message}`);
+  return data.map((fila: { token: string }) => fila.token);
+}
+
+type Envio = "enviado" | "quitado" | "fallo";
+
+/**
+ * Manda el aviso a cada telefono y dice que paso con cada uno. El fallo de uno
+ * no frena a los demas. Nunca se registra un token.
+ */
+export function avisarTelefonos(
+  db: Db,
+  userId: string,
+  tokens: string[],
+  enviar: (token: string) => Promise<Response>,
+): Promise<Envio[]> {
+  return Promise.all(tokens.map(async (token): Promise<Envio> => {
+    try {
+      const respuesta = await enviar(token);
+      if (respuesta.ok) return "enviado";
+      // text() y no json(): FCM o un proxy pueden devolver HTML o nada, y
+      // un json() que revienta tapaba el error real.
+      const cuerpo = await respuesta.text();
+      if (!esTokenMuerto(respuesta.status, cuerpo)) {
+        console.error("FCM Error", respuesta.status, cuerpo.slice(0, 2000));
+        return "fallo";
+      }
+      // El token ya no existe en FCM (app desinstalada o token rotado).
+      const limpieza = await soltarTokenMuerto(db, userId, token);
+      if (limpieza.ok) {
+        console.warn("send-push: token UNREGISTERED, se solto", JSON.stringify({ userId, filas: limpieza.filas }));
+        return "quitado";
+      }
+      console.error("send-push: token UNREGISTERED y no se pudo soltar", JSON.stringify({ userId }));
+    } catch (error) {
+      console.error("send-push: no se pudo mandar a un telefono", error);
+    }
+    return "fallo";
+  }));
 }

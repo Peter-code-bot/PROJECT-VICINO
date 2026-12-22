@@ -138,13 +138,28 @@ When a chat message between the parties of a live order contains the current cod
 6-digit window of its digits), the system SHALL replace the message text with a warning,
 freeze the code and log `codigo_en_chat`. A claim on such an order SHALL carry the flag
 `codigo_en_chat` as evidence for the admin; the flag SHALL NOT decide the claim by itself
-(c3, decidido por recomendacion). A failure of this filter SHALL NOT block the message.
+(c3, decidido por recomendacion). A failure of this filter SHALL NOT block the message; once
+the code is found, the text SHALL stay replaced even if the freeze or the log fails. Payment
+notices SHALL NOT be posted between blocked users, and a notice that fails SHALL NOT stop the
+payment and SHALL raise an alert (decidido por recomendacion).
 
 ### Scenario: The buyer pastes the code in the chat
 
 - GIVEN an authorized order whose current code is 482913
 - WHEN the buyer sends "te paso el codigo 48 29 13"
 - THEN the stored message is the warning text, the code is frozen and the history has `codigo_en_chat`
+
+### Scenario: A blocked chat gets no payment notice
+
+- GIVEN an order whose buyer or seller has blocked the other
+- WHEN the order moves to `cobrada`
+- THEN the order and its sale change as usual and no notice is written in the chat
+
+### Scenario: A payment notice cannot be written
+
+- GIVEN an order whose notice fails to be stored in the chat
+- WHEN the order moves to `cobrada`
+- THEN the order is `cobrada`, its sale is completed and an `aviso_fallido` alert is open for it
 
 ## ADDED Requirement: Cobro en la misma peticion y sin doble operacion
 

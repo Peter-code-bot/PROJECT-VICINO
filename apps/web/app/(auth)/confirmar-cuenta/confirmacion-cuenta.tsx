@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { AVISO_PRIVACIDAD_VERSION, TERMINOS_VERSION } from "@vicino/shared";
 import { confirmarDocumentosCuenta } from "@/app/actions/legal";
 import { conTope } from "@/lib/auth/con-tope";
+import { sinLanzar } from "@/lib/sin-lanzar";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 
 export function ConfirmacionCuenta({ userId, destino, terminosVersion, avisoVersion }: {
   userId: string; destino: string; terminosVersion: typeof TERMINOS_VERSION; avisoVersion: typeof AVISO_PRIVACIDAD_VERSION;
@@ -21,11 +23,12 @@ export function ConfirmacionCuenta({ userId, destino, terminosVersion, avisoVers
     if (submitting.current || !terminos || !aviso) return;
     submitting.current = true; setBusy(true); setError("");
     try {
-      const result = await conTope(confirmarDocumentosCuenta({ expectedUserId: userId, terminosVersion, avisoVersion, aceptaTerminos: true, acusaAviso: true }));
+      const result = await sinLanzar(
+        conTope(confirmarDocumentosCuenta({ expectedUserId: userId, terminosVersion, avisoVersion, aceptaTerminos: true, acusaAviso: true })),
+        "No pudimos comprobar si se guardó. Puedes reintentar: tu confirmación no se duplicará.",
+      );
       if ("error" in result) { setError(result.error ?? "No pudimos guardar la confirmación."); return; }
       router.replace(destino); router.refresh();
-    } catch {
-      setError("No pudimos comprobar si se guardó. Puedes reintentar: tu confirmación no se duplicará.");
     } finally { submitting.current = false; setBusy(false); }
   }}>
     <fieldset disabled={busy} className="space-y-4">
@@ -39,6 +42,7 @@ export function ConfirmacionCuenta({ userId, destino, terminosVersion, avisoVers
       </label>
     </fieldset>
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+    <BotonActualizar mensaje={error} />
     <button type="submit" disabled={busy || !terminos || !aviso} className="min-h-12 w-full rounded-xl bg-brand px-5 py-3 font-semibold text-primary-foreground disabled:opacity-50">{busy ? "Guardando…" : "Aceptar y continuar"}</button>
   </form>;
 }

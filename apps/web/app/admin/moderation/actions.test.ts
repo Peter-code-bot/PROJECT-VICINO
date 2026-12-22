@@ -244,6 +244,17 @@ test("quien modera oculta o restaura cada contenido por su tipo y su id", async 
   }
 });
 
+test("restaurar lo reportado por seguridad infantil sin ser admin se explica y no cuenta como fallo", async () => {
+  const { mod, sentry } = await cargarAcciones({
+    roles: [{ role: "moderator" }],
+    rpcHandler: () => ({ status: 403, body: { code: "42501", message: "forbidden: reportado por seguridad infantil" } }),
+  });
+  assert.deepEqual(await mod.unhideListing("00000000-0000-4000-8000-000000000088"), {
+    error: "Se reportó por seguridad infantil: solo un admin puede restaurarlo.",
+  });
+  assert.equal(sentry.captureException.llamadas.length, 0);
+});
+
 test("moderar lo propio se explica con su motivo y no cuenta como fallo del sistema", async () => {
   const id = "00000000-0000-4000-8000-000000000088";
   const propio = await cargarAcciones({

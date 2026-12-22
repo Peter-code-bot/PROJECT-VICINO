@@ -1,6 +1,7 @@
 import { publicProfileName } from "@vicino/shared";
 import { redirect, notFound } from "next/navigation";
 import { PostgrestError } from "@supabase/supabase-js";
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { PriceDisplay } from "@/components/shared/price-display";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import Link from "next/link";
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { primaryCategorySlug } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
+import { citaPasada } from "@/lib/citas/pasada";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { UserAvatar } from "@/components/ui/user-avatar";
@@ -90,13 +92,16 @@ export default async function CitaDetailPage({ params }: PageProps) {
 
   const [sh, sm] = cita.appointment_start.split(":").map(Number);
   const [eh, em] = cita.appointment_end.split(":").map(Number);
-  const durationMin = ((eh ?? 0) * 60 + (em ?? 0)) - ((sh ?? 0) * 60 + (sm ?? 0));
+  // La de 23:30 a 00:30 termina al dia siguiente.
+  const pasaDeMedianoche = cita.appointment_end <= cita.appointment_start;
+  const durationMin = ((eh ?? 0) * 60 + (em ?? 0)) - ((sh ?? 0) * 60 + (sm ?? 0)) + (pasaDeMedianoche ? 24 * 60 : 0);
 
   const ahora = partesEnPuebla(new Date().toISOString());
-  const isPast =
-    cita.appointment_date < ahora.fecha ||
-    (cita.appointment_date === ahora.fecha && cita.appointment_end < ahora.hora);
+  const isPast = citaPasada(cita, ahora);
   const isUpcoming = cita.status === "confirmed" && !isPast;
+  // Solo antes de que empiece: despues, cancelAppointment la rechaza.
+  const sePuedeCancelar = isUpcoming
+    && `${cita.appointment_date} ${cita.appointment_start.slice(0, 5)}` > `${ahora.fecha} ${ahora.hora}`;
   const isCompleted = cita.status === "completed";
 
   // El destino de "Dejar resena", si es que existe algo que resenar.
@@ -152,16 +157,15 @@ export default async function CitaDetailPage({ params }: PageProps) {
             className="flex items-center gap-3 p-4 hover:bg-muted/40 transition-colors border-b border-border"
           >
             <div className="w-14 h-14 rounded-xl bg-muted overflow-hidden shrink-0 flex items-center justify-center">
-              {product.imagen_principal ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={posterUrl(product.imagen_principal)}
-                  alt={product.titulo}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <Calendar size={20} className="text-muted-foreground" />
-              )}
+              <FotoPublicacion
+                src={product.imagen_principal && posterUrl(product.imagen_principal)}
+                alt={product.titulo}
+                width={56}
+                height={56}
+                unoptimized
+                className="w-full h-full object-cover"
+                hueco={<Calendar size={20} className="text-muted-foreground" />}
+              />
             </div>
             <div className="flex-1 min-w-0">
               <p className="font-semibold text-foreground truncate">{product.titulo}</p>
@@ -255,7 +259,7 @@ export default async function CitaDetailPage({ params }: PageProps) {
 
       {/* Acciones */}
       <div className="space-y-3">
-        {isUpcoming && <CancelAppointmentButton appointmentId={cita.id} />}
+        {sePuedeCancelar && <CancelAppointmentButton appointmentId={cita.id} />}
 
         {isCompleted && product && hrefResena && (
           <Link

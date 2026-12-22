@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
 import { Heart, PackageX } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { useFavorites } from "@/components/layout/favorites-provider";
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
 
 export interface FavoritoInactivoCardProps {
   productoId: string;
@@ -83,20 +83,19 @@ export function FavoritoInactivoCard({
     >
       {/* Image container */}
       <div className="relative aspect-square overflow-hidden bg-bg-elev-2">
-        {imagen ? (
-          <Image
-            src={posterUrl(imagen)}
-            alt={titulo ?? "Publicación no disponible"}
-            fill
-            className="object-cover grayscale-[40%] opacity-70"
-            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-          />
-        ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-1.5 text-muted-foreground/60 p-4 text-center">
-            <PackageX className="h-8 w-8 stroke-[1.5]" aria-hidden="true" />
-            <span className="text-[11px] font-medium leading-tight">No disponible</span>
-          </div>
-        )}
+        <FotoPublicacion
+          src={imagen && posterUrl(imagen)}
+          alt={titulo ?? "Publicación no disponible"}
+          fill
+          className="object-cover grayscale-[40%] opacity-70"
+          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+          hueco={
+            <div className="flex h-full flex-col items-center justify-center gap-1.5 text-muted-foreground/60 p-4 text-center">
+              <PackageX className="h-8 w-8 stroke-[1.5]" aria-hidden="true" />
+              <span className="text-[11px] font-medium leading-tight">No disponible</span>
+            </div>
+          }
+        />
 
         {/* Status chip top-left */}
         <div className="absolute top-2 left-2 z-10">

@@ -33,6 +33,7 @@ import {
   esEntradaDirectaVender,
 } from "@/lib/navigation/retorno-vender";
 import { cn } from "@/lib/utils";
+import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
 import { generateVideoThumbnail } from "@/lib/video-thumbnail";
 import { prepareProductImage } from "@/lib/media/prepare-product-image";
@@ -158,6 +159,13 @@ function toHHMM(t: string | null | undefined, fallback: string): string {
   return t.slice(0, 5);
 }
 
+/** "01:30" -> "la 1:30 a.m.", con la hora como se lee en los selectores. */
+function laHora(hhmm: string): string {
+  const h = Number(hhmm.slice(0, 2));
+  const h12 = h % 12 || 12;
+  return `${h12 === 1 ? "la" : "las"} ${h12}:${hhmm.slice(3)} ${h >= 12 ? "p.m." : "a.m."}`;
+}
+
 type ExistingMedia = { id: string; kind: "existing"; url: string; isVideo: boolean };
 type PendingMedia = { id: string; kind: "pending"; file: File; preview: string; isVideo: boolean; coverPreview?: string; };
 type MediaItem = ExistingMedia | PendingMedia;
@@ -266,6 +274,14 @@ function filterCategoriesByTipo(
   );
 }
 
+/** El servidor es de una version nueva y ya no conoce la accion de este formulario: repetir el envio no sirve. */
+const OTRA_VERSION = {
+  crear: "VICINO se actualizó mientras llenabas el formulario y ya no se puede enviar. Copia lo que escribiste, actualiza la página y vuelve a llenarlo.",
+  crearConDuda:
+    "VICINO se actualizó y este formulario ya no se puede enviar. Copia lo que escribiste, actualiza la página y revisa en tu perfil si ya salió antes de volver a llenarlo.",
+  editar: "VICINO se actualizó mientras editabas y estos cambios ya no se pueden guardar. Copia lo que escribiste, actualiza la página y vuelve a hacerlos.",
+} as const;
+
 export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2 }: ProductFormProps) {
   const navigationId = useId();
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
@@ -338,6 +354,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const uploadedRef = useRef(new Map<File, string>());
   const newPathsRef = useRef(new Set<string>());
   const uncertainSavePathsRef = useRef(new Set<string>());
+  // Un envio sin respuesta pudo quedar guardado, y el tipo no cambia despues de publicar.
+  const [respuestaPerdida, setRespuestaPerdida] = useState(false);
   useEffect(() => () => {
     preparationRef.current?.abort();
     objectUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
@@ -629,7 +647,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       const [endH = 0, endM = 0] = apptEnd.split(":").map(Number);
       const startMinutes = startH * 60 + startM;
       const endMinutes = endH * 60 + endM;
-      if (endMinutes - startMinutes < Number(apptDuration)) {
+      // De 20:00 a 02:00 termina al dia siguiente. Iguales se queda en cero:
+      // es un horario sin llenar, no 24 horas.
+      const ventana = endMinutes - startMinutes + (endMinutes < startMinutes ? 24 * 60 : 0);
+      if (ventana < Number(apptDuration)) {
         return "Tu horario de citas no alcanza para una sola cita. Revisa la hora de inicio, la de fin y la duración.";
       }
     }
@@ -694,9 +715,16 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       }
     } catch (err) {
       if (esNavegacionDeNext(err)) throw err;
-      // A lost action response may hide a committed row. Preserve its files across later retries too.
-      if (saveStarted) newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
-      if (saveStarted) {
+      if (esAccionDeOtraVersion(err)) {
+        // La accion no llego a correr: lo que se subio en este intento no lo usa nadie.
+        await cleanupNewUploads().catch(() => undefined);
+        setError(mode === "edit"
+          ? OTRA_VERSION.editar
+          : respuestaPerdida ? OTRA_VERSION.crearConDuda : OTRA_VERSION.crear);
+      } else if (saveStarted) {
+        // A lost action response may hide a committed row. Preserve its files across later retries too.
+        newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
+        setRespuestaPerdida(true);
         setError(mode === "edit"
           ? "No pudimos confirmar si se guardó. Vuelve a tocar «Guardar»."
           : "No pudimos confirmar si se publicó. Vuelve a tocar «Publicar»: no saldrá repetida.");
@@ -709,6 +737,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   }
 
   const isEdit = mode === "edit";
+  // El aviso pide actualizar la pagina y dentro de la app no hay con que.
+  const pideActualizar = (Object.values(OTRA_VERSION) as string[]).includes(error);
   const opcionesDeEntrega = DELIVERY_OPTIONS.filter((o) => (o.for as readonly string[]).includes(tipoSeleccionado));
   // Una entrega que ya no se ofrece se queda como esta mientras no se elija
   // otra: su opcion va sin valor y la accion no toca la columna. Sin ella el
@@ -807,6 +837,15 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             <p className="flex items-center gap-2 font-semibold">
               <span aria-hidden="true" className="text-lg">⚠️</span> {error}
             </p>
+            {pideActualizar && (
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="mt-3 min-h-11 rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                Actualizar
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -844,7 +883,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         className="rounded-3xl product-card-custom p-6 md:p-8 space-y-6 animate-scale-in"
       >
       {/* Tipo Toggle / Locked Display */}
-      {isEdit ? (
+      {isEdit || respuestaPerdida ? (
         <div className="space-y-3 pb-4 border-b border-border/40">
           <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground/80">Tipo de publicación</label>
           <div className="flex items-center gap-3 rounded-2xl product-card-custom p-4">
@@ -858,7 +897,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 {tipoSeleccionado === "producto" ? "Producto físico" : "Servicio local"}
               </p>
               <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">
-                No se puede cambiar después de publicar.
+                {isEdit
+                  ? "No se puede cambiar después de publicar."
+                  : "Puede que ya se haya publicado así, y después no se puede cambiar."}
               </p>
             </div>
           </div>
@@ -980,6 +1021,12 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                   </select>
                 </div>
               </div>
+              {/* Elegir a.m. por p.m. se nota aqui, antes de publicar. */}
+              <p role="status" className={cn("text-xs", apptEnd < apptStart ? "font-medium text-foreground" : "text-muted-foreground")}>
+                {apptEnd < apptStart
+                  ? `Terminas al día siguiente, a ${laHora(apptEnd)}`
+                  : "Si atiendes de noche, puedes terminar después de medianoche."}
+              </p>
               <div className="space-y-1.5">
                 <label className="text-xs text-muted-foreground">Cada cita dura:</label>
                 <select name="appointment_duration_minutes" value={apptDuration} onChange={(e) => setApptDuration(e.target.value)}
@@ -995,7 +1042,6 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                   <option value="120">2 horas</option>
                   <option value="240">4 horas</option>
                 </select>
-                <p className="text-xs text-muted-foreground">Si atiendes de noche, pon un horario que termine antes de medianoche.</p>
               </div>
             </div>
           )}

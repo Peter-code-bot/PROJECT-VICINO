@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useState } from "react";
+import { startTransition, useRef, useState } from "react";
 import {
   ETIQUETAS_PLANTILLA,
   LIMITES_LEALTAD,
@@ -9,6 +9,7 @@ import {
   type ColorLealtad,
   type PlantillaLealtad,
 } from "@vicino/shared";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { cn } from "@/lib/utils";
 import { TarjetaLealtad } from "@/components/lealtad/tarjeta-lealtad";
 import { guardarPrograma } from "../actions";
@@ -50,21 +51,23 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
   const [vista, setVista] = useState<"apple" | "google">("apple");
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const enviandoRef = useRef(false);
 
   async function enviar(formData: FormData) {
+    // Apagar el botón no basta: por `action` React no lo pinta hasta que la acción termina.
+    if (enviandoRef.current) return;
+    enviandoRef.current = true;
     setError("");
     setEnviando(true);
-    try {
-      const resultado = await guardarPrograma(formData);
-      if (resultado?.error) {
-        setError(resultado.error);
-        setEnviando(false);
-      }
-    } catch (fallo) {
-      // redirect() tambien llega aqui como excepcion: Next la relanza; lo demas es red.
-      if (fallo instanceof Error && fallo.message.includes("NEXT_REDIRECT")) throw fallo;
-      setError("Sin conexión. Inténtalo de nuevo.");
+    // Repetirlo no hace daño: la base guarda sobre el mismo programa, y sin cambios no crea versión.
+    const resultado = await sinLanzar(
+      guardarPrograma(formData),
+      "No sabemos si el programa se guardó. Vuelve a guardarlo: no saldrá repetido.",
+    );
+    if (resultado?.error) {
+      setError(resultado.error);
       setEnviando(false);
+      enviandoRef.current = false;
     }
   }
 
@@ -73,11 +76,16 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
   return (
     <div className="grid gap-6 md:grid-cols-[1fr_minmax(0,320px)] md:items-start">
       <form
-        // Con una función en `action`, React vacía los campos al terminar aunque haya
-        // error. La transición hace falta para que el redirect() de Next funcione.
+        // `action` recoge lo que se envíe antes de que cargue la página, pero al terminar
+        // React vacía los campos aunque haya error. Ya cargada se envía a mano, como en
+        // vender/product-form.tsx.
+        action={enviar}
         onSubmit={(event) => {
           event.preventDefault();
           const formData = new FormData(event.currentTarget);
+          // Antes de la transición: lo que cambia dentro no se ve hasta que la acción termina.
+          setError("");
+          setEnviando(true);
           startTransition(async () => { await enviar(formData); });
         }}
         className="space-y-4"

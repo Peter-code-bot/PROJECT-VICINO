@@ -111,7 +111,7 @@ test("si es la base la que pide el segundo factor, se explica y no se cuenta com
 
 test("los demas errores de la base siguen igual y van a Sentry", async () => {
   for (const [message, esperado] of [
-    ["dispute not found or already resolved", "Dispute no encontrada o ya resuelta"],
+    ["dispute not found or already resolved", "Esta disputa ya se resolvió o ya no existe. Recarga la página."],
     ["forbidden: admin role required", "No autorizado"],
     ["detalle interno", "No se pudo resolver la disputa. Intenta de nuevo."],
   ]) {

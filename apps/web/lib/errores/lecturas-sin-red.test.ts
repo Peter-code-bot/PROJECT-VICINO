@@ -101,10 +101,13 @@ test("el registro: elegir camino sin red se dice en español", async () => {
 const REVISADOS = [
   // useOptimisticMutation les entrega el texto en español.
   "app/(marketplace)/chat/[id]/chat-window.tsx",
+  "app/(marketplace)/notificaciones/notification-list.tsx",
+  "app/seller/listings/listing-actions.tsx",
   "components/appointments/cancel-appointment-button.tsx",
   "components/comunidades/join-button.tsx",
   "components/comunidades/post-card.tsx",
   "components/shared/follow-button.tsx",
+  "hooks/use-favorite.ts",
   "hooks/use-optimistic-mutation.ts",
   // Miran el texto para clasificarlo y pintan lo que da traducirError.
   "components/comunidades/eventos/guardar-evento.ts",

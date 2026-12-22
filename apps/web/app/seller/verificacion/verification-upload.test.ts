@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 test("a quien ya está aprobado no le dice que lo aprobó la IA", async () => {
@@ -32,11 +32,25 @@ test("a quien ya está aprobado no le dice que lo aprobó la IA", async () => {
   assert.match(html, />Verificación aprobada<\/span>/);
 });
 
-/** La pantalla montada; `consentir` es lo que hace la acción del consentimiento. */
-async function montar(status: string, consentir: () => Promise<object> = async () => ({ success: true })) {
+const reposo = (ms = 5) => new Promise((seguir) => setTimeout(seguir, ms));
+
+/**
+ * La pantalla montada; `consentir` es lo que hace la acción del consentimiento y
+ * `fila`, lo que ya trae la solicitud al abrirla (null: todavía no hay).
+ *
+ * `base` es lo que contesta la base: empieza igual que la pantalla, y la prueba
+ * lo cambia para aprobar la verificación con la pantalla abierta.
+ */
+async function montar(
+  status: string,
+  consentir: () => Promise<object> = async () => ({ success: true }),
+  fila: object | null = {},
+) {
   const pintor = pintorDeCliente();
   const subidas = espia<[string]>();
+  const lecturas = espia<[string, string, string]>();
   const guardados: Record<string, unknown>[] = [];
+  const base = { status, contestar: async (): Promise<object> => ({ data: { status: base.status }, error: null }) };
   const { VerificationUpload } = await cargarReal<{ VerificationUpload: (props: object) => unknown }>(
     "app/seller/verificacion/verification-upload.tsx",
     {
@@ -45,11 +59,27 @@ async function montar(status: string, consentir: () => Promise<object> = async (
         "next/navigation": { useRouter: () => ({ refresh: espia() }) },
         "@/lib/supabase/client": {
           createClient: () => ({
-            storage: { from: () => ({ upload: async (ruta: string) => { subidas(ruta); return { error: null }; } }) },
+            storage: {
+              from: () => ({
+                upload: async (ruta: string) => { subidas(ruta); return { error: null }; },
+                remove: async (rutas: string[]) => ({ data: rutas.map((name) => ({ name })), error: null }),
+              }),
+            },
             from: () => ({
+              select: (columnas: string) => ({
+                eq: (columna: string, valor: string) => ({
+                  maybeSingle: () => { lecturas(columnas, columna, valor); return base.contestar(); },
+                }),
+              }),
               update: (datos: Record<string, unknown>) => {
                 guardados.push(datos);
+                base.status = String(datos.status);
                 return { eq: () => ({ select: async () => ({ data: [{ id: "fila" }], error: null }) }) };
+              },
+              insert: (datos: Record<string, unknown>) => {
+                guardados.push(datos);
+                base.status = String(datos.status);
+                return { select: async () => ({ data: [{ id: "nueva" }], error: null }) };
               },
             }),
           }),
@@ -66,27 +96,42 @@ async function montar(status: string, consentir: () => Promise<object> = async (
       globales: { URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} } },
     },
   );
-  const { arbol } = pintor.montar(VerificationUpload, {
+  const props = {
     userId: "u1",
     yaConsintio: status !== "none",
     verification: null,
-    sellerVerification: { id: "fila", status },
-  });
+    sellerVerification: fila && { id: "fila", status, ...fila },
+  };
+  const { arbol, tocar } = pintor.montar(VerificationUpload, props);
   const casilla = () => buscarPorProp(arbol(), "type", "checkbox")[0]!;
+  const campo = (id = "file-upload-selfie") => buscarPorProp(arbol(), "id", id)[0]!;
   return {
     leer: () => textoDe(arbol()),
+    tocar,
+    base,
     subidas,
+    lecturas,
     guardados,
     casilla,
+    campo,
     marcar: () => (casilla().onChange as (evento: object) => Promise<void>)({ target: { checked: true } }),
-    elegir: async (archivo: object = { type: "image/jpeg", size: 1000 }, id = "file-upload-selfie") => {
-      const campo = buscarPorProp(arbol(), "id", id)[0]!;
-      (campo.onChange as (evento: object) => void)({ target: { files: [archivo], value: "" } });
-      await new Promise((seguir) => setTimeout(seguir, 5));
+    elegir: async (archivo: object = { type: "image/jpeg", size: 1000 }, id?: string) => {
+      (campo(id).onChange as (evento: object) => void)({ target: { files: [archivo], value: "" } });
+      await reposo();
     },
-    aviso: () => buscarPorProp(arbol(), "textoConfirmar", "Sí, subir la foto")[0] as
+    eliminarFoto: async () => {
+      (buscarPorProp(arbol(), "title", "Eliminar")[0]!.onClick as () => void)();
+      await reposo();
+    },
+    cambiarUniversidad: async (value: string) => {
+      (buscarElementos(arbol(), "select")[0]!.props!.onChange as (evento: object) => void)({ target: { value } });
+      await reposo();
+    },
+    aviso: (textoConfirmar = "Sí, subir la foto") => buscarPorProp(arbol(), "textoConfirmar", textoConfirmar)[0] as
       | { cuerpo: string; advertenciaExtra: string; onCancelar: () => void; onConfirmar: () => Promise<void> }
       | undefined,
+    /** Lo que trae router.refresh(): el servidor manda la solicitud otra vez. */
+    llegaDelServidor: (nueva: object) => { props.sellerVerification = { id: "fila", status, ...nueva }; },
   };
 }
 
@@ -138,6 +183,167 @@ test("sin estar aprobada, la foto se sube sin preguntar", async () => {
   assert.equal(pantalla.aviso(), undefined);
   assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
 });
+
+// Con la pantalla abierta, una verificación recién aprobada se sigue viendo «en revisión».
+
+test("si aprueban la verificación con la pantalla abierta, subir una foto también pregunta antes", async () => {
+  const pantalla = await montar("pending");
+  pantalla.base.status = "approved";
+  await pantalla.elegir();
+  assert.deepEqual([pantalla.subidas.llamadas, pantalla.guardados], [[], []], "primero pregunta");
+  assert.match(pantalla.aviso()?.advertenciaExtra ?? "", /volverá a revisión/);
+  assert.match(pantalla.leer(), /Verificación aprobada/, "la pantalla enseña el estado nuevo");
+  assert.deepEqual(pantalla.lecturas.llamadas, [["status", "id", "fila"]]);
+
+  pantalla.aviso()!.onCancelar();
+  assert.equal(pantalla.campo().disabled, false, "cancelar no deja el botón trabado");
+  await pantalla.elegir();
+  assert.deepEqual(pantalla.subidas.llamadas, [], "vuelve a preguntar");
+  await pantalla.aviso()!.onConfirmar();
+  assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
+  assert.equal(pantalla.guardados[0]?.status, "pending");
+
+  // La insignia ya se fue: la siguiente foto no vuelve a preguntar por ella.
+  await pantalla.elegir(undefined, "file-upload-ine_front");
+  assert.equal(pantalla.aviso(), undefined);
+  assert.equal(pantalla.subidas.llamadas.length, 2);
+});
+
+test("al llegar la solicitud del servidor, la pantalla enseña su estado y no el que había leído", async () => {
+  const pantalla = await montar("pending");
+  pantalla.base.status = "approved";
+  await pantalla.elegir();
+  assert.match(pantalla.leer(), /Verificación aprobada/);
+  pantalla.llegaDelServidor({ selfie_url: "u1/selfie" });
+  assert.doesNotMatch(pantalla.leer(), /Verificación aprobada/);
+  assert.match(pantalla.leer(), /Falta subir: ine \(frente\), ine \(reverso\)/);
+});
+
+const conError = async () => ({ data: null, error: { message: "sintético" } });
+
+for (const [caso, contestar] of [
+  ["da un error", conError],
+  ["se corta", async () => { throw new TypeError("Failed to fetch"); }],
+  ["no contesta nunca", () => new Promise<object>(() => {})],
+  ["no encuentra la solicitud", async () => ({ data: null, error: null })],
+] as const) {
+  test(`si leer el estado ${caso}, la foto no se sube, lo dice y se puede repetir`, async () => {
+    const pantalla = await montar("pending");
+    const contestarBien = pantalla.base.contestar;
+    pantalla.base.contestar = contestar;
+    await pantalla.elegir();
+    await reposo(30);
+    assert.deepEqual([pantalla.subidas.llamadas, pantalla.guardados], [[], []], "sin saber el estado no se sube");
+    assert.match(pantalla.leer(), /No pudimos comprobar cómo va tu verificación, así que no cambiamos nada/);
+    assert.equal(pantalla.aviso(), undefined);
+    assert.equal(pantalla.campo().disabled, false, "el botón no queda trabado");
+
+    pantalla.base.contestar = contestarBien;
+    await pantalla.elegir();
+    assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
+  });
+}
+
+test("la primera foto no lee nada; la segunda lee la solicitud recién creada", async () => {
+  const pantalla = await montar("none", undefined, null);
+  await pantalla.marcar();
+  await pantalla.elegir();
+  assert.deepEqual([pantalla.subidas.llamadas, pantalla.lecturas.llamadas], [[["u1/selfie"]], []]);
+  await pantalla.elegir(undefined, "file-upload-ine_front");
+  assert.deepEqual(pantalla.lecturas.llamadas, [["status", "id", "nueva"]]);
+  assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"], ["u1/ine_front"]]);
+});
+
+test("si sigue en revisión, la foto se sube directo", async () => {
+  const pantalla = await montar("pending");
+  await pantalla.elegir();
+  assert.equal(pantalla.aviso(), undefined);
+  assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
+});
+
+test("dos toques seguidos suben una sola foto", async () => {
+  const pantalla = await montar("pending");
+  await Promise.all([pantalla.elegir(), pantalla.elegir(undefined, "file-camera-selfie")]);
+  assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
+});
+
+// Eliminar una foto y cambiar de documento también devuelven la solicitud a revisión.
+
+const CON_SELFIE = { selfie_url: "u1/selfie" };
+const SIN_LA_SELFIE = { selfie_url: null, status: "pending" };
+
+test("si aprueban la verificación con la pantalla abierta, eliminar una foto también pregunta antes", async () => {
+  const pantalla = await montar("pending", undefined, CON_SELFIE);
+  pantalla.base.status = "approved";
+  await pantalla.eliminarFoto();
+  assert.deepEqual(pantalla.guardados, [], "primero pregunta");
+  assert.match(pantalla.aviso("Sí, eliminar la foto")?.advertenciaExtra ?? "", /volverá a revisión/);
+  await pantalla.aviso("Sí, eliminar la foto")!.onConfirmar();
+  assert.deepEqual(pantalla.guardados, [SIN_LA_SELFIE]);
+});
+
+test("si sigue en revisión, la foto se elimina directo", async () => {
+  const pantalla = await montar("pending", undefined, CON_SELFIE);
+  await pantalla.eliminarFoto();
+  assert.equal(pantalla.aviso("Sí, eliminar la foto"), undefined);
+  assert.deepEqual(pantalla.guardados, [SIN_LA_SELFIE]);
+});
+
+test("si no se puede leer el estado, la foto no se elimina y lo dice", async () => {
+  const pantalla = await montar("pending", undefined, CON_SELFIE);
+  pantalla.base.contestar = conError;
+  await pantalla.eliminarFoto();
+  assert.deepEqual(pantalla.guardados, []);
+  assert.match(pantalla.leer(), /No pudimos comprobar cómo va tu verificación/);
+  assert.equal(pantalla.campo().disabled, false);
+});
+
+type Pantalla = Awaited<ReturnType<typeof montar>>;
+
+for (const [que, cambiar, destino] of [
+  ["tipo de documento", (p: Pantalla) => p.tocar("🪪INE Oficial"), { document_type: "INE", university_name: null }],
+  ["universidad", (p: Pantalla) => p.cambiarUniversidad("UDLAP"), { document_type: "Credencial Universitaria", university_name: "UDLAP" }],
+] as const) {
+  const DE_LA_BUAP = { ...CON_SELFIE, document_type: "Credencial Universitaria", university_name: "BUAP" };
+  const SIN_FOTOS = { ...SIN_LA_SELFIE, ine_front_url: null, ine_back_url: null, ...destino };
+  const pregunta = (p: Pantalla) => p.aviso("Sí, eliminar y cambiar");
+
+  test(`si aprueban la verificación con la pantalla abierta, cambiar de ${que} avisa que vuelve a revisión`, async () => {
+    const pantalla = await montar("pending", undefined, DE_LA_BUAP);
+    pantalla.base.status = "approved";
+    await cambiar(pantalla);
+    await reposo();
+    assert.match(pregunta(pantalla)?.advertenciaExtra ?? "", /volverá a revisión/);
+    await pregunta(pantalla)!.onConfirmar();
+    assert.deepEqual(pantalla.guardados, [SIN_FOTOS]);
+  });
+
+  test(`si aprueban la verificación con la pregunta abierta, cambiar de ${que} vuelve a preguntar`, async () => {
+    const pantalla = await montar("pending", undefined, DE_LA_BUAP);
+    await cambiar(pantalla);
+    await reposo();
+    assert.equal(pregunta(pantalla)?.advertenciaExtra, null);
+    pantalla.base.status = "approved";
+    await pregunta(pantalla)!.onConfirmar();
+    assert.deepEqual(pantalla.guardados, [], "la pregunta no decía que vuelve a revisión");
+    assert.match(pregunta(pantalla)?.advertenciaExtra ?? "", /volverá a revisión/);
+    await pregunta(pantalla)!.onConfirmar();
+    assert.deepEqual(pantalla.guardados, [SIN_FOTOS]);
+    assert.equal(pregunta(pantalla), undefined);
+  });
+
+  test(`si no se puede leer el estado, cambiar de ${que} no borra las fotos y lo dice`, async () => {
+    const pantalla = await montar("pending", undefined, DE_LA_BUAP);
+    pantalla.base.contestar = conError;
+    await cambiar(pantalla);
+    await reposo();
+    await pregunta(pantalla)?.onConfirmar();
+    assert.deepEqual(pantalla.guardados, []);
+    assert.equal(pregunta(pantalla), undefined, "la pregunta no tapa el aviso");
+    assert.match(pantalla.leer(), /No pudimos comprobar cómo va tu verificación/);
+    assert.equal(pantalla.campo().disabled, false);
+  });
+}
 
 for (const [caso, falla] of [
   ["se corta", async () => { throw new TypeError("Failed to fetch"); }],

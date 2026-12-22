@@ -1,0 +1,112 @@
+/**
+ * La pagina /chat/whatsapp/[id]. Vive aqui y no en [id]/ porque `node --test`
+ * lee los corchetes como un patron y se saltaria el archivo sin avisar.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { cargarReal } from "../../../../lib/pruebas/cargar-real";
+
+type Pagina = typeof import("./[id]/page");
+type Paso = [string, ...unknown[]];
+
+const CONV = "11111111-1111-4111-8111-111111111111";
+const ACTUALIZADA = "2026-12-21T18:00:00.123456+00:00";
+/** El mensaje `n` es mas viejo cuanto mayor es `n`, como los devuelve la consulta. */
+const mensaje = (n: number) => ({ id: `m${n}`, marca_tiempo: new Date(Date.UTC(2026, 11, 21) - n * 60_000).toISOString() });
+const mensajes = (cuantos: number) => Array.from({ length: cuantos }, (_, n) => mensaje(n));
+
+interface Opciones {
+  filas?: number;
+  noLeidos?: number;
+  antes?: string | string[];
+  /** La lectura de los mensajes falla. */
+  sinMensajes?: boolean;
+}
+
+async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false }: Opciones = {}) {
+  process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP = "1";
+  const pasos: Record<string, Paso[]> = {};
+  const respuestas: Record<string, unknown> = {
+    conversaciones_whatsapp: {
+      id: CONV, canal_id: "c1", wa_id: "5215512345678", nombre_perfil: "Clara", ultimo_entrante_at: ACTUALIZADA,
+      no_leidos: noLeidos, updated_at: ACTUALIZADA,
+    },
+    canales_whatsapp: { estado: "activo" },
+    mensajes_whatsapp: mensajes(filas),
+  };
+  const from = (tabla: string) => {
+    const propios: Paso[] = (pasos[tabla] = []);
+    const cadena: object = new Proxy({}, {
+      get: (_, paso) =>
+        paso === "then"
+          ? (listo: (r: unknown) => void) =>
+              listo(sinMensajes && tabla === "mensajes_whatsapp" ? { data: null, error: { code: "57P01" } } : { data: respuestas[tabla], error: null })
+          : (...args: unknown[]) => {
+              propios.push([String(paso), ...args]);
+              return cadena;
+            },
+    });
+    return cadena;
+  };
+  const pagina = await cargarReal<Pagina>("app/(marketplace)/chat/whatsapp/[id]/page.tsx", {
+    stubs: {
+      "@/lib/supabase/server": {
+        createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "yo" } } }) }, from }),
+      },
+    },
+    aislarEntrada: {
+      reales: ["zod", "next/navigation", "@vicino/shared", "@/lib/whatsapp/bandera", "@/lib/whatsapp/presentacion"],
+    },
+  });
+  const elemento = await pagina.default({ params: Promise.resolve({ id: CONV }), searchParams: Promise.resolve({ antes }) });
+  const pedido = (paso: string) => (pasos.mensajes_whatsapp ?? []).filter((p) => p[0] === paso).map((p) => p.slice(1));
+  return { llave: elemento.key, props: elemento.props, pedido };
+}
+
+test("con 300 mensajes o menos se ven todos y no hay anteriores", async () => {
+  const { props, pedido } = await abrir({ filas: 300 });
+  assert.equal(props.mensajes.length, 300);
+  assert.equal(props.anterioresDesde, null);
+  assert.equal(props.viendoAnteriores, false);
+  assert.deepEqual(pedido("lte"), []);
+});
+
+test("con mas de 300 se ven los ultimos, en orden, y el enlace empieza justo en el siguiente", async () => {
+  const { props, pedido } = await abrir({ filas: 301 });
+  assert.deepEqual(pedido("limit"), [[301]]);
+  assert.equal(props.mensajes.length, 300);
+  assert.equal(props.mensajes[0]?.id, "m299");
+  assert.equal(props.mensajes.at(-1)?.id, "m0");
+  assert.equal(props.anterioresDesde, mensaje(300).marca_tiempo);
+});
+
+test("?antes= pide desde esa hora, con ella incluida y sin perder los microsegundos", async () => {
+  const { props, pedido } = await abrir({ antes: ACTUALIZADA, noLeidos: 2 });
+  assert.deepEqual(pedido("lte"), [["marca_tiempo", ACTUALIZADA]]);
+  assert.equal(props.viendoAnteriores, true);
+  assert.equal(props.porLeer, null, "ver mensajes viejos no es leer los nuevos");
+});
+
+test("un ?antes= que no es una hora se ignora", async () => {
+  for (const antes of ["ayer", "", "2026-12-21", ["2026-12-21T00:00:00Z", "x"]]) {
+    const { props, pedido } = await abrir({ antes });
+    assert.deepEqual(pedido("lte"), [], String(antes));
+    assert.equal(props.viendoAnteriores, false);
+  }
+});
+
+test("el hilo es de su conversacion: al pasar a otra no se queda con lo que se estaba escribiendo", async () => {
+  // Next reutiliza la pagina entre /chat/whatsapp/A y /B; sin la llave, el texto de A quedaria en la caja de B.
+  assert.equal((await abrir()).llave, CONV);
+});
+
+test("lo que falta por leer va con su fecha, para que cada mensaje nuevo cuente", async () => {
+  assert.equal((await abrir({ noLeidos: 1 })).props.porLeer, ACTUALIZADA);
+  assert.equal((await abrir({ noLeidos: 0 })).props.porLeer, null);
+});
+
+test("si los mensajes no cargaron no hay nada leido", async () => {
+  const { props } = await abrir({ noLeidos: 1, sinMensajes: true });
+  assert.equal(props.errorCarga, true);
+  assert.equal(props.porLeer, null);
+});

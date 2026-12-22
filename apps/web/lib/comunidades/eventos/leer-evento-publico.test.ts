@@ -330,6 +330,17 @@ test("pagina y .ics publicos: invitado ve EventoDetalle con CTA de cuenta, metad
   assert.match(cuerpo, /SUMMARY:Mercado de Fin de Semana/);
 });
 
+test("evento cancelado publico: la vista previa del enlace lo dice antes que la fecha y el lugar", async () => {
+  const { page } = await cargarPagina({
+    evento: crearEventoBase({ cancelado_at: "2026-12-10T10:00:00Z" }),
+  });
+  const meta = await page.generateMetadata({ params: Promise.resolve({ id: COMUNIDAD, eventId: EVENTO }) });
+  assert.equal(meta.title, "Cancelado: Mercado de Fin de Semana · Bazar Centro Puebla — VICINO");
+  assert.equal(meta.openGraph?.title, "Cancelado: Mercado de Fin de Semana · Bazar Centro Puebla");
+  assert.match(String(meta.description), /^Cancelado: 24\/12\/2026/);
+  assert.equal(meta.openGraph?.description, meta.description);
+});
+
 test("evento cancelado publico: noindex en metadata y .ics con STATUS:CANCELLED; error 503 no se vuelve 404", async () => {
   const { page } = await cargarPagina({
     evento: crearEventoBase({ cancelado_at: "2026-12-10T10:00:00Z" }),

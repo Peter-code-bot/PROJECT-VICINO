@@ -3,7 +3,9 @@ import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { formatDate, publicProfileName, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
-import { reporterosPorId } from "@/lib/admin/reporteros";
+import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
+import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
+import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { conFotosFirmadas } from "@/lib/comunidades/eventos/leer-eventos";
 import { rutaEvento, textoHorario } from "@/lib/comunidades/eventos/vista-evento";
@@ -34,7 +36,10 @@ async function leerEventosReportados(ids: string[]) {
     `)
     .in("id", ids);
   if (error || data.length === 0) return { eventos: [], error };
-  return { eventos: await conFotosFirmadas(admin, data), error: null };
+  const eventos = await conFotosFirmadas(admin, data, (errorFotos) =>
+    Sentry.captureException(errorFotos, { tags: { action: "firmar_fotos@community_events" } }),
+  );
+  return { eventos, error: null };
 }
 
 /** Eventos de comunidad con reportes vivos. */
@@ -53,13 +58,13 @@ export default async function CommunityEventsModerationPage() {
   }
 
   const reporterById = await reporterosPorId(supabase, (reports ?? []).map((r) => r.reporter_id));
-  const { eventos, error: errorEventos } = await leerEventosReportados([
-    ...new Set((reports ?? []).map((r) => r.target_id)),
-  ]);
+  const targetIds = [...new Set((reports ?? []).map((r) => r.target_id))];
+  const { eventos, error: errorEventos } = await leerEventosReportados(targetIds);
   if (errorEventos) {
     Sentry.captureException(errorEventos, { tags: { action: "community_events@moderation" } });
   }
   const eventoById = new Map(eventos.map((evento) => [evento.id, evento]));
+  const deSeguridadInfantil = await reportadosPorSeguridadInfantil("community_event", targetIds);
 
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
@@ -77,11 +82,7 @@ export default async function CommunityEventsModerationPage() {
       </p>
 
       {errorReports ? (
-        <div className="flex-1 flex flex-col items-center justify-center text-center py-12 space-y-2">
-          <p className="text-4xl">⚠️</p>
-          <p className="font-medium">No se pudieron cargar los reportes</p>
-          <p className="text-xs text-muted-foreground">Ya quedó registrado. Recarga la página en un momento.</p>
-        </div>
+        <AvisoDeFallo>No se pudieron cargar los reportes</AvisoDeFallo>
       ) : !reports || reports.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center text-center py-12 space-y-2">
           <p className="text-4xl">✅</p>
@@ -91,12 +92,11 @@ export default async function CommunityEventsModerationPage() {
         <div className="space-y-3">
           {reports.map((rep) => {
             const evento = eventoById.get(rep.target_id);
-            const reportero = rep.reporter_id ? reporterById.get(rep.reporter_id) : undefined;
             return (
               <div key={rep.id} className="rounded-lg border p-4 space-y-2 w-full">
                 <div className="flex items-start justify-between gap-4">
                   <span className="text-xs text-muted-foreground flex-1 min-w-0 break-words">
-                    Reportado por {publicProfileName(reportero, "?")} · {formatDate(rep.created_at)}
+                    Reportado por {nombreDeReportero(reporterById, rep.reporter_id)} · {formatDate(rep.created_at)}
                   </span>
                   <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-warning shrink-0 text-center">
                     {REPORT_REASON_LABELS[rep.reason as ReportReason] ?? rep.reason}
@@ -122,7 +122,7 @@ export default async function CommunityEventsModerationPage() {
                     {evento.descripcion.trim() !== "" && (
                       <p className="text-sm whitespace-pre-wrap break-words">{evento.descripcion}</p>
                     )}
-                    {evento.foto_url && (
+                    {evento.foto_url ? (
                       <a href={evento.foto_url} target="_blank" rel="noopener noreferrer" className="block w-fit">
                         {/* URL firmada de un bucket privado: <img> y no next/image. */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -132,6 +132,12 @@ export default async function CommunityEventsModerationPage() {
                           className="h-32 w-64 max-w-full rounded-md object-cover"
                         />
                       </a>
+                    ) : (
+                      evento.foto_path && (
+                        <span className="flex h-32 w-64 max-w-full items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">
+                          Foto no disponible
+                        </span>
+                      )
                     )}
                     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       <span className="inline-flex items-center gap-1 min-w-0">
@@ -173,13 +179,17 @@ export default async function CommunityEventsModerationPage() {
                   </p>
                 )}
 
-                <ReportRowActions
-                  reportId={rep.id}
-                  targetType="community_event"
-                  targetId={rep.target_id}
-                  targetHidden={evento?.oculto_por_moderacion ?? false}
-                  isAdmin={isAdmin}
-                />
+                {/* Sin leerlo no se sabe si ya está oculto: nada que decidir todavía. */}
+                {!errorEventos && (
+                  <ReportRowActions
+                    reportId={rep.id}
+                    targetType="community_event"
+                    targetId={rep.target_id}
+                    targetHidden={evento?.oculto_por_moderacion ?? false}
+                    isAdmin={isAdmin}
+                    seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
+                  />
+                )}
               </div>
             );
           })}

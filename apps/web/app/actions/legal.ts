@@ -5,6 +5,7 @@ import * as Sentry from "@sentry/nextjs";
 import { AVISO_PRIVACIDAD_VERSION, TERMINOS_VERSION } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
+import { revalidatePath } from "@/lib/revalidate-session";
 import { legalStateSchema } from "@/lib/auth/confirmacion-legal";
 
 const confirmationSchema = z.object({
@@ -42,5 +43,8 @@ export async function confirmarDocumentosCuenta(input: unknown) {
   }
   const state = legalStateSchema.safeParse(data);
   if (!state.success || !state.data.confirmed) return { error: "No pudimos comprobar tu confirmación. Intenta de nuevo." };
+  // El navegador guarda que el destino desvía a esta pantalla, y router.refresh() no
+  // lo olvida: al aceptar saltaba entre las dos, en blanco. Revalidar sí lo borra.
+  await revalidatePath("/confirmar-cuenta");
   return { success: true as const };
 }

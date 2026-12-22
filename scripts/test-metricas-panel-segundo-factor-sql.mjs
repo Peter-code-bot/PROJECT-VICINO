@@ -5,6 +5,9 @@
 // dice en su nombre (es_admin_panel), y es_admin_aal2 vuelve a pedir una sesion
 // aal2. Nadie gana ni pierde acceso a ninguna metrica.
 //
+// Se aplica sobre la cadena del panel hasta 20261222150000, la ultima que reescribe
+// esos agregados: la lista de oposicion que puso ahi tiene que seguir en su sitio.
+//
 //   node scripts/test-metricas-panel-segundo-factor-sql.mjs
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -106,15 +109,15 @@ try {
     CREATE TABLE auth.users (id uuid PRIMARY KEY, created_at timestamptz DEFAULT now(),
       email_confirmed_at timestamptz, phone_confirmed_at timestamptz, is_anonymous boolean NOT NULL DEFAULT false);
     CREATE TABLE profiles (id uuid PRIMARY KEY REFERENCES auth.users ON DELETE CASCADE,
-      is_hidden boolean NOT NULL DEFAULT false, username text, nombre text);
+      is_hidden boolean NOT NULL DEFAULT false, username text, nombre text, es_vendedor boolean NOT NULL DEFAULT false,
+      created_at timestamptz DEFAULT now(), last_seen_at timestamptz DEFAULT now());
     CREATE TABLE user_roles (user_id uuid REFERENCES auth.users ON DELETE CASCADE, role text);
     CREATE TABLE cuentas_internas (user_id uuid PRIMARY KEY, tipo text);
-    CREATE TABLE actividad_diaria (user_id uuid, dia date, PRIMARY KEY (user_id, dia));
     CREATE TABLE categories (id uuid PRIMARY KEY, slug text UNIQUE, nombre text, activo boolean);
     CREATE TABLE products_services (id uuid PRIMARY KEY, creador_id uuid REFERENCES profiles, categoria_id uuid,
-      estatus text, created_at timestamptz DEFAULT now(), is_hidden boolean NOT NULL DEFAULT false);
+      titulo text, tipo text, estatus text, created_at timestamptz DEFAULT now(), is_hidden boolean NOT NULL DEFAULT false);
     CREATE TABLE user_blocks (blocker_id uuid, blocked_id uuid, PRIMARY KEY (blocker_id, blocked_id));
-    CREATE TABLE chats (id uuid PRIMARY KEY, comprador_id uuid, vendedor_id uuid,
+    CREATE TABLE chats (id uuid PRIMARY KEY, comprador_id uuid, vendedor_id uuid, created_at timestamptz,
       oculto_para_comprador boolean DEFAULT false, oculto_para_vendedor boolean DEFAULT false,
       deleted_at_comprador timestamptz, deleted_at_vendedor timestamptz);
     CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), chat_id uuid, autor_id uuid,
@@ -122,7 +125,7 @@ try {
       intent_status text, texto text, clave_idempotencia uuid, publicacion_id uuid);
     CREATE UNIQUE INDEX messages_autor_clave_idempotencia_unica
       ON messages (autor_id, clave_idempotencia) WHERE clave_idempotencia IS NOT NULL;
-    CREATE TABLE purchase_requests (id uuid PRIMARY KEY, buyer_id uuid, created_at timestamptz);
+    CREATE TABLE purchase_requests (id uuid PRIMARY KEY, buyer_id uuid, created_at timestamptz, status text, expires_at timestamptz);
     CREATE TABLE purchase_request_categories (request_id uuid, categoria_id uuid, PRIMARY KEY (request_id, categoria_id));
     CREATE TABLE request_responses (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), request_id uuid REFERENCES purchase_requests(id),
       seller_id uuid, created_at timestamptz);
@@ -131,8 +134,9 @@ try {
     CREATE TABLE sale_confirmations (id uuid PRIMARY KEY, chat_id uuid, buyer_id uuid, seller_id uuid,
       initiated_by uuid, created_at timestamptz, buyer_confirmed boolean, buyer_confirmed_at timestamptz,
       seller_confirmed boolean, seller_confirmed_at timestamptz, status text, completed_at timestamptz,
-      cancelled_by uuid, cancelled_at timestamptz);
-    CREATE TABLE reviews (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), reviewer_id uuid, reviewed_id uuid,
+      cancelled_by uuid, cancelled_at timestamptz, product_id uuid, cantidad integer, precio_acordado numeric,
+      purchase_intent_message_id uuid);
+    CREATE TABLE reviews (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), reviewer_id uuid, reviewed_id uuid, review_type text,
       created_at timestamptz, is_hidden boolean NOT NULL DEFAULT false, visible boolean NOT NULL DEFAULT true);
     CREATE TABLE community_posts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), author_id uuid,
       parent_post_id uuid, is_hidden boolean NOT NULL DEFAULT false, created_at timestamptz);
@@ -147,6 +151,10 @@ try {
       appointment_date date, appointment_start time, created_at timestamptz);
   `);
   for (const archivo of [
+    "20261102120300_actividad_diaria",
+    "20261102120400_metricas_externas",
+    "20261202120000_metricas_comportamiento_privadas",
+    "20261214004000_metricas_revocar_publicaciones_con_where",
     "20261214190000_actividad_panel_admin",
     "20261214220000_acceso_metricas_panel_admin",
     "20261215120000_activacion_panel_admin",
@@ -157,8 +165,10 @@ try {
     "20261216140000_estadisticas_ventas_chat",
     "20261216160000_estadisticas_categorias",
     "20261217003000_estadisticas_fase2_respuesta_y_resultados",
+    "20261221200000_metricas_respetar_oposicion",
     "20261221210000_activacion_certificar_dias",
     "20261221220000_estadisticas_consulta_respuesta_venta",
+    "20261222150000_oposicion_en_estadisticas",
   ]) await db.exec(await leer(`supabase/migrations/${archivo}.sql`));
   for (const n of [1, admin]) {
     await db.query("INSERT INTO auth.users (id, email_confirmed_at) VALUES ($1, now())", [uid(n)]);

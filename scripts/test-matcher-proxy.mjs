@@ -45,6 +45,9 @@ const EXCLUIDAS = [
   "/_next/static/chunks/main.js",
 ];
 
+// Sintetico y de baja entropia, para que el escaneo de secretos no lo confunda con una llave.
+const TOKEN_INVITACION = "ab".repeat(32);
+
 /** Siguen pasando: sesion, redirecciones de auth y limites del proxy. */
 const INCLUIDAS = [
   "/",
@@ -55,6 +58,11 @@ const INCLUIDAS = [
   "/terminos",
   "/terminos.rsc",
   "/comida/pan-dulce",
+  // La pagina de un enlace de invitacion tiene su limite por IP en el proxy,
+  // tambien en las formas con que llegan la navegacion RSC y los prefetch.
+  `/comunidades/unirse/${TOKEN_INVITACION}`,
+  `/comunidades/unirse/${TOKEN_INVITACION}.rsc`,
+  `/comunidades/unirse/${TOKEN_INVITACION}.segments/_tree.segment.rsc`,
   // Bajo /.well-known/ solo salen los dos archivos, y exactos. Lo demas lo
   // atiende [categoria]/[slug] y tiene que seguir pasando por aqui.
   "/.well-known",

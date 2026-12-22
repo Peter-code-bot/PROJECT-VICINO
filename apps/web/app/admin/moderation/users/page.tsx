@@ -1,12 +1,14 @@
 import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
+import * as Sentry from "@sentry/nextjs";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
 import { faltaSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
+import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { ReportRowActions } from "../report-row-actions";
-import { reporterosPorId } from "@/lib/admin/reporteros";
+import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 
 export const metadata = { title: "Admin — Usuarios reportados" };
 
@@ -17,21 +19,27 @@ export default async function UsersModerationPage() {
 
   // Sin embed de reporter: ver lib/admin/reporteros.ts (la FK va a auth.users
   // y `profiles!reporter_id` respondia 400, que se leia como "sin reportes").
-  const { data: reports } = await supabase
+  const { data: reports, error: errorReports } = await supabase
     .from("reports")
     .select("id, reason, description, status, created_at, target_id, reporter_id")
     .eq("target_type", "user")
     .in("status", ["pending", "reviewed"])
     .order("created_at", { ascending: false });
+  if (errorReports) {
+    Sentry.captureException(errorReports, { tags: { action: "reports@users" } });
+  }
 
   const reporterById = await reporterosPorId(supabase, (reports ?? []).map((r) => r.reporter_id));
   const targetIds = (reports ?? []).map((r) => r.target_id);
-  const { data: profiles } = targetIds.length > 0
+  const { data: profiles, error: errorProfiles } = targetIds.length > 0
     ? await supabase
         .from("profiles")
         .select("id, nombre, user_id, username, foto, es_vendedor, nombre_negocio, is_hidden, trust_level, created_at, seller_type")
         .in("id", targetIds)
-    : { data: [] };
+    : { data: [], error: null };
+  if (errorProfiles) {
+    Sentry.captureException(errorProfiles, { tags: { action: "profiles@moderation" } });
+  }
 
   const profileById = new Map((profiles ?? []).map((p) => [p.id, p]));
 
@@ -45,7 +53,9 @@ export default async function UsersModerationPage() {
       </Link>
       <h1 className="text-xl font-bold">Usuarios reportados</h1>
 
-      {!reports || reports.length === 0 ? (
+      {errorReports ? (
+        <AvisoDeFallo>No se pudieron cargar los reportes</AvisoDeFallo>
+      ) : !reports || reports.length === 0 ? (
         <div className="text-center py-12 space-y-2">
           <p className="text-4xl">✅</p>
           <p className="font-medium">Sin usuarios reportados pendientes</p>
@@ -59,12 +69,11 @@ export default async function UsersModerationPage() {
           )}
           {reports.map((rep) => {
             const profile = profileById.get(rep.target_id);
-            const reporter = reporterById.get(rep.reporter_id);
             return (
               <div key={rep.id} className="rounded-lg border p-4 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-muted-foreground">
-                    Reportado por {publicProfileName(reporter, "?")} · {formatDate(rep.created_at)}
+                    Reportado por {nombreDeReportero(reporterById, rep.reporter_id)} · {formatDate(rep.created_at)}
                   </span>
                   <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600">
                     {REPORT_REASON_LABELS[rep.reason as ReportReason] ?? rep.reason}
@@ -121,16 +130,23 @@ export default async function UsersModerationPage() {
                     </span>
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground italic">Usuario no encontrado</p>
+                  <p className="text-xs text-muted-foreground italic">
+                    {errorProfiles
+                      ? "No se pudo leer la cuenta. Recarga la página en un momento."
+                      : "Usuario no encontrado"}
+                  </p>
                 )}
 
-                <ReportRowActions
-                  reportId={rep.id}
-                  targetType="user"
-                  targetId={rep.target_id}
-                  targetHidden={profile?.is_hidden ?? false}
-                  isAdmin={isAdmin}
-                />
+                {/* Sin leerla no se sabe si ya está oculta: nada que decidir todavía. */}
+                {!errorProfiles && (
+                  <ReportRowActions
+                    reportId={rep.id}
+                    targetType="user"
+                    targetId={rep.target_id}
+                    targetHidden={profile?.is_hidden ?? false}
+                    isAdmin={isAdmin}
+                  />
+                )}
               </div>
             );
           })}

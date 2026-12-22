@@ -134,8 +134,8 @@ Anclado en la migracion, seccion 5, y en `app/seller/bandeja/actions.ts`
   `fallido` y la persona ve el mensaje traducido ("Pasaron más de 24 horas...")
 
 #### Scenario: Envio sin confirmar
-- WHEN no hay respuesta de Graph, se agota el tiempo o Meta responde 2xx sin un
-  identificador usable
+- WHEN no hay respuesta de Graph, se agota el tiempo, Meta responde 2xx sin un
+  identificador usable o responde 5xx por una falla suya
 - THEN el mensaje se queda `pendiente`, no se llama a `cerrar_envio_whatsapp`, Sentry
   recibe un aviso y la persona lee que no se pudo confirmar y que no lo reenvie todavia
 

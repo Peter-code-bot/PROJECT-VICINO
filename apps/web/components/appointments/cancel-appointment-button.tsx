@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { toast } from "sonner";
 import { cancelAppointment } from "@/app/(marketplace)/citas/[id]/actions";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
+import { avisarError } from "@/lib/avisar-error";
 
 // The cancelAppointment server action predates the { success, error }
 // convention used by the rest of the migrated actions and returns the
@@ -42,7 +43,7 @@ export function CancelAppointmentButton({ appointmentId }: { appointmentId: stri
         err instanceof Error && err.message
           ? err.message
           : "No se pudo cancelar la cita";
-      toast.error(message);
+      avisarError(message);
     },
   });
 

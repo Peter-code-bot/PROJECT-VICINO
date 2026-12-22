@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { sinLanzar } from "@/lib/sin-lanzar";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { confirmarCanje } from "./actions";
 
 interface ConfirmarCanjeFormProps {
@@ -25,7 +26,7 @@ export function ConfirmarCanjeForm({ deshabilitado = false }: ConfirmarCanjeForm
       // Repetirlo no canjea dos veces: durante una hora la base contesta que ya estaba confirmado.
       const respuesta: Awaited<ReturnType<typeof confirmarCanje>> = await sinLanzar(
         confirmarCanje(codigo),
-        "No pudimos comprobar el resultado. Vuelve a tocar «Confirmar canje» con el mismo código.",
+        "No pudimos comprobar el resultado. Vuelve a tocar «Confirmar canje» con el mismo código. Si sigue igual, sal de esta pantalla y vuelve a entrar.",
       );
       if (respuesta.error) {
         setError(respuesta.error);
@@ -70,6 +71,7 @@ export function ConfirmarCanjeForm({ deshabilitado = false }: ConfirmarCanjeForm
           {error}
         </p>
       ) : null}
+      <BotonActualizar mensaje={error} />
       {resultado ? (
         <p role="status" className="rounded-[var(--r-md)] bg-[color:var(--bg-elev-2)] px-3 py-2 text-sm text-[color:var(--fg)]">
           {resultado.repetido ? "Ya confirmado: " : "Entrega "}

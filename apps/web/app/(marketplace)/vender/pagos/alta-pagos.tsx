@@ -52,6 +52,8 @@ export function AltaPagos({
   const [cargando, setCargando] = useState(true);
   const [abriendo, setAbriendo] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Deja de valer al abrir un enlace nuevo: en la app esta pantalla sigue montada debajo del navegador.
+  const [avisarVencido, setAvisarVencido] = useState(enlaceVencido);
 
   const consultarEstado = useCallback(async () => {
     setCargando(true);
@@ -101,7 +103,10 @@ export function AltaPagos({
         alVolver: () => void consultarEstado(),
       });
       // En la web la pagina se va; en Capacitor el navegador queda encima.
-      if (esNativo) setAbriendo(false);
+      if (esNativo) {
+        setAbriendo(false);
+        setAvisarVencido(false);
+      }
     } catch {
       setAbriendo(false);
       setError(mensajePagos("error_interno"));
@@ -137,7 +142,7 @@ export function AltaPagos({
           {textoDeEstado(estado)}
         </p>
       )}
-      {!cargando && estado && enlaceVencido && puedeContinuarAlta(estado) && (
+      {!cargando && estado && avisarVencido && puedeContinuarAlta(estado) && (
         <p className="text-sm text-[color:var(--fg-muted)]">
           El enlace para completar tus datos venció. Toca «Continuar con el alta» para abrir uno nuevo.
         </p>

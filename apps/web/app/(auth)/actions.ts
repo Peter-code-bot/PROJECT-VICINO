@@ -11,7 +11,7 @@ import { reservarRegistro } from "@/lib/auth/registro-exclusivo";
 import { traducirError } from "@/lib/errores/traducir";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { z } from "zod";
-import { usuarioOInvitado } from "@/lib/session-auth";
+import { usuarioEnRecuperacion, usuarioOInvitado } from "@/lib/session-auth";
 import { signUpSchema } from "@vicino/shared";
 import {
   LARGO_CODIGO,
@@ -327,14 +327,20 @@ export async function requestPasswordReset(email: string, redirectTo: string) {
 
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data, { redirectTo: callback.toString() });
-  if (error) return { error: traducirError(error, "No pudimos enviar el enlace. Espera un momento e intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "requestPasswordReset" } })) };
+  if (error) {
+    // Un correo nuevo anula el anterior: a quien ya tiene uno no se le pide que lo repita.
+    const generico = error.code === "over_email_send_rate_limit"
+      ? "Todavía no podemos mandar otro enlace. Si te llegó uno que no has abierto, usa el más reciente; si no, espera un rato e intenta de nuevo."
+      : "No pudimos enviar el enlace. Espera un momento e intenta de nuevo.";
+    return { error: traducirError(error, generico, (e) => Sentry.captureException(e, { tags: { action: "requestPasswordReset" } })) };
+  }
   return { success: true };
 }
 
 export async function cambiarPasswordRecuperada(password: string, next: unknown) {
   if (!z.string().min(6).safeParse(password).success) return { error: "La contraseña debe tener al menos 6 caracteres." };
   const supabase = await createClient();
-  const user = await usuarioOInvitado(supabase);
+  const user = await usuarioEnRecuperacion(supabase);
   if (!user) return { error: "El enlace venció. Solicita un nuevo enlace de recuperación." };
   const rate = await throttleAuth("reset");
   if (!rate.ok) return { error: rate.error };

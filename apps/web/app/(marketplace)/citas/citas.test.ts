@@ -6,6 +6,7 @@
  *    eliminada»: la base no enseña a terceros lo que no esta publicado.
  *  - Un fallo al leer se pintaba como «Sin citas» o como una cita que no existe.
  *  - Una cita a la que si se fue salia «Vencida», en rojo.
+ *  - Una que termina pasada la medianoche salia «Pasada» desde la mañana.
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
@@ -66,6 +67,7 @@ async function pintar(ruta: string, { filas = [], error, quien = COMPRADOR }: Le
       },
       "next/link": { default: ({ children }: { children?: unknown }) => children },
       "@/components/appointments/cancel-appointment-button": { CancelAppointmentButton: () => "[cancelar]" },
+      "@/components/product/foto-publicacion": { FotoPublicacion: ({ src, hueco }: { src: string | null; hueco: unknown }) => [`[foto ${src}]`, hueco] },
       "@/lib/supabase/server": { createClient: async () => cliente },
     },
   });
@@ -112,4 +114,24 @@ test("si no se puede leer una cita, no dice que no existe", async () => {
   await assert.rejects(detalle({}), NoExiste);
   // Un id que no es uuid en la direccion: eso si es una pagina que no existe.
   await assert.rejects(detalle({ error: conError(400, "22P02") }), NoExiste);
+});
+
+test("una cita que termina pasada la medianoche no sale como pasada antes de tiempo", async () => {
+  const noche = [cita({ appointment_start: "23:30:00", appointment_end: "00:30:00" })];
+  a("09:00");
+  const html = await detalle({ filas: noche });
+  assert.match(html, /Próxima/);
+  assert.match(html, /\(60 min\)/);
+  mock.timers.setTime(new Date("2026-12-23T00:29:00-06:00").getTime());
+  assert.match(await detalle({ filas: noche }), /Próxima/);
+  mock.timers.setTime(new Date("2026-12-23T00:31:00-06:00").getTime());
+  assert.match(await detalle({ filas: noche }), /Pasada/);
+});
+
+test("si la foto ya no existe, el detalle ensena su hueco y no la imagen rota", async () => {
+  a("09:00");
+  const publicacion = { ...(cita().products_services as Fila), imagen_principal: "https://fotos.test/pozol.jpg" };
+  const html = await detalle({ filas: [cita({ products_services: publicacion })] });
+  // Que FotoPublicacion cambia una foto por la otra lo prueba su propio archivo.
+  assert.match(html, /\[foto https:\/\/fotos\.test\/pozol\.jpg\]<svg[^>]*lucide-calendar/);
 });

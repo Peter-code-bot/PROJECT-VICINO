@@ -39,6 +39,16 @@ export function partesEnPuebla(iso: string): { fecha: string; hora: string } {
   };
 }
 
+/** El dia que sigue a "YYYY-MM-DD". */
+export function diaSiguiente(fecha: string): string {
+  return new Date(Date.parse(`${fecha}T00:00:00Z`) + 24 * MS_HORA).toISOString().slice(0, 10);
+}
+
+/** El dia que va antes de "YYYY-MM-DD". */
+export function diaAnterior(fecha: string): string {
+  return new Date(Date.parse(`${fecha}T00:00:00Z`) - 24 * MS_HORA).toISOString().slice(0, 10);
+}
+
 export function formatoFechaPuebla(iso: string): string {
   const d = aPuebla(iso);
   return `${dos(d.getUTCDate())}/${dos(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}`;

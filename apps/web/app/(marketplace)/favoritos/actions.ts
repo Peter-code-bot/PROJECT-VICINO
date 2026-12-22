@@ -9,13 +9,18 @@ import { enforce, writeRateLimit } from "@/lib/rate-limit";
 
 const uuidSchema = z.string().uuid();
 
-export async function toggleFavorite(productId: string) {
+/**
+ * Guarda o quita un favorito. `deseado` dice cómo tiene que quedar: así repetir tras una
+ * respuesta perdida no deshace lo que ya se hizo. Una página abierta antes de que existiera
+ * no lo manda, y entonces se cambia lo que haya.
+ */
+export async function toggleFavorite(productId: string, deseado?: boolean) {
   if (!uuidSchema.safeParse(productId).success) return { error: "ID inválido" };
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { error: "No autenticado" };
+  if (!user) return { error: "Inicia sesión para guardar tus favoritos." };
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };
@@ -46,7 +51,9 @@ export async function toggleFavorite(productId: string) {
     return { error: "No se pudo actualizar tus favoritos. Intenta de nuevo." };
   }
 
-  if (existing) {
+  const guardar = typeof deseado === "boolean" ? deseado : !existing;
+
+  if (existing && !guardar) {
     // 0 filas borradas NO es error: significa que otra pestaña ya lo quito y
     // el estado final que reportamos (false) sigue siendo el correcto.
     const { error: deleteErr } = await supabase
@@ -64,7 +71,7 @@ export async function toggleFavorite(productId: string) {
       });
       return { error: "No se pudo quitar de favoritos. Intenta de nuevo." };
     }
-  } else {
+  } else if (!existing && guardar) {
     const { error: insertErr } = await supabase
       .from("favorites")
       .insert({ usuario_id: user.id, producto_id: parsed.data.product_id });
@@ -89,7 +96,7 @@ export async function toggleFavorite(productId: string) {
   }
 
   await revalidatePath("/favoritos");
-  return { isFavorite: !existing };
+  return { isFavorite: guardar };
 }
 
 import { removeFavoriteCore } from "./remove-favorite-core";

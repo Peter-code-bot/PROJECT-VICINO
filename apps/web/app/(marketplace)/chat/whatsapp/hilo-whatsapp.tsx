@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import Link from "next/link";
 import { AlertCircle, Check, CheckCheck, Clock, Send } from "lucide-react";
 
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { Button } from "@/components/ui/button";
+import { useVisibleWhatsAppRead } from "@/hooks/use-visible-whatsapp-read";
 import { createClient } from "@/lib/supabase/client";
 import { canalesGestionados } from "@/lib/realtime/canales-gestionados";
 import { guardarBorrador, leerBorrador, type EnvioDudoso } from "@/lib/whatsapp/borrador";
@@ -12,7 +14,7 @@ import { MENSAJE_SIN_CONFIRMAR, TEXTO_MAXIMO_WHATSAPP, mensajeParaUsuario, texto
 import { etiquetaVentana, ventanaWhatsApp } from "@/lib/whatsapp/ventana";
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
-import { marcarLeidaWhatsApp, responderWhatsApp } from "./actions";
+import { responderWhatsApp } from "./actions";
 
 export interface MensajeHilo {
   id: string;
@@ -35,7 +37,11 @@ interface Props {
   estadoCanal: EstadoCanal;
   mensajes: MensajeHilo[];
   errorCarga: boolean;
-  hayMasAntiguos: boolean;
+  /** Hora del mensaje con el que empiezan los anteriores; null si ya se ven todos. */
+  anterioresDesde: string | null;
+  viendoAnteriores: boolean;
+  /** Cambia con cada mensaje sin leer; null si no hay ninguno. */
+  porLeer: string | null;
 }
 
 function EstadoEnvio({ estado }: { estado: string }) {
@@ -57,6 +63,11 @@ function EstadoEnvio({ estado }: { estado: string }) {
 }
 
 const horaFormatter = new Intl.DateTimeFormat("es-MX", { hour: "2-digit", minute: "2-digit" });
+/** Para los mensajes anteriores: con la hora sola no se sabe de que dia son. */
+const diaYHoraFormatter = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** Un envio normal esta pendiente un momento: Meta contesta en segundos y se le espera 15 como mucho. */
+const ENVIO_NORMAL_MS = 30_000;
 
 /**
  * true solo despues de hidratar. La hora se pinta con la zona del navegador,
@@ -76,7 +87,20 @@ const TEXTO_CANAL: Record<Exclude<EstadoCanal, "activo">, string> = {
   desconocido: "No se pudo comprobar el estado de tu número. Recarga la página; si sigue así, avisa al equipo de VICINO.",
 };
 
-export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt, estadoCanal, mensajes, errorCarga, hayMasAntiguos }: Props) {
+const ENLACE = "inline-flex h-11 items-center self-center rounded-xl px-4 text-sm font-semibold text-[color:var(--brand-hi)] transition-colors hover:bg-[color:var(--brand-tint-strong)]";
+
+export function HiloWhatsApp({
+  conversacionId,
+  nombre,
+  numero,
+  ultimoEntranteAt,
+  estadoCanal,
+  mensajes,
+  errorCarga,
+  anterioresDesde,
+  viendoAnteriores,
+  porLeer,
+}: Props) {
   const router = useRouter();
   const hidratado = useHidratado();
   const [texto, setTexto] = useState("");
@@ -87,12 +111,13 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
   // Reloj del cliente: la ventana se calcula aqui para que la etiqueta no salga
   // en la hora del servidor (UTC) ni se quede vieja.
   const [ahora, setAhora] = useState<number>(() => Date.now());
-  const finRef = useRef<HTMLDivElement>(null);
+  const hiloRef = useRef<HTMLDivElement>(null);
   const ultimoIdRef = useRef<string | null>(null);
 
   const ventana = ventanaWhatsApp(ultimoEntranteAt, ahora);
   const puedeResponder = estadoCanal === "activo" && ventana.abierta;
   const ultimo = mensajes[mensajes.length - 1];
+  const ruta = `/chat/whatsapp/${conversacionId}`;
 
   // La llamada se corto, pero la respuesta ya aparecio en el hilo y su burbuja dice
   // como acabo. Si salio, se quita tambien de la caja: ahi invita a mandarla otra vez.
@@ -128,20 +153,15 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
     guardarBorrador(conversacionId, { texto, envio: enviando ? enCamino.current : cortado });
   }, [conversacionId, texto, cortado, enviando]);
 
-  // Marcar leida al abrir y cada vez que llega algo nuevo del cliente.
-  useEffect(() => {
-    if (ultimo?.direccion === "entrante" || mensajes.length === 0) {
-      void marcarLeidaWhatsApp({ conversacionId });
-    }
-    // Solo cuando cambia el ultimo mensaje, no en cada render.
-  }, [conversacionId, ultimo?.id, ultimo?.direccion, mensajes.length]);
+  useVisibleWhatsAppRead(conversacionId, porLeer);
 
   // Bajar al final solo cuando hay un mensaje NUEVO (no cuando cambia la
-  // palomita de uno que ya estaba: eso arrastraria a quien subio a leer).
+  // palomita de uno que ya estaba: eso arrastraria a quien subio a leer). Se
+  // alinea el hilo entero: con el final de la lista, el formulario lo tapaba.
   useEffect(() => {
     if (!ultimo || ultimoIdRef.current === ultimo.id) return;
     ultimoIdRef.current = ultimo.id;
-    finRef.current?.scrollIntoView({ block: "end" });
+    hiloRef.current?.scrollIntoView({ block: "end" });
   }, [ultimo]);
 
   // Con una respuesta en camino no se refresca: el refresco se forma detras y, si se
@@ -216,7 +236,11 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
       try {
         const r = await responderWhatsApp({ conversacionId, texto: limpio });
         if (r.ok) setTexto("");
-        else setError(r.error);
+        else {
+          setError(r.error);
+          // Meta no contesto a tiempo: tampoco se sabe si salio.
+          if (r.error === MENSAJE_SIN_CONFIRMAR) setCortado(envio);
+        }
       } catch {
         // Se corto la llamada y pudo haber salido. Sin este catch React cambia
         // la pantalla por la de error y se pierde lo escrito.
@@ -227,7 +251,7 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div ref={hiloRef} className="flex min-w-0 scroll-mb-[calc(env(safe-area-inset-bottom)+0.5rem)] flex-col gap-4">
       <div className="flex items-center gap-3 min-w-0">
         <BotonRegresar href="/chat" aria-label="Volver a tus mensajes" />
         <div className="min-w-0">
@@ -236,24 +260,28 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
         </div>
       </div>
 
-      <p
-        className={cn(
-          "rounded-[var(--r-xl)] px-3 py-2 text-xs",
-          puedeResponder
-            ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100"
-            : "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100",
-        )}
-        suppressHydrationWarning
-      >
-        {estadoCanal !== "activo" ? TEXTO_CANAL[estadoCanal] : etiquetaVentana(ventana)}
-      </p>
+      {viendoAnteriores ? null : (
+        <p
+          className={cn(
+            "rounded-[var(--r-xl)] px-3 py-2 text-xs",
+            puedeResponder
+              ? "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100"
+              : "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100",
+          )}
+          suppressHydrationWarning
+        >
+          {estadoCanal !== "activo" ? TEXTO_CANAL[estadoCanal] : etiquetaVentana(ventana)}
+        </p>
+      )}
 
       {errorCarga ? (
         <p className="text-sm text-[color:var(--danger)]">No se pudieron cargar los mensajes. Intenta de nuevo.</p>
       ) : null}
 
-      {hayMasAntiguos ? (
-        <p className="text-center text-xs text-[color:var(--fg-dim)]">Se muestran los últimos {mensajes.length} mensajes.</p>
+      {anterioresDesde ? (
+        <Link href={`${ruta}?antes=${encodeURIComponent(anterioresDesde)}`} prefetch={false} scroll={false} className={ENLACE}>
+          Ver mensajes anteriores
+        </Link>
       ) : null}
 
       <ol className="flex flex-col gap-2" aria-label="Mensajes">
@@ -271,59 +299,64 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
               >
                 <p>{textoDeMensaje(m)}</p>
                 <p className={cn("mt-1 flex items-center justify-end gap-1 text-[10px]", saliente ? "text-white/80" : "text-[color:var(--fg-dim)]")}>
-                  <time dateTime={m.marca_tiempo}>{hidratado ? horaFormatter.format(new Date(m.marca_tiempo)) : " "}</time>
+                  <time dateTime={m.marca_tiempo}>{hidratado ? (viendoAnteriores ? diaYHoraFormatter : horaFormatter).format(new Date(m.marca_tiempo)) : " "}</time>
                   {saliente ? <EstadoEnvio estado={m.estado} /> : null}
                 </p>
                 {saliente && m.estado === "fallido" ? (
                   <p className="mt-1 text-[11px] text-red-100">No se envió: {mensajeParaUsuario(m.error_codigo)}</p>
                 ) : null}
-                {saliente && m.estado === "pendiente" ? (
-                  <p className="mt-1 text-[11px] text-white/80">Sin confirmar: espera un momento antes de volver a mandarlo.</p>
+                {saliente && m.estado === "pendiente" && hidratado && ahora - Date.parse(m.marca_tiempo) > ENVIO_NORMAL_MS ? (
+                  <p className="mt-1 text-[11px] text-white/80">{MENSAJE_SIN_CONFIRMAR}</p>
                 ) : null}
               </div>
             </li>
           );
         })}
-        <div ref={finRef} />
       </ol>
 
-      <form
-        className="sticky bottom-[calc(env(safe-area-inset-bottom)+0.5rem)] flex flex-col gap-2 rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          enviar();
-        }}
-      >
-        <label htmlFor="respuesta-whatsapp" className="sr-only">
-          Escribe tu respuesta
-        </label>
-        <textarea
-          id="respuesta-whatsapp"
-          name="texto"
-          value={texto}
-          onChange={(e) => setTexto(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-              e.preventDefault();
-              enviar();
-            }
+      {viendoAnteriores ? (
+        <Link href={ruta} prefetch={false} scroll={false} className={ENLACE}>
+          Ver los más recientes
+        </Link>
+      ) : (
+        <form
+          className="sticky bottom-[calc(env(safe-area-inset-bottom)+0.5rem)] flex flex-col gap-2 rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            enviar();
           }}
-          maxLength={TEXTO_MAXIMO_WHATSAPP}
-          rows={2}
-          disabled={!puedeResponder || enviando}
-          placeholder={puedeResponder ? "Escribe tu respuesta…" : "No se puede responder ahora"}
-          className="w-full resize-y rounded-lg border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-60"
-        />
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-xs text-[color:var(--fg-dim)]" aria-live="polite">
-            {error ? <span className="text-[color:var(--danger)]">{error}</span> : `${texto.length}/${TEXTO_MAXIMO_WHATSAPP}`}
-          </p>
-          <Button type="submit" size="sm" loading={enviando} disabled={!puedeResponder || !texto.trim()}>
-            <Send className="h-4 w-4" aria-hidden="true" />
-            Enviar
-          </Button>
-        </div>
-      </form>
+        >
+          <label htmlFor="respuesta-whatsapp" className="sr-only">
+            Escribe tu respuesta
+          </label>
+          <textarea
+            id="respuesta-whatsapp"
+            name="texto"
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                enviar();
+              }
+            }}
+            maxLength={TEXTO_MAXIMO_WHATSAPP}
+            rows={2}
+            disabled={!puedeResponder || enviando}
+            placeholder={puedeResponder ? "Escribe tu respuesta…" : "No se puede responder ahora"}
+            className="w-full resize-y rounded-lg border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-60"
+          />
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-[color:var(--fg-dim)]" aria-live="polite">
+              {error ? <span className="text-[color:var(--danger)]">{error}</span> : `${texto.length}/${TEXTO_MAXIMO_WHATSAPP}`}
+            </p>
+            <Button type="submit" size="sm" loading={enviando} disabled={!puedeResponder || !texto.trim()}>
+              <Send className="h-4 w-4" aria-hidden="true" />
+              Enviar
+            </Button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

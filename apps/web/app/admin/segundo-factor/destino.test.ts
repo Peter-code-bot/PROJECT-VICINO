@@ -15,7 +15,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { RUTA_METRICAS_PRODUCTO, VUELTAS_AL_PANEL, type VueltaAlPanel } from "../../../lib/admin/segundo-factor";
-import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
+import { buscarElementos, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
 import { crearSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
 
 type Pagina = { default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
@@ -91,6 +91,7 @@ async function avisosDe(volver: VueltaAlPanel, { aal = "aal1", rol = "admin", pe
       ],
     },
     stubs: {
+      "@sentry/nextjs": sentryEspia(),
       "@/lib/supabase/server": { createClient: async () => ({ ...cliente, auth: { ...cliente.auth, mfa } }) },
       "@/lib/admin/usuarios-del-panel": { leerUsuariosDelPanel: async () => ({ ok: false }) },
       "@/lib/admin/cuentas-internas": { leerCuentasInternas: async () => ({ ok: false }) },

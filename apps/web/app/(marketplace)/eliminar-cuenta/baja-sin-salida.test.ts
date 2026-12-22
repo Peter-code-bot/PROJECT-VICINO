@@ -4,7 +4,8 @@
  * borrar (sesion viva sin fila en profiles). La salida de las dos es la pagina
  * publica /eliminar-cuenta.
  *
- * Y que cuenta se borra: la que se lee en pantalla, o ninguna.
+ * Y que cuenta se borra: la que se lee en pantalla. Que la ruta no toque otra lo
+ * prueba app/api/account/delete/route.test.ts.
  *
  * Se cargan las paginas REALES. Solo se sustituyen Next, Sentry y el cliente de
  * Supabase con la sesion.
@@ -17,7 +18,6 @@ import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 type Confirmar = typeof import("../../(auth)/confirmar-cuenta/page");
 type Eliminar = typeof import("./page");
-type RutaDeBaja = typeof import("../../api/account/delete/route");
 type SeccionDeBaja = typeof import("../configuracion/delete-account-section");
 
 const ANA = "00000000-0000-4000-8000-00000000000a";
@@ -72,7 +72,6 @@ function fronteras({ sesion = true, perfil = "existe", confirmada = false }: Esc
       "@sentry/nextjs": sentry,
       "@/lib/supabase/server": { createClient: async () => cliente },
       "next/navigation": { redirect: (destino: string) => { throw new Redireccion(destino); } },
-      "../actions": { signOut: async () => undefined },
     },
   };
 }
@@ -81,12 +80,15 @@ function fronteras({ sesion = true, perfil = "existe", confirmada = false }: Esc
 async function confirmarCuenta(next: string, escena: Escena): Promise<{ destino: string | null; avisos: number }> {
   const { sentry, stubs } = fronteras(escena);
   const Casillas = () => null;
+  const CerrarSesion = () => null;
   const pagina = await cargarReal<Confirmar>("app/(auth)/confirmar-cuenta/page.tsx", {
-    stubs: { ...stubs, "./confirmacion-cuenta": { ConfirmacionCuenta: Casillas } },
+    stubs: { ...stubs, "./confirmacion-cuenta": { ConfirmacionCuenta: Casillas }, "./cerrar-sesion": { CerrarSesion } },
   });
   try {
     const arbol = await pagina.default({ searchParams: Promise.resolve({ next }) });
-    assert.equal(buscarElementos(arbol, Casillas).length, 1);
+    // El botón del teléfono, que sabe volver a otra cuenta guardada; no la acción del servidor.
+    // Van por cuenta: si la otra tampoco aceptó, no hereda las casillas ni un botón ocupado.
+    assert.deepEqual([Casillas, CerrarSesion].map((tipo) => buscarElementos(arbol, tipo).map(({ key }) => key)), [[ANA], [ANA]]);
     return { destino: null, avisos: sentry.captureMessage.llamadas.length };
   } catch (error) {
     if (!(error instanceof Redireccion)) throw error;
@@ -95,7 +97,7 @@ async function confirmarCuenta(next: string, escena: Escena): Promise<{ destino:
 }
 
 /** Abre /eliminar-cuenta y dice que se puede hacer ahi. */
-async function eliminarCuenta(escena: Escena) {
+async function eliminarCuenta(escena: Escena, eliminar?: string) {
   const Baja = () => null;
   const CerrarSesion = () => null;
   const Enlace = () => null;
@@ -107,39 +109,13 @@ async function eliminarCuenta(escena: Escena) {
       "../configuracion/logout-section": { LogoutSection: CerrarSesion },
     },
   });
-  const arbol = await pagina.default();
+  const arbol = await pagina.default({ searchParams: Promise.resolve({ eliminar }) });
   return {
     bajas: buscarElementos(arbol, Baja).map(({ props }) => props),
     cerrarSesion: buscarElementos(arbol, CerrarSesion).length,
     aMedias: JSON.stringify(arbol).includes("Falta un paso para eliminar tu cuenta"),
     enlaces: buscarElementos(arbol, Enlace).map(({ props }) => props?.href),
   };
-}
-
-/** Pide la baja con la sesion de Ana: que contesta la ruta y si llego a llamar a la Edge Function. */
-async function pedirBaja(cuerpo: Record<string, unknown>, { status = 500, ...peticion }: { status?: number; userId?: unknown } = {}) {
-  const sentry = sentryEspia();
-  let cierres = 0;
-  let llamadas = 0;
-  const auth = {
-    getUser: async () => ({ data: { user: { id: ANA } }, error: null }),
-    getSession: async () => ({ data: { session: { access_token: "sin-valor", user: { id: ANA } } }, error: null }),
-    signOut: async () => { cierres += 1; return { error: null }; },
-  };
-  const ruta = await cargarReal<RutaDeBaja>("app/api/account/delete/route.ts", {
-    stubs: {
-      "@sentry/nextjs": sentry,
-      "@/lib/supabase/server": { createClient: async () => ({ auth }) },
-      "@/lib/rate-limit": { writeRateLimit: "escrituras", check: async () => ({ success: true }) },
-    },
-    globales: { fetch: async () => { llamadas += 1; return new Response(JSON.stringify(cuerpo), { status }); } },
-  });
-  const respuesta = await ruta.POST(new Request("https://vicinomarket.test/api/account/delete", {
-    method: "POST",
-    body: JSON.stringify({ confirmText: "ELIMINAR", ...peticion }),
-  }));
-  const { error, code } = (await respuesta.json()) as { error?: string; code?: string };
-  return { estado: respuesta.status, error, code, llamadas, cierres, registrados: sentry.captureException.llamadas.length };
 }
 
 /** La confirmacion real, ya abierta y con ELIMINAR escrito. */
@@ -153,6 +129,7 @@ async function abrirConfirmacion(respuesta: { status: number; cuerpo: Record<str
       react: pintor.react,
       "next/navigation": { useRouter: () => ({ push: (ruta: string) => { rutas.push(ruta); }, refresh: () => undefined }) },
       "@/lib/cuentas/boveda": { quitarCuenta: (id: string) => { olvidadas.push(id); } },
+      "@/components/auth/confirmar-identidad": { ConfirmarIdentidad: () => null },
     },
     globales: {
       fetch: async (_url: string, { body }: { body: string }) => {
@@ -170,7 +147,7 @@ async function abrirConfirmacion(respuesta: { status: number; cuerpo: Record<str
   return { texto: () => textoDe(seccion.arbol()), confirmar: () => seccion.tocar("Confirmar eliminación de cuenta"), peticiones, rutas, olvidadas };
 }
 
-const BAJA = { userId: ANA, correo: CORREO, agrupado: true };
+const enEstaPagina = { userId: ANA, correo: CORREO, pantalla: "/eliminar-cuenta" };
 
 test("cuenta a medio borrar: cualquier pantalla la lleva a terminar la baja, y queda aviso", async () => {
   for (const next of ["/configuracion", "/", "/perfil"]) {
@@ -180,7 +157,7 @@ test("cuenta a medio borrar: cualquier pantalla la lleva a terminar la baja, y q
 
 test("cuenta a medio borrar: la pagina lo dice, abre la baja y deja cerrar sesion", async () => {
   const { bajas, cerrarSesion, aMedias } = await eliminarCuenta({ perfil: "no existe" });
-  assert.deepEqual(bajas, [BAJA]);
+  assert.deepEqual(bajas, [{ ...enEstaPagina, agrupado: true, pendiente: ANA }]);
   assert.equal(aMedias, true);
   assert.equal(cerrarSesion, 1);
 });
@@ -188,39 +165,26 @@ test("cuenta a medio borrar: la pagina lo dice, abre la baja y deja cerrar sesio
 test("si la consulta del perfil falla no se da la cuenta por medio borrada", async () => {
   assert.deepEqual(await confirmarCuenta("/configuracion", { perfil: "falla" }), { destino: null, avisos: 0 });
   const { bajas, aMedias } = await eliminarCuenta({ perfil: "falla" });
-  assert.deepEqual(bajas, [BAJA]);
+  assert.deepEqual(bajas, [{ ...enEstaPagina, agrupado: true, pendiente: undefined }]);
   assert.equal(aMedias, false);
 });
 
 test("cuenta sin confirmar: puede borrarse sin marcar las casillas", async () => {
   const { bajas, aMedias } = await eliminarCuenta({ confirmada: false });
-  assert.deepEqual(bajas, [BAJA]);
+  assert.deepEqual(bajas, [{ ...enEstaPagina, agrupado: true, pendiente: undefined }]);
   assert.equal(aMedias, false);
 });
 
-test("cuenta sin confirmar que inicia sesion desde la pagina: sigue a la baja, no a las casillas", async () => {
-  for (const next of ["/eliminar-cuenta", "/eliminar-cuenta?desde=ajustes"]) {
-    assert.deepEqual(await confirmarCuenta(next, { confirmada: false }), { destino: next, avisos: 0 }, next);
-  }
+test("cuenta sin confirmar que vuelve de identificarse: sigue a la baja, no a las casillas", async () => {
+  const regreso = `/eliminar-cuenta?eliminar=${ANA}`;
+  assert.deepEqual(await confirmarCuenta(regreso, { confirmada: false }), { destino: regreso, avisos: 0 });
+  assert.deepEqual((await eliminarCuenta({ confirmada: false }, ANA)).bajas, [{ ...enEstaPagina, agrupado: true, pendiente: ANA }]);
 });
 
-test("si la baja se queda a medias, dice como terminarla y cierra la sesion", async () => {
-  for (const cuerpo of [
-    { code: "auth_delete_failed", error: "Datos eliminados, pero falló la baja en autenticación. Contacta a soporte." },
-    // La funcion de antes no mandaba `code`.
-    { error: "Datos eliminados, pero falló la baja en autenticación. Contacta a soporte." },
-  ]) {
-    const { estado, error, cierres, registrados } = await pedirBaja(cuerpo);
-    assert.deepEqual([estado, cierres, registrados], [500, 1, 1]);
-    assert.match(String(error), /vuelve a iniciar sesión/i);
-    assert.match(String(error), /si vuelve a pasar.*admin@vicinomarket\.com/i);
+test("volvio con otra cuenta: la baja recibe cual era la pendiente", async () => {
+  for (const perfil of ["existe", "no existe"] as const) {
+    assert.deepEqual((await eliminarCuenta({ perfil }, BETO)).bajas, [{ ...enEstaPagina, agrupado: true, pendiente: BETO }], perfil);
   }
-});
-
-test("si no se borro nada, el mensaje es el de siempre y la sesion sigue abierta", async () => {
-  const falla = { error: "No se pudieron borrar tus archivos. Intenta de nuevo." };
-  const { estado, error, cierres, registrados } = await pedirBaja(falla);
-  assert.deepEqual([estado, error, cierres, registrados], [500, falla.error, 0, 1]);
 });
 
 test("antes de borrar se lee que cuenta es, y se pide borrar esa", async () => {
@@ -231,24 +195,11 @@ test("antes de borrar se lee que cuenta es, y se pide borrar esa", async () => {
   assert.deepEqual([rutas, olvidadas], [["/cuenta-eliminada"], [ANA]]);
 });
 
-test("si la sesion cambio a otra cuenta en otra pestaña, no se borra ninguna", async () => {
-  // La pantalla enseñaba la de Beto y la sesion ya es la de Ana.
-  for (const userId of [BETO, "no-es-un-id", null]) {
-    const { estado, error, code, llamadas, cierres } = await pedirBaja({ success: true }, { status: 200, userId });
-    assert.deepEqual([estado, code, llamadas, cierres], [409, "cuenta_distinta", 0, 0], String(userId));
-    assert.match(String(error), /No se borró nada/);
-  }
+test("si la sesion ya es de otra cuenta, lo dice y no olvida ninguna", async () => {
   const { texto, confirmar, rutas, olvidadas } = await abrirConfirmacion({ status: 409, cuerpo: { error: "Tu sesión cambió a otra cuenta.", code: "cuenta_distinta" } });
   await confirmar();
   assert.ok(texto().includes("Tu sesión cambió a otra cuenta."));
   assert.deepEqual([rutas, olvidadas], [[], []]);
-});
-
-test("con la cuenta que se vio en pantalla la baja sigue, y una pestaña vieja que no la manda tambien", async () => {
-  for (const userId of [ANA, undefined]) {
-    const { estado, llamadas, cierres } = await pedirBaja({ success: true }, { status: 200, userId });
-    assert.deepEqual([estado, llamadas, cierres], [200, 1, 1], String(userId));
-  }
 });
 
 test("lo demas sigue pidiendo confirmar los documentos", async () => {

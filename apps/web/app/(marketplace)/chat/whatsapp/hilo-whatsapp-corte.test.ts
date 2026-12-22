@@ -380,6 +380,16 @@ test("si no habian cargado los mensajes, la duda tambien vuelve al recargar", as
   assert.deepEqual((await abrirEnVivo({ sesion })).ver(), { aviso: MENSAJE_SIN_CONFIRMAR, texto: RESPUESTA });
 });
 
+test("si es el servidor quien no sabe si salio, la duda tambien vuelve al recargar", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const sesion = pestana();
+  const hilo = await abrirEnVivo({ sesion });
+  hilo.responder(RESPUESTA);
+  await hilo.contesta({ ok: false, error: MENSAJE_SIN_CONFIRMAR });
+  assert.deepEqual((await abrirEnVivo({ sesion })).ver(), { aviso: MENSAJE_SIN_CONFIRMAR, texto: RESPUESTA });
+  assert.deepEqual((await abrirEnVivo({ sesion, mensajes: conRespuesta() })).ver(), { aviso: null, texto: "" });
+});
+
 test("lo que ya se envio no vuelve al recargar; lo que se rechazo, si, y sin la duda", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const sesion = pestana();

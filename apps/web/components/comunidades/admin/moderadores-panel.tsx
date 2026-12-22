@@ -10,6 +10,7 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { createClient } from "@/lib/supabase/client";
 import { nombrarModerador, quitarModerador } from "@/app/(marketplace)/comunidades/actions";
 import { sinLanzar } from "@/lib/sin-lanzar";
+import { MENSAJE_SE_PUEDE_REPETIR } from "@/lib/comunidades/errores";
 import type { MiembroComunidad } from "@/lib/comunidades/tipos";
 import type { PadronCompartido } from "./use-padron";
 
@@ -68,6 +69,7 @@ export function ModeradoresPanel({ communityId, padron, topeModeradores, error }
       nombrar
         ? nombrarModerador({ community_id: communityId, user_id: m.user_id })
         : quitarModerador({ community_id: communityId, user_id: m.user_id }),
+      MENSAJE_SE_PUEDE_REPETIR,
     );
     setEnCurso(null);
     if ("error" in r) {

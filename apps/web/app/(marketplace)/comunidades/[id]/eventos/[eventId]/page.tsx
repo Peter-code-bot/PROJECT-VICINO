@@ -43,23 +43,27 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const horario = textoHorario(evento.inicia_at, evento.termina_at);
   const cancelado = estadoDelEvento(evento, new Date()).cancelado;
   const url = urlPublicaEvento(evento.community_id, evento.id);
-  const title = `${evento.titulo} · ${evento.community_nombre} — VICINO`;
-  const description = [
+  // Quien ve la tarjeta del enlace en un chat puede no abrirla: la cancelacion
+  // se lee antes que la fecha y el lugar.
+  const aviso = cancelado ? "Cancelado: " : "";
+  const title = `${aviso}${evento.titulo} · ${evento.community_nombre}`;
+  const detalles = [
     horario,
     evento.lugar_nombre,
     organizadorNombre ? `Organiza ${organizadorNombre}` : "",
   ]
     .filter(Boolean)
     .join(" · ");
+  const description = `${aviso}${detalles || `${evento.titulo} en ${evento.community_nombre}`}`;
 
   return {
-    title,
-    description: description || `${evento.titulo} en ${evento.community_nombre}`,
+    title: `${title} — VICINO`,
+    description,
     alternates: { canonical: url },
     robots: cancelado ? { index: false, follow: false } : undefined,
     openGraph: {
-      title: `${evento.titulo} · ${evento.community_nombre}`,
-      description: description || undefined,
+      title,
+      description,
       url,
       type: "website",
       siteName: "VICINO",

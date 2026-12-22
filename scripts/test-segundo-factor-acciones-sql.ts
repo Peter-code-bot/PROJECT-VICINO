@@ -99,7 +99,7 @@ const BASE = `
   ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE TRUNCATE ON TABLES FROM anon, authenticated;
   CREATE TYPE public.app_role AS ENUM ('admin', 'moderator', 'user');
   CREATE TYPE public.dispute_status AS ENUM ('open', 'under_review', 'resolved_buyer', 'resolved_seller', 'closed');
-  CREATE TYPE public.report_target_type AS ENUM ('listing', 'user', 'message', 'review', 'community_post');
+  CREATE TYPE public.report_target_type AS ENUM ('listing', 'user', 'message', 'review', 'community_post', 'community_event');
   CREATE TYPE public.report_status AS ENUM ('pending', 'reviewed', 'resolved', 'dismissed');
   CREATE TYPE public.report_reason AS ENUM ('spam', 'harassment', 'fake_profile', 'child_safety', 'other');
 

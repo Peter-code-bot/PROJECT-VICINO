@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { avisarError } from "@/lib/avisar-error";
 import { toggleCoupon, deleteCoupon } from "./actions";
 import { Play, Pause, Trash2 } from "lucide-react";
 
@@ -21,7 +22,7 @@ export function CouponActions({ id, activo }: CouponActionsProps) {
       // cupon sigue activo y el vendedor cree que lo apago.
       const res = await toggleCoupon(id, !activo);
       if (res.error) {
-        toast.error(res.error);
+        avisarError(res.error);
         return;
       }
       toast.success(activo ? "Cupón desactivado" : "Cupón activado");
@@ -40,7 +41,7 @@ export function CouponActions({ id, activo }: CouponActionsProps) {
     try {
       const res = await deleteCoupon(id);
       if (res.error) {
-        toast.error(res.error);
+        avisarError(res.error);
         return;
       }
       toast.success("Cupón eliminado");
