@@ -123,7 +123,7 @@ test("el flujo completo: preparar -> enviar con el token del servidor -> cerrar 
     { name: "cerrar_envio_whatsapp", args: { p_mensaje_id: MENSAJE, p_wamid: WAMID } },
   ]);
   assert.equal(f.envios.length, 1);
-  assert.deepEqual(f.envios[0]?.envio, { phoneNumberId: "123456789012345", waId: "5215512345678", texto: "Hola" });
+  assert.deepEqual(f.envios[0]?.envio, { phoneNumberId: "123456789012345", waId: "5215512345678", texto: "Hola", idPropio: MENSAJE });
   assert.deepEqual(f.envios[0]?.config, { token: "TOKEN-DE-PRUEBA", version: "v27.0", baseUrl: "https://graph.facebook.com" });
   assert.deepEqual(f.revalidadas.llamadas.map((l) => l[0]).sort(), ["/chat", `/chat/whatsapp/${CONV}`]);
   assert.equal(f.sentry.captureException.llamadas.length + f.sentry.captureMessage.llamadas.length, 0);
@@ -218,11 +218,17 @@ test("si cerrar falla despues de un envio aceptado, el resultado sigue siendo ok
   const r = await f.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" });
   assert.deepEqual(r, { ok: true, mensajeId: MENSAJE });
   assert.equal(f.sentry.captureException.llamadas.length, 1);
+});
 
-  const noEncontrado = await cargar({ rpc: { preparar_envio_whatsapp: { data: PREPARADO }, cerrar_envio_whatsapp: { data: false } } });
-  const r2 = await noEncontrado.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" });
-  assert.deepEqual(r2, { ok: true, mensajeId: MENSAJE });
-  assert.equal(noEncontrado.sentry.captureMessage.llamadas.length, 1);
+test("si el aviso de Meta confirmo el mensaje antes que nosotros, no hay nada que avisar; si Meta lo rechazo y ya no estaba pendiente, si", async () => {
+  const rpc = { preparar_envio_whatsapp: { data: PREPARADO }, cerrar_envio_whatsapp: { data: false } };
+  const antes = await cargar({ rpc });
+  assert.deepEqual(await antes.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" }), { ok: true, mensajeId: MENSAJE });
+  assert.equal(antes.sentry.captureMessage.llamadas.length + antes.sentry.captureException.llamadas.length, 0);
+
+  const rechazado = await cargar({ rpc, envio: { ok: false, codigo: 131047, detalle: "HTTP 400: sintetico", mensajeUsuario: "Pasaron más de 24 horas...", sinConfirmar: false } });
+  await rechazado.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" });
+  assert.deepEqual(rechazado.sentry.captureMessage.llamadas.map((l) => l[0]), ["cerrar_envio_whatsapp no encontro el mensaje pendiente"]);
 });
 
 test("si la base falla al cerrar, se intenta una vez mas con lo mismo: si a la segunda queda, no hay nada que avisar", async () => {
