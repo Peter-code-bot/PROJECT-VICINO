@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { formatDate } from "@vicino/shared";
+import { cortarTexto } from "@/lib/cortar-texto";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { revertirEvento } from "./actions";
 
@@ -92,7 +93,7 @@ export function ActividadLista({ eventos }: ActividadListaProps) {
               <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                 <input
                   value={motivo}
-                  onChange={(ev) => setMotivo(ev.target.value.slice(0, 200))}
+                  onChange={(ev) => setMotivo(cortarTexto(ev.target.value, 200))}
                   placeholder="Motivo (opcional, lo verá el cliente)"
                   maxLength={200}
                   className="w-full rounded-[var(--r-md)] border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2 text-sm text-[color:var(--fg)] outline-none focus:ring-2 focus:ring-[color:var(--brand)]"
