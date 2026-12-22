@@ -3,16 +3,19 @@
  *
  * Flujo:
  *   1. Verifica sesión autenticada.
- *   2. Rate limit: 10/hora por cuenta y 30/hora por IP, aplicado AQUÍ. El de
- *      la cuenta lo cuenta también la base al guardar (20261221220500).
+ *   2. Valida payload con zod.
+ *   3. Rate limit: 10/hora por cuenta y 30/hora por IP, aplicado AQUÍ. Los de
+ *      seguridad infantil no lo llevan.
  *      Antes esta línea decía "aplicado por middleware.ts" y era falso: en
  *      Next 16 el middleware es proxy.ts, y proxy.ts solo cubre
  *      /auth/callback-server. La ruta llevaba desde su primer día sin ningún
  *      límite, con el comentario asegurando que sí lo tenía.
- *   3. Valida payload con zod.
  *   4. Verifica que no es self-report (lookup en tabla del target).
  *   5. INSERT en public.reports con auth.uid() como reporter_id.
- *   6. La RLS users_can_create_reports valida que reporter_id = auth.uid().
+ *   6. La RLS users_can_create_reports valida que reporter_id = auth.uid(), y
+ *      trg_reports_contenido y trg_reports_ritmo repiten para cualquier sesión
+ *      los pasos 4 y 3: existe, no es propio y la cuenta no pasa de 10 por hora
+ *      (20261222013000).
  *   7. Trigger trg_reports_auto_hide auto-oculta el target a 3+ reports.
  *   8. Trigger trg_reports_child_safety: si es CSAM, oculta el CONTENIDO
  *      (anuncio, reseña o mensaje) al primer reporte y encola en
@@ -21,12 +24,15 @@
  *      igual, para que ninguna denuncia se pierda.
  *      Un evento de comunidad se oculta con las mismas dos reglas, en su
  *      propio trigger (trg_reports_oculta_evento).
- *   9. Database Webhook dispara el email al admin (si configurado).
+ *   9. El trigger report-notifier manda el email al admin (si configurado). De
+ *      los de seguridad infantil, hasta 10 por hora y cuenta: los demás entran
+ *      igual en critical_reports.
  *
  * Errors:
  *   401 — sin autenticación
  *   400 — payload inválido
- *   403 — self-report
+ *   403 — self-report, de la ruta o de la base (PT403)
+ *   404 — el contenido no existe, de la ruta o de la base (PT404)
  *   409 — ya reportaste este contenido (UNIQUE constraint)
  *   429 — demasiados reportes, de la ruta o de la base (PT429)
  *   500 — otro error
@@ -45,6 +51,16 @@ import { createReportSchema, type ReportTargetType } from "@vicino/shared";
 const reportSchema = createReportSchema;
 
 const DEMASIADOS_REPORTES = "Has enviado demasiados reportes. Espera un momento e intenta de nuevo.";
+const CONTENIDO_PROPIO = "No puedes reportar tu propio contenido.";
+const NO_EXISTE = "El contenido reportado no existe o fue eliminado.";
+
+/** Lo que la base rechaza al guardar, por su codigo, y lo que se contesta. */
+const RECHAZOS: Record<string, { status: number; error: string }> = {
+  "23505": { status: 409, error: "Ya reportaste este contenido. Lo revisaremos pronto." },
+  PT403: { status: 403, error: CONTENIDO_PROPIO },
+  PT404: { status: 404, error: NO_EXISTE },
+  PT429: { status: 429, error: DEMASIADOS_REPORTES },
+};
 
 export async function POST(request: Request): Promise<Response> {
   const supabase = await createClient();
@@ -58,21 +74,6 @@ export async function POST(request: Request): Promise<Response> {
       { error: "Debes iniciar sesión para reportar contenido." },
       { status: 401 }
     );
-  }
-
-  // El limite de peticiones, que hasta hoy solo existia en el docstring de
-  // arriba. Decia "aplicado por middleware.ts (10/hora/IP)" y no habia tal:
-  // middleware.ts no existe en Next 16 (es proxy.ts) y proxy.ts solo protege
-  // /auth/callback-server. Se aplica aqui, en la propia ruta, que es donde no
-  // se puede perder de vista.
-  //
-  // Va DESPUES de comprobar la sesion a proposito: sin sesion se sale con 401
-  // sin gastar cuota, asi que nadie puede agotarle el cupo a otro.
-  const ip = getClientIp(request.headers);
-  const porCuenta = await enforce(reportRateLimit, `report:${user.id}`);
-  const porIp = await enforce(reportIpRateLimit, `report-ip:${ip}`);
-  if (!porCuenta.ok || !porIp.ok) {
-    return NextResponse.json({ error: DEMASIADOS_REPORTES }, { status: 429 });
   }
 
   // Parse + validate
@@ -96,19 +97,34 @@ export async function POST(request: Request): Promise<Response> {
 
   const { target_type, target_id, reason, description } = parsed.data;
 
+  // El limite de peticiones, que hasta hoy solo existia en el docstring de
+  // arriba. Decia "aplicado por middleware.ts (10/hora/IP)" y no habia tal:
+  // middleware.ts no existe en Next 16 (es proxy.ts) y proxy.ts solo protege
+  // /auth/callback-server. Se aplica aqui, en la propia ruta, que es donde no
+  // se puede perder de vista.
+  //
+  // Va DESPUES de comprobar la sesion a proposito: sin sesion se sale con 401
+  // sin gastar cuota, asi que nadie puede agotarle el cupo a otro.
+  //
+  // Un reporte de seguridad infantil no pasa por aqui: perderlo es peor que
+  // recibir de mas, y una misma IP puede ser la de muchas personas. La base lo
+  // guarda siempre y acota lo que provoca: cuanto oculta y cuantos correos manda.
+  if (reason !== "child_safety") {
+    const ip = getClientIp(request.headers);
+    const porCuenta = await enforce(reportRateLimit, `report:${user.id}`);
+    const porIp = await enforce(reportIpRateLimit, `report-ip:${ip}`);
+    if (!porCuenta.ok || !porIp.ok) {
+      return NextResponse.json({ error: DEMASIADOS_REPORTES }, { status: 429 });
+    }
+  }
+
   // Self-report check
   const isSelfReport = await checkSelfReport(supabase, user.id, target_type, target_id);
   if (isSelfReport === "self") {
-    return NextResponse.json(
-      { error: "No puedes reportar tu propio contenido." },
-      { status: 403 }
-    );
+    return NextResponse.json({ error: CONTENIDO_PROPIO }, { status: 403 });
   }
   if (isSelfReport === "not_found") {
-    return NextResponse.json(
-      { error: "El contenido reportado no existe o fue eliminado." },
-      { status: 404 }
-    );
+    return NextResponse.json({ error: NO_EXISTE }, { status: 404 });
   }
 
   // Insert
@@ -125,16 +141,9 @@ export async function POST(request: Request): Promise<Response> {
     .single();
 
   if (error) {
-    // UNIQUE constraint → ya reportó este contenido
-    if (error.code === "23505") {
-      return NextResponse.json(
-        { error: "Ya reportaste este contenido. Lo revisaremos pronto." },
-        { status: 409 }
-      );
-    }
-    // El tope por cuenta, contado en la base
-    if (error.code === "PT429") {
-      return NextResponse.json({ error: DEMASIADOS_REPORTES }, { status: 429 });
+    const rechazo = RECHAZOS[error.code];
+    if (rechazo) {
+      return NextResponse.json({ error: rechazo.error }, { status: rechazo.status });
     }
     // FK violation u otros
     console.error("[/api/reports] insert error", { code: error.code, message: error.message });
@@ -230,8 +239,7 @@ async function checkSelfReport(
 
   // Un evento se lee con detalle_evento, como en su pagina: la tabla no tiene
   // lectura directa. Con la sesion de quien reporta, sin fila es que no lo ve
-  // o ya no existe. No dice quien lo creo, asi que no hay "self": a quien
-  // dirige la comunidad la pagina no le ofrece reportar su propio evento.
+  // o ya no existe. No dice quien lo creo: el propio lo corta la base (PT403).
   if (targetType === "community_event") {
     const { data, error } = await supabase.rpc("detalle_evento", { p_event_id: targetId });
     if (error) return "ok";

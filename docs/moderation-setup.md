@@ -45,12 +45,18 @@ por email y flujo CSAM.
 - `supabase/migrations/20261221220500_reportes_ritmo_y_aviso_anotado.sql`
   Hasta 10 reportes por hora y por cuenta, contados al guardar, y la fila de
   `audit_log` del aviso a la autoridad en la misma transacción que el aviso.
+- `supabase/migrations/20261222013000_reportes_comprobados.sql`
+  Lo que reporta una sesión se comprueba al guardarlo: existe y no es propio. Los
+  de seguridad infantil no entran en el tope de 10: se guardan siempre y mandan
+  hasta 10 correos por hora y cuenta. Al borrar el hilo de un evento se vuelven a
+  contar sus reportes.
 
 ### 1.2 API routes
 - `apps/web/app/api/reports/route.ts` (POST) — crea reportes con validación zod,
   self-report check, manejo amistoso de UNIQUE constraint y rate limit en la
-  propia ruta (10/hora por cuenta y 30/hora por IP, en `lib/rate-limit.ts`). El
-  de la cuenta lo vuelve a contar la base al guardar.
+  propia ruta (10/hora por cuenta y 30/hora por IP, en `lib/rate-limit.ts`),
+  menos en los de seguridad infantil. La base repite al guardar el tope por
+  cuenta y el self-report check.
 - `apps/web/app/api/admin/report-webhook/route.ts` (POST) — handler del
   Database Webhook de Supabase. Verifica `x-webhook-secret`, manda email vía
   Resend, dedup de bursts (>5 en 5 min), email URGENTE para CSAM.
@@ -213,8 +219,9 @@ infantil`:
 
 ### 4.5 Rate limit
 1. Con una misma cuenta, enviar 11 reportes de contenidos distintos en menos de
-   una hora.
+   una hora, con un motivo que no sea «Seguridad infantil».
 2. El 11º debe responder 429.
+3. Uno más, con motivo «Seguridad infantil», se guarda.
 
 ### 4.6 Self-report
 1. Como B (autor), intentar reportar tu propio producto via el modal.
@@ -322,7 +329,8 @@ pasa a ser `reviews.is_hidden` y `public.reports`.
 ### 6.3 Rate limit compartido entre instancias (hecho)
 `lib/rate-limit.ts` usa Upstash Redis. Además, la base cuenta los reportes de
 cada cuenta al guardarlos (`20261221220500`), así que ese tope vale aunque
-Upstash no responda.
+Upstash no responda. Los de seguridad infantil no entran en ninguno de los dos
+(`20261222013000`).
 
 ### 6.4 Migrar ReportModal a Drawer
 **Cuándo:** cuando se ejecute el bloque de a11y estructural (Bloque 7).
