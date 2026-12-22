@@ -78,6 +78,8 @@ const BUSQUEDAS: readonly (readonly [texto: string, sale: string, noSale: string
   ["JAMÓN", "jamon de pavo", "Jabón de coco"],
   ["crepe", "Crêpes dulces", "Carpeta escolar"],
   ["pina", "Piña colada", "Pinzas"],
+  ["jia", "Jiā 360", "Joyería"],
+  ["sao", "São Paulo", "Sal de grano"],
   ["mesa, silla", "Mesa, silla y banco", "Mesa sin silla"],
   ["sillón (usado)", "Sillon (usado)", "Sillón usado"],
   ['monitor 24"', 'Monitor 24" LG', "Monitor 24 LG"],
@@ -126,6 +128,6 @@ test("las sugerencias al escribir solo traen lo que lo dice", async () => {
 });
 
 test("un texto larguísimo no hace una dirección que la base rechace", async () => {
-  const peticiones = await abrir("app/(marketplace)/buscar/page.tsx", "mesa de centro ".repeat(200));
+  const peticiones = await abrir("app/(marketplace)/buscar/page.tsx", "á".repeat(1000));
   for (const { url } of peticiones) assert.ok(url.length < 8000, `${url.length} caracteres`);
 });

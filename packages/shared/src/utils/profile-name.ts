@@ -24,16 +24,16 @@ export function quotedFilterValue(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-/** Each letter with its accented forms: the same table search_nearby_products_v4 uses. */
-const LETTERS_WITH_ACCENTS = ["aáàâä", "eéèêë", "iíìîï", "oóòôö", "uúùûü", "nñ", "cç"];
+/** Each letter with its accented forms: "pina" finds "Piña" and "jia" finds "Jiā". */
+const LETTERS_WITH_ACCENTS = ["aáàâäãåā", "eéèêëē", "iíìîïī", "oóòôöõō", "uúùûüū", "nñ", "cç"];
 
 /**
  * What a person typed as a pattern for PostgREST `imatch`: found anywhere, ignoring case
- * and accents, with every sign taken literally. Only the first 100 characters count,
+ * and accents, with every sign taken literally. Only the first 60 characters count,
  * because the pattern travels in the URL.
  */
 export function searchPattern(text: string): string {
-  return Array.from(text.normalize("NFC").toLowerCase()).slice(0, 100).map((char) => {
+  return Array.from(text.normalize("NFC").toLowerCase()).slice(0, 60).map((char) => {
     const forms = LETTERS_WITH_ACCENTS.find((letters) => letters.includes(char));
     return forms ? `[${forms}]` : char.replace(/[\\^$.|?*+()[\]{}]/, "\\$&");
   }).join("");
