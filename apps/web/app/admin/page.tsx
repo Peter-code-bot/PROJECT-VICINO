@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { contarComunidad } from "@/lib/admin/metricas-comunidad";
+import { leerCifrasExternas } from "@/lib/admin/cifras-externas";
 import {
   actividadPeriodo,
   actividadSchema,
@@ -71,22 +72,16 @@ export default async function AdminDashboardPage({ searchParams }: {
   const periodo = actividadPeriodo(params.vista, params.desfase, ahora);
   const inicioMes = `${actividadPeriodo("mensual", "0", ahora).inicio}T00:00:00-06:00`;
 
-  const [actividad, comunidad, inventario, todas, mes, verificaciones, disputas, reportes] = await Promise.all([
+  const [actividad, comunidad, cifras, verificaciones, disputas, reportes] = await Promise.all([
     cargarActividad(supabase, periodo),
     cargarComunidad(supabase),
-    supabase.from("products_services").select("id", { count: "exact", head: true }).eq("estatus", "disponible"),
-    supabase.from("sale_confirmations").select("precio_acordado", { count: "exact" }).eq("status", "completed"),
-    supabase.from("sale_confirmations").select("id", { count: "exact", head: true }).eq("status", "completed").gte("completed_at", inicioMes),
+    // Sin cuentas internas, igual que «Cuentas registradas» y que toda cifra para terceros.
+    leerCifrasExternas(createAdminClient(), inicioMes),
     // NULL también cuenta como pendiente, igual que en verifyDocument.
     supabase.from("seller_verification").select("id", { count: "exact", head: true }).or("status.is.null,status.eq.pending"),
     supabase.from("disputes").select("id", { count: "exact", head: true }).in("status", ["open", "under_review"]),
     supabase.from("reports").select("id", { count: "exact", head: true }).eq("status", "pending"),
   ]);
-
-  // PostgREST limita el número de filas. Evita publicar un total parcial como completo.
-  const volumen = todas.data && todas.data.length === todas.count
-    ? todas.data.reduce((suma, venta) => suma + Number(venta.precio_acordado), 0)
-    : null;
 
   return (
     <div className="space-y-5 md:space-y-7">
@@ -96,7 +91,7 @@ export default async function AdminDashboardPage({ searchParams }: {
         vendedores={comunidad.vendedores}
         notaComunidad={comunidad.nota}
         ayer={actividad.actividad?.ayer ?? null}
-        ventasMes={mes.count}
+        ventasMes={cifras.ventasMes}
       />
       {comunidad.aviso && <p role="status" className="text-sm text-muted-foreground">{comunidad.nota}</p>}
       {comunidad.avisoSinMarcar && (
@@ -104,7 +99,7 @@ export default async function AdminDashboardPage({ searchParams }: {
       )}
       <PorAtender verificaciones={verificaciones.count} disputas={disputas.count} reportes={reportes.count} />
       <HistorialActividad datos={actividad.actividad} periodo={periodo} estado={actividad.estado} />
-      <InventarioVentas publicaciones={inventario.count} ventas={todas.count} volumen={volumen} />
+      <InventarioVentas publicaciones={cifras.publicaciones} ventas={cifras.ventas} volumen={cifras.volumen} />
     </div>
   );
 }

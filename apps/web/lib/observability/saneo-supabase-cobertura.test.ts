@@ -145,6 +145,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   // Metricas y atribucion: ids opacos, codigos de campana con formato fijo, dias y presencia.
   "clics_enlaces_negocio_por_canal",
   "iniciar_sesion_metricas",
+  "metricas_resumen_externas",
   "obtener_actividad_panel",
   "obtener_activacion_panel",
   "obtener_interacciones_panel",

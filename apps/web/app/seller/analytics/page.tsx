@@ -11,7 +11,8 @@ import { createClient } from "@/lib/supabase/server";
 import dynamic from "next/dynamic";
 import { SkeletonPanel } from "@/components/shared/loading-skeletons";
 import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
-import { metricsPeriod } from "@/lib/metricas/read-report";
+import { metricsPeriod, reporteTraeVentas } from "@/lib/metricas/read-report";
+import { diaEnCdmx } from "@/lib/actividad/marcar-visto";
 import { BehaviorPanel } from "@/components/metricas/behavior-panel";
 
 /**
@@ -39,12 +40,13 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
   const behavior = await loadBehaviorReport("vendedor", days);
+  const conGraficas = !reporteTraeVentas(behavior);
 
   // Sales last 30 days
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
-  const { data: recentSales } = behavior.estado !== "desactivado" ? { data: null } : await supabase
+  const { data: recentSales } = !conGraficas ? { data: null } : await supabase
     .from("sale_confirmations")
     .select("completed_at, precio_acordado, products_services(titulo)")
     .eq("seller_id", user.id)
@@ -58,7 +60,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
   recentSales?.forEach((s) => {
     if (s.completed_at) {
-      const day = s.completed_at.slice(0, 10);
+      const day = diaEnCdmx(new Date(s.completed_at));
       salesByDay[day] = (salesByDay[day] ?? 0) + 1;
     }
     const product = Array.isArray(s.products_services)
@@ -114,7 +116,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     <div className="space-y-6 min-w-0">
       <h1 className="text-xl font-bold truncate">Estadísticas</h1>
       <BehaviorPanel result={behavior} scope="vendedor" days={days} />
-      {behavior.estado === "desactivado" ? <div className="w-full min-w-0">
+      {conGraficas ? <div className="w-full min-w-0">
         <AnalyticsCharts dailyData={dailyData} topProducts={topProducts} />
       </div> : null}
       <section className="space-y-3">

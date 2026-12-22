@@ -300,6 +300,7 @@ jobs:
         run: |
           node scripts/test-actividad-panel-admin-sql.mjs
           node scripts/test-activacion-panel-admin-sql.mjs
+          node scripts/test-activacion-certificacion-sql.mjs
           node scripts/test-recorrido-compra-panel-sql.mjs
           node scripts/test-interacciones-sesion-panel-sql.mjs
           node scripts/test-estadisticas-fase2-sql.mjs
