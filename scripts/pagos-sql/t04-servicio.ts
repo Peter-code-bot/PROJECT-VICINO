@@ -2,6 +2,10 @@
  * operaciones, vencimientos y buzon. Todo dentro de sinRastro, como service_role con servicioDentro. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { depsDePrueba, peticion } from "../../supabase/functions/_shared/pagos/dobles.ts";
+import { crearProveedorFalso, type ProveedorFalso } from "../../supabase/functions/_shared/pagos/proveedor-falso.ts";
+import type { ClienteRpc } from "../../supabase/functions/_shared/pagos/tipos.ts";
+import { crearManejadorTrabajador } from "../../supabase/functions/pagos-trabajador/handler.ts";
 import {
   A, B, C, D, E, actorDentro, asActor, asService, chat, cuentaPiloto, db, en, forzarOrden, hace, nuevaVenta,
   ordenDentro, rejects, rejectsHint, rolDentro, scalar, servicioDentro, sinRastro, test,
@@ -24,6 +28,7 @@ export const RPC_SERVICIO = [
   "pagos_marcar_evento(uuid,boolean,text)",
   "pagos_tomar_eventos(integer)",
   "pagos_tomar_operaciones(integer)",
+  "pagos_por_vencer(integer)",
   "vencer_ordenes()",
   "pagos_registrar_latido(jsonb)",
   "pagos_purgar_eventos()",
@@ -64,6 +69,20 @@ const alertas = (tipo: string, orden?: string): Promise<number> => scalar(
 const cuentaB = (): Promise<any> => db.query(
   "SELECT estado, suspendida_motivo, puede_cobrar, cuenta_externa_id FROM pagos_cuentas_vendedor WHERE user_id=$1", [B])
   .then((r) => r.rows[0]);
+/** Una pasada de pagos-trabajador, el de verdad, contra esta base: cada RPC como service_role y el proveedor falso. */
+async function pasadaDelTrabajador(proveedor: ProveedorFalso): Promise<void> {
+  const trabajadorSecreto = "secreto-de-prueba-del-trabajador-FALSO";
+  const servicio: ClienteRpc = {
+    llamar: (funcion, args = {}) => {
+      const nombres = Object.keys(args);
+      return servicioDentro(`SELECT ${funcion}(${nombres.map((n, i) => `${n} => $${i + 1}`).join(", ")})`,
+        nombres.map((n) => (args[n] !== null && typeof args[n] === "object" ? JSON.stringify(args[n]) : args[n])));
+    },
+  };
+  const deps = { ...depsDePrueba({ config: { trabajadorSecreto }, proveedor }), servicio, ahora: () => 0, presupuestoMs: 20_000 };
+  const r = await crearManejadorTrabajador(deps)(peticion({}, { cabeceras: { authorization: `Bearer ${trabajadorSecreto}` } }));
+  assert.equal(r.status, 200, await r.text());
+}
 /** Operacion pendiente puesta como dueno, lista para el trabajador. */
 const opDe = (o: string, tipo: string, monto = 15000): Promise<string> => scalar(
   "INSERT INTO pagos_operaciones(orden_id, tipo, monto) VALUES ($1,$2,$3) RETURNING id", [o, tipo, monto]);
@@ -119,7 +138,7 @@ export async function pruebasServicio(): Promise<void> {
     assert.equal(await scalar("SELECT has_function_privilege('service_role', 'public.pagos_reconciliar_pago(uuid,jsonb,text,uuid)', 'EXECUTE')"), false);
     // El rol service_role sin el claim de servicio no pasa.
     await sinRastro(async () => {
-      for (const f of ["vencer_ordenes()", "pagos_purgar_eventos()", "pagos_tomar_eventos(1)"])
+      for (const f of ["vencer_ordenes()", "pagos_purgar_eventos()", "pagos_tomar_eventos(1)", "pagos_por_vencer(1)"])
         await rejectsHint(() => rolDentro("service_role", {}, `SELECT ${f}`), "42501", "canal_de_servidor");
     });
     assert.equal(await asService("SELECT pagos_datos_cuenta($1)", [C]), null);
@@ -917,6 +936,55 @@ export async function pruebasServicio(): Promise<void> {
       const op4 = await opDe(o4, "capturar");
       await resultado(op4, "desconocido", null, "Your card 4242 was declined");
       assert.equal(await scalar("SELECT respuesta->>'codigo' FROM pagos_operaciones WHERE id=$1", [op4]), "otro");
+    });
+  });
+
+  await test("por vencer: lista las que ya tienen pago, y la que el banco si aparto no vence", async () => {
+    await sinRastro(async () => {
+      const porVencer = (n: number | null = 20): Promise<any[]> => servicioDentro("SELECT pagos_por_vencer($1)", [n]);
+      assert.deepEqual(await porVencer(), []);
+      const orden = async (horas: number, pi: string | null, estado = "pendiente_pago"): Promise<string> =>
+        ordenDentro(await nuevaVenta(), estado, { pagar_antes_de: en(horas), pago_externo_id: pi });
+      const apartada = await orden(-2, "pi_apartada");
+      const sinPagar = await orden(-1, "pi_sin_pagar");
+      const casi = await orden(1 / 60, "pi_casi");
+      await orden(-1, null); // sin pago no hay por que preguntar
+      await orden(3 / 60, "pi_con_tiempo");
+      await orden(-1, "pi_ya_autorizada", "autorizada");
+      const de = (orden_id: string, pago_externo_id: string) =>
+        ({ orden_id, proveedor: "falso", cuenta_externa_id: "acct_falso_B", pago_externo_id });
+      assert.deepEqual(await porVencer(), [de(casi, "pi_casi"), de(sinPagar, "pi_sin_pagar"), de(apartada, "pi_apartada")]);
+      // La de plazo mas nuevo primero: una vieja que no puede vencer no le quita el lugar.
+      for (const n of [1, 0, -5]) assert.deepEqual(await porVencer(n), [de(casi, "pi_casi")], `con limite ${n}`);
+      assert.equal((await porVencer(null)).length, 3);
+
+      // Lo que hace el trabajador con cada una, y despues vence.
+      assert.equal((await aplicar(await evento("pago.sincronizado", apartada))).estado, "autorizada");
+      assert.equal((await aplicar(await evento("pago.sincronizado", sinPagar, { estado: "requiere_pago", capturable: 0 }))).estado,
+        "pendiente_pago");
+      await servicioDentro("SELECT vencer_ordenes()");
+      assert.deepEqual([await estadoDe(apartada), await estadoDe(sinPagar), await estadoDe(casi)],
+        ["autorizada", "expirada", "pendiente_pago"]);
+      assert.deepEqual(await porVencer(), [de(casi, "pi_casi")]);
+    });
+  });
+
+  await test("trabajador: con 21 vencidas a la vez, la mas vieja que el banco si aparto no vence", async () => {
+    await sinRastro(async () => {
+      const proveedor = crearProveedorFalso();
+      const ordenes: string[] = []; // de la de plazo mas viejo a la mas nueva
+      for (let i = 0; i < 21; i++) {
+        const pi = `pi_vencida_${i}`;
+        proveedor.fijarPago(pi, i === 0
+          ? { estado: "requiere_captura", capturable: 15000, tresDS: "authenticated", captureBefore: en(7 * 24) }
+          : { estado: "requiere_pago" });
+        ordenes.push(await ordenDentro(await nuevaVenta(), "pendiente_pago",
+          { pagar_antes_de: hace(21 - i), pago_externo_id: pi }));
+      }
+      await pasadaDelTrabajador(proveedor);
+      const estados: string[] = [];
+      for (const o of ordenes) estados.push(await estadoDe(o));
+      assert.deepEqual(estados, ["autorizada", ...Array<string>(20).fill("expirada")]);
     });
   });
 

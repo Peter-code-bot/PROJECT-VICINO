@@ -29,6 +29,8 @@ async function main() {
     "@capacitor/app": "export const App={getLaunchUrl:async()=>({url:window.testResult.nativeUrl}),addListener:async(_name,fn)=>{window.nativeOpen=fn;return {remove(){}};}};",
     "@capacitor/browser": "export const Browser={close:async()=>{},open:async()=>{}};",
     "@/lib/supabase/client": "export const createClient=()=>({auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),exchangeCodeForSession:async()=>{window.testCalls.push('exchange');if(window.testResult.exchangeThrows)throw new Error('offline');return {error:window.testResult.exchangeError??null};}}});",
+    "@/app/(auth)/confirmar-cuenta/acciones": "export const olvidarDesvios=async()=>{};",
+    "@/lib/observability/reportar": "export const reportarError=()=>{};export const reportarMensaje=()=>{};",
     "@/app/(marketplace)/favoritos/actions": "export const toggleFavorite=async()=>{window.testCalls.push('favorite');return {};};",
   };
   const bundle = await esbuild.build({

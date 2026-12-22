@@ -445,6 +445,12 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   `EventoPendiente`; `FOR UPDATE SKIP LOCKED`, arriendo de 2 min.
 - `pagos_tomar_operaciones(p_limite integer DEFAULT 20) RETURNS jsonb` -> arreglo de
   `{operacion_id, tipo}` pendientes y vencidas, sin `reservar`; arriendo de 2 min.
+- `pagos_por_vencer(p_limite integer DEFAULT 20) RETURNS jsonb` (anadida el 22-dic,
+  `20261223235600`; `STABLE`) -> arreglo de `{orden_id, proveedor, cuenta_externa_id,
+  pago_externo_id}`: las `pendiente_pago` con pago externo y `pagar_antes_de < now() + 2 min`, la de
+  plazo mas nuevo primero; da 100 a lo mas. El trabajador pide las 100 y, hasta donde alcanzan sus
+  20 s, relee cada pago desde la de plazo mas viejo y lo aplica como `pago.sincronizado` antes de
+  llamar a `vencer_ordenes`.
 - `vencer_ordenes() RETURNS jsonb` -> `{expiradas, canceladas, alertas}`, con `alertas` =
   `[{alerta, orden_id}]`, las que abrio (desde `20261222120000`; antes era un conteo):
   `pendiente_pago` vencida -> `expirada` (+ `anular` si hay pago externo); `autorizada` con
@@ -1570,8 +1576,10 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   `supabase/config.toml` y `supabase/functions/delete-account/index.ts:84-93`.
 
   Interfaces. Usa: T-11..T-13; RPC `pagos_registrar_evento`, `pagos_tomar_eventos`,
-  `pagos_marcar_evento`, `vencer_ordenes`, `pagos_tomar_operaciones`, `pagos_purgar_eventos`,
-  `pagos_registrar_latido`. Deja: `crearManejadorWebhook`, `crearManejadorTrabajador(deps &
+  `pagos_marcar_evento`, `pagos_por_vencer` (desde el 22-dic), `vencer_ordenes`,
+  `pagos_tomar_operaciones`, `pagos_purgar_eventos`, `pagos_registrar_latido`; `sincronizarPago` de
+  `_shared/pagos/sincronizar-pago.ts`, la misma que usa `pagos-reserva`. Deja:
+  `crearManejadorWebhook`, `crearManejadorTrabajador(deps &
   {ahora: () => number; presupuestoMs: number})` (presupuesto 20000 ms).
   1. Pruebas:
      ```ts
@@ -1581,7 +1589,8 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
      Deno.test("webhook: repetido -> 200 sin procesar", async () => { });
      Deno.test("webhook: nuevo -> 200 y procesa al fondo con solo campos minimos", async () => { });
      Deno.test("trabajador: sin secreto o con otro -> 401", async () => { });
-     Deno.test("trabajador: eventos, vencer, operaciones, purga y latido en ese orden", async () => { });
+     Deno.test("trabajador: eventos, relectura, vencer, operaciones, purga y latido en ese orden", async () => { });
+     Deno.test("trabajador: antes de vencer pregunta como va el pago de las que ya tienen uno", async () => { });
      Deno.test("trabajador: deja de tomar trabajo al pasar el presupuesto", async () => { });
      ```
   2. Correr. Esperado: falla al importar.

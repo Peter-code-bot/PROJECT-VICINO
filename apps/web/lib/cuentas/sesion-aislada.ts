@@ -14,7 +14,8 @@
  *     cliente principal.
  *   - signOut({ scope: "local" }) aqui revoca SOLO la sesion cargada: la de la
  *     cuenta que se quita del dispositivo, y no la activa ni las de otros
- *     dispositivos de esa persona.
+ *     dispositivos de esa persona. Con "global" cierra tambien esas: es lo que
+ *     hace "Cerrar sesion" cuando la cookie ya no esta (cierre.ts).
  *   - Su cerrojo (navigator.locks) y su BroadcastChannel llevan otro nombre,
  *     asi que no bloquean ni avisan al cliente principal.
  *   - Todas sus peticiones llevan tope de tiempo (35 s, ver abajo):
@@ -85,7 +86,7 @@ type RespuestaSesion = Promise<{ data: { session: Session | null }; error: AuthE
 export interface AuthAislado {
   setSession(tokens: { access_token: string; refresh_token: string }): RespuestaSesion;
   refreshSession(tokens: { refresh_token: string }): RespuestaSesion;
-  signOut(opciones: { scope: "local" }): Promise<{ error: AuthError | null }>;
+  signOut(opciones: { scope: "local" | "global" }): Promise<{ error: AuthError | null }>;
 }
 
 const STORAGE_KEY_AISLADO = "vicino-cuentas-aislado";
@@ -216,7 +217,7 @@ export function refrescarSesion(tokens: Tokens, auth: AuthAislado = authAislado(
 }
 
 /**
- * Revoca en Supabase una sesion dormida (y solo esa).
+ * Revoca en Supabase una sesion dormida: solo esa, salvo con alcance "global".
  *
  * Por que revocar y no solo borrar la entrada de la boveda: las sesiones en
  * produccion no caducan (time-box e inactividad a 0). Un refresh token que se
@@ -236,6 +237,7 @@ export function revocarSesion(
   tokens: Tokens,
   alRotar?: (sesion: Session) => void,
   auth: AuthAislado = authAislado(),
+  alcance: "local" | "global" = "local",
 ): Promise<ResultadoRevocar> {
   return enSerie(async () => {
     try {
@@ -249,7 +251,7 @@ export function revocarSesion(
       // 90 s (setSession no lo aplica), asi que puede haber rotado el refresh
       // token POR DENTRO justo antes del /logout fallido. Lo que haya quedado
       // en memoria es lo que vale, y se avisa antes de olvidarlo.
-      const { error: errorSalida } = await auth.signOut({ scope: "local" });
+      const { error: errorSalida } = await auth.signOut({ scope: alcance });
       if (errorSalida) {
         const enMemoria = sesionEnMemoria();
         if (enMemoria && enMemoria.refresh_token !== tokens.refreshToken && enMemoria.refresh_token !== carga.sesion.refresh_token) {

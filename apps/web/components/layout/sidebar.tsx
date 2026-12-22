@@ -16,6 +16,7 @@ import { CATEGORIES } from "@vicino/shared";
 import { cn } from "@/lib/utils";
 import { useChatUnread } from "@/components/layout/chat-unread-provider";
 import { useNotificationUnread } from "@/components/layout/notification-unread-provider";
+import { CuentasEnBarra } from "@/components/layout/cuentas-en-barra";
 import {
   Home,
   Search,
@@ -194,6 +195,7 @@ export function Sidebar({ user, profile, isAdmin }: SidebarProps) {
               <UserAvatar src={profile?.foto} name={publicProfileName(profile, "?")} size="xs" />
               <span className="truncate">{publicProfileName(profile, "Mi Perfil")}</span>
             </Link>
+            <CuentasEnBarra userId={user.id} />
 
             {profile?.es_vendedor && (
               <NavItem href="/seller" icon={Store} label="Mi Tienda" active={isActive("/seller")} />

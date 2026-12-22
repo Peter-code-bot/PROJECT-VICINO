@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useRef, useState } from "react";
+import { conTope } from "@/lib/auth/con-tope";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { createCoupon } from "../actions";
 
@@ -16,7 +17,7 @@ export function CouponForm() {
     setError("");
     setLoading(true);
     const result = await sinLanzar(
-      createCoupon(formData),
+      conTope(createCoupon(formData)),
       "No sabemos si el cupón se creó. Búscalo en tu lista antes de repetirlo.",
     );
     if (result?.error) {

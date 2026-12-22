@@ -20,7 +20,7 @@ export function AvisoAgregandoCuenta() {
       <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--brand)]" aria-hidden="true" />
       <div className="flex-1 min-w-0">
         <p className="font-medium">Estás agregando otra cuenta.</p>
-        <p className="text-xs text-muted-foreground">La actual sigue guardada en este teléfono.</p>
+        <p className="text-xs text-muted-foreground">La actual sigue guardada en este dispositivo.</p>
       </div>
       <button
         type="button"

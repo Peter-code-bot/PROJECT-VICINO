@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { conTope } from "@/lib/auth/con-tope";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { confirmarCanje } from "./actions";
@@ -16,27 +17,28 @@ export function ConfirmarCanjeForm({ deshabilitado = false }: ConfirmarCanjeForm
   const [codigo, setCodigo] = useState("");
   const [resultado, setResultado] = useState<{ cliente?: string; premio?: string; repetido?: boolean } | null>(null);
   const [error, setError] = useState("");
-  const [enCurso, iniciar] = useTransition();
+  const [enCurso, setEnCurso] = useState(false);
 
-  function enviar(evento: React.FormEvent<HTMLFormElement>) {
+  async function enviar(evento: React.FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     setError("");
     setResultado(null);
-    iniciar(async () => {
-      // Repetirlo no canjea dos veces: durante una hora la base contesta que ya estaba confirmado.
-      const respuesta: Awaited<ReturnType<typeof confirmarCanje>> = await sinLanzar(
-        confirmarCanje(codigo),
-        "No pudimos comprobar el resultado. Vuelve a tocar «Confirmar canje» con el mismo código. Si sigue igual, sal de esta pantalla y vuelve a entrar.",
-      );
-      if (respuesta.error) {
-        setError(respuesta.error);
-        return;
-      }
-      setResultado({ cliente: respuesta.cliente, premio: respuesta.premio, repetido: respuesta.repetido });
-      setCodigo("");
-      toast.success(respuesta.repetido ? "Ese canje ya estaba confirmado" : "Canje confirmado");
-      router.refresh();
-    });
+    // Con `useTransition` el botón no volvería: su «en curso» espera a la llamada colgada.
+    setEnCurso(true);
+    // Repetirlo no canjea dos veces: durante una hora la base contesta que ya estaba confirmado.
+    const respuesta: Awaited<ReturnType<typeof confirmarCanje>> = await sinLanzar(
+      conTope(confirmarCanje(codigo)),
+      "No pudimos comprobar el resultado. Vuelve a tocar «Confirmar canje» con el mismo código. Si sigue igual, sal de esta pantalla y vuelve a entrar.",
+    );
+    setEnCurso(false);
+    if (respuesta.error) {
+      setError(respuesta.error);
+      return;
+    }
+    setResultado({ cliente: respuesta.cliente, premio: respuesta.premio, repetido: respuesta.repetido });
+    setCodigo("");
+    toast.success(respuesta.repetido ? "Ese canje ya estaba confirmado" : "Canje confirmado");
+    router.refresh();
   }
 
   return (

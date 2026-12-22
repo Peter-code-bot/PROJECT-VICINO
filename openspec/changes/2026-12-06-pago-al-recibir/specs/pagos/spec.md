@@ -96,7 +96,9 @@ An order SHALL move only along these transitions: `pendiente_pago` → `autoriza
 recomendacion); `cobrada` → `en_disputa` | `reembolsada`;
 `en_disputa` → `cobrada` | `captura_pendiente` | `cancelada` | `reembolsada`. Every
 transition SHALL lock the order row, check the expected state and append one row to
-`ordenes_historial`, which SHALL be append-only. An `autorizada` order without a verified
+`ordenes_historial`, which SHALL be append-only. Before a `pendiente_pago` order that already has a
+provider payment expires, the worker SHALL read that payment again and apply it (decidido por
+recomendacion). An `autorizada` order without a verified
 code SHALL be cancelled 72 h after authorization and its authorization voided; an order with
 a verified code SHALL never be voided automatically. An overdue order that is in use or that
 cannot change SHALL NOT delay the others, however many they are, and each deadline alert SHALL be
@@ -114,6 +116,18 @@ recomendacion).
 - GIVEN an order in `captura_pendiente` with `verificado_at` set and a provider outage
 - WHEN `vencer_ordenes` runs after `entregar_antes_de`
 - THEN the order stays in `captura_pendiente`, no `anular` operation is created and an alert is raised
+
+### Scenario: An order whose hold was never notified does not expire
+
+- GIVEN a `pendiente_pago` order past `pagar_antes_de` whose bank already held the amount and whose notice got lost
+- WHEN the worker runs
+- THEN it reads the payment again, the order becomes `autorizada` and `vencer_ordenes` does not touch it
+
+### Scenario: More overdue orders than one run expires
+
+- GIVEN 21 `pendiente_pago` orders past `pagar_antes_de`, all with a provider payment, and the bank already held the amount of the oldest one
+- WHEN the worker runs
+- THEN it reads all the payments again, the oldest order becomes `autorizada` and the other 20 become `expirada`
 
 ### Scenario: One overdue order that cannot expire does not stop the rest
 

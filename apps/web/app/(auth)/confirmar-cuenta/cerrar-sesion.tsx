@@ -7,9 +7,9 @@ import { conTope } from "@/lib/auth/con-tope";
 import { olvidarDesvios } from "./acciones";
 
 /** Con otra cuenta guardada en el teléfono, cerrar esta regresa a aquella. */
-export function CerrarSesion() {
+export function CerrarSesion({ userId }: { userId: string }) {
   const [cerrando, setCerrando] = useState(false);
-  const logout = useLogout();
+  const logout = useLogout(userId);
 
   async function cerrar() {
     setCerrando(true);

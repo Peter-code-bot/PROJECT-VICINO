@@ -45,6 +45,10 @@ por email y flujo CSAM.
 - `supabase/migrations/20261221220500_reportes_ritmo_y_aviso_anotado.sql`
   Hasta 10 reportes por hora y por cuenta, contados al guardar, y la fila de
   `audit_log` del aviso a la autoridad en la misma transacción que el aviso.
+- `supabase/migrations/20261223235930_bitacora_de_verificaciones.sql`
+  Cada cambio de estado que una persona del equipo hace en la verificación de otra
+  tiene su fila de `audit_log`, una sola y en la misma transacción. Una función nueva
+  `SECURITY DEFINER` que cambie ese estado tiene que escribir la suya.
 - `supabase/migrations/20261222160000_reportes_comprobados.sql`
   Qué se puede reportar lo decide la base al guardar: lo que existe y no es
   propio, lo vea o no en ese momento quien reporta; un mensaje, solo quien está en

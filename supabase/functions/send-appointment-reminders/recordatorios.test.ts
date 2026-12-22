@@ -226,7 +226,7 @@ class Consulta implements PromiseLike<Respuesta> {
 
   private filtrar(columna: string, cumple: (valor: unknown) => boolean): this {
     const filtro: Cumple = (fila) => {
-      assert.ok(columna in fila, `appointments no tiene la columna ${columna}`);
+      assert.ok(columna in fila, `la tabla no tiene la columna ${columna}`);
       return cumple(fila[columna]);
     };
     this.filtros = [...this.filtros, filtro];
@@ -272,13 +272,29 @@ class SupabaseFalso {
   /** Columna de una lectura o de una marca que falla. */
   fallaLeer: string | null = null;
   fallaMarcar = false;
+  /** No se puede ver que avisos hay ya. */
+  fallaVerAvisos = false;
 
   constructor(citas: Fila[]) {
     this.citas = citas;
   }
 
   from(tabla: string) {
-    if (tabla === "notifications") return { insert: (filas: Fila[]) => this.insertar(filas) };
+    if (tabla === "notifications") {
+      return {
+        insert: (filas: Fila[]) => this.insertar(filas),
+        select: (columnas: string) =>
+          new Consulta((cumple) => this.fallaVerAvisos
+            ? { data: null, error: { message: "base caida" } }
+            : {
+                data: this.avisos
+                  .map((aviso) => ({ ...aviso, "data->>appointment_id": (aviso.data as Fila).appointment_id }))
+                  .filter(cumple)
+                  .map((aviso) => elegir(aviso, columnas)),
+                error: null,
+              }),
+      };
+    }
     assert.equal(tabla, "appointments");
     return {
       select: (columnas: string) =>
@@ -542,6 +558,33 @@ test("index.ts: si una lectura falla lo dice con un 500, y los recordatorios de 
     assert.equal((cuerpo as Fila).ok, false, columna);
     assert.deepEqual(base.avisos.map((aviso) => aviso.tipo), [tipo, tipo], columna);
   }
+});
+
+test("index.ts: si el aviso salio y fallo su marca, la corrida siguiente lo marca sin repetirlo", async (t) => {
+  const base = new SupabaseFalso([cita(CITA, "2026-12-23", "15:30:00"), cita(OTRA, "2026-12-23", "15:30:00")]);
+  // La otra ya tiene un aviso de otro tipo: ese no cuenta como el suyo.
+  base.avisos = [{ user_id: COMPRA, tipo: "nueva_cita", data: { appointment_id: OTRA } }];
+  t.mock.timers.enable({ apis: ["Date"], now: enPuebla("2026-12-22", "15:00") });
+  t.mock.method(console, "error", () => {});
+  base.fallaMarcar = true;
+  assert.equal((await llamar(base)).status, 500);
+  assert.equal(base.avisos.length, 5, "a cada persona, el de cada cita");
+
+  base.fallaMarcar = false;
+  t.mock.timers.setTime(enPuebla("2026-12-22", "15:30").getTime());
+  assert.equal((await llamar(base)).status, 200);
+  assert.equal(base.avisos.length, 5, "no suena otra vez");
+  assert.deepEqual(base.citas.map((c) => c.reminder_1d_sent), [true, true]);
+});
+
+test("index.ts: si no se puede ver que avisos hay, el recordatorio sale igual", async (t) => {
+  const base = new SupabaseFalso([cita(CITA, "2026-12-22", "16:00:00")]);
+  t.mock.timers.enable({ apis: ["Date"], now: enPuebla("2026-12-22", "15:00") });
+  const registro = t.mock.method(console, "error", () => {});
+  base.fallaVerAvisos = true;
+  assert.deepEqual(await llamar(base), { status: 200, cuerpo: { ok: true, reminders_1d: 0, reminders_1h: 1, failed: 0 } });
+  assert.equal(base.avisos.length, 2);
+  assert.equal(registro.mock.callCount(), 1, "queda anotado");
 });
 
 test("index.ts: un aviso que salio y no se pudo marcar cuenta como fallo", async (t) => {

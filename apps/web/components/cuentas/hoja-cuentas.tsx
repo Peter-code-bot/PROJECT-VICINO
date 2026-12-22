@@ -26,6 +26,8 @@ interface HojaCuentasProps {
   userId: string;
   /** Cierra la hoja Y el cajon que la abrio, justo antes de navegar. */
   onNavegar: () => void;
+  /** De donde sale: de abajo en el telefono, de la derecha en la computadora. */
+  side?: "bottom" | "right";
 }
 
 type Ocupado =
@@ -34,7 +36,7 @@ type Ocupado =
   | null;
 
 /**
- * La hoja "Cuentas": las cuentas guardadas en este telefono, la activa marcada,
+ * La hoja "Cuentas": las cuentas guardadas en este dispositivo, la activa marcada,
  * y "Agregar cuenta" al final. Es lo que Instagram abre al tocar el nombre de
  * usuario en el perfil (decision D1).
  *
@@ -43,7 +45,7 @@ type Ocupado =
  * dejar a nadie atrapado en un modal. Si se cierra con la accion en vuelo, el
  * error llega por toast; el cambio exitoso se refleja en el perfil.
  */
-export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasProps) {
+export function HojaCuentas({ open, onClose, userId, onNavegar, side = "bottom" }: HojaCuentasProps) {
   const router = useRouter();
   const cuentas = useCuentas();
   // Los no leidos de cada dormida (ChatUnreadProvider); vacio con el interruptor apagado.
@@ -182,8 +184,8 @@ export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasPro
   }
 
   return (
-    <BottomSheet open={open} onClose={cerrar} title="Cuentas" zIndex={60} className="pb-2">
-      <ul className="-mx-4 -mt-2" aria-label="Cuentas en este teléfono">
+    <BottomSheet open={open} onClose={cerrar} title="Cuentas" side={side} zIndex={60} className="pb-2">
+      <ul className="-mx-4 -mt-2" aria-label="Cuentas en este dispositivo">
         {activa && (
           <li>
             <button
@@ -258,7 +260,7 @@ export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasPro
             <span className="min-w-0 flex-1">
               <span className="block font-display text-sm font-semibold text-foreground">Agregar cuenta</span>
               <span className="block truncate text-xs text-muted-foreground">
-                {llena ? `Máximo ${MAX_CUENTAS} cuentas por teléfono` : "La actual sigue guardada en este teléfono"}
+                {llena ? `Máximo ${MAX_CUENTAS} cuentas por dispositivo` : "La actual sigue guardada en este dispositivo"}
               </span>
             </span>
           </button>

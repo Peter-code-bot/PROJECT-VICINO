@@ -12,7 +12,7 @@ import { pintorDeCliente } from "../../../lib/pruebas/pintar-cliente";
 async function montar(salir: () => Promise<{ error?: string }>, olvidarDesvios = async () => {}) {
   const pintor = pintorDeCliente();
   const avisos = espia<[string]>();
-  const { CerrarSesion } = await cargarReal<{ CerrarSesion: () => unknown }>("app/(auth)/confirmar-cuenta/cerrar-sesion.tsx", {
+  const { CerrarSesion } = await cargarReal<{ CerrarSesion: (props: { userId: string }) => unknown }>("app/(auth)/confirmar-cuenta/cerrar-sesion.tsx", {
     stubs: {
       react: pintor.react,
       sonner: { toast: { error: avisos } },
@@ -20,7 +20,7 @@ async function montar(salir: () => Promise<{ error?: string }>, olvidarDesvios =
       "./acciones": { olvidarDesvios },
     },
   });
-  return { avisos, pantalla: pintor.montar(CerrarSesion, {}) };
+  return { avisos, pantalla: pintor.montar(CerrarSesion, { userId: "b" }) };
 }
 
 test("mientras cierra no se puede tocar dos veces", async () => {
@@ -57,7 +57,7 @@ test("antes de cerrar se olvidan los desvíos: sin eso, la otra cuenta queda sal
 });
 
 /** Con el cierre real: solo se cambian Next, Supabase y las cuentas guardadas. Dice por dónde salió. */
-async function cerrarDeVerdad({ sinRed = false, otra = true, cierra = true, abre = true } = {}) {
+async function cerrarDeVerdad({ sinRed = false, otra = true, cierra = true, abre = true, conCookie = true } = {}) {
   const salidas: string[] = [];
   const router = {
     push: (ruta: string) => { salidas.push(`push ${ruta}`); },
@@ -66,9 +66,10 @@ async function cerrarDeVerdad({ sinRed = false, otra = true, cierra = true, abre
   };
   const sinDesvios = async () => { if (sinRed) throw new TypeError("Failed to fetch"); };
   const cuenta = { userId: "a", nombre: "Ana", username: null, email: "a@x.invalid" };
+  const quitadas = new Set<string>();
   const pintor = pintorDeCliente();
   const avisos = espia<[string]>();
-  const { CerrarSesion } = await cargarReal<{ CerrarSesion: () => unknown }>("app/(auth)/confirmar-cuenta/cerrar-sesion.tsx", {
+  const { CerrarSesion } = await cargarReal<{ CerrarSesion: (props: { userId: string }) => unknown }>("app/(auth)/confirmar-cuenta/cerrar-sesion.tsx", {
     stubs: {
       react: pintor.react,
       sonner: { toast: { error: avisos } },
@@ -78,12 +79,18 @@ async function cerrarDeVerdad({ sinRed = false, otra = true, cierra = true, abre
       "@/lib/supabase/client": {
         createClient: () => ({
           auth: {
-            getSession: async () => ({ data: { session: { user: { id: "b" } } }, error: null }),
+            getSession: async () => ({ data: { session: conCookie ? { user: { id: "b" } } : null }, error: null }),
             signOut: async () => ({ error: cierra ? null : new Error("sin red") }),
           },
         }),
       },
-      "@/lib/cuentas/boveda": { cuentaMasReciente: () => (otra ? cuenta : null), cuentasDormidas: () => [], quitarCuenta() {}, vaciarBoveda() {} },
+      "@/lib/cuentas/boveda": {
+        buscarCuenta: () => null,
+        cuentaMasReciente: () => (otra ? cuenta : null),
+        cuentasDormidas: () => [],
+        quitarCuenta: (id: string) => quitadas.add(id),
+        vaciarBoveda() {},
+      },
       "@/lib/cuentas/cambio-en-curso": { marcarCambioEnCurso() {}, desmarcarCambioEnCurso() {} },
       "@/lib/cuentas/cambio": {
         nombreVisible: () => "Ana",
@@ -93,13 +100,19 @@ async function cerrarDeVerdad({ sinRed = false, otra = true, cierra = true, abre
       "@/lib/chat/pista-de-cuenta": { borrarPistasDeCuenta() {} },
       "@/lib/push/registro": { pedirRegistroPush() {} },
     },
-    globales: { window: { location: { replace: (ruta: string) => { salidas.push(`carga completa ${ruta}`); } } } },
+    globales: { document: { cookie: conCookie ? "sb-prueba-auth-token=x" : "" }, window: { location: { replace: (ruta: string) => { salidas.push(`carga completa ${ruta}`); } } } },
   });
-  const pantalla = pintor.montar(CerrarSesion, {});
+  const pantalla = pintor.montar(CerrarSesion, { userId: "b" });
   await pantalla.tocar("Cerrar sesión");
   await new Promise((seguir) => setTimeout(seguir, 80));
-  return { salidas, avisos: avisos.llamadas.flat(), botones: pantalla.botones() };
+  return { salidas, avisos: avisos.llamadas.flat(), botones: pantalla.botones(), quitadas: [...quitadas] };
 }
+
+test("si la cookie ya no está, cierra la cuenta que enseña la pantalla", async () => {
+  const { salidas, quitadas } = await cerrarDeVerdad({ conCookie: false, otra: false });
+  assert.deepEqual(quitadas, ["b"]);
+  assert.deepEqual(salidas, ["push /login", "refresh"]);
+});
 
 test("si no se pudieron olvidar los desvíos, la otra cuenta entra con una carga completa y nada navega por dentro", async () => {
   const { salidas, avisos } = await cerrarDeVerdad({ sinRed: true });

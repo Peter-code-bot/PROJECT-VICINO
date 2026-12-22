@@ -225,6 +225,37 @@ test("crear exige cuenta no suspendida y comunidad viva", async () => {
   assert.deepEqual(await escrito(comunidad), { eventos: 0, publicaciones: 0, avisos: 0 });
 });
 
+/**
+ * Corre `fn` con la comprobacion de la foto cambiada por una que ademas hace `cambio` en la comunidad. Va entre la
+ * primera lectura de la comunidad y la llave: crear ve lo mismo que cuando otra persona la elimina en ese momento.
+ */
+async function siMientrasTanto(cambio: string, fn: () => Promise<void>): Promise<void> {
+  const REAL = "public.community_post_imagenes_validas(text[], uuid, uuid)";
+  await db.exec(`
+    alter function ${REAL} rename to imagenes_validas_real;
+    create function public.community_post_imagenes_validas(p_imagenes text[], p_author_id uuid, p_community_id uuid)
+      returns boolean language sql volatile
+      as 'update public.communities set ${cambio} where id = p_community_id returning true';`);
+  try {
+    await fn();
+  } finally {
+    await db.exec(`
+      drop function ${REAL};
+      alter function public.imagenes_validas_real(text[], uuid, uuid) rename to community_post_imagenes_validas;`);
+  }
+}
+
+test("si la comunidad se elimina u oculta mientras se crea, no queda evento, hilo ni aviso", async () => {
+  const [owner, miembro] = await perfiles(2);
+  for (const cambio of ["archived_at = now()", "is_hidden = true"]) {
+    const comunidad = await nuevaComunidad(db, owner);
+    await nuevoMiembro(db, comunidad, miembro);
+    const conFoto = { foto: `${comunidad}/${owner}/cartel.webp` };
+    await siMientrasTanto(cambio, () => esperaError(pedirEvento(owner, comunidad, conFoto), NO_DISPONIBLE, "P0002"));
+    assert.deepEqual(await escrito(comunidad), { eventos: 0, publicaciones: 0, avisos: 0 });
+  }
+});
+
 test("validaciones del evento", async () => {
   const [owner, otro] = await perfiles(2);
   const comunidad = await nuevaComunidad(db, owner);

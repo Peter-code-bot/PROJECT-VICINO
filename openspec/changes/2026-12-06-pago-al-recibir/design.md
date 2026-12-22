@@ -125,7 +125,8 @@ pg_cron + pg_net ─secreto─────▶  pagos-trabajador     ──▶ re
 
 Plazos (columnas de la orden, calculadas en SQL):
 
-- `pagar_antes_de`: creacion + 12 h (`general`) o + 30 min (`comida`). Vence → `expirada`.
+- `pagar_antes_de`: creacion + 12 h (`general`) o + 30 min (`comida`). Vence → `expirada`; antes,
+  el trabajador vuelve a leer el pago de las que ya tienen uno (seccion 8).
 - `entregar_antes_de`: autorizacion + 72 h. Vence sin codigo verificado → `cancelada`.
 - `vence_autorizacion_at`: `least(autorizacion + 96 h, capture_before - 6 h)`.
 - `reclamo_hasta`: cobro + 2 h (`comida`) o + 24 h (`general`). Ya no existe "comida sin
@@ -334,10 +335,23 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
   `EdgeRuntime.waitUntil`: vuelve a leer el objeto en Stripe, normaliza y llama a
   `aplicar_evento_pago`. Si la orden aun no existe, el evento queda sin procesar para el
   trabajador (no se descarta).
-- `pagos-trabajador` (cada minuto): eventos pendientes con espera creciente, operaciones
-  `pendiente` (consulta antes de reintentar), `vencer_ordenes()`, purga de eventos de mas de
-  90 dias y latido en una fila (`pagos_latido`). Un job de pg_cron aparte revisa el latido
-  cada 5 minutos y abre una alerta si falta (decidido por recomendacion).
+- `pagos-trabajador` (cada minuto): eventos pendientes con espera creciente, relectura de los
+  pagos por vencer (`pagos_por_vencer`), `vencer_ordenes()`, operaciones `pendiente` (consulta
+  antes de reintentar), purga de eventos de mas de 90 dias y latido en una fila (`pagos_latido`).
+  Un job de pg_cron aparte revisa el latido cada 5 minutos y abre una alerta si falta (decidido por
+  recomendacion).
+- La relectura existe porque el aviso del proveedor se puede perder y la persona puede cerrar la
+  pantalla despues de pagar: sin ella, la orden venceria con el monto apartado. Toca a las que vencen
+  en los proximos dos minutos o ya vencieron, hasta 100 por pasada y empezando por la de plazo mas
+  viejo, porque esas vencen en esa pasada. Se aplica igual que `sincronizar`. Una orden vence sin esa
+  lectura, y `anular` suelta el monto, si en esos intentos falla la lista, el proveedor o aplicar lo
+  leido, si la pasada agota antes sus 20 s o si hay mas de 100 a la vez (decidido por recomendacion,
+  22-dic).
+- Limite conocido de la relectura: la lista no distingue a las que ya fallaron al vencer. Son las de
+  plazo mas viejo, asi que se pregunta primero por ellas. Unas 50 juntas (a 0.4 s por pregunta) gastan
+  los 20 s: las demas vencen sin lectura y las operaciones esperan hasta que alguien las arregle; cada
+  una tiene su alerta. Se quita con una migracion: que `pagos_por_vencer` las ponga al final, como ya
+  hace `vencer_ordenes()`.
 - `vencer_ordenes()` mueve hasta 20 ordenes en una transaccion, asi que no espera los candados
   de nadie: la orden en uso queda para la siguiente pasada y la que falla no detiene a las demas.
   Mira 60 por pasada: las que ya fallaron van al final y por turno al azar, para que no les quiten
