@@ -40,8 +40,15 @@ era temporal. Sigue en el historial por si hay que repetirlo: `daa9d0b8` lo tien
 
   Con conexión, en Android 16, dura unos 4 segundos.
 
+- **El convertidor de video, en Android 16** (22-dic-2026, versión de tienda). Con la app de antes, un
+  video de 3 MB se rechaza con «Video mayor a 200 MB». Con la nueva se convierten cuatro y todos pasan
+  la validación del sitio: uno vertical de 4 segundos, uno de 9.5 segundos a 60 cuadros, girado y con
+  ubicación (de 20.3 a 2.7 MB), un HEVC en MOV y uno sin sonido. Uno de 12 segundos se rechaza.
+  Cancelar a media conversión la detiene, deja convertir otro y no quedan archivos en el teléfono.
+
 **No se probó:** recibir avisos, entrar con Google o Apple, publicar ni comprar, la cámara de verdad,
-la instalación desde las tiendas, ni un teléfono real.
+un video en HDR, cuánto tarda la conversión en un teléfono real (en el virtual, 44 segundos el de
+20 MB), la instalación desde las tiendas, ni un teléfono real.
 
 ## Android
 
