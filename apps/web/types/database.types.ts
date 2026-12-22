@@ -4741,7 +4741,12 @@ export type Database = {
         }[]
       }
       asistentes_de_evento: {
-        Args: { p_desde?: string; p_event_id: string; p_limite?: number }
+        Args: {
+          p_desde?: string
+          p_desde_user?: string
+          p_event_id: string
+          p_limite?: number
+        }
         Returns: {
           created_at: string
           foto: string
@@ -7476,7 +7481,12 @@ export type Database = {
         Returns: Json
       }
       vetados_de_comunidad: {
-        Args: { p_community_id: string }
+        Args: {
+          p_community_id: string
+          p_desde?: string
+          p_desde_user?: string
+          p_limite?: number
+        }
         Returns: {
           foto: string
           nombre: string
