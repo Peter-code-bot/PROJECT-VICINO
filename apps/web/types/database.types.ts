@@ -5513,6 +5513,14 @@ export type Database = {
           period: string
         }[]
       }
+      get_booked_ranges: {
+        Args: { p_date: string; p_product_id: string }
+        Returns: {
+          appointment_date: string
+          appointment_end: string
+          appointment_start: string
+        }[]
+      }
       get_booked_slots: {
         Args: { p_date: string; p_product_id: string }
         Returns: {

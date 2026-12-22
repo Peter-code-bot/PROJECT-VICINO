@@ -43,6 +43,9 @@ Sentry.init({
   // Un reporte que la base rechaza a proposito tampoco es un fallo.
   ignoreErrors: [
     new RegExp(`^(TimeoutError: )?${LECTURA_SUSPENDIDA}$`),
+    // Volver a publicar lo que ya se habia guardado: el formulario repite el id y
+    // createProduct sigue por updateProductFull. Solo esa llave.
+    /^duplicate key value violates unique constraint "products_services_pkey"$/,
     ...Object.values(RECHAZOS_DE_REPORTE).map(({ enLaBase }) => enLaBase),
   ],
   integrations: [
