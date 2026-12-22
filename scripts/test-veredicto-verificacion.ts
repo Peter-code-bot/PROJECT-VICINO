@@ -27,7 +27,7 @@ import {
   type AnalisisDocumento,
   type OpcionesDelVeredicto,
 } from "../apps/web/lib/verificacion/veredicto.ts";
-import { interpretarRespuesta } from "../apps/web/lib/verificacion/analisis.ts";
+import { construirPrompt, interpretarRespuesta } from "../apps/web/lib/verificacion/analisis.ts";
 
 /** Lo que hay hoy en produccion: sin aprobacion automatica y con rechazo automatico. */
 const COMO_HOY: OpcionesDelVeredicto = { aprobacionAutomatica: false, rechazoAutomatico: true };
@@ -304,6 +304,28 @@ test("un texto larguisimo se recorta y no tumba el analisis", () => {
   const leido = interpretarRespuesta(largo);
   assert.notEqual(leido, null);
   assert.ok(leido !== null && (leido.motivo_rechazo_o_duda ?? "").length <= 600);
+});
+
+test("las observaciones del analisis no repiten datos del documento", () => {
+  const base = analisisPerfecto();
+  for (const [dice, queda] of [
+    ["No coincide: ABCD010203EFGHIJ04.", "No coincide: [dato omitido]."],
+    ["Dice 12/05/1990 y 1234 5678  9012 3", "Dice [dato omitido] y [dato omitido]"],
+    ["Foto borrosa, vencio en 2019, 62.5 % seguro", "Foto borrosa, vencio en 2019, 62.5 % seguro"],
+  ] as const) {
+    const leido = interpretarRespuesta(JSON.stringify({
+      ...base,
+      frente: { ...base.frente, observacion: dice },
+      reverso: { ...base.reverso, observacion: dice },
+      selfie: { ...base.selfie, observacion: dice },
+      motivo_rechazo_o_duda: dice,
+    }));
+    assert.deepEqual(
+      [leido?.frente.observacion, leido?.reverso.observacion, leido?.selfie.observacion, leido?.motivo_rechazo_o_duda],
+      [queda, queda, queda, queda],
+    );
+  }
+  assert.match(construirPrompt("Ana", "INE", null), /no copies datos del documento/);
 });
 
 test("un veredicto que no conocemos se lee como revision humana", () => {

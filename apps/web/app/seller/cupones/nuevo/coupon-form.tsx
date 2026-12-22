@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useRef, useState } from "react";
+import { conTope } from "@/lib/auth/con-tope";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { createCoupon } from "../actions";
 
@@ -16,7 +17,7 @@ export function CouponForm() {
     setError("");
     setLoading(true);
     const result = await sinLanzar(
-      createCoupon(formData),
+      conTope(createCoupon(formData)),
       "No sabemos si el cupón se creó. Búscalo en tu lista antes de repetirlo.",
     );
     if (result?.error) {
@@ -29,9 +30,10 @@ export function CouponForm() {
   return (
     <form
       // `action` recoge lo que se envíe antes de que cargue la página, pero al terminar
-      // React vacía los campos aunque haya error. Ya cargada se envía a mano, como en
-      // vender/product-form.tsx.
+      // React vacía los campos aunque haya error: `onReset` lo impide. Ya cargada se envía
+      // a mano, como en vender/product-form.tsx.
       action={handleSubmit}
+      onReset={(event) => event.preventDefault()}
       onSubmit={(event) => {
         event.preventDefault();
         const formData = new FormData(event.currentTarget);

@@ -2,7 +2,7 @@
  * Migracion "al eliminar" (20261222235000): que pasa cuando el owner elimina su comunidad (archivar_comunidad), con
  * las funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts):
  * - los eventos que faltan por terminar se cancelan y se avisa a quien marco "Asistire", con los filtros de
- *   cancelar_evento_comunidad;
+ *   cancelar_evento_comunidad y un solo aviso por persona (20261223190000);
  * - la solicitud pendiente de una comunidad que ya no se ve deja de salir en "Solicitudes pendientes";
  * - eliminar la comunidad y nombrar o quitar moderadores piden una cuenta activa, como las demas puertas del mando.
  * PGlite tiene una sola conexion: el orden de llaves y filas se fija en la definicion. El freno, el verify y la
@@ -11,6 +11,7 @@
  * Correr: pnpm exec tsx --test scripts/test-comunidades-al-eliminar-sql.ts
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { bloquear, comoUsuario, crearBaseConOrganizadores, darRol, esperaError, nuevaComunidad, nuevoMiembro,
@@ -100,6 +101,19 @@ const aviso = async (persona: string, comunidad: string, id: string, titulo = "L
   mensaje: `${titulo} (${await fechaDeAviso(id)}) fue cancelado: la comunidad ya no existe.`,
   data: { accion: "cancelado" },
 });
+/** El de quien iba a varios: uno solo, con todos en el orden en que iban a ser. */
+async function avisoDeVarios(
+  persona: string, comunidad: string, iba: readonly (readonly [string, string])[],
+): Promise<Aviso> {
+  const cuales = await Promise.all(iba.map(async ([id, titulo]) => `${titulo} (${await fechaDeAviso(id)})`));
+  return {
+    user_id: persona,
+    tipo: "comunidad_evento",
+    titulo: `Eventos cancelados en ${await nombreDe(comunidad)}`,
+    mensaje: `Se cancelaron ${iba.length} eventos a los que ibas: ${cuales.join(", ")}. La comunidad ya no existe.`,
+    data: { accion: "cancelado" },
+  };
+}
 
 // --- Los eventos -------------------------------------------------------------------
 
@@ -142,10 +156,53 @@ test("solo cambian los eventos que faltan por terminar, uno por uno", async () =
 
   for (const id of [proximo, enCurso, largo]) assert.notEqual((await sello(id)).cancelado, null);
   assert.deepEqual(await Promise.all([terminado, cancelado, ajeno].map(sello)), intactos);
-  const recibidos = (await avisosDe(ana)).map((a) => a.mensaje).sort();
-  assert.deepEqual(recibidos, (await Promise.all(
-    ([[proximo, "Bazar"], [enCurso, "Clase de baile"], [largo, "Feria"]] as const)
-      .map(async ([id, titulo]) => (await aviso(ana, comunidad, id, titulo)).mensaje))).sort());
+  assert.deepEqual(await avisosDe(ana),
+    [await avisoDeVarios(ana, comunidad, [[largo, "Feria"], [enCurso, "Clase de baile"], [proximo, "Bazar"]])]);
+});
+
+test("cada quien recibe un solo aviso, con los eventos a los que iba", async () => {
+  const [owner, ana, bea, luis, eva] = await perfiles(5);
+  const comunidad = await nuevaComunidad(db, owner);
+  for (const m of [ana, bea, luis, eva]) await nuevoMiembro(db, comunidad, m);
+  const bazar = await evento(comunidad, { titulo: "Bazar", inicia: "5 days" });
+  const feria = await evento(comunidad, { titulo: "Feria", inicia: "2 days" });
+  const oculto = await evento(comunidad, { titulo: "Rifa", cambio: "oculto_por_moderacion = true" });
+  for (const id of [bazar, feria, oculto]) await vaA(ana, id);
+  for (const id of [feria, bazar]) await vaA(bea, id);
+  for (const id of [bazar, oculto]) await vaA(luis, id);
+  await vaA(eva, oculto);
+
+  await archivar(owner, comunidad);
+
+  for (const quien of [ana, bea]) {
+    assert.deepEqual(await avisosDe(quien),
+      [await avisoDeVarios(quien, comunidad, [[feria, "Feria"], [bazar, "Bazar"]])]);
+  }
+  assert.deepEqual(await avisosDe(luis), [await aviso(luis, comunidad, bazar, "Bazar")]);
+  assert.deepEqual(await avisosDe(eva), []);
+  for (const id of [bazar, feria, oculto]) assert.notEqual((await sello(id)).cancelado, null);
+});
+
+test("los eventos a la misma hora salen por id, sin importar el orden en que la persona dijo que iba", async () => {
+  const [owner, ana, bea] = await perfiles(3);
+  const comunidad = await nuevaComunidad(db, owner);
+  for (const m of [ana, bea]) await nuevoMiembro(db, comunidad, m);
+  // Se guardan del id mayor al menor, al reves de como deben salir, y en una sola sentencia: la misma hora para todos.
+  const ids = Array.from({ length: 4 }, () => randomUUID()).sort().reverse();
+  const titulos = ["Bazar", "Cine", "Danza", "Feria"];
+  await db.query(
+    `insert into public.community_events (id, community_id, titulo, inicia_at, lugar_nombre)
+     select e.id, $1, e.titulo, now() + interval '2 days', 'Parque del barrio'
+       from unnest($2::uuid[], $3::text[]) as e(id, titulo)`, [comunidad, ids, titulos]);
+  for (const id of ids) await vaA(ana, id);
+  for (const id of [...ids].reverse()) await vaA(bea, id);
+
+  await archivar(owner, comunidad);
+
+  const porId = ids.map((id, i) => [id, titulos[i]!] as const).reverse();
+  for (const quien of [ana, bea]) {
+    assert.deepEqual(await avisosDe(quien), [await avisoDeVarios(quien, comunidad, porId)]);
+  }
 });
 
 test("no se avisa a quien elimina, a quien tiene bloqueo con esa persona ni a una cuenta suspendida", async () => {

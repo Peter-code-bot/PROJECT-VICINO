@@ -455,7 +455,7 @@ const SUBIDAS: readonly Subida[] = [
   },
   {
     archivo: "apps/web/components/solicitudes/create-request-drawer.tsx",
-    llamada: '.from("product-media").upload(path, imageFile,',
+    llamada: '.from("product-media").upload(path, foto,',
     bucket: "product-media",
     plantilla: 'user.id + "/solicitudes-" + attempt.input.operation_id',
     ejemplo: `${U}/solicitudes-${CON_LETRAS}.jpg`,

@@ -356,10 +356,16 @@ async function main() {
     const raro = describirErrorStripe({ type: "Stripe Error 1", statusCode: "400", code: "rk_test_FALSO1234",
       param: "correo ana@example.com", requestId: "Bearer rk_test_1" });
     assert.deepEqual(raro, { tipo: null, estado: null, codigo: null, parametro: null, peticion: null });
-    for (const v of ["rk_test_falso1234", "acct_1falso", "person_1falso", "pi_1falso"]) {
+    for (const v of ["rk_test_falso1234", "acct_1falso", "person_1falso", "pi_1falso",
+      // Los de la API v2 en modo de prueba llevan `test` en medio.
+      "person_test_61falso", "acct_test_1falso",
+      // Con algo pegado detras, o sin ningun numero, siguen siendo identificadores.
+      "cus_FalsoSinNumeros", "acct_1falso.capabilities", "person_1falso[verification]", "pi_1falso_secret_falso"]) {
       const d = describirErrorStripe({ code: v, param: v });
       assert.deepEqual([d.codigo, d.parametro], [null, null], v);
     }
+    // Un codigo que empieza como un id no es un id.
+    assert.equal(describirErrorStripe({ code: "person_percent_ownership_invalid" }).codigo, "person_percent_ownership_invalid");
     // Los codigos de la v2 pasan de 64 letras y llegan enteros; el que se guarda en la base no cambia.
     const largo = "account_controller_express_dash_without_application_losses_or_fees";
     const conLargo = { type: "StripeInvalidRequestError", statusCode: 400, code: largo };

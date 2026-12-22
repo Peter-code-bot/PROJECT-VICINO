@@ -17,6 +17,17 @@ export const chatOperationsPageSchema = z.object({ items: z.array(chatOperationS
 export type ChatOperation = z.infer<typeof chatOperationSchema>;
 export type OperationCursor = z.infer<typeof operationCursorSchema>;
 export type OperationProposal = { price: number; quantity: number; notes?: string };
+export type OperationAction = "accept" | "confirm" | "reject";
+
+/** Ya no hay nada que responder en ella. */
+export function operacionCerrada(status: ChatOperation["status"]): boolean {
+  return ["completed", "rejected", "cancelled", "expired", "legacy"].includes(status);
+}
+
+/** Quiso cerrarla y se completo, o quiso seguir y se cerro. */
+export function terminoAlReves(pedido: OperationAction, status: ChatOperation["status"]): boolean {
+  return operacionCerrada(status) && (pedido === "reject") === (status === "completed");
+}
 
 export function operationForMessage(operations: ChatOperation[], message: { id: string; sale_confirmation_id?: string | null }) {
   return operations.find(op => op.intentMessageId === message.id || (message.sale_confirmation_id && op.saleId === message.sale_confirmation_id));

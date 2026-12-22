@@ -1,6 +1,6 @@
 /**
- * El botón «Reintentar» de los límites de error: app/error.tsx y
- * app/(account)/historial/review/error.tsx.
+ * El botón «Reintentar» de los límites de error: app/error.tsx,
+ * app/(account)/historial/review/error.tsx y app/(marketplace)/pagar/[orden]/error.tsx.
  *
  * Desde apps/web:
  *   node --import tsx --test app/limites-de-error.test.tsx
@@ -16,7 +16,7 @@
  *
  * Y «Reintentar» tiene que volver a pedir la página al servidor (`retry`:
  * router.refresh() y luego reset), no solo volver a pintar lo que ya falló
- * (`reset`): las dos páginas lanzan desde el servidor cuando falla una
+ * (`reset`): las páginas lanzan desde el servidor cuando falla una
  * consulta, y con `reset` ese mismo error vuelve a salir.
  */
 import assert from "node:assert/strict";
@@ -29,6 +29,7 @@ import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import ErrorDePagina from "@/app/error";
 import ReviewError from "@/app/(account)/historial/review/error";
+import PagarError from "@/app/(marketplace)/pagar/[orden]/error";
 
 /** Un error.tsx: Next lo pinta con las props de su límite de error. */
 type LimiteDeError = (props: ErrorInfo) => ReactNode;
@@ -55,6 +56,7 @@ const ROUTER: AppRouterInstance = {
 const LIMITES: ReadonlyArray<readonly [string, LimiteDeError]> = [
   ["app/error.tsx", ErrorDePagina],
   ["app/(account)/historial/review/error.tsx", ReviewError],
+  ["app/(marketplace)/pagar/[orden]/error.tsx", PagarError],
 ];
 
 /** El primer elemento del árbol que cumple la condición, sin pintar componentes. */

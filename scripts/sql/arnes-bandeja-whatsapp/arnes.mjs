@@ -16,7 +16,7 @@ const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const MIGRACION = path.resolve(process.argv[2] ?? path.join(AQUI, "..", "..", "..", "supabase", "migrations", "20261217100000_bandeja_whatsapp.sql"));
 const MIGRACIONES = path.join(AQUI, "..", "..", "..", "supabase", "migrations");
 // Lo que vino despues de la bandeja, en orden. Va encima, como en la base real.
-const POSTERIORES = ["20261222003000_whatsapp_envio_y_cierre.sql"].map((n) => path.join(MIGRACIONES, n));
+const POSTERIORES = ["20261222003000_whatsapp_envio_y_cierre.sql", "20261223235500_whatsapp_estado_por_id_propio.sql"].map((n) => path.join(MIGRACIONES, n));
 for (const archivo of [MIGRACION, ...POSTERIORES]) {
   if (!fs.existsSync(archivo)) {
     console.error(`No existe la migracion: ${archivo}`);
@@ -58,7 +58,8 @@ const payloadMensaje = ({ wamid, de = "5215512345678", nombre = "Cliente Uno", t
     }],
   });
 
-const payloadEstado = ({ wamid, status, errors, phone = PHONE }) =>
+// `propio`: el identificador que mandamos con el envio y Meta repite en cada estado.
+const payloadEstado = ({ wamid, status, errors, phone = PHONE, propio }) =>
   JSON.stringify({
     object: "whatsapp_business_account",
     entry: [{
@@ -68,7 +69,7 @@ const payloadEstado = ({ wamid, status, errors, phone = PHONE }) =>
         value: {
           messaging_product: "whatsapp",
           metadata: { display_phone_number: "15550253483", phone_number_id: phone },
-          statuses: [{ id: wamid, status, timestamp: String(BASE_TS + 100), recipient_id: "5215512345678", ...(errors ? { errors } : {}) }],
+          statuses: [{ id: wamid, status, timestamp: String(BASE_TS + 100), recipient_id: "5215512345678", ...(errors ? { errors } : {}), ...(propio === undefined ? {} : { biz_opaque_callback_data: propio }) }],
         },
       }],
     }],
@@ -388,6 +389,72 @@ async function principal() {
   const cerrado3 = (await como("authenticated", A, (q) => q(`SELECT public.cerrar_envio_whatsapp($1, NULL, $2, $3) r`, [prep3.mensaje_id, 190, "  Error validating access token  "]))).rows[0].r;
   const f3 = (await q(`SELECT estado, error_codigo, error_detalle, wamid FROM public.mensajes_whatsapp WHERE id = $1`, [prep3.mensaje_id])).rows[0];
   ok(cerrado3 === true && f3.estado === "fallido" && f3.error_codigo === 190 && f3.error_detalle === "Error validating access token" && f3.wamid === null, "fallo de Meta queda registrado", f3);
+
+  console.log("== un estado encuentra su envio por el identificador que mandamos");
+  const wamidDe = (nombre) => `wamid.${nombre.padEnd(27, "0")}`;
+  const preparar = async (conversacion, texto) => (await como("authenticated", A, (q) => q(`SELECT public.preparar_envio_whatsapp($1,$2) r`, [conversacion, texto]))).rows[0].r.mensaje_id;
+  const mensaje = async (id) => (await q(`SELECT m.estado, m.wamid, m.error_codigo, m.error_detalle, c.ultimo_mensaje_texto ultimo FROM public.mensajes_whatsapp m JOIN public.conversaciones_whatsapp c ON c.id = m.conversacion_id WHERE m.id = $1`, [id])).rows[0];
+
+  // Meta no contesto a tiempo: nadie llamo a cerrar_envio y el mensaje sigue pendiente.
+  const dudoso = await preparar(convId, "quedo en duda");
+  r = await ingerir(payloadEstado({ wamid: wamidDe("DUDOSO"), status: "sent", propio: dudoso }));
+  let m = await mensaje(dudoso);
+  ok(r.estados === 1 && r.estados_sin_mensaje === 0 && m.estado === "enviado" && m.wamid === wamidDe("DUDOSO"), "un envio pendiente se confirma con el aviso de Meta, sin cerrar_envio", { r, m });
+  ok(m.ultimo === "quedo en duda", "y la conversacion refleja el texto", m);
+  r = await ingerir(payloadEstado({ wamid: wamidDe("DUDOSO"), status: "read", propio: dudoso }));
+  ok(r.estados === 1 && (await mensaje(dudoso)).estado === "leido", "los estados que siguen lo encuentran por su wamid", r);
+  const cierreTarde = (await como("authenticated", A, (q) => q(`SELECT public.cerrar_envio_whatsapp($1,$2) r`, [dudoso, wamidDe("DUDOSO")]))).rows[0].r;
+  ok(cierreTarde === false && (await mensaje(dudoso)).estado === "leido", "si cerrar_envio llega despues, no cambia nada", cierreTarde);
+  r = await ingerir(payloadEstado({ wamid: wamidDe("OTROWAMID"), status: "sent", propio: dudoso }));
+  ok(r.estados === 0 && (await mensaje(dudoso)).wamid === wamidDe("DUDOSO"), "un mensaje ya confirmado no cambia de wamid", r);
+
+  const alReves = await preparar(convId, "llega al reves");
+  await ingerir(payloadEstado({ wamid: wamidDe("ALREVES"), status: "delivered", propio: alReves }));
+  r = await ingerir(payloadEstado({ wamid: wamidDe("ALREVES"), status: "sent", propio: alReves }));
+  ok(r.estados === 0 && r.estados_sin_mensaje === 0 && (await mensaje(alReves)).estado === "entregado", "delivered antes que sent: no retrocede ni queda huerfano", r);
+
+  const juntos = await preparar(convId, "dos estados en un aviso");
+  const avisoDoble = JSON.parse(payloadEstado({ wamid: wamidDe("JUNTOS"), status: "sent", propio: juntos }));
+  const { statuses } = avisoDoble.entry[0].changes[0].value;
+  statuses.push({ ...statuses[0], status: "delivered" });
+  r = await ingerir(JSON.stringify(avisoDoble));
+  ok(r.estados === 2 && (await mensaje(juntos)).estado === "entregado", "sent y delivered en el mismo aviso: los dos se aplican", r);
+
+  const rechazado = await preparar(convId, "rechazado por Meta");
+  r = await ingerir(payloadEstado({ wamid: wamidDe("RECHAZADO"), status: "failed", propio: rechazado, errors: [{ code: 131026, title: "Message undeliverable" }] }));
+  m = await mensaje(rechazado);
+  ok(r.estados === 1 && m.estado === "fallido" && m.error_codigo === 131026 && m.error_detalle === "Message undeliverable" && m.ultimo === "dos estados en un aviso", "failed: queda fallido con su motivo y no pasa a ser el ultimo mensaje", { r, m });
+
+  const deAna = await preparar(convId, "solo de Ana");
+  r = await ingerir(payloadEstado({ wamid: wamidDe("DEOTRO"), status: "sent", propio: deAna, phone: PHONE_B }));
+  ok(r.estados === 0 && r.estados_sin_mensaje === 1 && (await mensaje(deAna)).estado === "pendiente", "bajo el numero de otro negocio, el envio de Ana no se toca", r);
+  const raros = ["", "no-es-un-id", `${deAna} `, deAna.slice(0, -1), 7, { id: deAna }, null];
+  const conRaros = [];
+  for (const [i, propio] of raros.entries()) conRaros.push(await ingerir(payloadEstado({ wamid: wamidDe(`RARO${i}`), status: "sent", propio })));
+  ok(conRaros.every((x) => x.estados === 0 && x.estados_sin_mensaje === 1) && (await mensaje(deAna)).estado === "pendiente", "un identificador que no es nuestro se guarda como huerfano, sin error", conRaros);
+
+  // Esa conversacion ya tiene un mensaje del cliente con hora posterior.
+  const tarde = await preparar(convsA.find((c) => c.wa_id === "5217771112233").id, "se confirma tarde");
+  await ingerir(payloadEstado({ wamid: wamidDe("TARDE"), status: "sent", propio: tarde }));
+  m = await mensaje(tarde);
+  ok(m.estado === "enviado" && m.ultimo === "Hola, tienen pan?", "si el cliente ya escribio despues, su mensaje sigue siendo el ultimo", m);
+
+  console.log("== texto que la base no admite (medio emoji, nulos)");
+  // Como lo manda Meta: lo que no es ASCII va escapado.
+  const escapar = (cuerpo) => cuerpo.replace(/[\u0080-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+  for (const [i, [caso, mandado, guardado]] of [
+    ["la primera mitad de un emoji", "pan \ud83e y cafe", "pan  y cafe"],
+    ["la segunda mitad de un emoji", "pan \udd50 y cafe", "pan  y cafe"],
+    ["dos nulos seguidos", "pan\u0000\u0000 y cafe", "pan y cafe"],
+    ["un emoji entero junto a uno roto", "pan \ud83e\udd50\ud83e listo", "pan \ud83e\udd50 listo"],
+    ["una barra escrita antes de ud83e", "ruta \\ud83e literal \ud83e", "ruta \\ud83e literal "],
+  ].entries()) {
+    const wamid = wamidDe(`ROTO${i}`);
+    const cuerpo = escapar(payloadMensaje({ wamid, de: "5217771112233", texto: mandado, ts: String(BASE_TS + 210 + i) }));
+    const res = await ingerir(cuerpo).catch((e) => ({ codigo: e.code }));
+    const texto = (await q(`SELECT texto FROM public.mensajes_whatsapp WHERE wamid = $1`, [wamid])).rows[0]?.texto;
+    ok(res.nuevos === 1 && texto === guardado, `${caso}: el mensaje entra`, { res, texto });
+  }
 
   console.log("== ritmo");
   let ritmoError = null;

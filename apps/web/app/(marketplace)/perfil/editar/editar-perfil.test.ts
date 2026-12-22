@@ -18,9 +18,10 @@ const VENDEDOR = { ...COMPRADOR, es_vendedor: true };
 async function montarFormulario(profile: object, respuesta: object = { success: true }) {
   const pintor = pintorDeCliente();
   const guardar = espia<[FormData]>();
+  let alMontar: Array<() => void> = [];
   const { ProfileForm } = await cargarReal<{ ProfileForm: (props: object) => unknown }>("app/(marketplace)/perfil/profile-form.tsx", {
     stubs: {
-      react: pintor.react,
+      react: { ...pintor.react, useEffect: (efecto: () => void) => { alMontar = [...alMontar, efecto]; } },
       "next/navigation": { useRouter: () => ({ replace: () => {}, refresh: () => {} }) },
       "./actions": { updateProfile: async (datos: FormData) => { guardar(datos); return respuesta; }, setUsername: async () => ({}) },
       "@/lib/session-events": { invalidateSessionData: () => {} },
@@ -29,12 +30,30 @@ async function montarFormulario(profile: object, respuesta: object = { success: 
     // Sin navegador no hay formulario que leer: lo escrito llega ya como FormData.
     globales: { FormData: class { constructor(escrito: FormData) { return escrito; } } },
   });
-  const pintado = pintor.montar(ProfileForm, { profile, activeProductCount: 0 });
+  const props = { profile, activeProductCount: 0 };
+  const pintado = pintor.montar(ProfileForm, props);
+  /** Lo que hay escrito en los campos, que React no conoce si se tocó antes de que cargara. */
+  const escribir = (campos: Record<string, string>) => {
+    const { ref } = buscarElementos(pintado.arbol(), "form")[0]?.props as { ref: { current: FormData } };
+    const escrito = new FormData();
+    for (const [campo, valor] of Object.entries(campos)) escrito.set(campo, valor);
+    const obligatorios = buscarPorProp(pintado.arbol(), "required", true).map(({ name }) => String(name));
+    ref.current = Object.assign(escrito, { reportValidity: () => obligatorios.every((campo) => escrito.get(campo)) });
+  };
   return {
     guardar,
+    /** La página trae otro perfil con el formulario ya abierto. */
+    repintar: (nuevo: object) => { props.profile = nuevo; },
     arbol: pintado.arbol,
     tocar: pintado.tocar,
     leer: () => textoDe(pintado.arbol()),
+    escribir,
+    /** La página termina de cargar con esto ya escrito. */
+    cargar: (campos: Record<string, string>) => {
+      alMontar = [];
+      escribir(campos);
+      for (const efecto of alMontar) efecto();
+    },
     enviar: async (campos: Record<string, string>) => {
       const escrito = new FormData();
       for (const [campo, valor] of Object.entries(campos)) escrito.set(campo, valor);
@@ -71,6 +90,109 @@ test("lo enviado antes de que cargue la página no se pierde", async () => {
   // React solo retiene ese envío si el formulario tiene una función en `action`.
   const { arbol } = await montarFormulario(COMPRADOR);
   assert.equal(typeof buscarElementos(arbol(), "form")[0]?.props?.action, "function");
+});
+
+test("si falla lo enviado antes de que cargue la página, tampoco se vacía", async () => {
+  // Al terminar lo que retuvo, React reinicia el formulario aunque haya error.
+  const { arbol } = await montarFormulario(COMPRADOR);
+  const preventDefault = espia<[]>();
+  (buscarElementos(arbol(), "form")[0]?.props?.onReset as (evento: object) => void)({ preventDefault });
+  assert.equal(preventDefault.llamadas.length, 1);
+});
+
+test("lo enviado antes de que cargue la página vuelve a los campos largos, que React devuelve a lo guardado", async () => {
+  const { arbol } = await montarFormulario({ ...VENDEDOR, seller_type: "business" }, { error: "Ese nombre no se puede usar" });
+  const enPantalla = ["bio", "descripcion_negocio"].map((name) => ({ name, value: "Lo guardado", defaultValue: "Lo guardado", style: {}, scrollHeight: 40 }));
+  for (const campo of enPantalla) (buscarPorProp(arbol(), "name", campo.name)[0]?.ref as { current: object }).current = campo;
+  const enviado = new FormData();
+  for (const [campo, valor] of Object.entries({ username: "ana", nombre: "Ana", es_vendedor: "on", bio: "La bio nueva", descripcion_negocio: "Pan del día" })) enviado.set(campo, valor);
+  await (buscarElementos(arbol(), "form")[0]?.props?.action as (enviado: FormData) => Promise<void>)(enviado);
+  assert.deepEqual(enPantalla.map(({ value }) => value), ["La bio nueva", "Pan del día"]);
+});
+
+for (const { caso, defaultValue, value, queda } of [
+  // Con el campo vacío en la base, React deja lo escrito al cargar.
+  { caso: "lo que se siguió escribiendo después de enviar no se cambia por lo enviado", defaultValue: "", value: "Hago pan y café", queda: "Hago pan y café" },
+  // El campo contesta con `\n` aunque lo guardado traiga `\r\n`.
+  { caso: "un texto guardado con saltos de Windows también vuelve a lo enviado", defaultValue: "Uno\r\nDos", value: "Uno\nDos", queda: "Hago pan" },
+]) {
+  test(caso, async () => {
+    const { arbol } = await montarFormulario({ ...COMPRADOR, bio: defaultValue }, { error: "Ese nombre no se puede usar" });
+    const bio = { name: "bio", value, defaultValue, style: {}, scrollHeight: 40 };
+    (buscarPorProp(arbol(), "name", "bio")[0]?.ref as { current: object }).current = bio;
+    const enviado = new FormData();
+    for (const [campo, valor] of Object.entries({ username: "ana", nombre: "Ana", bio: "Hago pan" })) enviado.set(campo, valor);
+    await (buscarElementos(arbol(), "form")[0]?.props?.action as (enviado: FormData) => Promise<void>)(enviado);
+    assert.equal(bio.value, queda);
+  });
+}
+
+test("lo que se toca antes de que cargue la página no vuelve atrás al volver a pintar", async () => {
+  const { arbol, cargar } = await montarFormulario(VENDEDOR);
+  // La casilla apagada no viaja.
+  cargar({ username: "ana_lopez", nombre: "Ana" });
+  assert.equal(buscarPorProp(arbol(), "name", "username")[0]?.value, "ana_lopez");
+  assert.equal(buscarPorProp(arbol(), "name", "es_vendedor")[0]?.checked, false);
+});
+
+test("con el aviso de desactivar abierto, se guarda lo que se corrige y no la copia de antes", async () => {
+  const { enviar, escribir, tocar, guardar } = await montarFormulario(VENDEDOR);
+  await enviar({ username: "ana", nombre: "Ana", bio: "La bio nueva" });
+  escribir({ username: "ana", nombre: "Ana María", bio: "La bio nueva" });
+  await tocar("Desactivar Modo Vendedor");
+  assert.equal(guardar.llamadas.length, 1);
+  assert.equal(guardar.llamadas[0]?.[0].get("nombre"), "Ana María");
+});
+
+test("con el aviso de desactivar abierto, si se borra el nombre no se guarda sin él", async () => {
+  const { enviar, escribir, tocar, guardar, leer } = await montarFormulario(VENDEDOR);
+  await enviar({ username: "ana", nombre: "Ana" });
+  escribir({ username: "ana", nombre: "" });
+  await tocar("Desactivar Modo Vendedor");
+  assert.deepEqual(guardar.llamadas, []);
+  assert.match(leer(), /tus publicaciones se pausarán/, "el aviso sigue abierto para confirmarlo al corregir");
+});
+
+test("si la página se repinta cuando ya vende en otra pantalla, nadie le pide desactivar nada", async () => {
+  // Cambiar el @ la repinta, y ahí llega el perfil de ahora.
+  const { arbol, enviar, guardar, leer, repintar } = await montarFormulario(COMPRADOR);
+  const seAbrio = () => buscarPorProp(arbol(), "name", "es_vendedor_al_abrir")[0]?.value;
+  assert.equal(seAbrio(), "no");
+  repintar(VENDEDOR);
+  assert.equal(seAbrio(), "no");
+  await enviar({ username: "ana", nombre: "Ana" });
+  assert.doesNotMatch(leer(), /tus publicaciones se pausarán/);
+  assert.equal(guardar.llamadas.length, 1);
+});
+
+test("si se desactivó y fallaron los enlaces, el formulario parte de lo que quedó guardado", async () => {
+  // Con «si», volver a marcar la casilla parecería no haberla tocado y no la encendería.
+  for (const [respuesta, dice, paraEmpezar] of [[{ error: "Fallaron los enlaces", perfilGuardado: true }, "no", 1], [{ error: "No se guardó" }, "si", 0]] as const) {
+    const { arbol, enviar, escribir, tocar } = await montarFormulario(VENDEDOR, respuesta);
+    await enviar({ username: "ana", nombre: "Ana" });
+    escribir({ username: "ana", nombre: "Ana" });
+    await tocar("Desactivar Modo Vendedor");
+    assert.equal(buscarPorProp(arbol(), "name", "es_vendedor_al_abrir")[0]?.value, dice);
+    assert.equal(buscarPorProp(arbol(), "href", "/empezar-a-vender").length, paraEmpezar);
+  }
+});
+
+test("dice con qué modo vendedor se abrió, para que uno viejo no lo cambie", async () => {
+  for (const [perfil, dice] of [[COMPRADOR, "no"], [VENDEDOR, "si"]] as const) {
+    const { arbol } = await montarFormulario(perfil);
+    assert.equal(buscarPorProp(arbol(), "name", "es_vendedor_al_abrir")[0]?.value, dice);
+  }
+});
+
+test("tocar la foto no quita el aviso de que el perfil no se guardó", async () => {
+  const { arbol, enviar, leer } = await montarFormulario(COMPRADOR, { error: "Ese nombre no se puede usar" });
+  const avisoDeLaFoto = (texto: string) => (buscarPorProp(arbol(), "conRecorte", true)[0]?.onError as (texto: string) => void)(texto);
+  await enviar({ username: "ana", nombre: "Ana" });
+  avisoDeLaFoto("");
+  assert.match(leer(), /Ese nombre no se puede usar/);
+  avisoDeLaFoto("No se pudo subir la foto.");
+  assert.match(leer(), /Ese nombre no se puede usar/);
+  assert.match(leer(), /No se pudo subir la foto\./);
 });
 
 test("cancelar el aviso de desactivar tampoco vacía el formulario ni guarda", async () => {

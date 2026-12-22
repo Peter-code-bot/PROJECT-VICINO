@@ -11,7 +11,8 @@
  * Un envio que NO se pudo confirmar (sin respuesta, tiempo agotado, 2xx sin
  * identificador, 5xx por una falla de Meta) se deja 'pendiente' a proposito: Meta
  * pudo haberlo mandado y cerrarlo como 'fallido' invitaria a reenviar un mensaje
- * que ya llego.
+ * que ya llego. Si salio, el webhook lo confirma: Meta repite en cada estado el id
+ * del mensaje, que va con el envio.
  *
  * marcarLeidaWhatsApp: pone a cero los no leidos y, si hay token, manda a Meta
  * la confirmacion de lectura del ultimo mensaje del cliente (mejor esfuerzo).
@@ -86,8 +87,8 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 /**
  * Cierra el envio y deja rastro si la base no lo acepto. Devuelve si quedo cerrado.
  *
- * Un fallo se intenta una vez mas: sin el wamid guardado, los estados que mande
- * Meta no encuentran su mensaje y se queda «sin confirmar» para siempre.
+ * Un fallo se intenta una vez mas: si no, el mensaje se queda «sin confirmar»
+ * hasta que Meta avise de su estado.
  */
 async function cerrar(
   supabase: Supabase,
@@ -100,9 +101,10 @@ async function cerrar(
     Sentry.captureException(error, { tags: { action: "responderWhatsApp", paso } });
     return false;
   }
-  if (data !== true && !primero.error) {
-    // Ya estaba cerrado (o no era suyo): no deberia pasar en este flujo. En el
-    // segundo intento si: el primero lo cerro y se perdio la respuesta.
+  if (data !== true && !primero.error && !args.p_wamid) {
+    // Ya no estaba pendiente. Con el wamid es normal: el aviso de Meta llego antes y
+    // lo confirmo. En el segundo intento tambien: el primero lo cerro y se perdio la
+    // respuesta. Si Meta lo rechazo, no deberia pasar.
     Sentry.captureMessage("cerrar_envio_whatsapp no encontro el mensaje pendiente", {
       level: "warning",
       tags: { action: "responderWhatsApp", paso },
@@ -169,13 +171,12 @@ export async function responderWhatsApp(input: unknown): Promise<ResultadoRespon
     return { ok: false, error: mensajeParaUsuario(CODIGO_SIN_CONFIGURAR) };
   }
 
-  const envio = await enviarTextoWhatsApp(config, { phoneNumberId, waId, texto });
+  const envio = await enviarTextoWhatsApp(config, { phoneNumberId, waId, texto, idPropio: mensajeId });
 
   if (!envio.ok && envio.sinConfirmar) {
     // No se sabe si salio: queda 'pendiente' (la bandeja lo pinta como
-    // "Sin confirmar") y NO se invita a reenviar. Si Meta lo mando, sus estados
-    // llegaran por webhook... sin fila que casar hasta que alguien lo cierre;
-    // por eso se avisa a Sentry para mirarlo.
+    // "Sin confirmar") y NO se invita a reenviar. Si Meta lo mando, el webhook lo
+    // confirma con su primer estado. Se avisa a Sentry por si se repite.
     const codigo = String(envio.codigo ?? "sin-codigo");
     Sentry.captureMessage("WhatsApp: envio sin confirmar", {
       level: "warning",

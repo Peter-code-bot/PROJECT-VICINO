@@ -2,7 +2,25 @@ export const LIMITE_LECTURA_MS = 15_000;
 /** El motivo del corte cuando el proceso estuvo suspendido con la lectura a medias. */
 export const LECTURA_SUSPENDIDA = "VICINO_READ_SUSPENDED";
 /** Un proceso ocupado retrasa un reloj milisegundos; uno suspendido, lo que tarde en despertar. */
-const RETRASO_DE_SUSPENSION_MS = 5_000;
+const HUECO_DE_SUSPENSION_MS = 5_000;
+
+/**
+ * Mira el reloj cada segundo y recuerda si el proceso se salto un tramo. Mirarlo
+ * solo al final no basta: si despierta a los 18 s, el corte de los 15 parece
+ * apenas atrasado; si despierta antes, ni eso.
+ */
+function vigilarSuspension(): { huboSuspension: () => boolean; parar: () => void } {
+  let ultimaVez = Date.now();
+  let suspendido = false;
+  const mirar = () => {
+    const ahora = Date.now();
+    suspendido ||= ahora - ultimaVez > HUECO_DE_SUSPENSION_MS;
+    ultimaVez = ahora;
+    return suspendido;
+  };
+  const pulso = setInterval(mirar, 1_000);
+  return { huboSuspension: mirar, parar: () => clearInterval(pulso) };
+}
 
 // Manifiesto de solo lectura: cuerpo efectivo STABLE de 20260826400000,
 // firma antigua retirada en 20260826410000. Solo SELECT, funciones integradas,
@@ -35,10 +53,9 @@ export function fetchConLimite(original: typeof fetch, supabaseUrl: string): typ
     const controller = new AbortController();
     const cancel = () => controller.abort(caller?.reason);
     caller?.addEventListener("abort", cancel, { once: true });
-    const inicio = Date.now();
+    const vigia = vigilarSuspension();
     const timer = setTimeout(() => {
-      const suspendido = Date.now() - inicio > LIMITE_LECTURA_MS + RETRASO_DE_SUSPENSION_MS;
-      controller.abort(new DOMException(suspendido ? LECTURA_SUSPENDIDA : "VICINO_READ_TIMEOUT", "TimeoutError"));
+      controller.abort(new DOMException(vigia.huboSuspension() ? LECTURA_SUSPENDIDA : "VICINO_READ_TIMEOUT", "TimeoutError"));
     }, LIMITE_LECTURA_MS);
     try {
       const response = await original(input, { ...init, signal: controller.signal });
@@ -52,6 +69,7 @@ export function fetchConLimite(original: typeof fetch, supabaseUrl: string): typ
       throw error;
     } finally {
       clearTimeout(timer);
+      vigia.parar();
       caller?.removeEventListener("abort", cancel);
     }
   };

@@ -27,6 +27,7 @@ const ACCIONES_INVITACIONES = "@/app/(marketplace)/comunidades/acciones-invitaci
 const REALES = [
   "@/hooks/use-infinite-cursor",
   "@/lib/avisar-error",
+  "@/lib/cortar-texto",
   "@/lib/sin-lanzar",
   "@/lib/comunidades/errores",
   "@/lib/comunidades/confirmar-nombre",

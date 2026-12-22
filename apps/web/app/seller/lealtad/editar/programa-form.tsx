@@ -1,14 +1,16 @@
 "use client";
 
-import { startTransition, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import {
   ETIQUETAS_PLANTILLA,
   LIMITES_LEALTAD,
   PALETA_LEALTAD,
   PLANTILLAS_LEALTAD,
+  unificarSaltosDeLinea,
   type ColorLealtad,
   type PlantillaLealtad,
 } from "@vicino/shared";
+import { conTope } from "@/lib/auth/con-tope";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { cn } from "@/lib/utils";
 import { TarjetaLealtad } from "@/components/lealtad/tarjeta-lealtad";
@@ -52,16 +54,36 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
   const enviandoRef = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // Lo que se toca antes de que cargue la página se queda en el campo sin pasar por
+  // `onChange`, y al volver a pintar React pondría lo de antes.
+  useEffect(() => {
+    if (!formRef.current) return;
+    const escrito = new FormData(formRef.current);
+    const leer = (campo: string) => String(escrito.get(campo) ?? "");
+    setNombre(leer("nombre"));
+    setPremio(leer("premio"));
+    setMetaTexto(leer("meta_sellos"));
+    setCondiciones(leer("condiciones"));
+    setColor(colorValido(leer("color")));
+    setPlantilla(plantillaValida(leer("plantilla")));
+  }, []);
 
   async function enviar(formData: FormData) {
     // Apagar el botón no basta: por `action` React no lo pinta hasta que la acción termina.
     if (enviandoRef.current) return;
     enviandoRef.current = true;
+    // Al cargar la página, React devuelve el <textarea> a lo guardado: si esto se envió
+    // antes, vuelve a su campo. Si ahí ya hay otra cosa, se siguió escribiendo y se queda.
+    setCondiciones((escrito) => unificarSaltosDeLinea(escrito) === unificarSaltosDeLinea(inicial?.condiciones ?? "")
+      ? String(formData.get("condiciones") ?? "")
+      : escrito);
     setError("");
     setEnviando(true);
     // Repetirlo no hace daño: la base guarda sobre el mismo programa, y sin cambios no crea versión.
     const resultado = await sinLanzar(
-      guardarPrograma(formData),
+      conTope(guardarPrograma(formData)),
       "No sabemos si el programa se guardó. Vuelve a guardarlo: no saldrá repetido.",
     );
     if (resultado?.error) {
@@ -76,10 +98,12 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
   return (
     <div className="grid gap-6 md:grid-cols-[1fr_minmax(0,320px)] md:items-start">
       <form
+        ref={formRef}
         // `action` recoge lo que se envíe antes de que cargue la página, pero al terminar
-        // React vacía los campos aunque haya error. Ya cargada se envía a mano, como en
-        // vender/product-form.tsx.
+        // React vacía los campos aunque haya error: `onReset` lo impide. Ya cargada se envía
+        // a mano, como en vender/product-form.tsx.
         action={enviar}
+        onReset={(event) => event.preventDefault()}
         onSubmit={(event) => {
           event.preventDefault();
           const formData = new FormData(event.currentTarget);
