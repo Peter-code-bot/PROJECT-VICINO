@@ -22,14 +22,14 @@ async function conEntorno(valores: Record<string, string | undefined>, fn: () =>
 
 type Correo = { subject: string; html: string; urgent?: boolean };
 
-async function cargarWebhook(emails: unknown[], { hayCuota = true } = {}) {
+async function cargarWebhook(emails: unknown[], agotada?: string) {
   return cargarReal<RouteModule>("app/api/admin/report-webhook/route.ts", {
     stubs: {
       "@sentry/nextjs": { captureMessage: () => {}, captureException: () => {} },
       "@/lib/rate-limit": {
         reportIpRateLimit: null,
         getClientIp: () => "192.0.2.1",
-        check: async () => ({ success: hayCuota }),
+        check: async (_limite: unknown, cuota: string) => ({ success: cuota !== agotada }),
       },
       "@/lib/email/resend": {
         escapeHtml: (s: string | null | undefined) => s ?? "",
@@ -132,20 +132,24 @@ const avisoDe = (reason: string, target_type = "listing") =>
     }),
   });
 
-test("con la cuota agotada, el correo de seguridad infantil sale igual y los demas esperan", async () => {
-  const emails: Correo[] = [];
+test("los correos de seguridad infantil llevan su propia cuota: los demas no se la gastan", async () => {
   await conEntorno({ SUPABASE_WEBHOOK_SECRET: "secreto-webhook-prueba" }, async () => {
-    const route = await cargarWebhook(emails, { hayCuota: false });
+    for (const [agotada, sale, espera] of [
+      ["webhook:192.0.2.1", "child_safety", "spam"],
+      ["webhook-urgente:192.0.2.1", "spam", "child_safety"],
+    ] as const) {
+      const emails: Correo[] = [];
+      const route = await cargarWebhook(emails, agotada);
 
-    const urgente = await route.POST(avisoDe("child_safety"));
-    assert.equal(urgente.status, 200);
-    assert.deepEqual(await urgente.json(), { ok: true, urgent: true, emailed: true });
-    assert.deepEqual(emails.map((e) => e.urgent), [true]);
+      const mandado = await route.POST(avisoDe(sale));
+      assert.equal(mandado.status, 200, agotada);
+      assert.deepEqual(emails.map((e) => e.urgent ?? false), [sale === "child_safety"]);
 
-    const otro = await route.POST(avisoDe("spam"));
-    assert.equal(otro.status, 429);
-    assert.equal(otro.headers.get("Retry-After"), "60");
-    assert.equal(emails.length, 1);
+      const frenado = await route.POST(avisoDe(espera));
+      assert.equal(frenado.status, 429, agotada);
+      assert.equal(frenado.headers.get("Retry-After"), "60");
+      assert.equal(emails.length, 1);
+    }
   });
 });
 

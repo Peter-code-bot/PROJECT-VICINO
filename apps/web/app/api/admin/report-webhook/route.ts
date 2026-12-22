@@ -7,8 +7,8 @@
  *
  * Behavior:
  *   - Verifica header x-webhook-secret contra SUPABASE_WEBHOOK_SECRET.
- *   - Si reason === 'child_safety' → email URGENTE inmediato (ni digest ni
- *     cuota por hora).
+ *   - Si reason === 'child_safety' → email URGENTE inmediato (sin digest y con
+ *     su propia cuota por hora).
  *   - Si recientemente (5 min) ya se enviaron >5 emails → coalesce:
  *     1 email "burst" y los siguientes en la ventana se omiten.
  *   - Resto → email normal inmediato.
@@ -182,19 +182,42 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const record: ReportRecord = parsedRecord.data;
+  const urgente = record.reason === "child_safety";
 
-  // 3. CSAM siempre dispara email URGENTE: no se incluye en burst dedup ni pasa
-  // por el freno de abajo, que comparten todos los reportes.
-  if (record.reason === "child_safety") {
+  // 3. Freno por IP, DESPUES del secreto.
+  //
+  // El orden importa: puesto antes, cualquiera podria agotarle la cuota al
+  // webhook legitimo de Supabase sin conocer el secreto, que es una denegacion
+  // de servicio sobre las notificaciones de moderacion — justo lo que no
+  // conviene apagar.
+  //
+  // Cubeta propia y holgada: el emisor legitimo es un solo origen y su
+  // cadencia la marca cuantos reportes entran. Esto no es la defensa, es el
+  // tope que impide que alguien con el secreto en la mano inunde la bandeja.
+  // Los de seguridad infantil llevan la suya, para que los demas no se la gasten.
+  const ipWebhook = getClientIp(request.headers);
+  const cuotaWebhook = await check(
+    reportIpRateLimit,
+    `${urgente ? "webhook-urgente" : "webhook"}:${ipWebhook}`,
+  );
+  if (!cuotaWebhook.success) {
+    return new NextResponse("Too Many Requests", {
+      status: 429,
+      headers: { "Retry-After": "60" },
+    });
+  }
+
+  // 4. CSAM siempre dispara email URGENTE (no se incluye en burst dedup)
+  if (urgente) {
     const urgentResult = await sendAdminEmail({
       ...renderUrgentEmail(record),
       urgent: true,
     });
 
     if (!urgentResult.sent) {
-      // Seguimos respondiendo 200: el trigger trg_reports_child_safety ya ocultó
-      // el target y dejó la fila en critical_reports, y notify_report_created
-      // dispara con net.http_post sin reintentos, así que un status de error no
+      // Seguimos respondiendo 200: el trigger trg_reports_child_safety ya dejó
+      // la fila en critical_reports, y notify_report_created dispara con
+      // net.http_post sin reintentos, así que un status de error no
       // reenviaría el correo — solo ensuciaría net._http_response. Lo que no
       // puede pasar es que el único canal de alerta muera en un console.error:
       // esto va a Sentry con el id del reporte para poder atenderlo a mano.
@@ -225,25 +248,6 @@ export async function POST(request: Request): Promise<Response> {
       { ok: true, urgent: true, emailed: urgentResult.sent },
       { status: 200 }
     );
-  }
-
-  // 4. Freno por IP, DESPUES del secreto.
-  //
-  // El orden importa: puesto antes, cualquiera podria agotarle la cuota al
-  // webhook legitimo de Supabase sin conocer el secreto, que es una denegacion
-  // de servicio sobre las notificaciones de moderacion — justo lo que no
-  // conviene apagar.
-  //
-  // Cubeta propia y holgada: el emisor legitimo es un solo origen y su
-  // cadencia la marca cuantos reportes entran. Esto no es la defensa, es el
-  // tope que impide que alguien con el secreto en la mano inunde la bandeja.
-  const ipWebhook = getClientIp(request.headers);
-  const cuotaWebhook = await check(reportIpRateLimit, `webhook:${ipWebhook}`);
-  if (!cuotaWebhook.success) {
-    return new NextResponse("Too Many Requests", {
-      status: 429,
-      headers: { "Retry-After": "60" },
-    });
   }
 
   // 5. Burst dedup
