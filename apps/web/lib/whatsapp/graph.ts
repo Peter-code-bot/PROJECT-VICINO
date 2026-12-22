@@ -51,6 +51,11 @@ export interface EnvioTexto {
   /** Numero del cliente como lo da Meta (digitos con lada, sin "+"). */
   waId: string;
   texto: string;
+  /**
+   * El id del mensaje en nuestra base. Meta lo repite en cada estado del envio, y con
+   * el se reconoce el mensaje aunque no hayamos recibido su wamid.
+   */
+  idPropio: string;
   /** wamid del mensaje al que se responde, si se quiere citar. */
   respondeA?: string | null;
 }
@@ -147,6 +152,7 @@ export async function enviarTextoWhatsApp(cliente: ClienteGraph, envio: EnvioTex
     to: `+${envio.waId}`,
     type: "text",
     text: { preview_url: false, body: texto },
+    biz_opaque_callback_data: envio.idPropio,
   };
   if (envio.respondeA && RE_WAMID.test(envio.respondeA)) {
     cuerpo.context = { message_id: envio.respondeA };
@@ -165,13 +171,8 @@ export async function enviarTextoWhatsApp(cliente: ClienteGraph, envio: EnvioTex
       return { ok: true, wamid };
     }
     // Meta acepto el mensaje pero no devolvio un identificador que podamos
-    // guardar: salio, pero no se puede confirmar ni seguir sus estados.
-    return fallo(
-      null,
-      `HTTP ${r.status}: respuesta sin identificador de mensaje usable`,
-      "WhatsApp aceptó el mensaje pero no devolvió su identificador; no se puede confirmar. No lo reenvíes todavía.",
-      true,
-    );
+    // guardar: se confirma cuando llegue su primer estado.
+    return fallo(null, `HTTP ${r.status}: respuesta sin identificador de mensaje usable`, MENSAJE_SIN_CONFIRMAR, true);
   }
 
   const { codigo, detalle } = leerError(r.json, cliente.token);

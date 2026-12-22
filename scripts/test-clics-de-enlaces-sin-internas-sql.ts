@@ -1,8 +1,8 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
 // Comprueba 20261223210000_clics_de_enlaces_sin_cuentas_internas: el toque de una cuenta interna,
-// o de quien se opuso a las estadisticas, en el enlace de un negocio no se guarda y la respuesta no
-// lo delata.
+// o de quien se opuso a las estadisticas, en el enlace de un negocio no se guarda y, por la app, la
+// respuesta es la misma que recibe cualquiera.
 //
 // Las tablas de toques, de cuentas internas y de oposicion, y la funcion de antes, salen de las
 // migraciones que las crearon, no de una copia. Todo se pide con SET ROLE, como desde la app.
@@ -178,11 +178,13 @@ async function main() {
     assert.deepEqual(await guardados(db), [true]);
   });
 
-  await check("si el cuerpo vivo no es el revisado, no se aplica nada", async () => {
+  await check("si el cuerpo vivo no es el revisado, no se aplica ni se revierte nada", async () => {
     const otro = "CREATE OR REPLACE FUNCTION registrar_clic_enlace_negocio(p_vendedor_id uuid, p_canal text) RETURNS boolean LANGUAGE sql AS 'SELECT false'";
     await db.exec(otro);
     const suHuella = await huella(db);
     await assert.rejects(aplicar(), /no es el revisado/);
+    await assert.rejects(db.exec(reversion), /no es el revisado/);
+    await db.exec("ROLLBACK");
     assert.equal(await huella(db), suHuella);
   });
 
