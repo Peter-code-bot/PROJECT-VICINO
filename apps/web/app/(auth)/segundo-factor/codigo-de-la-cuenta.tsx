@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CodigoDeFactor } from "@/components/admin/segundo-factor/codigo-de-factor";
 import { Button, clasesDeBoton } from "@/components/ui/button";
+import { usePaginaArrancada } from "@/hooks/use-pagina-arrancada";
 import { MINUTOS_SIN_CODIGO, type Etapa, type FactorMfa, type Fallo } from "@/lib/admin/segundo-factor";
 import { quitarFactores, verificarCodigo } from "@/lib/admin/segundo-factor-flujo";
 import { apiDeMfa, renovarSesion, reportarFallo, salirA } from "@/lib/admin/segundo-factor-navegador";
@@ -39,6 +40,7 @@ export function CodigoDeLaCuenta({ factores, verificada: verificadaAlAbrir, dest
   const [paso, setPaso] = useState<"codigo" | "quitar" | "quitado">("codigo");
   // Supabase puede contestar después del tope: solo entonces, y si la persona sigue en ese paso, se sigue sin ella.
   const entrando = useRef(false);
+  const arrancada = usePaginaArrancada();
   const volverA = rutaDelCodigo(destino);
 
   useEffect(() => {
@@ -79,7 +81,7 @@ export function CodigoDeLaCuenta({ factores, verificada: verificadaAlAbrir, dest
     </a>
   );
   const irAQuitar = (
-    <Button type="button" variant="ghost" className="min-h-11 w-full" onClick={() => setPaso("quitar")}>
+    <Button type="button" variant="ghost" disabled={!arrancada} className="min-h-11 w-full" onClick={() => setPaso("quitar")}>
       Quitar el segundo factor
     </Button>
   );

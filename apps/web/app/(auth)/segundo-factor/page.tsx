@@ -33,7 +33,7 @@ export default async function CodigoPage({ searchParams }: Props) {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-auth-page-bg px-4 py-12 text-foreground">
       <div className="w-full max-w-sm rounded-3xl border border-border bg-auth-card p-6">
-        <CodigoDeLaCuenta factores={factores} verificada={nivel?.currentLevel === "aal2"} destino={destino} />
+        <CodigoDeLaCuenta key={user.id} factores={factores} verificada={nivel?.currentLevel === "aal2"} destino={destino} />
       </div>
     </main>
   );

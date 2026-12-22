@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { usePaginaArrancada } from "@/hooks/use-pagina-arrancada";
 import { etiquetaDeFactor, type FactorMfa, type Fallo } from "@/lib/admin/segundo-factor";
 import { FormularioCodigo } from "./formulario-codigo";
 
@@ -16,6 +17,7 @@ interface Props {
 /** Elegir la app de autenticación, si hay varias, y escribir su código. */
 export function CodigoDeFactor({ factores, textoBoton, onVerificar, volverA }: Props) {
   const [elegido, setElegido] = useState(factores[0]?.id ?? "");
+  const arrancada = usePaginaArrancada();
   return (
     <>
       {factores.length > 1 ? (
@@ -29,6 +31,7 @@ export function CodigoDeFactor({ factores, textoBoton, onVerificar, volverA }: P
               <input
                 type="radio"
                 name="sf-factor"
+                disabled={!arrancada}
                 value={factor.id}
                 checked={elegido === factor.id}
                 onChange={() => setElegido(factor.id)}

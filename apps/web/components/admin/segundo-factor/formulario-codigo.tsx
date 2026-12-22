@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { usePaginaArrancada } from "@/hooks/use-pagina-arrancada";
 import { codigoCompleto, falloDeFormato, limpiarCodigo, type Fallo } from "@/lib/admin/segundo-factor";
 import { AvisoDeFallo } from "./aviso-de-fallo";
 
@@ -40,10 +41,11 @@ export function FormularioCodigo({ id, etiqueta, textoBoton, onEnviar, volverA, 
   const enCurso = useRef(false);
   const campo = useRef<HTMLInputElement>(null);
   const aviso = useRef<HTMLDivElement>(null);
+  const arrancada = usePaginaArrancada();
 
   useEffect(() => {
-    if (enfocarAlMontar) campo.current?.focus();
-  }, [enfocarAlMontar]);
+    if (enfocarAlMontar && arrancada) campo.current?.focus();
+  }, [enfocarAlMontar, arrancada]);
 
   // El aviso sale debajo del campo. Con el campo al borde de la pantalla quedaría
   // fuera o detrás de la barra, y solo se vería el campo vaciarse sin explicación.
@@ -99,6 +101,7 @@ export function FormularioCodigo({ id, etiqueta, textoBoton, onEnviar, volverA, 
           autoCorrect="off"
           spellCheck={false}
           enterKeyHint="done"
+          disabled={!arrancada}
           value={codigo}
           onChange={(evento) => {
             setCodigo(limpiarCodigo(evento.target.value));
@@ -114,7 +117,7 @@ export function FormularioCodigo({ id, etiqueta, textoBoton, onEnviar, volverA, 
         </p>
       </div>
       {fallo ? <AvisoDeFallo ref={aviso} id={idError} fallo={fallo} volverA={volverA} /> : null}
-      <Button type="submit" size="lg" loading={enviando} className="min-h-12 w-full">
+      <Button type="submit" size="lg" loading={enviando} disabled={!arrancada} className="min-h-12 w-full">
         {textoBoton}
       </Button>
     </form>

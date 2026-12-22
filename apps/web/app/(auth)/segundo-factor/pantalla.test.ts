@@ -7,6 +7,8 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { FactorMfa, Fallo } from "../../../lib/admin/segundo-factor";
 import { rutaDelCodigo } from "../../../lib/auth/segundo-factor-al-entrar";
 import { buscarElementos, buscarPorProp, cargarReal } from "../../../lib/pruebas/cargar-real";
@@ -25,8 +27,11 @@ function Pantalla() {
   return null;
 }
 
-/** Lo que recibe la pantalla, o a dónde manda la página. El cliente no tiene .from(): si mirara roles, lanzaría. */
-async function abrir(user: Usuario, { nivel = "aal1", next = "/vender" } = {}) {
+/** Lo que recibe la pantalla, o a dónde manda la página. */
+const abrir = async (...a: Parameters<typeof pintarPagina>) => (await pintarPagina(...a))?.props;
+
+/** El cliente no tiene .from(): si mirara roles, lanzaría. */
+async function pintarPagina(user: Usuario, { nivel = "aal1", next = "/vender" } = {}) {
   const pagina = await cargarReal<Pagina>("app/(auth)/segundo-factor/page.tsx", {
     stubs: {
       "next/navigation": { redirect: (ruta: string) => { throw new Error(`a ${ruta}`); } },
@@ -42,7 +47,7 @@ async function abrir(user: Usuario, { nivel = "aal1", next = "/vender" } = {}) {
     },
   });
   const arbol = await pagina.default({ searchParams: Promise.resolve({ next }) });
-  return buscarElementos(arbol, Pantalla)[0]?.props;
+  return buscarElementos(arbol, Pantalla)[0];
 }
 
 test("cualquier cuenta con factor verificado la ve, sin preguntar si es admin", async () => {
@@ -60,6 +65,13 @@ test("sin factor verificado no hay pantalla ni forma de configurar uno: sigue a 
 
 test("sin sesión pide entrar y regresa aquí", async () => {
   await assert.rejects(abrir(null), { message: `a /login?next=${encodeURIComponent(rutaDelCodigo("/vender"))}` });
+});
+
+test("al pasar a otra cuenta desde esta misma pantalla, empieza de cero", async () => {
+  // Solo cambia la consulta y Next conserva el estado: el código iría contra la app de la cuenta anterior.
+  const [ana, tienda] = await Promise.all(["ana", "tienda"].map((id) => pintarPagina({ id, factors: [factor("f1")] })));
+  assert.ok(ana?.key);
+  assert.notEqual(ana.key, tienda?.key);
 });
 
 // ---------------------------------------------------------------- la pantalla
@@ -111,7 +123,7 @@ async function montar({ verificada = false, factores = [factor("f1")], alVerific
       clearTimeout: (espera: NodeJS.Immediate) => clearImmediate(espera),
     },
     stubs: {
-      react: { ...pintor.react, useEffect: (efecto: () => unknown) => void efecto() },
+      react: { ...pintor.react, useEffect: (efecto: () => unknown) => void efecto(), useSyncExternalStore: (_suscribir: unknown, leer: () => unknown) => leer() },
       "@/components/ui/button": { Button: "button", clasesDeBoton: () => "" },
       "@/components/admin/segundo-factor/codigo-de-factor": { CodigoDeFactor: Formulario },
       "../confirmar-cuenta/cerrar-sesion": { CerrarSesion: () => null },
@@ -134,6 +146,19 @@ async function montar({ verificada = false, factores = [factor("f1")], alVerific
     },
   };
 }
+
+test("hasta que la página arranca no se puede escribir ni elegir: se perdería sin decirlo", async () => {
+  const { CodigoDeLaCuenta } = await cargarReal<typeof import("./codigo-de-la-cuenta")>("app/(auth)/segundo-factor/codigo-de-la-cuenta.tsx", {
+    stubs: { "../confirmar-cuenta/cerrar-sesion": { CerrarSesion: () => null } },
+  });
+  // Dos apps, el campo, «Continuar» y «Quitar»; ya verificada, solo «Quitar».
+  for (const [verificada, cuantos] of [[false, 5], [true, 1]] as const) {
+    const html = renderToStaticMarkup(createElement(CodigoDeLaCuenta, { factores: [factor("f1"), factor("f2")], verificada, destino: "/vender" }));
+    const controles = html.match(/<(?:input|button)\b[^>]*>/g) ?? [];
+    assert.equal(controles.length, cuantos, html);
+    assert.deepEqual(controles.filter((control) => !control.includes(' disabled=""')), []);
+  }
+});
 
 test("con el código bueno sigue a donde iba; con uno malo se queda y lo dice", async () => {
   const pantalla = await montar();
