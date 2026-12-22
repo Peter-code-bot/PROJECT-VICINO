@@ -233,9 +233,9 @@ for (const [caso, fallo] of [
 const canje = (respuesta: Respuesta) =>
   montar("app/seller/lealtad/confirmar-canje-form.tsx", "ConfirmarCanjeForm", {}, { archivo: "./actions", nombre: "confirmarCanje" }, respuesta);
 
-async function escribirCodigo(pantalla: Awaited<ReturnType<typeof canje>>) {
+function escribirCodigo(pantalla: Awaited<ReturnType<typeof canje>>) {
   (pantalla.primero("input").onChange as (evento: object) => void)({ target: { value: "123456" } });
-  await pantalla.enviar();
+  return pantalla.enviar();
 }
 
 test("si la llamada se queda colgada, cada pantalla lo dice y su botón vuelve", { timeout: 5_000 }, async () => {
@@ -250,10 +250,13 @@ test("si la llamada se queda colgada, cada pantalla lo dice y su botón vuelve",
   assert.equal(dePrograma.boton().apagado, false);
 
   const deCanje = await canje(COLGADA);
-  await escribirCodigo(deCanje);
+  const envio = escribirCodigo(deCanje);
+  // Con `useTransition` no volvería: su «en curso» espera a la llamada colgada.
+  assert.deepEqual(deCanje.boton(), { dice: "Confirmando…", apagado: true });
+  await envio;
   await new Promise((seguir) => setTimeout(seguir, 40));
   assert.match(deCanje.leer(), /No pudimos comprobar el resultado/);
-  assert.equal(deCanje.boton().apagado, false);
+  assert.deepEqual(deCanje.boton(), { dice: "Confirmar canje", apagado: false });
 });
 
 test("canje: si la llamada se corta, se dice y el código sigue escrito para repetirlo", async () => {
