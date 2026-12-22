@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import * as Sentry from "@sentry/nextjs";
 import type { RequestCardData } from "@/components/solicitudes/request-card";
 import { useSessionUI } from "@/components/layout/session-data-provider";
+import { reportarError } from "@/lib/observability/reportar";
 import { categoriasQueVende, oportunidadesDeVenta } from "@/lib/solicitudes/oportunidades";
 import { createClient } from "@/lib/supabase/client";
 import { useRefreshSignal, type RequestZone } from "./use-request-page";
@@ -34,7 +34,7 @@ export function useOportunidades(zone: RequestZone, userId: string) {
       guardarRef.current(nuevas);
     } catch (motivo) {
       if (!vigente()) return;
-      Sentry.captureException(motivo, { tags: { surface: "solicitudes", query: "oportunidades" } });
+      reportarError(motivo, { tags: { surface: "solicitudes", query: "oportunidades" } });
       // Lo que ya se veia se queda; useOportunidades solo dice que fallo si no hay nada que ensenar.
       setError(vende);
     }

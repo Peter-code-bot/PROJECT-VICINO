@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cargarReal, sentryEspia } from "../lib/pruebas/cargar-real";
+import { cargarReal, espia } from "../lib/pruebas/cargar-real";
 import { pintorDeCliente } from "../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso, type Fila, type Peticion, type RespuestaFalsa } from "../lib/pruebas/supabase-falso";
 
@@ -27,7 +27,7 @@ interface Caso {
   errores?: Record<string, RespuestaFalsa>; rpc?: RespuestaFalsa;
 }
 async function abrir({ publicadas = [publicada("ropa")], solicitudes = [], conOferta = [], guardadas = null, errores, rpc }: Caso) {
-  const sentry = sentryEspia();
+  const reportarError = espia<[unknown, object]>();
   const guardado: unknown[] = [];
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: { id: YO }, errores,
@@ -46,7 +46,7 @@ async function abrir({ publicadas = [publicada("ropa")], solicitudes = [], conOf
   const { useOportunidades } = await cargarReal<Gancho>("hooks/use-oportunidades.ts", {
     stubs: {
       react: { ...pintor.react, useCallback: (fn: unknown) => fn, useEffect: (efecto: () => void) => { efectos.push(efecto); } },
-      "@sentry/nextjs": sentry,
+      "@/lib/observability/reportar": { reportarError },
       "@/components/layout/session-data-provider": { useSessionUI: () => [guardadas, (valor: unknown) => guardado.push(valor)] },
       "@/lib/supabase/client": { createClient: () => cliente },
       "./use-request-page": { useRefreshSignal: () => {} },
@@ -58,7 +58,7 @@ async function abrir({ publicadas = [publicada("ropa")], solicitudes = [], conOf
   for (let i = 0; i < 60; i++) await new Promise((listo) => setImmediate(listo));
   const { requests, error } = vista.arbol() as unknown as ReturnType<Gancho["useOportunidades"]>;
   const pedidas = (recurso: string) => peticiones.filter((peticion: Peticion) => peticion.recurso === recurso);
-  return { ids: requests?.map(({ id }) => id) ?? null, error, guardado, reportes: sentry.captureException.llamadas.length, pedidas };
+  return { ids: requests?.map(({ id }) => id) ?? null, error, guardado, reportes: reportarError.llamadas.length, pedidas };
 }
 
 test("salen las de sus categorías, la más nueva primero, sin las propias ni las ya ofertadas", async () => {
