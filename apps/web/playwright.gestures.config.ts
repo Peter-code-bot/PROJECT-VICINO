@@ -12,6 +12,7 @@ export default defineConfig({
   use: {
     channel: "chrome",
     headless: true,
+    screenshot: "only-on-failure",
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,

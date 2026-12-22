@@ -9,11 +9,12 @@ name: Pruebas de navegador
 # pasos van en fila y el primero que falla detiene a los demas: asi un fallo de
 # un lado no tapa uno del otro.
 #
-# Chrome es el que ya trae ubuntu-latest: las cinco configuraciones piden
+# Chrome es el que ya trae ubuntu-latest: todas las configuraciones piden
 # `channel: "chrome"`. No se baja ningun navegador.
 #
-# Una prueba nueva entra sola si se agrega al testMatch de una de estas cinco.
-# Las que necesitan servidor o cuentas (playwright.config.ts) no van aqui.
+# Una prueba nueva entra sola si se agrega al testMatch de una de estas; en la de
+# phases hay que nombrarla abajo. Quedan fuera las que necesitan una app
+# compilada, un servidor o cuentas: phases-location y las de playwright.config.ts.
 
 on:
   pull_request:
@@ -41,10 +42,12 @@ jobs:
         include:
           - grupo: inicio, mapa y comunidades
             carpeta: pantallas
-            configuraciones: playwright.frontend.config.ts
+            configuraciones: |
+              playwright.frontend.config.ts
+              playwright.phases.config.ts phases-publication-map phases-session
           - grupo: gestos, metricas, resenas y telefono
             carpeta: gestos
-            configuraciones: >-
+            configuraciones: |
               playwright.gestures.config.ts
               tests/behavior-metrics.playwright.config.ts
               tests/reviews-ui.playwright.config.ts
@@ -71,11 +74,12 @@ jobs:
           CAPTURAS: ${{ runner.temp }}/capturas
         run: |
           rojo=0
-          for configuracion in $CONFIGURACIONES; do
-            echo "##### $configuracion"
-            pnpm exec playwright test -c "$configuracion" --workers=3 --reporter=list,github \
-              --output "$CAPTURAS/$(basename "$configuracion" .config.ts)" || rojo=1
-          done
+          while read -r configuracion pruebas; do
+            [ -n "$configuracion" ] || continue
+            echo "##### $configuracion $pruebas"
+            pnpm exec playwright test -c "$configuracion" $pruebas --forbid-only --workers=3 --reporter=list,github \
+              --output "$CAPTURAS/$(basename "$configuracion" .config.ts)" < /dev/null || rojo=1
+          done <<< "$CONFIGURACIONES"
           exit $rojo
 
       # Las capturas son de datos inventados en las propias pruebas.
