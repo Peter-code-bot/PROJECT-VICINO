@@ -45,10 +45,13 @@ const sinRespuesta: typeof fetch = (_url, init) =>
 /** Un proceso despierto ve pasar cada segundo; uno suspendido se los salta y despierta de golpe. */
 const despierto = (segundos: number): number[] => Array.from({ length: segundos }, () => 1_000);
 
+type Reloj = "setTimeout" | "setInterval" | "Date";
+const RELOJES: Reloj[] = ["setTimeout", "setInterval", "Date"];
+
 /** Lo que llega a Sentry de dos lecturas sin respuesta si el tiempo pasa con estos saltos, en ms. */
-async function sinContestar(t: TestContext, saltos: number[]) {
+async function sinContestar(t: TestContext, saltos: number[], relojes = RELOJES) {
   enviados = [];
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
+  t.mock.timers.enable({ apis: relojes, now: Date.now() });
   const cliente = createClient(SUPABASE, "llave-anonima-sintetica", {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: fetchConLimite(sinRespuesta, SUPABASE) },
@@ -78,20 +81,26 @@ for (const [caso, saltos] of [
   });
 }
 
-// Mientras atiende a alguien, Vercel no suspende la funcion: si durmio, nadie esperaba.
+// Si durmio es que ya no atendia a nadie: esa lectura no la esperaba nadie.
 for (const [caso, saltos] of [
   ["desperto a los 51 s", [51_000]],
   ["desperto a los 18 s", [18_000]],
-  ["desperto antes de los 15 s y la respuesta ya se habia perdido", [13_000, ...despierto(2)]],
+  ["desperto a los 6 s, con la respuesta ya perdida", [6_000, ...despierto(9)]],
 ] as const) {
   test(`la funcion estuvo suspendida y ${caso}: no se reporta`, async (t) => {
     assert.deepEqual(await sinContestar(t, [...saltos]), []);
   });
 }
 
+// Dormido en el ultimo segundo, el corte salta antes que la siguiente mirada. Con
+// el intervalo de verdad, que aqui no alcanza a marcar, solo queda la del corte.
+test("si el corte llega antes que la siguiente mirada, el mismo nota que durmio: no se reporta", async (t) => {
+  assert.deepEqual(await sinContestar(t, [18_000], ["setTimeout", "Date"]), []);
+});
+
 // Son todas las lecturas de la app, tambien en el telefono: un reloj olvidado por cada una se acumularia.
 test("contestada, fallida, cortada o cancelada, la lectura no deja ningun reloj corriendo", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
+  t.mock.timers.enable({ apis: RELOJES, now: Date.now() });
   const abiertos = new Set<unknown>();
   const { setInterval: abrir, clearInterval: cerrar } = globalThis;
   t.mock.method(globalThis, "setInterval", (hacer: () => void, ms: number) => {
