@@ -76,7 +76,7 @@ export function PresenciaPanelCapture() {
       const solicitud = new AbortController();
       enVuelo = solicitud;
       let espera = INTERVALO_MS;
-      const limite = setTimeout(() => solicitud.abort(), LIMITE_RPC_MS);
+      const limite = setTimeout(() => solicitud.abort(new DOMException("VICINO_METRICA_TIMEOUT", "TimeoutError")), LIMITE_RPC_MS);
       try {
         if (protocolo !== "legado" || Date.now() >= comprobarProtocoloEn) {
           intentoEntrada = true;

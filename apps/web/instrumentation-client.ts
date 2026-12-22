@@ -28,11 +28,10 @@ const isCapacitor =
  */
 const sentryParaSupabase = {
   startInactiveSpan: Sentry.startInactiveSpan,
-  // Una consulta que cortamos nosotros no es un fallo, pero supabase-js la
-  // devuelve como error y la integracion la reportaba (VICINO-WEB-20 y 21): el
-  // latido de presencia al ocultar la pantalla y las metricas del panel al salir
-  // o al pasar su limite. Un limite que si deba avisar aborta con un
-  // TimeoutError, como fetchConLimite.
+  // Una consulta que cancelamos no es un fallo, pero supabase-js la devuelve
+  // como error y la integracion la reportaba (VICINO-WEB-20 y 21): el latido de
+  // presencia al ocultar la pantalla. Lo que se corta por tiempo aborta con un
+  // TimeoutError, como fetchConLimite, y si avisa.
   captureException: (error: unknown, pista?: Parameters<typeof Sentry.captureException>[1]) =>
     error instanceof Error && error.message.startsWith("AbortError: ") ? undefined : Sentry.captureException(error, pista),
   addBreadcrumb: Sentry.addBreadcrumb,

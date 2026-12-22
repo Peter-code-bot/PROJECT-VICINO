@@ -3,8 +3,9 @@
  *
  * @supabase/sentry-js-integration reporta todo `res.error`, y supabase-js
  * devuelve como error tambien la peticion que cortamos con abort(). El latido de
- * presencia lo hace cada vez que la pantalla se oculta, y las metricas, al salir
- * o al pasar su limite: Sentry recibia «AbortError» sin que nada fallara.
+ * presencia lo hace cada vez que la pantalla se oculta: Sentry recibia
+ * «AbortError» sin que nada fallara. Lo que se corta por tiempo si es un fallo y
+ * se sigue reportando, con su nombre.
  *
  * Pasa por el instrumentation-client.ts real, con la integracion y supabase-js
  * reales. DSN sintetico, transporte y fetch de mentira: nada sale a la red.
@@ -14,6 +15,7 @@ import { createRequire } from "node:module";
 import test, { before, beforeEach } from "node:test";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@supabase/supabase-js";
+import { cargarReal } from "../pruebas/cargar-real";
 
 const requerir = createRequire(import.meta.url);
 
@@ -53,7 +55,9 @@ function supabaseCon(fetchFalso: typeof fetch) {
 /** Una peticion que no contesta hasta que la cortan, como la de un navegador. */
 const queEspera: typeof fetch = (_url, init) =>
   new Promise((_responder, fallar) => {
-    init?.signal?.addEventListener("abort", () => fallar(init.signal?.reason), { once: true });
+    const cortar = () => fallar(init?.signal?.reason);
+    if (init?.signal?.aborted) cortar();
+    init?.signal?.addEventListener("abort", cortar, { once: true });
   });
 
 test("cancelar el latido no llega a Sentry, y quien lo pidio sigue viendo el error", async () => {
@@ -74,3 +78,81 @@ test("lo que si es un fallo se sigue reportando: tiempo agotado, red y rechazo d
   // Sentry no garantiza el orden en que entrega los eventos.
   assert.deepEqual(errores.map((mensaje) => mensaje.split(":")[0]).sort(), ["TimeoutError", "TypeError", "permission denied"]);
 });
+
+/** Un modulo de metricas real, con sesion, la pantalla visible, la red colgada y un reloj que adelanta la prueba. */
+async function montar<T>(ruta: string) {
+  const unTurno = () => new Promise((seguir) => setImmediate(seguir));
+  const programados = new Map<number, { hacer: () => void; ms: number }>();
+  let siguiente = 0;
+  let entrar: (evento: string, sesion: object) => void = () => {};
+  const base = supabaseCon(queEspera);
+  const cliente = {
+    rpc: base.rpc.bind(base),
+    auth: { onAuthStateChange: (oyente: typeof entrar) => { entrar = oyente; return { data: { subscription: { unsubscribe() {} } } }; } },
+  };
+  const pantalla = Object.assign(new EventTarget(), { visibilityState: "visible", querySelector: () => null });
+  const modulo = await cargarReal<T>(ruta, {
+    stubs: {
+      react: {
+        useEffect: (efecto: () => void) => { efecto(); },
+        useRef: (current: unknown) => ({ current }),
+        useState: (inicial: unknown) => [inicial, () => {}],
+      },
+      "next/navigation": { usePathname: () => "/", useSearchParams: () => new URLSearchParams() },
+      "@capacitor/core": { Capacitor: { isNativePlatform: () => false } },
+      "@/lib/supabase/client": { createClient: () => cliente },
+      "./info-metrica": { InfoMetrica: () => null },
+    },
+    globales: {
+      document: pantalla,
+      window: new EventTarget(),
+      navigator: { onLine: true },
+      process: { env: { NEXT_PUBLIC_VICINO_COMPRA_PANEL_ENABLED: "true" } },
+      setTimeout: (hacer: () => void, ms: number) => { programados.set(++siguiente, { hacer, ms }); return siguiente; },
+      clearTimeout: (id: number) => { programados.delete(id); },
+    },
+  });
+  return {
+    modulo,
+    pantalla,
+    entrar: () => entrar("SIGNED_IN", { user: { id: "u1", is_anonymous: false } }),
+    async pasar(ms: number) {
+      for (const [id, tarea] of [...programados]) {
+        if (tarea.ms === ms && programados.delete(id)) tarea.hacer();
+      }
+      for (let i = 0; i < 20; i++) await unTurno();
+    },
+  };
+}
+
+test("el latido que se corta al ocultar la pantalla no avisa", async () => {
+  const { modulo, pantalla, entrar, pasar } = await montar<{ PresenciaPanelCapture: () => null }>("components/metricas/presencia-panel-capture.tsx");
+  modulo.PresenciaPanelCapture();
+  entrar();
+  await pasar(0);
+  pantalla.visibilityState = "hidden";
+  pantalla.dispatchEvent(new Event("visibilitychange"));
+  await pasar(0);
+  await Sentry.flush(2_000);
+  assert.deepEqual(errores, []);
+});
+
+const UUID = "22222222-2222-4222-8222-222222222222";
+const LIMITES: Array<[que: string, ruta: string, empezar: (modulo: never) => unknown, espera: number | null, limite: number]> = [
+  ["el latido de presencia", "components/metricas/presencia-panel-capture.tsx", (m: { PresenciaPanelCapture: () => null }) => m.PresenciaPanelCapture(), 0, 6_000],
+  ["una interaccion", "components/metricas/interacciones-sesion-capture.tsx", (m: { InteraccionesSesionCapture: () => null }) => m.InteraccionesSesionCapture(), 0, 5_000],
+  ["el panel de «Activos ahora»", "components/metricas/presencia-panel.tsx", (m: { PresenciaPanel: (p: object) => unknown }) => m.PresenciaPanel({ inicial: { estado: "disponible", total: 1 } }), 4_000, 8_000],
+  ["el toque de Comprar", "lib/atribucion/compra-panel-captura.ts", (m: { registrarToqueCompra: (p: string, k: string) => unknown }) => m.registrarToqueCompra(UUID, UUID), null, 4_000],
+];
+
+for (const [que, ruta, empezar, espera, limite] of LIMITES) {
+  test(`${que} que no contesta en ${limite / 1_000} s si avisa, como tiempo agotado`, async () => {
+    const { modulo, entrar, pasar } = await montar<never>(ruta);
+    void empezar(modulo);
+    entrar();
+    if (espera !== null) await pasar(espera);
+    await pasar(limite);
+    await Sentry.flush(2_000);
+    assert.deepEqual(errores, ["TimeoutError: VICINO_METRICA_TIMEOUT"]);
+  });
+}
