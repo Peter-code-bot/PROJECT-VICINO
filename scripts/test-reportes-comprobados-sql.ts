@@ -1,6 +1,6 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
-// Comprueba 20261222013000_reportes_comprobados: que lo reportado existe y es de
+// Comprueba 20261222160000_reportes_comprobados: que lo reportado existe y es de
 // otra persona, aunque quien reporta ya no lo vea; que los reportes de seguridad
 // infantil se guardan siempre; cuantos correos salen, y que pasa con los reportes de
 // un evento cuando se borra su hilo.
@@ -20,7 +20,7 @@ import {
 } from "./lib/pglite-moderacion";
 import { correos, crearBaseDeReportes, fallaAlCambiar } from "./lib/pglite-reportes";
 
-const NOMBRE = "20261222013000_reportes_comprobados";
+const NOMBRE = "20261222160000_reportes_comprobados";
 const MIGRACION = `supabase/migrations/${NOMBRE}.sql`;
 const REVERSION = `docs/rollback/${NOMBRE}_rollback.sql`;
 

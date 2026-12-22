@@ -1,4 +1,4 @@
--- Reversion de 20261222013000_reportes_comprobados.sql
+-- Reversion de 20261222160000_reportes_comprobados.sql
 --
 -- Devuelve a como estaban las tres funciones y la politica que cambio, y sus
 -- comentarios; quita la funcion nueva, su disparador y la regla del comentario, y
@@ -217,6 +217,6 @@ COMMENT ON FUNCTION vicino_guard.hilo_pasa_sus_reportes() IS
   'BEFORE DELETE en community_posts, solo publicaciones de muro (trigger hilo_pasa_sus_reportes). Si es el hilo de un evento, sus reportes pendientes o en revision pasan a apuntar al evento, salvo que esa persona ya lo hubiera reportado. Un fallo solo avisa: borrar la publicacion no depende de esto.';
 
 DELETE FROM supabase_migrations.schema_migrations
- WHERE version = '20261222013000';
+ WHERE version = '20261222160000';
 
 COMMIT;

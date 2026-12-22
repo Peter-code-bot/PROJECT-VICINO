@@ -433,7 +433,7 @@ jobs:
         run: pnpm exec tsx scripts/test-chat-bloqueo-y-permisos-sql.ts
 
       # Moderacion desde el panel (20261221201500, 20261221203500,
-      # 20261221203600, 20261221220500 y 20261222013000): quien modera no decide
+      # 20261221203600, 20261221220500 y 20261222160000): quien modera no decide
       # sobre su propio contenido, los reportes cambian de estado solo por los
       # RPC, cada veredicto y cada aviso a la autoridad deja su fila en la
       # bitacora, un evento de comunidad se reporta, se oculta y se restaura por

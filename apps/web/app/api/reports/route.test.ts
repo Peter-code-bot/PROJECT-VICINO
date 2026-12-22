@@ -1,6 +1,6 @@
 /**
  * POST /api/reports. Qué se puede reportar lo decide la base al guardar
- * (20261222013000): la ruta no busca antes el contenido, porque con la sesión de
+ * (20261222160000): la ruta no busca antes el contenido, porque con la sesión de
  * la persona no encontraría lo que ya no ve, y traduce lo que la base contesta.
  * También, qué tope lleva aquí cada reporte.
  */

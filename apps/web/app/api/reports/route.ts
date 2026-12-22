@@ -13,7 +13,7 @@
  *   4. INSERT en public.reports con auth.uid() como reporter_id, que es lo que
  *      valida la RLS users_can_create_reports.
  *   5. Qué se puede reportar lo decide la base en trg_reports_contenido
- *      (20261222013000): que exista y no sea propio. Aquí no se busca antes: con
+ *      (20261222160000): que exista y no sea propio. Aquí no se busca antes: con
  *      la sesión de la persona no aparecería lo que ya no ve, y también se puede
  *      reportar.
  *   6. trg_reports_ritmo repite para cualquier sesión el tope de 10/hora por

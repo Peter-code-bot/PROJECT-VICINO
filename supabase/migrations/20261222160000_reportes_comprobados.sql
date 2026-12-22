@@ -25,9 +25,9 @@
 -- traduce lo que la base contesta.
 --
 -- Sin BEGIN/COMMIT: la transaccion la pone quien la aplica.
--- Reversion: docs/rollback/20261222013000_reportes_comprobados_rollback.sql
+-- Reversion: docs/rollback/20261222160000_reportes_comprobados_rollback.sql
 -- Prueba: scripts/test-reportes-comprobados-sql.ts
--- Se puede repetir mientras no se haya aplicado 20261222014500, que parte de esta.
+-- Se puede repetir mientras no se haya aplicado 20261222170000, que parte de esta.
 
 SET LOCAL lock_timeout = '5s';
 
@@ -150,7 +150,7 @@ ALTER POLICY "users_can_create_reports" ON public.reports
   WITH CHECK ((select auth.uid()) = reporter_id);
 
 COMMENT ON FUNCTION vicino_guard.puedo_ver_evento(uuid) IS
-  'Sin uso desde 20261222013000: la llamaba la politica users_can_create_reports.';
+  'Sin uso desde 20261222160000: la llamaba la politica users_can_create_reports.';
 
 DO $limite$
 BEGIN

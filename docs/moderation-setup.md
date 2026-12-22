@@ -45,7 +45,7 @@ por email y flujo CSAM.
 - `supabase/migrations/20261221220500_reportes_ritmo_y_aviso_anotado.sql`
   Hasta 10 reportes por hora y por cuenta, contados al guardar, y la fila de
   `audit_log` del aviso a la autoridad en la misma transacción que el aviso.
-- `supabase/migrations/20261222013000_reportes_comprobados.sql`
+- `supabase/migrations/20261222160000_reportes_comprobados.sql`
   Qué se puede reportar lo decide la base al guardar: lo que existe y no es
   propio, lo vea o no en ese momento quien reporta; un mensaje, solo quien está en
   esa conversación. Los de seguridad infantil no entran en el tope de 10: se
@@ -335,7 +335,7 @@ pasa a ser `reviews.is_hidden` y `public.reports`.
 `lib/rate-limit.ts` usa Upstash Redis. Además, la base cuenta los reportes de
 cada cuenta al guardarlos (`20261221220500`), así que ese tope vale aunque
 Upstash no responda. Los de seguridad infantil no entran en ninguno de los dos
-(`20261222013000`).
+(`20261222160000`).
 
 ### 6.4 Migrar ReportModal a Drawer
 **Cuándo:** cuando se ejecute el bloque de a11y estructural (Bloque 7).
