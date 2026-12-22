@@ -15,7 +15,7 @@
  * anida, y fallaCon solo corre dentro de sinRastro. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -48,6 +48,15 @@ let tests = 0;
 export const migration = (name: string): Promise<string> =>
   readFile(path.join(root, "supabase/migrations", name), "utf8");
 export const reversa = (name: string): Promise<string> => readFile(path.join(root, "docs/rollback", name), "utf8");
+
+/** Las migraciones de pagos, `<version>_pagos_<tema>.sql`, en orden de version. */
+export async function migracionesPagos(): Promise<string[]> {
+  return (await readdir(path.join(root, "supabase/migrations")))
+    .filter((nombre) => /^\d{14}_pagos_\w+\.sql$/.test(nombre)).sort();
+}
+
+/** La reversa de una migracion: docs/rollback/<migracion>_rollback.sql. */
+export const nombreReversa = (migracion: string): string => migracion.replace(/\.sql$/, "_rollback.sql");
 
 /** Pruebas que pasaron hasta ahora (el runner imprime el total al final). */
 export function cuentaPruebas(): number {
