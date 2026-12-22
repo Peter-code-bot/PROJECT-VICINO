@@ -25,11 +25,14 @@ const SITIO = "https://vicinomarket.com";
 const DSN_SINTETICO = "https://llave@o1.ingest.us.sentry.io/1";
 
 type Regla = (typeof reglasPorDefecto)[number];
+/** Directiva -> fuentes permitidas. */
+type Politica = Map<string, string[]>;
 
 /** next.config.ts tal cual, evaluado como en un despliegue de ese entorno. */
-async function configuracion(entorno: "production" | "preview") {
-  const antes = { VERCEL_ENV: process.env.VERCEL_ENV, NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN };
-  Object.assign(process.env, { VERCEL_ENV: entorno, NEXT_PUBLIC_SENTRY_DSN: DSN_SINTETICO });
+async function configuracion(entorno: "production" | "preview", supabase = "https://ref.supabase.co") {
+  const nuevas = { VERCEL_ENV: entorno, NEXT_PUBLIC_SENTRY_DSN: DSN_SINTETICO, NEXT_PUBLIC_SUPABASE_URL: supabase };
+  const antes = Object.fromEntries(Object.keys(nuevas).map((nombre) => [nombre, process.env[nombre]]));
+  Object.assign(process.env, nuevas);
   try {
     let propias: Regla[] = [];
     const { default: nextConfig } = await cargarReal<{ default: NextConfig }>("next.config.ts", {
@@ -57,24 +60,30 @@ async function cabeceras(nextConfig: NextConfig, ruta: string) {
   return (await unstable_getResponseFromNextConfig({ url: `${SITIO}${ruta}`, nextConfig })).headers;
 }
 
-/** Directiva -> fuentes permitidas. */
-function leer(politica: string | null): Map<string, string[]> {
+async function politicaDe(...despliegue: Parameters<typeof configuracion>): Promise<Politica> {
+  const { nextConfig } = await configuracion(...despliegue);
+  const texto = (await cabeceras(nextConfig, "/")).get("content-security-policy") ?? "";
   return new Map(
-    (politica ?? "").split(";").map((trozo) => {
+    texto.split(";").map((trozo) => {
       const [directiva = "", ...fuentes] = trozo.trim().split(/\s+/);
       return [directiva, fuentes];
     }),
   );
 }
 
-/** Lo justo de la regla del navegador: esquema suelto, host exacto y *.host. */
-function cabe(politica: Map<string, string[]>, directiva: string, href: string): boolean {
-  const { protocol, hostname } = new URL(href);
-  return (politica.get(directiva) ?? []).some((fuente) => {
-    if (fuente === protocol) return true;
+/** No heredan de default-src: si faltan, el navegador no limita nada. */
+const SIN_RESERVA = new Set(["form-action", "base-uri"]);
+
+/** Lo justo de la regla del navegador: comodin, esquema suelto, host exacto y *.host. */
+function cabe(politica: Politica, directiva: string, href: string): boolean {
+  const reserva = SIN_RESERVA.has(directiva) ? undefined : politica.get("default-src");
+  const { protocol, host } = new URL(href);
+  return (politica.get(directiva) ?? reserva ?? ["*"]).some((fuente) => {
+    if (fuente === "*" || fuente === protocol) return true;
     const partes = /^([a-z]+:)\/\/(\*\.)?([^/]+)$/.exec(fuente);
     if (!partes || partes[1] !== protocol) return false;
-    return partes[2] ? hostname.endsWith(`.${partes[3]}`) : hostname === partes[3];
+    if (partes[3] === "*") return true;
+    return partes[2] ? host.endsWith(`.${partes[3]}`) : host === partes[3];
   });
 }
 
@@ -92,18 +101,18 @@ test("la politica bloquea en toda ruta, sin que ninguna regla la pise", async ()
 });
 
 test("en produccion lo bloqueado se avisa a Sentry; en una vista previa, no", async () => {
-  const produccion = leer((await cabeceras((await configuracion("production")).nextConfig, "/")).get("content-security-policy"));
+  const produccion = await politicaDe("production");
   assert.deepEqual(produccion.get("report-uri"), ["https://o1.ingest.us.sentry.io/api/1/security/?sentry_key=llave"]);
 
-  const previa = leer((await cabeceras((await configuracion("preview")).nextConfig, "/")).get("content-security-policy"));
+  const previa = await politicaDe("preview");
   assert.deepEqual(previa.get("default-src"), ["'self'"]);
   assert.equal(previa.has("report-uri"), false);
 });
 
 test("cabe lo que la app usa y no lo ajeno", async () => {
-  const politica = leer((await cabeceras((await configuracion("production")).nextConfig, "/")).get("content-security-policy"));
+  const politica = await politicaDe("production");
 
-  const usa: Array<[directiva: string, href: string]> = [
+  const usa:Array<[directiva: string, href: string]> = [
     ["img-src", "https://ref.supabase.co/storage/v1/object/public/product-media/a.jpg"],
     ["img-src", "https://lh3.googleusercontent.com/a/foto"],
     ["img-src", `blob:${SITIO}/1`],
@@ -128,14 +137,26 @@ test("cabe lo que la app usa y no lo ajeno", async () => {
   ];
   for (const [directiva, href] of usa) assert.equal(cabe(politica, directiva, href), true, `${directiva} ${href}`);
 
-  const ajeno: Array<[directiva: string, href: string]> = [
-    // Lo inyecta el navegador interno de Instagram (VICINO-WEB-1J).
-    ["script-src", "https://connect.facebook.net/en_US/pcm.js"],
-    ["connect-src", "https://ajeno.example/"],
-    ["frame-src", "https://ajeno.example/"],
-    ["form-action", "https://ajeno.example/"],
-  ];
-  for (const [directiva, href] of ajeno) assert.equal(cabe(politica, directiva, href), false, `${directiva} ${href}`);
+  // Lo inyecta el navegador interno de Instagram (VICINO-WEB-1J).
+  assert.equal(cabe(politica, "script-src", "https://connect.facebook.net/en_US/pcm.js"), false);
+  for (const directiva of [
+    "script-src", "style-src", "img-src", "media-src", "font-src", "connect-src", "frame-src", "worker-src", "object-src",
+    "form-action", "base-uri",
+  ]) {
+    assert.equal(cabe(politica, directiva, "https://ajeno.example/"), false, directiva);
+  }
+  assert.deepEqual(politica.get("frame-ancestors"), ["'none'"]);
+});
+
+test("con un Supabase en esta maquina la app tambien cabe, y solo entonces", async () => {
+  const local = await politicaDe("preview", "http://127.0.0.1:54321");
+  assert.equal(cabe(local, "connect-src", "http://127.0.0.1:54321/rest/v1/chats"), true);
+  assert.equal(cabe(local, "connect-src", "ws://127.0.0.1:54321/realtime/v1/websocket"), true);
+  assert.equal(cabe(local, "img-src", "http://127.0.0.1:54321/storage/v1/object/public/a.jpg"), true);
+  assert.equal(cabe(local, "media-src", "http://127.0.0.1:54321/storage/v1/object/public/a.mp4"), true);
+
+  const produccion = await politicaDe("production");
+  assert.equal([...produccion.values()].flat().some((fuente) => /^(http|ws):/.test(fuente)), false);
 });
 
 /**
@@ -157,7 +178,7 @@ function reglaQueContesta(propias: Regla[], href: string): string | undefined {
       return casa !== null && (sameOrigin || casa.index === 0);
     }
     return typeof urlPattern === "function" && Boolean(urlPattern(opciones as unknown as Parameters<typeof urlPattern>[0]));
-  })?.options?.cacheName;
+  })?.options?.cacheName ?? undefined;
 }
 
 test("el service worker no vuelve a pedir lo de otros sitios, salvo lo de Supabase", async () => {

@@ -338,17 +338,26 @@ function sentryCspReportUri(): string | null {
 const cspReportUri =
   process.env.VERCEL_ENV === "production" ? sentryCspReportUri() : null;
 
+/**
+ * Supabase en esta maquina (`supabase start`) va por http y no cabe en
+ * *.supabase.co. Entra solo si la app apunta a el: en produccion queda vacio.
+ */
+const supabaseLocal =
+  /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?=\/|$)/.exec(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "")?.[0];
+const mediosLocales = supabaseLocal ? ` ${supabaseLocal}` : "";
+const conexionesLocales = supabaseLocal ? ` ${supabaseLocal} ${supabaseLocal.replace("http:", "ws:")}` : "";
+
 const cspDirectives = [
   "default-src 'self'",
   // js.stripe.com: Payment Element de /pagar (Pago al recibir); su iframe y el
   // de 3D Secure van en frame-src, y la API en connect-src.
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.apple-mapkit.com https://js.stripe.com https://*.js.stripe.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.supabase.co https://firebasestorage.googleapis.com https://picsum.photos https://i.pravatar.cc https://images.unsplash.com https://*.googleusercontent.com https://*.apple-mapkit.com https://*.apple.com",
+  `img-src 'self' data: blob: https://*.supabase.co https://firebasestorage.googleapis.com https://picsum.photos https://i.pravatar.cc https://images.unsplash.com https://*.googleusercontent.com https://*.apple-mapkit.com https://*.apple.com${mediosLocales}`,
   // media-src NO EXISTIA, asi que el video caia en default-src 'self' y cada
   // reproduccion se reportaba: los .mov/.mp4 de product-media en Supabase y las
   // previsualizaciones blob: de /vender y de la resena.
-  "media-src 'self' blob: https://*.supabase.co",
+  `media-src 'self' blob: https://*.supabase.co${mediosLocales}`,
   "font-src 'self' data:",
   // *.ingest.us.sentry.io NO es laxitud, es algo que la app de verdad pide: en
   // el shell de Capacitor, si el SDK nativo no arranca, @sentry/capacitor
@@ -362,7 +371,7 @@ const cspDirectives = [
   // blob: aqui y *.apple-mapkit.com en frame-src y worker-src los documenta
   // Apple para MapKit JS. La libreria se actualiza sola (mk/5.x.x): va completo
   // aunque la version de hoy no los use todos.
-  "connect-src 'self' blob: https://*.supabase.co wss://*.supabase.co https://*.upstash.io https://*.apple-mapkit.com https://*.apple.com https://*.ingest.us.sentry.io https://api.stripe.com capacitor://localhost",
+  `connect-src 'self' blob: https://*.supabase.co wss://*.supabase.co https://*.upstash.io https://*.apple-mapkit.com https://*.apple.com https://*.ingest.us.sentry.io https://api.stripe.com capacitor://localhost${conexionesLocales}`,
   "frame-src 'self' https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://*.apple-mapkit.com",
   "worker-src 'self' blob: https://*.apple-mapkit.com",
   "manifest-src 'self'",
