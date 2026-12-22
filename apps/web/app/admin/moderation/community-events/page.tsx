@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { formatDate, publicProfileName, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
+import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { conFotosFirmadas } from "@/lib/comunidades/eventos/leer-eventos";
 import { rutaEvento, textoHorario } from "@/lib/comunidades/eventos/vista-evento";
@@ -53,13 +54,13 @@ export default async function CommunityEventsModerationPage() {
   }
 
   const reporterById = await reporterosPorId(supabase, (reports ?? []).map((r) => r.reporter_id));
-  const { eventos, error: errorEventos } = await leerEventosReportados([
-    ...new Set((reports ?? []).map((r) => r.target_id)),
-  ]);
+  const targetIds = [...new Set((reports ?? []).map((r) => r.target_id))];
+  const { eventos, error: errorEventos } = await leerEventosReportados(targetIds);
   if (errorEventos) {
     Sentry.captureException(errorEventos, { tags: { action: "community_events@moderation" } });
   }
   const eventoById = new Map(eventos.map((evento) => [evento.id, evento]));
+  const deSeguridadInfantil = await reportadosPorSeguridadInfantil("community_event", targetIds);
 
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
@@ -178,6 +179,7 @@ export default async function CommunityEventsModerationPage() {
                   targetId={rep.target_id}
                   targetHidden={evento?.oculto_por_moderacion ?? false}
                   isAdmin={isAdmin}
+                  seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
                 />
               </div>
             );

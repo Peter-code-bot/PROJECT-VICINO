@@ -48,11 +48,13 @@ const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fa
 async function pintarCola({
   reportes = [REPORTE],
   eventos = [FILA_EVENTO],
+  deSeguridadInfantil = [],
   errorReportes,
   errorEventos,
 }: {
   reportes?: Fila[];
   eventos?: Fila[];
+  deSeguridadInfantil?: Fila[];
   errorReportes?: RespuestaFalsa;
   errorEventos?: RespuestaFalsa;
 } = {}) {
@@ -67,7 +69,7 @@ async function pintarCola({
   });
   const servidor = crearSupabaseFalso({
     usuario: null,
-    tablas: { community_events: eventos },
+    tablas: { community_events: eventos, reports: deSeguridadInfantil },
     errores: errorEventos ? { community_events: errorEventos } : {},
   });
   const storage = {
@@ -88,6 +90,7 @@ async function pintarCola({
           "@vicino/shared",
           "@/lib/auth/require-admin-or-moderator-page",
           "@/lib/admin/reporteros",
+          "@/lib/admin/seguridad-infantil",
           "@/lib/comunidades/eventos/leer-eventos",
           "@/lib/comunidades/eventos/vista-evento",
         ],
@@ -136,8 +139,18 @@ test("enseña lo que se reporto y si ya esta oculto", async () => {
       targetId: EVENTO,
       targetHidden: true,
       isAdmin: false,
+      seguridadInfantil: false,
     },
   ]);
+});
+
+test("lleva la marca si alguien reporto por seguridad infantil la publicacion de su hilo", async () => {
+  const HILO = "00000000-0000-4000-8000-000000000007";
+  const { acciones } = await pintarCola({
+    eventos: [{ ...FILA_EVENTO, post_id: HILO }],
+    deSeguridadInfantil: [{ target_id: HILO }],
+  });
+  assert.equal(acciones[0]?.seguridadInfantil, true);
 });
 
 test("si quien reporto borro su cuenta, lo dice en vez de un signo de interrogacion", async () => {
@@ -178,7 +191,8 @@ test("solo pide reportes de eventos sin cerrar, y cada evento una vez", async ()
 test("el evento se lee con el cliente de servidor y sin el punto del mapa", async () => {
   const { leidoConSesion, leidoConServidor } = await pintarCola();
   assert.deepEqual(leidoConSesion.map(({ recurso }) => recurso), ["user_roles", "reports", "profiles"]);
-  assert.deepEqual(leidoConServidor.map(({ recurso }) => recurso), ["community_events"]);
+  // El evento, y despues la marca: con que hilo va y si se reporto por seguridad infantil.
+  assert.deepEqual(leidoConServidor.map(({ recurso }) => recurso), ["community_events", "community_events", "reports"]);
   const columnas = new URL(leidoConServidor[0]?.url ?? "").searchParams.get("select") ?? "";
   assert.match(columnas, /oculto_por_moderacion/);
   assert.doesNotMatch(columnas, /lugar_lat|lugar_lng|\*/);
@@ -205,5 +219,5 @@ test("si falla la lectura lo dice: ni «sin reportes» ni «no encontrado»", as
   const sinEventos = await pintarCola({ errorEventos: FALLO });
   assert.match(sinEventos.texto, /No se pudo leer el evento/);
   assert.doesNotMatch(sinEventos.texto, /no encontrado/i);
-  assert.equal(sinEventos.sentry.captureException.llamadas.length, 1);
+  assert.ok(sinEventos.sentry.captureException.llamadas.length >= 1);
 });

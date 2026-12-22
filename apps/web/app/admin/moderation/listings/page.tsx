@@ -6,6 +6,7 @@ import { formatDate, formatPrice, primaryCategorySlug, REPORT_REASON_LABELS, typ
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { ReportRowActions } from "../report-row-actions";
 import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
+import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 
 export const metadata = { title: "Admin — Productos reportados" };
 
@@ -23,6 +24,7 @@ export default async function ListingsModerationPage() {
 
   const reporterById = await reporterosPorId(supabase, (reports ?? []).map((r) => r.reporter_id));
   const targetIds = (reports ?? []).map((r) => r.target_id);
+  const deSeguridadInfantil = await reportadosPorSeguridadInfantil("listing", targetIds);
   // MP#08 #4 Fase 1B: SELECT incluye product_categories embed (solo slug)
   // para derivar el href via primaryCategorySlug. nombre no necesario aqui.
   const { data: listings } = targetIds.length > 0
@@ -112,6 +114,7 @@ export default async function ListingsModerationPage() {
                   targetId={rep.target_id}
                   targetHidden={listing?.is_hidden ?? false}
                   isAdmin={isAdmin}
+                  seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
                 />
               </div>
             );
