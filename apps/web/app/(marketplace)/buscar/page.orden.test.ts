@@ -109,6 +109,17 @@ test("dentro de una categoría, primero lo más cercano", async () => {
   assert.deepEqual({ opciones, orden }, { opciones: LAS_MAS_CERCANAS.opciones, orden: LAS_MAS_CERCANAS.orden });
 });
 
+test("al pasar de página sigue donde se quedó: ninguna se repite ni falta", async () => {
+  const todas = Array.from({ length: 45 }, (_, i) => fila(`p${i + 1}`, 21));
+  const tablas = { categories: [{ id: "c1", activo: true }], product_categories: todas.map(({ id }) => ({ product_id: id })) };
+  for (const filtro of [{}, { category: "comida" }] as Record<string, string>[]) {
+    const paginas: unknown[][] = [];
+    for (const page of ["1", "2", "3"]) paginas.push((await buscar({ ...filtro, page }, { ubicacion: CENTRO, tablas, cercanas: todas })).tarjetas);
+    assert.deepEqual(paginas.map(({ length }) => length), [20, 20, 5]);
+    assert.deepEqual(paginas.flat(), todas.map(({ id }) => id));
+  }
+});
+
 test("dentro de una categoría, «Más recientes» sigue por fecha", async () => {
   const { tarjetas } = await buscar({ category: "comida", sort: "newest" }, { ...DE_COMIDA, ubicacion: CENTRO });
   assert.deepEqual(tarjetas, ["pan", "tacos", "cafe"]);

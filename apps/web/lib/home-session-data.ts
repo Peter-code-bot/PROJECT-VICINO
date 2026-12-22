@@ -239,7 +239,8 @@ export async function getHomeSession(
         Sentry.captureException(error, { tags: { action: "feed_nearby_products", section: "university" } });
         rpcFailed = true;
       } else {
-        uProducts = data as FeedProduct[];
+        // La distancia ya hizo su trabajo, que es ordenar: ninguna tarjeta del campus la enseña.
+        uProducts = data.map((p) => ({ ...p, distance_meters: null })) as FeedProduct[];
       }
     }
     

@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { cargarReal, sentryEspia } from "./pruebas/cargar-real";
 import { crearSupabaseFalso, type Fila } from "./pruebas/supabase-falso";
 
-type Lista = { id: string }[];
+type Lista = { id: string; distance_meters?: number | null }[];
 type Valor = {
   all: Lista;
   categoryCarousels: [string, Lista][];
@@ -111,6 +111,16 @@ test("«Más productos» sigue desde la más vieja de las 150: no repite ni se s
   const { all, masProductosInitialCursor } = await inicio(alReves(200));
   assert.equal(leer(all.slice(20)), seguidas(21, 150));
   assert.equal(masProductosInitialCursor, `${fecha(150)}|p150`);
+});
+
+test("en las demás filas la distancia solo sirve para ordenar: no viaja al teléfono", async () => {
+  const { all, categoryCarousels, universityProducts, universityCarousels, cercaDeTiResultado } = await inicio([
+    publicada("pan", 1, 5000), publicada("apuntes", 2, 100, "libros", "campus"),
+  ], { universidad: "BUAP" });
+  const filas = [all, universityProducts, ...[...categoryCarousels, ...universityCarousels].map(([, lista]) => lista)];
+  assert.deepEqual(filas.map(leer), ["apuntes pan", "apuntes", "pan", "apuntes", "apuntes"]);
+  assert.deepEqual(filas.flat().filter(({ distance_meters }) => distance_meters != null), []);
+  assert.ok(cercaDeTiResultado.products.every(({ distance_meters }) => distance_meters), "«Cerca de ti» sí la enseña");
 });
 
 test("«Cerca de ti» sigue mandando 20 al teléfono, no las que se usan para ordenar", async () => {

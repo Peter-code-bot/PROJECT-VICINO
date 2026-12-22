@@ -14,8 +14,9 @@
  *     los filtros: la prueba configura las filas que la consulta devolveria).
  *     Con Accept de objeto (lo que pide `.single()`), una fila o 406 PGRST116.
  *   - HEAD: el recuento en content-range. Sin cuerpo tampoco cuando falla.
- *   - POST /rest/v1/rpc/<nombre>: lo que diga el manejador configurado, o 42703
- *     si `order` usa una columna que no va en `select`.
+ *   - POST /rest/v1/rpc/<nombre>: lo que diga el manejador configurado (respeta
+ *     `offset` y `limit`, NO reordena), o 42703 si `order` usa una columna que no
+ *     va en `select`.
  * Nunca sale a la red.
  */
 import { createClient } from "@supabase/supabase-js";
@@ -89,7 +90,9 @@ export function crearSupabaseFalso(opciones: OpcionesSupabaseFalso) {
       const falta = ordenSinPedir(url);
       if (falta) return respuesta(400, { code: "42703", details: null, hint: null, message: `column ${recurso.slice(4)}.${falta} does not exist` });
       const r = manejador(cuerpo);
-      return respuesta(r.status, r.body);
+      const desde = Number(url.searchParams.get("offset") ?? 0);
+      const cuantas = Number(url.searchParams.get("limit") ?? Number.POSITIVE_INFINITY);
+      return respuesta(r.status, Array.isArray(r.body) ? r.body.slice(desde, desde + cuantas) : r.body);
     }
 
     const error = opciones.errores?.[recurso];

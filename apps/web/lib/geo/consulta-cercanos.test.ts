@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { cargarReal } from "../pruebas/cargar-real";
 import { crearSupabaseFalso } from "../pruebas/supabase-falso";
 
-type Acciones = { getNearbyProducts: (parametros: object) => Promise<{ products: unknown[]; error?: string }> };
+type Acciones = { getNearbyProducts: (...parametros: unknown[]) => Promise<{ products: unknown[]; error?: string }> };
 
 test("desde el navegador no se piden más de 100 publicaciones, se mande lo que se mande", async () => {
   const { cliente, peticiones } = crearSupabaseFalso({
@@ -21,6 +21,6 @@ test("desde el navegador no se piden más de 100 publicaciones, se mande lo que 
       "@/lib/rate-limit": { enforce: async () => ({ ok: true }), getClientIp: () => "ip", readHeavyRateLimit: {} },
     },
   });
-  await getNearbyProducts({ lat: 19.0437, lng: -98.1987, limit: 5000, tope: 5000, maximo: 5000 });
+  await getNearbyProducts({ lat: 19.0437, lng: -98.1987, limit: 5000, tope: 5000, maximo: 5000 }, 5000);
   assert.deepEqual(peticiones.map(({ cuerpo }) => (cuerpo as { result_limit: number }).result_limit), [100]);
 });

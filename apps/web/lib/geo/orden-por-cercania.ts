@@ -11,11 +11,14 @@ export function ordenarPorCercania<T extends { id: string }>(publicaciones: read
   return [...publicaciones].sort((a, b) => lugarDe(a) - lugarDe(b));
 }
 
+const ORDENES = new Set(["nearest", "newest", "price_asc", "price_desc", "most_sold"]);
+
 /**
- * El orden con el que sale el buscador. Quien no ha elegido uno ve primero lo más
- * cercano; sin ubicación, lo más nuevo, aunque el enlace diga `sort=nearest`.
+ * El orden con el que sale el buscador. Quien no ha elegido uno, o trae en el enlace
+ * uno que no existe, ve primero lo más cercano; sin ubicación, lo más nuevo, aunque
+ * el enlace diga `sort=nearest`.
  */
 export function ordenDeBusqueda(sort: string | undefined, hayUbicacion: boolean): string {
-  if (!sort || (sort === "nearest" && !hayUbicacion)) return hayUbicacion ? "nearest" : "newest";
+  if (!sort || !ORDENES.has(sort) || (sort === "nearest" && !hayUbicacion)) return hayUbicacion ? "nearest" : "newest";
   return sort;
 }

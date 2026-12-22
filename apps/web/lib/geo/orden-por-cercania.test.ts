@@ -28,8 +28,12 @@ for (const [elegido, conUbicacion, sinUbicacion] of [
   ["", "nearest", "newest"],
   // Un enlace compartido puede traer «nearest» a quien no ha dado su ubicación.
   ["nearest", "nearest", "newest"],
+  // Uno que no existe no ordena nada: el panel diría «Más cercanos» y la lista saldría por fecha.
+  ["inventado", "nearest", "newest"],
   ["newest", "newest", "newest"],
   ["price_asc", "price_asc", "price_asc"],
+  ["price_desc", "price_desc", "price_desc"],
+  ["most_sold", "most_sold", "most_sold"],
 ] as const) {
   test(`orden pedido ${JSON.stringify(elegido) ?? "ninguno"}: con ubicación sale ${conUbicacion}; sin ella, ${sinUbicacion}`, () => {
     assert.equal(ordenDeBusqueda(elegido, true), conUbicacion);
