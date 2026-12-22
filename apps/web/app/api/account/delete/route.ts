@@ -7,6 +7,7 @@ import { comprobarIdentidad, type ResultadoIdentidad } from "@/lib/auth/comproba
 import { identidadReciente, metodosDeIdentidad, type Credencial } from "@/lib/auth/identidad-reciente";
 import { LARGO_CODIGO } from "@/lib/auth/otp-formato";
 import { mensajePagos } from "@/lib/pagos/errores";
+import { paginasDe, quitarAvisosTrasLaBaja } from "@/lib/redes/avisos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -166,6 +167,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     if (!identidadReciente(token)) return pedirIdentidad(user);
 
+    const paginasDeMeta = await paginasDe(supabase, user.id);
+
     const fnUrl = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/delete-account`;
 
     const fnResponse = await fetch(fnUrl, {
@@ -212,6 +215,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       const aMedias =
         fnData.code === "auth_delete_failed" || fnData.error?.startsWith("Datos eliminados") === true;
       if (aMedias) {
+        quitarAvisosTrasLaBaja(paginasDeMeta);
         try {
           await supabase.auth.signOut();
         } catch (signOutErr) {
@@ -245,6 +249,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     cerrarIdentidad = null;
+    quitarAvisosTrasLaBaja(paginasDeMeta);
 
     // Cuando llegamos aqui la cuenta YA se borro. Si cerrar la sesion local
     // falla, el catch de abajo devolveria 500 y delete-account-section.tsx le

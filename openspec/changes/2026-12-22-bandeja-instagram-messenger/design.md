@@ -100,4 +100,6 @@ Por compartir pantallas, tres cosas de WhatsApp cambian también con la bandera 
 - `eventos_webhook_meta` no la lee ningún rol de cliente.
 - El cliente tiene `SELECT` sobre lo suyo y nada más; de los mensajes, todo menos `error_detalle`. Un
   admin lee `canales_meta`, no los mensajes.
-- Todo cuelga de `profiles` con borrado en cascada, así que la baja de una cuenta se lo lleva.
+- Todo cuelga de `profiles` con borrado en cascada, así que la baja de una cuenta se lo lleva. Meta no se
+  entera de esa cascada: la ruta de baja lee antes de qué páginas era y, ya contestada, le pide que deje
+  de avisar de ellas. Si no se puede, la baja no se detiene.

@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { NextResponse } from "next/server";
 import { cargarReal, sentryEspia } from "../../../../lib/pruebas/cargar-real";
 
 type RouteModule = typeof import("./route");
@@ -37,6 +38,10 @@ interface Opciones {
   /** El tope de intentos no esta o no contesta. */
   sinFreno?: boolean;
   funcion?: { status: number; cuerpo: Record<string, unknown> };
+  /** Las cuentas de Instagram y Messenger de quien se va, o el fallo al leerlas. Sin esto, esa bandeja esta apagada. */
+  canales?: { pagina_id: string }[] | Error;
+  /** Meta no quiere quitar los avisos. */
+  metaRechaza?: true;
 }
 
 async function preparar(opciones: Opciones = {}) {
@@ -48,7 +53,12 @@ async function preparar(opciones: Opciones = {}) {
     cierresDeSesion: 0,
     baja: [] as { url: string; autorizacion: string | null; cuerpo: unknown }[],
     frenos: [] as string[],
+    /** Lo que se le pide a Meta, y cuantas bajas iban entonces. */
+    aMeta: [] as string[],
+    lecturasDeCanales: [] as unknown[],
   };
+  const despues: Array<() => unknown> = [];
+  const { canales } = opciones;
   const usuario = {
     id: ANA,
     email: opciones.correo ?? CORREO,
@@ -65,8 +75,26 @@ async function preparar(opciones: Opciones = {}) {
   const ruta = await cargarReal<RouteModule>("app/api/account/delete/route.ts", {
     stubs: {
       "@sentry/nextjs": sentry,
+      "next/server": { NextResponse, after: (tarea: () => unknown) => { despues.push(tarea); } },
+      "@/lib/redes/bandera": { BANDEJA_META_ACTIVA: canales !== undefined },
+      "@/lib/redes/config": { configuracionMeta: () => ({ token: "TOKEN" }) },
+      "@/lib/redes/graph": {
+        clienteDePagina: async () => ({ ok: true, cliente: {} }),
+        quitarSuscripcion: async (_cliente: unknown, pagina: string) => {
+          s.aMeta.push(`${pagina} tras ${s.baja.length} baja`);
+          return opciones.metaRechaza ? { ok: false, codigo: 190, detalle: "sintetico" } : { ok: true };
+        },
+      },
       "@/lib/supabase/server": {
         createClient: async () => ({
+          from: (tabla: string) => ({
+            select: (columnas: string) => ({
+              eq: async (columna: string, valor: string) => {
+                s.lecturasDeCanales.push([tabla, columnas, columna, valor, s.baja.length === 0 ? "antes de borrar" : "tarde"]);
+                return canales instanceof Error ? { data: null, error: canales } : { data: canales, error: null };
+              },
+            }),
+          }),
           auth: {
             getUser: async () => opciones.sinSesion
               ? { data: { user: null }, error: { message: "Auth session missing!" } }
@@ -116,6 +144,9 @@ async function preparar(opciones: Opciones = {}) {
       method: "POST",
       body: JSON.stringify({ confirmText: "ELIMINAR", userId: ANA, ...cuerpo }),
     }));
+    const antesDeResponder = s.aMeta.length;
+    for (const tarea of despues.splice(0)) await tarea();
+    assert.equal(antesDeResponder, 0, "la respuesta no espera a Meta");
     return { status: respuesta.status, cuerpo: (await respuesta.json()) as Record<string, unknown> };
   };
   return { s, pedir };
@@ -319,6 +350,62 @@ test("sin la palabra, sin sesión o con datos que no cuadran no se hace nada", a
   const invitada = await preparar({ sinSesion: true });
   assert.equal((await invitada.pedir()).status, 401);
   nadaBorrado(invitada.s);
+});
+
+const PAGINA = "100200300400500";
+const OTRA_PAGINA = "100200300400999";
+
+test("al borrar la cuenta, Meta deja de avisar de sus páginas: una vez por página y ya con los datos borrados", async () => {
+  const { s, pedir } = await preparar({
+    token: RECIENTE, canales: [{ pagina_id: PAGINA }, { pagina_id: PAGINA }, { pagina_id: OTRA_PAGINA }],
+  });
+  assert.equal((await pedir()).status, 200);
+  assert.deepEqual(s.lecturasDeCanales, [["canales_meta", "pagina_id", "negocio_id", ANA, "antes de borrar"]]);
+  assert.deepEqual(s.aMeta, [`${PAGINA} tras 1 baja`, `${OTRA_PAGINA} tras 1 baja`]);
+  assert.deepEqual([s.sentry.captureException.llamadas, s.sentry.captureMessage.llamadas], [[], []]);
+});
+
+test("si la cuenta quedó a medio borrar, Meta también deja de avisar: sus datos ya no están", async () => {
+  const { s, pedir } = await preparar({
+    token: RECIENTE, canales: [{ pagina_id: PAGINA }],
+    funcion: { status: 500, cuerpo: { error: "Datos eliminados, falta la cuenta", code: "auth_delete_failed" } },
+  });
+  await pedir();
+  assert.deepEqual(s.aMeta, [`${PAGINA} tras 1 baja`]);
+});
+
+test("si la cuenta no se borró, sus páginas se quedan como estaban", async () => {
+  for (const funcion of [
+    { status: 500, cuerpo: { error: "no se pudo" } },
+    { status: 409, cuerpo: { code: "cuenta_con_ordenes" } },
+    { status: 403, cuerpo: { code: "identidad_requerida" } },
+  ]) {
+    const { s, pedir } = await preparar({ token: RECIENTE, canales: [{ pagina_id: PAGINA }], funcion });
+    await pedir();
+    assert.deepEqual(s.aMeta, [], String(funcion.status));
+  }
+  const sinConfirmar = await preparar({ canales: [{ pagina_id: PAGINA }] });
+  assert.equal((await sinConfirmar.pedir()).status, 403);
+  assert.deepEqual(sinConfirmar.s.aMeta, []);
+});
+
+test("si Meta no quita los avisos o no se sabe qué páginas eran, la cuenta se borra igual y queda registrado", async () => {
+  const rechaza = await preparar({ token: RECIENTE, canales: [{ pagina_id: PAGINA }], metaRechaza: true });
+  assert.equal((await rechaza.pedir()).status, 200);
+  const [mensaje, contexto] = rechaza.s.sentry.captureMessage.llamadas[0] as [string, { tags: object; extra: object }];
+  assert.match(mensaje, /no quito los avisos/);
+  assert.deepEqual([contexto.tags, contexto.extra], [{ action: "account/delete", codigo: "190" }, { paginaId: PAGINA, detalle: "sintetico" }]);
+
+  const sinLeer = await preparar({ token: RECIENTE, canales: new Error("sin red") });
+  assert.equal((await sinLeer.pedir()).status, 200);
+  assert.equal(sinLeer.s.baja.length, 1);
+  assert.equal(sinLeer.s.sentry.captureException.llamadas.length, 1);
+});
+
+test("con la bandeja de redes apagada, borrar la cuenta no la consulta", async () => {
+  const { s, pedir } = await preparar({ token: RECIENTE });
+  assert.equal((await pedir()).status, 200);
+  assert.deepEqual([s.lecturasDeCanales, s.aMeta], [[], []]);
 });
 
 test("una pestaña abierta de antes, que no manda la cuenta, sigue pudiendo borrar", async () => {

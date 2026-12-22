@@ -116,6 +116,22 @@ lista.
 #### Scenario: El borrado llega antes que el mensaje
 - THEN el texto que llegue después no se guarda
 
+### Requirement: Lo que la persona edita se corrige
+
+WHEN Meta avisa que se editó un mensaje, the system SHALL dejar el texto de la última edición en la
+conversación y en la lista, sin contar otro mensaje sin leer.
+
+#### Scenario: La edición llega antes que el mensaje
+- THEN entra ella como el mensaje, y el original que llegue después no la pisa
+
+### Requirement: Una cuenta suspendida no contesta ni avisa que leyó
+
+WHILE el negocio está suspendido en VICINO, the system SHALL rechazar lo que intente enviar y no mandar
+el «visto» a la persona.
+
+#### Scenario: Abre una conversación con mensajes sin leer
+- THEN en VICINO queda leída y a Meta no se le avisa
+
 ### Requirement: Un administrador conecta, pausa y desconecta
 
 The system SHALL permitir solo a un administrador conectar una página a un negocio con el modo vendedor
@@ -138,3 +154,4 @@ a los 180 días sin actividad y todo lo de un negocio cuando se borra su cuenta.
 #### Scenario: Un negocio se da de baja
 - WHEN se borra su perfil
 - THEN se borran sus cuentas conectadas, sus conversaciones y sus mensajes
+- AND se le pide a Meta que deje de avisar de su página; si Meta no contesta, la baja se completa igual
