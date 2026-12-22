@@ -1,7 +1,7 @@
 import { StorePostOptions } from "@/components/home/store-post-options";
 import Link from "@/components/auth/auth-link";
 import Image from "next/image";
-import { MessageCircle, MapPin, Tag, ArrowRight } from "lucide-react";
+import { MessageCircle, Tag, ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { TrustLevel } from "@vicino/shared";
 import { SellerBadge } from "@/components/shared/seller-badge";
@@ -40,7 +40,6 @@ export interface StorePostProps {
   title: string;
   price: number | string | null;
   modoPrecio?: string | null;
-  distance: string;
   rating: number;
   count: number;
   imgUrl?: string;
@@ -90,7 +89,6 @@ export function StorePost({
   title,
   price,
   modoPrecio,
-  distance,
   rating,
   count,
   imgUrl,
@@ -121,7 +119,7 @@ export function StorePost({
           <div className="text-[13px] product-card-muted flex items-center gap-1.5">
             <span className="truncate">{cat}</span>
             <span>·</span>
-            <span>{when}</span>
+            <span suppressHydrationWarning>{when}</span>
           </div>
         </div>
         <StorePostOptions storeId={storeId} href={href} productId={id} />
@@ -164,10 +162,6 @@ export function StorePost({
             {imgLabel}
           </div>
         )}
-        <div className="absolute top-3 left-3 flex items-center bg-black/60 backdrop-blur-md text-white text-[12px] font-medium px-2.5 py-1 rounded-full shadow-[0_4px_12px_rgba(0,0,0,0.2)]">
-          <MapPin className="w-3.5 h-3.5 mr-1" />
-          {distance}
-        </div>
         <div className="absolute top-3 right-3">
           <FavoriteButton productId={id} initialFavorite={heart} size="md" variant="overlay" />
         </div>

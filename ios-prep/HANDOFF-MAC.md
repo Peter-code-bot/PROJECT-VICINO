@@ -77,7 +77,7 @@ Si `cap sync ios` pregunta por CocoaPods, ignora (Cap 8 usa SPM por default). Si
 
 | `ios-prep/` (fuente) | Destino en Mac | Acción |
 |---|---|---|
-| `PrivacyInfo.xcprivacy` | `apps/web/ios/App/App/PrivacyInfo.xcprivacy` | `cp` + en Xcode: target App → Build Phases → Copy Bundle Resources → arrastrar el archivo → confirmar Target Membership = App ✅. |
+| `PrivacyInfo.xcprivacy` | `apps/web/ios/App/App/PrivacyInfo.xcprivacy` | **Hecho el 21-dic-2026:** el proyecto ya lo incluye. No arrastrarlo otra vez (dos copias dan "Multiple commands produce"); solo comprobar que sale en target App → Build Phases → Copy Bundle Resources. |
 | `Info.plist.usage-strings.md` | `apps/web/ios/App/App/Info.plist` | Pegar los 6 bloques `<key>...<string>...` dentro del `<dict>` raíz, antes de `</dict>`. |
 
 **Recordatorios críticos al pegar los usage strings:**
@@ -252,10 +252,14 @@ Javier ya implementó FCM end-to-end para web + Android (commits `3b72435`, `7f1
 | Data type | Linked | Tracking | Purpose | Origen |
 |---|---|---|---|---|
 | Email Addresses | Yes | No | App Functionality | Supabase auth |
+| Phone Number | Yes | No | App Functionality | Perfil (opcional) y WhatsApp público del vendedor |
 | Name | Yes | No | App Functionality | Registro / perfil |
 | User ID | Yes | No | App Functionality | Supabase user UUID |
+| Device ID | Yes | No | App Functionality | Identificador de avisos (FCM) y pases de Wallet |
 | Precise Location | Yes | No | App Functionality | `@capacitor/geolocation` + PostGIS |
 | Photos or Videos | Yes | No | App Functionality | `@capacitor/camera` + Storage |
+| Emails or Text Messages | Yes | No | App Functionality | Chat entre usuarios |
+| Product Interaction | Yes | No | App Functionality, Analytics | Favoritos, actividad diaria y métricas del panel |
 | **Crash Data** | **No** | **No** | **App Functionality** | **Sentry (H2)** |
 | **Performance Data** | **No** | **No** | **Analytics** | **Sentry (H2)** |
 
@@ -301,7 +305,7 @@ En App Store Connect → versión 1.0.0 → "App Review Information": ver Secci�
 
 **Version Release:** elegir **Manual** para v1.0.0 (controlas el timing del lanzamiento marketing). Para v1.1.0+, usar **Phased Release** (rollout 7 días: 1%/2%/5%/10%/20%/50%/100%, pausable).
 
-**Tiempos:** 90% en <24h, promedio 24-48h. Evitar diciembre 23-27 (Apple cierra App Store). Submit martes-jueves AM para velocidad. Primera submission tiene scrutiny extra: buffer 5-7 días.
+**Tiempos:** 90% en <24h, promedio 24-48h. En Navidad puede tardar más, pero Apple ya no cierra la tienda (fechas en `docs/PUBLICAR-APPS-2026-12-21.md`). Submit martes-jueves AM para velocidad. Primera submission tiene scrutiny extra: buffer 5-7 días.
 
 ### 8.5 Si rechazan
 

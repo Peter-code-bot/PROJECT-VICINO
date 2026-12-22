@@ -33,6 +33,12 @@ const relativeFormatter = new Intl.RelativeTimeFormat("es-MX", {
   numeric: "auto",
 });
 
+/**
+ * «hace 5 minutos», con el reloj de quien lo pinta: si el minuto cambia entre
+ * medias, el servidor y el telefono escriben textos distintos. En pantalla va
+ * directo en un elemento con suppressHydrationWarning; sin eso, React repinta
+ * la pagina entera. Lo vigila apps/web/lib/textos-del-reloj.test.ts.
+ */
 export function formatRelativeTime(date: string | Date): string {
   const now = new Date();
   const target = new Date(date);

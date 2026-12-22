@@ -18,7 +18,7 @@ export function AvisoDePago({ tipo, creadoAt }: { tipo: "pago_apartado" | "pago_
         <CreditCard size={14} aria-hidden className="shrink-0" />
         <span>{TEXTOS[tipo]}</span>
       </p>
-      {creadoAt && <span className="text-[10px]">{formatRelativeTime(creadoAt)}</span>}
+      {creadoAt && <span suppressHydrationWarning className="text-[10px]">{formatRelativeTime(creadoAt)}</span>}
     </div>
   );
 }

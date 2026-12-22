@@ -6,7 +6,8 @@
 
   - Autocontenida: sin fuentes, scripts ni imagenes externas, porque se muestra
     justo cuando no hay red.
-  - En Android no tiene acceso a los plugins de Capacitor (documentado por Capacitor).
+  - En Android no tiene acceso a los plugins de Capacitor (documentado por Capacitor):
+    el splash lo quita SplashSinRed.java. En iPhone si lo tiene y lo quita ella misma.
   - Texto y diseno PROVISIONALES: pendientes de revision de Javier. Colores = tokens
     del tema claro de app/globals.css (--bg, --fg, --fg-muted, --brand-base).
   - dist/ esta en .gitignore salvo este archivo e index.html: `npx cap sync` la copia
@@ -55,6 +56,15 @@
       var mensaje = document.getElementById("mensaje");
       var TEXTO = mensaje.textContent;
       var restaurar = null;
+      // En iPhone el splash nativo sigue encima: la web que lo quita (capacitor-init) no
+      // llego a cargar. En Android el puente no existe aqui y esto no hace nada. Si
+      // falla, el splash se va solo al llegar a su techo (launchShowDuration).
+      try {
+        var cap = window.Capacitor;
+        if (cap && typeof cap.nativePromise === "function") {
+          cap.nativePromise("SplashScreen", "hide", {}).catch(function () {});
+        }
+      } catch (e) {}
       function reintentar() {
         if (boton.disabled) return;
         boton.disabled = true;

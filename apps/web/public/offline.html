@@ -15,8 +15,8 @@
   Diferencias con dist/offline.html, y por que:
   - Reintentar recarga la URL que fallo, en vez de saltar al home: aqui seguimos en
     https://vicinomarket.com/<lo que fuera>, no en https://localhost/offline.html.
-  - Quita el splash: servida por el SW en el origen de la app, el puente de Capacitor
-    SI esta inyectado. Sin esto el splash la tapa hasta su techo de 15 s.
+  - Quita el splash tambien en Android: servida por el SW en el origen de la app, el
+    puente de Capacitor SI esta inyectado. La de dist/ solo puede hacerlo en iPhone.
   - noindex: esta en el sitio publico y no debe salir en buscadores.
 
   - Autocontenida: sin fuentes, scripts ni imagenes externas, ni chunks de Next, porque
