@@ -413,8 +413,8 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   `p_user_id` no es parte.
 - `pagos_datos_operacion(p_operacion_id uuid) RETURNS jsonb` -> `DatosOperacion` (tipos TS);
   `PT404 operacion_no_disponible`. Desde `20261222110000`, su `monto_reembolsado` va sin lo
-  perdido en contracargos (salvo con todo devuelto), porque se compara con el del proveedor; y el
-  `monto` de un `reembolsar` es a lo mas lo que falta por devolver.
+  perdido en contracargos, porque se compara con el del proveedor; y el `monto` de un `reembolsar`
+  es a lo mas lo que falta por devolver. Con todo ya devuelto, los dos van enteros.
 - `registrar_resultado_operacion(p_operacion_id uuid, p_resultado text, p_pago jsonb DEFAULT NULL,
   p_codigo text DEFAULT NULL) RETURNS jsonb` -> `{estado_orden, estado_operacion, alerta}`.
   `p_resultado` en `ok`, `rechazo`, `desconocido` (`PT422 evento_invalido`); `ok` exige `p_pago`;

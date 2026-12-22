@@ -91,7 +91,7 @@ export interface DatosOperacion {
   operacion_id: string;
   tipo: TipoOperacion;
   estado: "pendiente" | "ok" | "fallo";
-  /** De un `reembolsar`, a lo mas lo que falta por devolver. */
+  /** De un `reembolsar`, a lo mas lo que falta por devolver; con todo ya devuelto, el monto con que se creo. */
   monto: number;
   intentos: number;
   creada_at: string;
