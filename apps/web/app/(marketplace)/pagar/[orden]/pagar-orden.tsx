@@ -100,10 +100,11 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
       }
       return setFase({ tipo: "formulario", pago: resultado.datos });
     }
-    // La orden dejo de estar pendiente con la pantalla abierta (otra pestaña, una
-    // cancelacion, el plazo): se dice como quedo. Repetir el intento solo tiene
-    // sentido si sigue pendiente.
-    if (resultado.error === "estado_no_permite" && !(await sincronizar())) return;
+    // No deja pagar: la orden se cerro con la pantalla abierta (otra pestaña, una
+    // cancelacion, el plazo), hay un bloqueo o los cobros estan en pausa. El banco
+    // pudo apartar el monto antes: se pregunta como quedo, y repetir el intento
+    // solo se ofrece si sigue pendiente.
+    if (resultado.error !== "proveedor_no_disponible" && !(await sincronizar())) return;
     setFase({ tipo: "error", mensaje: mensajePagos(resultado.error) });
   }, [cliente, i.ordenId, sincronizar, sinFormulario]);
 

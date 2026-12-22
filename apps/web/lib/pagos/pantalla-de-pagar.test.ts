@@ -192,7 +192,21 @@ test("si la orden sigue pendiente, o no se pudo saber, se puede intentar otra ve
   }
 });
 
-test("un fallo que no es del estado de la orden no pregunta por ella", async () => {
+test("si el servidor no deja pagar, primero se pregunta si el banco ya aparto el monto", async () => {
+  // El aviso del banco puede venir en camino cuando una parte bloquea a la otra o se pausan los cobros.
+  const NEGATIVAS = [["orden_no_disponible", /Este pago ya no está disponible\./], ["cobro_suspendido", /están pausados/],
+    ["pagos_apagados", /no está disponible por ahora/]] as const;
+  for (const [error, dice] of NEGATIVAS) {
+    const apartado = await abrir({ preparar: error, sincronizar: "autorizada" });
+    assert.match(apartado.html, APARTADO, error);
+    assert.deepEqual(apartado.llamadas, ["preparar", "sincronizar"], error);
+    const sinPagar = await abrir({ preparar: error, sincronizar: "pendiente_pago" });
+    assert.match(sinPagar.html, dice, error);
+    assert.match(sinPagar.html, REINTENTAR, error);
+  }
+});
+
+test("si el procesador no contesta, no se le pregunta otra vez enseguida", async () => {
   const { html, llamadas } = await abrir({ preparar: "proveedor_no_disponible", sincronizar: "cancelada" });
   assert.match(html, REINTENTAR);
   assert.deepEqual(llamadas, ["preparar"]);
