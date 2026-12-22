@@ -393,8 +393,9 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
             {/* Calendar */}
             <div className="px-5 pb-4">
               <div className="flex items-center justify-between mb-3">
-                <button aria-label="Mes anterior" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1))}
-                  className="w-8 h-8 rounded-full hover:bg-muted flex items-center justify-center">
+                <button aria-label="Mes anterior" disabled={mesALaVista <= today.slice(0, 7)}
+                  onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1))}
+                  className="w-8 h-8 rounded-full hover:bg-muted flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed">
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <span className="text-sm font-semibold capitalize">
