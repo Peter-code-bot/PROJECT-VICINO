@@ -54,7 +54,8 @@ async function releer(proveedor: ProveedorPagos, ev: EventoPendiente): Promise<E
       pagoExternoId = ev.objeto_id;
       pago = await proveedor.consultarPago({ pagoId: ev.objeto_id, cuentaId: ev.cuenta_externa_id });
   }
-  return { tipo: ev.tipo, proveedor: ev.proveedor, cuentaExternaId: ev.cuenta_externa_id, pagoExternoId, pago, contracargo, cuenta };
+  return { eventoId: ev.id, tipo: ev.tipo, proveedor: ev.proveedor, cuentaExternaId: ev.cuenta_externa_id, pagoExternoId, pago,
+    contracargo, cuenta };
 }
 
 function hintDe(e: unknown, porDefecto: string): string {

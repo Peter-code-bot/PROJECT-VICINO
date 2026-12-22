@@ -7,6 +7,7 @@ import {
   atenderAlerta,
   desvincularCuenta,
   habilitarVendedor,
+  reactivarCuenta,
   resolverCapturaFallida,
   resolverDisputa,
   resolverReclamo,
@@ -95,7 +96,30 @@ export function FormDesvincularCuenta({ userId }: { userId: string }) {
   return (
     <FormularioAdmin accion={desvincularCuenta} boton="Desvincular" hecho="Listo: la cuenta quedó sin vincular." peligroso>
       <input type="hidden" name="userId" value={userId} />
-      <p className="text-sm">El vendedor tendrá que volver a dar de alta su cuenta de cobro. No se puede con pagos en curso.</p>
+      <p className="text-sm">
+        El vendedor tendrá que volver a dar de alta su cuenta de cobro. No se puede con pagos en curso. Si está suspendida,
+        lo seguirá estando hasta que la reactives.
+      </p>
+    </FormularioAdmin>
+  );
+}
+
+export function FormReactivarCuenta({ userId }: { userId: string }) {
+  const [abierto, setAbierto] = useState(false);
+  if (!abierto) {
+    return (
+      <button type="button" onClick={() => setAbierto(true)} className={cn(control, "border border-border bg-card-2")}>
+        Reactivar cuenta suspendida
+      </button>
+    );
+  }
+  return (
+    <FormularioAdmin accion={reactivarCuenta} boton="Reactivar" hecho="Listo: la cuenta ya no está suspendida.">
+      <input type="hidden" name="userId" value={userId} />
+      <p className="text-sm">
+        Vuelve a cobrar si el procesador ya la aceptó. Los códigos fallidos de antes dejan de contar y se atiende la alerta de
+        la suspensión.
+      </p>
     </FormularioAdmin>
   );
 }

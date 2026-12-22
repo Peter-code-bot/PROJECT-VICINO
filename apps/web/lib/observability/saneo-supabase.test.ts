@@ -196,6 +196,7 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     dejar: { p_actor_id: ID_FILA, p_user_id: ID_FILA, p_habilitar: true },
   },
   pagos_desvincular_cuenta: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA, p_user_id: ID_FILA } },
+  pagos_reactivar_cuenta: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA, p_user_id: ID_FILA } },
   resolver_reclamo_orden: {
     tachar: { p_nota: TEXTO_LIBRE },
     dejar: { p_actor_id: ID_FILA, p_reclamo_id: ID_FILA, p_resultado: "reembolso_parcial", p_monto_reembolso: 15050 },
