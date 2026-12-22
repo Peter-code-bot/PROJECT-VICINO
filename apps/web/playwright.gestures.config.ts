@@ -4,7 +4,7 @@ import { defineConfig } from "@playwright/test";
 // Never loads .env, storage-state, account seeds or a remote Supabase service.
 export default defineConfig({
   testDir: "./tests",
-  testMatch: ["navigation-gestures.spec.ts", "navigation-background.spec.ts", "profile-panels.spec.ts", "deferred-sales.spec.ts", "navigation-metrics.spec.ts", "following-actions.spec.ts", "fluency-final.spec.ts"],
+  testMatch: ["navigation-gestures.spec.ts", "navigation-background.spec.ts", "profile-panels.spec.ts", "deferred-sales.spec.ts", "navigation-metrics.spec.ts", "following-actions.spec.ts", "fluency-final.spec.ts", "comunidades-hojas-isolated.spec.ts"],
   workers: 1,
   retries: 0,
   reporter: "list",
