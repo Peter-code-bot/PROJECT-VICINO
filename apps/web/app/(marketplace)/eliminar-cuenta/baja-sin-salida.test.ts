@@ -72,7 +72,6 @@ function fronteras({ sesion = true, perfil = "existe", confirmada = false }: Esc
       "@sentry/nextjs": sentry,
       "@/lib/supabase/server": { createClient: async () => cliente },
       "next/navigation": { redirect: (destino: string) => { throw new Redireccion(destino); } },
-      "../actions": { signOut: async () => undefined },
     },
   };
 }
@@ -81,12 +80,15 @@ function fronteras({ sesion = true, perfil = "existe", confirmada = false }: Esc
 async function confirmarCuenta(next: string, escena: Escena): Promise<{ destino: string | null; avisos: number }> {
   const { sentry, stubs } = fronteras(escena);
   const Casillas = () => null;
+  const CerrarSesion = () => null;
   const pagina = await cargarReal<Confirmar>("app/(auth)/confirmar-cuenta/page.tsx", {
-    stubs: { ...stubs, "./confirmacion-cuenta": { ConfirmacionCuenta: Casillas } },
+    stubs: { ...stubs, "./confirmacion-cuenta": { ConfirmacionCuenta: Casillas }, "./cerrar-sesion": { CerrarSesion } },
   });
   try {
     const arbol = await pagina.default({ searchParams: Promise.resolve({ next }) });
     assert.equal(buscarElementos(arbol, Casillas).length, 1);
+    // El botón del teléfono, que sabe volver a otra cuenta guardada; no la acción del servidor.
+    assert.equal(buscarElementos(arbol, CerrarSesion).length, 1);
     return { destino: null, avisos: sentry.captureMessage.llamadas.length };
   } catch (error) {
     if (!(error instanceof Redireccion)) throw error;
