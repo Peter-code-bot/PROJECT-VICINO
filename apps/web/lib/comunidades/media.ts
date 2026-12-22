@@ -202,10 +202,15 @@ export async function borrarImagenesComunidad(
  * puede leer el bucket, o porque el archivo ya no esta -- simplemente no entran
  * al mapa, y la tarjeta pinta el hueco de "no disponible" en vez de una imagen
  * rota.
+ *
+ * `alFallar` recibe el error si no se pudo firmar ninguna. Es para las colas de
+ * moderacion, que lo mandan a Sentry; en el navegador no se pasa, porque sin red
+ * fallaria en cada tarjeta.
  */
 export async function firmarImagenesComunidad(
   supabase: SupabaseClient,
   rutas: string[],
+  alFallar?: (error: unknown) => void,
 ): Promise<Map<string, string>> {
   const firmadas = new Map<string, string>();
   if (rutas.length === 0) return firmadas;
@@ -213,7 +218,10 @@ export async function firmarImagenesComunidad(
   const { data, error } = await supabase.storage
     .from(COMMUNITY_BUCKET)
     .createSignedUrls(rutas, FIRMA_TTL_SEGUNDOS);
-  if (error || !data) return firmadas;
+  if (error || !data) {
+    alFallar?.(error);
+    return firmadas;
+  }
 
   for (const item of data) {
     if (item.signedUrl && item.path) firmadas.set(item.path, item.signedUrl);
