@@ -2,9 +2,10 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 import { Capacitor } from "@capacitor/core";
 import { Browser } from "@capacitor/browser";
+import { avisarError } from "@/lib/avisar-error";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { cancelarCanje, enlaceGoogleWallet, iniciarCanje } from "../actions";
 
 interface CanjePendiente {
@@ -78,9 +79,9 @@ export function AccionesTarjeta({ membershipId, sellos, meta, premio, activa, ca
 
   function canjear() {
     iniciar(async () => {
-      const resultado = await iniciarCanje(membershipId, crypto.randomUUID());
+      const resultado: Awaited<ReturnType<typeof iniciarCanje>> = await sinLanzar(iniciarCanje(membershipId, crypto.randomUUID()));
       if (resultado.error || !resultado.canje) {
-        toast.error(resultado.error ?? "No se pudo iniciar el canje.");
+        avisarError(resultado.error ?? "No se pudo iniciar el canje.");
         return;
       }
       setCanje(resultado.canje);
@@ -92,9 +93,9 @@ export function AccionesTarjeta({ membershipId, sellos, meta, premio, activa, ca
     if (!canje) return;
     const id = canje.id;
     iniciar(async () => {
-      const resultado = await cancelarCanje(id, membershipId);
+      const resultado = await sinLanzar(cancelarCanje(id, membershipId));
       if (resultado.error) {
-        toast.error(resultado.error);
+        avisarError(resultado.error);
         return;
       }
       setCanje(null);
@@ -110,7 +111,7 @@ export function AccionesTarjeta({ membershipId, sellos, meta, premio, activa, ca
       );
       // Defensa en profundidad: el enlace lo firma el servidor, pero solo se abre si es de Google.
       if (resultado.error || !resultado.url || !resultado.url.startsWith("https://pay.google.com/")) {
-        toast.error(resultado.error ?? "No se pudo preparar tu tarjeta para Google Wallet.");
+        avisarError(resultado.error ?? "No se pudo preparar tu tarjeta para Google Wallet.");
         return;
       }
       if (Capacitor.isNativePlatform()) {

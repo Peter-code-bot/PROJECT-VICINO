@@ -33,7 +33,7 @@ async function montar(ruta: string, componente: string, props: object, acciones:
         },
       },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/sin-lanzar"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/sin-lanzar", "@/lib/avisar-error"] },
     // Sin navegador no hay formulario que leer: lo escrito llega ya como FormData.
     globales: { FormData: class { constructor(escrito: FormData) { return escrito; } } },
   });

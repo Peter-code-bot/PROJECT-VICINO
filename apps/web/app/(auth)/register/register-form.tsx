@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import Link from "next/link";
 import { signUp } from "../actions";
-import { signInWithGoogle, signInWithApple } from "@/lib/auth/native-oauth";
+import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entrar-con-proveedor";
 import { conTope, esTope } from "@/lib/auth/con-tope";
 import {
   borrarPendiente,
@@ -84,6 +84,7 @@ export function RegisterForm() {
   // El destino acompana a la persona por los CUATRO caminos de entrada:
   // email, Google, Apple, y el salto a iniciar sesion.
   const destino = searchParams.get("next");
+  const proveedor = useEntrarConProveedor(destino, setError);
   // Agregando OTRA cuenta (lib/cuentas/agregando-cuenta.ts): hay sesion, se
   // pinta el aviso y el salto a iniciar sesion conserva la intencion.
   const agregando = searchParams.get(PARAM_AGREGANDO) === "1";
@@ -202,16 +203,9 @@ export function RegisterForm() {
     setLoading(false);
   }
 
-  async function handleGoogleSignup() {
+  function entrarCon(cual: ProveedorDeEntrada) {
     setError("");
-    const result = await signInWithGoogle(destino ?? undefined);
-    if (result.error) setError(result.error);
-  }
-
-  async function handleAppleSignup() {
-    setError("");
-    const result = await signInWithApple(destino ?? undefined);
-    if (result.error) setError(result.error);
+    return proveedor.entrar(cual);
   }
 
   // Las seis casillas sustituyen al formulario dentro de la misma tarjeta. La
@@ -355,9 +349,9 @@ export function RegisterForm() {
 
       <button
         type="button"
-        onClick={handleGoogleSignup}
-        disabled={!listo}
-        className="flex w-full items-center justify-center gap-3 rounded-xl border border-border/50 bg-white text-black px-4 py-3 text-sm font-medium transition-colors hover:bg-gray-50"
+        onClick={() => entrarCon("google")}
+        disabled={!listo || proveedor.ocupado}
+        className="flex w-full items-center justify-center gap-3 rounded-xl border border-border/50 bg-white text-black px-4 py-3 text-sm font-medium transition-colors hover:bg-gray-50 disabled:opacity-50"
       >
         <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
           <path d="M12.0003 4.75C13.7703 4.75 15.3553 5.36002 16.6053 6.54998L20.0303 3.125C17.9502 1.19 15.2353 0 12.0003 0C7.31028 0 3.25527 2.69 1.28027 6.60998L5.27028 9.70498C6.21525 6.86002 8.87028 4.75 12.0003 4.75Z" fill="#EA4335" />
@@ -370,10 +364,10 @@ export function RegisterForm() {
 
       <button
         type="button"
-        onClick={handleAppleSignup}
-        disabled={!listo}
+        onClick={() => entrarCon("apple")}
+        disabled={!listo || proveedor.ocupado}
         aria-label="Continuar con Apple"
-        className="flex w-full items-center justify-center gap-3 rounded-xl bg-black text-white dark:bg-white dark:text-black px-4 py-3 text-sm font-medium transition-colors hover:bg-black/90 dark:hover:bg-white/90"
+        className="flex w-full items-center justify-center gap-3 rounded-xl bg-black text-white dark:bg-white dark:text-black px-4 py-3 text-sm font-medium transition-colors hover:bg-black/90 dark:hover:bg-white/90 disabled:opacity-50"
       >
         <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true" fill="currentColor">
           <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />

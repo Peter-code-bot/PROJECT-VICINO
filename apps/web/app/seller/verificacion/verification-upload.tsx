@@ -21,6 +21,7 @@ import { verifyDocument } from "@/app/actions/verify-document";
 import { conTope, esTope } from "@/lib/auth/con-tope";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { AvisoPrivacidadModal } from "@/components/legal/aviso-privacidad-modal";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { UNIVERSITY_COLORS, getContrastYIQ } from "@/lib/utils";
 
 /**
@@ -1113,6 +1114,7 @@ export function VerificationUpload({
           {error}
         </div>
       )}
+      <BotonActualizar mensaje={error} />
       {notice && <p role="status" className="text-sm text-[color:var(--fg)]">{notice}</p>}
 
       <div className="space-y-4">
