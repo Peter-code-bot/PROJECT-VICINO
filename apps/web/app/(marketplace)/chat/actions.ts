@@ -6,6 +6,7 @@ import { revalidatePath } from "@/lib/revalidate-session";
 import { drenarColaWallet } from "@/lib/wallet/sincronizar";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 import type { ProductoChat } from "@/lib/chat/producto-activo";
 import { quitarEtiquetasHtml } from "@/lib/chat/quitar-etiquetas";
 import { loadChatCatalog, type CatalogoChat } from "@/lib/chat/catalogo-chat";
@@ -679,15 +680,24 @@ export async function getTotalUnreadChats() {
   if (authError && authError.name !== "AuthSessionMissingError") return { count: 0, userId: null, error: "No se pudo actualizar el contador" };
   if (!user) return { count: 0, userId: null, error: null };
 
-  const [{ data: buyerChats, error: buyerError }, { data: sellerChats, error: sellerError }] = await Promise.all([
+  const [{ data: buyerChats, error: buyerError }, { data: sellerChats, error: sellerError }, whatsapp] = await Promise.all([
     supabase.from("chats").select("no_leidos_comprador").eq("comprador_id", user.id),
     supabase.from("chats").select("no_leidos_vendedor").eq("vendedor_id", user.id),
+    // Las conversaciones de WhatsApp salen en la misma lista de /chat, asi
+    // que sus no leidos cuentan en el mismo globo. La RLS deja ver solo las
+    // del negocio con sesion; quien no tiene numero conectado suma 0.
+    BANDEJA_WHATSAPP_ACTIVA
+      ? supabase.from("conversaciones_whatsapp").select("no_leidos").eq("negocio_id", user.id).gt("no_leidos", 0)
+      : Promise.resolve({ data: [] as { no_leidos: number }[], error: null }),
   ]);
 
   if (buyerError || sellerError) return { count: 0, userId: user.id, error: "No se pudo actualizar el contador" };
+  // Un fallo SOLO de WhatsApp no apaga el contador de los chats de VICINO.
+  if (whatsapp.error) Sentry.captureException(whatsapp.error, { tags: { action: "getTotalUnreadChats", paso: "whatsapp" } });
   return { userId: user.id, error: null, count: (
     (buyerChats?.reduce((sum, c) => sum + (c.no_leidos_comprador ?? 0), 0) ?? 0) +
-    (sellerChats?.reduce((sum, c) => sum + (c.no_leidos_vendedor ?? 0), 0) ?? 0)
+    (sellerChats?.reduce((sum, c) => sum + (c.no_leidos_vendedor ?? 0), 0) ?? 0) +
+    (whatsapp.data?.reduce((sum, c) => sum + (c.no_leidos ?? 0), 0) ?? 0)
   ) };
 }
 

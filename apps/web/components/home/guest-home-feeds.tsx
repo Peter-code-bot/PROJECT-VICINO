@@ -53,21 +53,23 @@ export function GuestRequestsFeed({ preview }: {
 function GuestPostCard({ post }: { post: GuestPostPreview }) {
   const { pedirSesion } = useMuroSesion();
   const href = `/comunidades/${post.community_id}/publicacion/${post.id}`;
-  return <article className="rounded-2xl bg-[color:var(--sidebar-bg)] p-4">
+  return <article className="rounded-2xl bg-[color:var(--sidebar-bg)] p-4 shadow-[0_3px_9px_rgba(26,26,46,.13)]">
     <AuthLink href={`/comunidades/${post.community_id}`} className="inline-flex min-h-12 min-w-12 items-center text-sm font-semibold text-brand dark:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg!">
       {post.community_nombre}
     </AuthLink>
-    <p className="mb-2 text-xs text-fg dark:text-fg-muted">{formatRelativeTime(post.created_at)}</p>
     <AuthLink href={href} className="block min-h-12 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg!">
       <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-fg line-clamp-6">{post.contenido}</p>
     </AuthLink>
-    <div className="mt-3 flex items-center gap-4 border-t border-border/30 pt-2 text-sm text-fg dark:text-fg-muted">
+    <div className="mt-3 flex flex-wrap items-center gap-1 text-sm text-fg-muted">
       <button type="button" aria-label="Me gusta" onClick={() => { pedirSesion("Inicia sesión para reaccionar", href); }} className="inline-flex min-h-12 min-w-12 items-center gap-1.5 rounded-lg px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg!">
-        <Heart className="h-4 w-4" aria-hidden="true" />{post.likes_count}
+        <Heart className="size-[22px]" aria-hidden="true" />{post.likes_count > 0 ? post.likes_count : ""}
       </button>
       <button type="button" aria-label="Comentar" onClick={() => { pedirSesion("Inicia sesión para comentar", href); }} className="inline-flex min-h-12 min-w-12 items-center gap-1.5 rounded-lg px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg!">
-        <MessageCircle className="h-4 w-4" aria-hidden="true" />{post.comentarios_count}
+        <MessageCircle className="size-5" aria-hidden="true" />{post.comentarios_count > 0 ? post.comentarios_count : ""}
       </button>
+      <time dateTime={post.created_at} title={formatRelativeTime(post.created_at)} className="ml-auto shrink-0 whitespace-nowrap text-[11px] text-fg-muted">
+        {formatRelativeTime(post.created_at).replace(/^hace (\d+) minutos?$/, "hace $1 min").replace(/^hace (\d+) horas?$/, "hace $1 h").replace(/^hace (\d+) días?$/, "hace $1 d")}
+      </time>
     </div>
   </article>;
 }
@@ -92,7 +94,6 @@ export function GuestCommunitiesFeed({ preview, activeTab }: {
   return <div data-guest-preview="comunidades" className="mx-auto w-full max-w-lg pb-28">
     <NationalPreviewIntro title="Comunidades" />
     <GuestAuthCta destino={context} />
-    <p className="px-4 pb-3 text-sm leading-relaxed text-fg-muted">Conecta con tus vecinos y comparte intereses en comunidad.</p>
     <div className="pb-3"><SubTabs active={activeTab === "descubrir" ? "descubrir" : "muro"} onChange={changeTab} largeTargets /></div>
     <div className="space-y-3 px-4">
       {!preview || failure ? <CatalogQueryState failure={failure ?? { kind: "failure" }} section="las comunidades de vista previa" />

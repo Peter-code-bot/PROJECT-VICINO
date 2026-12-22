@@ -9,7 +9,7 @@ import { useGeolocation } from "@/hooks/useGeolocation";
 import { cargarDescubrir, cancelarSolicitud } from "@/app/(marketplace)/comunidades/actions";
 import { tiempoQueFalta } from "@/lib/comunidades/errores";
 import { esFalloDeRed } from "@/lib/net/fallo-de-red";
-import { notifyCommunityNavigationReplacement } from "@/lib/navigation/retorno-comunidad";
+import { replaceCommunityNavigationUrl } from "@/lib/navigation/retorno-comunidad";
 import type {
   PostComunidad,
   ComunidadMia,
@@ -22,6 +22,7 @@ import { SubTabs, type SubTabComunidades } from "./sub-tabs";
 import { MuroComunidad } from "./muro-comunidad";
 import { CommunityCarousel } from "./community-carousel";
 import { FundarDrawer } from "./fundar-drawer";
+import { AccesoPublicacionesGuardadas, PublicacionesGuardadas } from "./publicaciones-guardadas";
 import type { EstadoRelacion } from "./join-button";
 import { toast } from "sonner";
 
@@ -57,6 +58,10 @@ export function ComunidadesFeed({
   errores,
 }: ComunidadesFeedProps) {
   const [tab, setTab] = useState<SubTabComunidades>(initialTab);
+  const [verGuardadas, setVerGuardadas] = useState(false);
+  const [volverDeGuardadas, setVolverDeGuardadas] = useState(false);
+  const [guardadas, setGuardadas] = useState<Record<string, boolean>>({});
+  const [borradas, setBorradas] = useState<Set<string>>(() => new Set());
   const [fundar, setFundar] = useState(false);
   const [cercanas, setCercanas] = useState<ComunidadCercana[] | null>(cercanasIniciales);
   const [errorCercanas, setErrorCercanas] = useState<string | null>(errores?.cercanas ?? null);
@@ -79,14 +84,23 @@ export function ComunidadesFeed({
   // pedir el RSC entero por cambiar de pestana.
   const cambiarTab = useCallback((siguiente: SubTabComunidades) => {
     setTab(siguiente);
+    setVerGuardadas(false);
+    setVolverDeGuardadas(false);
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
     url.searchParams.set("feed", "comunidades");
     if (siguiente === "muro") url.searchParams.delete("tab");
     else url.searchParams.set("tab", siguiente);
-    window.history.replaceState(window.history.state, "", url.toString());
-    notifyCommunityNavigationReplacement();
+    replaceCommunityNavigationUrl(url);
   }, []);
+
+  function alGuardar(postId: string, guardada: boolean) {
+    setGuardadas((prev) => ({ ...prev, [postId]: guardada }));
+  }
+
+  function alBorrar(postId: string) {
+    setBorradas((prev) => new Set(prev).add(postId));
+  }
 
   // Descubrir sin ubicacion en la cookie: se intenta con la del cliente
   // (cache local del hook), que es lo que hace el feed de solicitudes.
@@ -211,6 +225,12 @@ export function ComunidadesFeed({
   // mis_comunidades lista tambien las archivadas u ocultas donde sigo siendo
   // miembro (para poder salir); para "estoy en alguna" cuentan solo las vivas.
   const miasVivas = mias.filter((c) => c.disponible);
+  // Las archivadas (eliminadas por quien administra, o archivadas al salir la
+  // ultima persona) no se pintan: "Eliminar comunidad" promete que desaparece
+  // para todos. Ya no ocupan plaza (los topes cuentan solo comunidades vivas),
+  // asi que no hace falta salir de ellas. Las ocultas por moderacion si se
+  // siguen pintando, atenuadas, para que se pueda salir.
+  const miasVisibles = mias.filter((c) => !c.archivada);
   // "Nadie ha fundado" solo se afirma cuando Descubrir YA miro y volvio
   // vacio: con cercanas === null (sin ubicacion en la cookie y sin pedirla
   // aun) no se sabe, y el texto neutro es el honesto (decision 8).
@@ -244,7 +264,6 @@ export function ComunidadesFeed({
 
   return (
     <div className="mx-auto w-full max-w-lg pb-28">
-      <p className="px-4 pb-3 text-sm leading-relaxed text-fg-muted">Conecta con tus vecinos y comparte intereses en comunidad.</p>
       <div className="pt-1 pb-3">
         <SubTabs active={tab} onChange={cambiarTab} pendientes={pendientes.length} />
       </div>
@@ -270,10 +289,14 @@ export function ComunidadesFeed({
           ) : (
             <MuroComunidad
               communityId={null}
-              initialPosts={muro.posts}
+              initialPosts={muro.posts.filter((post) => !borradas.has(post.id)).map((post) => (
+                guardadas[post.id] === undefined ? post : { ...post, guardada: guardadas[post.id] }
+              ))}
               initialCursor={muro.cursor}
               currentUser={user}
               puedoPublicar={false}
+              onGuardada={alGuardar}
+              onBorrada={alBorrar}
               vacio={{
                 titulo: "Tus comunidades están calladas",
                 texto: "Entra a una y publica lo primero.",
@@ -282,8 +305,18 @@ export function ComunidadesFeed({
           )
         )}
 
-        {tab === "mias" && (
+        {tab === "mias" && verGuardadas && (
+          <PublicacionesGuardadas
+            userId={user.id}
+            onVolver={() => { setVerGuardadas(false); setVolverDeGuardadas(true); }}
+            onGuardada={alGuardar}
+            onBorrada={alBorrar}
+          />
+        )}
+
+        {tab === "mias" && !verGuardadas && (
           <div className="space-y-5">
+            <AccesoPublicacionesGuardadas onAbrir={() => setVerGuardadas(true)} recuperarFoco={volverDeGuardadas} />
             {pendientes.length > 0 && (
               <section className="space-y-2">
                 <h3 className="px-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">
@@ -316,7 +349,7 @@ export function ComunidadesFeed({
 
             {errores?.mias ? (
               <p className="py-10 text-center text-sm text-[color:var(--fg-muted)]">{errores.mias}</p>
-            ) : mias.length === 0 ? (
+            ) : miasVisibles.length === 0 ? (
               <EstadoVacio
                 titulo="Todavía no estás en ninguna comunidad"
                 texto={
@@ -328,7 +361,7 @@ export function ComunidadesFeed({
                 {botonFundar}
               </EstadoVacio>
             ) : (
-              <CommunityCarousel items={mias} />
+              <CommunityCarousel items={miasVisibles} />
             )}
           </div>
         )}
@@ -396,7 +429,7 @@ export function ComunidadesFeed({
       {/* FAB de fundar: mismo sitio y tamano que el de solicitudes, en vidrio
           de glisse. Con la cuota agotada se queda visible pero deshabilitado
           (decision 10) y se alarga para el reloj (data-extendido). */}
-      <Button
+      {!(tab === "mias" && verGuardadas) && <Button
         onClick={() => setFundar(true)}
         disabled={fundarBloqueado}
         aria-label={
@@ -412,7 +445,7 @@ export function ComunidadesFeed({
         data-extendido={fundarBloqueado ? "" : undefined}
       >
         {fundarBloqueado ? (falta ? `En ${falta}` : "Sin cupo") : undefined}
-      </Button>
+      </Button>}
 
       {fundar && (
         <FundarDrawer onClose={() => setFundar(false)} lat={lat} lng={lng} cuotaInicial={cuota} />

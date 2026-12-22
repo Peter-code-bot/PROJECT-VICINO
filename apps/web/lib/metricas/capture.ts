@@ -3,12 +3,14 @@
 import { z } from "zod";
 import { behaviorEventSchema, type BehaviorSurface } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/client";
+import type { Database } from "@/types/database.types";
 import { behaviorCaptureEnabled } from "./flags";
 
 const SESSION_KEY = "vicino:behavior-session:v1";
 const sessionSchema = z.object({ habilitada: z.boolean(), sesion_id: z.string().uuid().nullable(), vence_en: z.string().datetime({ offset: true }).nullable() }).strict();
 const storedSessionSchema = z.object({ sesion_id: z.string().uuid(), vence_en: z.string().datetime({ offset: true }) }).strict();
 const acknowledgementSchema = z.object({ capturado: z.boolean(), motivo: z.string().max(60), exposicion_id: z.string().uuid().nullable().optional() }).strict();
+type RegistrarEventoArgs = Database["public"]["Functions"]["registrar_evento_comportamiento"]["Args"];
 let pendingSession: Promise<string | null> | undefined;
 let actor: string | null | undefined;
 let generation = 0;
@@ -92,7 +94,10 @@ async function captureBehavior(event: "explore_impression" | "listing_open", pub
     if (event === "listing_open" && !exposureId) surface = "detalle";
     const input = behaviorEventSchema.safeParse({ p_evento: event, p_publicacion_id: publication, p_superficie: surface, p_evento_id: eventId, p_sesion_id: session, p_exposicion_id: exposureId, p_version: 1 });
     if (!input.success) return null;
-    const { data, error } = await createClient().rpc("registrar_evento_comportamiento", input.data);
+    // El generador de tipos no marca como nulables los argumentos con DEFAULT
+    // NULL; la funcion acepta p_exposicion_id NULL (sin exposicion previa).
+    const args = input.data as RegistrarEventoArgs;
+    const { data, error } = await createClient().rpc("registrar_evento_comportamiento", args);
     const ack = acknowledgementSchema.safeParse(data);
     if (error || !ack.success || !ack.data.capturado || generation !== currentGeneration) return null;
     if (event !== "explore_impression" || !ack.data.exposicion_id) return null;
