@@ -358,9 +358,11 @@ for (const tipo of TIPOS) {
     const { html, avisados } = await abrir(escena);
     assert.match(html, /✅/);
     assert.deepEqual(avisados, []);
-    // Sin poder leer cuales son, sale todo y queda avisado: esconderlo pareceria que no hay nada.
+    // Sin poder leer cuales son no se sabe que se puede restaurar: lo dice, como en las demas lecturas.
     const aCiegas = await abrir({ ...escena, fallanEnElServidor: ["cuentas_internas"] });
-    assert.ok(aCiegas.html.includes(dice[0] ?? "?"));
+    assert.match(aCiegas.html, /No se pudo leer esta lista/);
+    assert.doesNotMatch(aCiegas.html, /✅|RESTAURAR/);
+    assert.ok(!aCiegas.html.includes(dice[0] ?? "?"));
     assert.deepEqual(aCiegas.avisados, ["admin.cuentas_internas"]);
   });
 }

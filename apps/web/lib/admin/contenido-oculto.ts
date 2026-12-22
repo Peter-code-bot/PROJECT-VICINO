@@ -200,21 +200,11 @@ const LECTORES: Record<ReportTargetType, Lector> = {
 const ABIERTOS: ReadonlySet<string> = new Set(["pending", "reviewed"]);
 
 /**
- * Sin lo de las cuentas internas, que se oculto a proposito (20261102120000) y no se
- * restaura. Si no se sabe cuales son sale todo: leerCuentasInternas ya deja el aviso.
- */
-async function sinLoInterno(leidos: Leido[]): Promise<Leido[]> {
-  if (leidos.length === 0) return leidos;
-  const internas = await leerCuentasInternas(createAdminClient());
-  if (!internas.ok) return leidos;
-  return leidos.filter(({ dueno }) => !dueno || !internas.tipos.has(dueno));
-}
-
-/**
  * De los ultimos reportes cerrados, lo que sigue oculto y no tiene otro abierto,
  * ni el ni su otra mitad: ese esta en su cola. Primero lo ultimo que se cerro.
  * Parte de los reportes y no de lo oculto porque tambien hay cosas ocultas que
- * nadie reporto (cuentas internas, siembras) y esas no se restauran aqui.
+ * nadie reporto (siembras) y esas no se restauran aqui. Lo de las cuentas internas
+ * se oculto a proposito (20261102120000): no sale aunque alguien lo reportara.
  *
  * Lo reportado por seguridad infantil lo restaura un admin: a quien no lo es solo
  * se le dice cuantos hay, sin firmar sus fotos.
@@ -249,7 +239,10 @@ export async function leerOcultos(
   const { leer, firmar } = LECTORES[tipo];
   const { leidos: todos, error } = await leer(sesion, [...new Set(ultimos.map(({ target_id }) => target_id))]);
   if (error) return noSePudo(error);
-  const leidos = await sinLoInterno(todos);
+  if (todos.length === 0) return { fallo: false, ocultos: [], reservados: 0, alTope };
+  const internas = await leerCuentasInternas(createAdminClient());
+  if (!internas.ok) return { fallo: true }; // El aviso ya lo dejo ella.
+  const leidos = todos.filter(({ dueno }) => !dueno || !internas.tipos.has(dueno));
   if (leidos.length === 0) return { fallo: false, ocultos: [], reservados: 0, alTope };
 
   const ids = leidos.map(({ id }) => id);
