@@ -15,7 +15,8 @@ async function role(actor,sql,params=[],pgRole='authenticated',aal='aal2'){
   catch(e){await db.exec('ROLLBACK');throw e;}
 }
 async function test(name,fn){await fn();tests++;console.log(`PASS ${name}`);}
-const migration=await readFile(new URL('../supabase/migrations/20261202120000_metricas_comportamiento_privadas.sql',import.meta.url),'utf8');
+const readMigration=name=>readFile(new URL(`../supabase/migrations/${name}`,import.meta.url),'utf8');
+const migration=await readMigration('20261202120000_metricas_comportamiento_privadas.sql');
 await db.exec(`CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
  CREATE SCHEMA auth; CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
  CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$SELECT coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
@@ -56,6 +57,16 @@ await db.query("INSERT INTO products_services(id,creador_id,titulo,tipo) VALUES(
 await db.query('INSERT INTO chats(id,comprador_id,vendedor_id,ultimo_producto_id) VALUES($1,$2,$3,$4)',[chat,buyer,seller,pub]);
 await db.exec(await readFile(new URL('../supabase/migrations/20261102120400_metricas_externas.sql',import.meta.url),'utf8'));
 await db.exec(migration);
+await db.exec(await readMigration('20261214004000_metricas_revocar_publicaciones_con_where.sql'));
+// The opposition list is owned by the other statistics system: use its real DDL.
+const oppositionList=(await readMigration('20261216090000_interacciones_por_seccion.sql'))
+ .match(/CREATE TABLE IF NOT EXISTS actividad_panel_privada\.interacciones_exclusiones[\s\S]*?service_role;/)?.[0];
+assert.ok(oppositionList,'20261216090000 no longer creates the opposition list');
+await db.exec(`CREATE SCHEMA actividad_panel_privada; ${oppositionList}`);
+const bodies=()=>scalar("SELECT pg_get_functiondef('metricas_privadas.externa(uuid)'::regprocedure)||pg_get_functiondef('metricas_privadas.purgar()'::regprocedure)");
+const originalBodies=await bodies();
+const respectOpposition=await readMigration('20261221200000_metricas_respetar_oposicion.sql');
+await db.exec(`BEGIN;${respectOpposition};COMMIT;`);
 await test('disabled by default; anonymous has no reader; private schema/tables denied',async()=>{
  assert.equal((await role(buyer,'SELECT iniciar_sesion_metricas()')).habilitada,false);
  assert.equal((await role(seller,'SELECT obtener_metricas_vendedor(30)')).estado,'sin_medicion');
@@ -325,6 +336,101 @@ await test('admin AAL2, exact civil D7, disjoint source suppression, governed ac
  assert.deepEqual(stillRevoked.origen_registros.canales,[]);
  assert.deepEqual(stillRevoked.resumen.ventas,{estado:'sin_medicion'});
 });
+const opposed=id(8),opposedSeller=id(9),opposedListing=id(104),opposedChat=id(203);
+const oppose=account=>db.query('INSERT INTO actividad_panel_privada.interacciones_exclusiones(usuario_id) VALUES($1)',[account]);
+// Every table that keeps a buyer or a seller, and the columns that name them.
+const linkable={origen_altas:['usuario_id'],hechos:['actor','vendedor_id'],episodios:['actor','vendedor_id'],
+ contextos:['comprador','vendedor'],senales:['actor','vendedor_id'],sesiones:['actor'],piloto_vendedores:['vendedor_id']};
+async function storedRows(accounts){
+ const rows={};
+ for(const [table,columns] of Object.entries(linkable)){
+  const mine=columns.map(column=>`${column}=ANY($1)`).join(' OR ');
+  rows[table]=(await db.query(`SELECT count(*) FILTER(WHERE ${mine})::int mine,count(*) FILTER(WHERE NOT(${mine}))::int others FROM metricas_privadas.${table}`,[accounts])).rows[0];
+ }
+ return rows;
+}
+await test('whoever opposed is not captured, as buyer or as seller, and the domain keeps working',async()=>{
+ for(const [account,sells] of [[opposed,false],[opposedSeller,true]]){
+  await db.query('INSERT INTO auth.users(id,email_confirmed_at) VALUES($1,now())',[account]);
+  await db.query("INSERT INTO profiles(id,nombre,es_vendedor) VALUES($1,'opposed',$2)",[account,sells]);
+ }
+ await db.query("INSERT INTO products_services(id,creador_id,titulo) VALUES($1,$2,'Opposed listing')",[opposedListing,opposedSeller]);
+ await db.query('INSERT INTO metricas_privadas.piloto_vendedores VALUES($1)',[opposedSeller]);
+ await db.query('INSERT INTO chats(id,comprador_id,vendedor_id,ultimo_producto_id) VALUES($1,$2,$3,$4)',[opposedChat,opposed,seller,pub]);
+ const message=(sender,n,query=null)=>role(sender,'INSERT INTO messages(id,chat_id,autor_id,texto,metricas_contexto_id) VALUES($1,$2,$3,$4,$5) RETURNING id',[id(n),opposedChat,sender,'opposed text',query]);
+ const sale=(n,from,to,listing)=>db.query("INSERT INTO sale_confirmations(id,buyer_id,seller_id,product_id,status,completed_at,buyer_confirmed,seller_confirmed) VALUES($1,$2,$3,$4,'completed',now(),true,true)",[id(n),from,to,listing]);
+ // Before the opposition both sides leave a trace.
+ const own=(await role(opposed,'SELECT iniciar_sesion_metricas()')).sesion_id;
+ const visitor=(await role(buyer,'SELECT iniciar_sesion_metricas()')).sesion_id;
+ assert.equal((await signal(opposed,'explore_impression',id(8001),null,own)).motivo,'registrado');
+ assert.equal((await signal(opposed,'listing_open',id(8002),id(8001),own)).motivo,'registrado');
+ assert.equal((await signal(buyer,'listing_open',id(8003),null,visitor,opposedListing)).motivo,'registrado');
+ const query=(await role(opposed,'SELECT crear_contexto_consulta_metricas($1,$2)',[opposedChat,pub])).contexto_id;
+ await message(opposed,8101,query);
+ await db.query('INSERT INTO favorites(id,usuario_id,producto_id) VALUES($1,$2,$3)',[id(8201),opposed,pub]);
+ await sale(8301,buyer,opposedSeller,opposedListing);
+ await db.query("INSERT INTO metricas_privadas.origen_altas(usuario_id,codigo,canal,medio) VALUES($1,'opaque_campaign_01','whatsapp','qr')",[opposed]);
+ const before=await storedRows([opposed,opposedSeller]);
+ for(const table of Object.keys(linkable))assert.ok(before[table].mine>0,`the fixture must leave a trace in ${table}`);
+
+ await oppose(opposed);await oppose(opposedSeller);
+ assert.equal((await role(opposed,'SELECT iniciar_sesion_metricas()')).habilitada,false);
+ assert.equal((await signal(opposed,'listing_open',id(8004),null,own)).motivo,'excluido');
+ assert.equal((await signal(buyer,'listing_open',id(8005),null,visitor,opposedListing)).motivo,'excluido');
+ await assert.rejects(()=>role(opposed,'SELECT crear_contexto_consulta_metricas($1,$2)',[opposedChat,pub2]),e=>e.code==='42501');
+ await message(opposed,8102,query);await message(seller,8103,query);
+ await db.query('INSERT INTO favorites(id,usuario_id,producto_id) VALUES($1,$2,$3)',[id(8202),opposed,pub2]);
+ await sale(8302,opposed,seller,pub);
+ assert.deepEqual(await storedRows([opposed,opposedSeller]),before,'nothing new is stored after the opposition');
+ assert.equal(await scalar('SELECT count(*)::int FROM messages WHERE chat_id=$1',[opposedChat]),3);
+ assert.equal(await scalar('SELECT count(*)::int FROM favorites WHERE usuario_id=$1',[opposed]),2);
+ assert.equal(await scalar("SELECT count(*)::int FROM sale_confirmations WHERE buyer_id=$1 AND status='completed'",[opposed]),1);
+});
+await test('the hourly purge erases what was stored about them, removes them from the pilot and leaves the rest',async()=>{
+ const before=await storedRows([opposed,opposedSeller]);
+ await scalar('SELECT metricas_privadas.purgar()');
+ const after=await storedRows([opposed,opposedSeller]);
+ for(const table of Object.keys(linkable))assert.deepEqual(after[table],{mine:0,others:before[table].others},table);
+ assert.equal(await scalar('SELECT count(*)::int FROM messages WHERE chat_id=$1 AND metricas_contexto_id IS NOT NULL',[opposedChat]),0);
+ assert.equal(await scalar('SELECT texto FROM messages WHERE id=$1',[id(8101)]),'opposed text');
+ // Still in the pilot, their own panel would show the sale above as a measured zero.
+ const own=await role(opposedSeller,'SELECT obtener_metricas_vendedor(30)');
+ assert.deepEqual(own.resumen.ventas,{estado:'sin_medicion'});
+});
+await test('an opposition voids the reports already opened, like an internal account does',async()=>{
+ const probe=()=>db.query("SELECT revocada,contenido FROM metricas_privadas.publicaciones_cerradas WHERE ambito='probe'");
+ const open=()=>db.query("INSERT INTO metricas_privadas.publicaciones_cerradas(ambito,semana,contenido) VALUES('probe',now(),'{}') ON CONFLICT(ambito,semana) DO UPDATE SET revocada=false,contenido='{}'");
+ await db.query("DELETE FROM actividad_panel_privada.interacciones_exclusiones WHERE usuario_id=$1",[opposed]);
+ await open();
+ await oppose(opposed);
+ assert.deepEqual((await probe()).rows,[{revocada:true,contenido:null}]);
+ await db.query("DELETE FROM metricas_privadas.publicaciones_cerradas WHERE ambito='probe'");
+});
+await test('the configuration row cannot be deleted: without it every capture guard reads NULL and stays on',async()=>{
+ for(const statement of ['DELETE FROM metricas_privadas.configuracion','TRUNCATE metricas_privadas.configuracion']){
+  await db.exec('BEGIN');
+  try{await assert.rejects(()=>db.exec(statement),/captura=false/);}finally{await db.exec('ROLLBACK');}
+ }
+ assert.equal(await scalar('SELECT captura FROM metricas_privadas.configuracion WHERE id'),true);
+ for(const helper of ['externa(uuid)','purgar()','proteger_configuracion()'])for(const [name,allowed] of [['anon',false],['authenticated',false],['service_role',true]])
+  assert.equal(await scalar("SELECT has_function_privilege($1,$2,'EXECUTE')",[name,`metricas_privadas.${helper}`]),allowed,`${name} ${helper}`);
+});
+await test('deleting a message uses an index for the reference to itself instead of scanning the table',async()=>{
+ await db.exec('SET enable_seqscan=off');
+ const plan=(await db.query(`EXPLAIN SELECT 1 FROM ONLY public.messages WHERE metricas_respuesta_a='${id(401)}'`)).rows.map(row=>row['QUERY PLAN']).join('\n');
+ await db.exec('RESET enable_seqscan');
+ assert.match(plan,/metricas_messages_respuesta_a/);
+});
+await test('its own rollback restores the previous functions; both files can run twice',async()=>{
+ const rollback=await readFile(new URL('../docs/rollback/20261221200000_metricas_respetar_oposicion_rollback.sql',import.meta.url),'utf8');
+ await db.exec(rollback);await db.exec(rollback);
+ assert.equal(await bodies(),originalBodies);
+ assert.equal(await scalar("SELECT metricas_privadas.externa($1)",[opposed]),true);
+ assert.equal(await scalar("SELECT count(*)::int FROM pg_trigger WHERE tgname IN('metricas_oposicion','metricas_configuracion_fija')"),0);
+ assert.equal(await scalar("SELECT to_regclass('public.metricas_messages_respuesta_a')"),null);
+ for(let run=0;run<2;run++)await db.exec(`BEGIN;${respectOpposition};COMMIT;`);
+ assert.equal(await scalar("SELECT metricas_privadas.externa($1)",[opposed]),false);
+});
 await test('retention runs with capture disabled and removes expired linkable data while keeping the domain',async()=>{
  await db.exec(`UPDATE metricas_privadas.configuracion SET captura=false;
   UPDATE metricas_privadas.origen_altas SET registrada_en=now()-interval '1081 hours';
@@ -367,6 +473,8 @@ await test('rollback is repeatable and preserves authenticated chat, sales, favo
  assert.equal(await scalar('SELECT count(*)::int FROM favorites WHERE id=$1',[id(502)]),1);
  assert.equal(await scalar('SELECT count(*)::int FROM chats WHERE id=$1',[chat]),1);
  assert.equal(await governed(),4);
+ await oppose(other);
+ assert.equal(await scalar('SELECT count(*)::int FROM actividad_panel_privada.interacciones_exclusiones WHERE usuario_id=$1',[other]),1,'the opposition list survives');
 });
 console.log(`OK: ${tests} isolated SQL cases; no remote database; concurrent sessions not simulated`);
 const outputIndex=process.argv.indexOf('--contract-output');
