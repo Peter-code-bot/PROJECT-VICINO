@@ -899,6 +899,20 @@ test("Evento: lo escrito a mano no pasa a ser del mapa porque el mapa encuentre 
   await expect(direccion(page)).toHaveValue(DEL_MAPA);
 });
 
+test("Evento: elegir otra vez el mismo lugar trae de vuelta la direccion del mapa", async ({ page }) => {
+  await abrirEvento(page, null);
+  await avisaElMapa(page, en(PARQUE, DEL_MAPA));
+  await direccion(page).fill(A_MANO);
+  await avisaElMapa(page, en(PARQUE, DEL_MAPA));
+  await expect(direccion(page)).toHaveValue(DEL_MAPA);
+  // Con "Usar mi ubicacion" el mapa avisa primero sin direccion.
+  await direccion(page).fill(A_MANO);
+  await avisaElMapa(page, en(PARQUE, null));
+  await expect(direccion(page)).toHaveValue(A_MANO);
+  await avisaElMapa(page, en(PARQUE, DEL_MAPA));
+  await expect(direccion(page)).toHaveValue(DEL_MAPA);
+});
+
 test("Evento: lo escrito antes de elegir un lugar lo reemplaza la direccion de ese lugar", async ({ page }) => {
   await abrirEvento(page, EVENTO_GUARDADO);
   await direccion(page).fill(A_MANO);

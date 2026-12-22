@@ -207,13 +207,24 @@ export interface UltimoPunto {
   direccion: string | null;
   /** Si el campo se cambio a mano despues de ese punto. */
   escritaDespues: boolean;
+  /** Si el ultimo aviso llego sin direccion: el mapa vuelve a avisar del mismo punto si la encuentra. */
+  buscando: boolean;
 }
 
-export const SIN_PUNTO: UltimoPunto = { lat: null, lng: null, direccion: null, escritaDespues: false };
+export const SIN_PUNTO: UltimoPunto = {
+  lat: null,
+  lng: null,
+  direccion: null,
+  escritaDespues: false,
+  buscando: false,
+};
 
-/** El mapa avisa otra vez del mismo punto, y el campo se cambio a mano despues de moverlo ahi. */
+/**
+ * El mapa contesta tarde sobre un punto, y el campo se cambio a mano despues de moverlo ahi. Si el aviso anterior ya
+ * traia direccion no es una respuesta que llega tarde: se volvio a elegir el mismo lugar.
+ */
 function yaSeEscribio(antes: UltimoPunto, punto: PuntoDelMapa): boolean {
-  return antes.escritaDespues && antes.lat === punto.lat && antes.lng === punto.lng;
+  return antes.buscando && antes.escritaDespues && antes.lat === punto.lat && antes.lng === punto.lng;
 }
 
 /**
@@ -237,5 +248,10 @@ export function direccionTrasMoverElPunto(actual: string, antes: UltimoPunto, pu
  */
 export function recordarPunto(antes: UltimoPunto, punto: PuntoDelMapa): UltimoPunto {
   const escritaDespues = yaSeEscribio(antes, punto);
-  return { ...punto, direccion: escritaDespues ? null : punto.direccion, escritaDespues };
+  return {
+    ...punto,
+    direccion: escritaDespues ? null : punto.direccion,
+    escritaDespues,
+    buscando: punto.direccion === null,
+  };
 }
