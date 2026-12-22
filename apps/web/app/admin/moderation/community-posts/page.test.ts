@@ -85,7 +85,7 @@ async function pintarCola({
         "@/lib/supabase/server": { createClient: async () => sesion.cliente },
         "@/lib/supabase/admin": { createAdminClient: () => ({ storage }) },
         "../report-row-actions": { ReportRowActions: () => null },
-        // Lo prueba lecturas-que-fallan.test.ts.
+        // Lo prueba colas-de-contenido.test.ts.
         "@/lib/admin/seguridad-infantil": { reportadosPorSeguridadInfantil: async () => new Set() },
       },
     },
