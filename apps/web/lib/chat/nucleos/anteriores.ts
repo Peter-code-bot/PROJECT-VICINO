@@ -1,3 +1,5 @@
+import { traducirError } from "@/lib/errores/traducir";
+import { reportarError } from "@/lib/observability/reportar";
 import type { ContextoChat } from "../contexto";
 
 /** Las 12 columnas de `messages` que devuelve "cargar anteriores". */
@@ -91,7 +93,11 @@ export async function mensajesAnteriores(
 
   const { data, error } = await messagesQuery;
 
-  if (error) return { items: [], nextCursor: null, error: error.message };
+  if (error) {
+    // Isomorfo: por eso reportarError y no Sentry directo.
+    const aviso = traducirError(error, "No se pudieron cargar los mensajes anteriores. Intenta de nuevo.", (e) => reportarError(e, { tags: { action: "mensajesAnteriores" } }));
+    return { items: [], nextCursor: null, error: aviso };
+  }
 
   const items = (data ?? []).slice().reverse();
   // El cursor ES un created_at: si el mensaje mas viejo de esta pagina no
