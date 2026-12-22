@@ -265,9 +265,10 @@ pasar por Meta y aisla si el problema esta en Meta o en VICINO.
 
 ### Si Sentry avisa «WhatsApp rechazo la confirmacion de lectura (codigo)»
 
-El problema esta en el token, no en VICINO. Los mensajes siguen entrando (el webhook no usa
-el token), pero el cliente no ve las palomitas azules y **responder va a fallar igual**: usa
-el mismo token y el mismo endpoint. En `detalle` viene lo que contesto Meta.
+Meta no acepta el token o sus permisos: se arregla en Meta, no en el codigo. Los mensajes
+siguen entrando (el webhook no usa el token), pero el cliente no ve las palomitas azules. Lo
+mas probable es que **responder tambien falle**, porque usa el mismo token y el mismo
+endpoint. En `detalle` viene lo que contesto Meta.
 
 | Codigo | Que significa segun Meta | Que hacer |
 | --- | --- | --- |
@@ -279,7 +280,8 @@ otro con el paso 8. Va solo al depurador de Meta y a Vercel, nunca a un chat ni 
 
 Despues, pasos 13 y 16: pegar el token en Vercel y **Redeploy**. Se comprueba abriendo una
 conversacion en la bandeja y respondiendo desde ahi. Si el permiso esta y sigue fallando,
-revisar en el paso 7 que el system user tenga asignada la cuenta de WhatsApp.
+revisar en el paso 7 que el system user tenga asignada la cuenta de WhatsApp, y en el paso 20
+que el Phone number ID sea el de esa cuenta.
 
 ## Como probar sin Meta
 

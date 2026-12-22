@@ -67,7 +67,11 @@ interface ErrorGraph {
   fbtrace_id?: unknown;
 }
 
-/** Meta repite el token en algunos errores («Malformed access token …»), entero o cortado: el detalle sale sin él. */
+/**
+ * El detalle va a Sentry y a la base. Meta puede repetir en su texto el token
+ * («Malformed access token …», entero o cortado) y el wamid, que lleva codificado
+ * el telefono del cliente: sale sin ninguno de los dos.
+ */
 function leerError(json: unknown, token: string): { codigo: number | null; detalle: string } {
   const error = (json as { error?: ErrorGraph } | null)?.error;
   const codigo = typeof error?.code === "number" && Number.isInteger(error.code) ? error.code : null;
@@ -78,6 +82,7 @@ function leerError(json: unknown, token: string): { codigo: number | null; detal
   ].filter((p): p is string => Boolean(p));
   const detalle = (partes.join(" | ") || "respuesta sin detalle")
     .replaceAll(token, "[token]")
+    .replace(/wamid\.[A-Za-z0-9+/=_-]+/g, "[wamid]")
     .replace(/EAA[A-Za-z0-9]{20,}/g, "[token]");
   return { codigo, detalle: detalle.slice(0, 500) };
 }

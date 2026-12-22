@@ -107,6 +107,26 @@ test("si Meta repite el token en su error, el detalle sale sin él", async () =>
   }
 });
 
+test("si Meta cita el mensaje en su error, el detalle sale sin el wamid, que lleva codificado el teléfono", async () => {
+  const g = await cargar();
+  const { cliente } = clienteFalso({
+    status: 400,
+    json: {
+      error: {
+        message: "(#10) Application does not have permission for this action",
+        code: 10,
+        error_data: { details: `Message ${WAMID} cannot be marked as read.` },
+      },
+    },
+  });
+  const lectura = await g.marcarLeidoWhatsApp(cliente, { phoneNumberId: PHONE, wamid: WAMID });
+  assert.deepEqual(lectura, {
+    ok: false,
+    codigo: 10,
+    detalle: "HTTP 400: (#10) Application does not have permission for this action | Message [wamid] cannot be marked as read.",
+  });
+});
+
 test("un 2xx sin identificador usable NO es un fallo reenviable: queda sin confirmar", async () => {
   const g = await cargar();
   for (const json of [{ messaging_product: "whatsapp" }, { messages: [{ id: "x".repeat(300) }] }, { messages: [{ id: "con espacios no" }] }]) {
