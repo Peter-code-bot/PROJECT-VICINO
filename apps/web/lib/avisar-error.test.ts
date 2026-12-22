@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buscarPorProp, cargarReal } from "./pruebas/cargar-real";
 import { pintorDeCliente, type ComponentePintado } from "./pruebas/pintar-cliente";
-import { MENSAJE_SIN_RESPUESTA } from "./sin-lanzar";
+import { MENSAJE_OTRA_VERSION, MENSAJE_SIN_RESPUESTA } from "./sin-lanzar";
 
 type Accion = () => Promise<unknown>;
 interface Boton {
@@ -24,6 +24,9 @@ interface Aviso {
 
 const cortada: Accion = () => Promise.reject(new TypeError("Failed to fetch (proyecto.supabase.co)"));
 const conRecarga = { texto: MENSAJE_SIN_RESPUESTA, boton: "Actualizar" };
+const deOtraVersion: Accion = () =>
+  Promise.reject(Object.assign(new Error("Server Action was not found on the server."), { name: "UnrecognizedActionError" }));
+const conOtraVersion = { texto: MENSAJE_OTRA_VERSION, boton: "Actualizar" };
 
 /** Carga el componente con su accion cambiada y apunta los avisos y las recargas. */
 async function abrir(
@@ -74,6 +77,12 @@ test("Mis publicaciones: si se pierde la respuesta, lo dice y deja recargar", as
   assert.equal(recargas(), 1);
 });
 
+test("Mis publicaciones: si la pagina es de una version anterior, lo dice y deja recargar", async () => {
+  const { pantalla, dichos } = await misPublicaciones(deOtraVersion);
+  await pantalla.tocar("Mostrar publicación");
+  assert.deepEqual(dichos(), [conOtraVersion]);
+});
+
 test("Mis publicaciones: el motivo que da el servidor sale tal cual, sin boton", async () => {
   const motivo = "Activa Modo Vendedor para volver a mostrar tus publicaciones.";
   const { pantalla, dichos } = await misPublicaciones(async () => ({ error: motivo }));
@@ -113,6 +122,12 @@ for (const [caso, una] of [
     assert.ok(pantalla.botones().includes("Marcar todo como leído"), "tiene que seguir sin leer");
   });
 }
+
+test("Notificaciones: si la pagina es de una version anterior, repetir no sirve y deja recargar", async () => {
+  const { pantalla, dichos } = await notificaciones(cortada, deOtraVersion);
+  await pantalla.tocar("Marcar todo como leído");
+  assert.deepEqual(dichos(), [conOtraVersion]);
+});
 
 test("Notificaciones: si no se pudieron marcar todas, lo dice", async () => {
   const { pantalla, dichos, cuenta } = await notificaciones(cortada, cortada);

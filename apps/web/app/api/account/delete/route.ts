@@ -1,24 +1,97 @@
 import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { check, writeRateLimit } from "@/lib/rate-limit";
+import { authRateLimit, check, checkStrict, otpVerifyRateLimit, writeRateLimit } from "@/lib/rate-limit";
+import { comprobarIdentidad, type ResultadoIdentidad } from "@/lib/auth/comprobar-identidad";
+import { identidadReciente, metodosDeIdentidad, type Credencial } from "@/lib/auth/identidad-reciente";
+import { LARGO_CODIGO } from "@/lib/auth/otp-formato";
 import { mensajePagos } from "@/lib/pagos/errores";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-interface DeleteAccountBody {
-  confirmText?: string;
-  /** La cuenta que la persona vio en pantalla. No la mandan las pestañas viejas. */
-  userId?: string;
+const peticionDeBaja = z
+  .object({
+    confirmText: z.literal("ELIMINAR"),
+    /** La cuenta que la persona vio en pantalla. No la mandan las pestañas viejas. */
+    userId: z.string().uuid().optional(),
+    contrasena: z.string().min(1).max(1000).optional(),
+    codigo: z.string().regex(new RegExp(`^[0-9]{${LARGO_CODIGO}}$`)).optional(),
+  })
+  .refine((p) => p.contrasena === undefined || p.codigo === undefined);
+
+function credencialDe(p: z.infer<typeof peticionDeBaja>): Credencial | null {
+  if (p.contrasena !== undefined) return { contrasena: p.contrasena };
+  if (p.codigo !== undefined) return { codigo: p.codigo };
+  return null;
+}
+
+function pedirIdentidad(usuario: Parameters<typeof metodosDeIdentidad>[0]): NextResponse {
+  return NextResponse.json(
+    {
+      // Solo lo enseña una pestaña abierta desde antes de que existiera este paso.
+      error: "Confirma que eres tú para eliminar tu cuenta. Recarga la página o vuelve a abrir la app.",
+      code: "identidad_requerida",
+      metodos: metodosDeIdentidad(usuario),
+    },
+    { status: 403, headers: { "Cache-Control": "private, no-store" } },
+  );
+}
+
+/** Comprueba la contraseña o el codigo: da la identificacion nueva, o la respuesta de por que no. */
+async function identificar(
+  usuario: { id: string; correo: string },
+  credencial: Credencial,
+): Promise<Extract<ResultadoIdentidad, { ok: true }> | NextResponse> {
+  const conCodigo = "codigo" in credencial;
+  // Sin tope no se prueba nada: con una sesion abierta seria adivinar sin limite.
+  const intentos = await checkStrict(conCodigo ? otpVerifyRateLimit : authRateLimit, `baja:${usuario.id}`);
+  const identidad: ResultadoIdentidad =
+    intentos === "pasa"
+      ? await comprobarIdentidad(usuario, credencial)
+      : intentos === "tope"
+        ? { ok: false, motivo: "limite" }
+        : { ok: false, motivo: "no_disponible", error: new Error("El tope de intentos de la baja no contesta") };
+  if (identidad.ok) return identidad;
+
+  if (identidad.motivo === "limite") {
+    return NextResponse.json(
+      { error: "Demasiados intentos. Espera unos minutos o confirma de otra forma.", code: "limite" },
+      { status: 429 },
+    );
+  }
+  if (identidad.motivo === "incorrecta") {
+    return NextResponse.json(
+      {
+        error: conCodigo ? "El código no es correcto o ya venció." : "La contraseña no es correcta.",
+        code: "identidad_incorrecta",
+      },
+      { status: 403 },
+    );
+  }
+  Sentry.captureException(identidad.error, {
+    tags: { route: "account/delete", step: "identidad", con: conCodigo ? "codigo" : "contrasena" },
+  });
+  return NextResponse.json(
+    {
+      // Volver a entrar tambien identifica, y no pasa por este tope. Si lo que no contesta es Auth, no serviria.
+      error:
+        intentos === "sin_freno"
+          ? "No pudimos comprobar que eres tú. Inténtalo en unos minutos, o cierra sesión, vuelve a entrar y elimina tu cuenta."
+          : "No pudimos comprobar que eres tú. Inténtalo de nuevo en unos minutos.",
+      code: "identidad_no_disponible",
+    },
+    { status: 503 },
+  );
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
+  // Cierra la identificacion aparte si la cuenta sigue viva al terminar.
+  let cerrarIdentidad: (() => Promise<void>) | null = null;
   try {
-    const body = (await request.json().catch(() => ({}))) as DeleteAccountBody;
-    const { confirmText, userId } = body;
-
-    if (confirmText !== "ELIMINAR") {
+    const peticion = peticionDeBaja.safeParse(await request.json().catch(() => null));
+    if (!peticion.success) {
       return NextResponse.json(
         { error: "Confirmación requerida. Escribe ELIMINAR para continuar." },
         { status: 400 }
@@ -70,7 +143,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     // La sesion pudo cambiar de cuenta en otra pestaña: se borra la que la
     // persona vio en pantalla, o ninguna.
-    if (userId !== undefined && userId !== user.id) {
+    if (peticion.data.userId !== undefined && peticion.data.userId !== user.id) {
       return NextResponse.json(
         {
           error: "Tu sesión cambió a otra cuenta. No se borró nada: recarga la página para ver con cuál estás.",
@@ -80,13 +153,26 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
+    // Una sesion abierta no basta para algo que no se deshace: hay que haberse
+    // identificado hace poco. delete-account lo exige tambien; aqui se
+    // comprueba la contraseña o el codigo y se dice con que confirmar.
+    let token = session.access_token;
+    const credencial = credencialDe(peticion.data);
+    if (credencial && user.email) {
+      const identidad = await identificar({ id: user.id, correo: user.email }, credencial);
+      if (identidad instanceof NextResponse) return identidad;
+      token = identidad.token;
+      cerrarIdentidad = identidad.cerrar;
+    }
+    if (!identidadReciente(token)) return pedirIdentidad(user);
+
     const fnUrl = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/delete-account`;
 
     const fnResponse = await fetch(fnUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${session.access_token}`,
+        Authorization: `Bearer ${token}`,
         apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       },
     });
@@ -107,6 +193,9 @@ export async function POST(request: Request): Promise<NextResponse> {
         { status: 409 }
       );
     }
+
+    // La funcion es la que manda: si no le basta, se pide igual que arriba.
+    if (fnResponse.status === 403 && fnData.code === "identidad_requerida") return pedirIdentidad(user);
 
     if (!fnResponse.ok) {
       // Antes el fallo se devolvia sin dejar rastro: el del 27-sep (FK de
@@ -155,6 +244,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
+    cerrarIdentidad = null;
+
     // Cuando llegamos aqui la cuenta YA se borro. Si cerrar la sesion local
     // falla, el catch de abajo devolveria 500 y delete-account-section.tsx le
     // diria al usuario que su borrado fallo, empujandolo a reintentar algo que
@@ -186,5 +277,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       { error: "Error interno del servidor." },
       { status: 500 }
     );
+  } finally {
+    await cerrarIdentidad?.().catch((err: unknown) => {
+      Sentry.captureException(err, { tags: { route: "account/delete", step: "cerrar_identidad" } });
+    });
   }
 }

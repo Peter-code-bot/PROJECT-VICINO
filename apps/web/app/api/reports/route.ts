@@ -17,7 +17,7 @@
  *      la sesión de la persona no aparecería lo que ya no ve, y también se puede
  *      reportar.
  *   6. trg_reports_ritmo repite para cualquier sesión el tope de 10/hora por
- *      cuenta, sin contar los de seguridad infantil.
+ *      cuenta. Los de seguridad infantil llevan ahí el suyo: 60/hora.
  *   7. Trigger trg_reports_auto_hide auto-oculta el target a 3+ reports.
  *   8. Trigger trg_reports_child_safety: si es CSAM, oculta el CONTENIDO
  *      (anuncio, reseña o mensaje) al primer reporte y encola en
@@ -136,10 +136,10 @@ export async function POST(request: Request): Promise<Response> {
   return NextResponse.json({ ok: true, id: data.id }, { status: 201 });
 }
 
-// Un reporte de seguridad infantil no lleva los topes por hora: perderlo es peor que
+// Un reporte de seguridad infantil no gasta estos topes por hora: perderlo es peor que
 // recibir de mas, y una misma IP puede ser la de muchas personas. El suyo, por minuto,
-// corta un bucle y no a una persona. La base acota lo que provocan: cuanto ocultan y
-// cuantos correos mandan.
+// corta un bucle y no a una persona. La base guarda hasta 60 por hora y cuenta, y acota
+// lo que provocan: cuanto ocultan y cuantos correos mandan.
 async function hayCupo(request: Request, userId: string, reason: ReportReason): Promise<boolean> {
   if (reason === "child_safety") {
     return (await enforce(reportUrgenteRateLimit, `report-urgente:${userId}`)).ok;

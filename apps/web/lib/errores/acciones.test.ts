@@ -65,7 +65,7 @@ function preparar(error: unknown, lecturas?: Record<string, unknown>) {
     "@/lib/supabase/admin": { createAdminClient: () => supabase },
     "@/lib/rate-limit": { enforce: libre, enforceStrict: libre, getClientIp: () => "192.0.2.1" },
     "@/lib/revalidate-session": { revalidatePath: async () => undefined },
-    "@/lib/session-auth": { usuarioOInvitado: async () => ({ id: UID }) },
+    "@/lib/session-auth": { usuarioOInvitado: async () => ({ id: UID }), usuarioEnRecuperacion: async () => ({ id: UID }) },
     "@/lib/auth/require-admin": { requireAdmin: async () => ({ supabase, user: { id: UID } }) },
     "@/lib/admin/clave-de-seguridad": { comprobarClaveDeSeguridad: libre },
     "@/lib/wallet/sincronizar": { drenarColaWallet: async () => undefined },
@@ -250,6 +250,20 @@ test("requestPasswordReset: el correo que Auth repite en su error no viaja a Sen
   const reportado = comprobarReporte(sentry, caso.action);
   assert.equal(reportado.message, 'Email address "[correo]" is invalid');
   assert.doesNotMatch((reportado as Error).stack ?? "", PERSONALES);
+});
+
+test("requestPasswordReset: si Auth aún no deja mandar otro, no invita a repetir lo que anularía el que ya llegó", async () => {
+  const caso = CASOS.find((c) => c.action === "requestPasswordReset")!;
+  const deAuth = Object.assign(new Error("For security purposes, you can only request this after 43 seconds."), {
+    name: "AuthApiError", code: "over_email_send_rate_limit", status: 429,
+  });
+  const { supabase, sentry, stubs } = preparar(deAuth);
+  const modulo = await cargarReal<Record<string, Accion>>(caso.archivo, { stubs });
+  assert.equal(
+    (await caso.llamar(modulo, supabase))?.error,
+    "Todavía no podemos mandar otro enlace. Si te llegó uno que no has abierto, usa el más reciente; si no, espera un rato e intenta de nuevo.",
+  );
+  comprobarReporte(sentry, caso.action);
 });
 
 for (const [code, esperado] of [

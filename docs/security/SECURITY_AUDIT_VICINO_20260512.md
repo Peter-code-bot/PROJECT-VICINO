@@ -142,7 +142,24 @@ Lo que existe HOY en `.env.local`:
 | `NEXT_PUBLIC_SUPABASE_URL` | No | No | N/A |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | No (es anon) | No | Supabase Dashboard → Settings → API → "Reset anon key" (sólo si comprometida) |
 | `NEXT_PUBLIC_SITE_URL` | No | No | N/A |
-| **`SUPABASE_SERVICE_ROLE_KEY`** | **SÍ — máxima** | **No** (no aparece en git history ni en código de `design`) | Supabase Dashboard → Settings → API → "Reset service_role key"; tras rotar: actualizar Vercel env y re-deploy |
+| **`SUPABASE_SERVICE_ROLE_KEY`** | **SÍ — máxima** | **No** (no aparece en git history ni en código de `design`) ⚠️ *ya no vigente — ver corrección abajo* | Supabase Dashboard → Settings → API → "Reset service_role key"; tras rotar: actualizar Vercel env y re-deploy ⚠️ *no seguir — ver [`RUNBOOK-claves-filtradas.md`](../RUNBOOK-claves-filtradas.md)* |
+
+> **Corrección del 22-dic-2026 — la fila de `SUPABASE_SERVICE_ROLE_KEY` ya no es vigente.**
+> Era cierta el 12-may-2026 y para la rama `design`, que es lo que mira esta auditoría.
+> Dejó de serlo en julio de 2026: la clave sí llegó al historial de git y hubo que rotarla,
+> así que el «No» de «¿Rotar ahora?» y su motivo ya no aplican. Tampoco sirve el «Cómo
+> rotar» de esa fila: la clave tenía más consumidores que el entorno de Vercel y no se
+> puede anular por separado, de modo que «reset + actualizar Vercel + re-deploy» deja
+> consumidores sin atender.
+>
+> **Lo vigente es [`docs/RUNBOOK-claves-filtradas.md`](../RUNBOOK-claves-filtradas.md)**: trae
+> el inventario de consumidores, el orden de los pasos y el estado, que su encabezado da
+> por **cerrado en producción el 22-nov-2026**. Para cualquier rotación futura se sigue ese
+> runbook, no esta tabla.
+>
+> Lo mismo vale para las demás afirmaciones de «limpio» sobre secretos de este reporte
+> (§0, §1, §3 y §5): describen `design` al 12-may-2026, no el repo de hoy. El resto se
+> conserva tal cual, como registro de su fecha.
 
 Pendientes de scope futuro (cuando se integren, anotar dashboards):
 - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (Bloque 3 de Fase B) → Upstash Console → DB → "Rotate REST token"

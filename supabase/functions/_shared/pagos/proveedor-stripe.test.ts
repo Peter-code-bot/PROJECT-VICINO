@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import Stripe from "npm:stripe@23.3.0";
 
 import { normalizarPagoStripe } from "./eventos.ts";
-import { crearProveedorStripe } from "./proveedor-stripe.ts";
+import { API_VERSION_STRIPE, crearProveedorStripe } from "./proveedor-stripe.ts";
 import { ErrorPagos } from "./tipos.ts";
 
 interface Peticion {
@@ -46,6 +46,132 @@ function fetchFalso(responder: (p: Peticion) => Response | Promise<Response>) {
 
 const json = (cuerpo: unknown, status = 200) =>
   new Response(JSON.stringify(cuerpo), { status, headers: { "Content-Type": "application/json", "Request-Id": "req_falso" } });
+
+// La cuenta del vendedor. Stripe contesta 400 a `POST /v1/accounts` en una plataforma
+// nueva (comprobado en modo de prueba el 22-dic-2026): sin la v2 nadie se da de alta.
+Deno.test("crearCuentaVendedor crea una cuenta v2: Express, tarifa al vendedor y perdidas a Stripe", async () => {
+  const { f, peticiones } = fetchFalso(() => json({ id: "acct_1Falso", object: "v2.core.account", livemode: false }));
+  const proveedor = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: f });
+  const r = await proveedor.crearCuentaVendedor({ userId: "persona-1", clave: "cuenta-fila-0" });
+  assert.deepEqual(r, { cuentaId: "acct_1Falso" });
+  assert.equal(peticiones.length, 1);
+  const p = peticiones[0]!;
+  assert.equal(p.metodo, "POST");
+  assert.equal(new URL(p.url).pathname, "/v2/core/accounts");
+  assert.equal(p.cabeceras.get("Idempotency-Key"), "cuenta-fila-0");
+  assert.equal(p.cabeceras.get("Stripe-Version"), API_VERSION_STRIPE);
+  assert.equal(p.cabeceras.get("Stripe-Account"), null);
+  // El cuerpo completo: nada de la persona viaja, Stripe se lo pide en su alta.
+  assert.deepEqual(JSON.parse(p.cuerpo), {
+    dashboard: "express",
+    identity: { country: "MX" },
+    defaults: { responsibilities: { fees_collector: "stripe", losses_collector: "stripe" } },
+    configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
+  });
+});
+
+Deno.test("enlaceAlta pide el enlace v2 de alta y vuelve a la app", async () => {
+  const { f, peticiones } = fetchFalso(() =>
+    json({ object: "v2.core.account_link", account: "acct_1Falso", url: "https://connect.stripe.com/setup/e/FALSO" })
+  );
+  const proveedor = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: f });
+  const r = await proveedor.enlaceAlta({
+    cuentaId: "acct_1Falso",
+    volverA: "https://vicino.test/vender/pagos?volver=1",
+    reintentarEn: "https://vicino.test/vender/pagos?reintentar=1",
+  });
+  assert.deepEqual(r, { url: "https://connect.stripe.com/setup/e/FALSO" });
+  assert.equal(new URL(peticiones[0]!.url).pathname, "/v2/core/account_links");
+  assert.equal(peticiones[0]!.cabeceras.get("Stripe-Account"), null);
+  assert.deepEqual(JSON.parse(peticiones[0]!.cuerpo), {
+    account: "acct_1Falso",
+    use_case: {
+      type: "account_onboarding",
+      account_onboarding: {
+        return_url: "https://vicino.test/vender/pagos?volver=1",
+        refresh_url: "https://vicino.test/vender/pagos?reintentar=1",
+      },
+    },
+  });
+});
+
+Deno.test("estadoCuenta lee la cuenta y dice si puede cobrar", async () => {
+  const { f, peticiones } = fetchFalso(() => json({ id: "acct_1Falso", object: "account", charges_enabled: true }));
+  const proveedor = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: f });
+  assert.deepEqual(await proveedor.estadoCuenta("acct_1Falso"), { estado: "activa", puedeCobrar: true });
+  assert.equal(new URL(peticiones[0]!.url).pathname, "/v1/accounts/acct_1Falso");
+});
+
+// Sin esto un alta rechazada solo decia "proveedor_no_disponible", sin una linea en el registro.
+Deno.test("un rechazo de Stripe deja en el registro la operacion y la peticion, sin mensaje ni llave", async () => {
+  const secretos = "The provided key 'rk_test_FALSO1234' does not have access to account 'acct_1Falso'";
+  const casos: [number, unknown, Record<string, unknown>][] = [
+    // v2 y v1 mandan el error con la misma forma; en v2 no siempre hay `type`.
+    [403, { error: { code: "forbidden", message: secretos } }, { tipo: "StripePermissionError", estado: 403, codigo: "forbidden" }],
+    [400, { error: { type: "invalid_request_error", message: secretos, param: "identity.country" } },
+      { tipo: "StripeInvalidRequestError", estado: 400, codigo: null, parametro: "identity.country" }],
+  ];
+  for (const [status, cuerpo, esperado] of casos) {
+    const lineas: string[] = [];
+    const { f } = fetchFalso(() => json(cuerpo, status));
+    const proveedor = crearProveedorStripe({
+      secreta: "rk_test_FALSO", webhook: null, fetch: f, registrar: (linea) => { lineas.push(linea); },
+    });
+    await assert.rejects(
+      proveedor.crearCuentaVendedor({ userId: "persona-1", clave: "cuenta-fila-0" }),
+      (e: unknown) => e instanceof ErrorPagos && e.codigo === "proveedor_no_disponible" && e.http === 502,
+    );
+    assert.equal(lineas.length, 1);
+    const linea = JSON.parse(lineas[0]!);
+    assert.equal(linea.evento, "pagos.proveedor");
+    assert.equal(linea.operacion, "crear_cuenta");
+    assert.equal(linea.peticion, "req_falso");
+    for (const [k, v] of Object.entries(esperado)) assert.equal(linea[k], v, `${status} ${k}`);
+    for (const oculto of ["rk_test", "provided key", "acct_1Falso", "persona-1"]) {
+      assert.equal(lineas[0]!.includes(oculto), false, `el registro no lleva ${oculto}`);
+    }
+  }
+});
+
+Deno.test("cada operacion fallida deja su nombre en el registro; una firma mala no", async () => {
+  const lineas: string[] = [];
+  const { f } = fetchFalso(() => json({ error: { type: "invalid_request_error", code: "resource_missing", message: "x" } }, 404));
+  const p = crearProveedorStripe({
+    secreta: "rk_test_FALSO", webhook: "whsec_FALSO", fetch: f, registrar: (linea) => { lineas.push(linea); },
+  });
+  const pago = { pagoId: "pi_1Falso", cuentaId: "acct_1Falso", clave: "op-9" };
+  const calla = () => undefined;
+  await p.enlaceAlta({ cuentaId: "acct_1Falso", volverA: "https://a.test", reintentarEn: "https://b.test" }).catch(calla);
+  await p.estadoCuenta("acct_1Falso").catch(calla);
+  await p.crearReserva({ ordenId: "o", cuentaId: "acct_1Falso", monto: 15000, comision: 0, clave: "op-9" }).catch(calla);
+  await p.capturar({ ...pago, monto: 15000 });
+  await p.anular(pago);
+  await p.reembolsar({ ...pago, monto: 15000 });
+  await p.consultarPago({ pagoId: "pi_1Falso", cuentaId: "acct_1Falso" }).catch(calla);
+  await p.consultarContracargo({ contracargoId: "du_1Falso", cuentaId: "acct_1Falso" }).catch(calla);
+  await p.verificarWebhook("{}", "t=1,v1=malo").catch(calla);
+  assert.deepEqual(lineas.map((l) => JSON.parse(l).operacion), [
+    "enlace_alta", "estado_cuenta", "crear_reserva", "capturar", "anular", "reembolsar", "consultar_pago", "consultar_contracargo",
+  ]);
+});
+
+Deno.test("una respuesta buena que no se puede usar tambien deja su linea", async () => {
+  const lineas: string[] = [];
+  const registrar = (linea: string) => { lineas.push(linea); };
+  const con = (pi: unknown) =>
+    crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: fetchFalso(() => json(pi)).f, registrar });
+  // La captura ocurrio, pero el pago viene en otra moneda: se consulta despues.
+  const captura = await con({ ...PI, currency: "usd" })
+    .capturar({ pagoId: "pi_1Falso", cuentaId: "acct_1Falso", monto: 15000, clave: "op-5" });
+  assert.deepEqual(captura, { resultado: "desconocido", codigo: "proveedor_no_disponible" });
+  // Un pago sin client_secret no se puede pagar en la pantalla.
+  await assert.rejects(
+    con({ ...PI, client_secret: null })
+      .crearReserva({ ordenId: "orden-1", cuentaId: "acct_1Falso", monto: 15000, comision: 0, clave: "op-6" }),
+    (e: unknown) => e instanceof ErrorPagos && e.codigo === "proveedor_no_disponible",
+  );
+  assert.deepEqual(lineas.map((l) => JSON.parse(l).operacion), ["capturar", "crear_reserva"]);
+});
 
 Deno.test("capturar manda Idempotency-Key y Stripe-Account", async () => {
   const { f, peticiones } = fetchFalso(() => json(PI));
@@ -88,7 +214,7 @@ Deno.test("crearReserva: manual, mxn, solo tarjeta, 3DS any y sin comision si es
   const otro = fetchFalso(() =>
     json({ error: { type: "invalid_request_error", code: "account_invalid", message: "x" } }, 400)
   );
-  const p2 = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: otro.f });
+  const p2 = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: otro.f, registrar: () => undefined });
   await assert.rejects(
     p2.crearReserva({ ordenId: "orden-1", cuentaId: "acct_1Falso", monto: 15000, comision: 300, clave: "op-3" }),
     (e: unknown) => e instanceof ErrorPagos && e.codigo === "cobro_suspendido",
@@ -119,7 +245,7 @@ Deno.test("un error de red en capturar es desconocido", async () => {
   const { f, peticiones } = fetchFalso(() => {
     throw new TypeError("fetch failed");
   });
-  const proveedor = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: f });
+  const proveedor = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: f, registrar: () => undefined });
   const r = await proveedor.capturar({ pagoId: "pi_1Falso", cuentaId: "acct_1Falso", monto: 15000, clave: "op-4" });
   assert.deepEqual(r, { resultado: "desconocido", codigo: "proveedor_no_disponible" });
   // maxNetworkRetries: 1 -> dos intentos, los dos con la misma clave.

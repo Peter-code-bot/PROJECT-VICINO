@@ -41,6 +41,12 @@ interface AvatarInlineUploadProps {
 
 const MAX_SAFE_SIZE_MB = 25;
 
+/**
+ * Cuántas fotos se han mandado a subir. Fuera del componente a propósito: quien
+ * regresa un paso y elige otra monta uno nuevo, y la subida del anterior sigue.
+ */
+let fotosMandadas = 0;
+
 export function AvatarInlineUpload({
   initial,
   avatarUrl,
@@ -71,12 +77,19 @@ export function AvatarInlineUpload({
       if (busy.current) return;
       busy.current = true;
       setAvatarUploading(true);
+      const estaFoto = ++fotosMandadas;
+      // El aviso de una foto anterior no se queda encima de esta.
+      onError("");
+      /** Si ya se eligió otra, lo que le pase a esta no se enseña. */
+      const avisar = (msg: string) => {
+        if (estaFoto === fotosMandadas) onError(msg);
+      };
       try {
         let uploadBlob: Blob = origen;
         let ext = "jpg";
 
         if (typeof window === "undefined" || !window.createImageBitmap) {
-          onError("No pudimos procesar la foto en este navegador");
+          avisar("No pudimos procesar la foto en este navegador");
           setAvatarUploading(false);
           return;
         }
@@ -116,7 +129,7 @@ export function AvatarInlineUpload({
           } finally { bmp.close(); }
         } catch (compressErr) {
           console.warn("avatar compression failed", compressErr);
-          onError("No pudimos procesar la foto en tu dispositivo.");
+          avisar("No pudimos procesar la foto en tu dispositivo.");
           setAvatarUploading(false);
           return;
         }
@@ -126,7 +139,7 @@ export function AvatarInlineUpload({
           data: { user },
         } = await supabase.auth.getUser();
         if (!user) {
-          onError("Tu sesión expiró. Vuelve a entrar y reinténtalo.");
+          avisar("Tu sesión expiró. Vuelve a entrar y reinténtalo.");
           setAvatarUploading(false);
           return;
         }
@@ -146,7 +159,7 @@ export function AvatarInlineUpload({
         }
         if (upErr) throw upErr;
         const { data: urlData } = supabase.storage.from("avatars").getPublicUrl(path);
-        onUploadSuccess(urlData.publicUrl);
+        if (estaFoto === fotosMandadas) onUploadSuccess(urlData.publicUrl);
       } catch (err) {
         // Nunca ensenar err.message: en Safari un fallo de red da
         // "Load failed" y el cliente de Supabase le pega el host del
@@ -159,7 +172,7 @@ export function AvatarInlineUpload({
         // de cuanta gente se quedaba parada aqui ni de por que.
         console.warn("avatar upload failed", err);
         reportarError(err, { tags: { action: "avatar_upload" } });
-        onError("No se pudo subir la foto. Revisa tu conexión e inténtalo de nuevo.");
+        avisar("No se pudo subir la foto. Revisa tu conexión e inténtalo de nuevo.");
       } finally {
         busy.current = false;
         setAvatarUploading(false);

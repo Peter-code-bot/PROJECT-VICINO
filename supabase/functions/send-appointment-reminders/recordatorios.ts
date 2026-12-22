@@ -35,10 +35,11 @@ export interface Aviso {
   data: { appointment_id: string };
 }
 
-export interface Recordatorios {
+/** Lo que toca enviar de una cita, y la bandera que evita repetirlo. */
+export interface Recordatorio {
+  cita: string;
+  marca: "reminder_1d_sent" | "reminder_1h_sent";
   avisos: Aviso[];
-  marcar1d: string[];
-  marcar1h: string[];
 }
 
 /** Que dia es hoy y cual es manana en Puebla, como "YYYY-MM-DD". */
@@ -91,31 +92,31 @@ const horaDe = (cita: Cita): string => (cita.appointment_start ?? "").slice(0, 5
 export function recordatoriosPorEnviar(
   citas: { para1d: Cita[]; para1h: Cita[] },
   ahora: Date,
-): Recordatorios {
+): Recordatorio[] {
   const { manana } = fechasEnPuebla(ahora);
   const de1d = citas.para1d.filter(
     (cita) => cita.appointment_date === manana && empiezaEntre(cita, ahora, 23 * MS_HORA, 25 * MS_HORA),
   );
   const de1h = citas.para1h.filter((cita) => empiezaEntre(cita, ahora, 45 * MS_MINUTO, 75 * MS_MINUTO));
 
-  return {
-    avisos: [
-      ...de1d.flatMap((cita) =>
-        avisosDe(cita, {
-          tipo: "recordatorio_cita_1d",
-          titulo: "Cita mañana",
-          mensaje: `Recordatorio: "${tituloDe(cita)}" mañana a las ${horaDe(cita)}`,
-        })
-      ),
-      ...de1h.flatMap((cita) =>
-        avisosDe(cita, {
-          tipo: "recordatorio_cita_1h",
-          titulo: "Cita en 1 hora",
-          mensaje: `Tu cita "${tituloDe(cita)}" es en 1 hora (${horaDe(cita)})`,
-        })
-      ),
-    ],
-    marcar1d: de1d.map((cita) => cita.id),
-    marcar1h: de1h.map((cita) => cita.id),
-  };
+  return [
+    ...de1d.map((cita): Recordatorio => ({
+      cita: cita.id,
+      marca: "reminder_1d_sent",
+      avisos: avisosDe(cita, {
+        tipo: "recordatorio_cita_1d",
+        titulo: "Cita mañana",
+        mensaje: `Recordatorio: "${tituloDe(cita)}" mañana a las ${horaDe(cita)}`,
+      }),
+    })),
+    ...de1h.map((cita): Recordatorio => ({
+      cita: cita.id,
+      marca: "reminder_1h_sent",
+      avisos: avisosDe(cita, {
+        tipo: "recordatorio_cita_1h",
+        titulo: "Cita en 1 hora",
+        mensaje: `Tu cita "${tituloDe(cita)}" es en 1 hora (${horaDe(cita)})`,
+      }),
+    })),
+  ];
 }
