@@ -42,7 +42,6 @@ export function ContinuarComo({ destino, entrando, setEntrando, bloqueado, setEr
   const cuentas = useCuentas();
   const tituloRef = useRef<HTMLParagraphElement>(null);
   const { pedir, dialogo } = useQuitarCuenta({
-    aparato: "dispositivo",
     enfocarSinFila: () => (tituloRef.current ?? document.getElementById("email"))?.focus(),
   });
 

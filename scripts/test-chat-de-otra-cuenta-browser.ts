@@ -31,7 +31,7 @@
  *   - app/(marketplace)/chat/[id]/chat-de-otra-cuenta.tsx: props chatId and
  *     activa; what it passes to ChatWindow (currentUserId, medirNavegacion,
  *     readinessToken, initialSaleConfirmations, chatId); the texts «Abriendo la
- *     conversación», «Esa cuenta ya no está en este teléfono.», «Volver a Chats»,
+ *     conversación», «Esa cuenta ya no está en este dispositivo.», «Volver a Chats»,
  *     «Reintentar»;
  *   - components/chat/cuenta-del-chat.tsx: useCuentaDelChat() and the fields of
  *     the value (userId, nombre, foto, esOtraCuenta, supabase, leer, acciones,
@@ -100,7 +100,7 @@ async function main() {
   const cuenta = (userId, nombre, ultimoUso) => ({ userId, email: userId.slice(0, 4) + "@prueba.invalid", nombre, username: null, foto: null, accessToken: "synthetic-access-" + userId.slice(0, 4), refreshToken: "synthetic-refresh-" + userId.slice(0, 4), ultimoUso });
   const VAULT_AB = [cuenta(A, "Pedro Prueba", 3), cuenta(B, "Tacos Lupe", 2)];
   const VAULT_ABC = [...VAULT_AB, cuenta(C, "Ropa Mía", 1)];
-  const YA_NO_ESTA = "Esa cuenta ya no está en este teléfono.";
+  const YA_NO_ESTA = "Esa cuenta ya no está en este dispositivo.";
   const A_LA_LISTA = "replace:/chat?chatError=" + encodeURIComponent("Esa conversación ya no está disponible.");
   const seVaALaLista = (page) => page.waitForFunction((evento) => window.t15.events.includes(evento), A_LA_LISTA);
 

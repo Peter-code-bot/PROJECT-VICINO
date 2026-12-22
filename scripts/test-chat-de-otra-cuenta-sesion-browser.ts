@@ -8,7 +8,7 @@
  *           borrarPista, router.refresh() and router.replace(/chat/<id>) 50 ms later;
  *           the in-flight lock; the failures inside the sheet; sin_sesion to /login;
  *           when push is asked again.
- *   E6      The account is no longer in the vault: «Esa cuenta ya no está en este teléfono.»
+ *   E6      The account is no longer in the vault: «Esa cuenta ya no está en este dispositivo.»
  *   E7      A's own chat (no provider) keeps today's paths.
  *   E8      With one account on the phone, A's chat renders the same DOM as master's
  *           chat-window.tsx (the chat every user sees, with the flag on or off), glisse
@@ -16,7 +16,7 @@
  *           of master merged here: move it with every merge that changes that file.
  *   E9-E10b «Comprobando la cuenta» and its 6 s fallbacks («Reintentar», «ya no está»).
  *   F1, F2  Item 8f. «Volver a Chats» in the shell's two notices (the chat could
- *           not open; «Esa cuenta ya no está en este teléfono.»). The shell of
+ *           not open; «Esa cuenta ya no está en este dispositivo.»). The shell of
  *           commit 5383bcfd (before 8f) and the one on disk are painted with the
  *           same CSS: same texts, same boxes, same style at rest, and on hover the
  *           Button secondary hover that the hand-copied classes had lost.
@@ -57,7 +57,7 @@
  *   - app/(marketplace)/chat/[id]/chat-de-otra-cuenta.tsx: props chatId and
  *     activa; the notices «No pudimos cargar esta página» (PAGINA_NO_CARGO in
  *     lib/textos-de-error.ts), «Comprueba tu conexión e intenta de nuevo.»,
- *     «Esa cuenta ya no está en este teléfono.», «Reintentar», «Volver a Chats»
+ *     «Esa cuenta ya no está en este dispositivo.», «Reintentar», «Volver a Chats»
  *     (href /chat, Button secondary lg), «Respondes como <cuenta>», «Comprobando la cuenta»;
  *   - app/(marketplace)/chat/[id]/chat-window.tsx and components/chat/cuenta-del-chat.tsx;
  *   - components/layout/session-data-provider.tsx: props userId and revision, and
@@ -123,7 +123,7 @@ async function main() {
   const TITULO_HOJA = "Cambia a Tacos Lupe para hacer esto";
   const CAMBIAR = "Cambiar a Tacos Lupe";
   const AVISO_VENTAS = "Las ventas de este chat se manejan desde Tacos Lupe.";
-  const YA_NO_ESTA = "Esa cuenta ya no está en este teléfono.";
+  const YA_NO_ESTA = "Esa cuenta ya no está en este dispositivo.";
   const INTENCION = "Ana López quiere comprar «Mesa sintética de madera».";
   const PROPUESTA = "Ana López ha iniciado una confirmación de venta. Confirma para completar la venta.";
   // Task 18b.
@@ -594,7 +594,7 @@ async function main() {
   });
 
   for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 }]) {
-    await scenario("E6 the account is no longer in the vault: «Esa cuenta ya no está en este teléfono.», no switch", { modo: "hoja", vault: [cuenta(A, "Pedro Prueba", 3)], viewport }, async ({ page, state, viewport: vp }) => {
+    await scenario("E6 the account is no longer in the vault: «Esa cuenta ya no está en este dispositivo.», no switch", { modo: "hoja", vault: [cuenta(A, "Pedro Prueba", 3)], viewport }, async ({ page, state, viewport: vp }) => {
       await hoja(page).getByRole("button", { name: CAMBIAR }).click();
       await expect(hoja(page).getByRole("alert")).toHaveText(YA_NO_ESTA);
       const s = await state();

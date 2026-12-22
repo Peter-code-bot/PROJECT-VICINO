@@ -42,7 +42,7 @@ export function LogoutSection({ agrupado = false, userId }: { agrupado?: boolean
         </p>
         <p className="mb-4 text-xs text-[color:var(--fg-muted)]">
           {siguiente
-            ? `Saldrás de esta cuenta y pasarás a ${nombreVisible(siguiente)}, que sigue guardada en este teléfono.`
+            ? `Saldrás de esta cuenta y pasarás a ${nombreVisible(siguiente)}, que sigue guardada en este dispositivo.`
             : "Tendrás que volver a iniciar sesión la próxima vez."}
           {" Se cerrarán también las sesiones de esta cuenta en tus otros dispositivos."}
         </p>

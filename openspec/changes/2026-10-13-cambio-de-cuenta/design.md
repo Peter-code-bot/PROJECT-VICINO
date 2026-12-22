@@ -599,7 +599,7 @@ despedida); al volver a `/login` aparecen en "Continuar como" (T-32).
 | Agregar | Entra con la **misma** cuenta A | Vuelve a `/perfil` como A | `RegistroCuentaActiva` actualiza la entrada de A, no la duplica (clave = `userId`) |
 | Quitar | Red | "No se pudo quitar. Revisa tu conexión." | La entrada sigue |
 | Quitar | 400/401 | Se quita sin aviso | Entrada fuera; no había nada que revocar |
-| Quitar | `localStorage` no deja escribir | "La sesión de B ya se cerró, pero la cuenta sigue guardada en este teléfono. Inténtalo de nuevo." | Sesión revocada; la entrada sigue, y repetirlo la quita |
+| Quitar | `localStorage` no deja escribir | "La sesión de B ya se cerró, pero la cuenta sigue guardada en este dispositivo. Inténtalo de nuevo." | Sesión revocada; la entrada sigue, y repetirlo la quita |
 | Cerrar sesión | `signOut()` de A falla por red | Mensaje de hoy | Sigue en A; su entrada vuelve a la bóveda con la siguiente renovación o carga |
 | Cerrar sesión | No hay cookie, o se pierde en el camino | Nada, o "Saliste en este dispositivo, pero no pudimos cerrar tus sesiones en los demás…" si Auth no lo confirma | A fuera de la bóveda |
 | Cerrar sesión | A cerrada, pero `cambiarACuenta(siguiente)` falla | "Vuelve a entrar en @b" en `/login` | Siguiente fuera de la bóveda si fue 400/401; dentro si fue red |
