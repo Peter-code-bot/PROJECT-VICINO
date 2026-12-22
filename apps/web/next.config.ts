@@ -568,7 +568,11 @@ const nextConfig: NextConfig = {
 // intercepta build stats cuando ANALYZE=true; con enabled=false es identity.
 export default withSentryConfig(withBundleAnalyzer(withPWA(nextConfig)), {
   org: "vicino-5r",
-  project: "vicino-web",
+  // Los dos proyectos que reciben errores de este codigo. La app carga esta misma
+  // web, pero reporta a "capacitor", y Sentry solo busca el mapa en el proyecto
+  // del error. Si el token no llega a uno de los dos, no sube ninguno y el build
+  // sale en verde igual: se ve en el registro, en la linea "Projects:".
+  project: ["vicino-web", "capacitor"],
   authToken: process.env.SENTRY_AUTH_TOKEN,
   silent: !process.env.CI,
   tunnelRoute: "/sentry-tunnel",

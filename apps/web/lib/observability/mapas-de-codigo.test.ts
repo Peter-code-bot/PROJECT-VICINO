@@ -20,8 +20,13 @@ interface Subida {
   filesToDeleteAfterUpload: string[];
 }
 
+interface Plugin {
+  project?: string | string[];
+  sourcemaps: Subida;
+}
+
 /** Lo que el SDK le pide a su plugin para el navegador, con nuestra configuracion. */
-async function subidaDelNavegador(): Promise<Subida> {
+async function pluginDelNavegador(): Promise<Plugin> {
   let opciones: SentryBuildOptions = {};
   const sinCambios = () => (config: unknown) => config;
   await cargarReal("next.config.ts", {
@@ -40,7 +45,7 @@ async function subidaDelNavegador(): Promise<Subida> {
   const requireWeb = createRequire(path.join(WEB, "package.json"));
   const sdk = path.dirname(requireWeb.resolve("@sentry/nextjs/package.json"));
   const { getBuildPluginOptions } = requireWeb(path.join(sdk, "build/cjs/config/getBuildPluginOptions.js")) as {
-    getBuildPluginOptions(datos: Record<string, unknown>): { sourcemaps: Subida };
+    getBuildPluginOptions(datos: Record<string, unknown>): Plugin;
   };
   return getBuildPluginOptions({
     sentryBuildOptions: opciones,
@@ -48,14 +53,14 @@ async function subidaDelNavegador(): Promise<Subida> {
     distDirAbsPath: DIST,
     buildTool: "webpack-client",
     useRunAfterProductionCompileHook: false,
-  }).sourcemaps;
+  });
 }
 
 const casa = (patrones: string[], archivo: string): boolean =>
   patrones.some((patron) => path.posix.matchesGlob(`${DIST}/${archivo}`, patron));
 
 test("los trozos compartidos del navegador suben su mapa a Sentry", async () => {
-  const { assets, ignore } = await subidaDelNavegador();
+  const { assets, ignore } = (await pluginDelNavegador()).sourcemaps;
   for (const archivo of [
     "static/chunks/1919-0123456789abcdef.js",
     "static/chunks/main-app-0123456789abcdef.js",
@@ -66,6 +71,11 @@ test("los trozos compartidos del navegador suben su mapa a Sentry", async () => 
 });
 
 test("los mapas se borran del despliegue despues de subirlos", async () => {
-  const { filesToDeleteAfterUpload } = await subidaDelNavegador();
+  const { filesToDeleteAfterUpload } = (await pluginDelNavegador()).sourcemaps;
   assert.equal(casa(filesToDeleteAfterUpload, "static/chunks/1919-0123456789abcdef.js.map"), true);
+});
+
+test("los mapas suben a los dos proyectos que reciben errores de este codigo: la web y la app", async () => {
+  const { project } = await pluginDelNavegador();
+  assert.deepEqual([project].flat(), ["vicino-web", "capacitor"]);
 });
