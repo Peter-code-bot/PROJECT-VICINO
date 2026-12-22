@@ -110,7 +110,7 @@ Fuentes: [Instagram — Add and Switch Between Multiple Accounts](https://help.i
   desde el selector. En VICINO, con el cambio de cuenta, una cuenta dormida
   queda a un toque con todos sus privilegios, incluido eliminarla. Es un riesgo
   aceptado para la fase 1 y queda como seguimiento (T-35: reautenticación en
-  las acciones destructivas).
+  las acciones destructivas; hecha el 21-dic-2026).
 
 ## Hallazgos técnicos que deciden el diseño
 

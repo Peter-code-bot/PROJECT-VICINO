@@ -39,8 +39,17 @@ function destinoWeb(destino?: string): string {
     : base;
 }
 
-export async function signInWithGoogle(destino?: string): Promise<{ error?: string }> {
+/**
+ * `elegirCuenta`: Google enseña su lista de cuentas aunque ya haya una abierta.
+ * Para quien tiene que volver a identificarse con una cuenta concreta; sin esto
+ * Google puede entrar solo con otra.
+ */
+export async function signInWithGoogle(
+  destino?: string,
+  { elegirCuenta = false }: { elegirCuenta?: boolean } = {},
+): Promise<{ error?: string }> {
   const supabase = createClient();
+  const queryParams = elegirCuenta ? { prompt: "select_account" } : undefined;
 
   if (Capacitor.isNativePlatform()) {
     if (destino) guardarDestinoPendiente(destino);
@@ -52,6 +61,7 @@ export async function signInWithGoogle(destino?: string): Promise<{ error?: stri
       options: {
         redirectTo: OAUTH_DEEP_LINK_CALLBACK,
         skipBrowserRedirect: true,
+        queryParams,
       },
     });
     if (error) return { error: "Error al conectar con Google. Intenta de nuevo." };
@@ -73,6 +83,7 @@ export async function signInWithGoogle(destino?: string): Promise<{ error?: stri
     provider: "google",
     options: {
       redirectTo: destinoWeb(destino),
+      queryParams,
     },
   });
   if (error) return { error: "Error al conectar con Google. Intenta de nuevo." };

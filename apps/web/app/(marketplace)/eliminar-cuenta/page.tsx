@@ -15,17 +15,24 @@ export const metadata: Metadata = {
 
 const PANTALLA = "/eliminar-cuenta";
 
+interface EliminarCuentaPageProps {
+  /** `eliminar`: la cuenta cuya baja quedo a medias al salir a identificarse. */
+  searchParams: Promise<{ eliminar?: string | string[] }>;
+}
+
 /**
  * La pagina publica de baja que piden las tiendas. Con la sesion abierta deja
  * hacerla aqui mismo: es la unica pantalla a la que llegan quien no confirmo
  * los documentos y quien se quedo a medio borrar.
  */
-export default async function EliminarCuentaPage() {
+export default async function EliminarCuentaPage({ searchParams }: EliminarCuentaPageProps) {
+  const { eliminar } = await searchParams;
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   const aMedias = user !== null && (await faltaElPerfil(supabase, user.id));
+  const pendiente = typeof eliminar === "string" ? eliminar : aMedias ? user.id : undefined;
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-10 md:py-16">
@@ -53,7 +60,14 @@ export default async function EliminarCuentaPage() {
                 : "Tienes la sesión abierta: no hace falta ir a Configuración."}
             </p>
           </div>
-          <DeleteAccountSection key={user.id} agrupado userId={user.id} correo={user.email ?? null} />
+          <DeleteAccountSection
+            key={user.id}
+            agrupado
+            userId={user.id}
+            correo={user.email ?? null}
+            pendiente={pendiente}
+            pantalla={PANTALLA}
+          />
           {/* Sin perfil no se llega a /configuracion, donde vive este boton. */}
           {aMedias && <LogoutSection userId={user.id} />}
         </section>
@@ -87,6 +101,11 @@ export default async function EliminarCuentaPage() {
           <li>
             Confirma escribiendo la palabra <code>ELIMINAR</code>.
           </li>
+          <li>
+            Si llevas un rato con la sesión abierta, confirma que eres tú: con
+            tu contraseña, con un código que te enviamos por correo o volviendo
+            a entrar con Google o Apple.
+          </li>
           <li>Tu cuenta y datos serán eliminados de inmediato.</li>
         </ol>
         {!user && (
@@ -99,7 +118,7 @@ export default async function EliminarCuentaPage() {
           </p>
         )}
 
-        <h3 className="mt-6 text-lg font-semibold">
+        <h3 id="por-correo" className="mt-6 scroll-mt-24 text-lg font-semibold">
           Opción 2 — Por correo electrónico
         </h3>
         <p className="mt-2 text-gray-700">
@@ -198,6 +217,11 @@ export default async function EliminarCuentaPage() {
           </li>
           <li>
             Confirm by typing the word <code>ELIMINAR</code>.
+          </li>
+          <li>
+            If you have been signed in for a while, confirm it&apos;s you: with
+            your password, with a code we email you, or by signing in again
+            with Google or Apple.
           </li>
           <li>Your account and data will be deleted immediately.</li>
         </ol>

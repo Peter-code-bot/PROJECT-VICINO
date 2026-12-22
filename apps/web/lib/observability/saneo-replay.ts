@@ -34,7 +34,7 @@
 import type { makeFetchTransport, replayIntegration } from "@sentry/nextjs";
 import { REDACTADO, esClaveDeUbicacion, pareceCoordenada } from "./saneo-coordenadas";
 import { sanearEvento, type EventoSaneable } from "./saneo-ubicacion";
-import { pareceUrl, sanearUrl } from "./saneo-url";
+import { pareceUrl, sanearUrl, sanearUrlsIncrustadas } from "./saneo-url";
 
 type FabricaDeTransporte = typeof makeFetchTransport;
 type Transporte = ReturnType<FabricaDeTransporte>;
@@ -60,12 +60,6 @@ const ZLIB = 0x78;
 const SALTO_DE_LINEA = 10;
 const RESPUESTA_SIN_ENVIO: Respuesta = {};
 
-/**
- * Una URL absoluta dentro de un texto mas largo: el segundo candidato de un
- * srcset, un style con url(...), el CSS de una hoja. Una coma seguida de
- * espacio separa candidatos de srcset; una coma pegada es parte de la URL.
- */
-const URL_INCRUSTADA = /(?:https?|wss?):\/\/(?:[^\s"'()<>,]|,(?!\s))+/gi;
 /** url(...) de CSS con una ruta relativa: url(/mapa?lat=...) o url("/mapa?..."). */
 const URL_DE_CSS = /url\(\s*(['"]?)(\/[^'")\s]*)\1\s*\)/gi;
 
@@ -82,15 +76,12 @@ function esUrlSuelta(texto: string): boolean {
   return pareceUrl(texto) && !texto.startsWith("/*") && !/[\s{}]/.test(texto);
 }
 
-function sanearUrlsIncrustadas(texto: string): string {
-  if (!texto.includes("://") && !/url\(/i.test(texto)) return texto;
-  const limpio = texto
-    .replace(URL_INCRUSTADA, (url) => sanearUrl(url))
-    .replace(URL_DE_CSS, (completo: string, comilla: string, ruta: string) => {
-      const limpia = sanearUrl(ruta);
-      return limpia === ruta ? completo : `url(${comilla}${limpia}${comilla})`;
-    });
-  return limpio === texto ? texto : limpio;
+function sanearUrlsDeCss(texto: string): string {
+  if (!/url\(/i.test(texto)) return texto;
+  return texto.replace(URL_DE_CSS, (completo: string, comilla: string, ruta: string) => {
+    const limpia = sanearUrl(ruta);
+    return limpia === ruta ? completo : `url(${comilla}${limpia}${comilla})`;
+  });
 }
 
 /**
@@ -102,7 +93,7 @@ function sanearUrlsIncrustadas(texto: string): string {
 function sanearTextoDeGrabacion(texto: string, clave: string | undefined): string {
   if (clave !== undefined && clave.startsWith("data-") && esClaveDeUbicacion(clave)) return REDACTADO;
   if (pareceCoordenada(texto)) return REDACTADO;
-  return esUrlSuelta(texto) ? sanearUrl(texto) : sanearUrlsIncrustadas(texto);
+  return esUrlSuelta(texto) ? sanearUrl(texto) : sanearUrlsDeCss(sanearUrlsIncrustadas(texto));
 }
 
 function sanearValorDeGrabacion(valor: unknown, clave: string | undefined, profundidad: number): unknown {
