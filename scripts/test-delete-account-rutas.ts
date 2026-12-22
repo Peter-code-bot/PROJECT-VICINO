@@ -478,7 +478,7 @@ const SUBIDAS: readonly Subida[] = [
     archivo: "apps/web/lib/comunidades/media.ts",
     llamada: ".upload(ruta, blob,",
     bucket: "community-media",
-    plantilla: "`${prefijoImagenesComunidad(communityId, userId)}${crypto.randomUUID()}.webp`",
+    plantilla: "`${prefijoImagenesComunidad(communityId, userId)}${nuevoUuid()}.webp`",
     ejemplo: `${COMUNIDAD}/${U}/${CON_LETRAS}.webp`,
   },
   {
