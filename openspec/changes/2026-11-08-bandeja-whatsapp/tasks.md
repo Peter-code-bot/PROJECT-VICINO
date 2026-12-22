@@ -12,6 +12,9 @@
 - [x] T-01 Leer el DDL del chat interno (20260320000009), los patrones de webhook
       (`report-webhook`, crons con `CRON_SECRET`), `lib/supabase/admin.ts` y el change
       `2026-07-09-eradicate-vercel-service-role-key` (la service_role no esta en Vercel).
+      Nota del 22-dic-2026: ese change se archivo sin completar
+      (`openspec/changes/archive/2026-07-09-eradicate-vercel-service-role-key/`) y la regla
+      vigente esta en `openspec/project.md`, seccion 2.
 - [x] T-02 Sondear produccion (solo lectura, `db-probe.mjs`): pgcrypto en `extensions`,
       `extensions.hmac(bytea,bytea,text)`, Vault con `cron_secret`/`service_role_key`/
       `webhook_secret`, `has_role(uuid, app_role)`, publicacion realtime, 7 jobs de pg_cron
