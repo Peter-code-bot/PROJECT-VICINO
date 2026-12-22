@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import type { useChatOperations } from "@/hooks/use-chat-operations";
+import type { ChatOperation } from "@/lib/chat/operations";
 import { ChatOperationCard } from "./chat-operation-card";
 
 type Model = ReturnType<typeof useChatOperations>;
@@ -12,8 +13,10 @@ interface Props {
   open: boolean; onClose: () => void; currentUserId: string; model: Model;
   stateKey: string;
   expanded: Set<string>; onToggle: (id: string) => void; onBeforeProduct: () => void; onRestoreFocus: () => void;
+  /** Con orden de Pago al recibir la venta se cierra desde su tarjeta, que solo sale en la conversacion. */
+  tienePago?: (op: ChatOperation) => boolean;
 }
-export function ChatSalesHistoryDrawer({ open, onClose, currentUserId, model, stateKey, expanded, onToggle, onBeforeProduct, onRestoreFocus }: Props) {
+export function ChatSalesHistoryDrawer({ open, onClose, currentUserId, model, stateKey, expanded, onToggle, onBeforeProduct, onRestoreFocus, tienePago }: Props) {
   const [filter, setFilter] = useState(() => panels.get(stateKey)?.filter ?? "all");
   const scrollRef = useRef<HTMLDivElement>(null);
   const remember = () => {
@@ -41,7 +44,7 @@ export function ChatSalesHistoryDrawer({ open, onClose, currentUserId, model, st
         {filtered.map(op => <ChatOperationCard key={op.id} operation={op} currentUserId={currentUserId}
           expanded={expanded.has(op.intentMessageId ?? op.id)} onToggle={() => onToggle(op.intentMessageId ?? op.id)}
           busy={model.isPending(op)} disabled={!model.ready} error={model.errorFor(op)} onBeforeProduct={() => { remember(); onBeforeProduct(); }}
-          onAction={(action, proposal) => model.mutate(op, action, proposal)} />)}
+          onAction={(action, proposal) => model.mutate(op, action, proposal)} accionesDeVentaOcultas={tienePago?.(op) ?? false} />)}
         {model.nextCursor && <button type="button" onClick={() => void model.loadMore()} disabled={model.loadingMore} className="min-h-12 w-full rounded-xl border border-border text-sm font-semibold text-brand-hi">{model.loadingMore ? "Cargando…" : "Cargar más operaciones"}</button>}
       </div>
     </DialogContent>

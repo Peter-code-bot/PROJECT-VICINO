@@ -350,7 +350,7 @@ export async function createProduct(formData: FormData) {
         .maybeSingle();
       if (guardada && guardada.tipo !== result.data.tipo) {
         return {
-          error: `Tu publicación ya salió como ${guardada.tipo} y el tipo no se puede cambiar. Si la querías de otro tipo, elimínala en tu perfil y publícala de nuevo.`,
+          error: `Tu publicación ya salió como ${guardada.tipo} y el tipo no se puede cambiar. Si la querías de otro tipo, elimínala en tu perfil y vuelve a entrar a «Vender» para publicarla.`,
         };
       }
       return updateProductFull(publicacionId, formData);

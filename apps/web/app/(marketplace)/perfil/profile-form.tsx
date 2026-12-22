@@ -1,6 +1,6 @@
 "use client";
 
-import { publicProfileName } from "@vicino/shared";
+import { publicProfileName, unificarSaltosDeLinea } from "@vicino/shared";
 
 import { useState, useRef, useEffect } from "react";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
@@ -57,16 +57,20 @@ export function ProfileForm({
   profile,
   activeProductCount,
 }: ProfileFormProps) {
-  const initialEsVendedor = profile?.es_vendedor ?? false;
+  // Cómo se abrió: no cambia aunque la página se repinte con el perfil de ahora, solo
+  // con lo que guarda este formulario.
+  const [initialEsVendedor, setInitialEsVendedor] = useState(profile?.es_vendedor ?? false);
   const [error, setError] = useState("");
+  // Aparte: elegir otra foto quita su aviso, y el de que no se guardó se tiene que quedar.
+  const [errorFoto, setErrorFoto] = useState("");
   const [usernameError, setUsernameError] = useState(false);
   const [loading, setLoading] = useState(false);
   const saving = useRef(false);
   const [esVendedor, setEsVendedor] = useState(initialEsVendedor);
-  // Phase 9: hold the FormData while the user confirms turning off seller mode
-  // with active products. Mirror of the cancel-appointment-button.tsx pattern
-  // (state-based inline confirmation, no modal lib).
-  const [pendingDeactivation, setPendingDeactivation] = useState<FormData | null>(null);
+  // Phase 9: true while the user confirms turning off seller mode. Mirror of the
+  // cancel-appointment-button.tsx pattern (state-based inline confirmation, no
+  // modal lib).
+  const [pendingDeactivation, setPendingDeactivation] = useState(false);
   const [sellerType, setSellerType] = useState(profile?.seller_type ?? "casual");
   const [avatarUrl, setAvatarUrl] = useState(profile?.foto ?? "");
   const [username, setUsernameLocal] = useState(profile?.username ?? "");
@@ -78,10 +82,20 @@ export function ProfileForm({
 
   const router = useRouter();
 
+  const formRef = useRef<HTMLFormElement>(null);
   const bioRef = useRef<HTMLTextAreaElement>(null);
   const negocioRef = useRef<HTMLTextAreaElement>(null);
   const avisoRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
+
+  // Lo que se toca antes de que cargue la página se queda en el campo sin pasar por
+  // `onChange`, y al volver a pintar React pondría lo de antes.
+  useEffect(() => {
+    if (!formRef.current) return;
+    const escrito = new FormData(formRef.current);
+    setUsernameLocal(String(escrito.get("username") ?? ""));
+    setEsVendedor(escrito.has("es_vendedor"));
+  }, []);
 
   useEffect(() => {
     if (pendingDeactivation) avisoRef.current?.scrollIntoView({ block: "center" });
@@ -90,6 +104,10 @@ export function ProfileForm({
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ block: "center" });
   }, [error]);
+
+  useEffect(() => {
+    if (errorFoto) errorRef.current?.scrollIntoView({ block: "center" });
+  }, [errorFoto]);
 
   function autoGrow(el: HTMLTextAreaElement) {
     el.style.height = "auto";
@@ -137,6 +155,7 @@ export function ProfileForm({
       }
       const result = await updateProfile(formData);
       if (result?.error) {
+        if ("perfilGuardado" in result) setInitialEsVendedor(formData.get("es_vendedor") === "on");
         setError(describeFailure(result.error));
         return;
       }
@@ -159,11 +178,18 @@ export function ProfileForm({
   async function handleSubmit(formData: FormData) {
     if (saving.current) return;
     setError("");
+    setErrorFoto("");
+    // Al cargar la página, React devuelve los <textarea> a lo guardado: si esto se envió
+    // antes, vuelve a su campo. Si ahí ya hay otra cosa, se siguió escribiendo y se queda.
+    for (const campo of [bioRef.current, negocioRef.current]) {
+      if (!campo || !formData.has(campo.name) || campo.value !== unificarSaltosDeLinea(campo.defaultValue)) continue;
+      campo.value = String(formData.get(campo.name));
+      autoGrow(campo);
+    }
 
-    // Phase 9: intercept ON→OFF transitions when the user has active products.
-    // The form data still goes through unchanged once the user confirms; the
-    // server action does the actual products UPDATE atomically with the
-    // profile UPDATE.
+    // Phase 9: intercept ON→OFF transitions. Nothing is saved until the user
+    // confirms; the server action does the actual products UPDATE atomically
+    // with the profile UPDATE.
     const submittingEsVendedor = formData.get("es_vendedor") === "on";
     const turningSellerOff = initialEsVendedor && !submittingEsVendedor;
     // Sale SIEMPRE que se desactive, no solo con publicaciones activas.
@@ -175,7 +201,7 @@ export function ProfileForm({
     // persona no puede deshacer sin volver a pasar por aqui merece que se le
     // pregunte, tenga cero publicaciones o veinte.
     if (turningSellerOff) {
-      setPendingDeactivation(formData);
+      setPendingDeactivation(true);
       return;
     }
 
@@ -183,22 +209,24 @@ export function ProfileForm({
   }
 
   function cancelDeactivation() {
-    setPendingDeactivation(null);
+    setPendingDeactivation(false);
   }
 
   function confirmDeactivation() {
-    if (!pendingDeactivation) return;
-    const formData = pendingDeactivation;
-    setPendingDeactivation(null);
-    void runUpdate(formData);
+    // Con el aviso abierto se puede seguir corrigiendo: se revisa y se lee otra vez.
+    if (!formRef.current?.reportValidity()) return;
+    setPendingDeactivation(false);
+    void runUpdate(new FormData(formRef.current));
   }
 
   return (
     <form
+      ref={formRef}
       // `action` recoge lo que se envíe antes de que cargue la página, pero al terminar
-      // React vacía los campos aunque haya error. Ya cargada se envía a mano, como en
-      // vender/product-form.tsx.
+      // React vacía los campos aunque haya error: `onReset` lo impide. Ya cargada se envía
+      // a mano, como en vender/product-form.tsx.
       action={handleSubmit}
+      onReset={(event) => event.preventDefault()}
       onSubmit={(event) => {
         event.preventDefault();
         void handleSubmit(new FormData(event.currentTarget));
@@ -212,7 +240,7 @@ export function ProfileForm({
         <BotonRegresar href="/perfil" aria-label="Volver al perfil" variante="solido" className="pointer-events-auto" />
         <button
           type="submit"
-          disabled={loading || pendingDeactivation !== null}
+          disabled={loading || pendingDeactivation}
           className="pointer-events-auto min-h-11 shrink-0 rounded-full bg-[color:var(--bg)] px-3 text-[15px] font-semibold text-primary shadow-sm transition-opacity disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40 dark:text-accent"
         >
           {loading ? (
@@ -226,10 +254,13 @@ export function ProfileForm({
         </button>
       </div>
 
-      {error && (
+      {(error || errorFoto) && (
         <div ref={errorRef} role="alert" className="flex items-start gap-3 rounded-xl border border-red-200/50 bg-red-50/50 dark:bg-red-950/20 p-4 text-sm text-red-600 dark:text-red-400 animate-fade-in">
           <ShieldAlert className="w-5 h-5 shrink-0" />
-          <p>{error}</p>
+          <div className="space-y-1">
+            {error && <p>{error}</p>}
+            {errorFoto && <p>{errorFoto}</p>}
+          </div>
         </div>
       )}
 
@@ -244,9 +275,11 @@ export function ProfileForm({
         initial={inicialDeNombre(publicProfileName(profile))}
         avatarUrl={avatarUrl}
         onUploadSuccess={(url) => setAvatarUrl(url)}
-        onError={(msg) => setError(msg)}
+        onError={setErrorFoto}
       />
       <input type="hidden" name="foto" value={avatarUrl} />
+      {/* updateProfile lo compara con la casilla: quien no la tocó aquí no cambia el modo vendedor. */}
+      <input type="hidden" name="es_vendedor_al_abrir" value={initialEsVendedor ? "si" : "no"} />
 
       {/* Seller Section */}
       <div className="p-5 rounded-3xl bg-card shadow-sm transition-all duration-300 stagger">
@@ -269,9 +302,8 @@ export function ProfileForm({
               checked={esVendedor}
               onChange={(e) => {
                 setEsVendedor(e.target.checked);
-                // Discard any stale deactivation snapshot if the user
-                // reconsiders after submitting the confirmation block.
-                setPendingDeactivation(null);
+                // Close the confirmation block if the user reconsiders.
+                setPendingDeactivation(false);
               }}
               className="peer sr-only"
             />

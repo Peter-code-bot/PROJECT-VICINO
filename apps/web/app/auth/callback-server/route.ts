@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { destinoCallbackSeguro } from "@/lib/auth/destino-seguro";
-import { pantallaTrasErrorAuth } from "@/lib/auth/pantalla-tras-error";
+import { CANCELACIONES, pantallaTrasErrorAuth } from "@/lib/auth/pantalla-tras-error";
 import { legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
 import { faltaElCodigo, rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
 import {
@@ -79,9 +79,11 @@ export async function GET(request: Request) {
     }
   }
 
-  // Auth error — redirect with a fixed error code, never the text in the URL
+  // Auth error — redirect with a fixed error code, never the text in the URL.
+  // The URL only tells whether the person cancelled with Google or Apple.
+  const cancelo = !code && CANCELACIONES.has(searchParams.get("error") ?? "");
   return NextResponse.redirect(
-    `${origin}${pantallaTrasErrorAuth(next, "auth_callback_failed", errorCode)}`,
+    `${origin}${pantallaTrasErrorAuth(next, cancelo ? "access_denied" : "auth_callback_failed", errorCode)}`,
     NO_CACHE_REDIRECT_INIT,
   );
 }

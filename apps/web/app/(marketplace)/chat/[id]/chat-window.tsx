@@ -42,6 +42,7 @@ import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 // El Button de components/ui; el de glisse (arriba) es el de la cabecera.
 import { Button as UiButton } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { cortarTexto } from "@/lib/cortar-texto";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { posterUrl } from "@/lib/video-thumbnail";
 import Link from "next/link";
@@ -57,6 +58,7 @@ import { esAvisoDePago } from "@/lib/pagos/oferta";
 import { AvisoDePago } from "@/components/pagos/aviso-de-pago";
 import { BotonPagarAlRecibir } from "@/components/pagos/boton-pagar-al-recibir";
 import { OrdenPagoCard } from "@/components/pagos/orden-pago-card";
+import { PagosSinVentas } from "@/components/pagos/pagos-sin-ventas";
 
 // A5.1: initial SSR fetch page size. Must match lib/chat/cargar-chat.ts's .limit(50).
 // If the initial fetch returns exactly INITIAL_PAGE_SIZE items, the chat
@@ -241,9 +243,11 @@ export function ChatWindow({
   useEffect(() => { refreshOperationsRef.current = () => { void refreshOperations(); }; }, [refreshOperations]);
   // Pago al recibir (T-22). Con la bandera apagada solo se leen ordenes si el
   // chat ya tiene un aviso de pago (la tarjeta de una orden que existe se sigue
-  // viendo); sin bandera ni avisos no se consulta nada.
+  // viendo); sin bandera ni avisos no se consulta nada, salvo en un chat que no
+  // puede leer sus ventas (PagosSinVentas, abajo).
   const hayAvisoDePago = messages.some((message) => !!message.message_type && esAvisoDePago(message.message_type));
-  const pagos = usePagosDeOperaciones({ operaciones: operations.operations, userId: currentUserId, habilitado: pagosHabilitado() || hayAvisoDePago });
+  const leerPagos = pagosHabilitado() || hayAvisoDePago;
+  const pagos = usePagosDeOperaciones({ operaciones: operations.operations, userId: currentUserId, habilitado: leerPagos });
   const refrescarPagosRef = useRef<() => void>(() => {});
   const { refrescar: refrescarPagos } = pagos;
   useEffect(() => { refrescarPagosRef.current = refrescarPagos; }, [refrescarPagos]);
@@ -522,6 +526,9 @@ export function ChatWindow({
           .finally(() => { if (!disposed) setRetryingSales(false); });
         if (disposed || !authorized) return;
         refreshOperationsRef.current();
+        // Con la venta se lee su pago: crear la orden la cambia, pero no de estado. Un
+        // reclamo o un reembolso no la tocan: llegan con un aviso `pago_*` o al volver aqui.
+        refrescarPagosRef.current();
         const salesChanges = new Map(changedSales);
         applySalesSnapshot(() => {
           const sales = new Map(snapshot.map((sc) => [sc.id, sc as SaleConfirmation]));
@@ -1082,7 +1089,7 @@ export function ChatWindow({
           if (msg.message_type && esAvisoDePago(msg.message_type)) {
             return (
               <div key={msg.id} data-message-id={msg.id} className="flex justify-center px-2">
-                <AvisoDePago tipo={msg.message_type} creadoAt={msg.created_at} />
+                <AvisoDePago texto={msg.texto} creadoAt={msg.created_at} />
               </div>
             );
           }
@@ -1150,7 +1157,7 @@ export function ChatWindow({
                   ["user_text", "purchase_intent"].includes(msg.message_type ?? "user_text") && (
                   <button type="button" className="mt-1 min-h-12 rounded-xl border border-border px-3 text-xs text-primary focus-visible:outline-2 focus-visible:outline-primary"
                     aria-pressed={replyTo?.id === msg.id}
-                    onClick={() => setReplyTo({ id: msg.id, label: msg.texto.trim().slice(0, 80) || "Mensaje con foto" })}>
+                    onClick={() => setReplyTo({ id: msg.id, label: cortarTexto(msg.texto.trim(), 80) || "Mensaje con foto" })}>
                     Responder a este mensaje
                   </button>
                 )}
@@ -1192,7 +1199,7 @@ export function ChatWindow({
                 <ReportMenuButton
                   targetType="message"
                   targetId={msg.id}
-                  targetLabel={msg.texto.trim().slice(0, 60) || "Foto enviada en el chat"}
+                  targetLabel={cortarTexto(msg.texto.trim(), 60) || "Foto enviada en el chat"}
                   iconSize={14}
                   ariaLabel="Reportar mensaje"
                   className="opacity-40 group-hover:opacity-100 transition-opacity"
@@ -1201,6 +1208,13 @@ export function ChatWindow({
             </div>
           );
         })}
+        {/* Sin ventas que leer (un bloqueo, una cuenta oculta) no hay tarjetas
+            donde poner los pagos: se leen aparte. Tambien con la bandera
+            apagada: el bloqueo le esconde al vendedor los avisos de pago, que
+            firma el comprador, y sin la tarjeta no puede teclear el codigo. */}
+        {!otraCuenta && operations.error && operations.operations.length === 0 && (
+          <PagosSinVentas chatId={chatId} userId={currentUserId} vuelta={pagos.vuelta} onCambio={refrescarPagos} />
+        )}
         {(recovery !== "synced" || liveConnection === "pending") && (
           <div className="px-4 py-2 text-sm text-muted-foreground">
             <p role="status" aria-live="polite">{recovery === "denied" ? "Esta conversación ya no está disponible para tu cuenta." : recovery === "recovering" ? "Actualizando mensajes…" : recovery === "more" ? "Hay mensajes pendientes de recuperar." : recovery === "pending" ? "No se pudieron actualizar los mensajes. Reintenta." : "Conexión en vivo pendiente. Puedes enviar mensajes y reintentar."}</p>
@@ -1289,6 +1303,7 @@ export function ChatWindow({
           onToggle={toggleOperation}
           onBeforeProduct={saveView}
           onRestoreFocus={() => (historyOpenerRef.current ?? historyTriggerRef.current)?.focus()}
+          tienePago={(op) => !!op.saleId && !!pagos.porVenta.get(op.saleId)?.orden}
         />
       )}
     </div>

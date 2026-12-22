@@ -20,7 +20,11 @@ const CORREO = "ana@example.invalid";
 
 /** Lo que Supabase Auth agrega a la direccion, tal como lo escribe. */
 const VENCIDO = "error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired";
-const CANCELADO = "error=access_denied&error_description=The+user+denied+access";
+/** Cada proveedor dice con su palabra que la persona cancelo, y Supabase la pasa tal cual. */
+const CANCELADO = {
+  Google: "error=access_denied&error_description=The+user+denied+access",
+  Apple: "error=user_cancelled_authorize",
+};
 const RECUPERAR = `next=${encodeURIComponent(`/reset-password?next=${encodeURIComponent("/buscar?q=mesa")}`)}`;
 
 type ErrorDeCanje = { code: string; message: string } | null;
@@ -180,14 +184,25 @@ for (const [lugar, abrir] of Object.entries({ "en la web": enLaWeb, "en la app":
   });
 }
 
-test("en la app, quien cancelo con Google o Apple sigue leyendo que cancelo", async () => {
-  const ruta = await enLaApp(CANCELADO, null, "vicino://auth/callback");
-  assert.equal(ruta, "/login?error=access_denied&next=%2F");
-  assert.match(await pantalla(ruta), /Cancelaste el inicio de sesión/);
-});
+for (const [proveedor, cancelado] of Object.entries(CANCELADO)) {
+  test(`en la app, quien cancelo con ${proveedor} lee que cancelo`, async () => {
+    const ruta = await enLaApp(cancelado, null, "vicino://auth/callback");
+    assert.equal(ruta, "/login?error=access_denied&next=%2F");
+    assert.match(await pantalla(ruta), /Cancelaste el inicio de sesión/);
+  });
 
-test("en la web, quien cancelo con Google o Apple vuelve al login como hasta ahora", async () => {
-  assert.equal(await enLaWeb(CANCELADO), "/login?error=auth_callback_failed&next=%2F");
+  test(`en la web, quien cancelo con ${proveedor} lee que cancelo`, async () => {
+    const ruta = await enLaWeb(`${cancelado}&next=%2Fbuscar%3Fq%3Dmesa`);
+    assert.equal(ruta, "/login?error=access_denied&next=%2Fbuscar%3Fq%3Dmesa");
+    assert.match(await pantalla(ruta), /Cancelaste el inicio de sesión/);
+  });
+}
+
+test("en la web, otro motivo sin codigo no viaja a la pantalla, y un canje que falla no dice que cancelo", async () => {
+  assert.equal(await enLaWeb("error=Llama+al+555-0100"), "/login?error=auth_callback_failed&next=%2F");
+  assert.equal(await enLaWeb(""), "/login?error=auth_callback_failed&next=%2F");
+  const canje = { code: "", message: "fetch failed" };
+  assert.equal(await enLaWeb(`code=sintetico&${CANCELADO.Google}`, canje), "/login?error=auth_callback_failed&next=%2F");
 });
 
 test("un inicio con Google que caduco no habla de enlaces", async () => {

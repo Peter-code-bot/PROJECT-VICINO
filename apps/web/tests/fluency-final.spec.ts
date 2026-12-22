@@ -44,16 +44,25 @@ test.beforeEach(async ({ page }) => {
   await page.addScriptTag({ content: script });
   await expect(page.getByRole("button", { name: "ropa", exact: true })).toBeVisible();
 });
-test("categories reorder local slots, preserve the draft and support Back", async ({ page }) => {
+test("categories reorder local slots, preserve the draft, add no Back steps and follow the address", async ({ page }) => {
+  const filas = () => page.locator("[data-row]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-row")));
+  const pasos = await page.evaluate(() => history.length);
   await page.getByLabel("ropa draft").fill("keep me");
   await page.getByRole("button", { name: "comida", exact: true }).click();
   await page.getByRole("button", { name: "ropa", exact: true }).click();
   await expect(page).toHaveURL(/cats=comida%2Cropa/);
-  expect(await page.locator("[data-row]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-row")))).toEqual(["comida", "ropa", "intro", "recent"]);
+  expect(await filas()).toEqual(["comida", "ropa", "intro", "recent"]);
   await expect(page.getByLabel("ropa draft")).toHaveValue("keep me");
-  await page.goBack();
+  // Elegir cambia la direccion sin sumar pasos: Atras sale del inicio, no deshace las categorias una por una.
+  expect(await page.evaluate(() => history.length)).toBe(pasos);
+  // Y la direccion manda: otra lista cambia la seleccion, y al regresar vuelve la que estaba.
+  await page.evaluate(() => history.pushState(null, "", "/?cats=comida"));
   await expect(page.getByRole("button", { name: "ropa", exact: true })).toHaveAttribute("aria-pressed", "false");
-  expect(await page.locator("[data-row]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-row")))).toEqual(["comida", "intro", "recent", "ropa"]);
+  expect(await filas()).toEqual(["comida", "intro", "recent", "ropa"]);
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "ropa", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect(await filas()).toEqual(["comida", "ropa", "intro", "recent"]);
+  await expect(page.getByLabel("ropa draft")).toHaveValue("keep me");
 });
 test("tab prefetch deduplicates intents and excludes contact query URLs", async ({ page }) => {
   await page.waitForTimeout(400);

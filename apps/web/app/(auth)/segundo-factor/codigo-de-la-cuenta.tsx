@@ -11,6 +11,8 @@ import { rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
 import { CerrarSesion } from "../confirmar-cuenta/cerrar-sesion";
 
 interface Props {
+  /** La cuenta que enseña la pantalla: la que cierra «Cerrar sesión». */
+  userId: string;
   /** Los TOTP verificados de la cuenta. Sin ninguno, la página no pinta esto. */
   factores: FactorMfa[];
   /** La sesión ya puso su código. */
@@ -35,7 +37,7 @@ function explicar(etapa: Etapa, fallo: Fallo): Fallo | null {
 }
 
 /** Escribir el código al entrar y seguir a `destino`, o quitar el segundo factor. */
-export function CodigoDeLaCuenta({ factores, verificada: verificadaAlAbrir, destino }: Props) {
+export function CodigoDeLaCuenta({ userId, factores, verificada: verificadaAlAbrir, destino }: Props) {
   const [verificada, setVerificada] = useState(verificadaAlAbrir);
   const [paso, setPaso] = useState<"codigo" | "quitar" | "quitado">("codigo");
   // Supabase puede contestar después del tope: solo entonces, y si la persona sigue en ese paso, se sigue sin ella.
@@ -144,7 +146,7 @@ export function CodigoDeLaCuenta({ factores, verificada: verificadaAlAbrir, dest
       <CodigoDeFactor key="entrar" factores={factores} textoBoton="Continuar" onVerificar={entrar} volverA={volverA} />
       <div className="space-y-1 text-center">
         {irAQuitar}
-        <CerrarSesion />
+        <CerrarSesion userId={userId} />
       </div>
       <p className="text-xs text-muted-foreground">
         ¿Perdiste acceso a tu app? Escribe a{" "}

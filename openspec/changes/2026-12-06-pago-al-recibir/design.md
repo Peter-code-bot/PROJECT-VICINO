@@ -71,7 +71,10 @@ pg_cron + pg_net ─secreto─────▶  pagos-trabajador     ──▶ re
    comprador aun no (`seller_confirmed AND NOT buyer_confirmed`): una venta que inicio el
    comprador nace confirmada por el y no es elegible. El chat pregunta
    `pagos_puede_ofrecer(venta)`, que solo devuelve un booleano, para mostrar el boton
-   (decidido por recomendacion).
+   (decidido por recomendacion). Ojo con el nombre: `get_chat_operations` llama `accepted` a
+   esa misma venta cuando nacio de "Quiero comprarlo", asi que la pantalla pregunta por
+   `accepted` y por `pending_confirmation` (22-dic: con una sola, el boton no salia en la
+   compra normal).
 4. **Pagar al recibir.** En lugar de "Confirmar venta", el comprador elige "Pagar al
    recibir" → `pagos-reserva` → RPC `crear_orden_protegida(venta)` con su JWT: valida
    elegibilidad y topes, cambia la venta a `modo_cobro = 'protegido'` y crea la orden en
@@ -87,7 +90,12 @@ pg_cron + pg_net ─secreto─────▶  pagos-trabajador     ──▶ re
    que solo escribe el RPC, con autor el comprador; `pago_cobrado` al cobrar, con autor el
    vendedor; uno por venta y tipo). Si las partes se bloquearon no hay aviso, y un aviso que
    falla no frena el pago: nadie lo reintenta y queda la alerta `aviso_fallido` (decidido por
-   recomendacion, 21-dic).
+   recomendacion, 21-dic). Con el monto ya apartado, tambien avisan la cancelacion, el plazo
+   vencido, el reclamo, la revision y su resultado (`20261223220000`): quien no abria el chat no
+   se enteraba. El push y el no leido de un mensaje son de quien no es su autor, asi que el autor
+   es la parte que ya lo sabe. Lo que no hizo ninguna de las dos (el plazo, un admin, el banco) le llega a
+   quien mas le sirve y la otra lo ve al abrir el chat; avisarle tambien pide un tipo nuevo en la
+   campana. Una orden que nunca se pago no avisa (decidido por recomendacion, 22-dic).
 6. **Encuentro.** El comprador toca "Ya estoy con el vendedor" → `revelar_codigo_entrega`:
    genera un codigo nuevo de 6 digitos, valido 60 minutos, y lo muestra con el aviso
    "Nunca lo envies por mensaje. Quien te lo pida por chat te quiere estafar" (C2).
@@ -117,7 +125,8 @@ pg_cron + pg_net ─secreto─────▶  pagos-trabajador     ──▶ re
 
 Plazos (columnas de la orden, calculadas en SQL):
 
-- `pagar_antes_de`: creacion + 12 h (`general`) o + 30 min (`comida`). Vence → `expirada`.
+- `pagar_antes_de`: creacion + 12 h (`general`) o + 30 min (`comida`). Vence → `expirada`; antes,
+  el trabajador vuelve a leer el pago de las que ya tienen uno (seccion 8).
 - `entregar_antes_de`: autorizacion + 72 h. Vence sin codigo verificado → `cancelada`.
 - `vence_autorizacion_at`: `least(autorizacion + 96 h, capture_before - 6 h)`.
 - `reclamo_hasta`: cobro + 2 h (`comida`) o + 24 h (`general`). Ya no existe "comida sin
@@ -174,7 +183,7 @@ usuario y chat en NULL, textos de reclamos borrados). La purga a los 5 anios no 
 | `expire_stale_confirmations` (20260320000007:96) | No toca una venta `protegido` con orden viva: la orden tiene sus propios plazos. Si la orden termino sin cobrarse, la venta vence como las demas (decidido por recomendacion, 21-dic). |
 | `delete_user_data` (20260912230000:2064) | Rechaza la baja con una orden viva o terminada hace menos de 120 dias (C6, `cuenta_con_ordenes`); pasado ese plazo la baja sigue y la orden queda anonima (c2). Las ventas no se conservan. |
 | `sale_confirmations` | `BEFORE DELETE` que rechaza borrar una venta con orden viva (`venta_con_orden_viva`): borrar un producto borra sus ventas en cascada (20260505000001:86-88). |
-| `messages` | `message_type` `pago_apartado` y `pago_cobrado`, solo por RPC, con indice unico por venta y tipo; y el filtro del codigo (seccion 9). |
+| `messages` | `message_type` `pago_apartado` y `pago_cobrado`, solo por RPC, con indice unico por venta y tipo; nueve mas que pueden repetirse: `pago_cancelado_comprador`, `pago_cancelado_vendedor`, `pago_vencido`, `pago_cancelado`, `pago_reclamo`, `pago_contracargo_abierto`, `pago_contracargo`, `pago_en_revision` y `pago_resuelto`; y el filtro del codigo (seccion 9). |
 
 `expire_stale_confirmations` y `delete_user_data` se reescriben a partir de su **ultima**
 version en `supabase/migrations/` (PASO 0, leccion 3).
@@ -326,10 +335,23 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
   `EdgeRuntime.waitUntil`: vuelve a leer el objeto en Stripe, normaliza y llama a
   `aplicar_evento_pago`. Si la orden aun no existe, el evento queda sin procesar para el
   trabajador (no se descarta).
-- `pagos-trabajador` (cada minuto): eventos pendientes con espera creciente, operaciones
-  `pendiente` (consulta antes de reintentar), `vencer_ordenes()`, purga de eventos de mas de
-  90 dias y latido en una fila (`pagos_latido`). Un job de pg_cron aparte revisa el latido
-  cada 5 minutos y abre una alerta si falta (decidido por recomendacion).
+- `pagos-trabajador` (cada minuto): eventos pendientes con espera creciente, relectura de los
+  pagos por vencer (`pagos_por_vencer`), `vencer_ordenes()`, operaciones `pendiente` (consulta
+  antes de reintentar), purga de eventos de mas de 90 dias y latido en una fila (`pagos_latido`).
+  Un job de pg_cron aparte revisa el latido cada 5 minutos y abre una alerta si falta (decidido por
+  recomendacion).
+- La relectura existe porque el aviso del proveedor se puede perder y la persona puede cerrar la
+  pantalla despues de pagar: sin ella, la orden venceria con el monto apartado. Toca a las que vencen
+  en los proximos dos minutos o ya vencieron, hasta 100 por pasada y empezando por la de plazo mas
+  viejo, porque esas vencen en esa pasada. Se aplica igual que `sincronizar`. Una orden vence sin esa
+  lectura, y `anular` suelta el monto, si en esos intentos falla la lista, el proveedor o aplicar lo
+  leido, si la pasada agota antes sus 20 s o si hay mas de 100 a la vez (decidido por recomendacion,
+  22-dic).
+- Limite conocido de la relectura: la lista no distingue a las que ya fallaron al vencer. Son las de
+  plazo mas viejo, asi que se pregunta primero por ellas. Unas 50 juntas (a 0.4 s por pregunta) gastan
+  los 20 s: las demas vencen sin lectura y las operaciones esperan hasta que alguien las arregle; cada
+  una tiene su alerta. Se quita con una migracion: que `pagos_por_vencer` las ponga al final, como ya
+  hace `vencer_ordenes()`.
 - `vencer_ordenes()` mueve hasta 20 ordenes en una transaccion, asi que no espera los candados
   de nadie: la orden en uso queda para la siguiente pasada y la que falla no detiene a las demas.
   Mira 60 por pasada: las que ya fallaron van al final y por turno al azar, para que no les quiten
@@ -444,8 +466,11 @@ Con la cuenta de Stripe en modo prueba y las llaves como secretos de las funcion
 3. Cron del trabajador (migracion aparte, se aplica al final).
 4. Encender `PAGOS_HABILITADO` y `NEXT_PUBLIC_PAGOS_HABILITADO`; habilitar 3 a 5 vendedores.
 
-Apagar es inmediato: `PAGOS_HABILITADO=false` deja las ordenes vivas a cargo del trabajador
-(anulaciones por plazo), que sigue corriendo.
+Apagar en segundos se hace en la base: suspender las cuentas de cobro (`pagos_cuentas_vendedor`,
+motivo `pausa_general`) corta ordenes, reservas y codigos nuevos (ensayado en staging el
+22-dic). `PAGOS_HABILITADO=false` corta las mismas entradas, pero las funciones leen su
+configuracion al arrancar y una instancia encendida tarda en enterarse. En los dos casos las
+ordenes vivas siguen a cargo del trabajador (anulaciones por plazo).
 
 ## 13b. Lo que espera de otros cambios
 

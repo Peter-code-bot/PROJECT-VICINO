@@ -1,0 +1,172 @@
+/**
+ * Las hojas de Administrar en un telefono, con la barra de abajo puesta: los componentes y el CSS de verdad, y las
+ * acciones de servidor, el mapa y Next sustituidos. Sin servidor, sin cuentas y sin .env.
+ *
+ * La barra (BottomNav) va despues del contenido en la pagina: una hoja en su misma capa le queda debajo, y la barra
+ * tapa los botones que la hoja tenga hasta abajo. A 375 px, «Crear evento» no se podia tocar.
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+test.use({ viewport: { width: 375, height: 812 } });
+// Abrir la pagina cuenta dentro de la primera prueba: con la maquina ocupada es lo mas lento.
+test.describe.configure({ timeout: 60_000 });
+
+const web = path.resolve(__dirname, "..");
+const requireLocal = createRequire(path.join(web, "package.json"));
+
+/** Los que van a un evento: una pagina llena y otra a medias. */
+const POR_PAGINA = 50;
+const VAN = 60;
+
+const SUSTITUTOS: Record<string, string> = {
+  "next/link": "export default function Link({ prefetch, scroll, ...props }) { return <a {...props} />; }",
+  "next/image": "export default function Image() { return null; }",
+  "next/navigation": `
+    export const usePathname = () => "/comunidades/c1/administrar";
+    export const useRouter = () => ({});
+    export const useSearchParams = () => new URLSearchParams();`,
+  "@/components/auth/auth-link": 'export { default } from "next/link";',
+  "@/components/layout/chat-unread-provider": "export const useChatUnread = () => 0;",
+  "./sell-link": 'export { default as SellLink } from "next/link";',
+  "@/lib/haptics": "export const hapticLight = async () => {};",
+  "@/lib/supabase/client": "export const createClient = () => ({});",
+  "@/components/map/location-picker": "export default function LocationPicker() { return null; }",
+  "@sentry/nextjs": `
+    export const getClient = () => undefined;
+    export const captureException = () => {};
+    export const captureMessage = () => {};`,
+  "@/app/(marketplace)/comunidades/acciones-eventos": `
+    const vecinas = (a, b) =>
+      Array.from({ length: b - a + 1 }, (_, i) => ({ user_id: "u" + (a + i), nombre: "Vecina " + (a + i), foto: null }));
+    export const crearEvento = async () => ({ error: "No se usa en esta prueba" });
+    export const editarEvento = crearEvento;
+    export const cargarAsistentes = async (_evento, cursor) => ({
+      data: cursor
+        ? { items: vecinas(${POR_PAGINA + 1}, ${VAN}), cursor: null }
+        : { items: vecinas(1, ${POR_PAGINA}), cursor: { desde: "2026-12-20T10:00:00+00:00", user_id: "u${POR_PAGINA}" } },
+    });`,
+};
+
+const ENTRADA = `
+  import { createRoot } from "react-dom/client";
+  import { AsistentesSheet } from "./components/comunidades/admin/asistentes-sheet";
+  import { EventoFormSheet } from "./components/comunidades/eventos/evento-form-sheet";
+  import { BottomNav } from "./components/layout/bottom-nav";
+
+  const EVENTO = { id: "e1", titulo: "Limpieza del parque", asistentes_count: ${VAN}, cupo: null };
+  const HOJAS = {
+    evento: <EventoFormSheet communityId="c1" evento={null} open onClose={() => {}} />,
+    asistentes: <AsistentesSheet evento={EVENTO} open onClose={() => {}} />,
+  };
+  // La barra va despues del contenido, como en app/(marketplace)/layout.tsx.
+  window.montar = (cual) =>
+    createRoot(document.getElementById("root")).render(<><main>{HOJAS[cual]}</main><BottomNav isVendedor /></>);
+`;
+
+type Hoja = "evento" | "asistentes";
+type Ventana = Window & { montar: (cual: Hoja) => void };
+
+let script: string;
+let css: string;
+
+test.beforeAll(async () => {
+  // Empaquetar y compilar el CSS en frio, con la maquina ocupada, tarda mas que cualquier prueba.
+  test.setTimeout(120_000);
+  const esbuild = requireLocal(requireLocal.resolve("esbuild", { paths: [requireLocal.resolve("tsx")] })) as {
+    build: (opciones: object) => Promise<{ outputFiles: Array<{ text: string }> }>;
+  };
+  const { outputFiles } = await esbuild.build({
+    stdin: { contents: ENTRADA, resolveDir: web, loader: "tsx" },
+    bundle: true,
+    write: false,
+    format: "iife",
+    platform: "browser",
+    jsx: "automatic",
+    tsconfig: path.join(web, "tsconfig.json"),
+    define: { "process.env": "{}", "process.env.NODE_ENV": '"production"' },
+    plugins: [
+      {
+        name: "sustitutos",
+        setup(build: {
+          onResolve: (filtro: object, cb: (args: { path: string }) => object | undefined) => void;
+          onLoad: (filtro: object, cb: (args: { path: string }) => object) => void;
+        }) {
+          build.onResolve({ filter: /.*/ }, ({ path: modulo }) =>
+            Object.hasOwn(SUSTITUTOS, modulo) ? { path: modulo, namespace: "sustituto" } : undefined,
+          );
+          build.onLoad({ filter: /.*/, namespace: "sustituto" }, ({ path: modulo }) => ({
+            contents: SUSTITUTOS[modulo],
+            loader: "jsx",
+            resolveDir: web,
+          }));
+        },
+      },
+    ],
+  });
+  script = outputFiles[0]!.text;
+
+  const postcss = requireLocal(requireLocal.resolve("postcss", { paths: [requireLocal.resolve("@tailwindcss/postcss")] })) as (
+    plugins: unknown[],
+  ) => { process: (fuente: string, opciones: object) => Promise<{ css: string }> };
+  const hoja = path.join(web, "app/globals.css");
+  const fuente = readFileSync(hoja, "utf8").replace(
+    '@import "tailwindcss";',
+    `@import "tailwindcss" source(none);
+@source "../components/product/bottom-sheet.tsx";
+@source "../components/layout/bottom-nav.tsx";
+@source "../components/comunidades/admin/asistentes-sheet.tsx";
+@source "../components/comunidades/eventos";
+@source "../components/ui";`,
+  );
+  const tailwind = requireLocal("@tailwindcss/postcss") as () => unknown;
+  css =
+    readFileSync(requireLocal.resolve("glisse/styles.css"), "utf8") +
+    (await postcss([tailwind()]).process(fuente, { from: hoja })).css;
+});
+
+async function abrir(page: Page, cual: Hoja): Promise<void> {
+  await page.route("**/*", (ruta) => ruta.abort());
+  await page.setContent(
+    '<!DOCTYPE html><html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"/></head><body><div id="root"></div></body></html>',
+  );
+  await page.addStyleTag({ content: css });
+  await page.addScriptTag({ content: script });
+  await page.evaluate((hoja) => (window as unknown as Ventana).montar(hoja), cual);
+  // Sin la barra a la vista, las dos pruebas pasarian sin comprobar nada.
+  await expect(page.getByRole("link", { name: "Inicio" })).toBeInViewport();
+}
+
+/** Las pestanas de la barra que se tocarian con la hoja abierta: lo que hay en el centro de cada una. */
+const pestanasQueAsoman = (page: Page): Promise<string[]> =>
+  page.locator('nav[aria-label="Navegación principal"] a').evaluateAll((pestanas) =>
+    pestanas
+      .filter((pestana) => {
+        const { left, top, width, height } = pestana.getBoundingClientRect();
+        return pestana.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      })
+      .map((pestana) => pestana.id),
+  );
+
+test("Crear evento: el boton de abajo se toca aunque este la barra", async ({ page }) => {
+  await abrir(page, "evento");
+  const hoja = page.getByRole("dialog", { name: "Crear evento" });
+
+  await hoja.getByRole("button", { name: "Crear evento", exact: true }).click({ timeout: 5_000 });
+
+  await expect(hoja.getByRole("alert")).toBeVisible();
+  expect(await pestanasQueAsoman(page)).toEqual([]);
+});
+
+test("Asistentes: «Cargar más» se toca aunque este la barra", async ({ page }) => {
+  await abrir(page, "asistentes");
+  const hoja = page.getByRole("dialog", { name: "Asistentes" });
+  await expect(hoja.getByRole("listitem")).toHaveCount(POR_PAGINA);
+
+  await hoja.getByRole("button", { name: "Cargar más" }).click({ timeout: 5_000 });
+
+  await expect(hoja.getByRole("listitem")).toHaveCount(VAN);
+  expect(await pestanasQueAsoman(page)).toEqual([]);
+});

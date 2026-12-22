@@ -34,7 +34,7 @@ test.beforeAll(async () => {
         return <>{state.chat&&<Chat id={state.chat} message={state.message}/>}{state.product&&<ProductView productId={state.product}/>}<span data-testid="ready">{state.chat+state.product+state.message}</span></>;}
       createRoot(document.getElementById('root')).render(<App/>);`, resolveDir: web, loader: "tsx" },
     bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic",
-    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"' },
+    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_VICINO_BEHAVIOR_CAPTURE_ENABLED": '"false"' },
     plugins: [{ name: "local-view-rpc", setup(build: {
       onResolve: (options: object, callback: () => unknown) => void;
       onLoad: (options: object, callback: () => unknown) => void;

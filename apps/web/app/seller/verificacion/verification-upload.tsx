@@ -422,6 +422,30 @@ export function VerificationUpload({
     }
   }
 
+  /**
+   * Si alguna solicitud de la persona nombra esa foto.
+   *
+   * Se miran todas y no solo la de esta pantalla, porque usan la misma ruta para
+   * la misma foto. Sin poder leerlas, contesta que si.
+   */
+  async function algunaSolicitudNombra(ruta: string): Promise<boolean> {
+    try {
+      const { data, error: dbError } = await conTope(
+        (async () =>
+          await supabase
+            .from("seller_verification")
+            .select("selfie_url, ine_front_url, ine_back_url")
+            .eq("user_id", userId))(),
+      );
+      if (dbError || !data) return true;
+      return data.some((solicitud) =>
+        Object.values(solicitud).some((valor) => valor !== null && rutaEnElBucket(valor) === ruta),
+      );
+    } catch {
+      return true;
+    }
+  }
+
   const getDocsConfig = (): readonly RanuraDocumento[] => {
     if (docType === "Credencial Universitaria") {
       return [
@@ -608,15 +632,17 @@ export function VerificationUpload({
     // seguia adelante igual: se llamaba a la IA y quedaba un objeto subido al
     // bucket sin ninguna fila que lo referenciara.
     if (dbError || !filaAfectada) {
-      // El archivo solo se retira si la ranura estaba vacia. La ruta es
-      // determinista por (usuario, ranura), asi que si ya habia foto aqui el
-      // objeto que acaba de reemplazarla es el que la fila sigue apuntando:
-      // borrarlo convertiria una foto buena en la URL rota del panel de admin
-      // que este orden existe para evitar.
-      if (!docsPropios[key]) {
+      setError(dbError ? "No se pudo guardar el documento. Intenta de nuevo." : FILA_PERDIDA);
+      // El archivo solo se retira si ninguna solicitud lo nombra. La ruta es
+      // determinista por (usuario, ranura), asi que el objeto que se acaba de
+      // subir puede ser el que una fila sigue apuntando: borrarlo dejaria la
+      // URL rota del panel de admin que este orden existe para evitar.
+      //
+      // Se espera a que termine, sin tope: el siguiente intento usa la misma
+      // ruta, y un borrado que siguiera vivo se llevaria su foto.
+      if (!(await algunaSolicitudNombra(path))) {
         await supabase.storage.from("verification-documents").remove([path]);
       }
-      setError(dbError ? "No se pudo guardar el documento. Intenta de nuevo." : FILA_PERDIDA);
       return;
     }
 

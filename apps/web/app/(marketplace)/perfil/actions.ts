@@ -45,7 +45,28 @@ export async function updateProfile(formData: FormData) {
   // shared schema accepts string-or-null for optional fields, and downstream
   // (DB columns + RPC TEXT params) treats null as "not set".
   const seller_type_input = (formData.get("seller_type") as string) || "casual";
-  const es_vendedor = formData.get("es_vendedor") === "on";
+  const casilla = formData.get("es_vendedor") === "on";
+
+  const noSeGuardo = (error: unknown) => ({
+    error: traducirError(error, "No se pudo guardar tu perfil. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "updateProfile" } })),
+  });
+
+  // Un formulario que se quedó abierto no sabe si el modo vendedor cambió en otra
+  // pantalla: solo lo cambia quien tocó la casilla aquí. Sin la marca es un
+  // formulario anterior a ella y la casilla manda, como siempre.
+  const alAbrir = formData.get("es_vendedor_al_abrir");
+  const guardado = alAbrir !== null && casilla === (alAbrir === "si")
+    ? await supabase
+        .from("profiles")
+        .select("es_vendedor, seller_type, nombre_negocio, descripcion_negocio, metodos_pago_aceptados")
+        .eq("id", user.id)
+        .single()
+    : null;
+  if (guardado?.error) return noSeGuardo(guardado.error);
+  const es_vendedor = guardado ? guardado.data.es_vendedor === true : casilla;
+  // Vende, pero el formulario se abrió sin los campos del negocio: se queda como está.
+  const negocioIntacto = es_vendedor && alAbrir === "no" ? guardado?.data : undefined;
+  const esNegocio = es_vendedor && !negocioIntacto && seller_type_input === "business";
 
   const raw = {
     nombre: cleanDisplayName(((formData.get("nombre") as string) ?? "").trim()),
@@ -53,15 +74,9 @@ export async function updateProfile(formData: FormData) {
     foto: ((formData.get("foto") as string) ?? "").trim() || null,
     ubicacion: ((formData.get("ubicacion") as string) ?? "").trim() || null,
     es_vendedor,
-    seller_type: es_vendedor && seller_type_input === "business" ? "business" : "casual",
-    nombre_negocio:
-      es_vendedor && seller_type_input === "business"
-        ? ((formData.get("nombre_negocio") as string) ?? "").trim() || null
-        : null,
-    descripcion_negocio:
-      es_vendedor && seller_type_input === "business"
-        ? ((formData.get("descripcion_negocio") as string) ?? "").trim() || null
-        : null,
+    seller_type: esNegocio ? "business" : "casual",
+    nombre_negocio: esNegocio ? ((formData.get("nombre_negocio") as string) ?? "").trim() || null : null,
+    descripcion_negocio: esNegocio ? ((formData.get("descripcion_negocio") as string) ?? "").trim() || null : null,
     metodos_pago_aceptados: es_vendedor
       ? ((formData.get("metodos_pago_aceptados") as string) ?? "").trim() || null
       : null,
@@ -88,7 +103,7 @@ export async function updateProfile(formData: FormData) {
   // queda (los campos solo se ven con el modo encendido). El aviso lo dice.
   const presentes = CAMPOS_TEXTO_ENLACES_NEGOCIO.filter((campo) => formData.has(campo));
   const conRedes = formData.get("enlaces_formulario") === FORMULARIO_ENLACES_CON_REDES;
-  const traeEnlaces = presentes.length > 0 || conRedes;
+  const traeEnlaces = !negocioIntacto && (presentes.length > 0 || conRedes);
   let enlaces: EnlacesParaGuardar | null = null;
   if (traeEnlaces && es_vendedor) {
     const entrada: EnlacesParaGuardar = Object.fromEntries(presentes.map((campo) => [campo, campoTexto(formData, campo)]));
@@ -114,6 +129,7 @@ export async function updateProfile(formData: FormData) {
   // still `disponible`) is no longer reachable. The RPC also enforces
   // `auth.uid() = p_user_id` server-side via SECURITY DEFINER, so passing a
   // wrong id returns 42501.
+  const negocio = negocioIntacto ?? parsed.data;
   const { error } = await supabase.rpc("update_profile_and_pause_products", {
     p_user_id: user.id,
     p_nombre: parsed.data.nombre,
@@ -126,13 +142,13 @@ export async function updateProfile(formData: FormData) {
     p_foto: parsed.data.foto ?? undefined,
     p_ubicacion: parsed.data.ubicacion ?? undefined,
     p_es_vendedor: parsed.data.es_vendedor,
-    p_seller_type: parsed.data.seller_type ?? undefined,
-    p_nombre_negocio: parsed.data.nombre_negocio ?? undefined,
-    p_descripcion_negocio: parsed.data.descripcion_negocio ?? undefined,
-    p_metodos_pago_aceptados: parsed.data.metodos_pago_aceptados ?? undefined,
+    p_seller_type: negocio.seller_type ?? undefined,
+    p_nombre_negocio: negocio.nombre_negocio ?? undefined,
+    p_descripcion_negocio: negocio.descripcion_negocio ?? undefined,
+    p_metodos_pago_aceptados: negocio.metodos_pago_aceptados ?? undefined,
   });
 
-  if (error) return { error: traducirError(error, "No se pudo guardar tu perfil. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "updateProfile" } })) };
+  if (error) return noSeGuardo(error);
 
   // Segundo RPC y no un parametro mas del primero: ampliar la firma de
   // update_profile_and_pause_products crearia una SOBRECARGA (PostgREST 300,
@@ -160,7 +176,7 @@ export async function updateProfile(formData: FormData) {
         });
       }
       const detalle = delUsuario ? errorEnlaces.message : "No se pudieron guardar. Intenta de nuevo.";
-      return { error: `Tu perfil se guardó, pero los enlaces de tu negocio no. ${detalle}` };
+      return { error: `Tu perfil se guardó, pero los enlaces de tu negocio no. ${detalle}`, perfilGuardado: true };
     }
   }
 

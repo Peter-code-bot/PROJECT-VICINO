@@ -182,6 +182,10 @@ export const config = {
      *     redirect. Guardaria la pagina de login como pagina sin red. Cualquier
      *     archivo nuevo que pida el SW (un importScripts, sobre todo, que NO
      *     sigue redirects y tumba el SW entero) tiene que ir en esta lista.
+     *   - robots.txt y sitemap.xml, exactos (app/robots.ts y app/sitemap.ts).
+     *     Los piden los buscadores, sin cookies: por el proxy, requiereSesion()
+     *     los mandaba a /login y el buscador leia una redireccion en lugar de
+     *     las reglas. Lo que dicen sale de lib/seo/paginas-para-buscadores.ts.
      *   - .well-known/assetlinks.json y .well-known/apple-app-site-association,
      *     exactos (con $, como offline.html). Son los dos archivos estaticos de
      *     public/.well-known y los piden los verificadores de Google y Apple,
@@ -203,6 +207,6 @@ export const config = {
      * cual, como antes. Lo vigila lib/navigation/ruta-de-ficha.test.ts, que
      * compila este matcher con el codigo de Next.
      */
-    "/((?!\\.well-known/(?:assetlinks\\.json|apple-app-site-association)$|api(?:/|$)|sentry-tunnel/?$|sw\\.js(?:\\.map)?$|workbox-[^/]*\\.js(?:\\.map)?$|theme-init\\.js$|manifest\\.json$|offline\\.html$|_next/static/|_next/image(?:/|$)|favicon\\.ico$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)",
+    "/((?!\\.well-known/(?:assetlinks\\.json|apple-app-site-association)$|api(?:/|$)|sentry-tunnel/?$|sw\\.js(?:\\.map)?$|workbox-[^/]*\\.js(?:\\.map)?$|theme-init\\.js$|manifest\\.json$|offline\\.html$|robots\\.txt$|sitemap\\.xml$|_next/static/|_next/image(?:/|$)|favicon\\.ico$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)",
   ],
 };

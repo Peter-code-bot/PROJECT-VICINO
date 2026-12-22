@@ -15,6 +15,9 @@ export function CampoWhatsApp({ inicial, activo }: { inicial: string; activo: bo
   // distintas. El primer pintado tiene que salir igual en los dos: solo lleva el país elegido.
   const montado = useSyncExternalStore(sinSuscripcion, () => true, () => false);
   const paises = montado ? PAISES_WHATSAPP : PAISES_WHATSAPP.filter(({ pais }) => pais === telefono.pais);
+  // Se guarda el campo oculto, que solo cambia React: lo escrito antes de que cargue la
+  // página se perdería sin aviso.
+  const apagado = !activo || !montado;
 
   function valorParaGuardar(siguiente: TelefonoWhatsApp) {
     return siguiente.pais === original.pais && siguiente.nacional === original.nacional
@@ -69,7 +72,7 @@ export function CampoWhatsApp({ inicial, activo }: { inicial: string; activo: bo
     <div className="flex flex-wrap items-center gap-2">
       <select
         aria-label="Lada del país de WhatsApp"
-        disabled={!activo}
+        disabled={apagado}
         className={`${control} min-w-0 max-w-[min(100%,11rem)] text-sm`}
         value={telefono.pais}
         onChange={(event) => {
@@ -88,7 +91,7 @@ export function CampoWhatsApp({ inicial, activo }: { inicial: string; activo: bo
       <input
         ref={numeroRef}
         id="whatsapp_nacional"
-        disabled={!activo}
+        disabled={apagado}
         type="tel"
         inputMode="tel"
         autoComplete="tel-national"

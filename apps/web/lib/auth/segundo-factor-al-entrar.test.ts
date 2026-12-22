@@ -304,7 +304,7 @@ const PASOS_A_OTRA = [
   {
     archivo: "app/(auth)/confirmar-cuenta/cerrar-sesion.tsx",
     componente: "CerrarSesion",
-    props: {},
+    props: { userId: ANA },
     boton: "Cerrar sesión",
     destino: "/perfil",
   },
@@ -340,6 +340,7 @@ async function pasarALaTienda(paso: (typeof PASOS_A_OTRA)[number], session: Retu
   };
   const pintor = pintorDeCliente();
   const cargado = await cargarReal<Record<string, (props: object) => unknown>>(paso.archivo, {
+    globales: { document: { cookie: "sb-prueba-auth-token=x" } },
     stubs: {
       react: {
         ...pintor.react,

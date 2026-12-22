@@ -25,11 +25,11 @@ const SLUG = "publicacion-de-prueba-0a1b2c";
 
 /**
  * Primeros segmentos que no son categorias y que el proxy trata aparte: los
- * nueve primeros se parecen a una exclusion del matcher; los demas son rutas
+ * once primeros se parecen a una exclusion del matcher; los demas son rutas
  * que requiereSesion() deja abiertas por prefijo. Ninguno puede abrir una
  * ficha.
  */
-const ATAJOS_DEL_MATCHER = ["sentry-tunnel", "apix", "api", "icons", "faviconXico", "sw.jsx", "theme-init.jsx", "manifest.jsonx", "workbox-x.js"];
+const ATAJOS_DEL_MATCHER = ["sentry-tunnel", "apix", "api", "icons", "faviconXico", "sw.jsx", "theme-init.jsx", "manifest.jsonx", "workbox-x.js", "robots.txt", "sitemap.xml"];
 const ATAJOS_DE_RUTAS_ABIERTAS = [
   "_next", "login", "register", "forgot-password", "reset-password", "centro-de-ayuda", "cuenta-eliminada",
   "auth", "callback", ".well-known", "terminos", "privacidad", "eliminar-cuenta",
@@ -95,6 +95,8 @@ test("lo que nunca fue una navegacion sigue fuera del proxy", () => {
     "/theme-init.js",
     "/manifest.json",
     "/offline.html",
+    "/robots.txt",
+    "/sitemap.xml",
     "/_next/static/chunks/main-app-281413b9ea418d45.js",
     "/_next/image",
     "/favicon.ico",

@@ -53,7 +53,7 @@ async function pintarPagina(user: Usuario, { nivel = "aal1", next = "/vender" } 
 test("cualquier cuenta con factor verificado la ve, sin preguntar si es admin", async () => {
   const viejo = factor("viejo", "verified", "2026-01-01T00:00:00Z");
   const user = { id: "ex-admin", factors: [viejo, factor("a-medias", "unverified"), factor("nuevo")] };
-  assert.deepEqual(await abrir(user), { factores: [factor("nuevo"), viejo], verificada: false, destino: "/vender" });
+  assert.deepEqual(await abrir(user), { userId: "ex-admin", factores: [factor("nuevo"), viejo], verificada: false, destino: "/vender" });
   assert.equal((await abrir(user, { nivel: "aal2" }))?.verificada, true);
   assert.equal((await abrir(user, { next: "https://otro.example" }))?.destino, "/");
 });
@@ -81,6 +81,11 @@ const errorAuth = (code: string) => Object.assign(new Error("texto interno"), { 
 
 /** Sustituye al formulario: la prueba entrega el código por su `onVerificar`. */
 function Formulario() {
+  return null;
+}
+
+/** Sustituye a «Cerrar sesión»: aquí importa a quién cierra. */
+function Salir() {
   return null;
 }
 
@@ -126,12 +131,12 @@ async function montar({ verificada = false, factores = [factor("f1")], alVerific
       react: { ...pintor.react, useEffect: (efecto: () => unknown) => void efecto(), useSyncExternalStore: (_suscribir: unknown, leer: () => unknown) => leer() },
       "@/components/ui/button": { Button: "button", clasesDeBoton: () => "" },
       "@/components/admin/segundo-factor/codigo-de-factor": { CodigoDeFactor: Formulario },
-      "../confirmar-cuenta/cerrar-sesion": { CerrarSesion: () => null },
+      "../confirmar-cuenta/cerrar-sesion": { CerrarSesion: Salir },
       "@/lib/supabase/client": { createClient: () => ({ auth }) },
       "@/lib/observability/reportar": { reportarMensaje: () => {} },
     },
   });
-  const pantalla = pintor.montar(CodigoDeLaCuenta, { factores, verificada, destino: "/vender" });
+  const pantalla = pintor.montar(CodigoDeLaCuenta, { userId: "ana", factores, verificada, destino: "/vender" });
   const formulario = () => buscarElementos(pantalla.arbol(), Formulario)[0]?.props;
   return {
     ...pantalla,
@@ -153,11 +158,15 @@ test("hasta que la página arranca no se puede escribir ni elegir: se perdería 
   });
   // Dos apps, el campo, «Continuar» y «Quitar»; ya verificada, solo «Quitar».
   for (const [verificada, cuantos] of [[false, 5], [true, 1]] as const) {
-    const html = renderToStaticMarkup(createElement(CodigoDeLaCuenta, { factores: [factor("f1"), factor("f2")], verificada, destino: "/vender" }));
+    const html = renderToStaticMarkup(createElement(CodigoDeLaCuenta, { userId: "ana", factores: [factor("f1"), factor("f2")], verificada, destino: "/vender" }));
     const controles = html.match(/<(?:input|button)\b[^>]*>/g) ?? [];
     assert.equal(controles.length, cuantos, html);
     assert.deepEqual(controles.filter((control) => !control.includes(' disabled=""')), []);
   }
+});
+
+test("«Cerrar sesión» cierra la cuenta que enseña la pantalla", async () => {
+  assert.equal(buscarElementos((await montar()).arbol(), Salir)[0]?.props?.userId, "ana");
 });
 
 test("con el código bueno sigue a donde iba; con uno malo se queda y lo dice", async () => {
