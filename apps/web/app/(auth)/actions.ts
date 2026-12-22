@@ -8,10 +8,10 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ResultadoRegistro } from "@/lib/auth/registro-resultado";
 import { reservarRegistro } from "@/lib/auth/registro-exclusivo";
+import { traducirError } from "@/lib/errores/traducir";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { z } from "zod";
 import { usuarioOInvitado } from "@/lib/session-auth";
-import { traducirError } from "@/lib/errores/traducir";
 import { signUpSchema } from "@vicino/shared";
 import {
   LARGO_CODIGO,
