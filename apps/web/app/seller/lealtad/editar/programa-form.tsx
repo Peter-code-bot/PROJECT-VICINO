@@ -73,8 +73,10 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
   return (
     <div className="grid gap-6 md:grid-cols-[1fr_minmax(0,320px)] md:items-start">
       <form
-        // Con una función en `action`, React vacía los campos al terminar aunque haya
-        // error. La transición hace falta para que el redirect() de Next funcione.
+        // `action` recoge lo que se envíe antes de que cargue la página, pero al terminar
+        // React vacía los campos aunque haya error. Ya cargada se envía a mano, como en
+        // vender/product-form.tsx.
+        action={enviar}
         onSubmit={(event) => {
           event.preventDefault();
           const formData = new FormData(event.currentTarget);
