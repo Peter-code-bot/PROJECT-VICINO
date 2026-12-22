@@ -114,6 +114,7 @@ async function eliminarCuenta(escena: Escena, eliminar?: string) {
     bajas: buscarElementos(arbol, Baja).map(({ props }) => props),
     cerrarSesion: buscarElementos(arbol, CerrarSesion).length,
     aMedias: JSON.stringify(arbol).includes("Falta un paso para eliminar tu cuenta"),
+    texto: textoDe(arbol).replace(/\s+/g, " "),
     enlaces: buscarElementos(arbol, Enlace).map(({ props }) => props?.href),
   };
 }
@@ -214,4 +215,12 @@ test("sin sesion la pagina publica explica como borrar la cuenta y ofrece entrar
   assert.deepEqual([bajas, cerrarSesion], [[], 0]);
   assert.ok(enlaces.includes("/login?next=%2Feliminar-cuenta"));
   assert.equal((await confirmarCuenta("/perfil", { sesion: false })).destino, "/login?next=%2Fconfirmar-cuenta%3Fnext%3D%252Fperfil");
+});
+
+test("dice que las disputas se quedan sin la persona, en español y en inglés", async () => {
+  // Lo que hace la baja desde 20261223233000_baja_conserva_disputas.sql.
+  const { texto } = await eliminarCuenta({ sesion: false });
+  const [conserva, retiene] = [/Datos que se conservan(.*?)¿Es reversible\?/, /Data we retain(.*?)Is it reversible\?/].map((parte) => parte.exec(texto)?.[1] ?? "");
+  assert.match(conserva ?? "", /Disputas de compraventa en las que participaste, desligadas de tu cuenta/);
+  assert.match(retiene ?? "", /Purchase disputes you took part in, detached from your account/);
 });

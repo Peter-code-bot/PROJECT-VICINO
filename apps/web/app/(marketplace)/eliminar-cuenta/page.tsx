@@ -166,6 +166,11 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
             — para terminar de revisarlos y prevenir abusos.
           </li>
           <li>
+            Disputas de compraventa en las que participaste, desligadas de tu
+            cuenta (se conserva lo que se escribió sobre el caso), hasta 5 años
+            — para terminar de resolverlas.
+          </li>
+          <li>
             Logs de auditoría del sistema (90 días, requeridos por seguridad).
           </li>
         </ul>
@@ -278,6 +283,11 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
             Reports you submitted, detached from your account (the text you wrote
             is kept), up to 5 years; child safety reports, at least 5 — to finish
             reviewing them and prevent abuse.
+          </li>
+          <li>
+            Purchase disputes you took part in, detached from your account (what
+            was written about the case is kept), up to 5 years — to finish
+            resolving them.
           </li>
           <li>System audit logs (90 days, required for security).</li>
         </ul>

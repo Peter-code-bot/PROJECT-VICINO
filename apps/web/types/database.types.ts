@@ -1381,11 +1381,11 @@ export type Database = {
           evidencia: string[] | null
           id: string
           motivo: string
-          reported_id: string
-          reporter_id: string
+          reported_id: string | null
+          reporter_id: string | null
           resolucion: string | null
           resolved_at: string | null
-          sale_confirmation_id: string
+          sale_confirmation_id: string | null
           status: Database["public"]["Enums"]["dispute_status"] | null
           updated_at: string | null
         }
@@ -1397,11 +1397,11 @@ export type Database = {
           evidencia?: string[] | null
           id?: string
           motivo: string
-          reported_id: string
-          reporter_id: string
+          reported_id?: string | null
+          reporter_id?: string | null
           resolucion?: string | null
           resolved_at?: string | null
-          sale_confirmation_id: string
+          sale_confirmation_id?: string | null
           status?: Database["public"]["Enums"]["dispute_status"] | null
           updated_at?: string | null
         }
@@ -1412,11 +1412,11 @@ export type Database = {
           evidencia?: string[] | null
           id?: string
           motivo?: string
-          reported_id?: string
-          reporter_id?: string
+          reported_id?: string | null
+          reporter_id?: string | null
           resolucion?: string | null
           resolved_at?: string | null
-          sale_confirmation_id?: string
+          sale_confirmation_id?: string | null
           status?: Database["public"]["Enums"]["dispute_status"] | null
           updated_at?: string | null
         }
