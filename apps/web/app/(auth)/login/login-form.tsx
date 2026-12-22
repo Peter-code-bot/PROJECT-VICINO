@@ -16,6 +16,7 @@ import { guardarPendiente, borrarPendiente } from "@/lib/auth/verificacion-pendi
 import { LegalFooter } from "@/components/auth/legal-footer";
 import { PARAM_AGREGANDO, hrefAgregarCuenta } from "@/lib/cuentas/agregando-cuenta";
 import { AvisoAgregandoCuenta } from "@/components/cuentas/aviso-agregando-cuenta";
+import { ContinuarComo } from "@/components/cuentas/continuar-como";
 import { mensajeErrorDeLogin } from "@/lib/auth/mensaje-error-login";
 
 export function LoginForm() {
@@ -50,12 +51,22 @@ export function LoginForm() {
     window.history.replaceState(null, "", consulta ? `/login?${consulta}` : "/login");
   }
 
+  function cambiarCorreo(correo: string) {
+    setEmail(correo);
+    setSinConfirmar(false);
+    descartarErrorDeUrl();
+  }
+
+  function mostrarError(mensaje: string) {
+    setError(mensaje);
+    descartarErrorDeUrl();
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (submittingRef.current) return;
     submittingRef.current = true;
-    setError("");
-    descartarErrorDeUrl();
+    mostrarError("");
     setSinConfirmar(false);
     setLoading(true);
     try {
@@ -91,8 +102,7 @@ export function LoginForm() {
 
   function entrarCon(cual: ProveedorDeEntrada) {
     void hapticLight();
-    setError("");
-    descartarErrorDeUrl();
+    mostrarError("");
     return proveedor.entrar(cual);
   }
 
@@ -116,7 +126,7 @@ export function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {agregando && <AvisoAgregandoCuenta />}
+      {agregando ? <AvisoAgregandoCuenta /> : <ContinuarComo destino={destino} setError={mostrarError} setEmail={cambiarCorreo} />}
       {errorMostrado && (
         <div role="alert" className="rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.25)]">
           {errorMostrado}
@@ -132,7 +142,7 @@ export function LoginForm() {
           id="email"
           type="email"
           value={email}
-          onChange={(e) => { setEmail(e.target.value); setSinConfirmar(false); descartarErrorDeUrl(); }}
+          onChange={(e) => cambiarCorreo(e.target.value)}
           required
           placeholder="tu@email.com"
           className="w-full rounded-xl border border-border/50 bg-auth-input text-auth-text px-4 py-3 text-sm outline-none transition-all focus:border-primary/50 focus:ring-2 focus:ring-primary/20"
