@@ -77,7 +77,8 @@ apply from: 'capacitor.build.gradle'
 
 // R8 acorta los nombres: sin su mapa, un cierre nativo llega a Sentry como «a.b.c()».
 // El plugin marca cada build con el identificador de su mapa y, si existe la variable
-// SENTRY_TOKEN_APPS, lo sube al terminar el build de tienda. Sin la variable solo lo marca.
+// SENTRY_TOKEN_APPS, lo sube al terminar el build de tienda. Sin la variable solo lo marca
+// y avisa.
 //
 // Todo lo demas que trae encendido (agregar o actualizar el SDK, instrumentar el codigo,
 // mandar la lista de dependencias) va apagado: el APK solo gana un archivo de texto.
@@ -86,14 +87,21 @@ apply plugin: 'io.sentry.android.gradle'
 sentry {
     org = 'vicino-5r'
     projectName = 'capacitor'
-    authToken = tokenDeSentry
-    autoUploadProguardMapping = tokenDeSentry as boolean
     ignoredBuildTypes = ['debug']
     telemetry = false
     includeDependenciesReport = false
     autoInstallation { enabled = false }
     tracingInstrumentation { enabled = false }
     runtimeOptimizations { enabled = false }
+}
+// El token va por el entorno y no en sentry { authToken }: Gradle guarda en claro, dentro de
+// android/.gradle, lo que se escribe ahi.
+tasks.matching { it.name.startsWith('uploadSentryProguardMappings') }.configureEach {
+    environment 'SENTRY_AUTH_TOKEN', tokenDeSentry ?: ''
+    onlyIf {
+        if (!tokenDeSentry) logger.warn('Sentry: falta SENTRY_TOKEN_APPS; el mapa de este build no se subio.')
+        tokenDeSentry
+    }
 }
 
 try {

@@ -12,13 +12,23 @@ raiz="$(cd "$(dirname "$0")/.." && pwd)"
 dato() { plutil -extract "ApplicationProperties.$1" raw "$2/Info.plist" 2>/dev/null || true; }
 
 archivo="${1:-}"
-if [ -z "$archivo" ]; then
+if [ -n "$archivo" ]; then
+  if [ "$(dato CFBundleIdentifier "$archivo")" != "com.vicino.mx" ]; then
+    echo "Ahi no hay un archivo de VICINO: $archivo" >&2
+    echo "Escribe el comando y arrastra el .xcarchive a la Terminal: ella pone la ruta." >&2
+    exit 1
+  fi
+else
   while IFS= read -r candidato; do
     if [ "$(dato CFBundleIdentifier "$candidato")" = "com.vicino.mx" ]; then archivo="$candidato"; break; fi
   done < <(ls -dt "$HOME"/Library/Developer/Xcode/Archives/*/*.xcarchive 2>/dev/null)
 fi
-if [ "$(dato CFBundleIdentifier "$archivo")" != "com.vicino.mx" ] || [ ! -d "$archivo/dSYMs" ]; then
-  echo "No encuentro un archivo de VICINO con simbolos. Hazlo en Xcode con Product > Archive y repite." >&2
+if [ -z "$archivo" ]; then
+  echo "No encuentro un archivo de VICINO. Hazlo en Xcode con Product > Archive y repite." >&2
+  exit 1
+fi
+if ! ls -d "$archivo"/dSYMs/*.dSYM >/dev/null 2>&1; then
+  echo "Ese archivo no trae simbolos (dSYMs): $archivo" >&2
   exit 1
 fi
 

@@ -90,9 +90,10 @@ En Windows, con la llave de firma (`apps/web/android/keystore.properties`).
    .\gradlew.bat bundleRelease
    ```
 
-   Con el token puesto, al final sube a Sentry el mapa de esta versión. Si lo único que falla es
-   `uploadSentryProguardMappingsRelease`, el AAB ya está hecho y sirve. Con el token corregido, y antes
-   de compilar otra versión, se repite solo la subida:
+   Con el token puesto, al final sube a Sentry el mapa de esta versión. Sin él, el build termina igual
+   y avisa: «falta SENTRY_TOKEN_APPS; el mapa de este build no se subió». Si lo único que falla es
+   `uploadSentryProguardMappingsRelease`, el AAB ya está hecho y sirve. Con el token corregido, y sin
+   cambiar nada del código entre medio, se repite solo la subida:
 
    ```powershell
    .\gradlew.bat :app:uploadSentryProguardMappingsRelease
@@ -161,8 +162,10 @@ En la Mac, con Xcode 26 y la cuenta de Apple.
    bash scripts/subir-simbolos-iphone.sh
    ```
 
-   También sirve para la 1.1 (6) que ya está publicada, si su archivo sigue en la Mac: se le pasa la
-   ruta del `.xcarchive` entre comillas.
+   También sirve para la 1.1 (6) que ya está publicada, si su archivo sigue en la Mac: escribe el
+   comando y arrastra el `.xcarchive` desde Organizer (clic derecho → Show in Finder) a la Terminal.
+   Un archivo nuevo de esa misma versión no sirve, sus nombres no coinciden. Guarda el `.xcarchive` y
+   el AAB de cada versión publicada: Sentry borra los símbolos que no usa en 90 días.
 7. Instalarla desde TestFlight, hacer la prueba de abajo y mandarla a revisión.
 
 ### Qué probar en iPhone
