@@ -127,8 +127,8 @@ export function ProductMediaCropper({
     setSegundoPortada(0.1);
   }
 
-  // react-easy-crop dispara onMediaLoaded desde onLoadedMetadata (linea 908
-  // de index.js). Solo garantiza dimensiones, NO fotograma decodificado.
+  // react-easy-crop dispara onMediaLoaded desde el onLoadedMetadata del <video> (lo fija
+  // lib/recortador-contrato.test.ts). Solo garantiza dimensiones, NO fotograma decodificado.
   const handleMediaLoaded = useCallback((mediaSize: { width: number, height: number, naturalWidth: number, naturalHeight: number }) => {
     if (mediaType === "video") {
       const v = contenedorRef.current?.querySelector("video");
