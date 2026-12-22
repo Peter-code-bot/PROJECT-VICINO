@@ -1,28 +1,13 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import * as Sentry from "@sentry/nextjs";
+import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { createClient } from "@/lib/supabase/server";
 import { ProfileForm } from "../profile-form";
 
 export const metadata = { title: "Editar perfil — VICINO" };
 
-/**
- * `?prompt=seller-mode` lo escriben tres sitios y no lo leia NADIE.
- *
- *   app/(onboarding)/bienvenida/onboarding-options.tsx:20  ("Quiero vender")
- *   app/seller/layout.tsx:32
- *   lib/supabase/middleware.ts:127-129
- *
- * Los tres mandan aqui a alguien que acaba de decir que quiere vender, y aqui
- * se le pintaba "Editar perfil" y nada mas. La casilla que tenia que marcar
- * estaba desmarcada, colapsada y por debajo de foto, nombre, arroba, correo,
- * bio y ubicacion. Eso es el item 7: una pantalla muda.
- */
-export default async function EditarPerfilPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ prompt?: string }>;
-}) {
-  const { prompt } = await searchParams;
-  const vieneAVender = prompt === "seller-mode";
+export default async function EditarPerfilPage() {
   const supabase = await createClient();
   const {
     data: { user },
@@ -38,22 +23,35 @@ export default async function EditarPerfilPage({
     .eq("id", user.id)
     .single();
 
-  if (error) {
-    console.error("[EditarPerfilPage] Error fetching profile:", error);
+  // Sin el perfil el formulario saldría vacío, y guardarlo así borra bio, foto
+  // y enlaces y pausa las publicaciones.
+  if (error || !profileData) {
+    Sentry.captureException(error ?? new Error("Perfil ausente en Editar perfil"), {
+      tags: { action: "editar_perfil_cargar" },
+      contexts: { supabase: { code: error?.code } },
+    });
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-6 pb-8 space-y-4">
+        <BotonRegresar href="/perfil" aria-label="Volver al perfil" variante="solido" />
+        <h1 className="text-xl font-heading font-bold">No pudimos cargar tu perfil</h1>
+        <p className="text-sm text-muted-foreground">Tus datos se conservaron. Inténtalo de nuevo para editarlos.</p>
+        <Link href="/perfil/editar" prefetch={false} className="flex min-h-12 items-center justify-center rounded-xl bg-primary px-4 py-3 font-medium text-primary-foreground">
+          Reintentar
+        </Link>
+      </div>
+    );
   }
 
   // Mismo caso que en /perfil: es_vendedor y trust_level son NULLABLE en la
   // base pese a tener DEFAULT. Sin un si explicito no se asume vendedor, y
   // "nuevo" es el nivel con el que SellerBadge ya arrancaba cuando le llegaba
   // vacio.
-  const profile = profileData
-    ? {
-        ...profileData,
-        email: user.email ?? "",
-        es_vendedor: profileData.es_vendedor ?? false,
-        trust_level: profileData.trust_level ?? "nuevo",
-      }
-    : null;
+  const profile = {
+    ...profileData,
+    email: user.email ?? "",
+    es_vendedor: profileData.es_vendedor ?? false,
+    trust_level: profileData.trust_level ?? "nuevo",
+  };
 
   // Phase 9: count active (disponible) products so the form can warn the user
   // before turning seller mode off — those products will be auto-paused.
@@ -68,7 +66,6 @@ export default async function EditarPerfilPage({
       <ProfileForm
         profile={profile}
         activeProductCount={activeProductCount ?? 0}
-        vieneAVender={vieneAVender}
       />
     </div>
   );

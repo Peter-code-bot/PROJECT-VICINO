@@ -31,9 +31,7 @@ export default async function UserSearchPage({ searchParams }: Props) {
     .select("id, nombre, avatar_url:foto, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio", { count: "exact" });
 
   if (params.q) {
-    // Reemplaza vocales con '_' para hacer coincidencia ignore-case e ignore-accents en Postgres
-    const unaccentedLike = params.q.replace(/[aeiouáéíóúüAEIOUÁÉÍÓÚÜ]/g, "_");
-    query = query.or(publicProfileSearchFilter(`%${unaccentedLike}%`));
+    query = query.or(publicProfileSearchFilter(params.q));
   }
 
   const { data: users, count: totalCount, error: usersError } = await query
