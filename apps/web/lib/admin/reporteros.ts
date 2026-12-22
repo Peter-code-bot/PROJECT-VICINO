@@ -33,7 +33,7 @@ export async function reporterosPorId(
  * Nombre de quien reporto, para «Reportado por …».
  *
  * reporter_id en NULL quiere decir que esa persona borro su cuenta: el reporte
- * se conserva sin ella (20261221191500_baja_conserva_reportes). El «?» queda
+ * se conserva sin ella (20261221204500_baja_conserva_reportes). El «?» queda
  * para lo otro: hay persona, pero su perfil no llego.
  */
 export function nombreDeReportero(

@@ -37,7 +37,7 @@
 -- llave toma un candado corto sobre auth.users: con lock_timeout, si alguien lo
 -- tiene ocupado la migracion falla y se repite, en vez de hacer cola delante de
 -- los inicios de sesion. Es idempotente.
--- Reversion: docs/rollback/20261221191500_baja_conserva_reportes_rollback.sql.
+-- Reversion: docs/rollback/20261221204500_baja_conserva_reportes_rollback.sql.
 -- Prueba: scripts/test-baja-conserva-reportes-sql.ts.
 
 SET LOCAL lock_timeout = '5s';
@@ -72,7 +72,7 @@ ALTER TABLE public.reports
   FOREIGN KEY (reporter_id) REFERENCES auth.users(id) ON DELETE SET NULL;
 
 COMMENT ON COLUMN public.reports.reporter_id IS
-  'Quien reporto. NULL: esa persona borro su cuenta; el reporte se conserva sin ella (20261221191500).';
+  'Quien reporto. NULL: esa persona borro su cuenta; el reporte se conserva sin ella (20261221204500).';
 
 -- ---------------------------------------------------------------------------
 -- 2. El umbral cuenta personas con cuenta

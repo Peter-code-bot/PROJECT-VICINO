@@ -1,6 +1,6 @@
 /**
  * La baja de una cuenta conserva los reportes que mando, sin la persona
- * (20261221191500_baja_conserva_reportes.sql).
+ * (20261221204500_baja_conserva_reportes.sql).
  *
  * PostgreSQL en WASM (PGlite): sin red, cuentas ni claves reales. Corre el
  * delete_user_data vigente (20261217090500) sobre el arnes de comunidades y las
@@ -19,8 +19,8 @@ import {
 } from "./lib/pglite-comunidades";
 
 const raiz = fileURLToPath(new URL("../", import.meta.url));
-const MIGRACION = "supabase/migrations/20261221191500_baja_conserva_reportes.sql";
-const REVERSION = "docs/rollback/20261221191500_baja_conserva_reportes_rollback.sql";
+const MIGRACION = "supabase/migrations/20261221204500_baja_conserva_reportes.sql";
+const REVERSION = "docs/rollback/20261221204500_baja_conserva_reportes_rollback.sql";
 const leer = (archivo: string): Promise<string> => readFile(path.join(raiz, archivo), "utf8");
 const migracion = (nombre: string): Promise<string> => leer(`supabase/migrations/${nombre}`);
 

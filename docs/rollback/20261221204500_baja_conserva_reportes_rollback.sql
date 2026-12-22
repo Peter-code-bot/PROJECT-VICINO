@@ -1,5 +1,5 @@
 -- ===========================================================================
--- Reversion de 20261221191500_baja_conserva_reportes.sql
+-- Reversion de 20261221204500_baja_conserva_reportes.sql
 --
 -- Vuelve a la llave ON DELETE CASCADE y al umbral que contaba todos los
 -- reportes. Devuelve tambien el problema: quien haya reportado por seguridad
