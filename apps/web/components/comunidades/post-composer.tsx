@@ -8,6 +8,8 @@ import { Button, Glass } from "glisse";
 import { cn } from "@/lib/utils";
 import { COMMUNITY_POST_MAX } from "@vicino/shared";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { traducirError } from "@/lib/errores/traducir";
+import { reportarError } from "@/lib/observability/reportar";
 import { createClient } from "@/lib/supabase/client";
 import {
   admitirImagenes,
@@ -67,11 +69,8 @@ function mensajeDeSubida(fallo: unknown): string {
   if (/exceeded the maximum allowed size|payload too large|413/i.test(crudo)) {
     return "Una de las imágenes pesa demasiado para subirse. Elige otra más ligera.";
   }
-  // Lo que no se reconoce SE SIGUE DICIENDO: un mensaje generico esconde el
-  // motivo real, y quien reporta el problema no tiene nada que contar.
-  return crudo
-    ? `No se pudieron subir las imágenes (${crudo}). Vuelve a intentarlo.`
-    : "No se pudieron subir las imágenes. Vuelve a intentarlo.";
+  // Lo que no se reconoce va a Sentry y no a la pantalla: puede ser un texto de la base.
+  return traducirError(fallo, "No se pudieron subir las imágenes. Vuelve a intentarlo.", (e) => reportarError(e, { tags: { action: "subirFotosDelMuro" } }));
 }
 
 /** Lo ya subido para ESTE conjunto de archivos, identificado por referencia. */

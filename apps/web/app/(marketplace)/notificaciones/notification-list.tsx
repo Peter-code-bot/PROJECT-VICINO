@@ -116,6 +116,14 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tag: null,
     accent: false,
   },
+  // Oferta recibida en una solicitud propia (20261222190000).
+  solicitud_oferta: {
+    icon: Handshake,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: null,
+    accent: false,
+  },
   // Comunidades (20260912200000 y 20260912230000). Sin push en v1: basta el
   // badge de la campana (decision 11). Cada una abre el hilo o la comunidad.
   comunidad_comentario: {

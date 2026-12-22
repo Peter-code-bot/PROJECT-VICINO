@@ -15,6 +15,7 @@ import { esPasoOnboarding, pasoParaReanudar, pasosDelCamino, resolverCaminoOnboa
 import { fieldsForOnboardingStep } from "@/lib/onboarding/draft";
 import { finishOnboardingNavigation, startOnboardingNavigation } from "@/lib/onboarding/client-metrics";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+import { traducirError } from "@/lib/errores/traducir";
 import { useOnboardingSession } from "./onboarding-session";
 
 const AvatarInlineUpload = dynamic(() => import("@/components/profile/avatar-inline-upload").then((module) => module.AvatarInlineUpload),
@@ -94,7 +95,7 @@ export function CompletarPerfil() {
       try { await operation(); }
       catch (failure) {
         if (paso === "usuario") { setUsernameFeedback(null); setUsernameLookupRevision((revision) => revision + 1); }
-        setError(failure instanceof Error ? failure.message : "No se pudo guardar. Intenta de nuevo.");
+        setError(traducirError(failure, "No se pudo guardar. Intenta de nuevo."));
       } finally { running.current = false; setEnviando(false); }
     })();
   }

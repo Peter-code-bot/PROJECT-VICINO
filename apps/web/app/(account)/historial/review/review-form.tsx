@@ -7,11 +7,14 @@ import Image from "next/image";
 import { Star, ImagePlus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
-import { traducirError } from "@/lib/errores/traducir";
+import { normalizarError, traducirError } from "@/lib/errores/traducir";
 import { reportarError } from "@/lib/observability/reportar";
 
 const textoDelFallo = (error: unknown) =>
-  traducirError(error, "No se pudo publicar tu reseña. Intenta de nuevo.", (e) => reportarError(e, { tags: { action: "publicarResena" } }));
+  // Una por venta: se publico desde otra pestaña o se perdio la respuesta.
+  /unique_review_per_sale/.test(normalizarError(error)?.message ?? "")
+    ? "Ya publicaste tu reseña de esta venta."
+    : traducirError(error, "No se pudo publicar tu reseña. Intenta de nuevo.", (e) => reportarError(e, { tags: { action: "publicarResena" } }));
 
 interface ReviewFormProps {
   saleConfirmationId: string;

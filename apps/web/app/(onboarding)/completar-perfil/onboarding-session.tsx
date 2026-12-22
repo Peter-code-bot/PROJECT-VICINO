@@ -9,6 +9,7 @@ import { discardOnboardingStepDraft, initialOnboardingDraft, reconcileOnboarding
 import { pasoParaReanudar, resolverCaminoOnboarding, rutaDePaso, type CaminoOnboarding, type PasoOnboardingActual } from "@/lib/onboarding/steps";
 import { recordOnboardingAcknowledgement } from "@/lib/onboarding/client-metrics";
 import { conTope, esTope } from "@/lib/auth/con-tope";
+import { traducirError } from "@/lib/errores/traducir";
 
 interface FinalOperation { operationId: string; expectedRevision: number; decision: "explorar" | "activar" }
 const SessionContext = createContext<ReturnType<typeof useSessionController> | null>(null);
@@ -105,7 +106,7 @@ function useSessionController(input: OnboardingProfile, selectingPath: boolean) 
       const head = journal.current?.entries[0];
       setUncertain(head?.uncertain ?? (head?.expectedRevision !== null && head?.expectedRevision !== undefined));
       setError(esTope(failure) ? "Falta confirmar el guardado. Tus pasos siguen pendientes; reintenta con la misma operación."
-        : failure instanceof Error ? failure.message : "No pudimos guardar tu avance. Tus pasos siguen pendientes; reintenta.");
+        : traducirError(failure, "No pudimos guardar tu avance. Tus pasos siguen pendientes; reintenta."));
       throw failure;
     }).finally(() => { if (drainPromise.current?.promise === promise) drainPromise.current = null; });
     drainPromise.current = { generation: epoch, promise };

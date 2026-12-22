@@ -1,5 +1,6 @@
 import { publicProfileName } from "@vicino/shared";
 import { redirect, notFound } from "next/navigation";
+import { PostgrestError } from "@supabase/supabase-js";
 import { PriceDisplay } from "@/components/shared/price-display";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import Link from "next/link";
@@ -10,11 +11,10 @@ import {
   ArrowLeft,
   CheckCircle2,
   XCircle,
-  AlertCircle,
 } from "lucide-react";
 import { primaryCategorySlug } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
-import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
+import { diaSiguiente, partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { CancelAppointmentButton } from "@/components/appointments/cancel-appointment-button";
@@ -56,7 +56,7 @@ export default async function CitaDetailPage({ params }: PageProps) {
   // Por eso hay que buscar si existe esa venta antes de ofrecer el boton. El
   // enlace anterior iba a /resenar/<producto>, una ruta que NO EXISTE en todo
   // el arbol: 404 seguro para quien terminaba una cita y queria resenar.
-  const { data: cita } = await supabase
+  const { data: cita, error } = await supabase
     .from("appointments")
     .select(`
       id, appointment_date, appointment_start, appointment_end,
@@ -66,8 +66,11 @@ export default async function CitaDetailPage({ params }: PageProps) {
       seller:profiles!seller_id(id, nombre, foto, es_vendedor, seller_type, nombre_negocio)
     `)
     .eq("id", id)
-    .single();
+    .maybeSingle();
 
+  // 22P02: el id de la direccion no es un uuid. Cualquier otro fallo no quiere
+  // decir que la cita no exista.
+  if (error && error.code !== "22P02") throw new PostgrestError(error);
   if (!cita) notFound();
   if (cita.buyer_id !== user.id && cita.seller_id !== user.id) notFound();
 
@@ -87,12 +90,13 @@ export default async function CitaDetailPage({ params }: PageProps) {
 
   const [sh, sm] = cita.appointment_start.split(":").map(Number);
   const [eh, em] = cita.appointment_end.split(":").map(Number);
-  const durationMin = ((eh ?? 0) * 60 + (em ?? 0)) - ((sh ?? 0) * 60 + (sm ?? 0));
+  // La de 23:30 a 00:30 termina al dia siguiente.
+  const pasaDeMedianoche = cita.appointment_end <= cita.appointment_start;
+  const durationMin = ((eh ?? 0) * 60 + (em ?? 0)) - ((sh ?? 0) * 60 + (sm ?? 0)) + (pasaDeMedianoche ? 24 * 60 : 0);
 
   const ahora = partesEnPuebla(new Date().toISOString());
-  const isPast =
-    cita.appointment_date < ahora.fecha ||
-    (cita.appointment_date === ahora.fecha && cita.appointment_end < ahora.hora);
+  const termina = pasaDeMedianoche ? diaSiguiente(cita.appointment_date) : cita.appointment_date;
+  const isPast = `${termina} ${cita.appointment_end}` < `${ahora.fecha} ${ahora.hora}`;
   const isUpcoming = cita.status === "confirmed" && !isPast;
   const isCompleted = cita.status === "completed";
 
@@ -177,11 +181,15 @@ export default async function CitaDetailPage({ params }: PageProps) {
             </div>
           </Link>
         ) : (
-          <div className="flex items-center gap-3 p-4 border-b border-border opacity-60">
-            <div className="w-14 h-14 rounded-xl bg-muted flex items-center justify-center shrink-0">
+          <div className="flex items-center gap-3 p-4 border-b border-border">
+            <div className="w-14 h-14 rounded-xl bg-muted flex items-center justify-center shrink-0 opacity-60">
               <Calendar size={20} className="text-muted-foreground" />
             </div>
-            <p className="text-sm text-muted-foreground">Publicación eliminada</p>
+            {/* En pausa, oculta o borrada: a quien agendo, la base no le dice cual. */}
+            <p className="text-sm text-muted-foreground">
+              Esta publicación ya no está visible.
+              {isBuyer && isUpcoming && " Escríbele al vendedor para confirmar el lugar."}
+            </p>
           </div>
         )}
 
@@ -265,7 +273,7 @@ export default async function CitaDetailPage({ params }: PageProps) {
 
 // status admite NULL en la base (tiene DEFAULT, pero el tipo no puede afirmar
 // lo que la columna no garantiza). Una cita sin status no esta completada ni
-// cancelada: cae sola en el ultimo return, que es "Proxima" o "Vencida" segun
+// cancelada: cae sola en el ultimo return, que es "Proxima" o "Pasada" segun
 // la fecha — exactamente lo que se pinta hoy para una cita confirmada.
 function StatusBadge({ status, isPast }: { status: string | null; isPast: boolean }) {
   if (status === "completed") {
@@ -286,9 +294,9 @@ function StatusBadge({ status, isPast }: { status: string | null; isPast: boolea
   }
   if (isPast) {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-destructive/15 text-destructive text-xs font-semibold">
-        <AlertCircle size={12} />
-        Vencida
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted text-muted-foreground text-xs font-semibold">
+        <Clock size={12} />
+        Pasada
       </span>
     );
   }

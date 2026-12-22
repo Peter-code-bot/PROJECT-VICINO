@@ -6,7 +6,7 @@ type Client = Awaited<ReturnType<typeof createClient>>;
 async function loadPage(client: Client, userId: string, role: "seller_id" | "buyer_id", requestedPage: number) {
   const query = (page: number) => client.from("sale_confirmations").select(`
     id, precio_acordado, cantidad, status, created_at, completed_at,
-    buyer_id, seller_id,
+    buyer_id, seller_id, terms_snapshot,
     products_services(id, titulo, imagen_principal),
     buyer:profiles!buyer_id(nombre, trust_level, es_vendedor, seller_type, nombre_negocio),
     seller:profiles!seller_id(nombre, trust_level, es_vendedor, seller_type, nombre_negocio)

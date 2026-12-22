@@ -79,20 +79,20 @@ async function detalle(momento: string, fila = DE_LA_TARDE) {
     },
   });
   const html = await aLas(momento, async () => renderToStaticMarkup(await Pagina({ params: Promise.resolve({ id: fila.id }) })));
-  return { letrero: /Próxima|Vencida/.exec(html)?.[0], cancelar: html.includes("Cancelar cita") };
+  return { letrero: /Próxima|Pasada/.exec(html)?.[0], cancelar: html.includes("Cancelar cita") };
 }
 
-test("el detalle dice «Vencida» cuando la cita ya termino en Puebla", async () => {
+test("el detalle dice «Pasada» cuando la cita ya termino en Puebla", async () => {
   const proxima = { letrero: "Próxima", cancelar: true };
-  const vencida = { letrero: "Vencida", cancelar: false };
+  const pasada = { letrero: "Pasada", cancelar: false };
   assert.deepEqual(await detalle("2026-12-22 11:01"), proxima);
   assert.deepEqual(await detalle("2026-12-22 17:00"), proxima);
-  assert.deepEqual(await detalle("2026-12-22 17:01"), vencida);
+  assert.deepEqual(await detalle("2026-12-22 17:01"), pasada);
   // De noche, cuando en UTC ya es el dia siguiente.
   const nocturna = cita("2026-12-22", "22:00", "23:00");
   assert.deepEqual(await detalle("2026-12-22 18:00", nocturna), proxima);
-  assert.deepEqual(await detalle("2026-12-22 23:01", nocturna), vencida);
-  assert.deepEqual(await detalle("2026-12-23 00:01", nocturna), vencida);
+  assert.deepEqual(await detalle("2026-12-22 23:01", nocturna), pasada);
+  assert.deepEqual(await detalle("2026-12-23 00:01", nocturna), pasada);
 });
 
 /** Lo que se lee en «Próximas»: el dia de cada cita, en orden. */
@@ -118,7 +118,7 @@ test("«Hoy» y «Mañana» cambian a medianoche de Puebla", async () => {
   assert.deepEqual(await proximas("2026-12-23 00:00"), ["Hoy", "31"]);
 });
 
-/** Que dias pide «Citas esta semana» y que citas marca como vencidas. */
+/** Que dias pide «Citas esta semana» y que citas marca como pasadas. */
 async function semana(momento: string) {
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: { id: COMPRA },
@@ -140,16 +140,16 @@ async function semana(momento: string) {
     const url = new URL(peticiones.find(({ recurso }) => recurso === "appointments")?.url ?? "");
     return {
       dias: url.searchParams.getAll("appointment_date"),
-      vencidas: buscarElementos(pintado.arbol(), "li").map((fila) => textoDe(fila).includes("(Vencida)")),
+      pasadas: buscarElementos(pintado.arbol(), "li").map((fila) => textoDe(fila).includes("(Pasada)")),
     };
   });
 }
 
 test("«Citas esta semana» pide los dias de Puebla y marca lo que ya paso", async () => {
   const dias = ["gte.2026-12-22", "lte.2026-12-29"];
-  assert.deepEqual(await semana("2026-12-22 15:59"), { dias, vencidas: [false, false] });
-  assert.deepEqual(await semana("2026-12-22 18:00"), { dias, vencidas: [true, false] });
-  assert.deepEqual(await semana("2026-12-22 23:59"), { dias, vencidas: [true, true] });
+  assert.deepEqual(await semana("2026-12-22 15:59"), { dias, pasadas: [false, false] });
+  assert.deepEqual(await semana("2026-12-22 18:00"), { dias, pasadas: [true, false] });
+  assert.deepEqual(await semana("2026-12-22 23:59"), { dias, pasadas: [true, true] });
 });
 
 /** El agendador abierto, con un servicio de 9:00 a 21:00 en turnos de una hora. */
