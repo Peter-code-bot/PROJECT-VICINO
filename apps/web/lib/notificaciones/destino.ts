@@ -2,7 +2,11 @@ export function esUuid(v: unknown): v is string {
   return typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 }
 
-export function getNotificationHref(tipo: string, data: Record<string, unknown>): string | null {
+export function getNotificationHref(
+  tipo: string,
+  data: Record<string, unknown>,
+  esVendedor = false,
+): string | null {
   switch (tipo) {
     case "cita_agendada":
     case "cita_cancelada":
@@ -15,8 +19,12 @@ export function getNotificationHref(tipo: string, data: Record<string, unknown>)
       return data.chat_id ? `/chat/${data.chat_id}` : "/chat";
     case "sale_completed":
       return "/historial";
+    // Quien vende la abre en su panel, que es donde puede responderla. Al panel no entra
+    // quien no vende: su perfil enseña todas las reseñas que ha recibido.
     case "review_reminder":
-      return "/seller/reviews";
+      return esVendedor ? "/seller/reviews" : "/perfil?tab=reviews";
+    case "solicitud_oferta":
+      return esUuid(data.request_id) ? `/solicitudes/${data.request_id}` : "/?feed=solicitudes";
     case "trust_upgrade":
       return "/perfil";
     case "dispute":

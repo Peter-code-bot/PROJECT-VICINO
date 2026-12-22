@@ -51,12 +51,12 @@ async function montar(ruta: string, componente: string, props: object, acciones:
       const escrito = new FormData();
       for (const [campo, valor] of Object.entries(campos)) escrito.set(campo, valor);
       const props = primero("form");
-      assert.notEqual(typeof props.action, "function", "con una función en `action`, React vacía el formulario al terminar aunque haya error");
       const preventDefault = espia<[]>();
+      assert.equal(typeof props.onSubmit, "function", "solo con `action`, React vacía el formulario al terminar aunque haya error");
       (props.onSubmit as (evento: object) => void)({ preventDefault, currentTarget: escrito });
       const resultados = await Promise.allSettled(transiciones);
       await new Promise((seguir) => setImmediate(seguir));
-      assert.equal(preventDefault.llamadas.length, 1, "sin preventDefault el navegador recarga la página");
+      assert.equal(preventDefault.llamadas.length, 1, "sin preventDefault React lo envía otra vez por `action`");
       return resultados;
     },
   };
@@ -76,9 +76,16 @@ for (const [nombre, abrir] of [["cupón", cupon], ["programa de lealtad", progra
     assert.equal((pantalla.accion.llamadas[0]?.[0] as FormData).get("codigo"), "NUEVO10");
   });
 
-  test(`${nombre}: el redirect del guardado llega a Next`, async () => {
-    const [envio] = await (await abrir(REDIRECT)).enviar();
+  test(`${nombre}: lo enviado antes de que cargue la página no se pierde`, async () => {
+    // React solo retiene ese envío si el formulario tiene una función en `action`.
+    assert.equal(typeof (await abrir({})).primero("form").action, "function");
+  });
+
+  test(`${nombre}: el redirect del guardado no se toma por un fallo`, async () => {
+    const pantalla = await abrir(REDIRECT);
+    const [envio] = await pantalla.enviar();
     assert.equal(envio?.status === "rejected" && envio.reason, REDIRECT);
+    assert.doesNotMatch(pantalla.leer(), /No sabemos|Sin conexión/);
   });
 }
 

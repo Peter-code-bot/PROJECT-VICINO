@@ -216,7 +216,11 @@ export function HiloWhatsApp({ conversacionId, nombre, numero, ultimoEntranteAt,
       try {
         const r = await responderWhatsApp({ conversacionId, texto: limpio });
         if (r.ok) setTexto("");
-        else setError(r.error);
+        else {
+          setError(r.error);
+          // Meta no contesto a tiempo: tampoco se sabe si salio.
+          if (r.error === MENSAJE_SIN_CONFIRMAR) setCortado(envio);
+        }
       } catch {
         // Se corto la llamada y pudo haber salido. Sin este catch React cambia
         // la pantalla por la de error y se pierde lo escrito.

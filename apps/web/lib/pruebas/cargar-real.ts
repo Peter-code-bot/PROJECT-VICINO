@@ -185,6 +185,7 @@ export async function cargarReal<T>(relativo: string, opciones: OpcionesCarga = 
 /** Elemento de React tal como lo devuelve un componente de servidor sin renderizar. */
 interface Elemento {
   type: unknown;
+  key?: string | null;
   props?: { children?: unknown } & Record<string, unknown>;
 }
 

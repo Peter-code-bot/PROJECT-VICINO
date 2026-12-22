@@ -24,7 +24,8 @@ const PROPS: Props = {
  * La pantalla del chat con su envio real y memoria entre una vuelta y otra: lo que
  * se guarda al escribir, al enviar o al fallar se ve la siguiente vez que se pinta.
  */
-async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = []) {
+async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}) {
+  const borradas: string[] = [];
   const memoria: unknown[] = [];
   let turno = 0;
   const recordar = (crear: () => unknown) => {
@@ -63,13 +64,16 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = []) {
       "@/hooks/use-deferred-sales": { useDeferredSales: () => ({ sales: [], status: "ready", updateLive: nada, applySnapshot: nada, failed: false }) },
       "@/hooks/use-chat-operations": { useChatOperations: () => ({ operations: [], history: [], nextCursor: null, refresh: nada }) },
       "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ refrescar: nada }) },
-      "@/lib/supabase/client": { createClient: () => ({ storage: { from: () => ({ remove: async () => ({}) }) } }) },
+      "@/lib/supabase/client": { createClient: () => ({ storage: { from: () => ({ remove: async (rutas: string[]) => borradas.push(...rutas) }) } }) },
       "@/lib/chat/attachments": {
         CHAT_BUCKET: "chat",
         leerAdjuntos: (adjuntos: unknown) => adjuntos,
-        subirAdjuntos: async (_cliente: unknown, _chat: unknown, _cuenta: unknown, fotos: File[]) => fotos.map((f) => ({ path: f.name, tipo: "image" })),
+        subirAdjuntos: async (_cliente: unknown, _chat: unknown, _cuenta: unknown, fotos: File[]) => {
+          await subir();
+          return fotos.map((f) => ({ path: f.name, tipo: "image" }));
+        },
       },
-      "./photo-tray": { PhotoPickerButton: nada, PhotoTray: nada, admitirFotos: (_ya: File[], nuevas: File[]) => ({ fotos: nuevas, aviso: "" }) },
+      "./photo-tray": { PhotoPickerButton: nada, PhotoTray: nada, admitirFotos: (ya: File[], nuevas: File[]) => ({ fotos: [...ya, ...nuevas], aviso: "" }) },
     },
     aislarEntrada: {
       reales: [
@@ -89,6 +93,8 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = []) {
     enviar: () => (buscarElementos(pintar(), "form")[0]?.props?.onSubmit as (e: object) => void)({ preventDefault: nada }),
     ver: () => ({ campo: campo().value, fotos: (buscarPorProp(pintar(), "ocupado", false)[0]?.fotos as File[]).length }),
     aviso: () => buscarElementos(pintar(), "p").filter((p) => String(p.props?.className).includes("--danger")).map((p) => p.props?.children).join(),
+    /** Las fotos que se borraron del almacen. */
+    borradas,
     /** Lo que trae la recuperacion de la conversacion, o subir a ver los de antes. */
     aparecen: (...nuevos: readonly Mensaje[]) => {
       ponerMensajes([...mensajes, ...nuevos]);
@@ -305,13 +311,84 @@ for (const alReves of [false, true]) {
   });
 }
 
-test("ver salir uno no quita el aviso de otro que el servidor rechazo", async () => {
-  const { chat, uno, dos } = await dosEnCamino();
-  uno.seCorta();
+for (const alReves of [false, true]) {
+  test(`al ver salir uno queda el motivo del que el servidor rechazo${alReves ? ", aunque el corte llegara despues" : ""}`, async () => {
+    const { chat, uno, dos } = await dosEnCamino();
+    for (const terminar of alReves ? [uno.rechaza, dos.seCorta] : [uno.seCorta, dos.rechaza]) {
+      terminar();
+      await asentar();
+    }
+    chat.aparecen(guardado("m1", alReves ? OTRO : TEXTO));
+    assert.equal(chat.ver().campo, alReves ? TEXTO : OTRO);
+    assert.equal(chat.aviso(), "Demasiados mensajes");
+  });
+}
+
+test("si salio, tambien se reconoce cuando el servidor le quito algo parecido a una etiqueta", async () => {
+  const chat = await abrirChat(sinRed, [SALUDO]);
+  chat.escribir("Mándalo a <ana@example.invalid> hoy");
+  chat.enviar();
   await asentar();
-  dos.rechaza();
+  chat.aparecen(guardado("m1", "Mándalo a  hoy"));
+  assert.equal(chat.ver().campo, "");
+});
+
+const noSube = async () => {
+  throw new Error("no se pudo subir una de ellas.");
+};
+
+test("si la foto no llega a subir, vuelve con su texto y no pisa lo que se escribia", async () => {
+  const chat = await abrirChat(rechazado, [SALUDO], noSube);
+  chat.elegir([FOTO]);
+  chat.escribir(TEXTO);
+  chat.enviar();
+  chat.escribir(OTRO);
   await asentar();
-  chat.aparecen(guardado("m1", TEXTO));
-  assert.equal(chat.ver().campo, OTRO);
-  assert.equal(chat.aviso(), "Demasiados mensajes");
+  assert.deepEqual(chat.ver(), { campo: `${TEXTO} ${OTRO}`, fotos: 1 });
+  assert.match(chat.aviso(), /no se pudo subir una de ellas/);
+});
+
+test("si la foto no llega a subir, no pisa el envio que volvio antes, y ver salir ese no se la lleva", async () => {
+  const { enviar, envios } = aMano();
+  const subida: { falla: () => void } = { falla: nada };
+  const chat = await abrirChat(enviar, [SALUDO], () => new Promise((_, no) => { subida.falla = () => no(new Error("no se pudo subir una de ellas.")); }));
+  chat.escribir("Hola");
+  chat.enviar();
+  chat.elegir([FOTO]);
+  chat.escribir("Hola");
+  chat.enviar();
+  envios[0]?.seCorta();
+  await asentar();
+  subida.falla();
+  await asentar();
+  assert.deepEqual(chat.ver(), { campo: "Hola Hola", fotos: 1 });
+  chat.aparecen(guardado("m1", "Hola"));
+  chat.aparecen(guardado("m2", "Hola"));
+  assert.deepEqual(chat.ver(), { campo: "Hola", fotos: 1 }, "la foto nunca salio: ningun mensaje lo prueba");
+  assert.match(chat.aviso(), /no se pudo subir una de ellas/);
+});
+
+test("si una foto no sale y ya se habia elegido otra, no se pierde ninguna", async () => {
+  const { enviar, envios } = aMano();
+  const chat = await abrirChat(enviar);
+  chat.elegir([FOTO]);
+  chat.enviar();
+  await asentar();
+  chat.elegir([new File(["y"], "otra.jpg")]);
+  envios[0]?.rechaza();
+  await asentar();
+  assert.equal(chat.ver().fotos, 2);
+});
+
+test("las fotos solo se borran del almacen si el servidor dijo que no: tras un corte el mensaje pudo salir con ellas", async () => {
+  // Con otra cuenta, un corte llega como el aviso generico (sin-texto-del-fallo.ts).
+  const sinMotivo: Enviar = async () => ({ error: "No se pudo enviar el mensaje" });
+  for (const [fallar, borradas] of [[rechazado, ["foto.jpg"]], [sinRed, []], [sinMotivo, []]] as const) {
+    const chat = await abrirChat(fallar);
+    chat.elegir([FOTO]);
+    chat.enviar();
+    await asentar();
+    assert.equal(chat.ver().fotos, 1);
+    assert.deepEqual(chat.borradas, borradas);
+  }
 });

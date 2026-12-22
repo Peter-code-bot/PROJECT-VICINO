@@ -11,14 +11,15 @@ import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 /** El historial del navegador: `go` avisa después, como el de verdad. */
-function historial(inicial: string, antes: string[]) {
+function historial(inicial: string, antes: string[], mudo: boolean) {
   const oyentes = new Set<() => void>();
   let entradas = [...antes, inicial];
   let donde = antes.length;
-  const location = { get search() { return new URL(entradas[donde]!, "https://x.invalid").search; } };
+  const direccion = () => new URL(entradas[donde]!, "https://x.invalid");
+  const location = { get search() { return direccion().search; }, get pathname() { return direccion().pathname; } };
   const go = (n: number) => {
     // Pedir una entrada que no existe no mueve nada ni avisa.
-    if (!entradas[donde + n]) return;
+    if (mudo || !entradas[donde + n]) return;
     setImmediate(() => { donde += n; for (const avisar of [...oyentes]) avisar(); });
   };
   return {
@@ -27,7 +28,8 @@ function historial(inicial: string, antes: string[]) {
       location,
       history: {
         pushState: (_: unknown, __: string, url: string) => {
-          entradas = [...entradas.slice(0, donde + 1), url];
+          const { pathname, search } = new URL(url, direccion());
+          entradas = [...entradas.slice(0, donde + 1), pathname + search];
           donde += 1;
         },
         get length() { return entradas.length; },
@@ -45,9 +47,9 @@ function historial(inicial: string, antes: string[]) {
 
 const esperar = () => new Promise((seguir) => setTimeout(seguir, 5));
 
-async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/perfil"], activar = async (): Promise<object> => ({ success: true }) } = {}) {
+async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/perfil"], mudo = false, activar = async (): Promise<object> => ({ success: true }) } = {}) {
   const pintor = pintorDeCliente();
-  const navegador = historial(direccion, antes);
+  const navegador = historial(direccion, antes, mudo);
   const replace = espia<[string]>();
   const efectos: Array<() => void> = [];
   const { AltaVendedor } = await cargarReal<{ AltaVendedor: (props: object) => unknown }>(
@@ -191,8 +193,45 @@ test("abierta con un paso en la dirección y sin nada detrás, la flecha sale ig
   assert.deepEqual(pantalla.replace.llamadas, [["/"]]);
 });
 
+test("si el navegador no avisa que regresó, se sale igual al segundo", async () => {
+  const pantalla = await montar({ props: { categoriaInicial: "comida" }, mudo: true });
+  await pantalla.seguir();
+  await pantalla.seguir();
+  await pantalla.omitir();
+  assert.deepEqual(pantalla.replace.llamadas, []);
+  await new Promise((seguir) => setTimeout(seguir, 1100));
+  assert.deepEqual(pantalla.replace.llamadas, [["/"]]);
+});
+
+test("tocar dos veces «Omitir» en el último paso no regresa de más", async () => {
+  const pantalla = await montar({ props: { categoriaInicial: "comida" }, antes: ["/", "/buscar", "/perfil"] });
+  await pantalla.seguir();
+  await pantalla.seguir();
+  await Promise.all([pantalla.omitir(), pantalla.omitir()]);
+  assert.deepEqual(pantalla.navegador.entradas(), ["/", "/buscar", "/perfil", "/empezar-a-vender"]);
+});
+
 test("quien ya vende va directo a publicar", async () => {
   const pantalla = await montar({ props: { yaEsVendedor: true, categoriaInicial: "comida" } });
   await pantalla.seguir();
   assert.deepEqual(pantalla.replace.llamadas, [["/vender"]]);
+});
+
+test("si se activó pero la respuesta no llegó, «Crear publicación» tampoco deja los pasos en el historial", async () => {
+  const pantalla = await montar({
+    props: { yaEsVendedor: true, categoriaInicial: "comida" },
+    direccion: "/empezar-a-vender?paso=listo",
+    antes: ["/perfil", "/empezar-a-vender", "/empezar-a-vender?paso=tipo"],
+  });
+  await pantalla.seguir();
+  assert.deepEqual(pantalla.replace.llamadas, [["/vender"]]);
+  assert.deepEqual(pantalla.navegador.entradas(), ["/perfil", "/empezar-a-vender"]);
+});
+
+test("a quien ya vende, Atrás no le enseña el primer paso mientras carga la otra pantalla", async () => {
+  const pantalla = await montar({ props: { yaEsVendedor: true, categoriaInicial: "comida" } });
+  const titulo = pantalla.titulo();
+  await pantalla.atrasDelTelefono();
+  assert.deepEqual(pantalla.navegador.entradas(), ["/perfil"]);
+  assert.equal(pantalla.titulo(), titulo);
 });

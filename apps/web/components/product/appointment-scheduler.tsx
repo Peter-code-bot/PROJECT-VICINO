@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { toast } from "sonner";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
 import { createClient } from "@/lib/supabase/client";
@@ -165,6 +166,21 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, success]);
 
+  // Si al terminar de guardar la hoja ya no esta a la vista, el resultado se dice fuera de ella.
+  const aLaVista = useRef(false);
+  useEffect(() => {
+    aLaVista.current = open;
+    return () => {
+      aLaVista.current = false;
+    };
+  }, [open]);
+
+  function noSeAgendo(mensaje: string) {
+    setLoading(false);
+    setErrorMsg(mensaje);
+    if (!aLaVista.current) toast.error(mensaje);
+  }
+
   async function handleConfirm() {
     if (!elegido) return;
     // La lista ya esconde las horas pasadas, pero esta pudo pasar con la hoja abierta.
@@ -179,8 +195,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     // hacia nada ni lo decia.
     const user = await supabase.auth.getUser().then(({ data }) => data.user, () => null);
     if (!user) {
-      setLoading(false);
-      setErrorMsg("No pudimos comprobar tu sesión. Revisa tu conexión o vuelve a entrar.");
+      noSeAgendo("No pudimos comprobar tu sesión. Revisa tu conexión o vuelve a entrar.");
       return;
     }
     const { data: newAppt, error } = await supabase
@@ -201,14 +216,13 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     // mas. La persona pulsaba Confirmar, no veia ni exito ni fallo, y se
     // quedaba sin saber si tenia cita.
     if (error) {
-      setLoading(false);
       console.error("[citas] no se pudo agendar:", error);
       if (error.code === "23505") {
-        setErrorMsg("Ese horario acaba de ocuparse. Elige otro.");
+        noSeAgendo("Ese horario acaba de ocuparse. Elige otro.");
         setApartados((ocupados) => [...ocupados, elegido]);
         setSelectedSlot(null);
       } else {
-        setErrorMsg("No se pudo agendar la cita. Intenta de nuevo.");
+        noSeAgendo("No se pudo agendar la cita. Intenta de nuevo.");
       }
       return;
     }
@@ -222,7 +236,9 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
 
     setLoading(false);
     setErrorMsg(null);
-    setSuccess(`${nombreDelDia(elegido.fecha)} a las ${elegido.start}`);
+    const cuando = `${nombreDelDia(elegido.fecha)} a las ${elegido.start}`;
+    setSuccess(cuando);
+    if (!aLaVista.current) toast.success("¡Cita agendada!", { description: cuando });
 
     // Item 99: dejar constancia en el chat. Va DESPUES y aparte a proposito.
     // La cita ya esta guardada y el trigger ya mando los avisos, asi que si
