@@ -261,7 +261,7 @@ test("requestPasswordReset: si Auth aún no deja mandar otro, no invita a repeti
   const modulo = await cargarReal<Record<string, Accion>>(caso.archivo, { stubs });
   assert.equal(
     (await caso.llamar(modulo, supabase))?.error,
-    "Todavía no podemos mandar otro enlace. Si ya te llegó uno, abre ese; si no, espera un rato e intenta de nuevo.",
+    "Todavía no podemos mandar otro enlace. Si te llegó uno que no has abierto, usa el más reciente; si no, espera un rato e intenta de nuevo.",
   );
   comprobarReporte(sentry, caso.action);
 });
