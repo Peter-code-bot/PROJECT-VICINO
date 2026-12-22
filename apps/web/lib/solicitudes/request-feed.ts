@@ -27,6 +27,19 @@ export function decodeRequestPage(rows: RequestFeedRow[]) {
   };
 }
 
+export type RequestPage = ReturnType<typeof decodeRequestPage>;
+
+/**
+ * La primera pagina recien pedida, puesta sobre lo ya cargado: entra lo nuevo y sale lo
+ * que ya no esta. Las paginas siguientes se quedan solo si enlazan con ella; si no,
+ * quedaria un hueco entre las dos.
+ */
+export function refreshRequestPage(loaded: RequestPage, first: RequestPage): RequestPage {
+  const seam = loaded.requests.findIndex(request => request.id === first.requests.at(-1)?.id);
+  const rest = first.hasMore && seam >= 0 ? loaded.requests.slice(seam + 1) : [];
+  return rest.length ? { ...loaded, requests: [...first.requests, ...rest] } : first;
+}
+
 export function appendRequestPage(previous: RequestCardData[], next: RequestCardData[]) {
   return [...new Map([...previous, ...next].map(request => [request.id, request])).values()];
 }
