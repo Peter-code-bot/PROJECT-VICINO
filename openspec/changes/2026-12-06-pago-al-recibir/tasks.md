@@ -310,7 +310,7 @@ RLS activo en todas; sin INSERT, UPDATE ni DELETE para `anon` ni `authenticated`
 | Tabla | Columnas | `authenticated` ve |
 |---|---|---|
 | `pagos_categorias` | `slug` PK, `permitida`, `clase_plazo` (`general`, `comida`), `actualizada_at` | nada |
-| `pagos_cuentas_vendedor` | `id`, `user_id` (unico, FK `profiles` `ON DELETE SET NULL`), `proveedor` (`stripe`, `falso`), `cuenta_externa_id` (nula), `estado` (`pendiente`, `activa`, `restringida`, `suspendida`, `desconectada`), `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `vinculaciones`, `suspendida_motivo`, `creada_at`, `actualizada_at`; `UNIQUE (proveedor, cuenta_externa_id)` | su fila: `id`, `user_id`, `estado`, `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `creada_at`, `actualizada_at` |
+| `pagos_cuentas_vendedor` | `id`, `user_id` (unico, FK `profiles` `ON DELETE SET NULL`), `proveedor` (`stripe`, `falso`), `cuenta_externa_id` (nula), `estado` (`pendiente`, `activa`, `restringida`, `suspendida`, `desconectada`), `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `vinculaciones`, `suspendida_motivo`, `codigos_contados_desde` (21-dic), `creada_at`, `actualizada_at`; `UNIQUE (proveedor, cuenta_externa_id)` | su fila: `id`, `user_id`, `estado`, `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `creada_at`, `actualizada_at` |
 | `ordenes_pago` | `id`, `sale_confirmation_id` (unica, nula, FK `ON DELETE SET NULL`), `buyer_id`, `seller_id`, `chat_id` (sin FK), `proveedor`, `cuenta_externa_id` NOT NULL, `pago_externo_id`, `estado`, `clase_plazo`, `tipo_entrega` (`pickup`), `monto_producto` (>0), `monto_envio` (0), `comision_vicino` (0), `monto_autorizado` (= producto + envio), `monto_capturado` (0..autorizado), `monto_reembolsado` (0..capturado), `pagar_antes_de`, `autorizada_at`, `entregar_antes_de`, `vence_autorizacion_at`, `capture_before`, `cobrada_at`, `cerrada_at`, `reclamo_hasta`, `intentos_pago_fallidos`, `terminos_version` (`'piloto-2026-12'`), `creada_at`, `actualizada_at`; `UNIQUE (proveedor, pago_externo_id)` | si `auth.uid()` es comprador o vendedor: todas menos `proveedor`, `cuenta_externa_id`, `pago_externo_id`, `capture_before` |
 | `ordenes_codigo_entrega` | `orden_id` PK, `codigo_hmac`, `vence_at`, `intentos_fallidos`, `bloqueado_hasta`, `congelado`, `revelaciones` (0..10), `verificado_at` | nada |
 | `ordenes_historial` | `id` identity, `orden_id`, `de`, `a`, `evento`, `actor_id` (sin FK), `datos` jsonb, `creado_at` | partes: `id`, `orden_id`, `de`, `a`, `evento`, `creado_at` |
@@ -361,10 +361,12 @@ Codigo: `lpad(((('x' || encode(extensions.gen_random_bytes(4), 'hex'))::bit(32):
   (`PT409 orden_no_autorizada`); cuenta del vendedor con la misma `cuenta_externa_id` que la orden
   (`cuenta_no_coincide`) y `activa` con `puede_cobrar` (`cobro_suspendido`); 6 digitos
   (`PT422 codigo_invalido`); hay codigo (`PT409 sin_codigo`); no vencido (`codigo_vencido`);
-  `bloqueado_hasta <= now()` (`codigo_bloqueado`); no congelado (`codigo_congelado`). Incorrecto:
+  no congelado (`codigo_congelado`); `bloqueado_hasta <= now()` (`codigo_bloqueado`). Incorrecto:
   `intentos_fallidos + 1`, anota `codigo.fallido`, al 5o y 10o fallo `bloqueado_hasta = now() +
-  15 min`, al 10o `congelado`; 20 `codigo.fallido` en 30 dias sobre ordenes del vendedor -> cuenta
-  `suspendida` (`suspendida_motivo = 'codigos_fallidos'`) y alerta `vendedor_suspendido`;
+  15 min`, al 10o `congelado`; 20 `codigo.fallido` en 30 dias sobre ordenes del vendedor, hasta 5
+  por comprador (o por orden, si el comprador se dio de baja) y posteriores a
+  `codigos_contados_desde` -> cuenta `suspendida` (`suspendida_motivo = 'codigos_fallidos'`) y
+  alerta `vendedor_suspendido`;
   `intentos_restantes = 0` si quedo bloqueado o congelado, si no `5 - intentos_fallidos % 5`.
   Correcto: `codigo_hmac = NULL`, `verificado_at = now()`, orden -> `captura_pendiente`, operacion
   `capturar` por `monto_autorizado`.
@@ -451,7 +453,15 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   p_user_id` -> `42501 admin_es_parte`.
 - `pagos_desvincular_cuenta(p_actor_id uuid, p_user_id uuid, p_nota text) RETURNS void`.
   `PT404 cuenta_no_disponible`; orden viva del vendedor -> `PT409 cuenta_con_ordenes_vivas`;
-  cuenta NULL, `estado = 'pendiente'`, `puede_cobrar = false`, `vinculaciones + 1`.
+  cuenta NULL, `estado = 'pendiente'` (una `suspendida` sigue `suspendida`), `puede_cobrar = false`,
+  `vinculaciones + 1`; `p_actor_id = p_user_id` -> `42501 admin_es_parte`.
+- `pagos_reactivar_cuenta(p_actor_id uuid, p_user_id uuid, p_nota text) RETURNS jsonb` -> `{estado}`
+  (anadida el 21-dic, `20261222100000`, que se aplica en la misma ventana que `20261222110000`: sin
+  ella, releer un pago ya anotado suspende otra vez). Solo una `suspendida`
+  (`PT409 estado_no_permite`); sin fila `PT404 cuenta_no_disponible`; la propia ->
+  `42501 admin_es_parte`. Queda `activa` si
+  `puede_cobrar`, si no `restringida`, y `pendiente` sin cuenta vinculada; borra
+  `suspendida_motivo`, pone `codigos_contados_desde = now()` y atiende su `vendedor_suspendido`.
 - `resolver_reclamo_orden(p_actor_id uuid, p_reclamo_id uuid, p_resultado text, p_nota text,
   p_monto_reembolso integer DEFAULT NULL) RETURNS jsonb` -> `{estado, operacion_id}`.
   `PT404 reclamo_no_disponible`; admin comprador o vendedor -> `42501 admin_es_parte`; resuelto
@@ -475,7 +485,7 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   `reintentar` -> `captura_pendiente` + `capturar`; `cancelar` -> `cancelada` + `anular`; otro ->
   `PT422 accion_invalida`; admin parte -> `admin_es_parte`.
 - `pagos_atender_alerta(p_actor_id uuid, p_alerta_id uuid, p_nota text) RETURNS void`.
-  `PT404 alerta_no_disponible`.
+  `PT404 alerta_no_disponible`; de una orden o de una cuenta del admin -> `42501 admin_es_parte`.
 
 ### Internas (sin EXECUTE salvo el dueno)
 
