@@ -12,6 +12,7 @@ versión nueva salga en cada tienda.
 | Las páginas de Google se abren fuera de la app, en el sistema | sí | sí |
 | El código sale reducido con R8. Google Play lo pide desde el 15-feb-2027 | sí | no aplica |
 | `PrivacyInfo.xcprivacy` va dentro de la app; antes el proyecto de Xcode no lo incluía. Declara once tipos de datos; antes, siete | no aplica | sí |
+| La app convierte los videos antes de subirlos; en la 1.1 lo hace la página | no aplica | sí |
 | El convertidor de video de la app funciona; antes rechazaba todos los videos por un error al leer su tamaño, y quedaba la conversión del navegador | sí | no tenía ese fallo |
 
 **Se probó en teléfonos virtuales, no en uno real.** Por eso las dos listas de pruebas de abajo
@@ -44,6 +45,11 @@ era temporal. Sigue en el historial por si hay que repetirlo: `daa9d0b8` lo tien
 
   Con conexión, en Android 16, dura unos 4 segundos.
 
+- **El convertidor de video, en iPhone 17 Pro (iOS 26.5)** (22-dic-2026, simulador). Convierte cinco y
+  todos pasan la validación del sitio: los cuatro de Android, que se describen abajo, y uno en HDR y
+  girado. El de 20.3 MB queda en 9.9, en 9 segundos. Uno de 12 segundos se rechaza. Cancelar a media
+  conversión la detiene, deja convertir otro y no quedan archivos en el teléfono. Con 10 segundos
+  exactos el video cabe en 10 MB sin recortarse: baja la calidad.
 - **El convertidor de video, en Android 16** (22-dic-2026, versión de tienda). Con la app de antes, un
   video de 3 MB se rechaza con «Video mayor a 200 MB». Con la nueva se convierten cuatro y todos pasan
   la validación del sitio: uno vertical de 4 segundos, uno de 9.5 segundos a 60 cuadros, girado y con
@@ -51,7 +57,7 @@ era temporal. Sigue en el historial por si hay que repetirlo: `daa9d0b8` lo tien
   Cancelar a media conversión la detiene, deja convertir otro y no quedan archivos en el teléfono.
 
 **No se probó:** recibir avisos, entrar con Google o Apple, publicar ni comprar, la cámara de verdad,
-un video en HDR, cuánto tarda la conversión en un teléfono real (en el virtual, 44 segundos el de
+un video en HDR en Android, cuánto tarda la conversión en un teléfono real (en el virtual, 44 segundos el de
 20 MB), la instalación desde las tiendas, ni un teléfono real.
 
 ## Android
@@ -148,6 +154,9 @@ queda sin avisos, y no queda registro.
       **Es la prueba clave de la 1.2**: el token llega por un camino nuevo y un simulador no recibe
       avisos. Quien siga en la 1.1 los recibe igual que hasta ahora.
 - [ ] «Cómo llegar» y un enlace de Instagram o WhatsApp se abren fuera de la app.
+- [ ] Publicar un producto con un video **grabado con ese iPhone**, de hasta 10 segundos: la barra
+      avanza y el video publicado se ve derecho, con sonido y con colores normales. Los iPhone suelen
+      grabar en HDR.
 - [ ] Sin conexión, primera vez: borrar la app, instalarla, poner modo avión y abrirla. «Sin
       conexión» debe salir enseguida. Al volver la red, Reintentar abre VICINO.
 
