@@ -400,7 +400,7 @@ for (const [etiqueta, compacto] of [["Publicar", false], ["Comentar", true]] as 
     await cuadro.tocar(etiqueta);
     await reposo();
     assert.equal(envios, 1);
-    assert.match(textoDe(cuadro.arbol()), /No sabemos si se envió\. Revisa tu conexión y mira si ya aparece/);
+    assert.match(textoDe(cuadro.arbol()), /No sabemos si se envió\. .* si ya se publicó, no saldrá dos veces\./);
     assert.equal(cuadro.uno("aria-label", "Escribe").value, "Hola vecinos");
     await cuadro.tocar(etiqueta);
     assert.equal(envios, 2, "se puede reintentar");

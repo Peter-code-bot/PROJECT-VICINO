@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { comprimirFoto, FIRMA_TTL_SEGUNDOS } from "@/lib/chat/attachments";
+import { nuevoUuid } from "@/lib/nuevo-uuid";
 
 /**
  * Imagenes de las publicaciones y los comentarios de comunidades.
@@ -161,12 +162,13 @@ export async function subirImagenesComunidad(
   try {
     for (const file of files) {
       const { blob } = await comprimirFoto(file);
-      const ruta = `${prefijoImagenesComunidad(communityId, userId)}${crypto.randomUUID()}.webp`;
+      const ruta = `${prefijoImagenesComunidad(communityId, userId)}${nuevoUuid()}.webp`;
 
       const { error } = await supabase.storage
         .from(COMMUNITY_BUCKET)
         .upload(ruta, blob, { contentType: "image/webp", cacheControl: "3600" });
-      if (error) throw new Error(error.message);
+      // Tal cual y no solo su texto: mensajeDeSubida necesita saber si el almacen contesto.
+      if (error) throw error;
 
       rutas.push(ruta);
     }

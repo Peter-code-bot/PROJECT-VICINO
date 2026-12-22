@@ -6627,6 +6627,7 @@ export type Database = {
       }
       publicar_en_comunidad: {
         Args: {
+          p_clave?: string
           p_community_id: string
           p_imagenes?: string[]
           p_parent_post_id?: string

@@ -350,7 +350,7 @@ test("las fotos del muro: si Storage las rechaza, texto nuestro en el cuadro y e
   const { sentry, stubs } = preparar(null);
   const pintor = pintorDeCliente();
   const { PostComposer } = await cargarReal<{ PostComposer: (props: Record<string, unknown>) => unknown }>("components/comunidades/post-composer.tsx", {
-    aislarEntrada: { reales: ["@/lib/errores/traducir", "@/lib/observability/reportar", "@vicino/shared"] },
+    aislarEntrada: { reales: ["@/lib/comunidades/fallo-de-subida", "@vicino/shared"] },
     stubs: {
       ...stubs,
       react: pintor.react,

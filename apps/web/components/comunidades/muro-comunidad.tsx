@@ -192,9 +192,9 @@ export function MuroComunidad({
     });
   }
 
-  async function publicar({ texto, imagenes }: EnvioDeMuro): Promise<string | null> {
+  async function publicar({ texto, imagenes, clave }: EnvioDeMuro): Promise<string | null> {
     if (!communityId || !currentUser) return "Inicia sesión para publicar.";
-    const r = await publicarEnComunidad({ community_id: communityId, texto, imagenes });
+    const r = await publicarEnComunidad({ community_id: communityId, texto, imagenes, clave });
     if ("error" in r) return r.error;
     // La fila optimista se arma con lo que devuelve la RPC (id, created_at) y
     // lo que ya se sabe del autor. Al recargar llega la autoritativa.
