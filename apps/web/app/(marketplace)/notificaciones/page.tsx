@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { NotificationList } from "./notification-list";
 import { WeeklyAppointmentsWidget } from "@/components/appointments/weekly-widget";
@@ -17,7 +18,7 @@ export default async function NotificacionesPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/notificaciones");
 
-  const [{ data: notifications }, { data: perfil }] = await Promise.all([
+  const [{ data: notifications, error: errorDeLista }, { data: perfil }] = await Promise.all([
     supabase
       .from("notifications")
       .select("*")
@@ -27,6 +28,15 @@ export default async function NotificacionesPage() {
       .limit(50),
     supabase.from("profiles").select("es_vendedor").eq("id", user.id).maybeSingle(),
   ]);
+
+  // Una consulta que falla llega sin filas, igual que una cuenta sin avisos. Sin
+  // mirar el error, la pantalla decia «Sin notificaciones» con la red cortada o
+  // la base sin contestar: afirmaba algo que no sabia. El codigo queda en el
+  // registro del servidor; a la pantalla no llega el texto de Postgres.
+  const listaSinLeer = errorDeLista !== null || notifications === null;
+  if (errorDeLista) {
+    console.error("[notificaciones] no se pudo leer la lista:", errorDeLista.code || errorDeLista.message);
+  }
 
   const unreadCount = notifications?.filter((n) => !n.leida).length ?? 0;
 
@@ -61,7 +71,29 @@ export default async function NotificacionesPage() {
           )}
         </div>
 
-        {items.length > 0 ? (
+        {listaSinLeer ? (
+          <div className="py-20 text-center">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl product-card-custom">
+              <Bell className="h-7 w-7 text-[color:var(--fg)]" />
+            </div>
+            <h2 className="mb-2 font-heading text-lg font-bold text-[color:var(--fg)]">
+              No pudimos cargar tus notificaciones
+            </h2>
+            <p className="mb-6 text-sm text-[color:var(--fg-muted)]">
+              Fue un problema nuestro, no tuyo. Tus avisos siguen guardados;
+              vuelve a intentarlo en un momento.
+            </p>
+            {/* prefetch={false}: reintenta una consulta que acaba de fallar, y
+                precargarla solo guardaria el fallo en la cache del router. */}
+            <Link
+              href="/notificaciones"
+              prefetch={false}
+              className="inline-flex min-h-12 items-center rounded-2xl bg-[color:var(--brand)] px-6 font-semibold text-white"
+            >
+              Reintentar
+            </Link>
+          </div>
+        ) : items.length > 0 ? (
           <NotificationList notifications={items} esVendedor={perfil?.es_vendedor === true} />
         ) : (
           <div className="py-20 text-center">
