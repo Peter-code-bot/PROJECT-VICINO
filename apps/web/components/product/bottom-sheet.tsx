@@ -15,6 +15,10 @@ interface BottomSheetProps {
   ariaLabel?: string;
   children: ReactNode;
   className?: string;
+  /**
+   * Siempre mas de 50: BottomNav lleva z-50 y va despues del contenido, asi que con la misma capa la barra tapa los
+   * botones de abajo de la hoja.
+   */
   zIndex?: number;
 }
 
@@ -44,7 +48,7 @@ export function BottomSheet({
   ariaLabel,
   children,
   className,
-  zIndex = 50,
+  zIndex = 60,
 }: BottomSheetProps) {
   const [mounted, setMounted] = useState(open);
   const [entered, setEntered] = useState(false);

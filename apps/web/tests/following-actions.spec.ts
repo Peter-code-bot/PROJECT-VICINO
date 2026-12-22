@@ -12,6 +12,7 @@ test.beforeAll(async () => {
     "@/components/auth/muro-sesion": "export function useMuroSesion(){return {pedirSesion:()=>window.following.allowed}}",
     "@/lib/haptics": "export async function hapticLight(){}",
     "sonner": "export const toast={error:()=>window.following.notices++}",
+    "next/navigation": "export const useRouter=()=>({push(){}})",
     "next/link": "import React from 'react';export default React.forwardRef(({children,...props},ref)=><a ref={ref} {...props}>{children}</a>)",
   };
   const result = await esbuild.build({
@@ -23,7 +24,7 @@ test.beforeAll(async () => {
       createRoot(document.getElementById('root')).render(<FavoritesProvider initialIds={[]}>
         <FavoriteButton productId="product-a" initialFavorite={false}/>
         <FavoriteButton productId="product-a" initialFavorite={false} variant="standalone" showLabel/>
-        <StorePostOptions storeId="seller-a" href={null}/>
+        <StorePostOptions storeId="seller-a" href={null} productId="product-a"/>
       </FavoritesProvider>);`, loader: "tsx", resolveDir: web },
     plugins: [{ name: "local-transport", setup(build: { onResolve: (filter: { filter: RegExp }, cb: (args: { path: string }) => unknown) => void; onLoad: (filter: { filter: RegExp; namespace: string }, cb: (args: { path: string }) => unknown) => void }) {
       build.onResolve({ filter: /.*/ }, args => mocks[args.path] ? { path: args.path, namespace: "mock" } : undefined);

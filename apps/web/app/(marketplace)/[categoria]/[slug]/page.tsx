@@ -305,7 +305,7 @@ export default async function ProductDetailPage({ params }: Props) {
           {categoryName ?? product.categoria.replaceAll("-", " ")}
         </Link>
         <ChevronRight className="w-4 h-4" />
-        <span className="text-foreground truncate max-wxs">
+        <span className="text-foreground truncate max-w-xs">
           {product.titulo}
         </span>
       </div>

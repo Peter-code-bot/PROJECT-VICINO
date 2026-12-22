@@ -1,0 +1,166 @@
+/**
+ * El chat abierto y los pagos de sus ventas: cuando algo cambia del otro lado, la tarjeta se vuelve a leer
+ * sin recargar, y los avisos que escribe la base salen centrados y no como mensaje de la otra persona.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buscarElementos, buscarPorProp, cargarReal } from "../pruebas/cargar-real";
+
+type Modulo = typeof import("../../app/(marketplace)/chat/[id]/chat-window");
+type Props = Parameters<Modulo["ChatWindow"]>[0];
+type Mensaje = Props["initialMessages"][number];
+type Cambio = { eventType: string; new?: object; old?: object };
+
+const nada = () => {};
+const PagosSinVentas = () => null;
+const Historial = () => null;
+const asentar = () => new Promise((listo) => setTimeout(listo, 5));
+const PROPS: Props = {
+  chatId: "c1", currentUserId: "u1", isBuyer: true, otherUser: null, product: null, productRevision: 0,
+  initialMessages: [], initialSaleConfirmations: [], deletedAt: null,
+};
+const mensaje = (message_type: string, texto: string): Mensaje => ({
+  id: "m1", chat_id: "c1", autor_id: "u2", texto, attachments: [], created_at: "2026-12-22T15:00:00+00:00",
+  leido_por_comprador: false, leido_por_vendedor: true, message_type,
+});
+
+/** La pantalla real del chat con su suscripcion en vivo corriendo; `llega` hace de Supabase Realtime. */
+async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | null; operations?: object[] } = { error: null }, porVenta = new Map<string, object>()) {
+  const oyentes: Array<{ evento: string; tabla: string; cb: (cambio: Cambio) => void }> = [];
+  const lecturas = { pagos: 0, operaciones: 0 };
+  const memoria: unknown[] = [];
+  let turno = 0;
+  let efectos: Array<() => unknown> = [];
+  const recordar = (crear: () => unknown) => {
+    const n = turno++;
+    if (!(n in memoria)) memoria[n] = crear();
+    return n;
+  };
+  const valorDe = (v: unknown, previo?: unknown) => (typeof v === "function" ? v(previo) : v);
+  const canal = {
+    on: (_tipo: string, filtro: { event: string; table: string }, cb: (cambio: Cambio) => void) => {
+      oyentes.push({ evento: filtro.event, tabla: filtro.table, cb });
+      return canal;
+    },
+    subscribe: () => canal,
+  };
+  const conOyentes = { addEventListener: nada, removeEventListener: nada };
+  const modulo = await cargarReal<Modulo>("app/(marketplace)/chat/[id]/chat-window.tsx", {
+    globales: { window: conOyentes, document: { ...conOyentes, visibilityState: "visible" }, navigator: { onLine: true } },
+    stubs: {
+      react: {
+        useState: (inicial: unknown) => {
+          const n = recordar(() => valorDe(inicial));
+          return [memoria[n], (v: unknown) => { memoria[n] = valorDe(v, memoria[n]); }];
+        },
+        useRef: (inicial: unknown) => memoria[recordar(() => ({ current: inicial }))],
+        useMemo: (crear: () => unknown) => crear(),
+        useCallback: (fn: unknown) => fn,
+        useEffect: (efecto: () => unknown) => void efectos.push(efecto),
+        useLayoutEffect: nada,
+        useTransition: () => [false, (fn: () => unknown) => void fn()],
+      },
+      "next/navigation": { useRouter: () => ({ refresh: nada }) },
+      "@/hooks/use-infinite-cursor": { useInfiniteCursor: () => ({ items: iniciales, appendLive: nada, removeItem: nada, setItems: nada, loadMore: nada }) },
+      "@/hooks/use-deferred-sales": { useDeferredSales: () => ({ sales: [], status: "ready", updateLive: nada, applySnapshot: nada, failed: nada }) },
+      "@/hooks/use-chat-operations": { useChatOperations: () => ({ operations: [], history: [], nextCursor: null, ...ventas, refresh: () => { lecturas.operaciones++; } }) },
+      "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ porVenta, vuelta: 7, refrescar: () => { lecturas.pagos++; } }) },
+      "@/components/pagos/pagos-sin-ventas": { PagosSinVentas },
+      "./chat-sales-history-drawer": { ChatSalesHistoryDrawer: Historial },
+      "@/lib/supabase/client": { createClient: () => ({ channel: () => canal }) },
+      "@/lib/chat/attachments": { CHAT_BUCKET: "chat", leerAdjuntos: (adjuntos: unknown) => adjuntos, subirAdjuntos: nada },
+      "@/lib/realtime/canales-gestionados": {
+        canalesGestionados: () => ({
+          registrar: (_nombre: string, crear: (i: { vigente: () => boolean }) => unknown) => {
+            crear({ vigente: () => true });
+            return nada;
+          },
+          reintentar: nada,
+        }),
+        refrescoCoalescido: (leer: () => Promise<void>) => ({ solicitar: () => void leer(), cancelar: nada }),
+      },
+      "@/lib/realtime/recuperacion-conexion": {
+        recuperacionConexion: () => ({ esperando: nada, estado: nada, pausar: nada, reintentar: nada, confirmada: nada, falloConsulta: nada, cancelar: nada }),
+      },
+      // La primera reconciliacion se queda en camino: aqui solo interesa lo que llega en vivo.
+      "@/lib/realtime/reconciliar-chat": { reconciliarChat: () => new Promise(nada), recuperarVentasChat: async () => [], fusionarMensajes: (previos: unknown) => previos, ultimoConfirmado: () => null },
+    },
+    aislarEntrada: { reales: ["@/lib/pagos/oferta", "@/lib/pagos/flag", "@/components/pagos/aviso-de-pago", "@/lib/chat/texto-devuelto", "@/lib/utils"] },
+  });
+  const pintar = () => {
+    turno = 0;
+    efectos = [];
+    return modulo.ChatWindow({ ...PROPS, initialMessages: iniciales });
+  };
+  pintar();
+  for (const efecto of efectos) efecto();
+  await asentar();
+  Object.assign(lecturas, { pagos: 0, operaciones: 0 });
+  return {
+    pintar,
+    lecturas,
+    llega: async (tabla: string, evento: string, cambio: Omit<Cambio, "eventType">) => {
+      const oyente = oyentes.find((o) => o.tabla === tabla && (o.evento === evento || o.evento === "*"));
+      assert.ok(oyente, `el chat no escucha ${evento} de ${tabla}`);
+      oyente.cb({ eventType: evento, ...cambio });
+      await asentar();
+    },
+  };
+}
+
+test("cuando la venta cambia se vuelve a leer su pago: al crear la orden el vendedor deja de ver los botones viejos", async () => {
+  const chat = await abrirChat();
+  await chat.llega("sale_confirmations", "UPDATE", { new: { id: "v1", status: "pending_confirmation", modo_cobro: "protegido" } });
+  assert.deepEqual(chat.lecturas, { pagos: 1, operaciones: 1 });
+});
+
+test("cualquier aviso de pago vuelve a leer la tarjeta; un mensaje de una persona no", async () => {
+  const chat = await abrirChat();
+  for (const tipo of ["pago_apartado", "pago_cobrado", "pago_cancelado"]) {
+    const antes = chat.lecturas.pagos;
+    await chat.llega("messages", "INSERT", { new: mensaje(tipo, "Pago al recibir.") });
+    assert.equal(chat.lecturas.pagos, antes + 1, tipo);
+  }
+  const antes = chat.lecturas.pagos;
+  await chat.llega("messages", "INSERT", { new: mensaje("user_text", "Ya voy") });
+  assert.equal(chat.lecturas.pagos, antes);
+});
+
+test("un aviso de pago sale centrado con el texto que escribio la base", async () => {
+  const texto = "Pago al recibir: se canceló. El banco libera el monto apartado.";
+  const chat = await abrirChat([mensaje("pago_cancelado", texto)]);
+  const fila = buscarPorProp(chat.pintar(), "data-message-id", "m1")[0];
+  assert.ok(fila, "no sale el aviso");
+  assert.match(String(fila.className), /justify-center/);
+  const aviso = (fila.children as { type: (p: object) => unknown; props: object });
+  assert.match(JSON.stringify(aviso.type(aviso.props)), new RegExp(texto.replaceAll(".", "\\.")));
+  assert.equal(buscarElementos(fila, "button").length, 0, "no hay nada que responder ni que reportar");
+});
+
+test("si el chat no puede leer sus ventas (un bloqueo), los pagos se leen aparte y siguen a la vista", async () => {
+  const aviso = [mensaje("pago_cancelado", "Pago al recibir: se canceló.")];
+  const sinVentas = { error: "No se pudieron consultar las operaciones. Reintenta." };
+  const chat = await abrirChat(aviso, sinVentas);
+  const [pagos, ...mas] = buscarElementos(chat.pintar(), PagosSinVentas).map((e) => e.props as { chatId: string; userId: string; vuelta: number; onCambio: () => void });
+  assert.ok(pagos && mas.length === 0, "una sola vez");
+  assert.deepEqual([pagos.chatId, pagos.userId, pagos.vuelta], ["c1", "u1", 7]);
+  pagos.onCambio();
+  assert.equal(chat.lecturas.pagos, 1);
+  assert.equal(buscarElementos((await abrirChat(aviso)).pintar(), PagosSinVentas).length, 0, "con sus ventas leidas, cada pago va en su tarjeta");
+  const conVentas = { ...sinVentas, operations: [{ saleId: "v1", kind: "product", status: "accepted" }] };
+  assert.equal(buscarElementos((await abrirChat(aviso, conVentas)).pintar(), PagosSinVentas).length, 0, "si falla al releer, las tarjetas de antes siguen ahi: el pago saldria dos veces");
+});
+
+test("apagar la bandera de la web no le esconde al vendedor un pago en curso, ni a los demas chats les cuesta una consulta", async () => {
+  // Con un bloqueo, el vendedor tampoco lee el aviso «pago_apartado»: lo firma la otra persona. Sin la tarjeta no hay donde teclear el codigo.
+  const chat = await abrirChat([], { error: "No se pudieron consultar las operaciones. Reintenta." });
+  assert.equal(buscarElementos(chat.pintar(), PagosSinVentas).length, 1);
+  assert.equal(buscarElementos((await abrirChat()).pintar(), PagosSinVentas).length, 0);
+});
+
+test("el historial sabe que ventas llevan un pago: en esas no se confirma ni se rechaza por el camino de siempre", async () => {
+  const chat = await abrirChat([], undefined, new Map([["con-orden", { orden: {} }], ["sin-orden", { orden: null }]]));
+  const [historial] = buscarElementos(chat.pintar(), Historial);
+  const { tienePago } = historial?.props as unknown as { tienePago: (op: { saleId: string | null }) => boolean };
+  assert.deepEqual(["con-orden", "sin-orden", "otra", null].map((saleId) => tienePago({ saleId })), [true, false, false, false]);
+});

@@ -22,6 +22,8 @@ export function requiereSesion(ruta: string): boolean {
         tabs.some(tab => !["", "muro", "descubrir"].includes(tab));
     }
     if (esRutaLegal(path)) return false;
+    // Solo esa direccion: manda a la vista previa publica del inicio. Lo que cuelga de ella pide sesion.
+    if (path === "/comunidades") return false;
     if (RUTA_EVENTO_PUBLICABLE_RE.test(path)) return false;
     return ![...PUBLICAS, ...TECNICAS].some(base => path === base || path.startsWith(`${base}/`));
   } catch { return true; }

@@ -6,7 +6,8 @@
 -- pidio no salir en estadisticas. Por eso se decide al anotar:
 --
 --   * Con la sesion de una cuenta interna, o de quien se opuso, el toque no se guarda.
---   * La respuesta es la misma que con cualquier otra cuenta.
+--   * Por la app, la respuesta es la misma que con cualquier otra cuenta. Lo que no se guarda no gasta
+--     el tope de 20 por minuto: es lo unico que cambia, y solo para quien toca.
 --   * Sigue sin guardarse quien toco. Lo ya anotado se queda, y caduca a los 90 dias como siempre.
 --
 -- El resto del cuerpo es el de 20261108230000. Si el vivo es otro, no se aplica nada.

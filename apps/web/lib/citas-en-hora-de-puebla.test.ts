@@ -280,9 +280,11 @@ test("se agenda de hoy a 180 dias, contados en Puebla", async () => {
   for (const momento of ["2026-12-22 09:00", "2026-12-22 18:00"]) {
     await aLas(momento, async () => {
       const cal = await agendador();
+      assert.equal(cal.seOfrece("Mes anterior"), false, "antes de este mes no hay nada que agendar");
       let meses = 0;
       while (meses < 12 && cal.mesSiguiente()) meses++;
       assert.match(cal.texto(), /junio de 2027/, momento);
+      assert.equal(cal.seOfrece("Mes anterior"), true);
       assert.deepEqual(["19", "20", "21", "30"].map(cal.seOfrece), [true, true, false, false], momento);
     });
   }

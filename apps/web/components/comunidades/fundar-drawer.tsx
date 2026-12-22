@@ -8,6 +8,7 @@ import { X, Loader2, Lock, Globe, Clock } from "lucide-react";
 import { Switch } from "glisse";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import LocationPicker, { type LocationSelection } from "@/components/map/location-picker";
+import { cortarTexto } from "@/lib/cortar-texto";
 import { readLocation } from "@/lib/geo/location-storage";
 import {
   COMMUNITY_NOMBRE_MIN,
@@ -262,7 +263,7 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
             <textarea
               id="fundar-descripcion"
               value={descripcion}
-              onChange={(e) => setDescripcion(e.target.value.slice(0, COMMUNITY_DESCRIPCION_MAX))}
+              onChange={(e) => setDescripcion(cortarTexto(e.target.value, COMMUNITY_DESCRIPCION_MAX))}
               placeholder="De qué va esta comunidad y para quién es"
               rows={3}
               maxLength={COMMUNITY_DESCRIPCION_MAX}

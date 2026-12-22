@@ -129,7 +129,7 @@ test("POST: el cuerpo crudo y la cabecera viajan EXACTOS al RPC, y se responde e
 });
 
 test("POST: lo que no es un webhook no llega a la base (JSON roto 400, forma rara 400, otro objeto 200 ignorado)", async () => {
-  const { ruta, llamadas } = await cargar();
+  const { ruta, llamadas, sentry } = await cargar();
   const firma = (c: string) => ({ "x-hub-signature-256": firmarCuerpoWebhook(c, SECRETO) });
   assert.equal((await ruta.POST(post("{no es json", firma("{no es json")))).status, 400);
   assert.equal((await ruta.POST(post("[1,2,3]", firma("[1,2,3]")))).status, 400);
@@ -138,6 +138,10 @@ test("POST: lo que no es un webhook no llega a la base (JSON roto 400, forma rar
   assert.equal(otro.status, 200);
   assert.deepEqual(await otro.json(), { ok: true, ignorado: true });
   assert.equal(llamadas.length, 0);
+  // Viene firmado por Meta: esos mensajes se pierden y alguien tiene que saberlo.
+  assert.deepEqual(sentry.captureMessage.llamadas, [
+    ["Webhook de WhatsApp: llego un aviso de otro producto de Meta (page)", { level: "warning", tags: { route: "webhooks/whatsapp" } }],
+  ]);
 });
 
 test("POST: un cuerpo de mas de 3 MB se rechaza con 413 (por cabecera y por bytes reales)", async () => {

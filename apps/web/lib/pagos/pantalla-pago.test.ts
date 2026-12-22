@@ -43,22 +43,20 @@ test("cargarStripeDeCuenta: una carga fallida no se queda en memoria", async () 
   assert.equal(intentos, 2);
 });
 
-test("urlDeRegreso: mismo origen, ruta de la orden codificada y volver=1", () => {
+test("urlDeRegreso: mismo origen y ruta de la orden codificada", () => {
   assert.equal(
     urlDeRegreso("https://vicinomarket.com", "00000000-0000-4000-8000-000000000001"),
-    "https://vicinomarket.com/pagar/00000000-0000-4000-8000-000000000001?volver=1",
+    "https://vicinomarket.com/pagar/00000000-0000-4000-8000-000000000001",
   );
-  assert.equal(urlDeRegreso("https://vicinomarket.com", "a/b?c"), "https://vicinomarket.com/pagar/a%2Fb%3Fc?volver=1");
+  assert.equal(urlDeRegreso("https://vicinomarket.com", "a/b?c"), "https://vicinomarket.com/pagar/a%2Fb%3Fc");
   // Un id con esquema o doble barra no saca la URL del origen.
   assert.equal(new URL(urlDeRegreso("https://vicinomarket.com", "//otro.com")).origin, "https://vicinomarket.com");
 });
 
-test("siguientePaso: solo autorizada o posterior es apartado; cada estado tiene paso", () => {
+test("siguientePaso: solo autorizada es apartado; cada estado tiene paso", () => {
   assert.deepEqual(siguientePaso("pendiente_pago"), { tipo: "pagar" });
-  for (const estado of ["autorizada", "captura_pendiente", "captura_fallida", "cobrada", "en_disputa"] as const) {
-    assert.deepEqual(siguientePaso(estado), { tipo: "apartado" }, estado);
-  }
-  for (const estado of ["cancelada", "expirada", "reembolsada"] as const) {
+  assert.deepEqual(siguientePaso("autorizada"), { tipo: "apartado" });
+  for (const estado of ["captura_pendiente", "captura_fallida", "cobrada", "en_disputa", "cancelada", "expirada", "reembolsada"] as const) {
     const paso = siguientePaso(estado);
     assert.equal(paso.tipo, "cerrada", estado);
   }

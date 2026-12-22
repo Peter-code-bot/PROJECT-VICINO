@@ -1,13 +1,15 @@
 // pagos-trabajador: lo llama pg_cron cada minuto (design sec. 8). En este orden:
-// eventos pendientes del buzon, vencer_ordenes, operaciones pendientes, purga y
-// latido. Con `Authorization: Bearer <PAGOS_TRABAJADOR_SECRET>` (verify_jwt =
-// false). Deja de tomar trabajo nuevo al pasar el presupuesto; lo que tomo y no
-// alcanzo vuelve solo al vencer el arriendo de 2 min. Sigue con PAGOS_HABILITADO apagado.
+// eventos pendientes del buzon, relectura de los pagos por vencer, vencer_ordenes,
+// operaciones pendientes, purga y latido. Con `Authorization: Bearer
+// <PAGOS_TRABAJADOR_SECRET>` (verify_jwt = false). Deja de tomar trabajo nuevo al
+// pasar el presupuesto; lo que tomo y no alcanzo vuelve solo al vencer el arriendo
+// de 2 min. Sigue con PAGOS_HABILITADO apagado.
 import { soloIdsInternos } from "../_shared/pagos/contrato.ts";
 import { ejecutarOperacion } from "../_shared/pagos/ejecutar-operacion.ts";
 import { ErrorPagos, manejador } from "../_shared/pagos/errores.ts";
 import { bearer, igualEnTiempoConstante, respuestaOk } from "../_shared/pagos/http.ts";
 import { procesarEvento } from "../_shared/pagos/procesar-evento.ts";
+import { type PagoDeOrden, sincronizarPago } from "../_shared/pagos/sincronizar-pago.ts";
 import type { DepsBase, EventoPendiente, TipoOperacion } from "../_shared/pagos/tipos.ts";
 
 export const LIMITE_LOTE = 20;
@@ -47,10 +49,29 @@ export function crearManejadorTrabajador(deps: DepsTrabajador): (req: Request) =
       eventos++;
     }
 
-    // 2. Vencimientos: siempre, son pocas filas y cancelan ordenes sin entrega. Si fallan, las operaciones y la
+    // 2. Antes de vencer, se pregunta como va el pago de las que ya tienen uno: el banco pudo apartar el monto y el
+    // aviso perderse. Si la lista falla, lo demas sigue; el error sale al final.
+    let fallo: unknown = null;
+    let porVencer: PagoDeOrden[] = [];
+    if (queda()) {
+      try {
+        porVencer = (await rpc.llamar<PagoDeOrden[] | null>("pagos_por_vencer", { p_limite: LIMITE_LOTE })) ?? [];
+      } catch (e) {
+        fallo = e;
+      }
+    }
+    for (const orden of porVencer) {
+      if (!queda()) break;
+      try {
+        await sincronizarPago(base, orden);
+      } catch {
+        // No se pudo preguntar: lo intenta la siguiente pasada. Si vence antes, anular suelta el monto.
+      }
+    }
+
+    // 3. Vencimientos: siempre, son pocas filas y cancelan ordenes sin entrega. Si fallan, las operaciones y la
     // purga siguen; el error sale al final.
     let vencidas = 0;
-    let fallo: unknown = null;
     try {
       const v = await rpc.llamar<Vencidas | null>("vencer_ordenes");
       vencidas = contar(v?.expiradas) + contar(v?.canceladas);
@@ -65,7 +86,7 @@ export function crearManejadorTrabajador(deps: DepsTrabajador): (req: Request) =
       fallo = e;
     }
 
-    // 3. Operaciones pendientes, solo si queda presupuesto.
+    // 4. Operaciones pendientes, solo si queda presupuesto.
     let operaciones = 0;
     if (queda()) {
       const ops = await rpc.llamar<Array<{ operacion_id: string; tipo: TipoOperacion }> | null>("pagos_tomar_operaciones", {
@@ -82,7 +103,7 @@ export function crearManejadorTrabajador(deps: DepsTrabajador): (req: Request) =
       }
     }
 
-    // 4. Purga y latido: el latido solo se escribe si toda la pasada salio bien.
+    // 5. Purga y latido: el latido solo se escribe si toda la pasada salio bien.
     await rpc.llamar<number>("pagos_purgar_eventos");
     if (fallo !== null) throw fallo;
     const resumen = { eventos, operaciones, vencidas };

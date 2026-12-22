@@ -105,9 +105,15 @@ export async function POST(request: Request) {
   const forma = cuerpoWebhookMetaSchema.safeParse(parseado);
   if (!forma.success) return json({ error: "Forma invalida" }, 400);
 
-  // Un aviso de otro producto de Meta (si alguien suscribe mas campos) no es
-  // un error: se contesta 200 para que Meta no lo reintente.
-  if (forma.data.object !== OBJETO_WHATSAPP) return json({ ok: true, ignorado: true }, 200);
+  // Viene firmado por Meta: alguien pego aqui la direccion de otro producto. Se
+  // contesta 200 para que Meta no lo reintente, y se avisa: esos mensajes se pierden.
+  if (forma.data.object !== OBJETO_WHATSAPP) {
+    Sentry.captureMessage(`Webhook de WhatsApp: llego un aviso de otro producto de Meta (${forma.data.object.slice(0, 40)})`, {
+      level: "warning",
+      tags: TAGS,
+    });
+    return json({ ok: true, ignorado: true }, 200);
+  }
 
   const supabase = createClientSinSesion();
   const { data, error } = await supabase.rpc("ingerir_webhook_whatsapp", { p_firma: firma, p_cuerpo: cuerpo });

@@ -5,15 +5,9 @@ import type { ChatOperation } from "@/lib/chat/operations";
 import { createClient } from "@/lib/supabase/client";
 import { crearClientePagos } from "@/lib/pagos/cliente";
 import { pagosHabilitado } from "@/lib/pagos/flag";
+import { leerOrdenes } from "@/lib/pagos/leer-ordenes";
 import { ventaCandidata } from "@/lib/pagos/oferta";
-import {
-  COLUMNAS_ORDEN_VISTA,
-  COLUMNAS_RECLAMO_VISTA,
-  ordenPagoVistaSchema,
-  reclamoVistaSchema,
-  type OrdenPagoVista,
-  type ReclamoVista,
-} from "@/lib/pagos/tipos";
+import type { OrdenPagoVista, ReclamoVista } from "@/lib/pagos/tipos";
 
 export interface PagoDeVenta {
   orden: OrdenPagoVista | null;
@@ -38,12 +32,14 @@ const VACIO: ReadonlyMap<string, PagoDeVenta> = new Map();
  *
  * Un fallo de lectura conserva lo que ya habia: una tarjeta que desaparece por
  * un corte de red invitaria a confirmar la venta por el camino de siempre.
+ *
+ * `vuelta` cambia con cada `refrescar`, para quien lee pagos aparte (PagosSinVentas).
  */
 export function usePagosDeOperaciones(i: {
   operaciones: ChatOperation[];
   userId: string;
   habilitado: boolean;
-}): { porVenta: ReadonlyMap<string, PagoDeVenta>; refrescar: () => void } {
+}): { porVenta: ReadonlyMap<string, PagoDeVenta>; vuelta: number; refrescar: () => void } {
   const { operaciones, userId, habilitado } = i;
   const [porVenta, setPorVenta] = useState<ReadonlyMap<string, PagoDeVenta>>(VACIO);
   const [vuelta, setVuelta] = useState(0);
@@ -78,44 +74,22 @@ export function usePagosDeOperaciones(i: {
     const idsCandidatas = llaveCandidatas === "" ? [] : llaveCandidatas.split(",");
 
     void (async () => {
-      const { data: filasOrdenes, error: errorOrdenes } = await supabase
-        .from("ordenes_pago")
-        .select(COLUMNAS_ORDEN_VISTA)
-        .in("sale_confirmation_id", ids);
-      if (!vigente || errorOrdenes) return;
-      const ordenes = ordenPagoVistaSchema.array().safeParse(filasOrdenes ?? []);
-      if (!ordenes.success) return;
+      const leidas = await leerOrdenes(supabase, { ventas: ids });
+      if (!vigente || !leidas) return;
 
-      const reclamos = new Map<string, ReclamoVista>();
-      if (ordenes.data.length > 0) {
-        const { data: filasReclamos, error: errorReclamos } = await supabase
-          .from("ordenes_reclamos")
-          .select(COLUMNAS_RECLAMO_VISTA)
-          .in("orden_id", ordenes.data.map((orden) => orden.id))
-          .order("abierto_at", { ascending: false });
-        if (!vigente || errorReclamos) return;
-        const leidos = reclamoVistaSchema.array().safeParse(filasReclamos ?? []);
-        if (!leidos.success) return;
-        // Uno por orden: el abierto si lo hay; si no, el mas reciente.
-        for (const reclamo of leidos.data) {
-          const previo = reclamos.get(reclamo.orden_id);
-          if (!previo || (previo.estado !== "abierto" && reclamo.estado === "abierto")) reclamos.set(reclamo.orden_id, reclamo);
-        }
-      }
-
-      const ordenPorVenta = new Map(ordenes.data.flatMap((orden) => (orden.sale_confirmation_id ? [[orden.sale_confirmation_id, orden] as const] : [])));
+      const ordenPorVenta = new Map(leidas.flatMap((leida) => (leida.orden.sale_confirmation_id ? [[leida.orden.sale_confirmation_id, leida] as const] : [])));
       const sinOrden = idsCandidatas.filter((venta) => !ordenPorVenta.has(venta));
       const ofertas = await Promise.all(sinOrden.map(async (venta) => [venta, await cliente.puedeOfrecer(venta)] as const));
       if (!vigente) return;
 
       const siguiente = new Map<string, PagoDeVenta>();
       for (const venta of ids) {
-        const orden = ordenPorVenta.get(venta) ?? null;
+        const leida = ordenPorVenta.get(venta);
         const oferta = ofertas.find(([id]) => id === venta)?.[1];
         siguiente.set(venta, {
-          orden,
-          reclamo: orden ? (reclamos.get(orden.id) ?? null) : null,
-          puedeOfrecer: orden === null && oferta?.ok === true && oferta.datos === true,
+          orden: leida?.orden ?? null,
+          reclamo: leida?.reclamo ?? null,
+          puedeOfrecer: !leida && oferta?.ok === true && oferta.datos === true,
         });
       }
       setPorVenta(siguiente);
@@ -128,5 +102,5 @@ export function usePagosDeOperaciones(i: {
     // una venta o alguien pide refrescar.
   }, [habilitado, llaveVentas, firma, llaveCandidatas, vuelta]);
 
-  return { porVenta: habilitado ? porVenta : VACIO, refrescar };
+  return { porVenta: habilitado ? porVenta : VACIO, vuelta, refrescar };
 }

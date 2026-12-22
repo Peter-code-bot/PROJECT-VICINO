@@ -3,10 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getChatOperations } from "@/app/(marketplace)/chat/sales-actions";
 import { cancelSale, confirmSale, respondPurchaseIntent } from "@/app/(marketplace)/chat/actions";
-import { mergeOperations, type ChatOperation, type OperationCursor, type OperationProposal } from "@/lib/chat/operations";
+import {
+  mergeOperations, operacionCerrada, terminoAlReves,
+  type ChatOperation, type OperationAction, type OperationCursor, type OperationProposal,
+} from "@/lib/chat/operations";
 import { traducirError } from "@/lib/errores/traducir";
 
 type Restoration = { ids: string[]; cursor: OperationCursor | null } | null;
+/** Un error viejo se quita cuando la venta termina, salvo que explique por que termino al reves de lo que se pidio. */
+type ErrorDeIntento = { texto: string; explicaElCierre?: boolean };
 const keyFor = (op: ChatOperation) => op.intentMessageId ?? op.saleId ?? op.id;
 
 export function useChatOperations(chatId: string, messageIds: string[], restoration: Restoration = null, enabled = true) {
@@ -19,7 +24,7 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Set<string>>(new Set());
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, ErrorDeIntento | undefined>>({});
   const ids = useRef(messageIds);
   const known = useRef<ChatOperation[]>([]);
   const mounted = useRef(false);
@@ -128,11 +133,11 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
     try { await promise; } finally { paging.current = false; if (mounted.current) setLoadingMore(false); }
   }, [chatId, refresh, updateCursor]);
 
-  const mutate = useCallback(async (op: ChatOperation, action: "accept" | "confirm" | "reject", proposal?: OperationProposal) => {
+  const mutate = useCallback(async (op: ChatOperation, action: OperationAction, proposal?: OperationProposal) => {
     const key = keyFor(op);
     if (!allowed.current || mutationLocks.current.has(key)) return false;
     mutationLocks.current.add(key); revision.current++;
-    setPending(new Set(mutationLocks.current)); setErrors(previous => ({ ...previous, [key]: "" }));
+    setPending(new Set(mutationLocks.current)); setErrors(previous => ({ ...previous, [key]: undefined }));
     try {
       const result = action === "accept" && op.intentMessageId
         ? await respondPurchaseIntent({ messageId: op.intentMessageId, action: "aceptar", ...proposal })
@@ -142,16 +147,27 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
               : { error: "Esta acción ya no está disponible." };
       if ("error" in result && result.error) throw new Error(result.error);
       const checked = await refresh();
-      if (!checked && mounted.current && allowed.current) setErrors(previous => ({ ...previous, [key]: "Respuesta enviada. Actualiza las operaciones para comprobar el resultado antes de continuar." }));
+      if (!checked && mounted.current && allowed.current) setErrors(previous => ({ ...previous, [key]: { texto: "Respuesta enviada. Actualiza las operaciones para comprobar el resultado antes de continuar." } }));
       return checked;
     } catch (cause) {
-      if (mounted.current && allowed.current) setErrors(previous => ({ ...previous, [key]: traducirError(cause, "No pudimos comprobar el resultado. Reintenta la misma respuesta; no se duplicará la operación.") }));
-      await refresh(); return false;
+      const avisar = (explicaElCierre: boolean) => {
+        if (mounted.current && allowed.current) setErrors(previous => ({ ...previous, [key]: { texto: traducirError(cause, "No pudimos comprobar el resultado. Reintenta la misma respuesta; no se duplicará la operación."), explicaElCierre } }));
+      };
+      avisar(false);
+      await refresh();
+      const quedo = known.current.find(actual => keyFor(actual) === key);
+      if (quedo && terminoAlReves(action, quedo.status)) avisar(true);
+      return false;
     } finally { mutationLocks.current.delete(key); if (mounted.current) setPending(new Set(mutationLocks.current)); }
   }, [refresh]);
+
+  const errorFor = (op: ChatOperation): string | undefined => {
+    const intento = errors[keyFor(op)];
+    return intento?.explicaElCierre || !operacionCerrada(op.status) ? intento?.texto : undefined;
+  };
 
   return { operations: enabled ? operations : [], history: enabled ? historyIds.flatMap(id => operations.find(op => keyFor(op) === id) ?? []) : [],
     ready: enabled && ready, error, nextCursor: enabled ? nextCursor : null, loadingMore, refresh, loadMore, mutate,
     reveal: (op: ChatOperation) => setHistoryIds(previous => [...new Set([...previous, keyFor(op)])]),
-    isPending: (op: ChatOperation) => pending.has(keyFor(op)), errorFor: (op: ChatOperation) => errors[keyFor(op)] };
+    isPending: (op: ChatOperation) => pending.has(keyFor(op)), errorFor };
 }

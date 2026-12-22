@@ -20,8 +20,9 @@ export function getNotificationHref(
     case "sale_completed":
       return "/historial";
     // Quien vende la abre en su panel, que es donde puede responderla. El panel solo enseña
-    // las de sus clientes, y a el no entra quien no vende: el perfil enseña todas las que ha
-    // recibido. Los avisos guardados antes de 20261222235200 no dicen de que lado es.
+    // las de sus clientes, y a el no entra quien no vende: el perfil enseña las que ha
+    // recibido de los dos lados, las 10 más recientes de cada uno. Los avisos guardados
+    // antes de 20261222235200 no dicen de que lado es.
     case "review_reminder":
       return esVendedor && data.review_type !== "seller_to_buyer" ? "/seller/reviews" : "/perfil?tab=reviews";
     case "solicitud_oferta":

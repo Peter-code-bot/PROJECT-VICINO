@@ -50,7 +50,13 @@ async function montar(
   const subidas = espia<[string]>();
   const lecturas = espia<[string, string, string]>();
   const guardados: Record<string, unknown>[] = [];
-  const base = { status, contestar: async (): Promise<object> => ({ data: { status: base.status }, error: null }) };
+  const borradas = espia<[string[]]>();
+  const base = {
+    status,
+    contestar: async (): Promise<object> => ({ data: { status: base.status }, error: null }),
+    /** Lo que pasa en la base mientras la foto sube. */
+    alSubir: () => {},
+  };
   const { VerificationUpload } = await cargarReal<{ VerificationUpload: (props: object) => unknown }>(
     "app/seller/verificacion/verification-upload.tsx",
     {
@@ -61,8 +67,8 @@ async function montar(
           createClient: () => ({
             storage: {
               from: () => ({
-                upload: async (ruta: string) => { subidas(ruta); return { error: null }; },
-                remove: async (rutas: string[]) => ({ data: rutas.map((name) => ({ name })), error: null }),
+                upload: async (ruta: string) => { subidas(ruta); base.alSubir(); return { error: null }; },
+                remove: async (rutas: string[]) => { borradas(rutas); return { data: rutas.map((name) => ({ name })), error: null }; },
               }),
             },
             from: () => ({
@@ -110,6 +116,7 @@ async function montar(
     tocar,
     base,
     subidas,
+    borradas,
     lecturas,
     guardados,
     casilla,
@@ -259,6 +266,15 @@ test("si sigue en revisión, la foto se sube directo", async () => {
   await pantalla.elegir();
   assert.equal(pantalla.aviso(), undefined);
   assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
+});
+
+test("si aprueban la verificación mientras sube la foto, vuelve a revisión con la nueva y no se borra nada", async () => {
+  // La ruta es la misma: la foto nueva ya reemplazó a la aprobada, aunque esta pantalla no la conociera.
+  const pantalla = await montar("pending");
+  pantalla.base.alSubir = () => { pantalla.base.status = "approved"; };
+  await pantalla.elegir();
+  assert.deepEqual(pantalla.guardados.map(({ status, selfie_url }) => [status, selfie_url]), [["pending", "u1/selfie"]]);
+  assert.deepEqual(pantalla.borradas.llamadas, []);
 });
 
 test("dos toques seguidos suben una sola foto", async () => {

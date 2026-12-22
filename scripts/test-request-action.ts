@@ -13,6 +13,8 @@ let passed=0;
 const mocks:Record<string,string>={
  "@/lib/supabase/server":"export async function createClient(){return globalThis.fixture.client}",
  "@/lib/rate-limit":"export const writeRateLimit={kind:'write'};export async function enforce(limiter,key){globalThis.fixture.order.push('rate');globalThis.fixture.rateCalls.push({limiter,key});return globalThis.fixture.rate}",
+ // La accion revisa la foto guardada con el validador de la galeria, que es solo de servidor.
+ "server-only":"export {}",
 };
 async function main(){
  const fixture:any={order:[],rateCalls:[],rpcCalls:[],rate:{ok:true},user:{id:userId},response:{data:operationId,error:null}};

@@ -42,6 +42,9 @@ const EXCLUIDAS = [
   "/sentry-tunnel",
   "/sw.js",
   "/offline.html",
+  // Los piden los buscadores, sin cookies: por el proxy acababan en /login.
+  "/robots.txt",
+  "/sitemap.xml",
   "/_next/static/chunks/main.js",
 ];
 
@@ -69,6 +72,11 @@ const INCLUIDAS = [
   "/.well-known/otra-cosa",
   "/.well-known/otra-cosa.rsc",
   "/.well-known/assetlinks.json.bak",
+  // De robots.txt y sitemap.xml solo salen las dos direcciones exactas.
+  "/robots.txt/x",
+  "/robots.txt.bak",
+  "/sitemap.xml/x",
+  "/sitemap.xml.rsc",
 ];
 
 /** Las cadenas de `export const config = { matcher: [...] }`, o null. */

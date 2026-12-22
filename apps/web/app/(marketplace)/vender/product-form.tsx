@@ -11,7 +11,7 @@ import {
 import { mismoPunto, type AccionUbicacion } from "@/lib/geo/escritura-ubicacion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega } from "@vicino/shared";
+import { CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega, updateProductSchema } from "@vicino/shared";
 
 const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr: false });
 const ProductMediaCropper = dynamic(
@@ -274,6 +274,46 @@ function filterCategoriesByTipo(
   );
 }
 
+/**
+ * Lo que la accion rechazaria por lo escrito en los campos, con su mismo esquema y su mismo
+ * aviso. Se revisa antes de subir las fotos: si no, el aviso llega despues de subirlas, se
+ * quitan del almacen y el siguiente intento las sube otra vez.
+ *
+ * Lee cada campo como lo lee la accion en ese modo, y ninguno mas. Al editar, la accion no
+ * mira un titulo vacio ni cruza el tipo con las categorias: aqui tampoco, para no frenar
+ * un guardado que el servidor si acepta. Un campo que no viene en el envio no se revisa.
+ */
+function rechazoDeLosCampos(formData: FormData, mode: Mode): string | null {
+  const texto = (nombre: string) => {
+    const valor = formData.get(nombre);
+    return typeof valor === "string" ? valor : undefined;
+  };
+  const alCrear = mode === "create";
+  const campos: Record<string, unknown> = {};
+
+  const titulo = texto("titulo");
+  if (titulo !== undefined && (alCrear || titulo)) campos.titulo = titulo;
+  campos.descripcion = texto("descripcion");
+  if (alCrear) campos.tipo = texto("tipo");
+
+  const categorias = texto("categories");
+  if (categorias !== undefined && (alCrear || categorias)) {
+    try {
+      campos.categories = categorias ? JSON.parse(categorias) : [];
+    } catch {
+      campos.categories = [];
+    }
+  }
+
+  const ubicacion = texto("ubicacion");
+  if (ubicacion) campos.ubicacion = ubicacion;
+  const color = texto("color");
+  if (color !== undefined) campos.color = color.trim() === "" ? null : color;
+
+  const revision = updateProductSchema.safeParse(campos);
+  return revision.success ? null : revision.error.issues[0]?.message ?? "Datos inválidos";
+}
+
 /** El servidor es de una version nueva y ya no conoce la accion de este formulario: repetir el envio no sirve. */
 const OTRA_VERSION = {
   crear: "VICINO se actualizó mientras llenabas el formulario y ya no se puede enviar. Copia lo que escribiste, actualiza la página y vuelve a llenarlo.",
@@ -396,6 +436,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   );
 
   function handleDragEnd(event: DragEndEvent) {
+    // Mientras se envia, la galeria que sale es la del momento de tocar el boton.
+    if (submittingRef.current) return;
     const { active, over } = event;
 
     if (over && active.id !== over.id) {
@@ -519,6 +561,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   }
 
   function removeMedia(index: number) {
+    // Quitarla ahora la borraria de la pantalla y saldria publicada igual.
+    if (submittingRef.current) return;
     setMediaLimitExceeded(false);
     setMedia((prev) => {
       const item = prev[index];
@@ -659,7 +703,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
 
   async function handleSubmit(formData: FormData) {
     if (submittingRef.current || preparationRef.current || cropperOpen) return;
-    const validationError = validarAntesDeEnviar();
+    const validationError = validarAntesDeEnviar() ?? rechazoDeLosCampos(formData, mode);
     if (validationError) {
       setError(validationError);
       setLoading(false);
@@ -734,6 +778,19 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       setLoading(false);
       submittingRef.current = false;
     }
+  }
+
+  /**
+   * Lee los campos y los manda. Lo llaman el boton de la cabecera y el envio del propio
+   * formulario. El boton no pasa por form.requestSubmit(): el Safari de iOS 15, que la app
+   * admite, no lo tiene, y ahi el toque lanzaba un error con el boton ya en «Publicando…».
+   *
+   * React reinicia los inputs no controlados si una form action resuelve con error. El envio
+   * manual conserva el borrador; la transicion mantiene el tratamiento de redirects de Next.
+   */
+  function enviarFormulario(form: HTMLFormElement) {
+    const formData = new FormData(form);
+    startTransition(async () => { await handleSubmit(formData); });
   }
 
   const isEdit = mode === "edit";
@@ -815,7 +872,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               }
               setError("");
               setLoading(true);
-              form.requestSubmit();
+              enviarFormulario(form);
             }}
             disabled={loading || uploading || !!preparing || cropperOpen}
             className="min-h-12 min-w-[8rem] justify-center shrink-0 inline-flex items-center gap-2 rounded-full bg-[color:var(--brand)] px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-[color:var(--brand-dark)] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-[color:var(--brand-tint-strong)]"
@@ -872,13 +929,12 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         data-navigation-ready={hydrated && !isEdit ? navigationId : undefined}
         data-navigation-kind="sell"
         ref={formRef}
+        // Lo que se manda se leyo al tocar el boton: un cambio hecho mientras sube no saldria.
+        // El boton y el aviso van fuera del formulario y siguen vivos.
+        inert={loading}
         onSubmit={(event) => {
           event.preventDefault();
-          // React reinicia los inputs no controlados si una form action
-          // resuelve con error. El envio manual conserva el borrador; la
-          // transicion mantiene el tratamiento de redirects de Next.
-          const formData = new FormData(event.currentTarget);
-          startTransition(async () => { await handleSubmit(formData); });
+          enviarFormulario(event.currentTarget);
         }}
         className="rounded-3xl product-card-custom p-6 md:p-8 space-y-6 animate-scale-in"
       >
@@ -899,7 +955,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">
                 {isEdit
                   ? "No se puede cambiar después de publicar."
-                  : "Puede que ya se haya publicado así, y después no se puede cambiar."}
+                  : "Puede que ya se haya publicado así, y después no se puede cambiar. Para elegir otro, sal y vuelve a entrar a «Vender»; lo que escribiste no se guarda."}
               </p>
             </div>
           </div>
