@@ -20,6 +20,6 @@ export async function POST(request:Request){
     try{input=JSON.parse(body);}catch{return Response.json({error:'Consulta inválida.'},{status:400,headers});}
     const parsed=schema.safeParse(input);
     if(!parsed.success)return Response.json({error:'Elige una ubicación en México.'},{status:400,headers});
-    return new Response(await regionMapSnapshot(parsed.data.center,parsed.data.theme==='dark'),{headers:{...headers,'Content-Type':'image/png'}});
+    return new Response(await regionMapSnapshot(parsed.data.center,parsed.data.theme==='dark',request.signal),{headers:{...headers,'Content-Type':'image/png'}});
   }catch{return Response.json({error:'No pudimos cargar el preview.'},{status:503,headers});}
 }

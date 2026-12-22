@@ -16,7 +16,9 @@ const png = (bytes = 4): Response => new Response(new Uint8Array(bytes).fill(1),
 const asentar = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise(listo => setTimeout(listo, 5)); };
 
 let ventana: { vicinoMapa?: MapaTemprano | null };
-let navegador: { connection?: { effectiveType?: string } };
+let navegador: { connection?: { effectiveType?: string; saveData?: boolean } };
+/** Lo que tardó en empezar a llegar la página, o null si el navegador no lo dice. */
+let respuestaMs: number | null;
 let pedidos: Pedido[], creadas: string[], soltadas: string[];
 let imagen: Pieza & { removeAttribute: (nombre: string) => void }, espera: Pieza;
 let previa: PropertyDescriptor | undefined;
@@ -31,13 +33,17 @@ const urls = {
   revokeObjectURL: (url: string): void => { soltadas.push(url); },
 };
 
+const rendimiento = () => ({
+  getEntriesByType: (que: string) => (que === "navigation" && respuestaMs !== null ? [{ requestStart: 40, responseStart: 40 + respuestaMs }] : []),
+});
+
 /** Ejecuta el guion como lo haria el navegador al leer la pagina. */
 function leerPagina(center: MapPreviewInput["center"], tema: Tema = "light"): void {
   const documento = {
     documentElement: { getAttribute: (nombre: string) => (nombre === "data-theme" ? tema : null) },
     currentScript: { previousElementSibling: { querySelector: (que: string) => (que === "img" ? imagen : null) } },
   };
-  new Function("window", "document", "navigator", "fetch", "URL", guionMapaTemprano(center))(ventana, documento, navegador, pedir, urls);
+  new Function("window", "document", "navigator", "fetch", "URL", "performance", guionMapaTemprano(center))(ventana, documento, navegador, pedir, urls, rendimiento());
 }
 const cache = (): MapPreviewCache => new MapPreviewCache({
   fetch: pedir, createURL: urls.createObjectURL, revokeURL: urls.revokeObjectURL, now: () => Date.now(), adelantada: tomarMapaTemprano,
@@ -45,7 +51,7 @@ const cache = (): MapPreviewCache => new MapPreviewCache({
 const cuerpo = (center: MapPreviewInput["center"], theme: Tema = "light"): MapPreviewInput => ({ center, theme });
 
 beforeEach(() => {
-  ventana = {}; navegador = {}; pedidos = []; creadas = []; soltadas = [];
+  ventana = {}; navegador = {}; respuestaMs = 120; pedidos = []; creadas = []; soltadas = [];
   espera = { hidden: false };
   imagen = Object.assign({ hidden: true, removeAttribute(nombre: string) { if (nombre === "src") delete imagen.src; } }, { nextElementSibling: espera });
   previa = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -180,6 +186,24 @@ test("con una red lenta no se adelanta: la imagen le quitaria red al codigo de l
     navegador = { connection }; ventana.vicinoMapa = undefined; pedidos = [];
     leerPagina(PUEBLA); assert.equal(pedidos.length, 1);
   }
+});
+
+test("Safari no dice como es la red: manda lo que tardo en llegar la pagina", () => {
+  const adelanta = (ms: number | null, connection?: { effectiveType?: string }): boolean => {
+    respuestaMs = ms; navegador = { connection }; ventana.vicinoMapa = undefined; pedidos = [];
+    leerPagina(PUEBLA);
+    return pedidos.length === 1;
+  };
+  // «Slow 4G» son 562 ms de ida y vuelta; 4G normal, 165, mas lo que tarde el servidor.
+  assert.deepEqual([165, 400, 562, 900].map((ms) => adelanta(ms)), [true, true, false, false]);
+  assert.equal(adelanta(null), true, "si tampoco lo dice, como antes");
+  assert.equal(adelanta(900, { effectiveType: "4g" }), true, "donde el navegador si dice la red, manda eso");
+});
+
+test("quien pidio ahorrar datos no baja el mapa por adelantado", () => {
+  navegador = { connection: { effectiveType: "4g", saveData: true } };
+  leerPagina(PUEBLA);
+  assert.equal(pedidos.length, 0);
 });
 
 test("un navegador donde el guion no puede correr se queda como antes", () => {
