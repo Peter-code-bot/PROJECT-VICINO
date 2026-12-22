@@ -197,6 +197,10 @@ Multi-Factor → «Limit duration of AAL1 sessions») y no depende del interrupt
 cuenta → Danger zone → «Remove MFA factors». Si fue un robo, que cambie también
 su contraseña.
 
+**Si alguien deja de ser admin:** quítale también el segundo factor, ahí mismo.
+Con él puesto y sin el rol, sus sesiones duran 15 minutos y ya no tiene dónde
+escribir el código.
+
 ---
 
 ## 3. Procedimiento ante reporte CSAM (acción humana)
