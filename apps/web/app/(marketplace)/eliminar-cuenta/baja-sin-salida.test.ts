@@ -4,6 +4,9 @@
  * borrar (sesion viva sin fila en profiles). La salida de las dos es la pagina
  * publica /eliminar-cuenta.
  *
+ * Y que cuenta se borra: la que se lee en pantalla. Que la ruta no toque otra lo
+ * prueba app/api/account/delete/route.test.ts.
+ *
  * Se cargan las paginas REALES. Solo se sustituyen Next, Sentry y el cliente de
  * Supabase con la sesion.
  */
@@ -11,9 +14,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { AVISO_PRIVACIDAD_VERSION, TERMINOS_VERSION } from "@vicino/shared";
 import { buscarElementos, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
+import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 type Confirmar = typeof import("../../(auth)/confirmar-cuenta/page");
 type Eliminar = typeof import("./page");
+type SeccionDeBaja = typeof import("../configuracion/delete-account-section");
 
 const ANA = "00000000-0000-4000-8000-00000000000a";
 const BETO = "00000000-0000-4000-8000-00000000000b";
@@ -111,6 +116,35 @@ async function eliminarCuenta(escena: Escena, eliminar?: string) {
   };
 }
 
+/** La confirmacion real, ya abierta y con ELIMINAR escrito. */
+async function abrirConfirmacion(respuesta: { status: number; cuerpo: Record<string, unknown> }) {
+  const pintor = pintorDeCliente();
+  const peticiones: unknown[] = [];
+  const rutas: string[] = [];
+  const olvidadas: string[] = [];
+  const { DeleteAccountSection } = await cargarReal<SeccionDeBaja>("app/(marketplace)/configuracion/delete-account-section.tsx", {
+    stubs: {
+      react: pintor.react,
+      "next/navigation": { useRouter: () => ({ push: (ruta: string) => { rutas.push(ruta); }, refresh: () => undefined }) },
+      "@/lib/cuentas/boveda": { quitarCuenta: (id: string) => { olvidadas.push(id); } },
+      "@/components/auth/confirmar-identidad": { ConfirmarIdentidad: () => null },
+    },
+    globales: {
+      fetch: async (_url: string, { body }: { body: string }) => {
+        peticiones.push(JSON.parse(body));
+        return new Response(JSON.stringify(respuesta.cuerpo), { status: respuesta.status });
+      },
+    },
+  });
+  const seccion = pintor.montar(DeleteAccountSection, { agrupado: true, userId: ANA, correo: CORREO });
+  await seccion.tocar("Eliminar mi cuenta");
+  const [campo] = buscarElementos(seccion.arbol(), "input");
+  const alEscribir = campo?.props?.onChange as ((evento: { target: { value: string } }) => void) | undefined;
+  assert.ok(alEscribir);
+  alEscribir({ target: { value: "ELIMINAR" } });
+  return { texto: () => textoDe(seccion.arbol()), confirmar: () => seccion.tocar("Confirmar eliminación de cuenta"), peticiones, rutas, olvidadas };
+}
+
 const enEstaPagina = { userId: ANA, correo: CORREO, pantalla: "/eliminar-cuenta" };
 
 test("cuenta a medio borrar: cualquier pantalla la lleva a terminar la baja, y queda aviso", async () => {
@@ -149,6 +183,21 @@ test("volvio con otra cuenta: la baja recibe cual era la pendiente", async () =>
   for (const perfil of ["existe", "no existe"] as const) {
     assert.deepEqual((await eliminarCuenta({ perfil }, BETO)).bajas, [{ ...enEstaPagina, agrupado: true, pendiente: BETO }], perfil);
   }
+});
+
+test("antes de borrar se lee que cuenta es, y se pide borrar esa", async () => {
+  const { texto, confirmar, peticiones, rutas, olvidadas } = await abrirConfirmacion({ status: 200, cuerpo: { success: true } });
+  assert.ok(texto().includes(`Cuenta: ${CORREO}`), texto());
+  await confirmar();
+  assert.deepEqual(peticiones, [{ confirmText: "ELIMINAR", userId: ANA }]);
+  assert.deepEqual([rutas, olvidadas], [["/cuenta-eliminada"], [ANA]]);
+});
+
+test("si la sesion ya es de otra cuenta, lo dice y no olvida ninguna", async () => {
+  const { texto, confirmar, rutas, olvidadas } = await abrirConfirmacion({ status: 409, cuerpo: { error: "Tu sesión cambió a otra cuenta.", code: "cuenta_distinta" } });
+  await confirmar();
+  assert.ok(texto().includes("Tu sesión cambió a otra cuenta."));
+  assert.deepEqual([rutas, olvidadas], [[], []]);
 });
 
 test("lo demas sigue pidiendo confirmar los documentos", async () => {
