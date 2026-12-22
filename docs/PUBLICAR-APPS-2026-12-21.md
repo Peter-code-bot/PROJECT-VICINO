@@ -11,7 +11,7 @@ versión nueva salga en cada tienda.
 | Las páginas de Google se abren fuera de la app, en el sistema | sí | sí |
 | El código sale reducido con R8. Google Play lo pide desde el 15-feb-2027 | sí | no aplica |
 | `PrivacyInfo.xcprivacy` va dentro de la app; antes el proyecto de Xcode no lo incluía. Declara once tipos de datos; antes, siete | no aplica | sí |
-| El teléfono convierte los videos antes de subirlos; antes los rechazaba todos con «Video mayor a 200 MB» | sí | no tenía ese fallo |
+| El convertidor de video de la app funciona; antes rechazaba todos los videos por un error al leer su tamaño, y quedaba la conversión del navegador | sí | no tenía ese fallo |
 
 **Se probó en teléfonos virtuales, no en uno real.** Por eso las dos listas de pruebas de abajo
 siguen yendo antes de publicar.
@@ -124,12 +124,6 @@ En la Mac, con Xcode 26 y la cuenta de Apple.
 
 5. Distribute App → App Store Connect → Upload.
 6. Instalarla desde TestFlight, hacer la prueba de abajo y mandarla a revisión.
-
-**Falta decidir (Pedro).** VICINO guarda otros datos que ni el manifiesto ni la tabla traen: compras y
-ventas confirmadas (Purchase History); reseñas, publicaciones y reportes (Other User Content); la
-identificación y la selfie de quien se verifica (Sensitive Info); y, con las métricas del panel
-encendidas, las categorías que se filtran (Search History). Agregarlos cambia la etiqueta pública de
-la tienda.
 
 ### Qué probar en iPhone
 
