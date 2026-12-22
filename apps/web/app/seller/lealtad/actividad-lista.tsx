@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { formatDate } from "@vicino/shared";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { revertirEvento } from "./actions";
 
 interface EventoActividad {
@@ -43,7 +44,7 @@ export function ActividadLista({ eventos }: ActividadListaProps) {
 
   function revertir(id: string) {
     iniciar(async () => {
-      const resultado = await revertirEvento(id, motivo);
+      const resultado = await sinLanzar(revertirEvento(id, motivo));
       if (resultado.error) {
         toast.error(resultado.error);
         return;
