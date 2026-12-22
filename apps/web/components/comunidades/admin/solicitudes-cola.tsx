@@ -6,11 +6,12 @@ import { toast } from "sonner";
 import { Check, X, Loader2, Inbox } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { cargarSolicitudes, resolverSolicitud } from "@/app/(marketplace)/comunidades/actions";
 import { avisarError } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
-import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
+import { MENSAJE_GENERICO, MENSAJE_LISTA_SIN_CONEXION } from "@/lib/comunidades/errores";
 import type { SolicitudEnCola, CursorComunidad } from "@/lib/comunidades/tipos";
 
 const PAGINA = 30;
@@ -36,7 +37,14 @@ export function SolicitudesCola({ communityId, iniciales, cursor, error: errorIn
     SolicitudEnCola,
     CursorComunidad
   >({
-    action: ({ cursor: c, limit }) => cargarSolicitudes({ community_id: communityId, cursor: c, limit }),
+    // El gancho culpa a la conexion de todo lo que se lanza: desde una pagina de otra version hay que actualizarla.
+    action: async ({ cursor: c, limit }) => {
+      const r = await sinLanzar(
+        cargarSolicitudes({ community_id: communityId, cursor: c, limit }),
+        MENSAJE_LISTA_SIN_CONEXION,
+      );
+      return "items" in r ? r : { items: [], nextCursor: c, error: r.error };
+    },
     initialItems: iniciales,
     initialCursor: cursor,
     limit: PAGINA,
@@ -135,6 +143,7 @@ export function SolicitudesCola({ communityId, iniciales, cursor, error: errorIn
         </button>
       )}
       {error && <p className="text-center text-xs text-[color:var(--fg-muted)]">{error}</p>}
+      {error && <BotonActualizar mensaje={error} />}
     </div>
   );
 }

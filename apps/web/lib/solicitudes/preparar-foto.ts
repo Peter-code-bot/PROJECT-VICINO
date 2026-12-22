@@ -7,10 +7,10 @@ import { prepareProductImage, readProductImageMetadata } from "@/lib/media/prepa
 const AVISOS_DEL_RECORTE = new Set(["La imagen tardó demasiado en abrirse.", "No pudimos abrir la imagen."]);
 
 /**
- * La foto de referencia de una solicitud se sube con la misma forma que las
- * fotos de una publicación: JPG, lado mayor de hasta 1200 px y hasta 2 MB. Son
- * los dos pasos del formulario de vender (preparar y recortar), con la foto
- * entera como recorte.
+ * La foto de referencia de una solicitud, y las de una reseña, se suben con la
+ * misma forma que las fotos de una publicación: JPG, lado mayor de hasta 1200 px
+ * y hasta 2 MB. Son los dos pasos del formulario de vender (preparar y recortar),
+ * con la foto entera como recorte.
  *
  * Solo en el navegador: usa canvas.
  */

@@ -1,23 +1,106 @@
 /**
- * Elegir la foto de una reseña. El almacén solo guarda JPG, PNG y WEBP, y el
- * formulario ofrecía también HEIC: la reseña fallaba al enviarla, ya escrita.
+ * Las fotos de una reseña: cuáles se pueden elegir y qué es lo que se sube.
+ *
+ * El almacén solo guarda JPG, PNG y WEBP de hasta 5 MB. El formulario ofrecía
+ * también HEIC, y la reseña fallaba al enviarla, ya escrita. Al elegirla, cada
+ * foto pasa por el preparador de las fotos de una publicación, y se sube lo que
+ * él devuelve: nunca el archivo del teléfono.
  */
 import assert from "node:assert/strict";
+import { resolveObjectURL } from "node:buffer";
 import { test } from "node:test";
-import { buscarElementos, cargarReal } from "../../../../lib/pruebas/cargar-real";
+import { readProductImageMetadata } from "../../../../lib/media/prepare-product-image";
+import { buscarElementos, cargarReal, espia } from "../../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../../lib/pruebas/pintar-cliente";
 
 /** Los del almacén: supabase/migrations/20260320000017_storage_buckets.sql. */
 const ADMITIDOS = ["image/jpeg", "image/png", "image/webp"];
+const TOPE_DEL_ALMACEN = 5 * 1024 * 1024;
 
-async function montar() {
+const USUARIO = "30000000-0000-4000-8000-000000000001";
+const VENTA = "30000000-0000-4000-8000-000000000002";
+const PUBLICAS = "https://supabase-falso.invalid/storage/v1/object/public";
+const PREPARADOR = "@/lib/solicitudes/preparar-foto";
+
+/** Un JPG completo de ese tamaño, con los datos extra y el peso que se pidan. */
+function jpg(ancho: number, alto: number, { datos = "", peso = 0 } = {}): Blob {
+  const texto = new TextEncoder().encode(datos);
+  const largo = texto.length + 2;
+  const exif = datos ? [0xff, 0xe1, largo >> 8, largo & 0xff, ...texto] : [];
+  const cabecera = [
+    0xff, 0xd8, ...exif,
+    0xff, 0xc0, 0x00, 0x11, 0x08, alto >> 8, alto & 0xff, ancho >> 8, ancho & 0xff, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+    0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00,
+  ];
+  return new Blob([new Uint8Array(cabecera), new Uint8Array(peso), new Uint8Array([0xff, 0xd9])], { type: "image/jpeg" });
+}
+
+/**
+ * Lo que el preparador le pide al navegador, para una foto de ese tamaño. Como el
+ * de un iPhone, el canvas escribe datos suyos en el JPG que entrega.
+ */
+function navegadorCon(ancho: number, alto: number): Record<string, unknown> {
+  return {
+    createImageBitmap: async (_archivo: Blob, { resizeWidth }: { resizeWidth: number }) => ({
+      width: resizeWidth, height: Math.round((resizeWidth * alto) / ancho), close: () => undefined,
+    }),
+    document: {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({ fillStyle: "", fillRect: () => undefined, drawImage: () => undefined }),
+        toBlob(this: { width: number; height: number }, listo: (foto: Blob) => void, _tipo: string, calidad: number) {
+          listo(jpg(this.width, this.height, { datos: "Exif del canvas", peso: Math.round(this.width * this.height * calidad * 1.5) }));
+        },
+      }),
+    },
+    Image: class {
+      onload: (() => void) | null = null;
+      set src(url: string) {
+        if (url) queueMicrotask(() => this.onload?.());
+      }
+    },
+  };
+}
+
+interface Opciones {
+  /** Sustituye al preparador. */
+  preparar?: (archivo: File) => Promise<Blob>;
+  /** Con un navegador, el preparador es el de verdad. */
+  navegador?: Record<string, unknown>;
+  /** Corre mientras cada foto se sube. */
+  alSubir?: () => void;
+}
+
+const Miniatura = () => null;
+
+async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubir }: Opciones = {}) {
   const pintor = pintorDeCliente();
+  const subidas = espia<[string, Blob]>();
+  const publicadas = espia<[Record<string, unknown>]>();
   const { ReviewForm } = await cargarReal<{ ReviewForm: (props: object) => unknown }>("app/(account)/historial/review/review-form.tsx", {
-    stubs: { react: pintor.react },
-    aislarEntrada: { reales: ["@/lib/utils", "@/lib/storage/cache"] },
+    stubs: {
+      react: pintor.react,
+      "next/image": { default: Miniatura },
+      ...(navegador ? {} : { [PREPARADOR]: { prepararFotoDeSolicitud: preparar } }),
+      "@/lib/supabase/client": {
+        createClient: () => ({
+          auth: { getUser: async () => ({ data: { user: { id: USUARIO } } }) },
+          storage: {
+            from: (cubeta: string) => ({
+              upload: async (ruta: string, cuerpo: Blob) => { alSubir?.(); subidas(`${cubeta}/${ruta}`, cuerpo); return { error: null }; },
+              getPublicUrl: (ruta: string) => ({ data: { publicUrl: `${PUBLICAS}/${cubeta}/${ruta}` } }),
+            }),
+          },
+          from: () => ({ insert: async (fila: Record<string, unknown>) => { publicadas(fila); return { error: null }; } }),
+        }),
+      },
+    },
+    aislarEntrada: { reales: ["@/lib/utils", "@/lib/storage/cache", "@/lib/errores/traducir", PREPARADOR] },
+    globales: navegador,
   });
   const pintado = pintor.montar(ReviewForm, {
-    saleConfirmationId: "c1", productId: "p1", reviewedId: "v1", reviewType: "buyer_to_seller", returnHref: "/historial",
+    saleConfirmationId: VENTA, productId: "p1", reviewedId: "v1", reviewType: "buyer_to_seller", returnHref: "/historial",
   });
   const selector = () => {
     const elemento = buscarElementos(pintado.arbol(), "input").find(({ props }) => props?.type === "file");
@@ -25,14 +108,30 @@ async function montar() {
     return elemento.props;
   };
   return {
-    selector,
-    elegir: (tipo: string) => {
-      const files = [new File(["foto"], "foto", { type: tipo })];
-      (selector().onChange as (evento: object) => void)({ target: { files, value: "foto" } });
-      return textoDe(pintado.arbol());
+    selector, subidas, publicadas,
+    texto: () => textoDe(pintado.arbol()),
+    miniaturas: () => buscarElementos(pintado.arbol(), Miniatura).map(({ props }) => String(props?.src)),
+    desactivado: (nombre: string) => {
+      const boton = buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b).trim() === nombre);
+      assert.ok(boton?.props, `no hay un botón «${nombre}»: ${pintado.botones().join(" · ")}`);
+      return boton.props.disabled === true;
+    },
+    calificar: () => pintado.tocar("5 estrellas"),
+    /** Elige esas fotos y devuelve el campo tal como queda. */
+    elegir: async (...files: File[]) => {
+      const campo = { files, value: "elegidas" };
+      await (selector().onChange as (evento: object) => unknown)({ target: campo });
+      return campo;
+    },
+    enviar: async () => {
+      await pintado.tocar("5 estrellas");
+      const [formulario] = buscarElementos(pintado.arbol(), "form");
+      await (formulario?.props?.onSubmit as (evento: object) => Promise<void>)({ preventDefault: () => undefined });
     },
   };
 }
+
+const foto = (nombre: string, tipo = "image/jpeg") => new File(["foto"], nombre, { type: tipo });
 
 test("el selector ofrece los formatos que el almacén guarda", async () => {
   assert.deepEqual(String((await montar()).selector().accept).split(","), ADMITIDOS);
@@ -40,10 +139,97 @@ test("el selector ofrece los formatos que el almacén guarda", async () => {
 
 for (const tipo of ["image/heic", "image/heif", "application/pdf"]) {
   test(`${tipo} se rechaza al elegirlo, antes de escribir la reseña`, async () => {
-    assert.match((await montar()).elegir(tipo), /Ese formato no se admite\. Sube una foto en JPG, PNG o WEBP\./);
+    const pantalla = await montar();
+    await pantalla.elegir(foto("foto", tipo));
+    assert.match(pantalla.texto(), /Ese formato no se admite\. Sube una foto en JPG, PNG o WEBP\./);
+    assert.equal(pantalla.miniaturas().length, 0);
   });
 }
 
 test("los formatos admitidos pasan sin aviso", async () => {
-  for (const tipo of ADMITIDOS) assert.doesNotMatch((await montar()).elegir(tipo), /no se admite|no es una imagen/);
+  for (const tipo of ADMITIDOS) {
+    const pantalla = await montar();
+    const limpio = pantalla.texto();
+    await pantalla.elegir(foto("foto", tipo));
+    assert.equal(pantalla.texto(), limpio);
+    assert.equal(pantalla.miniaturas().length, 1);
+  }
+});
+
+test("se sube la foto preparada, en JPG, y no el archivo elegido", async () => {
+  const elegida = foto("IMG_0042.PNG", "image/png");
+  const preparada = jpg(1200, 900);
+  const recibidas = espia<[File]>();
+  const pantalla = await montar({ preparar: async (archivo) => { recibidas(archivo); return preparada; } });
+  await pantalla.elegir(elegida);
+  assert.deepEqual(recibidas.llamadas, [[elegida]], "la foto elegida no pasó por el preparador");
+  assert.equal(resolveObjectURL(pantalla.miniaturas()[0]!)?.size, preparada.size, "la miniatura no puede cargar la foto original entera");
+  await pantalla.enviar();
+
+  assert.equal(pantalla.subidas.llamadas.length, 1, pantalla.texto());
+  const [ruta, cuerpo] = pantalla.subidas.llamadas[0]!;
+  assert.equal(cuerpo, preparada, "se subió el archivo tal como se eligió");
+  assert.match(ruta, new RegExp(`^review-media/${USUARIO}/${VENTA}/\\d+-0\\.jpg$`), "la foto preparada es un JPG y su ruta tiene que decirlo");
+  assert.deepEqual(pantalla.publicadas.llamadas[0]?.[0].fotos, [`${PUBLICAS}/${ruta}`]);
+});
+
+test("una foto de 12 MB del teléfono entra, y se sube ligera y solo con la imagen", async () => {
+  const pantalla = await montar({ navegador: navegadorCon(3024, 4032) });
+  const original = jpg(3024, 4032, { datos: "Exif del telefono", peso: 12 * 1024 * 1024 });
+  await pantalla.elegir(new File([original], "IMG_0042.jpg", { type: "image/jpeg" }));
+  await pantalla.enviar();
+
+  assert.equal(pantalla.subidas.llamadas.length, 1, pantalla.texto());
+  const cuerpo = pantalla.subidas.llamadas[0]![1];
+  assert.ok(cuerpo.size <= TOPE_DEL_ALMACEN, `pesa ${cuerpo.size} y el almacén guarda hasta ${TOPE_DEL_ALMACEN}`);
+  assert.deepEqual(await readProductImageMetadata(cuerpo), { type: "image/jpeg", width: 900, height: 1200 });
+  assert.ok(!Buffer.from(await cuerpo.arrayBuffer()).includes("Exif"), "se subió algo más que la imagen");
+});
+
+test("la foto que no se puede preparar no se sube y se dice como en Publicar; las demás siguen", async () => {
+  const preparada = jpg(1200, 900);
+  const pantalla = await montar({
+    preparar: async ({ name }) => {
+      if (name === "rota.jpg") throw new Error("No pudimos decodificar esta foto. Prueba con otro JPG, PNG o WebP.");
+      return preparada;
+    },
+  });
+  const campo = await pantalla.elegir(foto("rota.jpg"), foto("buena.jpg"));
+  assert.match(pantalla.texto(), /rota\.jpg: No pudimos decodificar esta foto\. Prueba con otro JPG, PNG o WebP\./);
+  assert.equal(campo.value, "", "si el campo guarda la foto, elegirla otra vez no hace nada");
+  assert.equal(pantalla.miniaturas().length, 1);
+  await pantalla.enviar();
+  assert.deepEqual(pantalla.subidas.llamadas.map(([, cuerpo]) => cuerpo), [preparada]);
+});
+
+test("un fallo que no es del preparador se dice en español, sin el texto interno", async () => {
+  const pantalla = await montar({ preparar: async () => { throw new TypeError("undefined is not an object"); } });
+  await pantalla.elegir(foto("foto.jpg"));
+  assert.match(pantalla.texto(), /foto\.jpg: No pudimos preparar el archivo\./);
+  assert.doesNotMatch(pantalla.texto(), /undefined/);
+});
+
+test("mientras se prepara una foto, la reseña no se puede enviar sin ella", async () => {
+  let entregar: (foto: Blob) => void = () => undefined;
+  const pantalla = await montar({ preparar: () => new Promise((listo) => { entregar = listo; }) });
+  await pantalla.calificar();
+  assert.equal(pantalla.desactivado("Enviar reseña"), false);
+
+  const eligiendo = pantalla.elegir(foto("IMG_0042.jpg"));
+  assert.equal(pantalla.desactivado("Enviar reseña"), true, "se puede enviar la reseña y la foto se queda fuera");
+  assert.equal(pantalla.desactivado("Preparando…"), true);
+
+  entregar(jpg(1200, 900));
+  await eligiendo;
+  assert.equal(pantalla.miniaturas().length, 1);
+  assert.equal(pantalla.desactivado("Enviar reseña"), false);
+  assert.equal(pantalla.desactivado("Agregar"), false);
+});
+
+test("mientras se envía la reseña no se agregan fotos, que ya no irían en ella", async () => {
+  const alSubirla: boolean[] = [];
+  const pantalla = await montar({ alSubir: () => { alSubirla.push(pantalla.desactivado("Agregar")); } });
+  await pantalla.elegir(foto("IMG_0042.jpg"));
+  await pantalla.enviar();
+  assert.deepEqual(alSubirla, [true]);
 });
