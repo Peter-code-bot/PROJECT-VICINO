@@ -8,7 +8,8 @@
  * Antes de fiarse de una prueba hecha con este arnes:
  *
  * - De cada funcion se carga la ULTIMA `create [or replace] function` entre
- *   todos los archivos de ARCHIVOS_FUENTE, en ese orden.
+ *   todos los archivos de ARCHIVOS_FUENTE, en ese orden, con sus comentarios:
+ *   el md5 del cuerpo es el de la base real (lo comparan los DO $freno$).
  * - 20261003213000 (tienda) reescribio en produccion, con un bloque DO
  *   (pg_get_functiondef + regexp_replace), feed_muro_comunidad,
  *   notificar_comentario_de_comunidad y solicitar_union_comunidad: cambio
@@ -33,8 +34,8 @@
  *   rendimiento.
  * - Como en Supabase: zona UTC, service_role con BYPASSRLS y todo lo de
  *   public, y lo que se crea despues de la base (las migraciones de
- *   organizadores y de indices y cursores) nace con privilegios para anon y
- *   authenticated hasta que la migracion los revoque.
+ *   organizadores, de indices y cursores y de al eliminar) nace con
+ *   privilegios para anon y authenticated hasta que la migracion los revoque.
  * - En PGlite session_user siempre es postgres: las guardas que miran
  *   session_user (la de delete_user_data) aqui siempre pasan.
  */
@@ -94,6 +95,8 @@ export const FUNCIONES_REALES: readonly string[] = [
   "public.resolver_solicitud_union",
   "public.nombrar_moderador_comunidad",
   "public.quitar_moderador_comunidad",
+  "public.archivar_comunidad",
+  "public.mis_solicitudes_union",
   "public.publicar_en_comunidad",
   "public.eliminar_publicacion_comunidad",
   "public.feed_muro_comunidad",
@@ -116,6 +119,8 @@ export const MIGRACION_ORGANIZADORES =
   "supabase/migrations/20261214120000_comunidades_organizadores.sql";
 export const MIGRACION_INDICES_Y_CURSORES =
   "supabase/migrations/20261221234500_comunidades_indices_y_cursores.sql";
+export const MIGRACION_AL_ELIMINAR =
+  "supabase/migrations/20261222220000_comunidades_al_eliminar.sql";
 
 type RolDeSesion = "authenticated" | "anon" | "service_role";
 const ROLES_DE_SESION: readonly RolDeSesion[] = ["authenticated", "anon", "service_role"];
@@ -143,6 +148,8 @@ const EJECUTAN: Readonly<Record<string, readonly RolDeSesion[]>> = {
   "public.resolver_solicitud_union": ["authenticated"],
   "public.nombrar_moderador_comunidad": ["authenticated"],
   "public.quitar_moderador_comunidad": ["authenticated"],
+  "public.archivar_comunidad": ["authenticated"],
+  "public.mis_solicitudes_union": ["authenticated"],
   "public.publicar_en_comunidad": ["authenticated"],
   "public.eliminar_publicacion_comunidad": ["authenticated"],
   "public.feed_muro_comunidad": ["authenticated"],
@@ -154,13 +161,17 @@ const EJECUTAN: Readonly<Record<string, readonly RolDeSesion[]>> = {
 // Extractores
 // ---------------------------------------------------------------------------
 
-/** Las lineas que empiezan con `--` quedan en blanco (se conservan los saltos). */
-function sinComentarios(sql: string): string {
+/** Cambia cada linea que empieza con `--` por lo que diga `por` (se conservan los saltos). */
+function cambiarComentarios(sql: string, por: (linea: string) => string): string {
   return sql
     .split("\n")
-    .map((linea) => (linea.trimStart().startsWith("--") ? "" : linea))
+    .map((linea) => (linea.trimStart().startsWith("--") ? por(linea) : linea))
     .join("\n");
 }
+/** Las lineas que empiezan con `--` quedan en blanco. */
+const sinComentarios = (sql: string): string => cambiarComentarios(sql, () => "");
+/** Las lineas que empiezan con `--`, tapadas con espacios: cada caracter sigue en su posicion. */
+const conComentariosTapados = (sql: string): string => cambiarComentarios(sql, (linea) => " ".repeat(linea.length));
 
 function escapar(texto: string): string {
   return texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -196,11 +207,12 @@ function finDeFuncion(texto: string, desde: number): number | null {
 
 /**
  * La ULTIMA `create [or replace] function <nombre>(` del texto, hasta el
- * cierre de su dollar quote y el `;`. Ignora las lineas que empiezan con `--`.
- * `nombre` va con esquema (si no, lanza); con `public.` tambien encuentra la
- * definicion sin esquema. null si no esta.
+ * cierre de su dollar quote y el `;`, tal cual esta escrita. Al buscarla
+ * ignora las lineas que empiezan con `--`. `nombre` va con esquema (si no,
+ * lanza); con `public.` tambien encuentra la definicion sin esquema. null si
+ * no esta.
  */
-export function extraerFuncion(sql: string, nombre: string): string | null {
+function extraerFuncionTalCual(sql: string, nombre: string): string | null {
   const partes = /^([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)$/i.exec(nombre);
   if (!partes?.[1] || !partes[2]) {
     throw new Error(`extraerFuncion: "${nombre}" debe ir como esquema.funcion`);
@@ -214,12 +226,18 @@ export function extraerFuncion(sql: string, nombre: string): string | null {
     String.raw`^[ \t]*create\s+(?:or\s+replace\s+)?function\s+${prefijo}${escapar(funcion)}\s*\(`,
     "gim",
   );
-  const texto = sinComentarios(sql);
+  const texto = conComentariosTapados(sql);
   const inicio = ultimoInicio(texto, patron);
   if (inicio === null) return null;
   const fin = finDeFuncion(texto, inicio);
   if (fin === null) throw new Error(`extraerFuncion: la definicion de ${nombre} no cierra`);
-  return texto.slice(inicio, fin);
+  return sql.slice(inicio, fin);
+}
+
+/** extraerFuncionTalCual con las lineas de comentario en blanco. */
+export function extraerFuncion(sql: string, nombre: string): string | null {
+  const definicion = extraerFuncionTalCual(sql, nombre);
+  return definicion === null ? null : sinComentarios(definicion);
 }
 
 /** La ultima `create trigger <nombre>` del texto, hasta su `;`. null si no esta. */
@@ -620,7 +638,7 @@ export async function crearBaseComunidades(): Promise<PGlite> {
   const fuentes = await Promise.all(ARCHIVOS_FUENTE.map((archivo) => leerMigracion(raiz, archivo)));
   const funciones = FUNCIONES_REALES.map((nombre) => ({
     nombre,
-    sql: ultimaDefinicion(fuentes, nombre, extraerFuncion),
+    sql: ultimaDefinicion(fuentes, nombre, extraerFuncionTalCual),
   }));
   const triggers = TRIGGERS_REALES.map((nombre) => ({
     nombre,
@@ -685,9 +703,14 @@ export function crearBaseSoloOrganizadores(): Promise<PGlite> {
   return crearBaseCon([MIGRACION_ORGANIZADORES]);
 }
 
-/** crearBaseComunidades + MIGRACION_ORGANIZADORES + MIGRACION_INDICES_Y_CURSORES. */
-export function crearBaseConOrganizadores(): Promise<PGlite> {
+/** La anterior + MIGRACION_INDICES_Y_CURSORES: la base sobre la que se aplica MIGRACION_AL_ELIMINAR. */
+export function crearBaseConIndicesYCursores(): Promise<PGlite> {
   return crearBaseCon([MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES]);
+}
+
+/** Todas las migraciones de comunidades: la base de hoy. */
+export function crearBaseConOrganizadores(): Promise<PGlite> {
+  return crearBaseCon([MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES, MIGRACION_AL_ELIMINAR]);
 }
 
 // ---------------------------------------------------------------------------
