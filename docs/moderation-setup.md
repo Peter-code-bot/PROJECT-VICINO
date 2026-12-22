@@ -135,9 +135,9 @@ O desde el Dashboard: Database > Migrations > Apply.
 > única forma de no perderla al recrear el proyecto.
 
 ### 2.6 Asignar rol admin
-Desde el panel: `/admin/users` → «Hacer Admin» o «Hacer Mod», con el segundo
-factor verificado (2.8) y la clave de seguridad del panel
-(`ADMIN_SECURITY_PASSWORD`, solo en el entorno de Vercel).
+Desde el panel: `/admin/users` → «Hacer Admin» o «Hacer Mod», y la clave de
+seguridad del panel (`ADMIN_SECURITY_PASSWORD`, solo en el entorno de Vercel).
+Si el segundo factor está prendido (2.8), también lo pide.
 Es el único camino para una sesión: desde `20261118120000` ni `make_admin`
 ni `manage_user_role` se pueden llamar desde un cliente (ver
 `docs/ADMIN-USUARIOS-2026-11-18.md`).
@@ -159,8 +159,20 @@ pnpm install
 La dep `resend` ya quedó añadida a `apps/web/package.json`.
 
 ### 2.8 Segundo factor de los admins
+**Nace apagado.** Mientras siga así, de la tabla solo lo piden las métricas de
+producto. Se prende y se apaga en el SQL Editor de Supabase, y vale desde la
+siguiente acción:
+
+```sql
+UPDATE vicino_guard.segundo_factor_panel SET exigir = true WHERE id;   -- prender
+UPDATE vicino_guard.segundo_factor_panel SET exigir = false WHERE id;  -- apagar
+```
+
+La base no deja prenderlo mientras a un admin le falte configurar el suyo.
+Apágalo antes de quitar la pantalla o de volver a una versión sin ella.
+
 Cada admin lo configura una vez en `/admin/segundo-factor` con una app de
-autenticación. Después, en cada sesión nueva, escribe el código una vez y ya
+autenticación. Prendido, en cada sesión nueva escribe el código una vez y ya
 puede hacer lo que lo pide:
 
 | Acción | Además del segundo factor | Dónde se comprueba |
@@ -179,7 +191,7 @@ piden solo el rol (`actividad_panel_privada.es_admin_panel()`).
 **Sesiones:** al configurarlo se cierran las demás sesiones de esa cuenta.
 Desde entonces, una sesión nueva sin código dura 15 minutos, también en la app;
 con el código, lo de siempre. El plazo lo pone Supabase (Authentication →
-Multi-Factor → «Limit duration of AAL1 sessions»).
+Multi-Factor → «Limit duration of AAL1 sessions») y no depende del interruptor.
 
 **Teléfono perdido:** en el Dashboard de Supabase, Authentication → Users → la
 cuenta → Danger zone → «Remove MFA factors». Si fue un robo, que cambie también
@@ -203,8 +215,8 @@ infantil`:
    - Online: https://www.gob.mx/sspc/acciones-y-programas/ciberseguridad
 4. **Obtener folio o expediente** de la autoridad.
 5. **Registrar en panel admin:** `/admin/moderation/critical` → marcar el
-   reporte con el folio + notas. Pide el segundo factor (2.8) y la clave del
-   panel.
+   reporte con el folio + notas. Pide la clave del panel y, si está prendido,
+   el segundo factor (2.8).
 6. **Conservar comprobantes ≥ 5 años** (carpeta legal segura).
 
 ---

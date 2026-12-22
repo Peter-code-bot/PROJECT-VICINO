@@ -588,13 +588,17 @@ async function main() {
       // Como seria una funcion que ocultara cuentas dentro de la sesion de una persona. Hoy no hay ninguna.
       await db.exec(`CREATE FUNCTION public.oculta_de_prueba(p uuid) RETURNS void LANGUAGE sql SECURITY DEFINER
         SET search_path = '' AS $$ UPDATE public.profiles SET is_hidden = true WHERE id = p $$`);
-      const cuenta = await nuevaCuenta(db);
-      const ocultar = () => como(db, { sub: persona, aal: "aal1" }, () => db.query("SELECT public.oculta_de_prueba($1)", [cuenta]));
-      await assert.rejects(ocultar, pideSegundoFactor);
-      await comoDueno(db, APAGAR);
-      await ocultar();
-      assert.equal(await oculto(db, "profiles", cuenta), true);
-      await comoDueno(db, PRENDER);
+      // Las dos ultimas son sesiones de la API sin usuario: el rol basta para pedirselo.
+      const sesiones: Sesion[] = [{ sub: persona, aal: "aal1" }, { sub: null }, { sub: null, rol: "anon" }];
+      for (const sesion of sesiones) {
+        const cuenta = await nuevaCuenta(db);
+        const ocultar = () => como(db, sesion, () => db.query("SELECT public.oculta_de_prueba($1)", [cuenta]));
+        await assert.rejects(ocultar, pideSegundoFactor, JSON.stringify(sesion));
+        await comoDueno(db, APAGAR);
+        await ocultar();
+        assert.equal(await oculto(db, "profiles", cuenta), true);
+        await comoDueno(db, PRENDER);
+      }
       await db.exec("DROP FUNCTION public.oculta_de_prueba(uuid)");
     });
 

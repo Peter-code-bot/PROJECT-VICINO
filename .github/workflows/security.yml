@@ -310,9 +310,10 @@ jobs:
       # para admins, que al verificar se vuelve a la pagina del panel y que el
       # QR, la clave y el enlace quedan fuera de la grabacion de Sentry.
       # Y que recuperar la contrasena con segundo factor diga que hacer.
-      # Las dos primeras van en la base (20261223100000 y 20261223110000):
-      # suspender, registrar una denuncia y resolver una disputa piden aal2
-      # tambien ahi, y los agregados del panel siguen pidiendo solo el rol.
+      # Las dos primeras van en la base (20261223100000 y 20261223110000): el
+      # interruptor nace apagado y no se deja prender si a un admin le falta el
+      # suyo; prendido, suspender, registrar una denuncia y resolver una disputa
+      # piden aal2 tambien ahi. Los agregados del panel piden solo el rol.
       - name: Segundo factor de admins
         run: |
           pnpm exec tsx scripts/test-segundo-factor-acciones-sql.ts
