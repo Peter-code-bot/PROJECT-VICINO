@@ -245,9 +245,9 @@ jobs:
           cd apps/web && node --import tsx --test lib/geo/escritura-ubicacion.test.ts lib/geo/ubicacion-publica.test.ts lib/geo/map-coverage.exacta.test.ts app/api/products/location-map.route.test.ts app/api/publications/map/coverage/route.v4.test.ts
 
       # Funciones SQL del mapa, de la v1 a la v5: lo que ven los demas no trae el
-      # punto exacto, la direccion ni el nombre; la cobertura, los grupos y sus
-      # paginas; quien puede ejecutar cada version; y la reversion de la v5.
-      # PGlite con sustitutos de PostGIS.
+      # punto exacto, la direccion ni el nombre de la persona detras de un negocio;
+      # la cobertura, los grupos y sus paginas; quien puede ejecutar cada version;
+      # y la reversion de la v5. PGlite con sustitutos de PostGIS.
       - name: Funciones SQL del mapa
         run: pnpm exec tsx scripts/test-s13-map-sql.ts
 
