@@ -224,6 +224,24 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     tachar: { p_numero_mostrado: "+00 000 000 0000" },
     dejar: { p_negocio_id: ID_FILA, p_phone_number_id: "000000000000000", p_waba_id: "000000000000000" },
   },
+  // Bandeja de Instagram y Messenger.
+  ingerir_webhook_meta: {
+    tachar: { p_cuerpo: `{"object":"instagram","entry":[{"messaging":[{"sender":{"id":"0000000000"},"message":{"text":"${TEXTO_LIBRE}"}}]}]}` },
+    dejar: { p_firma: `sha256=${"0".repeat(64)}` },
+  },
+  preparar_envio_meta: { tachar: { p_texto: TEXTO_LIBRE }, dejar: { p_conversacion_id: ID_FILA } },
+  cerrar_envio_meta: {
+    tachar: { p_mid: "m_SINTETICO0000000000000000", p_error_detalle: "Detalle sintetico: la persona 0000000000 no recibe" },
+    dejar: { p_mensaje_id: ID_FILA, p_error_codigo: 2534022 },
+  },
+  guardar_perfil_conversacion_meta: {
+    tachar: { p_nombre: NOMBRE, p_usuario: USUARIO },
+    dejar: { p_conversacion_id: ID_FILA },
+  },
+  conectar_canal_meta: {
+    tachar: { p_nombre_mostrado: NEGOCIO },
+    dejar: { p_negocio_id: ID_FILA, p_plataforma: "instagram", p_cuenta_id: "000000000000000", p_pagina_id: "000000000000000" },
+  },
 };
 
 /** Los textos de un valor, a cualquier profundidad: lo que no puede aparecer en lo que se manda. */

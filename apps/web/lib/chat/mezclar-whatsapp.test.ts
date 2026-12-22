@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mezclarPorFecha } from "./mezclar-whatsapp";
 
 const chat = (id: string, updated_at: string | null) => ({ id, updated_at });
-const wa = (id: string, ultimo_mensaje_at: string | null) => ({ id, ultimo_mensaje_at });
+const wa = (id: string, updated_at: string | null) => ({ id, updated_at });
 type Chat = ReturnType<typeof chat>;
 type Wa = ReturnType<typeof wa>;
 const ids = (filas: ReturnType<typeof mezclarPorFecha<Chat, Wa>>) =>
@@ -21,6 +21,14 @@ test("intercala por fecha, la mas reciente arriba", () => {
 test("a igual fecha gana el chat de VICINO y lo que no tiene fecha va al final", () => {
   const filas = mezclarPorFecha([chat("a", "2026-12-18T05:00:00Z")], [wa("x", "2026-12-18T05:00:00Z"), wa("z", null)]);
   assert.deepEqual(ids(filas), ["v:a", "w:x", "w:z"]);
+});
+
+test("las de varias redes llegan una tras otra y quedan por fecha", () => {
+  const filas = mezclarPorFecha(
+    [chat("a", "2026-12-18T05:00:00Z")],
+    [wa("whatsapp", "2026-12-18T04:00:00Z"), wa("sin fecha", null), wa("instagram", "2026-12-18T06:00:00Z")],
+  );
+  assert.deepEqual(ids(filas), ["w:instagram", "v:a", "w:whatsapp", "w:sin fecha"]);
 });
 
 test("sin conversaciones de WhatsApp la lista queda igual que antes", () => {

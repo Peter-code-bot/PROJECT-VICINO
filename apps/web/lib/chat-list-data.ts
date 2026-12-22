@@ -1,9 +1,12 @@
 import "server-only";
 import * as Sentry from "@sentry/nextjs";
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import type { ContextoChat } from "@/lib/chat/contexto";
 import { listaDeChats, type ChatDeLista } from "@/lib/chat/lista-core";
+import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
+import { completarNombres } from "@/lib/redes/nombres";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 
 /**
@@ -14,27 +17,26 @@ import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
  */
 export type ChatListContext = ContextoChat;
 
-/** Lo que /chat pinta de la cuenta con sesion: sus chats de VICINO y sus conversaciones de WhatsApp. */
+/** Lo que /chat pinta de la cuenta con sesion: sus chats de VICINO y sus conversaciones de otras redes. */
 export interface ListaDeChatsDeSesion {
   userId: string;
-  value: { visibleChats: ChatDeLista[]; userId: string; whatsapp: WhatsAppEnLista };
+  value: { visibleChats: ChatDeLista[]; userId: string; whatsapp: EnLista<WhatsAppChatItem>; redes: EnLista<RedChatItem> };
 }
 
 /**
  * La consulta de chats vive en lib/chat/lista-core.ts, que tambien corre en el
- * navegador (la lista de cada cuenta guardada). Las conversaciones de WhatsApp
- * se leen solo aqui, con la sesion de la cookie: son del negocio con sesion y
- * salen en la misma lista, con su etiqueta.
+ * navegador (la lista de cada cuenta guardada). Las conversaciones de WhatsApp,
+ * Instagram y Messenger se leen solo aqui, con la sesion de la cookie: son del
+ * negocio con sesion y salen en la misma lista, con su etiqueta.
  */
 export async function getChatList(ctx?: ChatListContext): Promise<ListaDeChatsDeSesion | null> {
   // Sin contexto (la ruta /api/session/chats, que no tiene a nadie delante)
   // la sesion se resuelve aqui, como siempre.
   const session = ctx ?? (await resolverSesion());
   if (!session) return null;
-  // En paralelo. Un fallo de WhatsApp no tumba la lista de VICINO:
-  // getWhatsAppChats lo reporta y lo marca en `error`.
-  const [lista, whatsapp] = await Promise.all([listaDeChats(session), getWhatsAppChats(session)]);
-  return { userId: lista.userId, value: { ...lista.value, whatsapp } };
+  // En paralelo. Un fallo de otra red no tumba la lista de VICINO.
+  const [lista, whatsapp, redes] = await Promise.all([listaDeChats(session), getWhatsAppChats(session), getRedesChats(session)]);
+  return { userId: lista.userId, value: { ...lista.value, whatsapp, redes } };
 }
 
 /** Lo que la lista de /chat necesita de cada conversacion de WhatsApp. */
@@ -47,17 +49,30 @@ export interface WhatsAppChatItem {
   no_leidos: number;
 }
 
+/** Lo que la lista de /chat necesita de cada conversacion de Instagram o Messenger. */
+export interface RedChatItem {
+  id: string;
+  plataforma: string;
+  nombre_perfil: string | null;
+  usuario_perfil: string | null;
+  /** null mientras no se sepa como se llama: ver lib/redes/nombres.ts. */
+  perfil_consultado_at: string | null;
+  ultimo_mensaje_texto: string | null;
+  ultimo_mensaje_at: string | null;
+  no_leidos: number;
+}
+
 /**
- * `null` cuando la bandeja esta apagada o el usuario no tiene un numero
- * conectado: la lista se pinta igual que siempre y no abre la suscripcion de
- * WhatsApp. Un fallo al leer NO tumba la lista de chats (seria perder los
- * chats de VICINO por culpa de WhatsApp): se reporta y se marca `error`.
+ * `null` cuando su bandeja esta apagada o el usuario no tiene una cuenta
+ * conectada: la lista se pinta igual que siempre y no abre la suscripcion de
+ * esa red. Un fallo al leer NO tumba la lista de chats (seria perder los
+ * chats de VICINO por culpa de otra red): se reporta y se marca `error`.
  */
-export type WhatsAppEnLista = { conversaciones: WhatsAppChatItem[]; error: boolean } | null;
+export type EnLista<T> = { conversaciones: T[]; error: boolean } | null;
 
-const LIMITE_WHATSAPP_EN_LISTA = 100;
+const LIMITE_POR_RED = 100;
 
-async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<WhatsAppEnLista> {
+async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<EnLista<WhatsAppChatItem>> {
   if (!BANDEJA_WHATSAPP_ACTIVA) return null;
   try {
     // La RLS ya limita ambas tablas al negocio con sesion; el filtro por
@@ -69,13 +84,36 @@ async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<Wha
         .select("id, wa_id, nombre_perfil, ultimo_mensaje_texto, ultimo_mensaje_at, no_leidos")
         .eq("negocio_id", userId)
         .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
-        .limit(LIMITE_WHATSAPP_EN_LISTA),
+        .limit(LIMITE_POR_RED),
     ]);
     if (canal.error || conversaciones.error) throw canal.error ?? conversaciones.error;
     if (!canal.data) return null;
     return { conversaciones: conversaciones.data ?? [], error: false };
   } catch (error) {
     Sentry.captureException(error, { tags: { surface: "chat", query: "chat_list_whatsapp" } });
+    return { conversaciones: [], error: true };
+  }
+}
+
+/** Como getWhatsAppChats, con hasta dos cuentas por negocio: una de Instagram y una de Facebook. */
+async function getRedesChats({ supabase, userId }: ContextoChat): Promise<EnLista<RedChatItem>> {
+  if (!BANDEJA_META_ACTIVA) return null;
+  try {
+    const [canales, conversaciones] = await Promise.all([
+      supabase.from("canales_meta").select("id").eq("negocio_id", userId).throwOnError(),
+      supabase
+        .from("conversaciones_meta")
+        .select("id, plataforma, nombre_perfil, usuario_perfil, perfil_consultado_at, ultimo_mensaje_texto, ultimo_mensaje_at, no_leidos")
+        .eq("negocio_id", userId)
+        .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
+        .limit(LIMITE_POR_RED)
+        .throwOnError(),
+    ]);
+    if (canales.data.length === 0) return null;
+    if (conversaciones.data.some((c) => !c.perfil_consultado_at)) after(() => completarNombres({ supabase, userId }));
+    return { conversaciones: conversaciones.data, error: false };
+  } catch (error) {
+    Sentry.captureException(error, { tags: { surface: "chat", query: "chat_list_redes" } });
     return { conversaciones: [], error: true };
   }
 }

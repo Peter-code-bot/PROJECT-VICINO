@@ -183,6 +183,10 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "cambiar_estado_canal_whatsapp",
   "eliminar_canal_whatsapp",
   "marcar_leida_conversacion_whatsapp",
+  // Bandeja de Instagram y Messenger: lo mismo.
+  "cambiar_estado_canal_meta",
+  "eliminar_canal_meta",
+  "marcar_leida_conversacion_meta",
 ]);
 
 /**

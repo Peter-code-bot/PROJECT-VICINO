@@ -171,6 +171,11 @@ export const webhookWhatsAppRateLimit = makeLimiter("1 m", 600, "rl:wa-webhook",
 // (30 por minuto), porque es ejecutable con la llave anon sin pasar por aqui.
 export const whatsappEnvioRateLimit = makeLimiter("1 m", 30, "rl:wa-envio", false);
 
+// Lo mismo para la bandeja de Instagram y Messenger, con cubetas propias: un pico
+// en una red no debe frenar los mensajes de otra.
+export const webhookMetaRateLimit = makeLimiter("1 m", 600, "rl:meta-webhook", false);
+export const metaEnvioRateLimit = makeLimiter("1 m", 30, "rl:meta-envio", false);
+
 // Reportes de contenido, menos los de seguridad infantil.
 //
 // Por cuenta: tres reportes ocultan algo, y cada uno le da trabajo al equipo.

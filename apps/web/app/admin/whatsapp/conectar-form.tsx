@@ -5,14 +5,15 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { useFormularioQueConserva } from "@/hooks/use-formulario-que-conserva";
 import { sinLanzar } from "@/lib/sin-lanzar";
-import { cambiarEstadoCanalWhatsApp, conectarCanalWhatsApp, eliminarCanalWhatsApp, type EstadoConexion } from "./actions";
+import { cambiarEstadoCanalWhatsApp, conectarCanalWhatsApp, eliminarCanalWhatsApp } from "./actions";
+import type { EstadoConexion } from "./apoyo";
 
-const INICIAL: EstadoConexion = { ok: false, mensaje: null };
+export const INICIAL: EstadoConexion = { ok: false, mensaje: null };
 
-const CAMPO = "w-full rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500";
+export const CAMPO = "w-full rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500";
 
 /** Si la llamada se corta, contesta con la misma forma que las acciones de esta pagina. */
-async function sinCorte(accion: Promise<EstadoConexion>): Promise<EstadoConexion> {
+export async function sinCorte(accion: Promise<EstadoConexion>): Promise<EstadoConexion> {
   const resultado = await sinLanzar(accion);
   return "error" in resultado ? { ok: false, mensaje: resultado.error } : resultado;
 }
@@ -60,7 +61,25 @@ export function ConectarCanalForm() {
   );
 }
 
-export function AccionesCanal({ canalId, activo, etiqueta }: { canalId: string; activo: boolean; etiqueta: string }) {
+interface AccionesCanalProps {
+  canalId: string;
+  activo: boolean;
+  etiqueta: string;
+  /** Lo que se borra al desconectar, ademas de sus conversaciones. */
+  que?: string;
+  cambiarEstado?: (canalId: string, activo: boolean) => Promise<EstadoConexion>;
+  eliminar?: (canalId: string) => Promise<EstadoConexion>;
+}
+
+/** Sin acciones propias son las de un numero de WhatsApp; /admin/redes pasa las suyas. */
+export function AccionesCanal({
+  canalId,
+  activo,
+  etiqueta,
+  que = "el número",
+  cambiarEstado = cambiarEstadoCanalWhatsApp,
+  eliminar = eliminarCanalWhatsApp,
+}: AccionesCanalProps) {
   const [pendiente, start] = useTransition();
   const [resultado, setResultado] = useState<EstadoConexion | null>(null);
 
@@ -84,7 +103,7 @@ export function AccionesCanal({ canalId, activo, etiqueta }: { canalId: string; 
             ) {
               return;
             }
-            ejecutar(() => cambiarEstadoCanalWhatsApp(canalId, !activo));
+            ejecutar(() => cambiarEstado(canalId, !activo));
           }}
         >
           {activo ? "Pausar" : "Reactivar"}
@@ -95,8 +114,8 @@ export function AccionesCanal({ canalId, activo, etiqueta }: { canalId: string; 
           variant="danger"
           loading={pendiente}
           onClick={() => {
-            if (!window.confirm(`Desconectar ${etiqueta}: se borran el número, sus conversaciones y sus mensajes. No se puede deshacer. ¿Continuar?`)) return;
-            ejecutar(() => eliminarCanalWhatsApp(canalId));
+            if (!window.confirm(`Desconectar ${etiqueta}: se borran ${que}, sus conversaciones y sus mensajes. No se puede deshacer. ¿Continuar?`)) return;
+            ejecutar(() => eliminar(canalId));
           }}
         >
           Desconectar

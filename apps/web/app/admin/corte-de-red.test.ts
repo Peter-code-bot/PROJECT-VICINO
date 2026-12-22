@@ -27,7 +27,7 @@ async function abrir(archivo: string, componente: string, props: object, accione
   const refrescos: true[] = [];
   const pintor = pintorDeCliente();
   const modulo = await cargarReal<Record<string, Componente>>(`app/admin/${archivo}`, {
-    aislarEntrada: { reales: ["@/lib/utils", "@/lib/sin-lanzar", "@/hooks/use-formulario-que-conserva"] },
+    aislarEntrada: { reales: ["@/lib/utils", "@/lib/sin-lanzar", "@/hooks/use-formulario-que-conserva", "../whatsapp/conectar-form"] },
     globales: {
       window: { confirm: () => true },
       FormData: class {
@@ -94,6 +94,16 @@ for (const { nombre, archivo, componente, accion, rechazo, motivo, exito, hecho 
     motivo: "No hay ningún perfil con el usuario @ana.",
     exito: { ok: true, mensaje: "Número conectado a Ana." },
     hecho: "Número conectado a Ana.",
+  },
+  {
+    nombre: "conectar una pagina de Facebook",
+    archivo: "redes/conectar-form.tsx",
+    componente: "ConectarPaginaForm",
+    accion: "conectarPagina",
+    rechazo: { ok: false, mensaje: "Meta no dejó leer esa página." },
+    motivo: "Meta no dejó leer esa página.",
+    exito: { ok: true, mensaje: "Messenger conectado a Ana." },
+    hecho: "Messenger conectado a Ana.",
   },
   {
     nombre: "agregar un vendedor al piloto de pagos",

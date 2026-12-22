@@ -27,9 +27,10 @@
  *       (Storage.setItem and removeItem of vicino_cuentas_v1), so the inbox is not
  *       unmounted before it can notify. The real app never does that.
  *   2   the skeleton follows the filter.
- *   9   the active account's WhatsApp conversations: interleaved by date, with
- *       their own label and thread, without a menu, and counted in «Todas» and in
- *       the active account's filter, never in a dormant one's.
+ *   9   the active account's WhatsApp, Instagram and Messenger conversations:
+ *       interleaved by date, with their own label and thread, without a menu, and
+ *       counted in «Todas» and in the active account's filter, never in a dormant
+ *       one's.
  *   R65 navigator.locks rejects before it runs the task: the dormant account still
  *       loads through the per-tab fallback and Sentry receives candado_rechazo
  *       once. This is the only committed browser check that reaches the real lock
@@ -50,12 +51,12 @@
  * WHAT IT DEPENDS ON. It bundles real sources from strings that tsc does not
  * check. Whoever changes any of these must run it:
  *   - components/chat/bandeja-unificada.tsx: props activa, chatsDeActiva,
- *     whatsappDeActiva, alOcultarDeActiva, alVencida and vacio; the texts «No pudimos cargar los
+ *     externasDeActiva, alOcultarDeActiva, alVencida and vacio; the texts «No pudimos cargar los
  *     chats de <cuenta>. Reintentando.», «Cargando tus chats», «Para <cuenta> · »,
  *     «Chat general»; the role=group aria-label «Filtrar por cuenta»;
  *   - app/(marketplace)/chat/chat-item-card.tsx (its ./actions import is replaced
- *     by a stub with hideChat) and the row links /chat/<id> and
- *     /chat/whatsapp/<id>;
+ *     by a stub with hideChat) and the row links /chat/<id>,
+ *     /chat/whatsapp/<id> and /chat/redes/<id>;
  *   - hooks/use-no-leidos-cuentas.ts: NoLeidosCuentasContext with { porCuenta,
  *     revision } (a Map of userId to a counter);
  *   - lib/cuentas (boveda key vicino_cuentas_v1, llavero, candado, puertos,
@@ -127,13 +128,19 @@ async function main() {
     // Y uno sin producto.
     chat("c4", PEDRO, LUPE, "2026-12-05T18:00:00Z", 0, 0, null),
   ];
-  // Las conversaciones de WhatsApp de A, ya como filas (filaDeWhatsApp). El
-  // nombre y el mensaje son largos: a 375 px se recortan, no empujan la tarjeta.
-  const DE_WHATSAPP = [{
-    id: "w1", updated_at: "2026-12-06T10:50:00Z", unread: 2, productoTitulo: null,
-    otherUser: { id: "5212220000001", nombre: "María Fernanda de la Rosa", foto: null },
-    vistaPrevia: "¿Siguen abiertos? Quiero dos órdenes para llevar y una sin cebolla",
-  }];
+  // Las conversaciones de otras redes de A, ya como filas (filaDeWhatsApp y
+  // filaDeRed). Los nombres y los mensajes son largos: a 375 px se recortan, no
+  // empujan la tarjeta.
+  const externa = (id, origen, updated_at, unread, nombre, vistaPrevia) => ({
+    id, origen, updated_at, unread, productoTitulo: null, otherUser: { id, nombre, foto: null }, vistaPrevia,
+  });
+  const EXTERNAS = [
+    externa("w1", "whatsapp", "2026-12-06T10:50:00Z", 2, "María Fernanda de la Rosa", "¿Siguen abiertos? Quiero dos órdenes para llevar y una sin cebolla"),
+    externa("i1", "instagram", "2026-12-06T10:55:00Z", 1, "@panaderia.la.esquina.de.puebla", "Vi su historia, ¿todavía tienen conchas de vainilla para mañana?"),
+    externa("m1", "messenger", "2026-12-06T10:45:00Z", 0, "Francisco Javier Hernández", "[foto]"),
+  ];
+  const RUTA_DE_EXTERNA = { w1: "/chat/whatsapp/w1", i1: "/chat/redes/i1", m1: "/chat/redes/m1" };
+  const NOMBRE_DE_EXTERNA = { w1: "WhatsApp", i1: "Instagram", m1: "Messenger" };
   const BOVEDA = [    { userId: A, email: "pedro@correo.invalid", nombre: "Pedro", username: null, foto: null, accessToken: jwt(A), refreshToken: "r-a", ultimoUso: 2000 },
     { userId: B, email: "lupe@correo.invalid", nombre: "Tacos Lupe", username: null, foto: null, accessToken: TOKEN_B, refreshToken: "r-b", ultimoUso: 1000 },
   ];
@@ -182,7 +189,7 @@ async function main() {
     return React.createElement(NoLeidosCuentasContext.Provider, { value: { porCuenta: new Map(), revision } },
       React.createElement("div", { id: "lista", className: "max-w-2xl mx-auto px-4 pt-2 pb-8 sm:pt-4" },
         React.createElement("h1", { className: "mb-5 font-heading text-2xl font-bold text-[color:var(--fg)]" }, "Mensajes"),
-        React.createElement(BandejaUnificada, { activa: d.A, chatsDeActiva: d.deA, whatsappDeActiva: d.whatsapp, alOcultarDeActiva,
+        React.createElement(BandejaUnificada, { activa: d.A, chatsDeActiva: d.deA, externasDeActiva: d.externas, alOcultarDeActiva,
           alVencida, vacio: React.createElement("p", { id: "vacio" }, "Sin conversaciones") })));
   }
   createRoot(document.getElementById("root")).render(React.createElement(Arnes));
@@ -220,7 +227,7 @@ async function main() {
    * Abre la bandeja. `postgrest`: "retenida" deja cada peticion de B colgada
    * hasta soltarla desde aqui; si no, la funcion que contesta.
    */
-  async function abrir({ ancho = 375, alto = 812, deA = DE_A, whatsapp = [], postgrest, reloj = false, boveda = BOVEDA, authRechaza = false, authRefresca = false, locksRechaza = false }) {
+  async function abrir({ ancho = 375, alto = 812, deA = DE_A, externas = [], postgrest, reloj = false, boveda = BOVEDA, authRechaza = false, authRefresca = false, locksRechaza = false }) {
     const authPeticiones = [];
     const contexto = await navegador.newContext({ viewport: { width: ancho, height: alto } });
     const pagina = await contexto.newPage();
@@ -265,7 +272,7 @@ async function main() {
     await pagina.evaluate(([boveda, datos]) => {
       window.localStorage.setItem("vicino_cuentas_v1", JSON.stringify(boveda));
       window.__datos = datos;
-    }, [boveda, { A, deA, whatsapp }]);
+    }, [boveda, { A, deA, externas }]);
     await pagina.addStyleTag({ content: css });
     await pagina.addScriptTag({ content: js });
     const soltarTodas = (respuesta) => { for (const soltar of colgadas.splice(0)) soltar(respuesta); };
@@ -584,14 +591,15 @@ async function main() {
   }
 
   // ---------------------------------------------------------------------------
-  // Caso 9: WhatsApp (#170) en la bandeja. Las conversaciones del numero de la
-  // activa salen por fecha entre los chats, con su etiqueta y su propio hilo, sin
-  // menu, y solo bajo «Todas» y el filtro de la activa.
+  // Caso 9: WhatsApp (#170), Instagram y Messenger en la bandeja. Las
+  // conversaciones de las cuentas de la activa salen por fecha entre los chats, con
+  // su etiqueta y su propio hilo, sin menu, y solo bajo «Todas» y el filtro de la
+  // activa.
   // ---------------------------------------------------------------------------
   for (const [nombre, ancho, alto] of [["375x812", 375, 812], ["1280x800", 1280, 800]]) {
     for (const tema of ["claro", "oscuro"]) {
-      const caso = `9 whatsapp de la activa ${nombre} ${tema}`;
-      const { contexto, pagina, consola, fuera } = await abrir({ ancho, alto, whatsapp: DE_WHATSAPP, postgrest: OK_B });
+      const caso = `9 otras redes de la activa ${nombre} ${tema}`;
+      const { contexto, pagina, consola, fuera } = await abrir({ ancho, alto, externas: EXTERNAS, postgrest: OK_B });
       if (tema === "oscuro") await pagina.evaluate(() => document.documentElement.classList.add("dark"));
       await pagina.waitForSelector('#lista a[href="/chat/c2"]', { timeout: 10_000 });
       const enlaces = () => pagina.evaluate(() => [...document.querySelectorAll("#lista a")].map((a) => a.getAttribute("href")));
@@ -601,30 +609,35 @@ async function main() {
       };
       const todas = await enlaces();
       const filtros = await pagina.evaluate(() => [...document.querySelectorAll('[role=group][aria-label="Filtrar por cuenta"] button')].map((b) => b.getAttribute("aria-label")));
-      const fila = await pagina.evaluate(() => {
-        const a = document.querySelector('#lista a[href="/chat/whatsapp/w1"]');
+      const filaDe = (id) => pagina.evaluate(([href, red]) => {
+        const a = document.querySelector(`#lista a[href="${href}"]`);
         if (!a) return null;
         const marco = a.getBoundingClientRect();
         const partes = [...a.querySelectorAll("span, p")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 1);
         return {
           vistaPrevia: a.querySelector("p")?.textContent ?? null,
-          etiqueta: [...a.querySelectorAll("span")].some((s) => s.textContent.trim() === "WhatsApp"),
+          etiqueta: [...a.querySelectorAll("span")].some((s) => s.textContent.trim() === red),
           menu: !!a.parentElement.querySelector('[aria-label="Opciones del chat"]'),
           seSale: partes.some((r) => r.left < marco.left - 0.5 || r.right > marco.right + 0.5),
         };
-      });
-      await pagina.screenshot({ path: path.join(salida, `item9-whatsapp-${nombre}-${tema}.png`), scale: "css" });
+      }, [RUTA_DE_EXTERNA[id], NOMBRE_DE_EXTERNA[id]]);
+      const filas = {};
+      for (const { id } of EXTERNAS) filas[id] = await filaDe(id);
+      await pagina.screenshot({ path: path.join(salida, `item9-otras-redes-${nombre}-${tema}.png`), scale: "css" });
       const enActiva = await filtrar("Pedro");
       const enDormida = await filtrar("Tacos Lupe");
       const anchoDePagina = await pagina.evaluate(() => document.documentElement.scrollWidth);
-      informe[caso] = { todas, filtros, fila, enActiva, enDormida, anchoDePagina, consola, fuera };
-      const W1 = "/chat/whatsapp/w1";
-      comprobar(caso, todas.join() === ["/chat/c2", W1, "/chat/c1", "/chat/c3", "/chat/c4"].join(), `orden en «Todas»: ${todas.join(", ")}`);
-      comprobar(caso, enActiva.join() === [W1, "/chat/c1"].join(), `filtro de la activa: ${enActiva.join(", ")}`);
-      comprobar(caso, !enDormida.includes(W1) && enDormida.length === 3, `filtro de la dormida: ${enDormida.join(", ")}`);
-      comprobar(caso, filtros.join(" | ") === "Todas, 8 no leídos | Pedro, 4 no leídos | Tacos Lupe, 4 no leídos", `contadores: ${filtros.join(" | ")}`);
-      comprobar(caso, fila?.vistaPrevia === `Para Pedro · ${DE_WHATSAPP[0].vistaPrevia}`, `vista previa: «${fila?.vistaPrevia}»`);
-      comprobar(caso, fila?.etiqueta && !fila.menu && !fila.seSale, `fila de WhatsApp: ${JSON.stringify(fila)}`);
+      informe[caso] = { todas, filtros, filas, enActiva, enDormida, anchoDePagina, consola, fuera };
+      const { w1, i1, m1 } = RUTA_DE_EXTERNA;
+      comprobar(caso, todas.join() === ["/chat/c2", i1, w1, m1, "/chat/c1", "/chat/c3", "/chat/c4"].join(), `orden en «Todas»: ${todas.join(", ")}`);
+      comprobar(caso, enActiva.join() === [i1, w1, m1, "/chat/c1"].join(), `filtro de la activa: ${enActiva.join(", ")}`);
+      comprobar(caso, enDormida.join() === ["/chat/c2", "/chat/c3", "/chat/c4"].join(), `filtro de la dormida: ${enDormida.join(", ")}`);
+      comprobar(caso, filtros.join(" | ") === "Todas, 9 no leídos | Pedro, 5 no leídos | Tacos Lupe, 4 no leídos", `contadores: ${filtros.join(" | ")}`);
+      for (const { id, vistaPrevia } of EXTERNAS) {
+        const fila = filas[id];
+        comprobar(caso, fila?.vistaPrevia === `Para Pedro · ${vistaPrevia}`, `vista previa de ${NOMBRE_DE_EXTERNA[id]}: «${fila?.vistaPrevia}»`);
+        comprobar(caso, fila?.etiqueta && !fila.menu && !fila.seSale, `fila de ${NOMBRE_DE_EXTERNA[id]}: ${JSON.stringify(fila)}`);
+      }
       comprobar(caso, anchoDePagina <= ancho, `la pagina mide ${anchoDePagina} px de ancho en una pantalla de ${ancho}`);
       comprobar(caso, consola.length === 0, `consola: ${consola.join(" | ")}`);
       comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);

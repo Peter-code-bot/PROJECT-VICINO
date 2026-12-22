@@ -6,6 +6,7 @@ import { revalidatePath } from "@/lib/revalidate-session";
 import { drenarColaWallet } from "@/lib/wallet/sincronizar";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 import type { ProductoChat } from "@/lib/chat/producto-activo";
 import { loadChatCatalog, type CatalogoChat } from "@/lib/chat/catalogo-chat";
@@ -508,25 +509,35 @@ export async function getTotalUnreadChats(): Promise<ResultadoTotalNoLeidos> {
   if (authError && authError.name !== "AuthSessionMissingError") return { count: 0, userId: null, error: "No se pudo actualizar el contador" };
   if (!user) return { count: 0, userId: null, error: null };
 
-  // Las conversaciones de WhatsApp salen en la misma lista de /chat, asi que
-  // sus no leidos cuentan en el mismo globo. Solo los de la cuenta con sesion:
-  // las dormidas cuentan sus chats de VICINO en el navegador (contarNoLeidos).
+  // Las conversaciones de WhatsApp, Instagram y Messenger salen en la misma lista
+  // de /chat, asi que sus no leidos cuentan en el mismo globo. Solo los de la
+  // cuenta con sesion: las dormidas cuentan sus chats de VICINO en el navegador
+  // (contarNoLeidos).
   const ctx = { supabase, userId: user.id };
-  const [vicino, whatsapp] = await Promise.all([contarNoLeidos(ctx), noLeidosDeWhatsApp(ctx)]);
+  const apagada = { count: 0, error: null };
+  const [vicino, whatsapp, redes] = await Promise.all([
+    contarNoLeidos(ctx),
+    BANDEJA_WHATSAPP_ACTIVA ? noLeidosDeOtraRed(ctx, "conversaciones_whatsapp") : apagada,
+    BANDEJA_META_ACTIVA ? noLeidosDeOtraRed(ctx, "conversaciones_meta") : apagada,
+  ]);
   if (vicino.error) return vicino;
-  // Un fallo SOLO de WhatsApp no apaga el contador de los chats de VICINO.
-  if (whatsapp.error) Sentry.captureException(whatsapp.error, { tags: { action: "getTotalUnreadChats", paso: "whatsapp" } });
-  return { ...vicino, count: vicino.count + whatsapp.count };
+  // Un fallo SOLO de otra red no apaga el contador de los chats de VICINO.
+  for (const [paso, { error }] of Object.entries({ whatsapp, redes })) {
+    if (error) Sentry.captureException(error, { tags: { action: "getTotalUnreadChats", paso } });
+  }
+  return { ...vicino, count: vicino.count + whatsapp.count + redes.count };
 }
 
 /**
- * Los no leidos de WhatsApp del negocio con sesion. La RLS deja ver solo sus
- * conversaciones; quien no tiene numero conectado suma 0.
+ * Los no leidos que el negocio con sesion tiene en otra red. La RLS deja ver solo
+ * sus conversaciones; quien no tiene una cuenta conectada suma 0.
  */
-async function noLeidosDeWhatsApp({ supabase, userId }: ContextoChat): Promise<{ count: number; error: unknown }> {
-  if (!BANDEJA_WHATSAPP_ACTIVA) return { count: 0, error: null };
+async function noLeidosDeOtraRed(
+  { supabase, userId }: ContextoChat,
+  tabla: "conversaciones_whatsapp" | "conversaciones_meta",
+): Promise<{ count: number; error: unknown }> {
   const { data, error } = await supabase
-    .from("conversaciones_whatsapp")
+    .from(tabla)
     .select("no_leidos")
     .eq("negocio_id", userId)
     .gt("no_leidos", 0);

@@ -55,6 +55,7 @@ function vistaPrevia(html: string): string {
 test("la fila lleva el nombre del perfil, la fecha y los no leidos de la conversacion", () => {
   assert.deepEqual(filaDeWhatsApp(conversacion({ ultimo_mensaje_at: "2026-12-01T10:00:00Z" })), {
     id: "w-1",
+    origen: "whatsapp",
     updated_at: "2026-12-01T10:00:00Z",
     otherUser: { id: "5212220000001", nombre: "Juan Perez", foto: null },
     unread: 2,

@@ -14,7 +14,7 @@ import {
   type FilaDeBandeja,
 } from "./bandeja";
 import type { ChatDeLista } from "./lista-core";
-import type { FilaDeWhatsApp } from "./fila-de-whatsapp";
+import type { FilaExterna } from "./fila-externa";
 
 const A = "aaaaaaaa-0000-4000-8000-000000000001";
 const B = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -279,8 +279,9 @@ test("no muta lo que recibe", () => {
 });
 
 /** Una conversacion de WhatsApp de la activa, ya como fila (filaDeWhatsApp). */
-const deWhatsApp = (id: string, updated_at: string | null, unread = 0): FilaDeWhatsApp => ({
+const deWhatsApp = (id: string, updated_at: string | null, unread = 0): FilaExterna => ({
   id,
+  origen: "whatsapp",
   updated_at,
   otherUser: { id: "5212220000001", nombre: "+5212220000001", foto: null },
   unread,
@@ -339,6 +340,18 @@ test("una conversacion de WhatsApp y un chat con el mismo id no chocan", () => {
   );
   // A igual fecha gana el chat de VICINO, como en la lista de una cuenta (mezclarPorFecha).
   assert.deepEqual(bandeja.filas.map((f) => f.llave), [`${A}:igual`, `${A}:wa:igual`]);
+});
+
+test("las de Instagram y Messenger entran igual, cada una con su red", () => {
+  const hora = "2026-12-01T10:00:00Z";
+  const de = (origen: FilaExterna["origen"]): FilaExterna => ({ ...deWhatsApp("igual", hora, 1), origen });
+  const bandeja = unirBandeja(lista([A, []]), A, [cuenta(A, 1)], [de("whatsapp"), de("messenger"), de("instagram")]);
+  assert.deepEqual(bandeja.filas.map((f) => [f.llave, f.origen]), [
+    [`${A}:ig:igual`, "instagram"],
+    [`${A}:ms:igual`, "messenger"],
+    [`${A}:wa:igual`, "whatsapp"],
+  ]);
+  assert.equal(bandeja.noLeidos.get(A), 3);
 });
 
 test("sin conversaciones de WhatsApp la bandeja solo lleva los chats de VICINO", () => {

@@ -8,6 +8,7 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { EtiquetaCuenta } from "@/components/chat/etiqueta-cuenta";
 import { formatRelativeTime, cleanDisplayName } from "@vicino/shared";
 import { toast } from "sonner";
+import { CANALES_EXTERNOS, type CanalExterno } from "@/lib/chat/fila-externa";
 import { etiquetaNoLeidos, paraCuenta } from "@/lib/chat/textos-de-cuenta";
 import { hideChat } from "./actions";
 import {
@@ -23,12 +24,12 @@ type ResultadoAlOcultar = { error?: string; success?: boolean };
 interface ChatItemCardProps {
   onHidden?: () => void;
   /**
-   * De donde viene la conversacion. Las de WhatsApp salen en la misma lista
-   * que los chats de VICINO, con una etiqueta que lo dice, abren su propio
-   * hilo (/chat/whatsapp/[id]) y no tienen menu de eliminar: no hay una
-   * accion para ocultarlas.
+   * De donde viene la conversacion. Las de WhatsApp, Instagram y Messenger salen
+   * en la misma lista que los chats de VICINO, con una etiqueta que lo dice,
+   * abren su propio hilo y no tienen menu de eliminar: no hay una accion para
+   * ocultarlas.
    */
-  origen?: "vicino" | "whatsapp";
+  origen?: "vicino" | CanalExterno;
   chat: {
     id: string;
     // Nulable en la base (DEFAULT now()).
@@ -36,7 +37,7 @@ interface ChatItemCardProps {
     otherUser: { id: string; nombre: string; foto: string | null } | null;
     unread: number;
     productoTitulo: string | null;
-    /** Solo WhatsApp: el ultimo mensaje, ya convertido en texto para la persona. */
+    /** Solo en las de otra red: el ultimo mensaje, ya convertido en texto para la persona. */
     vistaPrevia?: string | null;
   };
   /** En la bandeja unificada, la cuenta que recibio el chat: su mini avatar y «Para <cuenta> · ». */
@@ -48,7 +49,7 @@ interface ChatItemCardProps {
 }
 
 export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, ocultar = hideChat, alAbrir }: ChatItemCardProps) {
-  const esWhatsApp = origen === "whatsapp";
+  const canal = origen === "vicino" ? null : CANALES_EXTERNOS[origen];
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -106,8 +107,8 @@ export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, oculta
   return (
     <div className="relative overflow-hidden rounded-2xl group">
       <Link
-        href={esWhatsApp ? `/chat/whatsapp/${chat.id}` : `/chat/${chat.id}`}
-        className={`relative flex items-center gap-4 overflow-hidden rounded-2xl p-4 ${esWhatsApp ? "pr-4" : "pr-12"} transition-all duration-300 ${
+        href={`${canal?.ruta ?? "/chat"}/${chat.id}`}
+        className={`relative flex items-center gap-4 overflow-hidden rounded-2xl p-4 ${canal ? "pr-4" : "pr-12"} transition-all duration-300 ${
           chat.unread > 0
             ? "bg-[color:var(--sidebar-bg)] shadow-sm"
             : "bg-[color:var(--sidebar-bg)] hover:opacity-90"
@@ -150,10 +151,10 @@ export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, oculta
               >
                 {cleanDisplayName(chat.otherUser?.nombre)}
               </span>
-              {esWhatsApp ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-600/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+              {canal ? (
+                <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${canal.etiqueta}`}>
                   <MessageCircle className="h-3 w-3" aria-hidden="true" />
-                  WhatsApp
+                  {canal.nombre}
                 </span>
               ) : null}
             </span>
@@ -177,7 +178,7 @@ export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, oculta
           </div>
 
           <div className="flex items-center gap-2">
-            {cuenta || esWhatsApp ? (
+            {cuenta || canal ? (
               <p
                 className={`truncate text-sm ${
                   chat.unread > 0
@@ -187,8 +188,8 @@ export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, oculta
               >
                 {cuenta ? paraCuenta(cuenta.nombre) : null}
                 {/* Un titulo vacio cuenta como sin titulo, igual que en la rama sin cuenta. */}
-                {esWhatsApp ? (
-                  chat.vistaPrevia ?? "Conversación de WhatsApp"
+                {canal ? (
+                  chat.vistaPrevia ?? `Conversación de ${canal.nombre}`
                 ) : chat.productoTitulo ? (
                   chat.productoTitulo
                 ) : (
@@ -214,7 +215,7 @@ export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, oculta
         </div>
       </Link>
 
-      {esWhatsApp ? null : (
+      {canal ? null : (
       <div className="absolute right-2 top-1/2 -translate-y-1/2 z-10">
         <DropdownMenu open={menuOpen} onOpenChange={(open) => {
           setMenuOpen(open);
