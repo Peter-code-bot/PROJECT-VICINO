@@ -10,6 +10,7 @@ import type { AccionesDelChat } from "@/lib/chat/acciones-de-otra-cuenta";
 import { atributosDeNavegacion } from "@/lib/chat/navegacion-del-chat";
 import { nombreDeLaActiva } from "@/lib/chat/nombre-de-la-activa";
 import { AVISO_ENVIAR, sinTextoDelFallo } from "@/lib/chat/sin-texto-del-fallo";
+import { AVISO_SIN_CONFIRMAR, CAJA_VACIA, conDueno, devolver, retirarLosQueSalieron, type Caja } from "@/lib/chat/texto-devuelto";
 import { cambiarA, escribeComo, respondesComo, ventasSeManejanDesde } from "@/lib/chat/textos-de-cuenta";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { canalesGestionados, refrescoCoalescido } from "@/lib/realtime/canales-gestionados";
@@ -22,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { sendMessage, getMessagesBefore } from "../actions";
 import { attributionCaptureEnabled } from "@/lib/atribucion/flags";
 import { hapticMedium } from "@/lib/haptics";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { useDeferredSales, type SalesSeed } from "@/hooks/use-deferred-sales";
@@ -184,10 +186,20 @@ export function ChatWindow({
   const [retryingSales, setRetryingSales] = useState(false);
   const lastIncomingId = messages.findLast((message) => message.autor_id !== currentUserId)?.id ?? "";
   useVisibleChatRead(chatId, currentUserId, lastIncomingId, cuenta?.leer);
-  const [input, setInput] = useState("");
+  /** Lo que se escribe, con lo devuelto por los envios sin confirmar delante. */
+  const [caja, setCaja] = useState<Caja>(CAJA_VACIA);
+  const input = caja.texto;
+  const setInput = (texto: string) => setCaja((actual) => ({ ...actual, texto }));
   const [sendError, setSendError] = useState("");
   /** Fotos elegidas y aun sin mandar. Se vacia al enviar o al fallar. */
   const [fotos, setFotos] = useState<File[]>([]);
+  // Lo devuelto que ya se ve en la conversacion si habia salido.
+  const retirado = retirarLosQueSalieron(caja, messages, currentUserId);
+  if (retirado) {
+    setCaja(retirado.caja);
+    setFotos((previas) => previas.filter((foto) => !retirado.fotos.includes(foto)));
+    setSendError((aviso) => (retirado.avisos.includes(aviso) ? "" : aviso));
+  }
   /** Subiendo al bucket. Estado aparte de "enviando" porque es la parte lenta
    *  y la unica que conviene bloquear. */
   const [subiendo, setSubiendo] = useState(false);
@@ -288,7 +300,7 @@ export function ChatWindow({
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      setInput(saved.draft); setExpandedOperations(new Set(saved.expanded)); setShowHistoryModal(saved.historyOpen);
+      setCaja({ texto: saved.draft, devueltos: [] }); setExpandedOperations(new Set(saved.expanded)); setShowHistoryModal(saved.historyOpen);
       setRestoredHistory(saved.history);
       requestAnimationFrame(() => { if (active && scrollContainerRef.current) scrollContainerRef.current.scrollTop = saved.scrollTop; });
     });
@@ -357,7 +369,7 @@ export function ChatWindow({
 
   const sendMutation = useOptimisticMutation(
     ({ text, attachments, inquiryProduct, replyMessageId }: { tempId: string; text: string; attachments: ChatAttachment[]; inquiryProduct: string | null; replyMessageId: string | null }) =>
-      acciones.enviar(chatId, text, attachments, inquiryProduct, replyMessageId),
+      sinLanzar(acciones.enviar(chatId, text, attachments, inquiryProduct, replyMessageId), AVISO_SIN_CONFIRMAR),
     {
       onMutate: ({ tempId, text, attachments }) => {
         inFlightSendsRef.current.add(tempId);
@@ -405,6 +417,7 @@ export function ChatWindow({
         inFlightSendsRef.current.delete(tempId);
         syncChatRef.current();
         if (!realId) return;
+        setCaja((actual) => conDueno(actual, [realId]));
         if (replyMessageId) setReplyTo(current => current?.id === replyMessageId ? null : current);
         setMessages((prev) =>
           prev.some((m) => m.id === realId)
@@ -429,9 +442,8 @@ export function ChatWindow({
         // Y se devuelve lo escrito a la bandeja: reintentar tiene que costar un
         // toque, no volver a escribirlo ni a buscar las fotos en la galeria. Si ya
         // se estaba escribiendo otro mensaje, va delante y no se pierde ninguno.
-        const fotosDelEnvio = fotosPorTempRef.current.get(tempId);
-        if (fotosDelEnvio && fotosDelEnvio.length > 0) setFotos(fotosDelEnvio);
-        setInput((actual) => [text, actual].filter(Boolean).join(" "));
+        const fotosDelEnvio = fotosPorTempRef.current.get(tempId) ?? [];
+        if (fotosDelEnvio.length > 0) setFotos(fotosDelEnvio);
         fotosPorTempRef.current.delete(tempId);
 
         // Caveat-1 of item #14 firma: the rollback returned by onMutate
@@ -444,6 +456,11 @@ export function ChatWindow({
             ? err.message
             : AVISO_ENVIAR;
         setSendError(message);
+        const devuelto = {
+          id: tempId, texto: text, fotos: fotosDelEnvio, rutas: attachments.map((a) => a.path), aviso: message,
+          vistos: messagesRef.current.map((m) => m.id), desde: recoveredCursorRef.current,
+        };
+        setCaja((actual) => devolver(actual, devuelto));
       },
       // Chat must allow consecutive sends without blocking the second one
       // while the first is still in flight; idempotent-toggle pattern of
@@ -768,7 +785,7 @@ export function ChatWindow({
     const inquiryProductId = inquiryProduct?.id ?? null;
     const replyMessageId = replyTo?.id ?? null;
     const porSubir = fotos;
-    setInput("");
+    setCaja(CAJA_VACIA);
     setFotos([]);
     setSendError("");
 
