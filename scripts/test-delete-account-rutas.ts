@@ -434,10 +434,10 @@ const SUBIDAS: readonly Subida[] = [
   },
   {
     archivo: "apps/web/app/seller/verificacion/verification-upload.tsx",
-    llamada: ".upload(path, file, { upsert: true",
+    llamada: ".upload(path, file, { contentType: file.type })",
     bucket: "verification-documents",
-    plantilla: "`${userId}/${key}`",
-    ejemplo: `${U}/ine_front`,
+    plantilla: "`${userId}/${key}-${crypto.randomUUID()}`",
+    ejemplo: `${U}/ine_front-${CON_LETRAS}`,
   },
   {
     archivo: "apps/web/components/profile/avatar-inline-upload.tsx",

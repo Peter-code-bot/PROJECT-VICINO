@@ -34,6 +34,15 @@ test("a quien ya está aprobado no le dice que lo aprobó la IA", async () => {
 
 const reposo = (ms = 5) => new Promise((seguir) => setTimeout(seguir, ms));
 
+/** Lo que cada subida le añade a su ruta para no repetirla. */
+const SUFIJO = /-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+interface Escritura {
+  eq: (columna: string, valor: unknown) => Escritura;
+  filter: (columna: string, operador: string, valor: unknown) => Escritura;
+  select: () => Promise<object>;
+}
+
 /**
  * La pantalla montada; `consentir` es lo que hace la acción del consentimiento y
  * `fila`, lo que ya trae la solicitud al abrirla (null: todavía no hay).
@@ -47,12 +56,15 @@ async function montar(
   fila: object | null = {},
 ) {
   const pintor = pintorDeCliente();
+  /** De qué ranura es cada subida; la ruta completa va en `rutas`. */
   const subidas = espia<[string]>();
+  const rutas: string[] = [];
   const lecturas = espia<[string, string, string]>();
   const guardados: Record<string, unknown>[] = [];
   const borradas = espia<[string[]]>();
+  const refrescos = espia();
   const base = {
-    status,
+    status: status as string | null,
     contestar: async (): Promise<object> => ({ data: { status: base.status }, error: null }),
     /** Lo que pasa en la base mientras la foto sube. */
     alSubir: () => {},
@@ -67,12 +79,12 @@ async function montar(
     {
       stubs: {
         react: pintor.react,
-        "next/navigation": { useRouter: () => ({ refresh: espia() }) },
+        "next/navigation": { useRouter: () => ({ refresh: refrescos }) },
         "@/lib/supabase/client": {
           createClient: () => ({
             storage: {
               from: () => ({
-                upload: async (ruta: string) => { subidas(ruta); base.alSubir(); return { error: null }; },
+                upload: async (ruta: string) => { rutas.push(ruta); subidas(ruta.replace(SUFIJO, "")); base.alSubir(); return { error: null }; },
                 remove: async (rutas: string[]) => { borradas(rutas); await base.alBorrar(); return { data: rutas.map((name) => ({ name })), error: null }; },
               }),
             },
@@ -86,10 +98,24 @@ async function montar(
                   },
                 }),
               }),
+              // Como PostgREST: si el filtro no casa con la fila, toca 0 filas y no da error.
               update: (datos: Record<string, unknown>) => {
-                guardados.push(datos);
-                base.status = String(datos.status);
-                return { eq: () => ({ select: () => base.guardar("fila") }) };
+                let casa = true;
+                const escritura: Escritura = {
+                  eq: (columna, valor) => escritura.filter(columna, "eq", valor),
+                  filter: (columna, operador, valor) => {
+                    // Un estado vacío solo casa con IS NULL, nunca con «igual a».
+                    if (columna === "status") casa = operador === (base.status === null ? "is" : "eq") && valor === String(base.status);
+                    return escritura;
+                  },
+                  select: async () => {
+                    if (!casa) return { data: [], error: null };
+                    guardados.push(datos);
+                    base.status = String(datos.status);
+                    return base.guardar("fila");
+                  },
+                };
+                return escritura;
               },
               insert: (datos: Record<string, unknown>) => {
                 guardados.push(datos);
@@ -125,7 +151,9 @@ async function montar(
     tocar,
     base,
     subidas,
+    rutas,
     borradas,
+    refrescos,
     lecturas,
     guardados,
     casilla,
@@ -277,14 +305,51 @@ test("si sigue en revisión, la foto se sube directo", async () => {
   assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
 });
 
-test("si aprueban la verificación mientras sube la foto, vuelve a revisión con la nueva y no se borra nada", async () => {
-  // La ruta es la misma: la foto nueva ya reemplazó a la aprobada, aunque esta pantalla no la conociera.
-  const pantalla = await montar("pending");
-  pantalla.base.alSubir = () => { pantalla.base.status = "approved"; };
+// También pueden resolverla entre la última lectura y el guardado: ese solo pisa el estado leído.
+
+const CON_SELFIE = { selfie_url: "u1/selfie" };
+const CAMBIO = /Tu verificación cambió mientras guardábamos, así que no la tocamos/;
+
+for (const [estado, comoQuedo] of [
+  ["approved", /Verificación aprobada/],
+  ["rejected", /Verificación rechazada/],
+] as const) {
+  test(`si la verificación pasa a ${estado} mientras sube la foto, no se guarda nada y se ve cómo quedó`, async () => {
+    const pantalla = await montar("pending", undefined, CON_SELFIE);
+    pantalla.base.alSubir = () => { pantalla.base.status = estado; };
+    await pantalla.elegir();
+    assert.deepEqual(pantalla.guardados, []);
+    assert.match(pantalla.leer(), CAMBIO);
+    assert.match(pantalla.leer(), comoQuedo);
+    // La foto que revisó el equipo sigue en su sitio: ni se pisó ni se retira.
+    assert.notEqual(pantalla.rutas[0], CON_SELFIE.selfie_url);
+    assert.deepEqual(pantalla.borradas.llamadas, [[[pantalla.rutas[0]]]]);
+    assert.equal(pantalla.refrescos.llamadas.length, 1, "trae del servidor la solicitud completa");
+
+    // Con el estado nuevo ya en pantalla, otro intento es como cualquier otro.
+    pantalla.base.alSubir = () => {};
+    await pantalla.elegir();
+    if (estado === "approved") await pantalla.aviso()!.onConfirmar();
+    assert.deepEqual(pantalla.guardados.map((guardado) => [guardado.status, guardado.selfie_url]), [["pending", pantalla.rutas[1]]]);
+  });
+}
+
+test("si la rechazan después de confirmar, la foto tampoco se guarda", async () => {
+  const pantalla = await montar("approved");
   await pantalla.elegir();
-  assert.deepEqual(pantalla.guardados.map(({ status, selfie_url }) => [status, selfie_url]), [["pending", "u1/selfie"]]);
+  pantalla.base.alSubir = () => { pantalla.base.status = "rejected"; };
+  await pantalla.aviso()!.onConfirmar();
+  assert.deepEqual(pantalla.guardados, []);
+  assert.match(pantalla.leer(), CAMBIO);
+  assert.match(pantalla.leer(), /Verificación rechazada/);
+});
+
+test("una solicitud antigua, sin estado, también se guarda", async () => {
+  const pantalla = await montar("pending");
+  pantalla.base.status = null;
+  await pantalla.elegir();
+  assert.equal(pantalla.guardados[0]?.status, "pending");
   assert.match(pantalla.leer(), /Documento guardado/);
-  assert.deepEqual(pantalla.borradas.llamadas, []);
 });
 
 const SIN_FOTOS = { selfie_url: null, ine_front_url: null, ine_back_url: null };
@@ -294,42 +359,65 @@ const NO_SE_GUARDO = /No se pudo guardar el documento\. Intenta de nuevo\./;
 const hay = (...solicitudes: object[]) => async () => ({ data: solicitudes, error: null });
 
 for (const { caso, alta = false, respuesta = FALLO, solicitudes, seRetira = false } of [
-  { caso: "ninguna solicitud la nombra", solicitudes: hay({ ...SIN_FOTOS, selfie_url: "u1/selfie" }), seRetira: true },
-  { caso: "la nombra una solicitud anterior", solicitudes: hay(SIN_FOTOS, LA_NOMBRA) },
-  { caso: "la nombra con la dirección completa", solicitudes: hay({ ...SIN_FOTOS, ine_front_url: "https://x.test/sign/verification-documents/u1/ine_front?token=t" }) },
-  { caso: "la nombra otra, porque la de esta pantalla ya no está", respuesta: { data: [], error: null }, solicitudes: hay(LA_NOMBRA) },
-  { caso: "la nombra otra, porque esta iba a ser nueva", alta: true, solicitudes: hay(LA_NOMBRA) },
-  { caso: "las solicitudes no se pueden leer", solicitudes: async () => FALLO },
-  { caso: "la lectura no contesta", solicitudes: () => new Promise<never>(() => {}) },
+  { caso: "ninguna solicitud la nombra", solicitudes: () => hay(LA_NOMBRA), seRetira: true },
+  { caso: "la solicitud ya no está", respuesta: { data: [], error: null }, solicitudes: () => hay(), seRetira: true },
+  { caso: "iba a ser la primera", alta: true, solicitudes: () => hay(), seRetira: true },
+  { caso: "sí se guardó y se perdió la respuesta", solicitudes: (ruta: string) => hay({ ...SIN_FOTOS, ine_front_url: ruta }) },
+  { caso: "las solicitudes no se pueden leer", solicitudes: () => async () => FALLO },
+  { caso: "la lectura no contesta", solicitudes: () => () => new Promise<never>(() => {}) },
 ]) {
   test(`si la foto no se pudo guardar y ${caso}, ${seRetira ? "se retira" : "se queda"}`, async () => {
     const pantalla = await montar(alta ? "none" : "pending", undefined, alta ? null : {});
     if (alta) await pantalla.marcar();
     pantalla.base.guardar = async () => respuesta;
-    pantalla.base.solicitudes = solicitudes;
+    pantalla.base.solicitudes = () => solicitudes(pantalla.rutas[0]!)();
+    if (respuesta !== FALLO) pantalla.base.alSubir = () => { pantalla.base.contestar = async () => ({ data: null, error: null }); };
     await pantalla.elegir(undefined, "file-upload-ine_front");
     await reposo(40);
-    assert.deepEqual(pantalla.borradas.llamadas, seRetira ? [[["u1/ine_front"]]] : []);
+    assert.deepEqual(pantalla.borradas.llamadas, seRetira ? [[[pantalla.rutas[0]]]] : []);
     assert.match(pantalla.leer(), respuesta === FALLO ? NO_SE_GUARDO : /No encontramos tu verificación/);
   });
 }
 
-test("el error se lee mientras se retira la foto, y otro intento espera a que termine", async () => {
-  const pantalla = await montar("pending");
-  let terminar = () => {};
-  pantalla.base.guardar = async () => FALLO;
-  pantalla.base.alBorrar = () => new Promise<void>((bien) => { terminar = bien; });
-  await pantalla.elegir();
-  assert.match(pantalla.leer(), NO_SE_GUARDO);
-  // Ni pasado el tope: la foto del segundo intento usa la misma ruta, y el borrado se la llevaría.
-  await reposo(40);
-  await pantalla.elegir();
-  assert.equal(pantalla.subidas.llamadas.length, 1);
-  terminar();
-  await reposo();
-  await pantalla.elegir();
-  assert.equal(pantalla.subidas.llamadas.length, 2);
-});
+const DIRECCION_COMPLETA = "https://x.test/sign/verification-documents/u1/ine_front?token=t";
+
+for (const { caso, guardada = "u1/ine_front", solicitudes, seRetira = false } of [
+  { caso: "ninguna solicitud la nombra", solicitudes: hay(SIN_FOTOS), seRetira: true },
+  { caso: "la guardaba con la dirección completa", guardada: DIRECCION_COMPLETA, solicitudes: hay(SIN_FOTOS), seRetira: true },
+  { caso: "la nombra una solicitud anterior", solicitudes: hay(SIN_FOTOS, LA_NOMBRA) },
+  { caso: "la nombra otra con la dirección completa", solicitudes: hay({ ...SIN_FOTOS, ine_front_url: DIRECCION_COMPLETA }) },
+  { caso: "las solicitudes no se pueden leer", solicitudes: async () => FALLO },
+  { caso: "la lectura no contesta", solicitudes: () => new Promise<never>(() => {}) },
+]) {
+  test(`al reemplazar una foto, si a la anterior ${caso}, ${seRetira ? "se retira" : "se queda"}`, async () => {
+    const pantalla = await montar("pending", undefined, { ine_front_url: guardada });
+    pantalla.base.solicitudes = solicitudes;
+    await pantalla.elegir(undefined, "file-upload-ine_front");
+    await reposo(40);
+    assert.deepEqual(pantalla.guardados.map((guardado) => guardado.ine_front_url), pantalla.rutas);
+    assert.deepEqual(pantalla.borradas.llamadas, seRetira ? [[["u1/ine_front"]]] : []);
+    assert.match(pantalla.leer(), /Documento guardado/);
+  });
+}
+
+for (const [cual, respuesta, dice] of [
+  ["la foto que no se guardó", FALLO, NO_SE_GUARDO],
+  ["la foto anterior", null, /Documento guardado/],
+] as const) {
+  test(`si el almacén no contesta al retirar ${cual}, el aviso sale igual y se puede subir otra`, async () => {
+    const pantalla = await montar("pending", undefined, CON_SELFIE);
+    if (respuesta) pantalla.base.guardar = async () => respuesta;
+    pantalla.base.alBorrar = () => new Promise<void>(() => {});
+    await pantalla.elegir();
+    assert.deepEqual(pantalla.borradas.llamadas, [[[respuesta ? pantalla.rutas[0] : CON_SELFIE.selfie_url]]]);
+    assert.match(pantalla.leer(), dice);
+    // La siguiente lleva otra ruta: el borrado que sigue pendiente no se la puede llevar.
+    await pantalla.elegir();
+    assert.equal(new Set(pantalla.rutas).size, 2);
+    await reposo(40);
+    assert.match(pantalla.leer(), dice, "el tope del borrado no cambia el aviso");
+  });
+}
 
 test("dos toques seguidos suben una sola foto", async () => {
   const pantalla = await montar("pending");
@@ -339,7 +427,6 @@ test("dos toques seguidos suben una sola foto", async () => {
 
 // Eliminar una foto y cambiar de documento también devuelven la solicitud a revisión.
 
-const CON_SELFIE = { selfie_url: "u1/selfie" };
 const SIN_LA_SELFIE = { selfie_url: null, status: "pending" };
 
 test("si aprueban la verificación con la pantalla abierta, eliminar una foto también pregunta antes", async () => {
@@ -369,6 +456,25 @@ test("si no se puede leer el estado, la foto no se elimina y lo dice", async () 
 });
 
 type Pantalla = Awaited<ReturnType<typeof montar>>;
+
+/** El equipo la aprueba justo después de que la pantalla lee el estado. */
+function apruebanTrasLeer({ base }: Pantalla) {
+  const contestar = base.contestar;
+  base.contestar = async () => {
+    const respuesta = await contestar();
+    base.status = "approved";
+    return respuesta;
+  };
+}
+
+test("si la aprueban justo antes de eliminar una foto, la foto se queda y se ve cómo quedó", async () => {
+  const pantalla = await montar("pending", undefined, CON_SELFIE);
+  apruebanTrasLeer(pantalla);
+  await pantalla.eliminarFoto();
+  assert.deepEqual([pantalla.guardados, pantalla.borradas.llamadas], [[], []]);
+  assert.match(pantalla.leer(), CAMBIO);
+  assert.match(pantalla.leer(), /Verificación aprobada/);
+});
 
 for (const [que, cambiar, destino] of [
   ["tipo de documento", (p: Pantalla) => p.tocar("🪪INE Oficial"), { document_type: "INE", university_name: null }],
@@ -400,6 +506,18 @@ for (const [que, cambiar, destino] of [
     await pregunta(pantalla)!.onConfirmar();
     assert.deepEqual(pantalla.guardados, [SIN_FOTOS]);
     assert.equal(pregunta(pantalla), undefined);
+  });
+
+  test(`si la aprueban justo al confirmar, cambiar de ${que} no borra las fotos y se ve cómo quedó`, async () => {
+    const pantalla = await montar("pending", undefined, DE_LA_BUAP);
+    await cambiar(pantalla);
+    await reposo();
+    apruebanTrasLeer(pantalla);
+    await pregunta(pantalla)!.onConfirmar();
+    assert.deepEqual([pantalla.guardados, pantalla.borradas.llamadas], [[], []]);
+    assert.equal(pregunta(pantalla), undefined, "la pregunta no tapa el aviso");
+    assert.match(pantalla.leer(), CAMBIO);
+    assert.match(pantalla.leer(), /Verificación aprobada/);
   });
 
   test(`si no se puede leer el estado, cambiar de ${que} no borra las fotos y lo dice`, async () => {
