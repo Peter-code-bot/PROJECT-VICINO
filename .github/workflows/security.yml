@@ -462,7 +462,7 @@ jobs:
       # estado solo por los RPC, cada veredicto y cada aviso a la autoridad deja
       # su fila en la bitacora, un evento de comunidad se reporta, se oculta y se
       # restaura por su id, se reporta lo que existe y es de otra persona, una
-      # cuenta guarda hasta 10 reportes por hora, sin contar los de seguridad
+      # cuenta guarda por hora hasta 10 reportes y, aparte, 60 de seguridad
       # infantil, y lo reportado por ese motivo lo restaura un admin. Corren
       # sobre las migraciones reales, con sus reversiones.
       - name: Moderacion del equipo, de los eventos y ritmo de reportes
@@ -472,6 +472,7 @@ jobs:
           pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
           pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
+          pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
 
       # PostgREST carga safeupdate: un UPDATE o DELETE sin WHERE dentro de una
       # funcion o trigger falla con 21000 para toda escritura que la dispare,
@@ -546,11 +547,22 @@ jobs:
       - name: El aviso de una oferta recibida
         run: pnpm exec tsx scripts/test-aviso-de-oferta-sql.ts
 
+      # Los recordatorios de cita y las ofertas recibidas tambien suenan en el telefono
+      # (20261222224103), y ningun otro aviso de la campana. Vault y pg_net son de mentira:
+      # se anota lo que saldria.
+      - name: Avisos de la campana que suenan en el telefono
+        run: pnpm exec tsx scripts/test-avisos-al-telefono-sql.ts
+
       # Dos citas de una misma publicacion no comparten ni un minuto (20261222200000): se
       # compara el rato completo y la hora de fin la pone la base. Las citas entran con el rol
       # del cliente. Dos a la vez no se prueban aqui: PGlite tiene una sola conexion.
       - name: Citas que no se enciman
         run: pnpm exec tsx scripts/test-citas-sin-encimarse-sql.ts
+
+      # Una cita guardada solo cambia de estado (20261222220000): la regla ya corria en
+      # produccion y no estaba en las migraciones. Los cambios entran con el rol del cliente.
+      - name: Una cita solo cambia de estado
+        run: pnpm exec tsx scripts/test-citas-solo-cambian-de-estado-sql.ts
 
       # Editar una oferta pide lo mismo que hacerla (20261222210000), y nadie ve ni oferta
       # distinto que antes. La migracion se detiene si las reglas vivas no son las conocidas.

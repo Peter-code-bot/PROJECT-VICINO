@@ -330,7 +330,7 @@ export async function requestPasswordReset(email: string, redirectTo: string) {
   if (error) {
     // Un correo nuevo anula el anterior: a quien ya tiene uno no se le pide que lo repita.
     const generico = error.code === "over_email_send_rate_limit"
-      ? "Todavía no podemos mandar otro enlace. Si ya te llegó uno, abre ese; si no, espera un rato e intenta de nuevo."
+      ? "Todavía no podemos mandar otro enlace. Si te llegó uno que no has abierto, usa el más reciente; si no, espera un rato e intenta de nuevo."
       : "No pudimos enviar el enlace. Espera un momento e intenta de nuevo.";
     return { error: traducirError(error, generico, (e) => Sentry.captureException(e, { tags: { action: "requestPasswordReset" } })) };
   }

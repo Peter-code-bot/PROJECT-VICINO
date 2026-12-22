@@ -12,6 +12,7 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { cargarComentarios, comentarPublicacion, eliminarPublicacion } from "@/app/(marketplace)/comunidades/actions";
 import { sinLanzar } from "@/lib/sin-lanzar";
+import { cortarTexto } from "@/lib/cortar-texto";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import type { PostComunidad, ComentarioComunidad, CursorComunidad } from "@/lib/comunidades/tipos";
 import { PostCard, ImagenesPublicacion } from "./post-card";
@@ -262,7 +263,7 @@ export function HiloPublicacion({
           onClose={() => setAReportar(null)}
           targetType="community_post"
           targetId={aReportar.id}
-          targetLabel={aReportar.cuerpo.slice(0, 60)}
+          targetLabel={cortarTexto(aReportar.cuerpo, 60)}
         />
       )}
       <ConfirmarDialog
