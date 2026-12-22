@@ -68,7 +68,7 @@ export default async function UserSearchPage({ searchParams }: Props) {
       <SearchFilters initialQuery={params.q} />
 
       <div className="flex items-center gap-3">
-        <BotonRegresar href={`/buscar?q=${params.q || ""}`} aria-label="Volver a la búsqueda" />
+        <BotonRegresar href={params.q ? `/buscar?q=${encodeURIComponent(params.q)}` : "/buscar"} aria-label="Volver a la búsqueda" />
         <h1 className="text-xl font-bold text-[color:var(--fg)]">
           Búsqueda de Usuarios
         </h1>
