@@ -11,12 +11,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import CargandoFicha from "@/app/(marketplace)/[categoria]/[slug]/loading";
+import { MuroSesionProvider } from "@/components/auth/muro-sesion";
+import { ANCHO_FOTO_FICHA } from "@/components/product/foto-ya-vista";
 import { ProductGallery } from "@/components/product/product-gallery";
 import { ProductGalleryCarousel } from "@/components/product/product-gallery-carousel";
 import { SkeletonFicha } from "@/components/shared/loading-skeletons";
-import { recordarTarjetaTocada, type TarjetaTocada } from "@/lib/navigation/tarjeta-tocada";
+import * as memoria from "@/lib/navigation/tarjeta-tocada";
 import { buscarElementos, cargarReal } from "@/lib/pruebas/cargar-real";
 import { pintorDeCliente } from "@/lib/pruebas/pintar-cliente";
+
+const { recordarTarjetaTocada } = memoria;
+type TarjetaTocada = memoria.TarjetaTocada;
 
 const RUTA = "/deportes/bicicleta-de-montana";
 const FOTO = "/fotos/bicicleta.jpg";
@@ -67,6 +72,81 @@ test("la foto grande se pide desde el toque, con la misma dirección que usa la 
     const enLaFicha = grande(pintar(galeria(images)));
     for (const dato of ["srcset", "sizes"]) assert.equal(atributo(enLaFicha, dato), atributo(alTocar, dato), `${donde}, ${images.length}: ${dato}`);
   }
+});
+
+test("el título adelantado parte las líneas donde las partirá el de la ficha", () => {
+  recordarTarjetaTocada(TARJETA);
+  const Sesion = MuroSesionProvider as (props: { haySesion: boolean; children?: ReactNode }) => ReactNode;
+  const conSesion = (haySesion: boolean) => pintar(createElement(Sesion, { haySesion }, createElement(CargandoFicha)));
+  // El h1 de la ficha toma de la regla global su interlineado y su espacio entre letras.
+  const titulo = (html: string) => html.match(/<h1\b[^>]*>Bicicleta de montaña<\/h1>/)?.[0];
+  assert.ok(titulo(conSesion(false)), "no es un h1");
+  // Con sesión, en computadora el botón de reportar le quita ancho al título.
+  assert.match(titulo(conSesion(true)) ?? "", /\bmd:mr-\[38px\]/);
+  assert.doesNotMatch(titulo(conSesion(false)) ?? "", /\bmd:mr-/);
+});
+
+test("en computadora, las miniaturas de la galería no piden la foto al ancho de la principal", () => {
+  const html = pintar(createElement(ProductGallery, { images: [FOTO, OTRA], title: "Bicicleta" }));
+  const [principal, miniatura] = imagenes(html).filter((img) => atributo(img, "srcset")).map((img) => atributo(img, "sizes"));
+  assert.equal(principal, ANCHO_FOTO_FICHA);
+  assert.notEqual(miniatura, ANCHO_FOTO_FICHA);
+});
+
+/** El marco real que envuelve todas las pantallas, con sus efectos en marcha. */
+async function marcoDeLaApp(): Promise<{ ir: (ruta: string) => void; salir: () => void }> {
+  let efectos: Array<{ deps?: readonly unknown[]; limpiar?: (() => void) | void }> = [];
+  let ruta = "/";
+  let turno = 0;
+  const useEffect = (efecto: () => (() => void) | void, deps?: readonly unknown[]) => {
+    const previo = efectos[turno];
+    const numero = turno;
+    turno += 1;
+    if (previo && deps && deps.every((dep, i) => Object.is(dep, previo.deps?.[i]))) return;
+    previo?.limpiar?.();
+    const nuevo = { deps, limpiar: efecto() };
+    efectos = [...efectos.slice(0, numero), nuevo, ...efectos.slice(numero + 1)];
+  };
+  const { MainWrapper } = await cargarReal<{ MainWrapper: (props: { children: ReactNode }) => ReactNode }>(
+    "components/layout/main-wrapper.tsx",
+    { stubs: { react: { useEffect }, "next/navigation": { usePathname: () => ruta }, "@/lib/navigation/tarjeta-tocada": memoria } },
+  );
+  return {
+    ir: (nueva) => {
+      ruta = nueva;
+      turno = 0;
+      MainWrapper({ children: null });
+    },
+    salir: () => {
+      for (const { limpiar } of efectos) limpiar?.();
+      efectos = [];
+    },
+  };
+}
+
+test("al salir de la ficha la tarjeta se olvida: quien vuelve por otro lado no ve datos viejos", async () => {
+  const deSiempre = pintar(createElement(SkeletonFicha));
+  const app = await marcoDeLaApp();
+  const abrir = () => {
+    app.ir("/");
+    recordarTarjetaTocada(TARJETA);
+    app.ir(RUTA);
+    assert.notEqual(pintar(createElement(CargandoFicha)), deSiempre, "en su ficha se adelanta");
+  };
+
+  abrir();
+  app.ir("/perfil");
+  assert.equal(pintar(createElement(CargandoFicha)), deSiempre, "volvió desde el perfil");
+  for (const [donde, galeria] of GALERIAS) assert.equal(conLaVista(pintar(galeria([FOTO]))).length, 0, `${donde}: la foto vieja`);
+
+  abrir();
+  app.salir();
+  assert.equal(pintar(createElement(CargandoFicha)), deSiempre, "volvió de iniciar sesión, que vive fuera de este marco");
+
+  app.ir("/");
+  recordarTarjetaTocada(TARJETA);
+  app.ir("/chat");
+  assert.equal(pintar(createElement(CargandoFicha)), deSiempre, "tocó la tarjeta y se fue antes de que abriera");
 });
 
 test("sin tarjeta tocada, o si es la de otra publicación, sale el esqueleto de siempre", () => {

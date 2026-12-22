@@ -174,7 +174,7 @@ export function ProductGallery({
               ) : (
                 <>
                   <FotoYaVista src={url} />
-                  <Image src={url} alt={title} fill className="object-cover" sizes={ANCHO_FOTO_FICHA} />
+                  <Image src={url} alt={title} fill className="object-cover" sizes={i === 0 ? ANCHO_FOTO_FICHA : "(max-width:768px) 100vw, 50vw"} />
                 </>
               )}
               {editMode && (

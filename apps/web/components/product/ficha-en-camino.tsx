@@ -3,10 +3,12 @@
 import type { ReactNode } from "react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { useMuroSesion } from "@/components/auth/muro-sesion";
 import { SkeletonLineas } from "@/components/shared/loading-skeletons";
 import { PriceDisplay } from "@/components/shared/price-display";
 import { tarjetaTocada } from "@/lib/navigation/tarjeta-tocada";
 import { priceFallbackLabel } from "@/lib/price-mode";
+import { cn } from "@/lib/utils";
 import { isVideoUrl } from "@/lib/video-thumbnail";
 import { ANCHO_FOTO_FICHA, FotoYaVista } from "./foto-ya-vista";
 
@@ -17,6 +19,7 @@ import { ANCHO_FOTO_FICHA, FotoYaVista } from "./foto-ya-vista";
  */
 export function FichaEnCamino({ children }: { children: ReactNode }): ReactNode {
   const tarjeta = tarjetaTocada(usePathname());
+  const { haySesion } = useMuroSesion();
   if (!tarjeta?.imagen) return children;
   const { imagen, titulo, precio, modoPrecio } = tarjeta;
 
@@ -40,7 +43,11 @@ export function FichaEnCamino({ children }: { children: ReactNode }): ReactNode 
             <div className="h-4 w-32 skeleton rounded-md" />
           </div>
           <div className="flex flex-col gap-4 md:gap-3">
-            <p className="font-display text-[26px] font-semibold leading-tight text-fg md:text-3xl">{titulo}</p>
+            {/* h1 como en la ficha, que le da la misma letra. 38 px: lo que en
+                computadora, con sesión, ocupan el botón de reportar y su espacio. */}
+            <h1 className={cn("font-display text-[26px] font-semibold leading-tight text-fg md:text-3xl", haySesion && "md:mr-[38px]")}>
+              {titulo}
+            </h1>
             <PriceDisplay amount={precio} fallback={priceFallbackLabel(modoPrecio)} size="lg" className="text-3xl md:text-4xl" />
           </div>
           <div aria-hidden="true" className="esqueleto-demorado space-y-5">

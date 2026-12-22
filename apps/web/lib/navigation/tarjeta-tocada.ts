@@ -1,6 +1,8 @@
 /**
  * Lo que una tarjeta ya enseñaba cuando se tocó para abrir su ficha. Vive en la
- * memoria de la página: solo se escribe desde el toque, nunca en el servidor.
+ * memoria de la página: solo se escribe desde el toque, nunca en el servidor, y
+ * dura lo que dura esa visita. Si durara más, quien volviera a la publicación por
+ * otro lado vería un instante el precio o la foto de antes.
  */
 export interface TarjetaTocada {
   /** La dirección de la ficha a la que lleva. */
@@ -18,6 +20,11 @@ let ultima: TarjetaTocada | null = null;
 
 export function recordarTarjetaTocada(tarjeta: TarjetaTocada): void {
   ultima = tarjeta;
+}
+
+/** Olvida la tarjeta en cualquier pantalla que no sea la ficha que abrió. */
+export function olvidarTarjetaFueraDe(ruta: string | null): void {
+  if (ultima?.ruta !== ruta) ultima = null;
 }
 
 /** La tarjeta tocada, solo si lleva a esta dirección. */
