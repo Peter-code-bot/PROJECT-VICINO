@@ -278,7 +278,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                     Cambia tu ubicación para explorar otras zonas con más actividad.
                   </p>
                   <Link data-interaccion-control="explorar_mapa"
-                    href="/buscar"
+                    href="/mapa"
                     className="inline-flex items-center gap-2 rounded-xl bg-[color:var(--brand)] px-6 py-3 font-semibold text-white shadow-[var(--shadow-glow)] transition-all duration-200 hover:bg-[color:var(--brand-dark)] active:scale-[0.97]"
                   >
                     Explorar mapa
