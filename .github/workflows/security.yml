@@ -337,6 +337,18 @@ jobs:
       - name: Metricas de comportamiento privadas
         run: node scripts/test-metricas-sql.mjs
 
+      # PGlite tiene una sola conexion y no puede ver quien espera a quien. La misma base, en el PostgreSQL
+      # que ya trae el corredor, con dos conexiones a la vez.
+      - name: Metricas de comportamiento con dos conexiones a la vez
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres createuser --superuser "$(whoami)"
+          createdb metricas
+          export PGDATABASE=metricas
+          node scripts/test-metricas-sql.mjs --base-output "$RUNNER_TEMP/metricas.sql"
+          psql -qX -v ON_ERROR_STOP=1 -o /dev/null -f "$RUNNER_TEMP/metricas.sql"
+          node scripts/test-metricas-dos-conexiones.mjs
+
       # Saneo de privacidad de Sentry (PR #87): coordenadas, la busqueda del
       # panel de admin (/admin/users?q=...), cuerpos, cookies y credenciales
       # fuera de errores, transacciones, migas y Session Replay, en la web, el
