@@ -192,7 +192,7 @@ test("si navigator.locks rechaza antes de correr la tarea, la corre una sola vez
   let avisos = 0;
   const candado = crearCandado({ locks: () => gestor, avisarSinLocks: () => { avisos += 1; } });
   let corridas = 0;
-  // Sin tope (el cambio de cuenta) y con tope (el llavero, Quitar y Salir de todas).
+  // Sin tope, y con tope como lo piden el llavero, el cambio, Quitar y Salir de todas.
   assert.equal(await candado("u1", async () => { corridas += 1; return "sin tope"; }), "sin tope");
   assert.equal(await candado("u1", async () => { corridas += 1; return "con tope"; }, { esperaMaxMs: 1_000 }), "con tope");
   assert.equal(corridas, 2);

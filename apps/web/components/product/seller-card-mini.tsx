@@ -6,6 +6,7 @@ import type { TrustLevel } from "@vicino/shared";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { SellerBadge } from "@/components/shared/seller-badge";
 import { cn } from "@/lib/utils";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import type { ProductDetailSeller } from "./types";
 
 interface SellerCardMiniProps {
@@ -14,7 +15,7 @@ interface SellerCardMiniProps {
 }
 
 export function SellerCardMini({ seller, className }: SellerCardMiniProps) {
-  const initials = publicProfileName(seller, "Vendedor").charAt(0).toUpperCase();
+  const initials = inicialDeNombre(publicProfileName(seller, "Vendedor"));
   const trustLevel = (seller.trust_level as TrustLevel | null) ?? "nuevo";
   const showVerifiedBadge = Boolean(seller.is_verified);
   const showTrustBadge = trustLevel !== "nuevo";

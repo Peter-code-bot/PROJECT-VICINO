@@ -31,7 +31,7 @@ function SpecCell({ label, value }: SpecCellProps) {
       <span className="w-full wrap-anywhere text-[10px] uppercase tracking-wider text-fg-dim">
         {label}
       </span>
-      <span className="w-full wrap-anywhere text-sm font-semibold leading-tight text-fg">{value}</span>
+      <span className="w-full wrap-anywhere text-sm font-semibold leading-tight text-fg max-[360px]:text-xs">{value}</span>
     </div>
   );
 }
@@ -43,8 +43,9 @@ export function SpecRow({ estado, deliveryLabel, createdAt, color, tipo }: SpecR
   const hasColor = !isService && colorTrimmed.length > 0;
 
   return (
+    // Con cuatro celdas, «paquetería» no cabe en un teléfono de 360 px sin quitarle aire a la fila.
     <div
-      className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,3rem),1fr))] gap-2 rounded-[var(--r-lg)] product-card-custom p-3"
+      className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,3rem),1fr))] gap-2 rounded-[var(--r-lg)] product-card-custom p-3 max-[375px]:gap-x-1 max-[375px]:px-2"
     >
       {hasCondition && (
         <SpecCell label="ESTADO" value={formatProductCondition(estado)} />
