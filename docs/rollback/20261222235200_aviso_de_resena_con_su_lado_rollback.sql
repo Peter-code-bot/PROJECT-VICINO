@@ -1,4 +1,4 @@
--- Reversion de 20261222224711_aviso_de_resena_con_su_lado. Se corre a mano, como postgres.
+-- Reversion de 20261222235200_aviso_de_resena_con_su_lado. Se corre a mano, como postgres.
 --
 -- Devuelve notify_new_review al cuerpo que tenia produccion el 22-dic-2026 (el de
 -- 20260411000002 con el cambio de 20261003213000). Los avisos guardados mientras tanto

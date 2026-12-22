@@ -1,6 +1,6 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
-// Comprueba 20261222224711_aviso_de_resena_con_su_lado: el aviso «Nueva reseña» guarda si
+// Comprueba 20261222235200_aviso_de_resena_con_su_lado: el aviso «Nueva reseña» guarda si
 // llego por una venta o por una compra, y la campana abre la pantalla que la enseña.
 //
 // Las funciones salen de las migraciones que las crearon, no de una copia. La del aviso
@@ -18,7 +18,7 @@ import { getNotificationHref } from "../apps/web/lib/notificaciones/destino";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const leer = async (archivo: string) => (await readFile(path.join(root, archivo), "utf8")).replace(/\r\n/g, "\n");
 
-const NOMBRE = "20261222224711_aviso_de_resena_con_su_lado";
+const NOMBRE = "20261222235200_aviso_de_resena_con_su_lado";
 const PANEL = "/seller/reviews";
 const PERFIL = "/perfil?tab=reviews";
 const clara = "00000000-0000-4000-8000-000000000001";

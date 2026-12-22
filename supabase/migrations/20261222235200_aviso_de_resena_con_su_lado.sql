@@ -11,7 +11,7 @@
 -- Orden con la app: cualquiera. Mientras falte una de las dos, todo sigue como antes.
 --
 -- Sin BEGIN/COMMIT: la transaccion la pone quien la aplica. Se puede repetir.
--- Reversion: docs/rollback/20261222224711_aviso_de_resena_con_su_lado_rollback.sql
+-- Reversion: docs/rollback/20261222235200_aviso_de_resena_con_su_lado_rollback.sql
 -- Prueba: scripts/test-aviso-de-resena-sql.ts
 
 -- 20261003213000 reescribio esta funcion dentro de la base: su cuerpo vigente ya no es el de

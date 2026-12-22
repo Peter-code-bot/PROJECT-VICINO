@@ -542,7 +542,7 @@ jobs:
         run: pnpm exec tsx scripts/test-aviso-de-venta-sql.ts
 
       # El panel de quien vende solo enseña las reseñas de sus clientes. El aviso de una que
-      # recibio por algo que compro abre su perfil (20261222224711).
+      # recibio por algo que compro abre su perfil (20261222235200).
       - name: El aviso de una reseña abre la pantalla que la enseña
         run: pnpm exec tsx scripts/test-aviso-de-resena-sql.ts
 
