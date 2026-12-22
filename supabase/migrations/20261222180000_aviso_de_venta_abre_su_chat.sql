@@ -14,9 +14,9 @@
 -- Reversion: docs/rollback/20261222180000_aviso_de_venta_abre_su_chat_rollback.sql
 -- Prueba: scripts/test-aviso-de-venta-sql.ts
 
--- 20261003213000 reescribio esta funcion dentro de la base: su cuerpo vigente no esta en
--- ningun archivo y de el parte el de abajo. md5 sin espacios del vigente el 22-dic-2026 y
--- del nuevo; con cualquier otro no se toca nada.
+-- 20261003213000 reescribio esta funcion dentro de la base: su cuerpo vigente ya no es el de
+-- 20260411000002, y de el parte el de abajo (la reversion lo guarda). md5 sin espacios del
+-- vigente el 22-dic-2026 y del nuevo; con cualquier otro se detiene.
 DO $preflight$
 DECLARE
   v_cuerpo text;
@@ -62,3 +62,13 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+-- Si el texto llego estropeado, por ejemplo por los acentos, se detiene aqui.
+DO $verify$
+BEGIN
+  IF (SELECT md5(regexp_replace(p.prosrc, '\s+', '', 'g')) FROM pg_proc p
+       WHERE p.oid = 'public.notify_sale_confirmation_created()'::regprocedure) <> '6e892bdcc3af2add405963604e4b9fec' THEN
+    RAISE EXCEPTION 'notify_sale_confirmation_created no quedo como se espera';
+  END IF;
+END
+$verify$;
