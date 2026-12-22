@@ -60,6 +60,13 @@ test("un formulario abierto antes de empezar a vender guarda lo personal y no ap
   assert.equal(enlaces, undefined, "sus enlaces tampoco se tocan");
 });
 
+test("ni pide el nombre de la tienda en un formulario que no lo enseña", async () => {
+  // Quien se registró como «Negocio» sin ponerle nombre lleva el tipo escondido.
+  const { resultado, perfil } = await guardar({ ...SIN_TOCAR, seller_type: "business", es_vendedor_al_abrir: "no" }, VENDE);
+  assert.deepEqual(resultado, { success: true });
+  assert.equal(perfil?.p_nombre_negocio, "Panes Ana");
+});
+
 test("un formulario abierto cuando vendía no vuelve a encender lo que se apagó después", async () => {
   const { resultado, perfil, enlaces } = await guardar({ ...COMO_VENDEDOR, es_vendedor_al_abrir: "si", es_vendedor: "on" }, NO_VENDE);
   assert.deepEqual(resultado, { success: true });
