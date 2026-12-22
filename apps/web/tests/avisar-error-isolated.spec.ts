@@ -4,7 +4,7 @@
  * Un dialogo abierto apaga los toques de todo lo que queda fuera de el, y el aviso queda fuera: el primer toque solo
  * cerraba el dialogo. Las demas pruebas sustituyen los avisos, asi que ahi no se ve.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -31,6 +31,7 @@ const ENTRADA = `
     );
   }
   createRoot(document.getElementById("root")).render(<Pantalla />);
+  window.otroAviso = () => avisarError("No se pudo guardar. Intenta de nuevo.");
 `;
 
 let script: string;
@@ -67,7 +68,8 @@ test.beforeAll(async () => {
   estilos = (await postcss([tailwind()]).process(readFileSync(hoja, "utf8"), { from: hoja })).css;
 });
 
-test("con un dialogo abierto, el primer toque en Actualizar vuelve a cargar la pagina", async ({ page }) => {
+/** Con el dialogo abierto y, fuera de el, el aviso que trae «Actualizar». Dice cuantas veces se cargo la pagina. */
+async function abrirConAviso(page: Page): Promise<() => number> {
   let cargas = 0;
   page.on("load", () => (cargas += 1));
   const pagina = `<html lang="es"><head><style>${estilos}</style></head>
@@ -80,16 +82,38 @@ test("con un dialogo abierto, el primer toque en Actualizar vuelve a cargar la p
   await page.goto("http://vicino.test/");
   await page.getByRole("button", { name: "Sacar", exact: true }).tap();
 
-  const actualizar = page.locator("[data-sonner-toast] [data-action]");
-  await expect(actualizar).toHaveText("Actualizar");
+  await expect(actualizar(page)).toHaveText("Actualizar");
   await expect(page.locator("[data-sonner-toast]")).toHaveAttribute("data-mounted", "true");
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(cargas).toBe(1);
+  return () => cargas;
+}
 
-  // Un toque en ese punto, como el de una persona: `tap()` esperaria a que el boton se deje tocar.
+const actualizar = (page: Page): Locator => page.locator("[data-sonner-toast] [data-action]");
+
+/** Donde esta el boton cuando los avisos ya no se mueven. */
+async function centroDelBoton(page: Page): Promise<[number, number]> {
   await page.waitForTimeout(500);
-  const caja = await actualizar.boundingBox();
+  const caja = await actualizar(page).boundingBox();
   if (!caja) throw new Error("el boton del aviso no esta en la pantalla");
-  await page.touchscreen.tap(caja.x + caja.width / 2, caja.y + caja.height / 2);
-  await expect.poll(() => cargas, { message: "la pagina se vuelve a cargar" }).toBe(2);
+  return [caja.x + caja.width / 2, caja.y + caja.height / 2];
+}
+
+test("con un dialogo abierto, el primer toque en Actualizar vuelve a cargar la pagina", async ({ page }) => {
+  const cargas = await abrirConAviso(page);
+  // Un toque en ese punto, como el de una persona: `tap()` esperaria a que el boton se deje tocar.
+  await page.touchscreen.tap(...(await centroDelBoton(page)));
+  await expect.poll(cargas, { message: "la pagina se vuelve a cargar" }).toBe(2);
+});
+
+test("con un dialogo abierto, si otro aviso tapa el boton, un toque ahi no lo alcanza", async ({ page }) => {
+  await abrirConAviso(page);
+  // El de encima no recibe toques: con el dialogo abierto, pasan a lo que haya detras.
+  await page.evaluate(() => (window as unknown as { otroAviso: () => void }).otroAviso());
+  await expect(page.locator('[data-sonner-toast][data-front="true"]')).toHaveText("No se pudo guardar. Intenta de nuevo.");
+  const recibe = await page.evaluate(
+    ([x, y]) => document.elementFromPoint(x, y)?.closest("[data-sonner-toast]")?.textContent ?? null,
+    await centroDelBoton(page),
+  );
+  expect(recibe).toBeNull();
 });

@@ -17,7 +17,8 @@ export function pideActualizar(mensaje: string): boolean {
  * Aviso flotante de una acción que falló. Si el texto pide recargar, trae el botón.
  * Para un error pintado en la pantalla está `BotonActualizar`.
  *
- * Donde se pueda estar escribiendo algo va `toast.error`: recargar lo borraría.
+ * Donde se pueda estar escribiendo algo va `toast.error`, porque recargar lo borraría,
+ * salvo que lo escrito sobreviva a la recarga (`lib/comunidades/borrador-descripcion.ts`).
  */
 export function avisarError(mensaje: string): void {
   if (!pideActualizar(mensaje)) {
@@ -28,6 +29,7 @@ export function avisarError(mensaje: string): void {
     duration: TIEMPO_PARA_ACTUALIZAR_MS,
     action: { label: "Actualizar", onClick: () => window.location.reload() },
     // Un diálogo abierto apaga los toques fuera de él: sin esto, el primero solo lo cierra.
-    className: "pointer-events-auto",
+    // Solo mientras el aviso se ve: detrás de otro, recibiría los toques dados en ese otro.
+    className: "data-[front=true]:pointer-events-auto data-[expanded=true]:pointer-events-auto",
   });
 }

@@ -44,14 +44,23 @@ test("paginaConLimite: la invitacion cuenta en su propio cubo, tambien en sus fo
   }
 });
 
-test("paginaConLimite: el home y /buscar siguen en el cubo pagina", () => {
+test("paginaConLimite: el home, /buscar y /comunidades van en el cubo pagina", () => {
   assert.equal(paginaConLimite("/"), "pagina");
   assert.equal(paginaConLimite("/buscar"), "pagina");
+  assert.equal(paginaConLimite("/comunidades"), "pagina");
+  // Una letra codificada es la misma letra.
+  assert.equal(paginaConLimite("/comunidade%73"), "pagina");
 });
 
-test("paginaConLimite: el resto de /comunidades y las rutas parecidas no cuentan", () => {
+test("paginaConLimite: las paginas legales no gastan el cupo del home", () => {
+  // El pie de cada pagina y la pantalla de entrar las piden por adelantado: con
+  // ellas dentro, abrir /login gastaria cuatro de las 60 cargas de esa IP.
+  for (const ruta of ["/terminos", "/privacidad", "/eliminar-cuenta"]) assert.equal(paginaConLimite(ruta), null, ruta);
+});
+
+test("paginaConLimite: lo que cuelga de /comunidades y las rutas parecidas no cuentan", () => {
   for (const ruta of [
-    "/comunidades",
+    // Next la redirige a /comunidades antes de llamar al proxy.
     "/comunidades/",
     "/comunidades/unirse",
     "/comunidades/unirse/",
@@ -140,16 +149,17 @@ test("proxy: la invitacion se cuenta por IP con su propio limitador, y la clave 
   assert.equal(sesiones.length, 2);
 });
 
-test("proxy: el home y /buscar siguen con readHeavyRateLimit en su cubo, y el resto de /comunidades no se cuenta", async () => {
+test("proxy: el home, /buscar y /comunidades van con readHeavyRateLimit en su cubo, y lo que cuelga de /comunidades no se cuenta", async () => {
   const { proxy, claves, sesiones } = await cargarProxy(true);
-  for (const ruta of ["/", "/buscar", `/comunidades/${ID}`, `${INVITACION}/qr`, "/comunidades/unirse"]) {
+  for (const ruta of ["/", "/buscar", "/comunidades", `/comunidades/${ID}`, `${INVITACION}/qr`, "/comunidades/unirse"]) {
     assert.equal(await proxy(peticion(ruta)), SESION, ruta);
   }
   assert.deepEqual(claves, [
     [LIMITE_DE_LECTURA, `pagina:${IP}`],
     [LIMITE_DE_LECTURA, `pagina:${IP}`],
+    [LIMITE_DE_LECTURA, `pagina:${IP}`],
   ]);
-  assert.equal(sesiones.length, 5);
+  assert.equal(sesiones.length, 6);
 });
 
 test("proxy: con el cupo agotado la invitacion recibe el 429 de las paginas y no llega a la sesion", async () => {

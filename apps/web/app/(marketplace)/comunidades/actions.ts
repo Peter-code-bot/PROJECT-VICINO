@@ -40,6 +40,7 @@ import {
   CODIGO_NO_EXISTE,
   CODIGO_ARGUMENTO,
   CODIGO_DUPLICADO,
+  creacionYaGuardada,
 } from "@/lib/comunidades/errores";
 import {
   esRutaDeAutor,
@@ -110,6 +111,7 @@ function cursorSeguro(cursor: CursorComunidad | null): CursorComunidad | null | 
 
 // ─── FUNDAR ────────────────────────────────────────────────────────────────
 
+/** `quedoPrivada` solo viene si esa creacion ya se habia guardado con otros datos y se pudo leer como quedo. */
 export async function fundarComunidad(input: {
   nombre: string;
   categoria_id: string;
@@ -118,7 +120,9 @@ export async function fundarComunidad(input: {
   lat: number;
   lng: number;
   es_privada?: boolean;
-}): Promise<{ error: string } | { data: { id: string; nombre: string; es_privada: boolean } }> {
+}): Promise<
+  { error: string; quedoPrivada?: boolean } | { data: { id: string; nombre: string; es_privada: boolean } }
+> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
 
@@ -139,7 +143,11 @@ export async function fundarComunidad(input: {
   });
   if (error) {
     reportarSiInesperado(error, "fundar_comunidad_v2");
-    return { error: traducirErrorComunidad(error) };
+    const mensaje = traducirErrorComunidad(error);
+    if (!creation_id || !creacionYaGuardada(mensaje)) return { error: mensaje };
+    // Con varios envios cortados, solo la base sabe con que datos quedo.
+    const { data: guardada } = await s.supabase.rpc("detalle_comunidad", { p_community_id: creation_id });
+    return { error: mensaje, quedoPrivada: guardada?.[0]?.es_privada };
   }
   const id = leerTexto(data, "id");
   if (!id) return { error: "No se pudo fundar la comunidad. Intenta de nuevo." };

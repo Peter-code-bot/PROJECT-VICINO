@@ -12,6 +12,9 @@ import {
 } from "@vicino/shared";
 import LocationPicker, { type LocationSelection } from "@/components/map/location-picker";
 import { BottomSheet } from "@/components/product/bottom-sheet";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
+import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
+import { MENSAJE_OTRA_VERSION } from "@/lib/sin-lanzar";
 import { createClient } from "@/lib/supabase/client";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import { borrarImagenesComunidad } from "@/lib/comunidades/media";
@@ -277,12 +280,16 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
     let r: ResultadoEvento;
     try {
       r = await guardarEvento(envio, fotoPath);
-    } catch {
-      // La peticion pudo llegar y guardarse: la foto subida no se borra
-      // (quiza ya la usa el evento) y la lista se vuelve a pedir.
-      setError(NO_SE_SABE_SI_SE_GUARDO);
-      onGuardado();
-      return;
+    } catch (error) {
+      if (!esAccionDeOtraVersion(error)) {
+        // La peticion pudo llegar y guardarse: la foto subida no se borra
+        // (quiza ya la usa el evento) y la lista se vuelve a pedir.
+        setError(NO_SE_SABE_SI_SE_GUARDO);
+        onGuardado();
+        return;
+      }
+      // El servidor ya no tiene esa accion: no se guardo nada.
+      r = { ok: false, error: MENSAJE_OTRA_VERSION };
     }
     if (!r.ok) {
       // Rechazo seguro: la foto recien subida no la usa nadie.
@@ -458,6 +465,7 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
             {error}
           </p>
         )}
+        {error && <BotonActualizar mensaje={error} />}
         <button
           type="button"
           onClick={() => void guardar()}

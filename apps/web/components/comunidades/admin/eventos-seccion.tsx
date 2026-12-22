@@ -3,8 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Ban, Pencil, Plus, Users } from "lucide-react";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
+import { avisarError } from "@/lib/avisar-error";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { cn } from "@/lib/utils";
-import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
+import { MENSAJE_LISTA_SIN_CONEXION, MENSAJE_SE_PUEDE_REPETIR } from "@/lib/comunidades/errores";
 import { estadoDelEvento, type EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { cancelarEvento, cargarEventos } from "@/app/(marketplace)/comunidades/acciones-eventos";
 import { ConfirmarDialog } from "../confirmar-dialog";
@@ -59,30 +62,37 @@ export function EventosSeccion({ communityId, iniciales, error }: EventosSeccion
     return () => clearInterval(intervalo);
   }, []);
 
-  const recargar = useCallback(async (): Promise<void> => {
+  /** Como en InvitarSeccion: si falla, la lista que habia se queda con el motivo encima, y avisa quien llama. */
+  const recargar = useCallback(async (): Promise<string | undefined> => {
     const pedido = ++pedidoRef.current;
     setRecargando(true);
     let r: Awaited<ReturnType<typeof cargarEventos>>;
     try {
       r = await cargarEventos(communityId, false);
-    } catch {
-      r = { error: MENSAJE_GENERICO };
+    } catch (error) {
+      r = { error: avisoDeCorte(error, MENSAJE_LISTA_SIN_CONEXION) };
     }
-    if (pedido !== pedidoRef.current) return;
+    if (pedido !== pedidoRef.current) return undefined;
     setRecargando(false);
     if ("error" in r) {
       setErrorLista(r.error);
-      toast.error(r.error);
-      return;
+      return r.error;
     }
     setErrorLista(undefined);
     setEventos(r.data);
     setAhora(new Date());
+    return undefined;
   }, [communityId]);
+
+  /** Despues de una accion que fallo se usa recargar: de ese fallo ya se aviso. */
+  const recargarYAvisar = useCallback(async (): Promise<void> => {
+    const fallo = await recargar();
+    if (fallo) avisarError(fallo);
+  }, [recargar]);
 
   const cerrarFormulario = useCallback(() => setFormAbierto(false), []);
   const cerrarAsistentes = useCallback(() => setAsistentesAbierto(false), []);
-  const alGuardar = useCallback(() => void recargar(), [recargar]);
+  const alGuardar = useCallback(() => void recargarYAvisar(), [recargarYAvisar]);
 
   function abrirFormulario(evento: EventoConFoto | null) {
     setEditando(evento);
@@ -111,9 +121,9 @@ export function EventosSeccion({ communityId, iniciales, error }: EventosSeccion
         lista.map((e) => (e.id === objetivo.id ? { ...e, cancelado_at: e.cancelado_at ?? ahoraIso } : e)),
       );
       toast.success("Evento cancelado");
-    } catch {
+    } catch (error) {
       // No se sabe si se cancelo: la lista dira la verdad, y cancelar otra vez no falla.
-      toast.error(MENSAJE_GENERICO);
+      avisarError(avisoDeCorte(error, MENSAJE_SE_PUEDE_REPETIR));
       void recargar();
     } finally {
       setCancelando(false);
@@ -139,7 +149,7 @@ export function EventosSeccion({ communityId, iniciales, error }: EventosSeccion
           {errorLista}{" "}
           <button
             type="button"
-            onClick={() => void recargar()}
+            onClick={() => void recargarYAvisar()}
             disabled={recargando}
             className="font-semibold text-[color:var(--brand-hi)] hover:underline disabled:opacity-50"
           >
@@ -147,6 +157,7 @@ export function EventosSeccion({ communityId, iniciales, error }: EventosSeccion
           </button>
         </p>
       )}
+      {errorLista && <BotonActualizar mensaje={errorLista} />}
 
       {proximos.length === 0 && !errorLista ? (
         <p className="px-1 text-xs text-[color:var(--fg-muted)]">Aún no hay eventos próximos. Crea el primero arriba.</p>

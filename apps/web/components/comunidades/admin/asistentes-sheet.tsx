@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { BottomSheet } from "@/components/product/bottom-sheet";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { UserAvatar } from "@/components/ui/user-avatar";
-import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
+import { avisarError } from "@/lib/avisar-error";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
+import { MENSAJE_LISTA_SIN_CONEXION } from "@/lib/comunidades/errores";
 import { unirPorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 import { textoCupo, type AsistenteLeido, type EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { cargarAsistentes } from "@/app/(marketplace)/comunidades/acciones-eventos";
@@ -27,8 +29,8 @@ async function pedirPagina(eventId: string, desde?: CursorPersona): Promise<Pagi
   try {
     const r = await cargarAsistentes(eventId, desde);
     return "error" in r ? { ok: false, error: r.error } : { ok: true, items: r.data.items, cursor: r.data.cursor };
-  } catch {
-    return { ok: false, error: MENSAJE_GENERICO };
+  } catch (error) {
+    return { ok: false, error: avisoDeCorte(error, MENSAJE_LISTA_SIN_CONEXION) };
   }
 }
 
@@ -110,7 +112,7 @@ function ListaAsistentes({ eventId }: { eventId: string }) {
     setCargandoMas(false);
     cargandoMasRef.current = false;
     if (!p.ok) {
-      toast.error(p.error);
+      avisarError(p.error);
       return;
     }
     // Sin repetir a nadie si una fila llega en dos paginas.
@@ -129,16 +131,19 @@ function ListaAsistentes({ eventId }: { eventId: string }) {
 
   if (estado === "error") {
     return (
-      <p className="py-6 text-center text-sm text-[color:var(--fg-muted)]">
-        {error}{" "}
-        <button
-          type="button"
-          onClick={() => void reintentar()}
-          className="font-semibold text-[color:var(--brand-hi)] hover:underline"
-        >
-          Reintentar
-        </button>
-      </p>
+      <>
+        <p className="py-6 text-center text-sm text-[color:var(--fg-muted)]">
+          {error}{" "}
+          <button
+            type="button"
+            onClick={() => void reintentar()}
+            className="font-semibold text-[color:var(--brand-hi)] hover:underline"
+          >
+            Reintentar
+          </button>
+        </p>
+        {error && <BotonActualizar mensaje={error} />}
+      </>
     );
   }
 
