@@ -9,7 +9,7 @@ import { inspect } from "node:util";
 import { createElement, type ElementType, type ReactNode } from "react";
 import * as runtime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
-import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
+import { cargarReal, espia } from "../pruebas/cargar-real";
 import type { DatosPrepararPago, EstadoOrden } from "./tipos";
 
 type Modulo = typeof import("../../app/(marketplace)/pagar/[orden]/pagar-orden");
@@ -38,7 +38,8 @@ const PAGO = { clientSecret: "secreto-sintetico", llavePublicable: "pk_test_1", 
 async function montar(guion: Guion) {
   const memoria: unknown[] = [];
   const llamadas: string[] = [];
-  const sentry = sentryEspia();
+  // Los reportes salen por aqui y no por @sentry/nextjs, que dentro de la app no manda nada.
+  const reportarError = espia();
   let turno = 0;
   let efectos: Array<() => unknown> = [];
   let enviar: ((evento: { preventDefault: () => void }) => void) | undefined;
@@ -68,7 +69,8 @@ async function montar(guion: Guion) {
         useEffect: (efecto: () => unknown) => void efectos.push(efecto),
       },
       "react/jsx-runtime": { ...runtime, jsx: crear("jsx"), jsxs: crear("jsxs") },
-      "@sentry/nextjs": { getReplay: () => undefined, ...sentry },
+      "@sentry/nextjs": { getReplay: () => undefined, captureException: () => {} },
+      "@/lib/observability/reportar": { reportarError },
       "@stripe/stripe-js/pure": {
         loadStripe: async () => {
           if (guion.sinStripe) throw new Error("Failed to load Stripe.js");
@@ -116,7 +118,7 @@ async function montar(guion: Guion) {
   return {
     pintar,
     llamadas,
-    avisosASentry: sentry.captureException.llamadas,
+    avisosASentry: reportarError.llamadas,
     /** Stripe.js si cargo, pero el recuadro de la tarjeta no. */
     fallaElRecuadro: () => {
       pintar();

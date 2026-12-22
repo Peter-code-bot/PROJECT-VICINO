@@ -7,6 +7,7 @@ import type { Stripe, StripeElements, StripeError } from "@stripe/stripe-js";
 import { loadStripe } from "@stripe/stripe-js/pure";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { CheckCircle2, Loader2, Lock } from "lucide-react";
+import { reportarError } from "@/lib/observability/reportar";
 import { createClient } from "@/lib/supabase/client";
 import { crearClientePagos } from "@/lib/pagos/cliente";
 import { mensajePagos } from "@/lib/pagos/errores";
@@ -83,7 +84,7 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
 
   /** Sin Stripe.js, o sin el recuadro que pone, no hay donde escribir la tarjeta: se dice y se puede intentar otra vez. */
   const sinFormulario = useCallback((causa: unknown) => {
-    Sentry.captureException(causa);
+    reportarError(causa, { tags: { action: "pagarOrden", paso: "formulario" } });
     setFase({ tipo: "error", mensaje: SIN_FORMULARIO });
   }, []);
 
@@ -248,7 +249,7 @@ async function confirmarPago(stripe: Stripe, elements: StripeElements, ordenId: 
     });
     return error ?? null;
   } catch (error: unknown) {
-    Sentry.captureException(error);
+    reportarError(error, { tags: { action: "pagarOrden", paso: "confirmar" } });
     return { type: "api_error" };
   }
 }
