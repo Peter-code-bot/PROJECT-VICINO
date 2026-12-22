@@ -1,12 +1,12 @@
 -- Reversion de 20261222013000_reportes_comprobados.sql
 --
--- Devuelve a como estaban las tres funciones que cambio y sus comentarios; quita la
--- funcion nueva, su disparador y la regla del comentario, y borra la version del
--- ledger.
+-- Devuelve a como estaban las tres funciones y la politica que cambio, y sus
+-- comentarios; quita la funcion nueva, su disparador y la regla del comentario, y
+-- borra la version del ledger.
 --
 -- No toca filas: los reportes guardados y lo que se oculto se quedan. La app puede
--- seguir publicada: a los de seguridad infantil les vuelve a tocar el tope de 10
--- por hora de la base, y la ruta lo contesta como los demas.
+-- seguir publicada: la ruta traduce lo que conteste la base. A los de seguridad
+-- infantil les vuelve a tocar el tope de 10 por hora.
 --
 -- Se corre a mano como postgres, entera: el BEGIN y el COMMIT la hacen una sola
 -- transaccion. Se puede correr dos veces.
@@ -26,8 +26,8 @@ BEGIN
     SELECT * FROM (VALUES
       ('vicino_guard.reporte_con_ritmo()', '5aa5ba4bd39e40e252ae8b7b6a3f7571', '708a654c9f02cb41b9e9117d4cc0754b'),
       ('public.notify_report_created()', 'ef1648fa8ec972314216ab353c036c7c', 'eaaaff163864940a915ca9337337eb9b'),
-      ('vicino_guard.hilo_pasa_sus_reportes()', 'af5c09177c0728bbb5e284abed1dd373', '90d82a1bfecdbfe3e51fec03392cf24d'),
-      ('vicino_guard.reporte_con_contenido()', NULL, 'd6f31c9301af143af315bed621b54599')
+      ('vicino_guard.hilo_pasa_sus_reportes()', 'af5c09177c0728bbb5e284abed1dd373', 'eba0a28c7a61e9dadf26a9fc63814241'),
+      ('vicino_guard.reporte_con_contenido()', NULL, '6e8d177c960e66e9d1a8414873c77f48')
     ) AS t (firma, anterior, de_la_migracion)
   LOOP
     SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_cuerpo
@@ -38,12 +38,48 @@ BEGIN
         v.firma, coalesce(v_cuerpo, 'no existe');
     END IF;
   END LOOP;
+
+  SELECT pg_get_expr(p.polwithcheck, p.polrelid) INTO v_cuerpo
+    FROM pg_policy p
+   WHERE p.polrelid = 'public.reports'::regclass AND p.polname = 'users_can_create_reports';
+  IF v_cuerpo IS NULL
+     OR (v_cuerpo NOT LIKE '%puedo_ver_evento(target_id)%'
+         AND v_cuerpo <> '(( SELECT auth.uid() AS uid) = reporter_id)') THEN
+    RAISE EXCEPTION 'la politica users_can_create_reports cambio despues de esta migracion (%)',
+      coalesce(v_cuerpo, 'no existe');
+  END IF;
 END
 $preflight$;
 
 DROP TRIGGER IF EXISTS trg_reports_contenido ON public.reports;
 DROP FUNCTION IF EXISTS vicino_guard.reporte_con_contenido();
 ALTER TABLE public.reports DROP CONSTRAINT IF EXISTS reports_description_max;
+
+-- Politica y comentario de 20261221203600.
+ALTER POLICY "users_can_create_reports" ON public.reports
+  WITH CHECK (
+    (select auth.uid()) = reporter_id
+    AND (
+      target_type IN ('listing', 'user', 'review', 'community_post')
+      OR (
+        target_type = 'message'
+        AND EXISTS (
+          SELECT 1
+            FROM public.messages m
+            JOIN public.chats c ON c.id = m.chat_id
+           WHERE m.id = reports.target_id
+             AND (select auth.uid()) IN (c.comprador_id, c.vendedor_id)
+        )
+      )
+      OR (
+        target_type = 'community_event'
+        AND vicino_guard.puedo_ver_evento(target_id)
+      )
+    )
+  );
+
+COMMENT ON FUNCTION vicino_guard.puedo_ver_evento(uuid) IS
+  'true si detalle_evento le devuelve ese evento a quien tiene la sesion. La usa la politica users_can_create_reports: un evento lo reporta quien lo puede ver.';
 
 -- Cuerpo y comentario de 20261221220500.
 CREATE OR REPLACE FUNCTION vicino_guard.reporte_con_ritmo()

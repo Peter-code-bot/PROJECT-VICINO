@@ -1,35 +1,37 @@
--- Reportes: la base comprueba lo mismo que /api/reports, los de seguridad infantil
--- se guardan siempre, y al irse el hilo de un evento se vuelven a contar los suyos.
+-- Reportes: que se puede reportar lo decide la base, los de seguridad infantil se
+-- guardan siempre, y al irse el hilo de un evento se vuelven a contar los suyos.
 --
 -- Que queda:
---   1. Lo que reporta una sesion existe (404), no es suyo (403) y su comentario
---      cabe en 500 caracteres.
+--   1. Lo que reporta una sesion existe (404), no es suyo (403) y su comentario cabe
+--      en 500 caracteres. No importa si quien reporta lo ve en ese momento: puede
+--      haber un bloqueo, estar oculto o ser de una comunidad de la que salio. Un
+--      mensaje, solo quien esta en esa conversacion. Lo revisa un disparador; la
+--      politica users_can_create_reports queda solo para a nombre de quien va.
 --   2. Los de seguridad infantil no entran en el tope de 10 por hora de
 --      20261221220500 ni gastan ese cupo: se guardan siempre y siempre llegan a la
 --      cola critica. El tope es de lo que provocan, por cuenta: 3 contenidos
 --      ocultados al dia (20260912220000) y, desde aqui, 10 correos por hora.
 --   3. Al borrar el hilo de un evento, sus reportes pasan al evento y se cuentan
---      otra vez: con 3 abiertos se oculta, como si hubieran llegado ahi.
+--      otra vez: con 3 abiertos se oculta, como si hubieran llegado ahi. Si uno de
+--      seguridad infantil no se puede pasar, el hilo no se borra.
 --
--- Que NO cambia: quien ve o puede reportar cada cosa, cuando se oculta algo al
--- reportarlo, el tope de los demas motivos, los permisos, las politicas ni ninguna
--- fila. Los puntos 1 y 2 miran la sesion de quien reporta: lo que escriba el
--- servidor sin sesion no pasa por ellos, salvo el largo del comentario y los
--- correos.
+-- Que NO cambia: cuando se oculta algo al reportarlo, el tope de los demas motivos,
+-- los permisos ni ninguna fila. Los puntos 1 y 2 miran la sesion de quien reporta:
+-- lo que escriba el servidor sin sesion no pasa por ellos, salvo el largo del
+-- comentario y los correos.
 --
--- Orden con la app: da igual cual entre primero. Con la app anterior, a los de
--- seguridad infantil les queda el limite de la ruta; con la nueva sin esto, el de
--- la base.
+-- Orden con la app: primero esto. La ruta /api/reports ya no busca el contenido:
+-- traduce lo que la base contesta.
 --
 -- Sin BEGIN/COMMIT: la transaccion la pone quien la aplica.
 -- Reversion: docs/rollback/20261222013000_reportes_comprobados_rollback.sql
 -- Prueba: scripts/test-reportes-comprobados-sql.ts
--- Idempotente.
+-- Se puede repetir mientras no se haya aplicado 20261222014500, que parte de esta.
 
 SET LOCAL lock_timeout = '5s';
 
--- Las tres funciones que cambian son las conocidas. md5 del cuerpo sin retornos de
--- carro: el vigente el 22-dic-2026 y el de este archivo.
+-- Las tres funciones y la politica que cambian son las conocidas. md5 del cuerpo sin
+-- retornos de carro: el vigente el 22-dic-2026 y el de este archivo.
 DO $preflight$
 DECLARE
   v record;
@@ -43,7 +45,7 @@ BEGIN
     SELECT * FROM (VALUES
       ('vicino_guard.reporte_con_ritmo()', '5aa5ba4bd39e40e252ae8b7b6a3f7571', '708a654c9f02cb41b9e9117d4cc0754b'),
       ('public.notify_report_created()', 'ef1648fa8ec972314216ab353c036c7c', 'eaaaff163864940a915ca9337337eb9b'),
-      ('vicino_guard.hilo_pasa_sus_reportes()', 'af5c09177c0728bbb5e284abed1dd373', '90d82a1bfecdbfe3e51fec03392cf24d')
+      ('vicino_guard.hilo_pasa_sus_reportes()', 'af5c09177c0728bbb5e284abed1dd373', 'eba0a28c7a61e9dadf26a9fc63814241')
     ) AS t (firma, vigente, nueva)
   LOOP
     SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_cuerpo
@@ -54,11 +56,21 @@ BEGIN
         v.firma, coalesce(v_cuerpo, 'no existe');
     END IF;
   END LOOP;
+
+  SELECT pg_get_expr(p.polwithcheck, p.polrelid) INTO v_cuerpo
+    FROM pg_policy p
+   WHERE p.polrelid = 'public.reports'::regclass AND p.polname = 'users_can_create_reports';
+  IF v_cuerpo IS NULL
+     OR (v_cuerpo NOT LIKE '%puedo_ver_evento(target_id)%'
+         AND v_cuerpo <> '(( SELECT auth.uid() AS uid) = reporter_id)') THEN
+    RAISE EXCEPTION 'la politica users_can_create_reports no es la conocida (%)',
+      coalesce(v_cuerpo, 'no existe');
+  END IF;
 END
 $preflight$;
 
 -- ---------------------------------------------------------------------------
--- 1. Lo que se reporta existe y es de otra persona
+-- 1. Que se puede reportar: lo que existe y es de otra persona
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION vicino_guard.reporte_con_contenido()
  RETURNS trigger
@@ -75,20 +87,32 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  -- Una resena es de quien la escribio: quien la recibio la puede reportar.
+  -- No se mira si quien reporta lo ve ahora. Con KEY SHARE, quien lo quiera borrar
+  -- espera a que el reporte quede guardado y ya lo encuentra. Una resena es de quien
+  -- la escribio: quien la recibio la puede reportar.
   CASE NEW.target_type::text
     WHEN 'listing' THEN
-      SELECT x.creador_id INTO v_autor FROM public.products_services x WHERE x.id = NEW.target_id;
+      SELECT x.creador_id INTO v_autor
+        FROM public.products_services x WHERE x.id = NEW.target_id FOR KEY SHARE;
     WHEN 'user' THEN
-      SELECT x.id INTO v_autor FROM public.profiles x WHERE x.id = NEW.target_id;
+      SELECT x.id INTO v_autor
+        FROM public.profiles x WHERE x.id = NEW.target_id FOR KEY SHARE;
     WHEN 'review' THEN
-      SELECT x.reviewer_id INTO v_autor FROM public.reviews x WHERE x.id = NEW.target_id;
+      SELECT x.reviewer_id INTO v_autor
+        FROM public.reviews x WHERE x.id = NEW.target_id FOR KEY SHARE;
     WHEN 'message' THEN
-      SELECT x.autor_id INTO v_autor FROM public.messages x WHERE x.id = NEW.target_id;
+      SELECT x.autor_id INTO v_autor
+        FROM public.messages x
+        JOIN public.chats c ON c.id = x.chat_id
+       WHERE x.id = NEW.target_id
+         AND NEW.reporter_id IN (c.comprador_id, c.vendedor_id)
+         FOR KEY SHARE OF x;
     WHEN 'community_post' THEN
-      SELECT x.author_id INTO v_autor FROM public.community_posts x WHERE x.id = NEW.target_id;
+      SELECT x.author_id INTO v_autor
+        FROM public.community_posts x WHERE x.id = NEW.target_id FOR KEY SHARE;
     WHEN 'community_event' THEN
-      SELECT x.creado_por INTO v_autor FROM public.community_events x WHERE x.id = NEW.target_id;
+      SELECT x.creado_por INTO v_autor
+        FROM public.community_events x WHERE x.id = NEW.target_id FOR KEY SHARE;
     ELSE
       RAISE EXCEPTION 'target_type sin regla: %', NEW.target_type USING ERRCODE = '22023';
   END CASE;
@@ -107,7 +131,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION vicino_guard.reporte_con_contenido() IS
-  'Disparador BEFORE INSERT de reports, para lo que reporta una sesion: el contenido existe (PT404) y no es de quien reporta (PT403). Un tipo reportable nuevo se anade aqui.';
+  'Disparador BEFORE INSERT de reports, para lo que reporta una sesion: el contenido existe (PT404; un mensaje, en una conversacion de quien reporta) y no es suyo (PT403). No mira si lo ve ahora. Un tipo reportable nuevo se anade aqui.';
 
 REVOKE ALL ON FUNCTION vicino_guard.reporte_con_contenido() FROM PUBLIC, anon, authenticated, service_role;
 
@@ -115,6 +139,14 @@ REVOKE ALL ON FUNCTION vicino_guard.reporte_con_contenido() FROM PUBLIC, anon, a
 CREATE OR REPLACE TRIGGER trg_reports_contenido
   BEFORE INSERT ON public.reports
   FOR EACH ROW EXECUTE FUNCTION vicino_guard.reporte_con_contenido();
+
+-- La politica se evalua despues, con lo que la sesion alcanza a leer. Le queda lo suyo:
+-- a nombre de quien va el reporte.
+ALTER POLICY "users_can_create_reports" ON public.reports
+  WITH CHECK ((select auth.uid()) = reporter_id);
+
+COMMENT ON FUNCTION vicino_guard.puedo_ver_evento(uuid) IS
+  'Sin uso desde 20261222013000: la llamaba la politica users_can_create_reports.';
 
 DO $limite$
 BEGIN
@@ -247,11 +279,10 @@ END;
 $function$;
 
 -- ---------------------------------------------------------------------------
--- 3. Al irse el hilo de un evento se vuelven a contar sus reportes
+-- 3. Al irse el hilo de un evento, sus reportes pasan al evento y se cuentan otra vez
 -- ---------------------------------------------------------------------------
--- Cuerpo de 20261221203600, igual, y al final se cuenta. La marca se escribe aqui y
--- no con moderar_evento, que tocaria la publicacion que se esta borrando; el orden
--- de candados es el mismo, publicacion y evento.
+-- Parte del cuerpo de 20261221203600. Los de seguridad infantil van fuera de todo
+-- EXCEPTION: si no se pueden pasar, el hilo no se borra y se vuelve a intentar.
 CREATE OR REPLACE FUNCTION vicino_guard.hilo_pasa_sus_reportes()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -267,12 +298,32 @@ BEGIN
     FROM public.community_events e
     JOIN public.communities c ON c.id = e.community_id
    WHERE e.post_id = OLD.id;
-  IF FOUND THEN
+  IF NOT FOUND THEN
+    RETURN OLD;
+  END IF;
+
+  UPDATE public.reports r
+     SET target_type = 'community_event'::public.report_target_type,
+         target_id   = v_evento
+   WHERE r.target_type = 'community_post'::public.report_target_type
+     AND r.target_id = OLD.id
+     AND r.reason = 'child_safety'::public.report_reason
+     AND r.status IN ('pending'::public.report_status, 'reviewed'::public.report_status)
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.reports y
+        WHERE y.target_type = 'community_event'::public.report_target_type
+          AND y.target_id = v_evento
+          AND y.reporter_id = r.reporter_id
+     );
+
+  BEGIN
     UPDATE public.reports r
        SET target_type = 'community_event'::public.report_target_type,
            target_id   = v_evento
      WHERE r.target_type = 'community_post'::public.report_target_type
        AND r.target_id = OLD.id
+       AND r.reason <> 'child_safety'::public.report_reason
        AND r.status IN ('pending'::public.report_status, 'reviewed'::public.report_status)
        AND NOT EXISTS (
          SELECT 1
@@ -281,29 +332,32 @@ BEGIN
             AND y.target_id = v_evento
             AND y.reporter_id = r.reporter_id
        );
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'no se pudieron pasar al evento los reportes de la publicacion %: %', OLD.id, SQLERRM;
+  END;
 
-    -- El ocultado automatico cuenta al llegar un reporte, y estos no llegaron:
-    -- cambiaron de sitio.
+  -- El ocultado automatico cuenta al llegar un reporte, y estos no llegaron: cambiaron
+  -- de sitio. La marca no se pone con moderar_evento, que tocaria la publicacion que
+  -- se esta borrando; el orden de candados es el mismo, publicacion y evento.
+  BEGIN
     UPDATE public.community_events e
        SET oculto_por_moderacion = true
      WHERE e.id = v_evento
        AND NOT e.oculto_por_moderacion
-       AND (SELECT count(*)
+       AND (SELECT count(DISTINCT r.reporter_id)
               FROM public.reports r
              WHERE r.target_type = 'community_event'::public.report_target_type
                AND r.target_id = v_evento
-               AND r.reporter_id IS NOT NULL
                AND r.status IN ('pending'::public.report_status, 'reviewed'::public.report_status)) >= 3;
-  END IF;
-  RETURN OLD;
-EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING 'no se pudieron pasar al evento los reportes de la publicacion %: %', OLD.id, SQLERRM;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'no se pudieron contar los reportes del evento %: %', v_evento, SQLERRM;
+  END;
   RETURN OLD;
 END;
 $function$;
 
 COMMENT ON FUNCTION vicino_guard.hilo_pasa_sus_reportes() IS
-  'Antes de borrar una publicacion de muro (trigger hilo_pasa_sus_reportes). Si es el hilo de un evento, sus reportes pendientes o en revision pasan a apuntar al evento, salvo que esa persona ya lo hubiera reportado; si asi junta 3 abiertos de personas con cuenta, el evento se oculta. Un fallo solo avisa: borrar la publicacion no depende de esto.';
+  'Antes de borrar una publicacion de muro (trigger hilo_pasa_sus_reportes). Si es el hilo de un evento, sus reportes pendientes o en revision pasan a apuntar al evento, salvo que esa persona ya lo hubiera reportado; si asi junta 3 abiertos de personas con cuenta, el evento se oculta. Un fallo solo avisa, salvo al pasar los de child_safety: entonces la publicacion no se borra.';
 
 -- ---------------------------------------------------------------------------
 -- Comprobacion: si algo no cuadra, se deshace todo
@@ -347,5 +401,15 @@ BEGIN
       RAISE EXCEPTION '% puede ejecutar una funcion de los disparadores', v_rol;
     END IF;
   END LOOP;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policy p
+     WHERE p.polrelid = 'public.reports'::regclass
+       AND p.polname = 'users_can_create_reports'
+       AND p.polcmd = 'a' AND p.polpermissive
+       AND pg_get_expr(p.polwithcheck, p.polrelid) = '(( SELECT auth.uid() AS uid) = reporter_id)'
+  ) THEN
+    RAISE EXCEPTION 'la politica users_can_create_reports no quedo como se espera';
+  END IF;
 END
 $verify$;

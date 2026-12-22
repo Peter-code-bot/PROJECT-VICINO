@@ -1,8 +1,9 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
 // Comprueba 20261222013000_reportes_comprobados: que lo reportado existe y es de
-// otra persona, que los reportes de seguridad infantil se guardan siempre, cuantos
-// correos salen, y que al borrar el hilo de un evento se vuelven a contar los suyos.
+// otra persona, aunque quien reporta ya no lo vea; que los reportes de seguridad
+// infantil se guardan siempre; cuantos correos salen, y que pasa con los reportes de
+// un evento cuando se borra su hilo.
 // El aviso a la autoridad esta en test-reportes-ritmo-y-aviso-sql.ts.
 //
 // Las tablas, politicas, disparadores y funciones salen de las migraciones
@@ -12,10 +13,10 @@
 //   pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { comoUsuario, nuevaComunidad, nuevoMiembro, nuevoPerfil } from "./lib/pglite-comunidades";
+import { bloquear, comoUsuario, nuevaComunidad, nuevoMiembro, nuevoPerfil } from "./lib/pglite-comunidades";
 import {
-  aplicar, crearMarcador, deshaciendo, estado, fichaDeFunciones, nuevaPublicacion, nuevaResena, nuevoEvento,
-  nuevoMensaje, nuevoProducto, nuevoReporte, permisosYPoliticas, rechaza, revertir,
+  aplicar, crearMarcador, deshaciendo, estado, fichaDeFunciones, leerDelRepo, nuevaPublicacion, nuevaResena,
+  nuevoEvento, nuevoMensaje, nuevoProducto, nuevoReporte, permisosYPoliticas, rechaza, revertir,
 } from "./lib/pglite-moderacion";
 import { correos, crearBaseDeReportes } from "./lib/pglite-reportes";
 
@@ -45,6 +46,7 @@ const REPORTAR = `insert into public.reports (reporter_id, target_type, target_i
 const COMENTAR = `insert into public.reports (reporter_id, target_type, target_id, reason, description)
   values ($1, 'listing', $2, 'other', $3)`;
 const BORRAR_HILO = "select public.eliminar_publicacion_comunidad($1)";
+const POLITICA = "politica reports.users_can_create_reports INSERT";
 const DEMASIADOS = /demasiados reportes/i;
 const POR_HORA = 10;
 
@@ -115,6 +117,11 @@ async function main() {
       assert.deepEqual(await limiteDeTexto(), []);
     });
 
+    await check("si la politica que cambia no es la conocida, tambien se niega", () => deshaciendo(db, async () => {
+      await db.exec('alter policy "users_can_create_reports" on public.reports with check (false)');
+      await assert.rejects(db.exec(await leerDelRepo(MIGRACION)), /users_can_create_reports no es la conocida/);
+    }));
+
     await check("la migracion se aplica y se puede repetir", async () => {
       await aplicar(db, MIGRACION);
       const una = await estado(db);
@@ -149,6 +156,68 @@ async function main() {
         }
       });
       assert.equal(await contar("reports"), casos.length);
+    });
+
+    await prueba("tambien se reporta lo que ya no se ve: por un bloqueo, por estar oculto o por haber salido", async () => {
+      const mensaje = await nuevoMensaje(db, beto, ana);
+      const deCaro = await nuevoMensaje(db, caro, ana);
+      const conBloqueo = await nuevoEvento(db, beto, await nuevaComunidad(db, beto));
+      const oculto = await nuevoEvento(db, caro, await nuevaComunidad(db, caro));
+      const privada = await nuevaComunidad(db, dani, { privada: true });
+      await nuevoMiembro(db, privada, ana);
+      const deDentro = await nuevoEvento(db, dani, privada);
+
+      await bloquear(db, ana, beto);
+      await db.query("update public.messages set is_hidden = true where id = $1", [deCaro.id]);
+      await db.query("update public.community_events set oculto_por_moderacion = true where id = $1", [oculto.id]);
+      await db.query("update public.community_members set left_at = now() where community_id = $1 and user_id = $2", [privada, ana]);
+
+      const casos: Array<[string, string]> = [
+        ["user", beto],
+        ["listing", await nuevoProducto(db, beto)],
+        ["message", mensaje.id],
+        ["message", deCaro.id],
+        ["community_event", conBloqueo.id],
+        ["community_event", oculto.id],
+        ["community_event", deDentro.id],
+        ["community_post", deDentro.hilo],
+      ];
+      await comoUsuario(db, ana, async () => {
+        for (const [tipo, id] of casos) await db.query(REPORTAR, [ana, tipo, id, "child_safety"]);
+      });
+      assert.equal(await contar("critical_reports"), casos.length);
+    });
+
+    await prueba("un mensaje lo reporta quien esta en esa conversacion; a los demas se les contesta que no existe", async () => {
+      const ajeno = await nuevoMensaje(db, beto, caro);
+      await comoUsuario(db, ana, async () => {
+        for (const id of [ajeno.id, randomUUID()]) {
+          await rechaza(db, REPORTAR, [ana, "message", id, "spam"], "PT404", /no existe o fue eliminado/);
+        }
+      });
+      await comoUsuario(db, caro, () => db.query(REPORTAR, [caro, "message", ajeno.id, "spam"]));
+    });
+
+    await prueba("mientras se guarda un reporte, lo reportado no se puede borrar", async () => {
+      // PGlite tiene una sola conexion y no puede borrar a la vez. Lo que hace esperar
+      // al que borra es el candado sobre la fila, que se ve en su xmax.
+      const persona = await nuevoPerfil(db);
+      const comunidad = await nuevaComunidad(db, beto);
+      const casos: Array<[string, string, string]> = [
+        ["listing", "products_services", await nuevoProducto(db, vende)],
+        ["user", "profiles", persona],
+        ["review", "reviews", await nuevaResena(db, vende, beto)],
+        ["message", "messages", (await nuevoMensaje(db, beto, ana)).id],
+        ["community_post", "community_posts", await nuevaPublicacion(db, comunidad, beto)],
+        ["community_event", "community_events", (await nuevoEvento(db, beto, comunidad)).id],
+      ];
+      const tieneCandado = async (tabla: string, id: string) => (await db.query<{ si: boolean }>(
+        `select xmax::text = pg_current_xact_id()::text as si from public.${tabla} where id = $1`, [id])).rows[0]?.si;
+      for (const [tipo, tabla, id] of casos) {
+        assert.equal(await tieneCandado(tabla, id), false, tipo);
+        await comoUsuario(db, ana, () => db.query(REPORTAR, [ana, tipo, id, "spam"]));
+        assert.equal(await tieneCandado(tabla, id), true, tipo);
+      }
     });
 
     await prueba("el comentario cabe en 500 caracteres, como en la app", async () => {
@@ -326,10 +395,50 @@ async function main() {
       assert.equal(await seOculto(evento.id), false);
     });
 
+    /** Desde aqui, cambiar esas filas falla, como cuando no se consigue un candado. */
+    const fallaAlCambiar = (tabla: string, columna: string, cuales: string) => db.exec(`
+      create function public.fallo_simulado() returns trigger language plpgsql
+        as $f$ begin raise exception 'fallo simulado' using errcode = '55P03'; end $f$;
+      create trigger fallo_simulado before update of ${columna} on public.${tabla}
+        for each row when (${cuales}) execute function public.fallo_simulado();`);
+    const reportesDelEvento = async (evento: string) => (await db.query<{ reason: string }>(
+      `select reason::text from public.reports
+        where target_type = 'community_event' and target_id = $1 and status = 'pending' order by 1`, [evento],
+    )).rows.map((f) => f.reason);
+
+    await prueba("si uno de seguridad infantil no se puede pasar al evento, el hilo no se borra", async () => {
+      const evento = await eventoDeAna();
+      await nuevoReporte(db, beto, "community_post", evento.hilo, { motivo: "child_safety" });
+      await fallaAlCambiar("reports", "target_id", "old.reason = 'child_safety'");
+      await comoUsuario(db, ana, () => rechaza(db, BORRAR_HILO, [evento.hilo], "55P03", /fallo simulado/));
+      assert.equal(await hiloDe(evento.id), evento.hilo);
+    });
+
+    await prueba("si falla pasar los demas, el hilo se borra y los de seguridad infantil ya se pasaron", async () => {
+      const evento = await eventoDeAna();
+      await nuevoReporte(db, beto, "community_post", evento.hilo, { motivo: "child_safety" });
+      await nuevoReporte(db, caro, "community_post", evento.hilo);
+      await fallaAlCambiar("reports", "target_id", "old.reason <> 'child_safety'");
+      await borrarHilo(evento.hilo);
+      assert.equal(await hiloDe(evento.id), null);
+      assert.deepEqual(await reportesDelEvento(evento.id), ["child_safety"]);
+    });
+
+    await prueba("si falla volver a contar, el hilo se borra y los reportes se quedan en el evento", async () => {
+      const evento = await eventoDeAna();
+      await nuevoReporte(db, beto, "community_post", evento.hilo);
+      await nuevoReporte(db, caro, "community_post", evento.hilo);
+      await nuevoReporte(db, dani, "community_event", evento.id);
+      await fallaAlCambiar("community_events", "oculto_por_moderacion", "true");
+      await borrarHilo(evento.hilo);
+      assert.equal(await hiloDe(evento.id), null);
+      assert.deepEqual([await seOculto(evento.id), await reportesDelEvento(evento.id)], [false, ["spam", "spam", "spam"]]);
+    });
+
     // -----------------------------------------------------------------------
     // Forma y vuelta atras
     // -----------------------------------------------------------------------
-    await check("solo cambia lo previsto: tres cuerpos, una funcion y su disparador, y el largo del comentario", async () => {
+    await check("solo cambia lo previsto: tres cuerpos, una funcion y su disparador, una politica y el largo del comentario", async () => {
       const ficha = await fichaDeFunciones(db);
       const previa = new Map(antes.funciones.map((f) => [f.firma, f]));
       const nuevas = ficha.filter((f) => !previa.has(f.firma));
@@ -344,10 +453,14 @@ async function main() {
         "ni permisos ni forma de las que ya estaban");
 
       const ahora = await permisosYPoliticas(db);
-      assert.deepEqual(antes.permisos.filter((linea) => !ahora.includes(linea)), []);
+      const menos = antes.permisos.filter((linea) => !ahora.includes(linea));
       const mas = ahora.filter((linea) => !antes.permisos.includes(linea));
-      assert.equal(mas.length, 1);
+      assert.deepEqual(menos.map((linea) => linea.slice(0, POLITICA.length)), [POLITICA]);
+      assert.equal(mas.length, 2);
       assert.match(mas[0] ?? "", /^disparador reports CREATE TRIGGER trg_reports_contenido BEFORE INSERT /);
+      // Que se puede reportar lo dice el disparador; la politica, a nombre de quien.
+      assert.ok(mas[1]?.startsWith(POLITICA));
+      assert.match(mas[1] ?? "", /check \(\( SELECT auth\.uid\(\) AS uid\) = reporter_id\)$/);
       assert.deepEqual(await limiteDeTexto(), ["CHECK ((char_length(description) <= 500))"]);
     });
 
