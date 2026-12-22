@@ -14,7 +14,7 @@
  * devuelve sobre esta base (lo que el repo predice).
  * Sin base remota, credenciales ni archivos .env. */
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -26,6 +26,8 @@ const db = new PGlite();
 const ARREGLO = "20261206200000_chat_bloqueo_y_permisos.sql";
 const AUDITORIA = "scripts/sql/auditar-permisos-chat-produccion.sql";
 const REVERSION = "docs/rollback/20261206200000_chat_bloqueo_y_permisos_rollback.sql";
+const LECTURA = "20261223235900_mensajes_lectura_por_columnas.sql";
+const LECTURA_REVERSION = "docs/rollback/20261223235900_mensajes_lectura_por_columnas_rollback.sql";
 
 const A = "00000000-0000-4000-8000-000000000001"; // comprador
 const B = "00000000-0000-4000-8000-000000000002"; // vendedor
@@ -91,7 +93,39 @@ function aceptado(intento: Intento, queHizo: string) {
   throw new Error(`${queHizo}: fallo con ${intento.code} (${intento.message})`);
 }
 
-async function columnasCon(tabla: string, privilegio: "INSERT" | "UPDATE", rol = "authenticated") {
+/** Lo que cada pantalla pide a messages, sacado del codigo de la web: asi se
+ *  prueban sus consultas de verdad. Un select vacio pide todas las columnas. */
+async function consultasDeLaWeb(): Promise<Array<{ archivo: string; columnas: string }>> {
+  const consultas: Array<{ archivo: string; columnas: string }> = [];
+  for (const carpeta of ["app", "components", "hooks", "lib"]) {
+    const base = path.join(root, "apps/web", carpeta);
+    for (const nombre of await readdir(base, { recursive: true })) {
+      if (!/\.tsx?$/.test(nombre) || /\.(test|spec)\.tsx?$/.test(nombre)) continue;
+      const codigo = await readFile(path.join(base, nombre), "utf8");
+      const pedidos = codigo.matchAll(/\.from\(\s*["'`]messages["'`]\s*\)([\s\S]{0,400}?)\.select\(\s*(?:(["'`])([\s\S]*?)\2|(\w+))?/g);
+      for (const [, medio = "", , literal, constante] of pedidos) {
+        if (medio.includes(".from(")) continue;
+        const lista = constante ? codigo.match(new RegExp(`const ${constante} = "([^"]+)"`))?.[1] : literal ?? "*";
+        if (!lista) throw new Error(`${nombre}: no encuentro la lista de columnas ${constante}`);
+        // Lo incrustado, como autor:profiles!autor_id(nombre), sale de otra tabla.
+        const columnas = lista.replace(/[\w:!]+\([^)]*\)/g, "").split(",").map((c) => c.trim()).filter(Boolean).join(", ");
+        consultas.push({ archivo: `${carpeta}/${nombre}`, columnas });
+      }
+    }
+  }
+  return consultas;
+}
+
+/** Columnas que una migracion agrega a messages sin dejar que la app las lea. */
+function agregadasSinLectura(sql: string): string[] {
+  const agregadas = [...sql.matchAll(/ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:public\.)?messages\b([^;]*)/gi)]
+    .flatMap(([, cuerpo = ""]) => [...cuerpo.matchAll(/ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)/gi)].map(([, columna]) => columna!));
+  const legibles = [...sql.matchAll(/GRANT\s+SELECT\s*\(([^)]*)\)[^;]*\bmessages\b[^;]*\bauthenticated\b/gi)]
+    .flatMap(([, lista = ""]) => lista.split(",").map((c) => c.trim()));
+  return agregadas.filter((columna) => !legibles.includes(columna));
+}
+
+async function columnasCon(tabla: string, privilegio: "SELECT" | "INSERT" | "UPDATE", rol = "authenticated") {
   const { rows } = await db.query(
     `SELECT a.attname FROM pg_attribute a
       WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped
@@ -151,6 +185,9 @@ async function montarBase() {
     CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;
     CREATE ROLE service_role NOLOGIN BYPASSRLS;
     CREATE SCHEMA auth; CREATE SCHEMA vicino_guard;
+    -- Supabase trae otra tabla messages. Una consulta por nombre que mire las dos falla solo en produccion.
+    CREATE SCHEMA realtime;
+    CREATE TABLE realtime.messages (id uuid, topic text, extension text, payload jsonb, inserted_at timestamptz);
     -- Como el auth.uid() de Supabase: claim suelto o dentro de request.jwt.claims.
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
       SELECT coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
@@ -493,6 +530,52 @@ async function main() {
     assert.deepEqual(await columnasCon("messages", "INSERT"), conMetricas);
     assert.deepEqual(await columnasCon("chats", "INSERT"), []);
     await enviosConMetricas();
+  });
+
+  // -- Lectura de messages por columnas (20261223235900) -----------------------
+  const leidasAntes = await columnasCon("messages", "SELECT");
+  const antesDeLectura = await efectivos();
+  const lectura = await migration(LECTURA).catch(() => null);
+  if (lectura) await db.exec(lectura);
+  await caso("lectura: authenticated lee messages por columnas, sin la interna de metricas", async () => {
+    assert.equal(await scalar("SELECT has_table_privilege('authenticated','public.messages','SELECT')"), false);
+    assert.deepEqual(await columnasCon("messages", "SELECT"), leidasAntes.filter((columna) => columna !== "metricas_contexto_id"));
+    for (const quien of [A, B]) {
+      rechazado(await como(quien, "SELECT metricas_contexto_id FROM messages LIMIT 1"), "42501", "leyo la columna interna");
+      rechazado(await como(quien, "SELECT * FROM messages LIMIT 1"), "42501", "leyo la tabla entera");
+    }
+  });
+  await caso("lectura: entran todas las consultas que la web hace a messages", async () => {
+    aceptado(await enviar(A), "A envia");
+    const consultas = await consultasDeLaWeb();
+    assert.ok(consultas.length >= 6, `solo encontre ${consultas.length} consultas`);
+    for (const { archivo, columnas } of consultas) {
+      aceptado(await como(B, `SELECT ${columnas} FROM messages WHERE chat_id=$1`, [chat]), `${archivo} pide ${columnas}`);
+    }
+    // Corre con los permisos de quien llama, no con los de su duenio.
+    aceptado(await como(A, "SELECT get_chat_operations($1)", [chat]), "get_chat_operations");
+  });
+  await caso("lectura: se escribe igual que antes, tambien con metricas encendidas", async () => {
+    assert.deepEqual(await columnasCon("messages", "INSERT"), conMetricas);
+    await enviosConMetricas();
+  });
+  await caso("lectura: aplicarla otra vez no cambia nada", async () => {
+    const antes = await efectivos();
+    await db.exec(lectura!);
+    assert.deepEqual(diferencias(antes, await efectivos()), []);
+  });
+  await caso("lectura: la reversion deja los permisos como estaban", async () => {
+    await db.exec(sinTransaccion(await readFile(path.join(root, LECTURA_REVERSION), "utf8")));
+    assert.deepEqual(diferencias(antesDeLectura, await efectivos()), []);
+  });
+  await caso("lectura: una columna nueva de messages trae su GRANT SELECT", async () => {
+    const nueva = "ALTER TABLE public.messages ADD COLUMN nueva text;";
+    assert.deepEqual(agregadasSinLectura(nueva), ["nueva"]);
+    assert.deepEqual(agregadasSinLectura(`${nueva} GRANT SELECT (nueva), INSERT (nueva) ON public.messages TO authenticated;`), []);
+    // Hasta 20261215120000 las leia el permiso de tabla; desde entonces, cada una el suyo.
+    for (const archivo of (await readdir(path.join(root, "supabase/migrations"))).filter((f) => f > "20261215120001")) {
+      assert.deepEqual(agregadasSinLectura(await migration(archivo)), [], `${archivo}: falta GRANT SELECT (columna) ON public.messages TO authenticated`);
+    }
   });
 
   console.log(`\n${pasaron} pasaron, ${fallidos.length} fallaron`);

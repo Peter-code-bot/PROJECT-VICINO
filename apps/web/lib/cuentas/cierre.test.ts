@@ -23,6 +23,14 @@ interface Escenario {
   revocarFalla?: Set<string>;
   signOutError?: AuthRetryableFetchError | "lanza";
   aplicarFalla?: "vencida" | "red";
+  /** El paso en el que auth-js borra la cookie: Auth contesto 429 o 500 al renovarla. */
+  cookieSePierdeEn?: "sesionActual" | "soltarPush" | "signOut";
+  cerrarCopia?: "falla" | "lanza";
+}
+
+/** La pantalla enseña A en todas las pruebas. */
+function cerrar(p: PuertoCierre, opciones: { todas?: boolean } = {}) {
+  return cerrarSesionConCuentas(p, { cuenta: A, ...opciones });
 }
 
 /**
@@ -43,14 +51,22 @@ function puerto(e: Escenario) {
   const quitadasPorCierre: string[] = [];
   /** Lo que acompana a cada reporte, despues del paso: error, nivel y lo demas. */
   const argumentos: unknown[][] = [];
+  let cookie = e.activa !== null;
+  let marcada = false;
+  const llegarA = (paso: Escenario["cookieSePierdeEn"]) => {
+    if (e.cookieSePierdeEn === paso) cookie = false;
+  };
   const p: PuertoCierre = {
     async sesionActual() {
       llamadas.push("sesionActual");
+      llegarA("sesionActual");
       if (e.sesionActualLanza) throw new Error("tope");
       return e.activa === undefined ? A : e.activa;
     },
+    hayCookie: () => cookie,
     async soltarTokenPush(userId) {
       llamadas.push(`soltarPush:${userId}`);
+      llegarA("soltarPush");
     },
     pedirRegistroPush() {
       llamadas.push("pedirRegistroPush");
@@ -62,9 +78,19 @@ function puerto(e: Escenario) {
       quitarCuenta(c.userId);
       return { ok: true, yaInvalida: false };
     },
+    async cerrarCopia(copia) {
+      // Mientras se habla con Auth, /login ya se puede estar pintando: para entonces no puede seguir en la lista.
+      // Y sin la marca, el proveedor de sesion recarga en /login a los 1.5 s y corta la revocacion.
+      llamadas.push(`cerrarCopia:${copia.refreshToken}${buscarCuenta(copia.userId) ? " (todavia en la lista)" : ""}${marcada ? "" : " (sin marca)"}`);
+      if (e.cerrarCopia === "lanza") throw new Error("tope");
+      if (e.cerrarCopia === "falla") return { ok: false, clase: "red", error: new AuthRetryableFetchError("x", 0) };
+      return { ok: true, yaInvalida: false };
+    },
     async signOut() {
       llamadas.push("signOut");
+      llegarA("signOut");
       if (e.signOutError === "lanza") throw new Error("tope");
+      if (!e.signOutError) cookie = false;
       return { error: e.signOutError ?? null };
     },
     async aplicar(destino) {
@@ -81,12 +107,19 @@ function puerto(e: Escenario) {
         quitadasPorCierre.push(userId);
         quitarCuenta(userId);
       },
+      buscar: buscarCuenta,
       vaciar: vaciarBoveda,
       cuentaMasReciente,
       cuentasDormidas,
     },
-    marcar: (userId) => llamadas.push(`marcar:${userId}`),
-    desmarcar: () => llamadas.push("desmarcar"),
+    marcar(userId) {
+      llamadas.push(`marcar:${userId}`);
+      marcada = true;
+    },
+    desmarcar() {
+      llamadas.push("desmarcar");
+      marcada = false;
+    },
     reportar: (paso, ...resto: unknown[]) => {
       reportes.push(paso);
       argumentos.push(resto);
@@ -94,7 +127,7 @@ function puerto(e: Escenario) {
     // Las de verdad, sobre el sessionStorage del window falso.
     olvidarPistas: borrarPistasDeCuenta,
   };
-  return { p, llamadas, reportes, quitadasPorCierre, argumentos };
+  return { p, llamadas, reportes, quitadasPorCierre, argumentos, sigueMarcada: () => marcada };
 }
 
 beforeEach(() => {
@@ -106,7 +139,7 @@ beforeEach(() => {
 
 test("con otras cuentas guardadas, cerrar la activa pasa a la mas reciente, con la marca puesta ANTES de signOut y renovada despues", async () => {
   const { p, llamadas } = puerto({});
-  const r = await cerrarSesionConCuentas(p);
+  const r = await cerrar(p);
   assert.deepEqual(r, { ok: true, siguiente: { userId: B, nombre: "Tienda" } });
   assert.deepEqual(llamadas, ["sesionActual", `soltarPush:${A}`, `marcar:${B}`, "signOut", `marcar:${B}`, `aplicar:${B}`]);
   assert.equal(buscarCuenta(A), null);
@@ -117,26 +150,26 @@ test("sin otras cuentas, es el cierre de siempre: a /login", async () => {
   quitarCuenta(B);
   quitarCuenta(C);
   const { p, llamadas } = puerto({});
-  const r = await cerrarSesionConCuentas(p);
+  const r = await cerrar(p);
   assert.deepEqual(r, { ok: true, siguiente: null });
   assert.deepEqual(llamadas, ["sesionActual", `soltarPush:${A}`, "signOut"]);
   assert.equal(leerCuentas().length, 0);
 });
 
-test("si signOut falla, la sesion sigue viva: no se navega, se desmarca, nada sale de la boveda y se vuelve a pedir el push", async () => {
+test("si signOut falla, la sesion sigue viva: no se navega, se desmarca, las dormidas se quedan y se vuelve a pedir el push", async () => {
   const red = puerto({ signOutError: new AuthRetryableFetchError("x", 0) });
-  const r = await cerrarSesionConCuentas(red.p);
+  const r = await cerrar(red.p);
   assert.equal(r.ok, false);
   assert.deepEqual(red.llamadas.slice(-3), ["signOut", "desmarcar", "pedirRegistroPush"]);
-  assert.equal(leerCuentas().length, 3);
+  assert.deepEqual(leerCuentas().map((c) => c.userId), [B, C]);
   const tope = puerto({ signOutError: "lanza" });
-  assert.equal((await cerrarSesionConCuentas(tope.p)).ok, false);
+  assert.equal((await cerrar(tope.p)).ok, false);
   assert.deepEqual(tope.reportes, ["sign_out"]);
 });
 
 test("si la siguiente no despierta, se avisa y se va a /login; una vencida ya salio de la boveda", async () => {
   const { p, llamadas } = puerto({ aplicarFalla: "vencida" });
-  const r = await cerrarSesionConCuentas(p);
+  const r = await cerrar(p);
   assert.equal(r.ok, true);
   if (r.ok) {
     assert.equal(r.siguiente, null);
@@ -145,31 +178,174 @@ test("si la siguiente no despierta, se avisa y se va a /login; una vencida ya sa
   assert.equal(llamadas.at(-1), "desmarcar");
   assert.deepEqual(leerCuentas().map((c) => c.userId), [C]);
   const red = puerto({ aplicarFalla: "red" });
-  const r2 = await cerrarSesionConCuentas(red.p);
+  const r2 = await cerrar(red.p);
   assert.equal(r2.ok && r2.siguiente, null);
   assert.deepEqual(red.reportes, ["cierre_siguiente"]);
 });
 
-test("la cuenta que se va se resuelve con la cookie, sin red: sin sesion local no hay siguiente, y si no se puede leer no se cierra nada", async () => {
-  // Sin cookie: la "mas reciente" de la boveda es A (su propio espejo), asi
-  // que no se inventa una siguiente: se cierra y se va a /login.
-  const { p, llamadas } = puerto({ activa: null });
-  const r = await cerrarSesionConCuentas(p);
-  assert.deepEqual(r, { ok: true, siguiente: null });
-  assert.deepEqual(llamadas, ["sesionActual", "signOut"]);
-  assert.deepEqual(leerCuentas().map((c) => c.userId), [A, B, C], "la boveda no se toca");
-  // Si leer la cookie falla (tope, o auth-js la borro por un 429 al refrescar
-  // por dentro), cerrar "a ciegas" volvia a entrar en la propia A: no se hace.
+test("la cuenta sale de la lista al tocar «Cerrar sesión», antes de esperar a Auth", async () => {
+  // Con Auth lento se queda «Cerrando...» hasta 20 s: quien recargue a medias puede aterrizar en /login.
+  const { p } = puerto({});
+  let alEmpezar: Cuenta | null | undefined;
+  let alSoltarPush: Cuenta | null | undefined;
+  await cerrar({
+    ...p,
+    async sesionActual() {
+      alEmpezar = buscarCuenta(A);
+      guardarCuenta(cuenta(A, "Pedro", 400), 400); // al leerla se renovo, y su espejo la repuso
+      return A;
+    },
+    async soltarTokenPush() {
+      alSoltarPush = buscarCuenta(A);
+    },
+  });
+  assert.equal(alEmpezar, null);
+  assert.equal(alSoltarPush, null);
+});
+
+test("salir de todas sin cookie: tambien sale antes de revocar las dormidas, que puede tardar", async () => {
+  const { p } = puerto({ activa: null });
+  const alRevocar: (Cuenta | null)[] = [];
+  await cerrar({
+    ...p,
+    async revocar(dormida) {
+      alRevocar.push(buscarCuenta(A));
+      return p.revocar(dormida);
+    },
+  }, { todas: true });
+  assert.deepEqual(alRevocar, [null, null]);
+});
+
+test("si la cookie ya es de otra cuenta, se cierra la que enseña la pantalla y esa otra no se toca", async () => {
+  // Otra pestaña ya paso a B y esta todavia enseña A.
+  const { p, llamadas } = puerto({ activa: B });
+  assert.deepEqual(await cerrar(p), { ok: true, siguiente: { userId: B, nombre: "Tienda" } });
+  assert.deepEqual(llamadas, ["sesionActual", `marcar:${B}`, "cerrarCopia:r-Pedro", `marcar:${B}`, `aplicar:${B}`]);
+  assert.deepEqual(leerCuentas().map((c) => c.userId), [B, C]);
+});
+
+test("salir de todas con la cookie de otra cuenta tambien la cierra", async () => {
+  const { p, llamadas } = puerto({ activa: B });
+  assert.deepEqual(await cerrar(p, { todas: true }), { ok: true, siguiente: null });
+  assert.ok(llamadas.includes("signOut"));
+  assert.ok(llamadas.includes("cerrarCopia:r-Pedro"));
+  assert.equal(leerCuentas().length, 0);
+});
+
+test("si no se puede leer la sesion y su cookie sigue ahi, no se cierra nada: se avisa", async () => {
   const lanza = puerto({ sesionActualLanza: true });
-  const r2 = await cerrarSesionConCuentas(lanza.p);
-  assert.equal(r2.ok, false);
+  assert.equal((await cerrar(lanza.p)).ok, false);
   assert.deepEqual(lanza.llamadas, ["sesionActual"]);
   assert.deepEqual(lanza.reportes, ["sesion_actual"]);
 });
 
+test("sin cookie se cierra la cuenta que enseña la pantalla, con su copia guardada, y se pasa a la que decia el boton", async () => {
+  // El proxy borro la cookie y la pantalla sigue pintada con A: signOut() contesta bien sin haber revocado nada.
+  const { p, llamadas } = puerto({ activa: null });
+  assert.deepEqual(await cerrar(p), { ok: true, siguiente: { userId: B, nombre: "Tienda" } });
+  assert.deepEqual(llamadas, ["sesionActual", `marcar:${B}`, "signOut", "cerrarCopia:r-Pedro", `marcar:${B}`, `aplicar:${B}`]);
+  assert.deepEqual(leerCuentas().map((c) => c.userId), [B, C]);
+});
+
+test("conteste lo que conteste Auth, tras «Cerrar sesión» esa cuenta ya no está guardada", async () => {
+  const error = new AuthRetryableFetchError("x", 0);
+  const casos: Array<[string, Escenario, "se cerró" | "no se cerró" | "salió sin confirmar"]> = [
+    ["todo bien", {}, "se cerró"],
+    ["cerrar contesta un error", { signOutError: error }, "no se cerró"],
+    ["cerrar no contesta", { signOutError: "lanza" }, "no se cerró"],
+    ["leer la sesión no contesta", { sesionActualLanza: true }, "no se cerró"],
+    ["leer la sesión la borró", { sesionActualLanza: true, cookieSePierdeEn: "sesionActual" }, "se cerró"],
+    ["soltar el push la borró", { cookieSePierdeEn: "soltarPush" }, "se cerró"],
+    ["cerrar la borró", { signOutError: error, cookieSePierdeEn: "signOut" }, "se cerró"],
+    ["cerrar la borró sin contestar", { signOutError: "lanza", cookieSePierdeEn: "signOut" }, "se cerró"],
+    ["no había cookie", { activa: null }, "se cerró"],
+    ["no había cookie y la copia no se pudo cerrar", { activa: null, cerrarCopia: "falla" }, "salió sin confirmar"],
+    ["no había cookie y la copia no contesta", { activa: null, cerrarCopia: "lanza" }, "salió sin confirmar"],
+  ];
+  for (const [nombre, escenario, espera] of casos) {
+    instalarWindowFalso();
+    guardarCuenta(cuenta(A, "Pedro", 300), 300);
+    const { p, llamadas, reportes, sigueMarcada } = puerto(escenario);
+    const r = await cerrar(p);
+    assert.equal(buscarCuenta(A), null, nombre);
+    assert.equal(sigueMarcada(), false, nombre);
+    assert.equal(r.ok ? (r.aviso ? "salió sin confirmar" : "se cerró") : "no se cerró", espera, nombre);
+    // Sin cookie, la copia es lo unico con lo que se puede cerrar en el servidor.
+    const conCopia = llamadas.filter((l) => l.startsWith("cerrarCopia"));
+    assert.deepEqual(conCopia, escenario.activa === null || escenario.cookieSePierdeEn ? ["cerrarCopia:r-Pedro"] : [], nombre);
+    if (espera === "salió sin confirmar") assert.deepEqual(reportes, ["cerrar_copia"], nombre);
+  }
+});
+
+test("lo que sale sin confirmar se dice tambien al pasar a la siguiente", async () => {
+  const r = await cerrar(puerto({ activa: null, cerrarCopia: "falla" }).p);
+  assert.ok(r.ok && r.siguiente?.userId === B);
+  assert.match(r.aviso ?? "", /no pudimos cerrar/);
+});
+
+test("si la siguiente tampoco despierta, se dicen las dos cosas", async () => {
+  const r = await cerrar(puerto({ activa: null, cerrarCopia: "falla", aplicarFalla: "vencida" }).p);
+  assert.ok(r.ok && r.siguiente === null);
+  assert.match(r.aviso ?? "", /no pudimos cerrar.+La sesión de Tienda venció/);
+});
+
+test("salir de todas que pierde la cookie mientras revoca las dormidas: la activa no se queda en la lista", async () => {
+  const { p } = puerto({ revocarFalla: new Set([C]) });
+  let hayCookie = true;
+  const revocar: PuertoCierre["revocar"] = (dormida) => {
+    hayCookie = false;
+    return p.revocar(dormida);
+  };
+  assert.equal((await cerrar({ ...p, revocar, hayCookie: () => hayCookie }, { todas: true })).ok, false);
+  assert.deepEqual(leerCuentas().map((c) => c.userId), [C]);
+});
+
+test("al cerrar la copia usa los tokens mas nuevos que haya en la lista", async () => {
+  // Renovada mientras se soltaba el push; despues Auth fallo y borro la cookie.
+  const { p, llamadas } = puerto({ cookieSePierdeEn: "signOut", signOutError: new AuthRetryableFetchError("x", 0) });
+  const soltarTokenPush = async () => {
+    guardarCuenta({ ...cuenta(A, "Pedro", 400), refreshToken: "r-nuevo" }, 400);
+  };
+  await cerrar({ ...p, soltarTokenPush });
+  assert.ok(llamadas.includes("cerrarCopia:r-nuevo"));
+});
+
+test("sin cookie y sin copia no hay con que cerrarla en los demas dispositivos: se dice", async () => {
+  quitarCuenta(A);
+  const { p, llamadas } = puerto({ activa: null });
+  const r = await cerrar(p);
+  assert.match((r.ok && r.aviso) || "", /no pudimos cerrar/);
+  assert.ok(!llamadas.some((l) => l.startsWith("cerrarCopia")));
+});
+
+test("si al cerrar se renueva la sesion y su espejo la vuelve a guardar, sale otra vez", async () => {
+  for (const signOutError of [undefined, new AuthRetryableFetchError("x", 0)]) {
+    const { p } = puerto({ signOutError });
+    const signOut = () => {
+      guardarCuenta(cuenta(A, "Pedro", 400), 400);
+      return p.signOut();
+    };
+    await cerrar({ ...p, signOut });
+    assert.equal(buscarCuenta(A), null);
+  }
+});
+
+test("salir de todas sin cookie: la que enseña la pantalla se cierra con su copia, y si una dormida falla tampoco se queda", async () => {
+  const { p, llamadas } = puerto({ activa: null });
+  assert.deepEqual(await cerrar(p, { todas: true }), { ok: true, siguiente: null });
+  // La marca va antes de signOut(): cada SIGNED_OUT sin ella deja al proveedor otra recarga pendiente.
+  assert.deepEqual(llamadas, ["sesionActual", `revocar:${B}`, `revocar:${C}`, `marcar:${A}`, "signOut", "cerrarCopia:r-Pedro", "desmarcar"]);
+  assert.equal(leerCuentas().length, 0);
+
+  guardarCuenta(cuenta(A, "Pedro", 300), 300);
+  guardarCuenta(cuenta(C, "Vieja", 100), 100);
+  assert.equal((await cerrar(puerto({ activa: null, revocarFalla: new Set([C]) }).p, { todas: true })).ok, false);
+  assert.deepEqual(leerCuentas().map((c) => c.userId), [C]);
+});
+
 test("salir de todas revoca cada dormida ANTES de tocar la activa y deja la boveda vacia", async () => {
   const { p, llamadas } = puerto({});
-  const r = await cerrarSesionConCuentas(p, { todas: true });
+  const r = await cerrar(p, { todas: true });
   assert.deepEqual(r, { ok: true, siguiente: null });
   assert.deepEqual(llamadas, ["sesionActual", `revocar:${B}`, `revocar:${C}`, `soltarPush:${A}`, "signOut"]);
   assert.equal(leerCuentas().length, 0);
@@ -183,16 +359,16 @@ test("las pistas de chat de la cuenta que se va se borran de esta pestaña tras 
   guardarPista(CHAT_2, B);
 
   // signOut falla: A sigue con su sesion, y sus pistas tambien.
-  assert.equal((await cerrarSesionConCuentas(puerto({ signOutError: new AuthRetryableFetchError("x", 0) }).p)).ok, false);
+  assert.equal((await cerrar(puerto({ signOutError: new AuthRetryableFetchError("x", 0) }).p)).ok, false);
   assert.deepEqual(pistas(), [A, B]);
 
   // Cerrar la sesion de A, que pasa a B: sale A.
-  assert.deepEqual(await cerrarSesionConCuentas(puerto({}).p), { ok: true, siguiente: { userId: B, nombre: "Tienda" } });
+  assert.deepEqual(await cerrar(puerto({}).p), { ok: true, siguiente: { userId: B, nombre: "Tienda" } });
   assert.deepEqual(pistas(), [null, B]);
 
   // Salir de todas, igual. Las de las dormidas las borra revocar (revocar-guardada.ts).
   guardarPista(CHAT_1, A);
-  assert.deepEqual(await cerrarSesionConCuentas(puerto({}).p, { todas: true }), { ok: true, siguiente: null });
+  assert.deepEqual(await cerrar(puerto({}).p, { todas: true }), { ok: true, siguiente: null });
   assert.deepEqual(pistas(), [null, B]);
 });
 
@@ -201,9 +377,9 @@ test("salir de todas no saca las dormidas de la bóveda por su cuenta: lo hace r
   // revocacion y el borrado, refrescar con los tokens revocados y avisar
   // «La sesion de X vencio» de una cuenta que se estaba quitando a proposito.
   const { p, quitadasPorCierre } = puerto({});
-  assert.deepEqual(await cerrarSesionConCuentas(p, { todas: true }), { ok: true, siguiente: null });
-  // Solo la activa, tras el signOut.
-  assert.deepEqual(quitadasPorCierre, [A]);
+  assert.deepEqual(await cerrar(p, { todas: true }), { ok: true, siguiente: null });
+  // Solo la activa: antes de cerrarla y despues, por si el espejo la repuso.
+  assert.deepEqual(quitadasPorCierre, [A, A]);
   assert.equal(leerCuentas().length, 0);
 
   // Con una fallida, igual: las revocadas ya salieron en revocar y la fallida se queda.
@@ -211,7 +387,7 @@ test("salir de todas no saca las dormidas de la bóveda por su cuenta: lo hace r
   guardarCuenta(cuenta(B, "Tienda", 200), 200);
   guardarCuenta(cuenta(C, "Vieja", 100), 100);
   const fallida = puerto({ revocarFalla: new Set([C]) });
-  assert.equal((await cerrarSesionConCuentas(fallida.p, { todas: true })).ok, false);
+  assert.equal((await cerrar(fallida.p, { todas: true })).ok, false);
   assert.deepEqual(fallida.quitadasPorCierre, []);
   assert.deepEqual(leerCuentas().map((c) => c.userId), [A, C]);
 });
@@ -249,7 +425,7 @@ test("salir de todas con un navigator.locks que rechaza: revoca cada dormida en 
   // Rechaza al pedirlo (documento inactivo): antes, salir de todas rechazaba y la pantalla se quedaba cargando.
   const rechaza: GestorDeCandados = { request: () => Promise.reject(new DOMException("documento inactivo", "InvalidStateError")) };
   const { p, llamadas } = puerto({});
-  const r = await aTiempo(cerrarSesionConCuentas({ ...p, revocar: revocarConLocks(rechaza) }, { todas: true }));
+  const r = await aTiempo(cerrar({ ...p, revocar: revocarConLocks(rechaza) }, { todas: true }));
   assert.deepEqual(r, { ok: true, siguiente: null });
   assert.deepEqual(llamadas, ["sesionActual", `soltarPush:${A}`, "signOut"]);
   assert.equal(leerCuentas().length, 0);
@@ -258,7 +434,7 @@ test("salir de todas con un navigator.locks que rechaza: revoca cada dormida en 
 test("salir de todas con un navigator.locks que no contesta nunca, ni a la señal: se rinde al tope con el aviso de red, sin colgarse", async () => {
   const sordo: GestorDeCandados = { request: () => new Promise<never>(() => {}) };
   const { p, llamadas } = puerto({});
-  const r = await aTiempo(cerrarSesionConCuentas({ ...p, revocar: revocarConLocks(sordo) }, { todas: true }));
+  const r = await aTiempo(cerrar({ ...p, revocar: revocarConLocks(sordo) }, { todas: true }));
   assert.deepEqual(r, { ok: false, mensaje: "No se pudo salir de Tienda, Vieja. Revisa tu conexión e inténtalo de nuevo." });
   // Nada se revoco ni salio: la activa sigue con su push, y las dormidas en la boveda para reintentar.
   assert.deepEqual(llamadas, ["sesionActual"]);
@@ -268,7 +444,7 @@ test("salir de todas con un navigator.locks que no contesta nunca, ni a la seña
 test("la dormida que no se pudo revocar se reporta sin su id: solo el paso, el error y el nivel", async () => {
   const reportes: unknown[][] = [];
   const { p } = puerto({ revocarFalla: new Set([C]) });
-  const r = await cerrarSesionConCuentas({ ...p, reportar: (...argumentos) => reportes.push(argumentos) }, { todas: true });
+  const r = await cerrar({ ...p, reportar: (...argumentos) => reportes.push(argumentos) }, { todas: true });
   assert.equal(r.ok, false);
   assert.equal(reportes.length, 1);
   const [paso, error, nivel, ...resto] = reportes[0] ?? [];
@@ -282,7 +458,7 @@ test("la dormida que no se pudo revocar se reporta sin su id: solo el paso, el e
 
 test("salir de todas se detiene si una dormida no se pudo revocar: la activa sigue viva, con su push, y la fallida sigue en la boveda", async () => {
   const { p, llamadas, reportes, argumentos } = puerto({ revocarFalla: new Set([C]) });
-  const r = await cerrarSesionConCuentas(p, { todas: true });
+  const r = await cerrar(p, { todas: true });
   assert.equal(r.ok, false);
   if (!r.ok) assert.match(r.mensaje, /Vieja/);
   assert.equal(llamadas.includes("signOut"), false);

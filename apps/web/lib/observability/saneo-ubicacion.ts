@@ -62,6 +62,9 @@
  *   cabecera, de la peticion o de la respuesta, toda tira de 64 hexadecimales
  *   o mas sale como [token]: los parametros de la ruta (x-now-route-matches)
  *   llevan el token sin que el valor parezca URL.
+ * - El nombre de una persona en lo que alguien toca: el aria-label, el title,
+ *   el alt y el id con que el SDK nombra el elemento. Lo describe
+ *   saneo-elementos.ts.
  *
  * No cambia QUE se reporta: sanearEvento nunca devuelve null. sanearBreadcrumb
  * solo devuelve null si el propio saneo fallara: es preferible perder la miga
@@ -79,6 +82,7 @@ import {
   pareceCoordenada,
   redactarCoordenadas,
 } from "./saneo-coordenadas";
+import { ATRIBUTO_CON_ELEMENTO, esDeInterfaz, sinNombreDeElemento } from "./saneo-elementos";
 import { redactarDatosDeFila } from "./saneo-postgres";
 import { sinOrdenesDeUpstash } from "./saneo-upstash";
 import {
@@ -327,6 +331,7 @@ function sanearValor(clave: string, valor: unknown, ambito: Ambito): unknown {
 
 /** Un atributo de cabecera pierde ademas toda tira de 64 hexadecimales o mas (el token, fuera de una URL). */
 function sanearValorDeDatos(clave: string, valor: unknown, ambito: Ambito): unknown {
+  if (typeof valor === "string" && ATRIBUTO_CON_ELEMENTO.test(clave)) return sinNombreDeElemento(valor);
   const limpio = sanearValor(clave, valor, ambito);
   return CABECERA_EN_ATRIBUTO.test(clave) ? sinHexadecimalLargo(limpio) : limpio;
 }
@@ -351,8 +356,11 @@ function sanearDatos(datos: Datos, delPanel: boolean): Datos {
 function sanearMiga<T extends object>(miga: T, delPanel: boolean): T {
   const datos: unknown = "data" in miga ? miga.data : undefined;
   const texto: unknown = "message" in miga ? miga.message : undefined;
+  const nombraElemento = "category" in miga && esDeInterfaz(miga.category);
   const data = esObjeto(datos) ? sanearDatos(datos, delPanel) : datos;
-  const message = typeof texto === "string" ? sanearUrlsIncrustadas(sinOrdenesDeUpstash(texto)) : texto;
+  const message = typeof texto === "string"
+    ? sanearUrlsIncrustadas(sinOrdenesDeUpstash(nombraElemento ? sinNombreDeElemento(texto) : texto))
+    : texto;
   if (data === datos && message === texto) return miga;
   return { ...miga, ...(data !== datos && { data }), ...(message !== texto && { message }) };
 }
@@ -519,7 +527,8 @@ function sanearSpan(span: unknown, delPanel: boolean): unknown {
     if (datos !== span.data) cambios.data = datos;
   }
   if (typeof span.description === "string") {
-    const descripcion = sinQuery ? quitarQuery(span.description) : sanearUrl(span.description);
+    const texto = esDeInterfaz(span.op) ? sinNombreDeElemento(span.description) : span.description;
+    const descripcion = sinQuery ? quitarQuery(texto) : sanearUrl(texto);
     if (descripcion !== span.description) cambios.description = descripcion;
   }
   return Object.keys(cambios).length === 0 ? span : { ...span, ...cambios };
