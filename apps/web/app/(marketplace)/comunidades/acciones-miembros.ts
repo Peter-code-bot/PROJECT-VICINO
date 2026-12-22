@@ -33,6 +33,7 @@ import {
 } from "@/lib/comunidades/errores";
 import { leerBooleano } from "@/lib/comunidades/tipos";
 import type { NumerosDeComunidad, VetadoDeComunidad } from "@/lib/comunidades/tipos";
+import { argumentosDeCursor, siguienteCursorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 
 /** Sin mando (42501), persona que ya no esta (P0002), a si mismo (22023): el sistema funcionando. */
 const CODIGOS_ESPERADOS = new Set([
@@ -49,6 +50,15 @@ const TAGS_VETADOS = { action: "vetados_de_comunidad", area: "comunidades" } as 
 const TAGS_NUMEROS = { action: "numeros_de_mi_comunidad", area: "comunidades" } as const;
 
 const uuid = z.string().uuid();
+
+/** Vetados por pagina, como el padron (vetados_de_comunidad acota de 1 a 50). */
+const PAGINA_VETADOS = 50;
+
+const vetadosSchema = z.object({
+  communityId: uuid,
+  // El par de la ultima fila. Se valida pero no se transforma: viaja a la base tal cual llego.
+  desde: z.object({ desde: z.iso.datetime({ offset: true }), user_id: uuid }).optional(),
+});
 
 type Cliente = Awaited<ReturnType<typeof createClient>>;
 
@@ -128,22 +138,34 @@ export async function quitarVeto(input: VetoInput): Promise<{ data: { vetoQuitad
   return { data: { vetoQuitado: leerBooleano(data, "veto_quitado", true) } };
 }
 
-/** Los vetados de la comunidad, del mas nuevo al mas viejo, solo para el mando. */
+/**
+ * Los vetados de la comunidad, del mas nuevo al mas viejo, solo para el mando,
+ * de 50 en 50. `desde` es el par (vetado_at, user_id) de la ultima fila de la
+ * pagina anterior, con el vetado_at TAL CUAL lo dio la base, y el cursor que
+ * vuelve tambien (pasarlo por Date perderia los microsegundos). cursor null =
+ * no hay mas.
+ */
 export async function cargarVetados(
   communityId: string,
-): Promise<{ data: VetadoDeComunidad[] } | { error: string }> {
+  desde?: CursorPersona,
+): Promise<{ data: { items: VetadoDeComunidad[]; cursor: CursorPersona | null } } | { error: string }> {
   const s = await sesionYFrenoDeLectura();
   if (!s.ok) return { error: s.error };
 
-  const id = uuid.safeParse(communityId);
-  if (!id.success) return { error: "Comunidad no disponible." };
+  const parsed = vetadosSchema.safeParse({ communityId, desde });
+  if (!parsed.success) return { error: "Comunidad no disponible." };
 
-  const { data, error } = await s.supabase.rpc("vetados_de_comunidad", { p_community_id: id.data });
+  const { data, error } = await s.supabase.rpc("vetados_de_comunidad", {
+    p_community_id: parsed.data.communityId,
+    p_limite: PAGINA_VETADOS,
+    ...argumentosDeCursor(parsed.data.desde),
+  });
   if (error) {
     reportar(error, TAGS_VETADOS);
     return { error: traducirErrorComunidad(error) };
   }
-  return { data: data ?? [] };
+  const filas = data ?? [];
+  return { data: { items: filas, cursor: siguienteCursorPersona(filas, PAGINA_VETADOS, (f) => f.vetado_at) } };
 }
 
 /** Los conteos de la comunidad para el mando (nunca nada por persona). */

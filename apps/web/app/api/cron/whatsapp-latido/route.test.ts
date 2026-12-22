@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { NextRequest } from "next/server";
+import { WEB, cargarReal, sentryEspia } from "../../../../lib/pruebas/cargar-real";
+
+type Ruta = typeof import("./route");
+
+const RUTA = "/api/cron/whatsapp-latido";
+const HORA = 3_600_000;
+const hace = (horas: number) => new Date(Date.now() - horas * HORA).toISOString();
+const [A, B, C, D, E] = ["1", "2", "3", "4", "5"].map((n) => "00000000-0000-4000-8000-00000000000" + n) as [string, string, string, string, string];
+/** Un numero activo y cuantas horas hace que le escribieron; null si nunca. */
+const numero = (id: string, horas: number | null) => ({
+  id,
+  conversaciones_whatsapp: horas === null ? [] : [{ ultimo_entrante_at: hace(horas) }],
+});
+
+interface Opciones {
+  bandera?: string;
+  secreto?: string | null;
+  /** Numeros activos, cada uno con su conversacion mas reciente. */
+  canales?: unknown[];
+  /** Cuando llego lo ultimo de Meta; null si no hay nada guardado. */
+  ultimoAviso?: string | null;
+  /** Tabla cuya consulta falla. */
+  falla?: string;
+}
+
+async function cargar(o: Opciones = {}) {
+  process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP = o.bandera ?? "1";
+  if (o.secreto === null) delete process.env.CRON_SECRET;
+  else process.env.CRON_SECRET = o.secreto ?? "secreto-de-prueba";
+
+  const ultimoAviso = o.ultimoAviso === undefined ? hace(1) : o.ultimoAviso;
+  const filas: Record<string, unknown[]> = {
+    canales_whatsapp: o.canales ?? [],
+    eventos_webhook_whatsapp: ultimoAviso ? [{ recibido_at: ultimoAviso }] : [],
+  };
+  const pasos: unknown[][] = [];
+  const sentry = sentryEspia();
+  // Apunta cada paso de cada consulta; al esperarla devuelve lo que diga la prueba.
+  const consulta = (tabla: string): object => {
+    const cadena: object = new Proxy({}, {
+      get: (_, paso) =>
+        paso === "then"
+          ? (listo: (r: unknown) => void) =>
+              listo(o.falla === tabla ? { data: null, error: { code: "57P01", message: "caida" } } : { data: filas[tabla], error: null })
+          : (...args: unknown[]) => {
+              pasos.push([tabla, paso, ...args]);
+              return cadena;
+            },
+    });
+    return cadena;
+  };
+  const ruta = await cargarReal<Ruta>("app/api/cron/whatsapp-latido/route.ts", {
+    stubs: {
+      "@/lib/supabase/admin": { createAdminClient: () => ({ from: (tabla: string) => { pasos.push([tabla, "from"]); return consulta(tabla); } }) },
+      "@sentry/nextjs": sentry,
+    },
+  });
+  const llamar = async (cabecera = "Bearer secreto-de-prueba") => {
+    const r = await ruta.GET(new NextRequest(`https://vicino.example${RUTA}`, { headers: { authorization: cabecera } }));
+    return { status: r.status, cuerpo: await r.json() };
+  };
+  /** Lo que se mando a Sentry: nivel, huella y datos. */
+  const avisos = () => sentry.captureMessage.llamadas.map(([titulo, contexto]) => ({
+    titulo: String(titulo), nivel: contexto?.level, huella: contexto?.fingerprint as string[], extra: contexto?.extra,
+  }));
+  return { llamar, pasos, sentry, avisos };
+}
+
+test("solo con el secreto del cron: sin configurar 500, con otra cabecera 401, y no lee nada", async () => {
+  const sinSecreto = await cargar({ secreto: null });
+  assert.equal((await sinSecreto.llamar()).status, 500);
+  const otro = await cargar();
+  assert.equal((await otro.llamar("Bearer otro-secreto-igual")).status, 401);
+  assert.equal((await otro.llamar("")).status, 401);
+  assert.deepEqual([...sinSecreto.pasos, ...otro.pasos], []);
+});
+
+test("con la bandeja apagada no hay nada que vigilar", async () => {
+  const f = await cargar({ bandera: "0" });
+  assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, omitido: "bandeja_apagada" } });
+  assert.deepEqual(f.pasos, []);
+});
+
+test("si Meta deja de mandar es un error, y uno solo aunque haya varios numeros", async () => {
+  for (const horas of [24.1, 72.9]) {
+    const f = await cargar({ canales: [numero(A, horas), numero(B, horas)], ultimoAviso: hace(horas) });
+    assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, activos: 2, callados: 2, sinAvisos: true } });
+    const [aviso, ...mas] = f.avisos();
+    assert.equal(mas.length, 0);
+    assert.equal(aviso?.nivel, "error");
+    assert.match(aviso?.titulo ?? "", /24 horas/);
+  }
+});
+
+test("lo que lleva mas de tres dias callado, o nunca recibio nada, no avisa cada dia", async () => {
+  for (const horas of [73.1, null]) {
+    const f = await cargar({ canales: [numero(A, horas), numero(B, null)], ultimoAviso: horas === null ? null : hace(horas) });
+    assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, activos: 2, callados: 0, sinAvisos: false } });
+    assert.deepEqual(f.avisos(), []);
+  }
+});
+
+test("cada caida abre su problema: si nadie cerro la anterior, la nueva no se esconde en ella", async () => {
+  const huella = async (ultimoAviso: string) => {
+    const f = await cargar({ canales: [numero(A, 30)], ultimoAviso });
+    await f.llamar();
+    return f.avisos()[0]?.huella.join("|");
+  };
+  const caida = hace(30);
+  assert.equal(await huella(caida), `cron_whatsapp_latido|${caida}`, "nada que cambie de una corrida a otra");
+  assert.notEqual(await huella(caida), await huella(hace(60)));
+});
+
+test("un numero que se calla mientras otros reciben es una advertencia por numero, sin telefonos", async () => {
+  const f = await cargar({ canales: [numero(A, 24.1), numero(B, 23.9), numero(C, 72.9), numero(D, 73.1), numero(E, null)] });
+  assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, activos: 5, callados: 2, sinAvisos: false } });
+  assert.deepEqual(f.avisos().map((a) => [a.nivel, a.extra, a.huella.at(-1)]), [
+    ["warning", { canal: A }, A],
+    ["warning", { canal: C }, C],
+  ]);
+});
+
+test("si todos recibieron algo, o no hay ninguno activo, no avisa", async () => {
+  for (const opciones of [{ canales: [numero(A, 1)] }, { canales: [], ultimoAviso: hace(30) }]) {
+    const f = await cargar(opciones);
+    assert.equal((await f.llamar()).status, 200);
+    assert.deepEqual(f.avisos(), []);
+  }
+});
+
+test("mira los activos con mas de un dia conectados, lo ultimo que recibio cada uno y lo ultimo que mando Meta", async () => {
+  const f = await cargar();
+  const antes = Date.now();
+  await f.llamar();
+  const despues = Date.now();
+  const paso = (tabla: string, nombre: string) => f.pasos.filter((p) => p[0] === tabla && p[1] === nombre).map((p) => p.slice(2));
+  assert.deepEqual(paso("canales_whatsapp", "eq"), [["estado", "activo"]]);
+  const [conectado] = paso("canales_whatsapp", "lt");
+  assert.equal(conectado?.[0], "created_at");
+  const dia = Date.parse(String(conectado?.[1])) + 24 * HORA;
+  assert.ok(dia >= antes && dia <= despues, String(conectado?.[1]));
+  // Sin nullsFirst: false, una conversacion sin mensajes del cliente saldria la primera.
+  const referencedTable = "conversaciones_whatsapp";
+  assert.deepEqual(paso("canales_whatsapp", "order"), [["ultimo_entrante_at", { referencedTable, ascending: false, nullsFirst: false }]]);
+  assert.deepEqual(paso("canales_whatsapp", "limit"), [[1, { referencedTable }]]);
+  assert.deepEqual(paso("eventos_webhook_whatsapp", "order"), [["recibido_at", { ascending: false }]]);
+  assert.deepEqual(paso("eventos_webhook_whatsapp", "limit"), [[1]]);
+});
+
+test("si la base falla responde 500 y va a Sentry: no poder mirar no es que todo este bien", async () => {
+  for (const falla of ["canales_whatsapp", "eventos_webhook_whatsapp"]) {
+    const f = await cargar({ canales: [numero(A, 30)], ultimoAviso: hace(30), falla });
+    assert.equal((await f.llamar()).status, 500);
+    assert.equal((f.sentry.captureException.llamadas[0]?.[0] as { code?: string }).code, "57P01");
+    assert.deepEqual(f.avisos(), []);
+  }
+});
+
+test("Vercel la llama una vez al dia (su plan gratuito no admite mas)", () => {
+  const { crons } = JSON.parse(readFileSync(path.join(WEB, "vercel.json"), "utf8")) as { crons: { path: string; schedule: string }[] };
+  assert.match(crons.find((c) => c.path === RUTA)?.schedule ?? "", /^\d+ \d+ \* \* \*$/);
+});
