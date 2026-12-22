@@ -24,4 +24,11 @@ export async function readBehaviorReport(port: MetricsReadPort, scope: "vendedor
   } catch { return { estado: "error" }; }
 }
 
+/** Si el reporte ya trae las ventas de quien vende. Fuera del piloto, el panel
+ * responde "disponible" con esa celda sin medir: ahí la página conserva sus
+ * gráficas de ventas en vez de quitar una cifra que ya se podía ver. */
+export function reporteTraeVentas(result: ReportResult): boolean {
+  return result.estado === "disponible" && result.report.resumen.ventas.estado === "completo";
+}
+
 export function metricsPeriod(value: unknown): 7 | 30 { return value === "7" ? 7 : 30; }
