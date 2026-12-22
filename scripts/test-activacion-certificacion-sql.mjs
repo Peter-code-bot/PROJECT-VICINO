@@ -185,13 +185,17 @@ try {
     assert.equal(await cohortes(), 1);
   });
   await problema("avisos_sin_marca", async () => {
-    // El aviso marcado de otra cita, o de otra cuenta, no tapa el que falta.
-    await mensaje(hora(2, "10:00"), AVISO.replace("24/12", "23/12"), { marca: true });
-    await mensaje(hora(2, "10:00"), AVISO, { marca: true, quien: cuenta(91) });
+    // El aviso marcado de una cita anterior, de otra cita o de otra cuenta no tapa el que falta.
+    await mensaje(hora(2, "10:00"), AVISO, { marca: true });
     await cita(hora(2, "23:59:59"));
+    await mensaje(hora(3, "00:00"), AVISO.replace("24/12", "23/12"), { marca: true });
+    await mensaje(hora(3, "00:00"), AVISO, { marca: true, quien: cuenta(91) });
     await mensaje(hora(3, "00:00"), AVISO);
   }, () => db.exec("UPDATE messages SET es_aviso_automatico = true WHERE NOT es_aviso_automatico"));
   await problema("avisos_sin_marca", async () => {
+    // Ese día hay otra cita, con su aviso en regla.
+    await cita(hora(3, "09:00"), { fecha: "2026-12-25" });
+    await mensaje(hora(3, "09:00"), AVISO.replace("24/12", "25/12"), { marca: true });
     await cita(hora(3, "10:00"));
     await mensaje(hora(3, "10:09"), AVISO);
   }, () => db.exec("UPDATE messages SET is_hidden = true WHERE NOT is_hidden"));
@@ -227,17 +231,19 @@ try {
   await conCita({}, hora(3, "10:00"), AVISO, { tipo: "system" });
   await conCita({}, hora(3, "10:00"), "Nos vemos el 24/12 a las 10:30.");
   await sinProblema(async () => {
-    await cita(hora(4, "00:00"));
+    await cita(hora(3, "23:59:59"));
     await mensaje(hora(4, "00:00"), AVISO);
   });
-  // Escribir a mano el texto del aviso no puede dejar un día sin certificar, ni sin
-  // cita ni copiando el aviso de una de verdad.
+  // Escribir a mano el texto del aviso no puede dejar un día sin certificar: ni sin cita,
+  // ni copiando el aviso de una de verdad, ni cambiándole el título.
   await sinProblema(() => mensaje(hora(3, "10:00"), AVISO));
-  await sinProblema(async () => {
-    await cita(hora(3, "10:00"));
-    await mensaje(hora(3, "10:00"), AVISO, { marca: true });
-    await mensaje(hora(3, "10:02"), AVISO);
-  });
+  for (const copia of [AVISO, AVISO.replace("Corte", "Corte ")]) {
+    await sinProblema(async () => {
+      await cita(hora(3, "10:00"));
+      await mensaje(hora(3, "10:00"), AVISO, { marca: true });
+      await mensaje(hora(3, "10:02"), copia);
+    });
+  }
   await conCita({}, hora(3, "10:10"));
   await conCita({}, hora(3, "09:59"));
   await conCita({ quien: cuenta(91) }, hora(3, "10:00"));

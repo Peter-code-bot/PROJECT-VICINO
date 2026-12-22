@@ -42,7 +42,7 @@ SELECT actividad_panel_privada.activacion_revisar_dia(DATE 'AAAA-MM-DD');  -- mo
 SELECT actividad_panel_privada.activacion_atestar_dia(DATE 'AAAA-MM-DD');
 ```
 
-La revisión mira lo que quedó guardado. Eliminar una publicación desde la app solo cambia su `estatus`, así que también se revisa. El recorrido de compra se certifica aparte, con `compra_atestar_dia`, y no tiene tarea automática.
+La revisión mira lo que quedó guardado. Eliminar una publicación desde la app solo cambia su `estatus`, así que también se revisa; solo se borra de verdad al dar de baja la cuenta, que entonces no entra en la cohorte. El recorrido de compra se certifica aparte, con `compra_atestar_dia`, y no tiene tarea automática.
 
 ## Respuesta a consultas en 24 horas
 

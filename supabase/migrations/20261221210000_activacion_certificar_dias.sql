@@ -62,20 +62,19 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
         AND NOT EXISTS (SELECT 1 FROM public.cuentas_internas i WHERE i.user_id = u.id)
         AND NOT EXISTS (SELECT 1 FROM actividad_panel_privada.activacion_primera_publicacion a WHERE a.usuario_id = u.id)
     ) THEN 'publicaciones_sin_registro' END,
-    -- El texto que escribe avisarCitaEnChat al guardar una cita; la prueba lo compara con
-    -- el código. Se exige la cita y que no esté además el aviso marcado: si no, cualquiera
-    -- que teclee o copie ese texto bloquearía el día.
+    -- El aviso que escribe avisarCitaEnChat al guardar una cita; la prueba compara el texto
+    -- con el código. Se mira cita por cita: falta la marca si su aviso está y ninguno la trae.
+    -- Así, quien teclee o copie ese texto no deja el día sin certificar.
     CASE WHEN EXISTS (
       SELECT 1 FROM public.appointments c
-      JOIN public.messages m ON m.autor_id = c.buyer_id
+      JOIN public.messages m ON m.autor_id = c.buyer_id AND m.message_type = 'user_text'
         AND m.created_at >= c.created_at AND m.created_at < c.created_at + interval '10 minutes'
-      WHERE c.created_at > limites.desde - interval '10 minutes' AND c.created_at < limites.hasta
-        AND m.created_at >= limites.desde AND m.created_at < limites.hasta
-        AND m.message_type = 'user_text' AND m.is_hidden IS FALSE
         AND m.texto LIKE 'Agende una cita para "%" el ' || to_char(c.appointment_date, 'DD/MM')
           || ' a las ' || to_char(c.appointment_start, 'HH24:MI') || '.'
-        AND NOT EXISTS (SELECT 1 FROM public.messages g
-          WHERE g.autor_id = m.autor_id AND g.texto = m.texto AND g.es_aviso_automatico)
+      WHERE c.created_at > limites.desde - interval '10 minutes' AND c.created_at < limites.hasta
+      GROUP BY c.id
+      HAVING NOT bool_or(m.es_aviso_automatico)
+        AND bool_or(m.is_hidden IS FALSE AND m.created_at >= limites.desde AND m.created_at < limites.hasta)
     ) THEN 'avisos_sin_marca' END
   ], NULL)
   FROM (SELECT p_dia::timestamp AT TIME ZONE 'America/Mexico_City' AS desde,
