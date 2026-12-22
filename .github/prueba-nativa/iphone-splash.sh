@@ -28,9 +28,8 @@ json.dump(c, open(p, "w"))
 PY
   xcrun simctl uninstall "$UDID" com.vicino.mx 2>/dev/null || true
   xcrun simctl install "$UDID" "$app"
-  local t0; t0=$(python3 -c 'import time; print(time.time())')
-  xcrun simctl launch "$UDID" com.vicino.mx > /dev/null
-  python3 "$RAIZ/.github/prueba-nativa/mirar-iphone.py" "$UDID" "$t0" "$1" "$RUNNER_TEMP"
+  local pid; pid="$(xcrun simctl launch "$UDID" com.vicino.mx | awk '{ print $NF }')"
+  python3 "$RAIZ/.github/prueba-nativa/mirar-iphone.py" "$UDID" "$pid" "$1" "$RUNNER_TEMP"
   [ "$(xcrun simctl spawn "$UDID" launchctl list | grep -c com.vicino.mx)" -ge 1 ] || { echo "$1: la app se cerro"; return 1; }
 }
 git -C "$RAIZ" show FETCH_HEAD:apps/web/dist/offline.html > "$RUNNER_TEMP/offline-master.html"

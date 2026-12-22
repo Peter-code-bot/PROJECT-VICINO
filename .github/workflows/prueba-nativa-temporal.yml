@@ -52,6 +52,12 @@ jobs:
         run: bash .github/prueba-nativa/emulador.sh
       - name: Probar
         run: node .github/prueba-nativa/android.mjs "$RUNNER_TEMP/apk" "$RUNNER_TEMP/clip.mp4"
+      - name: Encender un Android 11
+        if: ${{ !cancelled() }}
+        run: bash .github/prueba-nativa/emulador.sh 30
+      - name: Probar sin conexion en Android 11
+        if: ${{ !cancelled() }}
+        run: node .github/prueba-nativa/android.mjs "$RUNNER_TEMP/apk" --solo-sin-red
 
   iphone:
     name: iPhone en simulador

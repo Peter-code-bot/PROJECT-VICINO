@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Enciende un telefono Android virtual sin pantalla y espera a que termine de arrancar.
-# TEMPORAL: ver android.mjs.
+# TEMPORAL: ver android.mjs. uso: emulador.sh [nivel de API]
 set -euo pipefail
+API="${1:-36}"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -11,12 +12,13 @@ df -h / /home | tail -2
 mkdir -p "$ANDROID_AVD_HOME"
 H="$ANDROID_HOME/cmdline-tools/latest/bin"
 # google_apis (no playstore): permite adb root, que hace falta para cortar la red de la app.
-IMAGEN="system-images;android-36;google_apis;x86_64"
+IMAGEN="system-images;android-$API;google_apis;x86_64"
 (yes || true) | "$H/sdkmanager" --install emulator platform-tools "$IMAGEN" > "$RUNNER_TEMP/sdk.log" 2>&1 || { tail -20 "$RUNNER_TEMP/sdk.log"; exit 1; }
-echo no | "$H/avdmanager" create avd -n prueba -k "$IMAGEN" -d pixel_6 --force > /dev/null
-INI="$ANDROID_AVD_HOME/prueba.avd/config.ini"
+echo no | "$H/avdmanager" create avd -n "api$API" -k "$IMAGEN" -d pixel_6 --force > /dev/null
+INI="$ANDROID_AVD_HOME/api$API.avd/config.ini"
 sed -i '/^disk.dataPartition.size/d' "$INI"; echo "disk.dataPartition.size=4G" >> "$INI"
-nohup "$ANDROID_HOME/emulator/emulator" -avd prueba -no-window -no-audio -no-boot-anim -no-snapshot \
+if adb get-state > /dev/null 2>&1; then adb emu kill; sleep 15; fi
+nohup "$ANDROID_HOME/emulator/emulator" -avd "api$API" -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -camera-back emulated -memory 4096 -cores 4 > "$RUNNER_TEMP/emulador.log" 2>&1 &
 termino() { [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
 for _ in $(seq 1 210); do termino && break; sleep 2; done

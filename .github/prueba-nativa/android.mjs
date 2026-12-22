@@ -7,6 +7,7 @@
 // peticion que no sea de lectura se corta y se anota (CDP Fetch mas un candado en JS).
 //
 // uso: node android.mjs <carpeta con debug.apk, tienda.apk y control.apk> <video.mp4>
+//      node android.mjs <carpeta> --solo-sin-red   (un Android viejo: solo el primer arranque sin conexion)
 import { spawnSync } from "node:child_process";
 import { resolve4 } from "node:dns/promises";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -206,9 +207,11 @@ async function arrancarConRed() {
   let cuadro = null;
   for (const fin = t0 + 40_000; cuadro === null && Date.now() < fin; await dormir(300)) cuadro = primerosCuadros().slice(antes).at(-1) ?? null;
   await dormir(1500);
-  // El candado corre antes que cualquier peticion de la pagina: la primera es posterior.
-  const conCandado = await cdp.evaluar(`performance.getEntriesByType("resource").every((r) => r.startTime >= window.__candado)`);
-  return { cdp, medida: { cuadro, retenida, donde: donde.href, conCandado }, pantalla: foto() };
+  // Lo que el navegador pidio solo (precargas del HTML) antes de que corriera el primer codigo de la pagina.
+  const antesDelCandado = await cdp.evaluar(
+    `window.__candado === undefined ? "sin candado" : performance.getEntriesByType("resource").filter((r) => r.startTime < window.__candado).map((r) => r.initiatorType).join(",") || "nada"`,
+  );
+  return { cdp, medida: { cuadro, retenida, donde: donde.href, antesDelCandado }, pantalla: foto() };
 }
 
 // ---------------------------------------------------------------- pagina
@@ -569,6 +572,24 @@ intento("cmd location set-location-enabled true");
 cercarGoogle();
 console.log("telefono:", intento("getprop ro.build.version.release").trim(), "API", intento("getprop ro.build.version.sdk").trim(), "|",
   /versionName=(\S+)/.exec(intento("dumpsys package com.google.android.webview"))?.[1] ?? "WebView ?");
+
+if (VIDEO === "--solo-sin-red") {
+  const medir = async (variante) => {
+    adb(["uninstall", APP], { exigir: false });
+    await conRed();
+    adb(["install", join(CARPETA, `${variante}.apk`)], { ms: 180_000 });
+    await cercar();
+    await sinRed();
+    const { medida } = await arrancarSinRed(`android-viejo-${variante}`);
+    console.log(`${variante}: ${JSON.stringify(medida)}`);
+    return medida;
+  };
+  const [t, c] = [await medir("tienda"), await medir("control")];
+  for (const [n, b] of imagenes) console.log(`IMG ${n} ${b}`);
+  const bien = t.cuadro !== null && t.cuadro < 13_000 && t.leido && t.viva && c.cuadro >= 14_000;
+  console.log(bien ? "TODO BIEN" : "FALLA");
+  process.exit(bien ? 0 : 1);
+}
 
 const debug = await probar("debug");
 const tienda = await probar("tienda");

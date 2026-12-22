@@ -1,5 +1,5 @@
 """Fotografia el simulador hasta 22 s y dice desde cuando se ve la pantalla final.
-TEMPORAL. uso: mirar-iphone.py <udid> <hora de arranque> <nombre> <carpeta>"""
+TEMPORAL. uso: mirar-iphone.py <udid> <pid de la app> <nombre> <carpeta>"""
 import base64
 import os
 import struct
@@ -7,7 +7,11 @@ import subprocess
 import sys
 import time
 
-udid, t0, nombre, carpeta = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4]
+udid, pid, nombre, carpeta = sys.argv[1:5]
+# Desde que nacio el proceso: con el simulador frio, simctl launch tarda en contestar.
+edad = subprocess.run(["ps", "-o", "etime=", "-p", pid], check=True, capture_output=True, text=True).stdout.strip()
+t0 = time.time() - sum(int(n) * f for n, f in zip(reversed(edad.replace("-", ":").split(":")), (1, 60, 3600, 86400)))
+print(f"{nombre}: la app llevaba {edad} abierta al empezar a mirar")
 
 
 def correr(*orden):
@@ -40,7 +44,7 @@ def parecido(a, b, paso):
 
 
 fotos = []
-while time.time() - t0 < 22:
+while time.time() - t0 < 22 or len(fotos) < 3:
     fotos.append(foto(len(fotos)))
     time.sleep(0.5)
 final = fotos[-1]
@@ -52,7 +56,7 @@ segundos = round(fotos[desde][0], 1)
 print(f"{nombre}: pantalla final a la vista desde {segundos} s | " + " ".join(f"{f[0]:.1f}s={n:.0%}" for f, n in zip(fotos, notas)))
 with open(os.path.join(carpeta, f"{nombre}.segundos"), "w") as f:
     f.write(str(segundos))
-for etiqueta, f in (("a-los-4s", next(f for f in fotos if f[0] >= 4)), ("final", final)):
+for etiqueta, f in (("a-los-4s", next((f for f in fotos if f[0] >= 4), final)), ("final", final)):
     jpg = f[3].replace(".png", ".jpg")
     correr("sips", "-Z", "420", "-s", "format", "jpeg", "-s", "formatOptions", "40", f[3], "--out", jpg)
     with open(jpg, "rb") as imagen:

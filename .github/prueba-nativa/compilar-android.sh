@@ -19,6 +19,13 @@ c.loggingBehavior = "production";
 c.android = { ...c.android, webContentsDebuggingEnabled: true };
 fs.writeFileSync(p, JSON.stringify(c, null, 2));'
 
+# SOLO AQUI: VicinoVideo rechaza todo video, porque PluginCall.getLong devuelve null cuando el
+# numero cabe en un Integer. Se lee de otra forma en esta copia para probar que R8 no rompe la
+# conversion; el arreglo de verdad va aparte.
+VIDEO=android/app/src/main/java/com/vicino/mx/VicinoVideoPlugin.java
+sed -i -E 's/call\.getLong\("(size|offset)"\)/call.getData().optLong("\1", -1)/' "$VIDEO"
+[ "$(grep -c 'optLong(' "$VIDEO")" = 2 ]
+
 CLAVE="$(openssl rand -hex 16)"; echo "::add-mask::$CLAVE"
 keytool -genkeypair -keystore "$RUNNER_TEMP/desechable.jks" -storepass "$CLAVE" -keypass "$CLAVE" \
   -alias prueba -dname "CN=prueba desechable" -keyalg RSA -keysize 2048 -validity 2 2>/dev/null
