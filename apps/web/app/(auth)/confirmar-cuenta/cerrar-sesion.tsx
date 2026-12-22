@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { useLogout } from "@/hooks/use-logout";
+import { conTope } from "@/lib/auth/con-tope";
+import { olvidarDesvios } from "./acciones";
 
 /** Con otra cuenta guardada en el teléfono, cerrar esta regresa a aquella. */
 export function CerrarSesion() {
@@ -11,6 +13,9 @@ export function CerrarSesion() {
 
   async function cerrar() {
     setCerrando(true);
+    // Quien entró con contraseña llegó desviado desde /perfil, y el navegador lo recuerda:
+    // sin olvidarlo, al regresar a la otra cuenta la app salta entre las dos pantallas.
+    await conTope(olvidarDesvios()).catch(() => undefined);
     const { error } = await logout();
     if (error) {
       toast.error(error);

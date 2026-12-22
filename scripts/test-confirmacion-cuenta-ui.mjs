@@ -83,6 +83,7 @@ window.addEventListener('popstate',window.__render);window.__render();
   alias: { '@': web, '@vicino/shared': resolve(root, 'packages/shared/src/index.ts') },
   plugins: [{ name: 'explicit-local-boundaries', setup(b) {
     b.onLoad({ filter: /[\\/]app[\\/]actions[\\/]legal\.ts$/ }, () => ({ loader: 'tsx', resolveDir: web, contents: legal }));
+    b.onLoad({ filter: /[\\/]confirmar-cuenta[\\/]acciones\.ts$/ }, () => ({ contents: 'export async function olvidarDesvios(){}' }));
     b.onLoad({ filter: /[\\/]hooks[\\/]use-logout\.ts$/ }, () => ({ loader: 'tsx', resolveDir: web, contents: `export const useLogout=()=>async()=>{window.__fixture.trace.push({action:'logout'});window.__fixture.userId=null;history.replaceState({},'','/login');window.__render();return {};};` }));
     b.onResolve({ filter: /^(next\/link|next\/navigation|@\/lib\/supabase\/server|@sentry\/nextjs)$/ }, a => ({ path: a.path, namespace: 'fixture' }));
     b.onLoad({ filter: /.*/, namespace: 'fixture' }, a => ({ loader: 'tsx', resolveDir: web, contents:

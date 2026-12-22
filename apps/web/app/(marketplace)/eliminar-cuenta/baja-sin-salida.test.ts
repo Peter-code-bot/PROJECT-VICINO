@@ -86,9 +86,9 @@ async function confirmarCuenta(next: string, escena: Escena): Promise<{ destino:
   });
   try {
     const arbol = await pagina.default({ searchParams: Promise.resolve({ next }) });
-    assert.equal(buscarElementos(arbol, Casillas).length, 1);
     // El botón del teléfono, que sabe volver a otra cuenta guardada; no la acción del servidor.
-    assert.equal(buscarElementos(arbol, CerrarSesion).length, 1);
+    // Van por cuenta: si la otra tampoco aceptó, no hereda las casillas ni un botón ocupado.
+    assert.deepEqual([Casillas, CerrarSesion].map((tipo) => buscarElementos(arbol, tipo).map(({ key }) => key)), [[ANA], [ANA]]);
     return { destino: null, avisos: sentry.captureMessage.llamadas.length };
   } catch (error) {
     if (!(error instanceof Redireccion)) throw error;

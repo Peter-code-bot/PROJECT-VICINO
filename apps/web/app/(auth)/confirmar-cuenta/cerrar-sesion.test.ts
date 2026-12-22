@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { cargarReal, espia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente } from "../../../lib/pruebas/pintar-cliente";
 
-async function montar(salir: () => Promise<{ error?: string }>) {
+async function montar(salir: () => Promise<{ error?: string }>, olvidarDesvios = async () => {}) {
   const pintor = pintorDeCliente();
   const avisos = espia<[string]>();
   const { CerrarSesion } = await cargarReal<{ CerrarSesion: () => unknown }>("app/(auth)/confirmar-cuenta/cerrar-sesion.tsx", {
@@ -17,6 +17,7 @@ async function montar(salir: () => Promise<{ error?: string }>) {
       react: pintor.react,
       sonner: { toast: { error: avisos } },
       "@/hooks/use-logout": { useLogout: () => salir },
+      "./acciones": { olvidarDesvios },
     },
   });
   return { avisos, pantalla: pintor.montar(CerrarSesion, {}) };
@@ -32,6 +33,7 @@ test("mientras cierra no se puede tocar dos veces", async () => {
   const cerrando = pantalla.tocar("Cerrar sesión");
   assert.deepEqual(pantalla.botones(), ["Cerrando sesión…"]);
   await assert.rejects(pantalla.tocar("Cerrando sesión…"), /desactivado/);
+  await new Promise(setImmediate);
   terminar({});
   await cerrando;
   assert.equal(cierres, 1);
@@ -45,4 +47,19 @@ test("si no se pudo cerrar, lo dice y se puede repetir", async () => {
   assert.deepEqual(avisos.llamadas, [["No se pudo cerrar tu sesión."]]);
   await pantalla.tocar("Cerrar sesión");
   assert.equal(resultados.length, 0);
+});
+
+test("antes de cerrar se olvidan los desvíos: sin eso, la otra cuenta queda saltando entre dos pantallas", async () => {
+  const pasos: string[] = [];
+  const { pantalla } = await montar(async () => { pasos.push("cerrar"); return {}; }, async () => { pasos.push("olvidar"); });
+  await pantalla.tocar("Cerrar sesión");
+  assert.deepEqual(pasos, ["olvidar", "cerrar"]);
+});
+
+test("si no se pudieron olvidar los desvíos, cierra igual", async () => {
+  let cierres = 0;
+  const { avisos, pantalla } = await montar(async () => { cierres += 1; return {}; }, async () => { throw new TypeError("Failed to fetch"); });
+  await pantalla.tocar("Cerrar sesión");
+  assert.equal(cierres, 1);
+  assert.deepEqual(avisos.llamadas, []);
 });
