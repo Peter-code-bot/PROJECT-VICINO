@@ -127,14 +127,14 @@ const ESCRITURAS_CON_DATOS_DE_PERSONA: readonly Escritura[] = [
     // action, target_type y target_id para diagnosticar.
     tabla: "audit_log",
     metodo: "insert",
-    sitio: "app/admin/verifications/actions.ts (rejectVerification)",
+    sitio: "escritura nueva de la bitacora, con nota del equipo",
     tachar: { metadata: { note: NOTA_DEL_EQUIPO } },
     dejar: { actor_id: ID_PERSONA, action: "reject_verification", target_type: "verification", target_id: ID_FILA },
   },
   {
     tabla: "audit_log",
     metodo: "insert",
-    sitio: "app/admin/moderation/actions.ts (markAuthorityNotified)",
+    sitio: "escritura nueva de la bitacora, con folio y nota",
     tachar: { metadata: { authority_reference: FOLIO_AUTORIDAD, notes: NOTA_DEL_EQUIPO, notified_at: FECHA_AVISO } },
     dejar: { actor_id: ID_PERSONA, action: "notify_authority", target_type: "critical_report", target_id: ID_FILA },
   },
