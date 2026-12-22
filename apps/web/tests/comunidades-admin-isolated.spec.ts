@@ -1,0 +1,599 @@
+/**
+ * Administrar > Miembros e Invitar con los componentes de verdad y las acciones de servidor sustituidas: sin
+ * servidor, sin cuentas y sin .env.
+ *
+ * Una accion de servidor contesta { data } o { error }, y RECHAZA si la peticion no llega o el servidor cae. Aqui
+ * cada llamada se queda esperando hasta que la prueba la contesta (`contestar`), asi que tambien se ve lo que pasa
+ * mientras espera.
+ */
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { createRequire } from "node:module";
+import path from "node:path";
+import type { InvitacionFila } from "../components/comunidades/admin/invitacion-fila";
+import { siguienteCursorPersona, type CursorPersona } from "../lib/comunidades/cursor-persona";
+import type { MiembroComunidad, VetadoDeComunidad } from "../lib/comunidades/tipos";
+
+const web = path.resolve(__dirname, "..");
+const requireLocal = createRequire(path.join(web, "package.json"));
+
+const COMUNIDAD = "00000000-0000-4000-8000-000000000001";
+const GENERICO = "Algo salió mal. Intenta de nuevo.";
+const LISTA_SIN_CONEXION = "No se pudo cargar la lista. Revisa tu conexión.";
+/** Vetados por pagina, como en cargarVetados. */
+const PAGINA_VETADOS = 50;
+
+type Accion =
+  | "cargarVetados"
+  | "expulsarMiembro"
+  | "quitarVeto"
+  | "cargarInvitaciones"
+  | "crearInvitacion"
+  | "revocarInvitacion";
+
+/** "rechaza" = la peticion no llego o el servidor cayo: la promesa de la accion se rompe. */
+type Respuesta = { data: unknown } | { error: string } | "rechaza";
+
+interface Aviso {
+  tipo: "error" | "success";
+  texto: string;
+}
+
+interface Llamada {
+  accion: Accion;
+  args: unknown[];
+}
+
+type Ensayo = Window & {
+  avisos: Aviso[];
+  llamadas: Llamada[];
+  contestar: (accion: Accion, respuesta: Respuesta, cual: "primera" | "ultima") => Promise<boolean>;
+  montarMiembros: (communityId: string, miembros: MiembroComunidad[]) => void;
+  montarInvitar: (communityId: string, enlaces: InvitacionFila[]) => void;
+};
+
+/** Un modulo de acciones: cada llamada se anota y espera su respuesta. */
+function moduloDeAcciones(...nombres: Accion[]): string {
+  return nombres.map((n) => `export const ${n} = (...args) => window.llamar("${n}", args);`).join("\n");
+}
+
+const SUSTITUTOS: Record<string, string> = {
+  "next/link": "export default function Link({ prefetch, ...props }) { return <a {...props} />; }",
+  "next/image": "export default function Image() { return null; }",
+  sonner: `export const toast = {
+    error: (texto) => window.avisos.push({ tipo: "error", texto }),
+    success: (texto) => window.avisos.push({ tipo: "success", texto }),
+  };`,
+  "@capacitor/core": 'export const Capacitor = { isNativePlatform: () => false, getPlatform: () => "web" };',
+  "@capacitor/browser": "export const Browser = { open: async () => {} };",
+  "@/lib/supabase/client": "export const createClient = () => ({});",
+  "@/app/(marketplace)/comunidades/acciones-miembros": moduloDeAcciones(
+    "cargarVetados",
+    "expulsarMiembro",
+    "quitarVeto",
+  ),
+  "@/app/(marketplace)/comunidades/acciones-invitaciones": moduloDeAcciones(
+    "cargarInvitaciones",
+    "crearInvitacion",
+    "revocarInvitacion",
+  ),
+};
+
+const ENTRADA = `
+  import { createRoot } from "react-dom/client";
+  import { InvitarSeccion } from "./components/comunidades/admin/invitar-seccion";
+  import { MiembrosSeccion } from "./components/comunidades/admin/miembros-seccion";
+  import { usePadron } from "./components/comunidades/admin/use-padron";
+
+  window.avisos = [];
+  window.llamadas = [];
+  const pendientes = [];
+  window.llamar = (accion, args) => new Promise((resolver, rechazar) => {
+    window.llamadas.push({ accion, args });
+    pendientes.push({ accion, resolver, rechazar });
+  });
+  // false si el componente aun no ha hecho esa llamada.
+  window.contestar = async (accion, respuesta, cual) => {
+    const esa = (p) => p.accion === accion;
+    const lugar = cual === "ultima" ? pendientes.findLastIndex(esa) : pendientes.findIndex(esa);
+    if (lugar < 0) return false;
+    const [llamada] = pendientes.splice(lugar, 1);
+    if (respuesta === "rechaza") llamada.rechazar(new TypeError("Failed to fetch"));
+    else llamada.resolver(respuesta);
+    // Hasta el siguiente cuadro: lo que el componente hace al recibirla ya esta pintado, y comprobar que algo NO
+    // cambio dice la verdad.
+    await new Promise((listo) => requestAnimationFrame(() => setTimeout(listo)));
+    return true;
+  };
+
+  const raiz = createRoot(document.getElementById("root"));
+  function Miembros({ communityId, miembros }) {
+    const padron = usePadron(communityId, { items: miembros, cursor: null });
+    return <MiembrosSeccion communityId={communityId} miRol="owner" miUserId="yo" padron={padron} />;
+  }
+  window.montarMiembros = (communityId, miembros) =>
+    raiz.render(<Miembros communityId={communityId} miembros={miembros} />);
+  window.montarInvitar = (communityId, items) =>
+    raiz.render(<InvitarSeccion communityId={communityId} nombreComunidad="Vecinos" esPrivada iniciales={{ items }} />);
+`;
+
+let script: string;
+let fallosDePagina: string[] = [];
+
+test.beforeAll(async () => {
+  // Solo para este paso: empaquetar en frio, con la maquina ocupada, tarda mas que cualquier prueba.
+  test.setTimeout(120_000);
+  const esbuild = requireLocal(requireLocal.resolve("esbuild", { paths: [requireLocal.resolve("tsx")] })) as {
+    build: (opciones: object) => Promise<{ outputFiles: Array<{ text: string }> }>;
+  };
+  const { outputFiles } = await esbuild.build({
+    stdin: { contents: ENTRADA, resolveDir: web, loader: "tsx" },
+    bundle: true,
+    write: false,
+    format: "iife",
+    platform: "browser",
+    jsx: "automatic",
+    tsconfig: path.join(web, "tsconfig.json"),
+    define: { "process.env": "{}", "process.env.NODE_ENV": '"development"' },
+    plugins: [
+      {
+        name: "sustitutos",
+        setup(build: {
+          onResolve: (filtro: object, cb: (args: { path: string }) => object | undefined) => void;
+          onLoad: (filtro: object, cb: (args: { path: string }) => object) => void;
+        }) {
+          build.onResolve({ filter: /.*/ }, ({ path: modulo }) =>
+            Object.hasOwn(SUSTITUTOS, modulo) ? { path: modulo, namespace: "sustituto" } : undefined,
+          );
+          build.onLoad({ filter: /.*/, namespace: "sustituto" }, ({ path: modulo }) => ({
+            contents: SUSTITUTOS[modulo],
+            loader: "jsx",
+            resolveDir: web,
+          }));
+        },
+      },
+    ],
+  });
+  script = outputFiles[0].text;
+});
+
+test.beforeEach(async ({ page }) => {
+  fallosDePagina = [];
+  page.on("pageerror", (fallo) => fallosDePagina.push(fallo.message));
+  await page.route("**/*", (route) => route.abort());
+  await page.setContent('<html lang="es"><body><div id="root"></div></body></html>');
+  await page.addScriptTag({ content: script });
+});
+
+// Una promesa rota que nadie recoge tambien llega aqui.
+test.afterEach(() => {
+  expect(fallosDePagina).toEqual([]);
+});
+
+/**
+ * Contesta una llamada pendiente a esa accion, la mas vieja si no se dice otra cosa; si el componente aun no la
+ * hizo, la espera.
+ */
+async function contestar(
+  page: Page,
+  accion: Accion,
+  respuesta: Respuesta,
+  cual: "primera" | "ultima" = "primera",
+): Promise<void> {
+  await expect
+    .poll(
+      () => page.evaluate(([a, r, c]) => (window as Ensayo).contestar(a, r, c), [accion, respuesta, cual] as const),
+      { message: `el componente llama a ${accion}` },
+    )
+    .toBe(true);
+}
+
+const avisos = (page: Page): Promise<Aviso[]> => page.evaluate(() => (window as Ensayo).avisos);
+
+const llamadas = (page: Page): Promise<Llamada[]> => page.evaluate(() => (window as Ensayo).llamadas);
+
+const boton = (donde: Page | Locator, name: string): Locator => donde.getByRole("button", { name, exact: true });
+
+// --- Miembros ------------------------------------------------------------------------------------------------------
+
+const miembro = (nombre: string): MiembroComunidad => ({
+  user_id: `m-${nombre}`,
+  nombre,
+  foto: null,
+  role: "member",
+  joined_at: "2026-12-01T10:00:00+00:00",
+});
+
+/** El vetado n, del mas nuevo al mas viejo, con microsegundos como los da la base. */
+const vetado = (n: number): VetadoDeComunidad => ({
+  user_id: `v-${n}`,
+  nombre: `Vetado ${n}`,
+  foto: "",
+  vetado_at: `2026-12-10T10:00:00.${String(1000 - n).padStart(6, "0")}+00:00`,
+});
+
+const vetados = (desde: number, hasta: number): VetadoDeComunidad[] =>
+  Array.from({ length: hasta - desde + 1 }, (_, i) => vetado(desde + i));
+
+/** Lo que contesta cargarVetados con esas filas: hay cursor solo si la pagina va llena. */
+const pagina = (items: VetadoDeComunidad[]): { data: { items: VetadoDeComunidad[]; cursor: CursorPersona | null } } => ({
+  data: { items, cursor: siguienteCursorPersona(items, PAGINA_VETADOS, (f) => f.vetado_at) },
+});
+
+const filasDeVetados = (page: Page): Locator => page.getByRole("button", { name: /^Quitar veto a / });
+
+async function abrirMiembros(page: Page, items: VetadoDeComunidad[]): Promise<void> {
+  await page.evaluate(
+    ([id, miembros]) => (window as Ensayo).montarMiembros(id, miembros),
+    [COMUNIDAD, [miembro("Ana"), miembro("Beto")]] as const,
+  );
+  await contestar(page, "cargarVetados", pagina(items));
+  await expect(page.getByText("Cargando vetados")).toHaveCount(0);
+  await expect(filasDeVetados(page)).toHaveCount(items.length);
+}
+
+test("Sacar: si la llamada falla, un aviso, el dialogo sigue abierto y el boton vuelve", async ({ page }) => {
+  await abrirMiembros(page, [vetado(1)]);
+  await boton(page, "Sacar a Ana").click();
+  const dialogo = page.getByRole("dialog", { name: "¿Sacar a Ana?" });
+  await boton(dialogo, "Sacar").click();
+  await expect(boton(dialogo, "Sacar")).toBeDisabled();
+
+  await contestar(page, "expulsarMiembro", "rechaza");
+  await expect(boton(dialogo, "Sacar")).toBeEnabled();
+  await expect(boton(dialogo, "Cancelar")).toBeEnabled();
+
+  // No se sabe si salio: los vetados se vuelven a pedir, y aqui dicen que si.
+  await contestar(page, "cargarVetados", pagina([{ ...vetado(0), user_id: "m-Ana", nombre: "Ana" }, vetado(1)]));
+  await expect(page.getByLabel("Quitar veto a Ana")).toHaveCount(1);
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+  expect(await llamadas(page)).toEqual([
+    { accion: "cargarVetados", args: [COMUNIDAD] },
+    { accion: "expulsarMiembro", args: [{ communityId: COMUNIDAD, userId: "m-Ana", vetar: true }] },
+    { accion: "cargarVetados", args: [COMUNIDAD] },
+  ]);
+
+  // Sacar otra vez da la respuesta del servidor; Ana queda una sola vez entre los vetados.
+  await boton(dialogo, "Sacar").click();
+  await contestar(page, "expulsarMiembro", { data: { vetado: true } });
+  await expect(dialogo).toHaveCount(0);
+  await expect(boton(page, "Sacar a Ana")).toHaveCount(0);
+  await expect(boton(page, "Quitar veto a Ana")).toHaveCount(1);
+  expect((await avisos(page)).slice(1)).toEqual([{ tipo: "success", texto: "Ana salió y quedó vetada" }]);
+});
+
+test("Sacar: el dialogo no se cierra mientras espera y si despues de una llamada que falla", async ({ page }) => {
+  await abrirMiembros(page, []);
+  await boton(page, "Sacar a Beto").click();
+  const dialogo = page.getByRole("dialog");
+  await boton(dialogo, "Sacar").click();
+  await expect(boton(dialogo, "Sacar")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialogo).toBeVisible();
+
+  await contestar(page, "expulsarMiembro", "rechaza");
+  await expect(boton(dialogo, "Sacar")).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(dialogo).toHaveCount(0);
+  await contestar(page, "cargarVetados", pagina([]));
+  await expect(page.getByText("Nadie está vetado.")).toBeVisible();
+  await expect(boton(page, "Sacar a Beto")).toBeVisible();
+});
+
+test("Quitar veto: si la llamada falla, un aviso, los botones vuelven y la lista se vuelve a pedir", async ({ page }) => {
+  await abrirMiembros(page, vetados(1, 2));
+  await boton(page, "Quitar veto a Vetado 1").click();
+  await expect(boton(page, "Quitar veto a Vetado 1")).toBeDisabled();
+  await expect(boton(page, "Quitar veto a Vetado 2")).toBeDisabled();
+
+  await contestar(page, "quitarVeto", "rechaza");
+  await expect(boton(page, "Quitar veto a Vetado 1")).toBeEnabled();
+  await expect(boton(page, "Quitar veto a Vetado 2")).toBeEnabled();
+
+  // Si se quito: la lista que llega lo dice.
+  await contestar(page, "cargarVetados", pagina([vetado(2)]));
+  await expect(boton(page, "Quitar veto a Vetado 1")).toHaveCount(0);
+  await expect(boton(page, "Quitar veto a Vetado 2")).toBeEnabled();
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+  expect(await llamadas(page)).toEqual([
+    { accion: "cargarVetados", args: [COMUNIDAD] },
+    { accion: "quitarVeto", args: [{ communityId: COMUNIDAD, userId: "v-1" }] },
+    { accion: "cargarVetados", args: [COMUNIDAD] },
+  ]);
+});
+
+test("Quitar veto: si la lista tampoco llega, la que habia se queda y no hay otro aviso", async ({ page }) => {
+  await abrirMiembros(page, vetados(1, 2));
+  await boton(page, "Quitar veto a Vetado 1").click();
+  await contestar(page, "quitarVeto", "rechaza");
+  await expect(boton(page, "Quitar veto a Vetado 1")).toBeEnabled();
+  await contestar(page, "cargarVetados", "rechaza");
+  await expect(filasDeVetados(page)).toHaveCount(2);
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+
+  // Ya con red, el mismo boton lo quita.
+  await boton(page, "Quitar veto a Vetado 1").click();
+  await contestar(page, "quitarVeto", { data: { vetoQuitado: true } });
+  await expect(filasDeVetados(page)).toHaveCount(1);
+  expect((await avisos(page)).slice(1)).toEqual([{ tipo: "success", texto: "Vetado 1 ya puede volver a entrar" }]);
+});
+
+test("Vetados: una pagina pedida antes de releer la lista no se pega a la primera pagina nueva", async ({ page }) => {
+  await abrirMiembros(page, vetados(1, 50));
+  await boton(page, "Cargar más").click();
+  await contestar(page, "cargarVetados", pagina(vetados(51, 100)));
+  await expect(filasDeVetados(page)).toHaveCount(100);
+
+  // La tercera pagina queda en camino y, mientras, quitar el veto 3 falla en la red pero si se hizo.
+  await boton(page, "Cargar más").click();
+  await boton(page, "Quitar veto a Vetado 3").click();
+  await contestar(page, "quitarVeto", "rechaza");
+  await expect(boton(page, "Quitar veto a Vetado 3")).toBeEnabled();
+  await contestar(page, "cargarVetados", pagina(vetados(1, 51).filter((v) => v.user_id !== "v-3")), "ultima");
+  await expect(filasDeVetados(page)).toHaveCount(50);
+
+  // La tercera pagina llega tarde: pegada aqui dejaria fuera del 52 al 100, sin boton para pedirlos.
+  await contestar(page, "cargarVetados", pagina(vetados(101, 120)));
+  await expect(boton(page, "Cargar más")).toBeEnabled();
+  await expect(filasDeVetados(page)).toHaveCount(50);
+
+  // Se sigue desde el corte de la lista nueva, sin huecos.
+  await boton(page, "Cargar más").click();
+  await contestar(page, "cargarVetados", pagina(vetados(52, 101)));
+  await expect(filasDeVetados(page)).toHaveCount(100);
+  await expect(boton(page, "Quitar veto a Vetado 52")).toBeVisible();
+  const { vetado_at: desde, user_id } = vetado(51);
+  expect((await llamadas(page)).at(-1)).toEqual({ accion: "cargarVetados", args: [COMUNIDAD, { desde, user_id }] });
+});
+
+test("Vetados: si la lista releida tiene el mismo corte, la pagina en camino si entra", async ({ page }) => {
+  await abrirMiembros(page, vetados(1, 50));
+  await boton(page, "Cargar más").click();
+  await boton(page, "Quitar veto a Vetado 3").click();
+  await contestar(page, "quitarVeto", "rechaza");
+  await contestar(page, "cargarVetados", pagina(vetados(1, 50)), "ultima");
+  await contestar(page, "cargarVetados", pagina(vetados(51, 60)));
+  await expect(filasDeVetados(page)).toHaveCount(60);
+  await expect(boton(page, "Cargar más")).toHaveCount(0);
+});
+
+test("Vetados: si dos lecturas de la lista contestan en desorden, vale la ultima que se pidio", async ({ page }) => {
+  await abrirMiembros(page, vetados(1, 3));
+  await boton(page, "Quitar veto a Vetado 1").click();
+  await contestar(page, "quitarVeto", "rechaza");
+  await boton(page, "Quitar veto a Vetado 2").click();
+  await contestar(page, "quitarVeto", "rechaza");
+  // La segunda ya no trae al 1 ni al 2; la primera, mas vieja, todavia trae al 2.
+  await contestar(page, "cargarVetados", pagina([vetado(3)]), "ultima");
+  await expect(filasDeVetados(page)).toHaveCount(1);
+  await contestar(page, "cargarVetados", pagina(vetados(2, 3)));
+  await expect(filasDeVetados(page)).toHaveCount(1);
+});
+
+test("Miembros: con una respuesta normal, con error o sin el, los vetados no se vuelven a pedir", async ({ page }) => {
+  await abrirMiembros(page, [vetado(1)]);
+  await boton(page, "Sacar a Ana").click();
+  const dialogo = page.getByRole("dialog");
+  await boton(dialogo, "Sacar").click();
+  await contestar(page, "expulsarMiembro", { error: "Vas muy rápido." });
+  await expect(boton(dialogo, "Sacar")).toBeEnabled();
+
+  await boton(dialogo, "Sacar").click();
+  await contestar(page, "expulsarMiembro", { data: { vetado: true } });
+  await expect(dialogo).toHaveCount(0);
+  await expect(filasDeVetados(page)).toHaveCount(2);
+  await expect(filasDeVetados(page).first()).toHaveAccessibleName("Quitar veto a Ana");
+
+  await boton(page, "Quitar veto a Ana").click();
+  await contestar(page, "quitarVeto", { error: "Vas muy rápido." });
+  await expect(boton(page, "Quitar veto a Ana")).toBeEnabled();
+  await boton(page, "Quitar veto a Ana").click();
+  await contestar(page, "quitarVeto", { data: { vetoQuitado: true } });
+  await expect(filasDeVetados(page)).toHaveCount(1);
+
+  expect(await avisos(page)).toEqual([
+    { tipo: "error", texto: "Vas muy rápido." },
+    { tipo: "success", texto: "Ana salió y quedó vetada" },
+    { tipo: "error", texto: "Vas muy rápido." },
+    { tipo: "success", texto: "Ana ya puede volver a entrar" },
+  ]);
+  expect((await llamadas(page)).filter((l) => l.accion === "cargarVetados")).toHaveLength(1);
+});
+
+test("Vetados: si la primera lectura falla, el motivo; y la de otra comunidad que llega tarde no se pinta", async ({
+  page,
+}) => {
+  const montar = (id: string): Promise<void> => page.evaluate((c) => (window as Ensayo).montarMiembros(c, []), id);
+  await montar(COMUNIDAD);
+  await contestar(page, "cargarVetados", "rechaza");
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
+
+  await montar("comunidad-2");
+  await montar("comunidad-3");
+  await contestar(page, "cargarVetados", pagina([vetado(3)]), "ultima");
+  await expect(boton(page, "Quitar veto a Vetado 3")).toBeVisible();
+  await contestar(page, "cargarVetados", pagina([vetado(2)]));
+  await expect(filasDeVetados(page)).toHaveCount(1);
+  await expect(boton(page, "Quitar veto a Vetado 3")).toBeVisible();
+  expect(await avisos(page)).toEqual([]);
+});
+
+// --- Invitar -------------------------------------------------------------------------------------------------------
+
+const enlace = (n: number, cambios: Partial<InvitacionFila> = {}): InvitacionFila => ({
+  invite_id: `i-${n}`,
+  token: String(n).repeat(64),
+  expira_at: "2099-01-01T06:00:00+00:00",
+  max_usos: null,
+  usos: 0,
+  entra_directo: true,
+  revocada_at: null,
+  ...cambios,
+});
+
+const tope = (page: Page): Locator => page.getByLabel("Tope de usos (opcional)");
+
+const filasDeEnlaces = (page: Page): Locator => page.getByRole("listitem");
+
+async function abrirInvitar(page: Page, enlaces: InvitacionFila[]): Promise<void> {
+  await page.evaluate(([id, items]) => (window as Ensayo).montarInvitar(id, items), [COMUNIDAD, enlaces] as const);
+  await expect(filasDeEnlaces(page)).toHaveCount(enlaces.length);
+}
+
+test("Crear enlace: si la llamada falla, un aviso, el boton vuelve y la lista se vuelve a pedir", async ({ page }) => {
+  await abrirInvitar(page, [enlace(1)]);
+  await tope(page).fill("25");
+  await boton(page, "Crear enlace").click();
+  await expect(boton(page, "Crear enlace")).toBeDisabled();
+
+  await contestar(page, "crearInvitacion", "rechaza");
+  await expect(boton(page, "Crear enlace")).toBeEnabled();
+  // Lo escrito se queda: no se sabe si el enlace se creo, y la lista lo dice.
+  await contestar(page, "cargarInvitaciones", { data: [enlace(1), enlace(2)] });
+  await expect(filasDeEnlaces(page)).toHaveCount(2);
+  await expect(tope(page)).toHaveValue("25");
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+  expect(await llamadas(page)).toEqual([
+    {
+      accion: "crearInvitacion",
+      args: [{ communityId: COMUNIDAD, dias: 30, maxUsos: 25, entraDirecto: true }],
+    },
+    { accion: "cargarInvitaciones", args: [COMUNIDAD] },
+  ]);
+});
+
+test("Crear enlace: si ni la creacion ni la lista llegan, un solo aviso y el boton sirve otra vez", async ({ page }) => {
+  await abrirInvitar(page, [enlace(1)]);
+  await tope(page).fill("25");
+  await boton(page, "Crear enlace").click();
+  await contestar(page, "crearInvitacion", "rechaza");
+  await contestar(page, "cargarInvitaciones", "rechaza");
+  await expect(page.getByText(GENERICO)).toBeVisible();
+  await expect(filasDeEnlaces(page)).toHaveCount(1);
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+
+  await boton(page, "Crear enlace").click();
+  await contestar(page, "crearInvitacion", { data: { inviteId: "i-2" } });
+  await contestar(page, "cargarInvitaciones", { data: [enlace(2), enlace(1)] });
+  await expect(filasDeEnlaces(page)).toHaveCount(2);
+  await expect(page.getByText(GENERICO)).toHaveCount(0);
+  await expect(tope(page)).toHaveValue("");
+  expect((await avisos(page)).slice(1)).toEqual([{ tipo: "success", texto: "Enlace creado" }]);
+});
+
+test("Crear enlace: si se creo y solo falla la lista, un aviso del fallo y otro de que se creo", async ({ page }) => {
+  await abrirInvitar(page, [enlace(1)]);
+  await tope(page).fill("25");
+  await boton(page, "Crear enlace").click();
+  await contestar(page, "crearInvitacion", { data: { inviteId: "i-2" } });
+  await contestar(page, "cargarInvitaciones", "rechaza");
+  await expect(boton(page, "Crear enlace")).toBeEnabled();
+  await expect(tope(page)).toHaveValue("");
+  expect(await avisos(page)).toEqual([
+    { tipo: "error", texto: GENERICO },
+    { tipo: "success", texto: "Enlace creado" },
+  ]);
+  // La lista que habia se queda, con el motivo encima.
+  await expect(page.getByText(GENERICO)).toBeVisible();
+  await expect(filasDeEnlaces(page)).toHaveCount(1);
+});
+
+test("Revocar: si la llamada falla, un aviso, el dialogo sigue abierto y la lista se vuelve a pedir", async ({ page }) => {
+  await abrirInvitar(page, [enlace(1)]);
+  await boton(page, "Revocar").click();
+  const dialogo = page.getByRole("dialog", { name: "Revocar enlace" });
+  await boton(dialogo, "Revocar").click();
+  await expect(boton(dialogo, "Revocar")).toBeDisabled();
+
+  await contestar(page, "revocarInvitacion", "rechaza");
+  await expect(boton(dialogo, "Revocar")).toBeEnabled();
+  await expect(boton(dialogo, "Cancelar")).toBeEnabled();
+  await contestar(page, "cargarInvitaciones", { data: [enlace(1, { revocada_at: "2026-12-21T10:00:00+00:00" })] });
+  await expect(page.getByText("Revocado")).toBeVisible();
+  await expect(dialogo).toBeVisible();
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+  expect(await llamadas(page)).toEqual([
+    { accion: "revocarInvitacion", args: ["i-1"] },
+    { accion: "cargarInvitaciones", args: [COMUNIDAD] },
+  ]);
+
+  await boton(dialogo, "Revocar").click();
+  await contestar(page, "revocarInvitacion", { data: { revocada: true } });
+  await expect(dialogo).toHaveCount(0);
+  expect((await avisos(page)).slice(1)).toEqual([{ tipo: "success", texto: "Enlace revocado" }]);
+});
+
+test("Revocar: si la lista tampoco llega, la que habia se queda y no hay otro aviso", async ({ page }) => {
+  await abrirInvitar(page, [enlace(1)]);
+  await boton(page, "Revocar").click();
+  const dialogo = page.getByRole("dialog");
+  await boton(dialogo, "Revocar").click();
+  await contestar(page, "revocarInvitacion", "rechaza");
+  await contestar(page, "cargarInvitaciones", "rechaza");
+  await expect(page.getByText(GENERICO)).toBeVisible();
+  await expect(boton(dialogo, "Revocar")).toBeEnabled();
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+  await page.keyboard.press("Escape");
+  await expect(dialogo).toHaveCount(0);
+  await expect(page.getByText("Activo")).toBeVisible();
+});
+
+test("Invitar: si dos recargas contestan en desorden, vale la ultima que se pidio", async ({ page }) => {
+  await abrirInvitar(page, []);
+  await boton(page, "Crear enlace").click();
+  await contestar(page, "crearInvitacion", "rechaza");
+  await boton(page, "Crear enlace").click();
+  await contestar(page, "crearInvitacion", { data: { inviteId: "i-2" } });
+  await contestar(page, "cargarInvitaciones", { data: [enlace(2), enlace(1)] }, "ultima");
+  await expect(filasDeEnlaces(page)).toHaveCount(2);
+  // La primera recarga se pidio antes de crear el segundo, y falla tarde: ni la lista ni un motivo.
+  await contestar(page, "cargarInvitaciones", "rechaza");
+  await expect(filasDeEnlaces(page)).toHaveCount(2);
+  await expect(page.getByText(GENERICO)).toHaveCount(0);
+  expect(await avisos(page)).toEqual([
+    { tipo: "error", texto: GENERICO },
+    { tipo: "success", texto: "Enlace creado" },
+  ]);
+});
+
+test("Invitar: con una respuesta normal, con error o sin el, la lista solo se pide tras crear", async ({ page }) => {
+  await abrirInvitar(page, []);
+  await tope(page).fill("25");
+  await boton(page, "Crear enlace").click();
+  await contestar(page, "crearInvitacion", { error: "Vas muy rápido." });
+  await expect(boton(page, "Crear enlace")).toBeEnabled();
+  await expect(tope(page)).toHaveValue("25");
+
+  // Se crea, y la lista contesta con un error suyo: los dos avisos.
+  await boton(page, "Crear enlace").click();
+  await contestar(page, "crearInvitacion", { data: { inviteId: "i-1" } });
+  await expect(boton(page, "Crear enlace")).toBeDisabled();
+  await contestar(page, "cargarInvitaciones", { error: "Demasiadas consultas." });
+  await expect(page.getByText("Demasiadas consultas.")).toBeVisible();
+  await expect(tope(page)).toHaveValue("");
+
+  await boton(page, "Crear enlace").click();
+  await contestar(page, "crearInvitacion", { data: { inviteId: "i-2" } });
+  await contestar(page, "cargarInvitaciones", { data: [enlace(2)] });
+  await expect(filasDeEnlaces(page)).toHaveCount(1);
+  await expect(page.getByText("Demasiadas consultas.")).toHaveCount(0);
+
+  await boton(page, "Revocar").click();
+  const dialogo = page.getByRole("dialog");
+  await boton(dialogo, "Revocar").click();
+  await contestar(page, "revocarInvitacion", { error: "Vas muy rápido." });
+  await expect(boton(dialogo, "Revocar")).toBeEnabled();
+  await boton(dialogo, "Revocar").click();
+  await contestar(page, "revocarInvitacion", { data: { revocada: true } });
+  await expect(dialogo).toHaveCount(0);
+  await expect(page.getByText("Revocado")).toBeVisible();
+
+  expect(await avisos(page)).toEqual([
+    { tipo: "error", texto: "Vas muy rápido." },
+    { tipo: "error", texto: "Demasiadas consultas." },
+    { tipo: "success", texto: "Enlace creado" },
+    { tipo: "success", texto: "Enlace creado" },
+    { tipo: "error", texto: "Vas muy rápido." },
+    { tipo: "success", texto: "Enlace revocado" },
+  ]);
+  expect((await llamadas(page)).filter((l) => l.accion === "cargarInvitaciones")).toHaveLength(2);
+});

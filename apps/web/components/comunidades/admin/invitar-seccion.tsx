@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Plus } from "lucide-react";
 import { INVITACION_DIAS, INVITACION_MAX_USOS } from "@vicino/shared";
@@ -10,6 +10,7 @@ import {
   revocarInvitacion,
   cargarInvitaciones,
 } from "@/app/(marketplace)/comunidades/acciones-invitaciones";
+import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import type { InvitacionDeComunidad } from "@/lib/comunidades/tipos";
 import { ConfirmarDialog } from "../confirmar-dialog";
 import { InvitacionFilaItem, type InvitacionFila } from "./invitacion-fila";
@@ -58,62 +59,90 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
   const [creando, setCreando] = useState(false);
   const [porRevocar, setPorRevocar] = useState<InvitacionFila | null>(null);
   const [revocando, setRevocando] = useState(false);
+  // Solo vale la respuesta del ultimo pedido de la lista (ver EventosSeccion).
+  const pedidoRef = useRef(0);
 
   const topeInvalido =
     topeTexto !== "" &&
     (!/^\d+$/.test(topeTexto) || Number(topeTexto) < 1 || Number(topeTexto) > INVITACION_MAX_USOS);
 
-  async function recargar(): Promise<void> {
-    const r = await cargarInvitaciones(communityId);
+  /**
+   * Vuelve a pedir la lista. No lanza: si falla, la que habia se queda con el
+   * motivo encima. Tambien lo devuelve, para que avise quien llama y un solo
+   * fallo no de dos avisos.
+   */
+  async function recargar(): Promise<string | undefined> {
+    const pedido = ++pedidoRef.current;
+    let r: Awaited<ReturnType<typeof cargarInvitaciones>>;
+    try {
+      r = await cargarInvitaciones(communityId);
+    } catch {
+      r = { error: MENSAJE_GENERICO };
+    }
+    if (pedido !== pedidoRef.current) return undefined;
     if ("error" in r) {
       setErrorLista(r.error);
-      toast.error(r.error);
-      return;
+      return r.error;
     }
     setErrorLista(undefined);
     setLista(normalizar(r.data));
     setAhora(new Date());
+    return undefined;
   }
 
   async function crear() {
     if (creando || topeInvalido) return;
     setCreando(true);
-    const r = await crearInvitacion({
-      communityId,
-      dias: dias as (typeof INVITACION_DIAS)[number],
-      maxUsos: topeTexto === "" ? null : Number(topeTexto),
-      // En una publica no se ofrece y la base guarda false.
-      entraDirecto: esPrivada ? entraDirecto : true,
-    });
-    if ("error" in r) {
+    try {
+      const r = await crearInvitacion({
+        communityId,
+        dias: dias as (typeof INVITACION_DIAS)[number],
+        maxUsos: topeTexto === "" ? null : Number(topeTexto),
+        // En una publica no se ofrece y la base guarda false.
+        entraDirecto: esPrivada ? entraDirecto : true,
+      });
+      if ("error" in r) {
+        toast.error(r.error);
+        return;
+      }
+      const falloLista = await recargar();
+      if (falloLista) toast.error(falloLista);
+      setTopeTexto("");
+      toast.success("Enlace creado");
+    } catch {
+      // No se sabe si se creo: la lista dira la verdad.
+      toast.error(MENSAJE_GENERICO);
+      void recargar();
+    } finally {
       setCreando(false);
-      toast.error(r.error);
-      return;
     }
-    await recargar();
-    setCreando(false);
-    setTopeTexto("");
-    toast.success("Enlace creado");
   }
 
   async function revocar() {
     if (!porRevocar || revocando) return;
     const objetivo = porRevocar;
     setRevocando(true);
-    const r = await revocarInvitacion(objetivo.invite_id);
-    setRevocando(false);
-    if ("error" in r) {
-      toast.error(r.error);
-      return;
+    try {
+      const r = await revocarInvitacion(objetivo.invite_id);
+      if ("error" in r) {
+        toast.error(r.error);
+        return;
+      }
+      setPorRevocar(null);
+      // Se actualiza en local: no hace falta volver a pedir los 50.
+      const ahoraIso = new Date().toISOString();
+      setLista((actual) =>
+        actual.map((i) => (i.invite_id === objetivo.invite_id ? { ...i, revocada_at: i.revocada_at ?? ahoraIso } : i)),
+      );
+      setAhora(new Date());
+      toast.success("Enlace revocado");
+    } catch {
+      // No se sabe si se revoco: la lista dira la verdad, y revocar otra vez no falla.
+      toast.error(MENSAJE_GENERICO);
+      void recargar();
+    } finally {
+      setRevocando(false);
     }
-    setPorRevocar(null);
-    // Se actualiza en local: no hace falta volver a pedir los 50.
-    const ahoraIso = new Date().toISOString();
-    setLista((actual) =>
-      actual.map((i) => (i.invite_id === objetivo.invite_id ? { ...i, revocada_at: i.revocada_at ?? ahoraIso } : i)),
-    );
-    setAhora(new Date());
-    toast.success("Enlace revocado");
   }
 
   return (
