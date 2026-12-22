@@ -14,7 +14,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { MENSAJE_LISTA_SIN_CONEXION, MENSAJE_SE_PUEDE_REPETIR } from "@/lib/comunidades/errores";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
+import { avisarError } from "@/lib/avisar-error";
+import { MENSAJE_LISTA_SIN_CONEXION, MENSAJE_SE_PUEDE_REPETIR, yaNoEsMiembro } from "@/lib/comunidades/errores";
 import { puedoSacar } from "@/lib/comunidades/miembros";
 import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { unirPorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
@@ -77,8 +79,8 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
     let r: Awaited<ReturnType<typeof cargarVetados>>;
     try {
       r = await cargarVetados(communityId);
-    } catch {
-      r = { error: MENSAJE_LISTA_SIN_CONEXION };
+    } catch (error) {
+      r = { error: avisoDeCorte(error, MENSAJE_LISTA_SIN_CONEXION) };
     }
     if (pedido !== pedidoRef.current) return;
     const nueva: Vetados =
@@ -115,8 +117,8 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
           ? { fase: "listo", items: unirPorPersona(v.items, r.data.items), cursor: r.data.cursor }
           : v,
       );
-    } catch {
-      toast.error(MENSAJE_LISTA_SIN_CONEXION);
+    } catch (error) {
+      avisarError(avisoDeCorte(error, MENSAJE_LISTA_SIN_CONEXION));
     } finally {
       setCargandoMasVetados(false);
     }
@@ -133,6 +135,16 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
     setSacando(true);
     try {
       const r = await expulsarMiembro({ communityId, userId: objetivo.user_id, vetar: tambienVetar });
+      if ("error" in r && yaNoEsMiembro(r.error)) {
+        // Ya estaba hecho. El veto no se da por hecho: solo se veta a quien es miembro.
+        setPorSacar(null);
+        quitar(objetivo.user_id);
+        toast.info(
+          `${objetivo.nombre} ya no estaba en la comunidad.${tambienVetar ? " Mira en Vetados si quedó vetada." : ""}`,
+        );
+        void cargarPrimeraPagina();
+        return;
+      }
       if ("error" in r) {
         toast.error(r.error);
         return;
@@ -158,7 +170,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
     } catch (error) {
       // No se sabe si salio: los vetados se vuelven a pedir, y sacar otra vez
       // da la respuesta del servidor.
-      toast.error(avisoDeCorte(error, MENSAJE_SE_PUEDE_REPETIR));
+      avisarError(avisoDeCorte(error, MENSAJE_SE_PUEDE_REPETIR));
       void cargarPrimeraPagina();
     } finally {
       setSacando(false);
@@ -180,7 +192,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
       toast.success(`${v.nombre} ya puede volver a entrar`);
     } catch (error) {
       // No se sabe si se quito: la lista dira la verdad, y quitarlo otra vez no falla.
-      toast.error(avisoDeCorte(error, MENSAJE_SE_PUEDE_REPETIR));
+      avisarError(avisoDeCorte(error, MENSAJE_SE_PUEDE_REPETIR));
       void cargarPrimeraPagina();
     } finally {
       setQuitandoVeto(null);
@@ -253,7 +265,12 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
             <span role="status">Cargando vetados</span>
           </div>
         )}
-        {vetados.fase === "error" && <p className="px-1 text-sm text-[color:var(--fg-muted)]">{vetados.mensaje}</p>}
+        {vetados.fase === "error" && (
+          <>
+            <p className="px-1 text-sm text-[color:var(--fg-muted)]">{vetados.mensaje}</p>
+            <BotonActualizar mensaje={vetados.mensaje} />
+          </>
+        )}
         {vetados.fase === "listo" && vetados.items.length === 0 && vetados.cursor === null && (
           <p className="px-1 text-sm text-[color:var(--fg-muted)]">Nadie está vetado.</p>
         )}

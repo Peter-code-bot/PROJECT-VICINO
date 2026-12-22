@@ -8,6 +8,7 @@ import { Lock, Globe, MapPin, Loader2, Save } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { COMMUNITY_DESCRIPCION_MAX } from "@vicino/shared";
 import { editarDescripcion, editarVisibilidad } from "@/app/(marketplace)/comunidades/actions";
+import { avisarError } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { MENSAJE_GENERICO, MENSAJE_SE_PUEDE_REPETIR } from "@/lib/comunidades/errores";
 import type { CursorPadron } from "@/lib/comunidades/miembros";
@@ -127,7 +128,7 @@ export function AdminPanel({
     setCambiandoVis(false);
     if ("error" in r) {
       setPrivada(!siguiente);
-      toast.error(r.error);
+      avisarError(r.error);
       return;
     }
     setPrivada(r.data.es_privada);

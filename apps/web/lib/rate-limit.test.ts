@@ -112,8 +112,12 @@ test("si Upstash rechaza la peticion, los logs dicen por que y no de quien era",
   }
 });
 
-/** El freno con el SDK de verdad contra un Upstash local que contesta la primera peticion y rechaza las demas. */
-async function conUpstashQueSeCae(fn: (rl: RateLimit) => Promise<void>) {
+/**
+ * El freno con el SDK de verdad contra un Upstash local. `estado` dice con que
+ * codigo contesta cada peticion. Devuelve las ordenes que llegaron.
+ */
+async function conUpstashLocal(estado: (peticion: number) => number, fn: (rl: RateLimit) => Promise<void>) {
+  const recibidas: string[][] = [];
   let peticiones = 0;
   const servidor = createServer((peticion, respuesta) => {
     let cuerpo = "";
@@ -121,9 +125,11 @@ async function conUpstashQueSeCae(fn: (rl: RateLimit) => Promise<void>) {
     peticion.on("end", () => {
       peticiones += 1;
       const ordenes = JSON.parse(cuerpo) as string[][];
+      recibidas.push(...ordenes);
       const bien = ordenes.map(([orden]) => ({ result: orden === "evalsha" ? [4, 5] : 1 }));
-      respuesta.writeHead(peticiones === 1 ? 200 : 503, { "content-type": "application/json" });
-      respuesta.end(JSON.stringify(peticiones === 1 ? bien : { error: "ERR service unavailable" }));
+      const codigo = estado(peticiones);
+      respuesta.writeHead(codigo, { "content-type": "application/json" });
+      respuesta.end(JSON.stringify(codigo === 200 ? bien : { error: "ERR service unavailable" }));
     });
   });
   await new Promise<void>((listo) => servidor.listen(0, "127.0.0.1", listo));
@@ -134,18 +140,37 @@ async function conUpstashQueSeCae(fn: (rl: RateLimit) => Promise<void>) {
   };
   try {
     await conEntorno(entorno, async () => fn(await cargarReal<RateLimit>("lib/rate-limit.ts")));
-    // La analitica del SDK sale sin que nadie la espere.
-    await new Promise((listo) => setTimeout(listo, 50));
   } finally {
     servidor.closeAllConnections();
     servidor.close();
   }
+  return recibidas;
 }
+
+test("cada peticion mueve el contador de su ventana y no deja nada mas escrito", async () => {
+  let frenos = 0;
+  const ordenes = await conUpstashLocal(
+    () => 200,
+    async (rl) => {
+      for (const [nombre, freno] of Object.entries(rl)) {
+        if (!nombre.endsWith("RateLimit")) continue;
+        frenos += 1;
+        const respuesta = await (freno as NonNullable<RateLimit["authRateLimit"]>).limit("cuenta-de-ana");
+        // Lo que el SDK manda sin que nadie lo espere tambien cuenta.
+        await respuesta.pending;
+      }
+    },
+  );
+  assert.ok(frenos > 20, `solo se probaron ${frenos} frenos`);
+  // El guion de la ventana, que es lo unico que les pone caducidad a sus claves.
+  assert.deepEqual([...new Set(ordenes.map(([orden]) => orden))], ["evalsha"]);
+  assert.equal(ordenes.length, frenos);
+});
 
 test("el SDK junta las ordenes de varias cubetas en una peticion: los logs no dicen de quien era ninguna", async (t) => {
   const dicho = [t.mock.method(console, "error", () => {}), t.mock.method(console, "warn", () => {})];
-  await conUpstashQueSeCae(async (rl) => {
-    // Como en la baja: la analitica del primer freno viaja con el segundo.
+  // Contesta la primera peticion y rechaza las demas.
+  await conUpstashLocal((peticion) => (peticion === 1 ? 200 : 503), async (rl) => {
     assert.equal((await rl.check(rl.writeRateLimit, "write:cuenta-de-ana")).success, true);
     assert.equal(await rl.checkStrict(rl.authRateLimit, "baja:cuenta-de-ana"), "sin_freno");
     // Y dos personas en el mismo instante comparten peticion.

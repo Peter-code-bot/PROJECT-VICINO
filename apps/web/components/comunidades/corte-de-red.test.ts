@@ -26,6 +26,7 @@ const ACCIONES_INVITACIONES = "@/app/(marketplace)/comunidades/acciones-invitaci
 /** De cada pantalla solo se cargan de verdad estas piezas; lo demas no pinta nada. */
 const REALES = [
   "@/hooks/use-infinite-cursor",
+  "@/lib/avisar-error",
   "@/lib/sin-lanzar",
   "@/lib/comunidades/errores",
   "@/lib/comunidades/confirmar-nombre",
@@ -42,6 +43,8 @@ const deOtraVersion = async () => {
   throw Object.assign(new Error("Server Action was not found on the server."), { name: "UnrecognizedActionError" });
 };
 const reposo = () => new Promise((listo) => setImmediate(listo));
+/** El aviso de una pagina de la version anterior, con el boton para actualizarla: dentro de la app no hay otro. */
+const AVISO_DE_OTRA_VERSION = ["mal", MENSAJE_OTRA_VERSION, "Actualizar"];
 
 /** Carga una pantalla con sus acciones cambiadas y apunta avisos y navegaciones. */
 async function pantalla<P>(
@@ -51,7 +54,8 @@ async function pantalla<P>(
   acciones: Record<string, unknown>,
   { stubs = {}, primerEfecto = false }: { stubs?: Record<string, object>; primerEfecto?: boolean } = {},
 ) {
-  const avisos: Array<["bien" | "mal" | "nota", string]> = [];
+  // Con un tercer dato si el aviso lleva boton: lo que dice.
+  const avisos: Array<["bien" | "mal" | "nota", string] | ["mal", string, string]> = [];
   const rutas: string[] = [];
   const pintor = pintorDeCliente();
   // El pintor no corre efectos: solo se corren al montar, y solo en la pantalla que los necesita para verse.
@@ -72,7 +76,8 @@ async function pantalla<P>(
       sonner: {
         toast: {
           success: (texto: string) => avisos.push(["bien", texto]),
-          error: (texto: string) => avisos.push(["mal", texto]),
+          error: (texto: string, opciones?: { action?: { label: string } }) =>
+            avisos.push(opciones?.action ? ["mal", texto, opciones.action.label] : ["mal", texto]),
           info: (texto: string) => avisos.push(["nota", texto]),
         },
       },
@@ -153,7 +158,19 @@ for (const [boton, aceptar] of [["Aceptar a Ana", true], ["Rechazar a Ana", fals
   });
 }
 
-test("moderadores: si se corta «Nombrar», vuelve el rol de antes, los botones siguen vivos y el aviso no afirma que fallo", async () => {
+test("solicitudes: desde una pagina de la version anterior, el aviso trae el boton para actualizarla", async () => {
+  const cola = await pantalla(
+    "admin/solicitudes-cola.tsx",
+    "SolicitudesCola",
+    { communityId: COMUNIDAD, iniciales: [solicitud("1", "Ana")], cursor: null },
+    { cargarSolicitudes: cortada, resolverSolicitud: deOtraVersion },
+  );
+  await cola.tocar("Aceptar a Ana");
+  await reposo();
+  assert.deepEqual(cola.avisos, [AVISO_DE_OTRA_VERSION]);
+});
+
+async function moderadores(nombrarModerador: () => Promise<unknown>) {
   const roles: unknown[][] = [];
   const miembro = { user_id: "ana", nombre: "Ana", foto: "", role: "member", joined_at: "2026-12-01T08:00:00Z" };
   const panel = await pantalla(
@@ -170,13 +187,26 @@ test("moderadores: si se corta «Nombrar», vuelve el rol de antes, los botones 
         cambiarRol: (...cambio: unknown[]) => roles.push(cambio),
       },
     },
-    { nombrarModerador: cortada, quitarModerador: cortada },
+    { nombrarModerador, quitarModerador: cortada },
   );
+  return { ...panel, roles };
+}
+
+test("moderadores: si se corta «Nombrar», vuelve el rol de antes, los botones siguen vivos y el aviso no afirma que fallo", async () => {
+  const panel = await moderadores(cortada);
   await panel.tocar("Nombrar");
   await reposo();
-  assert.deepEqual(roles, [["ana", "moderator"], ["ana", "member"]]);
+  assert.deepEqual(panel.roles, [["ana", "moderator"], ["ana", "member"]]);
   assert.deepEqual(panel.avisos, [["mal", MENSAJE_SE_PUEDE_REPETIR]]);
   await panel.tocar("Nombrar");
+});
+
+test("moderadores: desde una pagina de la version anterior, el aviso trae el boton para actualizarla", async () => {
+  const panel = await moderadores(deOtraVersion);
+  await panel.tocar("Nombrar");
+  await reposo();
+  assert.deepEqual(panel.roles, [["ana", "moderator"], ["ana", "member"]]);
+  assert.deepEqual(panel.avisos, [AVISO_DE_OTRA_VERSION]);
 });
 
 test("eliminar comunidad: si se corta, el dialogo se puede cancelar y nadie sale de la pagina", async () => {
@@ -194,6 +224,19 @@ test("eliminar comunidad: si se corta, el dialogo se puede cancelar y nadie sale
   assert.deepEqual(eliminar.rutas, []);
 });
 
+test("eliminar comunidad: desde una pagina de la version anterior, el aviso trae el boton para actualizarla", async () => {
+  const eliminar = await pantalla(
+    "admin/eliminar-comunidad.tsx",
+    "EliminarComunidad",
+    { communityId: COMUNIDAD, nombre: "Vecinos" },
+    { archivarComunidad: deOtraVersion },
+  );
+  eliminar.escribir("input", "vecinos");
+  await eliminar.enviarFormulario();
+  assert.deepEqual(eliminar.avisos, [AVISO_DE_OTRA_VERSION]);
+  assert.deepEqual(eliminar.rutas, []);
+});
+
 test("eliminar comunidad: si sale bien, el dialogo sigue ocupado mientras la pagina se va", async () => {
   const eliminar = await pantalla(
     "admin/eliminar-comunidad.tsx",
@@ -207,7 +250,7 @@ test("eliminar comunidad: si sale bien, el dialogo sigue ocupado mientras la pag
   assert.equal(eliminar.rutas.length, 2);
 });
 
-async function administrar() {
+async function administrar(respuesta: () => Promise<unknown> = cortada) {
   return pantalla(
     "admin/admin-panel.tsx",
     "AdminPanel",
@@ -221,7 +264,7 @@ async function administrar() {
       invitaciones: { items: [] },
       eventos: { items: [] },
     },
-    { editarVisibilidad: cortada, editarDescripcion: cortada },
+    { editarVisibilidad: respuesta, editarDescripcion: respuesta },
     { stubs: { "./use-padron": { usePadron: () => ({}) } } },
   );
 }
@@ -235,6 +278,18 @@ test("administrar: si se corta el cambio de privada, vuelve lo de antes y el avi
   assert.deepEqual(panel.avisos, [["mal", MENSAJE_SE_PUEDE_REPETIR]]);
 });
 
+test("administrar: desde una pagina de la version anterior, solo el aviso de la descripcion va sin boton", async () => {
+  const panel = await administrar(deOtraVersion);
+  await (panel.uno("role", "switch").onClick?.() as Promise<void> | undefined);
+  await reposo();
+  assert.equal(panel.uno("role", "switch")["aria-checked"], false);
+  // Quien guarda la descripcion acaba de escribirla: recargar la borraria.
+  panel.escribir("textarea", "La nueva");
+  await panel.tocar("Guardar");
+  await reposo();
+  assert.deepEqual(panel.avisos, [AVISO_DE_OTRA_VERSION, ["mal", MENSAJE_OTRA_VERSION]]);
+});
+
 test("administrar: si se corta al guardar la descripcion, el boton se libera y el texto se queda", async () => {
   const panel = await administrar();
   panel.escribir("textarea", "La nueva");
@@ -245,34 +300,45 @@ test("administrar: si se corta al guardar la descripcion, el boton se libera y e
   await panel.tocar("Guardar");
 });
 
-test("mover el centro: si se corta, la hoja dice que paso y se puede cerrar", async () => {
-  let cerrada = 0;
-  const hoja = await pantalla(
-    "admin/mover-centro-sheet.tsx",
-    "MoverCentroSheet",
-    {
-      open: true,
-      onClose: () => (cerrada += 1),
-      communityId: COMUNIDAD,
-      centro: { lat: 19.04, lng: -98.2 },
-      onMovido: () => assert.fail("no se movio"),
-    },
-    { editarCentro: cortada },
-    {
-      primerEfecto: true,
-      stubs: {
-        "react-dom": { createPortal: (nodo: unknown) => nodo },
-        "framer-motion": { AnimatePresence: () => null, motion: { div: "div" } },
-        "next/dynamic": { default: () => () => null },
+/** El motivo pintado en la pantalla, con el boton de actualizar que va con el. */
+function motivoConBoton(arbol: unknown): void {
+  assert.ok(textoDe(arbol).includes(MENSAJE_OTRA_VERSION), textoDe(arbol));
+  assert.equal(buscarPorProp(arbol, "mensaje", MENSAJE_OTRA_VERSION).length, 1, "va el boton de actualizar");
+}
+
+for (const [caso, editarCentro, comprobar] of [
+  ["si se corta, la hoja dice que paso", cortada, (arbol: unknown) => assert.ok(textoDe(arbol).includes(MENSAJE_GENERICO))],
+  ["desde una pagina de la version anterior, el motivo trae el boton para actualizarla", deOtraVersion, motivoConBoton],
+] as const) {
+  test(`mover el centro: ${caso}, y se puede cerrar`, async () => {
+    let cerrada = 0;
+    const hoja = await pantalla(
+      "admin/mover-centro-sheet.tsx",
+      "MoverCentroSheet",
+      {
+        open: true,
+        onClose: () => (cerrada += 1),
+        communityId: COMUNIDAD,
+        centro: { lat: 19.04, lng: -98.2 },
+        onMovido: () => assert.fail("no se movio"),
       },
-    },
-  );
-  await hoja.tocar("Guardar nuevo centro");
-  await reposo();
-  assert.ok(textoDe(hoja.arbol()).includes(MENSAJE_GENERICO));
-  await hoja.tocar("Cerrar");
-  assert.equal(cerrada, 1);
-});
+      { editarCentro },
+      {
+        primerEfecto: true,
+        stubs: {
+          "react-dom": { createPortal: (nodo: unknown) => nodo },
+          "framer-motion": { AnimatePresence: () => null, motion: { div: "div" } },
+          "next/dynamic": { default: () => () => null },
+        },
+      },
+    );
+    await hoja.tocar("Guardar nuevo centro");
+    await reposo();
+    comprobar(hoja.arbol());
+    await hoja.tocar("Cerrar");
+    assert.equal(cerrada, 1);
+  });
+}
 
 test("borrar un comentario: si se corta, el comentario sigue ahi y el dialogo se puede cerrar", async () => {
   const comentario = {
@@ -389,6 +455,42 @@ test("miembros: si se corta «Sacar», nadie sale de la lista y el dialogo se pu
   assert.deepEqual(seccion.quitadas, []);
 });
 
+for (const [caso, vetar, aviso] of [
+  ["sin vetar", false, "Ana ya no estaba en la comunidad."],
+  // Quien ya no es miembro no se puede vetar: el aviso no lo da por hecho.
+  ["con veto", true, "Ana ya no estaba en la comunidad. Mira en Vetados si quedó vetada."],
+] as const) {
+  test(`miembros: sacar a quien ya habia salido se da por hecho, ${caso}`, async () => {
+    let lecturas = 0;
+    const seccion = await miembros({
+      expulsarMiembro: async () => ({ error: "Esa persona no es miembro de la comunidad." }),
+      cargarVetados: async () => {
+        lecturas += 1;
+        return { data: { items: [], cursor: null } };
+      },
+    });
+    await seccion.tocar("Sacar a Ana");
+    if (!vetar) (seccion.uno("type", "checkbox") as { onChange: (e: unknown) => void }).onChange({ target: { checked: false } });
+    seccion.uno("variant", "danger").onClick?.();
+    await reposo();
+    assert.deepEqual(seccion.quitadas, ["ana"]);
+    assert.deepEqual(seccion.avisos, [["nota", aviso]]);
+    assert.equal(lecturas, 2, "los vetados se vuelven a pedir");
+    assert.equal(buscarPorProp(seccion.arbol(), "open", true).length, 0, "el dialogo se cierra");
+  });
+}
+
+test("miembros: cualquier otro motivo al sacar se queda en el dialogo y no quita a nadie", async () => {
+  const motivo = "Un moderador solo puede sacar a miembros.";
+  const seccion = await miembros({ expulsarMiembro: async () => ({ error: motivo }) });
+  await seccion.tocar("Sacar a Ana");
+  seccion.uno("variant", "danger").onClick?.();
+  await reposo();
+  assert.deepEqual(seccion.quitadas, []);
+  assert.deepEqual(seccion.avisos, [["mal", motivo]]);
+  assert.equal(buscarPorProp(seccion.arbol(), "open", true).length, 1);
+});
+
 test("miembros: si se corta «Quitar veto», la persona sigue en la lista y el boton vuelve a servir", async () => {
   const seccion = await miembros({ quitarVeto: cortada });
   await seccion.tocar("Quitar veto a Beto");
@@ -480,7 +582,7 @@ test("miembros e invitar: desde una pagina de la version anterior, el aviso no i
   await conMiembros.tocar("Sacar a Ana");
   conMiembros.uno("variant", "danger").onClick?.();
   await reposo();
-  assert.deepEqual(conMiembros.avisos, [["mal", MENSAJE_OTRA_VERSION], ["mal", MENSAJE_OTRA_VERSION]]);
+  assert.deepEqual(conMiembros.avisos, [AVISO_DE_OTRA_VERSION, AVISO_DE_OTRA_VERSION]);
 
   const conEnlaces = await invitar({
     crearInvitacion: deOtraVersion,
@@ -492,7 +594,35 @@ test("miembros e invitar: desde una pagina de la version anterior, el aviso no i
   conEnlaces.fila().onRevocar(conEnlaces.fila().invitacion);
   (conEnlaces.uno("titulo", "Revocar enlace") as Props & { onConfirmar: () => void }).onConfirmar();
   await reposo();
-  assert.deepEqual(conEnlaces.avisos, [["mal", MENSAJE_OTRA_VERSION], ["mal", MENSAJE_OTRA_VERSION]]);
+  assert.deepEqual(conEnlaces.avisos, [AVISO_DE_OTRA_VERSION, AVISO_DE_OTRA_VERSION]);
+});
+
+test("miembros e invitar: desde una pagina de la version anterior, la lista no culpa a la conexion y trae el boton", async () => {
+  const conMiembros = await miembros({ cargarVetados: deOtraVersion });
+  motivoConBoton(conMiembros.arbol());
+
+  // La primera pagina llego antes de la version nueva; la segunda, ya no.
+  let pagina = 0;
+  const conPaginas = await miembros({
+    cargarVetados: async () => {
+      pagina += 1;
+      if (pagina > 1) return deOtraVersion();
+      const beto = { user_id: "beto", nombre: "Beto", foto: "", vetado_at: "2026-12-20T08:00:00Z" };
+      return { data: { items: [beto], cursor: { desde: beto.vetado_at, user_id: beto.user_id } } };
+    },
+  });
+  await conPaginas.tocar("Cargar más vetados");
+  await reposo();
+  assert.deepEqual(conPaginas.avisos, [AVISO_DE_OTRA_VERSION]);
+
+  const conEnlaces = await invitar({
+    crearInvitacion: async () => ({ data: { inviteId: "i2" } }),
+    cargarInvitaciones: deOtraVersion,
+  });
+  await conEnlaces.tocar("Crear enlace");
+  await reposo();
+  assert.deepEqual(conEnlaces.avisos, [AVISO_DE_OTRA_VERSION, ["bien", "Enlace creado"]]);
+  motivoConBoton(conEnlaces.arbol());
 });
 
 test("copiar una invitacion: si no se puede, el aviso manda a botones que si estan en la fila", async () => {

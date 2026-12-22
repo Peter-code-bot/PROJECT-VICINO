@@ -26,5 +26,7 @@ export function avisarError(mensaje: string): void {
   toast.error(mensaje, {
     duration: TIEMPO_PARA_ACTUALIZAR_MS,
     action: { label: "Actualizar", onClick: () => window.location.reload() },
+    // Un diálogo abierto apaga los toques fuera de él: sin esto, el primero solo lo cierra.
+    className: "pointer-events-auto",
   });
 }

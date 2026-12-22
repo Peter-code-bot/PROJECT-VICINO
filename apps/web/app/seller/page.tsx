@@ -8,7 +8,7 @@ import { TRUST_LEVELS } from "@vicino/shared";
 import type { TrustLevel } from "@vicino/shared";
 import { Star, ChevronRight } from "lucide-react";
 
-export const metadata = { title: "Dashboard Vendedor — VICINO" };
+export const metadata = { title: "Dashboard Vendedor" };
 
 export default async function SellerOverviewPage() {
   const supabase = await createClient();

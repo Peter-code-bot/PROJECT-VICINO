@@ -4,6 +4,7 @@ import { revalidatePath } from "@/lib/revalidate-session";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
+import { traducirError } from "@/lib/errores/traducir";
 import { CATEGORIES, sellerOnboardingSchema, updateProfileSchema } from "@vicino/shared";
 import { z } from "zod";
 
@@ -26,6 +27,27 @@ const activationSchema = z.object({
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["foto"], message: "La foto debe tener una URL válida." });
   }
 });
+
+/** Lo que se le dice a la persona de cada dato del alta. */
+const AVISOS = {
+  categoria: "Elige una categoría válida.",
+  tipo: "Elige Casual o Negocio para continuar.",
+  nombreNegocio: "El nombre del negocio debe tener entre 2 y 100 caracteres.",
+  descripcionNegocio: "La descripción admite hasta 1000 caracteres.",
+  metodosPago: "Revisa los métodos de pago que seleccionaste.",
+  foto: "No pudimos validar la foto. Intenta subirla de nuevo.",
+};
+
+/**
+ * Los topes de largo de la base (20261221182000) sobre lo que escribe el alta.
+ * El esquema de arriba corta antes: solo se ven si los dos se separan.
+ */
+const AVISO_DEL_TOPE = [
+  ["profiles_nombre_negocio_hasta_100", AVISOS.nombreNegocio],
+  ["profiles_descripcion_negocio_hasta_1000", AVISOS.descripcionNegocio],
+  ["profiles_metodos_pago_aceptados_hasta_500", AVISOS.metodosPago],
+  ["profiles_foto_hasta_2048", AVISOS.foto],
+] as const;
 
 /**
  * Activa el Modo Vendedor. Es el único gesto que convierte.
@@ -60,14 +82,7 @@ export async function activarModoVendedor(params: {
   const parsed = activationSchema.safeParse(params);
   if (!parsed.success) {
     const field = parsed.error.issues[0]?.path[0];
-    const messages: Record<string, string> = {
-      categoria: "Elige una categoría válida.",
-      tipo: "Elige Casual o Negocio para continuar.",
-      nombreNegocio: "El nombre del negocio debe tener entre 2 y 100 caracteres.",
-      descripcionNegocio: "La descripción admite hasta 1000 caracteres.",
-      metodosPago: "Revisa los métodos de pago que seleccionaste.",
-      foto: "No pudimos validar la foto. Intenta subirla de nuevo.",
-    };
+    const messages: Record<string, string> = AVISOS;
     return { error: typeof field === "string" ? messages[field] ?? "Revisa los datos del Modo Vendedor." : "Revisa los datos del Modo Vendedor." };
   }
   const input = parsed.data;
@@ -91,13 +106,17 @@ export async function activarModoVendedor(params: {
       return { error: "Confirma los Términos y el Aviso de Privacidad para continuar." };
     if (error.code === "42501" && error.message === "Confirma la visibilidad de tu perfil antes de comenzar a vender.")
       return { error: "Confirma la visibilidad de tu perfil antes de comenzar a vender." };
-    // 22023 es entrada inválida del usuario (categoría o tipo), no un fallo:
-    // no ensucia Sentry. Cualquier otro código sí lo es.
+    if (error.code === "22023" && error.message === "Termina el onboarding para comenzar a vender.")
+      return { error: "Termina de completar tu perfil para comenzar a vender." };
+    // 22023 es entrada inválida del usuario (categoría, tipo o que falte el
+    // nombre del negocio), no un fallo: no ensucia Sentry. Cualquier otro sí.
     if (error.code !== "22023") {
       Sentry.captureException(error, { tags: { action: "activarModoVendedor" } });
     }
-    if (error.code === "22023") return { error: "Revisa la categoría y el tipo de vendedor." };
-    if (error.code === "23514" && input.tipo === "business") return { error: "Escribe el nombre de tu negocio antes de activar el Modo Vendedor." };
+    if (error.code === "22023") return { error: traducirError(error, "Revisa la categoría y el tipo de vendedor.") };
+    // Qué restricción se rompió solo viene dentro del texto del error.
+    const tope = error.code === "23514" ? AVISO_DEL_TOPE.find(([nombre]) => error.message.includes(nombre)) : undefined;
+    if (tope) return { error: tope[1] };
     if (error.code === "P0002") return { error: "No pudimos cargar tu perfil. Intenta de nuevo en un momento." };
     return { error: "No pudimos activar el Modo Vendedor. Intenta de nuevo." };
   }

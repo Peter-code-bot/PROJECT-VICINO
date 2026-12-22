@@ -2,18 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { supabaseIntegration } from "@supabase/sentry-js-integration";
+import { CHAT_BUCKET } from "../chat/attachments";
+import { cargarReal } from "../pruebas/cargar-real";
 import { REDACTADO, sanearConsultaPostgrest } from "./saneo-coordenadas";
 import { sanearFiltrosSupabase } from "./saneo-filtros";
 import { sanitizeBodySupabase } from "./saneo-supabase";
+import { sanearUrl } from "./saneo-url";
 import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./saneo-ubicacion";
 
 /**
  * Con la bandeja unificada (chat multicuentas) encendida, el navegador de una
  * cuenta A tambien consulta como otra cuenta B guardada en el mismo telefono, y
  * esos filtros llevan el id de B y los de sus chats. En Sentry quedarian dentro
- * de la sesion de A y unirian dos cuentas de la misma persona. Solo con el
- * interruptor encendido un UUID sale de los filtros; apagado, se queda como lo
- * deja saneo-filtros.test.ts, porque diagnostica.
+ * de la sesion de A y unirian dos cuentas de la misma persona. Lo mismo lo que
+ * escribe como B: un mensaje, su foto, marcar leido. Solo con el interruptor
+ * encendido un UUID sale de los filtros y de los cuerpos; apagado, se queda como
+ * lo deja saneo-filtros.test.ts, porque diagnostica.
  */
 
 const INTERRUPTOR = "NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA";
@@ -303,6 +307,101 @@ test("con la bandeja apagada, la integracion real manda los ids como antes", asy
       assert.deepEqual(llegan.errores, esperados);
     }),
   );
+});
+
+/**
+ * Lo que escribe el chat como la cuenta B, con sus funciones de verdad y una base
+ * que solo anota el cuerpo: [tabla o RPC, cuerpo]. La ruta de la foto es la de
+ * lib/chat/attachments.ts: <conversacion>/<cuenta>/<foto>.
+ */
+async function escribirComoOtraCuenta(): Promise<Array<[string, Record<string, unknown>]>> {
+  const cuerpos: Array<[string, Record<string, unknown>]> = [];
+  const participantes = { eq: () => participantes, maybeSingle: async () => ({ data: { comprador_id: ID_CUENTA_B, vendedor_id: ID_CHAT_DOS }, error: null }) };
+  const supabase = {
+    from: (tabla: string) => ({
+      select: () => participantes,
+      insert: (cuerpo: Record<string, unknown>) => {
+        cuerpos.push([tabla, cuerpo]);
+        return { select: () => ({ single: async () => ({ data: { id: ID_CHAT_DOS }, error: null }) }) };
+      },
+    }),
+    rpc: async (nombre: string, argumentos: Record<string, unknown>) => {
+      cuerpos.push([nombre, argumentos]);
+      return { data: null, error: null };
+    },
+  };
+  const { enviarMensaje } = await cargarReal<{ enviarMensaje: (...a: unknown[]) => Promise<object> }>("lib/chat/nucleos/enviar.ts");
+  const { marcarLeido } = await cargarReal<{ marcarLeido: (...a: unknown[]) => Promise<object> }>("lib/chat/nucleos/marcar-leido.ts");
+  const foto = { path: `${ID_CHAT}/${ID_CUENTA_B}/${ID_CHAT_DOS}.webp`, tipo: "image", w: 10, h: 10 };
+  await enviarMensaje({ supabase, userId: ID_CUENTA_B }, { chatId: ID_CHAT, texto: "", adjuntos: [foto] });
+  await marcarLeido({ supabase, userId: ID_CUENTA_B }, ID_CHAT);
+  assert.deepEqual(cuerpos.map(([nombre]) => nombre), ["messages", "mark_messages_as_read"]);
+  return cuerpos;
+}
+
+const enSentry = ([nombre, cuerpo]: [string, Record<string, unknown>]) =>
+  Object.fromEntries(Object.entries(cuerpo).map(([columna, valor]) => [columna, sanitizeBodySupabase(nombre, columna, valor)]));
+
+test("con la bandeja encendida, lo que se escribe como otra cuenta va sin sus ids, ni en la ruta de la foto", async () => {
+  const [envio, lectura] = await escribirComoOtraCuenta();
+  assert.ok(envio && lectura);
+  await conInterruptor("1", () => {
+    assert.deepEqual(enSentry(envio), { chat_id: REDACTADO, autor_id: REDACTADO, texto: REDACTADO, attachments: REDACTADO });
+    assert.deepEqual(enSentry(lectura), { p_chat_id: REDACTADO, p_user_id: REDACTADO });
+    // Lo que no lleva un id sigue sirviendo para diagnosticar.
+    assert.equal(sanitizeBodySupabase("sale_confirmations", "cantidad", 2), 2);
+    assert.equal(sanitizeBodySupabase("sale_confirmations", "tipo_entrega", "pickup"), "pickup");
+  });
+  for (const valor of APAGADO) {
+    await conInterruptor(valor, () => {
+      assert.equal(enSentry(envio).autor_id, ID_CUENTA_B);
+      assert.deepEqual(enSentry(lectura), lectura[1]);
+    });
+  }
+});
+
+test("con la bandeja encendida, la direccion de un chat y la de sus fotos van sin la conversacion ni la cuenta", async () => {
+  const almacen = "https://proyecto.supabase.co/storage/v1/object";
+  const foto = `${ID_CHAT}/${ID_CUENTA_B}/${ID_CHAT_DOS}.webp`;
+  // Las direcciones que arma supabase-js de verdad, en el almacen de verdad.
+  const pedidas: string[] = [];
+  const cliente = createClient("https://proyecto.supabase.co", "anon-sintetica", {
+    global: {
+      fetch: async (url) => {
+        pedidas.push(String(url));
+        const respuesta = { Key: "sintetica", signedURL: "/sintetica" };
+        return Response.json(String(url).endsWith(`sign/${CHAT_BUCKET}`) ? [respuesta] : respuesta);
+      },
+    },
+  });
+  await cliente.storage.from(CHAT_BUCKET).upload(foto, new Blob(["x"]));
+  await cliente.storage.from(CHAT_BUCKET).createSignedUrl(foto, 60);
+  // Las firmas en bloque van sin ruta: no hay nada que tachar.
+  await cliente.storage.from(CHAT_BUCKET).createSignedUrls([foto], 60);
+  assert.deepEqual(pedidas, [`${almacen}/${CHAT_BUCKET}/${foto}`, `${almacen}/sign/${CHAT_BUCKET}/${foto}`, `${almacen}/sign/${CHAT_BUCKET}`]);
+
+  const limpia = `${CHAT_BUCKET}/${REDACTADO}/${REDACTADO}/${REDACTADO}.webp`;
+  const casos = [
+    [pedidas[0]!, `${almacen}/${limpia}`],
+    [`${pedidas[1]!}?token=x`, `${almacen}/sign/${limpia}`],
+    [`fetch POST ${pedidas[0]!}`, `fetch POST ${almacen}/${limpia}`],
+    [pedidas[2]!, pedidas[2]!],
+    // El chat de otra cuenta se abre en la misma direccion que uno propio.
+    [`https://vicinomarket.com/chat/${ID_CHAT}`, `https://vicinomarket.com/chat/${REDACTADO}`],
+    [`GET /chat/whatsapp/${ID_CHAT}?x=1`, `GET /chat/whatsapp/${REDACTADO}?x=1`],
+    ["https://vicinomarket.com/api/chat/como", "https://vicinomarket.com/api/chat/como"],
+    // Lo que no es del chat no une cuentas.
+    [`https://vicinomarket.com/pedidos/${ID_CHAT}`, `https://vicinomarket.com/pedidos/${ID_CHAT}`],
+  ] as const;
+  await conInterruptor("1", () => {
+    for (const [antes, despues] of casos) {
+      assert.equal(sanearUrl(antes), despues);
+      assert.equal(sanearUrl(despues), despues, "una segunda pasada no cambia nada");
+    }
+  });
+  await conInterruptor(undefined, () => {
+    for (const antes of [casos[0][0], casos[4][0]]) assert.equal(sanearUrl(antes), antes);
+  });
 });
 
 /** beforeSendSpan (spans sueltos) y beforeBreadcrumb (las migas de la integracion) aplican la misma regla. */
