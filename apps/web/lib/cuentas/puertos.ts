@@ -30,7 +30,7 @@ import { actualizarTokens, bovedaDelRegistro, buscarCuenta, guardarCuenta, quita
 import { desmarcarCambioEnCurso, hayCambioEnCursoEnAlgunaPestana, marcarCambioEnCurso } from "./cambio-en-curso";
 import type { PuertoCambio } from "./cambio";
 import { crearLlavero, type Llavero } from "./llavero";
-import { revocarConCandado } from "./revocar-guardada";
+import { revocarConCandado, type ResultadoRevocarGuardada } from "./revocar-guardada";
 import { probarSesion, refrescarSesion, revocarSesion, type ResultadoRevocar } from "./sesion-aislada";
 
 export function reportarCuentas(paso: string, error: unknown, nivel: "warning" | "error" = "error"): void {
@@ -70,7 +70,7 @@ export const conCandadoDeCuenta: Candado = crearCandado({
  * candado y su entrada releida dentro, y guarda los tokens rotados. Revocada,
  * la saca de la boveda antes de soltar el candado (revocar-guardada.ts).
  */
-export function revocarCuentaGuardada(cuenta: Cuenta): Promise<ResultadoRevocar> {
+export function revocarCuentaGuardada(cuenta: Cuenta): Promise<ResultadoRevocarGuardada> {
   return revocarConCandado(cuenta, {
     candado: conCandadoDeCuenta,
     buscar: buscarCuenta,

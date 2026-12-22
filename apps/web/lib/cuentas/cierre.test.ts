@@ -72,7 +72,8 @@ function puerto(e: Escenario) {
       llamadas.push("pedirRegistroPush");
     },
     async revocar(c) {
-      llamadas.push(`revocar:${c.userId}`);
+      // Sin la marca, una renovacion fallida recarga en /login y deja las que faltan sin revocar.
+      llamadas.push(`revocar:${c.userId}${marcada ? "" : " (sin marca)"}`);
       if (e.revocarFalla?.has(c.userId)) return { ok: false, clase: "red", error: new AuthRetryableFetchError("x", 0) };
       // Como revocarCuentaGuardada: revocada, sale de la boveda dentro de su candado.
       quitarCuenta(c.userId);
@@ -141,7 +142,8 @@ test("con otras cuentas guardadas, cerrar la activa pasa a la mas reciente, con 
   const { p, llamadas } = puerto({});
   const r = await cerrar(p);
   assert.deepEqual(r, { ok: true, siguiente: { userId: B, nombre: "Tienda" } });
-  assert.deepEqual(llamadas, ["sesionActual", `soltarPush:${A}`, `marcar:${B}`, "signOut", `marcar:${B}`, `aplicar:${B}`]);
+  // Hasta que se cierra, la marca es la de A: al recargar se pasa a la que diga la marca.
+  assert.deepEqual(llamadas, ["sesionActual", `soltarPush:${A}`, `marcar:${A}`, "signOut", `marcar:${B}`, `aplicar:${B}`]);
   assert.equal(buscarCuenta(A), null);
   assert.deepEqual(leerCuentas().map((c) => c.userId), [B, C]);
 });
@@ -220,7 +222,7 @@ test("si la cookie ya es de otra cuenta, se cierra la que enseña la pantalla y 
   // Otra pestaña ya paso a B y esta todavia enseña A.
   const { p, llamadas } = puerto({ activa: B });
   assert.deepEqual(await cerrar(p), { ok: true, siguiente: { userId: B, nombre: "Tienda" } });
-  assert.deepEqual(llamadas, ["sesionActual", `marcar:${B}`, "cerrarCopia:r-Pedro", `marcar:${B}`, `aplicar:${B}`]);
+  assert.deepEqual(llamadas, ["sesionActual", `marcar:${A}`, "cerrarCopia:r-Pedro", `marcar:${B}`, `aplicar:${B}`]);
   assert.deepEqual(leerCuentas().map((c) => c.userId), [B, C]);
 });
 
@@ -243,7 +245,7 @@ test("sin cookie se cierra la cuenta que enseña la pantalla, con su copia guard
   // El proxy borro la cookie y la pantalla sigue pintada con A: signOut() contesta bien sin haber revocado nada.
   const { p, llamadas } = puerto({ activa: null });
   assert.deepEqual(await cerrar(p), { ok: true, siguiente: { userId: B, nombre: "Tienda" } });
-  assert.deepEqual(llamadas, ["sesionActual", `marcar:${B}`, "signOut", "cerrarCopia:r-Pedro", `marcar:${B}`, `aplicar:${B}`]);
+  assert.deepEqual(llamadas, ["sesionActual", `marcar:${A}`, "signOut", "cerrarCopia:r-Pedro", `marcar:${B}`, `aplicar:${B}`]);
   assert.deepEqual(leerCuentas().map((c) => c.userId), [B, C]);
 });
 
@@ -289,15 +291,41 @@ test("si la siguiente tampoco despierta, se dicen las dos cosas", async () => {
   assert.match(r.aviso ?? "", /no pudimos cerrar.+La sesión de Tienda venció/);
 });
 
-test("salir de todas que pierde la cookie mientras revoca las dormidas: la activa no se queda en la lista", async () => {
-  const { p } = puerto({ revocarFalla: new Set([C]) });
-  let hayCookie = true;
-  const revocar: PuertoCierre["revocar"] = (dormida) => {
-    hayCookie = false;
+test("salir de todas que pierde la cookie mientras revoca las dormidas: termina, y solo se queda en la lista la que no se pudo", async () => {
+  const NO_SE_PUDO = "No se pudo salir de Tienda. Revisa tu conexión y toca «Quitar» en la lista.";
+  for (const [escenario, aviso, quedan] of [
+    [{}, undefined, []],
+    [{ revocarFalla: new Set([B]) }, NO_SE_PUDO, [B]],
+    [{ revocarFalla: new Set([B]), cerrarCopia: "falla" }, `Saliste en este dispositivo, pero no pudimos cerrar tus sesiones en los demás. Para cerrarlas, entra de nuevo y cierra sesión. ${NO_SE_PUDO}`, [B]],
+  ] satisfies Array<[Escenario, string | undefined, string[]]>) {
+    instalarWindowFalso();
+    for (const c of [cuenta(A, "Pedro", 300), cuenta(B, "Tienda", 200), cuenta(C, "Vieja", 100)]) guardarCuenta(c, c.ultimoUso);
+    const { p, llamadas, sigueMarcada } = puerto(escenario);
+    let hayCookie = true;
+    const revocar: PuertoCierre["revocar"] = (dormida) => {
+      hayCookie = false;
+      return p.revocar(dormida);
+    };
+    const r = await cerrar({ ...p, revocar, hayCookie: () => hayCookie }, { todas: true });
+    // Ya no hay sesion a la que volver: `ok` es lo que lleva a /login.
+    assert.deepEqual(r, { ok: true, siguiente: null, ...(aviso && { aviso }) });
+    assert.deepEqual(leerCuentas().map((c) => c.userId), quedan);
+    // La de la pantalla se cierra con su copia. Su push no se intenta soltar: sin sesion no se puede.
+    assert.deepEqual(llamadas, ["sesionActual", `marcar:${A}`, `revocar:${B}`, `marcar:${A}`, `revocar:${C}`, "desmarcar", `marcar:${A}`, "signOut", "cerrarCopia:r-Pedro", "desmarcar"]);
+    assert.equal(sigueMarcada(), false);
+  }
+});
+
+test("salir de todas: si revocar una truena, cuenta como las que fallan y no deja la marca puesta", async () => {
+  const { p, reportes, sigueMarcada } = puerto({});
+  const revocar: PuertoCierre["revocar"] = async (dormida) => {
+    if (dormida.userId === B) throw new Error("inesperado");
     return p.revocar(dormida);
   };
-  assert.equal((await cerrar({ ...p, revocar, hayCookie: () => hayCookie }, { todas: true })).ok, false);
-  assert.deepEqual(leerCuentas().map((c) => c.userId), [C]);
+  assert.deepEqual(await cerrar({ ...p, revocar }, { todas: true }), { ok: false, mensaje: "No se pudo salir de Tienda. Revisa tu conexión e inténtalo de nuevo." });
+  assert.deepEqual(leerCuentas().map((c) => c.userId), [A, B]);
+  assert.deepEqual(reportes, ["revocar_dormida"]);
+  assert.equal(sigueMarcada(), false);
 });
 
 test("al cerrar la copia usa los tokens mas nuevos que haya en la lista", async () => {
@@ -334,12 +362,13 @@ test("salir de todas sin cookie: la que enseña la pantalla se cierra con su cop
   const { p, llamadas } = puerto({ activa: null });
   assert.deepEqual(await cerrar(p, { todas: true }), { ok: true, siguiente: null });
   // La marca va antes de signOut(): cada SIGNED_OUT sin ella deja al proveedor otra recarga pendiente.
-  assert.deepEqual(llamadas, ["sesionActual", `revocar:${B}`, `revocar:${C}`, `marcar:${A}`, "signOut", "cerrarCopia:r-Pedro", "desmarcar"]);
+  assert.deepEqual(llamadas, ["sesionActual", `marcar:${A}`, `revocar:${B}`, `marcar:${A}`, `revocar:${C}`, "desmarcar", `marcar:${A}`, "signOut", "cerrarCopia:r-Pedro", "desmarcar"]);
   assert.equal(leerCuentas().length, 0);
 
   guardarCuenta(cuenta(A, "Pedro", 300), 300);
   guardarCuenta(cuenta(C, "Vieja", 100), 100);
-  assert.equal((await cerrar(puerto({ activa: null, revocarFalla: new Set([C]) }).p, { todas: true })).ok, false);
+  const r = await cerrar(puerto({ activa: null, revocarFalla: new Set([C]) }).p, { todas: true });
+  assert.match((r.ok && r.aviso) || "", /No se pudo salir de Vieja/);
   assert.deepEqual(leerCuentas().map((c) => c.userId), [C]);
 });
 
@@ -347,7 +376,8 @@ test("salir de todas revoca cada dormida ANTES de tocar la activa y deja la bove
   const { p, llamadas } = puerto({});
   const r = await cerrar(p, { todas: true });
   assert.deepEqual(r, { ok: true, siguiente: null });
-  assert.deepEqual(llamadas, ["sesionActual", `revocar:${B}`, `revocar:${C}`, `soltarPush:${A}`, "signOut"]);
+  // La marca cubre solo las dormidas: el cierre de la activa es el de siempre, y las otras pestañas no esperan de mas.
+  assert.deepEqual(llamadas, ["sesionActual", `marcar:${A}`, `revocar:${B}`, `marcar:${A}`, `revocar:${C}`, "desmarcar", `soltarPush:${A}`, "signOut"]);
   assert.equal(leerCuentas().length, 0);
 });
 
@@ -427,7 +457,7 @@ test("salir de todas con un navigator.locks que rechaza: revoca cada dormida en 
   const { p, llamadas } = puerto({});
   const r = await aTiempo(cerrar({ ...p, revocar: revocarConLocks(rechaza) }, { todas: true }));
   assert.deepEqual(r, { ok: true, siguiente: null });
-  assert.deepEqual(llamadas, ["sesionActual", `soltarPush:${A}`, "signOut"]);
+  assert.deepEqual(llamadas, ["sesionActual", `marcar:${A}`, `marcar:${A}`, "desmarcar", `soltarPush:${A}`, "signOut"]);
   assert.equal(leerCuentas().length, 0);
 });
 
@@ -437,7 +467,7 @@ test("salir de todas con un navigator.locks que no contesta nunca, ni a la seña
   const r = await aTiempo(cerrar({ ...p, revocar: revocarConLocks(sordo) }, { todas: true }));
   assert.deepEqual(r, { ok: false, mensaje: "No se pudo salir de Tienda, Vieja. Revisa tu conexión e inténtalo de nuevo." });
   // Nada se revoco ni salio: la activa sigue con su push, y las dormidas en la boveda para reintentar.
-  assert.deepEqual(llamadas, ["sesionActual"]);
+  assert.deepEqual(llamadas, ["sesionActual", `marcar:${A}`, `marcar:${A}`, "desmarcar"]);
   assert.deepEqual(leerCuentas().map((c) => c.userId), [A, B, C]);
 });
 
@@ -457,12 +487,13 @@ test("la dormida que no se pudo revocar se reporta sin su id: solo el paso, el e
 });
 
 test("salir de todas se detiene si una dormida no se pudo revocar: la activa sigue viva, con su push, y la fallida sigue en la boveda", async () => {
-  const { p, llamadas, reportes, argumentos } = puerto({ revocarFalla: new Set([C]) });
+  const { p, llamadas, reportes, argumentos, sigueMarcada } = puerto({ revocarFalla: new Set([C]) });
   const r = await cerrar(p, { todas: true });
   assert.equal(r.ok, false);
   if (!r.ok) assert.match(r.mensaje, /Vieja/);
   assert.equal(llamadas.includes("signOut"), false);
   assert.equal(llamadas.includes(`soltarPush:${A}`), false);
+  assert.equal(sigueMarcada(), false);
   assert.deepEqual(leerCuentas().map((c) => c.userId), [A, C]);
   assert.deepEqual(reportes, ["revocar_dormida"]);
   // El paso ya dice que fallo; el id de la cuenta dormida no viaja a Sentry.

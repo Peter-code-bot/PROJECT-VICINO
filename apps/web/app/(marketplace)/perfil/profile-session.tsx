@@ -4,7 +4,7 @@ import { tieneEnlacesNegocio } from "@vicino/shared";
 import { InvitacionVendedor } from "./invitacion-vendedor";
 import { ProfileHeader } from "./profile-header";
 import { EnlacesNegocio } from "@/components/profile/enlaces-negocio";
-import { ProfileTabs, ProfileProducts, ProfileReviews, type ProfileTabsProps } from "./profile-tabs";
+import { ProfileTabs, ProfileProducts, ProfileReviews, cuantasResenas, type ProfileTabsProps } from "./profile-tabs";
 import { SkeletonPerfil } from "@/components/shared/loading-skeletons";
 
 import { SessionScroll, DataRetry, useSessionData, type SessionSeed } from "@/components/layout/session-data-provider";
@@ -12,7 +12,7 @@ import { SessionScroll, DataRetry, useSessionData, type SessionSeed } from "@/co
 /** Cabecera del perfil propio mas el paso del alta de vendedor, que decide la invitacion. */
 export type ProfileCoreData = NonNullable<ComponentProps<typeof ProfileHeader>["profile"]> & { alta_vendedor_paso: string | null };
 export type ProfileProductsData = ProfileTabsProps["products"];
-export type ProfileReviewsData = Pick<ProfileTabsProps, "reviewsAsSeller" | "reviewsAsBuyer">;
+export type ProfileReviewsData = Pick<ProfileTabsProps, "reviewsAsSeller" | "reviewsAsBuyer" | "masResenas">;
 export interface ProfileCountsData { followers: number; following: number }
 
 /**
@@ -72,7 +72,6 @@ export function ProfileSession({ seeds }: ProfileSessionProps) {
       <ProfileHeader
         profile={profile}
         productCount={products.data?.length ?? <EnEspera dato={products} label="publicaciones" />}
-        purchaseCount={0}
         followersCount={counts.data?.followers ?? <EnEspera dato={counts} label="seguidores" />}
         followingCount={counts.data?.following ?? <EnEspera dato={counts} label="siguiendo" />}
         // El dueno ve sus enlaces tal como los vera un comprador (y la resena
@@ -90,7 +89,11 @@ export function ProfileSession({ seeds }: ProfileSessionProps) {
       <div className="mt-4">
         <InvitacionVendedor
           esVendedor={profile?.es_vendedor ?? false}
-          altaPaso={profile?.alta_vendedor_paso ?? null}
+          // Quien ya publico no tiene el alta a medias, diga lo que diga el
+          // marcador: volver a encender el modo vendedor lo pone otra vez, y si
+          // falla al cerrarse nadie lo reintenta. Sin saber si hay
+          // publicaciones no se le pide que publique.
+          altaPaso={products.data?.length === 0 ? profile?.alta_vendedor_paso ?? null : null}
         />
       </div>
 
@@ -99,7 +102,7 @@ export function ProfileSession({ seeds }: ProfileSessionProps) {
         products={[]}
         reviewsAsSeller={[]}
         reviewsAsBuyer={[]}
-        reviewCount={reviews.data ? reviews.data.reviewsAsSeller.length + reviews.data.reviewsAsBuyer.length : "…"}
+        reviewCount={reviews.data ? cuantasResenas(reviews.data) : "…"}
         productsPanel={<><DataRetry error={products.error} retry={products.retry} />{products.data ? <ProfileProducts products={products.data} isVendedor={profile?.es_vendedor ?? false} /> : <p role="status" className="min-h-32 py-6 text-sm text-fg-muted">Cargando publicaciones…</p>}</>}
         reviewsPanel={<><DataRetry error={reviews.error} retry={reviews.retry} />{reviews.data ? <ProfileReviews {...reviews.data} currentUserId={userId} /> : <p role="status" className="min-h-32 py-6 text-sm text-fg-muted">Cargando reseñas…</p>}</>}
         isVendedor={profile?.es_vendedor ?? false}

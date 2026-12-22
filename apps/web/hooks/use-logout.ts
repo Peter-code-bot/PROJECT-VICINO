@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { reportarError } from "@/lib/observability/reportar";
 import { conTope } from "@/lib/auth/con-tope";
 import { hayCookieDeSesion } from "@/lib/auth/cookie-de-sesion";
+import { limpiarAlSalir } from "@/lib/auth/limpiar-al-salir";
 import { buscarCuenta, cuentaMasReciente, cuentasDormidas, quitarCuenta, vaciarBoveda } from "@/lib/cuentas/boveda";
 import { desmarcarCambioEnCurso, marcarCambioEnCurso } from "@/lib/cuentas/cambio-en-curso";
 import { aplicarCuenta } from "@/lib/cuentas/cambio";
@@ -87,6 +88,9 @@ export function useLogout(cuenta: string) {
     );
 
     if (!resultado.ok) return { error: resultado.mensaje };
+
+    // Antes de navegar: olvidar la zona refresca la ruta, y la navegacion descarta ese refresco.
+    limpiarAlSalir();
 
     // Ya se salio: el aviso va por toast porque quien llamo se desmonta.
     if (resultado.aviso) toast.error(resultado.aviso);

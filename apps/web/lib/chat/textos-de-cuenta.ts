@@ -55,7 +55,7 @@ export function noPudimosCargar(nombre: string): string {
 }
 
 /** La cuenta del chat abierto ya no esta en la boveda del telefono. */
-export const CUENTA_YA_NO_ESTA = "Esa cuenta ya no está en este teléfono.";
+export const CUENTA_YA_NO_ESTA = "Esa cuenta ya no está en este dispositivo.";
 
 /** La etiqueta accesible de un conteo de chats no leidos. */
 export function etiquetaNoLeidos(n: number): string {

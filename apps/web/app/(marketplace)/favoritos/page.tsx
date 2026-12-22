@@ -1,6 +1,9 @@
 import { publicProfileName } from "@vicino/shared";
 import { redirect } from "next/navigation";
+import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { clasificarFavorito } from "./clasificar-favorito";
 import { ProductCard } from "@/components/product/product-card";
 import { FavoritoInactivoCard } from "./favorito-inactivo-card";
@@ -21,7 +24,7 @@ export default async function FavoritosPage() {
   // S03: LEFT JOIN deliberado sobre products_services (sin !inner) para
   // detectar favoritos cuyo producto fue eliminado, pausado o restringido por RLS,
   // permitiendo mostrarlos con estado apropiado y retirarlos sin errores 404.
-  const { data: favorites } = await supabase
+  const { data: favorites, error: favoritesError } = await supabase
     .from("favorites")
     .select(
       `
@@ -37,11 +40,20 @@ export default async function FavoritosPage() {
     .eq("usuario_id", user.id)
     .order("created_at", { ascending: false });
 
+  // Un fallo no es «Sin favoritos»: a quien tiene veinte guardados le parecia
+  // que los habia perdido. Se dice que no cargaron y se ofrece reintentar.
+  if (favoritesError) {
+    Sentry.captureException(favoritesError, { tags: { surface: "favoritos" } });
+  }
+  const favoritesFailure = favoritesError ? catalogFailure(favoritesError) : null;
+
   return (
     <div className="w-full max-w-7xl mx-auto px-4 py-6">
       <h1 className="text-2xl font-heading font-bold mb-6">Mis favoritos</h1>
 
-      {favorites && favorites.length > 0 ? (
+      {favoritesFailure ? (
+        <CatalogQueryState failure={favoritesFailure} section="tus favoritos" />
+      ) : favorites && favorites.length > 0 ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
           {favorites.map((fav) => {
             const product = Array.isArray(fav.products_services)

@@ -37,7 +37,7 @@ const BOTONES: { archivo: string; componente: string; props: object; enlaces: st
   },
   {
     archivo: "app/(marketplace)/perfil/profile-header.tsx", componente: "ProfileHeader", enlaces: [ESCRIBIR],
-    props: { isPublic: true, currentUserId: COMPRADOR, productCount: 0, purchaseCount: 0, profile: { id: VENDEDOR, nombre: "Lupe", es_vendedor: true } },
+    props: { isPublic: true, currentUserId: COMPRADOR, productCount: 0, profile: { id: VENDEDOR, nombre: "Lupe", es_vendedor: true } },
   },
   {
     archivo: "components/solicitudes/offers-list.tsx", componente: "OffersList", enlaces: [ESCRIBIR],

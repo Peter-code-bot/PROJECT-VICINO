@@ -12,9 +12,10 @@ import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 /** El historial del navegador: `go` avisa después, como el de verdad. */
-function historial(inicial: string, antes: string[], mudo: boolean) {
+function historial(inicial: string, antes: string[], mudo: boolean, estado: unknown) {
   const oyentes = new Set<() => void>();
   let entradas = [...antes, inicial];
+  let estados: unknown[] = [...antes.map(() => null), estado];
   let donde = antes.length;
   const direccion = () => new URL(entradas[donde]!, "https://x.invalid");
   const location = { get search() { return direccion().search; }, get pathname() { return direccion().pathname; } };
@@ -28,8 +29,10 @@ function historial(inicial: string, antes: string[], mudo: boolean) {
     window: {
       location,
       history: {
-        pushState: (_: unknown, __: string, url: string) => {
+        get state() { return estados[donde]; },
+        pushState: (nuevo: unknown, __: string, url: string) => {
           const { pathname, search } = new URL(url, direccion());
+          estados = [...estados.slice(0, donde + 1), nuevo];
           entradas = [...entradas.slice(0, donde + 1), pathname + search];
           donde += 1;
         },
@@ -48,9 +51,9 @@ function historial(inicial: string, antes: string[], mudo: boolean) {
 
 const esperar = () => new Promise((seguir) => setTimeout(seguir, 5));
 
-async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/perfil"], mudo = false, activar = async (): Promise<object> => ({ success: true }) } = {}) {
+async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/perfil"], mudo = false, estado = null as unknown, activar = async (): Promise<object> => ({ success: true }) } = {}) {
   const pintor = pintorDeCliente();
-  const navegador = historial(direccion, antes, mudo);
+  const navegador = historial(direccion, antes, mudo, estado);
   const replace = espia<[string]>();
   const efectos: Array<() => void | (() => void)> = [];
   /** Lo que se mandó a guardar en cada intento de activar. */
@@ -197,6 +200,44 @@ test("al recargar a la mitad se empieza por el primer paso, porque lo escrito ya
   assert.equal(pantalla.titulo(), "¿Cómo vas a vender?");
   await pantalla.atrasDelTelefono();
   assert.equal(pantalla.titulo(), "¿Qué vendes?");
+});
+
+/** Lo que hace el navegador al recargar: la dirección, el historial y su estado siguen; lo escrito, no. */
+async function recargar(pantalla: Pantalla, props: object = {}) {
+  const entradas = pantalla.navegador.entradas();
+  const nueva = await montar({ props, direccion: entradas.at(-1)!, antes: entradas.slice(0, -1), estado: pantalla.navegador.window.history.state });
+  await esperar();
+  return nueva;
+}
+
+test("al recargar a la mitad, Atrás ya no saca los pasos viejos y vacíos", async () => {
+  const antes = await montar();
+  await llegarAPagos(antes);
+  const pantalla = await recargar(antes);
+  assert.equal(pantalla.titulo(), "¿Qué vendes?");
+  assert.deepEqual(pantalla.navegador.entradas(), ["/perfil", "/empezar-a-vender"]);
+
+  pantalla.poner("onChange", "comida");
+  await pantalla.seguir();
+  pantalla.poner("onChange", "business");
+  await pantalla.seguir();
+  assert.equal(pantalla.titulo(), "¿Cómo se llama tu negocio?");
+  await pantalla.atrasDelTelefono();
+  assert.equal(pantalla.titulo(), "¿Cómo vas a vender?");
+  await pantalla.atrasDelTelefono();
+  assert.equal(pantalla.titulo(), "¿Qué vendes?");
+  await pantalla.atrasDelTelefono();
+  assert.deepEqual(pantalla.navegador.entradas(), ["/perfil"], "y de ahí ya sale a donde estaba");
+});
+
+test("si se activó y se recarga, Atrás no regresa a los pasos que ya contestó", async () => {
+  const antes = await montar();
+  await llegarAPagos(antes);
+  await antes.omitir();
+  const pantalla = await recargar(antes, { yaEsVendedor: true, categoriaInicial: "comida", tipoInicial: "business", nombreNegocioInicial: "Tacos Ana" });
+  assert.equal(pantalla.titulo(), "Tu perfil para vender");
+  await pantalla.atrasDelTelefono();
+  assert.deepEqual([pantalla.titulo(), pantalla.navegador.entradas()], ["Tu perfil para vender", ["/perfil"]]);
 });
 
 test("abierta con un paso en la dirección y sin nada detrás, la flecha sale igual", async () => {

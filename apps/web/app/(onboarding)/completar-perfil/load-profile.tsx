@@ -19,9 +19,10 @@ export const loadOnboardingProfile = cache(async (): Promise<OnboardingProfile |
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  const { data, error } = await supabase.from("profiles")
+  // Una sola consulta: onboarding_revision solo sirve junto a los datos que llegaron con ella.
+  const { data, error } = await supabase.rpc("mi_perfil")
     .select("id, username, nombre, bio, foto, intereses, onboarding_camino, onboarding_paso, has_seen_onboarding, es_vendedor, seller_type, categoria_negocio, nombre_negocio, descripcion_negocio, metodos_pago_aceptados, onboarding_revision")
-    .eq("id", user.id).single();
+    .single();
   if (error || !data) {
     Sentry.captureException(error ?? new Error("Perfil ausente en onboarding"), {
       tags: { action: "completar_perfil_cargar" },

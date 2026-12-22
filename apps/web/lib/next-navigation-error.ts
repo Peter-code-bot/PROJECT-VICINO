@@ -6,11 +6,15 @@
  * Se comprueba el digest y no `isRedirectError` a proposito: esa funcion
  * vive en next/dist/client/components, que es interno y ha cambiado de ruta
  * entre versiones de Next.
+ *
+ * Desde Next 15, notFound() viaja como «NEXT_HTTP_ERROR_FALLBACK;404», y
+ * forbidden() y unauthorized() igual con 403 y 401. El de antes se conserva: no
+ * estorba.
  */
 export function esNavegacionDeNext(err: unknown): boolean {
   const digest = (err as { digest?: unknown } | null)?.digest;
   return (
     typeof digest === "string" &&
-    (digest.startsWith("NEXT_REDIRECT") || digest === "NEXT_NOT_FOUND")
+    (digest.startsWith("NEXT_REDIRECT") || digest.startsWith("NEXT_HTTP_ERROR_FALLBACK;") || digest === "NEXT_NOT_FOUND")
   );
 }

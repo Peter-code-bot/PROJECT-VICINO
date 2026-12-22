@@ -27,14 +27,14 @@ test("layout launches lazy legal RPC before the profile query completes", async 
   const sdk = client(async url => {
     const operation = url.pathname.split("/").at(-1)!;
     started.push(operation);
-    if (operation === "profiles") { await profileGate; return json({ nombre: "Synthetic", es_vendedor: false, has_seen_onboarding: true }); }
+    if (operation === "mi_perfil") { await profileGate; return json({ nombre: "Synthetic", es_vendedor: false, has_seen_onboarding: true }); }
     return json([]);
   });
   const page = await load(path.join(web, "app/(marketplace)/layout.tsx"), sdk);
   const render = page.default({ children: null });
   try {
     await new Promise(resolve => setTimeout(resolve, 30));
-    assert.ok(started.includes("profiles"));
+    assert.ok(started.includes("mi_perfil"));
     assert.ok(started.includes("avisos_legales_pendientes"), "legal RPC must start while profile is unresolved");
   } finally { release(); }
   await render;
@@ -168,6 +168,7 @@ test("profile core and products are independent of slow reviews and counts", asy
   const sdk = client(async url => {
     operations.push(url.pathname);
     if (url.pathname.endsWith("/profiles")) return json({ id: userId, nombre: "Synthetic profile", es_vendedor: true });
+    if (url.pathname.endsWith("/rpc/mi_perfil")) return json({ alta_vendedor_paso: "publicacion" });
     if (url.pathname.endsWith("/products_services")) return json([{ id: chatId, slug: null, sort_order: 4 }]);
     throw new Error("secondary read must be deferred");
   });
@@ -175,12 +176,13 @@ test("profile core and products are independent of slow reviews and counts", asy
   const core = await loaded.getProfileSession("core");
   const products = await loaded.getProfileSession("products");
   assert.equal(core.value.nombre, "Synthetic profile");
+  assert.equal(core.value.alta_vendedor_paso, "publicacion");
   assert.equal(products.value[0].sort_order, 4);
-  assert.equal(operations.length, 2);
+  assert.deepEqual(operations.map(ruta => ruta.split("/").at(-1)).sort(), ["mi_perfil", "products_services", "profiles"]);
 });
 
 test("failed profile panels reject instead of fabricating empty products or reviews", async () => {
-  const sdk = client(async url => url.pathname.endsWith("/profiles")
+  const sdk = client(async url => /\/(profiles|rpc\/mi_perfil)$/.test(url.pathname)
     ? json({ id: userId, nombre: "Synthetic profile", es_vendedor: true })
     : Response.json({ message: "synthetic unavailable" }, { status: 503 }));
   const loaded = await load(path.join(web, "lib/profile-session-data.ts"), sdk) as unknown as { getProfileSession: (part: string) => Promise<{value: any}> };

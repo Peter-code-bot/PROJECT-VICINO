@@ -16,7 +16,7 @@
  *   - HEAD: el recuento en content-range. Sin cuerpo tampoco cuando falla.
  *   - POST /rest/v1/rpc/<nombre>: lo que diga el manejador configurado (respeta
  *     `offset` y `limit`, NO reordena), o 42703 si `order` usa una columna que no
- *     va en `select`.
+ *     va en `select`. Si devuelve filas y se pidio `.single()`, una fila o 406.
  * Nunca sale a la red.
  */
 import { createClient } from "@supabase/supabase-js";
@@ -97,7 +97,10 @@ export function crearSupabaseFalso(opciones: OpcionesSupabaseFalso) {
       const r = manejador(cuerpo);
       const desde = Number(url.searchParams.get("offset") ?? 0);
       const cuantas = Number(url.searchParams.get("limit") ?? Number.POSITIVE_INFINITY);
-      return respuesta(r.status, Array.isArray(r.body) ? r.body.slice(desde, desde + cuantas) : r.body);
+      if (!Array.isArray(r.body)) return respuesta(r.status, r.body);
+      const devueltas = r.body.slice(desde, desde + cuantas);
+      if (cabeceras.get("Accept") !== OBJETO) return respuesta(r.status, devueltas);
+      return devueltas.length === 1 ? respuesta(r.status, devueltas[0]) : respuesta(406, errorNoEsUnaFila(devueltas.length));
     }
 
     const error = opciones.errores?.[recurso];

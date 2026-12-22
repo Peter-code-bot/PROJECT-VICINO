@@ -191,7 +191,7 @@ async function openSettings(page) {
   await page.getByRole('button', { name: 'Menú de cuenta', exact: true }).click();
   await page.getByRole('link', { name: 'Configuración', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Configuración', exact: true })).toBeVisible();
-  return page.getByRole('region', { name: 'Cuentas guardadas en este teléfono', exact: true });
+  return page.getByRole('region', { name: 'Cuentas guardadas en este dispositivo', exact: true });
 }
 const logouts = api => api.filter(r => r.path.endsWith('/logout')).map(r => [r.user, r.scope]);
 /** The proxy drops the cookie when Auth cannot renew it, and the screen stays painted. */
@@ -288,8 +288,8 @@ try {
         await run('settings-layout-' + theme + '-' + viewport.width, engine, async page => {
           const settings=await openSettings(page);
           await expect(settings.getByText('Cuenta activa', {exact:true})).toBeVisible();
-          await expect(settings.getByRole('button', {name:'Quitar Persona 1 de este teléfono',exact:true})).toHaveCount(0);
-          await settings.getByRole('button', {name:'Quitar Persona 2 de este teléfono',exact:true}).click();
+          await expect(settings.getByRole('button', {name:'Quitar Persona 1 de este dispositivo',exact:true})).toHaveCount(0);
+          await settings.getByRole('button', {name:'Quitar Persona 2 de este dispositivo',exact:true}).click();
           const dialog=page.getByRole('dialog', {name:'¿Quitar Persona 2?',exact:true});
           await expect(dialog).toBeVisible();
           const box=await dialog.boundingBox(); assert.ok(box.x>=0&&box.x+box.width<=viewport.width+1);
@@ -329,7 +329,7 @@ try {
       });
       await run('remove-one-session', engine, async (page, api) => {
         const settings = await openSettings(page);
-        const trigger = settings.getByRole('button', { name: 'Quitar Persona 2 de este teléfono', exact: true });
+        const trigger = settings.getByRole('button', { name: 'Quitar Persona 2 de este dispositivo', exact: true });
         await trigger.click();
         let dialog = page.getByRole('dialog', { name: '¿Quitar Persona 2?', exact: true });
         await expect(dialog.getByRole('button', { name: 'Cancelar', exact: true })).toBeFocused();
@@ -348,7 +348,7 @@ try {
       });
       await run('pending-confirmation', engine, async (page, api) => {
         const settings = await openSettings(page);
-        await settings.getByRole('button', { name: 'Quitar Persona 2 de este teléfono', exact: true }).click();
+        await settings.getByRole('button', { name: 'Quitar Persona 2 de este dispositivo', exact: true }).click();
         await page.evaluate(() => { window.__mode='pending-logout'; window.__releaseLogout=false; });
         const dialog = page.getByRole('dialog', { name: '¿Quitar Persona 2?', exact: true });
         await dialog.getByRole('button', { name: 'Confirmar quitar Persona 2', exact: true }).click();
@@ -362,7 +362,7 @@ try {
       });
       await run('remove-network-failure', engine, async (page, api) => {
         const settings = await openSettings(page);
-        await settings.getByRole('button', { name: 'Quitar Persona 2 de este teléfono', exact: true }).click();
+        await settings.getByRole('button', { name: 'Quitar Persona 2 de este dispositivo', exact: true }).click();
         await page.evaluate(() => { window.__mode = 'logout-failure'; });
         const dialog = page.getByRole('dialog', { name: '¿Quitar Persona 2?', exact: true });
         await dialog.getByRole('button', { name: 'Confirmar quitar Persona 2', exact: true }).click();
@@ -506,8 +506,8 @@ try {
         await sheet.getByRole('link', { name: 'Gestionar cuentas en Configuración', exact: true }).click();
         await expect(page).toHaveURL(/\/configuracion#cuentas-guardadas$/);
         await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
-        const settings = page.getByRole('region', { name: 'Cuentas guardadas en este teléfono' });
-        await settings.getByRole('button', { name: 'Quitar Persona 2 de este teléfono', exact: true }).click();
+        const settings = page.getByRole('region', { name: 'Cuentas guardadas en este dispositivo' });
+        await settings.getByRole('button', { name: 'Quitar Persona 2 de este dispositivo', exact: true }).click();
         await page.getByRole('button', { name: 'Confirmar quitar Persona 2', exact: true }).click();
         await expect(settings.getByText('Persona 2', { exact: true })).toHaveCount(0);
         const again = await openWeb(page); await again.getByRole('button', { name: 'Agregar cuenta', exact: true }).click();
