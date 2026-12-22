@@ -1,5 +1,6 @@
 -- Vuelve a la certificación a mano. Conserva los días certificados y los cortes ya
 -- cerrados. El panel web tolera que la respuesta deje de traer certificacion.
+-- Si una migración posterior cambió obtener_activacion_panel(), no la corras: la pisaría.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 DO $$
@@ -48,8 +49,8 @@ BEGIN
 END;
 $$;
 
-DROP FUNCTION actividad_panel_privada.activacion_estado_certificacion();
-DROP FUNCTION actividad_panel_privada.activacion_certificar_dias();
-DROP FUNCTION actividad_panel_privada.activacion_dias_pendientes();
-DROP FUNCTION actividad_panel_privada.activacion_revisar_dia(date);
+DROP FUNCTION IF EXISTS actividad_panel_privada.activacion_estado_certificacion();
+DROP FUNCTION IF EXISTS actividad_panel_privada.activacion_certificar_dias();
+DROP FUNCTION IF EXISTS actividad_panel_privada.activacion_dias_pendientes();
+DROP FUNCTION IF EXISTS actividad_panel_privada.activacion_revisar_dia(date);
 COMMIT;

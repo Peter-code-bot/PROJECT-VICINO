@@ -38,10 +38,14 @@ test("un día que no pasó dice cuál y por qué", () => {
   );
 });
 
-test("sin motivo, lo que falta es que corra la revisión", () => {
+test("si la tarea está parada lo dice, aunque además haya un día con problema", () => {
   assert.equal(
-    textoCertificacion({ hasta: "2026-12-20", pendientes: 2, desde: "2026-12-21", motivos: [] }),
+    textoCertificacion({ hasta: "2026-12-20", pendientes: 2, desde: "2026-12-21", motivos: ["tarea_detenida"] }),
     "Falta comprobar 2 días, desde el 21 de diciembre: la revisión automática no ha corrido.",
+  );
+  assert.equal(
+    textoCertificacion({ hasta: "2026-12-20", pendientes: 3, desde: "2026-12-21", motivos: ["avisos_sin_marca", "tarea_detenida"] }),
+    "Falta comprobar 3 días, desde el 21 de diciembre: hay avisos de cita sin marcar y la revisión automática no ha corrido.",
   );
 });
 

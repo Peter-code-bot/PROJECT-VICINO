@@ -40,7 +40,7 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
       SELECT 1 FROM pg_catalog.pg_trigger t
       WHERE t.tgrelid = 'public.products_services'::regclass
         AND t.tgname = 'activacion_registrar_publicacion'
-        AND t.tgfoid = 'actividad_panel_privada.activacion_registrar_publicacion()'::regprocedure
+        AND t.tgfoid = to_regprocedure('actividad_panel_privada.activacion_registrar_publicacion()')
         AND t.tgenabled IN ('O', 'A')
     ) THEN 'registro_apagado' END,
     CASE WHEN EXISTS (
@@ -48,23 +48,34 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
       WHERE u.created_at >= limites.desde AND u.created_at < limites.hasta AND u.is_anonymous IS FALSE
         AND NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = u.id)
     ) THEN 'altas_sin_perfil' END,
+    -- La app siempre publica en disponible. Que después se pause, se oculte o se elimine
+    -- no quita que debió anotarse: sin registro, la captura falló en ese momento.
     CASE WHEN EXISTS (
       SELECT 1 FROM public.products_services s
       JOIN auth.users u ON u.id = s.creador_id
       JOIN public.profiles p ON p.id = u.id
       WHERE s.created_at >= limites.desde AND s.created_at < limites.hasta
-        AND s.estatus = 'disponible' AND s.is_hidden IS FALSE
         AND p.is_hidden IS FALSE AND u.is_anonymous IS FALSE
+        -- activacion_purgar() borra los registros de más de 21 días.
+        AND u.created_at >= statement_timestamp() - interval '21 days'
         AND s.created_at >= u.created_at AND s.created_at < u.created_at + interval '168 hours'
         AND NOT EXISTS (SELECT 1 FROM public.cuentas_internas i WHERE i.user_id = u.id)
         AND NOT EXISTS (SELECT 1 FROM actividad_panel_privada.activacion_primera_publicacion a WHERE a.usuario_id = u.id)
     ) THEN 'publicaciones_sin_registro' END,
-    -- Mismo texto que escribe avisarCitaEnChat; la prueba lo compara con el código.
+    -- El texto que escribe avisarCitaEnChat al guardar una cita; la prueba lo compara con
+    -- el código. Se exige la cita y que no esté además el aviso marcado: si no, cualquiera
+    -- que teclee o copie ese texto bloquearía el día.
     CASE WHEN EXISTS (
-      SELECT 1 FROM public.messages m
-      WHERE m.created_at >= limites.desde AND m.created_at < limites.hasta
-        AND m.message_type = 'user_text' AND m.es_aviso_automatico IS FALSE
-        AND m.texto LIKE 'Agende una cita para "%" el __/__ a las __:__.'
+      SELECT 1 FROM public.appointments c
+      JOIN public.messages m ON m.autor_id = c.buyer_id
+        AND m.created_at >= c.created_at AND m.created_at < c.created_at + interval '10 minutes'
+      WHERE c.created_at > limites.desde - interval '10 minutes' AND c.created_at < limites.hasta
+        AND m.created_at >= limites.desde AND m.created_at < limites.hasta
+        AND m.message_type = 'user_text' AND m.is_hidden IS FALSE
+        AND m.texto LIKE 'Agende una cita para "%" el ' || to_char(c.appointment_date, 'DD/MM')
+          || ' a las ' || to_char(c.appointment_start, 'HH24:MI') || '.'
+        AND NOT EXISTS (SELECT 1 FROM public.messages g
+          WHERE g.autor_id = m.autor_id AND g.texto = m.texto AND g.es_aviso_automatico)
     ) THEN 'avisos_sin_marca' END
   ], NULL)
   FROM (SELECT p_dia::timestamp AT TIME ZONE 'America/Mexico_City' AS desde,
@@ -93,11 +104,12 @@ END;
 $$;
 
 -- Lo que el panel dice de la certificación. Un día que pasa la revisión y sigue sin
--- certificar solo se reporta desde el segundo día: el de ayer espera la próxima pasada.
+-- certificar es que la tarea no corre; el de ayer todavía puede esperar su pasada.
 CREATE FUNCTION actividad_panel_privada.activacion_estado_certificacion() RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = '' AS $$
   WITH faltan AS (
-    SELECT p.dia, p.motivos FROM actividad_panel_privada.activacion_dias_pendientes() p
+    SELECT p.dia, CASE WHEN cardinality(p.motivos) > 0 THEN p.motivos ELSE ARRAY['tarea_detenida'] END AS motivos
+    FROM actividad_panel_privada.activacion_dias_pendientes() p
     WHERE cardinality(p.motivos) > 0
       OR p.dia < (statement_timestamp() AT TIME ZONE 'America/Mexico_City')::date - 1
   )

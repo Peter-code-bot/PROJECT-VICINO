@@ -30,9 +30,10 @@ Desde `20261221210000` la tarea `vicino-certificar-activacion-panel` corre cada 
 | Motivo | Qué significa | Qué hacer |
 | --- | --- | --- |
 | `registro_apagado` | El disparador que anota la primera publicación está apagado, cambiado o ya no existe | Restaurarlo. Lo publicado mientras tanto no quedó anotado |
-| `altas_sin_perfil` | Hay cuentas creadas ese día sin fila en `profiles` | Crear el perfil que falta |
-| `publicaciones_sin_registro` | Una cuenta externa publicó en sus primeros siete días y no quedó anotada | Mirar el caso. También sale si la cuenta estaba oculta o marcada como interna al publicar |
-| `avisos_sin_marca` | Un aviso de cita automático se guardó como si fuera un mensaje escrito por la persona | Marcarlo con `es_aviso_automatico` |
+| `altas_sin_perfil` | Hay cuentas creadas ese día sin fila en `profiles` | Suele ser una baja que quedó a medias, porque el alta falla si no puede crear el perfil. Terminarla: borrar esa cuenta en Authentication → Users |
+| `publicaciones_sin_registro` | Una cuenta externa publicó en sus primeros siete días y no quedó anotada, aunque después haya pausado o eliminado la publicación | Mirar el caso. También sale si la cuenta estaba oculta o marcada como interna al publicar, o si alguien creó por la API una publicación que nació pausada |
+| `avisos_sin_marca` | El aviso automático de una cita se guardó como si lo hubiera escrito la persona | Marcarlo con `es_aviso_automatico` |
+| `tarea_detenida` | Hay días que pasan la revisión y siguen sin certificar | Mirar en `cron.job_run_details` por qué no corre la tarea |
 
 Al corregirlo, la siguiente pasada lo certifica. Si alguien revisa el caso y decide que el día vale, se certifica a mano:
 
@@ -41,7 +42,7 @@ SELECT actividad_panel_privada.activacion_revisar_dia(DATE 'AAAA-MM-DD');  -- mo
 SELECT actividad_panel_privada.activacion_atestar_dia(DATE 'AAAA-MM-DD');
 ```
 
-La revisión mira lo que quedó guardado. No puede ver una publicación que se creó y se borró el mismo día sin quedar anotada. El recorrido de compra se certifica aparte, con `compra_atestar_dia`, y no tiene tarea automática.
+La revisión mira lo que quedó guardado. Eliminar una publicación desde la app solo cambia su `estatus`, así que también se revisa. El recorrido de compra se certifica aparte, con `compra_atestar_dia`, y no tiene tarea automática.
 
 ## Respuesta a consultas en 24 horas
 

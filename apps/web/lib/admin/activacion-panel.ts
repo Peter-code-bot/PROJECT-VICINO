@@ -29,12 +29,13 @@ export const activacionSchema = z.discriminatedUnion("estado", [
 export type ActivacionPanel = z.infer<typeof activacionSchema> | { estado: "sin_medicion" | "error" };
 export type CertificacionActivacion = z.infer<typeof certificacion>;
 
-/** Motivos de actividad_panel_privada.activacion_revisar_dia(), en palabras. */
+/** Motivos de actividad_panel_privada.activacion_estado_certificacion(), en palabras. */
 const MOTIVOS: Readonly<Record<string, string>> = {
   registro_apagado: "el registro de publicaciones está apagado",
   altas_sin_perfil: "hay altas sin perfil",
   publicaciones_sin_registro: "hay publicaciones sin registrar",
   avisos_sin_marca: "hay avisos de cita sin marcar",
+  tarea_detenida: "la revisión automática no ha corrido",
 };
 const diaYMes = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "long", timeZone: "UTC" });
 const lista = new Intl.ListFormat("es-MX", { type: "conjunction" });
@@ -47,8 +48,7 @@ export function textoCertificacion(dato: CertificacionActivacion): string | null
     return dato.hasta ? `Captura comprobada hasta el ${enPalabras(dato.hasta)}.` : null;
   }
   const dias = `${dato.pendientes} ${dato.pendientes === 1 ? "día" : "días"}`;
-  const motivo = dato.motivos.length === 0 ? "la revisión automática no ha corrido"
-    : lista.format(dato.motivos.map((codigo) => MOTIVOS[codigo] ?? codigo));
+  const motivos = lista.format(dato.motivos.map((codigo) => MOTIVOS[codigo] ?? codigo));
   const desde = dato.desde ? `, desde el ${enPalabras(dato.desde)}` : "";
-  return `Falta comprobar ${dias}${desde}: ${motivo}.`;
+  return `Falta comprobar ${dias}${desde}: ${motivos}.`;
 }

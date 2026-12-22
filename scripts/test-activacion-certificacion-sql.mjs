@@ -51,6 +51,8 @@ try {
     CREATE TABLE chats (id uuid PRIMARY KEY, comprador_id uuid, vendedor_id uuid);
     CREATE TABLE messages (chat_id uuid, autor_id uuid, texto text, message_type text NOT NULL DEFAULT 'user_text',
       created_at timestamptz, is_hidden boolean NOT NULL DEFAULT false, intent_snapshot jsonb);
+    CREATE TABLE appointments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), buyer_id uuid,
+      appointment_date date, appointment_start time, created_at timestamptz);
     CREATE TABLE purchase_requests (id uuid PRIMARY KEY, buyer_id uuid, created_at timestamptz);
     CREATE TABLE request_responses (request_id uuid, seller_id uuid, created_at timestamptz);
     CREATE TABLE favorites (usuario_id uuid, producto_id uuid, created_at timestamptz);
@@ -101,9 +103,14 @@ try {
     await db.query("SELECT set_config('request.jwt.claims', $1, false)", [JSON.stringify({ sub: actor, aal: "aal2" })]);
     return valor("SELECT public.obtener_activacion_panel() AS valor");
   };
-  const mensaje = (momento, texto, marca = false, tipo = "user_text") => db.query(`
-    INSERT INTO messages (autor_id, texto, created_at, es_aviso_automatico, message_type) SELECT $1, $2, ${momento}, $3, $4
-  `, [admin, texto, marca, tipo]);
+  const mensaje = (momento, texto, { quien = admin, marca = false, tipo = "user_text", oculto = false } = {}) => db.query(`
+    INSERT INTO messages (autor_id, texto, created_at, es_aviso_automatico, message_type, is_hidden)
+    SELECT $1, $2, ${momento}, $3, $4, $5
+  `, [quien, texto, marca, tipo, oculto]);
+  // La cita del aviso: el 24 de diciembre a las 10:30.
+  const cita = (momento, { quien = admin, fecha = "2026-12-24", inicia = "10:30" } = {}) => db.query(`
+    INSERT INTO appointments (buyer_id, appointment_date, appointment_start, created_at)
+    SELECT $1, $2::date, $3::time, ${momento}`, [quien, fecha, inicia]);
 
   // 1. Se programa cada hora y nadie más puede ejecutar las funciones internas.
   assert.equal(await valor("SELECT schedule AS valor FROM cron.job WHERE jobname = $1", [tarea]), "37 * * * *");
@@ -177,40 +184,77 @@ try {
     assert.deepEqual(await certificados(), todos);
     assert.equal(await cohortes(), 1);
   });
-  await problema("avisos_sin_marca", () => mensaje(hora(3, "00:00"), AVISO),
-    () => db.exec("UPDATE messages SET es_aviso_automatico = true WHERE NOT es_aviso_automatico"));
+  await problema("avisos_sin_marca", async () => {
+    // El aviso marcado de otra cita, o de otra cuenta, no tapa el que falta.
+    await mensaje(hora(2, "10:00"), AVISO.replace("24/12", "23/12"), { marca: true });
+    await mensaje(hora(2, "10:00"), AVISO, { marca: true, quien: cuenta(91) });
+    await cita(hora(2, "23:59:59"));
+    await mensaje(hora(3, "00:00"), AVISO);
+  }, () => db.exec("UPDATE messages SET es_aviso_automatico = true WHERE NOT es_aviso_automatico"));
+  await problema("avisos_sin_marca", async () => {
+    await cita(hora(3, "10:00"));
+    await mensaje(hora(3, "10:09"), AVISO);
+  }, () => db.exec("UPDATE messages SET is_hidden = true WHERE NOT is_hidden"));
   await problema("altas_sin_perfil", () => alta(1, hora(3, "23:59:59.999"), { perfil: false }),
     () => db.query("INSERT INTO profiles VALUES ($1, false)", [cuenta(1)]));
-  await problema("publicaciones_sin_registro", async () => {
-    await alta(2, hora(2, "12:00"));
-    await db.query(`INSERT INTO products_services (creador_id, estatus, created_at) SELECT $1, 'disponible', ${hora(3, "12:00")}`, [cuenta(2)]);
-    await db.exec(`DELETE FROM ${privada}.activacion_primera_publicacion WHERE usuario_id = '${cuenta(2)}'`);
-  }, () => db.query(`INSERT INTO ${privada}.activacion_primera_publicacion SELECT $1, ${hora(3, "12:00")}`, [cuenta(2)]));
+  // El registro estuvo apagado un rato, y al revisar la publicación ya no está a la venta.
+  const registro = (estado) => db.exec(`ALTER TABLE products_services ${estado} TRIGGER activacion_registrar_publicacion`);
+  const publicar = async (n, momentoAlta, { interna = false, perfilOculto = false } = {}, momento = hora(3, "12:00")) => {
+    await alta(n, momentoAlta);
+    if (perfilOculto) await db.query("UPDATE profiles SET is_hidden = true WHERE id = $1", [cuenta(n)]);
+    if (interna) await db.query("INSERT INTO cuentas_internas VALUES ($1)", [cuenta(n)]);
+    await registro("DISABLE");
+    await db.query(`INSERT INTO products_services (creador_id, estatus, created_at) SELECT $1, 'disponible', ${momento}`, [cuenta(n)]);
+    await registro("ENABLE");
+  };
+  for (const despues of ["estatus = 'eliminado'", "estatus = 'pausado'", "is_hidden = true"]) {
+    await problema("publicaciones_sin_registro", async () => {
+      await publicar(2, hora(2, "12:00"));
+      await db.exec(`UPDATE products_services SET ${despues} WHERE creador_id = '${cuenta(2)}'`);
+    }, () => db.query(`INSERT INTO ${privada}.activacion_primera_publicacion SELECT $1, ${hora(3, "12:00")}`, [cuenta(2)]));
+  }
 
   // 6. Lo que no es un problema no bloquea el día.
   const sinProblema = async (provocar) => aislado(async () => {
     await provocar();
     assert.deepEqual(await revisar(await dia(3)), []);
   });
-  const publicar = async (n, momentoAlta, opciones = {}) => {
-    const { estatus = "disponible", oculta = false, interna = false, perfilOculto = false } = opciones;
-    await alta(n, momentoAlta);
-    if (perfilOculto) await db.query("UPDATE profiles SET is_hidden = true WHERE id = $1", [cuenta(n)]);
-    if (interna) await db.query("INSERT INTO cuentas_internas VALUES ($1)", [cuenta(n)]);
-    await db.query(`INSERT INTO products_services (creador_id, estatus, is_hidden, created_at) SELECT $1, $2, $3, ${hora(3, "12:00")}`,
-      [cuenta(n), estatus, oculta]);
-    await db.exec(`DELETE FROM ${privada}.activacion_primera_publicacion WHERE usuario_id = '${cuenta(n)}'`);
-  };
-  await sinProblema(() => mensaje(hora(3, "10:00"), AVISO, true));
-  await sinProblema(() => mensaje(hora(4, "00:00"), AVISO));
-  await sinProblema(() => mensaje(hora(3, "10:00"), "Agende una cita para el lunes, ¿sigue en pie?"));
-  await sinProblema(() => mensaje(hora(3, "10:00"), AVISO, false, "system"));
+  const conCita = (opciones, momento, texto = AVISO, delMensaje = {}) => sinProblema(async () => {
+    await cita(hora(3, "10:00"), opciones);
+    await mensaje(momento, texto, delMensaje);
+  });
+  await conCita({}, hora(3, "10:00"), AVISO, { marca: true });
+  await conCita({}, hora(3, "10:00"), AVISO, { tipo: "system" });
+  await conCita({}, hora(3, "10:00"), "Nos vemos el 24/12 a las 10:30.");
+  await sinProblema(async () => {
+    await cita(hora(4, "00:00"));
+    await mensaje(hora(4, "00:00"), AVISO);
+  });
+  // Escribir a mano el texto del aviso no puede dejar un día sin certificar, ni sin
+  // cita ni copiando el aviso de una de verdad.
+  await sinProblema(() => mensaje(hora(3, "10:00"), AVISO));
+  await sinProblema(async () => {
+    await cita(hora(3, "10:00"));
+    await mensaje(hora(3, "10:00"), AVISO, { marca: true });
+    await mensaje(hora(3, "10:02"), AVISO);
+  });
+  await conCita({}, hora(3, "10:10"));
+  await conCita({}, hora(3, "09:59"));
+  await conCita({ quien: cuenta(91) }, hora(3, "10:00"));
+  await conCita({ fecha: "2026-12-25" }, hora(3, "10:00"));
+  await conCita({ inicia: "11:30" }, hora(3, "10:00"));
+
   await sinProblema(() => alta(3, hora(3, "10:00"), { perfil: false, anonima: true }));
   await sinProblema(() => publicar(4, hora(3, "10:00"), { interna: true }));
-  await sinProblema(() => publicar(5, hora(3, "10:00"), { oculta: true }));
-  await sinProblema(() => publicar(6, hora(3, "10:00"), { estatus: "pausado" }));
   await sinProblema(() => publicar(7, hora(3, "10:00"), { perfilOculto: true }));
   await sinProblema(() => publicar(8, `${hora(3, "12:00")} - interval '168 hours'`));
+  // La purga borra los registros de más de 21 días: a una cuenta más vieja le puede faltar el suyo.
+  await aislado(async () => {
+    const altaVieja = "now() - interval '21 days 1 minute'";
+    const segunda = `${altaVieja} + interval '167 hours 59 minutes 30 seconds'`;
+    await publicar(9, altaVieja, {}, segunda);
+    assert.deepEqual(await revisar(await valor(`SELECT ((${segunda}) AT TIME ZONE '${zona}')::date::text AS valor`)), []);
+  });
 
   // 7. Con el registro de publicaciones apagado, cambiado o ausente no certifica ningún día.
   const sinRegistro = async (cambio) => aislado(async () => {
@@ -223,6 +267,8 @@ try {
   await sinRegistro("ALTER TABLE products_services DISABLE TRIGGER activacion_registrar_publicacion");
   await sinRegistro("ALTER TABLE products_services ENABLE REPLICA TRIGGER activacion_registrar_publicacion");
   await sinRegistro("DROP TRIGGER activacion_registrar_publicacion ON products_services");
+  // El catálogo se vuelve a leer, como en la sesión nueva que abre cada pasada.
+  await sinRegistro(`ALTER FUNCTION ${privada}.activacion_registrar_publicacion() RENAME TO otra; DISCARD PLANS`);
 
   // 8. Si la tarea deja de correr, el panel lo dice en cuanto falta un día que ya
   //    debía estar. El de ayer todavía puede estar esperando su pasada.
@@ -232,8 +278,14 @@ try {
     const corte = (await panel()).certificacion;
     assert.equal(corte.pendientes, 0);
     await db.exec(`DELETE FROM ${privada}.activacion_cobertura WHERE dia >= DATE '${ayer}' - 2`);
-    assert.deepEqual((await panel()).certificacion, { hasta: await valor(`SELECT (DATE '${ayer}' - 3)::text AS valor`),
-      pendientes: 2, desde: await valor(`SELECT (DATE '${ayer}' - 2)::text AS valor`), motivos: [] });
+    const parada = { hasta: await valor(`SELECT (DATE '${ayer}' - 3)::text AS valor`),
+      pendientes: 2, desde: await valor(`SELECT (DATE '${ayer}' - 2)::text AS valor`), motivos: ["tarea_detenida"] };
+    assert.deepEqual((await panel()).certificacion, parada);
+    // Un día con problema no tapa que la tarea está parada.
+    const antier = `((DATE '${ayer}' - 1)::timestamp + time '10:00') AT TIME ZONE '${zona}'`;
+    await cita(antier);
+    await mensaje(antier, AVISO);
+    assert.deepEqual((await panel()).certificacion, { ...parada, motivos: ["avisos_sin_marca", "tarea_detenida"] });
   });
 
   // 9. El aviso que busca la revisión es el que escribe la app de verdad. Si alguien
@@ -244,6 +296,7 @@ try {
   const escrito = plantilla.replace("${params.tituloProducto}", "Corte").replace("${cuando}", "24/12").replace("${params.hora}", "10:30");
   assert.equal(escrito.includes("${"), false, "El aviso tiene un dato que la prueba no conoce");
   await aislado(async () => {
+    await cita(hora(3, "10:00"));
     await mensaje(hora(3, "10:00"), escrito);
     assert.deepEqual(await revisar(await dia(3)), ["avisos_sin_marca"]);
   });
@@ -254,7 +307,7 @@ try {
 
   // 11. La reversión devuelve la función original, quita la tarea y conserva lo certificado.
   await correr();
-  await db.exec(await leer(`../docs/rollback/${nombre}_rollback.sql`));
+  for (let i = 0; i < 2; i++) await db.exec(await leer(`../docs/rollback/${nombre}_rollback.sql`));
   const limpio = (texto) => texto.replace(/\s+/g, "");
   assert.equal(limpio(await valor(cuerpoRpc)), limpio(cuerpoOriginal));
   assert.equal(await valor("SELECT count(*)::integer AS valor FROM cron.job WHERE jobname = $1", [tarea]), 0);
