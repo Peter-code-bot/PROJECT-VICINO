@@ -292,11 +292,17 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
 **Adaptador Stripe** (`npm:stripe` con version fijada; Deno con
 `Stripe.createSubtleCryptoProvider()` y `constructEventAsync`):
 
-- Cuenta: `accounts.create` con `controller` = panel Express, `fees.payer = 'account'`,
-  `losses.payments = 'stripe'`, `requirement_collection = 'stripe'`, capacidades
-  `card_payments` y `transfers`, pais `MX`. Es la combinacion de C1; Stripe la anuncio para
-  cuentas Express el 18-nov-2026 y sus paginas se contradicen: **se confirma en sandbox y por
-  escrito antes del piloto** (seccion 11). Queda en una constante unica.
+- Cuenta: `v2.core.accounts.create` con `dashboard: 'express'`, `fees_collector: 'stripe'` (la
+  tarifa la paga el vendedor), `losses_collector: 'stripe'`, pais `MX` y la configuracion
+  `merchant` con `card_payments`. Es la combinacion de C1; Stripe la anuncio para cuentas Express
+  el 18-nov-2026 y sus paginas se contradicen: **se confirma en sandbox y por escrito antes del
+  piloto** (seccion 11). Queda en una constante unica. Hasta el 22-dic-2026 era `accounts.create`
+  (v1) con `controller`, pero Stripe la rechaza con 400 en una plataforma nueva. No se pide
+  `transfers`: solo hace falta para recibir transferencias de la plataforma, y aqui no hay.
+- Enlace de alta: `v2.core.accountLinks.create`; dura unos minutos y sirve una vez. El estado se
+  sigue leyendo con `accounts.retrieve` (v1), que acepta las cuentas v2 y trae `charges_enabled`.
+- Cada llamada que falla deja una linea en el registro de la funcion (`pagos.proveedor`:
+  operacion, tipo, HTTP, codigo, parametro e id de la peticion), nunca el texto del error.
 - Reserva: `paymentIntents.create` en la cuenta conectada (`stripeAccount`), `currency:
   'mxn'`, `capture_method: 'manual'`, `payment_method_types: ['card']`,
   `payment_method_options.card.request_three_d_secure: 'any'`, `metadata.orden_id` (solo
@@ -392,6 +398,16 @@ Con la cuenta de Stripe en modo prueba y las llaves como secretos de las funcion
 1. Crear una cuenta de vendedor con la configuracion de la seccion 7 y comprobar que el
    vendedor **no** puede capturar, cancelar ni reembolsar desde su panel (C1). Si puede, no
    hay piloto con esa configuracion.
+
+   **Decision pendiente de Pedro (22-dic-2026).** La parte de «reembolsar» no se puede cumplir
+   asi: segun la documentacion de Stripe, si Stripe cubre los saldos negativos, el panel Express
+   siempre deja al vendedor reembolsar y contestar contracargos. Sobre capturar o cancelar un
+   apartado no dice nada: se mira en la prueba.
+   - *Recomendacion:* aceptar que pueda reembolsar. Sale de su saldo y le devuelve el dinero al
+     comprador. La base ya lo trata como fuera de banda: orden en disputa, cuenta suspendida y
+     alerta; un admin la reactiva desde `/admin/pagos`.
+   - *Si no se acepta:* `dashboard: 'none'` con los componentes de Stripe dentro de VICINO
+     (avisos, cuenta, contracargos y agregar fondos). Es una pantalla nueva.
 2. Confirmar por escrito con Stripe que en Mexico esa cuenta deja los saldos negativos a
    Stripe y la tarifa al vendedor.
 3. Autorizar, capturar, capturar parcial, anular y reembolsar; webhook firmado; evento
