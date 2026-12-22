@@ -547,6 +547,12 @@ jobs:
       - name: El aviso de una oferta recibida
         run: pnpm exec tsx scripts/test-aviso-de-oferta-sql.ts
 
+      # Los recordatorios de cita y las ofertas recibidas tambien suenan en el telefono
+      # (20261222224103), y ningun otro aviso de la campana. Vault y pg_net son de mentira:
+      # se anota lo que saldria.
+      - name: Avisos de la campana que suenan en el telefono
+        run: pnpm exec tsx scripts/test-avisos-al-telefono-sql.ts
+
       # Dos citas de una misma publicacion no comparten ni un minuto (20261222200000): se
       # compara el rato completo y la hora de fin la pone la base. Las citas entran con el rol
       # del cliente. Dos a la vez no se prueban aqui: PGlite tiene una sola conexion.
