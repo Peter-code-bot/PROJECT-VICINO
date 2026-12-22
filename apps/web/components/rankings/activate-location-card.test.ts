@@ -5,6 +5,11 @@
  * basta con volver a pintar la ruta. Y una sola vez: al guardar una zona nueva
  * ya la refresca el proveedor de sesion que envuelve el marketplace.
  *
+ * La tarjeta decia ademas «No guardamos tus coordenadas», y no era verdad: al
+ * activar, la zona queda en una cookie de un año y en el almacenamiento del
+ * navegador. Lo que la tarjeta promete se compara aqui con lo que de verdad
+ * queda guardado.
+ *
  * Aqui corren de verdad la tarjeta, useGeolocation, location-storage y
  * SessionDataProvider. De mentira son React (hooks que si corren los efectos),
  * el navegador (cookies, ventana, GPS) y el router.
@@ -143,6 +148,10 @@ async function abrirRankings(galletasAlAbrir = "") {
     refrescos,
     navegaciones,
     guardar,
+    /** Lo que la tarjeta explica encima del boton. */
+    explicacion: () => textoDe(buscarElementos(arbol, "p")[0]),
+    /** Lo que quedo guardado en el navegador: las cookies y el espejo de la zona en localStorage. */
+    guardado: () => ({ cookies: documento.cookie, espejo: espejo.get("vicino_last_location") ?? null }),
     /** Lo que la tarjeta dice debajo del boton. */
     aviso: () => buscarElementos(arbol, "p").map(textoDe).at(-1),
     activar: () => {
@@ -202,4 +211,34 @@ test("sin permiso no se refresca nada, y una zona que guarda otra parte de la ap
 test("una tarjeta que se monta con la zona ya guardada no la pone en la URL", async () => {
   const pagina = await abrirRankings(ZONA_GUARDADA);
   assert.deepEqual(pagina.navegaciones, []);
+});
+
+test("la tarjeta dice que la ubicacion se guarda en este dispositivo y que se puede cambiar, y ya no que no se guarda", async () => {
+  const pagina = await abrirRankings();
+  const explicacion = pagina.explicacion();
+  assert.ok(!explicacion.includes("No guardamos tus coordenadas"), explicacion);
+  assert.ok(
+    explicacion.includes("Guardamos tu ubicación en este dispositivo para mostrarte lo que tienes cerca. Puedes cambiarla cuando quieras."),
+    explicacion,
+  );
+});
+
+test("lo que la tarjeta promete sobre la ubicacion coincide con lo que queda guardado al activarla", async () => {
+  const pagina = await abrirRankings();
+  pagina.activar();
+  pagina.gps({ coords: PUEBLA });
+  const { cookies, espejo } = pagina.guardado();
+  assert.equal(cookies, ZONA_GUARDADA, "la zona queda en la cookie");
+  assert.ok(espejo, "y en el almacenamiento del navegador");
+
+  const explicacion = pagina.explicacion();
+  assert.doesNotMatch(explicacion, /no (guardamos|almacenamos|conservamos)/i, "no puede decir que no se guarda");
+
+  // «Zona aproximada, no tu ubicacion exacta» solo se puede prometer si el
+  // navegador no guarda nada mas fino que la cookie (3 decimales, sin la
+  // precision del GPS).
+  const punto = JSON.parse(espejo) as { lat: number; lng: number; accuracy?: number };
+  const guardaElPuntoDelGps = punto.lat !== Number(punto.lat.toFixed(3)) || punto.lng !== Number(punto.lng.toFixed(3)) || punto.accuracy !== undefined;
+  const prometeSoloLaZona = /aproximad|ubicación exacta/i.test(explicacion);
+  assert.ok(!(guardaElPuntoDelGps && prometeSoloLaZona), `promete solo una zona aproximada y el navegador guarda ${espejo}`);
 });
