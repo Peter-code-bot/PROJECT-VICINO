@@ -1,0 +1,209 @@
+/**
+ * La politica de contenido (CSP) que aplica la web, leida de next.config.ts.
+ *
+ * Las cabeceras se resuelven con el buscador de rutas de Next: dos reglas con
+ * la misma cabecera no se suman, gana la ultima, y asi una regla pensada para
+ * una sola pantalla la deja sin la politica completa.
+ */
+import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+import { runtimeCaching as reglasPorDefecto } from "@ducanh2912/next-pwa";
+import type { NextConfig } from "next";
+import type * as PruebasDeNext from "next/experimental/testing/server";
+import { WEB, cargarReal } from "../pruebas/cargar-real";
+
+// El buscador de rutas de Next truena al cargarse si no existe esta global.
+Object.assign(globalThis, { AsyncLocalStorage });
+const { unstable_getResponseFromNextConfig } = createRequire(path.join(WEB, "package.json"))(
+  "next/experimental/testing/server",
+) as typeof PruebasDeNext;
+
+const SITIO = "https://vicinomarket.com";
+const DSN_SINTETICO = "https://llave@o1.ingest.us.sentry.io/1";
+
+type Regla = (typeof reglasPorDefecto)[number];
+/** Directiva -> fuentes permitidas. */
+type Politica = Map<string, string[]>;
+
+/** next.config.ts tal cual, evaluado como en un despliegue de ese entorno. */
+async function configuracion(entorno: "production" | "preview", supabase = "https://ref.supabase.co") {
+  const nuevas = { VERCEL_ENV: entorno, NEXT_PUBLIC_SENTRY_DSN: DSN_SINTETICO, NEXT_PUBLIC_SUPABASE_URL: supabase };
+  const antes = Object.fromEntries(Object.keys(nuevas).map((nombre) => [nombre, process.env[nombre]]));
+  Object.assign(process.env, nuevas);
+  try {
+    let propias: Regla[] = [];
+    const { default: nextConfig } = await cargarReal<{ default: NextConfig }>("next.config.ts", {
+      stubs: {
+        "@ducanh2912/next-pwa": {
+          default: (opciones: { workboxOptions: { runtimeCaching: Regla[] } }) => {
+            propias = opciones.workboxOptions.runtimeCaching;
+            return (config: unknown) => config;
+          },
+        },
+        "@sentry/nextjs": { withSentryConfig: (config: unknown) => config },
+        "@next/bundle-analyzer": { default: () => (config: unknown) => config },
+      },
+    });
+    return { nextConfig, propias };
+  } finally {
+    for (const [nombre, valor] of Object.entries(antes)) {
+      if (valor === undefined) delete process.env[nombre];
+      else process.env[nombre] = valor;
+    }
+  }
+}
+
+async function cabeceras(nextConfig: NextConfig, ruta: string) {
+  return (await unstable_getResponseFromNextConfig({ url: `${SITIO}${ruta}`, nextConfig })).headers;
+}
+
+async function politicaDe(...despliegue: Parameters<typeof configuracion>): Promise<Politica> {
+  const { nextConfig } = await configuracion(...despliegue);
+  const texto = (await cabeceras(nextConfig, "/")).get("content-security-policy") ?? "";
+  return new Map(
+    texto.split(";").map((trozo) => {
+      const [directiva = "", ...fuentes] = trozo.trim().split(/\s+/);
+      return [directiva, fuentes];
+    }),
+  );
+}
+
+/** No heredan de default-src: si faltan, el navegador no limita nada. */
+const SIN_RESERVA = new Set(["form-action", "base-uri"]);
+
+/** Lo justo de la regla del navegador: comodin, esquema suelto, host exacto y *.host. */
+function cabe(politica: Politica, directiva: string, href: string): boolean {
+  const reserva = SIN_RESERVA.has(directiva) ? undefined : politica.get("default-src");
+  const { protocol, host } = new URL(href);
+  return (politica.get(directiva) ?? reserva ?? ["*"]).some((fuente) => {
+    if (fuente === "*" || fuente === protocol) return true;
+    const partes = /^([a-z]+:)\/\/(\*\.)?([^/]+)$/.exec(fuente);
+    if (!partes || partes[1] !== protocol) return false;
+    if (partes[3] === "*") return true;
+    return partes[2] ? host.endsWith(`.${partes[3]}`) : host === partes[3];
+  });
+}
+
+test("la politica bloquea en toda ruta, sin que ninguna regla la pise", async () => {
+  const { nextConfig } = await configuracion("production");
+  const esperada = (await cabeceras(nextConfig, "/")).get("content-security-policy");
+  assert.match(esperada ?? "", /^default-src 'self'; /);
+
+  // sw.js cuenta: el service worker obedece la politica con la que llego.
+  for (const ruta of ["/chat/1", "/mapa", "/seller/verificacion", "/pagar/1", "/comunidades/unirse/x", "/sw.js"]) {
+    const recibidas = await cabeceras(nextConfig, ruta);
+    assert.equal(recibidas.get("content-security-policy"), esperada, ruta);
+    assert.equal(recibidas.get("content-security-policy-report-only"), null, ruta);
+  }
+});
+
+test("en produccion lo bloqueado se avisa a Sentry; en una vista previa, no", async () => {
+  const produccion = await politicaDe("production");
+  assert.deepEqual(produccion.get("report-uri"), ["https://o1.ingest.us.sentry.io/api/1/security/?sentry_key=llave"]);
+
+  const previa = await politicaDe("preview");
+  assert.deepEqual(previa.get("default-src"), ["'self'"]);
+  assert.equal(previa.has("report-uri"), false);
+});
+
+test("cabe lo que la app usa y no lo ajeno", async () => {
+  const politica = await politicaDe("production");
+
+  const usa:Array<[directiva: string, href: string]> = [
+    ["img-src", "https://ref.supabase.co/storage/v1/object/public/product-media/a.jpg"],
+    ["img-src", "https://lh3.googleusercontent.com/a/foto"],
+    ["img-src", `blob:${SITIO}/1`],
+    ["img-src", "data:image/png;base64,AA"],
+    ["media-src", "https://ref.supabase.co/storage/v1/object/public/product-media/a.mp4"],
+    ["media-src", `blob:${SITIO}/1`],
+    ["connect-src", "https://ref.supabase.co/rest/v1/chats"],
+    ["connect-src", "wss://ref.supabase.co/realtime/v1/websocket"],
+    ["connect-src", "https://o1.ingest.us.sentry.io/api/1/envelope/"],
+    // El video que prepara la app del iPhone: Capacitor lo sirve en su esquema.
+    ["connect-src", "capacitor://localhost/_capacitor_file_/tmp/video.mp4"],
+    // MapKit se actualiza solo (5.x.x), asi que cabe todo lo que Apple documenta.
+    ["script-src", "https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.js"],
+    ["img-src", "https://cdn.apple-mapkit.com/ti/tile"],
+    ["connect-src", "https://cdn.apple-mapkit.com/ma/bootstrap"],
+    ["connect-src", `blob:${SITIO}/1`],
+    ["worker-src", "https://cdn.apple-mapkit.com/mk/5.x.x/worker.js"],
+    ["frame-src", "https://cdn.apple-mapkit.com/v1/place"],
+    ["script-src", "https://js.stripe.com/clover/stripe.js"],
+    ["frame-src", "https://js.stripe.com/v3/elements-inner.html"],
+    ["worker-src", `blob:${SITIO}/1`],
+  ];
+  for (const [directiva, href] of usa) assert.equal(cabe(politica, directiva, href), true, `${directiva} ${href}`);
+
+  // Lo inyecta el navegador interno de Instagram (VICINO-WEB-1J).
+  assert.equal(cabe(politica, "script-src", "https://connect.facebook.net/en_US/pcm.js"), false);
+  for (const directiva of [
+    "script-src", "style-src", "img-src", "media-src", "font-src", "connect-src", "frame-src", "worker-src", "object-src",
+    "form-action", "base-uri",
+  ]) {
+    assert.equal(cabe(politica, directiva, "https://ajeno.example/"), false, directiva);
+  }
+  assert.equal(cabe(politica, "connect-src", "wss://ajeno.example/"), false);
+  assert.deepEqual(politica.get("frame-ancestors"), ["'none'"]);
+});
+
+test("con un Supabase en esta maquina la app tambien cabe, y solo entonces", async () => {
+  for (const maquina of ["127.0.0.1:54321", "localhost:54321"]) {
+    const local = await politicaDe("preview", `http://${maquina}`);
+    assert.equal(cabe(local, "connect-src", `http://${maquina}/rest/v1/chats`), true, maquina);
+    assert.equal(cabe(local, "connect-src", `ws://${maquina}/realtime/v1/websocket`), true, maquina);
+    assert.equal(cabe(local, "img-src", `http://${maquina}/storage/v1/object/public/a.jpg`), true, maquina);
+    assert.equal(cabe(local, "media-src", `http://${maquina}/storage/v1/object/public/a.mp4`), true, maquina);
+  }
+
+  const produccion = await politicaDe("production");
+  assert.equal([...produccion.values()].flat().some((fuente) => /^(http|ws):/.test(fuente)), false);
+});
+
+/**
+ * La regla del service worker que contesta un GET, o undefined si lo deja pasar.
+ * Mismo orden que next-pwa (las propias y despues las suyas que nadie redefinio
+ * por cacheName) y mismo criterio que Workbox: gana la primera, y una expresion
+ * regular solo vale para otro sitio si casa desde el principio de la URL.
+ */
+function reglaQueContesta(propias: Regla[], href: string): string | undefined {
+  const redefinidas = new Set(propias.map((regla) => regla.options?.cacheName));
+  const reglas = [...propias, ...reglasPorDefecto.filter((regla) => !redefinidas.has(regla.options?.cacheName))];
+  const url = new URL(href);
+  const sameOrigin = url.origin === SITIO;
+  const opciones = { url, sameOrigin, request: new Request(href), event: {} };
+  return reglas.find(({ method = "GET", urlPattern }) => {
+    if (method !== "GET") return false;
+    if (urlPattern instanceof RegExp) {
+      const casa = urlPattern.exec(href);
+      return casa !== null && (sameOrigin || casa.index === 0);
+    }
+    return typeof urlPattern === "function" && Boolean(urlPattern(opciones as unknown as Parameters<typeof urlPattern>[0]));
+  })?.options?.cacheName ?? undefined;
+}
+
+test("el service worker no vuelve a pedir lo de otros sitios, salvo lo de Supabase", async () => {
+  const { propias } = await configuracion("production");
+
+  // Lo que repite con fetch se mide contra connect-src, no contra img-src o
+  // script-src: bloquearia fotos y scripts que la pagina si permite.
+  for (const href of [
+    "https://lh3.googleusercontent.com/a/foto",
+    "https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.js",
+    "https://js.stripe.com/clover/stripe.js",
+    // El traductor de Chrome (VICINO-WEB-1T, -1S y -1V).
+    "https://www.gstatic.com/images/branding/product/1x/translate_24dp.png",
+    "https://fonts.gstatic.com/s/i/productlogos/translate/v14/24px.svg",
+    "https://fonts.googleapis.com/css2?family=Roboto",
+    "https://translate.google.com/gen204",
+    "https://ref.supabase.co.ajeno.example/a.jpg",
+  ]) {
+    assert.equal(reglaQueContesta(propias, href), undefined, href);
+  }
+
+  const foto = "https://ref.supabase.co/storage/v1/object/public/product-media/a.jpg";
+  assert.equal(reglaQueContesta(propias, foto), "cross-origin");
+  assert.equal(reglaQueContesta(propias, "https://ref.supabase.co/rest/v1/chats"), "supabase-sin-cache");
+});
