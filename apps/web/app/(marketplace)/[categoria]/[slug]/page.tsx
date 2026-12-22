@@ -11,7 +11,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { ChevronRight } from "lucide-react";
 import * as Sentry from "@sentry/nextjs";
-import { primaryCategoryFull, primaryCategorySlug } from "@vicino/shared";
+import { DELIVERY_OPTIONS, primaryCategoryFull, primaryCategorySlug } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { ProductView } from "@/components/product/product-view";
 import { ProductDetailMobile } from "@/components/product/product-detail-mobile";
@@ -110,7 +110,7 @@ export default async function ProductDetailPage({ params }: Props) {
   // pretty-print de categoria TEXT). categoria TEXT sigue en el SELECT (`*`)
   // y el render lo usa como fallback si por algun edge case el pivote
   // estuviera vacio (logueado a Sentry abajo).
-  // Las 34 columnas que esta página usa, una a una, en vez de `*`.
+  // Las 33 columnas que esta página usa, una a una, en vez de `*`.
   //
   // No es manía: products_services tiene 36 columnas y una de ellas es
   // `ubicacion_geo`, la coordenada EXACTA de la publicación. El feed público
@@ -140,7 +140,7 @@ export default async function ProductDetailPage({ params }: Props) {
       precio, tipo, categoria, categoria_id, imagen_principal,
       galeria_imagenes, ubicacion, tipo_entrega, estatus, ventas_count,
       vistas_count, favoritos_count, created_at, updated_at,
-      delivery_radius_km, gallery_layout, gallery_sizes, allow_appointments,
+      gallery_layout, gallery_sizes, allow_appointments,
       appointment_start_time, appointment_end_time,
       appointment_duration_minutes, precio_negociable, is_hidden, estado,
       color, modo_precio, sort_order,
@@ -218,27 +218,9 @@ export default async function ProductDetailPage({ params }: Props) {
     isFavorite = !!fav;
   }
 
-  // delivery_radius_km era una columna de SOLO ESCRITURA: el vendedor movia el
-  // deslizador, se guardaba, y no lo leia nadie. El circulo naranja del mapa
-  // era decoracion pura. Aqui pasa a significar algo para el comprador.
-  //
-  // Deliberadamente NO se usa para filtrar el feed. Eso cambiaria quien ve que
-  // —ocultaria publicaciones a quien esta fuera del radio— y es una decision
-  // de producto, no un arreglo. Ensenarlo es la mitad que no tiene vuelta
-  // atras mala: si el vendedor dice que reparte hasta 5 km, el comprador
-  // merece saberlo antes de escribirle.
-  const radioKm =
-    typeof product.delivery_radius_km === "number" && product.delivery_radius_km > 0
-      ? product.delivery_radius_km
-      : null;
-  const alcance = radioKm ? ` · hasta ${radioKm} km` : "";
-
-  const deliveryLabel =
-    product.tipo_entrega === "pickup"
-      ? "Recoger en punto local"
-      : product.tipo_entrega === "envio"
-        ? `Envío disponible${alcance}`
-        : `Pickup o envío disponible${alcance}`;
+  // La entrega se dice con las palabras de la opcion que eligio quien vende.
+  // Un valor que no este en la lista no se traduce a otro: la celda no sale.
+  const deliveryLabel = DELIVERY_OPTIONS.find((opcion) => opcion.value === product.tipo_entrega)?.label ?? "";
 
   const isOwner = user?.id === product.creador_id;
 

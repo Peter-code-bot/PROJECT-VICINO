@@ -98,7 +98,7 @@ export default async function ConfiguracionPage() {
           <LogoutSection agrupado userId={user.id} />
           {/* Solo con mas de una cuenta guardada en el telefono (cambio de cuenta). */}
           <SalirDeTodasSection agrupado />
-          <DeleteAccountSection agrupado userId={user.id} />
+          <DeleteAccountSection key={user.id} agrupado userId={user.id} correo={user.email ?? null} />
         </div>
       </section>
     </div>
