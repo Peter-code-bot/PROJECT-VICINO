@@ -40,6 +40,7 @@ import { prepareProductVideo } from "@/lib/media/prepare-product-video";
 import { readStoredMedia } from "@/lib/media/read-stored-media";
 import { MAX_PRODUCT_MEDIA, IMAGE_OUTPUT_MAX_BYTES, VIDEO_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
 import { reportarError } from "@/lib/observability/reportar";
+import { traducirError } from "@/lib/errores/traducir";
 import { toast } from "sonner";
 import type { CropResult } from "@/components/product/product-media-cropper";
 
@@ -700,7 +701,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           ? "No pudimos confirmar si se guardó. Vuelve a tocar «Guardar»."
           : "No pudimos confirmar si se publicó. Vuelve a tocar «Publicar»: no saldrá repetida.");
       } else {
-        setError(err instanceof Error ? err.message : "Error al subir imágenes");
+        setError(traducirError(err, "No se pudo guardar la publicación. Revisa tu conexión e intenta de nuevo.", (e) => reportarError(e, { tags: { action: "productForm", step: "submit" } })));
       }
       setLoading(false);
       submittingRef.current = false;

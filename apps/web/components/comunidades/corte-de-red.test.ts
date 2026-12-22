@@ -5,8 +5,6 @@
  * LANZA si la peticion no llega o se pierde la respuesta. Sin atraparlo, lo que
  * venia despues no corria: la fila no volvia, el boton se quedaba girando y el
  * dialogo no se podia cerrar.
- *
- * Miembros e Invitar no estan aqui: van en otro cambio.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -19,12 +17,16 @@ type Props = Record<string, unknown> & { onClick?: () => unknown };
 
 const COMUNIDAD = "00000000-0000-4000-8000-000000000001";
 const ACCIONES = "@/app/(marketplace)/comunidades/actions";
+const ACCIONES_MIEMBROS = "@/app/(marketplace)/comunidades/acciones-miembros";
+const ACCIONES_INVITACIONES = "@/app/(marketplace)/comunidades/acciones-invitaciones";
 /** De cada pantalla solo se cargan de verdad estas piezas; lo demas no pinta nada. */
 const REALES = [
   "@/hooks/use-infinite-cursor",
   "@/lib/sin-lanzar",
   "@/lib/comunidades/errores",
   "@/lib/comunidades/confirmar-nombre",
+  "@/lib/comunidades/invitaciones",
+  "@/lib/comunidades/miembros",
   "@vicino/shared",
 ];
 
@@ -53,6 +55,7 @@ async function pantalla<P>(
       react: {
         ...pintor.react,
         useCallback: (fn: unknown) => fn,
+        useId: () => "id",
         startTransition: (fn: () => void) => fn(),
         useEffect: (efecto: () => unknown) => {
           if (montando) efecto();
@@ -329,3 +332,153 @@ for (const [etiqueta, compacto] of [["Publicar", false], ["Comentar", true]] as 
     assert.equal(envios, 2, "se puede reintentar");
   });
 }
+
+async function miembros(acciones: Record<string, unknown>) {
+  const quitadas: string[] = [];
+  const seccion = await pantalla(
+    "admin/miembros-seccion.tsx",
+    "MiembrosSeccion",
+    {
+      communityId: COMUNIDAD,
+      miRol: "owner",
+      miUserId: "yo",
+      padron: {
+        miembros: [{ user_id: "ana", nombre: "Ana", foto: "", role: "member", joined_at: "2026-12-01T08:00:00Z" }],
+        hayMas: false,
+        cargandoMas: false,
+        cargarMas: async () => {},
+        quitar: (persona: string) => quitadas.push(persona),
+      },
+    },
+    {},
+    {
+      primerEfecto: true,
+      stubs: {
+        [ACCIONES_MIEMBROS]: {
+          cargarVetados: async () => ({
+            data: [{ user_id: "beto", nombre: "Beto", foto: "", vetado_at: "2026-12-20T08:00:00Z" }],
+          }),
+          ...acciones,
+        },
+      },
+    },
+  );
+  await reposo();
+  return { ...seccion, quitadas };
+}
+
+test("miembros: si se corta «Sacar», nadie sale de la lista y el dialogo se puede cerrar", async () => {
+  const seccion = await miembros({ expulsarMiembro: cortada });
+  await seccion.tocar("Sacar a Ana");
+  seccion.uno("variant", "danger").onClick?.();
+  await reposo();
+  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  assert.equal(seccion.uno("variant", "danger").loading, false);
+  assert.equal(seccion.uno("variant", "secondary").disabled, false, "«Cancelar» vuelve a servir");
+  assert.deepEqual(seccion.quitadas, []);
+});
+
+test("miembros: si se corta «Quitar veto», la persona sigue en la lista y el boton vuelve a servir", async () => {
+  const seccion = await miembros({ quitarVeto: cortada });
+  await seccion.tocar("Quitar veto a Beto");
+  await reposo();
+  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  await seccion.tocar("Quitar veto a Beto");
+});
+
+const invitacion = {
+  invite_id: "i1",
+  token: "de-prueba",
+  expira_at: "2027-01-20T08:00:00Z",
+  max_usos: null,
+  usos: 0,
+  entra_directo: true,
+  revocada_at: null,
+};
+
+async function invitar(acciones: Record<string, unknown>) {
+  const seccion = await pantalla(
+    "admin/invitar-seccion.tsx",
+    "InvitarSeccion",
+    { communityId: COMUNIDAD, nombreComunidad: "Vecinos", esPrivada: false, iniciales: { items: [invitacion] } },
+    {},
+    { stubs: { [ACCIONES_INVITACIONES]: acciones } },
+  );
+  const fila = () =>
+    seccion.uno("nombreComunidad", "Vecinos") as Props & {
+      invitacion: { revocada_at: string | null };
+      onRevocar: (cual: unknown) => void;
+    };
+  return { ...seccion, fila };
+}
+
+test("invitar: si se corta «Crear enlace», no da por hecho que fallo, lo escrito se queda y el boton vuelve a servir", async () => {
+  const seccion = await invitar({ crearInvitacion: cortada, cargarInvitaciones: cortada });
+  seccion.escribir("input", "5");
+  await seccion.tocar("Crear enlace");
+  await reposo();
+  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  assert.equal(seccion.uno("id", "invitacion-tope").value, "5");
+  await seccion.tocar("Crear enlace");
+});
+
+test("invitar: si el enlace se creo y se corta la lista, dice las dos cosas y no se pierden los enlaces de antes", async () => {
+  const seccion = await invitar({
+    crearInvitacion: async () => ({ data: { inviteId: "i2" } }),
+    cargarInvitaciones: cortada,
+  });
+  await seccion.tocar("Crear enlace");
+  await reposo();
+  // Sin la lista no se ve el enlace nuevo: el texto que se queda dice como verlo, para no crear otro.
+  const sinLista = "No se pudo cargar la lista. Vuelve a abrir Administrar para verla.";
+  assert.deepEqual(seccion.avisos, [
+    ["mal", sinLista],
+    ["bien", "Enlace creado"],
+  ]);
+  assert.ok(textoDe(seccion.arbol()).includes(sinLista));
+  assert.equal(seccion.fila().invitacion.revocada_at, null);
+  await seccion.tocar("Crear enlace");
+});
+
+test("invitar: si se corta «Revocar», el enlace no se da por revocado y el dialogo se puede cerrar", async () => {
+  const seccion = await invitar({ revocarInvitacion: cortada });
+  const dialogo = () =>
+    seccion.uno("titulo", "Revocar enlace") as Props & { onConfirmar: () => void; onOpenChange: (abierto: boolean) => void };
+  seccion.fila().onRevocar(seccion.fila().invitacion);
+  assert.equal(dialogo().open, true);
+  dialogo().onConfirmar();
+  await reposo();
+  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  assert.equal(dialogo().pendiente, false);
+  assert.equal(seccion.fila().invitacion.revocada_at, null);
+  dialogo().onOpenChange(false);
+  assert.equal(dialogo().open, false);
+});
+
+test("copiar una invitacion: si no se puede, el aviso manda a botones que si estan en la fila", async () => {
+  // Node no tiene portapapeles: es el mismo camino que un telefono que no deja copiar.
+  const fila = await pantalla(
+    "admin/invitacion-fila.tsx",
+    "InvitacionFilaItem",
+    { invitacion, nombreComunidad: "Vecinos", esPrivada: false, ahora: new Date("2026-12-22T08:00:00Z"), onRevocar: () => {} },
+    {},
+  );
+  await fila.tocar("Copiar");
+  await reposo();
+  assert.deepEqual(fila.avisos, [["mal", "No se pudo copiar el enlace. Compártelo con WhatsApp o con el QR."]]);
+  assert.ok(fila.botones().includes("QR"));
+  assert.ok(fila.uno("data-interaccion-control", "whatsapp_invitacion"));
+});
+
+test("copiar el enlace de un evento: si no se puede, el aviso manda a un boton que si esta", async () => {
+  const evento = await pantalla(
+    "eventos/compartir-evento.tsx",
+    "CompartirEvento",
+    { titulo: "Café", comunidadNombre: "Vecinos", horario: "Hoy, 18:00", lugarNombre: "Zócalo", url: "https://example.invalid/e1" },
+    {},
+  );
+  await evento.tocar("Copiar enlace");
+  await reposo();
+  assert.deepEqual(evento.avisos, [["mal", "No se pudo copiar el enlace. Compártelo con WhatsApp."]]);
+  assert.ok(textoDe(evento.arbol()).includes("WhatsApp"));
+});

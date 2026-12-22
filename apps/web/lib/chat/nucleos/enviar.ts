@@ -1,5 +1,7 @@
+import * as Sentry from "@sentry/nextjs";
 import { sendMessageSchema, type ChatAttachment } from "@vicino/shared";
 import { inquiryContext, opaqueId } from "@/lib/atribucion/contrato";
+import { traducirError } from "@/lib/errores/traducir";
 import type { ContextoChat } from "../contexto";
 import { quitarEtiquetasHtml } from "../quitar-etiquetas";
 
@@ -117,11 +119,11 @@ export async function enviarMensaje(ctx: ContextoChat, entrada: EntradaEnviar): 
 
   if (error) {
     // 23514 es uno de los dos constraints de arriba rechazando la fila. Es lo
-    // unico que separa "te falta algo" de "la base esta rota", y sin traducirlo
-    // el usuario veria el texto crudo de Postgres. Lo demas (la RLS de un chat
-    // ajeno incluida) sale con el texto de Postgres, como siempre.
+    // unico que separa "te falta algo" de "la base esta rota". Lo demas: el tope
+    // de mensajes y la conversacion no disponible salen con su texto, que ya es
+    // para la persona; lo que escribe Postgres, con el generico.
     if (error.code === "23514") return { error: "El mensaje o sus fotos no son válidos" };
-    return { error: error.message };
+    return { error: traducirError(error, "No se pudo enviar el mensaje. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "enviarMensaje" } })) };
   }
   if (!inserted) return { error: "No se pudo enviar el mensaje" };
   return { success: true, data: { id: inserted.id } };

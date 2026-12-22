@@ -612,17 +612,18 @@ test("enviar pasa inquiryProductId y replyToMessageId al nucleo (atribucion ence
 });
 
 test("enviar: el error del nucleo sale 422 con el texto de la acción", async () => {
-  const casos: Array<[ErrorPostgrest, string]> = [
+  // Lo que escribe Postgres no sale en la respuesta: va a Sentry.
+  const casos: Array<[ErrorPostgrest, string, number]> = [
     [{ status: 403, code: "42501", message: 'new row violates row-level security policy for table "messages"' },
-      'new row violates row-level security policy for table "messages"'],
-    [{ status: 400, code: "23514", message: "violates check constraint" }, "El mensaje o sus fotos no son válidos"],
+      "No se pudo enviar el mensaje. Intenta de nuevo.", 1],
+    [{ status: 400, code: "23514", message: "violates check constraint" }, "El mensaje o sus fotos no son válidos", 0],
   ];
-  for (const [errorInsert, texto] of casos) {
+  for (const [errorInsert, texto, reportes] of casos) {
     const estado = nuevoEstado({ errorInsert });
     const r = await pedir(estado, peticion({ cuerpo: enviar("hola") }));
     assert.equal(r.status, 422, errorInsert.code);
     assert.deepEqual(r.cuerpo, { error: texto });
-    assert.deepEqual(estado.sentry, []);
+    assert.equal(estado.sentry.length, reportes, errorInsert.code);
   }
 });
 

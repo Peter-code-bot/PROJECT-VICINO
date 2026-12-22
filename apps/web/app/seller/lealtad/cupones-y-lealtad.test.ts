@@ -1,0 +1,133 @@
+/**
+ * Cupones y lealtad cuando guardar falla o la llamada se corta, con las
+ * pantallas reales. Las acciones del servidor son de mentira.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
+import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
+import { MENSAJE_SIN_RESPUESTA } from "../../../lib/sin-lanzar";
+
+const CORTE = new TypeError("Failed to fetch");
+const REDIRECT = Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/seller/cupones;307;" });
+
+type Respuesta = object | Error;
+
+/** Monta una pantalla real; sus acciones contestan `respuesta`, o lanzan si es un error. */
+async function montar(ruta: string, componente: string, props: object, acciones: { archivo: string; nombre: string }, respuesta: Respuesta) {
+  const pintor = pintorDeCliente();
+  const accion = espia<[unknown]>();
+  const avisos: string[] = [];
+  const transiciones: Promise<unknown>[] = [];
+  const refrescos = espia<[]>();
+  const modulo = await cargarReal<Record<string, (props: object) => unknown>>(ruta, {
+    stubs: {
+      react: { ...pintor.react, startTransition: (tarea: () => Promise<unknown>) => { transiciones.push(tarea()); } },
+      sonner: { toast: { success: (texto: string) => avisos.push(`bien: ${texto}`), error: (texto: string) => avisos.push(texto) } },
+      "next/navigation": { useRouter: () => ({ refresh: refrescos }) },
+      [acciones.archivo]: {
+        [acciones.nombre]: async (argumento: unknown) => {
+          accion(argumento);
+          if (respuesta instanceof Error) throw respuesta;
+          return respuesta;
+        },
+      },
+    },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/sin-lanzar"] },
+    // Sin navegador no hay formulario que leer: lo escrito llega ya como FormData.
+    globales: { FormData: class { constructor(escrito: FormData) { return escrito; } } },
+  });
+  const pantalla = pintor.montar(modulo[componente]!, props);
+  const primero = (tipo: string) => buscarElementos(pantalla.arbol(), tipo)[0]?.props as Record<string, unknown>;
+  return {
+    ...pantalla,
+    accion,
+    avisos,
+    refrescos,
+    primero,
+    leer: () => textoDe(pantalla.arbol()),
+    /** Envía el formulario y devuelve cómo terminó la transición de cada envío. */
+    enviar: async (campos: Record<string, string> = {}) => {
+      const escrito = new FormData();
+      for (const [campo, valor] of Object.entries(campos)) escrito.set(campo, valor);
+      const props = primero("form");
+      assert.notEqual(typeof props.action, "function", "con una función en `action`, React vacía el formulario al terminar aunque haya error");
+      const preventDefault = espia<[]>();
+      (props.onSubmit as (evento: object) => void)({ preventDefault, currentTarget: escrito });
+      const resultados = await Promise.allSettled(transiciones);
+      await new Promise((seguir) => setImmediate(seguir));
+      assert.equal(preventDefault.llamadas.length, 1, "sin preventDefault el navegador recarga la página");
+      return resultados;
+    },
+  };
+}
+
+const cupon = (respuesta: Respuesta) =>
+  montar("app/seller/cupones/nuevo/coupon-form.tsx", "CouponForm", {}, { archivo: "../actions", nombre: "createCoupon" }, respuesta);
+const programa = (respuesta: Respuesta) =>
+  montar("app/seller/lealtad/editar/programa-form.tsx", "ProgramaForm", { negocio: "Tienda", inicial: null }, { archivo: "../actions", nombre: "guardarPrograma" }, respuesta);
+
+for (const [nombre, abrir] of [["cupón", cupon], ["programa de lealtad", programa]] as const) {
+  test(`${nombre}: si guardar falla, sale el motivo y el formulario no se vacía`, async () => {
+    const pantalla = await abrir({ error: "Revisa los datos" });
+    await pantalla.enviar({ codigo: "NUEVO10", nombre: "Mi tarjeta" });
+    assert.match(pantalla.leer(), /Revisa los datos/);
+    assert.equal(buscarPorProp(pantalla.arbol(), "type", "submit")[0]?.disabled, false, "se puede volver a intentar");
+    assert.equal((pantalla.accion.llamadas[0]?.[0] as FormData).get("codigo"), "NUEVO10");
+  });
+
+  test(`${nombre}: el redirect del guardado llega a Next`, async () => {
+    const [envio] = await (await abrir(REDIRECT)).enviar();
+    assert.equal(envio?.status === "rejected" && envio.reason, REDIRECT);
+  });
+}
+
+test("cupón: si la llamada se corta, se dice y el botón vuelve", async () => {
+  const pantalla = await cupon(CORTE);
+  const [envio] = await pantalla.enviar({ codigo: "NUEVO10" });
+  assert.equal(envio?.status, "fulfilled", "lanzar aquí cambia la pantalla por la de error");
+  assert.match(pantalla.leer(), /No sabemos si el cupón se creó/);
+  assert.equal(buscarPorProp(pantalla.arbol(), "type", "submit")[0]?.disabled, false);
+});
+
+const canje = (respuesta: Respuesta) =>
+  montar("app/seller/lealtad/confirmar-canje-form.tsx", "ConfirmarCanjeForm", {}, { archivo: "./actions", nombre: "confirmarCanje" }, respuesta);
+
+async function escribirCodigo(pantalla: Awaited<ReturnType<typeof canje>>) {
+  (pantalla.primero("input").onChange as (evento: object) => void)({ target: { value: "123456" } });
+  await pantalla.enviar();
+}
+
+test("canje: si la llamada se corta, se dice y el código sigue escrito para repetirlo", async () => {
+  const pantalla = await canje(CORTE);
+  await escribirCodigo(pantalla);
+  assert.match(pantalla.leer(), /Vuelve a tocar «Confirmar canje» con el mismo código/);
+  assert.equal(pantalla.primero("input").value, "123456");
+  assert.deepEqual([pantalla.avisos, pantalla.refrescos.llamadas], [[], []], "no se da por hecho");
+});
+
+test("canje: confirmado, dice qué entregar y a quién", async () => {
+  const pantalla = await canje({ success: true, cliente: "Ana", premio: "1 café", repetido: false });
+  await escribirCodigo(pantalla);
+  assert.match(pantalla.leer(), /Entrega\s+1 café\s+a\s+Ana/);
+  assert.equal(pantalla.primero("input").value, "");
+});
+
+const EVENTO = { id: "e1", tipo: "earn", sellos: 1, motivo: null, created_at: "2026-12-01T18:00:00Z", cliente: "Ana", revertido: false };
+const VENTA = { sale_id: "v1", created_at: "2026-12-01T18:00:00Z", error: null };
+
+for (const [nombre, ruta, componente, props, accion, botones] of [
+  ["publicar el programa", "app/seller/lealtad/estado-programa.tsx", "EstadoPrograma", { status: "borrador" }, "cambiarEstadoPrograma", ["Publicar programa"]],
+  ["revertir un movimiento", "app/seller/lealtad/actividad-lista.tsx", "ActividadLista", { eventos: [EVENTO] }, "revertirEvento", ["Revertir", "Confirmar reversa"]],
+  ["registrar un sello", "app/seller/lealtad/ventas-sin-sello.tsx", "VentasSinSello", { ventas: [VENTA] }, "selloDesdeVenta", ["Registrar sello"]],
+] as const) {
+  test(`${nombre}: si la llamada se corta, se avisa y se puede seguir`, async () => {
+    const pantalla = await montar(ruta, componente, props, { archivo: "./actions", nombre: accion }, CORTE);
+    for (const boton of botones) await pantalla.tocar(boton);
+    assert.equal(pantalla.accion.llamadas.length, 1);
+    assert.deepEqual(pantalla.avisos, [MENSAJE_SIN_RESPUESTA]);
+    assert.deepEqual(pantalla.refrescos.llamadas, []);
+    await pantalla.tocar(botones[botones.length - 1]!);
+    assert.equal(pantalla.accion.llamadas.length, 2, "el botón sigue vivo");
+  });
+}
