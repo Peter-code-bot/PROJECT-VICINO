@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import { BottomSheet } from "@/components/product/bottom-sheet";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
+import { unirPorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 import { textoCupo, type AsistenteLeido, type EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { cargarAsistentes } from "@/app/(marketplace)/comunidades/acciones-eventos";
 
@@ -16,13 +17,13 @@ interface AsistentesSheetProps {
   onClose: () => void;
 }
 
-type Pagina = { ok: true; items: AsistenteLeido[]; cursor: string | null } | { ok: false; error: string };
+type Pagina = { ok: true; items: AsistenteLeido[]; cursor: CursorPersona | null } | { ok: false; error: string };
 
 const CLASE_BOTON =
   "inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-[color:var(--card-2)] px-3.5 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-50";
 
-/** Una pagina de asistentes; nunca lanza. `desde` viaja tal cual lo dio la base. */
-async function pedirPagina(eventId: string, desde?: string): Promise<Pagina> {
+/** Una pagina de asistentes; nunca lanza. `desde` (fecha y user_id) viaja tal cual lo dio la base. */
+async function pedirPagina(eventId: string, desde?: CursorPersona): Promise<Pagina> {
   try {
     const r = await cargarAsistentes(eventId, desde);
     return "error" in r ? { ok: false, error: r.error } : { ok: true, items: r.data.items, cursor: r.data.cursor };
@@ -61,7 +62,7 @@ export function AsistentesSheet({ evento, open, onClose }: AsistentesSheetProps)
 
 function ListaAsistentes({ eventId }: { eventId: string }) {
   const [items, setItems] = useState<AsistenteLeido[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<CursorPersona | null>(null);
   const [estado, setEstado] = useState<"cargando" | "listo" | "error">("cargando");
   const [error, setError] = useState<string | null>(null);
   const [cargandoMas, setCargandoMas] = useState(false);
@@ -113,10 +114,7 @@ function ListaAsistentes({ eventId }: { eventId: string }) {
       return;
     }
     // Sin repetir a nadie si una fila llega en dos paginas.
-    setItems((actuales) => {
-      const vistos = new Set(actuales.map((a) => a.user_id));
-      return [...actuales, ...p.items.filter((a) => !vistos.has(a.user_id))];
-    });
+    setItems((actuales) => unirPorPersona(actuales, p.items));
     setCursor(p.cursor);
   }
 

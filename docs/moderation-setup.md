@@ -51,6 +51,11 @@ por email y flujo CSAM.
   esa conversación. Los de seguridad infantil no entran en el tope de 10: se
   guardan siempre y mandan hasta 10 correos por hora y cuenta. Al borrar el hilo de
   un evento, sus reportes pasan al evento y se cuentan otra vez.
+- `supabase/migrations/20261222170000_restauracion_y_resenas.sql`
+  Lo que se reportó por seguridad infantil lo restaura solo un admin. Quien ya
+  reportó algo por otro motivo lo puede reportar también por ese; a los 3 se oculta
+  por los demás motivos, y esos no suman. Las reseñas se moderan solo con los RPC
+  del panel: con la sesión nadie las borra.
 
 ### 1.2 API routes
 - `apps/web/app/api/reports/route.ts` (POST) — crea reportes con validación zod y
@@ -80,7 +85,9 @@ por email y flujo CSAM.
 - Sub-páginas: `/reviews`, `/listings`, `/users`, `/messages`,
   `/community-posts`, `/community-events`, `/critical`.
 - Componente compartido `report-row-actions.tsx` con acciones Resolver,
-  Restaurar, Desestimar (o las dos a la vez), Suspender (admin-only).
+  Restaurar, Desestimar (o las dos a la vez), Suspender (admin-only). Si lo
+  oculto se reportó por seguridad infantil, un moderador no lo restaura ni
+  cierra el reporte: la fila le dice que lo decide un admin.
 - Form CSAM `critical/critical-report-form.tsx` para registrar denuncia.
 
 ### 1.5 Legales
@@ -198,7 +205,8 @@ infantil`:
    - Email en `admin@vicinomarket.com`.
 
 ### 4.2 Auto-hide a 3 reportes
-1. Como A, B y C, reportar el mismo producto (3 cuentas distintas).
+1. Como A, B y C, reportar el mismo producto (3 cuentas distintas) con un motivo
+   que no sea «Seguridad infantil».
 2. Verificar `products_services.is_hidden = TRUE`.
 3. Verificar que el producto no aparece en `/buscar` para usuarios autenticados.
 
@@ -231,10 +239,17 @@ infantil`:
 1. Como A, reportar el mismo producto dos veces.
 2. El segundo intento responde 409 con toast informativo "Ya reportaste este
    contenido".
+3. Uno más, con motivo «Seguridad infantil», se guarda. Ese tampoco se repite.
 
 ### 4.8 Reportar a quien se acaba de bloquear
 1. Como A, abrir el perfil de B y elegir "⋯" → "Bloquear usuario".
 2. En ese mismo menú, "Reportar usuario" → motivo → enviar. Se guarda.
+
+### 4.9 Restaurar lo reportado por seguridad infantil
+1. Como moderador, abrir la cola del producto de 4.4: la fila dice que lo decide
+   un admin y no deja restaurarlo ni cerrar el reporte.
+2. Como admin, en esa misma fila, "Desestimar y restaurar": vuelve a verse y queda
+   en `audit_log`.
 
 ---
 
@@ -298,9 +313,12 @@ un falso negativo expone contenido CSAM real durante horas.
    hora desde la alerta. Si el reporte es abusivo:
    a. **Desestimar** el reporte en `/admin/moderation/users` (o el target
       type correspondiente). Esto cambia `reports.status='dismissed'`.
-   b. **Restaurar** el contenido desde la misma fila de su cola
-      («Desestimar y restaurar» hace las dos cosas); queda en `audit_log`.
-      Una cuenta la restaura un admin con la clave de seguridad del panel.
+   b. **Restaurar** el contenido desde la misma fila de su cola: «Desestimar y
+      restaurar» hace las dos cosas y queda en `audit_log`. Lo hace un admin, y
+      no con algo suyo: eso lo restaura otro admin. Una cuenta se restaura con la
+      clave de seguridad del panel. Las colas solo enseñan reportes abiertos: si
+      ya se desestimó sin restaurar, el contenido no sale en ninguna y hay que
+      restaurarlo con la RPC `moderate_set_content_hidden`.
    c. **Considerar suspender al reporter** si el patrón de abuso es
       reiterado (≥2 falsos positivos child_safety en 30 días).
 3. **`critical_reports` row queda registrado** (es inmutable post-Fase 5

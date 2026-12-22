@@ -356,7 +356,10 @@ async function miembros(acciones: Record<string, unknown>) {
       stubs: {
         [ACCIONES_MIEMBROS]: {
           cargarVetados: async () => ({
-            data: [{ user_id: "beto", nombre: "Beto", foto: "", vetado_at: "2026-12-20T08:00:00Z" }],
+            data: {
+              items: [{ user_id: "beto", nombre: "Beto", foto: "", vetado_at: "2026-12-20T08:00:00Z" }],
+              cursor: null,
+            },
           }),
           ...acciones,
         },
@@ -429,8 +432,8 @@ test("invitar: si el enlace se creo y se corta la lista, dice las dos cosas y no
   });
   await seccion.tocar("Crear enlace");
   await reposo();
-  // Sin la lista no se ve el enlace nuevo: el texto que se queda dice como verlo, para no crear otro.
-  const sinLista = "No se pudo cargar la lista. Vuelve a abrir Administrar para verla.";
+  // Sin la lista no se ve el enlace nuevo: el texto se queda junto a «Reintentar», para no crear otro.
+  const sinLista = "No se pudo cargar la lista. Revisa tu conexión.";
   assert.deepEqual(seccion.avisos, [
     ["mal", sinLista],
     ["bien", "Enlace creado"],
@@ -441,7 +444,7 @@ test("invitar: si el enlace se creo y se corta la lista, dice las dos cosas y no
 });
 
 test("invitar: si se corta «Revocar», el enlace no se da por revocado y el dialogo se puede cerrar", async () => {
-  const seccion = await invitar({ revocarInvitacion: cortada });
+  const seccion = await invitar({ revocarInvitacion: cortada, cargarInvitaciones: cortada });
   const dialogo = () =>
     seccion.uno("titulo", "Revocar enlace") as Props & { onConfirmar: () => void; onOpenChange: (abierto: boolean) => void };
   seccion.fila().onRevocar(seccion.fila().invitacion);
