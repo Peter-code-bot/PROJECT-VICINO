@@ -14,12 +14,23 @@ VICINO es un marketplace de proximidad mexicano. Producción en `https://vicinom
 |---|---|---|
 | Frontend | Next.js 16 (App Router) + TypeScript strict | RSC + Server Actions, no Pages Router |
 | UI | Tailwind CSS + shadcn/ui (componentes copiados en `apps/web/components/`) | No reinventar primitives |
-| Backend | Supabase Postgres + Auth + Storage + Edge Functions + pg_cron + pg_net | Service Role solo en Edge Functions, jamás en cliente |
+| Backend | Supabase Postgres + Auth + Storage + Edge Functions + pg_cron + pg_net | Service role solo en el servidor: las Edge Functions y, en la web, el cliente administrador `apps/web/lib/supabase/admin.ts` (`server-only`). Nunca en el navegador ni en código que llegue al bundle de cliente |
 | Monorepo | Turborepo + pnpm workspaces: `apps/web` + `packages/shared` | `@vicino/shared` exporta Zod validators + constants + utils + types |
 | Deploy web | Vercel Hobby, push a `master` → producción auto | Crons Vercel daily-only (Hobby limit) |
 | Crons sub-daily | Supabase `pg_cron` + `pg_net` con `vault.decrypted_secrets` | Patrón establecido en `supabase/migrations/20260531000001_pg_cron_schedules.sql` |
 | Mobile | Capacitor `com.vicino.mx`, WebView carga URL live `https://vicinomarket.com` | Pre-Play Store, Internal Track pendiente |
 | Observabilidad | Sentry web + Sentry Capacitor | Tags por action/step en `Sentry.captureException(...)` |
+
+> **Service role: regla puesta al día el 22-dic-2026.** Hasta esa fecha la fila Backend decía
+> «Service Role solo en Edge Functions, jamás en cliente». En el código de la web que se
+> despliega (`app/`, `lib/` y `components/` de `apps/web`) la usa solo código de servidor y
+> siempre a través de `lib/supabase/admin.ts`, el único archivo de esas carpetas que lee
+> `SUPABASE_SERVICE_ROLE_KEY`. La usan también procesos y herramientas que no se despliegan
+> con la web (por ejemplo `workers/product-media` y scripts locales). Para ver quién importa
+> el cliente administrador:
+> `git grep -l -E "from ['\"]@/lib/supabase/admin['\"]" -- apps/web`. El change que buscaba
+> sacarla del runtime de Vercel se archivó sin completar:
+> `openspec/changes/archive/2026-07-09-eradicate-vercel-service-role-key/`.
 
 ## 3. DB / Schema (workflow Camino 2 imperativo)
 

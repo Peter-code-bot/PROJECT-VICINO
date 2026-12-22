@@ -170,6 +170,34 @@ test("Android: el plugin de video no lee numeros con getLong", () => {
   assert.doesNotMatch(leer("android/app/src/main/java/com/vicino/mx/VicinoVideoPlugin.java"), /\.getLong\(/);
 });
 
+test("iPhone: el plugin de video guarda el archivo con extension", () => {
+  // AVFoundation elige como leer un archivo por su extension: con uno llamado «input» no ve
+  // ninguna pista y la app rechazaba todos los videos. Guardar y borrar usan el mismo nombre.
+  const plugin = leer("ios/App/App/VicinoVideoPlugin.swift");
+  assert.match(plugin, /inputName = "input\.mov"/);
+  assert.equal(plugin.match(/appendingPathComponent\((Self|VicinoVideoPlugin)\.inputName\)/g)?.length, 2);
+  assert.doesNotMatch(plugin, /"input"/);
+});
+
+test("iPhone: el video convertido regresa por el puente, no por una direccion", () => {
+  // La pagina es https y el iPhone no le deja leer capacitor://. Se probo el 22-dic-2026 en iOS 26.5:
+  // con .mp4, por rangos y con otra extension, la lectura muere con «Load failed».
+  const plugin = leer("ios/App/App/VicinoVideoPlugin.swift");
+  assert.match(plugin, /CAPPluginMethod\(name: "readChunk", returnType: CAPPluginReturnPromise\)/);
+  assert.match(plugin, /@objc func readChunk\(_ call: CAPPluginCall\)/);
+  assert.match(plugin, /guard session\.ready,/, "solo se lee un video ya revisado");
+  assert.match(plugin, /read\(upToCount: self\.chunkMax\)/, "nunca cruza el video entero en un mensaje");
+  assert.doesNotMatch(plugin, /"uri":/);
+  // Con «uri» la pagina sabe que es Android, que si puede leer el archivo por su direccion.
+  assert.match(leer("android/app/src/main/java/com/vicino/mx/VicinoVideoPlugin.java"), /\.put\("uri",/);
+});
+
+test("iPhone: el plugin de video lee el tamano del disco, no el que URL guardo", () => {
+  // URL se queda con la primera lectura fuera del hilo principal. La primera llega con el
+  // archivo recien creado, asi que el plugin leia 0 y rechazaba todo lo que convertia.
+  assert.doesNotMatch(leer("ios/App/App/VicinoVideoPlugin.swift"), /SizeKey/);
+});
+
 test("Android: la version de tienda sale con el codigo reducido", () => {
   // Google Play lo pide desde el 15-feb-2027 a las apps con mas de 10 MB de
   // codigo compilado (VICINO: 15.5 MB en el AAB 9): al menos 25 % de ofuscacion,
