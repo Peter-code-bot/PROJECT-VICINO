@@ -242,7 +242,7 @@ test("comunidad privada: invitado recibe redirect a /login y .ics 401 sin consul
 
   const { page, consultas: cPage } = await cargarPagina(opts);
   const meta = await page.generateMetadata({ params: Promise.resolve({ id: COMUNIDAD, eventId: EVENTO }) });
-  assert.equal(meta.title, "Evento — Comunidades VICINO");
+  assert.equal(meta.title, "Evento — Comunidades");
   assert.deepEqual(meta.robots, { index: false, follow: false });
 
   await assert.rejects(
@@ -272,7 +272,7 @@ test("comunidad oculta/archivada, evento moderado o de otra comunidad: 404 para 
   ] as const) {
     const { page } = await cargarPagina(opts);
     const meta = await page.generateMetadata({ params: Promise.resolve({ id: COMUNIDAD, eventId: EVENTO }) });
-    assert.equal(meta.title, "Evento — Comunidades VICINO", caso);
+    assert.equal(meta.title, "Evento — Comunidades", caso);
     assert.deepEqual(meta.robots, { index: false, follow: false }, caso);
     await assert.rejects(
       page.default({ params: Promise.resolve({ id: COMUNIDAD, eventId: EVENTO }) }),
@@ -291,7 +291,7 @@ test("comunidad oculta/archivada, evento moderado o de otra comunidad: 404 para 
 test("pagina y .ics publicos: invitado ve EventoDetalle con CTA de cuenta, metadata SEO y descarga .ics 200", async () => {
   const { page } = await cargarPagina({});
   const meta = await page.generateMetadata({ params: Promise.resolve({ id: COMUNIDAD, eventId: EVENTO }) });
-  assert.equal(meta.title, "Mercado de Fin de Semana · Bazar Centro Puebla — VICINO");
+  assert.equal(meta.title, "Mercado de Fin de Semana · Bazar Centro Puebla");
   assert.match(String(meta.description), /24\/12\/2026, 7:30 p\.m\. – 11:30 p\.m\./);
   assert.match(String(meta.description), /Parque El Carmen/);
   assert.match(String(meta.description), /Organiza Colectivo Bazar Puebla/);
@@ -335,7 +335,7 @@ test("evento cancelado publico: la vista previa del enlace lo dice antes que la 
     evento: crearEventoBase({ cancelado_at: "2026-12-10T10:00:00Z" }),
   });
   const meta = await page.generateMetadata({ params: Promise.resolve({ id: COMUNIDAD, eventId: EVENTO }) });
-  assert.equal(meta.title, "Cancelado: Mercado de Fin de Semana · Bazar Centro Puebla — VICINO");
+  assert.equal(meta.title, "Cancelado: Mercado de Fin de Semana · Bazar Centro Puebla");
   assert.equal(meta.openGraph?.title, "Cancelado: Mercado de Fin de Semana · Bazar Centro Puebla");
   assert.match(String(meta.description), /^Cancelado: 24\/12\/2026/);
   assert.equal(meta.openGraph?.description, meta.description);

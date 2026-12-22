@@ -34,7 +34,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const resultado = await leerEventoPublicoDelRequest(id, eventId);
   if (resultado.estado !== "publico") {
     return {
-      title: "Evento — Comunidades VICINO",
+      title: "Evento — Comunidades",
       robots: { index: false, follow: false },
     };
   }
@@ -57,7 +57,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const description = `${aviso}${detalles || `${evento.titulo} en ${evento.community_nombre}`}`;
 
   return {
-    title: `${title} — VICINO`,
+    title,
     description,
     alternates: { canonical: url },
     robots: cancelado ? { index: false, follow: false } : undefined,

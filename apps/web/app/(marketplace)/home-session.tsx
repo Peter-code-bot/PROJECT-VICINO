@@ -92,7 +92,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
       </div>
     );
   }
-  const { feed, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, showGeoEmptyState, followingPosts, followedStoresData, noFollows, nearbyStores, comunidades, guestPreview, user } = data;
+  const { feed, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, showGeoEmptyState, followingPosts, followingTruncated, followedStoresData, noFollows, nearbyStores, comunidades, guestPreview, user } = data;
   const subTabComunidades = search.get("tab") === "mias" ? "mias" : search.get("tab") === "descubrir" ? "descubrir" : "muro";
   const firstSelectedCategory = (search.get("cats") ?? "").split(",").find(slug => categoryCarousels.some(([available]) => available === slug));
   return (
@@ -510,7 +510,9 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
               )}
               {followingPosts.length > 0 && (
                 <div className="py-8 text-center text-[14px] text-[color:var(--fg-muted)]">
-                  Estás al día · nada nuevo por ahora
+                  {followingTruncated
+                    ? `Las ${followingPosts.length} más recientes · entra a una tienda para ver más`
+                    : "Estás al día · nada nuevo por ahora"}
                 </div>
               )}
             </div>

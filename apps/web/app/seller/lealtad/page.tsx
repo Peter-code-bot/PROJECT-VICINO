@@ -13,7 +13,7 @@ import { ActividadLista } from "./actividad-lista";
 import { VentasSinSello } from "./ventas-sin-sello";
 import { etiquetaCanje } from "@/lib/lealtad/etiquetas";
 
-export const metadata = { title: "Tarjeta de lealtad — VICINO" };
+export const metadata = { title: "Tarjeta de lealtad" };
 
 const ESTADOS: Record<string, string> = {
   borrador: "Borrador",

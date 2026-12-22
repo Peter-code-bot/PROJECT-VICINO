@@ -1,9 +1,12 @@
 /**
- * «Siguiendo» no anuncia distancias que nadie midió.
+ * «Siguiendo» no anuncia distancias que nadie midió, ni dice «Estás al día» si no lo sabe.
  *
  * Las tiendas sugeridas decían «A 2 km de ti» y las publicaciones de las
  * tiendas seguidas «A 2.5 km»: dos textos fijos, iguales para todas. Las
  * consultas de esa pestaña no traen ninguna distancia (lib/home-session-data.ts).
+ *
+ * Y como la lista trae como mucho 50, quien sigue tiendas con más leía al final que ya
+ * no había nada nuevo.
  *
  * Se pinta la pantalla real; de sus piezas, las dos que se prueban aquí
  * (la tarjeta de la publicación y el avatar) también son las reales.
@@ -12,7 +15,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { cargarReal } from "./pruebas/cargar-real";
+import { cargarReal, sentryEspia } from "./pruebas/cargar-real";
+import { crearSupabaseFalso } from "./pruebas/supabase-falso";
 
 const DISTANCIA = /\d\s*(km|m)\b/;
 const FOTO = "https://proyecto.supabase.co/storage/v1/object/public/avatars/ana.jpg";
@@ -80,4 +84,34 @@ test("las publicaciones de las tiendas seguidas salen sin distancia", async () =
   const html = await siguiendoCon({ followingPosts: [publicacion] });
   assert.match(texto(html), /Pan de prueba/);
   assert.doesNotMatch(texto(html), DISTANCIA);
+});
+
+/** Lo que pinta «Siguiendo» cuando las tiendas seguidas tienen ese número de publicaciones. */
+async function siguiendoTiendasCon(publicaciones: number): Promise<string> {
+  const { cliente } = crearSupabaseFalso({
+    usuario: { id: "u1" },
+    tablas: {
+      store_follows: [{ store_id: "t1", profiles: tienda("t1", "Ana", null) }],
+      products_services: Array.from({ length: publicaciones }, (_, i) => ({ ...publicacion, id: `p${i}`, slug: `pan-${i}` })),
+    },
+  });
+  const { getHomeSession } = await cargarReal<typeof import("./home-session-data")>("lib/home-session-data.ts", {
+    stubs: {
+      "next/headers": { cookies: async () => ({ get: () => undefined }) },
+      "@/lib/supabase/server": { createClient: async () => cliente },
+      "@sentry/nextjs": sentryEspia(),
+    },
+  });
+  const { value } = await getHomeSession({ feed: "following" }, { supabase: cliente, user: { id: "u1" } } as never);
+  return texto(await siguiendoCon(value));
+}
+
+test("con 49 publicaciones llegaron todas: «Estás al día»", async () => {
+  assert.match(await siguiendoTiendasCon(49), /Estás al día · nada nuevo por ahora/);
+});
+
+test("con 51 solo llegan 50: no dice «Estás al día», dice que son las más recientes", async () => {
+  const leido = await siguiendoTiendasCon(51);
+  assert.doesNotMatch(leido, /Estás al día/);
+  assert.match(leido, /Las 50 más recientes · entra a una tienda para ver más/);
 });
