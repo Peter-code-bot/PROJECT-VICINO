@@ -99,6 +99,11 @@ test("cada categoría va de lo más cercano a lo más lejano y las filas no camb
   );
 });
 
+test("una categoría con más de 100 publicaciones también sale entera por cercanía", async () => {
+  const { categoryCarousels } = await inicio(alReves(120));
+  assert.deepEqual(categoryCarousels.map(([slug, lista]) => [slug, leer(lista)]), [["comida", seguidas(120, 1)]]);
+});
+
 test("el campus también va de lo más cercano a lo más lejano, y solo trae lo del campus", async () => {
   const { universityProducts, universityCarousels } = await inicio([
     publicada("ajena", 0, 10),
