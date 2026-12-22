@@ -19,6 +19,7 @@ import {
   nuevoEvento, nuevoMensaje, nuevoProducto, nuevoReporte, permisosYPoliticas, rechaza, revertir,
 } from "./lib/pglite-moderacion";
 import { correos, crearBaseDeReportes, fallaAlCambiar } from "./lib/pglite-reportes";
+import { RECHAZOS_DE_REPORTE } from "../apps/web/lib/moderation/rechazos-de-reporte";
 
 const NOMBRE = "20261222160000_reportes_comprobados";
 const MIGRACION = `supabase/migrations/${NOMBRE}.sql`;
@@ -224,6 +225,23 @@ async function main() {
       const evento = await nuevoEvento(db, beto, await nuevaComunidad(db, beto));
       await comoUsuario(db, ana, () => db.query(REPORTAR, [ana, "community_event", evento.id, "spam"]));
       assert.equal(await tieneCandado("community_events", evento.id), false);
+    });
+
+    await prueba("la app reconoce cada texto con el que la base rechaza un reporte", async () => {
+      const propio = await nuevoProducto(db, ana);
+      const ajenos = await Promise.all(Array.from({ length: POR_HORA + 1 }, () => nuevoProducto(db, vende)));
+      await comoUsuario(db, ana, async () => {
+        for (const id of ajenos.slice(0, POR_HORA)) await db.query(REPORTAR, [ana, "listing", id, "spam"]);
+        await db.query(REPORTAR, [ana, "listing", ajenos[POR_HORA], "child_safety"]);
+        for (const [codigo, id, motivo] of [
+          ["PT403", propio, "child_safety"], ["PT404", randomUUID(), "child_safety"],
+          ["23505", ajenos[0], "child_safety"], ["PT429", ajenos[POR_HORA], "spam"],
+        ] as Array<[string, string, string]>) {
+          const rechazo = RECHAZOS_DE_REPORTE[codigo];
+          assert.ok(rechazo, codigo);
+          await rechaza(db, REPORTAR, [ana, "listing", id, motivo], codigo, rechazo.enLaBase);
+        }
+      });
     });
 
     await prueba("el comentario cabe en 500 caracteres, como en la app", async () => {

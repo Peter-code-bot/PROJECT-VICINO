@@ -47,8 +47,9 @@ import {
   getClientIp,
   reportIpRateLimit,
   reportRateLimit,
-  writeRateLimit,
+  reportUrgenteRateLimit,
 } from "@/lib/rate-limit";
+import { RECHAZOS_DE_REPORTE } from "@/lib/moderation/rechazos-de-reporte";
 import { createReportSchema, type ReportReason } from "@vicino/shared";
 
 // El esquema vive en packages/shared (validators/moderation.ts) y es el MISMO
@@ -58,14 +59,6 @@ import { createReportSchema, type ReportReason } from "@vicino/shared";
 const reportSchema = createReportSchema;
 
 const DEMASIADOS_REPORTES = "Has enviado demasiados reportes. Espera un momento e intenta de nuevo.";
-
-/** Lo que la base rechaza al guardar, por su codigo, y lo que se contesta. */
-const RECHAZOS: Record<string, { status: number; error: string }> = {
-  "23505": { status: 409, error: "Ya reportaste este contenido. Lo revisaremos pronto." },
-  PT403: { status: 403, error: "No puedes reportar tu propio contenido." },
-  PT404: { status: 404, error: "El contenido reportado no existe o fue eliminado." },
-  PT429: { status: 429, error: DEMASIADOS_REPORTES },
-};
 
 export async function POST(request: Request): Promise<Response> {
   const supabase = await createClient();
@@ -128,7 +121,7 @@ export async function POST(request: Request): Promise<Response> {
     .single();
 
   if (error) {
-    const rechazo = RECHAZOS[error.code];
+    const rechazo = RECHAZOS_DE_REPORTE[error.code];
     if (rechazo) {
       return NextResponse.json({ error: rechazo.error }, { status: rechazo.status });
     }
@@ -149,7 +142,7 @@ export async function POST(request: Request): Promise<Response> {
 // cuantos correos mandan.
 async function hayCupo(request: Request, userId: string, reason: ReportReason): Promise<boolean> {
   if (reason === "child_safety") {
-    return (await enforce(writeRateLimit, `report-seguridad:${userId}`)).ok;
+    return (await enforce(reportUrgenteRateLimit, `report-urgente:${userId}`)).ok;
   }
   const porCuenta = await enforce(reportRateLimit, `report:${userId}`);
   const porIp = await enforce(reportIpRateLimit, `report-ip:${getClientIp(request.headers)}`);

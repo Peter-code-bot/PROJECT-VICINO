@@ -19,7 +19,7 @@ const REPORTE = "00000000-0000-4000-8000-000000000003";
 /** Los límites que usa la ruta, con la clave que gasta cada uno. */
 const POR_CUENTA = `10 por hora, report:${PERSONA}`;
 const POR_IP = "30 por hora, report-ip:192.0.2.1";
-const POR_MINUTO = `30 por minuto, report-seguridad:${PERSONA}`;
+const URGENTE = `30 por minuto, report-urgente:${PERSONA}`;
 
 interface Intento {
   cuerpo?: Record<string, unknown>;
@@ -40,7 +40,7 @@ async function reportar({ cuerpo, alGuardar, agotado }: Intento = {}) {
       "@/lib/rate-limit": {
         reportRateLimit: "10 por hora",
         reportIpRateLimit: "30 por hora",
-        writeRateLimit: "30 por minuto",
+        reportUrgenteRateLimit: "30 por minuto",
         getClientIp: () => "192.0.2.1",
         enforce: async (limite: string, clave: string) => {
           const cupo = `${limite}, ${clave}`;
@@ -116,11 +116,36 @@ test("un reporte cualquiera gasta su cupo por hora, de la cuenta y de la IP; sin
 test("uno de seguridad infantil no lleva los topes por hora, solo el de 30 por minuto", async () => {
   const { respuesta, cupos } = await reportar({ cuerpo: { reason: "child_safety" } });
   assert.equal(respuesta.status, 201);
-  assert.deepEqual(cupos, [POR_MINUTO]);
+  assert.deepEqual(cupos, [URGENTE]);
 
-  const enBucle = await reportar({ cuerpo: { reason: "child_safety" }, agotado: POR_MINUTO });
+  const enBucle = await reportar({ cuerpo: { reason: "child_safety" }, agotado: URGENTE });
   assert.equal(enBucle.respuesta.status, 429);
   assert.deepEqual(enBucle.peticiones, []);
+});
+
+test("el límite de los de seguridad infantil no guarda quién los manda", async () => {
+  const creados: Array<Record<string, unknown>> = [];
+  class Ratelimit {
+    static slidingWindow = (cuantos: number, ventana: string) => `${cuantos} por ${ventana}`;
+    constructor(opciones: Record<string, unknown>) {
+      creados.push(opciones);
+    }
+  }
+  const llaves = { UPSTASH_REDIS_REST_URL: "https://sintetico.invalid", UPSTASH_REDIS_REST_TOKEN: "sintetico" };
+  const antes = Object.keys(llaves).map((llave) => [llave, process.env[llave]] as const);
+  Object.assign(process.env, llaves);
+  try {
+    await cargarReal("lib/rate-limit.ts", {
+      stubs: { "@upstash/ratelimit": { Ratelimit }, "@upstash/redis": { Redis: { fromEnv: () => ({}) } } },
+    });
+  } finally {
+    for (const [llave, valor] of antes) {
+      if (valor === undefined) delete process.env[llave];
+      else process.env[llave] = valor;
+    }
+  }
+  const urgente = creados.find((opciones) => opciones.prefix === "rl:report-urgente");
+  assert.deepEqual([urgente?.limiter, urgente?.analytics], ["30 por 1 m", false]);
 });
 
 test("un cuerpo que no vale responde 400 sin gastar cupo ni guardar nada", async () => {
