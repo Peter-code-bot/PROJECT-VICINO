@@ -180,8 +180,8 @@ export default async function CitaDetailPage({ params }: PageProps) {
             </div>
           </Link>
         ) : (
-          <div className="flex items-center gap-3 p-4 border-b border-border opacity-60">
-            <div className="w-14 h-14 rounded-xl bg-muted flex items-center justify-center shrink-0">
+          <div className="flex items-center gap-3 p-4 border-b border-border">
+            <div className="w-14 h-14 rounded-xl bg-muted flex items-center justify-center shrink-0 opacity-60">
               <Calendar size={20} className="text-muted-foreground" />
             </div>
             {/* En pausa, oculta o borrada: a quien agendo, la base no le dice cual. */}

@@ -88,6 +88,8 @@ test("con la publicacion en pausa, no dice que se elimino", async () => {
   const comprador = await detalle({ filas: enPausa });
   assert.doesNotMatch(comprador, /eliminada/);
   assert.match(comprador, /Esta publicación ya no está visible\. Escríbele al vendedor para confirmar el lugar\./);
+  // El aviso tiene que leerse: se atenua el icono, no el texto.
+  assert.doesNotMatch(comprador, /opacity-60"><div/);
   assert.match(await lista({ filas: enPausa }), /Publicación que ya no está visible/);
   // A quien vende, o si la cita ya paso o se cancelo, no hay lugar que confirmar.
   const cancelada = [cita({ products_services: null, status: "cancelled" })];
