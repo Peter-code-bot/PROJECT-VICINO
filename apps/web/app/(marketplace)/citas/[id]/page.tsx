@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { primaryCategorySlug } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
-import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
+import { diaSiguiente, partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { CancelAppointmentButton } from "@/components/appointments/cancel-appointment-button";
@@ -90,12 +90,13 @@ export default async function CitaDetailPage({ params }: PageProps) {
 
   const [sh, sm] = cita.appointment_start.split(":").map(Number);
   const [eh, em] = cita.appointment_end.split(":").map(Number);
-  const durationMin = ((eh ?? 0) * 60 + (em ?? 0)) - ((sh ?? 0) * 60 + (sm ?? 0));
+  // La de 23:30 a 00:30 termina al dia siguiente.
+  const pasaDeMedianoche = cita.appointment_end <= cita.appointment_start;
+  const durationMin = ((eh ?? 0) * 60 + (em ?? 0)) - ((sh ?? 0) * 60 + (sm ?? 0)) + (pasaDeMedianoche ? 24 * 60 : 0);
 
   const ahora = partesEnPuebla(new Date().toISOString());
-  const isPast =
-    cita.appointment_date < ahora.fecha ||
-    (cita.appointment_date === ahora.fecha && cita.appointment_end < ahora.hora);
+  const termina = pasaDeMedianoche ? diaSiguiente(cita.appointment_date) : cita.appointment_date;
+  const isPast = `${termina} ${cita.appointment_end}` < `${ahora.fecha} ${ahora.hora}`;
   const isUpcoming = cita.status === "confirmed" && !isPast;
   const isCompleted = cita.status === "completed";
 
