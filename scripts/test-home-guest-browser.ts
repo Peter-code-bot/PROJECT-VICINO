@@ -65,7 +65,7 @@ async function main() {
   const cssFile = path.join(web, "app/globals.css");
   const postcss = createRequire(req.resolve("@tailwindcss/postcss"))("postcss");
   const { css } = await postcss([req("@tailwindcss/postcss")({ base: web })]).process(readFileSync(cssFile, "utf8"), { from: cssFile });
-  const browser = await (process.env.TEST_BROWSER === "webkit" ? webkit : chromium).launch({ headless: true });
+  const browser = process.env.TEST_BROWSER === "webkit" ? await webkit.launch({ headless: true }) : await chromium.launch({ channel: "chrome", headless: true });
   let passed = 0;
   const metricFailures: string[] = [];
   try {
@@ -162,8 +162,10 @@ async function main() {
       await assertLogin("/?feed=solicitudes"); pass("request creation has no automatic effect");
       await mount("/?feed=solicitudes");
       const card = page.getByRole("link").filter({ has: page.getByRole("heading", { name: "Busco una silla", exact: true }) });
-      await expect(card).toHaveAttribute("href", `/login?next=${encodeURIComponent(`/solicitudes/${requestId}`)}`);
-      await card.click(); await assertLogin(`/solicitudes/${requestId}`); pass("request card anchor carries exact detail context");
+      // Con returnTo, al entrar se vuelve a la lista de Solicitudes y no al inicio.
+      const detalle = `/solicitudes/${requestId}?returnTo=${encodeURIComponent("/?feed=solicitudes")}`;
+      await expect(card).toHaveAttribute("href", `/login?next=${encodeURIComponent(detalle)}`);
+      await card.click(); await assertLogin(detalle); pass("request card anchor carries exact detail context");
 
       await mount("/?feed=comunidades&tab=descubrir");
       const community = page.locator("[data-guest-preview] article a").first();

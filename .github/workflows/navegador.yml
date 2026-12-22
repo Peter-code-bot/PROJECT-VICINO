@@ -91,3 +91,43 @@ jobs:
           path: ${{ runner.temp }}/capturas
           if-no-files-found: ignore
           retention-days: 3
+
+  # Los guiones que arman su propia pagina con componentes reales. No usan el
+  # corredor de Playwright, asi que no caben en las configuraciones de arriba.
+  guiones:
+    name: Guiones en Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      # Dos miden texto con Inter y Outfit de verdad, y las saca next/font al compilar.
+      - name: Compilar
+        working-directory: apps/web
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://supabase-falso.invalid
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: falsa
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: pnpm exec next build --webpack
+
+      # Corren todos aunque falle uno, para ver todos los rojos de una vez.
+      - name: Pintar y probar
+        run: |
+          rojo=0
+          for guion in s02a-browser s04b-browser s11-filters-browser s12-filters-browser \
+            location-home-refresh home-guest-browser product-optional-browser university; do
+            echo "##### $guion"
+            timeout 240 pnpm exec tsx "scripts/test-$guion.ts" || { rojo=1; echo "::error title=Guion en rojo::test-$guion.ts"; }
+          done
+          exit $rojo

@@ -1,11 +1,13 @@
 /** Production UI/query construction with synthetic Auth/DB/router boundaries. No remote writes. */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 const web = path.resolve(__dirname, "../apps/web");
 const req = createRequire(path.join(web, "package.json"));
 const esbuild = req(req.resolve("esbuild", { paths: [req.resolve("tsx")] }));
+const postcss = req(req.resolve("postcss", { paths: [req.resolve("@tailwindcss/postcss")] }));
+const tailwind = req("@tailwindcss/postcss");
 const { chromium, expect } = req("@playwright/test");
 const output = path.join(web, "test-results/university");
 mkdirSync(output, { recursive: true });
@@ -23,6 +25,8 @@ async function main() {
   const server = await bundle(`import Page from './app/(marketplace)/buscar/page'; export const run=Page;`, {
     "server-only": "",
     "@/lib/supabase/server": "export const createClient=async()=>globalThis.universityFixture.client;",
+    // Quien esta verificado en cada universidad lo lee el cliente de servicio, no la sesion.
+    "@/lib/supabase/admin": "export const createAdminClient=()=>globalThis.universityFixture.client;",
     "@sentry/nextjs": "export const captureException=()=>{};",
     "next/headers": "export const cookies=async()=>({get:k=>k==='vicino_location'&&globalThis.universityFixture.geo?{value:'19.04,-98.2'}:undefined});",
     "next/link": "export default function Link(){return null;}",
@@ -89,10 +93,13 @@ async function main() {
     "next/link": "export default function Link({children,...props}){return <a {...props}>{children}</a>;}",
     "next/navigation": "import {useSyncExternalStore} from 'react';const push=history.pushState.bind(history);history.pushState=(...args)=>{push(...args);dispatchEvent(new Event('popstate'));};const subscribe=cb=>{addEventListener('popstate',cb);return()=>removeEventListener('popstate',cb);};export const useSearchParams=()=>new URLSearchParams(useSyncExternalStore(subscribe,()=>location.search));export const useRouter=()=>({push:url=>window.pushed=url});",
     "@/lib/haptics": "export const hapticSelection=async()=>{};",
+    // El de verdad arrastra el router viejo de Next, que no se puede empaquetar para el navegador.
+    "@sentry/nextjs": "module.exports=new Proxy({},{get:()=>()=>{}});",
     "@/hooks/use-search-history": "export const useSearchHistory=()=>({history:[],addQuery:()=>{},removeQuery:()=>{},clearAll:()=>{}});",
   }, "browser");
-  const cssPath = path.join(web, ".next/static/css");
-  const css = readdirSync(cssPath).filter(f => f.endsWith(".css")).map(f => readFileSync(path.join(cssPath, f), "utf8")).join("\n");
+  // Los estilos salen de globals.css, como en las demas: asi no hace falta compilar la app antes.
+  const cssPath = path.join(web, "app/globals.css");
+  const css = (await postcss([tailwind({ base: web })]).process(readFileSync(cssPath, "utf8"), { from: cssPath })).css;
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     for (const width of [390, 1280]) {

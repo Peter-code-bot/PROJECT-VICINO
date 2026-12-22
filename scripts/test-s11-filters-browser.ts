@@ -24,6 +24,8 @@ async function main() {
       }
       export const useRouter=()=>useContext(Context).router;
       export const useSearchParams=()=>useContext(Context).params;`,
+    // El de verdad arrastra el router viejo de Next, que no se puede empaquetar para el navegador.
+    "@sentry/nextjs": `module.exports=new Proxy({},{get:()=>()=>{}});`,
     "@/hooks/use-search-suggestions": `export const useSearchSuggestions=()=>({suggestions:[],loading:false});`,
   };
   const bundle = await esbuild.build({

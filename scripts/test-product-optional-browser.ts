@@ -75,8 +75,10 @@ async function main(){
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
  const origin=`http://127.0.0.1:${(server.address() as any).port}`;
  let cases=0;const measurements:any[]=[];const failures:any[]=[];const pass=(name:string)=>{cases++;console.log('PASS '+cases+' '+name)};
- try{for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]] as const){
- const browser=await engine.launch({headless:true});
+ // GitHub solo trae Chrome. En una maquina con WebKit de Playwright: TEST_BROWSER=webkit.
+ const motores=process.env.TEST_BROWSER==='webkit'?[['chromium',chromium],['webkit',webkit]] as const:[['chromium',chromium]] as const;
+ try{for(const [engineName,engine] of motores){
+ const browser=await engine.launch(engineName==='chromium'?{channel:'chrome',headless:true}:{headless:true});
  try{const page=await browser.newPage();const errors:string[]=[];page.on('pageerror',(e:any)=>errors.push(String(e)));
  await page.goto(origin);await expect(page.locator('#mobile h1')).toHaveText('Producto de prueba');
  for(const [width,theme] of [[375,'light'],[375,'dark'],[390,'light'],[390,'dark'],[1280,'light'],[1280,'dark']] as const){

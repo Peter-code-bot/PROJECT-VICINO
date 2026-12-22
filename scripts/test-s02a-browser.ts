@@ -60,7 +60,7 @@ async function main() {
     } }],
   });
   const engine = process.env.TEST_BROWSER === "webkit" ? webkit : chromium;
-  const browser = await engine.launch({ headless: true });
+  const browser = await engine.launch(engine === chromium ? { channel: "chrome", headless: true } : { headless: true });
   let passed = 0;
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 812 }]) {
