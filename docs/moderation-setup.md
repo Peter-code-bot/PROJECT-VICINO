@@ -210,17 +210,24 @@ Los agregados de `/admin/estadisticas` piden solo el rol
 (`actividad_panel_privada.es_admin_panel()`).
 
 **Sesiones:** al configurarlo se cierran las demás sesiones de esa cuenta.
-Desde entonces, una sesión nueva sin código dura 15 minutos, también en la app;
-con el código, lo de siempre. El plazo lo pone Supabase (Authentication →
-Multi-Factor → «Limit duration of AAL1 sessions») y no depende del interruptor.
+Desde entonces, cada vez que entra (contraseña, Google o Apple; en la web y en
+la app) VICINO le pide el código en `/segundo-factor` y de ahí la lleva a donde
+iba. Sin el código, esa sesión dura 15 minutos; con él, lo de siempre. El plazo
+lo pone Supabase (Authentication → Multi-Factor → «Limit duration of AAL1
+sessions») y no depende del interruptor.
+
+**Teléfono nuevo:** con el viejo todavía a la mano, en `/segundo-factor` →
+«Quitar el segundo factor», y luego se configura otra vez en
+`/admin/segundo-factor`.
 
 **Teléfono perdido:** en el Dashboard de Supabase, Authentication → Users → la
 cuenta → Danger zone → «Remove MFA factors». Si fue un robo, que cambie también
 su contraseña.
 
-**Si alguien deja de ser admin:** quítale también el segundo factor, ahí mismo.
-Con él puesto y sin el rol, sus sesiones duran 15 minutos y ya no tiene dónde
-escribir el código.
+**Si alguien deja de ser admin:** al quitarle el rol en `/admin/users` se borra
+también su segundo factor. Si el rol se quitó por SQL, o el borrado falló (queda
+en Sentry), se le sigue pidiendo el código al entrar: lo quita esa persona en
+`/segundo-factor`, o tú como en el punto anterior.
 
 ---
 

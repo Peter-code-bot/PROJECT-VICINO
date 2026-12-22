@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Glass } from "glisse";
-import { Home } from "lucide-react";
+import { Home, KeyRound } from "lucide-react";
 import { AdminSidebar } from "./admin-sidebar";
 
 export function AdminShell({
@@ -21,6 +21,14 @@ export function AdminShell({
         <span className="font-[Georgia,serif] text-2xl italic leading-tight text-fg sm:text-3xl">
           {esAdmin ? "Panel de admin" : "Panel de moderación"}
         </span>
+        {esAdmin ? (
+          <Link href="/admin/segundo-factor" prefetch={false} className="ml-auto shrink-0 rounded-full">
+            <Glass className="regresar vidrio-plano flex h-11 min-w-11 items-center justify-center gap-2 rounded-full text-sm font-medium sm:px-4">
+              <KeyRound className="size-5" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only">Segundo factor</span>
+            </Glass>
+          </Link>
+        ) : null}
       </div>
 
       <div className="flex flex-1 flex-col gap-6 md:flex-row lg:gap-10">

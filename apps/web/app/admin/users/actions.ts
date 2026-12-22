@@ -69,12 +69,33 @@ export async function removeRole(userId: string, role: string, claveDeSeguridad?
   }
 
   // Mismo canal exclusivo de servidor; conserva el bloqueo del auto-retiro.
-  const { error } = await createAdminClient().rpc("admin_set_user_role_secure", {
+  const admin = createAdminClient();
+  const { error } = await admin.rpc("admin_set_user_role_secure", {
     p_actor_id: user.id,
     p_user_id: parsed.data.user_id,
     p_role: parsed.data.role,
     p_grant: false,
   });
   if (error) return { error: traducirError(error, "No se pudo quitar el rol. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "removeRole" } })) };
+  if (parsed.data.role === "admin") await quitarSegundoFactor(admin, parsed.data.user_id);
   return { success: true };
+}
+
+/**
+ * Quien deja de ser admin ya no lo necesita: con él puesto, cada vez que entre
+ * se le pediría un código. Si falla, el rol sigue quitado y la persona lo puede
+ * quitar en /segundo-factor.
+ */
+async function quitarSegundoFactor(admin: ReturnType<typeof createAdminClient>, userId: string): Promise<void> {
+  const { mfa } = admin.auth.admin;
+  try {
+    const { data, error } = await mfa.listFactors({ userId });
+    if (error) throw error;
+    for (const { id } of data.factors) {
+      const { error: alQuitar } = await mfa.deleteFactor({ id, userId });
+      if (alQuitar) throw alQuitar;
+    }
+  } catch (error) {
+    Sentry.captureException(error, { tags: { action: "removeRole", paso: "segundo_factor" } });
+  }
 }

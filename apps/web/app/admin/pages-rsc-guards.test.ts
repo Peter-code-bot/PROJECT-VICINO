@@ -210,7 +210,7 @@ test("moderator recibe 404 en todas las paginas admin-only y redirect a /admin/m
   assert.equal(overview.createAdminSpy.llamadas.length, 0);
 });
 
-test("layout pasa esAdmin=false al AdminShell para moderadores y esAdmin=true para admins; AdminShell propaga esAdmin", async () => {
+test("layout pasa esAdmin=false al AdminShell para moderadores y esAdmin=true para admins; AdminShell propaga esAdmin y solo a los admins les enlaza su segundo factor", async () => {
   const layoutMod = await cargarPagina("app/admin/layout.tsx", [{ role: "moderator" }]);
   const arbolMod = await layoutMod.componente({ children: null });
   const shellsMod = buscarElementos(arbolMod, layoutMod.AdminShellStub);
@@ -237,12 +237,14 @@ test("layout pasa esAdmin=false al AdminShell para moderadores y esAdmin=true pa
   assert.equal(sidebarsShellMod[0]?.props?.esAdmin, false);
   assert.ok(JSON.stringify(arbolShellMod).includes("Panel de moderación"));
   assert.ok(!JSON.stringify(arbolShellMod).includes("Panel de admin"));
+  assert.ok(!JSON.stringify(arbolShellMod).includes("/admin/segundo-factor"));
 
   const arbolShellAdmin = shellMod.AdminShell({ children: null, esAdmin: true });
   const sidebarsShellAdmin = buscarElementos(arbolShellAdmin, AdminSidebarShellStub);
   assert.equal(sidebarsShellAdmin.length, 1);
   assert.equal(sidebarsShellAdmin[0]?.props?.esAdmin, true);
   assert.ok(JSON.stringify(arbolShellAdmin).includes("Panel de admin"));
+  assert.ok(JSON.stringify(arbolShellAdmin).includes("/admin/segundo-factor"));
 });
 
 test("moderator en /admin/moderation nunca consulta critical_reports ni recibe banner CSAM", async () => {
