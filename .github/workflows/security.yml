@@ -500,6 +500,12 @@ jobs:
       - name: Disputas sin escritura del cliente
         run: pnpm exec tsx scripts/test-disputas-sin-insert.ts
 
+      # El aviso de confirmar una venta guarda el chat de esa venta (20261222180000) y
+      # la campana lo abre. La migracion parte del cuerpo vivo de la funcion y se niega
+      # si es otro.
+      - name: El aviso de una venta abre su chat
+        run: pnpm exec tsx scripts/test-aviso-de-venta-sql.ts
+
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos
       # scripts es node:test; cada uno sale distinto de 0 al primer fallo. Las
