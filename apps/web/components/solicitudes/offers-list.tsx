@@ -2,7 +2,7 @@
 
 import { publicProfileName } from "@vicino/shared";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { enlaceAlChat } from "@/lib/chat/entrada-chat";
@@ -48,6 +48,7 @@ export function OffersList({
   const [showForm, setShowForm] = useState(false);
   const [message, setMessage] = useState("");
   const [price, setPrice] = useState("");
+  const precioRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [localResponses, setLocalResponses] = useState<OfferData[]>(responses);
@@ -58,7 +59,10 @@ export function OffersList({
       return;
     }
     const precio = price ? parseFloat(price) : null;
-    if (precio !== null && (!Number.isFinite(precio) || precio < 0)) {
+    // Con «50-» el campo entrega un valor vacio: sin badInput saldria como
+    // una oferta sin precio, y una oferta enviada ya no se puede corregir.
+    const ilegible = precioRef.current?.validity.badInput ?? false;
+    if (ilegible || (precio !== null && (!Number.isFinite(precio) || precio < 0))) {
       setError("Escribe un precio válido, desde $0, o déjalo vacío.");
       return;
     }
@@ -110,7 +114,7 @@ export function OffersList({
       } else if (insertError.code === "42501") {
         // Vencida, cerrada o de una cuenta que no puede ofertar: la base
         // contesta lo mismo, asi que el aviso no dice cual.
-        setError("Ya no se puede ofertar en esta solicitud.");
+        setError("No puedes ofertar en esta solicitud.");
       } else {
         setError("Error al enviar la oferta. Intenta de nuevo.");
       }
@@ -189,7 +193,7 @@ export function OffersList({
                   </div>
 
                   {/* Price offer */}
-                  {offer.price_offer && (
+                  {offer.price_offer != null && (
                     <span className="inline-flex items-center gap-1 rounded-md px-2 py-1 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)] font-heading font-bold text-sm product-card-tab mt-1">
                       ${offer.price_offer.toLocaleString()} MXN
                     </span>
@@ -243,6 +247,7 @@ export function OffersList({
                   $
                 </span>
                 <input
+                  ref={precioRef}
                   type="number"
                   inputMode="numeric"
                   value={price}

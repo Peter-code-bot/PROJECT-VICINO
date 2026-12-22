@@ -427,12 +427,11 @@ export function ChatWindow({
             .catch(() => {});
         }
         // Y se devuelve lo escrito a la bandeja: reintentar tiene que costar un
-        // toque, no volver a buscar las fotos en la galeria.
+        // toque, no volver a escribirlo ni a buscar las fotos en la galeria. Si ya
+        // se estaba escribiendo otro mensaje, va delante y no se pierde ninguno.
         const fotosDelEnvio = fotosPorTempRef.current.get(tempId);
-        if (fotosDelEnvio && fotosDelEnvio.length > 0) {
-          setFotos(fotosDelEnvio);
-          setInput(text);
-        }
+        if (fotosDelEnvio && fotosDelEnvio.length > 0) setFotos(fotosDelEnvio);
+        setInput((actual) => [text, actual].filter(Boolean).join(" "));
         fotosPorTempRef.current.delete(tempId);
 
         // Caveat-1 of item #14 firma: the rollback returned by onMutate

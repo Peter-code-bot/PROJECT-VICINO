@@ -62,6 +62,7 @@ for (const { archivo, componente, props, enlaces } of BOTONES) {
           useState: (inicial: unknown) => [inicial, () => {}],
           useEffect: () => {},
           useMemo: (calcular: () => unknown) => calcular(),
+          useRef: (inicial: unknown) => ({ current: inicial }),
         },
         "next/link": { default: Link },
         "@/components/auth/auth-link": { default: Link },
