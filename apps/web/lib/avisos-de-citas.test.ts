@@ -106,7 +106,11 @@ test("si la cita no se cancelo, no se avisa", async () => {
 });
 
 /** El agendador abierto, con un servicio de 9:00 a 13:00 en turnos de una hora. */
-async function agendador(opciones: Partial<OpcionesSupabaseFalso> & { getUser?: () => Promise<unknown> }) {
+async function agendador(
+  { getUser, avisar = async () => ({}), ...opciones }: Partial<OpcionesSupabaseFalso> & {
+    getUser?: () => Promise<unknown>; avisar?: () => Promise<object>;
+  },
+) {
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: { id: COMPRA }, rpc: { get_booked_slots: () => ({ status: 200, body: [] }) }, ...opciones,
   });
@@ -118,9 +122,9 @@ async function agendador(opciones: Partial<OpcionesSupabaseFalso> & { getUser?: 
       "@/hooks/use-body-scroll-lock": { useBodyScrollLock: () => {} },
       "@/hooks/use-cerrar-con-escape": { useCerrarConEscape: () => {} },
       "@/lib/supabase/client": {
-        createClient: () => (opciones.getUser ? { ...cliente, auth: { getUser: opciones.getUser } } : cliente),
+        createClient: () => (getUser ? { ...cliente, auth: { getUser } } : cliente),
       },
-      "@/app/(marketplace)/chat/actions": { avisarCitaEnChat: async () => ({}) },
+      "@/app/(marketplace)/chat/actions": { avisarCitaEnChat: avisar },
     },
     globales: { console: { ...console, error: () => {}, warn: () => {} }, setTimeout: () => 0 },
   });
@@ -142,7 +146,9 @@ async function agendador(opciones: Partial<OpcionesSupabaseFalso> & { getUser?: 
     horarios: () => pintado.botones().filter((nombre) => /Ocupado|^\d+:\d\d (AM|PM) - /.test(nombre)),
     tocar: (nombre: string) => pintado.tocar(nombre),
     alerta: () => buscarElementos(pintado.arbol(), "p").filter((p) => p.props?.role === "alert").map(textoDe).join(""),
+    texto: () => textoDe(pintado.arbol()),
     confirmar: () => buscarElementos(pintado.arbol(), "button").find((b) => /Agendar|Agendando/.test(textoDe(b)))?.props?.disabled,
+    diaDesactivado: (dia: string) => buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b) === dia)?.props?.disabled,
     agendo: () => peticiones.some(({ metodo, recurso }) => metodo === "POST" && recurso === "appointments"),
   };
 }
@@ -172,4 +178,21 @@ test("sin sesion o sin conexion, «Confirmar y Agendar» lo dice y se puede volv
     assert.equal(cal.confirmar(), false);
     assert.equal(cal.agendo(), false);
   }
+});
+
+test("mientras se agenda no se puede confirmar otra vez ni cambiar de dia", async () => {
+  // La cita ya esta guardada y falta el mensaje del chat: un segundo toque
+  // chocaria con la cita propia y diria que el horario se ocupo.
+  let terminarAviso = () => {};
+  const aviso = new Promise<object>((listo) => { terminarAviso = () => listo({}); });
+  const cal = await agendador({ tablas: { appointments: [{ id: "c1" }] }, avisar: () => aviso });
+  await cal.tocar("10:00 AM - 11:00 AM");
+  const enCurso = cal.tocar("Confirmar y Agendar");
+  while (!cal.agendo()) await new Promise((listo) => setImmediate(listo));
+  for (let i = 0; i < 20; i++) await new Promise((listo) => setImmediate(listo));
+  assert.deepEqual([cal.confirmar(), cal.diaDesactivado("16")], [true, true]);
+
+  terminarAviso();
+  await enCurso;
+  assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00/);
 });

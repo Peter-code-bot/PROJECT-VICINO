@@ -146,12 +146,12 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       })
       .select("id")
       .single();
-    setLoading(false);
 
     // Antes era `if (error) return;`: el spinner se apagaba y no pasaba nada
     // mas. La persona pulsaba Confirmar, no veia ni exito ni fallo, y se
     // quedaba sin saber si tenia cita.
     if (error) {
+      setLoading(false);
       console.error("[citas] no se pudo agendar:", error);
       if (error.code === "23505") {
         setErrorMsg("Ese horario acaba de ocuparse. Elige otro.");
@@ -193,6 +193,9 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       console.warn("[citas] no se pudo avisar en el chat:", e);
     }
 
+    // Hasta aqui sigue en «Agendando...»: un segundo toque chocaria con la cita
+    // que se acaba de guardar.
+    setLoading(false);
     setErrorMsg(null);
     setSuccess(true);
     setTimeout(onClose, 2000);
@@ -279,7 +282,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                   const isSelected = dateStr === selectedDate;
                   const isToday = dateStr === today;
                   return (
-                    <button key={day} disabled={isPast}
+                    <button key={day} disabled={isPast || loading}
                       onClick={() => { setSelectedDate(dateStr); setSelectedSlot(null); }}
                       className={cn(
                         "w-full aspect-square rounded-xl text-sm font-medium transition-all",
@@ -317,7 +320,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                       const isBooked = bookedSlots.includes(slot.start);
                       const isSelected = slot.start === selectedSlot;
                       return (
-                        <button key={slot.start} disabled={isBooked}
+                        <button key={slot.start} disabled={isBooked || loading}
                           onClick={() => setSelectedSlot(slot.start)}
                           className={cn(
                             "rounded-full py-3 px-4 text-sm font-medium text-center border transition-all",
