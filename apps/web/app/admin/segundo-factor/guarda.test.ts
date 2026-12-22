@@ -1,8 +1,10 @@
 /**
  * La página del segundo factor es solo para admins, igual que el resto de
  * /admin: comprueba el rol ella misma (requireAdminPage) porque el guard del
- * layout no corre en una navegación RSC parcial. Sin sesión, sin el rol o con
- * la consulta del rol rota: 404, y la pantalla no se pinta.
+ * layout no corre en una navegación RSC parcial. Sin sesión, sin ningún rol o
+ * con la consulta del rol rota: 404, y la pantalla no se pinta. Que un
+ * moderador tampoco entre lo prueba app/admin/pages-rsc-guards.test.ts (aquí el
+ * Supabase falso no aplica los filtros de la consulta).
  *
  *   cd apps/web && node --import tsx --test app/admin/segundo-factor/guarda.test.ts
  */
@@ -41,7 +43,7 @@ test("un admin ve la pantalla del segundo factor", async () => {
   assert.equal(buscarElementos(arbol, Pantalla).length, 1);
 });
 
-test("sin el rol de admin: 404", async () => {
+test("sin ningun rol: 404", async () => {
   await assert.rejects(pintar({ usuario: { id: "vendedor-1" }, roles: [] }), NO_ENCONTRADO);
 });
 

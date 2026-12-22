@@ -292,9 +292,11 @@ jobs:
       # toca segun los factores y el aal, la validacion del codigo, el QR, los
       # fallos sin detalles internos, el orden de las llamadas a Supabase
       # (quitar los TOTP colgados antes de inscribir), que la pagina es solo
-      # para admins y que al verificar se vuelve a la pagina del panel.
+      # para admins, que al verificar se vuelve a la pagina del panel y que el
+      # QR, la clave y el enlace quedan fuera de la grabacion de Sentry.
+      # Y que recuperar la contrasena con segundo factor diga que hacer.
       - name: Segundo factor de admins
-        run: cd apps/web && node --import tsx --test lib/admin/segundo-factor.test.ts lib/admin/segundo-factor-flujo.test.ts app/admin/segundo-factor/guarda.test.ts app/admin/segundo-factor/destino.test.ts
+        run: cd apps/web && node --import tsx --test lib/admin/segundo-factor.test.ts lib/admin/segundo-factor-flujo.test.ts app/admin/segundo-factor/guarda.test.ts app/admin/segundo-factor/destino.test.ts components/admin/segundo-factor/paso-escanear.test.tsx lib/auth/recuperar-con-segundo-factor.test.ts
 
       - name: Estadísticas de administración y recorrido de compra
         run: |
