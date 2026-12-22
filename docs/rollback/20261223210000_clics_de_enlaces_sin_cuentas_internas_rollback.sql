@@ -1,7 +1,8 @@
 -- Reversion de 20261223210000_clics_de_enlaces_sin_cuentas_internas.sql
 --
 -- Vuelve a la funcion de 20261108230000, que cuenta los toques de cualquier cuenta con sesion, y
--- borra la version del ledger. No toca los toques anotados.
+-- borra la version del ledger. No toca los toques anotados. Si alguien cambio la funcion despues, no
+-- revierte nada: la pisaria.
 --
 -- Se corre a mano como postgres, entera: el BEGIN y el COMMIT la hacen una sola transaccion.
 -- Se puede correr dos veces.
@@ -9,6 +10,17 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
+
+DO $guardia$
+BEGIN
+  -- El cuerpo que deja la migracion, o el que deja esta misma reversion.
+  IF coalesce((SELECT md5(regexp_replace(p.prosrc, '\s+', '', 'g')) FROM pg_catalog.pg_proc p
+                WHERE p.oid = to_regprocedure('public.registrar_clic_enlace_negocio(uuid,text)')), '')
+     NOT IN ('aef5ffaf5b3deb0fced3b4893f2a0ff1', '9b431b90d4194a3a5c1beca7971dd8c8') THEN
+    RAISE EXCEPTION 'El cuerpo vivo de registrar_clic_enlace_negocio no es el revisado';
+  END IF;
+END
+$guardia$;
 
 CREATE OR REPLACE FUNCTION public.registrar_clic_enlace_negocio(
   p_vendedor_id UUID,
