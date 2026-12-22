@@ -5,16 +5,25 @@
  * cuenta que ya estaba en la boveda vuelve a entrar por /login.
  */
 export function sessionIdDeJwt(token: string): string | null {
+  const sessionId = claimsDeJwt(token)?.session_id;
+  return typeof sessionId === "string" && sessionId ? sessionId : null;
+}
+
+/** Claim `exp` (segundos desde epoch) sin verificar la firma; null si falta o no es un numero finito. */
+export function expDeJwt(token: string): number | null {
+  const exp = claimsDeJwt(token)?.exp;
+  return typeof exp === "number" && Number.isFinite(exp) ? exp : null;
+}
+
+function claimsDeJwt(token: string): Record<string, unknown> | null {
   const partes = token.split(".");
   const cuerpo = partes[1];
   if (partes.length !== 3 || !cuerpo) return null;
   try {
     const base64 = cuerpo.replace(/-/g, "+").replace(/_/g, "/");
     const relleno = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
-    const json = decodificarBase64(relleno);
-    const claims: unknown = JSON.parse(json);
-    const sessionId = (claims as { session_id?: unknown })?.session_id;
-    return typeof sessionId === "string" && sessionId ? sessionId : null;
+    const claims: unknown = JSON.parse(decodificarBase64(relleno));
+    return claims && typeof claims === "object" ? (claims as Record<string, unknown>) : null;
   } catch {
     return null;
   }
