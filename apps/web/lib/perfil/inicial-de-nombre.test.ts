@@ -35,8 +35,13 @@ test("el avatar sin foto llega al navegador como lo escribió el servidor", asyn
   assert.match(html, /<span>🌮<\/span>/);
 });
 
-/** Un corte a mano. `s.charAt(0).toUpperCase() + s.slice(1)` vuelve a unir las dos mitades y no cuenta. */
-const A_MANO = /\.charAt\(0\)(?!\.toUpperCase\(\) \+)|\[0\]\??\.toUpperCase\(\)|\[0\] \?\? "[^"]*"\)\.toUpperCase\(\)/;
+/** Las formas de cortar a mano. Comparar, o volver a unir con `+ s.slice(1)`, no parte nada y no cuenta. */
+const A_MANO = [
+  /\.charAt\(0\)(?!\.to(?:Locale)?UpperCase\([^)]*\) \+| [!=]==)/,
+  /\[0\]\??\.toUpperCase\(\)/,
+  /\[0\] \?\? "[^"]*"\)\.toUpperCase\(\)/,
+  /(?<![=$])\{[\w.?]+\[0\]\}/,
+];
 
 test("ninguna pantalla corta la inicial a mano", () => {
   const cortes = ["app", "components", "lib"]
@@ -44,6 +49,6 @@ test("ninguna pantalla corta la inicial a mano", () => {
       .map((ruta) => `${carpeta}/${ruta.replaceAll("\\", "/")}`))
     .filter((ruta) => /\.tsx?$/.test(ruta) && !/\.test\.tsx?$/.test(ruta))
     .flatMap((ruta) => readFileSync(path.join(WEB, ruta), "utf8").split("\n")
-      .flatMap((linea, i) => (A_MANO.test(linea) ? [`${ruta}:${i + 1}`] : [])));
+      .flatMap((linea, i) => (A_MANO.some((forma) => forma.test(linea)) ? [`${ruta}:${i + 1}`] : [])));
   assert.deepEqual(cortes, [], "usa inicialDeNombre()");
 });
