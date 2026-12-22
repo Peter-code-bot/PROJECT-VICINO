@@ -4,8 +4,8 @@
  * BUG-VERIF-IA (27-sep-2026): el panel mostraba la nota de un envio anterior
  * junto a los documentos nuevos. La base marca la nota como desfasada cuando
  * cambia la FILA (seller_verification.ai_vigente, trigger
- * marcar_analisis_ia_desfasado_trg), pero cada foto vive en una ruta fija que se
- * sube con upsert: se puede reemplazar en el bucket sin tocar la fila. Eso solo
+ * marcar_analisis_ia_desfasado_trg), pero un objeto se puede reemplazar en el
+ * bucket sin tocar la fila: asi subia las fotos la pantalla. Eso solo
  * se ve comparando el updated_at de cada objeto con ai_analizado_en, que es la
  * version de las fotos que miro la IA. Los dos lados salen del listado de
  * Storage, asi que se comparan con el mismo reloj.

@@ -8,15 +8,22 @@
  * PostgREST de mentira que ordena como se le pide y, entre empatadas, entrega
  * un orden distinto en cada pagina, que es lo que la base tiene permitido.
  *
- * Tambien: «volver» conserva lo buscado aunque lleve signos.
+ * Tambien: «volver» conserva lo buscado aunque lleve signos, un fallo de la
+ * consulta no se pinta como «no se encontraron usuarios» y una pagina que ya no
+ * existe lleva a la primera.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cargarReal, sentryEspia } from "../../../../lib/pruebas/cargar-real";
+import { textoDe } from "../../../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso, type Fila, type Peticion, type RespuestaFalsa } from "../../../../lib/pruebas/supabase-falso";
 
 type Parametros = { q?: string; page?: string };
 type Pagina = { default: (props: { searchParams: Promise<Parametros> }) => Promise<unknown> };
+
+class Redireccion extends Error {
+  constructor(readonly destino: string) { super(`NEXT_REDIRECT ${destino}`); }
+}
 
 interface Elemento { type: unknown; props: Record<string, unknown> }
 const esElemento = (nodo: unknown): nodo is Elemento => typeof nodo === "object" && nodo !== null && "type" in nodo && "props" in nodo;
@@ -25,21 +32,22 @@ function elementos(nodo: unknown): Elemento[] {
   if (!esElemento(nodo)) return [];
   return [nodo, ...elementos(nodo.props.children)];
 }
+const deTipo = (arbol: unknown, nombre: string) => elementos(arbol).filter((e) => (e.type as { name?: string }).name === `Vacio(${nombre})`);
 
 async function abrir(parametros: Parametros, alPedir?: (peticion: Peticion) => RespuestaFalsa | undefined) {
   const { cliente, peticiones } = crearSupabaseFalso({ usuario: null, alPedir });
+  const sentry = sentryEspia();
   const { default: Usuarios } = await cargarReal<Pagina>("app/(marketplace)/buscar/usuarios/page.tsx", {
     stubs: {
-      "@sentry/nextjs": sentryEspia(),
+      "@sentry/nextjs": sentry,
       "@/lib/supabase/server": { createClient: async () => cliente },
+      "next/navigation": { redirect: (destino: string) => { throw new Redireccion(destino); } },
     },
     aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta"] },
   });
   const arbol = await Usuarios({ searchParams: Promise.resolve(parametros) });
-  return { arbol, peticiones };
+  return { arbol, peticiones, sentry };
 }
-
-const deTipo = (arbol: unknown, nombre: string) => elementos(arbol).filter((e) => (e.type as { name?: string }).name === `Vacio(${nombre})`);
 
 /** Los ids de las personas que pinta la pagina, en orden. */
 const personasDe = (arbol: unknown) => elementos(arbol)
@@ -117,10 +125,38 @@ test("«volver» sin busqueda va al buscador, sin un q vacio", async () => {
   assert.equal(deTipo(arbol, "BotonRegresar")[0]?.props.href, "/buscar");
 });
 
+test("si la consulta falla se dice que no cargo, no que «no se encontraron usuarios»", async () => {
+  const { arbol, sentry } = await abrir({ q: "ana" }, (peticion) =>
+    peticion.recurso === "profiles" ? { status: 503, body: { code: "PGRST000", message: "sin conexion con la base" } } : undefined);
+  const [aviso] = deTipo(arbol, "CatalogQueryState");
+  assert.ok(aviso, `no hay aviso de fallo: ${textoDe(arbol)}`);
+  assert.deepEqual([aviso.props.section, (aviso.props.failure as { kind: string }).kind], ["los usuarios", "failure"]);
+  assert.doesNotMatch(textoDe(arbol), /No se encontraron usuarios|resultado/);
+  assert.equal(sentry.captureException.llamadas.length, 1, "el fallo tiene que quedar en Sentry");
+});
+
+test("sin nadie que coincida se sigue diciendo «No se encontraron usuarios»", async () => {
+  const { arbol } = await abrir({ q: "zzz" }, (peticion) => (peticion.recurso === "profiles" ? { status: 200, body: [] } : undefined));
+  assert.match(textoDe(arbol), /No se encontraron usuarios/);
+  assert.equal(deTipo(arbol, "CatalogQueryState").length, 0);
+});
+
+test("una pagina que ya no existe lleva a la primera, con lo buscado", async () => {
+  // PostgREST contesta 416 cuando el offset pasa del total.
+  const fueraDeRango = (peticion: Peticion): RespuestaFalsa | undefined => peticion.recurso === "profiles"
+    ? { status: 416, body: { code: "PGRST103", message: "Requested range not satisfiable", details: "An offset of 180 was requested, but there are only 3 rows.", hint: null } }
+    : undefined;
+  await assert.rejects(abrir({ q: "ana", page: "10" }, fueraDeRango), (error: unknown) => {
+    assert.ok(error instanceof Redireccion, `no redirige: ${String(error)}`);
+    assert.equal(error.destino, "/buscar/usuarios?q=ana");
+    return true;
+  });
+});
+
 test("los enlaces de las paginas conservan lo buscado", async () => {
   const { cliente } = crearSupabaseFalso({ usuario: null, tablas: { profiles: PERSONAS } });
   const { default: Usuarios } = await cargarReal<Pagina>("app/(marketplace)/buscar/usuarios/page.tsx", {
-    stubs: { "@sentry/nextjs": sentryEspia(), "@/lib/supabase/server": { createClient: async () => cliente } },
+    stubs: { "@sentry/nextjs": sentryEspia(), "@/lib/supabase/server": { createClient: async () => cliente }, "next/navigation": { redirect: () => undefined } },
     aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta"] },
   });
   const arbol = await Usuarios({ searchParams: Promise.resolve({ q: "pan & café", page: "2" }) });

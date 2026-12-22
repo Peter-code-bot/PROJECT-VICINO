@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buscarElementos, cargarReal } from "../pruebas/cargar-real";
 import type { ChatOperation } from "../chat/operations";
+import type { ResultadoPagos } from "./cliente";
 import type { OrdenPagoVista, ReclamoVista } from "./tipos";
 
 type ModuloHook = typeof import("../../hooks/use-pagos-de-operaciones");
@@ -114,17 +115,19 @@ const tarjetas = (arbol: unknown) =>
 async function montarHook(filas: Record<string, Respuesta>, habilitado = true) {
   const { consultas, stubs, asentar } = banco(filas);
   const preguntadas: string[] = [];
+  /** Lo que contesta la base cuando se le pregunta si se puede ofrecer el boton. */
+  const oferta: { respuesta: ResultadoPagos<boolean> } = { respuesta: { ok: true, datos: true } };
   const { usePagosDeOperaciones } = await cargarReal<ModuloHook>("hooks/use-pagos-de-operaciones.ts", {
     stubs: {
       ...stubs,
       "@/lib/pagos/flag": { pagosHabilitado: () => true },
       "@/lib/pagos/cliente": {
-        crearClientePagos: () => ({ puedeOfrecer: async (v: string) => { preguntadas.push(v); return { ok: true, datos: true }; } }),
+        crearClientePagos: () => ({ puedeOfrecer: async (v: string) => { preguntadas.push(v); return oferta.respuesta; } }),
       },
     },
   });
   const operaciones = [operacion(1), operacion(2)];
-  return { consultas, preguntadas, pintar: () => asentar(() => usePagosDeOperaciones({ operaciones, userId: COMPRADOR, habilitado })) };
+  return { consultas, preguntadas, oferta, pintar: () => asentar(() => usePagosDeOperaciones({ operaciones, userId: COMPRADOR, habilitado })) };
 }
 
 test("sin ventas: quien pago ve sus pagos del chat, el mas nuevo al final y con su reclamo", async () => {
@@ -189,6 +192,19 @@ test("por venta: si falla la lectura de ordenes o la de reclamos, se queda lo qu
     assert.equal(despues.vuelta, antes.vuelta + 1);
     assert.equal(despues.porVenta.get(venta(1))?.orden?.estado, "autorizada", tabla);
   }
+});
+
+test("por venta: si falla la pregunta de la oferta se queda lo que ya decia; con el boton se iria su aviso", async () => {
+  const chat = await montarHook({ ordenes_pago: { data: [], error: null } });
+  const seOfreceCuando = async (respuesta: ResultadoPagos<boolean>) => {
+    chat.oferta.respuesta = respuesta;
+    (await chat.pintar()).refrescar();
+    return (await chat.pintar()).porVenta.get(venta(1))?.puedeOfrecer;
+  };
+  assert.equal(await seOfreceCuando({ ok: true, datos: true }), true);
+  assert.equal(await seOfreceCuando({ ok: false, error: "error_interno" }), true, "un fallo no lo quita");
+  assert.equal(await seOfreceCuando({ ok: true, datos: false }), false, "un no de la base si");
+  assert.equal(await seOfreceCuando({ ok: false, error: "error_interno" }), false, "y un fallo no lo inventa");
 });
 
 test("por venta: con los pagos apagados y sin avisos no se consulta nada", async () => {
