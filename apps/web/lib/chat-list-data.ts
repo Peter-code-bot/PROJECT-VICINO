@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import type { ContextoChat } from "@/lib/chat/contexto";
+import { LIMITE_POR_RED } from "@/lib/chat/fila-externa";
 import { listaDeChats, type ChatDeLista } from "@/lib/chat/lista-core";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { completarNombres } from "@/lib/redes/nombres";
@@ -69,8 +70,6 @@ export interface RedChatItem {
  * chats de VICINO por culpa de otra red): se reporta y se marca `error`.
  */
 export type EnLista<T> = { conversaciones: T[]; error: boolean } | null;
-
-const LIMITE_POR_RED = 100;
 
 async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<EnLista<WhatsAppChatItem>> {
   if (!BANDEJA_WHATSAPP_ACTIVA) return null;

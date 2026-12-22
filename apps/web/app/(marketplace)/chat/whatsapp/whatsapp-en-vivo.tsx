@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 import { createClient } from "@/lib/supabase/client";
 import { canalesGestionados } from "@/lib/realtime/canales-gestionados";
@@ -17,10 +17,16 @@ import { invalidateSessionData } from "@/lib/session-events";
 export function WhatsAppEnVivo({
   negocioId,
   tabla = "conversaciones_whatsapp",
+  faltanNombres = false,
 }: {
   negocioId: string;
   tabla?: "conversaciones_whatsapp" | "conversaciones_meta";
+  /** El servidor los pide al entregar la lista: pueden guardarse antes de que aqui se escuche. */
+  faltanNombres?: boolean;
 }) {
+  const alConectar = useEffectEvent((pedirLista: () => void) => {
+    if (faltanNombres) pedirLista();
+  });
   useEffect(() => {
     if (!negocioId) return;
     const supabase = createClient();
@@ -44,7 +50,9 @@ export function WhatsAppEnVivo({
             if (vigente()) programar();
           },
         )
-        .subscribe(),
+        .subscribe((status) => {
+          if (vigente() && status === "SUBSCRIBED") alConectar(programar);
+        }),
     );
     return () => {
       disposed = true;

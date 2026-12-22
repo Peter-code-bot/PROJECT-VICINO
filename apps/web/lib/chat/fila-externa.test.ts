@@ -58,6 +58,14 @@ test("cada red con su etiqueta, su propio hilo y sin menu de eliminar", () => {
   }
 });
 
+test("la etiqueta va con el mensaje: junto al nombre, en un telefono no se leia quien escribe", () => {
+  const renglones = pintar(conversacion({ ultimo_mensaje_at: "2026-12-22T10:00:00Z" })).split(/<div class="flex items-center gap-2">/);
+  assert.equal(renglones.length, 2);
+  assert.match(renglones[0]!, /Ana López/);
+  assert.doesNotMatch(renglones[0]!, /Instagram/);
+  assert.match(renglones[1]!, /Instagram.*¿Hacen envíos\?/);
+});
+
 test("en la bandeja de varias cuentas dice para que cuenta es", () => {
   const html = pintar(conversacion(), { nombre: "Tacos Lupe", foto: null });
   assert.match(html.replace(/<[^>]+>/g, ""), /Para Tacos Lupe · ¿Hacen envíos\?/);

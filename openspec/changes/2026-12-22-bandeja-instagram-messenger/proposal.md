@@ -30,12 +30,13 @@ permisos, publicación de la app y su revisión.
 
 ## Impacto
 
-- **Con la bandera apagada no cambia nada para nadie**: el webhook y las pantallas responden 404 y
-  ninguna consulta toca las tablas nuevas. El código y la migración pueden entrar en cualquier
-  orden; lo único con orden es encender la bandera, que va después de la migración.
+- **Con la bandera apagada** el webhook y las pantallas responden 404, ninguna consulta toca las
+  tablas nuevas y los chats de VICINO quedan igual. El código y la migración pueden entrar en
+  cualquier orden; lo único con orden es encender la bandera, que va después de la migración.
 - **Con la bandera encendida** solo lo ve el negocio al que un admin le conecte una cuenta.
 - WhatsApp comparte ahora con las otras redes la pantalla de la conversación, la fila de la lista y
-  el cliente de Graph. Su comportamiento no cambia y sus pruebas siguen iguales.
+  el cliente de Graph. Le cambian tres detalles, también con la bandera apagada: están en
+  `design.md`, en «Lo que se comparte con WhatsApp».
 
 ## Fuera de alcance
 

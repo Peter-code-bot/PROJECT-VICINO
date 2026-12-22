@@ -29,6 +29,13 @@ interface Respuesta {
 }
 const ok = (data: unknown): Respuesta => ({ data, error: null });
 const CAIDA: Respuesta = { data: null, error: { message: "caida" } };
+/** Las que se ven: las 100 mas recientes del negocio. */
+const A_LA_VISTA = [
+  ["conversaciones_meta", "eq", "negocio_id", NEGOCIO],
+  ["conversaciones_meta", "order", "ultimo_mensaje_at", { ascending: false, nullsFirst: false }],
+  ["conversaciones_meta", "limit", 100],
+];
+const FILTRAN = new Set<unknown>(["eq", "gt", "order", "limit"]);
 const TODO_BIEN: Record<string, Respuesta> = { chats: ok([CHAT]), canales_meta: ok([{ id: "k-1" }]), conversaciones_meta: ok([CONVERSACION]) };
 
 async function cargar<T>(archivo: string, cambios: Record<string, Respuesta> = {}, encendida = true) {
@@ -44,7 +51,7 @@ async function cargar<T>(archivo: string, cambios: Record<string, Respuesta> = {
         paso === "then"
           ? (listo: (r: unknown) => void) => listo(respuestas[tabla])
           : (...args: unknown[]) => {
-              if (paso === "eq" || paso === "gt") filtros.push([tabla, paso, ...args]);
+              if (FILTRAN.has(paso)) filtros.push([tabla, paso, ...args]);
               return cadena;
             },
     });
@@ -78,7 +85,7 @@ test("la lista trae los chats de VICINO y, aparte, las conversaciones de Instagr
   assert.deepEqual(lista?.value.visibleChats.map((chat) => chat.id), ["c-1"]);
   assert.deepEqual(lista?.value.redes, { conversaciones: [CONVERSACION], error: false });
   assert.equal(f.despues.length, 0, "ya se sabe como se llama: no hay nada que pedirle a Meta");
-  assert.deepEqual(f.filtros(), [["canales_meta", "eq", "negocio_id", NEGOCIO], ["conversaciones_meta", "eq", "negocio_id", NEGOCIO]]);
+  assert.deepEqual(f.filtros(), [["canales_meta", "eq", "negocio_id", NEGOCIO], ...A_LA_VISTA]);
 });
 
 test("si falta el nombre de alguien, se pide despues de entregar la lista", async () => {
@@ -109,7 +116,7 @@ test("sin cuentas conectadas, o con la bandeja apagada, la lista no las lleva", 
 test("el globo suma los no leidos de Instagram y Messenger; si su lectura falla, cuenta los de VICINO", async () => {
   const bien = await cargarAcciones();
   assert.equal((await bien.modulo.getTotalUnreadChats()).count, 7);
-  assert.deepEqual(bien.filtros(), [["conversaciones_meta", "eq", "negocio_id", NEGOCIO], ["conversaciones_meta", "gt", "no_leidos", 0]]);
+  assert.deepEqual(bien.filtros(), A_LA_VISTA, "cuenta las que se pueden abrir desde la lista: otra dejaria el globo encendido");
   const f = await cargarAcciones({ conversaciones_meta: CAIDA });
   assert.deepEqual(await f.modulo.getTotalUnreadChats(), { userId: NEGOCIO, count: 2, error: null });
   assert.deepEqual(f.sentry.captureException.llamadas.map(([, contexto]) => contexto), [{ tags: { action: "getTotalUnreadChats", paso: "redes" } }]);

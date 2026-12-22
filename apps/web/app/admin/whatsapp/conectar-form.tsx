@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { useFormularioQueConserva } from "@/hooks/use-formulario-que-conserva";
@@ -115,7 +116,12 @@ export function AccionesCanal({
           loading={pendiente}
           onClick={() => {
             if (!window.confirm(`Desconectar ${etiqueta}: se borran ${que}, sus conversaciones y sus mensajes. No se puede deshacer. ¿Continuar?`)) return;
-            ejecutar(() => eliminar(canalId));
+            start(async () => {
+              const r = await sinCorte(eliminar(canalId));
+              // Al desconectar, esta fila desaparece con todo lo que diga.
+              if (r.ok) toast.success(r.mensaje);
+              else setResultado(r);
+            });
           }}
         >
           Desconectar

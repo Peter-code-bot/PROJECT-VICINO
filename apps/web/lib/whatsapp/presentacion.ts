@@ -110,6 +110,8 @@ export function mensajeParaUsuario(codigo: number | null | undefined): string {
   }
 }
 
+export const MENSAJE_DEMASIADO_LARGO = "El mensaje es demasiado largo. Divídelo en dos.";
+
 /**
  * Para un envio que no se pudo CONFIRMAR (red, tiempo agotado, falla de Meta). No
  * promete una palomita: sin el wamid, los estados que mande Meta no encuentran su

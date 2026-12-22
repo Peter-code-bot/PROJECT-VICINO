@@ -10,7 +10,13 @@ import { useVisibleWhatsAppRead } from "@/hooks/use-visible-whatsapp-read";
 import { createClient } from "@/lib/supabase/client";
 import { canalesGestionados } from "@/lib/realtime/canales-gestionados";
 import { guardarBorrador, leerBorrador, type EnvioDudoso } from "@/lib/whatsapp/borrador";
-import { MENSAJE_SIN_CONFIRMAR, TEXTO_MAXIMO_WHATSAPP, mensajeParaUsuario, textoDeMensaje } from "@/lib/whatsapp/presentacion";
+import {
+  MENSAJE_DEMASIADO_LARGO,
+  MENSAJE_SIN_CONFIRMAR,
+  TEXTO_MAXIMO_WHATSAPP,
+  mensajeParaUsuario,
+  textoDeMensaje,
+} from "@/lib/whatsapp/presentacion";
 import { etiquetaVentana, ventanaWhatsApp, type EstadoVentana } from "@/lib/whatsapp/ventana";
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
@@ -366,6 +372,7 @@ export function HiloWhatsApp({
           <label htmlFor="respuesta-whatsapp" className="sr-only">
             Escribe tu respuesta
           </label>
+          {/* Sin maxLength: recortaria lo que se pega y se mandaria la mitad sin que nadie lo note. */}
           <textarea
             id="respuesta-whatsapp"
             name="texto"
@@ -377,7 +384,6 @@ export function HiloWhatsApp({
                 enviar();
               }
             }}
-            maxLength={canal.maximo}
             rows={2}
             disabled={!puedeResponder || enviando}
             placeholder={puedeResponder ? "Escribe tu respuesta…" : "No se puede responder ahora"}
@@ -385,7 +391,8 @@ export function HiloWhatsApp({
           />
           <div className="flex items-center justify-between gap-3">
             <p className={cn("text-xs", noCabe ? "text-[color:var(--danger)]" : "text-[color:var(--fg-dim)]")} aria-live="polite">
-              {error ? <span className="text-[color:var(--danger)]">{error}</span> : `${largo}/${canal.maximo}`}
+              {noCabe ? `${MENSAJE_DEMASIADO_LARGO} ` : null}
+              {error && !noCabe ? <span className="text-[color:var(--danger)]">{error}</span> : `${largo}/${canal.maximo}`}
             </p>
             <Button type="submit" size="sm" loading={enviando} disabled={!puedeResponder || noCabe || !texto.trim()}>
               <Send className="h-4 w-4" aria-hidden="true" />

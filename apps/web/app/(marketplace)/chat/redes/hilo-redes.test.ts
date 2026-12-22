@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { buscarElementos, cargarReal, espia } from "../../../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../../lib/pruebas/cargar-real";
 
 type Modulo = typeof import("./hilo-redes");
 type Props = Parameters<Modulo["HiloRedes"]>[0];
@@ -119,6 +119,7 @@ async function abrir(red: Props["red"], escrito = "", react: object = {}, stubs:
 }
 const responder = (arbol: unknown) => (buscarElementos(arbol, "form")[0]?.props?.onSubmit as (e: object) => void)({ preventDefault: () => {} });
 const textos = (arbol: unknown) => JSON.stringify(buscarElementos(arbol, "p").map((p) => p.props?.children));
+const seEnvia = (arbol: unknown) => buscarPorProp(arbol, "type", "submit")[0]?.disabled === false;
 
 test("contesta por su red", async () => {
   const f = await abrir("instagram", " Hola ");
@@ -126,16 +127,25 @@ test("contesta por su red", async () => {
   assert.deepEqual(f.suyas.responderRedes.llamadas, [[{ conversacionId: CONV, texto: "Hola" }]]);
 });
 
-test("lo que no cabe se ve antes de mandarlo: Instagram cuenta bytes y Messenger caracteres", async () => {
+test("lo que no cabe se dice antes de mandarlo: Instagram cuenta bytes y Messenger caracteres", async () => {
   const largo = "ñ".repeat(501);
   const instagram = await abrir("instagram", largo);
-  responder(instagram.arbol());
+  const arbol = instagram.arbol();
+  responder(arbol);
   assert.deepEqual(instagram.suyas.responderRedes.llamadas, [], "no se manda algo que Meta va a rechazar");
-  assert.match(textos(instagram.arbol()), /1002\/1000/);
+  assert.match(textos(arbol), /demasiado largo\. Divídelo en dos\. ","1002\/1000/);
+  assert.equal(seEnvia(arbol), false);
   const messenger = await abrir("messenger", largo);
   responder(messenger.arbol());
   assert.equal(messenger.suyas.responderRedes.llamadas.length, 1);
-  assert.match(textos(messenger.arbol()), /501\/2000/);
+  assert.equal(seEnvia(messenger.arbol()), true);
+  assert.match(textos(messenger.arbol()), /\[null,"501\/2000"\]/);
+});
+
+test("la caja no recorta lo que se pega: se mandaria la mitad sin que nadie lo note", async () => {
+  const caja = buscarElementos((await abrir("instagram")).arbol(), "textarea")[0]?.props;
+  assert.ok(caja);
+  assert.equal(caja.maxLength, undefined);
 });
 
 test("escucha en vivo sus tablas y marca leida en su red", async () => {

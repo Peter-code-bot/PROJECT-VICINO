@@ -78,24 +78,31 @@ test("con las dos bandejas encendidas cada página lleva a la otra; con una sola
 test("los botones de una cuenta llaman a las acciones que recibe y preguntan por la cuenta, no por un número", async () => {
   const pintor = pintorDeCliente();
   const preguntas: string[] = [];
+  const avisos = espia<[string]>();
   const cambiarEstado = espia<[string, boolean]>();
   const eliminar = espia<[string]>();
   const { AccionesCanal } = await cargarReal<{ AccionesCanal: (props: object) => unknown }>("app/admin/whatsapp/conectar-form.tsx", {
     aislarEntrada: { reales: ["@/lib/sin-lanzar"] },
     globales: { window: { confirm: (pregunta: string) => (preguntas.push(pregunta), true) } },
-    stubs: { react: pintor.react, "@/components/ui/button": { Button: "button" } },
+    stubs: { react: pintor.react, "@/components/ui/button": { Button: "button" }, sonner: { toast: { success: avisos } } },
   });
-  const hecho = { ok: true, mensaje: "Hecho." };
+  let resultado = { ok: true, mensaje: "Hecho." };
   const botones = pintor.montar(AccionesCanal, {
     canalId: "c1",
     activo: true,
     etiqueta: "@panaderia.ana",
     que: "la cuenta",
-    cambiarEstado: async (id: string, activo: boolean) => (cambiarEstado(id, activo), hecho),
-    eliminar: async (id: string) => (eliminar(id), hecho),
+    cambiarEstado: async (id: string, activo: boolean) => (cambiarEstado(id, activo), resultado),
+    eliminar: async (id: string) => (eliminar(id), resultado),
   });
   await botones.tocar("Pausar");
+  assert.deepEqual([textoDe(botones.arbol()).includes("Hecho."), avisos.llamadas], [true, []]);
+  resultado = { ok: true, mensaje: "Desconectada." };
   await botones.tocar("Desconectar");
   assert.deepEqual([cambiarEstado.llamadas, eliminar.llamadas], [[["c1", false]], [["c1"]]]);
   assert.match(preguntas[1] ?? "", /^Desconectar @panaderia\.ana: se borran la cuenta, sus conversaciones/);
+  assert.deepEqual(avisos.llamadas, [["Desconectada."]], "la fila desaparece con la cuenta: lo que diga va aparte");
+  resultado = { ok: false, mensaje: "No se pudo." };
+  await botones.tocar("Desconectar");
+  assert.deepEqual([textoDe(botones.arbol()).includes("No se pudo."), avisos.llamadas.length], [true, 1]);
 });

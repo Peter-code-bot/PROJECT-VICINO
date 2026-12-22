@@ -1,0 +1,71 @@
+/**
+ * La lista de /chat con las tres redes encendidas, pintada con sus filas de verdad.
+ * Lo que trae el servidor se prueba en lib/chat/redes-en-la-lista.test.ts.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { cargarReal } from "../../../lib/pruebas/cargar-real";
+import type { RedChatItem } from "../../../lib/chat-list-data";
+
+const hace = (horas: number) => new Date(Date.now() - horas * 3_600_000).toISOString();
+const deRed = (id: string, plataforma: string, horas: number, cambios: Partial<RedChatItem> = {}): RedChatItem => ({
+  id, plataforma, nombre_perfil: "Ana", usuario_perfil: null, perfil_consultado_at: hace(1),
+  ultimo_mensaje_texto: "Hola", ultimo_mensaje_at: hace(horas), no_leidos: 0, ...cambios,
+});
+const DATOS = {
+  userId: "yo",
+  visibleChats: [
+    {
+      id: "v1", updated_at: hace(2), no_leidos_comprador: 0, no_leidos_vendedor: 0,
+      comprador: { id: "yo", nombre: "Yo", foto: null }, vendedor: { id: "otro", nombre: "Otro", foto: null }, producto: null,
+    },
+  ],
+  whatsapp: {
+    conversaciones: [{ id: "w1", wa_id: "5212220000001", nombre_perfil: "Juan", ultimo_mensaje_texto: "Hola", ultimo_mensaje_at: hace(4), no_leidos: 0 }],
+    error: false,
+  },
+  redes: { conversaciones: [deRed("i1", "instagram", 1), deRed("m1", "messenger", 3)], error: false },
+};
+
+async function pintar(cambios: Partial<Record<"redes" | "whatsapp", object | null>> = {}) {
+  const enVivo: unknown[] = [];
+  const { ChatList } = await cargarReal<{ ChatList: (props: object) => ReturnType<typeof createElement> }>("app/(marketplace)/chat/chat-list.tsx", {
+    stubs: {
+      "next/navigation": { useRouter: () => ({}), useSearchParams: () => new URLSearchParams(), usePathname: () => "/chat" },
+      "@/components/layout/session-data-provider": {
+        SessionScroll: () => null,
+        DataRetry: () => null,
+        useSessionData: () => ({ data: { ...DATOS, ...cambios }, userId: "yo", updatedAt: 1 }),
+      },
+      "@/lib/cuentas/use-cuentas": { useCuentas: () => [] },
+      "./actions": {},
+      "@/app/(marketplace)/chat/actions": {},
+      "./whatsapp/whatsapp-en-vivo": { WhatsAppEnVivo: (props: object) => (enVivo.push(props), null) },
+    },
+  });
+  const html = renderToStaticMarkup(createElement(ChatList, {}));
+  return { html, enVivo, hilos: [...html.matchAll(/href="(\/chat\/[^"]+)"/g)].map((enlace) => enlace[1]) };
+}
+
+test("las de cada red salen entre los chats, la mas reciente arriba, y cada una abre su hilo", async () => {
+  const { hilos, enVivo } = await pintar();
+  assert.deepEqual(hilos, ["/chat/redes/i1", "/chat/v1", "/chat/redes/m1", "/chat/whatsapp/w1"]);
+  assert.deepEqual(enVivo, [{ negocioId: "yo" }, { negocioId: "yo", tabla: "conversaciones_meta", faltanNombres: false }]);
+});
+
+test("si falta el nombre de alguien, quien escucha los cambios lo sabe", async () => {
+  const { enVivo } = await pintar({ redes: { conversaciones: [deRed("i1", "instagram", 1), deRed("i2", "instagram", 5, { perfil_consultado_at: null })], error: false } });
+  assert.equal((enVivo[1] as { faltanNombres?: boolean }).faltanNombres, true);
+});
+
+test("si no se pudieron leer se dice, y lo demas sigue", async () => {
+  const { html, hilos } = await pintar({ redes: { conversaciones: [], error: true } });
+  assert.match(html, /No se pudieron cargar tus conversaciones de Instagram y Messenger/);
+  assert.deepEqual(hilos, ["/chat/v1", "/chat/whatsapp/w1"]);
+});
+
+test("sin una cuenta conectada no se escucha nada de esas redes", async () => {
+  assert.deepEqual((await pintar({ redes: null })).enVivo, [{ negocioId: "yo" }]);
+});

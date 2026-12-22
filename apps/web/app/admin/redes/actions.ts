@@ -7,6 +7,7 @@
  * Meta.
  */
 import { revalidatePath } from "next/cache";
+import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 
 import { configuracionMeta } from "@/lib/redes/config";
@@ -114,13 +115,22 @@ export async function eliminarCanalMeta(canalId: string): Promise<EstadoConexion
 
   const { pagina_id: paginaId, quedan } = desconectadaSchema.parse(data);
   const hecho = "Cuenta desconectada; sus conversaciones y mensajes se borraron.";
-  if (quedan || (await quitarAvisos(paginaId))) return { ok: true, mensaje: hecho };
+  const fallo = quedan ? null : await quitarAvisos(paginaId);
+  if (!fallo) return { ok: true, mensaje: hecho };
+  // La cuenta ya no esta en la pantalla: aqui queda de que pagina hay que quitarlos.
+  Sentry.captureMessage("Meta no quito los avisos de una pagina desconectada", {
+    level: "warning",
+    tags: { action: "eliminarCanalMeta", codigo: String(fallo.codigo) },
+    extra: { paginaId, detalle: fallo.detalle },
+  });
   return { ok: true, mensaje: `${hecho} Meta no quitó los avisos de su página: seguirán llegando, pero no se guardan.` };
 }
 
-async function quitarAvisos(paginaId: string): Promise<boolean> {
+/** `null` si Meta deja de avisar de esa pagina. */
+async function quitarAvisos(paginaId: string): Promise<FalloDeMeta | null> {
   const config = configuracionMeta();
-  if (!config) return false;
+  if (!config) return { ok: false, codigo: null, detalle: "Servidor sin token de Meta" };
   const pagina = await clienteDePagina(config, paginaId);
-  return pagina.ok && (await quitarSuscripcion(pagina.cliente, paginaId)).ok;
+  const quitada = pagina.ok ? await quitarSuscripcion(pagina.cliente, paginaId) : pagina;
+  return quitada.ok ? null : quitada;
 }

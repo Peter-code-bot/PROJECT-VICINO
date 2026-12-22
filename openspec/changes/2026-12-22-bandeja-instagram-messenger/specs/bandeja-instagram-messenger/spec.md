@@ -88,6 +88,9 @@ WHEN el negocio contesta, the system SHALL comprobar en la base que la conversac
 cuenta está activa, que la ventana sigue abierta, que el texto cabe (1000 bytes en Instagram, 2000
 caracteres en Messenger) y que no pasa de 30 mensajes por minuto.
 
+#### Scenario: El texto no cabe
+- THEN la pantalla lo dice, no lo recorta y no deja enviarlo
+
 #### Scenario: La ventana cerró
 - THEN la pantalla lo dice y no deja escribir; si se intenta de otra forma, la base lo rechaza
 

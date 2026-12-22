@@ -78,7 +78,9 @@ export function ChatList({ seed }: ChatListProps) {
     <div data-navigation-kind="chat_list" data-navigation-ready={`chats:${userId}:${updatedAt}`} className="max-w-2xl mx-auto px-4 pt-2 pb-8 sm:pt-4">
       <SessionScroll route="/chat" />
       {whatsapp ? <WhatsAppEnVivo negocioId={userId} /> : null}
-      {redes ? <WhatsAppEnVivo negocioId={userId} tabla="conversaciones_meta" /> : null}
+      {redes ? (
+        <WhatsAppEnVivo negocioId={userId} tabla="conversaciones_meta" faltanNombres={redes.conversaciones.some((c) => !c.perfil_consultado_at)} />
+      ) : null}
       <DataRetry error={error} retry={retry} />
       {showSelfChatBanner && (
         <div className="mb-4 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]">

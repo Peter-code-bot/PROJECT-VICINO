@@ -23,14 +23,14 @@ import {
 } from "@/lib/redes/graph";
 import { LARGO_DE_RED, NOMBRE_DE_RED, mensajeParaUsuarioDeRed, motivoDeMeta } from "@/lib/redes/presentacion";
 import { createClient } from "@/lib/supabase/server";
-import { CODIGO_SIN_CONFIGURAR } from "@/lib/whatsapp/presentacion";
+import { CODIGO_SIN_CONFIGURAR, MENSAJE_DEMASIADO_LARGO } from "@/lib/whatsapp/presentacion";
 import type { ResultadoResponder } from "../whatsapp/actions";
 
 const conversacionSchema = z.strictObject({ conversacionId: z.uuid() });
 
 const responderSchema = conversacionSchema.extend({
   // El tope de cada red lo aplica la base; este es el mayor de los dos.
-  texto: z.string().trim().min(1, "Escribe un mensaje.").max(LARGO_DE_RED.messenger.maximo, "El mensaje es demasiado largo. Divídelo en dos."),
+  texto: z.string().trim().min(1, "Escribe un mensaje.").max(LARGO_DE_RED.messenger.maximo, MENSAJE_DEMASIADO_LARGO),
 });
 
 const destinoSchema = z

@@ -5,6 +5,9 @@ import type { FilaDeChat } from "./fila-de-chat";
 /** De donde viene una conversacion que no es un chat de VICINO. */
 export type CanalExterno = "whatsapp" | Red;
 
+/** Las que se ven de cada red, y las que cuenta el globo: las mas recientes. */
+export const LIMITE_POR_RED = 100;
+
 /** Su fila en la lista: la de un chat, mas de donde viene y su ultimo mensaje. */
 export interface FilaExterna extends FilaDeChat {
   origen: CanalExterno;
@@ -18,7 +21,7 @@ interface AspectoDeCanal {
   ruta: string;
   /** Va en la llave de su fila en la bandeja, para no chocar con un chat. */
   llave: string;
-  /** Los colores de la etiqueta que lleva junto al nombre. */
+  /** Los colores de su etiqueta. */
   etiqueta: string;
 }
 
@@ -27,19 +30,19 @@ export const CANALES_EXTERNOS: Record<CanalExterno, AspectoDeCanal> = {
     nombre: "WhatsApp",
     ruta: "/chat/whatsapp",
     llave: "wa",
-    etiqueta: "bg-emerald-600/15 text-emerald-700 dark:text-emerald-300",
+    etiqueta: "bg-emerald-600/15 text-emerald-900 dark:text-emerald-300",
   },
   instagram: {
     nombre: NOMBRE_DE_RED.instagram,
     ruta: "/chat/redes",
     llave: "ig",
-    etiqueta: "bg-pink-600/15 text-pink-700 dark:text-pink-300",
+    etiqueta: "bg-pink-600/15 text-pink-900 dark:text-pink-300",
   },
   messenger: {
     nombre: NOMBRE_DE_RED.messenger,
     ruta: "/chat/redes",
     llave: "ms",
-    etiqueta: "bg-blue-600/15 text-blue-700 dark:text-blue-300",
+    etiqueta: "bg-blue-600/15 text-blue-900 dark:text-blue-300",
   },
 };
 

@@ -237,6 +237,7 @@ test("desconectar: si Meta no quita los avisos, la cuenta ya no está y se dice 
     const r = await f.acciones.eliminarCanalMeta(CANAL);
     assert.equal(r.ok, true);
     assert.match(r.mensaje ?? "", /se borraron\. .*avisos.*no se guardan/);
+    assert.equal(f.sentry.captureMessage.llamadas.length, 1, "hay que quitarlos a mano: que quede constancia");
     assert.deepEqual(f.revalidadas.llamadas, [["/admin/redes"]]);
   }
 });

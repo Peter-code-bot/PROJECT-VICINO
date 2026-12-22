@@ -55,8 +55,9 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
 
 4. Agregar a la app los casos de uso de mensajes de **Messenger** y de **Instagram**.
 5. **Publicar la app** (modo Live). Instagram no manda avisos a una app sin publicar, tenga o no
-   la revisión aprobada. Para publicarla Meta pide la dirección del aviso de privacidad y la de
-   eliminación de datos.
+   la revisión aprobada. Para publicarla Meta pide dos direcciones, y las dos existen: el aviso de
+   privacidad, `https://vicinomarket.com/privacidad`, y la eliminación de datos,
+   `https://vicinomarket.com/eliminar-cuenta`.
 
 **C. El token** (`https://business.facebook.com/latest/settings` → Usuarios → Usuarios del sistema
 → `vicino-bandeja`)
@@ -65,7 +66,9 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
 7. Generar token con todos estos permisos a la vez, porque uno solo sirve para las tres redes:
    `whatsapp_business_messaging`, `whatsapp_business_management`, `business_management`,
    `pages_show_list`, `pages_manage_metadata`, `pages_messaging`, `instagram_basic`,
-   `instagram_manage_messages`.
+   `instagram_manage_messages` y `ads_read` (o `ads_management`). El último no es para anuncios:
+   Meta lo pide para enseñar el Instagram vinculado cuando el acceso a la página viene del
+   portafolio. Sin él, al conectar la página solo se conecta Messenger.
 
 **D. Supabase y Vercel**
 
@@ -82,8 +85,8 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
 12. Campos que hay que marcar:
     - Messenger: `messages`, `message_echoes`, `message_deliveries`, `message_reads`,
       `message_edits`, `messaging_postbacks`.
-    - Instagram: `messages` (ya trae lo que se contesta desde el teléfono), `messaging_seen`,
-      `messaging_postbacks`.
+    - Instagram: `messages` (ya trae lo que se contesta desde el teléfono), `message_edit` (aquí en
+      singular), `messaging_seen`, `messaging_postbacks`.
 
 **F. Conectar y probar**
 
@@ -141,7 +144,8 @@ actividad. También al desconectar la cuenta o al darse de baja el negocio.
 ## Antes de abrirla a negocios de verdad
 
 - El aviso de privacidad tiene que nombrar los datos que llegan de WhatsApp, Instagram y Messenger.
-- Meta pide una dirección con las instrucciones de eliminación de datos, o un callback.
+- `/eliminar-cuenta` explica cómo borrar una cuenta de VICINO. Le falta decir qué hace quien no la
+  tiene y solo escribió por Instagram o Messenger.
 - `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp.
 - El paso 15 es también la prueba de algo que no se pudo confirmar sin Meta: que en Instagram el
   identificador del envío sea el mismo que trae su copia. Si no lo fuera, lo enviado desde VICINO

@@ -49,11 +49,13 @@ sistema, que vive en Vercel. Es una llamada más por mensaje a cambio de no tene
 
 **D5. Los ecos se guardan.** Un negocio que contesta unas veces desde su teléfono y otras desde VICINO
 necesita ver la plática entera. El eco de lo enviado desde VICINO se reconoce por su id y, si llega
-antes de cerrar el envío, por su texto en los minutos de alrededor.
+antes de cerrar el envío, por su texto en los minutos de alrededor. Los demás no bajan los no leídos:
+un eco no dice si contestó una persona o una respuesta automática.
 
 **D6. Los nombres se piden aparte.** Los avisos no los traen. Se piden al abrir la lista, después de
-entregarla, hasta diez a la vez; mientras tanto se lee «Cliente de Instagram». Si Meta no lo da, se
-vuelve a pedir con el siguiente mensaje de esa persona, no en cada visita.
+entregarla, hasta diez a la vez; mientras tanto se lee «Cliente de Instagram». Si faltaba alguno, la
+lista se vuelve a pedir en cuanto la pantalla empieza a escuchar los cambios: el nombre pudo guardarse
+antes. Si Meta no lo da, se vuelve a pedir con el siguiente mensaje de esa persona, no en cada visita.
 
 **D7. Un mensaje enviado desde VICINO no puede salir dos veces.** Depende de que el `message_id` que
 devuelve el envío sea el `mid` de su eco. La documentación lo muestra así para Messenger; para
@@ -82,11 +84,19 @@ mandar.
 | Llaves | cada `META_*` es opcional y, si falta, vale su `WHATSAPP_*` (`lib/redes/config.ts`) |
 | Admin | una entrada del menú para las dos páginas: en la barra del teléfono no caben más |
 
+Por compartir pantallas, tres cosas de WhatsApp cambian también con la bandera apagada:
+
+- La etiqueta de la red baja al renglón del mensaje y se oscurece en el tema claro. Junto al nombre, en
+  un teléfono solo dejaba ver sus primeras letras.
+- Un texto que no cabe ya no se recorta al pegarlo: se avisa, y «Enviar» se apaga.
+- El contador suma las 100 conversaciones que se ven, y no otras que no se pueden abrir desde la lista.
+
 ## Datos
 
 - `contacto_id` es el identificador que Meta da a la persona **para esa cuenta**. No es su usuario ni
   su teléfono, y no sirve para reconocerla en otra.
 - De un adjunto queda el tipo. Nunca su dirección: caduca, y mientras vive es pública.
 - `eventos_webhook_meta` no la lee ningún rol de cliente.
-- El cliente tiene `SELECT` sobre lo suyo y nada más. Un admin lee `canales_meta`, no los mensajes.
+- El cliente tiene `SELECT` sobre lo suyo y nada más; de los mensajes, todo menos `error_detalle`. Un
+  admin lee `canales_meta`, no los mensajes.
 - Todo cuelga de `profiles` con borrado en cascada, así que la baja de una cuenta se lo lleva.
