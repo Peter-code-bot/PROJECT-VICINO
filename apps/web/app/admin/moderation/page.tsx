@@ -39,10 +39,12 @@ export default async function ModerationIndexPage() {
   let criticalCount = 0;
   let falloCritico = false;
   if (isAdmin) {
+    // Con head: true, un fallo llega sin cuerpo: un 404 pasa por bueno y los demas, sin motivo.
     const { count, error } = await supabase
       .from("critical_reports")
-      .select("id", { count: "exact", head: true })
-      .is("authority_notified_at", null);
+      .select("id", { count: "exact" })
+      .is("authority_notified_at", null)
+      .limit(1);
     if (error) Sentry.captureException(error, { tags: { action: "critical_reports@moderation" } });
     falloCritico = error !== null;
     criticalCount = count ?? 0;

@@ -57,8 +57,8 @@ interna de Play antes de publicar. Pasos y lista de pruebas:
 [docs/PUBLICAR-APPS-2026-12-21.md](../../docs/PUBLICAR-APPS-2026-12-21.md).
 
 R8 acorta los nombres, así que un fallo de esta versión solo se lee con el mapa de ese mismo build
-(`android\app\build\outputs\mapping\release\mapping.txt`). Play lo toma del AAB. Sentry no: hay que
-subírselo aparte, y todavía no está montado.
+(`android\app\build\outputs\mapping\release\mapping.txt`). Play lo toma del AAB. A Sentry se lo sube
+`bundleRelease` si existe la variable `SENTRY_TOKEN_APPS`; sin ella compila igual y no sube nada.
 
 ## Instalar en celular (USB debugging activado)
 
