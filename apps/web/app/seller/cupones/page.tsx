@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { formatPrice } from "@vicino/shared";
 import { CouponActions } from "./coupon-actions";
 
@@ -27,6 +28,7 @@ export default async function CuponesPage() {
     .select("*")
     .eq("vendedor_id", user.id)
     .order("created_at", { ascending: false });
+  const hoy = partesEnPuebla(new Date().toISOString()).fecha;
 
   return (
     <div className="space-y-6 min-w-0">
@@ -51,6 +53,9 @@ export default async function CuponesPage() {
             // para que el badge y el toggle de CouponActions usen el mismo
             // criterio y el vendedor no active lo que cree estar apagando.
             const activo = c.activo ?? false;
+            // El mismo corte que en la publicacion: sirve hasta que su dia termina en Puebla.
+            const vencido = c.fecha_expiracion !== null && c.fecha_expiracion.slice(0, 10) < hoy;
+            const seVe = activo && !vencido;
 
             return (
               <div key={c.id} className="rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-4 space-y-2 min-w-0 overflow-hidden">
@@ -60,9 +65,9 @@ export default async function CuponesPage() {
                       {c.codigo}
                     </span>
                     <span
-                      className={`text-xs px-2 py-0.5 rounded-[var(--r-pill)] font-medium shrink-0 ${activo ? "bg-[color:var(--fg)] text-[color:var(--bg)]" : "bg-[color:var(--bg-elev-2)] text-[color:var(--fg-dim)] border border-[color:var(--border)]"}`}
+                      className={`text-xs px-2 py-0.5 rounded-[var(--r-pill)] font-medium shrink-0 ${seVe ? "bg-[color:var(--fg)] text-[color:var(--bg)]" : "bg-[color:var(--bg-elev-2)] text-[color:var(--fg-dim)] border border-[color:var(--border)]"}`}
                     >
-                      {activo ? "Activo" : "Inactivo"}
+                      {vencido ? "Vencido" : activo ? "Activo" : "Inactivo"}
                     </span>
                   </div>
                   <CouponActions id={c.id} activo={activo} />
