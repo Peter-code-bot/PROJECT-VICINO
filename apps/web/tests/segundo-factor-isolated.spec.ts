@@ -1,7 +1,7 @@
 /**
  * Pantalla del segundo factor, aislada: el componente real empaquetado con
  * esbuild, con `supabase.auth.mfa` simulado en el navegador y Sentry espiado.
- * También el aviso que lleva a ella y el diálogo de «Resolver y ocultar» en el
+ * También la de cualquier cuenta (escribir el código al entrar, o quitarlo), el aviso que lleva a ella y el diálogo de «Resolver y ocultar» en el
  * reporte de una persona, con las acciones del servidor simuladas. Sin
  * servidor, sin Supabase y sin red. Corre en escritorio (1280x800) y a 375x812.
  *
@@ -35,7 +35,7 @@ test.beforeAll(async () => {
   const hoja = path.join(web, "app/globals.css");
   const fuente = readFileSync(hoja, "utf8").replace(
     '@import "tailwindcss";',
-    '@import "tailwindcss" source(none);\n@source "../components/admin/segundo-factor";\n@source "../components/admin/aviso-segundo-factor.tsx";\n@source "../app/admin/moderation/report-row-actions.tsx";\n@source "../components/ui/button.tsx";',
+    '@import "tailwindcss" source(none);\n@source "../components/admin/segundo-factor";\n@source "../app/(auth)/segundo-factor";\n@source "../components/admin/aviso-segundo-factor.tsx";\n@source "../app/admin/moderation/report-row-actions.tsx";\n@source "../components/ui/button.tsx";',
   );
   css = (await postcss([tailwind()]).process(fuente, { from: hoja })).css;
   const acciones = [
@@ -46,10 +46,12 @@ test.beforeAll(async () => {
     stdin: {
       contents: `import React from 'react'; import {createRoot} from 'react-dom/client';
         import {SegundoFactor} from './components/admin/segundo-factor/segundo-factor';
+        import {CodigoDeLaCuenta} from './app/(auth)/segundo-factor/codigo-de-la-cuenta';
         import {AvisoSegundoFactor} from './components/admin/aviso-segundo-factor';
         import {ReportRowActions} from './app/admin/moderation/report-row-actions';
         const pintar = nodo => createRoot(document.getElementById('root')).render(nodo);
         window.montar = destino => pintar(<main className="mx-auto w-full max-w-md p-6"><SegundoFactor {...(destino ? {destino} : {})}/></main>);
+        window.montarCuenta = props => pintar(<main className="flex min-h-dvh items-center justify-center bg-auth-page-bg px-4 py-12 text-foreground"><div className="w-full max-w-sm rounded-3xl border border-border bg-auth-card p-6"><CodigoDeLaCuenta {...props}/></div></main>);
         window.montarAvisos = (volver, texto) => pintar(<main className="space-y-6 p-4"><AvisoSegundoFactor volver={volver}>{texto}</AvisoSegundoFactor><AvisoSegundoFactor/></main>);
         window.montarReporte = props => pintar(<main className="p-4"><ReportRowActions {...props}/></main>);`,
       resolveDir: web,
@@ -70,7 +72,7 @@ test.beforeAll(async () => {
           onLoad: (options: object, callback: (args: { path: string }) => object) => void;
         }) {
           // El aviso y la fila de un reporte: sin Next, sin toasts y sin servidor.
-          build.onResolve({ filter: /^next\/(link|navigation)$|^sonner$|^\.\/actions$/ }, ({ path: archivo }) => ({
+          build.onResolve({ filter: /^next\/(link|navigation)$|^sonner$|^\.\/actions$|\/cerrar-sesion$/ }, ({ path: archivo }) => ({
             path: archivo,
             namespace: "panel-falso",
           }));
@@ -79,6 +81,7 @@ test.beforeAll(async () => {
               "next/link": "import { createElement } from 'react'; export default ({ children, ...resto }) => createElement('a', resto, children);",
               "next/navigation": "export const useRouter = () => ({ refresh: () => window.llamadas.push('refresh') });",
               sonner: "const aviso = t => window.llamadas.push('aviso: ' + t); export const toast = { success: aviso, error: aviso };",
+              "../confirmar-cuenta/cerrar-sesion": "import { createElement } from 'react'; export const CerrarSesion = () => createElement('button', { type: 'button', className: 'min-h-12' }, 'Cerrar sesión');",
               "./actions": `const accion = nombre => async (...datos) => { window.llamadas.push(nombre + JSON.stringify(datos)); return window.respuestas.shift() ?? { success: true }; };
                 ${acciones.map((nombre) => `export const ${nombre} = accion("${nombre}");`).join("\n")}`,
             }[archivo],
@@ -125,6 +128,7 @@ test.beforeAll(async () => {
                 },
                 challengeAndVerify: async ({ factorId, code }) => {
                   anotar('challengeAndVerify', factorId);
+                  if (e().errorVerificar) return { data: null, error: error(e().errorVerificar) };
                   if (e().tardaVerificarMs) await new Promise(listo => setTimeout(listo, e().tardaVerificarMs));
                   if (code !== e().codigoBueno) return { data: null, error: error({ name: 'AuthApiError', code: 'mfa_verification_failed', status: 422, mensaje: 'Invalid TOTP code entered' }) };
                   e().nivel = 'aal2';
@@ -132,7 +136,8 @@ test.beforeAll(async () => {
                   return { data: {}, error: null };
                 },
               };
-              export function createClient() { return { auth: { mfa } }; }`,
+              const refreshSession = async () => { anotar('refreshSession'); return { data: {}, error: null }; };
+              export function createClient() { return { auth: { mfa, refreshSession } }; }`,
             loader: "js",
           }));
         },
@@ -148,6 +153,7 @@ interface Escenario {
   codigoBueno: string;
   tardaVerificarMs?: number;
   errorFactores?: { name: string; code?: string; status: number };
+  errorVerificar?: { name: string; code?: string; status: number };
   errorInscribir?: { name: string; code?: string; status: number; mensaje?: string };
 }
 
@@ -179,6 +185,18 @@ async function montar(page: Page, escenario: Escenario, { tema, destino }: { tem
   }, [escenario, destino] as const);
 }
 
+/** La pantalla de cualquier cuenta, con los factores que la página le daría: solo los verificados. */
+async function montarCuenta(page: Page, escenario: Escenario, tema?: Tema) {
+  await abrir(page, tema);
+  await page.evaluate((datos) => {
+    const w = window as unknown as { escenario: Escenario; llamadas: string[]; sentry: unknown[]; montarCuenta: (props: object) => void };
+    w.escenario = datos;
+    w.llamadas = [];
+    w.sentry = [];
+    w.montarCuenta({ factores: datos.factores.filter((f) => f.status === "verified"), verificada: datos.nivel === "aal2", destino: "/vender" });
+  }, escenario);
+}
+
 const llamadas = (page: Page) => page.evaluate(() => (window as unknown as { llamadas: string[] }).llamadas);
 const avisosASentry = (page: Page) => page.evaluate(() => JSON.stringify((window as unknown as { sentry: unknown[] }).sentry));
 const sinScrollHorizontal = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
@@ -201,7 +219,7 @@ test("inscripcion: quita el colgado, muestra QR y clave, rechaza un codigo malo 
   // Lo que cambia para la persona se dice antes de que lo active, no después.
   const consecuencias = page.getByText(OTRAS_SESIONES);
   await expect(consecuencias).toBeVisible();
-  await expect(consecuencias).toContainText("Cada vez que inicies sesión, vuelve aquí y escribe el código antes de 15 minutos");
+  await expect(consecuencias).toContainText("Cada vez que inicies sesión, VICINO te pedirá el código. Tienes 15 minutos para escribirlo");
   expect(await sinScrollHorizontal(page)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("inscripcion.png"), fullPage: true });
   // Nada se inscribe solo al abrir la pantalla.
@@ -347,6 +365,8 @@ test("con la sesion ya en aal2 no pide nada y enlaza al panel, o a la pagina que
     await montar(page, { nivel: "aal2", factores: [totp("bueno", "verified")], codigoBueno: "123456" }, { destino });
     await expect(page.getByRole("heading", { name: "Tu sesión ya está verificada" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Ir al panel" })).toHaveAttribute("href", destino ?? RUTA_METRICAS_PRODUCTO);
+    // Con teléfono nuevo: quitarlo y regresar aquí a configurar otro.
+    await expect(page.getByRole("link", { name: "Quita este segundo factor" })).toHaveAttribute("href", "/segundo-factor?next=%2Fadmin%2Fsegundo-factor");
     expect(await llamadas(page)).toEqual(["aal"]);
   }
 });
@@ -369,6 +389,58 @@ test("sin sesion: lo dice y ofrece volver a entrar, sin reintentos ni avisos a S
   await expect(page.getByRole("alert")).toContainText("Tu sesión terminó");
   await expect(page.getByRole("link", { name: "Iniciar sesión" })).toHaveAttribute("href", "/login?next=%2Fadmin%2Fsegundo-factor");
   await expect(page.getByRole("button", { name: "Intentar de nuevo" })).toHaveCount(0);
+  expect(await avisosASentry(page)).toBe("[]");
+});
+
+for (const tema of ["claro", "oscuro"] as const) {
+  test(`al entrar: con un codigo malo se queda, con el bueno sigue a donde iba (${tema})`, async ({ page }, testInfo) => {
+    await montarCuenta(page, { nivel: "aal1", factores: [totp("bueno", "verified")], codigoBueno: "123456" }, tema);
+    await expect(page.getByRole("heading", { name: "Escribe el código de tu app" })).toBeVisible();
+    const campo = page.getByLabel("Código de 6 dígitos", { exact: true });
+    await expect(campo).toBeFocused();
+    expect(await sinScrollHorizontal(page)).toBe(true);
+    for (const boton of await page.getByRole("button").all()) expect((await boton.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await page.screenshot({ path: testInfo.outputPath(`codigo-${tema}.png`), fullPage: true });
+    await campo.fill("654321");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await expect(page.getByRole("alert")).toContainText("El código no es correcto");
+    await campo.fill("123456");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.waitForURL(`${ORIGEN}/vender`);
+  });
+}
+
+test("quitarlo: pide el codigo, quita los demas y al final el que se uso", async ({ page }, testInfo) => {
+  await montarCuenta(page, {
+    nivel: "aal1",
+    factores: [totp("usado", "verified"), totp("viejo", "verified", "2026-01-01T00:00:00Z"), totp("colgado", "unverified")],
+    codigoBueno: "123456",
+  });
+  await expect(page.getByRole("radio")).toHaveCount(2);
+  await page.getByRole("button", { name: "Quitar el segundo factor" }).click();
+  await expect(page.getByRole("heading", { name: "Quitar el segundo factor" })).toBeVisible();
+  expect(await llamadas(page)).toEqual([]);
+  await page.screenshot({ path: testInfo.outputPath("quitar.png"), fullPage: true });
+  await page.getByLabel("Código de 6 dígitos", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Quitar segundo factor" }).click();
+  await expect(page.getByRole("heading", { name: "Tu cuenta ya no tiene segundo factor" })).toBeFocused();
+  expect(await llamadas(page)).toEqual(["challengeAndVerify:usado", "listFactors", "unenroll:viejo", "unenroll:colgado", "unenroll:usado", "refreshSession"]);
+  await expect(page.getByRole("link", { name: "Continuar" })).toHaveAttribute("href", "/vender");
+  expect(await sinScrollHorizontal(page)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("quitado.png"), fullPage: true });
+});
+
+test("si la sesion se corto antes del codigo, entrar otra vez regresa a esta pantalla con el mismo destino", async ({ page }) => {
+  await montarCuenta(page, {
+    nivel: "aal1",
+    factores: [totp("bueno", "verified")],
+    codigoBueno: "123456",
+    errorVerificar: { name: "AuthSessionMissingError", status: 400 },
+  });
+  await page.getByLabel("Código de 6 dígitos", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await expect(page.getByRole("alert")).toContainText("Tu sesión terminó");
+  await expect(page.getByRole("link", { name: "Iniciar sesión" })).toHaveAttribute("href", `/login?next=${encodeURIComponent("/segundo-factor?next=%2Fvender")}`);
   expect(await avisosASentry(page)).toBe("[]");
 });
 
