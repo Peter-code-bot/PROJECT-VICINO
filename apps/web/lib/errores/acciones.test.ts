@@ -252,6 +252,20 @@ test("requestPasswordReset: el correo que Auth repite en su error no viaja a Sen
   assert.doesNotMatch((reportado as Error).stack ?? "", PERSONALES);
 });
 
+test("requestPasswordReset: si Auth aún no deja mandar otro, no invita a repetir lo que anularía el que ya llegó", async () => {
+  const caso = CASOS.find((c) => c.action === "requestPasswordReset")!;
+  const deAuth = Object.assign(new Error("For security purposes, you can only request this after 43 seconds."), {
+    name: "AuthApiError", code: "over_email_send_rate_limit", status: 429,
+  });
+  const { supabase, sentry, stubs } = preparar(deAuth);
+  const modulo = await cargarReal<Record<string, Accion>>(caso.archivo, { stubs });
+  assert.equal(
+    (await caso.llamar(modulo, supabase))?.error,
+    "Todavía no podemos mandar otro enlace. Si ya te llegó uno, abre ese; si no, espera un rato e intenta de nuevo.",
+  );
+  comprobarReporte(sentry, caso.action);
+});
+
 for (const [code, esperado] of [
   ["same_password", "Esa ya es tu contraseña. Escribe una distinta o entra con ella."],
   ["weak_password", "Esa contraseña es muy débil. Prueba con una más larga."],
