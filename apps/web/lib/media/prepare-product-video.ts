@@ -103,12 +103,14 @@ export async function prepareProductVideo(file: File, options: Options = {}): Pr
     if (file.type === "video/mp4" && file.size <= VIDEO_OUTPUT_MAX_BYTES) {
       try {
         const meta = await readProductVideoMetadata(file);
+        abort(options.signal);
         if (typeof meta?.duration === "number" && meta.duration > 0) {
           options.onProgress?.(1);
           return file;
         }
       } catch (error) {
-        // After a failed conversion, that failure is what the person should read.
+        abort(options.signal);
+        // After a failed conversion the person reads the server's answer, as before.
         if (!nativeError) throw error;
       }
     }

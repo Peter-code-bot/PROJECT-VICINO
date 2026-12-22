@@ -32,10 +32,11 @@ function suscribir(listener: () => void) {
   return () => window.removeEventListener(EVENTO, listener);
 }
 
-export function useCorreoAuth() {
+/** `respaldo`: el correo que se propone si la persona no ha escrito ninguno. */
+export function useCorreoAuth(respaldo = "") {
   const sugerido = useSyncExternalStore(suscribir, leerCorreoAuth, () => "");
   const [editado, editar] = useState<string | null>(null);
-  return [editado ?? sugerido, editar] as const;
+  return [editado ?? (sugerido || respaldo), editar] as const;
 }
 
 export function limpiarCorreoAuth(): void {
