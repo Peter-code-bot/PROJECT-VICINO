@@ -31,7 +31,7 @@ function SpecCell({ label, value }: SpecCellProps) {
       <span className="w-full wrap-anywhere text-[10px] uppercase tracking-wider text-fg-dim">
         {label}
       </span>
-      <span className="w-full wrap-anywhere text-sm font-semibold leading-tight text-fg max-[361px]:text-xs">{value}</span>
+      <span className="w-full wrap-anywhere text-sm font-semibold leading-tight text-fg max-[360px]:text-xs">{value}</span>
     </div>
   );
 }
@@ -43,8 +43,8 @@ export function SpecRow({ estado, deliveryLabel, createdAt, color, tipo }: SpecR
   const hasColor = !isService && colorTrimmed.length > 0;
 
   return (
-    // Con cuatro celdas, «paquetería» no cabe en un teléfono de 360 o 375 px sin quitarle aire a
-    // la fila. El número lleva uno de más: `max-[376px]` es «menos de 376».
+    // Con cuatro celdas, «paquetería» no cabe en un teléfono de 360 px sin quitarle aire a la fila,
+    // y a 375 cabe por menos de un píxel. El número lleva uno de más: `max-[376px]` es «menos de 376».
     <div
       className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,3rem),1fr))] gap-2 rounded-[var(--r-lg)] product-card-custom p-3 max-[376px]:gap-x-1 max-[376px]:px-2"
     >

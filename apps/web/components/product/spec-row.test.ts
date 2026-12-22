@@ -1,9 +1,9 @@
 /**
  * La fila de datos de la ficha en los teléfonos más comunes.
  *
- * Con cuatro datos, «paquetería» se partía en dos renglones a 360 y 375 px. La fila ya
- * se apretaba en teléfonos chicos, pero `max-[360px]` significa «menos de 360»: se
- * quedaban fuera justo los de 360 y 375.
+ * Con cuatro datos, a 375 px «paquetería» cabía por menos de un píxel: con la letra un
+ * poco más grande se partía en dos renglones. La fila ya se apretaba en teléfonos
+ * chicos, pero `max-[375px]` significa «menos de 375» y dejaba fuera a los de 375.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -24,11 +24,8 @@ async function seAprietaA(ancho: number): Promise<string[]> {
     .filter(([, limite]) => ancho < Number(limite)).map(([, , propiedad = ""]) => propiedad).sort();
 }
 
-test("a 360 px se aprietan la letra, la separación y el margen", async () => {
-  assert.deepEqual(await seAprietaA(360), ["column-gap", "font-size", "padding-inline"]);
-});
-
-test("a 375 px se aprietan la separación y el margen, y la letra se queda igual", async () => {
+test("a 360 y a 375 px se aprietan la separación y el margen, y la letra se queda igual", async () => {
+  assert.deepEqual(await seAprietaA(360), ["column-gap", "padding-inline"]);
   assert.deepEqual(await seAprietaA(375), ["column-gap", "padding-inline"]);
 });
 
