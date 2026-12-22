@@ -86,8 +86,8 @@ por email y flujo CSAM.
   `/community-posts`, `/community-events`, `/critical`.
 - Componente compartido `report-row-actions.tsx` con acciones Resolver,
   Restaurar, Desestimar (o las dos a la vez), Suspender (admin-only). Si lo
-  oculto se reportó por seguridad infantil, un moderador no lo restaura ni lo
-  desestima: la fila le dice que lo decide un admin.
+  oculto se reportó por seguridad infantil, un moderador no lo restaura ni
+  cierra el reporte: la fila le dice que lo decide un admin.
 - Form CSAM `critical/critical-report-form.tsx` para registrar denuncia.
 
 ### 1.5 Legales
@@ -247,7 +247,7 @@ infantil`:
 
 ### 4.9 Restaurar lo reportado por seguridad infantil
 1. Como moderador, abrir la cola del producto de 4.4: la fila dice que lo decide
-   un admin y no ofrece restaurarlo ni desestimarlo.
+   un admin y no deja restaurarlo ni cerrar el reporte.
 2. Como admin, en esa misma fila, "Desestimar y restaurar": vuelve a verse y queda
    en `audit_log`.
 

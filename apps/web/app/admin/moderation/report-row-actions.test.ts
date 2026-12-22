@@ -132,6 +132,8 @@ test("oculto y reportado por seguridad infantil: el moderador lee quien decide, 
     const moderador = await pintarFila({ ...props, isAdmin: false });
     assert.deepEqual(moderador.fila.botones(), ["Marcar resuelto"], targetType);
     assert.match(textoDe(moderador.fila.arbol()), /seguridad infantil[^.]*admin/i);
+    await assert.rejects(moderador.fila.tocar("Marcar resuelto"), "un moderador tampoco lo cierra");
+    assert.deepEqual(moderador.llamadas, []);
 
     const admin = await pintarFila({ ...props, isAdmin: true });
     assert.deepEqual(admin.fila.botones(), ["Marcar resuelto", boton, "Desestimar y restaurar", "Desestimar"]);

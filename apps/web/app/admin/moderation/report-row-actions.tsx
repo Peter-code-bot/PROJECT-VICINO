@@ -128,8 +128,8 @@ export function ReportRowActions({
   const puedeOcultarAlResolver = !targetHidden && !(targetType === "user" && !isAdmin);
 
   const oculto = targetType !== "user" && targetHidden ? RESTAURAR[targetType] : null;
-  // Un moderador no lo restaura: la base no se lo permite. Desestimarlo cerraria
-  // el reporte y dejaria oculto algo que ya nadie va a revisar.
+  // Un moderador no lo restaura: la base no se lo permite. Tampoco lo cierra,
+  // ni resuelto ni desestimado: quedaria oculto algo que ya nadie va a revisar.
   const loDecideUnAdmin = oculto !== null && seguridadInfantil && !isAdmin;
 
   // Primero el contenido: si no se pudo restaurar, el reporte sigue abierto y
@@ -152,7 +152,7 @@ export function ReportRowActions({
             puedeOcultarAlResolver ? "Resuelto y ocultado" : "Reporte marcado como resuelto",
           )
         }
-        disabled={busy || pending}
+        disabled={busy || pending || loDecideUnAdmin}
         className="px-2 py-1 rounded-md text-red-600 hover:bg-red-500/10 disabled:opacity-50"
       >
         {puedeOcultarAlResolver ? "Resolver y ocultar" : "Marcar resuelto"}
