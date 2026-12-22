@@ -226,6 +226,13 @@ jobs:
           pnpm exec tsx scripts/test-pagos-contrato.ts
           cd apps/web && node --import tsx --test "lib/pagos/*.test.ts"
 
+      # Recordatorios de citas (Edge Function send-appointment-reminders): las
+      # citas estan en hora de Puebla y la funcion corre en UTC. A quien le toca
+      # aviso y a que hora, con reloj fijo, y el index.ts real contra una base
+      # en memoria que aplica sus filtros.
+      - name: Recordatorios de citas a su hora
+        run: pnpm exec tsx --test supabase/functions/send-appointment-reminders/recordatorios.test.ts
+
       - name: Contrato de confirmacion de venta y precio fijo
         run: |
           pnpm exec tsx --test scripts/test-precio-confirmacion.ts scripts/test-s04b-server.ts
@@ -500,6 +507,29 @@ jobs:
       # ensayo de staging y falla si su copia de la migracion se desfasa.
       - name: Disputas sin escritura del cliente
         run: pnpm exec tsx scripts/test-disputas-sin-insert.ts
+
+      # El aviso de confirmar una venta guarda el chat de esa venta (20261222180000) y
+      # la campana lo abre. La migracion parte del cuerpo vivo de la funcion y se niega
+      # si es otro.
+      - name: El aviso de una venta abre su chat
+        run: pnpm exec tsx scripts/test-aviso-de-venta-sql.ts
+
+      # Quien publico una solicitud recibe un aviso cuando le hacen una oferta
+      # (20261222190000). Las ofertas entran con el rol del cliente, y si el aviso falla
+      # la oferta se guarda igual.
+      - name: El aviso de una oferta recibida
+        run: pnpm exec tsx scripts/test-aviso-de-oferta-sql.ts
+
+      # Dos citas de una misma publicacion no comparten ni un minuto (20261222200000): se
+      # compara el rato completo y la hora de fin la pone la base. Las citas entran con el rol
+      # del cliente. Dos a la vez no se prueban aqui: PGlite tiene una sola conexion.
+      - name: Citas que no se enciman
+        run: pnpm exec tsx scripts/test-citas-sin-encimarse-sql.ts
+
+      # Editar una oferta pide lo mismo que hacerla (20261222210000), y nadie ve ni oferta
+      # distinto que antes. La migracion se detiene si las reglas vivas no son las conocidas.
+      - name: Editar una oferta pide lo mismo que hacerla
+        run: pnpm exec tsx scripts/test-editar-oferta-sql.ts
 
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos

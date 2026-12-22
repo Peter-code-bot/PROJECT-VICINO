@@ -144,6 +144,24 @@ function renderBurstEmail(record: ReportRecord, count: number): { subject: strin
   };
 }
 
+/** Un correo de seguridad infantil no salio: a Sentry, para atender el reporte a mano. */
+function avisarUrgenteSinEnviar(record: ReportRecord, causa: string, detalle?: string): void {
+  Sentry.captureMessage("[report-webhook] alerta de child_safety sin enviar: el email falló", {
+    level: "fatal",
+    tags: { source: "report-webhook", reason: "child_safety", email_failure: causa },
+    contexts: {
+      report: {
+        id: record.id,
+        target_type: record.target_type,
+        target_id: record.target_id,
+        created_at: record.created_at,
+        admin_url: adminLink(record.id),
+      },
+      email: { detail: detalle },
+    },
+  });
+}
+
 export async function POST(request: Request): Promise<Response> {
   // 1. Verificar secret
   const expectedSecret = process.env.SUPABASE_WEBHOOK_SECRET;
@@ -201,6 +219,7 @@ export async function POST(request: Request): Promise<Response> {
     `${urgente ? "webhook-urgente" : "webhook"}:${ipWebhook}`,
   );
   if (!cuotaWebhook.success) {
+    if (urgente) avisarUrgenteSinEnviar(record, "sin_cuota");
     return new NextResponse("Too Many Requests", {
       status: 429,
       headers: { "Retry-After": "60" },
@@ -221,27 +240,7 @@ export async function POST(request: Request): Promise<Response> {
       // reenviaría el correo — solo ensuciaría net._http_response. Lo que no
       // puede pasar es que el único canal de alerta muera en un console.error:
       // esto va a Sentry con el id del reporte para poder atenderlo a mano.
-      Sentry.captureMessage(
-        "[report-webhook] alerta de child_safety sin enviar: el email falló",
-        {
-          level: "fatal",
-          tags: {
-            source: "report-webhook",
-            reason: "child_safety",
-            email_failure: urgentResult.reason,
-          },
-          contexts: {
-            report: {
-              id: record.id,
-              target_type: record.target_type,
-              target_id: record.target_id,
-              created_at: record.created_at,
-              admin_url: adminLink(record.id),
-            },
-            email: { detail: urgentResult.detail },
-          },
-        }
-      );
+      avisarUrgenteSinEnviar(record, urgentResult.reason, urgentResult.detail);
     }
 
     return NextResponse.json(

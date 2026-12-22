@@ -11,6 +11,8 @@ import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { cargarComentarios, comentarPublicacion, eliminarPublicacion } from "@/app/(marketplace)/comunidades/actions";
+import { sinLanzar } from "@/lib/sin-lanzar";
+import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import type { PostComunidad, ComentarioComunidad, CursorComunidad } from "@/lib/comunidades/tipos";
 import { PostCard, ImagenesPublicacion } from "./post-card";
 import { PostComposer, type EnvioDeMuro } from "./post-composer";
@@ -104,7 +106,7 @@ export function HiloPublicacion({
   async function borrarComentario() {
     if (!aBorrar) return;
     setBorrando(true);
-    const r = await eliminarPublicacion(aBorrar.id);
+    const r = await sinLanzar(eliminarPublicacion(aBorrar.id), MENSAJE_GENERICO);
     setBorrando(false);
     if ("error" in r) {
       toast.error(r.error);

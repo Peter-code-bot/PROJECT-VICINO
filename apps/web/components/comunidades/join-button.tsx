@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Check, Clock, Lock, LogOut, UserPlus, X } from "lucide-react";
+import { avisarError } from "@/lib/avisar-error";
 import { cn } from "@/lib/utils";
 import { hapticMedium } from "@/lib/haptics";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
@@ -134,7 +135,11 @@ export function JoinButton({
     },
     onError: (err) => {
       setConfirmarSalir(false);
-      toast.error(err instanceof Error ? err.message : "No se pudo completar");
+      const motivo = err instanceof Error ? err.message : "No se pudo completar";
+      // Quien sale ya es miembro: en esa pantalla puede tener una publicacion a
+      // medio escribir, y recargar la borraria.
+      if (local.soy_miembro) toast.error(motivo);
+      else avisarError(motivo);
     },
   });
 
@@ -160,6 +165,7 @@ export function JoinButton({
         toast.success(r.data.repetida ? "Tu solicitud sigue pendiente" : "Solicitud enviada");
       },
       onError: (err) => {
+        // Sin boton de recargar: borraria el mensaje escrito.
         toast.error(err instanceof Error ? err.message : "No se pudo enviar la solicitud");
       },
     },
@@ -172,7 +178,7 @@ export function JoinButton({
       return () => aplicar(previo);
     },
     onSuccess: () => toast.success("Solicitud cancelada"),
-    onError: (err) => toast.error(err instanceof Error ? err.message : "No se pudo cancelar"),
+    onError: (err) => avisarError(err instanceof Error ? err.message : "No se pudo cancelar"),
   });
 
   const pendiente = alternar.isPending || solicitar.isPending || cancelar.isPending;

@@ -591,10 +591,9 @@ caducaba justo entonces. Se cubre igual porque el coste es una comprobación de
   (`lib/cuentas/puertos.ts`) solo adjunta el paso y el `status` del error, y
   ningún `console.log` del módulo imprime tokens. Sentry no adjunta
   `localStorage` por sí solo.
-- **La CSP sigue en Report-Only** (`next.config.ts:322`). Pasarla a bloqueo es
-  la mitigación real contra XSS y es un change aparte con su propio riesgo
-  (service worker, Realtime). Se anota como seguimiento con prioridad, no se
-  mete aquí.
+- **La CSP bloquea desde diciembre de 2026** (T-34, change aparte:
+  `docs/CSP-BLOQUEO-2026-12-21.md`). Mitiga el XSS, no lo cierra: `script-src`
+  conserva `'unsafe-inline'`, así que un script inyectado en la página corre.
 - **Teléfono compartido.** "Salir de todas las cuentas" tiene que estar a un
   toque en `/configuracion`, y la hoja muestra **el correo** de cada cuenta
   debajo del nombre: quien ve un correo que no es suyo sabe que tiene que

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { startTransition, useState } from "react";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { createCoupon } from "../actions";
 
 export function CouponForm() {
@@ -10,7 +11,10 @@ export function CouponForm() {
   async function handleSubmit(formData: FormData) {
     setError("");
     setLoading(true);
-    const result = await createCoupon(formData);
+    const result = await sinLanzar(
+      createCoupon(formData),
+      "No sabemos si el cupón se creó. Búscalo en tu lista antes de repetirlo.",
+    );
     if (result?.error) {
       setError(result.error);
       setLoading(false);
@@ -18,7 +22,18 @@ export function CouponForm() {
   }
 
   return (
-    <form action={handleSubmit} className="space-y-4">
+    <form
+      // `action` recoge lo que se envíe antes de que cargue la página, pero al terminar
+      // React vacía los campos aunque haya error. Ya cargada se envía a mano, como en
+      // vender/product-form.tsx.
+      action={handleSubmit}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        startTransition(async () => { await handleSubmit(formData); });
+      }}
+      className="space-y-4"
+    >
       {error && (
         <div className="rounded-md bg-danger/10 p-3 text-sm text-danger">
           {error}

@@ -7,6 +7,7 @@ import { cookies } from "next/headers";
 import { COOKIE_DESTINO_ONBOARDING } from "@/lib/auth/acceso-invitado";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
+import { traducirError } from "@/lib/errores/traducir";
 import {
   updateProfileSchema,
   usernameSchema,
@@ -131,7 +132,7 @@ export async function updateProfile(formData: FormData) {
     p_metodos_pago_aceptados: parsed.data.metodos_pago_aceptados ?? undefined,
   });
 
-  if (error) return { error: error.message };
+  if (error) return { error: traducirError(error, "No se pudo guardar tu perfil. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "updateProfile" } })) };
 
   // Segundo RPC y no un parametro mas del primero: ampliar la firma de
   // update_profile_and_pause_products crearia una SOBRECARGA (PostgREST 300,
@@ -201,7 +202,7 @@ export async function setUsername(formData: FormData) {
     if (error.code !== "22023" && error.code !== "23505") {
       Sentry.captureException(error, { tags: { action: "setUsername" } });
     }
-    return { error: error.message };
+    return { error: traducirError(error, "No se pudo cambiar tu nombre de usuario. Intenta de nuevo.") };
   }
 
   await revalidatePath("/perfil");

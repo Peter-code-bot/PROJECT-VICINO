@@ -10,6 +10,7 @@ import type { AccionesDelChat } from "@/lib/chat/acciones-de-otra-cuenta";
 import { atributosDeNavegacion } from "@/lib/chat/navegacion-del-chat";
 import { nombreDeLaActiva } from "@/lib/chat/nombre-de-la-activa";
 import { AVISO_ENVIAR, sinTextoDelFallo } from "@/lib/chat/sin-texto-del-fallo";
+import { AVISO_SIN_CONFIRMAR, CAJA_VACIA, conDueno, devolver, retirarLosQueSalieron, type Caja, type Devuelto } from "@/lib/chat/texto-devuelto";
 import { cambiarA, escribeComo, respondesComo, ventasSeManejanDesde } from "@/lib/chat/textos-de-cuenta";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { canalesGestionados, refrescoCoalescido } from "@/lib/realtime/canales-gestionados";
@@ -22,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { sendMessage, getMessagesBefore } from "../actions";
 import { attributionCaptureEnabled } from "@/lib/atribucion/flags";
 import { hapticMedium } from "@/lib/haptics";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { useDeferredSales, type SalesSeed } from "@/hooks/use-deferred-sales";
@@ -184,10 +186,26 @@ export function ChatWindow({
   const [retryingSales, setRetryingSales] = useState(false);
   const lastIncomingId = messages.findLast((message) => message.autor_id !== currentUserId)?.id ?? "";
   useVisibleChatRead(chatId, currentUserId, lastIncomingId, cuenta?.leer);
-  const [input, setInput] = useState("");
+  /** Lo que se escribe, con lo devuelto por los envios sin confirmar delante. */
+  const [caja, setCaja] = useState<Caja>(CAJA_VACIA);
+  const input = caja.texto;
+  const setInput = (texto: string) => setCaja((actual) => ({ ...actual, texto }));
   const [sendError, setSendError] = useState("");
   /** Fotos elegidas y aun sin mandar. Se vacia al enviar o al fallar. */
   const [fotos, setFotos] = useState<File[]>([]);
+  // Lo devuelto que ya se ve en la conversacion si habia salido.
+  const retirado = retirarLosQueSalieron(caja, messages, currentUserId);
+  if (retirado) {
+    setCaja(retirado.caja);
+    setFotos((previas) => previas.filter((foto) => !retirado.fotos.includes(foto)));
+    setSendError((aviso) => (retirado.avisos.includes(aviso) ? retirado.aviso : aviso));
+  }
+  /** Devuelve a la caja un envio que no salio, sin pisar lo que ya haya en ella. */
+  function devolverALaCaja(envio: Devuelto) {
+    if (envio.fotos.length > 0) setFotos((elegidas) => admitirFotos(envio.fotos, elegidas).fotos);
+    setSendError(envio.aviso);
+    setCaja((actual) => devolver(actual, envio));
+  }
   /** Subiendo al bucket. Estado aparte de "enviando" porque es la parte lenta
    *  y la unica que conviene bloquear. */
   const [subiendo, setSubiendo] = useState(false);
@@ -288,7 +306,7 @@ export function ChatWindow({
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      setInput(saved.draft); setExpandedOperations(new Set(saved.expanded)); setShowHistoryModal(saved.historyOpen);
+      setCaja({ texto: saved.draft, devueltos: [] }); setExpandedOperations(new Set(saved.expanded)); setShowHistoryModal(saved.historyOpen);
       setRestoredHistory(saved.history);
       requestAnimationFrame(() => { if (active && scrollContainerRef.current) scrollContainerRef.current.scrollTop = saved.scrollTop; });
     });
@@ -357,7 +375,7 @@ export function ChatWindow({
 
   const sendMutation = useOptimisticMutation(
     ({ text, attachments, inquiryProduct, replyMessageId }: { tempId: string; text: string; attachments: ChatAttachment[]; inquiryProduct: string | null; replyMessageId: string | null }) =>
-      acciones.enviar(chatId, text, attachments, inquiryProduct, replyMessageId),
+      sinLanzar(acciones.enviar(chatId, text, attachments, inquiryProduct, replyMessageId), AVISO_SIN_CONFIRMAR),
     {
       onMutate: ({ tempId, text, attachments }) => {
         inFlightSendsRef.current.add(tempId);
@@ -405,6 +423,7 @@ export function ChatWindow({
         inFlightSendsRef.current.delete(tempId);
         syncChatRef.current();
         if (!realId) return;
+        setCaja((actual) => conDueno(actual, [realId]));
         if (replyMessageId) setReplyTo(current => current?.id === replyMessageId ? null : current);
         setMessages((prev) =>
           prev.some((m) => m.id === realId)
@@ -415,24 +434,27 @@ export function ChatWindow({
       onError: (err, { tempId, text, attachments }) => {
         inFlightSendsRef.current.delete(tempId);
         retryRecoveryRef.current();
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : AVISO_ENVIAR;
         // Las fotos YA estan en el bucket y el mensaje no existe: sin esto se
         // quedan ahi para siempre, que es como se juntaron los 31 huerfanos de
         // esta manana en otros buckets. Best-effort: si la limpieza falla no
         // hay nada mas que hacer desde aqui, y tapar el error original con el
         // de la limpieza dejaria a la persona sin saber por que no se envio.
-        if (attachments.length > 0) {
+        // Solo si el servidor dio su motivo: con un corte (el segundo aviso, en el
+        // chat de otra cuenta) el mensaje pudo salir, y se quedaria sin sus fotos.
+        if (attachments.length > 0 && message !== AVISO_SIN_CONFIRMAR && message !== AVISO_ENVIAR) {
           void supabase.storage
             .from(CHAT_BUCKET)
             .remove(attachments.map((a) => a.path))
             .catch(() => {});
         }
         // Y se devuelve lo escrito a la bandeja: reintentar tiene que costar un
-        // toque, no volver a buscar las fotos en la galeria.
-        const fotosDelEnvio = fotosPorTempRef.current.get(tempId);
-        if (fotosDelEnvio && fotosDelEnvio.length > 0) {
-          setFotos(fotosDelEnvio);
-          setInput(text);
-        }
+        // toque, no volver a escribirlo ni a buscar las fotos en la galeria. Si ya
+        // se estaba escribiendo otro mensaje, va delante y no se pierde ninguno.
+        const fotosDelEnvio = fotosPorTempRef.current.get(tempId) ?? [];
         fotosPorTempRef.current.delete(tempId);
 
         // Caveat-1 of item #14 firma: the rollback returned by onMutate
@@ -440,11 +462,10 @@ export function ChatWindow({
         // with the visible messages list even on offline send failures.
         // A subsequent retry of the same texto will not reclaim a zombie
         // entry because the failed tempId was removed from the map.
-        const message =
-          err instanceof Error && err.message
-            ? err.message
-            : AVISO_ENVIAR;
-        setSendError(message);
+        devolverALaCaja({
+          id: tempId, texto: text, fotos: fotosDelEnvio, rutas: attachments.map((a) => a.path), aviso: message,
+          vistos: messagesRef.current.map((m) => m.id), desde: recoveredCursorRef.current,
+        });
       },
       // Chat must allow consecutive sends without blocking the second one
       // while the first is still in flight; idempotent-toggle pattern of
@@ -769,7 +790,7 @@ export function ChatWindow({
     const inquiryProductId = inquiryProduct?.id ?? null;
     const replyMessageId = replyTo?.id ?? null;
     const porSubir = fotos;
-    setInput("");
+    setCaja(CAJA_VACIA);
     setFotos([]);
     setSendError("");
 
@@ -797,15 +818,14 @@ export function ChatWindow({
       } catch (error) {
         // Se devuelven las fotos a la tira para que reintentar sea un toque y
         // no volver a buscarlas en la galeria.
-        setFotos(porSubir);
-        setInput(text);
-        // Con otra cuenta, el texto del fallo puede ser el del llavero (Storage
-        // lo copia del rechazo de su token): ahi solo el aviso.
-        setSendError(
-          !cuenta && error instanceof Error && error.message
+        devolverALaCaja({
+          id: tempId, texto: text, fotos: porSubir, rutas: null, vistos: [], desde: null,
+          // Con otra cuenta, el texto del fallo puede ser el del llavero (Storage
+          // lo copia del rechazo de su token): ahi solo el aviso.
+          aviso: !cuenta && error instanceof Error && error.message
             ? `${AVISO_FOTOS}: ${error.message}`
             : AVISO_FOTOS,
-        );
+        });
       } finally {
         setSubiendo(false);
       }

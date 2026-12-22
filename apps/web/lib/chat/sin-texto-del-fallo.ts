@@ -8,7 +8,7 @@ import type { AccionesDelChat } from "./acciones-de-otra-cuenta";
 // Los avisos que el chat ya da cuando algo falla sin un texto para la persona.
 export const AVISO_ENVIAR = "No se pudo enviar el mensaje";
 /** El de useInfiniteCursor cuando la accion rechaza sin mensaje. */
-export const AVISO_ANTERIORES = "No se pudo cargar mas contenido";
+export const AVISO_ANTERIORES = "No se pudo cargar más contenido";
 
 /**
  * Su adaptador rechaza cuando el llavero no da token (sin_red, en_cambio,
