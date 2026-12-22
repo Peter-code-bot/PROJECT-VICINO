@@ -531,6 +531,13 @@ jobs:
       - name: El perfil propio se lee por su funcion
         run: pnpm exec tsx scripts/test-mi-perfil-sql.ts
 
+      # El alta, los intereses y los avisos ya no se leen de la tabla
+      # (20261225000100). Corre sobre las migraciones reales del alta y de los
+      # avisos: cada quien ve y guarda lo suyo igual que antes, y lo demas de
+      # profiles no cambia.
+      - name: El alta y los avisos se leen con mi_perfil
+        run: pnpm exec tsx scripts/test-alta-y-avisos-por-mi-perfil-sql.ts
+
       # Avisos push por dispositivo (20261222001500): de que cuenta es cada
       # telefono despues de entrar, cambiar de cuenta y salir, que el cliente no
       # toca la tabla, y que send-push avisa a todos los telefonos de la cuenta.
