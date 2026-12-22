@@ -1,7 +1,7 @@
 import Link from "next/link";
-import Image from "next/image";
 import { CATEGORIES, formatPrice } from "@vicino/shared";
 import { ChevronRight, ImageOff } from "lucide-react";
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { posterUrl } from "@/lib/video-thumbnail";
@@ -57,20 +57,19 @@ function ProductoMiniatura({ producto }: { producto: ProductoVistaPrevia }) {
   const precio = formatPrice(producto.precio) ?? priceFallbackLabel(producto.modoPrecio);
   const contenido = (
     <span className="relative block aspect-square overflow-hidden rounded-lg bg-muted">
-      {producto.imagen ? (
-        <Image
-          src={posterUrl(producto.imagen)}
-          alt={producto.titulo}
-          fill
-          sizes="(max-width: 512px) 30vw, 150px"
-          className="object-cover"
-        />
-      ) : (
-        <span className="flex h-full w-full items-center justify-center text-[color:var(--fg-dim)]">
-          <ImageOff className="h-5 w-5" aria-hidden="true" />
-          <span className="sr-only">{producto.titulo}</span>
-        </span>
-      )}
+      <FotoPublicacion
+        src={producto.imagen && posterUrl(producto.imagen)}
+        alt={producto.titulo}
+        fill
+        sizes="(max-width: 512px) 30vw, 150px"
+        className="object-cover"
+        hueco={
+          <span className="flex h-full w-full items-center justify-center text-[color:var(--fg-dim)]">
+            <ImageOff className="h-5 w-5" aria-hidden="true" />
+            <span className="sr-only">{producto.titulo}</span>
+          </span>
+        }
+      />
       <span className="absolute inset-x-0 bottom-0 truncate bg-black/55 px-1.5 py-0.5 text-[11px] font-semibold text-white">
         {precio}
       </span>

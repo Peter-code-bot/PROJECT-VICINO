@@ -1,6 +1,7 @@
 import { publicProfileName } from "@vicino/shared";
 import { redirect, notFound } from "next/navigation";
 import { PostgrestError } from "@supabase/supabase-js";
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { PriceDisplay } from "@/components/shared/price-display";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import Link from "next/link";
@@ -152,16 +153,15 @@ export default async function CitaDetailPage({ params }: PageProps) {
             className="flex items-center gap-3 p-4 hover:bg-muted/40 transition-colors border-b border-border"
           >
             <div className="w-14 h-14 rounded-xl bg-muted overflow-hidden shrink-0 flex items-center justify-center">
-              {product.imagen_principal ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={posterUrl(product.imagen_principal)}
-                  alt={product.titulo}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <Calendar size={20} className="text-muted-foreground" />
-              )}
+              <FotoPublicacion
+                src={product.imagen_principal && posterUrl(product.imagen_principal)}
+                alt={product.titulo}
+                width={56}
+                height={56}
+                unoptimized
+                className="w-full h-full object-cover"
+                hueco={<Calendar size={20} className="text-muted-foreground" />}
+              />
             </div>
             <div className="flex-1 min-w-0">
               <p className="font-semibold text-foreground truncate">{product.titulo}</p>

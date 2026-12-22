@@ -1,7 +1,7 @@
 import Link from "next/link";
-import Image from "next/image";
 import { ChevronRight } from "lucide-react";
 import { primaryCategorySlug } from "@vicino/shared";
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { cn } from "@/lib/utils";
 import { posterUrl } from "@/lib/video-thumbnail";
 
@@ -40,18 +40,15 @@ export function ReviewProductLink({ product, className }: ReviewProductLinkProps
   }
   const contenido = (
     <>
-      {product.imagen_principal ? (
-        <Image
-          src={posterUrl(product.imagen_principal)}
-          alt={product.titulo}
-          width={40}
-          height={40}
-          className="rounded-md object-cover bg-muted shrink-0"
-          unoptimized
-        />
-      ) : (
-        <div className="w-10 h-10 rounded-md bg-muted shrink-0" aria-hidden="true" />
-      )}
+      <FotoPublicacion
+        src={product.imagen_principal && posterUrl(product.imagen_principal)}
+        alt={product.titulo}
+        width={40}
+        height={40}
+        className="rounded-md object-cover bg-muted shrink-0"
+        unoptimized
+        hueco={<div className="w-10 h-10 rounded-md bg-muted shrink-0" aria-hidden="true" />}
+      />
       <span className="font-medium truncate min-w-0 flex-1">{product.titulo}</span>
       {product.slug && (
         <ChevronRight className="w-3 h-3 shrink-0 transition-transform group-hover:translate-x-0.5" />

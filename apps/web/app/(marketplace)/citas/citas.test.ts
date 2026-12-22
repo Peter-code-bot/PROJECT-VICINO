@@ -66,6 +66,7 @@ async function pintar(ruta: string, { filas = [], error, quien = COMPRADOR }: Le
       },
       "next/link": { default: ({ children }: { children?: unknown }) => children },
       "@/components/appointments/cancel-appointment-button": { CancelAppointmentButton: () => "[cancelar]" },
+      "@/components/product/foto-publicacion": { FotoPublicacion: ({ src, hueco }: { src: string | null; hueco: unknown }) => [`[foto ${src}]`, hueco] },
       "@/lib/supabase/server": { createClient: async () => cliente },
     },
   });
@@ -112,4 +113,12 @@ test("si no se puede leer una cita, no dice que no existe", async () => {
   await assert.rejects(detalle({}), NoExiste);
   // Un id que no es uuid en la direccion: eso si es una pagina que no existe.
   await assert.rejects(detalle({ error: conError(400, "22P02") }), NoExiste);
+});
+
+test("si la foto ya no existe, el detalle ensena su hueco y no la imagen rota", async () => {
+  a("09:00");
+  const publicacion = { ...(cita().products_services as Fila), imagen_principal: "https://fotos.test/pozol.jpg" };
+  const html = await detalle({ filas: [cita({ products_services: publicacion })] });
+  // Que FotoPublicacion cambia una foto por la otra lo prueba su propio archivo.
+  assert.match(html, /\[foto https:\/\/fotos\.test\/pozol\.jpg\]<svg[^>]*lucide-calendar/);
 });
