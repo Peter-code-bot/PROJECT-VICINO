@@ -32,7 +32,7 @@ import {
   normalizarPagoStripe,
   resumirEventoStripe,
 } from "../supabase/functions/_shared/pagos/eventos.ts";
-import { clasificarErrorStripe } from "../supabase/functions/_shared/pagos/stripe-errores.ts";
+import { clasificarErrorStripe, describirErrorStripe } from "../supabase/functions/_shared/pagos/stripe-errores.ts";
 
 let pruebas = 0;
 async function test(nombre: string, fn: () => void | Promise<void>) {
@@ -344,6 +344,32 @@ async function main() {
     for (const e of [{ type: "StripeConnectionError" }, { type: "StripeRateLimitError", statusCode: 429 },
       { type: "StripeAPIError", statusCode: 500 }, new TypeError("fetch failed"), null, "x"]) {
       assert.deepEqual(clasificarErrorStripe(e), { resultado: "desconocido", codigo: "proveedor_no_disponible" });
+    }
+  });
+
+  await test("el registro de un error de Stripe no lleva su texto", () => {
+    const rechazo = describirErrorStripe({ type: "StripeInvalidRequestError", statusCode: 400, param: "identity.country",
+      requestId: "req_AbC123", message: "The key 'rk_test_XYZ' cannot...", headers: { "stripe-account": "acct_1" } });
+    assert.deepEqual(rechazo, { tipo: "StripeInvalidRequestError", estado: 400, codigo: null,
+      parametro: "identity.country", peticion: "req_AbC123" });
+    // Un campo con otra forma no pasa: ni una llave en `code`, ni una frase en `param`.
+    const raro = describirErrorStripe({ type: "Stripe Error 1", statusCode: "400", code: "rk_test_FALSO1234",
+      param: "correo ana@example.com", requestId: "Bearer rk_test_1" });
+    assert.deepEqual(raro, { tipo: null, estado: null, codigo: null, parametro: null, peticion: null });
+    for (const v of ["rk_test_falso1234", "acct_1falso", "pi_1falso"]) {
+      const d = describirErrorStripe({ code: v, param: v });
+      assert.deepEqual([d.codigo, d.parametro], [null, null], v);
+    }
+    // Los codigos de la v2 pasan de 64 letras y llegan enteros; el que se guarda en la base no cambia.
+    const largo = "account_controller_express_dash_without_application_losses_or_fees";
+    const conLargo = { type: "StripeInvalidRequestError", statusCode: 400, code: largo };
+    assert.equal(describirErrorStripe(conLargo).codigo, largo);
+    assert.deepEqual(clasificarErrorStripe(conLargo), { resultado: "rechazo", codigo: "rechazo_proveedor" });
+    // Un error que no es de Stripe deja solo el nombre de su clase.
+    assert.deepEqual(describirErrorStripe(new TypeError("fetch failed: https://...")),
+      { tipo: "TypeError", estado: null, codigo: null, parametro: null, peticion: null });
+    for (const e of [null, undefined, "rk_test_1", 7]) {
+      assert.deepEqual(describirErrorStripe(e), { tipo: null, estado: null, codigo: null, parametro: null, peticion: null });
     }
   });
 
