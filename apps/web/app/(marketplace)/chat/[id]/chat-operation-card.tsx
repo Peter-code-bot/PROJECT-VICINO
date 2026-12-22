@@ -20,6 +20,8 @@ const labels: Record<ChatOperation["status"], string> = {
   requested: "Solicitud de compra", accepted: "Compra aceptada", pending_confirmation: "Pendiente",
   completed: "Venta completada", rejected: "Venta rechazada", cancelled: "Venta cancelada", expired: "Venta vencida", legacy: "Solicitud anterior",
 };
+/** Lo que apunta la base al cerrar una venta porque su pago se cancelo. Es para ella: a la persona se le dice «cancelada». */
+const CERRADA_POR_SU_PAGO = "pago_al_recibir";
 const control = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
 
 export function ChatOperationCard({ operation: op, currentUserId, expanded, onToggle, busy, disabled, error, onAction, onBeforeProduct, pago, accionesDeVentaOcultas = false }: ChatOperationCardProps) {
@@ -33,6 +35,7 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
   const canRespond = op.canRespond && !accionesDeVentaOcultas;
   const canConfirm = op.canConfirm && !accionesDeVentaOcultas;
   const canReject = op.canReject && !accionesDeVentaOcultas;
+  const cerradaPorSuPago = op.cancelReason === CERRADA_POR_SU_PAGO;
   const detailTitle = op.kind === "service" ? "Servicio" : "Producto";
   const confirmLabel = isBuyer ? (op.kind === "service" ? "Confirmar servicio recibido" : "Confirmar recepción") : "Confirmar venta";
   const productHref = op.product?.slug ? `/${encodeURIComponent(op.product.categoria)}/${encodeURIComponent(op.product.slug)}` : null;
@@ -46,7 +49,7 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         <h3 className="min-w-0 flex-1 line-clamp-2 break-words font-display text-base font-semibold leading-snug">{op.title}</h3>
         <span className={cn("inline-flex max-w-full items-center gap-1 rounded-full bg-card-2 px-2 py-1 text-xs font-medium", op.status === "completed" && "bg-brand-tint text-brand-hi")}>
           {op.status === "completed" ? <Check size={14} aria-hidden /> : terminal ? <X size={14} aria-hidden /> : <Clock size={14} aria-hidden />}
-          {labels[op.status]}
+          {labels[cerradaPorSuPago && op.status === "rejected" ? "cancelled" : op.status]}
         </span>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
@@ -60,6 +63,7 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
             : op.canConfirm ? isBuyer ? "Confirma tras recibir y revisar lo acordado." : "Confirma tras entregar el producto o servicio."
             : isBuyer ? "Esperando al vendedor." : "Esperando al comprador."}
       </p>}
+      {!terminal && accionesDeVentaOcultas && !pago && <p className="text-sm text-fg-muted">Se paga con tarjeta: sigue el pago en la conversación.</p>}
       <div className="flex flex-wrap items-center justify-between gap-1">
         <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={detailId} className={cn(control, "text-brand-hi")}>
           {expanded ? "Ocultar detalles" : "Ver detalles"}<ChevronDown size={16} aria-hidden className={cn("transition-transform", expanded && "rotate-180")} />
@@ -77,10 +81,10 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         <p><strong>Fecha:</strong> <time dateTime={op.createdAt}>{new Date(op.createdAt).toLocaleString("es-MX")}</time></p>
         {op.completedAt && <p>Completada: <time dateTime={op.completedAt}>{new Date(op.completedAt).toLocaleString("es-MX")}</time></p>}
         {op.cancelledAt && <p>Cancelada: <time dateTime={op.cancelledAt}>{new Date(op.cancelledAt).toLocaleString("es-MX")}</time></p>}
-        {op.cancelReason && <p>Motivo: {op.cancelReason}</p>}
+        {op.cancelReason && !cerradaPorSuPago && <p>Motivo: {op.cancelReason}</p>}
         <p>{op.buyerConfirmed ? "Comprador confirmado" : "Comprador pendiente"} · {op.sellerConfirmed ? "Vendedor confirmado" : "Vendedor pendiente"}</p>
       </div>
-      {error && <p role="alert" className="rounded-lg bg-card-2 p-2 text-sm text-danger">{error}</p>}
+      {error && !terminal && <p role="alert" className="rounded-lg bg-card-2 p-2 text-sm text-danger">{error}</p>}
       {busy && <p role="status" className="text-sm text-fg-muted">Guardando respuesta…</p>}
       {canRespond && <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy || disabled} onClick={() => op.price === null ? setProposing(true) : void onAction("accept")}

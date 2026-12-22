@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
+import type { Stripe, StripeElements, StripeError } from "@stripe/stripe-js";
 import { loadStripe } from "@stripe/stripe-js/pure";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { CheckCircle2, Loader2, Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { crearClientePagos, type ClientePagos } from "@/lib/pagos/cliente";
+import { crearClientePagos } from "@/lib/pagos/cliente";
 import { mensajePagos } from "@/lib/pagos/errores";
 import { formatearCentavos } from "@/lib/pagos/montos";
 import {
@@ -17,14 +18,17 @@ import {
   siguientePaso,
   urlDeRegreso,
 } from "@/lib/pagos/pantalla-pago";
-import type { DatosPrepararPago } from "@/lib/pagos/tipos";
+import type { DatosPrepararPago, EstadoOrden } from "@/lib/pagos/tipos";
 import { cn } from "@/lib/utils";
 
 const boton =
   "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold " +
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
 
-const MENSAJE_GENERICO = "No pudimos completar el pago. Revisa los datos de tu tarjeta o intenta con otra.";
+const REVISA_TU_TARJETA = "No pudimos completar el pago. Revisa los datos de tu tarjeta o intenta con otra.";
+const SIN_AUTENTICAR = "Tu banco no pudo confirmar que eres tú. Intenta otra vez o usa otra tarjeta.";
+const SIN_CONFIRMAR = "No pudimos confirmar tu pago. Revisa tu conexión e intenta otra vez, o usa otra tarjeta.";
+const SIN_FORMULARIO = "No pudimos abrir el formulario de la tarjeta. Revisa tu conexión e intenta otra vez.";
 
 type Fase =
   | { tipo: "cargando" }
@@ -32,7 +36,8 @@ type Fase =
   | { tipo: "confirmando" }
   | { tipo: "apartado" }
   | { tipo: "procesando" }
-  | { tipo: "error"; mensaje: string; reintentar: boolean };
+  | { tipo: "cerrada"; mensaje: string }
+  | { tipo: "error"; mensaje: string };
 
 /**
  * El formulario de la tarjeta vive en el iframe de Stripe (Payment Element),
@@ -49,48 +54,84 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
     void Sentry.getReplay()?.stop();
   }, []);
 
+  /** Pinta como quedo la orden; si sigue sin pagarse no toca la pantalla y contesta `true`. */
+  const mostrar = useCallback((estado: EstadoOrden): boolean => {
+    const paso = siguientePaso(estado);
+    if (paso.tipo === "pagar") return true;
+    setFase(paso);
+    return false;
+  }, []);
+
   const sincronizar = useCallback(async (): Promise<boolean> => {
     const resultado = await cliente.sincronizar(i.ordenId);
-    if (!resultado.ok) {
-      setFase({ tipo: "error", mensaje: mensajePagos(resultado.error), reintentar: true });
-      return false;
-    }
-    const paso = siguientePaso(resultado.datos.estado);
-    if (paso.tipo === "apartado") setFase({ tipo: "apartado" });
-    else if (paso.tipo === "cerrada") setFase({ tipo: "error", mensaje: paso.mensaje, reintentar: false });
-    return paso.tipo === "pagar";
-  }, [cliente, i.ordenId]);
+    if (resultado.ok) return mostrar(resultado.datos.estado);
+    setFase({ tipo: "error", mensaje: mensajePagos(resultado.error) });
+    return false;
+  }, [cliente, i.ordenId, mostrar]);
+
+  /** Como `sincronizar`, pero no saberlo cuenta como que sigue sin pagarse: la tarjeta ya esta escrita, o Stripe ya acepto. */
+  const sigueSinPagar = useCallback(async (): Promise<boolean> => {
+    const resultado = await cliente.sincronizar(i.ordenId);
+    return !resultado.ok || mostrar(resultado.datos.estado);
+  }, [cliente, i.ordenId, mostrar]);
+
+  /** Stripe acepto: se pregunta como quedo la orden y, mientras no cambie, se ofrece volver a preguntar, no pagar otra vez. */
+  const confirmar = useCallback(async () => {
+    setFase({ tipo: "confirmando" });
+    if (await sigueSinPagar()) setFase({ tipo: "procesando" });
+  }, [sigueSinPagar]);
+
+  /** Sin Stripe.js, o sin el recuadro que pone, no hay donde escribir la tarjeta: se dice y se puede intentar otra vez. */
+  const sinFormulario = useCallback((causa: unknown) => {
+    Sentry.captureException(causa);
+    setFase({ tipo: "error", mensaje: SIN_FORMULARIO });
+  }, []);
 
   const preparar = useCallback(async () => {
-    setFase({ tipo: "cargando" });
     const resultado = await cliente.prepararPago(i.ordenId);
-    if (resultado.ok) setFase({ tipo: "formulario", pago: resultado.datos });
-    else setFase({ tipo: "error", mensaje: mensajePagos(resultado.error), reintentar: true });
-  }, [cliente, i.ordenId]);
+    if (resultado.ok) {
+      const { llavePublicable, cuentaConectada } = resultado.datos;
+      try {
+        await cargarStripeDeCuenta(llavePublicable, cuentaConectada, loadStripe);
+      } catch (error: unknown) {
+        // Sin conexion, un bloqueador o la CSP. <Elements> no avisa: dejaria el formulario vacio y su boton apagado.
+        return sinFormulario(error);
+      }
+      return setFase({ tipo: "formulario", pago: resultado.datos });
+    }
+    // La orden dejo de estar pendiente con la pantalla abierta (otra pestaña, una
+    // cancelacion, el plazo): se dice como quedo. Repetir el intento solo tiene
+    // sentido si sigue pendiente.
+    if (resultado.error === "estado_no_permite" && !(await sincronizar())) return;
+    setFase({ tipo: "error", mensaje: mensajePagos(resultado.error) });
+  }, [cliente, i.ordenId, sincronizar, sinFormulario]);
+
+  /** Al volver del banco primero se lee el estado: el pago pudo quedar apartado fuera de esta pagina. */
+  const empezar = useCallback(async (vigente: () => boolean = () => true) => {
+    if (i.volviendoDelBanco && !(await sincronizar())) return;
+    if (vigente()) await preparar();
+  }, [i.volviendoDelBanco, preparar, sincronizar]);
 
   useEffect(() => {
     let vigente = true;
     void (async () => {
-      // Al volver del banco primero se lee el estado: el pago pudo quedar apartado fuera de esta pagina.
-      if (i.volviendoDelBanco) {
-        const sigueSinPagar = await sincronizar();
-        if (!vigente || !sigueSinPagar) return;
-      }
-      if (vigente) await preparar();
+      await empezar(() => vigente);
     })();
     return () => {
       vigente = false;
     };
-  }, [i.volviendoDelBanco, preparar, sincronizar]);
+  }, [empezar]);
 
   return (
     <div className="space-y-4">
-      <section className="space-y-2 rounded-2xl border border-border bg-card p-4">
-        <p className="text-sm text-[color:var(--fg-muted)]">Monto a apartar</p>
-        <p className="font-display text-2xl font-semibold text-brand-hi">{formatearCentavos(i.montoCentavos)} MXN</p>
-        <p className="text-sm text-[color:var(--fg)]">{TEXTO_APARTADO}</p>
-        <p className="text-sm text-[color:var(--fg-muted)]">{TEXTO_DEBITO}</p>
-      </section>
+      {fase.tipo !== "cerrada" && (
+        <section className="space-y-2 rounded-2xl border border-border bg-card p-4">
+          <p className="text-sm text-[color:var(--fg-muted)]">Monto a apartar</p>
+          <p className="font-display text-2xl font-semibold text-brand-hi">{formatearCentavos(i.montoCentavos)} MXN</p>
+          <p className="text-sm text-[color:var(--fg)]">{TEXTO_APARTADO}</p>
+          <p className="text-sm text-[color:var(--fg-muted)]">{TEXTO_DEBITO}</p>
+        </section>
+      )}
 
       {fase.tipo === "cargando" && (
         <p className="inline-flex items-center gap-2 text-sm text-[color:var(--fg-muted)]" role="status">
@@ -100,18 +141,7 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
       )}
 
       {fase.tipo === "formulario" && (
-        <FormularioConStripe
-          pago={fase.pago}
-          ordenId={i.ordenId}
-          cliente={cliente}
-          alConfirmar={() => setFase({ tipo: "confirmando" })}
-          alTerminar={async (exito) => {
-            if (!exito) return;
-            const sigueSinPagar = await sincronizar();
-            // Stripe acepto pero la orden aun no cambia (banco procesando): se avisa en vez de pedir la tarjeta otra vez.
-            if (sigueSinPagar) setFase({ tipo: "procesando" });
-          }}
-        />
+        <FormularioConStripe pago={fase.pago} ordenId={i.ordenId} sigueSinPagar={sigueSinPagar} alAceptar={confirmar} alNoCargar={sinFormulario} />
       )}
 
       {fase.tipo === "confirmando" && (
@@ -123,8 +153,8 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
 
       {fase.tipo === "procesando" && (
         <div className="space-y-3" role="status">
-          <p className="text-sm text-[color:var(--fg)]">Tu banco sigue procesando el apartado. Revisa en unos momentos.</p>
-          <button type="button" className={cn(boton, "border border-border bg-card")} onClick={() => void sincronizar().then((sigue) => sigue && setFase({ tipo: "procesando" }))}>
+          <p className="text-sm text-[color:var(--fg)]">Todavía no tenemos la respuesta de tu banco. Revisa en unos momentos.</p>
+          <button type="button" className={cn(boton, "border border-border bg-card")} onClick={() => void confirmar()}>
             Revisar otra vez
           </button>
         </div>
@@ -145,33 +175,46 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
         </div>
       )}
 
+      {fase.tipo === "cerrada" && (
+        <div className="space-y-3">
+          <p className="text-sm text-[color:var(--fg)]" role="alert">
+            {fase.mensaje}
+          </p>
+          <Link href={i.rutaChat} className={cn(boton, "border border-border bg-card")}>
+            Volver al chat
+          </Link>
+        </div>
+      )}
+
       {fase.tipo === "error" && (
         <div className="space-y-3">
           <p className="text-sm text-danger" role="alert">
             {fase.mensaje}
           </p>
-          {fase.reintentar ? (
-            <button type="button" className={cn(boton, "bg-brand text-white")} onClick={() => void preparar()}>
-              Intentar de nuevo
-            </button>
-          ) : (
-            <Link href={i.rutaChat} className={cn(boton, "border border-border bg-card")}>
-              Volver al chat
-            </Link>
-          )}
+          <button
+            type="button"
+            className={cn(boton, "bg-brand text-white")}
+            onClick={() => {
+              setFase({ tipo: "cargando" });
+              void empezar();
+            }}
+          >
+            Intentar de nuevo
+          </button>
         </div>
       )}
     </div>
   );
 }
 
-function FormularioConStripe(p: {
-  pago: DatosPrepararPago;
+interface FormularioProps {
   ordenId: string;
-  cliente: ClientePagos;
-  alConfirmar: () => void;
-  alTerminar: (exito: boolean) => Promise<void>;
-}) {
+  sigueSinPagar: () => Promise<boolean>;
+  alAceptar: () => Promise<void>;
+  alNoCargar: (causa: unknown) => void;
+}
+
+function FormularioConStripe(p: FormularioProps & { pago: DatosPrepararPago }) {
   // Misma promesa entre renders: <Elements> no acepta que cambie.
   const stripe = useMemo(
     () => cargarStripeDeCuenta(p.pago.llavePublicable, p.pago.cuentaConectada, loadStripe),
@@ -179,16 +222,38 @@ function FormularioConStripe(p: {
   );
   return (
     <Elements stripe={stripe} options={{ clientSecret: p.pago.clientSecret, locale: "es-419" }}>
-      <Formulario ordenId={p.ordenId} alConfirmar={p.alConfirmar} alTerminar={p.alTerminar} />
+      <Formulario ordenId={p.ordenId} sigueSinPagar={p.sigueSinPagar} alAceptar={p.alAceptar} alNoCargar={p.alNoCargar} />
     </Elements>
   );
 }
 
-function Formulario(p: {
-  ordenId: string;
-  alConfirmar: () => void;
-  alTerminar: (exito: boolean) => Promise<void>;
-}) {
+type FalloDeStripe = Pick<StripeError, "type" | "code" | "message">;
+
+/** Estos traen un texto pensado para el comprador (tarjeta rechazada, CVC incorrecto). */
+const esDeLaTarjeta = (fallo: FalloDeStripe): boolean => fallo.type === "card_error" || fallo.type === "validation_error";
+
+function textoDelFallo(fallo: FalloDeStripe): string {
+  if (esDeLaTarjeta(fallo)) return fallo.message || REVISA_TU_TARJETA;
+  // Fallar o cerrar el reto del banco (3D Secure) no llega como error de la tarjeta.
+  return fallo.code === "payment_intent_authentication_failure" ? SIN_AUTENTICAR : SIN_CONFIRMAR;
+}
+
+/** El fallo que dio Stripe.js, o `null` si acepto. Nunca lanza: si revienta en vez de contestar, el boton no se queda girando. */
+async function confirmarPago(stripe: Stripe, elements: StripeElements, ordenId: string): Promise<FalloDeStripe | null> {
+  try {
+    const { error } = await stripe.confirmPayment({
+      elements,
+      redirect: "if_required",
+      confirmParams: { return_url: urlDeRegreso(window.location.origin, ordenId) },
+    });
+    return error ?? null;
+  } catch (error: unknown) {
+    Sentry.captureException(error);
+    return { type: "api_error" };
+  }
+}
+
+function Formulario(p: FormularioProps) {
   const stripe = useStripe();
   const elements = useElements();
   const [enviando, setEnviando] = useState(false);
@@ -202,27 +267,24 @@ function Formulario(p: {
     enCurso.current = true;
     setEnviando(true);
     setError(null);
-    const { error: fallo } = await stripe.confirmPayment({
-      elements,
-      redirect: "if_required",
-      confirmParams: { return_url: urlDeRegreso(window.location.origin, p.ordenId) },
-    });
+    const fallo = await confirmarPago(stripe, elements, p.ordenId);
+    // Si no es de la tarjeta puede ser que la orden se cerro con el formulario
+    // abierto (el quinto rechazo, el plazo, el vendedor): se pregunta como quedo
+    // antes de pedirle que lo intente otra vez.
+    if (fallo && !esDeLaTarjeta(fallo) && !(await p.sigueSinPagar())) return;
     enCurso.current = false;
     setEnviando(false);
-    if (fallo) {
-      // Los errores de tarjeta y de validacion traen un texto pensado para el
-      // comprador (tarjeta rechazada, CVC incorrecto); cualquier otro, generico.
-      const paraElComprador = fallo.type === "card_error" || fallo.type === "validation_error";
-      setError(paraElComprador && fallo.message ? fallo.message : MENSAJE_GENERICO);
-      return;
-    }
-    p.alConfirmar();
-    await p.alTerminar(true);
+    if (!fallo) return p.alAceptar();
+    setError(textoDelFallo(fallo));
   }
 
   return (
     <form onSubmit={(e) => void enviar(e)} className="space-y-4">
-      <PaymentElement options={{ layout: "tabs" }} />
+      <PaymentElement
+        options={{ layout: "tabs" }}
+        // Solo el tipo y el codigo: el error completo puede traer el PaymentIntent con su secreto.
+        onLoadError={({ error: causa }) => p.alNoCargar(new Error(`payment_element ${causa.type} ${causa.code ?? "sin_codigo"}`))}
+      />
       {error && (
         <p className="text-sm text-danger" role="alert">
           {error}

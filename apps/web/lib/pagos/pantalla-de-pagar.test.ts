@@ -1,0 +1,316 @@
+/**
+ * La pantalla /pagar cuando la orden dejo de estar pendiente mientras estaba abierta (la pago otra pestaña,
+ * la cancelaron, ya se cobro o se le acabo el tiempo) y cuando algo falla a media compra: siempre dice como
+ * quedo y siempre deja algo que hacer.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { inspect } from "node:util";
+import { createElement, type ElementType, type ReactNode } from "react";
+import * as runtime from "react/jsx-runtime";
+import { renderToStaticMarkup } from "react-dom/server";
+import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
+import type { DatosPrepararPago, EstadoOrden } from "./tipos";
+
+type Modulo = typeof import("../../app/(marketplace)/pagar/[orden]/pagar-orden");
+type Fallo = { ok: false; error: string };
+interface Guion {
+  /** Con que falla el preparar; sin esto sale el formulario de la tarjeta. */
+  preparar?: string;
+  /** Como esta la orden cuando la pantalla pregunta. */
+  sincronizar: EstadoOrden | Fallo;
+  /** Lo que contesta Stripe.js al tocar «Apartar el pago»; `null` es que si. */
+  tarjeta?: { type: string; code?: string; message?: string } | "revienta" | null;
+  /** Stripe.js no se pudo descargar: sin conexion o con un bloqueador. */
+  sinStripe?: boolean;
+  /** El banco saco al comprador de la pagina y lo regreso. */
+  volviendoDelBanco?: boolean;
+}
+
+const siguiente = () => new Promise((listo) => setImmediate(listo));
+const REINTENTAR = /Intentar de nuevo/;
+const FORMULARIO = /Apartar el pago/;
+const APARTADO = /Listo: el monto quedó apartado/;
+const SIN_RED: Fallo = { ok: false, error: "proveedor_no_disponible" };
+const PAGO = { clientSecret: "secreto-sintetico", llavePublicable: "pk_test_1", cuentaConectada: "acct_1", monto: 10_000 } as unknown as DatosPrepararPago;
+
+/** La pantalla real, ya asentada. Relee el guion en cada llamada: la prueba lo cambia entre toques. */
+async function montar(guion: Guion) {
+  const memoria: unknown[] = [];
+  const llamadas: string[] = [];
+  const sentry = sentryEspia();
+  let turno = 0;
+  let efectos: Array<() => unknown> = [];
+  let enviar: ((evento: { preventDefault: () => void }) => void) | undefined;
+  let noCarga: ((evento: { error: { type: string; code?: string; payment_intent?: object } }) => void) | undefined;
+  let botones = new Map<unknown, () => void>();
+  const crear = (como: "jsx" | "jsxs") => (tipo: ElementType, props: Record<string, unknown>, clave?: string) => {
+    if (tipo === "form") enviar = props.onSubmit as typeof enviar;
+    if (props.onLoadError) noCarga = props.onLoadError as typeof noCarga;
+    if (tipo === "button" && props.onClick) botones.set(props.children, props.onClick as () => void);
+    return runtime[como](tipo, props, clave);
+  };
+  const { PagarOrden } = await cargarReal<Modulo>("app/(marketplace)/pagar/[orden]/pagar-orden.tsx", {
+    globales: { window: { location: { origin: "https://vicinomarket.com" } } },
+    stubs: {
+      react: {
+        useState: (inicial: unknown) => {
+          const n = turno++;
+          if (!(n in memoria)) memoria[n] = inicial;
+          return [memoria[n], (valor: unknown) => { memoria[n] = valor; }];
+        },
+        useRef: (inicial: unknown) => {
+          const n = turno++;
+          return (memoria[n] ??= { current: inicial });
+        },
+        useMemo: (calcular: () => unknown) => calcular(),
+        useCallback: (fn: unknown) => fn,
+        useEffect: (efecto: () => unknown) => void efectos.push(efecto),
+      },
+      "react/jsx-runtime": { ...runtime, jsx: crear("jsx"), jsxs: crear("jsxs") },
+      "@sentry/nextjs": { getReplay: () => undefined, ...sentry },
+      "@stripe/stripe-js/pure": {
+        loadStripe: async () => {
+          if (guion.sinStripe) throw new Error("Failed to load Stripe.js");
+          return null;
+        },
+      },
+      "@stripe/react-stripe-js": {
+        Elements: (p: { children: ReactNode }) => p.children,
+        PaymentElement: () => null,
+        useStripe: () => ({
+          confirmPayment: async () => {
+            llamadas.push("confirmar");
+            if (guion.tarjeta === "revienta") throw new Error("elements should have a mounted Payment Element");
+            return { error: guion.tarjeta ?? undefined };
+          },
+        }),
+        useElements: () => ({}),
+      },
+      "next/link": { default: (p: { href: string; children: ReactNode }) => createElement("a", { href: p.href }, p.children) },
+      "@/lib/supabase/client": { createClient: () => ({}) },
+      "@/lib/pagos/cliente": {
+        crearClientePagos: () => ({
+          prepararPago: async () => {
+            llamadas.push("preparar");
+            return guion.preparar ? { ok: false, error: guion.preparar } : { ok: true, datos: PAGO };
+          },
+          sincronizar: async () => {
+            llamadas.push("sincronizar");
+            const { sincronizar } = guion;
+            return typeof sincronizar === "string" ? { ok: true, datos: { estado: sincronizar } } : sincronizar;
+          },
+        }),
+      },
+    },
+  });
+  const pintar = () => {
+    turno = 0;
+    efectos = [];
+    botones = new Map();
+    return renderToStaticMarkup(PagarOrden({ ordenId: "o1", rutaChat: "/chat/c1", montoCentavos: 10_000, volviendoDelBanco: guion.volviendoDelBanco ?? false }));
+  };
+  pintar();
+  for (const efecto of efectos) efecto();
+  await siguiente();
+  return {
+    pintar,
+    llamadas,
+    avisosASentry: sentry.captureException.llamadas,
+    /** Stripe.js si cargo, pero el recuadro de la tarjeta no. */
+    fallaElRecuadro: () => {
+      pintar();
+      assert.ok(noCarga, "nadie escucha si el recuadro no carga");
+      noCarga({ error: { type: "api_connection_error", payment_intent: { client_secret: PAGO.clientSecret } } });
+    },
+    /** Toca «Apartar el pago» tantas veces seguidas, antes de que React vuelva a pintar. */
+    pagar: async (veces = 1) => {
+      const html = pintar();
+      assert.match(html, FORMULARIO);
+      assert.doesNotMatch(html, /disabled=""/, "el boton no responde");
+      for (let n = 0; n < veces; n++) enviar?.({ preventDefault: () => {} });
+      await siguiente();
+    },
+    tocar: async (texto: string) => {
+      pintar();
+      const boton = botones.get(texto);
+      assert.ok(boton, `no hay boton «${texto}»`);
+      boton();
+      assert.ok(!pintar().includes(texto), "mientras contesta, se nota que el toque sirvio");
+      await siguiente();
+    },
+  };
+}
+
+/** Abre la pantalla, toca «Apartar el pago» si el guion lo pide y devuelve lo que se lee al asentarse. */
+async function abrir(guion: Guion) {
+  const { pintar, pagar, llamadas } = await montar(guion);
+  if (guion.tarjeta !== undefined) await pagar();
+  return { html: pintar(), llamadas };
+}
+
+test("si la orden ya se cerro, lo dice y manda al chat en vez de ofrecer el mismo intento", async () => {
+  for (const [estado, dice] of [["cancelada", /Esta orden se canceló/], ["expirada", /Se acabó el tiempo/], ["reembolsada", /ya se reembolsó/]] as const) {
+    const { html } = await abrir({ preparar: "estado_no_permite", sincronizar: estado });
+    assert.match(html, dice, estado);
+    assert.match(html, /<a href="\/chat\/c1">Volver al chat/, estado);
+    assert.doesNotMatch(html, REINTENTAR, estado);
+  }
+});
+
+test("si ya quedo apartado en otra pestaña, lo da por apartado", async () => {
+  const { html } = await abrir({ preparar: "estado_no_permite", sincronizar: "autorizada" });
+  assert.match(html, APARTADO);
+  assert.doesNotMatch(html, REINTENTAR);
+});
+
+test("un pago que ya avanzo no dice que quedo apartado, ni manda por un codigo que ya se dio, ni parece un error", async () => {
+  for (const estado of ["captura_pendiente", "captura_fallida", "cobrada", "en_disputa"] as const) {
+    const { html } = await abrir({ preparar: "estado_no_permite", sincronizar: estado });
+    assert.match(html, /Este pago ya avanzó\. Mira cómo va en el chat\./, estado);
+    assert.match(html, /<a href="\/chat\/c1">Volver al chat/, estado);
+    assert.doesNotMatch(html, /quedó apartado|Ya estoy con el vendedor|Intentar de nuevo|text-danger/, estado);
+  }
+});
+
+test("cuando ya no hay nada que apartar, la pantalla deja de explicar el apartado", async () => {
+  const explicacion = /Monto a apartar|nadie lo cobra todavía|puede mostrar el apartado/;
+  for (const estado of ["captura_pendiente", "captura_fallida", "cobrada", "en_disputa", "cancelada", "expirada", "reembolsada"] as const) {
+    const { html } = await abrir({ preparar: "estado_no_permite", sincronizar: estado });
+    assert.doesNotMatch(html, explicacion, estado);
+  }
+  assert.match((await abrir({ sincronizar: "pendiente_pago" })).html, explicacion);
+});
+
+test("si la orden sigue pendiente, o no se pudo saber, se puede intentar otra vez y no se repite solo", async () => {
+  for (const sincronizar of ["pendiente_pago", SIN_RED] as const) {
+    const { html, llamadas } = await abrir({ preparar: "estado_no_permite", sincronizar });
+    assert.match(html, REINTENTAR);
+    assert.deepEqual(llamadas, ["preparar", "sincronizar"]);
+  }
+});
+
+test("un fallo que no es del estado de la orden no pregunta por ella", async () => {
+  const { html, llamadas } = await abrir({ preparar: "proveedor_no_disponible", sincronizar: "cancelada" });
+  assert.match(html, REINTENTAR);
+  assert.deepEqual(llamadas, ["preparar"]);
+});
+
+test("cancelada o vencida no prometen que el banco nunca aparto nada: pudo apartarlo y soltarlo despues", async () => {
+  for (const estado of ["cancelada", "expirada"] as const) {
+    const { html } = await abrir({ preparar: "estado_no_permite", sincronizar: estado });
+    assert.doesNotMatch(html, /no se apartó nada/, estado);
+    assert.match(html, /No se cobró nada; si tu banco apartó el monto, lo libera\./, estado);
+  }
+});
+
+test("si el formulario de la tarjeta no se pudo descargar, lo dice y deja intentar otra vez", async () => {
+  const guion: Guion = { sincronizar: "pendiente_pago", sinStripe: true };
+  const pantalla = await montar(guion);
+  assert.match(pantalla.pintar(), /No pudimos abrir el formulario de la tarjeta/);
+  assert.doesNotMatch(pantalla.pintar(), FORMULARIO, "un boton que no responde");
+  assert.equal(pantalla.avisosASentry.length, 1, "tambien puede ser una regla nuestra que bloquea el script");
+  guion.sinStripe = false;
+  await pantalla.tocar("Intentar de nuevo");
+  await pantalla.pagar();
+});
+
+test("si Stripe.js cargo pero el recuadro de la tarjeta no, tambien lo dice, y a Sentry no llega el secreto del pago", async () => {
+  const pantalla = await montar({ sincronizar: "pendiente_pago" });
+  pantalla.fallaElRecuadro();
+  assert.match(pantalla.pintar(), /No pudimos abrir el formulario de la tarjeta/);
+  assert.doesNotMatch(pantalla.pintar(), FORMULARIO);
+  const avisado = inspect(pantalla.avisosASentry, { depth: 9 });
+  assert.match(avisado, /api_connection_error/);
+  assert.doesNotMatch(avisado, /secreto-sintetico/);
+  await pantalla.tocar("Intentar de nuevo");
+  await pantalla.pagar();
+});
+
+test("al volver del banco se pregunta como quedo antes que nada; si no se pudo saber, «Intentar de nuevo» vuelve a preguntar", async () => {
+  const guion: Guion = { sincronizar: SIN_RED, volviendoDelBanco: true };
+  const pantalla = await montar(guion);
+  assert.match(pantalla.pintar(), REINTENTAR);
+  guion.sincronizar = "autorizada";
+  await pantalla.tocar("Intentar de nuevo");
+  assert.match(pantalla.pintar(), APARTADO);
+  assert.deepEqual(pantalla.llamadas, ["sincronizar", "sincronizar"], "no se prepara otro intento de un pago que ya quedo");
+
+  const sinPagar = await montar({ sincronizar: "pendiente_pago", volviendoDelBanco: true });
+  assert.match(sinPagar.pintar(), FORMULARIO);
+  assert.deepEqual(sinPagar.llamadas, ["sincronizar", "preparar"]);
+});
+
+test("fallar o cerrar el reto del banco se dice como es: ni la conexion ni los datos de la tarjeta", async () => {
+  // Stripe.js lo contesta con el tipo de un error de programacion, no con el de la tarjeta.
+  const tarjeta = { type: "invalid_request_error", code: "payment_intent_authentication_failure", message: "We are unable to authenticate your payment method." };
+  const { html } = await abrir({ sincronizar: "pendiente_pago", tarjeta });
+  assert.match(html, /Tu banco no pudo confirmar que eres tú\. Intenta otra vez o usa otra tarjeta\./);
+  assert.doesNotMatch(html, /conexión|Revisa los datos|authenticate/);
+  assert.match(html, FORMULARIO);
+  assert.match((await abrir({ sincronizar: "cancelada", tarjeta })).html, /Esta orden se canceló/, "el quinto intento fallido la cierra");
+});
+
+test("si la orden se cerro con el formulario abierto, lo dice en vez de pedir que revise su tarjeta", async () => {
+  // Asi contesta Stripe.js cuando el cobro ya se anulo: por el quinto rechazo, el plazo o el vendedor.
+  const tarjeta = { type: "invalid_request_error", message: "This PaymentIntent's status is canceled" };
+  for (const [estado, dice] of [["cancelada", /Esta orden se canceló/], ["expirada", /Se acabó el tiempo/], ["autorizada", /quedó apartado/]] as const) {
+    const { html, llamadas } = await abrir({ sincronizar: estado, tarjeta });
+    assert.match(html, dice, estado);
+    assert.doesNotMatch(html, /Revisa|Apartar el pago<|PaymentIntent/, estado);
+    assert.deepEqual(llamadas, ["preparar", "confirmar", "sincronizar"], estado);
+  }
+});
+
+test("si la orden sigue pendiente, o no se pudo saber, el formulario se queda con la tarjeta ya escrita y se puede volver a tocar", async () => {
+  for (const tarjeta of [{ type: "api_connection_error", message: "network" }, "revienta"] as const) {
+    for (const sincronizar of ["pendiente_pago", SIN_RED] as const) {
+      const guion: Guion = { sincronizar, tarjeta };
+      const pantalla = await montar(guion);
+      await pantalla.pagar();
+      // No se sabe por que fallo: no se afirma que sea la tarjeta.
+      assert.match(pantalla.pintar(), /No pudimos confirmar tu pago\. Revisa tu conexión e intenta otra vez, o usa otra tarjeta\./);
+      assert.doesNotMatch(pantalla.pintar(), /Revisa los datos|network|mounted/, "no sale el texto interno");
+      Object.assign(guion, { tarjeta: null, sincronizar: "autorizada" });
+      await pantalla.pagar();
+      assert.match(pantalla.pintar(), APARTADO);
+      assert.equal(pantalla.avisosASentry.length, tarjeta === "revienta" ? 1 : 0);
+    }
+  }
+});
+
+test("un rechazo de la tarjeta dice lo que dijo el banco, sin preguntar por la orden", async () => {
+  const { html, llamadas } = await abrir({ sincronizar: "cancelada", tarjeta: { type: "card_error", message: "Tu tarjeta fue rechazada." } });
+  assert.match(html, /Tu tarjeta fue rechazada\./);
+  assert.match(html, FORMULARIO);
+  assert.deepEqual(llamadas, ["preparar", "confirmar"]);
+  assert.match((await abrir({ sincronizar: "cancelada", tarjeta: { type: "card_error" } })).html, /Revisa los datos de tu tarjeta o intenta con otra\./);
+});
+
+test("un doble toque confirma una sola vez", async () => {
+  const pantalla = await montar({ sincronizar: "autorizada", tarjeta: null });
+  await pantalla.pagar(2);
+  assert.deepEqual(pantalla.llamadas, ["preparar", "confirmar", "sincronizar"]);
+});
+
+test("el si de Stripe.js no basta: manda lo que diga la orden", async () => {
+  assert.match((await abrir({ sincronizar: "autorizada", tarjeta: null })).html, APARTADO);
+  assert.match((await abrir({ sincronizar: "cancelada", tarjeta: null })).html, /Esta orden se canceló/);
+});
+
+test("con el si de Stripe.js, si la orden no ha cambiado o no se pudo saber, se vuelve a preguntar y no se pide otra vez la tarjeta", async () => {
+  for (const sincronizar of ["pendiente_pago", SIN_RED] as const) {
+    const guion: Guion = { sincronizar, tarjeta: null };
+    const pantalla = await montar(guion);
+    await pantalla.pagar();
+    for (let vez = 0; vez < 2; vez++) {
+      assert.match(pantalla.pintar(), /Todavía no tenemos la respuesta de tu banco/);
+      assert.doesNotMatch(pantalla.pintar(), /Apartar el pago|Intentar de nuevo/);
+      await pantalla.tocar("Revisar otra vez");
+    }
+    guion.sincronizar = "autorizada";
+    await pantalla.tocar("Revisar otra vez");
+    assert.match(pantalla.pintar(), APARTADO);
+    assert.deepEqual(pantalla.llamadas, ["preparar", "confirmar", "sincronizar", "sincronizar", "sincronizar", "sincronizar"]);
+  }
+});

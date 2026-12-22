@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { accionesDeOrden, etiquetaDeEstado, rutaDePago } from "@/lib/pagos/acciones";
 import { crearClientePagos } from "@/lib/pagos/cliente";
 import { mensajePagos } from "@/lib/pagos/errores";
+import { fechaAlFinal } from "@/lib/pagos/fechas";
 import { pagosHabilitado } from "@/lib/pagos/flag";
 import { formatearCentavos } from "@/lib/pagos/montos";
 import { MOTIVOS_CANCELACION, type MotivoCancelacion, type OrdenPagoVista, type ReclamoVista } from "@/lib/pagos/tipos";
@@ -28,15 +29,11 @@ const MOTIVOS_CANCELAR: Readonly<Record<MotivoCancelacion, string>> = {
   otro: "Otro",
 };
 
-function fecha(valor: string): string {
-  return new Date(valor).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" });
-}
-
 function Plazo({ texto, valor }: { texto: string; valor: string | null }) {
   if (!valor) return null;
   return (
     <p className="text-xs text-fg-muted">
-      {texto} <time dateTime={valor}>{fecha(valor)}</time>.
+      {texto} <time dateTime={valor}>{fechaAlFinal(valor)}</time>
     </p>
   );
 }
@@ -44,6 +41,7 @@ function Plazo({ texto, valor }: { texto: string; valor: string | null }) {
 /** Lo que dice la tarjeta en cada estado, segun quien la mira. */
 function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" | "vendedor" }) {
   const comprador = rol === "comprador";
+  const reembolsado = <p className="text-sm text-fg-muted">Se reembolsaron {formatearCentavos(orden.monto_reembolsado)}.</p>;
   switch (orden.estado) {
     case "pendiente_pago":
       return (
@@ -77,21 +75,31 @@ function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" |
         </p>
       );
     case "cobrada":
-      return comprador ? (
-        <Plazo texto="Si algo salió mal, puedes reportarlo hasta el" valor={orden.reclamo_hasta} />
-      ) : (
-        <p className="flex items-center gap-2 font-display text-lg font-semibold text-brand-hi">
-          <CheckCircle2 size={20} aria-hidden />
-          Cobrado
-        </p>
+      return (
+        <>
+          {comprador ? (
+            <Plazo texto="Si algo salió mal, puedes reportarlo hasta el" valor={orden.reclamo_hasta} />
+          ) : (
+            <p className="flex items-center gap-2 font-display text-lg font-semibold text-brand-hi">
+              <CheckCircle2 size={20} aria-hidden />
+              Cobrado
+            </p>
+          )}
+          {orden.monto_reembolsado > 0 && reembolsado}
+        </>
       );
     case "en_disputa":
-      return <p className="text-sm text-fg-muted">Un admin revisa este pago.</p>;
+      return (
+        <>
+          <p className="text-sm text-fg-muted">Este pago está en revisión.</p>
+          {orden.monto_reembolsado > 0 && reembolsado}
+        </>
+      );
     case "cancelada":
     case "expirada":
       return <p className="text-sm text-fg-muted">No se cobró nada.</p>;
     case "reembolsada":
-      return <p className="text-sm text-fg-muted">Se reembolsaron {formatearCentavos(orden.monto_reembolsado)}.</p>;
+      return reembolsado;
   }
 }
 
@@ -163,6 +171,8 @@ export function OrdenPagoCard(i: {
   rol: "comprador" | "vendedor";
   chatId: string;
   userId: string;
+  /** La conversacion esta cerrada (un bloqueo): ya no hay donde acordar una entrega. */
+  chatCerrado?: boolean;
   onCambio: () => void;
 }) {
   const { orden, reclamo, rol, onCambio } = i;
@@ -181,10 +191,11 @@ export function OrdenPagoCard(i: {
     return () => clearInterval(intervalo);
   }, [orden.estado, onCambio]);
 
-  // "Pagar" lleva a /pagar, que es una entrada: con la bandera apagada no se
-  // ofrece (la tarjeta se sigue viendo para terminar lo que ya esta en curso).
+  // "Pagar" lleva a /pagar, que es una entrada: con la bandera apagada o el chat
+  // cerrado no se ofrece (la tarjeta se sigue viendo para terminar lo que ya esta
+  // en curso).
   const acciones = accionesDeOrden({ orden, rol, reclamo, ahora: new Date(ahora) }).filter(
-    (accion) => accion !== "pagar" || pagosHabilitado(),
+    (accion) => accion !== "pagar" || (pagosHabilitado() && !i.chatCerrado),
   );
   const tiene = (accion: (typeof acciones)[number]) => acciones.includes(accion);
 

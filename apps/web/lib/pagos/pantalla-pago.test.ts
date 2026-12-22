@@ -53,12 +53,10 @@ test("urlDeRegreso: mismo origen, ruta de la orden codificada y volver=1", () =>
   assert.equal(new URL(urlDeRegreso("https://vicinomarket.com", "//otro.com")).origin, "https://vicinomarket.com");
 });
 
-test("siguientePaso: solo autorizada o posterior es apartado; cada estado tiene paso", () => {
+test("siguientePaso: solo autorizada es apartado; cada estado tiene paso", () => {
   assert.deepEqual(siguientePaso("pendiente_pago"), { tipo: "pagar" });
-  for (const estado of ["autorizada", "captura_pendiente", "captura_fallida", "cobrada", "en_disputa"] as const) {
-    assert.deepEqual(siguientePaso(estado), { tipo: "apartado" }, estado);
-  }
-  for (const estado of ["cancelada", "expirada", "reembolsada"] as const) {
+  assert.deepEqual(siguientePaso("autorizada"), { tipo: "apartado" });
+  for (const estado of ["captura_pendiente", "captura_fallida", "cobrada", "en_disputa", "cancelada", "expirada", "reembolsada"] as const) {
     const paso = siguientePaso(estado);
     assert.equal(paso.tipo, "cerrada", estado);
   }

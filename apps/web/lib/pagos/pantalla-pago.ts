@@ -64,24 +64,26 @@ export type SiguientePaso =
 
 /**
  * Que hace la pantalla con el estado que devuelve `sincronizar`. Solo
- * `autorizada` (o algo posterior) cuenta como apartado: la pantalla nunca lo
- * da por hecho con la sola respuesta de Stripe.js, la funcion vuelve a leer el
- * PaymentIntent (I1).
+ * `autorizada` cuenta como apartado: la pantalla nunca lo da por hecho con la
+ * sola respuesta de Stripe.js, la funcion vuelve a leer el PaymentIntent (I1).
+ * Despues de ahi (el codigo ya se dio, hay un reclamo) lo cuenta la tarjeta del
+ * chat: aqui se llega con el boton de atras del telefono o desde otra pestaña.
  */
 export function siguientePaso(estado: EstadoOrden): SiguientePaso {
   switch (estado) {
     case "pendiente_pago":
       return { tipo: "pagar" };
     case "autorizada":
+      return { tipo: "apartado" };
     case "captura_pendiente":
     case "captura_fallida":
     case "cobrada":
     case "en_disputa":
-      return { tipo: "apartado" };
+      return { tipo: "cerrada", mensaje: "Este pago ya avanzó. Mira cómo va en el chat." };
     case "cancelada":
-      return { tipo: "cerrada", mensaje: "Esta orden se canceló y no se apartó nada en tu tarjeta." };
+      return { tipo: "cerrada", mensaje: "Esta orden se canceló. No se cobró nada; si tu banco apartó el monto, lo libera." };
     case "expirada":
-      return { tipo: "cerrada", mensaje: "Se acabó el tiempo para pagar esta orden. Puedes pedirle al vendedor una nueva." };
+      return { tipo: "cerrada", mensaje: "Se acabó el tiempo para pagar esta orden. No se cobró nada; si tu banco apartó el monto, lo libera. Puedes pedirle al vendedor una nueva." };
     case "reembolsada":
       return { tipo: "cerrada", mensaje: "Esta orden ya se reembolsó." };
   }
