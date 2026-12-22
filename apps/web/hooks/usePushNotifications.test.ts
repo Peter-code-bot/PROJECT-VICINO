@@ -36,8 +36,8 @@ interface Telefono {
   tokenEnEspera?: string;
   /** El token que el puente entrega sin esperar a que register() termine. */
   tokenAlRegistrar?: string;
-  /** Lo que contesta register(). Si lanza, el telefono no se registro. */
-  registrar?: () => void;
+  /** Lo que contesta register(). Si falla, el telefono no se registro. */
+  registrar?: () => void | Promise<void>;
   /** Lo que contesta la base al guardar. */
   guardado?: object;
 }
@@ -91,7 +91,7 @@ async function abrirApp(leerSesion: () => Lectura, telefono: Telefono = {}) {
           createChannel: async () => {},
           register: async () => {
             register();
-            registrar();
+            await registrar();
             void entregarToken({ value: plataforma === "ios" ? "token-de-apns" : "token-pedido" });
             if (tokenAlRegistrar) void abrirEnlace(porElPuente(tokenAlRegistrar));
           },
@@ -295,11 +295,40 @@ test("en iPhone, si el registro lanza un error, no queda ninguna entrega esperan
   const roto = new Error("el puente no contesta");
   const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", registrar: () => { throw roto; } });
   // El fallo se sigue avisando: cerrar la espera no se lo traga.
-  assert.deepEqual(app.reportarError.llamadas.map(([error]) => error), [roto]);
+  assert.equal(app.reportarError.llamadas.length, 1);
+  assert.equal(app.reportarError.llamadas[0]?.[0], roto);
 
   await app.entregarPorElPuente("token-suelto");
   assert.deepEqual(app.guardados, []);
 });
+
+test("en iPhone, de dos registros encimados, el que falla no se lleva la entrega del otro", async () => {
+  for (const [fallan, cuantos] of [[[1], 1], [[2], 1], [[1, 2], 0]] as const) {
+    let permiso = "prompt";
+    let vez = 0;
+    const app = await abrirApp(() => conSesion("u1"), {
+      plataforma: "ios",
+      permiso: () => permiso,
+      // Contesta cuando ya se pidieron los dos.
+      registrar: async () => {
+        const falla = fallan.some((n) => n === vez + 1);
+        vez += 1;
+        await asentar();
+        if (falla) throw new Error("el puente no contesta");
+      },
+    });
+
+    // Conceder el permiso registra dos veces: la pantalla que lo pide y la vuelta a la app.
+    permiso = "granted";
+    await Promise.all([app.pedirPermisoPush(), app.volver()]);
+    await asentar();
+    assert.equal(app.register.llamadas.length, 2);
+
+    await app.entregarPorElPuente("token-fcm");
+    assert.equal(app.guardados.length, cuantos, `fallan ${fallan.join(" y ")}`);
+  }
+});
+
 test("en iPhone una entrega vacia no gasta el registro", async () => {
   const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios" });
   await app.entregarPorElPuente("");

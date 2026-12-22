@@ -162,37 +162,41 @@ async function crearCanalAndroid(): Promise<void> {
 const ESPERA_DEL_TOKEN_MS = 30_000;
 
 /**
- * Cuando pidio la app el registro que sigue sin respuesta, o null.
+ * Los registros que pidio la app y siguen sin respuesta.
  *
- * Es del modulo y no del hook porque lo piden dos sitios: pedirPermisoPush(),
- * desde su pantalla, y registrarDispositivo(), desde el layout.
+ * Son del modulo y no del hook porque los piden dos sitios: pedirPermisoPush(),
+ * desde su pantalla, y registrarDispositivo(), desde el layout. Al conceder el
+ * permiso se enciman, y el fallo de uno no le quita la respuesta al otro.
  */
-let registroPedidoEn: number | null = null;
+let registrosPedidos: ReadonlyArray<{ en: number }> = [];
 
 async function registrarTelefono(): Promise<void> {
   // Antes de llamar: la respuesta puede llegar sin esperar a que register() acabe.
-  registroPedidoEn = Date.now();
+  const pedido = { en: Date.now() };
+  registrosPedidos = [...registrosPedidos, pedido];
   try {
     await PushNotifications.register();
   } catch (error) {
-    // Sin registro no hay respuesta que esperar.
-    cerrarEsperaDelToken();
+    // Este ya no tiene respuesta que esperar.
+    registrosPedidos = registrosPedidos.filter((otro) => otro !== pedido);
     throw error;
   }
 }
 
 /**
- * Cierra la espera y dice si seguia abierta: cada registro vale para UNA
- * entrega. La que llegue fuera de la espera se descarta; al volver a la app el
- * telefono se registra otra vez y el token vuelve a llegar.
+ * Cierra la espera y dice si seguia abierta: una entrega responde a todo lo
+ * pedido hasta ese momento, y solo cuenta UNA. La que llegue fuera de la espera
+ * se descarta; al volver a la app el telefono se registra otra vez y el token
+ * vuelve a llegar.
  */
 function cerrarEsperaDelToken(): boolean {
-  const pedidoEn = registroPedidoEn;
-  registroPedidoEn = null;
-  if (pedidoEn === null) return false;
-  const pasaron = Date.now() - pedidoEn;
-  // Negativo: atrasaron la hora del telefono. Se da por vencida.
-  return pasaron >= 0 && pasaron < ESPERA_DEL_TOKEN_MS;
+  const pedidos = registrosPedidos;
+  registrosPedidos = [];
+  return pedidos.some(({ en }) => {
+    const pasaron = Date.now() - en;
+    // Negativo: atrasaron la hora del telefono. Se da por vencido.
+    return pasaron >= 0 && pasaron < ESPERA_DEL_TOKEN_MS;
+  });
 }
 
 /**
