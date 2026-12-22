@@ -126,6 +126,10 @@ Subfase 1) and `admin/verifications/page.tsx:2` (removed in Subfase 2). After bo
 importers -> **DELETE the file in Subfase 2's commit**. If any future server-side admin
 need appears, the sanctioned home is a new Edge Function, not a Vercel-side client.
 
+> **Nota del 22-dic-2026.** Ese grep es del 9-jul-2026. Hoy el helper tiene 27 importadores
+> y la decisión de borrarlo depende de una pregunta abierta: ver «Inventario real al
+> 22-dic-2026 y pregunta para Pedro» en `proposal.md`.
+
 ## Out of scope (documented product decision)
 
 **Surviving participant's chats.** Today `chats.comprador_id/vendedor_id` are ON DELETE
