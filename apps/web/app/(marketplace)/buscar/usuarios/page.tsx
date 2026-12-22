@@ -34,8 +34,15 @@ export default async function UserSearchPage({ searchParams }: Props) {
     query = query.or(publicProfileSearchFilter(params.q));
   }
 
+  // Casi todas las cuentas empatan en calificacion (las nuevas tienen 0), y
+  // Postgres no promete ningun orden entre empatadas: con LIMIT/OFFSET lo
+  // resuelve distinto en cada pagina, asi que unas personas salian dos veces y
+  // otras nunca. El id deshace el empate siempre igual. nullsFirst explicito
+  // por lo mismo que en /buscar: en DESC el default pone primero lo que no
+  // tiene valor.
   const { data: users, count: totalCount, error: usersError } = await query
-    .order("average_rating", { ascending: false })
+    .order("average_rating", { ascending: false, nullsFirst: false })
+    .order("id", { ascending: true })
     .range(offset, offset + PAGE_SIZE - 1);
 
   // Mismo fallo que en /buscar: pedia avatar_url, que no existe. Esta
