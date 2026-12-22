@@ -1,7 +1,7 @@
 import { publicProfileName } from "@vicino/shared";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
-import { sesionConSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
+import { faltaSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { formatDate } from "@vicino/shared";
 import { DisputeActions } from "./dispute-actions";
 
@@ -9,7 +9,7 @@ export const metadata = { title: "Admin — Disputas" };
 
 export default async function DisputesPage() {
   const { supabase } = await requireAdminPage();
-  const verificada = await sesionConSegundoFactor(supabase);
+  const faltaFactor = await faltaSegundoFactor(supabase);
 
   const { data: disputes } = await supabase
     .from("disputes")
@@ -30,7 +30,7 @@ export default async function DisputesPage() {
 
       {disputes && disputes.length > 0 ? (
         <div className="space-y-4">
-          {!verificada && (
+          {faltaFactor && (
             <AvisoSegundoFactor volver="disputas">
               Para resolver una disputa, verifica antes tu sesión con tu segundo factor.
             </AvisoSegundoFactor>

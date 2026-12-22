@@ -183,6 +183,8 @@ const llamadas = (page: Page) => page.evaluate(() => (window as unknown as { lla
 const avisosASentry = (page: Page) => page.evaluate(() => JSON.stringify((window as unknown as { sentry: unknown[] }).sentry));
 const sinScrollHorizontal = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
+const OTRAS_SESIONES = "Al verificar, se cerrará tu sesión en tus otros dispositivos; solo vuelve a entrar.";
+
 const totp = (id: string, status: "verified" | "unverified", created_at = "2026-12-01T10:00:00Z") => ({
   id,
   factor_type: "totp",
@@ -197,7 +199,7 @@ test("inscripcion: quita el colgado, muestra QR y clave, rechaza un codigo malo 
 
   await expect(page.getByRole("heading", { name: "Configura tu app de autenticación" })).toBeVisible();
   // Lo que cambia para la persona se dice antes de que lo active, no después.
-  const consecuencias = page.getByText("Al terminar se cierran tus sesiones en otros dispositivos.");
+  const consecuencias = page.getByText(OTRAS_SESIONES);
   await expect(consecuencias).toBeVisible();
   await expect(consecuencias).toContainText("Cada vez que inicies sesión, vuelve aquí y escribe el código antes de 15 minutos");
   expect(await sinScrollHorizontal(page)).toBe(true);
@@ -289,6 +291,7 @@ test("tras un codigo malo el aviso queda a la vista aunque el campo este al bord
 test("reto: con un factor verificado pide el codigo, enfoca el campo y vuelve al panel", async ({ page }) => {
   await montar(page, { nivel: "aal1", factores: [totp("bueno", "verified")], codigoBueno: "123456" });
   await expect(page.getByRole("heading", { name: "Escribe el código de tu app" })).toBeVisible();
+  await expect(page.getByText(OTRAS_SESIONES)).toBeVisible();
   const campo = page.getByLabel("Código de 6 dígitos", { exact: true });
   await expect(campo).toBeFocused();
   await expect(page.getByRole("radio")).toHaveCount(0);

@@ -2,7 +2,7 @@ import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
 import { ArrowLeft, AlertOctagon } from "lucide-react";
 import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
-import { sesionConSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
+import { faltaSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { formatDate } from "@vicino/shared";
 import { CriticalReportForm } from "./critical-report-form";
@@ -17,7 +17,7 @@ export const metadata = { title: "Admin — Reportes críticos" };
  */
 export default async function CriticalReportsPage() {
   const { supabase } = await requireAdminPage();
-  const verificada = await sesionConSegundoFactor(supabase);
+  const faltaFactor = await faltaSegundoFactor(supabase);
 
   // Sin el embed reporter:profiles!reporter_id dentro del reporte: la FK de
   // reports.reporter_id va a auth.users y PostgREST respondia 400 PGRST200 a
@@ -91,7 +91,7 @@ export default async function CriticalReportsPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {!verificada && (
+          {faltaFactor && (
             <AvisoSegundoFactor volver="denuncias">
               Para marcar una denuncia como presentada, verifica antes tu sesión con tu segundo factor.
             </AvisoSegundoFactor>

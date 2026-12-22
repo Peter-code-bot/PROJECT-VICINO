@@ -27,6 +27,8 @@ async function cargarAcciones(options: {
   usuario?: { id: string } | null;
   /** Nivel de la sesion; con segundo factor si no se dice otra cosa. */
   aal?: string;
+  /** Como esta el interruptor del segundo factor; prendido si no se dice otra cosa. */
+  exige?: boolean;
   /** Lo que contesta cada tabla; las demas, ninguna fila. */
   tablas?: Record<string, { status: number; body: unknown }>;
   /** Recibe cada peticion: "METODO recurso?consulta". */
@@ -44,6 +46,10 @@ async function cargarAcciones(options: {
     const recurso = url.pathname.replace(/^\/rest\/v1\//, "");
     const cuerpo = typeof init?.body === "string" && init.body ? JSON.parse(init.body) : undefined;
     const metodo = (init?.method ?? "GET").toUpperCase();
+    // Leer el interruptor no escribe nada: no cuenta como accion.
+    if (recurso === "rpc/segundo_factor_exigido") {
+      return new Response(JSON.stringify(options.exige ?? true), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
     options.anotar?.(`${metodo} ${recurso}${url.search}`);
 
     if (recurso.startsWith("rpc/")) {
@@ -300,6 +306,29 @@ test("sin segundo factor, un admin no suspende, restaura, registra denuncias ni 
     }
     assert.equal(rpcCalls.length, 0);
     assert.deepEqual(peticiones.filter((p) => !p.startsWith("GET ")), [], "no se escribe ni se cuenta nada");
+  });
+});
+
+test("con el interruptor apagado, un admin sin segundo factor hace lo mismo que hoy, con su clave", async (t) => {
+  await conClave(t, async (clave) => {
+    const { mod, rpcCalls } = await cargarAcciones({
+      roles: [{ role: "admin" }],
+      aal: "aal1",
+      exige: false,
+      tablas: { ...reporteDe("user"), critical_reports: { status: 200, body: [{ id: ID }] } },
+    });
+    for (const respuesta of [
+      await mod.suspendUser(ID, clave),
+      await mod.unsuspendUser(ID, clave),
+      await mod.markAuthorityNotified(ID, "FGR-123", undefined, clave),
+      await mod.resolveReport(ID, { hideTarget: true, claveDeSeguridad: clave }),
+    ]) {
+      assert.deepEqual(respuesta, { success: true });
+    }
+    assert.equal(rpcCalls.length, 3);
+    // La clave de seguridad se sigue pidiendo igual.
+    assert.deepEqual(await mod.suspendUser(ID, "incorrecta"), { error: "Clave de seguridad incorrecta." });
+    assert.equal(rpcCalls.length, 3);
   });
 });
 

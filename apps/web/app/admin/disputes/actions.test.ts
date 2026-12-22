@@ -1,5 +1,6 @@
 /**
- * Resolver una disputa pide ser admin y tener el segundo factor en la sesion.
+ * Resolver una disputa pide ser admin y, con el interruptor prendido, tener el
+ * segundo factor en la sesion.
  * Que la base pida lo mismo si se llama directo a resolve_dispute_admin lo
  * prueba scripts/test-segundo-factor-acciones-sql.ts.
  *
@@ -21,14 +22,18 @@ interface Opciones {
   sinRol?: boolean;
   /** Nivel de la sesion; con segundo factor si no se dice otra cosa. */
   aal?: string;
+  /** Lo que contesta el interruptor; prendido si no se dice otra cosa. */
+  exige?: RespuestaFalsa;
   respuesta?: RespuestaFalsa;
 }
 
-async function cargar({ invitado, sinRol, aal = "aal2", respuesta = { status: 200, body: null } }: Opciones = {}) {
+const PRENDIDO: RespuestaFalsa = { status: 200, body: true };
+
+async function cargar({ invitado, sinRol, aal = "aal2", exige = PRENDIDO, respuesta = { status: 200, body: null } }: Opciones = {}) {
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: invitado ? null : { id: "00000000-0000-4000-8000-000000000001" },
     tablas: { user_roles: sinRol ? [] : [{ role: "admin" }] },
-    rpc: { resolve_dispute_admin: () => respuesta },
+    rpc: { resolve_dispute_admin: () => respuesta, segundo_factor_exigido: () => exige },
   });
   const mfa = { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: aal }, error: null }) };
   const cuotas: string[] = [];
@@ -47,7 +52,7 @@ async function cargar({ invitado, sinRol, aal = "aal2", respuesta = { status: 20
       },
     },
   });
-  return { resolveDispute, cuotas, sentry, rpc: () => peticiones.filter((p) => p.recurso.startsWith("rpc/")) };
+  return { resolveDispute, cuotas, sentry, rpc: () => peticiones.filter((p) => p.recurso === "rpc/resolve_dispute_admin") };
 }
 
 test("un admin con segundo factor resuelve la disputa", async () => {
@@ -66,6 +71,23 @@ test("un admin sin segundo factor no la resuelve ni gasta cuota", async () => {
   }
   assert.equal(rpc().length, 0);
   assert.deepEqual(cuotas, []);
+});
+
+test("con el interruptor apagado, o antes de la migracion, un admin sin segundo factor la resuelve como siempre", async () => {
+  for (const exige of [
+    { status: 200, body: false },
+    { status: 404, body: { code: "PGRST202", message: "Could not find the function" } },
+  ]) {
+    const { resolveDispute, rpc } = await cargar({ aal: "aal1", exige });
+    assert.deepEqual(await resolveDispute(DATOS), { success: true });
+    assert.equal(rpc().length, 1);
+  }
+});
+
+test("si no se puede leer el interruptor, no la resuelve y pide reintentar", async () => {
+  const { resolveDispute, rpc } = await cargar({ aal: "aal1", exige: { status: 500, body: { code: "XX000", message: "detalle interno" } } });
+  assert.match((await resolveDispute(DATOS)).error ?? "", /Inténtalo de nuevo/);
+  assert.equal(rpc().length, 0);
 });
 
 test("sin sesion o sin rol la respuesta es la de siempre, aunque haya segundo factor", async () => {
@@ -140,6 +162,7 @@ async function resolverConCookie(t: test.TestContext, token: string, { reconocid
     if (pathname === "/auth/v1/user") {
       return reconocido ? contestar(200, usuario) : contestar(403, { code: 403, error_code: "bad_jwt", msg: "invalid JWT" });
     }
+    if (pathname === "/rest/v1/rpc/segundo_factor_exigido") return contestar(200, true);
     return contestar(200, pathname === "/rest/v1/user_roles" ? [{ role: "admin" }] : null);
   });
 

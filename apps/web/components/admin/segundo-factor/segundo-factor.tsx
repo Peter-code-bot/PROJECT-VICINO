@@ -49,6 +49,9 @@ function faseDe(pantalla: Pantalla): Fase {
   }
 }
 
+/** Al verificar, Supabase cierra las sesiones de esa cuenta que no han puesto el código. */
+const OTRAS_SESIONES = "Al verificar, se cerrará tu sesión en tus otros dispositivos; solo vuelve a entrar.";
+
 let apiCompartida: ApiMfa | null = null;
 
 /**
@@ -235,8 +238,8 @@ export function SegundoFactor({ destino = RUTA_METRICAS_PRODUCTO }: { destino?: 
             1Password. Se configura una sola vez.
           </p>
           <p className="text-sm text-muted-foreground">
-            Al terminar se cierran tus sesiones en otros dispositivos. Cada vez que inicies sesión, vuelve aquí y escribe
-            el código antes de {MINUTOS_SIN_CODIGO} minutos; si no, esa sesión se cierra.
+            {OTRAS_SESIONES} Cada vez que inicies sesión, vuelve aquí y escribe el código antes de {MINUTOS_SIN_CODIGO}{" "}
+            minutos; si no, esa sesión se cierra.
           </p>
           {fase.fallo ? <AvisoDeFallo fallo={fase.fallo} /> : null}
           <Button type="button" size="lg" className="min-h-12 w-full" loading={fase.preparando} onClick={() => void preparar()}>
@@ -300,6 +303,7 @@ function Reto({
           Escribe el código de tu app
         </h2>
         <p className="text-sm text-muted-foreground">Abre tu app de autenticación y escribe el código que muestra para esta cuenta.</p>
+        <p className="text-sm text-muted-foreground">{OTRAS_SESIONES}</p>
       </div>
       {factores.length > 1 ? (
         <fieldset className="space-y-2">

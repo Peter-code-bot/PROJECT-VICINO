@@ -1,9 +1,11 @@
 // PostgreSQL en WASM (PGlite); sin red, cuentas ni claves reales.
 //
-// Comprueba 20261223100000_segundo_factor_acciones_admin: suspender o restaurar
-// una cuenta, registrar una denuncia y resolver una disputa piden una sesion
-// aal2 tambien dentro de la base, venga la llamada de donde venga. El resto del
-// panel, los reportes de cualquier persona y el servidor siguen igual.
+// Comprueba 20261223100000_segundo_factor_acciones_admin. Recien aplicada no
+// exige nada. Con el interruptor prendido, suspender o restaurar una cuenta,
+// registrar una denuncia y resolver una disputa piden una sesion aal2 tambien
+// dentro de la base, venga la llamada de donde venga. El resto del panel, los
+// reportes de cualquier persona y el servidor siguen igual. Y no se deja prender
+// mientras a un admin le falte su segundo factor.
 //
 // Las tablas protegidas y las funciones salen de las migraciones que las
 // crearon. De cada funcion de moderacion se carga la ULTIMA definicion del
@@ -25,6 +27,9 @@ const NOMBRE = "20261223100000_segundo_factor_acciones_admin";
 const MIGRACION = `supabase/migrations/${NOMBRE}.sql`;
 const REVERSION = `docs/rollback/${NOMBRE}_rollback.sql`;
 const FIRMA_DISPUTA = "public.resolve_dispute_admin(uuid, public.dispute_status, text)";
+/** Las dos lineas del encabezado de la migracion, tal como se pegan en el SQL Editor. */
+const PRENDER = "UPDATE vicino_guard.segundo_factor_panel SET exigir = true WHERE id;";
+const APAGAR = "UPDATE vicino_guard.segundo_factor_panel SET exigir = false WHERE id;";
 /** Cuerpo vigente de resolve_dispute_admin en produccion y staging (21-dic-2026), sin retornos de carro. */
 const MD5_DISPUTA_VIVO = "791c987b323fb6e27e9c5fee28520575";
 /** El mismo codigo tal como esta en el repo, con sus comentarios. */
@@ -50,6 +55,7 @@ type ErrorPg = { code?: string; message?: string; hint?: string };
 const pideSegundoFactor = (error: ErrorPg) => error.code === "42501" && error.hint === "segundo_factor";
 /** El rechazo de siempre por rol: no habla del segundo factor. */
 const faltaRol = (error: ErrorPg) => /forbidden/.test(error.message ?? "") && error.hint !== "segundo_factor";
+const sinPermiso = (error: ErrorPg) => error.code === "42501" && /permission denied/.test(error.message ?? "");
 const sinPolitica = (error: ErrorPg) =>
   error.code === "42501" && /row-level security policy.*critical_reports/.test(error.message ?? "");
 
@@ -63,6 +69,13 @@ const BASE = `
   GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role, dueno;
   CREATE TABLE auth.users (id uuid PRIMARY KEY);
   GRANT SELECT, REFERENCES ON auth.users TO dueno;
+  CREATE TYPE auth.factor_type AS ENUM ('totp', 'webauthn', 'phone');
+  CREATE TYPE auth.factor_status AS ENUM ('unverified', 'verified');
+  CREATE TABLE auth.mfa_factors (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    factor_type auth.factor_type NOT NULL, status auth.factor_status NOT NULL
+  );
+  GRANT SELECT ON auth.mfa_factors TO dueno;
   -- Como las de Supabase.
   CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
     SELECT coalesce(nullif(current_setting('request.jwt.claim', true), ''),
@@ -306,6 +319,20 @@ const registrarDenuncia = (db: PGlite, id: string) =>
     [id],
   );
 
+const altaDenuncia = (db: PGlite, reporte: string) =>
+  db.query("INSERT INTO public.critical_reports (report_id, authority_notified_at) VALUES ($1, now())", [reporte]);
+const criticoDe = (db: PGlite, reporte: string) =>
+  uno<string>(db, "SELECT id AS v FROM public.critical_reports WHERE report_id = $1", [reporte]);
+
+/** Lo que la base le contesta a esa sesion cuando pregunta si se exige. */
+const exigido = (db: PGlite, sesion: Sesion) =>
+  como(db, sesion, () => uno<boolean>(db, "SELECT public.segundo_factor_exigido() AS v"));
+/** Como esta de verdad, leido por el dueno. */
+const interruptor = (db: PGlite) => uno<boolean>(db, "SELECT exigir AS v FROM vicino_guard.segundo_factor_panel");
+const conFactor = (db: PGlite, usuario: string, tipo = "totp", estado = "verified") =>
+  db.query("INSERT INTO auth.mfa_factors (user_id, factor_type, status) VALUES ($1, $2::auth.factor_type, $3::auth.factor_status)",
+    [usuario, tipo, estado]);
+
 /** Lo que la migracion puede tocar, para comparar antes y despues de la reversion. */
 async function catalogo(db: PGlite) {
   const filas = async (sql: string) => (await db.query<{ v: string }>(sql)).rows.map((f) => f.v);
@@ -318,6 +345,8 @@ async function catalogo(db: PGlite) {
       WHERE n.nspname = 'vicino_guard' ORDER BY 1`),
     disputa: await filas(`SELECT format('%s %s %s %s %s %s', proowner::regrole, proacl, prosecdef, provolatile, proconfig, proargnames) AS v
       FROM pg_proc WHERE oid = '${FIRMA_DISPUTA}'::regprocedure`),
+    interruptor: await filas(`SELECT coalesce(to_regclass('vicino_guard.segundo_factor_panel')::text, 'sin tabla') AS v
+      UNION ALL SELECT coalesce(to_regprocedure('public.segundo_factor_exigido()')::text, 'sin funcion')`),
   };
 }
 const cuerpoDisputa = async (db: PGlite) =>
@@ -334,6 +363,70 @@ async function main() {
     const antes = await catalogo(db);
     assert.equal(md5(await cuerpoDisputa(db)), MD5_DISPUTA_REPO, "la base parte del cuerpo del repo");
     await comoDueno(db, migracion);
+
+    await check("recien aplicada no exige nada: un admin en su sesion normal hace lo mismo que antes", async () => {
+      assert.equal(await interruptor(db), false, "nace apagado");
+      for (const aal of ["aal1", undefined, "aal2"]) {
+        const sesion = { sub: admin, aal };
+        assert.equal(await exigido(db, sesion), false);
+        const cuenta = await nuevaCuenta(db);
+        await como(db, sesion, () => moderar(db, "profile", cuenta, true));
+        assert.equal(await oculto(db, "profiles", cuenta), true, "suspende");
+        await como(db, sesion, () => moderar(db, "profile", cuenta, false));
+        assert.equal(await oculto(db, "profiles", cuenta), false, "restaura");
+        const reporte = await nuevoReporte(db, "user", cuenta);
+        await como(db, sesion, () => resolverReporte(db, reporte, true));
+        assert.equal(await oculto(db, "profiles", cuenta), true, "suspende al resolver un reporte");
+        const disputa = await nuevaDisputa(db);
+        await como(db, sesion, () => resolverDisputa(db, disputa));
+        assert.equal(await enBitacora(db, "resolve_dispute", disputa), 1, "resuelve la disputa");
+        const critico = await criticoDe(db, await nuevoReporte(db, "user", cuenta, "child_safety"));
+        assert.ok(critico);
+        assert.equal((await como(db, sesion, () => registrarDenuncia(db, critico))).rows.length, 1, "registra la denuncia");
+        const aMano = await nuevoReporte(db, "user", cuenta);
+        await como(db, sesion, () => altaDenuncia(db, aMano));
+      }
+      // El rol se sigue pidiendo como siempre.
+      const cuenta = await nuevaCuenta(db);
+      const disputa = await nuevaDisputa(db);
+      const reporte = await nuevoReporte(db, "user", cuenta);
+      for (const sub of [moderador, persona]) {
+        await assert.rejects(() => como(db, { sub, aal: "aal1" }, () => moderar(db, "profile", cuenta, true)), faltaRol);
+        await assert.rejects(() => como(db, { sub, aal: "aal1" }, () => resolverDisputa(db, disputa)), faltaRol);
+        await assert.rejects(() => como(db, { sub, aal: "aal1" }, () => altaDenuncia(db, reporte)), sinPolitica);
+      }
+    });
+
+    await check("no se deja prender mientras a un admin le falte su segundo factor", async () => {
+      const faltan = (cuantos: number, total: number) => (error: ErrorPg) =>
+        (error.message ?? "").includes(`a ${cuantos} de ${total} admins les falta configurarlo`);
+      const otroAdmin = await nuevaCuenta(db);
+      await db.query("INSERT INTO public.user_roles VALUES ($1, 'admin')", [otroAdmin]);
+      await assert.rejects(() => comoDueno(db, PRENDER), faltan(2, 2));
+      // No cuentan: uno sin terminar de activar, el que no es de codigos (la pantalla no lo maneja) ni el de quien no es admin.
+      await conFactor(db, admin, "totp", "unverified");
+      await conFactor(db, admin, "phone", "verified");
+      await conFactor(db, vecino);
+      await assert.rejects(() => comoDueno(db, PRENDER), faltan(2, 2));
+      await conFactor(db, admin);
+      await assert.rejects(() => comoDueno(db, PRENDER), faltan(1, 2));
+      // Tampoco cambiando la fila por otra ya prendida.
+      await assert.rejects(() => comoDueno(db, `DELETE FROM vicino_guard.segundo_factor_panel WHERE id;
+        INSERT INTO vicino_guard.segundo_factor_panel (exigir) VALUES (true);`), faltan(1, 2));
+      assert.equal(await interruptor(db), false, "sigue apagado");
+      assert.equal(await exigido(db, { sub: admin, aal: "aal1" }), false);
+
+      await conFactor(db, otroAdmin);
+      await comoDueno(db, PRENDER);
+      assert.equal(await interruptor(db), true);
+      assert.equal(await exigido(db, { sub: admin, aal: "aal1" }), true);
+      // Ya prendido, un admin nuevo no estorba para apagarlo ni para repetir la orden.
+      await db.query("DELETE FROM auth.mfa_factors WHERE user_id = $1", [otroAdmin]);
+      await comoDueno(db, PRENDER);
+      await db.query("DELETE FROM public.user_roles WHERE user_id = $1", [otroAdmin]);
+    });
+
+    // ------------------------------------------------ de aqui en adelante, prendido
 
     await check("suspender y restaurar una cuenta piden aal2, tambien llamando a la funcion", async () => {
       const cuenta = await nuevaCuenta(db);
@@ -367,11 +460,10 @@ async function main() {
     });
 
     await check("registrar una denuncia pide aal2; leerlas no", async () => {
-      await nuevoReporte(db, "user", await nuevaCuenta(db), "child_safety");
-      const critico = await uno<string>(db, "SELECT id AS v FROM public.critical_reports WHERE authority_notified_at IS NULL");
+      const critico = await criticoDe(db, await nuevoReporte(db, "user", await nuevaCuenta(db), "child_safety"));
       assert.ok(critico);
       const leidos = await como(db, { sub: admin, aal: "aal1" }, () =>
-        uno<number>(db, "SELECT count(*)::int AS v FROM public.critical_reports"));
+        uno<number>(db, "SELECT count(*)::int AS v FROM public.critical_reports WHERE id = $1", [critico]));
       assert.equal(leidos, 1);
       await assert.rejects(() => como(db, { sub: admin, aal: "aal1" }, () => registrarDenuncia(db, critico)), pideSegundoFactor);
       assert.equal(await uno(db, "SELECT authority_notified_at AS v FROM public.critical_reports WHERE id = $1", [critico]), null);
@@ -382,14 +474,12 @@ async function main() {
     });
 
     await check("dar de alta una denuncia a mano pide aal2", async () => {
-      const alta = (reporte: string) =>
-        db.query("INSERT INTO public.critical_reports (report_id, authority_notified_at) VALUES ($1, now())", [reporte]);
       const reporte = await nuevoReporte(db, "user", await nuevaCuenta(db));
-      await assert.rejects(() => como(db, { sub: admin, aal: "aal1" }, () => alta(reporte)), sinPolitica);
-      await como(db, { sub: admin, aal: "aal2" }, () => alta(reporte));
+      await assert.rejects(() => como(db, { sub: admin, aal: "aal1" }, () => altaDenuncia(db, reporte)), sinPolitica);
+      await como(db, { sub: admin, aal: "aal2" }, () => altaDenuncia(db, reporte));
       // La politica nueva solo suma: con aal2 y sin rol sigue sin entrar.
       const otro = await nuevoReporte(db, "user", await nuevaCuenta(db));
-      await assert.rejects(() => como(db, { sub: persona, aal: "aal2" }, () => alta(otro)), sinPolitica);
+      await assert.rejects(() => como(db, { sub: persona, aal: "aal2" }, () => altaDenuncia(db, otro)), sinPolitica);
     });
 
     await check("resolver una disputa pide aal2", async () => {
@@ -483,11 +573,67 @@ async function main() {
         db.query("UPDATE public.critical_reports SET notes = 'nota del servidor' WHERE id = $1", [critico]));
     });
 
-    await check("los permisos de resolve_dispute_admin no cambian y la guardia no se puede llamar", async () => {
+    await check("apagarlo es una linea y vale desde la siguiente accion; volver a prenderlo tambien", async () => {
+      const cuenta = await nuevaCuenta(db);
+      const suspender = () => como(db, { sub: admin, aal: "aal1" }, () => moderar(db, "profile", cuenta, true));
+      await assert.rejects(suspender, pideSegundoFactor);
+      await comoDueno(db, APAGAR);
+      await suspender();
+      assert.equal(await oculto(db, "profiles", cuenta), true);
+      await comoDueno(db, PRENDER);
+      await assert.rejects(suspender, pideSegundoFactor);
+    });
+
+    await check("apagado, la guardia no detiene a nadie, sea o no admin; prendido, si", async () => {
+      // Como seria una funcion que ocultara cuentas dentro de la sesion de una persona. Hoy no hay ninguna.
+      await db.exec(`CREATE FUNCTION public.oculta_de_prueba(p uuid) RETURNS void LANGUAGE sql SECURITY DEFINER
+        SET search_path = '' AS $$ UPDATE public.profiles SET is_hidden = true WHERE id = p $$`);
+      const cuenta = await nuevaCuenta(db);
+      const ocultar = () => como(db, { sub: persona, aal: "aal1" }, () => db.query("SELECT public.oculta_de_prueba($1)", [cuenta]));
+      await assert.rejects(ocultar, pideSegundoFactor);
+      await comoDueno(db, APAGAR);
+      await ocultar();
+      assert.equal(await oculto(db, "profiles", cuenta), true);
+      await comoDueno(db, PRENDER);
+      await db.exec("DROP FUNCTION public.oculta_de_prueba(uuid)");
+    });
+
+    await check("como esta solo se le dice a un admin, y nadie lo lee ni lo mueve desde la API", async () => {
+      await comoDueno(db, APAGAR);
+      assert.equal(await exigido(db, { sub: admin, aal: "aal1" }), false);
+      for (const sub of [moderador, persona, null]) {
+        assert.equal(await exigido(db, { sub, aal: "aal1" }), true, "a los demas siempre les dice que si");
+      }
+      await comoDueno(db, PRENDER);
+      for (const rol of ["anon", "authenticated", "service_role"] as const) {
+        assert.equal(await uno(db, "SELECT has_function_privilege($1::name, 'public.segundo_factor_exigido()', 'EXECUTE') AS v", [rol]),
+          rol === "authenticated", rol);
+        for (const orden of [APAGAR, "SELECT exigir FROM vicino_guard.segundo_factor_panel"]) {
+          await assert.rejects(() => como(db, { sub: admin, aal: "aal2", rol }, () => db.query(orden)), sinPermiso, `${rol}: ${orden}`);
+        }
+      }
+      assert.equal(await interruptor(db), true);
+    });
+
+    await check("si falta la fila, se exige", async () => {
+      await comoDueno(db, APAGAR);
+      await db.query("DELETE FROM vicino_guard.segundo_factor_panel");
+      const cuenta = await nuevaCuenta(db);
+      assert.equal(await exigido(db, { sub: admin, aal: "aal1" }), true);
+      await assert.rejects(() => como(db, { sub: admin, aal: "aal1" }, () => moderar(db, "profile", cuenta, true)), pideSegundoFactor);
+      // Volver a aplicar la migracion la repone, apagada.
+      await comoDueno(db, migracion);
+      assert.equal(await interruptor(db), false);
+      await comoDueno(db, PRENDER);
+    });
+
+    await check("los permisos de resolve_dispute_admin no cambian y las guardias no se pueden llamar", async () => {
       const ahora = await catalogo(db);
       assert.deepEqual(ahora.disputa, antes.disputa, "dueno, ACL, SECURITY DEFINER y search_path");
       for (const rol of ["anon", "authenticated", "service_role"]) {
-        assert.equal(await uno(db, "SELECT has_function_privilege($1::name, 'vicino_guard.exigir_segundo_factor()', 'EXECUTE') AS v", [rol]), false, rol);
+        for (const guardia of ["exigir_segundo_factor", "segundo_factor_con_todos"]) {
+          assert.equal(await uno(db, `SELECT has_function_privilege($1::name, 'vicino_guard.${guardia}()', 'EXECUTE') AS v`, [rol]), false, `${rol} ${guardia}`);
+        }
       }
     });
 
@@ -497,6 +643,28 @@ async function main() {
       await comoDueno(db, migracion);
       assert.deepEqual(await catalogo(db), ahora);
       assert.equal(await cuerpoDisputa(db), cuerpo);
+      // Y no mueve el interruptor, este como este.
+      for (const [orden, valor] of [[APAGAR, false], [PRENDER, true]] as const) {
+        await comoDueno(db, orden);
+        await comoDueno(db, migracion);
+        assert.equal(await interruptor(db), valor);
+      }
+    });
+
+    await check("la verificacion detecta que la API pueda tocar el interruptor o que se pueda prender sin mirar", async () => {
+      for (const [romper, arreglar] of [
+        ["GRANT SELECT ON vicino_guard.segundo_factor_panel TO authenticated", "REVOKE SELECT ON vicino_guard.segundo_factor_panel FROM authenticated"],
+        ["GRANT UPDATE ON vicino_guard.segundo_factor_panel TO service_role", "REVOKE UPDATE ON vicino_guard.segundo_factor_panel FROM service_role"],
+        ["GRANT EXECUTE ON FUNCTION public.segundo_factor_exigido() TO anon", "REVOKE EXECUTE ON FUNCTION public.segundo_factor_exigido() FROM anon"],
+        ["REVOKE EXECUTE ON FUNCTION public.segundo_factor_exigido() FROM authenticated", "GRANT EXECUTE ON FUNCTION public.segundo_factor_exigido() TO authenticated"],
+        ["ALTER TABLE vicino_guard.segundo_factor_panel DISABLE TRIGGER segundo_factor_con_todos",
+          "ALTER TABLE vicino_guard.segundo_factor_panel ENABLE TRIGGER segundo_factor_con_todos"],
+      ] as const) {
+        await db.exec(romper);
+        await assert.rejects(() => comoDueno(db, verificacion), /interruptor/, romper);
+        await db.exec(arreglar);
+      }
+      await comoDueno(db, verificacion);
     });
 
     await check("la verificacion detecta un disparador apagado y una politica que ya no limita", async () => {
@@ -521,6 +689,8 @@ async function main() {
       assert.deepEqual(await catalogo(db), antes);
       // Desde el cuerpo vigente (el de produccion) la migracion vuelve a entrar.
       await comoDueno(db, migracion);
+      assert.equal(await interruptor(db), false, "vuelve a nacer apagado");
+      await comoDueno(db, PRENDER);
       const disputa = await nuevaDisputa(db);
       await assert.rejects(() => como(db, { sub: admin, aal: "aal1" }, () => resolverDisputa(db, disputa)), pideSegundoFactor);
       await comoDueno(db, reversion);
@@ -549,7 +719,7 @@ async function main() {
   } finally {
     await db.close();
   }
-  console.log(`PASS ${checks}/${checks} segundo factor: suspender, denunciar y resolver disputas piden aal2 en la base.`);
+  console.log(`PASS ${checks}/${checks} segundo factor: nace apagado y, prendido, suspender, denunciar y resolver disputas piden aal2 en la base.`);
 }
 
 main().catch((error) => {

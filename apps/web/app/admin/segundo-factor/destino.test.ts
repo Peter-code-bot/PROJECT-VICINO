@@ -72,10 +72,11 @@ test("si a la sesion le falta el segundo factor, esa misma pagina enlaza a la pa
 const FILA = { id: "1", target_id: "2", reporter_id: "3", created_at: "2026-12-01T10:00:00Z", report: { id: "9", reporter_id: "3" } };
 
 /** Abre la pagina REAL a la que vuelve `volver` y devuelve los avisos que pinta. */
-async function avisosDe(volver: VueltaAlPanel, { aal = "aal1", rol = "admin", pendientes = [FILA] } = {}) {
+async function avisosDe(volver: VueltaAlPanel, { aal = "aal1", rol = "admin", pendientes = [FILA], exige = true } = {}) {
   const { cliente } = crearSupabaseFalso({
     usuario: { id: "admin-1" },
     tablas: { user_roles: [{ role: rol }], disputes: pendientes, reports: pendientes, critical_reports: pendientes },
+    rpc: { segundo_factor_exigido: () => ({ status: 200, body: exige }) },
   });
   const mfa = { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: aal }, error: null }) };
   const pagina = await cargarReal<Pagina>(`app${VUELTAS_AL_PANEL[volver]}/page.tsx`, {
@@ -105,6 +106,7 @@ for (const volver of Object.keys(VUELTAS_AL_PANEL) as VueltaAlPanel[]) {
     assert.deepEqual(avisos.map((aviso) => aviso.props?.volver), [volver]);
     assert.ok(avisos[0]?.props?.children, "dice para que se pide");
     assert.equal((await avisosDe(volver, { aal: "aal2" })).length, 0);
+    assert.equal((await avisosDe(volver, { exige: false })).length, 0, "si no se exige, la pagina se ve como siempre");
   });
 }
 

@@ -1,12 +1,14 @@
 -- Reversion de 20261223100000_segundo_factor_acciones_admin.
 --
--- La base deja de pedir el segundo factor para suspender o restaurar cuentas,
--- registrar denuncias y resolver disputas. La app publicada lo sigue pidiendo en
--- sus acciones: para volver atras del todo hay que publicar tambien la version
--- anterior.
+-- Para dejar de exigir el segundo factor no hace falta revertir: basta apagar el
+-- interruptor (UPDATE vicino_guard.segundo_factor_panel SET exigir = false WHERE id;).
 --
--- No toca filas y se puede repetir. Se detiene si resolve_dispute_admin no es la
--- que dejo la migracion ni la de antes, para no pisar un cambio posterior.
+-- Revertir quita el interruptor y todo lo que lo mira. La base deja de pedir el
+-- segundo factor y la app tambien: sin public.segundo_factor_exigido no exige nada,
+-- ni para dar o quitar roles. No hace falta publicar otra version.
+--
+-- No toca filas de nadie y se puede repetir. Se detiene si resolve_dispute_admin no
+-- es la que dejo la migracion ni la de antes, para no pisar un cambio posterior.
 
 SET LOCAL lock_timeout = '5s';
 
@@ -19,7 +21,7 @@ BEGIN
    WHERE p.oid = to_regprocedure('public.resolve_dispute_admin(uuid, public.dispute_status, text)');
   -- La que dejo la migracion, o la de antes si esto ya se corrio.
   IF v_cuerpo IS NULL
-     OR v_cuerpo NOT IN ('55f8027edb56afebae100333d1f3848e', '791c987b323fb6e27e9c5fee28520575') THEN
+     OR v_cuerpo NOT IN ('40d0f3a5faeef9e8ce1f857480345c04', '791c987b323fb6e27e9c5fee28520575') THEN
     RAISE EXCEPTION 'resolve_dispute_admin cambio despues de la migracion (%): revierte a mano desde su cuerpo vivo',
       coalesce(v_cuerpo, 'no existe');
   END IF;
@@ -79,3 +81,10 @@ BEGIN
   RETURN v_updated_id;
 END;
 $function$;
+
+-- Al final: hasta aqui, la funcion de arriba todavia la usaba.
+DROP FUNCTION IF EXISTS public.segundo_factor_exigido();
+DROP TABLE IF EXISTS vicino_guard.segundo_factor_panel;
+DROP FUNCTION IF EXISTS vicino_guard.segundo_factor_con_todos();
+
+NOTIFY pgrst, 'reload schema';

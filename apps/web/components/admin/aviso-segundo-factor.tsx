@@ -12,7 +12,7 @@ interface AvisoSegundoFactorProps {
 
 /**
  * Enlace a la pantalla del segundo factor. Lo pintan, solo si a la sesión le
- * falta, las páginas con acciones que lo piden y app/admin/estadisticas/page.tsx,
+ * falta y se exige, las páginas con esas acciones y app/admin/estadisticas/page.tsx,
  * debajo del aviso de aal1 del panel de métricas («Verifica tu sesión con un
  * segundo factor…»).
  *
