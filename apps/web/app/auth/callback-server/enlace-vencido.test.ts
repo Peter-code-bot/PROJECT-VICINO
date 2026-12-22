@@ -108,6 +108,7 @@ async function saltoDelProxy(ruta: string, conSesion: boolean): Promise<string |
 const reales = [
   "react",
   "lucide-react",
+  "@/hooks/use-entrar-con-proveedor",
   "@/lib/auth/contexto-temporal",
   "@/lib/auth/destino-seguro",
   "@/lib/auth/mensaje-error-login",
@@ -182,7 +183,7 @@ for (const [lugar, abrir] of Object.entries({ "en la web": enLaWeb, "en la app":
 test("en la app, quien cancelo con Google o Apple sigue leyendo que cancelo", async () => {
   const ruta = await enLaApp(CANCELADO, null, "vicino://auth/callback");
   assert.equal(ruta, "/login?error=access_denied&next=%2F");
-  assert.match(await pantalla(ruta), /Cancelaste el inicio de sesion/);
+  assert.match(await pantalla(ruta), /Cancelaste el inicio de sesión/);
 });
 
 test("en la web, quien cancelo con Google o Apple vuelve al login como hasta ahora", async () => {

@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { signInWithPassword } from "../actions";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
-import { signInWithGoogle, signInWithApple } from "@/lib/auth/native-oauth";
+import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entrar-con-proveedor";
 import { hapticLight } from "@/lib/haptics";
 import { conTope, esTope } from "@/lib/auth/con-tope";
 import { ArrowRight, Loader2 } from "lucide-react";
@@ -24,14 +24,13 @@ export function LoginForm() {
   const [verificar, setVerificar] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [errorUrlDescartado, setErrorUrlDescartado] = useState(false);
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
   const router = useRouter();
   const searchParams = useSearchParams();
   const destino = searchParams.get("next");
-  const errorDeUrl = mensajeErrorDeLogin(searchParams.get("error"));
-  const errorMostrado = error || (!errorUrlDescartado ? errorDeUrl : "");
+  const errorMostrado = error || mensajeErrorDeLogin(searchParams.get("error"));
+  const proveedor = useEntrarConProveedor(destino, setError);
   // Agregando OTRA cuenta (lib/cuentas/agregando-cuenta.ts): hay sesion, se
   // pinta el aviso y el salto a registro conserva la intencion.
   const agregando = searchParams.get(PARAM_AGREGANDO) === "1";
@@ -41,12 +40,22 @@ export function LoginForm() {
       ? `/register?next=${encodeURIComponent(destinoAutenticadoSeguro(destino))}`
       : "/register";
 
+  // Se quita de la dirección y no con un estado: en la app esta pantalla sigue montada
+  // mientras la persona está con Google o Apple, y puede regresar con el mismo motivo.
+  function descartarErrorDeUrl() {
+    if (!searchParams.has("error")) return;
+    const resto = new URLSearchParams(searchParams);
+    resto.delete("error");
+    const consulta = resto.toString();
+    window.history.replaceState(null, "", consulta ? `/login?${consulta}` : "/login");
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (submittingRef.current) return;
     submittingRef.current = true;
     setError("");
-    setErrorUrlDescartado(true);
+    descartarErrorDeUrl();
     setSinConfirmar(false);
     setLoading(true);
     try {
@@ -80,26 +89,17 @@ export function LoginForm() {
     }
   }
 
-  async function handleGoogleLogin() {
+  function entrarCon(cual: ProveedorDeEntrada) {
     void hapticLight();
     setError("");
-    setErrorUrlDescartado(true);
-    const result = await signInWithGoogle(destino ?? undefined);
-    if (result.error) setError(result.error);
-  }
-
-  async function handleAppleLogin() {
-    void hapticLight();
-    setError("");
-    setErrorUrlDescartado(true);
-    const result = await signInWithApple(destino ?? undefined);
-    if (result.error) setError(result.error);
+    descartarErrorDeUrl();
+    return proveedor.entrar(cual);
   }
 
   async function confirmarCorreo() {
     if (submittingRef.current) return;
     submittingRef.current = true;
-    setErrorUrlDescartado(true);
+    descartarErrorDeUrl();
     setLoading(true);
     try {
       const result = await conTope(reenviarCodigo(email));
@@ -132,7 +132,7 @@ export function LoginForm() {
           id="email"
           type="email"
           value={email}
-          onChange={(e) => { setEmail(e.target.value); setSinConfirmar(false); setErrorUrlDescartado(true); }}
+          onChange={(e) => { setEmail(e.target.value); setSinConfirmar(false); descartarErrorDeUrl(); }}
           required
           placeholder="tu@email.com"
           className="w-full rounded-xl border border-border/50 bg-auth-input text-auth-text px-4 py-3 text-sm outline-none transition-all focus:border-primary/50 focus:ring-2 focus:ring-primary/20"
@@ -156,7 +156,7 @@ export function LoginForm() {
           id="password"
           type="password"
           value={password}
-          onChange={(e) => { setPassword(e.target.value); setErrorUrlDescartado(true); }}
+          onChange={(e) => { setPassword(e.target.value); descartarErrorDeUrl(); }}
           required
           placeholder="••••••••"
           className="w-full rounded-xl border border-border/50 bg-auth-input text-auth-text px-4 py-3 text-sm outline-none transition-all focus:border-primary/50 focus:ring-2 focus:ring-primary/20"
@@ -189,8 +189,9 @@ export function LoginForm() {
 
       <button
         type="button"
-        onClick={handleGoogleLogin}
-        className="flex w-full items-center justify-center gap-3 rounded-xl border border-border/50 bg-white text-black px-4 py-3 text-sm font-medium transition-colors hover:bg-gray-50"
+        onClick={() => entrarCon("google")}
+        disabled={proveedor.ocupado}
+        className="flex w-full items-center justify-center gap-3 rounded-xl border border-border/50 bg-white text-black px-4 py-3 text-sm font-medium transition-colors hover:bg-gray-50 disabled:opacity-50"
       >
         <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
           <path d="M12.0003 4.75C13.7703 4.75 15.3553 5.36002 16.6053 6.54998L20.0303 3.125C17.9502 1.19 15.2353 0 12.0003 0C7.31028 0 3.25527 2.69 1.28027 6.60998L5.27028 9.70498C6.21525 6.86002 8.87028 4.75 12.0003 4.75Z" fill="#EA4335" />
@@ -203,9 +204,10 @@ export function LoginForm() {
 
       <button
         type="button"
-        onClick={handleAppleLogin}
+        onClick={() => entrarCon("apple")}
+        disabled={proveedor.ocupado}
         aria-label="Continuar con Apple"
-        className="flex w-full items-center justify-center gap-3 rounded-xl bg-black text-white dark:bg-white dark:text-black px-4 py-3 text-sm font-medium transition-colors hover:bg-black/90 dark:hover:bg-white/90"
+        className="flex w-full items-center justify-center gap-3 rounded-xl bg-black text-white dark:bg-white dark:text-black px-4 py-3 text-sm font-medium transition-colors hover:bg-black/90 dark:hover:bg-white/90 disabled:opacity-50"
       >
         <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true" fill="currentColor">
           <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
