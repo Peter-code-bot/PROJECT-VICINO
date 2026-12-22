@@ -31,7 +31,7 @@ Desde `20261221210000` la tarea `vicino-certificar-activacion-panel` corre cada 
 | --- | --- | --- |
 | `registro_apagado` | El disparador que anota la primera publicación está apagado, cambiado o ya no existe | Restaurarlo. Lo publicado mientras tanto no quedó anotado |
 | `altas_sin_perfil` | Hay cuentas creadas ese día sin fila en `profiles` | Suele ser una baja que quedó a medias, porque el alta falla si no puede crear el perfil. Terminarla: borrar esa cuenta en Authentication → Users |
-| `publicaciones_sin_registro` | Una cuenta externa publicó en sus primeros siete días y no quedó anotada, aunque después haya pausado o eliminado la publicación | Mirar el caso. También sale si la cuenta estaba oculta o marcada como interna al publicar, o si alguien creó por la API una publicación que nació pausada |
+| `publicaciones_sin_registro` | Una cuenta externa publicó en sus primeros siete días y no quedó anotada, aunque después haya pausado o eliminado la publicación | Mirar el caso. También sale si al publicar la cuenta estaba oculta, en la lista de oposición o marcada como interna y ya no lo está, o si alguien creó por la API una publicación que nació pausada |
 | `avisos_sin_marca` | El aviso automático de una cita se guardó como si lo hubiera escrito la persona | Marcarlo con `es_aviso_automatico` |
 | `tarea_detenida` | Hay días que pasan la revisión y siguen sin certificar | Mirar en `cron.job_run_details` por qué no corre la tarea |
 
@@ -43,6 +43,19 @@ SELECT actividad_panel_privada.activacion_atestar_dia(DATE 'AAAA-MM-DD');
 ```
 
 La revisión mira lo que quedó guardado. Eliminar una publicación desde la app solo cambia su `estatus`, así que también se revisa; solo se borra de verdad al dar de baja la cuenta, que entonces no entra en la cohorte. El recorrido de compra se certifica aparte, con `compra_atestar_dia`, y no tiene tarea automática.
+
+### Cuentas de prueba
+
+Un corte cerrado no se recalcula, así que las altas de prueba se marcan en `cuentas_internas` antes de que cierre. Para el primero, el de las altas del 21 al 27 de diciembre de 2026, el límite es **antes del lunes 4 de enero de 2027**.
+
+Con las visitas pasa lo mismo. A los 45 días de su lunes, de cada semana queda solo el total (ver «Cuánto dura cada dato»), y marcar después una cuenta de prueba ya no la descuenta de esas semanas.
+
+Si una se escapa del corte de activación, ese corte se retira. La fila no se borra: sin ella, la tarea lo cerraría otra vez y volvería a publicarlo.
+
+```sql
+UPDATE actividad_panel_privada.activacion_cohortes SET invalidada_en = clock_timestamp()
+WHERE inicio = DATE '2026-12-21';
+```
 
 ## Respuesta a consultas en 24 horas
 
@@ -80,3 +93,49 @@ La tarjeta de respuesta enseña su primera semana, la del 21 al 27 de diciembre 
 | Categorías más buscadas | Una sesión por categoría de resultados durante el corte | `/buscar` con una categoría explícita. Guarda el ID validado del catálogo en `actividad_panel_privada.interacciones_eventos`. Los términos escritos, la ubicación, las páginas siguientes y las búsquedas sin categoría quedan fuera. Requiere activar captura y empieza con esta migración. |
 | Categorías más solicitadas | Una solicitud creada por categoría asignada, aunque cierre o venza | `purchase_requests.created_at` y `purchase_request_categories`. Incluye solicitudes que siguen guardadas y tienen fecha válida. Una solicitud con varias categorías cuenta una vez en cada una. |
 | Categorías con más publicaciones | Altas confirmadas con la categoría principal al registrar el resultado | El evento existente `publicar:publicacion_creada` guarda la categoría principal a partir de esta migración. Pulsar «Publicar», volver a activar una publicación y editarla no generan altas. Los borradores antiguos y las altas sin evento carecen de hora y categoría histórica verificable. |
+
+## Oposición a las estadísticas
+
+Quien pide que no se le mida, por el canal del aviso de privacidad, queda en `actividad_panel_privada.interacciones_exclusiones`. Desde `20261222150000` esa lista vale para todas las estadísticas, con una sola regla: **cada cifra cuenta a una persona**.
+
+| Caso | Qué pasa |
+| --- | --- |
+| La cifra cuenta a quien se opuso | Sale de presencia, personas activas, visitas, activación, compras, ventas, resultados del día, interacciones y categorías |
+| Se opuso la otra persona de la venta, del chat o de la cita | La cifra se queda, porque es de quien no se opuso. No dice con quién fue |
+| La cifra mide a las dos a la vez: respuesta a consultas, recorrido de compra y métricas de comportamiento de administración | Queda fuera entera |
+| El reporte de quien vende | Conserva todas sus ventas, también las que le hizo a quien se opuso |
+| Quien compra toca «Quiero comprarlo» o abre el chat de alguien que se opuso | No se anota. La respuesta que recibe es la misma que con cualquier otra persona |
+| Las cifras para terceros (`metricas_semanales_externas` y `metricas_resumen_externas`) | Sale de personas activas y de visitas. No cambian los totales del negocio: cuentas, vendedores nuevos y con publicación, publicaciones, miembros de comunidades, chats, solicitudes, ventas, volumen y reseñas |
+| Cortes cerrados y totales de visitas ya guardados | No se recalculan. No dicen de quién son |
+
+Para atender una oposición, en el SQL Editor y de una sola vez. Mientras la transacción siga abierta, los mensajes de los chats de esa persona esperan:
+
+```sql
+BEGIN;
+INSERT INTO actividad_panel_privada.interacciones_exclusiones (usuario_id) VALUES ('<uuid>');
+SELECT metricas_privadas.purgar();
+SELECT actividad_panel_privada.purgar_presencia();
+SELECT actividad_panel_privada.activacion_purgar();
+SELECT actividad_panel_privada.compra_purgar();
+SELECT actividad_panel_privada.interacciones_purgar();
+SELECT actividad_panel_privada.visitas_purgar();
+COMMIT;
+```
+
+Desde ese momento no se guarda ni se cuenta nada nuevo de lo que hace esa persona, y lo que había se borra. Una petición que ya iba en camino puede dejar una última fila: no se cuenta y la borra la purga de esa hora. Con solo el `INSERT`, las tareas de cada hora hacen el resto. Si más adelante la persona quiere volver a contar, se borra su fila de la lista; lo borrado no se recupera.
+
+Se conservan tres cosas:
+
+- La bitácora de qué cuentas consultó cada admin (`interacciones_accesos`), 21 días.
+- Los toques de otras personas en sus publicaciones (`interacciones_eventos`), 21 días. Cuentan a quien tocó.
+- Los clics a los enlaces de su negocio (`clics_enlaces_negocio`), 90 días. Son para su propio panel, no dicen quién tocó y Estadísticas no los cuenta.
+
+### Cuánto dura cada dato
+
+| Dato por persona | Plazo |
+| --- | --- |
+| Presencia | 2 horas |
+| Primera publicación, toques de compra, interacciones, hora de un rechazo y bitácora de consultas | 21 días |
+| Visitas por día (`actividad_diaria`) y métricas de comportamiento | 45 días |
+
+Las visitas se borran por semanas completas, así que cada fila dura entre 39 y 45 días. Antes de borrarlas, `visitas_totales` guarda cuántas personas entraron cada día y cada semana, sin decir quiénes: con eso la gráfica de `/admin` y la serie semanal conservan su historia.
