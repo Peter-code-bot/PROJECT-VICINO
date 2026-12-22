@@ -91,10 +91,11 @@ export function crearInicializadorSentry(load: () => Promise<Modules>) {
               ? (process.env.NEXT_PUBLIC_SENTRY_DSN_IOS ?? process.env.NEXT_PUBLIC_SENTRY_DSN_MOBILE)
               : process.env.NEXT_PUBLIC_SENTRY_DSN_MOBILE,
             environment: `${plataforma}-production`,
-            // Sin release ni dist a proposito: asi el SDK usa los de la app
-            // instalada (com.vicino.mx@1.1+6). Este codigo es la web publicada, la
-            // misma para todos los telefonos, y no sabe que version tiene cada uno:
-            // con la version escrita aqui, un error de iPhone llegaba con la de Android.
+            // La version la dice la app instalada (com.vicino.mx@1.1+6). Este codigo es
+            // la web publicada, la misma para todos los telefonos: con la version escrita
+            // aqui, un error de iPhone llegaba con la de Android. El undefined va escrito
+            // porque sin el SDK toma SENTRY_RELEASE, que es el commit de la web.
+            release: undefined,
             sampleRate: 1.0,
             tracesSampleRate: 1.0,
             integrations: [react.browserTracingIntegration({

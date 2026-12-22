@@ -36,6 +36,8 @@ async function errorDesde(plataforma: "ios" | "android", instalada: Instalada): 
   const respuestas: Record<string, unknown> = { fetchNativeRelease: instalada, initNativeSdk: { value: true } };
   const telefono = globalThis as Record<string, unknown>;
   telefono.window = globalThis;
+  // El build de Next deja esto en la pagina, y el SDK lo toma si nadie le dice otra cosa.
+  telefono.SENTRY_RELEASE = { id: "sha-de-la-web" };
   telefono.androidBridge = plataforma === "android" ? {} : undefined;
   telefono.webkit = plataforma === "ios" ? { messageHandlers: { bridge: {} } } : undefined;
   telefono.Capacitor = {
