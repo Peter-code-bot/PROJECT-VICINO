@@ -1,5 +1,12 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 22-dic-2026 — CAT-20261205 · Ampliación del catálogo (candidato local)
+
+- Javier autorizó comenzar el catálogo de 61 categorías principales y 10 hijas de Mayoreo. Se añadieron 29 slugs y se conservaron las 42 filas e identificadores previos. Libros, Ferretería y Herramientas, Diseño y Tecnología y Otros Productos conservan sus slugs. La etiqueta de la hija de Materiales de Construcción identifica ahora Mayoreo para distinguir la nueva categoría de menudeo.
+- Se sincronizaron constantes, iconos, catálogo de comunidades y validación de altas y ediciones. La edición conserva las asignaciones históricas y exige que las nuevas correspondan al tipo guardado de la publicación. Otros Servicios es independiente. Las asociaciones previas requieren revisión individual antes de reclasificarlas.
+- Migración `20261224001000_ampliar_catalogo_categorias.sql` y rollback preparados. La prueba PGlite `scripts/test-catalogo-categorias-sql.mjs` comprueba paridad con TypeScript, IDs, referencias, pagos, reversión y reaplicación. Los nuevos slugs conservan el comportamiento de denegación por defecto de pagos protegidos.
+- Comprobaciones de tipos, lint, rutas y pruebas focalizadas completadas. Build web local con configuración de prueba sin credenciales reales: exit 0, TypeScript y 76/76 páginas estáticas. Se verificó por lectura el estado anterior de `vicino-staging` mediante el Dashboard. La migración permanece sin aplicar y la rama aislada sigue fuera de master. Evidencia y nuevo pendiente de búsqueda `SEARCH-20261222` en [Bugs y Tareas Pendientes](https://app.notion.com/p/39998e8a0cfa8158a548cc7a66cbc79c).
+
 ## 21-dic-2026 — Activación a 7 días: los días se certifican solos
 
 - La medición capturaba desde el 16-dic, pero cada día había que certificarlo a mano y cerrar la cohorte dentro de su semana. `20261221210000_activacion_certificar_dias.sql` lo hace cada hora con una revisión por día, y la tarjeta del panel dice hasta qué día está comprobada la captura o qué falta y por qué, también si la tarea dejó de correr. Migración sin aplicar en ninguna base.

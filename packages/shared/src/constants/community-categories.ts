@@ -4,7 +4,10 @@ import { CATEGORIES } from "./categories";
 export const COMMUNITY_CATEGORIES = [
   { id: "comunidad-vecinal", name: "Comunidad vecinal", icon: "Users", sourceCategoryId: null },
   ...CATEGORIES.filter(category => !category.hidden_in_form).map(category => ({
-    id: category.id, name: category.name, icon: category.icon, sourceCategoryId: category.id,
+    id: category.id,
+    name: category.id === "otros" ? "Otros" : category.name,
+    icon: category.icon,
+    sourceCategoryId: category.id,
   })),
 ] as const;
 

@@ -269,7 +269,7 @@ function filterCategoriesByTipo(
   return ensureOnePrimary(
     list.filter((sel) => {
       const meta = CATEGORIES.find((c) => c.slug === sel.slug);
-      return !!meta && (meta.type === tipo || meta.type === "otro");
+      return !!meta && (meta.type === tipo || (meta.type === "otro" && (tipo === "producto" || meta.slug !== "otros")));
     }),
   );
 }
@@ -1244,6 +1244,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                   const label = type === "producto" ? "Productos" : type === "servicio" ? "Servicios" : "Otros";
                   const cats = CATEGORIES.filter((c) =>
                     c.type === type
+                    && (tipoSeleccionado === "producto" || c.slug !== "otros")
                     && !c.hidden_in_form
                     && !categories.some((sel) => sel.slug === c.slug)
                     && (

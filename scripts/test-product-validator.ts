@@ -69,8 +69,23 @@ const casos: Array<[string, unknown, boolean]> = [
     true,
   ],
   [
-    "servicio + categoria 'otro'       -> debe PASAR",
+    "nuevo servicio + Otros Productos -> debe FALLAR",
     { ...base, tipo: "servicio", categories: [{ slug: "otros", is_primary: true }] },
+    false,
+  ],
+  [
+    "servicio + Otros Servicios -> debe PASAR",
+    { ...base, tipo: "servicio", categories: [{ slug: "otros-servicios", is_primary: true }] },
+    true,
+  ],
+  [
+    "producto + Otros Servicios -> debe FALLAR",
+    { ...base, tipo: "producto", categories: [{ slug: "otros-servicios", is_primary: true }] },
+    false,
+  ],
+  [
+    "Flores + Regalos y Detalles -> deben PASAR como categorías diferentes de producto",
+    { ...base, tipo: "producto", categories: [{ slug: "flores", is_primary: true }, { slug: "regalos", is_primary: false }] },
     true,
   ],
   [
@@ -111,6 +126,13 @@ const parcialMala = updateProductSchema.safeParse({
 const okParcialMala = parcialMala.success === false;
 if (!okParcialMala) fallos += 1;
 console.log(`${okParcialMala ? "  ok  " : "  FALLA"} edicion con los dos campos incoherentes -> debe FALLAR`);
+
+const otrosHistorico = updateProductSchema.safeParse({
+  tipo: "servicio",
+  categories: [{ slug: "otros", is_primary: true }],
+});
+if (!otrosHistorico.success) fallos += 1;
+console.log(`${otrosHistorico.success ? "  ok  " : "  FALLA"} edición de servicio histórico con Otros -> debe PASAR`);
 
 for (const [nombre, entrada, descripcion, estado] of [
   ["borrar descripción y estado", { descripcion: "", estado: null }, "", null],

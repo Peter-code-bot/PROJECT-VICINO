@@ -14,6 +14,8 @@ async function main() {
     assert.equal(COMMUNITY_CATEGORIES.length, CATEGORIES.filter(category => !category.hidden_in_form).length + 1);
     assert.equal(CATEGORIES.some(category => String(category.id) === "comunidad-vecinal"), false);
     assert.equal(new Set(COMMUNITY_CATEGORIES.map(category => category.id)).size, COMMUNITY_CATEGORIES.length);
+    assert.equal(COMMUNITY_CATEGORIES.find(category => category.id === "otros")?.name, "Otros");
+    assert.equal(COMMUNITY_CATEGORIES.find(category => category.id === "flores")?.name, "Flores");
   });
   await test("one_required_category_and_valid_geo_in_new_creation", () => {
     const baseline = { nombre: "Mi grupo", lat: 17.99, lng: -92.94 };

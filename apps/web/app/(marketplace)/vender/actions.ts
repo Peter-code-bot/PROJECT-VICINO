@@ -6,7 +6,7 @@ import { after } from "next/server";
 import { revalidatePath } from "@/lib/revalidate-session";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
-import { createProductSchema, updateProductSchema } from "@vicino/shared";
+import { CATEGORIES, createProductSchema, normalizeCardCategories, updateProductSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
 import { cleanupRemovedMedia } from "@/lib/media/cleanup";
@@ -462,7 +462,7 @@ export async function updateProductFull(
 
   // Trust legacy media only when it is already attached to this owner's row.
   const { data: existingProduct, error: existingError } = await supabase
-    .from("products_services").select("galeria_imagenes")
+    .from("products_services").select("galeria_imagenes, tipo, categoria, product_categories(is_primary, categories(slug, nombre))")
     .eq("id", id).eq("creador_id", user.id).neq("estatus", "eliminado").single();
   if (existingError || !existingProduct) return { error: "No se encontró la publicación." };
   const existingGallery = (existingProduct.galeria_imagenes ?? []).filter((url): url is string => typeof url === "string");
@@ -526,6 +526,26 @@ export async function updateProductFull(
   const parsed = updateProductSchema.safeParse(raw);
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+  }
+
+  // Las categorías históricas se pueden conservar; las nuevas deben ser
+  // compatibles con el tipo guardado, que no puede cambiar al editar.
+  if (parsed.data.categories !== undefined) {
+    const pivot = existingProduct.product_categories;
+    const anteriores = normalizeCardCategories(pivot).map((category) => category.slug);
+    // El espejo TEXT solo puede acreditar una categoría si no hay pivote.
+    if ((pivot == null || (Array.isArray(pivot) && pivot.length === 0)) && existingProduct.categoria) {
+      anteriores.push(existingProduct.categoria);
+    }
+    for (const elegida of parsed.data.categories) {
+      if (anteriores.includes(elegida.slug)) continue;
+      const categoria = CATEGORIES.find((c) => c.slug === elegida.slug);
+      if (!categoria) continue;
+      const tipoCategoria = categoria.slug === "otros" ? "producto" : categoria.type;
+      if (tipoCategoria !== "otro" && tipoCategoria !== existingProduct.tipo) {
+        return { error: `"${categoria.name}" es una categoría de ${tipoCategoria}. Elige otra categoría.` };
+      }
+    }
   }
 
   // Extra fields outside the partial schema. Handled manually. La ubicacion
