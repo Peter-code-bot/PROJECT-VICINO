@@ -72,6 +72,8 @@ export interface EventoPendiente {
 }
 
 export interface EventoNormalizado {
+  /** La fila del buzon (pagos_eventos): la base la aplica una sola vez. Sin ella es una relectura. */
+  eventoId?: string;
   tipo: TipoEvento;
   proveedor: IdProveedor;
   cuentaExternaId: string;
@@ -89,6 +91,7 @@ export interface DatosOperacion {
   operacion_id: string;
   tipo: TipoOperacion;
   estado: "pendiente" | "ok" | "fallo";
+  /** De un `reembolsar`, a lo mas lo que falta por devolver; con todo ya devuelto, el monto con que se creo. */
   monto: number;
   intentos: number;
   creada_at: string;
@@ -97,6 +100,7 @@ export interface DatosOperacion {
   cuenta_externa_id: string;
   pago_externo_id: string | null;
   monto_capturado: number;
+  /** Sin lo perdido en contracargos: se compara con `PagoNormalizado.reembolsado`. */
   monto_reembolsado: number;
 }
 

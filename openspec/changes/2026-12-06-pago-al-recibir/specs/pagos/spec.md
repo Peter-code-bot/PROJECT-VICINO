@@ -57,8 +57,13 @@ recomendacion); `cobrada` → `en_disputa` | `reembolsada`;
 transition SHALL lock the order row, check the expected state and append one row to
 `ordenes_historial`, which SHALL be append-only. An `autorizada` order without a verified
 code SHALL be cancelled 72 h after authorization and its authorization voided; an order with
-a verified code SHALL never be voided automatically. The sale SHALL change only while it is
-`pending_confirmation`: `cobrada` completes it, `cancelada` cancels it, `expirada` expires it.
+a verified code SHALL never be voided automatically. An overdue order that is in use or that
+cannot change SHALL NOT delay the others, however many they are, and each deadline alert SHALL be
+raised once per change of its order; the alert of an order that cannot change SHALL be raised
+again 24 hours after someone marks it as attended (decidido por recomendacion). The sale SHALL
+change only while it is `pending_confirmation`: `cobrada` completes it, `cancelada` cancels it,
+`expirada` expires it;
+one still pending after its order ended uncollected SHALL expire at 72 h like any other sale.
 A refund or a lost chargeback after `cobrada` SHALL NOT change the sale, its points or its
 reviews; the order records `reembolsada` or the partial amount (c1, decidido por
 recomendacion).
@@ -68,6 +73,24 @@ recomendacion).
 - GIVEN an order in `captura_pendiente` with `verificado_at` set and a provider outage
 - WHEN `vencer_ordenes` runs after `entregar_antes_de`
 - THEN the order stays in `captura_pendiente`, no `anular` operation is created and an alert is raised
+
+### Scenario: One overdue order that cannot expire does not stop the rest
+
+- GIVEN two overdue `pendiente_pago` orders and one of them fails when its sale expires
+- WHEN `vencer_ordenes` runs
+- THEN the other order is `expirada`, the failing one keeps its state and a single `inconsistencia` alert is raised for it
+
+### Scenario: Attending the alert does not silence an order that keeps failing
+
+- GIVEN an overdue order that still fails and whose alert was marked as attended 24 hours ago
+- WHEN `vencer_ordenes` runs
+- THEN a new `inconsistencia` alert is raised for it
+
+### Scenario: Many orders that always fail do not hide the rest
+
+- GIVEN 75 overdue orders that always fail and one newer overdue order that can expire
+- WHEN `vencer_ordenes` runs twice
+- THEN the newer order is `expirada`
 
 ## ADDED Requirement: Apartado valido solo con 3D Secure y monto correcto
 
@@ -91,9 +114,17 @@ minutes, SHALL be stored only as an HMAC with a server key, and SHALL never be s
 email, Realtime or Sentry. Each reveal SHALL invalidate the previous code and be logged; more
 than 10 reveals per order SHALL be refused. A new reveal SHALL clear a frozen code and reset
 that code's attempt counter, but SHALL NOT lift an active lock (decidido por recomendacion). Five wrong attempts SHALL lock entry for 15
-minutes; ten SHALL freeze the code until a new reveal; twenty wrong attempts across a
-seller's orders in 30 days SHALL suspend that seller's card payments. Only the seller of the
-order, with the order's provider account, SHALL be able to validate a code.
+minutes; ten SHALL freeze the code until a new reveal, and a frozen code SHALL answer as frozen
+even while entry is locked; twenty wrong attempts across a seller's orders in 30 days SHALL
+suspend that seller's card payments. That count SHALL take at most five attempts per buyer
+(decidido por Pedro, 14-dic-2026) and only those after the account's last reactivation. Only the
+seller of the order, with the order's provider account, SHALL be able to validate a code.
+
+### Scenario: A single buyer cannot suspend a seller
+
+- GIVEN a seller whose 20 wrong attempts of the last 30 days come from orders of one buyer
+- WHEN the next wrong attempt on an order of that buyer is logged
+- THEN the seller account stays `activa`
 
 ### Scenario: A third party cannot validate or read a code
 
@@ -134,16 +165,46 @@ one pending operation per type and order, `monto_capturado <= monto_autorizado` 
 
 A capture, void or refund reported by the provider that no VICINO operation requested SHALL
 move the order to `en_disputa`, suspend the seller's card payments and raise an alert; if no
-code was verified, the system SHALL create a full refund operation. A void that the provider
-applies because the authorization lapsed (`cancellation_reason = 'automatic'`) is not out of
-band: the order SHALL move to `cancelada` without suspending anyone (decidido por
-recomendacion).
+code was verified, the system SHALL create a refund operation for what has not been returned yet;
+with nothing left to return, an order that is not terminal SHALL end as `reembolsada`. A pending
+refund operation SHALL ask the provider for at most what has not been returned yet, and that amount
+SHALL settle it. A void that the provider applies because the authorization lapsed
+(`cancellation_reason = 'automatic'`) is not out of band: the order SHALL move to `cancelada`
+without suspending anyone (decidido por recomendacion). Each webhook event SHALL change the order
+at most once, and a capture, void or refund already recorded SHALL NOT count again as out of band.
+Money lost to a chargeback SHALL NOT be taken for a provider refund, nor the other way around.
+While a claim or a chargeback is open, the order SHALL NOT return from `en_disputa` to `cobrada`,
+and a capture recorded meanwhile SHALL leave it `en_disputa` (decidido por recomendacion).
 
 ### Scenario: The seller captures from the provider dashboard
 
 - GIVEN an `autorizada` order without a verified code
 - WHEN the provider reports the payment as captured
 - THEN the order is `en_disputa`, the seller account is `suspendida` and a refund operation exists
+
+### Scenario: The seller captures from the dashboard and returns part of it
+
+- GIVEN an `autorizada` order of 100 without a verified code
+- WHEN the provider reports the payment as captured with 30 already refunded
+- THEN the refund operation is for 70
+
+### Scenario: The seller returns part of it while the refund of VICINO is pending
+
+- GIVEN an order of 100 with a pending refund operation of 100
+- WHEN the provider reports that the seller refunded 30
+- THEN that operation asks the provider for 70, and with it the order is `reembolsada`
+
+### Scenario: The chargeback is recorded before the capture
+
+- GIVEN a `captura_pendiente` order with an open chargeback
+- WHEN its capture is recorded
+- THEN the sale is completed and the order is `en_disputa` until the chargeback closes
+
+### Scenario: The same webhook event is processed twice
+
+- GIVEN a stored event that was already applied to its order
+- WHEN the worker processes that event again
+- THEN the answer is `repetido` and the order, its history, its operations and its alerts stay the same
 
 ## ADDED Requirement: La cuenta de cobro no se cambia desde una sesion
 
@@ -152,7 +213,9 @@ enabled for the pilot before the account exists: `cuenta_externa_id` stays NULL 
 onboarding and is unique once set (decidido por recomendacion). The onboarding
 return SHALL read the account from the server, never from the URL. Unlinking SHALL require an
 admin and a note; the order SHALL keep the account it was created with and capture SHALL check
-it still matches.
+it still matches. A suspended account SHALL stay suspended until an admin reactivates it with a
+note, even if it is unlinked meanwhile. An admin SHALL NOT act on their own account or attend the
+alerts of their own account or orders (decidido por recomendacion).
 
 ### Scenario: A stolen session tries to link another account
 
@@ -170,13 +233,22 @@ private-bucket paths. Only the seller SHALL answer it. An admin who is not a par
 resolve it with a note, recorded in `audit_log`; each money effect SHALL be an operation. No
 money effect SHALL read `disputes.status`. Admin RPC SHALL run only on the server channel,
 with the admin passed as explicit actor (`p_actor_id`), from the admin panel that asks for the
-panel password (decidido por recomendacion).
+panel password (decidido por recomendacion). No claim or dispute SHALL be resolved while a
+chargeback is open or an operation of the order is pending. If the order already ended by another
+way, its claim SHALL be closed only with the result that already happened, without moving money
+(decidido por recomendacion).
 
 ### Scenario: An admin who is a party cannot resolve
 
 - GIVEN a claim on an order where admin A is the seller
 - WHEN A resolves it from the admin panel (`resolver_reclamo_orden` with `p_actor_id` = A)
 - THEN the call fails with hint `admin_es_parte`
+
+### Scenario: The claim waits for an open chargeback
+
+- GIVEN a captured order with an open claim and an open chargeback
+- WHEN the admin resolves the claim with `reembolso_total`
+- THEN the call fails with hint `contracargo_abierto` and no refund operation is created
 
 ## ADDED Requirement: Baja de cuenta con ordenes
 
