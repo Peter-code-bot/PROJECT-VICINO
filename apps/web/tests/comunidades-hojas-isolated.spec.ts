@@ -130,11 +130,13 @@ test.beforeAll(async () => {
 async function abrir(page: Page, cual: Hoja): Promise<void> {
   await page.route("**/*", (ruta) => ruta.abort());
   await page.setContent(
-    '<html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"/></head><body><div id="root"></div></body></html>',
+    '<!DOCTYPE html><html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"/></head><body><div id="root"></div></body></html>',
   );
   await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: script });
   await page.evaluate((hoja) => (window as unknown as Ventana).montar(hoja), cual);
+  // Sin la barra a la vista, las dos pruebas pasarian sin comprobar nada.
+  await expect(page.getByRole("link", { name: "Inicio" })).toBeInViewport();
 }
 
 /** Las pestanas de la barra que se tocarian con la hoja abierta: lo que hay en el centro de cada una. */
@@ -151,7 +153,6 @@ const pestanasQueAsoman = (page: Page): Promise<string[]> =>
 test("Crear evento: el boton de abajo se toca aunque este la barra", async ({ page }) => {
   await abrir(page, "evento");
   const hoja = page.getByRole("dialog", { name: "Crear evento" });
-  await expect(page.getByRole("link", { name: "Inicio" })).toBeVisible();
 
   await hoja.getByRole("button", { name: "Crear evento", exact: true }).click({ timeout: 5_000 });
 
