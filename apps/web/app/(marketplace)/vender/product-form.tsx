@@ -780,6 +780,19 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     }
   }
 
+  /**
+   * Lee los campos y los manda. Lo llaman el boton de la cabecera y el envio del propio
+   * formulario. El boton no pasa por form.requestSubmit(): el Safari de iOS 15, que la app
+   * admite, no lo tiene, y ahi el toque lanzaba un error con el boton ya en «Publicando…».
+   *
+   * React reinicia los inputs no controlados si una form action resuelve con error. El envio
+   * manual conserva el borrador; la transicion mantiene el tratamiento de redirects de Next.
+   */
+  function enviarFormulario(form: HTMLFormElement) {
+    const formData = new FormData(form);
+    startTransition(async () => { await handleSubmit(formData); });
+  }
+
   const isEdit = mode === "edit";
   // El aviso pide actualizar la pagina y dentro de la app no hay con que.
   const pideActualizar = (Object.values(OTRA_VERSION) as string[]).includes(error);
@@ -859,7 +872,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               }
               setError("");
               setLoading(true);
-              form.requestSubmit();
+              enviarFormulario(form);
             }}
             disabled={loading || uploading || !!preparing || cropperOpen}
             className="min-h-12 min-w-[8rem] justify-center shrink-0 inline-flex items-center gap-2 rounded-full bg-[color:var(--brand)] px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-[color:var(--brand-dark)] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-[color:var(--brand-tint-strong)]"
@@ -921,11 +934,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         inert={loading}
         onSubmit={(event) => {
           event.preventDefault();
-          // React reinicia los inputs no controlados si una form action
-          // resuelve con error. El envio manual conserva el borrador; la
-          // transicion mantiene el tratamiento de redirects de Next.
-          const formData = new FormData(event.currentTarget);
-          startTransition(async () => { await handleSubmit(formData); });
+          enviarFormulario(event.currentTarget);
         }}
         className="rounded-3xl product-card-custom p-6 md:p-8 space-y-6 animate-scale-in"
       >

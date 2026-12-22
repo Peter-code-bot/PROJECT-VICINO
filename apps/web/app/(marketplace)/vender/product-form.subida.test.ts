@@ -97,6 +97,7 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
         }
       },
       window: { location: { reload: () => {} } },
+      requestAnimationFrame: (hacer: () => void) => hacer(),
     },
   });
   const pintado = pintor.montar(ProductForm, { userId: "v1", mode, decimalesAproximada: 2, initialValues: VALORES });
@@ -122,6 +123,16 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
     /** Las fotos que se ven en el formulario; quitar(n) toca la X de la foto n. */
     fotos: () => conProp(pintado.arbol(), "onRemove").length,
     quitar: (n: number) => (conProp(pintado.arbol(), "onRemove")[n]?.onRemove as () => void)(),
+    /**
+     * Toca el botón de la cabecera con un formulario como el que da ese navegador. Sin
+     * navegador nadie llena la ref: se toma del árbol y se le pone uno de mentira.
+     */
+    tocarBoton: async (formularioDelNavegador: object) => {
+      const [formulario] = buscarElementos(pintado.arbol(), "form");
+      (formulario?.props?.ref as { current: unknown }).current = formularioDelNavegador;
+      await pintado.tocar(mode === "edit" ? "Guardar" : "Publicar");
+      await Promise.all(envios.splice(0));
+    },
     /** El formulario no deja tocar sus campos. */
     cerrado: () => buscarElementos(pintado.arbol(), "form")[0]?.props?.inert === true,
     aviso: () => textoDe(conProp(pintado.arbol(), "role").find((props) => props.role === "alert")?.children).replace("⚠️", "").trim(),
@@ -237,4 +248,22 @@ test("mientras se publica, el formulario no admite cambios que ya no saldrían",
   assert.equal(formulario.fotos(), 1);
   await formulario.enviar();
   assert.equal(formulario.galeria(1).length, 1);
+});
+
+test("el botón de la cabecera envía también donde el navegador no tiene requestSubmit", async () => {
+  // El Safari de iOS 15, que la app admite (IPHONEOS_DEPLOYMENT_TARGET = 15.0), no lo trae:
+  // llegó en el 16. Ahí tocar Publicar lanzaba un TypeError y el botón se quedaba en «Publicando…».
+  const camposValidos = { reportValidity: () => true };
+  for (const mode of ["create", "edit"] as const) {
+    const formulario = await montar({ mode });
+    formulario.agregarFoto("uno");
+    await formulario.tocarBoton(camposValidos);
+    assert.deepEqual([formulario.subidas.length, formulario.recibidos.length], [1, 1], mode);
+  }
+
+  // Con un campo inválido el navegador lo señala y no se envía nada.
+  const conCampoInvalido = await montar();
+  await conCampoInvalido.tocarBoton({ reportValidity: () => false, querySelector: () => null });
+  assert.equal(conCampoInvalido.recibidos.length, 0);
+  assert.ok(conCampoInvalido.listo());
 });
