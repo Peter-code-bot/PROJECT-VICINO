@@ -1,12 +1,15 @@
 -- Pago al recibir: los avisos del chat y el filtro del codigo.
 --
 --   pagos_aviso_chat          no escribe entre dos personas bloqueadas, no intenta un aviso que ya existe (sumaba
---                             un no leido sin mensaje) y, si el aviso falla, el pago sigue y queda un WARNING.
+--                             un no leido sin mensaje) y, si el aviso falla, el pago sigue y queda un WARNING y
+--                             una alerta aviso_fallido en /admin/pagos: nadie lo vuelve a intentar.
+--   pagos_alertas             acepta ese tipo. Con inconsistencia taparia una de dinero de la misma orden, porque
+--                             solo cabe una abierta por tipo.
 --   pagos_filtro_codigo_chat  tapa el texto antes de congelar el codigo y de anotarlo: si eso falla, el mensaje
 --                             sale tapado igual. Si no puede comprobar el codigo, el mensaje pasa, como antes.
 --
--- FRENO. Parte de los cuerpos de 20261217090100 y 20261217090500. Si los vivos son otros, se detiene sin aplicar
--- nada: hay que rehacer el cambio sobre la definicion viva.
+-- FRENO. Parte de los cuerpos de 20261217090100 y 20261217090500 y de los tipos de alerta de 20261217090000. Si los
+-- vivos son otros, se detiene sin aplicar nada: hay que rehacer el cambio sobre la definicion viva.
 --
 -- Sin BEGIN/COMMIT: scripts/apply-migration.mjs envuelve el archivo.
 -- Reversion: docs/rollback/20261222140000_pagos_avisos_del_chat_rollback.sql
@@ -29,8 +32,23 @@ BEGIN
       RAISE EXCEPTION 'pagos: el cuerpo vivo de % no es el revisado (md5 %). No se aplica nada.', v.funcion, v_md5;
     END IF;
   END LOOP;
+  v_md5 := (SELECT md5(string_agg(m[1], ',' ORDER BY m[1] COLLATE "C"))
+              FROM pg_catalog.pg_constraint c
+             CROSS JOIN LATERAL regexp_matches(pg_catalog.pg_get_constraintdef(c.oid), '''(\w+)''', 'g') m
+             WHERE c.conrelid = 'public.pagos_alertas'::regclass AND c.conname = 'pagos_alertas_tipo_check');
+  IF v_md5 IS DISTINCT FROM 'f015b9631e71597c0a951231de7ee2c8' THEN
+    RAISE EXCEPTION 'pagos: los tipos de alerta vivos no son los revisados (md5 %). No se aplica nada.', v_md5;
+  END IF;
 END
 $freno$;
+
+ALTER TABLE public.pagos_alertas
+  DROP CONSTRAINT pagos_alertas_tipo_check,
+  ADD CONSTRAINT pagos_alertas_tipo_check CHECK (tipo IN (
+    'fuera_de_banda', 'captura_fallida', 'captura_atascada', 'operacion_atascada',
+    'anulacion_fallida', 'reembolso_fallido', 'autorizacion_vencida',
+    'autorizacion_por_vencer', 'vendedor_suspendido', 'contracargo', 'reclamo_abierto',
+    'evento_atascado', 'trabajador_sin_latido', 'inconsistencia', 'aviso_fallido'));
 
 -- Aviso centrado en el chat de la venta (B6): pago_apartado con autor el comprador, pago_cobrado con autor el
 -- vendedor; uno por venta y tipo. Sin chat, sin venta, con el chat borrado o con un bloqueo entre las partes no
@@ -87,6 +105,12 @@ BEGIN
     DO NOTHING;
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'pagos_aviso_chat: la orden % se quedo sin el aviso % (%)', p_orden_id, p_tipo, SQLSTATE;
+    BEGIN
+      PERFORM public.pagos_alertar('aviso_fallido', p_orden_id, NULL,
+        jsonb_build_object('aviso', p_tipo, 'sqlstate', SQLSTATE));
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'pagos_aviso_chat: la orden % tampoco tiene su alerta (%)', p_orden_id, SQLSTATE;
+    END;
   END;
 END
 $$;

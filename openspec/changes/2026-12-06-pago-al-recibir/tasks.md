@@ -61,8 +61,9 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
 - **B6. Avisos del chat** (decidido por recomendacion). `message_type` nuevos `pago_apartado`
   (autor: el comprador) y `pago_cobrado` (autor: el vendedor), solo desde RPC, uno por venta y
   tipo (indice unico parcial); `chat-window.tsx` los pinta como aviso centrado. Entre dos personas
-  bloqueadas no hay aviso, y un aviso que falla no frena el pago (21-dic). No hay CHECK de
-  `message_type` (20260501000001:14) y las metricas solo cuentan `user_text`/`purchase_intent`.
+  bloqueadas no hay aviso, y un aviso que falla no frena el pago: abre la alerta `aviso_fallido`
+  (21-dic). No hay CHECK de `message_type` (20260501000001:14) y las metricas solo cuentan
+  `user_text`/`purchase_intent`.
   design sec. 3 y sec. 5; T-01, T-02, T-22.
 - **B7. Categorias** (decidido por recomendacion). Tabla `pagos_categorias(slug, permitida,
   clase_plazo)` que Pedro edita en el SQL Editor; semilla con los 30 slugs de producto de
@@ -328,7 +329,7 @@ RLS activo en todas; sin INSERT, UPDATE ni DELETE para `anon` ni `authenticated`
 Tipos de alerta: `fuera_de_banda`, `captura_fallida`, `captura_atascada`, `operacion_atascada`,
 `anulacion_fallida`, `reembolso_fallido`, `autorizacion_vencida`, `autorizacion_por_vencer`,
 `vendedor_suspendido`, `contracargo`, `reclamo_abierto`, `evento_atascado`,
-`trabajador_sin_latido`, `inconsistencia`.
+`trabajador_sin_latido`, `inconsistencia` y, desde `20261222140000`, `aviso_fallido`.
 
 Codigo: `lpad(((('x' || encode(extensions.gen_random_bytes(4), 'hex'))::bit(32)::bigint) %
 1000000)::text, 6, '0')`. HMAC: `encode(extensions.hmac(orden_id::text || ':' || codigo, llave,
@@ -500,7 +501,8 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
 - `pagos_aviso_chat(p_orden_id uuid, p_tipo text) RETURNS void` (T-02); sin chat no hace nada;
   `ON CONFLICT ... DO NOTHING`. Desde `20261222140000`: con un bloqueo entre las partes no escribe;
   si el aviso ya existe no lo intenta (los `BEFORE INSERT` sumarian un no leido); un error queda en
-  un WARNING y el pago sigue. Textos (ASCII en el SQL; acentos con `chr()`): `'Pago al recibir:
+  un WARNING y en la alerta `aviso_fallido` (`detalle`: `aviso` y `sqlstate`), nadie lo reintenta y
+  el pago sigue. Textos (ASCII en el SQL; acentos con `chr()`): `'Pago al recibir:
   el banco apart' || chr(243) || ' el monto. Se cobra cuando el comprador da su c' || chr(243) ||
   'digo.'` y `'Pago al recibir: cobrado.'`.
 - `pagos_venta_con_orden_viva(p_sale_id uuid) RETURNS boolean` (T-02).

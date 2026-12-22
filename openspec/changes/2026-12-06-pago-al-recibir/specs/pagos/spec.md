@@ -110,7 +110,7 @@ freeze the code and log `codigo_en_chat`. A claim on such an order SHALL carry t
 (c3, decidido por recomendacion). A failure of this filter SHALL NOT block the message; once
 the code is found, the text SHALL stay replaced even if the freeze or the log fails. Payment
 notices SHALL NOT be posted between blocked users, and a notice that fails SHALL NOT stop the
-payment (decidido por recomendacion).
+payment and SHALL raise an alert (decidido por recomendacion).
 
 ### Scenario: The buyer pastes the code in the chat
 
@@ -123,6 +123,12 @@ payment (decidido por recomendacion).
 - GIVEN an order whose buyer or seller has blocked the other
 - WHEN the order moves to `cobrada`
 - THEN the order and its sale change as usual and no notice is written in the chat
+
+### Scenario: A payment notice cannot be written
+
+- GIVEN an order whose notice fails to be stored in the chat
+- WHEN the order moves to `cobrada`
+- THEN the order is `cobrada`, its sale is completed and an `aviso_fallido` alert is open for it
 
 ## ADDED Requirement: Cobro en la misma peticion y sin doble operacion
 

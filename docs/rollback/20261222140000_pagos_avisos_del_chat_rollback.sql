@@ -1,6 +1,7 @@
 -- Reversion de 20261222140000_pagos_avisos_del_chat. Se corre a mano, como postgres.
 --
--- Devuelve pagos_aviso_chat al cuerpo de 20261217090100 y pagos_filtro_codigo_chat al de 20261217090500.
+-- Devuelve pagos_aviso_chat al cuerpo de 20261217090100 y pagos_filtro_codigo_chat al de 20261217090500, y quita el
+-- tipo de alerta aviso_fallido.
 --
 -- Sin BEGIN/COMMIT a proposito: scripts/test-pago-al-recibir-sql.ts la corre dentro de su propia
 -- transaccion. En psql, envolverla en BEGIN; ... COMMIT;.
@@ -125,3 +126,18 @@ BEGIN
   END;
 END
 $$;
+
+-- Las alertas aviso_fallido que haya se guardan atendidas, como inconsistencia: abiertas podrian chocar con otra de la
+-- misma orden.
+UPDATE public.pagos_alertas
+   SET tipo = 'inconsistencia', atendida_at = coalesce(atendida_at, now()),
+       nota = concat_ws(' | ', nota, 'era aviso_fallido')
+ WHERE tipo = 'aviso_fallido';
+
+ALTER TABLE public.pagos_alertas
+  DROP CONSTRAINT pagos_alertas_tipo_check,
+  ADD CONSTRAINT pagos_alertas_tipo_check CHECK (tipo IN (
+    'fuera_de_banda', 'captura_fallida', 'captura_atascada', 'operacion_atascada',
+    'anulacion_fallida', 'reembolso_fallido', 'autorizacion_vencida',
+    'autorizacion_por_vencer', 'vendedor_suspendido', 'contracargo', 'reclamo_abierto',
+    'evento_atascado', 'trabajador_sin_latido', 'inconsistencia'));

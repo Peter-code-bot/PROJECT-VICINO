@@ -2,8 +2,8 @@
  * Las internas se llaman como dueno, dentro de sinRastro; la guardia, como cliente. */
 import assert from "node:assert/strict";
 import {
-  A, B, C, E, asActor, asAnon, asService, chat, chatEntre, db, fallaConHint, fallarAlInsertar, nuevaVenta, ordenDentro, ordenFijada,
-  pf, rejects, rejectsHint, retirar, scalar, sinRastro, test,
+  A, B, C, E, asActor, asAnon, asService, bloque, chat, chatEntre, db, fallaCon, fallaConHint, fallarAlInsertar, migration,
+  nuevaVenta, ordenDentro, ordenFijada, pf, rejects, rejectsHint, retirar, reversa, scalar, sinRastro, test,
 } from "./base";
 
 /** La migracion de T-02. */
@@ -237,6 +237,7 @@ export async function pruebasEstados(): Promise<void> {
         assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [v]), "completed");
         assert.equal(await scalar(`SELECT count(*)::int FROM messages WHERE sale_confirmation_id=$1
           AND message_type IN ('pago_apartado','pago_cobrado')`, [v]), 0);
+        assert.equal(await scalar("SELECT count(*)::int FROM pagos_alertas WHERE orden_id=$1", [o]), 0, "no es un fallo");
         await db.query("DELETE FROM user_blocks");
       }
       // Un bloqueo con otra persona no cuenta.
@@ -247,15 +248,62 @@ export async function pruebasEstados(): Promise<void> {
     });
   });
 
-  await test("estados: si el aviso falla, el cobro no", async () => {
+  await test("estados: si el aviso falla, el cobro no, y lo ve un admin", async () => {
+    const PASOS = [["pago_apartado", "pendiente_pago", "autorizada"],
+      ["pago_cobrado", "captura_pendiente", "cobrada"]] as const;
+    for (const [aviso, de, a] of PASOS)
+      await sinRastro(async () => {
+        const v = await nuevaVenta({ chat });
+        const o = await ordenDentro(v, de, a === "cobrada" ? { monto_capturado: 15000 } : {});
+        // Otra alerta abierta de la misma orden no tapa esta, ni esta tapa a la otra.
+        await db.query("INSERT INTO pagos_alertas(tipo, orden_id) VALUES ('inconsistencia', $1)", [o]);
+        await fallarAlInsertar("messages", `NEW.message_type = '${aviso}'`);
+        await db.query(cambiar, [o, de, a, "prueba.aviso", null]);
+        assert.equal(await scalar("SELECT estado FROM ordenes_pago WHERE id=$1", [o]), a);
+        assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [v]),
+          a === "cobrada" ? "completed" : "pending_confirmation");
+        assert.equal(await scalar("SELECT count(*)::int FROM messages WHERE sale_confirmation_id=$1", [v]), 0);
+        assert.deepEqual((await db.query(`SELECT tipo, detalle, atendida_at FROM pagos_alertas
+          WHERE orden_id=$1 AND tipo <> 'inconsistencia'`, [o])).rows,
+          [{ tipo: "aviso_fallido", detalle: { aviso, sqlstate: "P0001" }, atendida_at: null }]);
+      });
+  });
+
+  await test("estados: si tampoco se puede alertar del aviso, el cobro sigue", async () => {
     await sinRastro(async () => {
       const v = await nuevaVenta({ chat });
       const o = await ordenDentro(v, "captura_pendiente", { monto_capturado: 15000 });
       await fallarAlInsertar("messages", "NEW.message_type = 'pago_cobrado'");
+      await db.exec(`CREATE TRIGGER falla_de_prueba BEFORE INSERT ON public.pagos_alertas
+        FOR EACH ROW EXECUTE FUNCTION public.falla_de_prueba()`);
       await db.query(cambiar, [o, "captura_pendiente", "cobrada", "operacion.capturar", null]);
       assert.equal(await scalar("SELECT estado FROM ordenes_pago WHERE id=$1", [o]), "cobrada");
       assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [v]), "completed");
-      assert.equal(await scalar("SELECT count(*)::int FROM messages WHERE sale_confirmation_id=$1 AND message_type='pago_cobrado'", [v]), 0);
+      assert.equal(await scalar("SELECT count(*)::int FROM pagos_alertas WHERE orden_id=$1", [o]), 0);
+    });
+  });
+
+  await test("estados: aviso_fallido se suma a los tipos de alerta y su reversa lo quita sin perder ninguna", async () => {
+    const DE_ANTES = ["fuera_de_banda", "captura_fallida", "captura_atascada", "operacion_atascada", "anulacion_fallida",
+      "reembolso_fallido", "autorizacion_vencida", "autorizacion_por_vencer", "vendedor_suspendido", "contracargo",
+      "reclamo_abierto", "evento_atascado", "trabajador_sin_latido", "inconsistencia"];
+    const alertar = "INSERT INTO pagos_alertas(tipo, orden_id) VALUES ($1, $2)";
+    await sinRastro(async () => {
+      const o = await ordenDentro(await nuevaVenta(), "cobrada");
+      for (const tipo of [...DE_ANTES, "aviso_fallido"]) await db.query(alertar, [tipo, o]);
+      await db.exec(await reversa("20261222140000_pagos_avisos_del_chat_rollback.sql"));
+      assert.deepEqual((await db.query("SELECT tipo, nota FROM pagos_alertas WHERE orden_id=$1 AND atendida_at IS NOT NULL",
+        [o])).rows, [{ tipo: "inconsistencia", nota: "era aviso_fallido" }]);
+      assert.equal(await scalar("SELECT count(*)::int FROM pagos_alertas WHERE orden_id=$1", [o]), 15);
+      const p = await ordenDentro(await nuevaVenta(), "cobrada");
+      for (const tipo of DE_ANTES) await db.query(alertar, [tipo, p]);
+      await fallaCon(alertar, ["aviso_fallido", p], "23514");
+      // La migracion se niega a entrar si los tipos vivos son otros.
+      const freno = bloque(await migration("20261222140000_pagos_avisos_del_chat.sql"), "freno");
+      await db.exec(freno);
+      await db.exec(`ALTER TABLE pagos_alertas DROP CONSTRAINT pagos_alertas_tipo_check,
+        ADD CONSTRAINT pagos_alertas_tipo_check CHECK (tipo <> 'otro')`);
+      await assert.rejects(() => db.exec(freno), /los tipos de alerta vivos no son los revisados/);
     });
   });
 
