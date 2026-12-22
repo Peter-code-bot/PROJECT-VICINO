@@ -71,7 +71,10 @@ pg_cron + pg_net ─secreto─────▶  pagos-trabajador     ──▶ re
    comprador aun no (`seller_confirmed AND NOT buyer_confirmed`): una venta que inicio el
    comprador nace confirmada por el y no es elegible. El chat pregunta
    `pagos_puede_ofrecer(venta)`, que solo devuelve un booleano, para mostrar el boton
-   (decidido por recomendacion).
+   (decidido por recomendacion). Ojo con el nombre: `get_chat_operations` llama `accepted` a
+   esa misma venta cuando nacio de "Quiero comprarlo", asi que la pantalla pregunta por
+   `accepted` y por `pending_confirmation` (22-dic: con una sola, el boton no salia en la
+   compra normal).
 4. **Pagar al recibir.** En lugar de "Confirmar venta", el comprador elige "Pagar al
    recibir" → `pagos-reserva` → RPC `crear_orden_protegida(venta)` con su JWT: valida
    elegibilidad y topes, cambia la venta a `modo_cobro = 'protegido'` y crea la orden en
@@ -444,8 +447,11 @@ Con la cuenta de Stripe en modo prueba y las llaves como secretos de las funcion
 3. Cron del trabajador (migracion aparte, se aplica al final).
 4. Encender `PAGOS_HABILITADO` y `NEXT_PUBLIC_PAGOS_HABILITADO`; habilitar 3 a 5 vendedores.
 
-Apagar es inmediato: `PAGOS_HABILITADO=false` deja las ordenes vivas a cargo del trabajador
-(anulaciones por plazo), que sigue corriendo.
+Apagar en segundos se hace en la base: suspender las cuentas de cobro (`pagos_cuentas_vendedor`,
+motivo `pausa_general`) corta ordenes, reservas y codigos nuevos (ensayado en staging el
+22-dic). `PAGOS_HABILITADO=false` corta las mismas entradas, pero las funciones leen su
+configuracion al arrancar y una instancia encendida tarda en enterarse. En los dos casos las
+ordenes vivas siguen a cargo del trabajador (anulaciones por plazo).
 
 ## 13b. Lo que espera de otros cambios
 

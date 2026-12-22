@@ -46,6 +46,47 @@ the option.
 - WHEN the buyer calls `crear_orden_protegida` on it
 - THEN the call fails with hint `venta_no_elegible` and `pagos_puede_ofrecer` returns false
 
+### Scenario: The buyer gets the option once the seller accepts the purchase
+
+- GIVEN a purchase requested from the product page that the seller accepted, which the chat lists as `accepted`
+- WHEN the buyer opens the chat
+- THEN the web asks `pagos_puede_ofrecer` for that sale and shows "Pagar al recibir"
+
+## ADDED Requirement: Las dos partes ven su pago en el chat
+
+The chat SHALL show both parties the payment orders of the conversation: inside the card of
+their sale or, when the chat cannot read its sales, on their own. An order that stopped being
+payable while its payment screen was open SHALL say how it ended, SHALL NOT offer to repeat an
+attempt that cannot work and SHALL NOT claim that nothing was held when the bank may have held
+it. The app SHALL report money as refunded only from `monto_reembolsado`, never from the
+decision of a claim. With the conversation closed by a block, the web SHALL NOT offer to start
+paying a pending order: the parties can no longer agree on the delivery (decidido por
+recomendacion, 22-dic).
+
+### Scenario: The seller cancels while the payment screen is open
+
+- GIVEN a `pendiente_pago` order whose payment screen is open
+- WHEN the seller cancels it and the buyer taps "Intentar de nuevo"
+- THEN the screen says the order was cancelled and offers to go back to the chat
+
+### Scenario: The chat cannot read its sales
+
+- GIVEN an `autorizada` order in a chat whose sales cannot be read
+- WHEN either party opens the chat
+- THEN the order is still shown with the actions that party has
+
+### Scenario: A pending order in a closed conversation
+
+- GIVEN a `pendiente_pago` order and a block between its two parties
+- WHEN the buyer opens the chat
+- THEN the order can be cancelled there, and "Pagar ahora" is not offered
+
+### Scenario: The answer of the bank is unknown
+
+- GIVEN a payment that Stripe.js accepted and an order whose state cannot be read
+- WHEN the buyer looks at the payment screen
+- THEN it offers to ask again, not to pay again
+
 ## ADDED Requirement: Estados y plazos de la orden
 
 An order SHALL move only along these transitions: `pendiente_pago` → `autorizada` |

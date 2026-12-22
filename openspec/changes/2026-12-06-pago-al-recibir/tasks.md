@@ -24,7 +24,7 @@ las funciones con la sesion del usuario; `/admin/pagos` usa Server Actions con l
 
 **Tech Stack:** Supabase Postgres (pgcrypto en `extensions`, Vault, pg_cron, pg_net); Deno 2.9.8
 con `npm:stripe` y `npm:@supabase/supabase-js@2.99.3` en versiones exactas; Stripe Connect
-(cuentas con `controller`, panel Express); Next.js 16.4.6, React 19.2.4, `@stripe/stripe-js` y
+(cuentas v2 con panel Express); Next.js 16.4.6, React 19.2.4, `@stripe/stripe-js` y
 `@stripe/react-stripe-js` en versiones exactas; Capacitor 8 con `@capacitor/browser`; PGlite
 0.5.8 y `tsx` para SQL y logica; `node --test` para la web.
 
@@ -765,7 +765,7 @@ los de hoy `SUPABASE_URL`, `SB_PUBLISHABLE_KEY`, `SB_SECRET_KEY`.
 
 ## FASE 0 - GATE 0
 
-- [ ] T-00 **Base y PASO 0** (todos los carriles, sin commit)
+- [x] T-00 **Base y PASO 0** (todos los carriles, sin commit)
   1. `git fetch origin master && git log --oneline -5 origin/master`. Si hay commits despues de
      `df021126`: `git rebase origin/master` y `git diff --stat df021126 origin/master --
      supabase "apps/web/app/(marketplace)/chat" apps/web/next.config.ts
@@ -793,7 +793,7 @@ final y su reversa a la lista `REVERSAS` de la ultima prueba. Comando de todas:
 `pnpm exec tsx scripts/test-pago-al-recibir-sql.ts`; esperado al final: una linea `PASS` por
 prueba, `N pruebas de pagos` y salida 0.
 
-- [ ] T-01 **Tablas, permisos, semilla y llave del codigo**
+- [x] T-01 **Tablas, permisos, semilla y llave del codigo**
 
   Archivos: crear `supabase/migrations/20261217090000_pagos_base.sql`,
   `docs/rollback/20261217090000_pagos_base_rollback.sql`, `scripts/test-pago-al-recibir-sql.ts`.
@@ -896,7 +896,7 @@ prueba, `N pruebas de pagos` y salida 0.
      docs/rollback/20261217090000_pagos_base_rollback.sql scripts/test-pago-al-recibir-sql.ts &&
      git commit -m "feat(pagos): tablas base de Pago al recibir"`
 
-- [ ] T-02 **Maquina de estados, avisos y guardia de la venta**
+- [x] T-02 **Maquina de estados, avisos y guardia de la venta**
 
   Archivos: crear `supabase/migrations/20261217090100_pagos_estados.sql` y su reversa; modificar
   la prueba.
@@ -955,7 +955,7 @@ prueba, `N pruebas de pagos` y salida 0.
   6. `git add` de los tres archivos; `git commit -m "feat(pagos): maquina de estados y guardia de
      la venta protegida"`
 
-- [ ] T-03 **RPC de cliente**
+- [x] T-03 **RPC de cliente**
 
   Archivos: crear `supabase/migrations/20261217090200_pagos_rpc_cliente.sql` y su reversa;
   modificar la prueba.
@@ -1038,7 +1038,7 @@ prueba, `N pruebas de pagos` y salida 0.
   5. Reversa, agregarla a `REVERSAS`, correr.
   6. `git commit -m "feat(pagos): RPC de cliente de Pago al recibir"` con los tres archivos.
 
-- [ ] T-04 **RPC de servicio, eventos y vencimientos**
+- [x] T-04 **RPC de servicio, eventos y vencimientos**
 
   Archivos: crear `supabase/migrations/20261217090300_pagos_rpc_servicio.sql` y su reversa;
   modificar la prueba.
@@ -1115,7 +1115,7 @@ prueba, `N pruebas de pagos` y salida 0.
   5. Reversa, `REVERSAS`, correr.
   6. `git commit -m "feat(pagos): RPC de servicio, eventos y vencimientos"` con los tres archivos.
 
-- [ ] T-05 **RPC de admin**
+- [x] T-05 **RPC de admin**
 
   Archivos: crear `supabase/migrations/20261217090400_pagos_rpc_admin.sql` y su reversa;
   modificar la prueba.
@@ -1158,7 +1158,7 @@ prueba, `N pruebas de pagos` y salida 0.
   5. Reversa, `REVERSAS`, correr.
   6. `git commit -m "feat(pagos): RPC de admin con actor explicito"` con los tres archivos.
 
-- [ ] T-06 **Cambios a la venta, la baja y el chat**
+- [x] T-06 **Cambios a la venta, la baja y el chat**
 
   Archivos: crear `supabase/migrations/20261217090500_pagos_cambios_venta_y_chat.sql` y su
   reversa; modificar la prueba.
@@ -1229,7 +1229,7 @@ prueba, `N pruebas de pagos` y salida 0.
   6. `git commit -m "feat(pagos): baja, borrado de ventas y filtro del codigo en el chat"` con los
      tres archivos.
 
-- [ ] T-07 **Cron del trabajador, latido y ensayos de staging**
+- [x] T-07 **Cron del trabajador, latido y ensayos de staging**
 
   Archivos: crear `supabase/migrations/20261217090600_pagos_cron.sql` y su reversa,
   `scripts/staging/ensayar-pago-al-recibir.sql`,
@@ -1288,7 +1288,7 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
 --node-modules-dir=none --allow-env --allow-read supabase/functions/`; esperado `ok | N passed |
 0 failed`.
 
-- [ ] T-10 **Modulos puros: tipos, contrato, montos, transiciones, config, http y errores**
+- [x] T-10 **Modulos puros: tipos, contrato, montos, transiciones, config, http y errores**
 
   Archivos: crear `supabase/functions/_shared/pagos/{tipos,contrato,montos,transiciones,config,
   http,errores,rpc}.ts` y `scripts/test-pagos-logica.ts`.
@@ -1344,7 +1344,7 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   4. Correr. Esperado: 5 `PASS`.
   5. `git commit -m "feat(pagos): modulos puros de las funciones de pagos"` con los archivos.
 
-- [ ] T-11 **Normalizacion de Stripe (pura)**
+- [x] T-11 **Normalizacion de Stripe (pura)**
 
   Archivos: crear `supabase/functions/_shared/pagos/{eventos,stripe-errores}.ts`; modificar
   `scripts/test-pagos-logica.ts`.
@@ -1386,7 +1386,7 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   5. Correr. Esperado: todas `PASS`.
   6. `git commit -m "feat(pagos): normalizacion de eventos y errores de Stripe"`.
 
-- [ ] T-12 **Proveedor falso, ejecutar operaciones y procesar eventos (puros)**
+- [x] T-12 **Proveedor falso, ejecutar operaciones y procesar eventos (puros)**
 
   Archivos: crear `supabase/functions/_shared/pagos/{proveedor-falso,ejecutar-operacion,
   procesar-evento}.ts`; modificar `scripts/test-pagos-logica.ts`.
@@ -1444,7 +1444,7 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   4. Correr. Esperado: todas `PASS`.
   5. `git commit -m "feat(pagos): proveedor falso, operaciones y eventos"`.
 
-- [ ] T-13 **Adaptadores de Deno: Stripe, Sentry, Supabase y arranque**
+- [x] T-13 **Adaptadores de Deno: Stripe, Sentry, Supabase y arranque**
 
   Archivos: crear `supabase/functions/_shared/pagos/{proveedor-stripe,proveedor-stripe.test,sentry,
   supabase,arranque}.ts`.
@@ -1452,7 +1452,7 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   Interfaces. Usa: T-10..T-12. Deja:
   ```ts
   export function crearProveedorStripe(c: { secreta: string; webhook: string | null;
-    fetch?: typeof fetch }): ProveedorPagos;
+    fetch?: typeof fetch; registrar?: (linea: string) => void }): ProveedorPagos;
   export function iniciarSentry(dsn: string | null): (alerta: string, ids: Record<string, string>) => void;
   export function clienteServicio(): ClienteRpc;
   export async function usuarioDePeticion(req: Request): Promise<{ id: string; rpc: ClienteRpc } | null>;
@@ -1463,7 +1463,7 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   ```
   1. Consultar con context7 el SDK de Stripe para Deno (`Stripe.createFetchHttpClient`,
      `createSubtleCryptoProvider`, `webhooks.constructEventAsync`,
-     `webhooks.generateTestHeaderStringAsync`, cuentas con `controller`) y `@sentry/deno`. Fijar
+     `webhooks.generateTestHeaderStringAsync`, cuentas v2) y `@sentry/deno`. Fijar
      las versiones con `npm view stripe version` y `npm view @sentry/deno@10.75.2 version` y
      anotarlas, con la `apiVersion` que trae ese SDK, en la cabecera de cada archivo.
   2. Pruebas de Deno con un `fetch` falso que guarda peticiones:
@@ -1479,10 +1479,10 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
      ```
   3. Correr `deno test ... supabase/functions/_shared/`. Esperado: falla al importar.
   4. Escribir: Stripe con `timeout: 10000`, `maxNetworkRetries: 1`, `httpClient:
-     Stripe.createFetchHttpClient(c.fetch)`; la constante `CONFIG_CUENTA_STRIPE` (pais `MX`,
-     `controller.fees.payer 'account'`, `controller.losses.payments 'stripe'`,
-     `requirement_collection 'stripe'`, `stripe_dashboard.type 'express'`, capacidades
-     `card_payments` y `transfers`); PaymentIntent con `capture_method 'manual'`, `currency 'mxn'`,
+     Stripe.createFetchHttpClient(c.fetch)`; la constante `CONFIG_CUENTA_STRIPE` (cuenta v2, pais
+     `MX`, `dashboard 'express'`, `fees_collector` y `losses_collector 'stripe'`, `merchant` con
+     `card_payments`; hasta el 22-dic-2026 era v1 con `controller`, que Stripe rechaza en una
+     plataforma nueva); PaymentIntent con `capture_method 'manual'`, `currency 'mxn'`,
      `payment_method_types ['card']`, `payment_method_options.card.request_three_d_secure 'any'`,
      `metadata.orden_id` solo informativo; `consultarPago` con `expand: ['latest_charge']`; todo
      error pasa por `clasificarErrorStripe`. Sentry sin PII (`sendDefaultPii: false`) y solo
@@ -1493,7 +1493,7 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
      supabase/functions/_shared/pagos/arranque.ts`.
   6. `git commit -m "feat(pagos): adaptadores de Stripe, Sentry y Supabase"`.
 
-- [ ] T-14 **Funcion `pagos-alta-vendedor`**
+- [x] T-14 **Funcion `pagos-alta-vendedor`**
 
   Archivos: crear `supabase/functions/pagos-alta-vendedor/{index,handler,handler.test}.ts`.
 
@@ -1516,7 +1516,7 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   4. Correr. Esperado: 6 passed.
   5. `git commit -m "feat(pagos): funcion de alta del vendedor"`.
 
-- [ ] T-15 **Funcion `pagos-reserva`**
+- [x] T-15 **Funcion `pagos-reserva`**
 
   Archivos: crear `supabase/functions/pagos-reserva/{index,handler,handler.test}.ts`.
 
@@ -1540,7 +1540,7 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   4. Correr. Esperado: 6 passed.
   5. `git commit -m "feat(pagos): funcion de reserva"`.
 
-- [ ] T-16 **Funciones `pagos-entrega` y `pagos-cancelar`**
+- [x] T-16 **Funciones `pagos-entrega` y `pagos-cancelar`**
 
   Archivos: crear `supabase/functions/pagos-entrega/{index,handler,handler.test}.ts` y
   `supabase/functions/pagos-cancelar/{index,handler,handler.test}.ts`.
@@ -1562,7 +1562,7 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   4. Correr. Esperado: 6 passed.
   5. `git commit -m "feat(pagos): funciones de entrega y cancelacion"`.
 
-- [ ] T-17 **Webhook, trabajador, `config.toml` y `delete-account`**
+- [x] T-17 **Webhook, trabajador, `config.toml` y `delete-account`**
 
   Archivos: crear `supabase/functions/pagos-webhook/{index,handler,handler.test}.ts` y
   `supabase/functions/pagos-trabajador/{index,handler,handler.test}.ts`; modificar
@@ -1617,7 +1617,7 @@ a 375x812 y 1280x800 necesita las migraciones en staging (T-43) y las funciones 
 (T-44): mientras no esten, cada tarea deja `pnpm type-check` y `pnpm lint` limpios y anota la
 revision visual como pendiente en el PR; se hace antes de encender la bandera (T-47).
 
-- [ ] T-20 **Dependencias, tipos y biblioteca `lib/pagos`**
+- [x] T-20 **Dependencias, tipos y biblioteca `lib/pagos`**
 
   Archivos: modificar `apps/web/package.json`, `pnpm-lock.yaml`,
   `apps/web/types/database.types.ts`; crear `apps/web/lib/pagos/{flag,tipos,errores,acciones,
@@ -1676,7 +1676,7 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
   5. Correr. Esperado: `# fail 0`; `pnpm type-check` limpio.
   6. `git commit -m "feat(pagos): biblioteca de pagos de la web"` con los archivos.
 
-- [ ] T-21 **Alta del vendedor, entrada en configuracion y mensaje de la baja**
+- [x] T-21 **Alta del vendedor, entrada en configuracion y mensaje de la baja**
 
   Archivos: crear `apps/web/app/(marketplace)/vender/pagos/{page,alta-pagos}.tsx`,
   `apps/web/lib/pagos/alta.ts` y `alta.test.ts`; modificar
@@ -1702,7 +1702,7 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
   4. Correr. Esperado: `# fail 0`; `pnpm type-check` y `pnpm lint` limpios.
   5. `git commit -m "feat(pagos): alta del vendedor y mensaje de baja con pagos"`.
 
-- [ ] T-22 **Chat: oferta, tarjeta de la orden, codigo, reclamos y avisos**
+- [x] T-22 **Chat: oferta, tarjeta de la orden, codigo, reclamos y avisos**
 
   Archivos: crear `apps/web/hooks/use-pagos-de-operaciones.ts`,
   `apps/web/components/pagos/{boton-pagar-al-recibir,orden-pago-card,codigo-entrega,teclear-codigo,
@@ -1733,7 +1733,7 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
      1280x800 queda para T-44 (nota de la FASE 3).
   4. `git commit -m "feat(pagos): Pago al recibir en el chat"`.
 
-- [ ] T-23 **Pantalla `/pagar/[orden]`, Replay y cabeceras**
+- [x] T-23 **Pantalla `/pagar/[orden]`, Replay y cabeceras**
 
   Archivos: crear `apps/web/app/(marketplace)/pagar/[orden]/{page,pagar-orden}.tsx`,
   `apps/web/lib/observability/rutas-sin-replay.ts` y su prueba; modificar
@@ -1747,9 +1747,11 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
      void cargarReplay();`. `pagar-orden.tsx` llama `Sentry.getReplay()?.stop()` al montar,
      `prepararPago` -> `<Elements stripe={cargarStripeDeCuenta(...)} options={{clientSecret}}>` con
      `<PaymentElement>`, el texto del apartado y el de debito; `confirmPayment({elements, redirect:
-     'if_required', confirmParams: {return_url: <origen>/pagar/<orden>?volver=1}})` y despues
-     `sincronizar`; al volver con `?volver=1`, `sincronizar`. `page.tsx`: `notFound()` sin bandera;
-     si la orden no es del usuario como comprador o no esta `pendiente_pago`, volver al chat.
+     'if_required', confirmParams: {return_url: <origen>/pagar/<orden>}})` y despues `sincronizar`.
+     Al abrir, siempre `sincronizar` antes de `prepararPago`: el banco pudo apartar el monto y su
+     aviso venir en camino. `page.tsx`: `notFound()` sin bandera; si Stripe dejo el secreto del pago
+     en la direccion, `redirect` a la misma sin el; si la lectura falla, `error.tsx`; si la orden no
+     es del usuario como comprador o no esta `pendiente_pago`, volver al chat.
      `next.config.ts`: en `headers()` una entrada `{ source: "/pagar/:path*", headers: [{ key:
      "Content-Security-Policy", value: "frame-ancestors 'none'" }] }`; en la CSP de reporte,
      `https://js.stripe.com` y `https://*.js.stripe.com` en `script-src`, `frame-src 'self'
@@ -1760,7 +1762,7 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
      'none'`.
   5. `git commit -m "feat(pagos): pantalla de pago con Stripe sin Replay"`.
 
-- [ ] T-24 **Panel `/admin/pagos`**
+- [x] T-24 **Panel `/admin/pagos`**
 
   Archivos: crear `apps/web/app/admin/pagos/{page.tsx,panel-pagos.tsx,actions.ts}`,
   `apps/web/lib/pagos/admin-esquemas.ts` y su prueba; modificar
@@ -1785,7 +1787,7 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
 
 ## FASE 4 - Cierre
 
-- [ ] T-30 **CI y prueba del contrato**
+- [x] T-30 **CI y prueba del contrato**
 
   Archivos: crear `scripts/test-pagos-contrato.ts`; modificar `.github/workflows/security.yml`.
   1. Prueba del contrato: cada `HINT = '...'` de `supabase/migrations/20261206*.sql` esta en
@@ -1802,7 +1804,7 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
      prueba de `rutas-sin-replay` ya entra por el patron de "Saneo de privacidad de Sentry".
   4. `git commit -m "ci(pagos): pruebas de Pago al recibir en CI"`.
 
-- [ ] T-31 **Verificacion completa**
+- [x] T-31 **Verificacion completa**
   1. `pnpm build`, `pnpm type-check`, `pnpm lint`: salida 0.
   2. Las cuatro pruebas del paso nuevo de CI, `pnpm exec tsx scripts/test-venta-chat-sql.ts`,
      `pnpm exec tsx scripts/test-roles-sin-atajos.ts` y todo Deno: verdes.
@@ -1810,7 +1812,7 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
   4. Revisar el diff completo contra "Global Constraints" (sin `console.log`, textos prohibidos,
      ASCII en SQL y commits).
 
-- [ ] T-32 **Revision adversarial**
+- [x] T-32 **Revision adversarial**
   1. Skill `codex-review-loop` (regla de `CLAUDE.md`); si Codex no lee la worktree, el auditor de
      respaldo. Para dinero, permisos y RLS, un agente con `model: "fable"` sobre las migraciones
      `120000`..`120600`, las funciones `pagos-*` y `apps/web/app/admin/pagos`, con el codigo y no
@@ -1818,7 +1820,7 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
   2. Arreglar cada critico con su prueba primero; maximo 3 iteraciones.
   3. Reporte final con el formato "CODEX REVIEW COMPLETADO" de `CLAUDE.md`.
 
-- [ ] T-33 **PR en borrador**
+- [x] T-33 **PR en borrador**
   1. Corregir `proposal.md:40-41` (B1; solo texto) y marcar las casillas hechas de este archivo.
   2. `pnpm build`, despues `git push -u origin claude/pagos-y-envios-7bdd9a`.
   3. `gh pr create --draft --base master --title "feat(pagos): Pago al recibir (piloto, apagado)"`
@@ -1830,24 +1832,38 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
 
 ## FASE 5 - Falta Pedro
 
+Estado al 22-dic-2026. Lo marcado se comprobo ese dia en la base, no de memoria.
+
 - [ ] T-40 **Pedro**: cuenta de Stripe en modo prueba con Connect para Mexico; llave restringida
       `rk_test_` con los permisos que lista el PR; correr la puerta de sandbox (design sec. 11),
       incluida la confirmacion por escrito con Stripe de la configuracion de cuenta.
+      Hecho: la cuenta de prueba y la llave existen. Falta: Stripe ya no deja crear cuentas v1, el
+      alta usa Accounts v2 (T-14) y la llave necesita Accounts v2 (escritura), ademas de escritura en
+      Payment Intents, Charges and Refunds y Payment Disputes, y lectura en Webhook Endpoints y
+      Events; la puerta de sandbox y la confirmacion por escrito siguen pendientes.
 - [ ] T-41 **Pedro**: webhook de Connect a `.../functions/v1/pagos-webhook` con los 8 eventos de
       T-11; su `whsec_` como `STRIPE_WEBHOOK_SECRET`.
+      Hecho en staging: el secreto esta guardado. Sin comprobar: el destino y sus 8 eventos (la
+      llave no puede leerlos todavia).
 - [ ] T-42 **Pedro**: secretos de las funciones en staging (`PAGOS_HABILITADO=false`,
       `PAGOS_PROVEEDOR=stripe`, `PAGOS_MODO=prueba`, `PAGOS_SITIO_URL`, las tres de Stripe,
       `PAGOS_TRABAJADOR_SECRET` de 32 bytes o mas, `SENTRY_DSN`) y en Vault
       `pagos_trabajador_url` y `pagos_trabajador_secret` (el mismo valor).
-- [ ] T-43 **Pedro**: staging por el SQL Editor: `scripts/staging/ensayar-pago-al-recibir.sql`
+      Hecho en staging, salvo `SENTRY_DSN` (opcional: sin el, los avisos quedan solo en el registro).
+- [x] T-43 **Pedro**: staging por el SQL Editor: `scripts/staging/ensayar-pago-al-recibir.sql`
       (termina en ROLLBACK); despues las migraciones `120000`..`120500` en orden, `node
       scripts/gen-types.mjs`, la prueba de concurrencia y al final `120600`.
+      Aplicadas todas las de pagos hasta `20261222140000`; en la prueba de concurrencia la segunda
+      sesion espero a la primera y no quedo nada escrito.
 - [ ] T-44 **Pedro**: desplegar en staging las seis `pagos-*` y `delete-account`; recorrido completo
       con tarjetas de prueba de Stripe, incluido 3DS en Android e iOS (dispositivo), y la revision
       visual pendiente de la FASE 3 a 375x812 y 1280x800.
+      Hecho: las seis `pagos-*` en staging y la revision visual del chat, `/pagar/[orden]` y
+      `/vender/pagos` en los dos tamanos, con el proveedor simulado desde la base. Falta: la compra
+      con el Stripe de prueba (T-40), 3DS en telefonos, `/admin/pagos` y `delete-account`.
 - [ ] T-45 **Pedro**: Terminos, aviso de privacidad y asesoria legal y fiscal; visto bueno de
       Alejandro al flujo y a los textos.
-- [ ] T-46 **Pedro**: `confirm_sale` y `cancel_sale` retiradas en produccion (PR
+- [x] T-46 **Pedro**: `confirm_sale` y `cancel_sale` retiradas en produccion (PR
       `fix/retirar-confirm-sale-20261206`) antes de encender.
 - [ ] T-47 **Pedro**: produccion: lo mismo que T-42..T-44 con llaves `rk_live_`/`pk_live_` y
       `PAGOS_MODO=produccion`; `NEXT_PUBLIC_PAGOS_HABILITADO=true` en Vercel; `PAGOS_HABILITADO=true`;
