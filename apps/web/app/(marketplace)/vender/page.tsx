@@ -4,7 +4,7 @@ import { ProductForm } from "./product-form";
 import { decimalesRejillaAproximada } from "@/lib/geo/ubicacion-publica";
 
 export const metadata = {
-  title: "Publicar producto — VICINO",
+  title: "Publicar producto",
 };
 
 export default async function VenderPage() {

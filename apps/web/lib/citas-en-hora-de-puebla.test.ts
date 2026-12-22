@@ -13,7 +13,7 @@ import { createElement, type ComponentType, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { buscarElementos, cargarReal, sentryEspia } from "./pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "./pruebas/pintar-cliente";
-import { crearSupabaseFalso } from "./pruebas/supabase-falso";
+import { crearSupabaseFalso, type OpcionesSupabaseFalso } from "./pruebas/supabase-falso";
 
 process.env.TZ = "UTC";
 
@@ -129,9 +129,9 @@ test("«Hoy» y «Mañana» cambian a medianoche de Puebla", async () => {
   assert.deepEqual(await proximas("2026-12-23 00:00"), ["Hoy", "31"]);
 });
 
-/** Que dias pide «Citas esta semana» y que citas marca como pasadas. */
-async function semana(momento: string, filas = [DE_LA_TARDE, cita("2026-12-22", "20:00", "21:00", "noche")]) {
-  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: COMPRA }, tablas: { appointments: filas } });
+/** Que dias pide «Citas esta semana» y el texto de cada cita. */
+async function textosDeLaSemana(momento: string, filas: object[], rpc?: OpcionesSupabaseFalso["rpc"]) {
+  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: COMPRA }, tablas: { appointments: filas.map((fila) => ({ ...fila })) }, rpc });
   const pintor = pintorDeCliente();
   let alMontar: (() => void) | undefined;
   const { WeeklyAppointmentsWidget } = await cargarReal<{ WeeklyAppointmentsWidget: (props: object) => unknown }>("components/appointments/weekly-widget.tsx", {
@@ -147,12 +147,22 @@ async function semana(momento: string, filas = [DE_LA_TARDE, cita("2026-12-22", 
     // Sin citas que enseñar no pinta nada: no se espera para siempre.
     for (let i = 0; i < 20 && pintado.arbol() === null; i++) await new Promise((listo) => setImmediate(listo));
     const url = new URL(peticiones.find(({ recurso }) => recurso === "appointments")?.url ?? "");
-    return {
-      dias: url.searchParams.getAll("appointment_date"),
-      pasadas: buscarElementos(pintado.arbol(), "li").map((fila) => textoDe(fila).includes("(Pasada)")),
-    };
+    return { dias: url.searchParams.getAll("appointment_date"), textos: buscarElementos(pintado.arbol(), "li").map((fila) => textoDe(fila)) };
   });
 }
+
+/** Que dias pide y que citas marca como pasadas. */
+async function semana(momento: string, filas = [DE_LA_TARDE, cita("2026-12-22", "20:00", "21:00", "noche")]) {
+  const { dias, textos } = await textosDeLaSemana(momento, filas);
+  return { dias, pasadas: textos.map((texto) => texto.includes("(Pasada)")) };
+}
+
+test("«Citas esta semana» dice que cita es aunque la publicacion este en pausa", async () => {
+  const oculta = { cita_id: DE_LA_TARDE.id, titulo: "Corte de prueba", ubicacion: null };
+  const { textos } = await textosDeLaSemana("2026-12-22 09:00", [DE_LA_TARDE], { publicaciones_de_mis_citas: () => ({ status: 200, body: [oculta] }) });
+  assert.equal(textos.length, 1);
+  assert.match(textos[0] ?? "", /Corte de prueba/);
+});
 
 test("«Citas esta semana» pide los dias de Puebla y marca lo que ya paso", async () => {
   // Desde ayer, por la que empezo anoche y sigue en curso.
@@ -245,6 +255,17 @@ test("se puede agendar para hoy hasta la medianoche de Puebla", async () => {
     const cal = await agendador();
     assert.deepEqual(["22", "23"].map(cal.seOfrece), [false, true]);
   });
+});
+
+test("el calendario abre en el mes de Puebla, no en el del telefono", async () => {
+  // El 31 a las 6 de la tarde, en UTC ya es enero.
+  for (const [momento, mes, hoy] of [["2026-12-31 18:00", "diciembre", "31"], ["2027-01-01 00:00", "enero", "1"]] as const) {
+    await aLas(momento, async () => {
+      const cal = await agendador();
+      assert.match(cal.texto(), new RegExp(`${mes} de 202[67]`), momento);
+      assert.equal(cal.seOfrece(hoy), true, momento);
+    });
+  }
 });
 
 test("para hoy solo se ofrecen las horas que faltan", async () => {

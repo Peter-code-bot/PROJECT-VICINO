@@ -145,7 +145,8 @@ Solo falta el secreto en Vault (Dashboard > Vault): uno llamado
 Sin él, el reporte se guarda pero no sale ningún correo.
 
 La ruta manda por hora hasta 30 correos de seguridad infantil y, aparte, hasta 30
-de los demás. Lo que pase de ahí está en el panel.
+de los demás. Lo que pase de ahí está en el panel. El correo no dice quién
+reportó: eso también se ve en el panel.
 
 ### 2.6 Asignar rol admin
 Desde el panel: `/admin/users` → «Hacer Admin» o «Hacer Mod», y la clave de

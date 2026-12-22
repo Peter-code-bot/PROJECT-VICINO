@@ -1,6 +1,7 @@
 "use server";
 
 import { avisarCancelacion } from "@/lib/citas/avisar-cancelacion";
+import { publicacionesDeCitas } from "@/lib/citas/publicaciones";
 import { revalidatePath } from "@/lib/revalidate-session";
 import { createClient } from "@/lib/supabase/server";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
@@ -52,7 +53,8 @@ export async function cancelAppointment(appointmentId: string): Promise<{ ok: bo
 
   if (error) return { ok: false, message: traducirError(error, "No se pudo cancelar la cita. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "cancelAppointment" } })) };
 
-  await avisarCancelacion({ supabase, userId: user.id }, { ...cita, titulo: cita.products_services?.titulo ?? null });
+  const publicacion = cita.products_services ?? (await publicacionesDeCitas(supabase, [cita])).get(cita.id);
+  await avisarCancelacion({ supabase, userId: user.id }, { ...cita, titulo: publicacion?.titulo ?? null });
 
   await revalidatePath("/citas");
   await revalidatePath(`/citas/${appointmentId}`);

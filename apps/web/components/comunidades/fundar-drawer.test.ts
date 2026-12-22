@@ -1,21 +1,31 @@
 /**
  * Fundar cuando la primera respuesta se pierde: la comunidad ya existe con los
  * datos de ese primer envio, y lo que la persona cambio antes de reintentar no
- * se guardo. El aviso lo tiene que decir.
+ * se guardo. El aviso lo tiene que decir. Y con el boton apagado, el cajon dice
+ * que falta.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { COMMUNITY_CATEGORIES } from "@vicino/shared";
 import { MENSAJE_GENERICO } from "../../lib/comunidades/errores";
+import type { EstadoCuotaFundacion } from "../../lib/comunidades/tipos";
 import { buscarElementos, buscarPorProp, cargarReal } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 
 type Modulo = typeof import("./fundar-drawer");
 type Datos = { nombre: string; creation_id: string; es_privada: boolean };
 
-const CUOTA = { puede_fundar: true, motivo: null, siguiente_en: null, fundadas_vivas: 0, tope_vivas: 3 };
+const CUOTA: EstadoCuotaFundacion = {
+  puede_fundar: true,
+  motivo: null,
+  siguiente_en: null,
+  fundadas_vivas: 0,
+  tope_vivas: 3,
+};
+const COMPLETO = { nombre: "Vecinos Torre B", categoria: COMMUNITY_CATEGORIES[0].id as string, centro: true, cuota: CUOTA };
 
-async function abrirCajon(respuestas: Array<() => Promise<unknown>>) {
+async function abrirCajon(respuestas: Array<() => Promise<unknown>>, opciones: Partial<typeof COMPLETO> = {}) {
+  const { nombre, categoria, centro, cuota } = { ...COMPLETO, ...opciones };
   const enviados: Datos[] = [];
   const avisos: Array<[string, string]> = [];
   const rutas: string[] = [];
@@ -30,7 +40,7 @@ async function abrirCajon(respuestas: Array<() => Promise<unknown>>) {
       "next/navigation": { useRouter: () => ({ push: (ruta: string) => void rutas.push(ruta) }) },
       sonner: { toast: { success: avisar("bien"), warning: avisar("ojo"), error: avisar("mal") } },
       "@/app/(marketplace)/comunidades/actions": {
-        estadoCuotaFundacion: async () => CUOTA,
+        estadoCuotaFundacion: async () => cuota,
         editarIdentidad: async () => ({ data: {} }),
         fundarComunidad: async (datos: Datos) => {
           enviados.push(datos);
@@ -41,17 +51,17 @@ async function abrirCajon(respuestas: Array<() => Promise<unknown>>) {
   });
   const cajon = pintor.montar(FundarDrawer, {
     onClose: () => void rutas.push("cerrar"),
-    lat: 19.04,
-    lng: -98.2,
-    cuotaInicial: CUOTA,
+    lat: centro ? 19.04 : null,
+    lng: centro ? -98.2 : null,
+    cuotaInicial: cuota,
   });
   cajon.arbol();
   const cambiar = (tipo: "input" | "select", value: string) => {
     const campo = buscarElementos(cajon.arbol(), tipo)[0]?.props as { onChange: (evento: unknown) => void };
     campo.onChange({ target: { value } });
   };
-  cambiar("input", "Vecinos Torre B");
-  cambiar("select", COMMUNITY_CATEGORIES[0].id);
+  cambiar("input", nombre);
+  cambiar("select", categoria);
   return {
     ...cajon,
     enviados,
@@ -62,6 +72,11 @@ async function abrirCajon(respuestas: Array<() => Promise<unknown>>) {
       (interruptor as { onCheckedChange: (activo: boolean) => void }).onCheckedChange(true);
     },
   };
+}
+
+/** El boton de fundar es el ultimo del cajon. */
+function botonDeFundar(arbol: unknown): { disabled: boolean } {
+  return buscarElementos(arbol, "button").at(-1)?.props as { disabled: boolean };
 }
 
 const cortada = async () => {
@@ -92,4 +107,36 @@ test("otro rechazo de la base se queda en el cajon, con su motivo", async () => 
   await cajon.tocar("Fundar comunidad");
   assert.ok(textoDe(cajon.arbol()).includes("Ya existe una comunidad con ese nombre por aquí."));
   assert.deepEqual([cajon.avisos, cajon.rutas], [[], []]);
+});
+
+const FALTA = /Para fundarla [^.]*\./;
+const INCOMPLETOS: Array<[Partial<typeof COMPLETO>, string]> = [
+  [{ nombre: "", categoria: "", centro: false }, "Para fundarla faltan el nombre, la categoría y el centro."],
+  [{ nombre: "", categoria: "" }, "Para fundarla faltan el nombre y la categoría."],
+  [{ nombre: "   " }, "Para fundarla falta el nombre."],
+  [{ nombre: "Ab" }, "Para fundarla falta un nombre de 3 a 40 caracteres."],
+  [{ categoria: "" }, "Para fundarla falta la categoría."],
+  [{ centro: false }, "Para fundarla falta el centro."],
+];
+
+for (const [opciones, esperado] of INCOMPLETOS) {
+  test(`con el boton apagado dice: ${esperado}`, async () => {
+    const cajon = await abrirCajon([], opciones);
+    assert.equal(botonDeFundar(cajon.arbol()).disabled, true);
+    assert.equal(textoDe(cajon.arbol()).match(FALTA)?.[0], esperado);
+  });
+}
+
+test("con todo puesto no falta nada y el boton se puede tocar", async () => {
+  const cajon = await abrirCajon([]);
+  assert.equal(botonDeFundar(cajon.arbol()).disabled, false);
+  assert.doesNotMatch(textoDe(cajon.arbol()), FALTA);
+});
+
+test("si no puede fundar por el tope, manda el motivo del tope", async () => {
+  const motivo = "Ya tienes 3 comunidades activas.";
+  const cuota = { ...CUOTA, puede_fundar: false, motivo, fundadas_vivas: 3 };
+  const cajon = await abrirCajon([], { nombre: "", categoria: "", cuota });
+  assert.ok(textoDe(cajon.arbol()).includes(motivo));
+  assert.doesNotMatch(textoDe(cajon.arbol()), FALTA);
 });

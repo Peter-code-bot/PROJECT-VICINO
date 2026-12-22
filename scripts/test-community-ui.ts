@@ -12,6 +12,7 @@ const { chromium, expect } = req("@playwright/test");
 const origin = "https://communities-fixture.invalid";
 async function main() {
   const mocks: Record<string, string> = {
+    "@sentry/nextjs": "export const getClient=()=>undefined;export const captureException=()=>{};export const captureMessage=()=>{};",
     "next/navigation": "export const useRouter=()=>window.fixture.router;",
     "next/link": "import React from 'react';export default function Link({href,prefetch,children,...props}){return <a {...props} href={href}>{children}</a>;}",
     "next/image": "import React from 'react';export default function Image({fill,sizes,priority,...props}){return <img {...props}/>;}",
@@ -143,6 +144,7 @@ async function main() {
       await page.getByLabel("Nombre", { exact: true }).fill("Grupo nuevo");
       const submit = page.getByRole("dialog", { name: "Fundar comunidad" }).getByRole("button", { name: "Fundar comunidad", exact: true });
       await expect(submit).toBeDisabled();
+      await expect(page.getByText("Para fundarla falta la categoría.")).toBeVisible();
       await page.getByLabel("Categoría", { exact: true }).selectOption("comunidad-vecinal");
       await expect(submit).toBeEnabled();
       const order = await page.locator("#fundar-categoria,#fundar-descripcion").evaluateAll((elements: Element[]) => elements.map(element => element.id));
