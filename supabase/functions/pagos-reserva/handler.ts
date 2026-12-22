@@ -7,7 +7,8 @@
 // base, nunca del cuerpo.
 import { ErrorPagos, errorInterno, manejador } from "../_shared/pagos/errores.ts";
 import { campoUuid, leerCuerpo, respuestaOk } from "../_shared/pagos/http.ts";
-import type { DepsBase, EstadoOrden, EventoNormalizado, IdProveedor } from "../_shared/pagos/tipos.ts";
+import { sincronizarPago } from "../_shared/pagos/sincronizar-pago.ts";
+import type { DepsBase, EstadoOrden, IdProveedor } from "../_shared/pagos/tipos.ts";
 
 interface OrdenCreada {
   orden_id: string;
@@ -30,14 +31,6 @@ interface DatosOrden {
   cuenta_externa_id: string;
   pago_externo_id: string | null;
   monto_autorizado: number;
-}
-
-interface Aplicado {
-  aplicado: boolean;
-  motivo: string | null;
-  orden_id: string | null;
-  estado: EstadoOrden | null;
-  alerta: string | null;
 }
 
 export function crearManejadorReserva(deps: DepsBase): (req: Request) => Promise<Response> {
@@ -97,19 +90,10 @@ export function crearManejadorReserva(deps: DepsBase): (req: Request) => Promise
       p_user_id: usuario.id,
     });
     if (!d.pago_externo_id) return respuestaOk({ estado: d.estado });
-    if (d.proveedor !== deps.proveedor.id) throw errorInterno();
-    const pago = await deps.proveedor.consultarPago({ pagoId: d.pago_externo_id, cuentaId: d.cuenta_externa_id });
-    const evento: EventoNormalizado = {
-      tipo: "pago.sincronizado",
-      proveedor: d.proveedor,
-      cuentaExternaId: d.cuenta_externa_id,
-      pagoExternoId: d.pago_externo_id,
-      pago,
-      contracargo: null,
-      cuenta: null,
-    };
-    const r = await deps.servicio.llamar<Aplicado>("aplicar_evento_pago", { p_evento: evento });
-    if (r.alerta) deps.avisar(r.alerta, { orden_id: ordenId });
-    return respuestaOk({ estado: r.estado ?? d.estado });
+    const estado = await sincronizarPago(
+      { rpc: deps.servicio, proveedor: deps.proveedor, avisar: deps.avisar },
+      { orden_id: ordenId, proveedor: d.proveedor, cuenta_externa_id: d.cuenta_externa_id, pago_externo_id: d.pago_externo_id },
+    );
+    return respuestaOk({ estado: estado ?? d.estado });
   });
 }
