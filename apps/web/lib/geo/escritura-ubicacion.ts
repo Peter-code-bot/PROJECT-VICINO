@@ -32,7 +32,6 @@ export interface EntradaUbicacion {
   /** remove_location="true" del formulario anterior. */
   quitarHeredado: boolean;
   etiqueta: string | null;
-  radioKm: number | null;
 }
 
 export type Resultado<T> = { ok: true; valor: T } | { ok: false; error: string };
@@ -81,8 +80,6 @@ export function leerEntradaUbicacion(formData: FormData): Resultado<EntradaUbica
     if (lat !== 0 || lng !== 0) punto = { lat, lng };
   }
 
-  const radioCrudo = texto(formData, "delivery_radius_km");
-  const radio = radioCrudo ? Number(radioCrudo) : null;
   const etiqueta = texto(formData, "ubicacion");
 
   return {
@@ -93,7 +90,6 @@ export function leerEntradaUbicacion(formData: FormData): Resultado<EntradaUbica
       punto,
       quitarHeredado: quitar === "true",
       etiqueta: etiqueta !== null && etiqueta.length > 0 ? etiqueta : null,
-      radioKm: radio !== null && Number.isFinite(radio) ? radio : null,
     },
   };
 }
@@ -177,7 +173,6 @@ export function cambiosAlEditar(entrada: EntradaUbicacion, guardada: UbicacionGu
     ubicacion_geo: ewkt(punto),
     ubicacion_precision: "aproximada",
     ...(entrada.etiqueta !== null ? { ubicacion: etiquetaPublicaAproximada(entrada.etiqueta) } : {}),
-    ...(entrada.radioKm !== null ? { delivery_radius_km: entrada.radioKm } : {}),
   });
 
   if (entrada.accion === "quitar" || (entrada.accion === null && entrada.quitarHeredado)) return { ok: true, valor: quitar };

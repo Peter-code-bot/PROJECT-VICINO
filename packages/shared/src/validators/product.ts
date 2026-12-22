@@ -16,7 +16,7 @@ export const DELIVERY_OPTIONS = [
   { value: "punto_encuentro", label: "Punto de encuentro seguro", for: ["producto", "servicio"] },
   { value: "entrega_domicilio", label: "Entrega a domicilio", for: ["producto"] },
   { value: "paqueteria", label: "Envío por paquetería", for: ["producto"] },
-  { value: "recoger_local", label: "Recoger en local/tienda", for: ["producto", "servicio"] },
+  { value: "recoger_local", label: "Recoger en local / tienda", for: ["producto", "servicio"] },
   { value: "solo_digital", label: "Solo digital (archivos, links)", for: ["producto"] },
   { value: "domicilio_cliente", label: "A domicilio del cliente", for: ["servicio"] },
   { value: "en_linea", label: "En línea / remoto", for: ["servicio"] },

@@ -4,12 +4,13 @@ import { formatProductCondition } from "@/lib/product-condition";
 
 interface SpecRowProps {
   estado: string | null;
+  /** Vacio = no se sabe como se entrega: la celda no sale. */
   deliveryLabel: string;
   createdAt: string;
   /**
    * Free-text color. Pattern B (MP#08 #3): the COLOR column appears only
    * when color has a value AND the listing is a producto. Optional cells
-   * take space only when populated; delivery and publication date remain.
+   * take space only when populated; the publication date remains.
    */
   color?: string | null;
   /**
@@ -17,15 +18,6 @@ interface SpecRowProps {
    * cell when its value is absent and share the row across the remaining cells.
    */
   tipo?: string | null;
-}
-
-function shortDeliveryLabel(label: string): string {
-  const lower = label.toLowerCase();
-  if (lower.includes("mano a mano")) return "Mano a mano";
-  if (lower.includes("pickup o env")) return "Pickup / envio";
-  if (lower.includes("recoger") || lower === "pickup") return "Pickup";
-  if (lower.startsWith("env")) return "Envio";
-  return label;
 }
 
 interface SpecCellProps {
@@ -58,7 +50,7 @@ export function SpecRow({ estado, deliveryLabel, createdAt, color, tipo }: SpecR
         <SpecCell label="ESTADO" value={formatProductCondition(estado)} />
       )}
       {hasColor && <SpecCell label="COLOR" value={colorTrimmed} />}
-      <SpecCell label="ENTREGA" value={shortDeliveryLabel(deliveryLabel)} />
+      {deliveryLabel && <SpecCell label="ENTREGA" value={deliveryLabel} />}
       {/* «hace 5 minutos» puede ser ya 6 cuando el telefono hidrata: no es un error. */}
       <SpecCell
         label="PUBLICADO"

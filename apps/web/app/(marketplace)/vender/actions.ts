@@ -264,8 +264,6 @@ export async function createProduct(formData: FormData) {
     return { error: "No se pudo determinar la categoría principal" };
   }
 
-  const deliveryRadius = formData.get("delivery_radius_km") ? Number(formData.get("delivery_radius_km")) : 5;
-
   // Las publicaciones nuevas requieren un punto y empiezan como aproximadas.
   // La etiqueta sale de la validada por el esquema (sin coordenadas) y pasa
   // por la misma comprobacion que al editar.
@@ -320,7 +318,8 @@ export async function createProduct(formData: FormData) {
         : {}),
       imagen_principal: imagenPrincipal,
       galeria_imagenes: galeriaImagenes.length > 0 ? galeriaImagenes : [],
-      delivery_radius_km: deliveryRadius,
+      // null y no omitida: la columna tiene DEFAULT 5, un radio que nadie eligio.
+      delivery_radius_km: null,
       precio_negociable: precioNegociable,
       allow_appointments: allowAppointments,
       appointment_start_time: allowAppointments ? appointmentStartTime : null,
