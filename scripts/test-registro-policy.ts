@@ -71,6 +71,8 @@ test("de /comunidades abren sin sesion la direccion corta y la invitacion, y nad
   const uuid = "11111111-1111-4111-8111-111111111111";
   for (const route of [`/comunidades/unirse/${hex}`, `/comunidades/unirse/${hex}/qr`, `/comunidades/unirse/${hex}?x=1`, "/comunidades/unirse", "/comunidades", "/comunidades/", "/comunidades?x=1"]) assert.equal(requiereSesion(route), false, route);
   for (const route of [`/comunidades/${uuid}`, "/comunidadesxyz", "/comunidades/nueva", "/comunidades/unirsexyz", `/comunidades/unirsexyz/${hex}`, `/comunidades/${uuid}/unirse/${hex}`]) assert.equal(requiereSesion(route), true, route);
+  // Escrita de otra forma, una comunidad sigue pidiendo sesion.
+  for (const route of [`/comunidades%2F${uuid}`, `/comunidades//${uuid}`, `/COMUNIDADES/${uuid}`, `/comunidades/unirse/../${uuid}`]) assert.equal(requiereSesion(route), true, route);
   assert.equal(destinoAutenticadoSeguro(`/comunidades/unirse/${hex}`), `/comunidades/unirse/${hex}`);
   assert.equal(loginPara(`/comunidades/unirse/${hex}`), `/login?next=%2Fcomunidades%2Funirse%2F${hex}`);
 });
