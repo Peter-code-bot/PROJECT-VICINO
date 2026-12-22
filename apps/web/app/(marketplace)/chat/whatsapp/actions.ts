@@ -59,6 +59,15 @@ const CODIGOS_CON_MENSAJE_PROPIO = new Set(["22023", "55000", "P0002"]);
 /** Codigos de Meta que son del dia a dia (ventana, destinatario, ritmo): no son incidentes. */
 const CODIGOS_ESPERADOS_DE_META = new Set([131047, 131030, 131026, 131056, 131021, 131048, 131049]);
 
+/**
+ * El token o sus permisos: los «Authorization errors» de la tabla de Meta (0, 3,
+ * 10, 190 y 200-299) y 131005, que significa lo mismo. Los arregla el equipo en
+ * Meta, y con el mismo token tampoco saldria una respuesta: por eso se avisan.
+ */
+function esRechazoDelToken(codigo: number): boolean {
+  return [0, 3, 10, 190, 131005].includes(codigo) || (codigo >= 200 && codigo <= 299);
+}
+
 function mensajeDeErrorRpc(error: { code?: string; message?: string }, paso: string): string {
   if (error.code === "42501") return "Necesitas iniciar sesión.";
   if (error.code && CODIGOS_CON_MENSAJE_PROPIO.has(error.code) && error.message) return error.message;
@@ -235,10 +244,11 @@ export async function marcarLeidaWhatsApp(input: unknown): Promise<{ ok: boolean
       .maybeSingle();
     if (canal?.phone_number_id) {
       const lectura = await marcarLeidoWhatsApp(config, { phoneNumberId: canal.phone_number_id, wamid });
-      if (!lectura.ok && lectura.codigo !== null && [0, 190, 3, 10, 200].includes(lectura.codigo)) {
+      if (!lectura.ok && lectura.codigo !== null && esRechazoDelToken(lectura.codigo)) {
         Sentry.captureMessage(`WhatsApp rechazo la confirmacion de lectura (${lectura.codigo})`, {
           level: "warning",
           tags: { action: "marcarLeidaWhatsApp", codigo: String(lectura.codigo) },
+          extra: { detalle: lectura.detalle },
         });
       }
     }

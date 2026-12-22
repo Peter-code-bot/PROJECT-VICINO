@@ -50,7 +50,7 @@ const REVERSION = "docs/rollback/20261214014119_el_cliente_no_crea_perfiles_roll
 /** El alta que esta en produccion. */
 const ALTA = "20260714000001_fix_handle_new_user_fail_loudly.sql";
 /** El alta de la rama de topes de largo; la revision la reconoce si llega antes. */
-const ALTA_CON_TOPES = "20261214010920_perfiles_topes_de_largo.sql";
+const ALTA_CON_TOPES = "20261221182000_perfiles_topes_de_largo.sql";
 const POLITICA = "Allow trigger insert profiles";
 
 const V = "00000000-0000-4000-8000-000000000001"; // tiene perfil y lo usa
@@ -516,7 +516,7 @@ async function casosDeRevision() {
       ["20260327000002_fix_signup_and_rls.sql", "20260327000002 (se traga los errores)"],
       [ALTA, "20260714000001"],
     ];
-    if (await leerSiExiste(migrationPath(ALTA_CON_TOPES))) versiones.push([ALTA_CON_TOPES, "20261214010920"]);
+    if (await leerSiExiste(migrationPath(ALTA_CON_TOPES))) versiones.push([ALTA_CON_TOPES, "20261221182000"]);
     else console.log(`     (sin ${ALTA_CON_TOPES} en esta rama: su huella no se comprueba aqui)`);
     for (const [archivo, etiqueta] of versiones) {
       await ponerAlta(await cuerpoDeAlta(archivo));

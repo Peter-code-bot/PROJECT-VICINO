@@ -103,7 +103,7 @@ export function InteraccionesSesionCapture() {
       const turno = cola.then(async () => {
         if (controlador.signal.aborted || !navigator.onLine) return false;
         if (filtroCategoria && Date.now() < reintentarCategoriaDesde) return false;
-        const timer = setTimeout(() => controlador.abort(), LIMITE_RPC_MS);
+        const timer = setTimeout(() => controlador.abort(new DOMException("VICINO_METRICA_TIMEOUT", "TimeoutError")), LIMITE_RPC_MS);
         try {
           if (Date.now() >= permisoHasta) {
             const permiso = await supabase.rpc("puede_capturar_interacciones_panel").abortSignal(controlador.signal);

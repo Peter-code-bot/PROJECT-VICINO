@@ -1,4 +1,8 @@
 export const LIMITE_LECTURA_MS = 15_000;
+/** El motivo del corte cuando el proceso estuvo suspendido con la lectura a medias. */
+export const LECTURA_SUSPENDIDA = "VICINO_READ_SUSPENDED";
+/** Un proceso ocupado retrasa un reloj milisegundos; uno suspendido, lo que tarde en despertar. */
+const RETRASO_DE_SUSPENSION_MS = 5_000;
 
 // Manifiesto de solo lectura: cuerpo efectivo STABLE de 20260826400000,
 // firma antigua retirada en 20260826410000. Solo SELECT, funciones integradas,
@@ -31,8 +35,10 @@ export function fetchConLimite(original: typeof fetch, supabaseUrl: string): typ
     const controller = new AbortController();
     const cancel = () => controller.abort(caller?.reason);
     caller?.addEventListener("abort", cancel, { once: true });
+    const inicio = Date.now();
     const timer = setTimeout(() => {
-      controller.abort(new DOMException("VICINO_READ_TIMEOUT", "TimeoutError"));
+      const suspendido = Date.now() - inicio > LIMITE_LECTURA_MS + RETRASO_DE_SUSPENSION_MS;
+      controller.abort(new DOMException(suspendido ? LECTURA_SUSPENDIDA : "VICINO_READ_TIMEOUT", "TimeoutError"));
     }, LIMITE_LECTURA_MS);
     try {
       const response = await original(input, { ...init, signal: controller.signal });

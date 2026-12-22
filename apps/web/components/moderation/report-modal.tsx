@@ -13,6 +13,7 @@ import {
   type ReportTargetType,
   type ReportReason,
 } from "@vicino/shared";
+import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
 
 interface ReportModalProps {
   open: boolean;
@@ -35,6 +36,7 @@ export function ReportModal({
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  useCerrarConEscape(open, handleClose);
 
   if (!open) return null;
 
@@ -108,6 +110,7 @@ export function ReportModal({
     <div
       className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={handleClose}
+      data-modal-open="true"
       role="dialog"
       aria-modal="true"
       aria-labelledby="report-modal-title"
