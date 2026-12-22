@@ -4,8 +4,10 @@
  *
  * Capacitor entrega al sistema (Intent ACTION_VIEW en Android) toda
  * navegacion a un host que NO este en `server.allowNavigation` de
- * capacitor.config.ts. Pero esa lista trae `*.google.com` (por el OAuth), y
- * en Android eso casa con www.google.com, maps.google.com y
+ * capacitor.config.ts. Pero en las apps publicadas hasta la 1.9 de Android esa
+ * lista trae `*.google.com` (se quito el 21-dic-2026 y va dentro del binario,
+ * asi que quien no actualice la conserva): esto se queda mientras haya alguna
+ * instalada. En Android eso casa con www.google.com, maps.google.com y
  * search.google.com: un enlace de Maps copiado del navegador o el de resenas
  * (search.google.com/local/writereview) cargaria la web de Google ENCIMA de
  * la ficha de VICINO, sin boton de volver. iOS no tiene el problema: con
