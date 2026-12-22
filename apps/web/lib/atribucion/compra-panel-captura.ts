@@ -40,7 +40,7 @@ function descartarPendiente(valor: string) {
 
 async function conLimite<T>(operacion: (signal: AbortSignal) => PromiseLike<T>): Promise<T | undefined> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), LIMITE_RPC_MS);
+  const timer = setTimeout(() => controller.abort(new DOMException("VICINO_METRICA_TIMEOUT", "TimeoutError")), LIMITE_RPC_MS);
   try {
     return await operacion(controller.signal);
   } catch {
