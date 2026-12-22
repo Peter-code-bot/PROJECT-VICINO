@@ -218,6 +218,10 @@ async function baseComoHoy(): Promise<PGlite> {
     "public.moderate_resolve_report_atomic",
     "public.handle_child_safety_report",
   ])) await db.exec(sql);
+  // Lo que ya hay sobre las mismas tablas: que columnas de reports manda el cliente, y el aviso a la
+  // autoridad que se anota solo en audit_log.
+  await db.exec(await leer("supabase/migrations/20261221190500_reports_columnas_del_cliente.sql"));
+  await db.exec(await leer("supabase/migrations/20261221220500_reportes_ritmo_y_aviso_anotado.sql"));
   await db.exec("RESET check_function_bodies; RESET ROLE");
   await db.exec(DATOS);
   return db;
@@ -371,8 +375,10 @@ async function main() {
       assert.equal(leidos, 1);
       await assert.rejects(() => como(db, { sub: admin, aal: "aal1" }, () => registrarDenuncia(db, critico)), pideSegundoFactor);
       assert.equal(await uno(db, "SELECT authority_notified_at AS v FROM public.critical_reports WHERE id = $1", [critico]), null);
+      assert.equal(await enBitacora(db, "notify_authority", critico), 0, "un rechazo no deja un aviso anotado");
       const hecho = await como(db, { sub: admin, aal: "aal2" }, () => registrarDenuncia(db, critico));
       assert.equal(hecho.rows.length, 1);
+      assert.equal(await enBitacora(db, "notify_authority", critico), 1, "el aviso se anota una vez");
     });
 
     await check("dar de alta una denuncia a mano pide aal2", async () => {
@@ -449,13 +455,11 @@ async function main() {
     await check("cualquier persona reporta seguridad infantil y edita su perfil en su sesion normal", async () => {
       const producto = await uno<string>(db, "INSERT INTO public.products_services (creador_id) VALUES ($1) RETURNING id AS v", [vecino]);
       assert.ok(producto);
-      const reportar = (tipo: string, objetivo: string) => {
-        const id = randomUUID();
-        return como(db, { sub: persona, aal: "aal1" }, () => db.query(
-          `INSERT INTO public.reports (id, reporter_id, target_type, target_id, reason)
-           VALUES ($1, $2, $3::public.report_target_type, $4, 'child_safety')`, [id, persona, tipo, objetivo],
-        )).then(() => id);
-      };
+      // Como /api/reports: la sesion no manda el id, lo devuelve la base.
+      const quien = await nuevaCuenta(db);
+      const reportar = (tipo: string, objetivo: string) => como(db, { sub: quien, aal: "aal1" }, () => uno<string>(db,
+        `INSERT INTO public.reports (reporter_id, target_type, target_id, reason)
+         VALUES ($1, $2::public.report_target_type, $3, 'child_safety') RETURNING id AS v`, [quien, tipo, objetivo]));
       for (const reporte of [await reportar("listing", producto), await reportar("user", vecino)]) {
         assert.equal(await uno(db, "SELECT count(*)::int AS v FROM public.critical_reports WHERE report_id = $1", [reporte]), 1,
           "el reporte queda en critical_reports");
