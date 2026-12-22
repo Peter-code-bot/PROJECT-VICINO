@@ -5422,6 +5422,12 @@ export type Database = {
         }
         Returns: boolean
       }
+      fotos_de_comunidad_sin_uso: {
+        Args: { p_limite?: number }
+        Returns: {
+          ruta: string
+        }[]
+      }
       fundar_comunidad: {
         Args: {
           p_descripcion?: string
