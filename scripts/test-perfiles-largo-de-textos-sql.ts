@@ -16,7 +16,8 @@
  *     cada camino; el alta recorta el nombre y deja sin foto una URL demasiado
  *     larga, en vez de fallar; la migracion se niega si alguna fila ya pasa de
  *     un tope, si handle_new_user no es la version que conoce o si ningun
- *     trigger activo de auth.users la llama. Se puede reaplicar y revertir.
+ *     trigger activo de auth.users la llama. Se puede reaplicar y revertir;
+ *   - el repo: otra migracion que redefina handle_new_user conserva el recorte.
  *
  * La base es la cadena real de migraciones que arma profiles y su alta, mas el
  * RPC real de edicion del perfil (20260826390000, envuelto en 20261011120000).
@@ -27,7 +28,7 @@
  * en verde. MOSTRAR_MEDICION=1 imprime lo que devuelve la consulta sobre esta
  * base. Sin base remota, credenciales ni archivos .env. */
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -41,6 +42,8 @@ const MEDICION = "scripts/sql/medir-largo-de-textos-de-perfiles.sql";
 const REVERSION = "docs/rollback/20261221182000_perfiles_topes_de_largo_rollback.sql";
 /** La version de handle_new_user que la migracion reemplaza. */
 const ALTA_ANTERIOR = "20260714000001_fix_handle_new_user_fail_loudly.sql";
+/** Todas las que la definian antes de los topes, en orden. */
+const ALTAS_ANTERIORES = ["20260320000002_profiles.sql", "20260327000002_fix_signup_and_rls.sql", ALTA_ANTERIOR];
 
 const V = "00000000-0000-4000-8000-000000000001"; // vendedora: edita su perfil
 const W = "00000000-0000-4000-8000-000000000002"; // otra persona
@@ -112,6 +115,19 @@ async function cuerpoDeAlta(nombre: string) {
 const ponerAlta = (cuerpo: string) => db.exec(`CREATE OR REPLACE FUNCTION public.handle_new_user()
   RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
   AS $cuerpo$${cuerpo}$cuerpo$;`);
+
+/** El CREATE FUNCTION de handle_new_user que trae `sql` (el ultimo, si hay
+ *  varios), listo para correr; null si no trae. Los comentarios no cuentan. */
+function definicionDeAlta(nombre: string, sql: string): string | null {
+  const codigo = sql.replace(/^\s*--.*$|--[^'\n]*$|\/\*[\s\S]*?\*\//gm, "");
+  const inicio = [...codigo.matchAll(
+    /\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?=(?:"?public"?\s*\.\s*)?"?handle_new_user"?\s*\()/gi)].pop();
+  if (!inicio) return null;
+  const resto = codigo.slice(inicio.index + inicio[0].length);
+  const definicion = /^[\s\S]*?\bAS\s+(\$\w*\$)[\s\S]*?\1[^;]*;/i.exec(resto)?.[0];
+  if (!definicion) throw new Error(`no se leer la definicion de handle_new_user en ${nombre}`);
+  return `CREATE OR REPLACE FUNCTION ${definicion}`;
+}
 
 /** La reversion trae su BEGIN/COMMIT para el SQL Editor; dentro de un caso no. */
 function sinTransaccion(sql: string) {
@@ -235,6 +251,46 @@ async function alta(id: string, email: string, metadata: Record<string, unknown>
   return rows[0] as { email: string; nombre: string; foto: string } | undefined;
 }
 
+/** Que les pasa a las altas con textos largos si handle_new_user es
+ *  `definicion`. Vacio: conserva el recorte. */
+async function fallosConElAlta(definicion: string): Promise<string[]> {
+  const largo = "n".repeat(300);
+  const altas: Array<[string, Record<string, string>, string]> = [
+    ["un full_name de 300", { full_name: largo }, largo.slice(0, 100)],
+    ["un name de 300", { name: largo }, largo.slice(0, 100)],
+    ["una foto de 3000", { full_name: "Ana", avatar_url: "https://a.b/".padEnd(3000, "p") }, "Ana"],
+  ];
+  const fallos: string[] = [];
+  for (const [i, [cual, metadata, nombre]] of altas.entries()) {
+    await db.exec("SAVEPOINT otra_alta");
+    try {
+      await db.exec(definicion);
+      const perfil = await alta(nueva(50 + i), `otra${i}@example.test`, metadata);
+      if (perfil?.nombre !== nombre || perfil.foto.length > 2048) {
+        fallos.push(`con ${cual} guarda un nombre de ${perfil?.nombre.length ?? 0} y una foto de ${perfil?.foto.length ?? 0}`);
+      }
+    } catch (error: any) {
+      fallos.push(`con ${cual} el alta falla (${error.code} ${error.message})`);
+    }
+    await db.exec("ROLLBACK TO SAVEPOINT otra_alta; RELEASE SAVEPOINT otra_alta;");
+  }
+  return fallos;
+}
+
+/** Lo que esta mal en cada migracion que redefine handle_new_user. El numero no
+ *  dice cual entra despues a produccion: una con numero menor tambien cuenta. */
+async function revisarAltas(redefiniciones: Array<[nombre: string, definicion: string]>): Promise<string[]> {
+  const mal: string[] = [];
+  for (const [nombre, definicion] of redefiniciones) {
+    if (nombre < ARREGLO) {
+      mal.push(`${nombre} va antes que ${ARREGLO}, que se negaria en una base armada desde el repo: hay que `
+        + "renumerarla; si ya esta en produccion, la de los topes tiene que partir de ella y va en ALTAS_ANTERIORES");
+    }
+    mal.push(...(await fallosConElAlta(definicion)).map((fallo) => `${nombre}: ${fallo}`));
+  }
+  return mal;
+}
+
 /** Lo que la migracion toca y lo que no debe tocar: CHECK, indices, triggers,
  *  politicas y ACL de profiles, el trigger de alta y handle_new_user (su
  *  cuerpo con los espacios normalizados, como lo compara la migracion). La
@@ -300,8 +356,9 @@ async function montarBase() {
     -- tienen que quitar el INSERT y el UPDATE de tabla.
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
     CREATE SCHEMA auth;
-    CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, raw_user_meta_data jsonb,
-                             created_at timestamptz DEFAULT now());
+    -- Las columnas de GoTrue que un alta puede leer.
+    CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, phone text, raw_app_meta_data jsonb,
+                             raw_user_meta_data jsonb, created_at timestamptz DEFAULT now());
     -- Como el auth.uid() de Supabase: claim suelto o dentro de request.jwt.claims.
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
       SELECT coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
@@ -609,6 +666,41 @@ async function casosDeAlta() {
   });
 }
 
+/** Si otra migracion redefine handle_new_user sin el recorte, el tope del nombre
+ *  rechazaria el alta de quien traiga uno largo. */
+async function casosDeOtrasAltas() {
+  await caso("repo: otra migracion que redefina handle_new_user conserva el recorte", async () => {
+    const definen: Array<[string, string]> = [];
+    for (const nombre of (await readdir(migrationPath(""))).filter((n) => n.endsWith(".sql")).sort()) {
+      const definicion = definicionDeAlta(nombre, await migration(nombre));
+      if (definicion !== null) definen.push([nombre, definicion]);
+    }
+    assert.deepEqual(definen.map(([nombre]) => nombre).filter((n) => ALTAS_ANTERIORES.includes(n)), ALTAS_ANTERIORES,
+      "la revision ya no encuentra las definiciones de antes de los topes");
+    const mal = await revisarAltas(definen.filter(([n]) => n !== ARREGLO && !ALTAS_ANTERIORES.includes(n)));
+    assert.deepEqual(mal, [], `${mal.join("; ")}. Hay que conservar los recortes de handle_new_user de ${ARREGLO}; `
+      + "si el error no es 23514, a montarBase le falta algo que esa alta usa");
+  });
+  await caso("control: esa revision nota un alta sin recorte o con numero menor, y deja pasar la que recorta", async () => {
+    const definicion = async (nombre: string) => definicionDeAlta(nombre, await migration(nombre)) ?? "";
+    const sinRecorte = await definicion(ALTA_ANTERIOR);
+    const conRecorte = await definicion(ARREGLO);
+    const mal = await revisarAltas([["29990101000000_no_recorta.sql", sinRecorte]]);
+    for (const cual of ["un full_name de 300", "un name de 300", "una foto de 3000"]) {
+      assert.ok(mal.some((m) => m.startsWith(`29990101000000_no_recorta.sql: con ${cual} `)), `no noto ${cual}: ${mal.join("; ")}`);
+    }
+    assert.deepEqual(await revisarAltas([["29990101000000_recorta.sql", conRecorte]]), []);
+    const antes = await revisarAltas([["20261201000000_recorta.sql", conRecorte]]);
+    assert.equal(antes.length, 1);
+    assert.match(antes[0], /^20261201000000_recorta\.sql va antes que 20261221182000/);
+    for (const comentada of [sinRecorte.replace(/^/gm, "-- "), `/* ${sinRecorte} */`, "SELECT 1; -- CREATE FUNCTION handle_new_user()"]) {
+      assert.equal(definicionDeAlta("comentada.sql", comentada), null);
+    }
+    assert.equal(definicionDeAlta("con_asterisco.sql", `-- ver app/api/*\n${sinRecorte}\n-- */`), sinRecorte);
+    assert.throws(() => definicionDeAlta("rara.sql", "CREATE FUNCTION public.handle_new_user() RETURNS trigger AS 'x';"), /no se leer/);
+  });
+}
+
 /** Lo que la migracion exige y como se deshace. */
 async function casosDeLaMigracion(arreglo: string | null, reversion: string | null,
                                   antes: Map<string, string>, con: Map<string, string>) {
@@ -747,6 +839,7 @@ async function main() {
   }
   await casosDeLargo();
   await casosDeAlta();
+  await casosDeOtrasAltas();
   await casosDeLaMigracion(arreglo, reversion, antes, con);
 
   console.log(`\n${pasaron} pasaron, ${fallidos.length} fallaron`);

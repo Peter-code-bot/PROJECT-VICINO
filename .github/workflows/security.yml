@@ -262,7 +262,8 @@ jobs:
 
       # Topes de largo del perfil (20261221182000): ni el RPC de edicion, ni el
       # UPDATE directo, ni service_role guardan un texto por encima de su tope;
-      # el alta recorta el nombre en vez de fallar. Tambien prueba la medicion
+      # el alta recorta el nombre en vez de fallar, y otra migracion que la
+      # redefina tiene que conservar ese recorte. Tambien prueba la medicion
       # para produccion (solo lectura) y la reversion.
       - name: Topes de largo del perfil
         run: pnpm exec tsx scripts/test-perfiles-largo-de-textos-sql.ts

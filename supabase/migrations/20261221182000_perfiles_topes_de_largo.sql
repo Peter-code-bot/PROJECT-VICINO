@@ -47,6 +47,9 @@
 -- colapsados, asi que el CRLF que deja el panel no la cambia. Un alta en vuelo
 -- justo al aplicar, con un nombre de mas de 100, puede fallar una vez: su
 -- trigger ya corria con el cuerpo viejo y espera al candado.
+-- Una migracion que redefina handle_new_user despues tiene que conservar los
+-- dos recortes, o el tope haria fallar esas altas. La prueba lo revisa en
+-- cualquier CREATE FUNCTION de esta carpeta.
 --
 -- Sin BEGIN/COMMIT propio: scripts/apply-migration.mjs envuelve el archivo y
 -- su fila del ledger en una sola transaccion. Idempotente.
