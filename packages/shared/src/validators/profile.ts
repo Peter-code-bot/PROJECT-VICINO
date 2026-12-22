@@ -18,16 +18,17 @@ import {
   type MotivoRechazoRed,
   type ResultadoRed,
 } from "../utils/redes-negocio";
+import { unificarSaltosDeLinea } from "../utils/saltos-de-linea";
 
 export const updateProfileSchema = z.object({
   nombre: z.string().min(1, "El nombre es obligatorio").max(100),
-  bio: z.string().max(500).optional().nullable(),
+  bio: z.string().overwrite(unificarSaltosDeLinea).max(500).optional().nullable(),
   foto: z.string().url().max(500).optional().nullable(),
   ubicacion: z.string().max(200).optional().nullable(),
   es_vendedor: z.boolean().default(false),
   seller_type: z.enum(["casual", "business"]).default("casual"),
   nombre_negocio: z.string().trim().max(100).optional().nullable(),
-  descripcion_negocio: z.string().max(1000).optional().nullable(),
+  descripcion_negocio: z.string().overwrite(unificarSaltosDeLinea).max(1000).optional().nullable(),
   metodos_pago_aceptados: z.string().max(500).optional().nullable(),
 }).superRefine((profile, ctx) => {
   if (profile.es_vendedor && profile.seller_type === "business" && !profile.nombre_negocio) {
