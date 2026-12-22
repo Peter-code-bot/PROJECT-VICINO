@@ -11,6 +11,7 @@ import { pintorDeCliente } from "../lib/pruebas/pintar-cliente";
 type Gancho = typeof import("./use-request-page");
 type Lista = ReturnType<Gancho["useRequestPage"]>;
 type Respuesta = { data: unknown; error: unknown };
+type Peticion = { cursor_id?: string; result_limit: number };
 
 const ZONA = { lat: 19.04, lng: -98.2, radius: 5000 };
 const fila = (n: number) => ({
@@ -25,9 +26,14 @@ const guardada = (requests: ReturnType<typeof filas>, hasMore = false) => {
   return { requests, hasMore, cursor: ultima ? { created_at: ultima.created_at, id: ultima.id } : null };
 };
 const llega = (data: unknown): Promise<Respuesta> => Promise.resolve({ data, error: null });
+/** Contesta como la base: lo que sigue del cursor, hasta el tope pedido y nunca más de 50. */
+const desdeLaBase = (todas: ReturnType<typeof filas>) => ({ cursor_id, result_limit }: Peticion) => {
+  const inicio = cursor_id ? todas.findIndex(({ id }) => id === cursor_id) + 1 : 0;
+  return llega(todas.slice(inicio, inicio + Math.min(result_limit, 50)));
+};
 
 /** Entra a la pantalla con el gancho de verdad y contesta sus peticiones en orden. */
-async function entrar(inicial: ReturnType<typeof guardada> | null, respuestas: Array<() => Promise<Respuesta>>) {
+async function entrar(inicial: ReturnType<typeof guardada> | null, respuestas: Array<(peticion: Peticion) => Promise<Respuesta>>) {
   const pintor = pintorDeCliente();
   const efectos: Array<() => void> = [];
   const cursores: unknown[] = [];
@@ -39,9 +45,9 @@ async function entrar(inicial: ReturnType<typeof guardada> | null, respuestas: A
       "@/components/layout/session-data-provider": { useSessionUI: () => [inicial, () => {}] },
       "@/lib/supabase/client": {
         createClient: () => ({
-          rpc: (_nombre: string, { cursor_id }: { cursor_id?: string }) => {
-            cursores.push(cursor_id);
-            return (respuestas.shift() ?? (() => { throw new Error("petición de más"); }))();
+          rpc: (_nombre: string, peticion: Peticion) => {
+            cursores.push(peticion.cursor_id);
+            return (respuestas.shift() ?? (() => { throw new Error("petición de más"); }))(peticion);
           },
         }),
       },
@@ -91,17 +97,23 @@ test("jalar para actualizar y volver a la app piden otra vez; un aviso del chat,
   assert.deepEqual((await pantalla.despues()).ids, ["s2", "s1"]);
 });
 
-test("las páginas que ya se habían cargado se quedan, y lo que ya no está sale", async () => {
-  const sinLa20 = filas(25, 12).filter(({ id }) => id !== "s20");
-  const pantalla = await entrar(guardada(filas(24, 1), true), [() => llega(sinLa20), () => llega([])]);
-  assert.deepEqual(await pantalla.despues(), { ids: nombres(25, 1).filter((id) => id !== "s20"), loading: false, error: false, hasMore: true });
+test("todo lo que ya se veía se pone al día, no solo la primera página", async () => {
+  const base = desdeLaBase(filas(30, 1).filter(({ id }) => id !== "s8"));
+  const pantalla = await entrar(guardada(filas(29, 6), true), [base, base]);
+  const sinLa8 = (hasta: number) => nombres(30, hasta).filter((id) => id !== "s8");
+  assert.deepEqual(await pantalla.despues(), { ids: sinLa8(6), loading: false, error: false, hasMore: true });
   void pantalla.cargarMas();
-  await pantalla.despues();
-  assert.deepEqual(pantalla.cursores, [undefined, "s1"], "«Cargar más» sigue desde la última");
+  assert.deepEqual(await pantalla.despues(), { ids: sinLa8(1), loading: false, error: false, hasMore: false });
+  assert.deepEqual(pantalla.cursores, [undefined, "s6"], "«Cargar más» sigue desde la última");
+});
+
+test("con más tarjetas de las que la base entrega de una vez, las demás se quedan", async () => {
+  const pantalla = await entrar(guardada(filas(60, 1)), [desdeLaBase(filas(61, 1))]);
+  assert.deepEqual(await pantalla.despues(), { ids: nombres(61, 1), loading: false, error: false, hasMore: false });
 });
 
 test("si llegaron tantas que ya no enlazan, empieza de nuevo en vez de dejar un hueco", async () => {
-  const pantalla = await entrar(guardada(filas(24, 1), true), [() => llega(filas(60, 48))]);
+  const pantalla = await entrar(guardada(filas(24, 13), true), [desdeLaBase(filas(60, 1))]);
   assert.deepEqual(await pantalla.despues(), { ids: nombres(60, 49), loading: false, error: false, hasMore: true });
 });
 

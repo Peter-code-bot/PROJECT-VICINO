@@ -5,6 +5,8 @@ import type { RequestCardData } from "@/components/solicitudes/request-card";
 export type RequestFeedRow = Database["public"]["Functions"]["feed_nearby_requests"]["Returns"][number];
 export type RequestCursor = { created_at: string; id: string };
 export const REQUEST_PAGE_SIZE = 12;
+/** feed_nearby_requests_v2 entrega hasta 50 filas: 49 y la que dice si hay mas. */
+export const REQUEST_REFRESH_MAX = 49;
 
 export function requestFromRow(row: RequestFeedRow): RequestCardData | null {
   const profile = row.buyer_profile;
@@ -17,22 +19,21 @@ export function requestFromRow(row: RequestFeedRow): RequestCardData | null {
 }
 
 /** Cursor follows the last raw record, even when a malformed DTO is discarded. */
-export function decodeRequestPage(rows: RequestFeedRow[]) {
-  const visible = rows.slice(0, REQUEST_PAGE_SIZE);
+export function decodeRequestPage(rows: RequestFeedRow[], size = REQUEST_PAGE_SIZE) {
+  const visible = rows.slice(0, size);
   const last = visible.at(-1);
   return {
     requests: visible.flatMap(row => requestFromRow(row) ?? []),
     cursor: last ? { created_at: last.created_at, id: last.id } : null,
-    hasMore: rows.length > REQUEST_PAGE_SIZE,
+    hasMore: rows.length > size,
   };
 }
 
 export type RequestPage = ReturnType<typeof decodeRequestPage>;
 
 /**
- * La primera pagina recien pedida, puesta sobre lo ya cargado: entra lo nuevo y sale lo
- * que ya no esta. Las paginas siguientes se quedan solo si enlazan con ella; si no,
- * quedaria un hueco entre las dos.
+ * Lo recien pedido desde el principio, puesto sobre lo ya cargado: entra lo nuevo y sale
+ * lo que ya no esta. Lo que seguia se queda solo si enlaza; si no, quedaria un hueco.
  */
 export function refreshRequestPage(loaded: RequestPage, first: RequestPage): RequestPage {
   const seam = loaded.requests.findIndex(request => request.id === first.requests.at(-1)?.id);
