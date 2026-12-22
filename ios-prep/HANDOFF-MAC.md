@@ -261,7 +261,16 @@ Javier ya implementó FCM end-to-end para web + Android (commits `3b72435`, `7f1
 | Emails or Text Messages | Yes | No | App Functionality | Chat entre usuarios |
 | Product Interaction | Yes | No | App Functionality, Analytics | Favoritos, actividad diaria y métricas del panel |
 | **Crash Data** | **No** | **No** | **App Functionality** | **Sentry (H2)** |
-| **Performance Data** | **No** | **No** | **Analytics** | **Sentry (H2)** |
+| **Performance Data** | **No** | **No** | **App Functionality, Analytics** | **Sentry (H2)** |
+| **Other Diagnostic Data** | **No** | **No** | **App Functionality, Analytics** | **Lo declaran Sentry y Firebase** |
+| **Other Data Types** | **No** | **No** | **Analytics** | **Lo declara Firebase Messaging (avisos)** |
+
+Las dos últimas filas no están en nuestro `PrivacyInfo.xcprivacy`, ni hacen falta ahí: cada librería
+trae su propio manifiesto y Xcode los suma en el informe. En la etiqueta sí van, porque Apple pide
+incluir [lo que recogen las librerías](https://developer.apple.com/app-store/app-privacy-details/).
+Firebase también declara Device ID sin ligarlo a la persona; nosotros lo guardamos con la cuenta, así
+que va ligado. Revisado el 22-dic-2026 con sentry-cocoa 9.28.0 y firebase-ios-sdk 12.14.0: si cambia
+la versión de alguna, volver a mirar el informe.
 
 NSPrivacyTracking = false. Tracking Domains = vacío.
 
