@@ -295,7 +295,10 @@ export async function completeOnboarding() {
           "Tu perfil aún no está listo. Espera unos segundos e intenta de nuevo; si persiste, contáctanos.",
       };
     }
-    return { error: error.message };
+    return {
+      error: traducirError(error, "No se pudo completar tu perfil. Intenta de nuevo.", (e) =>
+        Sentry.captureException(e, { tags: { action: "completeOnboarding" } })),
+    };
   }
 
   await revalidatePath("/");

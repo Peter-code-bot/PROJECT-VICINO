@@ -74,7 +74,12 @@ export async function getOrCreateChat(sellerId: string, productId?: string) {
     p_producto_id: parsed.data.product_id ?? undefined,
   });
 
-  if (error) return { error: error.message };
+  if (error) {
+    return {
+      error: traducirError(error, "No se pudo abrir la conversación. Inténtalo de nuevo en un momento.", (e) =>
+        Sentry.captureException(e, { tags: { action: "getOrCreateChat" } })),
+    };
+  }
   return { chatId };
 }
 
