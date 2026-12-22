@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getChatOperations } from "@/app/(marketplace)/chat/sales-actions";
 import { cancelSale, confirmSale, respondPurchaseIntent } from "@/app/(marketplace)/chat/actions";
 import { mergeOperations, type ChatOperation, type OperationCursor, type OperationProposal } from "@/lib/chat/operations";
+import { traducirError } from "@/lib/errores/traducir";
 
 type Restoration = { ids: string[]; cursor: OperationCursor | null } | null;
 const keyFor = (op: ChatOperation) => op.intentMessageId ?? op.saleId ?? op.id;
@@ -73,7 +74,7 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
           setError(null); setReady(true); succeeded = true;
         } while (again.current && mounted.current && allowed.current);
       } catch (cause) {
-        if (mounted.current && allowed.current) { setError(cause instanceof Error ? cause.message : "No se pudo comprobar el estado. Reintenta."); setReady(false); }
+        if (mounted.current && allowed.current) { setError(traducirError(cause, "No se pudo comprobar el estado. Reintenta.")); setReady(false); }
       }
       return succeeded;
     };
@@ -120,7 +121,7 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
         setOperations(known.current);
         setHistoryIds(previous => [...new Set([...previous, ...page.items.map(keyFor)])]);
         updateCursor(page.nextCursor); setError(null);
-      } catch (cause) { if (mounted.current && allowed.current) setError(cause instanceof Error ? cause.message : "No se pudo cargar la siguiente página."); }
+      } catch (cause) { if (mounted.current && allowed.current) setError(traducirError(cause, "No se pudo cargar la siguiente página.")); }
     };
     const promise = queue.current.then(run, run);
     queue.current = promise.catch(() => undefined);
@@ -144,7 +145,7 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
       if (!checked && mounted.current && allowed.current) setErrors(previous => ({ ...previous, [key]: "Respuesta enviada. Actualiza las operaciones para comprobar el resultado antes de continuar." }));
       return checked;
     } catch (cause) {
-      if (mounted.current && allowed.current) setErrors(previous => ({ ...previous, [key]: cause instanceof Error ? cause.message : "No pudimos comprobar el resultado. Reintenta la misma respuesta; no se duplicará la operación." }));
+      if (mounted.current && allowed.current) setErrors(previous => ({ ...previous, [key]: traducirError(cause, "No pudimos comprobar el resultado. Reintenta la misma respuesta; no se duplicará la operación.") }));
       await refresh(); return false;
     } finally { mutationLocks.current.delete(key); if (mounted.current) setPending(new Set(mutationLocks.current)); }
   }, [refresh]);

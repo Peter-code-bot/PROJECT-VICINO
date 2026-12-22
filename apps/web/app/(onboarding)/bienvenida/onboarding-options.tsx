@@ -8,6 +8,7 @@ import { OnboardingActions, OnboardingShell } from "@/components/onboarding/onbo
 import { OnboardingSaveStatus } from "@/components/onboarding/onboarding-save-status";
 import { OnboardingSessionProvider, useOnboardingSession } from "../completar-perfil/onboarding-session";
 import type { OnboardingProfile } from "../completar-perfil/load-profile";
+import { traducirError } from "@/lib/errores/traducir";
 import { resolverCaminoOnboarding, rutaDePaso, type CaminoOnboarding } from "@/lib/onboarding/steps";
 
 const OPCIONES = [
@@ -34,7 +35,7 @@ function PathChoice() {
     setError(undefined);
     startTransition(async () => {
       try { await operation(); }
-      catch (failure) { setError(failure instanceof Error ? failure.message : "No pudimos guardar tu elección. Intenta de nuevo."); }
+      catch (failure) { setError(traducirError(failure, "No pudimos guardar tu elección. Intenta de nuevo.")); }
       finally { running.current = false; }
     });
   }

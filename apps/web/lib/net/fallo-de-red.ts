@@ -9,7 +9,8 @@
  *
  * Lo unico que separa el caso es el mensaje, y cada motor usa el suyo:
  * Safari "Load failed", Chrome/WebView "Failed to fetch", Firefox
- * "NetworkError when attempting to fetch resource.".
+ * "NetworkError when attempting to fetch resource.". Sentry le agrega el
+ * servidor al final: "Failed to fetch (proyecto.supabase.co)".
  *
  * El regex va ANCLADO a proposito. Un TypeError real ("undefined is not an
  * object (evaluating 'x.y')") no casa, y sobre todo no casa
@@ -17,7 +18,7 @@
  * (despliegue con chunks viejos) y tiene que seguir reportandose.
  */
 const MENSAJES_DE_RED =
-  /^(Load failed|Failed to fetch|NetworkError when attempting to fetch resource\.?|Network request failed|cancelled|The network connection was lost\.?|The Internet connection appears to be offline\.?)$/i;
+  /^(Load failed|Failed to fetch|NetworkError when attempting to fetch resource\.?|Network request failed|cancelled|The network connection was lost\.?|The Internet connection appears to be offline\.?)(?: \([^\s()]+\))?$/i;
 
 export function esFalloDeRed(error: unknown): boolean {
   if (error instanceof DOMException && error.name === "AbortError") return true;

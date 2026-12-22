@@ -88,7 +88,7 @@ export async function getMoreFeedProducts(
   // Y se fue el try/catch: ningun otro de los 49 guards envuelve esto, y
   // enforce() no lanza. headers() en teoria si podria, y antes quedaba tragado
   // en silencio; ahora sube, y lo absorbe el try/catch de loadMore en
-  // use-infinite-cursor.ts, que pinta "No se pudo cargar mas contenido".
+  // use-infinite-cursor.ts, que pinta "No se pudo cargar más contenido".
   //
   // Ya no se manda un evento a Sentry por peticion bloqueada. El escenario
   // que este guard existe para frenar --un script raspando-- es exactamente

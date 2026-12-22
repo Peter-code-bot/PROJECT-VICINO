@@ -82,10 +82,19 @@ for (const [code, message] of AJENOS) {
 for (const mensaje of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
   test(`sin red sale el generico y no se reporta: «${mensaje}»`, () => {
     const reportados: unknown[] = [];
-    for (const error of [new TypeError(mensaje), { code: "", message: `TypeError: ${mensaje}` }]) {
+    // Sentry le agrega el servidor al texto del navegador.
+    const conServidor = `${mensaje} (proyecto.supabase.co)`;
+    for (const error of [mensaje, conServidor].flatMap((m) => [new TypeError(m), { code: "", message: `TypeError: ${m}` }])) {
       assert.equal(traducirError(error, GENERICO, (e) => reportados.push(e)), GENERICO);
     }
     assert.deepEqual(reportados, [], "que el telefono pierda la red no es un fallo nuestro");
+  });
+}
+
+// Avisos nuestros sin ninguna de las palabras mas comunes: se perdian al traducirlos.
+for (const mensaje of ["Elige entre 1 y 5 intereses.", "Máximo 60 caracteres.", "Revisa cómo quieres entrar a VICINO.", "Consulta demasiado grande.", "Datos inválidos"]) {
+  test(`se respeta «${mensaje}»`, () => {
+    assert.equal(traducirError(new Error(mensaje), GENERICO), mensaje);
   });
 }
 
