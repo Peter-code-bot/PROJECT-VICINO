@@ -23,8 +23,10 @@ export function CouponForm() {
 
   return (
     <form
-      // Con una función en `action`, React vacía los campos al terminar aunque haya
-      // error. La transición hace falta para que el redirect() de Next funcione.
+      // `action` recoge lo que se envíe antes de que cargue la página, pero al terminar
+      // React vacía los campos aunque haya error. Ya cargada se envía a mano, como en
+      // vender/product-form.tsx.
+      action={handleSubmit}
       onSubmit={(event) => {
         event.preventDefault();
         const formData = new FormData(event.currentTarget);
