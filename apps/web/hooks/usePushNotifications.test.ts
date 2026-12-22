@@ -329,6 +329,17 @@ test("en iPhone, de dos registros encimados, el que falla no se lleva la entrega
   }
 });
 
+test("en iPhone un registro viejo sin respuesta no tapa al nuevo", async () => {
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios" });
+  app.reloj.ahora += 31_000;
+  app.ventana.dispatchEvent(new Event(EVENTO_PUSH_REGISTRAR));
+  await asentar();
+  assert.equal(app.register.llamadas.length, 2);
+
+  await app.entregarPorElPuente("token-fcm");
+  assert.deepEqual(app.guardados, [{ token: "token-fcm", perfil: "u1" }]);
+});
+
 test("en iPhone una entrega vacia no gasta el registro", async () => {
   const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios" });
   await app.entregarPorElPuente("");
