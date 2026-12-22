@@ -58,7 +58,7 @@ BEGIN
    WHERE p.polrelid = 'public.community_posts'::regclass
      AND p.polname = 'publicaciones: solo dentro de mi comunidad';
   IF v_vivo IS NULL
-     OR (md5(v_vivo) <> 'fdf9493d036e2038930bf6852e728fc4' AND v_vivo NOT LIKE '%publicacion_solo_para_admin%') THEN
+     OR (md5(v_vivo) <> 'fdf9493d036e2038930bf6852e728fc4' AND v_vivo NOT LIKE '%eliminada_at%') THEN
     RAISE EXCEPTION 'la politica de lectura de community_posts no es la conocida (%): parte de la viva y rehaz esta migracion',
       coalesce(md5(v_vivo), 'no existe');
   END IF;
