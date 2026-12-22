@@ -16,7 +16,8 @@
 -- La migracion tambien reescribe handle_new_user, y se niega si no es la version
 -- que conoce o si ningun trigger del alta la llama. Antes de aplicarla:
 --   fila 35: 20260714000001 / si / search_path public, pg_temp
---   fila 36: on_auth_user_created -> handle_new_user()
+--   fila 36: trae on_auth_user_created -> handle_new_user(), y si hay otros,
+--            ninguno crea el perfil (metricas_baja_cuenta es de la baja)
 --   fila 40: ninguno de los CHECK que pone la migracion (profiles_X_hasta_N)
 -- Despues, la fila 35 empieza por 20261221182000 y la 40 trae los doce.
 --
