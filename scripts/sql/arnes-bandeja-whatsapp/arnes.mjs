@@ -14,10 +14,19 @@ import { fileURLToPath } from "node:url";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const MIGRACION = path.resolve(process.argv[2] ?? path.join(AQUI, "..", "..", "..", "supabase", "migrations", "20261217100000_bandeja_whatsapp.sql"));
-if (!fs.existsSync(MIGRACION)) {
-  console.error(`No existe la migracion: ${MIGRACION}`);
-  process.exit(2);
+const MIGRACIONES = path.join(AQUI, "..", "..", "..", "supabase", "migrations");
+// Lo que vino despues de la bandeja, en orden. Va encima, como en la base real.
+const POSTERIORES = ["20261222003000_whatsapp_envio_y_cierre.sql"].map((n) => path.join(MIGRACIONES, n));
+for (const archivo of [MIGRACION, ...POSTERIORES]) {
+  if (!fs.existsSync(archivo)) {
+    console.error(`No existe la migracion: ${archivo}`);
+    process.exit(2);
+  }
 }
+// La regla de cuenta que comparte el chat, tal cual esta en su migracion.
+const CUENTA_SUSPENDIDA = fs
+  .readFileSync(path.join(MIGRACIONES, "20260912120000_suspension_impide_escribir.sql"), "utf8")
+  .match(/create or replace function vicino_guard\.cuenta_suspendida\(\)[\s\S]*?\$function\$;/)[0];
 
 const A = "00000000-0000-4000-8000-00000000000a"; // negocio con numero
 const B = "00000000-0000-4000-8000-00000000000b"; // otro negocio (recibira un segundo numero)
@@ -128,6 +137,9 @@ async function principal() {
   await q(`CREATE TABLE public.user_roles (id uuid primary key default gen_random_uuid(), user_id uuid not null references public.profiles(id) on delete cascade, role public.app_role not null default 'user', created_at timestamptz default now(), unique (user_id, role))`);
   await q(`CREATE FUNCTION public.has_role(_user_id uuid, _role public.app_role) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER AS $f$
              BEGIN RETURN EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _user_id AND role = _role); END $f$`);
+  await q(`CREATE SCHEMA vicino_guard`);
+  await q(`GRANT USAGE ON SCHEMA vicino_guard TO anon, authenticated`);
+  await db.exec(CUENTA_SUSPENDIDA);
   await q(`CREATE PUBLICATION supabase_realtime`);
   await q(`INSERT INTO public.profiles (id, nombre, username, nombre_negocio, es_vendedor) VALUES
              ('${A}', 'Ana', 'panaderia-ana', 'Panaderia Ana', true),
@@ -143,6 +155,12 @@ async function principal() {
   // Varias sentencias: exec usa el protocolo simple, como psql.
   await db.exec(`BEGIN;\n${sql}\nCOMMIT;`);
   console.log("  ok   migracion aplicada sin errores");
+  for (const archivo of POSTERIORES) {
+    const posterior = fs.readFileSync(archivo, "utf8");
+    ok(!/[^\x00-\x7f]/.test(posterior), `${path.basename(archivo)} es ASCII puro`);
+    await db.exec(`BEGIN;\n${posterior}\nCOMMIT;`);
+    console.log(`  ok   ${path.basename(archivo)} aplicada sin errores`);
+  }
 
   console.log("== privilegios y forma");
   const priv = (await q(`SELECT grantee, table_name, string_agg(privilege_type, ',' ORDER BY privilege_type) p
@@ -294,6 +312,12 @@ async function principal() {
   await q(`UPDATE public.conversaciones_whatsapp SET ultimo_entrante_at = now() - interval '25 hours' WHERE id = $1`, [convId]);
   await esperaError("authenticated", A, `SELECT public.preparar_envio_whatsapp($1,$2)`, [convId, "hola"], "55000", "ventana de 24 h cerrada -> 55000");
   await q(`UPDATE public.conversaciones_whatsapp SET ultimo_entrante_at = now() - interval '1 hour' WHERE id = $1`, [convId]);
+  const salientes = async () => (await q(`SELECT count(*)::int n FROM public.mensajes_whatsapp WHERE direccion = 'saliente'`)).rows[0].n;
+  await q(`UPDATE public.profiles SET is_hidden = true WHERE id = $1`, [A]);
+  const eCuenta = await esperaError("authenticated", A, `SELECT public.preparar_envio_whatsapp($1,$2)`, [convId, "hola"], "55000", "con la cuenta suspendida no se responde, como en el chat de VICINO");
+  ok(eCuenta && /cuenta está suspendida/.test(eCuenta.message), "y el mensaje dice por que", eCuenta && eCuenta.message);
+  ok((await salientes()) === 0, "y no queda ningun mensaje a medias", await salientes());
+  await q(`UPDATE public.profiles SET is_hidden = false WHERE id = $1`, [A]);
   const prep = (await como("authenticated", A, (q) => q(`SELECT public.preparar_envio_whatsapp($1,$2) r`, [convId, "  Claro que si, hay pan recien hecho.  "]))).rows[0].r;
   ok(prep.mensaje_id && prep.phone_number_id === PHONE && prep.wa_id === "5215512345678" && prep.texto === "Claro que si, hay pan recien hecho.", "preparar devuelve id, numero, destino y texto limpio", prep);
   const pend = (await q(`SELECT estado, wamid, enviado_por FROM public.mensajes_whatsapp WHERE id = $1`, [prep.mensaje_id])).rows[0];
@@ -317,6 +341,26 @@ async function principal() {
   ok(huerfanosRestantes === 0, "y el huerfano se consume", huerfanosRestantes);
   const cerradoOtraVez = (await como("authenticated", A, (q) => q(`SELECT public.cerrar_envio_whatsapp($1,$2) r`, [prep.mensaje_id, "wamid.ENVIADO0000000000000000000"]))).rows[0].r;
   ok(cerradoOtraVez === false, "cerrar dos veces no hace nada");
+
+  console.log("== el cierre y el webhook toman el mismo candado");
+  // Sin el, un estado que llega mientras se cierra el envio no ve el wamid, se
+  // guarda como huerfano y ya nadie lo aplica. Los candados de transaccion se
+  // ven en pg_locks hasta el COMMIT.
+  const candados = `SELECT classid::text c, objid::text o, objsubid::text s FROM pg_locks WHERE locktype = 'advisory' AND granted`;
+  const cuerpoCandado = payloadEstado({ wamid: "wamid.CANDADO000000000000000000", status: "played" });
+  const delWebhook = await como("anon", null, async (q) => {
+    await q(`SELECT public.ingerir_webhook_whatsapp($1,$2)`, [firmar(cuerpoCandado), cuerpoCandado]);
+    return (await q(candados)).rows;
+  });
+  const prepCandado = (await como("authenticated", A, (q) => q(`SELECT public.preparar_envio_whatsapp($1,$2) r`, [convId, "con candado"]))).rows[0].r;
+  const delCierre = await como("authenticated", A, async (q) => {
+    await q(`SELECT public.cerrar_envio_whatsapp($1,$2)`, [prepCandado.mensaje_id, "wamid.CONCANDADO00000000000000000"]);
+    return (await q(candados)).rows;
+  });
+  ok(delWebhook.length === 1 && JSON.stringify(delCierre) === JSON.stringify(delWebhook), "cerrar_envio espera al webhook, y al reves", { delWebhook, delCierre });
+  // El orden solo se puede leer: con una conexion no hay quien se cruce.
+  const cierre = (await q(`SELECT prosrc FROM pg_proc WHERE oid = 'public.cerrar_envio_whatsapp(uuid,text,integer,text)'::regprocedure`)).rows[0].prosrc;
+  ok(/PERFORM pg_advisory_xact_lock[\s\S]*\bFOR UPDATE\b/.test(cierre), "cerrar_envio toma el candado antes de bloquear el mensaje, como el webhook");
 
   console.log("== estados por webhook");
   r = await ingerir(payloadEstado({ wamid: "wamid.ENVIADO0000000000000000000", status: "sent" }));
