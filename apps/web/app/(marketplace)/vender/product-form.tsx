@@ -271,6 +271,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const submittingRef = useRef(false);
+  const idPublicacionRef = useRef<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [tipoSeleccionado, setTipoSeleccionado] = useState<"producto" | "servicio">(
@@ -677,6 +678,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       } else {
         const sesionInteracciones = idSesionParaPublicacion();
         if (sesionInteracciones) formData.set("sesion_interacciones", sesionInteracciones);
+        // El mismo id en cada intento: si el anterior si se guardo, la accion
+        // encuentra esa publicacion en vez de crear otra igual.
+        idPublicacionRef.current ??= crypto.randomUUID();
+        formData.set("publicacion_id", idPublicacionRef.current);
         saveStarted = true;
         const result = await createProduct(formData);
         if (result?.error) {
@@ -690,7 +695,13 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       if (esNavegacionDeNext(err)) throw err;
       // A lost action response may hide a committed row. Preserve its files across later retries too.
       if (saveStarted) newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
-      setError(err instanceof Error ? err.message : "Error al subir imágenes");
+      if (saveStarted) {
+        setError(mode === "edit"
+          ? "No pudimos confirmar si se guardó. Vuelve a tocar «Guardar»."
+          : "No pudimos confirmar si se publicó. Vuelve a tocar «Publicar»: no saldrá repetida.");
+      } else {
+        setError(err instanceof Error ? err.message : "Error al subir imágenes");
+      }
       setLoading(false);
       submittingRef.current = false;
     }

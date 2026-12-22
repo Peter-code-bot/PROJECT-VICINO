@@ -35,6 +35,9 @@ class Query {
     if (this.table !== "products_services") return { data: [], error: null };
     if (state.error) return { data: null, error: state.error };
     if (this.op === "insert") {
+      if (this.patch.id && this.patch.id === state.record?.id) {
+        return { data: null, error: { code: "23505", message: 'duplicate key value violates unique constraint "products_services_pkey"' } };
+      }
       state.writes.push({ ...this.patch });
       state.record = { id: PRODUCT_ID, slug: "producto-prueba", estado: null, ...this.patch };
       return { data: state.record, error: null };
@@ -115,6 +118,26 @@ async function test() {
     const result = await invoke("createProduct", form({ ...base, estado: "bueno" }));
     assert.equal(result.redirect, "/comida/producto-prueba?from=publication");
     assert.equal(state.record.descripcion, ""); assert.equal(state.record.estado, "bueno");
+  });
+  const intento = { ...base, publicacion_id: "33333333-3333-4333-8333-333333333333" };
+  await run("reintentar un envío que sí se guardó no repite la publicación y deja lo último que se escribió", async () => {
+    const primero = await invoke("createProduct", form(intento));
+    const segundo = await invoke("createProduct", form({ ...intento, precio: 80 }));
+    assert.deepEqual(segundo, primero);
+    assert.equal(primero.redirect, "/comida/producto-prueba?from=publication");
+    assert.deepEqual(state.writes.map((fila) => fila.creador_id), [USER_ID, undefined], "un INSERT y un UPDATE");
+    assert.equal(state.writes[0].id, intento.publicacion_id); assert.equal(state.record.precio, 80);
+    assert.equal(state.reports.length, 0);
+  });
+  await run("el id de una publicación ajena no la toca", async () => {
+    state.record = { ...state.record, id: intento.publicacion_id, creador_id: "otro" };
+    assert.ok((await invoke("createProduct", form(intento))).error);
+    assert.equal(state.writes.length, 0); assert.equal(state.record.titulo, undefined);
+  });
+  await run("sin id o con uno que no es uuid, el id lo pone la base", async () => {
+    await invoke("createProduct", form(base));
+    await invoke("createProduct", form({ ...base, publicacion_id: "1" }));
+    assert.deepEqual(state.writes.map((fila) => "id" in fila), [false, false]);
   });
   await run("servicio sin descripción ni condición", async () => {
     const result = await invoke("createProduct", form({ ...base, tipo: "servicio", categories: JSON.stringify([{ slug: "servicios-hogar", is_primary: true }]) }));
