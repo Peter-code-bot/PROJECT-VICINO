@@ -101,7 +101,7 @@ const medir = (page: Page) =>
         : ["no hay grafica"];
       return { hueco: marco, svg: svg ? caja(svg) : null, fuera };
     });
-    const fechas = [...document.querySelectorAll(".recharts-surface")][0]?.querySelectorAll(".recharts-xAxis .recharts-cartesian-axis-tick-value");
+    const fechas = document.querySelector(".h-64")?.querySelectorAll(".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value");
     return {
       graficas,
       fechas: [...(fechas ?? [])].map((nodo) => ({ texto: nodo.textContent ?? "", ...caja(nodo) })),
