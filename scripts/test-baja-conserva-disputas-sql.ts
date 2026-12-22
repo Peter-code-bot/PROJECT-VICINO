@@ -504,7 +504,7 @@ test("la migracion solo cambia dos llaves, tres columnas y la funcion; se corre 
   await db.close();
 });
 
-test("la reversion no borra ni pierde disputas sueltas: deja anulables las columnas que lo necesitan y lo dice", async () => {
+test("al correr, la reversion no toca las disputas sueltas; avisa de que se iran con la persona que queda, y asi es", async () => {
   const db = await baseConMigracion();
   const [comprador, vendedor] = [await nuevoPerfil(db), await nuevoPerfil(db)];
   const { id } = await disputa(db, comprador, vendedor);
@@ -517,6 +517,9 @@ test("la reversion no borra ni pierde disputas sueltas: deja anulables las colum
     ["disputes sale_confirmation_id false", "disputes reporter_id false", "disputes reported_id true"]);
   assert.ok(avisos.some((a) => /sale_confirmation_id.*1 disputa/.test(a)), JSON.stringify(avisos));
   assert.ok(avisos.some((a) => /reporter_id.*1 disputa/.test(a)), JSON.stringify(avisos));
+  assert.ok(avisos.some((a) => /1 disputa.*se borraran?.*se de de baja/.test(a)), JSON.stringify(avisos));
+  await darDeBaja(db, vendedor);
+  assert.equal(await leerDisputa(db, id), undefined);
   await db.close();
 });
 

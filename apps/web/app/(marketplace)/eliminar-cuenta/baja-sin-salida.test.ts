@@ -221,6 +221,9 @@ test("dice que las disputas se quedan sin la persona, en español y en inglés",
   // Lo que hace la baja desde 20261223233000_baja_conserva_disputas.sql.
   const { texto } = await eliminarCuenta({ sesion: false });
   const [conserva, retiene] = [/Datos que se conservan(.*?)¿Es reversible\?/, /Data we retain(.*?)Is it reversible\?/].map((parte) => parte.exec(texto)?.[1] ?? "");
-  assert.match(conserva ?? "", /Disputas de compraventa en las que participaste, desligadas de tu cuenta/);
-  assert.match(retiene ?? "", /Purchase disputes you took part in, detached from your account/);
+  const disputas = [/Disputas de compraventa en las que participaste[^—]*—[^.]*\./.exec(conserva ?? "")?.[0] ?? "", /Purchase disputes you took part in[^—]*—[^.]*\./.exec(retiene ?? "")?.[0] ?? ""];
+  assert.match(disputas[0] ?? "", /, abiertas o cerradas, desligadas de tu cuenta/);
+  assert.match(disputas[1] ?? "", /, open or closed, detached from your account/);
+  // Nada las borra a los cinco años: no se promete.
+  assert.doesNotMatch(disputas.join(" "), /5 (años|years)/);
 });

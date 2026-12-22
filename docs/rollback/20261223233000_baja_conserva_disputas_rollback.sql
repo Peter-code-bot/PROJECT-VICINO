@@ -2,10 +2,13 @@
 -- Reversion de 20261223233000_baja_conserva_disputas.sql
 --
 -- Vuelve a las dos llaves de antes y al delete_user_data de 20261217090500.
--- Devuelve tambien el problema: con una disputa, ninguna de las dos personas
--- podra borrar su cuenta.
+-- Devuelve tambien los dos problemas:
+--   * Con una disputa que conserva su venta, ninguna de las dos personas podra
+--     borrar su cuenta.
+--   * Una disputa que ya se quedo sin su venta se borrara con la baja de quien
+--     siga en ella. Si hay que guardarla, se copia antes: avisa de cuantas son.
 --
--- No borra ni cambia disputas. Si desde entonces alguien se dio de baja, sus
+-- Al correr no borra ni cambia disputas. Si desde entonces alguien se dio de baja, sus
 -- disputas estan sin esa persona o sin la venta y la columna no puede volver a
 -- ser NOT NULL: se queda anulable y se avisa con cuantas. La columna anulable
 -- sola no estorba: nadie abre disputas con su sesion.
@@ -57,6 +60,11 @@ BEGIN
       RAISE NOTICE 'disputes.% se queda anulable: hay % disputa(s) de cuentas ya borradas', v_columna, v_sueltas;
     END IF;
   END LOOP;
+  SELECT count(*) INTO v_sueltas FROM public.disputes
+   WHERE sale_confirmation_id IS NULL AND (reporter_id IS NOT NULL OR reported_id IS NOT NULL);
+  IF v_sueltas > 0 THEN
+    RAISE NOTICE 'ojo: % disputa(s) sin su venta se borraran cuando se de de baja quien sigue en ellas', v_sueltas;
+  END IF;
 END
 $columnas$;
 
