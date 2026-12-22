@@ -94,7 +94,7 @@ export async function soltarTokenMuerto(
 const TOPE_TELEFONOS = 10;
 
 /**
- * Los tokens de los telefonos de la cuenta (dispositivos_push, 20261221214500).
+ * Los tokens de los telefonos de la cuenta (dispositivos_push, 20261222001500).
  * Si no se pueden leer, lanza: no es lo mismo que no tener ninguno.
  */
 export async function leerTelefonos(db: Db, userId: string): Promise<string[]> {

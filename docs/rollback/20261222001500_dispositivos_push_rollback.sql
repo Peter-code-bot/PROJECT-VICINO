@@ -1,4 +1,4 @@
--- Reversion de 20261221214500_dispositivos_push.sql
+-- Reversion de 20261222001500_dispositivos_push.sql
 --
 -- ANTES: vuelve a desplegar el send-push anterior. El nuevo lee esta tabla, y
 -- sin ella no manda ningun aviso.
@@ -21,7 +21,7 @@ DROP TABLE IF EXISTS public.dispositivos_push;
 DO $ledger$
 BEGIN
   IF to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
-    EXECUTE $q$DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261221214500'$q$;
+    EXECUTE $q$DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261222001500'$q$;
   END IF;
 END
 $ledger$;

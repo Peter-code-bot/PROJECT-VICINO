@@ -19,7 +19,7 @@
 -- una vez, para que ningun token cambie entre la copia y el trigger. Repetirla
 -- falla en el CREATE TABLE sin cambiar nada.
 -- Prueba: scripts/test-dispositivos-push-sql.ts
--- Reversion: docs/rollback/20261221214500_dispositivos_push_rollback.sql
+-- Reversion: docs/rollback/20261222001500_dispositivos_push_rollback.sql
 
 SET LOCAL lock_timeout = '5s';
 

@@ -1,6 +1,6 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
-// Avisos por dispositivo (20261221214500): la app sigue guardando el token en
+// Avisos por dispositivo (20261222001500): la app sigue guardando el token en
 // profiles.fcm_token y un trigger lo pasa a dispositivos_push, que es lo que lee
 // send-push. Aqui se fija de quien es cada telefono despues de entrar, cambiar
 // de cuenta, salir y cerrar sesiones, y que el cliente no toca la tabla.
@@ -20,7 +20,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const leer = async (archivo: string) =>
   (await readFile(path.join(root, archivo), "utf8")).replaceAll("\r\n", "\n");
 
-const VERSION = "20261221214500";
+const VERSION = "20261222001500";
 const MIGRACION = `supabase/migrations/${VERSION}_dispositivos_push.sql`;
 const REVERSION = `docs/rollback/${VERSION}_dispositivos_push_rollback.sql`;
 
