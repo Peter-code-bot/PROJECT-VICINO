@@ -92,9 +92,10 @@ for (const [caso, saltos] of [
   });
 }
 
-// Dormido en el ultimo segundo, el corte salta antes que la siguiente mirada. Con
-// el intervalo de verdad, que aqui no alcanza a marcar, solo queda la del corte.
+// Dormido en el ultimo segundo, el corte salta antes que la siguiente mirada: aqui
+// el intervalo nunca llega a mirar y solo queda la del corte.
 test("si el corte llega antes que la siguiente mirada, el mismo nota que durmio: no se reporta", async (t) => {
+  t.mock.method(globalThis, "setInterval", () => 0);
   assert.deepEqual(await sinContestar(t, [18_000], ["setTimeout", "Date"]), []);
 });
 
