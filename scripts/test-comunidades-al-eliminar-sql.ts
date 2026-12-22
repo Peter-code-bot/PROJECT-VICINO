@@ -11,6 +11,7 @@
  * Correr: pnpm exec tsx --test scripts/test-comunidades-al-eliminar-sql.ts
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { bloquear, comoUsuario, crearBaseConOrganizadores, darRol, esperaError, nuevaComunidad, nuevoMiembro,
@@ -186,18 +187,19 @@ test("los eventos a la misma hora salen por id, sin importar el orden en que la 
   const [owner, ana, bea] = await perfiles(3);
   const comunidad = await nuevaComunidad(db, owner);
   for (const m of [ana, bea]) await nuevoMiembro(db, comunidad, m);
-  const aLaMismaHora = "inicia_at = date_trunc('hour', now()) + interval '2 days'";
-  // Cuatro: con dos, el orden en que se guardaron coincide la mitad de las veces con el del id.
-  const creados: [string, string][] = [];
-  for (const titulo of ["Bazar", "Cine", "Danza", "Feria"]) {
-    creados.push([await evento(comunidad, { titulo, cambio: aLaMismaHora }), titulo]);
-  }
-  for (const [id] of creados) await vaA(ana, id);
-  for (const [id] of [...creados].reverse()) await vaA(bea, id);
+  // Se guardan del id mayor al menor, al reves de como deben salir, y en una sola sentencia: la misma hora para todos.
+  const ids = Array.from({ length: 4 }, () => randomUUID()).sort().reverse();
+  const titulos = ["Bazar", "Cine", "Danza", "Feria"];
+  await db.query(
+    `insert into public.community_events (id, community_id, titulo, inicia_at, lugar_nombre)
+     select e.id, $1, e.titulo, now() + interval '2 days', 'Parque del barrio'
+       from unnest($2::uuid[], $3::text[]) as e(id, titulo)`, [comunidad, ids, titulos]);
+  for (const id of ids) await vaA(ana, id);
+  for (const id of [...ids].reverse()) await vaA(bea, id);
 
   await archivar(owner, comunidad);
 
-  const porId = [...creados].sort(([a], [b]) => (a < b ? -1 : 1));
+  const porId = ids.map((id, i) => [id, titulos[i]!] as const).reverse();
   for (const quien of [ana, bea]) {
     assert.deepEqual(await avisosDe(quien), [await avisoDeVarios(quien, comunidad, porId)]);
   }
