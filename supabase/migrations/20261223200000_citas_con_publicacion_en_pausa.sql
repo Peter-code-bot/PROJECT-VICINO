@@ -5,8 +5,10 @@
 -- pantalla ya no puede decir que agendo ni adonde ir.
 --
 --   * publicaciones_de_mis_citas da el titulo de la publicacion de cada cita propia que se pida.
---   * La direccion, solo con la cita confirmada y hasta que termina, en hora de Puebla. Es el
---     texto que la publicacion enseña a cualquiera mientras esta disponible.
+--   * La direccion, solo con la cita confirmada, desde 30 dias antes y hasta que termina, en
+--     hora de Puebla. Es el texto que la publicacion enseña a cualquiera mientras esta
+--     disponible. El plazo es porque una cita puede ser de cualquier fecha: con una muy lejana,
+--     quien vende cambia de direccion y se seguiria enseñando la nueva durante meses.
 --   * Nada de una publicacion en borrador u oculta por moderacion, de una cuenta suspendida, ni
 --     entre dos personas con un bloqueo en cualquier sentido.
 --   * La tabla no se abre: sus reglas de lectura no cambian.
@@ -33,10 +35,11 @@ AS $fn$
          CASE WHEN a.status = 'confirmed'
                AND a.appointment_date + a.appointment_end
                      + CASE WHEN a.appointment_end <= a.appointment_start THEN interval '1 day' ELSE interval '0' END
-                   >= date_trunc('minute', now() AT TIME ZONE 'America/Mexico_City')
+                   BETWEEN reloj.ahora AND reloj.ahora + interval '30 days'
               THEN p.ubicacion
          END
-    FROM public.appointments a
+    FROM (SELECT date_trunc('minute', now() AT TIME ZONE 'America/Mexico_City') AS ahora) reloj
+    CROSS JOIN public.appointments a
     JOIN public.products_services p ON p.id = a.product_id
     JOIN public.profiles v ON v.id = p.creador_id
    WHERE a.id = ANY (p_citas)
@@ -48,7 +51,7 @@ AS $fn$
 $fn$;
 
 COMMENT ON FUNCTION public.publicaciones_de_mis_citas(uuid[]) IS
-  'Titulo, y direccion mientras la cita sigue viva, de la publicacion de cada cita propia que se pida. Para cuando esta en pausa, agotada o eliminada y la RLS ya no deja leerla.';
+  'Titulo de la publicacion de cada cita propia que se pida, y su direccion desde 30 dias antes y hasta que la cita termina. Para cuando esta en pausa, agotada o eliminada y la RLS ya no deja leerla.';
 
 REVOKE EXECUTE ON FUNCTION public.publicaciones_de_mis_citas(uuid[]) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.publicaciones_de_mis_citas(uuid[]) TO authenticated;

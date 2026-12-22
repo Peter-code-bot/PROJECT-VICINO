@@ -132,7 +132,8 @@ async function main() {
   await check("se aplica tal como esta escrita, y otra vez sobre si misma", async () => {
     await db.exec(migracion);
     await db.exec(migracion);
-    await db.query("UPDATE appointments SET appointment_date = '2099-12-22' WHERE id = $1", [DE_ANA]);
+    // Con el reloj de verdad: la cita, mañana.
+    await db.query("UPDATE appointments SET appointment_date = current_date + 1 WHERE id = $1", [DE_ANA]);
     assert.deepEqual(await pedir(db, ANA), [COMPLETA]);
     await db.query("UPDATE appointments SET appointment_date = '2026-12-22' WHERE id = $1", [DE_ANA]);
     await db.exec(conReloj);
@@ -176,17 +177,17 @@ async function main() {
     await db.exec("DELETE FROM user_blocks");
   });
 
-  await check("la direccion sale hasta que la cita termina, en hora de Puebla", async () => {
+  await check("la direccion sale desde 30 dias antes y hasta que la cita termina, en hora de Puebla", async () => {
     const direccion = async (momento: string, quien = ANA, cita = DE_ANA) => {
       await aLas(db, momento);
       const [fila] = await pedir(db, quien, [cita]);
       assert.equal(fila?.titulo, "Corte de prueba", momento);
       return fila.ubicacion;
     };
-    for (const momento of ["2026-12-01 09:00", "2026-12-22 16:59", "2026-12-22 17:00:59"]) {
+    for (const momento of ["2026-11-22 17:00", "2026-12-01 09:00", "2026-12-22 16:59", "2026-12-22 17:00:59"]) {
       assert.equal(await direccion(momento), COMPLETA.ubicacion, momento);
     }
-    for (const momento of ["2026-12-22 17:01", "2026-12-22 23:59", "2027-01-05 10:00"]) {
+    for (const momento of ["2026-01-01 09:00", "2026-11-22 16:59", "2026-12-22 17:01", "2026-12-22 23:59", "2027-01-05 10:00"]) {
       assert.equal(await direccion(momento), null, momento);
     }
     // La de 23:30 a 00:30 termina al dia siguiente.
