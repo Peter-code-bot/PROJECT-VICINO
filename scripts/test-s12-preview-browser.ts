@@ -108,7 +108,7 @@ async function main() {
     await expect(page.getByRole("dialog",{name:"Cambiar ubicación",exact:true})).toBeVisible();
     assert.equal(await page.evaluate(() => (window as any).f.navigations.length), 1);
     assert.equal(await page.evaluate(() => (window as any).f.writes.length), 0);
-    await page.getByRole("button",{name:"Cerrar",exact:true}).click();
+    await page.getByRole("button",{name:"Listo",exact:true}).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     pass("real ZoneCard opens its independent location editor without navigation or persistence");
     await page.evaluate(() => (window as any).f.setMounted(false)); await expect(mapLink).toHaveCount(0);

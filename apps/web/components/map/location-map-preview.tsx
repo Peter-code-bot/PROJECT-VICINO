@@ -6,6 +6,7 @@ import Link from "@/components/auth/auth-link";
 import { ZoneCard } from "@/components/home/zone-card";
 import { mapPreviewCache, emptyMapPreview, clearMapPreviews, type MapPreviewInput } from "@/lib/geo/map-preview-cache";
 import { resolverRecarga, previewNoDisponible, presupuestoRecargas, type EventoRecarga } from "@/lib/geo/map-preview-recarga";
+import { guionMapaTemprano } from "@/lib/geo/mapa-temprano";
 import type { GeoPosition } from "@/lib/geo/location-storage";
 
 interface Props {
@@ -13,10 +14,12 @@ interface Props {
   compact?: boolean;
   href?: string;
   viewerScope?: string;
+  /** El servidor ya sabe la zona: el mapa se pide al leer el HTML, no al arrancar la app (mapa-temprano.ts). */
+  conLaPagina?: boolean;
 }
 
 /** A static preview of the selected zone; only /mapa creates an interactive map. */
-export function LocationMapPreview({ initialPosition = null, href = "/mapa", viewerScope = "guest" }: Props) {
+export function LocationMapPreview({ initialPosition = null, href = "/mapa", viewerScope = "guest", conLaPagina = false }: Props) {
   const initialKey = JSON.stringify(initialPosition);
   const [override, setOverride] = useState<{ source: string; center: Props["initialPosition"] } | null>(null);
   const center = override?.source === initialKey ? override.center : initialPosition;
@@ -94,15 +97,19 @@ export function LocationMapPreview({ initialPosition = null, href = "/mapa", vie
       <Link href={href} prefetch={false} aria-label="Ver publicaciones en el mapa"
         className="relative block aspect-video w-full rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[color:var(--fg)]">
         {/* Keep the provider's complete 16:9 image, including its attribution. */}
+        {/* Siempre montada: si el guion ya la pinto, React sigue con ese mismo elemento y no parpadea. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {image.url ? <img src={image.url} alt={center ? "Mapa de la ubicación elegida" : "Mapa de México"} width={640} height={360} className="block h-auto w-full rounded-3xl" /> : (
-          <div className="absolute inset-0 rounded-3xl bg-[color:var(--card-2)] text-[color:var(--fg)]">
+        <img src={image.url ?? undefined} hidden={!image.url} suppressHydrationWarning alt={center ? "Mapa de la ubicación elegida" : "Mapa de México"} width={640} height={360} className="block h-auto w-full rounded-3xl" />
+        {!image.url && (
+          <div suppressHydrationWarning className="absolute inset-0 rounded-3xl bg-[color:var(--card-2)] text-[color:var(--fg)]">
             <p role="status" className="absolute inset-x-4 top-1/2 -translate-y-1/2 text-center text-sm">
             {unavailable ? "Vista previa no disponible" : center ? "Cargando tu zona…" : "México"}
             </p>
           </div>
         )}
       </Link>
+      {/* Pegado al enlace: el guion busca ahi la imagen. En el navegador React no ejecuta guiones, y con otro tipo tampoco avisa. */}
+      {conLaPagina && <script type={typeof window === "undefined" ? "text/javascript" : "text/plain"} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: guionMapaTemprano(body.center) }} />}
       {/* Flota sobre el mapa: vidrio de glisse (spec Liquid Glass, elemento 4). */}
       <div className="absolute left-3 top-3"><ZoneCard hayUbicacionEnServidor={!!center} positionOverride={center ?? null} resolveName={false} superficie="vidrio" /></div>
       {unavailable && <button type="button" onClick={() => { presupuestoRecargas.reponer(); setAttempt(value => value + 1); }} className="discovery-control absolute right-3 bottom-3 px-4 text-sm">Reintentar</button>}

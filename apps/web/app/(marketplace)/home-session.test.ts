@@ -31,3 +31,30 @@ test("sin vendedores cerca, «Explorar mapa» lleva al mapa", async () => {
   const [, atributos = ""] = /<a ([^>]*)>Explorar mapa/.exec(renderToStaticMarkup(createElement(HomeSession, { ranking: null }))) ?? [];
   assert.match(atributos, /href="\/mapa"/);
 });
+
+test("el mapa se pide con la página cuando el servidor ya trae la zona, no desde la pantalla de espera", async () => {
+  const vistos: Array<Record<string, unknown>> = [];
+  const pintar = async (semilla?: object) => {
+    const { HomeSession } = await cargarReal<{ HomeSession: ComponentType<{ ranking: ReactNode; seed?: object }> }>("app/(marketplace)/home-session.tsx", {
+      stubs: {
+        "next/navigation": { useSearchParams: () => new URLSearchParams() },
+        "@/components/layout/session-data-provider": {
+          SessionScroll: () => null,
+          DataRetry: () => null,
+          useLocationScope: () => null,
+          useSessionData: (_clave: string, seed?: { value: object }) => ({ data: seed?.value ?? null, error: null, retry: () => undefined, updatedAt: 0 }),
+        },
+        "@/components/auth/auth-link": { default: (props: object) => createElement("a", props) },
+        "@/components/map/location-map-preview": { LocationMapPreview: (props: Record<string, unknown>) => { vistos.push(props); return null; } },
+      },
+      aislarEntrada: { reales: ["@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/university", "@/lib/catalogo/estado-consulta"] },
+    });
+    renderToStaticMarkup(createElement(HomeSession, { ranking: null, seed: semilla }));
+  };
+  await pintar();
+  await pintar({ value: { ...datos, userLat: 19.043, userLng: -98.198 }, renderId: "r", key: "k" });
+  assert.deepEqual(vistos.map(({ initialPosition, conLaPagina }) => ({ initialPosition, conLaPagina })), [
+    { initialPosition: null, conLaPagina: false },
+    { initialPosition: { lat: 19.043, lng: -98.198 }, conLaPagina: true },
+  ]);
+});
