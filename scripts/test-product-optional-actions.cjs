@@ -154,7 +154,7 @@ async function test() {
       assert.equal(state.writes.length, 0);
     });
   }
-  for (const [campo, valor] of [["descripcion", "a".repeat(5001)], ["estado", "inventado"]]) {
+  for (const [campo, valor] of [["descripcion", "a".repeat(5001)], ["estado", "inventado"], ["tipo_entrega", "ambos"]]) {
     await run(`crear rechaza ${campo} inválido sin escribir`, async () => {
       assert.ok((await invoke("createProduct", form({ ...base, [campo]: valor }))).error);
       assert.equal(state.writes.length, 0);
@@ -172,6 +172,11 @@ async function test() {
   await run("editar campos omitidos preserva valores", async () => {
     await invoke("updateProductFull", PRODUCT_ID, form({ titulo: "Otro titulo" }));
     assert.equal(state.record.descripcion, "Texto anterior"); assert.equal(state.record.estado, "bueno");
+  });
+  await run("editar con la entrega vacía conserva la guardada", async () => {
+    state.record.tipo_entrega = "ambos";
+    await invoke("updateProductFull", PRODUCT_ID, form({ titulo: "Otro titulo", tipo_entrega: "" }));
+    assert.equal(state.record.titulo, "Otro titulo"); assert.equal(state.record.tipo_entrega, "ambos");
   });
   await run("editar descripción de espacios la limpia y conserva estado omitido", async () => {
     await invoke("updateProductFull", PRODUCT_ID, form({ descripcion: "   " }));
