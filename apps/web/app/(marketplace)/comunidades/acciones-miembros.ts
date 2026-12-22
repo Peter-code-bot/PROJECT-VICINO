@@ -33,7 +33,7 @@ import {
 } from "@/lib/comunidades/errores";
 import { leerBooleano } from "@/lib/comunidades/tipos";
 import type { NumerosDeComunidad, VetadoDeComunidad } from "@/lib/comunidades/tipos";
-import { siguienteCursorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
+import { argumentosDeCursor, siguienteCursorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 
 /** Sin mando (42501), persona que ya no esta (P0002), a si mismo (22023): el sistema funcionando. */
 const CODIGOS_ESPERADOS = new Set([
@@ -158,8 +158,7 @@ export async function cargarVetados(
   const { data, error } = await s.supabase.rpc("vetados_de_comunidad", {
     p_community_id: parsed.data.communityId,
     p_limite: PAGINA_VETADOS,
-    p_desde: parsed.data.desde?.desde,
-    p_desde_user: parsed.data.desde?.user_id,
+    ...argumentosDeCursor(parsed.data.desde),
   });
   if (error) {
     reportar(error, TAGS_VETADOS);

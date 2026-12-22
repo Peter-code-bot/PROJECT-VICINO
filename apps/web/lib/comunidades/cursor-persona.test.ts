@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { siguienteCursorPersona, unirPorPersona } from "./cursor-persona";
+import { argumentosDeCursor, siguienteCursorPersona, unirPorPersona } from "./cursor-persona";
 
 const PAGINA = 50;
 
@@ -59,6 +59,18 @@ test("el cursor no toca las filas", () => {
   const cursor = siguienteCursorPersona(filas, 2, (f) => f.created_at);
   assert.notEqual(cursor, filas[1]);
   assert.deepEqual(filas, copia);
+});
+
+test("argumentosDeCursor: sin cursor no manda ninguno, y la base da la primera pagina", () => {
+  assert.deepEqual(argumentosDeCursor(undefined), {});
+});
+
+test("argumentosDeCursor: la fecha va en p_desde y la persona en p_desde_user, tal cual las dio la base", () => {
+  const cursor = { desde: "2026-12-14T10:00:00.000049+00:00", user_id: "00000000-0000-4000-8000-000000000049" };
+  assert.deepEqual(argumentosDeCursor(cursor), {
+    p_desde: "2026-12-14T10:00:00.000049+00:00",
+    p_desde_user: "00000000-0000-4000-8000-000000000049",
+  });
 });
 
 test("unirPorPersona: no repite a nadie, conserva el orden y no toca las listas de entrada", () => {

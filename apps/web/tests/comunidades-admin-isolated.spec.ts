@@ -50,7 +50,7 @@ type Ensayo = Window & {
   avisos: Aviso[];
   llamadas: Llamada[];
   contestar: (accion: Accion, respuesta: Respuesta, cual: "primera" | "ultima") => Promise<boolean>;
-  montarMiembros: (communityId: string, miembros: MiembroComunidad[]) => void;
+  montarMiembros: (communityId: string, miembros: readonly MiembroComunidad[]) => void;
   montarInvitar: (communityId: string, enlaces: InvitacionFila[]) => void;
   montarEvento: (communityId: string, evento: EventoConFoto | null) => void;
   moverPunto: (...direcciones: Array<string | null>) => Promise<void>;
@@ -201,7 +201,9 @@ test.beforeAll(async () => {
       },
     ],
   });
-  script = outputFiles[0].text;
+  const codigo = outputFiles[0]?.text;
+  if (!codigo) throw new Error("esbuild no produjo el script de la prueba");
+  script = codigo;
 });
 
 test.beforeEach(async ({ page }) => {
@@ -229,15 +231,19 @@ async function contestar(
 ): Promise<void> {
   await expect
     .poll(
-      () => page.evaluate(([a, r, c]) => (window as Ensayo).contestar(a, r, c), [accion, respuesta, cual] as const),
+      () =>
+        page.evaluate(
+          ([a, r, c]) => (window as unknown as Ensayo).contestar(a, r, c),
+          [accion, respuesta, cual] as const,
+        ),
       { message: `el componente llama a ${accion}` },
     )
     .toBe(true);
 }
 
-const avisos = (page: Page): Promise<Aviso[]> => page.evaluate(() => (window as Ensayo).avisos);
+const avisos = (page: Page): Promise<Aviso[]> => page.evaluate(() => (window as unknown as Ensayo).avisos);
 
-const llamadas = (page: Page): Promise<Llamada[]> => page.evaluate(() => (window as Ensayo).llamadas);
+const llamadas = (page: Page): Promise<Llamada[]> => page.evaluate(() => (window as unknown as Ensayo).llamadas);
 
 const boton = (donde: Page | Locator, name: string): Locator => donde.getByRole("button", { name, exact: true });
 
@@ -271,7 +277,7 @@ const filasDeVetados = (page: Page): Locator => page.getByRole("button", { name:
 
 async function abrirMiembros(page: Page, items: VetadoDeComunidad[]): Promise<void> {
   await page.evaluate(
-    ([id, miembros]) => (window as Ensayo).montarMiembros(id, miembros),
+    ([id, miembros]) => (window as unknown as Ensayo).montarMiembros(id, miembros),
     [COMUNIDAD, [miembro("Ana"), miembro("Beto")]] as const,
   );
   await contestar(page, "cargarVetados", pagina(items));
@@ -450,7 +456,8 @@ test("Miembros: con una respuesta normal, con error o sin el, los vetados no se 
 test("Vetados: si la primera lectura falla, el motivo; y la de otra comunidad que llega tarde no se pinta", async ({
   page,
 }) => {
-  const montar = (id: string): Promise<void> => page.evaluate((c) => (window as Ensayo).montarMiembros(c, []), id);
+  const montar = (id: string): Promise<void> =>
+    page.evaluate((c) => (window as unknown as Ensayo).montarMiembros(c, []), id);
   await montar(COMUNIDAD);
   await contestar(page, "cargarVetados", "rechaza");
   await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
@@ -483,7 +490,10 @@ const tope = (page: Page): Locator => page.getByLabel("Tope de usos (opcional)")
 const filasDeEnlaces = (page: Page): Locator => page.getByRole("listitem");
 
 async function abrirInvitar(page: Page, enlaces: InvitacionFila[]): Promise<void> {
-  await page.evaluate(([id, items]) => (window as Ensayo).montarInvitar(id, items), [COMUNIDAD, enlaces] as const);
+  await page.evaluate(
+    ([id, items]) => (window as unknown as Ensayo).montarInvitar(id, items),
+    [COMUNIDAD, enlaces] as const,
+  );
   await expect(filasDeEnlaces(page)).toHaveCount(enlaces.length);
 }
 
@@ -674,10 +684,10 @@ const direccion = (page: Page): Locator => page.getByLabel("Dirección (opcional
 
 /** El mapa avisa de un punto nuevo con su direccion, o sin ella (null); si son varios, van en el mismo lote. */
 const moverPunto = (page: Page, ...delMapa: Array<string | null>): Promise<void> =>
-  page.evaluate((avisosDelMapa) => (window as Ensayo).moverPunto(...avisosDelMapa), delMapa);
+  page.evaluate((avisosDelMapa) => (window as unknown as Ensayo).moverPunto(...avisosDelMapa), delMapa);
 
 async function abrirEvento(page: Page, evento: EventoConFoto | null): Promise<void> {
-  await page.evaluate(([id, e]) => (window as Ensayo).montarEvento(id, e), [COMUNIDAD, evento] as const);
+  await page.evaluate(([id, e]) => (window as unknown as Ensayo).montarEvento(id, e), [COMUNIDAD, evento] as const);
   await expect(direccion(page)).toHaveValue(evento?.lugar_direccion ?? "");
 }
 
@@ -694,7 +704,7 @@ test("Evento: la direccion que puso el mapa se vacia con el punto nuevo, y vuelv
   await moverPunto(page, OTRA_DEL_MAPA);
   await expect(direccion(page)).toHaveValue(OTRA_DEL_MAPA);
   // El mapa guarda el onChange: es siempre el mismo.
-  expect(await page.evaluate(() => (window as Ensayo).alCambiarVistos.size)).toBe(1);
+  expect(await page.evaluate(() => (window as unknown as Ensayo).alCambiarVistos.size)).toBe(1);
 });
 
 test("Evento: con dos avisos seguidos del mapa queda lo mismo que con uno tras otro", async ({ page }) => {
@@ -736,7 +746,7 @@ test("Evento: al editar, la direccion guardada solo la cambia otra del mapa", as
 test("Evento: Quitar ubicacion deja la direccion en el campo", async ({ page }) => {
   await abrirEvento(page, null);
   await moverPunto(page, DEL_MAPA);
-  await page.evaluate(() => (window as Ensayo).quitarUbicacion());
+  await page.evaluate(() => (window as unknown as Ensayo).quitarUbicacion());
   await expect(direccion(page)).toHaveValue(DEL_MAPA);
   // Sigue siendo la que puso el mapa: un punto nuevo sin direccion la vacia.
   await moverPunto(page, null);

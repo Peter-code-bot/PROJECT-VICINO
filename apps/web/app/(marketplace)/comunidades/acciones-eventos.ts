@@ -35,7 +35,7 @@ import {
 } from "@/lib/comunidades/errores";
 import { leerBooleano, leerNumero, leerTexto } from "@/lib/comunidades/tipos";
 import { esRutaDeAutor } from "@/lib/comunidades/media";
-import { siguienteCursorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
+import { argumentosDeCursor, siguienteCursorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 import { leerEventosConFoto } from "@/lib/comunidades/eventos/leer-eventos";
 import type { AsistenteLeido, EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 
@@ -314,8 +314,7 @@ export async function cargarAsistentes(
   const { data, error } = await supabase.rpc("asistentes_de_evento", {
     p_event_id: parsed.data.eventId,
     p_limite: PAGINA_ASISTENTES,
-    p_desde: parsed.data.desde?.desde,
-    p_desde_user: parsed.data.desde?.user_id,
+    ...argumentosDeCursor(parsed.data.desde),
   });
   if (error) {
     reportarSiInesperado(error, TAGS_ASISTENTES);

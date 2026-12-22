@@ -26,6 +26,20 @@ export function siguienteCursorPersona<T extends { user_id: string }>(
   return { desde: fecha(ultima), user_id: ultima.user_id };
 }
 
+/** Los argumentos de las dos funciones de la base que dicen donde quedo la pagina anterior. */
+export interface ArgumentosDeCursor {
+  p_desde?: string;
+  p_desde_user?: string;
+}
+
+/**
+ * El cursor como lo piden asistentes_de_evento y vetados_de_comunidad: la fecha en p_desde y la persona en
+ * p_desde_user, tal cual las dio la base. Sin cursor no manda ninguno: es la primera pagina.
+ */
+export function argumentosDeCursor(cursor: CursorPersona | undefined): ArgumentosDeCursor {
+  return cursor ? { p_desde: cursor.desde, p_desde_user: cursor.user_id } : {};
+}
+
 /** Une una pagina nueva sin repetir a nadie (por si la lista cambio entre pedidos); lo que ya estaba se queda. */
 export function unirPorPersona<T extends { user_id: string }>(actual: ReadonlyArray<T>, nuevos: ReadonlyArray<T>): T[] {
   const vistos = new Set(actual.map((f) => f.user_id));
