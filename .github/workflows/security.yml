@@ -206,10 +206,11 @@ jobs:
       # funcion que encuentra los archivos de la cuenta por dueno. La prueba de
       # rutas tambien falla si una migracion crea un bucket que el barrido no
       # conoce, o si una subida de archivos aparece o cambia de ruta sin que el
-      # barrido la cubra.
+      # barrido la cubra. Las dos ultimas: que la funcion exige haberse
+      # identificado hace poco, con la misma regla que la web.
       - name: Borrado de cuenta sin archivos huerfanos
         run: |
-          pnpm exec tsx --test scripts/test-delete-account-rutas.ts scripts/test-delete-account-barrido.ts
+          pnpm exec tsx --test scripts/test-delete-account-rutas.ts scripts/test-delete-account-barrido.ts scripts/test-delete-account-funcion.ts scripts/test-delete-account-identidad.ts
           pnpm exec tsx scripts/test-delete-account-sql.ts
           pnpm exec tsx --test scripts/test-baja-conserva-reportes-sql.ts
 
@@ -296,6 +297,13 @@ jobs:
           node --test scripts/test-product-media-server.cjs
           node scripts/test-native-video.mjs
           node scripts/test-video-upload.cjs
+
+      # Proceso que convierte los videos, sin ffmpeg: que limites acepta, que
+      # solo toca sus propias rutas y que, si la cuenta se borra mientras
+      # convierte, retira lo que alcanzo a subir. Con ffmpeg se corre a mano
+      # (ver workers/product-media/README.md).
+      - name: Proceso de video del producto
+        run: node --test workers/product-media/api.test.mjs
 
       # review-media y avatars ya no se listan sin sesion: cada cuenta lee solo
       # su carpeta. El avatar sigue subiendo con upsert y la resena retira sus

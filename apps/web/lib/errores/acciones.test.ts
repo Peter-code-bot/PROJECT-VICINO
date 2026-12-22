@@ -65,7 +65,7 @@ function preparar(error: unknown, lecturas?: Record<string, unknown>) {
     "@/lib/supabase/admin": { createAdminClient: () => supabase },
     "@/lib/rate-limit": { enforce: libre, enforceStrict: libre, getClientIp: () => "192.0.2.1" },
     "@/lib/revalidate-session": { revalidatePath: async () => undefined },
-    "@/lib/session-auth": { usuarioOInvitado: async () => ({ id: UID }) },
+    "@/lib/session-auth": { usuarioOInvitado: async () => ({ id: UID }), usuarioEnRecuperacion: async () => ({ id: UID }) },
     "@/lib/auth/require-admin": { requireAdmin: async () => ({ supabase, user: { id: UID } }) },
     "@/lib/admin/clave-de-seguridad": { comprobarClaveDeSeguridad: libre },
     "@/lib/wallet/sincronizar": { drenarColaWallet: async () => undefined },

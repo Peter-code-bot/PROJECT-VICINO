@@ -20,9 +20,12 @@
 const MENSAJES_DE_RED =
   /^(Load failed|Failed to fetch|NetworkError when attempting to fetch resource\.?|Network request failed|cancelled|The network connection was lost\.?|The Internet connection appears to be offline\.?)(?: \([^\s()]+\))?$/i;
 
+/** El cerrojo de la sesion que roba otra pestaña tambien es un AbortError ("Lock broken by..."), y no es la red. */
+const DEL_CERROJO = /\block\b/i;
+
 export function esFalloDeRed(error: unknown): boolean {
-  if (typeof DOMException !== "undefined" && error instanceof DOMException && error.name === "AbortError") return true;
-  if (!(error instanceof Error)) return false;
-  if (error.name === "AbortError") return true;
+  const esDelNavegador = typeof DOMException !== "undefined" && error instanceof DOMException;
+  if (!esDelNavegador && !(error instanceof Error)) return false;
+  if (error.name === "AbortError") return !DEL_CERROJO.test(error.message);
   return MENSAJES_DE_RED.test(error.message.trim());
 }
