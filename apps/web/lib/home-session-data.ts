@@ -13,6 +13,7 @@ import type { FeedProduct } from "@/types/feed";
 import type { FollowedStore } from "@/components/home/following-rail";
 import { makeFeedCursor } from "@/lib/feed-cursor";
 import { consultarProductosCercanos, type ConsultaCercanosResult } from "@/lib/geo/consulta-cercanos";
+import { ordenarPorCercania } from "@/lib/geo/orden-por-cercania";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 import { cursorDeUltimo, leerEstadoCuota } from "@/lib/comunidades/tipos";
@@ -21,6 +22,11 @@ import { withCommunityPhotos } from "@/lib/comunidades/group-photo";
 import type { SubTabComunidades } from "@/components/comunidades/sub-tabs";
 import { getGuestHomePreview } from "@/lib/home-guest-preview";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+
+/** Publicaciones que enseña una fila del inicio. */
+const HOME_ROW_SIZE = 20;
+/** Cercanas que se piden para ordenar las filas: el tope de search_nearby_products_v4. */
+const NEARBY_POOL_SIZE = 300;
 
 /**
  * Parametros de busqueda que acepta el inicio, tanto en la URL de la pagina
@@ -175,29 +181,33 @@ export async function getHomeSession(
   // PARALELO, no una cascada. Y usa el mismo RPC y el mismo difuminado de
   // coordenadas que usaba el cliente, solo que ordenando por distancia; la
   // unica diferencia es quien lo pide.
-  const cercaDeTiPromise: Promise<ConsultaCercanosResult> = hasLocation && feed === "parati"
+  //
+  // Se piden mas de las que enseña esa seccion: la lista completa dice en que
+  // orden van las demas filas, de lo mas cercano a lo mas lejano.
+  const cercanasPromise: Promise<ConsultaCercanosResult> = hasLocation && feed === "parati"
     ? consultarProductosCercanos({
         lat: userLat!,
         lng: userLng!,
         radiusMeters: validRadius,
-        limit: 20,
-      })
+        limit: NEARBY_POOL_SIZE,
+      }, NEARBY_POOL_SIZE)
     : Promise.resolve({ products: [] });
 
-  const [feedSettled, perfilSettled, verificacionSettled, cercaSettled] =
+  const [feedSettled, perfilSettled, verificacionSettled, cercanasSettled] =
     await Promise.allSettled([
       feedPromise,
       perfilPromise,
       verificacionPromise,
-      cercaDeTiPromise,
+      cercanasPromise,
     ]);
 
   const feedResultado = feedSettled.status === "fulfilled"
     ? feedSettled.value : { products: null, failure: catalogFailure(feedSettled.reason) };
   const perfilResultado = perfilSettled.status === "fulfilled" ? perfilSettled.value : null;
   const verificacionResultado = verificacionSettled.status === "fulfilled" ? verificacionSettled.value : null;
-  const cercaDeTiResultado: ConsultaCercanosResult = cercaSettled.status === "fulfilled"
-    ? cercaSettled.value : { products: [], error: "No se pudo consultar cercanía" };
+  const cercanas: ConsultaCercanosResult = cercanasSettled.status === "fulfilled"
+    ? cercanasSettled.value : { products: [], error: "No se pudo consultar cercanía" };
+  const cercaDeTiResultado: ConsultaCercanosResult = { ...cercanas, products: cercanas.products.slice(0, HOME_ROW_SIZE) };
 
   const viewerIsVendedor = perfilResultado?.data?.es_vendedor ?? false;
   const viewerUniversity: string | null =
@@ -223,6 +233,7 @@ export async function getHomeSession(
         result_limit: UNIVERSITY_POOL_SIZE,
         seller_ids: sellerIds,
         restrict_seller_mode: true,
+        sort_by_distance: true,
       }).throwOnError();
       if (error) {
         Sentry.captureException(error, { tags: { action: "feed_nearby_products", section: "university" } });
@@ -283,7 +294,10 @@ export async function getHomeSession(
 
   const showGeoEmptyState = hasLocation;
 
-  const all = products ?? [];
+  const porFecha = products ?? [];
+  // «Recientes» son las mas nuevas y, entre ellas, va primero la mas cercana. Las
+  // demas siguen por fecha: de la ultima sale el cursor de aqui abajo.
+  const all = [...ordenarPorCercania(porFecha.slice(0, HOME_ROW_SIZE), cercanas.products), ...porFecha.slice(HOME_ROW_SIZE)];
 
   // A5.2: cursor for <MasProductos>. The DESC fetch above puts the
   // OLDEST of the initial 150 at the end of the array; getMoreFeedProducts
@@ -303,7 +317,7 @@ export async function getHomeSession(
   // graceful; el writer-stop es 1C). Productos sin primary NI TEXT caen a
   // "sin-categoria" y NO desaparecen del grouping (filter de carousels los
   // descartara despues si <1 productos comparten ese bucket).
-  const byCategory = all.reduce<Record<string, typeof all>>((acc, p) => {
+  const byCategory = porFecha.reduce<Record<string, typeof all>>((acc, p) => {
     const key = primaryCategorySlug((p as { product_categories?: unknown }).product_categories)
       ?? p.categoria
       ?? "sin-categoria";
@@ -314,7 +328,8 @@ export async function getHomeSession(
   const categoryCarousels = Object.entries(byCategory)
     .filter(([, ps]) => ps.length >= 1)
     .sort((a, b) => b[1].length - a[1].length)
-    .slice(0, 15);
+    .slice(0, 15)
+    .map(([slug, ps]): [string, typeof all] => [slug, ordenarPorCercania(ps, cercanas.products)]);
 
   const firstSelectedCategory = (typeof catsParam === "string" ? catsParam : "")
     .split(",").find(slug => categoryCarousels.some(([available]) => available === slug));

@@ -14,7 +14,8 @@
  *     los filtros: la prueba configura las filas que la consulta devolveria).
  *     Con Accept de objeto (lo que pide `.single()`), una fila o 406 PGRST116.
  *   - HEAD: el recuento en content-range. Sin cuerpo tampoco cuando falla.
- *   - POST /rest/v1/rpc/<nombre>: lo que diga el manejador configurado.
+ *   - POST /rest/v1/rpc/<nombre>: lo que diga el manejador configurado, o 42703
+ *     si `order` usa una columna que no va en `select`.
  * Nunca sale a la red.
  */
 import { createClient } from "@supabase/supabase-js";
@@ -61,6 +62,16 @@ export function errorNoEsUnaFila(filas: number) {
   };
 }
 
+/**
+ * De una funcion, PostgREST saca solo las columnas del `select`: ordenar por otra
+ * contesta 42703 aunque la funcion la devuelva. En una tabla no pasa.
+ */
+function ordenSinPedir({ searchParams }: URL): string | undefined {
+  const pedidas = (searchParams.get("select") ?? "*").split(",");
+  if (pedidas.includes("*")) return undefined;
+  return searchParams.get("order")?.split(",").map((parte) => parte.split(".")[0]!).find((columna) => !pedidas.includes(columna));
+}
+
 export function crearSupabaseFalso(opciones: OpcionesSupabaseFalso) {
   const peticiones: Peticion[] = [];
 
@@ -75,6 +86,8 @@ export function crearSupabaseFalso(opciones: OpcionesSupabaseFalso) {
     if (recurso.startsWith("rpc/")) {
       const manejador = opciones.rpc?.[recurso.slice(4)];
       if (!manejador) return respuesta(404, { code: "PGRST202", message: `rpc ${recurso} sin manejador en la prueba` });
+      const falta = ordenSinPedir(url);
+      if (falta) return respuesta(400, { code: "42703", details: null, hint: null, message: `column ${recurso.slice(4)}.${falta} does not exist` });
       const r = manejador(cuerpo);
       return respuesta(r.status, r.body);
     }
