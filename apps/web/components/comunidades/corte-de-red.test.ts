@@ -224,6 +224,19 @@ test("eliminar comunidad: si se corta, el dialogo se puede cancelar y nadie sale
   assert.deepEqual(eliminar.rutas, []);
 });
 
+test("eliminar comunidad: desde una pagina de la version anterior, el aviso trae el boton para actualizarla", async () => {
+  const eliminar = await pantalla(
+    "admin/eliminar-comunidad.tsx",
+    "EliminarComunidad",
+    { communityId: COMUNIDAD, nombre: "Vecinos" },
+    { archivarComunidad: deOtraVersion },
+  );
+  eliminar.escribir("input", "vecinos");
+  await eliminar.enviarFormulario();
+  assert.deepEqual(eliminar.avisos, [AVISO_DE_OTRA_VERSION]);
+  assert.deepEqual(eliminar.rutas, []);
+});
+
 test("eliminar comunidad: si sale bien, el dialogo sigue ocupado mientras la pagina se va", async () => {
   const eliminar = await pantalla(
     "admin/eliminar-comunidad.tsx",
@@ -287,34 +300,45 @@ test("administrar: si se corta al guardar la descripcion, el boton se libera y e
   await panel.tocar("Guardar");
 });
 
-test("mover el centro: si se corta, la hoja dice que paso y se puede cerrar", async () => {
-  let cerrada = 0;
-  const hoja = await pantalla(
-    "admin/mover-centro-sheet.tsx",
-    "MoverCentroSheet",
-    {
-      open: true,
-      onClose: () => (cerrada += 1),
-      communityId: COMUNIDAD,
-      centro: { lat: 19.04, lng: -98.2 },
-      onMovido: () => assert.fail("no se movio"),
-    },
-    { editarCentro: cortada },
-    {
-      primerEfecto: true,
-      stubs: {
-        "react-dom": { createPortal: (nodo: unknown) => nodo },
-        "framer-motion": { AnimatePresence: () => null, motion: { div: "div" } },
-        "next/dynamic": { default: () => () => null },
+/** El motivo pintado en la pantalla, con el boton de actualizar que va con el. */
+function motivoConBoton(arbol: unknown): void {
+  assert.ok(textoDe(arbol).includes(MENSAJE_OTRA_VERSION), textoDe(arbol));
+  assert.equal(buscarPorProp(arbol, "mensaje", MENSAJE_OTRA_VERSION).length, 1, "va el boton de actualizar");
+}
+
+for (const [caso, editarCentro, comprobar] of [
+  ["si se corta, la hoja dice que paso", cortada, (arbol: unknown) => assert.ok(textoDe(arbol).includes(MENSAJE_GENERICO))],
+  ["desde una pagina de la version anterior, el motivo trae el boton para actualizarla", deOtraVersion, motivoConBoton],
+] as const) {
+  test(`mover el centro: ${caso}, y se puede cerrar`, async () => {
+    let cerrada = 0;
+    const hoja = await pantalla(
+      "admin/mover-centro-sheet.tsx",
+      "MoverCentroSheet",
+      {
+        open: true,
+        onClose: () => (cerrada += 1),
+        communityId: COMUNIDAD,
+        centro: { lat: 19.04, lng: -98.2 },
+        onMovido: () => assert.fail("no se movio"),
       },
-    },
-  );
-  await hoja.tocar("Guardar nuevo centro");
-  await reposo();
-  assert.ok(textoDe(hoja.arbol()).includes(MENSAJE_GENERICO));
-  await hoja.tocar("Cerrar");
-  assert.equal(cerrada, 1);
-});
+      { editarCentro },
+      {
+        primerEfecto: true,
+        stubs: {
+          "react-dom": { createPortal: (nodo: unknown) => nodo },
+          "framer-motion": { AnimatePresence: () => null, motion: { div: "div" } },
+          "next/dynamic": { default: () => () => null },
+        },
+      },
+    );
+    await hoja.tocar("Guardar nuevo centro");
+    await reposo();
+    comprobar(hoja.arbol());
+    await hoja.tocar("Cerrar");
+    assert.equal(cerrada, 1);
+  });
+}
 
 test("borrar un comentario: si se corta, el comentario sigue ahi y el dialogo se puede cerrar", async () => {
   const comentario = {
@@ -574,11 +598,6 @@ test("miembros e invitar: desde una pagina de la version anterior, el aviso no i
 });
 
 test("miembros e invitar: desde una pagina de la version anterior, la lista no culpa a la conexion y trae el boton", async () => {
-  /** El motivo pintado sobre la lista y el boton que va con el. */
-  const motivoConBoton = (arbol: unknown) => {
-    assert.ok(textoDe(arbol).includes(MENSAJE_OTRA_VERSION), textoDe(arbol));
-    assert.equal(buscarPorProp(arbol, "mensaje", MENSAJE_OTRA_VERSION).length, 1, "va el boton de actualizar");
-  };
   const conMiembros = await miembros({ cargarVetados: deOtraVersion });
   motivoConBoton(conMiembros.arbol());
 
