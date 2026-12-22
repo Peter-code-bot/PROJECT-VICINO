@@ -110,7 +110,7 @@ test("historial: el veredicto negativo previo pasa a anteriores con su fecha y s
   const h = historialConNotaPrevia(previa, T2);
   assert.equal(h.length, 1);
   assert.deepEqual(h[0], {
-    veredicto: "revision_humana", decision: null, aprobable: null, grave: null, motivo_rechazo_o_duda: "No es de la UMAD", confianza_porcentaje: 40,
+    veredicto: "revision_humana", decision: null, aprobable: null, rechazable: null, grave: null, motivo_rechazo_o_duda: "No es de la UMAD", confianza_porcentaje: 40,
     entrada: { tipo: "Credencial Universitaria", universidad: "UMAD" }, analizado_en: T2,
   });
   assert.equal(JSON.stringify(h).includes("NO DEBE COPIARSE"), false);
@@ -218,4 +218,41 @@ test("dudas triviales no desalojan una alarma grave (cupos separados)", () => {
   assert.ok(h.some((a) => a.motivo_rechazo_o_duda === "el rostro no coincide"), "la grave sigue");
   assert.ok(h.filter((a) => a.grave === true).length <= MAX_GRAVES_ANTERIORES);
   assert.equal(h.filter((a) => a.grave !== true && a.veredicto === "revision_humana").length, MAX_DUDAS_ANTERIORES);
+});
+
+// Con el rechazo automatico apagado, `decision` dice 'pending' aunque hubiera
+// un hallazgo fundado: quien lo dice es `rechazable`.
+const RECHAZABLE_SIN_RECHAZAR = {
+  veredicto: "aprobar", decision: "pending", aprobable: false, rechazable: true, grave: true,
+  motivo_rechazo_o_duda: null, alarmas: ["el rostro no coincide"],
+};
+
+test("una nota rechazable cuenta como rechazo aunque el servidor no la rechazara", () => {
+  const [a] = historialConNotaPrevia(RECHAZABLE_SIN_RECHAZAR, T1);
+  assert.equal(a?.rechazable, true);
+  assert.equal(esRechazo(a!), true);
+  assert.equal(resumenDeLaNota(RECHAZABLE_SIN_RECHAZAR)?.rechazable, true);
+});
+
+test("ni las dudas ni las alarmas graves desalojan una nota rechazable", () => {
+  let nota: Record<string, unknown> = RECHAZABLE_SIN_RECHAZAR;
+  let t = Date.parse(T1);
+  for (let i = 0; i < 30; i++) {
+    const anteriores = historialConNotaPrevia(nota, new Date(t).toISOString());
+    t += 60_000;
+    nota = { veredicto: "revision_humana", rechazable: false, grave: i % 2 === 0, motivo_rechazo_o_duda: `duda ${i}`, anteriores };
+  }
+  const h = anterioresDeLaNota(nota);
+  assert.deepEqual(h.filter(esRechazo).map((a) => a.motivo_rechazo_o_duda), ["No cuadra: el rostro no coincide"]);
+  assert.equal(h.length, 1 + MAX_GRAVES_ANTERIORES + MAX_DUDAS_ANTERIORES);
+});
+
+test("las notas sin `rechazable`, o con un valor que no es booleano, se leen como antes", () => {
+  for (const rechazable of [undefined, null, "true", 1]) {
+    const [a] = historialConNotaPrevia({ veredicto: "revision_humana", decision: "pending", motivo_rechazo_o_duda: "borrosa", rechazable }, T1);
+    assert.equal(a?.rechazable, null);
+    assert.equal(esRechazo(a!), false);
+  }
+  const [rechazada] = historialConNotaPrevia({ veredicto: "aprobar", decision: "rejected", motivo_rechazo_o_duda: "cara distinta" }, T1);
+  assert.equal(esRechazo(rechazada!), true, "la decision del servidor sigue bastando");
 });
