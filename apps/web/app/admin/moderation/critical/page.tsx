@@ -1,12 +1,12 @@
 import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
 import { ArrowLeft, AlertOctagon } from "lucide-react";
+import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
+import { sesionConSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { formatDate } from "@vicino/shared";
 import { CriticalReportForm } from "./critical-report-form";
 import { reporterosPorId } from "@/lib/admin/reporteros";
-import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
-import { sesionConSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 
 export const metadata = { title: "Admin — Reportes críticos" };
 

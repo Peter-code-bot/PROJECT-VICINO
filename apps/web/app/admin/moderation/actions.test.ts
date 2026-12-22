@@ -150,6 +150,89 @@ test("suspendUser, unsuspendUser y markAuthorityNotified rechazan moderadores si
   });
 });
 
+test("resolveReport usa RPC atomica, valida UUID con Zod y no filtra mensajes crudos de Postgres", async () => {
+  const reportId = "00000000-0000-4000-8000-000000000077";
+  const { mod, rpcCalls } = await cargarAcciones({
+    roles: [{ role: "moderator" }],
+    rpcHandler: () => ({ status: 400, body: { code: "22000", message: "detalle interno sensible sql" } }),
+  });
+
+  const invalid = await mod.resolveReport("no-es-uuid", { hideTarget: true });
+  assert.ok(invalid.error);
+  assert.equal(rpcCalls.length, 0);
+
+  const errResp = await mod.resolveReport(reportId, { hideTarget: true, notes: "Spam" });
+  assert.equal(errResp.error, "No se pudo resolver el reporte.");
+  assert.ok(!errResp.error.includes("detalle interno sensible sql"));
+  assert.equal(rpcCalls[0]?.name, "moderate_resolve_report_atomic");
+});
+
+test("quien modera oculta o restaura cada contenido por su tipo y su id", async () => {
+  const id = "00000000-0000-4000-8000-000000000088";
+  for (const [accion, tipo, oculto] of [
+    ["unhideListing", "product", false],
+    ["unhideReview", "review", false],
+    ["unhideMessage", "message", false],
+    ["hideCommunityPost", "community_post", true],
+    ["unhideCommunityPost", "community_post", false],
+    ["unhideCommunityEvent", "community_event", false],
+  ] as const) {
+    const moderador = await cargarAcciones({ roles: [{ role: "moderator" }] });
+    assert.deepEqual(await moderador.mod[accion](id), { success: true }, accion);
+    assert.deepEqual(
+      moderador.rpcCalls,
+      [
+        {
+          name: "moderate_set_content_hidden",
+          cuerpo: { p_target_type: tipo, p_target_id: id, p_hidden: oculto },
+        },
+      ],
+      accion,
+    );
+
+    assert.ok((await moderador.mod[accion]("no-es-uuid")).error, `${accion} valida el id`);
+    assert.equal(moderador.rpcCalls.length, 1, `${accion} no llama con un id invalido`);
+
+    const sinRol = await cargarAcciones({ roles: [] });
+    assert.deepEqual(await sinRol.mod[accion](id), { error: "No autorizado" }, accion);
+    assert.equal(sinRol.rpcCalls.length, 0, accion);
+
+    const sinCupo = await cargarAcciones({ roles: [{ role: "moderator" }], sinCupo: "Demasiados cambios" });
+    assert.deepEqual(await sinCupo.mod[accion](id), { error: "Demasiados cambios" }, accion);
+    assert.equal(sinCupo.rpcCalls.length, 0, `${accion} respeta el limite de escrituras`);
+  }
+});
+
+test("moderar lo propio se explica con su motivo y no cuenta como fallo del sistema", async () => {
+  const id = "00000000-0000-4000-8000-000000000088";
+  const propio = await cargarAcciones({
+    roles: [{ role: "moderator" }],
+    rpcHandler: () => ({ status: 403, body: { code: "42501", message: "forbidden: contenido propio" } }),
+  });
+  for (const respuesta of [
+    await propio.mod.unhideReview(id),
+    await propio.mod.unhideListing(id),
+    await propio.mod.resolveReport(id, { hideTarget: true }),
+    await propio.mod.dismissReport(id),
+    await propio.mod.dismissReportsForTarget("listing", id),
+  ]) {
+    assert.deepEqual(respuesta, {
+      error: "No puedes moderar tu propio contenido. Pídeselo a otra persona del equipo.",
+    });
+  }
+  assert.equal(propio.rpcCalls.length, 5);
+  assert.equal(propio.sentry.captureException.llamadas.length, 0);
+
+  const sinPermiso = await cargarAcciones({
+    roles: [{ role: "moderator" }],
+    rpcHandler: () => ({ status: 403, body: { code: "42501", message: "forbidden: admin or moderator required" } }),
+  });
+  assert.deepEqual(await sinPermiso.mod.dismissReport(id), { error: "No autorizado" });
+  assert.equal(sinPermiso.sentry.captureException.llamadas.length, 1);
+});
+
+// ------------------------------------------------------------ segundo factor
+
 const ID = "00000000-0000-4000-8000-000000000055";
 const PIDE_SEGUNDO_FACTOR = /^Esta acción pide tu segundo factor\./;
 const reporteDe = (tipo: string) => ({ reports: { status: 200, body: [{ target_type: tipo }] } });
@@ -274,85 +357,4 @@ test("si es la base la que pide el segundo factor, se explica en vez de decir «
     }
     assert.equal(peticiones.some((p) => p.startsWith("POST audit_log")), false, "una denuncia rechazada no se anota");
   });
-});
-
-test("resolveReport usa RPC atomica, valida UUID con Zod y no filtra mensajes crudos de Postgres", async () => {
-  const reportId = "00000000-0000-4000-8000-000000000077";
-  const { mod, rpcCalls } = await cargarAcciones({
-    roles: [{ role: "moderator" }],
-    rpcHandler: () => ({ status: 400, body: { code: "22000", message: "detalle interno sensible sql" } }),
-  });
-
-  const invalid = await mod.resolveReport("no-es-uuid", { hideTarget: true });
-  assert.ok(invalid.error);
-  assert.equal(rpcCalls.length, 0);
-
-  const errResp = await mod.resolveReport(reportId, { hideTarget: true, notes: "Spam" });
-  assert.equal(errResp.error, "No se pudo resolver el reporte.");
-  assert.ok(!errResp.error.includes("detalle interno sensible sql"));
-  assert.equal(rpcCalls[0]?.name, "moderate_resolve_report_atomic");
-});
-
-test("quien modera oculta o restaura cada contenido por su tipo y su id", async () => {
-  const id = "00000000-0000-4000-8000-000000000088";
-  for (const [accion, tipo, oculto] of [
-    ["unhideListing", "product", false],
-    ["unhideReview", "review", false],
-    ["unhideMessage", "message", false],
-    ["hideCommunityPost", "community_post", true],
-    ["unhideCommunityPost", "community_post", false],
-    ["unhideCommunityEvent", "community_event", false],
-  ] as const) {
-    const moderador = await cargarAcciones({ roles: [{ role: "moderator" }] });
-    assert.deepEqual(await moderador.mod[accion](id), { success: true }, accion);
-    assert.deepEqual(
-      moderador.rpcCalls,
-      [
-        {
-          name: "moderate_set_content_hidden",
-          cuerpo: { p_target_type: tipo, p_target_id: id, p_hidden: oculto },
-        },
-      ],
-      accion,
-    );
-
-    assert.ok((await moderador.mod[accion]("no-es-uuid")).error, `${accion} valida el id`);
-    assert.equal(moderador.rpcCalls.length, 1, `${accion} no llama con un id invalido`);
-
-    const sinRol = await cargarAcciones({ roles: [] });
-    assert.deepEqual(await sinRol.mod[accion](id), { error: "No autorizado" }, accion);
-    assert.equal(sinRol.rpcCalls.length, 0, accion);
-
-    const sinCupo = await cargarAcciones({ roles: [{ role: "moderator" }], sinCupo: "Demasiados cambios" });
-    assert.deepEqual(await sinCupo.mod[accion](id), { error: "Demasiados cambios" }, accion);
-    assert.equal(sinCupo.rpcCalls.length, 0, `${accion} respeta el limite de escrituras`);
-  }
-});
-
-test("moderar lo propio se explica con su motivo y no cuenta como fallo del sistema", async () => {
-  const id = "00000000-0000-4000-8000-000000000088";
-  const propio = await cargarAcciones({
-    roles: [{ role: "moderator" }],
-    rpcHandler: () => ({ status: 403, body: { code: "42501", message: "forbidden: contenido propio" } }),
-  });
-  for (const respuesta of [
-    await propio.mod.unhideReview(id),
-    await propio.mod.unhideListing(id),
-    await propio.mod.resolveReport(id, { hideTarget: true }),
-    await propio.mod.dismissReport(id),
-    await propio.mod.dismissReportsForTarget("listing", id),
-  ]) {
-    assert.deepEqual(respuesta, {
-      error: "No puedes moderar tu propio contenido. Pídeselo a otra persona del equipo.",
-    });
-  }
-  assert.equal(propio.rpcCalls.length, 5);
-  assert.equal(propio.sentry.captureException.llamadas.length, 0);
-
-  const sinPermiso = await cargarAcciones({
-    roles: [{ role: "moderator" }],
-    rpcHandler: () => ({ status: 403, body: { code: "42501", message: "forbidden: admin or moderator required" } }),
-  });
-  assert.deepEqual(await sinPermiso.mod.dismissReport(id), { error: "No autorizado" });
-  assert.equal(sinPermiso.sentry.captureException.llamadas.length, 1);
 });

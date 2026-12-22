@@ -1,12 +1,12 @@
 import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
 import { ArrowLeft, ExternalLink } from "lucide-react";
+import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
+import { sesionConSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { ReportRowActions } from "../report-row-actions";
 import { reporterosPorId } from "@/lib/admin/reporteros";
-import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
-import { sesionConSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 
 export const metadata = { title: "Admin — Usuarios reportados" };
 
