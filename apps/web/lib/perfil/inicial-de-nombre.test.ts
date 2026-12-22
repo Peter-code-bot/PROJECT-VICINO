@@ -40,17 +40,17 @@ const CORTE = String.raw`(?:\[0\]|\.(?:at|charAt)\(0\)|\.(?:slice|substring)\(0,
 /** Lo que puede seguirle sin cambiar lo que se ve: `!`, un paréntesis o un respaldo como `?? "?"`. */
 const RESPALDO = String.raw`(?:!|\)| (?:\?\?|\|\|) "[^"]*")*`;
 /** Comparar, o volver a unir con `+ s.slice(1)`, no parte nada y no cuenta. */
-const SIN_PARTIR = String.raw`(?! [!=]==|\.to(?:Locale)?UpperCase\([^)]*\) \+ \w+\.slice\(1\))`;
+const SIN_PARTIR = String.raw`(?! [!=]==|[!?]?\.to(?:Locale)?UpperCase\([^)]*\) \+ [\w.?!]+\.(?:slice|substring)\(1\))`;
 
 /** Las formas de cortar a mano, línea por línea. Lo demás de `CORTE` también sirve para el primero de una lista. */
 const A_MANO = [
   // De algo que solo puede ser un texto.
   String.raw`\.charAt\(0\)${SIN_PARTIR}`,
-  String.raw`(?:nombre|name|titulo|title)(?:\.trim\(\))?\??\.?${CORTE}${SIN_PARTIR}`,
+  String.raw`(?:nombre|name|titulo|title)(?:\([^()]*\))?(?:\.trim\(\))?\??\.?${CORTE}${SIN_PARTIR}`,
   // En mayúscula. `Array.from` ya separa por caracteres enteros.
   String.raw`${CORTE}(?<!Array\.from\(.*)${SIN_PARTIR}${RESPALDO}\??\.to(?:Locale)?UpperCase\(`,
-  // Pintado tal cual.
-  String.raw`(?<![=$])\{[^{}:]*${CORTE}${RESPALDO}\}`,
+  // Pintado tal cual. Lo que sale de una llamada con datos, como `split(" ")`, puede ser una lista.
+  String.raw`(?<![=$])\{(?:[\w.?!]|\(\))*${CORTE}${RESPALDO}\}`,
   // La de cada palabra.
   String.raw`${CORTE}\)[^;]*\.join\(""\)`,
 ].map((forma) => new RegExp(forma, "i"));
@@ -80,6 +80,7 @@ test("la guardia distingue la inicial cortada de lo que no parte nada", () => {
     "<Circulo letra={apodo.charAt(0)} />",
     'apodo.charAt(0).toUpperCase() + "."',
     "const inicial = perfil.nombre?.[0];",
+    "const inicial = publicProfileName(perfil)[0];",
     "<Circulo letra={displayName.trim().slice(0, 1)} />",
     'apodo.split(" ").map((palabra) => palabra[0]).join("")',
   ]) assert.ok(cortaLaInicial(linea), linea);
@@ -87,6 +88,9 @@ test("la guardia distingue la inicial cortada de lo que no parte nada", () => {
   for (const linea of [
     "mes.charAt(0).toUpperCase() + mes.slice(1)",
     "nombre[0].toUpperCase() + nombre.slice(1)",
+    "nombre[0]!.toUpperCase() + nombre.slice(1)",
+    "cat.nombre.charAt(0).toUpperCase() + cat.nombre.slice(1)",
+    '<p>Hola, {nombre.split(" ")[0]}</p>',
     'apodo.charAt(0) === "@"',
     'nombre[0] !== "@"',
     'Array.from(apodo)[0]?.toLocaleUpperCase("es")',
