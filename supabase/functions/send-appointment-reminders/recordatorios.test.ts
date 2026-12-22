@@ -454,25 +454,29 @@ test("index.ts: la cita cuyo aviso no entra no se marca ni deja sin aviso a las 
     cita(CITA, "2026-12-22", "16:00:00"),
     cita(OTRA, "2026-12-22", "16:00:00"),
     cita("a", "2026-12-23", "15:30:00"),
+    cita("b", "2026-12-23", "15:30:00"),
   ]);
   t.mock.timers.enable({ apis: ["Date"], now: enPuebla("2026-12-22", "15:00") });
   t.mock.method(console, "error", () => {});
-  base.sinAviso = [CITA];
+  base.sinAviso = [CITA, "a"];
   assert.deepEqual(await llamar(base), {
     status: 500,
-    cuerpo: { ok: false, reminders_1d: 1, reminders_1h: 1, failed: 1 },
+    cuerpo: { ok: false, reminders_1d: 1, reminders_1h: 1, failed: 2 },
   });
   assert.deepEqual(base.citas.map((c) => [c.id, c.reminder_1d_sent, c.reminder_1h_sent]), [
     [CITA, false, false],
     [OTRA, false, true],
-    ["a", true, false],
+    ["a", false, false],
+    ["b", true, false],
   ]);
 
-  // Con su bandera intacta, la corrida siguiente recoge solo la que falto.
+  // Media hora despues, el cron recoge la de manana que falto, y solo esa. La de 1 hora ya no
+  // sale: faltan 30 minutos y su aviso diria «en 1 hora».
   base.sinAviso = [];
   const previos = base.avisos.length;
-  assert.deepEqual(await llamar(base), { status: 200, cuerpo: { ok: true, reminders_1d: 0, reminders_1h: 1, failed: 0 } });
-  assert.deepEqual(base.avisos.slice(previos).map((aviso) => aviso.data), [{ appointment_id: CITA }, { appointment_id: CITA }]);
+  t.mock.timers.setTime(enPuebla("2026-12-22", "15:30").getTime());
+  assert.deepEqual(await llamar(base), { status: 200, cuerpo: { ok: true, reminders_1d: 1, reminders_1h: 0, failed: 0 } });
+  assert.deepEqual(base.avisos.slice(previos).map((aviso) => aviso.data), [{ appointment_id: "a" }, { appointment_id: "a" }]);
 });
 
 test("index.ts: si una lectura falla lo dice con un 500, y los recordatorios de la otra salen", async (t) => {

@@ -76,7 +76,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
   const tabs = <HomeTabs key="home-tabs" active={activeFeed} />;
   const locationPreview = activeFeed === "parati" ? (
     <section key="home-location" className="px-4 pt-4 pb-4"><div className="mx-auto max-w-7xl">
-      <LocationMapPreview initialPosition={initial?.userLat != null && initial?.userLng != null ? { lat: initial.userLat, lng: initial.userLng } : null} viewerScope={initial?.user?.id ?? "guest"} />
+      <LocationMapPreview initialPosition={initial?.userLat != null && initial?.userLng != null ? { lat: initial.userLat, lng: initial.userLng } : null} viewerScope={initial?.user?.id ?? "guest"} conLaPagina={!!seed} />
     </div></section>
   ) : null;
   if (!data) {

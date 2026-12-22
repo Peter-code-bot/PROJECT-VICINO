@@ -55,6 +55,11 @@ verificacion de la ruta no es opcional por otra razon: sin ella, cualquier POST 
 cuesta a la base un HMAC de hasta 3 MB y una lectura del Vault. Y cuando la ruta acepta y
 la base rechaza, no es un atacante: los dos secretos divergen, y se reporta.
 
+> Nota del 22-dic-2026: «la service_role no esta en Vercel» era la regla del repo cuando se
+> escribio este diseno y ya no lo es (la vigente esta en `openspec/project.md`, seccion 2).
+> El diseno no cambia: el webhook sigue sin sesion, con la llave anon, y el RPC es la
+> frontera.
+
 ## Datos
 
 ```

@@ -4,10 +4,9 @@ import { destinoSeguro } from "../auth/destino-seguro";
  * Ruta interna a la que lleva un enlace que abrio la app (App Link, Universal
  * Link o vicino://), o null si no hay que navegar.
  *
- * La usan los dos caminos de components/capacitor-init.tsx: el enlace que
- * llega con la app abierta (appUrlOpen) y el de arranque en frio
- * (getLaunchUrl). Las guardas de OAuth, FCM y /auth/callback van ANTES y no
- * pasan por aqui.
+ * La usa components/capacitor-init.tsx con cada enlace que le reparte
+ * enlaces-nativos.ts, tanto si llega con la app abierta como si la abrio. Los
+ * de OAuth, FCM y /auth/callback se apartan ANTES y no pasan por aqui.
  *
  * Devuelve pathname + search + hash COMPLETOS. Antes la raiz se reducia a la
  * query sola ('?feed=solicitudes'), y una URL relativa que empieza por '?' se

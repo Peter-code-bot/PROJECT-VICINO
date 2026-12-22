@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   aUtcDesdePuebla,
+  diaAnterior,
+  diaSiguiente,
   finDelEvento,
   formatoFechaHoraPuebla,
   formatoFechaPuebla,
@@ -33,6 +35,16 @@ test("formato DD/MM/YYYY y 12 h", () => {
   assert.equal(formatoHoraPuebla(aUtcDesdePuebla("2026-12-24", "00:05")), "12:05 a.m.");
   assert.equal(formatoHoraPuebla(aUtcDesdePuebla("2026-12-24", "12:00")), "12:00 p.m.");
   assert.equal(formatoHoraPuebla(aUtcDesdePuebla("2026-12-24", "09:07")), "9:07 a.m.");
+});
+
+test("el dia anterior y el siguiente, tambien al cambiar de mes, de año y en bisiesto", () => {
+  for (const [dia, siguiente] of [
+    ["2026-12-22", "2026-12-23"], ["2026-12-31", "2027-01-01"], ["2027-02-28", "2027-03-01"],
+    ["2028-02-28", "2028-02-29"], ["2028-02-29", "2028-03-01"],
+  ] as const) {
+    assert.equal(diaSiguiente(dia), siguiente);
+    assert.equal(diaAnterior(siguiente), dia);
+  }
 });
 
 test("fin por defecto: 4 h despues del inicio", () => {

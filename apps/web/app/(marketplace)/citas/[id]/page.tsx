@@ -15,7 +15,8 @@ import {
 } from "lucide-react";
 import { primaryCategorySlug } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
-import { diaSiguiente, partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
+import { citaPasada } from "@/lib/citas/pasada";
+import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { CancelAppointmentButton } from "@/components/appointments/cancel-appointment-button";
@@ -96,9 +97,11 @@ export default async function CitaDetailPage({ params }: PageProps) {
   const durationMin = ((eh ?? 0) * 60 + (em ?? 0)) - ((sh ?? 0) * 60 + (sm ?? 0)) + (pasaDeMedianoche ? 24 * 60 : 0);
 
   const ahora = partesEnPuebla(new Date().toISOString());
-  const termina = pasaDeMedianoche ? diaSiguiente(cita.appointment_date) : cita.appointment_date;
-  const isPast = `${termina} ${cita.appointment_end}` < `${ahora.fecha} ${ahora.hora}`;
+  const isPast = citaPasada(cita, ahora);
   const isUpcoming = cita.status === "confirmed" && !isPast;
+  // Solo antes de que empiece: despues, cancelAppointment la rechaza.
+  const sePuedeCancelar = isUpcoming
+    && `${cita.appointment_date} ${cita.appointment_start.slice(0, 5)}` > `${ahora.fecha} ${ahora.hora}`;
   const isCompleted = cita.status === "completed";
 
   // El destino de "Dejar resena", si es que existe algo que resenar.
@@ -256,7 +259,7 @@ export default async function CitaDetailPage({ params }: PageProps) {
 
       {/* Acciones */}
       <div className="space-y-3">
-        {isUpcoming && <CancelAppointmentButton appointmentId={cita.id} />}
+        {sePuedeCancelar && <CancelAppointmentButton appointmentId={cita.id} />}
 
         {isCompleted && product && hrefResena && (
           <Link

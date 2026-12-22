@@ -82,6 +82,10 @@ const withPWA = withPWAInit({
   reloadOnOnline: false,
   extendDefaultRuntimeCaching: true,
   workboxOptions: {
+      // Vercel pide cada archivo del codigo con ?dpl=<publicacion>, y su nombre ya lleva la huella del
+      // contenido. Sin ignorarlo, cada publicacion bajaba otra vez lo que el telefono ya tenia.
+      // Esta lista reemplaza la de workbox: por eso repite sus dos primeras.
+      ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^dpl$/],
       runtimeCaching: [
         {
           // These POST responses contain private viewer context or buyer maps.
@@ -329,13 +333,10 @@ const cspDirectives = [
   // envelopes directo al ingest, sin pasar por el tunel. Sin esta entrada, la
   // CSP apagaria el Sentry del movil.
   //
-  // capacitor://localhost: la app del iPhone lee de ahi el video que preparo
-  // (lib/media/native-video.ts). En Android esa direccion es la del sitio.
-  //
   // blob: aqui y *.apple-mapkit.com en frame-src y worker-src los documenta
   // Apple para MapKit JS. La libreria se actualiza sola (mk/5.x.x): va completo
   // aunque la version de hoy no los use todos.
-  `connect-src 'self' blob: https://*.supabase.co wss://*.supabase.co https://*.upstash.io https://*.apple-mapkit.com https://*.apple.com https://*.ingest.us.sentry.io https://api.stripe.com capacitor://localhost${conexionesLocales}`,
+  `connect-src 'self' blob: https://*.supabase.co wss://*.supabase.co https://*.upstash.io https://*.apple-mapkit.com https://*.apple.com https://*.ingest.us.sentry.io https://api.stripe.com${conexionesLocales}`,
   "frame-src 'self' https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://*.apple-mapkit.com",
   "worker-src 'self' blob: https://*.apple-mapkit.com",
   "manifest-src 'self'",

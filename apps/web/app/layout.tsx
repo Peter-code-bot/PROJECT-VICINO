@@ -82,6 +82,9 @@ export const metadata: Metadata = {
     images: ["/og-image.jpg"],
   },
   manifest: "/manifest.json",
+  // El iPhone convierte en enlaces los numeros que parecen telefonos, antes de que React
+  // cargue: el texto deja de coincidir con el del servidor y la pantalla se repinta entera.
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {

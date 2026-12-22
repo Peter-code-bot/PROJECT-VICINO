@@ -6,16 +6,44 @@ import { VIDEO_INPUT_MAX_BYTES, VIDEO_MAX_SECONDS, VIDEO_OUTPUT_MAX_BYTES } from
 interface NativeVideoPlugin {
   begin(options: { size: number }): Promise<{ id: string }>;
   writeChunk(options: { id: string; offset: number; data: string }): Promise<void>;
-  finish(options: { id: string }): Promise<{ uri: string; size: number; duration: number }>;
+  /** Android answers with the uri of its file. iPhone without it: the video is read with readChunk. */
+  finish(options: { id: string }): Promise<{ uri?: string; size: number; duration: number }>;
+  readChunk(options: { id: string; offset: number }): Promise<{ data: string }>;
   cancel(options: { id: string }): Promise<void>;
   addListener(event: 'progress', listener: (event: { id: string; progress: number }) => void): Promise<PluginListenerHandle>;
 }
 
 const NativeVideo = registerPlugin<NativeVideoPlugin>('VicinoVideo');
-// Never put a full video in a bridge message (or a data URL). Only one chunk is live.
+// Never put a full video in a bridge message (or a data URL), in either direction.
 const CHUNK_BYTES = 192 * 1024;
 let running = false;
 const abortError = () => new DOMException('Preparación de video cancelada', 'AbortError');
+
+/** Android serves the file from the site's own address, so the page can fetch it. */
+async function fetchOutput(output: string, id: string, signal?: AbortSignal): Promise<Blob> {
+  // The native plugin only exports its own internal cache; no remote URLs or caller paths.
+  const uri = new URL(output);
+  if (uri.protocol !== 'file:' || uri.host || !uri.pathname.endsWith(`/vicino-video/${id}/output.mp4`)) {
+    throw new Error('Ruta de video inválida.');
+  }
+  const response = await fetch(Capacitor.convertFileSrc(output), { signal });
+  if (!response.ok) throw new Error('No se pudo leer el video preparado.');
+  return response.blob();
+}
+
+/** iPhone does not let an https page read capacitor:// files: the video comes back like it went. */
+async function readOutput(id: string, size: number, checkAbort: () => void): Promise<Blob> {
+  const parts: BlobPart[] = [];
+  for (let offset = 0; offset < size;) {
+    checkAbort();
+    const { data } = await NativeVideo.readChunk({ id, offset });
+    const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+    if (!bytes.length) throw new Error('Video preparado incompleto.');
+    parts.push(bytes);
+    offset += bytes.length;
+  }
+  return new Blob(parts);
+}
 
 /** null means an older native build/web browser; callers must then use server preparation. */
 export async function compressNativeVideo(
@@ -59,14 +87,9 @@ export async function compressNativeVideo(
         !Number.isSafeInteger(output.size) || output.size <= 0 || output.size > VIDEO_OUTPUT_MAX_BYTES) {
       throw new Error('El video preparado excede los límites permitidos.');
     }
-    // The native plugin only exports its own internal cache; no remote URLs or caller paths.
-    const uri = new URL(output.uri);
-    if (uri.protocol !== 'file:' || uri.host || !uri.pathname.endsWith(`/vicino-video/${id}/output.mp4`)) {
-      throw new Error('Ruta de video inválida.');
-    }
-    const response = await fetch(Capacitor.convertFileSrc(output.uri), { signal: options.signal });
-    if (!response.ok) throw new Error('No se pudo leer el video preparado.');
-    const blob = await response.blob();
+    const blob = output.uri === undefined
+      ? await readOutput(id, output.size, checkAbort)
+      : await fetchOutput(output.uri, id, options.signal);
     checkAbort();
     if (blob.size !== output.size || blob.size > VIDEO_OUTPUT_MAX_BYTES) throw new Error('Video preparado incompleto.');
     options.onProgress?.(1);

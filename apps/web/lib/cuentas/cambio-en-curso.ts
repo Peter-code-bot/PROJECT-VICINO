@@ -7,7 +7,8 @@
  * cookie caduco), pero durante un cambio de cuenta la navegacion la pone quien
  * cambia, y tiene que ser blanda por la carrera de la cookie en iOS
  * (components/auth/oauth-url-listener.tsx). Mientras la marca este puesta, el
- * proveedor no navega.
+ * proveedor no navega. Ese mismo oyente la pone mientras un enlace abre sesion,
+ * con un texto que no es ninguna cuenta: RegistroCuentaActiva la quita al volver.
  *
  * Vive en sessionStorage (muere con la pestaña, no puede quedar pegada entre
  * arranques) con un respaldo en memoria para WebViews sin almacenamiento, y

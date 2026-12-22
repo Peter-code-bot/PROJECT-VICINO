@@ -54,6 +54,8 @@ async function abrir({ archivo, exporta, app = false, direccion = "/login", goog
       },
     },
     globales: {
+      // Sin `unref`, los 10 s de espera retienen el proceso de pruebas.
+      setTimeout: (tarea: () => void, ms: number) => setTimeout(tarea, ms).unref(),
       window: {
         history: { replaceState: (_estado: unknown, _titulo: string, ruta: string) => { actual = new URL(ruta, actual); } },
         addEventListener: (nombre: string, atender: (evento: { persisted: boolean }) => void) => oyentes.set(nombre, atender),
@@ -93,6 +95,24 @@ for (const nombre of ["Google", "Continuar con Apple"]) {
     }
   });
 }
+
+test("en la app, si la ventana no se abre y nadie contesta, a los 10 s se puede repetir", async (t) => {
+  // En Android puede pasar al tocar de nuevo justo después de cerrarla: la ventana que se
+  // destruye borra a quién avisar y `Browser.open` no contesta nunca.
+  const google = espia<[string?]>();
+  const pantalla = await abrir({
+    ...LOGIN, app: true,
+    google: (destino) => { google(destino); return new Promise(() => undefined); },
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  void pantalla.tocar("Google");
+  t.mock.timers.tick(9_999);
+  assert.deepEqual(pantalla.apagados(), ["Google", "Continuar con Apple"]);
+  t.mock.timers.tick(1);
+  assert.deepEqual(pantalla.apagados(), []);
+  void pantalla.tocar("Google");
+  assert.equal(google.llamadas.length, 2);
+});
 
 test("en la web, la espera de un intento que ya terminó no suelta el siguiente", async (t) => {
   const pantalla = await abrir(LOGIN);
