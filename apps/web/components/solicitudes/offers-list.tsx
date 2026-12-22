@@ -145,7 +145,7 @@ export function OffersList({
     setMessage("");
     setPrice("");
     setSubmitting(false);
-    if (yaHabia) toast.info("Ya tenías una oferta en esta solicitud y se queda esa; la de ahora no se guardó. Revísala en la lista.");
+    if (yaHabia) toast.info("La de ahora no se guardó: ya tenías una oferta en esta solicitud y se queda esa. Revísala en la lista.");
     else toast.success("Oferta enviada");
     // El numero de ofertas del titulo lo pinta el servidor.
     router.refresh();

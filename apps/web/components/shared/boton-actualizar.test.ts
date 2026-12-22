@@ -48,7 +48,7 @@ test("Verificación: si la solicitud ya no está, el error trae el botón", asyn
           // La fila no aparece ni para leerla ni para guardarla: la borraron desde otro lado.
           from: () => ({
             select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { status: "pending" }, error: null }) }) }),
-            update: () => ({ eq: () => ({ or: () => ({ select: async () => ({ data: [], error: null }) }) }) }),
+            update: () => ({ eq: () => ({ select: async () => ({ data: [], error: null }) }) }),
           }),
         }),
       },

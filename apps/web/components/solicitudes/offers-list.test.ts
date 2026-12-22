@@ -174,7 +174,7 @@ test("si la oferta se guardó y se perdió la respuesta, al repetirla se cierra 
   solicitud.fallar(rechazo("23505"));
   const { avisos, botones } = await solicitud.ofertar("50");
   assert.deepEqual(avisos, [
-    "Ya tenías una oferta en esta solicitud y se queda esa; la de ahora no se guardó. Revísala en la lista.",
+    "La de ahora no se guardó: ya tenías una oferta en esta solicitud y se queda esa. Revísala en la lista.",
     "se actualiza la página",
   ]);
   assert.deepEqual(botones, [], "ni formulario ni otra oferta");

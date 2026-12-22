@@ -899,7 +899,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">
                 {isEdit
                   ? "No se puede cambiar después de publicar."
-                  : "Puede que ya se haya publicado así, y después no se puede cambiar. Para elegir otro, sal y vuelve a entrar a «Vender»."}
+                  : "Puede que ya se haya publicado así, y después no se puede cambiar. Para elegir otro, sal y vuelve a entrar a «Vender»; lo que escribiste no se guarda."}
               </p>
             </div>
           </div>

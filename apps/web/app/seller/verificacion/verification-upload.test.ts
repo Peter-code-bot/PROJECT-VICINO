@@ -34,12 +34,6 @@ test("a quien ya está aprobado no le dice que lo aprobó la IA", async () => {
 
 const reposo = (ms = 5) => new Promise((seguir) => setTimeout(seguir, ms));
 
-interface Cambio {
-  eq: () => Cambio;
-  or: (filtro: string) => Cambio;
-  select: () => Promise<{ data: Array<{ id: string }>; error: null }>;
-}
-
 /**
  * La pantalla montada; `consentir` es lo que hace la acción del consentimiento y
  * `fila`, lo que ya trae la solicitud al abrirla (null: todavía no hay).
@@ -84,22 +78,9 @@ async function montar(
                 }),
               }),
               update: (datos: Record<string, unknown>) => {
-                let salvoAprobada = false;
-                const consulta: Cambio = {
-                  eq: () => consulta,
-                  or: (filtro) => {
-                    assert.equal(filtro, "status.is.null,status.neq.approved");
-                    salvoAprobada = true;
-                    return consulta;
-                  },
-                  select: async () => {
-                    if (salvoAprobada && base.status === "approved") return { data: [], error: null };
-                    guardados.push(datos);
-                    base.status = String(datos.status);
-                    return { data: [{ id: "fila" }], error: null };
-                  },
-                };
-                return consulta;
+                guardados.push(datos);
+                base.status = String(datos.status);
+                return { eq: () => ({ select: async () => ({ data: [{ id: "fila" }], error: null }) }) };
               },
               insert: (datos: Record<string, unknown>) => {
                 guardados.push(datos);
@@ -287,20 +268,13 @@ test("si sigue en revisión, la foto se sube directo", async () => {
   assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
 });
 
-test("si aprueban la verificación mientras sube la foto, pregunta antes de quitar la insignia", async () => {
+test("si aprueban la verificación mientras sube la foto, vuelve a revisión con la nueva y no se borra nada", async () => {
+  // La ruta es la misma: la foto nueva ya reemplazó a la aprobada, aunque esta pantalla no la conociera.
   const pantalla = await montar("pending");
   pantalla.base.alSubir = () => { pantalla.base.status = "approved"; };
   await pantalla.elegir();
-  assert.deepEqual(pantalla.guardados, [], "la aprobación se queda");
-  assert.ok(pantalla.aviso(), "pregunta");
-  assert.deepEqual(pantalla.borradas.llamadas, [[["u1/selfie"]]], "sin fila que la nombre, la foto no se queda");
-  assert.doesNotMatch(pantalla.leer(), /No encontramos tu verificación/);
-
-  pantalla.base.alSubir = () => {};
-  await pantalla.aviso()!.onConfirmar();
-  await reposo();
-  assert.equal(pantalla.subidas.llamadas.length, 2, "al confirmar se sube otra vez");
-  assert.deepEqual(pantalla.guardados.map(({ status }) => status), ["pending"]);
+  assert.deepEqual(pantalla.guardados.map(({ status, selfie_url }) => [status, selfie_url]), [["pending", "u1/selfie"]]);
+  assert.deepEqual(pantalla.borradas.llamadas, []);
 });
 
 test("dos toques seguidos suben una sola foto", async () => {
