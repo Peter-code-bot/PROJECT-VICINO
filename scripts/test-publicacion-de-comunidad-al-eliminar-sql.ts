@@ -376,7 +376,7 @@ async function main() {
       await db.exec("savepoint desestimar");
       for (const abierto of abiertos) await cerrar(abierto, "dismissed");
       const tomadas = (await tomas()).filter((f) => f.toma !== antes.get(f.id)).map((f) => f.id).sort();
-      // El hilo de un evento no se conserva, y eliminarlo espera a las filas de reports.
+      // El hilo de un evento, no: eliminarlo espera a las filas de reports.
       assert.deepEqual(tomadas, [id, suyo].sort());
     });
 

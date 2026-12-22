@@ -269,8 +269,8 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 BEGIN
-  -- El hilo de un evento no se conserva, y quien lo elimina toma la publicacion y luego sus
-  -- reportes: aqui seria al reves.
+  -- El hilo de un evento, no: quien lo elimina toma la publicacion y luego sus reportes
+  -- (hilo_pasa_sus_reportes), y aqui seria al reves.
   IF NOT EXISTS (SELECT 1 FROM public.community_events e WHERE e.post_id = NEW.target_id) THEN
     PERFORM vicino_guard.quitar_publicacion(NEW.target_id, true);
   END IF;
