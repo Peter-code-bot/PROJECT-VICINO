@@ -1,6 +1,6 @@
 /**
- * Administrar > Miembros e Invitar con los componentes de verdad y las acciones de servidor sustituidas: sin
- * servidor, sin cuentas y sin .env.
+ * Administrar > Miembros, Invitar y el formulario de un evento con los componentes de verdad, y las acciones de
+ * servidor y el mapa sustituidos: sin servidor, sin cuentas y sin .env.
  *
  * Una accion de servidor contesta { data } o { error }, y RECHAZA si la peticion no llega o el servidor cae. Aqui
  * cada llamada se queda esperando hasta que la prueba la contesta (`contestar`), asi que tambien se ve lo que pasa
@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { InvitacionFila } from "../components/comunidades/admin/invitacion-fila";
 import { siguienteCursorPersona, type CursorPersona } from "../lib/comunidades/cursor-persona";
+import type { EventoConFoto } from "../lib/comunidades/eventos/vista-evento";
 import type { MiembroComunidad, VetadoDeComunidad } from "../lib/comunidades/tipos";
 
 const web = path.resolve(__dirname, "..");
@@ -28,7 +29,9 @@ type Accion =
   | "quitarVeto"
   | "cargarInvitaciones"
   | "crearInvitacion"
-  | "revocarInvitacion";
+  | "revocarInvitacion"
+  | "crearEvento"
+  | "editarEvento";
 
 /** "rechaza" = la peticion no llego o el servidor cayo: la promesa de la accion se rompe. */
 type Respuesta = { data: unknown } | { error: string } | "rechaza";
@@ -49,6 +52,11 @@ type Ensayo = Window & {
   contestar: (accion: Accion, respuesta: Respuesta, cual: "primera" | "ultima") => Promise<boolean>;
   montarMiembros: (communityId: string, miembros: MiembroComunidad[]) => void;
   montarInvitar: (communityId: string, enlaces: InvitacionFila[]) => void;
+  montarEvento: (communityId: string, evento: EventoConFoto | null) => void;
+  moverPunto: (...direcciones: Array<string | null>) => Promise<void>;
+  quitarUbicacion: () => Promise<void>;
+  /** Los onChange distintos que ha recibido el mapa. */
+  alCambiarVistos: Set<unknown>;
 };
 
 /** Un modulo de acciones: cada llamada se anota y espera su respuesta. */
@@ -76,13 +84,37 @@ const SUSTITUTOS: Record<string, string> = {
     "crearInvitacion",
     "revocarInvitacion",
   ),
+  "@/app/(marketplace)/comunidades/acciones-eventos": moduloDeAcciones("crearEvento", "editarEvento"),
+  "@sentry/nextjs": `
+    export const getClient = () => undefined;
+    export const captureException = () => {};
+    export const captureMessage = () => {};`,
+  "@sentry/capacitor": "export {};",
+  "@sentry/react": "export {};",
+  // El mapa no se pinta: se queda con el primer onChange que recibe, como el de verdad en sus callbacks, y la prueba
+  // lo llama (moverPunto).
+  "@/components/map/location-picker": `
+    import { useState } from "react";
+    export default function LocationPicker({ onChange }) {
+      const [alCambiar] = useState(() => onChange);
+      window.alCambiarLugar = alCambiar;
+      window.alCambiarVistos.add(onChange);
+      return null;
+    }`,
 };
 
 const ENTRADA = `
+  import { StrictMode } from "react";
   import { createRoot } from "react-dom/client";
+  import { PUBLIC_LOCATION_FALLBACK } from "@vicino/shared";
   import { InvitarSeccion } from "./components/comunidades/admin/invitar-seccion";
   import { MiembrosSeccion } from "./components/comunidades/admin/miembros-seccion";
   import { usePadron } from "./components/comunidades/admin/use-padron";
+  import { EventoFormSheet } from "./components/comunidades/eventos/evento-form-sheet";
+
+  // Hasta el siguiente cuadro: lo que el componente hace al recibir algo ya esta pintado, y comprobar que algo NO
+  // cambio dice la verdad.
+  const siguienteCuadro = () => new Promise((listo) => requestAnimationFrame(() => setTimeout(listo)));
 
   window.avisos = [];
   window.llamadas = [];
@@ -99,9 +131,7 @@ const ENTRADA = `
     const [llamada] = pendientes.splice(lugar, 1);
     if (respuesta === "rechaza") llamada.rechazar(new TypeError("Failed to fetch"));
     else llamada.resolver(respuesta);
-    // Hasta el siguiente cuadro: lo que el componente hace al recibirla ya esta pintado, y comprobar que algo NO
-    // cambio dice la verdad.
-    await new Promise((listo) => requestAnimationFrame(() => setTimeout(listo)));
+    await siguienteCuadro();
     return true;
   };
 
@@ -114,6 +144,24 @@ const ENTRADA = `
     raiz.render(<Miembros communityId={communityId} miembros={miembros} />);
   window.montarInvitar = (communityId, items) =>
     raiz.render(<InvitarSeccion communityId={communityId} nombreComunidad="Vecinos" esPrivada iniciales={{ items }} />);
+
+  window.alCambiarVistos = new Set();
+  // Avisos del mapa, uno tras otro antes de que React pinte: cada uno trae la direccion del punto o, con null, la
+  // etiqueta generica de cuando no la tiene.
+  window.moverPunto = (...direcciones) => {
+    for (const direccion of direcciones) {
+      window.alCambiarLugar({ lat: 19.05, lng: -98.21, address: direccion ?? PUBLIC_LOCATION_FALLBACK });
+    }
+    return siguienteCuadro();
+  };
+  window.quitarUbicacion = () => {
+    window.alCambiarLugar(null);
+    return siguienteCuadro();
+  };
+  // Con StrictMode, React puede correr dos veces la funcion que calcula el estado (ver "dos avisos seguidos").
+  window.montarEvento = (communityId, evento) => raiz.render(
+    <StrictMode><EventoFormSheet communityId={communityId} evento={evento} open onClose={() => {}} /></StrictMode>
+  );
 `;
 
 let script: string;
@@ -596,4 +644,101 @@ test("Invitar: con una respuesta normal, con error o sin el, la lista solo se pi
     { tipo: "success", texto: "Enlace revocado" },
   ]);
   expect((await llamadas(page)).filter((l) => l.accion === "cargarInvitaciones")).toHaveLength(2);
+});
+
+// --- Evento: la direccion y el punto del mapa ----------------------------------------------------------------------
+
+const DEL_MAPA = "Av. Reforma 2, Puebla";
+const OTRA_DEL_MAPA = "Calle 5 de Mayo 10, Puebla";
+
+const EVENTO_GUARDADO: EventoConFoto = {
+  id: "e-1",
+  community_id: COMUNIDAD,
+  titulo: "Bazar de diciembre",
+  descripcion: "",
+  inicia_at: "2099-12-25T01:30:00.123456+00:00",
+  termina_at: null,
+  lugar_nombre: "Parque Juarez",
+  lugar_direccion: "Av. Juarez 1, Puebla",
+  lugar_lat: 19.04,
+  lugar_lng: -98.2,
+  foto_path: null,
+  cupo: null,
+  asistentes_count: 0,
+  yo_asisto: false,
+  cancelado_at: null,
+  post_id: null,
+};
+
+const direccion = (page: Page): Locator => page.getByLabel("Dirección (opcional)");
+
+/** El mapa avisa de un punto nuevo con su direccion, o sin ella (null); si son varios, van en el mismo lote. */
+const moverPunto = (page: Page, ...delMapa: Array<string | null>): Promise<void> =>
+  page.evaluate((avisosDelMapa) => (window as Ensayo).moverPunto(...avisosDelMapa), delMapa);
+
+async function abrirEvento(page: Page, evento: EventoConFoto | null): Promise<void> {
+  await page.evaluate(([id, e]) => (window as Ensayo).montarEvento(id, e), [COMUNIDAD, evento] as const);
+  await expect(direccion(page)).toHaveValue(evento?.lugar_direccion ?? "");
+}
+
+test("Evento: la direccion que puso el mapa se vacia con el punto nuevo, y vuelve si el mapa la encuentra", async ({
+  page,
+}) => {
+  await abrirEvento(page, null);
+  await moverPunto(page, DEL_MAPA);
+  await expect(direccion(page)).toHaveValue(DEL_MAPA);
+  await moverPunto(page, null);
+  await expect(direccion(page)).toHaveValue("");
+  await moverPunto(page, null);
+  await expect(direccion(page)).toHaveValue("");
+  await moverPunto(page, OTRA_DEL_MAPA);
+  await expect(direccion(page)).toHaveValue(OTRA_DEL_MAPA);
+  // El mapa guarda el onChange: es siempre el mismo.
+  expect(await page.evaluate(() => (window as Ensayo).alCambiarVistos.size)).toBe(1);
+});
+
+test("Evento: con dos avisos seguidos del mapa queda lo mismo que con uno tras otro", async ({ page }) => {
+  await abrirEvento(page, null);
+  // En el mismo lote React corre dos veces la funcion que calcula los valores: la segunda vez tiene que saber todavia
+  // que esa direccion la puso el mapa.
+  await moverPunto(page, DEL_MAPA, null);
+  await expect(direccion(page)).toHaveValue("");
+  await moverPunto(page, DEL_MAPA, null, OTRA_DEL_MAPA);
+  await expect(direccion(page)).toHaveValue(OTRA_DEL_MAPA);
+});
+
+test("Evento: lo escrito o corregido a mano se queda si el mapa no da direccion", async ({ page }) => {
+  await abrirEvento(page, null);
+  await direccion(page).fill("Frente al kiosco");
+  await moverPunto(page, null);
+  await expect(direccion(page)).toHaveValue("Frente al kiosco");
+  await moverPunto(page, DEL_MAPA);
+  await expect(direccion(page)).toHaveValue(DEL_MAPA);
+  await direccion(page).fill(`${DEL_MAPA}, local 3`);
+  await moverPunto(page, null);
+  await expect(direccion(page)).toHaveValue(`${DEL_MAPA}, local 3`);
+  // Escrita a mano despues, aunque sea igual a la que dio el mapa para otro punto.
+  await direccion(page).fill(DEL_MAPA);
+  await moverPunto(page, null);
+  await expect(direccion(page)).toHaveValue(DEL_MAPA);
+});
+
+test("Evento: al editar, la direccion guardada solo la cambia otra del mapa", async ({ page }) => {
+  await abrirEvento(page, EVENTO_GUARDADO);
+  await moverPunto(page, null);
+  await expect(direccion(page)).toHaveValue("Av. Juarez 1, Puebla");
+  await moverPunto(page, DEL_MAPA);
+  await expect(direccion(page)).toHaveValue(DEL_MAPA);
+  await moverPunto(page, null);
+  await expect(direccion(page)).toHaveValue("");
+});
+
+test("Evento: Quitar ubicacion deja la direccion en el campo", async ({ page }) => {
+  await abrirEvento(page, null);
+  await moverPunto(page, DEL_MAPA);
+  await page.evaluate(() => (window as Ensayo).quitarUbicacion());
+  await expect(direccion(page)).toHaveValue(DEL_MAPA);
+  // Sigue siendo la que puso el mapa: un punto nuevo sin direccion la vacia.
+  await moverPunto(page, null);
+  await expect(direccion(page)).toHaveValue("");
 });

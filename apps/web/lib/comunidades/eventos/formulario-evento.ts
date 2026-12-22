@@ -189,3 +189,19 @@ export function direccionDelBuscador(etiqueta: string): string | null {
   if (limpia === "" || limpia === PUBLIC_LOCATION_FALLBACK) return null;
   return limpia.slice(0, EVENTO_DIRECCION_MAX);
 }
+
+/**
+ * Lo que queda en el campo de la direccion al mover el punto. La direccion que
+ * da el mapa reemplaza a la que habia. Si no da ninguna, se vacia solo la que
+ * puso el mapa y nadie ha tocado, porque es la de otro punto: lo escrito o
+ * corregido a mano se queda. `puestaPorElMapa` es la que dio el mapa para el
+ * punto anterior, o null si no dio ninguna.
+ */
+export function direccionTrasMoverElPunto(
+  actual: string,
+  puestaPorElMapa: string | null,
+  delMapa: string | null,
+): string {
+  if (delMapa !== null) return delMapa;
+  return actual === puestaPorElMapa ? "" : actual;
+}

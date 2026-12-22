@@ -4,6 +4,7 @@ import { PUBLIC_LOCATION_FALLBACK } from "@vicino/shared";
 import {
   camposParaEnviar,
   direccionDelBuscador,
+  direccionTrasMoverElPunto,
   instanteParaEnviar,
   valoresIniciales,
   type ValoresEvento,
@@ -165,4 +166,34 @@ test("direccion del buscador: la etiqueta generica no es una direccion", () => {
   assert.equal(direccionDelBuscador("   "), null);
   assert.equal(direccionDelBuscador("  Av. Juarez 1, Puebla  "), "Av. Juarez 1, Puebla");
   assert.equal(direccionDelBuscador("x".repeat(250))?.length, 200);
+});
+
+// Lo que puso el mapa, lo que da para el punto nuevo y la guardada con el evento.
+const DEL_MAPA = "Av. Reforma 2, Puebla";
+const NUEVA = "Calle 5 de Mayo 10, Puebla";
+const GUARDADA = valoresIniciales(EVENTO).lugarDireccion;
+
+test("direccion tras mover el punto: la que da el mapa reemplaza a la que habia", () => {
+  assert.equal(direccionTrasMoverElPunto("", null, NUEVA), NUEVA);
+  assert.equal(direccionTrasMoverElPunto(DEL_MAPA, DEL_MAPA, NUEVA), NUEVA);
+  assert.equal(direccionTrasMoverElPunto("Frente al kiosco", null, NUEVA), NUEVA);
+  assert.equal(direccionTrasMoverElPunto("Av. Reforma 2, local 3", DEL_MAPA, NUEVA), NUEVA);
+  assert.equal(direccionTrasMoverElPunto(GUARDADA, null, NUEVA), NUEVA);
+});
+
+test("direccion tras mover el punto: si el mapa no da ninguna, la que puso el se vacia", () => {
+  assert.equal(direccionTrasMoverElPunto(DEL_MAPA, DEL_MAPA, null), "");
+  // Ya vacia, sigue vacia.
+  assert.equal(direccionTrasMoverElPunto("", null, null), "");
+  assert.equal(direccionTrasMoverElPunto("", DEL_MAPA, null), "");
+});
+
+test("direccion tras mover el punto: si el mapa no da ninguna, lo escrito a mano y lo guardado se quedan", () => {
+  assert.equal(direccionTrasMoverElPunto("Frente al kiosco", null, null), "Frente al kiosco");
+  assert.equal(direccionTrasMoverElPunto("Frente al kiosco", DEL_MAPA, null), "Frente al kiosco");
+  // La del mapa, corregida a mano: hasta un espacio de mas la hace otra.
+  assert.equal(direccionTrasMoverElPunto("Av. Reforma 2, local 3", DEL_MAPA, null), "Av. Reforma 2, local 3");
+  assert.equal(direccionTrasMoverElPunto(`${DEL_MAPA} `, DEL_MAPA, null), `${DEL_MAPA} `);
+  // La guardada con el evento: no se sabe quien la puso.
+  assert.equal(direccionTrasMoverElPunto(GUARDADA, null, null), GUARDADA);
 });

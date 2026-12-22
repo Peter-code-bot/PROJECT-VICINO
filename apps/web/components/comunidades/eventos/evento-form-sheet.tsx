@@ -17,6 +17,7 @@ import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import { borrarImagenesComunidad } from "@/lib/comunidades/media";
 import {
   direccionDelBuscador,
+  direccionTrasMoverElPunto,
   valoresIniciales,
   type ValoresEvento,
 } from "@/lib/comunidades/eventos/formulario-evento";
@@ -196,6 +197,10 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
   const [fase, setFase] = useState<Fase>("libre");
   const [error, setError] = useState<string | null>(null);
   const enviandoRef = useRef(false);
+  // La direccion que dio el mapa para el ultimo punto; null si no dio ninguna.
+  // La guardada con el evento cuenta como escrita a mano: no se sabe quien la
+  // puso, y el formulario no la borra solo.
+  const direccionDelMapaRef = useRef<string | null>(null);
 
   const ocupado = fase !== "libre";
   const urlNueva = fotoNueva?.url ?? null;
@@ -221,14 +226,25 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
 
   // Estable: LocationPicker la guarda en los callbacks del mapa.
   const alCambiarLugar = useCallback((sel: LocationSelection | null) => {
-    setValores((v) => {
-      // "Quitar ubicacion" quita el punto; la direccion escrita se queda.
-      if (!sel) return { ...v, lat: null, lng: null };
-      // Mientras el mapa busca la direccion de un punto manda una etiqueta
-      // generica: esa no pisa la que ya habia.
-      const direccion = direccionDelBuscador(sel.address);
-      return { ...v, lat: sel.lat, lng: sel.lng, lugarDireccion: direccion ?? v.lugarDireccion };
-    });
+    // "Quitar ubicacion" quita el punto; la direccion se queda.
+    if (!sel) {
+      setValores((v) => ({ ...v, lat: null, lng: null }));
+      return;
+    }
+    // Mientras el mapa busca la direccion de un punto manda una etiqueta
+    // generica, y si la encuentra vuelve a llamar. Entretanto, la que puso
+    // para el punto anterior ya no vale y se vacia; la escrita a mano se queda.
+    const delMapa = direccionDelBuscador(sel.address);
+    // La ref se lee y se cambia aqui, no dentro de setValores: React puede
+    // correr esa funcion dos veces.
+    const puestaPorElMapa = direccionDelMapaRef.current;
+    direccionDelMapaRef.current = delMapa;
+    setValores((v) => ({
+      ...v,
+      lat: sel.lat,
+      lng: sel.lng,
+      lugarDireccion: direccionTrasMoverElPunto(v.lugarDireccion, puestaPorElMapa, delMapa),
+    }));
   }, []);
 
   async function enviar(envio: EnvioEvento): Promise<void> {
