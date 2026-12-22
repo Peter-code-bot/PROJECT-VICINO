@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AuthApiError, AuthRetryableFetchError, type Session } from "@supabase/supabase-js";
-import { probarSesion, revocarSesion, type AuthAislado } from "./sesion-aislada";
+import { probarSesion, refrescarSesion, revocarSesion, type AuthAislado } from "./sesion-aislada";
 
 function sesion(sufijo: string): Session {
   return {
@@ -133,4 +133,83 @@ test("un token que ya no vale cuenta como revocado; la red conserva la entrada, 
   assert.deepEqual(rotados, ["refresh-nuevo"]);
   const lanza = await revocarSesion(tokens, undefined, authFalso({ setSession: "lanza" }).auth);
   assert.equal(lanza.ok, false);
+});
+
+test("refrescar llama solo a refreshSession con el refresh token", async () => {
+  const { auth, llamadas } = authFalso({});
+  const r = await refrescarSesion(tokens, auth);
+  assert.equal(r.ok, true);
+  if (r.ok) assert.equal(r.sesion.refresh_token, "refresh-refrescado");
+  assert.deepEqual(llamadas, ["refreshSession:refresh-viejo"]);
+});
+
+test("refrescar: 4xx es credencial; red, 408, 429, 5xx y tope son red", async () => {
+  const clase = async (refresh: AuthApiError | AuthRetryableFetchError | "lanza") => {
+    const r = await refrescarSesion(tokens, authFalso({ refresh }).auth);
+    return r.ok ? null : r.clase;
+  };
+  assert.equal(await clase(new AuthApiError("Already Used", 400, "refresh_token_already_used")), "credencial");
+  assert.equal(await clase(red()), "red");
+  assert.equal(await clase(new AuthApiError("timeout", 408, "request_timeout")), "red");
+  assert.equal(await clase(new AuthApiError("limite", 429, "over_request_rate_limit")), "red");
+  assert.equal(await clase(new AuthApiError("caido", 500, "unexpected_failure")), "red");
+  assert.equal(await clase("lanza"), "red");
+  const tope: AuthAislado = {
+    async setSession() {
+      throw new Error("no deberia llamarse");
+    },
+    async refreshSession() {
+      throw new DOMException("VICINO_AUTH_TIMEOUT", "TimeoutError");
+    },
+    async signOut() {
+      return { error: null };
+    },
+  };
+  const r = await refrescarSesion(tokens, tope);
+  assert.equal(r.ok === false && r.clase, "red");
+});
+
+test("refrescar sin error y sin sesion es red", async () => {
+  const auth: AuthAislado = {
+    async setSession() {
+      throw new Error("no deberia llamarse");
+    },
+    async refreshSession() {
+      return { data: { session: null }, error: null };
+    },
+    async signOut() {
+      return { error: null };
+    },
+  };
+  const r = await refrescarSesion(tokens, auth);
+  assert.equal(r.ok === false && r.clase, "red");
+});
+
+test("refrescar va en la misma cola que probar", async () => {
+  const orden: string[] = [];
+  let soltar!: () => void;
+  const detenida = new Promise<void>((r) => {
+    soltar = r;
+  });
+  const auth: AuthAislado = {
+    async setSession(t) {
+      orden.push(`setSession:${t.refresh_token}`);
+      return { data: { session: sesion("otra") }, error: null };
+    },
+    async refreshSession(t) {
+      orden.push(`refreshSession:${t.refresh_token}`);
+      await detenida;
+      return { data: { session: sesion("refrescada") }, error: null };
+    },
+    async signOut() {
+      return { error: null };
+    },
+  };
+  const refresco = refrescarSesion({ accessToken: "a", refreshToken: "refresh-lenta" }, auth);
+  const prueba = probarSesion({ accessToken: "b", refreshToken: "refresh-otra" }, auth);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(orden, ["refreshSession:refresh-lenta"], "la prueba espera al refresco");
+  soltar();
+  await Promise.all([refresco, prueba]);
+  assert.deepEqual(orden, ["refreshSession:refresh-lenta", "setSession:refresh-otra"]);
 });

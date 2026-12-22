@@ -403,7 +403,7 @@ export function AvisoPrivacidadCuerpo() {
             </table>
           </div>
           <p className="mt-3"><strong>Domicilio:</strong> Puebla de Zaragoza, Puebla, México.</p>
-          <p><strong>Autoridad de control:</strong> Instituto Nacional de Transparencia, Acceso a la Información y Protección de Datos Personales (INAI) — www.inai.org.mx — Tel. 800 835 4324.</p>
+          <p><strong>Autoridad de control:</strong> Instituto Nacional de Transparencia, Acceso a la Información y Protección de Datos Personales (INAI) — www.inai.org.mx — Tel. <a href="tel:8008354324" className="underline">800 835 4324</a>.</p>
         </section>
 
         {/* Cierre */}
