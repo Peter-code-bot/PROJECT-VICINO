@@ -167,8 +167,9 @@ export function ProductCard({
         "group relative block w-full min-w-0 overflow-hidden rounded-2xl product-card-custom transition-all duration-300",
         "hover:-translate-y-0.5"
       )}
+      draggable={false}
     >
-      <div ref={imageWrapperRef} className="relative aspect-square overflow-hidden bg-bg-elev-2">
+      <div ref={imageWrapperRef} className="foto-sin-menu relative aspect-square overflow-hidden bg-bg-elev-2">
         <FotoPublicacion
           src={imagen && posterUrl(imagen)}
           alt={titulo}
@@ -202,6 +203,7 @@ export function ProductCard({
              de COBERTURA y no el de la caja. */
           sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
           priority={priority}
+          draggable={false}
           hueco={
             <div className="flex h-full items-center justify-center">
               <div className="text-center">
