@@ -348,7 +348,9 @@ Componente cliente sin UI montado en `app/(marketplace)/layout.tsx` (con
    `username`; se pasan por props, no se vuelve a pedir). Así la cuenta activa
    **siempre** tiene en la bóveda su último refresh token, y "agregar cuenta"
    por cualquier camino (contraseña, Google, Apple, registro nuevo) queda
-   registrado **sin que login-form tenga que saber de la bóveda**.
+   registrado **sin que login-form tenga que saber de la bóveda**. Solo si la
+   cookie de sesión sigue en el navegador: un aviso que llega con la sesión ya
+   cerrada no repone la entrada.
 2. **Cierra el "cambio en curso"** (ver abajo) cuando el `user.id` montado es el
    que se esperaba. Si el que aparece es el anterior (la cookie se pisó a
    mitad, caso raro que se explica en la tabla de fallos), vuelve a aplicar
@@ -467,17 +469,18 @@ Con D3=(a):
 
 ```
 cerrarSesion({ todas? }):
+  si todas: revocar cada dormida con el cliente aislado (ver "Salir de todas las cuentas")
   fcm_token de A → NULL                (igual que hoy)
-  si todas: revocar cada dormida con el cliente aislado (mejor esfuerzo, Sentry warning con userId)
   siguiente = todas ? null : cuentaMasReciente(sin A)
-  si hay siguiente → marcarCambioEnCurso(siguiente)   ANTES de signOut: el SIGNED_OUT
+  si hay siguiente → marcarCambioEnCurso(A)           ANTES de signOut: el SIGNED_OUT
                                                       llegaría a session-data-provider
                                                       y sin marca haría la navegación dura a /login
   signOut()                            (global, igual que hoy: revoca A en todos los dispositivos)
   si error → desmarcar y devolver mensaje              (igual que hoy)
   quitarDeBoveda(A); si todas: vaciarBoveda()
   si no hay siguiente → router.push("/login") + refresh (igual que hoy)
-  si hay → aplicarCuenta(siguiente)    (pasos 3, 4, 6 y 7; no hay A que guardar)
+  si hay → marcarCambioEnCurso(siguiente) y aplicarCuenta(siguiente)
+                                       (pasos 3, 4, 6 y 7; no hay A que guardar)
     ok → toast "Ahora estás en X", refresh + replace("/perfil")
     falla → desmarcar, toast con el motivo, /login
 ```
@@ -505,17 +508,25 @@ siguiente: sin ella, `session-data-provider` navega a `/login` a los 1.5 s del
 sesión sigue viva y su entrada vuelve con la siguiente renovación o carga; hasta
 entonces la hoja "Cuentas" no enseña la cuenta activa.
 
+La marca lleva la cuenta que se cierra hasta que se cierra, y solo entonces la
+siguiente. Si la página se recarga, `RegistroCuentaActiva` pasa a la que diga la
+marca: antes de cerrarse, la persona sigue en su cuenta; después, llega a la
+siguiente.
+
 **"Salir de todas las cuentas"**: fila propia en el grupo "Sesión" de
 `/configuracion` (junto a `LogoutSection`) y al final de la hoja. Revoca cada
 cuenta dormida con el cliente aislado, luego la activa con `signOut()`, vacía
-la bóveda y va a `/login`. Si alguna revocación de las dormidas falla por red,
-**se sigue igual** y se reporta a Sentry: el objetivo de quien pulsa esto es
-que el teléfono quede limpio, y eso se cumple vaciando la bóveda. La sesión
-que no se pudo revocar **no caduca sola** (las sesiones son indefinidas en
-prod), así que el fallo se reporta con `level: "warning"` y el `userId`, para
-poder revocarla a mano desde el panel de Auth si hace falta. Es el único sitio
-del diseño donde se acepta dejar un token vivo, y es porque la alternativa
-(negarse a limpiar el teléfono mientras no haya red) es peor.
+la bóveda y va a `/login`. Mientras revoca las dormidas la marca está puesta: si
+en ese rato se pierde la cookie de la activa, nada recarga la página a medias.
+Una sesión que no se revoca **no caduca sola** (las sesiones son indefinidas en
+prod), así que la cuenta que falla no se borra de la bóveda y se reporta con
+`level: "warning"`, sin su id. Lo que sigue depende de la cookie de la activa:
+
+- Sigue ahí: se para, se dice qué cuentas faltan y la activa queda intacta, con
+  su push. Repetirlo es seguro.
+- Ya no está: no hay sesión a la que volver. Se cierra la activa con su copia y se
+  va a `/login`, con el aviso de cuáles faltan. Son las únicas que quedan en la
+  lista, y ahí tienen "Quitar".
 
 ## El cliente aislado — `lib/cuentas/sesion-aislada.ts`
 
@@ -588,9 +599,13 @@ despedida); al volver a `/login` aparecen en "Continuar como" (T-32).
 | Agregar | Entra con la **misma** cuenta A | Vuelve a `/perfil` como A | `RegistroCuentaActiva` actualiza la entrada de A, no la duplica (clave = `userId`) |
 | Quitar | Red | "No se pudo quitar. Revisa tu conexión." | La entrada sigue |
 | Quitar | 400/401 | Se quita sin aviso | Entrada fuera; no había nada que revocar |
+| Quitar | `localStorage` no deja escribir | "La sesión de B ya se cerró, pero la cuenta sigue guardada en este dispositivo. Inténtalo de nuevo." | Sesión revocada; la entrada sigue, y repetirlo la quita |
 | Cerrar sesión | `signOut()` de A falla por red | Mensaje de hoy | Sigue en A; su entrada vuelve a la bóveda con la siguiente renovación o carga |
 | Cerrar sesión | No hay cookie, o se pierde en el camino | Nada, o "Saliste en este dispositivo, pero no pudimos cerrar tus sesiones en los demás…" si Auth no lo confirma | A fuera de la bóveda |
 | Cerrar sesión | A cerrada, pero `cambiarACuenta(siguiente)` falla | "Vuelve a entrar en @b" en `/login` | Siguiente fuera de la bóveda si fue 400/401; dentro si fue red |
+| Cerrar sesión | La página se recarga antes de que A se cierre | Sigue en A | No se pasa a la siguiente; la entrada de A vuelve al cargar |
+| Salir de todas | Una dormida no se pudo revocar | "No se pudo salir de B. Revisa tu conexión e inténtalo de nuevo." | En A, con su push; B sigue en la bóveda |
+| Salir de todas | Lo mismo, y la cookie de A se perdió en el camino | `/login`, con "No se pudo salir de B. Revisa tu conexión y toca «Quitar» en la lista." | A cerrada y fuera; solo queda B |
 
 Sobre la rotación concurrente (fila 5): el proxy refresca la cookie en el
 servidor cuando el access token caduca. El paso 1 (`getSession()` justo antes
@@ -710,7 +725,9 @@ quiera ahí tiene "Quitar" en cada fila, con la misma confirmación que en
 
 Una entrada a la vez: mientras entra una de la lista no se puede enviar el
 formulario ni abrir Google o Apple, y al revés. Con dos, la cookie se queda con la
-última en contestar y la pantalla puede enseñar la otra.
+última en contestar y la pantalla puede enseñar la otra. Si a los 10 s de haber
+entrado la pantalla sigue ahí, la navegación se perdió: se libera, como al abrir
+Google.
 
 ## Qué NO se toca
 

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { App } from "@capacitor/app";
+import type { PluginListenerHandle } from "@capacitor/core";
 import { toast } from "sonner";
 import {
   BellRing,
@@ -20,7 +22,19 @@ import {
   type EstadoPermisoPush,
 } from "@/hooks/usePushNotifications";
 import type { ClaveNotificacion } from "@/lib/notificaciones/claves";
+import { conTope } from "@/lib/auth/con-tope";
+import { avisarError, pideActualizar } from "@/lib/avisar-error";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { guardarPreferenciaNotificacion } from "./actions";
+
+/**
+ * Lo que se dice cuando la peticion se corta o no contesta. No afirma que fallo:
+ * la escritura pudo llegar y perderse solo la respuesta. Repetirla no hace dano
+ * —guarda el mismo valor en la misma clave—, asi que se ofrece reintentar. Dice
+ * de que habla porque puede salir cuando ya se esta en otra pantalla.
+ */
+const SIN_CONFIRMAR =
+  "No pudimos confirmar que se guardó tu preferencia. Revisa tu conexión e inténtalo de nuevo.";
 
 /**
  * El catalogo visual: como se cuenta cada tipo. QUE tipos existen lo decide
@@ -126,13 +140,38 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
 
   useEffect(() => {
     let vivo = true;
-    void leerPermisoPush().then((estado) => {
-      // Sin este guard, una respuesta que llega despues de salir de la pantalla
-      // escribe estado en un componente desmontado.
-      if (vivo) setPermiso(estado);
-    });
+    const leer = () => {
+      void leerPermisoPush().then((estado) => {
+        // Sin este guard, una respuesta que llega despues de salir de la pantalla
+        // escribe estado en un componente desmontado.
+        if (vivo) setPermiso(estado);
+      });
+    };
+    leer();
+
+    // Y OTRA VEZ AL VOLVER A LA APP. El permiso se cambia en Ajustes del
+    // sistema, fuera de aqui, y esta pantalla sigue montada mientras tanto: con
+    // una sola lectura, quien iba a Ajustes a encenderlo —que es justo lo que le
+    // pide el aviso rojo— volvia a un aviso que seguia diciendo «bloqueadas».
+    // Es el mismo evento con el que usePushNotifications vuelve a registrar el
+    // telefono; en el navegador lo emite el propio plugin al mostrarse la pestaña.
+    let oyente: PluginListenerHandle | undefined;
+    void App.addListener("appStateChange", ({ isActive }) => {
+      if (isActive) leer();
+    }).then(
+      (asa) => {
+        // La pantalla pudo cerrarse mientras el plugin contestaba.
+        if (vivo) oyente = asa;
+        else void asa.remove();
+      },
+      () => {
+        // Sin el plugin la pantalla queda como antes: con la lectura de entrada.
+      },
+    );
+
     return () => {
       vivo = false;
+      void oyente?.remove();
     };
   }, []);
 
@@ -162,7 +201,12 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
     setPreferencias((previas) => ({ ...previas, [clave]: deseado }));
     setEnVuelo((previas) => (previas.includes(clave) ? previas : [...previas, clave]));
 
-    const resultado = await guardarPreferenciaNotificacion(clave, deseado);
+    // La accion devuelve { error } cuando dice que no, pero LANZA si la peticion
+    // se corta o si la pagina es de una version anterior, y sin señal puede pasar
+    // minutos sin contestar ni fallar: de ahi el tope. Sin las dos cosas, nada de
+    // lo de abajo corria: el interruptor se quedaba movido, apagado y girando,
+    // sin aviso, diciendo algo que la cuenta no tenia guardado.
+    const resultado = await sinLanzar(conTope(guardarPreferenciaNotificacion(clave, deseado)), SIN_CONFIRMAR);
 
     // Ya hay otra llamada mas nueva para esta clave: ella manda. Ni se apaga su
     // spinner, ni se revierte la pantalla a un valor que nadie pidio, ni se
@@ -176,6 +220,12 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
     // Se revierte SOLO esta clave, no el objeto entero: restaurar la foto
     // completa borraria lo que otro interruptor haya guardado mientras tanto.
     setPreferencias((previas) => ({ ...previas, [clave]: !deseado }));
+    // Desde una pagina de la version anterior repetir da lo mismo cuantas veces
+    // se haga: ahi el boton que sirve es el de actualizar.
+    if (pideActualizar(resultado.error)) {
+      avisarError(resultado.error);
+      return;
+    }
     const idAviso = toast.error(resultado.error, {
       action: {
         label: "Reintentar",

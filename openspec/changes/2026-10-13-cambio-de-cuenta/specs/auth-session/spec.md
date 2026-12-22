@@ -103,7 +103,9 @@ tokens into an isolated supabase-js client (in-memory storage, own
 session. If loading rotated the refresh token, the rotated tokens SHALL be
 written to the vault before `/logout` is called. On a credential verdict from
 `/token` the entry is removed without revocation; on network error the entry
-is kept and the user is told to retry.
+is kept and the user is told to retry. If the session was revoked but the vault
+cannot be written, the user SHALL be told that the account is still stored, and
+retrying SHALL remove it.
 
 ## ADDED Requirement: Logout is account-aware
 
@@ -111,17 +113,19 @@ WHEN the active account signs out successfully and other accounts remain in
 the vault, the system SHALL switch to the most recently used one instead of
 navigating to `/login`, and SHALL set the switch-in-progress marker BEFORE calling
 `signOut()` so the `SIGNED_OUT` event does not trigger a hard navigation. The
-confirmation dialog SHALL say which account comes next and offer "Salir de
-todas las cuentas". "Salir de todas las cuentas" SHALL revoke every stored
-session BEFORE signing out the active one; if any revocation fails, it SHALL
-stop, keep the failed entries and the active session, and tell the user to
-retry. Only when all are revoked does it sign out the active one, empty the
-vault and navigate to `/login`.
+marker SHALL carry the account that is signing out until it is signed out, and
+only then the next one. The confirmation dialog SHALL say which account comes
+next and offer "Salir de todas las cuentas". "Salir de todas las cuentas" SHALL
+revoke every stored session BEFORE signing out the active one, with the marker
+set meanwhile; if any revocation fails, it SHALL stop, keep the failed entries
+and the active session, and tell the user to retry. Only when all are revoked
+does it sign out the active one, empty the vault and navigate to `/login`.
 
 The account that signs out is the one the screen shows, whatever the cookie says.
 With "Cerrar sesión" the system SHALL remove it from the vault when the user taps,
 before any call to Auth. It SHALL never offer it on `/login` after a sign-out that
-reached `/login`.
+reached `/login`. An auth event that arrives once the session cookie is gone SHALL
+NOT put the account back into the vault.
 
 ### Scenario: There is no session cookie any more
 
@@ -135,6 +139,20 @@ reached `/login`.
 - GIVEN the screen shows account A and another tab already switched to B
 - WHEN the user taps "Cerrar sesión"
 - THEN A is signed out with the tokens the vault had, and B's session is not touched
+
+### Scenario: The page reloads before the account is signed out
+
+- GIVEN accounts A (active) and B (stored), and the user tapped "Cerrar sesión" in A
+- WHEN the page reloads and A's session cookie is still there
+- THEN the user is still in A, A is back in the vault, and the system does not switch to B
+
+### Scenario: The active session goes away during "Salir de todas las cuentas"
+
+- GIVEN the stored sessions are being revoked
+- WHEN A's session cookie goes away
+- THEN the page does not reload until every stored session has been tried
+- AND A is signed out with the tokens the vault had, and the user lands on `/login`
+- AND if any revocation failed, only those accounts stay in the vault and the user is told which ones
 
 ## ADDED Requirement: Accounts are reachable on a computer
 
@@ -157,6 +175,7 @@ recently used first, each with its email. It SHALL NOT ask for the password.
 - AND navigates to the `next` of the address once it is checked by `destinoAutenticadoSeguro`, or loads that address anew if the redirects could not be forgotten
 - AND meanwhile no other account can be tapped, the form is not sent, and Google and Apple cannot be opened
 - AND the list cannot be tapped while the form is being sent or a provider is being opened
+- AND if the page is still there 10 s after entering, everything can be tapped again
 
 ### Scenario: Removing a stored account
 

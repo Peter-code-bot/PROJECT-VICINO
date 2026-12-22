@@ -29,7 +29,7 @@ test("cada aviso dice exactamente su texto", () => {
   assert.equal(cambiaParaHacerlo(LUPE), "Cambia a Tacos Lupe para hacer esto");
   assert.equal(sesionVencida(LUPE), "La sesión de Tacos Lupe venció. Vuelve a entrar.");
   assert.equal(noPudimosCargar(LUPE), "No pudimos cargar los chats de Tacos Lupe. Reintentando.");
-  assert.equal(CUENTA_YA_NO_ESTA, "Esa cuenta ya no está en este teléfono.");
+  assert.equal(CUENTA_YA_NO_ESTA, "Esa cuenta ya no está en este dispositivo.");
   assert.equal(etiquetaNoLeidos(3), "3 no leídos");
 });
 

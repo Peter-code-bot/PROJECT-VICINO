@@ -64,6 +64,7 @@ async function tocarElAviso(perfil: Respuesta, lado?: string): Promise<{ rutas: 
         "@/lib/supabase/server": {
           createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: YO } } }) }, from: tabla }),
         },
+        "@sentry/nextjs": { captureException: () => assert.fail("la lista si se pudo leer") },
         "@vicino/shared": { formatRelativeTime: () => "" },
         "@/hooks/use-optimistic-mutation": { useOptimisticMutation: () => ({ mutate: async () => {}, isPending: false }) },
         "@/components/layout/notification-unread-provider": { useNotificationUnread: () => ({}) },

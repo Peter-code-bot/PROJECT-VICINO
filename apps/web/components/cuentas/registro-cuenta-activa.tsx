@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { hayCookieDeSesion } from "@/lib/auth/cookie-de-sesion";
 import { createClient } from "@/lib/supabase/client";
 import { actualizarPerfil, buscarCuenta, guardarCuenta, perfilEnBlanco, type DatosCuenta } from "@/lib/cuentas/boveda";
 import { cambioEnCurso, desmarcarCambioEnCurso } from "@/lib/cuentas/cambio-en-curso";
@@ -65,6 +66,9 @@ export function RegistroCuentaActiva({ cuenta, renderId }: { cuenta: CuentaActiv
       // Un evento de OTRA cuenta a mitad de un cambio no es de esta instancia:
       // el layout se remonta con la nueva y es esa la que escribe.
       if (sesion.user.id !== cuentaRef.current.userId) return;
+      // Un aviso puede llegar con la sesion ya cerrada. Guardarla entonces
+      // devolveria la cuenta a la lista de la que «Cerrar sesión» la saco.
+      if (!hayCookieDeSesion(document.cookie)) return;
       // Si la cuenta ya estaba en la boveda con OTRA sesion de GoTrue (la
       // persona volvio a entrar por /login en una cuenta que ya tenia
       // guardada), pisar la entrada dejaria la sesion vieja viva en el

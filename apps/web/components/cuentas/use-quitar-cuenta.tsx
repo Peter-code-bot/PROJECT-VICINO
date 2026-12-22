@@ -8,8 +8,6 @@ import { reportarCuentas, revocarCuentaGuardada } from "@/lib/cuentas/puertos";
 import { ConfirmacionCuenta } from "./confirmacion-cuenta";
 
 interface OpcionesQuitar {
-  /** Cómo llama la pantalla a donde está guardada: /login también se abre en una computadora. */
-  aparato: "teléfono" | "dispositivo";
   /** La de la sesión abierta: no se quita, se cierra. */
   activa?: string;
   /** A dónde va el foco si el botón ya no está, porque su fila se fue. */
@@ -24,7 +22,7 @@ interface QuitarCuenta {
 }
 
 /** «Quitar» una cuenta guardada, con su confirmación: en Configuración y en /login. */
-export function useQuitarCuenta({ aparato, activa, enfocarSinFila }: OpcionesQuitar): QuitarCuenta {
+export function useQuitarCuenta({ activa, enfocarSinFila }: OpcionesQuitar): QuitarCuenta {
   const [confirmar, setConfirmar] = useState<Cuenta | null>(null);
   const [pendiente, setPendiente] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,15 +56,17 @@ export function useQuitarCuenta({ aparato, activa, enfocarSinFila }: OpcionesQui
       // ultimoUso ni olvidar una sesión aún válida. Revocada, sale de la
       // bóveda antes de soltar el candado (lib/cuentas/revocar-guardada.ts).
       const resultado = await revocarCuentaGuardada(cuenta);
-      if (!resultado.ok) {
-        reportarCuentas("revocar", resultado.error, "warning");
-        const mensaje = "No se pudo quitar la cuenta. Revisa tu conexión e inténtalo de nuevo.";
+      if (!resultado.ok || resultado.sigueGuardada) {
+        if (!resultado.ok) reportarCuentas("revocar", resultado.error, "warning");
+        const mensaje = resultado.ok
+          ? `La sesión de ${nombreVisible(cuenta)} ya se cerró, pero la cuenta sigue guardada en este dispositivo. Inténtalo de nuevo.`
+          : "No se pudo quitar la cuenta. Revisa tu conexión e inténtalo de nuevo.";
         if (abiertaRef.current) setError(mensaje);
         else toast.error(mensaje);
         return;
       }
       cerrar();
-      toast.success(`${nombreVisible(cuenta)} ya no está en este ${aparato}`);
+      toast.success(`${nombreVisible(cuenta)} ya no está en este dispositivo`);
     } finally {
       ocupadoRef.current = false;
       setPendiente(false);
@@ -78,7 +78,7 @@ export function useQuitarCuenta({ aparato, activa, enfocarSinFila }: OpcionesQui
     pedir,
     dialogo: (
       <ConfirmacionCuenta open={confirmar !== null} onClose={cerrar} titulo={`¿Quitar ${nombre ?? "esta cuenta"}?`}
-        descripcion={`Se cerrará solo su sesión guardada en este ${aparato}. Tendrás que volver a entrar para usarla aquí; tus otros dispositivos no se cerrarán.`}
+        descripcion={`Se cerrará solo su sesión guardada en este dispositivo. Tendrás que volver a entrar para usarla aquí; tus otros dispositivos no se cerrarán.`}
         confirmar={`Confirmar quitar ${nombre ?? "cuenta"}`} pendiente={pendiente}
         onConfirmar={() => void quitar()} restaurarFoco={() => {
           if (botonRef.current?.isConnected) botonRef.current.focus();

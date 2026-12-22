@@ -168,7 +168,7 @@ changing the active account.
 #### Scenario: The account leaves the device while its chat is open
 
 - **WHEN** B leaves the vault (removed, "Salir de todas" or expired) while a chat of B is open
-- **THEN** the chat closes and shows "Esa cuenta ya no está en este teléfono."
+- **THEN** the chat closes and shows "Esa cuenta ya no está en este dispositivo."
 
 #### Scenario: The account becomes the active one
 

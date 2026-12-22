@@ -13,6 +13,9 @@ import { puertoCambioReal } from "@/lib/cuentas/puertos";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { useQuitarCuenta } from "./use-quitar-cuenta";
 
+/** Si a estas alturas la pantalla sigue aquí, la navegación se perdió: se puede repetir. */
+const ESPERA_A_IRSE_MS = 10_000;
+
 interface ContinuarComoProps {
   /** El `next` de la dirección, sin revisar. */
   destino: string | null;
@@ -39,7 +42,6 @@ export function ContinuarComo({ destino, entrando, setEntrando, bloqueado, setEr
   const cuentas = useCuentas();
   const tituloRef = useRef<HTMLParagraphElement>(null);
   const { pedir, dialogo } = useQuitarCuenta({
-    aparato: "dispositivo",
     enfocarSinFila: () => (tituloRef.current ?? document.getElementById("email"))?.focus(),
   });
 
@@ -64,6 +66,7 @@ export function ContinuarComo({ destino, entrando, setEntrando, bloqueado, setEr
       const ruta = destinoAutenticadoSeguro(destino);
       // Mismo compás que al cambiar de cuenta: en iOS la cookie tarda en guardarse.
       setTimeout(() => (olvidados ? router.replace(ruta) : window.location.replace(ruta)), 50);
+      setTimeout(() => setEntrando(null), ESPERA_A_IRSE_MS);
     } finally {
       // Si entró, sigue bloqueado hasta que la pantalla se va; si no, por lo que sea, se libera.
       if (!dentro) setEntrando(null);
