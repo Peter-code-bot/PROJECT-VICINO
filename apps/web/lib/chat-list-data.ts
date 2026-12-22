@@ -1,10 +1,10 @@
 import "server-only";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/types/database.types";
+import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioOInvitado } from "@/lib/session-auth";
+import type { ContextoChat } from "@/lib/chat/contexto";
+import { listaDeChats, type ChatDeLista } from "@/lib/chat/lista-core";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
-import * as Sentry from "@sentry/nextjs";
 
 /**
  * Sesion que quien llama YA resolvio. La pagina de /chat pasa por
@@ -12,43 +12,29 @@ import * as Sentry from "@sentry/nextjs";
  * la mano: aceptarlos evita un segundo viaje a Auth por navegacion solo para
  * volver a obtener el mismo id.
  */
-export interface ChatListContext {
-  supabase: SupabaseClient<Database>;
+export type ChatListContext = ContextoChat;
+
+/** Lo que /chat pinta de la cuenta con sesion: sus chats de VICINO y sus conversaciones de WhatsApp. */
+export interface ListaDeChatsDeSesion {
   userId: string;
+  value: { visibleChats: ChatDeLista[]; userId: string; whatsapp: WhatsAppEnLista };
 }
 
-export async function getChatList(ctx?: ChatListContext) {
+/**
+ * La consulta de chats vive en lib/chat/lista-core.ts, que tambien corre en el
+ * navegador (la lista de cada cuenta guardada). Las conversaciones de WhatsApp
+ * se leen solo aqui, con la sesion de la cookie: son del negocio con sesion y
+ * salen en la misma lista, con su etiqueta.
+ */
+export async function getChatList(ctx?: ChatListContext): Promise<ListaDeChatsDeSesion | null> {
   // Sin contexto (la ruta /api/session/chats, que no tiene a nadie delante)
   // la sesion se resuelve aqui, como siempre.
   const session = ctx ?? (await resolverSesion());
   if (!session) return null;
-  const { supabase, userId } = session;
-  // Get user's chats (y, en paralelo, las conversaciones de WhatsApp del
-  // negocio: salen en la misma lista, con su etiqueta)
-  const whatsappPromesa = getWhatsAppChats(supabase, userId);
-  const { data: chats } = await supabase
-    .from("chats")
-    .select(
-      `
-      id, updated_at, no_leidos_comprador, no_leidos_vendedor,
-      oculto_para_comprador, oculto_para_vendedor,
-      comprador:profiles!comprador_id(id, nombre, foto, es_vendedor, seller_type, nombre_negocio),
-      vendedor:profiles!vendedor_id(id, nombre, foto, es_vendedor, seller_type, nombre_negocio),
-      ultimo_producto:products_services!ultimo_producto_id(titulo)
-    `
-    ).throwOnError()
-    .or(`comprador_id.eq.${userId},vendedor_id.eq.${userId}`)
-    .order("updated_at", { ascending: false });
-
-  // Filtrar chats ocultos para este usuario (soft delete)
-  const visibleChats = chats?.filter((chat) => {
-    const compradorProfile = Array.isArray(chat.comprador) ? chat.comprador[0] : chat.comprador;
-    const isBuyer = compradorProfile?.id === userId;
-    return isBuyer ? !chat.oculto_para_comprador : !chat.oculto_para_vendedor;
-  }) ?? [];
-
-  const whatsapp = await whatsappPromesa;
-  return { userId, value: { visibleChats, userId, whatsapp } };
+  // En paralelo. Un fallo de WhatsApp no tumba la lista de VICINO:
+  // getWhatsAppChats lo reporta y lo marca en `error`.
+  const [lista, whatsapp] = await Promise.all([listaDeChats(session), getWhatsAppChats(session)]);
+  return { userId: lista.userId, value: { ...lista.value, whatsapp } };
 }
 
 /** Lo que la lista de /chat necesita de cada conversacion de WhatsApp. */
@@ -71,7 +57,7 @@ export type WhatsAppEnLista = { conversaciones: WhatsAppChatItem[]; error: boole
 
 const LIMITE_WHATSAPP_EN_LISTA = 100;
 
-async function getWhatsAppChats(supabase: SupabaseClient<Database>, userId: string): Promise<WhatsAppEnLista> {
+async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<WhatsAppEnLista> {
   if (!BANDEJA_WHATSAPP_ACTIVA) return null;
   try {
     // La RLS ya limita ambas tablas al negocio con sesion; el filtro por

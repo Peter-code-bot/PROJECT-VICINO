@@ -15,18 +15,19 @@ const config: CapacitorConfig = {
     // cuando una navegacion completa falla por red; sobre todo, abrir la app sin
     // conexion. Sin esto se veia la pagina de error generica del WebView, que es
     // justo lo que prueba un revisor de tienda. Capacitor la sirve desde
-    // https://localhost/offline.html; en Android no tiene acceso a plugins.
-    // Plan Android 3-oct-2026, Fase 2.
+    // https://localhost/offline.html; en Android no tiene acceso a plugins, y por
+    // eso alli el splash lo quita SplashSinRed.java. Plan Android 3-oct-2026, Fase 2.
     errorPath: 'offline.html',
     cleartext: false,
     iosScheme: 'https',
+    // Lo que esta aqui carga DENTRO de la app, encima de VICINO; lo demas lo abre el
+    // sistema. Sin hosts de Google a proposito: el acceso con Google abre una
+    // pestana del sistema (lib/auth/native-oauth.ts) y vuelve por vicino://.
     allowNavigation: [
       'vicinomarket.com',
       'www.vicinomarket.com',
       'startup-marketplace-web.vercel.app',
       '*.supabase.co',
-      'accounts.google.com',
-      '*.google.com',
     ],
     // Override for local development:
     // url: 'http://localhost:3000',

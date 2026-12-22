@@ -105,6 +105,7 @@ function puerto(escenario: Escenario, ventana: WindowFalso) {
     },
     marcar: (userId) => llamadas.push(`marcar:${userId}`),
     desmarcar: () => llamadas.push("desmarcar"),
+    candado: (_id, tarea) => tarea(),
     reportar: (paso) => reportes.push(paso),
   };
   return { p, llamadas, reportes, peticiones: supabase.peticiones };

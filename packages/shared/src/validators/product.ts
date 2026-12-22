@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CATEGORIES } from "../constants/categories";
 import { containsCoordinatePair } from "../utils/public-location-label";
+import { unificarSaltosDeLinea } from "../utils/saltos-de-linea";
 
 // El enum conserva la union CategorySlug y valida los 35 slugs canonicos,
 // incluidas las subcategorias ocultas en el formulario. En Zod 4 un predicate
@@ -15,7 +16,7 @@ export const DELIVERY_OPTIONS = [
   { value: "punto_encuentro", label: "Punto de encuentro seguro", for: ["producto", "servicio"] },
   { value: "entrega_domicilio", label: "Entrega a domicilio", for: ["producto"] },
   { value: "paqueteria", label: "Envío por paquetería", for: ["producto"] },
-  { value: "recoger_local", label: "Recoger en local/tienda", for: ["producto", "servicio"] },
+  { value: "recoger_local", label: "Recoger en local / tienda", for: ["producto", "servicio"] },
   { value: "solo_digital", label: "Solo digital (archivos, links)", for: ["producto"] },
   { value: "domicilio_cliente", label: "A domicilio del cliente", for: ["servicio"] },
   { value: "en_linea", label: "En línea / remoto", for: ["servicio"] },
@@ -34,7 +35,7 @@ export const PRODUCT_CONDITION_VALUES = [
 
 const baseProductSchema = z.object({
   titulo: z.string().trim().min(3, "Mínimo 3 caracteres").max(120),
-  descripcion: z.string().trim().max(5000).default(""),
+  descripcion: z.string().overwrite(unificarSaltosDeLinea).trim().max(5000).default(""),
   precio: z.number().positive("El precio debe ser mayor a 0").max(99999999).nullable().optional(),
   modo_precio: z.enum(["precio", "cotizacion", "reservacion"]).default("precio"),
   tipo: z.enum(["producto", "servicio"]),

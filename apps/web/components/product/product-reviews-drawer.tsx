@@ -42,6 +42,9 @@ function VerifiedReviewLabel() {
   </span>;
 }
 
+/** Lo que se abre encima del cajon, siempre dentro de el: el menu de una resena y su reporte. */
+const CAPA_ENCIMA = '[role="menu"], [data-modal-open="true"]';
+
 export function ProductReviewsDrawer(props: ProductReviewsDrawerProps) {
   return props.open ? <ReviewsSession {...props} /> : null;
 }
@@ -55,6 +58,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
   const [exhausted, setExhausted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const cajon = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
 
   async function loadMore() {
@@ -73,8 +77,10 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
     finally { loadingRef.current = false; setLoading(false); }
   }
 
-  return <Dialog open onOpenChange={(value) => { if (!value) onClose(); }}>
-    <DialogContent showClose={false} data-modal-open="true"
+  // Radix oye Escape (y el Atras de Android, que manda uno) antes que la capa de
+  // encima. Si la hay, ese Escape es para ella: cerrar aqui tiraria el reporte a medias.
+  return <Dialog open onOpenChange={(value) => { if (!value && !cajon.current?.querySelector(CAPA_ENCIMA)) onClose(); }}>
+    <DialogContent ref={cajon} showClose={false} data-modal-open="true"
       className={side === "right"
         ? "left-auto right-0 top-0 bottom-0 h-dvh w-[min(480px,100vw)] max-w-none translate-x-0 translate-y-0 rounded-none p-0 gap-0 flex flex-col"
         : "left-auto right-0 top-0 bottom-0 h-dvh w-[92vw] max-w-md translate-x-0 translate-y-0 rounded-none p-0 gap-0 flex flex-col"}
