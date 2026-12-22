@@ -175,6 +175,12 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
   },
 };
 
+/**
+ * Sin pedir que recargue aunque se pierda la respuesta: repetirlo no hace dano,
+ * y tocar una notificacion puede haber abierto ya otra pantalla.
+ */
+const avisar = (e: unknown) => toast.error(e instanceof Error ? e.message : "No se pudo completar");
+
 interface Notification {
   id: string;
   tipo: string;
@@ -192,12 +198,6 @@ interface Notification {
 interface NotificationListProps {
   notifications: Notification[];
 }
-
-/**
- * Sin pedir que recargue aunque se pierda la respuesta: repetirlo no hace dano,
- * y tocar una notificacion puede haber abierto ya otra pantalla.
- */
-const avisar = (e: unknown) => toast.error(e instanceof Error ? e.message : "No se pudo completar");
 
 export function NotificationList({ notifications }: NotificationListProps) {
   const router = useRouter();
