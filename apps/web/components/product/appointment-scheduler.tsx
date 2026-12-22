@@ -30,6 +30,8 @@ function fmt12(h: number, m: number) {
 
 const UN_DIA = 24 * 60;
 
+interface Rato { desde: number; hasta: number }
+
 const enMinutos = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5));
 
 const nombreDelDia = (fecha: string) =>
@@ -38,8 +40,8 @@ const nombreDelDia = (fecha: string) =>
 export function AppointmentScheduler({ product, open, onClose }: AppointmentSchedulerProps) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
-  // A que minuto empieza cada cita ya apartada, contado desde las 0:00 del dia elegido.
-  const [bookedSlots, setBookedSlots] = useState<number[]>([]);
+  // Los ratos ya apartados, en minutos desde las 0:00 del dia elegido.
+  const [apartados, setApartados] = useState<Rato[]>([]);
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   // Dia y hora de la cita recien guardada; vacio si no hay.
@@ -69,7 +71,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   // disponibilidad que el vendedor nunca ofrecio, asi que se devuelve vacio y la
   // interfaz lo dice.
   function getSlots(dia: string) {
-    const result: { fecha: string; start: string; end: string; desde: number; hasta: number; label: string }[] = [];
+    const result: (Rato & { fecha: string; start: string; end: string; label: string })[] = [];
     const [sh, sm] = (product.appointment_start_time ?? "09:00").split(":").map(Number);
     const [eh, em] = (product.appointment_end_time ?? "18:00").split(":").map(Number);
 
@@ -115,26 +117,27 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     if (!selectedDate) return;
     let vigente = true;
     // La RLS de appointments solo deja leer las citas propias: leyendo la tabla,
-    // lo que aparto otra persona salia libre. get_booked_slots da la hora de
-    // las citas confirmadas de todos, sin decir de quien son.
-    const dias = getSlots(selectedDate).some((slot) => slot.hasta > UN_DIA)
-      ? [selectedDate, diaSiguiente(selectedDate)]
-      : [selectedDate];
-    Promise.all(dias.map((p_date) => supabase.rpc("get_booked_slots", { p_product_id: product.id, p_date })))
-      .then((respuestas) => {
+    // lo que aparto otra persona salia libre. get_booked_ranges da los ratos
+    // apartados por todos, sin decir de quien son, de ese dia, el anterior y el siguiente.
+    supabase
+      .rpc("get_booked_ranges", { p_product_id: product.id, p_date: selectedDate })
+      .then(({ data, error }) => {
         // Ya se eligio otro dia: esta respuesta no es la suya.
         if (!vigente) return;
-        const error = respuestas.find((respuesta) => respuesta.error)?.error;
         if (error) {
-          // Sin este catch, un fallo dejaba bookedSlots vacio y se ofrecian como
+          // Sin este catch, un fallo dejaba la lista vacia y se ofrecian como
           // libres TODOS los horarios, incluidos los ya ocupados.
           console.error("[citas] no se pudieron leer los horarios ocupados:", error);
           setErrorMsg("No pudimos revisar los horarios ocupados. Recarga la página.");
           return;
         }
         setErrorMsg(null);
-        setBookedSlots(respuestas.flatMap(({ data }, i) =>
-          (data ?? []).map((a) => i * UN_DIA + enMinutos(a.appointment_start))));
+        setApartados((data ?? []).map((a) => {
+          const dia = Math.round((Date.parse(a.appointment_date) - Date.parse(selectedDate)) / 86_400_000);
+          const desde = dia * UN_DIA + enMinutos(a.appointment_start);
+          const hasta = dia * UN_DIA + enMinutos(a.appointment_end);
+          return { desde, hasta: hasta > desde ? hasta : hasta + UN_DIA };
+        }));
       });
     return () => {
       vigente = false;
@@ -202,7 +205,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       console.error("[citas] no se pudo agendar:", error);
       if (error.code === "23505") {
         setErrorMsg("Ese horario acaba de ocuparse. Elige otro.");
-        setBookedSlots((ocupados) => [...ocupados, elegido.desde]);
+        setApartados((ocupados) => [...ocupados, elegido]);
         setSelectedSlot(null);
       } else {
         setErrorMsg("No se pudo agendar la cita. Intenta de nuevo.");
@@ -250,9 +253,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   const slots = selectedDate ? getSlots(selectedDate) : [];
   // De hoy, solo las horas que faltan.
   const disponibles = slots.filter((slot) => `${slot.fecha} ${slot.start}` > `${ahora.fecha} ${ahora.hora}`);
-  // Tambien si la otra cita empieza a la mitad: pasa cuando cambian la duracion.
-  const ocupado = (slot: { desde: number; hasta: number }) =>
-    bookedSlots.some((min) => min >= slot.desde && min < slot.hasta);
+  // Tambien si solo comparten una parte: pasa cuando cambian la duracion.
+  const ocupado = (slot: Rato) => apartados.some((cita) => cita.desde < slot.hasta && cita.hasta > slot.desde);
   // Si al llegar la lista esa hora ya estaba apartada, deja de estar elegida.
   const elegido = slots.find((slot) => slot.start === selectedSlot && !ocupado(slot));
 
