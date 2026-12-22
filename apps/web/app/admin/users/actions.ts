@@ -1,10 +1,12 @@
 "use server";
 
+import * as Sentry from "@sentry/nextjs";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { assignRoleSchema, removeRoleSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { comprobarClaveDeSeguridad } from "@/lib/admin/clave-de-seguridad";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { traducirError } from "@/lib/errores/traducir";
 
 export async function assignRole(userId: string, role: string, claveDeSeguridad?: string) {
   const { supabase, user } = await requireAdmin();
@@ -36,7 +38,7 @@ export async function assignRole(userId: string, role: string, claveDeSeguridad?
     p_role: parsed.data.role,
     p_grant: true,
   });
-  if (error) return { error: error.message };
+  if (error) return { error: traducirError(error, "No se pudo asignar el rol. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "assignRole" } })) };
   return { success: true };
 }
 
@@ -64,6 +66,6 @@ export async function removeRole(userId: string, role: string, claveDeSeguridad?
     p_role: parsed.data.role,
     p_grant: false,
   });
-  if (error) return { error: error.message };
+  if (error) return { error: traducirError(error, "No se pudo quitar el rol. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "removeRole" } })) };
   return { success: true };
 }

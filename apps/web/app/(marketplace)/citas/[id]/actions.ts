@@ -1,8 +1,10 @@
 "use server";
 
+import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "@/lib/revalidate-session";
 import { createClient } from "@/lib/supabase/server";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
+import { traducirError } from "@/lib/errores/traducir";
 
 export async function cancelAppointment(appointmentId: string): Promise<{ ok: boolean; message?: string }> {
   const supabase = await createClient();
@@ -45,7 +47,7 @@ export async function cancelAppointment(appointmentId: string): Promise<{ ok: bo
     .update({ status: "cancelled" })
     .eq("id", appointmentId);
 
-  if (error) return { ok: false, message: error.message };
+  if (error) return { ok: false, message: traducirError(error, "No se pudo cancelar la cita. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "cancelAppointment" } })) };
 
   await revalidatePath("/citas");
   await revalidatePath(`/citas/${appointmentId}`);

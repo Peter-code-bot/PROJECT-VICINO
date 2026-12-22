@@ -11,6 +11,7 @@ import { reservarRegistro } from "@/lib/auth/registro-exclusivo";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { z } from "zod";
 import { usuarioOInvitado } from "@/lib/session-auth";
+import { traducirError } from "@/lib/errores/traducir";
 import { signUpSchema } from "@vicino/shared";
 import {
   LARGO_CODIGO,
@@ -326,7 +327,7 @@ export async function requestPasswordReset(email: string, redirectTo: string) {
 
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data, { redirectTo: callback.toString() });
-  if (error) return { error: error.message };
+  if (error) return { error: traducirError(error, "No pudimos enviar el enlace. Espera un momento e intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "requestPasswordReset" } })) };
   return { success: true };
 }
 
@@ -338,6 +339,8 @@ export async function cambiarPasswordRecuperada(password: string, next: unknown)
   const rate = await throttleAuth("reset");
   if (!rate.ok) return { error: rate.error };
   const { error } = await supabase.auth.updateUser({ password });
+  if (error?.code === "same_password") return { error: "Esa ya es tu contraseña. Escribe una distinta o entra con ella." };
+  if (error?.code === "weak_password") return { error: "Esa contraseña es muy débil. Prueba con una más larga." };
   if (error) return { error: "No pudimos cambiar tu contraseña. Intenta de nuevo." };
   return { success: true, destino: destinoAutenticadoSeguro(next) };
 }

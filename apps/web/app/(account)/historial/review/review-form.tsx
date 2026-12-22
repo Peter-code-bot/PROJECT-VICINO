@@ -7,6 +7,11 @@ import Image from "next/image";
 import { Star, ImagePlus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
+import { traducirError } from "@/lib/errores/traducir";
+import { reportarError } from "@/lib/observability/reportar";
+
+const textoDelFallo = (error: unknown) =>
+  traducirError(error, "No se pudo publicar tu reseña. Intenta de nuevo.", (e) => reportarError(e, { tags: { action: "publicarResena" } }));
 
 interface ReviewFormProps {
   saleConfirmationId: string;
@@ -181,7 +186,7 @@ export function ReviewForm({
       });
 
       if (insertError) {
-        setError(insertError.message);
+        setError(textoDelFallo(insertError));
         setLoading(false);
         return;
       }
@@ -189,7 +194,7 @@ export function ReviewForm({
       setSuccess(true);
       setLoading(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al subir archivos");
+      setError(textoDelFallo(err));
       setLoading(false);
     }
   }

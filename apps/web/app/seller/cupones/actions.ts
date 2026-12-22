@@ -6,6 +6,7 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { createCouponSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
+import { traducirError } from "@/lib/errores/traducir";
 
 export async function createCoupon(formData: FormData) {
   const supabase = await createClient();
@@ -43,7 +44,7 @@ export async function createCoupon(formData: FormData) {
 
   if (error) {
     if (error.code === "23505") return { error: "Ese código de cupón ya existe" };
-    return { error: error.message };
+    return { error: traducirError(error, "No se pudo crear el cupón. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "createCoupon" } })) };
   }
 
   redirect("/seller/cupones");
