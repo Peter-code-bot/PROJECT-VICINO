@@ -34,6 +34,20 @@ for (const [caso, inicial] of [["de México", "522221234567"], ["de otro país",
   });
 }
 
+test("hasta que carga la página no se puede escribir un número que no se guardaría", async () => {
+  // Lo que se guarda va en un campo oculto que solo cambia React.
+  const { CampoWhatsApp } = await cargarReal<{ CampoWhatsApp: ComponentType<Props> }>(CAMPO);
+  const html = renderToString(createElement(CampoWhatsApp, { inicial: "522221234567", activo: true }));
+  for (const campo of ["select", "input"]) assert.match(html, new RegExp(`<${campo}[^>]* disabled=""`), campo);
+
+  const pintor = pintorDeCliente();
+  const { CampoWhatsApp: Montado } = await cargarReal<{ CampoWhatsApp: (props: Props) => unknown }>(CAMPO, {
+    stubs: { react: { ...pintor.react, useSyncExternalStore: (_: unknown, enElNavegador: () => unknown) => enElNavegador() } },
+  });
+  const arbol = pintor.montar(Montado, { inicial: "522221234567", activo: true }).arbol();
+  assert.deepEqual(["select", "input"].map((campo) => buscarElementos(arbol, campo)[0]?.props?.disabled), [false, false]);
+});
+
 test("al montar sale la lista completa y sigue elegido el mismo país", async () => {
   const pintor = pintorDeCliente();
   const { CampoWhatsApp } = await cargarReal<{ CampoWhatsApp: (props: Props) => unknown }>(CAMPO, {

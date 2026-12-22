@@ -57,7 +57,8 @@ export function ProfileForm({
   profile,
   activeProductCount,
 }: ProfileFormProps) {
-  const initialEsVendedor = profile?.es_vendedor ?? false;
+  // Cómo se abrió: no cambia aunque la página se repinte con el perfil de ahora.
+  const [initialEsVendedor] = useState(profile?.es_vendedor ?? false);
   const [error, setError] = useState("");
   // Aparte: elegir otra foto quita su aviso, y el de que no se guardó se tiene que quedar.
   const [errorFoto, setErrorFoto] = useState("");
@@ -177,9 +178,9 @@ export function ProfileForm({
     setError("");
     setErrorFoto("");
     // Al cargar la página, React devuelve los <textarea> a lo guardado: si esto se envió
-    // antes, vuelve a su campo.
+    // antes, vuelve a su campo. Si ahí ya hay otra cosa, se siguió escribiendo y se queda.
     for (const campo of [bioRef.current, negocioRef.current]) {
-      if (!campo || !formData.has(campo.name)) continue;
+      if (!campo || !formData.has(campo.name) || campo.value !== campo.defaultValue) continue;
       campo.value = String(formData.get(campo.name));
       autoGrow(campo);
     }
@@ -210,9 +211,9 @@ export function ProfileForm({
   }
 
   function confirmDeactivation() {
-    if (!formRef.current) return;
+    // Con el aviso abierto se puede seguir corrigiendo: se revisa y se lee otra vez.
+    if (!formRef.current?.reportValidity()) return;
     setPendingDeactivation(false);
-    // Se lee otra vez: con el aviso abierto se puede seguir corrigiendo.
     void runUpdate(new FormData(formRef.current));
   }
 

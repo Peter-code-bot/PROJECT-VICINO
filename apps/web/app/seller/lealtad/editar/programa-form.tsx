@@ -74,8 +74,8 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
     if (enviandoRef.current) return;
     enviandoRef.current = true;
     // Al cargar la página, React devuelve el <textarea> a lo guardado: si esto se envió
-    // antes, vuelve a su campo.
-    setCondiciones(String(formData.get("condiciones") ?? ""));
+    // antes, vuelve a su campo. Si ahí ya hay otra cosa, se siguió escribiendo y se queda.
+    setCondiciones((escrito) => escrito === (inicial?.condiciones ?? "") ? String(formData.get("condiciones") ?? "") : escrito);
     setError("");
     setEnviando(true);
     // Repetirlo no hace daño: la base guarda sobre el mismo programa, y sin cambios no crea versión.
