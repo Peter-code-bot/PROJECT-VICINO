@@ -34,9 +34,6 @@ BEGIN
   IF to_regprocedure('vicino_guard.reportado_por_seguridad_infantil(text,uuid)') IS NULL THEN
     RAISE EXCEPTION 'falta aplicar 20261222170000_restauracion_y_resenas';
   END IF;
-  IF to_regprocedure('vicino_guard.lo_decide_un_admin(text,uuid)') IS NULL THEN
-    RAISE EXCEPTION 'falta aplicar 20261223150000_seguridad_infantil_lo_decide_un_admin';
-  END IF;
 
   -- md5 de cada cuerpo sin retornos de carro: el vigente el 22-dic-2026 y el de este archivo.
   FOR v IN

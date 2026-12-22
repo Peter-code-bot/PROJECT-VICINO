@@ -148,14 +148,6 @@ async function main() {
       }
     });
 
-    await check("si falta la que deja estos reportes a un admin, se niega", async () => {
-      const renombrar = (de: string, a: string) => db.exec(`alter function vicino_guard.${de}(text, uuid) rename to ${a}`);
-      await renombrar("lo_decide_un_admin", "todavia_no");
-      await assert.rejects(aplicar(db, MIGRACION), /falta aplicar 20261223150000/);
-      await renombrar("todavia_no", "lo_decide_un_admin");
-      assert.deepEqual([await estado(db), await forma()], [antes.estado, antes.forma]);
-    });
-
     await check("la migracion se aplica y se puede repetir, tambien con saltos de linea de Windows", async () => {
       await aplicar(db, MIGRACION);
       const una = [await estado(db), await forma()];
