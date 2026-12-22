@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { resolveDispute } from "./actions";
 
 type Decision = "resolved_buyer" | "resolved_seller" | "closed";
@@ -27,22 +28,17 @@ export function DisputeActions({ id }: { id: string }) {
     }
 
     setLoading(true);
-    try {
-      const result = await resolveDispute({
-        disputeId: id,
-        decision,
-        nota: trimmedNota,
-      });
-      if (result?.error) {
-        setError(result.error);
-        return;
-      }
-      router.refresh();
-    } catch {
-      setError("Error inesperado. Intenta de nuevo.");
-    } finally {
-      setLoading(false);
+    const result = await sinLanzar(resolveDispute({
+      disputeId: id,
+      decision,
+      nota: trimmedNota,
+    }));
+    setLoading(false);
+    if (result?.error) {
+      setError(result.error);
+      return;
     }
+    router.refresh();
   }
 
   return (
