@@ -108,6 +108,7 @@ async function main() {
       await page.route("**/*", (r: any) => r.request().isNavigationRequest() ? r.fulfill({ contentType: "text/html", body: '<html lang="es"><meta name="viewport" content="width=device-width, initial-scale=1"><body><main id="root" style="max-width:800px;margin:auto;padding:16px"></main></body></html>' }) : r.abort());
       await page.goto("https://university.invalid/buscar?q=mesa&page=3&sort=price_asc");
       await page.addStyleTag({ content: css }); await page.addScriptTag({ content: browserCode });
+      const universidad = page.getByRole("dialog", { name: "Filtros", exact: true }).getByRole("button", { name: "Universidad", exact: true });
       for (const [uni, color] of [["BUAP", "rgb(0, 59, 92)"], ["UDLAP", "rgb(0, 111, 83)"], ["Universidad Anáhuac", "rgb(255, 89, 0)"]]) {
         await page.evaluate((u: string) => (window as any).paint(u), uni);
         await expect(page.locator('[aria-label="Categorías del inicio"] button').first()).toHaveAttribute("id", "cat-universidad");
@@ -123,15 +124,15 @@ async function main() {
         await page.locator('#cat-universidad').click();
         await expect(page.locator('#cat-universidad > span').first()).toHaveCSS('background-color',color);
         await expect(page.locator('[data-slot]').first()).toHaveAttribute('data-slot','ranking');
-        await page.getByTestId("filtro-categorias-trigger").click();
-        await page.locator('[data-categoria-slug="universidad"]').click();
-        await expect(page.locator('[data-categoria-slug="universidad"]')).toHaveAttribute("aria-pressed", "true");
+        await page.getByTestId("discovery-filters-trigger").click();
+        await universidad.click();
+        await expect(universidad).toHaveAttribute("aria-pressed", "true");
         await page.screenshot({ path: path.join(output, `university-${width}-${uni}.png`) });
-        await page.getByRole("button", { name: "Cerrar", exact: true }).click();
+        await page.getByRole("button", { name: "Cancelar", exact: true }).click();
         assert.equal(await page.evaluate(() => (window as any).pushed), undefined, "Cancel must not apply");
-        await page.getByTestId("filtro-categorias-trigger").click();
-        await expect(page.locator('[data-categoria-slug="universidad"]')).toHaveAttribute("aria-pressed", "false");
-        await page.locator('[data-categoria-slug="universidad"]').click();
+        await page.getByTestId("discovery-filters-trigger").click();
+        await expect(universidad).toHaveAttribute("aria-pressed", "false");
+        await universidad.click();
         await page.getByRole("button", { name: "Aplicar", exact: true }).click();
         const url = new URL(await page.evaluate(() => (window as any).pushed), "https://university.invalid");
         assert.equal(url.searchParams.get("category"), "universidad"); assert.equal(url.searchParams.get("q"), "mesa");
@@ -141,8 +142,10 @@ async function main() {
       }
       await page.evaluate(() => (window as any).paint(null));
       await expect(page.locator("#cat-universidad")).toHaveCount(0);
-      await page.getByTestId("filtro-categorias-trigger").click();
-      await expect(page.locator('[data-categoria-slug="universidad"]')).toHaveCount(0);
+      await page.getByTestId("discovery-filters-trigger").click();
+      // Sin universidad verificada se ve, pero no se puede elegir y dice por que.
+      await expect(universidad).toBeDisabled();
+      await expect(page.getByText("Universidad requiere una universidad verificada en tu cuenta.", { exact: true })).toBeVisible();
       assert.deepEqual(errors, []); passed++; await page.close();
     }
   } finally { await browser.close(); }

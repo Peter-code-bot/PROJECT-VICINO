@@ -179,7 +179,13 @@ async function main() {
       if (process.env.TEST_BROWSER === "webkit") await community.evaluate((link: HTMLAnchorElement) => { window.open(link.href, "_blank"); });
       else await community.click({ button: "middle" });
       const popup = await popupPromise;
-      await expect(popup).toHaveURL(origin + `/login?next=${encodeURIComponent(`/comunidades/${communityId}`)}`);
+      const destinoDelPopup = origin + `/login?next=${encodeURIComponent(`/comunidades/${communityId}`)}`;
+      if (process.env.TEST_BROWSER === "webkit") await expect(popup).toHaveURL(destinoDelPopup);
+      else {
+        // Chrome abre esa pestaña por su cuenta y su primera carga no pasa por la ruta simulada: se mira a donde iba.
+        const cdp = await context.newCDPSession(popup);
+        await expect.poll(async () => { const { entries } = await cdp.send("Page.getNavigationHistory"); return entries.at(-1)?.url; }).toBe(destinoDelPopup);
+      }
       await popup.close(); assert.equal(await page.evaluate(() => (window as any).f.mutations), 0); pass("new-tab uses actual guest anchor URL, never private detail");
 
       await page.evaluate(() => scrollTo(0, 600));

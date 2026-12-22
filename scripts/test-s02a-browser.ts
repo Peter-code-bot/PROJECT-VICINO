@@ -129,7 +129,8 @@ async function main() {
 
       await mount({ estado: "verificacion_pendiente", hasSession: false }); await submit();
       await page.locator('input[autocomplete="one-time-code"]').fill("123456");
-      await expect.poll(routes).toEqual(["/buscar?q=mesa"]);
+      // Toda cuenta nueva pasa por la confirmacion de edad y terminos, que sigue al destino.
+      await expect.poll(routes).toEqual(["/confirmar-cuenta?next=%2Fbuscar%3Fq%3Dmesa"]);
       assert.deepEqual(await calls(), ["signup", "verify"]);
       passed++;
 
@@ -208,7 +209,7 @@ async function main() {
       }
       const seller = '11111111-1111-1111-1111-111111111111';
       await mount({ nativeUrl: 'vicino://auth/callback?code=synthetic', pending: `/chat/?seller=${seller}&intent=buy&k=synthetic` }, '/', '/native');
-      await expect.poll(routes).toEqual([`/vendedor/${seller}`]);
+      await expect.poll(routes).toEqual([`/confirmar-cuenta?next=${encodeURIComponent(`/vendedor/${seller}`)}`]);
       await page.evaluate(() => (window as any).nativeOpen({url:'vicino://auth/callback?code=synthetic'}));
       assert.deepEqual(await calls(), ['exchange']); passed++;
       assert.deepEqual(errors, []); assert.deepEqual(unexpectedNetwork, []);

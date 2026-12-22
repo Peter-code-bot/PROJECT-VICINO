@@ -82,7 +82,9 @@ async function main(){
  const motores=process.env.TEST_BROWSER==='webkit'?[['chromium',chromium],['webkit',webkit]] as const:[['chromium',chromium]] as const;
  try{for(const [engineName,engine] of motores){
  const browser=await engine.launch(engineName==='chromium'?{channel:'chrome',headless:true}:{headless:true});
- try{const page=await browser.newPage();const errors:string[]=[];page.on('pageerror',(e:any)=>errors.push(String(e)));
+ try{
+ // Con la densidad de un telefono: a 1x, Chrome redondea el ancho de cada letra y «paquetería» sale partida a 360 px.
+ const page=await browser.newPage({deviceScaleFactor:2});const errors:string[]=[];page.on('pageerror',(e:any)=>errors.push(String(e)));
  await page.goto(origin);await expect(page.locator('#mobile h1')).toHaveText('Producto de prueba');
  for(const [width,theme] of [[375,'light'],[375,'dark'],[390,'light'],[390,'dark'],[1280,'light'],[1280,'dark']] as const){
  await page.setViewportSize({width,height:900});
