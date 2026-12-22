@@ -48,27 +48,46 @@ function datosDeclarados(manifiesto: string): Record<string, { ligado: boolean; 
   return Object.fromEntries(datos);
 }
 
-test("iPhone: el manifiesto de privacidad declara los datos que la app guarda", () => {
-  // Los nombres son los de Apple; con uno mal escrito, App Store Connect rechaza el build:
-  // https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests
-  // Si cambia algo aqui, cambian tambien la etiqueta de App Store Connect y el aviso de
-  // privacidad: los tres dicen lo mismo (docs/PUBLICAR-APPS-2026-12-21.md).
-  const paraLaApp = { ligado: true, rastreo: false, para: ["AppFunctionality"] };
+test("iPhone: el manifiesto de privacidad dice lo mismo que la etiqueta de la App Store", () => {
+  // Es la etiqueta publicada con la 1.1, leida en la ficha publica el 22-dic-2026, mas OtherUserContent
+  // y OtherDiagnosticData, que alla falta marcar. Si cambia algo aqui, cambian tambien la etiqueta y el
+  // aviso de privacidad (docs/PUBLICAR-APPS-2026-12-21.md). Los nombres son los de Apple:
+  // https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacycollecteddatatypes/nsprivacycollecteddatatype
+  const para = (...usos: string[]) => ({ ligado: true, rastreo: false, para: ["AppFunctionality", ...usos] });
   const manifiesto = leer("ios/App/App/PrivacyInfo.xcprivacy");
   assert.deepEqual(datosDeclarados(manifiesto), {
-    EmailAddress: paraLaApp,
-    PhoneNumber: paraLaApp,
-    Name: paraLaApp,
-    UserID: paraLaApp,
-    DeviceID: paraLaApp,
-    PreciseLocation: paraLaApp,
-    PhotosorVideos: paraLaApp,
-    EmailsOrTextMessages: paraLaApp,
-    ProductInteraction: { ...paraLaApp, para: ["AppFunctionality", "Analytics"] },
-    CrashData: { ...paraLaApp, ligado: false },
-    PerformanceData: { ligado: false, rastreo: false, para: ["Analytics"] },
+    EmailAddress: para(),
+    PhoneNumber: para(),
+    Name: para(),
+    PhysicalAddress: para("ProductPersonalization"),
+    OtherUserContactInfo: para(),
+    UserID: para("Analytics"),
+    DeviceID: para("Analytics"),
+    PreciseLocation: para("ProductPersonalization"),
+    PhotosorVideos: para(),
+    EmailsOrTextMessages: para(),
+    CustomerSupport: para(),
+    OtherUserContent: para(),
+    PurchaseHistory: para("Analytics", "ProductPersonalization"),
+    SearchHistory: para("ProductPersonalization"),
+    SensitiveInfo: para(),
+    ProductInteraction: para("Analytics", "ProductPersonalization"),
+    CrashData: para("Analytics"),
+    PerformanceData: para("Analytics"),
+    OtherDiagnosticData: para("Analytics"),
   });
-  assert.match(manifiesto, /<key>NSPrivacyTracking<\/key>\s*<false\/>/);
+  assert.doesNotMatch(manifiesto, /<!--/, "un dato comentado contaria como declarado");
+  assert.match(manifiesto, /<key>NSPrivacyTracking<\/key>\s*<false\/>\s*<key>NSPrivacyTrackingDomains<\/key>\s*<array\/>/);
+  // Sin el motivo de una de estas API, Apple rechaza la subida.
+  const motivos = manifiesto.matchAll(
+    /<string>NSPrivacyAccessedAPICategory(\w+)<\/string>\s*<key>NSPrivacyAccessedAPITypeReasons<\/key><array><string>([\w.]+)<\/string><\/array>/g,
+  );
+  assert.deepEqual(Object.fromEntries([...motivos].map(([, api, motivo]) => [api, motivo])), {
+    UserDefaults: "CA92.1",
+    FileTimestamp: "C617.1",
+    DiskSpace: "E174.1",
+    SystemBootTime: "35F9.1",
+  });
   assert.equal(leer("../../ios-prep/PrivacyInfo.xcprivacy"), manifiesto, "la copia de ios-prep se quedo atras");
 });
 

@@ -11,7 +11,7 @@ versión nueva salga en cada tienda.
 | Al abrir sin conexión, la pantalla de inicio se quita en cuanto carga la página local; antes la tapaba hasta 15 segundos | sí | sí |
 | Las páginas de Google se abren fuera de la app, en el sistema | sí | sí |
 | El código sale reducido con R8. Google Play lo pide desde el 15-feb-2027 | sí | no aplica |
-| `PrivacyInfo.xcprivacy` va dentro de la app; antes el proyecto de Xcode no lo incluía. Declara once tipos de datos; antes, siete | no aplica | sí |
+| `PrivacyInfo.xcprivacy` va dentro de la app; antes el proyecto de Xcode no lo incluía. Declara lo mismo que la etiqueta publicada en la App Store y dos datos más | no aplica | sí |
 | La app convierte los videos antes de subirlos; en la 1.1 lo hace la página | no aplica | sí |
 | El convertidor de video de la app funciona; antes rechazaba todos los videos por un error al leer su tamaño, y quedaba la conversión del navegador | sí | no tenía ese fallo |
 
@@ -126,25 +126,34 @@ En la Mac, con Xcode 26 y la cuenta de Apple.
    `PrivacyInfo.xcprivacy` tiene que salir una sola vez. Si falta o está dos veces, no seguir.
 3. El proyecto ya dice 1.2 (7): la 1.1 está publicada y Apple pide una versión mayor. Si App Store
    Connect ya tiene ese número de build, tomar el siguiente.
-4. Product → Archive. En Organizer, clic derecho sobre el archivo → **Generate Privacy Report** y
-   comparar con la etiqueta de privacidad de App Store Connect (App Privacy). Tienen que decir lo
-   mismo, y también el aviso de privacidad. El manifiesto declara once tipos de datos; la tabla está
-   en `ios-prep/HANDOFF-MAC.md`, 7.3. Cuatro son nuevos y **hay que marcarlos en la etiqueta**,
-   ligados a la persona y sin rastreo:
-
-   | En la etiqueta | Qué guarda VICINO | Para qué |
-   |---|---|---|
-   | Phone Number | El teléfono del perfil (opcional) y el WhatsApp que publica el vendedor | App Functionality |
-   | Device ID | El identificador con el que llegan los avisos y se actualizan los pases de Wallet | App Functionality |
-   | Emails or Text Messages | Los mensajes del chat; Apple cuenta así los mensajes dentro de la app | App Functionality |
-   | Product Interaction | Favoritos, días de uso y, con las métricas del panel encendidas, qué se abre y qué se toca | App Functionality y Analytics |
-
+4. Product → Archive.
 5. Distribute App → App Store Connect → Upload.
-6. Instalarla desde TestFlight, hacer la prueba de abajo y mandarla a revisión.
+6. Instalarla desde TestFlight y hacer la prueba de abajo. Antes de mandarla a revisión, corregir la
+   etiqueta de privacidad si sigue pendiente: es la sección que viene.
 
 **Con la 1.2 instalada en algún teléfono, no regresar la web (Instant Rollback) a un despliegue anterior
 al de este cambio.** Esa web no sabe pedirle el token a la app: quien cierre sesión y vuelva a entrar se
 queda sin avisos, y no queda registro.
+
+### La etiqueta de privacidad: faltan tres datos
+
+La que ve la gente en la App Store se comparó el 22-dic-2026 con lo que declara la app compilada: el
+manifiesto de VICINO, el de Sentry y los de Firebase. No necesita una versión nueva, así que se puede
+corregir ya. Lo hace una cuenta Account Holder, Admin o App Manager.
+
+En [App Store Connect](https://appstoreconnect.apple.com/apps) → VICINO → **App Privacy**, junto a
+*Data Types*, **Edit** → marcar los tres → **Continue**. Después, abrir cada uno y contestar lo de la
+tabla; ninguno es para rastrear. Al final, **Publish**.
+
+| Marcar | Qué es | Para qué | Ligado a la persona |
+|---|---|---|---|
+| User Content → **Other User Content** | Publicaciones, reseñas, comunidades y reportes | App Functionality | Sí |
+| Diagnostics → **Other Diagnostic Data** | Lo que Sentry y Firebase guardan para explicar un fallo | App Functionality y Analytics | Sí |
+| Other Data → **Other Data Types** | Modelo, idioma y versión del teléfono, que Firebase usa en los avisos | Analytics | No |
+
+Quien compile en una Mac puede volver a compararlo: en Organizer, clic derecho sobre el archivo →
+**Generate Privacy Report**. Ahí Sentry y Firebase salen como no ligados a la persona. La etiqueta
+declara de más, no de menos: eso no se corrige. La tabla completa está en `ios-prep/HANDOFF-MAC.md`, 7.3.
 
 ### Qué probar en iPhone
 

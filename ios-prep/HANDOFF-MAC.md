@@ -249,19 +249,35 @@ Javier ya implementó FCM end-to-end para web + Android (commits `3b72435`, `7f1
 
 **Crítico:** debe ser consistente con `PrivacyInfo.xcprivacy` (sección 3) y con la Privacy Policy. Apple cruza los tres.
 
+La etiqueta publicada con la 1.1, más dos datos que le faltan. El tercero va debajo de la tabla:
+
 | Data type | Linked | Tracking | Purpose | Origen |
 |---|---|---|---|---|
-| Email Addresses | Yes | No | App Functionality | Supabase auth |
+| Email Address | Yes | No | App Functionality | Supabase auth |
 | Phone Number | Yes | No | App Functionality | Perfil (opcional) y WhatsApp público del vendedor |
 | Name | Yes | No | App Functionality | Registro / perfil |
-| User ID | Yes | No | App Functionality | Supabase user UUID |
-| Device ID | Yes | No | App Functionality | Identificador de avisos (FCM) y pases de Wallet |
-| Precise Location | Yes | No | App Functionality | `@capacitor/geolocation` + PostGIS |
+| Physical Address | Yes | No | App Functionality, Product Personalization | El texto de ubicación del perfil y de las publicaciones |
+| Other User Contact Info | Yes | No | App Functionality | Las redes que publica el vendedor |
+| User ID | Yes | No | App Functionality, Analytics | Supabase user UUID |
+| Device ID | Yes | No | App Functionality, Analytics | Identificador de avisos (FCM) y pases de Wallet |
+| Precise Location | Yes | No | App Functionality, Product Personalization | `@capacitor/geolocation` + PostGIS |
 | Photos or Videos | Yes | No | App Functionality | `@capacitor/camera` + Storage |
 | Emails or Text Messages | Yes | No | App Functionality | Chat entre usuarios |
-| Product Interaction | Yes | No | App Functionality, Analytics | Favoritos, actividad diaria y métricas del panel |
-| **Crash Data** | **No** | **No** | **App Functionality** | **Sentry (H2)** |
-| **Performance Data** | **No** | **No** | **Analytics** | **Sentry (H2)** |
+| Customer Support | Yes | No | App Functionality | Reclamos de una orden y disputas |
+| **Other User Content** | Yes | No | App Functionality | Publicaciones, reseñas, comunidades y reportes. **Falta marcarlo en la etiqueta** |
+| Purchase History | Yes | No | App Functionality, Analytics, Product Personalization | Ventas confirmadas entre las dos personas |
+| Search History | Yes | No | App Functionality, Product Personalization | Buscador, mapa y métricas del panel. En la etiqueta, el uso para personalizar va como no ligado |
+| Sensitive Info | Yes | No | App Functionality | Selfie e identificación, si el vendedor se verifica |
+| Product Interaction | Yes | No | App Functionality, Analytics, Product Personalization | Favoritos, actividad diaria y métricas del panel |
+| Crash Data | Yes | No | App Functionality, Analytics | Sentry |
+| Performance Data | Yes | No | App Functionality, Analytics | Sentry |
+| **Other Diagnostic Data** | Yes | No | App Functionality, Analytics | Sentry y Firebase. **Falta marcarlo en la etiqueta** |
+
+- **Other Data Types** (Analytics, no ligado) también va en la etiqueta y tampoco está marcado. No sale
+  aquí porque lo declara Firebase en su propio manifiesto, que viaja dentro de la app.
+- **Payment Info** no va mientras los pagos estén apagados. El formulario de la tarjeta es de Stripe,
+  pero está dentro de la app: al encenderlos hay que marcarlo en la etiqueta, que no pide versión
+  nueva, y sumarlo a la tabla y al manifiesto.
 
 NSPrivacyTracking = false. Tracking Domains = vacío.
 
