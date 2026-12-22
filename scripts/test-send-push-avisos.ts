@@ -9,7 +9,10 @@ import { generateKeyPairSync } from "node:crypto";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { destinoSeguro } from "../apps/web/lib/auth/destino-seguro.ts";
+import { getNotificationHref } from "../apps/web/lib/notificaciones/destino.ts";
 import {
+  AVISOS_DE_LA_CAMPANA,
   avisarTelefonos,
   construirAps,
   contarNoLeidos,
@@ -27,7 +30,13 @@ function dbFalsa(respuestas: Record<string, Resp | ((filtros: string[]) => Resp)
   const llamadas: { tabla: string; filtros: string[] }[] = [];
   return {
     llamadas,
-    rpc: async () => ({ data: true, error: null }),
+    preguntas: [] as { p_user_id: string; p_tipo: string }[],
+    quiere: true,
+    async rpc(this: { preguntas: unknown[]; quiere: boolean }, nombre: string, args: unknown) {
+      assert.equal(nombre, "acepta_notificacion");
+      this.preguntas.push(args);
+      return { data: this.quiere, error: null };
+    },
     from(tabla: string) {
       const filtros: string[] = [];
       llamadas.push({ tabla, filtros });
@@ -154,8 +163,10 @@ test("avisarTelefonos: un token muerto que no se pudo quitar cuenta como fallo",
   assert.deepEqual(envios, ["fallo"]);
 });
 
-/** Un mensaje nuevo de "comprador" para "vendedor", por la funcion entera. */
-async function mensajeNuevo(telefonos: Resp, fcm: (token: string) => Response) {
+const MENSAJE = { table: "messages", record: { id: "m1", chat_id: "c1", autor_id: "comprador", texto: "hola" } };
+
+/** Un mensaje nuevo de "comprador" para "vendedor", o lo que mande el disparador, por la funcion entera. */
+async function mensajeNuevo(telefonos: Resp, fcm: (token: string) => Response, evento: object = MENSAJE, quiere = true) {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const entorno: Record<string, string> = {
     SB_SECRET_KEY: "secreto",
@@ -168,6 +179,7 @@ async function mensajeNuevo(telefonos: Resp, fcm: (token: string) => Response) {
     "chats:vendedor": { data: [{ no_leidos_vendedor: 3 }] },
     dispositivos_push: (filtros) => filtros.includes("borrar") ? { data: [{ token: "x" }] } : telefonos,
   });
+  db.quiere = quiere;
   const avisos: Record<string, any> = {};
   const fetch = async (url: string, { body }: { body: string }) => {
     if (url.startsWith("https://oauth2.googleapis.com/")) return Response.json({ access_token: "a" });
@@ -186,9 +198,9 @@ async function mensajeNuevo(telefonos: Resp, fcm: (token: string) => Response) {
   const respuesta = await atender(new Request("https://x.test", {
     method: "POST",
     headers: { authorization: "Bearer secreto" },
-    body: JSON.stringify({ type: "INSERT", table: "messages", record: { id: "m1", chat_id: "c1", autor_id: "comprador", texto: "hola" } }),
+    body: JSON.stringify({ type: "INSERT", ...evento }),
   }));
-  return { status: respuesta.status, cuerpo: await respuesta.json(), avisos, llamadas: db.llamadas };
+  return { status: respuesta.status, cuerpo: await respuesta.json(), avisos, llamadas: db.llamadas, preguntas: db.preguntas };
 }
 
 test("la funcion avisa a todos los telefonos de quien recibe y quita el que ya no existe", async () => {
@@ -217,6 +229,52 @@ test("la funcion: sin telefonos vivos se ignora; un fallo de FCM o de la base se
   const conFallo = await mensajeNuevo({ data: [{ token: "t1" }, { token: "t2" }] }, (t) => new Response("{}", { status: t === "t1" ? 200 : 503 }));
   assert.equal(conFallo.status, 500);
   assert.equal((await mensajeNuevo({ error: { code: "42P01" } }, () => new Response("{}"))).status, 500);
+});
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+/** Una fila de la campana, como la manda el disparador de 20261222224103. */
+const campana = (tipo: string, data: object | null) => ({
+  table: "notifications",
+  record: { id: "n1", user_id: "clara", tipo, titulo: "Titulo", mensaje: "Cuerpo", data, leida: false },
+});
+const unTelefono: Resp = { data: [{ token: "t1" }] };
+const bien = () => new Response("{}");
+
+test("la campana suena en el telefono con su texto y abre lo mismo que al tocarla", async () => {
+  const datos = { appointment_id: uuid(7), request_id: uuid(8), seller_id: uuid(9) };
+  assert.deepEqual([...AVISOS_DE_LA_CAMPANA.keys()].sort(), ["recordatorio_cita_1d", "recordatorio_cita_1h", "solicitud_oferta"]);
+  for (const tipo of AVISOS_DE_LA_CAMPANA.keys()) {
+    const { status, avisos, llamadas, preguntas } = await mensajeNuevo(unTelefono, bien, campana(tipo, datos));
+    assert.equal(status, 200, tipo);
+    assert.deepEqual(avisos.t1.notification, { title: "Titulo", body: "Cuerpo" }, tipo);
+    assert.deepEqual(avisos.t1.data, { url: getNotificationHref(tipo, datos), recordId: "n1" }, tipo);
+    assert.match(avisos.t1.data.url, new RegExp(`/(${uuid(7)}|${uuid(8)})$`), tipo);
+    assert.deepEqual(preguntas, [{ p_user_id: "clara", p_tipo: "ventas" }], tipo);
+    assert.deepEqual(llamadas.find((l) => l.tabla === "dispositivos_push")?.filtros[0], "user_id=clara", tipo);
+  }
+});
+
+test("la campana sin id en sus datos abre la misma lista que al tocarla", async () => {
+  for (const tipo of AVISOS_DE_LA_CAMPANA.keys()) {
+    const { avisos } = await mensajeNuevo(unTelefono, bien, campana(tipo, null));
+    assert.equal(avisos.t1.data.url, getNotificationHref(tipo, {}), tipo);
+    // La app solo abre lo que pasa esta guarda (hooks/usePushNotifications.ts).
+    assert.equal(destinoSeguro(avisos.t1.data.url), avisos.t1.data.url, tipo);
+  }
+});
+
+test("quien apago «Ventas y citas» no recibe en el telefono ni el recordatorio ni la oferta", async () => {
+  for (const tipo of AVISOS_DE_LA_CAMPANA.keys()) {
+    const { status, cuerpo, avisos } = await mensajeNuevo(unTelefono, bien, campana(tipo, {}), false);
+    assert.deepEqual([status, cuerpo.ignored, avisos], [200, true, {}], tipo);
+  }
+});
+
+test("un tipo de la campana que ya suena por otro lado no se manda aqui", async () => {
+  for (const tipo of ["cita_agendada", "cita_cancelada", "message", "constructor"]) {
+    const { status, avisos } = await mensajeNuevo(unTelefono, bien, campana(tipo, {}));
+    assert.deepEqual([status, avisos], [400, {}], tipo);
+  }
 });
 
 test("ningun token llega a los registros", async (t) => {

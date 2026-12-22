@@ -7,6 +7,7 @@ import { notFound, redirect } from "next/navigation";
 import { esCategoriaDeFicha, rutaDeFicha } from "@/lib/navigation/ruta-de-ficha";
 import { loginPara, requiereSesion } from "@/lib/auth/acceso-invitado";
 import { ogImageUrl } from "@/lib/og-image";
+import { cortarTexto } from "@/lib/cortar-texto";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { ChevronRight } from "lucide-react";
@@ -69,14 +70,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   );
   const canonicalPath = `/${primarySlugMeta ?? product.categoria}/${product.slug}`;
   const canonical = `${SITE_URL}${canonicalPath}`;
+  const descripcion = product.descripcion == null ? undefined : cortarTexto(product.descripcion, 160);
 
   return {
     title: product.titulo,
-    description: product.descripcion?.slice(0, 160),
+    description: descripcion,
     alternates: { canonical },
     openGraph: {
       title: `${product.titulo} — VICINO`,
-      description: product.descripcion?.slice(0, 160),
+      description: descripcion,
       // Antes: posterUrl(imagen_principal) y lista vacia si no habia. Eso
       // dejaba sin previsualizacion a los productos cuyo _thumb.jpg no llego
       // a generarse (la generacion es best-effort y solo deja un console.warn)

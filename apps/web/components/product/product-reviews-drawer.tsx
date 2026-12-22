@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { loadSellerReviews } from "@/app/(marketplace)/reviews/actions";
 import type { ProductDetailReview } from "./types";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+import { cortarTexto } from "@/lib/cortar-texto";
 
 export type DrawerReview = ProductDetailReview;
 
@@ -110,7 +111,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
                 <div className="flex flex-wrap items-center gap-1.5"><span className="truncate text-sm font-semibold">{publicProfileName(reviewer, "Usuario")}</span>{review.is_verified === true ? <VerifiedReviewLabel /> : null}</div>
                 <RatingStars rating={review.rating} size="sm" />
               </div>
-              {currentUserId && !own ? <ReportMenuButton targetType="review" targetId={review.id} targetLabel={review.comentario?.slice(0, 60) ?? `Reseña de ${publicProfileName(reviewer, "usuario")}`} iconSize={14} ariaLabel="Reportar reseña" /> : null}
+              {currentUserId && !own ? <ReportMenuButton targetType="review" targetId={review.id} targetLabel={review.comentario == null ? `Reseña de ${publicProfileName(reviewer, "usuario")}` : cortarTexto(review.comentario, 60)} iconSize={14} ariaLabel="Reportar reseña" /> : null}
             </div>
             {review.comentario ? <p className="text-sm leading-relaxed text-fg-muted">{review.comentario}</p> : null}
             {review.respuesta ? <div className="rounded-lg bg-card-2 p-3 text-sm"><div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-brand"><MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />Respuesta del vendedor</div><p className="text-fg-muted">{review.respuesta}</p></div> : null}

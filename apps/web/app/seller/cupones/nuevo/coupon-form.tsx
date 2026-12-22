@@ -1,14 +1,18 @@
 "use client";
 
-import { startTransition, useState } from "react";
+import { startTransition, useRef, useState } from "react";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { createCoupon } from "../actions";
 
 export function CouponForm() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
 
   async function handleSubmit(formData: FormData) {
+    // Apagar el botón no basta: por `action` React no lo pinta hasta que la acción termina.
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setError("");
     setLoading(true);
     const result = await sinLanzar(
@@ -18,6 +22,7 @@ export function CouponForm() {
     if (result?.error) {
       setError(result.error);
       setLoading(false);
+      submittingRef.current = false;
     }
   }
 
@@ -30,6 +35,9 @@ export function CouponForm() {
       onSubmit={(event) => {
         event.preventDefault();
         const formData = new FormData(event.currentTarget);
+        // Antes de la transición: lo que cambia dentro no se ve hasta que la acción termina.
+        setError("");
+        setLoading(true);
         startTransition(async () => { await handleSubmit(formData); });
       }}
       className="space-y-4"
