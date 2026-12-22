@@ -3383,7 +3383,7 @@ export type Database = {
           description: string | null
           id: string
           reason: Database["public"]["Enums"]["report_reason"]
-          reporter_id: string
+          reporter_id: string | null
           resolution_notes: string | null
           reviewed_at: string | null
           reviewed_by: string | null
@@ -3398,7 +3398,7 @@ export type Database = {
           description?: string | null
           id?: string
           reason: Database["public"]["Enums"]["report_reason"]
-          reporter_id: string
+          reporter_id?: string | null
           resolution_notes?: string | null
           reviewed_at?: string | null
           reviewed_by?: string | null
@@ -3412,7 +3412,7 @@ export type Database = {
           description?: string | null
           id?: string
           reason?: Database["public"]["Enums"]["report_reason"]
-          reporter_id?: string
+          reporter_id?: string | null
           resolution_notes?: string | null
           reviewed_at?: string | null
           reviewed_by?: string | null

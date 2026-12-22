@@ -112,6 +112,7 @@ async function cargarPagina(
     },
     "@/lib/admin/reporteros": {
       reporterosPorId: async () => new Map(),
+      nombreDeReportero: () => "Usuario",
     },
     "@/lib/chat/attachments": {
       leerAdjuntos: () => [],
