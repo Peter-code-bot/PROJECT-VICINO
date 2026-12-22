@@ -753,3 +753,57 @@ test("una direccion con miles de digitos dentro de una frase no frena la pagina"
   sanearBreadcrumb({ category: "console", message: `ver https://vicinomarket.com/?${"1".repeat(100_000)}a=1` });
   assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
 });
+
+test("el token de invitacion tampoco sale si el enlace llega escrito de otra forma", () => {
+  const T = TOKEN_INVITACION;
+  const rutas = [
+    // Letras codificadas en la ruta.
+    `/%63omunidades/unirse/${T}`,
+    `/comunidades/%75nirse/${T}`,
+    `/%63omunidades/%75nirse/${T.toUpperCase()}/qr`,
+    // Segmentos de punto entre medias, tal cual o codificados.
+    `/comunidades/./unirse/${T}`,
+    `/comunidades/unirse/./${T}`,
+    `/comunidades/unirse/%2E/${T}`,
+    `/comunidades/x/../unirse/${T}`,
+  ];
+  for (const ruta of rutas) {
+    const formas: Array<[string, (texto: string) => string]> = [
+      [ruta, sanearUrl],
+      [`https://vicinomarket.com${ruta}?x=1#ancla`, sanearUrl],
+      [`/login?next=${encodeURIComponent(ruta)}`, sanearUrl],
+      [`/login?next=${encodeURIComponent(encodeURIComponent(ruta))}`, sanearUrl],
+      [`GET ${ruta}?x=1`, quitarQuery],
+      [`?a=1&next=${encodeURIComponent(ruta)}`, sanearParametros],
+      [`next=${ruta}`, sanearParametros],
+    ];
+    for (const [texto, limpiar] of formas) {
+      const limpio = limpiar(texto);
+      assert.doesNotMatch(limpio, /[\da-f]{32}/i, `quedo el token en ${limpio}`);
+      assert.ok(limpio.includes("[token]"), limpio);
+      assert.equal(limpiar(limpio), limpio, "una segunda pasada no cambia nada");
+    }
+  }
+  // Solo cambia el token: las barras de alrededor, tal cual o codificadas, se quedan.
+  assert.equal(sanearUrl(`/comunidades/./unirse/${T}/qr?x=1`), "/comunidades/./unirse/[token]/qr?x=1");
+  assert.equal(
+    sanearUrl(`/login?next=%2Fcomunidades%2F.%2Funirse%2F${T}%2Fqr`),
+    "/login?next=%2Fcomunidades%2F.%2Funirse%2F[token]%2Fqr",
+  );
+  assert.equal(
+    sanearUrl(`/login?next=%252F%2563omunidades%252Funirse%252F${T}`),
+    "/login?next=%252F%2563omunidades%252Funirse%252F[token]",
+  );
+  // Lineal: miles de porcentajes, o un porcentaje con miles de 25 detras, no lo cuelgan.
+  const inicio = Date.now();
+  sanearUrl(`/x?a=${"%25".repeat(50_000)}`);
+  sanearUrl(`/x?a=%${"25".repeat(100_000)}`);
+  assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
+});
+
+test("una imagen incrustada se queda como esta, aunque sus letras parezcan un token", () => {
+  // En base64, una franja del mismo color son muchas A seguidas, y la A tambien es hexadecimal.
+  const imagen = `data:image/png;base64,iVBORw0KGgo${"A".repeat(200)}ggg==`;
+  assert.equal(sanearUrl(imagen), imagen);
+  assert.equal(quitarQuery(imagen), imagen);
+});
