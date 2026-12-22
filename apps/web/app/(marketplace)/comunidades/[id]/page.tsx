@@ -149,7 +149,7 @@ export default async function ComunidadPage({ params }: Props) {
         <div className="mx-4 mb-3 flex items-start gap-2 rounded-2xl bg-[color:var(--card-2)] p-3 text-xs text-[color:var(--fg-muted)] shadow-[inset_0_0_0_1px_var(--border)]">
           <Archive className="mt-0.5 h-4 w-4 shrink-0" />
           {detalle.archivada
-            ? "Esta comunidad fue archivada. Ya no se puede leer ni publicar en ella; puedes salir cuando quieras."
+            ? "Esta comunidad fue eliminada. Ya no se puede leer ni publicar en ella; puedes salir cuando quieras."
             : "Esta comunidad no está disponible por ahora. Ya no se puede leer ni publicar en ella; puedes salir cuando quieras."}
         </div>
       )}

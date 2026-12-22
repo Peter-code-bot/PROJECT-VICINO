@@ -202,7 +202,10 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
   const [fotoNueva, setFotoNueva] = useState<FotoNueva | null>(null);
   const [sinFotoActual, setSinFotoActual] = useState(false);
   const [fase, setFase] = useState<Fase>("libre");
+  // Lo que paso al guardar: se queda hasta el siguiente intento.
   const [error, setError] = useState<string | null>(null);
+  // Al ultimo intento le falto algo: el aviso sigue a lo que falte ahora, y se quita al corregirlo.
+  const [porCorregir, setPorCorregir] = useState(false);
   const enviandoRef = useRef(false);
   // El ultimo punto que mando el mapa. El guardado con el evento no cuenta, y su
   // direccion vale como escrita a mano: no se sabe quien la puso, y el
@@ -220,6 +223,8 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
       ? { tipo: "actual", url: original?.foto_url ?? null }
       : { tipo: "ninguna" };
   const asistentes = original && Number.isFinite(original.asistentes_count) ? original.asistentes_count : 0;
+  const revision = porCorregir ? validarEvento(valores, original, fotoQueQueda, communityId) : null;
+  const aviso = revision && !revision.ok ? revision.error : error;
 
   // Cada object URL retiene el archivo en memoria hasta que se revoca.
   useEffect(() => {
@@ -313,10 +318,8 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
     setError(null);
     try {
       const validado = validarEvento(valores, original, fotoQueQueda, communityId);
-      if (!validado.ok) {
-        setError(validado.error);
-        return;
-      }
+      setPorCorregir(!validado.ok);
+      if (!validado.ok) return;
       onOcupado(true);
       await enviar(validado.envio);
     } catch (fallo) {
@@ -460,12 +463,12 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
       </fieldset>
 
       <div className="space-y-2">
-        {error && (
+        {aviso && (
           <p role="alert" className="text-xs text-[color:var(--danger,#dc2626)]">
-            {error}
+            {aviso}
           </p>
         )}
-        {error && <BotonActualizar mensaje={error} />}
+        {aviso && <BotonActualizar mensaje={aviso} />}
         <button
           type="button"
           onClick={() => void guardar()}
