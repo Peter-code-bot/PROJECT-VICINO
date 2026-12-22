@@ -53,7 +53,7 @@ export default async function EliminarCuentaPage() {
                 : "Tienes la sesión abierta: no hace falta ir a Configuración."}
             </p>
           </div>
-          <DeleteAccountSection key={user.id} agrupado userId={user.id} />
+          <DeleteAccountSection key={user.id} agrupado userId={user.id} correo={user.email ?? null} />
           {/* Sin perfil no se llega a /configuracion, donde vive este boton. */}
           {aMedias && <LogoutSection userId={user.id} />}
         </section>

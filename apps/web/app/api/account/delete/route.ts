@@ -9,12 +9,14 @@ export const dynamic = "force-dynamic";
 
 interface DeleteAccountBody {
   confirmText?: string;
+  /** La cuenta que la persona vio en pantalla. No la mandan las pestañas viejas. */
+  userId?: string;
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
   try {
     const body = (await request.json().catch(() => ({}))) as DeleteAccountBody;
-    const { confirmText } = body;
+    const { confirmText, userId } = body;
 
     if (confirmText !== "ELIMINAR") {
       return NextResponse.json(
@@ -63,6 +65,18 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json(
         { error: "Demasiadas solicitudes. Espera un momento e inténtalo de nuevo." },
         { status: 429, headers: { "Retry-After": "60", "Cache-Control": "private, no-store" } }
+      );
+    }
+
+    // La sesion pudo cambiar de cuenta en otra pestaña: se borra la que la
+    // persona vio en pantalla, o ninguna.
+    if (userId !== undefined && userId !== user.id) {
+      return NextResponse.json(
+        {
+          error: "Tu sesión cambió a otra cuenta. No se borró nada: recarga la página para ver con cuál estás.",
+          code: "cuenta_distinta",
+        },
+        { status: 409 },
       );
     }
 
