@@ -1,9 +1,9 @@
 -- Reversión de 20261223234500_metricas_al_salir_del_piloto: lo medido vuelve a colgar del perfil y todos se
 -- miden desde la misma fecha.
 --
--- No borra ni recupera nada: conserva lo que hoy esté guardado. Con esto aplicado, sacar a alguien del
--- piloto deja lo suyo hasta 45 días, también en el reporte de administración, y quien entre después ve «0»
--- en semanas que no se le midieron.
+-- No borra ni recupera lo medido: conserva lo que hoy esté guardado. Lo que sí se pierde es desde cuándo está
+-- cada quien en el piloto. Con esto aplicado, sacar a alguien deja lo suyo hasta 45 días, también en el
+-- reporte de administración, y quien entre después ve «0» en semanas que no se le midieron.
 --
 -- Va antes que la reversión de 20261223120000. La de 20261202120000 lo quita todo y no la necesita.
 -- Se aplica a mano y entera.

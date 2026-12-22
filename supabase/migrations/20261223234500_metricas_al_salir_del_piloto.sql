@@ -6,7 +6,10 @@
 --
 -- Es una llave y no un disparador por lo que pasa en ese mismo instante: si alguien está viendo la tarjeta o
 -- escribiendo, la base espera a que eso se guarde y lo borra, o ya no lo guarda. El mensaje sale igual.
--- De paso, nadie puede guardar una medición de quien no está en el piloto, ni vaciar la tabla con TRUNCATE.
+-- De paso, nadie puede guardar una medición de quien no está en el piloto.
+--
+-- A cada quien se le saca borrando su fila. Vaciar la tabla entera también borra lo medido, pero deja los
+-- reportes con sus cifras. Y la columna desde no se cambia a mano: dice qué reportes de administración vaciar.
 --
 -- El reporte semanal de administración guarda cifras de cada publicación. Los que ya están cerrados se
 -- vacían si en esa semana se midió a quien sale, igual que al borrar una cuenta, y no se vuelven a calcular:
