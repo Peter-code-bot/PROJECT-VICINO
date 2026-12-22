@@ -1,5 +1,8 @@
 import { redirect } from "next/navigation";
+import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { VerificationUpload } from "./verification-upload";
 
 export const metadata = { title: "Verificación" };
@@ -30,7 +33,7 @@ export default async function VerificacionPage() {
   // habia aqui mandaba al cliente reviewer_notes y phone_number, que no pinta
   // nadie, y arrastraba cuatro banderas (selfie_verified, id_verified,
   // phone_verified, current_level) que el hijo declara y no usa.
-  const { data: verification } = await supabase
+  const { data: verification, error: verificationError } = await supabase
     .from("trust_level_verification")
     .select("selfie_url, id_front_url, id_back_url")
     .eq("user_id", user.id)
@@ -46,7 +49,7 @@ export default async function VerificacionPage() {
   //
   // El SELECT de esta tabla es a nivel de tabla (20260826301000 solo revoca por
   // columna INSERT y UPDATE), asi que pedir `id` no necesita ningun grant nuevo.
-  const { data: sellerVerification } = await supabase
+  const { data: sellerVerification, error: sellerVerificationError } = await supabase
     .from("seller_verification")
     .select(
       "id, status, ine_front_url, ine_back_url, selfie_url, document_type, university_name",
@@ -55,6 +58,11 @@ export default async function VerificacionPage() {
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+
+  // Sin saber que hay guardado no se enseña el formulario: pediria otra vez los
+  // documentos a quien ya los mando, y su envio abriria una segunda solicitud.
+  const readError = verificationError ?? sellerVerificationError;
+  if (readError) Sentry.captureException(readError, { tags: { surface: "verificacion-de-quien-vende" } });
 
   // Consentimiento expreso para datos biometricos (LFPDPPP art. 8). Si ya
   // consintio en una sesion anterior no se le vuelve a pedir: el consentimiento
@@ -74,24 +82,28 @@ export default async function VerificacionPage() {
         confianza. Los documentos serán revisados por un administrador.
       </p>
 
-      <VerificationUpload
-        userId={user.id}
-        verification={verification}
-        sellerVerification={
-          sellerVerification && {
-            ...sellerVerification,
-            // La columna status admite NULL, y el hijo expresa "todavia no hay
-            // dato" como ausente (luego lo traduce a "none"). Se traduce aqui
-            // para que las dos representaciones digan lo mismo.
-            status: sellerVerification.status ?? undefined,
+      {readError ? (
+        <CatalogQueryState failure={catalogFailure(readError)} section="tu verificación" />
+      ) : (
+        <VerificationUpload
+          userId={user.id}
+          verification={verification}
+          sellerVerification={
+            sellerVerification && {
+              ...sellerVerification,
+              // La columna status admite NULL, y el hijo expresa "todavia no hay
+              // dato" como ausente (luego lo traduce a "none"). Se traduce aqui
+              // para que las dos representaciones digan lo mismo.
+              status: sellerVerification.status ?? undefined,
+            }
           }
-        }
-        // Si la RPC no devolvio nada —error, o ninguna fila de consentimiento—
-        // se asume que NO consintio y se le vuelve a preguntar. Dar por bueno
-        // un consentimiento que no consta es justo lo que el art. 8 LFPDPPP
-        // no permite.
-        yaConsintio={yaConsintio ?? false}
-      />
+          // Si la RPC no devolvio nada —error, o ninguna fila de consentimiento—
+          // se asume que NO consintio y se le vuelve a preguntar. Dar por bueno
+          // un consentimiento que no consta es justo lo que el art. 8 LFPDPPP
+          // no permite.
+          yaConsintio={yaConsintio ?? false}
+        />
+      )}
     </div>
   );
 }
