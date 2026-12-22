@@ -288,6 +288,7 @@ NSPrivacyTracking = false. Tracking Domains = vacío.
 
 - Scheme toolbar → destination = **Any iOS Device (arm64)**.
 - **Product → Archive** (2-10 min).
+- Después de archivar, subir a Sentry los nombres de esa versión: `bash scripts/subir-simbolos-iphone.sh` (paso 6 de iPhone en `docs/PUBLICAR-APPS-2026-12-21.md`).
 - Organizer → seleccionar archive → **Distribute App → App Store Connect → Upload**.
 - Xcode genera certs Distribution + profile App Store automáticamente (Automatic signing).
 - Upload (~5 min) + procesamiento Apple (10-60 min). Llega email cuando esté listo.
