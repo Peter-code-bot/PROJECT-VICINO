@@ -95,8 +95,10 @@ test("mientras guarda no se puede acomodar, cancelar ni volver a guardar", async
   assert.deepEqual(galeria.activos(), ["Editar diseño"]);
 });
 
-test("lo que no responde mientras guarda se ve apagado", async () => {
+test("lo que no responde mientras guarda se ve apagado", async (t) => {
   const galeria = await editarGaleria();
+  // Este guardado se queda sin contestar: con el reloj de verdad, la prueba esperaría su límite completo.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   void galeria.guardar().onClick();
   const apagados = galeria.apagados();
   assert.ok(apagados.some(({ nombre }) => nombre === ""), "también las flechas, que no llevan texto");
