@@ -327,9 +327,7 @@ export async function requestPasswordReset(email: string, redirectTo: string) {
 
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data, { redirectTo: callback.toString() });
-  // Pedirlo dos veces seguidas no es un fallo: el primer enlace ya va en camino.
-  const yaEnviado = /only request this after/i.test(error?.message ?? "");
-  if (error && !yaEnviado) return { error: traducirError(error, "No pudimos enviar el enlace. Espera un momento e intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "requestPasswordReset" } })) };
+  if (error) return { error: traducirError(error, "No pudimos enviar el enlace. Espera un momento e intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "requestPasswordReset" } })) };
   return { success: true };
 }
 

@@ -252,25 +252,6 @@ test("requestPasswordReset: el correo que Auth repite en su error no viaja a Sen
   assert.doesNotMatch((reportado as Error).stack ?? "", PERSONALES);
 });
 
-/** Las dos respuestas de Auth traen el mismo codigo. */
-const topeDeCorreos = (message: string) => Object.assign(new Error(message), { name: "AuthApiError", code: "over_email_send_rate_limit", status: 429 });
-
-test("requestPasswordReset: pedirlo dos veces seguidas no es un error, el primero ya va en camino", async () => {
-  const caso = CASOS.find((c) => c.action === "requestPasswordReset")!;
-  const { supabase, sentry, stubs } = preparar(topeDeCorreos("For security purposes, you can only request this after 43 seconds."));
-  const modulo = await cargarReal<Record<string, Accion>>(caso.archivo, { stubs });
-  assert.deepEqual(await caso.llamar(modulo, supabase), { success: true });
-  assert.equal(sentry.captureException.llamadas.length, 0);
-});
-
-test("requestPasswordReset: si se acabaron los correos del proyecto, se dice y se reporta", async () => {
-  const caso = CASOS.find((c) => c.action === "requestPasswordReset")!;
-  const { supabase, sentry, stubs } = preparar(topeDeCorreos("email rate limit exceeded"));
-  const modulo = await cargarReal<Record<string, Accion>>(caso.archivo, { stubs });
-  assert.equal((await caso.llamar(modulo, supabase))?.error, caso.generico);
-  comprobarReporte(sentry, caso.action);
-});
-
 for (const [code, esperado] of [
   ["same_password", "Esa ya es tu contraseña. Escribe una distinta o entra con ella."],
   ["weak_password", "Esa contraseña es muy débil. Prueba con una más larga."],
