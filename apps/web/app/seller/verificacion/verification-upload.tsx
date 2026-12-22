@@ -632,14 +632,17 @@ export function VerificationUpload({
     // seguia adelante igual: se llamaba a la IA y quedaba un objeto subido al
     // bucket sin ninguna fila que lo referenciara.
     if (dbError || !filaAfectada) {
+      setError(dbError ? "No se pudo guardar el documento. Intenta de nuevo." : FILA_PERDIDA);
       // El archivo solo se retira si ninguna solicitud lo nombra. La ruta es
       // determinista por (usuario, ranura), asi que el objeto que se acaba de
       // subir puede ser el que una fila sigue apuntando: borrarlo dejaria la
       // URL rota del panel de admin que este orden existe para evitar.
+      //
+      // Se espera a que termine, sin tope: el siguiente intento usa la misma
+      // ruta, y un borrado que siguiera vivo se llevaria su foto.
       if (!(await algunaSolicitudNombra(path))) {
         await supabase.storage.from("verification-documents").remove([path]);
       }
-      setError(dbError ? "No se pudo guardar el documento. Intenta de nuevo." : FILA_PERDIDA);
       return;
     }
 
