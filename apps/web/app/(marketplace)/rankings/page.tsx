@@ -26,6 +26,19 @@ interface RankingsPageProps {
   }>;
 }
 
+/**
+ * El centro de Puebla: las coordenadas por defecto del codigo, las que lleva el
+ * enlace de la tira del inicio cuando la persona no ha dado su zona. Es el
+ * unico punto que esta pagina sabe nombrar: el nombre de la zona de cada quien
+ * vive en su navegador, no en la cookie que lee el servidor.
+ */
+const PUEBLA_CENTRO = { lat: 19.0414, lng: -98.2063, nombre: "Puebla centro" };
+
+/** A 4 decimales, los que lleva el enlace de la tira del inicio. */
+function esPueblaCentro(lat: number, lng: number): boolean {
+  return lat.toFixed(4) === PUEBLA_CENTRO.lat.toFixed(4) && lng.toFixed(4) === PUEBLA_CENTRO.lng.toFixed(4);
+}
+
 function parseLatLng(latRaw?: string, lngRaw?: string): { lat: number; lng: number } | null {
   if (!latRaw || !lngRaw) return null;
   const lat = Number.parseFloat(latRaw);
@@ -104,6 +117,10 @@ async function RankingsContent({
   const defaultLng = Number.parseFloat(process.env.NEXT_PUBLIC_DEFAULT_COORDS_LNG ?? "-98.2063");
   const searchLat = geo?.lat ?? cookieLat ?? defaultLat;
   const searchLng = geo?.lng ?? cookieLng ?? defaultLng;
+  // El podio de las coordenadas por defecto no es el de «cerca de ti» de la
+  // cabecera: se dice de que zona es. Va por el punto y no por «es el de por
+  // defecto»: si el entorno las cambia, aqui no hay nombre que poner.
+  const zonaDelPodio = isLocationActive && esPueblaCentro(searchLat, searchLng) ? PUEBLA_CENTRO.nombre : null;
 
   // Pre-fetch rankings for all potentially active categories to see which ones actually have local data
   const localRankingsResults = await Promise.all(
@@ -171,9 +188,12 @@ async function RankingsContent({
         currentPeriod={currentPeriod}
       />
 
-      <h2 className="mt-8 mb-6 px-4 text-center font-display text-2xl font-bold text-foreground">
+      <h2 className={`mt-8 px-4 text-center font-display text-2xl font-bold text-foreground ${zonaDelPodio ? "mb-1" : "mb-6"}`}>
         {selectedCategoryName}
       </h2>
+      {zonaDelPodio ? (
+        <p className="mb-6 px-4 text-center text-sm text-muted-foreground">Zona: {zonaDelPodio}</p>
+      ) : null}
 
       {!isLocationActive ? (
         <ActivateLocationCard />
