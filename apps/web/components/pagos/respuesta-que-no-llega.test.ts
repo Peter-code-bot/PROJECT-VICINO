@@ -10,6 +10,7 @@ import { pintorDeCliente, textoDe, type ComponentePintado } from "../../lib/prue
 
 const NO_SE_SABE = "No sabemos si se completó. Si en un momento no ves el cambio, inténtalo de nuevo.";
 const FECHA = "2099-12-23T02:21:00.000Z";
+const MINUTO = 60_000;
 
 type Componente = (props: object) => unknown;
 type Adjunto = { path: string; tipo: "image" };
@@ -170,7 +171,24 @@ test("un reclamo sin respuesta conserva sus fotos: puede que sí se haya guardad
   assert.deepEqual(borradas.llamadas, []);
 });
 
-test("si las fotos no terminan de subir, el reclamo no se manda, el botón vuelve y no quedan archivos sueltos", async (t) => {
+test("una subida lenta que sí avanza no se corta: el reclamo sale y conserva sus fotos", async (t) => {
+  let terminar: (adjuntos: Adjunto[]) => void = () => {};
+  const { tarjeta, mandados, borradas } = await montar({ ...ABRIR, subir: () => new Promise((listo) => { terminar = listo; }) });
+  await llenarReclamo(tarjeta, 1);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mandarFormulario(tarjeta);
+  await vuelta();
+  t.mock.timers.tick(4 * MINUTO);
+  await vuelta();
+  assert.ok(girando(tarjeta), "todavía sube");
+
+  terminar([{ path: "c1/u1/0.webp", tipo: "image" }]);
+  await vuelta();
+  assert.deepEqual(mandados.llamadas, [["abrir_reclamo_orden"]]);
+  assert.deepEqual(borradas.llamadas, []);
+});
+
+test("si las fotos no terminan nunca de subir, el reclamo no se manda, el botón vuelve y no quedan archivos sueltos", async (t) => {
   let terminar: (adjuntos: Adjunto[]) => void = () => {};
   const { tarjeta, mandados, borradas } = await montar({ ...ABRIR, subir: () => new Promise((listo) => { terminar = listo; }) });
   await llenarReclamo(tarjeta, 2);
@@ -178,11 +196,11 @@ test("si las fotos no terminan de subir, el reclamo no se manda, el botón vuelv
   mandarFormulario(tarjeta);
   await vuelta();
   // Dos fotos con mala señal tardan más que una: el plazo es por foto.
-  t.mock.timers.tick(TOPE_ACCION_MS);
+  t.mock.timers.tick(5 * MINUTO);
   await vuelta();
   assert.ok(girando(tarjeta), "todavía sube");
 
-  t.mock.timers.tick(TOPE_ACCION_MS);
+  t.mock.timers.tick(5 * MINUTO);
   await vuelta();
   assert.equal(girando(tarjeta), false);
   assert.ok(textoDe(tarjeta.arbol()).includes("No se pudo completar. Intenta de nuevo."), textoDe(tarjeta.arbol()));

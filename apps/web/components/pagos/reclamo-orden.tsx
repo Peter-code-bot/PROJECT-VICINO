@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { MessagePhotos } from "@/app/(marketplace)/chat/[id]/message-photos";
 import { useFirmasAdjuntos } from "@/hooks/use-firmas-adjuntos";
-import { conTope, esTope, TOPE_ACCION_MS } from "@/lib/auth/con-tope";
+import { conTope, esTope } from "@/lib/auth/con-tope";
 import { createClient } from "@/lib/supabase/client";
 import { CHAT_BUCKET, subirAdjuntos } from "@/lib/chat/attachments";
 import { crearClientePagos } from "@/lib/pagos/cliente";
@@ -21,6 +21,11 @@ const control =
 const MAX_FOTOS = 3;
 /** Tope de entrada, antes de comprimir; el mismo que las fotos del chat. */
 const MAX_BYTES = 15 * 1024 * 1024;
+/**
+ * Con mala señal una foto tarda en subir, pero avanza: no lleva los 20 segundos
+ * de las demas llamadas. Este plazo solo suelta el boton si nunca termina.
+ */
+const TOPE_POR_FOTO_MS = 5 * 60_000;
 
 const MOTIVOS: Readonly<Record<MotivoReclamo, string>> = {
   no_recibido: "No lo recibí",
@@ -133,7 +138,7 @@ function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; 
     let rutas: string[] = [];
     const subida = subirAdjuntos(supabase, chatId, userId, fotos).then((adjuntos) => adjuntos.map((adjunto) => adjunto.path));
     try {
-      rutas = await conTope(subida, TOPE_ACCION_MS * Math.max(1, fotos.length));
+      rutas = await conTope(subida, TOPE_POR_FOTO_MS * Math.max(1, fotos.length));
     } catch (error: unknown) {
       enCurso.current = false;
       setEnviando(false);
