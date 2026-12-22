@@ -90,6 +90,8 @@ export async function proxy(request: NextRequest) {
   // (marketplace)/actions.ts — raspar el feed no debe dejar sin home a quien
   // comparte NAT.
   //
+  // /comunidades va en ese mismo cubo: se abre sin cuenta y termina en el home.
+  //
   // La pagina de un enlace de invitacion (/comunidades/unirse/<token>) entra
   // con la misma respuesta, en su propio cubo (`unirse:`) y por la misma
   // razon: es publica, cada carga con un token de forma valida lee la base, y
@@ -97,8 +99,8 @@ export async function proxy(request: NextRequest) {
   // es el prefijo y la IP, nunca el token. Que rutas cuentan y en que cubo lo
   // decide paginaConLimite (lib/pagina-con-limite.ts).
   //
-  // Cada cubo tiene su limitador (LIMITE_DEL_CUBO). En el home y /buscar,
-  // 60/min por IP viene de readHeavyRateLimit. Es holgado a proposito: una IP
+  // Cada cubo tiene su limitador (LIMITE_DEL_CUBO). El de `pagina:`, 60/min por
+  // IP, viene de readHeavyRateLimit. Es holgado a proposito: una IP
   // no es una persona (Telcel e Izzi meten barrios enteros detras del mismo
   // NAT), y 60 cargas de pagina por minuto desde una sola IP ya no es gente
   // navegando. Si aparecieran falsos positivos, el arreglo es subir el tope,

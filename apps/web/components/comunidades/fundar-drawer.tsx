@@ -8,6 +8,7 @@ import { X, Loader2, Lock, Globe, Clock } from "lucide-react";
 import { Switch } from "glisse";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import LocationPicker, { type LocationSelection } from "@/components/map/location-picker";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { cortarTexto } from "@/lib/cortar-texto";
 import { readLocation } from "@/lib/geo/location-storage";
 import {
@@ -21,6 +22,7 @@ import { createClient } from "@/lib/supabase/client";
 import { uploadCommunityPhoto, removeCommunityPhoto, cleanupUnreferencedCommunityPhoto } from "@/lib/comunidades/group-photo";
 import { CommunityPhotoInput } from "./community-photo-input";
 import { creacionYaGuardada, tiempoQueFalta } from "@/lib/comunidades/errores";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
 import type { EstadoCuotaFundacion } from "@/lib/comunidades/tipos";
 
 interface FundarDrawerProps {
@@ -35,6 +37,22 @@ interface FundarDrawerProps {
 function avisoDeFaltantes(partes: string[]): string {
   if (partes.length === 1) return `Para fundarla falta ${partes[0]}.`;
   return `Para fundarla faltan ${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}.`;
+}
+
+/** Repetir los mismos datos no crea otra comunidad: la base devuelve la que ya guardo. */
+const NO_SE_SABE_SI_SE_CREO =
+  "No sabemos si tu comunidad se creó. Vuelve a intentarlo sin cambiar nada: no saldrá dos veces.";
+
+/**
+ * La comunidad ya existe con los datos de otro envio: dice como quedo y donde
+ * cambiarlo. Quien la pidio privada y la dejo publica tiene que enterarse aqui.
+ */
+function avisoDeYaCreada(quedoPrivada: boolean | undefined, conFoto: boolean): string {
+  const como = quedoPrivada === undefined ? "" : `, y quedó ${quedoPrivada ? "privada" : "pública"}`;
+  const perdido = conFoto ? "Ni la foto ni lo que cambiaste después se guardaron" : "Lo que cambiaste después no se guardó";
+  const visibilidad =
+    quedoPrivada === undefined ? "dice si quedó pública o privada" : `puedes hacerla ${quedoPrivada ? "pública" : "privada"}`;
+  return `Tu comunidad ya estaba creada con los datos de un intento anterior${como}. ${perdido}. Revísala en Administrar: en «Visibilidad» ${visibilidad}.`;
 }
 
 /**
@@ -113,7 +131,8 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
   const falta = tiempoQueFalta(cuota.siguiente_en, ahora);
   // Si la espera ya venció y el estado no se refrescó, no bloquear: la base decide.
   const bloqueadoPorCuota = !cuota.puede_fundar && (cuota.siguiente_en === null || falta !== null);
-  const largo = nombre.trim().length;
+  // Como char_length en la base: un emoji cuenta una vez, no dos.
+  const largo = [...nombre.trim()].length;
   const nombreValido = largo >= COMMUNITY_NOMBRE_MIN && largo <= COMMUNITY_NOMBRE_MAX;
   // Una sola lista para apagar el boton y para decir por que esta apagado.
   const faltantes = [
@@ -146,15 +165,12 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
         // creation_id es el id de la comunidad. Si un envio anterior se guardo
         // pero la respuesta no llego (red caida) y la persona cambio algun dato
         // antes de reintentar, la base responde "Esta creacion ya no se puede
-        // repetir". La comunidad existe: se lleva ahi en vez de dejarla trabada,
-        // y se avisa de que quedo como en el primer envio (por ejemplo, publica).
+        // repetir". La comunidad existe: en vez de dejarla trabada se le dice
+        // como quedo y se le lleva a donde se cambia.
         if (creacionYaGuardada(r.error)) {
-          toast.warning(
-            "Tu comunidad ya estaba creada con los datos de tu primer intento. Lo que cambiaste después no se guardó; revísala en Administrar.",
-            { duration: 10_000 },
-          );
+          toast.warning(avisoDeYaCreada(r.quedoPrivada, foto !== null), { duration: 15_000 });
           onClose();
-          router.push(`/comunidades/${creationId}`);
+          router.push(`/comunidades/${creationId}/administrar`);
           return;
         }
         setError(r.error);
@@ -181,8 +197,8 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
       }
       onClose();
       router.push(`/comunidades/${r.data.id}`);
-    } catch {
-      setError("Algo salió mal. Intenta de nuevo.");
+    } catch (corte) {
+      setError(avisoDeCorte(corte, NO_SE_SABE_SI_SE_CREO));
     } finally {
       setEnviando(false);
     }
@@ -223,7 +239,7 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
                 Nombre
               </label>
               <span className="text-xs text-muted-foreground/70">
-                {nombre.trim().length}/{COMMUNITY_NOMBRE_MAX}
+                {largo}/{COMMUNITY_NOMBRE_MAX}
               </span>
             </div>
             <input
@@ -308,14 +324,19 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
         </div>
 
         <div className="shrink-0 border-t border-border/30 bg-card px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+1rem)] md:rounded-b-3xl">
-          {error && <p className="mb-2 text-sm font-medium text-destructive">{error}</p>}
+          {error && (
+            <div className="mb-2 space-y-2">
+              <p className="text-sm font-medium text-destructive">{error}</p>
+              <BotonActualizar mensaje={error} />
+            </div>
+          )}
           {bloqueadoPorCuota && cuota.motivo && (
             <p className="mb-2 flex items-start gap-1.5 text-xs text-[color:var(--fg-muted)]">
               <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               {cuota.motivo}
             </p>
           )}
-          {!bloqueadoPorCuota && faltantes.length > 0 && (
+          {!enviando && !bloqueadoPorCuota && faltantes.length > 0 && (
             <p className="mb-2 text-xs text-[color:var(--fg-muted)]">{avisoDeFaltantes(faltantes)}</p>
           )}
           <button

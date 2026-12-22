@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { CalendarDays, Loader2 } from "lucide-react";
 import { cargarNumeros } from "@/app/(marketplace)/comunidades/acciones-miembros";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
 import type { NumerosDeComunidad } from "@/lib/comunidades/tipos";
 
 interface NumerosSeccionProps {
@@ -67,8 +69,9 @@ export function NumerosSeccion({ communityId }: NumerosSeccionProps) {
         const r = await cargarNumeros(communityId);
         if (!vivo) return;
         setEstado("error" in r ? { fase: "error", mensaje: r.error } : { fase: "listo", numeros: r.data });
-      } catch {
-        if (vivo) setEstado({ fase: "error", mensaje: "No se pudieron leer los números. Revisa tu conexión." });
+      } catch (error) {
+        const mensaje = avisoDeCorte(error, "No se pudieron leer los números. Revisa tu conexión.");
+        if (vivo) setEstado({ fase: "error", mensaje });
       }
     })();
     return () => {
@@ -85,7 +88,12 @@ export function NumerosSeccion({ communityId }: NumerosSeccionProps) {
     );
   }
   if (estado.fase === "error") {
-    return <p className="px-1 text-sm text-[color:var(--fg-muted)]">{estado.mensaje}</p>;
+    return (
+      <div className="space-y-2">
+        <p className="px-1 text-sm text-[color:var(--fg-muted)]">{estado.mensaje}</p>
+        <BotonActualizar mensaje={estado.mensaje} />
+      </div>
+    );
   }
 
   const n = estado.numeros;

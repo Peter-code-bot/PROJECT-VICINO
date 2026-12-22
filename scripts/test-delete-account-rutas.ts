@@ -415,7 +415,7 @@ const SUBIDAS: readonly Subida[] = [
     archivo: "apps/web/app/(account)/historial/review/review-form.tsx",
     llamada: ".upload(path, m.file,",
     bucket: "review-media",
-    plantilla: "`${userId}/${saleConfirmationId}/${ts}-${i}.${ext}`",
+    plantilla: "`${userId}/${saleConfirmationId}/${ts}-${i}.jpg`",
     ejemplo: `${U}/${VENTA_VIVA}/1712345678-0.jpg`,
   },
   {
