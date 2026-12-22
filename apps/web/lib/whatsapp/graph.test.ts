@@ -94,6 +94,19 @@ test("un error de Meta se traduce por codigo, conserva el detalle para Sentry y 
   assert.match(r.detalle, /^HTTP 400: \(#131047\) Re-engagement message \| Message failed .* \| fbtrace AbCdEf$/);
 });
 
+test("si Meta repite el token en su error, el detalle sale sin él", async () => {
+  const g = await cargar();
+  const token = `EAA${"b7Qx".repeat(50)}`;
+  for (const [propio, eco] of [[token, token], [token, token.slice(0, 90)], ["pegado-por-error", "pegado-por-error"]] as const) {
+    const { cliente } = clienteFalso({
+      status: 400,
+      json: { error: { message: `Malformed access token ${eco}`, type: "OAuthException", code: 190, fbtrace_id: "AbCdEf" } },
+    });
+    const lectura = await g.marcarLeidoWhatsApp({ ...cliente, token: propio }, { phoneNumberId: PHONE, wamid: WAMID });
+    assert.deepEqual(lectura, { ok: false, codigo: 190, detalle: "HTTP 400: Malformed access token [token] | fbtrace AbCdEf" });
+  }
+});
+
 test("un 2xx sin identificador usable NO es un fallo reenviable: queda sin confirmar", async () => {
   const g = await cargar();
   for (const json of [{ messaging_product: "whatsapp" }, { messages: [{ id: "x".repeat(300) }] }, { messages: [{ id: "con espacios no" }] }]) {

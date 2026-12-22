@@ -67,7 +67,8 @@ interface ErrorGraph {
   fbtrace_id?: unknown;
 }
 
-function leerError(json: unknown): { codigo: number | null; detalle: string } {
+/** Meta repite el token en algunos errores («Malformed access token …»), entero o cortado: el detalle sale sin él. */
+function leerError(json: unknown, token: string): { codigo: number | null; detalle: string } {
   const error = (json as { error?: ErrorGraph } | null)?.error;
   const codigo = typeof error?.code === "number" && Number.isInteger(error.code) ? error.code : null;
   const partes = [
@@ -75,7 +76,10 @@ function leerError(json: unknown): { codigo: number | null; detalle: string } {
     typeof error?.error_data?.details === "string" ? error.error_data.details : null,
     typeof error?.fbtrace_id === "string" ? `fbtrace ${error.fbtrace_id}` : null,
   ].filter((p): p is string => Boolean(p));
-  return { codigo, detalle: (partes.join(" | ") || "respuesta sin detalle").slice(0, 500) };
+  const detalle = (partes.join(" | ") || "respuesta sin detalle")
+    .replaceAll(token, "[token]")
+    .replace(/EAA[A-Za-z0-9]{20,}/g, "[token]");
+  return { codigo, detalle: detalle.slice(0, 500) };
 }
 
 type RespuestaGraph = { status: number; json: unknown; red?: undefined } | { status: 0; json: null; red: string };
@@ -157,7 +161,7 @@ export async function enviarTextoWhatsApp(cliente: ClienteGraph, envio: EnvioTex
     );
   }
 
-  const { codigo, detalle } = leerError(r.json);
+  const { codigo, detalle } = leerError(r.json, cliente.token);
   if (codigo === null && r.status >= 500) {
     return fallo(null, `HTTP ${r.status}: ${detalle}`, `WhatsApp no está disponible en este momento (HTTP ${r.status}). Intenta en unos minutos.`);
   }
@@ -179,6 +183,6 @@ export async function marcarLeidoWhatsApp(
   });
   if (r.red !== undefined) return { ok: false, codigo: null, detalle: r.red };
   if (r.status >= 200 && r.status < 300) return { ok: true, codigo: null, detalle: null };
-  const { codigo, detalle } = leerError(r.json);
+  const { codigo, detalle } = leerError(r.json, cliente.token);
   return { ok: false, codigo, detalle: `HTTP ${r.status}: ${detalle}` };
 }
