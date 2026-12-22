@@ -1,7 +1,8 @@
 // pagos-entrega: el vendedor teclea el codigo y se cobra en la misma peticion
 // (design sec. 3, paso 7). `{ordenId, codigo}` -> `{estado}` con `cobrada`,
-// `captura_pendiente` o `captura_fallida`. Codigo incorrecto: 409
-// codigo_incorrecto con `{intentosRestantes, bloqueadoHasta, congelado}`.
+// `captura_pendiente`, `captura_fallida` o, con un contracargo ya abierto,
+// `en_disputa`. Codigo incorrecto: 409 codigo_incorrecto con
+// `{intentosRestantes, bloqueadoHasta, congelado}`.
 // Sigue con PAGOS_HABILITADO apagado: una orden ya apartada se tiene que poder cobrar.
 // El codigo nunca se registra ni sale en una respuesta, log o alerta.
 import { ejecutarOperacion } from "../_shared/pagos/ejecutar-operacion.ts";

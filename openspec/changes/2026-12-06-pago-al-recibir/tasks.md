@@ -529,13 +529,13 @@ releido manda sobre el tipo del evento. `pagos_reconciliar_pago`, con la orden `
    una (motivo `anulada_tarde`). En `cobrada`/`reembolsada` -> alerta `inconsistencia`. Si no,
    `repetido`.
 3. Pago `capturado`: con `capturar` pendiente -> operacion `ok`, `monto_capturado =
-   pago.capturado`, `cobrada`. Con `capturar` ok, o con ese monto ya anotado -> `repetido`. Sin
-   operacion -> fuera de banda:
+   pago.capturado`, `cobrada` (y de ahi `en_disputa` si ya hay un contracargo abierto). Con
+   `capturar` ok, o con ese monto ya anotado -> `repetido`. Sin operacion -> fuera de banda:
    `monto_capturado = pago.capturado`; `pendiente_pago` -> `autorizada` -> `en_disputa` (dos filas
    en la bitacora); `autorizada`, `captura_fallida`, `cobrada` -> `en_disputa`; terminal: sin
    cambio de estado; cuenta `suspendida` (`suspendida_motivo = 'fuera_de_banda'`), alerta
-   `fuera_de_banda`; sin `verificado_at`, `reembolsar` por `capturado - reembolsado`. Despues,
-   paso 5.
+   `fuera_de_banda`. Despues, paso 5 y, sin `verificado_at`, `reembolsar` por lo que falte
+   (`monto_capturado - monto_reembolsado`); si no falta nada, `en_disputa` -> `reembolsada`.
 4. Pago `anulado`: con `anular` pendiente -> `ok`. En `cancelada`/`expirada`, o sin captura y con
    `pago.fuera_de_banda` ya en la bitacora -> `repetido`. Con
    `porVencimiento`: `autorizada`, `captura_fallida` o `en_disputa` sin captura -> `cancelada`
@@ -543,9 +543,11 @@ releido manda sobre el tipo del evento. `pagos_reconciliar_pago`, con la orden `
    captura fallara). Si no -> fuera de banda: `pendiente_pago` -> `cancelada`, `autorizada` ->
    `en_disputa`, los demas sin cambio (solo su fila en la bitacora), cuenta `suspendida`, alerta
    `fuera_de_banda`.
-5. Reembolso (`v > monto_reembolsado`, con `v = least(pago.reembolsado + lo perdido en
-   contracargos, monto_capturado)`: el proveedor no cuenta un contracargo como reembolso): con
-   `reembolsar` pendiente y monto cubierto -> `ok`, `monto_reembolsado = v`; si iguala lo capturado
+5. Lo perdido en un contracargo que se cerro antes de anotar la captura se anota aqui, y si es todo
+   -> `reembolsada`. Reembolso (`v > monto_reembolsado`, con `v = least(pago.reembolsado + lo
+   perdido en contracargos, monto_capturado)`: el proveedor no cuenta un contracargo como
+   reembolso): con `reembolsar` pendiente y su monto cubierto (`pago.reembolsado + lo perdido >=
+   monto_reembolsado + op.monto`, sin tope) -> `ok`, `monto_reembolsado = v`; si iguala lo capturado
    y la orden no es terminal -> `reembolsada`; si no, esta `en_disputa` y no tiene nada abierto
    (`pagos_disputa_abierta`) -> `cobrada`. Sin operacion, o menor que la pendiente -> fuera de
    banda: actualiza el monto, `cobrada` -> `en_disputa`, suspende y alerta.
@@ -684,7 +686,7 @@ del hint. Las cuatro primeras van con `verify_jwt = true` y las cabeceras CORS d
 | `pagos-reserva` | `{accion: 'crear', saleId}` | `{ordenId, estado, repetida}` | 503 |
 | | `{accion: 'pagar', ordenId}` | `{clientSecret, llavePublicable, cuentaConectada, monto}` | 503 |
 | | `{accion: 'sincronizar', ordenId}` | `{estado}` | sigue |
-| `pagos-entrega` | `{ordenId, codigo}` | `{estado}` (`cobrada`, `captura_pendiente` o `captura_fallida`); fallo `codigo_incorrecto` 409 con `datos: {intentosRestantes, bloqueadoHasta, congelado}` | sigue |
+| `pagos-entrega` | `{ordenId, codigo}` | `{estado}` (`cobrada`, `captura_pendiente`, `captura_fallida` o, con un contracargo ya abierto, `en_disputa`); fallo `codigo_incorrecto` 409 con `datos: {intentosRestantes, bloqueadoHasta, congelado}` | sigue |
 | `pagos-cancelar` | `{ordenId, motivo?}` | `{estado: 'cancelada'}` | sigue |
 | `pagos-webhook` | cuerpo crudo de Stripe y `Stripe-Signature` | `{}` | sigue |
 | `pagos-trabajador` | `{}` y `Authorization: Bearer <PAGOS_TRABAJADOR_SECRET>` | `{eventos, operaciones, vencidas}` | sigue |

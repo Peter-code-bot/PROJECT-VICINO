@@ -5,7 +5,9 @@
 --   pagos_reconciliar_pago         una captura o una anulacion fuera de banda ya anotada no cuenta otra
 --                                  vez como nueva; un reembolso fuera de banda se anota aunque haya otro
 --                                  pendiente por mas monto. Lo perdido en contracargos se suma a lo que
---                                  dice el proveedor antes de comparar, porque el no lo cuenta.
+--                                  dice el proveedor antes de comparar, porque el no lo cuenta. De una
+--                                  captura fuera de banda se devuelve solo lo que falta. Un contracargo
+--                                  que llega antes que la captura vale igual que si llegara despues.
 --   pagos_datos_operacion          por lo mismo, da lo reembolsado sin lo perdido en contracargos.
 --   pagos_disputa_abierta          nueva, interna: la orden tiene un reclamo o un contracargo abierto.
 --                                  Mientras lo tenga, no vuelve de en_disputa a cobrada.
@@ -82,6 +84,9 @@ DECLARE
   v_motivo      text;
   v_alerta      text;
   v_monto       integer;
+  v_perdido     bigint;
+  v_devuelto    bigint;
+  v_devolver    boolean := false;
 BEGIN
   IF NOT public.pagos_pago_valido(p_pago) THEN
     RAISE EXCEPTION 'pagos: pago invalido' USING ERRCODE = 'PT422', HINT = 'evento_invalido';
@@ -164,6 +169,10 @@ BEGIN
         END IF;
         IF v_orden.estado IN ('captura_pendiente', 'en_disputa') THEN
           PERFORM public.pagos_cambiar_estado(p_orden_id, v_orden.estado, 'cobrada', 'captura.confirmada');
+          -- El contracargo puede llegar antes que la captura: queda en disputa, igual que si llegara despues.
+          IF public.pagos_disputa_abierta(p_orden_id) THEN
+            PERFORM public.pagos_cambiar_estado(p_orden_id, 'cobrada', 'en_disputa', 'contracargo.abierto');
+          END IF;
         END IF;
       END IF;
       v_hizo := true;
@@ -182,11 +191,7 @@ BEGIN
       END IF;
       PERFORM public.pagos_fuera_de_banda(p_orden_id, p_evento);
       v_alerta := 'fuera_de_banda';
-      SELECT * INTO v_orden FROM public.ordenes_pago o WHERE o.id = p_orden_id;
-      IF NOT v_verificado AND v_orden.monto_capturado - v_orden.monto_reembolsado > 0 THEN
-        PERFORM public.pagos_crear_operacion(p_orden_id, 'reembolsar',
-          v_orden.monto_capturado - v_orden.monto_reembolsado, NULL, interval '0');
-      END IF;
+      v_devolver := NOT v_verificado;
       v_hizo := true;
     END IF;
 
@@ -233,13 +238,23 @@ BEGIN
 
   -- 5. Reembolsos. Lo perdido en contracargos ya esta en monto_reembolsado y el proveedor no lo cuenta.
   SELECT * INTO v_orden FROM public.ordenes_pago o WHERE o.id = p_orden_id;
-  v_monto := least(v_orden.monto_capturado, v_reembolsado + (
-    SELECT coalesce(sum(c.monto), 0) FROM public.pagos_contracargos c
-     WHERE c.orden_id = p_orden_id AND c.estado = 'perdido'));
+  v_perdido := (SELECT coalesce(sum(coalesce(c.monto, v_orden.monto_capturado)), 0) FROM public.pagos_contracargos c
+                 WHERE c.orden_id = p_orden_id AND c.estado = 'perdido');
+  IF v_orden.monto_reembolsado < least(v_orden.monto_capturado, v_perdido) THEN
+    -- Se perdio antes de anotar la captura: se anota junto con ella, y tampoco es un reembolso.
+    UPDATE public.ordenes_pago SET monto_reembolsado = least(monto_capturado, v_perdido), actualizada_at = now()
+     WHERE id = p_orden_id RETURNING * INTO v_orden;
+    IF v_orden.monto_reembolsado = v_orden.monto_capturado AND v_orden.estado IN ('cobrada', 'en_disputa') THEN
+      PERFORM public.pagos_cambiar_estado(p_orden_id, v_orden.estado, 'reembolsada', 'contracargo.perdido');
+    END IF;
+  END IF;
+  -- v_devuelto va sin topar: topado, un reembolso ajeno que completa el total pasaria por el pendiente.
+  v_devuelto := v_reembolsado + v_perdido;
+  v_monto := least(v_orden.monto_capturado, v_devuelto);
   IF v_monto > v_orden.monto_reembolsado THEN
     SELECT * INTO v_op FROM public.pagos_operaciones op
      WHERE op.orden_id = p_orden_id AND op.tipo = 'reembolsar' AND op.estado = 'pendiente' FOR UPDATE;
-    IF FOUND AND v_monto >= v_orden.monto_reembolsado + v_op.monto THEN
+    IF FOUND AND v_devuelto >= v_orden.monto_reembolsado + v_op.monto THEN
       UPDATE public.pagos_operaciones
          SET estado = 'ok', resuelta_at = now(), respuesta = respuesta || jsonb_build_object('estado_pago', v_estado_pago)
        WHERE id = v_op.id;
@@ -261,6 +276,17 @@ BEGIN
       PERFORM public.pagos_fuera_de_banda(p_orden_id, 'reembolso.fuera_de_banda');
       v_alerta := 'fuera_de_banda';
       v_hizo := true;
+    END IF;
+  END IF;
+
+  -- Una captura fuera de banda sin codigo verificado se devuelve, menos lo que el paso 5 ya anoto.
+  IF v_devolver THEN
+    SELECT * INTO v_orden FROM public.ordenes_pago o WHERE o.id = p_orden_id;
+    IF v_orden.monto_reembolsado < v_orden.monto_capturado THEN
+      PERFORM public.pagos_crear_operacion(p_orden_id, 'reembolsar',
+        v_orden.monto_capturado - v_orden.monto_reembolsado, NULL, interval '0');
+    ELSIF v_orden.estado = 'en_disputa' THEN
+      PERFORM public.pagos_cambiar_estado(p_orden_id, 'en_disputa', 'reembolsada', 'reembolso.confirmado');
     END IF;
   END IF;
 
