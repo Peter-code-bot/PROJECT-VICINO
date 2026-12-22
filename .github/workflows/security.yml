@@ -581,6 +581,12 @@ jobs:
       - name: Una cita se agenda de hoy a 180 dias
         run: pnpm exec tsx scripts/test-citas-hasta-seis-meses-sql.ts
 
+      # Fotos y videos de publicaciones eliminadas (20261224000000): la lista respeta el plazo de
+      # 30 dias y lo que sigue en uso, la cuenta solo anota su renglon, nada quita un archivo, y
+      # el guion de ensayo de staging lleva el mismo cuerpo y corre entero.
+      - name: Medios de publicaciones eliminadas, solo contar
+        run: pnpm exec tsx scripts/test-medios-de-publicaciones-eliminadas-sql.ts
+
       # Editar una oferta pide lo mismo que hacerla (20261222210000), y nadie ve ni oferta
       # distinto que antes. La migracion se detiene si las reglas vivas no son las conocidas.
       - name: Editar una oferta pide lo mismo que hacerla
