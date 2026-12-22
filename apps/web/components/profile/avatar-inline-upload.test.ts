@@ -3,54 +3,68 @@
  *
  * Si la foto desaparecía estando ocupada (Atrás con el recortador abierto o a
  * media subida) nadie retiraba el aviso y el registro se quedaba trabado.
+ *
+ * Regresar no detiene la subida: si al volver se elige otra, hay dos en marcha
+ * y vale la última que se eligió, termine cuando termine.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buscarElementos, cargarReal } from "../../lib/pruebas/cargar-real";
+import { buscarElementos, cargarReal, espia } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente } from "../../lib/pruebas/pintar-cliente";
 
 const esperar = () => new Promise((seguir) => setTimeout(seguir, 5));
 
-/** La pantalla que tiene la foto: su aviso de ocupada y la foto que recibe. */
+/** La pantalla que tiene la foto: lo que la foto le avisa y le entrega. */
 function pantallaConFoto() {
   const avisos: boolean[] = [];
   const fotos: string[] = [];
-  return { avisos, fotos, ocupada: () => avisos.at(-1), onBusyChange: (busy: boolean) => { avisos.push(busy); } };
+  const errores: string[] = [];
+  return { avisos, fotos, errores, ocupada: () => avisos.at(-1), onBusyChange: (busy: boolean) => { avisos.push(busy); } };
 }
 
-/** Monta la foto real. Como en React, primero corren las limpiezas y luego los efectos que cambiaron. */
-async function montarFoto(pantalla: ReturnType<typeof pantallaConFoto>, { conRecorte = false } = {}) {
-  const pintor = pintorDeCliente();
-  const efectos: Array<{ deps: unknown[]; limpiar?: () => void }> = [];
-  let turno = 0;
-  let cambiaron: Array<{ numero: number; deps: unknown[]; efecto: () => void | (() => void) }> = [];
-  let terminarSubida!: (resultado: { error: null }) => void;
-  const subida = new Promise((listo) => { terminarSubida = listo; });
-  const url = `https://x.invalid/foto-${pantalla.avisos.length}.jpg`;
+/**
+ * Carga la foto real una sola vez: quien regresa y vuelve a entrar monta otra,
+ * pero del mismo archivo. Cada subida se queda en marcha hasta que la prueba la termina.
+ */
+async function cargarFoto() {
+  type Efecto = { deps: unknown[]; limpiar?: () => void };
+  let enPantalla: { react: Record<string, unknown>; useEffect: (efecto: () => void, deps: unknown[]) => void };
+  const delaQuePinta = (hook: string) => (...args: unknown[]) => (enPantalla.react[hook] as (...a: unknown[]) => unknown)(...args);
+  const subidas: Array<{ url: string; terminar: (error?: Error) => Promise<void> }> = [];
+  const direccion = (ruta: string) => `https://x.invalid/${ruta}`;
+  const reportarError = espia<[unknown, object]>();
   const { AvatarInlineUpload } = await cargarReal<{ AvatarInlineUpload: (props: object) => unknown }>(
     "components/profile/avatar-inline-upload.tsx",
     {
       stubs: {
         react: {
-          ...pintor.react,
+          useState: delaQuePinta("useState"),
+          useRef: delaQuePinta("useRef"),
           useCallback: (funcion: unknown) => funcion,
-          useEffect: (efecto: () => void, deps: unknown[]) => {
-            const numero = turno++;
-            const antes = efectos[numero]?.deps;
-            if (!antes || deps.some((dep, i) => !Object.is(dep, antes[i]))) cambiaron.push({ numero, deps, efecto });
-          },
+          useEffect: (efecto: () => void, deps: unknown[]) => enPantalla.useEffect(efecto, deps),
         },
         "next/dynamic": { default: () => "recortador" },
         "@/lib/crop-image": { fileToDataURL: async () => "data:image/jpeg;base64,AA==" },
+        "@/lib/observability/reportar": { reportarError },
         "@/lib/supabase/client": {
           createClient: () => ({
             auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
-            storage: { from: () => ({ upload: () => subida, getPublicUrl: () => ({ data: { publicUrl: url } }) }) },
+            storage: {
+              from: () => ({
+                upload: (ruta: string) => new Promise((listo) => {
+                  subidas.push({ url: direccion(ruta), terminar: async (error) => { listo({ error: error ?? null }); await esperar(); } });
+                }),
+                getPublicUrl: (ruta: string) => ({ data: { publicUrl: direccion(ruta) } }),
+              }),
+            },
           }),
         },
       },
       aislarEntrada: { reales: ["@/lib/storage/cache"] },
       globales: {
+        // El reintento espera segundo y medio; aquí, nada.
+        setTimeout: (seguir: () => void) => setImmediate(seguir),
+        console: { ...console, warn: () => undefined },
         window: { createImageBitmap: async () => ({ width: 10, height: 10, close() {} }) },
         document: {
           createElement: () => ({
@@ -61,40 +75,59 @@ async function montarFoto(pantalla: ReturnType<typeof pantallaConFoto>, { conRec
       },
     },
   );
-  const vista = pintor.montar(AvatarInlineUpload, {
-    initial: "A", avatarUrl: "", conRecorte, onError() {},
-    onUploadSuccess: (foto: string) => { pantalla.fotos.push(foto); },
-    onBusyChange: pantalla.onBusyChange,
-  });
-  const pintar = () => {
-    turno = 0;
-    cambiaron = [];
-    const arbol = vista.arbol();
-    for (const { numero } of cambiaron) efectos[numero]?.limpiar?.();
-    for (const { numero, deps, efecto } of cambiaron) efectos[numero] = { deps, limpiar: efecto() ?? undefined };
-    return arbol;
-  };
-  pintar();
-  return {
-    url,
-    /** Elige una foto y deja que avance hasta el recortador o hasta la subida. */
-    elegir: async () => {
-      const alElegir = buscarElementos(pintar(), "input")[0]!.props!.onChange as (evento: object) => void;
-      alElegir({ target: { value: "", files: [new File(["x"], "foto.jpg", { type: "image/jpeg" })] } });
-      pintar();
-      await esperar();
-      pintar();
-    },
-    terminarSubida: async () => { terminarSubida({ error: null }); await esperar(); },
-    pintar,
-    desaparecer: () => { for (const { limpiar } of efectos) limpiar?.(); },
-  };
+
+  /** Como en React, primero corren las limpiezas y luego los efectos que cambiaron. */
+  function montar(pantalla: ReturnType<typeof pantallaConFoto>, { conRecorte = false } = {}) {
+    const pintor = pintorDeCliente();
+    const efectos: Efecto[] = [];
+    let turno = 0;
+    let cambiaron: Array<{ numero: number; deps: unknown[]; efecto: () => void | (() => void) }> = [];
+    const esta: typeof enPantalla = {
+      react: pintor.react,
+      useEffect: (efecto, deps) => {
+        const numero = turno++;
+        const antes = efectos[numero]?.deps;
+        if (!antes || deps.some((dep, i) => !Object.is(dep, antes[i]))) cambiaron.push({ numero, deps, efecto });
+      },
+    };
+    const vista = pintor.montar(AvatarInlineUpload, {
+      initial: "A", avatarUrl: "", conRecorte,
+      onError: (aviso: string) => { pantalla.errores.push(aviso); },
+      onUploadSuccess: (foto: string) => { pantalla.fotos.push(foto); },
+      onBusyChange: pantalla.onBusyChange,
+    });
+    const pintar = () => {
+      enPantalla = esta;
+      turno = 0;
+      cambiaron = [];
+      const arbol = vista.arbol();
+      for (const { numero } of cambiaron) efectos[numero]?.limpiar?.();
+      for (const { numero, deps, efecto } of cambiaron) efectos[numero] = { deps, limpiar: efecto() ?? undefined };
+      return arbol;
+    };
+    pintar();
+    return {
+      /** Elige una foto y deja que avance hasta el recortador o hasta la subida. */
+      elegir: async () => {
+        const alElegir = buscarElementos(pintar(), "input")[0]!.props!.onChange as (evento: object) => void;
+        alElegir({ target: { value: "", files: [new File(["x"], "foto.jpg", { type: "image/jpeg" })] } });
+        pintar();
+        await esperar();
+        pintar();
+      },
+      pintar,
+      desaparecer: () => { for (const { limpiar } of efectos) limpiar?.(); },
+    };
+  }
+
+  return { montar, subidas, reportarError };
 }
 
 for (const [caso, conRecorte] of [["con el recortador abierto", true], ["a media subida", false]] as const) {
   test(`si la foto desaparece ${caso}, la pantalla deja de estar ocupada`, async () => {
     const pantalla = pantallaConFoto();
-    const foto = await montarFoto(pantalla, { conRecorte });
+    const { montar } = await cargarFoto();
+    const foto = montar(pantalla, { conRecorte });
     await foto.elegir();
     assert.equal(pantalla.ocupada(), true);
     foto.desaparecer();
@@ -104,27 +137,73 @@ for (const [caso, conRecorte] of [["con el recortador abierto", true], ["a media
 
 test("mientras sigue a la vista, no deja de estar ocupada entre un paso y otro", async () => {
   const pantalla = pantallaConFoto();
-  const foto = await montarFoto(pantalla);
+  const { montar, subidas } = await cargarFoto();
+  const foto = montar(pantalla);
   await foto.elegir();
   assert.deepEqual(pantalla.avisos, [false, true]);
-  await foto.terminarSubida();
+  await subidas[0]!.terminar();
   foto.pintar();
   assert.deepEqual(pantalla.avisos, [false, true, false]);
 });
 
-test("al volver a entrar, lo que termina de la foto anterior no apaga la que se está subiendo", async () => {
+test("si se regresa a media subida y no se elige otra, la foto llega igual", async () => {
   const pantalla = pantallaConFoto();
-  const anterior = await montarFoto(pantalla);
+  const { montar, subidas } = await cargarFoto();
+  const anterior = montar(pantalla);
   await anterior.elegir();
   anterior.desaparecer();
-  const nueva = await montarFoto(pantalla);
+  montar(pantalla);
+  await subidas[0]!.terminar();
+  assert.deepEqual(pantalla.fotos, [subidas[0]!.url]);
+});
+
+/** Se elige una foto, se regresa a media subida, se vuelve a entrar y se elige otra. */
+async function dosFotosSubiendo() {
+  const pantalla = pantallaConFoto();
+  const { montar, subidas, reportarError } = await cargarFoto();
+  const anterior = montar(pantalla);
+  await anterior.elegir();
+  anterior.desaparecer();
+  const nueva = montar(pantalla);
   assert.equal(pantalla.ocupada(), false, "se entra con los botones encendidos");
   await nueva.elegir();
-  assert.equal(pantalla.ocupada(), true);
-  await anterior.terminarSubida();
-  assert.deepEqual(pantalla.fotos, [anterior.url], "la foto elegida antes llega aunque se haya regresado");
+  assert.equal(subidas.length, 2);
+  return { pantalla, nueva, subidas, reportarError };
+}
+
+test("con dos fotos subiendo, vale la última elegida aunque la primera termine después", async () => {
+  const { pantalla, subidas } = await dosFotosSubiendo();
+  await subidas[1]!.terminar();
+  await subidas[0]!.terminar();
+  assert.deepEqual(pantalla.fotos, [subidas[1]!.url]);
+});
+
+test("con dos fotos subiendo, que termine la primera no enseña esa ni apaga la que sigue", async () => {
+  const { pantalla, nueva, subidas } = await dosFotosSubiendo();
+  await subidas[0]!.terminar();
+  assert.deepEqual(pantalla.fotos, []);
   assert.equal(pantalla.ocupada(), true, "la nueva sigue subiendo");
-  await nueva.terminarSubida();
+  await subidas[1]!.terminar();
   nueva.pintar();
+  assert.deepEqual(pantalla.fotos, [subidas[1]!.url]);
   assert.equal(pantalla.ocupada(), false);
+});
+
+test("con dos fotos subiendo, si falla la primera su aviso no sale sobre la segunda", async () => {
+  const { pantalla, subidas, reportarError } = await dosFotosSubiendo();
+  await subidas[0]!.terminar(new Error("sin red"));
+  await subidas[2]!.terminar(new Error("sin red"));
+  assert.deepEqual(pantalla.errores, []);
+  assert.equal(reportarError.llamadas.length, 1, "el fallo se sigue reportando");
+  await subidas[1]!.terminar();
+  assert.deepEqual(pantalla.fotos, [subidas[1]!.url]);
+});
+
+test("si falla la única que se subía, el aviso sí sale", async () => {
+  const pantalla = pantallaConFoto();
+  const { montar, subidas } = await cargarFoto();
+  await montar(pantalla).elegir();
+  await subidas[0]!.terminar(new Error("sin red"));
+  await subidas[1]!.terminar(new Error("sin red"));
+  assert.deepEqual(pantalla.errores, ["No se pudo subir la foto. Revisa tu conexión e inténtalo de nuevo."]);
 });
