@@ -168,13 +168,13 @@ test("si los más viejos no se pudieron leer, la lista de los 50 sale igual y la
   assert.deepEqual(pantalla.avisados, ["rezagados 57014"]);
 });
 
-test("si el recuento falla, la cabecera cuenta los que están a la vista", async () => {
-  const caso = base([avisoDe(1, false), avisoDe(2, true)]);
+test("si el recuento falla, los más viejos sin leer salen igual y la cabecera cuenta los que están a la vista", async () => {
+  const caso = base([...Array.from({ length: 50 }, (_, i) => avisoDe(i, true)), avisoDe(70, false)]);
   const pantalla = await abrir({
     ...caso,
     alPedir: (peticion) => (peticion.metodo === "HEAD" ? { status: 500, body: null } : caso.alPedir?.(peticion)),
   });
-  assert.deepEqual(pantalla.lista, ["Aviso 1", "Aviso 2"]);
+  assert.equal(pantalla.lista?.at(-1), "Aviso 70");
   assert.match(pantalla.texto, /1 sin leer/);
 });
 

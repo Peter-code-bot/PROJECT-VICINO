@@ -61,6 +61,7 @@ export default async function NotificacionesPage() {
   // como leido» solo aparece cuando la lista trae alguno sin leer. Se anaden al
   // final, que es su sitio por fecha. `lte` y no `lt`: dos avisos pueden compartir
   // la hora del ultimo de la lista, y el que ya esta a la vista se descarta por id.
+  // Sin recuento no se sabe si falta alguno, y con la lista llena se pregunta.
   const recientes = notifications ?? [];
   const ultimo = recientes.at(-1);
   let rezagados: typeof recientes = [];
@@ -68,7 +69,7 @@ export default async function NotificacionesPage() {
     !falloLaLista &&
     recientes.length >= TOPE_DE_LISTA &&
     ultimo?.created_at &&
-    (sinLeerEnTotal ?? 0) > recientes.filter((n) => !n.leida).length
+    (sinLeerEnTotal ?? Infinity) > recientes.filter((n) => !n.leida).length
   ) {
     const { data: masViejos, error: errorDeViejos } = await supabase
       .from("notifications")
@@ -86,7 +87,8 @@ export default async function NotificacionesPage() {
   }
   const todas = [...recientes, ...rezagados];
 
-  // El recuento de la base manda; si no se pudo leer, lo que hay a la vista.
+  // El recuento de la base, y nunca menos de lo que hay a la vista: puede faltar,
+  // y no es del mismo instante que la lista.
   const unreadCount = Math.max(sinLeerEnTotal ?? 0, todas.filter((n) => !n.leida).length);
 
   // `data` es una columna jsonb: la base acepta ahi un escalar, un arreglo o
