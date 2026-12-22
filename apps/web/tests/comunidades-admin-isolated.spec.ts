@@ -1,6 +1,6 @@
 /**
- * Administrar > Miembros, Invitar y el formulario de un evento con los componentes de verdad, y las acciones de
- * servidor y el mapa sustituidos: sin servidor, sin cuentas y sin .env.
+ * Administrar > Miembros, Moderadores, Invitar y las hojas de un evento con los componentes de verdad, y las acciones
+ * de servidor, el almacen de fotos y el mapa sustituidos: sin servidor, sin cuentas y sin .env.
  *
  * Una accion de servidor contesta { data } o { error }, y RECHAZA si la peticion no llega o el servidor cae. Aqui
  * cada llamada se queda esperando hasta que la prueba la contesta (`contestar`), asi que tambien se ve lo que pasa
@@ -29,6 +29,7 @@ const OTRA_VERSION =
 const AVISO_DE_OTRA_VERSION: Aviso = { tipo: "error", texto: OTRA_VERSION, boton: "Actualizar" };
 /** Lo que contesta la base al sacar a alguien que ya salio (expulsar_miembro_comunidad, P0002). */
 const YA_NO_ES_MIEMBRO = "Esa persona no es miembro de la comunidad.";
+const SIN_CONFIRMAR = "No se pudo confirmar si se guardó. Revisa la lista de eventos antes de volver a intentarlo.";
 /** Vetados por pagina, como en cargarVetados. */
 const PAGINA_VETADOS = 50;
 
@@ -39,8 +40,11 @@ type Accion =
   | "cargarInvitaciones"
   | "crearInvitacion"
   | "revocarInvitacion"
+  | "nombrarModerador"
+  | "quitarModerador"
   | "crearEvento"
-  | "editarEvento";
+  | "editarEvento"
+  | "cargarAsistentes";
 
 /**
  * "rechaza" = la peticion no llego o el servidor cayo: la promesa de la accion se rompe. "otra version" = la pagina es
@@ -66,8 +70,15 @@ type Ensayo = Window & {
   contestar: (accion: Accion, respuesta: Respuesta, cual: "primera" | "ultima") => boolean;
   siguienteCuadro: () => Promise<void>;
   montarMiembros: (communityId: string, miembros: readonly MiembroComunidad[], cursor?: CursorPadron) => void;
+  /** Miembros y Moderadores con el mismo padron, al que le quedan paginas; `total` = los moderadores que cuenta la base. */
+  montarModeradores: (communityId: string, miembros: readonly MiembroComunidad[], total: number) => void;
   montarInvitar: (communityId: string, enlaces: InvitacionFila[]) => void;
   montarEvento: (communityId: string, evento: EventoConFoto | null) => void;
+  montarAsistentes: (evento: EventoConFoto) => void;
+  /** Lo que paso con el almacen de fotos, en orden. */
+  fotos: Array<["sube" | "borra", string]>;
+  /** Las veces que el formulario de un evento pidio leer otra vez la lista. */
+  listasPedidas: number;
   avisarDelMapa: (...puntos: PuntoDelMapa[]) => Promise<void>;
   quitarUbicacion: () => Promise<void>;
   /** Los onChange distintos que ha recibido el mapa. */
@@ -90,7 +101,20 @@ const SUSTITUTOS: Record<string, string> = {
   };`,
   "@capacitor/core": 'export const Capacitor = { isNativePlatform: () => false, getPlatform: () => "web" };',
   "@capacitor/browser": "export const Browser = { open: async () => {} };",
-  "@/lib/supabase/client": "export const createClient = () => ({});",
+  "@/lib/supabase/client": `export const createClient = () => {
+    const conteo = { select: () => conteo, eq: () => conteo, is: () => conteo,
+      then: (listo) => listo({ count: window.moderadoresEnLaBase, error: null }) };
+    const almacen = {
+      upload: async (ruta) => { window.fotos.push(["sube", ruta]); return { error: null }; },
+      remove: async (rutas) => { for (const ruta of rutas) window.fotos.push(["borra", ruta]); return { error: null }; },
+    };
+    return {
+      auth: { getUser: async () => ({ data: { user: { id: "yo" } } }) },
+      storage: { from: () => almacen },
+      from: () => conteo,
+    };
+  };`,
+  "@/app/(marketplace)/comunidades/actions": moduloDeAcciones("nombrarModerador", "quitarModerador"),
   "@/app/(marketplace)/comunidades/acciones-miembros": moduloDeAcciones(
     "cargarVetados",
     "expulsarMiembro",
@@ -101,7 +125,7 @@ const SUSTITUTOS: Record<string, string> = {
     "crearInvitacion",
     "revocarInvitacion",
   ),
-  "@/app/(marketplace)/comunidades/acciones-eventos": moduloDeAcciones("crearEvento", "editarEvento"),
+  "@/app/(marketplace)/comunidades/acciones-eventos": moduloDeAcciones("crearEvento", "editarEvento", "cargarAsistentes"),
   "@sentry/nextjs": `
     export const getClient = () => undefined;
     export const captureException = () => {};
@@ -124,8 +148,10 @@ const ENTRADA = `
   import { StrictMode } from "react";
   import { createRoot } from "react-dom/client";
   import { PUBLIC_LOCATION_FALLBACK } from "@vicino/shared";
+  import { AsistentesSheet } from "./components/comunidades/admin/asistentes-sheet";
   import { InvitarSeccion } from "./components/comunidades/admin/invitar-seccion";
   import { MiembrosSeccion } from "./components/comunidades/admin/miembros-seccion";
+  import { ModeradoresPanel } from "./components/comunidades/admin/moderadores-panel";
   import { usePadron } from "./components/comunidades/admin/use-padron";
   import { EventoFormSheet } from "./components/comunidades/eventos/evento-form-sheet";
 
@@ -134,8 +160,13 @@ const ENTRADA = `
   const siguienteCuadro = () => new Promise((listo) => requestAnimationFrame(() => setTimeout(listo)));
   window.siguienteCuadro = siguienteCuadro;
 
+  // Esta pagina no tiene direccion segura, y sin ella el navegador no da randomUUID.
+  crypto.randomUUID ??= () => "foto-nueva";
+
   window.avisos = [];
   window.llamadas = [];
+  window.fotos = [];
+  window.listasPedidas = 0;
   const pendientes = [];
   window.llamar = (accion, args) => new Promise((resolver, rechazar) => {
     window.llamadas.push({ accion, args });
@@ -162,6 +193,18 @@ const ENTRADA = `
   }
   window.montarMiembros = (communityId, miembros, cursor = null) =>
     raiz.render(<Miembros communityId={communityId} miembros={miembros} cursor={cursor} />);
+  function MiembrosYModeradores({ communityId, miembros }) {
+    const padron = usePadron(communityId, { items: miembros, cursor: { joined_at: "2026-12-01", user_id: "ultimo" } });
+    return <>
+      <MiembrosSeccion communityId={communityId} miRol="owner" miUserId="yo" padron={padron} />
+      <ModeradoresPanel communityId={communityId} padron={padron} topeModeradores={2} />
+    </>;
+  }
+  window.montarModeradores = (communityId, miembros, total) => {
+    window.moderadoresEnLaBase = total;
+    raiz.render(<MiembrosYModeradores communityId={communityId} miembros={miembros} />);
+  };
+  window.montarAsistentes = (evento) => raiz.render(<AsistentesSheet evento={evento} open onClose={() => {}} />);
   window.montarInvitar = (communityId, items) =>
     raiz.render(<InvitarSeccion communityId={communityId} nombreComunidad="Vecinos" esPrivada iniciales={{ items }} />);
 
@@ -180,7 +223,10 @@ const ENTRADA = `
   };
   // Con StrictMode, React puede correr dos veces la funcion que calcula el estado (ver "dos avisos seguidos").
   window.montarEvento = (communityId, evento) => raiz.render(
-    <StrictMode><EventoFormSheet communityId={communityId} evento={evento} open onClose={() => {}} /></StrictMode>
+    <StrictMode>
+      <EventoFormSheet communityId={communityId} evento={evento} open onClose={() => {}}
+        onGuardado={() => { window.listasPedidas += 1; }} />
+    </StrictMode>
   );
 `;
 
@@ -362,9 +408,10 @@ test("Miembros: desde una pagina de la version anterior, el aviso de cada accion
   await boton(page, "Quitar veto a Vetado 1").click();
   await contestar(page, "quitarVeto", "otra version");
   await contestar(page, "cargarVetados", "otra version");
-  // La lista que habia se queda, sin el motivo encima.
+  // La lista que habia se queda, con el motivo encima.
   await expect(filasDeVetados(page)).toHaveCount(1);
-  await expect(page.getByText(OTRA_VERSION)).toHaveCount(0);
+  await expect(page.getByText(OTRA_VERSION)).toBeVisible();
+  await expect(boton(page, "Actualizar")).toHaveCount(1);
   await boton(page, "Sacar a Ana").click();
   await boton(page.getByRole("dialog"), "Sacar").click();
   await contestar(page, "expulsarMiembro", "otra version");
@@ -426,13 +473,16 @@ test("Quitar veto: si la llamada falla, un aviso, los botones vuelven y la lista
   ]);
 });
 
-test("Quitar veto: si la lista tampoco llega, la que habia se queda y no hay otro aviso", async ({ page }) => {
+test("Quitar veto: si la lista tampoco llega, la que habia se queda con el motivo encima y no hay otro aviso", async ({
+  page,
+}) => {
   await abrirMiembros(page, vetados(1, 2));
   await boton(page, "Quitar veto a Vetado 1").click();
   await contestar(page, "quitarVeto", "rechaza");
   await expect(boton(page, "Quitar veto a Vetado 1")).toBeEnabled();
   await contestar(page, "cargarVetados", "rechaza");
   await expect(filasDeVetados(page)).toHaveCount(2);
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
   expect(await avisos(page)).toEqual([{ tipo: "error", texto: SE_PUEDE_REPETIR }]);
 
   // Ya con red, el mismo boton lo quita.
@@ -440,6 +490,62 @@ test("Quitar veto: si la lista tampoco llega, la que habia se queda y no hay otr
   await contestar(page, "quitarVeto", { data: { vetoQuitado: true } });
   await expect(filasDeVetados(page)).toHaveCount(1);
   expect((await avisos(page)).slice(1)).toEqual([{ tipo: "success", texto: "Vetado 1 ya puede volver a entrar" }]);
+});
+
+test("Sacar: si manda a mirar en Vetados y la lista no llega, no dice que nadie esta vetado y se puede volver a pedir", async ({
+  page,
+}) => {
+  await abrirMiembros(page, []);
+  await expect(page.getByText("Nadie está vetado.")).toBeVisible();
+  await boton(page, "Sacar a Ana").click();
+  await boton(page.getByRole("dialog"), "Sacar").click();
+  await contestar(page, "expulsarMiembro", { error: YA_NO_ES_MIEMBRO });
+  await contestar(page, "cargarVetados", "rechaza");
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
+  await expect(page.getByText("Nadie está vetado.")).toHaveCount(0);
+  const mirarEnVetados: Aviso = {
+    tipo: "info",
+    texto: "Ana ya no estaba en la comunidad. Mira en Vetados si quedó vetada.",
+  };
+  expect(await avisos(page)).toEqual([mirarEnVetados]);
+
+  await boton(page, "Reintentar").click();
+  await expect(boton(page, "Reintentar")).toBeDisabled();
+  await contestar(page, "cargarVetados", "rechaza");
+  await expect(boton(page, "Reintentar")).toBeEnabled();
+  expect(await avisos(page)).toEqual([mirarEnVetados, { tipo: "error", texto: LISTA_SIN_CONEXION }]);
+
+  await boton(page, "Reintentar").click();
+  await contestar(page, "cargarVetados", pagina([{ ...vetado(1), user_id: "m-Ana", nombre: "Ana" }]));
+  await expect(boton(page, "Quitar veto a Ana")).toBeVisible();
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toHaveCount(0);
+});
+
+test("Moderadores: con paginas sin abrir, sacar a quien modera desde Miembros deja libre su lugar", async ({ page }) => {
+  // El tope es 2: Ana y alguien de una pagina que aun no se abre.
+  await page.evaluate(
+    ([id, miembros]) => (window as unknown as Ensayo).montarModeradores(id, miembros, 2),
+    [COMUNIDAD, [{ ...miembro("Ana"), role: "moderator" }, miembro("Beto")]] as const,
+  );
+  await contestar(page, "cargarVetados", pagina([]));
+  const cuenta = (n: number): Locator => page.getByText(`${n}/2 moderadores`);
+  await expect(cuenta(2)).toBeVisible();
+  await expect(boton(page, "Nombrar")).toBeDisabled();
+
+  const sacar = async (nombre: string): Promise<void> => {
+    await boton(page, `Sacar a ${nombre}`).click();
+    await boton(page.getByRole("dialog"), "Sacar").click();
+    await contestar(page, "expulsarMiembro", { data: { vetado: false } });
+  };
+  await sacar("Ana");
+  await expect(cuenta(1)).toBeVisible();
+
+  // Lo mismo con quien se nombro despues de contar.
+  await boton(page, "Nombrar").click();
+  await contestar(page, "nombrarModerador", { data: { role: "moderator" } });
+  await expect(cuenta(2)).toBeVisible();
+  await sacar("Beto");
+  await expect(cuenta(1)).toBeVisible();
 });
 
 test("Miembros: si al padron y a los vetados les quedan paginas, cada boton se llama distinto", async ({ page }) => {
@@ -841,6 +947,63 @@ test("Invitar: con una respuesta normal, con error o sin el, la lista solo se pi
   ]);
   expect((await llamadas(page)).filter((l) => l.accion === "cargarInvitaciones")).toHaveLength(2);
 });
+
+// --- Asistentes de un evento ---------------------------------------------------------------------------------------
+
+test("Asistentes: si una pagina no llega, el motivo; y si es de otra version, con el boton para actualizarla", async ({
+  page,
+}) => {
+  await page.evaluate((e) => (window as unknown as Ensayo).montarAsistentes(e), EVENTO_GUARDADO);
+  await contestar(page, "cargarAsistentes", "rechaza");
+  await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
+  await boton(page, "Reintentar").click();
+  await contestar(page, "cargarAsistentes", "otra version");
+  await expect(page.getByText(OTRA_VERSION)).toBeVisible();
+  await expect(boton(page, "Actualizar")).toHaveCount(1);
+  expect(await avisos(page)).toEqual([]);
+
+  await boton(page, "Reintentar").click();
+  await contestar(page, "cargarAsistentes", {
+    data: { items: [{ user_id: "m-Ana", nombre: "Ana", foto: null }], cursor: { desde: "2026-12-20", user_id: "m-Ana" } },
+  });
+  await boton(page, "Cargar más").click();
+  await contestar(page, "cargarAsistentes", "otra version");
+  await expect(page.getByText("Ana", { exact: true })).toBeVisible();
+  expect(await avisos(page)).toEqual([AVISO_DE_OTRA_VERSION]);
+});
+
+// --- Evento: guardar -----------------------------------------------------------------------------------------------
+
+/** Una foto de un punto. */
+const FOTO = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+for (const [caso, respuesta, motivo, conLaFoto, listasPedidas] of [
+  ["si se corta, no se sabe si se guardo: la foto se queda", "rechaza", SIN_CONFIRMAR, ["sube"], 1],
+  ["desde una pagina de la version anterior no se guardo: la foto se borra", "otra version", OTRA_VERSION, ["sube", "borra"], 0],
+] as const) {
+  test(`Evento: ${caso}, y lo escrito sigue ahi`, async ({ page }) => {
+    await abrirEvento(page, { ...EVENTO_GUARDADO, id: "00000000-0000-4000-8000-000000000002" });
+    await page.getByLabel("Título").fill("Bazar de enero");
+    await page.locator('input[type="file"]').setInputFiles({ name: "foto.png", mimeType: "image/png", buffer: FOTO });
+    await boton(page, "Guardar cambios").click();
+    await contestar(page, "editarEvento", respuesta);
+
+    await expect(page.getByRole("alert")).toHaveText(motivo);
+    await expect(boton(page, "Actualizar")).toHaveCount(respuesta === "otra version" ? 1 : 0);
+    await expect(boton(page, "Guardar cambios")).toBeEnabled();
+    await expect(page.getByLabel("Título")).toHaveValue("Bazar de enero");
+    const [fotos, pedidas] = await page.evaluate(() => {
+      const ensayo = window as unknown as Ensayo;
+      return [ensayo.fotos, ensayo.listasPedidas] as const;
+    });
+    expect(fotos.map(([que]) => que)).toEqual(conLaFoto);
+    expect(new Set(fotos.map(([, ruta]) => ruta)).size).toBe(1);
+    expect(pedidas).toBe(listasPedidas);
+  });
+}
 
 // --- Evento: la direccion y el punto del mapa ----------------------------------------------------------------------
 

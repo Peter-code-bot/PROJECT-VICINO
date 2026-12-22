@@ -15,126 +15,21 @@ import {
   MENSAJE_SE_PUEDE_REPETIR,
 } from "../../lib/comunidades/errores";
 import { MENSAJE_OTRA_VERSION } from "../../lib/sin-lanzar";
-import { buscarElementos, buscarPorProp, cargarReal } from "../../lib/pruebas/cargar-real";
-import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
-
-type Props = Record<string, unknown> & { onClick?: () => unknown };
-
-const COMUNIDAD = "00000000-0000-4000-8000-000000000001";
-const ACCIONES = "@/app/(marketplace)/comunidades/actions";
-const ACCIONES_MIEMBROS = "@/app/(marketplace)/comunidades/acciones-miembros";
-const ACCIONES_INVITACIONES = "@/app/(marketplace)/comunidades/acciones-invitaciones";
-const ACCIONES_EVENTOS = "@/app/(marketplace)/comunidades/acciones-eventos";
-/** De cada pantalla solo se cargan de verdad estas piezas; lo demas no pinta nada. */
-const REALES = [
-  "@/hooks/use-infinite-cursor",
-  "@/lib/avisar-error",
-  "@/lib/cortar-texto",
-  "@/lib/sin-lanzar",
-  "@/lib/comunidades/borrador-descripcion",
-  "@/lib/comunidades/errores",
-  "@/lib/comunidades/eventos/vista-evento",
-  "@/lib/comunidades/confirmar-nombre",
-  "@/lib/comunidades/invitaciones",
-  "@/lib/comunidades/miembros",
-  "@vicino/shared",
-];
-
-const cortada = async () => {
-  throw new TypeError("Failed to fetch");
-};
-/** Lo que lanza Next si la pagina es de un despliegue anterior. */
-const deOtraVersion = async () => {
-  throw Object.assign(new Error("Server Action was not found on the server."), { name: "UnrecognizedActionError" });
-};
-const reposo = () => new Promise((listo) => setImmediate(listo));
-/** El aviso de una pagina de la version anterior, con el boton para actualizarla: dentro de la app no hay otro. */
-const AVISO_DE_OTRA_VERSION = ["mal", MENSAJE_OTRA_VERSION, "Actualizar"];
-
-/** El sessionStorage de una pestaña: sobrevive a que la pagina se vuelva a cargar. */
-function pestana(guardado = new Map<string, string>()) {
-  return {
-    guardado,
-    getItem: (clave: string) => guardado.get(clave) ?? null,
-    setItem: (clave: string, valor: string) => void guardado.set(clave, valor),
-    removeItem: (clave: string) => void guardado.delete(clave),
-  };
-}
-
-/** Carga una pantalla con sus acciones cambiadas y apunta avisos y navegaciones. */
-async function pantalla<P>(
-  archivo: string,
-  componente: string,
-  props: P,
-  acciones: Record<string, unknown>,
-  {
-    stubs = {},
-    primerEfecto = false,
-    sessionStorage = pestana(),
-  }: { stubs?: Record<string, object>; primerEfecto?: boolean; sessionStorage?: object } = {},
-) {
-  // Con un tercer dato si el aviso lleva boton: lo que dice.
-  const avisos: Array<["bien" | "mal" | "nota", string] | ["mal", string, string]> = [];
-  const rutas: string[] = [];
-  const pintor = pintorDeCliente();
-  // El pintor no corre efectos: solo se corren al montar, y solo en la pantalla que los necesita para verse.
-  let montando = primerEfecto;
-  const modulo = await cargarReal<Record<string, (props: P) => unknown>>(`components/comunidades/${archivo}`, {
-    aislarEntrada: { reales: REALES },
-    globales: { document: { body: null, addEventListener() {}, removeEventListener() {} }, sessionStorage },
-    stubs: {
-      react: {
-        ...pintor.react,
-        useCallback: (fn: unknown) => fn,
-        useId: () => "id",
-        startTransition: (fn: () => void) => fn(),
-        useEffect: (efecto: () => unknown) => {
-          if (montando) efecto();
-        },
-      },
-      sonner: {
-        toast: {
-          success: (texto: string) => avisos.push(["bien", texto]),
-          error: (texto: string, opciones?: { action?: { label: string } }) =>
-            avisos.push(opciones?.action ? ["mal", texto, opciones.action.label] : ["mal", texto]),
-          info: (texto: string) => avisos.push(["nota", texto]),
-        },
-      },
-      "next/navigation": {
-        useRouter: () => ({
-          refresh: () => rutas.push("refresh"),
-          replace: (ruta: string) => rutas.push(ruta),
-          back: () => rutas.push("back"),
-        }),
-      },
-      [ACCIONES]: acciones,
-      ...stubs,
-    },
-  });
-  const pintada = pintor.montar(modulo[componente] as (props: P) => unknown, props);
-  pintada.arbol();
-  montando = false;
-  return {
-    avisos,
-    rutas,
-    ...pintada,
-    /** Las props del unico elemento cuyo `prop` vale `valor`. */
-    uno: (prop: string, valor: unknown): Props => {
-      const hallados = buscarPorProp(pintada.arbol(), prop, valor);
-      assert.equal(hallados.length, 1, `${prop}=${String(valor)}`);
-      return hallados[0] as Props;
-    },
-    escribir: (tipo: "input" | "textarea" | "select", value: string) => {
-      const campo = buscarElementos(pintada.arbol(), tipo)[0]?.props as { onChange: (evento: unknown) => void };
-      campo.onChange({ target: { value } });
-    },
-    enviarFormulario: async () => {
-      const formulario = buscarElementos(pintada.arbol(), "form")[0]?.props as { onSubmit: (evento: unknown) => void };
-      formulario.onSubmit({ preventDefault: () => {} });
-      await reposo();
-    },
-  };
-}
+import { buscarPorProp } from "../../lib/pruebas/cargar-real";
+import {
+  ACCIONES_EVENTOS,
+  ACCIONES_INVITACIONES,
+  ACCIONES_MIEMBROS,
+  AVISO_DE_OTRA_VERSION,
+  COMUNIDAD,
+  cortada,
+  deOtraVersion,
+  pantalla,
+  pestana,
+  reposo,
+  type Props,
+} from "../../lib/pruebas/pantalla-de-comunidad";
+import { textoDe } from "../../lib/pruebas/pintar-cliente";
 
 const solicitud = (id: string, user_nombre: string) => ({
   id,
@@ -189,9 +84,13 @@ test("solicitudes: desde una pagina de la version anterior, el aviso trae el bot
   assert.deepEqual(cola.avisos, [AVISO_DE_OTRA_VERSION]);
 });
 
-async function moderadores(nombrarModerador: () => Promise<unknown>) {
+async function moderadores(
+  nombrarModerador: () => Promise<unknown>,
+  { quitarModerador = cortada as () => Promise<unknown>, role = "member" } = {},
+) {
   const roles: unknown[][] = [];
-  const miembro = { user_id: "ana", nombre: "Ana", foto: "", role: "member", joined_at: "2026-12-01T08:00:00Z" };
+  const quitadas: string[] = [];
+  const miembro = { user_id: "ana", nombre: "Ana", foto: "", role, joined_at: "2026-12-01T08:00:00Z" };
   const panel = await pantalla(
     "admin/moderadores-panel.tsx",
     "ModeradoresPanel",
@@ -204,11 +103,13 @@ async function moderadores(nombrarModerador: () => Promise<unknown>) {
         cargandoMas: false,
         cargarMas: async () => {},
         cambiarRol: (...cambio: unknown[]) => roles.push(cambio),
+        quitar: (userId: string) => quitadas.push(userId),
+        moderadoresFuera: 0,
       },
     },
-    { nombrarModerador, quitarModerador: cortada },
+    { nombrarModerador, quitarModerador },
   );
-  return { ...panel, roles };
+  return { ...panel, roles, quitadas };
 }
 
 test("moderadores: si se corta «Nombrar», vuelve el rol de antes, los botones siguen vivos y el aviso no afirma que fallo", async () => {
@@ -227,6 +128,17 @@ test("moderadores: desde una pagina de la version anterior, el aviso trae el bot
   assert.deepEqual(panel.roles, [["ana", "moderator"], ["ana", "member"]]);
   assert.deepEqual(panel.avisos, [AVISO_DE_OTRA_VERSION]);
 });
+
+for (const [boton, role] of [["Nombrar", "member"], ["Quitar", "moderator"]] as const) {
+  test(`moderadores: si al tocar «${boton}» la persona ya no estaba, sale de la lista`, async () => {
+    const yaSalio = async () => ({ error: "Esa persona no es miembro de la comunidad." });
+    const panel = await moderadores(yaSalio, { quitarModerador: yaSalio, role });
+    await panel.tocar(boton);
+    await reposo();
+    assert.deepEqual(panel.quitadas, ["ana"]);
+    assert.deepEqual(panel.avisos, [["nota", "Ana ya no estaba en la comunidad."]]);
+  });
+}
 
 test("eliminar comunidad: si se corta, el dialogo se puede cancelar y nadie sale de la pagina", async () => {
   const eliminar = await pantalla(
