@@ -8,6 +8,7 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { createProductSchema, updateProductSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
+import { traducirError } from "@/lib/errores/traducir";
 import { cleanupRemovedMedia } from "@/lib/media/cleanup";
 import { VIDEO_EXT_RE } from "@/lib/video-thumbnail";
 import type { MediaAssetInsert } from "@vicino/shared";
@@ -294,10 +295,12 @@ export async function createProduct(formData: FormData) {
     return { error: "No pudimos validar las fotos o videos. Revisa los archivos e inténtalo de nuevo." };
   }
   const imagenPrincipal = galeriaImagenes[0] ?? null;
+  const publicacionId = z.uuid().safeParse(formData.get("publicacion_id")).data;
 
   const { data, error } = await supabase
     .from("products_services")
     .insert({
+      ...(publicacionId ? { id: publicacionId } : {}),
       creador_id: user.id,
       titulo: result.data.titulo,
       descripcion: result.data.descripcion,
@@ -333,6 +336,12 @@ export async function createProduct(formData: FormData) {
     .single();
 
   if (error) {
+    // El formulario repite el id en cada intento: si ya existe, el anterior se
+    // guardo y solo se perdio la respuesta. Se le aplica lo que trae este, y
+    // updateProductFull comprueba que la publicacion sea de quien publica.
+    if (publicacionId && error.code === "23505" && error.message.includes("products_services_pkey")) {
+      return updateProductFull(publicacionId, formData);
+    }
     // 22023 es la cobertura de operacion: el trigger
     // exigir_cobertura_products_services rechaza una ubicacion fuera de la
     // zona donde VICINO opera. Se nombra aqui para que no caiga en el
@@ -798,7 +807,7 @@ export async function toggleProductStatus(id: string, newStatus: "disponible" | 
     .maybeSingle();
 
   if (error) {
-    return { error: error.message };
+    return { error: traducirError(error, "No se pudo cambiar la visibilidad. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "toggleProductStatus" } })) };
   }
 
   if (!updated) {

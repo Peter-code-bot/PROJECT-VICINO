@@ -5,12 +5,16 @@
  * antes solo tenian boton el anuncio, la publicacion de comunidad y la cuenta,
  * y una reseña o un mensaje se quedaban ocultos aunque el reporte se
  * desestimara. Las cuentas van aparte: restaurarlas es de admin y pide la clave.
+ *
+ * Y lo que ya esta oculto se tiene que poder cerrar como resuelto: si solo queda
+ * «Desestimar», un reporte con razon se guarda como si no la tuviera.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ReportTargetType } from "@vicino/shared";
-import { cargarReal } from "../../../lib/pruebas/cargar-real";
-import { pintorDeCliente } from "../../../lib/pruebas/pintar-cliente";
+import { MENSAJE_SIN_RESPUESTA } from "../../../lib/sin-lanzar";
+import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
+import { pintorDeCliente, textoDe, type ComponentePintado } from "../../../lib/pruebas/pintar-cliente";
 
 type Acciones = typeof import("./actions");
 type Fila = typeof import("./report-row-actions");
@@ -41,15 +45,17 @@ const RESTAURABLES = [
 
 async function pintarFila(
   props: { targetType: ReportTargetType; targetHidden?: boolean; isAdmin?: boolean },
-  respuestas: Partial<Record<Accion, { error: string }>> = {},
+  respuestas: Partial<Record<Accion, { error: string } | Error>> = {},
 ) {
   const llamadas: Array<[Accion, ...unknown[]]> = [];
   const avisos: Array<["bien" | "mal", string]> = [];
   const refrescos: true[] = [];
   const pintor = pintorDeCliente();
   const { ReportRowActions } = await cargarReal<Fila>("app/admin/moderation/report-row-actions.tsx", {
+    globales: { document: { body: null } },
     stubs: {
       react: pintor.react,
+      "react-dom": { createPortal: (nodo: unknown) => nodo },
       sonner: {
         toast: {
           success: (texto: string) => avisos.push(["bien", texto]),
@@ -62,7 +68,10 @@ async function pintarFila(
           accion,
           async (...argumentos: unknown[]) => {
             llamadas.push([accion, ...argumentos]);
-            return respuestas[accion] ?? { success: true };
+            const respuesta = respuestas[accion] ?? { success: true };
+            // Sin red, una accion del servidor lanza en vez de contestar.
+            if (respuesta instanceof Error) throw respuesta;
+            return respuesta;
           },
         ]),
       ),
@@ -70,6 +79,14 @@ async function pintarFila(
   });
   const fila = pintor.montar(ReportRowActions, { reportId: REPORTE, targetId: CONTENIDO, ...props });
   return { fila, llamadas, avisos, refrescos };
+}
+
+/** Escribe la clave en el dialogo abierto y lo confirma. */
+async function confirmarConClave(fila: ComponentePintado) {
+  const uno = (tipo: string) => buscarElementos(fila.arbol(), tipo)[0]?.props as Record<string, (evento: unknown) => void>;
+  uno("input").onChange?.({ target: { value: "la-clave" } });
+  uno("form").onSubmit?.({ preventDefault: () => {} });
+  await new Promise((listo) => setImmediate(listo));
 }
 
 for (const [targetType, boton, accion] of RESTAURABLES) {
@@ -92,9 +109,19 @@ for (const [targetType, boton, accion] of RESTAURABLES) {
     assert.equal(refrescos.length, 1);
   });
 
-  test(`${targetType} a la vista: no hay nada que restaurar`, async () => {
-    const { fila } = await pintarFila({ targetType, targetHidden: false });
+  test(`${targetType} oculto: «Marcar resuelto» cierra el reporte sin tocar el contenido`, async () => {
+    const { fila, llamadas, avisos, refrescos } = await pintarFila({ targetType, targetHidden: true });
+    await fila.tocar("Marcar resuelto");
+    assert.deepEqual(llamadas, [["resolveReport", REPORTE, { hideTarget: false }]]);
+    assert.deepEqual(avisos, [["bien", "Reporte marcado como resuelto"]]);
+    assert.equal(refrescos.length, 1);
+  });
+
+  test(`${targetType} a la vista: no hay nada que restaurar, y resolver lo oculta`, async () => {
+    const { fila, llamadas } = await pintarFila({ targetType, targetHidden: false });
     assert.deepEqual(fila.botones(), ["Resolver y ocultar", "Desestimar"]);
+    await fila.tocar("Resolver y ocultar");
+    assert.deepEqual(llamadas, [["resolveReport", REPORTE, { hideTarget: true }]]);
   });
 }
 
@@ -122,10 +149,47 @@ test("si se restauro pero el reporte no se pudo cerrar, el aviso dice las dos co
 
 test("una cuenta suspendida solo se restaura con la clave, y solo la ve un admin", async () => {
   const admin = await pintarFila({ targetType: "user", targetHidden: true, isAdmin: true });
-  assert.deepEqual(admin.fila.botones(), ["Resolver y ocultar", "Desestimar", "Restaurar autor"]);
+  assert.deepEqual(admin.fila.botones(), ["Marcar resuelto", "Desestimar", "Restaurar autor"]);
   await admin.fila.tocar("Restaurar autor");
   assert.deepEqual(admin.llamadas, [], "tocar el boton abre el dialogo de la clave, no restaura");
 
   const moderador = await pintarFila({ targetType: "user", targetHidden: true, isAdmin: false });
   assert.deepEqual(moderador.fila.botones(), ["Marcar resuelto", "Desestimar"]);
 });
+
+test("el reporte de una cuenta que ya se suspendio se puede marcar resuelto", async () => {
+  const { fila, llamadas } = await pintarFila({ targetType: "user", targetHidden: true, isAdmin: true });
+  await fila.tocar("Marcar resuelto");
+  assert.deepEqual(llamadas, [["resolveReport", REPORTE, { hideTarget: false }]]);
+});
+
+test("si la llamada se corta, sale un aviso y los botones de la fila siguen sirviendo", async () => {
+  const { fila, llamadas, avisos, refrescos } = await pintarFila(
+    { targetType: "listing" },
+    { resolveReport: new Error("Failed to fetch") },
+  );
+  await fila.tocar("Resolver y ocultar");
+  assert.deepEqual(avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  assert.equal(refrescos.length, 0);
+  await fila.tocar("Desestimar");
+  assert.deepEqual(llamadas.at(-1), ["dismissReport", REPORTE]);
+});
+
+for (const [boton, accion, targetHidden] of [
+  ["Suspender autor", "suspendUser", false],
+  ["Restaurar autor", "unsuspendUser", true],
+] as const) {
+  test(`si la llamada se corta en «${boton}», el dialogo lo dice y se puede cerrar`, async () => {
+    const { fila, llamadas, avisos } = await pintarFila(
+      { targetType: "user", targetHidden, isAdmin: true },
+      { [accion]: new Error("Failed to fetch") },
+    );
+    await fila.tocar(boton);
+    await confirmarConClave(fila);
+    assert.deepEqual(llamadas, [[accion, CONTENIDO, "la-clave"]]);
+    assert.ok(textoDe(fila.arbol()).includes(MENSAJE_SIN_RESPUESTA));
+    await fila.tocar("Cancelar");
+    assert.equal(buscarElementos(fila.arbol(), "form").length, 0, "el dialogo se cerro");
+    assert.deepEqual(avisos, []);
+  });
+}

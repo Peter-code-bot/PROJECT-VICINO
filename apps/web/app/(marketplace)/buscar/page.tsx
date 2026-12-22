@@ -1,4 +1,4 @@
-import { publicProfileName, publicProfileSearchFilter } from "@vicino/shared";
+import { publicProfileName, publicProfileSearchFilter, quotedFilterValue, searchPattern } from "@vicino/shared";
 import * as Sentry from "@sentry/nextjs";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import Link from "next/link";
@@ -18,16 +18,6 @@ import { getViewerUniversity, getUniversitySellerIds } from "@/lib/university-da
 import { usuarioOInvitado } from "@/lib/session-auth";
 
 const PAGE_SIZE = 20;
-
-/**
- * La barra invertida, construida y no escrita.
- *
- * Escaparla dentro de un literal y luego dentro de una expresion regular es
- * de los sitios donde mas facil es equivocarse, y el error no se ve: produce
- * un patron que casa con otra cosa en vez de fallar. Asi no hay nada que
- * escapar.
- */
-const BARRA = String.fromCharCode(92);
 
 /**
  * lat/lng de la URL (boton «Cerca»), validados y a 4 decimales (~11 m), igual
@@ -149,39 +139,16 @@ export default async function SearchPage({ searchParams }: Props) {
 
   let topUsers: Seller[] = [];
   let sellersFailure: CatalogFailure | null = null;
-  // Tres terminos, no uno, porque los tres caminos comparan de forma distinta:
-  //
-  //   nombreVendedorLike  va por PostgREST contra profiles.nombre. Ahi el guion
-  //                       bajo SIGUE siendo comodin, asi que el truco de
-  //                       convertir vocales en guion bajo funciona y se queda.
-  //   terminoProducto     va al RPC, que desde 20260826260000 compara sin
-  //                       acentos por los dos lados. Se manda CRUDO: mandarlo
-  //                       mutilado es lo que dejo la busqueda en cero desde que
-  //                       el RPC empezo a escapar los comodines.
-  //   terminoSinGeo       va por PostgREST contra products_services. Se escapa
-  //                       el porcentaje (agujero del item 102) pero NO el guion
-  //                       bajo, para no matar ahi el truco de acentos, que es
-  //                       lo unico que tiene esa rama.
-  let nombreVendedorLike = "";
-  let terminoProducto = "";
-  let terminoSinGeo = "";
+  // Los tres caminos comparan sin acentos. El RPC lo hace en la base desde
+  // 20260826260000, asi que recibe el texto CRUDO: mandarselo mutilado dejo la
+  // busqueda en cero. Los otros dos van por PostgREST con searchPattern.
   let sellerIds: string[] = [];
 
   if (params.q) {
-    nombreVendedorLike = params.q.replace(/[aeiouáéíóúüAEIOUÁÉÍÓÚÜ]/g, "_");
-    terminoProducto = params.q;
-    // Solo el porcentaje y la barra invertida. Un guion bajo suelto casa un
-    // caracter y como mucho devuelve ruido; un porcentaje suelto devuelve el
-    // catalogo entero, que es justo el item 102.
-    terminoSinGeo = params.q
-      .split(BARRA).join(BARRA + BARRA)
-      .split("%").join(BARRA + "%")
-      .replace(/[aeiouáéíóúüAEIOUÁÉÍÓÚÜ]/g, "_");
-
     // Buscamos vendedores que coincidan con la búsqueda (ignorando acentos)
     try {
     const { data: sellers, error: sellersError } = await consultaSellers()
-      .or(publicProfileSearchFilter(`%${nombreVendedorLike}%`))
+      .or(publicProfileSearchFilter(params.q))
       .limit(4);
 
     // El error se reporta en vez de descartarse. Esta consulta pedia una
@@ -236,7 +203,7 @@ export default async function SearchPage({ searchParams }: Props) {
           // Estos dos se omiten en vez de mandarse nulos: su DEFAULT en la
           // funcion ES NULL, asi que omitir y mandar null acaban en el mismo
           // sitio, y el tipo generado solo admite omitir.
-          search_term: terminoProducto || undefined,
+          search_term: params.q || undefined,
           seller_ids: universityOnly ? universitySellerIds : sellerIds.length > 0 ? sellerIds : undefined,
           // La rama de /buscar se pide POR SU NOMBRE. Antes se seleccionaba
           // mandando result_limit en nulo, que era demasiado listo: el nulo
@@ -268,8 +235,9 @@ export default async function SearchPage({ searchParams }: Props) {
         : query.eq("id", "00000000-0000-0000-0000-000000000000");
     }
 
-    if (terminoSinGeo) {
-      let orQuery = `titulo.ilike.%${terminoSinGeo}%,descripcion.ilike.%${terminoSinGeo}%`;
+    if (params.q) {
+      const patron = quotedFilterValue(searchPattern(params.q));
+      let orQuery = `titulo.imatch.${patron},descripcion.imatch.${patron}`;
       if (!universityOnly && sellerIds.length > 0) {
         orQuery += `,creador_id.in.(${sellerIds.join(",")})`;
       }
