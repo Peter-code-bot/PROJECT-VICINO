@@ -60,13 +60,13 @@ const TIPOS: readonly TipoNotificacion[] = [
     clave: "ventas",
     titulo: "Ventas y citas",
     descripcion:
-      "Confirmaciones de venta y citas que te agendan.",
+      "Confirmaciones de venta, citas que te agendan, recordatorios de tus citas y ofertas a tus solicitudes.",
     Icono: ShoppingBag,
   },
   {
-    // Nada empuja esto al telefono todavia: no hay trigger de push sobre
-    // notifications, que es donde escriben las comunidades
-    // (docs/AUDITORIA-push-2026-09-16.md, seccion 3).
+    // Nada empuja esto al telefono todavia: el disparador de push de
+    // notifications, que es donde escriben las comunidades, solo manda
+    // recordatorios de cita y ofertas recibidas (20261222220000).
     clave: "comunidades",
     titulo: "Comunidades",
     descripcion:

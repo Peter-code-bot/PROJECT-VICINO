@@ -12,7 +12,11 @@
 >   DECISION 3 de la migración). Eso convierte el paso 4 de la sección 6.3 en
 >   código escrito, **pendiente de despliegue**: el repo y producción
 >   discrepan hasta que alguien despliegue la función.
-> - **Ningún trigger se ha tocado.** Todo lo demás de la sección 6 sigue
+> - **`notifications` ya tiene su disparador** (22-dic, `20261222220000`),
+>   pero solo para `recordatorio_cita_1d`, `recordatorio_cita_1h` y
+>   `solicitud_oferta`, todos en el grupo `ventas`. Los demás tipos de la
+>   sección 3 siguen solo en la campana.
+> - **Ningún otro trigger se ha tocado.** Todo lo demás de la sección 6 sigue
 >   pendiente y sigue exigiendo tu firma, porque implica `DROP` de triggers
 >   vivos y cambiar el comportamiento del teléfono de todo el mundo.
 > - Lo que ya se entregó antes en esta tarea son las *preferencias* (columna,

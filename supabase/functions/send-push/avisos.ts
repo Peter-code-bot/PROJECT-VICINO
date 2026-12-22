@@ -1,6 +1,28 @@
 // Piezas puras de send-push, sin imports remotos: corren en Deno (la funcion)
 // y en node:test (scripts/test-send-push-avisos.ts). PT07, 27-sep-2026.
 
+type Datos = Record<string, unknown>;
+
+/** `base/id` si el dato es un uuid; si no, la lista. */
+const ruta = (base: string, id: unknown, lista: string): string =>
+  typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id) ? `${base}/${id}` : lista;
+
+const abrirCita = (data: Datos): string => ruta("/citas", data.appointment_id, "/citas");
+
+/**
+ * Los avisos de la campana que tambien suenan en el telefono, y lo que abre cada uno.
+ *
+ * Los tipos son los del disparador push_on_notification_pgnet (20261222220000) y las rutas,
+ * las de getNotificationHref (apps/web/lib/notificaciones/destino.ts), que desde aqui no se
+ * puede importar. scripts/test-avisos-al-telefono-sql.ts y scripts/test-send-push-avisos.ts
+ * fallan si alguna de las copias cambia sola.
+ */
+export const AVISOS_DE_LA_CAMPANA: ReadonlyMap<string, (data: Datos) => string> = new Map([
+  ["recordatorio_cita_1d", abrirCita],
+  ["recordatorio_cita_1h", abrirCita],
+  ["solicitud_oferta", (data: Datos) => ruta("/solicitudes", data.request_id, "/?feed=solicitudes")],
+]);
+
 // El cliente de supabase-js se usa solo por su forma: from().select()...
 // deno-lint-ignore no-explicit-any
 type Db = { from: (tabla: string) => any };
