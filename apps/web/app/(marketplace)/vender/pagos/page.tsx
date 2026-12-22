@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { pagosHabilitado } from "@/lib/pagos/flag";
 import { AltaPagos } from "./alta-pagos";
 
-export const metadata = { title: "Cobros con tarjeta — VICINO" };
+export const metadata = { title: "Cobros con tarjeta" };
 
 /**
  * Alta del vendedor en Pago al recibir. Solo existe con la bandera encendida y

@@ -355,6 +355,13 @@ El lado del navegador ya maneja todos estos estados.
     `authorization` (`lib/observability/saneo-ubicacion.ts:104`). Una prueba
     lo fija.
   - Nada de tokens ni `userId` en `extra`.
+  - Con el interruptor encendido salen además los ids de lo que se lee y se
+    escribe como la otra cuenta: los filtros, el cuerpo del mensaje y de
+    `mark_messages_as_read`, y la dirección del chat y de sus fotos
+    (`podriaUnirCuentas`, en `lib/observability/saneo-coordenadas.ts`). Apagado
+    se quedan: sirven para diagnosticar y no unen nada.
+  - El llavero avisa cada motivo una vez por racha de fallos, no en cada
+    reintento.
 
 ### D9. El chat de otra cuenta vive en la misma URL `/chat/<id>`
 
@@ -681,6 +688,9 @@ Decidida por recomendación el 21-dic; la revisan Pedro y Alejandro.
   1. PR a `master` con el interruptor apagado en producción y encendido en
      Preview.
   2. Pedro prueba el preview en el navegador de su teléfono con 2 o 3 cuentas.
+     Lo que toca a la base ya se ensayó en staging, sin dejar nada escrito:
+     `scripts/staging/ensayar-bandeja-unificada.sql`. La renovación real de las
+     sesiones solo se ve entrando de verdad con dos cuentas.
   3. Pedro enciende el interruptor en producción.
   4. Se prueba en la APK de Android y en iOS.
   5. Se observa Sentry 24 h.

@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PreferenciasForm } from "./preferencias-form";
 import { obtenerPreferenciasNotificaciones } from "./actions";
 
-export const metadata = { title: "Notificaciones — VICINO" };
+export const metadata = { title: "Notificaciones" };
 
 export default async function NotificacionesPreferenciasPage() {
   const supabase = await createClient();

@@ -49,11 +49,11 @@ type Lectura<T> = { data: T } | { error: PostgrestError };
 
 export async function generateMetadata({ params }: Props) {
   const { id } = await params;
-  if (!UUID_RE.test(id)) return { title: "Comunidad — VICINO" };
+  if (!UUID_RE.test(id)) return { title: "Comunidad" };
   const supabase = await createClient();
   const { data } = await supabase.rpc("detalle_comunidad", { p_community_id: id });
   const nombre = data?.[0]?.nombre;
-  return { title: nombre ? `${nombre} — Comunidades VICINO` : "Comunidad — VICINO" };
+  return { title: nombre ? `${nombre} — Comunidades` : "Comunidad" };
 }
 
 export default async function ComunidadPage({ params }: Props) {

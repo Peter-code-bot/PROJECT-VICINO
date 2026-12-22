@@ -112,7 +112,7 @@ test("rechaza con 401 secretos invalidos o de distinta longitud y valida payload
 });
 
 /** Lo que manda la base al guardar un reporte. */
-const avisoDe = (reason: string, target_type = "listing") =>
+const avisoDe = (reason: string, target_type = "listing", otros: Record<string, unknown> = {}) =>
   new Request("https://vicinomarket.test/api/admin/report-webhook", {
     method: "POST",
     headers: { "x-webhook-secret": "secreto-webhook-prueba" },
@@ -128,9 +128,37 @@ const avisoDe = (reason: string, target_type = "listing") =>
         description: null,
         status: "pending",
         created_at: "2026-12-22T12:00:00Z",
+        ...otros,
       },
     }),
   });
+
+test("ningun correo dice quien reporto: eso se ve en el panel", async () => {
+  const emails: Correo[] = [];
+  await conEntorno({ SUPABASE_WEBHOOK_SECRET: "secreto-webhook-prueba" }, async () => {
+    const route = await cargarWebhook(emails);
+    await route.POST(avisoDe("child_safety"));
+    // El sexto de los demas motivos sale como rafaga.
+    for (let i = 0; i < 6; i++) await route.POST(avisoDe("spam"));
+  });
+  const tipos = emails.map(({ subject }) => /CRÍTICO|Nuevo reporte|Ráfaga/.exec(subject)?.[0]);
+  assert.deepEqual(tipos, ["CRÍTICO", ...Array<string>(5).fill("Nuevo reporte"), "Ráfaga"]);
+  for (const { subject, html } of emails) {
+    assert.doesNotMatch(`${subject} ${html}`, /00000000-0000-4000-8000-000000000002|Reporter/);
+    assert.match(html, /00000000-0000-4000-8000-000000000003/, "lo reportado si va, para poder buscarlo");
+  }
+});
+
+test("un aviso que no trae quien reporto tambien se manda", async () => {
+  await conEntorno({ SUPABASE_WEBHOOK_SECRET: "secreto-webhook-prueba" }, async () => {
+    for (const reporter_id of [null, undefined]) {
+      const emails: Correo[] = [];
+      const route = await cargarWebhook(emails);
+      assert.equal((await route.POST(avisoDe("child_safety", "listing", { reporter_id }))).status, 200);
+      assert.equal(emails.length, 1);
+    }
+  });
+});
 
 test("los correos de seguridad infantil llevan su propia cuota: los demas no se la gastan", async () => {
   await conEntorno({ SUPABASE_WEBHOOK_SECRET: "secreto-webhook-prueba" }, async () => {

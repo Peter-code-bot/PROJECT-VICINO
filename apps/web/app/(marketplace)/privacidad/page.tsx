@@ -1,6 +1,6 @@
 import { AvisoPrivacidadCuerpo } from "@/components/legal/aviso-privacidad-cuerpo";
 
-export const metadata = { title: "Aviso de Privacidad Integral — VICINO" };
+export const metadata = { title: "Aviso de Privacidad Integral" };
 
 export default function PrivacidadPage() {
   return (
