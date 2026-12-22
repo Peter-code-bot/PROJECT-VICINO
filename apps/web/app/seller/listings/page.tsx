@@ -1,6 +1,9 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { formatPrice, primaryCategorySlug } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { ListingActions } from "./listing-actions";
@@ -18,12 +21,15 @@ export default async function ListingsPage() {
   // MP#08 #4 Fase 1B: SELECT incluye product_categories embed (solo slug)
   // para derivar el segmento de href via primaryCategorySlug. Sin nombre
   // porque este listing no muestra label de categoria (solo el href).
-  const { data: products } = await supabase
+  const { data: products, error: productsError } = await supabase
     .from("products_services")
     .select("id, titulo, precio, modo_precio, estatus, categoria, slug, ventas_count, vistas_count, created_at, product_categories(is_primary, categories(slug))")
     .eq("creador_id", user.id)
     .neq("estatus", "eliminado")
     .order("created_at", { ascending: false });
+
+  // Un fallo no es «Sin publicaciones»: quien vende creeria que las perdio.
+  if (productsError) Sentry.captureException(productsError, { tags: { surface: "mis-publicaciones" } });
 
   return (
     <div className="space-y-6 min-w-0">
@@ -42,7 +48,9 @@ export default async function ListingsPage() {
         </Link>
       </div>
 
-      {products && products.length > 0 ? (
+      {productsError ? (
+        <CatalogQueryState failure={catalogFailure(productsError)} section="tus publicaciones" />
+      ) : products && products.length > 0 ? (
         <div className="space-y-3">
           {products.map((p) => {
             const estatus = p.estatus;

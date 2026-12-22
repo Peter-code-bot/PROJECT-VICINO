@@ -113,7 +113,15 @@ export function normalizarHint(valor: unknown): HintPagos {
   return esHintPagos(valor) ? valor : "error_interno";
 }
 
+/**
+ * Se pidio un cambio y la respuesta no llego a tiempo: pudo hacerse, asi que el
+ * texto no dice que fallo. Lo decide la web, no el servidor: por eso no es un
+ * hint del contrato.
+ */
+export const SIN_RESPUESTA = "sin_respuesta";
+
 export function mensajePagos(hint: string | undefined): string {
+  if (hint === SIN_RESPUESTA) return "No sabemos si se completó. Si en un momento no ves el cambio, inténtalo de nuevo.";
   return MENSAJES_PAGOS[normalizarHint(hint)];
 }
 

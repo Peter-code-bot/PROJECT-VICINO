@@ -73,6 +73,9 @@
    Esto las reengancha a la misma clase que todo lo demas. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Un telefono acostado: mas ancho que alto y sin alto para una columna (hasta 544 px). Una computadora no entra. */
+@custom-variant acostado (@media (orientation: landscape) and (max-height: 34rem));
+
 /* ─── VICINO DESIGN TOKENS — V2 Green Quiet Luxury ────────── */
 
 :root {
