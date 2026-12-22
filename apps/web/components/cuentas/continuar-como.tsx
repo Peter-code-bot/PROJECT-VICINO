@@ -7,6 +7,7 @@ import { olvidarDesvios } from "@/app/(auth)/confirmar-cuenta/acciones";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { conTope } from "@/lib/auth/con-tope";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
+import { rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
 import type { Cuenta } from "@/lib/cuentas/boveda";
 import { aplicarCuenta, nombreVisible } from "@/lib/cuentas/cambio";
 import { puertoCambioReal } from "@/lib/cuentas/puertos";
@@ -63,7 +64,8 @@ export function ContinuarComo({ destino, entrando, setEntrando, bloqueado, setEr
         return;
       }
       dentro = true;
-      const ruta = destinoAutenticadoSeguro(destino);
+      const siguiente = destinoAutenticadoSeguro(destino);
+      const ruta = resultado.faltaCodigo ? rutaDelCodigo(siguiente) : siguiente;
       // Mismo compás que al cambiar de cuenta: en iOS la cookie tarda en guardarse.
       setTimeout(() => (olvidados ? router.replace(ruta) : window.location.replace(ruta)), 50);
       setTimeout(() => setEntrando(null), ESPERA_A_IRSE_MS);

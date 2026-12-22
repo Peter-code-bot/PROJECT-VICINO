@@ -2,6 +2,8 @@ import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { ArrowLeft, ExternalLink } from "lucide-react";
+import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
+import { faltaSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
@@ -12,6 +14,8 @@ export const metadata = { title: "Admin — Usuarios reportados" };
 
 export default async function UsersModerationPage() {
   const { supabase, isAdmin } = await requireAdminOrModeratorPage();
+  // Solo un admin suspende o restaura cuentas: a quien modera no se le pide nada.
+  const faltaFactor = isAdmin && (await faltaSegundoFactor(supabase));
 
   // Sin embed de reporter: ver lib/admin/reporteros.ts (la FK va a auth.users
   // y `profiles!reporter_id` respondia 400, que se leia como "sin reportes").
@@ -58,6 +62,11 @@ export default async function UsersModerationPage() {
         </div>
       ) : (
         <div className="space-y-3">
+          {faltaFactor && (
+            <AvisoSegundoFactor volver="usuarios-reportados">
+              Para suspender o restaurar una cuenta, verifica antes tu sesión con tu segundo factor.
+            </AvisoSegundoFactor>
+          )}
           {reports.map((rep) => {
             const profile = profileById.get(rep.target_id);
             return (

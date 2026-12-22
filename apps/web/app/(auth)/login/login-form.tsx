@@ -18,6 +18,7 @@ import { PARAM_AGREGANDO, hrefAgregarCuenta } from "@/lib/cuentas/agregando-cuen
 import { AvisoAgregandoCuenta } from "@/components/cuentas/aviso-agregando-cuenta";
 import { ContinuarComo } from "@/components/cuentas/continuar-como";
 import { mensajeErrorDeLogin } from "@/lib/auth/mensaje-error-login";
+import { rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
 
 export function LoginForm() {
   const [email, setEmail] = useCorreoAuth();
@@ -90,7 +91,8 @@ export function LoginForm() {
       }
       limpiarCorreoAuth();
       borrarPendiente();
-      router.push(destinoAutenticadoSeguro(destino));
+      const siguiente = destinoAutenticadoSeguro(destino);
+      router.push(result.faltaCodigo ? rutaDelCodigo(siguiente) : siguiente);
       router.refresh();
     } catch (err) {
       setError(esTope(err)

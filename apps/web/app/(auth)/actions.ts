@@ -10,6 +10,7 @@ import type { ResultadoRegistro } from "@/lib/auth/registro-resultado";
 import { reservarRegistro } from "@/lib/auth/registro-exclusivo";
 import { traducirError } from "@/lib/errores/traducir";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
+import { faltaElCodigo, rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
 import { z } from "zod";
 import { usuarioEnRecuperacion, usuarioOInvitado } from "@/lib/session-auth";
 import { signUpSchema } from "@vicino/shared";
@@ -72,9 +73,9 @@ export async function signInWithPassword(email: string, password: string) {
   if (!rate.ok) return { error: rate.error };
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  const { data, error } = await supabase.auth.signInWithPassword(parsed.data);
   if (error) return { error: error.message, requiereConfirmacion: error.code === "email_not_confirmed" || error.message.toLowerCase().includes("email not confirmed") };
-  return { success: true };
+  return faltaElCodigo(data) ? { success: true, faltaCodigo: true } : { success: true };
 }
 
 export async function signUp(email: string, password: string, fullName: string, next?: unknown): Promise<ResultadoRegistro> {
@@ -346,6 +347,15 @@ export async function cambiarPasswordRecuperada(password: string, next: unknown)
   const rate = await throttleAuth("reset");
   if (!rate.ok) return { error: rate.error };
   const { error } = await supabase.auth.updateUser({ password });
+  // Con segundo factor, Supabase pide verificarlo antes de cambiar la
+  // contraseña, y el enlace del correo abre una sesión sin verificar. Al abrirlo
+  // ya se pide el código; aquí llega quien se saltó esa pantalla.
+  if (error?.code === "insufficient_aal") {
+    return {
+      error: "Tu cuenta tiene segundo factor. Escribe primero tu código y vuelve aquí a guardar la contraseña.",
+      codigoEn: rutaDelCodigo(`/reset-password?next=${encodeURIComponent(destinoAutenticadoSeguro(next))}`),
+    };
+  }
   if (error?.code === "same_password") return { error: "Esa ya es tu contraseña. Escribe una distinta o entra con ella." };
   if (error?.code === "weak_password") return { error: "Esa contraseña es muy débil. Prueba con una más larga." };
   if (error) return { error: "No pudimos cambiar tu contraseña. Intenta de nuevo." };

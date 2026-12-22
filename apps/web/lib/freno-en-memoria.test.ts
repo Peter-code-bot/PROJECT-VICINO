@@ -37,3 +37,24 @@ test("una rafaga a caballo del corte no pasa como dos ventanas distintas", () =>
   // deslizante las dos anteriores siguen contando.
   assert.equal(freno.permitir("ip-e", t + 10_500), false);
 });
+
+test("devolver suelta el intento que se gasto y nada mas", () => {
+  const freno = frenoEnMemoria({ tope: 2, ventanaMs: 60_000 });
+  const t = 5_000_000;
+  assert.equal(freno.permitir("cuenta-a", t), true);
+  assert.equal(freno.permitir("cuenta-a", t + 1_000), true);
+  assert.equal(freno.permitir("cuenta-a", t + 2_000), false);
+  freno.devolver("cuenta-a", t + 1_000);
+  assert.equal(freno.permitir("cuenta-a", t + 3_000), true, "el hueco devuelto se puede usar");
+  assert.equal(freno.permitir("cuenta-a", t + 3_500), false, "y solo era uno");
+});
+
+test("devolver lo que no se gasto no regala cupo", () => {
+  const freno = frenoEnMemoria({ tope: 1, ventanaMs: 60_000 });
+  const t = 6_000_000;
+  freno.devolver("cuenta-b", t);
+  assert.equal(freno.permitir("cuenta-b", t), true);
+  freno.devolver("cuenta-b", t + 30_000);
+  freno.devolver("cuenta-c", t);
+  assert.equal(freno.permitir("cuenta-b", t + 100), false, "sigue contando el gastado");
+});

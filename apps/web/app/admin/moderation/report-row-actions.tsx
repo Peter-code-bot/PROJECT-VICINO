@@ -72,6 +72,8 @@ export function ReportRowActions({
   const [clave, setClave] = useState("");
   const [claveError, setClaveError] = useState<string | null>(null);
   const [claveLoading, setClaveLoading] = useState(false);
+  /** El diálogo viene de «Resolver y ocultar»: además de suspender, cierra el reporte. */
+  const [cierraReporte, setCierraReporte] = useState(false);
   const claveRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -88,6 +90,7 @@ export function ReportRowActions({
     setModalAccion(null);
     setClave("");
     setClaveError(null);
+    setCierraReporte(false);
   }
 
   function handle(fn: () => Promise<ResultadoAccion>, successMsg: string) {
@@ -109,16 +112,20 @@ export function ReportRowActions({
     setClaveLoading(true);
     setClaveError(null);
     const accion = modalAccion;
-    const res = await sinLanzar(
-      accion === "unsuspend" ? unsuspendUser(targetId, clave) : suspendUser(targetId, clave),
-    );
+    const guardar = (): Promise<ResultadoAccion> => {
+      if (accion === "unsuspend") return unsuspendUser(targetId, clave);
+      if (cierraReporte) return resolveReport(reportId, { hideTarget: true, claveDeSeguridad: clave });
+      return suspendUser(targetId, clave);
+    };
+    const res = await sinLanzar(guardar());
     setClaveLoading(false);
     if (res.error) {
       setClaveError(res.error);
       return;
     }
     cerrarModal();
-    toast.success(accion === "unsuspend" ? "Usuario restaurado" : "Usuario suspendido");
+    if (accion === "unsuspend") toast.success("Usuario restaurado");
+    else toast.success(cierraReporte ? "Resuelto y ocultado" : "Usuario suspendido");
     router.refresh();
   }
 
@@ -146,12 +153,18 @@ export function ReportRowActions({
   return (
     <div className="flex flex-wrap gap-2 text-xs">
       <button
-        onClick={() =>
+        onClick={() => {
+          // Ocultar a una persona es suspenderla: pide lo mismo que «Suspender autor».
+          if (targetType === "user" && puedeOcultarAlResolver) {
+            setCierraReporte(true);
+            setModalAccion("suspend");
+            return;
+          }
           handle(
             () => resolveReport(reportId, { hideTarget: puedeOcultarAlResolver }),
             puedeOcultarAlResolver ? "Resuelto y ocultado" : "Reporte marcado como resuelto",
-          )
-        }
+          );
+        }}
         disabled={busy || pending || loDecideUnAdmin}
         className="px-2 py-1 rounded-md text-red-600 hover:bg-red-500/10 disabled:opacity-50"
       >
@@ -239,7 +252,9 @@ export function ReportRowActions({
               <p className="mt-1 text-sm text-muted-foreground">
                 {modalAccion === "unsuspend"
                   ? "Restaurar cuenta de usuario."
-                  : "Suspender cuenta de usuario."}{" "}
+                  : cierraReporte
+                    ? "Resolver el reporte y suspender la cuenta."
+                    : "Suspender cuenta de usuario."}{" "}
                 Escribe la clave de seguridad del panel para continuar.
               </p>
               <form

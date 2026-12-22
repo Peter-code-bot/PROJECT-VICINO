@@ -29,7 +29,11 @@ interface Opciones {
   bloqueado?: boolean;
   /** Auth no contesta al quitar una. */
   noQuita?: boolean;
+  /** Con segundo factor, el nivel de su sesión guardada; sin esto, la cuenta no tiene. */
+  aal?: "aal1" | "aal2";
 }
+
+const token = (aal: string) => `e30.${Buffer.from(JSON.stringify({ aal })).toString("base64url")}.firma`;
 
 interface PropsConfirmacion {
   open: boolean;
@@ -56,7 +60,7 @@ beforeEach(() => {
   guardarCuenta({ userId: LUPE, email: "lupe@example.invalid", nombre: "Lupe", username: null, foto: null, accessToken: "acceso-a", refreshToken: "refresco-a" }, 100);
 });
 
-async function abrir({ destino = null, falla, sinAccion = false, truena = false, bloqueado = false, noQuita = false }: Opciones = {}) {
+async function abrir({ destino = null, falla, sinAccion = false, truena = false, bloqueado = false, noQuita = false, aal }: Opciones = {}) {
   const pintor = pintorDeCliente();
   const setError = espia<[string]>();
   const setEmail = espia<[string]>();
@@ -69,7 +73,8 @@ async function abrir({ destino = null, falla, sinAccion = false, truena = false,
     },
     probar: async (tokens: { refreshToken: string }) => {
       if (falla) return { ok: false, clase: falla === VENCIDA ? "credencial" : "red", error: falla };
-      return { ok: true, sesion: { access_token: "nuevo", refresh_token: `${tokens.refreshToken}-nuevo`, user: {} } };
+      const cuenta = aal ? { access_token: token(aal), user: { factors: [{ status: "verified" }] } } : { access_token: "nuevo", user: {} };
+      return { ok: true, sesion: { ...cuenta, refresh_token: `${tokens.refreshToken}-nuevo` } };
     },
     boveda: { guardar: guardarCuenta, quitar: quitarCuenta, buscar: buscarCuenta },
     marcar: () => undefined,
@@ -171,6 +176,14 @@ test("sin destino, o con uno de otro sitio, va al inicio", async () => {
     pasos = [];
     await (await abrir({ destino })).tocar("Continuar como Lupe");
     assert.equal(pasos.at(-1), "navega /", String(destino));
+  }
+});
+
+test("si le falta el código de su segundo factor, va a escribirlo y de ahí a donde iba", async () => {
+  for (const [aal, fin] of [["aal1", "navega /segundo-factor?next=%2Fchat%2F123"], ["aal2", "navega /chat/123"]] as const) {
+    pasos = [];
+    await (await abrir({ destino: "/chat/123", aal })).tocar("Continuar como Lupe");
+    assert.equal(pasos.at(-1), fin, aal);
   }
 });
 

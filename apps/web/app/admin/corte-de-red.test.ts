@@ -178,10 +178,11 @@ test("rechazar una verificacion: si la llamada se corta, el motivo escrito sigue
 
 test("resolver una disputa: si se pierde la respuesta, la nota sigue ahi y repetirlo dice que ya se resolvio", async () => {
   const yaResuelta = { error: { code: "P0001", message: "dispute not found or already resolved" } };
+  const rpc = async (cual: string) => (cual === "segundo_factor_exigido" ? { data: false, error: null } : yaResuelta);
   const { resolveDispute } = await cargarReal<{ resolveDispute: (datos: object) => Promise<object> }>("app/admin/disputes/actions.ts", {
     stubs: {
       "@sentry/nextjs": sentryEspia(),
-      "@/lib/auth/require-admin": { requireAdmin: async () => ({ user: { id: "admin" }, supabase: { rpc: async () => yaResuelta } }) },
+      "@/lib/auth/require-admin": { requireAdmin: async () => ({ user: { id: "admin" }, supabase: { rpc } }) },
       "@/lib/rate-limit": { enforce: async () => ({ ok: true }) },
       "@/lib/revalidate-session": { revalidatePath: async () => undefined },
     },

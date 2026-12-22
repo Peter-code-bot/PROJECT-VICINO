@@ -68,6 +68,7 @@ function preparar(error: unknown, lecturas?: Record<string, unknown>) {
     "@/lib/session-auth": { usuarioOInvitado: async () => ({ id: UID }), usuarioEnRecuperacion: async () => ({ id: UID }) },
     "@/lib/auth/require-admin": { requireAdmin: async () => ({ supabase, user: { id: UID } }) },
     "@/lib/admin/clave-de-seguridad": { comprobarClaveDeSeguridad: libre },
+    "@/lib/admin/exigir-segundo-factor": { exigirSegundoFactor: libre },
     "@/lib/wallet/sincronizar": { drenarColaWallet: async () => undefined },
     "next/headers": {
       cookies: async () => ({ get: () => undefined, set: () => undefined, delete: () => undefined }),
