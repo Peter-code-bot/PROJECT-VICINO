@@ -9,6 +9,7 @@ import {
   type ColorLealtad,
   type PlantillaLealtad,
 } from "@vicino/shared";
+import { conTope } from "@/lib/auth/con-tope";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { cn } from "@/lib/utils";
 import { TarjetaLealtad } from "@/components/lealtad/tarjeta-lealtad";
@@ -79,7 +80,7 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
     setEnviando(true);
     // Repetirlo no hace daño: la base guarda sobre el mismo programa, y sin cambios no crea versión.
     const resultado = await sinLanzar(
-      guardarPrograma(formData),
+      conTope(guardarPrograma(formData)),
       "No sabemos si el programa se guardó. Vuelve a guardarlo: no saldrá repetido.",
     );
     if (resultado?.error) {

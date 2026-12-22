@@ -591,16 +591,14 @@ export function VerificationUpload({
     // aterriza el refresh: leerla era lo que abria una segunda fila al subir la
     // segunda foto.
     const filaId = filaIdRef.current;
-    const { data: filas, error: dbError } = await conTope((async () => filaId
-      ? await supabase
-          .from("seller_verification")
-          .update(payload)
-          .eq("id", filaId)
-          .select("id")
-      : await supabase.from("seller_verification").insert({
-          user_id: userId,
-          ...payload,
-        }).select("id"))());
+    const { data: filas, error: dbError } = await conTope((async () => {
+      if (!filaId) {
+        return await supabase.from("seller_verification").insert({ user_id: userId, ...payload }).select("id");
+      }
+      const cambio = supabase.from("seller_verification").update(payload).eq("id", filaId);
+      // Pudieron aprobarla mientras subia la foto: sin confirmarlo, esa no se toca.
+      return await (confirmado ? cambio : cambio.or("status.is.null,status.neq.approved")).select("id");
+    })());
 
     const filaAfectada = filas?.[0]?.id ?? null;
 
@@ -615,6 +613,10 @@ export function VerificationUpload({
       // que este orden existe para evitar.
       if (!docsPropios[key]) {
         await supabase.storage.from("verification-documents").remove([path]);
+      }
+      if (!dbError && !confirmado && (await leerEstado()) === "approved") {
+        setCambioPendiente({ destino: "subida", clave: key, file });
+        return;
       }
       setError(dbError ? "No se pudo guardar el documento. Intenta de nuevo." : FILA_PERDIDA);
       return;

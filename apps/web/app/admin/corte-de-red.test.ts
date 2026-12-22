@@ -17,6 +17,7 @@ type Componente = (props: object) => unknown;
 type Campo = { value: string; onChange: (evento: unknown) => void };
 
 const reposo = () => new Promise((listo) => setImmediate(listo));
+const BotonActualizar = () => null;
 const cortada = async () => {
   throw new TypeError("Failed to fetch");
 };
@@ -49,6 +50,7 @@ async function abrir(archivo: string, componente: string, props: object, accione
       },
       "next/navigation": { useRouter: () => ({ refresh: () => refrescos.push(true) }) },
       "@/components/ui/button": { Button: "button" },
+      "@/components/shared/boton-actualizar": { BotonActualizar },
       "./actions": acciones,
       "../actions": acciones,
     },
@@ -195,7 +197,9 @@ test("resolver una disputa: si se pierde la respuesta, la nota sigue ahi y repet
   assert.deepEqual(pantalla.campos().map((campo) => campo.value), [nota]);
 
   await pantalla.tocar("A favor del comprador");
-  assert.ok(pantalla.texto().includes("Esta disputa ya se resolvió o ya no existe. Recarga la página."));
+  const motivo = "Esta disputa ya se resolvió o ya no existe. Recarga la página.";
+  assert.ok(pantalla.texto().includes(motivo));
+  assert.equal(buscarElementos(pantalla.arbol(), BotonActualizar)[0]?.props?.mensaje, motivo, "trae con qué recargar");
 });
 
 test("denuncia a la autoridad: si la llamada se corta, folio y notas siguen ahi y no se da por presentada", async () => {

@@ -10,6 +10,8 @@ import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 import { MENSAJE_SIN_RESPUESTA } from "../../../lib/sin-lanzar";
 
 const CORTE = new TypeError("Failed to fetch");
+/** La red se cae a medias y la llamada no vuelve nunca. */
+const COLGADA = new Promise<never>(() => {});
 const REDIRECT = Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/seller/cupones;307;" });
 
 type Respuesta = object | Error;
@@ -29,6 +31,11 @@ async function montar(ruta: string, componente: string, props: object, acciones:
       react: { ...pintor.react, startTransition, useEffect: (efecto: () => void) => { alMontar = [...alMontar, efecto]; } },
       sonner: { toast: { success: (texto: string) => avisos.push(`bien: ${texto}`), error: (texto: string) => avisos.push(texto) } },
       "next/navigation": { useRouter: () => ({ refresh: refrescos }) },
+      // El tope real espera 20 segundos.
+      "@/lib/auth/con-tope": {
+        conTope: (promesa: Promise<unknown>) =>
+          Promise.race([promesa, new Promise((_, no) => { setTimeout(() => no(new Error("tope")), 20); })]),
+      },
       [acciones.archivo]: {
         [acciones.nombre]: async (argumento: unknown) => {
           accion(argumento);
@@ -211,6 +218,24 @@ async function escribirCodigo(pantalla: Awaited<ReturnType<typeof canje>>) {
   (pantalla.primero("input").onChange as (evento: object) => void)({ target: { value: "123456" } });
   await pantalla.enviar();
 }
+
+test("si la llamada se queda colgada, cada pantalla lo dice y su botón vuelve", { timeout: 5_000 }, async () => {
+  const deCupon = await cupon(COLGADA);
+  await deCupon.enviar({ codigo: "NUEVO10" });
+  assert.match(deCupon.leer(), /No sabemos si el cupón se creó/);
+  assert.equal(deCupon.boton().apagado, false);
+
+  const dePrograma = await programa(COLGADA);
+  await dePrograma.enviar({ nombre: "Mi tarjeta" });
+  assert.match(dePrograma.leer(), /No sabemos si el programa se guardó/);
+  assert.equal(dePrograma.boton().apagado, false);
+
+  const deCanje = await canje(COLGADA);
+  await escribirCodigo(deCanje);
+  await new Promise((seguir) => setTimeout(seguir, 40));
+  assert.match(deCanje.leer(), /No pudimos comprobar el resultado/);
+  assert.equal(deCanje.boton().apagado, false);
+});
 
 test("canje: si la llamada se corta, se dice y el código sigue escrito para repetirlo", async () => {
   const pantalla = await canje(CORTE);
