@@ -87,7 +87,7 @@ export function SolicitudesCola({ communityId, iniciales, cursor, error: errorIn
               <Link href={`/vendedor/${s.user_id}`} className="block truncate text-sm font-semibold text-[color:var(--fg)]">
                 {s.user_nombre}
               </Link>
-              <p className="text-[11px] text-[color:var(--fg-dim)]">{formatRelativeTime(s.created_at)}</p>
+              <p suppressHydrationWarning className="text-[11px] text-[color:var(--fg-dim)]">{formatRelativeTime(s.created_at)}</p>
               {s.mensaje && (
                 <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[color:var(--fg-muted)]">
                   {s.mensaje}

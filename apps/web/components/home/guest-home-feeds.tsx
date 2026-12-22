@@ -67,7 +67,7 @@ function GuestPostCard({ post }: { post: GuestPostPreview }) {
       <button type="button" aria-label="Comentar" onClick={() => { pedirSesion("Inicia sesión para comentar", href); }} className="inline-flex min-h-12 min-w-12 items-center gap-1.5 rounded-lg px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg!">
         <MessageCircle className="size-5" aria-hidden="true" />{post.comentarios_count > 0 ? post.comentarios_count : ""}
       </button>
-      <time dateTime={post.created_at} title={formatRelativeTime(post.created_at)} className="ml-auto shrink-0 whitespace-nowrap text-[11px] text-fg-muted">
+      <time suppressHydrationWarning dateTime={post.created_at} title={formatRelativeTime(post.created_at)} className="ml-auto shrink-0 whitespace-nowrap text-[11px] text-fg-muted">
         {formatRelativeTime(post.created_at).replace(/^hace (\d+) minutos?$/, "hace $1 min").replace(/^hace (\d+) horas?$/, "hace $1 h").replace(/^hace (\d+) días?$/, "hace $1 d")}
       </time>
     </div>

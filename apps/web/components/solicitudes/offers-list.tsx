@@ -171,7 +171,7 @@ export function OffersList({
                           {offer.profiles.average_rating.toFixed(1)}
                         </span>
                       )}
-                    <span className="text-xs text-muted-foreground ml-auto">
+                    <span suppressHydrationWarning className="text-xs text-muted-foreground ml-auto">
                       {offer.created_at ? formatRelativeTime(offer.created_at) : null}
                     </span>
                   </div>

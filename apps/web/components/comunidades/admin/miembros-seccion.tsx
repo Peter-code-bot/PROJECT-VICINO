@@ -146,7 +146,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
                         <Shield className="h-3.5 w-3.5 shrink-0 text-[color:var(--brand-hi)]" aria-label="Modera" />
                       )}
                     </div>
-                    <p className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
+                    <p suppressHydrationWarning className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
                   </div>
                   {sacable && (
                     <button
@@ -199,7 +199,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-[color:var(--fg)]">{v.nombre}</p>
                   {v.vetado_at && (
-                    <p className="text-[11px] text-[color:var(--fg-dim)]">Vetado {formatRelativeTime(v.vetado_at)}</p>
+                    <p suppressHydrationWarning className="text-[11px] text-[color:var(--fg-dim)]">Vetado {formatRelativeTime(v.vetado_at)}</p>
                   )}
                 </div>
                 <button

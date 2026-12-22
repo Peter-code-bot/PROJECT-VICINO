@@ -120,7 +120,7 @@ export function StorePost({
           <div className="text-[13px] product-card-muted flex items-center gap-1.5">
             <span className="truncate">{cat}</span>
             <span>·</span>
-            <span>{when}</span>
+            <span suppressHydrationWarning>{when}</span>
           </div>
         </div>
         <StorePostOptions storeId={storeId} href={href} productId={id} />
