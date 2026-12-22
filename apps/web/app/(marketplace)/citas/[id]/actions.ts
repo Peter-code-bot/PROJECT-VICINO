@@ -1,5 +1,6 @@
 "use server";
 
+import { avisarCancelacion } from "@/lib/citas/avisar-cancelacion";
 import { revalidatePath } from "@/lib/revalidate-session";
 import { createClient } from "@/lib/supabase/server";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
@@ -19,7 +20,7 @@ export async function cancelAppointment(appointmentId: string): Promise<{ ok: bo
 
   const { data: cita } = await supabase
     .from("appointments")
-    .select("id, buyer_id, seller_id, status, appointment_date, appointment_start")
+    .select("id, buyer_id, seller_id, status, appointment_date, appointment_start, products_services(titulo)")
     .eq("id", appointmentId)
     .single();
 
@@ -46,6 +47,8 @@ export async function cancelAppointment(appointmentId: string): Promise<{ ok: bo
     .eq("id", appointmentId);
 
   if (error) return { ok: false, message: error.message };
+
+  await avisarCancelacion({ supabase, userId: user.id }, { ...cita, titulo: cita.products_services?.titulo ?? null });
 
   await revalidatePath("/citas");
   await revalidatePath(`/citas/${appointmentId}`);
