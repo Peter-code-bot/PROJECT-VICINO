@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { publicProfileName, type ReportReason, type ReportTargetType } from "@vicino/shared";
-import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
+import { otrasMitades, reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 import { firmarAdjuntos, leerAdjuntos } from "@/lib/chat/attachments";
 import { textoHorario } from "@/lib/comunidades/eventos/vista-evento";
 import { firmarImagenesComunidad, leerImagenes } from "@/lib/comunidades/media";
@@ -184,10 +184,10 @@ const LECTORES: Record<ReportTargetType, Lector> = {
 const ABIERTOS: ReadonlySet<string> = new Set(["pending", "reviewed"]);
 
 /**
- * De los ultimos reportes cerrados, lo que sigue oculto y no tiene otro abierto:
- * ese esta en su cola. Primero lo ultimo que se cerro. Parte de los reportes y
- * no de lo oculto porque tambien hay cosas ocultas que nadie reporto (cuentas
- * internas, siembras) y esas no se restauran aqui.
+ * De los ultimos reportes cerrados, lo que sigue oculto y no tiene otro abierto,
+ * ni el ni su otra mitad: ese esta en su cola. Primero lo ultimo que se cerro.
+ * Parte de los reportes y no de lo oculto porque tambien hay cosas ocultas que
+ * nadie reporto (cuentas internas, siembras) y esas no se restauran aqui.
  *
  * Los eventos y las fotos de comunidades se leen con el cliente de servidor:
  * llamar SOLO despues de comprobar el rol.
@@ -217,16 +217,18 @@ export async function leerOcultos(tipo: ReportTargetType, sesion: Sesion): Promi
   if (error) return noSePudo(error);
   if (leidos.length === 0) return { fallo: false, ocultos: [], alTope };
 
+  const ids = leidos.map(({ id }) => id);
+  const { mitades, error: errorMitades } = await otrasMitades(tipo, ids);
+  if (errorMitades) return noSePudo(errorMitades);
   const { data: reportes, error: errorReportes } = await sesion
     .from("reports")
     .select("target_id, reason, status, reviewed_at")
-    .eq("target_type", tipo)
-    .in("target_id", leidos.map(({ id }) => id));
+    .in("target_id", [...ids, ...mitades.keys()]);
   if (errorReportes) return noSePudo(errorReportes);
 
   const cerrados = leidos
     .flatMap((leido) => {
-      const suyos = reportes.filter(({ target_id }) => target_id === leido.id);
+      const suyos = reportes.filter(({ target_id }) => (mitades.get(target_id) ?? target_id) === leido.id);
       if (suyos.some(({ status }) => ABIERTOS.has(status))) return [];
       const fechas = suyos.flatMap(({ reviewed_at }) => reviewed_at ?? []).sort();
       return [{ ...leido, motivos: [...new Set(suyos.map(({ reason }) => reason))], cerradoAt: fechas.at(-1) ?? null }];

@@ -92,8 +92,9 @@ por email y flujo CSAM.
   oculto se reportó por seguridad infantil, un moderador no lo restaura ni
   cierra el reporte: la fila le dice que lo decide un admin.
 - `/hidden` («Contenido oculto»): lo que sigue oculto y ya no tiene un reporte
-  abierto, para restaurarlo. Parte de los últimos 100 reportes cerrados de cada
-  tipo. Los mensajes y las cuentas suspendidas solo los ve un admin.
+  abierto, para restaurarlo; un evento y su hilo cuentan como uno. Parte de los
+  últimos 100 reportes cerrados de cada tipo. Solo un admin ve los mensajes, las
+  cuentas suspendidas y las fotos de lo reportado por seguridad infantil.
 - Form CSAM `critical/critical-report-form.tsx` para registrar denuncia.
 
 ### 1.5 Legales

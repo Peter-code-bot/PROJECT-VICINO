@@ -76,16 +76,22 @@ function Lista({ tipo, lectura, isAdmin }: { tipo: ReportTargetType; lectura: Le
   }
   return (
     <>
-      {lectura.ocultos.map((oculto) => (
-        <div key={oculto.id} className="rounded-lg border p-4 space-y-2 w-full">
-          <Ficha oculto={oculto} />
-          {oculto.seguridadInfantil && !isAdmin ? (
-            <p className="text-xs text-muted-foreground">Se reportó por seguridad infantil: lo decide un admin.</p>
-          ) : (
-            <RestaurarOculto tipo={tipo} id={oculto.id} />
-          )}
-        </div>
-      ))}
+      {lectura.ocultos.map((oculto) => {
+        const loDecideUnAdmin = oculto.seguridadInfantil && !isAdmin;
+        return (
+          <div key={oculto.id} className="rounded-lg border p-4 space-y-2 w-full">
+            <Ficha oculto={loDecideUnAdmin ? { ...oculto, fotos: [] } : oculto} />
+            {loDecideUnAdmin ? (
+              <p className="text-xs text-muted-foreground">
+                Se reportó por seguridad infantil: lo decide un admin.
+                {oculto.fotos.length > 0 && " Aquí no salen sus fotos."}
+              </p>
+            ) : (
+              <RestaurarOculto tipo={tipo} id={oculto.id} />
+            )}
+          </div>
+        );
+      })}
       {lectura.alTope && (
         <p className="text-xs text-muted-foreground">
           Aquí solo sale lo de los últimos {ULTIMOS_REPORTES} reportes cerrados.

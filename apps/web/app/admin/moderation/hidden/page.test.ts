@@ -85,14 +85,17 @@ interface Escena {
   /** Lo reportado por seguridad infantil. */
   infantiles?: string[];
   fallan?: string[];
+  /** Se leen los cerrados, pero no si queda alguno abierto. */
+  sinSaberSiHayAbiertos?: boolean;
   sinFirmas?: boolean;
 }
 
 async function abrir({
   rol = "admin", ocultos = {}, reportes = [reporte(UNO)], infantiles = [], fallan = [], sinFirmas = false,
+  sinSaberSiHayAbiertos = false,
 }: Escena = {}) {
-  const firmadas: string[] = [];
   const cliente = (usuario: { id: string } | null, tablas: Record<string, Fila[]>) => {
+    const firmadas: string[] = [];
     const falso = crearSupabaseFalso({
       usuario, tablas, errores: Object.fromEntries(fallan.map((tabla) => [tabla, FALLO])),
     });
@@ -105,7 +108,7 @@ async function abrir({
         },
       }),
     };
-    return { cliente: { ...falso.cliente, storage }, peticiones: falso.peticiones };
+    return { cliente: { ...falso.cliente, storage }, peticiones: falso.peticiones, firmadas };
   };
   // community_events no se puede leer con ninguna sesion: solo lo tiene el servidor.
   const sesion = cliente({ id: QUIEN_MODERA }, {
@@ -114,6 +117,18 @@ async function abrir({
   const servidor = cliente(null, {
     reports: infantiles.map((target_id) => ({ target_id })), community_events: ocultos.community_events ?? [],
   });
+  if (sinSaberSiHayAbiertos) {
+    const roto = crearSupabaseFalso({ usuario: null, errores: { reports: FALLO } }).cliente;
+    const { from } = sesion.cliente;
+    sesion.cliente.from = ((tabla: string) => {
+      const consulta = from(tabla);
+      const select = consulta.select.bind(consulta);
+      consulta.select = ((columnas: string) =>
+        tabla === "reports" && columnas.includes("status") ? roto.from(tabla).select(columnas) : select(columnas)
+      ) as typeof consulta.select;
+      return consulta;
+    }) as typeof from;
+  }
   const sentry = sentryEspia();
   const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactNode> }>(
     "app/admin/moderation/hidden/page.tsx",
@@ -142,7 +157,7 @@ async function abrir({
   return {
     html: renderToStaticMarkup(await Pagina()),
     peticiones: [...sesion.peticiones, ...servidor.peticiones],
-    firmadas,
+    firmadas: { sesion: sesion.firmadas, servidor: servidor.firmadas },
     avisados: sentry.captureException.llamadas.map(([, contexto]) => (contexto?.tags as { action: string }).action),
   };
 }
@@ -177,6 +192,45 @@ test("sin poder leer los reportes no se sabe que esta cerrado: lo dice y no ofre
   const { html } = await abrir({ ocultos: { products_services: [CASOS.listing.fila] }, fallan: ["reports"] });
   assert.match(html, /No se pudo leer esta lista/);
   assert.doesNotMatch(html, /✅|RESTAURAR|Pastel/);
+});
+
+test("sin saber si queda un reporte abierto, lo dice y no ofrece restaurar", async () => {
+  const { html, avisados } = await abrir({
+    ocultos: { products_services: [CASOS.listing.fila] }, sinSaberSiHayAbiertos: true,
+  });
+  assert.match(html, /No se pudo leer esta lista/);
+  assert.doesNotMatch(html, /✅|RESTAURAR|Pastel/);
+  assert.deepEqual(avisados, ["ocultos_listing@moderation"]);
+});
+
+test("un evento y su hilo cuentan como uno: con un reporte abierto en cualquiera, ninguno sale", async () => {
+  const evento = CASOS.community_event.fila;
+  const hilo = { ...CASOS.community_post.fila, id: DOS };
+  const ocultos = { community_events: [evento], community_posts: [hilo] };
+  for (const [cerrado, abierto] of [[UNO, DOS], [DOS, UNO]] as const) {
+    const { html } = await abrir({
+      ocultos, reportes: [reporte(cerrado), reporte(abierto, { status: "pending", reviewed_at: null })],
+    });
+    assert.doesNotMatch(html, /RESTAURAR/, `el abierto es ${abierto}`);
+  }
+
+  // Los dos cerrados: salen, y cada uno con los motivos de ambos.
+  const { html, peticiones } = await abrir({ ocultos, reportes: [reporte(UNO), reporte(DOS, { reason: "harassment" })] });
+  for (const tipo of ["community_event", "community_post"]) assert.match(html, new RegExp(`RESTAURAR ${tipo}`));
+  assert.equal(html.split("Spam").length, 3);
+  assert.equal(html.split("Acoso").length, 3);
+  // El cliente falso no aplica filtros: lo que se pide tiene que alcanzar a los dos.
+  const pedidos = peticiones
+    .filter(({ recurso }) => recurso === "reports")
+    .map(({ url }) => new URL(url).searchParams)
+    .filter((cada) => cada.get("select")?.includes("status"));
+  assert.deepEqual(pedidos.map((cada) => cada.get("target_id")).sort(), [`in.(${DOS},${UNO})`, `in.(${UNO},${DOS})`].sort());
+  assert.ok(pedidos.every((cada) => !cada.has("target_type")), "el reporte del otro es de otro tipo");
+
+  // Sin poder leer cual es su evento, no se sabe si tiene uno abierto.
+  const aCiegas = await abrir({ ocultos: { community_posts: [hilo] }, reportes: [reporte(DOS)], fallan: ["community_events"] });
+  assert.match(aCiegas.html, /No se pudo leer esta lista/);
+  assert.doesNotMatch(aCiegas.html, /RESTAURAR/);
 });
 
 test("solo se busca lo reportado, y lo que tiene otro reporte abierto se queda en su cola", async () => {
@@ -249,6 +303,9 @@ for (const tipo of TIPOS.filter((cada) => cada !== "user")) {
     const modera = await abrir({ ...escena, rol: "moderator" });
     assert.match(modera.html, /Se reportó por seguridad infantil: lo decide un admin\./);
     assert.doesNotMatch(modera.html, /RESTAURAR/);
+    // No le sirven para decidir: ni la foto ni su direccion firmada llegan a su pantalla.
+    assert.doesNotMatch(modera.html, /<img|\.webp/);
+    assert.equal(modera.html.includes("Aquí no salen sus fotos."), tipo !== "review");
   });
 }
 
@@ -260,7 +317,8 @@ test("la foto que no se pudo firmar se anuncia, y solo se firma lo que sale", as
   const { html, firmadas, avisados } = await abrir({ ocultos, reportes, sinFirmas: true });
   assert.match(html, /Foto no disponible/);
   assert.deepEqual(avisados, ["ocultos_community_post@moderation"]);
-  assert.deepEqual(firmadas, [RUTA]);
+  // Con el cliente de servidor: a quien modera, su sesion no le firma lo de una comunidad privada.
+  assert.deepEqual(firmadas, { sesion: [], servidor: [RUTA] });
 });
 
 test("sin nada oculto lo dice, y con cien reportes o mas no promete que sea todo", async () => {
