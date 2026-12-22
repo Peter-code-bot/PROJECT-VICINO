@@ -5173,12 +5173,12 @@ export type Database = {
         Args: { p_community_id: string }
         Returns: boolean
       }
-      estado_confirmacion_legal: {
-        Args: Record<PropertyKey, never>
-        Returns: Json
-      }
       establecer_publicacion_guardada: {
         Args: { p_guardada: boolean; p_post_id: string }
+        Returns: Json
+      }
+      estado_confirmacion_legal: {
+        Args: Record<PropertyKey, never>
         Returns: Json
       }
       estado_cuota_fundacion: {
