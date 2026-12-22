@@ -7,29 +7,24 @@ on:
     branches: [master]
 
 jobs:
-  # Nada detecto la fuga de julio, cuando una clave service_role entro al repo
-  # en 8416eee dentro de cuatro scripts de comprobacion. Ahi sigue: borrarla del
-  # arbol en 9a88580 la saco del working tree, no del historial. Y nada habria
-  # detectado la siguiente tampoco.
-  #
   # ESTE JOB MIRA LOS COMMITS NUEVOS, NO TODO EL HISTORIAL, y es deliberado.
   #
-  # Escanear el historial completo lo dejaria en rojo permanente por 8416eee
-  # hasta que la clave este rotada y las legacy apagadas. Un rojo que no se
-  # puede apagar con el trabajo del dia deja de leerse en una semana, y
-  # entonces no avisa el dia que tiene razon. En este mismo repo ya paso: el
-  # job de npm audit llevaba quince pushes en rojo por un `tar` de herramientas
-  # de build, y por debajo viajaban cuatro fallos HIGH de Next -- dos SSRF y un
-  # DoS -- que nadie miro.
+  # En un pull request revisa los commits entre la base y la cabeza; en un push
+  # a master, los que entraron con ese push. Asi un rojo habla siempre del
+  # cambio que se esta subiendo.
   #
-  # La fuga historica NO queda perdonada: esta documentada en
-  # docs/RUNBOOK-claves-filtradas.md con los siete pasos para cerrarla, y sigue
-  # abierta hasta que se hagan. Lo que este job impide es la SIGUIENTE, que es
-  # justo lo que no habia. Y si alguien reintroduce esa misma clave en un
-  # commit nuevo, la caza igual, porque ese commit si esta en el rango.
+  # El historial completo no se escanea aqui porque incluye un incidente
+  # antiguo, documentado en docs/RUNBOOK-claves-filtradas.md.
+  # Un escaneo completo lo marcaria en cada corrida, y un rojo que no se puede
+  # apagar con el trabajo del dia deja de leerse en una semana: entonces no
+  # avisa el dia que tiene razon.
   #
-  # Binario y no gitleaks-action: este repo es privado y la accion pide
-  # licencia; el binario es MIT.
+  # Un commit nuevo que volviera a traer un valor ya visto en el historial si
+  # esta en el rango, y el job lo marca igual.
+  #
+  # Binario y no gitleaks-action: asi el job fija la version, comprueba el
+  # sha256 de lo descargado antes de ejecutarlo y le pasa el rango exacto de
+  # commits (ver los pasos de abajo).
   secretos:
     name: Escaneo de secretos
     runs-on: ubuntu-latest
@@ -270,6 +265,11 @@ jobs:
         run: |
           cd apps/web && node --import tsx --test lib/perfil/enlaces-negocio.test.ts lib/perfil/redes-negocio.test.ts lib/perfil/abrir-enlace-externo.test.ts app/actions/enlaces-negocio.test.ts "app/(marketplace)/perfil/actions.enlaces.test.ts"
 
+      # Un toque de una cuenta interna, o de quien se opuso a las estadisticas, en el
+      # enlace de un negocio no se guarda, y la respuesta no lo delata (20261223210000).
+      - name: Clics de enlaces sin cuentas internas
+        run: pnpm exec tsx scripts/test-clics-de-enlaces-sin-internas-sql.ts
+
       # Topes de largo del perfil (20261221182000): ni el RPC de edicion, ni el
       # UPDATE directo, ni service_role guardan un texto por encima de su tope;
       # el alta recorta el nombre en vez de fallar, y otra migracion que la
@@ -463,7 +463,7 @@ jobs:
       # su fila en la bitacora, un evento de comunidad se reporta, se oculta y se
       # restaura por su id, se reporta lo que existe y es de otra persona, una
       # cuenta guarda por hora hasta 10 reportes y, aparte, 60 de seguridad
-      # infantil, y lo reportado por ese motivo lo restaura un admin. Corren
+      # infantil, y lo oculto por ese motivo lo restaura y lo cierra un admin. Corren
       # sobre las migraciones reales, con sus reversiones.
       - name: Moderacion del equipo, de los eventos y ritmo de reportes
         run: |
@@ -472,6 +472,7 @@ jobs:
           pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
           pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
+          pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
 
       # PostgREST carga safeupdate: un UPDATE o DELETE sin WHERE dentro de una
@@ -541,6 +542,11 @@ jobs:
       - name: El aviso de una venta abre su chat
         run: pnpm exec tsx scripts/test-aviso-de-venta-sql.ts
 
+      # El panel de quien vende solo enseña las reseñas de sus clientes. El aviso de una que
+      # recibio por algo que compro abre su perfil (20261222235200).
+      - name: El aviso de una reseña abre la pantalla que la enseña
+        run: pnpm exec tsx scripts/test-aviso-de-resena-sql.ts
+
       # Quien publico una solicitud recibe un aviso cuando le hacen una oferta
       # (20261222190000). Las ofertas entran con el rol del cliente, y si el aviso falla
       # la oferta se guarda igual.
@@ -563,6 +569,12 @@ jobs:
       # produccion y no estaba en las migraciones. Los cambios entran con el rol del cliente.
       - name: Una cita solo cambia de estado
         run: pnpm exec tsx scripts/test-citas-solo-cambian-de-estado-sql.ts
+
+      # Con la publicacion en pausa, las dos personas de una cita leen que es y donde
+      # (20261223200000), y nadie lee nada mas: ni otra persona, ni lo oculto por moderacion,
+      # ni entre bloqueados. La direccion, hasta que la cita termina.
+      - name: La cita dice que es y donde aunque la publicacion este en pausa
+        run: pnpm exec tsx scripts/test-citas-con-publicacion-en-pausa-sql.ts
 
       # Editar una oferta pide lo mismo que hacerla (20261222210000), y nadie ve ni oferta
       # distinto que antes. La migracion se detiene si las reglas vivas no son las conocidas.

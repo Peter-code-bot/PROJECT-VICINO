@@ -13,7 +13,7 @@ import { createElement, type ComponentType, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { buscarElementos, cargarReal, sentryEspia } from "./pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "./pruebas/pintar-cliente";
-import { crearSupabaseFalso } from "./pruebas/supabase-falso";
+import { crearSupabaseFalso, type OpcionesSupabaseFalso } from "./pruebas/supabase-falso";
 
 process.env.TZ = "UTC";
 
@@ -38,6 +38,8 @@ const cita = (fecha: string, inicio: string, fin: string, id = "c1") => ({
   products_services: null, buyer: { id: COMPRA, nombre: "Ana", foto: null }, seller: { id: VENDE, nombre: "Beto", foto: null },
 });
 const DE_LA_TARDE = cita("2026-12-22", "16:00", "17:00");
+/** Termina a las 00:30 del dia siguiente. */
+const DE_MEDIANOCHE = cita("2026-12-22", "23:30", "00:30");
 
 async function cancelar(momento: string) {
   const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: COMPRA }, tablas: { appointments: [DE_LA_TARDE] } });
@@ -82,11 +84,15 @@ async function detalle(momento: string, fila = DE_LA_TARDE) {
   return { letrero: /Próxima|Pasada/.exec(html)?.[0], cancelar: html.includes("Cancelar cita") };
 }
 
-test("el detalle dice «Pasada» cuando la cita ya termino en Puebla", async () => {
+test("el detalle dice «Pasada» cuando la cita ya termino en Puebla, y ofrece cancelar hasta que empieza", async () => {
   const proxima = { letrero: "Próxima", cancelar: true };
+  const enCurso = { letrero: "Próxima", cancelar: false };
   const pasada = { letrero: "Pasada", cancelar: false };
   assert.deepEqual(await detalle("2026-12-22 11:01"), proxima);
-  assert.deepEqual(await detalle("2026-12-22 17:00"), proxima);
+  // Los mismos minutos que acepta cancelAppointment, en la prueba de arriba.
+  assert.deepEqual(await detalle("2026-12-22 15:59"), proxima);
+  assert.deepEqual(await detalle("2026-12-22 16:00"), enCurso);
+  assert.deepEqual(await detalle("2026-12-22 17:00"), enCurso);
   assert.deepEqual(await detalle("2026-12-22 17:01"), pasada);
   // De noche, cuando en UTC ya es el dia siguiente.
   const nocturna = cita("2026-12-22", "22:00", "23:00");
@@ -95,19 +101,24 @@ test("el detalle dice «Pasada» cuando la cita ya termino en Puebla", async () 
   assert.deepEqual(await detalle("2026-12-23 00:01", nocturna), pasada);
 });
 
-/** Lo que se lee en «Próximas»: el dia de cada cita, en orden. */
-async function proximas(momento: string): Promise<string[]> {
+/** «Mis citas» con esas citas, abierta en «Próximas». */
+async function lista(momento: string, appointments: object[]): Promise<string> {
   const { CitasList } = await cargarReal<{ CitasList: ComponentType<Record<string, unknown>> }>("components/appointments/citas-list.tsx", {
     stubs: {
       "next/link": { default: ({ children }: { children?: unknown }) => children },
       "@/components/ui/user-avatar": { UserAvatar: SIN_PINTAR },
     },
   });
-  const appointments = [
-    cita("2026-12-21", "20:00", "21:00", "ayer"), cita("2026-12-22", "20:00", "21:00", "hoy"),
-    cita("2026-12-23", "20:00", "21:00", "manana"), cita("2026-12-31", "20:00", "21:00", "fin"),
-  ];
-  const html = await aLas(momento, async () => renderToStaticMarkup(createElement(CitasList, { appointments, currentUserId: COMPRA })));
+  return aLas(momento, async () => renderToStaticMarkup(createElement(CitasList, { appointments, currentUserId: COMPRA })));
+}
+
+/** En que pestaña de «Mis citas» queda una cita. */
+const pestana = async (momento: string, fila: object) =>
+  /(Próximas|Pasadas|Canceladas)<span[^>]*>1</.exec(await lista(momento, [fila]))?.[1];
+
+/** Lo que se lee en «Próximas»: el dia de cada cita, en orden. Terminan a las 23:59 para que la de hoy siga ahi. */
+async function proximas(momento: string): Promise<string[]> {
+  const html = await lista(momento, ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-31"].map((dia) => cita(dia, "20:00", "23:59", dia)));
   return [...html.matchAll(/<li[\s\S]*?<\/li>/g)].map(([fila]) => /Hoy|Mañana|\b31 (?=(de )?dic)/.exec(fila)?.[0].trim() ?? fila);
 }
 
@@ -118,12 +129,9 @@ test("«Hoy» y «Mañana» cambian a medianoche de Puebla", async () => {
   assert.deepEqual(await proximas("2026-12-23 00:00"), ["Hoy", "31"]);
 });
 
-/** Que dias pide «Citas esta semana» y que citas marca como pasadas. */
-async function semana(momento: string) {
-  const { cliente, peticiones } = crearSupabaseFalso({
-    usuario: { id: COMPRA },
-    tablas: { appointments: [cita("2026-12-22", "16:00", "17:00", "tarde"), cita("2026-12-22", "20:00", "21:00", "noche")] },
-  });
+/** Que dias pide «Citas esta semana» y el texto de cada cita. */
+async function textosDeLaSemana(momento: string, filas: object[], rpc?: OpcionesSupabaseFalso["rpc"]) {
+  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: COMPRA }, tablas: { appointments: filas.map((fila) => ({ ...fila })) }, rpc });
   const pintor = pintorDeCliente();
   let alMontar: (() => void) | undefined;
   const { WeeklyAppointmentsWidget } = await cargarReal<{ WeeklyAppointmentsWidget: (props: object) => unknown }>("components/appointments/weekly-widget.tsx", {
@@ -136,31 +144,80 @@ async function semana(momento: string) {
   return aLas(momento, async () => {
     pintado.arbol();
     alMontar?.();
-    while (pintado.arbol() === null) await new Promise((listo) => setImmediate(listo));
+    // Sin citas que enseñar no pinta nada: no se espera para siempre.
+    for (let i = 0; i < 20 && pintado.arbol() === null; i++) await new Promise((listo) => setImmediate(listo));
     const url = new URL(peticiones.find(({ recurso }) => recurso === "appointments")?.url ?? "");
-    return {
-      dias: url.searchParams.getAll("appointment_date"),
-      pasadas: buscarElementos(pintado.arbol(), "li").map((fila) => textoDe(fila).includes("(Pasada)")),
-    };
+    return { dias: url.searchParams.getAll("appointment_date"), textos: buscarElementos(pintado.arbol(), "li").map((fila) => textoDe(fila)) };
   });
 }
 
+/** Que dias pide y que citas marca como pasadas. */
+async function semana(momento: string, filas = [DE_LA_TARDE, cita("2026-12-22", "20:00", "21:00", "noche")]) {
+  const { dias, textos } = await textosDeLaSemana(momento, filas);
+  return { dias, pasadas: textos.map((texto) => texto.includes("(Pasada)")) };
+}
+
+test("«Citas esta semana» dice que cita es aunque la publicacion este en pausa", async () => {
+  const oculta = { cita_id: DE_LA_TARDE.id, titulo: "Corte de prueba", ubicacion: null };
+  const { textos } = await textosDeLaSemana("2026-12-22 09:00", [DE_LA_TARDE], { publicaciones_de_mis_citas: () => ({ status: 200, body: [oculta] }) });
+  assert.equal(textos.length, 1);
+  assert.match(textos[0] ?? "", /Corte de prueba/);
+});
+
 test("«Citas esta semana» pide los dias de Puebla y marca lo que ya paso", async () => {
-  const dias = ["gte.2026-12-22", "lte.2026-12-29"];
+  // Desde ayer, por la que empezo anoche y sigue en curso.
+  const dias = ["gte.2026-12-21", "lte.2026-12-29"];
   assert.deepEqual(await semana("2026-12-22 15:59"), { dias, pasadas: [false, false] });
+  assert.deepEqual(await semana("2026-12-22 16:30"), { dias, pasadas: [false, false] });
   assert.deepEqual(await semana("2026-12-22 18:00"), { dias, pasadas: [true, false] });
   assert.deepEqual(await semana("2026-12-22 23:59"), { dias, pasadas: [true, true] });
 });
 
+test("«Citas esta semana» enseña ocho, y las de ayer que ya terminaron no les quitan el lugar", async () => {
+  const seguidas = (dia: string, cuantas: number) =>
+    Array.from({ length: cuantas }, (_, i) => cita(dia, `${10 + i}:00`, `${10 + i}:50`, `${dia}-${i}`));
+  const { pasadas } = await semana("2026-12-22 09:00", [...seguidas("2026-12-21", 8), ...seguidas("2026-12-22", 10)]);
+  assert.deepEqual(pasadas, Array(8).fill(false));
+});
+
+// La misma regla en las tres pantallas: pasa cuando termina.
+const EN_CURSO = { lista: "Próximas", widget: [false], detalle: { letrero: "Próxima", cancelar: false } };
+const TERMINADA = { lista: "Pasadas", widget: [true], detalle: { letrero: "Pasada", cancelar: false } };
+for (const [momento, fila, esperado] of [
+  ["2026-12-22 16:30", DE_LA_TARDE, EN_CURSO],
+  ["2026-12-22 17:01", DE_LA_TARDE, TERMINADA],
+  ["2026-12-22 23:29", DE_MEDIANOCHE, { ...EN_CURSO, detalle: { letrero: "Próxima", cancelar: true } }],
+  ["2026-12-22 23:45", DE_MEDIANOCHE, EN_CURSO],
+  ["2026-12-23 00:10", DE_MEDIANOCHE, EN_CURSO],
+  ["2026-12-23 00:30", DE_MEDIANOCHE, EN_CURSO],
+  // Terminada y de ayer: el widget ya no la enseña.
+  ["2026-12-23 00:31", DE_MEDIANOCHE, { ...TERMINADA, widget: [] }],
+] as const) {
+  const horario = `${fila.appointment_start.slice(0, 5)} a ${fila.appointment_end.slice(0, 5)}`;
+  test(`la cita del 22 de ${horario}, vista el ${momento}, en la lista, el widget y el detalle`, async () => {
+    const { pasadas } = await semana(momento, [fila]);
+    assert.deepEqual({ lista: await pestana(momento, fila), widget: pasadas, detalle: await detalle(momento, fila) }, esperado);
+  });
+}
+
+test("en «Mis citas» la completada va en «Pasadas» y la cancelada en «Canceladas», a la hora que sea", async () => {
+  for (const momento of ["2026-12-22 10:00", "2026-12-22 16:30", "2026-12-23 09:00"]) {
+    assert.equal(await pestana(momento, { ...DE_LA_TARDE, status: "completed" }), "Pasadas", momento);
+    assert.equal(await pestana(momento, { ...DE_LA_TARDE, status: "cancelled" }), "Canceladas", momento);
+  }
+});
+
 /** El agendador abierto, con un servicio de 9:00 a 21:00 en turnos de una hora. */
 async function agendador() {
+  const { cliente } = crearSupabaseFalso({ usuario: { id: COMPRA }, rpc: { get_booked_ranges: () => ({ status: 200, body: [] }) } });
   const pintor = pintorDeCliente();
+  let efectos: Array<() => unknown> = [];
   const { AppointmentScheduler } = await cargarReal<{ AppointmentScheduler: (props: object) => unknown }>("components/product/appointment-scheduler.tsx", {
     stubs: {
-      react: pintor.react,
+      react: { ...pintor.react, useEffect: (efecto: () => unknown) => { efectos.push(efecto); } },
       "@/hooks/use-body-scroll-lock": { useBodyScrollLock: () => {} },
       "@/hooks/use-cerrar-con-escape": { useCerrarConEscape: () => {} },
-      "@/lib/supabase/client": { createClient: () => crearSupabaseFalso({ usuario: { id: COMPRA } }).cliente },
+      "@/lib/supabase/client": { createClient: () => cliente },
       "@/app/(marketplace)/chat/actions": { avisarCitaEnChat: async () => ({}) },
     },
   });
@@ -174,7 +231,14 @@ async function agendador() {
   const boton = (nombre: string) => buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b) === nombre);
   return {
     seOfrece: (dia: string) => boton(dia)?.props?.disabled === false,
-    elegir: (dia: string) => pintado.tocar(dia),
+    /** Toca el dia y espera a su lista de ocupados: sin ella no hay horarios. */
+    elegir: async (dia: string) => {
+      await pintado.tocar(dia);
+      efectos = [];
+      pintado.arbol();
+      for (const efecto of efectos) efecto();
+      for (let i = 0; i < 20; i++) await new Promise((listo) => setImmediate(listo));
+    },
     horarios: () => pintado.botones().filter((nombre) => /^\d+:\d\d (AM|PM) - /.test(nombre)),
     texto: () => textoDe(pintado.arbol()),
   };
@@ -191,6 +255,17 @@ test("se puede agendar para hoy hasta la medianoche de Puebla", async () => {
     const cal = await agendador();
     assert.deepEqual(["22", "23"].map(cal.seOfrece), [false, true]);
   });
+});
+
+test("el calendario abre en el mes de Puebla, no en el del telefono", async () => {
+  // El 31 a las 6 de la tarde, en UTC ya es enero.
+  for (const [momento, mes, hoy] of [["2026-12-31 18:00", "diciembre", "31"], ["2027-01-01 00:00", "enero", "1"]] as const) {
+    await aLas(momento, async () => {
+      const cal = await agendador();
+      assert.match(cal.texto(), new RegExp(`${mes} de 202[67]`), momento);
+      assert.equal(cal.seOfrece(hoy), true, momento);
+    });
+  }
 });
 
 test("para hoy solo se ofrecen las horas que faltan", async () => {

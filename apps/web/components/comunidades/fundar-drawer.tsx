@@ -31,6 +31,11 @@ interface FundarDrawerProps {
   cuotaInicial: EstadoCuotaFundacion;
 }
 
+function avisoDeFaltantes(partes: string[]): string {
+  if (partes.length === 1) return `Para fundarla falta ${partes[0]}.`;
+  return `Para fundarla faltan ${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}.`;
+}
+
 /**
  * Sheet de fundacion (misma forma que create-request-drawer). Nombre (3-40,
  * inmutable despues), descripcion (<=300), interruptor "Comunidad privada"
@@ -107,9 +112,17 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
   const falta = tiempoQueFalta(cuota.siguiente_en, ahora);
   // Si la espera ya venció y el estado no se refrescó, no bloquear: la base decide.
   const bloqueadoPorCuota = !cuota.puede_fundar && (cuota.siguiente_en === null || falta !== null);
-  const nombreValido =
-    nombre.trim().length >= COMMUNITY_NOMBRE_MIN && nombre.trim().length <= COMMUNITY_NOMBRE_MAX;
-  const puedeEnviar = !enviando && !bloqueadoPorCuota && nombreValido && categoria !== "" && posicion !== null;
+  const largo = nombre.trim().length;
+  const nombreValido = largo >= COMMUNITY_NOMBRE_MIN && largo <= COMMUNITY_NOMBRE_MAX;
+  // Una sola lista para apagar el boton y para decir por que esta apagado.
+  const faltantes = [
+    ...(nombreValido
+      ? []
+      : [largo === 0 ? "el nombre" : `un nombre de ${COMMUNITY_NOMBRE_MIN} a ${COMMUNITY_NOMBRE_MAX} caracteres`]),
+    ...(categoria === "" ? ["la categoría"] : []),
+    ...(posicion === null ? ["el centro"] : []),
+  ];
+  const puedeEnviar = !enviando && !bloqueadoPorCuota && faltantes.length === 0;
 
   async function handleSubmit() {
     setError(null);
@@ -300,6 +313,9 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
               <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               {cuota.motivo}
             </p>
+          )}
+          {!bloqueadoPorCuota && faltantes.length > 0 && (
+            <p className="mb-2 text-xs text-[color:var(--fg-muted)]">{avisoDeFaltantes(faltantes)}</p>
           )}
           <button
             type="button"

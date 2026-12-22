@@ -9,47 +9,29 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { anotarCodigoUsado, codigoYaUsado } from "@/lib/auth/codigos-usados";
 import { tomarDestinoPendiente } from "@/lib/auth/destino-pendiente";
 import { destinoCallbackSeguro } from "@/lib/auth/destino-seguro";
 import { pantallaTrasErrorAuth } from "@/lib/auth/pantalla-tras-error";
-import { App, type URLOpenListenerEvent } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
 import { createClient } from "@/lib/supabase/client";
 import { OAUTH_DEEP_LINK_CALLBACK } from "@/lib/auth/deep-link-constants";
+import { desmarcarCambioEnCurso, marcarCambioEnCurso } from "@/lib/cuentas/cambio-en-curso";
+import { anotarAtendido, escucharEnlaces } from "@/lib/navigation/enlaces-nativos";
 import { Loader2 } from "lucide-react";
 
 /** El mismo enlace dos veces en menos de esto es una sola apertura. */
 const ECO_MS = 3_000;
 
-const claveDeRegreso = (url: string) => `vicino:auth-regreso:${url}`;
-
-/**
- * getLaunchUrl() devuelve el MISMO enlace despues de cada recarga (en iOS, el
- * ultimo que se abrio): sin esto, recargar volvia a explicar un enlace vencido o
- * a canjear un codigo ya usado. Se recuerda mientras viva el WebView; un arranque
- * en frio trae sessionStorage vacio, igual que en capacitor-init.tsx.
- */
-function yaAtendido(url: string): boolean {
-  try {
-    return sessionStorage.getItem(claveDeRegreso(url)) !== null;
-  } catch {
-    return false;
-  }
-}
-
-function anotarAtendido(url: string): void {
-  try {
-    sessionStorage.setItem(claveDeRegreso(url), "1");
-  } catch { /* WebView sin almacenamiento: solo cubre esta carga. */ }
-}
+/** Marca de cambio en curso mientras un enlace abre sesion. No es el id de ninguna cuenta. */
+const SESION_DE_UN_ENLACE = "sesion-de-un-enlace";
 
 export function OAuthUrlListener() {
   const router = useRouter();
   const [isProcessing, setIsProcessing] = useState(false);
-  // CODEX C1: guard contra doble-procesamiento del mismo URL (cold-launch
-  // de getLaunchUrl + remount del effect bajo router dep). Guarda cuando se
-  // atendio cada uno.
+  // CODEX C1: guard contra doble-procesamiento del mismo URL. Guarda cuando se
+  // atendio cada uno, y sobrevive al remount del effect bajo router dep.
   const processedUrlsRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
@@ -89,9 +71,10 @@ export function OAuthUrlListener() {
       // CODEX C1: un `code` se canjea una sola vez. exchangeCodeForSession no es
       // idempotente: la segunda llamada falla y descarrila el redirect a home.
       // Un error si puede volver: Auth responde con la misma direccion a todos
-      // los enlaces vencidos, y ahi solo se descarta el eco del arranque.
+      // los enlaces vencidos, y ahi solo se descarta el eco.
       const antes = processedUrls.get(url);
       if (antes !== undefined && (code !== null || Date.now() - antes < ECO_MS)) return;
+      if (code !== null && codigoYaUsado(code)) return;
       processedUrls.set(url, Date.now());
 
       const pending = tomarDestinoPendiente();
@@ -111,8 +94,16 @@ export function OAuthUrlListener() {
 
       setIsProcessing(true);
 
+      // El canje cambia la sesion, y la pantalla del marketplace que haya debajo
+      // recargaria por eso (session-data-provider.tsx) y se llevaria la
+      // navegacion de aqui: quien abria «Cambia tu contraseña» acababa en la
+      // portada. Si sale bien, la marca la quita RegistroCuentaActiva cuando la
+      // persona vuelve al marketplace, o caduca sola.
+      marcarCambioEnCurso(SESION_DE_UN_ENLACE);
       const { error } = await supabase.auth.exchangeCodeForSession(code);
+      if (error) desmarcarCambioEnCurso();
       anotarAtendido(url);
+      anotarCodigoUsado(code);
       // Cerrar el Custom Tab regardless of success -- user ya esta de vuelta
       // en la app via el deep link.
       await Browser.close().catch(() => {});
@@ -159,30 +150,19 @@ export function OAuthUrlListener() {
     // y mandamos al login, que si tiene salida.
     function startHandleUrl(url: string) {
       handleUrl(url).catch(() => {
+        desmarcarCambioEnCurso();
         if (unmounted) return;
         setIsProcessing(false);
         router.push(pantallaTrasErrorAuth(destinoEnProceso, "auth_callback_failed"));
       });
     }
 
-    // Cold-launch: app fue iniciada POR el deep link.
-    App.getLaunchUrl()
-      .then((res) => {
-        if (res?.url && !yaAtendido(res.url)) startHandleUrl(res.url);
-      })
-      .catch(() => {
-        // Sin launch url no hay nada que procesar; el listener de abajo sigue
-        // cubriendo el hot-launch.
-      });
-
-    // Hot-launch: app ya estaba corriendo cuando el deep link llego.
-    const subPromise = App.addListener("appUrlOpen", (event: URLOpenListenerEvent) => {
-      startHandleUrl(event.url);
-    });
+    // Tanto si el enlace abrio la app como si llego con ella abierta.
+    const dejarDeEscuchar = escucharEnlaces(({ url }) => startHandleUrl(url));
 
     return () => {
       unmounted = true;
-      void subPromise.then((s) => s.remove()).catch(() => {});
+      dejarDeEscuchar();
     };
   }, [router]);
 

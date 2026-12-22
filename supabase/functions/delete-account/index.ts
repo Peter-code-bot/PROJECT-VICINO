@@ -60,7 +60,12 @@ serve(async (req) => {
     // para cualquiera que llegue con un token.
     if (!identidadReciente(token)) {
       return jsonResponse(
-        { error: "Confirma que eres tú para eliminar tu cuenta.", code: "identidad_requerida" },
+        {
+          // El mismo texto de /api/account/delete: lo lee quien usa una version
+          // de la app que todavia no sabe pedir la confirmacion.
+          error: "Confirma que eres tú para eliminar tu cuenta. Recarga la página o vuelve a abrir la app.",
+          code: "identidad_requerida",
+        },
         403,
       );
     }

@@ -6,6 +6,7 @@ import { useState, useMemo } from "react";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { CalendarOff, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { citaPasada } from "@/lib/citas/pasada";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import Link from "next/link";
 
@@ -22,7 +23,7 @@ interface Appointment {
   notes: string | null;
   buyer_id: string;
   seller_id: string;
-  products_services: { id: string; titulo: string; imagen_principal: string | null; precio: number | null } | { id: string; titulo: string; imagen_principal: string | null; precio: number | null }[] | null;
+  products_services: { titulo: string } | { titulo: string }[] | null;
   buyer: { id: string; nombre: string; foto: string | null } | { id: string; nombre: string; foto: string | null }[] | null;
   seller: { id: string; nombre: string; foto: string | null } | { id: string; nombre: string; foto: string | null }[] | null;
 }
@@ -45,7 +46,7 @@ function unwrap<T>(val: T | T[] | null): T | null {
 export function CitasList({ appointments, currentUserId }: Props) {
   const [tab, setTab] = useState<"proximas" | "pasadas" | "canceladas">("proximas");
   const ahora = new Date();
-  const today = partesEnPuebla(ahora.toISOString()).fecha;
+  const { fecha: today, hora } = partesEnPuebla(ahora.toISOString());
   const tomorrow = partesEnPuebla(new Date(ahora.getTime() + 86400000).toISOString()).fecha;
 
   const groups = useMemo(() => {
@@ -56,7 +57,7 @@ export function CitasList({ appointments, currentUserId }: Props) {
     for (const a of appointments) {
       if (a.status === "cancelled") {
         canceladas.push(a);
-      } else if (a.appointment_date < today || (a.appointment_date === today && a.status === "completed")) {
+      } else if (a.status === "completed" || citaPasada(a, { fecha: today, hora })) {
         pasadas.push(a);
       } else {
         proximas.push(a);
@@ -65,7 +66,7 @@ export function CitasList({ appointments, currentUserId }: Props) {
     pasadas.reverse();
     canceladas.reverse();
     return { proximas, pasadas, canceladas };
-  }, [appointments, today]);
+  }, [appointments, today, hora]);
 
   const current = groups[tab];
 

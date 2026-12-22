@@ -74,7 +74,9 @@ Postgres no cubren el mismo conjunto (U+0085, y en Postgres depende del locale).
   las suyas; nadie inserta desde el cliente. `registrar_clic_enlace_negocio()` es
   ejecutable por `anon` y devuelve FALSE sin error cuando no toca contar: dueno, canal sin
   configurar, perfil no vendedor u oculto, **20 clics por minuto** ya contados a ese
-  negocio o **5,000 por hora** en toda la plataforma. Un `pg_advisory_xact_lock` por
+  negocio o **5,000 por hora** en toda la plataforma. El toque de una cuenta interna o de
+  quien se opuso a las estadísticas tampoco se guarda, pero recibe la misma respuesta que
+  los demás (`20261223210000`). Un `pg_advisory_xact_lock` por
   negocio evita que llamadas concurrentes se salten el tope. Los topes existen porque la
   llave anon es publica y el freno de Upstash solo cubre lo que pasa por la Server Action.
   Consecuencia asumida: la metrica es orientativa, no auditada.
@@ -116,9 +118,8 @@ prueba bajo rol real que ahi se describe.
   enlace en si (que ya es publico en Google).
 - Los clics no guardan quien toco. La IP de un invitado entra en la cubeta del freno
   como resumen SHA-256 con la fecha del dia (nunca en claro) y `clicEnlaceRateLimit` va
-  **sin analitica**: la analitica de `@upstash/ratelimit` persiste el identificador de
-  cada cubeta en Redis sin caducidad. Hallazgo colateral, fuera de esta rama: el resto de
-  limitadores del repo la llevan encendida y guardan IPs e ids de usuario por hora.
+  **sin analitica**, porque la de `@upstash/ratelimit` persiste el identificador de cada
+  cubeta en Redis sin caducidad. Desde el 22-dic-2026 ningun limitador del repo la lleva.
 - El texto prellenado de WhatsApp no lleva nada de la persona.
 
 ## Como se abren los enlaces en la app
@@ -205,7 +206,5 @@ node --import tsx --test lib/perfil/enlaces-negocio.test.ts lib/perfil/abrir-enl
   son enfocables con Tab cuando el modo vendedor esta apagado; patron previo del bloque).
 - Ofrecer el enlace de resena de Google tambien al cerrar la resena interna de una compra.
 - Decidir si los enlaces aparecen tambien en la ficha de producto.
-- Fuera de esta rama: los demas limitadores de `rate-limit.ts` llevan `analytics: true` y
-  persisten IPs e ids por hora en Upstash sin caducidad; revisar.
 - Lo que no entra aqui: leer o responder mensajes y resenas (bandeja). Es otra decision,
   con sus requisitos de Meta y Google; ver la propuesta OpenSpec.

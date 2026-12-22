@@ -5,7 +5,9 @@ import { publicProfileName } from "@vicino/shared";
 import { useEffect, useState } from "react";
 import { Calendar, Clock, ChevronRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
+import { citaPasada } from "@/lib/citas/pasada";
+import { publicacionesDeCitas } from "@/lib/citas/publicaciones";
+import { diaAnterior, partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import Link from "next/link";
 
 interface Appointment {
@@ -35,29 +37,32 @@ export function WeeklyAppointmentsWidget() {
 
       const { data } = await supabase
         .from("appointments")
-        .select("id, appointment_date, appointment_start, buyer_id, seller_id, products_services(titulo), buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio), seller:profiles!seller_id(nombre, es_vendedor, seller_type, nombre_negocio)")
+        .select("id, appointment_date, appointment_start, appointment_end, buyer_id, seller_id, products_services(titulo), buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio), seller:profiles!seller_id(nombre, es_vendedor, seller_type, nombre_negocio)")
         .or(`buyer_id.eq.${user.id},seller_id.eq.${user.id}`)
-        .gte("appointment_date", ahora.fecha)
+        // Desde ayer: la de 23:30 a 00:30 sigue en curso pasada la medianoche.
+        .gte("appointment_date", diaAnterior(ahora.fecha))
         .lte("appointment_date", weekLater)
         .eq("status", "confirmed")
         .order("appointment_date", { ascending: true })
-        .order("appointment_start", { ascending: true })
-        .limit(8);
+        .order("appointment_start", { ascending: true });
 
       if (data) {
-        setAppointments(data.map((a: Record<string, unknown>) => {
+        // El tope va despues de quitar las de ayer que ya terminaron: van primero y lo llenarian.
+        const citas = data.filter((a) => a.appointment_date >= ahora.fecha || !citaPasada(a, ahora)).slice(0, 8);
+        const ocultas = await publicacionesDeCitas(supabase, citas);
+        setAppointments(citas.map((a) => {
           const prod = Array.isArray(a.products_services) ? a.products_services[0] : a.products_services;
           const isBuyer = a.buyer_id === user.id;
           const other = isBuyer
             ? (Array.isArray(a.seller) ? a.seller[0] : a.seller)
             : (Array.isArray(a.buyer) ? a.buyer[0] : a.buyer);
           return {
-            id: a.id as string,
-            appointment_date: a.appointment_date as string,
-            appointment_start: a.appointment_start as string,
+            id: a.id,
+            appointment_date: a.appointment_date,
+            appointment_start: a.appointment_start,
             otherName: publicProfileName(other),
-            productTitle: (prod as { titulo?: string })?.titulo ?? "Servicio",
-            isPast: `${a.appointment_date} ${a.appointment_start}` < `${ahora.fecha} ${ahora.hora}`,
+            productTitle: (prod ?? ocultas.get(a.id))?.titulo ?? "Servicio",
+            isPast: citaPasada(a, ahora),
           };
         }));
       }

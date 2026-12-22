@@ -107,6 +107,7 @@ const REVISADOS = [
   "components/comunidades/join-button.tsx",
   "components/comunidades/post-card.tsx",
   "components/shared/follow-button.tsx",
+  "hooks/use-favorite.ts",
   "hooks/use-optimistic-mutation.ts",
   // Miran el texto para clasificarlo y pintan lo que da traducirError.
   "components/comunidades/eventos/guardar-evento.ts",

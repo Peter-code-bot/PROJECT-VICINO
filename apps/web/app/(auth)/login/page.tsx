@@ -10,7 +10,7 @@ import { cookies } from "next/headers";
 import { COOKIE_AGREGANDO_CUENTA, estaAgregandoCuenta } from "@/lib/cuentas/agregando-cuenta";
 
 export const metadata = {
-  title: "Iniciar sesión — VICINO",
+  title: "Iniciar sesión",
   description: "Inicia sesión en VICINO para comprar y vender con confianza",
 };
 

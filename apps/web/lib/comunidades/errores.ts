@@ -39,6 +39,15 @@ export const MENSAJE_GENERICO = "Algo salió mal. Intenta de nuevo.";
 /** Cuando la llamada que pide una lista se rompe (sin red, o el servidor cae) en vez de contestar { error }. */
 export const MENSAJE_LISTA_SIN_CONEXION = "No se pudo cargar la lista. Revisa tu conexión.";
 
+// Los dos avisos de Administrar cuando se pierde la respuesta. No afirman que
+// falló, y no piden recargar: dentro de la app esa pantalla no tiene con qué.
+
+/** Para lo que se puede repetir sin daño: la base contesta lo mismo, o que ya estaba hecho. */
+export const MENSAJE_SE_PUEDE_REPETIR =
+  "No sabemos si el cambio se hizo. Inténtalo otra vez; no pasa nada si ya estaba hecho.";
+/** Crear un enlace sí se duplica: la lista, que se vuelve a pedir sola, dice si ya existe. */
+export const MENSAJE_ENLACE_SIN_CONFIRMAR = "No sabemos si el enlace se creó. Revisa la lista antes de crear otro.";
+
 /**
  * Las RPC hablan en ASCII (regla de estilo del SQL) y la persona lee con
  * tildes. Este es el UNICO diccionario: clave = texto exacto que lanza la
@@ -203,4 +212,12 @@ export function tiempoQueFalta(hasta: string | null | undefined, ahora: number =
  */
 export function creacionYaGuardada(mensaje: string): boolean {
   return /creaci[oó]n ya no se puede repetir/i.test(mensaje);
+}
+
+/**
+ * true si expulsar_miembro_comunidad no encontro a la persona en la comunidad:
+ * ya habia salido, por un envio anterior o por su cuenta. No hay a quien sacar.
+ */
+export function yaNoEsMiembro(mensaje: string): boolean {
+  return /no es miembro de la comunidad/i.test(mensaje);
 }
