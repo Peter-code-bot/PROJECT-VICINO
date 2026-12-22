@@ -120,8 +120,24 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     };
   }, [selectedDate, product.id]);
 
+  // Se cierra sola a los 2 segundos. Si se cierra antes, no cierra la que se abra despues.
+  useEffect(() => {
+    if (!success) return;
+    const cierre = setTimeout(onClose, 2000);
+    return () => clearTimeout(cierre);
+    // onClose es una funcion nueva en cada pintada: con ella aqui, el plazo empezaria de cero.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [success]);
+
   async function handleConfirm() {
     if (!selectedDate || !selectedSlot) return;
+    // La lista ya esconde las horas pasadas, pero esta pudo pasar con la hoja abierta.
+    const { fecha, hora } = partesEnPuebla(new Date().toISOString());
+    if (`${selectedDate} ${selectedSlot}` <= `${fecha} ${hora}`) {
+      setErrorMsg("Ese horario ya pasó. Elige otro.");
+      setSelectedSlot(null);
+      return;
+    }
     setLoading(true);
     // Sin conexion o con la sesion vencida no hay usuario, y antes el boton no
     // hacia nada ni lo decia.
@@ -171,35 +187,28 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     // por un `await` sin comprobar. Nadie se entero nunca de una cita.
     void newAppt;
 
+    setLoading(false);
+    setErrorMsg(null);
+    setSuccess(true);
+
     // Item 99: dejar constancia en el chat. Va DESPUES y aparte a proposito.
     // La cita ya esta guardada y el trigger ya mando los avisos, asi que si
     // esto falla la persona no pierde nada: solo se queda sin el mensaje. Por
-    // eso no se toca setSuccess ni setErrorMsg segun su resultado.
+    // eso no se espera: con mala red puede no terminar.
     //
     // No se hace en el trigger de la base aunque parezca el sitio natural: su
     // `SET search_path TO ''` lo heredan los triggers anidados y el INSERT en
     // messages fallaria siempre. La razon larga esta en avisarCitaEnChat.
-    try {
-      const aviso = await avisarCitaEnChat({
-        sellerId: product.creador_id,
-        productId: product.id,
-        tituloProducto: product.titulo,
-        fecha: selectedDate,
-        hora: selectedSlot,
-      });
-      if (aviso?.error) {
-        console.warn("[citas] no se pudo avisar en el chat:", aviso.error);
-      }
-    } catch (e) {
-      console.warn("[citas] no se pudo avisar en el chat:", e);
-    }
-
-    // Hasta aqui sigue en «Agendando...»: un segundo toque chocaria con la cita
-    // que se acaba de guardar.
-    setLoading(false);
-    setErrorMsg(null);
-    setSuccess(true);
-    setTimeout(onClose, 2000);
+    const sinAviso = (motivo: unknown) => console.warn("[citas] no se pudo avisar en el chat:", motivo);
+    void avisarCitaEnChat({
+      sellerId: product.creador_id,
+      productId: product.id,
+      tituloProducto: product.titulo,
+      fecha: selectedDate,
+      hora: selectedSlot,
+    }).then((aviso) => {
+      if (aviso?.error) sinAviso(aviso.error);
+    }, sinAviso);
   }
 
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();

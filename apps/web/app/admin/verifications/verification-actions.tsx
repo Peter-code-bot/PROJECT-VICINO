@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { approveVerification, rejectVerification } from "./actions";
 
 export function VerificationActions({ id, userId }: { id: string; userId: string }) {
@@ -20,7 +21,7 @@ export function VerificationActions({ id, userId }: { id: string; userId: string
     if (busy || pending) return;
     setBusy(true);
     startTransition(async () => {
-      const res = await fn();
+      const res = await sinLanzar(fn());
       setBusy(false);
       if (res.error) {
         toast.error(res.error);
