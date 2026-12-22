@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Plus } from "lucide-react";
 import { INVITACION_DIAS, INVITACION_MAX_USOS } from "@vicino/shared";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
+import { avisarError } from "@/lib/avisar-error";
 import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { cn } from "@/lib/utils";
 import {
@@ -86,8 +88,8 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
     let r: Awaited<ReturnType<typeof cargarInvitaciones>>;
     try {
       r = await cargarInvitaciones(communityId);
-    } catch {
-      r = { error: MENSAJE_LISTA_SIN_CONEXION };
+    } catch (error) {
+      r = { error: avisoDeCorte(error, MENSAJE_LISTA_SIN_CONEXION) };
     }
     if (pedido !== pedidoRef.current) return undefined;
     setRecargando(false);
@@ -105,7 +107,7 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
   /** Recarga y avisa si falla. Despues de una accion que fallo se usa recargar: de ese fallo ya se aviso. */
   async function recargarYAvisar(): Promise<void> {
     const fallo = await recargar();
-    if (fallo) toast.error(fallo);
+    if (fallo) avisarError(fallo);
   }
 
   async function crear() {
@@ -128,7 +130,7 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
       toast.success("Enlace creado");
     } catch (error) {
       // No se sabe si se creo: la lista dira la verdad.
-      toast.error(avisoDeCorte(error, MENSAJE_ENLACE_SIN_CONFIRMAR));
+      avisarError(avisoDeCorte(error, MENSAJE_ENLACE_SIN_CONFIRMAR));
       void recargar();
     } finally {
       setCreando(false);
@@ -157,7 +159,7 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
       if (hayMotivoRef.current) void recargarYAvisar();
     } catch (error) {
       // No se sabe si se revoco: la lista dira la verdad, y revocar otra vez no falla.
-      toast.error(avisoDeCorte(error, MENSAJE_SE_PUEDE_REPETIR));
+      avisarError(avisoDeCorte(error, MENSAJE_SE_PUEDE_REPETIR));
       void recargar();
     } finally {
       setRevocando(false);
@@ -266,6 +268,7 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
           </button>
         </p>
       )}
+      {errorLista && <BotonActualizar mensaje={errorLista} />}
 
       {lista.length === 0 && !errorLista ? (
         <p className="px-1 text-xs text-[color:var(--fg-muted)]">Aún no hay enlaces. Crea el primero arriba.</p>
