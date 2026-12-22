@@ -94,7 +94,7 @@ async function main(){
     const cells=await query(req('cells',base),viewer);
     for(const cell of cells.cells){assert.ok(Number.isInteger(cell.x)&&Number.isInteger(cell.y));assert.ok(cell.x<-98000&&cell.x>-99000&&cell.y>19000&&cell.y<19100);}
     // Exact coordinates (4-5 decimals) must never appear; the 3-decimal cells may.
-    for(const secret of ['-98.2063','-98.2061','-98.2059','-98.2077','19.0414','19.0412','19.0411','19.0438','PRIVATE ADDRESS'])assert.ok(!text.includes(secret),secret);
+    for(const secret of ['-98.2063','-98.2061','-98.2059','-98.2077','19.0414','19.0412','19.0411','19.0438','PRIVATE ADDRESS','Ángela'])assert.ok(!text.includes(secret),secret);
   });
   await test('group details list exactly the members of a thousandth-degree cell and show the public name',async()=>{
     const r=await query(req(),viewer);
@@ -102,6 +102,7 @@ async function main(){
     assert.equal(d.list_total,3);assert.equal(d.list_seller_total,2);assert.equal(d.listings.length,3);
     assert.ok(d.listings.every((p:any)=>p.cell_id==='cell:1:-98206:19041'));
     assert.ok(d.listings.some((p:any)=>p.vendedor_nombre==='Strudel de la Anáhuac'));
+    assert.ok(!JSON.stringify(d).includes('Ángela'),'a business shows its trade name, never the name of the person behind it');
     assert.ok(d.listings.every((p:any)=>!('public_lat' in p)&&!('ubicacion' in p)));
     const single=await query(req('listings',{...base,cell_id:'cell:1:-98208:19044'},{revision:r.revision}),viewer);
     assert.equal(single.list_total,1);assert.equal(single.listings[0].titulo,'Clases de guitarra');
