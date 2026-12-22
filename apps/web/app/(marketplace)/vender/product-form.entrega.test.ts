@@ -1,8 +1,9 @@
 /**
- * El selector de entrega al editar una publicación de antes de 20260411000003.
+ * El selector de entrega al editar una publicación con una opción anterior a
+ * 20260411000003.
  *
- * Esas publicaciones guardan «pickup», «envio» o «ambos», que ya no están entre
- * las opciones. El navegador dejaba elegida la primera y cambiar solo el precio
+ * «pickup», «envio» y «ambos» ya no están entre las opciones, pero quedan
+ * guardadas. El navegador dejaba elegida la primera y cambiar solo el precio
  * guardaba «Punto de encuentro seguro» sin que nadie lo hubiera elegido.
  *
  * Aquí se pinta el formulario real. La acción no toca la columna cuando el

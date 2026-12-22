@@ -154,7 +154,7 @@ async function test() {
       assert.equal(state.writes.length, 0);
     });
   }
-  for (const [campo, valor] of [["descripcion", "a".repeat(5001)], ["estado", "inventado"]]) {
+  for (const [campo, valor] of [["descripcion", "a".repeat(5001)], ["estado", "inventado"], ["tipo_entrega", "ambos"]]) {
     await run(`crear rechaza ${campo} inválido sin escribir`, async () => {
       assert.ok((await invoke("createProduct", form({ ...base, [campo]: valor }))).error);
       assert.equal(state.writes.length, 0);
