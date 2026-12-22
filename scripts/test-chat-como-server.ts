@@ -254,7 +254,7 @@ async function cargar(estado: Estado): Promise<Ruta> {
     process: { env: estado.env },
     fetch: (entrada: unknown, init?: RequestInit) => estado.transporte(entrada, init),
     console, URL, URLSearchParams, Headers, Request, Response, ReadableStream, TextDecoder, TextEncoder,
-    AbortController, AbortSignal, DOMException, setTimeout, clearTimeout,
+    AbortController, AbortSignal, DOMException, setTimeout, clearTimeout, setInterval, clearInterval,
   });
   new vm.Script(await empaquetar(), { filename: "ruta-chat-como.cjs" }).runInContext(contexto);
   if (typeof modulo.exports.POST !== "function") throw new Error("route.ts no exporta POST");
