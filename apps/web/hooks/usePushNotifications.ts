@@ -3,7 +3,7 @@ import { Capacitor, type PluginListenerHandle, type PermissionState } from "@cap
 import { App } from "@capacitor/app";
 import { PushNotifications, Token, PushNotificationSchema, ActionPerformed } from "@capacitor/push-notifications";
 import { createClient } from "@/lib/supabase/client";
-import { reportarError, reportarMensaje } from "@/lib/observability/reportar";
+import { reportarError } from "@/lib/observability/reportar";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { FCM_TOKEN_DEEP_LINK_PREFIX } from "@/lib/auth/deep-link-constants";
@@ -43,13 +43,15 @@ function rutaInternaDePush(data: unknown): string | null {
 async function saveTokenToProfile(tokenValue: string, retries = 3) {
   const supabase = createClient();
   let lastError: Error | null = null;
+  let errorDeSesion: Error | null = null;
   let lastContext: { code: string | null; details: string | null; hint: string | null } = {
     code: null,
     details: null,
     hint: null,
   };
   for (let i = 0; i < retries; i++) {
-    const { data: { session } } = await supabase.auth.getSession();
+    const { data: { session }, error: falloAlLeer } = await supabase.auth.getSession();
+    errorDeSesion = falloAlLeer;
     if (session?.user) {
       // Un UPDATE de 0 filas no es error en PostgREST (204 sin cuerpo): sin
       // .select() un perfil inexistente o una fila filtrada por la policy
@@ -77,27 +79,21 @@ async function saveTokenToProfile(tokenValue: string, retries = 3) {
       await new Promise(r => setTimeout(r, 1000));
     }
   }
-  // "No hubo sesion activa" NO es un error, y reportarlo como tal enterraba la
-  // senal de verdad.
-  //
-  // El hook vive en el layout raiz, o sea que tambien se monta en /login. Tras
-  // cerrar sesion —y en cada arranque en frio sobre /login— el permiso sigue
-  // concedido, el registro devolvia su token y esta funcion gastaba sus tres
-  // reintentos contra una sesion que no existe para acabar reportando a Sentry
-  // un fallo que no lo era, una vez por cada cierre de sesion. Es exactamente
-  // el tipo de ruido que ya sepulto senales reales en este proyecto.
-  //
-  // Se queda como aviso informativo en vez de desaparecer porque el caso sigue
-  // siendo interesante cuando NO viene de /login: un token que llega justo
-  // mientras la sesion se va (el puente de iOS es asincrono) es una carrera
-  // real, y el registro siguiente la arregla. El registro solo se intenta ya
-  // con sesion comprobada (ver registrarDispositivo), asi que esto pasa a ser
-  // una rareza y no la norma.
   if (!lastError) {
-    reportarMensaje("Token de push recibido sin sesion activa: no se guardo", {
-      level: "info",
-      tags: { hook: "usePushNotifications", platform: Capacitor.getPlatform() },
-    });
+    // Que no haya sesion no es un fallo. Firebase crea el token por su cuenta la
+    // primera vez que se abre la app, antes de que nadie entre, y el plugin lo
+    // entrega por el mismo evento que el que si pedimos. No hay fila de profiles
+    // donde guardarlo y no se pierde: al entrar, registrarDispositivo lo vuelve
+    // a pedir. Avisarlo solo metia ruido (CAPACITOR-B).
+    //
+    // No poder LEER la sesion si importa: la persona puede estar dentro. Es
+    // aviso y no error porque se reintenta en el siguiente paso a primer plano.
+    if (errorDeSesion) {
+      reportarError(errorDeSesion, {
+        level: "warning",
+        tags: { hook: "usePushNotifications", accion: "guardarToken", platform: Capacitor.getPlatform() },
+      });
+    }
     return;
   }
 
