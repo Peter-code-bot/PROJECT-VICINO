@@ -124,6 +124,12 @@ export type VeredictoAnterior = {
    * distingue un «todo cuadra» de un «aprobar» con alarmas: esto si.
    */
   aprobable: boolean | null;
+  /**
+   * Si el analisis habria rechazado con el rechazo automatico encendido. Con el
+   * apagado `decision` dice 'pending', y esto conserva que hubo un hallazgo
+   * fundado. null en las notas que no lo traen.
+   */
+  rechazable: boolean | null;
   /** Hubo alarmas graves (identidad o documento), no solo una foto mala. */
   grave: boolean | null;
   motivo_rechazo_o_duda: string | null;
@@ -151,17 +157,19 @@ const MAX_MOTIVO = 300;
  * Un veredicto que el revisor tiene que seguir viendo: todo lo que no fue un
  * «aprobar» limpio. Cuentan tambien un «aprobar» que decidirEstado convirtio en
  * rechazo y un «aprobar» con alarmas (no aprobable). Las notas viejas sin
- * `aprobable` se tratan como antes.
+ * `aprobable` ni `rechazable` se tratan como antes.
  */
 function esNegativo(a: VeredictoAnterior): boolean {
   if (a.veredicto === null) return false;
-  if (a.decision === "rejected" || a.aprobable === false) return true;
-  return a.veredicto !== "aprobar";
+  return esRechazo(a) || a.aprobable === false || a.veredicto !== "aprobar";
 }
 
-/** Rechazo (del modelo o del servidor), frente a una duda o una alarma. */
+/**
+ * Rechazo (del modelo, del servidor, o el que el servidor habria hecho con el
+ * rechazo automatico encendido), frente a una duda o una alarma.
+ */
 export function esRechazo(a: VeredictoAnterior): boolean {
-  return a.veredicto === "rechazar" || a.decision === "rejected";
+  return a.veredicto === "rechazar" || a.decision === "rejected" || a.rechazable === true;
 }
 
 /**
@@ -264,6 +272,7 @@ function normalizarAnterior(valor: unknown): VeredictoAnterior | null {
     veredicto: texto(valor.veredicto),
     decision: texto(valor.decision),
     aprobable: typeof valor.aprobable === "boolean" ? valor.aprobable : null,
+    rechazable: typeof valor.rechazable === "boolean" ? valor.rechazable : null,
     grave: typeof valor.grave === "boolean" ? valor.grave : null,
     motivo_rechazo_o_duda: motivo === null ? null : motivo.slice(0, MAX_MOTIVO),
     confianza_porcentaje: typeof valor.confianza_porcentaje === "number" ? valor.confianza_porcentaje : null,

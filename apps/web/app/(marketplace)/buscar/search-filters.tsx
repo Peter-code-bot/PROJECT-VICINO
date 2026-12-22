@@ -160,7 +160,7 @@ export function SearchFilters({
           tipo: value.tipo || undefined,
           price_min: value.priceMin || undefined,
           price_max: value.priceMax || undefined,
-          sort: value.sort && value.sort !== "newest" ? value.sort : undefined,
+          sort: value.sort,
         })}
       />
     </div>

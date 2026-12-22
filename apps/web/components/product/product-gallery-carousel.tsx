@@ -7,6 +7,7 @@ import Image from "next/image";
 import { ImageOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { isVideoUrl } from "@/lib/video-thumbnail";
+import { ANCHO_FOTO_FICHA, FotoYaVista } from "./foto-ya-vista";
 
 interface ProductGalleryCarouselProps {
   images: string[];
@@ -60,15 +61,18 @@ function CarouselMedia({ src, alt, eager }: { src: string; alt: string; eager: b
     );
   }
   return (
-    <Image
-      src={src}
-      alt={alt}
-      fill
-      sizes="100vw"
-      priority={eager}
-      loading={eager ? "eager" : "lazy"}
-      className="object-cover"
-    />
+    <>
+      <FotoYaVista src={src} />
+      <Image
+        src={src}
+        alt={alt}
+        fill
+        sizes={ANCHO_FOTO_FICHA}
+        priority={eager}
+        loading={eager ? "eager" : "lazy"}
+        className="object-cover"
+      />
+    </>
   );
 }
 

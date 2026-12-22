@@ -11,6 +11,7 @@ import type { TrustLevel } from "@vicino/shared";
 import { ChevronLeft, ChevronRight, Star, ShieldCheck } from "lucide-react";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 import { parseCoordinates } from "@/lib/geo/location-storage";
+import { ordenDeBusqueda } from "@/lib/geo/orden-por-cercania";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { UNIVERSITY_CATEGORY } from "@/lib/university";
@@ -105,6 +106,7 @@ export default async function SearchPage({ searchParams }: Props) {
   // la cookie existiera, no que fuera un numero, asi que una corrupta daba NaN
   // y viajaba hasta el RPC.
   const validRadius = parseRadiusCookie(ubicacionDeUrl ? params.radio : radiusCookie);
+  const orden = ordenDeBusqueda(params.sort, userLocation !== null);
 
   const currentPage = Math.max(1, Number(params.page) || 1);
   const offset = (currentPage - 1) * PAGE_SIZE;
@@ -121,9 +123,11 @@ export default async function SearchPage({ searchParams }: Props) {
       product_categories(is_primary, categories(slug, nombre))
     `;
 
+  // distance_meters no se pinta: va porque PostgREST solo deja ordenar una funcion
+  // por columnas que esten en el SELECT.
   const rpcSelectFields = `
       id, titulo, precio, imagen_principal, categoria, slug, precio_negociable, modo_precio,
-      created_at, ventas_count, tipo,
+      created_at, ventas_count, tipo, distance_meters,
       profiles, product_categories
     `;
 
@@ -212,7 +216,10 @@ export default async function SearchPage({ searchParams }: Props) {
           // funcion tiene `sin_limite` (migracion 20260826400000) y aqui se
           // omite result_limit, que en esta rama no se usa: el techo lo pone
           // search_hard_cap = 500 dentro de la propia consulta.
-          sin_limite: true,
+          //
+          // Por cercania es otra rama, la unica que mide la distancia, y ahi la
+          // funcion no pasa de 300.
+          ...(orden === "nearest" ? { sort_by_distance: true, result_limit: 300 } : { sin_limite: true }),
           restrict_seller_mode: universityOnly,
         },
         { count: "exact" }
@@ -319,7 +326,8 @@ export default async function SearchPage({ searchParams }: Props) {
   // hay filtro de categoria. Cuando hay categoria, el orden lo decide
   // primero el tier (primary > secondary) y dentro de cada tier se aplica
   // el sort user-seleccionado (price_asc/desc, most_sold, default
-  // created_at desc) via sortFn. Tier ordering prevalece sobre sort.
+  // created_at desc) via sortFn. Tier ordering prevalece sobre sort, salvo
+  // por cercania, que manda sola.
   //
   // Tipos: derivamos ProductsData del retorno inferido de supabase-js
   // (.select(...) preserva el shape de columnas seleccionadas) para no
@@ -331,6 +339,8 @@ export default async function SearchPage({ searchParams }: Props) {
   // el mismo sort. Devuelve siempre una funcion (default = created_at desc).
   const sortFn = (sort?: string) => (a: ProductRow, b: ProductRow): number => {
     switch (sort) {
+      case "nearest":
+        return 0; // Ya vienen por distancia: la ordena la base.
       // Las publicaciones sin precio van SIEMPRE al final, en los dos
       // sentidos. Antes Number(null) las convertia en 0, asi que en "menor a
       // mayor" encabezaban la lista como si fueran las mas baratas — y no son
@@ -362,8 +372,20 @@ export default async function SearchPage({ searchParams }: Props) {
     }
   };
 
+  // Por cercania ordena la base en las dos ramas de abajo. La distancia va de
+  // 100 en 100 m, asi que hay empates: fecha e id los deshacen siempre igual y
+  // ninguna publicacion se repite ni se pierde al cambiar de pagina.
+  if (orden === "nearest") {
+    query = query
+      .order("distance_meters")
+      .order("created_at", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: false });
+  }
+
   if (orderedIds === null) {
-    switch (params.sort) {
+    switch (orden) {
+      case "nearest":
+        break;
       case "price_asc":
         // nullsFirst explicito en las DOS ramas. En ASC coincide con el
         // default de Postgres, pero se declara igual para que las dos digan lo
@@ -395,7 +417,7 @@ export default async function SearchPage({ searchParams }: Props) {
   } else {
     // Rama category: traemos TODO lo que matchea (q, tipo, price) dentro
     // del .in(orderedIds), particionamos en 2 tiers via Set(primaryIds),
-    // ordenamos cada tier con sortFn(params.sort), concatenamos y
+    // ordenamos cada tier con sortFn(orden), concatenamos y
     // paginamos en JS. Trade-off: para categorias muy grandes (>500
     // productos post-filtros) el payload server crece (tamanos actuales en Notion).
     const res = await query;
@@ -405,11 +427,12 @@ export default async function SearchPage({ searchParams }: Props) {
     const primaryGroup = allProducts.filter((p) => primarySet.has(p.id));
     const secondaryGroup = allProducts.filter((p) => !primarySet.has(p.id));
 
-    const sorter = sortFn(params.sort);
+    const sorter = sortFn(orden);
     primaryGroup.sort(sorter);
     secondaryGroup.sort(sorter);
 
-    const fullRanking = [...primaryGroup, ...secondaryGroup];
+    // Por cercania manda la distancia, sea la categoria principal o no.
+    const fullRanking = orden === "nearest" ? allProducts : [...primaryGroup, ...secondaryGroup];
     totalCount = fullRanking.length;
     products = fullRanking.slice(offset, offset + PAGE_SIZE);
   }
