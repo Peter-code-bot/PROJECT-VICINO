@@ -50,12 +50,13 @@ page was reloading) and gives it ONLY to the first `appUrlOpen` listener. The sy
 listen from a single place, `apps/web/lib/navigation/enlaces-nativos.ts`, before
 `usePushNotifications` registers its own listener, and SHALL hand each link to every
 subscriber (`CapacitorInit` and `OAuthUrlListener`). `App.getLaunchUrl()` repeats the same
-link after every reload, so it SHALL be handed out only when no event brought a link and
-that link was not opened before.
+link after every reload, so the system SHALL ignore it when that link was already opened,
+and otherwise SHALL count it as the first one that was waiting.
 
 When several links were waiting, the system SHALL open the last one the user tapped, and
 the others SHALL NOT come back after a reload. One exception: an Auth error link never wins
-over a `code` that nobody tried to exchange yet.
+over a `code` that nobody tried to exchange yet. The error does not say which email it
+belongs to, so this holds for any earlier `code`.
 
 ### Scenario: Android had closed the app in the background
 

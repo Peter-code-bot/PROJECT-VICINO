@@ -299,12 +299,12 @@ function telefono(plataforma: Plataforma, { cuenta, guarda = true }: { cuenta?: 
     recargar: () => cargar(app.ruta),
     /**
      * El sistema crea la app desde cero. `creadaCon` es el enlace con el que la
-     * creo: Android lo entrega otra vez si la recrea, y detras el que `tocan`.
+     * creo: Android lo entrega otra vez si la recrea, y detras los que `tocan`.
      */
-    async nacer({ creadaCon, tocan }: { creadaCon?: string; tocan?: string } = {}): Promise<void> {
+    async nacer({ creadaCon, tocan = [] }: { creadaCon?: string; tocan?: string | readonly string[] } = {}): Promise<void> {
       sessionStorage = almacen(guarda);
       nativo.crear(creadaCon);
-      if (tocan !== undefined) nativo.abrir(tocan);
+      for (const url of [tocan].flat()) nativo.abrir(url);
       await cargar("/");
     },
     /** Sigue abierta desde antes de publicar esto: la web de entonces ya abrio `nacioCon`, y lo dejo `anotado`. */
@@ -366,14 +366,23 @@ test("Android recrea la app con el enlace de la primera vez: gana el que acaban 
 
 test("dos toques al mismo correo mientras abre la app: vale el codigo del primero, no el aviso del segundo", async () => {
   for (const plataforma of ["android", "ios"] as const) {
-    const app = telefono(plataforma);
-    await app.nacer({ creadaCon: BUENO, tocan: VENCIDO });
-    assert.deepEqual(app.canjes, ["uno"], plataforma);
-    assert.match(app.ruta, CONTRASENA_NUEVA, plataforma);
+    for (const tocan of [[VENCIDO], [TERMINOS, VENCIDO]]) {
+      const app = telefono(plataforma);
+      await app.nacer({ creadaCon: BUENO, tocan });
+      assert.deepEqual(app.canjes, ["uno"], plataforma);
+      assert.match(app.ruta, CONTRASENA_NUEVA, plataforma);
 
-    await app.recargar();
-    assert.match(app.ruta, CONTRASENA_NUEVA, plataforma);
+      await app.recargar();
+      assert.match(app.ruta, CONTRASENA_NUEVA, plataforma);
+    }
   }
+});
+
+test("un enlace a una pagina con «error» en su direccion no es un aviso de Auth: se abre", async () => {
+  const app = telefono("android");
+  await app.nacer({ creadaCon: BUENO, tocan: `${TERMINOS}?error=x` });
+  assert.equal(app.ruta, "/terminos?error=x");
+  assert.deepEqual(app.canjes, []);
 });
 
 test("Android recrea la app con un codigo ya usado y tocan un enlace vencido: se explica", async () => {

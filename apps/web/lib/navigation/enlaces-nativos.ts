@@ -75,9 +75,10 @@ function deAuth(url: string, parametro: "code" | "error"): string | null {
 }
 
 /**
- * De los que esperaban, el que se abre: el ultimo que tocaron. Salvo dos toques al
- * mismo correo: el primero trae el codigo y el segundo, el aviso de que ese enlace
- * ya se uso. Ahi vale el codigo, que no vuelve por tocar otra vez.
+ * De los que esperaban, el que se abre: el ultimo que tocaron. Salvo que sea un
+ * error de Auth y antes llegara un codigo sin canjear: ahi vale el codigo, que no
+ * vuelve por tocar otra vez. Es lo que traen dos toques al mismo correo (el segundo
+ * avisa de que ese enlace ya se uso). El error no dice de que correo es.
  */
 function elegir(enlaces: readonly string[]): string | undefined {
   const ultimo = enlaces.at(-1);
