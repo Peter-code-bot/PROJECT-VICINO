@@ -112,7 +112,7 @@ export function CitasList({ appointments, currentUserId }: Props) {
           </p>
           <p className="text-sm text-[color:var(--fg-muted)] max-w-xs">
             {tab === "proximas" && "Cuando agendes o recibas citas, aparecerán aquí."}
-            {tab === "pasadas" && "Tu historial de citas completadas aparecerá aquí."}
+            {tab === "pasadas" && "Tus citas pasadas aparecerán aquí."}
             {tab === "canceladas" && "Las citas canceladas aparecerán aquí."}
           </p>
         </div>
@@ -142,7 +142,7 @@ export function CitasList({ appointments, currentUserId }: Props) {
                         <span className="text-xs text-[color:var(--fg-muted)]">{isBuyer ? "Con" : "Para"}</span>
                         <span className="text-sm font-semibold text-[color:var(--fg)] truncate">{publicProfileName(other)}</span>
                       </div>
-                      {product && <p className="text-sm text-[color:var(--fg)] truncate mb-1">{product.titulo}</p>}
+                      <p className="text-sm text-[color:var(--fg)] truncate mb-1">{product?.titulo ?? "Publicación que ya no está visible"}</p>
                       <div className="flex items-center gap-1.5 text-xs">
                         <Clock className="w-3 h-3 text-[color:var(--fg-muted)] shrink-0" />
                         <span className="text-[color:var(--fg-muted)] tabular-nums">
