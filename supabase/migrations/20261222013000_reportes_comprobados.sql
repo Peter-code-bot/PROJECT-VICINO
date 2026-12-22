@@ -11,9 +11,10 @@
 --      20261221220500 ni gastan ese cupo: se guardan siempre y siempre llegan a la
 --      cola critica. El tope es de lo que provocan, por cuenta: 3 contenidos
 --      ocultados al dia (20260912220000) y, desde aqui, 10 correos por hora.
---   3. Al borrar el hilo de un evento, sus reportes pasan al evento y se cuentan
---      otra vez: con 3 abiertos se oculta, como si hubieran llegado ahi. Si uno de
---      seguridad infantil no se puede pasar, el hilo no se borra.
+--   3. Al borrar el hilo de un evento, sus reportes pasan al evento, menos el de quien
+--      ya tenga uno alli, y se cuentan otra vez: con 3 abiertos se oculta, como si
+--      hubieran llegado ahi. Si falla pasar uno de seguridad infantil, el hilo no se
+--      borra.
 --
 -- Que NO cambia: cuando se oculta algo al reportarlo, el tope de los demas motivos,
 -- los permisos ni ninguna fila. Los puntos 1 y 2 miran la sesion de quien reporta:
@@ -111,8 +112,11 @@ BEGIN
       SELECT x.author_id INTO v_autor
         FROM public.community_posts x WHERE x.id = NEW.target_id FOR KEY SHARE;
     WHEN 'community_event' THEN
+      -- Su fila no se toma: quien lo edita la pide despues de la llave de mando, y
+      -- ocultarlo pide esa llave mas adelante. Tampoco se borra suelto: se va con su
+      -- comunidad.
       SELECT x.creado_por INTO v_autor
-        FROM public.community_events x WHERE x.id = NEW.target_id FOR KEY SHARE;
+        FROM public.community_events x WHERE x.id = NEW.target_id;
     ELSE
       RAISE EXCEPTION 'target_type sin regla: %', NEW.target_type USING ERRCODE = '22023';
   END CASE;

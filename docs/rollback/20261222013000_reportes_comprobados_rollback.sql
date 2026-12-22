@@ -4,9 +4,9 @@
 -- comentarios; quita la funcion nueva, su disparador y la regla del comentario, y
 -- borra la version del ledger.
 --
--- No toca filas: los reportes guardados y lo que se oculto se quedan. La app puede
--- seguir publicada: la ruta traduce lo que conteste la base. A los de seguridad
--- infantil les vuelve a tocar el tope de 10 por hora.
+-- No toca filas: los reportes guardados y lo que se oculto se quedan. A los de
+-- seguridad infantil les vuelve a tocar el tope de 10 por hora. Con esto va tambien la
+-- ruta /api/reports anterior: la nueva deja a la base mirar que se puede reportar.
 --
 -- Se corre a mano como postgres, entera: el BEGIN y el COMMIT la hacen una sola
 -- transaccion. Se puede correr dos veces.
@@ -27,7 +27,7 @@ BEGIN
       ('vicino_guard.reporte_con_ritmo()', '5aa5ba4bd39e40e252ae8b7b6a3f7571', '708a654c9f02cb41b9e9117d4cc0754b'),
       ('public.notify_report_created()', 'ef1648fa8ec972314216ab353c036c7c', 'eaaaff163864940a915ca9337337eb9b'),
       ('vicino_guard.hilo_pasa_sus_reportes()', 'af5c09177c0728bbb5e284abed1dd373', 'eba0a28c7a61e9dadf26a9fc63814241'),
-      ('vicino_guard.reporte_con_contenido()', NULL, '6e8d177c960e66e9d1a8414873c77f48')
+      ('vicino_guard.reporte_con_contenido()', NULL, '7176d1f782684eb0b3d92efcfbc61dbf')
     ) AS t (firma, anterior, de_la_migracion)
   LOOP
     SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_cuerpo

@@ -18,7 +18,7 @@ import {
   aplicar, crearMarcador, deshaciendo, estado, fichaDeFunciones, leerDelRepo, nuevaPublicacion, nuevaResena,
   nuevoEvento, nuevoMensaje, nuevoProducto, nuevoReporte, permisosYPoliticas, rechaza, revertir,
 } from "./lib/pglite-moderacion";
-import { correos, crearBaseDeReportes } from "./lib/pglite-reportes";
+import { correos, crearBaseDeReportes, fallaAlCambiar } from "./lib/pglite-reportes";
 
 const NOMBRE = "20261222013000_reportes_comprobados";
 const MIGRACION = `supabase/migrations/${NOMBRE}.sql`;
@@ -198,9 +198,12 @@ async function main() {
       await comoUsuario(db, caro, () => db.query(REPORTAR, [caro, "message", ajeno.id, "spam"]));
     });
 
+    // PGlite tiene una sola conexion y no puede borrar a la vez. Lo que hace esperar al que
+    // borra es el candado sobre la fila, que se ve en su xmax.
+    const tieneCandado = async (tabla: string, id: string) => (await db.query<{ si: boolean }>(
+      `select xmax::text = pg_current_xact_id()::text as si from public.${tabla} where id = $1`, [id])).rows[0]?.si;
+
     await prueba("mientras se guarda un reporte, lo reportado no se puede borrar", async () => {
-      // PGlite tiene una sola conexion y no puede borrar a la vez. Lo que hace esperar
-      // al que borra es el candado sobre la fila, que se ve en su xmax.
       const persona = await nuevoPerfil(db);
       const comunidad = await nuevaComunidad(db, beto);
       const casos: Array<[string, string, string]> = [
@@ -209,15 +212,18 @@ async function main() {
         ["review", "reviews", await nuevaResena(db, vende, beto)],
         ["message", "messages", (await nuevoMensaje(db, beto, ana)).id],
         ["community_post", "community_posts", await nuevaPublicacion(db, comunidad, beto)],
-        ["community_event", "community_events", (await nuevoEvento(db, beto, comunidad)).id],
       ];
-      const tieneCandado = async (tabla: string, id: string) => (await db.query<{ si: boolean }>(
-        `select xmax::text = pg_current_xact_id()::text as si from public.${tabla} where id = $1`, [id])).rows[0]?.si;
       for (const [tipo, tabla, id] of casos) {
         assert.equal(await tieneCandado(tabla, id), false, tipo);
         await comoUsuario(db, ana, () => db.query(REPORTAR, [ana, tipo, id, "spam"]));
         assert.equal(await tieneCandado(tabla, id), true, tipo);
       }
+    });
+
+    await prueba("reportar un evento no toma su fila: quien lo edita la pide despues de la llave de mando", async () => {
+      const evento = await nuevoEvento(db, beto, await nuevaComunidad(db, beto));
+      await comoUsuario(db, ana, () => db.query(REPORTAR, [ana, "community_event", evento.id, "spam"]));
+      assert.equal(await tieneCandado("community_events", evento.id), false);
     });
 
     await prueba("el comentario cabe en 500 caracteres, como en la app", async () => {
@@ -396,11 +402,6 @@ async function main() {
     });
 
     /** Desde aqui, cambiar esas filas falla, como cuando no se consigue un candado. */
-    const fallaAlCambiar = (tabla: string, columna: string, cuales: string) => db.exec(`
-      create function public.fallo_simulado() returns trigger language plpgsql
-        as $f$ begin raise exception 'fallo simulado' using errcode = '55P03'; end $f$;
-      create trigger fallo_simulado before update of ${columna} on public.${tabla}
-        for each row when (${cuales}) execute function public.fallo_simulado();`);
     const reportesDelEvento = async (evento: string) => (await db.query<{ reason: string }>(
       `select reason::text from public.reports
         where target_type = 'community_event' and target_id = $1 and status = 'pending' order by 1`, [evento],
@@ -409,7 +410,7 @@ async function main() {
     await prueba("si uno de seguridad infantil no se puede pasar al evento, el hilo no se borra", async () => {
       const evento = await eventoDeAna();
       await nuevoReporte(db, beto, "community_post", evento.hilo, { motivo: "child_safety" });
-      await fallaAlCambiar("reports", "target_id", "old.reason = 'child_safety'");
+      await fallaAlCambiar(db, "reports", "target_id", "old.reason = 'child_safety'");
       await comoUsuario(db, ana, () => rechaza(db, BORRAR_HILO, [evento.hilo], "55P03", /fallo simulado/));
       assert.equal(await hiloDe(evento.id), evento.hilo);
     });
@@ -418,7 +419,7 @@ async function main() {
       const evento = await eventoDeAna();
       await nuevoReporte(db, beto, "community_post", evento.hilo, { motivo: "child_safety" });
       await nuevoReporte(db, caro, "community_post", evento.hilo);
-      await fallaAlCambiar("reports", "target_id", "old.reason <> 'child_safety'");
+      await fallaAlCambiar(db, "reports", "target_id", "old.reason <> 'child_safety'");
       await borrarHilo(evento.hilo);
       assert.equal(await hiloDe(evento.id), null);
       assert.deepEqual(await reportesDelEvento(evento.id), ["child_safety"]);
@@ -429,7 +430,7 @@ async function main() {
       await nuevoReporte(db, beto, "community_post", evento.hilo);
       await nuevoReporte(db, caro, "community_post", evento.hilo);
       await nuevoReporte(db, dani, "community_event", evento.id);
-      await fallaAlCambiar("community_events", "oculto_por_moderacion", "true");
+      await fallaAlCambiar(db, "community_events", "oculto_por_moderacion", "true");
       await borrarHilo(evento.hilo);
       assert.equal(await hiloDe(evento.id), null);
       assert.deepEqual([await seOculto(evento.id), await reportesDelEvento(evento.id)], [false, ["spam", "spam", "spam"]]);

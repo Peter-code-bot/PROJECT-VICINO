@@ -43,3 +43,12 @@ export async function correos(db: PGlite): Promise<string[]> {
   const { rows } = await db.query<{ reporte: string }>("select cuerpo->'record'->>'id' as reporte from net.cola order by id");
   return rows.map((fila) => fila.reporte);
 }
+
+/** Cambiar esa columna en las filas que diga `cuales` falla, hasta que se deshaga la transaccion. */
+export async function fallaAlCambiar(db: PGlite, tabla: string, columna: string, cuales: string): Promise<void> {
+  await db.exec(`
+    create function public.fallo_simulado() returns trigger language plpgsql
+      as $f$ begin raise exception 'fallo simulado' using errcode = '55P03'; end $f$;
+    create trigger fallo_simulado before update of ${columna} on public.${tabla}
+      for each row when (${cuales}) execute function public.fallo_simulado();`);
+}
