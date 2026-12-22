@@ -55,7 +55,12 @@ public class MainActivity extends BridgeActivity {
      * la recrea: si la cerro en segundo plano y la persona vuelve por "recientes" o
      * por el icono, y tambien en recreate(). Capacitor lo entrega como si fuera nuevo
      * (BridgeActivity.load), asi que se abria el enlace o el aviso que tocaron horas
-     * antes. Uno nuevo no se pierde: llega despues, por onNewIntent().
+     * antes.
+     *
+     * La bandera hace falta para quien salio con Atras y vuelve por "recientes": ahi
+     * no hay estado guardado, pero el intent es el de antes. Lo que se toca ahora no
+     * la trae y, si la app ya existia, llega despues, por onNewIntent(). Un enlace
+     * solo se pierde si la app se recrea antes de que la pagina alcance a recibirlo.
      */
     private void olvidarIntentAtendido(Bundle savedInstanceState) {
         boolean recreada = savedInstanceState != null;
