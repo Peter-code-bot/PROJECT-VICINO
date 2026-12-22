@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     .eq("id", id)
     .single();
   const name = publicProfileName(data, "Vendedor");
-  return { title: `${name} — VICINO` };
+  return { title: name };
 }
 
 export default async function VendedorPage({ params }: Props) {

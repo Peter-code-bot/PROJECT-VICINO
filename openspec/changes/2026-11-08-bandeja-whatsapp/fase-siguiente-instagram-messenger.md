@@ -84,6 +84,9 @@ Cambios de columnas con A:
   `SECURITY DEFINER` que solo devuelve el token del canal del negocio con sesión.
 - Para esto la regla del repo (sin service_role en Vercel) se mantiene: el RPC hace de
   frontera, como con el App Secret.
+  > Nota del 22-dic-2026: «sin service_role en Vercel» ya no es regla del repo (la vigente
+  > está en `openspec/project.md`, sección 2). Lo que propone este punto no cambia: el
+  > token se lee por un RPC que hace de frontera.
 
 ## 4. Permisos de Meta que hacen falta
 

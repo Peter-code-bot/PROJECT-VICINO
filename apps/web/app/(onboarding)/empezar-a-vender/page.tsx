@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { OnboardingShell } from "@/components/onboarding/onboarding-shell";
 import { AltaVendedor } from "./alta-vendedor";
 
-export const metadata = { title: "Empieza a vender — VICINO" };
+export const metadata = { title: "Empieza a vender" };
 
 /**
  * Ruta dedicada del alta de vendedor.

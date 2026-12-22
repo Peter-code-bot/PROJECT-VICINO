@@ -362,6 +362,18 @@ El runbook cubría cinco. Estos son los doce, con lo que hay que hacer en cada u
 > `app/admin/verifications/page.tsx`. Si ese valor es una clave legacy, apagar
 > legacy tumba la verificación de documentos y el panel de admin, y el runbook
 > no lo preveía.
+>
+> **Corrección del 22-dic-2026 — ya no son dos.** «Dos importadores vivos» era
+> la cuenta del 13-sep-2026. El 22-dic-2026 eran 27 y el número sigue
+> cambiando, así que antes de usarlo hay que volver a contarlo:
+>
+> ```bash
+> git grep -l -E "from ['\"]@/lib/supabase/admin['\"]" -- apps/web | wc -l
+> ```
+>
+> La lista por área del 22-dic-2026 está en el change archivado
+> `openspec/changes/archive/2026-07-09-eradicate-vercel-service-role-key/proposal.md`,
+> sección «Inventario real al 22-dic-2026 y pregunta para Pedro».
 
 ### NO AFECTADOS — comprobados uno por uno (7)
 

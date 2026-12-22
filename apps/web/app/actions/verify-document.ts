@@ -82,11 +82,9 @@ const APROBACION_AUTOMATICA = process.env.VERIFICACION_APROBACION_AUTOMATICA ===
  * cuatro caminos de rechazo de decidirEstado se quedan en 'pending' y la nota
  * guarda el hallazgo en `rechazable` para el revisor.
  *
- * ANTES DE APAGARLA: el historial (lib/verificacion/vigencia-analisis.ts) aun
- * no lee `rechazable`. Esas notas se siguen guardando como negativas, pero las
- * que el modelo no marco como «rechazar» quedan fuera del cupo de rechazos y
- * el panel las etiqueta como duda; cambiarlo toca un texto del panel, y eso
- * pasa por la revision de diseno.
+ * El historial (lib/verificacion/vigencia-analisis.ts) lee `rechazable`: con la
+ * bandera apagada esas notas siguen en el cupo de rechazos y el panel las
+ * etiqueta como «rechazo», aunque la decision guardada sea 'pending'.
  */
 const RECHAZO_AUTOMATICO = process.env.VERIFICACION_RECHAZO_AUTOMATICO !== "false";
 

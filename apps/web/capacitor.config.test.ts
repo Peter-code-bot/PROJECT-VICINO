@@ -39,36 +39,58 @@ test("iPhone: PrivacyInfo.xcprivacy va dentro de la app (fase Resources)", () =>
 function datosDeclarados(manifiesto: string): Record<string, { ligado: boolean; rastreo: boolean; para: string[] }> {
   const lista = manifiesto.match(/<key>NSPrivacyCollectedDataTypes<\/key>\s*<array>([\s\S]*?)<\/array>\s*<key>NSPrivacyAccessedAPITypes</)?.[1] ?? "";
   const datos = [...lista.matchAll(/<dict>([\s\S]*?)<\/dict>/g)].map(([, dato = ""]) => {
-    const si = (clave: string): boolean => new RegExp(`<key>NSPrivacyCollectedDataType${clave}</key>\\s*<true/>`).test(dato);
+    const valor = (clave: string) => dato.match(new RegExp(`<key>NSPrivacyCollectedDataType${clave}</key>\\s*<(true|false)/>`))?.[1];
     const nombre = dato.match(/<key>NSPrivacyCollectedDataType<\/key>\s*<string>NSPrivacyCollectedDataType(\w+)<\/string>/)?.[1] ?? "sin nombre";
     const para = [...dato.matchAll(/<string>NSPrivacyCollectedDataTypePurpose(\w+)<\/string>/g)].map(([, uso = ""]) => uso);
-    return [nombre, { ligado: si("Linked"), rastreo: si("Tracking"), para }] as const;
+    // Si falta el renglon, sale lo contrario de lo que se espera y la prueba falla.
+    return [nombre, { ligado: valor("Linked") === "true", rastreo: valor("Tracking") !== "false", para }] as const;
   });
   assert.equal(new Set(datos.map(([nombre]) => nombre)).size, datos.length, "hay un dato declarado dos veces");
   return Object.fromEntries(datos);
 }
 
-test("iPhone: el manifiesto de privacidad declara los datos que la app guarda", () => {
-  // Los nombres son los de Apple; con uno mal escrito, App Store Connect rechaza el build:
-  // https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests
-  // Si cambia algo aqui, cambian tambien la etiqueta de App Store Connect y el aviso de
-  // privacidad: los tres dicen lo mismo (docs/PUBLICAR-APPS-2026-12-21.md).
-  const paraLaApp = { ligado: true, rastreo: false, para: ["AppFunctionality"] };
+test("iPhone: el manifiesto de privacidad dice lo mismo que la etiqueta de la App Store", () => {
+  // Es la etiqueta publicada con la 1.1, leida en la ficha publica el 22-dic-2026, mas lo que alla falta
+  // marcar: OtherUserContent, OtherDiagnosticData, OtherDataTypes y el uso Analytics de SearchHistory. Si
+  // cambia algo aqui, cambian tambien la etiqueta y el aviso de privacidad
+  // (docs/PUBLICAR-APPS-2026-12-21.md). Los nombres son los de Apple:
+  // https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacycollecteddatatypes/nsprivacycollecteddatatype
+  const para = (...usos: string[]) => ({ ligado: true, rastreo: false, para: ["AppFunctionality", ...usos] });
   const manifiesto = leer("ios/App/App/PrivacyInfo.xcprivacy");
   assert.deepEqual(datosDeclarados(manifiesto), {
-    EmailAddress: paraLaApp,
-    PhoneNumber: paraLaApp,
-    Name: paraLaApp,
-    UserID: paraLaApp,
-    DeviceID: paraLaApp,
-    PreciseLocation: paraLaApp,
-    PhotosorVideos: paraLaApp,
-    EmailsOrTextMessages: paraLaApp,
-    ProductInteraction: { ...paraLaApp, para: ["AppFunctionality", "Analytics"] },
-    CrashData: { ...paraLaApp, ligado: false },
-    PerformanceData: { ligado: false, rastreo: false, para: ["Analytics"] },
+    EmailAddress: para(),
+    PhoneNumber: para(),
+    Name: para(),
+    PhysicalAddress: para("ProductPersonalization"),
+    OtherUserContactInfo: para(),
+    UserID: para("Analytics"),
+    DeviceID: para("Analytics"),
+    PreciseLocation: para("ProductPersonalization"),
+    PhotosorVideos: para(),
+    EmailsOrTextMessages: para(),
+    CustomerSupport: para(),
+    OtherUserContent: para(),
+    PurchaseHistory: para("Analytics", "ProductPersonalization"),
+    SearchHistory: para("Analytics", "ProductPersonalization"),
+    SensitiveInfo: para(),
+    ProductInteraction: para("Analytics", "ProductPersonalization"),
+    CrashData: para("Analytics"),
+    PerformanceData: para("Analytics"),
+    OtherDiagnosticData: para("Analytics"),
+    OtherDataTypes: para("ProductPersonalization"),
   });
-  assert.match(manifiesto, /<key>NSPrivacyTracking<\/key>\s*<false\/>/);
+  assert.doesNotMatch(manifiesto, /<!--/, "un dato comentado contaria como declarado");
+  assert.match(manifiesto, /<key>NSPrivacyTracking<\/key>\s*<false\/>\s*<key>NSPrivacyTrackingDomains<\/key>\s*<array\/>/);
+  // Sin el motivo de una de estas API, Apple rechaza la subida.
+  const motivos = manifiesto.matchAll(
+    /<string>NSPrivacyAccessedAPICategory(\w+)<\/string>\s*<key>NSPrivacyAccessedAPITypeReasons<\/key><array><string>([\w.]+)<\/string><\/array>/g,
+  );
+  assert.deepEqual(Object.fromEntries([...motivos].map(([, api, motivo]) => [api, motivo])), {
+    UserDefaults: "CA92.1",
+    FileTimestamp: "C617.1",
+    DiskSpace: "E174.1",
+    SystemBootTime: "35F9.1",
+  });
   assert.equal(leer("../../ios-prep/PrivacyInfo.xcprivacy"), manifiesto, "la copia de ios-prep se quedo atras");
 });
 
@@ -170,6 +192,34 @@ test("Android: el plugin de video no lee numeros con getLong", () => {
   assert.doesNotMatch(leer("android/app/src/main/java/com/vicino/mx/VicinoVideoPlugin.java"), /\.getLong\(/);
 });
 
+test("iPhone: el plugin de video guarda el archivo con extension", () => {
+  // AVFoundation elige como leer un archivo por su extension: con uno llamado «input» no ve
+  // ninguna pista y la app rechazaba todos los videos. Guardar y borrar usan el mismo nombre.
+  const plugin = leer("ios/App/App/VicinoVideoPlugin.swift");
+  assert.match(plugin, /inputName = "input\.mov"/);
+  assert.equal(plugin.match(/appendingPathComponent\((Self|VicinoVideoPlugin)\.inputName\)/g)?.length, 2);
+  assert.doesNotMatch(plugin, /"input"/);
+});
+
+test("iPhone: el video convertido regresa por el puente, no por una direccion", () => {
+  // La pagina es https y el iPhone no le deja leer capacitor://. Se probo el 22-dic-2026 en iOS 26.5:
+  // con .mp4, por rangos y con otra extension, la lectura muere con «Load failed».
+  const plugin = leer("ios/App/App/VicinoVideoPlugin.swift");
+  assert.match(plugin, /CAPPluginMethod\(name: "readChunk", returnType: CAPPluginReturnPromise\)/);
+  assert.match(plugin, /@objc func readChunk\(_ call: CAPPluginCall\)/);
+  assert.match(plugin, /guard session\.ready,/, "solo se lee un video ya revisado");
+  assert.match(plugin, /read\(upToCount: self\.chunkMax\)/, "nunca cruza el video entero en un mensaje");
+  assert.doesNotMatch(plugin, /"uri":/);
+  // Con «uri» la pagina sabe que es Android, que si puede leer el archivo por su direccion.
+  assert.match(leer("android/app/src/main/java/com/vicino/mx/VicinoVideoPlugin.java"), /\.put\("uri",/);
+});
+
+test("iPhone: el plugin de video lee el tamano del disco, no el que URL guardo", () => {
+  // URL se queda con la primera lectura fuera del hilo principal. La primera llega con el
+  // archivo recien creado, asi que el plugin leia 0 y rechazaba todo lo que convertia.
+  assert.doesNotMatch(leer("ios/App/App/VicinoVideoPlugin.swift"), /SizeKey/);
+});
+
 test("Android: la version de tienda sale con el codigo reducido", () => {
   // Google Play lo pide desde el 15-feb-2027 a las apps con mas de 10 MB de
   // codigo compilado (VICINO: 15.5 MB en el AAB 9): al menos 25 % de ofuscacion,
@@ -194,4 +244,27 @@ test("Android: las reglas conservan las anotaciones de Capacitor sin apagar la r
   // Cualquiera de estas baja los porcentajes de toda la app.
   assert.doesNotMatch(reglas, /-dont(obfuscate|optimize|shrink)\b/);
   assert.doesNotMatch(reglas, /-keep\s+(?:public\s+)?class\s+(?:\*\*|com\.getcapacitor\.\*\*|androidx\.\*\*|com\.google\.\*\*)/);
+});
+
+test("TestFlight: solo se lanza a mano y la llave de Apple solo entra al trabajo protegido", () => {
+  // El repositorio es publico. Con otro disparador, o con la llave fuera del entorno que pide
+  // aprobacion, cualquier rama podria usarla (docs/TESTFLIGHT-DESDE-GITHUB.md).
+  const flujo = leer("../../.github/workflows/testflight.yml").replace(/\r\n/g, "\n");
+  assert.equal(flujo.match(/^on:\n((?: .*\n)+)/m)?.[1], "  workflow_dispatch:\n");
+  const [cabeza = "", trabajos = ""] = flujo.split(/^jobs:$/m);
+  assert.deepEqual(trabajos.match(/^ {2}[^\s#].*/gm), ["  antes:", "  compilar:", "  subir:"]);
+  const [, antes = "", compilar = "", subir = ""] = trabajos.split(/^ {2}[^\s#].*$/m);
+  // Guardado para todo el repositorio, un secreto llega a cualquier rama. Este trabajo no entra al
+  // entorno: solo pregunta si ve alguno, nunca recibe su valor.
+  for (const secreto of ["KEY_ID", "ISSUER_ID", "KEY_P8"]) {
+    assert.ok(antes.includes(`secrets.APP_STORE_CONNECT_${secreto} != ''`), secreto);
+  }
+  // Fuera de esas preguntas, solo «subir» toca los secretos o el entorno. GitHub no distingue mayúsculas.
+  const sinLlave = [cabeza, antes.replace(/secrets\.\w+ != ''/g, ""), compilar].join("\n");
+  assert.doesNotMatch(sinLlave, /secrets|environment/i);
+  assert.match(compilar, /^ {4}needs: antes$/m);
+  assert.match(subir, /^ {4}environment: app-store$/m);
+  assert.doesNotMatch(subir, /pnpm|npm |setup-node/, "esta maquina no instala nada");
+  // Una etiqueta como @v4 la puede mover quien controle esa accion; un commit no.
+  for (const [, version] of flujo.matchAll(/uses: \S+@(\S+)/g)) assert.match(version ?? "", /^[0-9a-f]{40}$/);
 });

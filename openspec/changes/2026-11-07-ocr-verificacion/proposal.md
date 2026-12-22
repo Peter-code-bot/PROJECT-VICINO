@@ -71,8 +71,8 @@ redesplegar), C como meta, y B solo si el motivo es privacidad o costo.
   lector intercambiable y la reducción de una lectura a indicadores sin valores.
   El lector falso existe solo en las pruebas. Sin llamadores.
 - **C3** rechazo automático controlable (A). Por defecto, encendido: como hoy.
-  Las notas nuevas llevan además la clave `rechazable` (aditiva; todavía no la
-  lee nadie, y el vendedor la puede ver en su propia nota igual que ya ve
+  Las notas nuevas llevan además la clave `rechazable` (aditiva; la lee el
+  historial, y el vendedor la puede ver en su propia nota igual que ya ve
   `aprobable` y `alarmas`).
 - **C4** apagado explícito del análisis (B). Por defecto, encendido: como hoy.
 - **C5** `verifyDocument` ya no analiza una fila que apunta dos ranuras al
@@ -144,8 +144,8 @@ redesplegar), C como meta, y B solo si el motivo es privacidad o costo.
 
 - **P1** Valor en Production de `VERIFICACION_RECHAZO_AUTOMATICO` y
   `VERIFICACION_ANALISIS_IA`, y redespliegue (sin redespliegue no surten
-  efecto). Antes de apagar el rechazo, que el historial lea `rechazable`
-  (ver `tasks.md`).
+  efecto). El historial ya lee `rechazable` (T-20 en `tasks.md`), que era lo
+  que faltaba para poder apagar el rechazo.
 - **P2** Llave de un proyecto de prueba de OpenAI con tope de gasto, o el alta en
   Google Cloud (proyecto, facturación, Vision API y cuenta de servicio) si D2 es
   «no mandar fotos a un tercero».

@@ -95,7 +95,9 @@ export function ProductDetailDesktop({
           {product.precio_negociable && <NegociablePill />}
         </div>
 
-        <div className="flex flex-col gap-5 lg:sticky lg:top-24 lg:self-start">
+        {/* `sticky` encierra el z-index de lo que lleva dentro: sin `lg:z-20`, las reseñas (que van
+            después) tapan las hojas que se abren desde aquí. Va por debajo del visor de fotos, z-50. */}
+        <div className="flex flex-col gap-5 lg:sticky lg:top-24 lg:z-20 lg:self-start">
           <div>
             <MetaRow
               categoria={product.categoria}

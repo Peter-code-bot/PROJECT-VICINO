@@ -7,7 +7,7 @@ import { DeleteAccountSection } from "../configuracion/delete-account-section";
 import { LogoutSection } from "../configuracion/logout-section";
 
 export const metadata: Metadata = {
-  title: "Eliminar cuenta | Delete account — VICINO",
+  title: "Eliminar cuenta | Delete account",
   description:
     "Cómo eliminar tu cuenta y datos asociados de VICINO. How to delete your VICINO account and associated data.",
   robots: { index: true, follow: true },

@@ -44,12 +44,12 @@ function mensajeErrorModeracion(
   fallback: string,
 ): string {
   // Reglas del equipo, no fallos: quien modera no decide sobre lo suyo, y lo
-  // reportado por seguridad infantil lo restaura un admin.
+  // reportado por seguridad infantil lo restaura y lo cierra un admin.
   if (error.message?.includes("contenido propio")) {
     return "No puedes moderar tu propio contenido. Pídeselo a otra persona del equipo.";
   }
   if (error.message?.includes("seguridad infantil")) {
-    return "Se reportó por seguridad infantil: solo un admin puede restaurarlo.";
+    return "Se reportó por seguridad infantil: lo decide un admin.";
   }
   // Tampoco es un fallo: la publicación ya se eliminó y solo se conserva (20261223140000).
   if (error.message?.includes("community_posts_eliminada_oculta")) {

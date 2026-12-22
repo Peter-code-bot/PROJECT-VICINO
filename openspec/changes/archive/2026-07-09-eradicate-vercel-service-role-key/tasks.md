@@ -13,6 +13,10 @@
 > este change ya no sigue en pie, y C-04 parte de un conteo que ya no es cierto (hoy 27
 > importadores, no 2). No seguir la FASE C.
 
+> **Archivado sin completar el 22-dic-2026.** Ver la nota del principio de `proposal.md`.
+> Las casillas se quedan como estaban: la FASE C y el cierre (D-01 a D-04) ya no se
+> persiguen con este change, y sus deltas no se fusionaron en `openspec/specs/`.
+
 ## FASE A -- OpenSpec (this directory)
 
 - [x] A-01 -- proposal.md (why both breakages + reconnect-not-build + success criteria)

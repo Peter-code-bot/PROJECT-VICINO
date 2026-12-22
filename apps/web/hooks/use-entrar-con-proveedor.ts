@@ -8,8 +8,8 @@ export type ProveedorDeEntrada = "google" | "apple";
 
 const NOMBRE: Record<ProveedorDeEntrada, string> = { google: "Google", apple: "Apple" };
 
-/** Si a estas alturas la página sigue aquí, el proveedor no se abrió o se abrió fuera. */
-const ESPERA_A_IRSE_MS = 10_000;
+/** Si a estas alturas la página sigue aquí, el proveedor no se abrió: se puede repetir. */
+const ESPERA_A_ABRIRSE_MS = 10_000;
 
 /**
  * Entrar con Google o con Apple, un intento a la vez.
@@ -44,6 +44,8 @@ export function useEntrarConProveedor(destino: string | null, alFallar: (mensaje
       enCurso.current = null;
       setOcupado(false);
     };
+    // Corre desde el principio porque en la app `Browser.open` puede no contestar nunca.
+    setTimeout(liberar, ESPERA_A_ABRIRSE_MS);
 
     try {
       const abrir = proveedor === "google" ? signInWithGoogle : signInWithApple;
@@ -52,7 +54,6 @@ export function useEntrarConProveedor(destino: string | null, alFallar: (mensaje
       // En la app se abre encima y esta pantalla sigue debajo: si la persona lo cierra,
       // aquí tiene que poder seguir. En la web, si salió bien, la página ya se va.
       if (error || Capacitor.isNativePlatform()) liberar();
-      else setTimeout(liberar, ESPERA_A_IRSE_MS);
     } catch {
       alFallar(`No pudimos abrir ${NOMBRE[proveedor]}. Revisa tu conexión e intenta de nuevo.`);
       liberar();

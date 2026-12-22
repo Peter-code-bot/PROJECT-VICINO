@@ -17,11 +17,13 @@ export const dynamic = "force-dynamic";
  * Suelo que existe SIN Upstash.
  *
  * Cada peticion que pasa el filtro cuesta una consulta con service_role y un
- * snapshot firmado de Apple Maps, que se cobra por llamada. En produccion los
- * limitadores compartidos son hoy un no-op (faltan las credenciales), asi que
- * un bucle por los ids publicos del feed abriria una factura. Este contador es
- * por instancia del proceso, no global: no sustituye a la cuota de Upstash,
- * que sigue delante, pero la acota mientras no exista.
+ * snapshot firmado de Apple Maps, que se cobra por llamada. Por eso la ruta
+ * aplica dos topes por IP, en este orden: este contador en memoria y despues
+ * el limitador compartido `productMapRateLimit` (lib/rate-limit.ts), que es
+ * la cuota global. Si el entorno no tiene configuradas las credenciales de
+ * Upstash, `enforce()` deja pasar la peticion y el tope que queda es este.
+ * Este contador es por instancia del proceso, no global: no sustituye a la
+ * cuota compartida.
  *
  * 20 por minuto e IP es holgado para alguien abriendo fichas a mano: una
  * imagen por ficha y por tema; las vistas siguientes son 304 sin Apple.

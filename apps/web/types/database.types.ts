@@ -6565,6 +6565,14 @@ export type Database = {
         }
         Returns: string
       }
+      publicaciones_de_mis_citas: {
+        Args: { p_citas: string[] }
+        Returns: {
+          cita_id: string
+          titulo: string
+          ubicacion: string
+        }[]
+      }
       publicaciones_fijadas_de_comunidad: {
         Args: { p_community_id: string }
         Returns: {
