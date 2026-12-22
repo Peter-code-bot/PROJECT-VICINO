@@ -115,7 +115,13 @@ test("cabe lo que la app usa y no lo ajeno", async () => {
     ["connect-src", "https://o1.ingest.us.sentry.io/api/1/envelope/"],
     // El video que prepara la app del iPhone: Capacitor lo sirve en su esquema.
     ["connect-src", "capacitor://localhost/_capacitor_file_/tmp/video.mp4"],
+    // MapKit se actualiza solo (5.x.x), asi que cabe todo lo que Apple documenta.
     ["script-src", "https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.js"],
+    ["img-src", "https://cdn.apple-mapkit.com/ti/tile"],
+    ["connect-src", "https://cdn.apple-mapkit.com/ma/bootstrap"],
+    ["connect-src", `blob:${SITIO}/1`],
+    ["worker-src", "https://cdn.apple-mapkit.com/mk/5.x.x/worker.js"],
+    ["frame-src", "https://cdn.apple-mapkit.com/v1/place"],
     ["script-src", "https://js.stripe.com/clover/stripe.js"],
     ["frame-src", "https://js.stripe.com/v3/elements-inner.html"],
     ["worker-src", `blob:${SITIO}/1`],
