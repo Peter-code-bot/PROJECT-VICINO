@@ -98,3 +98,86 @@ test("los demas errores de la base siguen igual y van a Sentry", async () => {
     assert.equal(sentry.captureException.llamadas.length, 1, message);
   }
 });
+
+// ---------------------------------------------- con el cliente real de Supabase
+
+const ADMIN = "00000000-0000-4000-8000-000000000001";
+
+/** Un token con la forma de los de Supabase. La firma la comprueba Auth, que aqui es el fetch de abajo. */
+function tokenCon(datos: object): string {
+  const partes = [{ alg: "HS256", typ: "JWT" }, { sub: ADMIN, role: "authenticated", ...datos }];
+  return [...partes.map((parte) => Buffer.from(JSON.stringify(parte)).toString("base64url")), "firma-de-prueba"].join(".");
+}
+
+/**
+ * resolveDispute con el createClient de la app: la sesion llega en la cookie,
+ * Auth dice si reconoce el token y el nivel sale de ese mismo token. La cuenta
+ * tiene un factor verificado en todos los casos: lo que cuenta es la sesion.
+ */
+async function resolverConCookie(t: test.TestContext, token: string, { reconocido = true } = {}) {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://supabase-falso.invalid";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-de-prueba";
+  const usuario = { id: ADMIN, aud: "authenticated", factors: [{ id: "f", factor_type: "totp", status: "verified" }] };
+  const sesion = {
+    access_token: token,
+    refresh_token: "renovar",
+    token_type: "bearer",
+    expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: usuario,
+  };
+  const cookie = {
+    name: "sb-supabase-falso-auth-token",
+    value: `base64-${Buffer.from(JSON.stringify(sesion)).toString("base64url")}`,
+  };
+  const contestar = (status: number, cuerpo: unknown) =>
+    new Response(JSON.stringify(cuerpo), { status, headers: { "Content-Type": "application/json" } });
+  const pedidas: string[] = [];
+  t.mock.method(globalThis, "fetch", async (entrada: RequestInfo | URL, init?: RequestInit) => {
+    const { pathname } = new URL(entrada instanceof Request ? entrada.url : String(entrada));
+    pedidas.push(pathname);
+    assert.equal(new Headers(init?.headers).get("Authorization"), `Bearer ${token}`, pathname);
+    if (pathname === "/auth/v1/user") {
+      return reconocido ? contestar(200, usuario) : contestar(403, { code: 403, error_code: "bad_jwt", msg: "invalid JWT" });
+    }
+    return contestar(200, pathname === "/rest/v1/user_roles" ? [{ role: "admin" }] : null);
+  });
+
+  const { resolveDispute } = await cargarReal<Acciones>("app/admin/disputes/actions.ts", {
+    stubs: {
+      "@sentry/nextjs": sentryEspia(),
+      "@/lib/revalidate-session": { revalidatePath: async () => {} },
+      "next/headers": { cookies: async () => ({ getAll: () => [cookie], set: () => {} }) },
+      "@/lib/rate-limit": { writeRateLimit: null, enforce: async () => ({ ok: true }) },
+    },
+  });
+  const respuesta = await resolveDispute(DATOS);
+  assert.ok(pedidas.includes("/auth/v1/user"), "el token se valida con Auth");
+  return { respuesta, resolvio: pedidas.includes("/rest/v1/rpc/resolve_dispute_admin") };
+}
+
+// Sin este caso, un rechazo por otro motivo daria por buenos los de abajo.
+test("cookie real: una sesion aal2 resuelve la disputa", async (t) => {
+  assert.deepEqual(await resolverConCookie(t, tokenCon({ aal: "aal2" })), {
+    respuesta: { success: true },
+    resolvio: true,
+  });
+});
+
+for (const [caso, datos] of [
+  ["aal1, aunque la cuenta tenga un factor verificado", { aal: "aal1" }],
+  ["un token que no dice su nivel", {}],
+] as const) {
+  test(`cookie real: se rechaza ${caso}`, async (t) => {
+    const { respuesta, resolvio } = await resolverConCookie(t, tokenCon(datos));
+    assert.match(respuesta.error ?? "", PIDE_SEGUNDO_FACTOR);
+    assert.equal(resolvio, false);
+  });
+}
+
+test("cookie real: un token que dice aal2 pero que Auth no reconoce no pasa", async (t) => {
+  assert.deepEqual(await resolverConCookie(t, tokenCon({ aal: "aal2" }), { reconocido: false }), {
+    respuesta: { error: "No autorizado" },
+    resolvio: false,
+  });
+});
