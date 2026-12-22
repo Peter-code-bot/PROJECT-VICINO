@@ -7,6 +7,7 @@ versión nueva salga en cada tienda.
 
 | Cambio | Android | iPhone |
 |---|---|---|
+| La página pide el token de avisos a un plugin de la app, igual que en Android | no aplica | sí |
 | Al abrir sin conexión, la pantalla de inicio se quita en cuanto carga la página local; antes la tapaba hasta 15 segundos | sí | sí |
 | Las páginas de Google se abren fuera de la app, en el sistema | sí | sí |
 | El código sale reducido con R8. Google Play lo pide desde el 15-feb-2027 | sí | no aplica |
@@ -28,6 +29,9 @@ era temporal. Sigue en el historial por si hay que repetirlo: `daa9d0b8` lo tien
   app se cierra al consultar un permiso.
 - **iPhone:** compila con Xcode 26.6 para simulador, sin firma. `PrivacyInfo.xcprivacy` queda dentro
   de la app, idéntico al del repo; con el proyecto de antes no quedaba.
+- **El token de avisos, en iPhone 17 Pro (iOS 26.5)** (22-dic-2026, simulador): la página reconoce el
+  plugin y recibe el token; si Firebase falla, recibe el error en vez de quedarse esperando. El token
+  era de mentira, porque un simulador no recibe avisos. Los enlaces `vicino://` siguen abriendo la app.
 - **Cuánto dura la pantalla de inicio sin conexión**, en segundos (dos mediciones en Android, una en
   iPhone):
 
@@ -63,8 +67,8 @@ En Windows, con la llave de firma (`apps/web/android/keystore.properties`).
    npx cap sync android
    ```
 
-2. En `apps/web/android/app/build.gradle`, subir `versionCode` y `versionName`. El 10 (1.9) ya se
-   usó; toma el siguiente al último que salga en Play Console.
+2. En `apps/web/android/app/build.gradle` el proyecto ya dice 1.10 (11), la siguiente a la 1.9 (10).
+   Si Play Console ya tiene ese número, subir `versionCode` y `versionName`.
 3. Construir. Sale en `app\build\outputs\bundle\release\app-release.aab`:
 
    ```powershell
@@ -114,8 +118,8 @@ En la Mac, con Xcode 26 y la cuenta de Apple.
 
 2. Abrir `apps/web/ios/App/App.xcodeproj`. En target App → Build Phases → Copy Bundle Resources,
    `PrivacyInfo.xcprivacy` tiene que salir una sola vez. Si falta o está dos veces, no seguir.
-3. Subir el número de build. Hoy el proyecto dice 1.1 (6); toma el siguiente al último de App Store
-   Connect.
+3. El proyecto ya dice 1.2 (7): la 1.1 está publicada y Apple pide una versión mayor. Si App Store
+   Connect ya tiene ese número de build, tomar el siguiente.
 4. Product → Archive. En Organizer, clic derecho sobre el archivo → **Generate Privacy Report** y
    comparar con la etiqueta de privacidad de App Store Connect (App Privacy). Tienen que decir lo
    mismo, y también el aviso de privacidad. El manifiesto declara once tipos de datos; la tabla está
@@ -132,10 +136,17 @@ En la Mac, con Xcode 26 y la cuenta de Apple.
 5. Distribute App → App Store Connect → Upload.
 6. Instalarla desde TestFlight, hacer la prueba de abajo y mandarla a revisión.
 
+**Con la 1.2 instalada en algún teléfono, no regresar la web (Instant Rollback) a un despliegue anterior
+al de este cambio.** Esa web no sabe pedirle el token a la app: quien cierre sesión y vuelva a entrar se
+queda sin avisos, y no queda registro.
+
 ### Qué probar en iPhone
 
 - [ ] Abre y entra al inicio. Entrar con Google y con Apple regresa a la app.
-- [ ] Cámara, ubicación y avisos piden permiso y funcionan.
+- [ ] Cámara y ubicación piden permiso y funcionan.
+- [ ] Avisos: aceptar el permiso, cerrar la app, recibir un mensaje de otra cuenta y tocar el aviso.
+      **Es la prueba clave de la 1.2**: el token llega por un camino nuevo y un simulador no recibe
+      avisos. Quien siga en la 1.1 los recibe igual que hasta ahora.
 - [ ] «Cómo llegar» y un enlace de Instagram o WhatsApp se abren fuera de la app.
 - [ ] Sin conexión, primera vez: borrar la app, instalarla, poner modo avión y abrirla. «Sin
       conexión» debe salir enseguida. Al volver la red, Reintentar abre VICINO.

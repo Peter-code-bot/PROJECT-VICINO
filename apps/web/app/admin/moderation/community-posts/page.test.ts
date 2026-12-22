@@ -85,7 +85,7 @@ async function pintarCola({
         "@/lib/supabase/server": { createClient: async () => sesion.cliente },
         "@/lib/supabase/admin": { createAdminClient: () => ({ storage }) },
         "../report-row-actions": { ReportRowActions: () => null },
-        // La pagina lo consulta cuando entre el PR 236. Aqui no se prueba.
+        // Lo prueba lecturas-que-fallan.test.ts.
         "@/lib/admin/seguridad-infantil": { reportadosPorSeguridadInfantil: async () => new Set() },
       },
     },

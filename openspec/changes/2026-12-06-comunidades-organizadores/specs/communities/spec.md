@@ -127,6 +127,18 @@ or a VICINO admin or moderator SHALL cancel it.
 - THEN `cancelado_at` is set, attendees get `data.accion = 'cancelado'` and nobody can
   mark attendance anymore
 
+### Scenario: Eliminar la comunidad cancela sus proximos eventos
+
+- GIVEN a community with an event that has not ended, one that already ended and one that
+  was already cancelled, all with attendees
+- WHEN the owner or a VICINO admin deletes the community with `archivar_comunidad`
+- THEN only the event that had not ended gets `cancelado_at`, and its attendees get
+  `data.accion = 'cancelado'` without `community_id` or `event_id`, because those pages
+  stop opening
+- AND an event hidden by moderation, or any event of a hidden community, is cancelled
+  without notices
+- AND restoring the community by hand does not bring its events back
+
 ### Scenario: La moderacion de la publicacion manda sobre el evento
 
 - GIVEN an event and its linked post

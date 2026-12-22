@@ -1,23 +1,54 @@
 "use client";
 
-import { useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useGeolocation } from "@/hooks/useGeolocation";
 
 export function ActivateLocationCard() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { state, request } = useGeolocation();
+  // Solo el toque de esta tarjeta vuelve a pintar la ruta. useGeolocation
+  // tambien pasa a `success` por su cuenta (al montar, si ya habia zona, y con
+  // cada etiqueta nueva): un efecto que reaccionara a cualquier `success`
+  // refrescaria sin que nadie lo pidiera.
+  const pidioUbicacion = useRef(false);
+  // Guardar una zona NUEVA se avisa con `vicino_location_updated`, y con ese
+  // aviso SessionDataProvider, que envuelve todo el marketplace, ya refresca
+  // la ruta. Si la tarjeta refrescara tambien, /rankings se pediria dos veces.
+  const zonaAvisada = useRef(false);
 
   useEffect(() => {
+    const avisar = () => {
+      zonaAvisada.current = true;
+    };
+    window.addEventListener("vicino_location_updated", avisar);
+    return () => window.removeEventListener("vicino_location_updated", avisar);
+  }, []);
+
+  useEffect(() => {
+    if (!pidioUbicacion.current) return;
+    if (state.status === "error") {
+      pidioUbicacion.current = false;
+      return;
+    }
     if (state.status !== "success") return;
-    const next = new URLSearchParams(searchParams?.toString() ?? "");
-    next.set("lat", state.position.lat.toFixed(4));
-    next.set("lng", state.position.lng.toFixed(4));
-    router.replace(`/rankings?${next.toString()}`, { scroll: false });
-  }, [state, router, searchParams]);
+    pidioUbicacion.current = false;
+    // La zona ya esta en la cookie (useGeolocation la guarda y la confirma
+    // antes de dar `success`) y /rankings la lee de ahi en el servidor: basta
+    // con volver a pintar la ruta. Antes se navegaba a /rankings?lat=…&lng=…,
+    // y la zona quedaba en el historial, en los registros y en cualquier
+    // enlace compartido. Sin aviso (la cookie ya valia lo mismo, por ejemplo
+    // desde otra pestaña) nadie mas refresca: lo hace la tarjeta.
+    if (!zonaAvisada.current) router.refresh();
+  }, [state, router]);
+
+  const activar = () => {
+    pidioUbicacion.current = true;
+    zonaAvisada.current = false;
+    request();
+  };
 
   const isLoading = state.status === "loading";
   const errorMessage = state.status === "error" ? state.message : null;
@@ -37,7 +68,7 @@ export function ActivateLocationCard() {
       <div className="mt-5">
         <Button
           type="button"
-          onClick={request}
+          onClick={activar}
           loading={isLoading}
           variant="primary"
           size="md"
