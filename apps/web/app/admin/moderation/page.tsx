@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
-import { Star, ShoppingBag, User, MessageSquare, AlertOctagon, Users } from "lucide-react";
+import { Star, ShoppingBag, User, MessageSquare, AlertOctagon, CalendarDays, Users } from "lucide-react";
 import type { ReportTargetType } from "@vicino/shared";
 
 export const metadata = { title: "Admin — Moderación" };
@@ -22,6 +22,7 @@ export default async function ModerationIndexPage() {
     message: 0,
     review: 0,
     community_post: 0,
+    community_event: 0,
   };
   (pendingRows ?? []).forEach((r) => {
     const key = r.target_type as ReportTargetType;
@@ -97,6 +98,12 @@ export default async function ModerationIndexPage() {
           label="Publicaciones de comunidad reportadas"
           icon={<Users className="w-5 h-5" />}
           count={counts.community_post ?? 0}
+        />
+        <ModerationCard
+          href="/admin/moderation/community-events"
+          label="Eventos reportados"
+          icon={<CalendarDays className="w-5 h-5" />}
+          count={counts.community_event ?? 0}
         />
       </div>
     </div>

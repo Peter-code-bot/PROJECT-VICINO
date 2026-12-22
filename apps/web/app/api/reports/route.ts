@@ -18,6 +18,8 @@
  *      critical_reports. No oculta perfiles enteros, y deja de auto-ocultar
  *      a partir del cuarto reporte de la misma cuenta en 24h — encolando
  *      igual, para que ninguna denuncia se pierda.
+ *      Un evento de comunidad se oculta con las mismas dos reglas, en su
+ *      propio trigger (trg_reports_oculta_evento).
  *   9. Database Webhook dispara el email al admin (si configurado).
  *
  * Errors:
@@ -219,6 +221,16 @@ async function checkSelfReport(
     if (error) return "ok";
     if (!data) return "not_found";
     return data.author_id === reporterId ? "self" : "ok";
+  }
+
+  // Un evento se lee con detalle_evento, como en su pagina: la tabla no tiene
+  // lectura directa. Con la sesion de quien reporta, sin fila es que no lo ve
+  // o ya no existe. No dice quien lo creo, asi que no hay "self": a quien
+  // dirige la comunidad la pagina no le ofrece reportar su propio evento.
+  if (targetType === "community_event") {
+    const { data, error } = await supabase.rpc("detalle_evento", { p_event_id: targetId });
+    if (error) return "ok";
+    return data && data.length > 0 ? "ok" : "not_found";
   }
 
   return "ok";

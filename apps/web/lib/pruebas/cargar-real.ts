@@ -203,6 +203,17 @@ export function buscarElementos(nodo: unknown, tipo: unknown): Elemento[] {
   return [...propios, ...buscarElementos(nodo.props?.children, tipo)];
 }
 
+/**
+ * Las props de los elementos cuyo `prop` vale `valor`. Para lo que buscarElementos
+ * no alcanza: un componente que el archivo no exporta, o un enlace por su href.
+ */
+export function buscarPorProp(nodo: unknown, prop: string, valor: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(nodo)) return nodo.flatMap((hijo) => buscarPorProp(hijo, prop, valor));
+  if (!esElemento(nodo)) return [];
+  const props = nodo.props ?? {};
+  return [...(props[prop] === valor ? [props] : []), ...buscarPorProp(props.children, prop, valor)];
+}
+
 /** Espia minimo: guarda los argumentos de cada llamada. */
 export function espia<A extends unknown[] = unknown[]>(): ((...args: A) => void) & { llamadas: A[] } {
   const llamadas: A[] = [];
