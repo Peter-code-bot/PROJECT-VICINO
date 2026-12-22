@@ -140,8 +140,8 @@ freeze the code and log `codigo_en_chat`. A claim on such an order SHALL carry t
 `codigo_en_chat` as evidence for the admin; the flag SHALL NOT decide the claim by itself
 (c3, decidido por recomendacion). A failure of this filter SHALL NOT block the message; once
 the code is found, the text SHALL stay replaced even if the freeze or the log fails. Payment
-notices SHALL NOT be posted between blocked users, and a notice that fails SHALL NOT stop the
-payment and SHALL raise an alert (decidido por recomendacion).
+notices SHALL NOT be posted between blocked users, and a notice that fails, or whose type is not
+known, SHALL NOT stop the payment and SHALL raise an alert (decidido por recomendacion).
 
 ### Scenario: The buyer pastes the code in the chat
 
@@ -168,7 +168,8 @@ the order is cancelled, runs out of its delivery deadline, gets a claim, enters 
 it. The author of the notice SHALL be the party that already knows, so that the push of the
 message reaches the other one; when neither party caused the change, it SHALL reach the one that
 needs it most: the seller when the sale must not be delivered, the buyer when a review ends. The
-notice SHALL state what happens with the money from the amounts of the order, and notices SHALL
+notice SHALL state what happens with the money from the amounts of the order; a release SHALL be
+told as something the bank will do, because the provider has not confirmed it yet. Notices SHALL
 keep the order in which the changes happened even when one request causes two of them. An order
 that was never paid, a capture in progress and a rejected capture SHALL NOT post a notice (decidido
 por recomendacion, 22-dic).
@@ -177,7 +178,7 @@ por recomendacion, 22-dic).
 
 - GIVEN an `autorizada` order
 - WHEN the buyer cancels it
-- THEN the chat has one notice by the buyer that says the bank releases the amount, and only the seller has one more unread message
+- THEN the chat has one notice by the buyer that says the bank will release the amount, and only the seller has one more unread message
 
 ### Scenario: The buyer learns how the review ended
 

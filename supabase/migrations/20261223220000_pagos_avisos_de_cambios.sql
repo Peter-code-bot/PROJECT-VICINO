@@ -61,7 +61,9 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  c_libera CONSTANT text := ' No se cobra nada; el banco libera el monto.';
+  -- En futuro: aqui la anulacion apenas se encola, el banco no la ha hecho.
+  c_libera CONSTANT text := ' No se cobra nada; el banco liberar' || chr(225) || ' el monto (puede tardar unos d'
+    || chr(237) || 'as).';
   v_orden public.ordenes_pago%ROWTYPE;
   v_autor uuid;
   v_texto text;
@@ -88,9 +90,6 @@ BEGIN
           || to_char(v_orden.monto_reembolsado / 100.0, 'FM999,990.00') || ' en total.'
         ELSE ' El pago queda cobrado.' END
     END;
-  IF v_texto IS NULL THEN
-    RAISE EXCEPTION 'pagos: aviso desconocido' USING ERRCODE = 'PT422', HINT = 'evento_invalido';
-  END IF;
   IF v_orden.id IS NULL OR v_orden.chat_id IS NULL OR v_orden.sale_confirmation_id IS NULL THEN
     RETURN;
   END IF;
@@ -103,6 +102,10 @@ BEGIN
   END IF;
 
   BEGIN
+    -- Un tipo que no conoce es un aviso que falla, no un pago que se detiene.
+    IF v_texto IS NULL THEN
+      RAISE EXCEPTION 'pagos: aviso desconocido' USING ERRCODE = 'PT422';
+    END IF;
     -- El guardia de bloqueo de messages no mira a esta funcion (corre como su dueno): aqui va la misma regla.
     IF EXISTS (SELECT 1 FROM public.user_blocks b
                 WHERE (b.blocker_id = v_orden.buyer_id AND b.blocked_id = v_orden.seller_id)

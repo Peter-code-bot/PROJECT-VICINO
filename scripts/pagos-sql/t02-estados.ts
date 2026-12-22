@@ -200,8 +200,11 @@ export async function pruebasEstados(): Promise<void> {
       const cobrado = filas.find((f) => f.message_type === "pago_cobrado");
       assert.equal(cobrado.autor_id, B);
       assert.equal(cobrado.texto, "Pago al recibir: cobrado.");
-      // Un tipo desconocido no escribe nada.
-      await fallaConHint("SELECT pagos_aviso_chat($1,'pago_otro')", [o], "PT422", "evento_invalido");
+      // Un tipo que no conoce no frena a quien lo pide: no escribe nada y queda la alerta.
+      await db.query("SELECT pagos_aviso_chat($1,'pago_otro')", [o]);
+      assert.equal(await scalar("SELECT count(*)::int FROM messages WHERE sale_confirmation_id=$1", [v]), 2);
+      assert.deepEqual((await db.query("SELECT tipo, detalle FROM pagos_alertas WHERE orden_id=$1", [o])).rows,
+        [{ tipo: "aviso_fallido", detalle: { aviso: "pago_otro", sqlstate: "PT422" } }]);
       // Sin chat: ni aviso ni error.
       const s = await nuevaVenta({ comprador: E });
       const os = await ordenDentro(s, "pendiente_pago");
@@ -234,7 +237,8 @@ export async function pruebasEstados(): Promise<void> {
   });
 
   await test("estados: lo que pasa despues de apartar llega al chat de la otra persona", async () => {
-    const LIBERA = " No se cobra nada; el banco libera el monto.";
+    // En futuro: al escribir el aviso, la anulacion apenas se le va a pedir al banco.
+    const LIBERA = " No se cobra nada; el banco liberará el monto (puede tardar unos días).";
     const COBRADO = { monto_capturado: 15000, cobrada_at: new Date().toISOString() };
     // De, a, evento, actor, autor del aviso (el no leido y el push son de la otra persona), texto y columnas de la orden.
     type Caso = readonly [string, string, string, string | null, string, string, Record<string, unknown>?];
@@ -345,6 +349,18 @@ export async function pruebasEstados(): Promise<void> {
     });
   });
 
+  await test("estados: si la reversa de los avisos se queda a la mitad, el pago sigue cambiando de estado", async () => {
+    const partes = (await reversa("20261223220000_pagos_avisos_de_cambios_rollback.sql")).split(/(?=CREATE OR REPLACE FUNCTION )/);
+    assert.equal(partes.length, 3, "encabezado y dos funciones");
+    await sinRastro(async () => {
+      await db.exec(partes[0] + partes[1]);
+      const o = await ordenDentro(await nuevaVenta({ chat }), "autorizada");
+      await db.query(cambiar, [o, "autorizada", "cancelada", "orden.cancelada", A]);
+      assert.equal(await scalar("SELECT estado FROM ordenes_pago WHERE id=$1", [o]), "cancelada");
+      assert.equal(await scalar("SELECT count(*)::int FROM pagos_alertas WHERE orden_id=$1", [o]), 0);
+    });
+  });
+
   await test("estados: aviso_fallido se suma a los tipos de alerta y su reversa lo quita sin perder ninguna", async () => {
     const DE_ANTES = ["fuera_de_banda", "captura_fallida", "captura_atascada", "operacion_atascada", "anulacion_fallida",
       "reembolso_fallido", "autorizacion_vencida", "autorizacion_por_vencer", "vendedor_suspendido", "contracargo",
@@ -353,7 +369,13 @@ export async function pruebasEstados(): Promise<void> {
     await sinRastro(async () => {
       const o = await ordenDentro(await nuevaVenta(), "cobrada");
       for (const tipo of [...DE_ANTES, "aviso_fallido"]) await db.query(alertar, [tipo, o]);
-      await db.exec(await reversa("20261222140000_pagos_avisos_del_chat_rollback.sql"));
+      // Con los avisos de 20261223220000 puestos se niega: el cuerpo que repone no los conoce y frenaria el pago.
+      const vieja = await reversa("20261222140000_pagos_avisos_del_chat_rollback.sql");
+      await db.exec("SAVEPOINT freno");
+      await assert.rejects(() => db.exec(vieja), /primero la reversa de 20261223220000/);
+      await db.exec("ROLLBACK TO SAVEPOINT freno");
+      await db.exec(await reversa("20261223220000_pagos_avisos_de_cambios_rollback.sql"));
+      await db.exec(vieja);
       assert.deepEqual((await db.query("SELECT tipo, nota FROM pagos_alertas WHERE orden_id=$1 AND atendida_at IS NOT NULL",
         [o])).rows, [{ tipo: "inconsistencia", nota: "era aviso_fallido" }]);
       assert.equal(await scalar("SELECT count(*)::int FROM pagos_alertas WHERE orden_id=$1", [o]), 15);

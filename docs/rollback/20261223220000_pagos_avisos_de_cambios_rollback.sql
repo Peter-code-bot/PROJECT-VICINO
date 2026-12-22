@@ -1,73 +1,15 @@
 -- Reversion de 20261223220000_pagos_avisos_de_cambios. Se corre a mano, como postgres.
 --
--- Devuelve pagos_aviso_chat al cuerpo de 20261222140000 y pagos_cambiar_estado al de 20261217090100. Los avisos ya
--- escritos se quedan en su chat: la web los pinta con su propio texto.
+-- Devuelve pagos_cambiar_estado al cuerpo de 20261217090100 y pagos_aviso_chat al de 20261222140000, en ese orden: el
+-- aviso nuevo le sirve al cambio de estado viejo, y al reves no. Los avisos ya escritos se quedan en su chat, con su
+-- texto.
 --
--- Sin BEGIN/COMMIT a proposito: scripts/test-pago-al-recibir-sql.ts la corre dentro de su propia
--- transaccion. En psql, envolverla en BEGIN; ... COMMIT;.
+-- Sin BEGIN/COMMIT a proposito: scripts/test-pago-al-recibir-sql.ts la corre dentro de su propia transaccion. Fuera de
+-- las pruebas va siempre envuelta en BEGIN; ... COMMIT;, con la fila 20261223220000 de
+-- supabase_migrations.schema_migrations quitada en la misma transaccion: sin eso la migracion no se puede volver a
+-- aplicar con scripts/apply-migration.mjs.
 
 SET LOCAL lock_timeout = '5s';
-CREATE OR REPLACE FUNCTION public.pagos_aviso_chat(p_orden_id uuid, p_tipo text)
-RETURNS void
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-DECLARE
-  v_orden public.ordenes_pago%ROWTYPE;
-  v_autor uuid;
-  v_texto text;
-BEGIN
-  IF p_tipo = 'pago_apartado' THEN
-    v_texto := 'Pago al recibir: el banco apart' || chr(243) || ' el monto. Se cobra cuando el comprador da su c'
-      || chr(243) || 'digo.';
-  ELSIF p_tipo = 'pago_cobrado' THEN
-    v_texto := 'Pago al recibir: cobrado.';
-  ELSE
-    RAISE EXCEPTION 'pagos: aviso desconocido' USING ERRCODE = 'PT422', HINT = 'evento_invalido';
-  END IF;
-
-  SELECT * INTO v_orden FROM public.ordenes_pago WHERE id = p_orden_id;
-  IF NOT FOUND OR v_orden.chat_id IS NULL OR v_orden.sale_confirmation_id IS NULL THEN
-    RETURN;
-  END IF;
-  v_autor := CASE p_tipo WHEN 'pago_apartado' THEN v_orden.buyer_id ELSE v_orden.seller_id END;
-  IF v_autor IS NULL OR NOT EXISTS (
-       SELECT 1 FROM public.chats c
-        WHERE c.id = v_orden.chat_id AND v_autor IN (c.comprador_id, c.vendedor_id)) THEN
-    RETURN;
-  END IF;
-
-  BEGIN
-    -- El guardia de bloqueo de messages no mira a esta funcion (corre como su dueno): aqui va la misma regla.
-    IF EXISTS (SELECT 1 FROM public.user_blocks b
-                WHERE (b.blocker_id = v_orden.buyer_id AND b.blocked_id = v_orden.seller_id)
-                   OR (b.blocker_id = v_orden.seller_id AND b.blocked_id = v_orden.buyer_id)) THEN
-      RETURN;
-    END IF;
-    -- Ya avisado: ni se intenta. Los BEFORE INSERT de messages suman el no leido antes de que ON CONFLICT
-    -- descarte el mensaje.
-    IF EXISTS (SELECT 1 FROM public.messages m
-                WHERE m.sale_confirmation_id = v_orden.sale_confirmation_id AND m.message_type = p_tipo
-                  AND m.message_type IN ('pago_apartado', 'pago_cobrado')) THEN
-      RETURN;
-    END IF;
-    INSERT INTO public.messages (chat_id, autor_id, texto, sale_confirmation_id, message_type)
-    VALUES (v_orden.chat_id, v_autor, v_texto, v_orden.sale_confirmation_id, p_tipo)
-    ON CONFLICT (sale_confirmation_id, message_type)
-      WHERE message_type IN ('pago_apartado', 'pago_cobrado') AND sale_confirmation_id IS NOT NULL
-    DO NOTHING;
-  EXCEPTION WHEN OTHERS THEN
-    RAISE WARNING 'pagos_aviso_chat: la orden % se quedo sin el aviso % (%)', p_orden_id, p_tipo, SQLSTATE;
-    BEGIN
-      PERFORM public.pagos_alertar('aviso_fallido', p_orden_id, NULL,
-        jsonb_build_object('aviso', p_tipo, 'sqlstate', SQLSTATE));
-    EXCEPTION WHEN OTHERS THEN
-      RAISE WARNING 'pagos_aviso_chat: la orden % tampoco tiene su alerta (%)', p_orden_id, SQLSTATE;
-    END;
-  END;
-END
-$$;
 
 CREATE OR REPLACE FUNCTION public.pagos_cambiar_estado(p_orden_id uuid, p_de text, p_a text, p_evento text,
   p_actor uuid DEFAULT NULL, p_datos jsonb DEFAULT '{}'::jsonb)
@@ -148,5 +90,67 @@ BEGIN
   END IF;
 
   RETURN v_orden;
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public.pagos_aviso_chat(p_orden_id uuid, p_tipo text)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_orden public.ordenes_pago%ROWTYPE;
+  v_autor uuid;
+  v_texto text;
+BEGIN
+  IF p_tipo = 'pago_apartado' THEN
+    v_texto := 'Pago al recibir: el banco apart' || chr(243) || ' el monto. Se cobra cuando el comprador da su c'
+      || chr(243) || 'digo.';
+  ELSIF p_tipo = 'pago_cobrado' THEN
+    v_texto := 'Pago al recibir: cobrado.';
+  ELSE
+    RAISE EXCEPTION 'pagos: aviso desconocido' USING ERRCODE = 'PT422', HINT = 'evento_invalido';
+  END IF;
+
+  SELECT * INTO v_orden FROM public.ordenes_pago WHERE id = p_orden_id;
+  IF NOT FOUND OR v_orden.chat_id IS NULL OR v_orden.sale_confirmation_id IS NULL THEN
+    RETURN;
+  END IF;
+  v_autor := CASE p_tipo WHEN 'pago_apartado' THEN v_orden.buyer_id ELSE v_orden.seller_id END;
+  IF v_autor IS NULL OR NOT EXISTS (
+       SELECT 1 FROM public.chats c
+        WHERE c.id = v_orden.chat_id AND v_autor IN (c.comprador_id, c.vendedor_id)) THEN
+    RETURN;
+  END IF;
+
+  BEGIN
+    -- El guardia de bloqueo de messages no mira a esta funcion (corre como su dueno): aqui va la misma regla.
+    IF EXISTS (SELECT 1 FROM public.user_blocks b
+                WHERE (b.blocker_id = v_orden.buyer_id AND b.blocked_id = v_orden.seller_id)
+                   OR (b.blocker_id = v_orden.seller_id AND b.blocked_id = v_orden.buyer_id)) THEN
+      RETURN;
+    END IF;
+    -- Ya avisado: ni se intenta. Los BEFORE INSERT de messages suman el no leido antes de que ON CONFLICT
+    -- descarte el mensaje.
+    IF EXISTS (SELECT 1 FROM public.messages m
+                WHERE m.sale_confirmation_id = v_orden.sale_confirmation_id AND m.message_type = p_tipo
+                  AND m.message_type IN ('pago_apartado', 'pago_cobrado')) THEN
+      RETURN;
+    END IF;
+    INSERT INTO public.messages (chat_id, autor_id, texto, sale_confirmation_id, message_type)
+    VALUES (v_orden.chat_id, v_autor, v_texto, v_orden.sale_confirmation_id, p_tipo)
+    ON CONFLICT (sale_confirmation_id, message_type)
+      WHERE message_type IN ('pago_apartado', 'pago_cobrado') AND sale_confirmation_id IS NOT NULL
+    DO NOTHING;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'pagos_aviso_chat: la orden % se quedo sin el aviso % (%)', p_orden_id, p_tipo, SQLSTATE;
+    BEGIN
+      PERFORM public.pagos_alertar('aviso_fallido', p_orden_id, NULL,
+        jsonb_build_object('aviso', p_tipo, 'sqlstate', SQLSTATE));
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'pagos_aviso_chat: la orden % tampoco tiene su alerta (%)', p_orden_id, SQLSTATE;
+    END;
+  END;
 END
 $$;
