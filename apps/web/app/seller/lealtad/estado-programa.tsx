@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { cambiarEstadoPrograma } from "./actions";
 
 interface EstadoProgramaProps {
@@ -17,7 +18,7 @@ export function EstadoPrograma({ status }: EstadoProgramaProps) {
 
   function cambiar(estado: "activo" | "pausado") {
     iniciar(async () => {
-      const resultado = await cambiarEstadoPrograma(estado);
+      const resultado = await sinLanzar(cambiarEstadoPrograma(estado));
       if (resultado.error) {
         toast.error(resultado.error);
         return;

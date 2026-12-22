@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { startTransition, useState } from "react";
 import {
   ETIQUETAS_PLANTILLA,
   LIMITES_LEALTAD,
@@ -72,7 +72,16 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
 
   return (
     <div className="grid gap-6 md:grid-cols-[1fr_minmax(0,320px)] md:items-start">
-      <form action={enviar} className="space-y-4">
+      <form
+        // Con una función en `action`, React vacía los campos al terminar aunque haya
+        // error. La transición hace falta para que el redirect() de Next funcione.
+        onSubmit={(event) => {
+          event.preventDefault();
+          const formData = new FormData(event.currentTarget);
+          startTransition(async () => { await enviar(formData); });
+        }}
+        className="space-y-4"
+      >
         {error ? (
           <div role="alert" className="rounded-[var(--r-md)] bg-danger/10 px-3 py-2 text-sm text-danger">
             {error}
