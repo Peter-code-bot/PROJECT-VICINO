@@ -28,7 +28,7 @@ const NUNCA_PAGINA = async (): Promise<ResultadoAnteriores> => assert.fail("no s
 test("los avisos son los que el chat ya da", () => {
   assert.equal(AVISO_ENVIAR, "No se pudo enviar el mensaje");
   // El de useInfiniteCursor cuando la accion rechaza sin mensaje.
-  assert.equal(AVISO_ANTERIORES, "No se pudo cargar mas contenido");
+  assert.equal(AVISO_ANTERIORES, "No se pudo cargar más contenido");
 });
 
 test("enviar: un rechazo pasa a ser el aviso generico, sin su texto", async () => {

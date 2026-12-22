@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { buscarElementos, cargarReal, sentryEspia, WEB } from "../pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, sentryEspia, WEB } from "../pruebas/cargar-real";
 import { pintorDeCliente } from "../pruebas/pintar-cliente";
 
 // Cada accion, cargada de verdad, contra una base que falla: la persona lee
@@ -265,8 +265,9 @@ for (const [code, esperado] of [
   });
 }
 
-test("la resena: si la base la rechaza, texto nuestro en el formulario y el detalle en Sentry", async () => {
-  const { sentry, stubs } = preparar(DEL_MOTOR);
+/** Publica una resena que la base rechaza con `error`, y da lo que queda en pantalla. */
+async function publicarResena(error: unknown) {
+  const { sentry, stubs } = preparar(error);
   const pintor = pintorDeCliente();
   const { ReviewForm } = await cargarReal<{ ReviewForm: (props: Record<string, string>) => unknown }>(
     "app/(account)/historial/review/review-form.tsx",
@@ -286,26 +287,79 @@ test("la resena: si la base la rechaza, texto nuestro en el formulario y el deta
   await pantalla.tocar("5 estrellas");
   const [form] = buscarElementos(pantalla.arbol(), "form");
   await (form?.props?.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => undefined });
-  const pintado = JSON.stringify(pantalla.arbol());
+  return { pintado: JSON.stringify(pantalla.arbol()), sentry };
+}
+
+test("la resena: si la base la rechaza, texto nuestro en el formulario y el detalle en Sentry", async () => {
+  const { pintado, sentry } = await publicarResena(DEL_MOTOR);
   assert.match(pintado, /No se pudo publicar tu reseña\. Intenta de nuevo\./);
   assert.doesNotMatch(pintado, /violates|tabla_x/);
   comprobarReporte(sentry, "publicarResena");
 });
 
-test("las fotos del chat: si Storage falla, no se lanza su texto", async () => {
+test("la resena: si ya estaba publicada (dos pestañas, o una respuesta perdida), se dice eso", async () => {
+  const { pintado, sentry } = await publicarResena({
+    code: "23505", message: 'duplicate key value violates unique constraint "unique_review_per_sale"', details: null, hint: null,
+  });
+  assert.match(pintado, /Ya publicaste tu reseña de esta venta\./);
+  assert.equal(sentry.captureException.llamadas.length, 0);
+});
+
+const abrirFoto = async () => ({ width: 10, height: 10, close: () => undefined });
+
+/** Las fotos del chat, con un Storage que las rechaza. */
+async function fotosDelChat(createImageBitmap: () => Promise<unknown> = abrirFoto) {
   const { supabase, sentry, stubs } = preparar({ name: "StorageApiError", message: "The object exceeded the maximum allowed size", statusCode: "413" });
   const lienzo = { getContext: () => ({ drawImage: () => undefined }), toBlob: (listo: (b: Blob) => void) => listo(new Blob(["x"], { type: "image/webp" })) };
   const { subirAdjuntos } = await cargarReal<{ subirAdjuntos: Accion }>("lib/chat/attachments.ts", {
     stubs,
     globales: {
-      createImageBitmap: async () => ({ width: 10, height: 10, close: () => undefined }),
+      createImageBitmap,
       document: { createElement: () => ({ ...lienzo }) },
     },
   });
-  await assert.rejects(subirAdjuntos(supabase, OTRO, UID, [new File(["x"], "foto.png", { type: "image/png" })]), {
-    message: "no se pudo subir una de ellas. Intenta de nuevo.",
-  });
+  return { sentry, subir: () => subirAdjuntos(supabase, OTRO, UID, [new File(["x"], "foto.png", { type: "image/png" })]) };
+}
+
+test("las fotos del chat: si Storage falla, no se lanza su texto", async () => {
+  const { sentry, subir } = await fotosDelChat();
+  await assert.rejects(subir(), { message: "no se pudo subir una de ellas. Intenta de nuevo." });
   comprobarReporte(sentry, "subirAdjuntos");
+});
+
+test("las fotos del chat: una que el navegador no puede abrir se dice en español", async () => {
+  const { sentry, subir } = await fotosDelChat(async () => { throw new DOMException("The source image could not be decoded.", "InvalidStateError"); });
+  await assert.rejects(subir(), { message: "una de ellas no se pudo abrir. Elige otra." });
+  assert.equal(sentry.captureException.llamadas.length, 0, "un archivo dañado no es un fallo nuestro");
+});
+
+test("las fotos del muro: si Storage las rechaza, texto nuestro en el cuadro y el detalle en Sentry", async () => {
+  const { sentry, stubs } = preparar(null);
+  const pintor = pintorDeCliente();
+  const { PostComposer } = await cargarReal<{ PostComposer: (props: Record<string, unknown>) => unknown }>("components/comunidades/post-composer.tsx", {
+    aislarEntrada: { reales: ["@/lib/errores/traducir", "@/lib/observability/reportar", "@vicino/shared"] },
+    stubs: {
+      ...stubs,
+      react: pintor.react,
+      "@/lib/comunidades/media": {
+        MAX_IMAGENES_POR_PUBLICACION: 4,
+        admitirImagenes: (_antes: File[], nuevas: File[]) => ({ imagenes: nuevas, aviso: "" }),
+        subirImagenesComunidad: async () => { throw new Error(DEL_MOTOR.message); },
+      },
+    },
+  });
+  const cuadro = pintor.montar(PostComposer, {
+    placeholder: "Escribe", communityId: OTRO, autorId: UID, etiquetaBoton: "Publicar",
+    accionInteraccion: "publicar_post_comunidad", onEnviar: async () => null,
+  });
+  const [selector] = buscarPorProp(cuadro.arbol(), "type", "file");
+  (selector?.onChange as (e: unknown) => void)({ target: { files: [new File(["x"], "foto.png", { type: "image/png" })], value: "" } });
+  await cuadro.tocar("Publicar");
+  for (let i = 0; i < 5; i++) await new Promise((listo) => setImmediate(listo));
+  const pintado = JSON.stringify(cuadro.arbol());
+  assert.match(pintado, /No se pudieron subir las imágenes\. Vuelve a intentarlo\./);
+  assert.doesNotMatch(pintado, /violates|tabla_x/);
+  comprobarReporte(sentry, "subirFotosDelMuro");
 });
 
 // El formulario de vender no se puede montar aqui (arrastrar, mapa, video): se
@@ -316,6 +370,7 @@ test("ningun archivo de estos devuelve ni pinta el message de un error tal cual"
     "app/(account)/historial/review/review-form.tsx",
     "app/(marketplace)/vender/product-form.tsx",
     "lib/chat/attachments.ts",
+    "components/comunidades/post-composer.tsx",
   ];
   const crudo = /(?:return \{[^}]*(?:error|message): |setError\(|throw new Error\()[^;\n]*\b(?:error|err|insertError)\.message\b/;
   // Como mucho las que nadie pinta: completeOnboarding, getOrCreateChat, signInWithPassword y signUp.

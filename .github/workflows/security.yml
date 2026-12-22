@@ -531,6 +531,12 @@ jobs:
       - name: El aviso de una venta abre su chat
         run: pnpm exec tsx scripts/test-aviso-de-venta-sql.ts
 
+      # Quien publico una solicitud recibe un aviso cuando le hacen una oferta
+      # (20261222190000). Las ofertas entran con el rol del cliente, y si el aviso falla
+      # la oferta se guarda igual.
+      - name: El aviso de una oferta recibida
+        run: pnpm exec tsx scripts/test-aviso-de-oferta-sql.ts
+
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos
       # scripts es node:test; cada uno sale distinto de 0 al primer fallo. Las

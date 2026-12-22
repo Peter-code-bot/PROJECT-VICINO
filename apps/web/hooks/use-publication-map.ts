@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { mapResultSchema, type MapQuery, type MapResult } from "@vicino/shared";
+import { traducirError } from "@/lib/errores/traducir";
 
 /** A result belongs to one exact query. Clear it immediately on a filter/pan;
  * abort plus sequence protects against servers that complete after cancellation. */
@@ -31,7 +32,7 @@ export function usePublicationMap(query: MapQuery | null) {
         if (!parsed.success) throw new Error("No pudimos actualizar el mapa. Intenta de nuevo.");
         if (id === sequence.current && !abort.signal.aborted) setState({ key, attempt, data: parsed.data });
       } catch (error) {
-        if (id === sequence.current && !abort.signal.aborted) setState({ key, attempt, error: error instanceof Error ? error.message : "No pudimos actualizar el mapa." });
+        if (id === sequence.current && !abort.signal.aborted) setState({ key, attempt, error: traducirError(error, "No pudimos actualizar el mapa.") });
       } finally { clearTimeout(deadline); }
     }, 350);
     return () => { clearTimeout(timer); clearTimeout(deadline); abort.abort(); };

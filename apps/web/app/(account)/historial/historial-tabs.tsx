@@ -6,6 +6,7 @@ import { useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { HistorialData } from "@/lib/historial/data";
 import { HISTORIAL_PAGE_SIZE, historialHref, parseHistorialLocation, reviewHref, type HistorialTab } from "@/lib/historial/navigation";
+import { tituloAcordado } from "@/lib/historial/titulo-acordado";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
@@ -172,7 +173,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
               >
                 <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
                   <h3 className="min-w-0 flex-1 basis-40 font-medium text-sm text-[color:var(--fg)]">
-                    {product?.titulo ?? "Producto"}
+                    {product?.titulo ?? tituloAcordado(item.terms_snapshot) ?? "Publicación que ya no está visible"}
                   </h3>
                   <span className={cn("max-w-full", status.color)}>
                     {status.label}
@@ -210,7 +211,8 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                   <span className="min-w-0 max-w-full font-semibold text-sm text-[color:var(--fg)]">
                     {formatPrice(item.precio_acordado)}
-                    {item.cantidad > 1 && ` x${item.cantidad}`}
+                    {/* precio_acordado es el total de la venta, no el precio por pieza. */}
+                    {item.cantidad > 1 && ` total · ${item.cantidad} unidades`}
                   </span>
 
                   {canReview && (
