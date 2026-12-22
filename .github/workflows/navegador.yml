@@ -1,0 +1,84 @@
+name: Pruebas de navegador
+
+# Componentes reales pintados en Chrome, con las acciones de servidor, el mapa y
+# el puente nativo sustituidos: sin servidor, sin cuentas, sin red y sin
+# secretos. Hasta el 22-dic-2026 solo corrian si alguien se acordaba.
+#
+# Va en su propio archivo para correr en paralelo con security.yml. Alli los
+# pasos van en fila y el primero que falla detiene a los demas: asi un fallo de
+# un lado no tapa uno del otro.
+#
+# Chrome es el que ya trae ubuntu-latest: las cinco configuraciones piden
+# `channel: "chrome"`. No se baja ningun navegador.
+#
+# Una prueba nueva entra sola si se agrega al testMatch de una de estas cinco.
+# Las que necesitan servidor o cuentas (playwright.config.ts) no van aqui.
+
+on:
+  pull_request:
+    branches: [master, design]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: navegador-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  aisladas:
+    name: Componentes en Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: apps/web
+    env:
+      CAPTURAS: ${{ github.workspace }}/capturas-de-navegador
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Instalar dependencias
+        id: instalar
+        run: pnpm install --frozen-lockfile
+
+      # Cada grupo corre aunque falle el anterior, para ver todos los rojos de una
+      # vez; ninguno arranca si la instalacion no termino.
+      - name: Inicio, mapa, avisos y Administrar comunidad (1280 y 375)
+        run: pnpm exec playwright test -c playwright.frontend.config.ts --workers=3 --reporter=list,github --output "$CAPTURAS/frontend"
+
+      - name: Gestos, regreso y paneles del perfil (390, tactil)
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
+        run: pnpm exec playwright test -c playwright.gestures.config.ts --workers=3 --reporter=list,github --output "$CAPTURAS/gestos"
+
+      - name: Paneles de metricas (1280 y 375)
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
+        run: pnpm exec playwright test -c tests/behavior-metrics.playwright.config.ts --workers=3 --reporter=list,github --output "$CAPTURAS/metricas"
+
+      - name: Resenas (1280 y 375)
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
+        run: pnpm exec playwright test -c tests/reviews-ui.playwright.config.ts --workers=3 --reporter=list,github --output "$CAPTURAS/resenas"
+
+      - name: La app en el telefono (375, tactil)
+        if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
+        run: pnpm exec playwright test -c tests/app-movil.playwright.config.ts --workers=3 --reporter=list,github --output "$CAPTURAS/app-movil"
+
+      # Las capturas son de datos inventados en las propias pruebas.
+      - name: Guardar las capturas de lo que fallo
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-de-navegador
+          path: ${{ env.CAPTURAS }}
+          if-no-files-found: ignore
+          retention-days: 3
