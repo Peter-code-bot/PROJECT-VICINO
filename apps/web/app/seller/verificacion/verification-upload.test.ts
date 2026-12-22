@@ -79,8 +79,8 @@ async function montar(status: string, consentir: () => Promise<object> = async (
     guardados,
     casilla,
     marcar: () => (casilla().onChange as (evento: object) => Promise<void>)({ target: { checked: true } }),
-    elegir: async (archivo: object = { type: "image/jpeg", size: 1000 }) => {
-      const campo = buscarPorProp(arbol(), "id", "file-upload-selfie")[0]!;
+    elegir: async (archivo: object = { type: "image/jpeg", size: 1000 }, id = "file-upload-selfie") => {
+      const campo = buscarPorProp(arbol(), "id", id)[0]!;
       (campo.onChange as (evento: object) => void)({ target: { files: [archivo], value: "" } });
       await new Promise((seguir) => setTimeout(seguir, 5));
     },
@@ -93,7 +93,8 @@ async function montar(status: string, consentir: () => Promise<object> = async (
 test("a quien ya está aprobado no le pide las fotos que borramos nosotros", async () => {
   const aprobada = await montar("approved");
   assert.doesNotMatch(aprobada.leer(), /Documento requerido/);
-  assert.equal(aprobada.leer().match(/Ya la revisamos y la borramos por privacidad/g)?.length, 3);
+  // Sin decir que la revisamos: puede ser un documento que nunca envió.
+  assert.equal(aprobada.leer().match(/Tu cuenta ya está verificada: no hace falta subirla/g)?.length, 3);
   const pendiente = await montar("pending");
   assert.equal(pendiente.leer().match(/Documento requerido/g)?.length, 3);
 });
@@ -102,7 +103,7 @@ test("subir una foto con la verificación aprobada avisa antes que se pierde la 
   const pantalla = await montar("approved");
   await pantalla.elegir();
   assert.deepEqual([pantalla.subidas.llamadas, pantalla.guardados], [[], []], "primero pregunta");
-  assert.match(pantalla.aviso()!.cuerpo, /insignia/);
+  assert.match(pantalla.aviso()!.cuerpo, /insignia hasta que estén las tres fotos/);
   assert.match(pantalla.aviso()!.advertenciaExtra, /volverá a revisión/);
   pantalla.aviso()!.onCancelar();
   assert.equal(pantalla.aviso(), undefined);
@@ -114,6 +115,15 @@ test("subir una foto con la verificación aprobada avisa antes que se pierde la 
   assert.equal(pantalla.guardados[0]?.status, "pending");
   assert.equal(pantalla.aviso(), undefined, "el aviso se cierra");
 });
+
+for (const id of ["file-camera-selfie", "file-upload-ine_front", "file-camera-ine_front", "file-upload-ine_back", "file-camera-ine_back"]) {
+  test(`con la verificación aprobada también avisa ${id}`, async () => {
+    const pantalla = await montar("approved");
+    await pantalla.elegir(undefined, id);
+    assert.ok(pantalla.aviso());
+    assert.deepEqual(pantalla.subidas.llamadas, []);
+  });
+}
 
 test("una foto que no se puede subir se rechaza sin preguntar", async () => {
   const pantalla = await montar("approved");
@@ -137,7 +147,8 @@ for (const [caso, falla] of [
     let intentos = 0;
     const pantalla = await montar("none", () => (++intentos === 1 ? falla() : Promise.resolve({ success: true })));
     await pantalla.marcar();
-    assert.match(pantalla.leer(), /No pudimos confirmar tu autorización/);
+    // Next manda las acciones en fila: con la primera colgada, repetir no basta y hay que salir.
+    assert.match(pantalla.leer(), /No pudimos confirmar tu autorización.*sal de esta pantalla y vuelve a entrar/);
     assert.deepEqual([pantalla.casilla().disabled, pantalla.casilla().checked], [false, false]);
     await pantalla.marcar();
     assert.equal(pantalla.casilla().checked, true);
