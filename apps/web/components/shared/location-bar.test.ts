@@ -2,7 +2,11 @@
  * «Cerca de ti» tiraba el modo de precio al armar sus tarjetas: un servicio por
  * cotización decía «Consultar» en la tarjeta y «Cotización» al abrir la ficha.
  * Aquí se pintan la barra, el carrusel y la tarjeta reales.
+ *
+ * La tarjeta importa acciones de servidor, que cargan "server-only", y ese paquete no
+ * existe fuera de Next. El primer import lo resuelve a un módulo vacío: va antes que la barra.
  */
+import "../../lib/vidrio/pruebas/sin-server-only.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
