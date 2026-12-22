@@ -44,6 +44,7 @@ test("la vuelta sale de una lista cerrada: ni una ruta escrita a mano ni otro si
   assert.equal(rutaDeVuelta("disputas"), "/admin/disputes");
   assert.equal(rutaDeVuelta("usuarios-reportados"), "/admin/moderation/users");
   assert.equal(rutaDeVuelta("denuncias"), "/admin/moderation/critical");
+  assert.equal(rutaDeVuelta("contenido-oculto"), "/admin/moderation/hidden");
   for (const otra of [
     undefined,
     null,

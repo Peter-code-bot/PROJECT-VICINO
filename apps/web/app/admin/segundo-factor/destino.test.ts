@@ -95,6 +95,15 @@ async function avisosDe(volver: VueltaAlPanel, { aal = "aal1", rol = "admin", pe
       "@/lib/supabase/server": { createClient: async () => ({ ...cliente, auth: { ...cliente.auth, mfa } }) },
       "@/lib/admin/usuarios-del-panel": { leerUsuariosDelPanel: async () => ({ ok: false }) },
       "@/lib/admin/cuentas-internas": { leerCuentasInternas: async () => ({ ok: false }) },
+      // De lo oculto, solo restaurar una cuenta lo pide. Con alTope, su seccion sale aunque no haya ninguna.
+      "@/lib/admin/contenido-oculto": {
+        leerOcultos: async (tipo: string) => ({
+          fallo: false,
+          ocultos: tipo === "user" ? pendientes : [FILA],
+          reservados: 0,
+          alTope: true,
+        }),
+      },
       "@/components/admin/aviso-segundo-factor": { AvisoSegundoFactor: Aviso },
     },
   });
@@ -112,8 +121,10 @@ for (const volver of Object.keys(VUELTAS_AL_PANEL) as VueltaAlPanel[]) {
 }
 
 test("no se avisa a quien modera, que no suspende cuentas, ni donde no hay nada pendiente", async () => {
-  assert.equal((await avisosDe("usuarios-reportados", { rol: "moderator" })).length, 0);
-  for (const volver of ["disputas", "usuarios-reportados", "denuncias"] as const) {
+  for (const volver of ["usuarios-reportados", "contenido-oculto"] as const) {
+    assert.equal((await avisosDe(volver, { rol: "moderator" })).length, 0, volver);
+  }
+  for (const volver of ["disputas", "usuarios-reportados", "denuncias", "contenido-oculto"] as const) {
     assert.equal((await avisosDe(volver, { pendientes: [] })).length, 0, volver);
   }
 });

@@ -197,15 +197,17 @@ puede hacer lo que lo pide:
 | Acción | Además del segundo factor | Dónde se comprueba |
 |---|---|---|
 | Dar o quitar roles | clave del panel | servidor (la base solo acepta al servidor) |
-| Suspender o restaurar una cuenta, también con «Resolver y ocultar» | clave del panel | servidor y base |
+| Suspender o restaurar una cuenta, también con «Resolver y ocultar» y en «Contenido oculto» | clave del panel | servidor y base |
 | Registrar una denuncia presentada | clave del panel | servidor y base |
 | Resolver una disputa | — | servidor y base |
 | Ver las métricas de producto | — | servidor y base |
 
 En el servidor lo exige `apps/web/lib/admin/exigir-segundo-factor.ts`; en la
 base, `20261223100000_segundo_factor_acciones_admin.sql`. Una acción nueva de
-este tipo se añade en los dos sitios. Los agregados de `/admin/estadisticas`
-piden solo el rol (`actividad_panel_privada.es_admin_panel()`).
+este tipo se añade en los dos sitios. La página que la use enseña el aviso con
+el enlace y se apunta en `VUELTAS_AL_PANEL` (`apps/web/lib/admin/segundo-factor.ts`).
+Los agregados de `/admin/estadisticas` piden solo el rol
+(`actividad_panel_privada.es_admin_panel()`).
 
 **Sesiones:** al configurarlo se cierran las demás sesiones de esa cuenta.
 Desde entonces, una sesión nueva sin código dura 15 minutos, también en la app;

@@ -36,6 +36,7 @@ export const VUELTAS_AL_PANEL = {
   disputas: "/admin/disputes",
   "usuarios-reportados": "/admin/moderation/users",
   denuncias: "/admin/moderation/critical",
+  "contenido-oculto": "/admin/moderation/hidden",
 } as const;
 
 export type VueltaAlPanel = keyof typeof VUELTAS_AL_PANEL;

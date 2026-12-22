@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { formatDate, REPORT_REASON_LABELS, type ReportTargetType } from "@vicino/shared";
+import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
 import { leerOcultos, ULTIMOS_REPORTES, type LecturaDeOcultos, type Oculto } from "@/lib/admin/contenido-oculto";
+import { faltaSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { RestaurarOculto } from "./restaurar-oculto";
 
@@ -35,6 +37,11 @@ export default async function HiddenContentPage() {
   const conAlgo = lecturas.filter(
     ({ lectura }) => lectura.fallo || lectura.alTope || lectura.ocultos.length > 0 || lectura.reservados > 0,
   );
+  // De lo que se restaura aquí, solo una cuenta pide el segundo factor.
+  const hayCuentas = lecturas.some(
+    ({ tipo, lectura }) => tipo === "user" && !lectura.fallo && lectura.ocultos.length > 0,
+  );
+  const faltaFactor = hayCuentas && (await faltaSegundoFactor(supabase));
 
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
@@ -60,6 +67,11 @@ export default async function HiddenContentPage() {
         conAlgo.map(({ tipo, lectura }) => (
           <section key={tipo} className="space-y-3">
             <h2 className="text-sm font-semibold">{SECCIONES[tipo]}</h2>
+            {tipo === "user" && faltaFactor && (
+              <AvisoSegundoFactor volver="contenido-oculto">
+                Para restaurar una cuenta, verifica antes tu sesión con tu segundo factor.
+              </AvisoSegundoFactor>
+            )}
             <Lista tipo={tipo} lectura={lectura} />
           </section>
         ))
