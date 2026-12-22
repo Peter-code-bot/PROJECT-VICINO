@@ -1,5 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { loginPara } from "@/lib/auth/acceso-invitado";
+import { faltaElPerfil } from "@/lib/sesion-sin-perfil";
+import { createClient } from "@/lib/supabase/server";
+import { DeleteAccountSection } from "../configuracion/delete-account-section";
+import { LogoutSection } from "../configuracion/logout-section";
 
 export const metadata: Metadata = {
   title: "Eliminar cuenta | Delete account — VICINO",
@@ -8,7 +13,20 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-export default function EliminarCuentaPage() {
+const PANTALLA = "/eliminar-cuenta";
+
+/**
+ * La pagina publica de baja que piden las tiendas. Con la sesion abierta deja
+ * hacerla aqui mismo: es la unica pantalla a la que llegan quien no confirmo
+ * los documentos y quien se quedo a medio borrar.
+ */
+export default async function EliminarCuentaPage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const aMedias = user !== null && (await faltaElPerfil(supabase, user.id));
+
   return (
     <main className="mx-auto max-w-3xl px-4 py-10 md:py-16">
       <header className="mb-10 text-center">
@@ -20,9 +38,30 @@ export default function EliminarCuentaPage() {
         </p>
       </header>
 
+      {user && (
+        <section
+          aria-labelledby="baja-aqui"
+          className="mb-8 overflow-hidden rounded-2xl bg-[color:var(--sidebar-bg)] text-[color:var(--fg)]"
+        >
+          <div className="space-y-1 px-4 pb-1 pt-4">
+            <h2 id="baja-aqui" className="text-lg font-semibold">
+              {aMedias ? "Falta un paso para eliminar tu cuenta" : "Elimina tu cuenta desde aquí"}
+            </h2>
+            <p className="text-sm">
+              {aMedias
+                ? "Ya borramos tus datos, pero tu cuenta no se terminó de cerrar. Termínalo aquí."
+                : "Tienes la sesión abierta: no hace falta ir a Configuración."}
+            </p>
+          </div>
+          <DeleteAccountSection key={user.id} agrupado userId={user.id} />
+          {/* Sin perfil no se llega a /configuracion, donde vive este boton. */}
+          {aMedias && <LogoutSection userId={user.id} />}
+        </section>
+      )}
+
       <section
         aria-labelledby="es-heading"
-        className="rounded-lg border border-gray-200 bg-white p-6 md:p-8"
+        className="rounded-lg border border-gray-200 bg-white p-6 text-gray-900 md:p-8"
       >
         <h2 id="es-heading" className="text-2xl font-semibold">
           Español
@@ -50,6 +89,15 @@ export default function EliminarCuentaPage() {
           </li>
           <li>Tu cuenta y datos serán eliminados de inmediato.</li>
         </ol>
+        {!user && (
+          <p className="mt-2 text-gray-700">
+            También puedes hacerlo en esta misma página:{" "}
+            <Link href={loginPara(PANTALLA)} className="font-medium text-blue-600 underline">
+              inicia sesión
+            </Link>
+            .
+          </p>
+        )}
 
         <h3 className="mt-6 text-lg font-semibold">
           Opción 2 — Por correo electrónico
@@ -120,7 +168,7 @@ export default function EliminarCuentaPage() {
 
       <section
         aria-labelledby="en-heading"
-        className="mt-8 rounded-lg border border-gray-200 bg-white p-6 md:p-8"
+        className="mt-8 rounded-lg border border-gray-200 bg-white p-6 text-gray-900 md:p-8"
       >
         <h2 id="en-heading" className="text-2xl font-semibold">
           English
@@ -148,6 +196,15 @@ export default function EliminarCuentaPage() {
           </li>
           <li>Your account and data will be deleted immediately.</li>
         </ol>
+        {!user && (
+          <p className="mt-2 text-gray-700">
+            You can also do it on this page:{" "}
+            <Link href={loginPara(PANTALLA)} className="font-medium text-blue-600 underline">
+              sign in
+            </Link>
+            .
+          </p>
+        )}
 
         <h3 className="mt-6 text-lg font-semibold">Option 2 — By email</h3>
         <p className="mt-2 text-gray-700">
