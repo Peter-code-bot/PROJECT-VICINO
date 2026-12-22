@@ -1055,7 +1055,7 @@ export function VerificationUpload({
                   }
                   setConsiente(true);
                 } catch {
-                  setError("No pudimos confirmar tu autorización. Revisa tu conexión y marca la casilla otra vez.");
+                  setError("No pudimos confirmar tu autorización. Revisa tu conexión y marca la casilla otra vez. Si sigue igual, sal de esta pantalla y vuelve a entrar.");
                 } finally {
                   setGuardandoConsentimiento(false);
                 }
@@ -1196,7 +1196,7 @@ export function VerificationUpload({
                 ) : subido ? (
                   <p className="text-xs text-[color:var(--fg)]">Subido correctamente</p>
                 ) : status === "approved" ? (
-                  <p className="text-xs text-[color:var(--fg-dim)]">Ya la revisamos y la borramos por privacidad</p>
+                  <p className="text-xs text-[color:var(--fg-dim)]">Tu cuenta ya está verificada: no hace falta subirla</p>
                 ) : (
                   <p className="text-xs text-[color:var(--danger)]">Documento requerido</p>
                 )}
@@ -1295,7 +1295,7 @@ export function VerificationUpload({
           }
           cuerpo={
             cambioPendiente.destino === "subida"
-              ? "Perderás la insignia de verificado hasta que revisemos otra vez tus tres fotos."
+              ? "Perderás la insignia hasta que estén las tres fotos y las revisemos otra vez."
               : cambioPendiente.destino === "foto"
               ? "Tendrás que volver a subirla para completar tu verificación."
               : "Al hacerlo, eliminarás tus imágenes subidas y tendrás que volver a subirlas."
