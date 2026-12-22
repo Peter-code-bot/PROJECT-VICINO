@@ -541,6 +541,11 @@ jobs:
       - name: El aviso de una venta abre su chat
         run: pnpm exec tsx scripts/test-aviso-de-venta-sql.ts
 
+      # El panel de quien vende solo enseña las reseñas de sus clientes. El aviso de una que
+      # recibio por algo que compro abre su perfil (20261222224711).
+      - name: El aviso de una reseña abre la pantalla que la enseña
+        run: pnpm exec tsx scripts/test-aviso-de-resena-sql.ts
+
       # Quien publico una solicitud recibe un aviso cuando le hacen una oferta
       # (20261222190000). Las ofertas entran con el rol del cliente, y si el aviso falla
       # la oferta se guarda igual.

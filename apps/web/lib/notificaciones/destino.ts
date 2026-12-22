@@ -19,10 +19,11 @@ export function getNotificationHref(
       return data.chat_id ? `/chat/${data.chat_id}` : "/chat";
     case "sale_completed":
       return "/historial";
-    // Quien vende la abre en su panel, que es donde puede responderla. Al panel no entra
-    // quien no vende: su perfil enseña todas las reseñas que ha recibido.
+    // Quien vende la abre en su panel, que es donde puede responderla. El panel solo enseña
+    // las de sus clientes, y a el no entra quien no vende: el perfil enseña todas las que ha
+    // recibido. Los avisos guardados antes de 20261222224711 no dicen de que lado es.
     case "review_reminder":
-      return esVendedor ? "/seller/reviews" : "/perfil?tab=reviews";
+      return esVendedor && data.review_type !== "seller_to_buyer" ? "/seller/reviews" : "/perfil?tab=reviews";
     case "solicitud_oferta":
       return esUuid(data.request_id) ? `/solicitudes/${data.request_id}` : "/?feed=solicitudes";
     case "trust_upgrade":
