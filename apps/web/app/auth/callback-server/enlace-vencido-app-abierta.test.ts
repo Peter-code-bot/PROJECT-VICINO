@@ -196,6 +196,20 @@ test("con la pantalla en «revisa tu bandeja», cada enlace vencido avisa y deja
   assert.deepEqual(recuperar.pedidos, [CORREO, CORREO, CORREO]);
 });
 
+test("quien pidio varios enlaces sabe que solo sirve el ultimo, al pedirlo y al abrir uno viejo", async () => {
+  for (const sesion of [undefined, CORREO]) {
+    const app = telefono(sesion);
+    app.estado.ruta = "/forgot-password";
+    await app.cargar();
+    const recuperar = await app.abrirRecuperar();
+    recuperar.escribir(CORREO);
+    await recuperar.enviar();
+    assert.match(await recuperar.texto(), /Si pediste varios, solo sirve el más reciente\./);
+    await app.tocarEnlace(VENCIDO);
+    assert.match(await recuperar.texto(), /Si pediste varios, solo sirve el del correo más reciente\. Si era ese, pide otro/);
+  }
+});
+
 test("si el segundo envio no sale, dice por que y no «revisa tu bandeja»", async () => {
   const app = telefono();
   app.estado.ruta = "/forgot-password";
