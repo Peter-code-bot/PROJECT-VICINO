@@ -279,9 +279,9 @@ test("cada icono usado se pinta como el repo da por hecho", () => {
       `${nombre}: clases de serie «${deSerie.clases.join(" ")}»`,
     );
 
-    // Lo que la app les pasa: className en casi todos, size y strokeWidth en
-    // los de las barras, aria-label en las palomitas y las insignias, y un
-    // data-* en el selector de categorias.
+    // Lo que la app les pasa: className casi siempre, size y strokeWidth en
+    // algunos, aria-label en las palomitas del chat y en las insignias, y
+    // data-selected-indicator en los filtros de busqueda.
     const conProps = pintar(nombre, {
       className: "h-4 w-4 clase-de-prueba",
       size: 31,
