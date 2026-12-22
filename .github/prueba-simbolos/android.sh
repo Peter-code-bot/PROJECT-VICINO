@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # TEMPORAL: se borra antes de dejar listo el PR.
-# Arma la app de tienda con y sin el plugin de Sentry, compara los dos APK y mira que sube
-# con un Sentry de mentira. Sin secretos: la llave que firma y el token nacen y mueren aqui.
+# Que pasa si Sentry rechaza la subida: con que mensaje, si el AAB queda hecho y si se puede
+# repetir solo la subida. La comparacion con y sin el plugin ya paso en la ejecucion 51076214969.
 set -euo pipefail
 export JAVA_HOME="$JAVA_HOME_21_X64"
 RAIZ="$(git rev-parse --show-toplevel)"; AQUI="$RAIZ/.github/prueba-simbolos"
@@ -16,63 +16,31 @@ keytool -genkeypair -keystore "$RUNNER_TEMP/desechable.jks" -storepass "$CLAVE" 
   "$RUNNER_TEMP/desechable.jks" "$CLAVE" "$CLAVE" > android/keystore.properties )
 
 cd android
-S=app/build/outputs
-# Con la memoria del repo (1 GB), que es la de la laptop donde se compila de verdad.
-armar() {
-  local nombre="$1" t=$SECONDS; shift
-  if bash ./gradlew --console=plain "$@" > "$F/$nombre.log" 2>&1; then echo "$nombre: BUILD SUCCESSFUL en $((SECONDS - t)) s"
-  else echo "$nombre: BUILD FAILED en $((SECONDS - t)) s"; grep -nE "What went wrong|^\* |error|Error|sentry" "$F/$nombre.log" | head -30; return 1; fi
-}
-guardar() { cp "$S/apk/release/app-release.apk" "$F/$1.apk"; cp "$S/bundle/release/app-release.aab" "$F/$1.aab"; cp "$S/mapping/release/mapping.txt" "$F/$1.map"; }
-dependencias() { bash ./gradlew --console=plain -q :app:dependencies --configuration releaseRuntimeClasspath > "$F/dep-$1.txt" 2>/dev/null; }
-
-echo "== 1. control: como esta hoy en master"
-git fetch -q --depth=1 origin master
-cp build.gradle "$F/raiz.gradle"; cp app/build.gradle "$F/app.gradle"
-git show FETCH_HEAD:apps/web/android/build.gradle > build.gradle
-git show FETCH_HEAD:apps/web/android/app/build.gradle > app/build.gradle
-armar control :app:bundleRelease :app:assembleRelease; guardar control; dependencias control
-
-echo "== 2. con el cambio, sin token"
-cp "$F/raiz.gradle" build.gradle; cp "$F/app.gradle" app/build.gradle
-armar sin-token :app:bundleRelease :app:assembleRelease :app:assembleDebug; guardar nuevo; dependencias nuevo
-grep -iE "sentry" "$F/sin-token.log" | head -12 || true
-diff "$F/dep-control.txt" "$F/dep-nuevo.txt" && echo "dependencias de la app: iguales"
-grep -oE "io.sentry:[a-z-]+:[0-9.]+( -> [0-9.]+)?" "$F/dep-nuevo.txt" | sort -u
-
-python3 - "$F" <<'PY'
-import hashlib, sys, zipfile
-f = sys.argv[1]
-def contenido(p):
-    z = zipfile.ZipFile(p)
-    return {i.filename: hashlib.sha256(z.read(i)).hexdigest() for i in z.infolist()}
-for tipo in ("apk", "aab"):
-    a, b = contenido(f"{f}/control.{tipo}"), contenido(f"{f}/nuevo.{tipo}")
-    cambios = [(n, "nuevo" if n not in a else "falta" if n not in b else "cambia") for n in sorted(set(a) | set(b)) if a.get(n) != b.get(n)]
-    print(f"{tipo}: {len(a)} archivos antes, {len(b)} ahora; diferencias: {cambios}")
-    dex = [n for n in a if n.endswith('.dex')]
-    print(f"{tipo}: codigo identico: {all(a[n] == b.get(n) for n in dex)} ({len(dex)} dex)")
-mapas = [hashlib.sha256(open(f'{f}/{n}.map', 'rb').read()).hexdigest() for n in ('control', 'nuevo')]
-print("mapa de R8 identico:", mapas[0] == mapas[1])
-for tipo, ruta in (("apk", "assets/sentry-debug-meta.properties"), ("aab", "base/assets/sentry-debug-meta.properties")):
-    print(tipo, zipfile.ZipFile(f"{f}/nuevo.{tipo}").read(ruta).decode().strip().splitlines())
-debug = zipfile.ZipFile("app/build/outputs/apk/debug/app-debug.apk").namelist()
-print("la version de debug lleva la marca:", "assets/sentry-debug-meta.properties" in debug)
-PY
-
+AAB=app/build/outputs/bundle/release/app-release.aab
 falso() { node "$AQUI/sentry-falso.mjs" "$@" & FALSO=$!; sleep 1; }
 export SENTRY_URL=http://127.0.0.1:8787
-echo "== 3. con un token de mentira y un Sentry de mentira"
-falso "$F/recibido.jsonl"
-SENTRY_TOKEN_APPS=token-de-mentira armar con-token :app:bundleRelease
-kill "$FALSO"; cat "$F/recibido.jsonl"
-if grep -q "token-de-mentira" "$F/con-token.log"; then echo "OJO: el token sale en el registro de Gradle"; exit 1; fi
-ID="$(unzip -p "$F/nuevo.aab" base/assets/sentry-debug-meta.properties | sed -n 's/^io.sentry.ProguardUuids=//p')"
-grep -q "/projects/vicino-5r/capacitor/" "$F/recibido.jsonl"
-grep -q "$ID" "$F/recibido.jsonl" && echo "lo que sube lleva el identificador que va dentro de la app: $ID"
 
-echo "== 4. si Sentry lo rechaza"
-rm -f "$S/bundle/release/app-release.aab"
+echo "== 1. Sentry rechaza el token"
 falso "$F/rechazado.jsonl" rechaza
-SENTRY_TOKEN_APPS=token-de-mentira armar rechazado :app:bundleRelease || true
-kill "$FALSO"; ls -l "$S/bundle/release/" || true
+codigo=0; SENTRY_TOKEN_APPS=token-caducado bash ./gradlew --console=plain :app:bundleRelease > "$F/rechazado.log" 2>&1 || codigo=$?
+kill "$FALSO"
+echo "codigo de salida: $codigo"
+echo "--- lo que ve quien compila (final del registro)"; tail -32 "$F/rechazado.log"
+echo "--- peticiones que llegaron"; cat "$F/rechazado.jsonl"
+if grep -q "token-caducado" "$F/rechazado.log"; then echo "OJO: el token sale en el registro"; exit 1; fi
+if [ "$codigo" = 0 ]; then echo "MAL: la subida fallo y nadie se entera"; exit 1; fi
+if [ -f "$AAB" ]; then ls -l "$AAB"; jarsigner -verify "$AAB" | head -2; else echo "el AAB no quedo hecho"; fi
+antes="$(sha256sum "$AAB" 2>/dev/null | cut -c1-64 || true)"
+
+echo "== 2. con un token bueno, repetir SOLO la subida"
+falso "$F/repetido.jsonl"
+SENTRY_TOKEN_APPS=token-nuevo bash ./gradlew --console=plain :app:uploadSentryProguardMappingsRelease > "$F/repetido.log" 2>&1 || { tail -30 "$F/repetido.log"; exit 1; }
+kill "$FALSO"; tail -6 "$F/repetido.log"; cat "$F/repetido.jsonl"
+ID="$(unzip -p "$AAB" base/assets/sentry-debug-meta.properties | sed -n 's/^io.sentry.ProguardUuids=//p')"
+grep -q "$ID" "$F/repetido.jsonl" && echo "corresponde al AAB que ya estaba hecho: $ID"
+[ "$antes" = "$(sha256sum "$AAB" | cut -c1-64)" ] && echo "y el AAB no cambio"
+
+echo "== 3. sin token no se intenta subir nada y compila igual"
+falso "$F/sin.jsonl"
+bash ./gradlew --console=plain :app:bundleRelease > "$F/sin.log" 2>&1 || { tail -30 "$F/sin.log"; exit 1; }
+kill "$FALSO"; tail -3 "$F/sin.log"; [ ! -s "$F/sin.jsonl" ] && echo "ninguna peticion"
