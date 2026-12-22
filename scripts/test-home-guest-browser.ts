@@ -164,8 +164,10 @@ async function main() {
       const card = page.getByRole("link").filter({ has: page.getByRole("heading", { name: "Busco una silla", exact: true }) });
       // Con returnTo, al entrar se vuelve a la lista de Solicitudes y no al inicio.
       const detalle = `/solicitudes/${requestId}?returnTo=${encodeURIComponent("/?feed=solicitudes")}`;
-      await expect(card).toHaveAttribute("href", `/login?next=${encodeURIComponent(detalle)}`);
-      await card.click(); await assertLogin(detalle); pass("request card anchor carries exact detail context");
+      // Sale dos veces: en «Más recientes» y en la fila de su categoría. Las dos llevan al mismo sitio.
+      await expect(card.first()).toBeVisible();
+      for (const una of await card.all()) await expect(una).toHaveAttribute("href", `/login?next=${encodeURIComponent(detalle)}`);
+      await card.first().click(); await assertLogin(detalle); pass("request card anchor carries exact detail context");
 
       await mount("/?feed=comunidades&tab=descubrir");
       const community = page.locator("[data-guest-preview] article a").first();

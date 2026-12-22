@@ -53,7 +53,7 @@ async function main() {
       createRoot(document.getElementById('root')).render(React.createElement(location.pathname==='/native'?OAuthUrlListener:location.pathname==='/login'?LoginForm:location.pathname==='/forgot-password'?ForgotPassword:location.pathname==='/reset-password'?(()=>React.createElement(ResetPasswordForm,{destino:'/tecnologia/producto'})):['/guest','/'].includes(location.pathname)?GuestPage:RegisterForm));`,
       resolveDir: web, loader: "tsx" },
     bundle: true, platform: "browser", format: "iife", write: false, jsx: "automatic",
-    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"development"', "process.env.NEXT_PUBLIC_SITE_URL": '"https://app.invalid"' },
+    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env": "{}", "process.env.NODE_ENV": '"development"', "process.env.NEXT_PUBLIC_SITE_URL": '"https://app.invalid"' },
     plugins: [{ name: "browser-boundaries", setup(build: any) {
       build.onResolve({ filter: /.*/ }, (args: any) => Object.hasOwn(mocks, args.path) ? { path: args.path, namespace: "mock" } : undefined);
       build.onLoad({ filter: /.*/, namespace: "mock" }, (args: any) => ({ contents: mocks[args.path], loader: "js", resolveDir: web }));

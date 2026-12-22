@@ -112,6 +112,8 @@ async function main() {
     bundle: true, platform: "browser", format: "iife", write: false, jsx: "automatic",
     outfile: path.join(out, "s04b.js"),
     tsconfig: path.join(web, "tsconfig.json"), define: {
+      // Sin esto, un modulo que lea otra variable truena en el navegador y la pantalla sale vacia.
+      "process.env": "{}",
       "process.env.NODE_ENV": '"development"',
       "process.env.NEXT_PUBLIC_VICINO_BEHAVIOR_ATTRIBUTION_ENABLED": '"false"',
       "process.env.NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA": '"false"',

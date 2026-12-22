@@ -15,7 +15,7 @@ let passed = 0;
 async function bundle(contents: string, mocks: Record<string, string>, platform: "node" | "browser") {
   const result = await esbuild.build({ stdin: { contents, loader: "tsx", resolveDir: web }, bundle: true, write: false,
     platform, format: platform === "node" ? "cjs" : "iife", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"),
-    define: { "process.env.NODE_ENV": '"production"' }, plugins: [{ name: "boundaries", setup(b: any) {
+    define: { "process.env": "{}", "process.env.NODE_ENV": '"production"' }, plugins: [{ name: "boundaries", setup(b: any) {
       b.onResolve({ filter: /.*/ }, (a: any) => Object.hasOwn(mocks, a.path) ? { path: a.path, namespace: "fixture" } : undefined);
       b.onLoad({ filter: /.*/, namespace: "fixture" }, (a: any) => ({ contents: mocks[a.path], loader: "tsx", resolveDir: web }));
     } }] });

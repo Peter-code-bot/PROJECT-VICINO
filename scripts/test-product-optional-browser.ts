@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DELIVERY_OPTIONS, textoDeEntrega } from '../packages/shared/src/validators/product';
+import { loadChatTestFonts } from './lib/venta-chat-test-fonts.mjs';
 const web=path.resolve(__dirname,'../apps/web');
 const req=createRequire(path.join(web,'package.json'));
 const esbuild=req(req.resolve('esbuild',{paths:[req.resolve('tsx')]}));
@@ -66,9 +67,11 @@ async function main(){
  const cssFile=path.join(web,'app/globals.css');
  // These wrapper classes belong to the synthetic host, outside Tailwind's app scan.
  const {css}=await postcss([req('@tailwindcss/postcss')({base:web})]).process(readFileSync(cssFile,'utf8')+'\n@source inline("hidden lg:block lg:hidden");',{from:cssFile});
+ // Los anchos se miden con las letras de la app: con las del sistema, una palabra que cabe sale partida.
+ const fonts=await loadChatTestFonts(web);
  const server=createServer(async(r,s)=>{try{
  if(r.url==='/fixture.js'){s.setHeader('Content-Type','text/javascript');s.end(bundle.outputFiles[0].text);return;}
- if(r.url==='/fixture.css'){s.setHeader('Content-Type','text/css');s.end(css);return;}
+ if(r.url==='/fixture.css'){s.setHeader('Content-Type','text/css');s.end(css+'\n'+fonts.css);return;}
  if(r.url==='/action'){let body='';for await(const part of r)body+=part;const data=JSON.parse(body);const state=actions.reset();const result=await actions.invoke(data.name,...(data.id?[data.id]:[]),actions.form(Object.fromEntries(data.entries)));s.setHeader('Content-Type','application/json');s.end(JSON.stringify({result,record:state.record,writes:state.writes}));return;}
  s.end(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><body><main id="root"></main><script>window.f={view:'detail',product:{},reports:[]}</script><script src="/fixture.js"></script></body></html>`);
  }catch(e){s.statusCode=500;s.end(String(e));}});
@@ -136,6 +139,7 @@ async function main(){
  for(const label of [...DELIVERY_OPTIONS.map(o=>o.label),...['pickup','envio','ambos'].map(v=>textoDeEntrega(v)!)]){
  await page.evaluate(deliveryLabel=>(window as any).f.mount({view:'detail',deliveryLabel,product:{tipo:'producto',descripcion:'',estado:'como_nuevo',color:'Verde'}}),label);
  await expect(page.locator('#mobile').getByText(label,{exact:true})).toBeVisible();
+ await page.evaluate(()=>document.fonts.ready);
  broken.push(...await page.locator('#mobile .grid.product-card-custom').evaluate(brokenWords));
  }
  assert.deepEqual(broken,[],`${width}px`);pass(`${engineName} ${width}px delivery options keep their words whole`);
