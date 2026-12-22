@@ -1,12 +1,12 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
 // Comprueba 20261223140000_publicacion_de_comunidad_al_eliminar: al eliminar una publicacion o
-// un comentario, lo que esta en revision por seguridad infantil se conserva oculto, y se
-// termina de quitar al desestimar el ultimo de esos reportes.
+// un comentario, lo que esta en revision por seguridad infantil se conserva oculto, lo lee un
+// admin, y se termina de quitar al desestimar el ultimo de esos reportes.
 //
 // Las tablas, politicas, disparadores y funciones salen de las migraciones
-// (lib/pglite-reportes.ts). Cada comprobacion corre en una transaccion que se deshace. Lo que
-// pasa con un reporte que entra a la vez no se prueba: PGlite tiene una sola conexion.
+// (lib/pglite-reportes.ts). Cada comprobacion corre en una transaccion que se deshace. PGlite
+// tiene una sola conexion: de lo que pasa a la vez solo se prueba que se tomen las filas.
 //
 //   pnpm exec tsx scripts/test-publicacion-de-comunidad-al-eliminar-sql.ts
 import assert from "node:assert/strict";
@@ -21,7 +21,11 @@ import { crearBaseDeReportes } from "./lib/pglite-reportes";
 const NOMBRE = "20261223140000_publicacion_de_comunidad_al_eliminar";
 const MIGRACION = `supabase/migrations/${NOMBRE}.sql`;
 const REVERSION = `docs/rollback/${NOMBRE}_rollback.sql`;
-const FUNCION = "public.eliminar_publicacion_comunidad(uuid)";
+const FUNCIONES = [
+  "public.eliminar_publicacion_comunidad(uuid)",
+  "public.fijar_publicacion_comunidad(uuid,boolean)",
+  "vicino_guard.reporte_con_contenido()",
+];
 const POLITICA = "publicaciones: solo dentro de mi comunidad";
 
 /** Las que van antes, en su orden. */
@@ -34,12 +38,15 @@ const PREVIAS = [
   "20261222160000_reportes_comprobados",
   "20261222170000_restauracion_y_resenas",
   "20261222230000_reportes_ritmo_por_motivo",
+  "20261223150000_seguridad_infantil_lo_decide_un_admin",
 ].map((nombre) => `supabase/migrations/${nombre}.sql`);
 
 const ELIMINAR = "select public.eliminar_publicacion_comunidad($1) as r";
 const RESTAURAR = "select public.moderate_set_content_hidden('community_post', $1, false)";
 const CERRAR = "select public.moderate_resolve_report_atomic($1, $2, false, null)";
 const DESESTIMAR_TODOS = "select public.moderate_dismiss_reports_for_target_atomic('community_post', $1)";
+const REPORTAR = "insert into public.reports (reporter_id, target_type, target_id, reason) values ($1, 'community_post', $2, 'spam')";
+const FIJAR = "select public.fijar_publicacion_comunidad($1, $2) as r";
 const INFANTIL = { motivo: "child_safety" };
 
 /** Como queda lo que se conserva, segun de que publicacion cuelgue. */
@@ -122,15 +129,16 @@ async function main() {
     const antes = { estado: await estado(db), forma: await forma() };
 
     await check("si la funcion o la politica vivas no son las conocidas, se niega y no deja nada a medias", async () => {
-      const { rows } = await db.query<{ definicion: string }>("select pg_get_functiondef($1::regprocedure) as definicion", [FUNCION]);
-      const definicion = rows[0]?.definicion ?? "";
+      const { rows } = await db.query<{ definicion: string }>(
+        "select pg_get_functiondef(f::regprocedure) as definicion from unnest($1::text[]) as f", [FUNCIONES]);
       const lectura = await politica();
       const cambios = [
-        [definicion.replace("BEGIN", "BEGIN -- otra version"), definicion],
+        ...rows.map(({ definicion }) => [definicion.replace("BEGIN", "BEGIN -- otra version"), definicion]),
         [`alter policy "${POLITICA}" on public.community_posts using (is_hidden = false)`,
           `alter policy "${POLITICA}" on public.community_posts using (${lectura})`],
-      ] as const;
-      for (const [otra, laDeSiempre] of cambios) {
+      ];
+      assert.equal(cambios.length, FUNCIONES.length + 1);
+      for (const [otra = "", laDeSiempre = ""] of cambios) {
         await db.exec(otra);
         const cambiada = await estado(db);
         await assert.rejects(aplicar(db, MIGRACION), /no es la conocida/);
@@ -163,14 +171,87 @@ async function main() {
       assert.deepEqual([await eliminar(ana, id), await eliminar(beto, respuesta)], [false, false], "para ellos ya no existe");
     });
 
-    await prueba("lo que se conserva solo lo lee el equipo", async () => {
+    await prueba("lo que se conserva solo lo lee un admin", async () => {
       const id = await nuevaPublicacion(db, comunidad, ana);
       const respuesta = await comentario(id, beto);
       await infantil(caro, id);
       assert.equal(await lee(ana, id), 1, "oculta, su autora la sigue leyendo");
       await eliminar(ana, id);
-      for (const quien of [ana, beto, caro, manda]) assert.equal(await lee(quien, id, respuesta), 0);
-      for (const quien of [equipo, admin]) assert.equal(await lee(quien, id, respuesta), 2);
+      for (const quien of [ana, beto, caro, manda, equipo]) assert.equal(await lee(quien, id, respuesta), 0);
+      assert.equal(await lee(admin, id, respuesta), 2);
+    });
+
+    await prueba("lo reportado por seguridad infantil lo lee un admin; lo demas, todo el equipo", async () => {
+      // En una comunidad privada: un moderador que no es miembro solo lee por serlo.
+      const privada = await nuevaComunidad(db, manda, { privada: true });
+      const casos: Array<[string, boolean, (id: string) => Promise<unknown>]> = [
+        ["sin reportes", true, async () => undefined],
+        ["oculta por otro motivo", true, async (id) => {
+          await nuevoReporte(db, caro, "community_post", id);
+          await db.query("update public.community_posts set is_hidden = true where id = $1", [id]);
+        }],
+        ["reportada la cuenta de su autora", true, () => nuevoReporte(db, caro, "user", ana, INFANTIL)],
+        ["reportada por seguridad infantil", false, (id) => infantil(caro, id)],
+        ["con ese reporte ya cerrado", false, async (id) => cerrar(await infantil(caro, id), "dismissed")],
+        ["todavia a la vista", false, async (id) => {
+          await gastaSuTope(dani);
+          await infantil(dani, id);
+          assert.equal((await fila(id))?.oculta, false);
+        }],
+      ];
+      for (const [caso, loLeeElEquipo, preparar] of casos) {
+        const id = await nuevaPublicacion(db, privada, ana);
+        await preparar(id);
+        assert.deepEqual([await lee(equipo, id), await lee(admin, id)], [loLeeElEquipo ? 1 : 0, 1], caso);
+      }
+      const evento = await nuevoEvento(db, manda, privada);
+      assert.equal(await lee(equipo, evento.hilo), 1);
+      await nuevoReporte(db, caro, "community_event", evento.id, INFANTIL);
+      assert.deepEqual([await lee(equipo, evento.hilo), await lee(admin, evento.hilo)], [0, 1], "un evento y su hilo son uno");
+    });
+
+    await prueba("eliminada, a cualquiera se le contesta lo mismo que si no existiera", async () => {
+      const id = await nuevaPublicacion(db, comunidad, ana);
+      const suyo = await comentario(id, beto);
+      await infantil(caro, id);
+      await eliminar(ana, id);
+      const contesta = async (quien: string, cual: string) => {
+        const llamadas: Array<[string, unknown[]]> = [
+          [REPORTAR, [quien, cual]], [FIJAR, [cual, true]], [FIJAR, [cual, false]], [ELIMINAR, [cual]],
+          ["select public.publicar_en_comunidad($1, 'Otro comentario', $2)", [comunidad, cual]],
+          ["select cuerpo from public.community_posts where id = $1", [cual]],
+        ];
+        const respuestas: unknown[] = [];
+        for (const [sql, parametros] of llamadas) {
+          respuestas.push(await comoUsuario(db, quien, async () => {
+            await db.exec("savepoint llamada");
+            const respuesta = await db.query(sql, parametros).then(
+              ({ rows }) => rows,
+              ({ code, message }: { code: string; message: string }) => `${code} ${message}`,
+            );
+            await db.exec("rollback to savepoint llamada");
+            return respuesta;
+          }));
+        }
+        return respuestas;
+      };
+      const siNoExistiera = await contesta(ana, randomUUID());
+      assert.deepEqual(siNoExistiera.map((r) => (typeof r === "string" ? r.slice(0, 5) : r)),
+        ["PT404", "P0002", "P0002", [{ r: { borrado: false } }], "P0002", []]);
+      for (const quien of [ana, beto, dani, manda]) {
+        for (const cual of [id, suyo]) assert.deepEqual(await contesta(quien, cual), siNoExistiera);
+      }
+    });
+
+    await prueba("oculta y sin eliminar, se sigue reportando y se quita de las fijadas", async () => {
+      const id = await nuevaPublicacion(db, comunidad, ana);
+      const fijar = async (si: boolean) => (await comoUsuario(db, manda, () => db.query(FIJAR, [id, si]))).rows;
+      assert.deepEqual(await fijar(true), [{ r: { fijada: true } }]);
+      await infantil(caro, id);
+      assert.equal((await fila(id))?.oculta, true);
+      await comoUsuario(db, dani, () => db.query(REPORTAR, [dani, id]));
+      await comoUsuario(db, ana, () => rechaza(db, REPORTAR, [ana, id], "PT403", /tu propio contenido/));
+      assert.deepEqual(await fijar(false), [{ r: { fijada: false } }]);
     });
 
     await prueba("lo que se conserva no se restaura, ni por un admin", async () => {
@@ -271,6 +352,34 @@ async function main() {
       assert.equal((await reporte(dos))?.estado, "dismissed");
     });
 
+    await prueba("lo que se conserva no lo suelta un moderador", async () => {
+      const id = await nuevaPublicacion(db, comunidad, ana);
+      const abierto = await infantil(caro, id);
+      await eliminar(ana, id);
+      await comoUsuario(db, equipo, async () => {
+        await rechaza(db, CERRAR, [abierto, "dismissed"], "42501", /seguridad infantil/);
+        await rechaza(db, DESESTIMAR_TODOS, [id], "42501", /seguridad infantil/);
+      });
+      assert.deepEqual(await fila(id), conservada());
+    });
+
+    await prueba("al desestimar, toma la publicacion y sus comentarios antes de mirar si ya la eliminaron", async () => {
+      const id = await nuevaPublicacion(db, comunidad, ana);
+      const suyo = await comentario(id, beto);
+      const evento = await nuevoEvento(db, manda, comunidad);
+      const abiertos = [await infantil(caro, id), await infantil(caro, evento.hilo)];
+      // xmax cambia cuando otra subtransaccion toma la fila.
+      const tomas = async () => (await db.query<{ id: string; toma: string }>(
+        "select id, xmax::text as toma from public.community_posts where id = any($1::uuid[])", [[id, suyo, evento.hilo]],
+      )).rows;
+      const antes = new Map((await tomas()).map((f) => [f.id, f.toma]));
+      await db.exec("savepoint desestimar");
+      for (const abierto of abiertos) await cerrar(abierto, "dismissed");
+      const tomadas = (await tomas()).filter((f) => f.toma !== antes.get(f.id)).map((f) => f.id).sort();
+      // El hilo de un evento no se conserva, y eliminarlo espera a las filas de reports.
+      assert.deepEqual(tomadas, [id, suyo].sort());
+    });
+
     await prueba("todos de una vez, tambien; con uno confirmado, no", async () => {
       for (const confirmado of [false, true]) {
         const id = await nuevaPublicacion(db, comunidad, ana);
@@ -324,13 +433,14 @@ async function main() {
       assert.deepEqual(await fila(id), { oculta: false, eliminada: false, madre: null, comentarios: 0 });
     });
 
-    await check("las piezas nuevas no las ejecuta ninguna sesion", async () => {
+    await check("de las piezas nuevas, una sesion solo ejecuta la que llama la politica", async () => {
       const { rows } = await db.query<{ quien: string }>(
         `select rol || ' ' || f as quien
            from unnest(array['anon', 'authenticated', 'service_role']) as rol,
-                unnest(array['vicino_guard.quitar_publicacion(uuid)', 'vicino_guard.reporte_suelta_publicacion()']) as f
+                unnest(array['vicino_guard.quitar_publicacion(uuid,boolean)', 'vicino_guard.reporte_suelta_publicacion()',
+                             'vicino_guard.publicacion_solo_para_admin(uuid)']) as f
           where has_function_privilege(rol, f, 'EXECUTE')`);
-      assert.deepEqual(rows, []);
+      assert.deepEqual(rows, [{ quien: "authenticated vicino_guard.publicacion_solo_para_admin(uuid)" }]);
     });
 
     await check("con algo conservado, la reversion deja la marca y su regla", async () => {

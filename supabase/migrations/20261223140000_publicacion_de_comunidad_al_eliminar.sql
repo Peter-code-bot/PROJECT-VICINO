@@ -1,18 +1,16 @@
 -- Al eliminar una publicacion o un comentario de comunidad, lo que esta en revision por
--- seguridad infantil se conserva oculto.
+-- seguridad infantil se conserva oculto, y lo lee un admin.
 --
 -- Que queda:
 --   1. eliminar_publicacion_comunidad quita lo mismo que siempre, salvo lo que tenga un
 --      reporte de seguridad infantil sin desestimar. Eso se queda oculto y con la fecha en
 --      eliminada_at: una publicacion, con sus comentarios; un comentario, el solo.
---   2. Lo que lleva esa fecha no se puede restaurar, y quien lo escribio ya no lo lee. Lo lee
---      el equipo, como todo lo que esta oculto.
---   3. Al desestimar el ultimo de esos reportes, se termina de quitar.
---   4. Una cuenta suspendida no elimina, igual que no publica.
+--   2. Lo que lleva esa fecha no se puede restaurar.
+--   3. Lo que se reporto por seguridad infantil lo lee un admin, que es quien lo decide.
+--   4. Al desestimar el ultimo de esos reportes, se termina de quitar.
+--   5. Una cuenta suspendida no elimina, igual que no publica.
 --
--- Que NO cambia: quien puede eliminar ni la respuesta que recibe; el hilo de un evento, cuyos
--- reportes pasan al evento (20261222170000); los reportes por otros motivos; la baja de una
--- cuenta; ninguna fila.
+-- La respuesta de eliminar es la de siempre, y ninguna fila cambia al aplicar esto.
 --
 -- Orden con la app: ninguno. El panel explica con su propio texto que algo asi no se restaura;
 -- sin ese texto dice "No se pudo restaurar la publicacion.".
@@ -24,31 +22,43 @@
 SET LOCAL lock_timeout = '5s';
 
 -- ---------------------------------------------------------------------------
--- 0. La funcion y la politica que cambian son las conocidas
+-- 0. Las funciones y la politica que cambian son las conocidas
 -- ---------------------------------------------------------------------------
 DO $preflight$
 DECLARE
+  v record;
   v_vivo text;
 BEGIN
   IF to_regprocedure('vicino_guard.reportado_por_seguridad_infantil(text,uuid)') IS NULL THEN
     RAISE EXCEPTION 'falta aplicar 20261222170000_restauracion_y_resenas';
   END IF;
 
-  -- md5 del cuerpo sin retornos de carro: el vigente el 22-dic-2026 y el de este archivo.
-  SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_vivo
-    FROM pg_proc p
-   WHERE p.oid = to_regprocedure('public.eliminar_publicacion_comunidad(uuid)');
-  IF v_vivo IS NULL OR v_vivo NOT IN ('050763efba6284bdcd14322f8fbb5d7d', 'ce0c0ff8080eafb0cefb663b8525a094') THEN
-    RAISE EXCEPTION 'public.eliminar_publicacion_comunidad(uuid) no es la conocida (%): parte de su cuerpo vivo y rehaz esta migracion',
-      coalesce(v_vivo, 'no existe');
-  END IF;
+  -- md5 de cada cuerpo sin retornos de carro: el vigente el 22-dic-2026 y el de este archivo.
+  FOR v IN
+    SELECT * FROM (VALUES
+      ('public.eliminar_publicacion_comunidad(uuid)',
+       '050763efba6284bdcd14322f8fbb5d7d', 'ce0c0ff8080eafb0cefb663b8525a094'),
+      ('public.fijar_publicacion_comunidad(uuid,boolean)',
+       '929f53a2620a2edb97e65267fdffb606', '19352cdcfceed6bd782a246234e4efa6'),
+      ('vicino_guard.reporte_con_contenido()',
+       '7176d1f782684eb0b3d92efcfbc61dbf', 'b15ba01feb4a2bc32203e6384cf62d60')
+    ) AS t (firma, vigente, nueva)
+  LOOP
+    SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_vivo
+      FROM pg_proc p
+     WHERE p.oid = to_regprocedure(v.firma);
+    IF v_vivo IS DISTINCT FROM v.vigente AND v_vivo IS DISTINCT FROM v.nueva THEN
+      RAISE EXCEPTION '% no es la conocida (%): parte de su cuerpo vivo y rehaz esta migracion',
+        v.firma, coalesce(v_vivo, 'no existe');
+    END IF;
+  END LOOP;
 
   SELECT pg_get_expr(p.polqual, p.polrelid) INTO v_vivo
     FROM pg_policy p
    WHERE p.polrelid = 'public.community_posts'::regclass
      AND p.polname = 'publicaciones: solo dentro de mi comunidad';
   IF v_vivo IS NULL
-     OR (md5(v_vivo) <> 'fdf9493d036e2038930bf6852e728fc4' AND v_vivo NOT LIKE '%eliminada_at IS NULL%') THEN
+     OR (md5(v_vivo) <> 'fdf9493d036e2038930bf6852e728fc4' AND v_vivo NOT LIKE '%publicacion_solo_para_admin%') THEN
     RAISE EXCEPTION 'la politica de lectura de community_posts no es la conocida (%): parte de la viva y rehaz esta migracion',
       coalesce(md5(v_vivo), 'no existe');
   END IF;
@@ -74,14 +84,35 @@ END
 $regla$;
 
 COMMENT ON COLUMN public.community_posts.eliminada_at IS
-  'Cuando la elimino quien podia. Solo la llevan las que se conservan por un reporte de seguridad infantil sin desestimar, y sus comentarios: siempre ocultas (community_posts_eliminada_oculta), sin restaurar y sin que las lea quien las escribio. La escribe vicino_guard.quitar_publicacion.';
+  'Cuando la elimino quien podia. Solo la llevan las que se conservan por un reporte de seguridad infantil sin desestimar, y sus comentarios: siempre ocultas (community_posts_eliminada_oculta), sin restaurar y solo las lee un admin. La escribe vicino_guard.quitar_publicacion.';
 
--- La de 20260912230000, con la fecha en la rama de quien la escribio.
+-- La pregunta la politica por cada fila que solo leeria por ser moderador.
+CREATE OR REPLACE FUNCTION vicino_guard.publicacion_solo_para_admin(p_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT vicino_guard.reportado_por_seguridad_infantil('community_post', p_id);
+$function$;
+
+REVOKE ALL ON FUNCTION vicino_guard.publicacion_solo_para_admin(uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION vicino_guard.publicacion_solo_para_admin(uuid) TO authenticated;
+
+COMMENT ON FUNCTION vicino_guard.publicacion_solo_para_admin(uuid) IS
+  'true si esa publicacion o comentario se reporto por seguridad infantil (vicino_guard.reportado_por_seguridad_infantil): la lee y la decide un admin. La llama la politica de lectura de community_posts.';
+
+-- La de 20260912230000, con la fecha y con lo que solo lee un admin.
 ALTER POLICY "publicaciones: solo dentro de mi comunidad" ON public.community_posts
   USING (
     (author_id = (select auth.uid()) and eliminada_at is null)
     or (select public.has_role((select auth.uid()), 'admin'::app_role))
-    or (select public.has_role((select auth.uid()), 'moderator'::app_role))
+    or (
+      (select public.has_role((select auth.uid()), 'moderator'::app_role))
+      and eliminada_at is null
+      and not vicino_guard.publicacion_solo_para_admin(id)
+    )
     or (
       is_hidden = false
       and (
@@ -101,7 +132,7 @@ ALTER POLICY "publicaciones: solo dentro de mi comunidad" ON public.community_po
 -- ---------------------------------------------------------------------------
 -- 2. Quitar una publicacion o un comentario, conservando lo que esta en revision
 -- ---------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION vicino_guard.quitar_publicacion(p_id uuid)
+CREATE OR REPLACE FUNCTION vicino_guard.quitar_publicacion(p_id uuid, p_solo_conservada boolean DEFAULT false)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path = ''
@@ -115,6 +146,19 @@ BEGIN
   PERFORM 1 FROM public.community_posts p WHERE p.id = p_id FOR UPDATE;
   -- El comentario que haya entrado en medio. Con la publicacion tomada ya no entra otro.
   PERFORM 1 FROM public.community_posts p WHERE p.parent_post_id = p_id ORDER BY p.id FOR UPDATE;
+
+  -- Con las filas tomadas: quien la este eliminando a la vez ya termino. Un comentario de una
+  -- publicacion que tambien se conserva se va con ella.
+  IF p_solo_conservada AND NOT EXISTS (
+    SELECT 1
+      FROM public.community_posts p
+      LEFT JOIN public.community_posts m ON m.id = p.parent_post_id
+     WHERE p.id = p_id
+       AND p.eliminada_at IS NOT NULL
+       AND m.eliminada_at IS NULL
+  ) THEN
+    RETURN;
+  END IF;
 
   SELECT array_agg(p.id) INTO v_en_revision
     FROM public.community_posts p
@@ -151,11 +195,11 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION vicino_guard.quitar_publicacion(uuid)
+REVOKE ALL ON FUNCTION vicino_guard.quitar_publicacion(uuid, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
 
-COMMENT ON FUNCTION vicino_guard.quitar_publicacion(uuid) IS
-  'Quita una publicacion, con sus comentarios, o un comentario. Lo que tenga un reporte de child_safety sin desestimar se queda oculto y con fecha en eliminada_at: una publicacion, con sus comentarios; un comentario de una publicacion que si se quita, suelto. El hilo de un evento se quita siempre: sus reportes pasan al evento. No comprueba permisos: lo hace eliminar_publicacion_comunidad. Ninguna sesion la puede ejecutar.';
+COMMENT ON FUNCTION vicino_guard.quitar_publicacion(uuid, boolean) IS
+  'Quita una publicacion, con sus comentarios, o un comentario. Lo que tenga un reporte de child_safety sin desestimar se queda oculto y con fecha en eliminada_at: una publicacion, con sus comentarios; un comentario de una publicacion que si se quita, suelto. Con p_solo_conservada no toca lo que nadie ha eliminado. No comprueba permisos: lo hace eliminar_publicacion_comunidad. Ninguna sesion la puede ejecutar.';
 
 -- Cuerpo de 20260912200000, con la cuenta suspendida, lo ya eliminado y la funcion de arriba.
 CREATE OR REPLACE FUNCTION public.eliminar_publicacion_comunidad(p_post_id uuid)
@@ -225,16 +269,10 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 BEGIN
-  -- Un comentario de una publicacion que tambien se conserva se va con ella.
-  IF EXISTS (
-    SELECT 1
-      FROM public.community_posts p
-      LEFT JOIN public.community_posts m ON m.id = p.parent_post_id
-     WHERE p.id = NEW.target_id
-       AND p.eliminada_at IS NOT NULL
-       AND m.eliminada_at IS NULL
-  ) THEN
-    PERFORM vicino_guard.quitar_publicacion(NEW.target_id);
+  -- El hilo de un evento no se conserva, y quien lo elimina toma la publicacion y luego sus
+  -- reportes: aqui seria al reves.
+  IF NOT EXISTS (SELECT 1 FROM public.community_events e WHERE e.post_id = NEW.target_id) THEN
+    PERFORM vicino_guard.quitar_publicacion(NEW.target_id, true);
   END IF;
   RETURN NULL;
 END;
@@ -256,23 +294,189 @@ CREATE OR REPLACE TRIGGER trg_reports_suelta_publicacion
   EXECUTE FUNCTION vicino_guard.reporte_suelta_publicacion();
 
 -- ---------------------------------------------------------------------------
--- 4. Comprobar que quedo asi. Si algo no cuajo, revienta y se deshace todo
+-- 4. Lo eliminado ya no se reporta ni se fija: los cuerpos de 20261222160000 y
+--    20261214120000, con la fecha
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION vicino_guard.reporte_con_contenido()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ VOLATILE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_autor uuid;
+BEGIN
+  -- A nombre de otra persona lo rechaza la politica de reports, que se evalua
+  -- despues.
+  IF auth.uid() IS NULL OR NEW.reporter_id IS DISTINCT FROM auth.uid() THEN
+    RETURN NEW;
+  END IF;
+
+  -- No se mira si quien reporta lo ve ahora. Con KEY SHARE, quien lo quiera borrar
+  -- espera a que el reporte quede guardado y ya lo encuentra. Una resena es de quien
+  -- la escribio: quien la recibio la puede reportar.
+  CASE NEW.target_type::text
+    WHEN 'listing' THEN
+      SELECT x.creador_id INTO v_autor
+        FROM public.products_services x WHERE x.id = NEW.target_id FOR KEY SHARE;
+    WHEN 'user' THEN
+      SELECT x.id INTO v_autor
+        FROM public.profiles x WHERE x.id = NEW.target_id FOR KEY SHARE;
+    WHEN 'review' THEN
+      SELECT x.reviewer_id INTO v_autor
+        FROM public.reviews x WHERE x.id = NEW.target_id FOR KEY SHARE;
+    WHEN 'message' THEN
+      SELECT x.autor_id INTO v_autor
+        FROM public.messages x
+        JOIN public.chats c ON c.id = x.chat_id
+       WHERE x.id = NEW.target_id
+         AND NEW.reporter_id IN (c.comprador_id, c.vendedor_id)
+         FOR KEY SHARE OF x;
+    WHEN 'community_post' THEN
+      SELECT x.author_id INTO v_autor
+        FROM public.community_posts x
+       WHERE x.id = NEW.target_id AND x.eliminada_at IS NULL FOR KEY SHARE;
+    WHEN 'community_event' THEN
+      -- Su fila no se toma: quien lo edita la pide despues de la llave de mando, y
+      -- ocultarlo pide esa llave mas adelante. Tampoco se borra suelto: se va con su
+      -- comunidad.
+      SELECT x.creado_por INTO v_autor
+        FROM public.community_events x WHERE x.id = NEW.target_id;
+    ELSE
+      RAISE EXCEPTION 'target_type sin regla: %', NEW.target_type USING ERRCODE = '22023';
+  END CASE;
+
+  -- PostgREST convierte PT404 y PT403 en ese status, y /api/reports muestra
+  -- estos textos.
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'El contenido reportado no existe o fue eliminado.' USING ERRCODE = 'PT404';
+  END IF;
+  IF v_autor = NEW.reporter_id THEN
+    RAISE EXCEPTION 'No puedes reportar tu propio contenido.' USING ERRCODE = 'PT403';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+create or replace function public.fijar_publicacion_comunidad(p_post_id uuid, p_fijar boolean)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to ''
+as $function$
+DECLARE
+  v_viewer    UUID;
+  v_comunidad UUID;
+  v_madre     UUID;
+  v_oculta    BOOLEAN;
+  v_limite    INTEGER;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF (SELECT vicino_guard.cuenta_suspendida()) THEN
+    RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
+  END IF;
+  IF p_post_id IS NULL OR p_fijar IS NULL THEN
+    RAISE EXCEPTION 'Faltan datos.' USING ERRCODE = '22023';
+  END IF;
+
+  -- La comunidad de la publicacion, sin bloquear nada todavia.
+  SELECT p.community_id INTO v_comunidad
+    FROM public.community_posts p
+   WHERE p.id = p_post_id AND p.eliminada_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esa publicacion ya no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:fijar:' || v_comunidad::text, 0));
+
+  IF public.es_moderador_de_comunidad(v_comunidad) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  -- Se vuelve a leer ya con la llave: pudo borrarse u ocultarse en medio.
+  SELECT p.parent_post_id, p.is_hidden INTO v_madre, v_oculta
+    FROM public.community_posts p
+   WHERE p.id = p_post_id AND p.eliminada_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esa publicacion ya no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF NOT p_fijar THEN
+    DELETE FROM public.community_post_pins x WHERE x.post_id = p_post_id;
+    RETURN jsonb_build_object('fijada', false);
+  END IF;
+
+  IF v_madre IS NOT NULL THEN
+    RAISE EXCEPTION 'Solo se pueden fijar publicaciones, no comentarios.' USING ERRCODE = '22023';
+  END IF;
+  IF v_oculta THEN
+    RAISE EXCEPTION 'Esa publicacion ya no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.communities c
+                  WHERE c.id = v_comunidad
+                    AND c.is_hidden = FALSE
+                    AND c.archived_at IS NULL) THEN
+    RAISE EXCEPTION 'Esa comunidad no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- Ya fijada: lo mismo, sin tocar el tope.
+  IF EXISTS (SELECT 1 FROM public.community_post_pins x WHERE x.post_id = p_post_id) THEN
+    RETURN jsonb_build_object('fijada', true);
+  END IF;
+
+  v_limite := public.comunidades_limite('fijadas');
+  IF (SELECT count(*)
+        FROM public.community_post_pins x
+        JOIN public.community_posts q ON q.id = x.post_id
+       WHERE x.community_id = v_comunidad
+         AND q.is_hidden = FALSE) >= v_limite THEN
+    RAISE EXCEPTION 'Ya hay % publicaciones fijadas. Quita una para fijar otra.', v_limite
+      USING ERRCODE = '23514';
+  END IF;
+
+  INSERT INTO public.community_post_pins (post_id, community_id, fijada_por)
+  VALUES (p_post_id, v_comunidad, v_viewer)
+  ON CONFLICT (post_id) DO NOTHING;
+
+  RETURN jsonb_build_object('fijada', true);
+END;
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- 5. Comprobar que quedo asi. Si algo no cuajo, revienta y se deshace todo
 -- ---------------------------------------------------------------------------
 DO $verify$
 DECLARE
+  v_firma text;
   v_rol text;
 BEGIN
-  IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = 'public.eliminar_publicacion_comunidad(uuid)'::regprocedure)
-     OR NOT has_function_privilege('authenticated', 'public.eliminar_publicacion_comunidad(uuid)', 'EXECUTE')
-     OR has_function_privilege('anon', 'public.eliminar_publicacion_comunidad(uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'eliminar_publicacion_comunidad no quedo con los permisos que tenia';
-  END IF;
+  FOREACH v_firma IN ARRAY ARRAY[
+    'public.eliminar_publicacion_comunidad(uuid)',
+    'public.fijar_publicacion_comunidad(uuid,boolean)',
+    'vicino_guard.publicacion_solo_para_admin(uuid)'
+  ] LOOP
+    IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = v_firma::regprocedure)
+       OR NOT has_function_privilege('authenticated', v_firma, 'EXECUTE')
+       OR has_function_privilege('anon', v_firma, 'EXECUTE') THEN
+      RAISE EXCEPTION '% no quedo con sus permisos', v_firma;
+    END IF;
+  END LOOP;
 
   FOREACH v_rol IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
-    IF has_function_privilege(v_rol, 'vicino_guard.quitar_publicacion(uuid)', 'EXECUTE')
-       OR has_function_privilege(v_rol, 'vicino_guard.reporte_suelta_publicacion()', 'EXECUTE') THEN
-      RAISE EXCEPTION '% puede ejecutar las funciones de esta migracion', v_rol;
-    END IF;
+    FOREACH v_firma IN ARRAY ARRAY[
+      'vicino_guard.quitar_publicacion(uuid,boolean)',
+      'vicino_guard.reporte_suelta_publicacion()',
+      'vicino_guard.reporte_con_contenido()'
+    ] LOOP
+      IF has_function_privilege(v_rol, v_firma, 'EXECUTE') THEN
+        RAISE EXCEPTION '% puede ejecutar %', v_rol, v_firma;
+      END IF;
+    END LOOP;
   END LOOP;
 
   IF NOT EXISTS (
@@ -288,8 +492,8 @@ BEGIN
          AND p.polcmd IN ('r', '*')) <> 1
      OR (SELECT pg_get_expr(p.polqual, p.polrelid) FROM pg_policy p
           WHERE p.polrelid = 'public.community_posts'::regclass
-            AND p.polname = 'publicaciones: solo dentro de mi comunidad') NOT LIKE '%eliminada_at IS NULL%' THEN
-    RAISE EXCEPTION 'la lectura de community_posts no quedo con la fecha';
+            AND p.polname = 'publicaciones: solo dentro de mi comunidad') NOT LIKE '%publicacion_solo_para_admin%' THEN
+    RAISE EXCEPTION 'la lectura de community_posts no quedo como la deja esta migracion';
   END IF;
 END
 $verify$;

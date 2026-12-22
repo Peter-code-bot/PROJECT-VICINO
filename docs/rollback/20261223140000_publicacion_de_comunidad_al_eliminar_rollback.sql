@@ -1,12 +1,12 @@
 -- Reversion de 20261223140000_publicacion_de_comunidad_al_eliminar.sql
 --
--- Devuelve eliminar_publicacion_comunidad, su comentario y la politica de lectura a como
--- estaban, quita el disparador y las dos funciones nuevas, y borra la version del registro.
+-- Devuelve las tres funciones que cambio, el comentario de una y la politica de lectura a
+-- como estaban, quita el disparador y las funciones nuevas, y borra la version del registro.
 --
 -- No toca ninguna publicacion. La columna eliminada_at y su regla se quitan solo si ninguna
 -- la lleva. Si alguna se conservo, se quedan y sale un aviso: sigue oculta y sin poderse
--- restaurar, pero quien la escribio la vuelve a leer con su sesion, y desestimar su reporte
--- ya no la quita. Antes de revertir, decide que hacer con ellas.
+-- restaurar, pero con la politica de antes, y desestimar su reporte ya no la quita. Antes de
+-- revertir, decide que hacer con ellas.
 --
 -- Se corre a mano como postgres, entera: el BEGIN y el COMMIT la hacen una sola transaccion.
 -- Se puede correr dos veces.
@@ -15,18 +15,30 @@ BEGIN;
 
 SET LOCAL lock_timeout = '5s';
 
--- Si otra migracion cambio despues la funcion, revertir aqui se llevaria ese cambio.
+-- Si otra migracion cambio despues una de las funciones, revertir aqui se llevaria ese cambio.
 DO $preflight$
 DECLARE
-  v_cuerpo text;
+  v record;
+  v_vivo text;
 BEGIN
-  SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_cuerpo
-    FROM pg_proc p
-   WHERE p.oid = to_regprocedure('public.eliminar_publicacion_comunidad(uuid)');
-  IF v_cuerpo IS NULL OR v_cuerpo NOT IN ('050763efba6284bdcd14322f8fbb5d7d', 'ce0c0ff8080eafb0cefb663b8525a094') THEN
-    RAISE EXCEPTION 'eliminar_publicacion_comunidad cambio despues de esta migracion (%): revierte antes la que la cambio',
-      coalesce(v_cuerpo, 'no existe');
-  END IF;
+  FOR v IN
+    SELECT * FROM (VALUES
+      ('public.eliminar_publicacion_comunidad(uuid)',
+       '050763efba6284bdcd14322f8fbb5d7d', 'ce0c0ff8080eafb0cefb663b8525a094'),
+      ('public.fijar_publicacion_comunidad(uuid,boolean)',
+       '929f53a2620a2edb97e65267fdffb606', '19352cdcfceed6bd782a246234e4efa6'),
+      ('vicino_guard.reporte_con_contenido()',
+       '7176d1f782684eb0b3d92efcfbc61dbf', 'b15ba01feb4a2bc32203e6384cf62d60')
+    ) AS t (firma, vigente, nueva)
+  LOOP
+    SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_vivo
+      FROM pg_proc p
+     WHERE p.oid = to_regprocedure(v.firma);
+    IF v_vivo IS DISTINCT FROM v.vigente AND v_vivo IS DISTINCT FROM v.nueva THEN
+      RAISE EXCEPTION '% cambio despues de esta migracion (%): revierte antes la que la cambio',
+        v.firma, coalesce(v_vivo, 'no existe');
+    END IF;
+  END LOOP;
 END
 $preflight$;
 
@@ -86,7 +98,158 @@ $function$;
 comment on function public.eliminar_publicacion_comunidad(uuid) is
   'Borrado DURO de publicacion o comentario. Puede el autor, el autor de la madre, el mando local o admin/moderator global. Un id inexistente devuelve {"borrado": false} en vez de error: idempotente, y no confirma la existencia de ids ajenos.';
 
-DROP FUNCTION IF EXISTS vicino_guard.quitar_publicacion(uuid);
+DROP FUNCTION IF EXISTS vicino_guard.quitar_publicacion(uuid, boolean);
+
+-- La de 20261222160000.
+CREATE OR REPLACE FUNCTION vicino_guard.reporte_con_contenido()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ VOLATILE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_autor uuid;
+BEGIN
+  -- A nombre de otra persona lo rechaza la politica de reports, que se evalua
+  -- despues.
+  IF auth.uid() IS NULL OR NEW.reporter_id IS DISTINCT FROM auth.uid() THEN
+    RETURN NEW;
+  END IF;
+
+  -- No se mira si quien reporta lo ve ahora. Con KEY SHARE, quien lo quiera borrar
+  -- espera a que el reporte quede guardado y ya lo encuentra. Una resena es de quien
+  -- la escribio: quien la recibio la puede reportar.
+  CASE NEW.target_type::text
+    WHEN 'listing' THEN
+      SELECT x.creador_id INTO v_autor
+        FROM public.products_services x WHERE x.id = NEW.target_id FOR KEY SHARE;
+    WHEN 'user' THEN
+      SELECT x.id INTO v_autor
+        FROM public.profiles x WHERE x.id = NEW.target_id FOR KEY SHARE;
+    WHEN 'review' THEN
+      SELECT x.reviewer_id INTO v_autor
+        FROM public.reviews x WHERE x.id = NEW.target_id FOR KEY SHARE;
+    WHEN 'message' THEN
+      SELECT x.autor_id INTO v_autor
+        FROM public.messages x
+        JOIN public.chats c ON c.id = x.chat_id
+       WHERE x.id = NEW.target_id
+         AND NEW.reporter_id IN (c.comprador_id, c.vendedor_id)
+         FOR KEY SHARE OF x;
+    WHEN 'community_post' THEN
+      SELECT x.author_id INTO v_autor
+        FROM public.community_posts x WHERE x.id = NEW.target_id FOR KEY SHARE;
+    WHEN 'community_event' THEN
+      -- Su fila no se toma: quien lo edita la pide despues de la llave de mando, y
+      -- ocultarlo pide esa llave mas adelante. Tampoco se borra suelto: se va con su
+      -- comunidad.
+      SELECT x.creado_por INTO v_autor
+        FROM public.community_events x WHERE x.id = NEW.target_id;
+    ELSE
+      RAISE EXCEPTION 'target_type sin regla: %', NEW.target_type USING ERRCODE = '22023';
+  END CASE;
+
+  -- PostgREST convierte PT404 y PT403 en ese status, y /api/reports muestra
+  -- estos textos.
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'El contenido reportado no existe o fue eliminado.' USING ERRCODE = 'PT404';
+  END IF;
+  IF v_autor = NEW.reporter_id THEN
+    RAISE EXCEPTION 'No puedes reportar tu propio contenido.' USING ERRCODE = 'PT403';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+-- La de 20261214120000.
+create or replace function public.fijar_publicacion_comunidad(p_post_id uuid, p_fijar boolean)
+returns jsonb
+language plpgsql
+volatile security definer
+set search_path to ''
+as $function$
+DECLARE
+  v_viewer    UUID;
+  v_comunidad UUID;
+  v_madre     UUID;
+  v_oculta    BOOLEAN;
+  v_limite    INTEGER;
+BEGIN
+  v_viewer := (SELECT auth.uid());
+  IF v_viewer IS NULL THEN
+    RAISE EXCEPTION 'Necesitas iniciar sesion.' USING ERRCODE = '42501';
+  END IF;
+  IF (SELECT vicino_guard.cuenta_suspendida()) THEN
+    RAISE EXCEPTION 'Tu cuenta esta suspendida.' USING ERRCODE = '42501';
+  END IF;
+  IF p_post_id IS NULL OR p_fijar IS NULL THEN
+    RAISE EXCEPTION 'Faltan datos.' USING ERRCODE = '22023';
+  END IF;
+
+  -- La comunidad de la publicacion, sin bloquear nada todavia.
+  SELECT p.community_id INTO v_comunidad
+    FROM public.community_posts p
+   WHERE p.id = p_post_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esa publicacion ya no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('comunidad:fijar:' || v_comunidad::text, 0));
+
+  IF public.es_moderador_de_comunidad(v_comunidad) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Solo quien administra la comunidad puede hacer esto.' USING ERRCODE = '42501';
+  END IF;
+
+  -- Se vuelve a leer ya con la llave: pudo borrarse u ocultarse en medio.
+  SELECT p.parent_post_id, p.is_hidden INTO v_madre, v_oculta
+    FROM public.community_posts p
+   WHERE p.id = p_post_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esa publicacion ya no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF NOT p_fijar THEN
+    DELETE FROM public.community_post_pins x WHERE x.post_id = p_post_id;
+    RETURN jsonb_build_object('fijada', false);
+  END IF;
+
+  IF v_madre IS NOT NULL THEN
+    RAISE EXCEPTION 'Solo se pueden fijar publicaciones, no comentarios.' USING ERRCODE = '22023';
+  END IF;
+  IF v_oculta THEN
+    RAISE EXCEPTION 'Esa publicacion ya no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.communities c
+                  WHERE c.id = v_comunidad
+                    AND c.is_hidden = FALSE
+                    AND c.archived_at IS NULL) THEN
+    RAISE EXCEPTION 'Esa comunidad no esta disponible.' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- Ya fijada: lo mismo, sin tocar el tope.
+  IF EXISTS (SELECT 1 FROM public.community_post_pins x WHERE x.post_id = p_post_id) THEN
+    RETURN jsonb_build_object('fijada', true);
+  END IF;
+
+  v_limite := public.comunidades_limite('fijadas');
+  IF (SELECT count(*)
+        FROM public.community_post_pins x
+        JOIN public.community_posts q ON q.id = x.post_id
+       WHERE x.community_id = v_comunidad
+         AND q.is_hidden = FALSE) >= v_limite THEN
+    RAISE EXCEPTION 'Ya hay % publicaciones fijadas. Quita una para fijar otra.', v_limite
+      USING ERRCODE = '23514';
+  END IF;
+
+  INSERT INTO public.community_post_pins (post_id, community_id, fijada_por)
+  VALUES (p_post_id, v_comunidad, v_viewer)
+  ON CONFLICT (post_id) DO NOTHING;
+
+  RETURN jsonb_build_object('fijada', true);
+END;
+$function$;
 
 -- La de 20260912230000.
 ALTER POLICY "publicaciones: solo dentro de mi comunidad" ON public.community_posts
@@ -109,6 +272,8 @@ ALTER POLICY "publicaciones: solo dentro de mi comunidad" ON public.community_po
       )
     )
   );
+
+DROP FUNCTION IF EXISTS vicino_guard.publicacion_solo_para_admin(uuid);
 
 DO $columna$
 BEGIN
