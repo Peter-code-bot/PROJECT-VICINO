@@ -10,6 +10,11 @@ const MS_MINUTO = 60_000;
 const MS_HORA = 60 * MS_MINUTO;
 const MS_DIA = 24 * MS_HORA;
 
+// Los recordatorios suenan en el telefono: el de un dia antes solo sale entre
+// estas dos horas de Puebla.
+const ABRE = 8 * MS_HORA;
+const CIERRA = 22 * MS_HORA;
+
 const FECHA_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** "16:00" o "16:00:00", como llega un `time` de Postgres. */
 const HORA_RE = /^(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/;
@@ -67,6 +72,22 @@ function empiezaEntre(cita: Cita, ahora: Date, desde: number, hasta: number): bo
   return falta >= desde && falta < hasta;
 }
 
+/** Que hora es en Puebla, en ms desde que empezo el dia. */
+const horaEnPuebla = (ms: number): number => (ms - DESFASE_PUEBLA_H * MS_HORA) % MS_DIA;
+
+/**
+ * El aviso de un dia antes sale la vispera a la hora de la cita, de una hora
+ * antes a una despues. El de una cita de madrugada espera a que abra, y el de
+ * una de noche se adelanta para salir antes de que cierre.
+ */
+function tocaUnDiaAntes(cita: Cita, ahora: Date): boolean {
+  const inicio = inicioDeLaCita(cita);
+  if (inicio === null || cita.appointment_date !== fechasEnPuebla(ahora).manana) return false;
+  const reloj = horaEnPuebla(ahora.getTime());
+  const aviso = Math.min(Math.max(horaEnPuebla(inicio), ABRE), CIERRA);
+  return reloj >= ABRE && reloj < CIERRA && reloj > aviso - MS_HORA && reloj <= aviso + MS_HORA;
+}
+
 /** El mismo aviso para quien compra y para quien vende. */
 function avisosDe(cita: Cita, aviso: Pick<Aviso, "tipo" | "titulo" | "mensaje">): Aviso[] {
   return [cita.buyer_id, cita.seller_id].map((user_id) => ({
@@ -85,18 +106,14 @@ const horaDe = (cita: Cita): string => (cita.appointment_start ?? "").slice(0, 5
 
 /**
  * `para1d` y `para1h` son las citas confirmadas que aun no tienen ese aviso.
- * - 1 dia: es manana en Puebla y empieza dentro de 23 a 25 horas. Solo con las
- *   horas, a las 23:30 diria "manana" de una cita de pasado manana a las 00:15.
+ * - 1 dia: es manana en Puebla y toca avisar a esta hora (tocaUnDiaAntes).
  * - 1 hora: empieza dentro de 45 a 75 minutos.
  */
 export function recordatoriosPorEnviar(
   citas: { para1d: Cita[]; para1h: Cita[] },
   ahora: Date,
 ): Recordatorio[] {
-  const { manana } = fechasEnPuebla(ahora);
-  const de1d = citas.para1d.filter(
-    (cita) => cita.appointment_date === manana && empiezaEntre(cita, ahora, 23 * MS_HORA, 25 * MS_HORA),
-  );
+  const de1d = citas.para1d.filter((cita) => tocaUnDiaAntes(cita, ahora));
   const de1h = citas.para1h.filter((cita) => empiezaEntre(cita, ahora, 45 * MS_MINUTO, 75 * MS_MINUTO));
 
   return [

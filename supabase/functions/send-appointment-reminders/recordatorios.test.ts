@@ -92,6 +92,30 @@ test("1 dia: la cita de las 16:00 avisa la vispera, de 25 a 23 horas antes, y no
   }
 });
 
+test("1 dia: de 22:00 a 8:00 no suena; el de madrugada espera a las 8:00 y el de noche se adelanta", () => {
+  // Hora de la cita del 22, y cuando toca su aviso el 21: desde la primera hora hasta la segunda.
+  const casos: Array<[string, string, string]> = [
+    ["00:00", "08:00", "09:00"],
+    ["01:00", "08:00", "09:00"], // antes sonaba a la 1 de la madrugada
+    ["07:59", "08:00", "09:00"],
+    ["08:30", "08:00", "09:30"],
+    ["09:00", "08:01", "10:00"],
+    ["21:00", "20:01", "21:59"],
+    ["21:30", "20:31", "21:59"],
+    ["22:00", "21:01", "21:59"],
+    ["23:59", "21:01", "21:59"],
+  ];
+  const minutos = Array.from({ length: 24 * 60 }, (_, i) => new Date(i * 60_000).toISOString().slice(11, 16));
+  for (const [hora, desde, hasta] of casos) {
+    const c = cita(CITA, "2026-12-22", hora);
+    const suena = (fecha: string) =>
+      minutos.filter((reloj) => recordatoriosPorEnviar({ para1d: [c], para1h: [] }, enPuebla(fecha, reloj)).length > 0);
+    const [vispera, ...otros] = ["2026-12-21", "2026-12-20", "2026-12-22"].map(suena);
+    assert.deepEqual([vispera?.[0], vispera?.at(-1)], [desde, hasta], hora);
+    assert.deepEqual(otros, [[], []], hora);
+  }
+});
+
 test("a las 18:00 y a las 23:59 de Puebla, cuando UTC ya cambio de dia", () => {
   for (const hora of ["17:59", "18:00", "23:59"]) {
     assert.deepEqual(fechasEnPuebla(enPuebla("2026-12-22", hora)), { hoy: "2026-12-22", manana: "2026-12-23" }, hora);
@@ -103,7 +127,7 @@ test("a las 18:00 y a las 23:59 de Puebla, cuando UTC ya cambio de dia", () => {
     ["18:00", "2026-12-23", "18:00:00", ["1d"]],
     ["18:00", "2026-12-24", "18:00:00", []],
     ["23:59", "2026-12-23", "00:59:00", ["1h"]],
-    ["23:59", "2026-12-23", "23:59:00", ["1d"]],
+    ["23:59", "2026-12-23", "23:59:00", []], // su aviso de 1 dia ya salio antes de las 22:00
     ["23:59", "2026-12-24", "00:00:00", []], // faltan 24 h y 1 min, pero es pasado manana
   ];
   for (const [ahora, fecha, inicio, esperado] of casos) {
@@ -132,7 +156,7 @@ test("empiece a la hora que empiece, el cron de 30 minutos la alcanza y «manana
     const de1h = instantes.filter((ahora) => tocan(c, ahora).includes("1h"));
     // Dos corridas o mas para el de 1 dia: si una falla, queda otra.
     assert.ok(de1d.length >= 2, `${hora}: ${de1d.length} corridas`);
-    for (const ahora of de1d) assert.match(relojDePuebla.format(ahora), /^2026-12-21 /, hora);
+    for (const ahora of de1d) assert.match(relojDePuebla.format(ahora), /^2026-12-21 (0[89]|1\d|2[01]):/, hora);
     assert.equal(de1h.length, 1, hora);
   }
 });
@@ -359,13 +383,23 @@ test("index.ts: la cita de las 16:00 avisa la vispera a las 15:00 y ese dia a la
   ]);
 });
 
-test("index.ts: la cita de las 00:30 de ano nuevo avisa a las 23:30 del dia anterior", async (t) => {
+test("index.ts: la cita de las 00:30 de ano nuevo avisa a las 8:00 y a las 23:30 del dia anterior", async (t) => {
   const base = new SupabaseFalso([cita(CITA, "2027-01-01", "00:30:00")]);
   assert.deepEqual(await correrCron(t, base, "2026-12-29", "2027-01-03"), [
-    "2026-12-31 00:00 recordatorio_cita_1d",
-    "2026-12-31 00:00 recordatorio_cita_1d",
+    "2026-12-31 08:00 recordatorio_cita_1d",
+    "2026-12-31 08:00 recordatorio_cita_1d",
     "2026-12-31 23:30 recordatorio_cita_1h",
     "2026-12-31 23:30 recordatorio_cita_1h",
+  ]);
+});
+
+test("index.ts: la cita de las 23:30 avisa la vispera a las 21:00", async (t) => {
+  const base = new SupabaseFalso([cita(CITA, "2026-12-22", "23:30:00")]);
+  assert.deepEqual(await correrCron(t, base, "2026-12-19", "2026-12-24"), [
+    "2026-12-21 21:00 recordatorio_cita_1d",
+    "2026-12-21 21:00 recordatorio_cita_1d",
+    "2026-12-22 22:30 recordatorio_cita_1h",
+    "2026-12-22 22:30 recordatorio_cita_1h",
   ]);
 });
 
