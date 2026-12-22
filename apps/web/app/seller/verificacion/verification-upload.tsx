@@ -152,6 +152,10 @@ function mensajeDeExcepcion(err: unknown, trasTope: string): string {
 const FILA_PERDIDA =
   "No encontramos tu verificación. Recarga la pantalla e intenta de nuevo.";
 
+/** Sin saber el estado no se sabe si hay que preguntar, asi que no se toca nada. */
+const ESTADO_SIN_COMPROBAR =
+  "No pudimos comprobar cómo va tu verificación, así que no cambiamos nada. Intenta de nuevo. Si sigue igual, sal de esta pantalla y vuelve a entrar.";
+
 /**
  * El resultado de una escritura de esta pantalla.
  *
@@ -253,6 +257,15 @@ export function VerificationUpload({
    * estaban borradas, con el boton de eliminar incluido.
    */
   const [rutasLocales, setRutasLocales] = useState<Record<string, string | null>>({});
+
+  /**
+   * El estado que leyo `leerEstado`, y la prop que habia entonces. Vale hasta
+   * que el servidor mande otra fila: desde ahi manda ella.
+   */
+  const [estadoLeido, setEstadoLeido] = useState<{
+    fila: VerificationUploadProps["sellerVerification"];
+    status: string;
+  }>();
 
   const router = useRouter();
   const supabase = createClient();
@@ -377,7 +390,36 @@ export function VerificationUpload({
     }));
   }
 
-  const status = sellerVerification?.status ?? "none";
+  const status =
+    (estadoLeido?.fila === sellerVerification ? estadoLeido : sellerVerification)?.status ?? "none";
+
+  /**
+   * Lee el estado en la base justo antes de un cambio que quita la insignia.
+   *
+   * La prop trae el de cuando se abrio la pantalla: a quien se la aprobaban con
+   * ella abierta se le iba la insignia sin que nadie le preguntara. Null es que
+   * no se pudo saber; sin fila todavia no hay nada que leer.
+   */
+  async function leerEstado(): Promise<string | null> {
+    const filaId = filaIdRef.current;
+    if (!filaId) return "none";
+    try {
+      const { data, error: dbError } = await conTope(
+        (async () =>
+          await supabase
+            .from("seller_verification")
+            .select("status")
+            .eq("id", filaId)
+            .maybeSingle())(),
+      );
+      if (dbError || !data) return null;
+      const leido = data.status ?? "none";
+      setEstadoLeido({ fila: sellerVerification, status: leido });
+      return leido;
+    } catch {
+      return null;
+    }
+  }
 
   const getDocsConfig = (): readonly RanuraDocumento[] => {
     if (docType === "Credencial Universitaria") {
@@ -477,15 +519,24 @@ export function VerificationUpload({
       return;
     }
 
-    // Subir una foto devuelve la fila a 'pending', y con eso se va la insignia.
-    if (status === "approved" && !confirmado) {
-      setCambioPendiente({ destino: "subida", clave: key, file });
-      return;
-    }
-
     uploadInFlightRef.current = true;
     setUploading(key);
     try {
+
+    // Subir una foto devuelve la fila a 'pending', y con eso se va la insignia.
+    // Se lee con el candado ya puesto: un segundo toque no sube otra vez, y el
+    // finally lo suelta tambien si se pregunta o si no se pudo leer.
+    if (!confirmado) {
+      const estado = await leerEstado();
+      if (estado === null) {
+        setError(ESTADO_SIN_COMPROBAR);
+        return;
+      }
+      if (estado === "approved") {
+        setCambioPendiente({ destino: "subida", clave: key, file });
+        return;
+      }
+    }
 
     // Ruta DETERMINISTA, sin Date.now(). Antes cada resubida creaba un objeto
     // nuevo y el anterior se quedaba para siempre: por eso el bucket llego a
@@ -689,7 +740,7 @@ export function VerificationUpload({
    * `bloqueado` incluye tener la confirmacion abierta: si estuviera dentro,
    * confirmar el borrado no haria nada.
    */
-  function pedirBorradoDeFoto(clave: ClaveDocumento) {
+  async function pedirBorradoDeFoto(clave: ClaveDocumento) {
     if (bloqueado) return;
     setError("");
     setNotice("");
@@ -702,12 +753,19 @@ export function VerificationUpload({
     // Quitar una foto devuelve la fila a 'pending' —la policy del solicitante lo
     // exige—, o sea que una verificacion aprobada pierde su aprobacion. Eso se
     // pregunta, no se hace de callado al primer toque en la papelera.
-    if (status === "approved") {
+    setUploading(clave); // Igual que borrarFoto: bloquea el UI mientras se lee
+    const estado = await leerEstado();
+    setUploading(null);
+    if (estado === null) {
+      setError(ESTADO_SIN_COMPROBAR);
+      return;
+    }
+    if (estado === "approved") {
       setCambioPendiente({ destino: "foto", clave });
       return;
     }
 
-    void borrarFotoYAvisar(clave);
+    await borrarFotoYAvisar(clave);
   }
 
   async function borrarFotoYAvisar(clave: ClaveDocumento) {
@@ -927,6 +985,9 @@ export function VerificationUpload({
       return;
     }
     setCambioPendiente({ destino: "tipo", tipo: nuevo });
+    // Aqui se pregunta siempre, asi que la pregunta sale sin esperar a la red. Si
+    // ya la aprobaron, el aviso aparece al leerlo.
+    void leerEstado();
   }
 
   function pedirCambioDeUniversidad(nueva: string) {
@@ -938,6 +999,7 @@ export function VerificationUpload({
       return;
     }
     setCambioPendiente({ destino: "universidad", universidad: nueva });
+    void leerEstado();
   }
 
   async function confirmarCambio() {
@@ -962,6 +1024,23 @@ export function VerificationUpload({
       setCambioPendiente(null);
       pintarResultado(resultado, "Eliminamos el documento. Tu verificación volvió a revisión.");
       return;
+    }
+
+    // La aprobacion pudo llegar con la pregunta abierta. Si la pregunta no lo
+    // decia, no se tira nada: se queda abierta, ahora con el aviso, y hay que
+    // confirmarla otra vez.
+    if (status !== "approved") {
+      const estado = await leerEstado();
+      if (estado === "approved") {
+        setDescartando(false);
+        return;
+      }
+      if (estado === null) {
+        setDescartando(false);
+        setCambioPendiente(null);
+        setError(ESTADO_SIN_COMPROBAR);
+        return;
+      }
     }
 
     const tipoDestino = cambio.destino === "tipo" ? cambio.tipo : docType;
