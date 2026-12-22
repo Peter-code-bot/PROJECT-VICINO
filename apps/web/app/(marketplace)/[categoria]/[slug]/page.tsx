@@ -17,6 +17,7 @@ import { ProductView } from "@/components/product/product-view";
 import { ProductDetailMobile } from "@/components/product/product-detail-mobile";
 import { ProductDetailDesktop } from "@/components/product/product-detail-desktop";
 import { readSellerReviews } from "@/lib/reviews/read";
+import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import type {
   ProductDetailCoupon,
   ProductDetailData,
@@ -175,7 +176,9 @@ export default async function ProductDetailPage({ params }: Props) {
     .select("codigo, tipo_descuento, valor")
     .eq("vendedor_id", product.creador_id)
     .eq("activo", true)
-    .or("fecha_expiracion.is.null,fecha_expiracion.gt." + new Date().toISOString())
+    // El vencimiento es un dia, guardado como su medianoche UTC: el cupon sirve
+    // hasta que ese dia termina en Puebla.
+    .or(`fecha_expiracion.is.null,fecha_expiracion.gte.${partesEnPuebla(new Date().toISOString()).fecha}T00:00:00Z`)
     .limit(5);
 
   // Arranca ya, en paralelo con reseñas, cupones y favoritos; se espera al
