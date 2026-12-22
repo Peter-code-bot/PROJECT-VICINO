@@ -47,15 +47,22 @@ export function crearManejadorTrabajador(deps: DepsTrabajador): (req: Request) =
       eventos++;
     }
 
-    // 2. Vencimientos: siempre, son pocas filas y cancelan ordenes sin entrega.
-    const v = await rpc.llamar<Vencidas | null>("vencer_ordenes");
-    const vencidas = contar(v?.expiradas) + contar(v?.canceladas);
-    if (Array.isArray(v?.alertas)) {
-      for (const a of v.alertas) {
-        if (a && typeof a === "object" && typeof (a as { alerta?: unknown }).alerta === "string") {
-          deps.avisar((a as { alerta: string }).alerta, soloIdsInternos(a as Record<string, string>));
+    // 2. Vencimientos: siempre, son pocas filas y cancelan ordenes sin entrega. Si fallan, las operaciones y la
+    // purga siguen; el error sale al final.
+    let vencidas = 0;
+    let fallo: unknown = null;
+    try {
+      const v = await rpc.llamar<Vencidas | null>("vencer_ordenes");
+      vencidas = contar(v?.expiradas) + contar(v?.canceladas);
+      if (Array.isArray(v?.alertas)) {
+        for (const a of v.alertas) {
+          if (a && typeof a === "object" && typeof (a as { alerta?: unknown }).alerta === "string") {
+            deps.avisar((a as { alerta: string }).alerta, soloIdsInternos(a as Record<string, string>));
+          }
         }
       }
+    } catch (e) {
+      fallo = e;
     }
 
     // 3. Operaciones pendientes, solo si queda presupuesto.
@@ -75,8 +82,9 @@ export function crearManejadorTrabajador(deps: DepsTrabajador): (req: Request) =
       }
     }
 
-    // 4. Purga y latido: el latido solo se escribe si la pasada llego hasta aqui.
+    // 4. Purga y latido: el latido solo se escribe si toda la pasada salio bien.
     await rpc.llamar<number>("pagos_purgar_eventos");
+    if (fallo !== null) throw fallo;
     const resumen = { eventos, operaciones, vencidas };
     await rpc.llamar<null>("pagos_registrar_latido", { p_detalle: resumen });
     return respuestaOk(resumen);

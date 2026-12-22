@@ -100,11 +100,18 @@ export async function prepareProductVideo(file: File, options: Options = {}): Pr
   keys.set(file, key);
   const started = await beginProductVideoProcessing({ key, size: file.size, mime: file.type });
   if (!started.job) {
-    if (!nativeError && file.type === "video/mp4" && file.size <= VIDEO_OUTPUT_MAX_BYTES) {
-      const meta = await readProductVideoMetadata(file);
-      if (typeof meta?.duration === "number" && meta.duration > 0) {
-        options.onProgress?.(1);
-        return file;
+    if (file.type === "video/mp4" && file.size <= VIDEO_OUTPUT_MAX_BYTES) {
+      try {
+        const meta = await readProductVideoMetadata(file);
+        abort(options.signal);
+        if (typeof meta?.duration === "number" && meta.duration > 0) {
+          options.onProgress?.(1);
+          return file;
+        }
+      } catch (error) {
+        abort(options.signal);
+        // After a failed conversion the person reads the server's answer, as before.
+        if (!nativeError) throw error;
       }
     }
     throw new Error(started.error ?? (nativeError ? "No pudimos optimizar este video." : "La optimización no está disponible."));

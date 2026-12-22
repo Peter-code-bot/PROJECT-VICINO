@@ -26,7 +26,7 @@ export default async function EditarPublicacionPage({ params }: Props) {
     .from("products_services")
     .select(
       `id, titulo, descripcion, precio, modo_precio, tipo, categoria, ubicacion,
-       delivery_radius_km, tipo_entrega, estado, color, precio_negociable, allow_appointments,
+       tipo_entrega, estado, color, precio_negociable, allow_appointments,
        appointment_start_time, appointment_end_time, appointment_duration_minutes,
        imagen_principal, galeria_imagenes`,
     )
@@ -112,7 +112,6 @@ export default async function EditarPublicacionPage({ params }: Props) {
           tipo: product.tipo,
           categories: initialCategories,
           ubicacion: product.ubicacion,
-          delivery_radius_km: product.delivery_radius_km,
           ubicacion_lat: ubicacion?.lat ?? null,
           ubicacion_lng: ubicacion?.lng ?? null,
           ubicacion_precision: ubicacion?.precision ?? "aproximada",

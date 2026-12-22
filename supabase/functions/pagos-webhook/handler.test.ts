@@ -114,6 +114,7 @@ test("webhook: nuevo -> 200 y procesa al fondo con solo campos minimos", async (
   // Se aplica el pago releido en el proveedor, nunca el objeto del evento.
   const aplicar = deps.servicio.llamadas[1]!;
   assert.deepEqual((aplicar.args.p_evento as { pago: unknown }).pago, deps.proveedor.pago(PAGO));
+  assert.equal((aplicar.args.p_evento as { eventoId?: string }).eventoId, ID_EVENTO);
   assert.ok(!JSON.stringify(deps.servicio.llamadas).includes("persona@example.com"));
   assert.deepEqual(deps.servicio.llamadas[2]!.args, { p_evento_id: ID_EVENTO, p_procesado: true, p_error: null });
 });

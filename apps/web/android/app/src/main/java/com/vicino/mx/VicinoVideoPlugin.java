@@ -81,12 +81,22 @@ public class VicinoVideoPlugin extends Plugin {
         if (active == null || !active.id.equals(id)) throw new IllegalArgumentException("Sesión de video inválida");
         return active;
     }
+    /**
+     * A whole number sent by the page, or null. Below 2^31 it crosses the bridge as an Integer, and
+     * PluginCall.getLong only returns values that already are a Long: with it every video was rejected.
+     */
+    static Long wholeNumber(Object value) {
+        if (!(value instanceof Number)) return null;
+        Number number = (Number) value;
+        return number.doubleValue() == number.longValue() ? number.longValue() : null;
+    }
 
     @PluginMethod public synchronized void begin(PluginCall call) {
         try {
-            Long size = call.getLong("size");
+            Long size = wholeNumber(call.getData().opt("size"));
             if (active != null) throw new IllegalStateException("Ya se está preparando otro video");
-            if (size == null || size <= 0 || size > INPUT_MAX) throw new IllegalArgumentException("Video mayor a 200 MB");
+            if (size == null || size <= 0) throw new IllegalArgumentException("Tamaño de video inválido");
+            if (size > INPUT_MAX) throw new IllegalArgumentException("Video mayor a 200 MB");
             Session s = new Session(root(), size);
             if (!s.dir.mkdirs()) throw new IllegalStateException("No se pudo crear el cache de video");
             active = s;
@@ -98,7 +108,7 @@ public class VicinoVideoPlugin extends Plugin {
     @PluginMethod public synchronized void writeChunk(PluginCall call) {
         try {
             Session s = session(call);
-            Long offset = call.getLong("offset");
+            Long offset = wholeNumber(call.getData().opt("offset"));
             String encoded = call.getString("data", "");
             if (s.finishing || offset == null || offset != s.written || encoded.isEmpty() || encoded.length() > CHUNK_MAX / 3 * 4) {
                 throw new IllegalArgumentException("Bloque de video inválido");

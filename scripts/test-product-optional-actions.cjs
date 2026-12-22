@@ -208,6 +208,12 @@ async function test() {
     await invoke("createProduct", form(base));
     assert.equal(state.writes[0].ubicacion_precision, "aproximada");
   });
+  await run("crear no inventa un radio de entrega, tampoco con el 5 que manda un formulario abierto de antes", async () => {
+    // Va null escrito: la columna tiene DEFAULT 5 y omitirla guardaria ese 5.
+    await invoke("createProduct", form(base));
+    await invoke("createProduct", form({ ...base, delivery_radius_km: 5 }));
+    assert.deepEqual(state.writes.map((fila) => fila.delivery_radius_km), [null, null]);
+  });
   await run("crear en exacta sin confirmar no escribe", async () => {
     assert.ok((await invoke("createProduct", form({ ...base, ubicacion_precision: "exacta" }))).error);
     assert.equal(state.writes.length, 0);
@@ -226,7 +232,7 @@ async function test() {
     assert.equal(state.writes.length, 0);
     await invoke("updateProductFull", PRODUCT_ID, form({ ...campos, ubicacion_precision: "aproximada" }));
     assert.equal(state.writes.length, 1);
-    assert.deepEqual(tocaUbicacion(state.writes[0]).sort(), [...UBICACION].sort());
+    assert.deepEqual(tocaUbicacion(state.writes[0]).sort(), ["ubicacion", "ubicacion_geo", "ubicacion_precision"]);
     assert.equal(state.writes[0].ubicacion_geo, "SRID=4326;POINT(-98.1 19.1)");
     assert.equal(state.writes[0].ubicacion_precision, "aproximada");
   });

@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
-  A, B, C, E, actorDentro, asAnon, chat, cuentaPiloto, db, en, forzarOrden, hace, nuevaVenta, ordenDentro, pf, ps, pv,
-  rejects, rejectsHint, retirar, scalar, sinRastro, test,
+  A, B, C, D, E, actorDentro, asAnon, chat, cuentaPiloto, db, en, forzarOrden, hace, nuevaVenta, ordenDentro, pa, pf,
+  ps, pv, rejects, rejectsHint, retirar, scalar, sinRastro, test,
 } from "./base";
 
 /** La migracion de T-03. */
@@ -45,6 +45,27 @@ async function conCodigo(venta?: string, extra: Record<string, unknown> = {}): P
   const r = await actorDentro(A, revelar, [orden]);
   return { orden, codigo: r.codigo };
 }
+
+/** Como conCodigo, con otro comprador. */
+async function conCodigoDe(comprador: string): Promise<{ orden: string; codigo: string }> {
+  const orden = await ordenDentro(await nuevaVenta({ comprador }), "autorizada");
+  return { orden, codigo: (await actorDentro(comprador, revelar, [orden])).codigo };
+}
+
+/** `n` fallos de codigo de B en la orden, anotados hace `horas`, sin pasar por validar. */
+async function anotarFallos(orden: string, n: number, horas: number): Promise<void> {
+  await db.query(`INSERT INTO ordenes_historial(orden_id, evento, actor_id, creado_at)
+    SELECT $1::uuid, 'codigo.fallido', $2::uuid, $4::timestamptz FROM generate_series(1, $3::int)`,
+    [orden, B, n, hace(horas)]);
+}
+const pasarBloqueo = (orden: string): Promise<unknown> => db.query(
+  "UPDATE ordenes_codigo_entrega SET bloqueado_hasta = now() - interval '1 second' WHERE orden_id=$1", [orden]);
+const cuentaDeB = (): Promise<any> =>
+  db.query("SELECT estado, suspendida_motivo AS motivo FROM pagos_cuentas_vendedor WHERE user_id=$1", [B])
+    .then((r: any) => r.rows[0]);
+const alertasDeSuspension = (): Promise<number> => scalar(`SELECT count(*)::int FROM pagos_alertas a
+  JOIN pagos_cuentas_vendedor c ON c.id=a.cuenta_id
+  WHERE a.tipo='vendedor_suspendido' AND c.user_id=$1 AND a.atendida_at IS NULL`, [B]);
 
 /** Falla `n` veces con un codigo incorrecto; devuelve la ultima respuesta. */
 async function fallar(orden: string, codigo: string, n: number): Promise<any> {
@@ -263,7 +284,7 @@ export async function pruebasCliente(): Promise<void> {
     });
   });
 
-  await test("validar: contador, bloqueo, congelado y suspension", async () => {
+  await test("validar: contador, bloqueo y congelado", async () => {
     await sinRastro(async () => {
       const { orden: o, codigo } = await conCodigo();
       let r = await actorDentro(B, validar, [o, otro(codigo)]);
@@ -278,22 +299,14 @@ export async function pruebasCliente(): Promise<void> {
       assert.equal((await fallar(o, codigo, 1)).intentos_restantes, 4);
       r = await fallar(o, codigo, 4);
       assert.equal(r.congelado, true); assert.equal(r.intentos_restantes, 0);
-      await db.query("UPDATE ordenes_codigo_entrega SET bloqueado_hasta = now() - interval '1 second' WHERE orden_id=$1", [o]);
+      // Congelado y bloqueado a la vez: responde congelado, porque esperar no sirve sin otro codigo.
+      await rejectsHint(() => actorDentro(B, validar, [o, codigo]), "PT409", "codigo_congelado");
+      await pasarBloqueo(o);
       await rejectsHint(() => actorDentro(B, validar, [o, codigo]), "PT409", "codigo_congelado");
       assert.equal(await scalar("SELECT count(*)::int FROM ordenes_historial WHERE orden_id=$1 AND evento='codigo.fallido'", [o]), 10);
       assert.equal(await scalar("SELECT estado FROM pagos_cuentas_vendedor WHERE user_id=$1", [B]), "activa");
-      // 20 fallos en 30 dias sobre las ordenes de B: la cuenta se suspende y hay alerta.
-      const { orden: o2, codigo: c2 } = await conCodigo();
-      await fallar(o2, c2, 5);
-      await db.query("UPDATE ordenes_codigo_entrega SET bloqueado_hasta = now() - interval '1 second' WHERE orden_id=$1", [o2]);
-      await fallar(o2, c2, 4);
-      assert.equal(await scalar("SELECT estado FROM pagos_cuentas_vendedor WHERE user_id=$1", [B]), "activa");
-      await fallar(o2, c2, 1);
-      assert.deepEqual((await db.query("SELECT estado, suspendida_motivo FROM pagos_cuentas_vendedor WHERE user_id=$1", [B])).rows[0],
-        { estado: "suspendida", suspendida_motivo: "codigos_fallidos" });
-      assert.equal(await scalar(`SELECT count(*)::int FROM pagos_alertas a JOIN pagos_cuentas_vendedor c ON c.id=a.cuenta_id
-        WHERE a.tipo='vendedor_suspendido' AND c.user_id=$1 AND a.atendida_at IS NULL`, [B]), 1);
       const { orden: o3, codigo: c3 } = await conCodigo();
+      await cuentaPiloto({ estado: "suspendida" });
       await rejectsHint(() => actorDentro(B, validar, [o3, c3]), "PT409", "cobro_suspendido");
       await cuentaPiloto();
       // Formato, sin codigo, vencido, otras personas.
@@ -312,6 +325,48 @@ export async function pruebasCliente(): Promise<void> {
       await db.query("UPDATE profiles SET is_hidden=false WHERE id=$1", [B]);
       const pendiente = await ordenDentro(await nuevaVenta(), "pendiente_pago");
       await rejectsHint(() => actorDentro(B, validar, [pendiente, "123456"]), "PT409", "orden_no_autorizada");
+    });
+  });
+
+  await test("validar: 20 fallos en 30 dias suspenden, hasta 5 por comprador", async () => {
+    await sinRastro(async () => {
+      // A solo: 10 fallos en cada una de dos ordenes cuentan 5 y la cuenta sigue activa.
+      for (let i = 0; i < 2; i++) {
+        const { orden, codigo } = await conCodigoDe(A);
+        await fallar(orden, codigo, 5);
+        await pasarBloqueo(orden);
+        await fallar(orden, codigo, 5);
+      }
+      assert.deepEqual(await cuentaDeB(), { estado: "activa", motivo: null });
+      // Fuera de la cuenta: los de hace mas de 30 dias y los de las ordenes de otro vendedor.
+      const { orden: deE, codigo: codigoE } = await conCodigoDe(E);
+      await anotarFallos(deE, 5, 31 * 24);
+      await anotarFallos(await ordenDentro(await nuevaVenta({ producto: pa, comprador: E }), "autorizada"), 5, 1);
+      // C con sus 5 de hace 29 dias, D con 5 y E con 4: 19. El quinto de E suspende y alerta.
+      await anotarFallos((await conCodigoDe(C)).orden, 5, 29 * 24);
+      await anotarFallos((await conCodigoDe(D)).orden, 5, 1);
+      await fallar(deE, codigoE, 4);
+      assert.deepEqual(await cuentaDeB(), { estado: "activa", motivo: null });
+      assert.equal(await alertasDeSuspension(), 0);
+      await fallar(deE, codigoE, 1);
+      assert.deepEqual(await cuentaDeB(), { estado: "suspendida", motivo: "codigos_fallidos" });
+      assert.equal(await alertasDeSuspension(), 1);
+    });
+  });
+
+  await test("validar: sin comprador, cada orden cuenta por su lado", async () => {
+    await sinRastro(async () => {
+      // Dos ordenes de E, que se dio de baja: 5 y 5 (la primera tiene 7). Con 5 de A y 4 de D, 19.
+      const sinComprador = [(await conCodigoDe(E)).orden, (await conCodigoDe(E)).orden];
+      for (const o of sinComprador) await forzarOrden(o, { buyer_id: null });
+      await anotarFallos(sinComprador[0], 7, 1);
+      await anotarFallos(sinComprador[1], 5, 1);
+      await anotarFallos((await conCodigoDe(A)).orden, 5, 1);
+      const { orden, codigo } = await conCodigoDe(D);
+      await fallar(orden, codigo, 4);
+      assert.deepEqual(await cuentaDeB(), { estado: "activa", motivo: null });
+      await fallar(orden, codigo, 1);
+      assert.deepEqual(await cuentaDeB(), { estado: "suspendida", motivo: "codigos_fallidos" });
     });
   });
 

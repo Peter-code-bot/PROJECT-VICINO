@@ -10,7 +10,8 @@ versión nueva salga en cada tienda.
 | Al abrir sin conexión, la pantalla de inicio se quita en cuanto carga la página local; antes la tapaba hasta 15 segundos | sí | sí |
 | Las páginas de Google se abren fuera de la app, en el sistema | sí | sí |
 | El código sale reducido con R8. Google Play lo pide desde el 15-feb-2027 | sí | no aplica |
-| `PrivacyInfo.xcprivacy` va dentro de la app; antes el proyecto de Xcode no lo incluía | no aplica | sí |
+| `PrivacyInfo.xcprivacy` va dentro de la app; antes el proyecto de Xcode no lo incluía. Declara once tipos de datos; antes, siete | no aplica | sí |
+| El convertidor de video de la app funciona; antes rechazaba todos los videos por un error al leer su tamaño, y quedaba la conversión del navegador | sí | no tenía ese fallo |
 
 **Se probó en teléfonos virtuales, no en uno real.** Por eso las dos listas de pruebas de abajo
 siguen yendo antes de publicar.
@@ -39,8 +40,15 @@ era temporal. Sigue en el historial por si hay que repetirlo: `daa9d0b8` lo tien
 
   Con conexión, en Android 16, dura unos 4 segundos.
 
+- **El convertidor de video, en Android 16** (22-dic-2026, versión de tienda). Con la app de antes, un
+  video de 3 MB se rechaza con «Video mayor a 200 MB». Con la nueva se convierten cuatro y todos pasan
+  la validación del sitio: uno vertical de 4 segundos, uno de 9.5 segundos a 60 cuadros, girado y con
+  ubicación (de 20.3 a 2.7 MB), un HEVC en MOV y uno sin sonido. Uno de 12 segundos se rechaza.
+  Cancelar a media conversión la detiene, deja convertir otro y no quedan archivos en el teléfono.
+
 **No se probó:** recibir avisos, entrar con Google o Apple, publicar ni comprar, la cámara de verdad,
-la instalación desde las tiendas, ni un teléfono real.
+un video en HDR, cuánto tarda la conversión en un teléfono real (en el virtual, 44 segundos el de
+20 MB), la instalación desde las tiendas, ni un teléfono real.
 
 ## Android
 
@@ -76,7 +84,9 @@ En Windows, con la llave de firma (`apps/web/android/keystore.properties`).
 - [ ] Cámara y galería: cambiar la foto de perfil. **Es la prueba clave de R8**: si falta una regla,
       la app se cierra justo al pedir el permiso.
 - [ ] Ubicación: aceptar el permiso y ver el inicio con distancias.
-- [ ] Publicar un producto con fotos y un video.
+- [ ] Publicar un producto con fotos y un video **grabado con ese teléfono**, de hasta 10 segundos: la
+      barra avanza y el video publicado se ve derecho y con sonido. Si el teléfono graba en HDR,
+      probar también uno así; el teléfono virtual no puede.
 - [ ] Avisos: aceptar el permiso, recibir un mensaje de otra cuenta y tocar el aviso.
 - [ ] En un chat: teclado, foto ampliada y botón Atrás.
 - [ ] «Cómo llegar» y un enlace de Instagram o WhatsApp se abren fuera de la app.
@@ -107,10 +117,18 @@ En la Mac, con Xcode 26 y la cuenta de Apple.
 3. Subir el número de build. Hoy el proyecto dice 1.1 (6); toma el siguiente al último de App Store
    Connect.
 4. Product → Archive. En Organizer, clic derecho sobre el archivo → **Generate Privacy Report** y
-   comparar con la etiqueta de privacidad de App Store Connect. El manifiesto es de junio y declara
-   siete tipos de datos: correo, nombre, ID de usuario, ubicación exacta, fotos, fallos y
-   rendimiento. Revisar si hay que sumar otros, como teléfono, mensajes o el identificador de
-   avisos: etiqueta, manifiesto y política de privacidad tienen que decir lo mismo.
+   comparar con la etiqueta de privacidad de App Store Connect (App Privacy). Tienen que decir lo
+   mismo, y también el aviso de privacidad. El manifiesto declara once tipos de datos; la tabla está
+   en `ios-prep/HANDOFF-MAC.md`, 7.3. Cuatro son nuevos y **hay que marcarlos en la etiqueta**,
+   ligados a la persona y sin rastreo:
+
+   | En la etiqueta | Qué guarda VICINO | Para qué |
+   |---|---|---|
+   | Phone Number | El teléfono del perfil (opcional) y el WhatsApp que publica el vendedor | App Functionality |
+   | Device ID | El identificador con el que llegan los avisos y se actualizan los pases de Wallet | App Functionality |
+   | Emails or Text Messages | Los mensajes del chat; Apple cuenta así los mensajes dentro de la app | App Functionality |
+   | Product Interaction | Favoritos, días de uso y, con las métricas del panel encendidas, qué se abre y qué se toca | App Functionality y Analytics |
+
 5. Distribute App → App Store Connect → Upload.
 6. Instalarla desde TestFlight, hacer la prueba de abajo y mandarla a revisión.
 

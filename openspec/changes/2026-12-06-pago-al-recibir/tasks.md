@@ -150,9 +150,10 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
   texto de Postgres; con la baja bloqueada devuelve 409 `{code: 'cuenta_con_ordenes', error:
   <mensaje>}` y `/api/account/delete` no lo manda a Sentry. T-17, T-21.
 - **B31. Una venta pendiente por chat.** `one_active_sale_per_chat` (20260424000002:3-5) deja una
-  sola venta pendiente por chat y `expire_stale_confirmations` ya no vence las protegidas:
-  mientras la orden viva (reclamo incluido), ese chat no abre otra venta. Aceptado para el piloto.
-  T-06.
+  sola venta pendiente por chat y `expire_stale_confirmations` no vence una protegida con orden
+  viva: mientras la orden viva (reclamo incluido), ese chat no abre otra venta. Aceptado para el
+  piloto. Si la orden ya termino sin cobrarse, la venta vence a las 72 h como las demas (desde
+  `20261222120000`, decidido por recomendacion). T-06.
 
 ## Global Constraints
 
@@ -310,7 +311,7 @@ RLS activo en todas; sin INSERT, UPDATE ni DELETE para `anon` ni `authenticated`
 | Tabla | Columnas | `authenticated` ve |
 |---|---|---|
 | `pagos_categorias` | `slug` PK, `permitida`, `clase_plazo` (`general`, `comida`), `actualizada_at` | nada |
-| `pagos_cuentas_vendedor` | `id`, `user_id` (unico, FK `profiles` `ON DELETE SET NULL`), `proveedor` (`stripe`, `falso`), `cuenta_externa_id` (nula), `estado` (`pendiente`, `activa`, `restringida`, `suspendida`, `desconectada`), `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `vinculaciones`, `suspendida_motivo`, `creada_at`, `actualizada_at`; `UNIQUE (proveedor, cuenta_externa_id)` | su fila: `id`, `user_id`, `estado`, `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `creada_at`, `actualizada_at` |
+| `pagos_cuentas_vendedor` | `id`, `user_id` (unico, FK `profiles` `ON DELETE SET NULL`), `proveedor` (`stripe`, `falso`), `cuenta_externa_id` (nula), `estado` (`pendiente`, `activa`, `restringida`, `suspendida`, `desconectada`), `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `vinculaciones`, `suspendida_motivo`, `codigos_contados_desde` (21-dic), `creada_at`, `actualizada_at`; `UNIQUE (proveedor, cuenta_externa_id)` | su fila: `id`, `user_id`, `estado`, `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `creada_at`, `actualizada_at` |
 | `ordenes_pago` | `id`, `sale_confirmation_id` (unica, nula, FK `ON DELETE SET NULL`), `buyer_id`, `seller_id`, `chat_id` (sin FK), `proveedor`, `cuenta_externa_id` NOT NULL, `pago_externo_id`, `estado`, `clase_plazo`, `tipo_entrega` (`pickup`), `monto_producto` (>0), `monto_envio` (0), `comision_vicino` (0), `monto_autorizado` (= producto + envio), `monto_capturado` (0..autorizado), `monto_reembolsado` (0..capturado), `pagar_antes_de`, `autorizada_at`, `entregar_antes_de`, `vence_autorizacion_at`, `capture_before`, `cobrada_at`, `cerrada_at`, `reclamo_hasta`, `intentos_pago_fallidos`, `terminos_version` (`'piloto-2026-12'`), `creada_at`, `actualizada_at`; `UNIQUE (proveedor, pago_externo_id)` | si `auth.uid()` es comprador o vendedor: todas menos `proveedor`, `cuenta_externa_id`, `pago_externo_id`, `capture_before` |
 | `ordenes_codigo_entrega` | `orden_id` PK, `codigo_hmac`, `vence_at`, `intentos_fallidos`, `bloqueado_hasta`, `congelado`, `revelaciones` (0..10), `verificado_at` | nada |
 | `ordenes_historial` | `id` identity, `orden_id`, `de`, `a`, `evento`, `actor_id` (sin FK), `datos` jsonb, `creado_at` | partes: `id`, `orden_id`, `de`, `a`, `evento`, `creado_at` |
@@ -361,10 +362,12 @@ Codigo: `lpad(((('x' || encode(extensions.gen_random_bytes(4), 'hex'))::bit(32):
   (`PT409 orden_no_autorizada`); cuenta del vendedor con la misma `cuenta_externa_id` que la orden
   (`cuenta_no_coincide`) y `activa` con `puede_cobrar` (`cobro_suspendido`); 6 digitos
   (`PT422 codigo_invalido`); hay codigo (`PT409 sin_codigo`); no vencido (`codigo_vencido`);
-  `bloqueado_hasta <= now()` (`codigo_bloqueado`); no congelado (`codigo_congelado`). Incorrecto:
+  no congelado (`codigo_congelado`); `bloqueado_hasta <= now()` (`codigo_bloqueado`). Incorrecto:
   `intentos_fallidos + 1`, anota `codigo.fallido`, al 5o y 10o fallo `bloqueado_hasta = now() +
-  15 min`, al 10o `congelado`; 20 `codigo.fallido` en 30 dias sobre ordenes del vendedor -> cuenta
-  `suspendida` (`suspendida_motivo = 'codigos_fallidos'`) y alerta `vendedor_suspendido`;
+  15 min`, al 10o `congelado`; 20 `codigo.fallido` en 30 dias sobre ordenes del vendedor, hasta 5
+  por comprador (o por orden, si el comprador se dio de baja) y posteriores a
+  `codigos_contados_desde` -> cuenta `suspendida` (`suspendida_motivo = 'codigos_fallidos'`) y
+  alerta `vendedor_suspendido`;
   `intentos_restantes = 0` si quedo bloqueado o congelado, si no `5 - intentos_fallidos % 5`.
   Correcto: `codigo_hmac = NULL`, `verificado_at = now()`, orden -> `captura_pendiente`, operacion
   `capturar` por `monto_autorizado`.
@@ -412,7 +415,9 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   cuenta_externa_id, pago_externo_id, monto_autorizado}`; `PT404 orden_no_disponible` si
   `p_user_id` no es parte.
 - `pagos_datos_operacion(p_operacion_id uuid) RETURNS jsonb` -> `DatosOperacion` (tipos TS);
-  `PT404 operacion_no_disponible`.
+  `PT404 operacion_no_disponible`. Desde `20261222110000`, su `monto_reembolsado` va sin lo
+  perdido en contracargos, porque se compara con el del proveedor; y el `monto` de un `reembolsar`
+  es a lo mas lo que falta por devolver. Con todo ya devuelto, los dos van enteros.
 - `registrar_resultado_operacion(p_operacion_id uuid, p_resultado text, p_pago jsonb DEFAULT NULL,
   p_codigo text DEFAULT NULL) RETURNS jsonb` -> `{estado_orden, estado_operacion, alerta}`.
   `p_resultado` en `ok`, `rechazo`, `desconocido` (`PT422 evento_invalido`); `ok` exige `p_pago`;
@@ -423,7 +428,11 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   uuid`; `NULL` si ya estaba.
 - `aplicar_evento_pago(p_evento jsonb) RETURNS jsonb` -> `{aplicado, motivo, orden_id, estado,
   alerta}`. `p_evento` es un `EventoNormalizado`; `motivo` en `repetido`, `orden_no_encontrada`,
-  `cuenta_no_encontrada`, `anulada_tarde` o NULL; `PT422 evento_invalido` si falta un campo.
+  `cuenta_no_encontrada`, `anulada_tarde` o NULL; `PT422 evento_invalido` si falta un campo. Con
+  `eventoId` (desde `20261222110000`) la fila de `pagos_eventos` se bloquea, debe ser del mismo
+  proveedor, tipo y cuenta (si no, `PT422 evento_invalido`), y queda procesada en la misma
+  transaccion; si ya lo estaba, `repetido` sin tocar nada. Con `orden_no_encontrada` o
+  `cuenta_no_encontrada` sigue en el buzon.
 - `pagos_marcar_evento(p_evento_id uuid, p_procesado boolean, p_error text DEFAULT NULL) RETURNS
   void`. No procesado: `intentos + 1`, `siguiente_intento_at = now() + least(2^intentos, 60)
   min`; al 20o, alerta `evento_atascado` y `siguiente_intento_at = NULL`. `p_error` es un hint.
@@ -431,12 +440,19 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   `EventoPendiente`; `FOR UPDATE SKIP LOCKED`, arriendo de 2 min.
 - `pagos_tomar_operaciones(p_limite integer DEFAULT 20) RETURNS jsonb` -> arreglo de
   `{operacion_id, tipo}` pendientes y vencidas, sin `reservar`; arriendo de 2 min.
-- `vencer_ordenes() RETURNS jsonb` -> `{expiradas, canceladas, alertas}`:
+- `vencer_ordenes() RETURNS jsonb` -> `{expiradas, canceladas, alertas}`, con `alertas` =
+  `[{alerta, orden_id}]`, las que abrio (desde `20261222120000`; antes era un conteo):
   `pendiente_pago` vencida -> `expirada` (+ `anular` si hay pago externo); `autorizada` con
   `entregar_antes_de < now()` -> `cancelada` + `anular`; `captura_pendiente` sin cambios hace mas
   de 10 min -> alerta `captura_atascada` (nunca anula); viva sin captura con
   `vence_autorizacion_at - 6 h < now()` -> alerta `autorizacion_por_vencer`; `reservar` pendiente
-  de orden terminal -> `fallo`.
+  de orden terminal -> `fallo`. Hasta 20 ordenes por vuelta de las 60 que mira, primero la de
+  plazo mas viejo, y nunca espera un candado: la que esta en uso queda para la siguiente vuelta y
+  la que falla deja un WARNING y la alerta `inconsistencia` (`detalle.motivo =
+  'vencimiento_fallido'`) sin detener a las demas. Las que ya fallaron (tuvieron una
+  `inconsistencia`) van al final y al azar. Cada alerta se abre una vez por episodio: si desde el
+  ultimo cambio de la orden ya hubo una igual, abierta o atendida, no se repite; la de
+  `vencimiento_fallido` se repite a las 24 horas de atendida.
 - `pagos_registrar_latido(p_detalle jsonb DEFAULT '{}') RETURNS void`.
 - `pagos_purgar_eventos() RETURNS integer`: borra procesados de mas de 90 dias.
 
@@ -451,7 +467,15 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   p_user_id` -> `42501 admin_es_parte`.
 - `pagos_desvincular_cuenta(p_actor_id uuid, p_user_id uuid, p_nota text) RETURNS void`.
   `PT404 cuenta_no_disponible`; orden viva del vendedor -> `PT409 cuenta_con_ordenes_vivas`;
-  cuenta NULL, `estado = 'pendiente'`, `puede_cobrar = false`, `vinculaciones + 1`.
+  cuenta NULL, `estado = 'pendiente'` (una `suspendida` sigue `suspendida`), `puede_cobrar = false`,
+  `vinculaciones + 1`; `p_actor_id = p_user_id` -> `42501 admin_es_parte`.
+- `pagos_reactivar_cuenta(p_actor_id uuid, p_user_id uuid, p_nota text) RETURNS jsonb` -> `{estado}`
+  (anadida el 21-dic, `20261222100000`, que se aplica en la misma ventana que `20261222110000`: sin
+  ella, releer un pago ya anotado suspende otra vez). Solo una `suspendida`
+  (`PT409 estado_no_permite`); sin fila `PT404 cuenta_no_disponible`; la propia ->
+  `42501 admin_es_parte`. Queda `activa` si
+  `puede_cobrar`, si no `restringida`, y `pendiente` sin cuenta vinculada; borra
+  `suspendida_motivo`, pone `codigos_contados_desde = now()` y atiende su `vendedor_suspendido`.
 - `resolver_reclamo_orden(p_actor_id uuid, p_reclamo_id uuid, p_resultado text, p_nota text,
   p_monto_reembolso integer DEFAULT NULL) RETURNS jsonb` -> `{estado, operacion_id}`.
   `PT404 reclamo_no_disponible`; admin comprador o vendedor -> `42501 admin_es_parte`; resuelto
@@ -460,11 +484,17 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   captura) -> `reembolsar` por `capturado - reembolsado`, la orden sigue `en_disputa` hasta que el
   proveedor confirme; `reembolso_parcial` (con captura y `0 < monto < capturado - reembolsado`,
   si no `PT422 monto_invalido`) -> `reembolsar`; `sin_efecto` (con captura) -> `cobrada`. Lo que
-  no aplica -> `PT409 resultado_no_aplicable`; otro texto -> `PT422 accion_invalida`.
+  no aplica -> `PT409 resultado_no_aplicable`; otro texto -> `PT422 accion_invalida`. Desde
+  `20261222130000`: con un contracargo abierto -> `PT409 contracargo_abierto`; con una operacion
+  pendiente -> `PT409 operacion_pendiente`; con todo ya reembolsado solo aplica `reembolso_total`,
+  que deja la orden `reembolsada` sin otra operacion; si la orden ya salio de `en_disputa` por otro
+  camino, el reclamo se cierra solo con lo que ya paso (`cancelada` -> `anular`, `reembolsada` ->
+  `reembolso_total`, `cobrada` -> `sin_efecto`), sin operacion ni cambio de estado.
 - `pagos_resolver_disputa(p_actor_id, p_orden_id, p_resultado, p_nota, p_monto_reembolso DEFAULT NULL)`
   (anadida el 17-dic tras la revision T-32): la salida de una orden `en_disputa` SIN reclamo (pago o
   reembolso fuera de banda). Mismos resultados y reglas que `resolver_reclamo_orden`, evento
-  `disputa.resuelta`, atiende la alerta `fuera_de_banda`. `PT409 reclamo_abierto` (va por su reclamo),
+  `disputa.resuelta`, atiende las alertas `fuera_de_banda`, `inconsistencia` y `reembolso_fallido`
+  de la orden. `PT409 reclamo_abierto` (va por su reclamo),
   `contracargo_abierto` (lo cierra el proveedor), `operacion_pendiente` (el trabajador no ha terminado),
   `estado_no_permite` fuera de `en_disputa`. Mensajes: `reclamo_abierto` "Esta orden tiene un reclamo
   abierto: resuelvelo desde el reclamo."; `contracargo_abierto` "Hay un contracargo abierto: lo cierra
@@ -475,7 +505,7 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   `reintentar` -> `captura_pendiente` + `capturar`; `cancelar` -> `cancelada` + `anular`; otro ->
   `PT422 accion_invalida`; admin parte -> `admin_es_parte`.
 - `pagos_atender_alerta(p_actor_id uuid, p_alerta_id uuid, p_nota text) RETURNS void`.
-  `PT404 alerta_no_disponible`.
+  `PT404 alerta_no_disponible`; de una orden o de una cuenta del admin -> `42501 admin_es_parte`.
 
 ### Internas (sin EXECUTE salvo el dueno)
 
@@ -500,6 +530,8 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   el banco apart' || chr(243) || ' el monto. Se cobra cuando el comprador da su c' || chr(243) ||
   'digo.'` y `'Pago al recibir: cobrado.'`.
 - `pagos_venta_con_orden_viva(p_sale_id uuid) RETURNS boolean` (T-02).
+- `pagos_disputa_abierta(p_orden_id uuid) RETURNS boolean` (anadida el 21-dic, `20261222110000`):
+  la orden tiene un reclamo o un contracargo `abierto`.
 - `pagos_reconciliar_pago(p_orden_id uuid, p_pago jsonb, p_evento text, p_operacion_id uuid
   DEFAULT NULL) RETURNS jsonb` (T-04).
 - `pagos_bloquea_baja(p_user_id uuid) RETURNS boolean` y `pagos_anonimizar_usuario(p_user_id uuid)
@@ -522,33 +554,43 @@ releido manda sobre el tipo del evento. `pagos_reconciliar_pago`, con la orden `
    una (motivo `anulada_tarde`). En `cobrada`/`reembolsada` -> alerta `inconsistencia`. Si no,
    `repetido`.
 3. Pago `capturado`: con `capturar` pendiente -> operacion `ok`, `monto_capturado =
-   pago.capturado`, `cobrada`. Con `capturar` ok -> `repetido`. Sin operacion -> fuera de banda:
+   pago.capturado`, `cobrada` (y de ahi `en_disputa` si ya hay un contracargo abierto). Con
+   `capturar` ok, o con ese monto ya anotado -> `repetido`. Sin operacion -> fuera de banda:
    `monto_capturado = pago.capturado`; `pendiente_pago` -> `autorizada` -> `en_disputa` (dos filas
    en la bitacora); `autorizada`, `captura_fallida`, `cobrada` -> `en_disputa`; terminal: sin
    cambio de estado; cuenta `suspendida` (`suspendida_motivo = 'fuera_de_banda'`), alerta
-   `fuera_de_banda`; sin `verificado_at`, `reembolsar` por `capturado - reembolsado`. Despues,
-   paso 5.
-4. Pago `anulado`: con `anular` pendiente -> `ok`. En `cancelada`/`expirada` -> `repetido`. Con
+   `fuera_de_banda`. Despues, paso 5 y, sin `verificado_at` y con algo capturado, `reembolsar` por lo
+   que falte (`monto_capturado - monto_reembolsado`); si no falta nada, `en_disputa` -> `reembolsada`.
+4. Pago `anulado`: con `anular` pendiente -> `ok`. En `cancelada`/`expirada`, o sin captura y con
+   `pago.fuera_de_banda` ya en la bitacora -> `repetido`. Con
    `porVencimiento`: `autorizada`, `captura_fallida` o `en_disputa` sin captura -> `cancelada`
    (alerta `autorizacion_vencida` si habia `verificado_at`); `captura_pendiente` sin cambio (la
    captura fallara). Si no -> fuera de banda: `pendiente_pago` -> `cancelada`, `autorizada` ->
-   `en_disputa`, cuenta `suspendida`, alerta `fuera_de_banda`.
-5. Reembolso (`pago.reembolsado > monto_reembolsado`): con `reembolsar` pendiente y monto cubierto
-   -> `ok`, `monto_reembolsado = least(pago.reembolsado, monto_capturado)`; si iguala lo capturado
-   y la orden no es terminal -> `reembolsada`; si no y esta `en_disputa` -> `cobrada`. Sin
-   operacion -> fuera de banda: actualiza el monto, `cobrada` -> `en_disputa`, suspende y alerta.
+   `en_disputa`, los demas sin cambio (solo su fila en la bitacora), cuenta `suspendida`, alerta
+   `fuera_de_banda`.
+5. Lo perdido en un contracargo que se cerro antes de anotar la captura se anota aqui, y si es todo
+   -> `reembolsada`. Reembolso (`v > monto_reembolsado`, con `v = least(pago.reembolsado + lo
+   perdido en contracargos, monto_capturado)`: el proveedor no cuenta un contracargo como
+   reembolso): con `reembolsar` pendiente y su monto cubierto (`v >= least(monto_capturado,
+   monto_reembolsado + op.monto)`: a lo mas, lo que falta) -> `ok`, `monto_reembolsado = v`; si iguala lo
+   capturado y la orden no es terminal -> `reembolsada`; si no, esta `en_disputa` y no tiene nada abierto
+   (`pagos_disputa_abierta`) -> `cobrada`. Sin operacion, o menor que la pendiente -> fuera de
+   banda: actualiza el monto, `cobrada` -> `en_disputa`, suspende y alerta.
 6. `contracargo.abierto`: fila en `pagos_contracargos`, `cobrada` -> `en_disputa`, alerta
-   `contracargo`. `contracargo.cerrado`: `ganado` y sin reclamo abierto -> `cobrada`; `perdido` ->
-   `monto_reembolsado = least(capturado, reembolsado + monto)`, `reembolsada` si iguala, si no
-   `cobrada`; alerta en ambos.
+   `contracargo`. `contracargo.cerrado`: `ganado` -> `cobrada`; `perdido` ->
+   `monto_reembolsado = least(capturado, reembolsado + monto)` (si el cierre no trae monto, el de la
+   apertura; sin ninguno, lo capturado), `reembolsada` si iguala, si no `cobrada`; a `cobrada` solo si
+   no queda nada abierto (`pagos_disputa_abierta`); alerta en ambos.
 7. `cuenta.actualizada`: `pagos_actualizar_cuenta`; desconocida -> `cuenta_no_encontrada`.
 
 La venta nunca cambia por un reembolso o un contracargo (B17). `registrar_resultado_operacion`:
 `ok` -> `pagos_reconciliar_pago(..., 'operacion.' || tipo, op)` y, si el pago no refleja el
-efecto, alerta `inconsistencia` y la operacion sigue pendiente; `rechazo` -> `fallo` y
+efecto, alerta `inconsistencia` y la operacion sigue pendiente, con la misma espera que
+`desconocido`; `rechazo` -> `fallo` y
 `capturar` -> `captura_fallida` + alerta `captura_fallida`, `anular` -> alerta
 `anulacion_fallida`, `reembolsar` -> alerta `reembolso_fallido`; `desconocido` -> `intentos + 1`,
 `siguiente_intento_at = now() + least(2^intentos, 30) min`, al 10o alerta `operacion_atascada`.
+`alerta` solo trae la que se abrio en esa llamada.
 
 ### Hints, HTTP y mensajes
 
@@ -624,7 +666,8 @@ export interface ResumenEvento { eventoExternoId: string; tipo: TipoEvento; cuen
   objetoId: string; contracargoId: string | null; livemode: boolean }
 export interface EventoPendiente { id: string; proveedor: 'stripe' | 'falso'; tipo: TipoEvento;
   cuenta_externa_id: string; objeto_id: string; contracargo_id: string | null }
-export interface EventoNormalizado { tipo: TipoEvento; proveedor: 'stripe' | 'falso'; cuentaExternaId: string;
+export interface EventoNormalizado { eventoId?: string; tipo: TipoEvento; proveedor: 'stripe' | 'falso';
+  cuentaExternaId: string;
   pagoExternoId: string | null; pago: PagoNormalizado | null; contracargo: ContracargoNormalizado | null;
   cuenta: CuentaNormalizada | null }
 export type ResultadoOperacion = { resultado: 'ok'; pago: PagoNormalizado }
@@ -669,7 +712,7 @@ del hint. Las cuatro primeras van con `verify_jwt = true` y las cabeceras CORS d
 | `pagos-reserva` | `{accion: 'crear', saleId}` | `{ordenId, estado, repetida}` | 503 |
 | | `{accion: 'pagar', ordenId}` | `{clientSecret, llavePublicable, cuentaConectada, monto}` | 503 |
 | | `{accion: 'sincronizar', ordenId}` | `{estado}` | sigue |
-| `pagos-entrega` | `{ordenId, codigo}` | `{estado}` (`cobrada`, `captura_pendiente` o `captura_fallida`); fallo `codigo_incorrecto` 409 con `datos: {intentosRestantes, bloqueadoHasta, congelado}` | sigue |
+| `pagos-entrega` | `{ordenId, codigo}` | `{estado}` (`cobrada`, `captura_pendiente`, `captura_fallida` o, con un contracargo ya abierto, `en_disputa`); fallo `codigo_incorrecto` 409 con `datos: {intentosRestantes, bloqueadoHasta, congelado}` | sigue |
 | `pagos-cancelar` | `{ordenId, motivo?}` | `{estado: 'cancelada'}` | sigue |
 | `pagos-webhook` | cuerpo crudo de Stripe y `Stripe-Signature` | `{}` | sigue |
 | `pagos-trabajador` | `{}` y `Authorization: Bearer <PAGOS_TRABAJADOR_SECRET>` | `{eventos, operaciones, vencidas}` | sigue |

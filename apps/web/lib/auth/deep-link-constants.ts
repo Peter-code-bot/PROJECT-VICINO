@@ -41,7 +41,9 @@ export const OAUTH_DEEP_LINK_CALLBACK = "vicino://auth/callback";
  * use this as a PREFIX (startsWith):
  *
  *   1. hooks/usePushNotifications.ts -- its `appUrlOpen` listener detects this
- *      prefix, extracts the verbatim token (split on the prefix) and persists it.
+ *      prefix, extracts the verbatim token (split on the prefix) and persists it:
+ *      only on iOS, and only as the answer to a registration the app just asked
+ *      for.
  *
  *   2. components/capacitor-init.tsx -- the GLOBAL `appUrlOpen` handler must
  *      SKIP this prefix; otherwise it would parse the URL and navigate to
