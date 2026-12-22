@@ -169,7 +169,7 @@ const MODERATION_PAGES = [
   "app/admin/moderation/community-events/page.tsx",
 ] as const;
 
-test("invitados y cuentas sin rol reciben notFound en las 16 rutas admin sin tocar service_role", async () => {
+test("invitados y cuentas sin rol reciben notFound en todas las rutas admin sin tocar service_role", async () => {
   const todas = ["app/admin/page.tsx", ...ADMIN_ONLY_PAGES, ...MODERATION_PAGES] as const;
   for (const perfil of [{ label: "guest", user: null, roles: [] }, { label: "user", user: { id: "u-1" }, roles: [] }]) {
     for (const pagina of todas) {

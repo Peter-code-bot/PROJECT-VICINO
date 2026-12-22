@@ -40,7 +40,8 @@ y el secreto son los mismos y la forma también. Dos rutas serían dos sitios do
 configurar.
 
 **D3. Instagram por la página de Facebook** (`graph.facebook.com`), no por «Instagram Login». Un solo
-token de usuario del sistema sirve para WhatsApp, Messenger e Instagram. Lo que cuesta: el negocio
+token de usuario del sistema sirve para WhatsApp, Messenger e Instagram; aun así va aparte, en
+`META_ACCESS_TOKEN`, para encender estas redes sin tocar el de WhatsApp. Lo que cuesta: el negocio
 necesita una página con su Instagram vinculado. «Instagram Login» queda para el día en que un
 negocio sin página lo pida.
 

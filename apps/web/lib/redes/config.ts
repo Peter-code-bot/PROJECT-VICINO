@@ -1,7 +1,7 @@
 /**
  * Las llaves de Meta para Instagram y Messenger. Es la misma app que WhatsApp, asi
- * que cada META_* es opcional: si falta, vale su WHATSAPP_*. Estan para el dia en
- * que las redes vivan en otra app.
+ * que cada META_* es opcional: si falta, vale su WHATSAPP_*. El token si va aparte
+ * (META_ACCESS_TOKEN), para encender estas redes sin tocar el de WhatsApp.
  */
 import "server-only";
 

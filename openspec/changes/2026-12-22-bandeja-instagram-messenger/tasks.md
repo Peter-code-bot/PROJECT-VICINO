@@ -25,8 +25,8 @@
 ## 5. Para encenderla (Pedro; pasos en la guía)
 
 - [ ] 5.1 Aplicar la migración en producción.
-- [ ] 5.2 Meta: casos de uso, app publicada, token con los permisos de las tres redes y webhooks.
-- [ ] 5.3 Vercel: token nuevo y `NEXT_PUBLIC_VICINO_BANDEJA_META=1`.
+- [ ] 5.2 Meta: casos de uso, app publicada, token propio de estas redes y webhooks.
+- [ ] 5.3 Vercel: `META_ACCESS_TOKEN` (el de WhatsApp no se toca) y `NEXT_PUBLIC_VICINO_BANDEJA_META=1`.
 - [ ] 5.4 Conectar una página propia y probar el paso 15 de la guía (que nada salga repetido).
 - [ ] 5.5 Aviso de privacidad y dirección de eliminación de datos.
 - [ ] 5.6 Verificación del negocio y App Review.
@@ -35,3 +35,10 @@
 
 - [ ] 6.1 Que `/api/cron/whatsapp-latido` mire también estas cuentas.
 - [ ] 6.2 Que cada negocio conecte su cuenta sin pasar por el equipo (Facebook Login for Business).
+
+Antes de abrirla a negocios de verdad:
+
+- [ ] 6.3 Borrar la conversación de una persona sin desconectar al negocio (solo administradores).
+- [ ] 6.4 Al darse de baja un negocio, quitar la suscripción de su página en Meta.
+- [ ] 6.5 Guardar una edición que llega antes que su mensaje.
+- [ ] 6.6 Que una cuenta suspendida no mande el «visto».

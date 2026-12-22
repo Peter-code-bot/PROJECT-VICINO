@@ -63,18 +63,19 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
 → `vicino-bandeja`)
 
 6. Asignar activos: la página de Facebook y la cuenta de Instagram.
-7. Generar token con todos estos permisos a la vez, porque uno solo sirve para las tres redes:
-   `whatsapp_business_messaging`, `whatsapp_business_management`, `business_management`,
-   `pages_show_list`, `pages_manage_metadata`, `pages_messaging`, `instagram_basic`,
-   `instagram_manage_messages` y `ads_read` (o `ads_management`). El último no es para anuncios:
-   Meta lo pide para enseñar el Instagram vinculado cuando el acceso a la página viene del
-   portafolio. Sin él, al conectar la página solo se conecta Messenger.
+7. Generar un token **nuevo**, aparte del de WhatsApp, con todos estos permisos:
+   `business_management`, `pages_show_list`, `pages_manage_metadata`, `pages_messaging`,
+   `instagram_basic`, `instagram_manage_messages` y `ads_read` (o `ads_management`). El último no es
+   para anuncios: Meta lo pide para enseñar el Instagram vinculado cuando el acceso a la página viene
+   del portafolio. Sin él, al conectar la página solo se conecta Messenger. Generar otro token no
+   anula el de WhatsApp. No uses el botón de revocar: ese sí puede anularlo.
 
 **D. Supabase y Vercel**
 
 8. Aplicar la migración `20261222235500_bandeja_meta.sql`. Va **antes** de encender la bandera.
-9. En Vercel: `WHATSAPP_ACCESS_TOKEN` con el token nuevo y `NEXT_PUBLIC_VICINO_BANDEJA_META` = `1`.
-   Después, **Redeploy**.
+9. En Vercel: `META_ACCESS_TOKEN` con el token nuevo y `NEXT_PUBLIC_VICINO_BANDEJA_META` = `1`.
+   `WHATSAPP_ACCESS_TOKEN` **no se reemplaza**: es el que usan los negocios que contestan por
+   WhatsApp. Después, **Redeploy**.
 10. Abrir `https://vicinomarket.com/api/webhooks/meta`. Tiene que responder `Forbidden` (403). Si
     responde 404, la bandera no entró en ese despliegue; si 503, falta el Verify token.
 
@@ -145,9 +146,15 @@ actividad. También al desconectar la cuenta o al darse de baja el negocio.
 
 ## Antes de abrirla a negocios de verdad
 
-- El aviso de privacidad tiene que nombrar los datos que llegan de WhatsApp, Instagram y Messenger.
+- El aviso de privacidad tiene que nombrar los datos que llegan de WhatsApp, Instagram y Messenger, y
+  que se guardan 180 días. Va en el aviso nuevo que se está redactando.
 - `/eliminar-cuenta` explica cómo borrar una cuenta de VICINO. Le falta decir qué hace quien no la
   tiene y solo escribió por Instagram o Messenger.
+- Falta una forma de borrar la conversación de **una** persona sin desconectar al negocio: una función
+  solo para administradores, en otra migración. Hoy solo se borra al desconectar la cuenta entera.
+- Cuando un negocio se da de baja, sus conversaciones se borran, pero Meta sigue avisando de su página.
+  Hay que quitar esa suscripción en ese momento, como ya hace «Desconectar». Lo que siga llegando no se
+  guarda.
 - `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp.
 - El paso 15 es también la prueba de algo que no se pudo confirmar sin Meta: que en Instagram el
   identificador del envío sea el mismo que trae su copia. Si no lo fuera, lo enviado desde VICINO
