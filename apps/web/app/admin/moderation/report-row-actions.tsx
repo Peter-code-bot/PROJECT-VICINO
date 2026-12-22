@@ -45,7 +45,7 @@ interface Restaurable {
  * estan: restaurarlas es de admin y pide la clave («Restaurar autor»). Un tipo
  * nuevo sin su linea no compila.
  */
-const RESTAURAR: Record<Exclude<ReportTargetType, "user">, Restaurable> = {
+export const RESTAURAR: Record<Exclude<ReportTargetType, "user">, Restaurable> = {
   listing: { boton: "Restaurar producto", aviso: "Producto restaurado", restaurar: unhideListing },
   review: { boton: "Restaurar reseña", aviso: "Reseña restaurada", restaurar: unhideReview },
   message: { boton: "Restaurar mensaje", aviso: "Mensaje restaurado", restaurar: unhideMessage },
