@@ -23,7 +23,10 @@ nohup "$ANDROID_HOME/emulator/emulator" -avd "api$API" -no-window -no-audio -no-
 termino() { [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
 for _ in $(seq 1 210); do termino && break; sleep 2; done
 termino || { echo "el emulador no arranco"; tail -40 "$RUNNER_TEMP/emulador.log"; exit 1; }
-adb root; sleep 4; timeout 60 adb wait-for-device
+# Recien arrancado, el telefono a veces cierra la conexion: se insiste.
+raiz() { [ "$(timeout 20 adb shell id -u 2>/dev/null | tr -d '\r')" = 0 ]; }
+for _ in $(seq 1 15); do raiz && break; adb root || true; sleep 5; timeout 60 adb wait-for-device || true; done
+raiz || { echo "adb no paso a root"; tail -40 "$RUNNER_TEMP/emulador.log"; exit 1; }
 echo "usuario de adb: $(adb shell id -u)"
 for a in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $a 0; done
 adb shell input keyevent 82

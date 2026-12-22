@@ -7,6 +7,7 @@
 #
 # Sin secretos, sin sesion y sin escribir en vicinomarket.com. La llave que firma el APK
 # se crea aqui y muere con la maquina.
+# Android 11 e iPhone ya pasaron en la corrida 50978595012; aqui queda lo que falta.
 name: Prueba nativa (temporal)
 
 on:
@@ -52,28 +53,3 @@ jobs:
         run: bash .github/prueba-nativa/emulador.sh
       - name: Probar
         run: node .github/prueba-nativa/android.mjs "$RUNNER_TEMP/apk" "$RUNNER_TEMP/clip.mp4"
-      - name: Encender un Android 11
-        if: ${{ !cancelled() }}
-        run: bash .github/prueba-nativa/emulador.sh 30
-      - name: Probar sin conexion en Android 11
-        if: ${{ !cancelled() }}
-        run: node .github/prueba-nativa/android.mjs "$RUNNER_TEMP/apk" --solo-sin-red
-
-  iphone:
-    name: iPhone en simulador
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Compilar y buscar el archivo de privacidad
-        run: bash .github/prueba-nativa/iphone.sh
-      - name: Pantalla de inicio sin conexion
-        run: bash .github/prueba-nativa/iphone-splash.sh
