@@ -23,9 +23,8 @@ export default async function NotificacionesPreferenciasPage() {
   // se puede reintentar; un bucle no. El detalle tecnico ya viajo a Sentry
   // desde la accion.
   //
-  // El caso mas probable de llegar aqui es que la migracion 20260916180000 no
-  // este aplicada: sin su GRANT por columna, el SELECT de
-  // notification_preferences devuelve 42501 y se lleva la consulta entera.
+  // El caso mas probable de llegar aqui es una base sin la funcion mi_perfil
+  // (20261225000000): la llamada contesta PGRST202.
   if (error || !preferencias) {
     return (
       <div className="mx-auto max-w-lg space-y-4 px-4 py-10 text-center">

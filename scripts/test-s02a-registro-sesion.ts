@@ -37,7 +37,9 @@ function fixture(options: any = {}) {
     eval: async (_script: string, [key]: string[], [owner]: string[]) => leases.get(key) === owner ? Number(leases.delete(key)) : 0,
   };
   if (options.next) cookies.set("vicino_onboarding_next", options.next);
-  return { calls, rateKeys, authCalls, cookies, leases, lockRedis, onLookup: options.onLookup, rpcCalls: [] as unknown[], lookup: options.lookup ?? { data: false, error: null }, rate: options.rate ?? { ok: true }, client: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { es_vendedor: options.vendor ?? false, has_seen_onboarding: options.hasSeen ?? true }, error: null }) }) }) }), rpc: async () => options.onboarding ?? { error: null }, auth: {
+  return { calls, rateKeys, authCalls, cookies, leases, lockRedis, onLookup: options.onLookup, rpcCalls: [] as unknown[], lookup: options.lookup ?? { data: false, error: null }, rate: options.rate ?? { ok: true }, client: { rpc: (name: string) => name === "mi_perfil"
+    ? { select: () => ({ maybeSingle: async () => ({ data: { es_vendedor: options.vendor ?? false, has_seen_onboarding: options.hasSeen ?? true }, error: null }) }) }
+    : Promise.resolve(options.onboarding ?? { error: null }), auth: {
     getUser: async () => {
       if (options.throws) throw new Error("offline");
       return { data: { user: options.user ?? null }, error: options.error ?? null };

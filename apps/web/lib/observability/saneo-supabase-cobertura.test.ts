@@ -136,6 +136,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "finalizar_onboarding_v3",
   "guardar_preferencias_notificaciones",
   "marcar_visto",
+  // Sin argumentos: devuelve a cada quien su propio perfil.
+  "mi_perfil",
   // Verificacion, roles y moderacion: ids, roles y banderas.
   "admin_set_user_role_secure",
   "approve_verification_atomic",
