@@ -265,6 +265,11 @@ jobs:
         run: |
           cd apps/web && node --import tsx --test lib/perfil/enlaces-negocio.test.ts lib/perfil/redes-negocio.test.ts lib/perfil/abrir-enlace-externo.test.ts app/actions/enlaces-negocio.test.ts "app/(marketplace)/perfil/actions.enlaces.test.ts"
 
+      # Un toque de una cuenta interna, o de quien se opuso a las estadisticas, en el
+      # enlace de un negocio no se guarda, y la respuesta no lo delata (20261223210000).
+      - name: Clics de enlaces sin cuentas internas
+        run: pnpm exec tsx scripts/test-clics-de-enlaces-sin-internas-sql.ts
+
       # Topes de largo del perfil (20261221182000): ni el RPC de edicion, ni el
       # UPDATE directo, ni service_role guardan un texto por encima de su tope;
       # el alta recorta el nombre en vez de fallar, y otra migracion que la

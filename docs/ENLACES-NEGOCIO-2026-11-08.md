@@ -74,7 +74,9 @@ Postgres no cubren el mismo conjunto (U+0085, y en Postgres depende del locale).
   las suyas; nadie inserta desde el cliente. `registrar_clic_enlace_negocio()` es
   ejecutable por `anon` y devuelve FALSE sin error cuando no toca contar: dueno, canal sin
   configurar, perfil no vendedor u oculto, **20 clics por minuto** ya contados a ese
-  negocio o **5,000 por hora** en toda la plataforma. Un `pg_advisory_xact_lock` por
+  negocio o **5,000 por hora** en toda la plataforma. El toque de una cuenta interna o de
+  quien se opuso a las estadísticas tampoco se guarda, pero recibe la misma respuesta que
+  los demás (`20261223210000`). Un `pg_advisory_xact_lock` por
   negocio evita que llamadas concurrentes se salten el tope. Los topes existen porque la
   llave anon es publica y el freno de Upstash solo cubre lo que pasa por la Server Action.
   Consecuencia asumida: la metrica es orientativa, no auditada.
