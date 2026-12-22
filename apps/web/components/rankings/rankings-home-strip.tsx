@@ -141,6 +141,9 @@ export async function RankingsHomeStripSection() {
 
   let userLat = Number.parseFloat(process.env.NEXT_PUBLIC_DEFAULT_COORDS_LAT ?? "19.0414");
   let userLng = Number.parseFloat(process.env.NEXT_PUBLIC_DEFAULT_COORDS_LNG ?? "-98.2063");
+  // Si el punto sale de la cookie es la zona de la persona; si no, son las
+  // coordenadas por defecto, que no son de nadie.
+  let zonaDeLaCookie = false;
 
   if (locationCookie) {
     const [latStr, lngStr] = locationCookie.split(",");
@@ -149,6 +152,7 @@ export async function RankingsHomeStripSection() {
     if (!Number.isNaN(parsedLat) && !Number.isNaN(parsedLng)) {
       userLat = parsedLat;
       userLng = parsedLng;
+      zonaDeLaCookie = true;
     }
   }
 
@@ -196,8 +200,12 @@ export async function RankingsHomeStripSection() {
       top3={bestTop3}
       category={bestCategory}
       period={period}
-      userLat={userLat}
-      userLng={userLng}
+      // La zona de la persona NO viaja en el enlace: quedaria en el historial,
+      // en los registros, en un enlace compartido y en el `next` del login de
+      // un visitante. /rankings la lee de la misma cookie. Las coordenadas por
+      // defecto si viajan: sin ellas /rankings pediria activar la ubicacion en
+      // vez de ensenar el podio.
+      coordenadasEnEnlace={zonaDeLaCookie ? null : { lat: userLat, lng: userLng }}
     />
   );
 }
@@ -206,14 +214,12 @@ function RankingsHomeStrip({
   top3,
   category,
   period,
-  userLat,
-  userLng,
+  coordenadasEnEnlace,
 }: {
   top3: RankedSeller[];
   category: Category;
   period: string;
-  userLat: number;
-  userLng: number;
+  coordenadasEnEnlace: { lat: number; lng: number } | null;
 }) {
   const monthLabel = formatMonth(period);
   const categoryLabel = category.nombre ?? category.slug ?? "Categoria";
@@ -222,11 +228,13 @@ function RankingsHomeStrip({
     <Link
       href={{
         pathname: "/rankings",
-        query: {
-          category: category.id,
-          lat: userLat.toFixed(4),
-          lng: userLng.toFixed(4),
-        },
+        query: coordenadasEnEnlace
+          ? {
+              category: category.id,
+              lat: coordenadasEnEnlace.lat.toFixed(4),
+              lng: coordenadasEnEnlace.lng.toFixed(4),
+            }
+          : { category: category.id },
       }}
       aria-label={`Ver ranking completo de ${categoryLabel} en ${monthLabel}`}
       className="group block px-4 pb-6"
