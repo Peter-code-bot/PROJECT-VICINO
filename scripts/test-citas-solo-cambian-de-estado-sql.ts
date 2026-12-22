@@ -132,9 +132,11 @@ async function main() {
   });
 
   const db = await abrirBase();
-  await check("se aplica en una base sin el candado, y otra vez sobre si misma", async () => {
+  await check("se aplica en una base sin el candado, y otra vez sobre si misma, venga con los saltos de linea que venga", async () => {
+    await db.exec(migracion.replaceAll("\n", "\r\n"));
+    const conRetornos = await candadoDe(db);
     await db.exec(migracion);
-    await db.exec(migracion);
+    assert.deepEqual(await candadoDe(db), conRetornos);
   });
 
   await check("ni quien compra ni quien vende cambia la hora, el dia, la publicacion ni las personas", async () => {

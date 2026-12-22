@@ -3,7 +3,7 @@
 --
 --   * El dia, la hora, la publicacion y las personas de una cita no cambian.
 --   * Una cita cancelada o completada ya no cambia.
---   * Las marcas de los recordatorios y las notas de una cita viva si se pueden escribir.
+--   * Mientras la cita vive, sus notas se escriben y el servidor marca los recordatorios.
 --
 -- La funcion y su disparador son los que se leyeron en produccion el 22-dic-2026: alli no
 -- cambia nada. En una base hecha desde el repo, los crea.
@@ -72,7 +72,7 @@ CREATE OR REPLACE TRIGGER appointments_guard_update_trg
 
 DO $verify$
 BEGIN
-  IF (SELECT md5(p.prosrc) FROM pg_proc p
+  IF (SELECT md5(replace(p.prosrc, E'\r', '')) FROM pg_proc p
        WHERE p.oid = to_regprocedure('public.appointments_guard_update()'))
      IS DISTINCT FROM 'da80eee632fe9592e772653498b3dded' THEN
     RAISE EXCEPTION 'appointments_guard_update no quedo como se esperaba';
