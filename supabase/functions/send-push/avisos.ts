@@ -12,7 +12,7 @@ const abrirCita = (data: Datos): string => ruta("/citas", data.appointment_id, "
 /**
  * Los avisos de la campana que tambien suenan en el telefono, y lo que abre cada uno.
  *
- * Los tipos son los del disparador push_on_notification_pgnet (20261222220000) y las rutas,
+ * Los tipos son los del disparador push_on_notification_pgnet (20261222224103) y las rutas,
  * las de getNotificationHref (apps/web/lib/notificaciones/destino.ts), que desde aqui no se
  * puede importar. scripts/test-avisos-al-telefono-sql.ts y scripts/test-send-push-avisos.ts
  * fallan si alguna de las copias cambia sola.

@@ -547,7 +547,7 @@ jobs:
         run: pnpm exec tsx scripts/test-aviso-de-oferta-sql.ts
 
       # Los recordatorios de cita y las ofertas recibidas tambien suenan en el telefono
-      # (20261222220000), y ningun otro aviso de la campana. Vault y pg_net son de mentira:
+      # (20261222224103), y ningun otro aviso de la campana. Vault y pg_net son de mentira:
       # se anota lo que saldria.
       - name: Avisos de la campana que suenan en el telefono
         run: pnpm exec tsx scripts/test-avisos-al-telefono-sql.ts

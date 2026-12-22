@@ -66,7 +66,7 @@ const TIPOS: readonly TipoNotificacion[] = [
   {
     // Nada empuja esto al telefono todavia: el disparador de push de
     // notifications, que es donde escriben las comunidades, solo manda
-    // recordatorios de cita y ofertas recibidas (20261222220000).
+    // recordatorios de cita y ofertas recibidas (20261222224103).
     clave: "comunidades",
     titulo: "Comunidades",
     descripcion:

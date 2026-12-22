@@ -10,7 +10,7 @@
 -- ORDEN: antes, desplegar la funcion send-push que acepta notifications. Al reves no se
 -- pierde nada: la campana sigue igual, el telefono no suena y send-push contesta 400.
 --
--- Reversion: docs/rollback/20261222220000_avisos_de_la_campana_al_telefono_rollback.sql
+-- Reversion: docs/rollback/20261222224103_avisos_de_la_campana_al_telefono_rollback.sql
 -- Sin BEGIN/COMMIT: la transaccion la pone quien la corre. Se puede repetir.
 
 -- Mismo molde que las demas call_send_push_on_* (20260826090000): la llave sale de Vault en

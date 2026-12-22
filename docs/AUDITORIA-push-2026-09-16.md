@@ -12,7 +12,7 @@
 >   DECISION 3 de la migración). Eso convierte el paso 4 de la sección 6.3 en
 >   código escrito, **pendiente de despliegue**: el repo y producción
 >   discrepan hasta que alguien despliegue la función.
-> - **`notifications` ya tiene su disparador** (22-dic, `20261222220000`),
+> - **`notifications` ya tiene su disparador** (22-dic, `20261222224103`),
 >   pero solo para `recordatorio_cita_1d`, `recordatorio_cita_1h` y
 >   `solicitud_oferta`, todos en el grupo `ventas`. Los demás tipos de la
 >   sección 3 siguen solo en la campana.

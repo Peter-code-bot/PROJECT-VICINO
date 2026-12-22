@@ -1,6 +1,6 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
-// Comprueba 20261222220000_avisos_de_la_campana_al_telefono: los recordatorios de cita y las
+// Comprueba 20261222224103_avisos_de_la_campana_al_telefono: los recordatorios de cita y las
 // ofertas recibidas llegan a send-push una vez cada uno, lo demas se queda en la campana, y
 // ningun fallo del aviso al telefono impide guardar el de la campana.
 //
@@ -18,7 +18,7 @@ import { AVISOS_DE_LA_CAMPANA } from "../supabase/functions/send-push/avisos.ts"
 const root = fileURLToPath(new URL("../", import.meta.url));
 const leer = async (archivo: string) => (await readFile(path.join(root, archivo), "utf8")).replace(/\r\n/g, "\n");
 
-const NOMBRE = "20261222220000_avisos_de_la_campana_al_telefono";
+const NOMBRE = "20261222224103_avisos_de_la_campana_al_telefono";
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const CLARA = id(1); // tiene una cita y publica una solicitud
 const LUPE = id(2); // vende

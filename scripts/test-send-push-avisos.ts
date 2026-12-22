@@ -232,7 +232,7 @@ test("la funcion: sin telefonos vivos se ignora; un fallo de FCM o de la base se
 });
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-/** Una fila de la campana, como la manda el disparador de 20261222220000. */
+/** Una fila de la campana, como la manda el disparador de 20261222224103. */
 const campana = (tipo: string, data: object | null) => ({
   table: "notifications",
   record: { id: "n1", user_id: "clara", tipo, titulo: "Titulo", mensaje: "Cuerpo", data, leida: false },
