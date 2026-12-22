@@ -17,7 +17,8 @@ export function pideActualizar(mensaje: string): boolean {
  * Aviso flotante de una acción que falló. Si el texto pide recargar, trae el botón.
  * Para un error pintado en la pantalla está `BotonActualizar`.
  *
- * Donde se pueda estar escribiendo algo va `toast.error`: recargar lo borraría.
+ * Donde se pueda estar escribiendo algo va `toast.error`, porque recargar lo borraría,
+ * salvo que lo escrito sobreviva a la recarga (`lib/comunidades/borrador-descripcion.ts`).
  */
 export function avisarError(mensaje: string): void {
   if (!pideActualizar(mensaje)) {

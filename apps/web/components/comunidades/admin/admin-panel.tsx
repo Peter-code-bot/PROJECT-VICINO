@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CommunityBackButton } from "../community-back-button";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -11,6 +11,7 @@ import { editarDescripcion, editarVisibilidad } from "@/app/(marketplace)/comuni
 import { avisarError } from "@/lib/avisar-error";
 import { cortarTexto } from "@/lib/cortar-texto";
 import { sinLanzar } from "@/lib/sin-lanzar";
+import { leerDescripcionPendiente, recordarDescripcionPendiente } from "@/lib/comunidades/borrador-descripcion";
 import { MENSAJE_GENERICO, MENSAJE_SE_PUEDE_REPETIR } from "@/lib/comunidades/errores";
 import type { CursorPadron } from "@/lib/comunidades/miembros";
 import type {
@@ -89,6 +90,7 @@ export function AdminPanel({
   const esOwner = detalle.mi_rol === "owner";
 
   const [descripcion, setDescripcion] = useState(detalle.descripcion ?? "");
+  const [descRecuperada, setDescRecuperada] = useState(false);
   const [guardandoDesc, setGuardandoDesc] = useState(false);
   const [privada, setPrivada] = useState(detalle.es_privada);
   const [cambiandoVis, setCambiandoVis] = useState(false);
@@ -97,7 +99,28 @@ export function AdminPanel({
   // Un solo padron para Miembros y Moderadores.
   const padron = usePadron(detalle.id, miembros);
 
-  const descCambiada = descripcion.trim() !== (detalle.descripcion ?? "").trim();
+  const descGuardada = (detalle.descripcion ?? "").trim();
+  const descCambiada = descripcion.trim() !== descGuardada;
+
+  useEffect(() => {
+    const pendiente = leerDescripcionPendiente(detalle.id, miUserId);
+    if (pendiente === null) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- el servidor no tiene sessionStorage: leerlo al pintar daria otro HTML
+    setDescripcion(pendiente);
+    setDescRecuperada(true);
+  }, [detalle.id, miUserId]);
+
+  // La respuesta se perdio, pero el cambio si se hizo: ya no hay nada pendiente.
+  useEffect(() => {
+    if (leerDescripcionPendiente(detalle.id, miUserId)?.trim() !== descGuardada) return;
+    recordarDescripcionPendiente(detalle.id, miUserId, null);
+  }, [detalle.id, descGuardada, miUserId]);
+
+  function escribirDescripcion(texto: string) {
+    setDescripcion(texto);
+    setDescRecuperada(false);
+    recordarDescripcionPendiente(detalle.id, miUserId, texto.trim() === descGuardada ? null : texto);
+  }
 
   async function guardarDescripcion() {
     if (!descCambiada || guardandoDesc) return;
@@ -108,8 +131,13 @@ export function AdminPanel({
     );
     setGuardandoDesc(false);
     if ("error" in r) {
-      toast.error(r.error);
+      avisarError(r.error);
       return;
+    }
+    setDescRecuperada(false);
+    // Lo que se haya escrito mientras se guardaba sigue pendiente.
+    if (leerDescripcionPendiente(detalle.id, miUserId) === descripcion) {
+      recordarDescripcionPendiente(detalle.id, miUserId, null);
     }
     toast.success("Descripción guardada");
     router.refresh();
@@ -207,7 +235,7 @@ export function AdminPanel({
             <div className="rounded-2xl bg-[color:var(--card)] p-3 shadow-[inset_0_0_0_1px_var(--border)] focus-within:shadow-[inset_0_0_0_1px_var(--brand-hi)]">
               <textarea
                 value={descripcion}
-                onChange={(e) => setDescripcion(cortarTexto(e.target.value, COMMUNITY_DESCRIPCION_MAX))}
+                onChange={(e) => escribirDescripcion(cortarTexto(e.target.value, COMMUNITY_DESCRIPCION_MAX))}
                 rows={3}
                 maxLength={COMMUNITY_DESCRIPCION_MAX}
                 placeholder="De qué va esta comunidad y para quién es"
@@ -229,6 +257,11 @@ export function AdminPanel({
                 </button>
               </div>
             </div>
+            {descRecuperada && descCambiada && (
+              <p className="px-1 text-xs text-[color:var(--fg-muted)]">
+                Recuperamos lo que estabas escribiendo. Falta guardarlo.
+              </p>
+            )}
           </Seccion>
 
           <Seccion titulo="Visibilidad">
