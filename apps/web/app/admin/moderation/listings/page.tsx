@@ -1,9 +1,11 @@
 import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
+import * as Sentry from "@sentry/nextjs";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { formatDate, formatPrice, primaryCategorySlug, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
+import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { ReportRowActions } from "../report-row-actions";
 import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
@@ -15,19 +17,22 @@ export default async function ListingsModerationPage() {
 
   // Sin embed de reporter: ver lib/admin/reporteros.ts (la FK va a auth.users
   // y `profiles!reporter_id` respondia 400, que se leia como "sin reportes").
-  const { data: reports } = await supabase
+  const { data: reports, error: errorReports } = await supabase
     .from("reports")
     .select("id, reason, description, status, created_at, target_id, reporter_id")
     .eq("target_type", "listing")
     .in("status", ["pending", "reviewed"])
     .order("created_at", { ascending: false });
+  if (errorReports) {
+    Sentry.captureException(errorReports, { tags: { action: "reports@listings" } });
+  }
 
   const reporterById = await reporterosPorId(supabase, (reports ?? []).map((r) => r.reporter_id));
   const targetIds = (reports ?? []).map((r) => r.target_id);
   const deSeguridadInfantil = await reportadosPorSeguridadInfantil("listing", targetIds);
   // MP#08 #4 Fase 1B: SELECT incluye product_categories embed (solo slug)
   // para derivar el href via primaryCategorySlug. nombre no necesario aqui.
-  const { data: listings } = targetIds.length > 0
+  const { data: listings, error: errorListings } = targetIds.length > 0
     ? await supabase
         .from("products_services")
         .select(`
@@ -36,7 +41,10 @@ export default async function ListingsModerationPage() {
           product_categories(is_primary, categories(slug))
         `)
         .in("id", targetIds)
-    : { data: [] };
+    : { data: [], error: null };
+  if (errorListings) {
+    Sentry.captureException(errorListings, { tags: { action: "products_services@moderation" } });
+  }
 
   const listingById = new Map((listings ?? []).map((l) => [l.id, l]));
 
@@ -50,7 +58,9 @@ export default async function ListingsModerationPage() {
       </Link>
       <h1 className="text-xl font-bold">Productos reportados</h1>
 
-      {!reports || reports.length === 0 ? (
+      {errorReports ? (
+        <AvisoDeFallo>No se pudieron cargar los reportes</AvisoDeFallo>
+      ) : !reports || reports.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center text-center py-12 space-y-2">
           <p className="text-4xl">✅</p>
           <p className="font-medium">Sin productos reportados pendientes</p>
@@ -105,17 +115,24 @@ export default async function ListingsModerationPage() {
                     </div>
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground italic">Producto no encontrado</p>
+                  <p className="text-xs text-muted-foreground italic">
+                    {errorListings
+                      ? "No se pudo leer el producto. Recarga la página en un momento."
+                      : "Producto no encontrado"}
+                  </p>
                 )}
 
-                <ReportRowActions
-                  reportId={rep.id}
-                  targetType="listing"
-                  targetId={rep.target_id}
-                  targetHidden={listing?.is_hidden ?? false}
-                  isAdmin={isAdmin}
-                  seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
-                />
+                {/* Sin leerlo no se sabe si ya está oculto: nada que decidir todavía. */}
+                {!errorListings && (
+                  <ReportRowActions
+                    reportId={rep.id}
+                    targetType="listing"
+                    targetId={rep.target_id}
+                    targetHidden={listing?.is_hidden ?? false}
+                    isAdmin={isAdmin}
+                    seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
+                  />
+                )}
               </div>
             );
           })}
