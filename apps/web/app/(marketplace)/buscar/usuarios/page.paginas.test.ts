@@ -7,6 +7,8 @@
  * personas salian dos veces y otras nunca. Aqui la pagina real corre contra un
  * PostgREST de mentira que ordena como se le pide y, entre empatadas, entrega
  * un orden distinto en cada pagina, que es lo que la base tiene permitido.
+ *
+ * Tambien: «volver» conserva lo buscado aunque lleve signos.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -36,6 +38,8 @@ async function abrir(parametros: Parametros, alPedir?: (peticion: Peticion) => R
   const arbol = await Usuarios({ searchParams: Promise.resolve(parametros) });
   return { arbol, peticiones };
 }
+
+const deTipo = (arbol: unknown, nombre: string) => elementos(arbol).filter((e) => (e.type as { name?: string }).name === `Vacio(${nombre})`);
 
 /** Los ids de las personas que pinta la pagina, en orden. */
 const personasDe = (arbol: unknown) => elementos(arbol)
@@ -96,6 +100,21 @@ test("una cuenta sin calificacion no se pone por delante de las calificadas", as
   const { peticiones } = await abrir({}, postgrest);
   const orden = new URL(peticiones.find((p) => p.recurso === "profiles")!.url).searchParams.get("order") ?? "";
   assert.match(orden.split(",")[0] ?? "", /^average_rating\.desc\.nullslast$/, `orden pedido: ${orden}`);
+});
+
+test("«volver» conserva lo buscado aunque lleve signos", async () => {
+  const { arbol } = await abrir({ q: "pan & café #1" }, postgrest);
+  const [volver] = deTipo(arbol, "BotonRegresar");
+  assert.ok(volver, "la pagina ya no pinta el boton de volver");
+  const destino = new URL(String(volver.props.href), "https://vicino.invalid");
+  assert.equal(destino.pathname, "/buscar");
+  assert.equal(destino.searchParams.get("q"), "pan & café #1", `volvia a ${String(volver.props.href)}`);
+  assert.equal(destino.hash, "");
+});
+
+test("«volver» sin busqueda va al buscador, sin un q vacio", async () => {
+  const { arbol } = await abrir({}, postgrest);
+  assert.equal(deTipo(arbol, "BotonRegresar")[0]?.props.href, "/buscar");
 });
 
 test("los enlaces de las paginas conservan lo buscado", async () => {
