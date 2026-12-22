@@ -56,16 +56,14 @@ export async function obtenerPreferenciasNotificaciones(): Promise<{
   if (!user) return { preferencias: null, error: "No autenticado" };
 
   const { data, error } = await supabase
-    .from("profiles")
+    .rpc("mi_perfil")
     .select("notification_preferences")
-    .eq("id", user.id)
     .maybeSingle();
 
   if (error) {
     // Sentry ANTES de devolver, y con el `details` entero: es donde Postgres
-    // nombra la columna o la policy que rechazo. Un 42501 aqui significa que la
-    // migracion 20260916180000 no esta aplicada o que su GRANT por columna
-    // falto, y sin el detalle eso se diagnostica a ciegas.
+    // nombra lo que rechazo. Un PGRST202 aqui significa que falta la funcion
+    // mi_perfil (20261225000000), y sin el detalle eso se diagnostica a ciegas.
     Sentry.captureException(error, {
       tags: { action: "obtenerPreferenciasNotificaciones" },
       contexts: { supabase: { code: error.code, details: error.details, hint: error.hint } },

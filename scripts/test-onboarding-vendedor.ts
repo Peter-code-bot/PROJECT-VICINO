@@ -19,8 +19,11 @@ function fixture(options: Record<string, unknown> = {}) {
   const reports: unknown[] = [];
   const client = {
     auth: { getUser: async () => ({ data: { user: options.anonymous ? null : { id: "fixture-user" } } }) },
-    from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: options.profile ?? null, error: options.readError ?? null }) }) }) }),
-    rpc: async (name: string, args: Record<string, unknown>) => { rpcCalls.push({ name, args }); return { error: options.rpcError ?? null }; },
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === "mi_perfil") return { select: () => ({ single: async () => ({ data: options.profile ?? null, error: options.readError ?? null }) }) };
+      rpcCalls.push({ name, args });
+      return Promise.resolve({ error: options.rpcError ?? null });
+    },
   };
   return { rpcCalls, revalidated, reports, client, rate: options.rate ?? { ok: true } };
 }
