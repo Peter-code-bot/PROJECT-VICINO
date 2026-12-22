@@ -304,7 +304,7 @@ LCP ~8.5 s. Lo que falta del LCP es el preview (3.3) y la hidratación del inici
    Probar **cada** plugin (cámara, geolocalización, push/FCM, browser, haptics, keyboard,
    network, splash, status bar, app) en prueba interna antes de producción. Riesgo alto si se
    salta una regla: el fallo sale solo en release.
-   - *Nota del 21-dic-2026.* Encendido, sin probar en un teléfono. El código compilado baja de
+   - *Nota del 21-dic-2026.* Encendido y probado en un Android 16 virtual. El código compilado baja de
      15.5 MB (AAB 9) a 3.8 MB y solo un 10 % queda sin reducir. Google Play lo pide desde el
      15-feb-2027 a las apps con más de 10 MB de código: 25 % de ofuscación, optimización y
      reducción ([requisitos](https://support.google.com/googleplay/android-developer/answer/18852573)).

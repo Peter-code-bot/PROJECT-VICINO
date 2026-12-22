@@ -12,8 +12,35 @@ versión nueva salga en cada tienda.
 | El código sale reducido con R8. Google Play lo pide desde el 15-feb-2027 | sí | no aplica |
 | `PrivacyInfo.xcprivacy` va dentro de la app; antes el proyecto de Xcode no lo incluía | no aplica | sí |
 
-**Nada de esto se probó en un teléfono ni en un emulador.** Por eso las dos listas de pruebas de
-abajo van antes de publicar.
+**Se probó en teléfonos virtuales, no en uno real.** Por eso las dos listas de pruebas de abajo
+siguen yendo antes de publicar.
+
+## Qué se probó y qué no
+
+El 21-dic-2026, en máquinas de GitHub, sin secretos y sin escribir en vicinomarket.com. El workflow
+era temporal. Sigue en el historial por si hay que repetirlo: `daa9d0b8` lo tiene completo y
+`bc7ea457` corrige el encendido del Android 16.
+
+- **Android 16, versión de tienda** firmada con una llave desechable: abre sin cerrarse, no le falta
+  ninguna clase y cargan los 17 plugins. 43 llamadas (cámara, galería, ubicación, permisos, enlaces…)
+  contestan igual que en la versión de debug. Sin las reglas nuevas de R8, la misma prueba falla: la
+  app se cierra al consultar un permiso.
+- **iPhone:** compila con Xcode 26.6 para simulador, sin firma. `PrivacyInfo.xcprivacy` queda dentro
+  de la app, idéntico al del repo; con el proyecto de antes no quedaba.
+- **Cuánto dura la pantalla de inicio sin conexión**, en segundos (dos mediciones en Android, una en
+  iPhone):
+
+  | | Con el cambio | Sin el cambio |
+  |---|---|---|
+  | Android 16, recién instalada | 0.9 y 1.1 | 15.7 y 16.1 |
+  | Android 16, ya usada | 0.9 y 1.2 | no se midió |
+  | Android 11, recién instalada | 1.2 y 1.3 | 15.9 y 16.0 |
+  | iPhone 17 Pro (iOS 26.5), recién instalada | 6 o menos | 18 a 20 |
+
+  Con conexión, en Android 16, dura unos 4 segundos.
+
+**No se probó:** recibir avisos, entrar con Google o Apple, publicar ni comprar, la cámara de verdad,
+la instalación desde las tiendas, ni un teléfono real.
 
 ## Android
 

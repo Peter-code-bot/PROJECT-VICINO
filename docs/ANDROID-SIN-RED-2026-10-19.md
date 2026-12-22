@@ -109,6 +109,10 @@ del emulador registra el SW pero no lo arranca. Para el WebView es una respuesta
 SW; hay que confirmarlo con un preview de Vercel o tras el deploy: abrir la app con red, cerrar,
 modo avión, abrir → "Sin conexión" sin esperar al splash.
 
+*Nota del 21-dic-2026.* Confirmado en un Android 16 virtual (WebView 133) con la web de producción:
+abierta antes con red y luego sin conexión, la app muestra "Sin conexión" en unos 2 segundos, con la
+URL `https://vicinomarket.com/`, o sea, la página del service worker.
+
 ## Lo que necesita el AAB 10 (nativo, pendiente)
 
 - Nada nuevo para este fallo: `errorPath` ya está en la config y funciona (prueba 1).
@@ -121,7 +125,8 @@ modo avión, abrir → "Sin conexión" sin esperar al splash.
   cargada es la de error).
   - *Nota del 21-dic-2026.* Hecho: en Android lo quita `SplashSinRed.java` en cuanto carga la
     página local; en iPhone, la propia `dist/offline.html`, que allí sí tiene puente. Va en la
-    próxima versión de cada tienda. Sin probar en un teléfono ni en un emulador
+    próxima versión de cada tienda. Medido en teléfonos virtuales: en Android 16 y 11 se quita
+    en cerca de 1 segundo; en iPhone, en 6 o menos. Falta un teléfono real
     (`docs/PUBLICAR-APPS-2026-12-21.md`).
 - **A revisar antes del AAB 10:** Capacitor también carga `errorPath` desde
   `onReceivedHttpError`, o sea con cualquier 4xx/5xx del documento principal: un 404 o un 500
