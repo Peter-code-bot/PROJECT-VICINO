@@ -32,8 +32,6 @@ const OTROS_TEXTOS: Readonly<Record<string, readonly string[]>> = {
 const FUERA: ReadonlySet<string> = new Set([
   // Pagina de servidor: el telefono recibe el texto hecho y no lo calcula.
   "app/(marketplace)/solicitudes/[id]/page.tsx",
-  // El PR 143 reescribe esa fila: se arregla alli. Al unirlo, quitar esta linea.
-  "app/(marketplace)/chat/chat-item-card.tsx",
 ]);
 
 /** Si React perdona un texto distinto en el sitio donde cae este. */

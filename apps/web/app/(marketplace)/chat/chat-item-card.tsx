@@ -159,7 +159,7 @@ export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, oculta
             </span>
             {cuenta ? (
               <span className="ml-2 flex shrink-0 items-center gap-2">
-                <span className="whitespace-nowrap text-xs text-[color:var(--fg-dim)]">
+                <span suppressHydrationWarning className="whitespace-nowrap text-xs text-[color:var(--fg-dim)]">
                   {chat.updated_at ? formatRelativeTime(chat.updated_at) : null}
                 </span>
                 {chat.unread > 0 && (
@@ -170,7 +170,7 @@ export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, oculta
                 )}
               </span>
             ) : (
-              <span className="ml-2 whitespace-nowrap text-xs text-[color:var(--fg-dim)]">
+              <span suppressHydrationWarning className="ml-2 whitespace-nowrap text-xs text-[color:var(--fg-dim)]">
                 {chat.updated_at ? formatRelativeTime(chat.updated_at) : null}
               </span>
             )}
