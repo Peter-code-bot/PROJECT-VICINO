@@ -125,9 +125,9 @@ changing the active account.
 #### Scenario: The server renders a client shell for a chat of another account
 
 - **WHEN** the flag is on and the active account A is not a participant of `<chatId>`
-- **THEN** the server renders a client shell instead of calling `notFound()`
+- **THEN** the server renders a client shell instead of redirecting to the chat list
 - **AND** the shell uses B from the hint if B is still in the vault; otherwise it reads the chat row with each stored account's client and picks the one RLS lets read it
-- **AND** if no stored account is a participant, the shell shows the same not-found screen as today
+- **AND** if no stored account is a participant, the shell opens the chat list with the notice "Esa conversación ya no está disponible.", as the server does when the flag is off
 
 #### Scenario: The screen always says who is replying
 
