@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { createCouponSchema } from "@vicino/shared";
-import { cargarReal } from "../pruebas/cargar-real";
+import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
 import { partesEnPuebla } from "../comunidades/eventos/hora-puebla";
 
 const TARJETA = "40000000-0000-4000-8000-000000000001";
@@ -54,17 +54,35 @@ test("si no la cambió, o la bajó, cuenta con la vigente", async () => {
 const HOY = partesEnPuebla(new Date().toISOString()).fecha;
 const diaRelativo = (dias: number) => new Date(Date.parse(`${HOY}T00:00:00Z`) + dias * 86_400_000).toISOString();
 
-async function etiqueta(cupon: { activo: boolean | null; fecha_expiracion: string | null }) {
-  const fila = { id: "c1", codigo: "PAN10", tipo_descuento: "porcentaje", valor: 10, usos_maximos: null, usos_actuales: 0, ...cupon };
-  const lectura = { select: () => lectura, eq: () => lectura, order: async () => ({ data: [fila], error: null }) };
+/** «Mis cupones» con lo que conteste la base: su texto y cuantos fallos llegaron a Sentry. */
+async function misCupones(respuesta: { data: object[] | null; error: object | null }) {
+  const sentry = sentryEspia();
+  const lectura = { select: () => lectura, eq: () => lectura, order: async () => respuesta };
   const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactElement> }>("app/seller/cupones/page.tsx", {
     stubs: {
       "@/lib/supabase/server": { createClient: async () => ({ ...sesion, from: () => lectura }) },
       "./coupon-actions": { CouponActions: NADA },
+      "@sentry/nextjs": sentry,
+      "@/components/shared/catalog-query-state": { CatalogQueryState: ({ section }: { section: string }) => `No cargaron ${section}` },
     },
   });
-  return texto(renderToStaticMarkup(await Pagina())).match(/PAN10 (\S+)/)?.[1];
+  return { texto: texto(renderToStaticMarkup(await Pagina())), reportes: sentry.captureException.llamadas.length };
 }
+
+async function etiqueta(cupon: { activo: boolean | null; fecha_expiracion: string | null }) {
+  const fila = { id: "c1", codigo: "PAN10", tipo_descuento: "porcentaje", valor: 10, usos_maximos: null, usos_actuales: 0, ...cupon };
+  return (await misCupones({ data: [fila], error: null })).texto.match(/PAN10 (\S+)/)?.[1];
+}
+
+test("si los cupones no cargan se dice, y solo sin cupones se invita a crear uno", async () => {
+  const caida = await misCupones({ data: null, error: { code: "57014", message: "statement timeout" } });
+  assert.match(caida.texto, /No cargaron tus cupones/);
+  assert.doesNotMatch(caida.texto, /Sin cupones/);
+  assert.equal(caida.reportes, 1);
+  const vacia = await misCupones({ data: [], error: null });
+  assert.match(vacia.texto, /Sin cupones/);
+  assert.equal(vacia.reportes, 0);
+});
 
 test("un cupón vencido lo dice, y el de hoy sigue activo todo el día", async () => {
   assert.equal(await etiqueta({ activo: true, fecha_expiracion: diaRelativo(-1) }), "Vencido");

@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
+import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { formatPrice } from "@vicino/shared";
 import { CouponActions } from "./coupon-actions";
 
@@ -23,11 +26,13 @@ export default async function CuponesPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const { data: coupons } = await supabase
+  const { data: coupons, error: couponsError } = await supabase
     .from("coupons")
     .select("*")
     .eq("vendedor_id", user.id)
     .order("created_at", { ascending: false });
+  // Un fallo no es «Sin cupones».
+  if (couponsError) Sentry.captureException(couponsError, { tags: { surface: "mis-cupones" } });
   const hoy = partesEnPuebla(new Date().toISOString()).fecha;
 
   return (
@@ -43,7 +48,9 @@ export default async function CuponesPage() {
         </Link>
       </div>
 
-      {coupons && coupons.length > 0 ? (
+      {couponsError ? (
+        <CatalogQueryState failure={catalogFailure(couponsError)} section="tus cupones" />
+      ) : coupons && coupons.length > 0 ? (
         <div className="space-y-3">
           {coupons.map((c) => {
             // `activo` admite NULL en la base (BOOLEAN DEFAULT TRUE, sin NOT
