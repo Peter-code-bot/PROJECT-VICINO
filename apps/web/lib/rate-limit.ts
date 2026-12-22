@@ -257,6 +257,15 @@ export const walletWebServiceRateLimit = makeLimiter("1 m", 60, "rl:wallet-apple
 type EnforceResult = { ok: true } | { ok: false; error: string };
 
 /**
+ * Por que fallo el freno, sin de quien era. El SDK pega a su error el comando
+ * entero, con el id, el correo o la IP; y lo que se escribe en la consola llega
+ * a Sentry junto al siguiente error.
+ */
+function motivoDe(err: unknown, identifier: string): string {
+  return String(err).replaceAll(identifier, "[quien]");
+}
+
+/**
  * Call as the first post-auth line of a sensitive server action.
  *   const { data: { user } } = await supabase.auth.getUser();
  *   if (!user) return { error: "..." };
@@ -297,13 +306,13 @@ export async function enforce(
     return { ok: true };
   } catch (err) {
     if (estrictoAdmin) {
-      console.error("[rate-limit] fail-closed admin-seguridad:", err);
+      console.error("[rate-limit] fail-closed admin-seguridad:", motivoDe(err, identifier));
       return {
         ok: false,
         error: "No pudimos validar el límite de seguridad del panel. Intenta de nuevo más tarde.",
       };
     }
-    console.warn("[rate-limit] fail-open after error:", err);
+    console.warn("[rate-limit] fail-open after error:", motivoDe(err, identifier));
     return { ok: true };
   }
 }
@@ -335,7 +344,7 @@ export async function check(
   try {
     return await limit.limit(identifier);
   } catch (err) {
-    console.warn("[rate-limit] fail-open after error:", err);
+    console.warn("[rate-limit] fail-open after error:", motivoDe(err, identifier));
     return { success: true };
   }
 }
@@ -357,7 +366,7 @@ export async function checkStrict(
     if (reason === "timeout") return "sin_freno";
     return success ? "pasa" : "tope";
   } catch (err) {
-    console.error("[rate-limit] fail-closed after error:", err);
+    console.error("[rate-limit] fail-closed after error:", motivoDe(err, identifier));
     return "sin_freno";
   }
 }

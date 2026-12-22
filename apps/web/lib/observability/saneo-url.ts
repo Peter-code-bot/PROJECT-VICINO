@@ -322,6 +322,19 @@ export function sanearUrl(url: string): string {
   return sanearConMetodo(ocultarTokenDeInvitacion(url), false, 0);
 }
 
+/**
+ * Una URL absoluta dentro de un texto mas largo: lo que escribe console, el
+ * segundo candidato de un srcset, un style con url(...), el CSS de una hoja.
+ * Una coma seguida de espacio separa candidatos de srcset; una coma pegada es
+ * parte de la URL.
+ */
+const URL_INCRUSTADA = /(?:https?|wss?):\/\/(?:[^\s"'()<>,]|,(?!\s))+/gi;
+
+/** El texto con cada URL absoluta que lleve dentro saneada, y lo demas tal cual. */
+export function sanearUrlsIncrustadas(texto: string): string {
+  return texto.includes("://") ? texto.replace(URL_INCRUSTADA, (url) => sanearUrl(url)) : texto;
+}
+
 /** La URL (o "METODO url") sin query ni fragmento. */
 export function quitarQuery(url: string): string {
   return sanearConMetodo(ocultarTokenDeInvitacion(url), true, 0);

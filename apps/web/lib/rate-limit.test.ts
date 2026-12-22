@@ -84,3 +84,28 @@ test("checkStrict no deja pasar sin freno: ni si falta, ni si falla, ni si tarda
   assert.equal(await rl.checkStrict(freno(async () => ({ success: true })), "baja:u1"), "pasa");
   assert.equal(consola.mock.callCount(), 1, "un fallo de Upstash queda en los logs");
 });
+
+test("si Upstash rechaza la peticion, los logs dicen por que y no de quien era", async (t) => {
+  const dicho = [t.mock.method(console, "error", () => {}), t.mock.method(console, "warn", () => {})];
+  const rl = await cargarReal<RateLimit>("lib/rate-limit.ts");
+  // Asi arma el SDK su error: el motivo y, pegado, el comando entero con la clave.
+  const freno = {
+    limit: async (clave: string) => {
+      const comando = JSON.stringify(["evalsha", "abc", 2, `rl:auth:${clave}:29`, `rl:auth:${clave}:28`]);
+      throw Object.assign(new Error(`WRONGPASS invalid or missing auth token, command was: ${comando}`), { name: "UpstashError" });
+    },
+  } as unknown as typeof rl.authRateLimit;
+
+  await conEntorno({ VERCEL_ENV: "production" }, async () => {
+    assert.equal(await rl.checkStrict(freno, "baja:cuenta-de-ana"), "sin_freno");
+    assert.deepEqual(await rl.check(freno, "write:cuenta-de-ana"), { success: true });
+    assert.deepEqual(await rl.enforce(freno, "otp:r:ana@example.invalid"), { ok: true });
+    assert.equal((await rl.enforce(freno, "admin-seguridad:cuenta-de-ana")).ok, false);
+  });
+  const lineas = dicho.flatMap((metodo) => metodo.mock.calls.map((llamada) => llamada.arguments.map(String).join(" ")));
+  assert.equal(lineas.length, 4);
+  for (const linea of lineas) {
+    assert.match(linea, /UpstashError: WRONGPASS invalid or missing auth token/);
+    assert.doesNotMatch(linea, /ana/);
+  }
+});

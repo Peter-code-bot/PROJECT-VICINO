@@ -67,8 +67,9 @@
  * solo devuelve null si el propio saneo fallara: es preferible perder la miga
  * que mandarla con la coordenada.
  *
- * Replay no pasa por estos ganchos: lo cubre saneo-replay.ts. El texto de las
- * migas de console pasa tal cual; sus argumentos (data.arguments) se sanean.
+ * Replay no pasa por estos ganchos: lo cubre saneo-replay.ts. Del texto de una
+ * miga y de los argumentos de console se limpian las URLs que lleven dentro:
+ * si una navegacion falla, Next escribe en la consola la direccion entera.
  */
 
 import {
@@ -90,6 +91,7 @@ import {
   sanearParametros,
   sanearRuta,
   sanearUrl,
+  sanearUrlsIncrustadas,
 } from "./saneo-url";
 import { sanearFiltrosSupabase } from "./saneo-filtros";
 
@@ -245,16 +247,16 @@ function ambitoDe(datos: Datos, delPanel: boolean): Ambito {
 }
 
 /**
- * Los argumentos de una miga de console (data.arguments): el texto del mensaje
- * pasa tal cual, pero una URL suelta se sanea y un objeto pierde sus claves y
- * textos de ubicacion (console.error("fallo", { lat, lng })).
+ * Los argumentos de una miga de console (data.arguments): una URL se sanea,
+ * suelta o dentro de una frase, y un objeto pierde sus claves y textos de
+ * ubicacion (console.error("fallo", { lat, lng })).
  */
 function sanearArgumentos(argumentos: unknown): unknown {
   if (!Array.isArray(argumentos)) return argumentos;
   return sanearLista(argumentos, (argumento) => {
     if (typeof argumento !== "string") return redactarCoordenadas(argumento);
     if (pareceCoordenada(argumento)) return REDACTADO;
-    return pareceUrl(argumento) ? sanearUrl(argumento) : argumento;
+    return pareceUrl(argumento) ? sanearUrl(argumento) : sanearUrlsIncrustadas(argumento);
   });
 }
 
@@ -345,15 +347,17 @@ function sanearDatos(datos: Datos, delPanel: boolean): Datos {
 
 function sanearMiga<T extends object>(miga: T, delPanel: boolean): T {
   const datos: unknown = "data" in miga ? miga.data : undefined;
-  if (!esObjeto(datos)) return miga;
-  const limpios = sanearDatos(datos, delPanel);
-  return limpios === datos ? miga : { ...miga, data: limpios };
+  const texto: unknown = "message" in miga ? miga.message : undefined;
+  const data = esObjeto(datos) ? sanearDatos(datos, delPanel) : datos;
+  const message = typeof texto === "string" ? sanearUrlsIncrustadas(texto) : texto;
+  if (data === datos && message === texto) return miga;
+  return { ...miga, ...(data !== datos && { data }), ...(message !== texto && { message }) };
 }
 
 /**
  * Para `beforeBreadcrumb`. Cubre navigation (from/to), fetch y xhr (url) del
  * navegador, http del servidor (url, http.query, http.fragment), las migas de
- * la integracion de Supabase (query, body) y los argumentos de console.
+ * la integracion de Supabase (query, body) y el texto y los argumentos de console.
  */
 export function sanearBreadcrumb<T extends object>(breadcrumb: T): T | null {
   try {

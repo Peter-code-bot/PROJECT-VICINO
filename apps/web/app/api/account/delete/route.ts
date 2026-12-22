@@ -75,7 +75,8 @@ async function identificar(
   });
   return NextResponse.json(
     {
-      error: "No pudimos comprobar que eres tú. Inténtalo de nuevo en unos minutos.",
+      // Volver a entrar tambien identifica, y no pasa por este tope.
+      error: "No pudimos comprobar que eres tú. Inténtalo en unos minutos, o cierra sesión, vuelve a entrar y elimina tu cuenta.",
       code: "identidad_no_disponible",
     },
     { status: 503 },

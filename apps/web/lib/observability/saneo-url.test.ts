@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { rutaParaTerminarBaja } from "../auth/identidad-reciente";
 import { REDACTADO } from "./saneo-coordenadas";
-import { sanearEvento } from "./saneo-ubicacion";
+import { sanearBreadcrumb, sanearEvento } from "./saneo-ubicacion";
 import {
   esUrlDeAdmin,
   exigeSinQuery,
@@ -280,6 +280,32 @@ test("el ?username= del onboarding no sale en ninguna URL", () => {
   assert.equal(sanearParametros(`username=${USUARIO}&page=2`), "page=2");
   // Solo la clave exacta: otra que contiene la palabra no lleva el @usuario.
   assert.equal(sanearUrl("/perfil?username_disponible=1"), "/perfil?username_disponible=1");
+});
+
+test("una direccion escrita dentro de un texto de la consola pierde lo mismo que suelta", () => {
+  const CUENTA = "00000000-0000-4000-8000-00000000000a";
+  const enConfirmar = (url: string) => `https://vicinomarket.com/confirmar-cuenta?next=${encodeURIComponent(url)}`;
+  // Lo que escribe Next cuando falla la navegacion, al volver de Google o Apple.
+  const frase = (url: string, punto = "") => `Failed to fetch RSC payload for ${enConfirmar(url)}${punto} Falling back to browser navigation.`;
+  const miga = (texto: string) => ({
+    category: "console",
+    message: `${texto} TypeError: Load failed`,
+    data: { logger: "console", arguments: [texto, "sin direccion"] },
+  });
+  const entrada = miga(frase(rutaParaTerminarBaja(CUENTA), "."));
+  assert.ok(JSON.stringify(entrada).includes(CUENTA));
+  assert.deepEqual(sanearBreadcrumb(entrada), miga(frase("/configuracion")));
+  assert.deepEqual(sanearEvento({ breadcrumbs: [entrada] }).breadcrumbs, [miga(frase("/configuracion"))]);
+
+  const casos: Array<[string, string]> = [
+    ["500 en https://vicinomarket.com/admin/users?q=ana@example.invalid al cargar", "500 en https://vicinomarket.com/admin/users al cargar"],
+    ['pidio "https://vicinomarket.com/api/onboarding/usuario?username=ana" y (https://vicinomarket.com/rankings?lat=19.04)', 'pidio "https://vicinomarket.com/api/onboarding/usuario" y (https://vicinomarket.com/rankings)'],
+  ];
+  for (const [texto, esperado] of casos) assert.equal(sanearBreadcrumb({ message: texto })?.message, esperado);
+
+  // Sin nada que quitar sale el mismo objeto.
+  const limpia = { category: "console", message: "1/2 listo: ver https://vicinomarket.com/buscar?q=pan. ¿Seguir? y/n", data: { arguments: ["a/b"] } };
+  assert.equal(sanearBreadcrumb(limpia), limpia);
 });
 
 test("el id de la cuenta que se va a borrar no sale en ninguna URL", () => {

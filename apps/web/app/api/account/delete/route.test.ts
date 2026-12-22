@@ -222,6 +222,8 @@ for (const [nombre, credencial] of [
     const { status, cuerpo } = await pedir(credencial);
     assert.equal(status, 503);
     assert.equal(cuerpo.code, "identidad_no_disponible");
+    // Quien solo tiene contraseña no tiene otra forma: volver a entrar si le sirve (prueba de abajo).
+    assert.match(String(cuerpo.error), /cierra sesión, vuelve a entrar y elimina tu cuenta/);
     assert.deepEqual(s.comprobado, [], "sin tope no se pregunta a Auth");
     nadaBorrado(s);
     assert.equal(s.sentry.captureException.llamadas.length, 1);
