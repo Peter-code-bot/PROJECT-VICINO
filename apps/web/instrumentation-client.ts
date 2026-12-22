@@ -51,10 +51,10 @@ const METRICA_LENTA = "TimeoutError: VICINO_METRICA_TIMEOUT";
  * avisaria una y otra vez mientras la web siga abierta (VICINO-WEB-23). Uno por
  * visita ya dice si esas consultas se volvieron lentas.
  *
- * Va sin excepcion a proposito. Con ella, Replay empieza a subir la grabacion y
- * sigue mientras la persona use la web. Y `beforeErrorSampling` no sirve para
- * evitarlo: el SDK marca la sesion antes de preguntar y, pasada una hora, un error
- * de verdad llega sin grabacion.
+ * Va sin excepcion a proposito. Con ella, Replay sube la grabacion de la pantalla
+ * hasta por una hora. Y `beforeErrorSampling` no sirve para evitarlo: el SDK marca
+ * la sesion antes de preguntar y, pasada una hora, un error de verdad llega sin
+ * grabacion.
  *
  * Cual fue se lee en su ultima peticion fallida (migas), que lleva la direccion: el
  * contexto de la integracion trae lo que se mando, y dos de las cuatro no mandan nada.
