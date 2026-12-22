@@ -8,6 +8,8 @@ export function gestureAxis(dx: number, dy: number): "x" | "y" | null {
 
 export function pageGestureBlocked(target: EventTarget | null, boundary: HTMLElement): boolean {
   if (!(target instanceof Element)) return true;
+  // Con la pagina ampliada, arrastrar un dedo es moverse por ella.
+  if ((window.visualViewport?.scale ?? 1) > 1.01) return true;
   if (document.body.style.overflow === "hidden" || document.body.hasAttribute("data-scroll-locked")) return true;
   if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return true;
   if (target.closest('[data-no-page-swipe], [data-no-pull-to-refresh], input, textarea, select, button, [contenteditable="true"], [role="slider"], video, audio, .leaflet-container, .mk-map-view, [data-mapkit]')) return true;
