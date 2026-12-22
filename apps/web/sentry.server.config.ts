@@ -38,7 +38,8 @@ Sentry.init({
   beforeSendTransaction: sanearEvento,
   // Vercel suspende la funcion cuando ya no atiende a nadie. La lectura que
   // quedo a medias vence al despertar, sin nadie que la espere (VICINO-WEB-19).
-  ignoreErrors: [LECTURA_SUSPENDIDA],
+  // Mensaje exacto: un texto suelto callaria tambien un error que lo cite.
+  ignoreErrors: [new RegExp(`^(TimeoutError: )?${LECTURA_SUSPENDIDA}$`)],
   integrations: [
     supabaseIntegration(SupabaseClient, Sentry, {
       tracing: true,

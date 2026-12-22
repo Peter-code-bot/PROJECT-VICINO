@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import test, { before, type TestContext } from "node:test";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@supabase/supabase-js";
-import { fetchConLimite, LIMITE_LECTURA_MS } from "../supabase/fetch-con-limite";
+import { fetchConLimite, LECTURA_SUSPENDIDA, LIMITE_LECTURA_MS } from "../supabase/fetch-con-limite";
 
 const SUPABASE = "https://sintetico.supabase.invalid";
 
@@ -78,4 +78,12 @@ for (const retraso of [0, 4_000]) {
 
 test("si salta mucho despues, la funcion estuvo suspendida y nadie esperaba: no se reporta", async (t) => {
   assert.deepEqual(await cortadasA(t, 51_000), []);
+});
+
+// Un texto de `ignoreErrors` casa por trozo: callaria cualquier error que lo cite.
+test("otro error que cite ese texto se reporta igual", async () => {
+  enviados = [];
+  Sentry.captureException(new Error(`invalid input syntax for type uuid: "${LECTURA_SUSPENDIDA}"`));
+  await Sentry.flush(2_000);
+  assert.equal(enviados.length, 1);
 });
