@@ -181,9 +181,10 @@ interface Notification {
 
 interface NotificationListProps {
   notifications: Notification[];
+  esVendedor: boolean;
 }
 
-export function NotificationList({ notifications }: NotificationListProps) {
+export function NotificationList({ notifications, esVendedor }: NotificationListProps) {
   const router = useRouter();
   const { decrement, decrementAll, increment } = useNotificationUnread();
   const [localNotifs, setLocalNotifs] = useState<Notification[]>(notifications);
@@ -239,7 +240,7 @@ export function NotificationList({ notifications }: NotificationListProps) {
   );
 
   function handleClick(n: Notification) {
-    const href = getNotificationHref(n.tipo, n.data ?? {});
+    const href = getNotificationHref(n.tipo, n.data ?? {}, esVendedor);
     if (!n.leida) {
       void markOneMutation.mutate(n.id);
     }
@@ -268,7 +269,7 @@ export function NotificationList({ notifications }: NotificationListProps) {
       {localNotifs.map((n) => {
         const config = TIPO_CONFIG[n.tipo] ?? TIPO_CONFIG.message!;
         const Icon = config.icon;
-        const href = getNotificationHref(n.tipo, n.data ?? {});
+        const href = getNotificationHref(n.tipo, n.data ?? {}, esVendedor);
 
         return (
           <button

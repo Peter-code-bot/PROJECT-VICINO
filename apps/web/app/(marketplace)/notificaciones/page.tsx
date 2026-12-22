@@ -17,13 +17,16 @@ export default async function NotificacionesPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/notificaciones");
 
-  const { data: notifications } = await supabase
-    .from("notifications")
-    .select("*")
-    .eq("user_id", user.id)
-    .neq("tipo", "message")
-    .order("created_at", { ascending: false })
-    .limit(50);
+  const [{ data: notifications }, { data: perfil }] = await Promise.all([
+    supabase
+      .from("notifications")
+      .select("*")
+      .eq("user_id", user.id)
+      .neq("tipo", "message")
+      .order("created_at", { ascending: false })
+      .limit(50),
+    supabase.from("profiles").select("es_vendedor").eq("id", user.id).maybeSingle(),
+  ]);
 
   const unreadCount = notifications?.filter((n) => !n.leida).length ?? 0;
 
@@ -59,7 +62,7 @@ export default async function NotificacionesPage() {
         </div>
 
         {items.length > 0 ? (
-          <NotificationList notifications={items} />
+          <NotificationList notifications={items} esVendedor={perfil?.es_vendedor === true} />
         ) : (
           <div className="py-20 text-center">
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl product-card-custom">

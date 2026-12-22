@@ -41,3 +41,9 @@ test("los otros avisos de comunidades no cambian", () => {
   assert.equal(getNotificationHref("comunidad_moderador", {}), "/?feed=comunidades");
   assert.equal(getNotificationHref("tipo_desconocido", {}), null);
 });
+
+test("solicitud_oferta lleva a la solicitud que recibio la oferta", () => {
+  assert.equal(getNotificationHref("solicitud_oferta", { request_id: P }), `/solicitudes/${P}`);
+  assert.equal(getNotificationHref("solicitud_oferta", { request_id: "no-es-uuid" }), "/?feed=solicitudes");
+  assert.equal(getNotificationHref("solicitud_oferta", {}), "/?feed=solicitudes");
+});
