@@ -469,7 +469,7 @@ test("miembros: si se corta «Sacar», nadie sale de la lista y el dialogo se pu
 for (const [caso, vetar, aviso] of [
   ["sin vetar", false, "Ana ya no estaba en la comunidad."],
   // Quien ya no es miembro no se puede vetar: el aviso no lo da por hecho.
-  ["con veto", true, "Ana ya no estaba en la comunidad. Mira en Vetados si quedó vetada."],
+  ["con veto", true, "Ana ya no estaba en la comunidad. Mira en Vetados si el veto quedó puesto."],
 ] as const) {
   test(`miembros: sacar a quien ya habia salido se da por hecho, ${caso}`, async () => {
     let lecturas = 0;

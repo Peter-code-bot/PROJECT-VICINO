@@ -193,8 +193,9 @@ export function ImagenesPublicacion({
       </div>
 
       {abierta && (
+        // Mas de 50: BottomNav lleva z-50 y va despues del contenido, asi que con la misma capa la barra queda encima.
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4"
           onClick={() => setAbierta(null)}
           data-modal-open="true"
           role="dialog"

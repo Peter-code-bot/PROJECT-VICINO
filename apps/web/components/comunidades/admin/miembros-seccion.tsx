@@ -152,7 +152,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
         setPorSacar(null);
         quitar(objetivo.user_id);
         toast.info(
-          `${objetivo.nombre} ya no estaba en la comunidad.${tambienVetar ? " Mira en Vetados si quedó vetada." : ""}`,
+          `${objetivo.nombre} ya no estaba en la comunidad.${tambienVetar ? " Mira en Vetados si el veto quedó puesto." : ""}`,
         );
         void cargarPrimeraPagina();
         return;
@@ -178,7 +178,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
             : v,
         );
       }
-      toast.success(r.data.vetado ? `${objetivo.nombre} salió y quedó vetada` : `${objetivo.nombre} salió de la comunidad`);
+      toast.success(r.data.vetado ? `${objetivo.nombre} salió y no podrá volver a entrar` : `${objetivo.nombre} salió de la comunidad`);
     } catch (error) {
       // No se sabe si salio: los vetados se vuelven a pedir, y sacar otra vez
       // da la respuesta del servidor.

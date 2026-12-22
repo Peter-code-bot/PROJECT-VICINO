@@ -20,14 +20,27 @@ import {
 } from "../utils/redes-negocio";
 import { unificarSaltosDeLinea } from "../utils/saltos-de-linea";
 
+/** Lo que se avisa cuando un nombre lleva un correo: cual de los dos hay que cambiar. */
+export const NOMBRE_CON_CORREO = "Tu nombre no puede llevar un correo. Escribe cómo quieres que te llamen.";
+export const NEGOCIO_CON_CORREO = "El nombre de tu negocio no puede llevar un correo. Escribe solo el nombre.";
+
+/**
+ * Solo cuenta la forma completa de un correo: «Tacos @ Centro» pasa. Antes de la @
+ * mira un solo caracter para que un texto enorme no tarde: zod llega aqui aunque el
+ * texto ya se haya pasado del maximo.
+ */
+export function nombreSinCorreo(nombre: string): boolean {
+  return !/[^\s@]@[^\s@]+\.\p{L}{2}/u.test(nombre);
+}
+
 export const updateProfileSchema = z.object({
-  nombre: z.string().min(1, "El nombre es obligatorio").max(100),
+  nombre: z.string().min(1, "El nombre es obligatorio").max(100).refine(nombreSinCorreo, NOMBRE_CON_CORREO),
   bio: z.string().overwrite(unificarSaltosDeLinea).max(500).optional().nullable(),
   foto: z.string().url().max(500).optional().nullable(),
   ubicacion: z.string().max(200).optional().nullable(),
   es_vendedor: z.boolean().default(false),
   seller_type: z.enum(["casual", "business"]).default("casual"),
-  nombre_negocio: z.string().trim().max(100).optional().nullable(),
+  nombre_negocio: z.string().trim().max(100).refine(nombreSinCorreo, NEGOCIO_CON_CORREO).optional().nullable(),
   descripcion_negocio: z.string().overwrite(unificarSaltosDeLinea).max(1000).optional().nullable(),
   metodos_pago_aceptados: z.string().max(500).optional().nullable(),
 }).superRefine((profile, ctx) => {
