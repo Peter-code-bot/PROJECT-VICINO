@@ -1,5 +1,6 @@
 import { publicProfileName } from "@vicino/shared";
 import { redirect, notFound } from "next/navigation";
+import * as Sentry from "@sentry/nextjs";
 import { PostgrestError } from "@supabase/supabase-js";
 import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { PriceDisplay } from "@/components/shared/price-display";
@@ -62,7 +63,7 @@ export default async function CitaDetailPage({ params }: PageProps) {
     .from("appointments")
     .select(`
       id, appointment_date, appointment_start, appointment_end,
-      status, notes, buyer_id, seller_id, created_at,
+      status, notes, buyer_id, seller_id, product_id, created_at,
       products_services(id, titulo, imagen_principal, precio, modo_precio, categoria, slug, ubicacion, product_categories(is_primary, categories(slug))),
       buyer:profiles!buyer_id(id, nombre, foto, es_vendedor, seller_type, nombre_negocio),
       seller:profiles!seller_id(id, nombre, foto, es_vendedor, seller_type, nombre_negocio)
@@ -102,34 +103,32 @@ export default async function CitaDetailPage({ params }: PageProps) {
   // Solo antes de que empiece: despues, cancelAppointment la rechaza.
   const sePuedeCancelar = isUpcoming
     && `${cita.appointment_date} ${cita.appointment_start.slice(0, 5)}` > `${ahora.fecha} ${ahora.hora}`;
-  const isCompleted = cita.status === "completed";
 
   // El destino de "Dejar resena", si es que existe algo que resenar.
   //
-  // Solo se busca cuando la cita esta completada: en cualquier otro estado el
-  // boton no se pinta y la consulta seria trabajo tirado en cada visita.
+  // Se busca cuando la cita ya paso. No se espera a que este «completada»: nada
+  // en la app la marca asi, y el boton no salia nunca.
   //
   // Si NO hay venta confirmada, hrefResena queda null y el boton NO se pinta.
   // Es lo honesto: sin venta, /historial/review rebota al historial, asi que
   // ensenar el boton seria prometer algo que no ocurre. El caso normal es real
-  // — se agenda una cita y la venta se confirma en el chat despues.
+  // — se agenda una cita y la venta se confirma en el chat despues. Tambien
+  // rebota si esa venta ya tiene su resena: se busca la mas nueva que no.
   let hrefResena: string | null = null;
-  if (isCompleted && product) {
-    const esComprador = user.id === cita.buyer_id;
-    const tipoResena = esComprador ? "buyer_to_seller" : "seller_to_buyer";
-    const { data: venta } = await supabase
+  if (cita.status === "completed" || (cita.status !== "cancelled" && isPast)) {
+    const tipoResena = isBuyer ? "buyer_to_seller" : "seller_to_buyer";
+    const { data: ventas, error: errorVentas } = await supabase
       .from("sale_confirmations")
-      .select("id")
-      .eq("product_id", product.id)
+      .select("id, reviews(review_type)")
+      .eq("product_id", cita.product_id)
       .eq("buyer_id", cita.buyer_id)
       .eq("seller_id", cita.seller_id)
       .eq("status", "completed")
-      .maybeSingle();
-    if (venta) {
-      hrefResena =
-        `/historial/review?sale=${venta.id}` +
-        `&type=${tipoResena}&product=${product.id}`;
-    }
+      .order("completed_at", { ascending: false });
+    // El detalle sirve igual sin el boton.
+    if (errorVentas) Sentry.captureException(errorVentas, { tags: { surface: "cita", query: "sale_confirmations" } });
+    const venta = ventas?.find(({ reviews }) => !reviews.some(({ review_type }) => review_type === tipoResena));
+    if (venta) hrefResena = `/historial/review?sale=${venta.id}&type=${tipoResena}`;
   }
 
   return (
@@ -261,7 +260,7 @@ export default async function CitaDetailPage({ params }: PageProps) {
       <div className="space-y-3">
         {sePuedeCancelar && <CancelAppointmentButton appointmentId={cita.id} />}
 
-        {isCompleted && product && hrefResena && (
+        {hrefResena && (
           <Link
             href={hrefResena}
             className="w-full inline-flex items-center justify-center gap-2 rounded-full py-3 bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition-colors"
