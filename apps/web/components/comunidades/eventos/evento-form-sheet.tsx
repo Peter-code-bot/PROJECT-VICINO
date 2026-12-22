@@ -12,6 +12,9 @@ import {
 } from "@vicino/shared";
 import LocationPicker, { type LocationSelection } from "@/components/map/location-picker";
 import { BottomSheet } from "@/components/product/bottom-sheet";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
+import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
+import { MENSAJE_OTRA_VERSION } from "@/lib/sin-lanzar";
 import { createClient } from "@/lib/supabase/client";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import { borrarImagenesComunidad } from "@/lib/comunidades/media";
@@ -199,7 +202,10 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
   const [fotoNueva, setFotoNueva] = useState<FotoNueva | null>(null);
   const [sinFotoActual, setSinFotoActual] = useState(false);
   const [fase, setFase] = useState<Fase>("libre");
+  // Lo que paso al guardar: se queda hasta el siguiente intento.
   const [error, setError] = useState<string | null>(null);
+  // Al ultimo intento le falto algo: el aviso sigue a lo que falte ahora, y se quita al corregirlo.
+  const [porCorregir, setPorCorregir] = useState(false);
   const enviandoRef = useRef(false);
   // El ultimo punto que mando el mapa. El guardado con el evento no cuenta, y su
   // direccion vale como escrita a mano: no se sabe quien la puso, y el
@@ -217,6 +223,8 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
       ? { tipo: "actual", url: original?.foto_url ?? null }
       : { tipo: "ninguna" };
   const asistentes = original && Number.isFinite(original.asistentes_count) ? original.asistentes_count : 0;
+  const revision = porCorregir ? validarEvento(valores, original, fotoQueQueda, communityId) : null;
+  const aviso = revision && !revision.ok ? revision.error : error;
 
   // Cada object URL retiene el archivo en memoria hasta que se revoca.
   useEffect(() => {
@@ -277,12 +285,16 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
     let r: ResultadoEvento;
     try {
       r = await guardarEvento(envio, fotoPath);
-    } catch {
-      // La peticion pudo llegar y guardarse: la foto subida no se borra
-      // (quiza ya la usa el evento) y la lista se vuelve a pedir.
-      setError(NO_SE_SABE_SI_SE_GUARDO);
-      onGuardado();
-      return;
+    } catch (error) {
+      if (!esAccionDeOtraVersion(error)) {
+        // La peticion pudo llegar y guardarse: la foto subida no se borra
+        // (quiza ya la usa el evento) y la lista se vuelve a pedir.
+        setError(NO_SE_SABE_SI_SE_GUARDO);
+        onGuardado();
+        return;
+      }
+      // El servidor ya no tiene esa accion: no se guardo nada.
+      r = { ok: false, error: MENSAJE_OTRA_VERSION };
     }
     if (!r.ok) {
       // Rechazo seguro: la foto recien subida no la usa nadie.
@@ -306,10 +318,8 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
     setError(null);
     try {
       const validado = validarEvento(valores, original, fotoQueQueda, communityId);
-      if (!validado.ok) {
-        setError(validado.error);
-        return;
-      }
+      setPorCorregir(!validado.ok);
+      if (!validado.ok) return;
       onOcupado(true);
       await enviar(validado.envio);
     } catch (fallo) {
@@ -453,11 +463,12 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
       </fieldset>
 
       <div className="space-y-2">
-        {error && (
+        {aviso && (
           <p role="alert" className="text-xs text-[color:var(--danger,#dc2626)]">
-            {error}
+            {aviso}
           </p>
         )}
+        {aviso && <BotonActualizar mensaje={aviso} />}
         <button
           type="button"
           onClick={() => void guardar()}

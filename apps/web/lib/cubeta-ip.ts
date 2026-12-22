@@ -20,9 +20,23 @@ export function cubetaPorIp(
   dia: string = new Date().toISOString().slice(0, 10),
   sal: string | undefined = process.env.VICINO_SAL_CUBETAS,
 ): string {
-  const base = `${dia}|${ip}`;
-  const resumen = (sal && sal.length >= 16 ? createHmac("sha256", sal).update(base) : createHash("sha256").update(base))
+  return `${prefijo}:${resumir(`${dia}|${ip}`, sal)}`;
+}
+
+/**
+ * La misma cubeta, por correo ya normalizado. Va sin la fecha: hay ventanas de una
+ * hora, y con ella volverian a empezar a medianoche.
+ */
+export function cubetaPorCorreo(
+  prefijo: string,
+  correo: string,
+  sal: string | undefined = process.env.VICINO_SAL_CUBETAS,
+): string {
+  return `${prefijo}:${resumir(correo, sal)}`;
+}
+
+function resumir(base: string, sal: string | undefined): string {
+  return (sal && sal.length >= 16 ? createHmac("sha256", sal).update(base) : createHash("sha256").update(base))
     .digest("base64url")
     .slice(0, 22);
-  return `${prefijo}:${resumen}`;
 }

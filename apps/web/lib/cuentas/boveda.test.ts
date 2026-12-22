@@ -93,6 +93,17 @@ test("sin almacenamiento, guardar lo dice en vez de prometer", () => {
   vaciarBoveda();
 });
 
+test("quitar dice si la cuenta salio de la lista: si no se pudo escribir, sigue en ella", () => {
+  guardarCuenta(cuenta(1), 1);
+  ventana.localStorage.lleno = true;
+  assert.equal(quitarCuenta(cuenta(1).userId), false);
+  assert.deepEqual(leerCuentas().map((c) => c.userId), [cuenta(1).userId]);
+  ventana.localStorage.lleno = false;
+  assert.equal(quitarCuenta(cuenta(1).userId), true);
+  assert.deepEqual(leerCuentas(), []);
+  assert.equal(quitarCuenta(cuenta(1).userId), true, "ya no estaba: no hay nada que escribir");
+});
+
 test("quitar y vaciar notifican a los oyentes; otra pestaña entra por el evento storage", () => {
   let avisos = 0;
   const baja = suscribirBoveda(() => avisos++);

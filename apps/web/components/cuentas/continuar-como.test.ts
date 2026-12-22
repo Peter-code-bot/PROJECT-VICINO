@@ -1,14 +1,15 @@
 /**
  * «Continuar como»: entrar desde /login a una cuenta guardada sin su contraseña, o quitarla.
  *
- * El cambio de cuenta y la lista guardada son los de verdad. Solo se sustituyen
+ * El cambio de cuenta, «Quitar» y la lista guardada son los de verdad. Solo se sustituyen
  * React, Next, la acción de servidor y Supabase.
  */
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { AuthApiError, AuthRetryableFetchError } from "@supabase/supabase-js";
-import { buscarCuenta, guardarCuenta, quitarCuenta } from "../../lib/cuentas/boveda";
-import { instalarWindowFalso } from "../../lib/cuentas/pruebas-entorno";
+import { actualizarTokens, buscarCuenta, guardarCuenta, quitarCuenta, type Cuenta } from "../../lib/cuentas/boveda";
+import { instalarWindowFalso, type WindowFalso } from "../../lib/cuentas/pruebas-entorno";
+import { revocarConCandado } from "../../lib/cuentas/revocar-guardada";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe, type ComponentePintado } from "../../lib/pruebas/pintar-cliente";
 
@@ -50,10 +51,11 @@ const apagados = (pantalla: ComponentePintado) =>
 const ofrece = (pantalla: ComponentePintado) => pantalla.botones().filter((boton) => boton.startsWith("Continuar como "));
 
 let pasos: string[];
+let ventana: WindowFalso;
 beforeEach(() => {
   pasos = [];
-  const ventana = instalarWindowFalso() as unknown as Record<string, unknown>;
-  ventana.location = { replace: (ruta: string) => pasos.push(`carga completa ${ruta}`) };
+  ventana = instalarWindowFalso();
+  Object.assign(ventana, { location: { replace: (ruta: string) => pasos.push(`carga completa ${ruta}`) } });
   guardarCuenta({ userId: TIENDA, email: "tienda@example.invalid", nombre: "Tienda Lupe", username: "tiendalupe", foto: null, accessToken: "acceso-b", refreshToken: "refresco-b" }, 50);
   guardarCuenta({ userId: LUPE, email: "lupe@example.invalid", nombre: "Lupe", username: null, foto: null, accessToken: "acceso-a", refreshToken: "refresco-a" }, 100);
 });
@@ -85,7 +87,11 @@ async function abrir({ destino = null, falla, sinAccion = false, truena = false,
   };
   const ConfirmacionCuenta = () => null;
   const { ContinuarComo } = await cargarReal<{ ContinuarComo: (props: PropsContinuar) => unknown }>("components/cuentas/continuar-como.tsx", {
-    globales: { document: { getElementById: (id: string) => ({ focus: () => pasos.push(`foco a ${id}`) }) } },
+    globales: {
+      document: { getElementById: (id: string) => ({ focus: () => pasos.push(`foco a ${id}`) }) },
+      // Sin `unref`, los 10 s de espera retienen el proceso de pruebas.
+      setTimeout: (tarea: () => void, ms: number) => setTimeout(tarea, ms).unref(),
+    },
     stubs: {
       sonner: { toast: { success: (texto: string) => pasos.push(`aviso: ${texto}`), error: (texto: string) => pasos.push(`aviso de error: ${texto}`) } },
       "./confirmacion-cuenta": { ConfirmacionCuenta },
@@ -104,12 +110,14 @@ async function abrir({ destino = null, falla, sinAccion = false, truena = false,
       "@/lib/cuentas/puertos": {
         puertoCambioReal: () => puerto,
         reportarCuentas: (paso: string) => pasos.push(`reporta ${paso}`),
-        revocarCuentaGuardada: async (cuenta: { userId: string; refreshToken: string }) => {
-          pasos.push(`cierra ${cuenta.refreshToken}`);
-          if (noQuita) return { ok: false, clase: "red", error: SIN_RED };
-          quitarCuenta(cuenta.userId);
-          return { ok: true, yaInvalida: false };
-        },
+        revocarCuentaGuardada: (cuenta: Cuenta) => revocarConCandado(cuenta, {
+          candado: (_id, tarea) => tarea(),
+          revocar: async ({ refreshToken }) => {
+            pasos.push(`cierra ${refreshToken}`);
+            return noQuita ? { ok: false, clase: "red", error: SIN_RED } : { ok: true, yaInvalida: false };
+          },
+          buscar: buscarCuenta, quitar: quitarCuenta, guardar: guardarCuenta, actualizarTokens, olvidarPistas: () => undefined,
+        }),
       },
       "@/components/ui/user-avatar": { UserAvatar: () => null },
     },
@@ -229,6 +237,24 @@ test("si no se pudo quitar, lo dice ahí mismo y la cuenta sigue", async () => {
   assert.deepEqual(ofrece(pantalla), ["Continuar como Lupe", "Continuar como Tienda Lupe"]);
 });
 
+test("si su sesión se cerró pero el dispositivo no dejó borrarla de la lista, lo dice, y se puede repetir", async () => {
+  const { pantalla, pedirQuitar, confirmacion } = await abrir();
+  ventana.localStorage.lleno = true;
+  pedirQuitar("Lupe");
+  confirmacion()?.onConfirmar();
+  await new Promise(setImmediate);
+  assert.equal(confirmacion()?.open, true);
+  assert.equal(textoDe(confirmacion()?.children), "La sesión de Lupe ya se cerró, pero la cuenta sigue guardada en este dispositivo. Inténtalo de nuevo.");
+  assert.deepEqual(pasos, ["cierra refresco-a"], "no se da por quitada");
+  assert.deepEqual(ofrece(pantalla), ["Continuar como Lupe", "Continuar como Tienda Lupe"]);
+
+  ventana.localStorage.lleno = false;
+  confirmacion()?.onConfirmar();
+  await new Promise(setImmediate);
+  assert.equal(pasos.at(-1), "aviso: Lupe ya no está en este dispositivo");
+  assert.deepEqual(ofrece(pantalla), ["Continuar como Tienda Lupe"]);
+});
+
 test("al cerrar la confirmación el foco regresa al botón, o al correo si su fila ya no está", async () => {
   const { pedirQuitar, confirmacion } = await abrir();
   pedirQuitar("Lupe");
@@ -256,6 +282,17 @@ test("mientras entra no se puede tocar otra", async () => {
   await assert.rejects(pantalla.tocar("Continuar como Tienda Lupe"), /desactivado/);
   await entrando;
   assert.deepEqual(pasos.filter((paso) => paso.startsWith("entra")), ["entra refresco-a-nuevo"]);
+});
+
+test("si a los 10 s de entrar la pantalla sigue ahí, se puede volver a tocar", async (t) => {
+  const { pantalla } = await abrir();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await pantalla.tocar("Continuar como Lupe");
+  t.mock.timers.tick(9_999);
+  assert.equal(pasos.at(-1), "navega /");
+  assert.deepEqual(apagados(pantalla), pantalla.botones());
+  t.mock.timers.tick(1);
+  assert.deepEqual(apagados(pantalla), []);
 });
 
 interface PropsContinuar {

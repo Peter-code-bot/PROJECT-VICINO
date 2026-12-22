@@ -59,10 +59,11 @@ function state(overrides: Record<string, unknown> = {}) {
   return { reports, profile, user: { id: "synthetic" } as { id: string } | null, readError: null as unknown,
     reads: 0, destination: undefined as string | undefined,
     client: { auth: { getUser: async () => ({ data: { user: fixture.user } }) },
-      from: () => ({ select: () => ({ eq: () => ({ single: async () => {
+      rpc: (name: string) => ({ select: () => ({ single: async () => {
+        assert.equal(name, "mi_perfil");
         fixture.reads++;
         return { data: fixture.readError ? null : fixture.profile, error: fixture.readError };
-      } }) }) }) } };
+      } }) }) } };
 }
 let fixture: ReturnType<typeof state>;
 

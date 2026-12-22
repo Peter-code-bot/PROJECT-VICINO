@@ -120,10 +120,8 @@ const RESENA_DE_ANA = {
 
 async function resenaDelPerfil(comentario: string | null): Promise<unknown> {
   const { montar } = await pantalla("app/(marketplace)/perfil/profile-tabs.tsx");
-  const lista = montar("ProfileReviews", {
-    reviewsAsSeller: [{ ...RESENA_DE_ANA, comentario }], reviewsAsBuyer: [], currentUserId: "yo",
-  });
-  return etiqueta(lista.arbol(), "review");
+  const tarjeta = montar("TarjetaDeResena", { r: { ...RESENA_DE_ANA, comentario }, currentUserId: "yo" });
+  return etiqueta(tarjeta.arbol(), "review");
 }
 
 async function resenaDelLocal(comentario: string | null): Promise<unknown> {
@@ -235,6 +233,21 @@ test("el espacio del final solo se quita al cortar", () => {
   assert.equal(cortarTexto("pan dulce de elote", 10), "pan dulce");
   assert.equal(cortarTexto("pan\n\nde elote", 5), "pan");
   assert.equal(cortarTexto("pan dulce ", 10), "pan dulce ");
+});
+
+test("el separador de caracteres se crea en el primer corte y ya no se repite", async () => {
+  let creados = 0;
+  class Segmenter extends Intl.Segmenter {
+    constructor(...opciones: ConstructorParameters<typeof Intl.Segmenter>) {
+      super(...opciones);
+      creados += 1;
+    }
+  }
+  const { cortarTexto: cortar } = await cargarReal<typeof import("./cortar-texto")>("lib/cortar-texto.ts", { globales: { Intl: { Segmenter } } });
+  assert.equal(cortar("pan", 4), "pan");
+  assert.equal(creados, 0, "abrir la pantalla, o no cortar nada, no lo crea");
+  assert.deepEqual(["pan😀dulce", "pan🇲🇽dulce", "pan de elote"].map((texto) => cortar(texto, 4)), ["pan", "pan", "pan"]);
+  assert.equal(creados, 1);
 });
 
 test("un navegador sin Intl.Segmenter no se cae y tampoco deja medio emoji", async () => {

@@ -11,7 +11,6 @@ export function CuentasGuardadasSection({ userId }: { userId: string }) {
   const cuentas = useCuentas();
   const tituloRef = useRef<HTMLHeadingElement>(null);
   const { pendiente, pedir, dialogo } = useQuitarCuenta({
-    aparato: "teléfono",
     activa: userId,
     enfocarSinFila: () => tituloRef.current?.focus(),
   });
@@ -20,7 +19,7 @@ export function CuentasGuardadasSection({ userId }: { userId: string }) {
     <section id="cuentas-guardadas" aria-labelledby="cuentas-guardadas-titulo" className="scroll-mt-24 space-y-2">
       <h2 id="cuentas-guardadas-titulo" ref={tituloRef} tabIndex={-1}
         className="px-1 text-xs font-semibold uppercase tracking-wider text-[color:var(--fg-dim)]">
-        Cuentas guardadas en este teléfono
+        Cuentas guardadas en este dispositivo
       </h2>
       <p className="px-1 text-xs text-[color:var(--fg-muted)]">Quitar una cuenta de aquí no elimina su perfil ni sus publicaciones.</p>
       <ul aria-label="Gestionar cuentas guardadas" className="overflow-hidden rounded-2xl bg-[color:var(--sidebar-bg)]">
@@ -33,15 +32,15 @@ export function CuentasGuardadasSection({ userId }: { userId: string }) {
               {cuenta.userId === userId && <p className="text-xs font-medium text-[color:var(--brand)]">Cuenta activa</p>}
             </div>
             {cuenta.userId !== userId && (
-              <button type="button" disabled={pendiente} aria-label={`Quitar ${nombreVisible(cuenta)} de este teléfono`}
+              <button type="button" disabled={pendiente} aria-label={`Quitar ${nombreVisible(cuenta)} de este dispositivo`}
                 className="col-start-2 mt-1 inline-flex min-h-12 items-center justify-self-start rounded-lg px-3 text-sm font-medium text-[color:var(--danger)] hover:bg-muted disabled:opacity-60"
                 onClick={(event) => pedir(cuenta, event.currentTarget)}>
-                Quitar de este teléfono
+                Quitar de este dispositivo
               </button>
             )}
           </li>
         ))}
-        {cuentas.length === 0 && <li className="px-4 py-3 text-sm text-muted-foreground">No hay cuentas guardadas en este teléfono.</li>}
+        {cuentas.length === 0 && <li className="px-4 py-3 text-sm text-muted-foreground">No hay cuentas guardadas en este dispositivo.</li>}
       </ul>
       {dialogo}
     </section>

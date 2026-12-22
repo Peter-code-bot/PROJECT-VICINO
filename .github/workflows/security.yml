@@ -244,6 +244,13 @@ jobs:
         run: |
           cd apps/web && node --import tsx --test lib/geo/escritura-ubicacion.test.ts lib/geo/ubicacion-publica.test.ts lib/geo/map-coverage.exacta.test.ts app/api/products/location-map.route.test.ts app/api/publications/map/coverage/route.v4.test.ts
 
+      # Funciones SQL del mapa, de la v1 a la v5: lo que ven los demas no trae el
+      # punto exacto, la direccion ni el nombre de la persona detras de un negocio;
+      # la cobertura, los grupos y sus paginas; quien puede ejecutar cada version;
+      # y la reversion de la v5. PGlite con sustitutos de PostGIS.
+      - name: Funciones SQL del mapa
+        run: pnpm exec tsx scripts/test-s13-map-sql.ts
+
       # Topes de largo de los textos de una publicacion (20261214010500 y, por
       # URL de la galeria, 20261221193000): la consulta de medicion para
       # produccion, cada tope para todos los roles, la negativa de la migracion
@@ -543,6 +550,20 @@ jobs:
       # antes y despues (scripts/sql/revisar-quien-crea-perfiles.sql).
       - name: El cliente no crea filas de profiles
         run: pnpm exec tsx scripts/test-el-cliente-no-crea-perfiles-sql.ts
+
+      # Cada quien lee su propio perfil con mi_perfil() (20261225000000): una
+      # fila, la suya, y nada sin sesion. Revisa ademas el codigo de la web: cada
+      # llamada pide columnas que la funcion da, y el alta, los intereses y los
+      # avisos no se piden a la tabla.
+      - name: El perfil propio se lee por su funcion
+        run: pnpm exec tsx scripts/test-mi-perfil-sql.ts
+
+      # El alta, los intereses y los avisos ya no se leen de la tabla
+      # (20261225000100). Corre sobre las migraciones reales del alta y de los
+      # avisos: cada quien ve y guarda lo suyo igual que antes, y lo demas de
+      # profiles no cambia.
+      - name: El alta y los avisos se leen con mi_perfil
+        run: pnpm exec tsx scripts/test-alta-y-avisos-por-mi-perfil-sql.ts
 
       # Avisos push por dispositivo (20261222001500): de que cuenta es cada
       # telefono despues de entrar, cambiar de cuenta y salir, que el cliente no

@@ -623,11 +623,11 @@ Decidida por recomendación el 21-dic; la revisan Pedro y Alejandro.
 | Bandeja, cargar B | 4xx al refrescar B | «La sesión de <B> venció. Vuelve a entrar.» | B fuera de la bóveda; A intacta |
 | Bandeja, cargar B | Red, 5xx, 429 o tope | «No pudimos cargar los chats de <B>. Reintentando.» | B en la bóveda; reintento con espera creciente |
 | Bandeja, cargar B | Error de PostgREST (no de auth) | El mismo aviso de reintento | Sentry `warning` sin tokens |
-| Chat como B, enviar | 401 de `/api/chat/como` | Se deshace el mensaje optimista, igual que hoy con la cuenta activa; el texto escrito se pierde, salvo que el envío llevara fotos. El llavero la marca `vencida` y la quita de la bóveda, y el chat muestra «Esa cuenta ya no está en este teléfono.» | B fuera de la bóveda; conservar el texto escrito queda fuera de la fase 1 |
+| Chat como B, enviar | 401 de `/api/chat/como` | Se deshace el mensaje optimista, igual que hoy con la cuenta activa; el texto escrito se pierde, salvo que el envío llevara fotos. El llavero la marca `vencida` y la quita de la bóveda, y el chat muestra «Esa cuenta ya no está en este dispositivo.» | B fuera de la bóveda; conservar el texto escrito queda fuera de la fase 1 |
 | Chat como B, enviar | 429 | El mismo aviso de límite que da hoy la acción | Nada cambió |
 | Chat como B, enviar | Red | La misma falla optimista de hoy (se deshace el mensaje; el texto se pierde salvo con fotos) | Nada cambió |
 | Chat como B, fotos | Falla la subida | El mismo aviso de hoy | Se borran las rutas subidas (`chat-window.tsx:373`) |
-| Chat como B | B sale de la bóveda | «Esa cuenta ya no está en este teléfono.» | Cliente de B soltado |
+| Chat como B | B sale de la bóveda | «Esa cuenta ya no está en este dispositivo.» | Cliente de B soltado |
 | Cascarón | Ninguna cuenta guardada participa | La lista de chats, con «Esa conversación ya no está disponible.» | Nada |
 | Llavero | Cambio en curso | Nada | Usa el token vigente si aún vive; reintenta al terminar el cambio |
 | Llavero | Sin red al refrescar, con el token aún vigente | Nada | Usa el token vigente; reintento a los 30 s, 1, 2 y 5 min |

@@ -11,6 +11,9 @@ export function cortarTexto(texto: string, max: number): string {
   return texto.slice(0, inicioDelCaracter(texto, max)).trimEnd();
 }
 
+/** Se crea en el primer corte y sirve para todos: crearlo cuesta más que cortar. */
+let separador: Intl.Segmenter | undefined;
+
 /** Dónde empieza el carácter que ocupa `posicion`: cortar ahí no parte ninguno. */
 function inicioDelCaracter(texto: string, posicion: number): number {
   // Firefox no trae Intl.Segmenter hasta la 125 y sin esta salida la pantalla no
@@ -18,6 +21,6 @@ function inicioDelCaracter(texto: string, posicion: number): number {
   if (typeof Intl.Segmenter !== "function") {
     return (texto.codePointAt(posicion - 1) ?? 0) > 0xffff ? posicion - 1 : posicion;
   }
-  const caracteres = new Intl.Segmenter("es", { granularity: "grapheme" }).segment(texto);
-  return caracteres.containing(posicion)?.index ?? posicion;
+  separador ??= new Intl.Segmenter("es", { granularity: "grapheme" });
+  return separador.segment(texto).containing(posicion)?.index ?? posicion;
 }

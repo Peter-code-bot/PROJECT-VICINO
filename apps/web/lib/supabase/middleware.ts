@@ -160,9 +160,8 @@ export async function updateSession(request: NextRequest, nonce?: string) {
       pathname.startsWith("/seller/"))
   ) {
     const { data: gateProfile, error: gateError } = await supabase
-      .from("profiles")
+      .rpc("mi_perfil")
       .select("es_vendedor, has_seen_onboarding")
-      .eq("id", user.id)
       .maybeSingle();
     if (gateError) {
       const unavailable = new NextResponse("No se pudo verificar el acceso. Intenta de nuevo.", {

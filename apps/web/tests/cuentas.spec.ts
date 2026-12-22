@@ -119,8 +119,8 @@ test.describe("con dos cuentas", () => {
     await expect(hoja.getByRole("button", { name: /Quitar|Salir de todas/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.goto("/configuracion#cuentas-guardadas");
-    const gestion = page.getByRole("region", { name: "Cuentas guardadas en este teléfono" });
-    const quitar = gestion.getByRole("button", { name: `Quitar ${nombreB} de este teléfono`, exact: true });
+    const gestion = page.getByRole("region", { name: "Cuentas guardadas en este dispositivo" });
+    const quitar = gestion.getByRole("button", { name: `Quitar ${nombreB} de este dispositivo`, exact: true });
     await quitar.click();
     const confirmacion = page.getByRole("dialog", { name: `¿Quitar ${nombreB}?`, exact: true });
     await confirmacion.getByRole("button", { name: "Cancelar", exact: true }).click();

@@ -52,7 +52,6 @@ interface ProfileHeaderProps {
     google_resenas_url?: string | null;
   } | null;
   productCount: ReactNode;
-  purchaseCount: number;
   isPublic?: boolean;
   /**
    * Fila de botones a Instagram, WhatsApp, Google Maps y resenas de Google.
@@ -71,7 +70,6 @@ interface ProfileHeaderProps {
 export function ProfileHeader({ 
   profile, 
   productCount, 
-  purchaseCount = 0, 
   isPublic = false, 
   currentUserId = null, 
   isFollowing = false,

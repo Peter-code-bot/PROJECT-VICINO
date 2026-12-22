@@ -357,11 +357,15 @@ export async function getHomeSession(
         .eq("follower_id", user.id);
 
       if (!follows || follows.length === 0) {
-        // Fetch some suggestions
+        // Tres sugerencias, nunca la tienda propia, y siempre las mismas: sin
+        // orden fijo cambiaban al recargar. El mismo orden que /buscar/usuarios.
         const { data: suggestions } = await supabase
           .from("profiles")
           .select("id, nombre, foto, trust_level, es_vendedor, seller_type, nombre_negocio").throwOnError()
           .eq("es_vendedor", true)
+          .neq("id", user.id)
+          .order("average_rating", { ascending: false, nullsFirst: false })
+          .order("id", { ascending: true })
           .limit(3);
         return {
           followingPosts: [],

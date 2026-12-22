@@ -11,13 +11,24 @@ const NOMBRE: Record<ProveedorDeEntrada, string> = { google: "Google", apple: "A
 /** Si a estas alturas la página sigue aquí, el proveedor no se abrió: se puede repetir. */
 const ESPERA_A_ABRIRSE_MS = 10_000;
 
+interface OpcionesDeEntrada {
+  /** Google pregunta con qué cuenta, aunque solo haya una abierta. */
+  elegirCuenta?: boolean;
+  /** El proveedor se abrió bien, dentro de la espera. */
+  alAbrir?: () => void;
+}
+
 /**
  * Entrar con Google o con Apple, un intento a la vez.
  *
  * Cada intento guarda su clave encima de la anterior: con dos seguidos, el regreso del
  * primero ya no encuentra la suya y la entrada falla.
  */
-export function useEntrarConProveedor(destino: string | null, alFallar: (mensaje: string) => void) {
+export function useEntrarConProveedor(
+  destino: string | null,
+  alFallar: (mensaje: string) => void,
+  { elegirCuenta = false, alAbrir }: OpcionesDeEntrada = {},
+) {
   const enCurso = useRef<object | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
@@ -48,9 +59,12 @@ export function useEntrarConProveedor(destino: string | null, alFallar: (mensaje
     setTimeout(liberar, ESPERA_A_ABRIRSE_MS);
 
     try {
-      const abrir = proveedor === "google" ? signInWithGoogle : signInWithApple;
-      const { error } = await abrir(destino ?? undefined);
+      const { error } = proveedor === "google"
+        ? await signInWithGoogle(destino ?? undefined, { elegirCuenta })
+        : await signInWithApple(destino ?? undefined);
       if (error) alFallar(error);
+      // Pasada la espera los botones ya volvieron, y la persona puede ir en otra cosa.
+      else if (enCurso.current === intento) alAbrir?.();
       // En la app se abre encima y esta pantalla sigue debajo: si la persona lo cierra,
       // aquí tiene que poder seguir. En la web, si salió bien, la página ya se va.
       if (error || Capacitor.isNativePlatform()) liberar();

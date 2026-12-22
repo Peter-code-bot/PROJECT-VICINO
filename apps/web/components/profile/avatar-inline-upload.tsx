@@ -21,7 +21,8 @@ const ProductMediaCropper = dynamic(
 interface AvatarInlineUploadProps {
   initial: string;
   avatarUrl: string;
-  onUploadSuccess: (url: string) => void;
+  /** `descartar` borra esa foto del almacén: es para quien la recibe y al final no la guarda. */
+  onUploadSuccess: (url: string, descartar: () => void) => void;
   onError: (msg: string) => void;
   onBusyChange?: (busy: boolean) => void;
   /**
@@ -159,7 +160,17 @@ export function AvatarInlineUpload({
         }
         if (upErr) throw upErr;
         const { data: urlData } = supabase.storage.from("avatars").getPublicUrl(path);
-        if (estaFoto === fotosMandadas) onUploadSuccess(urlData.publicUrl);
+        const descartar = async () => {
+          try {
+            const { error } = await supabase.storage.from("avatars").remove([path]);
+            if (error) throw error;
+          } catch (err) {
+            // Sobra un archivo y nada más: a la persona no se le avisa.
+            reportarError(err, { tags: { action: "avatar_discard" } });
+          }
+        };
+        if (estaFoto === fotosMandadas) onUploadSuccess(urlData.publicUrl, descartar);
+        else void descartar();
       } catch (err) {
         // Nunca ensenar err.message: en Safari un fallo de red da
         // "Load failed" y el cliente de Supabase le pega el host del

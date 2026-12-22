@@ -32,7 +32,7 @@ import * as Sentry from "@sentry/nextjs";
 function reportarFalloPerfil(error: unknown): void {
   const { code, details, hint } = (error ?? {}) as { code?: unknown; details?: unknown; hint?: unknown };
   Sentry.captureException(error, {
-    tags: { layout: "marketplace", query: "profiles" },
+    tags: { layout: "marketplace", query: "mi_perfil" },
     extra: { code, details, hint },
   });
 }
@@ -78,9 +78,8 @@ export default async function MarketplaceLayout({
       // maybeSingle y no single: con single, 0 filas llega como error PGRST116
       // y no se distingue de un fallo real de la consulta.
       supabase
-        .from("profiles")
+        .rpc("mi_perfil")
         .select("nombre, foto, es_vendedor, has_seen_onboarding, username, seller_type, nombre_negocio")
-        .eq("id", user.id)
         .maybeSingle(),
       supabase
         .from("user_roles")
@@ -109,8 +108,8 @@ export default async function MarketplaceLayout({
     // profile === null junta dos cosas que el registro legal (abajo) no puede
     // confundir: que NO haya fila y que la consulta haya FALLADO. Solo lo
     // primero se sabe aqui con certeza: la consulta salio bien y no trajo nada.
-    // El fallo, en cambio, se manda a Sentry: un GRANT de columna que falte en
-    // este SELECT (la saga de has_seen_onboarding, 20260704000002) dejaba el
+    // El fallo, en cambio, se manda a Sentry: un permiso que falte en esta
+    // lectura (la saga de has_seen_onboarding, 20260704000002) dejaba el
     // layout entero sin perfil para todos sin un solo evento.
     if (profileResult.status === "fulfilled") {
       const { data, error } = profileResult.value;

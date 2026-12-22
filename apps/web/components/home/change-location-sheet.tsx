@@ -18,7 +18,7 @@ import { useReglaCobertura } from "@/lib/geo/cobertura";
 import { mismoPunto } from "@/lib/geo/cambios-ubicacion";
 import { hapticSelection } from "@/lib/haptics";
 import { reverseGeocodeWithApple } from "@/lib/geo/apple-geocoder";
-import { isValidRadius, updateLocationLabel, type GeoPosition } from "@/lib/geo/location-storage";
+import { isValidRadius, RECENT_LOCATIONS_KEY, updateLocationLabel, type GeoPosition } from "@/lib/geo/location-storage";
 
 const ChangeLocationMap = dynamic(() => import("./change-location-map"), {
   ssr: false,
@@ -30,7 +30,6 @@ const ChangeLocationMap = dynamic(() => import("./change-location-map"), {
 });
 
 const PUEBLA_DEFAULT = { lat: 19.0414, lng: -98.2063 };
-const RECENTS_KEY = "vicino_recent_locations";
 const MAX_RECENTS = 5;
 
 export interface SavedLocation {
@@ -68,7 +67,7 @@ function isValidSavedLocation(x: unknown): x is SavedLocation {
 function readRecents(): SavedLocation[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = localStorage.getItem(RECENTS_KEY);
+    const raw = localStorage.getItem(RECENT_LOCATIONS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -81,7 +80,7 @@ function readRecents(): SavedLocation[] {
 
 function writeRecents(items: SavedLocation[]) {
   try {
-    localStorage.setItem(RECENTS_KEY, JSON.stringify(items.slice(0, MAX_RECENTS)));
+    localStorage.setItem(RECENT_LOCATIONS_KEY, JSON.stringify(items.slice(0, MAX_RECENTS)));
   } catch {
     // quota o modo privado — ignorar
   }

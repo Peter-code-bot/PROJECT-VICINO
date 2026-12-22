@@ -11,112 +11,25 @@ import test from "node:test";
 import {
   MENSAJE_ENLACE_SIN_CONFIRMAR,
   MENSAJE_GENERICO,
+  MENSAJE_LISTA_SIN_CONEXION,
   MENSAJE_SE_PUEDE_REPETIR,
 } from "../../lib/comunidades/errores";
 import { MENSAJE_OTRA_VERSION } from "../../lib/sin-lanzar";
-import { buscarElementos, buscarPorProp, cargarReal } from "../../lib/pruebas/cargar-real";
-import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
-
-type Props = Record<string, unknown> & { onClick?: () => unknown };
-
-const COMUNIDAD = "00000000-0000-4000-8000-000000000001";
-const ACCIONES = "@/app/(marketplace)/comunidades/actions";
-const ACCIONES_MIEMBROS = "@/app/(marketplace)/comunidades/acciones-miembros";
-const ACCIONES_INVITACIONES = "@/app/(marketplace)/comunidades/acciones-invitaciones";
-/** De cada pantalla solo se cargan de verdad estas piezas; lo demas no pinta nada. */
-const REALES = [
-  "@/hooks/use-infinite-cursor",
-  "@/lib/avisar-error",
-  "@/lib/cortar-texto",
-  "@/lib/sin-lanzar",
-  "@/lib/comunidades/errores",
-  "@/lib/comunidades/confirmar-nombre",
-  "@/lib/comunidades/invitaciones",
-  "@/lib/comunidades/miembros",
-  "@vicino/shared",
-];
-
-const cortada = async () => {
-  throw new TypeError("Failed to fetch");
-};
-/** Lo que lanza Next si la pagina es de un despliegue anterior. */
-const deOtraVersion = async () => {
-  throw Object.assign(new Error("Server Action was not found on the server."), { name: "UnrecognizedActionError" });
-};
-const reposo = () => new Promise((listo) => setImmediate(listo));
-/** El aviso de una pagina de la version anterior, con el boton para actualizarla: dentro de la app no hay otro. */
-const AVISO_DE_OTRA_VERSION = ["mal", MENSAJE_OTRA_VERSION, "Actualizar"];
-
-/** Carga una pantalla con sus acciones cambiadas y apunta avisos y navegaciones. */
-async function pantalla<P>(
-  archivo: string,
-  componente: string,
-  props: P,
-  acciones: Record<string, unknown>,
-  { stubs = {}, primerEfecto = false }: { stubs?: Record<string, object>; primerEfecto?: boolean } = {},
-) {
-  // Con un tercer dato si el aviso lleva boton: lo que dice.
-  const avisos: Array<["bien" | "mal" | "nota", string] | ["mal", string, string]> = [];
-  const rutas: string[] = [];
-  const pintor = pintorDeCliente();
-  // El pintor no corre efectos: solo se corren al montar, y solo en la pantalla que los necesita para verse.
-  let montando = primerEfecto;
-  const modulo = await cargarReal<Record<string, (props: P) => unknown>>(`components/comunidades/${archivo}`, {
-    aislarEntrada: { reales: REALES },
-    globales: { document: { body: null, addEventListener() {}, removeEventListener() {} } },
-    stubs: {
-      react: {
-        ...pintor.react,
-        useCallback: (fn: unknown) => fn,
-        useId: () => "id",
-        startTransition: (fn: () => void) => fn(),
-        useEffect: (efecto: () => unknown) => {
-          if (montando) efecto();
-        },
-      },
-      sonner: {
-        toast: {
-          success: (texto: string) => avisos.push(["bien", texto]),
-          error: (texto: string, opciones?: { action?: { label: string } }) =>
-            avisos.push(opciones?.action ? ["mal", texto, opciones.action.label] : ["mal", texto]),
-          info: (texto: string) => avisos.push(["nota", texto]),
-        },
-      },
-      "next/navigation": {
-        useRouter: () => ({
-          refresh: () => rutas.push("refresh"),
-          replace: (ruta: string) => rutas.push(ruta),
-          back: () => rutas.push("back"),
-        }),
-      },
-      [ACCIONES]: acciones,
-      ...stubs,
-    },
-  });
-  const pintada = pintor.montar(modulo[componente] as (props: P) => unknown, props);
-  pintada.arbol();
-  montando = false;
-  return {
-    avisos,
-    rutas,
-    ...pintada,
-    /** Las props del unico elemento cuyo `prop` vale `valor`. */
-    uno: (prop: string, valor: unknown): Props => {
-      const hallados = buscarPorProp(pintada.arbol(), prop, valor);
-      assert.equal(hallados.length, 1, `${prop}=${String(valor)}`);
-      return hallados[0] as Props;
-    },
-    escribir: (tipo: "input" | "textarea", value: string) => {
-      const campo = buscarElementos(pintada.arbol(), tipo)[0]?.props as { onChange: (evento: unknown) => void };
-      campo.onChange({ target: { value } });
-    },
-    enviarFormulario: async () => {
-      const formulario = buscarElementos(pintada.arbol(), "form")[0]?.props as { onSubmit: (evento: unknown) => void };
-      formulario.onSubmit({ preventDefault: () => {} });
-      await reposo();
-    },
-  };
-}
+import { buscarPorProp } from "../../lib/pruebas/cargar-real";
+import {
+  ACCIONES_EVENTOS,
+  ACCIONES_INVITACIONES,
+  ACCIONES_MIEMBROS,
+  AVISO_DE_OTRA_VERSION,
+  COMUNIDAD,
+  cortada,
+  deOtraVersion,
+  pantalla,
+  pestana,
+  reposo,
+  type Props,
+} from "../../lib/pruebas/pantalla-de-comunidad";
+import { textoDe } from "../../lib/pruebas/pintar-cliente";
 
 const solicitud = (id: string, user_nombre: string) => ({
   id,
@@ -171,9 +84,13 @@ test("solicitudes: desde una pagina de la version anterior, el aviso trae el bot
   assert.deepEqual(cola.avisos, [AVISO_DE_OTRA_VERSION]);
 });
 
-async function moderadores(nombrarModerador: () => Promise<unknown>) {
+async function moderadores(
+  nombrarModerador: () => Promise<unknown>,
+  { quitarModerador = cortada as () => Promise<unknown>, role = "member" } = {},
+) {
   const roles: unknown[][] = [];
-  const miembro = { user_id: "ana", nombre: "Ana", foto: "", role: "member", joined_at: "2026-12-01T08:00:00Z" };
+  const quitadas: string[] = [];
+  const miembro = { user_id: "ana", nombre: "Ana", foto: "", role, joined_at: "2026-12-01T08:00:00Z" };
   const panel = await pantalla(
     "admin/moderadores-panel.tsx",
     "ModeradoresPanel",
@@ -186,11 +103,13 @@ async function moderadores(nombrarModerador: () => Promise<unknown>) {
         cargandoMas: false,
         cargarMas: async () => {},
         cambiarRol: (...cambio: unknown[]) => roles.push(cambio),
+        quitar: (userId: string) => quitadas.push(userId),
+        moderadoresFuera: 0,
       },
     },
-    { nombrarModerador, quitarModerador: cortada },
+    { nombrarModerador, quitarModerador },
   );
-  return { ...panel, roles };
+  return { ...panel, roles, quitadas };
 }
 
 test("moderadores: si se corta «Nombrar», vuelve el rol de antes, los botones siguen vivos y el aviso no afirma que fallo", async () => {
@@ -209,6 +128,17 @@ test("moderadores: desde una pagina de la version anterior, el aviso trae el bot
   assert.deepEqual(panel.roles, [["ana", "moderator"], ["ana", "member"]]);
   assert.deepEqual(panel.avisos, [AVISO_DE_OTRA_VERSION]);
 });
+
+for (const [boton, role] of [["Nombrar", "member"], ["Quitar", "moderator"]] as const) {
+  test(`moderadores: si al tocar «${boton}» la persona ya no estaba, sale de la lista`, async () => {
+    const yaSalio = async () => ({ error: "Esa persona no es miembro de la comunidad." });
+    const panel = await moderadores(yaSalio, { quitarModerador: yaSalio, role });
+    await panel.tocar(boton);
+    await reposo();
+    assert.deepEqual(panel.quitadas, ["ana"]);
+    assert.deepEqual(panel.avisos, [["nota", "Ana ya no estaba en la comunidad."]]);
+  });
+}
 
 test("eliminar comunidad: si se corta, el dialogo se puede cancelar y nadie sale de la pagina", async () => {
   const eliminar = await pantalla(
@@ -251,24 +181,30 @@ test("eliminar comunidad: si sale bien, el dialogo sigue ocupado mientras la pag
   assert.equal(eliminar.rutas.length, 2);
 });
 
-async function administrar(respuesta: () => Promise<unknown> = cortada) {
+async function administrar(
+  respuesta: () => Promise<unknown> = cortada,
+  { sessionStorage = pestana() as object, miUserId = "yo", descripcion = "La de antes" } = {},
+) {
   return pantalla(
     "admin/admin-panel.tsx",
     "AdminPanel",
     {
-      detalle: { id: COMUNIDAD, nombre: "Vecinos", descripcion: "La de antes", mi_rol: "owner", es_privada: false },
+      detalle: { id: COMUNIDAD, nombre: "Vecinos", descripcion, mi_rol: "owner", es_privada: false },
       centro: null,
       solicitudes: { items: [], cursor: null },
       miembros: { items: [], cursor: null },
-      miUserId: "yo",
+      miUserId,
       topeModeradores: 5,
       invitaciones: { items: [] },
       eventos: { items: [] },
     },
     { editarVisibilidad: respuesta, editarDescripcion: respuesta },
-    { stubs: { "./use-padron": { usePadron: () => ({}) } } },
+    { primerEfecto: true, sessionStorage, stubs: { "./use-padron": { usePadron: () => ({}) } } },
   );
 }
+const descripcionDe = (panel: Awaited<ReturnType<typeof administrar>>) =>
+  panel.uno("aria-label", "Descripción de la comunidad").value;
+const RECUPERADA = /Recuperamos lo que estabas escribiendo\. Falta guardarlo\./;
 
 test("administrar: si se corta el cambio de privada, vuelve lo de antes y el aviso no afirma que fallo", async () => {
   const panel = await administrar();
@@ -279,16 +215,90 @@ test("administrar: si se corta el cambio de privada, vuelve lo de antes y el avi
   assert.deepEqual(panel.avisos, [["mal", MENSAJE_SE_PUEDE_REPETIR]]);
 });
 
-test("administrar: desde una pagina de la version anterior, solo el aviso de la descripcion va sin boton", async () => {
+test("administrar: desde una pagina de la version anterior, los dos avisos traen el boton para actualizarla", async () => {
   const panel = await administrar(deOtraVersion);
   await (panel.uno("role", "switch").onClick?.() as Promise<void> | undefined);
   await reposo();
   assert.equal(panel.uno("role", "switch")["aria-checked"], false);
-  // Quien guarda la descripcion acaba de escribirla: recargar la borraria.
   panel.escribir("textarea", "La nueva");
   await panel.tocar("Guardar");
   await reposo();
-  assert.deepEqual(panel.avisos, [AVISO_DE_OTRA_VERSION, ["mal", MENSAJE_OTRA_VERSION]]);
+  assert.deepEqual(panel.avisos, [AVISO_DE_OTRA_VERSION, AVISO_DE_OTRA_VERSION]);
+});
+
+test("administrar: la descripcion a medio escribir sigue ahi al volver a cargar la pagina, y dice que falta guardarla", async () => {
+  const sessionStorage = pestana();
+  const antes = await administrar(deOtraVersion, { sessionStorage });
+  assert.doesNotMatch(textoDe(antes.arbol()), RECUPERADA);
+  antes.escribir("textarea", "La nueva");
+
+  const despues = await administrar(cortada, { sessionStorage });
+  assert.equal(descripcionDe(despues), "La nueva");
+  assert.match(textoDe(despues.arbol()), RECUPERADA);
+  // Al seguir escribiendo ya no hace falta decirlo.
+  despues.escribir("textarea", "La nueva, mejor");
+  assert.doesNotMatch(textoDe(despues.arbol()), RECUPERADA);
+
+  // Borrarla entera tambien es un cambio.
+  despues.escribir("textarea", "");
+  assert.equal(descripcionDe(await administrar(cortada, { sessionStorage })), "");
+  assert.equal(descripcionDe(await administrar(cortada, { sessionStorage, miUserId: "otra" })), "La de antes");
+});
+
+test("administrar: sin nada por guardar no queda ninguna descripcion pendiente", async () => {
+  const sessionStorage = pestana();
+  const panel = await administrar(async () => ({ data: { descripcion: "La nueva" } }), { sessionStorage });
+  panel.escribir("textarea", "La nueva");
+  panel.escribir("textarea", "La de antes ");
+  assert.equal(sessionStorage.guardado.size, 0, "volvio a la que ya estaba guardada");
+
+  panel.escribir("textarea", "La nueva");
+  await panel.tocar("Guardar");
+  await reposo();
+  assert.deepEqual(panel.avisos, [["bien", "Descripción guardada"]]);
+  assert.equal(sessionStorage.guardado.size, 0, "se guardo");
+});
+
+for (const texto of ["La nueva, y algo mas", "La de antes"]) {
+  test(`administrar: «${texto}», escrito mientras se guarda «La nueva», sigue pendiente`, async () => {
+    const sessionStorage = pestana();
+    let contestar: (respuesta: unknown) => void = () => {};
+    const panel = await administrar(() => new Promise((listo) => (contestar = listo)), { sessionStorage });
+    panel.escribir("textarea", "La nueva");
+    const envio = panel.tocar("Guardar");
+    panel.escribir("textarea", texto);
+    contestar({ data: { descripcion: "La nueva" } });
+    await envio;
+    await reposo();
+    assert.equal(descripcionDe(await administrar(cortada, { sessionStorage, descripcion: "La nueva" })), texto);
+  });
+}
+
+test("administrar: si se perdio la respuesta pero la descripcion si se guardo, al volver no queda nada pendiente", async () => {
+  const sessionStorage = pestana();
+  const panel = await administrar(cortada, { sessionStorage });
+  panel.escribir("textarea", "La nueva ");
+  await panel.tocar("Guardar");
+  await reposo();
+  assert.equal(sessionStorage.guardado.size, 1);
+
+  // Si no, saldria como «falta guardarla» el dia que alguien mas la cambie.
+  const despues = await administrar(cortada, { sessionStorage, descripcion: "La nueva" });
+  assert.equal(sessionStorage.guardado.size, 0);
+  assert.doesNotMatch(textoDe(despues.arbol()), RECUPERADA);
+});
+
+test("administrar: si el navegador no deja guardar nada, la descripcion se escribe y se guarda igual", async () => {
+  const cerrado = () => {
+    throw new Error("SecurityError");
+  };
+  const panel = await administrar(async () => ({ data: { descripcion: "La nueva" } }), {
+    sessionStorage: { getItem: cerrado, setItem: cerrado, removeItem: cerrado },
+  });
+  panel.escribir("textarea", "La nueva");
+  await panel.tocar("Guardar");
+  await reposo();
+  assert.deepEqual(panel.avisos, [["bien", "Descripción guardada"]]);
 });
 
 test("administrar: si se corta al guardar la descripcion, el boton se libera y el texto se queda", async () => {
@@ -459,7 +469,7 @@ test("miembros: si se corta «Sacar», nadie sale de la lista y el dialogo se pu
 for (const [caso, vetar, aviso] of [
   ["sin vetar", false, "Ana ya no estaba en la comunidad."],
   // Quien ya no es miembro no se puede vetar: el aviso no lo da por hecho.
-  ["con veto", true, "Ana ya no estaba en la comunidad. Mira en Vetados si quedó vetada."],
+  ["con veto", true, "Ana ya no estaba en la comunidad. Mira en Vetados si el veto quedó puesto."],
 ] as const) {
   test(`miembros: sacar a quien ya habia salido se da por hecho, ${caso}`, async () => {
     let lecturas = 0;
@@ -624,6 +634,105 @@ test("miembros e invitar: desde una pagina de la version anterior, la lista no c
   await reposo();
   assert.deepEqual(conEnlaces.avisos, [AVISO_DE_OTRA_VERSION, ["bien", "Enlace creado"]]);
   motivoConBoton(conEnlaces.arbol());
+});
+
+const evento = {
+  id: "e1",
+  titulo: "Café",
+  inicia_at: "2099-01-20T18:00:00Z",
+  termina_at: null,
+  asistentes_count: 0,
+  cancelado_at: null,
+};
+
+const eventos = (acciones: Record<string, unknown>, error?: string) =>
+  pantalla(
+    "admin/eventos-seccion.tsx",
+    "EventosSeccion",
+    { communityId: COMUNIDAD, iniciales: [evento], error },
+    {},
+    { stubs: { [ACCIONES_EVENTOS]: acciones } },
+  );
+
+async function cancelarCafe(seccion: Awaited<ReturnType<typeof eventos>>) {
+  await seccion.tocar("Cancelar Café");
+  (seccion.uno("titulo", "Cancelar evento") as Props & { onConfirmar: () => void }).onConfirmar();
+  await reposo();
+}
+
+test("eventos: si se corta «Cancelar», un solo aviso que no afirma que fallo, y la lista dice por que no se releyo", async () => {
+  const seccion = await eventos({ cancelarEvento: cortada, cargarEventos: cortada });
+  await cancelarCafe(seccion);
+  assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SE_PUEDE_REPETIR]]);
+  assert.ok(textoDe(seccion.arbol()).includes(MENSAJE_LISTA_SIN_CONEXION));
+  assert.ok(seccion.botones().includes("Cancelar Café"), "la lista que habia se queda");
+  assert.equal(seccion.uno("titulo", "Cancelar evento").pendiente, false);
+
+  await seccion.tocar("Reintentar");
+  assert.deepEqual(seccion.avisos.slice(1), [["mal", MENSAJE_LISTA_SIN_CONEXION]]);
+});
+
+test("eventos: desde una pagina de la version anterior, el aviso y la lista traen el boton para actualizarla", async () => {
+  const seccion = await eventos({ cancelarEvento: deOtraVersion, cargarEventos: deOtraVersion });
+  await cancelarCafe(seccion);
+  assert.deepEqual(seccion.avisos, [AVISO_DE_OTRA_VERSION]);
+  motivoConBoton(seccion.arbol());
+});
+
+test("numeros: desde una pagina de la version anterior, el motivo no culpa a la conexion y trae el boton", async () => {
+  const conAccion = async (cargarNumeros: () => Promise<unknown>) => {
+    const seccion = await pantalla("admin/numeros-seccion.tsx", "NumerosSeccion", { communityId: COMUNIDAD }, {}, {
+      primerEfecto: true,
+      stubs: { [ACCIONES_MIEMBROS]: { cargarNumeros } },
+    });
+    await reposo();
+    return seccion;
+  };
+  motivoConBoton((await conAccion(deOtraVersion)).arbol());
+  assert.match(textoDe((await conAccion(cortada)).arbol()), /No se pudieron leer los números\. Revisa tu conexión\./);
+});
+
+for (const [caso, editarIdentidad, aviso] of [
+  ["si se corta", cortada, ["mal", "No se pudo confirmar el cambio. Revisa la comunidad antes de volver a intentar."]],
+  ["desde una pagina de la version anterior", deOtraVersion, AVISO_DE_OTRA_VERSION],
+] as const) {
+  test(`categoria y foto: ${caso}, el aviso dice que hacer y el boton vuelve a servir`, async () => {
+    const editor = await pantalla(
+      "admin/community-identity-editor.tsx",
+      "CommunityIdentityEditor",
+      { detalle: { id: COMUNIDAD, nombre: "Vecinos", categoria_id: "comunidad-vecinal", foto_path: null, foto_url: null } },
+      { editarIdentidad },
+      {
+        stubs: {
+          "@/lib/supabase/client": {
+            createClient: () => ({ auth: { getUser: async () => ({ data: { user: { id: "yo" } } }) } }),
+          },
+        },
+      },
+    );
+    editor.escribir("select", "tecnologia");
+    await editor.tocar("Guardar categoría y foto");
+    await reposo();
+    assert.deepEqual(editor.avisos, [aviso]);
+    await editor.tocar("Guardar categoría y foto");
+  });
+}
+
+test("solicitudes: si no llega la pagina siguiente, el motivo; y de otra version, con el boton para actualizarla", async () => {
+  const conAccion = async (cargarSolicitudes: () => Promise<unknown>) => {
+    const cola = await pantalla(
+      "admin/solicitudes-cola.tsx",
+      "SolicitudesCola",
+      { communityId: COMUNIDAD, iniciales: [solicitud("1", "Ana")], cursor: { time: "2026-12-22T08:00:00Z", id: "1" } },
+      { cargarSolicitudes, resolverSolicitud: cortada },
+    );
+    await cola.tocar("Cargar más");
+    await reposo();
+    assert.ok(cola.botones().includes("Cargar más"), "se puede volver a pedir");
+    return cola.arbol();
+  };
+  motivoConBoton(await conAccion(deOtraVersion));
+  assert.ok(textoDe(await conAccion(cortada)).includes(MENSAJE_LISTA_SIN_CONEXION));
 });
 
 test("copiar una invitacion: si no se puede, el aviso manda a botones que si estan en la fila", async () => {

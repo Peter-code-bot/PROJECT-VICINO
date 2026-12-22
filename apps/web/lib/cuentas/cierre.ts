@@ -17,19 +17,22 @@
  *      un telefono limpio, y borrar de la boveda una sesion que sigue viva en
  *      el servidor (indefinidamente: no caducan) seria mentir. Las que si se
  *      revocaron ya salieron de la boveda; reintentar es seguro, y la activa
- *      sigue intacta, con su push.
+ *      sigue intacta, con su push. Si su cookie se fue mientras tanto, ya no
+ *      hay sesion a la que volver: se sigue, y en la boveda quedan las fallidas.
  *   3. Soltar el token de push de la que se va (mejor esfuerzo; el token es
  *      del telefono).
  *   4. Marcar el cambio en curso ANTES de signOut: el SIGNED_OUT que emite
  *      llegaria a session-data-provider y sin marca haria la navegacion dura
  *      a /login, antes de pasar a la siguiente o con el paso 6 a medias.
+ *      Lleva la cuenta que se va, no la siguiente: si la pagina se recarga,
+ *      RegistroCuentaActiva pasa sola a la que diga la marca.
  *   5. signOut() GLOBAL, igual que siempre: revoca la activa en todos los
  *      dispositivos. Si falla y la cookie sigue ahi, no se navega (la sesion
  *      sigue viva) y se vuelve a pedir el registro de push que el paso 3 solto.
  *   6. Sin cookie, signOut() contesta bien sin haber revocado nada: se cierra,
  *      tambien GLOBAL, con la copia que habia en la boveda. Si no se puede, se
- *      sale igual y se avisa. Con `todas`, la boveda se vacia.
- *   7. Si hay siguiente, se renueva la marca y se despierta con aplicarCuenta.
+ *      sale igual y se avisa. Con `todas` y sin fallidas, la boveda se vacia.
+ *   7. Si hay siguiente, la marca pasa a ser suya y se despierta con aplicarCuenta.
  *      Si eso falla, se avisa y se va a /login: ya no hay sesion.
  */
 import type { AuthError } from "@supabase/supabase-js";
@@ -85,6 +88,7 @@ export type ResultadoCierre =
 
 const NO_SE_CERRO = { ok: false, mensaje: "No se pudo cerrar tu sesión. Revisa tu conexión e inténtalo de nuevo." } as const;
 const SIN_CONFIRMAR = "Saliste en este dispositivo, pero no pudimos cerrar tus sesiones en los demás. Para cerrarlas, entra de nuevo y cierra sesión.";
+const noSeSalioDe = (fallidas: Cuenta[]): string => `No se pudo salir de ${fallidas.map(nombreVisible).join(", ")}.`;
 
 export async function cerrarSesionConCuentas(puerto: PuertoCierre, { cuenta, todas = false }: OpcionesCierre): Promise<ResultadoCierre> {
   let copia: Cuenta | null = null;
@@ -106,28 +110,18 @@ export async function cerrarSesionConCuentas(puerto: PuertoCierre, { cuenta, tod
   // Otra vez: si al leer la sesion se renovo, su espejo la volvio a guardar.
   if (!todas || !activa) sacar();
 
+  const fallidas = todas ? await revocarDormidas(puerto, cuenta) : [];
   if (todas) {
-    const fallidas: Cuenta[] = [];
-    for (const dormida of puerto.boveda.cuentasDormidas(cuenta)) {
-      // Revocada, ya salio de la boveda dentro de su candado.
-      const resultado = await puerto.revocar(dormida);
-      if (!resultado.ok) {
-        fallidas.push(dormida);
-        // Sin el id de la dormida: un evento por cada una ya cuenta cuantas fallaron.
-        puerto.reportar("revocar_dormida", resultado.error, "warning");
-      }
-    }
-    if (fallidas.length > 0) {
-      if (!puerto.hayCookie()) sacar();
-      const nombres = fallidas.map(nombreVisible).join(", ");
-      return { ok: false, mensaje: `No se pudo salir de ${nombres}. Revisa tu conexión e inténtalo de nuevo.` };
+    if (fallidas.length > 0 && puerto.hayCookie()) {
+      return { ok: false, mensaje: `${noSeSalioDe(fallidas)} Revisa tu conexión e inténtalo de nuevo.` };
     }
     sacar();
   }
 
   // Otra pestaña cambio de cuenta y esta pantalla se quedo atras: la sesion de la cookie no se toca.
   const deOtra = !todas && activa !== null && activa !== cuenta;
-  if (activa && !deOtra) {
+  // Sin cookie (se fue mientras se revocaban las dormidas) no hay con que soltarlo.
+  if (activa && !deOtra && puerto.hayCookie()) {
     try {
       await puerto.soltarTokenPush(activa);
     } catch (excepcion) {
@@ -138,7 +132,7 @@ export async function cerrarSesionConCuentas(puerto: PuertoCierre, { cuenta, tod
   const siguiente = todas ? null : puerto.boveda.cuentaMasReciente(cuenta);
   // signOut() solo revoca la sesion de la cookie, y sin ella contesta igual de bien.
   let revocada = activa === cuenta && puerto.hayCookie();
-  if (siguiente || !revocada) puerto.marcar(siguiente?.userId ?? cuenta);
+  if (siguiente || !revocada) puerto.marcar(cuenta);
   if (!deOtra) {
     try {
       const { error } = await puerto.signOut();
@@ -154,22 +148,24 @@ export async function cerrarSesionConCuentas(puerto: PuertoCierre, { cuenta, tod
         return NO_SE_CERRO;
       }
       revocada = false;
-      if (!siguiente) puerto.marcar(cuenta);
+      puerto.marcar(cuenta);
     }
   }
   // Otra vez: si signOut() renovo la sesion antes de cerrarla, su espejo la volvio a guardar.
   sacar();
   // Las de las dormidas ya se fueron al revocarlas (revocar-guardada.ts).
   puerto.olvidarPistas(cuenta);
-  if (todas) puerto.boveda.vaciar();
+  if (todas && fallidas.length === 0) puerto.boveda.vaciar();
 
   const aviso = revocada || (await cerrarConLaCopia(puerto, copia)) ? undefined : SIN_CONFIRMAR;
   if (!siguiente) {
     if (!revocada) puerto.desmarcar();
-    return { ok: true, siguiente: null, ...(aviso && { aviso }) };
+    // Las fallidas se quedan en la lista de /login, que es a donde se va.
+    const avisos = [aviso, fallidas.length > 0 && `${noSeSalioDe(fallidas)} Revisa tu conexión y toca «Quitar» en la lista.`].filter(Boolean).join(" ");
+    return { ok: true, siguiente: null, ...(avisos && { aviso: avisos }) };
   }
 
-  // La marca se renueva: el /logout pudo tardar y la vigencia cuenta desde que se puso.
+  // La de esta cuenta ya cumplio: desde aqui, si la pagina se recarga, se pasa a la siguiente.
   puerto.marcar(siguiente.userId);
   const resultado = await puerto.aplicar(siguiente);
   if (!resultado.ok) {
@@ -179,6 +175,28 @@ export async function cerrarSesionConCuentas(puerto: PuertoCierre, { cuenta, tod
   }
   const { userId, nombre, faltaCodigo } = resultado;
   return { ok: true, siguiente: { userId, nombre, ...(faltaCodigo && { faltaCodigo }) }, ...(aviso && { aviso }) };
+}
+
+/**
+ * Revoca cada dormida y devuelve las que no se pudieron. Con la marca puesta mientras dura: si
+ * Auth no renueva la activa a la mitad, auth-js borra su cookie, y sin marca el SIGNED_OUT
+ * recargaria en /login con las que faltan sin revocar.
+ */
+async function revocarDormidas(puerto: PuertoCierre, cuenta: string): Promise<Cuenta[]> {
+  const fallidas: Cuenta[] = [];
+  for (const dormida of puerto.boveda.cuentasDormidas(cuenta)) {
+    // Cada vez: la vigencia cuenta desde que se puso, y una sola puede tardar.
+    puerto.marcar(cuenta);
+    // Revocada, ya salio de la boveda dentro de su candado.
+    const resultado = await puerto.revocar(dormida).catch((error: unknown) => ({ ok: false as const, error }));
+    if (!resultado.ok) {
+      fallidas.push(dormida);
+      // Sin el id de la dormida: un evento por cada una ya cuenta cuantas fallaron.
+      puerto.reportar("revocar_dormida", resultado.error, "warning");
+    }
+  }
+  puerto.desmarcar();
+  return fallidas;
 }
 
 /** true si Auth confirmo el cierre, o si esa sesion ya no existia. */

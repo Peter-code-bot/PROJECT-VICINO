@@ -84,7 +84,7 @@ function mundo(opciones: Opciones = {}) {
     guardar: guardarCuenta,
     quitar(userId) {
       registro.push("quitar");
-      quitarCuenta(userId);
+      return quitarCuenta(userId);
     },
     // Las de verdad, sobre el sessionStorage del window falso.
     olvidarPistas: borrarPistasDeCuenta,
@@ -145,6 +145,19 @@ test("revocada, sus pistas de chat se borran de esta pestaña; con un fallo de r
 
   await revocarConCandado(cuentaB(), mundo().puerto);
   assert.deepEqual([leerPista(CHAT_1), leerPista(CHAT_2), leerPista(CHAT_3)], [null, C, null]);
+});
+
+test("si se revocó y no se pudo escribir en la bóveda, el resultado dice que sigue guardada; al reintentar, sale", async () => {
+  const ventana = instalarWindowFalso();
+  guardarCuenta(cuentaB(), 50);
+  ventana.localStorage.lleno = true;
+  assert.deepEqual(await revocarConCandado(cuentaB(), mundo().puerto), { ok: true, yaInvalida: false, sigueGuardada: true });
+  assert.equal(buscarCuenta(B)?.refreshToken, "refresh-B1");
+
+  ventana.localStorage.lleno = false;
+  // Lo que contesta Auth a una sesion ya cerrada: no habia nada que revocar.
+  assert.deepEqual(await revocarConCandado(cuentaB(), mundo({ resultado: { ok: true, yaInvalida: true } }).puerto), { ok: true, yaInvalida: true });
+  assert.equal(buscarCuenta(B), null);
 });
 
 test("revocada con tokens rotados, también sale de la bóveda", async () => {

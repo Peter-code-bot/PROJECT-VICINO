@@ -31,6 +31,9 @@ import type { Cuenta, DatosCuenta, ResultadoGuardar } from "./boveda";
 import { EsperaDeCandadoAgotada, type Candado } from "./candado";
 import { TOPE_ESPERA_CANDADO_MS, type ResultadoRevocar, type Tokens } from "./sesion-aislada";
 
+/** Lo de revocarSesion. `sigueGuardada`: se revoco, pero no se pudo escribir en la boveda y la cuenta sigue en la lista. */
+export type ResultadoRevocarGuardada = ResultadoRevocar & { sigueGuardada?: true };
+
 export interface PuertoRevocarGuardada {
   /** El candado de cada cuenta (candado.ts). */
   candado: Candado;
@@ -40,24 +43,25 @@ export interface PuertoRevocarGuardada {
   actualizarTokens(userId: string, tokens: Tokens): boolean;
   guardar(datos: DatosCuenta): ResultadoGuardar;
   /** Saca la cuenta de la boveda (quitarCuenta). Solo dentro del candado y solo si la revocacion salio bien. */
-  quitar(userId: string): void;
+  quitar(userId: string): boolean;
   /** Borra sus pistas de chat de esta pestaña (borrarPistasDeCuenta). Tambien solo si la revocacion salio bien. */
   olvidarPistas(userId: string): void;
 }
 
-export async function revocarConCandado(cuenta: Cuenta, puerto: PuertoRevocarGuardada): Promise<ResultadoRevocar> {
+export async function revocarConCandado(cuenta: Cuenta, puerto: PuertoRevocarGuardada): Promise<ResultadoRevocarGuardada> {
   const alRotar = (sesion: Session): void => {
     const tokens = { accessToken: sesion.access_token, refreshToken: sesion.refresh_token };
     if (!puerto.actualizarTokens(cuenta.userId, tokens)) puerto.guardar({ ...cuenta, ...tokens });
   };
-  const revocarYQuitar = async (): Promise<ResultadoRevocar> => {
+  const revocarYQuitar = async (): Promise<ResultadoRevocarGuardada> => {
     const resultado = await puerto.revocar(puerto.buscar(cuenta.userId) ?? cuenta, alRotar);
     // Con un fallo de red la entrada se queda (con los tokens rotados, si los
     // hubo) para reintentar, y sus pistas de chat tambien.
     if (resultado.ok) {
-      puerto.quitar(cuenta.userId);
+      const quitada = puerto.quitar(cuenta.userId);
       // La cuenta ya salio del telefono: su id tampoco se queda en las pistas de esta pestaña.
       puerto.olvidarPistas(cuenta.userId);
+      if (!quitada) return { ...resultado, sigueGuardada: true };
     }
     return resultado;
   };

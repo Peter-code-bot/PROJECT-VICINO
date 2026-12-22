@@ -124,11 +124,13 @@ async function abrirConfirmacion(respuesta: { status: number; cuerpo: Record<str
   const peticiones: unknown[] = [];
   const rutas: string[] = [];
   const olvidadas: string[] = [];
+  let limpiezas = 0;
   const { DeleteAccountSection } = await cargarReal<SeccionDeBaja>("app/(marketplace)/configuracion/delete-account-section.tsx", {
     stubs: {
       react: pintor.react,
       "next/navigation": { useRouter: () => ({ push: (ruta: string) => { rutas.push(ruta); }, refresh: () => undefined }) },
       "@/lib/cuentas/boveda": { quitarCuenta: (id: string) => { olvidadas.push(id); } },
+      "@/lib/auth/limpiar-al-salir": { limpiarAlSalir: () => { limpiezas += 1; } },
       "@/components/auth/confirmar-identidad": { ConfirmarIdentidad: () => null },
     },
     globales: {
@@ -144,7 +146,7 @@ async function abrirConfirmacion(respuesta: { status: number; cuerpo: Record<str
   const alEscribir = campo?.props?.onChange as ((evento: { target: { value: string } }) => void) | undefined;
   assert.ok(alEscribir);
   alEscribir({ target: { value: "ELIMINAR" } });
-  return { texto: () => textoDe(seccion.arbol()), confirmar: () => seccion.tocar("Confirmar eliminación de cuenta"), peticiones, rutas, olvidadas };
+  return { texto: () => textoDe(seccion.arbol()), confirmar: () => seccion.tocar("Confirmar eliminación de cuenta"), peticiones, rutas, olvidadas, limpiezas: () => limpiezas };
 }
 
 const enEstaPagina = { userId: ANA, correo: CORREO, pantalla: "/eliminar-cuenta" };
@@ -188,18 +190,20 @@ test("volvio con otra cuenta: la baja recibe cual era la pendiente", async () =>
 });
 
 test("antes de borrar se lee que cuenta es, y se pide borrar esa", async () => {
-  const { texto, confirmar, peticiones, rutas, olvidadas } = await abrirConfirmacion({ status: 200, cuerpo: { success: true } });
+  const { texto, confirmar, peticiones, rutas, olvidadas, limpiezas } = await abrirConfirmacion({ status: 200, cuerpo: { success: true } });
   assert.ok(texto().includes(`Cuenta: ${CORREO}`), texto());
   await confirmar();
   assert.deepEqual(peticiones, [{ confirmText: "ELIMINAR", userId: ANA }]);
   assert.deepEqual([rutas, olvidadas], [["/cuenta-eliminada"], [ANA]]);
+  assert.equal(limpiezas(), 1, "la zona y las búsquedas también se van");
 });
 
 test("si la sesion ya es de otra cuenta, lo dice y no olvida ninguna", async () => {
-  const { texto, confirmar, rutas, olvidadas } = await abrirConfirmacion({ status: 409, cuerpo: { error: "Tu sesión cambió a otra cuenta.", code: "cuenta_distinta" } });
+  const { texto, confirmar, rutas, olvidadas, limpiezas } = await abrirConfirmacion({ status: 409, cuerpo: { error: "Tu sesión cambió a otra cuenta.", code: "cuenta_distinta" } });
   await confirmar();
   assert.ok(texto().includes("Tu sesión cambió a otra cuenta."));
   assert.deepEqual([rutas, olvidadas], [[], []]);
+  assert.equal(limpiezas(), 0, "la cuenta sigue viva: no se borra nada del teléfono");
 });
 
 test("lo demas sigue pidiendo confirmar los documentos", async () => {

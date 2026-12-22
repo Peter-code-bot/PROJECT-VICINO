@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { COMMUNITY_CATEGORIES } from "@vicino/shared";
 import { toast } from "sonner";
+import { avisarError } from "@/lib/avisar-error";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { createClient } from "@/lib/supabase/client";
 import { editarIdentidad } from "@/app/(marketplace)/comunidades/actions";
 import { uploadCommunityPhoto, removeCommunityPhoto, cleanupUnreferencedCommunityPhoto } from "@/lib/comunidades/group-photo";
@@ -36,9 +38,9 @@ export function CommunityIdentityEditor({ detalle }: { detalle: DetalleComunidad
       setFoto(null); setRemovePhoto(false);
       toast.success("Categoría y foto guardadas");
       router.refresh();
-    } catch {
+    } catch (error) {
       if (newPath) await cleanupUnreferencedCommunityPhoto(supabase, detalle.id, newPath);
-      toast.error("No se pudo confirmar el cambio. Revisa la comunidad antes de volver a intentar.");
+      avisarError(avisoDeCorte(error, "No se pudo confirmar el cambio. Revisa la comunidad antes de volver a intentar."));
     }
     finally { setSaving(false); }
   }

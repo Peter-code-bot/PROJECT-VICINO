@@ -1,0 +1,26 @@
+import { SEARCH_HISTORY_KEY } from "@/hooks/use-search-history";
+import { clearLocation, RECENT_LOCATIONS_KEY, STORAGE_KEY } from "@/lib/geo/location-storage";
+
+/**
+ * Lo que la persona dejó en este teléfono y no es de su cuenta: la zona que eligió
+ * (dos cookies y su copia), las zonas recientes y lo último que buscó. Sin esto, quien
+ * use después el teléfono lo encuentra.
+ *
+ * Va solo cuando la sesión sí se cerró o la baja salió bien, y nunca lanza: si el
+ * navegador no deja borrar, salir sigue funcionando.
+ */
+export function limpiarAlSalir(): void {
+  try {
+    clearLocation();
+  } catch {
+    // Sigue con lo demás.
+  }
+  // La copia de la zona se repite: clearLocation la deja si no pudo quitar las cookies.
+  for (const clave of [STORAGE_KEY, RECENT_LOCATIONS_KEY, SEARCH_HISTORY_KEY]) {
+    try {
+      localStorage.removeItem(clave);
+    } catch {
+      // Navegación privada o almacenamiento bloqueado.
+    }
+  }
+}

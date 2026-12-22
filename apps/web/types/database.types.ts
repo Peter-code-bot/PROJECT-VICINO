@@ -5992,6 +5992,29 @@ export type Database = {
           ventas_completadas: number
         }[]
       }
+      mi_perfil: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          alta_vendedor_paso: string
+          bio: string
+          categoria_negocio: string
+          descripcion_negocio: string
+          es_vendedor: boolean
+          foto: string
+          has_seen_onboarding: boolean
+          id: string
+          intereses: string[]
+          metodos_pago_aceptados: string
+          nombre: string
+          nombre_negocio: string
+          notification_preferences: Json
+          onboarding_camino: string
+          onboarding_paso: string
+          onboarding_revision: number
+          seller_type: string
+          username: string
+        }[]
+      }
       mis_comunidades: {
         Args: Record<PropertyKey, never>
         Returns: {

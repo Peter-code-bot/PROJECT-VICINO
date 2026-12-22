@@ -215,8 +215,9 @@ export function creacionYaGuardada(mensaje: string): boolean {
 }
 
 /**
- * true si expulsar_miembro_comunidad no encontro a la persona en la comunidad:
- * ya habia salido, por un envio anterior o por su cuenta. No hay a quien sacar.
+ * true si la base no encontro a la persona en la comunidad, al sacarla o al
+ * nombrarla o quitarla de moderador: ya habia salido, por un envio anterior o
+ * por su cuenta. No queda nada que hacer con ella.
  */
 export function yaNoEsMiembro(mensaje: string): boolean {
   return /no es miembro de la comunidad/i.test(mensaje);
