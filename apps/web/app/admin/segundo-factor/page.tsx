@@ -2,7 +2,7 @@ import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { SegundoFactor } from "@/components/admin/segundo-factor/segundo-factor";
 import { rutaDeVuelta } from "@/lib/admin/segundo-factor";
 
-export const metadata = { title: "Segundo factor — VICINO" };
+export const metadata = { title: "Admin — Segundo factor" };
 
 interface Props {
   searchParams: Promise<{ volver?: string | string[] }>;
