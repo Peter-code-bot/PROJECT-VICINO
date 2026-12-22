@@ -336,9 +336,10 @@ antes de reintentar** (C5.3). La clave de idempotencia es el `id` de la fila de
 - **Pantalla de pago** `/pagar/[orden]`: Stripe Payment Element de la cuenta conectada
   (`loadStripe(pk, { stripeAccount })`), sin Sentry Replay ni scripts de terceros,
   `frame-ancestors 'none'`. Decidido por recomendacion: Replay no se carga en `/pagar` y se
-  detiene al montar la pagina; `Content-Security-Policy: frame-ancestors 'none'` se aplica de
-  verdad solo en `/pagar/:path*`, y los dominios de Stripe entran en la CSP de reporte. La CSP
-  estricta con nonce (I8) es una tarea aparte: hoy la CSP del sitio esta en modo reporte. La tarjeta solo toca los marcos de Stripe (SAQ A). Apple y
+  detiene al montar la pagina. Desde diciembre de 2026 la CSP del sitio bloquea en todas las
+  rutas, con `frame-ancestors 'none'` y los dominios de Stripe dentro; `/pagar` ya no lleva
+  una propia (`docs/CSP-BLOQUEO-2026-12-21.md`). La estricta con nonce (I8) sigue siendo una
+  tarea aparte. La tarjeta solo toca los marcos de Stripe (SAQ A). Apple y
   Google piden no usar su compra integrada para bienes fisicos: Stripe es lo correcto.
 - **Capacitor:** el Payment Element y su 3D Secure viven en marcos dentro de la pagina, asi
   que no hace falta ampliar `allowNavigation`. Hay que probarlo en Android e iOS antes del
