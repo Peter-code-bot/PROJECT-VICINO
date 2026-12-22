@@ -334,8 +334,8 @@ pasa a ser `reviews.is_hidden` y `public.reports`.
 ### 6.3 Rate limit compartido entre instancias (hecho)
 `lib/rate-limit.ts` usa Upstash Redis. Además, la base cuenta los reportes de
 cada cuenta al guardarlos (`20261221220500`), así que ese tope vale aunque
-Upstash no responda. Los de seguridad infantil no entran en ninguno de los dos
-(`20261222160000`).
+Upstash no responda. Los de seguridad infantil no entran en él
+(`20261222160000`): la ruta solo les pone 30 por minuto y cuenta.
 
 ### 6.4 Migrar ReportModal a Drawer
 **Cuándo:** cuando se ejecute el bloque de a11y estructural (Bloque 7).
