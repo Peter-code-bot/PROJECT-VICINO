@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseIntegration } from "@supabase/sentry-js-integration";
 import { iniciarSentryNativo, empezarRutaNativa } from "./lib/observability/sentry-nativo";
-import { antesDeEnviarError } from "./lib/observability/ruido-conocido";
+import { antesDeEnviarError, METRICA_LENTA } from "./lib/observability/ruido-conocido";
 import { esFalloDeRed } from "./lib/net/fallo-de-red";
 import {
   integracionSaneoDeReplay,
@@ -42,6 +42,18 @@ function noEsUnFallo(error: unknown): boolean {
 }
 
 /**
+ * El latido de presencia sale cada 8 s: con mala señal avisaria una y otra vez
+ * mientras la web siga abierta (VICINO-WEB-23). Uno por visita ya dice lo mismo.
+ */
+let avisoDeMetricaLenta = false;
+function yaAviso(error: unknown): boolean {
+  if (!(error instanceof Error) || error.message !== METRICA_LENTA) return false;
+  const repetido = avisoDeMetricaLenta;
+  avisoDeMetricaLenta = true;
+  return repetido;
+}
+
+/**
  * Lo unico que @supabase/sentry-js-integration lee del SDK (v8.js:156-232 en
  * 0.3.0). Si una version nueva de la integracion usa algo mas, hay que anadirlo
  * aqui: su tipo (index.d.ts) exige las tres funciones.
@@ -49,7 +61,7 @@ function noEsUnFallo(error: unknown): boolean {
 const sentryParaSupabase = {
   startInactiveSpan: Sentry.startInactiveSpan,
   captureException: (error: unknown, pista?: Parameters<typeof Sentry.captureException>[1]) =>
-    noEsUnFallo(error) ? undefined : Sentry.captureException(error, pista),
+    noEsUnFallo(error) || yaAviso(error) ? undefined : Sentry.captureException(error, pista),
   addBreadcrumb: Sentry.addBreadcrumb,
   SEMANTIC_ATTRIBUTE_SENTRY_OP: Sentry.SEMANTIC_ATTRIBUTE_SENTRY_OP,
   SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN: Sentry.SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN,
@@ -84,6 +96,9 @@ if (!isCapacitor) {
         tracing: true,
         breadcrumbs: false,
         errors: true,
+        // Las metricas de fondo (las RPC *_panel) no se miden: nadie las espera, y
+        // solo el latido, uno cada 8 s, mandaba mas de 3 MB por hora.
+        shouldCreateSpan: ({ url }) => !/\/rpc\/\w+_panel$/.test(url.pathname),
         // En el navegador el cuerpo de la escritura viaja en el span (db.body)
         // y en el error: la subida de la verificacion lleva university_name.
         sanitizeBody: sanitizeBodySupabase,

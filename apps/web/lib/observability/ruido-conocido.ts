@@ -17,6 +17,12 @@ import { sanearEvento, type EventoSaneable } from "./saneo-ubicacion";
 
 const RUIDO_CONOCIDO = /ResizeObserver loop|Non-Error promise rejection captured/;
 
+/**
+ * Como llega a Sentry una metrica de fondo que no contesto en sus 4 a 8 s. La
+ * persona no ve nada; sirve para saber si esas consultas se volvieron lentas.
+ */
+export const METRICA_LENTA = "TimeoutError: VICINO_METRICA_TIMEOUT";
+
 /** Lo que se lee de la pista (EventHint) que el SDK pasa a beforeSend. */
 export interface PistaDeError {
   originalException?: unknown;

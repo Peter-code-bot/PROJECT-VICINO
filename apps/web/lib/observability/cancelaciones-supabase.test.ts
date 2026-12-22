@@ -22,9 +22,13 @@ import { cargarReal } from "../pruebas/cargar-real";
 
 const requerir = createRequire(import.meta.url);
 
-type Item = [{ type: string }, { exception?: { values?: Array<{ value?: string }> } }];
+type Item = [{ type: string }, { exception?: { values?: Array<{ value?: string }> }; transaction?: string }];
 
 let errores: string[] = [];
+/** El motivo con que se corto cada peticion. */
+let cortes: string[] = [];
+/** Las consultas que mandaron a Sentry su propia medicion de velocidad. */
+let mediciones: string[] = [];
 
 before(async () => {
   process.env.NEXT_PUBLIC_SENTRY_DSN = "https://sintetico@sintetico.invalid/2";
@@ -33,6 +37,7 @@ before(async () => {
     send: async ([, items]: [unknown, Item[]]) => {
       for (const [cabecera, evento] of items) {
         if (cabecera.type === "event") errores.push(evento.exception?.values?.[0]?.value ?? "sin mensaje");
+        if (cabecera.type === "transaction") mediciones.push(evento.transaction ?? "sin nombre");
       }
       return { statusCode: 200 };
     },
@@ -46,6 +51,8 @@ before(async () => {
 
 beforeEach(() => {
   errores = [];
+  cortes = [];
+  mediciones = [];
 });
 
 function supabaseCon(fetchFalso: typeof fetch) {
@@ -58,7 +65,10 @@ function supabaseCon(fetchFalso: typeof fetch) {
 /** Una peticion que no contesta hasta que la cortan, como la de un navegador. */
 const queEspera: typeof fetch = (_url, init) =>
   new Promise((_responder, fallar) => {
-    const cortar = () => fallar(init?.signal?.reason);
+    const cortar = () => {
+      cortes.push(String(init?.signal?.reason));
+      fallar(init?.signal?.reason);
+    };
     if (init?.signal?.aborted) cortar();
     init?.signal?.addEventListener("abort", cortar, { once: true });
   });
@@ -71,6 +81,16 @@ test("cancelar el latido no llega a Sentry, y quien lo pidio sigue viendo el err
   assert.match(error?.message ?? "", /^AbortError: /);
   await Sentry.flush(2_000);
   assert.deepEqual(errores, []);
+});
+
+// Cada latido, uno cada 8 s, mandaba unos 8 KB: mas de 3 MB por hora con la web abierta.
+test("una metrica de fondo no manda su propia medicion de velocidad; una consulta de la pantalla si", async () => {
+  const contesta = supabaseCon(async () => Response.json(true));
+  await contesta.rpc("actualizar_presencia_panel", { p_orden: 1 });
+  await contesta.rpc("registrar_interaccion_panel", { p_evento: "inicio:vista" });
+  await contesta.rpc("search_nearby_products_v4", { p_limit: 1 });
+  await Sentry.flush(2_000);
+  assert.deepEqual(mediciones, ["from(search_nearby_products_v4)"]);
 });
 
 test("un corte de red del telefono no llega a Sentry, y quien pregunto sigue viendo el error", async () => {
@@ -185,14 +205,17 @@ const LIMITES: Array<[que: string, ruta: string, empezar: (modulo: never) => unk
   ["el toque de Comprar", "lib/atribucion/compra-panel-captura.ts", (m: { registrarToqueCompra: (p: string, k: string) => unknown }) => m.registrarToqueCompra(UUID, UUID), null, 4_000],
 ];
 
-for (const [que, ruta, empezar, espera, limite] of LIMITES) {
-  test(`${que} que no contesta en ${limite / 1_000} s si avisa, como tiempo agotado`, async () => {
+// El latido sale cada 8 s: con mala señal mandaba un aviso tras otro mientras la web estuviera abierta (VICINO-WEB-23).
+test("las cuatro metricas que no contestan a tiempo se cortan, y avisan una sola vez por visita", async () => {
+  for (const [que, ruta, empezar, espera, limite] of LIMITES) {
     const { modulo, entrar, pasar } = await montar<never>(ruta);
     void empezar(modulo);
     entrar();
     if (espera !== null) await pasar(espera);
+    cortes = [];
     await pasar(limite);
-    await Sentry.flush(2_000);
-    assert.deepEqual(errores, ["TimeoutError: VICINO_METRICA_TIMEOUT"]);
-  });
-}
+    assert.deepEqual(cortes, ["TimeoutError: VICINO_METRICA_TIMEOUT"], `${que}, a los ${limite / 1_000} s`);
+  }
+  await Sentry.flush(2_000);
+  assert.deepEqual(errores, ["TimeoutError: VICINO_METRICA_TIMEOUT"]);
+});
