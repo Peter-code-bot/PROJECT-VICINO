@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { FCM_TOKEN_DEEP_LINK_PREFIX } from "@/lib/auth/deep-link-constants";
 import { destinoSeguro } from "@/lib/auth/destino-seguro";
 import { EVENTO_PUSH_REGISTRAR } from "@/lib/push/registro";
+import { pedirTokenAlIphone, traePluginDeAvisos } from "@/lib/push/token-iphone";
 
 /**
  * El enlace que trae una notificacion, SOLO si se puede navegar a el.
@@ -154,10 +155,31 @@ async function crearCanalAndroid(): Promise<void> {
 }
 
 /**
- * Cuanto se espera la respuesta a un registro. En iOS el token de FCM no viene
- * con el evento del plugin: el AppDelegate se lo pide a Firebase y lo entrega
- * por appUrlOpen. La primera vez eso sale a la red, y el margen es para una
- * conexion lenta.
+ * En iPhone el evento del plugin trae el token de APNs; el de FCM lo da la app
+ * cuando se le pide. Si Firebase no lo da, aqui se sabe: el puente de las
+ * versiones anteriores solo lo escribia en la consola del telefono.
+ */
+async function guardarTokenDelIphone(): Promise<void> {
+  let token: string;
+  try {
+    token = await pedirTokenAlIphone();
+  } catch (err) {
+    // Aviso y no error: se vuelve a pedir en el siguiente paso a primer plano.
+    reportarError(err, {
+      level: "warning",
+      tags: { hook: "usePushNotifications", accion: "pedirToken", platform: Capacitor.getPlatform() },
+    });
+    return;
+  }
+  console.log("Push token received (ios)"); // sin el token: pendiente A1
+  await saveTokenToProfile(token);
+}
+
+/**
+ * Cuanto se espera la respuesta a un registro en las apps de iPhone anteriores a
+ * la 1.2: el AppDelegate le pide el token a Firebase y lo entrega por
+ * appUrlOpen. La primera vez eso sale a la red, y el margen es para una conexion
+ * lenta.
  */
 const ESPERA_DEL_TOKEN_MS = 30_000;
 
@@ -329,12 +351,12 @@ export function usePushNotifications() {
 
     const registerPush = async () => {
       try {
-        // En iOS, el plugin oficial se queda con el APNs, y el plugin de comunidad de FCM a veces falla por SPM/timing.
-        // HACK DE PLAN C: El AppDelegate nativo nos envía el token FCM por un evento de Deep Link interno.
+        // Las apps de iPhone anteriores a la 1.2 mandan el token de FCM por un enlace interno. Se
+        // escucha mientras quede alguna; desde la 1.2 lo entrega VicinoAvisos y esto no hace nada.
         fcmUrlHandle = await App.addListener('appUrlOpen', async (data) => {
           if (!isSubscribed) return;
-          // El puente es solo de iOS: en Android el token llega por 'registration'.
-          if (Capacitor.getPlatform() === "ios" && data.url.startsWith(FCM_TOKEN_DEEP_LINK_PREFIX)) {
+          // En Android el token llega por 'registration', y en iPhone con el plugin, al pedirlo.
+          if (Capacitor.getPlatform() === "ios" && !traePluginDeAvisos() && data.url.startsWith(FCM_TOKEN_DEEP_LINK_PREFIX)) {
             const nativeFcmToken = data.url.split(FCM_TOKEN_DEEP_LINK_PREFIX)[1];
             // Guard: bajo noUncheckedIndexedAccess split(...)[1] es string|undefined.
             // Tambien protege contra un URL "vicino://fcm-token/" sin token.
@@ -367,7 +389,11 @@ export function usePushNotifications() {
           const platform = Capacitor.getPlatform();
 
           if (platform === 'ios') {
-            // Ignoramos el token APNs aquí en iOS. Esperamos a que llegue por appUrlOpen desde el AppDelegate.
+            // Este es el token de APNs, que no sirve para FCM: solo dice que el telefono ya se registro.
+            if (traePluginDeAvisos()) {
+              await guardarTokenDelIphone();
+              return;
+            }
             console.log("APNs token received. Esperando token FCM del native bridge...");
             return;
           }

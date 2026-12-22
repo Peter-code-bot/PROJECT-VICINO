@@ -72,6 +72,21 @@ test("iPhone: el manifiesto de privacidad declara los datos que la app guarda", 
   assert.equal(leer("../../ios-prep/PrivacyInfo.xcprivacy"), manifiesto, "la copia de ios-prep se quedo atras");
 });
 
+test("iPhone: la app registra sus plugins propios con el nombre que usa la pagina", () => {
+  // Un plugin sin registrar compila igual, y la pagina toma esa app por una anterior a la 1.2:
+  // esperaria un token que ya no llega y nadie recibiria avisos.
+  const cromo = leer("ios/App/App/CromoNativo.swift");
+  for (const [plugin, quienLoUsa] of [
+    ["VicinoVideoPlugin", "lib/media/native-video.ts"],
+    ["VicinoAvisosPlugin", "lib/push/token-iphone.ts"],
+  ] as const) {
+    assert.match(cromo, new RegExp(`^\\s*bridge\\?\\.registerPluginInstance\\(${plugin}\\(\\)\\)$`, "m"));
+    const nombre = leer(`ios/App/App/${plugin}.swift`).match(/jsName = "(\w+)"/)?.[1];
+    assert.ok(nombre, `${plugin} no dice su nombre`);
+    assert.match(leer(quienLoUsa), new RegExp(`["']${nombre}["']`));
+  }
+});
+
 test("solo VICINO y Supabase se abren dentro de la app", () => {
   // Lo que esta en allowNavigation carga ENCIMA de VICINO, sin boton de volver.
   // El acceso con Google y con Apple no lo necesita: abre una pestana del
