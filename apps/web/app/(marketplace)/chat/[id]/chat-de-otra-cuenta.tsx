@@ -13,7 +13,7 @@
  *
  * - Hidratacion: en el servidor y en la pasada de hidratacion useCuentas da la
  *   boveda vacia. Hasta tener la de verdad se pinta el esqueleto de loading.tsx
- *   y no se sondea: con la vacia saldria «no encontrado».
+ *   y no se sondea: con la vacia el chat se daria por borrado.
  * - Rondas: se vuelve a intentar con «Reintentar» y cuando cambian las dormidas,
  *   solo mientras el chat no esta abierto. Asi una cuenta que el llavero saca de
  *   la boveda a media carga cae del sondeo en vez de dejar «Reintentar» para
@@ -49,7 +49,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type JSX } from "react";
 import { useRouter } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import NotFound from "@/app/not-found";
 import { CuentaDelChatProvider, type CuentaDelChat } from "@/components/chat/cuenta-del-chat";
 import { HojaCambiarParaActuar } from "@/components/chat/hoja-cambiar-para-actuar";
 import { VolverAChats } from "@/components/chat/volver-a-chats";
@@ -58,6 +57,7 @@ import { conTope } from "@/lib/auth/con-tope";
 import { accionesDeOtraCuenta } from "@/lib/chat/acciones-de-otra-cuenta";
 import { cargarChat, type DatosChat } from "@/lib/chat/cargar-chat";
 import { borrarPista, leerPista } from "@/lib/chat/pista-de-cuenta";
+import { LISTA_SIN_ESE_CHAT } from "@/lib/chat/sin-ese-chat";
 import { abrirChatDeOtraCuenta, rondaDelCascaron, type YaEsLaActiva } from "@/lib/chat/sondear-cuenta";
 import { COMPROBANDO_LA_CUENTA, CUENTA_YA_NO_ESTA } from "@/lib/chat/textos-de-cuenta";
 import { cuentasDormidas } from "@/lib/cuentas/boveda";
@@ -237,6 +237,12 @@ export function ChatDeOtraCuenta({ chatId, activa }: { chatId: string; activa: s
     );
   }, [yaEsLaDeLaCookie, ronda, router]);
 
+  // Ninguna cuenta del telefono participa: a la lista, como hace page.tsx.
+  const nadie = resultado?.estado === "nadie";
+  useEffect(() => {
+    if (nadie) router.replace(LISTA_SIN_ESE_CHAT);
+  }, [nadie, router]);
+
   if (!montado) return <Loading />;
   if (salida?.estado === "comprobando") return <ComprobandoLaCuenta />;
   if (salida?.estado === "ya_no_esta") {
@@ -251,10 +257,8 @@ export function ChatDeOtraCuenta({ chatId, activa }: { chatId: string; activa: s
       </section>
     );
   }
-  if (resultado === null) return <Loading />;
+  if (resultado === null || resultado.estado === "nadie") return <Loading />;
   if (resultado.estado === "activa") return <ComprobandoLaCuenta />;
-  // Next 16 documenta notFound() solo en el servidor: se pinta su pantalla.
-  if (resultado.estado === "nadie") return <NotFound />;
   if (resultado.estado === "error") {
     return (
       <section className={AVISO}>

@@ -2,7 +2,7 @@
 /** The shell of a chat opened as another account (ChatDeOtraCuenta), in Chrome.
  * Real code: ChatDeOtraCuenta, HojaCambiarParaActuar (the sheet the shell imports),
  * abrirChatDeOtraCuenta, the vault (localStorage), the hint (sessionStorage),
- * useCuentas, not-found.tsx, loading.tsx and Button.
+ * useCuentas, loading.tsx and Button.
  * The page is rendered with renderToString and then hydrated with hydrateRoot.
  * Doubles: ChatWindow (records its mounts, its props and the provider value),
  * the per-account clients (from, realtime.setAuth), the keychain, cargarChat,
@@ -101,9 +101,11 @@ async function main() {
   const VAULT_AB = [cuenta(A, "Pedro Prueba", 3), cuenta(B, "Tacos Lupe", 2)];
   const VAULT_ABC = [...VAULT_AB, cuenta(C, "Ropa Mía", 1)];
   const YA_NO_ESTA = "Esa cuenta ya no está en este teléfono.";
+  const A_LA_LISTA = "replace:/chat?chatError=" + encodeURIComponent("Esa conversación ya no está disponible.");
+  const seVaALaLista = (page) => page.waitForFunction((evento) => window.t15.events.includes(evento), A_LA_LISTA);
 
   const mocks = {
-    "next/navigation": "const router={refresh:()=>{window.t15.events.push('refresh');},push:()=>{}};export const useRouter=()=>router;",
+    "next/navigation": "const router={refresh:()=>{window.t15.events.push('refresh');},replace:(ruta)=>{window.t15.events.push('replace:'+ruta);},push:()=>{}};export const useRouter=()=>router;",
     "next/link": "import React from 'react';export default function Link({href,children,...p}){return React.createElement('a',{href,...p},children);}",
     "./chat-window": `import React,{useEffect} from 'react';import {useCuentaDelChat} from './components/chat/cuenta-del-chat';
       export function ChatWindow(props){const f=window.t15;const valor=useCuentaDelChat();
@@ -169,7 +171,6 @@ async function main() {
   const source = (await readFile(cssPath, "utf8")).replace('@import "tailwindcss";', [
     '@import "tailwindcss" source(none);',
     '@source "./(marketplace)/chat/**/*.tsx";',
-    '@source "./not-found.tsx";',
     '@source "../components/ui/button.tsx";',
     '@source "../components/shared/loading-skeletons.tsx";',
   ].join("\n"));
@@ -310,29 +311,26 @@ async function main() {
       assert.equal(count(s.events, "mount:" + B), 1);
     });
 
-    await scenario("S4 nobody on the phone participates → today's not-found screen", { cfg: { [B]: { participa: "no" } }, viewport: vp, theme }, async ({ page, state }) => {
-      await expect(page.getByText("La página que buscas no existe o fue movida.")).toBeVisible();
-      await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
-      const inicio = page.getByRole("link", { name: "Volver al inicio" });
-      assert.equal(await fits(page, inicio, vp), true);
+    await scenario("S4 nobody on the phone participates → the chat list, with the reason", { cfg: { [B]: { participa: "no" } }, viewport: vp, theme }, async ({ page, state }) => {
+      await seVaALaLista(page);
       const s = await state();
+      assert.equal(count(s.events, A_LA_LISTA), 1);
       assert.equal(count(s.events, "cargar:" + B), 0);
       assert.equal(count(s.events, "mount:" + B), 0);
-      await shot(page, "nadie-" + tag(vp, theme));
     });
   }
 
-  await scenario("S5 probe error leaves «Reintentar»; B then leaves the vault → new round on its own → not found", { cfg: { [B]: { participa: "error" } } }, async ({ page, state, run }) => {
+  await scenario("S5 probe error leaves «Reintentar»; B then leaves the vault → new round on its own → the chat list", { cfg: { [B]: { participa: "error" } } }, async ({ page, state, run }) => {
     await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
     await run(({ B }) => window.t15.boveda.quitarCuenta(B), { B });
-    await expect(page.getByText("La página que buscas no existe o fue movida.")).toBeVisible();
+    await seVaALaLista(page);
     const s = await state();
     assert.equal(count(s.events, "participa:" + B), 1, "B is not probed again once it left");
     assert.equal(count(s.events, "soltar:" + B), 0, "the shell only releases the account of an OPEN chat");
   });
 
   await scenario("S6 R30: no Realtime token and the account is «fuera» → it drops out, ChatWindow never mounts", { cfg: { [B]: { participa: "participa", cargarSiempre: "ok", realtimeToken: null, token: "fuera" } } }, async ({ page, state }) => {
-    await expect(page.getByText("La página que buscas no existe o fue movida.")).toBeVisible();
+    await seVaALaLista(page);
     const s = await state();
     assert.equal(count(s.events, "setAuth:" + B), 1);
     assert.equal(count(s.events, "mount:" + B), 0);
