@@ -15,13 +15,14 @@
  *      against incoming deep-link URLs (startsWith). The actual
  *      delivered URL is `vicino://auth/callback?code=...`, so prefix
  *      matching against `vicino://auth/callback` correctly matches.
- *      This is the global Capacitor deep-link listener which DEFER s
- *      OAuth callback URLs to consumer 3 (OAuthUrlListener) to avoid
- *      a race that strips the ?code= query string.
+ *      It opens the links to pages and DEFERS OAuth callback URLs to
+ *      consumer 3 (OAuthUrlListener): navigating there would strip the
+ *      ?code= query string.
  *
  *   3. components/auth/oauth-url-listener.tsx -- same prefix semantics
- *      (startsWith). This is the OAuth-owned listener that actually
- *      processes the code via exchangeCodeForSession.
+ *      (startsWith). It is the one that processes the code via
+ *      exchangeCodeForSession. Both 2 and 3 get every link from
+ *      lib/navigation/enlaces-nativos.ts.
  *
  * Because every consumer either uses the value verbatim or as a prefix
  * (and the literal value contains no query string), centralizing the
@@ -47,9 +48,9 @@ export const OAUTH_DEEP_LINK_CALLBACK = "vicino://auth/callback";
  *      only on iOS, and only as the answer to a registration the app just asked
  *      for.
  *
- *   2. components/capacitor-init.tsx -- the GLOBAL `appUrlOpen` handler must
- *      SKIP this prefix; otherwise it would parse the URL and navigate to
- *      `/<token>` (window.location.href), breaking the app on every token.
- *      Mirrors the existing OAUTH_DEEP_LINK_CALLBACK guard.
+ *   2. lib/navigation/enlaces-nativos.ts -- hands out every other link and must
+ *      SKIP this prefix; otherwise components/capacitor-init.tsx would parse the
+ *      URL and navigate to `/<token>` (window.location.href), breaking the app on
+ *      every token.
  */
 export const FCM_TOKEN_DEEP_LINK_PREFIX = "vicino://fcm-token/";

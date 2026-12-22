@@ -43,6 +43,41 @@ asynchronous cache invalidation, as this creates a visible guest-state flash.
 
 ---
 
+## Requirement: One native listener hands out every link
+
+Capacitor keeps a link that arrives while nobody is listening (the app was closed, or its
+page was reloading) and gives it ONLY to the first `appUrlOpen` listener. The system SHALL
+listen from a single place, `apps/web/lib/navigation/enlaces-nativos.ts`, before
+`usePushNotifications` registers its own listener, and SHALL hand each link to every
+subscriber (`CapacitorInit` and `OAuthUrlListener`). `App.getLaunchUrl()` repeats the same
+link after every reload, so it SHALL be handed out only when no event brought a link and
+that link was not opened before.
+
+### Scenario: Android had closed the app in the background
+
+- GIVEN Android killed the app while it was in the background
+- WHEN the user taps a VICINO link, or comes back from Google
+- THEN the retained `appUrlOpen` event reaches both subscribers
+- AND the link opens, instead of leaving the app on the home screen
+
+### Scenario: Android recreates the app and hands over the link that first created it
+
+- GIVEN the link that first created the app is an email link whose `code` was already exchanged
+- WHEN Android recreates the app from the recents list and delivers that link again
+- THEN the code is not exchanged again and no error is shown
+- AND the PKCE verifier of an email requested in the meantime is kept, so its link still works
+
+---
+
+## Requirement: Exchanging a link's code does not reload the page underneath
+
+WHEN `OAuthUrlListener` exchanges a `code`, the system SHALL mark a change in progress
+(`apps/web/lib/cuentas/cambio-en-curso.ts`) so that `SessionDataProvider` does not reload the
+marketplace page underneath and drop the navigation that follows. IF the exchange fails, the
+mark SHALL be removed.
+
+---
+
 ## Requirement: CapacitorInit yields OAuth callback URLs to OAuthUrlListener
 
 WHEN a deep link URL starts with `vicino://auth/callback`, the global Capacitor deep-link
@@ -62,9 +97,9 @@ navigation. This guard applies to both the hot-launch (`appUrlOpen` event) and c
 ### Scenario: CapacitorInit skips OAuth callbacks (cold-launch)
 
 - GIVEN the APK is cold-started by `vicino://auth/callback?code=ABC123`
-- WHEN `CapacitorInit` reads `App.getLaunchUrl()`
-- THEN it observes `launchUrl.url` starts with `vicino://auth/callback` and skips the navigation
-- AND `OAuthUrlListener`'s `App.getLaunchUrl()` call processes the same URL
+- WHEN both `CapacitorInit` and `OAuthUrlListener` receive that link
+- THEN `CapacitorInit`'s handler observes it starts with `vicino://auth/callback` and skips the navigation
+- AND `OAuthUrlListener`'s handler processes the same URL
 
 ### Scenario: Non-OAuth deep links are unaffected
 

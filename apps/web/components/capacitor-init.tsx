@@ -1,22 +1,21 @@
 "use client";
 
 import { useEffect } from "react";
-import { OAUTH_DEEP_LINK_CALLBACK, FCM_TOKEN_DEEP_LINK_PREFIX } from "@/lib/auth/deep-link-constants";
+import { OAUTH_DEEP_LINK_CALLBACK } from "@/lib/auth/deep-link-constants";
 import { destinoDeEnlace } from "@/lib/navigation/destino-enlace";
-
-/** Enlace de arranque ya atendido en esta sesion del WebView (ver getLaunchUrl). */
-const LAUNCH_URL_CONSUMIDA = "vicino:launch-url-consumida";
+import { anotarAtendido, escucharEnlaces, type EnlaceNativo } from "@/lib/navigation/enlaces-nativos";
 
 /**
- * A4 sub-fase 4.2: smart back button + cleanup de los 4 listeners de
+ * A4 sub-fase 4.2: smart back button + cleanup de los 3 listeners de
  * Capacitor.
  *
  * El back button del WebView consulta un priority order de 5 niveles
  * (Radix modal -> custom modal -> tab siguiendo -> history -> double-tap-exit)
- * antes de cualquier navegacion. Los 4 listeners de plugin (backButton,
- * appUrlOpen, keyboardWillShow, keyboardWillHide) se guardan en un array
- * de handles y se remueven en el cleanup del useEffect (cierra el follow-up
- * de A1: listeners no removidos -> acumulacion bajo StrictMode/HMR).
+ * antes de cualquier navegacion. Los 3 listeners de plugin (backButton,
+ * keyboardWillShow, keyboardWillHide) se guardan en un array de handles y se
+ * remueven en el cleanup del useEffect (cierra el follow-up de A1: listeners
+ * no removidos -> acumulacion bajo StrictMode/HMR). Los enlaces llegan por
+ * lib/navigation/enlaces-nativos.ts.
  *
  * Convencion para custom modals: setear data-modal-open="true" en el root
  * del modal cuando abierto + escuchar keydown Escape para cerrarse. Radix
@@ -40,8 +39,33 @@ const REAPLICAR_BARRAS_MS = [1000, 2500, 5000];
 // estado a un remount.
 let lastBackPress = 0;
 
+/** Abre un enlace a una pagina de VICINO. */
+function abrirPagina({ url, deArranque }: EnlaceNativo): void {
+  // Los regresos de Auth son de OAuthUrlListener: navegar aqui les quitaria el
+  // ?code= del query string.
+  if (url.startsWith(OAUTH_DEEP_LINK_CALLBACK) || url.startsWith("https://vicinomarket.com/auth/callback")) return;
+
+  anotarAtendido(url);
+  // Ruta + query + hash completos: con la app en /perfil, un enlace a
+  // /?feed=solicitudes lleva ahi y no a /perfil?feed=solicitudes. null = no
+  // navegar (raiz sin query, URL ilegible o //otro-host).
+  const destino = destinoDeEnlace(url);
+  const actual = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  // location.href recarga y el de arranque vuelve tras cada recarga: sin
+  // almacenamiento donde anotarlo, si ya estamos ahi no se navega. Sin esto,
+  // abrir la app en frio desde un enlace la dejaba recargando sin fin (Javier,
+  // 26-sep, AUDITORIA-push §3.5).
+  if (destino === null || (deArranque && destino === actual)) return;
+  // Navegacion completa a proposito (como antes de cc385bc): corre fuera de
+  // cualquier handler con router disponible.
+  window.location.href = destino;
+}
+
 export function CapacitorInit() {
   useEffect(() => {
+    // Lo primero y sin esperar a nada: hay que escuchar antes que los avisos.
+    const dejarDeEscuchar = escucharEnlaces(abrirPagina);
+
     // El cleanup debe poder remover handles que resuelven DESPUES de que el
     // effect ya unmount (StrictMode dev / HMR). cancelled = true desde el
     // cleanup; cada await checkpoint verifica el flag y si ya esta cancelado,
@@ -150,69 +174,6 @@ export function CapacitorInit() {
         return;
       }
       state.handles.push(backH);
-
-      // --- Deep links ---
-      // OAuth callback URLs (vicino://auth/callback*) son owned EXCLUSIVAMENTE
-      // por OAuthUrlListener. Sin este guard, este listener race-condicionaria
-      // contra OAuthUrlListener y stripearia el ?code= del query string.
-      // Constante centralizada en lib/auth/deep-link-constants.ts -- usada
-      // aqui como PREFIJO (startsWith) porque la URL delivered incluye
-      // ?code=... despues del path.
-      const urlH = await App.addListener("appUrlOpen", ({ url }) => {
-        // OAuth callback -> OAuthUrlListener. FCM token bridge -> usePushNotifications.
-        // Ambos son owned por otros listeners; sin estos guards este handler
-        // navegaria a /<token> o stripearia el ?code= del OAuth.
-        if (
-          url.startsWith(OAUTH_DEEP_LINK_CALLBACK) || 
-          url.startsWith(FCM_TOKEN_DEEP_LINK_PREFIX) ||
-          url.startsWith("https://vicinomarket.com/auth/callback")
-        ) return;
-        
-        try {
-          // Ruta + query + hash completos: con la app en /perfil, un enlace a
-          // /?feed=solicitudes lleva ahi y no a /perfil?feed=solicitudes. null
-          // = no navegar (raiz sin query, URL ilegible o //otro-host).
-          const fullPath = destinoDeEnlace(url);
-          if (fullPath) window.location.href = fullPath;
-        } catch {}
-      });
-      if (state.cancelled) {
-        void urlH.remove();
-        return;
-      }
-      state.handles.push(urlH);
-
-      // Cold-start deep link
-      const launchUrl = await App.getLaunchUrl();
-      if (state.cancelled) return;
-      if (
-        launchUrl?.url &&
-        !launchUrl.url.startsWith(OAUTH_DEEP_LINK_CALLBACK) &&
-        !launchUrl.url.startsWith(FCM_TOKEN_DEEP_LINK_PREFIX) &&
-        !launchUrl.url.startsWith("https://vicinomarket.com/auth/callback")
-      ) {
-        try {
-          // Misma regla que con la app abierta (lib/navigation/destino-enlace.ts).
-          const fullPath = destinoDeEnlace(launchUrl.url);
-          const actual = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-          // getLaunchUrl() devuelve el MISMO enlace despues de cada recarga, y
-          // location.href recarga: sin estas dos guardas, abrir la app en frio
-          // desde un enlace universal la dejaba recargando sin fin (Javier,
-          // 26-sep, AUDITORIA-push §3.5). Se consume una vez por sesion del
-          // WebView (un arranque en frio nuevo trae sessionStorage vacio) y no
-          // se navega si ya estamos ahi.
-          let yaConsumido = false;
-          try {
-            yaConsumido = sessionStorage.getItem(LAUNCH_URL_CONSUMIDA) === launchUrl.url;
-            sessionStorage.setItem(LAUNCH_URL_CONSUMIDA, launchUrl.url);
-          } catch {}
-          if (!yaConsumido && fullPath && fullPath !== actual) {
-            // Navegacion completa a proposito (como antes de cc385bc): corre en
-            // el arranque, fuera de cualquier handler con router disponible.
-            window.location.href = fullPath;
-          }
-        } catch {}
-      }
 
       // --- Status bar: fallo aislado; el teclado aun debe inicializarse. ---
       try {
@@ -342,6 +303,7 @@ export function CapacitorInit() {
     });
 
     return () => {
+      dejarDeEscuchar();
       state.cancelled = true;
       // Remove all listeners that already resolved.
       state.handles.forEach((h) => {
