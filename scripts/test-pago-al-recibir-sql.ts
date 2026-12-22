@@ -16,7 +16,7 @@
  * Comando: pnpm exec tsx scripts/test-pago-al-recibir-sql.ts */
 import assert from "node:assert/strict";
 import {
-  TABLAS_PAGOS, cuentaPiloto, cuentaPruebas, db, migracionesPagos, migration, montarBase, nombreReversa,
+  TABLAS_PAGOS, bloque, cuentaPiloto, cuentaPruebas, db, migracionesPagos, migration, montarBase, nombreReversa,
   reversa, scalar, sinRastro, test,
 } from "./pagos-sql/base";
 import { BASE, pruebasBase } from "./pagos-sql/t01-base";
@@ -76,7 +76,12 @@ async function main(): Promise<void> {
       /^\s*(BEGIN|COMMIT|ROLLBACK|START\s+TRANSACTION)\b\s*;/im, `${reversas[i]} trae control de transaccion`));
     const ventas = await scalar("SELECT count(*)::int FROM sale_confirmations");
     await sinRastro(async () => {
-      for (const texto of [...textos].reverse()) await db.exec(texto);
+      for (let i = textos.length - 1; i >= 0; i--) {
+        await db.exec(textos[i]);
+        // El freno de una migracion exige los cuerpos que reemplaza: tras su reversa vuelve a pasar.
+        const texto = await migration(migraciones[i]);
+        if (texto.includes("DO $freno$")) await db.exec(bloque(texto, "freno"));
+      }
       for (const tabla of TABLAS_PAGOS)
         assert.equal(await scalar("SELECT to_regclass($1) IS NULL", [`public.${tabla}`]), true, `${tabla} sigue`);
       assert.equal(await scalar(`SELECT count(*)::int FROM pg_proc
