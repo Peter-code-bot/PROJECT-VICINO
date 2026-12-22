@@ -158,6 +158,13 @@ function toHHMM(t: string | null | undefined, fallback: string): string {
   return t.slice(0, 5);
 }
 
+/** "01:30" -> "la 1:30 a.m.", con la hora como se lee en los selectores. */
+function laHora(hhmm: string): string {
+  const h = Number(hhmm.slice(0, 2));
+  const h12 = h % 12 || 12;
+  return `${h12 === 1 ? "la" : "las"} ${h12}:${hhmm.slice(3)} ${h >= 12 ? "p.m." : "a.m."}`;
+}
+
 type ExistingMedia = { id: string; kind: "existing"; url: string; isVideo: boolean };
 type PendingMedia = { id: string; kind: "pending"; file: File; preview: string; isVideo: boolean; coverPreview?: string; };
 type MediaItem = ExistingMedia | PendingMedia;
@@ -629,7 +636,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       const [endH = 0, endM = 0] = apptEnd.split(":").map(Number);
       const startMinutes = startH * 60 + startM;
       const endMinutes = endH * 60 + endM;
-      if (endMinutes - startMinutes < Number(apptDuration)) {
+      // De 20:00 a 02:00 termina al dia siguiente. Iguales se queda en cero:
+      // es un horario sin llenar, no 24 horas.
+      const ventana = endMinutes - startMinutes + (endMinutes < startMinutes ? 24 * 60 : 0);
+      if (ventana < Number(apptDuration)) {
         return "Tu horario de citas no alcanza para una sola cita. Revisa la hora de inicio, la de fin y la duración.";
       }
     }
@@ -980,6 +990,12 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                   </select>
                 </div>
               </div>
+              {/* Elegir a.m. por p.m. se nota aqui, antes de publicar. */}
+              <p role="status" className={cn("text-xs", apptEnd < apptStart ? "font-medium text-foreground" : "text-muted-foreground")}>
+                {apptEnd < apptStart
+                  ? `Terminas al día siguiente, a ${laHora(apptEnd)}`
+                  : "Si atiendes de noche, puedes terminar después de medianoche."}
+              </p>
               <div className="space-y-1.5">
                 <label className="text-xs text-muted-foreground">Cada cita dura:</label>
                 <select name="appointment_duration_minutes" value={apptDuration} onChange={(e) => setApptDuration(e.target.value)}
@@ -995,7 +1011,6 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                   <option value="120">2 horas</option>
                   <option value="240">4 horas</option>
                 </select>
-                <p className="text-xs text-muted-foreground">Si atiendes de noche, pon un horario que termine antes de medianoche.</p>
               </div>
             </div>
           )}
