@@ -22,10 +22,13 @@ const MIGRACION = `supabase/migrations/${NOMBRE}.sql`;
 const REVERSION = `docs/rollback/${NOMBRE}_rollback.sql`;
 const NUEVAS = ["vicino_guard.aviso_a_autoridad_se_anota()", "vicino_guard.reporte_con_ritmo()"];
 
-/** Lo que deja 20261221190500_reports_columnas_del_cliente. */
-const COLUMNAS_DEL_CLIENTE = `
-  revoke insert on public.reports from public, anon, authenticated;
-  grant insert (reporter_id, target_type, target_id, reason, description) on public.reports to authenticated;`;
+/** Las que van antes; la primera es la que esta exige. */
+const PREVIAS = [
+  "20261221190500_reports_columnas_del_cliente",
+  "20261221201500_moderacion_permisos_del_equipo",
+  "20261221203500_reports_tipo_evento",
+  "20261221203600_moderacion_de_eventos",
+].map((nombre) => `supabase/migrations/${nombre}.sql`);
 
 // Lo que manda /api/reports, con la sesion de la persona.
 const REPORTAR = `insert into public.reports (reporter_id, target_type, target_id, reason)
@@ -70,7 +73,7 @@ async function main() {
       assert.deepEqual(await estado(db), antes);
     });
 
-    await db.exec(COLUMNAS_DEL_CLIENTE);
+    for (const previa of PREVIAS) await aplicar(db, previa);
     const antes = await estado(db);
     const funcionesAntes = await fichaDeFunciones(db);
 
