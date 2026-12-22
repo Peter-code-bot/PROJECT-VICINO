@@ -179,6 +179,17 @@ async function main() {
     assert.deepEqual(await telefonos(), {});
   });
 
+  await caso("al abrir la cuenta en otro telefono, el que venia de la columna deja de sonar, como hasta ahora", async () => {
+    await ponerToken(A, "viejo");
+    await ponerToken(C, "de C");
+    await comoDueno(migracion);
+    await cerrarSesiones(A1);
+    await registrar(A, A1, "de una sesion cerrada"); // no registra, y tampoco quita
+    assert.deepEqual(await telefonos(), { "de C": "C en sin sesion", viejo: "A en sin sesion" });
+    await registrar(A, A2, "nuevo");
+    assert.deepEqual(await telefonos(), { "de C": "C en sin sesion", nuevo: "A en A2" });
+  });
+
   const antes = await estado();
   await db.exec("BEGIN");
   await comoDueno(migracion);

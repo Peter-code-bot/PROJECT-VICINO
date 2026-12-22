@@ -26,8 +26,8 @@ SET LOCAL lock_timeout = '5s';
 CREATE TABLE public.dispositivos_push (
   token text PRIMARY KEY CHECK (char_length(token) BETWEEN 1 AND 2048),
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  -- Una sesion vive en un solo telefono. NULL: el token venia de la columna y su
-  -- telefono aun no abre la app; al abrirla queda ligado a su sesion.
+  -- Una sesion vive en un solo telefono. NULL: el token venia de la columna y nadie
+  -- ha abierto la app en esa cuenta; el primer telefono que la abra lo sustituye.
   sesion_id uuid UNIQUE REFERENCES auth.sessions(id) ON DELETE CASCADE,
   registrado_en timestamptz NOT NULL DEFAULT now()
 );
@@ -74,8 +74,11 @@ BEGIN
   UPDATE public.profiles p SET fcm_token = NULL WHERE p.fcm_token = v_token AND p.id <> NEW.id;
 
   -- El token deja a quien lo tuviera, y el telefono, el token anterior si FCM se
-  -- lo cambio.
-  DELETE FROM public.dispositivos_push d WHERE d.token = v_token OR d.sesion_id = v_sesion;
+  -- lo cambio. La cuenta suelta tambien el que venia de la columna, como hasta
+  -- ahora: no tiene sesion que cerrar, y puede ser de un telefono perdido.
+  DELETE FROM public.dispositivos_push d
+   WHERE d.token = v_token OR d.sesion_id = v_sesion
+      OR (v_abierta AND d.user_id = NEW.id AND d.sesion_id IS NULL);
 
   -- Una sesion cerrada no recibe avisos, aunque su JWT siga vigente un rato.
   IF v_abierta THEN
@@ -99,10 +102,12 @@ CREATE TRIGGER sincronizar_dispositivo_push
 DO $verify$
 BEGIN
   -- El trigger corre con los permisos de quien aplica esto. Sin ver las sesiones,
-  -- todas le parecerian cerradas y no registraria ningun telefono.
+  -- todas le parecerian cerradas y no registraria ningun telefono; y FOR KEY SHARE
+  -- pide UPDATE: sin el, la app no podria guardar el token.
   IF NOT has_table_privilege(current_user, 'auth.sessions', 'SELECT')
+     OR NOT has_table_privilege(current_user, 'auth.sessions', 'UPDATE')
      OR row_security_active('auth.sessions') THEN
-    RAISE EXCEPTION '% no ve las filas de auth.sessions', current_user;
+    RAISE EXCEPTION '% no puede leer y bloquear las filas de auth.sessions', current_user;
   END IF;
   IF has_table_privilege('anon', 'public.dispositivos_push', 'SELECT, INSERT, UPDATE, DELETE')
      OR has_table_privilege('authenticated', 'public.dispositivos_push', 'SELECT, INSERT, UPDATE, DELETE') THEN
