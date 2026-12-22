@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BadgeCheck, CalendarDays, Lock, MapPin, Navigation, Users } from "lucide-react";
+import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { acentuar } from "@/lib/comunidades/errores";
 import { enlaceComoLlegar } from "@/lib/comunidades/eventos/como-llegar";
@@ -42,7 +43,8 @@ interface EventoDetalleProps {
  * Componente de servidor: el estado (cancelado, terminado, lleno) se decide
  * aqui con la hora del servidor y solo cruzan al cliente los botones.
  * Cancelado o terminado no ofrecen "Asistiré"; terminado tampoco el
- * calendario. Un cancelado conserva el .ics (STATUS:CANCELLED).
+ * calendario. Un cancelado conserva el .ics (STATUS:CANCELLED) y, sin punto en
+ * el mapa (asi llega siempre sin sesion), no ofrece "Cómo llegar".
  */
 export function EventoDetalle({ evento, ahora, organizadorNombre, accesoInvitado }: EventoDetalleProps) {
   const estado = estadoDelEvento(evento, ahora);
@@ -62,7 +64,7 @@ export function EventoDetalle({ evento, ahora, organizadorNombre, accesoInvitado
         ) : (
           <BotonRegresar href={`${rutaComunidad}/eventos`} aria-label="Volver a los eventos" />
         )}
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">Evento</p>
           <Link
             href={rutaComunidad}
@@ -79,6 +81,15 @@ export function EventoDetalle({ evento, ahora, organizadorNombre, accesoInvitado
             </p>
           )}
         </div>
+        {/* Reportar pide sesion, y quien dirige la comunidad puede cancelarlo. */}
+        {!accesoInvitado && evento.soy_mando !== true && (
+          <ReportMenuButton
+            targetType="community_event"
+            targetId={evento.id}
+            targetLabel={evento.titulo}
+            ariaLabel="Reportar evento"
+          />
+        )}
       </div>
 
       {evento.foto_url && (
@@ -116,14 +127,16 @@ export function EventoDetalle({ evento, ahora, organizadorNombre, accesoInvitado
         {calendario.lat !== null && calendario.lng !== null ? (
           <EventoMapa lat={calendario.lat} lng={calendario.lng} />
         ) : (
-          <EnlaceExterno
-            href={enlaceComoLlegar({ lat: null, lng: null, nombre: evento.lugar_nombre, direccion: calendario.lugarDireccion })}
-            data-interaccion-control="como_llegar_evento"
-            className={CLASE_BOTON_EVENTO}
-          >
-            <Navigation className="h-4 w-4" aria-hidden="true" />
-            Cómo llegar
-          </EnlaceExterno>
+          !estado.cancelado && (
+            <EnlaceExterno
+              href={enlaceComoLlegar({ lat: null, lng: null, nombre: evento.lugar_nombre, direccion: calendario.lugarDireccion })}
+              data-interaccion-control="como_llegar_evento"
+              className={CLASE_BOTON_EVENTO}
+            >
+              <Navigation className="h-4 w-4" aria-hidden="true" />
+              Cómo llegar
+            </EnlaceExterno>
+          )
         )}
         <p className="flex items-start gap-2">
           <Users className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--fg-muted)]" aria-hidden="true" />
