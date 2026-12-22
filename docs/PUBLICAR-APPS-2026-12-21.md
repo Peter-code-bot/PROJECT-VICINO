@@ -11,7 +11,7 @@ versión nueva salga en cada tienda.
 | Al abrir sin conexión, la pantalla de inicio se quita en cuanto carga la página local; antes la tapaba hasta 15 segundos | sí | sí |
 | Las páginas de Google se abren fuera de la app, en el sistema | sí | sí |
 | El código sale reducido con R8. Google Play lo pide desde el 15-feb-2027 | sí | no aplica |
-| `PrivacyInfo.xcprivacy` va dentro de la app; antes el proyecto de Xcode no lo incluía. Declara lo mismo que la etiqueta publicada en la App Store y dos datos más | no aplica | sí |
+| `PrivacyInfo.xcprivacy` va dentro de la app; antes el proyecto de Xcode no lo incluía. Declara lo mismo que la etiqueta publicada en la App Store y tres datos más | no aplica | sí |
 | La app convierte los videos antes de subirlos; en la 1.1 lo hace la página | no aplica | sí |
 | El convertidor de video de la app funciona; antes rechazaba todos los videos por un error al leer su tamaño, y quedaba la conversión del navegador | sí | no tenía ese fallo |
 | Si la app se cierra de golpe, el aviso llega a Sentry con nombres legibles. Necesita el token de abajo | sí | sí |
@@ -173,7 +173,7 @@ abajo valen igual.
 al de este cambio.** Esa web no sabe pedirle el token a la app: quien cierre sesión y vuelva a entrar se
 queda sin avisos, y no queda registro.
 
-### La etiqueta de privacidad: faltan tres datos
+### La etiqueta de privacidad: faltan tres datos y un uso
 
 La que ve la gente en la App Store se comparó el 22-dic-2026 con lo que declara la app compilada: el
 manifiesto de VICINO, el de Sentry y los de Firebase. No necesita una versión nueva, así que se puede
@@ -181,17 +181,19 @@ corregir ya. Lo hace una cuenta Account Holder, Admin o App Manager.
 
 En [App Store Connect](https://appstoreconnect.apple.com/apps) → VICINO → **App Privacy**, junto a
 *Data Types*, **Edit** → marcar los tres → **Continue**. Después, abrir cada uno y contestar lo de la
-tabla; ninguno es para rastrear. Al final, **Publish**.
+tabla; ninguno es para rastrear. Abrir también **Search History**, que ya está marcado, y sumarle el
+uso **Analytics**. Al final, **Publish**.
 
 | Marcar | Qué es | Para qué | Ligado a la persona |
 |---|---|---|---|
 | User Content → **Other User Content** | Publicaciones, reseñas, comunidades y reportes | App Functionality | Sí |
 | Diagnostics → **Other Diagnostic Data** | Lo que Sentry y Firebase guardan para explicar un fallo | App Functionality y Analytics | Sí |
-| Other Data → **Other Data Types** | Modelo, idioma y versión del teléfono, que Firebase usa en los avisos | Analytics | No |
+| Other Data → **Other Data Types** | Los intereses que se eligen al registrarse, la universidad de quien se verifica, y el modelo, idioma y versión del teléfono, que Firebase usa en los avisos | App Functionality, Analytics y Product Personalization | Sí |
 
 Quien compile en una Mac puede volver a compararlo: en Organizer, clic derecho sobre el archivo →
-**Generate Privacy Report**. Ahí Sentry y Firebase salen como no ligados a la persona. La etiqueta
-declara de más, no de menos: eso no se corrige. La tabla completa está en `ios-prep/HANDOFF-MAC.md`, 7.3.
+**Generate Privacy Report**. Ahí Sentry y Firebase salen como no ligados a la persona. En la etiqueta van
+ligados porque algunos errores llevan el identificador de la cuenta: eso no se corrige. La tabla completa
+está en `ios-prep/HANDOFF-MAC.md`, 7.3.
 
 ### Qué probar en iPhone
 
