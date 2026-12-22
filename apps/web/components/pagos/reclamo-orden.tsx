@@ -4,10 +4,11 @@ import { useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { MessagePhotos } from "@/app/(marketplace)/chat/[id]/message-photos";
 import { useFirmasAdjuntos } from "@/hooks/use-firmas-adjuntos";
+import { conTope, esTope, TOPE_ACCION_MS } from "@/lib/auth/con-tope";
 import { createClient } from "@/lib/supabase/client";
 import { CHAT_BUCKET, subirAdjuntos } from "@/lib/chat/attachments";
 import { crearClientePagos } from "@/lib/pagos/cliente";
-import { mensajePagos } from "@/lib/pagos/errores";
+import { mensajePagos, SIN_RESPUESTA } from "@/lib/pagos/errores";
 import { fechaAlFinal } from "@/lib/pagos/fechas";
 import { formatearCentavos } from "@/lib/pagos/montos";
 import { MOTIVOS_RECLAMO, type MotivoReclamo, type ReclamoVista } from "@/lib/pagos/tipos";
@@ -114,6 +115,11 @@ function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; 
     setFotos(juntas.slice(0, MAX_FOTOS));
   }
 
+  /** Fotos que ya no van a ningun reclamo. No se espera: si la limpieza falla no hay mas que hacer desde aqui. */
+  function borrarFotos(rutas: string[]) {
+    void supabase.storage.from(CHAT_BUCKET).remove(rutas).catch(() => {});
+  }
+
   async function enviar(evento: React.FormEvent) {
     evento.preventDefault();
     if (enCurso.current) return;
@@ -125,22 +131,23 @@ function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; 
     setEnviando(true);
     setError(null);
     let rutas: string[] = [];
+    const subida = subirAdjuntos(supabase, chatId, userId, fotos).then((adjuntos) => adjuntos.map((adjunto) => adjunto.path));
     try {
-      rutas = (await subirAdjuntos(supabase, chatId, userId, fotos)).map((adjunto) => adjunto.path);
-    } catch {
+      rutas = await conTope(subida, TOPE_ACCION_MS * Math.max(1, fotos.length));
+    } catch (error: unknown) {
       enCurso.current = false;
       setEnviando(false);
-      setError(mensajePagos("evidencia_invalida"));
+      setError(mensajePagos(esTope(error) ? "error_interno" : "evidencia_invalida"));
+      // Vencido el plazo la subida sigue; al terminar se borra.
+      if (esTope(error)) void subida.then(borrarFotos, () => {});
       return;
     }
     const resultado = await cliente.abrirReclamo({ ordenId, motivo, descripcion: descripcion.trim(), evidencia: rutas });
-    // Fotos que ya no van a ningun reclamo. Con error_interno no se sabe si el
-    // reclamo se guardo (la respuesta pudo perderse despues del COMMIT): borrar
-    // ahi podria dejar un reclamo sin su evidencia, asi que se dejan. Si la
-    // limpieza falla no hay mas que hacer desde aqui.
-    if (!resultado.ok && resultado.error !== "error_interno" && rutas.length > 0) {
-      await supabase.storage.from(CHAT_BUCKET).remove(rutas).catch(() => {});
-    }
+    // Con error_interno o sin respuesta no se sabe si el reclamo se guardo (la
+    // respuesta pudo perderse despues del COMMIT): borrar ahi podria dejar un
+    // reclamo sin su evidencia, asi que las fotos se dejan.
+    const noSeGuardo = !resultado.ok && resultado.error !== "error_interno" && resultado.error !== SIN_RESPUESTA;
+    if (noSeGuardo && rutas.length > 0) borrarFotos(rutas);
     enCurso.current = false;
     setEnviando(false);
     onCambio();
