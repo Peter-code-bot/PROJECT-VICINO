@@ -240,9 +240,10 @@ jobs:
         run: |
           cd apps/web && node --import tsx --test lib/geo/escritura-ubicacion.test.ts lib/geo/ubicacion-publica.test.ts lib/geo/map-coverage.exacta.test.ts app/api/products/location-map.route.test.ts app/api/publications/map/coverage/route.v4.test.ts
 
-      # Topes de largo de los textos de una publicacion (20261214010500): la
-      # consulta de medicion para produccion, cada tope para todos los roles,
-      # la negativa de la migracion si ya hay filas largas y su reversion.
+      # Topes de largo de los textos de una publicacion (20261214010500 y, por
+      # URL de la galeria, 20261221193000): la consulta de medicion para
+      # produccion, cada tope para todos los roles, la negativa de la migracion
+      # si ya hay filas largas y su reversion.
       - name: Topes de largo de las publicaciones
         run: pnpm exec tsx scripts/test-publicaciones-largo-de-textos-sql.ts
 
@@ -259,6 +260,14 @@ jobs:
       - name: Enlaces y redes del negocio
         run: |
           cd apps/web && node --import tsx --test lib/perfil/enlaces-negocio.test.ts lib/perfil/redes-negocio.test.ts lib/perfil/abrir-enlace-externo.test.ts app/actions/enlaces-negocio.test.ts "app/(marketplace)/perfil/actions.enlaces.test.ts"
+
+      # Topes de largo del perfil (20261221182000): ni el RPC de edicion, ni el
+      # UPDATE directo, ni service_role guardan un texto por encima de su tope;
+      # el alta recorta el nombre en vez de fallar, y otra migracion que la
+      # redefina tiene que conservar ese recorte. Tambien prueba la medicion
+      # para produccion (solo lectura) y la reversion.
+      - name: Topes de largo del perfil
+        run: pnpm exec tsx scripts/test-perfiles-largo-de-textos-sql.ts
 
       # Una base armada desde el repo ya no lee email ni telefono de profiles
       # ni edita los contadores de una publicacion: los candados de columnas
@@ -421,11 +430,28 @@ jobs:
           pnpm exec tsx scripts/test-admin-role-security.ts
           cd apps/web && node --import tsx --test lib/auth/require-admin-or-moderator-page.test.ts lib/admin/clave-de-seguridad.test.ts app/admin/pages-rsc-guards.test.ts app/admin/moderation/actions.test.ts app/api/admin/report-webhook/route.test.ts
 
+      # reports (20261221190500): el cliente inserta solo las columnas que
+      # manda /api/reports. Compara el permiso con el insert de la ruta: una
+      # columna nueva sin su GRANT falla aqui, no en produccion.
+      - name: Columnas que el cliente inserta en reports
+        run: pnpm exec tsx scripts/test-reports-columnas-del-cliente-sql.ts
+
       # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
       # cliente no crea chats ni mueve updated_at, y en messages solo escribe
       # las columnas de sendMessage. Corre sobre la cadena real de migraciones.
       - name: Chat con bloqueo y permisos minimos
         run: pnpm exec tsx scripts/test-chat-bloqueo-y-permisos-sql.ts
+
+      # Moderacion desde el panel (20261221201500, 20261221203500 y
+      # 20261221203600): quien modera no decide sobre su propio contenido, los
+      # reportes cambian de estado solo por los RPC, cada veredicto deja su fila
+      # en la bitacora y un evento de comunidad se reporta, se oculta y se
+      # restaura por su id. Corren sobre las migraciones reales, con sus
+      # reversiones.
+      - name: Moderacion del equipo y de los eventos
+        run: |
+          pnpm exec tsx scripts/test-moderacion-permisos-del-equipo-sql.ts
+          pnpm exec tsx scripts/test-moderacion-de-eventos-sql.ts
 
       # PostgREST carga safeupdate: un UPDATE o DELETE sin WHERE dentro de una
       # funcion o trigger falla con 21000 para toda escritura que la dispare,

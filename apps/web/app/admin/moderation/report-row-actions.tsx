@@ -11,7 +11,10 @@ import {
   suspendUser,
   unsuspendUser,
   unhideListing,
+  unhideReview,
+  unhideMessage,
   unhideCommunityPost,
+  unhideCommunityEvent,
 } from "./actions";
 import type { ReportTargetType } from "@vicino/shared";
 
@@ -26,6 +29,30 @@ interface ReportRowActionsProps {
 }
 
 type AccionSeguridad = "suspend" | "unsuspend" | null;
+type ResultadoAccion = { error?: string; success?: boolean };
+
+interface Restaurable {
+  boton: string;
+  aviso: string;
+  restaurar: (id: string) => Promise<ResultadoAccion>;
+}
+
+/**
+ * Como se devuelve cada contenido que un reporte puede ocultar. Las cuentas no
+ * estan: restaurarlas es de admin y pide la clave («Restaurar autor»). Un tipo
+ * nuevo sin su linea no compila.
+ */
+const RESTAURAR: Record<Exclude<ReportTargetType, "user">, Restaurable> = {
+  listing: { boton: "Restaurar producto", aviso: "Producto restaurado", restaurar: unhideListing },
+  review: { boton: "Restaurar reseña", aviso: "Reseña restaurada", restaurar: unhideReview },
+  message: { boton: "Restaurar mensaje", aviso: "Mensaje restaurado", restaurar: unhideMessage },
+  community_post: {
+    boton: "Restaurar publicación",
+    aviso: "Publicación restaurada",
+    restaurar: unhideCommunityPost,
+  },
+  community_event: { boton: "Restaurar evento", aviso: "Evento restaurado", restaurar: unhideCommunityEvent },
+};
 
 export function ReportRowActions({
   reportId,
@@ -62,10 +89,7 @@ export function ReportRowActions({
     setCierraReporte(false);
   }
 
-  function handle<R extends { error?: string; success?: boolean }>(
-    fn: () => Promise<R>,
-    successMsg: string,
-  ) {
+  function handle(fn: () => Promise<ResultadoAccion>, successMsg: string) {
     if (busy || pending) return;
     setBusy(true);
     startTransition(async () => {
@@ -103,6 +127,19 @@ export function ReportRowActions({
   // un moderador puede marcar el reporte como resuelto sin intentar ocultar el perfil.
   const puedeOcultarAlResolver = !(targetType === "user" && !isAdmin);
 
+  const oculto = targetType !== "user" && targetHidden ? RESTAURAR[targetType] : null;
+
+  // Primero el contenido: si no se pudo restaurar, el reporte sigue abierto y
+  // no se queda oculto algo que ya nadie va a revisar.
+  async function desestimarYRestaurar({ aviso, restaurar }: Restaurable): Promise<ResultadoAccion> {
+    const restaurado = await restaurar(targetId);
+    if (restaurado.error) return restaurado;
+    const cerrado = await dismissReport(reportId);
+    if (!cerrado.error) return cerrado;
+    router.refresh();
+    return { error: `${aviso}, pero el reporte sigue abierto. ${cerrado.error}` };
+  }
+
   return (
     <div className="flex flex-wrap gap-2 text-xs">
       <button
@@ -124,26 +161,27 @@ export function ReportRowActions({
         {puedeOcultarAlResolver ? "Resolver y ocultar" : "Marcar resuelto"}
       </button>
 
-      {targetType === "listing" && targetHidden && (
-        <button
-          onClick={() => handle(() => unhideListing(targetId), "Producto restaurado")}
-          disabled={busy || pending}
-          className="px-2 py-1 rounded-md text-green-600 hover:bg-green-500/10 disabled:opacity-50"
-        >
-          Restaurar producto
-        </button>
-      )}
-
-      {/* auto_hide_on_threshold oculta la publicacion sola a los 3 reportes;
-          sin este boton el panel no tendria como deshacerlo. */}
-      {targetType === "community_post" && targetHidden && (
-        <button
-          onClick={() => handle(() => unhideCommunityPost(targetId), "Publicación restaurada")}
-          disabled={busy || pending}
-          className="px-2 py-1 rounded-md text-green-600 hover:bg-green-500/10 disabled:opacity-50"
-        >
-          Restaurar publicación
-        </button>
+      {/* Los reportes ocultan contenido solos (a los 3, o al primero de
+          seguridad infantil); sin estos botones no se podria deshacer. */}
+      {oculto && (
+        <>
+          <button
+            onClick={() => handle(() => oculto.restaurar(targetId), oculto.aviso)}
+            disabled={busy || pending}
+            className="px-2 py-1 rounded-md text-green-600 hover:bg-green-500/10 disabled:opacity-50"
+          >
+            {oculto.boton}
+          </button>
+          <button
+            onClick={() =>
+              handle(() => desestimarYRestaurar(oculto), `Reporte desestimado. ${oculto.aviso}`)
+            }
+            disabled={busy || pending}
+            className="px-2 py-1 rounded-md text-green-600 hover:bg-green-500/10 disabled:opacity-50"
+          >
+            Desestimar y restaurar
+          </button>
+        </>
       )}
 
       <button

@@ -34,6 +34,14 @@ por email y flujo CSAM.
   triggers `BEFORE UPDATE/DELETE` con `RAISE EXCEPTION` en
   `critical_reports` y `audit_log` (defense-in-depth contra
   `service_role` BYPASSRLS).
+- `supabase/migrations/20261221201500_moderacion_permisos_del_equipo.sql`
+  Quien modera no decide sobre su propio contenido, los reportes cambian de
+  estado solo por los RPC del panel y cada veredicto de verificación escribe
+  su fila de `audit_log` en la misma transacción.
+- `supabase/migrations/20261221203500_reports_tipo_evento.sql` y
+  `supabase/migrations/20261221203600_moderacion_de_eventos.sql`
+  El evento de comunidad como contenido reportable (`community_event`): se
+  oculta y se restaura por su id, junto con su hilo si lo tiene.
 
 ### 1.2 API routes
 - `apps/web/app/api/reports/route.ts` (POST) — crea reportes con validación zod,
@@ -54,12 +62,14 @@ por email y flujo CSAM.
   - `app/(marketplace)/perfil/profile-header.tsx` (perfil público)
   - `app/(marketplace)/perfil/profile-tabs.tsx` (reseñas en perfil)
   - `app/(marketplace)/chat/[id]/chat-window.tsx` (mensajes ajenos)
+  - `components/comunidades/eventos/evento-detalle.tsx` (evento, con sesión)
 
 ### 1.4 Admin panel
-- Índice `/admin/moderation` con 4 cards + banner CSAM.
-- Sub-páginas: `/reviews`, `/listings`, `/users`, `/messages`, `/critical`.
+- Índice `/admin/moderation` con una card por tipo de contenido + banner CSAM.
+- Sub-páginas: `/reviews`, `/listings`, `/users`, `/messages`,
+  `/community-posts`, `/community-events`, `/critical`.
 - Componente compartido `report-row-actions.tsx` con acciones Resolver,
-  Desestimar, Suspender (admin-only).
+  Restaurar, Desestimar (o las dos a la vez), Suspender (admin-only).
 - Form CSAM `critical/critical-report-form.tsx` para registrar denuncia.
 
 ### 1.5 Legales
@@ -252,7 +262,8 @@ Supabase enviará el webhook desde IPs conocidas. **TODO post-MVP:** migrar
 a HMAC del payload con `timingSafeEqual` cross-runtime para resistir leaks
 de logs.
 
-### 5.3 Auto-hide solo en `listing` y `review`
+### 5.3 Auto-hide a los 3 reportes: no en `user` ni en `message`
+`listing`, `review`, `community_post` y `community_event` se ocultan solos.
 Para `user` y `message`, el threshold de 3 reportes NO oculta automáticamente
 (riesgo de abuso > beneficio). Solo CSAM dispara auto-hide en estos targets.
 El admin debe ocultarlos manualmente via panel.
@@ -297,9 +308,9 @@ un falso negativo expone contenido CSAM real durante horas.
    hora desde la alerta. Si el reporte es abusivo:
    a. **Desestimar** el reporte en `/admin/moderation/users` (o el target
       type correspondiente). Esto cambia `reports.status='dismissed'`.
-   b. **Unhide manual** del target: `UPDATE products_services SET is_hidden
-      = FALSE WHERE id = ...` (o equivalente para los otros 3 tipos),
-      registrado en `audit_log` vía la action server-side.
+   b. **Restaurar** el contenido desde la misma fila de su cola
+      («Desestimar y restaurar» hace las dos cosas); queda en `audit_log`.
+      Una cuenta la restaura un admin con la clave de seguridad del panel.
    c. **Considerar suspender al reporter** si el patrón de abuso es
       reiterado (≥2 falsos positivos child_safety en 30 días).
 3. **`critical_reports` row queda registrado** (es inmutable post-Fase 5

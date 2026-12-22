@@ -3,7 +3,9 @@ import { z } from "zod";
 // Espejo de los enums de Postgres definidos en
 // supabase/migrations/20260429120000_moderation_reports.sql y ampliados en
 // supabase/migrations/20260912210000_comunidades_report_target.sql
-// ('community_post': publicacion o comentario del muro de una comunidad).
+// ('community_post': publicacion o comentario del muro de una comunidad) y
+// supabase/migrations/20261221203500_reports_tipo_evento.sql
+// ('community_event': evento de una comunidad).
 //
 // ESTE ARRAY ES UN ESPEJO QUE EL BUILD NO VIGILA. Si la base gana un valor y
 // aqui falta, /api/reports responde 400 al reportarlo y report-modal.tsx hace
@@ -15,6 +17,7 @@ export const REPORT_TARGET_TYPES = [
   "message",
   "review",
   "community_post",
+  "community_event",
 ] as const;
 
 export const REPORT_REASONS = [
@@ -99,6 +102,16 @@ export const REPORT_REASONS_BY_TARGET: Record<ReportTargetType, readonly ReportR
     "child_safety",
     "other",
   ],
+  // Evento de comunidad: convoca a gente a un lugar y se abre sin cuenta, asi
+  // que el engano va delante.
+  community_event: [
+    "fraud_or_scam",
+    "inappropriate_content",
+    "spam",
+    "harassment",
+    "child_safety",
+    "other",
+  ],
 };
 
 export const REPORT_TARGET_LABELS: Record<ReportTargetType, string> = {
@@ -107,4 +120,5 @@ export const REPORT_TARGET_LABELS: Record<ReportTargetType, string> = {
   message: "mensaje",
   review: "reseña",
   community_post: "publicación",
+  community_event: "evento",
 };
