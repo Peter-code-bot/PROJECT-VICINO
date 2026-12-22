@@ -1,5 +1,11 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 21-dic-2026 — Activación a 7 días: los días se certifican solos
+
+- La medición capturaba desde el 16-dic, pero cada día había que certificarlo a mano y cerrar la cohorte dentro de su semana. `20261221210000_activacion_certificar_dias.sql` lo hace cada hora con una revisión por día, y la tarjeta del panel dice hasta qué día está comprobada la captura o qué falta y por qué, también si la tarea dejó de correr. Migración sin aplicar en ninguna base.
+- La primera cohorte posible es la de altas del 21 al 27 de diciembre. Necesita certificados los días del 21-dic al 3-ene y se cierra entre el 4 y el 10 de enero de 2027. Los días del 17 al 20 no entran en ninguna.
+- Pruebas: `scripts/test-activacion-certificacion-sql.mjs` ejecuta en PGlite la orden que se programa en pg_cron y compara el texto del aviso de cita con el de la app. La regla y los motivos están en `docs/ESTADISTICAS-ADMIN-ACCIONES.md`.
+
 ## 20-dic-2026 — COM-UX-20261217: Muro general y publicaciones guardadas
 
 - Actualización según el preview v4, con menú de publicación compartido y permisos por tarjeta, conservando la confirmación de borrado.
@@ -13,6 +19,9 @@
 - `20261217003000_estadisticas_fase2_respuesta_y_resultados.sql` añade `obtener_respuesta_consultas_panel()` (porcentaje y mediana en minutos de primeras consultas externas de comprador respondidas por el vendedor en 24 h dentro de semana civil madura CDMX, con cobertura desde `activacion_dia_inicial()` y supresión anti-inferencia `<5` / `1..4`) y `obtener_estadisticas_dominio_panel()` (13 resultados diarios reales desde `purchase_requests`, `request_responses`, `messages`, `community_posts`, `community_members`, `community_invites`, `community_invite_redemptions`, `community_events`, `community_event_rsvps`, `clics_enlaces_negocio`, `appointments` y `reviews`, excluyendo `cuentas_internas`, `interacciones_exclusiones` y `es_aviso_automatico`).
 - Se amplía `interacciones_evento_de_estadisticas` con 19 claves estables en Inicio (`ir_solicitudes`, `ir_comunidades`), Solicitudes (`abrir_crear_solicitud`, `abrir_oferta`, `enviar_oferta`, `aceptar_y_chatear`) y Comunidades (5 acciones de invitaciones y 8 de eventos), con reversión pareada que conserva filas en `evento_original_estadisticas`.
 - `/admin/estadisticas?seccion=general` incorpora `RespuestaConsultasPanel`, y `<EstadisticasPanel />` conecta los 13 `resultadoDominio` dentro de **Resultados registrados**.
+- 21-dic-2026: `20261221220000_estadisticas_consulta_respuesta_venta.sql` corrige dos funciones de lectura del panel. Una conversación que sigue otra semana ya no vuelve a contar como consulta. Aceptar o rechazar la solicitud y proponer la venta cuentan como respuesta. Una venta cuenta compre quien compre de las dos personas del chat.
+- Rechazar con el botón no dejaba la hora en ningún lado. La migración agrega un disparador en `messages` que la anota en `actividad_panel_privada.solicitudes_rechazadas`; se borra con el mensaje y no la lee nadie más que el panel.
+- Falta aplicarla en producción. Comprobado allí, solo con lectura, que las dos funciones vivas son las del repo; si alguna cambia antes, la migración se detiene. No depende de la certificación de días. Las definiciones y desde cuándo cambia cada cifra están en [ESTADISTICAS-ADMIN-ACCIONES.md](docs/ESTADISTICAS-ADMIN-ACCIONES.md).
 
 ## 16-dic-2026 — Permisos de administración, aislamiento de moderador y bitácora atómica
 

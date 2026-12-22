@@ -11,7 +11,7 @@ import {
 import { mismoPunto, type AccionUbicacion } from "@/lib/geo/escritura-ubicacion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { CATEGORIES, DELIVERY_OPTIONS } from "@vicino/shared";
+import { CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega } from "@vicino/shared";
 
 const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr: false });
 const ProductMediaCropper = dynamic(
@@ -40,6 +40,7 @@ import { prepareProductVideo } from "@/lib/media/prepare-product-video";
 import { readStoredMedia } from "@/lib/media/read-stored-media";
 import { MAX_PRODUCT_MEDIA, IMAGE_OUTPUT_MAX_BYTES, VIDEO_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
 import { reportarError } from "@/lib/observability/reportar";
+import { traducirError } from "@/lib/errores/traducir";
 import { toast } from "sonner";
 import type { CropResult } from "@/components/product/product-media-cropper";
 
@@ -82,7 +83,6 @@ export interface ProductInitialValues {
   // [{slug: product.categoria, is_primary: true}] desde el TEXT.
   categories: CategorySelection[];
   ubicacion?: string | null;
-  delivery_radius_km?: number | null;
   /** Coordenadas guardadas, para hidratar el mapa al editar. */
   ubicacion_lat?: number | null;
   ubicacion_lng?: number | null;
@@ -272,6 +272,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const submittingRef = useRef(false);
+  const idPublicacionRef = useRef<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [tipoSeleccionado, setTipoSeleccionado] = useState<"producto" | "servicio">(
@@ -294,7 +295,6 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     lat: initialValues?.ubicacion_lat ?? 0,
     lng: initialValues?.ubicacion_lng ?? 0,
     address: initialValues?.ubicacion ?? "",
-    radius: initialValues?.delivery_radius_km ?? 5,
   });
   // Los anuncios nuevos empiezan en aproximada. Al editar, se conserva el
   // punto exacto autorizado mientras el vendedor mantenga esa ubicación.
@@ -422,7 +422,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           queueItems.push({ file, src: previewUrl(preview), isVideo: isVid });
         } catch (error) {
           if (controller.signal.aborted) break;
-          lastPrepError = `${original.name}: ${error instanceof Error ? error.message : "No pudimos preparar el archivo."}`;
+          lastPrepError = `${original.name}: ${traducirError(error, "No pudimos preparar el archivo.")}`;
           toast.error(lastPrepError, { duration: 5000 });
         }
       }
@@ -679,6 +679,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       } else {
         const sesionInteracciones = idSesionParaPublicacion();
         if (sesionInteracciones) formData.set("sesion_interacciones", sesionInteracciones);
+        // El mismo id en cada intento: si el anterior si se guardo, la accion
+        // encuentra esa publicacion en vez de crear otra igual.
+        idPublicacionRef.current ??= crypto.randomUUID();
+        formData.set("publicacion_id", idPublicacionRef.current);
         saveStarted = true;
         const result = await createProduct(formData);
         if (result?.error) {
@@ -692,13 +696,25 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       if (esNavegacionDeNext(err)) throw err;
       // A lost action response may hide a committed row. Preserve its files across later retries too.
       if (saveStarted) newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
-      setError(err instanceof Error ? err.message : "Error al subir imágenes");
+      if (saveStarted) {
+        setError(mode === "edit"
+          ? "No pudimos confirmar si se guardó. Vuelve a tocar «Guardar»."
+          : "No pudimos confirmar si se publicó. Vuelve a tocar «Publicar»: no saldrá repetida.");
+      } else {
+        setError(traducirError(err, "No se pudo guardar la publicación. Revisa tu conexión e intenta de nuevo.", (e) => reportarError(e, { tags: { action: "productForm", step: "submit" } })));
+      }
       setLoading(false);
       submittingRef.current = false;
     }
   }
 
   const isEdit = mode === "edit";
+  const opcionesDeEntrega = DELIVERY_OPTIONS.filter((o) => (o.for as readonly string[]).includes(tipoSeleccionado));
+  // Una entrega que ya no se ofrece se queda como esta mientras no se elija
+  // otra: su opcion va sin valor y la accion no toca la columna. Sin ella el
+  // navegador elige la primera y guardar otro cambio la reescribe.
+  const entregaGuardada = initialValues?.tipo_entrega ?? "punto_encuentro";
+  const conservarEntrega = isEdit && !opcionesDeEntrega.some((o) => o.value === entregaGuardada);
 
   function handleVolver() {
     const fromParam =
@@ -1310,15 +1326,11 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <input type="hidden" name="ubicacion" value={locationData.address} />
         <input type="hidden" name="ubicacion_lat" value={locationData.lat || ""} />
         <input type="hidden" name="ubicacion_lng" value={locationData.lng || ""} />
-        <input type="hidden" name="delivery_radius_km" value={locationData.radius} />
         {!isEdit && <p className="text-xs text-muted-foreground">Elige en el mapa dónde realizarás la entrega.</p>}
         <DeliveryMap
           showMapInitially
-          showRadiusControl={false}
-          showRadiusPreview={false}
           initialLat={initialValues?.ubicacion_lat ?? undefined}
           initialLng={initialValues?.ubicacion_lng ?? undefined}
-          initialRadius={initialValues?.delivery_radius_km ?? undefined}
           initialAddress={initialValues?.ubicacion ?? undefined}
           precision={precision}
           decimalesAproximada={decimalesAproximada}
@@ -1349,7 +1361,6 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             }
             setUbicacionTocada(true);
           }}
-          onRadiusChange={(radius) => setLocationData((p) => ({ ...p, radius }))}
         />
       </div>
 
@@ -1360,16 +1371,14 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           <label className="text-sm font-medium text-foreground/80">Opciones de entrega</label>
           <select
             name="tipo_entrega"
-            defaultValue={initialValues?.tipo_entrega ?? "punto_encuentro"}
+            defaultValue={conservarEntrega ? "" : entregaGuardada}
             className="w-full rounded-xl product-card-btn px-4 py-3 text-sm outline-none transition-all focus:ring-2 focus:ring-primary/20 appearance-none"
             style={{ backgroundImage: `url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23666666%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E')`, backgroundRepeat: 'no-repeat', backgroundPosition: 'right .7em top 50%', backgroundSize: '.65em auto' }}
           >
-            {DELIVERY_OPTIONS
-              .filter(o => (o.for as readonly string[]).includes(tipoSeleccionado))
-              .map(o => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))
-            }
+            {conservarEntrega && <option value="">{textoDeEntrega(entregaGuardada) ?? "Sin cambiar"}</option>}
+            {opcionesDeEntrega.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
           </select>
         </div>
       </div>

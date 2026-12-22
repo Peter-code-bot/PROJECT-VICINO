@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { avisarCitaEnChat } from "@/app/(marketplace)/chat/actions";
 import { X, ChevronLeft, ChevronRight, Check, User } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { diaSiguiente, partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 
 interface AppointmentSchedulerProps {
   product: {
@@ -27,10 +28,18 @@ function fmt12(h: number, m: number) {
   return `${h12}:${String(m).padStart(2, "0")} ${p}`;
 }
 
+const UN_DIA = 24 * 60;
+
+const enMinutos = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5));
+
+const nombreDelDia = (fecha: string) =>
+  new Date(fecha + "T12:00:00").toLocaleDateString("es-MX", { weekday: "long", day: "numeric" });
+
 export function AppointmentScheduler({ product, open, onClose }: AppointmentSchedulerProps) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
-  const [bookedSlots, setBookedSlots] = useState<string[]>([]);
+  // A que minuto empieza cada cita ya apartada, contado desde las 0:00 del dia elegido.
+  const [bookedSlots, setBookedSlots] = useState<number[]>([]);
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -58,8 +67,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   // formulario enviado vacio. Generar 48 huecos ahi seria inventar
   // disponibilidad que el vendedor nunca ofrecio, asi que se devuelve vacio y la
   // interfaz lo dice.
-  function getSlots() {
-    const result: { start: string; label: string }[] = [];
+  function getSlots(dia: string) {
+    const result: { fecha: string; start: string; end: string; desde: number; hasta: number; label: string }[] = [];
     const [sh, sm] = (product.appointment_start_time ?? "09:00").split(":").map(Number);
     const [eh, em] = (product.appointment_end_time ?? "18:00").split(":").map(Number);
 
@@ -72,7 +81,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     if (rawEnd === start) return result;
 
     let cur = start;
-    const end = rawEnd < start ? rawEnd + 24 * 60 : rawEnd;
+    const end = rawEnd < start ? rawEnd + UN_DIA : rawEnd;
+    const siguiente = diaSiguiente(dia);
 
     while (cur + dur <= end) {
       // El %24 es lo que hace utilizable el cruce de medianoche: pasada la
@@ -84,9 +94,16 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       const endMin = cur + dur;
       const eH = Math.floor(endMin / 60) % 24;
       const eM = endMin % 60;
+      // Pasada la medianoche la cita ya es del dia siguiente: se guarda con esa
+      // fecha y se dice en el boton.
+      const deMadrugada = cur >= UN_DIA;
       result.push({
+        fecha: deMadrugada ? siguiente : dia,
         start: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`,
-        label: `${fmt12(h, m)} - ${fmt12(eH, eM)}`,
+        end: `${String(eH).padStart(2, "0")}:${String(eM).padStart(2, "0")}`,
+        desde: cur,
+        hasta: endMin,
+        label: `${fmt12(h, m)} - ${fmt12(eH, eM)}${deMadrugada ? ` (${nombreDelDia(siguiente)})` : ""}`,
       });
       cur += dur;
     }
@@ -95,16 +112,16 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
 
   useEffect(() => {
     if (!selectedDate) return;
-    supabase
-      .from("appointments")
-      .select("appointment_start")
-      .eq("product_id", product.id)
-      .eq("appointment_date", selectedDate)
-      // Antes filtraba por status = 'confirmed', pero el indice unico bloquea
-      // todo lo que no este cancelado: un hueco 'completed' se ofrecia libre y
-      // el INSERT moria con 23505. Ahora el selector y el indice dicen lo mismo.
-      .neq("status", "cancelled")
-      .then(({ data, error }) => {
+    let vigente = true;
+    // La RLS de appointments solo deja leer las citas propias: leyendo la tabla,
+    // lo que aparto otra persona salia libre. get_booked_slots da la hora de
+    // las citas confirmadas de todos, sin decir de quien son.
+    const dias = [...new Set(getSlots(selectedDate).map((slot) => slot.fecha))];
+    Promise.all(dias.map((p_date) => supabase.rpc("get_booked_slots", { p_product_id: product.id, p_date })))
+      .then((respuestas) => {
+        // Ya se eligio otro dia: esta respuesta no es la suya.
+        if (!vigente) return;
+        const error = respuestas.find((respuesta) => respuesta.error)?.error;
         if (error) {
           // Sin este catch, un fallo dejaba bookedSlots vacio y se ofrecian como
           // libres TODOS los horarios, incluidos los ya ocupados.
@@ -113,43 +130,80 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
           return;
         }
         setErrorMsg(null);
-        setBookedSlots(data?.map((a) => a.appointment_start.slice(0, 5)) ?? []);
+        setBookedSlots(respuestas.flatMap(({ data }, i) =>
+          (data ?? []).map((a) => i * UN_DIA + enMinutos(a.appointment_start))));
       });
+    return () => {
+      vigente = false;
+    };
   }, [selectedDate, product.id]);
 
+  // Con la cita guardada, la hoja queda lista para otra. A medias no se vacia:
+  // al volver sigue en «Agendando...» y no se manda dos veces.
+  function cerrar() {
+    if (success) {
+      setSuccess(false);
+      setSelectedDate(null);
+      setSelectedSlot(null);
+      setNotes("");
+    }
+    onClose();
+  }
+
+  // Se cierra sola a los 2 segundos de verse. Si se cierra antes, no cierra la que se abra despues.
+  useEffect(() => {
+    if (!open || !success) return;
+    const cierre = setTimeout(cerrar, 2000);
+    return () => clearTimeout(cierre);
+    // cerrar es una funcion nueva en cada pintada: con ella aqui, el plazo empezaria de cero.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, success]);
+
   async function handleConfirm() {
-    if (!selectedDate || !selectedSlot) return;
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
+    if (!elegido) return;
+    // La lista ya esconde las horas pasadas, pero esta pudo pasar con la hoja abierta.
+    const { fecha, hora } = partesEnPuebla(new Date().toISOString());
+    if (`${elegido.fecha} ${elegido.start}` <= `${fecha} ${hora}`) {
+      setErrorMsg("Ese horario ya pasó. Elige otro.");
+      setSelectedSlot(null);
+      return;
+    }
     setLoading(true);
-    const [h, m] = selectedSlot.split(":").map(Number);
-    const endMin = (h ?? 0) * 60 + (m ?? 0) + (product.appointment_duration_minutes ?? 60);
-    const endTime = `${String(Math.floor(endMin / 60)).padStart(2, "0")}:${String(endMin % 60).padStart(2, "0")}`;
+    // Sin conexion o con la sesion vencida no hay usuario, y antes el boton no
+    // hacia nada ni lo decia.
+    const user = await supabase.auth.getUser().then(({ data }) => data.user, () => null);
+    if (!user) {
+      setLoading(false);
+      setErrorMsg("No pudimos comprobar tu sesión. Revisa tu conexión o vuelve a entrar.");
+      return;
+    }
     const { data: newAppt, error } = await supabase
       .from("appointments")
       .insert({
         product_id: product.id,
         buyer_id: user.id,
         seller_id: product.creador_id,
-        appointment_date: selectedDate,
-        appointment_start: selectedSlot,
-        appointment_end: endTime,
+        appointment_date: elegido.fecha,
+        appointment_start: elegido.start,
+        appointment_end: elegido.end,
         notes: notes.trim() || null,
       })
       .select("id")
       .single();
-    setLoading(false);
 
     // Antes era `if (error) return;`: el spinner se apagaba y no pasaba nada
     // mas. La persona pulsaba Confirmar, no veia ni exito ni fallo, y se
     // quedaba sin saber si tenia cita.
     if (error) {
+      setLoading(false);
       console.error("[citas] no se pudo agendar:", error);
-      setErrorMsg(
-        error.code === "23505"
-          ? "Ese horario acaba de ocuparse. Elige otro."
-          : "No se pudo agendar la cita. Intenta de nuevo."
-      );
+      if (error.code === "23505") {
+        setErrorMsg("Ese horario acaba de ocuparse. Elige otro.");
+        setBookedSlots((ocupados) => [...ocupados, elegido.desde]);
+        setSelectedSlot(null);
+      } else {
+        setErrorMsg("No se pudo agendar la cita. Intenta de nuevo.");
+      }
       return;
     }
 
@@ -160,55 +214,53 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     // por un `await` sin comprobar. Nadie se entero nunca de una cita.
     void newAppt;
 
+    setLoading(false);
+    setErrorMsg(null);
+    setSuccess(true);
+
     // Item 99: dejar constancia en el chat. Va DESPUES y aparte a proposito.
     // La cita ya esta guardada y el trigger ya mando los avisos, asi que si
     // esto falla la persona no pierde nada: solo se queda sin el mensaje. Por
-    // eso no se toca setSuccess ni setErrorMsg segun su resultado.
+    // eso no se espera: con mala red puede no terminar.
     //
     // No se hace en el trigger de la base aunque parezca el sitio natural: su
     // `SET search_path TO ''` lo heredan los triggers anidados y el INSERT en
     // messages fallaria siempre. La razon larga esta en avisarCitaEnChat.
-    try {
-      const aviso = await avisarCitaEnChat({
-        sellerId: product.creador_id,
-        productId: product.id,
-        tituloProducto: product.titulo,
-        fecha: selectedDate,
-        hora: selectedSlot,
-      });
-      if (aviso?.error) {
-        console.warn("[citas] no se pudo avisar en el chat:", aviso.error);
-      }
-    } catch (e) {
-      console.warn("[citas] no se pudo avisar en el chat:", e);
-    }
-
-    setErrorMsg(null);
-    setSuccess(true);
-    setTimeout(onClose, 2000);
+    const sinAviso = (motivo: unknown) => console.warn("[citas] no se pudo avisar en el chat:", motivo);
+    void avisarCitaEnChat({
+      sellerId: product.creador_id,
+      productId: product.id,
+      tituloProducto: product.titulo,
+      fecha: elegido.fecha,
+      hora: elegido.start,
+    }).then((aviso) => {
+      if (aviso?.error) sinAviso(aviso.error);
+    }, sinAviso);
   }
 
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const firstDayOfWeek = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
   // Adjust so Monday=0
   const startPad = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
-  const today = new Date().toISOString().split("T")[0];
-  const slots = getSlots();
+  const ahora = partesEnPuebla(new Date().toISOString());
+  const today = ahora.fecha;
+  const slots = selectedDate ? getSlots(selectedDate) : [];
+  // De hoy, solo las horas que faltan.
+  const disponibles = slots.filter((slot) => `${slot.fecha} ${slot.start}` > `${ahora.fecha} ${ahora.hora}`);
+  const elegido = slots.find((slot) => slot.start === selectedSlot);
 
   // Selected day label
-  const selectedDayLabel = selectedDate
-    ? new Date(selectedDate + "T12:00:00").toLocaleDateString("es-MX", { weekday: "long", day: "numeric" })
-    : "";
+  const selectedDayLabel = selectedDate ? nombreDelDia(selectedDate) : "";
 
   // Fija el scroll (y con el, el swipe de pestana de gestures.ts) mientras
   // esta abierto. Va antes del return temprano: es un hook.
   useBodyScrollLock(open);
-  useCerrarConEscape(open, onClose);
+  useCerrarConEscape(open, cerrar);
 
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end justify-center" onClick={onClose} data-modal-open="true">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end justify-center" onClick={cerrar} data-modal-open="true">
       {/* Marca de modal: sin ella el cromo nativo de iOS (CromoNativo.swift) queda encima (P0 26-sep). */}
       <div
         role="dialog"
@@ -227,7 +279,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
           <h2 className="font-heading font-bold text-xl text-foreground truncate pr-4">
             Agendar {product.titulo}
           </h2>
-          <button onClick={onClose} className="w-8 h-8 rounded-full bg-muted flex items-center justify-center shrink-0">
+          <button onClick={cerrar} className="w-8 h-8 rounded-full bg-muted flex items-center justify-center shrink-0">
             <X className="w-4 h-4 text-muted-foreground" />
           </button>
         </div>
@@ -236,7 +288,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
           <div className="p-8 text-center space-y-3">
             <span className="text-4xl">✅</span>
             <h3 className="font-heading font-bold text-lg">¡Cita agendada!</h3>
-            <p className="text-sm text-muted-foreground">{selectedDayLabel} a las {selectedSlot}</p>
+            <p className="text-sm text-muted-foreground">{elegido && nombreDelDia(elegido.fecha)} a las {selectedSlot}</p>
           </div>
         ) : (
           <>
@@ -265,11 +317,11 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                 {Array.from({ length: daysInMonth }).map((_, i) => {
                   const day = i + 1;
                   const dateStr = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-                  const isPast = dateStr < (today ?? "");
+                  const isPast = dateStr < today;
                   const isSelected = dateStr === selectedDate;
                   const isToday = dateStr === today;
                   return (
-                    <button key={day} disabled={isPast}
+                    <button key={day} disabled={isPast || loading}
                       onClick={() => { setSelectedDate(dateStr); setSelectedSlot(null); }}
                       className={cn(
                         "w-full aspect-square rounded-xl text-sm font-medium transition-all",
@@ -302,12 +354,18 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                       vendedor para acordar una hora.
                     </p>
                   )}
+                  {slots.length > 0 && disponibles.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                      Ya no quedan horarios para hoy. Elige otro día.
+                    </p>
+                  )}
                   <div className="grid grid-cols-2 gap-2.5">
-                    {slots.map((slot) => {
-                      const isBooked = bookedSlots.includes(slot.start);
+                    {disponibles.map((slot) => {
+                      // Tambien si la otra cita empieza a la mitad: pasa cuando cambian la duracion.
+                      const isBooked = bookedSlots.some((min) => min >= slot.desde && min < slot.hasta);
                       const isSelected = slot.start === selectedSlot;
                       return (
-                        <button key={slot.start} disabled={isBooked}
+                        <button key={slot.start} disabled={isBooked || loading}
                           onClick={() => setSelectedSlot(slot.start)}
                           className={cn(
                             "rounded-full py-3 px-4 text-sm font-medium text-center border transition-all",
@@ -354,7 +412,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                 </p>
               )}
               <button onClick={handleConfirm}
-                disabled={!selectedDate || !selectedSlot || loading}
+                disabled={!elegido || loading}
                 className="w-full rounded-full py-4 bg-primary text-primary-foreground font-semibold text-base disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary/90 transition-colors">
                 {loading ? "Agendando..." : "Confirmar y Agendar"}
               </button>

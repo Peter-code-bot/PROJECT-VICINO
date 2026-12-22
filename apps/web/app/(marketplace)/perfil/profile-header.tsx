@@ -11,6 +11,7 @@ import { TrustProgressBadge } from "@/components/profile/trust-progress-badge";
 import { PaymentMethodsBadge } from "@/components/profile/payment-methods-badge";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { FollowButton } from "@/components/shared/follow-button";
+import { enlaceAlChat } from "@/lib/chat/entrada-chat";
 import { cn } from "@/lib/utils";
 import { urlPerfilVendedor } from "@/lib/navigation/url-perfil-vendedor";
 interface ProfileHeaderProps {
@@ -236,11 +237,8 @@ export function ProfileHeader({
             />
           )}
           <Link
-            href={`/chat?seller=${profile.id}`}
+            {...enlaceAlChat({ vendedorId: profile.id })}
             data-interaccion="tienda_contactar"
-            // Esa URL abre una conversacion al renderizarse en el servidor:
-            // una precarga jamas debe ejecutarla.
-            prefetch={false}
             className={cn(
               "h-[46px] inline-flex items-center justify-center rounded-full bg-[#FBFAF6] border border-[rgba(17,22,45,0.05)] text-[#11162D] font-semibold text-[15px] shadow-[0_4px_14px_rgba(23,25,34,0.09),0_1px_4px_rgba(23,25,34,0.04)] active:translate-y-[1px] active:shadow-[0_2px_6px_rgba(23,25,34,0.08)] transition-[transform,box-shadow] duration-120 px-4 text-center leading-none",
               currentUserId && currentUserId !== profile.id && profile.es_vendedor

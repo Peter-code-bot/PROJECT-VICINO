@@ -10,7 +10,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { tomarDestinoPendiente } from "@/lib/auth/destino-pendiente";
-import { destinoCallbackSeguro, destinoTrasErrorAuth } from "@/lib/auth/destino-seguro";
+import { destinoCallbackSeguro } from "@/lib/auth/destino-seguro";
+import { pantallaTrasErrorAuth } from "@/lib/auth/pantalla-tras-error";
 import { App, type URLOpenListenerEvent } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
@@ -18,14 +19,38 @@ import { createClient } from "@/lib/supabase/client";
 import { OAUTH_DEEP_LINK_CALLBACK } from "@/lib/auth/deep-link-constants";
 import { Loader2 } from "lucide-react";
 
+/** El mismo enlace dos veces en menos de esto es una sola apertura. */
+const ECO_MS = 3_000;
+
+const claveDeRegreso = (url: string) => `vicino:auth-regreso:${url}`;
+
+/**
+ * getLaunchUrl() devuelve el MISMO enlace despues de cada recarga (en iOS, el
+ * ultimo que se abrio): sin esto, recargar volvia a explicar un enlace vencido o
+ * a canjear un codigo ya usado. Se recuerda mientras viva el WebView; un arranque
+ * en frio trae sessionStorage vacio, igual que en capacitor-init.tsx.
+ */
+function yaAtendido(url: string): boolean {
+  try {
+    return sessionStorage.getItem(claveDeRegreso(url)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function anotarAtendido(url: string): void {
+  try {
+    sessionStorage.setItem(claveDeRegreso(url), "1");
+  } catch { /* WebView sin almacenamiento: solo cubre esta carga. */ }
+}
+
 export function OAuthUrlListener() {
   const router = useRouter();
   const [isProcessing, setIsProcessing] = useState(false);
   // CODEX C1: guard contra doble-procesamiento del mismo URL (cold-launch
-  // de getLaunchUrl + remount del effect bajo router dep). exchangeCodeFor-
-  // Session no es idempotente: segunda llamada con el mismo code falla y
-  // descarrila el redirect a home.
-  const processedUrlsRef = useRef<Set<string>>(new Set());
+  // de getLaunchUrl + remount del effect bajo router dep). Guarda cuando se
+  // atendio cada uno.
+  const processedUrlsRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
@@ -46,21 +71,29 @@ export function OAuthUrlListener() {
       
       if (!isCustomScheme && !isUniversalLink) return;
       
-      if (processedUrls.has(url)) return; // CODEX C1: ya procesado.
-      processedUrls.add(url);
-
       let code: string | null = null;
       let errorParam: string | null = null;
+      let errorCode: string | null = null;
       let nextEmail: string | null = null;
       try {
         const parsed = new URL(url);
         code = parsed.searchParams.get("code");
         errorParam = parsed.searchParams.get("error");
+        errorCode = parsed.searchParams.get("error_code");
         nextEmail = isUniversalLink ? parsed.searchParams.get("next") : null;
       } catch {
         // URL malformada -> ignorar; no es un retorno OAuth valido.
         return;
       }
+
+      // CODEX C1: un `code` se canjea una sola vez. exchangeCodeForSession no es
+      // idempotente: la segunda llamada falla y descarrila el redirect a home.
+      // Un error si puede volver: Auth responde con la misma direccion a todos
+      // los enlaces vencidos, y ahi solo se descarta el eco del arranque.
+      const antes = processedUrls.get(url);
+      if (antes !== undefined && (code !== null || Date.now() - antes < ECO_MS)) return;
+      processedUrls.set(url, Date.now());
+
       const pending = tomarDestinoPendiente();
       destinoEnProceso = destinoCallbackSeguro(nextEmail ?? pending);
 
@@ -70,7 +103,8 @@ export function OAuthUrlListener() {
       if (errorParam) {
         await Browser.close().catch(() => {});
         if (unmounted) return;
-        router.push(`/login?error=${encodeURIComponent(errorParam)}&next=${encodeURIComponent(destinoTrasErrorAuth(destinoEnProceso))}`);
+        anotarAtendido(url);
+        router.push(pantallaTrasErrorAuth(destinoEnProceso, errorParam, errorCode));
         return;
       }
       if (!code) return;
@@ -78,6 +112,7 @@ export function OAuthUrlListener() {
       setIsProcessing(true);
 
       const { error } = await supabase.auth.exchangeCodeForSession(code);
+      anotarAtendido(url);
       // Cerrar el Custom Tab regardless of success -- user ya esta de vuelta
       // en la app via el deep link.
       await Browser.close().catch(() => {});
@@ -86,7 +121,7 @@ export function OAuthUrlListener() {
       
       if (error) {
         setIsProcessing(false);
-        router.push(`/login?error=auth_callback_failed&next=${encodeURIComponent(destinoTrasErrorAuth(destinoEnProceso))}`);
+        router.push(pantallaTrasErrorAuth(destinoEnProceso, "auth_callback_failed", error.code));
         return;
       }
 
@@ -126,14 +161,14 @@ export function OAuthUrlListener() {
       handleUrl(url).catch(() => {
         if (unmounted) return;
         setIsProcessing(false);
-        router.push(`/login?error=auth_callback_failed&next=${encodeURIComponent(destinoTrasErrorAuth(destinoEnProceso))}`);
+        router.push(pantallaTrasErrorAuth(destinoEnProceso, "auth_callback_failed"));
       });
     }
 
     // Cold-launch: app fue iniciada POR el deep link.
     App.getLaunchUrl()
       .then((res) => {
-        if (res?.url) startHandleUrl(res.url);
+        if (res?.url && !yaAtendido(res.url)) startHandleUrl(res.url);
       })
       .catch(() => {
         // Sin launch url no hay nada que procesar; el listener de abajo sigue

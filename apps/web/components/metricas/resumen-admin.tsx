@@ -88,6 +88,7 @@ export function InventarioVentas({ publicaciones, ventas, volumen }: {
   return (
     <section className="space-y-2" aria-labelledby="inventario-ventas">
       <h2 id="inventario-ventas" className="text-xl font-heading font-semibold">Inventario y ventas</h2>
+      <p className="text-xs text-muted-foreground">Sin contar las cuentas internas ni las publicaciones ocultas. «Ventas del mes» sigue el mismo criterio.</p>
       <dl className="divide-y divide-border/55 rounded-2xl border border-border/55 bg-card">
         <div className="flex min-h-14 items-center justify-between gap-2 p-3">
           <dt className="text-sm font-semibold">Publicaciones disponibles<span className="block text-xs font-normal text-muted-foreground">Productos y servicios</span></dt>

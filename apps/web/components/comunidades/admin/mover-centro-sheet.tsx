@@ -8,6 +8,8 @@ import { toast } from "sonner";
 import { X, Loader2, LocateFixed } from "lucide-react";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { editarCentro } from "@/app/(marketplace)/comunidades/actions";
+import { sinLanzar } from "@/lib/sin-lanzar";
+import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import type { CentroComunidad } from "@/lib/comunidades/tipos";
 
 const CentroMap = dynamic(() => import("./centro-map"), {
@@ -102,7 +104,10 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
     if (!puedeGuardar) return;
     setGuardando(true);
     setError(null);
-    const r = await editarCentro({ community_id: communityId, lat: punto.lat, lng: punto.lng });
+    const r = await sinLanzar(
+      editarCentro({ community_id: communityId, lat: punto.lat, lng: punto.lng }),
+      MENSAJE_GENERICO,
+    );
     setGuardando(false);
     if ("error" in r) {
       setError(r.error);

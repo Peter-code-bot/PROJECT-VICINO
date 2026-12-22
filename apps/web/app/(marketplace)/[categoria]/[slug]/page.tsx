@@ -11,12 +11,13 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { ChevronRight } from "lucide-react";
 import * as Sentry from "@sentry/nextjs";
-import { primaryCategoryFull, primaryCategorySlug } from "@vicino/shared";
+import { primaryCategoryFull, primaryCategorySlug, textoDeEntrega } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { ProductView } from "@/components/product/product-view";
 import { ProductDetailMobile } from "@/components/product/product-detail-mobile";
 import { ProductDetailDesktop } from "@/components/product/product-detail-desktop";
 import { readSellerReviews } from "@/lib/reviews/read";
+import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import type {
   ProductDetailCoupon,
   ProductDetailData,
@@ -110,7 +111,7 @@ export default async function ProductDetailPage({ params }: Props) {
   // pretty-print de categoria TEXT). categoria TEXT sigue en el SELECT (`*`)
   // y el render lo usa como fallback si por algun edge case el pivote
   // estuviera vacio (logueado a Sentry abajo).
-  // Las 34 columnas que esta página usa, una a una, en vez de `*`.
+  // Las 33 columnas que esta página usa, una a una, en vez de `*`.
   //
   // No es manía: products_services tiene 36 columnas y una de ellas es
   // `ubicacion_geo`, la coordenada EXACTA de la publicación. El feed público
@@ -125,9 +126,10 @@ export default async function ProductDetailPage({ params }: Props) {
   // falta aquí, hay que añadirla también a esta lista (que es justo la
   // revisión que `*` se saltaba).
   //
-  // Faltan dos a propósito: `ubicacion_geo`, por lo de arriba, y
+  // Faltan tres a propósito: `ubicacion_geo`, por lo de arriba;
   // `search_vector`, un tsvector que sólo sirve para el índice de búsqueda y
-  // que `*` venía arrastrando hasta el navegador sin que nadie lo leyera.
+  // que `*` venía arrastrando hasta el navegador sin que nadie lo leyera, y
+  // `delivery_radius_km`, que guarda un alcance que nadie eligió.
   //
   // ORDEN DE DESPLIEGUE: este cambio va a producción ANTES de revocar el
   // privilegio. Al revés rompe la ficha para todo el mundo mientras dure el
@@ -140,7 +142,7 @@ export default async function ProductDetailPage({ params }: Props) {
       precio, tipo, categoria, categoria_id, imagen_principal,
       galeria_imagenes, ubicacion, tipo_entrega, estatus, ventas_count,
       vistas_count, favoritos_count, created_at, updated_at,
-      delivery_radius_km, gallery_layout, gallery_sizes, allow_appointments,
+      gallery_layout, gallery_sizes, allow_appointments,
       appointment_start_time, appointment_end_time,
       appointment_duration_minutes, precio_negociable, is_hidden, estado,
       color, modo_precio, sort_order,
@@ -174,7 +176,9 @@ export default async function ProductDetailPage({ params }: Props) {
     .select("codigo, tipo_descuento, valor")
     .eq("vendedor_id", product.creador_id)
     .eq("activo", true)
-    .or("fecha_expiracion.is.null,fecha_expiracion.gt." + new Date().toISOString())
+    // El vencimiento es un dia, guardado como su medianoche UTC: el cupon sirve
+    // hasta que ese dia termina en Puebla.
+    .or(`fecha_expiracion.is.null,fecha_expiracion.gte.${partesEnPuebla(new Date().toISOString()).fecha}T00:00:00Z`)
     .limit(5);
 
   // Arranca ya, en paralelo con reseñas, cupones y favoritos; se espera al
@@ -218,27 +222,9 @@ export default async function ProductDetailPage({ params }: Props) {
     isFavorite = !!fav;
   }
 
-  // delivery_radius_km era una columna de SOLO ESCRITURA: el vendedor movia el
-  // deslizador, se guardaba, y no lo leia nadie. El circulo naranja del mapa
-  // era decoracion pura. Aqui pasa a significar algo para el comprador.
-  //
-  // Deliberadamente NO se usa para filtrar el feed. Eso cambiaria quien ve que
-  // —ocultaria publicaciones a quien esta fuera del radio— y es una decision
-  // de producto, no un arreglo. Ensenarlo es la mitad que no tiene vuelta
-  // atras mala: si el vendedor dice que reparte hasta 5 km, el comprador
-  // merece saberlo antes de escribirle.
-  const radioKm =
-    typeof product.delivery_radius_km === "number" && product.delivery_radius_km > 0
-      ? product.delivery_radius_km
-      : null;
-  const alcance = radioKm ? ` · hasta ${radioKm} km` : "";
-
-  const deliveryLabel =
-    product.tipo_entrega === "pickup"
-      ? "Recoger en punto local"
-      : product.tipo_entrega === "envio"
-        ? `Envío disponible${alcance}`
-        : `Pickup o envío disponible${alcance}`;
+  // La entrega se dice con las palabras de la opcion que eligio quien vende,
+  // aunque ya no se ofrezca. Una desconocida no se traduce a otra: la celda no sale.
+  const deliveryLabel = textoDeEntrega(product.tipo_entrega) ?? "";
 
   const isOwner = user?.id === product.creador_id;
 

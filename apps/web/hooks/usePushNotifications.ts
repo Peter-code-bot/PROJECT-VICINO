@@ -154,6 +154,52 @@ async function crearCanalAndroid(): Promise<void> {
 }
 
 /**
+ * Cuanto se espera la respuesta a un registro. En iOS el token de FCM no viene
+ * con el evento del plugin: el AppDelegate se lo pide a Firebase y lo entrega
+ * por appUrlOpen. La primera vez eso sale a la red, y el margen es para una
+ * conexion lenta.
+ */
+const ESPERA_DEL_TOKEN_MS = 30_000;
+
+/**
+ * Los registros que pidio la app y siguen sin respuesta.
+ *
+ * Son del modulo y no del hook porque los piden dos sitios: pedirPermisoPush(),
+ * desde su pantalla, y registrarDispositivo(), desde el layout. Al conceder el
+ * permiso se enciman: si el register() de uno falla, el otro sigue esperando.
+ */
+let registrosPedidos: ReadonlyArray<{ en: number }> = [];
+
+async function registrarTelefono(): Promise<void> {
+  // Antes de llamar: la respuesta puede llegar sin esperar a que register() acabe.
+  const pedido = { en: Date.now() };
+  registrosPedidos = [...registrosPedidos, pedido];
+  try {
+    await PushNotifications.register();
+  } catch (error) {
+    // Este ya no tiene respuesta que esperar.
+    registrosPedidos = registrosPedidos.filter((otro) => otro !== pedido);
+    throw error;
+  }
+}
+
+/**
+ * Cierra la espera y dice si seguia abierta: una entrega responde a todo lo
+ * pedido hasta ese momento, y solo cuenta UNA. La que llegue fuera de la espera
+ * se descarta; al volver a la app el telefono se registra otra vez y el token
+ * vuelve a llegar.
+ */
+function cerrarEsperaDelToken(): boolean {
+  const pedidos = registrosPedidos;
+  registrosPedidos = [];
+  return pedidos.some(({ en }) => {
+    const pasaron = Date.now() - en;
+    // Negativo: atrasaron la hora del telefono. Se da por vencido.
+    return pasaron >= 0 && pasaron < ESPERA_DEL_TOKEN_MS;
+  });
+}
+
+/**
  * Lee el permiso sin pedir nada. Seguro de llamar en cualquier render.
  */
 export async function leerPermisoPush(): Promise<EstadoPermisoPush> {
@@ -193,7 +239,7 @@ export async function pedirPermisoPush(): Promise<EstadoPermisoPush> {
     if (estado !== "concedido") return estado;
 
     await crearCanalAndroid();
-    await PushNotifications.register();
+    await registrarTelefono();
     return "concedido";
   } catch (err) {
     reportarError(err, {
@@ -260,7 +306,7 @@ export function usePushNotifications() {
         if (!isSubscribed) return;
 
         await crearCanalAndroid();
-        await PushNotifications.register();
+        await registrarTelefono();
         // La marca se mantiene aqui, donde se sabe de verdad para quien se
         // registro. Asi el aviso de sesion de abajo no repite el registro que
         // acaba de hacer el arranque.
@@ -287,12 +333,20 @@ export function usePushNotifications() {
         // HACK DE PLAN C: El AppDelegate nativo nos envía el token FCM por un evento de Deep Link interno.
         fcmUrlHandle = await App.addListener('appUrlOpen', async (data) => {
           if (!isSubscribed) return;
-          if (data.url.startsWith(FCM_TOKEN_DEEP_LINK_PREFIX)) {
+          // El puente es solo de iOS: en Android el token llega por 'registration'.
+          if (Capacitor.getPlatform() === "ios" && data.url.startsWith(FCM_TOKEN_DEEP_LINK_PREFIX)) {
             const nativeFcmToken = data.url.split(FCM_TOKEN_DEEP_LINK_PREFIX)[1];
             // Guard: bajo noUncheckedIndexedAccess split(...)[1] es string|undefined.
             // Tambien protege contra un URL "vicino://fcm-token/" sin token.
             if (!nativeFcmToken) {
               console.error("FCM bridge: deep link sin token");
+              return;
+            }
+            // La espera se cierra ANTES del primer await: cuenta si el registro
+            // estaba pedido cuando llego el token, no cuando se termine de leer
+            // el permiso.
+            if (!cerrarEsperaDelToken() || (await leerPermisoPush()) !== "concedido") {
+              console.warn("FCM bridge: token descartado, no responde a un registro vigente");
               return;
             }
             console.log("Push token received via native bridge (ios)"); // sin el token: pendiente A1
@@ -325,6 +379,8 @@ export function usePushNotifications() {
 
         // 1b. Error de registro
         await PushNotifications.addListener('registrationError', (error: unknown) => {
+          // El registro fallo: ya no hay respuesta que esperar.
+          cerrarEsperaDelToken();
           // Dato externo: viene del puente nativo, no del tipo de nadie.
           const detalle =
             error instanceof Error
@@ -455,7 +511,11 @@ export function usePushNotifications() {
         //    deduplica por cuenta a proposito: aqui lo que pudo cambiar es el
         //    permiso o el token, no quien esta dentro.
         const handle = await App.addListener("appStateChange", ({ isActive }) => {
-          if (!isActive) return;
+          if (!isActive) {
+            // Al volver se pide otro registro: el de antes ya no cuenta.
+            cerrarEsperaDelToken();
+            return;
+          }
           void registrarDispositivo("primer-plano");
         });
         if (!isSubscribed) {

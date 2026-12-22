@@ -18,9 +18,29 @@ export function publicProfileName(value: unknown, fallback = "Usuario"): string 
   return personal || fallback;
 }
 
-/** PostgREST OR filter for the same visible identity. The caller supplies an ILIKE pattern. */
-export function publicProfileSearchFilter(pattern: string): string {
+/** A value for a PostgREST OR filter: quoted, so its commas and parentheses stay text. */
+export function quotedFilterValue(value: string): string {
   // PostgREST quoted values escape both quotes and backslashes; Supabase encodes the URL.
-  const quoted = `"${pattern.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-  return `and(es_vendedor.eq.true,seller_type.eq.business,nombre_negocio.ilike.${quoted}),and(or(es_vendedor.is.null,es_vendedor.eq.false,seller_type.is.null,seller_type.neq.business),nombre.ilike.${quoted})`;
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/** Each letter with its accented forms: "pina" finds "Piña" and "jia" finds "Jiā". */
+const LETTERS_WITH_ACCENTS = ["aáàâäãåā", "eéèêëē", "iíìîïī", "oóòôöõō", "uúùûüū", "nñ", "cç"];
+
+/**
+ * What a person typed as a pattern for PostgREST `imatch`: found anywhere, ignoring case
+ * and accents, with every sign taken literally. Only the first 60 characters count,
+ * because the pattern travels in the URL.
+ */
+export function searchPattern(text: string): string {
+  return Array.from(text.normalize("NFC").toLowerCase()).slice(0, 60).map((char) => {
+    const forms = LETTERS_WITH_ACCENTS.find((letters) => letters.includes(char));
+    return forms ? `[${forms}]` : char.replace(/[\\^$.|?*+()[\]{}]/, "\\$&");
+  }).join("");
+}
+
+/** PostgREST OR filter that looks for the text a person typed in that same visible identity. */
+export function publicProfileSearchFilter(text: string): string {
+  const pattern = quotedFilterValue(searchPattern(text));
+  return `and(es_vendedor.eq.true,seller_type.eq.business,nombre_negocio.imatch.${pattern}),and(or(es_vendedor.is.null,es_vendedor.eq.false,seller_type.is.null,seller_type.neq.business),nombre.imatch.${pattern})`;
 }

@@ -8,7 +8,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { updateProfile, setUsername } from "./actions";
 import { invalidateSessionData } from "@/lib/session-events";
-import { Loader2, ShieldAlert, User, Store } from "lucide-react";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+import { ChevronRight, Loader2, ShieldAlert, User, Store } from "lucide-react";
 import { MetodosPagoSelector } from "@/components/profile/metodos-pago-selector";
 import { AvatarInlineUpload } from "@/components/profile/avatar-inline-upload";
 import { CampoWhatsApp } from "@/components/profile/campo-whatsapp";
@@ -50,27 +51,18 @@ interface ProfileFormProps {
    * by the server action.
    */
   activeProductCount: number;
-  /** Llega de ?prompt=seller-mode: la persona acaba de decir que quiere vender. */
-  vieneAVender?: boolean;
 }
 
 export function ProfileForm({
   profile,
   activeProductCount,
-  vieneAVender = false,
 }: ProfileFormProps) {
   const initialEsVendedor = profile?.es_vendedor ?? false;
   const [error, setError] = useState("");
   const [usernameError, setUsernameError] = useState(false);
   const [loading, setLoading] = useState(false);
   const saving = useRef(false);
-  // Si llega desde "Quiero vender" y todavia no lo es, la casilla nace
-  // marcada. Honra lo que acaba de pedir, y el aviso de arriba lo dice en
-  // voz alta para que no sea un cambio a sus espaldas: sigue pudiendo
-  // desmarcarla antes de guardar.
-  const [esVendedor, setEsVendedor] = useState(
-    initialEsVendedor || (vieneAVender && !initialEsVendedor),
-  );
+  const [esVendedor, setEsVendedor] = useState(initialEsVendedor);
   // Phase 9: hold the FormData while the user confirms turning off seller mode
   // with active products. Mirror of the cancel-appointment-button.tsx pattern
   // (state-based inline confirmation, no modal lib).
@@ -202,7 +194,17 @@ export function ProfileForm({
   }
 
   return (
-    <form action={handleSubmit} className="relative space-y-6">
+    <form
+      // `action` recoge lo que se envíe antes de que cargue la página, pero al terminar
+      // React vacía los campos aunque haya error. Ya cargada se envía a mano, como en
+      // vender/product-form.tsx.
+      action={handleSubmit}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void handleSubmit(new FormData(event.currentTarget));
+      }}
+      className="relative space-y-6"
+    >
       <h1 className="pointer-events-none absolute inset-x-14 top-0 flex h-11 items-center text-xl font-heading font-bold">
         Editar perfil
       </h1>
@@ -224,26 +226,6 @@ export function ProfileForm({
         </button>
       </div>
 
-      {/* El aviso que cierra el item 7. Quien llega desde "Quiero vender" se
-          encontraba el titulo "Editar perfil" y nada mas, con la casilla que
-          tenia que marcar desmarcada, colapsada y por debajo de seis campos.
-          Aqui se le dice que ya esta marcada y que solo falta guardar. */}
-      {vieneAVender && !initialEsVendedor && (
-        <div
-          role="status"
-          className="flex items-start gap-3 rounded-xl border border-primary/25 bg-primary/5 p-4 text-sm animate-fade-in"
-        >
-          <Store className="w-5 h-5 shrink-0 text-primary mt-0.5" />
-          <div>
-            <p className="font-medium">Ya casi eres vendedor</p>
-            <p className="mt-0.5 text-muted-foreground">
-              Ya lo activamos aquí debajo. Completa tu
-              nombre y tu zona, guarda, y podrás publicar.
-            </p>
-          </div>
-        </div>
-      )}
-
       {error && (
         <div ref={errorRef} role="alert" className="flex items-start gap-3 rounded-xl border border-red-200/50 bg-red-50/50 dark:bg-red-950/20 p-4 text-sm text-red-600 dark:text-red-400 animate-fade-in">
           <ShieldAlert className="w-5 h-5 shrink-0" />
@@ -259,7 +241,7 @@ export function ProfileForm({
           apaisada, eso es una cara cortada. */}
       <AvatarInlineUpload
         conRecorte
-        initial={publicProfileName(profile).charAt(0).toUpperCase()}
+        initial={inicialDeNombre(publicProfileName(profile))}
         avatarUrl={avatarUrl}
         onUploadSuccess={(url) => setAvatarUrl(url)}
         onError={(msg) => setError(msg)}
@@ -268,6 +250,9 @@ export function ProfileForm({
 
       {/* Seller Section */}
       <div className="p-5 rounded-3xl bg-card shadow-sm transition-all duration-300 stagger">
+        {/* Quien no vende empieza en /empezar-a-vender: ahí confirma la
+            visibilidad de su perfil, y sin eso la base rechaza la casilla. */}
+        {initialEsVendedor ? (
         <label className="flex items-center justify-between cursor-pointer group mb-1">
           <div>
             <h3 className="font-heading font-semibold text-[15px] group-hover:text-primary transition-colors">
@@ -299,6 +284,19 @@ export function ProfileForm({
             </div>
           </div>
         </label>
+        ) : (
+          <Link href="/empezar-a-vender" className="flex min-h-11 items-center justify-between gap-3 group">
+            <span>
+              <span className="block font-heading font-semibold text-[15px] group-hover:text-primary transition-colors">
+                Empieza a vender
+              </span>
+              <span className="block text-[13px] text-muted-foreground mt-0.5">
+                Publica productos y servicios
+              </span>
+            </span>
+            <ChevronRight className="w-5 h-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </Link>
+        )}
 
         <div className={`grid transition-all duration-300 ${
           esVendedor ? "grid-rows-[1fr] opacity-100 mt-5 pt-5 border-t border-border/10" : "grid-rows-[0fr] opacity-0"

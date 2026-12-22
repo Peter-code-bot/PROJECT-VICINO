@@ -22,6 +22,7 @@ export default async function VentasPage() {
       buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio)
     `
     )
+    .throwOnError()
     .eq("seller_id", user.id)
     .order("created_at", { ascending: false })
     .limit(50);
@@ -30,6 +31,7 @@ export default async function VentasPage() {
   const { data: myReviews } = await supabase
     .from("reviews")
     .select("sale_confirmation_id")
+    .throwOnError()
     .eq("reviewer_id", user.id)
     .eq("review_type", "seller_to_buyer");
 
@@ -104,7 +106,8 @@ export default async function VentasPage() {
                   </span>
                   <span className="font-semibold text-sm">
                     {formatPrice(s.precio_acordado)}
-                    {s.cantidad > 1 && ` x${s.cantidad}`}
+                    {/* precio_acordado es el total de la venta, no el precio por pieza. */}
+                    {s.cantidad > 1 && ` total · ${s.cantidad} unidades`}
                   </span>
                 </div>
               </div>

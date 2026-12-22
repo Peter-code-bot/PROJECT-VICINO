@@ -95,7 +95,7 @@ export function ComunidadCard({ comunidad, conBoton = false, vertical = false, o
           </div>
           <div className="mt-1 flex h-3.5 shrink-0 items-center gap-2 text-[10px] text-fg-muted">
             {distancia !== null && <span className="inline-flex shrink-0 items-center gap-0.5"><MapPin className="h-3 w-3" aria-hidden="true" />{formatoDistancia(distancia)}</span>}
-            <span className="min-w-0 truncate" title={activity}>{activity}</span>
+            <span suppressHydrationWarning className="min-w-0 truncate" title={activity}>{activity}</span>
           </div>
           <div className="mt-auto flex h-8 shrink-0 justify-center">
             {conBoton && "soy_miembro" in comunidad && <JoinButton communityId={comunidad.id} nombre={comunidad.nombre} esPrivada={comunidad.es_privada} size="sm" estado={{ soy_miembro: comunidad.soy_miembro, mi_rol: comunidad.mi_rol, solicitud_pendiente: comunidad.solicitud_pendiente, miembros_count: comunidad.miembros_count, puedo_entrar: comunidad.puedo_entrar }} onEstado={estado => onEstado?.(comunidad.id, estado)} />}
@@ -138,7 +138,7 @@ export function ComunidadCard({ comunidad, conBoton = false, vertical = false, o
           </span>
         )}
         {comunidad.ultima_publicacion_at && (
-          <span className={cn(vertical ? "w-full" : "ml-auto")}>Activa {formatRelativeTime(comunidad.ultima_publicacion_at)}</span>
+          <span suppressHydrationWarning className={cn(vertical ? "w-full" : "ml-auto")}>Activa {formatRelativeTime(comunidad.ultima_publicacion_at)}</span>
         )}
       </div>
 

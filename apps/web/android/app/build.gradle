@@ -35,8 +35,14 @@ android {
     buildTypes {
         release {
             signingConfig signingConfigs.release
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8 quita el codigo y los recursos que nadie usa y acorta los nombres. Google
+            // Play lo pide desde el 15-feb-2027 a las apps con mas de 10 MB de codigo
+            // (docs/PLAN-ANDROID-2026-10-03.md, Fase 4, punto 1). Lo que se busca por
+            // reflexion va en proguard-rules.pro; si falta algo, falla solo esta version,
+            // no la de debug.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }

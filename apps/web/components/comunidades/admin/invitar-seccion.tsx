@@ -4,13 +4,14 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Plus } from "lucide-react";
 import { INVITACION_DIAS, INVITACION_MAX_USOS } from "@vicino/shared";
+import { MENSAJE_SIN_RESPUESTA } from "@/lib/sin-lanzar";
 import { cn } from "@/lib/utils";
 import {
   crearInvitacion,
   revocarInvitacion,
   cargarInvitaciones,
 } from "@/app/(marketplace)/comunidades/acciones-invitaciones";
-import { MENSAJE_GENERICO, MENSAJE_LISTA_SIN_CONEXION } from "@/lib/comunidades/errores";
+import { MENSAJE_LISTA_SIN_CONEXION } from "@/lib/comunidades/errores";
 import type { InvitacionDeComunidad } from "@/lib/comunidades/tipos";
 import { ConfirmarDialog } from "../confirmar-dialog";
 import { InvitacionFilaItem, type InvitacionFila } from "./invitacion-fila";
@@ -123,7 +124,7 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
       toast.success("Enlace creado");
     } catch {
       // No se sabe si se creo: la lista dira la verdad.
-      toast.error(MENSAJE_GENERICO);
+      toast.error(MENSAJE_SIN_RESPUESTA);
       void recargar();
     } finally {
       setCreando(false);
@@ -152,7 +153,7 @@ export function InvitarSeccion({ communityId, nombreComunidad, esPrivada, inicia
       if (hayMotivoRef.current) void recargarYAvisar();
     } catch {
       // No se sabe si se revoco: la lista dira la verdad, y revocar otra vez no falla.
-      toast.error(MENSAJE_GENERICO);
+      toast.error(MENSAJE_SIN_RESPUESTA);
       void recargar();
     } finally {
       setRevocando(false);

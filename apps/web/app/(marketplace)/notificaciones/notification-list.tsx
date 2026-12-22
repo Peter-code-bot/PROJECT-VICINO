@@ -15,6 +15,7 @@ import {
   Bell,
   ChevronRight,
   CalendarCheck,
+  CalendarX,
   Calendar,
   BellRing,
   MessageSquareText,
@@ -42,6 +43,15 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconBg: "bg-[color:var(--fg)]",
     iconColor: "text-[color:var(--bg)]",
     tag: "Cita",
+    tagBg: "bg-[color:var(--bg)]",
+    tagColor: "text-[color:var(--fg)]",
+    accent: true,
+  },
+  cita_cancelada: {
+    icon: CalendarX,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: "Cancelada",
     tagBg: "bg-[color:var(--bg)]",
     tagColor: "text-[color:var(--fg)]",
     accent: true,
@@ -101,6 +111,14 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
   },
   dispute: {
     icon: AlertTriangle,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: null,
+    accent: false,
+  },
+  // Oferta recibida en una solicitud propia (20261222190000).
+  solicitud_oferta: {
+    icon: Handshake,
     iconBg: "bg-[color:var(--fg)]",
     iconColor: "text-[color:var(--bg)]",
     tag: null,
@@ -300,7 +318,7 @@ export function NotificationList({ notifications }: NotificationListProps) {
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">{n.mensaje}</p>
               {n.created_at && (
-                <p className="text-[10px] text-muted-foreground/60 mt-1">
+                <p suppressHydrationWarning className="text-[10px] text-muted-foreground/60 mt-1">
                   {formatRelativeTime(n.created_at)}
                 </p>
               )}

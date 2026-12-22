@@ -55,7 +55,7 @@ async function copiar(texto: string): Promise<void> {
     toast.success("Enlace copiado");
   } catch {
     // WebView o permiso del portapapeles: se dice, no se calla.
-    toast.error("No se pudo copiar el enlace. Mantenlo presionado para copiarlo.");
+    toast.error("No se pudo copiar el enlace. Compártelo con WhatsApp o con el QR.");
   }
 }
 

@@ -2695,6 +2695,7 @@ export type Database = {
       pagos_cuentas_vendedor: {
         Row: {
           actualizada_at: string
+          codigos_contados_desde: string | null
           creada_at: string
           cuenta_externa_id: string | null
           estado: string
@@ -2710,6 +2711,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           actualizada_at?: string
+          codigos_contados_desde?: string | null
           creada_at?: string
           cuenta_externa_id?: string | null
           estado?: string
@@ -2724,6 +2726,7 @@ export type Database = {
         }
         Update: {
           actualizada_at?: string
+          codigos_contados_desde?: string | null
           creada_at?: string
           cuenta_externa_id?: string | null
           estado?: string
@@ -6301,6 +6304,7 @@ export type Database = {
         Args: { p_actor_id: string; p_nota: string; p_user_id: string }
         Returns: undefined
       }
+      pagos_disputa_abierta: { Args: { p_orden_id: string }; Returns: boolean }
       pagos_exigir_admin: {
         Args: { p_actor_id: string; p_nota: string }
         Returns: undefined
@@ -6341,6 +6345,10 @@ export type Database = {
       pagos_purgar_eventos: {
         Args: Record<PropertyKey, never>
         Returns: number
+      }
+      pagos_reactivar_cuenta: {
+        Args: { p_actor_id: string; p_nota: string; p_user_id: string }
+        Returns: Json
       }
       pagos_reconciliar_pago: {
         Args: {

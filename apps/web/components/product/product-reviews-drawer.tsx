@@ -10,6 +10,7 @@ import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { loadSellerReviews } from "@/app/(marketplace)/reviews/actions";
 import type { ProductDetailReview } from "./types";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 export type DrawerReview = ProductDetailReview;
 
@@ -42,6 +43,9 @@ function VerifiedReviewLabel() {
   </span>;
 }
 
+/** Lo que se abre encima del cajon, siempre dentro de el: el menu de una resena y su reporte. */
+const CAPA_ENCIMA = '[role="menu"], [data-modal-open="true"]';
+
 export function ProductReviewsDrawer(props: ProductReviewsDrawerProps) {
   return props.open ? <ReviewsSession {...props} /> : null;
 }
@@ -55,6 +59,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
   const [exhausted, setExhausted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const cajon = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
 
   async function loadMore() {
@@ -73,8 +78,10 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
     finally { loadingRef.current = false; setLoading(false); }
   }
 
-  return <Dialog open onOpenChange={(value) => { if (!value) onClose(); }}>
-    <DialogContent showClose={false} data-modal-open="true"
+  // Radix oye Escape (y el Atras de Android, que manda uno) antes que la capa de
+  // encima. Si la hay, ese Escape es para ella: cerrar aqui tiraria el reporte a medias.
+  return <Dialog open onOpenChange={(value) => { if (!value && !cajon.current?.querySelector(CAPA_ENCIMA)) onClose(); }}>
+    <DialogContent ref={cajon} showClose={false} data-modal-open="true"
       className={side === "right"
         ? "left-auto right-0 top-0 bottom-0 h-dvh w-[min(480px,100vw)] max-w-none translate-x-0 translate-y-0 rounded-none p-0 gap-0 flex flex-col"
         : "left-auto right-0 top-0 bottom-0 h-dvh w-[92vw] max-w-md translate-x-0 translate-y-0 rounded-none p-0 gap-0 flex flex-col"}
@@ -82,7 +89,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
       onCloseAutoFocus={(event) => { event.preventDefault(); opener.current?.focus(); }}>
       <div className="flex items-center gap-3 border-b border-border bg-card px-4 py-3">
         <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-card-2 text-brand">
-          {sellerAvatar ? <Image src={sellerAvatar} alt="" fill className="object-cover" unoptimized /> : sellerName.charAt(0).toUpperCase()}
+          {sellerAvatar ? <Image src={sellerAvatar} alt="" fill className="object-cover" unoptimized /> : inicialDeNombre(sellerName)}
         </div>
         <div className="min-w-0 flex-1">
           <DialogTitle className="truncate text-base">{sellerName}</DialogTitle>
@@ -98,7 +105,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
           const own = currentUserId === review.reviewer_id;
           return <article key={review.id} className="space-y-3 rounded-2xl border border-border bg-card p-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-card-2 font-medium text-brand">{publicProfileName(reviewer, "Usuario").charAt(0).toUpperCase()}</div>
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-card-2 font-medium text-brand">{inicialDeNombre(publicProfileName(reviewer, "Usuario"))}</div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5"><span className="truncate text-sm font-semibold">{publicProfileName(reviewer, "Usuario")}</span>{review.is_verified === true ? <VerifiedReviewLabel /> : null}</div>
                 <RatingStars rating={review.rating} size="sm" />

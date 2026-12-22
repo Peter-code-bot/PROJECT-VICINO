@@ -82,7 +82,7 @@ test.beforeAll(async () => {
       window.montarAdmin();
     `, resolveDir: web, loader: "tsx" },
     bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"),
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
     plugins: [{ name: "admin-isolated", setup(build: {
       onResolve: (options: object, callback: (args: { path: string }) => object) => void;
       onLoad: (options: object, callback: (args: { path: string }) => object) => void;

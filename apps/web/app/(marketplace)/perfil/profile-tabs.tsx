@@ -33,6 +33,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { toast } from "sonner";
 import { updateProductsOrder } from "./actions";
 import { posterUrl } from "@/lib/video-thumbnail";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 // --- Subcomponente SortableProductCard ---
 // F10: p type derived from ProfileTabsProps["products"] element so the
@@ -365,7 +366,7 @@ export function ProfileReviews({ reviewsAsSeller, reviewsAsBuyer, currentUserId 
                         <Image src={reviewer.foto} alt="" width={28} height={28} className="h-full w-full object-cover" />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center text-xs font-bold text-[color:var(--fg-muted)]">
-                          {publicProfileName(reviewer)?.charAt(0) ?? "?"}
+                          {inicialDeNombre(publicProfileName(reviewer))}
                         </div>
                       )}
                     </div>

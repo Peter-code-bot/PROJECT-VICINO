@@ -20,7 +20,7 @@ const web = path.resolve(__dirname, "..");
 const requireLocal = createRequire(path.join(web, "package.json"));
 
 const COMUNIDAD = "00000000-0000-4000-8000-000000000001";
-const GENERICO = "Algo salió mal. Intenta de nuevo.";
+const NO_SE_SABE = "No sabemos si el cambio se hizo. Recarga la página y compruébalo antes de repetirlo.";
 const LISTA_SIN_CONEXION = "No se pudo cargar la lista. Revisa tu conexión.";
 /** Lo que contesta la base al sacar a alguien que ya salio (expulsar_miembro_comunidad, P0002). */
 const YA_NO_ES_MIEMBRO = "Esa persona no es miembro de la comunidad.";
@@ -310,7 +310,7 @@ test("Sacar: si la llamada falla, un aviso, el dialogo sigue abierto y el boton 
   // No se sabe si salio: los vetados se vuelven a pedir, y aqui dicen que si.
   await contestar(page, "cargarVetados", pagina([{ ...vetado(0), user_id: "m-Ana", nombre: "Ana" }, vetado(1)]));
   await expect(page.getByLabel("Quitar veto a Ana")).toHaveCount(1);
-  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: NO_SE_SABE }]);
   expect(await llamadas(page)).toEqual([
     { accion: "cargarVetados", args: [COMUNIDAD] },
     { accion: "expulsarMiembro", args: [{ communityId: COMUNIDAD, userId: "m-Ana", vetar: true }] },
@@ -378,7 +378,7 @@ test("Quitar veto: si la llamada falla, un aviso, los botones vuelven y la lista
   await contestar(page, "cargarVetados", pagina([vetado(2)]));
   await expect(boton(page, "Quitar veto a Vetado 1")).toHaveCount(0);
   await expect(boton(page, "Quitar veto a Vetado 2")).toBeEnabled();
-  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: NO_SE_SABE }]);
   expect(await llamadas(page)).toEqual([
     { accion: "cargarVetados", args: [COMUNIDAD] },
     { accion: "quitarVeto", args: [{ communityId: COMUNIDAD, userId: "v-1" }] },
@@ -393,7 +393,7 @@ test("Quitar veto: si la lista tampoco llega, la que habia se queda y no hay otr
   await expect(boton(page, "Quitar veto a Vetado 1")).toBeEnabled();
   await contestar(page, "cargarVetados", "rechaza");
   await expect(filasDeVetados(page)).toHaveCount(2);
-  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: NO_SE_SABE }]);
 
   // Ya con red, el mismo boton lo quita.
   await boton(page, "Quitar veto a Vetado 1").click();
@@ -546,7 +546,7 @@ test("Crear enlace: si la llamada falla, un aviso, el boton vuelve y la lista se
   await contestar(page, "cargarInvitaciones", { data: [enlace(1), enlace(2)] });
   await expect(filasDeEnlaces(page)).toHaveCount(2);
   await expect(tope(page)).toHaveValue("25");
-  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: NO_SE_SABE }]);
   expect(await llamadas(page)).toEqual([
     {
       accion: "crearInvitacion",
@@ -564,7 +564,7 @@ test("Crear enlace: si ni la creacion ni la lista llegan, un solo aviso y el bot
   await contestar(page, "cargarInvitaciones", "rechaza");
   await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
   await expect(filasDeEnlaces(page)).toHaveCount(1);
-  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: NO_SE_SABE }]);
 
   await boton(page, "Crear enlace").click();
   await contestar(page, "crearInvitacion", { data: { inviteId: "i-2" } });
@@ -638,7 +638,7 @@ test("Revocar: si la llamada falla, un aviso, el dialogo sigue abierto y la list
   await contestar(page, "cargarInvitaciones", { data: [enlace(1, { revocada_at: "2026-12-21T10:00:00+00:00" })] });
   await expect(page.getByText("Revocado")).toBeVisible();
   await expect(dialogo).toBeVisible();
-  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: NO_SE_SABE }]);
   expect(await llamadas(page)).toEqual([
     { accion: "revocarInvitacion", args: ["i-1"] },
     { accion: "cargarInvitaciones", args: [COMUNIDAD] },
@@ -659,7 +659,7 @@ test("Revocar: si la lista tampoco llega, la que habia se queda y no hay otro av
   await contestar(page, "cargarInvitaciones", "rechaza");
   await expect(page.getByText(LISTA_SIN_CONEXION)).toBeVisible();
   await expect(boton(dialogo, "Revocar")).toBeEnabled();
-  expect(await avisos(page)).toEqual([{ tipo: "error", texto: GENERICO }]);
+  expect(await avisos(page)).toEqual([{ tipo: "error", texto: NO_SE_SABE }]);
   await page.keyboard.press("Escape");
   await expect(dialogo).toHaveCount(0);
   await expect(page.getByText("Activo")).toBeVisible();
@@ -688,7 +688,7 @@ test("Revocar: si sale bien y habia un motivo encima de la lista, se vuelve a pe
   await expect(filasDeEnlaces(page)).toHaveCount(2);
   await expect(page.getByText(LISTA_SIN_CONEXION)).toHaveCount(0);
   expect(await avisos(page)).toEqual([
-    { tipo: "error", texto: GENERICO },
+    { tipo: "error", texto: NO_SE_SABE },
     { tipo: "success", texto: "Enlace revocado" },
   ]);
 });
@@ -711,7 +711,7 @@ test("Revocar: cuenta el motivo que hay cuando sale bien, aunque no estuviera al
   await expect(page.getByText("Revocado")).toBeVisible();
   await expect(boton(page, "Reintentar")).toBeEnabled();
   expect(await avisos(page)).toEqual([
-    { tipo: "error", texto: GENERICO },
+    { tipo: "error", texto: NO_SE_SABE },
     { tipo: "success", texto: "Enlace revocado" },
     { tipo: "error", texto: LISTA_SIN_CONEXION },
   ]);
@@ -730,7 +730,7 @@ test("Invitar: si dos recargas contestan en desorden, vale la ultima que se pidi
   await expect(filasDeEnlaces(page)).toHaveCount(2);
   await expect(page.getByText(LISTA_SIN_CONEXION)).toHaveCount(0);
   expect(await avisos(page)).toEqual([
-    { tipo: "error", texto: GENERICO },
+    { tipo: "error", texto: NO_SE_SABE },
     { tipo: "success", texto: "Enlace creado" },
   ]);
 });

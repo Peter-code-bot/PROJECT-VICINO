@@ -171,19 +171,19 @@ export const webhookWhatsAppRateLimit = makeLimiter("1 m", 600, "rl:wa-webhook",
 // (30 por minuto), porque es ejecutable con la llave anon sin pasar por aqui.
 export const whatsappEnvioRateLimit = makeLimiter("1 m", 30, "rl:wa-envio", false);
 
-// Reportes de contenido. Dos limitadores para dos abusos distintos.
+// Reportes de contenido, menos los de seguridad infantil.
 //
-// Por cuenta: un reporte de child_safety oculta el anuncio reportado al
-// instante, asi que la cuenta que reporta muchas cosas seguidas puede barrer
-// el catalogo. El trigger de la base ya corta el auto-ocultado al cuarto en
-// 24h; esto corta las peticiones antes de llegar ahi. Diez a la hora es lo
-// que el docstring de /api/reports llevaba prometiendo desde el principio sin
-// que nadie lo aplicara.
+// Por cuenta: tres reportes ocultan algo, y cada uno le da trabajo al equipo.
+// La base repite este tope para quien no pasa por /api/reports.
 //
 // Por IP: la cuota por cuenta no sirve de nada contra quien se registra veinte
 // veces. Mas holgada porque una IP puede ser un cafe entero.
 export const reportRateLimit = makeLimiter("1 h", 10, "rl:report");
 export const reportIpRateLimit = makeLimiter("1 h", 30, "rl:report-ip");
+// Los de seguridad infantil no gastan esas dos: perder uno es peor que recibir
+// de mas. Treinta por minuto corta un bucle y no a una persona. Sin analitica:
+// guardaria quien los manda.
+export const reportUrgenteRateLimit = makeLimiter("1 m", 30, "rl:report-urgente", false);
 
 // Verificacion de documento. Cada invocacion es una llamada de vision de
 // OpenAI, o sea que cada peticion cuesta dinero real de la cuenta del

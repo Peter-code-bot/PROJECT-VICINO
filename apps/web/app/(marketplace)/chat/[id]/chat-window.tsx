@@ -5,12 +5,19 @@ import { publicProfileName } from "@vicino/shared";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, Glass } from "glisse";
 import { createClient } from "@/lib/supabase/client";
+import { useCuentaDelChat } from "@/components/chat/cuenta-del-chat";
+import type { AccionesDelChat } from "@/lib/chat/acciones-de-otra-cuenta";
+import { atributosDeNavegacion } from "@/lib/chat/navegacion-del-chat";
+import { nombreDeLaActiva } from "@/lib/chat/nombre-de-la-activa";
+import { AVISO_ENVIAR, sinTextoDelFallo } from "@/lib/chat/sin-texto-del-fallo";
+import { cambiarA, escribeComo, respondesComo, ventasSeManejanDesde } from "@/lib/chat/textos-de-cuenta";
+import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { canalesGestionados, refrescoCoalescido } from "@/lib/realtime/canales-gestionados";
 import { recuperacionConexion } from "@/lib/realtime/recuperacion-conexion";
 import { reconciliarChat, recuperarVentasChat, fusionarMensajes, ultimoConfirmado, type Cursor, type Intervalo } from "@/lib/realtime/reconciliar-chat";
 import { formatPrice, formatRelativeTime, cleanDisplayName } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
-import { ArrowUp, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock } from "lucide-react";
+import { ArrowUp, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock, MoreVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { sendMessage, getMessagesBefore } from "../actions";
 import { attributionCaptureEnabled } from "@/lib/atribucion/flags";
@@ -30,7 +37,10 @@ import { SaleConfirmationForm } from "./sale-confirmation-form";
 import { ChatProductSelector } from "./chat-product-selector";
 import { productoElegible, reconciliarProducto, type ProductoActivoChat, type ProductoChat } from "@/lib/chat/producto-activo";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
+// El Button de components/ui; el de glisse (arriba) es el de la cabecera.
+import { Button as UiButton } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { posterUrl } from "@/lib/video-thumbnail";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -46,13 +56,19 @@ import { AvisoDePago } from "@/components/pagos/aviso-de-pago";
 import { BotonPagarAlRecibir } from "@/components/pagos/boton-pagar-al-recibir";
 import { OrdenPagoCard } from "@/components/pagos/orden-pago-card";
 
-// A5.1: initial SSR fetch page size. Must match page.tsx's .limit(50).
+// A5.1: initial SSR fetch page size. Must match lib/chat/cargar-chat.ts's .limit(50).
 // If the initial fetch returns exactly INITIAL_PAGE_SIZE items, the chat
 // MAY have older messages and the cursor is seeded with the oldest one.
 // If fewer items were returned, the chat is shorter than a page and
 // initialCursor is null (no load-older affordance).
 const INITIAL_PAGE_SIZE = 50;
 const LOAD_OLDER_PAGE_SIZE = 30;
+
+/** Sin CuentaDelChatProvider se manda y se pagina como siempre: acciones de servidor con la cookie. */
+const ACCIONES_DE_LA_ACTIVA: AccionesDelChat = { enviar: sendMessage, anteriores: getMessagesBefore };
+
+// El aviso que el chat ya da cuando las fotos fallan sin un texto para la persona.
+const AVISO_FOTOS = "No se pudieron enviar las fotos";
 
 interface Message {
   id: string;
@@ -72,7 +88,7 @@ interface Message {
 }
 
 
-interface ChatWindowProps {
+export interface ChatWindowProps {
   chatId: string;
   inquiryProduct?: { id: string; titulo: string } | null;
   currentUserId: string;
@@ -84,6 +100,8 @@ interface ChatWindowProps {
   initialSaleConfirmations: SaleConfirmation[];
   salesSeed?: Promise<SalesSeed>;
   readinessToken?: string;
+  /** false: sin las marcas de NavigationMetrics. El chat de otra cuenta no mide (D15). */
+  medirNavegacion?: boolean;
   buyIntentFailed?: boolean;
   missingPurchaseIntent?: boolean;
   deletedAt: string | null;
@@ -104,11 +122,28 @@ export function ChatWindow({
   initialSaleConfirmations,
   salesSeed,
   readinessToken,
+  medirNavegacion,
   buyIntentFailed = false,
   missingPurchaseIntent = false,
   deletedAt,
   hayProductosDisponibles = null,
 }: ChatWindowProps) {
+  // null = la cuenta activa, como siempre. Con otra cuenta llegan su cliente,
+  // sus acciones y su acuse de lectura (D10). Los memos dependen del campo que
+  // leen, no del objeto: un valor del proveedor con otra identidad no los rehace.
+  const cuenta = useCuentaDelChat();
+  // El chat de una cuenta dormida (D10). Lo que solo hace la activa (vender,
+  // elegir producto, reportar, abrir el perfil) pide cambiar de cuenta: aqui
+  // una accion de servidor correria con la cookie de la activa. Las
+  // operaciones no se consultan y sus mensajes van como texto (R8).
+  const otraCuenta = cuenta?.esOtraCuenta ? cuenta : null;
+  const accionesDeLaCuenta = cuenta?.acciones;
+  const acciones = useMemo(
+    () => (accionesDeLaCuenta ? sinTextoDelFallo(accionesDeLaCuenta) : ACCIONES_DE_LA_ACTIVA),
+    [accionesDeLaCuenta],
+  );
+  const cuentas = useCuentas();
+  const nombreQueResponde = cuenta ? cuenta.nombre : nombreDeLaActiva(cuentas, currentUserId);
   const [replyTo, setReplyTo] = useState<{ id: string; label: string } | null>(null);
   const chatAccessRef = useRef({ allowed: true });
   // A5.1: cursor-based load-older via the shared hook. The hook owns
@@ -131,7 +166,7 @@ export function ChatWindow({
       if (!access.allowed) return { items: [], nextCursor: null };
       // The hook only invokes the action when cursor !== null (gated by
       // hasMore). The non-null assertion is safe.
-      const result = await getMessagesBefore(chatId, cursor as string, limit);
+      const result = await acciones.anteriores(chatId, cursor as string, limit);
       if (!access.allowed || access !== chatAccessRef.current) return { items: [], nextCursor: null };
       return { items: result.items as Message[], nextCursor: result.nextCursor, error: result.error };
     },
@@ -148,7 +183,7 @@ export function ChatWindow({
     applySnapshot: applySalesSnapshot, failed: salesFailed } = useDeferredSales(initialSaleConfirmations, salesSeed);
   const [retryingSales, setRetryingSales] = useState(false);
   const lastIncomingId = messages.findLast((message) => message.autor_id !== currentUserId)?.id ?? "";
-  useVisibleChatRead(chatId, currentUserId, lastIncomingId);
+  useVisibleChatRead(chatId, currentUserId, lastIncomingId, cuenta?.leer);
   const [input, setInput] = useState("");
   const [sendError, setSendError] = useState("");
   /** Fotos elegidas y aun sin mandar. Se vacia al enviar o al fallar. */
@@ -182,7 +217,7 @@ export function ChatWindow({
   const operations = useChatOperations(chatId, [
     ...messages.filter(message => ["purchase_intent", "sale_proposed"].includes(message.message_type ?? "")).map(message => message.id),
     ...saleConfirmations.map(sale => sale.id),
-  ], restoredHistory, operationsAllowed);
+  ], restoredHistory, operationsAllowed && !otraCuenta);
   const refreshOperationsRef = useRef<() => void>(() => {});
   const { refresh: refreshOperations } = operations;
   useEffect(() => { refreshOperationsRef.current = () => { void refreshOperations(); }; }, [refreshOperations]);
@@ -207,7 +242,7 @@ export function ChatWindow({
   // decian "Ningun participante tiene productos disponibles". Si no se pudo
   // saber (null) se muestran como antes.
   const hayQueVender = eligibleProduct || hayProductosDisponibles !== false;
-  const showSaleForm = salesStatus === "ready" && !!saleDraft && saleDraft.revision === activeProduct.revision && saleDraft.productId === product?.id && eligibleProduct;
+  const showSaleForm = !otraCuenta && salesStatus === "ready" && !!saleDraft && saleDraft.revision === activeProduct.revision && saleDraft.productId === product?.id && eligibleProduct;
   const messagesEndRef = useRef<HTMLDivElement>(null);
   // A5.1: refs for the load-older flow.
   // scrollContainerRef -- the overflow-y-auto wrapper around the message
@@ -277,7 +312,9 @@ export function ChatWindow({
   // jump. The flag is set synchronously around loadOlder() so it is
   // open exactly across the window where the prepend commits.
   const isPrependingRef = useRef(false);
-  const supabase = createClient();
+  // createClient() devuelve el singleton del navegador; otra cuenta trae el suyo.
+  const clienteDeLaCuenta = cuenta?.supabase;
+  const supabase = useMemo(() => clienteDeLaCuenta ?? createClient(), [clienteDeLaCuenta]);
 
   // FIFO map of optimistic temp ids per texto for the current user.
   // Key is the message texto; value is an array of in-flight tempIds in
@@ -320,7 +357,7 @@ export function ChatWindow({
 
   const sendMutation = useOptimisticMutation(
     ({ text, attachments, inquiryProduct, replyMessageId }: { tempId: string; text: string; attachments: ChatAttachment[]; inquiryProduct: string | null; replyMessageId: string | null }) =>
-      sendMessage(chatId, text, attachments, inquiryProduct, replyMessageId),
+      acciones.enviar(chatId, text, attachments, inquiryProduct, replyMessageId),
     {
       onMutate: ({ tempId, text, attachments }) => {
         inFlightSendsRef.current.add(tempId);
@@ -390,12 +427,11 @@ export function ChatWindow({
             .catch(() => {});
         }
         // Y se devuelve lo escrito a la bandeja: reintentar tiene que costar un
-        // toque, no volver a buscar las fotos en la galeria.
+        // toque, no volver a escribirlo ni a buscar las fotos en la galeria. Si ya
+        // se estaba escribiendo otro mensaje, va delante y no se pierde ninguno.
         const fotosDelEnvio = fotosPorTempRef.current.get(tempId);
-        if (fotosDelEnvio && fotosDelEnvio.length > 0) {
-          setFotos(fotosDelEnvio);
-          setInput(text);
-        }
+        if (fotosDelEnvio && fotosDelEnvio.length > 0) setFotos(fotosDelEnvio);
+        setInput((actual) => [text, actual].filter(Boolean).join(" "));
         fotosPorTempRef.current.delete(tempId);
 
         // Caveat-1 of item #14 firma: the rollback returned by onMutate
@@ -406,7 +442,7 @@ export function ChatWindow({
         const message =
           err instanceof Error && err.message
             ? err.message
-            : "No se pudo enviar el mensaje";
+            : AVISO_ENVIAR;
         setSendError(message);
       },
       // Chat must allow consecutive sends without blocking the second one
@@ -762,10 +798,12 @@ export function ChatWindow({
         // no volver a buscarlas en la galeria.
         setFotos(porSubir);
         setInput(text);
+        // Con otra cuenta, el texto del fallo puede ser el del llavero (Storage
+        // lo copia del rechazo de su token): ahi solo el aviso.
         setSendError(
-          error instanceof Error && error.message
-            ? `No se pudieron enviar las fotos: ${error.message}`
-            : "No se pudieron enviar las fotos",
+          !cuenta && error instanceof Error && error.message
+            ? `${AVISO_FOTOS}: ${error.message}`
+            : AVISO_FOTOS,
         );
       } finally {
         setSubiendo(false);
@@ -773,44 +811,70 @@ export function ChatWindow({
     })();
   }
 
+  const nombreDelOtro = cleanDisplayName(publicProfileName(otherUser));
+  const etiquetaDelPerfil = publicProfileName(otherUser) ? `Ver perfil de ${nombreDelOtro}` : "Perfil de usuario";
+  // El avatar, el nombre y el producto del encabezado. Con la cuenta activa son
+  // el enlace al perfil; en el chat de otra cuenta, un boton que pide cambiar.
+  const contacto = (
+    <>
+      <UserAvatar src={otherUser?.foto} name={nombreDelOtro} size="sm" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold text-[color:var(--fg)]">
+          {nombreDelOtro}
+        </p>
+        {product && (
+          <p className="truncate text-xs text-[color:var(--fg-muted)]">
+            {product.titulo}
+          </p>
+        )}
+      </div>
+    </>
+  );
+
   return (
-    <div data-navigation-kind="chat_detail" data-navigation-ready={readinessToken} className="flex flex-col h-full min-h-0">
+    <div {...atributosDeNavegacion(medirNavegacion ?? true, readinessToken)} className="flex flex-col h-full min-h-0">
       {/* Header, «iOS 26 Flotante» (spec Liquid Glass, elemento 9): regreso
           redondo, capsula con contacto y producto, y Confirmar venta compacto,
           en vidrio de glisse. Va sobre el fondo de la pagina y no sobre los
           mensajes (debajo viven el formulario de Confirmar venta, el selector
           de producto y el Historial, que no deben irse con el scroll), asi
           que su vidrio no desenfoca: .vidrio-plano. */}
-      <div className="vidrio-plano flex shrink-0 items-center gap-2 px-3 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+      <div className={cn("vidrio-plano flex shrink-0 items-center gap-2 px-3 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]", nombreQueResponde && "flex-wrap gap-y-1")}>
         <Link href="/chat" aria-label="Volver a mensajes" className="regresar shrink-0 rounded-full md:hidden">
           <Glass className="flex h-11 w-11 items-center justify-center rounded-full text-[color:var(--vidrio-tinta)]">
             <ChevronLeft aria-hidden="true" className="h-[22px] w-[22px]" strokeWidth={2.4} />
           </Glass>
         </Link>
         <Glass className="flex min-w-0 flex-1 items-center rounded-full">
-          <Link
-            href={`/vendedor/${otherUser?.id ?? ""}`}
-            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full py-1 pl-1 pr-4"
-            aria-label={publicProfileName(otherUser) ? `Ver perfil de ${cleanDisplayName(publicProfileName(otherUser))}` : "Perfil de usuario"}
-          >
-            <UserAvatar src={otherUser?.foto} name={cleanDisplayName(publicProfileName(otherUser))} size="sm" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-[color:var(--fg)]">
-                {cleanDisplayName(publicProfileName(otherUser))}
-              </p>
-              {product && (
-                <p className="truncate text-xs text-[color:var(--fg-muted)]">
-                  {product.titulo}
-                </p>
-              )}
-            </div>
-          </Link>
+          {otraCuenta ? (
+            // El perfil se abre como la cuenta activa: aqui pide cambiar.
+            <button
+              type="button"
+              onClick={() => otraCuenta.pedirCambio()}
+              aria-haspopup="dialog"
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full py-1 pl-1 pr-4 text-left"
+              aria-label={etiquetaDelPerfil}
+            >
+              {contacto}
+            </button>
+          ) : (
+            <Link
+              href={`/vendedor/${otherUser?.id ?? ""}`}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full py-1 pl-1 pr-4"
+              aria-label={etiquetaDelPerfil}
+            >
+              {contacto}
+            </Link>
+          )}
         </Glass>
         {(hayQueVender || pendingOperation) && (
           <Button
-            disabled={!operations.ready}
+            disabled={!otraCuenta && !operations.ready}
+            aria-haspopup={otraCuenta ? "dialog" : undefined}
             data-interaccion-control={!pendingOperation && eligibleProduct && product && !showSaleForm ? "abrir_confirmacion_venta" : undefined}
             onClick={(event) => {
+              // La venta se hace desde la cuenta del chat.
+              if (otraCuenta) { otraCuenta.pedirCambio(); return; }
               if (pendingOperation) {
                 historyOpenerRef.current = event.currentTarget;
                 operations.reveal(pendingOperation);
@@ -827,6 +891,13 @@ export function ChatWindow({
           >
             Confirmar venta
           </Button>
+        )}
+        {/* En su propia fila y no dentro de la capsula: a 375 px, con Confirmar
+            venta al lado, el truncado se comia justo el nombre de la cuenta. */}
+        {nombreQueResponde && (
+          <p className="basis-full truncate px-1 text-xs font-medium text-[color:var(--fg-muted)]">
+            {respondesComo(nombreQueResponde)}
+          </p>
         )}
       </div>
 
@@ -849,7 +920,28 @@ export function ChatWindow({
         </div>
       )}
 
-      {salesStatus !== "ready" && <div className="mx-4 shrink-0 text-xs text-fg-muted" role="status">
+      {/* En lugar de las operaciones y su historial: las ventas de este chat
+          son de la cuenta del chat. */}
+      {otraCuenta && (
+        <div className="mx-4 mb-1 flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-[color:var(--bg-elev-2)] py-2 pl-3 pr-2 text-xs shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] dark:bg-[color:var(--card-2)]">
+          <p className="min-w-0 flex-1 basis-48 py-1 text-fg-muted">{ventasSeManejanDesde(otraCuenta.nombre)}</p>
+          {/* El secundario de components/ui, de 48 px: --fg sobre --card-2
+              pasa de 4.5:1 en claro y en oscuro. El verde de marca en
+              oscuro no llega (brand-hi sobre card-2, 3.66:1). */}
+          <UiButton
+            type="button"
+            variant="secondary"
+            size="lg"
+            aria-haspopup="dialog"
+            onClick={() => otraCuenta.pedirCambio()}
+            className="ml-auto min-w-0 max-w-full"
+          >
+            <span className="truncate">{cambiarA(otraCuenta.nombre)}</span>
+          </UiButton>
+        </div>
+      )}
+
+      {!otraCuenta && salesStatus !== "ready" && <div className="mx-4 shrink-0 text-xs text-fg-muted" role="status">
         {salesStatus === "loading" ? "Cargando confirmaciones…" : <>
           No se pudieron actualizar las confirmaciones. <button type="button" className="min-h-12 font-semibold text-brand"
             disabled={retryingSales || recovery === "denied"} onClick={() => retrySalesRef.current()}>{retryingSales ? "Reintentando…" : "Reintentar"}</button>
@@ -875,7 +967,12 @@ export function ChatWindow({
             <button
               type="button"
               className="min-h-12 rounded-lg px-2 font-semibold text-brand"
-              onClick={() => setShowProductSelector((value) => !value)}
+              aria-haspopup={otraCuenta ? "dialog" : undefined}
+              onClick={() => {
+                // El selector lee y elige como la cuenta activa: aqui pide cambiar.
+                if (otraCuenta) otraCuenta.pedirCambio();
+                else setShowProductSelector((value) => !value);
+              }}
             >
               {showProductSelector ? "Cerrar selección" : product ? "Cambiar producto" : "Elegir producto"}
             </button>
@@ -884,18 +981,20 @@ export function ChatWindow({
             <span className="text-muted-foreground">Este producto ya no está disponible para confirmar una venta.</span>
           )}
         </div>
-        <button
-          ref={historyTriggerRef}
-          type="button"
-          onClick={(event) => { historyOpenerRef.current = event.currentTarget; setShowHistoryModal(true); }}
-          className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg font-medium py-1 px-2.5 rounded-lg hover:bg-muted transition-colors ml-auto min-h-12"
-          aria-label="Abrir historial de ventas del chat"
-        >
-          <Clock className="w-3.5 h-3.5" />
-          <span>Historial</span>
-        </button>
+        {!otraCuenta && (
+          <button
+            ref={historyTriggerRef}
+            type="button"
+            onClick={(event) => { historyOpenerRef.current = event.currentTarget; setShowHistoryModal(true); }}
+            className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg font-medium py-1 px-2.5 rounded-lg hover:bg-muted transition-colors ml-auto min-h-12"
+            aria-label="Abrir historial de ventas del chat"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Historial</span>
+          </button>
+        )}
       </div>
-      {showProductSelector && <ChatProductSelector key={activeProduct.revision} chatId={chatId} currentUserId={currentUserId} active={activeProduct}
+      {!otraCuenta && showProductSelector && <ChatProductSelector key={activeProduct.revision} chatId={chatId} currentUserId={currentUserId} active={activeProduct}
         onRefresh={() => retryRecoveryRef.current()}
         onSelected={(next) => { applyProduct(next); setSaleDraft(null); setShowProductSelector(false); syncChatRef.current(); }} />}
       {saleDraft && !showSaleForm && salesStatus === "ready" && <p role="status" className="mx-4 text-xs text-muted-foreground">
@@ -912,7 +1011,7 @@ export function ChatWindow({
             {product.imagen_principal ? (
               <img src={posterUrl(product.imagen_principal)} alt="" className="h-full w-full object-cover" />
             ) : (
-              <span className="text-xs text-[color:var(--fg-muted)]">{product.titulo[0]}</span>
+              <span className="text-xs text-[color:var(--fg-muted)]">{inicialDeNombre(product.titulo, "")}</span>
             )}
           </div>
           <div className="min-w-0 flex-1">
@@ -932,7 +1031,7 @@ export function ChatWindow({
         </Link>
       )}
 
-      {operations.error && <div role="alert" className="mx-4 text-sm text-fg-muted">
+      {!otraCuenta && operations.error && <div role="alert" className="mx-4 text-sm text-fg-muted">
         {operations.error} <button type="button" className="min-h-12 font-semibold text-brand-hi" onClick={() => void operations.refresh()}>Actualizar operaciones</button>
       </div>}
       {/* Mensajes y composer flotante. Las burbujas pasan por detras del
@@ -967,7 +1066,9 @@ export function ChatWindow({
             );
           }
           const isOwn = msg.autor_id === currentUserId;
-          const isOperation = ["purchase_intent", "sale_proposed"].includes(msg.message_type ?? "");
+          // En el chat de otra cuenta, las de intencion y venta van como texto
+          // de solo lectura (R8): sus operaciones no se consultan.
+          const isOperation = !otraCuenta && ["purchase_intent", "sale_proposed"].includes(msg.message_type ?? "");
           // Read receipt: check if the OTHER party has read the message
           const isRead = isOwn
             ? (isBuyer ? msg.leido_por_vendedor : msg.leido_por_comprador)
@@ -1038,7 +1139,7 @@ export function ChatWindow({
                     isOwn && !isOperation ? "opacity-70" : "text-[color:var(--fg-muted)]"
                   )}
                 >
-                  <span className="text-[10px]">
+                  <span suppressHydrationWarning className="text-[10px]">
                     {msg.created_at ? formatRelativeTime(msg.created_at) : null}
                   </span>
                   {isOwn && (
@@ -1048,7 +1149,20 @@ export function ChatWindow({
                   )}
                 </div>
               </div>
-              {!isOwn && (
+              {!isOwn && (otraCuenta ? (
+                // Reportar escribe como la cuenta activa (/api/reports con su
+                // cookie): en el chat de otra cuenta pide cambiar. Mismo icono
+                // y lugar que el de abajo.
+                <button
+                  type="button"
+                  onClick={() => otraCuenta.pedirCambio()}
+                  aria-label="Reportar mensaje"
+                  aria-haspopup="dialog"
+                  className="rounded-full p-1.5 text-muted-foreground opacity-40 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
+                >
+                  <MoreVertical size={14} aria-hidden="true" />
+                </button>
+              ) : (
                 // Botón de reportar mensaje. Visible siempre con baja opacidad,
                 // se intensifica al hover. Patrón cross-platform (evita
                 // colisión con long-press nativo de Capacitor en Android).
@@ -1062,7 +1176,7 @@ export function ChatWindow({
                   ariaLabel="Reportar mensaje"
                   className="opacity-40 group-hover:opacity-100 transition-opacity"
                 />
-              )}
+              ))}
             </div>
           );
         })}
@@ -1123,7 +1237,7 @@ export function ChatWindow({
               disabled={recovery === "denied"}
               onChange={(e) => setInput(e.target.value)}
               maxLength={2000}
-              placeholder="Escribe un mensaje..."
+              placeholder={cuenta ? escribeComo(cuenta.nombre) : "Escribe un mensaje..."}
               // campo-sin-anillo: sin la linea verde del :focus-visible global
               // al escribir (pedido de Pedro, 22-nov; globals.css).
               className="campo-sin-anillo min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[color:var(--fg)] outline-none placeholder:text-[color:var(--fg-muted)]"
@@ -1143,17 +1257,19 @@ export function ChatWindow({
         </form>
       </div>
       </div>
-      <ChatSalesHistoryDrawer
-        open={showHistoryModal}
-        onClose={() => setShowHistoryModal(false)}
-        currentUserId={currentUserId}
-        stateKey={`${currentUserId}:${chatId}`}
-        model={operations}
-        expanded={expandedOperations}
-        onToggle={toggleOperation}
-        onBeforeProduct={saveView}
-        onRestoreFocus={() => (historyOpenerRef.current ?? historyTriggerRef.current)?.focus()}
-      />
+      {!otraCuenta && (
+        <ChatSalesHistoryDrawer
+          open={showHistoryModal}
+          onClose={() => setShowHistoryModal(false)}
+          currentUserId={currentUserId}
+          stateKey={`${currentUserId}:${chatId}`}
+          model={operations}
+          expanded={expandedOperations}
+          onToggle={toggleOperation}
+          onBeforeProduct={saveView}
+          onRestoreFocus={() => (historyOpenerRef.current ?? historyTriggerRef.current)?.focus()}
+        />
+      )}
     </div>
   );
 }

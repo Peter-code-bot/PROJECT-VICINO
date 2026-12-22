@@ -9,13 +9,9 @@
  * que nombra tablas y columnas y no le dice nada a nadie.
  *
  * Es el UNICO sitio que sabe de codigos: los componentes reciben un string.
+ * Como se reconoce un texto del motor vive en lib/errores/traducir.ts.
  */
-
-export interface ErrorDeBase {
-  code?: string | null;
-  message?: string | null;
-  details?: string | null;
-}
+import { normalizarError as normalizar, pareceDelMotor } from "../errores/traducir";
 
 /** Codigos que las RPC usan a proposito (cabecera de cada migracion). */
 export const CODIGO_CUOTA = "23514";
@@ -139,30 +135,6 @@ export function acentuar(mensaje: string): string {
 }
 
 /**
- * Un mensaje "del motor" se reconoce por su vocabulario: nombra objetos del
- * esquema o es ingles de Postgres/PostgREST. Los nuestros son frases en
- * espanol sin acentos que terminan en punto.
- */
-const HUELLAS_DEL_MOTOR = [
-  /violates/i,
-  /constraint/i,
-  /permission denied/i,
-  /does not exist/i,
-  /duplicate key/i,
-  /invalid input syntax/i,
-  /null value in column/i,
-  /could not find/i,
-  /schema cache/i,
-  /syntax error/i,
-  /operator does not exist/i,
-  /function .* is not unique/i,
-];
-
-function pareceDelMotor(mensaje: string): boolean {
-  return HUELLAS_DEL_MOTOR.some((re) => re.test(mensaje));
-}
-
-/**
  * Devuelve SIEMPRE un string listo para un toast o un banner.
  *
  * - Codigo conocido + texto nuestro -> el texto nuestro (trae los numeros
@@ -203,27 +175,6 @@ export function esErrorDePermiso(error: unknown): boolean {
 /** true si es un P0002: la comunidad o la publicacion ya no esta. */
 export function esErrorNoDisponible(error: unknown): boolean {
   return normalizar(error)?.code === CODIGO_NO_EXISTE;
-}
-
-function normalizar(error: unknown): ErrorDeBase | null {
-  if (!error) return null;
-  if (typeof error === "string") return { message: error };
-  if (error instanceof Error) {
-    const conCodigo = error as Error & { code?: unknown };
-    return {
-      code: typeof conCodigo.code === "string" ? conCodigo.code : null,
-      message: error.message,
-    };
-  }
-  if (typeof error === "object") {
-    const o = error as Record<string, unknown>;
-    return {
-      code: typeof o.code === "string" ? o.code : null,
-      message: typeof o.message === "string" ? o.message : null,
-      details: typeof o.details === "string" ? o.details : null,
-    };
-  }
-  return null;
 }
 
 /**

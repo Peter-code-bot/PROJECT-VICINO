@@ -14,8 +14,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { MENSAJE_GENERICO, MENSAJE_LISTA_SIN_CONEXION } from "@/lib/comunidades/errores";
+import { MENSAJE_LISTA_SIN_CONEXION } from "@/lib/comunidades/errores";
 import { puedoSacar } from "@/lib/comunidades/miembros";
+import { MENSAJE_SIN_RESPUESTA } from "@/lib/sin-lanzar";
 import { unirPorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 import type { PadronCompartido } from "./use-padron";
 import type { MiembroComunidad, RolComunidad, VetadoDeComunidad } from "@/lib/comunidades/tipos";
@@ -157,7 +158,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
     } catch {
       // No se sabe si salio: los vetados se vuelven a pedir, y sacar otra vez
       // da la respuesta del servidor.
-      toast.error(MENSAJE_GENERICO);
+      toast.error(MENSAJE_SIN_RESPUESTA);
       void cargarPrimeraPagina();
     } finally {
       setSacando(false);
@@ -179,7 +180,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
       toast.success(`${v.nombre} ya puede volver a entrar`);
     } catch {
       // No se sabe si se quito: la lista dira la verdad, y quitarlo otra vez no falla.
-      toast.error(MENSAJE_GENERICO);
+      toast.error(MENSAJE_SIN_RESPUESTA);
       void cargarPrimeraPagina();
     } finally {
       setQuitandoVeto(null);
@@ -216,7 +217,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
                         <Shield className="h-3.5 w-3.5 shrink-0 text-[color:var(--brand-hi)]" aria-label="Modera" />
                       )}
                     </div>
-                    <p className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
+                    <p suppressHydrationWarning className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
                   </div>
                   {sacable && (
                     <button
@@ -264,7 +265,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-[color:var(--fg)]">{v.nombre}</p>
                   {v.vetado_at && (
-                    <p className="text-[11px] text-[color:var(--fg-dim)]">Vetado {formatRelativeTime(v.vetado_at)}</p>
+                    <p suppressHydrationWarning className="text-[11px] text-[color:var(--fg-dim)]">Vetado {formatRelativeTime(v.vetado_at)}</p>
                   )}
                 </div>
                 <button

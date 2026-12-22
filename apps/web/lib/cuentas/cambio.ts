@@ -33,13 +33,25 @@
  *      relee la cookie y SOLO si quedo vacia se restaura con los tokens del
  *      paso 1 (si es de B, es que el setSession cuajo tarde: se da por bueno).
  *
+ * Del paso 3 al 6, y lo que arregla un fallo del 6, el cambio tiene tomado el
+ * candado de B (candado.ts), el mismo que el llavero, Quitar y Salir de todas.
+ * Si el llavero rotara B entre la prueba y el setSession, el cliente principal
+ * recibiria un refresh token ya gastado. Dentro del candado se relee B: se
+ * prueba lo que la boveda tiene AHORA (otra pestaña o el llavero pudieron
+ * rotarla mientras se esperaba) y, si ya no esta, el cambio falla como vencida
+ * sin tocar la cookie. Si nadie suelta el candado en TOPE_ESPERA_CANDADO_MS,
+ * falla como sin red y B queda intacta. El paso 1 queda fuera: es de A, no de
+ * B. Orden: el candado de B se pide sin tener el de auth-js, y
+ * getSession/setSession toman el de auth-js ya dentro del de B, nunca al reves.
+ *
  * La navegacion (router.refresh + router.replace("/perfil")) la hace quien
  * llama: necesita el router y es la unica parte que no se puede probar aqui.
  */
 import { isAuthRetryableFetchError, type AuthError, type Session } from "@supabase/supabase-js";
 import type { Cuenta, DatosCuenta, ResultadoGuardar } from "./boveda";
+import { EsperaDeCandadoAgotada, type Candado } from "./candado";
 import { clasificarErrorAuth } from "./clasificar-error-auth";
-import type { ResultadoProbar, Tokens } from "./sesion-aislada";
+import { TOPE_ESPERA_CANDADO_MS, type ResultadoProbar, type Tokens } from "./sesion-aislada";
 
 type RespuestaSesion = Promise<{ data: { session: Session | null }; error: AuthError | null }>;
 
@@ -65,6 +77,8 @@ export interface PuertoCambio {
   boveda: PuertoBoveda;
   marcar(userId: string): void;
   desmarcar(): void;
+  /** El candado de cada cuenta (candado.ts), compartido con el llavero, Quitar y Salir de todas. */
+  candado: Candado;
   /** Para Sentry. Nunca recibe tokens. */
   reportar: Reportar;
 }
@@ -259,14 +273,43 @@ async function trasFalloDeAplicar(actual: Session, destino: Cuenta, puerto: Puer
 }
 
 /**
- * Pasos 3, 5 y 6 sin cuenta activa que guardar: lo usa use-logout.ts tras
- * cerrar la sesion activa, y RegistroCuentaActiva para reintentar un cambio
- * que aterrizo en la cuenta equivocada.
+ * Corre `pasos` con el candado de `destino` y su entrada releida DENTRO: se
+ * prueba y se aplica lo que la boveda tiene ahora, no lo que traia quien
+ * llamo. Si ya no esta (Quitar, o el llavero con un 4xx, mientras se
+ * esperaba), falla como vencida sin tocar la cookie. Si otra pestaña no suelta
+ * el candado, se rinde como sin red: `pasos` no corrio y se puede repetir.
+ */
+async function conCandadoDeDestino(
+  destino: Cuenta,
+  puerto: PuertoCambio,
+  pasos: (vigente: Cuenta) => Promise<ResultadoCambio>,
+  actualNombre?: string,
+): Promise<ResultadoCambio> {
+  const releerYSeguir = async (): Promise<ResultadoCambio> => {
+    const vigente = puerto.boveda.buscar(destino.userId);
+    if (!vigente) return vencida(destino, puerto);
+    return pasos(vigente);
+  };
+  try {
+    return await puerto.candado(destino.userId, releerYSeguir, { esperaMaxMs: TOPE_ESPERA_CANDADO_MS });
+  } catch (error) {
+    if (!(error instanceof EsperaDeCandadoAgotada)) throw error;
+    puerto.reportar("espera_candado", error, "warning");
+    return sinConexion(actualNombre);
+  }
+}
+
+/**
+ * Pasos 3, 5 y 6 sin cuenta activa que guardar, con el candado de `destino`:
+ * lo usa use-logout.ts tras cerrar la sesion activa, y RegistroCuentaActiva
+ * para reintentar un cambio que aterrizo en la cuenta equivocada.
  */
 export async function aplicarCuenta(destino: Cuenta, puerto: PuertoCambio): Promise<ResultadoCambio> {
-  const prueba = await probarYGuardar(destino, puerto);
-  if (!("sesion" in prueba)) return prueba;
-  return aplicarSesionProbada(destino, prueba.sesion, puerto);
+  return conCandadoDeDestino(destino, puerto, async (vigente) => {
+    const prueba = await probarYGuardar(vigente, puerto);
+    if (!("sesion" in prueba)) return prueba;
+    return aplicarSesionProbada(vigente, prueba.sesion, puerto);
+  });
 }
 
 /** El cambio completo, de la cuenta activa a `destino`. */
@@ -314,27 +357,33 @@ async function ejecutarCambio(destino: Cuenta, puerto: PuertoCambio): Promise<Re
     }
     const nombreA = nombreVisible(datosA);
 
-    // Paso 3.
-    const prueba = await probarYGuardar(destino, puerto, nombreA);
-    if (!("sesion" in prueba)) return prueba;
-
-    // Paso 4: con B ya validada y guardada, y A todavia con permiso de escribir en su perfil.
-    try {
-      await puerto.soltarTokenPush(actual.user.id);
-    } catch (excepcion) {
-      puerto.reportar("soltar_token_push", excepcion, "warning");
-    }
-
-    // Pasos 5 y 6.
-    const resultado = await aplicarSesionProbada(destino, prueba.sesion, puerto, nombreA);
-    if (resultado.ok) return resultado;
-    const cookie = await trasFalloDeAplicar(actual, destino, puerto);
-    if (cookie === "destino") {
-      puerto.marcar(destino.userId);
-      return { ok: true, userId: destino.userId, nombre: nombreVisible(destino) };
-    }
-    return resultado;
+    // Pasos 3 a 6, con el candado de B.
+    return conCandadoDeDestino(destino, puerto, (vigente) => probarYAplicar(vigente, actual, nombreA, puerto), nombreA);
   }
+}
+
+/** Pasos 3 a 6, y lo que arregla un fallo del 6, con el candado de `destino` tomado y su entrada releida. */
+async function probarYAplicar(destino: Cuenta, actual: Session, nombreA: string, puerto: PuertoCambio): Promise<ResultadoCambio> {
+  // Paso 3.
+  const prueba = await probarYGuardar(destino, puerto, nombreA);
+  if (!("sesion" in prueba)) return prueba;
+
+  // Paso 4: con B ya validada y guardada, y A todavia con permiso de escribir en su perfil.
+  try {
+    await puerto.soltarTokenPush(actual.user.id);
+  } catch (excepcion) {
+    puerto.reportar("soltar_token_push", excepcion, "warning");
+  }
+
+  // Pasos 5 y 6.
+  const resultado = await aplicarSesionProbada(destino, prueba.sesion, puerto, nombreA);
+  if (resultado.ok) return resultado;
+  const cookie = await trasFalloDeAplicar(actual, destino, puerto);
+  if (cookie === "destino") {
+    puerto.marcar(destino.userId);
+    return { ok: true, userId: destino.userId, nombre: nombreVisible(destino) };
+  }
+  return resultado;
 }
 
 /** Solo para pruebas: deja el modulo como recien cargado. */

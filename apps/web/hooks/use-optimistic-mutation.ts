@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
+import { sinLanzar } from "@/lib/sin-lanzar";
 
 export interface OptimisticMutationOpts<TArgs, TResult> {
   /**
@@ -74,14 +75,16 @@ export function useOptimisticMutation<TArgs, TResult>(
     return new Promise<void>((resolve) => {
       startTransition(async () => {
         try {
-          const result = await action(args);
+          // Si la llamada se corta, el texto del navegador viene en ingles y las
+          // pantallas lo pintan tal cual: aqui llega ya como { error } en espanol.
+          const result = await sinLanzar(action(args));
           const actionError = readErrorFromResult(result);
           if (actionError) {
             if (typeof rollback === "function") rollback();
             setError(actionError);
             opts.onError?.(new Error(actionError), args);
           } else {
-            opts.onSuccess?.(result, args);
+            opts.onSuccess?.(result as TResult, args);
           }
         } catch (err) {
           if (esNavegacionDeNext(err)) throw err;

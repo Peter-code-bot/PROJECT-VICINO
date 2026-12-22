@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { formatDate } from "@vicino/shared";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { selloDesdeVenta } from "./actions";
 
 interface VentaSinSello {
@@ -31,7 +32,7 @@ export function VentasSinSello({ ventas }: VentasSinSelloProps) {
   function repetir(saleId: string) {
     setEnCurso(saleId);
     iniciar(async () => {
-      const resultado = await selloDesdeVenta(saleId);
+      const resultado: Awaited<ReturnType<typeof selloDesdeVenta>> = await sinLanzar(selloDesdeVenta(saleId));
       setEnCurso(null);
       if (resultado.error) {
         toast.error(resultado.error);

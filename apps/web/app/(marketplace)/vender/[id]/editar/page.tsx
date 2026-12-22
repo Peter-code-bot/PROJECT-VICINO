@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
+import { PostgrestError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { ProductForm, type CategorySelection } from "../../product-form";
 import { decimalesRejillaAproximada, esPrecisionUbicacion, type PrecisionUbicacion } from "@/lib/geo/ubicacion-publica";
@@ -22,11 +23,11 @@ export default async function EditarPublicacionPage({ params }: Props) {
   // Defense in depth: explicit creador_id filter PLUS the RLS SELECT policy.
   // .neq("eliminado") ensures soft-deleted products cannot be edited even by
   // their owner — the listings page filters them out too.
-  const { data: product } = await supabase
+  const { data: product, error } = await supabase
     .from("products_services")
     .select(
       `id, titulo, descripcion, precio, modo_precio, tipo, categoria, ubicacion,
-       delivery_radius_km, tipo_entrega, estado, color, precio_negociable, allow_appointments,
+       tipo_entrega, estado, color, precio_negociable, allow_appointments,
        appointment_start_time, appointment_end_time, appointment_duration_minutes,
        imagen_principal, galeria_imagenes`,
     )
@@ -35,6 +36,9 @@ export default async function EditarPublicacionPage({ params }: Props) {
     .neq("estatus", "eliminado")
     .maybeSingle();
 
+  // Un fallo no se pinta como dato que falta: el formulario se abriria sin el
+  // y, al guardar, lo borraria. 22P02 es un id que no es uuid: no existe.
+  if (error && error.code !== "22P02") throw new PostgrestError(error);
   if (!product) notFound();
 
   // Las coordenadas van por RPC y no en el SELECT de arriba: ubicacion_geo es
@@ -64,6 +68,7 @@ export default async function EditarPublicacionPage({ params }: Props) {
   const { data: pivotRows } = await supabase
     .from("product_categories")
     .select("is_primary, categories!inner(slug)")
+    .throwOnError()
     .eq("product_id", product.id)
     .order("is_primary", { ascending: false });
 
@@ -112,7 +117,6 @@ export default async function EditarPublicacionPage({ params }: Props) {
           tipo: product.tipo,
           categories: initialCategories,
           ubicacion: product.ubicacion,
-          delivery_radius_km: product.delivery_radius_km,
           ubicacion_lat: ubicacion?.lat ?? null,
           ubicacion_lng: ubicacion?.lng ?? null,
           ubicacion_precision: ubicacion?.precision ?? "aproximada",
@@ -140,7 +144,7 @@ export default async function EditarPublicacionPage({ params }: Props) {
 
 type ClienteServidor = Awaited<ReturnType<typeof createClient>>;
 
-/** Punto, precision y revision del dueno; null si no tiene ubicacion o falla. */
+/** Punto, precision y revision del dueno; null si no tiene ubicacion. Si falla, lanza. */
 async function leerMiUbicacion(supabase: ClienteServidor, id: string): Promise<{
   lat: number | null; lng: number | null; precision: PrecisionUbicacion; revision: number;
 } | null> {
@@ -155,8 +159,8 @@ async function leerMiUbicacion(supabase: ClienteServidor, id: string): Promise<{
       revision: typeof fila.revision === "number" ? fila.revision : 0,
     };
   }
-  if (error.code !== "PGRST202") return null;
-  const { data: coords } = await supabase.rpc("get_product_location", { p_product_id: id });
+  if (error.code !== "PGRST202") throw new PostgrestError(error);
+  const { data: coords } = await supabase.rpc("get_product_location", { p_product_id: id }).throwOnError();
   const legado = Array.isArray(coords) ? coords[0] : null;
   return legado ? { lat: legado.lat ?? null, lng: legado.lng ?? null, precision: "aproximada", revision: 0 } : null;
 }

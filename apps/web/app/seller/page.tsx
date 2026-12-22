@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { RatingStars } from "@/components/shared/rating-stars";
+import { periodoEnCdmx } from "@/lib/rankings/periodos";
 import { formatPrice } from "@vicino/shared";
 import { TRUST_LEVELS } from "@vicino/shared";
 import type { TrustLevel } from "@vicino/shared";
@@ -23,10 +24,8 @@ export default async function SellerOverviewPage() {
     .eq("id", user.id)
     .single();
 
-  // Sales this month
-  const startOfMonth = new Date();
-  startOfMonth.setDate(1);
-  startOfMonth.setHours(0, 0, 0, 0);
+  // Sales this month: el mes de Puebla (UTC-6 todo el año), no el del servidor, que va en UTC.
+  const startOfMonth = `${periodoEnCdmx(new Date())}-01T00:00:00-06:00`;
 
   const { data: monthlySales } = await supabase
     .from("sale_confirmations")
@@ -34,7 +33,7 @@ export default async function SellerOverviewPage() {
     .throwOnError()
     .eq("seller_id", user.id)
     .eq("status", "completed")
-    .gte("completed_at", startOfMonth.toISOString());
+    .gte("completed_at", startOfMonth);
 
   const monthTotal = monthlySales?.reduce((sum, s) => sum + Number(s.precio_acordado), 0) ?? 0;
 
