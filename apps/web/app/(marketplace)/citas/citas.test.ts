@@ -67,6 +67,7 @@ async function pintar(ruta: string, { filas = [], error, quien = COMPRADOR }: Le
       },
       "next/link": { default: ({ children }: { children?: unknown }) => children },
       "@/components/appointments/cancel-appointment-button": { CancelAppointmentButton: () => "[cancelar]" },
+      "@/components/product/foto-publicacion": { FotoPublicacion: ({ src, hueco }: { src: string | null; hueco: unknown }) => [`[foto ${src}]`, hueco] },
       "@/lib/supabase/server": { createClient: async () => cliente },
     },
   });
@@ -125,4 +126,12 @@ test("una cita que termina pasada la medianoche no sale como pasada antes de tie
   assert.match(await detalle({ filas: noche }), /Próxima/);
   mock.timers.setTime(new Date("2026-12-23T00:31:00-06:00").getTime());
   assert.match(await detalle({ filas: noche }), /Pasada/);
+});
+
+test("si la foto ya no existe, el detalle ensena su hueco y no la imagen rota", async () => {
+  a("09:00");
+  const publicacion = { ...(cita().products_services as Fila), imagen_principal: "https://fotos.test/pozol.jpg" };
+  const html = await detalle({ filas: [cita({ products_services: publicacion })] });
+  // Que FotoPublicacion cambia una foto por la otra lo prueba su propio archivo.
+  assert.match(html, /\[foto https:\/\/fotos\.test\/pozol\.jpg\]<svg[^>]*lucide-calendar/);
 });
