@@ -11,6 +11,8 @@
  * solo en los logs.
  */
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { cargarReal, sentryEspia } from "./pruebas/cargar-real";
 
@@ -67,4 +69,110 @@ test("fuera de produccion sin Upstash: ni logs ni Sentry (desarrollo y previews)
   });
   assert.equal(sentry.captureMessage.llamadas.length, 0);
   assert.equal(consola.mock.callCount(), 0);
+});
+
+test("checkStrict no deja pasar sin freno: ni si falta, ni si falla, ni si tarda", async (t) => {
+  const consola = t.mock.method(console, "error", () => {});
+  const rl = await cargarReal<RateLimit>("lib/rate-limit.ts");
+  const freno = (limit: () => Promise<object>) => ({ limit }) as unknown as typeof rl.authRateLimit;
+  const caido = freno(async () => {
+    throw new Error("fetch failed");
+  });
+  assert.equal(await rl.checkStrict(null, "baja:u1"), "sin_freno");
+  assert.equal(await rl.checkStrict(caido, "baja:u1"), "sin_freno");
+  // A los 5 s el SDK deja de esperar a Redis y contesta que si, con este motivo.
+  assert.equal(await rl.checkStrict(freno(async () => ({ success: true, reason: "timeout" })), "baja:u1"), "sin_freno");
+  assert.equal(await rl.checkStrict(freno(async () => ({ success: false })), "baja:u1"), "tope");
+  assert.equal(await rl.checkStrict(freno(async () => ({ success: true })), "baja:u1"), "pasa");
+  assert.equal(consola.mock.callCount(), 1, "un fallo de Upstash queda en los logs");
+});
+
+test("si Upstash rechaza la peticion, los logs dicen por que y no de quien era", async (t) => {
+  const dicho = [t.mock.method(console, "error", () => {}), t.mock.method(console, "warn", () => {})];
+  const rl = await cargarReal<RateLimit>("lib/rate-limit.ts");
+  // Asi arma el SDK su error: el motivo y, pegado, el comando entero con la clave.
+  const freno = {
+    limit: async (clave: string) => {
+      const comando = JSON.stringify(["evalsha", "abc", 2, `rl:auth:${clave}:29`, `rl:auth:${clave}:28`]);
+      throw Object.assign(new Error(`WRONGPASS invalid or missing auth token, command was: ${comando}`), { name: "UpstashError" });
+    },
+  } as unknown as typeof rl.authRateLimit;
+
+  await conEntorno({ VERCEL_ENV: "production" }, async () => {
+    assert.equal(await rl.checkStrict(freno, "baja:cuenta-de-ana"), "sin_freno");
+    assert.deepEqual(await rl.check(freno, "write:cuenta-de-ana"), { success: true });
+    assert.deepEqual(await rl.enforce(freno, "otp:r:ana@example.invalid"), { ok: true });
+    assert.equal((await rl.enforce(freno, "admin-seguridad:cuenta-de-ana")).ok, false);
+  });
+  const lineas = dicho.flatMap((metodo) => metodo.mock.calls.map((llamada) => llamada.arguments.map(String).join(" ")));
+  assert.equal(lineas.length, 4);
+  for (const linea of lineas) {
+    assert.match(linea, /UpstashError: WRONGPASS invalid or missing auth token/);
+    assert.doesNotMatch(linea, /ana/);
+  }
+});
+
+/** El freno con el SDK de verdad contra un Upstash local que contesta la primera peticion y rechaza las demas. */
+async function conUpstashQueSeCae(fn: (rl: RateLimit) => Promise<void>) {
+  let peticiones = 0;
+  const servidor = createServer((peticion, respuesta) => {
+    let cuerpo = "";
+    peticion.on("data", (trozo) => (cuerpo += trozo));
+    peticion.on("end", () => {
+      peticiones += 1;
+      const ordenes = JSON.parse(cuerpo) as string[][];
+      const bien = ordenes.map(([orden]) => ({ result: orden === "evalsha" ? [4, 5] : 1 }));
+      respuesta.writeHead(peticiones === 1 ? 200 : 503, { "content-type": "application/json" });
+      respuesta.end(JSON.stringify(peticiones === 1 ? bien : { error: "ERR service unavailable" }));
+    });
+  });
+  await new Promise<void>((listo) => servidor.listen(0, "127.0.0.1", listo));
+  const entorno = {
+    VERCEL_ENV: "production",
+    UPSTASH_REDIS_REST_URL: `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`,
+    UPSTASH_REDIS_REST_TOKEN: "ficticio",
+  };
+  try {
+    await conEntorno(entorno, async () => fn(await cargarReal<RateLimit>("lib/rate-limit.ts")));
+    // La analitica del SDK sale sin que nadie la espere.
+    await new Promise((listo) => setTimeout(listo, 50));
+  } finally {
+    servidor.closeAllConnections();
+    servidor.close();
+  }
+}
+
+test("el SDK junta las ordenes de varias cubetas en una peticion: los logs no dicen de quien era ninguna", async (t) => {
+  const dicho = [t.mock.method(console, "error", () => {}), t.mock.method(console, "warn", () => {})];
+  await conUpstashQueSeCae(async (rl) => {
+    // Como en la baja: la analitica del primer freno viaja con el segundo.
+    assert.equal((await rl.check(rl.writeRateLimit, "write:cuenta-de-ana")).success, true);
+    assert.equal(await rl.checkStrict(rl.authRateLimit, "baja:cuenta-de-ana"), "sin_freno");
+    // Y dos personas en el mismo instante comparten peticion.
+    await Promise.all([
+      rl.check(rl.readHeavyRateLimit, "buscar:cuenta-de-ana"),
+      rl.enforce(rl.otpResendRateLimit, "otp:r:beto@example.invalid"),
+    ]);
+  });
+  const nuestras = dicho
+    .flatMap((metodo) => metodo.mock.calls.map((llamada) => llamada.arguments.map(String).join(" ")))
+    .filter((linea) => linea.startsWith("[rate-limit]"));
+  assert.equal(nuestras.length, 3);
+  for (const linea of nuestras) {
+    assert.match(linea, /UpstashError: ERR service unavailable/);
+    assert.doesNotMatch(linea, /ana|beto/);
+  }
+});
+
+test("si no hay conexion con Upstash, los logs dicen la causa", async (t) => {
+  const consola = t.mock.method(console, "error", () => {});
+  const rl = await cargarReal<RateLimit>("lib/rate-limit.ts");
+  const causa = Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:443"), { code: "ECONNREFUSED" });
+  const freno = {
+    limit: async () => {
+      throw Object.assign(new TypeError("fetch failed"), { cause: causa });
+    },
+  } as unknown as typeof rl.authRateLimit;
+  assert.equal(await rl.checkStrict(freno, "baja:u1"), "sin_freno");
+  assert.match(String(consola.mock.calls[0]?.arguments[1]), /^TypeError: fetch failed \(ECONNREFUSED\)$/);
 });

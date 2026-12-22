@@ -123,7 +123,7 @@
       migración, grants por columna y RLS.
 - [ ] T-34 — CSP a modo de bloqueo (`next.config.ts`). Change propio; aquí
       solo se anota que es la mitigación real del riesgo de la bóveda.
-- [ ] T-35 — **Reautenticación para acciones destructivas.** Con el cambio de
+- [x] T-35 — **Reautenticación para acciones destructivas.** Con el cambio de
       cuenta, una dormida queda a un toque y con todos sus privilegios: quien
       tenga el teléfono desbloqueado puede borrar la cuenta de otra persona o
       cerrar su sesión en todos los dispositivos. Instagram pide la contraseña
@@ -131,6 +131,8 @@
       `supabase.auth.reauthenticate()`) en `/api/account/delete` y en los
       cambios de contraseña y correo. Hallazgo de seguridad del CODEX,
       aceptado como riesgo de la fase 1 por Pedro.
+      **Hecho el 21-dic-2026** (ver `design.md`, "Confirmar que eres tú"). El
+      correo no se cambia desde la app; Auth pide confirmarlo en los dos buzones.
 
 ## FASE 3 — E2E y verificación en dispositivo (Pedro)
 

@@ -132,9 +132,13 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
         // creation_id es el id de la comunidad. Si un envio anterior se guardo
         // pero la respuesta no llego (red caida) y la persona cambio algun dato
         // antes de reintentar, la base responde "Esta creacion ya no se puede
-        // repetir". La comunidad existe: se lleva ahi en vez de dejarla trabada.
+        // repetir". La comunidad existe: se lleva ahi en vez de dejarla trabada,
+        // y se avisa de que quedo como en el primer envio (por ejemplo, publica).
         if (creacionYaGuardada(r.error)) {
-          toast.success("Tu comunidad ya estaba creada");
+          toast.warning(
+            "Tu comunidad ya estaba creada con los datos de tu primer intento. Lo que cambiaste después no se guardó; revísala en Administrar.",
+            { duration: 10_000 },
+          );
           onClose();
           router.push(`/comunidades/${creationId}`);
           return;

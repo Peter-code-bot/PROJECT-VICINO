@@ -8,6 +8,11 @@
 > service-role key / PWA artifacts (`sw.js`/`workbox`). Stash `pwa-config-artifacts`
 > stays untouched.
 
+> **Nota del 22-dic-2026.** Antes de retomar estas tareas, leer «Inventario real al
+> 22-dic-2026 y pregunta para Pedro» en `proposal.md`: Pedro contestó que la meta de
+> este change ya no sigue en pie, y C-04 parte de un conteo que ya no es cierto (hoy 27
+> importadores, no 2). No seguir la FASE C.
+
 ## FASE A -- OpenSpec (this directory)
 
 - [x] A-01 -- proposal.md (why both breakages + reconnect-not-build + success criteria)

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MENSAJE_SIN_RESPUESTA, sinLanzar } from "./sin-lanzar";
+import { MENSAJE_OTRA_VERSION, MENSAJE_SIN_RESPUESTA, sinLanzar } from "./sin-lanzar";
 
 test("lo que la accion contesta llega tal cual, sea que si o que no", async () => {
   assert.deepEqual(await sinLanzar(Promise.resolve({ success: true })), { success: true });
@@ -11,6 +11,13 @@ test("si la llamada se cae, vuelve como error: con el aviso de siempre o con el 
   const cortada = () => Promise.reject(new TypeError("Failed to fetch"));
   assert.deepEqual(await sinLanzar(cortada()), { error: MENSAJE_SIN_RESPUESTA });
   assert.deepEqual(await sinLanzar(cortada(), "Intenta de nuevo."), { error: "Intenta de nuevo." });
+});
+
+test("si la pagina es de una version anterior, no pide repetir algo que nunca va a salir", async () => {
+  const deOtraVersion = () =>
+    Promise.reject(Object.assign(new Error('Server Action "40995e31" was not found on the server.'), { name: "UnrecognizedActionError" }));
+  assert.deepEqual(await sinLanzar(deOtraVersion()), { error: MENSAJE_OTRA_VERSION });
+  assert.deepEqual(await sinLanzar(deOtraVersion(), "Intenta de nuevo."), { error: MENSAJE_OTRA_VERSION });
 });
 
 test("una redireccion de Next no se atrapa", async () => {

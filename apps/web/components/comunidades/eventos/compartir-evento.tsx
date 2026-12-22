@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { Copy, MessageCircle, Share2 } from "lucide-react";
 import { enlaceWhatsApp } from "@/lib/comunidades/invitaciones";
-import { textoCompartirEvento } from "@/lib/comunidades/eventos/vista-evento";
+import { resumenEvento, textoCompartirEvento } from "@/lib/comunidades/eventos/vista-evento";
 import { EnlaceExterno } from "../enlace-externo";
 import { CLASE_BOTON_EVENTO } from "./estilos";
 
@@ -36,14 +36,8 @@ export function CompartirEvento({
     setPuedeCompartir(typeof navigator !== "undefined" && typeof navigator.share === "function");
   }, []);
 
-  const texto = textoCompartirEvento({
-    titulo,
-    comunidadNombre,
-    horario,
-    lugarNombre,
-    url,
-  });
-  const whatsapp = enlaceWhatsApp(texto);
+  const datos = { titulo, comunidadNombre, horario, lugarNombre };
+  const whatsapp = enlaceWhatsApp(textoCompartirEvento({ ...datos, url }));
 
   async function copiarEnlace(): Promise<void> {
     try {
@@ -56,7 +50,8 @@ export function CompartirEvento({
 
   async function compartirNativo(): Promise<void> {
     try {
-      await navigator.share({ title: titulo, text: texto, url });
+      // El texto va sin la direccion: varias apps juntan `text` y `url`, y saldria dos veces.
+      await navigator.share({ title: titulo, text: resumenEvento(datos), url });
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       await copiarEnlace();

@@ -8,7 +8,13 @@ import { DeleteAccountSection } from "./delete-account-section";
 import { SalirDeTodasSection } from "@/components/cuentas/salir-de-todas-section";
 import { CuentasGuardadasSection } from "@/components/cuentas/cuentas-guardadas-section";
 
-export default async function ConfiguracionPage() {
+interface ConfiguracionPageProps {
+  /** `eliminar`: la cuenta cuya baja quedo a medias al salir a identificarse. */
+  searchParams: Promise<{ eliminar?: string | string[] }>;
+}
+
+export default async function ConfiguracionPage({ searchParams }: ConfiguracionPageProps) {
+  const { eliminar } = await searchParams;
   const supabase = await createClient();
   const {
     data: { user },
@@ -98,7 +104,13 @@ export default async function ConfiguracionPage() {
           <LogoutSection agrupado userId={user.id} />
           {/* Solo con mas de una cuenta guardada en el telefono (cambio de cuenta). */}
           <SalirDeTodasSection agrupado />
-          <DeleteAccountSection key={user.id} agrupado userId={user.id} correo={user.email ?? null} />
+          <DeleteAccountSection
+            key={user.id}
+            agrupado
+            userId={user.id}
+            correo={user.email ?? null}
+            pendiente={typeof eliminar === "string" ? eliminar : undefined}
+          />
         </div>
       </section>
     </div>
