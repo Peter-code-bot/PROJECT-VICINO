@@ -5,7 +5,8 @@
  * devuelve como error tambien la peticion que cortamos con abort(). El latido de
  * presencia lo hace cada vez que la pantalla se oculta: Sentry recibia
  * «AbortError» sin que nada fallara. Lo que se corta por tiempo si es un fallo y
- * se sigue reportando, con su nombre.
+ * se sigue reportando, con su nombre. Una metrica de fondo no: nadie la espera, y
+ * deja un solo aviso por visita (VICINO-WEB-23).
  *
  * Tampoco lo son un corte de red del telefono ni la reseña repetida: la pantalla
  * ya lo dice y no hay nada que arreglar.
@@ -22,9 +23,18 @@ import { cargarReal } from "../pruebas/cargar-real";
 
 const requerir = createRequire(import.meta.url);
 
-type Item = [{ type: string }, { exception?: { values?: Array<{ value?: string }> }; transaction?: string }];
+type Evento = {
+  exception?: { values?: Array<{ value?: string }> };
+  message?: string;
+  level?: string;
+  contexts?: { supabase?: object };
+  transaction?: string;
+};
+type Item = [{ type: string }, Evento];
 
 let errores: string[] = [];
+/** Lo que llega como aviso, sin excepcion, con la consulta que lo provoco. */
+let avisos: Array<Pick<Evento, "level" | "message"> & { consulta?: object }> = [];
 /** El motivo con que se corto cada peticion. */
 let cortes: string[] = [];
 /** Las consultas que mandaron a Sentry su propia medicion de velocidad. */
@@ -36,7 +46,10 @@ before(async () => {
   (requerir("@sentry/nextjs") as Record<string, unknown>).makeFetchTransport = () => ({
     send: async ([, items]: [unknown, Item[]]) => {
       for (const [cabecera, evento] of items) {
-        if (cabecera.type === "event") errores.push(evento.exception?.values?.[0]?.value ?? "sin mensaje");
+        if (cabecera.type === "event" && evento.exception) errores.push(evento.exception.values?.[0]?.value ?? "sin mensaje");
+        if (cabecera.type === "event" && !evento.exception) {
+          avisos.push({ level: evento.level, message: evento.message, consulta: evento.contexts?.supabase });
+        }
         if (cabecera.type === "transaction") mediciones.push(evento.transaction ?? "sin nombre");
       }
       return { statusCode: 200 };
@@ -51,6 +64,7 @@ before(async () => {
 
 beforeEach(() => {
   errores = [];
+  avisos = [];
   cortes = [];
   mediciones = [];
 });
@@ -114,17 +128,19 @@ test("la reseña repetida no llega a Sentry; cualquier otra llave repetida si", 
   assert.deepEqual(errores, [llaveRepetida("reviews_pkey")]);
 });
 
-test("lo que si es un fallo se sigue reportando: tiempo agotado, un error de codigo y el rechazo de la base", async () => {
+test("lo que si es un fallo se sigue reportando: cada tiempo agotado, un error de codigo y el rechazo de la base", async () => {
   // Como los limites de la app. AbortSignal.timeout no mantiene vivo el proceso:
   // Node 22 (el de la CI) terminaba antes de que saltara y cancelaba las pruebas.
-  const limite = new AbortController();
-  setTimeout(() => limite.abort(new DOMException("agotado", "TimeoutError")), 5);
-  await supabaseCon(queEspera).from("products_services").select("id").abortSignal(limite.signal);
+  for (const tabla of ["products_services", "profiles"]) {
+    const limite = new AbortController();
+    setTimeout(() => limite.abort(new DOMException("VICINO_READ_TIMEOUT", "TimeoutError")), 5);
+    await supabaseCon(queEspera).from(tabla).select("id").abortSignal(limite.signal);
+  }
   await supabaseCon(async () => { throw new TypeError("e.token is undefined"); }).from("products_services").select("id");
   await supabaseCon(async () => Response.json({ code: "42501", message: "permission denied" }, { status: 403 })).from("products_services").select("id");
   await Sentry.flush(2_000);
   // Sentry no garantiza el orden en que entrega los eventos.
-  assert.deepEqual(errores.map((mensaje) => mensaje.split(":")[0]).sort(), ["TimeoutError", "TypeError", "permission denied"]);
+  assert.deepEqual(errores.map((mensaje) => mensaje.split(":")[0]).sort(), ["TimeoutError", "TimeoutError", "TypeError", "permission denied"]);
 });
 
 test("si otra pestaña robo el cerrojo de la sesion, la lectura fallo y se reporta aunque se llame AbortError", async () => {
@@ -205,8 +221,9 @@ const LIMITES: Array<[que: string, ruta: string, empezar: (modulo: never) => unk
   ["el toque de Comprar", "lib/atribucion/compra-panel-captura.ts", (m: { registrarToqueCompra: (p: string, k: string) => unknown }) => m.registrarToqueCompra(UUID, UUID), null, 4_000],
 ];
 
-// El latido sale cada 8 s: con mala señal mandaba un aviso tras otro mientras la web estuviera abierta (VICINO-WEB-23).
-test("las cuatro metricas que no contestan a tiempo se cortan, y avisan una sola vez por visita", async () => {
+// El latido sale cada 8 s: con mala señal mandaba un error tras otro mientras la web
+// estuviera abierta (VICINO-WEB-23). Sin excepcion, Replay no graba ni marca la sesion.
+test("las cuatro metricas que no contestan a tiempo se cortan, y dejan un solo aviso por visita, sin excepcion", async () => {
   for (const [que, ruta, empezar, espera, limite] of LIMITES) {
     const { modulo, entrar, pasar } = await montar<never>(ruta);
     void empezar(modulo);
@@ -217,5 +234,7 @@ test("las cuatro metricas que no contestan a tiempo se cortan, y avisan una sola
     assert.deepEqual(cortes, ["TimeoutError: VICINO_METRICA_TIMEOUT"], `${que}, a los ${limite / 1_000} s`);
   }
   await Sentry.flush(2_000);
-  assert.deepEqual(errores, ["TimeoutError: VICINO_METRICA_TIMEOUT"]);
+  assert.deepEqual(errores, []);
+  assert.deepEqual(avisos.map(({ level, message }) => ({ level, message })), [{ level: "warning", message: "TimeoutError: VICINO_METRICA_TIMEOUT" }]);
+  assert.ok(avisos[0]?.consulta, "el aviso dice que consulta fue");
 });

@@ -32,7 +32,6 @@
  */
 
 import type { makeFetchTransport, replayIntegration } from "@sentry/nextjs";
-import { METRICA_LENTA } from "./ruido-conocido";
 import { REDACTADO, esClaveDeUbicacion, pareceCoordenada } from "./saneo-coordenadas";
 import { sanearEvento, type EventoSaneable } from "./saneo-ubicacion";
 import { pareceUrl, sanearUrl, sanearUrlsIncrustadas } from "./saneo-url";
@@ -171,8 +170,7 @@ export function integracionSaneoDeReplay() {
  * blockAllMedia, como siempre. networkDetailAllowUrls vacio: ninguna cabecera
  * ni cuerpo de peticion entra al replay. useCompression false: la grabacion
  * llega al transporte como JSON para limpiarla (ver arriba); la comprime el
- * transporte. Una metrica lenta no enciende la grabacion: desde el primer error,
- * el SDK la sube cada 5 s, y quien tiene metricas lentas suele tener mala señal.
+ * transporte.
  */
 export function opcionesDeReplay(): OpcionesDeReplay {
   return {
@@ -182,7 +180,6 @@ export function opcionesDeReplay(): OpcionesDeReplay {
     useCompression: false,
     networkDetailAllowUrls: [],
     beforeAddRecordingEvent: sanearEventoDeGrabacion,
-    beforeErrorSampling: ({ exception }) => exception?.values?.[0]?.value !== METRICA_LENTA,
   };
 }
 

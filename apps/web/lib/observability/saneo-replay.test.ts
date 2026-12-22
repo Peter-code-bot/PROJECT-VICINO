@@ -385,16 +385,6 @@ test("opcionesDeReplay las acepta el replayIntegration real y no piden red ni co
   assert.deepEqual(integracion._initialOptions.networkDetailAllowUrls, []);
 });
 
-// Al primer error el SDK sube la grabacion y la sigue subiendo cada 5 s, justo a quien tiene mala señal (VICINO-WEB-23).
-test("una metrica que no contesto a tiempo no enciende la grabacion; un error de verdad si", () => {
-  const crearReplay = SentryNavegador.replayIntegration as unknown as (opciones: unknown) => unknown;
-  const { _initialOptions } = crearReplay(opcionesDeReplay()) as { _initialOptions: { beforeErrorSampling?: (evento: unknown) => boolean } };
-  const graba = (value: string) => _initialOptions.beforeErrorSampling?.({ exception: { values: [{ type: "Error", value }] } });
-  assert.equal(graba("TimeoutError: VICINO_METRICA_TIMEOUT"), false);
-  assert.equal(graba("TimeoutError: VICINO_READ_TIMEOUT"), true);
-  assert.equal(graba("e.token is undefined"), true);
-});
-
 test("sanearEventoDeGrabacion limpia URLs dentro de textos mas largos y no rompe el CSS", () => {
   const css = "/* tema */ .marca{text-align:center;border-radius:4px} .mapa{background:url(/mapa?lat=19.0414&lng=-98.2063)}";
   const evento = congelar({
