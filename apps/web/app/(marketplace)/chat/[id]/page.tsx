@@ -1,7 +1,8 @@
-import { redirect, notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
 import { cargarChat } from "@/lib/chat/cargar-chat";
+import { LISTA_SIN_ESE_CHAT } from "@/lib/chat/sin-ese-chat";
 import { ChatDeOtraCuenta } from "./chat-de-otra-cuenta";
 import { ChatWindow } from "./chat-window";
 import type { SalesSeed } from "@/hooks/use-deferred-sales";
@@ -39,7 +40,7 @@ export default async function ChatDetailPage({ params, searchParams }: Props) {
   // Cuando el access token esta vencido, getUser() lo REFRESCA y reescribe la
   // cookie. Cualquier consulta que salga a la vez que el refresco viaja con el
   // token viejo, se come un 401 y devuelve `data: null` — o sea que un chat
-  // legitimo acabaria en notFound() de forma intermitente, y solo para sesiones
+  // legitimo se daria por borrado de forma intermitente, y solo para sesiones
   // largas. Ese viaje extra es el precio de la correccion.
   const {
     data: { user },
@@ -55,7 +56,7 @@ export default async function ChatDetailPage({ params, searchParams }: Props) {
     // telefono: lo resuelve el cascaron en el navegador, sin consultar nada mas
     // aqui (D9). La llave lo rehace si cambian la cuenta activa o el chat.
     if (bandejaUnificadaActiva()) return <ChatDeOtraCuenta key={`${user.id}:${chatId}`} chatId={chatId} activa={user.id} />;
-    notFound();
+    redirect(LISTA_SIN_ESE_CHAT);
   }
   if (resultado.estado === "error") throw new Error(ERROR_DE_CARGA[resultado.motivo]);
 

@@ -377,16 +377,16 @@ El lado del navegador ya maneja todos estos estados.
   - **El cascarón usa la pista** si B sigue en la bóveda.
   - **Si no hay pista,** lee la fila de `chats` con el cliente de cada cuenta
     guardada; la RLS solo se la deja ver a quien participa.
-  - **Si nadie participa,** muestra la misma pantalla de no encontrado de hoy.
-    El cascarón es cliente y no llama a `notFound()` (la guía de Next 16 solo
-    lo documenta en Server Components, funciones de servidor y Route
-    Handlers): pinta el componente de `app/not-found.tsx`, que no usa hooks.
-    El desvío va en `page.tsx:73` y `:77`.
+  - **Si nadie participa,** abre la lista de chats con «Esa conversación ya no
+    está disponible.» (`lib/chat/sin-ese-chat.ts`). Hasta el 22-dic-2026
+    enseñaba la pantalla de no encontrado; a un aviso viejo, de alguien que ya
+    se dio de baja, no le servía.
   - **La forma de la respuesta no cambia según exista el chat o no,** así que
     no se filtra nada que hoy no se filtre. Lo que sí cambia con el
     interruptor encendido: cualquier id que A no puede leer, exista o no,
-    responde 200 con el cascarón en lugar de 404.
-- **Con el interruptor apagado,** `notFound()` queda igual que hoy.
+    responde 200 con el cascarón en lugar de mandar a la lista.
+- **Con el interruptor apagado,** la página manda directo a la lista, con el
+  mismo aviso.
 
 ### D10. `ChatWindow` recibe la cuenta por contexto
 
@@ -628,7 +628,7 @@ Decidida por recomendación el 21-dic; la revisan Pedro y Alejandro.
 | Chat como B, enviar | Red | La misma falla optimista de hoy (se deshace el mensaje; el texto se pierde salvo con fotos) | Nada cambió |
 | Chat como B, fotos | Falla la subida | El mismo aviso de hoy | Se borran las rutas subidas (`chat-window.tsx:373`) |
 | Chat como B | B sale de la bóveda | «Esa cuenta ya no está en este teléfono.» | Cliente de B soltado |
-| Cascarón | Ninguna cuenta guardada participa | La pantalla de no encontrado de hoy | Nada |
+| Cascarón | Ninguna cuenta guardada participa | La lista de chats, con «Esa conversación ya no está disponible.» | Nada |
 | Llavero | Cambio en curso | Nada | Usa el token vigente si aún vive; reintenta al terminar el cambio |
 | Llavero | Sin red al refrescar, con el token aún vigente | Nada | Usa el token vigente; reintento a los 30 s, 1, 2 y 5 min |
 | Llavero | Sin `navigator.locks` | Nada | Mutex por pestaña; Sentry `warning` |

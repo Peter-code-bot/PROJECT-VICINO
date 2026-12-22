@@ -326,7 +326,8 @@ export default async function SearchPage({ searchParams }: Props) {
   // hay filtro de categoria. Cuando hay categoria, el orden lo decide
   // primero el tier (primary > secondary) y dentro de cada tier se aplica
   // el sort user-seleccionado (price_asc/desc, most_sold, default
-  // created_at desc) via sortFn. Tier ordering prevalece sobre sort.
+  // created_at desc) via sortFn. Tier ordering prevalece sobre sort, salvo
+  // por cercania, que manda sola.
   //
   // Tipos: derivamos ProductsData del retorno inferido de supabase-js
   // (.select(...) preserva el shape de columnas seleccionadas) para no
@@ -430,7 +431,8 @@ export default async function SearchPage({ searchParams }: Props) {
     primaryGroup.sort(sorter);
     secondaryGroup.sort(sorter);
 
-    const fullRanking = [...primaryGroup, ...secondaryGroup];
+    // Por cercania manda la distancia, sea la categoria principal o no.
+    const fullRanking = orden === "nearest" ? allProducts : [...primaryGroup, ...secondaryGroup];
     totalCount = fullRanking.length;
     products = fullRanking.slice(offset, offset + PAGE_SIZE);
   }
