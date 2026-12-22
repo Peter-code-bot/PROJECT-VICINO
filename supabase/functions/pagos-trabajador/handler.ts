@@ -53,9 +53,9 @@ export function crearManejadorTrabajador(deps: DepsTrabajador): (req: Request) =
     }
 
     // 2. Antes de vencer, se pregunta como va el pago de las que ya tienen uno: el banco pudo apartar el monto y el
-    // aviso perderse. De la de plazo mas viejo a la mas nueva, que es como las toma vencer_ordenes: asi el
-    // presupuesto se gasta primero en las que vencen en esta pasada. Si la lista falla, lo demas sigue; el error sale
-    // al final.
+    // aviso perderse. De la de plazo mas viejo a la mas nueva: asi el presupuesto se gasta primero en las que vencen
+    // en esta pasada. Las que ya fallaron al vencer tambien quedan al frente, porque la lista no las distingue
+    // (design sec. 8). Si la lista falla, lo demas sigue; el error sale al final.
     let fallo: unknown = null;
     let porVencer: PagoDeOrden[] = [];
     if (queda()) {
