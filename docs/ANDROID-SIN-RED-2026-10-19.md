@@ -119,10 +119,18 @@ modo avión, abrir → "Sin conexión" sin esperar al splash.
   no puede quitarlo (prueba 1: `offline.html` a los 1.1 s del arranque, el splash se quita a los
   ~17 s). Arreglarlo es nativo (por ejemplo, quitar el splash desde `MainActivity` cuando la URL
   cargada es la de error).
+  - *Nota del 21-dic-2026.* Hecho: en Android lo quita `SplashSinRed.java` en cuanto carga la
+    página local; en iPhone, la propia `dist/offline.html`, que allí sí tiene puente. Va en la
+    próxima versión de cada tienda. Sin probar en un teléfono ni en un emulador
+    (`docs/PUBLICAR-APPS-2026-12-21.md`).
 - **A revisar antes del AAB 10:** Capacitor también carga `errorPath` desde
   `onReceivedHttpError`, o sea con cualquier 4xx/5xx del documento principal: un 404 o un 500
   de la web podría acabar en "Sin conexión". Leído en `BridgeWebViewClient`, **sin reproducir**
   (a un invitado las rutas inexistentes le dan 307 a `/login`, no 404). Con el SW delante
   probablemente tampoco salta, por lo mismo que `onReceivedError`.
+  - *Nota del 21-dic-2026.* Vuelto a leer en la 8.4.3, todavía sin reproducir. En Android sí pasa
+    sin SW (primer arranque o datos borrados): `onReceivedHttpError` no mira el código, así que un
+    503 del servidor sale como "Sin conexión", y Reintentar vuelve a pedir la portada. En iPhone
+    no: Capacitor solo carga la página local si falla la red. No se cambió.
 - El paso 2 del protocolo de la Fase 2 hay que hacerlo con los datos de la app borrados (o
   recién instalada) para probar `errorPath`; con el SW instalado se prueba el arreglo web.
