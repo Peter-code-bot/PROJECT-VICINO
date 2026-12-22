@@ -17,7 +17,7 @@ async function sha256(path) {
 const safeCode = error => error instanceof MediaError && /^[A-Z0-9_]{1,64}$/.test(error.code) ? error.code : 'WORKER_ERROR';
 const log = (job, code) => console.log(JSON.stringify({ job_id: job, code }));
 
-export async function processJob(api, job, { signal, ffmpeg = 'ffmpeg', ffprobe = 'ffprobe', logger = log } = {}) {
+export async function processJob(api, job, { signal, ffmpeg = 'ffmpeg', ffprobe = 'ffprobe', logger = log, cleanupWaits = [2_000, 10_000] } = {}) {
   const paths = canonicalJob(job);
   const jobSignal = AbortSignal.any([AbortSignal.timeout(5 * 60_000), ...(signal ? [signal] : [])]);
   const directory = await mkdtemp(join(tmpdir(), 'vicino-media-'));
@@ -28,16 +28,28 @@ export async function processJob(api, job, { signal, ffmpeg = 'ffmpeg', ffprobe 
   async function finish(status, size = null, duration = null, code = null) {
     return api.rpc('finish_product_video_job', { p_job_id: job.id, p_lease_id: job.lease_id, p_status: status, p_output_size: size, p_duration: duration, p_error_code: code }, jobSignal);
   }
+  // The row is only removed together with its account: 'gone' means nobody can use, or later collect, these files.
+  async function currentStatus() {
+    try { return (await api.job(job.id)).status; } catch (error) {
+      if (safeCode(error) === 'JOB_NOT_FOUND') return 'gone';
+      throw error;
+    }
+  }
   // Never delete if a ready commit is ambiguous or another lease could be adopting the immutable output.
+  // GC works from rows, so files whose row is gone get no later chance: retry here, reading the status every time.
   async function cleanupTerminal() {
-    try {
-      const current = await api.job(job.id);
-      if (['failed', 'cancelled'].includes(current.status)) {
-        await api.remove('product-media', [paths.output, paths.thumb]);
-        await api.remove('media-processing', [paths.input]);
-        await api.rpc('mark_product_video_input_deleted', { p_job_id: job.id });
-      }
-    } catch { logger(job.id, 'CLEANUP_DEFERRED'); }
+    for (const wait of [0, ...cleanupWaits]) {
+      if (wait) await delay(wait, undefined, { signal }).catch(() => {});
+      try {
+        if (['failed', 'cancelled', 'gone'].includes(await currentStatus())) {
+          await api.remove('product-media', [paths.output, paths.thumb]);
+          await api.remove('media-processing', [paths.input]);
+          await api.rpc('mark_product_video_input_deleted', { p_job_id: job.id });
+        }
+        return;
+      } catch { /* next attempt, or deferred below */ }
+    }
+    logger(job.id, 'CLEANUP_DEFERRED');
   }
   try {
     await api.download('media-processing', paths.input, input, INPUT_MAX, Number(job.input_size), jobSignal);

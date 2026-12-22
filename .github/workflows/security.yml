@@ -298,6 +298,13 @@ jobs:
           node scripts/test-native-video.mjs
           node scripts/test-video-upload.cjs
 
+      # Proceso que convierte los videos, sin ffmpeg: que limites acepta, que
+      # solo toca sus propias rutas y que, si la cuenta se borra mientras
+      # convierte, retira lo que alcanzo a subir. Con ffmpeg se corre a mano
+      # (ver workers/product-media/README.md).
+      - name: Proceso de video del producto
+        run: node --test workers/product-media/api.test.mjs
+
       # review-media y avatars ya no se listan sin sesion: cada cuenta lee solo
       # su carpeta. El avatar sigue subiendo con upsert y la resena retira sus
       # fotos con remove(); las fotos se ven por su URL publica, sin RLS.
