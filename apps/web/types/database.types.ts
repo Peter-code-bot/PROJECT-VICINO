@@ -5178,12 +5178,12 @@ export type Database = {
         Args: { p_community_id: string }
         Returns: boolean
       }
-      estado_confirmacion_legal: {
-        Args: Record<PropertyKey, never>
-        Returns: Json
-      }
       establecer_publicacion_guardada: {
         Args: { p_guardada: boolean; p_post_id: string }
+        Returns: Json
+      }
+      estado_confirmacion_legal: {
+        Args: Record<PropertyKey, never>
         Returns: Json
       }
       estado_cuota_fundacion: {
@@ -7589,6 +7589,7 @@ export type Database = {
         | "message"
         | "review"
         | "community_post"
+        | "community_event"
       request_status: "open" | "closed" | "expired"
       review_type: "buyer_to_seller" | "seller_to_buyer"
       sale_status:
@@ -7772,6 +7773,7 @@ export const Constants = {
         "message",
         "review",
         "community_post",
+        "community_event",
       ],
       request_status: ["open", "closed", "expired"],
       review_type: ["buyer_to_seller", "seller_to_buyer"],

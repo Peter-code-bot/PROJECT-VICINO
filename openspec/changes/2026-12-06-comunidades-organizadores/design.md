@@ -151,6 +151,16 @@ cliente, igual que `centro_fundacion`; ninguna recibe grant: se leen por RPC.
   asistentes de algo que nadie decidio. Cancelar es solo `cancelar_evento_comunidad`: el
   mando, o un admin o moderador global de VICINO (los mismos roles que ya pueden borrar
   publicaciones).
+- **El evento se modera tambien por su id** (21-dic). Es un tipo de contenido reportable
+  (`reports.target_type = 'community_event'`): boton en su pagina para quien tiene sesion,
+  cola propia en `/admin/moderation/community-events` y las mismas acciones que el resto
+  (ocultar, restaurar, resolver, desestimar), con hilo o sin el. Ocultarlo o restaurarlo
+  por su id mueve tambien su hilo, y al reves, para que las dos marcas no se contradigan;
+  si el hilo se borra, sus reportes abiertos pasan al evento. Se reporta solo lo que
+  `detalle_evento` le ensena a quien reporta. Migraciones `20261221203500` y
+  `20261221203600`.
+- **Sin sesion, un evento cancelado** conserva su pagina (quien tenga el enlace ve que ya
+  no se hace), pero sin direccion ni punto del mapa, tampoco en el `.ics`.
 - **El muro** pide `eventos_de_publicaciones(post_ids[])` para pintar la tarjeta del evento
   dentro de su publicacion, sin cambiar `feed_muro_comunidad`. Arriba del muro va la
   tarjeta del proximo evento, y hay una lista `/comunidades/[id]/eventos` y una pagina

@@ -17,6 +17,7 @@ import {
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 
 type ErrorPostgrest = { code?: string; message?: string };
+type ResultadoModeracion = { error?: string; success?: boolean };
 
 const MODERATION_TARGET: Record<ReportTargetType, string> = {
   listing: "product",
@@ -24,6 +25,7 @@ const MODERATION_TARGET: Record<ReportTargetType, string> = {
   message: "message",
   user: "profile",
   community_post: "community_post",
+  community_event: "community_event",
 };
 
 async function requireAdminSafe() {
@@ -39,6 +41,11 @@ function mensajeErrorModeracion(
   accion: string,
   fallback: string,
 ): string {
+  // Una regla del equipo, no un fallo: quien modera no decide sobre lo suyo.
+  if (error.message?.includes("contenido propio")) {
+    return "No puedes moderar tu propio contenido. Pídeselo a otra persona del equipo.";
+  }
+
   Sentry.captureException(error, {
     tags: { action: accion },
     contexts: { supabase: { code: error.code } },
@@ -295,72 +302,67 @@ export async function unsuspendUser(userId: string, claveDeSeguridad?: string) {
   return { success: true };
 }
 
-export async function unhideListing(listingId: string) {
+/**
+ * Oculta o restaura un contenido por su id. Las cuentas no pasan por aqui:
+ * suspender y restaurar personas es de admin y pide la clave.
+ */
+async function setContentHidden(
+  targetType: Exclude<ReportTargetType, "user">,
+  targetId: string,
+  hidden: boolean,
+  accion: string,
+  fallback: string,
+): Promise<ResultadoModeracion> {
   const ctx = await requireAdminOrModerator();
   if (!ctx) return { error: "No autorizado" };
 
   const rate = await enforce(writeRateLimit, `write:${ctx.user.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const parsedId = moderateTargetIdSchema.safeParse(listingId);
+  const parsedId = moderateTargetIdSchema.safeParse(targetId);
   if (!parsedId.success) {
-    return { error: parsedId.error.issues[0]?.message ?? "Publicación inválida" };
+    return { error: parsedId.error.issues[0]?.message ?? "Contenido inválido" };
   }
 
   const { error } = await ctx.supabase.rpc("moderate_set_content_hidden", {
-    p_target_type: "product",
-    p_target_id: parsedId.data,
-    p_hidden: false,
-  });
-
-  if (error) {
-    return {
-      error: mensajeErrorModeracion(error, "unhideListing", "No se pudo restaurar el producto."),
-    };
-  }
-
-  await revalidatePath("/admin/moderation");
-  return { success: true };
-}
-
-async function setCommunityPostHidden(postId: string, hidden: boolean) {
-  const ctx = await requireAdminOrModerator();
-  if (!ctx) return { error: "No autorizado" };
-
-  const rate = await enforce(writeRateLimit, `write:${ctx.user.id}`);
-  if (!rate.ok) return { error: rate.error };
-
-  const parsedId = moderateTargetIdSchema.safeParse(postId);
-  if (!parsedId.success) {
-    return { error: parsedId.error.issues[0]?.message ?? "Publicación inválida" };
-  }
-
-  const { error } = await ctx.supabase.rpc("moderate_set_content_hidden", {
-    p_target_type: MODERATION_TARGET.community_post,
+    p_target_type: MODERATION_TARGET[targetType],
     p_target_id: parsedId.data,
     p_hidden: hidden,
   });
-
-  if (error) {
-    return {
-      error: mensajeErrorModeracion(
-        error,
-        hidden ? "hideCommunityPost" : "unhideCommunityPost",
-        "No se pudo actualizar la publicación.",
-      ),
-    };
-  }
+  if (error) return { error: mensajeErrorModeracion(error, accion, fallback) };
 
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
 
-export async function hideCommunityPost(postId: string) {
-  return setCommunityPostHidden(postId, true);
+export async function unhideListing(listingId: string): Promise<ResultadoModeracion> {
+  return setContentHidden("listing", listingId, false, "unhideListing", "No se pudo restaurar el producto.");
 }
 
-export async function unhideCommunityPost(postId: string) {
-  return setCommunityPostHidden(postId, false);
+export async function unhideReview(reviewId: string): Promise<ResultadoModeracion> {
+  return setContentHidden("review", reviewId, false, "unhideReview", "No se pudo restaurar la reseña.");
+}
+
+export async function unhideMessage(messageId: string): Promise<ResultadoModeracion> {
+  return setContentHidden("message", messageId, false, "unhideMessage", "No se pudo restaurar el mensaje.");
+}
+
+export async function hideCommunityPost(postId: string): Promise<ResultadoModeracion> {
+  return setContentHidden("community_post", postId, true, "hideCommunityPost", "No se pudo ocultar la publicación.");
+}
+
+export async function unhideCommunityPost(postId: string): Promise<ResultadoModeracion> {
+  return setContentHidden(
+    "community_post",
+    postId,
+    false,
+    "unhideCommunityPost",
+    "No se pudo restaurar la publicación.",
+  );
+}
+
+export async function unhideCommunityEvent(eventId: string): Promise<ResultadoModeracion> {
+  return setContentHidden("community_event", eventId, false, "unhideCommunityEvent", "No se pudo restaurar el evento.");
 }
 
 // =============================================================================

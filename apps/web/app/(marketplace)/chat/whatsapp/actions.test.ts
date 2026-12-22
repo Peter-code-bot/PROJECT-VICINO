@@ -22,6 +22,8 @@ interface Opciones {
   permitir?: boolean;
   rpc?: Record<string, { data?: unknown; error?: { code?: string; message?: string } }>;
   envio?: Envio;
+  /** Lo que contesta Meta a la confirmacion de lectura; por defecto la acepta. */
+  lectura?: { ok: boolean; codigo: number | null; detalle: string | null };
   canal?: { phone_number_id: string } | null;
 }
 
@@ -70,7 +72,7 @@ async function cargar(o: Opciones = {}) {
         },
         marcarLeidoWhatsApp: async (_config: unknown, datos: unknown) => {
           lecturas.push(datos);
-          return { ok: true, codigo: null, detalle: null };
+          return o.lectura ?? { ok: true, codigo: null, detalle: null };
         },
       },
       "next/cache": { revalidatePath: revalidadas },
@@ -213,6 +215,32 @@ test("marcar leida: pone a cero en la base y manda la confirmacion de lectura co
   assert.deepEqual(f.lecturas, [{ phoneNumberId: "123456789012345", wamid: "wamid.ULTIMOENTRANTE00000000000" }]);
   assert.deepEqual(f.revalidadas.llamadas, [["/chat"]]);
   assert.deepEqual(f.cubetas, [`wa-leida:${NEGOCIO}`]);
+});
+
+const LEIDA_CON_ENTRANTE = { marcar_leida_conversacion_whatsapp: { data: "wamid.ULTIMOENTRANTE00000000000" } };
+
+test("marcar leida: si Meta la rechaza por el token o sus permisos, el aviso dice por que", async () => {
+  // Tabla «Authorization errors» de Meta y 131005, que significa lo mismo.
+  for (const codigo of [0, 3, 10, 190, 200, 230, 299, 131005]) {
+    const detalle = `HTTP 400: (#${codigo}) rechazo sintetico | fbtrace SINTETICO`;
+    const f = await cargar({ rpc: LEIDA_CON_ENTRANTE, lectura: { ok: false, codigo, detalle } });
+    // La conversacion queda leida igual: las palomitas son lo unico que falta.
+    assert.deepEqual(await f.acciones.marcarLeidaWhatsApp({ conversacionId: CONV }), { ok: true });
+    assert.deepEqual(f.sentry.captureMessage.llamadas, [
+      [
+        `WhatsApp rechazo la confirmacion de lectura (${codigo})`,
+        { level: "warning", tags: { action: "marcarLeidaWhatsApp", codigo: String(codigo) }, extra: { detalle } },
+      ],
+    ], `codigo ${codigo}`);
+  }
+});
+
+test("marcar leida: lo que no es del token (red, ritmo, mensaje viejo) no avisa", async () => {
+  for (const codigo of [null, 4, 100, 300, 131009, 131056]) {
+    const f = await cargar({ rpc: LEIDA_CON_ENTRANTE, lectura: { ok: false, codigo, detalle: "sintetico" } });
+    assert.deepEqual(await f.acciones.marcarLeidaWhatsApp({ conversacionId: CONV }), { ok: true });
+    assert.equal(f.sentry.captureMessage.llamadas.length, 0, `codigo ${codigo}`);
+  }
 });
 
 test("marcar leida: sin entrantes, sin token o sin canal no habla con Meta; entrada invalida no toca la base; errores del RPC a Sentry salvo 42501", async () => {
