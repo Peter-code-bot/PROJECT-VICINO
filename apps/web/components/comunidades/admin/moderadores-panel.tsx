@@ -102,7 +102,7 @@ export function ModeradoresPanel({ communityId, padron, topeModeradores, error }
                   {esOwner && <Crown className="h-3.5 w-3.5 shrink-0 text-[color:var(--gold,#D4A853)]" aria-label="Administra" />}
                   {esMod && <Shield className="h-3.5 w-3.5 shrink-0 text-[color:var(--brand-hi)]" aria-label="Modera" />}
                 </div>
-                <p className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
+                <p suppressHydrationWarning className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
               </div>
               {!esOwner && (
                 <button

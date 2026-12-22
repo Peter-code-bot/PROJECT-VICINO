@@ -78,7 +78,7 @@ export function RequestCard({ data, category, onNavigate }: {
           {distance !== null ? <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" aria-hidden="true" />Aprox. {formatRequestDistance(distance)}</span> : <span>Solicitud pública</span>}
         </div>
         <div className="mt-1 flex h-4 items-center justify-between gap-1 text-[10.5px] product-card-muted">
-          <span className="inline-flex min-w-0 items-center gap-1 truncate"><Clock className="h-3 w-3 shrink-0" aria-hidden="true" />{data.created_at ? formatRelativeTime(data.created_at) : "Reciente"}</span>
+          <span suppressHydrationWarning className="inline-flex min-w-0 items-center gap-1 truncate"><Clock className="h-3 w-3 shrink-0" aria-hidden="true" />{data.created_at ? formatRelativeTime(data.created_at) : "Reciente"}</span>
           {responses !== null && <span className="inline-flex shrink-0 items-center gap-1" aria-label={`${responses} ${responses === 1 ? "oferta" : "ofertas"}`}><MessageSquare className="h-3 w-3" aria-hidden="true" />{responses > 999 ? new Intl.NumberFormat("es-MX", { notation: "compact", maximumFractionDigits: 1 }).format(responses) : responses} {responses === 1 ? "oferta" : "ofertas"}</span>}
         </div>
       </div>

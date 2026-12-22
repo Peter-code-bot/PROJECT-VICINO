@@ -260,7 +260,7 @@ export function ComunidadMiembrosDrawer({
                           <Shield className="h-3.5 w-3.5 shrink-0 text-[color:var(--brand-hi)]" aria-label="Modera" />
                         )}
                       </div>
-                      <p className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
+                      <p suppressHydrationWarning className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
                     </div>
                   </li>
                 ))}
