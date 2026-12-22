@@ -15,8 +15,8 @@ import test from "node:test";
 import ts from "typescript";
 import { WEB } from "./pruebas/cargar-real";
 
-/** 800 835 4324, 55 1234 5678 o 2221234567. */
-const TELEFONO = /(?<!\d)(\d{3}[ -]\d{3}[ -]|\d{2}[ -]\d{4}[ -]|\d{6})\d{4}(?!\d)/;
+/** 800 835 4324, (222) 123 45 67, 222.123.4567, 55 1234 5678, 2221234567 o +522221234567. */
+const TELEFONO = /(?<!\d)(?:521?)?(?:\d{10}|(?:\d{3}(?:\) ?|[ .-])\d{3}|\d{2}(?:\) ?|[ .-])\d{4})[ .-]\d{2}[ .-]?\d{2})(?!\d)/;
 
 /** Las lineas con un telefono que Safari convertiria en enlace. */
 function telefonosSueltos(codigo: string): number[] {
@@ -44,10 +44,17 @@ test("la guardia distingue el telefono suelto del que ya es enlace", () => {
     ["suelto", "<p>\n  Tel. 800 835 4324.\n</p>", [2]],
     ["con lada de dos cifras", "<p>55 1234 5678</p>", [1]],
     ["sin espacios", "<p>Llama al 2221234567</p>", [1]],
+    ["con la lada entre paréntesis", "<p>Tel. (222) 123 4567</p>", [1]],
+    ["con puntos", "<p>222.123.4567</p>", [1]],
+    ["con el final de dos en dos", "<p>222 123 45 67</p>", [1]],
+    ["con lada de dos cifras y el final de dos en dos", "<p>55 1234 56 78</p>", [1]],
+    ["con el prefijo de México, todo junto", "<p>+522221234567</p>", [1]],
     ["en un enlace", '<p>Tel. <a href="tel:8008354324">800 835 4324</a>.</p>', []],
     ["en negritas dentro de un enlace", '<a href="tel:8008354324"><b>800 835 4324</b></a>', []],
     ["de ejemplo en un campo", '<input placeholder="222 123 4567" />', []],
     ["una fecha y un precio", "<p>2026-12-22, de 100 a 2000 pesos</p>", []],
+    ["una fecha con hora, un periodo y unas coordenadas", "<p>22.12.2026 10:30, de 2025 a 2026, 19.0413, -98.2062</p>", []],
+    ["números más largos", "<p>1234 5678 9012 3456 y 123456789012345678</p>", []],
   ];
   for (const [nombre, jsx, lineas] of casos) {
     assert.deepEqual(telefonosSueltos(`export const p = () => ${jsx};`), lineas, nombre);
