@@ -173,6 +173,11 @@ async function test() {
     await invoke("updateProductFull", PRODUCT_ID, form({ titulo: "Otro titulo" }));
     assert.equal(state.record.descripcion, "Texto anterior"); assert.equal(state.record.estado, "bueno");
   });
+  await run("editar con la entrega vacía conserva la guardada", async () => {
+    state.record.tipo_entrega = "ambos";
+    await invoke("updateProductFull", PRODUCT_ID, form({ titulo: "Otro titulo", tipo_entrega: "" }));
+    assert.equal(state.record.titulo, "Otro titulo"); assert.equal(state.record.tipo_entrega, "ambos");
+  });
   await run("editar descripción de espacios la limpia y conserva estado omitido", async () => {
     await invoke("updateProductFull", PRODUCT_ID, form({ descripcion: "   " }));
     assert.equal(state.record.descripcion, ""); assert.equal(state.record.estado, "bueno");
