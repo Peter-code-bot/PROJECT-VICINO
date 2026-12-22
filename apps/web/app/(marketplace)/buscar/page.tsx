@@ -19,6 +19,13 @@ import { getViewerUniversity, getUniversitySellerIds } from "@/lib/university-da
 import { usuarioOInvitado } from "@/lib/session-auth";
 
 const PAGE_SIZE = 20;
+/** Los vendedores que se enseñan arriba de los resultados. */
+const VENDEDORES_A_LA_VISTA = 4;
+/**
+ * De cuantos vendedores que coinciden se buscan tambien sus publicaciones. Sus
+ * ids viajan en la direccion de la consulta, asi que alguno tiene que ser el tope.
+ */
+const VENDEDORES_QUE_COINCIDEN = 100;
 
 /**
  * lat/lng de la URL (boton «Cerca»), validados y a 4 decimales (~11 m), igual
@@ -150,10 +157,17 @@ export default async function SearchPage({ searchParams }: Props) {
 
   if (params.q) {
     // Buscamos vendedores que coincidan con la búsqueda (ignorando acentos)
+    //
+    // Se piden mas de los que se enseñan: con 4 aqui, las publicaciones del
+    // quinto que coincidia no salian. Y con orden fijo, para que no cambien de
+    // una pagina a otra: primero quien vende, y luego como en /buscar/usuarios.
     try {
     const { data: sellers, error: sellersError } = await consultaSellers()
       .or(publicProfileSearchFilter(params.q))
-      .limit(4);
+      .order("es_vendedor", { ascending: false, nullsFirst: false })
+      .order("average_rating", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: true })
+      .limit(VENDEDORES_QUE_COINCIDEN);
 
     // El error se reporta en vez de descartarse. Esta consulta pedia una
     // columna avatar_url que no existe en profiles (es foto), asi que
@@ -166,8 +180,9 @@ export default async function SearchPage({ searchParams }: Props) {
     }
 
     if (sellers) {
-      topUsers = universityOnly ? sellers.filter(s => universitySellerIds.includes(s.id)) : sellers;
-      sellerIds = topUsers.map((s) => s.id);
+      const coinciden = universityOnly ? sellers.filter(s => universitySellerIds.includes(s.id)) : sellers;
+      topUsers = coinciden.slice(0, VENDEDORES_A_LA_VISTA);
+      sellerIds = coinciden.map((s) => s.id);
     }
     } catch (error) {
       sellersFailure = catalogFailure(error);
@@ -333,6 +348,19 @@ export default async function SearchPage({ searchParams }: Props) {
   // (.select(...) preserva el shape de columnas seleccionadas) para no
   // romper el binding tipado al ProductCard mas abajo.
 
+  // Lo mas reciente primero y, en la misma fecha, por id. Es el orden de entrada
+  // y tambien el desempate de los demas: dos publicaciones con el mismo precio
+  // cambiaban de lugar entre paginas, y una salia dos veces y otra ninguna.
+  // La fecha admite nulo, y una fila sin fecha no tiene antiguedad que comparar:
+  // va al final. Compararla a secas la colaba en cabeza, porque
+  // `null < "2026-..."` es true.
+  const masReciente = (a: ProductRow, b: ProductRow): number => {
+    if (a.created_at === b.created_at) return a.id < b.id ? 1 : -1;
+    if (a.created_at === null) return 1;
+    if (b.created_at === null) return -1;
+    return a.created_at < b.created_at ? 1 : -1;
+  };
+
   // Helper sortFn: comparador segun el sort param. Mismas keys que el
   // .order() de la rama no-category, asi un slug sin category y un slug
   // con category producen ordenes equivalentes DENTRO de cada tier para
@@ -350,25 +378,15 @@ export default async function SearchPage({ searchParams }: Props) {
       case "price_desc": {
         const pa = a.precio == null ? null : Number(a.precio);
         const pb = b.precio == null ? null : Number(b.precio);
-        if (pa === null && pb === null) return 0;
+        if (pa === pb) return masReciente(a, b);
         if (pa === null) return 1;
         if (pb === null) return -1;
         return sort === "price_asc" ? pa - pb : pb - pa;
       }
       case "most_sold":
-        return Number(b.ventas_count ?? 0) - Number(a.ventas_count ?? 0);
-      default: {
-        // created_at desc: el mas reciente primero. La columna admite nulo,
-        // y una fila sin fecha no tiene antiguedad que comparar: va al final,
-        // igual que las publicaciones sin precio de arriba. Compararla a
-        // secas la colaba en cabeza, porque `null < "2026-..."` es true.
-        const fa = a.created_at;
-        const fb = b.created_at;
-        if (fa === null && fb === null) return 0;
-        if (fa === null) return 1;
-        if (fb === null) return -1;
-        return fa < fb ? 1 : -1;
-      }
+        return Number(b.ventas_count ?? 0) - Number(a.ventas_count ?? 0) || masReciente(a, b);
+      default:
+        return masReciente(a, b);
     }
   };
 
@@ -405,10 +423,14 @@ export default async function SearchPage({ searchParams }: Props) {
         // las publicaciones que no tienen el contador puesto.
         query = query.order("ventas_count", { ascending: false, nullsFirst: false });
         break;
-      default:
-        // created_at tambien admite nulo (DEFAULT now()). Lo mas reciente no
-        // puede ser lo que no tiene fecha.
-        query = query.order("created_at", { ascending: false, nullsFirst: false });
+    }
+    // El mismo desempate que masReciente, y el orden de entrada. created_at
+    // tambien admite nulo (DEFAULT now()): lo mas reciente no puede ser lo que
+    // no tiene fecha. Por cercania ya se pidio arriba.
+    if (orden !== "nearest") {
+      query = query
+        .order("created_at", { ascending: false, nullsFirst: false })
+        .order("id", { ascending: false });
     }
 
     const res = await query.range(offset, offset + PAGE_SIZE - 1);
@@ -437,8 +459,12 @@ export default async function SearchPage({ searchParams }: Props) {
     products = fullRanking.slice(offset, offset + PAGE_SIZE);
   }
   } catch (error) {
-    searchFailure = universityOnly && universityFailure ? universityFailure : catalogFailure(error);
-    Sentry.captureException(error, { tags: { surface: "buscar", query: "products" } });
+    // PGRST103: la pagina pedida queda mas alla del total (un enlace viejo, o la
+    // lista se acorto). No fallo nada: ahi no hay resultados.
+    if ((error as { code?: unknown } | null)?.code !== "PGRST103") {
+      searchFailure = universityOnly && universityFailure ? universityFailure : catalogFailure(error);
+      Sentry.captureException(error, { tags: { surface: "buscar", query: "products" } });
+    }
   }
 
   const totalPages = searchFailure ? 0 : Math.ceil((totalCount ?? 0) / PAGE_SIZE);

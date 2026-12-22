@@ -77,7 +77,10 @@ export function SearchFilters({
       if (position !== undefined) setLocation({ source: locationSource, value: position });
       const params = new URLSearchParams(pendienteRef.current ?? searchParams.toString());
       // An old explicit GPS link must not override a newly saved/cleared zone.
-      if (params.has("lat") || params.has("lng") || params.has("radio")) {
+      // Y con otra zona la lista es otra: la página 3 de antes ya no dice nada.
+      // Solo en /buscar: la búsqueda de usuarios no depende de la zona.
+      const otraPagina = params.has("page") && window.location.pathname === "/buscar";
+      if (otraPagina || params.has("lat") || params.has("lng") || params.has("radio")) {
         updateParamsRef.current({ lat: undefined, lng: undefined, radio: undefined });
       }
     };
