@@ -532,7 +532,8 @@ async function main() {
     await procesarEvento({ rpc, proveedor, avisar: (a) => avisos.push(a) }, pendiente());
     const enviado = rpc.llamadas.find((l) => l.funcion === "aplicar_evento_pago")?.args.p_evento as EventoNormalizado;
     assert.equal(enviado.pago?.capturable, 1000);
-    assert.deepEqual({ ...enviado, pago: null }, { tipo: "reserva.autorizada", proveedor: "falso",
+    // Con el id de su fila del buzon, la base lo aplica una sola vez.
+    assert.deepEqual({ ...enviado, pago: null }, { eventoId: EV, tipo: "reserva.autorizada", proveedor: "falso",
       cuentaExternaId: "acct_falso_B", pagoExternoId: "pi_falso_B", pago: null, contracargo: null, cuenta: null });
     assert.deepEqual(avisos, ["inconsistencia"]);
 
@@ -540,11 +541,13 @@ async function main() {
     proveedor.fijarContracargo("dp_falso", { id: "dp_falso", monto: 15000, motivo: "fraudulent", estado: "perdido", fechaLimite: null });
     await procesarEvento({ rpc, proveedor }, pendiente({ tipo: "contracargo.cerrado", contracargo_id: "dp_falso" }));
     const cc = rpc.llamadas.filter((l) => l.funcion === "aplicar_evento_pago").at(-1)?.args.p_evento as EventoNormalizado;
+    assert.equal(cc.eventoId, EV);
     assert.equal(cc.contracargo?.estado, "perdido");
     assert.equal(cc.pagoExternoId, "pi_falso_B");
     proveedor.fijarCuenta("acct_falso_B", { estado: "restringida", puedeCobrar: false });
     await procesarEvento({ rpc, proveedor }, pendiente({ tipo: "cuenta.actualizada", objeto_id: "acct_falso_B" }));
     const cu = rpc.llamadas.filter((l) => l.funcion === "aplicar_evento_pago").at(-1)?.args.p_evento as EventoNormalizado;
+    assert.equal(cu.eventoId, EV);
     assert.deepEqual(cu.cuenta, { estado: "restringida", puedeCobrar: false });
     assert.equal(cu.pagoExternoId, null);
   });

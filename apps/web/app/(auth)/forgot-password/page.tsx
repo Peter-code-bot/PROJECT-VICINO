@@ -1,28 +1,49 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { requestPasswordReset } from "../actions";
 import { conTope, esTope } from "@/lib/auth/con-tope";
 import { useSearchParams } from "next/navigation";
-import { useCorreoAuth, hrefAuth } from "@/lib/auth/contexto-temporal";
+import { guardarCorreoAuth, useCorreoAuth, hrefAuth } from "@/lib/auth/contexto-temporal";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
+import { ENLACE_VENCIDO } from "@/lib/auth/mensaje-error-login";
+import { createClient } from "@/lib/supabase/client";
 import { Suspense } from "react";
 
 function ForgotPasswordForm() {
-  const [email, setEmail] = useCorreoAuth();
-  const destino = destinoAutenticadoSeguro(useSearchParams().get("next"));
+  const [correoDeSesion, setCorreoDeSesion] = useState("");
+  const [email, setEmail] = useCorreoAuth(correoDeSesion);
+  const searchParams = useSearchParams();
+  const destino = destinoAutenticadoSeguro(searchParams.get("next"));
+  const enlaceVencido = searchParams.get("error") === ENLACE_VENCIDO;
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
+
+  // Quien llega de un enlace vencido con la sesion abierta no tiene que escribir
+  // su correo: se propone el de su cuenta y se puede cambiar.
+  useEffect(() => {
+    if (!enlaceVencido) return;
+    let vigente = true;
+    createClient().auth.getSession().then(({ data }) => {
+      if (vigente) setCorreoDeSesion(data.session?.user.email ?? "");
+    }).catch(() => { /* Sin propuesta: lo escribe. */ });
+    return () => { vigente = false; };
+  }, [enlaceVencido]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (submittingRef.current) return;
     submittingRef.current = true;
     setError("");
+    setSent(false);
     setLoading(true);
+    // El aviso ya cumplio. En la app la pantalla sigue montada: si el motivo se
+    // quedara en la direccion, el siguiente enlace vencido no la cambiaria y la
+    // persona no se enteraria.
+    if (enlaceVencido) window.history.replaceState(null, "", hrefAuth("/forgot-password", destino));
     try {
     // /auth/callback is the CLIENT loader page (no code exchange happens
     // there; web hits this path only as an APK-shared legacy and gets a
@@ -42,6 +63,8 @@ function ForgotPasswordForm() {
       return;
     }
 
+    // Si el enlace nuevo tambien vence, en la app ya no hay que escribirlo.
+    guardarCorreoAuth(email);
     setSent(true);
     } catch (err) {
       setError(esTope(err)
@@ -61,7 +84,7 @@ function ForgotPasswordForm() {
           <p className="text-muted-foreground">Recuperar contraseña</p>
         </div>
 
-        {sent ? (
+        {sent && !enlaceVencido ? (
           <div className="space-y-4 text-center">
             <p className="text-sm">
               Si este correo puede recibir recuperación, encontrarás un enlace en <strong>{email}</strong>.
@@ -73,6 +96,13 @@ function ForgotPasswordForm() {
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
+            {enlaceVencido && (
+              <p role="status" className="rounded-md bg-[color:var(--brand-tint)] p-3 text-sm text-foreground shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
+                Ese enlace venció o ya se usó. {correoDeSesion
+                  ? "Pide otro aquí mismo; si era de otra cuenta, cambia antes el correo."
+                  : "Pide otro y te llegará a tu correo."}
+              </p>
+            )}
             {error && (
               <div className="rounded-md bg-[rgba(255,59,48,0.08)] p-3 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.25)]">
                 {error}

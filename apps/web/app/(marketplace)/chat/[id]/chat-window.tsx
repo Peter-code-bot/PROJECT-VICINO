@@ -40,6 +40,7 @@ import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 // El Button de components/ui; el de glisse (arriba) es el de la cabecera.
 import { Button as UiButton } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { posterUrl } from "@/lib/video-thumbnail";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -1011,7 +1012,7 @@ export function ChatWindow({
             {product.imagen_principal ? (
               <img src={posterUrl(product.imagen_principal)} alt="" className="h-full w-full object-cover" />
             ) : (
-              <span className="text-xs text-[color:var(--fg-muted)]">{product.titulo[0]}</span>
+              <span className="text-xs text-[color:var(--fg-muted)]">{inicialDeNombre(product.titulo, "")}</span>
             )}
           </div>
           <div className="min-w-0 flex-1">

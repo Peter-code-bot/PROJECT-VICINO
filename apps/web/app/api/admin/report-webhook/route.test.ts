@@ -20,14 +20,16 @@ async function conEntorno(valores: Record<string, string | undefined>, fn: () =>
   }
 }
 
-async function cargarWebhook(emails: unknown[]) {
+type Correo = { subject: string; html: string; urgent?: boolean };
+
+async function cargarWebhook(emails: unknown[], agotada?: string) {
   return cargarReal<RouteModule>("app/api/admin/report-webhook/route.ts", {
     stubs: {
       "@sentry/nextjs": { captureMessage: () => {}, captureException: () => {} },
       "@/lib/rate-limit": {
         reportIpRateLimit: null,
         getClientIp: () => "192.0.2.1",
-        check: async () => ({ success: true }),
+        check: async (_limite: unknown, cuota: string) => ({ success: cuota !== agotada }),
       },
       "@/lib/email/resend": {
         escapeHtml: (s: string | null | undefined) => s ?? "",
@@ -107,4 +109,59 @@ test("rechaza con 401 secretos invalidos o de distinta longitud y valida payload
     assert.equal(resOk.status, 200);
     assert.equal(emails.length, 1);
   });
+});
+
+/** Lo que manda la base al guardar un reporte. */
+const avisoDe = (reason: string, target_type = "listing") =>
+  new Request("https://vicinomarket.test/api/admin/report-webhook", {
+    method: "POST",
+    headers: { "x-webhook-secret": "secreto-webhook-prueba" },
+    body: JSON.stringify({
+      type: "INSERT",
+      table: "reports",
+      record: {
+        id: "00000000-0000-4000-8000-000000000001",
+        reporter_id: "00000000-0000-4000-8000-000000000002",
+        target_type,
+        target_id: "00000000-0000-4000-8000-000000000003",
+        reason,
+        description: null,
+        status: "pending",
+        created_at: "2026-12-22T12:00:00Z",
+      },
+    }),
+  });
+
+test("los correos de seguridad infantil llevan su propia cuota: los demas no se la gastan", async () => {
+  await conEntorno({ SUPABASE_WEBHOOK_SECRET: "secreto-webhook-prueba" }, async () => {
+    for (const [agotada, sale, espera] of [
+      ["webhook:192.0.2.1", "child_safety", "spam"],
+      ["webhook-urgente:192.0.2.1", "spam", "child_safety"],
+    ] as const) {
+      const emails: Correo[] = [];
+      const route = await cargarWebhook(emails, agotada);
+
+      const mandado = await route.POST(avisoDe(sale));
+      assert.equal(mandado.status, 200, agotada);
+      assert.deepEqual(emails.map((e) => e.urgent ?? false), [sale === "child_safety"]);
+
+      const frenado = await route.POST(avisoDe(espera));
+      assert.equal(frenado.status, 429, agotada);
+      assert.equal(frenado.headers.get("Retry-After"), "60");
+      assert.equal(emails.length, 1);
+    }
+  });
+});
+
+test("el correo urgente pide comprobar si el contenido ya se oculto, no lo da por hecho", async () => {
+  const emails: Correo[] = [];
+  await conEntorno({ SUPABASE_WEBHOOK_SECRET: "secreto-webhook-prueba" }, async () => {
+    const route = await cargarWebhook(emails);
+    for (const tipo of ["listing", "user"]) await route.POST(avisoDe("child_safety", tipo));
+  });
+  assert.equal(emails.length, 2);
+  for (const { html } of emails) {
+    assert.doesNotMatch(html, /auto-ocultado/);
+    assert.match(html, /Comprueba en el panel si ya está oculto/);
+  }
 });

@@ -63,8 +63,8 @@ export default async function CriticalReportsPage() {
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
           Reportes de seguridad infantil pendientes de denuncia ante autoridad
-          mexicana competente (Policía Cibernética / FGR). Los targets ya fueron
-          auto-ocultados.
+          mexicana competente (Policía Cibernética / FGR). Comprueba en la cola
+          de cada tipo si el contenido ya está oculto.
         </p>
       </div>
 

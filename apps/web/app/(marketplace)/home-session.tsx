@@ -39,6 +39,7 @@ import { homeSessionKey } from "@/lib/session-scope";
 import { SkeletonRejilla } from "@/components/shared/loading-skeletons";
 // Solo el tipo: el modulo es server-only y este componente es de cliente.
 import type { HomeSessionValue } from "@/lib/home-session-data";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 /**
  * La misma tabla que aplica getHomeSession en el servidor: cualquier valor
@@ -472,7 +473,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                       storeId={post.creador_id}
                       store={publicProfileName(post.profiles)}
                       storeAvatar={post.profiles.foto}
-                      letter={publicProfileName(post.profiles).charAt(0).toUpperCase()}
+                      letter={inicialDeNombre(publicProfileName(post.profiles))}
                       tier={(post.profiles.trust_level as TrustLevel) ?? "nuevo"}
                       cat={
                         // MP#08 #4 Fase 1A: nombre de la primary del pivote.
