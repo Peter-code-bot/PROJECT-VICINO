@@ -49,7 +49,7 @@ async function main() {
   const cliente = await paquete(`${comun}import {hydrateRoot} from 'react-dom/client';window.arrancar=()=>hydrateRoot(document.getElementById('root'),<Pagina/>,{onRecoverableError:e=>window.f.errores.push(String(e))});`, "browser");
 
   // Antes del contenido: el tema ya puesto (como next-themes) y un proveedor de mapas que anota y contesta a voluntad.
-  const cabeza = (tema: string) => `<script>window.f={tema:'${tema}',pedidos:[],errores:[],cambios:[],mayor:[],soltar:null,falla:false};
+  const cabeza = (tema: string, red: string) => `<script>Object.defineProperty(navigator,'connection',{value:{effectiveType:'${red}'}});window.f={tema:'${tema}',pedidos:[],errores:[],cambios:[],mayor:[],soltar:null,falla:false};
     new PerformanceObserver(l=>l.getEntries().forEach(e=>f.mayor.push(e.url))).observe({type:'largest-contentful-paint',buffered:true});
     document.documentElement.setAttribute('data-theme','${tema}');
     const png=new Promise(r=>{const c=document.createElement('canvas');c.width=1280;c.height=720;const x=c.getContext('2d');x.fillStyle='#8bd7f5';x.fillRect(0,0,1280,720);c.toBlob(r,'image/png')});
@@ -62,12 +62,12 @@ async function main() {
   let pasaron = 0;
   const pasa = (nombre: string) => { pasaron++; console.log(`PASS ${nombre}`); };
   try {
-    const abrir = async (tema = "light") => {
+    const abrir = async (tema = "light", red = "4g") => {
       const pagina = await navegador.newPage({ viewport: { width: 375, height: 812 } });
       pagina.setDefaultTimeout(8000);
       await pagina.addInitScript("window.__name=(x)=>x;");
       await pagina.route("**/*", (ruta: any) => ruta.request().isNavigationRequest()
-        ? ruta.fulfill({ contentType: "text/html; charset=utf-8", body: `<!doctype html><html lang="es"><meta name="viewport" content="width=device-width,initial-scale=1"><style>[hidden]{display:none!important}.absolute{position:absolute}.relative{position:relative}.inset-0{inset:0}.block{display:block}.aspect-video{aspect-ratio:16/9}.w-full{width:100%}.h-auto{height:auto}</style><body>${cabeza(tema)}<div id="root">${html}</div>${vigilar}</body></html>` })
+        ? ruta.fulfill({ contentType: "text/html; charset=utf-8", body: `<!doctype html><html lang="es"><meta name="viewport" content="width=device-width,initial-scale=1"><style>[hidden]{display:none!important}.absolute{position:absolute}.relative{position:relative}.inset-0{inset:0}.block{display:block}.aspect-video{aspect-ratio:16/9}.w-full{width:100%}.h-auto{height:auto}</style><body>${cabeza(tema, red)}<div id="root">${html}</div>${vigilar}</body></html>` })
         : ruta.abort());
       await pagina.goto("https://mapa-temprano.invalid");
       await pagina.addScriptTag({ content: cliente });
@@ -142,6 +142,14 @@ async function main() {
     await soltar(p); await pintada(p);
     estado = await f(p); assert.equal(estado.pedidos.length, 2); assert.equal(JSON.parse(estado.pedidos[1].cuerpo).theme, "dark");
     pasa("si la app iba a pedir otra imagen, se quita la adelantada y se pide la correcta");
+    await p.close();
+
+    // 6) Con una red lenta la app baja primero y pide el mapa al arrancar.
+    p = await abrir("light", "3g"); assert.equal((await f(p)).pedidos.length, 0); await expect(espera(p)).toBeVisible();
+    await arrancar(p); await expect.poll(async () => (await f(p)).pedidos.length).toBe(1);
+    await soltar(p); await pintada(p); await expect(espera(p)).toHaveCount(0);
+    estado = await f(p); assert.equal(estado.pedidos.length, 1); assert.equal(estado.pedidos[0].antes, false); assert.deepEqual(estado.errores, []);
+    pasa("con una red lenta no se adelanta: la app lo pide al arrancar, como siempre");
     await p.close();
 
     console.log(`Mapa temprano: ${pasaron}/${pasaron} PASS; proveedor sintetico`);

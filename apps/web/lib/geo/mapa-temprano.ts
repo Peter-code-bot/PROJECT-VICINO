@@ -11,7 +11,8 @@ import type { MapPreviewInput } from "./map-preview-cache";
  *
  * Con una red lenta no se adelanta. La imagen pesa mas de 700 KB y le quitaria red
  * al codigo: medido con «Slow 4G», la app tardaba 1.2 s mas en responder. Con 4G
- * normal arranca igual y el mapa se ve 2.6 s antes (22-dic-2026, 9 cargas de cada).
+ * normal tarda 0.1 s mas y el mapa se ve mas de 2 s antes (22-dic-2026, 17 cargas de
+ * cada una). Safari no dice como es la red: ahi se adelanta siempre.
  *
  * Solo corre al cargar la pagina entera. Al volver al inicio desde otra pantalla
  * React no ejecuta guiones, y la cache pide como siempre.
