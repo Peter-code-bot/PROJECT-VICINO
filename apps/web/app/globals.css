@@ -915,8 +915,13 @@ h1, h2, h3, h4, h5, h6 {
 
 @media (prefers-reduced-motion: reduce) {
   .esqueleto-demorado,
-  .esqueleto-demorado .skeleton {
+  .skeleton {
     animation: none;
+  }
+
+  /* La franja que corre, detenida, seria una mancha oscura a la derecha. */
+  .skeleton {
+    background: var(--muted);
   }
 }
 
