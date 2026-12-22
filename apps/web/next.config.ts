@@ -550,6 +550,10 @@ export default withSentryConfig(withBundleAnalyzer(withPWA(nextConfig)), {
   sourcemaps: {
     deleteSourcemapsAfterUpload: true,
   },
+  // Sube tambien los mapas de los trozos compartidos (static/chunks/1919-….js).
+  // Sin esto solo suben los de cada pagina, y un error que pasa por un trozo
+  // compartido llega minificado: no se sabe en que linea nuestra fue.
+  widenClientFileUpload: true,
   disableLogger: true,
   // Saca del bundle del navegador codigo que aqui no se usa nunca. El chunk
   // compartido pesa 277.979 B gzip y es el 73% de lo que se descarga en TODA

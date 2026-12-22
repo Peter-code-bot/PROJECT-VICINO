@@ -5,6 +5,7 @@ import { publicProfileName } from "@vicino/shared";
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { enlaceAlChat } from "@/lib/chat/entrada-chat";
 import { createClient } from "@/lib/supabase/client";
 import { Star, MessageCircle, Send, Loader2, User } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
@@ -191,10 +192,7 @@ export function OffersList({
                   {/* Owner action: Accept + Chat */}
                   {isOwner && isOpen && (
                     <Link
-                      href={`/chat?seller=${offer.seller_id}`}
-                      // Esa URL abre una conversacion al renderizarse en el
-                      // servidor: una precarga jamas debe ejecutarla.
-                      prefetch={false}
+                      {...enlaceAlChat({ vendedorId: offer.seller_id })}
                       data-interaccion-control="aceptar_y_chatear"
                       className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                     >

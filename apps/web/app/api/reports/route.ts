@@ -3,7 +3,8 @@
  *
  * Flujo:
  *   1. Verifica sesión autenticada.
- *   2. Rate limit: 10/hora por cuenta y 30/hora por IP, aplicado AQUÍ.
+ *   2. Rate limit: 10/hora por cuenta y 30/hora por IP, aplicado AQUÍ. El de
+ *      la cuenta lo cuenta también la base al guardar (20261221220500).
  *      Antes esta línea decía "aplicado por middleware.ts" y era falso: en
  *      Next 16 el middleware es proxy.ts, y proxy.ts solo cubre
  *      /auth/callback-server. La ruta llevaba desde su primer día sin ningún
@@ -27,6 +28,7 @@
  *   400 — payload inválido
  *   403 — self-report
  *   409 — ya reportaste este contenido (UNIQUE constraint)
+ *   429 — demasiados reportes, de la ruta o de la base (PT429)
  *   500 — otro error
  */
 
@@ -41,6 +43,8 @@ import { createReportSchema, type ReportTargetType } from "@vicino/shared";
 // 'community_post' la copia se quedo atras y el reporte moria aqui con 400
 // antes de llegar a checkSelfReport.
 const reportSchema = createReportSchema;
+
+const DEMASIADOS_REPORTES = "Has enviado demasiados reportes. Espera un momento e intenta de nuevo.";
 
 export async function POST(request: Request): Promise<Response> {
   const supabase = await createClient();
@@ -68,10 +72,7 @@ export async function POST(request: Request): Promise<Response> {
   const porCuenta = await enforce(reportRateLimit, `report:${user.id}`);
   const porIp = await enforce(reportIpRateLimit, `report-ip:${ip}`);
   if (!porCuenta.ok || !porIp.ok) {
-    return NextResponse.json(
-      { error: "Has enviado demasiados reportes. Espera un momento e intenta de nuevo." },
-      { status: 429 }
-    );
+    return NextResponse.json({ error: DEMASIADOS_REPORTES }, { status: 429 });
   }
 
   // Parse + validate
@@ -130,6 +131,10 @@ export async function POST(request: Request): Promise<Response> {
         { error: "Ya reportaste este contenido. Lo revisaremos pronto." },
         { status: 409 }
       );
+    }
+    // El tope por cuenta, contado en la base
+    if (error.code === "PT429") {
+      return NextResponse.json({ error: DEMASIADOS_REPORTES }, { status: 429 });
     }
     // FK violation u otros
     console.error("[/api/reports] insert error", { code: error.code, message: error.message });
