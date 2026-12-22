@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarPorProp, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
-import { crearSupabaseFalso, type Fila } from "../../../lib/pruebas/supabase-falso";
+import { crearSupabaseFalso, type Fila, type OpcionesSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
 
 type Pagina = { default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
 
@@ -26,12 +26,14 @@ interface Caso {
   /** Lo que contesta la base cuando se le pide por distancia y cuando no. */
   cercanas?: Fila[];
   recientes?: Fila[];
+  alPedir?: OpcionesSupabaseFalso["alPedir"];
 }
 
-async function buscar(params: Record<string, string>, { ubicacion, tablas, cercanas = [], recientes = [] }: Caso = {}) {
+async function buscar(params: Record<string, string>, { ubicacion, tablas, cercanas = [], recientes = [], alPedir }: Caso = {}) {
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: null,
     tablas,
+    alPedir,
     rpc: {
       search_nearby_products_v4: (cuerpo) =>
         ({ status: 200, body: (cuerpo as { sort_by_distance?: boolean }).sort_by_distance ? cercanas : recientes }),
@@ -107,6 +109,25 @@ test("dentro de una categoría, primero lo más cercano", async () => {
   const { opciones, orden, tarjetas } = await buscar({ category: "comida" }, { ...DE_COMIDA, ubicacion: CENTRO });
   assert.deepEqual(tarjetas, ["cafe", "tacos", "pan"]);
   assert.deepEqual({ opciones, orden }, { opciones: LAS_MAS_CERCANAS.opciones, orden: LAS_MAS_CERCANAS.orden });
+});
+
+/** Las mismas tres, pero una tiene «comida» como categoría secundaria. */
+const conSecundaria = (secundaria: string): Caso => ({
+  ...DE_COMIDA,
+  ubicacion: CENTRO,
+  alPedir: ({ recurso, url }) => recurso === "product_categories"
+    ? { status: 200, body: DE_COMIDA.tablas.product_categories.filter(({ product_id }) => (product_id === secundaria) === url.includes("is_primary=eq.false")) }
+    : undefined,
+});
+
+test("lo más cercano va primero aunque esa categoría sea su secundaria", async () => {
+  const { tarjetas } = await buscar({ category: "comida" }, conSecundaria("cafe"));
+  assert.deepEqual(tarjetas, ["cafe", "tacos", "pan"]);
+});
+
+test("con otro orden, primero las que la tienen como principal", async () => {
+  const { tarjetas } = await buscar({ category: "comida", sort: "newest" }, conSecundaria("pan"));
+  assert.deepEqual(tarjetas, ["tacos", "cafe", "pan"]);
 });
 
 test("al pasar de página sigue donde se quedó: ninguna se repite ni falta", async () => {

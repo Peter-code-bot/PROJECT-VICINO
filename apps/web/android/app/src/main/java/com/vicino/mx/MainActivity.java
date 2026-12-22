@@ -1,5 +1,6 @@
 package com.vicino.mx;
 
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -30,6 +31,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        olvidarIntentAtendido(savedInstanceState);
         registerPlugin(VicinoVideoPlugin.class);
         super.onCreate(savedInstanceState);
         // BridgeActivity crea el bridge dentro de super.onCreate (load()).
@@ -46,6 +48,24 @@ public class MainActivity extends BridgeActivity {
                 }
             );
         }
+    }
+
+    /**
+     * Android guarda el intent con el que se abrio la app y se lo da otra vez cuando
+     * la recrea: si la cerro en segundo plano y la persona vuelve por "recientes" o
+     * por el icono, y tambien en recreate(). Capacitor lo entrega como si fuera nuevo
+     * (BridgeActivity.load), asi que se abria el enlace o el aviso que tocaron horas
+     * antes.
+     *
+     * La bandera hace falta para quien salio con Atras y vuelve por "recientes": ahi
+     * no hay estado guardado, pero el intent es el de antes. Lo que se toca ahora no
+     * la trae y, si la app ya existia, llega despues, por onNewIntent(). Un enlace
+     * solo se pierde si la app se recrea antes de que la pagina alcance a recibirlo.
+     */
+    private void olvidarIntentAtendido(Bundle savedInstanceState) {
+        boolean recreada = savedInstanceState != null;
+        boolean desdeRecientes = (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (recreada || desdeRecientes) setIntent(new Intent(Intent.ACTION_MAIN));
     }
 
     /**

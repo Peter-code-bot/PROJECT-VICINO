@@ -31,6 +31,9 @@ function fmt12(h: number, m: number) {
 
 const UN_DIA = 24 * 60;
 
+/** Los mismos que acepta la base (20261223235000), que deja uno mas por la madrugada del ultimo. */
+const DIAS_PARA_AGENDAR = 180;
+
 interface Rato { desde: number; hasta: number }
 interface Turno extends Rato { fecha: string; start: string; end: string; label: string }
 
@@ -331,6 +334,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   const startPad = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
   const ahora = partesEnPuebla(new Date().toISOString());
   const today = ahora.fecha;
+  const ultimoDia = new Date(Date.parse(today) + DIAS_PARA_AGENDAR * 86_400_000).toISOString().slice(0, 10);
+  const mesALaVista = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
   const slots = selectedDate ? turnosDe(selectedDate) : [];
   // De hoy, solo las horas que faltan.
   const disponibles = slots.filter((slot) => cuandoEmpieza(slot) > `${ahora.fecha} ${ahora.hora}`);
@@ -388,15 +393,16 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
             {/* Calendar */}
             <div className="px-5 pb-4">
               <div className="flex items-center justify-between mb-3">
-                <button onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1))}
+                <button aria-label="Mes anterior" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1))}
                   className="w-8 h-8 rounded-full hover:bg-muted flex items-center justify-center">
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <span className="text-sm font-semibold capitalize">
                   {month.toLocaleDateString("es-MX", { month: "long", year: "numeric" })}
                 </span>
-                <button onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1))}
-                  className="w-8 h-8 rounded-full hover:bg-muted flex items-center justify-center">
+                <button aria-label="Mes siguiente" disabled={mesALaVista >= ultimoDia.slice(0, 7)}
+                  onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1))}
+                  className="w-8 h-8 rounded-full hover:bg-muted flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed">
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
@@ -409,19 +415,19 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                 {Array.from({ length: startPad }).map((_, i) => <div key={`p${i}`} />)}
                 {Array.from({ length: daysInMonth }).map((_, i) => {
                   const day = i + 1;
-                  const dateStr = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-                  const isPast = dateStr < today;
+                  const dateStr = `${mesALaVista}-${String(day).padStart(2, "0")}`;
+                  const noSeOfrece = dateStr < today || dateStr > ultimoDia;
                   const isSelected = dateStr === selectedDate;
                   const isToday = dateStr === today;
                   return (
-                    <button key={day} disabled={isPast || loading}
+                    <button key={day} disabled={noSeOfrece || loading}
                       onClick={() => { setSelectedDate(dateStr); setSelectedSlot(null); setErrorMsg(null); }}
                       className={cn(
                         "w-full aspect-square rounded-xl text-sm font-medium transition-all",
-                        isPast && "text-muted-foreground/30 cursor-not-allowed",
+                        noSeOfrece && "text-muted-foreground/30 cursor-not-allowed",
                         isSelected && "bg-primary text-primary-foreground shadow-lg shadow-primary/30",
                         isToday && !isSelected && "ring-1 ring-primary/40",
-                        !isPast && !isSelected && "hover:bg-muted active:scale-95"
+                        !noSeOfrece && !isSelected && "hover:bg-muted active:scale-95"
                       )}>
                       {day}
                     </button>
