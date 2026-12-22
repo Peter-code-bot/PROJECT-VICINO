@@ -225,6 +225,13 @@ jobs:
           pnpm exec tsx scripts/test-pagos-contrato.ts
           cd apps/web && node --import tsx --test "lib/pagos/*.test.ts"
 
+      # Recordatorios de citas (Edge Function send-appointment-reminders): las
+      # citas estan en hora de Puebla y la funcion corre en UTC. A quien le toca
+      # aviso y a que hora, con reloj fijo, y el index.ts real contra una base
+      # en memoria que aplica sus filtros.
+      - name: Recordatorios de citas a su hora
+        run: pnpm exec tsx --test supabase/functions/send-appointment-reminders/recordatorios.test.ts
+
       - name: Contrato de confirmacion de venta y precio fijo
         run: |
           pnpm exec tsx --test scripts/test-precio-confirmacion.ts scripts/test-s04b-server.ts

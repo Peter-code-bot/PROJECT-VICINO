@@ -14,13 +14,17 @@ import {
 
 interface AnalyticsChartsProps {
   dailyData: Array<{ date: string; ventas: number }>;
-  topProducts: Array<{ name: string; ventas: number }>;
+  topProducts: Array<{ id: string; name: string; ventas: number }>;
 }
 
 export function AnalyticsCharts({
   dailyData,
   topProducts,
 }: AnalyticsChartsProps) {
+  // El eje de productos va por id: con dos titulos iguales, el recuadro de
+  // recharts daria siempre la cifra del primero.
+  const tituloDe = (id: unknown) => topProducts.find((producto) => producto.id === id)?.name ?? "";
+
   return (
     <div className="space-y-8">
       {/* Daily sales */}
@@ -70,12 +74,14 @@ export function AnalyticsCharts({
                 <XAxis type="number" tick={{ fontSize: 10 }} allowDecimals={false} />
                 <YAxis
                   type="category"
-                  dataKey="name"
+                  dataKey="id"
                   tick={{ fontSize: 10 }}
+                  tickFormatter={tituloDe}
                   width={120}
                 />
                 <Tooltip 
                   contentStyle={{ fontSize: 12, backgroundColor: 'var(--sidebar-bg)', color: 'var(--fg)', border: '1px solid var(--border)', borderRadius: '8px' }}
+                  labelFormatter={tituloDe}
                   cursor={{ fill: 'var(--bg-elev-2)', opacity: 0.4 }}
                 />
                 <Bar dataKey="ventas" fill="var(--fg)" radius={[0, 4, 4, 0]} />

@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { DELIVERY_OPTIONS } from '../packages/shared/src/validators/product';
+import { DELIVERY_OPTIONS, textoDeEntrega } from '../packages/shared/src/validators/product';
 const web=path.resolve(__dirname,'../apps/web');
 const req=createRequire(path.join(web,'package.json'));
 const esbuild=req(req.resolve('esbuild',{paths:[req.resolve('tsx')]}));
@@ -131,7 +131,7 @@ async function main(){
  // ENTREGA shows the seller's option as is, next to condition and color: no word may break on a narrow phone.
  for(const width of [320,344,360,375]){
  await page.setViewportSize({width,height:900});const broken:string[]=[];
- for(const {label} of DELIVERY_OPTIONS){
+ for(const label of [...DELIVERY_OPTIONS.map(o=>o.label),...['pickup','envio','ambos'].map(v=>textoDeEntrega(v)!)]){
  await page.evaluate(deliveryLabel=>(window as any).f.mount({view:'detail',deliveryLabel,product:{tipo:'producto',descripcion:'',estado:'como_nuevo',color:'Verde'}}),label);
  await expect(page.locator('#mobile').getByText(label,{exact:true})).toBeVisible();
  broken.push(...await page.locator('#mobile .grid.product-card-custom').evaluate(brokenWords));
@@ -158,6 +158,15 @@ async function main(){
  await expect(page.locator('#mobile').getByText('ESTADO',{exact:true})).toHaveCount(estado?1:0);
  }
  pass(`${engineName} form matrix ${i}: native optional + create + edit cleanup + saved detail`);
+ }
+ // An option from before 20260411000003 is shown by name and survives an unrelated edit.
+ for(const [option,sent] of [[null,undefined],['paqueteria','paqueteria']] as const){
+ await page.evaluate(()=>{(window as any).f.saved=null;(window as any).f.mount({view:'form',mode:'edit',initial:{tipo_entrega:'ambos'}})});
+ const delivery=page.locator('select[name=tipo_entrega]');await expect(delivery.locator('option:checked')).toHaveText(textoDeEntrega('ambos')!);
+ if(option)await delivery.selectOption(option);await page.locator('[name=precio]').fill('30');
+ await page.getByRole('button',{name:'Guardar',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as any).f.saved?.writes.length)).toBe(1);
+ const [write]=await page.evaluate(()=>(window as any).f.saved.writes);assert.equal(write.precio,30);assert.equal(write.tipo_entrega,sent);
+ pass(`${engineName} edit from an old delivery option: ${sent??'kept'}`);
  }
  await page.evaluate(()=>{(window as any).f.saved=null;(window as any).f.mount({view:'form',mode:'create',initial:{tipo:'servicio',descripcion:'',estado:'bueno',color:'Verde',categories:[{slug:'servicios-hogar',is_primary:true}]}})});
  await expect(page.locator('select[name=estado]')).toHaveCount(0);await expect(page.locator('[name=color]')).toHaveCount(0);

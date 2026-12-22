@@ -1,0 +1,453 @@
+// Recordatorios de citas: la decision (recordatorios.ts) y el index.ts real, de
+// punta a punta, con un Deno y un Supabase falsos. El proceso va en UTC, como
+// en produccion, y el reloj es fijo. Nada sale a la red.
+//
+//   pnpm exec tsx --test supabase/functions/send-appointment-reminders/recordatorios.test.ts
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+
+import { getNotificationHref } from "../../../apps/web/lib/notificaciones/destino.ts";
+import { fechasEnPuebla, recordatoriosPorEnviar, type Cita } from "./recordatorios.ts";
+
+process.env.TZ = "UTC";
+assert.equal(new Date().getTimezoneOffset(), 0, "la prueba corre en UTC, como la funcion");
+
+const COMPRA = "11111111-1111-4111-8111-111111111111";
+const VENDE = "22222222-2222-4222-8222-222222222222";
+const CITA = "33333333-3333-4333-8333-333333333333";
+const OTRA = "44444444-4444-4444-8444-444444444444";
+const MEDIA_HORA = 30 * 60_000;
+
+type Fila = Record<string, unknown>;
+
+/** Instante de un reloj de Puebla, sin pasar por el calculo que se prueba. */
+const enPuebla = (fecha: string, hora: string): Date => new Date(`${fecha}T${hora}:00-06:00`);
+
+/** Lo mismo al reves, con la zona horaria de verdad: "2026-12-22 15:00". */
+const relojDePuebla = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Mexico_City",
+  dateStyle: "short",
+  timeStyle: "short",
+});
+
+const cita = (id: string, fecha: string, hora: string | null, cambios: Fila = {}) => ({
+  id,
+  buyer_id: COMPRA,
+  seller_id: VENDE,
+  appointment_date: fecha,
+  appointment_start: hora,
+  status: "confirmed",
+  reminder_1d_sent: false,
+  reminder_1h_sent: false,
+  products_services: { titulo: "Corte de pelo" },
+  ...cambios,
+});
+
+// ---------------------------------------------------------------------------
+// La decision, sola
+// ---------------------------------------------------------------------------
+
+/** Que avisos tocan para una cita en ese instante: ninguno, "1d" o "1h". */
+function tocan(c: Cita, ahora: Date): string[] {
+  const { marcar1d, marcar1h } = recordatoriosPorEnviar({ para1d: [c], para1h: [c] }, ahora);
+  return [...marcar1d.map(() => "1d"), ...marcar1h.map(() => "1h")];
+}
+
+test("1 hora: la cita de las 16:00 avisa cuando faltan de 45 a 75 minutos", () => {
+  const casos: Array<[string, string[]]> = [
+    ["09:00", []], // a esta hora salia cuando se leia como UTC
+    ["14:44", []],
+    ["14:45", []], // 75 minutos justos: todavia no
+    ["14:46", ["1h"]],
+    ["15:00", ["1h"]],
+    ["15:15", ["1h"]], // 45 minutos justos: todavia si
+    ["15:16", []],
+    ["16:00", []],
+  ];
+  for (const [hora, esperado] of casos) {
+    assert.deepEqual(tocan(cita(CITA, "2026-12-22", "16:00:00"), enPuebla("2026-12-22", hora)), esperado, hora);
+  }
+});
+
+test("1 hora: la cita de las 00:30 avisa a las 23:30 del dia anterior", () => {
+  const c = cita(CITA, "2026-12-22", "00:30:00");
+  assert.deepEqual(tocan(c, enPuebla("2026-12-21", "23:30")), ["1h"]);
+  assert.deepEqual(tocan(c, enPuebla("2026-12-22", "23:30")), []);
+});
+
+test("1 dia: la cita de las 16:00 avisa la vispera, de 25 a 23 horas antes, y no dos dias antes", () => {
+  const casos: Array<[string, string, string[]]> = [
+    ["2026-12-20", "16:00", []],
+    ["2026-12-20", "17:00", []], // a esta hora salia cuando solo se miraba el dia UTC
+    ["2026-12-21", "15:00", []], // 25 horas justas: todavia no
+    ["2026-12-21", "15:01", ["1d"]],
+    ["2026-12-21", "16:00", ["1d"]],
+    ["2026-12-21", "17:00", ["1d"]], // 23 horas justas: todavia si
+    ["2026-12-21", "17:01", []],
+    ["2026-12-22", "00:30", []],
+  ];
+  for (const [fecha, hora, esperado] of casos) {
+    assert.deepEqual(tocan(cita(CITA, "2026-12-22", "16:00:00"), enPuebla(fecha, hora)), esperado, `${fecha} ${hora}`);
+  }
+});
+
+test("a las 18:00 y a las 23:59 de Puebla, cuando UTC ya cambio de dia", () => {
+  for (const hora of ["17:59", "18:00", "23:59"]) {
+    assert.deepEqual(fechasEnPuebla(enPuebla("2026-12-22", hora)), { hoy: "2026-12-22", manana: "2026-12-23" }, hora);
+  }
+  assert.deepEqual(fechasEnPuebla(enPuebla("2026-12-23", "00:00")), { hoy: "2026-12-23", manana: "2026-12-24" });
+
+  const casos: Array<[string, string, string, string[]]> = [
+    ["18:00", "2026-12-22", "19:00:00", ["1h"]],
+    ["18:00", "2026-12-23", "18:00:00", ["1d"]],
+    ["18:00", "2026-12-24", "18:00:00", []],
+    ["23:59", "2026-12-23", "00:59:00", ["1h"]],
+    ["23:59", "2026-12-23", "23:59:00", ["1d"]],
+    ["23:59", "2026-12-24", "00:00:00", []], // faltan 24 h y 1 min, pero es pasado manana
+  ];
+  for (const [ahora, fecha, inicio, esperado] of casos) {
+    assert.deepEqual(tocan(cita(CITA, fecha, inicio), enPuebla("2026-12-22", ahora)), esperado, `${ahora} -> ${fecha} ${inicio}`);
+  }
+});
+
+test("citas que cruzan el fin de mes y el fin de ano", () => {
+  assert.deepEqual(fechasEnPuebla(enPuebla("2026-12-31", "23:30")), { hoy: "2026-12-31", manana: "2027-01-01" });
+  assert.deepEqual(fechasEnPuebla(enPuebla("2027-02-28", "20:00")), { hoy: "2027-02-28", manana: "2027-03-01" });
+  assert.deepEqual(fechasEnPuebla(enPuebla("2028-02-28", "20:00")), { hoy: "2028-02-28", manana: "2028-02-29" });
+
+  assert.deepEqual(tocan(cita(CITA, "2026-12-01", "10:00:00"), enPuebla("2026-11-30", "10:00")), ["1d"]);
+  assert.deepEqual(tocan(cita(CITA, "2026-12-01", "00:15:00"), enPuebla("2026-11-30", "23:15")), ["1h"]);
+  assert.deepEqual(tocan(cita(CITA, "2027-01-01", "20:00:00"), enPuebla("2026-12-31", "20:00")), ["1d"]);
+  assert.deepEqual(tocan(cita(CITA, "2027-01-01", "00:30:00"), enPuebla("2026-12-31", "23:30")), ["1h"]);
+});
+
+test("empiece a la hora que empiece, el cron de 30 minutos la alcanza y «manana» no miente", () => {
+  const inicio = enPuebla("2026-12-20", "00:00").getTime() + 5_000;
+  const instantes = Array.from({ length: 3 * 48 }, (_, i) => new Date(inicio + i * MEDIA_HORA));
+  for (let minuto = 0; minuto < 24 * 60; minuto += 5) {
+    const hora = new Date(minuto * 60_000).toISOString().slice(11, 19);
+    const c = cita(CITA, "2026-12-22", hora);
+    const de1d = instantes.filter((ahora) => tocan(c, ahora).includes("1d"));
+    const de1h = instantes.filter((ahora) => tocan(c, ahora).includes("1h"));
+    // Dos corridas o mas para el de 1 dia: si una falla, queda otra.
+    assert.ok(de1d.length >= 2, `${hora}: ${de1d.length} corridas`);
+    for (const ahora of de1d) assert.match(relojDePuebla.format(ahora), /^2026-12-21 /, hora);
+    assert.equal(de1h.length, 1, hora);
+  }
+});
+
+test("una hora nula o rara se salta sin tumbar a las demas", () => {
+  // Cada una, una hora antes de cuando empezaria si se leyera a la fuerza.
+  const casos: Array<[string | null, string, string]> = [
+    [null, "2026-12-21", "23:00"],
+    ["", "2026-12-21", "23:00"],
+    ["16", "2026-12-22", "15:00"],
+    ["4:00 pm", "2026-12-22", "03:00"],
+    ["24:00:00", "2026-12-22", "23:00"],
+    ["25:00:00", "2026-12-23", "00:00"],
+    ["16:75:00", "2026-12-22", "16:15"],
+  ];
+  for (const [hora, fecha, reloj] of casos) {
+    const ahora = enPuebla(fecha, reloj);
+    const enUnaHora = relojDePuebla.format(ahora.getTime() + 2 * MEDIA_HORA);
+    const buena = cita(OTRA, enUnaHora.slice(0, 10), enUnaHora.slice(11));
+    const rara = cita(CITA, "2026-12-22", hora);
+    const { avisos, marcar1d, marcar1h } = recordatoriosPorEnviar({ para1d: [rara], para1h: [rara, buena] }, ahora);
+    assert.deepEqual([avisos.length, marcar1d, marcar1h], [2, [], [OTRA]], String(hora));
+  }
+});
+
+test("sin publicacion o sin titulo, el aviso dice Servicio", () => {
+  for (const products_services of [null, [], { titulo: null }]) {
+    const c = { ...cita(CITA, "2026-12-22", "16:00"), products_services };
+    const { avisos } = recordatoriosPorEnviar({ para1d: [], para1h: [c] }, enPuebla("2026-12-22", "15:00"));
+    assert.equal(avisos[0]?.mensaje, 'Tu cita "Servicio" es en 1 hora (16:00)');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// index.ts real, con un Supabase que aplica los filtros a filas en memoria
+// ---------------------------------------------------------------------------
+
+interface Respuesta {
+  data: Fila[] | null;
+  error: { message: string } | null;
+}
+type Cumple = (fila: Fila) => boolean;
+
+class Consulta implements PromiseLike<Respuesta> {
+  private filtros: Cumple[] = [];
+  private readonly resolver: (cumple: Cumple) => Respuesta;
+
+  constructor(resolver: (cumple: Cumple) => Respuesta) {
+    this.resolver = resolver;
+  }
+
+  private filtrar(columna: string, cumple: (valor: unknown) => boolean): this {
+    const filtro: Cumple = (fila) => {
+      assert.ok(columna in fila, `appointments no tiene la columna ${columna}`);
+      return cumple(fila[columna]);
+    };
+    this.filtros = [...this.filtros, filtro];
+    return this;
+  }
+
+  eq(columna: string, valor: unknown): this {
+    return this.filtrar(columna, (v) => v === valor);
+  }
+  in(columna: string, valores: unknown[]): this {
+    return this.filtrar(columna, (v) => valores.includes(v));
+  }
+  gte(columna: string, valor: string): this {
+    return this.filtrar(columna, (v) => String(v) >= valor);
+  }
+  lte(columna: string, valor: string): this {
+    return this.filtrar(columna, (v) => String(v) <= valor);
+  }
+
+  then<A = Respuesta, B = never>(
+    bien?: ((respuesta: Respuesta) => A | PromiseLike<A>) | null,
+    mal?: ((motivo: unknown) => B | PromiseLike<B>) | null,
+  ): Promise<A | B> {
+    return Promise.resolve()
+      .then(() => this.resolver((fila) => this.filtros.every((filtro) => filtro(fila))))
+      .then(bien, mal);
+  }
+}
+
+/** Solo las columnas pedidas, como PostgREST: la que index.ts no pida, no llega. */
+const elegir = (fila: Fila, columnas: string): Fila =>
+  Object.fromEntries(
+    columnas.split(",").map((c) => c.trim().replace(/\(.*\)$/, "")).map((c) => [c, fila[c]]),
+  );
+
+class SupabaseFalso {
+  citas: Fila[];
+  avisos: Fila[] = [];
+  escrituras: string[] = [];
+  fallaInsert = false;
+
+  constructor(citas: Fila[]) {
+    this.citas = citas;
+  }
+
+  from(tabla: string) {
+    if (tabla === "notifications") return { insert: (filas: Fila[]) => this.insertar(filas) };
+    assert.equal(tabla, "appointments");
+    return {
+      select: (columnas: string) =>
+        new Consulta((cumple) => ({
+          data: this.citas.filter(cumple).map((fila) => elegir(fila, columnas)),
+          error: null,
+        })),
+      update: (cambios: Fila) =>
+        new Consulta((cumple) => {
+          this.escrituras = [...this.escrituras, ...Object.keys(cambios)];
+          this.citas = this.citas.map((fila) => (cumple(fila) ? { ...fila, ...cambios } : fila));
+          return { data: null, error: null };
+        }),
+    };
+  }
+
+  private async insertar(filas: Fila[]): Promise<Respuesta> {
+    if (this.fallaInsert) return { data: null, error: { message: "base caida" } };
+    this.escrituras = [...this.escrituras, "notifications"];
+    // Por JSON, como viaja: un campo undefined se pierde.
+    this.avisos = [...this.avisos, ...(JSON.parse(JSON.stringify(filas)) as Fila[])];
+    return { data: null, error: null };
+  }
+}
+
+interface Esbuild {
+  build(opciones: Record<string, unknown>): Promise<{ outputFiles: Array<{ text: string }> }>;
+}
+interface Constructor {
+  onResolve(filtro: { filter: RegExp }, cb: (args: { path: string }) => { path: string; namespace: string }): void;
+  onLoad(filtro: { filter: RegExp; namespace: string }, cb: () => { contents: string; loader: string }): void;
+}
+type Manejador = (peticion: Request) => Promise<Response>;
+
+const requireRaiz = createRequire(path.resolve(__dirname, "../../../package.json"));
+// esbuild es el que trae tsx, igual que en apps/web/lib/pruebas/cargar-real.ts.
+const esbuild = requireRaiz(requireRaiz.resolve("esbuild", { paths: [requireRaiz.resolve("tsx")] })) as Esbuild;
+
+async function empaquetar(): Promise<string> {
+  const salida = await esbuild.build({
+    entryPoints: [path.join(__dirname, "index.ts")],
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    write: false,
+    logLevel: "silent",
+    plugins: [{
+      name: "supabase-falso",
+      setup(build: Constructor) {
+        build.onResolve({ filter: /^https:\/\/esm\.sh\/@supabase\/supabase-js@/ }, (args) => ({
+          path: args.path,
+          namespace: "falso",
+        }));
+        build.onLoad({ filter: /.*/, namespace: "falso" }, () => ({
+          contents: "module.exports = { createClient: __createClient };",
+          loader: "js",
+        }));
+      },
+    }],
+  });
+  const codigo = salida.outputFiles[0]?.text;
+  assert.ok(codigo, "esbuild no produjo salida para index.ts");
+  return codigo;
+}
+
+const LLAVE = "prueba";
+let paquete: Promise<string> | undefined;
+
+/** Una llamada del cron al index.ts real. */
+async function llamar(base: SupabaseFalso, autorizacion = `Bearer ${LLAVE}`) {
+  paquete ??= empaquetar();
+  const codigo = await paquete;
+  const manejadores: Manejador[] = [];
+  const deno = {
+    env: { get: () => LLAVE },
+    serve: (manejador: Manejador) => {
+      manejadores.push(manejador);
+    },
+  };
+  const modulo = { exports: {} };
+  const evaluar = new Function("module", "exports", "require", "Deno", "__createClient", codigo);
+  evaluar(modulo, modulo.exports, requireRaiz, deno, () => base);
+  const manejador = manejadores[0];
+  assert.ok(manejador, "index.ts no registro su manejador con Deno.serve");
+  const respuesta = await manejador(
+    new Request("https://funcion.invalid/", { method: "POST", headers: { authorization: autorizacion } }),
+  );
+  return { status: respuesta.status, cuerpo: (await respuesta.json()) as unknown };
+}
+
+/** El cron de cada 30 minutos, 5 s tarde, entre dos dias: que salio y a que hora de Puebla. */
+async function correrCron(t: TestContext, base: SupabaseFalso, desde: string, hasta: string): Promise<string[]> {
+  const inicio = enPuebla(desde, "00:00").getTime() + 5_000;
+  const fin = enPuebla(hasta, "00:00").getTime();
+  t.mock.timers.enable({ apis: ["Date"], now: inicio });
+  let salidas: string[] = [];
+  for (let ahora = inicio; ahora < fin; ahora += MEDIA_HORA) {
+    t.mock.timers.setTime(ahora);
+    const previos = base.avisos.length;
+    assert.equal((await llamar(base)).status, 200);
+    const nuevos = base.avisos.slice(previos).map((aviso) => `${relojDePuebla.format(ahora)} ${String(aviso.tipo)}`);
+    salidas = [...salidas, ...nuevos];
+  }
+  return salidas;
+}
+
+test("index.ts: la cita de las 16:00 avisa la vispera a las 15:00 y ese dia a las 15:00, una vez cada uno", async (t) => {
+  const base = new SupabaseFalso([cita(CITA, "2026-12-22", "16:00:00")]);
+  assert.deepEqual(await correrCron(t, base, "2026-12-19", "2026-12-24"), [
+    "2026-12-21 15:00 recordatorio_cita_1d",
+    "2026-12-21 15:00 recordatorio_cita_1d",
+    "2026-12-22 15:00 recordatorio_cita_1h",
+    "2026-12-22 15:00 recordatorio_cita_1h",
+  ]);
+});
+
+test("index.ts: la cita de las 00:30 de ano nuevo avisa a las 23:30 del dia anterior", async (t) => {
+  const base = new SupabaseFalso([cita(CITA, "2027-01-01", "00:30:00")]);
+  assert.deepEqual(await correrCron(t, base, "2026-12-29", "2027-01-03"), [
+    "2026-12-31 00:00 recordatorio_cita_1d",
+    "2026-12-31 00:00 recordatorio_cita_1d",
+    "2026-12-31 23:30 recordatorio_cita_1h",
+    "2026-12-31 23:30 recordatorio_cita_1h",
+  ]);
+});
+
+test("index.ts: la cita de las 19:00 avisa a las 18:00, cuando en UTC ya es manana", async (t) => {
+  const base = new SupabaseFalso([cita(CITA, "2026-12-22", "19:00:00")]);
+  assert.deepEqual(await correrCron(t, base, "2026-12-19", "2026-12-24"), [
+    "2026-12-21 18:00 recordatorio_cita_1d",
+    "2026-12-21 18:00 recordatorio_cita_1d",
+    "2026-12-22 18:00 recordatorio_cita_1h",
+    "2026-12-22 18:00 recordatorio_cita_1h",
+  ]);
+});
+
+test("index.ts: quien compra y quien vende reciben el suyo, y al tocarlo se abre la cita", async (t) => {
+  const base = new SupabaseFalso([
+    cita(CITA, "2026-12-22", "16:00:00"),
+    cita(OTRA, "2026-12-23", "15:30:00", { products_services: [{ titulo: "Masaje" }] }),
+  ]);
+  t.mock.timers.enable({ apis: ["Date"], now: enPuebla("2026-12-22", "15:00") });
+  assert.deepEqual(await llamar(base), { status: 200, cuerpo: { ok: true, reminders_1d: 1, reminders_1h: 1 } });
+
+  const manana = {
+    tipo: "recordatorio_cita_1d",
+    titulo: "Cita mañana",
+    mensaje: 'Recordatorio: "Masaje" mañana a las 15:30',
+    data: { appointment_id: OTRA },
+  };
+  const enUnaHora = {
+    tipo: "recordatorio_cita_1h",
+    titulo: "Cita en 1 hora",
+    mensaje: 'Tu cita "Corte de pelo" es en 1 hora (16:00)',
+    data: { appointment_id: CITA },
+  };
+  assert.deepEqual(base.avisos, [
+    { user_id: COMPRA, ...manana },
+    { user_id: VENDE, ...manana },
+    { user_id: COMPRA, ...enUnaHora },
+    { user_id: VENDE, ...enUnaHora },
+  ]);
+  // La campana de la web abre la cita con lo que se guardo.
+  assert.deepEqual(
+    base.avisos.map((aviso) => getNotificationHref(String(aviso.tipo), aviso.data as Fila)),
+    [`/citas/${OTRA}`, `/citas/${OTRA}`, `/citas/${CITA}`, `/citas/${CITA}`],
+  );
+  // Primero insertar, luego marcar; y cada bandera en su cita.
+  assert.deepEqual(base.escrituras, ["notifications", "reminder_1d_sent", "reminder_1h_sent"]);
+  assert.deepEqual(
+    base.citas.map((c) => [c.id, c.reminder_1d_sent, c.reminder_1h_sent]),
+    [[CITA, false, true], [OTRA, true, false]],
+  );
+});
+
+test("index.ts: una cita ya marcada o cancelada no la trae la consulta", async (t) => {
+  const base = new SupabaseFalso([
+    cita("a", "2026-12-22", "16:00:00", { reminder_1h_sent: true }),
+    cita("b", "2026-12-23", "15:00:00", { reminder_1d_sent: true }),
+    cita("c", "2026-12-22", "16:00:00", { status: "cancelled" }),
+    cita("d", "2026-12-23", "15:00:00", { status: "completed" }),
+  ]);
+  t.mock.timers.enable({ apis: ["Date"], now: enPuebla("2026-12-22", "15:00") });
+  assert.deepEqual(await llamar(base), { status: 200, cuerpo: { ok: true, reminders_1d: 0, reminders_1h: 0 } });
+  assert.deepEqual(base.avisos, []);
+  assert.deepEqual(base.escrituras, []);
+});
+
+test("index.ts: una hora nula o rara se salta y las demas citas avisan", async (t) => {
+  const base = new SupabaseFalso([
+    cita("a", "2026-12-22", null),
+    cita("b", "2026-12-23", "a las 4"),
+    cita(CITA, "2026-12-22", "16:00:00"),
+  ]);
+  t.mock.timers.enable({ apis: ["Date"], now: enPuebla("2026-12-22", "15:00") });
+  assert.deepEqual(await llamar(base), { status: 200, cuerpo: { ok: true, reminders_1d: 0, reminders_1h: 1 } });
+  assert.deepEqual(base.avisos.map((aviso) => aviso.data), [{ appointment_id: CITA }, { appointment_id: CITA }]);
+});
+
+test("index.ts: si no se pudo insertar no marca nada, y sin la llave del cron no entra", async (t) => {
+  const base = new SupabaseFalso([cita(CITA, "2026-12-22", "16:00:00")]);
+  t.mock.timers.enable({ apis: ["Date"], now: enPuebla("2026-12-22", "15:00") });
+  t.mock.method(console, "error", () => {});
+
+  assert.equal((await llamar(base, "Bearer otra")).status, 401);
+  base.fallaInsert = true;
+  assert.deepEqual(await llamar(base), {
+    status: 500,
+    cuerpo: { ok: false, step: "notifications_insert", error: "db_error" },
+  });
+  assert.deepEqual(base.escrituras, []);
+
+  // Con las banderas intactas, otra llamada recoge la misma cita.
+  base.fallaInsert = false;
+  assert.deepEqual(await llamar(base), { status: 200, cuerpo: { ok: true, reminders_1d: 0, reminders_1h: 1 } });
+});

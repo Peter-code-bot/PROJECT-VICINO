@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { avisarCitaEnChat } from "@/app/(marketplace)/chat/actions";
 import { X, ChevronLeft, ChevronRight, Check, User } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 
 interface AppointmentSchedulerProps {
   product: {
@@ -95,16 +96,15 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
 
   useEffect(() => {
     if (!selectedDate) return;
+    let vigente = true;
+    // La RLS de appointments solo deja leer las citas propias: leyendo la tabla,
+    // lo que aparto otra persona salia libre. get_booked_slots da la hora de
+    // las citas confirmadas de todos, sin decir de quien son.
     supabase
-      .from("appointments")
-      .select("appointment_start")
-      .eq("product_id", product.id)
-      .eq("appointment_date", selectedDate)
-      // Antes filtraba por status = 'confirmed', pero el indice unico bloquea
-      // todo lo que no este cancelado: un hueco 'completed' se ofrecia libre y
-      // el INSERT moria con 23505. Ahora el selector y el indice dicen lo mismo.
-      .neq("status", "cancelled")
+      .rpc("get_booked_slots", { p_product_id: product.id, p_date: selectedDate })
       .then(({ data, error }) => {
+        // Ya se eligio otro dia: esta respuesta no es la suya.
+        if (!vigente) return;
         if (error) {
           // Sin este catch, un fallo dejaba bookedSlots vacio y se ofrecian como
           // libres TODOS los horarios, incluidos los ya ocupados.
@@ -115,13 +115,22 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
         setErrorMsg(null);
         setBookedSlots(data?.map((a) => a.appointment_start.slice(0, 5)) ?? []);
       });
+    return () => {
+      vigente = false;
+    };
   }, [selectedDate, product.id]);
 
   async function handleConfirm() {
     if (!selectedDate || !selectedSlot) return;
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
     setLoading(true);
+    // Sin conexion o con la sesion vencida no hay usuario, y antes el boton no
+    // hacia nada ni lo decia.
+    const user = await supabase.auth.getUser().then(({ data }) => data.user, () => null);
+    if (!user) {
+      setLoading(false);
+      setErrorMsg("No pudimos comprobar tu sesión. Revisa tu conexión o vuelve a entrar.");
+      return;
+    }
     const [h, m] = selectedSlot.split(":").map(Number);
     const endMin = (h ?? 0) * 60 + (m ?? 0) + (product.appointment_duration_minutes ?? 60);
     const endTime = `${String(Math.floor(endMin / 60)).padStart(2, "0")}:${String(endMin % 60).padStart(2, "0")}`;
@@ -138,18 +147,20 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       })
       .select("id")
       .single();
-    setLoading(false);
 
     // Antes era `if (error) return;`: el spinner se apagaba y no pasaba nada
     // mas. La persona pulsaba Confirmar, no veia ni exito ni fallo, y se
     // quedaba sin saber si tenia cita.
     if (error) {
+      setLoading(false);
       console.error("[citas] no se pudo agendar:", error);
-      setErrorMsg(
-        error.code === "23505"
-          ? "Ese horario acaba de ocuparse. Elige otro."
-          : "No se pudo agendar la cita. Intenta de nuevo."
-      );
+      if (error.code === "23505") {
+        setErrorMsg("Ese horario acaba de ocuparse. Elige otro.");
+        setBookedSlots((ocupados) => [...ocupados, selectedSlot]);
+        setSelectedSlot(null);
+      } else {
+        setErrorMsg("No se pudo agendar la cita. Intenta de nuevo.");
+      }
       return;
     }
 
@@ -183,6 +194,9 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       console.warn("[citas] no se pudo avisar en el chat:", e);
     }
 
+    // Hasta aqui sigue en «Agendando...»: un segundo toque chocaria con la cita
+    // que se acaba de guardar.
+    setLoading(false);
     setErrorMsg(null);
     setSuccess(true);
     setTimeout(onClose, 2000);
@@ -192,8 +206,11 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   const firstDayOfWeek = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
   // Adjust so Monday=0
   const startPad = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
-  const today = new Date().toISOString().split("T")[0];
+  const ahora = partesEnPuebla(new Date().toISOString());
+  const today = ahora.fecha;
   const slots = getSlots();
+  // De hoy, solo las horas que faltan.
+  const disponibles = selectedDate === today ? slots.filter((slot) => slot.start > ahora.hora) : slots;
 
   // Selected day label
   const selectedDayLabel = selectedDate
@@ -265,11 +282,11 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                 {Array.from({ length: daysInMonth }).map((_, i) => {
                   const day = i + 1;
                   const dateStr = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-                  const isPast = dateStr < (today ?? "");
+                  const isPast = dateStr < today;
                   const isSelected = dateStr === selectedDate;
                   const isToday = dateStr === today;
                   return (
-                    <button key={day} disabled={isPast}
+                    <button key={day} disabled={isPast || loading}
                       onClick={() => { setSelectedDate(dateStr); setSelectedSlot(null); }}
                       className={cn(
                         "w-full aspect-square rounded-xl text-sm font-medium transition-all",
@@ -302,12 +319,17 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                       vendedor para acordar una hora.
                     </p>
                   )}
+                  {slots.length > 0 && disponibles.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                      Ya no quedan horarios para hoy. Elige otro día.
+                    </p>
+                  )}
                   <div className="grid grid-cols-2 gap-2.5">
-                    {slots.map((slot) => {
+                    {disponibles.map((slot) => {
                       const isBooked = bookedSlots.includes(slot.start);
                       const isSelected = slot.start === selectedSlot;
                       return (
-                        <button key={slot.start} disabled={isBooked}
+                        <button key={slot.start} disabled={isBooked || loading}
                           onClick={() => setSelectedSlot(slot.start)}
                           className={cn(
                             "rounded-full py-3 px-4 text-sm font-medium text-center border transition-all",
