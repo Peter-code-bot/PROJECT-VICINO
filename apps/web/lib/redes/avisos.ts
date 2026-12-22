@@ -50,6 +50,8 @@ export function quitarAvisosTrasLaBaja(paginas: string[]): void {
         tags: { action: "account/delete", codigo: String(fallo.codigo) },
         extra: { paginaId, detalle: fallo.detalle },
       });
+      // Sentry vacia su cola al responder, y esto corre despues.
+      await Sentry.flush(2000);
     }
   });
 }

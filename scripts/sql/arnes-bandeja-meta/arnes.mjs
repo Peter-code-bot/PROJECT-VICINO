@@ -528,6 +528,9 @@ async function principal() {
   ok(r.ignorados === 1 && !(await porMid(delNegocio)), "lo que corrige el negocio en su telefono no entra como si le escribieran", r);
   r = await ingerir(edicion(nuevoMid("ig"), undefined, 1));
   ok(r.ignorados === 1, "una edicion sin texto no deja un mensaje vacio", r);
+  const sinNumero = nuevoMid("ig");
+  r = await ingerir(edicion(sinNumero, "hola", "dos"));
+  ok(r.ignorados === 1 && !(await porMid(sinNumero)), "ni una sin un numero de edicion valido", r);
   r = await ingerir(edicion(alReves, "sigo aqui", 3));
   ok(r.ignorados === 1 && (await porMid(alReves)).texto === null, "y lo borrado sigue borrado", r);
 

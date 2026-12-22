@@ -133,8 +133,9 @@ export async function marcarLeidaRedes(input: unknown): Promise<{ ok: boolean }>
     return { ok: false };
   }
   revalidatePath("/chat");
-  // NULL: no habia nada por leer. El «visto» sale despues de contestar: mientras una
-  // accion corre, Next hace esperar a la siguiente, que puede ser una respuesta.
+  // NULL: no habia nada por leer, o la cuenta esta suspendida. El «visto» sale despues
+  // de contestar: mientras una accion corre, Next hace esperar a la siguiente, que puede
+  // ser una respuesta.
   const destino = destinoSchema.safeParse(data);
   if (destino.success) after(() => avisarVisto(destino.data));
   return { ok: true };

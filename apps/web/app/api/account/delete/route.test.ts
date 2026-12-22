@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { NextResponse } from "next/server";
-import { cargarReal, sentryEspia } from "../../../../lib/pruebas/cargar-real";
+import { cargarReal, espia, sentryEspia } from "../../../../lib/pruebas/cargar-real";
 
 type RouteModule = typeof import("./route");
 
@@ -42,10 +42,12 @@ interface Opciones {
   canales?: { pagina_id: string }[] | Error;
   /** Meta no quiere quitar los avisos. */
   metaRechaza?: true;
+  /** La funcion que borra no llega a contestar: no se sabe si borro. */
+  sinRespuesta?: true;
 }
 
 async function preparar(opciones: Opciones = {}) {
-  const sentry = sentryEspia();
+  const sentry = { ...sentryEspia(), flush: espia<[number]>() };
   const s = {
     sentry,
     comprobado: [] as unknown[],
@@ -134,6 +136,7 @@ async function preparar(opciones: Opciones = {}) {
     globales: {
       fetch: async (url: string, init: RequestInit) => {
         s.baja.push({ url, autorizacion: new Headers(init.headers).get("authorization"), cuerpo: init.body ?? null });
+        if (opciones.sinRespuesta) throw new TypeError("fetch failed");
         const { status, cuerpo } = opciones.funcion ?? { status: 200, cuerpo: { success: true } };
         return new Response(JSON.stringify(cuerpo), { status });
       },
@@ -390,8 +393,11 @@ test("si la cuenta no se borró, sus páginas se quedan como estaban", async () 
 });
 
 test("si Meta no quita los avisos o no se sabe qué páginas eran, la cuenta se borra igual y queda registrado", async () => {
-  const rechaza = await preparar({ token: RECIENTE, canales: [{ pagina_id: PAGINA }], metaRechaza: true });
+  const rechaza = await preparar({ token: RECIENTE, canales: [{ pagina_id: PAGINA }, { pagina_id: OTRA_PAGINA }], metaRechaza: true });
   assert.equal((await rechaza.pedir()).status, 200);
+  assert.deepEqual(rechaza.s.aMeta, [`${PAGINA} tras 1 baja`, `${OTRA_PAGINA} tras 1 baja`], "que falle una no deja sin pedir la otra");
+  assert.equal(rechaza.s.sentry.captureMessage.llamadas.length, 2);
+  assert.equal(rechaza.s.sentry.flush.llamadas.length, 2, "esto corre ya contestada la baja: Sentry no lo manda solo");
   const [mensaje, contexto] = rechaza.s.sentry.captureMessage.llamadas[0] as [string, { tags: object; extra: object }];
   assert.match(mensaje, /no quito los avisos/);
   assert.deepEqual([contexto.tags, contexto.extra], [{ action: "account/delete", codigo: "190" }, { paginaId: PAGINA, detalle: "sintetico" }]);
@@ -400,6 +406,20 @@ test("si Meta no quita los avisos o no se sabe qué páginas eran, la cuenta se 
   assert.equal((await sinLeer.pedir()).status, 200);
   assert.equal(sinLeer.s.baja.length, 1);
   assert.equal(sinLeer.s.sentry.captureException.llamadas.length, 1);
+});
+
+test("si no se supo si la cuenta se borró, queda anotado de qué páginas era", async () => {
+  // Los datos pudieron borrarse, y con ellos la lista: al reintentar ya no se sabria.
+  for (const [nombre, falla] of [
+    ["la función no contesta", { sinRespuesta: true }],
+    ["contesta un error sin código", { funcion: { status: 500, cuerpo: { error: "algo falló" } } }],
+  ] as const) {
+    const { s, pedir } = await preparar({ token: RECIENTE, canales: [{ pagina_id: PAGINA }], ...falla });
+    assert.equal((await pedir()).status, 500, nombre);
+    assert.deepEqual(s.aMeta, [], `${nombre}: puede que la cuenta siga viva`);
+    const [, contexto] = s.sentry.captureException.llamadas[0] as [unknown, { extra?: { paginasDeMeta?: string[] } }];
+    assert.deepEqual(contexto.extra?.paginasDeMeta, [PAGINA], nombre);
+  }
 });
 
 test("con la bandeja de redes apagada, borrar la cuenta no la consulta", async () => {

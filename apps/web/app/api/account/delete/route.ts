@@ -90,6 +90,9 @@ async function identificar(
 export async function POST(request: Request): Promise<NextResponse> {
   // Cierra la identificacion aparte si la cuenta sigue viva al terminar.
   let cerrarIdentidad: (() => Promise<void>) | null = null;
+  // Si no se supo si la cuenta se borro, el registro del fallo es lo unico que
+  // queda para saber de que paginas era.
+  let paginasDeMeta: string[] = [];
   try {
     const peticion = peticionDeBaja.safeParse(await request.json().catch(() => null));
     if (!peticion.success) {
@@ -167,7 +170,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     if (!identidadReciente(token)) return pedirIdentidad(user);
 
-    const paginasDeMeta = await paginasDe(supabase, user.id);
+    paginasDeMeta = await paginasDe(supabase, user.id);
 
     const fnUrl = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/delete-account`;
 
@@ -206,7 +209,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       // con el status y el detalle de Postgres que manda la funcion.
       Sentry.captureException(new Error(`delete-account ${fnResponse.status}`), {
         tags: { route: "account/delete", step: "edge_function", code: fnData.code ?? "sin_codigo" },
-        extra: { status: fnResponse.status, error: fnData.error, details: fnData.details },
+        extra: { status: fnResponse.status, error: fnData.error, details: fnData.details, paginasDeMeta },
       });
       // Borrado a medias (datos borrados, Auth vivo): la sesion local apunta a
       // una cuenta que ya no tiene perfil. Se cierra aqui tambien, y al volver
@@ -277,6 +280,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     // necesita ese detalle es quien depura, y para eso esta Sentry.
     Sentry.captureException(err, {
       tags: { route: "account/delete", step: "catch_final" },
+      extra: { paginasDeMeta },
     });
     return NextResponse.json(
       { error: "Error interno del servidor." },

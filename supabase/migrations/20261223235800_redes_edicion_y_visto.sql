@@ -2,7 +2,8 @@
 -- Bandeja de Instagram y Messenger: dos detalles antes de abrirla a negocios
 --
 -- Va DESPUES de 20261222235500_bandeja_meta.sql. Reemplaza dos de sus funciones
--- con la misma firma y los mismos permisos; no toca tablas ni datos.
+-- con la misma firma y los mismos permisos; no toca tablas ni datos. Repetir la
+-- primera regresa las dos: despues hay que volver a correr esta.
 --
 --   1. meta_ingerir_evento. Si una edicion llegaba antes que su mensaje se
 --      perdia, y el original entraba despues con el texto viejo. Ahora entra ella

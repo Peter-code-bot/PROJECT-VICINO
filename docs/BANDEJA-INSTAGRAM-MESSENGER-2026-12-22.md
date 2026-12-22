@@ -147,8 +147,8 @@ Se borra solo: los avisos a los 7 días; los mensajes a los 180; las conversacio
 actividad. También al desconectar la cuenta o al darse de baja el negocio.
 
 En esos dos casos se le pide a Meta que deje de avisar de la página. Si Meta no lo hace, la cuenta se
-borra igual y Sentry recibe el identificador de la página, para quitar los avisos a mano. Lo que siga
-llegando no se guarda.
+borra igual y Sentry recibe el identificador de la página, para quitar los avisos a mano. También lo
+recibe si una baja se corta sin saberse si terminó. Lo que siga llegando no se guarda.
 
 ## Antes de abrirla a negocios de verdad
 
