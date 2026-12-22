@@ -3,9 +3,9 @@
  *
  * A un HEAD, Next le contesta en cuanto tiene las cabeceras y sigue pintando la
  * portada. Vercel suspende la funcion cuando ya no atiende a nadie, con la
- * lectura a medias, y la siguiente peticion la despierta casi un minuto despues:
- * el reloj de 15 s salta al momento y Sentry recibia un tiempo agotado de una
- * respuesta que nadie esperaba. El 20-dic-2026 salto a los 51 s.
+ * lectura a medias, y la siguiente peticion la despierta: el reloj de 15 s salta
+ * al momento y Sentry recibia un tiempo agotado de una respuesta que nadie
+ * esperaba. El 20-dic-2026 salto a los 51 s; el 22, entre 15 y 20.
  *
  * Pasa por el sentry.server.config.ts real, con la integracion y supabase-js
  * reales. DSN sintetico, envio y red de mentira: nada sale de aqui.
@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import test, { before, type TestContext } from "node:test";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@supabase/supabase-js";
-import { fetchConLimite, LECTURA_SUSPENDIDA, LIMITE_LECTURA_MS } from "../supabase/fetch-con-limite";
+import { fetchConLimite, LECTURA_SUSPENDIDA } from "../supabase/fetch-con-limite";
 
 const SUPABASE = "https://sintetico.supabase.invalid";
 
@@ -42,13 +42,13 @@ const sinRespuesta: typeof fetch = (_url, init) =>
     init?.signal?.addEventListener("abort", () => fallar(init.signal?.reason), { once: true });
   });
 
-/** Lo que llega a Sentry de dos lecturas sin respuesta cuyo reloj salta `ms` despues de empezar. */
-async function cortadasA(t: TestContext, ms: number) {
+/** Un proceso despierto ve pasar cada segundo; uno suspendido se los salta y despierta de golpe. */
+const despierto = (segundos: number): number[] => Array.from({ length: segundos }, () => 1_000);
+
+/** Lo que llega a Sentry de dos lecturas sin respuesta si el tiempo pasa con estos saltos, en ms. */
+async function sinContestar(t: TestContext, saltos: number[]) {
   enviados = [];
-  const inicio = Date.now();
-  let transcurrido = 0;
-  t.mock.method(Date, "now", () => inicio + transcurrido);
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
   const cliente = createClient(SUPABASE, "llave-anonima-sintetica", {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: fetchConLimite(sinRespuesta, SUPABASE) },
@@ -62,22 +62,60 @@ async function cortadasA(t: TestContext, ms: number) {
     }),
   ];
   for (let i = 0; i < 20; i++) await new Promise((seguir) => setImmediate(seguir));
-  transcurrido = ms;
-  t.mock.timers.tick(LIMITE_LECTURA_MS);
+  for (const ms of saltos) t.mock.timers.tick(ms);
   await Promise.all(lecturas);
   t.mock.timers.reset();
   await Sentry.flush(2_000);
   return enviados.toSorted();
 }
 
-for (const retraso of [0, 4_000]) {
-  test(`si el reloj salta con ${retraso / 1_000} s de retraso, la base no contesto: se reporta`, async (t) => {
-    assert.deepEqual(await cortadasA(t, LIMITE_LECTURA_MS + retraso), ["TimeoutError: VICINO_READ_TIMEOUT", "VICINO_READ_TIMEOUT"]);
+for (const [caso, saltos] of [
+  ["la base no contesto en 15 s", despierto(15)],
+  ["la base no contesto y ademas el proceso estuvo 4 s ocupado", [...despierto(8), 4_000, ...despierto(3)]],
+] as const) {
+  test(`${caso}: se reporta`, async (t) => {
+    assert.deepEqual(await sinContestar(t, [...saltos]), ["TimeoutError: VICINO_READ_TIMEOUT", "VICINO_READ_TIMEOUT"]);
   });
 }
 
-test("si salta mucho despues, la funcion estuvo suspendida y nadie esperaba: no se reporta", async (t) => {
-  assert.deepEqual(await cortadasA(t, 51_000), []);
+// Mientras atiende a alguien, Vercel no suspende la funcion: si durmio, nadie esperaba.
+for (const [caso, saltos] of [
+  ["desperto a los 51 s", [51_000]],
+  ["desperto a los 18 s", [18_000]],
+  ["desperto antes de los 15 s y la respuesta ya se habia perdido", [13_000, ...despierto(2)]],
+] as const) {
+  test(`la funcion estuvo suspendida y ${caso}: no se reporta`, async (t) => {
+    assert.deepEqual(await sinContestar(t, [...saltos]), []);
+  });
+}
+
+// Son todas las lecturas de la app, tambien en el telefono: un reloj olvidado por cada una se acumularia.
+test("contestada, fallida, cortada o cancelada, la lectura no deja ningun reloj corriendo", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
+  const abiertos = new Set<unknown>();
+  const { setInterval: abrir, clearInterval: cerrar } = globalThis;
+  t.mock.method(globalThis, "setInterval", (hacer: () => void, ms: number) => {
+    const id = abrir(hacer, ms);
+    abiertos.add(id);
+    return id;
+  });
+  t.mock.method(globalThis, "clearInterval", (id: ReturnType<typeof setInterval>) => {
+    abiertos.delete(id);
+    cerrar(id);
+  });
+  const leer = (red: typeof fetch, signal?: AbortSignal) => fetchConLimite(red, SUPABASE)(`${SUPABASE}/rest/v1/profiles?select=id`, { signal });
+
+  await leer(async () => Response.json([]));
+  await assert.rejects(leer(async () => { throw new TypeError("fetch failed"); }), /fetch failed/);
+  const cortada = leer(sinRespuesta);
+  const cancelar = new AbortController();
+  const cancelada = leer(sinRespuesta, cancelar.signal);
+  assert.equal(abiertos.size, 2);
+  cancelar.abort(new Error("la pantalla se fue"));
+  await assert.rejects(cancelada, /la pantalla se fue/);
+  for (const ms of despierto(15)) t.mock.timers.tick(ms);
+  await assert.rejects(cortada, /VICINO_READ_TIMEOUT/);
+  assert.equal(abiertos.size, 0);
 });
 
 // Un texto de `ignoreErrors` casa por trozo: callaria cualquier error que lo cite.
