@@ -226,5 +226,7 @@ export async function firmarImagenesComunidad(
   for (const item of data) {
     if (item.signedUrl && item.path) firmadas.set(item.path, item.signedUrl);
   }
+  // Sin permiso, el almacen contesta bien y trae el error en cada foto.
+  if (firmadas.size === 0) alFallar?.(new Error(data[0]?.error ?? "El almacen no firmo ninguna foto"));
   return firmadas;
 }
