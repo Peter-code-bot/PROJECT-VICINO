@@ -338,6 +338,11 @@ export async function cambiarPasswordRecuperada(password: string, next: unknown)
   const rate = await throttleAuth("reset");
   if (!rate.ok) return { error: rate.error };
   const { error } = await supabase.auth.updateUser({ password });
+  // Con segundo factor, Supabase pide verificarlo antes de cambiar la
+  // contraseña, y el enlace del correo abre una sesión sin verificar.
+  if (error?.code === "insufficient_aal") {
+    return { error: "Tu cuenta tiene segundo factor. Abre vicinomarket.com/admin/segundo-factor, escribe tu código y vuelve aquí a guardar la contraseña." };
+  }
   if (error) return { error: "No pudimos cambiar tu contraseña. Intenta de nuevo." };
   return { success: true, destino: destinoAutenticadoSeguro(next) };
 }
