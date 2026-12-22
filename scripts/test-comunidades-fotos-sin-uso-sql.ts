@@ -14,7 +14,7 @@ import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { comoUsuario, esperaError, nuevaComunidad, nuevoPerfil } from "./lib/pglite-comunidades";
 import {
-  aplicar, crearBaseModeracion, deshaciendo, estado, nuevaPublicacion, nuevoEvento, nuevoReporte, revertir,
+  aplicar, crearBaseModeracion, deshaciendo, estado, nuevaPublicacion, nuevoEvento, nuevoReporte, rechaza, revertir,
 } from "./lib/pglite-moderacion";
 
 const NOMBRE = "20261223235700_fotos_de_comunidades_sin_uso";
@@ -29,7 +29,8 @@ async function crearBase(): Promise<PGlite> {
   await aplicar(base, REPORTAR_EVENTOS);
   await base.exec(`
     alter table storage.objects add column created_at timestamptz default now();
-    grant select on storage.objects, public.community_posts, public.community_events, public.reports to service_role;`);
+    grant select on storage.objects, public.community_posts, public.community_events, public.reports,
+      public.critical_reports to service_role;`);
   return base;
 }
 
@@ -68,6 +69,9 @@ async function eventoCon(foto: string | null): Promise<{ id: string; hilo: strin
 }
 const enEstado = (reporte: string, cual: string) =>
   db.query("update public.reports set status = $2::public.report_status where id = $1", [reporte, cual]);
+/** Lo que se reporta: existe, y es de `comunidad`. */
+const algoDe = async (tipo: "community_post" | "community_event") =>
+  tipo === "community_post" ? nuevaPublicacion(db, comunidad, dueno) : (await eventoCon(null)).id;
 /** Lo que devuelve la funcion a quien la llama: el servicio. */
 async function sinUso(limite?: number | null): Promise<string[]> {
   const { rows } = await comoUsuario(db, null, () =>
@@ -131,51 +135,78 @@ prueba("de lo mas antiguo a lo mas nuevo, y no mas de lo que se pide ni de mil",
   assert.equal((await sinUso()).length, 500);
 });
 
-// --- Lo que esta en revision ----------------------------------------------------------
-
-prueba("en una comunidad con algo en revision por seguridad infantil no se quita nada", async () => {
-  const otra = await nuevaComunidad(db, dueno);
-  const [suya, deOtra] = [await archivo(40), await archivo(30, dueno, otra)];
-  const post = await nuevaPublicacion(db, comunidad, dueno);
-  const evento = await eventoCon(null);
-  const quien = await nuevoPerfil(db);
-  for (const [tipo, objetivo] of [["community_post", post], ["community_event", evento.id]] as const) {
-    const reporte = await nuevoReporte(db, quien, tipo, objetivo, INFANTIL);
-    for (const abierto of ["pending", "reviewed", "resolved"]) {
-      await enEstado(reporte, abierto);
-      assert.deepEqual(await sinUso(), [deOtra], `${tipo} ${abierto}`);
-    }
-    await enEstado(reporte, "dismissed");
-    assert.deepEqual(await sinUso(), [suya, deOtra], `${tipo} desestimado`);
-  }
+prueba("con cada ruta va cuantas sobran, quepan o no en la lista, y cuantos archivos hay", async () => {
+  await publicar(await archivo());
+  await archivo(2);
+  await archivo(30, dueno, comunidad, "chat-media");
+  const [vieja] = [await archivo(90), await archivo(40), await archivo(10)];
+  const { rows } = await comoUsuario(db, null, () => db.query("select * from public.fotos_de_comunidad_sin_uso(1)"), "service_role");
+  assert.deepEqual(rows, [{ ruta: vieja, sobran: 3, total: 5 }]);
 });
 
-prueba("lo de una persona reportada por seguridad infantil se queda, este en la comunidad que este", async () => {
-  const [persona, quien, otra] = [await nuevoPerfil(db), await nuevoPerfil(db), await nuevaComunidad(db, dueno)];
+// --- Lo que paso por la cola critica --------------------------------------------------
+
+for (const tipo of ["community_post", "community_event"] as const) {
+  prueba(`${tipo} en la cola critica: no se quita nada de su comunidad, y desestimar el reporte no lo suelta`, async () => {
+    await archivo(40);
+    const deOtra = await archivo(30, dueno, await nuevaComunidad(db, dueno));
+    const reporte = await nuevoReporte(db, await nuevoPerfil(db), tipo, await algoDe(tipo), INFANTIL);
+    for (const cual of ["pending", "reviewed", "resolved", "dismissed"]) {
+      await enEstado(reporte, cual);
+      assert.deepEqual(await sinUso(), [deOtra], cual);
+    }
+    await db.query("update public.critical_reports set authority_notified_at = now() where report_id = $1", [reporte]);
+    assert.deepEqual(await sinUso(), [deOtra], "desestimado y denunciado");
+  });
+
+  prueba(`${tipo} en la cola critica que ya no existe: se queda lo que se subio antes del reporte`, async () => {
+    await archivo(30);
+    const posterior = await archivo(10);
+    const reporte = await nuevoReporte(db, await nuevoPerfil(db), tipo, randomUUID(), INFANTIL);
+    await db.query("update public.reports set created_at = now() - interval '20 days' where id = $1", [reporte]);
+    for (const cual of ["pending", "dismissed"]) {
+      await enEstado(reporte, cual);
+      assert.deepEqual(await sinUso(), [posterior], cual);
+    }
+  });
+}
+
+prueba("lo de una persona en la cola critica se queda, este en la comunidad que este", async () => {
+  const [persona, otra] = [await nuevoPerfil(db), await nuevaComunidad(db, dueno)];
   await archivo(30, persona);
   await archivo(30, persona, otra);
   const ajena = await archivo();
-  await nuevoReporte(db, quien, "user", persona, INFANTIL);
-  assert.deepEqual(await sinUso(), [ajena]);
-});
-
-prueba("si lo reportado ya no existe, se queda lo que se subio antes del reporte", async () => {
-  const quien = await nuevoPerfil(db);
-  const [anterior, posterior] = [await archivo(30), await archivo(10)];
-  for (const tipo of ["community_post", "community_event"]) {
-    const reporte = await nuevoReporte(db, quien, tipo, randomUUID(), INFANTIL);
-    await db.query("update public.reports set created_at = now() - interval '20 days' where id = $1", [reporte]);
-    assert.deepEqual(await sinUso(), [posterior], tipo);
-    await enEstado(reporte, "dismissed");
-    assert.deepEqual(await sinUso(), [anterior, posterior], `${tipo} desestimado`);
+  const reporte = await nuevoReporte(db, await nuevoPerfil(db), "user", persona, INFANTIL);
+  for (const cual of ["pending", "dismissed"]) {
+    await enEstado(reporte, cual);
+    assert.deepEqual(await sinUso(), [ajena], cual);
   }
 });
 
-prueba("un reporte desestimado, por otro motivo o de otra cosa no detiene nada", async () => {
+prueba("lo que alguien sumo a mano a la cola tambien se queda, sea cual sea el motivo", async () => {
+  await archivo();
+  const reporte = await nuevoReporte(db, await nuevoPerfil(db), "community_post", await algoDe("community_post"), { estado: "dismissed" });
+  assert.equal((await sinUso()).length, 1);
+  await db.query("insert into public.critical_reports (report_id) values ($1)", [reporte]);
+  assert.deepEqual(await sinUso(), []);
+});
+
+prueba("un reporte de seguridad infantil sin renglon en la cola detiene mientras no se desestime", async () => {
+  await db.exec("alter table public.reports disable trigger trg_reports_child_safety");
+  const suelta = await archivo();
+  const reporte = await nuevoReporte(db, await nuevoPerfil(db), "community_post", await algoDe("community_post"), INFANTIL);
+  assert.deepEqual((await db.query("select 1 from public.critical_reports")).rows, []);
+  for (const cual of ["pending", "reviewed", "resolved"]) {
+    await enEstado(reporte, cual);
+    assert.deepEqual(await sinUso(), [], cual);
+  }
+  await enEstado(reporte, "dismissed");
+  assert.deepEqual(await sinUso(), [suelta]);
+});
+
+prueba("un reporte por otro motivo, o de otra cosa, no detiene nada", async () => {
   const [suelta, quien] = [await archivo(), await nuevoPerfil(db)];
-  const post = await nuevaPublicacion(db, comunidad, dueno);
-  await nuevoReporte(db, quien, "community_post", post, { ...INFANTIL, estado: "dismissed" });
-  await nuevoReporte(db, await nuevoPerfil(db), "community_post", post, { motivo: "spam" });
+  await nuevoReporte(db, quien, "community_post", await algoDe("community_post"), { motivo: "spam" });
   await nuevoReporte(db, quien, "user", dueno, { motivo: "spam" });
   await nuevoReporte(db, quien, "listing", randomUUID(), INFANTIL);
   assert.deepEqual(await sinUso(), [suelta]);
@@ -193,6 +224,13 @@ test("solo la ejecuta el servicio, y con lo que el servicio puede leer", async (
       comoUsuario(db, rol === "anon" ? null : dueno, () => db.query("select * from public.fotos_de_comunidad_sin_uso(1)"), rol),
       /permission denied for function/, "42501");
   }
+});
+
+prueba("si el servicio no puede leer la cola, falla en vez de dar una lista de mas", async () => {
+  await archivo();
+  await db.exec("revoke select on public.critical_reports from service_role");
+  await comoUsuario(db, null, () => rechaza(db, "select ruta from public.fotos_de_comunidad_sin_uso()", [], "42501",
+    /permission denied for table critical_reports/), "service_role");
 });
 
 test("solo agrega la funcion y dos indices, y se puede repetir", async () => {

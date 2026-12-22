@@ -14,6 +14,8 @@ interface Opciones {
   secreto?: string | null;
   /** Lo que la base dice que nadie usa. */
   sinUso?: string[];
+  /** Las cuentas que van con cada ruta: cuantas sobran, quepan o no en la lista, y cuantas hay. */
+  cuentas?: { sobran?: number; total?: number };
   /** Cuantas de ellas quita el almacen; por omision, todas. */
   quita?: number;
   fallaLaBase?: boolean;
@@ -32,7 +34,7 @@ async function cargar(o: Opciones = {}) {
       pasos.push(["rpc", nombre, args]);
       return o.fallaLaBase
         ? { data: null, error: { code: "57014", message: "caida" } }
-        : { data: sinUso.map((ruta) => ({ ruta })), error: null };
+        : { data: sinUso.map((ruta) => ({ ruta, ...(o.cuentas ?? { sobran: sinUso.length, total: 100 }) })), error: null };
     },
     storage: {
       from: (bucket: string) => ({
@@ -80,6 +82,37 @@ test("sin nada que quitar no llama al almacen", async () => {
   const f = await cargar({ sinUso: [] });
   assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, sinUso: 0, quitadas: 0 } });
   assert.deepEqual(f.pasos.map(([paso]) => paso), ["rpc"]);
+});
+
+test("si sobra mas de una de cada cinco no quita ninguna, y avisa con cuentas", async () => {
+  // Lo que se mira es cuantas sobran en total: la lista trae 3.
+  for (const cuentas of [{ sobran: 21, total: 100 }, { sobran: 100, total: 100 }, { sobran: 1, total: 4 }]) {
+    const f = await cargar({ cuentas });
+    assert.deepEqual(await f.llamar(), { status: 500, cuerpo: { ok: false, error: "too_many", ...cuentas } });
+    assert.deepEqual(f.pasos.map(([paso]) => paso), ["rpc"]);
+    const [aviso, ...mas] = f.sentry.captureMessage.llamadas;
+    assert.equal(mas.length, 0);
+    assert.deepEqual([aviso?.[1]?.level, aviso?.[1]?.extra], ["error", cuentas]);
+    assert.doesNotMatch(JSON.stringify(aviso), /\.webp|00000000-/);
+  }
+});
+
+test("hasta una de cada cinco, las quita", async () => {
+  for (const cuentas of [{ sobran: 20, total: 100 }, { sobran: 5, total: 26 }, { sobran: 1, total: 5 }]) {
+    const f = await cargar({ cuentas });
+    assert.equal((await f.llamar()).status, 200);
+    assert.deepEqual(f.pasos.map(([paso]) => paso), ["rpc", "remove"]);
+    assert.equal(f.sentry.captureMessage.llamadas.length, 0);
+  }
+});
+
+test("si la base no manda alguna de las dos cuentas, tampoco quita nada", async () => {
+  for (const cuentas of [{ sobran: 1 }, { total: 100 }, {}]) {
+    const f = await cargar({ cuentas });
+    assert.equal((await f.llamar()).status, 500);
+    assert.deepEqual(f.pasos.map(([paso]) => paso), ["rpc"]);
+    assert.equal(f.sentry.captureMessage.llamadas.length, 1);
+  }
 });
 
 test("si la base falla no quita nada y avisa", async () => {

@@ -5426,6 +5426,8 @@ export type Database = {
         Args: { p_limite?: number }
         Returns: {
           ruta: string
+          sobran: number
+          total: number
         }[]
       }
       fundar_comunidad: {

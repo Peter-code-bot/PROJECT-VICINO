@@ -4,14 +4,17 @@
 -- almacen lo que devuelve. Aqui solo se lee.
 --
 -- Que devuelve: rutas que ninguna publicacion, comentario ni evento lleva, este a la vista u
--- oculto. De la mas antigua a la mas nueva, hasta 1000 por llamada.
+-- oculto. De la mas antigua a la mas nueva, hasta 1000 por llamada. Con cada una van cuantas
+-- sobran, quepan o no en la lista, y cuantos archivos hay en el bucket: si sobra una parte
+-- grande, la tarea no quita nada.
 --
 -- Que deja fuera, aunque nadie lo lleve:
 --   * Lo que se subio hace menos de 7 dias: una foto sube antes de publicarse, y una pagina que
 --     se quedo abierta puede volver a mandar la misma.
---   * Con un reporte de seguridad infantil sin desestimar: todo lo de esa comunidad, o lo de esa
---     persona si se reporto la cuenta. Si lo reportado ya no existe, lo que se subio antes del
---     reporte.
+--   * Lo reportado por seguridad infantil, mientras tenga su renglon en critical_reports, sea cual
+--     sea el estado del reporte, o el reporte siga sin desestimar: todo lo de esa comunidad, o lo
+--     de esa persona si se reporto la cuenta. Si lo reportado ya no existe, lo que se subio antes
+--     del reporte.
 --
 -- Si otra tabla guarda algun dia rutas de este bucket, tiene que sumarse aqui: lo recuerda la
 -- prueba de la ruta, que falla cuando aparece otro sitio que sube.
@@ -33,12 +36,14 @@ CREATE INDEX IF NOT EXISTS idx_community_events_foto
   ON public.community_events (foto_path) WHERE foto_path IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION public.fotos_de_comunidad_sin_uso(p_limite integer DEFAULT 500)
-RETURNS TABLE (ruta text)
+RETURNS TABLE (ruta text, sobran bigint, total bigint)
 LANGUAGE sql
 STABLE SECURITY INVOKER
 SET search_path = ''
 AS $function$
-  SELECT o.name
+  SELECT o.name,
+         count(*) OVER (),
+         (SELECT count(*) FROM storage.objects t WHERE t.bucket_id = 'community-media')
     FROM storage.objects o
    WHERE o.bucket_id = 'community-media'
      AND o.created_at < now() - interval '7 days'
@@ -48,8 +53,9 @@ AS $function$
      AND NOT EXISTS (
        SELECT 1
          FROM public.reports r
-        WHERE r.reason = 'child_safety'::public.report_reason
-          AND r.status <> 'dismissed'::public.report_status
+        WHERE (EXISTS (SELECT 1 FROM public.critical_reports c WHERE c.report_id = r.id)
+               OR (r.reason = 'child_safety'::public.report_reason
+                   AND r.status <> 'dismissed'::public.report_status))
           AND CASE r.target_type
                 WHEN 'user'::public.report_target_type THEN
                   r.target_id::text = split_part(o.name, '/', 2)
@@ -72,6 +78,6 @@ REVOKE ALL ON FUNCTION public.fotos_de_comunidad_sin_uso(integer) FROM PUBLIC, a
 GRANT EXECUTE ON FUNCTION public.fotos_de_comunidad_sin_uso(integer) TO service_role;
 
 COMMENT ON FUNCTION public.fotos_de_comunidad_sin_uso(integer) IS
-  'Rutas de community-media que ninguna publicacion, comentario ni evento lleva, subidas hace mas de 7 dias, de la mas antigua a la mas nueva (500 por omision, 1000 como mucho). Deja fuera lo que pueda ser de algo en revision por seguridad infantil. La usa la limpieza diaria de la web. Solo service_role; SECURITY INVOKER.';
+  'Rutas de community-media que ninguna publicacion, comentario ni evento lleva, subidas hace mas de 7 dias, de la mas antigua a la mas nueva (500 por omision, 1000 como mucho). Con cada una, cuantas sobran en total y cuantos archivos hay. Deja fuera lo que pueda ser de algo con renglon en critical_reports, sea cual sea el estado del reporte. La usa la limpieza diaria de la web. Solo service_role; SECURITY INVOKER.';
 
 NOTIFY pgrst, 'reload schema';
