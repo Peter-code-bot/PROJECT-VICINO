@@ -1,5 +1,8 @@
 import { redirect } from "next/navigation";
+import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { NotificationList } from "./notification-list";
 import { WeeklyAppointmentsWidget } from "@/components/appointments/weekly-widget";
 import { Bell } from "lucide-react";
@@ -17,7 +20,7 @@ export default async function NotificacionesPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/notificaciones");
 
-  const [{ data: notifications }, { data: perfil }] = await Promise.all([
+  const [{ data: notifications, error: errorDeLista }, { data: perfil }] = await Promise.all([
     supabase
       .from("notifications")
       .select("*")
@@ -27,6 +30,16 @@ export default async function NotificacionesPage() {
       .limit(50),
     supabase.from("profiles").select("es_vendedor").eq("id", user.id).maybeSingle(),
   ]);
+
+  // Una consulta que falla llega sin filas, igual que una cuenta sin avisos. Sin
+  // mirar el error, la pantalla decia «Sin notificaciones» con la red cortada o
+  // la base sin contestar: afirmaba algo que no sabia. El motivo va a Sentry; a
+  // la pantalla no llega el texto de Postgres, solo el aviso con «Reintentar»
+  // que ya usan /buscar y las demas listas.
+  if (errorDeLista) {
+    Sentry.captureException(errorDeLista, { tags: { surface: "notificaciones" } });
+  }
+  const falloDeLista = errorDeLista ? catalogFailure(errorDeLista) : null;
 
   const unreadCount = notifications?.filter((n) => !n.leida).length ?? 0;
 
@@ -61,7 +74,9 @@ export default async function NotificacionesPage() {
           )}
         </div>
 
-        {items.length > 0 ? (
+        {falloDeLista ? (
+          <CatalogQueryState failure={falloDeLista} section="tus notificaciones" />
+        ) : items.length > 0 ? (
           <NotificationList notifications={items} esVendedor={perfil?.es_vendedor === true} />
         ) : (
           <div className="py-20 text-center">
