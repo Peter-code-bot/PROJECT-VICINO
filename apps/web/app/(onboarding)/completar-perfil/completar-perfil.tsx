@@ -14,6 +14,7 @@ import { Activar, Categoria, Pagos, Tipo } from "@/components/onboarding/seller-
 import { esPasoOnboarding, pasoParaReanudar, pasosDelCamino, resolverCaminoOnboarding, rutaDePaso, siguientePaso, type PasoOnboardingActual } from "@/lib/onboarding/steps";
 import { fieldsForOnboardingStep } from "@/lib/onboarding/draft";
 import { finishOnboardingNavigation, startOnboardingNavigation } from "@/lib/onboarding/client-metrics";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { useOnboardingSession } from "./onboarding-session";
 
 const AvatarInlineUpload = dynamic(() => import("@/components/profile/avatar-inline-upload").then((module) => module.AvatarInlineUpload),
@@ -202,7 +203,7 @@ export function CompletarPerfil() {
         {paso === "nombre" && <div><label htmlFor="onboarding-name" className="mb-2 block text-sm font-medium">{negocio ? "Nombre del negocio" : "Tu nombre"}</label>
           <input id="onboarding-name" name={negocio ? "nombre_negocio" : "nombre"} autoComplete={negocio ? "organization" : "name"} value={nombreValue} maxLength={negocio ? 100 : 60}
             className={onboardingInputClassName} onChange={(event) => update(negocio ? "nombreNegocio" : "nombre", event.target.value)} /></div>}
-        {paso === "foto" && <AvatarInlineUpload initial={(nombreValue.trim()[0] ?? "?").toUpperCase()} avatarUrl={draft.foto} conRecorte onUploadSuccess={(url) => update("foto", url)} onError={setError} onBusyChange={setFotoBusy} />}
+        {paso === "foto" && <AvatarInlineUpload initial={inicialDeNombre(nombreValue)} avatarUrl={draft.foto} conRecorte onUploadSuccess={(url) => update("foto", url)} onError={setError} onBusyChange={setFotoBusy} />}
         {paso === "descripcion" && <div><label htmlFor="onboarding-bio" className="mb-2 block text-sm font-medium">{negocio ? "Descripción del negocio" : "Tu descripción"}</label>
           <textarea id="onboarding-bio" name={negocio ? "descripcion_negocio" : "bio"} rows={5} value={bioValue} maxLength={maxBio} aria-describedby="description-count"
             className={`${onboardingInputClassName} resize-y`} onChange={(event) => update(negocio ? "descripcionNegocio" : "bio", event.target.value)} />

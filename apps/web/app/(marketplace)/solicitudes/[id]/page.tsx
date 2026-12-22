@@ -7,6 +7,7 @@ import { Clock, MessageSquare } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
 import { OffersList } from "@/components/solicitudes/offers-list";
 import { safeRequestReturn } from "@/lib/solicitudes/request-navigation";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -183,7 +184,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
               />
             ) : (
               <span className="font-semibold text-foreground">
-                {publicProfileName(buyerProfile).charAt(0).toUpperCase()}
+                {inicialDeNombre(publicProfileName(buyerProfile))}
               </span>
             )}
           </div>
