@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { CitasList } from "@/components/appointments/citas-list";
 
-export const metadata = { title: "Mis citas — VICINO" };
+export const metadata = { title: "Mis citas" };
 
 export default async function CitasPage() {
   const supabase = await createClient();

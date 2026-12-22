@@ -213,3 +213,11 @@ export function tiempoQueFalta(hasta: string | null | undefined, ahora: number =
 export function creacionYaGuardada(mensaje: string): boolean {
   return /creaci[oó]n ya no se puede repetir/i.test(mensaje);
 }
+
+/**
+ * true si expulsar_miembro_comunidad no encontro a la persona en la comunidad:
+ * ya habia salido, por un envio anterior o por su cuenta. No hay a quien sacar.
+ */
+export function yaNoEsMiembro(mensaje: string): boolean {
+  return /no es miembro de la comunidad/i.test(mensaje);
+}

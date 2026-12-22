@@ -32,6 +32,8 @@ export interface OpcionesSupabaseFalso {
   /** Tabla -> respuesta de error de PostgREST (p. ej. un 42501 sin GRANT), o cual segun la consulta. */
   errores?: Record<string, RespuestaFalsa | ((url: URL) => RespuestaFalsa | undefined)>;
   rpc?: Record<string, (cuerpo: unknown) => RespuestaFalsa>;
+  /** Contesta antes que lo demas, si devuelve algo. Si lanza, es una peticion que se corta; si no termina, una colgada. */
+  alPedir?: (peticion: Peticion) => RespuestaFalsa | undefined | Promise<RespuestaFalsa | undefined>;
 }
 
 export interface Peticion {
@@ -70,7 +72,10 @@ export function crearSupabaseFalso(opciones: OpcionesSupabaseFalso) {
     const cabeceras = new Headers(init?.headers);
     const recurso = url.pathname.replace(/^\/rest\/v1\//, "");
     const cuerpo: unknown = typeof init?.body === "string" && init.body ? JSON.parse(init.body) : undefined;
-    peticiones.push({ metodo, recurso, url: url.toString(), cuerpo });
+    const peticion = { metodo, recurso, url: url.toString(), cuerpo };
+    peticiones.push(peticion);
+    const antes = opciones.alPedir && (await opciones.alPedir(peticion));
+    if (antes) return respuesta(antes.status, antes.body);
 
     if (recurso.startsWith("rpc/")) {
       const manejador = opciones.rpc?.[recurso.slice(4)];
