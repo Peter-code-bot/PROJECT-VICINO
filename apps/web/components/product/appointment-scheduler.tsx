@@ -120,14 +120,26 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     };
   }, [selectedDate, product.id]);
 
-  // Se cierra sola a los 2 segundos. Si se cierra antes, no cierra la que se abra despues.
+  // Con la cita guardada, la hoja queda lista para otra. A medias no se vacia:
+  // al volver sigue en «Agendando...» y no se manda dos veces.
+  function cerrar() {
+    if (success) {
+      setSuccess(false);
+      setSelectedDate(null);
+      setSelectedSlot(null);
+      setNotes("");
+    }
+    onClose();
+  }
+
+  // Se cierra sola a los 2 segundos de verse. Si se cierra antes, no cierra la que se abra despues.
   useEffect(() => {
-    if (!success) return;
-    const cierre = setTimeout(onClose, 2000);
+    if (!open || !success) return;
+    const cierre = setTimeout(cerrar, 2000);
     return () => clearTimeout(cierre);
-    // onClose es una funcion nueva en cada pintada: con ella aqui, el plazo empezaria de cero.
+    // cerrar es una funcion nueva en cada pintada: con ella aqui, el plazo empezaria de cero.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [success]);
+  }, [open, success]);
 
   async function handleConfirm() {
     if (!selectedDate || !selectedSlot) return;
@@ -229,12 +241,12 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   // Fija el scroll (y con el, el swipe de pestana de gestures.ts) mientras
   // esta abierto. Va antes del return temprano: es un hook.
   useBodyScrollLock(open);
-  useCerrarConEscape(open, onClose);
+  useCerrarConEscape(open, cerrar);
 
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end justify-center" onClick={onClose} data-modal-open="true">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end justify-center" onClick={cerrar} data-modal-open="true">
       {/* Marca de modal: sin ella el cromo nativo de iOS (CromoNativo.swift) queda encima (P0 26-sep). */}
       <div
         role="dialog"
@@ -253,7 +265,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
           <h2 className="font-heading font-bold text-xl text-foreground truncate pr-4">
             Agendar {product.titulo}
           </h2>
-          <button onClick={onClose} className="w-8 h-8 rounded-full bg-muted flex items-center justify-center shrink-0">
+          <button onClick={cerrar} className="w-8 h-8 rounded-full bg-muted flex items-center justify-center shrink-0">
             <X className="w-4 h-4 text-muted-foreground" />
           </button>
         </div>
