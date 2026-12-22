@@ -153,10 +153,13 @@ export function EventoDetalle({ evento, ahora, organizadorNombre, accesoInvitado
           <section className="space-y-3 rounded-2xl bg-[color:var(--card)] p-4 shadow-[inset_0_0_0_1px_var(--border)]">
             <div className="space-y-1">
               <h2 className="font-heading text-[15px] font-bold text-[color:var(--fg)]">
-                Confirma tu asistencia en VICINO
+                {estado.lleno ? "El cupo de este evento está lleno" : "Confirma tu asistencia en VICINO"}
               </h2>
               <p className="text-[13px] leading-relaxed text-[color:var(--fg-muted)]">
-                Únete gratis a {evento.community_nombre} para apartar tu lugar, recibir avisos si cambia el horario y ver los comentarios del evento.
+                Únete gratis a {evento.community_nombre}{" "}
+                {estado.lleno
+                  ? "para ver los comentarios y recibir avisos de sus próximos eventos."
+                  : "para apartar tu lugar, recibir avisos si cambia el horario y ver los comentarios del evento."}
               </p>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
