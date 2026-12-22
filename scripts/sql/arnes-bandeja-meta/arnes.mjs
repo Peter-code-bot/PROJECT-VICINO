@@ -41,6 +41,8 @@ let folio = 0;
 const nuevoMid = (prefijo = "m") => `${prefijo}_${String(++folio).padStart(6, "0")}AbCdEf-_=`;
 
 /** Un aviso de Meta: `object` y los eventos de una sola cuenta. */
+/** Como lo escribe Meta: todo en ASCII, con cada letra de fuera como \uXXXX. */
+const soloAscii = (json) => json.replace(/[^\x00-\x7f]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 const aviso = (plataforma, eventos, cuenta) =>
   JSON.stringify({
     object: plataforma === "instagram" ? "instagram" : "page",
@@ -144,10 +146,15 @@ async function principal() {
      WHERE table_name LIKE '%\\_meta' AND grantee IN ('anon','authenticated') GROUP BY 1,2 ORDER BY 2`);
   ok(
     JSON.stringify(priv) ===
-      JSON.stringify(["canales_meta", "conversaciones_meta", "mensajes_meta"].map((table_name) => ({ grantee: "authenticated", table_name, p: "SELECT" }))),
-    "el cliente solo lee tres tablas; anon y los avisos, nada",
+      JSON.stringify(["canales_meta", "conversaciones_meta"].map((table_name) => ({ grantee: "authenticated", table_name, p: "SELECT" }))),
+    "el cliente solo lee dos tablas enteras; anon y los avisos, nada",
     priv,
   );
+  const deMensajes = async (rol) =>
+    (await q(`SELECT a.attname c FROM pg_attribute a WHERE a.attrelid = 'public.mensajes_meta'::regclass AND a.attnum > 0
+       AND NOT a.attisdropped AND NOT has_column_privilege($1, a.attrelid, a.attnum, 'SELECT') ORDER BY 1`, [rol])).map((f) => f.c);
+  ok(JSON.stringify(await deMensajes("authenticated")) === JSON.stringify(["error_detalle"]), "de los mensajes, todo menos el detalle tecnico", await deMensajes("authenticated"));
+  ok((await deMensajes("anon")).length === 14, "y anon, ninguna columna", await deMensajes("anon"));
   const rls = await q(`SELECT tablename FROM pg_tables WHERE rowsecurity AND tablename LIKE '%\\_meta' ORDER BY 1`);
   ok(rls.length === 4, "RLS encendida en las 4 tablas", rls);
   const ejecuta = async (rol) =>
@@ -197,7 +204,8 @@ async function principal() {
   for (const [firma, nombre] of [[null, "sin firma"], ["sha256=zz", "mal formada"], [firmar(hola, "otro"), "de otro secreto"], [firmar(hola + " "), "de otro cuerpo"]]) {
     await esperaError("anon", null, `SELECT public.ingerir_webhook_meta($1,$2)`, [firma, hola], "P0401", `firma ${nombre}`);
   }
-  await esperaError("anon", null, `SELECT public.ingerir_webhook_meta($1,$2)`, [firmar("{no"), "{no"], "22023", "cuerpo que no es JSON");
+  const noEsJson = await ingerir("{no").catch((e) => ({ error: e.code }));
+  ok(noEsJson.fallidos === 1 && noEsJson.codigo === "22P02", "un cuerpo firmado que no se entiende se acepta y se avisa: repetirlo daria lo mismo", noEsJson);
   ok((await q(`SELECT count(*)::int n FROM public.eventos_webhook_meta`))[0].n === 0, "nada quedo escrito");
   let r = await ingerir(hola);
   ok(r.nuevos === 1 && r.duplicado === false, "sirve el secreto de WhatsApp: es la misma app de Meta", r);
@@ -247,6 +255,20 @@ async function principal() {
   const conNul = nuevoMid();
   await ingerir(aviso("messenger", [mensaje("messenger", { mid: conNul, text: "con nulo \u0000 dentro" }, { contacto: "7000000000000009" })]));
   ok((await porMid(conNul))?.texto === "con nulo  dentro", "un caracter nulo no tira el aviso");
+  // Lo que JSON admite y jsonb no. Un 400 aqui haria que Meta lo repitiera igual
+  // hasta dar de baja la pagina.
+  for (const [nombre, escrito, guardado] of [
+    ["dos nulos seguidos", "a\u0000\u0000b", "ab"],
+    ["un nulo tras una barra", "c:\\\u0000d", "c:\\d"],
+    ["un nulo, y \\u0000 escrito por la persona", "\\u0000 y \u0000 fin", "\\u0000 y  fin"],
+    ["medio emoji al final", "hola \ud83d", "hola"],
+    ["la otra mitad al principio", "\ude00 hola", "hola"],
+    ["medio emoji pegado a uno entero", "\ud83d\ud83d\ude00 si", "\ud83d\ude00 si"],
+  ]) {
+    const mid = nuevoMid();
+    r = await ingerir(soloAscii(aviso("messenger", [mensaje("messenger", { mid, text: escrito }, { contacto: "7000000000000009" })]))).catch((e) => ({ error: e.code }));
+    ok(r.nuevos === 1 && (await porMid(mid))?.texto === guardado, nombre, [r, (await porMid(mid))?.texto]);
+  }
 
   console.log("== lo que no es para la bandeja");
   for (const [nombre, evento] of [
@@ -399,6 +421,17 @@ async function principal() {
   );
   await esperaError("authenticated", A, `SELECT public.cerrar_envio_meta($1,$2)`, [tres.mensaje_id, midPostback], "22023", "el id de un mensaje del cliente no cierra un envio");
   ok(Boolean(await porMid(midPostback)), "ni lo borra");
+  // Cerrar corrige lo que acaba de pasar, no el historial.
+  const envejecer = (id) => q(`UPDATE public.mensajes_meta SET created_at = now() - interval '16 minutes' WHERE id = $1`, [id]);
+  p = await preparar(A, cMs.id, "Sin confirmar de hace rato");
+  await envejecer(p.mensaje_id);
+  ok((await cerrar(A, p.mensaje_id, nuevoMid())) === false && (await filaMsg(p.mensaje_id)).estado === "pendiente", "un envio de hace rato ya no se cierra");
+  mid = nuevoMid();
+  await eco(mid, "Contestado hace rato desde el telefono");
+  await envejecer((await porMid(mid)).id);
+  p = await preparar(A, cMs.id, "Uno de ahora");
+  await esperaError("authenticated", A, `SELECT public.cerrar_envio_meta($1,$2)`, [p.mensaje_id, mid], "22023", "ni con el id de uno que ya estaba en la bandeja");
+  ok((await porMid(mid))?.texto === "Contestado hace rato desde el telefono", "que sigue ahi");
   ok((await cerrar(A, cuatro.mensaje_id, null, 1, "x")) === false && (await filaMsg(cuatro.mensaje_id)).estado === "enviado", "un fallo tardio no deshace lo que el aviso confirmo");
 
   const viejo = await preparar(A, cMs.id, "Hola de hace rato");

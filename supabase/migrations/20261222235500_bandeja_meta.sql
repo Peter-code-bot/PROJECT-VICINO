@@ -187,7 +187,11 @@ REVOKE ALL ON TABLE public.eventos_webhook_meta FROM PUBLIC, anon, authenticated
 
 GRANT SELECT ON TABLE public.canales_meta        TO authenticated;
 GRANT SELECT ON TABLE public.conversaciones_meta TO authenticated;
-GRANT SELECT ON TABLE public.mensajes_meta       TO authenticated;
+-- De los mensajes, todo menos error_detalle: lo que Meta explica de un rechazo es
+-- para el equipo. La pantalla dice el motivo a partir de error_codigo.
+GRANT SELECT (id, conversacion_id, negocio_id, direccion, mid, tipo, texto, estado, ediciones,
+              error_codigo, enviado_por, marca_tiempo, created_at)
+  ON TABLE public.mensajes_meta TO authenticated;
 
 DROP POLICY IF EXISTS canales_meta_dueno_o_admin_lee ON public.canales_meta;
 CREATE POLICY canales_meta_dueno_o_admin_lee
@@ -546,7 +550,10 @@ REVOKE ALL ON FUNCTION public.meta_ingerir_evento(TEXT, TEXT, JSONB)            
 -- Errores:
 --   P0401  firma ausente, mal formada o que no coincide  -> la ruta responde 401
 --   55000  no hay secreto en el Vault                    -> 503
---   22023  cuerpo que no es JSON o demasiado grande      -> 400
+--   22023  cuerpo demasiado grande                       -> 400
+--
+-- El tope de 8 segundos vale tambien por la API: PostgREST sube el
+-- statement_timeout de la funcion a toda la transaccion (db-hoisted-tx-settings).
 -- ---------------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.ingerir_webhook_meta(
@@ -611,15 +618,20 @@ BEGIN
     RAISE EXCEPTION 'La firma no coincide.' USING ERRCODE = 'P0401';
   END IF;
 
-  -- jsonb no admite U+0000: si el cast falla, se quita ese escape (cuando no va
-  -- precedido de otra barra) y se reintenta. La firma ya se comprobo.
+  -- jsonb no admite dos cosas que JSON si: U+0000 y medio emoji (un sustituto
+  -- suelto, de un texto cortado a la mitad). Si el cast falla, se quitan esos
+  -- escapes y se reintenta; \1 devuelve lo que se queda: la barra escapada y el
+  -- emoji entero. La firma ya se comprobo.
   BEGIN
     v_cuerpo := p_cuerpo::jsonb;
-  EXCEPTION WHEN OTHERS THEN
+  EXCEPTION WHEN data_exception THEN
     BEGIN
-      v_cuerpo := regexp_replace(p_cuerpo, '([^\\])\\u0000', '\1', 'g')::jsonb;
-    EXCEPTION WHEN OTHERS THEN
-      RAISE EXCEPTION 'El cuerpo no es JSON valido.' USING ERRCODE = '22023';
+      v_cuerpo := regexp_replace(p_cuerpo,
+        '(\\\\|\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2})|\\u[dD][89a-fA-F][0-9a-fA-F]{2}|\\u0000',
+        '\1', 'g')::jsonb;
+    EXCEPTION WHEN data_exception THEN
+      -- Es de Meta y repetirlo daria lo mismo: se acepta, y la ruta avisa.
+      RETURN v_resumen || jsonb_build_object('fallidos', 1, 'codigo', SQLSTATE);
     END;
   END;
 
@@ -769,7 +781,9 @@ $$;
 REVOKE ALL ON FUNCTION public.preparar_envio_meta(UUID, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.preparar_envio_meta(UUID, TEXT) TO authenticated;
 
--- Con p_mid, el envio salio y ese es su id en Meta; sin el, fallo.
+-- Con p_mid, el envio salio y ese es su id en Meta; sin el, fallo. Corrige lo que
+-- acaba de pasar, no el historial: nada de hace mas de 15 minutos, que cubre los
+-- 10 en los que un aviso encuentra su pendiente (meta_anotar_saliente).
 CREATE OR REPLACE FUNCTION public.cerrar_envio_meta(
   p_mensaje_id    UUID,
   p_mid           TEXT DEFAULT NULL,
@@ -803,9 +817,10 @@ BEGIN
    WHERE id = p_mensaje_id
      AND negocio_id = v_uid
      AND enviado_por IS NOT NULL
+     AND created_at > now() - interval '15 minutes'
    FOR UPDATE;
 
-  -- No es suyo, o ya se cerro como fallido: no se dice cual.
+  -- No es suyo, es viejo o ya se cerro como fallido: no se dice cual.
   IF NOT FOUND OR v_msg.estado = 'fallido' THEN
     RETURN FALSE;
   END IF;
@@ -836,7 +851,7 @@ BEGIN
      AND mid = p_mid
    FOR UPDATE;
 
-  IF v_otro.direccion = 'entrante' THEN
+  IF v_otro.direccion = 'entrante' OR v_otro.created_at <= now() - interval '15 minutes' THEN
     RAISE EXCEPTION E'Identificador de mensaje inv\u00e1lido.' USING ERRCODE = '22023';
   ELSIF v_otro.enviado_por IS NOT NULL THEN
     UPDATE public.mensajes_meta SET mid = NULL, estado = 'pendiente' WHERE id = v_otro.id;
