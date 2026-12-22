@@ -57,6 +57,11 @@ export function OffersList({
       setError("Escribe un mensaje con tu oferta");
       return;
     }
+    const precio = price ? parseFloat(price) : null;
+    if (precio !== null && (!Number.isFinite(precio) || precio < 0)) {
+      setError("Escribe un precio válido, desde $0, o déjalo vacío.");
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
@@ -78,7 +83,7 @@ export function OffersList({
         request_id: requestId,
         seller_id: user.id,
         message_offer: message.trim(),
-        price_offer: price ? parseFloat(price) : null,
+        price_offer: precio,
       })
       .select(
         `
@@ -100,6 +105,12 @@ export function OffersList({
     if (insertError) {
       if (insertError.code === "23505") {
         setError("Ya enviaste una oferta para esta solicitud");
+      } else if (insertError.code === "23514") {
+        setError("Revisa tu oferta: el mensaje admite hasta 1,000 caracteres y el precio no puede ser negativo.");
+      } else if (insertError.code === "42501") {
+        // Vencida, cerrada o de una cuenta que no puede ofertar: la base
+        // contesta lo mismo, asi que el aviso no dice cual.
+        setError("Ya no se puede ofertar en esta solicitud.");
       } else {
         setError("Error al enviar la oferta. Intenta de nuevo.");
       }
@@ -249,6 +260,7 @@ export function OffersList({
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Describe tu oferta..."
+                maxLength={1000}
                 rows={3}
                 className="w-full rounded-xl bg-background border border-input px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-2 focus:ring-primary/20 resize-none"
               />
