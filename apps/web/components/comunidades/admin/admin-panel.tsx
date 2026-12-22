@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { COMMUNITY_DESCRIPCION_MAX } from "@vicino/shared";
 import { editarDescripcion, editarVisibilidad } from "@/app/(marketplace)/comunidades/actions";
 import { avisarError } from "@/lib/avisar-error";
+import { cortarTexto } from "@/lib/cortar-texto";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { MENSAJE_GENERICO, MENSAJE_SE_PUEDE_REPETIR } from "@/lib/comunidades/errores";
 import type { CursorPadron } from "@/lib/comunidades/miembros";
@@ -206,7 +207,7 @@ export function AdminPanel({
             <div className="rounded-2xl bg-[color:var(--card)] p-3 shadow-[inset_0_0_0_1px_var(--border)] focus-within:shadow-[inset_0_0_0_1px_var(--brand-hi)]">
               <textarea
                 value={descripcion}
-                onChange={(e) => setDescripcion(e.target.value.slice(0, COMMUNITY_DESCRIPCION_MAX))}
+                onChange={(e) => setDescripcion(cortarTexto(e.target.value, COMMUNITY_DESCRIPCION_MAX))}
                 rows={3}
                 maxLength={COMMUNITY_DESCRIPCION_MAX}
                 placeholder="De qué va esta comunidad y para quién es"

@@ -45,6 +45,10 @@ por email y flujo CSAM.
 - `supabase/migrations/20261221220500_reportes_ritmo_y_aviso_anotado.sql`
   Hasta 10 reportes por hora y por cuenta, contados al guardar, y la fila de
   `audit_log` del aviso a la autoridad en la misma transacción que el aviso.
+- `supabase/migrations/20261223235930_bitacora_de_verificaciones.sql`
+  Cada cambio de estado que una persona del equipo hace en la verificación de otra
+  tiene su fila de `audit_log`, una sola y en la misma transacción. Una función nueva
+  `SECURITY DEFINER` que cambie ese estado tiene que escribir la suya.
 - `supabase/migrations/20261222160000_reportes_comprobados.sql`
   Qué se puede reportar lo decide la base al guardar: lo que existe y no es
   propio, lo vea o no en ese momento quien reporta; un mensaje, solo quien está en
@@ -91,6 +95,11 @@ por email y flujo CSAM.
   Restaurar, Desestimar (o las dos a la vez), Suspender (admin-only). Si lo
   oculto se reportó por seguridad infantil, un moderador no lo restaura ni
   cierra el reporte: la fila le dice que lo decide un admin.
+- `/hidden` («Contenido oculto»): lo que sigue oculto y ya no tiene un reporte
+  abierto, para restaurarlo; un evento y su hilo cuentan como uno. Parte de los
+  últimos 100 reportes cerrados de cada tipo. Solo un admin ve los mensajes, las
+  cuentas suspendidas y lo reportado por seguridad infantil. Lo de las cuentas
+  internas no sale: se ocultó a propósito.
 - Form CSAM `critical/critical-report-form.tsx` para registrar denuncia.
 
 ### 1.5 Legales
@@ -255,6 +264,12 @@ infantil`:
 2. Como admin, en esa misma fila, "Desestimar y restaurar": vuelve a verse y queda
    en `audit_log`.
 
+### 4.10 Restaurar algo cuyo reporte ya se cerró
+1. Como moderador, "Resolver y ocultar" en la cola de productos: el reporte sale de
+   la cola y el producto deja de verse.
+2. En `/admin/moderation` → «Contenido oculto»: ahí está, con su motivo.
+   "Restaurar producto": vuelve a verse y sale de esa lista.
+
 ---
 
 ## 5. Limitaciones conocidas
@@ -321,8 +336,10 @@ un falso negativo expone contenido CSAM real durante horas.
       restaurar» hace las dos cosas y queda en `audit_log`. Lo hace un admin, y
       no con algo suyo: eso lo restaura otro admin. Una cuenta se restaura con la
       clave de seguridad del panel. Las colas solo enseñan reportes abiertos: si
-      ya se desestimó sin restaurar, el contenido no sale en ninguna y hay que
-      restaurarlo con la RPC `moderate_set_content_hidden`.
+      ya se cerró sin restaurar, el contenido sale en `/admin/moderation/hidden`,
+      con el mismo botón. Ahí solo caben los últimos 100 reportes cerrados de cada
+      tipo: lo que ya no salga se restaura con la RPC `moderate_set_content_hidden`,
+      con la sesión de un admin.
    c. **Considerar suspender al reporter** si el patrón de abuso es
       reiterado (≥2 falsos positivos child_safety en 30 días).
 3. **`critical_reports` row queda registrado** (es inmutable post-Fase 5

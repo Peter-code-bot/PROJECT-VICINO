@@ -1,7 +1,7 @@
 import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
-import { Star, ShoppingBag, User, MessageSquare, AlertOctagon, CalendarDays, Users } from "lucide-react";
+import { Star, ShoppingBag, User, MessageSquare, AlertOctagon, CalendarDays, EyeOff, Users } from "lucide-react";
 import type { ReportTargetType } from "@vicino/shared";
 
 export const metadata = { title: "Admin — Moderación" };
@@ -121,6 +121,13 @@ export default async function ModerationIndexPage() {
           count={cuantos("community_event")}
         />
       </div>
+
+      <Link
+        href="/admin/moderation/hidden"
+        className="inline-flex items-center gap-1 py-2 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <EyeOff className="w-4 h-4" /> Contenido oculto
+      </Link>
     </div>
   );
 }

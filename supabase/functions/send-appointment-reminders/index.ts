@@ -46,7 +46,7 @@ Deno.serve(async (req: Request) => {
   // es alla, y a quien le toca aviso, lo decide recordatorios.ts.
   const { hoy, manana } = fechasEnPuebla(now);
 
-  // 1-day reminders: appointments starting in 23-25 hours
+  // 1-day reminders: tomorrow's appointments, never between 22:00 and 8:00 in Puebla
   const { data: oneDayDue, error: oneDayError } = await supabase
     .from("appointments")
     .select("id, buyer_id, seller_id, appointment_date, appointment_start, products_services(titulo)")
@@ -78,7 +78,18 @@ Deno.serve(async (req: Request) => {
     { para1d: oneDayDue ?? [], para1h: oneHourDue ?? [] },
     now,
   )) {
-    const { error: insertError } = await supabase.from("notifications").insert(avisos);
+    // Si el aviso ya entro y solo fallo su bandera, falta marcarla: repetirlo sonaria
+    // otra vez. Cuando no se puede ver, sale igual: es peor quedarse sin aviso.
+    const { data: yaEstan, error: verError } = await supabase
+      .from("notifications")
+      .select("id")
+      .in("user_id", avisos.map(({ user_id }) => user_id))
+      .eq("tipo", avisos[0]!.tipo)
+      .eq("data->>appointment_id", cita);
+    if (verError) console.error("send-appointment-reminders notifications_select error:", cita, verError);
+    const { error: insertError } = yaEstan?.length
+      ? { error: null }
+      : await supabase.from("notifications").insert(avisos);
     const { error } = insertError
       ? { error: insertError }
       : await supabase.from("appointments").update({ [marca]: true }).eq("id", cita);

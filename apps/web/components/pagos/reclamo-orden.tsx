@@ -2,10 +2,13 @@
 
 import { useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { MessagePhotos } from "@/app/(marketplace)/chat/[id]/message-photos";
+import { useFirmasAdjuntos } from "@/hooks/use-firmas-adjuntos";
 import { createClient } from "@/lib/supabase/client";
 import { CHAT_BUCKET, subirAdjuntos } from "@/lib/chat/attachments";
 import { crearClientePagos } from "@/lib/pagos/cliente";
 import { mensajePagos } from "@/lib/pagos/errores";
+import { fechaAlFinal } from "@/lib/pagos/fechas";
 import { formatearCentavos } from "@/lib/pagos/montos";
 import { MOTIVOS_RECLAMO, type MotivoReclamo, type ReclamoVista } from "@/lib/pagos/tipos";
 import { cn } from "@/lib/utils";
@@ -25,21 +28,18 @@ const MOTIVOS: Readonly<Record<MotivoReclamo, string>> = {
   otro: "Otro",
 };
 
+/** Lo que se decidio. El dinero se mueve despues, y eso lo dice la tarjeta de la orden. */
 const RESULTADOS: Readonly<Record<string, string>> = {
-  anular: "Se liberó el monto apartado.",
-  capturar: "Se cobró el pago.",
-  reembolso_total: "Se reembolsó el pago completo.",
-  reembolso_parcial: "Se reembolsó una parte del pago.",
-  sin_efecto: "El pago quedó como estaba.",
+  anular: "Decisión: se libera el monto apartado.",
+  capturar: "Decisión: se cobra el pago.",
+  reembolso_total: "Decisión: reembolso completo.",
+  reembolso_parcial: "Decisión: reembolso parcial.",
+  sin_efecto: "Decisión: el pago queda como estaba.",
 };
 
 function largoValido(texto: string): boolean {
   const largo = texto.trim().length;
   return largo >= 10 && largo <= 1000;
-}
-
-function fecha(valor: string): string {
-  return new Date(valor).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" });
 }
 
 /** El reclamo de una orden: lo que se reclamo, la respuesta y, si aplica, el formulario. */
@@ -68,14 +68,12 @@ function DetalleReclamo({ reclamo }: { reclamo: ReclamoVista }) {
       <p className="font-semibold">{reclamo.estado === "abierto" ? "Reclamo en revisión" : "Reclamo resuelto"}</p>
       <p><strong>Motivo:</strong> {MOTIVOS[reclamo.motivo]}</p>
       {reclamo.descripcion && <p className="whitespace-pre-wrap">{reclamo.descripcion}</p>}
-      {reclamo.evidencia && reclamo.evidencia.length > 0 && (
-        <p className="text-fg-muted">{reclamo.evidencia.length === 1 ? "1 foto adjunta." : `${reclamo.evidencia.length} fotos adjuntas.`}</p>
-      )}
+      {reclamo.evidencia && reclamo.evidencia.length > 0 && <FotosDelReclamo rutas={reclamo.evidencia} />}
       {reclamo.respuesta ? (
         <p className="whitespace-pre-wrap"><strong>Respuesta del vendedor:</strong> {reclamo.respuesta}</p>
       ) : (
         reclamo.estado === "abierto" && reclamo.responder_hasta && (
-          <p className="text-fg-muted">El vendedor puede responder hasta el <time dateTime={reclamo.responder_hasta}>{fecha(reclamo.responder_hasta)}</time>.</p>
+          <p className="text-fg-muted">El vendedor puede responder hasta el <time dateTime={reclamo.responder_hasta}>{fechaAlFinal(reclamo.responder_hasta)}</time></p>
         )
       )}
       {reclamo.estado !== "abierto" && reclamo.resultado && (
@@ -86,6 +84,13 @@ function DetalleReclamo({ reclamo }: { reclamo: ReclamoVista }) {
       )}
     </div>
   );
+}
+
+/** Las dos partes ven las fotos: viven en la carpeta privada de su chat, como las que se mandan en un mensaje. */
+function FotosDelReclamo({ rutas }: { rutas: string[] }) {
+  const supabase = useMemo(() => createClient(), []);
+  const firmas = useFirmasAdjuntos(supabase, rutas);
+  return <MessagePhotos adjuntos={rutas.map((path) => ({ path, tipo: "image" as const }))} firmas={firmas} esPropio={false} />;
 }
 
 function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; chatId: string; userId: string; onCambio: () => void }) {

@@ -47,7 +47,7 @@
 ## 5. El chat de otra cuenta
 
 - [ ] 5.1 `components/chat/cuenta-del-chat.tsx`, cuyo valor por defecto es el comportamiento de hoy. `chat-window.tsx` toma el cliente y las acciones del contexto. Las pruebas de la cuenta activa no cambian.
-- [ ] 5.2 Cascarón `chat/[id]/chat-de-otra-cuenta.tsx` y el cambio en `chat/[id]/page.tsx` según D9: pista en `sessionStorage`, sondeo con cada cuenta guardada y la misma pantalla de no encontrado. Con el interruptor apagado, `notFound()` igual que hoy.
+- [ ] 5.2 Cascarón `chat/[id]/chat-de-otra-cuenta.tsx` y el cambio en `chat/[id]/page.tsx` según D9: pista en `sessionStorage`, sondeo con cada cuenta guardada y, si ninguna participa, la lista de chats con su aviso, igual que con el interruptor apagado.
 - [ ] 5.3 Adaptador de acciones hacia `/api/chat/como` con `credentials: "omit"`. `use-visible-chat-read.ts` manda `leer` por la ruta cuando el chat es de otra cuenta.
 - [ ] 5.4 «Respondes como <cuenta>» en el encabezado, con 2 o más cuentas, y «Escribe como <B>…» en la caja.
 - [ ] 5.5 Fotos como B en `chat-media/<chatId>/<B>/…` y firmas con el cliente de B.

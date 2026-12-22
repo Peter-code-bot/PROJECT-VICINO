@@ -6,10 +6,11 @@ const TIEMPO_PARA_ACTUALIZAR_MS = 10_000;
 /**
  * El aviso le pide a la persona que recargue. Dentro de la app casi ninguna pantalla tiene
  * con qué, así que hay que darle el botón. Se mira el texto porque muchas acciones
- * contestan solo eso: `{ error: "… Recarga la página." }`.
+ * contestan solo eso: `{ error: "… Recarga la página." }`. Cuenta la orden completa, no la
+ * palabra: «Tu recarga no se registró» habla de otra cosa.
  */
 export function pideActualizar(mensaje: string): boolean {
-  return /\b(recarga|actualiza la página|actualízala)\b/i.test(mensaje);
+  return /\b(recarga (la (página|pantalla)|y revisa|antes de)|actualiza la página|actualízala)\b/i.test(mensaje);
 }
 
 /**
@@ -26,5 +27,7 @@ export function avisarError(mensaje: string): void {
   toast.error(mensaje, {
     duration: TIEMPO_PARA_ACTUALIZAR_MS,
     action: { label: "Actualizar", onClick: () => window.location.reload() },
+    // Un diálogo abierto apaga los toques fuera de él: sin esto, el primero solo lo cierra.
+    className: "pointer-events-auto",
   });
 }

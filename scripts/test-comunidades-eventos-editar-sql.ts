@@ -324,13 +324,11 @@ test("ocultar la publicacion baja el evento; borrarla no lo devuelve", async () 
   await moderar(moderadorVicino, post_id, false);
   for (const u of [owner, a]) assert.deepEqual(await lecturas(u, comunidad, event_id, post_id), TODAS);
 
-  // Oculta otra vez: cambiar la hora no avisa ni gasta la hora del aviso.
+  // Oculta otra vez y borrada por su autor: sigue sin salir, y como no se edita, no se le abre un hilo nuevo.
   await moderar(moderadorVicino, post_id, true);
-  assert.deepEqual(await editar(owner, event_id, { inicia: "4 days" }), { aviso_cambio: false, post_id });
-  // Borrada por su autor: sigue sin salir, y editar no le abre un hilo nuevo.
   assert.deepEqual(await valor(rpc(owner, "eliminar_publicacion_comunidad", [post_id])), { borrado: true });
   for (const u of [owner, a]) assert.deepEqual(await lecturas(u, comunidad, event_id, post_id), NINGUNA);
-  assert.deepEqual(await editar(owner, event_id, { inicia: "5 days" }), { aviso_cambio: false, post_id: null });
+  await esperaError(pedirEditar(owner, event_id, { inicia: "5 days" }), EVENTO_NO_DISPONIBLE, "P0002");
   assert.equal(await numero("select count(*)::int as n from public.community_posts where community_id = $1",
     [comunidad]), 0);
 
@@ -524,23 +522,30 @@ test("editar pide sesion, mando y comunidad viva, y valida como crear", async ()
   }
 });
 
-test("editar no reescribe el hilo oculto por moderacion", async () => {
-  const [owner, moderadorVicino] = await perfiles(2);
+test("un evento oculto por moderacion se queda como esta; restaurado, se edita otra vez", async () => {
+  const [owner, a, moderadorVicino] = await perfiles(3);
   await darRol(db, moderadorVicino, "moderator");
   const comunidad = await nuevaComunidad(db, owner);
+  await nuevoMiembro(db, comunidad, a);
   const { event_id, post_id } = await crearEvento(owner, comunidad);
+  await asistir(a, event_id, true);
   const hilo = () => fila<{ titulo: string; cuerpo: string }>(
     `select e.titulo, p.cuerpo from public.community_events e join public.community_posts p on p.id = e.post_id
       where e.id = $1`, [event_id]);
 
-  // Oculto: el evento cambia de titulo y el hilo se queda como lo reviso la moderacion.
+  // Oculto, no abre para nadie: el mismo error que uno que no existe, y no cambia nada ni sale ningun aviso.
+  const guardado = await fila<Guardado>(GUARDADO, [event_id]);
   await moderar(moderadorVicino, post_id, true);
-  assert.deepEqual(await editar(owner, event_id, { titulo: "Limpieza y convivencia" }),
-    { aviso_cambio: false, post_id });
-  assert.deepEqual(await hilo(), { titulo: "Limpieza y convivencia", cuerpo: "Limpieza del parque" });
-  // Restaurado: muestra lo que se reviso hasta el siguiente cambio de titulo, que si lo reescribe.
+  const todosLosAvisos = "select coalesce(string_agg(id::text, ',' order by id), '') as ids from public.notifications";
+  const avisosAntes = await fila(todosLosAvisos, []);
+  for (const cambio of [{ titulo: "Limpieza y convivencia" }, { descripcion: "Otra cosa" }, { inicia: "4 days" }, {}]) {
+    await esperaError(pedirEditar(owner, event_id, cambio), EVENTO_NO_DISPONIBLE, "P0002");
+  }
+  assert.deepEqual(await fila(GUARDADO, [event_id]), guardado);
+  assert.deepEqual(await hilo(), { titulo: "Limpieza del parque", cuerpo: "Limpieza del parque" });
+  assert.deepEqual(await fila(todosLosAvisos, []), avisosAntes);
+  // Restaurado, se edita como cualquiera.
   await moderar(moderadorVicino, post_id, false);
-  assert.deepEqual(await hilo(), { titulo: "Limpieza y convivencia", cuerpo: "Limpieza del parque" });
   assert.deepEqual(await editar(owner, event_id, { titulo: "Limpieza de domingo" }), { aviso_cambio: false, post_id });
   assert.deepEqual(await hilo(), { titulo: "Limpieza de domingo", cuerpo: "Limpieza de domingo" });
 });

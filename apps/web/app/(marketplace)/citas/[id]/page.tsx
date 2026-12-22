@@ -17,6 +17,7 @@ import {
 import { primaryCategorySlug } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { citaPasada } from "@/lib/citas/pasada";
+import { publicacionesDeCitas } from "@/lib/citas/publicaciones";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { UserAvatar } from "@/components/ui/user-avatar";
@@ -85,6 +86,9 @@ export default async function CitaDetailPage({ params }: PageProps) {
 
   const otherUser = unwrap(isBuyer ? cita.seller : cita.buyer);
   const product = unwrap(cita.products_services);
+  // Si ya no se puede leer, lo que la cita todavia puede decir de ella.
+  const oculta = (await publicacionesDeCitas(supabase, [cita])).get(cita.id);
+  const ubicacion = product?.ubicacion ?? oculta?.ubicacion;
 
   const d = new Date(cita.appointment_date + "T12:00:00");
   const fechaCompleta = `${DIAS[d.getDay()]}, ${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`;
@@ -187,11 +191,14 @@ export default async function CitaDetailPage({ params }: PageProps) {
             <div className="w-14 h-14 rounded-xl bg-muted flex items-center justify-center shrink-0 opacity-60">
               <Calendar size={20} className="text-muted-foreground" />
             </div>
-            {/* En pausa, oculta o borrada: a quien agendo, la base no le dice cual. */}
-            <p className="text-sm text-muted-foreground">
-              Esta publicación ya no está visible.
-              {isBuyer && isUpcoming && " Escríbele al vendedor para confirmar el lugar."}
-            </p>
+            <div className="flex-1 min-w-0">
+              {oculta && <p className="font-semibold text-foreground truncate">{oculta.titulo}</p>}
+              {/* En pausa, oculta o borrada: a quien agendo, la base no le dice cual. */}
+              <p className="text-sm text-muted-foreground">
+                Esta publicación ya no está visible.
+                {isBuyer && isUpcoming && !ubicacion && " Escríbele al vendedor para confirmar el lugar."}
+              </p>
+            </div>
           </div>
         )}
 
@@ -220,12 +227,12 @@ export default async function CitaDetailPage({ params }: PageProps) {
             </div>
           </div>
 
-          {product?.ubicacion && (
+          {ubicacion && (
             <div className="flex items-start gap-3">
               <MapPin size={18} className="text-muted-foreground shrink-0 mt-0.5" />
               <div>
                 <p className="text-xs text-muted-foreground mb-0.5">Ubicación</p>
-                <p className="text-foreground font-medium">{product.ubicacion}</p>
+                <p className="text-foreground font-medium">{ubicacion}</p>
               </div>
             </div>
           )}

@@ -36,6 +36,22 @@ packages:
 # el rango vigente sale en https://github.com/advisories/GHSA-rwwr-mcmf-whxp
 # Si antes llegara plist 5.0.0 al lockfile, esta excepcion deja de estar
 # justificada.
+#
+# GHSA-42h4-gpjh-8xhf, anadida el 22-dic-2026: removeSubsets() de domutils gasta
+# mucha CPU con documentos muy anidados. Solo hay arreglo desde 4.0.3; la linea
+# 2.x no tiene.
+#
+# Por que no aplica aqui: queda una sola copia, domutils 2.8.0, por
+# @capacitor/assets > node-html-parser 5.4.2 > css-select 4.3.0, y no llega a
+# correr esa funcion: css-select llama a la del adaptador y node-html-parser
+# trae la suya (dist/matcher.js). Es ademas una herramienta que se corre a mano
+# para generar iconos, con el HTML del repo. La copia que iba en la web entraba
+# por sanitize-html, que ningun archivo importaba, y se quito ese dia.
+#
+# RETIRAR cuando el lockfile ya no tenga ningun domutils menor que 4.0.3. Si
+# otra dependencia de la web vuelve a traer uno, esta excepcion deja de estar
+# justificada: antes hay que subirlo.
 auditConfig:
   ignoreGhsas:
     - GHSA-rwwr-mcmf-whxp
+    - GHSA-42h4-gpjh-8xhf

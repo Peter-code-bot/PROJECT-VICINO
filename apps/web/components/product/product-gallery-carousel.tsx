@@ -7,6 +7,7 @@ import Image from "next/image";
 import { ImageOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { isVideoUrl } from "@/lib/video-thumbnail";
+import { ANCHO_FOTO_FICHA, FotoYaVista } from "./foto-ya-vista";
 
 interface ProductGalleryCarouselProps {
   images: string[];
@@ -60,15 +61,18 @@ function CarouselMedia({ src, alt, eager }: { src: string; alt: string; eager: b
     );
   }
   return (
-    <Image
-      src={src}
-      alt={alt}
-      fill
-      sizes="100vw"
-      priority={eager}
-      loading={eager ? "eager" : "lazy"}
-      className="object-cover"
-    />
+    <>
+      <FotoYaVista src={src} />
+      <Image
+        src={src}
+        alt={alt}
+        fill
+        sizes={ANCHO_FOTO_FICHA}
+        priority={eager}
+        loading={eager ? "eager" : "lazy"}
+        className="object-cover"
+      />
+    </>
   );
 }
 
@@ -118,7 +122,8 @@ export function ProductGalleryCarousel({ images, title, productId }: ProductGall
   if (single) {
     return (
       <div
-        className="relative aspect-square w-full overflow-hidden bg-card-2"
+        className="foto-sin-menu relative aspect-square w-full overflow-hidden bg-card-2"
+        onDragStart={(event) => event.preventDefault()}
         style={heroTransitionName ? { viewTransitionName: heroTransitionName } : undefined}
       >
         <CarouselMedia src={single} alt={title} eager />
@@ -144,7 +149,8 @@ export function ProductGalleryCarousel({ images, title, productId }: ProductGall
               slideRefs.current[idx] = el;
             }}
             data-idx={idx}
-            className="relative h-full w-full shrink-0 snap-center bg-card-2"
+            className="foto-sin-menu relative h-full w-full shrink-0 snap-center bg-card-2"
+            onDragStart={(event) => event.preventDefault()}
             style={
               // A5.3: only slide 0 receives the view-transition-name.
               // Slide 0 is what the user sees on landing -- the

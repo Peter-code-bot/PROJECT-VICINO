@@ -39,36 +39,58 @@ test("iPhone: PrivacyInfo.xcprivacy va dentro de la app (fase Resources)", () =>
 function datosDeclarados(manifiesto: string): Record<string, { ligado: boolean; rastreo: boolean; para: string[] }> {
   const lista = manifiesto.match(/<key>NSPrivacyCollectedDataTypes<\/key>\s*<array>([\s\S]*?)<\/array>\s*<key>NSPrivacyAccessedAPITypes</)?.[1] ?? "";
   const datos = [...lista.matchAll(/<dict>([\s\S]*?)<\/dict>/g)].map(([, dato = ""]) => {
-    const si = (clave: string): boolean => new RegExp(`<key>NSPrivacyCollectedDataType${clave}</key>\\s*<true/>`).test(dato);
+    const valor = (clave: string) => dato.match(new RegExp(`<key>NSPrivacyCollectedDataType${clave}</key>\\s*<(true|false)/>`))?.[1];
     const nombre = dato.match(/<key>NSPrivacyCollectedDataType<\/key>\s*<string>NSPrivacyCollectedDataType(\w+)<\/string>/)?.[1] ?? "sin nombre";
     const para = [...dato.matchAll(/<string>NSPrivacyCollectedDataTypePurpose(\w+)<\/string>/g)].map(([, uso = ""]) => uso);
-    return [nombre, { ligado: si("Linked"), rastreo: si("Tracking"), para }] as const;
+    // Si falta el renglon, sale lo contrario de lo que se espera y la prueba falla.
+    return [nombre, { ligado: valor("Linked") === "true", rastreo: valor("Tracking") !== "false", para }] as const;
   });
   assert.equal(new Set(datos.map(([nombre]) => nombre)).size, datos.length, "hay un dato declarado dos veces");
   return Object.fromEntries(datos);
 }
 
-test("iPhone: el manifiesto de privacidad declara los datos que la app guarda", () => {
-  // Los nombres son los de Apple; con uno mal escrito, App Store Connect rechaza el build:
-  // https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests
-  // Si cambia algo aqui, cambian tambien la etiqueta de App Store Connect y el aviso de
-  // privacidad: los tres dicen lo mismo (docs/PUBLICAR-APPS-2026-12-21.md).
-  const paraLaApp = { ligado: true, rastreo: false, para: ["AppFunctionality"] };
+test("iPhone: el manifiesto de privacidad dice lo mismo que la etiqueta de la App Store", () => {
+  // Es la etiqueta publicada con la 1.1, leida en la ficha publica el 22-dic-2026, mas lo que alla falta
+  // marcar: OtherUserContent, OtherDiagnosticData, OtherDataTypes y el uso Analytics de SearchHistory. Si
+  // cambia algo aqui, cambian tambien la etiqueta y el aviso de privacidad
+  // (docs/PUBLICAR-APPS-2026-12-21.md). Los nombres son los de Apple:
+  // https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacycollecteddatatypes/nsprivacycollecteddatatype
+  const para = (...usos: string[]) => ({ ligado: true, rastreo: false, para: ["AppFunctionality", ...usos] });
   const manifiesto = leer("ios/App/App/PrivacyInfo.xcprivacy");
   assert.deepEqual(datosDeclarados(manifiesto), {
-    EmailAddress: paraLaApp,
-    PhoneNumber: paraLaApp,
-    Name: paraLaApp,
-    UserID: paraLaApp,
-    DeviceID: paraLaApp,
-    PreciseLocation: paraLaApp,
-    PhotosorVideos: paraLaApp,
-    EmailsOrTextMessages: paraLaApp,
-    ProductInteraction: { ...paraLaApp, para: ["AppFunctionality", "Analytics"] },
-    CrashData: { ...paraLaApp, ligado: false },
-    PerformanceData: { ligado: false, rastreo: false, para: ["Analytics"] },
+    EmailAddress: para(),
+    PhoneNumber: para(),
+    Name: para(),
+    PhysicalAddress: para("ProductPersonalization"),
+    OtherUserContactInfo: para(),
+    UserID: para("Analytics"),
+    DeviceID: para("Analytics"),
+    PreciseLocation: para("ProductPersonalization"),
+    PhotosorVideos: para(),
+    EmailsOrTextMessages: para(),
+    CustomerSupport: para(),
+    OtherUserContent: para(),
+    PurchaseHistory: para("Analytics", "ProductPersonalization"),
+    SearchHistory: para("Analytics", "ProductPersonalization"),
+    SensitiveInfo: para(),
+    ProductInteraction: para("Analytics", "ProductPersonalization"),
+    CrashData: para("Analytics"),
+    PerformanceData: para("Analytics"),
+    OtherDiagnosticData: para("Analytics"),
+    OtherDataTypes: para("ProductPersonalization"),
   });
-  assert.match(manifiesto, /<key>NSPrivacyTracking<\/key>\s*<false\/>/);
+  assert.doesNotMatch(manifiesto, /<!--/, "un dato comentado contaria como declarado");
+  assert.match(manifiesto, /<key>NSPrivacyTracking<\/key>\s*<false\/>\s*<key>NSPrivacyTrackingDomains<\/key>\s*<array\/>/);
+  // Sin el motivo de una de estas API, Apple rechaza la subida.
+  const motivos = manifiesto.matchAll(
+    /<string>NSPrivacyAccessedAPICategory(\w+)<\/string>\s*<key>NSPrivacyAccessedAPITypeReasons<\/key><array><string>([\w.]+)<\/string><\/array>/g,
+  );
+  assert.deepEqual(Object.fromEntries([...motivos].map(([, api, motivo]) => [api, motivo])), {
+    UserDefaults: "CA92.1",
+    FileTimestamp: "C617.1",
+    DiskSpace: "E174.1",
+    SystemBootTime: "35F9.1",
+  });
   assert.equal(leer("../../ios-prep/PrivacyInfo.xcprivacy"), manifiesto, "la copia de ios-prep se quedo atras");
 });
 
@@ -161,6 +183,19 @@ test("Android: MainActivity quita la pantalla de inicio cuando carga la pagina s
   // hace SplashSinRed.java se prueba en un telefono (docs/PUBLICAR-APPS-2026-12-21.md).
   const actividad = leer("android/app/src/main/java/com/vicino/mx/MainActivity.java");
   assert.match(actividad, /^\s*bridge\.addWebViewListener\(new SplashSinRed\(bridge\)\);$/m);
+});
+
+test("Android: al recrearse, la app olvida el enlace o el aviso que ya abrio", () => {
+  // Capacitor entrega getIntent() dentro de super.onCreate, asi que tiene que llegar limpio. Que
+  // Android lo repita, y que uno nuevo siga llegando, se prueba en un telefono (la misma guia).
+  const actividad = leer("android/app/src/main/java/com/vicino/mx/MainActivity.java").replace(/\r\n/g, "\n");
+  const alCrear = /public void onCreate\(Bundle savedInstanceState\) \{\n([\s\S]*?)\n {4}\}\n/.exec(actividad)?.[1] ?? "";
+  const [antes = "", despues] = alCrear.split("super.onCreate(savedInstanceState);");
+  assert.notEqual(despues, undefined, "onCreate llama a super");
+  assert.match(antes, /^ {8}olvidarIntentAtendido\(savedInstanceState\);$/m);
+  assert.match(actividad, /^ {8}boolean recreada = savedInstanceState != null;$/m);
+  assert.match(actividad, /^ {8}boolean desdeRecientes = \(getIntent\(\)\.getFlags\(\) & Intent\.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY\) != 0;$/m);
+  assert.match(actividad, /^ {8}if \(recreada \|\| desdeRecientes\) setIntent\(new Intent\(Intent\.ACTION_MAIN\)\);$/m);
 });
 
 test("Android: el plugin de video no lee numeros con getLong", () => {

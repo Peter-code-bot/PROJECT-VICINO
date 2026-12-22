@@ -3,7 +3,8 @@
  *
  * Los fallos que esto vigila:
  *  - Con la publicacion en pausa, quien tenia cita leia «Publicación
- *    eliminada»: la base no enseña a terceros lo que no esta publicado.
+ *    eliminada», y despues ni que agendo ni adonde ir: la base no enseña a
+ *    terceros lo que no esta publicado.
  *  - Un fallo al leer se pintaba como «Sin citas» o como una cita que no existe.
  *  - Una cita a la que si se fue salia «Vencida», en rojo.
  *  - Una que termina pasada la medianoche salia «Pasada» desde la mañana.
@@ -54,16 +55,19 @@ interface Lectura {
   quien?: { id: string };
   /** Las ventas completadas de esa publicacion entre las dos personas, la mas nueva primero. */
   ventas?: Fila[] | RespuestaFalsa;
+  /** Lo que da la base de las publicaciones que ya no se pueden leer. Sin esto, todavia no tiene la funcion. */
+  ocultas?: RespuestaFalsa;
   /** Para mirar lo que se pidio y lo que se reporto. */
   peticiones?: Peticion[];
   sentry?: ReturnType<typeof sentryEspia>;
 }
 
-async function pintar(ruta: string, { filas = [], error, quien = COMPRADOR, ventas = [], peticiones = [], sentry = sentryEspia() }: Lectura): Promise<string> {
+async function pintar(ruta: string, { filas = [], error, quien = COMPRADOR, ventas = [], ocultas, peticiones = [], sentry = sentryEspia() }: Lectura): Promise<string> {
   const { cliente } = crearSupabaseFalso({
     usuario: quien,
     tablas: { appointments: filas, ...(Array.isArray(ventas) && { sale_confirmations: ventas }) },
     errores: { ...(error && { appointments: error }), ...(!Array.isArray(ventas) && { sale_confirmations: ventas }) },
+    ...(ocultas && { rpc: { publicaciones_de_mis_citas: () => ocultas } }),
     alPedir: (peticion) => { peticiones.push(peticion); return undefined; },
   });
   const { default: Pagina } = await cargarReal<{ default: (props: { params: Promise<{ id: string }> }) => Promise<ReactElement> }>(ruta, {
@@ -107,6 +111,55 @@ test("con la publicacion en pausa, no dice que se elimino", async () => {
   assert.doesNotMatch(await detalle({ filas: cancelada }), /Escríbele/);
   a("18:01");
   assert.doesNotMatch(await detalle({ filas: enPausa }), /Escríbele/);
+});
+
+const EN_PAUSA = [cita({ products_services: null })];
+const oculta = (cambios: Fila = {}): RespuestaFalsa =>
+  ({ status: 200, body: [{ cita_id: CITA, titulo: "Corte de prueba", ubicacion: "Calle Inventada 000", ...cambios }] });
+
+test("con la publicacion en pausa, la cita sigue diciendo que es y adonde ir", async () => {
+  a("09:00");
+  const html = await detalle({ filas: EN_PAUSA, ocultas: oculta() });
+  assert.match(html, /Corte de prueba/);
+  assert.match(html, /Ubicación<\/p><p[^>]*>Calle Inventada 000/);
+  assert.match(html, /Esta publicación ya no está visible\./);
+  // Su pagina ya no abre para quien agendo, y ya no hay que preguntar el lugar.
+  assert.doesNotMatch(html, /Ver publicación|Escríbele/);
+  const enLista = await lista({ filas: EN_PAUSA, ocultas: oculta() });
+  assert.match(enLista, /Corte de prueba/);
+  assert.doesNotMatch(enLista, /ya no está visible/);
+});
+
+test("si la publicacion en pausa no tiene direccion, hay que preguntarla", async () => {
+  a("09:00");
+  const html = await detalle({ filas: EN_PAUSA, ocultas: oculta({ ubicacion: null }) });
+  assert.match(html, /Corte de prueba/);
+  assert.match(html, /Escríbele al vendedor para confirmar el lugar\./);
+  assert.doesNotMatch(html, /Ubicación/);
+});
+
+test("solo pregunta por las citas que llegaron sin publicacion", async () => {
+  a("09:00");
+  const pedidas = async (pantalla: typeof lista, filas: Fila[]) => {
+    const peticiones: Peticion[] = [];
+    await pantalla({ filas, ocultas: oculta(), peticiones });
+    return peticiones.filter(({ recurso }) => recurso === "rpc/publicaciones_de_mis_citas").map(({ cuerpo }) => cuerpo);
+  };
+  assert.deepEqual(await pedidas(lista, [cita({ id: "otra" }), ...EN_PAUSA]), [{ p_citas: [CITA] }]);
+  assert.deepEqual(await pedidas(lista, [cita()]), []);
+  assert.deepEqual(await pedidas(detalle, [cita()]), []);
+});
+
+test("si no se puede leer que publicacion era, la cita se abre igual", async () => {
+  a("09:00");
+  // Sin la funcion en la base no hay nada que reportar; un fallo de verdad, si.
+  for (const [ocultas, reportes] of [[undefined, 0], [FALLO, 1]] as const) {
+    for (const pantalla of [lista, detalle]) {
+      const sentry = sentryEspia();
+      assert.match(await pantalla({ filas: EN_PAUSA, ocultas, sentry }), /ya no está visible/);
+      assert.equal(sentry.captureException.llamadas.length, reportes);
+    }
+  }
 });
 
 test("si no se pueden leer las citas, no dice que no hay ninguna", async () => {

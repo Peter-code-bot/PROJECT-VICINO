@@ -6379,6 +6379,7 @@ export type Database = {
       }
       pagos_motivo_no_elegible: { Args: { p_sale_id: string }; Returns: string }
       pagos_pago_valido: { Args: { p_pago: Json }; Returns: boolean }
+      pagos_por_vencer: { Args: { p_limite?: number }; Returns: Json }
       pagos_puede_ofrecer: { Args: { p_sale_id: string }; Returns: boolean }
       pagos_purgar_eventos: {
         Args: Record<PropertyKey, never>
@@ -6564,6 +6565,14 @@ export type Database = {
           p_seller_type: string
         }
         Returns: string
+      }
+      publicaciones_de_mis_citas: {
+        Args: { p_citas: string[] }
+        Returns: {
+          cita_id: string
+          titulo: string
+          ubicacion: string
+        }[]
       }
       publicaciones_fijadas_de_comunidad: {
         Args: { p_community_id: string }

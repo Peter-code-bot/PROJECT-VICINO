@@ -915,8 +915,13 @@ h1, h2, h3, h4, h5, h6 {
 
 @media (prefers-reduced-motion: reduce) {
   .esqueleto-demorado,
-  .esqueleto-demorado .skeleton {
+  .skeleton {
     animation: none;
+  }
+
+  /* La franja que corre, detenida, seria una mancha oscura a la derecha. */
+  .skeleton {
+    background: var(--muted);
   }
 }
 
@@ -1005,6 +1010,22 @@ h1, h2, h3, h4, h5, h6 {
 .dark .product-card-btn {
   background-color: #222222;
   color: #F5F5F5;
+}
+
+/* Fotos de una publicacion (tarjeta, carrusel, galeria y vista ampliada). Al
+   mantenerlas pulsadas en el iPhone no se abre el menu del sistema ni se
+   seleccionan o arrastran: en la app ese gesto no hace nada, igual que en el
+   resto de las pantallas. La clase va en la caja de la foto (o en la propia
+   foto) y no lleva touch-action ni pointer-events: deslizar el carrusel y
+   ampliar con dos dedos siguen siendo del navegador. */
+.foto-sin-menu {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.foto-sin-menu img,
+img.foto-sin-menu {
+  -webkit-user-drag: none;
 }
 
 /* Chip de categoría seleccionada */

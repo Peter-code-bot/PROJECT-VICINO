@@ -94,11 +94,22 @@ test("al abrir un enlace nuevo se quita el aviso de que el anterior venció", as
 });
 
 test("si el enlace nuevo no se pudo abrir, el aviso se queda junto al error", async () => {
-  const pantalla = await abrirPantalla(true, { ok: false, error: "proveedor_no_disponible" });
-  await pantalla.continuar();
-  assert.deepEqual(pantalla.abiertos, []);
-  assert.match(pantalla.texto(), VENCIDO);
-  assert.match(pantalla.texto(), /El procesador de pagos no responde/);
+  // Stripe no lo da.
+  const sinEnlace = await abrirPantalla(true, { ok: false, error: "proveedor_no_disponible" });
+  await sinEnlace.continuar();
+  assert.deepEqual(sinEnlace.abiertos, []);
+  assert.match(sinEnlace.texto(), VENCIDO);
+  assert.match(sinEnlace.texto(), /El procesador de pagos no responde/);
+  // Stripe lo da y el navegador no abre: uno que no es https no se abre nunca.
+  const sinNavegador = await abrirPantalla(true, { ok: true, datos: { url: "http://connect.stripe.com/x" } });
+  await sinNavegador.continuar();
+  assert.deepEqual(sinNavegador.abiertos, []);
+  assert.match(sinNavegador.texto(), VENCIDO);
+  assert.match(sinNavegador.texto(), /No se pudo completar\. Intenta de nuevo\./);
+});
+
+test("le dice que acepte la compra antes de entregar: sin eso, a quien compra no le sale el boton para pagar", async () => {
+  assert.match((await abrirPantalla(false)).texto(), /Acepta su compra en el chat antes de entregar/);
 });
 
 test("sin un enlace vencido no se habla de vencimientos", async () => {

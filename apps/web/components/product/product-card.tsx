@@ -18,6 +18,7 @@ import { useFavorite } from "@/hooks/use-favorite";
 import type { BehaviorSurface } from "@vicino/shared";
 import { useVisibleImpression } from "@/hooks/use-visible-impression";
 import { rememberExploreNavigation } from "@/lib/metricas/capture";
+import { recordarTarjetaTocada } from "@/lib/navigation/tarjeta-tocada";
 
 interface ProductCardProps {
   id: string;
@@ -69,7 +70,8 @@ export function ProductCard({
   priority = false,
   metricSurface,
 }: ProductCardProps) {
-  const { isFavorite, isPending, toggle } = useFavorite(id, initialFavorite, `/${categories[0]?.slug ?? categoria}/${slug}`);
+  const ruta = `/${categories[0]?.slug ?? categoria}/${slug}`;
+  const { isFavorite, isPending, toggle } = useFavorite(id, initialFavorite, ruta);
 
   // A5.3: just-in-time view-transition-name. Applied imperatively on the
   // image wrapper at the moment of click so only the CLICKED card
@@ -116,6 +118,19 @@ export function ProductCard({
     }, 500);
   }
 
+  /** Lo que ya se ve aquí, para que la ficha lo enseñe mientras llega. */
+  function recordar() {
+    const foto = imageWrapperRef.current?.querySelector("img");
+    recordarTarjetaTocada({
+      ruta,
+      titulo,
+      precio,
+      modoPrecio: modoPrecio ?? null,
+      imagen,
+      fotoVista: foto?.complete && foto.naturalWidth > 0 ? foto.currentSrc : null,
+    });
+  }
+
   // F12 (reverse navigation): on mount, if sessionStorage holds this
   // card's id (meaning the user just navigated detail->home via back),
   // re-apply the view-transition-name so the browser pairs the home
@@ -156,19 +171,23 @@ export function ProductCard({
       // del pivote (categories ya viene normalized primary-first desde el
       // caller post-5c-4). Fallback al prop categoria TEXT si categories
       // esta vacio (caller no migrado o edge sin pivote). Cuando 1C dropee
-      href={`/${categories[0]?.slug ?? categoria}/${slug}`}
+      href={ruta}
       id={`product-${slug}`}
       data-interaccion={metricSurface === "inicio" ? "inicio_abrir_ficha" : undefined}
       data-interaccion-publicacion={id}
       data-ambito-interaccion="tarjeta"
       onClick={handleNavigate}
-      onNavigate={() => rememberExploreNavigation(id, metricSurface)}
+      onNavigate={() => {
+        recordar();
+        rememberExploreNavigation(id, metricSurface);
+      }}
       className={cn(
         "group relative block w-full min-w-0 overflow-hidden rounded-2xl product-card-custom transition-all duration-300",
         "hover:-translate-y-0.5"
       )}
+      draggable={false}
     >
-      <div ref={imageWrapperRef} className="relative aspect-square overflow-hidden bg-bg-elev-2">
+      <div ref={imageWrapperRef} className="foto-sin-menu relative aspect-square overflow-hidden bg-bg-elev-2">
         <FotoPublicacion
           src={imagen && posterUrl(imagen)}
           alt={titulo}
@@ -202,6 +221,7 @@ export function ProductCard({
              de COBERTURA y no el de la caja. */
           sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
           priority={priority}
+          draggable={false}
           hueco={
             <div className="flex h-full items-center justify-center">
               <div className="text-center">

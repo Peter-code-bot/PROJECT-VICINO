@@ -137,7 +137,8 @@ Anclado en la migracion, seccion 5, y en `app/seller/bandeja/actions.ts`
 - WHEN no hay respuesta de Graph, se agota el tiempo, Meta responde 2xx sin un
   identificador usable o responde 5xx por una falla suya
 - THEN el mensaje se queda `pendiente`, no se llama a `cerrar_envio_whatsapp`, Sentry
-  recibe un aviso y la persona lee que no se pudo confirmar y que no lo reenvie todavia
+  recibe un aviso y la persona lee que pudo haber llegado y que repetirlo puede duplicarlo
+- AND el primer estado que mande Meta lo confirma por el id que se mando con el envio
 
 #### Scenario: Servidor sin token
 - GIVEN `WHATSAPP_ACCESS_TOKEN` no esta en el servidor
@@ -154,8 +155,11 @@ Anclado en la migracion, seccion 5, y en `app/seller/bandeja/actions.ts`
 WHEN llega un `statuses[]` para un wamid saliente del negocio, the system SHALL aplicar el
 estado solo si su rango (`enviado` 1 < `entregado` 2 < `leido` 3; `fallido` 9) es mayor que
 el actual, guardando `error_codigo` y `error_detalle` en `fallido`; WHEN no existe ningun
-mensaje con ese wamid, the system SHALL guardarlo en `estados_huerfanos_whatsapp` (el de
-mayor rango) y `cerrar_envio_whatsapp` SHALL aplicarlo y borrarlo al poner el wamid; `played`
+mensaje con ese wamid y el estado trae en `biz_opaque_callback_data` el id de un saliente
+`pendiente` del mismo negocio, the system SHALL ponerle el wamid y el estado y, salvo en
+`fallido`, reflejar su texto en la conversacion con la hora en que se mando; WHEN tampoco trae
+ese id, the system SHALL guardarlo en `estados_huerfanos_whatsapp` (el de mayor rango) y
+`cerrar_envio_whatsapp` SHALL aplicarlo y borrarlo al poner el wamid; `played`
 y estados desconocidos SHALL ignorarse sin error; un estado bajo el numero de otro negocio
 SHALL no tocar nada.
 

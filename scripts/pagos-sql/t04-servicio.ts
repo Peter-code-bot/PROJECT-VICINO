@@ -2,6 +2,10 @@
  * operaciones, vencimientos y buzon. Todo dentro de sinRastro, como service_role con servicioDentro. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { depsDePrueba, peticion } from "../../supabase/functions/_shared/pagos/dobles.ts";
+import { crearProveedorFalso, type ProveedorFalso } from "../../supabase/functions/_shared/pagos/proveedor-falso.ts";
+import type { ClienteRpc } from "../../supabase/functions/_shared/pagos/tipos.ts";
+import { crearManejadorTrabajador } from "../../supabase/functions/pagos-trabajador/handler.ts";
 import {
   A, B, C, D, E, actorDentro, asActor, asService, chat, cuentaPiloto, db, en, forzarOrden, hace, nuevaVenta,
   ordenDentro, rejects, rejectsHint, rolDentro, scalar, servicioDentro, sinRastro, test,
@@ -24,6 +28,7 @@ export const RPC_SERVICIO = [
   "pagos_marcar_evento(uuid,boolean,text)",
   "pagos_tomar_eventos(integer)",
   "pagos_tomar_operaciones(integer)",
+  "pagos_por_vencer(integer)",
   "vencer_ordenes()",
   "pagos_registrar_latido(jsonb)",
   "pagos_purgar_eventos()",
@@ -64,6 +69,20 @@ const alertas = (tipo: string, orden?: string): Promise<number> => scalar(
 const cuentaB = (): Promise<any> => db.query(
   "SELECT estado, suspendida_motivo, puede_cobrar, cuenta_externa_id FROM pagos_cuentas_vendedor WHERE user_id=$1", [B])
   .then((r) => r.rows[0]);
+/** Una pasada de pagos-trabajador, el de verdad, contra esta base: cada RPC como service_role y el proveedor falso. */
+async function pasadaDelTrabajador(proveedor: ProveedorFalso): Promise<void> {
+  const trabajadorSecreto = "secreto-de-prueba-del-trabajador-FALSO";
+  const servicio: ClienteRpc = {
+    llamar: (funcion, args = {}) => {
+      const nombres = Object.keys(args);
+      return servicioDentro(`SELECT ${funcion}(${nombres.map((n, i) => `${n} => $${i + 1}`).join(", ")})`,
+        nombres.map((n) => (args[n] !== null && typeof args[n] === "object" ? JSON.stringify(args[n]) : args[n])));
+    },
+  };
+  const deps = { ...depsDePrueba({ config: { trabajadorSecreto }, proveedor }), servicio, ahora: () => 0, presupuestoMs: 20_000 };
+  const r = await crearManejadorTrabajador(deps)(peticion({}, { cabeceras: { authorization: `Bearer ${trabajadorSecreto}` } }));
+  assert.equal(r.status, 200, await r.text());
+}
 /** Operacion pendiente puesta como dueno, lista para el trabajador. */
 const opDe = (o: string, tipo: string, monto = 15000): Promise<string> => scalar(
   "INSERT INTO pagos_operaciones(orden_id, tipo, monto) VALUES ($1,$2,$3) RETURNING id", [o, tipo, monto]);
@@ -119,7 +138,7 @@ export async function pruebasServicio(): Promise<void> {
     assert.equal(await scalar("SELECT has_function_privilege('service_role', 'public.pagos_reconciliar_pago(uuid,jsonb,text,uuid)', 'EXECUTE')"), false);
     // El rol service_role sin el claim de servicio no pasa.
     await sinRastro(async () => {
-      for (const f of ["vencer_ordenes()", "pagos_purgar_eventos()", "pagos_tomar_eventos(1)"])
+      for (const f of ["vencer_ordenes()", "pagos_purgar_eventos()", "pagos_tomar_eventos(1)", "pagos_por_vencer(1)"])
         await rejectsHint(() => rolDentro("service_role", {}, `SELECT ${f}`), "42501", "canal_de_servidor");
     });
     assert.equal(await asService("SELECT pagos_datos_cuenta($1)", [C]), null);
@@ -208,6 +227,29 @@ export async function pruebasServicio(): Promise<void> {
         "monto_capturado", "monto_reembolsado", "operacion_id", "orden_id", "pago_externo_id", "proveedor", "tipo"]);
       assert.equal(d.orden_id, o); assert.equal(d.pago_externo_id, "pi_1");
       await rejectsHint(() => servicioDentro("SELECT pagos_datos_operacion($1)", [o]), "PT404", "operacion_no_disponible");
+    });
+  });
+
+  await test("reserva: con un bloqueo entre las dos personas no se aparta el monto", async () => {
+    await sinRastro(async () => {
+      const iniciar = (o: string) => servicioDentro("SELECT pagos_iniciar_reserva($1,$2)", [o, A]);
+      const nueva = await ordenDentro(await nuevaVenta(), "pendiente_pago");
+      const empezada = await ordenDentro(await nuevaVenta(), "pendiente_pago");
+      const { operacion_id } = await iniciar(empezada);
+      const apartada = await ordenDentro(await nuevaVenta(), "autorizada");
+      for (const [quien, aQuien] of [[B, A], [A, B]]) {
+        await db.query("INSERT INTO user_blocks VALUES ($1,$2)", [quien, aQuien]);
+        // Tampoco la que ya tenia su intento: la pantalla no recibe con que pagar.
+        for (const o of [nueva, empezada]) await rejectsHint(() => iniciar(o), "PT404", "orden_no_disponible");
+        // La que ya se aparto contesta igual que sin bloqueo.
+        await rejectsHint(() => iniciar(apartada), "PT409", "estado_no_permite");
+        await db.query("DELETE FROM user_blocks");
+      }
+      // Un bloqueo con alguien mas no estorba; sin el bloqueo, cada una sigue donde iba.
+      await db.query("INSERT INTO user_blocks VALUES ($1,$2),($2,$1),($2,$3),($3,$2)", [A, C, B]);
+      assert.equal((await iniciar(empezada)).operacion_id, operacion_id);
+      await iniciar(nueva);
+      assert.deepEqual((await ops(nueva)).map((x) => [x.tipo, x.estado]), [["reservar", "pendiente"]]);
     });
   });
 
@@ -769,6 +811,56 @@ export async function pruebasServicio(): Promise<void> {
     });
   });
 
+  await test("avisos del chat: cada cambio deja el suyo, en el orden en que paso", async () => {
+    // El chat ordena por created_at y, si empata, por un id al azar. Este reloj avanza de milisegundo en
+    // milisegundo: cada aviso espera al siguiente.
+    const ESPERAR = `CREATE FUNCTION public.espera_de_prueba() RETURNS trigger LANGUAGE plpgsql AS $f$
+        DECLARE v timestamptz := clock_timestamp();
+        BEGIN WHILE clock_timestamp() < v + interval '2 ms' LOOP NULL; END LOOP; RETURN NULL; END $f$;
+      CREATE TRIGGER espera_de_prueba AFTER INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.espera_de_prueba()`;
+    const capturar = async (o: string): Promise<unknown> => aplicar(await evento("pago.capturado", o, CAPTURADO));
+    const CASOS: ReadonlyArray<readonly [string, (orden: string) => Promise<unknown>, string]> = [
+      ["autorizada", (o) => actorDentro(A, "SELECT cancelar_orden($1,NULL)", [o]), "pago_cancelado_comprador A"],
+      ["autorizada", (o) => actorDentro(B, "SELECT cancelar_orden($1,'otro')", [o]), "pago_cancelado_vendedor B"],
+      ["autorizada", async (o) => {
+        await forzarOrden(o, { entregar_antes_de: hace(1) });
+        await servicioDentro("SELECT count(*) FROM vencer_ordenes()");
+      }, "pago_vencido A"],
+      ["autorizada", async (o) => aplicar(await evento("pago.anulado", o,
+        { estado: "anulado", capturable: 0, porVencimiento: true })), "pago_cancelado A"],
+      ["cobrada", async (o) => {
+        const reclamo = await actorDentro(A, "SELECT abrir_reclamo_orden($1,'no_recibido','no llego el producto','{}')", [o]);
+        await servicioDentro("SELECT resolver_reclamo_orden($1,$2,'sin_efecto','nota de la prueba',NULL)", [D, reclamo]);
+      }, "pago_reclamo A, pago_resuelto B"],
+      ["cobrada", async (o) => {
+        await contra(o, "dp_aviso", "abierto");
+        await contra(o, "dp_aviso", "ganado");
+      }, "pago_contracargo_abierto A, pago_contracargo A"],
+      ["cobrada", async (o) => aplicar(await evento("reembolso.creado", o, { ...CAPTURADO, reembolsado: 15000 })),
+        "pago_en_revision B"],
+      // Un cobro por fuera sobre una orden sin pagar: no dice que falta el codigo, porque ya se cobro.
+      ["pendiente_pago", capturar, "pago_en_revision B"],
+      // Dos cambios en la misma peticion.
+      ["captura_pendiente", async (o) => {
+        await opDe(o, "capturar");
+        await contra(o, "dp_antes", "abierto");
+        await capturar(o);
+      }, "pago_cobrado B, pago_contracargo_abierto A"],
+    ];
+    for (const [estado, cambio, avisos] of CASOS)
+      await sinRastro(async () => {
+        await cuentaPiloto();
+        await db.exec(ESPERAR);
+        const venta = await nuevaVenta({ chat });
+        await cambio(await ordenDentro(venta, estado, estado === "pendiente_pago" ? { pago_externo_id: "pi_aviso" } : {}));
+        const { rows } = await db.query(`SELECT message_type || CASE autor_id WHEN $2 THEN ' A' ELSE ' B' END AS aviso,
+          created_at::text AS hora FROM messages WHERE sale_confirmation_id=$1 ORDER BY created_at`, [venta, A]);
+        const filas = rows as Array<{ aviso: string; hora: string }>;
+        assert.equal(filas.map((f) => f.aviso).join(", "), avisos);
+        assert.equal(new Set(filas.map((f) => f.hora)).size, filas.length, `${avisos}: dos con la misma hora`);
+      });
+  });
+
   await test("resultado: un ok que el pago no refleja espera cada vez mas y avisa una vez", async () => {
     await sinRastro(async () => {
       const op = await opDe(await ordenDentro(await nuevaVenta(), "captura_pendiente"), "capturar");
@@ -844,6 +936,55 @@ export async function pruebasServicio(): Promise<void> {
       const op4 = await opDe(o4, "capturar");
       await resultado(op4, "desconocido", null, "Your card 4242 was declined");
       assert.equal(await scalar("SELECT respuesta->>'codigo' FROM pagos_operaciones WHERE id=$1", [op4]), "otro");
+    });
+  });
+
+  await test("por vencer: lista las que ya tienen pago, y la que el banco si aparto no vence", async () => {
+    await sinRastro(async () => {
+      const porVencer = (n: number | null = 20): Promise<any[]> => servicioDentro("SELECT pagos_por_vencer($1)", [n]);
+      assert.deepEqual(await porVencer(), []);
+      const orden = async (horas: number, pi: string | null, estado = "pendiente_pago"): Promise<string> =>
+        ordenDentro(await nuevaVenta(), estado, { pagar_antes_de: en(horas), pago_externo_id: pi });
+      const apartada = await orden(-2, "pi_apartada");
+      const sinPagar = await orden(-1, "pi_sin_pagar");
+      const casi = await orden(1 / 60, "pi_casi");
+      await orden(-1, null); // sin pago no hay por que preguntar
+      await orden(3 / 60, "pi_con_tiempo");
+      await orden(-1, "pi_ya_autorizada", "autorizada");
+      const de = (orden_id: string, pago_externo_id: string) =>
+        ({ orden_id, proveedor: "falso", cuenta_externa_id: "acct_falso_B", pago_externo_id });
+      assert.deepEqual(await porVencer(), [de(casi, "pi_casi"), de(sinPagar, "pi_sin_pagar"), de(apartada, "pi_apartada")]);
+      // La de plazo mas nuevo primero: una vieja que no puede vencer no le quita el lugar.
+      for (const n of [1, 0, -5]) assert.deepEqual(await porVencer(n), [de(casi, "pi_casi")], `con limite ${n}`);
+      assert.equal((await porVencer(null)).length, 3);
+
+      // Lo que hace el trabajador con cada una, y despues vence.
+      assert.equal((await aplicar(await evento("pago.sincronizado", apartada))).estado, "autorizada");
+      assert.equal((await aplicar(await evento("pago.sincronizado", sinPagar, { estado: "requiere_pago", capturable: 0 }))).estado,
+        "pendiente_pago");
+      await servicioDentro("SELECT vencer_ordenes()");
+      assert.deepEqual([await estadoDe(apartada), await estadoDe(sinPagar), await estadoDe(casi)],
+        ["autorizada", "expirada", "pendiente_pago"]);
+      assert.deepEqual(await porVencer(), [de(casi, "pi_casi")]);
+    });
+  });
+
+  await test("trabajador: con 21 vencidas a la vez, la mas vieja que el banco si aparto no vence", async () => {
+    await sinRastro(async () => {
+      const proveedor = crearProveedorFalso();
+      const ordenes: string[] = []; // de la de plazo mas viejo a la mas nueva
+      for (let i = 0; i < 21; i++) {
+        const pi = `pi_vencida_${i}`;
+        proveedor.fijarPago(pi, i === 0
+          ? { estado: "requiere_captura", capturable: 15000, tresDS: "authenticated", captureBefore: en(7 * 24) }
+          : { estado: "requiere_pago" });
+        ordenes.push(await ordenDentro(await nuevaVenta(), "pendiente_pago",
+          { pagar_antes_de: hace(21 - i), pago_externo_id: pi }));
+      }
+      await pasadaDelTrabajador(proveedor);
+      const estados: string[] = [];
+      for (const o of ordenes) estados.push(await estadoDe(o));
+      assert.deepEqual(estados, ["autorizada", ...Array<string>(20).fill("expirada")]);
     });
   });
 

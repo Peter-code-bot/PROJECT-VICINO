@@ -46,6 +46,47 @@ the option.
 - WHEN the buyer calls `crear_orden_protegida` on it
 - THEN the call fails with hint `venta_no_elegible` and `pagos_puede_ofrecer` returns false
 
+### Scenario: The buyer gets the option once the seller accepts the purchase
+
+- GIVEN a purchase requested from the product page that the seller accepted, which the chat lists as `accepted`
+- WHEN the buyer opens the chat
+- THEN the web asks `pagos_puede_ofrecer` for that sale and shows "Pagar al recibir"
+
+## ADDED Requirement: Las dos partes ven su pago en el chat
+
+The chat SHALL show both parties the payment orders of the conversation: inside the card of
+their sale or, when the chat cannot read its sales, on their own. An order that stopped being
+payable while its payment screen was open SHALL say how it ended, SHALL NOT offer to repeat an
+attempt that cannot work and SHALL NOT claim that nothing was held when the bank may have held
+it. The app SHALL report money as refunded only from `monto_reembolsado`, never from the
+decision of a claim. With the conversation closed by a block, the web SHALL NOT offer to start
+paying a pending order: the parties can no longer agree on the delivery (decidido por
+recomendacion, 22-dic).
+
+### Scenario: The seller cancels while the payment screen is open
+
+- GIVEN a `pendiente_pago` order whose payment screen is open
+- WHEN the seller cancels it and the buyer taps "Intentar de nuevo"
+- THEN the screen says the order was cancelled and offers to go back to the chat
+
+### Scenario: The chat cannot read its sales
+
+- GIVEN an `autorizada` order in a chat whose sales cannot be read
+- WHEN either party opens the chat
+- THEN the order is still shown with the actions that party has
+
+### Scenario: A pending order in a closed conversation
+
+- GIVEN a `pendiente_pago` order and a block between its two parties
+- WHEN the buyer opens the chat
+- THEN the order can be cancelled there, and "Pagar ahora" is not offered
+
+### Scenario: The answer of the bank is unknown
+
+- GIVEN a payment that Stripe.js accepted and an order whose state cannot be read
+- WHEN the buyer looks at the payment screen
+- THEN it offers to ask again, not to pay again
+
 ## ADDED Requirement: Estados y plazos de la orden
 
 An order SHALL move only along these transitions: `pendiente_pago` → `autorizada` |
@@ -55,7 +96,9 @@ An order SHALL move only along these transitions: `pendiente_pago` → `autoriza
 recomendacion); `cobrada` → `en_disputa` | `reembolsada`;
 `en_disputa` → `cobrada` | `captura_pendiente` | `cancelada` | `reembolsada`. Every
 transition SHALL lock the order row, check the expected state and append one row to
-`ordenes_historial`, which SHALL be append-only. An `autorizada` order without a verified
+`ordenes_historial`, which SHALL be append-only. Before a `pendiente_pago` order that already has a
+provider payment expires, the worker SHALL read that payment again and apply it (decidido por
+recomendacion). An `autorizada` order without a verified
 code SHALL be cancelled 72 h after authorization and its authorization voided; an order with
 a verified code SHALL never be voided automatically. An overdue order that is in use or that
 cannot change SHALL NOT delay the others, however many they are, and each deadline alert SHALL be
@@ -73,6 +116,18 @@ recomendacion).
 - GIVEN an order in `captura_pendiente` with `verificado_at` set and a provider outage
 - WHEN `vencer_ordenes` runs after `entregar_antes_de`
 - THEN the order stays in `captura_pendiente`, no `anular` operation is created and an alert is raised
+
+### Scenario: An order whose hold was never notified does not expire
+
+- GIVEN a `pendiente_pago` order past `pagar_antes_de` whose bank already held the amount and whose notice got lost
+- WHEN the worker runs
+- THEN it reads the payment again, the order becomes `autorizada` and `vencer_ordenes` does not touch it
+
+### Scenario: More overdue orders than one run expires
+
+- GIVEN 21 `pendiente_pago` orders past `pagar_antes_de`, all with a provider payment, and the bank already held the amount of the oldest one
+- WHEN the worker runs
+- THEN it reads all the payments again, the oldest order becomes `autorizada` and the other 20 become `expirada`
 
 ### Scenario: One overdue order that cannot expire does not stop the rest
 
@@ -140,8 +195,8 @@ freeze the code and log `codigo_en_chat`. A claim on such an order SHALL carry t
 `codigo_en_chat` as evidence for the admin; the flag SHALL NOT decide the claim by itself
 (c3, decidido por recomendacion). A failure of this filter SHALL NOT block the message; once
 the code is found, the text SHALL stay replaced even if the freeze or the log fails. Payment
-notices SHALL NOT be posted between blocked users, and a notice that fails SHALL NOT stop the
-payment and SHALL raise an alert (decidido por recomendacion).
+notices SHALL NOT be posted between blocked users, and a notice that fails, or whose type is not
+known, SHALL NOT stop the payment and SHALL raise an alert (decidido por recomendacion).
 
 ### Scenario: The buyer pastes the code in the chat
 
@@ -160,6 +215,49 @@ payment and SHALL raise an alert (decidido por recomendacion).
 - GIVEN an order whose notice fails to be stored in the chat
 - WHEN the order moves to `cobrada`
 - THEN the order is `cobrada`, its sale is completed and an `aviso_fallido` alert is open for it
+
+## ADDED Requirement: Lo que le pasa a un pago apartado se avisa en el chat
+
+Once the bank has held the amount, the system SHALL post a notice in the chat of the sale when
+the order is cancelled, runs out of its delivery deadline, gets a claim, enters review or leaves
+it. The author of the notice SHALL be the party that already knows, so that the push of the
+message reaches the other one; when neither party caused the change, it SHALL reach the one that
+needs it most: the seller when the sale must not be delivered, the buyer when a review ends. The
+notice SHALL state what happens with the money from the amounts of the order; a release SHALL be
+told as something the bank will do, because the provider has not confirmed it yet. Notices SHALL
+keep the order in which the changes happened even when one request causes two of them. An order
+that was never paid, a capture in progress and a rejected capture SHALL NOT post a notice (decidido
+por recomendacion, 22-dic).
+
+### Scenario: The seller learns that the buyer cancelled
+
+- GIVEN an `autorizada` order
+- WHEN the buyer cancels it
+- THEN the chat has one notice by the buyer that says the bank will release the amount, and only the seller has one more unread message
+
+### Scenario: The buyer learns how the review ended
+
+- GIVEN an `en_disputa` order of $150 with a claim
+- WHEN an admin decides a partial refund of $50 and the provider confirms it
+- THEN the order is `cobrada` again and the chat has a notice by the seller that says that $50.00 were refunded in total
+
+### Scenario: The buyer learns that the money moved outside VICINO
+
+- GIVEN a `cobrada` order
+- WHEN the provider reports a refund that VICINO did not ask for
+- THEN the order is `en_disputa` and the chat has a notice by the seller that says that the payment is under review
+
+### Scenario: Two changes in one request
+
+- GIVEN a `captura_pendiente` order whose bank dispute arrived before the capture
+- WHEN the capture is confirmed
+- THEN the chat shows first that it was charged and last that it is under review
+
+### Scenario: An unpaid order ends in silence
+
+- GIVEN a `pendiente_pago` order
+- WHEN it is cancelled or its payment deadline passes
+- THEN no notice is written in the chat
 
 ## ADDED Requirement: Cobro en la misma peticion y sin doble operacion
 

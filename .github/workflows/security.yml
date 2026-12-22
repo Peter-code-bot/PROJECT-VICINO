@@ -265,6 +265,11 @@ jobs:
         run: |
           cd apps/web && node --import tsx --test lib/perfil/enlaces-negocio.test.ts lib/perfil/redes-negocio.test.ts lib/perfil/abrir-enlace-externo.test.ts app/actions/enlaces-negocio.test.ts "app/(marketplace)/perfil/actions.enlaces.test.ts"
 
+      # Un toque de una cuenta interna, o de quien se opuso a las estadisticas, en el
+      # enlace de un negocio no se guarda, y la respuesta no lo delata (20261223210000).
+      - name: Clics de enlaces sin cuentas internas
+        run: pnpm exec tsx scripts/test-clics-de-enlaces-sin-internas-sql.ts
+
       # Topes de largo del perfil (20261221182000): ni el RPC de edicion, ni el
       # UPDATE directo, ni service_role guardan un texto por encima de su tope;
       # el alta recorta el nombre en vez de fallar, y otra migracion que la
@@ -452,21 +457,24 @@ jobs:
         run: pnpm exec tsx scripts/test-chat-bloqueo-y-permisos-sql.ts
 
       # Moderacion desde el panel (20261221201500, 20261221203500,
-      # 20261221203600, 20261221220500, 20261222160000 y 20261222170000): quien
-      # modera no decide sobre su propio contenido, los reportes cambian de
-      # estado solo por los RPC, cada veredicto y cada aviso a la autoridad deja
-      # su fila en la bitacora, un evento de comunidad se reporta, se oculta y se
+      # 20261221203600, 20261221220500, 20261222160000, 20261222170000 y
+      # 20261223235930): quien modera no decide sobre su propio contenido, los
+      # reportes cambian de estado solo por los RPC, cada cambio de estado de una
+      # verificacion y cada aviso a la autoridad deja una sola fila en la
+      # bitacora, un evento de comunidad se reporta, se oculta y se
       # restaura por su id, se reporta lo que existe y es de otra persona, una
       # cuenta guarda por hora hasta 10 reportes y, aparte, 60 de seguridad
-      # infantil, y lo reportado por ese motivo lo restaura un admin. Corren
+      # infantil, y lo oculto por ese motivo lo restaura y lo cierra un admin. Corren
       # sobre las migraciones reales, con sus reversiones.
       - name: Moderacion del equipo, de los eventos y ritmo de reportes
         run: |
           pnpm exec tsx scripts/test-moderacion-permisos-del-equipo-sql.ts
           pnpm exec tsx scripts/test-moderacion-de-eventos-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
+          pnpm exec tsx scripts/test-bitacora-de-verificaciones-sql.ts
           pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
+          pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
 
       # PostgREST carga safeupdate: un UPDATE o DELETE sin WHERE dentro de una
@@ -563,6 +571,17 @@ jobs:
       # produccion y no estaba en las migraciones. Los cambios entran con el rol del cliente.
       - name: Una cita solo cambia de estado
         run: pnpm exec tsx scripts/test-citas-solo-cambian-de-estado-sql.ts
+
+      # Con la publicacion en pausa, las dos personas de una cita leen que es y donde
+      # (20261223200000), y nadie lee nada mas: ni otra persona, ni lo oculto por moderacion,
+      # ni entre bloqueados. La direccion, hasta que la cita termina.
+      - name: La cita dice que es y donde aunque la publicacion este en pausa
+        run: pnpm exec tsx scripts/test-citas-con-publicacion-en-pausa-sql.ts
+
+      # Desde la app, una cita se agenda de hoy a 180 dias en fecha de Puebla (20261223235000), los
+      # mismos dias que ofrece la hoja.
+      - name: Una cita se agenda de hoy a 180 dias
+        run: pnpm exec tsx scripts/test-citas-hasta-seis-meses-sql.ts
 
       # Editar una oferta pide lo mismo que hacerla (20261222210000), y nadie ve ni oferta
       # distinto que antes. La migracion se detiene si las reglas vivas no son las conocidas.

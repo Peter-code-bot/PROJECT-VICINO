@@ -13,7 +13,7 @@ import { createElement, type ComponentType, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { buscarElementos, cargarReal, sentryEspia } from "./pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "./pruebas/pintar-cliente";
-import { crearSupabaseFalso } from "./pruebas/supabase-falso";
+import { crearSupabaseFalso, type OpcionesSupabaseFalso } from "./pruebas/supabase-falso";
 
 process.env.TZ = "UTC";
 
@@ -129,9 +129,9 @@ test("«Hoy» y «Mañana» cambian a medianoche de Puebla", async () => {
   assert.deepEqual(await proximas("2026-12-23 00:00"), ["Hoy", "31"]);
 });
 
-/** Que dias pide «Citas esta semana» y que citas marca como pasadas. */
-async function semana(momento: string, filas = [DE_LA_TARDE, cita("2026-12-22", "20:00", "21:00", "noche")]) {
-  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: COMPRA }, tablas: { appointments: filas } });
+/** Que dias pide «Citas esta semana» y el texto de cada cita. */
+async function textosDeLaSemana(momento: string, filas: object[], rpc?: OpcionesSupabaseFalso["rpc"]) {
+  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: COMPRA }, tablas: { appointments: filas.map((fila) => ({ ...fila })) }, rpc });
   const pintor = pintorDeCliente();
   let alMontar: (() => void) | undefined;
   const { WeeklyAppointmentsWidget } = await cargarReal<{ WeeklyAppointmentsWidget: (props: object) => unknown }>("components/appointments/weekly-widget.tsx", {
@@ -147,12 +147,22 @@ async function semana(momento: string, filas = [DE_LA_TARDE, cita("2026-12-22", 
     // Sin citas que enseñar no pinta nada: no se espera para siempre.
     for (let i = 0; i < 20 && pintado.arbol() === null; i++) await new Promise((listo) => setImmediate(listo));
     const url = new URL(peticiones.find(({ recurso }) => recurso === "appointments")?.url ?? "");
-    return {
-      dias: url.searchParams.getAll("appointment_date"),
-      pasadas: buscarElementos(pintado.arbol(), "li").map((fila) => textoDe(fila).includes("(Pasada)")),
-    };
+    return { dias: url.searchParams.getAll("appointment_date"), textos: buscarElementos(pintado.arbol(), "li").map((fila) => textoDe(fila)) };
   });
 }
+
+/** Que dias pide y que citas marca como pasadas. */
+async function semana(momento: string, filas = [DE_LA_TARDE, cita("2026-12-22", "20:00", "21:00", "noche")]) {
+  const { dias, textos } = await textosDeLaSemana(momento, filas);
+  return { dias, pasadas: textos.map((texto) => texto.includes("(Pasada)")) };
+}
+
+test("«Citas esta semana» dice que cita es aunque la publicacion este en pausa", async () => {
+  const oculta = { cita_id: DE_LA_TARDE.id, titulo: "Corte de prueba", ubicacion: null };
+  const { textos } = await textosDeLaSemana("2026-12-22 09:00", [DE_LA_TARDE], { publicaciones_de_mis_citas: () => ({ status: 200, body: [oculta] }) });
+  assert.equal(textos.length, 1);
+  assert.match(textos[0] ?? "", /Corte de prueba/);
+});
 
 test("«Citas esta semana» pide los dias de Puebla y marca lo que ya paso", async () => {
   // Desde ayer, por la que empezo anoche y sigue en curso.
@@ -218,9 +228,16 @@ async function agendador() {
       appointment_start_time: "09:00", appointment_end_time: "21:00", appointment_duration_minutes: 60,
     },
   });
-  const boton = (nombre: string) => buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b) === nombre);
+  const boton = (nombre: string) => buscarElementos(pintado.arbol(), "button")
+    .find((b) => textoDe(b) === nombre || b.props?.["aria-label"] === nombre);
   return {
     seOfrece: (dia: string) => boton(dia)?.props?.disabled === false,
+    /** Avanza un mes; false si ya no se puede. */
+    mesSiguiente: () => {
+      const { disabled, onClick } = boton("Mes siguiente")?.props ?? {};
+      if (disabled === false) (onClick as () => void)();
+      return disabled === false;
+    },
     /** Toca el dia y espera a su lista de ocupados: sin ella no hay horarios. */
     elegir: async (dia: string) => {
       await pintado.tocar(dia);
@@ -254,6 +271,21 @@ test("el calendario abre en el mes de Puebla, no en el del telefono", async () =
       const cal = await agendador();
       assert.match(cal.texto(), new RegExp(`${mes} de 202[67]`), momento);
       assert.equal(cal.seOfrece(hoy), true, momento);
+    });
+  }
+});
+
+test("se agenda de hoy a 180 dias, contados en Puebla", async () => {
+  // El 22 de diciembre mas 180 dias es el 20 de junio. A las 18:00, en UTC ya es 23.
+  for (const momento of ["2026-12-22 09:00", "2026-12-22 18:00"]) {
+    await aLas(momento, async () => {
+      const cal = await agendador();
+      assert.equal(cal.seOfrece("Mes anterior"), false, "antes de este mes no hay nada que agendar");
+      let meses = 0;
+      while (meses < 12 && cal.mesSiguiente()) meses++;
+      assert.match(cal.texto(), /junio de 2027/, momento);
+      assert.equal(cal.seOfrece("Mes anterior"), true);
+      assert.deepEqual(["19", "20", "21", "30"].map(cal.seOfrece), [true, true, false, false], momento);
     });
   }
 });

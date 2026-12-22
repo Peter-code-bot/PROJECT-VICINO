@@ -29,8 +29,8 @@ const TIPO = /^[A-Za-z]{1,64}$/;
 const CODIGO_COMPLETO = /^[a-z0-9_]{1,128}$/;
 const PARAMETRO = /^[A-Za-z0-9_.[\]]{1,120}$/;
 const PETICION = /^req_[A-Za-z0-9_]{1,64}$/;
-/** Una llave o el id de un objeto de Stripe: no se escribe, venga en el campo que venga. */
-const IDENTIFICADOR = /^(sk|rk|pk|whsec|acct|person|cus|pi|pm|ch|re|du|dp)_/;
+/** Una llave o el id de un objeto de Stripe (tras el guion lleva un numero o una mayuscula, y un codigo no): no se escriben, vengan donde vengan. */
+const IDENTIFICADOR = /^(sk|rk|pk|whsec)_|^(acct|person|cus|pi|pm|ch|re|du|dp)_[a-z_]*[0-9A-Z]/;
 
 /** Lo unico de un error del proveedor que se escribe en el registro de la funcion. */
 export interface ErrorDescrito {

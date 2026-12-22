@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { derivedThumbnailUrl, isVideoUrl as isVideo } from "@/lib/video-thumbnail";
+import { ANCHO_FOTO_FICHA, FotoYaVista } from "./foto-ya-vista";
 
 /**
  * Grid-cell video preview. Tries the path-convention thumbnail (uploaded
@@ -114,7 +115,10 @@ export function ProductGallery({
   if (images.length === 1) {
     const url = images[0]!;
     return (
-      <div className="relative aspect-[4/3] md:rounded-3xl overflow-hidden bg-card dark:bg-neutral-900 border-x-0 md:border border-border/40">
+      <div
+        className="foto-sin-menu relative aspect-[4/3] md:rounded-3xl overflow-hidden bg-card dark:bg-neutral-900 border-x-0 md:border border-border/40"
+        onDragStart={(event) => event.preventDefault()}
+      >
         {isVideo(url) ? (
           // Reproductor completo. Sin poster a proposito: el fragmento #t=0.1
           // pinta el primer fotograma con la forma real del video, mientras que
@@ -126,7 +130,10 @@ export function ProductGallery({
             className="w-full h-full object-contain bg-black"
           />
         ) : (
-          <Image src={url} alt={title} fill className="object-cover" priority />
+          <>
+            <FotoYaVista src={url} />
+            <Image src={url} alt={title} fill className="object-cover" sizes={ANCHO_FOTO_FICHA} priority />
+          </>
         )}
       </div>
     );
@@ -161,14 +168,18 @@ export function ProductGallery({
           return (
             <div
               key={i}
-              className={cn("relative overflow-hidden cursor-pointer", editMode && "border-2 border-dashed border-primary/40")}
+              className={cn("foto-sin-menu relative overflow-hidden cursor-pointer", editMode && "border-2 border-dashed border-primary/40")}
+              onDragStart={(event) => event.preventDefault()}
               style={{ gridColumn: `span ${Math.min(size.colSpan, 3)}`, gridRow: `span ${size.rowSpan}` }}
               onClick={() => !editMode && setLightbox(i)}
             >
               {isVideo(url) ? (
                 <VideoGridThumbnail url={url} />
               ) : (
-                <Image src={url} alt={title} fill className="object-cover" sizes="(max-width:768px) 100vw, 50vw" />
+                <>
+                  <FotoYaVista src={url} />
+                  <Image src={url} alt={title} fill className="object-cover" sizes={i === 0 ? ANCHO_FOTO_FICHA : "(max-width:768px) 100vw, 50vw"} />
+                </>
               )}
               {editMode && (
                 <>
@@ -259,7 +270,7 @@ export function ProductGallery({
               onClick={(e) => e.stopPropagation()}
             />
           ) : (
-            <img src={images[lightbox]} alt={title} className="max-w-full max-h-[90vh] object-contain" onClick={(e) => e.stopPropagation()} />
+            <img src={images[lightbox]} alt={title} draggable={false} className="foto-sin-menu max-w-full max-h-[90vh] object-contain" onClick={(e) => e.stopPropagation()} />
           )}
         </div>
       )}
