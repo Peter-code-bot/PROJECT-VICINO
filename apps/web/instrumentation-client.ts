@@ -41,6 +41,31 @@ function noEsUnFallo(error: unknown): boolean {
   );
 }
 
+type Pista = Parameters<typeof Sentry.captureException>[1];
+
+/** Como llega una metrica de fondo que no contesto en sus 4 a 8 s. */
+const METRICA_LENTA = "TimeoutError: VICINO_METRICA_TIMEOUT";
+
+/**
+ * La persona no ve nada, y el latido de presencia sale cada 8 s: con mala señal
+ * avisaria una y otra vez mientras la web siga abierta (VICINO-WEB-23). Uno por
+ * visita ya dice si esas consultas se volvieron lentas.
+ *
+ * Va sin excepcion a proposito. Con ella, Replay empieza a subir la grabacion y
+ * sigue mientras la persona use la web. Y `beforeErrorSampling` no sirve para
+ * evitarlo: el SDK marca la sesion antes de preguntar y, pasada una hora, un error
+ * de verdad llega sin grabacion.
+ *
+ * Cual fue se lee en su ultima peticion fallida (migas), que lleva la direccion: el
+ * contexto de la integracion trae lo que se mando, y dos de las cuatro no mandan nada.
+ */
+let metricaLentaAvisada = false;
+function avisarMetricaLenta(pista: Pista): void {
+  if (metricaLentaAvisada) return;
+  metricaLentaAvisada = true;
+  Sentry.captureMessage(METRICA_LENTA, { ...pista, level: "warning" });
+}
+
 /**
  * Lo unico que @supabase/sentry-js-integration lee del SDK (v8.js:156-232 en
  * 0.3.0). Si una version nueva de la integracion usa algo mas, hay que anadirlo
@@ -48,8 +73,11 @@ function noEsUnFallo(error: unknown): boolean {
  */
 const sentryParaSupabase = {
   startInactiveSpan: Sentry.startInactiveSpan,
-  captureException: (error: unknown, pista?: Parameters<typeof Sentry.captureException>[1]) =>
-    noEsUnFallo(error) ? undefined : Sentry.captureException(error, pista),
+  captureException: (error: unknown, pista?: Pista) => {
+    if (noEsUnFallo(error)) return undefined;
+    if (error instanceof Error && error.message === METRICA_LENTA) return avisarMetricaLenta(pista);
+    return Sentry.captureException(error, pista);
+  },
   addBreadcrumb: Sentry.addBreadcrumb,
   SEMANTIC_ATTRIBUTE_SENTRY_OP: Sentry.SEMANTIC_ATTRIBUTE_SENTRY_OP,
   SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN: Sentry.SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN,
@@ -84,6 +112,10 @@ if (!isCapacitor) {
         tracing: true,
         breadcrumbs: false,
         errors: true,
+        // Las metricas de fondo (las RPC *_panel) no se miden: solo el latido, uno
+        // cada 8 s, mandaba mas de 3 MB por hora. La unica que una pantalla espera
+        // en el navegador es la de «Activos ahora», en el panel de administracion.
+        shouldCreateSpan: ({ url }) => !/\/rpc\/\w+_panel$/.test(url.pathname),
         // En el navegador el cuerpo de la escritura viaja en el span (db.body)
         // y en el error: la subida de la verificacion lleva university_name.
         sanitizeBody: sanitizeBodySupabase,
