@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { reportarError } from "@/lib/observability/reportar";
 import { conTope } from "@/lib/auth/con-tope";
+import { rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
 import { cuentaMasReciente, cuentasDormidas, quitarCuenta, vaciarBoveda } from "@/lib/cuentas/boveda";
 import { desmarcarCambioEnCurso, marcarCambioEnCurso } from "@/lib/cuentas/cambio-en-curso";
 import { aplicarCuenta } from "@/lib/cuentas/cambio";
@@ -89,14 +90,15 @@ export function useLogout() {
       router.refresh();
       return {};
     }
+    const destino = resultado.siguiente.faltaCodigo ? rutaDelCodigo(DESTINO_TRAS_AGREGAR) : DESTINO_TRAS_AGREGAR;
     if (opciones?.recargar) {
       // Mismo compas de 50 ms: en iOS, una carga pegada a la cookie puede salir sin ella.
-      setTimeout(() => window.location.replace(DESTINO_TRAS_AGREGAR), 50);
+      setTimeout(() => window.location.replace(destino), 50);
       return {};
     }
     // Navegacion blanda, como en la hoja de cuentas (carrera de la cookie en iOS).
     router.refresh();
-    setTimeout(() => router.replace(DESTINO_TRAS_AGREGAR), 50);
+    setTimeout(() => router.replace(destino), 50);
     return {};
   };
 }

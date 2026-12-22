@@ -29,6 +29,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { BottomSheet } from "@/components/product/bottom-sheet";
 import { Button } from "@/components/ui/button";
+import { rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
 import { borrarPista } from "@/lib/chat/pista-de-cuenta";
 import { CUENTA_YA_NO_ESTA, cambiaParaHacerlo, cambiarA } from "@/lib/chat/textos-de-cuenta";
 import { buscarCuenta } from "@/lib/cuentas/boveda";
@@ -102,7 +103,8 @@ export function HojaCambiarParaActuar({ open, onClose, cuenta, chatId }: HojaCam
       // en JS, y una navegacion completa podria salir sin la cookie nueva en
       // iOS. Mismo compas de 50 ms.
       router.refresh();
-      setTimeout(() => router.replace(`/chat/${chatId}`), 50);
+      const chat = `/chat/${chatId}`;
+      setTimeout(() => router.replace(resultado.faltaCodigo ? rutaDelCodigo(chat) : chat), 50);
     } catch (excepcion) {
       // cambiarACuenta devuelve sus fallos: esto seria un error de programa.
       reportarCuentas("hoja_cambiar_para_actuar", excepcion, "warning");

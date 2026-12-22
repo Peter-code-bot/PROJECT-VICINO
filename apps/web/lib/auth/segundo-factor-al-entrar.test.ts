@@ -4,9 +4,10 @@
  * Supabase le cierra a los 15 minutos la sesión que no lo ha puesto, y nadie se
  * lo pedía: la persona entraba, y un rato después estaba fuera sin saber por qué.
  *
- * Se recorren las tres puertas con los archivos REALES (correo y contraseña, el
- * regreso en la web y el regreso en la app). Para quien no tiene segundo factor
- * no cambia nada: ni la pantalla ni una sola llamada a Supabase.
+ * Se recorren las puertas con los archivos REALES: correo y contraseña, el
+ * regreso en la web, el regreso en la app y pasar a una cuenta guardada. Para
+ * quien no tiene segundo factor no cambia nada: ni la pantalla ni una sola
+ * llamada a Supabase.
  *
  *   cd apps/web && node --import tsx --test lib/auth/segundo-factor-al-entrar.test.ts
  */
@@ -14,6 +15,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
+import { buscarCuenta, guardarCuenta, quitarCuenta } from "../cuentas/boveda";
+import { instalarWindowFalso } from "../cuentas/pruebas-entorno";
 import { buscarElementos, cargarReal, sentryEspia } from "../pruebas/cargar-real";
 import { pintorDeCliente } from "../pruebas/pintar-cliente";
 import { requiereSesion } from "./acceso-invitado";
@@ -275,4 +278,119 @@ test("regresar a /login no se salta el código; sin segundo factor no se lee nad
   assert.deepEqual(await regresaAlLogin(CON_FACTOR, "/vender"), { destino: rutaDelCodigo("/vender"), lecturas: ["getSession"] });
   assert.equal((await regresaAlLogin(sesion("aal2", [factor("verified")]), "/vender")).destino, "/vender");
   assert.deepEqual(await regresaAlLogin(SIN_FACTOR, "/vender"), { destino: "/vender", lecturas: [] });
+});
+
+// ---------------------------------------------- pasar a una cuenta guardada
+
+const ANA = "00000000-0000-4000-8000-00000000000a";
+const TIENDA = "00000000-0000-4000-8000-00000000000b";
+
+/** Las pantallas que pasan a otra cuenta guardada, sin contraseña, y a dónde llevan. */
+const PASOS_A_OTRA = [
+  {
+    archivo: "components/cuentas/hoja-cuentas.tsx",
+    componente: "HojaCuentas",
+    props: { open: true, userId: ANA, onClose: () => {}, onNavegar: () => {} },
+    boton: "Cambiar a Tienda",
+    destino: "/perfil",
+  },
+  {
+    archivo: "components/chat/hoja-cambiar-para-actuar.tsx",
+    componente: "HojaCambiarParaActuar",
+    props: { open: true, onClose: () => {}, cuenta: { userId: TIENDA, nombre: "Tienda" }, chatId: "chat-1" },
+    boton: "Cambiar a Tienda",
+    destino: "/chat/chat-1",
+  },
+  {
+    archivo: "app/(auth)/confirmar-cuenta/cerrar-sesion.tsx",
+    componente: "CerrarSesion",
+    props: {},
+    boton: "Cerrar sesión",
+    destino: "/perfil",
+  },
+] as const;
+
+/** Con el cambio de cuenta y la lista guardada REALES: por dónde sale y qué le pidió a Supabase. */
+async function pasarALaTienda(paso: (typeof PASOS_A_OTRA)[number], session: ReturnType<typeof sesion>, sinAccion = false) {
+  const salidas: string[] = [];
+  const llamadas: string[] = [];
+  const ventana = instalarWindowFalso() as unknown as Record<string, unknown>;
+  ventana.location = { replace: (ruta: string) => salidas.push(`carga completa ${ruta}`) };
+  for (const [userId, nombre] of [[TIENDA, "Tienda"], [ANA, "Ana"]] as const) {
+    guardarCuenta({ userId, nombre, email: `${nombre}@example.invalid`, username: null, foto: null, accessToken: `acceso-${nombre}`, refreshToken: `renovar-${nombre}` });
+  }
+  const deAna = { ...SIN_FACTOR, user: { ...SIN_FACTOR.user, id: ANA } };
+  const anotar = <T,>(nombre: string, respuesta: T) => async () => {
+    llamadas.push(nombre);
+    return respuesta;
+  };
+  const puerto = {
+    principal: {
+      getSession: anotar("getSession", { data: { session: deAna }, error: null }),
+      refreshSession: () => assert.fail("a la sesión de Ana le queda tiempo"),
+      setSession: anotar("setSession", { data: { session }, error: null }),
+    },
+    probar: anotar("probar", { ok: true, sesion: session }),
+    soltarTokenPush: async () => {},
+    boveda: { guardar: guardarCuenta, quitar: quitarCuenta, buscar: buscarCuenta },
+    marcar: () => {},
+    desmarcar: () => {},
+    candado: (_cuenta: string, tarea: () => Promise<unknown>) => tarea(),
+    reportar: (etapa: string) => assert.fail(`no se esperaba un reporte: ${etapa}`),
+  };
+  const pintor = pintorDeCliente();
+  const cargado = await cargarReal<Record<string, (props: object) => unknown>>(paso.archivo, {
+    stubs: {
+      react: {
+        ...pintor.react,
+        useCallback: (funcion: unknown) => funcion,
+        useMemo: (calcular: () => unknown) => calcular(),
+        useSyncExternalStore: (_suscribir: unknown, leer: () => unknown) => leer(),
+      },
+      sonner: { toast: { error: (mensaje: string) => assert.fail(mensaje) } },
+      "lucide-react": { Check: "i", Loader2: "i", Plus: "i" },
+      "next/link": { default: "a" },
+      "next/navigation": {
+        useRouter: () => ({
+          push: (ruta: string) => salidas.push(`push ${ruta}`),
+          replace: (ruta: string) => salidas.push(`replace ${ruta}`),
+          refresh: () => salidas.push("refresh"),
+        }),
+      },
+      "./acciones": { olvidarDesvios: async () => { if (sinAccion) throw new TypeError("Failed to fetch"); } },
+      "@/components/product/bottom-sheet": { BottomSheet: "section" },
+      "@/components/ui/badge": { Badge: "span" },
+      "@/components/ui/button": { Button: "button" },
+      "@/components/ui/user-avatar": { UserAvatar: "span" },
+      "@/hooks/use-no-leidos-cuentas": { useNoLeidosPorCuenta: () => ({ porCuenta: new Map() }) },
+      "@/lib/chat/pista-de-cuenta": { borrarPista: () => {}, borrarPistasDeCuenta: () => {} },
+      "@/lib/cuentas/puertos": { puertoCambioReal: () => puerto, reportarCuentas: () => {}, revocarCuentaGuardada: async () => ({ ok: true }) },
+      "@/lib/observability/reportar": { reportarError: () => {} },
+      "@/lib/push/registro": { pedirRegistroPush: () => {} },
+      "@/lib/supabase/client": {
+        createClient: () => ({ auth: { getSession: puerto.principal.getSession, signOut: async () => ({ error: null }) } }),
+      },
+    },
+  });
+  const pantalla = pintor.montar(cargado[paso.componente]!, paso.props);
+  await pantalla.tocar(paso.boton);
+  await new Promise((seguir) => setTimeout(seguir, 80));
+  return { salidas, llamadas };
+}
+
+test("pasar a una cuenta guardada también pide su código si le falta; sin segundo factor, igual que siempre", async () => {
+  for (const paso of PASOS_A_OTRA) {
+    const con = await pasarALaTienda(paso, CON_FACTOR);
+    assert.deepEqual(con.salidas, ["refresh", `replace ${rutaDelCodigo(paso.destino)}`], paso.componente);
+    const sin = await pasarALaTienda(paso, SIN_FACTOR);
+    assert.deepEqual(sin.salidas, ["refresh", `replace ${paso.destino}`], paso.componente);
+    assert.deepEqual(con.llamadas, sin.llamadas, `${paso.componente}: las mismas llamadas`);
+    assert.deepEqual((await pasarALaTienda(paso, sesion("aal2", [factor("verified")]))).salidas, sin.salidas, `${paso.componente}: ya lo escribió`);
+  }
+});
+
+test("si al salir hay que cargar la app de nuevo, la otra cuenta también pasa por su código", async () => {
+  const salir = PASOS_A_OTRA[2];
+  assert.deepEqual((await pasarALaTienda(salir, CON_FACTOR, true)).salidas, [`carga completa ${rutaDelCodigo("/perfil")}`]);
+  assert.deepEqual((await pasarALaTienda(salir, SIN_FACTOR, true)).salidas, ["carga completa /perfil"]);
 });

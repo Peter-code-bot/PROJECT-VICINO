@@ -67,8 +67,8 @@ export interface OpcionesCierre {
 }
 
 export type ResultadoCierre =
-  /** Sesion cerrada. `siguiente` es la cuenta que quedo activa, o null si hay que ir a /login. */
-  | { ok: true; siguiente: { userId: string; nombre: string } | null; aviso?: string }
+  /** Sesion cerrada. `siguiente` es la cuenta que quedo activa (`faltaCodigo`: ver ResultadoCambio), o null si hay que ir a /login. */
+  | { ok: true; siguiente: { userId: string; nombre: string; faltaCodigo?: true } | null; aviso?: string }
   /** No se cerro nada: la sesion sigue viva y quien llama muestra el mensaje. */
   | { ok: false; mensaje: string };
 
@@ -147,5 +147,6 @@ export async function cerrarSesionConCuentas(puerto: PuertoCierre, opciones: Opc
     if (resultado.motivo === "red") puerto.reportar("cierre_siguiente", new Error(resultado.motivo), "warning");
     return { ok: true, siguiente: null, aviso: resultado.mensaje };
   }
-  return { ok: true, siguiente: { userId: resultado.userId, nombre: resultado.nombre } };
+  const { userId, nombre, faltaCodigo } = resultado;
+  return { ok: true, siguiente: { userId, nombre, ...(faltaCodigo && { faltaCodigo }) } };
 }

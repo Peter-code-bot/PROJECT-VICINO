@@ -212,8 +212,9 @@ Los agregados de `/admin/estadisticas` piden solo el rol
 **Sesiones:** al configurarlo se cierran las demás sesiones de esa cuenta.
 Desde entonces, cada vez que entra (contraseña, Google o Apple; en la web y en
 la app) VICINO le pide el código en `/segundo-factor` y de ahí la lleva a donde
-iba. Sin el código, esa sesión dura 15 minutos; con él, lo de siempre. El plazo
-lo pone Supabase (Authentication → Multi-Factor → «Limit duration of AAL1
+iba. También al pasar a ella desde otra cuenta guardada en el teléfono, si le
+falta. Sin el código, esa sesión dura 15 minutos; con él, lo de siempre. El
+plazo lo pone Supabase (Authentication → Multi-Factor → «Limit duration of AAL1
 sessions») y no depende del interruptor.
 
 **Teléfono nuevo:** con el viejo todavía a la mano, en `/segundo-factor` →

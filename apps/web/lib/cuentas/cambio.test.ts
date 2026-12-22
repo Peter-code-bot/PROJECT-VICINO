@@ -32,6 +32,13 @@ function sesion(userId: string, sufijo: string, opciones: { email?: string; vida
   };
 }
 
+/** La misma sesion, de una cuenta con segundo factor y en el nivel que dice su token. */
+function conFactor(base: Session, aal: "aal1" | "aal2"): Session {
+  const token = ["{}", JSON.stringify({ aal }), "firma"].map((parte) => Buffer.from(parte).toString("base64url")).join(".");
+  const factor = { id: "f", factor_type: "totp", status: "verified", created_at: "", updated_at: "" } as const;
+  return { ...base, access_token: token, user: { ...base.user, factors: [factor] } };
+}
+
 function cuentaB(): Cuenta {
   return { userId: B, email: "b@correo.mx", nombre: "Tienda B", username: "tiendab", foto: null, accessToken: "access-b-viejo", refreshToken: "refresh-b-viejo", ultimoUso: 1 };
 }
@@ -304,6 +311,17 @@ test("si el setSession(B) cuajo tarde y la cookie ya es de B, se da por bueno y 
   assert.deepEqual(r, { ok: true, userId: B, nombre: "Tienda B" });
   assert.equal(llamadas.filter((l) => l.startsWith("setSession:refresh-a")).length, 0);
   assert.equal(llamadas.at(-1), `marcar:${B}`);
+});
+
+test("si B tiene segundo factor y su sesion guardada no ha puesto el codigo, el cambio lo dice; con el codigo puesto, no", async () => {
+  const prueba: ResultadoProbar = { ok: true, sesion: conFactor(sesion(B, "b-nuevo"), "aal1") };
+  const falta = { ok: true, userId: B, nombre: "Tienda B", faltaCodigo: true };
+  assert.deepEqual(await cambiarACuenta(cuentaB(), puerto({ prueba }, ventana).p), falta);
+  assert.deepEqual(await aplicarCuenta(cuentaB(), puerto({ prueba, sesionActual: null }, ventana).p), falta);
+  const tarde = puerto({ prueba, errorSetSession: new AuthRetryableFetchError("tope", 0), cookieDespues: sesion(B, "b-aplicado") }, ventana);
+  assert.deepEqual(await cambiarACuenta(cuentaB(), tarde.p), falta, "el setSession que cuajo tarde");
+  const conCodigo: ResultadoProbar = { ok: true, sesion: conFactor(sesion(B, "b-nuevo"), "aal2") };
+  assert.deepEqual(await cambiarACuenta(cuentaB(), puerto({ prueba: conCodigo }, ventana).p), { ok: true, userId: B, nombre: "Tienda B" });
 });
 
 test("sin almacenamiento se aborta antes de tocar nada", async () => {

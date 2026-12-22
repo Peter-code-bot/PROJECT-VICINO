@@ -11,6 +11,7 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { useNoLeidosPorCuenta } from "@/hooks/use-no-leidos-cuentas";
 import { etiquetaNoLeidos } from "@/lib/chat/textos-de-cuenta";
 import { cn } from "@/lib/utils";
+import { rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
 import { buscarCuenta, guardarCuenta, MAX_CUENTAS, type Cuenta } from "@/lib/cuentas/boveda";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { cambiarACuenta, datosDeSesion, nombreVisible, sesionActivaParaGuardar } from "@/lib/cuentas/cambio";
@@ -114,7 +115,8 @@ export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasPro
       // completa podria salir sin la cookie nueva en iOS (ver
       // components/auth/oauth-url-listener.tsx). Mismo compas de 50 ms que ahi.
       router.refresh();
-      setTimeout(() => router.replace(DESTINO_TRAS_AGREGAR), 50);
+      const destino = resultado.faltaCodigo ? rutaDelCodigo(DESTINO_TRAS_AGREGAR) : DESTINO_TRAS_AGREGAR;
+      setTimeout(() => router.replace(destino), 50);
     } finally {
       setOcupado(null);
     }
