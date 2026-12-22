@@ -552,6 +552,11 @@ jobs:
       - name: Citas que no se enciman
         run: pnpm exec tsx scripts/test-citas-sin-encimarse-sql.ts
 
+      # Una cita guardada solo cambia de estado (20261222220000): la regla ya corria en
+      # produccion y no estaba en las migraciones. Los cambios entran con el rol del cliente.
+      - name: Una cita solo cambia de estado
+        run: pnpm exec tsx scripts/test-citas-solo-cambian-de-estado-sql.ts
+
       # Editar una oferta pide lo mismo que hacerla (20261222210000), y nadie ve ni oferta
       # distinto que antes. La migracion se detiene si las reglas vivas no son las conocidas.
       - name: Editar una oferta pide lo mismo que hacerla
