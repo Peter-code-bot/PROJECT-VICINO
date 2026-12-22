@@ -12,6 +12,7 @@ import {
   UUID_OPERACION,
   UUID_ORDEN,
 } from "../_shared/pagos/dobles.ts";
+import { ErrorPagos } from "../_shared/pagos/errores.ts";
 import type { RespuestaRpcFalsa } from "../_shared/pagos/rpc.ts";
 import { crearManejadorTrabajador } from "./handler.ts";
 
@@ -89,6 +90,14 @@ test("trabajador: eventos, vencer, operaciones, purga y latido en ese orden", as
   // La alerta de vencer_ordenes va a Sentry solo con ids internos.
   assert.deepEqual(deps.avisos, [["captura_atascada", { orden_id: UUID_ORDEN }]]);
   assert.deepEqual(deps.servicio.llamadas.at(-1)!.args, { p_detalle: { eventos: 1, operaciones: 1, vencidas: 2 } });
+});
+
+test("trabajador: si los vencimientos fallan, las operaciones y la purga siguen y no hay latido", async () => {
+  const { deps, op } = escenario({ servicio: { vencer_ordenes: () => { throw new ErrorPagos("error_interno", 500); } } });
+  const r = await leer(await crearManejadorTrabajador(deps)(peticion({}, { cabeceras: { authorization: `Bearer ${SECRETO}` } })));
+  assert.deepEqual(r, { status: 500, cuerpo: { ok: false, error: "error_interno" } });
+  assert.equal(op.estado, "ok");
+  assert.equal(deps.servicio.nombres().at(-1), "pagos_purgar_eventos");
 });
 
 test("trabajador: deja de tomar trabajo al pasar el presupuesto", async () => {
