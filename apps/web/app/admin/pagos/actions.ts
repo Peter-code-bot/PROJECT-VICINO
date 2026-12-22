@@ -12,6 +12,7 @@ import {
   desvincularCuentaSchema,
   habilitarVendedorSchema,
   leerFormulario,
+  reactivarCuentaSchema,
   resolverCapturaFallidaSchema,
   resolverDisputaSchema,
   resolverReclamoSchema,
@@ -20,7 +21,7 @@ import {
 export type EstadoAccionPagos = { error?: string; ok?: true };
 
 /**
- * Lo comun de las seis acciones, en el orden de app/admin/users/actions.ts:
+ * Lo comun de todas las acciones, en el orden de app/admin/users/actions.ts:
  * sesion de admin -> segunda clave -> cuota de escritura -> zod. El actor sale
  * de la sesion, nunca del formulario, y el RPC vuelve a comprobar que sea admin
  * y que no sea parte. El cliente de servicio se crea solo despues de todo eso.
@@ -71,6 +72,17 @@ export async function desvincularCuenta(_prev: EstadoAccionPagos, formData: Form
   const listo = await preparar(desvincularCuentaSchema, formData);
   if (!listo.ok) return listo.estado;
   const { error } = await createAdminClient().rpc("pagos_desvincular_cuenta", {
+    p_actor_id: listo.actorId,
+    p_user_id: listo.datos.userId,
+    p_nota: listo.datos.nota,
+  });
+  return terminar(error);
+}
+
+export async function reactivarCuenta(_prev: EstadoAccionPagos, formData: FormData): Promise<EstadoAccionPagos> {
+  const listo = await preparar(reactivarCuentaSchema, formData);
+  if (!listo.ok) return listo.estado;
+  const { error } = await createAdminClient().rpc("pagos_reactivar_cuenta", {
     p_actor_id: listo.actorId,
     p_user_id: listo.datos.userId,
     p_nota: listo.datos.nota,

@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { conTope } from "@/lib/auth/con-tope";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { activarModoVendedor } from "./actions";
 import { AvatarInlineUpload } from "@/components/profile/avatar-inline-upload";
 import { Activar, Categoria, Pagos, Tipo, type SellerType } from "@/components/onboarding/seller-steps";
@@ -201,7 +202,7 @@ export function AltaVendedor({
           <div className="flex justify-center py-4">
             <AvatarInlineUpload
               conRecorte
-              initial={nombreNegocio.trim().charAt(0).toUpperCase() || nombre?.charAt(0).toUpperCase() || "?"}
+              initial={inicialDeNombre(nombreNegocio.trim() || nombre)}
               avatarUrl={fotoUrl}
               onUploadSuccess={setFotoUrl}
               onError={setError}

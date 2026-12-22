@@ -10,7 +10,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { tomarDestinoPendiente } from "@/lib/auth/destino-pendiente";
-import { destinoCallbackSeguro, destinoTrasErrorAuth } from "@/lib/auth/destino-seguro";
+import { destinoCallbackSeguro } from "@/lib/auth/destino-seguro";
+import { pantallaTrasErrorAuth } from "@/lib/auth/pantalla-tras-error";
 import { App, type URLOpenListenerEvent } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
@@ -51,11 +52,13 @@ export function OAuthUrlListener() {
 
       let code: string | null = null;
       let errorParam: string | null = null;
+      let errorCode: string | null = null;
       let nextEmail: string | null = null;
       try {
         const parsed = new URL(url);
         code = parsed.searchParams.get("code");
         errorParam = parsed.searchParams.get("error");
+        errorCode = parsed.searchParams.get("error_code");
         nextEmail = isUniversalLink ? parsed.searchParams.get("next") : null;
       } catch {
         // URL malformada -> ignorar; no es un retorno OAuth valido.
@@ -70,7 +73,7 @@ export function OAuthUrlListener() {
       if (errorParam) {
         await Browser.close().catch(() => {});
         if (unmounted) return;
-        router.push(`/login?error=${encodeURIComponent(errorParam)}&next=${encodeURIComponent(destinoTrasErrorAuth(destinoEnProceso))}`);
+        router.push(pantallaTrasErrorAuth(destinoEnProceso, errorParam, errorCode));
         return;
       }
       if (!code) return;
@@ -86,7 +89,7 @@ export function OAuthUrlListener() {
       
       if (error) {
         setIsProcessing(false);
-        router.push(`/login?error=auth_callback_failed&next=${encodeURIComponent(destinoTrasErrorAuth(destinoEnProceso))}`);
+        router.push(pantallaTrasErrorAuth(destinoEnProceso, "auth_callback_failed", error.code));
         return;
       }
 
@@ -126,7 +129,7 @@ export function OAuthUrlListener() {
       handleUrl(url).catch(() => {
         if (unmounted) return;
         setIsProcessing(false);
-        router.push(`/login?error=auth_callback_failed&next=${encodeURIComponent(destinoTrasErrorAuth(destinoEnProceso))}`);
+        router.push(pantallaTrasErrorAuth(destinoEnProceso, "auth_callback_failed"));
       });
     }
 

@@ -36,6 +36,8 @@ interface Telefono {
   tokenEnEspera?: string;
   /** El token que el puente entrega sin esperar a que register() termine. */
   tokenAlRegistrar?: string;
+  /** Lo que contesta register(). Si lanza, el telefono no se registro. */
+  registrar?: () => void;
   /** Lo que contesta la base al guardar. */
   guardado?: object;
 }
@@ -47,7 +49,7 @@ interface Modulo {
 
 /** La app recien abierta. */
 async function abrirApp(leerSesion: () => Lectura, telefono: Telefono = {}) {
-  const { plataforma = "android", permiso = () => "granted", tokenEnEspera, tokenAlRegistrar } = telefono;
+  const { plataforma = "android", permiso = () => "granted", tokenEnEspera, tokenAlRegistrar, registrar = () => {} } = telefono;
   const guardado = telefono.guardado ?? { data: [{ id: "u1" }], error: null };
   const reportarError = espia<[unknown, Record<string, unknown>?]>();
   const reportarMensaje = espia();
@@ -89,6 +91,7 @@ async function abrirApp(leerSesion: () => Lectura, telefono: Telefono = {}) {
           createChannel: async () => {},
           register: async () => {
             register();
+            registrar();
             void entregarToken({ value: plataforma === "ios" ? "token-de-apns" : "token-pedido" });
             if (tokenAlRegistrar) void abrirEnlace(porElPuente(tokenAlRegistrar));
           },
@@ -288,6 +291,15 @@ test("en iPhone cuenta si el registro estaba pedido al llegar el token, no al te
   assert.deepEqual(app.guardados, [{ token: "token-fcm", perfil: "u1" }]);
 });
 
+test("en iPhone, si el registro lanza un error, no queda ninguna entrega esperandose", async () => {
+  const roto = new Error("el puente no contesta");
+  const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios", registrar: () => { throw roto; } });
+  // El fallo se sigue avisando: cerrar la espera no se lo traga.
+  assert.deepEqual(app.reportarError.llamadas.map(([error]) => error), [roto]);
+
+  await app.entregarPorElPuente("token-suelto");
+  assert.deepEqual(app.guardados, []);
+});
 test("en iPhone una entrega vacia no gasta el registro", async () => {
   const app = await abrirApp(() => conSesion("u1"), { plataforma: "ios" });
   await app.entregarPorElPuente("");

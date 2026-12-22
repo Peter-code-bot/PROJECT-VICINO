@@ -27,19 +27,26 @@ const noCumple = async (): Promise<never> => {
 interface Dobles {
   nativo: () => Promise<File | null>;
   metadatos: () => Promise<{ duration: number }>;
+  /** Se cancela mientras el servidor contesta que no convierte. */
+  cancelado?: boolean;
 }
 
-async function preparar(archivo: File, { nativo, metadatos }: Dobles): Promise<{ salida: File; avances: number[] }> {
+async function preparar(archivo: File, { nativo, metadatos, cancelado = false }: Dobles): Promise<{ salida: File; avances: number[] }> {
+  const control = new AbortController();
+  const beginProductVideoProcessing = async (): Promise<{ error: string }> => {
+    if (cancelado) control.abort();
+    return { error: SIN_SERVIDOR };
+  };
   const { prepareProductVideo } = await cargarReal<Modulo>("lib/media/prepare-product-video.ts", {
     stubs: {
       "@/lib/supabase/client": { createClient: () => assert.fail("no hay nada que subir") },
       "./native-video": { compressNativeVideo: nativo },
       "./video-metadata": { readProductVideoMetadata: metadatos },
-      "./video-processing-actions": { beginProductVideoProcessing: async () => ({ error: SIN_SERVIDOR }) },
+      "./video-processing-actions": { beginProductVideoProcessing },
     },
   });
   const avances: number[] = [];
-  const salida = await prepareProductVideo(archivo, { onProgress: (avance) => avances.push(avance) });
+  const salida = await prepareProductVideo(archivo, { signal: control.signal, onProgress: (avance) => avances.push(avance) });
   return { salida, avances };
 }
 
@@ -52,12 +59,18 @@ test("si el telefono no pudo convertirlo, un MP4 chico que ya cumple se entrega 
   assert.equal(avances.at(-1), 1);
 });
 
-test("si el telefono no pudo convertirlo y el MP4 no cumple, el motivo que se dice es la conversion", async () => {
+test("si el telefono no pudo convertirlo y el MP4 no cumple, la respuesta es la del servidor", async () => {
   await assert.rejects(preparar(video(2048), { nativo: falloDelTelefono, metadatos: noCumple }), { message: SIN_SERVIDOR });
 });
 
 test("sin un fallo previo, el motivo que se dice es el del propio MP4", async () => {
   await assert.rejects(preparar(video(2048), { nativo: sinPluginNativo, metadatos: noCumple }), /10 segundos/);
+});
+
+test("si se cancela mientras tanto, no se entrega nada", async () => {
+  for (const nativo of [falloDelTelefono, sinPluginNativo]) {
+    await assert.rejects(preparar(video(2048), { nativo, metadatos: cumple, cancelado: true }), { name: "AbortError" });
+  }
 });
 
 test("un MOV o un MP4 de mas de 10 MB nunca se entregan sin convertir", async () => {

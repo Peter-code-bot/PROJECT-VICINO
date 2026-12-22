@@ -9,6 +9,7 @@ import { Camera, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { fileToDataURL } from "@/lib/crop-image";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 const AvatarCropperModal = dynamic(
   () => import("./avatar-cropper-modal").then((m) => m.AvatarCropperModal),
@@ -95,7 +96,7 @@ export function AvatarWithUpload({
     setUploading(false);
   }
 
-  const initial = displayName?.charAt(0)?.toUpperCase() ?? "?";
+  const initial = inicialDeNombre(displayName);
 
   return (
     <div className="relative group shrink-0">

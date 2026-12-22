@@ -69,7 +69,7 @@ function mundo(opciones: Opciones = {}) {
 
   const esperas = new Map<string, Array<() => void>>();
   const real = crearCandado({ locks: () => null, avisarSinLocks: () => {} });
-  const candado: Candado = (userId, tarea) => {
+  const candado: Candado = (userId, tarea, opcionesDelCandado) => {
     for (const avisar of esperas.get(userId) ?? []) avisar();
     esperas.delete(userId);
     const etiqueta = ETIQUETAS[userId] ?? userId;
@@ -80,7 +80,7 @@ function mundo(opciones: Opciones = {}) {
       } finally {
         registro.push(`candado:${etiqueta}:sale`);
       }
-    });
+    }, opcionesDelCandado);
   };
 
   let avisarProbando: () => void = () => {};
