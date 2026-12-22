@@ -119,11 +119,12 @@ export async function subirAdjuntos(
  * peticion por imagen en cada carga. Las rutas que la firma rechaza —porque
  * quien mira no es del chat, o porque el archivo ya no esta— simplemente no
  * entran al mapa, y el chat pinta el hueco de "no disponible" en vez de un
- * enlace roto.
+ * enlace roto. `alFallar`: ver firmarImagenesComunidad (lib/comunidades/media.ts).
  */
 export async function firmarAdjuntos(
   supabase: SupabaseClient,
   paths: string[],
+  alFallar?: (error: unknown) => void,
 ): Promise<Map<string, string>> {
   const firmadas = new Map<string, string>();
   if (paths.length === 0) return firmadas;
@@ -131,7 +132,10 @@ export async function firmarAdjuntos(
   const { data, error } = await supabase.storage
     .from(CHAT_BUCKET)
     .createSignedUrls(paths, FIRMA_TTL_SEGUNDOS);
-  if (error || !data) return firmadas;
+  if (error || !data) {
+    alFallar?.(error);
+    return firmadas;
+  }
 
   for (const item of data) {
     if (item.signedUrl && item.path) firmadas.set(item.path, item.signedUrl);

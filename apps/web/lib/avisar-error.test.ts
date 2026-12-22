@@ -9,7 +9,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buscarPorProp, cargarReal } from "./pruebas/cargar-real";
 import { pintorDeCliente, type ComponentePintado } from "./pruebas/pintar-cliente";
-import { MENSAJE_SIN_RESPUESTA } from "./sin-lanzar";
+import { MENSAJE_OTRA_VERSION, MENSAJE_SIN_RESPUESTA } from "./sin-lanzar";
+import { pideActualizar } from "./avisar-error";
 
 type Accion = () => Promise<unknown>;
 interface Boton {
@@ -24,6 +25,9 @@ interface Aviso {
 
 const cortada: Accion = () => Promise.reject(new TypeError("Failed to fetch (proyecto.supabase.co)"));
 const conRecarga = { texto: MENSAJE_SIN_RESPUESTA, boton: "Actualizar" };
+const deOtraVersion: Accion = () =>
+  Promise.reject(Object.assign(new Error("Server Action was not found on the server."), { name: "UnrecognizedActionError" }));
+const conOtraVersion = { texto: MENSAJE_OTRA_VERSION, boton: "Actualizar" };
 
 /** Carga el componente con su accion cambiada y apunta los avisos y las recargas. */
 async function abrir(
@@ -47,7 +51,7 @@ async function abrir(
       },
       ...stubs,
     },
-    globales: { window: { location: { reload: () => { recargas += 1; } } } },
+    globales: { window: { location: { reload: () => { recargas += 1; } } }, confirm: () => true },
   });
   const Componente = modulo[exporta];
   assert.ok(Componente, `${archivo} ya no exporta ${exporta}`);
@@ -72,6 +76,12 @@ test("Mis publicaciones: si se pierde la respuesta, lo dice y deja recargar", as
   assert.ok((avisos[0]?.dura ?? 0) >= 10_000, "4 segundos no alcanzan para leerlo y tocar el boton");
   avisos[0]?.boton?.onClick();
   assert.equal(recargas(), 1);
+});
+
+test("Mis publicaciones: si la pagina es de una version anterior, lo dice y deja recargar", async () => {
+  const { pantalla, dichos } = await misPublicaciones(deOtraVersion);
+  await pantalla.tocar("Mostrar publicación");
+  assert.deepEqual(dichos(), [conOtraVersion]);
 });
 
 test("Mis publicaciones: el motivo que da el servidor sale tal cual, sin boton", async () => {
@@ -113,6 +123,12 @@ for (const [caso, una] of [
     assert.ok(pantalla.botones().includes("Marcar todo como leído"), "tiene que seguir sin leer");
   });
 }
+
+test("Notificaciones: si la pagina es de una version anterior, repetir no sirve y deja recargar", async () => {
+  const { pantalla, dichos } = await notificaciones(cortada, deOtraVersion);
+  await pantalla.tocar("Marcar todo como leído");
+  assert.deepEqual(dichos(), [conOtraVersion]);
+});
 
 test("Notificaciones: si no se pudieron marcar todas, lo dice", async () => {
   const { pantalla, dichos, cuenta } = await notificaciones(cortada, cortada);
@@ -159,6 +175,88 @@ test("Entrar a una comunidad o cancelar la solicitud: si se pierde la respuesta,
   const cancelar = await comunidad({ cancelarSolicitudPropia: cortada }, { solicitud_pendiente: true });
   await cancelar.pantalla.tocar("Cancelar solicitud");
   assert.deepEqual(cancelar.dichos(), [conRecarga]);
+});
+
+// Cupones y tarjetas de lealtad: varios motivos del servidor tambien piden actualizar.
+const CADUCO = "Este cupón ya no existe. Actualiza la página.";
+const SIN_LEER = "No se pudo leer la respuesta. Actualiza la página.";
+const TARJETA = "app/(marketplace)/tarjetas/[id]/acciones-tarjeta.tsx";
+const CANJE = { id: "k1", codigo: "123456", expires_at: "2099-01-01T00:00:00Z", premio: "1 café" };
+
+async function tarjeta(acciones: Record<string, Accion>, canjePendiente: object | null = null) {
+  return abrir(TARJETA, "AccionesTarjeta", {
+    membershipId: "m1", sellos: 5, meta: 5, premio: "1 café", activa: true, canjePendiente,
+    wallet: { apple: false, google: true }, pases: [],
+  }, {
+    "../actions": acciones,
+    "next/navigation": { useRouter: () => ({ refresh: () => undefined }) },
+    "@capacitor/core": { Capacitor: { isNativePlatform: () => false } },
+  });
+}
+
+for (const [caso, accion, texto] of [
+  ["el servidor pide actualizar", async () => ({ error: SIN_LEER }), SIN_LEER],
+  ["se pierde la respuesta", cortada, MENSAJE_SIN_RESPUESTA],
+] as Array<[string, Accion, string]>) {
+  test(`Tarjeta de lealtad: si ${caso}, deja actualizar y la pantalla sigue`, async () => {
+    const canjear = await tarjeta({ iniciarCanje: accion });
+    await canjear.pantalla.tocar("Canjear 1 café");
+    assert.deepEqual(canjear.dichos(), [{ texto, boton: "Actualizar" }]);
+
+    const cancelar = await tarjeta({ cancelarCanje: accion }, CANJE);
+    await cancelar.pantalla.tocar("Cancelar canje");
+    assert.deepEqual(cancelar.dichos(), [{ texto, boton: "Actualizar" }]);
+
+    const unirse = await abrir("components/lealtad/unirme-boton.tsx", "UnirmeBoton", { programId: "p1" }, {
+      "@/app/(marketplace)/tarjetas/actions": { inscribirse: accion },
+      "next/navigation": { useRouter: () => ({ push: () => undefined }) },
+    });
+    await unirse.pantalla.tocar("Unirme");
+    assert.deepEqual(unirse.dichos(), [{ texto, boton: "Actualizar" }]);
+  });
+}
+
+test("Google Wallet: si el servidor pide actualizar, trae el boton; sin conexion se repite sin mas", async () => {
+  const respuestas: Accion[] = [async () => ({ error: SIN_LEER }), cortada];
+  const { pantalla, dichos } = await tarjeta({ enlaceGoogleWallet: () => respuestas.shift()!() });
+  await pantalla.tocar("Añadir a Google Wallet");
+  await pantalla.tocar("Añadir a Google Wallet");
+  assert.deepEqual(dichos(), [{ texto: SIN_LEER, boton: "Actualizar" }, { texto: "Sin conexión. Inténtalo de nuevo." }]);
+});
+
+test("Cupones: si el cupon ya no existe, deja actualizar la lista", async () => {
+  const caduco: Accion = async () => ({ error: CADUCO });
+  const { pantalla, dichos } = await abrir("app/seller/cupones/coupon-actions.tsx", "CouponActions", { id: "c1", activo: true }, {
+    "./actions": { toggleCoupon: caduco, deleteCoupon: caduco },
+  });
+  await pantalla.tocar("Desactivar");
+  await pantalla.tocar("Eliminar");
+  assert.deepEqual(dichos(), [{ texto: CADUCO, boton: "Actualizar" }, { texto: CADUCO, boton: "Actualizar" }]);
+});
+
+test("Programa de lealtad: publicar, pausar o registrar un sello sin respuesta deja actualizar", async () => {
+  const lealtad = (archivo: string, exporta: string, props: Record<string, unknown>, acciones: Record<string, Accion>) =>
+    abrir(archivo, exporta, props, { "./actions": acciones, "next/navigation": { useRouter: () => ({ refresh: () => undefined }) } });
+  const publicar = await lealtad("app/seller/lealtad/estado-programa.tsx", "EstadoPrograma", { status: "borrador" }, { cambiarEstadoPrograma: cortada });
+  await publicar.pantalla.tocar("Publicar programa");
+  assert.deepEqual(publicar.dichos(), [conRecarga]);
+
+  const venta = { sale_id: "v1", created_at: "2026-12-01T18:00:00Z", error: null };
+  const sello = await lealtad("app/seller/lealtad/ventas-sin-sello.tsx", "VentasSinSello", { ventas: [venta] }, { selloDesdeVenta: cortada });
+  await sello.pantalla.tocar("Registrar sello");
+  assert.deepEqual(sello.dichos(), [conRecarga]);
+});
+
+// El boton sale por lo que dice el texto: uno que hable de otra cosa no lo trae.
+test("solo trae boton el aviso que pide recargar", () => {
+  for (const texto of [
+    MENSAJE_SIN_RESPUESTA, MENSAJE_OTRA_VERSION, CADUCO,
+    "La cuenta cambió. Recarga antes de continuar.", "Tu sesión cambió a otra cuenta. No se borró nada: recarga la página.",
+  ]) assert.equal(pideActualizar(texto), true, texto);
+  for (const texto of [
+    "", "El precio cambió. Actualiza el producto y revisa el total antes de confirmar.",
+    "VICINO se actualizó.", "Tu tarjeta se actualiza sola.", "No se pudo guardar. Intenta de nuevo.",
+  ]) assert.equal(pideActualizar(texto), false, texto);
 });
 
 // El boton de salir esta en la misma pantalla que el editor de publicaciones.

@@ -18,6 +18,13 @@ function reset(overrides = {}) {
   };
   return state;
 }
+// Las columnas que producción deja cambiar a quien publica (20261206233711 y
+// 20261108210000). Escribir otra da 42501 y ninguna edición se guarda: pasó con
+// modo_precio. Una columna nueva entra aquí con el GRANT de su migración.
+const SE_PUEDEN_CAMBIAR = new Set(["allow_appointments", "appointment_duration_minutes", "appointment_end_time", "appointment_start_time",
+  "color", "delivery_radius_km", "descripcion", "descripcion_en", "estado", "estatus", "galeria_imagenes", "gallery_layout", "gallery_sizes",
+  "imagen_principal", "modo_precio", "precio", "precio_negociable", "slug", "sort_order", "tipo_entrega", "titulo", "titulo_en",
+  "ubicacion", "ubicacion_geo", "ubicacion_precision", "updated_at"]);
 class Query {
   constructor(table) { this.table = table; this.filters = []; this.op = "select"; }
   select() { return this; }
@@ -45,6 +52,8 @@ class Query {
     const matches = state.record && this.filters.every(([key, value, equal]) => equal ? state.record[key] === value : state.record[key] !== value);
     if (!matches) return { data: null, error: null };
     if (this.op === "update") {
+      const prohibida = Object.keys(this.patch).find((columna) => !SE_PUEDEN_CAMBIAR.has(columna));
+      if (prohibida) return { data: null, error: { code: "42501", message: `permission denied for column ${prohibida}` } };
       state.writes.push({ ...this.patch });
       state.record = { ...state.record, ...this.patch };
     }
@@ -129,6 +138,17 @@ async function test() {
     assert.equal(state.writes[0].id, intento.publicacion_id); assert.equal(state.record.precio, 80);
     assert.equal(state.reports.length, 0);
   });
+  // El primer envío se guardó y se perdió la respuesta. El formulario ya no deja
+  // cambiar el tipo; uno abierto de antes sí, y la base no permite escribirlo.
+  const servicio = { ...intento, tipo: "servicio", categories: JSON.stringify([{ slug: "servicios-hogar", is_primary: true }]) };
+  for (const [primero, segundo] of [[intento, servicio], [servicio, intento]]) {
+    await run(`reintentar como ${segundo.tipo} lo que se guardó como ${primero.tipo} lo dice y no lo mezcla`, async () => {
+      await invoke("createProduct", form(primero));
+      const { error } = await invoke("createProduct", form(segundo));
+      assert.match(error, new RegExp(`^Tu publicación ya salió como ${primero.tipo} y el tipo no se puede cambiar\\.`));
+      assert.equal(state.writes.length, 1); assert.equal(state.record.tipo, primero.tipo);
+    });
+  }
   await run("el id de una publicación ajena no la toca", async () => {
     state.record = { ...state.record, id: intento.publicacion_id, creador_id: "otro" };
     assert.ok((await invoke("createProduct", form(intento))).error);

@@ -1,9 +1,11 @@
 import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
+import * as Sentry from "@sentry/nextjs";
 import { ArrowLeft } from "lucide-react";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { RatingStars } from "@/components/shared/rating-stars";
+import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { ReportRowActions } from "../report-row-actions";
 import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
@@ -15,18 +17,21 @@ export default async function ReviewsModerationPage() {
 
   // Sin embed de reporter: ver lib/admin/reporteros.ts (la FK va a auth.users
   // y `profiles!reporter_id` respondia 400, que se leia como "sin reportes").
-  const { data: reports } = await supabase
+  const { data: reports, error: errorReports } = await supabase
     .from("reports")
     .select("id, reason, description, status, created_at, target_id, reporter_id")
     .eq("target_type", "review")
     .in("status", ["pending", "reviewed"])
     .order("created_at", { ascending: false });
+  if (errorReports) {
+    Sentry.captureException(errorReports, { tags: { action: "reports@reviews" } });
+  }
 
   const reporterById = await reporterosPorId(supabase, (reports ?? []).map((r) => r.reporter_id));
   // Hidratar info de cada review reportada
   const targetIds = (reports ?? []).map((r) => r.target_id);
   const deSeguridadInfantil = await reportadosPorSeguridadInfantil("review", targetIds);
-  const { data: reviews } = targetIds.length > 0
+  const { data: reviews, error: errorReviews } = targetIds.length > 0
     ? await supabase
         .from("reviews")
         .select(`
@@ -35,7 +40,10 @@ export default async function ReviewsModerationPage() {
           reviewed:profiles!reviewed_id(nombre, user_id, es_vendedor, seller_type, nombre_negocio)
         `)
         .in("id", targetIds)
-    : { data: [] };
+    : { data: [], error: null };
+  if (errorReviews) {
+    Sentry.captureException(errorReviews, { tags: { action: "reviews@moderation" } });
+  }
 
   const reviewById = new Map(
     (reviews ?? []).map((r) => [r.id, r])
@@ -51,7 +59,9 @@ export default async function ReviewsModerationPage() {
       </Link>
       <h1 className="text-xl font-bold">Reseñas reportadas</h1>
 
-      {!reports || reports.length === 0 ? (
+      {errorReports ? (
+        <AvisoDeFallo>No se pudieron cargar los reportes</AvisoDeFallo>
+      ) : !reports || reports.length === 0 ? (
         <div className="text-center py-12 space-y-2">
           <p className="text-4xl">✅</p>
           <p className="font-medium">Sin reseñas reportadas pendientes</p>
@@ -93,17 +103,24 @@ export default async function ReviewsModerationPage() {
                     </span>
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground italic">Reseña no encontrada (puede haber sido eliminada)</p>
+                  <p className="text-xs text-muted-foreground italic">
+                    {errorReviews
+                      ? "No se pudo leer la reseña. Recarga la página en un momento."
+                      : "Reseña no encontrada (puede haber sido eliminada)"}
+                  </p>
                 )}
 
-                <ReportRowActions
-                  reportId={rep.id}
-                  targetType="review"
-                  targetId={rep.target_id}
-                  targetHidden={review?.is_hidden ?? false}
-                  isAdmin={isAdmin}
-                  seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
-                />
+                {/* Sin leerla no se sabe si ya está oculta: nada que decidir todavía. */}
+                {!errorReviews && (
+                  <ReportRowActions
+                    reportId={rep.id}
+                    targetType="review"
+                    targetId={rep.target_id}
+                    targetHidden={review?.is_hidden ?? false}
+                    isAdmin={isAdmin}
+                    seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
+                  />
+                )}
               </div>
             );
           })}

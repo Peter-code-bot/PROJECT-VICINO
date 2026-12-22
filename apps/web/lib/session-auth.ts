@@ -1,6 +1,7 @@
 import "server-only";
 import { AuthApiError, type SupabaseClient, type User } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
+import { recuperacionReciente } from "./auth/identidad-reciente";
 
 /** Lo lanza `usuarioOInvitado` cuando Auth no pudo contestar. */
 export const AUTH_NO_DISPONIBLE = "VICINO_AUTH_NO_DISPONIBLE";
@@ -34,6 +35,20 @@ export async function usuarioOInvitado(
     return null;
   }
   throw new Error(AUTH_NO_DISPONIBLE, { cause: error });
+}
+
+/**
+ * Quien abrio hace poco el correo para recuperar su contraseña, o `null`. Una
+ * sesion que ya estaba abierta no basta para poner una contraseña nueva. Lanza
+ * si Auth no contesto, igual que `usuarioOInvitado`.
+ */
+export async function usuarioEnRecuperacion(
+  supabase: Pick<SupabaseClient<Database>, "auth">,
+): Promise<User | null> {
+  const user = await usuarioOInvitado(supabase);
+  if (!user) return null;
+  const { data } = await supabase.auth.getSession();
+  return data.session && recuperacionReciente(data.session.access_token) ? user : null;
 }
 
 export function esAuthNoDisponible(error: unknown): boolean {

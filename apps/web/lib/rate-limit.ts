@@ -1,5 +1,6 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
+import { sinOrdenesDeUpstash } from "./observability/saneo-upstash";
 
 /**
  * Extract the client IP from request/headers. Prefers x-forwarded-for
@@ -273,6 +274,17 @@ export const walletWebServiceRateLimit = makeLimiter("1 m", 60, "rl:wallet-apple
 type EnforceResult = { ok: true } | { ok: false; error: string };
 
 /**
+ * Por que fallo el freno, sin de quien era: el SDK pega a su error las ordenes
+ * que mando, y lo que se escribe en la consola llega a Sentry junto al
+ * siguiente error. Sin conexion el error solo dice «fetch failed»: el codigo
+ * de la causa va detras.
+ */
+function motivoDe(err: unknown): string {
+  const causa = err instanceof Error ? (err.cause as { code?: unknown } | undefined)?.code : undefined;
+  return `${sinOrdenesDeUpstash(String(err))}${causa ? ` (${String(causa)})` : ""}`;
+}
+
+/**
  * Call as the first post-auth line of a sensitive server action.
  *   const { data: { user } } = await supabase.auth.getUser();
  *   if (!user) return { error: "..." };
@@ -313,13 +325,13 @@ export async function enforce(
     return { ok: true };
   } catch (err) {
     if (estrictoAdmin) {
-      console.error("[rate-limit] fail-closed admin-seguridad:", err);
+      console.error("[rate-limit] fail-closed admin-seguridad:", motivoDe(err));
       return {
         ok: false,
         error: "No pudimos validar el límite de seguridad del panel. Intenta de nuevo más tarde.",
       };
     }
-    console.warn("[rate-limit] fail-open after error:", err);
+    console.warn("[rate-limit] fail-open after error:", motivoDe(err));
     return { ok: true };
   }
 }
@@ -351,7 +363,29 @@ export async function check(
   try {
     return await limit.limit(identifier);
   } catch (err) {
-    console.warn("[rate-limit] fail-open after error:", err);
+    console.warn("[rate-limit] fail-open after error:", motivoDe(err));
     return { success: true };
+  }
+}
+
+/**
+ * check() para lo que no se hace sin tope, como probar una contraseña: si el
+ * freno falta, falla o no contesta a tiempo, lo dice en vez de dejar pasar.
+ */
+export async function checkStrict(
+  limit: Ratelimit | null,
+  identifier: string,
+): Promise<"pasa" | "tope" | "sin_freno"> {
+  if (!limit) {
+    avisarSiNoHayFreno();
+    return "sin_freno";
+  }
+  try {
+    const { success, reason } = await limit.limit(identifier);
+    if (reason === "timeout") return "sin_freno";
+    return success ? "pasa" : "tope";
+  } catch (err) {
+    console.error("[rate-limit] fail-closed after error:", motivoDe(err));
+    return "sin_freno";
   }
 }

@@ -54,8 +54,11 @@ export function OffersList({
   const precioRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [localResponses, setLocalResponses] = useState<OfferData[]>(responses);
-  const yaOferto = userHasOffer || localResponses.some((offer) => offer.seller_id === userId);
+  // La lista es la del servidor; aqui solo vive lo recien enviado, mientras no venga en ella.
+  const [enviada, setEnviada] = useState<OfferData | null>(null);
+  const [tieneOferta, setTieneOferta] = useState(false);
+  const ofertas = enviada && !responses.some((offer) => offer.id === enviada.id) ? [...responses, enviada] : responses;
+  const yaOferto = userHasOffer || tieneOferta;
 
   const handleSubmitOffer = async () => {
     if (!message.trim()) {
@@ -75,12 +78,11 @@ export function OffersList({
     setError(null);
 
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    // Sin conexion tampoco llega el usuario, aunque su sesion siga abierta.
+    const user = await supabase.auth.getUser().then(({ data }) => data.user, () => null);
 
     if (!user) {
-      setError("Inicia sesión para hacer una oferta");
+      setError("No pudimos comprobar tu sesión. Revisa tu conexión o vuelve a entrar.");
       setSubmitting(false);
       return;
     }
@@ -110,15 +112,19 @@ export function OffersList({
       )
       .single();
 
-    if (insertError) {
-      if (insertError.code === "23505") {
-        setError("Ya enviaste una oferta para esta solicitud");
-      } else if (insertError.code === "23514") {
+    // Ya habia una oferta suya, quiza de un intento que se quedo sin respuesta.
+    const yaHabia = insertError?.code === "23505";
+
+    if (insertError && !yaHabia) {
+      if (insertError.code === "23514") {
         setError("Revisa tu oferta: el mensaje admite hasta 1,000 caracteres y el precio no puede ser negativo.");
       } else if (insertError.code === "42501") {
         // Vencida, cerrada o de una cuenta que no puede ofertar: la base
         // contesta lo mismo, asi que el aviso no dice cual.
         setError("No puedes ofertar en esta solicitud.");
+      } else if (!insertError.code) {
+        // Sin codigo no contesto la base (un corte de red, por ejemplo): pudo guardarse.
+        setError("No sabemos si tu oferta se envió. Revisa tu conexión y vuelve a tocar «Enviar»: no saldrá repetida.");
       } else {
         setError("Error al enviar la oferta. Intenta de nuevo.");
       }
@@ -131,14 +137,16 @@ export function OffersList({
         ...newResponse,
         profiles: newResponse.profiles as unknown as OfferData["profiles"],
       };
-      setLocalResponses((prev) => [...prev, mapped]);
+      setEnviada(mapped);
     }
 
+    setTieneOferta(true);
     setShowForm(false);
     setMessage("");
     setPrice("");
     setSubmitting(false);
-    toast.success("Oferta enviada");
+    if (yaHabia) toast.info("Ya tenías una oferta en esta solicitud. Revísala en la lista.");
+    else toast.success("Oferta enviada");
     // El numero de ofertas del titulo lo pinta el servidor.
     router.refresh();
   };
@@ -146,7 +154,7 @@ export function OffersList({
   return (
     <div className="space-y-4">
       {/* Offers list */}
-      {localResponses.length === 0 ? (
+      {ofertas.length === 0 ? (
         <div className="py-10 text-center">
           <p className="text-sm text-muted-foreground">
             Aún no hay ofertas. {isOpen ? "¡Sé el primero!" : ""}
@@ -154,7 +162,7 @@ export function OffersList({
         </div>
       ) : (
         <div className="space-y-3">
-          {localResponses.map((offer) => (
+          {ofertas.map((offer) => (
             <div
               key={offer.id}
               className="rounded-2xl product-card-custom p-4"

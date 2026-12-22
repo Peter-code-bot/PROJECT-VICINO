@@ -35,10 +35,12 @@
 export const OAUTH_DEEP_LINK_CALLBACK = "vicino://auth/callback";
 
 /**
- * Internal deep-link prefix used by the iOS FCM push-token bridge ("Plan C").
- * The native AppDelegate fetches the Firebase token and injects it into
- * Capacitor's openURL pipeline as `vicino://fcm-token/<token>`. Two consumers
- * use this as a PREFIX (startsWith):
+ * Internal deep-link prefix used by the iOS FCM push-token bridge ("Plan C") of
+ * the iPhone apps older than 1.2; since 1.2 the token comes from the
+ * VicinoAvisos plugin (lib/push/token-iphone.ts) and this prefix is unused. Those
+ * apps' AppDelegate fetches the Firebase token and injects it into Capacitor's
+ * openURL pipeline as `vicino://fcm-token/<token>`. Two consumers use this as a
+ * PREFIX (startsWith), and both stay while someone runs an older app:
  *
  *   1. hooks/usePushNotifications.ts -- its `appUrlOpen` listener detects this
  *      prefix, extracts the verbatim token (split on the prefix) and persists it:

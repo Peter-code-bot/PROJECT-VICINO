@@ -9,10 +9,12 @@
  *   pnpm exec tsx --test scripts/test-delete-account-barrido.ts
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   archivosDelDueno,
   barrerCarpeta,
+  barrerVideosRezagados,
   borrarArchivosDeLaCuenta,
   recolectar,
   supervivientes,
@@ -454,6 +456,48 @@ test("de punta a punta: lo que sigue en storage despues del barrido queda anotad
   assert.equal(delAvatar[0].bucket, "avatars");
 });
 
+// Lo sube el proceso de video (workers/product-media) con la service role: sin dueno.
+const VIDEO_TARDIO = [
+  ["product-media", `${U}/processed/${uuid(1)}.mp4`],
+  ["product-media", `${U}/processed/${uuid(1)}_thumb.jpg`],
+  ["media-processing", `${U}/${uuid(1)}/source`],
+] as const;
+
+test("un video que se termino de convertir despues del barrido tambien se va, y lo ajeno se queda", async () => {
+  const s = new StorageFalso();
+  const db = new BaseFalsa(mundoVacio(), s);
+  await borrarArchivosDeLaCuenta({ almacen: s, consultas: db, usuario: U, previos: await recolectar(db, U) });
+  for (const [bucket, ruta] of VIDEO_TARDIO) s.poner(bucket, ruta);
+  s.poner("product-media", `${OTRA}/processed/${uuid(2)}.mp4`);
+  s.poner("media-processing", `${OTRA}/${uuid(2)}/source`);
+
+  assert.deepEqual(await barrerVideosRezagados({ almacen: s, consultas: db, usuario: U }), { borrados: 3, pendientes: 0, anotacionFallida: false });
+  assert.deepEqual(s.objetos.map((o) => o.name).sort(), [`${OTRA}/processed/${uuid(2)}.mp4`, `${OTRA}/${uuid(2)}/source`].sort());
+  assert.deepEqual(db.pendientes, []);
+});
+
+test("un video tardio que no se pudo quitar queda anotado", async () => {
+  const s = new StorageFalso();
+  const db = new BaseFalsa(mundoVacio(), s);
+  for (const [bucket, ruta] of VIDEO_TARDIO) s.poner(bucket, ruta);
+  s.fallaRemove.add("product-media");
+  s.fallaList.add(`media-processing/${U}`);
+  const { pendientes } = await barrerVideosRezagados({ almacen: s, consultas: db, usuario: U });
+  assert.equal(pendientes, 3);
+  assert.deepEqual(db.pendientes.map((p) => `${p.bucket}/${p.path}`).sort(), [
+    `media-processing/${U}/`, `product-media/${VIDEO_TARDIO[0][1]}`, `product-media/${VIDEO_TARDIO[1][1]}`,
+  ].sort());
+});
+
+test("la funcion da esa segunda pasada con la cuenta de Auth ya borrada", () => {
+  const fuente = readFileSync(new URL("../supabase/functions/delete-account/index.ts", import.meta.url), "utf8");
+  const lugares = ["borrarArchivosDeLaCuenta({", "auth.admin.deleteUser(", 'code: "auth_delete_failed"', "barrerVideosRezagados({",
+    "EdgeRuntime.waitUntil(segundaPasada)", "else await segundaPasada", "success: true"]
+    .map((texto) => fuente.indexOf(texto));
+  assert.ok(lugares.every((lugar) => lugar > 0), `falta un paso: ${lugares}`);
+  assert.deepEqual(lugares, [...lugares].sort((a, b) => a - b));
+});
+
 test("de punta a punta: un usuario que no es uuid no toca storage", async () => {
   const { s, db } = mundoCompleto();
   const antes = s.objetos.length;
@@ -461,6 +505,7 @@ test("de punta a punta: un usuario que no es uuid no toca storage", async () => 
     borrarArchivosDeLaCuenta({ almacen: s, consultas: db, usuario: "", previos: { datos: { chats: [], ventas: [], comunidades: [], comentarios: [] }, fallos: [] } }),
     /usuario/,
   );
+  await assert.rejects(barrerVideosRezagados({ almacen: s, consultas: db, usuario: "" }), /usuario/);
   assert.equal(s.objetos.length, antes);
   assert.equal(s.listados.length, 0);
 });

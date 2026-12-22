@@ -340,6 +340,19 @@ export async function createProduct(formData: FormData) {
     // guardo y solo se perdio la respuesta. Se le aplica lo que trae este, y
     // updateProductFull comprueba que la publicacion sea de quien publica.
     if (publicacionId && error.code === "23505" && error.message.includes("products_services_pkey")) {
+      // El tipo no cambia despues de publicar: ni updateProductFull lo escribe ni
+      // la base lo permite. Sin esto quedaba un producto en una categoria de servicios.
+      const { data: guardada } = await supabase
+        .from("products_services")
+        .select("tipo")
+        .eq("id", publicacionId)
+        .eq("creador_id", user.id)
+        .maybeSingle();
+      if (guardada && guardada.tipo !== result.data.tipo) {
+        return {
+          error: `Tu publicación ya salió como ${guardada.tipo} y el tipo no se puede cambiar. Si la querías de otro tipo, elimínala en tu perfil y publícala de nuevo.`,
+        };
+      }
       return updateProductFull(publicacionId, formData);
     }
     // 22023 es la cobertura de operacion: el trigger

@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MENSAJE_SIN_RESPUESTA } from "../../lib/sin-lanzar";
-import { buscarElementos, cargarReal } from "../../lib/pruebas/cargar-real";
+import { buscarElementos, cargarReal, sentryEspia } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 
 type Componente = (props: object) => unknown;
@@ -152,6 +152,7 @@ for (const [boton, archivo, componente, props, accion] of [
   ["Verificar organizador", "comunidades/verificar-boton.tsx", "VerificarBoton", { communityId: "c", verificada: false }, "verificarComunidad"],
   ["Pausar", "whatsapp/conectar-form.tsx", "AccionesCanal", CANAL, "cambiarEstadoCanalWhatsApp"],
   ["Desconectar", "whatsapp/conectar-form.tsx", "AccionesCanal", CANAL, "eliminarCanalWhatsApp"],
+  ["Cerrar sin acción", "disputes/dispute-actions.tsx", "DisputeActions", { id: "d" }, "resolveDispute"],
 ] as const) {
   test(`«${boton}»: si la llamada se corta, lo dice y el boton sigue vivo`, async () => {
     const llamadas: true[] = [];
@@ -181,6 +182,30 @@ test("rechazar una verificacion: si la llamada se corta, el motivo escrito sigue
   await pantalla.tocar("Confirmar rechazo");
   assert.deepEqual(pantalla.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
   assert.deepEqual(pantalla.campos().map((campo) => campo.value), ["La foto no se lee"]);
+});
+
+test("resolver una disputa: si se pierde la respuesta, la nota sigue ahi y repetirlo dice que ya se resolvio", async () => {
+  const yaResuelta = { error: { code: "P0001", message: "dispute not found or already resolved" } };
+  const { resolveDispute } = await cargarReal<{ resolveDispute: (datos: object) => Promise<object> }>("app/admin/disputes/actions.ts", {
+    stubs: {
+      "@sentry/nextjs": sentryEspia(),
+      "@/lib/auth/require-admin": { requireAdmin: async () => ({ user: { id: "admin" }, supabase: { rpc: async () => yaResuelta } }) },
+      "@/lib/rate-limit": { enforce: async () => ({ ok: true }) },
+      "@/lib/revalidate-session": { revalidatePath: async () => undefined },
+    },
+  });
+  let intentos = 0;
+  const pantalla = await abrir("disputes/dispute-actions.tsx", "DisputeActions", { id: "00000000-0000-4000-8000-000000000001" }, {
+    resolveDispute: (datos: object) => (++intentos === 1 ? cortada() : resolveDispute(datos)),
+  });
+  const nota = "Llego roto y hay fotos";
+  pantalla.campos()[0]?.onChange({ target: { value: nota } });
+  await pantalla.tocar("A favor del comprador");
+  assert.ok(pantalla.texto().includes(MENSAJE_SIN_RESPUESTA));
+  assert.deepEqual(pantalla.campos().map((campo) => campo.value), [nota]);
+
+  await pantalla.tocar("A favor del comprador");
+  assert.ok(pantalla.texto().includes("Esta disputa ya se resolvió o ya no existe. Recarga la página."));
 });
 
 test("denuncia a la autoridad: si la llamada se corta, folio y notas siguen ahi y no se da por presentada", async () => {

@@ -48,14 +48,17 @@ por email y flujo CSAM.
 - `supabase/migrations/20261222160000_reportes_comprobados.sql`
   Qué se puede reportar lo decide la base al guardar: lo que existe y no es
   propio, lo vea o no en ese momento quien reporta; un mensaje, solo quien está en
-  esa conversación. Los de seguridad infantil no entran en el tope de 10: se
-  guardan siempre y mandan hasta 10 correos por hora y cuenta. Al borrar el hilo de
-  un evento, sus reportes pasan al evento y se cuentan otra vez.
+  esa conversación. Los de seguridad infantil no entran en el tope de 10 y mandan
+  hasta 10 correos por hora y cuenta. Al borrar el hilo de un evento, sus reportes
+  pasan al evento y se cuentan otra vez.
 - `supabase/migrations/20261222170000_restauracion_y_resenas.sql`
   Lo que se reportó por seguridad infantil lo restaura solo un admin. Quien ya
   reportó algo por otro motivo lo puede reportar también por ese; a los 3 se oculta
   por los demás motivos, y esos no suman. Las reseñas se moderan solo con los RPC
   del panel: con la sesión nadie las borra.
+- `supabase/migrations/20261222230000_reportes_ritmo_por_motivo.sql`
+  Por hora, una cuenta guarda hasta 10 reportes y, aparte, hasta 60 de seguridad
+  infantil.
 
 ### 1.2 API routes
 - `apps/web/app/api/reports/route.ts` (POST) — crea reportes con validación zod y
@@ -349,8 +352,8 @@ pasa a ser `reviews.is_hidden` y `public.reports`.
 ### 6.3 Rate limit compartido entre instancias (hecho)
 `lib/rate-limit.ts` usa Upstash Redis. Además, la base cuenta los reportes de
 cada cuenta al guardarlos (`20261221220500`), así que ese tope vale aunque
-Upstash no responda. Los de seguridad infantil no entran en él
-(`20261222160000`): la ruta solo les pone 30 por minuto y cuenta.
+Upstash no responda. Los de seguridad infantil llevan el suyo: 60 por hora en la
+base (`20261222230000`) y 30 por minuto en la ruta.
 
 ### 6.4 Migrar ReportModal a Drawer
 **Cuándo:** cuando se ejecute el bloque de a11y estructural (Bloque 7).

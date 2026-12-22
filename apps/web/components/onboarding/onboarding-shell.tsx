@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { abreTeclado } from "@/lib/onboarding/abre-teclado";
 
 /** All onboarding safe-area insets belong to this wrapper, once per route group. */
 export function OnboardingViewport({ children }: { children: ReactNode }) {
@@ -25,7 +26,8 @@ export function OnboardingViewport({ children }: { children: ReactNode }) {
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       const field = document.activeElement;
-      if (!(field instanceof HTMLElement) || !field.matches("input, textarea, select, [contenteditable='true']")) return;
+      // Radios, casillas, botones y selects no abren teclado: no se mueve la pregunta por ellos.
+      if (!field || !abreTeclado(field)) return;
       const body = field.closest<HTMLElement>("[data-onboarding-scroll]");
       if (!body) return;
       const bounds = body.getBoundingClientRect();
