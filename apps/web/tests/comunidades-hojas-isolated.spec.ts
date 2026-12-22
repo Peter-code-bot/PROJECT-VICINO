@@ -1,6 +1,6 @@
 /**
- * Las hojas de Administrar en un telefono, con la barra de abajo puesta: los componentes y el CSS de verdad, y las
- * acciones de servidor, el mapa y Next sustituidos. Sin servidor, sin cuentas y sin .env.
+ * Las hojas de Administrar y la foto ampliada del muro en un telefono, con la barra de abajo puesta: los componentes y
+ * el CSS de verdad, y las acciones de servidor, el mapa y Next sustituidos. Sin servidor, sin cuentas y sin .env.
  *
  * La barra (BottomNav) va despues del contenido en la pagina: una hoja en su misma capa le queda debajo, y la barra
  * tapa los botones que la hoja tenga hasta abajo. A 375 px, «Crear evento» no se podia tocar.
@@ -32,12 +32,24 @@ const SUSTITUTOS: Record<string, string> = {
   "@/components/layout/chat-unread-provider": "export const useChatUnread = () => 0;",
   "./sell-link": 'export { default as SellLink } from "next/link";',
   "@/lib/haptics": "export const hapticLight = async () => {};",
-  "@/lib/supabase/client": "export const createClient = () => ({});",
+  "@/lib/supabase/client": `
+    const createSignedUrls = async (rutas) => ({
+      data: rutas.map((path) => ({ path, signedUrl: "https://fotos.invalid/" + path, error: null })),
+      error: null,
+    });
+    export const createClient = () => ({ storage: { from: () => ({ createSignedUrls }) } });`,
   "@/components/map/location-picker": "export default function LocationPicker() { return null; }",
+  "@/components/shared/publication-options-sheet": "export const PublicationOptionsSheet = () => null;",
   "@sentry/nextjs": `
     export const getClient = () => undefined;
     export const captureException = () => {};
     export const captureMessage = () => {};`,
+  "@/app/(marketplace)/comunidades/actions": `
+    export const alternarLike = async () => ({ error: "No se usa en esta prueba" });
+    export const eliminarPublicacion = alternarLike;`,
+  "@/app/(marketplace)/comunidades/acciones-muro": `
+    export const fijarPublicacion = async () => ({ error: "No se usa en esta prueba" });
+    export const establecerPublicacionGuardada = fijarPublicacion;`,
   "@/app/(marketplace)/comunidades/acciones-eventos": `
     const vecinas = (a, b) =>
       Array.from({ length: b - a + 1 }, (_, i) => ({ user_id: "u" + (a + i), nombre: "Vecina " + (a + i), foto: null }));
@@ -54,19 +66,21 @@ const ENTRADA = `
   import { createRoot } from "react-dom/client";
   import { AsistentesSheet } from "./components/comunidades/admin/asistentes-sheet";
   import { EventoFormSheet } from "./components/comunidades/eventos/evento-form-sheet";
+  import { ImagenesPublicacion } from "./components/comunidades/post-card";
   import { BottomNav } from "./components/layout/bottom-nav";
 
   const EVENTO = { id: "e1", titulo: "Limpieza del parque", asistentes_count: ${VAN}, cupo: null };
   const HOJAS = {
-    evento: <EventoFormSheet communityId="c1" evento={null} open onClose={() => {}} />,
+    evento: <EventoFormSheet communityId="00000000-0000-4000-8000-000000000001" evento={null} open onClose={() => {}} />,
     asistentes: <AsistentesSheet evento={EVENTO} open onClose={() => {}} />,
+    foto: <ImagenesPublicacion rutas={["uno.jpg"]} autorNombre="Ana" />,
   };
   // La barra va despues del contenido, como en app/(marketplace)/layout.tsx.
   window.montar = (cual) =>
     createRoot(document.getElementById("root")).render(<><main>{HOJAS[cual]}</main><BottomNav isVendedor /></>);
 `;
 
-type Hoja = "evento" | "asistentes";
+type Hoja = "evento" | "asistentes" | "foto";
 type Ventana = Window & { montar: (cual: Hoja) => void };
 
 let script: string;
@@ -119,6 +133,7 @@ test.beforeAll(async () => {
 @source "../components/layout/bottom-nav.tsx";
 @source "../components/comunidades/admin/asistentes-sheet.tsx";
 @source "../components/comunidades/eventos";
+@source "../components/comunidades/post-card.tsx";
 @source "../components/ui";`,
   );
   const tailwind = requireLocal("@tailwindcss/postcss") as () => unknown;
@@ -156,6 +171,37 @@ test("Crear evento: el boton de abajo se toca aunque este la barra", async ({ pa
   await hoja.getByRole("button", { name: "Crear evento", exact: true }).click({ timeout: 5_000 });
 
   await expect(hoja.getByRole("alert")).toBeVisible();
+  expect(await pestanasQueAsoman(page)).toEqual([]);
+});
+
+test("Crear evento: el aviso sigue a lo que falta y se quita al corregirlo", async ({ page }) => {
+  await abrir(page, "evento");
+  const hoja = page.getByRole("dialog", { name: "Crear evento" });
+  const aviso = hoja.getByRole("alert");
+  await hoja.getByRole("button", { name: "Crear evento", exact: true }).click();
+  await expect(aviso).toHaveText("Elige la fecha y la hora de inicio.");
+
+  // Escribir en otro campo no lo quita: la fecha sigue faltando.
+  await hoja.getByLabel("Título").fill("Limpieza del parque");
+  await expect(aviso).toHaveText("Elige la fecha y la hora de inicio.");
+
+  await hoja.getByLabel("Fecha de inicio").fill("2099-12-24");
+  await hoja.getByLabel("Hora de inicio").fill("10:00");
+  await expect(aviso).toContainText("El lugar debe tener");
+
+  await hoja.getByLabel("Nombre del lugar").fill("Parque Juárez");
+  await expect(aviso).toHaveCount(0);
+});
+
+test("La foto ampliada del muro cubre tambien la barra", async ({ page }) => {
+  await abrir(page, "foto");
+  const foto = page.getByRole("button", { name: "Ver Imagen 1 de 1 publicada por Ana" });
+  await expect(foto).toBeEnabled();
+  expect(await pestanasQueAsoman(page)).not.toEqual([]);
+
+  await foto.click();
+
+  await expect(page.getByRole("dialog", { name: "Imagen ampliada" })).toBeVisible();
   expect(await pestanasQueAsoman(page)).toEqual([]);
 });
 

@@ -387,7 +387,7 @@ test("Sacar: si la llamada falla, un aviso, el dialogo sigue abierto y el boton 
   await contestar(page, "cargarVetados", pagina([{ ...vetado(0), user_id: "m-Ana", nombre: "Ana" }, vetado(1)]));
   await expect(boton(page, "Quitar veto a Ana")).toHaveCount(1);
   expect((await avisos(page)).slice(1)).toEqual([
-    { tipo: "info", texto: "Ana ya no estaba en la comunidad. Mira en Vetados si quedó vetada." },
+    { tipo: "info", texto: "Ana ya no estaba en la comunidad. Mira en Vetados si el veto quedó puesto." },
   ]);
 });
 
@@ -430,7 +430,7 @@ test("Sacar: quien ya salia en la lista de vetados queda una sola vez, con el ve
   await expect(boton(page, "Sacar a Ana")).toHaveCount(0);
   await expect(filasDeVetados(page)).toHaveCount(2);
   await expect(filasDeVetados(page).first()).toHaveAccessibleName("Quitar veto a Ana");
-  expect(await avisos(page)).toEqual([{ tipo: "success", texto: "Ana salió y quedó vetada" }]);
+  expect(await avisos(page)).toEqual([{ tipo: "success", texto: "Ana salió y no podrá volver a entrar" }]);
 });
 
 test("Sacar: el dialogo no se cierra mientras espera y si despues de una llamada que falla", async ({ page }) => {
@@ -505,7 +505,7 @@ test("Sacar: si manda a mirar en Vetados y la lista no llega, no dice que nadie 
   await expect(page.getByText("Nadie está vetado.")).toHaveCount(0);
   const mirarEnVetados: Aviso = {
     tipo: "info",
-    texto: "Ana ya no estaba en la comunidad. Mira en Vetados si quedó vetada.",
+    texto: "Ana ya no estaba en la comunidad. Mira en Vetados si el veto quedó puesto.",
   };
   expect(await avisos(page)).toEqual([mirarEnVetados]);
 
@@ -629,7 +629,7 @@ test("Miembros: con una respuesta normal, con error o sin el, los vetados no se 
 
   expect(await avisos(page)).toEqual([
     { tipo: "error", texto: "Vas muy rápido." },
-    { tipo: "success", texto: "Ana salió y quedó vetada" },
+    { tipo: "success", texto: "Ana salió y no podrá volver a entrar" },
     { tipo: "error", texto: "Vas muy rápido." },
     { tipo: "success", texto: "Ana ya puede volver a entrar" },
   ]);
@@ -998,6 +998,9 @@ for (const [caso, respuesta, motivo, conLaFoto, listasPedidas] of [
     await expect(boton(page, "Actualizar")).toHaveCount(respuesta === "otra version" ? 1 : 0);
     await expect(boton(page, "Guardar cambios")).toBeEnabled();
     await expect(page.getByLabel("Título")).toHaveValue("Bazar de enero");
+    // Dice que paso con el evento: no se quita por seguir escribiendo.
+    await page.getByLabel("Título").fill("Bazar de febrero");
+    await expect(page.getByRole("alert")).toHaveText(motivo);
     const [fotos, pedidas] = await page.evaluate(() => {
       const ensayo = window as unknown as Ensayo;
       return [ensayo.fotos, ensayo.listasPedidas] as const;
