@@ -215,6 +215,7 @@ test("pausar y reactivar no hablan con Meta; un canal que ya no existe se dice",
   assert.equal(pausa.ok, true);
   assert.match(pausa.mensaje ?? "", /se sigue guardando/);
   assert.equal((await f.acciones.cambiarEstadoCanalMeta(CANAL, true)).ok, true);
+  assert.deepEqual(f.revalidadas.llamadas, [["/admin/redes"], ["/admin/redes"]], "la pantalla dice como quedo");
   assert.deepEqual(f.rpc, [
     { p_canal_id: CANAL, p_activo: false },
     { p_canal_id: CANAL, p_activo: true },

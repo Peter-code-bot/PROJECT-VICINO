@@ -142,6 +142,15 @@ test("lo que no cabe se dice antes de mandarlo: Instagram cuenta bytes y Messeng
   assert.match(textos(messenger.arbol()), /\[null,"501\/2000"\]/);
 });
 
+test("se mide lo que se manda: el salto de linea que se pega al final no cuenta", async () => {
+  const justo = await abrir("instagram", `${"a".repeat(1000)}\n`);
+  const arbol = justo.arbol();
+  responder(arbol);
+  assert.deepEqual(justo.suyas.responderRedes.llamadas, [[{ conversacionId: CONV, texto: "a".repeat(1000) }]]);
+  assert.equal(seEnvia(arbol), true);
+  assert.match(textos(arbol), /\[null,"1000\/1000"\]/);
+});
+
 test("la caja no recorta lo que se pega: se mandaria la mitad sin que nadie lo note", async () => {
   const caja = buscarElementos((await abrir("instagram")).arbol(), "textarea")[0]?.props;
   assert.ok(caja);

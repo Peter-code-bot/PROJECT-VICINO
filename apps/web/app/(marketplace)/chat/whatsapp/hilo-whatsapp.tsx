@@ -157,7 +157,7 @@ export function HiloWhatsApp({
   const puedeResponder = estadoCanal === "activo" && ventana.abierta;
   const ultimo = mensajes[mensajes.length - 1];
   const ruta = `${canal.ruta}/${conversacionId}`;
-  const largo = canal.medir(texto);
+  const largo = canal.medir(texto.trim());
   const noCabe = largo > canal.maximo;
 
   // La llamada se corto, pero la respuesta ya aparecio en el hilo y su burbuja dice

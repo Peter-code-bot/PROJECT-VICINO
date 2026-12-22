@@ -15,11 +15,9 @@ export const redDe = (plataforma: string): Red => (plataforma === "instagram" ? 
 
 export const NOMBRE_DE_RED: Record<Red, string> = { instagram: "Instagram", messenger: "Messenger" };
 
-const utf8 = new TextEncoder();
-
 /** El tope de Meta y como lo cuenta: Instagram en bytes (una letra con acento son dos). */
 export const LARGO_DE_RED: Record<Red, { maximo: number; medir: (texto: string) => number }> = {
-  instagram: { maximo: 1000, medir: (texto) => utf8.encode(texto).length },
+  instagram: { maximo: 1000, medir: (texto) => new TextEncoder().encode(texto).length },
   messenger: { maximo: 2000, medir: (texto) => texto.length },
 };
 

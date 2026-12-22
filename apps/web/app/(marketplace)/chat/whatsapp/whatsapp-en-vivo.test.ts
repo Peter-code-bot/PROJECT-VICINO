@@ -5,7 +5,7 @@ import { cargarReal, espia } from "../../../../lib/pruebas/cargar-real";
 
 type Modulo = typeof import("./whatsapp-en-vivo");
 
-async function conectar(t: TestContext, props: Parameters<Modulo["WhatsAppEnVivo"]>[0]) {
+async function conectar(t: TestContext, props: Parameters<Modulo["WhatsAppEnVivo"]>[0], vigente = true) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const pedidas = espia<[string]>();
   const escuchadas: unknown[] = [];
@@ -27,7 +27,7 @@ async function conectar(t: TestContext, props: Parameters<Modulo["WhatsAppEnVivo
       react: { useEffect: (efecto: () => void) => efecto(), useEffectEvent: (f: unknown) => f },
       "@/lib/supabase/client": { createClient: () => ({ channel: () => canal }) },
       "@/lib/realtime/canales-gestionados": {
-        canalesGestionados: () => ({ registrar: (_: string, crear: (a: object) => void) => (crear({ vigente: () => true }), () => {}) }),
+        canalesGestionados: () => ({ registrar: (_: string, crear: (a: object) => void) => (crear({ vigente: () => vigente }), () => {}) }),
       },
       "@/lib/session-events": { invalidateSessionData: pedidas },
     },
@@ -56,6 +56,11 @@ test("sin decir la tabla, la de WhatsApp", async (t) => {
 test("al conectarse pide la lista solo si falta un nombre: pudo llegar antes de empezar a escuchar", async (t) => {
   const falta = await conectar(t, { negocioId: "yo", tabla: "conversaciones_meta", faltanNombres: true });
   assert.deepEqual([falta.conecta("CHANNEL_ERROR"), falta.conecta()], [[], LISTA]);
+});
+
+test("un canal que ya se cambio por otro no pide nada", async (t) => {
+  const viejo = await conectar(t, { negocioId: "yo", tabla: "conversaciones_meta", faltanNombres: true }, false);
+  assert.deepEqual([viejo.cambia(), viejo.conecta()], [[], []]);
 });
 
 test("con todos los nombres, conectarse no pide nada", async (t) => {
