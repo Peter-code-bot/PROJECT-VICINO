@@ -56,10 +56,71 @@ test("antes de cerrar se olvidan los desvíos: sin eso, la otra cuenta queda sal
   assert.deepEqual(pasos, ["olvidar", "cerrar"]);
 });
 
-test("si no se pudieron olvidar los desvíos, cierra igual", async () => {
-  let cierres = 0;
-  const { avisos, pantalla } = await montar(async () => { cierres += 1; return {}; }, async () => { throw new TypeError("Failed to fetch"); });
+/** Con el cierre real: solo se cambian Next, Supabase y las cuentas guardadas. Dice por dónde salió. */
+async function cerrarDeVerdad({ sinRed = false, otra = true, cierra = true, abre = true } = {}) {
+  const salidas: string[] = [];
+  const router = {
+    push: (ruta: string) => { salidas.push(`push ${ruta}`); },
+    replace: (ruta: string) => { salidas.push(`replace ${ruta}`); },
+    refresh: () => { salidas.push("refresh"); },
+  };
+  const sinDesvios = async () => { if (sinRed) throw new TypeError("Failed to fetch"); };
+  const cuenta = { userId: "a", nombre: "Ana", username: null, email: "a@x.invalid" };
+  const pintor = pintorDeCliente();
+  const avisos = espia<[string]>();
+  const { CerrarSesion } = await cargarReal<{ CerrarSesion: () => unknown }>("app/(auth)/confirmar-cuenta/cerrar-sesion.tsx", {
+    stubs: {
+      react: pintor.react,
+      sonner: { toast: { error: avisos } },
+      "./acciones": { olvidarDesvios: sinDesvios },
+      "next/navigation": { useRouter: () => router },
+      "@/lib/observability/reportar": { reportarError() {} },
+      "@/lib/supabase/client": {
+        createClient: () => ({
+          auth: {
+            getSession: async () => ({ data: { session: { user: { id: "b" } } }, error: null }),
+            signOut: async () => ({ error: cierra ? null : new Error("sin red") }),
+          },
+        }),
+      },
+      "@/lib/cuentas/boveda": { cuentaMasReciente: () => (otra ? cuenta : null), cuentasDormidas: () => [], quitarCuenta() {}, vaciarBoveda() {} },
+      "@/lib/cuentas/cambio-en-curso": { marcarCambioEnCurso() {}, desmarcarCambioEnCurso() {} },
+      "@/lib/cuentas/cambio": {
+        nombreVisible: () => "Ana",
+        aplicarCuenta: async () => (abre ? { ok: true, userId: "a", nombre: "Ana" } : { ok: false, motivo: "sin_sesion", mensaje: "La sesión de Ana venció." }),
+      },
+      "@/lib/cuentas/puertos": { puertoCambioReal: () => ({ soltarTokenPush: async () => {} }), revocarCuentaGuardada: async () => ({ ok: true }) },
+      "@/lib/chat/pista-de-cuenta": { borrarPistasDeCuenta() {} },
+      "@/lib/push/registro": { pedirRegistroPush() {} },
+    },
+    globales: { window: { location: { replace: (ruta: string) => { salidas.push(`carga completa ${ruta}`); } } } },
+  });
+  const pantalla = pintor.montar(CerrarSesion, {});
   await pantalla.tocar("Cerrar sesión");
-  assert.equal(cierres, 1);
-  assert.deepEqual(avisos.llamadas, []);
+  await new Promise((seguir) => setTimeout(seguir, 80));
+  return { salidas, avisos: avisos.llamadas.flat(), botones: pantalla.botones() };
+}
+
+test("si no se pudieron olvidar los desvíos, la otra cuenta entra con una carga completa y nada navega por dentro", async () => {
+  const { salidas, avisos } = await cerrarDeVerdad({ sinRed: true });
+  assert.deepEqual(salidas, ["carga completa /perfil"]);
+  assert.deepEqual(avisos, []);
+});
+
+test("si se olvidaron, regresa a la otra cuenta sin recargar", async () => {
+  assert.deepEqual((await cerrarDeVerdad()).salidas, ["refresh", "replace /perfil"]);
+});
+
+test("sin otra cuenta que abrir, va a entrar y conserva su aviso aunque no se olvidaran", async () => {
+  assert.deepEqual((await cerrarDeVerdad({ sinRed: true, otra: false })).salidas, ["push /login", "refresh"]);
+  const vencida = await cerrarDeVerdad({ sinRed: true, abre: false });
+  assert.deepEqual(vencida.salidas, ["push /login", "refresh"]);
+  assert.deepEqual(vencida.avisos, ["La sesión de Ana venció."]);
+});
+
+test("si no cerró, no va a ninguna parte aunque no se olvidaran", async () => {
+  const { salidas, avisos, botones } = await cerrarDeVerdad({ sinRed: true, cierra: false });
+  assert.deepEqual(salidas, []);
+  assert.equal(avisos.length, 1);
+  assert.deepEqual(botones, ["Cerrar sesión"]);
 });

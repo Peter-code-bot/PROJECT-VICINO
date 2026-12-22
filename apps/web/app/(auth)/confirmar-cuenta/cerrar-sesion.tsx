@@ -15,8 +15,9 @@ export function CerrarSesion() {
     setCerrando(true);
     // Quien entró con contraseña llegó desviado desde /perfil, y el navegador lo recuerda:
     // sin olvidarlo, al regresar a la otra cuenta la app salta entre las dos pantallas.
-    await conTope(olvidarDesvios()).catch(() => undefined);
-    const { error } = await logout();
+    // Si no se pudo, la otra cuenta entra cargando la app de nuevo, que también lo olvida.
+    const olvidados = await conTope(olvidarDesvios()).then(() => true, () => false);
+    const { error } = await logout({ recargar: !olvidados });
     if (error) {
       toast.error(error);
       setCerrando(false);

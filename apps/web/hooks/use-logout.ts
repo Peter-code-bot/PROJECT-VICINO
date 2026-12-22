@@ -14,7 +14,10 @@ import { DESTINO_TRAS_AGREGAR } from "@/lib/cuentas/agregando-cuenta";
 import { borrarPistasDeCuenta } from "@/lib/chat/pista-de-cuenta";
 import { pedirRegistroPush } from "@/lib/push/registro";
 
-export type { OpcionesCierre as OpcionesLogout };
+export interface OpcionesLogout extends OpcionesCierre {
+  /** Al pasar a la otra cuenta, carga la app de nuevo en vez de navegar por dentro. */
+  recargar?: boolean;
+}
 
 /**
  * Implementacion unica de cierre de sesion en cliente.
@@ -39,7 +42,7 @@ export type { OpcionesCierre as OpcionesLogout };
 export function useLogout() {
   const router = useRouter();
 
-  return async (opciones?: OpcionesCierre): Promise<{ error?: string }> => {
+  return async (opciones?: OpcionesLogout): Promise<{ error?: string }> => {
     const supabase = createClient();
     const resultado = await cerrarSesionConCuentas(
       {
@@ -84,6 +87,11 @@ export function useLogout() {
       if (resultado.aviso) toast.error(resultado.aviso);
       router.push("/login");
       router.refresh();
+      return {};
+    }
+    if (opciones?.recargar) {
+      // Mismo compas de 50 ms: en iOS, una carga pegada a la cookie puede salir sin ella.
+      setTimeout(() => window.location.replace(DESTINO_TRAS_AGREGAR), 50);
       return {};
     }
     // Navegacion blanda, como en la hoja de cuentas (carrera de la cookie en iOS).
