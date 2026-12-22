@@ -154,3 +154,87 @@ test("si se guardó, se queda en lo elegido y no avisa de nada", async () => {
   assert.deepEqual(pantalla.guardados, [["novedades", false]]);
   assert.deepEqual(pantalla.avisos, []);
 });
+
+/**
+ * El permiso del teléfono se cambia en Ajustes, fuera de la app. La pantalla lo
+ * leía una sola vez, al abrirse: quien iba a Ajustes a encenderlo —que es lo que
+ * el propio aviso le pide— volvía a una pantalla que seguía diciendo «bloqueadas».
+ */
+async function montarConPermiso(leer: () => Promise<string>) {
+  const pintor = pintorDeCliente();
+  // Como React con dependencias vacías: el efecto corre una vez, tras la primera pintada.
+  const efectos: Array<() => void | (() => void)> = [];
+  let pintada = false;
+  let alVolver: ((estado: { isActive: boolean }) => void) | null = null;
+  let oyentesQuitados = 0;
+  const { PreferenciasForm } = await cargarReal<{ PreferenciasForm: Formulario }>(
+    "app/(marketplace)/configuracion/notificaciones/preferencias-form.tsx",
+    {
+      stubs: {
+        react: { ...pintor.react, useEffect: (efecto: () => void | (() => void)) => { if (!pintada) efectos.push(efecto); } },
+        sonner: { toast: Object.assign(() => 0, { error: () => 0, success: () => 0, dismiss: () => undefined }) },
+        "@capacitor/app": {
+          App: {
+            addListener: async (evento: string, oyente: (estado: { isActive: boolean }) => void) => {
+              assert.equal(evento, "appStateChange");
+              alVolver = oyente;
+              return { remove: async () => { oyentesQuitados += 1; } };
+            },
+          },
+        },
+        "@/hooks/usePushNotifications": { leerPermisoPush: leer, pedirPermisoPush: leer },
+        "./actions": { guardarPreferenciaNotificacion: async () => ({ success: true }) },
+      },
+      globales: { window: {} },
+    },
+  );
+  const pantalla = pintor.montar(PreferenciasForm, { preferenciasIniciales: {} });
+  pantalla.arbol();
+  pintada = true;
+  const limpiezas = efectos.map((efecto) => efecto());
+  await asentar();
+  return {
+    /** Lo que la pantalla le pasa al aviso del permiso. */
+    permiso: () => buscarPorProp(pantalla.arbol(), "pidiendo", false)[0]?.permiso,
+    volverALaApp: async (activa = true) => {
+      alVolver?.({ isActive: activa });
+      await asentar();
+    },
+    salir: async () => {
+      for (const limpiar of limpiezas) if (typeof limpiar === "function") limpiar();
+      await asentar();
+      return oyentesQuitados;
+    },
+  };
+}
+
+test("al volver de Ajustes con el permiso ya encendido, deja de decir que está bloqueado", async () => {
+  let permiso = "denegado";
+  const pantalla = await montarConPermiso(async () => permiso);
+  assert.equal(pantalla.permiso(), "denegado");
+
+  // La persona sale a Ajustes: irse no es motivo para leer nada.
+  permiso = "concedido";
+  await pantalla.volverALaApp(false);
+  assert.equal(pantalla.permiso(), "denegado");
+
+  await pantalla.volverALaApp();
+  assert.equal(pantalla.permiso(), "concedido");
+});
+
+test("y al revés: si lo apagó en Ajustes, al volver lo dice", async () => {
+  let permiso = "concedido";
+  const pantalla = await montarConPermiso(async () => permiso);
+  permiso = "denegado";
+  await pantalla.volverALaApp();
+  assert.equal(pantalla.permiso(), "denegado");
+});
+
+test("al salir de la pantalla deja de escuchar, y una lectura que llega tarde no escribe nada", async () => {
+  let permiso = "denegado";
+  const pantalla = await montarConPermiso(async () => permiso);
+  assert.equal(await pantalla.salir(), 1);
+  permiso = "concedido";
+  await pantalla.volverALaApp();
+  assert.equal(pantalla.permiso(), "denegado");
+});

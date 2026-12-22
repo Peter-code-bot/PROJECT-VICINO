@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { App } from "@capacitor/app";
+import type { PluginListenerHandle } from "@capacitor/core";
 import { toast } from "sonner";
 import {
   BellRing,
@@ -136,13 +138,38 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
 
   useEffect(() => {
     let vivo = true;
-    void leerPermisoPush().then((estado) => {
-      // Sin este guard, una respuesta que llega despues de salir de la pantalla
-      // escribe estado en un componente desmontado.
-      if (vivo) setPermiso(estado);
-    });
+    const leer = () => {
+      void leerPermisoPush().then((estado) => {
+        // Sin este guard, una respuesta que llega despues de salir de la pantalla
+        // escribe estado en un componente desmontado.
+        if (vivo) setPermiso(estado);
+      });
+    };
+    leer();
+
+    // Y OTRA VEZ AL VOLVER A LA APP. El permiso se cambia en Ajustes del
+    // sistema, fuera de aqui, y esta pantalla sigue montada mientras tanto: con
+    // una sola lectura, quien iba a Ajustes a encenderlo —que es justo lo que le
+    // pide el aviso rojo— volvia a un aviso que seguia diciendo «bloqueadas».
+    // Es el mismo evento con el que usePushNotifications vuelve a registrar el
+    // telefono; en el navegador lo emite el propio plugin al mostrarse la pestaña.
+    let oyente: PluginListenerHandle | undefined;
+    void App.addListener("appStateChange", ({ isActive }) => {
+      if (isActive) leer();
+    }).then(
+      (asa) => {
+        // La pantalla pudo cerrarse mientras el plugin contestaba.
+        if (vivo) oyente = asa;
+        else void asa.remove();
+      },
+      () => {
+        // Sin el plugin la pantalla queda como antes: con la lectura de entrada.
+      },
+    );
+
     return () => {
       vivo = false;
+      void oyente?.remove();
     };
   }, []);
 
