@@ -3509,6 +3509,39 @@ export type Database = {
           },
         ]
       }
+      respuestas_rapidas: {
+        Row: {
+          created_at: string
+          id: string
+          nombre: string
+          texto: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          nombre: string
+          texto: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          nombre?: string
+          texto?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "respuestas_rapidas_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       reviews: {
         Row: {
           anonymized_at: string | null

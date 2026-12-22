@@ -24,7 +24,7 @@ const PROPS: Props = {
  * La pantalla del chat con su envio real y memoria entre una vuelta y otra: lo que
  * se guarda al escribir, al enviar o al fallar se ve la siguiente vez que se pinta.
  */
-async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}) {
+async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}, rapidas: object[] = []) {
   const borradas: string[] = [];
   const memoria: unknown[] = [];
   let turno = 0;
@@ -37,6 +37,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
   let mensajes = iniciales;
   const ponerMensajes = (v: unknown) => { mensajes = valorDe(v, mensajes); };
   const { ChatWindow } = await cargarReal<Modulo>("app/(marketplace)/chat/[id]/chat-window.tsx", {
+    globales: { requestAnimationFrame: (f: () => void) => f() },
     stubs: {
       react: {
         useState: (inicial: unknown) => {
@@ -64,7 +65,10 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       "@/hooks/use-deferred-sales": { useDeferredSales: () => ({ sales: [], status: "ready", updateLive: nada, applySnapshot: nada, failed: false }) },
       "@/hooks/use-chat-operations": { useChatOperations: () => ({ operations: [], history: [], nextCursor: null, refresh: nada }) },
       "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ refrescar: nada }) },
-      "@/lib/supabase/client": { createClient: () => ({ storage: { from: () => ({ remove: async (rutas: string[]) => borradas.push(...rutas) }) } }) },
+      "@/lib/supabase/client": { createClient: () => ({
+        storage: { from: () => ({ remove: async (rutas: string[]) => borradas.push(...rutas) }) },
+        from: () => ({ select: () => ({ eq: async () => ({ data: rapidas, error: null }) }) }),
+      }) },
       "@/lib/chat/attachments": {
         CHAT_BUCKET: "chat",
         leerAdjuntos: (adjuntos: unknown) => adjuntos,
@@ -77,7 +81,8 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     },
     aislarEntrada: {
       reales: [
-        "@/hooks/use-optimistic-mutation", "@/lib/chat/sin-texto-del-fallo", "@/lib/chat/texto-devuelto",
+        "@/hooks/use-optimistic-mutation", "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas",
+        "@/lib/chat/sin-texto-del-fallo", "@/lib/chat/texto-devuelto",
         "@/lib/realtime/reconciliar-chat", "@/lib/sin-lanzar", "@/lib/utils",
       ],
     },
@@ -86,9 +91,17 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     turno = 0;
     return ChatWindow({ ...PROPS, initialMessages: iniciales });
   };
-  const campo = () => buscarElementos(pintar(), "input")[0]?.props as { value: string; onChange: (e: object) => void };
+  const campo = () => buscarElementos(pintar(), "input")[0]?.props as {
+    value: string; onChange: (e: object) => void; onKeyDown: (e: object) => void;
+  };
   return {
     escribir: (value: string) => campo().onChange({ target: { value } }),
+    /** Enter en la caja: si nadie lo para, el formulario se envia, como en el navegador. */
+    enter() {
+      let parado = false;
+      campo().onKeyDown({ key: "Enter", nativeEvent: { isComposing: false }, preventDefault: () => { parado = true; } });
+      if (!parado) this.enviar();
+    },
     elegir: (fotos: File[]) => (buscarPorProp(pintar(), "vidrio", true).find((p) => p.onElegir)?.onElegir as (f: File[]) => void)(fotos),
     enviar: () => (buscarElementos(pintar(), "form")[0]?.props?.onSubmit as (e: object) => void)({ preventDefault: nada }),
     ver: () => ({ campo: campo().value, fotos: (buscarPorProp(pintar(), "ocupado", false)[0]?.fotos as File[]).length }),
@@ -391,4 +404,20 @@ test("las fotos solo se borran del almacen si el servidor dijo que no: tras un c
     assert.equal(chat.ver().fotos, 1);
     assert.deepEqual(chat.borradas, borradas);
   }
+});
+
+test("una respuesta rapida entra en la caja sin enviarse; se envia hasta el siguiente Enter", async () => {
+  const enviados: string[] = [];
+  const chat = await abrirChat(async (_chat, texto) => { enviados.push(texto); return { data: { id: "m1" } }; }, [], undefined, [
+    { id: "r1", nombre: "Horario", texto: "Abrimos de 9 a 6." },
+  ]);
+  chat.escribir("/hor");
+  await asentar();
+  chat.enter();
+  assert.equal(chat.ver().campo, "Abrimos de 9 a 6.");
+  assert.deepEqual(enviados, []);
+  chat.enter();
+  await asentar();
+  assert.deepEqual(enviados, ["Abrimos de 9 a 6."]);
+  assert.equal(chat.ver().campo, "");
 });

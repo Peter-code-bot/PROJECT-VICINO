@@ -61,6 +61,7 @@ async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | nu
         useTransition: () => [false, (fn: () => unknown) => void fn()],
       },
       "next/navigation": { useRouter: () => ({ refresh: nada }) },
+      "@/hooks/use-respuestas-rapidas": { useRespuestasRapidas: () => ({ sugeridas: [], indice: 0 }) },
       "@/hooks/use-infinite-cursor": { useInfiniteCursor: () => ({ items: iniciales, appendLive: nada, removeItem: nada, setItems: nada, loadMore: nada }) },
       "@/hooks/use-deferred-sales": { useDeferredSales: () => ({ sales: [], status: "ready", updateLive: nada, applySnapshot: nada, failed: nada }) },
       "@/hooks/use-chat-operations": { useChatOperations: () => ({ operations: [], history: [], nextCursor: null, ...ventas, refresh: () => { lecturas.operaciones++; } }) },
