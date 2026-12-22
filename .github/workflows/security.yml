@@ -569,6 +569,12 @@ jobs:
       - name: Una cita solo cambia de estado
         run: pnpm exec tsx scripts/test-citas-solo-cambian-de-estado-sql.ts
 
+      # Con la publicacion en pausa, las dos personas de una cita leen que es y donde
+      # (20261223200000), y nadie lee nada mas: ni otra persona, ni lo oculto por moderacion,
+      # ni entre bloqueados. La direccion, hasta que la cita termina.
+      - name: La cita dice que es y donde aunque la publicacion este en pausa
+        run: pnpm exec tsx scripts/test-citas-con-publicacion-en-pausa-sql.ts
+
       # Editar una oferta pide lo mismo que hacerla (20261222210000), y nadie ve ni oferta
       # distinto que antes. La migracion se detiene si las reglas vivas no son las conocidas.
       - name: Editar una oferta pide lo mismo que hacerla

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Calendar, Clock, ChevronRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { citaPasada } from "@/lib/citas/pasada";
+import { publicacionesDeCitas } from "@/lib/citas/publicaciones";
 import { diaAnterior, partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import Link from "next/link";
 
@@ -48,6 +49,7 @@ export function WeeklyAppointmentsWidget() {
       if (data) {
         // El tope va despues de quitar las de ayer que ya terminaron: van primero y lo llenarian.
         const citas = data.filter((a) => a.appointment_date >= ahora.fecha || !citaPasada(a, ahora)).slice(0, 8);
+        const ocultas = await publicacionesDeCitas(supabase, citas);
         setAppointments(citas.map((a) => {
           const prod = Array.isArray(a.products_services) ? a.products_services[0] : a.products_services;
           const isBuyer = a.buyer_id === user.id;
@@ -59,7 +61,7 @@ export function WeeklyAppointmentsWidget() {
             appointment_date: a.appointment_date,
             appointment_start: a.appointment_start,
             otherName: publicProfileName(other),
-            productTitle: (prod as { titulo?: string })?.titulo ?? "Servicio",
+            productTitle: (prod ?? ocultas.get(a.id))?.titulo ?? "Servicio",
             isPast: citaPasada(a, ahora),
           };
         }));

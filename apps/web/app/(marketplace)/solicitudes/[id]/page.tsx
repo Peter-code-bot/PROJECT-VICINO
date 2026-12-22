@@ -26,7 +26,7 @@ export async function generateMetadata({ params }: Props) {
     .single();
 
   return {
-    title: data ? `${data.title} — Solicitudes VICINO` : "Solicitud — VICINO",
+    title: data ? `${data.title} — Solicitudes` : "Solicitud",
   };
 }
 

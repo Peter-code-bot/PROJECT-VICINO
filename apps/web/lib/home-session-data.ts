@@ -35,6 +35,9 @@ export const homeSearchSchema = z.object({
 });
 export type HomeSearchInput = z.infer<typeof homeSearchSchema>;
 
+/** Las publicaciones que trae «Siguiendo», las mas recientes primero. */
+const FOLLOWING_LIMIT = 50;
+
 /**
  * Cliente y usuario que el llamador ya resolvio en el mismo render. La pagina
  * del inicio crea el cliente y llama a auth.getUser() una sola vez; sin esto
@@ -324,11 +327,12 @@ export async function getHomeSession(
   // actual Supabase SELECT result (no manual any[]). The three exit paths
   // (not on following / no follows / has follows) each return a consistent
   // shape; TypeScript unifies and widens to the broadest array type.
-  const { followingPosts, followedStoresData, noFollows, nearbyStores } =
+  const { followingPosts, followingTruncated, followedStoresData, noFollows, nearbyStores } =
     await (async () => {
       if (feed !== "following" || !user) {
         return {
           followingPosts: [],
+          followingTruncated: false,
           followedStoresData: [] as FollowedStore[],
           noFollows: false,
           nearbyStores: [],
@@ -348,6 +352,7 @@ export async function getHomeSession(
           .limit(3);
         return {
           followingPosts: [],
+          followingTruncated: false,
           followedStoresData: [] as FollowedStore[],
           noFollows: true,
           nearbyStores: suggestions ?? [],
@@ -374,7 +379,7 @@ export async function getHomeSession(
         .eq("estatus", "disponible")
         .in("creador_id", storeIds)
         .order("created_at", { ascending: false })
-        .limit(50);
+        .limit(FOLLOWING_LIMIT);
 
       // F10: normalize the `profiles` embed from supabase-js's default
       // "array embed" shape into a single object so the JSX consumers
@@ -407,6 +412,7 @@ export async function getHomeSession(
 
       return {
         followingPosts,
+        followingTruncated: posts?.length === FOLLOWING_LIMIT,
         followedStoresData,
         noFollows: false,
         nearbyStores: [],
@@ -472,7 +478,7 @@ export async function getHomeSession(
   // app/api/session/[resource]/route.ts): asi la revalidacion en segundo
   // plano conserva lo que habia, y la primera visita explica que paso.
   const guestPreview = await guestPreviewPromise;
-  return { userId: user?.id ?? "", value: { feed, subTabComunidades, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, firstSelectedCategory, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, showGeoEmptyState, followingPosts, followedStoresData, noFollows, nearbyStores, comunidades, guestPreview, user: user ? { id: user.id } : null } };
+  return { userId: user?.id ?? "", value: { feed, subTabComunidades, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, firstSelectedCategory, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, showGeoEmptyState, followingPosts, followingTruncated, followedStoresData, noFollows, nearbyStores, comunidades, guestPreview, user: user ? { id: user.id } : null } };
 }
 
 /**

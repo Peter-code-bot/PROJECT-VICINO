@@ -416,7 +416,33 @@ test("red, 5xx, 429 y tope conservan la cuenta y esperan 30 s, 1, 2 y 5 min", as
   }
   assert.deepEqual(esc.quitadas, []);
   assert.equal(esc.boveda.get(B)?.accessToken, vivo);
-  assert.ok(esc.reportes.length > 0 && esc.reportes.every((r) => r.paso === "llavero_refrescar" && r.nivel === "warning"));
+  // Seis fallos seguidos, un solo aviso a Sentry.
+  assert.deepEqual(esc.reportes.map((r) => [r.paso, r.nivel]), [["llavero_refrescar", "warning"]]);
+});
+
+test("una racha de fallos se avisa una vez; un fallo distinto o una racha nueva, otra", async () => {
+  const esc = escenario(cuentaB(accessDeB("b1", T0 + 4 * MIN)));
+  const sinRed = () => ({ ok: false, clase: "red", error: new AuthRetryableFetchError("fetch failed", 0) }) as const;
+  const intentar = async (ahora: number, ...respuesta: Array<typeof sinRed>) => {
+    esc.respuestas.push(...respuesta);
+    esc.estado.ahora = ahora;
+    await pedir(esc.llavero, B);
+    await asentar();
+  };
+  const pasos = () => esc.reportes.map((r) => r.paso);
+  await intentar(T0, sinRed);
+  await intentar(T0 + 30_000, sinRed);
+  assert.deepEqual(pasos(), ["llavero_refrescar"]);
+  // En la misma racha, otra cosa: no se pudo saber de quien es la cookie.
+  esc.estado.activa = new Error("VICINO_AUTH_TIMEOUT");
+  await intentar(T0 + 90_000);
+  assert.deepEqual(pasos(), ["llavero_refrescar", "llavero_cuenta_activa"]);
+  // Vuelve la red, se renueva y la racha termina. La siguiente avisa de nuevo.
+  esc.estado.activa = A;
+  await intentar(T0 + 210_000);
+  assert.equal(pasos().length, 2);
+  await intentar(T0 + 210_000 + 56 * MIN, sinRed);
+  assert.deepEqual(pasos(), ["llavero_refrescar", "llavero_cuenta_activa", "llavero_refrescar"]);
 });
 
 test("sin poder refrescar devuelve el token si aún vive y lanza sin_red si ya venció", async () => {

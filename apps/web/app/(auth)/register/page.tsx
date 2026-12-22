@@ -10,7 +10,7 @@ import { cookies } from "next/headers";
 import { COOKIE_AGREGANDO_CUENTA, estaAgregandoCuenta } from "@/lib/cuentas/agregando-cuenta";
 
 export const metadata = {
-  title: "Crear cuenta — VICINO",
+  title: "Crear cuenta",
   description: "Crea tu cuenta en VICINO y empieza a comprar y vender",
 };
 

@@ -6,7 +6,7 @@ import { resumenNegocio } from "@/lib/lealtad/datos";
 import { SellerBackButton } from "@/components/layout/seller-back-button";
 import { ProgramaForm } from "./programa-form";
 
-export const metadata = { title: "Configurar tarjeta de lealtad — VICINO" };
+export const metadata = { title: "Configurar tarjeta de lealtad" };
 
 export default async function EditarLealtadPage() {
   const supabase = await createClient();

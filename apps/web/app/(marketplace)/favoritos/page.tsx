@@ -9,7 +9,7 @@ import type { TrustLevel } from "@vicino/shared";
 import { Heart } from "lucide-react";
 import Link from "next/link";
 
-export const metadata = { title: "Favoritos — VICINO" };
+export const metadata = { title: "Favoritos" };
 
 export default async function FavoritosPage() {
   const supabase = await createClient();
