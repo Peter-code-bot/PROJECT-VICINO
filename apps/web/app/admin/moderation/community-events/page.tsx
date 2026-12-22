@@ -3,7 +3,7 @@ import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { formatDate, publicProfileName, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
-import { reporterosPorId } from "@/lib/admin/reporteros";
+import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { conFotosFirmadas } from "@/lib/comunidades/eventos/leer-eventos";
@@ -92,12 +92,11 @@ export default async function CommunityEventsModerationPage() {
         <div className="space-y-3">
           {reports.map((rep) => {
             const evento = eventoById.get(rep.target_id);
-            const reportero = rep.reporter_id ? reporterById.get(rep.reporter_id) : undefined;
             return (
               <div key={rep.id} className="rounded-lg border p-4 space-y-2 w-full">
                 <div className="flex items-start justify-between gap-4">
                   <span className="text-xs text-muted-foreground flex-1 min-w-0 break-words">
-                    Reportado por {publicProfileName(reportero, "?")} · {formatDate(rep.created_at)}
+                    Reportado por {nombreDeReportero(reporterById, rep.reporter_id)} · {formatDate(rep.created_at)}
                   </span>
                   <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-warning shrink-0 text-center">
                     {REPORT_REASON_LABELS[rep.reason as ReportReason] ?? rep.reason}

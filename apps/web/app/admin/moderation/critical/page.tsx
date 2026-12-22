@@ -1,10 +1,9 @@
-import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
 import { ArrowLeft, AlertOctagon } from "lucide-react";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { formatDate } from "@vicino/shared";
 import { CriticalReportForm } from "./critical-report-form";
-import { reporterosPorId } from "@/lib/admin/reporteros";
+import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 
 export const metadata = { title: "Admin — Reportes críticos" };
 
@@ -90,8 +89,8 @@ export default async function CriticalReportsPage() {
         <div className="space-y-3">
           {pending.map((cr) => {
             const r = Array.isArray(cr.report) ? cr.report[0] : cr.report;
-            const reporter = r ? reporterById.get(r.reporter_id) : undefined;
             if (!r) return null;
+            const reporter = r.reporter_id === null ? undefined : reporterById.get(r.reporter_id);
             return (
               <div key={cr.id} className="rounded-lg border border-red-500/40 p-4 space-y-3">
                 <div className="flex items-center justify-between">
@@ -108,7 +107,7 @@ export default async function CriticalReportsPage() {
                     <strong>Target:</strong> {r.target_type} / <code className="text-xs">{r.target_id}</code>
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Reportado por: {publicProfileName(reporter, "?")}
+                    Reportado por: {nombreDeReportero(reporterById, r.reporter_id)}
                     {reporter?.user_id ? ` (@${reporter.user_id})` : ""}
                   </p>
                   {r.description && (

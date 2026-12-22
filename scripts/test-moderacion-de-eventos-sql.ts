@@ -291,7 +291,7 @@ async function main() {
     await prueba("a los 3 reportes abiertos de personas con cuenta, el evento se oculta solo", async () => {
       const evento = await nuevoEvento(db, ana, comunidad);
       await borrarHilo(ana, evento);
-      // Como la deja 20261221191500: el reporte de una cuenta borrada se queda sin persona.
+      // Como la deja 20261221204500: el reporte de una cuenta borrada se queda sin persona.
       await db.exec("alter table public.reports alter column reporter_id drop not null");
       await nuevoReporte(db, null, "community_event", evento.id);
       await nuevoReporte(db, beto, "community_event", evento.id, { estado: "dismissed" });

@@ -153,6 +153,13 @@ test("lleva la marca si alguien reporto por seguridad infantil la publicacion de
   assert.equal(acciones[0]?.seguridadInfantil, true);
 });
 
+test("si quien reporto borro su cuenta, lo dice en vez de un signo de interrogacion", async () => {
+  const { texto, acciones, leidoConSesion } = await pintarCola({ reportes: [{ ...REPORTE, reporter_id: null }] });
+  assert.match(texto, /Reportado por una cuenta eliminada/);
+  assert.equal(acciones.length, 1, "el reporte se sigue pudiendo cerrar");
+  assert.equal(leidoConSesion.some(({ recurso }) => recurso === "profiles"), false);
+});
+
 test("un evento a la vista no ofrece restaurar", async () => {
   const { texto, acciones } = await pintarCola({ eventos: [{ ...FILA_EVENTO, oculto_por_moderacion: false }] });
   assert.match(texto, /Visible/);
