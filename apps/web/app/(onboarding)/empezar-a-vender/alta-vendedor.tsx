@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { conTope } from "@/lib/auth/con-tope";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
@@ -20,6 +20,9 @@ const TITULOS: Record<Paso, { title: string; description: string }> = {
   pagos: { title: "¿Cómo aceptas pagos?", description: "Tus compradores podrán ver las opciones que elijas. Es opcional." },
   listo: { title: "Tu perfil para vender", description: "Revisa lo que se mostrará antes de entrar." },
 };
+
+/** El paso que dice la dirección; sin él, el primero. */
+const pasoEnDireccion = () => (new URLSearchParams(window.location.search).get("paso") ?? "categoria") as Paso;
 
 /** Existing accounts convert here; new accounts use the shared onboarding. */
 export function AltaVendedor({
@@ -42,7 +45,7 @@ export function AltaVendedor({
   yaEsVendedor?: boolean;
 }) {
   const router = useRouter();
-  const [paso, setPaso] = useState<Paso>(yaEsVendedor ? "listo" : "categoria");
+  const [pedido, setPaso] = useState<Paso>(yaEsVendedor ? "listo" : "categoria");
   const [categoria, setCategoria] = useState(categoriaInicial);
   const [tipo, setTipo] = useState<SellerType>(tipoInicial);
   const [nombreNegocio, setNombreNegocio] = useState(nombreNegocioInicial);
@@ -53,6 +56,7 @@ export function AltaVendedor({
   const [error, setError] = useState("");
   const [enviando, startTransition] = useTransition();
   const activating = useRef(false);
+  const saliendo = useRef(false);
   const [accepted, setAccepted] = useState({ categoria: categoriaInicial, tipo: tipoInicial, nombre: nombreNegocioInicial,
     descripcion: descripcionNegocioInicial, pagos: metodosPagoIniciales, foto: fotoInicial });
   const ocupado = enviando || fotoBusy;
@@ -60,7 +64,9 @@ export function AltaVendedor({
   const pasos: Paso[] = accepted.tipo === "business"
     ? ["categoria", "tipo", "nombre", "foto", "descripcion", "pagos", "listo"]
     : ["categoria", "tipo", "listo"];
-  const indice = pasos.indexOf(paso);
+  // Tras recargar, la dirección puede pedir un paso que ya no toca: vale el primero.
+  const indice = Math.max(0, pasos.indexOf(pedido));
+  const paso = pasos[indice]!;
   const nombreValido = nombreNegocio.trim().length >= 2 && nombreNegocio.trim().length <= 100;
   const canContinue = paso === "categoria" ? Boolean(categoria)
     : paso === "nombre" ? nombreValido
@@ -69,19 +75,45 @@ export function AltaVendedor({
           : paso === "listo" ? yaEsVendedor || Boolean(accepted.categoria) && (accepted.tipo !== "business" || accepted.nombre.trim().length >= 2)
         : true;
 
+  // Atrás, del teléfono o del navegador, cambia de paso sin perder lo escrito.
+  useEffect(() => {
+    const alMoverse = () => {
+      if (saliendo.current) return;
+      setError("");
+      setFotoBusy(false);
+      setPaso(pasoEnDireccion());
+    };
+    window.addEventListener("popstate", alMoverse);
+    return () => window.removeEventListener("popstate", alMoverse);
+  }, []);
+
   function irAPaso(next: Paso) {
     setError("");
     setPaso(next);
+    window.history.pushState(null, "", `?paso=${next}`);
+  }
+
+  /** Regresa antes al primer paso: así Atrás, desde la siguiente pantalla, no vuelve a entrar aquí. */
+  async function irA(ruta: string) {
+    const avances = pasos.indexOf(pasoEnDireccion());
+    if (avances > 0) {
+      saliendo.current = true;
+      await new Promise((llegar) => {
+        window.addEventListener("popstate", llegar, { once: true });
+        window.history.go(-avances);
+      });
+    }
+    router.replace(ruta);
   }
 
   function salir() {
     // Choosing to postpone never calls the activation action.
-    router.replace("/");
+    void irA("/");
   }
 
   function atras() {
     if (ocupado) return;
-    if (indice > 0) irAPaso(pasos[indice - 1]!);
+    if (indice > 0) window.history.back();
     else salir();
   }
 
@@ -103,7 +135,7 @@ export function AltaVendedor({
           setError(result.error);
           return;
         }
-        router.replace("/vender");
+        await irA("/vender");
       } catch {
         setError("No pudimos activar el Modo Vendedor. Tus datos siguen aquí; intenta de nuevo.");
       } finally { activating.current = false; }
