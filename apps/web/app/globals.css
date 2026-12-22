@@ -1012,6 +1012,22 @@ h1, h2, h3, h4, h5, h6 {
   color: #F5F5F5;
 }
 
+/* Fotos de una publicacion (tarjeta, carrusel, galeria y vista ampliada). Al
+   mantenerlas pulsadas en el iPhone no se abre el menu del sistema ni se
+   seleccionan o arrastran: en la app ese gesto no hace nada, igual que en el
+   resto de las pantallas. La clase va en la caja de la foto (o en la propia
+   foto) y no lleva touch-action ni pointer-events: deslizar el carrusel y
+   ampliar con dos dedos siguen siendo del navegador. */
+.foto-sin-menu {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.foto-sin-menu img,
+img.foto-sin-menu {
+  -webkit-user-drag: none;
+}
+
 /* Chip de categoría seleccionada */
 .category-chip {
   display: inline-flex;
