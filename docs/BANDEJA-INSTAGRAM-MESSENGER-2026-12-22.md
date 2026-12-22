@@ -121,6 +121,8 @@ lista de ese negocio.
 | 401 | el secreto de la terminal no es el de Vercel. Si además hay aviso en Sentry, el de Vercel y el del Vault son distintos |
 | 503 | falta el App Secret en Vercel o en el Vault |
 | 500 | falló la base; Meta lo repite solo |
+| 200 con `"ignorado"` | el aviso es de otro producto de Meta (WhatsApp, por ejemplo): se pegó ahí esta dirección y hay que cambiarla, porque esos mensajes no se guardan |
+| 200 con `"fallidos"` mayor que 0 | un mensaje no se pudo guardar y Meta no lo repite; el aviso de Sentry trae el código |
 | 200 con `"en_espera"` mayor que 0 | otra herramienta conectada a la cuenta atiende sus conversaciones: hay que quitarla en la configuración de la página |
 
 ## Para detenerla

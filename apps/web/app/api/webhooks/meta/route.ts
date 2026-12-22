@@ -95,7 +95,11 @@ export async function POST(request: Request) {
   }
   const forma = cuerpoWebhookMetaSchema.safeParse(parseado);
   if (!forma.success) return json({ error: "Forma invalida" }, 400);
-  if (!OBJETOS.has(forma.data.object)) return json({ ok: true, ignorado: true }, 200);
+  if (!OBJETOS.has(forma.data.object)) {
+    // Viene firmado por Meta: alguien pego aqui la direccion de otro producto, y Meta lo da por entregado.
+    avisar(`llego un aviso de otro producto de Meta (${forma.data.object.slice(0, 40)})`, undefined, "warning");
+    return json({ ok: true, ignorado: true }, 200);
+  }
 
   const { data, error } = await createClientSinSesion().rpc("ingerir_webhook_meta", { p_firma: firma, p_cuerpo: cuerpo });
   if (error) {

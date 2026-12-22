@@ -21,6 +21,7 @@ const HECHO: RespuestaMeta = { json: { success: true } };
 const rechazo = (code: number): RespuestaMeta => ({ status: 400, json: { error: { message: "sintetico", code } } });
 
 interface Opciones {
+  apagada?: true;
   admin?: false;
   frenado?: true;
   sinToken?: true;
@@ -32,6 +33,8 @@ interface Opciones {
 }
 
 async function cargar(o: Opciones = {}) {
+  if (o.apagada) delete process.env.NEXT_PUBLIC_VICINO_BANDEJA_META;
+  else process.env.NEXT_PUBLIC_VICINO_BANDEJA_META = "1";
   delete process.env.META_ACCESS_TOKEN;
   if (o.sinToken) delete process.env.WHATSAPP_ACCESS_TOKEN;
   else process.env.WHATSAPP_ACCESS_TOKEN = "TOKEN-DEL-SISTEMA";
@@ -106,6 +109,13 @@ async function cargar(o: Opciones = {}) {
 const LEER = [`GET ${PAGINA} (sistema)`, `GET ${INSTAGRAM} (pagina)`];
 const GUARDAR = ["conectar_canal_meta messenger", "conectar_canal_meta instagram"];
 const PEDIR_AVISOS = `POST ${PAGINA}/subscribed_apps (pagina)`;
+
+test("apagada, sus acciones no existen: una pestaña que se quedó abierta no toca ni la base ni Meta", async () => {
+  const f = await cargar({ apagada: true });
+  const respuestas = [await f.conectar(), await f.acciones.cambiarEstadoCanalMeta(CANAL, false), await f.acciones.eliminarCanalMeta(CANAL)];
+  for (const r of respuestas) assert.deepEqual(r, { ok: false, mensaje: "La bandeja de Instagram y Messenger no está disponible." });
+  assert.deepEqual(f.pasos, []);
+});
 
 test("sin rol admin, con el freno puesto o con datos raros no se toca ni la base ni Meta", async () => {
   const soloAdmin = { ok: false, mensaje: "Solo un administrador puede hacer esto." };

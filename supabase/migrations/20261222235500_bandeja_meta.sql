@@ -621,15 +621,16 @@ BEGIN
   -- jsonb no admite dos cosas que JSON si: U+0000 y medio emoji (un sustituto
   -- suelto, de un texto cortado a la mitad). Si el cast falla, se quitan esos
   -- escapes y se reintenta; \1 devuelve lo que se queda: la barra escapada y el
-  -- emoji entero. La firma ya se comprobo.
+  -- emoji entero. La firma ya se comprobo. Un cuerpo anidado miles de veces no es un
+  -- dato malo sino un limite del servidor (54001).
   BEGIN
     v_cuerpo := p_cuerpo::jsonb;
-  EXCEPTION WHEN data_exception THEN
+  EXCEPTION WHEN data_exception OR program_limit_exceeded THEN
     BEGIN
       v_cuerpo := regexp_replace(p_cuerpo,
         '(\\\\|\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2})|\\u[dD][89a-fA-F][0-9a-fA-F]{2}|\\u0000',
         '\1', 'g')::jsonb;
-    EXCEPTION WHEN data_exception THEN
+    EXCEPTION WHEN data_exception OR program_limit_exceeded THEN
       -- Es de Meta y repetirlo daria lo mismo: se acepta, y la ruta avisa.
       RETURN v_resumen || jsonb_build_object('fallidos', 1, 'codigo', SQLSTATE);
     END;

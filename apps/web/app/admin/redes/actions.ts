@@ -10,6 +10,7 @@ import { revalidatePath } from "next/cache";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 
+import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { configuracionMeta } from "@/lib/redes/config";
 import {
   clienteDePagina,
@@ -29,6 +30,10 @@ const conectarSchema = z.strictObject({
 
 const desconectadaSchema = z.looseObject({ pagina_id: z.string(), quedan: z.boolean() });
 
+/** Apagada, su pantalla no existe; sus acciones tampoco. */
+const sesionDeBandeja = async (): ReturnType<typeof sesionDeAdmin> =>
+  BANDEJA_META_ACTIVA ? sesionDeAdmin() : { ok: false, mensaje: "La bandeja de Instagram y Messenger no está disponible." };
+
 /** Con el codigo: es lo que dice si falta un permiso o si vencio el token. */
 const porQue = ({ codigo, detalle }: FalloDeMeta): string => (codigo === null ? detalle : `${detalle} (código ${codigo})`);
 
@@ -40,7 +45,7 @@ function cuentasDe(paginaId: string, { nombre, instagram }: PaginaDeFacebook): A
 }
 
 export async function conectarPagina(_anterior: EstadoConexion, formData: FormData): Promise<EstadoConexion> {
-  const sesion = await sesionDeAdmin();
+  const sesion = await sesionDeBandeja();
   if (!sesion.ok) return sesion;
 
   const parsed = conectarSchema.safeParse({ username: formData.get("username") ?? "", paginaId: formData.get("pagina_id") ?? "" });
@@ -84,7 +89,7 @@ export async function conectarPagina(_anterior: EstadoConexion, formData: FormDa
 }
 
 export async function cambiarEstadoCanalMeta(canalId: string, activo: boolean): Promise<EstadoConexion> {
-  const sesion = await sesionDeAdmin();
+  const sesion = await sesionDeBandeja();
   if (!sesion.ok) return sesion;
   const id = z.uuid().safeParse(canalId);
   if (!id.success || typeof activo !== "boolean") return { ok: false, mensaje: "Datos inválidos." };
@@ -103,7 +108,7 @@ export async function cambiarEstadoCanalMeta(canalId: string, activo: boolean): 
 }
 
 export async function eliminarCanalMeta(canalId: string): Promise<EstadoConexion> {
-  const sesion = await sesionDeAdmin();
+  const sesion = await sesionDeBandeja();
   if (!sesion.ok) return sesion;
   const id = z.uuid().safeParse(canalId);
   if (!id.success) return { ok: false, mensaje: "Datos inválidos." };

@@ -121,12 +121,16 @@ test("POST: sin firma o con una firma falsa, 401 sin tocar la base ni avisar", a
 });
 
 test("POST: lo que no es un aviso de mensajes no llega a la base", async () => {
-  const { ruta, llamadas } = await cargar();
+  const { ruta, llamadas, sentry } = await cargar();
   for (const malo of ["{no es json", "[1,2,3]", '{"entry":[]}']) assert.equal((await ruta.POST(post(malo))).status, 400, malo);
-  // WhatsApp tiene su propia direccion: si alguien la apunta aqui, no se guarda en la tabla equivocada.
+  assert.deepEqual(avisosDe(sentry), []);
+  // WhatsApp tiene su propia direccion: si alguien la apunta aqui, no se guarda en la tabla equivocada, y se avisa
+  // porque Meta da el mensaje por entregado.
   const otro = await ruta.POST(post(aviso("whatsapp_business_account")));
   assert.deepEqual([otro.status, await otro.json()], [200, { ok: true, ignorado: true }]);
   assert.equal(llamadas.length, 0);
+  assert.equal(avisosDe(sentry).length, 1);
+  assert.match(String(avisosDe(sentry)[0]?.[0]), /whatsapp_business_account/);
 });
 
 test("POST: mas de 3 MB se rechaza por cabecera y por bytes reales; con el freno puesto, 429", async () => {
