@@ -185,6 +185,19 @@ test("Android: MainActivity quita la pantalla de inicio cuando carga la pagina s
   assert.match(actividad, /^\s*bridge\.addWebViewListener\(new SplashSinRed\(bridge\)\);$/m);
 });
 
+test("Android: al recrearse, la app olvida el enlace o el aviso que ya abrio", () => {
+  // Capacitor entrega getIntent() dentro de super.onCreate, asi que tiene que llegar limpio. Que
+  // Android lo repita, y que uno nuevo siga llegando, se prueba en un telefono (la misma guia).
+  const actividad = leer("android/app/src/main/java/com/vicino/mx/MainActivity.java").replace(/\r\n/g, "\n");
+  const alCrear = /public void onCreate\(Bundle savedInstanceState\) \{\n([\s\S]*?)\n {4}\}\n/.exec(actividad)?.[1] ?? "";
+  const [antes = "", despues] = alCrear.split("super.onCreate(savedInstanceState);");
+  assert.notEqual(despues, undefined, "onCreate llama a super");
+  assert.match(antes, /^ {8}olvidarIntentAtendido\(savedInstanceState\);$/m);
+  assert.match(actividad, /^ {8}boolean recreada = savedInstanceState != null;$/m);
+  assert.match(actividad, /^ {8}boolean desdeRecientes = \(getIntent\(\)\.getFlags\(\) & Intent\.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY\) != 0;$/m);
+  assert.match(actividad, /^ {8}if \(recreada \|\| desdeRecientes\) setIntent\(new Intent\(Intent\.ACTION_MAIN\)\);$/m);
+});
+
 test("Android: el plugin de video no lee numeros con getLong", () => {
   // PluginCall.getLong solo devuelve lo que ya es Long, y un numero menor a 2^31 cruza el
   // puente como Integer: con el, la app rechazaba todos los videos. La lectura que lo

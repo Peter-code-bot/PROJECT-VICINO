@@ -15,6 +15,7 @@ versión nueva salga en cada tienda.
 | La app convierte los videos antes de subirlos; en la 1.1 lo hace la página | no aplica | sí |
 | El convertidor de video de la app funciona; antes rechazaba todos los videos por un error al leer su tamaño, y quedaba la conversión del navegador | sí | no tenía ese fallo |
 | Si la app se cierra de golpe, el aviso llega a Sentry con nombres legibles. Necesita el token de abajo | sí | sí |
+| Al volver a la app después de que el teléfono la cerró, ya no se abre otra vez el enlace o el aviso de antes | sí | no aplica |
 
 **Se probó en teléfonos virtuales, no en uno real.** Por eso las dos listas de pruebas de abajo
 siguen yendo antes de publicar.
@@ -56,6 +57,10 @@ era temporal. Sigue en el historial por si hay que repetirlo: `daa9d0b8` lo tien
   la validación del sitio: uno vertical de 4 segundos, uno de 9.5 segundos a 60 cuadros, girado y con
   ubicación (de 20.3 a 2.7 MB), un HEVC en MOV y uno sin sonido. Uno de 12 segundos se rechaza.
   Cancelar a media conversión la detiene, deja convertir otro y no quedan archivos en el teléfono.
+- **Volver a la app, en Android 16** (22-dic-2026, versión de tienda, 16 recorridos con la app de antes
+  y con la nueva). Con la de antes, el enlace o el aviso ya abierto salía otra vez si el teléfono había
+  cerrado la app, si la persona salió con Atrás y volvió por «recientes», o si se cayó la página. Con
+  la nueva sale el inicio. Lo que se toca después, enlace o aviso, se abre en las dos.
 
 - **Los nombres en Sentry** (22-dic-2026, con un Sentry de mentira; al de verdad no se ha subido nada).
   Android: el código y el mapa de R8 salen idénticos con el plugin y sin él, y lo que se sube lleva el
@@ -125,6 +130,11 @@ En Windows, con la llave de firma (`apps/web/android/keystore.properties`).
       barra avanza y el video publicado se ve derecho y con sonido. Si el teléfono graba en HDR,
       probar también uno así; el teléfono virtual no puede.
 - [ ] Avisos: aceptar el permiso, recibir un mensaje de otra cuenta y tocar el aviso.
+- [ ] Abrir VICINO desde un enlace, pasar a otra app y cerrarla como lo hace Android:
+      `adb shell am kill com.vicino.mx`. Al volver sale el inicio, no el enlace de antes. Con un aviso,
+      igual. Sin cable, volver varias horas después; si Android no la cerró, sigue donde estaba.
+- [ ] Otra vez cerrada así, tocar **otro** enlace y **otro** aviso: se abre el que tocaste.
+- [ ] Abrir desde un enlace, salir con Atrás y volver por «recientes»: sale el inicio.
 - [ ] En un chat: teclado, foto ampliada y botón Atrás.
 - [ ] «Cómo llegar» y un enlace de Instagram o WhatsApp se abren fuera de la app.
 - [ ] Sin conexión, primera vez: borrar los datos de la app, poner modo avión y abrirla. «Sin
