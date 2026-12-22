@@ -125,3 +125,111 @@ test("en produccion sin Upstash admin-seguridad falla cerrado (fail-closed)", as
     },
   );
 });
+
+type LimitFalso = (id: string, opciones?: { rate?: number }) => Promise<{ success: boolean }>;
+
+/** El modulo real con la clave puesta y, si se pide, un Upstash falso. */
+async function conClave(fn: (mod: ModuloClave, buena: string) => Promise<void>, limit?: LimitFalso) {
+  const buena = randomBytes(24).toString("base64url");
+  const upstash = limit && {
+    "@/lib/rate-limit": {
+      adminSecurityRateLimit: { limit },
+      enforce: async (limitador: { limit: LimitFalso }, id: string) =>
+        (await limitador.limit(id)).success ? { ok: true } : { ok: false, error: "Demasiadas solicitudes." },
+    },
+  };
+  await conEntorno(
+    {
+      ADMIN_SECURITY_PASSWORD: buena,
+      VERCEL_ENV: "preview",
+      UPSTASH_REDIS_REST_URL: undefined,
+      UPSTASH_REDIS_REST_TOKEN: undefined,
+    },
+    async () => {
+      const mod = await cargarReal<ModuloClave>("lib/admin/clave-de-seguridad.ts", {
+        stubs: { "@sentry/nextjs": { captureMessage: () => {}, captureException: () => {} }, ...upstash },
+      });
+      await fn(mod, buena);
+    },
+  );
+}
+
+test("acertar la clave no gasta intentos: once seguidas pasan", async () => {
+  await conClave(async (mod, buena) => {
+    for (let vez = 1; vez <= 11; vez++) {
+      assert.deepEqual(await mod.comprobarClaveDeSeguridad("admin-1", buena), { ok: true }, `vez ${vez}`);
+    }
+  });
+});
+
+test("los fallos cuentan aunque se acierte entre medias, y al decimo se cierra tambien para la buena", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  await conClave(async (mod, buena) => {
+    for (let fallo = 1; fallo <= 10; fallo++) {
+      const r = await mod.comprobarClaveDeSeguridad("admin-1", "incorrecta");
+      assert.deepEqual(r, { ok: false, error: "Clave de seguridad incorrecta." }, `fallo ${fallo}`);
+      if (fallo < 10) assert.equal((await mod.comprobarClaveDeSeguridad("admin-1", buena)).ok, true);
+    }
+    for (const clave of ["incorrecta", buena]) {
+      const r = await mod.comprobarClaveDeSeguridad("admin-1", clave);
+      assert.equal(r.ok, false);
+      if (!r.ok) assert.match(r.error, /Demasiados intentos/);
+    }
+    assert.equal((await mod.comprobarClaveDeSeguridad("admin-2", buena)).ok, true, "otra cuenta no hereda el bloqueo");
+  });
+});
+
+test("veinticinco pruebas a la vez: solo diez llegan a compararse", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  await conClave(async (mod) => {
+    const respuestas = await Promise.all(
+      Array.from({ length: 25 }, () => mod.comprobarClaveDeSeguridad("admin-1", "incorrecta")),
+    );
+    const comparadas = respuestas.filter((r) => !r.ok && r.error === "Clave de seguridad incorrecta.");
+    assert.equal(comparadas.length, 10);
+    assert.equal(respuestas.filter((r) => r.ok).length, 0);
+  });
+});
+
+test("los fallos guardados se cuentan en una ventana cerrada: los ultimos quince minutos", async () => {
+  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: "admin-1" }, tablas: { audit_log: [] } });
+  await conClave(async (mod, buena) => {
+    const ahora = Date.now();
+    const r = await mod.comprobarClaveDeSeguridad("admin-1", buena, { supabase: cliente as never });
+    assert.deepEqual(r, { ok: true });
+    const conteo = peticiones.find((p) => p.recurso === "audit_log");
+    const limites = new URL(conteo?.url ?? "").searchParams.getAll("created_at");
+    const minutos = limites.map((l) => [l.slice(0, 3), Math.round((Date.parse(l.slice(4)) - ahora) / 60_000)]);
+    assert.deepEqual(minutos, [["gte", -15], ["lte", 1]]);
+  });
+});
+
+test("en Upstash se devuelve el intento al acertar, y solo al acertar", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const llamadas: Array<[string, { rate?: number } | undefined]> = [];
+  const limit: LimitFalso = async (id, opciones) => {
+    llamadas.push([id, opciones]);
+    return { success: true };
+  };
+  await conClave(async (mod, buena) => {
+    assert.equal((await mod.comprobarClaveDeSeguridad("admin-1", "incorrecta")).ok, false);
+    assert.deepEqual(llamadas, [["admin-seguridad:admin-1", undefined]]);
+    llamadas.length = 0;
+    assert.equal((await mod.comprobarClaveDeSeguridad("admin-1", buena)).ok, true);
+    assert.deepEqual(llamadas, [
+      ["admin-seguridad:admin-1", undefined],
+      ["admin-seguridad:admin-1", { rate: -1 }],
+    ]);
+  }, limit);
+});
+
+test("si Upstash no puede devolver el intento, la clave correcta sigue valiendo", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const limit: LimitFalso = async (_id, opciones) => {
+    if (opciones?.rate) throw new Error("Redis no responde");
+    return { success: true };
+  };
+  await conClave(async (mod, buena) => {
+    assert.deepEqual(await mod.comprobarClaveDeSeguridad("admin-1", buena), { ok: true });
+  }, limit);
+});

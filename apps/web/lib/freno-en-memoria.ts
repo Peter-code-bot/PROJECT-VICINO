@@ -32,6 +32,12 @@ const MAX_CUBETAS = 5_000;
 export interface FrenoEnMemoria {
   /** true si la peticion cabe en la cuota; false si hay que rechazarla. */
   permitir: (identificador: string, ahora?: number) => boolean;
+  /**
+   * Devuelve lo que gasto `permitir(identificador, ahora)`, con el mismo `ahora`.
+   * Para cuotas que solo cuentan fallos: se gasta antes de comprobar, asi varias
+   * peticiones a la vez no se cuelan, y se devuelve si salio bien.
+   */
+  devolver: (identificador: string, ahora: number) => void;
 }
 
 export function frenoEnMemoria({ tope, ventanaMs }: { tope: number; ventanaMs: number }): FrenoEnMemoria {
@@ -57,6 +63,13 @@ export function frenoEnMemoria({ tope, ventanaMs }: { tope: number; ventanaMs: n
       if (total >= tope) return false;
       cubeta.tramos.set(tramoActual, (cubeta.tramos.get(tramoActual) ?? 0) + 1);
       return true;
+    },
+    devolver(identificador: string, ahora: number): void {
+      const tramos = cubetas.get(identificador)?.tramos;
+      const tramo = Math.floor(ahora / 1000);
+      const gastadas = tramos?.get(tramo) ?? 0;
+      if (gastadas > 1) tramos?.set(tramo, gastadas - 1);
+      else tramos?.delete(tramo);
     },
   };
 }
