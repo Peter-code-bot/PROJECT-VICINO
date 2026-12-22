@@ -238,6 +238,7 @@ export function VerificationUpload({
     | { destino: "tipo"; tipo: TipoDocumento }
     | { destino: "universidad"; universidad: string }
     | { destino: "foto"; clave: ClaveDocumento }
+    | { destino: "subida"; clave: ClaveDocumento; file: File }
     | null
   >(null);
   const [descartando, setDescartando] = useState(false);
@@ -438,7 +439,7 @@ export function VerificationUpload({
     setNotice(avisoDeExito);
   }
 
-  async function handleUpload(key: ClaveDocumento, file: File) {
+  async function handleUpload(key: ClaveDocumento, file: File, confirmado = false) {
     if (uploadInFlightRef.current) return;
     setError("");
     setNotice("");
@@ -473,6 +474,12 @@ export function VerificationUpload({
       setError(
         `La imagen pesa ${mb} MB y el limite son ${MAX_DOCUMENT_MB} MB. Toma la foto con menos resolucion o recortala.`
       );
+      return;
+    }
+
+    // Subir una foto devuelve la fila a 'pending', y con eso se va la insignia.
+    if (status === "approved" && !confirmado) {
+      setCambioPendiente({ destino: "subida", clave: key, file });
       return;
     }
 
@@ -937,6 +944,12 @@ export function VerificationUpload({
     const cambio = cambioPendiente;
     if (!cambio || descartando) return;
 
+    if (cambio.destino === "subida") {
+      setCambioPendiente(null);
+      await handleUpload(cambio.clave, cambio.file, true);
+      return;
+    }
+
     setError("");
     setNotice("");
     setDescartando(true);
@@ -1032,15 +1045,20 @@ export function VerificationUpload({
                 }
                 setError("");
                 setGuardandoConsentimiento(true);
-                const r = await registrarConsentimientoBiometrico();
-                setGuardandoConsentimiento(false);
-                if (r.error) {
-                  // No se marca la casilla si no quedo constancia: una casilla
-                  // marcada sin fila en la base es justo lo que no acredita nada.
-                  setError(r.error);
-                  return;
+                try {
+                  const r = await conTope(registrarConsentimientoBiometrico());
+                  if (r.error) {
+                    // No se marca la casilla si no quedo constancia: una casilla
+                    // marcada sin fila en la base es justo lo que no acredita nada.
+                    setError(r.error);
+                    return;
+                  }
+                  setConsiente(true);
+                } catch {
+                  setError("No pudimos confirmar tu autorización. Revisa tu conexión y marca la casilla otra vez.");
+                } finally {
+                  setGuardandoConsentimiento(false);
                 }
-                setConsiente(true);
               }}
               className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--brand)]"
             />
@@ -1177,6 +1195,8 @@ export function VerificationUpload({
                   <p className="text-xs text-indigo-400 animate-pulse">Procesando...</p>
                 ) : subido ? (
                   <p className="text-xs text-[color:var(--fg)]">Subido correctamente</p>
+                ) : status === "approved" ? (
+                  <p className="text-xs text-[color:var(--fg-dim)]">Ya la revisamos y la borramos por privacidad</p>
                 ) : (
                   <p className="text-xs text-[color:var(--danger)]">Documento requerido</p>
                 )}
@@ -1263,7 +1283,9 @@ export function VerificationUpload({
       {cambioPendiente && (
         <ConfirmacionDeCambio
           titulo={
-            cambioPendiente.destino === "foto"
+            cambioPendiente.destino === "subida"
+              ? "¿Estás seguro que quieres subir una foto nueva?"
+              : cambioPendiente.destino === "foto"
               ? "¿Estás seguro que quieres eliminar esta foto?"
               : `¿Estás seguro que quieres cambiar a ${
                   cambioPendiente.destino === "tipo"
@@ -1272,7 +1294,9 @@ export function VerificationUpload({
                 }?`
           }
           cuerpo={
-            cambioPendiente.destino === "foto"
+            cambioPendiente.destino === "subida"
+              ? "Perderás la insignia de verificado hasta que revisemos otra vez tus tres fotos."
+              : cambioPendiente.destino === "foto"
               ? "Tendrás que volver a subirla para completar tu verificación."
               : "Al hacerlo, eliminarás tus imágenes subidas y tendrás que volver a subirlas."
           }
@@ -1287,7 +1311,9 @@ export function VerificationUpload({
               : null
           }
           textoConfirmar={
-            cambioPendiente.destino === "foto"
+            cambioPendiente.destino === "subida"
+              ? "Sí, subir la foto"
+              : cambioPendiente.destino === "foto"
               ? "Sí, eliminar la foto"
               : "Sí, eliminar y cambiar"
           }
