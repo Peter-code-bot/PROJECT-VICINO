@@ -108,6 +108,16 @@ export default async function CitaDetailPage({ params }: PageProps) {
   const sePuedeCancelar = isUpcoming
     && `${cita.appointment_date} ${cita.appointment_start.slice(0, 5)}` > `${ahora.fecha} ${ahora.hora}`;
 
+  // Con un bloqueo de por medio el chat no acepta mensajes, y una cuenta suspendida
+  // no contesta. No se dice cual es: quien bloquea no tiene que quedar expuesto.
+  const hayQuePreguntar = isBuyer && isUpcoming && !product && !ubicacion;
+  let sinChat = false;
+  if (hayQuePreguntar) {
+    const { data, error: errorVeto } = await supabase.rpc("autor_vetado_para_mi", { p_autor: cita.seller_id });
+    if (errorVeto) Sentry.captureException(errorVeto, { tags: { surface: "cita", query: "autor_vetado_para_mi" } });
+    sinChat = data === true;
+  }
+
   // El destino de "Dejar resena", si es que existe algo que resenar.
   //
   // Se busca cuando la cita ya paso. No se espera a que este «completada»: nada
@@ -196,7 +206,8 @@ export default async function CitaDetailPage({ params }: PageProps) {
               {/* En pausa, oculta o borrada: a quien agendo, la base no le dice cual. */}
               <p className="text-sm text-muted-foreground">
                 Esta publicación ya no está visible.
-                {isBuyer && isUpcoming && !ubicacion && " Escríbele al vendedor para confirmar el lugar."}
+                {hayQuePreguntar && !sinChat && " Escríbele al vendedor para confirmar el lugar."}
+                {hayQuePreguntar && sinChat && sePuedeCancelar && " Si no sabes el lugar, puedes cancelar la cita."}
               </p>
             </div>
           </div>
