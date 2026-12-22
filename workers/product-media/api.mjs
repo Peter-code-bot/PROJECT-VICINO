@@ -84,7 +84,8 @@ export function createApi({ url, key, fetcher = fetch }) {
   async function job(id, signal) {
     if (!UUID.test(id)) throw new MediaError('INVALID_JOB');
     const rows = await jsonResponse(await request(`/rest/v1/media_processing_jobs?id=eq.${id}&select=*`, {}, signal));
-    if (!Array.isArray(rows) || rows.length !== 1) throw new MediaError('JOB_NOT_FOUND');
+    if (!Array.isArray(rows) || rows.length > 1) throw new MediaError('INVALID_RESPONSE');
+    if (!rows.length) throw new MediaError('JOB_NOT_FOUND');
     return rows[0];
   }
   async function garbage(signal) {

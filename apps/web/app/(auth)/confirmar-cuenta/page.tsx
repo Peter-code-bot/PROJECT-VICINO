@@ -17,8 +17,8 @@ export default async function ConfirmarCuentaPage({ searchParams }: { searchPara
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(rutaConfirmacionCuenta(destino))}`);
-  // Borrar la cuenta no espera a las casillas. Por aqui pasa quien inicia sesion
-  // desde la pagina de la baja.
+  // Borrar la cuenta no espera a las casillas. Por aqui pasa quien vuelve de
+  // identificarse con Google o con Apple para terminar la baja.
   if (destino.split(/[?#]/, 1)[0] === "/eliminar-cuenta") redirect(destino);
   const { data, error } = await supabase.rpc("estado_confirmacion_legal");
   const state = legalStateSchema.safeParse(data);
