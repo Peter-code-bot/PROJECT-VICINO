@@ -13,13 +13,14 @@
  */
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
-import { FCM_TOKEN_DEEP_LINK_PREFIX } from "@/lib/auth/deep-link-constants";
+import { codigoYaUsado } from "@/lib/auth/codigos-usados";
+import { esRegresoDeAuth, FCM_TOKEN_DEEP_LINK_PREFIX } from "@/lib/auth/deep-link-constants";
 
 export interface EnlaceNativo {
   url: string;
   /**
-   * false: lo acaban de tocar. true: solo lo dice getLaunchUrl(), que repite el
-   * mismo despues de cada recarga.
+   * false: acaba de llegar, porque lo tocaron o porque Android recreo la app con
+   * el. true: solo lo dice getLaunchUrl(), que repite el mismo tras cada recarga.
    */
   deArranque: boolean;
 }
@@ -29,11 +30,15 @@ type Oyente = (enlace: EnlaceNativo) => void;
 let oyentes: readonly Oyente[] = [];
 let escuchando = false;
 let arranqueLeido = false;
-/** El ultimo que llego antes de saber con cual arranco la app. */
-let enEspera: string | undefined;
+/** Los que llegaron antes de saber con cual arranco la app, en orden. */
+let enEspera: readonly string[] = [];
 
-/** El nombre es de cuando solo lo usaba Auth: cambiarlo repetiria enlaces en las apps abiertas al publicar. */
+/**
+ * Los dos nombres que usaba la web de antes, el de Auth y el de los enlaces a una
+ * pagina: sin ellos, al publicar esto cada app abierta repetiria su enlace.
+ */
 const claveDeAtendido = (url: string) => `vicino:auth-regreso:${url}`;
+const PAGINA_DE_ARRANQUE_DE_ANTES = "vicino:launch-url-consumida";
 
 /**
  * Si este enlace ya se abrio. Se recuerda mientras viva el WebView; un arranque
@@ -41,7 +46,8 @@ const claveDeAtendido = (url: string) => `vicino:auth-regreso:${url}`;
  */
 function yaAtendido(url: string): boolean {
   try {
-    return sessionStorage.getItem(claveDeAtendido(url)) !== null;
+    return sessionStorage.getItem(claveDeAtendido(url)) !== null
+      || sessionStorage.getItem(PAGINA_DE_ARRANQUE_DE_ANTES) === url;
   } catch {
     return false;
   }
@@ -58,6 +64,31 @@ export function anotarAtendido(url: string): void {
 const esEnlace = (url: string | undefined): url is string =>
   url !== undefined && !url.startsWith(FCM_TOKEN_DEEP_LINK_PREFIX);
 
+/** Lo que trae un regreso de Auth. De un enlace a una pagina, nada. */
+function deAuth(url: string, parametro: "code" | "error"): string | null {
+  if (!esRegresoDeAuth(url)) return null;
+  try {
+    return new URL(url).searchParams.get(parametro);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * De los que esperaban, el que se abre: el ultimo que tocaron. Salvo dos toques al
+ * mismo correo: el primero trae el codigo y el segundo, el aviso de que ese enlace
+ * ya se uso. Ahi vale el codigo, que no vuelve por tocar otra vez.
+ */
+function elegir(enlaces: readonly string[]): string | undefined {
+  const ultimo = enlaces.at(-1);
+  if (ultimo === undefined || deAuth(ultimo, "error") === null) return ultimo;
+  const conCodigoNuevo = enlaces.filter((url) => {
+    const code = deAuth(url, "code");
+    return code !== null && !codigoYaUsado(code);
+  });
+  return conCodigoNuevo.at(-1) ?? ultimo;
+}
+
 function repartir(enlace: EnlaceNativo): void {
   for (const oyente of oyentes) oyente(enlace);
 }
@@ -66,20 +97,20 @@ async function escuchar(): Promise<void> {
   void App.addListener("appUrlOpen", ({ url }) => {
     if (!esEnlace(url)) return;
     if (arranqueLeido) repartir({ url, deArranque: false });
-    else enEspera = url;
+    else enEspera = [...enEspera, url];
   });
   // El puente contesta en orden: con esta respuesta ya llegaron los guardados.
   const arranque = await App.getLaunchUrl().then((respuesta) => respuesta?.url, () => undefined);
   arranqueLeido = true;
 
-  if (enEspera !== undefined) {
-    // Al recrear la app, Android entrega el enlace que la creo y detras el que
-    // tocaron. El viejo ya tuvo su turno: que no vuelva en la recarga siguiente.
-    if (esEnlace(arranque) && arranque !== enEspera) anotarAtendido(arranque);
-    repartir({ url: enEspera, deArranque: false });
-  } else if (esEnlace(arranque) && !yaAtendido(arranque)) {
-    repartir({ url: arranque, deArranque: true });
-  }
+  // El de arranque va delante: en Android es el que creo la app, y el que tocaron
+  // llega detras.
+  const pendientes = esEnlace(arranque) && !yaAtendido(arranque) ? [arranque, ...enEspera] : enEspera;
+  const elegido = elegir(pendientes);
+  if (elegido === undefined) return;
+  // Los demas ya tuvieron su turno: que ninguno vuelva en la recarga siguiente.
+  for (const otro of pendientes) if (otro !== elegido) anotarAtendido(otro);
+  repartir({ url: elegido, deArranque: !enEspera.includes(elegido) });
 }
 
 /**

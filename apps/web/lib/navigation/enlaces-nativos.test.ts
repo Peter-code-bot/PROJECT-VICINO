@@ -307,6 +307,14 @@ function telefono(plataforma: Plataforma, { cuenta, guarda = true }: { cuenta?: 
       if (tocan !== undefined) nativo.abrir(tocan);
       await cargar("/");
     },
+    /** Sigue abierta desde antes de publicar esto: la web de entonces ya abrio `nacioCon`, y lo dejo `anotado`. */
+    async seguirAbierta({ nacioCon, anotado, en }: { nacioCon: string; anotado: readonly [string, string]; en: string }): Promise<void> {
+      nativo.crear(nacioCon);
+      await nativo.App.addListener("appUrlOpen", () => {});
+      sessionStorage = almacen(guarda);
+      sessionStorage.setItem(...anotado);
+      await cargar(en);
+    },
     /** Tocan un enlace con la app viva. */
     async tocar(url: string): Promise<void> {
       nativo.abrir(url);
@@ -342,16 +350,38 @@ for (const [enlace, url, destino] of [
 }
 
 test("Android recrea la app con el enlace de la primera vez: gana el que acaban de tocar, y el viejo no vuelve", async () => {
-  for (const viejo of [PRIVACIDAD, BUENO]) {
+  // El codigo, tambien sin anotar: el que canjeo la web de antes de publicar esto.
+  for (const [viejo, loAbrioEstaWeb, canjes] of [[PRIVACIDAD, true, []], [BUENO, true, ["uno"]], [BUENO, false, []]] as const) {
     const app = telefono("android");
+    if (loAbrioEstaWeb) await app.nacer({ creadaCon: viejo });
     await app.nacer({ creadaCon: viejo, tocan: TERMINOS });
-    assert.deepEqual(app.cargas, ["/", "/terminos"]);
-    assert.deepEqual(app.canjes, []);
+    assert.deepEqual(app.cargas.slice(-2), ["/", "/terminos"]);
+    assert.deepEqual(app.canjes, canjes);
 
     await app.cargar("/chat");
     assert.equal(app.ruta, "/chat");
-    assert.deepEqual(app.canjes, []);
+    assert.deepEqual(app.canjes, canjes);
   }
+});
+
+test("dos toques al mismo correo mientras abre la app: vale el codigo del primero, no el aviso del segundo", async () => {
+  for (const plataforma of ["android", "ios"] as const) {
+    const app = telefono(plataforma);
+    await app.nacer({ creadaCon: BUENO, tocan: VENCIDO });
+    assert.deepEqual(app.canjes, ["uno"], plataforma);
+    assert.match(app.ruta, CONTRASENA_NUEVA, plataforma);
+
+    await app.recargar();
+    assert.match(app.ruta, CONTRASENA_NUEVA, plataforma);
+  }
+});
+
+test("Android recrea la app con un codigo ya usado y tocan un enlace vencido: se explica", async () => {
+  const app = telefono("android");
+  await app.nacer({ creadaCon: BUENO });
+  await app.nacer({ creadaCon: BUENO, tocan: VENCIDO });
+  assert.deepEqual(app.canjes, ["uno"]);
+  assert.match(app.ruta, EXPLICA_QUE_VENCIO);
 });
 
 test("el enlace que abre la app se abre una vez, aunque despues recargue", async () => {
@@ -362,6 +392,18 @@ test("el enlace que abre la app se abre una vez, aunque despues recargue", async
 
     await app.cargar("/chat");
     assert.equal(app.ruta, "/chat", plataforma);
+  }
+});
+
+test("al publicar esto, una app que sigue abierta no repite el enlace que ya abrio la web de antes", async () => {
+  for (const [nacioCon, anotado] of [
+    [PRIVACIDAD, ["vicino:launch-url-consumida", PRIVACIDAD]],
+    [VENCIDO, [`vicino:auth-regreso:${VENCIDO}`, "1"]],
+  ] as const) {
+    const app = telefono("android");
+    await app.seguirAbierta({ nacioCon, anotado, en: "/chat" });
+    assert.deepEqual(app.cargas, ["/chat"]);
+    assert.deepEqual(app.saltos, []);
   }
 });
 

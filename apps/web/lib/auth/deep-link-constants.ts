@@ -12,7 +12,7 @@
  *      semantics: the URL Supabase emits matches exactly).
  *
  *   2. components/capacitor-init.tsx -- uses the value as a PREFIX
- *      against incoming deep-link URLs (startsWith). The actual
+ *      against incoming deep-link URLs (esRegresoDeAuth, below). The actual
  *      delivered URL is `vicino://auth/callback?code=...`, so prefix
  *      matching against `vicino://auth/callback` correctly matches.
  *      It opens the links to pages and DEFERS OAuth callback URLs to
@@ -34,6 +34,11 @@
  * contract.
  */
 export const OAUTH_DEEP_LINK_CALLBACK = "vicino://auth/callback";
+
+/** Un regreso de Auth: el de Google, por el esquema propio, o el de un correo. */
+export function esRegresoDeAuth(url: string): boolean {
+  return url.startsWith(OAUTH_DEEP_LINK_CALLBACK) || url.startsWith("https://vicinomarket.com/auth/callback");
+}
 
 /**
  * Internal deep-link prefix used by the iOS FCM push-token bridge ("Plan C") of

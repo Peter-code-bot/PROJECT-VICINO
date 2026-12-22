@@ -53,6 +53,10 @@ subscriber (`CapacitorInit` and `OAuthUrlListener`). `App.getLaunchUrl()` repeat
 link after every reload, so it SHALL be handed out only when no event brought a link and
 that link was not opened before.
 
+When several links were waiting, the system SHALL open the last one the user tapped, and
+the others SHALL NOT come back after a reload. One exception: an Auth error link never wins
+over a `code` that nobody tried to exchange yet.
+
 ### Scenario: Android had closed the app in the background
 
 - GIVEN Android killed the app while it was in the background
@@ -66,6 +70,14 @@ that link was not opened before.
 - WHEN Android recreates the app from the recents list and delivers that link again
 - THEN the code is not exchanged again and no error is shown
 - AND the PKCE verifier of an email requested in the meantime is kept, so its link still works
+
+### Scenario: The user taps the same email twice while the app is starting
+
+- GIVEN the first tap brings a `code` and the second one `error_code=otp_expired`, because
+  that email link was already used
+- WHEN the page starts listening
+- THEN the `code` is exchanged and the user reaches the new-password screen
+- AND the expired notice is not shown, not even after a reload
 
 ---
 

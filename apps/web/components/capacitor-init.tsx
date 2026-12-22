@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { OAUTH_DEEP_LINK_CALLBACK } from "@/lib/auth/deep-link-constants";
+import { esRegresoDeAuth } from "@/lib/auth/deep-link-constants";
 import { destinoDeEnlace } from "@/lib/navigation/destino-enlace";
 import { anotarAtendido, escucharEnlaces, type EnlaceNativo } from "@/lib/navigation/enlaces-nativos";
 
@@ -43,7 +43,7 @@ let lastBackPress = 0;
 function abrirPagina({ url, deArranque }: EnlaceNativo): void {
   // Los regresos de Auth son de OAuthUrlListener: navegar aqui les quitaria el
   // ?code= del query string.
-  if (url.startsWith(OAUTH_DEEP_LINK_CALLBACK) || url.startsWith("https://vicinomarket.com/auth/callback")) return;
+  if (esRegresoDeAuth(url)) return;
 
   anotarAtendido(url);
   // Ruta + query + hash completos: con la app en /perfil, un enlace a
