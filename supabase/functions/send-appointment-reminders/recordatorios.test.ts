@@ -96,7 +96,7 @@ test("1 dia: de 22:00 a 8:00 no suena; el de madrugada espera a las 8:00 y el de
   // Hora de la cita del 22, y cuando toca su aviso el 21: desde la primera hora hasta la segunda.
   const casos: Array<[string, string, string]> = [
     ["00:00", "08:00", "09:00"],
-    ["01:00", "08:00", "09:00"], // antes sonaba a la 1 de la madrugada
+    ["01:00", "08:00", "09:00"], // antes sonaba a medianoche
     ["07:59", "08:00", "09:00"],
     ["08:30", "08:00", "09:30"],
     ["09:00", "08:01", "10:00"],
