@@ -18,11 +18,11 @@
  *
  * Los metodos no usan `this`: se pueden pasar sueltos.
  */
-import * as Sentry from "@sentry/nextjs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatAttachment } from "@vicino/shared";
 import { z } from "zod";
 import { SesionDeCuentaNoDisponible } from "@/lib/cuentas/llavero";
+import { reportarMensaje } from "@/lib/observability/reportar";
 import type { Database } from "@/types/database.types";
 import { mensajesAnteriores, type ResultadoAnteriores } from "./nucleos/anteriores";
 import type { ResultadoEnviar } from "./nucleos/enviar";
@@ -68,11 +68,12 @@ type NombreAccion = CuerpoDeLaRuta["accion"] | "anteriores";
 /**
  * Un `warning` por accion rechazada: solo la accion y el estado del llavero o
  * el status HTTP, en etiquetas. Sin `extra`: ni tokens, ni ids, ni texto del chat.
+ * Corre en el navegador, tambien en la app nativa: por eso reportarMensaje.
  */
 function reportarRechazo(accion: NombreAccion, causa: { estado: string } | { status: number }): void {
   const tags = "estado" in causa ? { accion, estado: causa.estado } : { accion, status: String(causa.status) };
   try {
-    Sentry.captureMessage(MENSAJE_RECHAZO, { level: "warning", tags });
+    reportarMensaje(MENSAJE_RECHAZO, { level: "warning", tags });
   } catch {
     // Reportar nunca cambia lo que recibe quien llama: un SDK que lanza se calla.
   }

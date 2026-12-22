@@ -1,4 +1,5 @@
 import { filaDeChat, type FilaDeChat } from "./fila-de-chat";
+import type { FilaDeWhatsApp } from "./fila-de-whatsapp";
 import type { ChatDeLista } from "./lista-core";
 
 export type { FilaDeChat } from "./fila-de-chat";
@@ -14,11 +15,16 @@ export interface CuentaDeBandeja {
 
 /** Una fila de la bandeja: la fila del chat mas la cuenta con la que se ve. */
 export interface FilaDeBandeja {
-  /** `<userId de la cuenta>:<chatId>`: unica en toda la bandeja. */
+  /**
+   * `<userId de la cuenta>:<chatId>`: unica en toda la bandeja. Las de
+   * WhatsApp llevan `<userId>:wa:<id>`, para no chocar con un chat.
+   */
   llave: string;
   cuenta: CuentaDeBandeja;
   esActiva: boolean;
-  fila: FilaDeChat;
+  /** Decide a que hilo abre la fila y si tiene menu (chat-item-card.tsx). */
+  origen: "vicino" | "whatsapp";
+  fila: FilaDeChat & Partial<Pick<FilaDeWhatsApp, "vistaPrevia">>;
 }
 
 export interface Bandeja {
@@ -55,11 +61,17 @@ function pesaMas(a: CuentaDeBandeja, b: CuentaDeBandeja, activa: string): boolea
  *
  * Una cuenta sin lista (cargando o con error) simplemente no aporta filas, y
  * una lista de una cuenta que ya no esta en `cuentas` se ignora.
+ *
+ * `whatsappDeActiva` son las conversaciones del numero conectado de la activa:
+ * filas suyas, intercaladas por fecha y sumadas a sus no leidos, igual que en
+ * la lista de una cuenta. Las de una dormida no salen: su hilo se abre y se
+ * contesta con la sesion de la cookie.
  */
 export function unirBandeja(
   listas: ReadonlyMap<string, readonly ChatDeLista[]>,
   activa: string,
   cuentas: readonly CuentaDeBandeja[],
+  whatsappDeActiva: readonly FilaDeWhatsApp[] = [],
 ): Bandeja {
   const porId = new Map(cuentas.map((cuenta) => [cuenta.userId, cuenta] as const));
 
@@ -74,18 +86,28 @@ export function unirBandeja(
     }
   }
 
-  const filas: FilaDeBandeja[] = [...ganadoras.values()]
-    .map(({ cuenta, chat }) => ({
-      llave: `${cuenta.userId}:${chat.id}`,
-      cuenta,
-      esActiva: cuenta.userId === activa,
-      fila: filaDeChat(chat, cuenta.userId),
-    }))
-    .sort((a, b) => {
-      const diferencia = instante(b.fila.updated_at) - instante(a.fila.updated_at);
-      if (diferencia !== 0 && !Number.isNaN(diferencia)) return diferencia;
-      return a.llave < b.llave ? -1 : a.llave > b.llave ? 1 : 0;
-    });
+  const deVicino = [...ganadoras.values()].map(({ cuenta, chat }): FilaDeBandeja => ({
+    llave: `${cuenta.userId}:${chat.id}`,
+    cuenta,
+    esActiva: cuenta.userId === activa,
+    origen: "vicino",
+    fila: filaDeChat(chat, cuenta.userId),
+  }));
+  const cuentaActiva = porId.get(activa);
+  const deWhatsApp = cuentaActiva
+    ? whatsappDeActiva.map((fila): FilaDeBandeja => ({
+        llave: `${activa}:wa:${fila.id}`,
+        cuenta: cuentaActiva,
+        esActiva: true,
+        origen: "whatsapp",
+        fila,
+      }))
+    : [];
+  const filas = [...deVicino, ...deWhatsApp].sort((a, b) => {
+    const diferencia = instante(b.fila.updated_at) - instante(a.fila.updated_at);
+    if (diferencia !== 0 && !Number.isNaN(diferencia)) return diferencia;
+    return a.llave < b.llave ? -1 : a.llave > b.llave ? 1 : 0;
+  });
 
   const noLeidos = new Map<string, number>();
   for (const userId of listas.keys()) {

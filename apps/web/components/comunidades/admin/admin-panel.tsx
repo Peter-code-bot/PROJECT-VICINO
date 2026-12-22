@@ -27,6 +27,7 @@ import { MoverCentroSheet } from "./mover-centro-sheet";
 import { ModeradoresPanel } from "./moderadores-panel";
 import { SolicitudesCola } from "./solicitudes-cola";
 import { CommunityIdentityEditor } from "./community-identity-editor";
+import { EliminarComunidad } from "./eliminar-comunidad";
 
 interface AdminPanelProps {
   detalle: DetalleComunidad;
@@ -65,8 +66,9 @@ function Seccion({
 }
 
 /**
- * Administracion de una comunidad. El owner ve todo; un moderador solo la
- * cola de solicitudes (decision 5), los enlaces de invitacion y los eventos.
+ * Administracion de una comunidad. El owner ve todo, incluido "Eliminar
+ * comunidad" al final; un moderador solo la cola de solicitudes (decision 5),
+ * los enlaces de invitacion y los eventos.
  * El nombre no se edita: es inmutable (decision 1).
  */
 export function AdminPanel({
@@ -120,6 +122,9 @@ export function AdminPanel({
     }
     setPrivada(r.data.es_privada);
     toast.success(r.data.es_privada ? "La comunidad ahora es privada" : "La comunidad ahora es pública");
+    // Siendo publica, la pagina no pidio solicitudes: se recarga para que la
+    // cola de una comunidad recien hecha privada no salga vacia.
+    router.refresh();
   }
 
   return (
@@ -138,6 +143,9 @@ export function AdminPanel({
           texto="Quienes piden entrar. Tú y los moderadores pueden aceptar o rechazar."
         >
           <SolicitudesCola
+            // Cambia cuando el servidor ya sabe que es privada (tras el
+            // refresh) y la cola se vuelve a montar con sus solicitudes.
+            key={detalle.es_privada ? "servidor" : "local"}
             communityId={detalle.id}
             iniciales={solicitudes.items}
             cursor={solicitudes.cursor}
@@ -282,6 +290,10 @@ export function AdminPanel({
               topeModeradores={topeModeradores}
               error={miembros.error}
             />
+          </Seccion>
+
+          <Seccion titulo="Eliminar comunidad" texto="Solo tú puedes hacerlo, porque administras la comunidad.">
+            <EliminarComunidad communityId={detalle.id} nombre={detalle.nombre} />
           </Seccion>
         </>
       )}

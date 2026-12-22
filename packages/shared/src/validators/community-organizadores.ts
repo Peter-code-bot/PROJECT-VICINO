@@ -188,6 +188,21 @@ export const fijarPublicacionSchema = z.object({
   fijar: z.boolean(),
 });
 
+/** Estado deseado de una guardada personal de comunidad. */
+export const guardarPublicacionSchema = z.object({
+  postId: uuid,
+  guardada: z.boolean(),
+});
+
+/** Cursor de guardado (el instante puede llevar offset de PostgreSQL). */
+export const publicacionesGuardadasSchema = z.object({
+  cursor: z.object({
+    time: z.iso.datetime({ offset: true }),
+    id: uuid,
+  }).nullable(),
+  limit: z.number().int().min(1).max(30).default(30),
+});
+
 /** expulsar_miembro_comunidad(p_community_id, p_user_id, p_vetar). */
 export const expulsarMiembroSchema = z.object({
   communityId: uuid,

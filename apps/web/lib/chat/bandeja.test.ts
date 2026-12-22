@@ -14,6 +14,7 @@ import {
   type FilaDeBandeja,
 } from "./bandeja";
 import type { ChatDeLista } from "./lista-core";
+import type { FilaDeWhatsApp } from "./fila-de-whatsapp";
 
 const A = "aaaaaaaa-0000-4000-8000-000000000001";
 const B = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -275,4 +276,74 @@ test("no muta lo que recibe", () => {
   const antes = JSON.stringify(listaA);
   unirBandeja(lista([A, listaA]), A, [cuenta(A, 1)]);
   assert.equal(JSON.stringify(listaA), antes);
+});
+
+/** Una conversacion de WhatsApp de la activa, ya como fila (filaDeWhatsApp). */
+const deWhatsApp = (id: string, updated_at: string | null, unread = 0): FilaDeWhatsApp => ({
+  id,
+  updated_at,
+  otherUser: { id: "5212220000001", nombre: "+5212220000001", foto: null },
+  unread,
+  productoTitulo: null,
+  vistaPrevia: "Hola",
+});
+
+test("las conversaciones de WhatsApp de la activa se intercalan por fecha con los chats de todas", () => {
+  const bandeja = unirBandeja(
+    lista([A, [chat("a1", "2026-12-01T10:00:00Z", A, X)]], [B, [chat("b1", "2026-12-01T12:00:00Z", B, X)]]),
+    A,
+    [cuenta(A, 2), cuenta(B, 1)],
+    [deWhatsApp("w1", "2026-12-01T11:00:00Z"), deWhatsApp("w2", null)],
+  );
+  assert.deepEqual(bandeja.filas.map((f) => f.fila.id), ["b1", "w1", "a1", "w2"]);
+  assert.deepEqual(bandeja.filas.map((f) => f.origen), ["vicino", "whatsapp", "vicino", "whatsapp"]);
+  const w1 = en(bandeja.filas, 1);
+  assert.equal(w1.cuenta.userId, A);
+  assert.equal(w1.esActiva, true);
+  assert.equal(w1.fila.vistaPrevia, "Hola");
+});
+
+test("los no leidos de WhatsApp suman en la activa y en el total", () => {
+  const bandeja = unirBandeja(
+    lista(
+      [A, [chat("a1", "2026-12-01T10:00:00Z", A, X, { comprador: 1 })]],
+      [B, [chat("b1", "2026-12-01T12:00:00Z", B, X, { comprador: 4 })]],
+    ),
+    A,
+    [cuenta(A, 2), cuenta(B, 1)],
+    [deWhatsApp("w1", "2026-12-01T11:00:00Z", 2)],
+  );
+  assert.equal(bandeja.noLeidos.get(A), 3);
+  assert.equal(bandeja.noLeidos.get(B), 4);
+  assert.equal(bandeja.total, 7);
+});
+
+test("WhatsApp sale en «Todas» y en el filtro de la activa, no en el de una dormida", () => {
+  const bandeja = unirBandeja(
+    lista([A, []], [B, [chat("b1", "2026-12-01T12:00:00Z", B, X)]]),
+    A,
+    [cuenta(A, 2), cuenta(B, 1)],
+    [deWhatsApp("w1", "2026-12-01T11:00:00Z")],
+  );
+  assert.deepEqual(filasDe(bandeja, "todas").map((f) => f.fila.id), ["b1", "w1"]);
+  assert.deepEqual(filasDe(bandeja, A).map((f) => f.fila.id), ["w1"]);
+  assert.deepEqual(filasDe(bandeja, B).map((f) => f.fila.id), ["b1"]);
+});
+
+test("una conversacion de WhatsApp y un chat con el mismo id no chocan", () => {
+  const bandeja = unirBandeja(
+    lista([A, [chat("igual", "2026-12-01T10:00:00Z", A, X)]]),
+    A,
+    [cuenta(A, 1)],
+    [deWhatsApp("igual", "2026-12-01T10:00:00Z")],
+  );
+  // A igual fecha gana el chat de VICINO, como en la lista de una cuenta (mezclarPorFecha).
+  assert.deepEqual(bandeja.filas.map((f) => f.llave), [`${A}:igual`, `${A}:wa:igual`]);
+});
+
+test("sin conversaciones de WhatsApp la bandeja solo lleva los chats de VICINO", () => {
+  const entrada = lista([A, [chat("a1", "2026-12-01T10:00:00Z", A, X, { comprador: 1 })]]);
+  for (const bandeja of [unirBandeja(entrada, A, [cuenta(A, 1)]), unirBandeja(entrada, A, [cuenta(A, 1)], [])]) {
+    assert.deepEqual(bandeja.filas.map((f) => [f.llave, f.origen, f.fila.vistaPrevia]), [[`${A}:a1`, "vicino", undefined]]);
+  }
 });

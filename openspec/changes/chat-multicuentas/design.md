@@ -104,7 +104,8 @@ Supabase por cuenta. Sus tokens los renueva un solo dueño: el llavero.
   `avisos-todas-las-cuentas`, con esbozo al final de este documento.
 - Iniciar una conversación nueva como otra cuenta, desde un producto o un
   perfil.
-- La bandeja omnicanal (b) y el PR #98.
+- La bandeja omnicanal (b): Instagram, Messenger y el WhatsApp de una cuenta
+  dormida. El de la cuenta activa ya sale en la misma lista (#98, #170 y D17).
 - Los huecos de seguridad del chat que ya existían. Se listan en «Seguridad»
   como seguimiento aparte.
 - Escritorio: la misma bandeja funciona a 1280 px. No hay diseño de dos
@@ -414,13 +415,14 @@ El lado del navegador ya maneja todos estos estados.
 
 ### D11. La bandeja une, ordena y deduplica en una función pura
 
-`unirBandeja(listasPorCuenta, activa, cuentas)` (`lib/chat/bandeja.ts`):
+`unirBandeja(listasPorCuenta, activa, cuentas, whatsappDeActiva)`
 
 - Ordena por `updated_at`, de más nuevo a más viejo.
 - Etiqueta cada fila con su cuenta.
 - Usa la llave `<cuenta>:<chatId>`.
 - Deduplica un chat entre dos cuentas del teléfono (D12).
 - Suma los no leídos por cuenta y el total.
+- Intercala las conversaciones de WhatsApp de la activa (D17).
 
 Se prueba sin red.
 
@@ -494,6 +496,31 @@ se cambia de cuenta.
   la URL de producción, así que la prueba en la APK llega cuando se enciende
   en producción (paso 3 del orden de entrega, en «Migration Plan»).
 - **Encenderlo y apagarlo** requiere un redeploy.
+
+### D17. WhatsApp en la bandeja: solo el de la cuenta activa (21-dic)
+
+Al fusionar `master`, `/chat` ya mezclaba los chats de VICINO con las
+conversaciones de WhatsApp del negocio (#98 y #170, tras
+`NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP`). La bandeja unificada las conserva: si
+no, desaparecerían de `/chat` para quien tiene varias cuentas.
+
+- **Qué entra.** Las conversaciones del número conectado de la cuenta activa
+  son filas suyas: van por fecha entre los chats de todas las cuentas, salen
+  bajo «Todas» y bajo su filtro, y suman a sus no leídos. La llave es
+  `<cuenta>:wa:<id>`, para no chocar con un chat.
+- **Cómo se ve.** Con su etiqueta «WhatsApp», la línea «Para <cuenta> ·
+  <último mensaje>» y sin menú, porque estas conversaciones no se ocultan.
+  `filaDeWhatsApp` arma la fila para la bandeja y para la lista de una cuenta.
+- **Qué no entra.** Las de una cuenta dormida, ni en la lista ni en los
+  contadores. El hilo `/chat/whatsapp/<id>` y sus acciones usan la sesión de la
+  cookie, así que esa fila abriría un 404. Para verlas se cambia de cuenta,
+  como hoy. Abrirlas como la otra cuenta pide su propio cascarón y su ruta
+  Bearer (como D8 y D9), y va en (b).
+- **A 375 px** la etiqueta, la hora y el globo dejan pocas letras para el
+  nombre. Es la cabecera de #170 más el globo de la bandeja; queda para la
+  revisión visual.
+
+Decidida por recomendación el 21-dic; la revisan Pedro y Alejandro.
 
 ## Risks / Trade-offs
 
@@ -667,6 +694,7 @@ se cambia de cuenta.
 - `lib/cuentas/candado.ts`, `llavero.ts` y `cliente-de-cuenta.ts`, cada uno
   con su `.test.ts`.
 - `lib/chat/lista-core.ts`, `cargar-chat.ts`, `bandeja.ts`,
+  `fila-de-whatsapp.ts`,
   `identidad-bearer.ts` y `nucleos/{enviar,marcar-leido,ocultar,anteriores,no-leidos}.ts`,
   con sus pruebas.
 - `app/api/chat/como/route.ts`. Su prueba de servidor va en

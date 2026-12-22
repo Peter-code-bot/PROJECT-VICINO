@@ -33,6 +33,18 @@ account's own session.
 - **THEN** the chat appears once
 - **AND** it belongs to the active account if the active account is a participant, otherwise to the stored participant with the most recent `ultimoUso`
 
+#### Scenario: WhatsApp conversations of the active account
+
+- **WHEN** `NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP` is `"1"`, the active account A has a connected WhatsApp number and the device also holds dormant account B
+- **THEN** A's WhatsApp conversations appear among the rows by the date of their last message, each with the "WhatsApp" label, without a menu, and opening `/chat/whatsapp/<id>`
+- **AND** they appear under "Todas" and "<A>", never under "<B>"
+- **AND** their unread messages add to "<A>" and to "Todas"
+
+#### Scenario: WhatsApp conversations of a dormant account
+
+- **WHEN** dormant account B has a connected WhatsApp number
+- **THEN** B's WhatsApp conversations appear neither in the inbox nor in its counters until the user switches to B
+
 #### Scenario: Hidden chats stay hidden per account
 
 - **WHEN** account B has hidden a chat (`oculto_para_*`)

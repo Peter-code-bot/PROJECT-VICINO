@@ -27,6 +27,9 @@
  *       (Storage.setItem and removeItem of vicino_cuentas_v1), so the inbox is not
  *       unmounted before it can notify. The real app never does that.
  *   2   the skeleton follows the filter.
+ *   9   the active account's WhatsApp conversations: interleaved by date, with
+ *       their own label and thread, without a menu, and counted in «Todas» and in
+ *       the active account's filter, never in a dormant one's.
  *   R65 navigator.locks rejects before it runs the task: the dormant account still
  *       loads through the per-tab fallback and Sentry receives candado_rechazo
  *       once. This is the only committed browser check that reaches the real lock
@@ -47,11 +50,12 @@
  * WHAT IT DEPENDS ON. It bundles real sources from strings that tsc does not
  * check. Whoever changes any of these must run it:
  *   - components/chat/bandeja-unificada.tsx: props activa, chatsDeActiva,
- *     alOcultarDeActiva, alVencida and vacio; the texts «No pudimos cargar los
+ *     whatsappDeActiva, alOcultarDeActiva, alVencida and vacio; the texts «No pudimos cargar los
  *     chats de <cuenta>. Reintentando.», «Cargando tus chats», «Para <cuenta> · »,
  *     «Chat general»; the role=group aria-label «Filtrar por cuenta»;
  *   - app/(marketplace)/chat/chat-item-card.tsx (its ./actions import is replaced
- *     by a stub with hideChat) and the row link /chat/<id>;
+ *     by a stub with hideChat) and the row links /chat/<id> and
+ *     /chat/whatsapp/<id>;
  *   - hooks/use-no-leidos-cuentas.ts: NoLeidosCuentasContext with { porCuenta,
  *     revision } (a Map of userId to a counter);
  *   - lib/cuentas (boveda key vicino_cuentas_v1, llavero, candado, puertos,
@@ -59,7 +63,8 @@
  *   - the endpoints it fakes: PostgREST /rest/v1/chats and /auth/v1/token;
  *   - the module paths it replaces by string: next/navigation, next/link,
  *     next/image and @sentry/nextjs (captureException and captureMessage are kept
- *     in window.__sentry).
+ *     in window.__sentry; getClient answers, or lib/observability/reportar would
+ *     look for the native app's SDK and the notice would be lost).
  *
  * A scenario that no longer holds is a finding, not something to delete.
  */
@@ -122,8 +127,14 @@ async function main() {
     // Y uno sin producto.
     chat("c4", PEDRO, LUPE, "2026-12-05T18:00:00Z", 0, 0, null),
   ];
-  const BOVEDA = [
-    { userId: A, email: "pedro@correo.invalid", nombre: "Pedro", username: null, foto: null, accessToken: jwt(A), refreshToken: "r-a", ultimoUso: 2000 },
+  // Las conversaciones de WhatsApp de A, ya como filas (filaDeWhatsApp). El
+  // nombre y el mensaje son largos: a 375 px se recortan, no empujan la tarjeta.
+  const DE_WHATSAPP = [{
+    id: "w1", updated_at: "2026-12-06T10:50:00Z", unread: 2, productoTitulo: null,
+    otherUser: { id: "5212220000001", nombre: "María Fernanda de la Rosa", foto: null },
+    vistaPrevia: "¿Siguen abiertos? Quiero dos órdenes para llevar y una sin cebolla",
+  }];
+  const BOVEDA = [    { userId: A, email: "pedro@correo.invalid", nombre: "Pedro", username: null, foto: null, accessToken: jwt(A), refreshToken: "r-a", ultimoUso: 2000 },
     { userId: B, email: "lupe@correo.invalid", nombre: "Tacos Lupe", username: null, foto: null, accessToken: TOKEN_B, refreshToken: "r-b", ultimoUso: 1000 },
   ];
 
@@ -131,7 +142,7 @@ async function main() {
     "next/navigation": "export function useRouter(){return {refresh(){window.__refrescos=(window.__refrescos||0)+1},push(){},replace(){},prefetch(){}}} export function useSearchParams(){return new URLSearchParams()} export function usePathname(){return '/chat'}",
     "next/link": "import React from 'react'; export default function Link({href,children,prefetch,onClick,...resto}){return React.createElement('a',{href,...resto,onClick:(e)=>{if(onClick)onClick(e);e.preventDefault();window.__navego=href}},children)}",
     "next/image": "import React from 'react'; export default function Image({src,alt,width,height,sizes,...resto}){return React.createElement('img',{src,alt,width,height,...resto})}",
-    "@sentry/nextjs": "export function captureException(error,contexto){window.__sentry=(window.__sentry||[]).concat([{nombre:error&&error.name,codigo:error&&error.code,contexto}])} export function captureMessage(mensaje,contexto){window.__sentry=(window.__sentry||[]).concat([{mensaje,contexto}])} export function addBreadcrumb(){}",
+    "@sentry/nextjs": "export function captureException(error,contexto){window.__sentry=(window.__sentry||[]).concat([{nombre:error&&error.name,codigo:error&&error.code,contexto}])} export function captureMessage(mensaje,contexto){window.__sentry=(window.__sentry||[]).concat([{mensaje,contexto}])} export function addBreadcrumb(){} export function getClient(){return {}}",
     acciones: "export async function hideChat(){return {success:true}}",
   };
   const DE_LA_BASE = {
@@ -171,7 +182,7 @@ async function main() {
     return React.createElement(NoLeidosCuentasContext.Provider, { value: { porCuenta: new Map(), revision } },
       React.createElement("div", { id: "lista", className: "max-w-2xl mx-auto px-4 pt-2 pb-8 sm:pt-4" },
         React.createElement("h1", { className: "mb-5 font-heading text-2xl font-bold text-[color:var(--fg)]" }, "Mensajes"),
-        React.createElement(BandejaUnificada, { activa: d.A, chatsDeActiva: d.deA, alOcultarDeActiva,
+        React.createElement(BandejaUnificada, { activa: d.A, chatsDeActiva: d.deA, whatsappDeActiva: d.whatsapp, alOcultarDeActiva,
           alVencida, vacio: React.createElement("p", { id: "vacio" }, "Sin conversaciones") })));
   }
   createRoot(document.getElementById("root")).render(React.createElement(Arnes));
@@ -209,7 +220,7 @@ async function main() {
    * Abre la bandeja. `postgrest`: "retenida" deja cada peticion de B colgada
    * hasta soltarla desde aqui; si no, la funcion que contesta.
    */
-  async function abrir({ ancho = 375, alto = 812, deA = DE_A, postgrest, reloj = false, boveda = BOVEDA, authRechaza = false, authRefresca = false, locksRechaza = false }) {
+  async function abrir({ ancho = 375, alto = 812, deA = DE_A, whatsapp = [], postgrest, reloj = false, boveda = BOVEDA, authRechaza = false, authRefresca = false, locksRechaza = false }) {
     const authPeticiones = [];
     const contexto = await navegador.newContext({ viewport: { width: ancho, height: alto } });
     const pagina = await contexto.newPage();
@@ -254,7 +265,7 @@ async function main() {
     await pagina.evaluate(([boveda, datos]) => {
       window.localStorage.setItem("vicino_cuentas_v1", JSON.stringify(boveda));
       window.__datos = datos;
-    }, [boveda, { A, deA }]);
+    }, [boveda, { A, deA, whatsapp }]);
     await pagina.addStyleTag({ content: css });
     await pagina.addScriptTag({ content: js });
     const soltarTodas = (respuesta) => { for (const soltar of colgadas.splice(0)) soltar(respuesta); };
@@ -570,6 +581,55 @@ async function main() {
     comprobar(caso, consola.length === 0, `consola: ${consola.join(" | ")}`);
     comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
     await contexto.close();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Caso 9: WhatsApp (#170) en la bandeja. Las conversaciones del numero de la
+  // activa salen por fecha entre los chats, con su etiqueta y su propio hilo, sin
+  // menu, y solo bajo «Todas» y el filtro de la activa.
+  // ---------------------------------------------------------------------------
+  for (const [nombre, ancho, alto] of [["375x812", 375, 812], ["1280x800", 1280, 800]]) {
+    for (const tema of ["claro", "oscuro"]) {
+      const caso = `9 whatsapp de la activa ${nombre} ${tema}`;
+      const { contexto, pagina, consola, fuera } = await abrir({ ancho, alto, whatsapp: DE_WHATSAPP, postgrest: OK_B });
+      if (tema === "oscuro") await pagina.evaluate(() => document.documentElement.classList.add("dark"));
+      await pagina.waitForSelector('#lista a[href="/chat/c2"]', { timeout: 10_000 });
+      const enlaces = () => pagina.evaluate(() => [...document.querySelectorAll("#lista a")].map((a) => a.getAttribute("href")));
+      const filtrar = async (texto) => {
+        await pagina.locator('[role=group][aria-label="Filtrar por cuenta"] button', { hasText: texto }).click();
+        return enlaces();
+      };
+      const todas = await enlaces();
+      const filtros = await pagina.evaluate(() => [...document.querySelectorAll('[role=group][aria-label="Filtrar por cuenta"] button')].map((b) => b.getAttribute("aria-label")));
+      const fila = await pagina.evaluate(() => {
+        const a = document.querySelector('#lista a[href="/chat/whatsapp/w1"]');
+        if (!a) return null;
+        const marco = a.getBoundingClientRect();
+        const partes = [...a.querySelectorAll("span, p")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 1);
+        return {
+          vistaPrevia: a.querySelector("p")?.textContent ?? null,
+          etiqueta: [...a.querySelectorAll("span")].some((s) => s.textContent.trim() === "WhatsApp"),
+          menu: !!a.parentElement.querySelector('[aria-label="Opciones del chat"]'),
+          seSale: partes.some((r) => r.left < marco.left - 0.5 || r.right > marco.right + 0.5),
+        };
+      });
+      await pagina.screenshot({ path: path.join(salida, `item9-whatsapp-${nombre}-${tema}.png`), scale: "css" });
+      const enActiva = await filtrar("Pedro");
+      const enDormida = await filtrar("Tacos Lupe");
+      const anchoDePagina = await pagina.evaluate(() => document.documentElement.scrollWidth);
+      informe[caso] = { todas, filtros, fila, enActiva, enDormida, anchoDePagina, consola, fuera };
+      const W1 = "/chat/whatsapp/w1";
+      comprobar(caso, todas.join() === ["/chat/c2", W1, "/chat/c1", "/chat/c3", "/chat/c4"].join(), `orden en «Todas»: ${todas.join(", ")}`);
+      comprobar(caso, enActiva.join() === [W1, "/chat/c1"].join(), `filtro de la activa: ${enActiva.join(", ")}`);
+      comprobar(caso, !enDormida.includes(W1) && enDormida.length === 3, `filtro de la dormida: ${enDormida.join(", ")}`);
+      comprobar(caso, filtros.join(" | ") === "Todas, 8 no leídos | Pedro, 4 no leídos | Tacos Lupe, 4 no leídos", `contadores: ${filtros.join(" | ")}`);
+      comprobar(caso, fila?.vistaPrevia === `Para Pedro · ${DE_WHATSAPP[0].vistaPrevia}`, `vista previa: «${fila?.vistaPrevia}»`);
+      comprobar(caso, fila?.etiqueta && !fila.menu && !fila.seSale, `fila de WhatsApp: ${JSON.stringify(fila)}`);
+      comprobar(caso, anchoDePagina <= ancho, `la pagina mide ${anchoDePagina} px de ancho en una pantalla de ${ancho}`);
+      comprobar(caso, consola.length === 0, `consola: ${consola.join(" | ")}`);
+      comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
+      await contexto.close();
+    }
   }
 
   await navegador.close();

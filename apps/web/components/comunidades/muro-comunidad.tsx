@@ -65,6 +65,8 @@ interface MuroComunidadProps {
   initialFijadas?: PublicacionFijada[];
   /** El mando: "Fijar" y "Quitar de fijadas" en el menu de cada publicacion. */
   puedoFijar?: boolean;
+  onGuardada?: (postId: string, guardada: boolean) => void;
+  onBorrada?: (postId: string) => void;
 }
 
 /**
@@ -87,6 +89,8 @@ export function MuroComunidad({
   initialEventos,
   initialFijadas,
   puedoFijar = false,
+  onGuardada,
+  onBorrada,
 }: MuroComunidadProps) {
   const deComunidad = communityId !== null;
   // Eventos y fijadas se leen de los props SOLO al montar, como las
@@ -159,11 +163,11 @@ export function MuroComunidad({
    * devuelven tal cual y React no vuelve a pintar por ellas (el muro
    * unificado nunca tiene fijadas).
    */
-  function alCambiar(fresco: PostComunidad) {
-    setItems((prev) => prev.map((p) => (p.id === fresco.id ? fresco : p)));
+  function alCambiar(postId: string, cambios: Partial<PostComunidad>) {
+    setItems((prev) => prev.map((p) => (p.id === postId ? { ...p, ...cambios } : p)));
     setFijadas((prev) =>
-      prev.some((f) => f.id === fresco.id)
-        ? prev.map((f) => (f.id === fresco.id ? { ...f, ...fresco, fijada_at: f.fijada_at } : f))
+      prev.some((f) => f.id === postId)
+        ? prev.map((f) => (f.id === postId ? { ...f, ...cambios, fijada_at: f.fijada_at } : f))
         : prev,
     );
   }
@@ -171,6 +175,7 @@ export function MuroComunidad({
   function alBorrar(postId: string) {
     removeItem((p) => p.id === postId);
     setFijadas((prev) => (prev.some((f) => f.id === postId) ? prev.filter((f) => f.id !== postId) : prev));
+    onBorrada?.(postId);
   }
 
   /**
@@ -211,6 +216,7 @@ export function MuroComunidad({
       likes_count: 0,
       comentarios_count: 0,
       le_di_like: false,
+      guardada: false,
     });
     return null;
   }
@@ -268,6 +274,7 @@ export function MuroComunidad({
           onFijada={alFijar}
           onBorrada={alBorrar}
           onCambio={alCambiar}
+          onGuardada={onGuardada}
         />
       ))}
 

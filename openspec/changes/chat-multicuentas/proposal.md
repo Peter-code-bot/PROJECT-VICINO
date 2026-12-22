@@ -68,7 +68,9 @@ Lo que sigue, cada cosa en su propio change:
   `send-push` y el del aviso de privacidad. Es la única parte con migración;
   su esbozo está en `design.md`.
 - **(b):** WhatsApp dentro de la misma bandeja, retomando el PR #98. Después,
-  Instagram y Messenger.
+  Instagram y Messenger. Desde el 21-dic, al fusionar `master`, las
+  conversaciones de WhatsApp de la cuenta activa ya salen en ella (D17 de
+  `design.md`); falta abrir y contestar las de otra cuenta sin cambiar.
 
 ## Capabilities
 

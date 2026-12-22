@@ -1,5 +1,13 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 20-dic-2026 — COM-UX-20261217: Muro general y publicaciones guardadas
+
+- Actualización según el preview v4, con menú de publicación compartido y permisos por tarjeta, conservando la confirmación de borrado.
+- Guardadas personales con RLS, autorización vigente al leer y guardar, paginación y retirada. El acceso está en Mis comunidades. La revisión integral de esa pestaña es una fase posterior.
+- La migración `20261220140000_comunidades_publicaciones_guardadas.sql` se prepara en una rama aislada. La publicación depende de las comprobaciones del Dashboard de Supabase y de la aplicación con cuentas de prueba. Registro de diseño y evidencia en [Notion](https://app.notion.com/p/c8098e8a0cfa83c2b32d01df5ec49663).
+- Segunda revisión local: se preservan los cambios simultáneos entre tarjetas, se corrige el total de guardadas durante la paginación y se endurecen los permisos y la visibilidad de publicaciones fijadas. Compilación 70/70, pruebas SQL 5/5, comunidades 22/22 y menú de publicaciones 8/8. Pendientes la sesión en el Dashboard y las verificaciones de privacidad con cuentas independientes antes del despliegue.
+- 21-dic-2026: migración aplicada y permisos comprobados en staging mediante el Dashboard. Pruebas funcionales con dos sesiones sintéticas confirmaron aislamiento del muro privado y guardadas, permisos del menú, fijación y borrado. Corregida la navegación de pestañas tras revalidación de Next y la hidratación de la fecha relativa. Datos sintéticos retirados. Evidencia y condiciones de publicación en el registro de Notion.
+
 ## 17-dic-2026 — Estadísticas Fase 2: Respuesta a consultas en 24 h, resultados de dominio y 19 controles prioritarios
 
 - `20261217003000_estadisticas_fase2_respuesta_y_resultados.sql` añade `obtener_respuesta_consultas_panel()` (porcentaje y mediana en minutos de primeras consultas externas de comprador respondidas por el vendedor en 24 h dentro de semana civil madura CDMX, con cobertura desde `activacion_dia_inicial()` y supresión anti-inferencia `<5` / `1..4`) y `obtener_estadisticas_dominio_panel()` (13 resultados diarios reales desde `purchase_requests`, `request_responses`, `messages`, `community_posts`, `community_members`, `community_invites`, `community_invite_redemptions`, `community_events`, `community_event_rsvps`, `clics_enlaces_negocio`, `appointments` y `reviews`, excluyendo `cuentas_internas`, `interacciones_exclusiones` y `es_aviso_automatico`).

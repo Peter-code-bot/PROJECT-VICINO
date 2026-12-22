@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Trash2, MoreVertical } from "lucide-react";
+import { Trash2, MoreVertical, MessageCircle } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { EtiquetaCuenta } from "@/components/chat/etiqueta-cuenta";
 import { formatRelativeTime, cleanDisplayName } from "@vicino/shared";
@@ -22,6 +22,13 @@ type ResultadoAlOcultar = { error?: string; success?: boolean };
 
 interface ChatItemCardProps {
   onHidden?: () => void;
+  /**
+   * De donde viene la conversacion. Las de WhatsApp salen en la misma lista
+   * que los chats de VICINO, con una etiqueta que lo dice, abren su propio
+   * hilo (/chat/whatsapp/[id]) y no tienen menu de eliminar: no hay una
+   * accion para ocultarlas.
+   */
+  origen?: "vicino" | "whatsapp";
   chat: {
     id: string;
     // Nulable en la base (DEFAULT now()).
@@ -29,6 +36,8 @@ interface ChatItemCardProps {
     otherUser: { id: string; nombre: string; foto: string | null } | null;
     unread: number;
     productoTitulo: string | null;
+    /** Solo WhatsApp: el ultimo mensaje, ya convertido en texto para la persona. */
+    vistaPrevia?: string | null;
   };
   /** En la bandeja unificada, la cuenta que recibio el chat: su mini avatar y «Para <cuenta> · ». */
   cuenta?: { nombre: string; foto: string | null };
@@ -38,7 +47,8 @@ interface ChatItemCardProps {
   alAbrir?: () => void;
 }
 
-export function ChatItemCard({ chat, onHidden, cuenta, ocultar = hideChat, alAbrir }: ChatItemCardProps) {
+export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, ocultar = hideChat, alAbrir }: ChatItemCardProps) {
+  const esWhatsApp = origen === "whatsapp";
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -96,8 +106,8 @@ export function ChatItemCard({ chat, onHidden, cuenta, ocultar = hideChat, alAbr
   return (
     <div className="relative overflow-hidden rounded-2xl group">
       <Link
-        href={`/chat/${chat.id}`}
-        className={`relative flex items-center gap-4 overflow-hidden rounded-2xl p-4 pr-12 transition-all duration-300 ${
+        href={esWhatsApp ? `/chat/whatsapp/${chat.id}` : `/chat/${chat.id}`}
+        className={`relative flex items-center gap-4 overflow-hidden rounded-2xl p-4 ${esWhatsApp ? "pr-4" : "pr-12"} transition-all duration-300 ${
           chat.unread > 0
             ? "bg-[color:var(--sidebar-bg)] shadow-sm"
             : "bg-[color:var(--sidebar-bg)] hover:opacity-90"
@@ -130,14 +140,22 @@ export function ChatItemCard({ chat, onHidden, cuenta, ocultar = hideChat, alAbr
 
         <div className="min-w-0 flex-1">
           <div className="mb-1 flex items-center justify-between">
-            <span
-              className={`truncate text-base transition-colors ${
-                chat.unread > 0
-                  ? "font-semibold text-[color:var(--fg)]"
-                  : "font-medium text-[color:var(--fg)] group-hover:opacity-70"
-              }`}
-            >
-              {cleanDisplayName(chat.otherUser?.nombre)}
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className={`truncate text-base transition-colors ${
+                  chat.unread > 0
+                    ? "font-semibold text-[color:var(--fg)]"
+                    : "font-medium text-[color:var(--fg)] group-hover:opacity-70"
+                }`}
+              >
+                {cleanDisplayName(chat.otherUser?.nombre)}
+              </span>
+              {esWhatsApp ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-600/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  <MessageCircle className="h-3 w-3" aria-hidden="true" />
+                  WhatsApp
+                </span>
+              ) : null}
             </span>
             {cuenta ? (
               <span className="ml-2 flex shrink-0 items-center gap-2">
@@ -159,7 +177,7 @@ export function ChatItemCard({ chat, onHidden, cuenta, ocultar = hideChat, alAbr
           </div>
 
           <div className="flex items-center gap-2">
-            {cuenta ? (
+            {cuenta || esWhatsApp ? (
               <p
                 className={`truncate text-sm ${
                   chat.unread > 0
@@ -167,9 +185,11 @@ export function ChatItemCard({ chat, onHidden, cuenta, ocultar = hideChat, alAbr
                     : "text-[color:var(--fg-muted)]"
                 }`}
               >
-                {paraCuenta(cuenta.nombre)}
+                {cuenta ? paraCuenta(cuenta.nombre) : null}
                 {/* Un titulo vacio cuenta como sin titulo, igual que en la rama sin cuenta. */}
-                {chat.productoTitulo ? (
+                {esWhatsApp ? (
+                  chat.vistaPrevia ?? "Conversación de WhatsApp"
+                ) : chat.productoTitulo ? (
                   chat.productoTitulo
                 ) : (
                   <span className="italic text-[color:var(--fg-dim)]">Chat general</span>
@@ -194,6 +214,7 @@ export function ChatItemCard({ chat, onHidden, cuenta, ocultar = hideChat, alAbr
         </div>
       </Link>
 
+      {esWhatsApp ? null : (
       <div className="absolute right-2 top-1/2 -translate-y-1/2 z-10">
         <DropdownMenu open={menuOpen} onOpenChange={(open) => {
           setMenuOpen(open);
@@ -224,6 +245,7 @@ export function ChatItemCard({ chat, onHidden, cuenta, ocultar = hideChat, alAbr
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      )}
     </div>
   );
 }

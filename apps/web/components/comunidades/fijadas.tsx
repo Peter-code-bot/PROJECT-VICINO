@@ -14,7 +14,7 @@ interface FijadasProps {
   nombreComunidad?: string;
   onFijada: (post: PostComunidad, fijada: boolean) => void;
   onBorrada: (postId: string) => void;
-  onCambio: (post: PostComunidad) => void;
+  onCambio: (postId: string, cambios: Partial<PostComunidad>) => void;
 }
 
 /**

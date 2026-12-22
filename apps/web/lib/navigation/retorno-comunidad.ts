@@ -6,18 +6,31 @@ export interface CommunityNavigation {
   previous: string | null;
   community: { id: string; origin: string } | null;
 }
-const communityRoute = (path: string) => /^\/comunidades\/([^/?#]+)(?:\/administrar)?\/?$/.exec(path.split(/[?#]/)[0]!);
+/**
+ * Toda pagina dentro de una comunidad (su muro, eventos, comercios, una
+ * publicacion, administrar) cuenta como "dentro" de esa comunidad, para que
+ * el origen de la visita se herede. Sin esto, ir del muro a Eventos y volver
+ * con su flecha guardaba Eventos como origen, y la flecha del muro regresaba
+ * a Eventos: un bucle muro -> eventos -> muro. /comunidades/unirse/... no es
+ * una comunidad.
+ */
+const communityOf = (path: string) => {
+  const m = /^\/comunidades\/([^/?#]+)(?:\/[^?#]*)?$/.exec(path.split(/[?#]/)[0]!);
+  return m && m[1] !== "unirse" ? m[1]! : null;
+};
 const isAdmin = (path: string) => /^\/comunidades\/[^/]+\/administrar\/?$/.test(path.split(/[?#]/)[0]!);
 
 export function nextCommunityNavigation(previous: CommunityNavigation | null, path: string, replace: boolean): CommunityNavigation {
   const safe = destinoAutenticadoSeguro(path);
-  const match = communityRoute(safe);
-  const same = previous?.community?.id === match?.[1];
-  const origin = previous && !isAdmin(previous.path) ? destinoAutenticadoSeguro(previous.path) : "/";
+  const id = communityOf(safe);
+  const same = id !== null && previous?.community?.id === id;
+  const origin = previous && !isAdmin(previous.path) && communityOf(previous.path) !== id
+    ? destinoAutenticadoSeguro(previous.path)
+    : "/";
   return {
     path: safe,
     previous: replace ? previous?.previous ?? null : previous?.path ?? null,
-    community: match ? { id: match[1]!, origin: same ? previous!.community!.origin : origin } : null,
+    community: id ? { id, origin: same ? previous!.community!.origin : origin } : null,
   };
 }
 
@@ -56,7 +69,7 @@ function readEntry(value: unknown): RestoredEntry | null {
     if (!item.community || typeof item.community !== "object" || Array.isArray(item.community)) return null;
     const details = item.community as Record<string, unknown>;
     if (typeof details.id !== "string" || details.id.length > 200 || !safePath(details.origin)
-      || communityRoute(item.path)?.[1] !== details.id) return null;
+      || communityOf(item.path) !== details.id) return null;
     community = { id: details.id, origin: details.origin };
   }
   if (item.version !== undefined || item.entryId !== undefined) {
@@ -75,6 +88,14 @@ export function markCommunityNavigationReplace(target: string): void {
 /** Local filter controls already update their UI; tell route provenance about their URL replacement. */
 export function notifyCommunityNavigationReplacement(): void {
   window.dispatchEvent(new Event(COMMUNITY_NAVIGATION_UPDATED));
+}
+
+/** Replace a local filter URL while allowing the App Router to adopt it. */
+export function replaceCommunityNavigationUrl(url: URL): void {
+  // Next copies its own history state. Passing that state back to replaceState
+  // would bypass its URL observer. Retain our entry metadata for the return path.
+  history.replaceState({ [KEY]: history.state?.[KEY] }, "", url);
+  notifyCommunityNavigationReplacement();
 }
 
 export interface CommunityNavigationObserver {

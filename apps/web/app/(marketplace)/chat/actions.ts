@@ -6,6 +6,7 @@ import { revalidatePath } from "@/lib/revalidate-session";
 import { drenarColaWallet } from "@/lib/wallet/sincronizar";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 import type { ProductoChat } from "@/lib/chat/producto-activo";
 import { loadChatCatalog, type CatalogoChat } from "@/lib/chat/catalogo-chat";
 import type { Database } from "@/types/database.types";
@@ -30,6 +31,7 @@ import { marcarLeido } from "@/lib/chat/nucleos/marcar-leido";
 import { ocultarChat } from "@/lib/chat/nucleos/ocultar";
 import { mensajesAnteriores, type ResultadoAnteriores } from "@/lib/chat/nucleos/anteriores";
 import { contarNoLeidos, type ResultadoNoLeidos } from "@/lib/chat/nucleos/no-leidos";
+import type { ContextoChat } from "@/lib/chat/contexto";
 
 export async function getOrCreateChat(sellerId: string, productId?: string) {
   const supabase = await createClient();
@@ -500,7 +502,29 @@ export async function getTotalUnreadChats(): Promise<ResultadoTotalNoLeidos> {
   if (authError && authError.name !== "AuthSessionMissingError") return { count: 0, userId: null, error: "No se pudo actualizar el contador" };
   if (!user) return { count: 0, userId: null, error: null };
 
-  return contarNoLeidos({ supabase, userId: user.id });
+  // Las conversaciones de WhatsApp salen en la misma lista de /chat, asi que
+  // sus no leidos cuentan en el mismo globo. Solo los de la cuenta con sesion:
+  // las dormidas cuentan sus chats de VICINO en el navegador (contarNoLeidos).
+  const ctx = { supabase, userId: user.id };
+  const [vicino, whatsapp] = await Promise.all([contarNoLeidos(ctx), noLeidosDeWhatsApp(ctx)]);
+  if (vicino.error) return vicino;
+  // Un fallo SOLO de WhatsApp no apaga el contador de los chats de VICINO.
+  if (whatsapp.error) Sentry.captureException(whatsapp.error, { tags: { action: "getTotalUnreadChats", paso: "whatsapp" } });
+  return { ...vicino, count: vicino.count + whatsapp.count };
+}
+
+/**
+ * Los no leidos de WhatsApp del negocio con sesion. La RLS deja ver solo sus
+ * conversaciones; quien no tiene numero conectado suma 0.
+ */
+async function noLeidosDeWhatsApp({ supabase, userId }: ContextoChat): Promise<{ count: number; error: unknown }> {
+  if (!BANDEJA_WHATSAPP_ACTIVA) return { count: 0, error: null };
+  const { data, error } = await supabase
+    .from("conversaciones_whatsapp")
+    .select("no_leidos")
+    .eq("negocio_id", userId)
+    .gt("no_leidos", 0);
+  return { count: data?.reduce((sum, c) => sum + (c.no_leidos ?? 0), 0) ?? 0, error };
 }
 
 export async function hideChat(chatId: string) {

@@ -24,10 +24,16 @@ const MENSAJE_FIJO = "Accion de otra cuenta rechazada";
 
 type Construir = typeof AccionesDeOtraCuenta;
 
-async function cargar() {
-  const sentry = sentryEspia();
+async function cargar(enLaApp?: ReturnType<typeof sentryEspia>) {
+  // getClient: reportarMensaje (lib/observability/reportar) usa @sentry/nextjs
+  // solo si tiene cliente. En la app nativa no lo tiene y sale por su SDK.
+  const sentry = { ...sentryEspia(), getClient: () => (enLaApp ? undefined : {}) };
   const modulo = await cargarReal<{ accionesDeOtraCuenta: Construir }>("lib/chat/acciones-de-otra-cuenta.ts", {
-    stubs: { "@sentry/nextjs": sentry, "@/lib/cuentas/llavero": { SesionDeCuentaNoDisponible } },
+    stubs: {
+      "@sentry/nextjs": sentry,
+      "./sentry-nativo": { sdkDeLaApp: async () => enLaApp ?? null },
+      "@/lib/cuentas/llavero": { SesionDeCuentaNoDisponible },
+    },
   });
   return { construir: modulo.accionesDeOtraCuenta, sentry };
 }
@@ -292,8 +298,21 @@ test("un 400 de la ruta se reporta en las tres acciones: es un contrato roto o u
   }
 });
 
+test("en la app nativa el rechazo sale por el SDK de la app, no por el de la web, que alli no tiene cliente", async () => {
+  for (const accion of ACCIONES) {
+    const app = sentryEspia();
+    const { construir, sentry } = await cargar(app);
+    await LLAMAR[accion](armar(construir, [TOKEN_1], [json(400, { error: "cuerpo" })]));
+    // El SDK de la app se pide de forma asincrona: el reporte sale un turno despues.
+    await new Promise((listo) => setImmediate(listo));
+    assert.deepEqual(sentry.captureMessage.llamadas, [], `${accion}: nada por el SDK de la web`);
+    unaAdvertencia(app, { accion, status: "400" }, accion);
+  }
+});
+
 test("un Sentry que lanza no cambia lo que recibe quien llama: reportar nunca rompe la accion", async () => {
   const sentryRoto = {
+    getClient: () => ({}),
     captureException: () => {
       throw new Error("el SDK fallo");
     },
