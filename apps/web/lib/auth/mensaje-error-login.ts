@@ -1,9 +1,13 @@
 const MENSAJE_CALLBACK_FALLBACK = "No pudimos completar tu inicio de sesion. Intenta de nuevo.";
 
+/** El motivo de un enlace del correo que vencio o ya se uso (ver pantalla-tras-error.ts). */
+export const ENLACE_VENCIDO = "enlace_vencido";
+
 const MENSAJES_ERROR_LOGIN: Record<string, string> = {
   too_many_requests: "Demasiados intentos en poco tiempo. Espera un momento antes de volver a intentar.",
   access_denied: "Cancelaste el inicio de sesion o el proveedor denego el acceso.",
   auth_callback_failed: MENSAJE_CALLBACK_FALLBACK,
+  [ENLACE_VENCIDO]: "Ese enlace venció o ya se usó. Inicia sesión; si lo necesitas, aquí mismo puedes pedir otro.",
 };
 
 /**
