@@ -56,6 +56,11 @@ async function abrir(codigo?: string, responses: Oferta[] = [], getUser?: () => 
     campo,
     escribir,
     leer: () => textoDe(pintado.arbol()),
+    cancelar: () => {
+      const boton = buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b).trim() === "Cancelar");
+      assert.ok(boton?.props, "el formulario tiene Cancelar");
+      return boton.props;
+    },
     /** El mensaje de cada oferta de la lista, en orden. */
     lista: () => buscarElementos(pintado.arbol(), "p").map(textoDe),
     /** Lo que trae el servidor al actualizar la página. */
@@ -166,6 +171,19 @@ for (const [caso, fallos] of [
     assert.ok(botones.includes("Enviar"), "se puede volver a tocar");
   });
 }
+
+test("mientras se envía no se puede cancelar, y si falla el aviso queda a la vista", async () => {
+  let contestar = (_: unknown) => {};
+  const solicitud = await abrir(undefined, [], () => new Promise((listo) => { contestar = listo; }));
+  assert.equal(solicitud.cancelar().disabled, false);
+  const envio = solicitud.ofertar("50");
+  await new Promise((listo) => setImmediate(listo));
+  assert.equal(solicitud.cancelar().disabled, true, "ya salió: cerrar el formulario solo escondía el resultado");
+  contestar({ data: { user: null }, error: null });
+  await envio;
+  assert.match(solicitud.leer(), /No pudimos comprobar tu sesión/);
+  assert.equal(solicitud.cancelar().disabled, false);
+});
 
 test("si la oferta se guardó y se perdió la respuesta, al repetirla se cierra el formulario y se ve la que ya estaba", async () => {
   const solicitud = await abrir();
