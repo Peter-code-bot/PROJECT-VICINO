@@ -37,6 +37,8 @@ jobs:
         working-directory: apps/web
     env:
       CAPTURAS: ${{ github.workspace }}/capturas-de-navegador
+      # Cada prueba monta lo suyo, asi que se reparten todas entre los 4 nucleos.
+      OPCIONES: --fully-parallel --workers=4 --reporter=list,github
     steps:
       - uses: actions/checkout@v4
 
@@ -55,23 +57,23 @@ jobs:
       # Cada grupo corre aunque falle el anterior, para ver todos los rojos de una
       # vez; ninguno arranca si la instalacion no termino.
       - name: Inicio, mapa, avisos y Administrar comunidad (1280 y 375)
-        run: pnpm exec playwright test -c playwright.frontend.config.ts --workers=3 --reporter=list,github --output "$CAPTURAS/frontend"
+        run: pnpm exec playwright test -c playwright.frontend.config.ts $OPCIONES --output "$CAPTURAS/frontend"
 
       - name: Gestos, regreso y paneles del perfil (390, tactil)
         if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
-        run: pnpm exec playwright test -c playwright.gestures.config.ts --workers=3 --reporter=list,github --output "$CAPTURAS/gestos"
+        run: pnpm exec playwright test -c playwright.gestures.config.ts $OPCIONES --output "$CAPTURAS/gestos"
 
       - name: Paneles de metricas (1280 y 375)
         if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
-        run: pnpm exec playwright test -c tests/behavior-metrics.playwright.config.ts --workers=3 --reporter=list,github --output "$CAPTURAS/metricas"
+        run: pnpm exec playwright test -c tests/behavior-metrics.playwright.config.ts $OPCIONES --output "$CAPTURAS/metricas"
 
       - name: Resenas (1280 y 375)
         if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
-        run: pnpm exec playwright test -c tests/reviews-ui.playwright.config.ts --workers=3 --reporter=list,github --output "$CAPTURAS/resenas"
+        run: pnpm exec playwright test -c tests/reviews-ui.playwright.config.ts $OPCIONES --output "$CAPTURAS/resenas"
 
       - name: La app en el telefono (375, tactil)
         if: ${{ !cancelled() && steps.instalar.outcome == 'success' }}
-        run: pnpm exec playwright test -c tests/app-movil.playwright.config.ts --workers=3 --reporter=list,github --output "$CAPTURAS/app-movil"
+        run: pnpm exec playwright test -c tests/app-movil.playwright.config.ts $OPCIONES --output "$CAPTURAS/app-movil"
 
       # Las capturas son de datos inventados en las propias pruebas.
       - name: Guardar las capturas de lo que fallo
