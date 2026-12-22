@@ -1,5 +1,11 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 21-dic-2026 — Activación a 7 días: los días se certifican solos
+
+- La medición capturaba desde el 16-dic, pero cada día había que certificarlo a mano y cerrar la cohorte dentro de su semana. `20261221210000_activacion_certificar_dias.sql` lo hace cada hora con una revisión por día, y la tarjeta del panel dice hasta qué día está comprobada la captura o qué falta y por qué. Migración sin aplicar en ninguna base.
+- La primera cohorte posible es la de altas del 21 al 27 de diciembre. Necesita certificados los días del 21-dic al 3-ene y se cierra entre el 4 y el 10 de enero de 2027. Los días del 17 al 20 no entran en ninguna.
+- Pruebas: `scripts/test-activacion-certificacion-sql.mjs` ejecuta en PGlite la orden que se programa en pg_cron y compara el texto del aviso de cita con el de la app. La regla y los motivos están en `docs/ESTADISTICAS-ADMIN-ACCIONES.md`.
+
 ## 20-dic-2026 — COM-UX-20261217: Muro general y publicaciones guardadas
 
 - Actualización según el preview v4, con menú de publicación compartido y permisos por tarjeta, conservando la confirmación de borrado.

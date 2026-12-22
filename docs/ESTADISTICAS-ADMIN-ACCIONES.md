@@ -21,6 +21,28 @@ El catálogo de acciones vive en [estadisticas-catalogo.ts](../apps/web/lib/admi
 
 La migración local <code>20261216140000</code> incorpora confirmaciones de venta y las primeras claves ampliadas, y <code>20261217003000</code> añade **Respuesta a consultas en 24 h** (`obtener_respuesta_consultas_panel`), los **13 resultados de dominio** (`obtener_estadisticas_dominio_panel`) y las **19 claves nuevas** de Inicio, Solicitudes y Comunidades. Ambos agregados usan el mismo rol admin vigente, excluyen cuentas internas o en oposición y aplican el umbral de supresión para muestras pequeñas.
 
+## Activación a 7 días: certificación de los días
+
+La cohorte es una semana civil de altas, de lunes a domingo, y necesita **14 días certificados** desde su lunes. Solo se puede cerrar en la semana siguiente a esos 14 días; si nadie la cierra, se pierde.
+
+Desde `20261221210000` la tarea `vicino-certificar-activacion-panel` corre cada hora: revisa los días terminados que faltan, certifica los que pasan y cierra la cohorte madura. Si un día no pasa, no lo certifica, y la tarjeta dice desde qué día y por qué:
+
+| Motivo | Qué significa | Qué hacer |
+| --- | --- | --- |
+| `registro_apagado` | El disparador que anota la primera publicación está apagado, cambiado o ya no existe | Restaurarlo. Lo publicado mientras tanto no quedó anotado |
+| `altas_sin_perfil` | Hay cuentas creadas ese día sin fila en `profiles` | Crear el perfil que falta |
+| `publicaciones_sin_registro` | Una cuenta externa publicó en sus primeros siete días y no quedó anotada | Mirar el caso. También sale si la cuenta estaba oculta o marcada como interna al publicar |
+| `avisos_sin_marca` | Un aviso de cita automático se guardó como si fuera un mensaje escrito por la persona | Marcarlo con `es_aviso_automatico` |
+
+Al corregirlo, la siguiente pasada lo certifica. Si alguien revisa el caso y decide que el día vale, se certifica a mano:
+
+```sql
+SELECT actividad_panel_privada.activacion_revisar_dia(DATE 'AAAA-MM-DD');  -- motivos; vacío es que pasa
+SELECT actividad_panel_privada.activacion_atestar_dia(DATE 'AAAA-MM-DD');
+```
+
+La revisión mira lo que quedó guardado. No puede ver una publicación que se creó y se borró el mismo día sin quedar anotada. El recorrido de compra se certifica aparte, con `compra_atestar_dia`, y no tiene tarea automática.
+
 ## Respuesta a consultas en 24 horas
 
 **Datos → Estadísticas → Indicadores generales** muestra el porcentaje de primeras consultas externas de compradores en chat (`user_text` o `purchase_intent` válido, excluyendo `es_aviso_automatico`) que reciben su primera respuesta humana del vendedor dentro de las 24 horas siguientes, junto con la mediana en minutos cuando hay muestra publicable. Usa semanas civiles cerradas de Ciudad de México con 24 h de margen y respeta `activacion_dia_inicial()` como fecha de inicio de cobertura confiable.
