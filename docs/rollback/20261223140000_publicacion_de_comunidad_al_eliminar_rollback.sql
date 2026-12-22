@@ -1,12 +1,12 @@
 -- Reversion de 20261223140000_publicacion_de_comunidad_al_eliminar.sql
 --
 -- Devuelve las tres funciones que cambio, el comentario de una y la politica de lectura a
--- como estaban, quita el disparador y las funciones nuevas, y borra la version del registro.
+-- como estaban, quita el disparador, las funciones nuevas y la columna eliminada_at con su
+-- regla, y borra la version del registro. No toca ninguna publicacion.
 --
--- No toca ninguna publicacion. La columna eliminada_at y su regla se quitan solo si ninguna
--- la lleva. Si alguna se conservo, se quedan y sale un aviso: sigue oculta, sin poderse
--- restaurar y solo para un admin, pero desestimar su reporte ya no la quita. Antes de
--- revertir, decide que hacer con ellas.
+-- Si alguna lleva eliminada_at se detiene y no cambia nada: lo de antes no conoce esa columna.
+-- Primero decide un admin sus reportes en el panel. Si hay que seguir guardandolas, no se
+-- revierte: se corrige con otra migracion.
 --
 -- Se corre a mano como postgres, entera: el BEGIN y el COMMIT la hacen una sola transaccion.
 -- Se puede correr dos veces.
@@ -41,6 +41,25 @@ BEGIN
   END LOOP;
 END
 $preflight$;
+
+-- Con las tablas tomadas, nadie elimina nada entre esta pregunta y el final.
+LOCK TABLE public.reports, public.community_posts IN ACCESS EXCLUSIVE MODE;
+
+DO $conservadas$
+DECLARE
+  v_cuantas integer := 0;
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_attribute
+     WHERE attrelid = 'public.community_posts'::regclass AND attname = 'eliminada_at' AND NOT attisdropped
+  ) THEN
+    SELECT count(*) INTO v_cuantas FROM public.community_posts WHERE eliminada_at IS NOT NULL;
+  END IF;
+  IF v_cuantas > 0 THEN
+    RAISE EXCEPTION 'hay % publicaciones o comentarios con eliminada_at: decidelas antes de revertir', v_cuantas;
+  END IF;
+END
+$conservadas$;
 
 DROP TRIGGER IF EXISTS trg_reports_suelta_publicacion ON public.reports;
 DROP FUNCTION IF EXISTS vicino_guard.reporte_suelta_publicacion();
@@ -251,68 +270,29 @@ BEGIN
 END;
 $function$;
 
--- La politica de 20260912230000. Si alguna se conservo, se quedan la columna y su regla, y a
--- esas las sigue leyendo solo un admin.
-DO $lectura$
-DECLARE
-  v_conservadas boolean := false;
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM pg_attribute
-     WHERE attrelid = 'public.community_posts'::regclass AND attname = 'eliminada_at' AND NOT attisdropped
-  ) THEN
-    v_conservadas := EXISTS (SELECT 1 FROM public.community_posts WHERE eliminada_at IS NOT NULL);
-  END IF;
-
-  IF v_conservadas THEN
-    RAISE WARNING 'hay publicaciones conservadas: se quedan la columna eliminada_at y su regla';
-    ALTER POLICY "publicaciones: solo dentro de mi comunidad" ON public.community_posts
-      USING (
-        (author_id = (select auth.uid()) and eliminada_at is null)
-        or (select public.has_role((select auth.uid()), 'admin'::app_role))
-        or ((select public.has_role((select auth.uid()), 'moderator'::app_role)) and eliminada_at is null)
-        or (
-          is_hidden = false
-          and (
-            community_id in (select public.mis_comunidades_ids())
-            or community_id in (select public.comunidades_publicas_ids())
-          )
-          and not public.autor_vetado_para_mi(author_id)
-          and exists (
-            select 1 from public.communities c
-             where c.id = community_posts.community_id
-               and c.is_hidden = false
-               and c.archived_at is null
-          )
-        )
-      );
-    RETURN;
-  END IF;
-
-  ALTER POLICY "publicaciones: solo dentro de mi comunidad" ON public.community_posts
-    USING (
-      author_id = (select auth.uid())
-      or (select public.has_role((select auth.uid()), 'admin'::app_role))
-      or (select public.has_role((select auth.uid()), 'moderator'::app_role))
-      or (
-        is_hidden = false
-        and (
-          community_id in (select public.mis_comunidades_ids())
-          or community_id in (select public.comunidades_publicas_ids())
-        )
-        and not public.autor_vetado_para_mi(author_id)
-        and exists (
-          select 1 from public.communities c
-           where c.id = community_posts.community_id
-             and c.is_hidden = false
-             and c.archived_at is null
-        )
+-- La politica de 20260912230000.
+ALTER POLICY "publicaciones: solo dentro de mi comunidad" ON public.community_posts
+  USING (
+    author_id = (select auth.uid())
+    or (select public.has_role((select auth.uid()), 'admin'::app_role))
+    or (select public.has_role((select auth.uid()), 'moderator'::app_role))
+    or (
+      is_hidden = false
+      and (
+        community_id in (select public.mis_comunidades_ids())
+        or community_id in (select public.comunidades_publicas_ids())
       )
-    );
-  ALTER TABLE public.community_posts DROP CONSTRAINT IF EXISTS community_posts_eliminada_oculta;
-  ALTER TABLE public.community_posts DROP COLUMN IF EXISTS eliminada_at;
-END
-$lectura$;
+      and not public.autor_vetado_para_mi(author_id)
+      and exists (
+        select 1 from public.communities c
+         where c.id = community_posts.community_id
+           and c.is_hidden = false
+           and c.archived_at is null
+      )
+    )
+  );
+ALTER TABLE public.community_posts DROP CONSTRAINT IF EXISTS community_posts_eliminada_oculta;
+ALTER TABLE public.community_posts DROP COLUMN IF EXISTS eliminada_at;
 
 DROP FUNCTION IF EXISTS vicino_guard.publicacion_solo_para_admin(uuid);
 

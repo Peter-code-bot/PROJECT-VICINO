@@ -443,24 +443,20 @@ async function main() {
       assert.deepEqual(rows, [{ quien: "authenticated vicino_guard.publicacion_solo_para_admin(uuid)" }]);
     });
 
-    await check("con algo conservado, la reversion deja la marca y su regla, y lo sigue leyendo solo un admin", async () => {
-      const [id, oculta] = [await nuevaPublicacion(db, comunidad, ana), await nuevaPublicacion(db, comunidad, ana)];
-      await infantil(caro, id);
-      await infantil(beto, oculta);
+    await check("con algo conservado, la reversion se detiene y no cambia nada", async () => {
+      const id = await nuevaPublicacion(db, comunidad, ana);
+      const reporte = await infantil(caro, id);
       await eliminar(ana, id);
-      const [conMarca, lectura] = [await forma(), await politica()];
-      for (const vez of ["una vez", "otra vez"]) {
-        await revertir(db, REVERSION);
-        assert.deepEqual([await fila(id), await forma()], [conservada(), conMarca], vez);
-        assert.deepEqual([await lee(ana, id), await lee(equipo, id), await lee(admin, id)], [0, 0, 1], vez);
-        assert.deepEqual([await lee(ana, oculta), await lee(equipo, oculta)], [1, 1], "lo demas, como antes");
-      }
-      await aplicar(db, MIGRACION);
-      assert.deepEqual([await fila(id), await politica()], [conservada(), lectura]);
-      await db.query("delete from public.community_posts where id = any($1::uuid[])", [[id, oculta]]);
+      const puesta = [await estado(db), await forma(), await fila(id)];
+      await assert.rejects(revertir(db, REVERSION), /hay 1 .*eliminada_at/);
+      assert.deepEqual([await estado(db), await forma(), await fila(id)], puesta);
+      await cerrar(reporte, "dismissed");
+      assert.equal(await fila(id), undefined, "ya decidida, no queda nada que la detenga");
     });
 
     await check("sin nada conservado, la reversion lo deja como estaba, y la migracion vuelve a entrar", async () => {
+      const [viva, oculta] = [await nuevaPublicacion(db, comunidad, ana), await nuevaPublicacion(db, comunidad, ana)];
+      await infantil(caro, oculta);
       const puesta = [await estado(db), await forma()];
       await revertir(db, REVERSION);
       await revertir(db, REVERSION);
@@ -469,6 +465,7 @@ async function main() {
       assert.deepEqual(resto, restoDeAntes);
       assert.deepEqual(ledger, ledgerDeAntes);
       assert.deepEqual(await forma(), antes.forma);
+      assert.deepEqual(await siguen(viva, oculta), [viva, oculta].sort(), "ninguna publicacion se toca");
       await aplicar(db, MIGRACION);
       assert.deepEqual([await estado(db), await forma()], puesta);
     });
