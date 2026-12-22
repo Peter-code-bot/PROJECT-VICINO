@@ -5,6 +5,7 @@ import { publicProfileName } from "@vicino/shared";
 import { useEffect, useState } from "react";
 import { Calendar, Clock, ChevronRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import Link from "next/link";
 
 interface Appointment {
@@ -29,14 +30,14 @@ export function WeeklyAppointmentsWidget() {
       if (!user) { setLoading(false); return; }
 
       const now = new Date();
-      const todayStr = now.toISOString().split("T")[0];
-      const weekLater = new Date(now.getTime() + 7 * 86400000).toISOString().split("T")[0];
+      const ahora = partesEnPuebla(now.toISOString());
+      const weekLater = partesEnPuebla(new Date(now.getTime() + 7 * 86400000).toISOString()).fecha;
 
       const { data } = await supabase
         .from("appointments")
         .select("id, appointment_date, appointment_start, buyer_id, seller_id, products_services(titulo), buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio), seller:profiles!seller_id(nombre, es_vendedor, seller_type, nombre_negocio)")
         .or(`buyer_id.eq.${user.id},seller_id.eq.${user.id}`)
-        .gte("appointment_date", todayStr)
+        .gte("appointment_date", ahora.fecha)
         .lte("appointment_date", weekLater)
         .eq("status", "confirmed")
         .order("appointment_date", { ascending: true })
@@ -50,14 +51,13 @@ export function WeeklyAppointmentsWidget() {
           const other = isBuyer
             ? (Array.isArray(a.seller) ? a.seller[0] : a.seller)
             : (Array.isArray(a.buyer) ? a.buyer[0] : a.buyer);
-          const dateTime = new Date(`${a.appointment_date}T${a.appointment_start}`);
           return {
             id: a.id as string,
             appointment_date: a.appointment_date as string,
             appointment_start: a.appointment_start as string,
             otherName: publicProfileName(other),
             productTitle: (prod as { titulo?: string })?.titulo ?? "Servicio",
-            isPast: dateTime.getTime() < now.getTime(),
+            isPast: `${a.appointment_date} ${a.appointment_start}` < `${ahora.fecha} ${ahora.hora}`,
           };
         }));
       }
@@ -90,7 +90,7 @@ export function WeeklyAppointmentsWidget() {
                 <li key={a.id} className="rounded-xl p-2 -mx-1 hover:bg-muted transition-colors">
                   <p className="text-xs font-medium text-foreground">
                     {dia} {dayNum} | {h12}:{m} {ampm}
-                    {a.isPast && <span className="text-danger ml-1">(Vencida)</span>}
+                    {a.isPast && <span className="text-muted-foreground ml-1">(Pasada)</span>}
                   </p>
                   <p className="text-xs text-muted-foreground truncate">
                     {a.otherName} · {a.productTitle}

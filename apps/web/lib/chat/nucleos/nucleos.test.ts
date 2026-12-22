@@ -162,17 +162,16 @@ test("enviar traduce 23514", async () => {
   assert.deepEqual(resultado, { error: "El mensaje o sus fotos no son válidos" });
 });
 
-test("enviar en un chat ajeno: si la RLS rechaza el insert, devuelve lo mismo que hoy", async () => {
+test("enviar en un chat ajeno: si la RLS rechaza el insert, devuelve el aviso generico", async () => {
   // GATE 0 (design.md, «Hallazgos de GATE 0»): el INSERT falla con un error de
-  // Postgres, no con cero filas, y sendMessage devuelve su texto crudo. Solo el
-  // 23514 se traduce.
+  // Postgres, no con cero filas, y su texto no es para la persona.
   const rls = 'new row violates row-level security policy for table "messages"';
   const peticiones: Peticion[] = [];
   const supabase = clienteFalso(() => errorPostgrest(403, { code: "42501", message: rls }), peticiones);
 
   const resultado = await enviarMensaje({ supabase, userId: C }, entrada());
 
-  assert.deepEqual(resultado, { error: rls });
+  assert.deepEqual(resultado, { error: "No se pudo enviar el mensaje. Intenta de nuevo." });
   assert.deepEqual(rutas(peticiones), ["POST /rest/v1/messages"]);
 });
 

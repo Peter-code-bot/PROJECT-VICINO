@@ -1,10 +1,10 @@
 /**
  * Lo que la ficha dice de la entrega: la opción que eligió quien vende.
  *
- * La celda ENTREGA solo conocía «pickup» y «envio», que la base dejó de
- * guardar en 20260411000003, y todo lo demás caía en «Pickup / envio»: también
- * un servicio en línea o un punto de encuentro. Al texto le añadía «hasta
- * 5 km», un alcance que nadie había elegido.
+ * La celda ENTREGA solo conocía «pickup» y «envio», los valores de antes de
+ * 20260411000003, y todo lo demás caía en «Pickup / envio»: también un servicio
+ * en línea o un punto de encuentro. Al texto le añadía «hasta 5 km», un alcance
+ * que nadie había elegido.
  *
  * Aquí corre la página real con la fila de la base, y la fila de datos real
  * pinta lo que la página le pasa.
@@ -13,7 +13,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement, type ComponentType, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DELIVERY_OPTIONS } from "@vicino/shared";
 import { buscarElementos, cargarReal, sentryEspia } from "./pruebas/cargar-real";
 
 const PUBLICACION = {
@@ -56,6 +55,7 @@ const pagina = cargarReal<{ default: (props: object) => Promise<ReactElement> }>
     reales: [
       "react", "@vicino/shared", "@/lib/public-product", "@/lib/geo/ubicacion-publica",
       "@/lib/navigation/ruta-de-ficha", "@/lib/auth/acceso-invitado", "@/lib/og-image",
+      "@/lib/comunidades/eventos/hora-puebla",
     ],
   },
 });
@@ -78,14 +78,36 @@ async function entregaCon(valor: string | null): Promise<{ texto: unknown; celda
   return { texto, celda: titulo < 0 ? null : (celdas[titulo + 1] ?? null) };
 }
 
-for (const { value, label } of DELIVERY_OPTIONS) {
+/**
+ * Escritas aquí y no leídas de DELIVERY_OPTIONS: si se quita una de esa lista,
+ * las publicaciones que ya la tienen se quedan sin celda.
+ */
+const OPCIONES: readonly (readonly [valor: string, texto: string])[] = [
+  ["punto_encuentro", "Punto de encuentro seguro"],
+  ["entrega_domicilio", "Entrega a domicilio"],
+  ["paqueteria", "Envío por paquetería"],
+  ["recoger_local", "Recoger en local / tienda"],
+  ["solo_digital", "Solo digital (archivos, links)"],
+  ["domicilio_cliente", "A domicilio del cliente"],
+  ["en_linea", "En línea / remoto"],
+  ["acordar_chat", "Acordar por chat"],
+];
+
+/** Las de antes de 20260411000003: ya no se ofrecen, pero quedan publicaciones que las tienen. */
+const ANTERIORES: typeof OPCIONES = [
+  ["pickup", "Recoger en punto local"],
+  ["envio", "Envío disponible"],
+  ["ambos", "Recoger en punto local o envío"],
+];
+
+for (const [value, label] of [...OPCIONES, ...ANTERIORES]) {
   test(`«${value}» se lee «${label}», sin un alcance que nadie eligió`, async () => {
     assert.deepEqual(await entregaCon(value), { texto: label, celda: label });
   });
 }
 
 test("sin una opción conocida no se inventa ninguna: la celda no sale", async () => {
-  for (const valor of [null, "pickup", "envio"]) {
+  for (const valor of [null, "otra"]) {
     assert.equal((await entregaCon(valor)).celda, null, String(valor));
   }
 });

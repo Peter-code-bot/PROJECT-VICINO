@@ -22,6 +22,8 @@ import {
   type ChatAttachment,
 } from "@vicino/shared";
 import { enforce, writeRateLimit, chatReadRateLimit } from "@/lib/rate-limit";
+import { traducirError } from "@/lib/errores/traducir";
+import { esHintPagos, mensajePagos } from "@/lib/pagos/errores";
 import {
   llamarIniciarConversacion,
   traducirErrorIniciarConversacion,
@@ -480,7 +482,11 @@ export async function cancelSale(saleConfirmationId: string, reason?: string) {
     .select("chat_id")
     .maybeSingle();
 
-  if (error) return { error: error.message };
+  if (error) {
+    // Una venta con orden de pago no se cancela aqui, y el hint dice desde donde.
+    if (esHintPagos(error.hint)) return { error: mensajePagos(error.hint) };
+    return { error: traducirError(error, "No se pudo cancelar la venta. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "cancelSale" } })) };
+  }
   if (!cancelled) {
     // If we get here without an error, it means the update matched 0 rows.
     // This could be because the status is no longer pending, or RLS blocked it.

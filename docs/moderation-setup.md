@@ -112,7 +112,7 @@ openssl rand -hex 32
 ```
 Guardar el resultado en lugar seguro.
 
-### 2.3 Configurar variables de entorno (Netlify Dashboard)
+### 2.3 Configurar variables de entorno (Vercel)
 Para preview Y producción:
 ```
 RESEND_API_KEY=<api key de Resend>
@@ -131,22 +131,18 @@ O desde el Dashboard: Database > Migrations > Apply.
 
 > ⚠️ **Backup primero.** En producción haz `supabase db dump` antes de aplicar.
 
-### 2.5 Crear el Database Webhook en Supabase Dashboard
-1. Database > Webhooks > Create a new webhook.
-2. Configuración:
-   - **Name:** `report-notifier`
-   - **Table:** `public.reports`
-   - **Events:** `Insert` (solo)
-   - **Type:** HTTP Request
-   - **HTTP Method:** POST
-   - **URL:** `https://<dominio-de-prod>/api/admin/report-webhook`
-   - **HTTP Headers:**
-     - `Content-Type: application/json`
-     - `x-webhook-secret: <SUPABASE_WEBHOOK_SECRET>`
-3. Save.
+### 2.5 El aviso por correo de cada reporte
+El trigger `report-notifier` lo crean las migraciones
+(`20260826070000_report_notifier_prod_url_and_vault_secret.sql`). No hay que
+crear un webhook en Database > Webhooks: otro sobre `public.reports` mandaría
+cada correo dos veces.
 
-> Esta config NO se guarda en el repo (UI-only). Documentarla aquí es la
-> única forma de no perderla al recrear el proyecto.
+Solo falta el secreto en Vault (Dashboard > Vault): uno llamado
+`webhook_secret`, con el mismo valor que `SUPABASE_WEBHOOK_SECRET` en Vercel.
+Sin él, el reporte se guarda pero no sale ningún correo.
+
+La ruta manda por hora hasta 30 correos de seguridad infantil y, aparte, hasta 30
+de los demás. Lo que pase de ahí está en el panel.
 
 ### 2.6 Asignar rol admin
 Desde el panel: `/admin/users` → «Hacer Admin» o «Hacer Mod», y la clave de
@@ -181,7 +177,9 @@ infantil`:
 1. **No abrir el contenido en presencia de terceros.** Acceder solo desde el
    panel admin en una sesión privada.
 2. **Recopilar evidencia:** capturas del contenido, target_id, reporter info.
-   El target ya quedó auto-oculto por trigger, pero el row sigue en DB.
+   Comprobar en el panel si ya está oculto: una cuenta no se oculta sola, y el
+   contenido puede no estarlo si esa persona ya reportó tres veces por este motivo
+   en 24 horas.
 3. **Presentar denuncia:**
    - **Policía Cibernética CDMX:** policia.cibernetica@ssc.cdmx.gob.mx · 55 5242-5100 ext 5086
    - **Policía Cibernética Puebla:** 222 219 8155
@@ -264,17 +262,15 @@ escala MVP/Closed Testing. **Migrar a Vercel KV o Upstash Redis** cuando
 volumen lo justifique.
 
 ### 5.2 Webhook secret simple
-Se valida con comparación `===` (no HMAC, no `timingSafeEqual`). Suficiente
-para esta etapa porque (a) el secret tiene 256 bits de entropía y (b)
-Supabase enviará el webhook desde IPs conocidas. **TODO post-MVP:** migrar
-a HMAC del payload con `timingSafeEqual` cross-runtime para resistir leaks
-de logs.
+Se compara en tiempo constante (`timingSafeEqual`), pero el secreto no firma el
+cuerpo: no es un HMAC. Suficiente para esta etapa, con un secreto de 256 bits.
+**TODO post-MVP:** migrar a HMAC del payload.
 
 ### 5.3 Auto-hide a los 3 reportes: no en `user` ni en `message`
 `listing`, `review`, `community_post` y `community_event` se ocultan solos.
 Para `user` y `message`, el threshold de 3 reportes NO oculta automáticamente
-(riesgo de abuso > beneficio). Solo CSAM dispara auto-hide en estos targets.
-El admin debe ocultarlos manualmente via panel.
+(riesgo de abuso > beneficio). A un mensaje lo oculta un reporte de seguridad
+infantil; una cuenta no se oculta sola con ningún motivo, la suspende un admin.
 
 ### 5.4 Sin push notifications
 El admin se entera por email. Latencia depende del check de inbox. En el
@@ -296,13 +292,14 @@ nativa via Capacitor plugin de gestos.
 ### 5.7 CSAM auto-hide unilateral sin threshold (known tradeoff)
 A diferencia del auto-hide normal (`auto_hide_on_threshold` requiere 3+
 reportes activos), CSAM dispara `handle_child_safety_report` con un solo
-reporte. El target queda oculto inmediatamente, sin importar quién reporta
-ni si el reporte es genuino.
+reporte (en un evento, `reporte_oculta_evento`). El contenido queda oculto
+inmediatamente, sea o no genuino el reporte, salvo que esa cuenta ya lleve tres
+por este motivo en 24 horas.
 
 **Riesgo de abuso:** un atacante con 1 cuenta puede reportar a un competidor
 o a contenido legítimo con `reason='child_safety'` y ese target queda oculto
-hasta intervención manual del admin. Aplica a los 4 tipos: `listing`,
-`review`, `user`, `message`.
+hasta intervención manual del admin. Aplica al contenido (`listing`, `review`,
+`message`, `community_post` y `community_event`), no a las cuentas.
 
 **Por qué se acepta:** la prioridad legal de Compliance MX (Policía
 Cibernética / FGR) supera el costo de no ocultar contenido CSAM real durante
@@ -331,7 +328,7 @@ un falso negativo expone contenido CSAM real durante horas.
 **Métricas a monitorear (post-MVP):**
 - % de `critical_reports` que terminan con `reports.status='dismissed'`
   (proxy de tasa de abuso). Si > 30% sostenido, evaluar threshold=2 para
-  `user` y `message`.
+  `message`.
 - Tiempo medio entre reporte CSAM y resolución admin. Objetivo < 1h.
 
 ---

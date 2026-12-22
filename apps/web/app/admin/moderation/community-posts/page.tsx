@@ -2,6 +2,8 @@ import { publicProfileName } from "@vicino/shared";
 import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { ArrowLeft, ExternalLink } from "lucide-react";
+import { firmarImagenesComunidad, leerImagenes } from "@/lib/comunidades/media";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { ReportRowActions } from "../report-row-actions";
@@ -43,7 +45,7 @@ export default async function CommunityPostsModerationPage() {
     ? await supabase
         .from("community_posts")
         .select(`
-          id, cuerpo, community_id, author_id, parent_post_id, is_hidden, created_at,
+          id, cuerpo, imagenes, community_id, author_id, parent_post_id, is_hidden, created_at,
           autor:profiles!author_id(nombre, user_id, es_vendedor, seller_type, nombre_negocio),
           comunidad:communities!community_id(nombre)
         `)
@@ -51,6 +53,13 @@ export default async function CommunityPostsModerationPage() {
     : { data: [] };
 
   const postById = new Map((posts ?? []).map((p) => [p.id, p]));
+
+  // Las fotos se firman con el cliente de servidor. La cola de mensajes firma
+  // con la sesion, pero aqui no alcanza: la regla de community-media solo deja
+  // leer lo de una comunidad privada a sus miembros, sin excepcion para quien
+  // modera. El rol ya se comprobo arriba, y solo se firma lo reportado.
+  const fotosPorPost = new Map((posts ?? []).map((p) => [p.id, leerImagenes(p.imagenes)]));
+  const firmas = await firmarImagenesComunidad(createAdminClient(), [...fotosPorPost.values()].flat());
 
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
@@ -81,6 +90,7 @@ export default async function CommunityPostsModerationPage() {
         <div className="space-y-3">
           {reports.map((rep) => {
             const post = postById.get(rep.target_id);
+            const fotos = fotosPorPost.get(rep.target_id) ?? [];
             const autor = post && (Array.isArray(post.autor) ? post.autor[0] : post.autor);
             const comunidad =
               post && (Array.isArray(post.comunidad) ? post.comunidad[0] : post.comunidad);
@@ -102,7 +112,34 @@ export default async function CommunityPostsModerationPage() {
 
                 {post ? (
                   <div className="rounded-md bg-muted/40 p-3 space-y-1.5">
-                    <p className="text-sm whitespace-pre-wrap break-words">{post.cuerpo}</p>
+                    {post.cuerpo.trim() !== "" && (
+                      <p className="text-sm whitespace-pre-wrap break-words">{post.cuerpo}</p>
+                    )}
+                    {fotos.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {fotos.map((ruta, i) => {
+                          const url = firmas.get(ruta);
+                          return url ? (
+                            <a key={ruta} href={url} target="_blank" rel="noopener noreferrer" className="block">
+                              {/* URL firmada de un bucket privado: <img> y no next/image. */}
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={url}
+                                alt={`Foto ${i + 1} de ${fotos.length} de lo reportado`}
+                                className="h-24 w-24 rounded-md object-cover"
+                              />
+                            </a>
+                          ) : (
+                            <span
+                              key={ruta}
+                              className="flex h-24 w-24 items-center justify-center rounded-md bg-muted text-center text-xs text-muted-foreground"
+                            >
+                              Foto no disponible
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       <span className="inline-flex items-center gap-1 min-w-0">
                         <span className="truncate">Comunidad: {comunidad?.nombre ?? "?"}</span>

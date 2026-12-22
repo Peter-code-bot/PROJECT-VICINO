@@ -165,14 +165,16 @@ function candadoRetenido() {
 }
 
 test("si otra pestaña no suelta la cuenta B, el cambio se rinde como sin conexion: sigue en A, B intacta y se puede repetir", async () => {
-  const { p, llamadas, reportes } = puerto({}, ventana);
+  const { p, llamadas } = puerto({}, ventana);
   const retenido = candadoRetenido();
-  const r = await cambiarACuenta(cuentaB(), { ...p, candado: retenido.candado });
+  const avisos: Array<Parameters<PuertoCambio["reportar"]>> = [];
+  const r = await cambiarACuenta(cuentaB(), { ...p, candado: retenido.candado, reportar: (...aviso) => { avisos.push(aviso); } });
   assert.deepEqual(r, { ok: false, motivo: "red", mensaje: "Sin conexión. Sigues en Pedro." });
   assert.deepEqual(retenido.topes, [TOPE_ESPERA_CANDADO_MS]);
   // Ni prueba B, ni suelta el push de A, ni toca la cookie.
   assert.deepEqual(llamadas, [`marcar:${B}`, "getSession", "desmarcar"]);
-  assert.deepEqual(reportes, ["espera_candado"]);
+  // A Sentry va el error del candado, con su mensaje fijo: nada de la cuenta.
+  assert.deepEqual(avisos, [["espera_candado", new EsperaDeCandadoAgotada(), "warning"]]);
   assert.equal(buscarCuenta(B)?.refreshToken, "refresh-b-viejo");
 
   assert.deepEqual(await cambiarACuenta(cuentaB(), p), { ok: true, userId: B, nombre: "Tienda B" });
@@ -186,10 +188,18 @@ test("aplicarCuenta se rinde igual, para que al salir no se quede esperando", as
   assert.deepEqual(llamadas, []);
 });
 
-test("otro fallo del candado no se disfraza de falta de conexion", async () => {
-  const { p } = puerto({}, ventana);
+test("si la sesion de A murio y otra pestaña no suelta B, no queda sesion y asi se dice: quien llama manda a entrar", async () => {
+  const { p } = puerto({ sesionActual: sesion(A, "a-corto", { vidaMs: 60_000 }), refresh: new AuthApiError("Already Used", 400, "refresh_token_already_used") }, ventana);
+  const r = await cambiarACuenta(cuentaB(), { ...p, candado: candadoRetenido().candado });
+  assert.deepEqual(r, { ok: false, motivo: "sin_sesion", mensaje: "Tu sesión venció. Vuelve a entrar." });
+  assert.equal(buscarCuenta(B)?.refreshToken, "refresh-b-viejo");
+});
+
+test("otro fallo del candado llega tal cual a quien llama, sin disfrazarse de falta de conexion", async () => {
+  const { p, reportes } = puerto({}, ventana);
   const roto = new Error("roto");
-  await assert.rejects(aplicarCuenta(cuentaB(), { ...p, candado: async () => { throw roto; } }), roto);
+  await assert.rejects(aplicarCuenta(cuentaB(), { ...p, candado: async () => { throw roto; } }), (error) => error === roto);
+  assert.deepEqual(reportes, []);
 });
 
 test("con poco token por delante, A se refresca antes de guardarse", async () => {

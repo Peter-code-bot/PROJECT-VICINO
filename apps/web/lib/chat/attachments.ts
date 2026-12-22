@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatAttachment } from "@vicino/shared";
+import { traducirError } from "../errores/traducir";
+import { reportarError } from "../observability/reportar";
 
 /** El bucket es PRIVADO. De aqui no sale nunca una URL publica. */
 export const CHAT_BUCKET = "chat-media";
@@ -83,13 +85,17 @@ export async function subirAdjuntos(
 
   try {
     for (const file of files) {
-      const { blob, w, h } = await comprimirFoto(file);
+      const { blob, w, h } = await comprimirFoto(file).catch((fallo: unknown) => {
+        // El navegador lo dice en ingles: la foto esta dañada o no es una imagen.
+        throw new Error(traducirError(fallo, "una de ellas no se pudo abrir. Elige otra."));
+      });
       const path = `${chatId}/${userId}/${crypto.randomUUID()}.webp`;
 
       const { error } = await supabase.storage
         .from(CHAT_BUCKET)
         .upload(path, blob, { contentType: "image/webp", cacheControl: "3600" });
-      if (error) throw new Error(error.message);
+      // El chat lo pinta detras de "No se pudieron enviar las fotos: ".
+      if (error) throw new Error(traducirError(error, "no se pudo subir una de ellas. Intenta de nuevo.", (e) => reportarError(e, { tags: { action: "subirAdjuntos" } })));
 
       subidos.push(path);
       adjuntos.push({ path, tipo: "image", w, h });

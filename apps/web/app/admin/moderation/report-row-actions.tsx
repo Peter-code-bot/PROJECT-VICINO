@@ -16,6 +16,7 @@ import {
   unhideCommunityPost,
   unhideCommunityEvent,
 } from "./actions";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import type { ReportTargetType } from "@vicino/shared";
 
 interface ReportRowActionsProps {
@@ -93,7 +94,7 @@ export function ReportRowActions({
     if (busy || pending) return;
     setBusy(true);
     startTransition(async () => {
-      const res = await fn();
+      const res = await sinLanzar(fn());
       setBusy(false);
       if (res.error) toast.error(res.error);
       else {
@@ -108,10 +109,9 @@ export function ReportRowActions({
     setClaveLoading(true);
     setClaveError(null);
     const accion = modalAccion;
-    const res =
-      accion === "unsuspend"
-        ? await unsuspendUser(targetId, clave)
-        : await suspendUser(targetId, clave);
+    const res = await sinLanzar(
+      accion === "unsuspend" ? unsuspendUser(targetId, clave) : suspendUser(targetId, clave),
+    );
     setClaveLoading(false);
     if (res.error) {
       setClaveError(res.error);
@@ -124,7 +124,8 @@ export function ReportRowActions({
 
   // Para targetType === 'user', suspender perfiles exige admin (D-SEC-ADM-02);
   // un moderador puede marcar el reporte como resuelto sin intentar ocultar el perfil.
-  const puedeOcultarAlResolver = !(targetType === "user" && !isAdmin);
+  // Y lo que ya está oculto no se oculta otra vez: solo queda cerrar el reporte.
+  const puedeOcultarAlResolver = !targetHidden && !(targetType === "user" && !isAdmin);
 
   const oculto = targetType !== "user" && targetHidden ? RESTAURAR[targetType] : null;
   // Un moderador no lo restaura: la base no se lo permite. Desestimarlo cerraria
@@ -151,7 +152,7 @@ export function ReportRowActions({
             puedeOcultarAlResolver ? "Resuelto y ocultado" : "Reporte marcado como resuelto",
           )
         }
-        disabled={busy || pending || (puedeOcultarAlResolver && targetHidden)}
+        disabled={busy || pending}
         className="px-2 py-1 rounded-md text-red-600 hover:bg-red-500/10 disabled:opacity-50"
       >
         {puedeOcultarAlResolver ? "Resolver y ocultar" : "Marcar resuelto"}
