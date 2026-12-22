@@ -14,6 +14,7 @@ import {
 } from "../_shared/pagos/dobles.ts";
 import { ErrorPagos } from "../_shared/pagos/errores.ts";
 import type { RespuestaRpcFalsa } from "../_shared/pagos/rpc.ts";
+import type { EventoNormalizado } from "../_shared/pagos/tipos.ts";
 import { crearManejadorTrabajador } from "./handler.ts";
 
 /** Marcador de prueba, no es un secreto. */
@@ -46,7 +47,7 @@ function escenario(o: {
       aplicar_evento_pago: () => ({ aplicado: true, motivo: null, orden_id: null, estado: null, alerta: null }),
       pagos_marcar_evento: () => null,
       pagos_por_vencer: (a) => {
-        assert.equal(a.p_limite, 20);
+        assert.equal(a.p_limite, 100);
         return o.porVencer ?? [];
       },
       vencer_ordenes: () => ({ expiradas: 1, canceladas: 1, alertas: [{ alerta: "captura_atascada", orden_id: UUID_ORDEN, texto: "x" }] }),
@@ -133,13 +134,61 @@ test("trabajador: antes de vencer pregunta como va el pago de las que ya tienen 
   assert.deepEqual(deps.avisos, [["fuera_de_banda", { orden_id: UUID_ORDEN }]]);
 });
 
+test("trabajador: con mas de 20 vencidas a la vez, ninguna vence sin que se pregunte por su pago", async () => {
+  const casos = [
+    { vencidas: 21, msPorPregunta: 0 },
+    // El banco tarda y el presupuesto alcanza para 25: primero las que van a vencer en esta pasada.
+    { vencidas: 30, msPorPregunta: 800 },
+  ];
+  for (const { vencidas, msPorPregunta } of casos) {
+    // De la de plazo mas viejo a la mas nueva. El banco aparto el monto de la primera y su aviso no llego.
+    const pagos = Array.from({ length: vencidas }, (_, i) => `pi_falso_vencida_${i}`);
+    const apartado = pagos[0]!;
+    let sinPagar = pagos;
+    let vencieron: string[] = [];
+    let avanzar = (_ms: number) => {};
+    const { deps, avanzar: a } = escenario({
+      eventos: 0,
+      servicio: {
+        // Como en la base: lista primero la de plazo mas nuevo...
+        pagos_por_vencer: ({ p_limite }) => [...sinPagar].reverse().slice(0, Number(p_limite))
+          .map((pago_externo_id) => ({ ...SIN_AVISO, pago_externo_id })),
+        aplicar_evento_pago: ({ p_evento }) => {
+          const { pagoExternoId, pago } = p_evento as EventoNormalizado;
+          if (pago?.estado === "requiere_captura") sinPagar = sinPagar.filter((p) => p !== pagoExternoId);
+          avanzar(msPorPregunta);
+          return { aplicado: true, motivo: null, orden_id: UUID_ORDEN, estado: null, alerta: null };
+        },
+        // ...y vence las 20 de plazo mas viejo.
+        vencer_ordenes: () => {
+          vencieron = sinPagar.slice(0, 20);
+          return { expiradas: vencieron.length, canceladas: 0, alertas: [] };
+        },
+      },
+    });
+    avanzar = a;
+    for (const p of pagos) {
+      deps.proveedor.fijarPago(p, p === apartado
+        ? { estado: "requiere_captura", capturable: 25000, tresDS: "authenticated" }
+        : { estado: "requiere_pago" });
+    }
+    const r = await leer(await crearManejadorTrabajador(deps)(peticion({}, { cabeceras: { authorization: `Bearer ${SECRETO}` } })));
+    assert.equal(r.status, 200);
+    const preguntadas = deps.proveedor.llamadas.filter((l) => l.metodo === "consultarPago").map((l) => l.pagoId);
+    assert.deepEqual(vencieron.filter((p) => !preguntadas.includes(p)), [], `vencieron sin preguntar, con ${vencidas}`);
+    assert.equal(vencieron.length, 20);
+    assert.ok(!vencieron.includes(apartado), `vencio la que el banco si aparto, con ${vencidas}`);
+  }
+});
+
 test("trabajador: la que no se puede preguntar no detiene a las demas ni al vencimiento", async () => {
   const { deps } = escenario({
     eventos: 0,
+    // La de plazo mas viejo va al final de la lista y es la primera que se pregunta.
     porVencer: [
-      { ...SIN_AVISO, pago_externo_id: "pi_falso_que_no_contesta" },
-      { ...SIN_AVISO, proveedor: "stripe", pago_externo_id: "pi_de_otro_proveedor" },
       SIN_AVISO,
+      { ...SIN_AVISO, proveedor: "stripe", pago_externo_id: "pi_de_otro_proveedor" },
+      { ...SIN_AVISO, pago_externo_id: "pi_falso_que_no_contesta" },
     ],
   });
   const r = await leer(await crearManejadorTrabajador(deps)(peticion({}, { cabeceras: { authorization: `Bearer ${SECRETO}` } })));
