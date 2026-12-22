@@ -456,8 +456,10 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   cuenta NULL, `estado = 'pendiente'` (una `suspendida` sigue `suspendida`), `puede_cobrar = false`,
   `vinculaciones + 1`; `p_actor_id = p_user_id` -> `42501 admin_es_parte`.
 - `pagos_reactivar_cuenta(p_actor_id uuid, p_user_id uuid, p_nota text) RETURNS jsonb` -> `{estado}`
-  (anadida el 21-dic, `20261222100000`). Solo una `suspendida` (`PT409 estado_no_permite`); sin fila
-  `PT404 cuenta_no_disponible`; la propia -> `42501 admin_es_parte`. Queda `activa` si
+  (anadida el 21-dic, `20261222100000`, que se aplica en la misma ventana que `20261222110000`: sin
+  ella, releer un pago ya anotado suspende otra vez). Solo una `suspendida`
+  (`PT409 estado_no_permite`); sin fila `PT404 cuenta_no_disponible`; la propia ->
+  `42501 admin_es_parte`. Queda `activa` si
   `puede_cobrar`, si no `restringida`, y `pendiente` sin cuenta vinculada; borra
   `suspendida_motivo`, pone `codigos_contados_desde = now()` y atiende su `vendedor_suspendido`.
 - `resolver_reclamo_orden(p_actor_id uuid, p_reclamo_id uuid, p_resultado text, p_nota text,

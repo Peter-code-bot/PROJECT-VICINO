@@ -10,6 +10,10 @@
 -- El tope por comprador lo aprobo Pedro el 14-dic-2026: el vendedor teclea lo que le dicta el
 -- comprador, asi que un solo comprador no debe poder dejarlo sin cobros.
 --
+-- NO SE APLICA SIN 20261222110000_pagos_eventos_una_vez: las dos en la misma ventana, en cualquier
+-- orden. Reactivar una cuenta solo dura si releer un pago ya anotado no cuenta otra vez, y eso lo hace
+-- aquella. Al reves no hace falta: aquella puede ir sola.
+--
 -- FRENO. Las tres que se reemplazan parten de los cuerpos de 20261217090200 y 20261217090400. Si los
 -- vivos son otros, se detiene sin aplicar nada: hay que rehacer el cambio sobre la definicion viva.
 --
