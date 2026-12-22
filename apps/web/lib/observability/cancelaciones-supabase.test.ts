@@ -27,14 +27,14 @@ type Evento = {
   exception?: { values?: Array<{ value?: string }> };
   message?: string;
   level?: string;
-  contexts?: { supabase?: object };
+  contexts?: { supabase?: { body?: object } };
   transaction?: string;
 };
 type Item = [{ type: string }, Evento];
 
 let errores: string[] = [];
-/** Lo que llega como aviso, sin excepcion, con la consulta que lo provoco. */
-let avisos: Array<Pick<Evento, "level" | "message"> & { consulta?: object }> = [];
+/** Lo que llega como aviso, sin excepcion, con lo que mando la consulta. */
+let avisos: Array<Pick<Evento, "level" | "message"> & { mando: string[] }> = [];
 /** El motivo con que se corto cada peticion. */
 let cortes: string[] = [];
 /** Las consultas que mandaron a Sentry su propia medicion de velocidad. */
@@ -48,7 +48,7 @@ before(async () => {
       for (const [cabecera, evento] of items) {
         if (cabecera.type === "event" && evento.exception) errores.push(evento.exception.values?.[0]?.value ?? "sin mensaje");
         if (cabecera.type === "event" && !evento.exception) {
-          avisos.push({ level: evento.level, message: evento.message, consulta: evento.contexts?.supabase });
+          avisos.push({ level: evento.level, message: evento.message, mando: Object.keys(evento.contexts?.supabase?.body ?? {}) });
         }
         if (cabecera.type === "transaction") mediciones.push(evento.transaction ?? "sin nombre");
       }
@@ -235,6 +235,6 @@ test("las cuatro metricas que no contestan a tiempo se cortan, y dejan un solo a
   }
   await Sentry.flush(2_000);
   assert.deepEqual(errores, []);
-  assert.deepEqual(avisos.map(({ level, message }) => ({ level, message })), [{ level: "warning", message: "TimeoutError: VICINO_METRICA_TIMEOUT" }]);
-  assert.ok(avisos[0]?.consulta, "el aviso dice que consulta fue");
+  // El primero en cortarse es el latido: el aviso lleva lo que mando.
+  assert.deepEqual(avisos, [{ level: "warning", message: "TimeoutError: VICINO_METRICA_TIMEOUT", mando: ["p_sesion_id", "p_orden", "p_en_primer_plano"] }]);
 });
