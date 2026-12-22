@@ -3,7 +3,8 @@
 --
 -- publicar_en_comunidad vuelve a la definicion que tenia antes, la de cuatro
 -- parametros, copiada sin cambios (cuerpo, comentario y permisos) de
--- 20260916140000. No toca filas: lo que se publico con clave se queda igual.
+-- 20260916140000, y el ledger de las cuotas pierde sus dos columnas. No toca
+-- filas: lo que se publico con clave se queda igual, y la cuota gastada tambien.
 --
 -- ANTES, LA WEB. La web nueva manda p_clave: si sigue publicada, publicar y
 -- comentar contestan PGRST202. Primero se revierte la web y despues esto.
@@ -18,6 +19,8 @@
 -- herramienta se niega a reaplicar una version.
 -- ===========================================================================
 BEGIN;
+
+SET LOCAL lock_timeout = '5s';
 
 drop function if exists public.publicar_en_comunidad(uuid, text, uuid, text[], uuid);
 create or replace function public.publicar_en_comunidad(
@@ -190,6 +193,10 @@ comment on function public.publicar_en_comunidad(uuid, text, uuid, text[]) is
 
 revoke all on function public.publicar_en_comunidad(uuid, text, uuid, text[]) from public, anon, authenticated;
 grant execute on function public.publicar_en_comunidad(uuid, text, uuid, text[]) to authenticated;
+
+alter table public.community_post_quota
+  drop column if exists clave,
+  drop column if exists post_id;
 
 -- ---------------------------------------------------------------------------
 -- Comprobacion: una sola definicion, la de antes. Si no, se detiene y no cambia

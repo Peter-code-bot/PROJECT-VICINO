@@ -1,11 +1,16 @@
 -- ===========================================================================
 -- Comunidades: publicar o comentar una sola vez aunque el envio se repita.
 --
--- QUE CAMBIA, sin tocar tablas, policies ni filas: publicar_en_comunidad gana un
--- parametro opcional, p_clave. La web manda una clave por envio y la repite al
--- reintentar. Si el primer intento se guardo y solo se perdio la respuesta, el
--- segundo devuelve esa misma publicacion o ese mismo comentario: sin otra fila,
--- sin otro aviso y sin gastar otra cuota. Antes quedaban dos iguales.
+-- QUE CAMBIA. publicar_en_comunidad gana un parametro opcional, p_clave. La web
+-- manda una clave por envio y la repite al reintentar. Si el primer intento se
+-- guardo y solo se perdio la respuesta, el segundo devuelve esa misma publicacion
+-- o ese mismo comentario: sin otra fila, sin otro aviso y sin gastar otra cuota.
+-- Antes quedaban dos iguales.
+--
+-- La clave se anota en community_post_quota, el ledger de las cuotas, junto con el
+-- id de lo que se publico: dos columnas nuevas, vacias en lo que ya habia. Se borran
+-- con el, a las 48 horas o al dar de baja la cuenta. No lo lee ni lo escribe el
+-- cliente, asi que no hay permisos que dar.
 --
 -- Sin p_clave, como llaman las paginas de antes, todo sigue igual. Las puertas
 -- (sesion, cuenta, comunidad viva, pertenencia, publicacion visible) van antes de
@@ -23,6 +28,8 @@
 --
 -- Reversion: docs/rollback/20261223180000_comunidades_publicar_una_vez_rollback.sql
 -- ===========================================================================
+
+SET LOCAL lock_timeout = '5s';
 
 DO $freno$
 DECLARE
@@ -52,7 +59,16 @@ BEGIN
 END;
 $freno$;
 
--- El cuerpo es el de 20260916140000 mas la comprobacion de la clave y el id del INSERT.
+alter table public.community_post_quota
+  add column clave   uuid,
+  add column post_id uuid;
+
+comment on column public.community_post_quota.clave is
+  'La clave que mando la web con ese envio (p_clave de publicar_en_comunidad). Vacia en lo que no es una publicacion o un comentario, y en lo que mando una pagina de antes.';
+comment on column public.community_post_quota.post_id is
+  'La publicacion o el comentario que dejo ese envio. Sin llave foranea a proposito: si se elimina, el asiento se queda, porque la cuota ya se gasto.';
+
+-- El cuerpo es el de 20260916140000 mas la comprobacion de la clave y su asiento.
 drop function public.publicar_en_comunidad(uuid, text, uuid, text[]);
 create function public.publicar_en_comunidad(
   p_community_id   uuid,
@@ -179,28 +195,35 @@ BEGIN
   PERFORM pg_advisory_xact_lock(
     hashtextextended('comunidad:publicar:' || v_viewer::text, 0));
 
-  -- UN ENVIO, UNA FILA. Con p_clave, el id de la fila sale de quien publica y de
-  -- la clave: si ya existe, este envio ya se habia guardado y se contesta con esa
-  -- fila, sin otro aviso y sin gastar cuota. Va detras del candado, para que de
-  -- dos envios a la vez el segundo encuentre la fila del primero, y antes de
-  -- contar, para que repetir el ultimo del dia no conteste que se acabo la cuota.
-  -- La clave no se usa tal cual como id: con un id a eleccion se podria averiguar
-  -- si existe una publicacion ajena, u ocupar el de una que se elimino.
+  -- UN ENVIO, UNA FILA. Con p_clave, si el ledger dice que esta persona ya publico
+  -- con esa clave y lo publicado sigue ahi, este envio ya se habia guardado: se
+  -- contesta con esa fila, sin otro aviso y sin gastar cuota. Va detras del candado,
+  -- para que de dos envios a la vez el segundo encuentre el asiento del primero, y
+  -- antes de contar, para que repetir el ultimo del dia no conteste que se acabo la
+  -- cuota.
+  --
+  -- Lo que ya se elimino no cuenta: es un envio nuevo, con otro id, y los reportes
+  -- de la eliminada se quedan con ella. eliminada_at es la fecha de las que se
+  -- conservan ocultas despues de eliminarlas (20261223140000); leida asi, esta
+  -- funcion sirve antes y despues de que exista esa columna.
   IF p_clave IS NOT NULL THEN
-    v_id := overlay(overlay(md5(v_viewer::text || ':' || p_clave::text)
-                            placing '4' from 13) placing '8' from 17)::uuid;
-    SELECT p.community_id, p.author_id, p.parent_post_id, p.cuerpo, p.imagenes, p.created_at
+    SELECT p.id, p.community_id, p.parent_post_id, p.cuerpo, p.imagenes, p.created_at
       INTO v_previa
-      FROM community_posts p WHERE p.id = v_id;
+      FROM community_post_quota q
+      JOIN community_posts p ON p.id = q.post_id AND p.author_id = q.user_id
+     WHERE q.user_id = v_viewer
+       AND q.clave = p_clave
+       AND to_jsonb(p) ->> 'eliminada_at' IS NULL
+     ORDER BY q.id DESC
+     LIMIT 1;
     IF FOUND THEN
-      IF v_previa.author_id <> v_viewer
-         OR v_previa.community_id <> p_community_id
+      IF v_previa.community_id <> p_community_id
          OR v_previa.parent_post_id IS DISTINCT FROM p_parent_post_id
          OR v_previa.cuerpo <> v_texto
          OR v_previa.imagenes <> v_imgs THEN
         RAISE EXCEPTION 'Ese envio ya se publico con otro contenido.' USING ERRCODE = '22023';
       END IF;
-      RETURN jsonb_build_object('id', v_id, 'created_at', v_previa.created_at);
+      RETURN jsonb_build_object('id', v_previa.id, 'created_at', v_previa.created_at);
     END IF;
   END IF;
 
@@ -231,30 +254,31 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
-  INSERT INTO community_posts (id, community_id, author_id, parent_post_id, cuerpo, imagenes)
-  VALUES (COALESCE(v_id, gen_random_uuid()), p_community_id, v_viewer, p_parent_post_id, v_texto, v_imgs)
+  INSERT INTO community_posts (community_id, author_id, parent_post_id, cuerpo, imagenes)
+  VALUES (p_community_id, v_viewer, p_parent_post_id, v_texto, v_imgs)
   RETURNING id, created_at INTO v_id, v_creado;
 
   -- El asiento va DESPUES del INSERT y dentro del mismo advisory lock: si el
   -- INSERT falla, la transaccion entera se va y no se gasta cuota; si entra,
   -- el hecho queda escrito aunque la publicacion se borre un segundo despues.
-  INSERT INTO community_post_quota (user_id, tipo)
+  INSERT INTO community_post_quota (user_id, tipo, clave, post_id)
   VALUES (v_viewer,
-          CASE WHEN p_parent_post_id IS NULL THEN 'publicacion' ELSE 'comentario' END);
+          CASE WHEN p_parent_post_id IS NULL THEN 'publicacion' ELSE 'comentario' END, p_clave, v_id);
 
   RETURN jsonb_build_object('id', v_id, 'created_at', v_creado);
 END;
 $function$;
 
 comment on function public.publicar_en_comunidad(uuid, text, uuid, text[], uuid) is
-  'Unica puerta de escritura del muro: publica o comenta, desde 20260916140000 con hasta 4 imagenes. Concentra pertenencia, profundidad 1, coherencia de comunidad, la guardia de cuenta suspendida, puedo_ver_publicacion sobre la publicacion madre -- comentar exige exactamente lo mismo que ver, incluido el bloqueo BIDIRECCIONAL y la suspension del autor de la madre -- y las dos cuotas por ventana (10 publicaciones y 60 comentarios en 24 h, contra el ledger community_post_quota y no contra community_posts, que se borra en DURO). El texto sigue siendo obligatorio (1..1500) SALVO que venga al menos una imagen, y entonces se admite vacio. Cada ruta tiene que colgar de <auth.uid()>/, sin dos puntos seguidos y con 512 caracteres como maximo, con UN solo mensaje para todos los fallos de forma para no volverlo un oraculo; la misma regla la vuelve a exigir el CHECK community_posts_imagenes_validas. Desde 20261223180000 acepta p_clave, la clave de un envio: repetirlo con la misma clave devuelve la fila que ya se guardo, sin otro aviso y sin gastar cuota; con otro contenido, 22023. Una sola firma viva, siempre: con dos, PostgREST responde 300 PGRST203 a TODAS las llamadas.';
+  'Unica puerta de escritura del muro: publica o comenta, desde 20260916140000 con hasta 4 imagenes. Concentra pertenencia, profundidad 1, coherencia de comunidad, la guardia de cuenta suspendida, puedo_ver_publicacion sobre la publicacion madre -- comentar exige exactamente lo mismo que ver, incluido el bloqueo BIDIRECCIONAL y la suspension del autor de la madre -- y las dos cuotas por ventana (10 publicaciones y 60 comentarios en 24 h, contra el ledger community_post_quota y no contra community_posts, que se borra en DURO). El texto sigue siendo obligatorio (1..1500) SALVO que venga al menos una imagen, y entonces se admite vacio. Cada ruta tiene que colgar de <auth.uid()>/, sin dos puntos seguidos y con 512 caracteres como maximo, con UN solo mensaje para todos los fallos de forma para no volverlo un oraculo; la misma regla la vuelve a exigir el CHECK community_posts_imagenes_validas. Desde 20261223180000 acepta p_clave, la clave de un envio, y la anota en el ledger con lo que publico: repetirlo con la misma clave devuelve esa fila mientras siga ahi, sin otro aviso y sin gastar cuota; con otro contenido, 22023. Una sola firma viva, siempre: con dos, PostgREST responde 300 PGRST203 a TODAS las llamadas.';
 
 revoke all on function public.publicar_en_comunidad(uuid, text, uuid, text[], uuid) from public, anon, authenticated;
 grant execute on function public.publicar_en_comunidad(uuid, text, uuid, text[], uuid) to authenticated;
 
 -- ===========================================================================
 -- Comprobaciones: una sola definicion, la de cinco parametros con los tres
--- ultimos opcionales, SECURITY DEFINER, su search_path y solo para authenticated.
+-- ultimos opcionales, SECURITY DEFINER, su search_path y solo para authenticated;
+-- y las dos columnas del ledger, opcionales.
 -- ===========================================================================
 DO $verify$
 DECLARE
@@ -292,6 +316,16 @@ BEGIN
   END IF;
   IF NOT has_function_privilege('authenticated', f.oid, 'EXECUTE') THEN
     RAISE EXCEPTION 'VERIFY: authenticated no ejecuta public.publicar_en_comunidad';
+  END IF;
+
+  SELECT count(*) INTO v_n
+    FROM pg_catalog.pg_attribute a
+   WHERE a.attrelid = 'public.community_post_quota'::regclass
+     AND a.attname IN ('clave', 'post_id')
+     AND a.atttypid = 'uuid'::regtype
+     AND NOT a.attnotnull AND NOT a.attisdropped;
+  IF v_n <> 2 THEN
+    RAISE EXCEPTION 'VERIFY: a public.community_post_quota le faltan clave y post_id, uuid y opcionales';
   END IF;
 END;
 $verify$;

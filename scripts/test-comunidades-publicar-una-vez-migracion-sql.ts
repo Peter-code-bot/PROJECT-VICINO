@@ -1,10 +1,10 @@
 /**
  * Migracion "publicar una sola vez" (20261223180000) como migracion, encima de la de al eliminar (20261222235000), con
  * las funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts):
- * - cambia publicar_en_comunidad y nada mas, y fuera de lo suyo el cuerpo es el de antes;
+ * - cambia publicar_en_comunidad y dos columnas del libro de la cuota, y fuera de lo suyo el cuerpo es el de antes;
  * - DO $freno$: se aplica solo sobre la definicion que espera; sobre otra no cambia nada y dice por que;
  * - DO $verify$ nombra cada desvio;
- * - la reversion deja la funcion como estaba, sin tocar lo que ya se publico.
+ * - la reversion deja la funcion y el libro como estaban, sin tocar lo que ya se publico.
  * Que responde la funcion: test-comunidades-publicar-una-vez-sql.ts.
  *
  * Correr: pnpm exec tsx --test scripts/test-comunidades-publicar-una-vez-migracion-sql.ts
@@ -28,6 +28,16 @@ const MD5_DE_ANTES = "348cba74edce5c81e294b7ad113a184b";
 const OTRA = "create function public.publicar_en_comunidad(p_otra text) returns text language sql as 'select p_otra'";
 
 const esLaSuya = (linea: string): boolean => /^(public\.)?publicar_en_comunidad\(/.test(linea);
+/** Las columnas del libro de la cuota, con su tipo, si son obligatorias y quien las puede usar. */
+const libro = async (base: PGlite): Promise<string[]> =>
+  (await base.query<{ c: string }>(
+    `select a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || case when a.attnotnull then ' not null' else '' end
+            || coalesce(' ' || a.attacl::text, '') as c
+       from pg_attribute a
+      where a.attrelid = 'public.community_post_quota'::regclass and a.attnum > 0 and not a.attisdropped
+      order by a.attnum`)).rows.map((r) => r.c);
+const LIBRO_DE_ANTES = ["id bigint not null", "user_id uuid not null", "tipo text not null",
+  "created_at timestamp with time zone not null"];
 
 let db: PGlite;
 before(async () => { db = await crearBaseConOrganizadores(); });
@@ -35,15 +45,17 @@ after(async () => { await db?.close(); });
 
 // --- Que cambia ----------------------------------------------------------------------
 
-test("cambia publicar_en_comunidad y ninguna otra, con los mismos permisos y una sola firma", async () => {
+test("cambia publicar_en_comunidad y ninguna otra, con los mismos permisos, una sola firma y dos columnas mas", async () => {
   const base = await crearBaseConAlEliminar();
   try {
     const permisos = (lineas: string[]) => sola(lineas.filter(esLaSuya)).split(" | ")[3];
     const antes = await foto(base);
+    assert.deepEqual(await libro(base), LIBRO_DE_ANTES);
     await aplicar(base, MIGRACION);
     const despues = await foto(base);
     assert.deepEqual(despues.filter((l) => !esLaSuya(l)), antes.filter((l) => !esLaSuya(l)));
     assert.equal(permisos(despues), permisos(antes));
+    assert.deepEqual(await libro(base), [...LIBRO_DE_ANTES, "clave uuid", "post_id uuid"]);
   } finally {
     await base.close();
   }
@@ -71,7 +83,10 @@ test("fuera de lo suyo, la funcion es la de antes", async () => {
   const SUYO = [
     ", p_clave uuid default null::uuid",
     " v_previa RECORD;",
-    / IF p_clave IS NOT NULL THEN .*? RETURN jsonb_build_object\('id', v_id, 'created_at', v_previa\.created_at\); END IF; END IF;/,
+    / IF p_clave IS NOT NULL THEN .*? RETURN jsonb_build_object\('id', v_previa\.id, 'created_at', v_previa\.created_at\); END IF; END IF;/,
+    // El asiento: la clave y la publicacion.
+    ", clave, post_id",
+    ", p_clave, v_id",
   ];
   let nueva = await leer(MIGRACION);
   for (const suyo of SUYO) {
@@ -79,9 +94,6 @@ test("fuera de lo suyo, la funcion es la de antes", async () => {
     assert.notEqual(sinEso, nueva, String(suyo));
     nueva = sinEso;
   }
-  nueva = nueva
-    .replace("INSERT INTO community_posts (id, ", "INSERT INTO community_posts (")
-    .replace("VALUES (COALESCE(v_id, gen_random_uuid()), ", "VALUES (");
   assert.equal(nueva, await leer(DE_ANTES));
 });
 
@@ -89,7 +101,8 @@ test("fuera de lo suyo, la funcion es la de antes", async () => {
 
 test("el freno: sobre otra definicion la migracion no cambia nada y dice por que", async () => {
   const sql = await readFile(MIGRACION, "utf8");
-  assert.equal(sinComentarios(sql.slice(0, sql.indexOf(await bloque(MIGRACION, "freno")))), "", "el freno va antes que todo");
+  assert.equal(sinComentarios(sql.slice(0, sql.indexOf(await bloque(MIGRACION, "freno")))), "SET LOCAL lock_timeout = '5s';",
+    "antes del freno solo va cuanto se espera por una tabla ocupada");
 
   const base = await crearBaseConAlEliminar();
   try {
@@ -101,6 +114,7 @@ test("el freno: sobre otra definicion la migracion no cambia nada y dice por que
     await esperaError(aplicar(base, MIGRACION),
       new RegExp(`^FRENO: el cuerpo vivo de public\\.publicar_en_comunidad es otro \\(md5 ${vivo} y se esperaba ${MD5_DE_ANTES}\\)`));
     assert.deepEqual(await foto(base), antes);
+    assert.deepEqual(await libro(base), LIBRO_DE_ANTES);
     await base.exec(original);
 
     const casos: readonly [string, RegExp][] = [
@@ -147,6 +161,8 @@ test("el verify nombra cada desvio", async () => {
     [`grant execute on function ${FIRMA} to public`, /^VERIFY: PUBLIC ejecuta/],
     [`grant execute on function ${FIRMA} to anon`, /^VERIFY: anon ejecuta/],
     [`revoke execute on function ${FIRMA} from authenticated`, /^VERIFY: authenticated no ejecuta/],
+    ["alter table public.community_post_quota drop column clave", /^VERIFY: .* le faltan clave y post_id/],
+    ["alter table public.community_post_quota alter column post_id set not null", /^VERIFY: .* le faltan clave y post_id/],
   ];
   await db.exec(verify);
   for (const [cambio, error] of desvios) {
@@ -160,7 +176,7 @@ test("el verify nombra cada desvio", async () => {
 
 // --- La reversion ------------------------------------------------------------------------
 
-test("aplicar y revertir deja la funcion como estaba, sin tocar lo publicado", async () => {
+test("aplicar y revertir deja la funcion y el libro como estaban, sin tocar lo publicado ni la cuota", async () => {
   const base = await crearBaseConAlEliminar();
   try {
     await comentar(base, FIRMA_DE_ANTES, DE_ANTES);
@@ -174,12 +190,16 @@ test("aplicar y revertir deja la funcion como estaba, sin tocar lo publicado", a
       comoUsuario(base, ana, () => base.query(`select public.publicar_en_comunidad(${args})`, valores));
     await publicar("p_community_id => $1, p_texto => $2, p_clave => $3", [comunidad, "Con clave", randomUUID()]);
     const filas = async () => (await base.query("select * from public.community_posts order by created_at, id")).rows;
-    const publicado = await filas();
+    const asientos = async () =>
+      (await base.query("select id, user_id, tipo, created_at from public.community_post_quota order by id")).rows;
+    const [publicado, gastado] = [await filas(), await asientos()];
+    assert.equal(gastado.length, 1);
 
     await revertir(base, REVERSION);
     assert.deepEqual(await foto(base), antes);
+    assert.deepEqual(await libro(base), LIBRO_DE_ANTES);
     assert.equal(await md5DelCuerpo(base, FIRMA_DE_ANTES), MD5_DE_ANTES);
-    assert.deepEqual(await filas(), publicado);
+    assert.deepEqual([await filas(), await asientos()], [publicado, gastado]);
     await publicar("p_community_id => $1, p_texto => $2", [comunidad, "Sin clave"]);
     assert.equal((await filas()).length, 2);
 

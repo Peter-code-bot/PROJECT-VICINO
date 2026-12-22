@@ -2,7 +2,8 @@
  * Migracion "publicar una sola vez" (20261223180000), con las funciones REALES de comunidades cargadas en PGlite
  * (scripts/lib/pglite-comunidades.ts): publicar_en_comunidad gana p_clave, la clave de un envio.
  * - Repetir un envio con su clave devuelve la publicacion (o el comentario) que ya se guardo: sin otra fila, sin otro
- *   aviso y sin gastar cuota.
+ *   aviso y sin gastar cuota. La clave se anota en el libro de la cuota, y el id nunca sale de ella.
+ * - Lo que ya se elimino no cuenta: repetirlo es publicar otra.
  * - Sin clave, como llaman las paginas de antes, todo sigue igual.
  * PGlite tiene una sola conexion: dos envios a la vez con la misma clave se prueban en staging.
  * El freno, el verify y la reversion: test-comunidades-publicar-una-vez-migracion-sql.ts.
@@ -13,7 +14,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { sola } from "./lib/probar-migracion";
+import { sinDejarHuella, sola } from "./lib/probar-migracion";
 import { comoUsuario, crearBaseConOrganizadores, esperaError, nuevaComunidad, nuevoMiembro, nuevoPerfil } from "./lib/pglite-comunidades";
 
 interface Publicada { id: string; created_at: string }
@@ -115,14 +116,35 @@ test("si moderacion la oculto entre los dos envios, repetir no la publica otra v
   assert.deepEqual(rows, [{ id: primera.id, is_hidden: true }]);
 });
 
-test("si su autora la elimino entre los dos envios, repetir la vuelve a publicar y gasta cuota", async () => {
+test("si su autora la elimino entre los dos envios, repetir la publica de nuevo: otro id y otra cuota", async () => {
   const { comunidad, ana } = await vecindario();
   const envio = { comunidad, clave: randomUUID() };
-  const { id } = await publicar(ana, envio);
-  await comoUsuario(db, ana, () => db.query("select public.eliminar_publicacion_comunidad($1)", [id]));
+  const primera = await publicar(ana, envio);
+  await comoUsuario(db, ana, () => db.query("select public.eliminar_publicacion_comunidad($1)", [primera.id]));
 
-  await publicar(ana, envio);
+  const segunda = await publicar(ana, envio);
+  assert.notEqual(segunda.id, primera.id);
   assert.deepEqual(await cuenta(comunidad, ana), { filas: 1, cuotas: 2, avisos: 0 });
+  // Y la clave ya es la de la nueva.
+  assert.deepEqual(await publicar(ana, envio), segunda);
+});
+
+test("una eliminada que se conserva con su fecha cuenta como eliminada", async () => {
+  const { comunidad, ana } = await vecindario();
+  const envio = { comunidad, clave: randomUUID() };
+  // La columna que agrega 20261223140000: esta funcion sirve antes y despues de aplicarla.
+  await sinDejarHuella(db, async () => {
+    await db.exec("alter table public.community_posts add column eliminada_at timestamptz");
+    const primera = await publicar(ana, envio);
+    assert.deepEqual(await publicar(ana, envio), primera, "con la columna vacia, repetir devuelve la misma");
+    await db.query("update public.community_posts set is_hidden = true, eliminada_at = now() where id = $1", [primera.id]);
+
+    const segunda = await publicar(ana, envio);
+    assert.notEqual(segunda.id, primera.id);
+    const { rows } = await db.query<{ id: string }>(
+      "select id from public.community_posts where community_id = $1 and not is_hidden", [comunidad]);
+    assert.deepEqual(rows, [{ id: segunda.id }]);
+  });
 });
 
 // --- Lo que una clave no permite -------------------------------------------------
@@ -161,12 +183,14 @@ test("la clave de otra persona no sirve para nada: cada quien publica lo suyo", 
   assert.deepEqual(rows.map((r) => r.author_id), [ana, owner].sort());
 });
 
-test("el id no es la clave, y tiene la forma de los demas", async () => {
+test("la clave no decide el id: sin su asiento, la misma clave es otra publicacion", async () => {
   const { comunidad, ana } = await vecindario();
   const clave = randomUUID();
   const { id } = await publicar(ana, { comunidad, clave });
   assert.notEqual(id, clave);
-  assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  // Sin el asiento, que se borra a las 48 h, la misma clave es un envio nuevo.
+  await db.query("delete from public.community_post_quota where user_id = $1", [ana]);
+  assert.notEqual((await publicar(ana, { comunidad, clave })).id, id);
 });
 
 test("repetir pasa por las mismas puertas: quien ya no esta no recibe nada", async () => {

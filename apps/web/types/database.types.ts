@@ -1047,21 +1047,27 @@ export type Database = {
       }
       community_post_quota: {
         Row: {
+          clave: string | null
           created_at: string
           id: number
+          post_id: string | null
           tipo: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          clave?: string | null
           created_at?: string
           id?: never
+          post_id?: string | null
           tipo: string
           user_id: string
         }
         Update: {
+          clave?: string | null
           created_at?: string
           id?: never
+          post_id?: string | null
           tipo?: string
           user_id?: string
         }
