@@ -7,7 +7,7 @@
  * verdad y mira lo que pinta.
  */
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import test from "node:test";
 import { buscarPorProp, cargarReal } from "../../../lib/pruebas/cargar-real";
 import { textoDe } from "../../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso, type Fila, type OpcionesSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
@@ -25,16 +25,17 @@ const aviso = (n: number, leida: boolean): Fila => ({
   created_at: `2026-12-22T12:${String(59 - (n % 60)).padStart(2, "0")}:00Z`,
 });
 
-async function abrir(t: TestContext, opciones: Pick<OpcionesSupabaseFalso, "tablas" | "errores" | "alPedir">) {
+async function abrir(opciones: Pick<OpcionesSupabaseFalso, "tablas" | "errores" | "alPedir">) {
   const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: "u1" }, ...opciones });
-  // El motivo va al registro del servidor: aqui se recoge para no ensuciar la salida.
-  const registro: string[] = [];
-  t.mock.method(console, "error", (...partes: unknown[]) => { registro.push(partes.map(String).join(" ")); });
+  const avisados: string[] = [];
   const { default: Notificaciones } = await cargarReal<Pagina>("app/(marketplace)/notificaciones/page.tsx", {
     stubs: {
       "next/navigation": { redirect: (ruta: string) => { throw new Error(`redirect ${ruta}`); } },
       "next/link": { default: "a" },
       "@/lib/supabase/server": { createClient: async () => cliente },
+      "@sentry/nextjs": {
+        captureException: (error: { code?: string }, { tags }: { tags: { lectura: string } }) => { avisados.push(`${tags.lectura} ${error.code ?? ""}`.trim()); },
+      },
     },
     aislarEntrada: { reales: [] },
   });
@@ -44,13 +45,13 @@ async function abrir(t: TestContext, opciones: Pick<OpcionesSupabaseFalso, "tabl
     texto: textoDe(pantalla),
     enlaces: buscarPorProp(pantalla, "prefetch", false).map((props) => `${textoDe(props.children)} -> ${String(props.href)}`),
     lista: (lista?.notifications as Fila[] | undefined)?.map((fila) => fila.titulo) ?? null,
-    registro,
+    avisados,
     peticiones,
   };
 }
 
-test("si la lista no se pudo leer, no dice «Sin notificaciones»: lo dice y deja reintentar", async (t) => {
-  const pantalla = await abrir(t, {
+test("si la lista no se pudo leer, no dice «Sin notificaciones»: lo dice y deja reintentar", async () => {
+  const pantalla = await abrir({
     tablas: { profiles: [{ es_vendedor: false }] },
     errores: { notifications: { status: 500, body: { code: "57014", details: null, hint: null, message: "canceling statement due to statement timeout" } } },
   });
@@ -58,12 +59,12 @@ test("si la lista no se pudo leer, no dice «Sin notificaciones»: lo dice y dej
   assert.match(pantalla.texto, /No pudimos cargar tus notificaciones/);
   assert.deepEqual(pantalla.enlaces, ["Reintentar -> /notificaciones"]);
   assert.equal(pantalla.lista, null);
-  assert.deepEqual(pantalla.registro, ["[notificaciones] no se pudo leer la lista: 57014"], "el motivo queda en el registro del servidor");
+  assert.deepEqual(pantalla.avisados, ["lista 57014"], "alguien se tiene que enterar");
   assert.doesNotMatch(pantalla.texto, /statement|57014/, "y no llega a la pantalla");
 });
 
-test("si la petición a la base se corta, tampoco dice que no hay notificaciones", async (t) => {
-  const pantalla = await abrir(t, {
+test("si la petición a la base se corta, tampoco dice que no hay notificaciones", async () => {
+  const pantalla = await abrir({
     tablas: { profiles: [{ es_vendedor: false }] },
     alPedir: ({ recurso }) => {
       if (recurso === "notifications") throw new TypeError("fetch failed");
@@ -72,24 +73,25 @@ test("si la petición a la base se corta, tampoco dice que no hay notificaciones
   });
   assert.doesNotMatch(pantalla.texto, /Sin notificaciones/);
   assert.deepEqual(pantalla.enlaces, ["Reintentar -> /notificaciones"]);
+  assert.deepEqual(pantalla.avisados, ["lista"]);
 });
 
-test("sin avisos de verdad, sigue diciendo «Sin notificaciones»", async (t) => {
-  const pantalla = await abrir(t, { tablas: { notifications: [], profiles: [{ es_vendedor: false }] } });
+test("sin avisos de verdad, sigue diciendo «Sin notificaciones»", async () => {
+  const pantalla = await abrir({ tablas: { notifications: [], profiles: [{ es_vendedor: false }] } });
   assert.match(pantalla.texto, /Sin notificaciones/);
   assert.deepEqual(pantalla.enlaces, []);
-  assert.deepEqual(pantalla.registro, []);
+  assert.deepEqual(pantalla.avisados, []);
 });
 
-test("con avisos, pinta la lista y cuenta los que faltan por leer", async (t) => {
-  const pantalla = await abrir(t, base([avisoDe(1, false), avisoDe(2, true), avisoDe(3, false)]));
+test("con avisos, pinta la lista y cuenta los que faltan por leer", async () => {
+  const pantalla = await abrir(base([avisoDe(1, false), avisoDe(2, true), avisoDe(3, false)]));
   assert.deepEqual(pantalla.lista, ["Aviso 1", "Aviso 2", "Aviso 3"]);
   assert.match(pantalla.texto, /2 sin leer/);
   assert.doesNotMatch(pantalla.texto, /No pudimos cargar/);
 });
 
-test("que falle la lectura del perfil no esconde los avisos", async (t) => {
-  const pantalla = await abrir(t, {
+test("que falle la lectura del perfil no esconde los avisos", async () => {
+  const pantalla = await abrir({
     tablas: { notifications: [aviso(1, false)] },
     errores: { profiles: { status: 500, body: { code: "57014", details: null, hint: null, message: "timeout" } } },
   });
@@ -124,10 +126,10 @@ function base(todas: Fila[]): Pick<OpcionesSupabaseFalso, "tablas" | "alPedir"> 
   };
 }
 
-test("un aviso sin leer más viejo que los 50 de la lista también sale, para poder abrirlo y marcarlo", async (t) => {
+test("un aviso sin leer más viejo que los 50 de la lista también sale, para poder abrirlo y marcarlo", async () => {
   const nuevos = Array.from({ length: 50 }, (_, i) => avisoDe(i, true));
   const viejos = [avisoDe(70, false), avisoDe(80, true), avisoDe(90, false)];
-  const pantalla = await abrir(t, base([...nuevos, ...viejos]));
+  const pantalla = await abrir(base([...nuevos, ...viejos]));
 
   assert.equal(pantalla.lista?.length, 52);
   assert.deepEqual(pantalla.lista?.slice(0, 50), nuevos.map((fila) => fila.titulo), "los 50 más nuevos, en su orden");
@@ -135,24 +137,24 @@ test("un aviso sin leer más viejo que los 50 de la lista también sale, para po
   assert.match(pantalla.texto, /2 sin leer/);
 });
 
-test("la cabecera cuenta todos los que faltan por leer, como la campana, no solo los de la lista", async (t) => {
-  const pantalla = await abrir(t, base(Array.from({ length: 130 }, (_, i) => avisoDe(i, false))));
+test("la cabecera cuenta todos los que faltan por leer, como la campana, no solo los de la lista", async () => {
+  const pantalla = await abrir(base(Array.from({ length: 130 }, (_, i) => avisoDe(i, false))));
   assert.match(pantalla.texto, /130 sin leer/);
   const largo = pantalla.lista?.length ?? 0;
   assert.ok(largo > 50 && largo <= 100, `la lista sigue teniendo tope (trae ${largo})`);
   assert.equal(new Set(pantalla.lista).size, largo, "sin repetir ninguno");
 });
 
-test("con todo a la vista no se pide nada más a la base", async (t) => {
-  const pantalla = await abrir(t, base([avisoDe(1, false), avisoDe(2, true)]));
+test("con todo a la vista no se pide nada más a la base", async () => {
+  const pantalla = await abrir(base([avisoDe(1, false), avisoDe(2, true)]));
   assert.deepEqual(pantalla.lista, ["Aviso 1", "Aviso 2"]);
   assert.equal(pantalla.peticiones.filter(({ recurso, metodo }) => recurso === "notifications" && metodo === "GET").length, 1);
 });
 
-test("si los más viejos no se pudieron leer, la lista de los 50 sale igual y la cabecera dice la verdad", async (t) => {
+test("si los más viejos no se pudieron leer, la lista de los 50 sale igual y la cabecera dice la verdad", async () => {
   const todas = [...Array.from({ length: 50 }, (_, i) => avisoDe(i, true)), avisoDe(70, false)];
   const caso = base(todas);
-  const pantalla = await abrir(t, {
+  const pantalla = await abrir({
     ...caso,
     alPedir: (peticion) => {
       if (peticion.recurso === "notifications" && peticion.metodo === "GET" && peticion.url.includes("leida=eq.false")) {
@@ -163,4 +165,30 @@ test("si los más viejos no se pudieron leer, la lista de los 50 sale igual y la
   });
   assert.equal(pantalla.lista?.length, 50);
   assert.match(pantalla.texto, /1 sin leer/);
+  assert.deepEqual(pantalla.avisados, ["rezagados 57014"]);
+});
+
+test("si el recuento falla, la cabecera cuenta los que están a la vista", async () => {
+  const caso = base([avisoDe(1, false), avisoDe(2, true)]);
+  const pantalla = await abrir({
+    ...caso,
+    alPedir: (peticion) => (peticion.metodo === "HEAD" ? { status: 500, body: null } : caso.alPedir?.(peticion)),
+  });
+  assert.deepEqual(pantalla.lista, ["Aviso 1", "Aviso 2"]);
+  assert.match(pantalla.texto, /1 sin leer/);
+});
+
+test("todo lo que lee y cuenta es de la propia cuenta, y sin los mensajes, que se cuentan en el chat", async () => {
+  const pantalla = await abrir(base([...Array.from({ length: 50 }, (_, i) => avisoDe(i, true)), avisoDe(70, false)]));
+  const pedido = pantalla.peticiones
+    .filter(({ recurso }) => recurso === "notifications")
+    .map(({ metodo, url }) => {
+      const filtros = new URL(url).searchParams;
+      return `${metodo} ${filtros.get("user_id")} ${filtros.get("tipo")} ${filtros.get("leida") ?? "leidas o no"}`;
+    });
+  assert.deepEqual(pedido.sort(), [
+    "GET eq.u1 neq.message eq.false",
+    "GET eq.u1 neq.message leidas o no",
+    "HEAD eq.u1 neq.message eq.false",
+  ]);
 });

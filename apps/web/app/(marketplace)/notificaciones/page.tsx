@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { NotificationList } from "./notification-list";
 import { WeeklyAppointmentsWidget } from "@/components/appointments/weekly-widget";
@@ -13,6 +14,12 @@ const SIN_DATOS: Record<string, unknown> = Object.freeze({});
 
 /** Cuantos avisos trae cada lectura. La lista no tiene pagina siguiente. */
 const TOPE_DE_LISTA = 50;
+
+const anotarFallo = (error: { code?: string }, lectura: "lista" | "rezagados") =>
+  Sentry.captureException(error, {
+    tags: { action: "notificaciones_cargar", lectura },
+    contexts: { supabase: { code: error.code } },
+  });
 
 export default async function NotificacionesPage() {
   const supabase = await createClient();
@@ -42,12 +49,10 @@ export default async function NotificacionesPage() {
 
   // Una consulta que falla llega sin filas, igual que una cuenta sin avisos. Sin
   // mirar el error, la pantalla decia «Sin notificaciones» con la red cortada o
-  // la base sin contestar: afirmaba algo que no sabia. El codigo queda en el
-  // registro del servidor; a la pantalla no llega el texto de Postgres.
-  const listaSinLeer = errorDeLista !== null || notifications === null;
-  if (errorDeLista) {
-    console.error("[notificaciones] no se pudo leer la lista:", errorDeLista.code || errorDeLista.message);
-  }
+  // la base sin contestar: afirmaba algo que no sabia. El fallo va a Sentry; a
+  // la pantalla no llega el texto de Postgres.
+  const falloLaLista = errorDeLista !== null || notifications === null;
+  if (errorDeLista) anotarFallo(errorDeLista, "lista");
 
   // LO QUE FALTA POR LEER Y QUEDO DETRAS DE LOS 50 MAS NUEVOS.
   //
@@ -60,12 +65,12 @@ export default async function NotificacionesPage() {
   const ultimo = recientes.at(-1);
   let rezagados: typeof recientes = [];
   if (
-    !listaSinLeer &&
+    !falloLaLista &&
     recientes.length >= TOPE_DE_LISTA &&
     ultimo?.created_at &&
     (sinLeerEnTotal ?? 0) > recientes.filter((n) => !n.leida).length
   ) {
-    const { data: masViejos } = await supabase
+    const { data: masViejos, error: errorDeViejos } = await supabase
       .from("notifications")
       .select("*")
       .eq("user_id", user.id)
@@ -74,8 +79,9 @@ export default async function NotificacionesPage() {
       .lte("created_at", ultimo.created_at)
       .order("created_at", { ascending: false })
       .limit(TOPE_DE_LISTA);
-    const aLaVista = new Set(recientes.map((n) => n.id));
     // Si esta lectura falla, la lista de los 50 sale igual: es lo que habia.
+    if (errorDeViejos) anotarFallo(errorDeViejos, "rezagados");
+    const aLaVista = new Set(recientes.map((n) => n.id));
     rezagados = (masViejos ?? []).filter((n) => !aLaVista.has(n.id));
   }
   const todas = [...recientes, ...rezagados];
@@ -114,7 +120,7 @@ export default async function NotificacionesPage() {
           )}
         </div>
 
-        {listaSinLeer ? (
+        {falloLaLista ? (
           <div className="py-20 text-center">
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl product-card-custom">
               <Bell className="h-7 w-7 text-[color:var(--fg)]" />
