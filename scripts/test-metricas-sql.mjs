@@ -520,8 +520,12 @@ await test('the pilot-only migration has its own rollback and stops if it is app
  const stops=async sql=>{try{await assert.rejects(()=>db.exec(sql),/cuerpo vivo no es el revisado|Cambió después de esta migración/);}finally{await db.exec('ROLLBACK');}};
  const callable=args=>scalar("SELECT has_function_privilege('authenticated',to_regprocedure($1),'EXECUTE')",[`public.iniciar_sesion_metricas(${args})`]);
  const current=await reportBody();
+ // The ledger the server keeps: the rollback takes out its own row and no other.
+ await db.exec(`CREATE SCHEMA supabase_migrations;CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY,name text);
+  INSERT INTO supabase_migrations.schema_migrations VALUES('20261222150000','before'),('20261223120000','metricas_solo_del_piloto'),('20261223200000','after');`);
  await stops(`BEGIN;${pilotOnly};COMMIT;`);
  await db.exec(rollback);await stops(rollback);
+ assert.equal(await scalar("SELECT string_agg(version,',' ORDER BY version) FROM supabase_migrations.schema_migrations"),'20261222150000,20261223200000');
  assert.equal(await reportBody(),originalReport);
  assert.equal(await callable('uuid'),true);assert.equal(await callable('uuid,uuid'),null);
  assert.equal(await scalar("SELECT to_regprocedure('metricas_privadas.revocar_vendedor_piloto()')"),null);

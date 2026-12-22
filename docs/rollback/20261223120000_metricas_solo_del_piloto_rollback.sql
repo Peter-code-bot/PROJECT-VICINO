@@ -182,4 +182,5 @@ DECLARE a uuid:=auth.uid(); BEGIN
 END $$;
 
 NOTIFY pgrst, 'reload schema';
+DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261223120000';
 COMMIT;

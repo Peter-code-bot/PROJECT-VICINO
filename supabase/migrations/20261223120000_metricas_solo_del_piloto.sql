@@ -19,9 +19,10 @@
 --                            un reporte que se está cerrando en ese momento, obtener_metricas_vendedor
 --                            toma el candado antes de mirar el piloto.
 --
--- De ese commit queda fuera lo que hoy no cambia nada: leer la configuración si falta su fila (desde
--- 20261221200000 no se puede borrar) y el tope de 45 días de una sesión (vence a los 30 minutos sin
--- actividad y se borra con su última señal).
+-- De ese commit quedan fuera tres cosas que no hacen falta para encenderlas: leer la configuración si
+-- falta su fila (desde 20261221200000 no se puede borrar), el tope de 45 días de una sesión (vence a los
+-- 30 minutos sin actividad y se borra con su última señal) y dejar de anotar en la auditoría que
+-- administración abrió el panel cuando está apagado. Aquí se sigue anotando siempre.
 --
 -- QUÉ SE BORRA: solo la función iniciar_sesion_metricas(uuid), la de una entrada. No tiene datos y la
 -- llama únicamente la app cuando se mide, así que va con la captura apagada. Dejarla sería dejar abierta
