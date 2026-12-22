@@ -5,12 +5,13 @@
  * antes solo tenian boton el anuncio, la publicacion de comunidad y la cuenta,
  * y una reseña o un mensaje se quedaban ocultos aunque el reporte se
  * desestimara. Las cuentas van aparte: restaurarlas es de admin y pide la clave.
+ * Lo reportado por seguridad infantil tambien lo restaura solo un admin.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ReportTargetType } from "@vicino/shared";
 import { cargarReal } from "../../../lib/pruebas/cargar-real";
-import { pintorDeCliente } from "../../../lib/pruebas/pintar-cliente";
+import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 type Acciones = typeof import("./actions");
 type Fila = typeof import("./report-row-actions");
@@ -40,7 +41,7 @@ const RESTAURABLES = [
 ] as const satisfies ReadonlyArray<readonly [ReportTargetType, string, Accion]>;
 
 async function pintarFila(
-  props: { targetType: ReportTargetType; targetHidden?: boolean; isAdmin?: boolean },
+  props: { targetType: ReportTargetType; targetHidden?: boolean; isAdmin?: boolean; seguridadInfantil?: boolean },
   respuestas: Partial<Record<Accion, { error: string }>> = {},
 ) {
   const llamadas: Array<[Accion, ...unknown[]]> = [];
@@ -98,6 +99,26 @@ for (const [targetType, boton, accion] of RESTAURABLES) {
   });
 }
 
+test("oculto y reportado por seguridad infantil: el moderador lee quien decide, y el admin lo restaura", async () => {
+  for (const [targetType, boton] of RESTAURABLES) {
+    const props = { targetType, targetHidden: true, seguridadInfantil: true };
+    const moderador = await pintarFila({ ...props, isAdmin: false });
+    assert.deepEqual(moderador.fila.botones(), ["Resolver y ocultar"], targetType);
+    assert.match(textoDe(moderador.fila.arbol()), /seguridad infantil[^.]*admin/i);
+
+    const admin = await pintarFila({ ...props, isAdmin: true });
+    assert.deepEqual(admin.fila.botones(), ["Resolver y ocultar", boton, "Desestimar y restaurar", "Desestimar"]);
+    assert.doesNotMatch(textoDe(admin.fila.arbol()), /seguridad infantil/i);
+  }
+});
+
+test("reportado por seguridad infantil y todavia a la vista: el moderador lo oculta o lo desestima", async () => {
+  const { fila, llamadas } = await pintarFila({ targetType: "listing", targetHidden: false, seguridadInfantil: true });
+  assert.deepEqual(fila.botones(), ["Resolver y ocultar", "Desestimar"]);
+  await fila.tocar("Resolver y ocultar");
+  assert.deepEqual(llamadas, [["resolveReport", REPORTE, { hideTarget: true }]]);
+});
+
 test("si el contenido no se pudo restaurar, el reporte sigue abierto y se ve el motivo", async () => {
   const { fila, llamadas, avisos } = await pintarFila(
     { targetType: "review", targetHidden: true },
@@ -128,4 +149,7 @@ test("una cuenta suspendida solo se restaura con la clave, y solo la ve un admin
 
   const moderador = await pintarFila({ targetType: "user", targetHidden: true, isAdmin: false });
   assert.deepEqual(moderador.fila.botones(), ["Marcar resuelto", "Desestimar"]);
+
+  const reportada = await pintarFila({ targetType: "user", targetHidden: true, seguridadInfantil: true });
+  assert.deepEqual(reportada.fila.botones(), ["Marcar resuelto", "Desestimar"], "una cuenta no se oculta por un reporte");
 });

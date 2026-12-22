@@ -6,6 +6,7 @@ import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/sha
 import { ReportRowActions } from "../report-row-actions";
 import { firmarAdjuntos, leerAdjuntos } from "@/lib/chat/attachments";
 import { reporterosPorId } from "@/lib/admin/reporteros";
+import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 
 export const metadata = { title: "Admin — Mensajes reportados" };
 
@@ -28,6 +29,7 @@ export default async function MessagesModerationPage() {
 
   const reporterById = await reporterosPorId(supabase, (reports ?? []).map((r) => r.reporter_id));
   const targetIds = (reports ?? []).map((r) => r.target_id);
+  const deSeguridadInfantil = await reportadosPorSeguridadInfantil("message", targetIds);
   const { data: messages } = targetIds.length > 0
     ? await supabase
         .from("messages")
@@ -158,6 +160,7 @@ export default async function MessagesModerationPage() {
                   targetId={rep.target_id}
                   targetHidden={message?.is_hidden ?? false}
                   isAdmin={isAdmin}
+                  seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
                 />
               </div>
             );

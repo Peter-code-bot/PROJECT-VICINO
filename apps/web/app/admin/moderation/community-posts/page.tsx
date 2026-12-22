@@ -6,6 +6,7 @@ import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderat
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { ReportRowActions } from "../report-row-actions";
 import { reporterosPorId } from "@/lib/admin/reporteros";
+import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 
 export const metadata = { title: "Admin — Publicaciones de comunidad reportadas" };
 
@@ -37,6 +38,7 @@ export default async function CommunityPostsModerationPage() {
   const reporterById = await reporterosPorId(supabase, (reports ?? []).map((r) => r.reporter_id));
 
   const targetIds = (reports ?? []).map((r) => r.target_id);
+  const deSeguridadInfantil = await reportadosPorSeguridadInfantil("community_post", targetIds);
   const { data: posts } = targetIds.length > 0
     ? await supabase
         .from("community_posts")
@@ -139,6 +141,7 @@ export default async function CommunityPostsModerationPage() {
                   targetId={rep.target_id}
                   targetHidden={post?.is_hidden ?? false}
                   isAdmin={isAdmin}
+                  seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
                 />
               </div>
             );

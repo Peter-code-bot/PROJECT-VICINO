@@ -6,6 +6,7 @@ import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/sha
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReportRowActions } from "../report-row-actions";
 import { reporterosPorId } from "@/lib/admin/reporteros";
+import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 
 export const metadata = { title: "Admin — Reseñas reportadas" };
 
@@ -24,6 +25,7 @@ export default async function ReviewsModerationPage() {
   const reporterById = await reporterosPorId(supabase, (reports ?? []).map((r) => r.reporter_id));
   // Hidratar info de cada review reportada
   const targetIds = (reports ?? []).map((r) => r.target_id);
+  const deSeguridadInfantil = await reportadosPorSeguridadInfantil("review", targetIds);
   const { data: reviews } = targetIds.length > 0
     ? await supabase
         .from("reviews")
@@ -101,6 +103,7 @@ export default async function ReviewsModerationPage() {
                   targetId={rep.target_id}
                   targetHidden={review?.is_hidden ?? false}
                   isAdmin={isAdmin}
+                  seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
                 />
               </div>
             );
