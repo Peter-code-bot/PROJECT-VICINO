@@ -1,10 +1,19 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { formatDate, formatPrice } from "@vicino/shared";
+import { formatPrice } from "@vicino/shared";
 import { CouponActions } from "./coupon-actions";
 
 export const metadata = { title: "Mis cupones" };
+
+// El vencimiento es un dia que se elige en un <input type="date"> y se guarda
+// como medianoche UTC: leido en hora de Puebla (formatDate) saldria el anterior.
+const diaElegido = new Intl.DateTimeFormat("es-MX", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
 
 export default async function CuponesPage() {
   const supabase = await createClient();
@@ -65,7 +74,7 @@ export default async function CuponesPage() {
                 </p>
                 <div className="flex gap-4 text-xs text-[color:var(--fg-muted)]">
                   {c.fecha_expiracion && (
-                    <span>Expira: {formatDate(c.fecha_expiracion)}</span>
+                    <span>Expira: {diaElegido.format(new Date(c.fecha_expiracion))}</span>
                   )}
                   {c.usos_maximos && (
                     <span>

@@ -82,7 +82,7 @@ export default async function VentasPage() {
                     {/* created_at admite NULL: sin fecha no se pinta nada. `new Date(null)`
                         no falla, coacciona a 0 y pintaria "01/01/70" como si fuera real. */}
                     {s.created_at && (
-                      <span className="shrink-0">{new Date(s.created_at).toLocaleDateString('es-MX', {day: '2-digit', month: '2-digit', year: '2-digit'})}</span>
+                      <span className="shrink-0">{new Date(s.created_at).toLocaleDateString('es-MX', {day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'America/Mexico_City'})}</span>
                     )}
                     <span className="truncate max-w-[120px] sm:max-w-[200px]">{product?.titulo ?? "Producto"}</span>
                     {canReview && (

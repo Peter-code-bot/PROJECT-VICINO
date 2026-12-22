@@ -310,7 +310,7 @@ SELECT n, comprobacion, resultado
     UNION ALL
     SELECT 15, 'handle_new_user: version del cuerpo / SECURITY DEFINER / dueno / su dueno inserta y salta la RLS',
            coalesce((SELECT CASE a.huella
-                              WHEN '28a174dc4196d2e31ffd410b821dec1b' THEN '20261214010920'
+                              WHEN '28a174dc4196d2e31ffd410b821dec1b' THEN '20261221182000'
                               WHEN '6a7e518775b74a6e07a7b46dd6dd247b' THEN '20260714000001'
                               WHEN 'c2d5f44c1ae9e81d68d792cc5891f98d' THEN '20260327000002 (se traga los errores)'
                               WHEN 'cb52dcad99408530c195ff37f3e0d5a6' THEN '20260320000002'

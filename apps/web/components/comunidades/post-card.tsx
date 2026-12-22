@@ -194,6 +194,7 @@ export function ImagenesPublicacion({
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
           onClick={() => setAbierta(null)}
+          data-modal-open="true"
           role="dialog"
           aria-modal="true"
           aria-label="Imagen ampliada"

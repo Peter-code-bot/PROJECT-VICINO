@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseIntegration } from "@supabase/sentry-js-integration";
+import { LECTURA_SUSPENDIDA } from "./lib/supabase/fetch-con-limite";
 import { sanitizeBodySupabase } from "./lib/observability/saneo-supabase";
 import { sanearBreadcrumb, sanearEvento } from "./lib/observability/saneo-ubicacion";
 
@@ -35,6 +36,10 @@ Sentry.init({
   beforeBreadcrumb: sanearBreadcrumb,
   beforeSend: sanearEvento,
   beforeSendTransaction: sanearEvento,
+  // Vercel suspende la funcion cuando ya no atiende a nadie. La lectura que
+  // quedo a medias vence al despertar, sin nadie que la espere (VICINO-WEB-19).
+  // Mensaje exacto: un texto suelto callaria tambien un error que lo cite.
+  ignoreErrors: [new RegExp(`^(TimeoutError: )?${LECTURA_SUSPENDIDA}$`)],
   integrations: [
     supabaseIntegration(SupabaseClient, Sentry, {
       tracing: true,
