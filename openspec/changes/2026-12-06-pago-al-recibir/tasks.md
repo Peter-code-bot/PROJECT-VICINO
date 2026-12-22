@@ -413,7 +413,8 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   `p_user_id` no es parte.
 - `pagos_datos_operacion(p_operacion_id uuid) RETURNS jsonb` -> `DatosOperacion` (tipos TS);
   `PT404 operacion_no_disponible`. Desde `20261222110000`, su `monto_reembolsado` va sin lo
-  perdido en contracargos (salvo con todo devuelto), porque se compara con el del proveedor.
+  perdido en contracargos (salvo con todo devuelto), porque se compara con el del proveedor; y el
+  `monto` de un `reembolsar` es a lo mas lo que falta por devolver.
 - `registrar_resultado_operacion(p_operacion_id uuid, p_resultado text, p_pago jsonb DEFAULT NULL,
   p_codigo text DEFAULT NULL) RETURNS jsonb` -> `{estado_orden, estado_operacion, alerta}`.
   `p_resultado` en `ok`, `rechazo`, `desconocido` (`PT422 evento_invalido`); `ok` exige `p_pago`;
@@ -534,8 +535,8 @@ releido manda sobre el tipo del evento. `pagos_reconciliar_pago`, con la orden `
    `monto_capturado = pago.capturado`; `pendiente_pago` -> `autorizada` -> `en_disputa` (dos filas
    en la bitacora); `autorizada`, `captura_fallida`, `cobrada` -> `en_disputa`; terminal: sin
    cambio de estado; cuenta `suspendida` (`suspendida_motivo = 'fuera_de_banda'`), alerta
-   `fuera_de_banda`. Despues, paso 5 y, sin `verificado_at`, `reembolsar` por lo que falte
-   (`monto_capturado - monto_reembolsado`); si no falta nada, `en_disputa` -> `reembolsada`.
+   `fuera_de_banda`. Despues, paso 5 y, sin `verificado_at` y con algo capturado, `reembolsar` por lo
+   que falte (`monto_capturado - monto_reembolsado`); si no falta nada, `en_disputa` -> `reembolsada`.
 4. Pago `anulado`: con `anular` pendiente -> `ok`. En `cancelada`/`expirada`, o sin captura y con
    `pago.fuera_de_banda` ya en la bitacora -> `repetido`. Con
    `porVencimiento`: `autorizada`, `captura_fallida` o `en_disputa` sin captura -> `cancelada`
@@ -546,15 +547,16 @@ releido manda sobre el tipo del evento. `pagos_reconciliar_pago`, con la orden `
 5. Lo perdido en un contracargo que se cerro antes de anotar la captura se anota aqui, y si es todo
    -> `reembolsada`. Reembolso (`v > monto_reembolsado`, con `v = least(pago.reembolsado + lo
    perdido en contracargos, monto_capturado)`: el proveedor no cuenta un contracargo como
-   reembolso): con `reembolsar` pendiente y su monto cubierto (`pago.reembolsado + lo perdido >=
-   monto_reembolsado + op.monto`, sin tope) -> `ok`, `monto_reembolsado = v`; si iguala lo capturado
-   y la orden no es terminal -> `reembolsada`; si no, esta `en_disputa` y no tiene nada abierto
+   reembolso): con `reembolsar` pendiente y su monto cubierto (`v >= least(monto_capturado,
+   monto_reembolsado + op.monto)`: a lo mas, lo que falta) -> `ok`, `monto_reembolsado = v`; si iguala lo
+   capturado y la orden no es terminal -> `reembolsada`; si no, esta `en_disputa` y no tiene nada abierto
    (`pagos_disputa_abierta`) -> `cobrada`. Sin operacion, o menor que la pendiente -> fuera de
    banda: actualiza el monto, `cobrada` -> `en_disputa`, suspende y alerta.
 6. `contracargo.abierto`: fila en `pagos_contracargos`, `cobrada` -> `en_disputa`, alerta
    `contracargo`. `contracargo.cerrado`: `ganado` -> `cobrada`; `perdido` ->
-   `monto_reembolsado = least(capturado, reembolsado + monto)`, `reembolsada` si iguala, si no
-   `cobrada`; a `cobrada` solo si no queda nada abierto (`pagos_disputa_abierta`); alerta en ambos.
+   `monto_reembolsado = least(capturado, reembolsado + monto)` (si el cierre no trae monto, el de la
+   apertura; sin ninguno, lo capturado), `reembolsada` si iguala, si no `cobrada`; a `cobrada` solo si
+   no queda nada abierto (`pagos_disputa_abierta`); alerta en ambos.
 7. `cuenta.actualizada`: `pagos_actualizar_cuenta`; desconocida -> `cuenta_no_encontrada`.
 
 La venta nunca cambia por un reembolso o un contracargo (B17). `registrar_resultado_operacion`:

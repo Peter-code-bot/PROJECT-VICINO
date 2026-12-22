@@ -8,7 +8,9 @@
 --                                  dice el proveedor antes de comparar, porque el no lo cuenta. De una
 --                                  captura fuera de banda se devuelve solo lo que falta. Un contracargo
 --                                  que llega antes que la captura vale igual que si llegara despues.
---   pagos_datos_operacion          por lo mismo, da lo reembolsado sin lo perdido en contracargos.
+--   pagos_datos_operacion          por lo mismo, da lo reembolsado sin lo perdido en contracargos. Un
+--                                  reembolso pendiente pide a lo mas lo que falta por devolver, y con eso
+--                                  pagos_reconciliar_pago lo da por hecho.
 --   pagos_disputa_abierta          nueva, interna: la orden tiene un reclamo o un contracargo abierto.
 --                                  Mientras lo tenga, no vuelve de en_disputa a cobrada.
 --   registrar_resultado_operacion  una operacion que sigue pendiente espera cada vez mas (hasta 30 min),
@@ -85,7 +87,6 @@ DECLARE
   v_alerta      text;
   v_monto       integer;
   v_perdido     bigint;
-  v_devuelto    bigint;
   v_devolver    boolean := false;
 BEGIN
   IF NOT public.pagos_pago_valido(p_pago) THEN
@@ -191,7 +192,7 @@ BEGIN
       END IF;
       PERFORM public.pagos_fuera_de_banda(p_orden_id, p_evento);
       v_alerta := 'fuera_de_banda';
-      v_devolver := NOT v_verificado;
+      v_devolver := NOT v_verificado AND v_orden.monto_capturado > 0;
       v_hizo := true;
     END IF;
 
@@ -248,13 +249,12 @@ BEGIN
       PERFORM public.pagos_cambiar_estado(p_orden_id, v_orden.estado, 'reembolsada', 'contracargo.perdido');
     END IF;
   END IF;
-  -- v_devuelto va sin topar: topado, un reembolso ajeno que completa el total pasaria por el pendiente.
-  v_devuelto := v_reembolsado + v_perdido;
-  v_monto := least(v_orden.monto_capturado, v_devuelto);
+  v_monto := least(v_orden.monto_capturado, v_reembolsado + v_perdido);
   IF v_monto > v_orden.monto_reembolsado THEN
     SELECT * INTO v_op FROM public.pagos_operaciones op
      WHERE op.orden_id = p_orden_id AND op.tipo = 'reembolsar' AND op.estado = 'pendiente' FOR UPDATE;
-    IF FOUND AND v_devuelto >= v_orden.monto_reembolsado + v_op.monto THEN
+    -- El pendiente es, a lo mas, por lo que falta: lo mismo que pagos_datos_operacion le da a Edge.
+    IF FOUND AND v_monto >= least(v_orden.monto_capturado, v_orden.monto_reembolsado + v_op.monto) THEN
       UPDATE public.pagos_operaciones
          SET estado = 'ok', resuelta_at = now(), respuesta = respuesta || jsonb_build_object('estado_pago', v_estado_pago)
        WHERE id = v_op.id;
@@ -310,9 +310,13 @@ BEGIN
   IF coalesce((SELECT auth.role()), '') <> 'service_role' THEN
     RAISE EXCEPTION 'canal' USING ERRCODE = '42501', HINT = 'canal_de_servidor';
   END IF;
-  -- monto_reembolsado, sin lo perdido en contracargos: Edge lo compara con el del proveedor, que no lo
-  -- cuenta. Con todo devuelto va entero: ya no hay reembolso que dar por hecho.
-  SELECT jsonb_build_object('operacion_id', op.id, 'tipo', op.tipo, 'estado', op.estado, 'monto', op.monto,
+  -- monto, el de un reembolso, a lo mas lo que falta: el vendedor o el banco pudieron devolver una parte
+  -- despues de pedirlo, y el proveedor rechaza lo que se pasa. monto_reembolsado, sin lo perdido en
+  -- contracargos: Edge lo compara con el del proveedor, que no lo cuenta. Con todo devuelto van enteros: ya
+  -- no hay reembolso que dar por hecho.
+  SELECT jsonb_build_object('operacion_id', op.id, 'tipo', op.tipo, 'estado', op.estado, 'monto',
+           CASE WHEN op.tipo = 'reembolsar' AND o.monto_reembolsado < o.monto_capturado
+                THEN least(op.monto, o.monto_capturado - o.monto_reembolsado) ELSE op.monto END,
            'intentos', op.intentos, 'creada_at', op.creada_at, 'orden_id', o.id, 'proveedor', o.proveedor,
            'cuenta_externa_id', o.cuenta_externa_id, 'pago_externo_id', o.pago_externo_id,
            'monto_capturado', o.monto_capturado, 'monto_reembolsado', o.monto_reembolsado
@@ -557,7 +561,8 @@ BEGIN
       END IF;
     ELSE
       UPDATE public.ordenes_pago
-         SET monto_reembolsado = least(monto_capturado, monto_reembolsado + coalesce(v_monto_cc, monto_capturado)),
+         SET monto_reembolsado = least(monto_capturado,
+               monto_reembolsado + coalesce(v_monto_cc, v_fila.monto, monto_capturado)),
              actualizada_at = now()
        WHERE id = v_orden_id RETURNING * INTO v_orden;
       IF v_orden.monto_reembolsado = v_orden.monto_capturado AND v_orden.estado IN ('cobrada', 'en_disputa') THEN

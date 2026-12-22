@@ -250,7 +250,8 @@ abierto, la orden no vuelve de `en_disputa` a `cobrada` (decidido por recomendac
 contracargo que llega antes de anotar la captura da el mismo resultado que si llegara despues: abierto,
 la orden queda `en_disputa`; perdido, su monto se anota con la captura.
 `monto_reembolsado` incluye lo perdido en contracargos y la cifra del proveedor no: antes de
-compararlas, se le suma.
+compararlas, se le suma. Un reembolso pendiente pide al proveedor a lo mas lo que falta por devolver, y
+con eso queda hecho: el vendedor o el banco pudieron devolver una parte despues de pedirlo.
 
 ## 7. Proveedor
 

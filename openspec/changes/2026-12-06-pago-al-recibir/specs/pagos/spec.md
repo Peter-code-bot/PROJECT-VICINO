@@ -135,14 +135,15 @@ one pending operation per type and order, `monto_capturado <= monto_autorizado` 
 A capture, void or refund reported by the provider that no VICINO operation requested SHALL
 move the order to `en_disputa`, suspend the seller's card payments and raise an alert; if no
 code was verified, the system SHALL create a refund operation for what has not been returned yet;
-with nothing left to return, an order that is not terminal SHALL end as `reembolsada`. A void that the provider
-applies because the authorization lapsed (`cancellation_reason = 'automatic'`) is not out of
-band: the order SHALL move to `cancelada` without suspending anyone (decidido por
-recomendacion). Each webhook event SHALL change the order at most once, and a capture, void or
-refund already recorded SHALL NOT count again as out of band. Money lost to a chargeback SHALL NOT
-be taken for a provider refund, nor the other way around. While a claim or a chargeback is
-open, the order SHALL NOT return from `en_disputa` to `cobrada`, and a capture recorded meanwhile
-SHALL leave it `en_disputa` (decidido por recomendacion).
+with nothing left to return, an order that is not terminal SHALL end as `reembolsada`. A pending
+refund operation SHALL ask the provider for at most what has not been returned yet, and that amount
+SHALL settle it. A void that the provider applies because the authorization lapsed
+(`cancellation_reason = 'automatic'`) is not out of band: the order SHALL move to `cancelada`
+without suspending anyone (decidido por recomendacion). Each webhook event SHALL change the order
+at most once, and a capture, void or refund already recorded SHALL NOT count again as out of band.
+Money lost to a chargeback SHALL NOT be taken for a provider refund, nor the other way around.
+While a claim or a chargeback is open, the order SHALL NOT return from `en_disputa` to `cobrada`,
+and a capture recorded meanwhile SHALL leave it `en_disputa` (decidido por recomendacion).
 
 ### Scenario: The seller captures from the provider dashboard
 
@@ -155,6 +156,12 @@ SHALL leave it `en_disputa` (decidido por recomendacion).
 - GIVEN an `autorizada` order of 100 without a verified code
 - WHEN the provider reports the payment as captured with 30 already refunded
 - THEN the refund operation is for 70
+
+### Scenario: The seller returns part of it while the refund of VICINO is pending
+
+- GIVEN an order of 100 with a pending refund operation of 100
+- WHEN the provider reports that the seller refunded 30
+- THEN that operation asks the provider for 70, and with it the order is `reembolsada`
 
 ### Scenario: The chargeback is recorded before the capture
 

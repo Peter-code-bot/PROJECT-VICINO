@@ -87,6 +87,9 @@ const contra = async (o: string, id: string, estado: "abierto" | "ganado" | "per
   monto: number | null = 5000): Promise<string> =>
   (await aplicar(await evento(estado === "abierto" ? "contracargo.abierto" : "contracargo.cerrado", o, CAPTURADO,
     { contracargo: { id, monto, motivo: "fraudulent", estado, fechaLimite: null } }))).estado;
+/** Lo que Edge le pide al proveedor por esa operacion. */
+const aPedir = async (op: string): Promise<number> =>
+  (await servicioDentro("SELECT pagos_datos_operacion($1)", [op])).monto;
 const ultimoEvento = (o: string): Promise<string> =>
   scalar("SELECT evento FROM ordenes_historial WHERE orden_id=$1 AND a IS NOT NULL ORDER BY id DESC LIMIT 1", [o]);
 /** El admin ya la reviso: sin alertas abiertas y con la cuenta de B activa otra vez. */
@@ -509,7 +512,9 @@ export async function pruebasServicio(): Promise<void> {
       await capturar(tope, 16000);
       assert.deepEqual(await capturar(tope, 16000), repetido(tope, "en_disputa"));
       // Un cobro sin monto no cuadra con nada: no pasa por ya anotado.
-      assert.equal((await capturar(await ordenDentro(await nuevaVenta(), "autorizada"), 0)).alerta, "fuera_de_banda");
+      const cero = await ordenDentro(await nuevaVenta(), "autorizada");
+      const sinMonto = await capturar(cero, 0);
+      assert.deepEqual([sinMonto.estado, sinMonto.alerta, await ops(cero)], ["en_disputa", "fuera_de_banda", []]);
     });
   });
 
@@ -558,11 +563,35 @@ export async function pruebasServicio(): Promise<void> {
       assert.deepEqual([r.estado, r.alerta], ["en_disputa", "fuera_de_banda"]);
       assert.equal(await montoDe(o, "monto_reembolsado"), 3000);
       assert.deepEqual((await ops(o, "reembolsar")).map((x) => x.estado), ["pendiente"]);
-      // El pendiente ya no cabe y el proveedor lo rechaza: el admin pide lo que falta, no el total.
+      // El total ya no cabe: el pendiente pide lo que falta y con eso queda hecho. Si aun asi se rechaza, el
+      // admin tambien pide lo que falta.
+      assert.equal(await aPedir(op), 12000);
       await resultado(op, "rechazo", null, "x");
       const { operacion_id } = await resolverDisputa(o, "reembolso_total");
       assert.equal(await scalar("SELECT monto FROM pagos_operaciones WHERE id=$1", [operacion_id]), 12000);
       assert.equal((await resultado(operacion_id, "ok", { ...CAPTURADO, reembolsado: 15000 })).estado_orden, "reembolsada");
+      // Lo mismo si el pendiente es el de una captura fuera de banda y el vendedor devuelve una parte despues.
+      await cuentaPiloto();
+      const f = await ordenDentro(await nuevaVenta(), "autorizada");
+      await aplicar(await evento("pago.capturado", f, CAPTURADO));
+      const [total] = await ops(f, "reembolsar");
+      assert.equal(await aPedir(total.id), 15000);
+      await aplicar(await evento("reembolso.creado", f, { ...CAPTURADO, reembolsado: 4500 }));
+      assert.equal(await aPedir(total.id), 10500);
+      const hecho = await resultado(total.id, "ok", { ...CAPTURADO, reembolsado: 15000 });
+      assert.deepEqual([hecho.estado_operacion, hecho.estado_orden, hecho.alerta], ["ok", "reembolsada", null]);
+      assert.deepEqual([await montoDe(f, "monto_reembolsado"), (await ops(f)).length], [15000, 1]);
+      // Uno que cabe no cambia: pide lo suyo, y lo ajeno que llega antes no cuenta para el.
+      const p = await cobrada();
+      const parcial = await opDe(p, "reembolsar", 5000);
+      for (const reembolsado of [3000, 6000]) {
+        const { alerta } = await aplicar(await evento("reembolso.creado", p, { ...CAPTURADO, reembolsado }));
+        const [{ estado }] = await ops(p, "reembolsar");
+        assert.deepEqual([alerta, estado], ["fuera_de_banda", "pendiente"], `${reembolsado}`);
+      }
+      assert.equal(await aPedir(parcial), 5000);
+      const suyo = await resultado(parcial, "ok", { ...CAPTURADO, reembolsado: 11000 });
+      assert.deepEqual([suyo.estado_operacion, suyo.estado_orden, suyo.alerta], ["ok", "cobrada", null]);
     });
   });
 
@@ -592,7 +621,8 @@ export async function pruebasServicio(): Promise<void> {
       await contracargos(t, 15000, 4000);
       assert.deepEqual(await aplicar(await evento("pago.sincronizado", t, { ...CAPTURADO, reembolsado: 4000 })),
         repetido(t, "reembolsada"));
-      assert.equal(await yaReembolsado(await opDe(t, "reembolsar", 4000)), 15000);
+      const sobra = await opDe(t, "reembolsar", 4000);
+      assert.deepEqual([await yaReembolsado(sobra), await aPedir(sobra)], [15000, 4000]);
       // Un reembolso ajeno se anota aunque sea menor que lo perdido.
       const f = await cobrada();
       await contracargos(f, 5000);
@@ -646,13 +676,15 @@ export async function pruebasServicio(): Promise<void> {
       assert.deepEqual([r.estado, r.alerta], ["reembolsada", null]);
       assert.deepEqual(await reembolso(o), [["ok"], 15000]);
       assert.equal((await cuentaB()).estado, "activa");
-      // Uno ajeno que con lo perdido completa el total sigue siendo ajeno: no es el que pidio VICINO.
+      // Si aun no se habia hecho, pide lo que el banco dejo, y con eso queda hecho.
       const f = await cobrada();
-      await opDe(f, "reembolsar");
-      await contra(f, "dp_ajeno", "perdido", 3000);
-      const ajeno = await aplicar(await evento("reembolso.creado", f, { ...CAPTURADO, reembolsado: 12000 }));
-      assert.deepEqual([ajeno.estado, ajeno.alerta], ["en_disputa", "fuera_de_banda"]);
-      assert.deepEqual(await reembolso(f), [["pendiente"], 15000]);
+      const op = await opDe(f, "reembolsar");
+      await contra(f, "dp_resto", "perdido", 3000);
+      assert.equal(await aPedir(op), 12000);
+      const resto = await aplicar(await evento("reembolso.creado", f, { ...CAPTURADO, reembolsado: 12000 }));
+      assert.deepEqual([resto.estado, resto.alerta], ["reembolsada", null]);
+      assert.deepEqual(await reembolso(f), [["ok"], 15000]);
+      assert.equal((await cuentaB()).estado, "activa");
     });
   });
 
@@ -719,6 +751,21 @@ export async function pruebasServicio(): Promise<void> {
         assert.deepEqual([(await cuentaB()).estado, await ventaDe(o)], ["activa", "completed"], `${perdido}`);
         assert.deepEqual(await capturar(o), repetido(o, queda));
       }
+      // Vale el monto del cierre; si viene sin el, el de cuando se abrio, y sin ninguno, el total. Da igual que
+      // llegue antes o despues de la captura.
+      const cierres = [[4000, null, "cobrada", 4000], [9000, 4000, "cobrada", 4000],
+        [null, null, "reembolsada", 15000]] as const;
+      for (const antes of [true, false])
+        for (const [abierto, cierre, queda, anotado] of cierres) {
+          const o = await ordenDentro(await nuevaVenta(), "captura_pendiente");
+          await opDe(o, "capturar");
+          if (!antes) await capturar(o);
+          await contra(o, `dp_${antes}_${abierto}`, "abierto", abierto);
+          await contra(o, `dp_${antes}_${abierto}`, "perdido", cierre);
+          if (antes) await capturar(o);
+          assert.deepEqual([await estadoDe(o), await montoDe(o, "monto_reembolsado")], [queda, anotado],
+            `${antes} ${abierto}`);
+        }
     });
   });
 
@@ -755,6 +802,7 @@ export async function pruebasServicio(): Promise<void> {
     await sinRastro(async () => {
       const o = await ordenDentro(await nuevaVenta(), "captura_pendiente");
       const op = await opDe(o, "capturar");
+      assert.equal(await aPedir(op), 15000);
       assert.deepEqual(await resultado(op, "rechazo", null, "tarjeta_rechazada"),
         { estado_orden: "captura_fallida", estado_operacion: "fallo", alerta: "captura_fallida" });
       assert.equal(await scalar("SELECT respuesta->>'codigo' FROM pagos_operaciones WHERE id=$1", [op]), "tarjeta_rechazada");
