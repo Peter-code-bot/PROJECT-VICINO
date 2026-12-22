@@ -33,6 +33,7 @@ import {
   esEntradaDirectaVender,
 } from "@/lib/navigation/retorno-vender";
 import { cn } from "@/lib/utils";
+import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
 import { generateVideoThumbnail } from "@/lib/video-thumbnail";
 import { prepareProductImage } from "@/lib/media/prepare-product-image";
@@ -266,6 +267,14 @@ function filterCategoriesByTipo(
   );
 }
 
+/** El servidor es de una version nueva y ya no conoce la accion de este formulario: repetir el envio no sirve. */
+const OTRA_VERSION = {
+  crear: "VICINO se actualizó mientras llenabas el formulario y ya no se puede enviar. Copia lo que escribiste, actualiza la página y vuelve a llenarlo.",
+  crearConDuda:
+    "VICINO se actualizó y este formulario ya no se puede enviar. Copia lo que escribiste, actualiza la página y revisa en tu perfil si ya salió antes de volver a llenarlo.",
+  editar: "VICINO se actualizó mientras editabas y estos cambios ya no se pueden guardar. Copia lo que escribiste, actualiza la página y vuelve a hacerlos.",
+} as const;
+
 export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2 }: ProductFormProps) {
   const navigationId = useId();
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
@@ -338,6 +347,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const uploadedRef = useRef(new Map<File, string>());
   const newPathsRef = useRef(new Set<string>());
   const uncertainSavePathsRef = useRef(new Set<string>());
+  // Un envio sin respuesta pudo quedar guardado, y el tipo no cambia despues de publicar.
+  const [respuestaPerdida, setRespuestaPerdida] = useState(false);
   useEffect(() => () => {
     preparationRef.current?.abort();
     objectUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
@@ -694,9 +705,16 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       }
     } catch (err) {
       if (esNavegacionDeNext(err)) throw err;
-      // A lost action response may hide a committed row. Preserve its files across later retries too.
-      if (saveStarted) newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
-      if (saveStarted) {
+      if (esAccionDeOtraVersion(err)) {
+        // La accion no llego a correr: lo que se subio en este intento no lo usa nadie.
+        await cleanupNewUploads().catch(() => undefined);
+        setError(mode === "edit"
+          ? OTRA_VERSION.editar
+          : respuestaPerdida ? OTRA_VERSION.crearConDuda : OTRA_VERSION.crear);
+      } else if (saveStarted) {
+        // A lost action response may hide a committed row. Preserve its files across later retries too.
+        newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
+        setRespuestaPerdida(true);
         setError(mode === "edit"
           ? "No pudimos confirmar si se guardó. Vuelve a tocar «Guardar»."
           : "No pudimos confirmar si se publicó. Vuelve a tocar «Publicar»: no saldrá repetida.");
@@ -709,6 +727,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   }
 
   const isEdit = mode === "edit";
+  // El aviso pide actualizar la pagina y dentro de la app no hay con que.
+  const pideActualizar = (Object.values(OTRA_VERSION) as string[]).includes(error);
   const opcionesDeEntrega = DELIVERY_OPTIONS.filter((o) => (o.for as readonly string[]).includes(tipoSeleccionado));
   // Una entrega que ya no se ofrece se queda como esta mientras no se elija
   // otra: su opcion va sin valor y la accion no toca la columna. Sin ella el
@@ -807,6 +827,15 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             <p className="flex items-center gap-2 font-semibold">
               <span aria-hidden="true" className="text-lg">⚠️</span> {error}
             </p>
+            {pideActualizar && (
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="mt-3 min-h-11 rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                Actualizar
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -844,7 +873,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         className="rounded-3xl product-card-custom p-6 md:p-8 space-y-6 animate-scale-in"
       >
       {/* Tipo Toggle / Locked Display */}
-      {isEdit ? (
+      {isEdit || respuestaPerdida ? (
         <div className="space-y-3 pb-4 border-b border-border/40">
           <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground/80">Tipo de publicación</label>
           <div className="flex items-center gap-3 rounded-2xl product-card-custom p-4">
@@ -858,7 +887,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 {tipoSeleccionado === "producto" ? "Producto físico" : "Servicio local"}
               </p>
               <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">
-                No se puede cambiar después de publicar.
+                {isEdit
+                  ? "No se puede cambiar después de publicar."
+                  : "Puede que ya se haya publicado así, y después no se puede cambiar."}
               </p>
             </div>
           </div>
