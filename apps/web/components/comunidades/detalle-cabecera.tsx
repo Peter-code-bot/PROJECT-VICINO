@@ -149,7 +149,7 @@ export function DetalleCabecera({ detalle, solicitudes = null, organizador = nul
           <MessageSquare className="h-4 w-4" aria-hidden="true" />
           {detalle.publicaciones_count} {detalle.publicaciones_count === 1 ? "publicación" : "publicaciones"}
         </span>
-        {detalle.ultima_publicacion_at && <span>Activa {formatRelativeTime(detalle.ultima_publicacion_at)}</span>}
+        {detalle.ultima_publicacion_at && <span suppressHydrationWarning>Activa {formatRelativeTime(detalle.ultima_publicacion_at)}</span>}
       </div>
 
       {!relacion.soy_miembro && detalle.disponible && (
