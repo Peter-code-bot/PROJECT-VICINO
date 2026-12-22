@@ -2,7 +2,8 @@
  * Tocar «Nueva reseña» abre una pantalla donde esa persona encuentra la reseña.
  *
  * El aviso le llega a quien la recibe, venda o no. Llevaba siempre a /seller/reviews, y a
- * quien no vende esa ruta lo manda al alta de vendedor.
+ * quien no vende esa ruta lo manda al alta de vendedor. Ademas, ese panel solo enseña las
+ * reseñas de los clientes: la que un vendedor recibe por algo que compro esta en su perfil.
  *
  * Se monta la pagina de avisos real con su lista real, se toca el aviso y se mira la ruta.
  */
@@ -36,11 +37,12 @@ function buscar(nodo: unknown, clave: string): Nodo | undefined {
   return buscar(typeof type === "function" && "notifications" in props ? type(props) : props.children, clave);
 }
 
-async function tocarElAviso(perfil: Respuesta): Promise<{ rutas: string[]; filtros: string[] }> {
+async function tocarElAviso(perfil: Respuesta, lado?: string): Promise<{ rutas: string[]; filtros: string[] }> {
+  const recibido = lado ? { ...AVISO, data: { ...AVISO.data, review_type: lado } } : AVISO;
   const rutas: string[] = [];
   const filtros: string[] = [];
   const tabla = (nombre: string) => {
-    const respuesta = Promise.resolve(nombre === "profiles" ? perfil : { data: [AVISO], error: null });
+    const respuesta = Promise.resolve(nombre === "profiles" ? perfil : { data: [recibido], error: null });
     const consulta: unknown = new Proxy({}, {
       get: (_objetivo, clave) =>
         clave === "then"
@@ -91,6 +93,17 @@ test("quien vende la abre en su panel, que es donde puede responderla", async ()
   const { rutas, filtros } = await tocarElAviso({ data: { es_vendedor: true }, error: null });
   assert.deepEqual(rutas, ["/seller/reviews"]);
   assert.ok(filtros.includes(`profiles id ${YO}`), "si vende o no se lee de la propia cuenta");
+});
+
+test("la que recibe un vendedor por algo que compró abre su perfil: en su panel no está", async () => {
+  const vende = { data: { es_vendedor: true }, error: null };
+  assert.deepEqual((await tocarElAviso(vende, "seller_to_buyer")).rutas, ["/perfil?tab=reviews"]);
+  assert.deepEqual((await tocarElAviso(vende, "buyer_to_seller")).rutas, ["/seller/reviews"]);
+});
+
+test("quien dejó de vender abre en su perfil las que recibió como vendedor", async () => {
+  const yaNoVende = { data: { es_vendedor: false }, error: null };
+  assert.deepEqual((await tocarElAviso(yaNoVende, "buyer_to_seller")).rutas, ["/perfil?tab=reviews"]);
 });
 
 test("ese enlace del perfil abre la pestaña Reseñas y no la de Productos", async () => {

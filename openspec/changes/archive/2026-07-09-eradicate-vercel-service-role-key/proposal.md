@@ -1,10 +1,22 @@
 # Proposal -- Eradicate SUPABASE_SERVICE_ROLE_KEY from the Vercel runtime
 
-> **Estado al 22-dic-2026 — la meta de este change ya no sigue en pie.** La premisa
-> («exactly TWO consumers») ya no describe el repo: hoy **27 archivos** de `apps/web`
-> importan el cliente administrador. Se le preguntó a Pedro si la meta seguía en pie y
-> contestó «Ya no» (22-dic-2026). El inventario, la pregunta, su respuesta y lo que queda por
-> poner al día están al final, en
+> **Archivado sin completar el 22-dic-2026.** Este change no se terminó: se archiva porque
+> su meta dejó de estar en pie. La premisa («exactly TWO consumers») ya no describe el
+> repo: el 22-dic-2026 eran **27 archivos** de `apps/web` los que importaban el cliente
+> administrador. A la pregunta de si la meta seguía (que ningún código del runtime de
+> Vercel use `SUPABASE_SERVICE_ROLE_KEY`), Pedro contestó «Ya no» el 22-dic-2026.
+>
+> - **Quedó hecho:** la Subfase 1. El botón de eliminar cuenta llama a
+>   `/api/account/delete`; está en `master` desde el 9-jul-2026 (commit `aa601e01`).
+> - **No se hizo y ya no se persigue:** la Subfase 2 (FASE C de `tasks.md`) y borrar
+>   `apps/web/lib/supabase/admin.ts`.
+> - **Sus deltas no se fusionaron en `openspec/specs/`.**
+>   `specs/service-role-isolation/spec.md` se queda aquí como registro; no es una spec
+>   vigente.
+> - **La regla vigente** sobre la service role está en
+>   [`openspec/project.md`](../../../project.md) (sección 2, fila Backend).
+>
+> El inventario, la pregunta y la respuesta están al final, en
 > [«Inventario real al 22-dic-2026 y pregunta para Pedro»](#inventario-real-al-22-dic-2026-y-pregunta-para-pedro).
 > Lo de abajo se conserva tal cual, como registro del 9-jul-2026.
 
@@ -246,6 +258,14 @@ Rutas relativas a `apps/web/`. Cada línea dice para qué se usa el cliente ahí
 - `openspec/project.md` conserva la regla «Service Role solo en Edge Functions, jamás en
   cliente».
 
+> **Al archivar (22-dic-2026).** Esta lista es la del inventario, antes de archivar. En el
+> cambio que archivó este change se pusieron al día la regla de `openspec/project.md`, los
+> documentos de `openspec/changes/2026-11-08-bandeja-whatsapp/` (con una nota fechada) y el
+> comentario de `apps/web/lib/supabase/sin-sesion.ts`. La migración
+> `20261217100000_bandeja_whatsapp.sql` conserva en su comentario la ruta anterior de este
+> change, porque las migraciones no se editan. `2026-12-06-pago-al-recibir` lo sigue
+> nombrando como abierto.
+
 ### Pregunta para Pedro
 
 > **¿Sigue en pie la meta de este change —que ningún código del runtime de Vercel use
@@ -256,6 +276,10 @@ Rutas relativas a `apps/web/`. Cada línea dice para qué se usa el cliente ahí
 `SUPABASE_SERVICE_ROLE_KEY` del runtime de Vercel deja de estar en pie. Eso deja por hacer lo
 de la opción «No, ya no» de abajo; este cambio de documentos no lo hace, porque cerrar o
 archivar un change y reescribir una regla del proyecto es un paso aparte.
+
+> **Hecho el 22-dic-2026**, en un cambio aparte y solo de documentos: el change quedó
+> archivado sin completar (ver la nota del principio) y la regla de `openspec/project.md`
+> se puso al día.
 
 Lo que cambiaba según la respuesta, como se planteó antes de tenerla:
 
