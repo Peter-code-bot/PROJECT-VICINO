@@ -7,6 +7,9 @@
  * «AbortError» sin que nada fallara. Lo que se corta por tiempo si es un fallo y
  * se sigue reportando, con su nombre.
  *
+ * Tampoco lo son un corte de red del telefono ni la reseña repetida: la pantalla
+ * ya lo dice y no hay nada que arreglar.
+ *
  * Pasa por el instrumentation-client.ts real, con la integracion y supabase-js
  * reales. DSN sintetico, transporte y fetch de mentira: nada sale a la red.
  */
@@ -70,13 +73,34 @@ test("cancelar el latido no llega a Sentry, y quien lo pidio sigue viendo el err
   assert.deepEqual(errores, []);
 });
 
-test("lo que si es un fallo se sigue reportando: tiempo agotado, red y rechazo de la base", async () => {
+test("un corte de red del telefono no llega a Sentry, y quien pregunto sigue viendo el error", async () => {
+  // Chrome, Safari, Firefox y el servidor que Sentry agrega al final.
+  for (const texto of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource.", "Load failed (sintetico.supabase.invalid)"]) {
+    const { error } = await supabaseCon(async () => { throw new TypeError(texto); }).from("products_services").select("id");
+    assert.equal(error?.message, `TypeError: ${texto}`);
+  }
+  await Sentry.flush(2_000);
+  assert.deepEqual(errores, []);
+});
+
+test("la reseña repetida no llega a Sentry; cualquier otra llave repetida si", async () => {
+  const llaveRepetida = (llave: string) => `duplicate key value violates unique constraint "${llave}"`;
+  for (const llave of ["unique_review_per_sale", "reviews_pkey"]) {
+    const { error } = await supabaseCon(async () => Response.json({ code: "23505", message: llaveRepetida(llave) }, { status: 409 }))
+      .from("reviews").insert({ calificacion: 5 });
+    assert.equal(error?.code, "23505");
+  }
+  await Sentry.flush(2_000);
+  assert.deepEqual(errores, [llaveRepetida("reviews_pkey")]);
+});
+
+test("lo que si es un fallo se sigue reportando: tiempo agotado, un error de codigo y el rechazo de la base", async () => {
   // Como los limites de la app. AbortSignal.timeout no mantiene vivo el proceso:
   // Node 22 (el de la CI) terminaba antes de que saltara y cancelaba las pruebas.
   const limite = new AbortController();
   setTimeout(() => limite.abort(new DOMException("agotado", "TimeoutError")), 5);
   await supabaseCon(queEspera).from("products_services").select("id").abortSignal(limite.signal);
-  await supabaseCon(async () => { throw new TypeError("Failed to fetch"); }).from("products_services").select("id");
+  await supabaseCon(async () => { throw new TypeError("e.token is undefined"); }).from("products_services").select("id");
   await supabaseCon(async () => Response.json({ code: "42501", message: "permission denied" }, { status: 403 })).from("products_services").select("id");
   await Sentry.flush(2_000);
   // Sentry no garantiza el orden en que entrega los eventos.
