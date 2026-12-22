@@ -34,6 +34,12 @@ test("a quien ya está aprobado no le dice que lo aprobó la IA", async () => {
 
 const reposo = (ms = 5) => new Promise((seguir) => setTimeout(seguir, ms));
 
+interface Cambio {
+  eq: () => Cambio;
+  or: (filtro: string) => Cambio;
+  select: () => Promise<{ data: Array<{ id: string }>; error: null }>;
+}
+
 /**
  * La pantalla montada; `consentir` es lo que hace la acción del consentimiento y
  * `fila`, lo que ya trae la solicitud al abrirla (null: todavía no hay).
@@ -50,7 +56,13 @@ async function montar(
   const subidas = espia<[string]>();
   const lecturas = espia<[string, string, string]>();
   const guardados: Record<string, unknown>[] = [];
-  const base = { status, contestar: async (): Promise<object> => ({ data: { status: base.status }, error: null }) };
+  const borradas = espia<[string[]]>();
+  const base = {
+    status,
+    contestar: async (): Promise<object> => ({ data: { status: base.status }, error: null }),
+    /** Lo que pasa en la base mientras la foto sube. */
+    alSubir: () => {},
+  };
   const { VerificationUpload } = await cargarReal<{ VerificationUpload: (props: object) => unknown }>(
     "app/seller/verificacion/verification-upload.tsx",
     {
@@ -61,8 +73,8 @@ async function montar(
           createClient: () => ({
             storage: {
               from: () => ({
-                upload: async (ruta: string) => { subidas(ruta); return { error: null }; },
-                remove: async (rutas: string[]) => ({ data: rutas.map((name) => ({ name })), error: null }),
+                upload: async (ruta: string) => { subidas(ruta); base.alSubir(); return { error: null }; },
+                remove: async (rutas: string[]) => { borradas(rutas); return { data: rutas.map((name) => ({ name })), error: null }; },
               }),
             },
             from: () => ({
@@ -72,9 +84,22 @@ async function montar(
                 }),
               }),
               update: (datos: Record<string, unknown>) => {
-                guardados.push(datos);
-                base.status = String(datos.status);
-                return { eq: () => ({ select: async () => ({ data: [{ id: "fila" }], error: null }) }) };
+                let salvoAprobada = false;
+                const consulta: Cambio = {
+                  eq: () => consulta,
+                  or: (filtro) => {
+                    assert.equal(filtro, "status.is.null,status.neq.approved");
+                    salvoAprobada = true;
+                    return consulta;
+                  },
+                  select: async () => {
+                    if (salvoAprobada && base.status === "approved") return { data: [], error: null };
+                    guardados.push(datos);
+                    base.status = String(datos.status);
+                    return { data: [{ id: "fila" }], error: null };
+                  },
+                };
+                return consulta;
               },
               insert: (datos: Record<string, unknown>) => {
                 guardados.push(datos);
@@ -110,6 +135,7 @@ async function montar(
     tocar,
     base,
     subidas,
+    borradas,
     lecturas,
     guardados,
     casilla,
@@ -259,6 +285,22 @@ test("si sigue en revisión, la foto se sube directo", async () => {
   await pantalla.elegir();
   assert.equal(pantalla.aviso(), undefined);
   assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
+});
+
+test("si aprueban la verificación mientras sube la foto, pregunta antes de quitar la insignia", async () => {
+  const pantalla = await montar("pending");
+  pantalla.base.alSubir = () => { pantalla.base.status = "approved"; };
+  await pantalla.elegir();
+  assert.deepEqual(pantalla.guardados, [], "la aprobación se queda");
+  assert.ok(pantalla.aviso(), "pregunta");
+  assert.deepEqual(pantalla.borradas.llamadas, [[["u1/selfie"]]], "sin fila que la nombre, la foto no se queda");
+  assert.doesNotMatch(pantalla.leer(), /No encontramos tu verificación/);
+
+  pantalla.base.alSubir = () => {};
+  await pantalla.aviso()!.onConfirmar();
+  await reposo();
+  assert.equal(pantalla.subidas.llamadas.length, 2, "al confirmar se sube otra vez");
+  assert.deepEqual(pantalla.guardados.map(({ status }) => status), ["pending"]);
 });
 
 test("dos toques seguidos suben una sola foto", async () => {

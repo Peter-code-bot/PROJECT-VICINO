@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { conTope } from "@/lib/auth/con-tope";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { confirmarCanje } from "./actions";
@@ -25,7 +26,7 @@ export function ConfirmarCanjeForm({ deshabilitado = false }: ConfirmarCanjeForm
     iniciar(async () => {
       // Repetirlo no canjea dos veces: durante una hora la base contesta que ya estaba confirmado.
       const respuesta: Awaited<ReturnType<typeof confirmarCanje>> = await sinLanzar(
-        confirmarCanje(codigo),
+        conTope(confirmarCanje(codigo)),
         "No pudimos comprobar el resultado. Vuelve a tocar «Confirmar canje» con el mismo código. Si sigue igual, sal de esta pantalla y vuelve a entrar.",
       );
       if (respuesta.error) {
