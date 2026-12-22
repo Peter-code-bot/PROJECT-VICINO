@@ -182,6 +182,24 @@ test("cada quien recibe un solo aviso, con los eventos a los que iba", async () 
   for (const id of [bazar, feria, oculto]) assert.notEqual((await sello(id)).cancelado, null);
 });
 
+test("dos eventos a la misma hora salen por id, sin importar el orden en que la persona dijo que iba", async () => {
+  const [owner, ana, bea] = await perfiles(3);
+  const comunidad = await nuevaComunidad(db, owner);
+  for (const m of [ana, bea]) await nuevoMiembro(db, comunidad, m);
+  const aLaMismaHora = "inicia_at = date_trunc('hour', now()) + interval '2 days'";
+  const uno = await evento(comunidad, { titulo: "Bazar", cambio: aLaMismaHora });
+  const dos = await evento(comunidad, { titulo: "Cine", cambio: aLaMismaHora });
+  for (const id of [uno, dos]) await vaA(ana, id);
+  for (const id of [dos, uno]) await vaA(bea, id);
+
+  await archivar(owner, comunidad);
+
+  const porId = ([[uno, "Bazar"], [dos, "Cine"]] as [string, string][]).sort(([a], [b]) => (a < b ? -1 : 1));
+  for (const quien of [ana, bea]) {
+    assert.deepEqual(await avisosDe(quien), [await avisoDeVarios(quien, comunidad, porId)]);
+  }
+});
+
 test("no se avisa a quien elimina, a quien tiene bloqueo con esa persona ni a una cuenta suspendida", async () => {
   const [owner, ana, bloqueo, bloqueado, suspendido] = await perfiles(5);
   const comunidad = await nuevaComunidad(db, owner);
