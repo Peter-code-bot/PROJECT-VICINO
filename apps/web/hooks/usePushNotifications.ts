@@ -172,7 +172,13 @@ let registroPedidoEn: number | null = null;
 async function registrarTelefono(): Promise<void> {
   // Antes de llamar: la respuesta puede llegar sin esperar a que register() acabe.
   registroPedidoEn = Date.now();
-  await PushNotifications.register();
+  try {
+    await PushNotifications.register();
+  } catch (error) {
+    // Sin registro no hay respuesta que esperar.
+    cerrarEsperaDelToken();
+    throw error;
+  }
 }
 
 /**

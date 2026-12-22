@@ -13,6 +13,7 @@ import {
 import { useTheme } from "next-themes";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { HojaCuentas } from "@/components/cuentas/hoja-cuentas";
+import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 interface AccountMenuDrawerProps {
   /** Lo que abre el cajon. Sin el, lo abre quien controle `open` (el header). */
@@ -122,7 +123,7 @@ export function AccountMenuDrawer({ trigger, open: openControlado, onOpenChange,
                   {userAvatar ? (
                     <img src={userAvatar} alt="" className="w-full h-full object-cover" />
                   ) : (
-                    <span className="text-lg font-semibold">{userName[0]?.toUpperCase()}</span>
+                    <span className="text-lg font-semibold">{inicialDeNombre(userName, "")}</span>
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
@@ -141,7 +142,7 @@ export function AccountMenuDrawer({ trigger, open: openControlado, onOpenChange,
                   {userAvatar ? (
                     <img src={userAvatar} alt={userName || "Avatar de usuario"} className="w-full h-full object-cover" />
                   ) : (
-                    <span className="text-lg font-semibold">{userName[0]?.toUpperCase()}</span>
+                    <span className="text-lg font-semibold">{inicialDeNombre(userName, "")}</span>
                   )}
                 </div>
                 <div className="flex-1 min-w-0">

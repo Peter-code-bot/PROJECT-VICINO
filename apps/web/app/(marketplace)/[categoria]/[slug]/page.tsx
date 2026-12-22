@@ -125,9 +125,10 @@ export default async function ProductDetailPage({ params }: Props) {
   // falta aquí, hay que añadirla también a esta lista (que es justo la
   // revisión que `*` se saltaba).
   //
-  // Faltan dos a propósito: `ubicacion_geo`, por lo de arriba, y
+  // Faltan tres a propósito: `ubicacion_geo`, por lo de arriba;
   // `search_vector`, un tsvector que sólo sirve para el índice de búsqueda y
-  // que `*` venía arrastrando hasta el navegador sin que nadie lo leyera.
+  // que `*` venía arrastrando hasta el navegador sin que nadie lo leyera, y
+  // `delivery_radius_km`, que guarda un alcance que nadie eligió.
   //
   // ORDEN DE DESPLIEGUE: este cambio va a producción ANTES de revocar el
   // privilegio. Al revés rompe la ficha para todo el mundo mientras dure el
