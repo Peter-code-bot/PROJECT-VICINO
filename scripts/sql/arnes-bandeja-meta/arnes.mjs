@@ -40,9 +40,9 @@ const firmar = (cuerpo, secreto = SECRETO) => "sha256=" + crypto.createHmac("sha
 let folio = 0;
 const nuevoMid = (prefijo = "m") => `${prefijo}_${String(++folio).padStart(6, "0")}AbCdEf-_=`;
 
-/** Un aviso de Meta: `object` y los eventos de una sola cuenta. */
 /** Como lo escribe Meta: todo en ASCII, con cada letra de fuera como \uXXXX. */
 const soloAscii = (json) => json.replace(/[^\x00-\x7f]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+/** Un aviso de Meta: `object` y los eventos de una sola cuenta. */
 const aviso = (plataforma, eventos, cuenta) =>
   JSON.stringify({
     object: plataforma === "instagram" ? "instagram" : "page",
