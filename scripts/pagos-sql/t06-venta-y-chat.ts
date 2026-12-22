@@ -1,4 +1,4 @@
-/** T-06 (cambios a la venta, la baja y el chat): expire_stale_confirmations sin ventas protegidas,
+/** T-06 (cambios a la venta, la baja y el chat): expire_stale_confirmations sin ventas con orden viva,
  * delete_user_data con el chequeo de pagos, la guardia del borrado de ventas y el filtro del codigo
  * en el chat. */
 import assert from "node:assert/strict";
@@ -63,7 +63,36 @@ const ordenesDe = (u: string): Promise<string[]> => db.query(
   "SELECT id FROM ordenes_pago WHERE buyer_id=$1 OR seller_id=$1", [u]).then((r) => r.rows.map((x: any) => x.id));
 
 export async function pruebasVentaYChat(): Promise<void> {
-  await test("expire_stale_confirmations no toca ventas protegidas", async () => {
+  await test("expire_stale_confirmations vence la protegida cuya orden ya termino", async () => {
+    await sinRastro(async () => {
+      const conOrden = async (estado: string): Promise<string> => {
+        const venta = await nuevaVenta();
+        await ordenDentro(venta, estado);
+        return venta;
+      };
+      const viejas: Array<[string, string]> = [];
+      for (const estado of ["cancelada", "expirada", "reembolsada"]) viejas.push([await conOrden(estado), "expired"]);
+      for (const estado of ["pendiente_pago", "autorizada", "captura_pendiente", "captura_fallida", "en_disputa", "cobrada"])
+        viejas.push([await conOrden(estado), "pending_confirmation"]);
+      // Protegida sin una orden a la vista: se esta creando en otra sesion. No se toca.
+      const sinOrden = await nuevaVenta();
+      await db.query("SELECT set_config('vicino.pagos_sistema', 'on', true)");
+      await db.query("UPDATE sale_confirmations SET modo_cobro = 'protegido' WHERE id=$1", [sinOrden]);
+      await db.query("SELECT set_config('vicino.pagos_sistema', 'off', true)");
+      viejas.push([sinOrden, "pending_confirmation"]);
+      const reciente = await conOrden("reembolsada");
+      await db.query("UPDATE sale_confirmations SET created_at = now() - interval '73 hours' WHERE id = ANY($1)",
+        [viejas.map(([venta]) => venta)]);
+      // Como la llama expire-confirmations. En Supabase service_role ya tiene estos permisos; aqui la tabla nace
+      // antes de los permisos por defecto.
+      await db.query("GRANT SELECT, UPDATE ON sale_confirmations TO service_role");
+      await servicioDentro("SELECT expire_stale_confirmations()");
+      for (const [venta, esperado] of [...viejas, [reciente, "pending_confirmation"] as const])
+        assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [venta]), esperado);
+    });
+  });
+
+  await test("expire_stale_confirmations no toca una venta con orden viva", async () => {
     await sinRastro(async () => {
       const protegida = await nuevaVenta();
       const orden = await ordenDentro(protegida, "autorizada");

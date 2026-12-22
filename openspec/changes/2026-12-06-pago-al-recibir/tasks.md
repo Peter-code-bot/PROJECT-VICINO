@@ -150,9 +150,10 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
   texto de Postgres; con la baja bloqueada devuelve 409 `{code: 'cuenta_con_ordenes', error:
   <mensaje>}` y `/api/account/delete` no lo manda a Sentry. T-17, T-21.
 - **B31. Una venta pendiente por chat.** `one_active_sale_per_chat` (20260424000002:3-5) deja una
-  sola venta pendiente por chat y `expire_stale_confirmations` ya no vence las protegidas:
-  mientras la orden viva (reclamo incluido), ese chat no abre otra venta. Aceptado para el piloto.
-  T-06.
+  sola venta pendiente por chat y `expire_stale_confirmations` no vence una protegida con orden
+  viva: mientras la orden viva (reclamo incluido), ese chat no abre otra venta. Aceptado para el
+  piloto. Si la orden ya termino sin cobrarse, la venta vence a las 72 h como las demas (desde
+  `20261222120000`, decidido por recomendacion). T-06.
 
 ## Global Constraints
 
@@ -439,12 +440,19 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   `EventoPendiente`; `FOR UPDATE SKIP LOCKED`, arriendo de 2 min.
 - `pagos_tomar_operaciones(p_limite integer DEFAULT 20) RETURNS jsonb` -> arreglo de
   `{operacion_id, tipo}` pendientes y vencidas, sin `reservar`; arriendo de 2 min.
-- `vencer_ordenes() RETURNS jsonb` -> `{expiradas, canceladas, alertas}`:
+- `vencer_ordenes() RETURNS jsonb` -> `{expiradas, canceladas, alertas}`, con `alertas` =
+  `[{alerta, orden_id}]`, las que abrio (desde `20261222120000`; antes era un conteo):
   `pendiente_pago` vencida -> `expirada` (+ `anular` si hay pago externo); `autorizada` con
   `entregar_antes_de < now()` -> `cancelada` + `anular`; `captura_pendiente` sin cambios hace mas
   de 10 min -> alerta `captura_atascada` (nunca anula); viva sin captura con
   `vence_autorizacion_at - 6 h < now()` -> alerta `autorizacion_por_vencer`; `reservar` pendiente
-  de orden terminal -> `fallo`.
+  de orden terminal -> `fallo`. Hasta 20 ordenes por vuelta de las 60 que mira, primero la de
+  plazo mas viejo, y nunca espera un candado: la que esta en uso queda para la siguiente vuelta y
+  la que falla deja un WARNING y la alerta `inconsistencia` (`detalle.motivo =
+  'vencimiento_fallido'`) sin detener a las demas. Las que ya fallaron (tuvieron una
+  `inconsistencia`) van al final y al azar. Cada alerta se abre una vez por episodio: si desde el
+  ultimo cambio de la orden ya hubo una igual, abierta o atendida, no se repite; la de
+  `vencimiento_fallido` se repite a las 24 horas de atendida.
 - `pagos_registrar_latido(p_detalle jsonb DEFAULT '{}') RETURNS void`.
 - `pagos_purgar_eventos() RETURNS integer`: borra procesados de mas de 90 dias.
 

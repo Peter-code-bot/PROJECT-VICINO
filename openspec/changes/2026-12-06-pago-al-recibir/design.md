@@ -169,7 +169,7 @@ usuario y chat en NULL, textos de reclamos borrados). La purga a los 5 anios no 
 | Pieza | Cambio |
 |---|---|
 | `confirmar_venta` (20260925010000:164) y guard del UPDATE de cliente (:224-256) | **No se reescriben.** Un disparador nuevo, `pagos_guardia_venta_protegida`, rechaza confirmar o completar una venta `protegido` (`usa_codigo_entrega`), cancelarla o vencerla con orden viva (`usa_cancelar_orden`, I10) y cambiar `modo_cobro` salvo de `directo` a `protegido` (`modo_cobro_inmutable`), excepto dentro del camino de pagos (bandera de transaccion `vicino.pagos_sistema`). Asi cubre tambien `confirm_sale` y `cancel_sale`, que existen en la base fuera del repo (las retira el PR 138). El cliente no tiene UPDATE sobre `modo_cobro`. |
-| `expire_stale_confirmations` (20260320000007:96) | Excluye `protegido`: la orden tiene sus propios plazos. |
+| `expire_stale_confirmations` (20260320000007:96) | No toca una venta `protegido` con orden viva: la orden tiene sus propios plazos. Si la orden termino sin cobrarse, la venta vence como las demas (decidido por recomendacion, 21-dic). |
 | `delete_user_data` (20260912230000:2064) | Rechaza la baja con una orden viva o terminada hace menos de 120 dias (C6, `cuenta_con_ordenes`); pasado ese plazo la baja sigue y la orden queda anonima (c2). Las ventas no se conservan. |
 | `sale_confirmations` | `BEFORE DELETE` que rechaza borrar una venta con orden viva (`venta_con_orden_viva`): borrar un producto borra sus ventas en cascada (20260505000001:86-88). |
 | `messages` | `message_type` `pago_apartado` y `pago_cobrado`, solo por RPC, con indice unico por venta y tipo; y el filtro del codigo (seccion 9). |
@@ -320,6 +320,12 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
   `pendiente` (consulta antes de reintentar), `vencer_ordenes()`, purga de eventos de mas de
   90 dias y latido en una fila (`pagos_latido`). Un job de pg_cron aparte revisa el latido
   cada 5 minutos y abre una alerta si falta (decidido por recomendacion).
+- `vencer_ordenes()` mueve hasta 20 ordenes en una transaccion, asi que no espera los candados
+  de nadie: la orden en uso queda para la siguiente pasada y la que falla no detiene a las demas.
+  Mira 60 por pasada: las que ya fallaron van al final y por turno al azar, para que no les quiten
+  el lugar. Atender la alerta de una que sigue fallando no la calla: vuelve a las 24 horas.
+  Si la llamada entera falla, las operaciones y la purga siguen y esa pasada no deja latido
+  (decidido por recomendacion, 21-dic).
 - Alertas (decidido por recomendacion): filas en `pagos_alertas`, visibles en `/admin/pagos`,
   y un evento de Sentry desde las funciones con `npm:@sentry/deno` y el secreto `SENTRY_DSN`,
   solo con el tipo de alerta e ids internos.

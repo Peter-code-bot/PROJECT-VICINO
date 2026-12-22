@@ -57,8 +57,13 @@ recomendacion); `cobrada` → `en_disputa` | `reembolsada`;
 transition SHALL lock the order row, check the expected state and append one row to
 `ordenes_historial`, which SHALL be append-only. An `autorizada` order without a verified
 code SHALL be cancelled 72 h after authorization and its authorization voided; an order with
-a verified code SHALL never be voided automatically. The sale SHALL change only while it is
-`pending_confirmation`: `cobrada` completes it, `cancelada` cancels it, `expirada` expires it.
+a verified code SHALL never be voided automatically. An overdue order that is in use or that
+cannot change SHALL NOT delay the others, however many they are, and each deadline alert SHALL be
+raised once per change of its order; the alert of an order that cannot change SHALL be raised
+again 24 hours after someone marks it as attended (decidido por recomendacion). The sale SHALL
+change only while it is `pending_confirmation`: `cobrada` completes it, `cancelada` cancels it,
+`expirada` expires it;
+one still pending after its order ended uncollected SHALL expire at 72 h like any other sale.
 A refund or a lost chargeback after `cobrada` SHALL NOT change the sale, its points or its
 reviews; the order records `reembolsada` or the partial amount (c1, decidido por
 recomendacion).
@@ -68,6 +73,24 @@ recomendacion).
 - GIVEN an order in `captura_pendiente` with `verificado_at` set and a provider outage
 - WHEN `vencer_ordenes` runs after `entregar_antes_de`
 - THEN the order stays in `captura_pendiente`, no `anular` operation is created and an alert is raised
+
+### Scenario: One overdue order that cannot expire does not stop the rest
+
+- GIVEN two overdue `pendiente_pago` orders and one of them fails when its sale expires
+- WHEN `vencer_ordenes` runs
+- THEN the other order is `expirada`, the failing one keeps its state and a single `inconsistencia` alert is raised for it
+
+### Scenario: Attending the alert does not silence an order that keeps failing
+
+- GIVEN an overdue order that still fails and whose alert was marked as attended 24 hours ago
+- WHEN `vencer_ordenes` runs
+- THEN a new `inconsistencia` alert is raised for it
+
+### Scenario: Many orders that always fail do not hide the rest
+
+- GIVEN 75 overdue orders that always fail and one newer overdue order that can expire
+- WHEN `vencer_ordenes` runs twice
+- THEN the newer order is `expirada`
 
 ## ADDED Requirement: Apartado valido solo con 3D Secure y monto correcto
 
