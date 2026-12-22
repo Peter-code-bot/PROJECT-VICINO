@@ -4,7 +4,8 @@
  *   - quien cancela no deja plantada a la otra persona: le llega un aviso en
  *     la campana y un mensaje en el chat, que es el que suena en el telefono;
  *   - el agendador enseña los horarios que ya aparto otra persona;
- *   - «Confirmar y Agendar» siempre contesta algo, tambien sin sesion.
+ *   - «Confirmar y Agendar» siempre contesta algo, tambien sin sesion;
+ *   - la cita de madrugada se guarda en su dia, y no se ofrece lo que se cruza con otra.
  */
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
@@ -107,8 +108,9 @@ test("si la cita no se cancelo, no se avisa", async () => {
 
 /** El agendador abierto, con un servicio de 9:00 a 13:00 en turnos de una hora. */
 async function agendador(
-  { getUser, avisar = async () => ({}), ...opciones }: Partial<OpcionesSupabaseFalso> & {
-    getUser?: () => Promise<unknown>; avisar?: () => Promise<object>;
+  { getUser, avisar = async () => ({}), horario = ["09:00", "13:00", 60], ...opciones }: Partial<OpcionesSupabaseFalso> & {
+    getUser?: () => Promise<unknown>; avisar?: (cita: object) => Promise<object>;
+    horario?: [abre: string, cierra: string, minutos: number];
   },
   dia?: string,
 ) {
@@ -116,11 +118,13 @@ async function agendador(
     usuario: { id: COMPRA }, rpc: { get_booked_slots: () => ({ status: 200, body: [] }) }, ...opciones,
   });
   const pintor = pintorDeCliente();
-  let efectos: Array<() => unknown> = [];
-  let cierre: (() => void) | undefined;
+  let efectos: Array<{ hacer: () => unknown; deps: unknown[]; limpiar?: unknown }> = [];
+  const pendientes: Array<{ hacer: () => unknown; deps: unknown[] }> = [];
+  let turno = 0;
+  let cierre: { hacer: () => void; plazo: number } | undefined;
   const { AppointmentScheduler } = await cargarReal<{ AppointmentScheduler: (props: object) => unknown }>("components/product/appointment-scheduler.tsx", {
     stubs: {
-      react: { ...pintor.react, useEffect: (hacer: () => unknown) => { efectos.push(hacer); } },
+      react: { ...pintor.react, useEffect: (hacer: () => unknown, deps: unknown[]) => { pendientes[turno++] = { hacer, deps }; } },
       "@/hooks/use-body-scroll-lock": { useBodyScrollLock: () => {} },
       "@/hooks/use-cerrar-con-escape": { useCerrarConEscape: () => {} },
       "@/lib/supabase/client": {
@@ -130,30 +134,36 @@ async function agendador(
     },
     globales: {
       console: { ...console, error: () => {}, warn: () => {} },
-      setTimeout: (hacer: () => void) => { cierre = hacer; return 1; },
+      setTimeout: (hacer: () => void, plazo: number) => { cierre = { hacer, plazo }; return 1; },
       clearTimeout: () => { cierre = undefined; },
     },
   });
-  const pintado = pintor.montar(AppointmentScheduler, {
-    open: true, onClose: () => {},
+  const props = {
+    open: true, onClose: () => { props.open = false; },
     product: {
       id: "p1", titulo: "Corte de pelo", creador_id: VENDE,
-      appointment_start_time: "09:00", appointment_end_time: "13:00", appointment_duration_minutes: 60,
+      appointment_start_time: horario[0], appointment_end_time: horario[1], appointment_duration_minutes: horario[2],
     },
-  });
+  };
+  const pintado = pintor.montar(AppointmentScheduler, props);
   // Sin dia, el 15 del mes que viene: no ha pasado, corra cuando corra la prueba.
   if (!dia) {
     const flechas = buscarElementos(pintado.arbol(), "button").filter((b) => textoDe(b) === "");
     (flechas.at(-1)?.props?.onClick as () => void)();
   }
   await pintado.tocar(dia ?? "15");
-  /** Corre los efectos de la ultima pintada y da lo que devuelven: sus limpiezas. */
-  const correrEfectos = () => {
-    efectos = [];
+  /** Pinta y corre los efectos como React: si cambian sus dependencias, y antes la limpieza del anterior. */
+  const asentar = () => {
+    turno = 0;
     pintado.arbol();
-    return efectos.map((hacer) => hacer());
+    efectos = pendientes.slice(0, turno).map((nuevo, i) => {
+      const antes = efectos[i];
+      if (antes?.deps.every((dep, j) => Object.is(dep, nuevo.deps[j]))) return antes;
+      (antes?.limpiar as (() => void) | undefined)?.();
+      return { ...nuevo, limpiar: nuevo.hacer() };
+    });
   };
-  correrEfectos();
+  asentar();
   for (let i = 0; i < 20; i++) await new Promise((listo) => setImmediate(listo));
   return {
     horarios: () => pintado.botones().filter((nombre) => /Ocupado|^\d+:\d\d (AM|PM) - /.test(nombre)),
@@ -162,9 +172,23 @@ async function agendador(
     texto: () => textoDe(pintado.arbol()),
     confirmar: () => buscarElementos(pintado.arbol(), "button").find((b) => /Agendar|Agendando/.test(textoDe(b)))?.props?.disabled,
     desactivado: (boton: string) => buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b) === boton)?.props?.disabled,
-    correrEfectos,
-    seVaACerrar: () => cierre !== undefined,
+    asentar,
+    /** El cierre automatico que esta en marcha, si lo hay. */
+    cierre: () => cierre,
+    abierta: () => props.open,
+    abrir: () => { props.open = true; asentar(); },
+    // La X es el primer boton sin texto; los otros son las flechas del mes.
+    cerrar: () => {
+      (buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b) === "")?.props?.onClick as () => void)();
+      asentar();
+    },
     agendo: () => peticiones.some(({ metodo, recurso }) => metodo === "POST" && recurso === "appointments"),
+    citas: () => peticiones.filter(({ metodo, recurso }) => metodo === "POST" && recurso === "appointments").length,
+    /** Dia, inicio y fin de la cita que se mando guardar. */
+    guardada: () => {
+      const cita = peticiones.find(({ metodo, recurso }) => metodo === "POST" && recurso === "appointments")?.cuerpo as Record<string, string>;
+      return [cita.appointment_date, cita.appointment_start, cita.appointment_end];
+    },
   };
 }
 
@@ -219,14 +243,49 @@ test("el exito sale en cuanto la cita queda guardada, sin esperar al mensaje del
   assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00/);
 });
 
-test("el cierre automatico es de esta hoja: si se cierra antes, no cierra la siguiente", async () => {
+test("despues de una cita la hoja se cierra sola y queda lista para otra", async () => {
+  const cal = await agendador({ tablas: { appointments: [{ id: "c1" }] } });
+  assert.equal(cal.cierre(), undefined);
+  await cal.tocar("10:00 AM - 11:00 AM");
+  await cal.tocar("Confirmar y Agendar");
+  cal.asentar();
+  assert.equal(cal.cierre()?.plazo, 2000);
+  cal.cierre()?.hacer();
+  assert.equal(cal.abierta(), false);
+  // Antes, al abrirla de nuevo seguia diciendo «¡Cita agendada!».
+  cal.abrir();
+  assert.doesNotMatch(cal.texto(), /¡Cita agendada!/);
+  assert.deepEqual([cal.horarios(), cal.confirmar()], [[], true], "hay que elegir dia y hora otra vez");
+});
+
+test("cerrarla antes quita el cierre automatico: no cierra la que se abra despues", async () => {
   const cal = await agendador({ tablas: { appointments: [{ id: "c1" }] } });
   await cal.tocar("10:00 AM - 11:00 AM");
   await cal.tocar("Confirmar y Agendar");
-  const limpiezas = cal.correrEfectos();
-  assert.equal(cal.seVaACerrar(), true);
-  for (const limpiar of limpiezas) (limpiar as (() => void) | undefined)?.();
-  assert.equal(cal.seVaACerrar(), false);
+  cal.asentar();
+  cal.cerrar();
+  cal.abrir();
+  assert.deepEqual([cal.abierta(), cal.cierre()], [true, undefined]);
+});
+
+test("si se cierra mientras se guarda, al volver sigue ahi: no se agendan dos", async () => {
+  let entrar = () => {};
+  const sesion = new Promise((listo) => { entrar = () => listo({ data: { user: { id: COMPRA } } }); });
+  const cal = await agendador({ tablas: { appointments: [{ id: "c1" }] }, getUser: () => sesion });
+  await cal.tocar("10:00 AM - 11:00 AM");
+  const enCurso = cal.tocar("Confirmar y Agendar");
+  cal.cerrar();
+  cal.abrir();
+  assert.match(cal.texto(), /Agendando/);
+  assert.equal(cal.confirmar(), true);
+  cal.cerrar();
+  entrar();
+  await enCurso;
+  cal.asentar();
+  assert.equal(cal.cierre(), undefined, "cerrada, el aviso espera a que la abran");
+  cal.abrir();
+  assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00/);
+  assert.deepEqual([cal.citas(), cal.cierre()?.plazo], [1, 2000]);
 });
 
 test("una hora que paso con la hoja abierta ya no se agenda", async () => {
@@ -246,19 +305,69 @@ test("una hora que paso con la hoja abierta ya no se agenda", async () => {
   }
 });
 
-test("al cerrar la hoja se vacia: despues de una cita se puede agendar otra", async () => {
-  // Montada siempre, al abrirla de nuevo seguia diciendo «¡Cita agendada!».
-  const pintor = pintorDeCliente();
-  const Hoja = () => null;
-  const { AppointmentButton } = await cargarReal<{ AppointmentButton: (props: object) => unknown }>("components/product/appointment-button.tsx", {
-    aislarEntrada: { reales: [] },
-    stubs: { react: pintor.react, "./appointment-scheduler": { AppointmentScheduler: Hoja } },
-  });
-  const pintado = pintor.montar(AppointmentButton, { product: { id: "p1" } });
-  const hojas = () => buscarElementos(pintado.arbol(), Hoja);
-  assert.equal(hojas().length, 0);
-  await pintado.tocar("Agendar cita");
-  assert.equal(hojas().length, 1);
-  (hojas()[0]?.props?.onClose as () => void)();
-  assert.equal(hojas().length, 0);
+/** De 8:30 PM a 2:00 AM: el ultimo turno ya es del dia siguiente. */
+const NOCHE: [string, string, number] = ["20:30", "02:00", 60];
+
+test("la cita de madrugada se guarda en su dia y con horas que existen", async () => {
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T09:00:00-06:00") });
+  try {
+    const avisos: object[] = [];
+    const abrir = () => agendador({
+      horario: NOCHE, tablas: { appointments: [{ id: "c1" }] }, avisar: async (cita) => { avisos.push(cita); return {}; },
+    }, "31");
+
+    // Termina a las 12:30 AM: antes mandaba «24:30» y la base no la aceptaba nunca.
+    const antes = await abrir();
+    await antes.tocar("11:30 PM - 12:30 AM");
+    await antes.tocar("Confirmar y Agendar");
+    assert.deepEqual(antes.guardada(), ["2026-12-31", "23:30", "00:30"]);
+
+    // Empieza a las 12:30 AM: ya es viernes 1, y antes quedaba guardada el jueves 31.
+    const despues = await abrir();
+    const madrugada = despues.horarios().at(-1) ?? "";
+    assert.match(madrugada, /^12:30 AM - 1:30 AM \(viernes,? 1\)$/);
+    await despues.tocar(madrugada);
+    await despues.tocar("Confirmar y Agendar");
+    assert.deepEqual(despues.guardada(), ["2027-01-01", "00:30", "01:30"]);
+    assert.match(despues.texto(), /¡Cita agendada!viernes,? 1 a las 00:30/);
+    assert.deepEqual(
+      avisos.map((cita) => { const { fecha, hora } = cita as { fecha: string; hora: string }; return [fecha, hora]; }),
+      [["2026-12-31", "23:30"], ["2027-01-01", "00:30"]],
+    );
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("de esta noche se ofrecen tambien las horas de despues de medianoche", async () => {
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T22:00:00-06:00") });
+  try {
+    const cal = await agendador({ horario: NOCHE, tablas: { appointments: [{ id: "c1" }] } }, "22");
+    assert.deepEqual(cal.horarios().map((nombre) => nombre.split(" - ")[0]), ["10:30 PM", "11:30 PM", "12:30 AM"]);
+    await cal.tocar(cal.horarios().at(-1) ?? "");
+    await cal.tocar("Confirmar y Agendar");
+    assert.deepEqual(cal.guardada(), ["2026-12-23", "00:30", "01:30"]);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("un horario que se cruza con una cita sale ocupado, aunque no empiecen igual", async () => {
+  // Quedo una cita a las 10:30 y quien vende cambio la duracion: ahora los turnos son de 10:00 y de 11:00.
+  const cal = await agendador({ rpc: { get_booked_slots: () => ({ status: 200, body: [{ appointment_start: "10:30:00" }] }) } });
+  assert.deepEqual(cal.horarios(), ["9:00 AM - 10:00 AM", "Ocupado", "11:00 AM - 12:00 PM", "12:00 PM - 1:00 PM"]);
+});
+
+test("las horas de madrugada se revisan en el dia que les toca", async () => {
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T09:00:00-06:00") });
+  try {
+    const ocupadas = (cuerpo: unknown) =>
+      (cuerpo as { p_date: string }).p_date === "2027-01-01" ? [{ appointment_start: "00:30:00" }] : [{ appointment_start: "21:30:00" }];
+    const cal = await agendador({
+      horario: NOCHE, rpc: { get_booked_slots: (cuerpo) => ({ status: 200, body: ocupadas(cuerpo) }) },
+    }, "31");
+    assert.deepEqual(cal.horarios(), ["8:30 PM - 9:30 PM", "Ocupado", "10:30 PM - 11:30 PM", "11:30 PM - 12:30 AM", "Ocupado"]);
+  } finally {
+    mock.timers.reset();
+  }
 });
