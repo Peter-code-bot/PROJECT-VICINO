@@ -17,7 +17,9 @@ Tres ajustes van con el cambio:
 2. **Entran en la lista** `capacitor://localhost` (el video que prepara la app del iPhone) y lo que
    Apple documenta para MapKit y faltaba: `blob:` en `connect-src`, y `*.apple-mapkit.com` en
    `worker-src` y `frame-src`. En desarrollo entra también un Supabase en la misma máquina, solo si
-   `NEXT_PUBLIC_SUPABASE_URL` apunta a él.
+   `NEXT_PUBLIC_SUPABASE_URL` apunta a él. El 22-dic-2026 salió `capacitor://localhost`: el iPhone
+   no deja que una página `https` lea esa dirección, con permiso o sin él, y el video llega por el
+   puente de la app.
 3. **`/pagar` ya no lleva una política propia.** Dos reglas con la misma cabecera no se suman, gana
    la última: la suya habría quitado la completa. La global ya trae `frame-ancestors 'none'`.
 
@@ -74,8 +76,9 @@ de Supabase, que caben en las dos.
 - `script-src` conserva `'unsafe-inline'` y `'unsafe-eval'`. Un script inyectado dentro de la propia
   página sigue corriendo; lo que se cierra es cargar código, marcos o conexiones de otros sitios.
   Quitarlos (con nonce) es la tarea I8.
-- Se probó en Chrome. En un iPhone y en un Android de verdad, no: el permiso `capacitor://localhost`
-  sale de leer el código de Capacitor y de WebKit. Si fallara, Sentry podría no avisar, porque
-  descarta por defecto los bloqueos de `localhost`.
+- No se ha probado en un teléfono de verdad. El 22-dic-2026, ya bloqueando en producción, se abrió en
+  WebKit como iPhone, en la app de iPhone (simulador, iOS 26.5) y en la de Android (emulador,
+  Android 16): inicio, ficha con galería y video, perfil con foto de Google, mapa de Apple,
+  registro, entrar y los plugins. No se bloqueó nada de la app.
 - En las vistas previas deja de cargar la barra de comentarios de Vercel (`vercel.live`). Hoy no
   tiene ningún hilo.
