@@ -666,32 +666,31 @@ test("la politica de contenido de la app esta puesta de verdad: un estilo que re
   expect(pedidosDeMas, "la hoja rechazada ni se pide").toEqual([]);
 });
 
-test("el recortador cabe en la pantalla: se alcanzan el titulo, el deslizador y los botones, tambien con el telefono girado", async ({ page }) => {
-  const telefono = esTelefono(page);
-  const caso = CASOS[0];
-  if (!caso) throw new Error("falta el primer caso");
-  const { dialogo, vista } = await abrir(page, caso, telefono);
-  const controles: Array<[que: string, donde: Locator]> = [
-    ["el titulo", dialogo.getByRole("heading", { name: caso.titulo, exact: true })],
-    ["el deslizador de zoom", dialogo.getByRole("slider", { name: "Zoom" })],
-    ["el boton Cancelar", dialogo.getByRole("button", { name: "Cancelar", exact: true })],
-    [`el boton ${caso.aceptar}`, dialogo.getByRole("button", { name: caso.aceptar, exact: true })],
-  ];
-  for (const [que, donde] of controles) await expect(donde, `${que} se ve entero`).toBeInViewport({ ratio: 1 });
-
-  // Una ventana de computadora no se gira: ahi la prueba termina con la pantalla tal como esta.
-  if (!telefono) return;
-  // POR LAS MEDIDAS DEL CSS, HOY ESTO NO CABE: el cuadro del recorte es tan alto como ancho (hasta 446 px) y la
-  // pantalla girada mide 375 de alto, asi que el titulo queda arriba de la pantalla y los botones abajo. Es de la
-  // pantalla de la app, no de la libreria.
-  const derecha = page.viewportSize();
-  if (!derecha) throw new Error("la pagina no tiene tamano de pantalla");
-  await page.setViewportSize({ width: derecha.height, height: derecha.width });
-  await medirQuieto(page, (girada) => {
-    expect(Math.abs(girada.cuadro.ancho - vista.cuadro.ancho), "el recortador cambio de tamano con la pantalla").toBeGreaterThan(1);
+// El recortador tapa la pantalla y no se desplaza: lo que quede fuera no se puede tocar, ni siquiera «Cancelar».
+for (const caso of CASOS.slice(0, 4)) {
+  test(`${caso.nombre}: cabe en la pantalla, tambien en una baja y con el telefono girado`, async ({ page }) => {
+    const telefono = esTelefono(page);
+    const { dialogo } = await abrir(page, caso, telefono);
+    const controles: Array<[que: string, donde: Locator]> = [
+      ["el titulo", dialogo.getByRole("heading", { name: caso.titulo, exact: true })],
+      ["el deslizador de zoom", dialogo.getByRole("slider", { name: "Zoom" })],
+      ["el boton Restablecer", dialogo.getByRole("button", { name: "Restablecer" })],
+      ["el boton Cancelar", dialogo.getByRole("button", { name: "Cancelar", exact: true })],
+      [`el boton ${caso.aceptar}`, dialogo.getByRole("button", { name: caso.aceptar, exact: true })],
+    ];
+    const derecha = page.viewportSize();
+    if (!derecha) throw new Error("la pagina no tiene tamano de pantalla");
+    // Las de telefono: la de siempre, la del navegador con sus barras y las dos acostado. Las de computadora: la de
+    // siempre y una portatil de 768 px de alto, que con las barras del navegador se queda en unos 620.
+    const pantallas = telefono
+      ? [derecha, { width: 360, height: 560 }, { width: derecha.height, height: derecha.width }, { width: 667, height: 331 }]
+      : [derecha, { width: 1366, height: 620 }];
+    for (const pantalla of pantallas) {
+      const donde = `a ${pantalla.width} x ${pantalla.height}`;
+      await page.setViewportSize(pantalla);
+      const vista = await medirQuieto(page, sinHueco);
+      for (const [que, control] of controles) await expect(control, `${donde}, ${que} se ve entero`).toBeInViewport({ ratio: 1 });
+      expect(Math.min(vista.cuadro.ancho, vista.cuadro.alto), `${donde}, el cuadro del recorte sigue siendo util`).toBeGreaterThan(150);
+    }
   });
-  // El recortador tapa la pantalla y no se desplaza: lo que quede fuera no se puede tocar.
-  for (const [que, donde] of controles) {
-    await expect(donde, `con el telefono girado, ${que} se ve entero`).toBeInViewport({ ratio: 1 });
-  }
-});
+}

@@ -234,11 +234,11 @@ export function ProductMediaCropper({
       // proposito. Un toque accidental fuera no debe publicar ni borrar nada.
     >
       <div
-        className="bg-card w-full max-w-md rounded-3xl overflow-hidden shadow-2xl border border-border"
+        className="bg-card w-full max-w-md rounded-3xl overflow-hidden shadow-2xl border border-border acostado:grid acostado:h-full acostado:max-w-2xl acostado:grid-cols-2 acostado:grid-rows-[auto_auto_auto_1fr] acostado:overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 pt-5 pb-3 border-b border-border/60">
+        <div className="px-6 pt-5 pb-3 border-b border-border/60 acostado:col-start-2 acostado:pt-3">
           <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
             <Crop className="w-5 h-5 text-[color:var(--brand-hi)]" />
             {title}
@@ -246,9 +246,12 @@ export function ProductMediaCropper({
           <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
         </div>
 
+        {/* El cuadro del recorte cede alto cuando la pantalla es baja, y con el telefono acostado va a la izquierda con
+            los controles al lado: esta ventana no se desplaza, y lo que quedaba fuera (el titulo, «Cancelar» y el boton de
+            aceptar) no se podia tocar. */}
         {/* Video branch */}
         {mediaType === "video" ? (
-          <div ref={contenedorRef} className="relative w-full aspect-square bg-black">
+          <div ref={contenedorRef} className="relative w-full aspect-square min-h-40 max-h-[calc(100dvh-22rem)] bg-black acostado:col-start-1 acostado:row-start-1 acostado:row-span-4 acostado:h-full acostado:max-h-none acostado:aspect-auto">
             <Cropper
               video={mediaSrc}
               crop={crop}
@@ -277,7 +280,7 @@ export function ProductMediaCropper({
             />
           </div>
         ) : (
-          <div className="relative w-full aspect-square bg-black">
+          <div className="relative w-full aspect-square min-h-40 max-h-[calc(100dvh-18rem)] bg-black acostado:col-start-1 acostado:row-start-1 acostado:row-span-4 acostado:h-full acostado:max-h-none acostado:aspect-auto">
             <Cropper
               image={mediaSrc}
               crop={crop}
@@ -295,7 +298,7 @@ export function ProductMediaCropper({
         )}
 
         {/* Controls */}
-        <div className="px-6 py-4 space-y-3 bg-card">
+        <div className="px-6 py-4 space-y-3 bg-card acostado:col-start-2">
           {mediaType === "video" && (
             <p className="text-xs text-muted-foreground">
               Encuadra la portada. El video se publica completo: esto solo decide
@@ -328,7 +331,7 @@ export function ProductMediaCropper({
         </div>
 
         {error && (
-          <div className="px-6 pb-1">
+          <div className="px-6 pb-1 acostado:col-start-2">
             <p role="alert" className="text-xs text-[color:var(--danger)]">
               {error}
             </p>
@@ -336,7 +339,7 @@ export function ProductMediaCropper({
         )}
 
         {/* Footer */}
-        <div className="px-6 pb-5 pt-2 flex gap-3">
+        <div className="px-6 pb-5 pt-2 flex gap-3 acostado:col-start-2 acostado:pb-3">
           <button
             onClick={onCancel}
             disabled={saving}
