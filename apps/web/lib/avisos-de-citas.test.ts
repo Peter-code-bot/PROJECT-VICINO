@@ -24,10 +24,13 @@ const CITA = {
 const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fallo de prueba" } };
 
 /** Cancela la cita como `quien` y junta lo que se escribio, con cada cliente. */
-async function cancelar(quien: string, fallan: { cita?: boolean; campana?: boolean; mensaje?: boolean } = {}, chats = [{ id: CHAT }]) {
+async function cancelar(
+  quien: string, fallan: { cita?: boolean; campana?: boolean; mensaje?: boolean } = {}, chats = [{ id: CHAT }], base: Partial<OpcionesSupabaseFalso> = {},
+) {
   const sesion = crearSupabaseFalso({
+    ...base,
     usuario: { id: quien },
-    tablas: { appointments: [CITA], chats, messages: [{ id: "m1" }] },
+    tablas: { appointments: [CITA], chats, messages: [{ id: "m1" }], ...base.tablas },
     errores: fallan.mensaje ? { messages: FALLO } : {},
   });
   const sinCancelar = crearSupabaseFalso({ usuario: { id: quien }, errores: { appointments: FALLO } }).cliente;
@@ -83,6 +86,19 @@ test("quien cancela una cita le avisa a la otra persona, en la campana y en el c
     assert.ok(filtro.includes(`comprador_id.eq.${COMPRA},vendedor_id.eq.${VENDE}`), filtro);
     assert.ok(filtro.includes(`comprador_id.eq.${VENDE},vendedor_id.eq.${COMPRA}`), filtro);
   }
+});
+
+test("con la publicacion en pausa, el aviso de la cancelacion tambien dice que cita era", async () => {
+  const enPausa = { tablas: { appointments: [{ ...CITA, products_services: null }] } };
+  const oculta = { cita_id: CITA.id, titulo: "Corte de pelo", ubicacion: null };
+  const { campana, mensajes } = await cancelar(COMPRA, {}, undefined, {
+    ...enPausa, rpc: { publicaciones_de_mis_citas: () => ({ status: 200, body: [oculta] }) },
+  });
+  assert.match(String(campana[0]?.mensaje), /Cancelaron la cita para "Corte de pelo" del 24\/12/);
+  assert.match(String(mensajes[0]?.texto), /Cancelé la cita para "Corte de pelo" del 24\/12/);
+  // Si no se puede leer, el aviso sale igual.
+  const sinTitulo = await cancelar(COMPRA, {}, undefined, enPausa);
+  assert.match(String(sinTitulo.campana[0]?.mensaje), /^Cancelaron la cita del 24\/12/);
 });
 
 test("un aviso que falla no deshace la cancelacion ni se lleva al otro aviso", async () => {

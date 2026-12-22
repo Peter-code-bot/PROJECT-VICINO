@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "sonner";
 import { X, Loader2, LocateFixed } from "lucide-react";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { editarCentro } from "@/app/(marketplace)/comunidades/actions";
 import { sinLanzar } from "@/lib/sin-lanzar";
@@ -197,7 +198,12 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
                 <span className="font-heading text-sm font-semibold text-[color:var(--fg)]">Usar mi ubicación actual</span>
               </button>
 
-              {error && <p className="mt-3 text-sm font-medium text-[color:var(--danger)]">{error}</p>}
+              {error && (
+                <div className="mt-3 space-y-2">
+                  <p className="text-sm font-medium text-[color:var(--danger)]">{error}</p>
+                  <BotonActualizar mensaje={error} />
+                </div>
+              )}
 
               <button
                 type="button"
