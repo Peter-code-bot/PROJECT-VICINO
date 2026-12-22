@@ -97,7 +97,8 @@ test("el registro: elegir camino sin red se dice en español", async () => {
   assert.doesNotMatch(visto, EN_INGLES);
 });
 
-const YA_TRADUCIDOS = [
+/** Las pantallas con ese patron que ya se revisaron. Quitar una de aqui no hace falta. */
+const REVISADOS = [
   // useOptimisticMutation les entrega el texto en español.
   "app/(marketplace)/chat/[id]/chat-window.tsx",
   "components/appointments/cancel-appointment-button.tsx",
@@ -110,9 +111,9 @@ const YA_TRADUCIDOS = [
   "components/comunidades/post-composer.tsx",
   // Se queda en la consola.
   "hooks/usePushNotifications.ts",
+  // Lo arregla otra rama.
+  "app/(marketplace)/configuracion/delete-account-section.tsx",
 ];
-// Lo cambia otra rama: quitarlo de aqui cuando entre.
-const PENDIENTE = "app/(marketplace)/configuracion/delete-account-section.tsx";
 
 test("ninguna otra pantalla pinta el texto de un error sin pasarlo por traducirError", () => {
   const archivos = ["app", "components", "hooks"].flatMap((carpeta) =>
@@ -121,5 +122,6 @@ test("ninguna otra pantalla pinta el texto de un error sin pasarlo por traducirE
   const crudos = archivos.filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$|\/api\/|\/admin\//.test(f)).filter((f) =>
     /(\w+) instanceof Error(?:\s*&&\s*\1\.message)?\s*\?\s*\1\.message/.test(readFileSync(path.join(WEB, f), "utf8")),
   );
-  assert.deepEqual(crudos.sort(), [...YA_TRADUCIDOS, PENDIENTE].sort());
+  assert.ok(crudos.length > 0, "el patron ya no encuentra nada: revisar la prueba");
+  assert.deepEqual(crudos.filter((f) => !REVISADOS.includes(f)), []);
 });
