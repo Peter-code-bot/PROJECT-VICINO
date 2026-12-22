@@ -1,4 +1,4 @@
--- Panel de metricas: «es admin» y «es admin con segundo factor» se separan.
+-- Panel de metricas: "es admin" y "es admin con segundo factor" se separan.
 --
 -- 20261214220000 hizo que es_admin_aal2 comprobara solo el rol, a proposito, para
 -- que cualquier admin pudiera ver las cifras agregadas del panel. El acceso se

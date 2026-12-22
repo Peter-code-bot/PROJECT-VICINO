@@ -3,7 +3,7 @@
 -- es_admin_aal2 vuelve a comprobar solo el rol, como la dejo 20261214220000, y
 -- toda funcion que use es_admin_panel vuelve a llamarla por el nombre anterior,
 -- tambien las que se hayan creado despues. Nadie gana ni pierde acceso a las
--- cifras agregadas. No toca filas.
+-- cifras agregadas. No toca filas y se puede repetir.
 
 SET LOCAL lock_timeout = '5s';
 
@@ -33,10 +33,10 @@ BEGIN
 
   IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
               WHERE strpos(p.prosrc, 'es_admin_panel') > 0
-                AND p.oid <> 'actividad_panel_privada.es_admin_panel()'::regprocedure) THEN
+                AND p.oid IS DISTINCT FROM to_regprocedure('actividad_panel_privada.es_admin_panel()')) THEN
     RAISE EXCEPTION 'alguna funcion sigue llamando a es_admin_panel: no se puede retirar';
   END IF;
 END
 $agregados$;
 
-DROP FUNCTION actividad_panel_privada.es_admin_panel();
+DROP FUNCTION IF EXISTS actividad_panel_privada.es_admin_panel();

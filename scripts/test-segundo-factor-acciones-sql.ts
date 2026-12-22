@@ -512,6 +512,9 @@ async function main() {
       await comoDueno(db, reversion);
       assert.deepEqual(await catalogo(db), antes);
       assert.equal(md5(await cuerpoDisputa(db)), MD5_DISPUTA_VIVO);
+      // Repetirla no cambia nada ni se detiene.
+      await comoDueno(db, reversion);
+      assert.deepEqual(await catalogo(db), antes);
       // Desde el cuerpo vigente (el de produccion) la migracion vuelve a entrar.
       await comoDueno(db, migracion);
       const disputa = await nuevaDisputa(db);
@@ -528,13 +531,16 @@ async function main() {
       await comoDueno(db, reversion);
     });
 
-    await check("si alguien cambio resolve_dispute_admin, la migracion se detiene y no deja nada a medias", async () => {
+    await check("si alguien cambio resolve_dispute_admin, ni la migracion ni la reversion lo pisan", async () => {
       const definicion = await uno<string>(db, `SELECT pg_get_functiondef('${FIRMA_DISPUTA}'::regprocedure) AS v`);
       assert.ok(definicion);
       await db.exec(definicion.replace("v_updated_id UUID;", "v_updated_id UUID; -- otro cambio"));
       const estado = await catalogo(db);
-      await assert.rejects(() => comoDueno(db, migracion), /resolve_dispute_admin/);
-      assert.deepEqual(await catalogo(db), estado);
+      for (const sql of [migracion, reversion]) {
+        await assert.rejects(() => comoDueno(db, sql), /resolve_dispute_admin/);
+        assert.deepEqual(await catalogo(db), estado);
+      }
+      assert.match(await cuerpoDisputa(db), /otro cambio/);
     });
   } finally {
     await db.close();

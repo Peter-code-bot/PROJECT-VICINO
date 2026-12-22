@@ -253,7 +253,9 @@ try {
     assert.deepEqual(cambian, [...nombres, "es_admin_aal2", "es_admin_panel"].sort());
   });
 
-  await check("la reversion deja los cuerpos exactamente como estaban", async () => {
+  await check("la reversion deja los cuerpos exactamente como estaban, y se puede repetir", async () => {
+    await enTransaccion(reversion);
+    assert.deepEqual(await cuerpos(), antes.cuerpos);
     await enTransaccion(reversion);
     assert.deepEqual(await cuerpos(), antes.cuerpos);
     assert.deepEqual(await atributos(), antes.atributos);

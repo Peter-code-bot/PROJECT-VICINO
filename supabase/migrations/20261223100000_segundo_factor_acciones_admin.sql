@@ -100,7 +100,7 @@ CREATE OR REPLACE TRIGGER aa_exigir_segundo_factor
 -- ---------------------------------------------------------------------------
 -- 3. Denuncias ante la autoridad
 -- ---------------------------------------------------------------------------
--- Con una politica, un UPDATE rechazado seria «0 filas» sin aviso; el disparador
+-- Con una politica, un UPDATE rechazado seria "0 filas" sin aviso; el disparador
 -- contesta con un error claro.
 CREATE OR REPLACE TRIGGER aa_exigir_segundo_factor
   BEFORE UPDATE ON public.critical_reports

@@ -5,8 +5,8 @@
 -- sus acciones: para volver atras del todo hay que publicar tambien la version
 -- anterior.
 --
--- No toca filas. Se detiene si resolve_dispute_admin ya no es la que dejo la
--- migracion, para no pisar un cambio posterior.
+-- No toca filas y se puede repetir. Se detiene si resolve_dispute_admin no es la
+-- que dejo la migracion ni la de antes, para no pisar un cambio posterior.
 
 SET LOCAL lock_timeout = '5s';
 
@@ -17,7 +17,9 @@ BEGIN
   SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_cuerpo
     FROM pg_catalog.pg_proc p
    WHERE p.oid = to_regprocedure('public.resolve_dispute_admin(uuid, public.dispute_status, text)');
-  IF v_cuerpo IS DISTINCT FROM '55f8027edb56afebae100333d1f3848e' THEN
+  -- La que dejo la migracion, o la de antes si esto ya se corrio.
+  IF v_cuerpo IS NULL
+     OR v_cuerpo NOT IN ('55f8027edb56afebae100333d1f3848e', '791c987b323fb6e27e9c5fee28520575') THEN
     RAISE EXCEPTION 'resolve_dispute_admin cambio despues de la migracion (%): revierte a mano desde su cuerpo vivo',
       coalesce(v_cuerpo, 'no existe');
   END IF;
