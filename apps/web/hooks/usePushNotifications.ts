@@ -166,7 +166,7 @@ const ESPERA_DEL_TOKEN_MS = 30_000;
  *
  * Son del modulo y no del hook porque los piden dos sitios: pedirPermisoPush(),
  * desde su pantalla, y registrarDispositivo(), desde el layout. Al conceder el
- * permiso se enciman, y el fallo de uno no le quita la respuesta al otro.
+ * permiso se enciman: si el register() de uno falla, el otro sigue esperando.
  */
 let registrosPedidos: ReadonlyArray<{ en: number }> = [];
 
