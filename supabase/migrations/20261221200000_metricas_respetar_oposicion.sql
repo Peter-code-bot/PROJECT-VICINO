@@ -11,9 +11,14 @@
 --   1. externa() deja fuera a quien esta en la lista. De ella cuelga todo: la
 --      sesion, las senales, el contexto del chat, los disparadores de mensajes,
 --      favoritos y ventas, el origen del alta y los conteos de los reportes.
+--      Dos celdas del reporte de administracion quedan aparte: activos por
+--      accion y visitas autenticadas salen de metricas_semanales_externas().
+--      Son conteos del dominio, no de esta captura, y ahi solo se descuentan
+--      las cuentas internas, igual que en el resto del panel.
 --   2. purgar(), que corre cada hora, borra tambien lo ya guardado de esas
---      cuentas, como compradoras y como vendedoras, y las saca del piloto. Si
---      siguieran en el, su panel daria sus ventas como un cero medido.
+--      cuentas, como compradoras y como vendedoras, con los reportes que
+--      hubieran abierto, y las saca del piloto. Si siguieran en el, su panel
+--      daria sus ventas como un cero medido.
 --   3. Un alta o una baja en la lista anula los reportes semanales ya abiertos,
 --      con la misma funcion y la misma regla que public.cuentas_internas.
 --   4. La fila de configuracion no se puede borrar. Los disparadores preguntan
@@ -26,9 +31,12 @@
 -- PARA ATENDER UNA OPOSICION, las dos sentencias en la misma transaccion:
 --   INSERT INTO actividad_panel_privada.interacciones_exclusiones(usuario_id) VALUES ('<uuid>');
 --   SELECT metricas_privadas.purgar();
+-- Sin dejarla abierta: hasta el COMMIT esperan los mensajes de los chats donde
+-- esa cuenta tenia una consulta medida.
 --
--- REQUIERE 20261202120000, 20261214004000 y 20261216090000. Sin alguna, falla
--- entera y no cambia nada.
+-- REQUIERE 20261202120000 y 20261216090000: sin alguna, falla entera y no cambia
+-- nada. Tambien 20261214004000, y eso NO lo detecta: sin ella entra igual, pero
+-- cada cambio en la lista correria un UPDATE sin WHERE, que PostgREST rechaza.
 -- COMO SE APLICA. Con scripts/apply-migration.mjs, que la envuelve con su fila
 -- del ledger en una sola transaccion (aqui no hay BEGIN ni COMMIT). Se puede
 -- repetir. No cambia tipos generados.
@@ -49,12 +57,14 @@ CREATE OR REPLACE FUNCTION metricas_privadas.purgar() RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE cutoff timestamptz:=now()-interval '1080 hours'; BEGIN
   -- Quien se opuso: todo lo suyo, sin esperar al plazo. Va antes del UPDATE de
-  -- messages para que el enlace a sus contextos se suelte en esta misma pasada.
+  -- messages para que el enlace a sus contextos se suelte en esta misma pasada, y
+  -- los contextos antes que los hechos, en el orden en que los toma mensaje().
   DELETE FROM metricas_privadas.piloto_vendedores p USING actividad_panel_privada.interacciones_exclusiones e WHERE p.vendedor_id=e.usuario_id;
   DELETE FROM metricas_privadas.origen_altas o USING actividad_panel_privada.interacciones_exclusiones e WHERE o.usuario_id=e.usuario_id;
+  DELETE FROM metricas_privadas.publicaciones_cerradas r USING actividad_panel_privada.interacciones_exclusiones e WHERE r.ambito=e.usuario_id::text;
+  DELETE FROM metricas_privadas.contextos c USING actividad_panel_privada.interacciones_exclusiones e WHERE e.usuario_id IN(c.comprador,c.vendedor);
   DELETE FROM metricas_privadas.hechos h USING actividad_panel_privada.interacciones_exclusiones e WHERE e.usuario_id IN(h.actor,h.vendedor_id);
   DELETE FROM metricas_privadas.episodios x USING actividad_panel_privada.interacciones_exclusiones e WHERE e.usuario_id IN(x.actor,x.vendedor_id);
-  DELETE FROM metricas_privadas.contextos c USING actividad_panel_privada.interacciones_exclusiones e WHERE e.usuario_id IN(c.comprador,c.vendedor);
   DELETE FROM metricas_privadas.senales s USING actividad_panel_privada.interacciones_exclusiones e WHERE e.usuario_id IN(s.actor,s.vendedor_id);
   DELETE FROM metricas_privadas.sesiones s USING actividad_panel_privada.interacciones_exclusiones e WHERE s.actor=e.usuario_id;
 

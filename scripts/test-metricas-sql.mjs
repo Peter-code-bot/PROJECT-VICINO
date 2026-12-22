@@ -340,7 +340,8 @@ const opposed=id(8),opposedSeller=id(9),opposedListing=id(104),opposedChat=id(20
 const oppose=account=>db.query('INSERT INTO actividad_panel_privada.interacciones_exclusiones(usuario_id) VALUES($1)',[account]);
 // Every table that keeps a buyer or a seller, and the columns that name them.
 const linkable={origen_altas:['usuario_id'],hechos:['actor','vendedor_id'],episodios:['actor','vendedor_id'],
- contextos:['comprador','vendedor'],senales:['actor','vendedor_id'],sesiones:['actor'],piloto_vendedores:['vendedor_id']};
+ contextos:['comprador','vendedor'],senales:['actor','vendedor_id'],sesiones:['actor'],piloto_vendedores:['vendedor_id'],
+ publicaciones_cerradas:['ambito']};
 async function storedRows(accounts){
  const rows={};
  for(const [table,columns] of Object.entries(linkable)){
@@ -370,6 +371,8 @@ await test('whoever opposed is not captured, as buyer or as seller, and the doma
  await db.query('INSERT INTO favorites(id,usuario_id,producto_id) VALUES($1,$2,$3)',[id(8201),opposed,pub]);
  await sale(8301,buyer,opposedSeller,opposedListing);
  await db.query("INSERT INTO metricas_privadas.origen_altas(usuario_id,codigo,canal,medio) VALUES($1,'opaque_campaign_01','whatsapp','qr')",[opposed]);
+ // The row a seller leaves when they open their own weekly report.
+ await db.query("INSERT INTO metricas_privadas.publicaciones_cerradas(ambito,semana,contenido) VALUES($1,now(),'{}')",[opposedSeller]);
  const before=await storedRows([opposed,opposedSeller]);
  for(const table of Object.keys(linkable))assert.ok(before[table].mine>0,`the fixture must leave a trace in ${table}`);
 
@@ -399,11 +402,12 @@ await test('the hourly purge erases what was stored about them, removes them fro
 });
 await test('an opposition voids the reports already opened, like an internal account does',async()=>{
  const probe=()=>db.query("SELECT revocada,contenido FROM metricas_privadas.publicaciones_cerradas WHERE ambito='probe'");
- const open=()=>db.query("INSERT INTO metricas_privadas.publicaciones_cerradas(ambito,semana,contenido) VALUES('probe',now(),'{}') ON CONFLICT(ambito,semana) DO UPDATE SET revocada=false,contenido='{}'");
- await db.query("DELETE FROM actividad_panel_privada.interacciones_exclusiones WHERE usuario_id=$1",[opposed]);
- await open();
- await oppose(opposed);
- assert.deepEqual((await probe()).rows,[{revocada:true,contenido:null}]);
+ const open=()=>db.query("INSERT INTO metricas_privadas.publicaciones_cerradas(ambito,semana,contenido) VALUES('probe','2026-01-05','{}') ON CONFLICT(ambito,semana) DO UPDATE SET revocada=false,contenido='{}'");
+ const withdraw=()=>db.query('DELETE FROM actividad_panel_privada.interacciones_exclusiones WHERE usuario_id=$1',[opposed]);
+ for(const change of [withdraw,()=>oppose(opposed)]){
+  await open();await change();
+  assert.deepEqual((await probe()).rows,[{revocada:true,contenido:null}]);
+ }
  await db.query("DELETE FROM metricas_privadas.publicaciones_cerradas WHERE ambito='probe'");
 });
 await test('the configuration row cannot be deleted: without it every capture guard reads NULL and stays on',async()=>{
@@ -416,9 +420,12 @@ await test('the configuration row cannot be deleted: without it every capture gu
   assert.equal(await scalar("SELECT has_function_privilege($1,$2,'EXECUTE')",[name,`metricas_privadas.${helper}`]),allowed,`${name} ${helper}`);
 });
 await test('deleting a message uses an index for the reference to itself instead of scanning the table',async()=>{
- await db.exec('SET enable_seqscan=off');
- const plan=(await db.query(`EXPLAIN SELECT 1 FROM ONLY public.messages WHERE metricas_respuesta_a='${id(401)}'`)).rows.map(row=>row['QUERY PLAN']).join('\n');
- await db.exec('RESET enable_seqscan');
+ // The statement the foreign key runs, planned with a parameter as the server does:
+ // a partial index only serves it if the planner can prove its condition.
+ await db.exec(`SET enable_seqscan=off;SET plan_cache_mode=force_generic_plan;
+  PREPARE reference(uuid) AS UPDATE ONLY public.messages SET metricas_respuesta_a=NULL WHERE $1 OPERATOR(pg_catalog.=) metricas_respuesta_a;`);
+ const plan=(await db.query(`EXPLAIN EXECUTE reference('${id(401)}')`)).rows.map(row=>row['QUERY PLAN']).join('\n');
+ await db.exec('DEALLOCATE reference;RESET plan_cache_mode;RESET enable_seqscan;');
  assert.match(plan,/metricas_messages_respuesta_a/);
 });
 await test('its own rollback restores the previous functions; both files can run twice',async()=>{

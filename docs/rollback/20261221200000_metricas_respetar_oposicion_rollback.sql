@@ -20,7 +20,6 @@ SET LOCAL lock_timeout = '5s';
 DROP TRIGGER IF EXISTS metricas_oposicion ON actividad_panel_privada.interacciones_exclusiones;
 DROP TRIGGER IF EXISTS metricas_configuracion_fija ON metricas_privadas.configuracion;
 DROP FUNCTION IF EXISTS metricas_privadas.proteger_configuracion();
-DROP INDEX IF EXISTS public.metricas_messages_respuesta_a;
 
 CREATE OR REPLACE FUNCTION metricas_privadas.externa(p_actor uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
@@ -49,5 +48,8 @@ DECLARE cutoff timestamptz:=now()-interval '1080 hours'; BEGIN
   DELETE FROM metricas_privadas.publicaciones_cerradas WHERE semana+interval '168 hours'<=cutoff;
   RETURN jsonb_build_object('purga_hasta',cutoff);
 END $$;
+
+-- Al final: bloquea messages hasta el COMMIT.
+DROP INDEX IF EXISTS public.metricas_messages_respuesta_a;
 
 COMMIT;
