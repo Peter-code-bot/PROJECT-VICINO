@@ -4,6 +4,7 @@ import Link from "@/components/auth/auth-link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Edit3, Eye, MessageCircle, ShoppingBag } from "lucide-react";
 import { registrarToqueCompra } from "@/lib/atribucion/compra-panel-captura";
+import { enlaceAlChat } from "@/lib/chat/entrada-chat";
 
 interface StickyCtaProps {
   /**
@@ -36,6 +37,7 @@ export function StickyCta({
   const searchParams = useSearchParams();
   const isVisitorPreview = searchParams.get("preview") === "visitor";
   const effectiveIsOwner = isOwner && !isVisitorPreview;
+  const contacto = enlaceAlChat({ vendedorId: sellerId, productoId: productId });
 
   // Non-owner viewing a non-available listing (e.g. paused/eliminated)
   if (!effectiveIsOwner && estatus && estatus !== "disponible") {
@@ -45,8 +47,7 @@ export function StickyCta({
       <div className={SHELL} style={{ paddingBottom: SAFE_PAD }}>
         {hasSession && (
           <Link
-            href={`/chat?seller=${sellerId}&product=${productId}`}
-            prefetch={false}
+            {...contacto}
             aria-label="Contactar al vendedor"
             className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-card-2 text-fg-muted transition-colors hover:bg-card"
           >
@@ -115,13 +116,11 @@ export function StickyCta({
   // to insert the "comprador quiere comprar" message (see chat/page.tsx).
   // `k` viaja junto a intent=buy y es la MISMA clave que usa el detalle de
   // escritorio: pulsar aqui o alli produce un solo aviso, no dos.
+  const compra = enlaceAlChat({ vendedorId: sellerId, productoId: productId, claveCompra: purchaseIntentKey });
   return (
     <div className={SHELL} style={{ paddingBottom: SAFE_PAD }}>
       <Link
-        href={`/chat?seller=${sellerId}&product=${productId}`}
-        // Esa URL abre una conversacion al renderizarse en el servidor: una
-        // precarga jamas debe ejecutarla.
-        prefetch={false}
+        {...contacto}
         aria-label="Contactar al vendedor"
         data-interaccion-control="mensaje"
         data-interaccion-publicacion={productId}
@@ -130,18 +129,19 @@ export function StickyCta({
         <MessageCircle className="h-5 w-5" />
       </Link>
       <Link
-        href={`/chat?seller=${sellerId}&product=${productId}&intent=buy&k=${purchaseIntentKey}`}
+        {...compra}
         data-interaccion-control="comprar"
         data-interaccion-publicacion={productId}
-        onClick={() => { if (!isOwner) void registrarToqueCompra(productId, purchaseIntentKey); }}
+        onClick={() => {
+          compra.onClick();
+          if (!isOwner) void registrarToqueCompra(productId, purchaseIntentKey);
+        }}
         onAuxClick={(event) => {
+          compra.onAuxClick(event);
           if (event.button === 1 && !isOwner && event.currentTarget.pathname === "/chat") {
             void registrarToqueCompra(productId, purchaseIntentKey);
           }
         }}
-        // Esa URL abre la conversacion Y registra la intencion de compra al
-        // renderizarse en el servidor: una precarga jamas debe ejecutarla.
-        prefetch={false}
         className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3 text-sm font-semibold text-white transition-transform active:scale-95"
       >
         <ShoppingBag className="h-4 w-4" />
