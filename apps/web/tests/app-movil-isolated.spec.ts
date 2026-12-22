@@ -50,8 +50,11 @@ const STUBS: Record<string, string> = {
   "./eventos/evento-tarjeta": "export const EventoTarjeta=()=>null;",
   "@/components/auth/muro-sesion": "export const useMuroSesion=()=>({pedirSesion:()=>true});",
   "@sentry/react": "export const captureException=()=>{};",
+  "@/app/(marketplace)/reviews/actions": "export const loadSellerReviews=async()=>({success:false,error:'Sin servidor'});",
+  // Los dos dialogos de admin solo se abren y se cierran: vale cualquier accion, tambien las futuras.
+  "./actions": "module.exports=Object.create(new Proxy({},{get:()=>async()=>({})}));",
   "next/navigation": `const router={prefetch:()=>{},push:(ruta)=>window.rutas.push(ruta),refresh:()=>window.rutas.push('recargar')};
-    export const useRouter=()=>router;export const usePathname=()=>'/';`,
+    export const useRouter=()=>router;export const usePathname=()=>'/';export const useSearchParams=()=>new URLSearchParams();`,
   "next/link": "import React from 'react';export default function Link({prefetch,...p}){return React.createElement('a',p)}",
   "next/image": "import React from 'react';export default function Image({fill,priority,...p}){return React.createElement('img',p)}",
 };
@@ -62,6 +65,11 @@ const ENTRADA = `
   import {MessagePhotos} from './app/(marketplace)/chat/[id]/message-photos';
   import {ImagenesPublicacion} from './components/comunidades/post-card';
   import {ReportModal} from './components/moderation/report-modal';
+  import {ReportMenuButton} from './components/moderation/report-menu-button';
+  import {RankingHeader} from './components/rankings/ranking-header';
+  import {ProductReviewsDrawer} from './components/product/product-reviews-drawer';
+  import {ReportRowActions} from './app/admin/moderation/report-row-actions';
+  import {RoleActions} from './app/admin/users/role-actions';
   import {PageSwipeWrapper} from './components/layout/page-swipe-wrapper';
   import {PullToRefreshWrapper} from './components/layout/pull-to-refresh-wrapper';
   import {OnboardingViewport} from './components/onboarding/onboarding-shell';
@@ -70,6 +78,12 @@ const ENTRADA = `
   function Reporte(){const [abierto,setAbierto]=useState(false);
     return <><button onClick={()=>setAbierto(true)}>Reportar</button>
       <ReportModal open={abierto} onClose={()=>setAbierto(false)} targetType="user" targetId="u1" targetLabel="@ana"/></>;}
+  const RESENA={id:'r1',rating:2,comentario:'Llegó tarde',created_at:'2026-10-22',review_type:'buyer_to_seller',reviewer_id:'ana',respuesta:null,
+    respuesta_fecha:null,is_verified:false,origen:'venta',sale_confirmation_id:null,profiles:{nombre:'Ana',foto:null},products_services:null};
+  function Resenas(){const [abierto,setAbierto]=useState(false);
+    return <><button onClick={()=>setAbierto(true)}>Ver reseñas</button>
+      <ProductReviewsDrawer open={abierto} onClose={()=>setAbierto(false)} reviews={[RESENA]} averageRating={2} reviewsCount={1}
+        sellerName="Tienda verde" sellerAvatar={null} currentUserId="luis" currentProductId="p1"/></>;}
   const Pestanas=()=><PullToRefreshWrapper><PageSwipeWrapper isVendedor={false}><div style={{height:2000}}>Inicio</div></PageSwipeWrapper></PullToRefreshWrapper>;
   const Campos=()=><><input aria-label="xs" className="text-xs"/><input aria-label="sm" className="text-sm"/>
     <select aria-label="lista" className="text-sm"/><textarea aria-label="texto" className="text-sm"/>
@@ -77,7 +91,11 @@ const ENTRADA = `
   const PANTALLAS={pestanas:Pestanas,campos:Campos,
     alta:()=><OnboardingViewport><p>Paso 1</p></OnboardingViewport>,
     chat:()=><MessagePhotos adjuntos={FOTOS} firmas={FIRMAS} esPropio={false}/>,
-    comunidad:()=><ImagenesPublicacion rutas={['uno.jpg','dos.jpg']} autorNombre="Ana"/>,reporte:Reporte};
+    comunidad:()=><ImagenesPublicacion rutas={['uno.jpg','dos.jpg']} autorNombre="Ana"/>,reporte:Reporte,resenas:Resenas,
+    menu:()=><ReportMenuButton targetType="user" targetId="u1"/>,
+    rankings:()=><RankingHeader categories={[]} periods={[{period:'2026-11',is_frozen:true}]} currentPeriod="2026-12"/>,
+    suspender:()=><ReportRowActions reportId="r1" targetType="user" targetId="u1" isAdmin/>,
+    rol:()=><RoleActions userId="u1" currentRoles={[]} cuenta="@ana"/>};
   const raiz=createRoot(document.getElementById('root'));
   window.regresos=0;window.rutas=[];window.history.back=()=>{window.regresos++};
   window.fetch=()=>new Promise(listo=>{window.responderReporte=()=>listo(new Response('{}',{status:201}))});
@@ -87,6 +105,8 @@ let js: string;
 let css: string;
 
 test.beforeAll(async () => {
+  // Empaquetar y compilar el CSS pasa de 30 s con la maquina cargada.
+  test.setTimeout(120_000);
   const web = path.resolve(__dirname, "..");
   const salida = await esbuild.build({
     stdin: { contents: ENTRADA, resolveDir: web, loader: "tsx" },
@@ -116,14 +136,18 @@ test.beforeAll(async () => {
   });
   js = salida.outputFiles.find((archivo) => archivo.path.endsWith(".js"))!.text;
 
-  // El CSS de verdad, solo con las clases que usa la pantalla de campos.
+  // El CSS de verdad, solo con las clases de la pantalla de campos y del cajon.
   const postcss = requireLocal(requireLocal.resolve("postcss", { paths: [requireLocal.resolve("@tailwindcss/postcss")] })) as (
     plugins: unknown[],
   ) => { process: (fuente: string, opciones: object) => Promise<{ css: string }> };
   const hoja = path.join(web, "app/globals.css");
   const fuente = readFileSync(hoja, "utf8").replace(
     '@import "tailwindcss";',
-    '@import "tailwindcss" source(none);\n@source inline("text-xs text-sm text-2xl");',
+    `@import "tailwindcss" source(none);
+@source inline("text-xs text-sm text-2xl");
+@source "../components/product/product-reviews-drawer.tsx";
+@source "../components/ui/dialog.tsx";
+@source "../components/moderation";`,
   );
   css = (await postcss([(requireLocal("@tailwindcss/postcss") as () => unknown)()]).process(fuente, { from: hoja })).css;
 });
@@ -146,18 +170,28 @@ const atras = (page: Page) =>
 
 const regresos = (page: Page) => page.evaluate(() => (window as unknown as Ventana).regresos);
 
-const VENTANAS = [
+/** Con esto a la vista, la app de iPhone esconde su barra nativa. */
+const TAPA_EN_IPHONE = /modal: !!document\.querySelector\('([^']+)'\)/.exec(
+  readFileSync(path.resolve(__dirname, "../ios/App/App/CromoNativo.swift"), "utf8"),
+)![1]!;
+
+const VENTANAS: Array<{ pantalla: string; abrir: string; ventana?: string; rol?: "menu"; chica?: true }> = [
   { pantalla: "chat", abrir: "Ver la foto completa", ventana: "Foto ampliada" },
   { pantalla: "comunidad", abrir: "Ver Imagen 1 de 2 publicada por Ana", ventana: "Imagen ampliada" },
   { pantalla: "reporte", abrir: "Reportar", ventana: "Reportar usuario" },
+  { pantalla: "menu", abrir: "Más opciones", rol: "menu", chica: true },
+  { pantalla: "rankings", abrir: "Diciembre de 2026", chica: true },
+  { pantalla: "suspender", abrir: "Suspender autor", ventana: "Confirmar acción de seguridad" },
+  { pantalla: "rol", abrir: "Hacer Admin", ventana: "Confirmar acción de seguridad" },
 ];
 
-for (const { pantalla, abrir, ventana } of VENTANAS) {
-  test(`Atras cierra «${ventana}» y se queda en la pantalla (${pantalla})`, async ({ page }) => {
+for (const { pantalla, abrir, ventana, rol = "dialog", chica = false } of VENTANAS) {
+  test(`Atras cierra lo que abre «${abrir}» y se queda en la pantalla (${pantalla})`, async ({ page }) => {
     await abrirApp(page, pantalla);
     await page.getByRole("button", { name: abrir }).first().click();
-    const dialogo = page.getByRole("dialog", { name: ventana });
+    const dialogo = page.getByRole(rol, { name: ventana });
     await expect(dialogo).toBeVisible();
+    expect((await page.locator(TAPA_EN_IPHONE).count()) > 0).toBe(!chica);
 
     await atras(page);
     await expect(dialogo).toHaveCount(0);
@@ -183,6 +217,82 @@ test("Atras no cierra el reporte mientras se envia, ni saca de la pantalla", asy
   await page.evaluate(() => (window as unknown as Ventana).responderReporte());
   await expect(dialogo).toHaveCount(0);
 });
+
+/** El cajon de resenas, con el menu de una resena abierto encima. */
+async function abrirMenuDeResena(page: Page) {
+  await abrirApp(page, "resenas");
+  await page.getByRole("button", { name: "Ver reseñas" }).click();
+  await page.getByRole("button", { name: "Reportar reseña" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  return page.getByRole("dialog", { name: "Tienda verde" });
+}
+
+/** El cajon de resenas, con un reporte a medio escribir encima. */
+async function empezarReporteDeResena(page: Page) {
+  const cajon = await abrirMenuDeResena(page);
+  await page.getByRole("menuitem", { name: "Reportar reseña" }).click();
+  const reporte = page.getByRole("dialog", { name: "Reportar reseña" });
+  await reporte.getByRole("radio").first().check();
+  await reporte.getByRole("textbox").fill("Me insultó");
+  return { cajon, reporte };
+}
+
+const TAMANOS = [
+  { tamano: "telefono", uso: {} },
+  { tamano: "escritorio", uso: { isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } } },
+];
+
+/** Atras manda un Escape propio, que no se puede cancelar; el del teclado si. */
+const CIERRES = [
+  { como: "Atras", cerrar: atras },
+  { como: "la tecla Escape", cerrar: (page: Page) => page.keyboard.press("Escape") },
+];
+
+for (const { tamano, uso } of TAMANOS) {
+  test.describe(`cajon de resenas, ${tamano}`, () => {
+    test.use(uso);
+
+    for (const { como, cerrar } of CIERRES) {
+      test(`${como} cierra el menu, luego el cajon`, async ({ page }) => {
+        const cajon = await abrirMenuDeResena(page);
+        await cerrar(page);
+        await expect(page.getByRole("menu")).toHaveCount(0);
+        await expect(cajon).toBeVisible();
+
+        await cerrar(page);
+        await expect(cajon).toHaveCount(0);
+        expect(await regresos(page)).toBe(0);
+      });
+
+      test(`${como} cierra el reporte, luego el cajon`, async ({ page }) => {
+        const { cajon, reporte } = await empezarReporteDeResena(page);
+        await cerrar(page);
+        await expect(reporte).toHaveCount(0);
+        await expect(cajon).toBeVisible();
+
+        await cerrar(page);
+        await expect(cajon).toHaveCount(0);
+        expect(await regresos(page)).toBe(0);
+      });
+
+      test(`${como} no tira el reporte mientras se envia`, async ({ page }) => {
+        const { reporte } = await empezarReporteDeResena(page);
+        await reporte.getByRole("button", { name: "Enviar reporte" }).click();
+        await cerrar(page);
+        await expect(reporte.getByRole("textbox")).toHaveValue("Me insultó");
+      });
+    }
+
+    test("un toque fuera del cajon no tira el reporte a medias", async ({ page }) => {
+      const { cajon, reporte } = await empezarReporteDeResena(page);
+      const caja = (await cajon.boundingBox())!;
+      expect(caja.x).toBeGreaterThan(20);
+      await (uso.hasTouch === false ? page.mouse.click(8, 400) : page.touchscreen.tap(8, 400));
+      await page.waitForTimeout(300);
+      await expect(reporte.getByRole("textbox")).toHaveValue("Me insultó");
+    });
+  });
+}
 
 /** Lo que hace un pellizco con dos dedos: ampliar la pagina. */
 async function ampliar(page: Page, escala: number): Promise<void> {

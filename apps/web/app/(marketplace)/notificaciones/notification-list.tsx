@@ -300,7 +300,7 @@ export function NotificationList({ notifications }: NotificationListProps) {
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">{n.mensaje}</p>
               {n.created_at && (
-                <p className="text-[10px] text-muted-foreground/60 mt-1">
+                <p suppressHydrationWarning className="text-[10px] text-muted-foreground/60 mt-1">
                   {formatRelativeTime(n.created_at)}
                 </p>
               )}

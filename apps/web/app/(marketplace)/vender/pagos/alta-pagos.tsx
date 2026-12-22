@@ -39,7 +39,14 @@ function puedeContinuarAlta(estado: DatosEstadoAlta): boolean {
   return !(estado.estado === "activa" && estado.puedeCobrar);
 }
 
-export function AltaPagos({ volviendoDelProveedor }: { volviendoDelProveedor: boolean }) {
+export function AltaPagos({
+  volviendoDelProveedor,
+  enlaceVencido = false,
+}: {
+  volviendoDelProveedor: boolean;
+  /** El proveedor nos mando aqui porque el enlace de alta vencio o ya se uso. */
+  enlaceVencido?: boolean;
+}) {
   const cliente = useMemo(() => crearClientePagos(createClient()), []);
   const [estado, setEstado] = useState<DatosEstadoAlta | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -115,12 +122,12 @@ export function AltaPagos({ volviendoDelProveedor }: { volviendoDelProveedor: bo
         <p className="text-[color:var(--fg-muted)]">El procesador cobra su tarifa por cada pago con tarjeta.</p>
       </div>
 
-      {volviendoDelProveedor && cargando && (
+      {(volviendoDelProveedor || enlaceVencido) && cargando && (
         <p role="status" className="text-sm text-[color:var(--fg-muted)]">
           Revisando tus datos con el procesador de pagos…
         </p>
       )}
-      {cargando && !volviendoDelProveedor && (
+      {cargando && !volviendoDelProveedor && !enlaceVencido && (
         <p role="status" className="flex items-center gap-2 text-sm text-[color:var(--fg-muted)]">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Consultando tu cuenta de cobro…
         </p>
@@ -128,6 +135,11 @@ export function AltaPagos({ volviendoDelProveedor }: { volviendoDelProveedor: bo
       {!cargando && estado && (
         <p role="status" className="rounded-2xl bg-[color:var(--card-2)] p-4 text-sm text-[color:var(--fg)]">
           {textoDeEstado(estado)}
+        </p>
+      )}
+      {!cargando && estado && enlaceVencido && puedeContinuarAlta(estado) && (
+        <p className="text-sm text-[color:var(--fg-muted)]">
+          El enlace para completar tus datos venció. Toca «Continuar con el alta» para abrir uno nuevo.
         </p>
       )}
       {error && (

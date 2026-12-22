@@ -116,6 +116,7 @@ export function RoleActions({ userId, currentRoles, cuenta }: RoleActionsProps) 
       {pendiente &&
         createPortal(
           <div
+            data-modal-open="true"
             role="dialog"
             aria-modal="true"
             aria-label="Confirmar acción de seguridad"

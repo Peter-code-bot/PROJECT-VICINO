@@ -9,6 +9,7 @@ import { RatingStars } from "@/components/shared/rating-stars";
 import { FavoriteButton } from "@/components/shared/favorite-button";
 import { PriceDisplay } from "@/components/shared/price-display";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { enlaceAlChat } from "@/lib/chat/entrada-chat";
 import { priceFallbackLabel } from "@/lib/price-mode";
 
 export interface StorePostProps {
@@ -120,7 +121,7 @@ export function StorePost({
           <div className="text-[13px] product-card-muted flex items-center gap-1.5">
             <span className="truncate">{cat}</span>
             <span>·</span>
-            <span>{when}</span>
+            <span suppressHydrationWarning>{when}</span>
           </div>
         </div>
         <StorePostOptions storeId={storeId} href={href} productId={id} />
@@ -192,10 +193,7 @@ export function StorePost({
         <div className="flex gap-2">
           <FavoriteButton productId={id} initialFavorite={heart} variant="standalone" showLabel />
           <Link
-            href={`/chat?seller=${storeId}&product=${id}`}
-            // Esa URL abre una conversacion al renderizarse en el servidor:
-            // una precarga jamas debe ejecutarla.
-            prefetch={false}
+            {...enlaceAlChat({ vendedorId: storeId, productoId: id })}
             className="flex items-center justify-center h-9 px-3 rounded-full text-[13px] font-medium product-card-muted hover:opacity-80 transition-colors"
           >
             <MessageCircle className="w-4 h-4 mr-1.5" />

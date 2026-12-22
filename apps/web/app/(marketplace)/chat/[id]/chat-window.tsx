@@ -1038,7 +1038,7 @@ export function ChatWindow({
                     isOwn && !isOperation ? "opacity-70" : "text-[color:var(--fg-muted)]"
                   )}
                 >
-                  <span className="text-[10px]">
+                  <span suppressHydrationWarning className="text-[10px]">
                     {msg.created_at ? formatRelativeTime(msg.created_at) : null}
                   </span>
                   {isOwn && (

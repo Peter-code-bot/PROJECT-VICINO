@@ -169,7 +169,7 @@ export function HiloPublicacion({
                   <Link href={`/vendedor/${c.author_id}`} className="truncate text-[13px] font-semibold text-[color:var(--fg)]">
                     {c.author_nombre}
                   </Link>
-                  <time dateTime={c.created_at} className="shrink-0 text-[11px] text-[color:var(--fg-dim)]">
+                  <time suppressHydrationWarning dateTime={c.created_at} className="shrink-0 text-[11px] text-[color:var(--fg-dim)]">
                     {formatRelativeTime(c.created_at)}
                   </time>
                 </div>

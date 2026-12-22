@@ -207,6 +207,7 @@ export function ReportRowActions({
       {modalAccion &&
         createPortal(
           <div
+            data-modal-open="true"
             role="dialog"
             aria-modal="true"
             aria-label="Confirmar acción de seguridad"
