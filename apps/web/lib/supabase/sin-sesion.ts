@@ -1,8 +1,9 @@
 // Cliente de servidor SIN sesion: la llave anon y ninguna cookie.
 //
 // Para rutas que atienden a terceros (el webhook de WhatsApp): no hay usuario
-// que representar, y la service_role NO vive en Vercel (ver
-// openspec/changes/2026-07-09-eradicate-vercel-service-role-key). Todo lo que
+// que representar y a la ruta le basta la llave anon, asi que no usa el
+// cliente administrador de lib/supabase/admin.ts (ver «Modelo de confianza» en
+// openspec/changes/2026-11-08-bandeja-whatsapp/design.md). Todo lo que
 // haga este cliente pasa por los GRANT de `anon` y por RLS como `anon`: solo
 // puede llamar a los RPC que `anon` puede ejecutar, y esos RPC son los que
 // deciden si la peticion es legitima (p. ej. verificando la firma de Meta).
