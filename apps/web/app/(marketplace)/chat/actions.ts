@@ -293,6 +293,7 @@ export async function avisarCitaEnChat(params: {
   void anio;
 
   const texto =
+    // La certificacion de Activacion busca este texto tal cual (20261221210000): cambiarlo pide una migracion.
     `Agende una cita para "${params.tituloProducto}" el ${cuando} a las ${params.hora}.`;
 
   return guardarMensaje({ chatId: chat.chatId, texto, avisoAutomatico: true });

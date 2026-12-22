@@ -9,6 +9,7 @@
  * Modulo puro: lo usan acciones de servidor y componentes de cliente, asi que
  * quien llama pone como se reporta.
  */
+import { esFalloDeRed } from "../net/fallo-de-red";
 import { redactarValoresDeFila } from "../observability/saneo-postgres";
 
 export interface ErrorDeBase {
@@ -109,15 +110,21 @@ function sinDatosDeLaPersona(error: unknown): unknown {
   return copia;
 }
 
+/** El telefono se quedo sin red. supabase-js lo devuelve como objeto: "TypeError: Failed to fetch". */
+function seCortoLaRed(error: unknown, mensaje: string): boolean {
+  return esFalloDeRed(error) || esFalloDeRed(new Error(mensaje.replace(PREFIJO_TECNICO, "")));
+}
+
 /**
  * El texto para la persona: el nuestro si lo es; si no, `generico`. Solo en ese
- * caso llama a `reportar`: un texto nuestro es una respuesta, no un fallo.
+ * caso llama a `reportar`: un texto nuestro es una respuesta, no un fallo, y
+ * que el telefono pierda la red tampoco lo es.
  */
 export function traducirError(error: unknown, generico: string, reportar?: (limpio: unknown) => void): string {
   const { code, message } = normalizarError(error) ?? {};
   const mensaje = (message ?? "").trim();
   // Sin codigo llegan los errores que lanza la propia app.
   if ((!code || CODIGO_NUESTRO.test(code)) && esTextoNuestro(mensaje)) return mensaje;
-  if (error) reportar?.(sinDatosDeLaPersona(error));
+  if (error && !seCortoLaRed(error, mensaje)) reportar?.(sinDatosDeLaPersona(error));
   return generico;
 }
