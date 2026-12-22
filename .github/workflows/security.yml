@@ -240,9 +240,10 @@ jobs:
         run: |
           cd apps/web && node --import tsx --test lib/geo/escritura-ubicacion.test.ts lib/geo/ubicacion-publica.test.ts lib/geo/map-coverage.exacta.test.ts app/api/products/location-map.route.test.ts app/api/publications/map/coverage/route.v4.test.ts
 
-      # Topes de largo de los textos de una publicacion (20261214010500): la
-      # consulta de medicion para produccion, cada tope para todos los roles,
-      # la negativa de la migracion si ya hay filas largas y su reversion.
+      # Topes de largo de los textos de una publicacion (20261214010500 y, por
+      # URL de la galeria, 20261221193000): la consulta de medicion para
+      # produccion, cada tope para todos los roles, la negativa de la migracion
+      # si ya hay filas largas y su reversion.
       - name: Topes de largo de las publicaciones
         run: pnpm exec tsx scripts/test-publicaciones-largo-de-textos-sql.ts
 
