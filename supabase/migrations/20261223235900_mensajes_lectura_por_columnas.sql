@@ -22,11 +22,12 @@ DECLARE
   columnas text;
 BEGIN
   -- La lista sale de la base y no de aquí: así no se pierde una columna que el repo no conozca.
-  SELECT string_agg(format('%I', c.column_name), ', ' ORDER BY c.ordinal_position) INTO columnas
-  FROM information_schema.columns c
-  WHERE c.table_schema = 'public' AND c.table_name = 'messages'
-    AND c.column_name <> 'metricas_contexto_id'
-    AND has_column_privilege('authenticated', 'public.messages', c.column_name, 'SELECT');
+  -- Se busca por identificador y no por nombre: Supabase trae otra tabla messages, en realtime.
+  SELECT string_agg(format('%I', a.attname), ', ' ORDER BY a.attnum) INTO columnas
+  FROM pg_catalog.pg_attribute a
+  WHERE a.attrelid = 'public.messages'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+    AND a.attname <> 'metricas_contexto_id'
+    AND has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT');
   IF columnas IS NULL THEN
     RAISE EXCEPTION 'authenticated no lee ninguna columna de messages: no es lo esperado';
   END IF;

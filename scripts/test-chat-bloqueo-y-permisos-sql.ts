@@ -185,6 +185,9 @@ async function montarBase() {
     CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;
     CREATE ROLE service_role NOLOGIN BYPASSRLS;
     CREATE SCHEMA auth; CREATE SCHEMA vicino_guard;
+    -- Supabase trae otra tabla messages. Una consulta por nombre que mire las dos falla solo en produccion.
+    CREATE SCHEMA realtime;
+    CREATE TABLE realtime.messages (id uuid, topic text, extension text, payload jsonb, inserted_at timestamptz);
     -- Como el auth.uid() de Supabase: claim suelto o dentro de request.jwt.claims.
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
       SELECT coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
