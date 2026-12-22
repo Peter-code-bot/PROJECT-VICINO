@@ -18,9 +18,8 @@ export default async function BienvenidaPage({ searchParams }: BienvenidaPagePro
 
   // The selector needs the same canonical frontier as the questions before writing a choice.
   const { data: profile, error } = await supabase
-    .from("profiles")
+    .rpc("mi_perfil")
     .select("id, username, nombre, bio, foto, intereses, onboarding_camino, onboarding_paso, has_seen_onboarding, es_vendedor, seller_type, categoria_negocio, nombre_negocio, descripcion_negocio, metodos_pago_aceptados, onboarding_revision")
-    .eq("id", user.id)
     .single();
 
   // Report a failed read and retry on this URL. A selector without a canonical
