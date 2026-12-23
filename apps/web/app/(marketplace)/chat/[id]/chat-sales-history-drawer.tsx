@@ -15,8 +15,10 @@ interface Props {
   expanded: Set<string>; onToggle: (id: string) => void; onBeforeProduct: () => void; onRestoreFocus: () => void;
   /** Con orden de Pago al recibir la venta se cierra desde su tarjeta, que solo sale en la conversacion. */
   tienePago?: (op: ChatOperation) => boolean;
+  /** Lo que hace «Volver a pedir confirmación» en esa venta, o undefined si no se ofrece. */
+  alVolverAPedir?: (op: ChatOperation) => (() => Promise<string | null>) | undefined;
 }
-export function ChatSalesHistoryDrawer({ open, onClose, currentUserId, model, stateKey, expanded, onToggle, onBeforeProduct, onRestoreFocus, tienePago }: Props) {
+export function ChatSalesHistoryDrawer({ open, onClose, currentUserId, model, stateKey, expanded, onToggle, onBeforeProduct, onRestoreFocus, tienePago, alVolverAPedir }: Props) {
   const [filter, setFilter] = useState(() => panels.get(stateKey)?.filter ?? "all");
   const scrollRef = useRef<HTMLDivElement>(null);
   const remember = () => {
@@ -44,7 +46,8 @@ export function ChatSalesHistoryDrawer({ open, onClose, currentUserId, model, st
         {filtered.map(op => <ChatOperationCard key={op.id} operation={op} currentUserId={currentUserId}
           expanded={expanded.has(op.intentMessageId ?? op.id)} onToggle={() => onToggle(op.intentMessageId ?? op.id)}
           busy={model.isPending(op)} disabled={!model.ready} error={model.errorFor(op)} onBeforeProduct={() => { remember(); onBeforeProduct(); }}
-          onAction={(action, proposal) => model.mutate(op, action, proposal)} accionesDeVentaOcultas={tienePago?.(op) ?? false} />)}
+          onAction={(action, proposal) => model.mutate(op, action, proposal)} accionesDeVentaOcultas={tienePago?.(op) ?? false}
+          onVolverAPedir={alVolverAPedir?.(op)} />)}
         {model.nextCursor && <button type="button" onClick={() => void model.loadMore()} disabled={model.loadingMore} className="min-h-12 w-full rounded-xl border border-border text-sm font-semibold text-brand-texto">{model.loadingMore ? "Cargando…" : "Cargar más operaciones"}</button>}
       </div>
     </DialogContent>

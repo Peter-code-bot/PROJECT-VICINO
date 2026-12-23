@@ -5,6 +5,7 @@ import { ChevronDown, Package, Send, X } from "lucide-react";
 import { createSaleConfirmation } from "../actions";
 import type { ProductoChat } from "@/lib/chat/producto-activo";
 import { importeVenta, precioFijo, totalPrecioFijo } from "@/lib/chat/precio-confirmacion";
+import type { VentaAnterior } from "@/lib/chat/venta-vencida";
 import { posterUrl } from "@/lib/video-thumbnail";
 import styles from "./sale-confirmation-form.module.css";
 
@@ -19,6 +20,8 @@ interface SaleConfirmationFormProps {
   onClose: () => void;
   onCreated?: () => void;
   onProductRefresh?: () => void;
+  /** La venta vencida que se vuelve a pedir: el formulario empieza con sus datos. */
+  anterior?: VentaAnterior;
 }
 
 export function SaleConfirmationForm({
@@ -29,10 +32,11 @@ export function SaleConfirmationForm({
   onClose,
   onCreated,
   onProductRefresh,
+  anterior,
 }: SaleConfirmationFormProps) {
-  const [precio, setPrecio] = useState(product?.precio?.toString() ?? "");
-  const [cantidad, setCantidad] = useState("1");
-  const [notas, setNotas] = useState("");
+  const [precio, setPrecio] = useState((anterior?.total ?? product?.precio)?.toString() ?? "");
+  const [cantidad, setCantidad] = useState((anterior?.cantidad ?? 1).toString());
+  const [notas, setNotas] = useState(anterior?.notas ?? "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [uncertain, setUncertain] = useState(false);
@@ -51,8 +55,13 @@ export function SaleConfirmationForm({
     };
   }, []);
 
+  // Se abre arriba de la conversacion, lejos del boton que se toco.
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const ventaAnterior = anterior?.id;
+  useEffect(() => { if (ventaAnterior) titulo.current?.focus(); }, [ventaAnterior]);
+
   const operation = useRef<{ key: string; signature: string } | null>(null);
-  const draftKey = `${currentUserId}:${chatId}:${product?.id}:${productRevision}`;
+  const draftKey = `${currentUserId}:${chatId}:${product?.id}:${productRevision}:${ventaAnterior ?? ""}`;
   useEffect(() => {
     const saved = drafts.get(draftKey);
     let active = true;
@@ -123,7 +132,7 @@ export function SaleConfirmationForm({
   return (
     <section aria-labelledby="sale-form-title" className={styles.panel}>
       <div className={styles.header}>
-        <h3 id="sale-form-title" className={styles.heading}>Confirmar venta</h3>
+        <h3 id="sale-form-title" ref={titulo} tabIndex={-1} className={styles.heading}>Confirmar venta</h3>
         <button
           type="button"
           aria-label="Cerrar confirmación"
@@ -145,6 +154,7 @@ export function SaleConfirmationForm({
           onClose();
         }}>Cerrar y actualizar producto</button>
       )}
+      {anterior && <p className={styles.guidance}>Pusimos los datos de la venta que venció. Revísalos antes de enviar.</p>}
 
       <form onSubmit={handleSubmit} aria-label="Datos de la venta" className={styles.form}>
         <fieldset disabled={loading || uncertain || stale} className={styles.fields}>

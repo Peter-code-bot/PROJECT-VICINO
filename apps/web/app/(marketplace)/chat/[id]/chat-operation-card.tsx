@@ -9,6 +9,7 @@ import { operacionCerrada, type ChatOperation, type OperationAction, type Operat
 import { diaYHora } from "@/lib/citas/dia-y-hora";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { cn } from "@/lib/utils";
+import { BotonVolverAPedir } from "./venta-vencida";
 
 export interface ChatOperationCardProps {
   operation: ChatOperation; currentUserId: string; expanded: boolean; onToggle: () => void;
@@ -18,6 +19,8 @@ export interface ChatOperationCardProps {
   pago?: React.ReactNode;
   /** Con orden de Pago al recibir la venta se cierra con el codigo o cancelando la orden: sin confirmar ni rechazar. */
   accionesDeVentaOcultas?: boolean;
+  /** Abre el formulario con los datos de una venta vencida. Sin esto, la tarjeta no lo ofrece. */
+  onVolverAPedir?: () => Promise<string | null>;
 }
 const labels: Record<ChatOperation["status"], string> = {
   requested: "Solicitud de compra", accepted: "Compra aceptada", pending_confirmation: "Pendiente",
@@ -54,7 +57,7 @@ function preguntaDeCierre(op: ChatOperation, currentUserId: string) {
   };
 }
 
-export function ChatOperationCard({ operation: op, currentUserId, expanded, onToggle, busy, disabled, error, onAction, onBeforeProduct, pago, accionesDeVentaOcultas = false }: ChatOperationCardProps) {
+export function ChatOperationCard({ operation: op, currentUserId, expanded, onToggle, busy, disabled, error, onAction, onBeforeProduct, pago, accionesDeVentaOcultas = false, onVolverAPedir }: ChatOperationCardProps) {
   const detailId = useId();
   const [proposing, setProposing] = useState(false);
   const [price, setPrice] = useState(op.price?.toString() ?? "");
@@ -149,6 +152,7 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         onConfirmar={() => { setClosing(false); void onAction("reject"); }}
         restaurarFoco={() => { (closeRef.current?.disabled === false ? closeRef : detailsRef).current?.focus(); }} />
       {pago}
+      {onVolverAPedir && <BotonVolverAPedir alPedir={onVolverAPedir} disabled={busy || disabled} />}
       {op.status === "completed" && op.saleId && op.productId && <Link href={`/historial/review?sale=${op.saleId}&type=${isBuyer ? "buyer_to_seller" : "seller_to_buyer"}&product=${op.productId}`} onNavigate={onBeforeProduct} className={cn(control, "w-full text-brand-texto")}>Escribir reseña verificada</Link>}
     </section>
   );
