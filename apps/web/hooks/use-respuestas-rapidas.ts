@@ -33,6 +33,8 @@ export function useRespuestasRapidas({ supabase, userId, caja, escribir, cajaRef
   const [cargando, setCargando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [abierta, setAbierta] = useState(false);
+  // La llave de la hoja. Al poner una, la hoja se quita sin su salida de 220 ms: al irse devuelve el foco a su boton, y se lo quitaba a la caja.
+  const [puestas, setPuestas] = useState(0);
   // Escape cierra las sugerencias de lo que hay escrito; con otra letra vuelven.
   const [descartado, setDescartado] = useState<string | null>(null);
   const [marcada, setMarcada] = useState({ caja: "", indice: 0 });
@@ -74,6 +76,7 @@ export function useRespuestasRapidas({ supabase, userId, caja, escribir, cajaRef
     // Una respuesta que empieza con «/» no vuelve a abrir la busqueda.
     setDescartado(queda);
     setAbierta(false);
+    setPuestas((n) => n + 1);
     requestAnimationFrame(() => cajaRef.current?.focus());
     return true;
   }
@@ -144,7 +147,7 @@ export function useRespuestasRapidas({ supabase, userId, caja, escribir, cajaRef
   }
 
   return {
-    lista, error, cargando, ocupado, abierta, sugeridas, indice, insertar, guardar, borrar, cargar, alEscribir, alTeclear,
+    lista, error, cargando, ocupado, abierta, puestas, sugeridas, indice, insertar, guardar, borrar, cargar, alEscribir, alTeclear,
     limpiarError: () => setError(""),
     abrir: () => {
       setAbierta(true);

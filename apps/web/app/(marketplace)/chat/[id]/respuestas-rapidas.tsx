@@ -36,6 +36,14 @@ export function BotonDeRespuestas({ respuestas, disabled }: { respuestas: Respue
   );
 }
 
+/** La lista enseña cuatro: con las flechas, la marcada puede quedar fuera. Se mueve solo la lista; scrollIntoView puede mover tambien el chat. */
+function traerALaVista(opcion: HTMLLIElement | null) {
+  if (!opcion?.parentElement) return;
+  const lista = opcion.parentElement;
+  const abajo = opcion.offsetTop + opcion.offsetHeight - lista.clientHeight;
+  lista.scrollTop = Math.min(Math.max(lista.scrollTop, abajo), opcion.offsetTop);
+}
+
 /** Las que salen encima de la caja al escribir «/». El foco se queda en la caja: Enter pone la marcada. */
 export function SugerenciasDeRespuestas({ respuestas, id }: { respuestas: RespuestasDelChat; id: string }) {
   if (respuestas.sugeridas.length === 0) return null;
@@ -44,11 +52,12 @@ export function SugerenciasDeRespuestas({ respuestas, id }: { respuestas: Respue
       id={id}
       role="listbox"
       aria-label="Respuestas rápidas"
-      className="pointer-events-auto mx-3 max-h-56 overflow-y-auto rounded-xl border border-border bg-card py-1"
+      className="pointer-events-auto relative mx-3 max-h-56 overflow-y-auto rounded-xl border border-border bg-card py-1"
     >
       {respuestas.sugeridas.map((r, i) => (
         <li
           key={r.id}
+          ref={i === respuestas.indice ? traerALaVista : undefined}
           id={`${id}-${i}`}
           role="option"
           aria-selected={i === respuestas.indice}
@@ -78,6 +87,7 @@ export function HojaDeRespuestas({ respuestas }: { respuestas: RespuestasDelChat
 
   return (
     <BottomSheet
+      key={respuestas.puestas}
       open={respuestas.abierta}
       onClose={respuestas.cerrar}
       title={!editando ? "Respuestas rápidas" : editando.id ? "Cambiar respuesta" : "Nueva respuesta"}

@@ -1,6 +1,6 @@
 // @ts-nocheck  (plain JS inside a .ts file: tsx strips it, nothing type-checks it)
 /** The shell of a chat opened as another account, in Chrome: Task 16's scenarios
- * (E1-E10b) and Task 18b's (F1, F2, G0-G2). It supersedes the former t16-check.
+ * (E1-E10b), Task 18b's (F1, F2, G0-G2) and E11. It supersedes the former t16-check.
  *
  *   E1      B's chat: profile, sale, product, report and the notice open the sheet;
  *           nothing runs as A; touch targets, contrast and overflow, in four views.
@@ -15,6 +15,8 @@
  *           ids and rim images normalized. The base is MASTER_FUSIONADO, the last commit
  *           of master merged here: move it with every merge that changes that file.
  *   E9-E10b «Comprobando la cuenta» and its 6 s fallbacks («Reintentar», «ya no está»).
+ *   E11     Quick replies: they are B's, the chosen one waits in the box with the focus,
+ *           and the arrows keep the marked one in sight.
  *   F1, F2  Item 8f. «Volver a Chats» in the shell's two notices (the chat could
  *           not open; «Esa cuenta ya no está en este dispositivo.»). The shell of
  *           commit 5383bcfd (before 8f) and the one on disk are painted with the
@@ -721,6 +723,38 @@ async function main() {
     await expect(page.getByRole("status").filter({ hasText: YA_NO_ESTA })).toBeVisible();
     assert.deepEqual((await state()).nav, []);
   });
+
+  const RAPIDAS = ["Entregas", "Garantía", "Horario", "Mayoreo", "Pagos", "Tallas", "Ubicación"].map((nombre, i) => ({ id: "r" + i, nombre, texto: "Texto de " + nombre + "." }));
+  for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 }]) {
+    await scenario("E11 quick replies: B's own; the chosen one waits in the box with the focus; the arrows keep the marked one in sight", { viewport, cfg: { [B]: { ...CFG_B_OK[B], rapidas: RAPIDAS } } }, async ({ page, state }) => {
+      const caja = page.getByPlaceholder("Escribe como Tacos Lupe");
+      const lista = page.getByRole("dialog", { name: "Respuestas rápidas" });
+      await page.getByRole("button", { name: "Respuestas rápidas", exact: true }).click();
+      await lista.getByRole("button", { name: /^Horario/ }).click();
+      await expect(lista).toHaveCount(0);
+      await expect(caja).toHaveValue("Texto de Horario.");
+      // The sheet gives the focus back to its button when it leaves the page; the box takes it after that.
+      await expect(caja).toBeFocused();
+
+      await caja.fill("/");
+      const marcada = page.getByRole("option", { selected: true });
+      await expect(marcada).toContainText("Entregas");
+      for (let i = 1; i < RAPIDAS.length; i++) await caja.press("ArrowDown");
+      await expect(marcada).toContainText("Ubicación");
+      const cabe = await marcada.evaluate((opcion) => {
+        const [o, l] = [opcion, opcion.parentElement].map((e) => e.getBoundingClientRect());
+        return o.top >= l.top && o.bottom <= l.bottom;
+      });
+      assert.equal(cabe, true, "the marked reply is in sight");
+      await caja.press("Enter");
+      await expect(caja).toHaveValue("Texto de Ubicación.");
+
+      const s = await state();
+      assert.deepEqual(s.acciones, [], "nothing was sent");
+      assert.ok(s.events.includes("respuestas_rapidas:" + B), "asked as B");
+      assert.ok(!s.events.some((e) => e.endsWith(":" + A)), "the active account is never asked");
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // Task 18b, item 8f. «Volver a Chats» takes its classes from
