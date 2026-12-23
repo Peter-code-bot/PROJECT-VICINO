@@ -1,0 +1,321 @@
+/**
+ * Arnes PGlite de «Mis redes»: lo minimo de Supabase, las bandejas de WhatsApp y de Instagram y Messenger como las dejan
+ * sus migraciones, y los pasos de una conexion llamados como los llama el servidor.
+ *
+ * Las llaves las cifra el cofre de la app (apps/web/lib/redes/cofre.ts), no una copia: asi se ve que la base acepta lo
+ * que el cofre escribe y que lo que devuelve se puede abrir.
+ *
+ * PGlite tiene una sola conexion. Lo que pasa a la vez se prueba con estos mismos pasos sobre conexion-psql.ts.
+ */
+import assert from "node:assert/strict";
+import { createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { cargarReal } from "../../apps/web/lib/pruebas/cargar-real";
+import { extraerFuncion } from "./pglite-comunidades";
+import { estado, leerDelRepo } from "./pglite-moderacion";
+
+export const MIGRACION = "supabase/migrations/20261228000000_redes_del_vendedor.sql";
+export const REVERSION = "docs/rollback/20261228000000_redes_del_vendedor_rollback.sql";
+
+export const PAPELES = ["anon", "authenticated", "service_role"] as const;
+export type Papel = (typeof PAPELES)[number];
+export type Red = "instagram" | "messenger" | "whatsapp";
+export type Superficie = "web" | "app";
+export type Fila = Record<string, unknown>;
+
+/** Lo que estos pasos piden de una base: la da PGlite, y tambien una sesion de psql. */
+export interface Base {
+  exec(sql: string): Promise<unknown>;
+  query<T>(sql: string, valores?: unknown[]): Promise<{ rows: T[] }>;
+}
+
+/** Lo que contesta la base cuando dice que no. */
+export const TEXTOS = {
+  noDisponible: "Conectar redes todavía no está disponible en tu cuenta.",
+  suspendida: "Tu cuenta está suspendida.",
+  noLaEncontramos: "No encontramos esta conexión. Empieza de nuevo.",
+  yaNoVale: "Esta conexión ya se usó o se venció. Empieza de nuevo.",
+  noEsperaLlave: "Ese intento no espera una llave.",
+  noLaCompartiste: "Esa cuenta no es de las que compartiste.",
+  deOtraTienda: "Esa cuenta ya está conectada a otra tienda de VICINO.",
+  yaTienesNumero: "Ya tienes otro número conectado. Quita ese primero.",
+  yaTienesCuenta: "Ya tienes otra cuenta conectada. Quita esa primero.",
+  muchosIntentos: "Llevas muchos intentos. Espera una hora.",
+} as const;
+
+/** Quien administra VICINO en estas pruebas. */
+export const ADMIN = randomUUID();
+
+const MINIMO_DE_SUPABASE = `
+-- Los papeles son de todo el servidor: en uno que ya se uso pueden existir.
+do $$ declare papel text; begin
+  foreach papel in array array['anon', 'authenticated', 'service_role'] loop
+    if to_regrole(papel) is null then execute format('create role %I', papel); end if;
+  end loop;
+end $$;
+alter role service_role bypassrls;
+create schema extensions; create schema auth; create schema vault; create schema vicino_guard;
+create schema cron; create schema supabase_migrations;
+grant usage on schema public, extensions, auth, vicino_guard to anon, authenticated, service_role;
+-- Como en Supabase: lo que nace en public queda abierto a los tres.
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+create function auth.uid() returns uuid language sql stable as
+  $$ select (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid $$;
+create table vault.secrets (id uuid primary key default gen_random_uuid(), name text, secret text, created_at timestamptz default now());
+create view vault.decrypted_secrets as select id, name, secret, secret as decrypted_secret, created_at from vault.secrets;
+create table supabase_migrations.schema_migrations (version text primary key, name text);
+create table cron.job (jobname text primary key, schedule text not null, command text not null);
+create function cron.schedule(job_name text, schedule text, command text) returns bigint language sql as $$
+  insert into cron.job values ($1, $2, $3)
+  on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command;
+  select 1::bigint $$;
+create function cron.unschedule(job_name text) returns boolean language sql as
+  $$ delete from cron.job where jobname = $1; select true $$;
+create type public.app_role as enum ('admin', 'moderator', 'user');
+create table public.profiles (
+  id uuid primary key, nombre text not null, username text not null unique, nombre_negocio text, seller_type text,
+  es_vendedor boolean default false, is_hidden boolean not null default false, created_at timestamptz default now());
+alter table public.profiles enable row level security;
+create table public.user_roles (
+  user_id uuid references public.profiles (id) on delete cascade, role public.app_role, primary key (user_id, role));
+create function public.has_role(_user_id uuid, _role public.app_role) returns boolean language sql stable security definer as
+  $$ select exists (select 1 from public.user_roles where user_id = _user_id and role = _role) $$;
+create table public.audit_log (
+  id uuid primary key default gen_random_uuid(), created_at timestamptz not null default now(), actor_id uuid,
+  action text not null, target_type text, target_id text, metadata jsonb default '{}'::jsonb);
+create publication supabase_realtime;
+insert into public.profiles (id, nombre, username) values ('${ADMIN}', 'Equipo', 'equipo');
+insert into public.user_roles values ('${ADMIN}', 'admin');`;
+
+const BANDEJAS = [
+  "20261217100000_bandeja_whatsapp.sql",
+  "20261222003000_whatsapp_envio_y_cierre.sql",
+  "20261222235500_bandeja_meta.sql",
+  "20261223235500_whatsapp_estado_por_id_propio.sql",
+  "20261223235800_redes_edicion_y_visto.sql",
+].map((archivo) => `supabase/migrations/${archivo}`);
+
+/** Lo que las bandejas usan de otras migraciones: la ultima version de cada funcion, tal como esta ahi. */
+const FUNCIONES_SUELTAS: ReadonlyArray<[archivo: string, nombres: string[]]> = [
+  ["20261003213000_identidad_publica_modo_tienda.sql", ["public.profile_public_name"]],
+  ["20260912120000_suspension_impide_escribir.sql", ["vicino_guard.cuenta_suspendida"]],
+];
+const CANALES_DEL_EQUIPO = "20261223160000_bitacora_comunidades_y_whatsapp.sql";
+const FUNCIONES_DE_CANALES = ["conectar_canal_whatsapp", "cambiar_estado_canal_whatsapp", "eliminar_canal_whatsapp"].map((nombre) => `public.${nombre}`);
+
+async function funcionesDe(archivo: string, nombres: readonly string[]): Promise<string> {
+  const sql = await leerDelRepo(`supabase/migrations/${archivo}`);
+  return nombres.map((nombre) => {
+    const definicion = extraerFuncion(sql, nombre);
+    assert.ok(definicion, `${archivo} ya no define ${nombre}`);
+    return definicion;
+  }).join("\n");
+}
+
+const enUnaTransaccion = (sql: string) => `begin;\n${sql}\ncommit;`;
+export const leerMigracion = async (ruta: string) => enUnaTransaccion(await leerDelRepo(ruta));
+
+/** La base como esta antes de esta migracion, en los pasos que hay que correr. */
+export async function pasosDeLaBase(): Promise<string[]> {
+  return [
+    MINIMO_DE_SUPABASE,
+    ...(await Promise.all(FUNCIONES_SUELTAS.map(([archivo, nombres]) => funcionesDe(archivo, nombres)))),
+    ...(await Promise.all(BANDEJAS.map(leerMigracion))),
+    await funcionesDe(CANALES_DEL_EQUIPO, FUNCIONES_DE_CANALES),
+  ];
+}
+
+export async function crearBaseDeRedes(): Promise<PGlite> {
+  const db = await PGlite.create({ extensions: { pgcrypto } });
+  for (const paso of await pasosDeLaBase()) await db.exec(paso);
+  return db;
+}
+
+/** Todo lo que la migracion puede tocar, para comparar antes y despues. */
+export async function foto(db: PGlite) {
+  const lineas = async (sql: string) => (await db.query<{ linea: string }>(sql)).rows.map(({ linea }) => linea).sort();
+  const ESQUEMAS = "('public', 'redes_privadas')";
+  return {
+    ...(await estado(db)),
+    esquemas: await lineas("select nspname::text as linea from pg_namespace where nspname !~ '^pg_'"),
+    columnas: await lineas(`select concat_ws(' ', table_schema, table_name, column_name, data_type, is_nullable, column_default) as linea
+      from information_schema.columns where table_schema in ${ESQUEMAS}`),
+    restricciones: await lineas(`select concat_ws(' ', conrelid::regclass, conname, pg_get_constraintdef(oid)) as linea
+      from pg_constraint where connamespace::regnamespace::text in ${ESQUEMAS}`),
+    indices: await lineas(`select indexdef as linea from pg_indexes where schemaname in ${ESQUEMAS}`),
+    tareas: await lineas("select concat_ws(' | ', jobname, schedule, command) as linea from cron.job"),
+  };
+}
+
+/** Corre una consulta con el papel y la sesion que pone PostgREST. Si falla, lanza el error de la base. */
+export async function como<T = Fila>(
+  db: Base, papel: Papel, persona: string | null, sql: string, valores: unknown[] = [],
+): Promise<T[]> {
+  await db.exec("begin");
+  try {
+    const sesion = JSON.stringify({ role: papel, ...(persona ? { sub: persona } : {}) });
+    await db.query("select set_config('request.jwt.claims', $1, true)", [sesion]);
+    await db.exec(`set local role ${papel}`);
+    const { rows } = await db.query<T>(sql, valores);
+    await db.exec("commit");
+    return rows;
+  } catch (error) {
+    await db.exec("rollback");
+    throw error;
+  }
+}
+
+/** Una funcion por los nombres de sus parametros, como supabase.rpc(). */
+export async function llamar<T>(
+  db: Base, papel: Papel, persona: string | null, funcion: string, argumentos: Fila = {},
+): Promise<T> {
+  const lista = Object.keys(argumentos).map((nombre, i) => `${nombre} => $${i + 1}`).join(", ");
+  const filas = await como<{ r: T }>(db, papel, persona, `select public.${funcion}(${lista}) as r`, Object.values(argumentos));
+  assert.equal(filas.length, 1);
+  return filas[0]!.r;
+}
+
+/** Lo que Postgres dice de un fallo. PGlite le pega ademas la consulta y sus valores, que no salen de la base. */
+export interface ErrorDeLaBase extends Error { code: string; detail?: string; hint?: string; where?: string }
+
+/** Comprueba el codigo y el texto con los que falla, y devuelve el error. */
+export async function rechaza(intento: Promise<unknown>, codigo: string, texto?: string | RegExp): Promise<ErrorDeLaBase> {
+  const error = await intento.then(() => assert.fail(`tenia que fallar con ${codigo}`), (e: ErrorDeLaBase) => e);
+  assert.equal(error.code, codigo, error.message);
+  if (typeof texto === "string") assert.equal(error.message, texto);
+  else if (texto) assert.match(error.message, texto);
+  return error;
+}
+
+// --- El cofre, con dos claves maestras inventadas en cada corrida ---
+
+export type Cofre = typeof import("../../apps/web/lib/redes/cofre");
+export const cargarCofre = () => cargarReal<Cofre>("lib/redes/cofre.ts");
+const nuevaClave = () => randomBytes(32).toString("base64");
+const CLAVES = { REDES_LLAVE_MAESTRA_1: nuevaClave(), REDES_LLAVE_MAESTRA_2: nuevaClave() };
+/** El entorno del servidor con la clave 1 o la 2 activa. */
+export const entorno = (activa: 1 | 2) => ({ ...CLAVES, REDES_LLAVE_MAESTRA_ACTIVA: String(activa) });
+/** Con la forma de una llave de Meta, armada al correr. */
+export const nuevaLlave = () => `EAAfalsa${randomBytes(24).toString("hex")}`;
+
+// --- Datos de prueba ---
+
+/** Un identificador de Meta: solo digitos. */
+export const idDeMeta = () => String(10 ** 14 + randomInt(10 ** 14));
+
+export interface DatosDeTienda { nombre?: string; negocio?: string; desde?: string; vende?: boolean; piloto?: boolean }
+
+export async function nuevaTienda(
+  db: Base, { nombre = "Ana", negocio, desde = "2026-03-01T12:00:00Z", vende = true, piloto = true }: DatosDeTienda = {},
+): Promise<string> {
+  const id = randomUUID();
+  await db.query(
+    "insert into public.profiles (id, nombre, username, nombre_negocio, seller_type, es_vendedor, created_at) values ($1, $2, $3, $4, $5, $6, $7)",
+    [id, nombre, usuarioDe(id), negocio ?? null, negocio ? "business" : "casual", vende, desde]);
+  if (piloto) await llamar(db, "authenticated", ADMIN, "habilitar_redes_de_vendedor", { p_negocio_id: id, p_habilitado: true });
+  return id;
+}
+export const usuarioDe = (tienda: string) => `u_${tienda.slice(0, 8)}`;
+
+// --- El viaje a la ventana de Meta, paso a paso ---
+
+/** Lo que el servidor vio con la llave. `pagina_id` es de Messenger e Instagram; `waba_id` y `convive`, de WhatsApp. */
+export interface Cuenta { cuenta_id: string; nombre?: string; pagina_id?: string; waba_id?: string; convive?: boolean }
+export const pagina = () => {
+  const id = idDeMeta();
+  return { cuenta_id: id, pagina_id: id, nombre: "Panadería Ana" };
+};
+export const telefono = (waba_id = idDeMeta()) => ({ cuenta_id: idDeMeta(), waba_id, nombre: "+52 222 000 0000" });
+export interface LlaveGuardada { id: string; valor: string; cifrada: string }
+export interface Viaje {
+  tienda: string; red: Red; superficie: Superficie; intento: string;
+  /** Los pases del viaje. A la base llega solo su huella. */
+  boleto: string; inicio: string | null; navegador: string; comprobante: string;
+}
+export interface Vuelta { intento_id: string; negocio_id: string; red: Red; superficie: Superficie; tienda: string; usuario: string; desde: string }
+export interface LlaveLeida { llave_id: string; llave_cifrada: string; vence_at: string | null }
+
+/** Los pasos sobre una base. Los del servidor van con su llave; los de una tienda, con su sesion. */
+export function pasosEn(db: Base, cofre: Cofre) {
+  const huella = (pase: string | null) => (pase === null ? null : cofre.huellaDePase(pase));
+  const servidor = <T>(funcion: string, argumentos?: Fila) => llamar<T>(db, "service_role", null, funcion, argumentos);
+  const persona = <T>(quien: string, funcion: string, argumentos?: Fila) => llamar<T>(db, "authenticated", quien, funcion, argumentos);
+
+  async function empezar(tienda: string, red: Red, superficie: Superficie = "web"): Promise<Viaje> {
+    const boleto = cofre.generarPase();
+    const inicio = superficie === "web" ? cofre.generarPase() : null;
+    const intento = await servidor<string>("empezar_conexion_de_red", {
+      p_negocio_id: tienda, p_red: red, p_superficie: superficie, p_estado_hash: huella(boleto),
+      ...(inicio ? { p_inicio_hash: huella(inicio) } : {}),
+    });
+    return { tienda, red, superficie, intento, boleto, inicio, navegador: cofre.generarPase(), comprobante: cofre.generarPase() };
+  }
+
+  const abrir = ({ boleto, navegador, inicio }: Pick<Viaje, "boleto" | "navegador" | "inicio">) =>
+    servidor<Fila | null>("abrir_conexion_de_red", {
+      p_estado_hash: huella(boleto), p_navegador_hash: huella(navegador), ...(inicio ? { p_inicio_hash: huella(inicio) } : {}),
+    });
+
+  const volver = ({ boleto, navegador }: Pick<Viaje, "boleto" | "navegador">) =>
+    servidor<Vuelta | null>("recibir_vuelta_de_red", { p_estado_hash: huella(boleto), p_navegador_hash: huella(navegador) });
+
+  async function guardar(viaje: Viaje, cuentas: Cuenta[], valor = nuevaLlave(), deMeta: Fila = {}): Promise<LlaveGuardada> {
+    const id = randomUUID();
+    const cifrada = cofre.cifrarLlave(new cofre.Llave(valor), { fila: id, tienda: viaje.tienda, red: viaje.red }, entorno(1));
+    await servidor("guardar_llave_de_red", {
+      p_intento_id: viaje.intento, p_llave_id: id, p_llave_cifrada: cifrada, p_permisos: ["mensajes"],
+      p_opciones: JSON.stringify(cuentas), p_comprobante_hash: huella(viaje.comprobante), ...deMeta,
+    });
+    return { id, valor, cifrada };
+  }
+
+  /** Hasta que Meta regresa: falta guardar la llave. */
+  async function deVuelta(tienda: string, red: Red, superficie?: Superficie): Promise<Viaje> {
+    const viaje = await empezar(tienda, red, superficie);
+    assert.ok(await abrir(viaje));
+    assert.ok(await volver(viaje));
+    return viaje;
+  }
+
+  /** Hasta donde la tienda elige cuenta y confirma. */
+  async function hastaConfirmar(tienda: string, red: Red, cuentas: Cuenta[], superficie?: Superficie) {
+    const viaje = await deVuelta(tienda, red, superficie);
+    return { viaje, llave: await guardar(viaje, cuentas) };
+  }
+
+  const terminar = (viaje: Pick<Viaje, "tienda" | "comprobante">, cuenta: string) =>
+    servidor<string>("terminar_conexion_de_red", {
+      p_negocio_id: viaje.tienda, p_comprobante_hash: huella(viaje.comprobante), p_cuenta_id: cuenta,
+    });
+
+  async function conectar(tienda: string, red: Red, cuenta: Cuenta, superficie?: Superficie) {
+    const { viaje, llave } = await hastaConfirmar(tienda, red, [cuenta], superficie);
+    return { viaje, llave, canal: await terminar(viaje, cuenta.cuenta_id) };
+  }
+
+  return {
+    servidor, persona, empezar, abrir, volver, deVuelta, guardar, hastaConfirmar, terminar, conectar,
+    ver: (quien: string, comprobante: string) => persona<Fila | null>(quien, "ver_conexion_de_red", { p_comprobante_hash: huella(comprobante) }),
+    cancelar: (navegador: string) => servidor<boolean>("cancelar_conexion_de_red", { p_navegador_hash: huella(navegador) }),
+    leer: (red: Red, canal: string, tienda: string) =>
+      servidor<LlaveLeida | null>("leer_llave_de_red", { p_red: red, p_canal_id: canal, p_negocio_id: tienda }),
+    anotar: (llave: string, conexion: string | null) => servidor<boolean>("anotar_conexion_de_red", { p_llave_id: llave, p_conexion: conexion }),
+    desconectar: (quien: string, red: Red, canal: string) => persona<boolean>(quien, "desconectar_mi_red", { p_red: red, p_canal_id: canal }),
+    vencer: () => servidor("vencer_conexiones_de_red"),
+  };
+}
+
+// --- Los avisos de Meta ---
+
+/** Un mensaje de Instagram como lo manda Meta, con su firma. */
+export function avisoDeInstagram(secreto: string, cuenta: string, mid: string, cuando = Date.now()) {
+  const cuerpo = JSON.stringify({
+    object: "instagram",
+    entry: [{ id: cuenta, time: cuando, messaging: [{
+      sender: { id: "900000000000001" }, recipient: { id: cuenta }, timestamp: cuando, message: { mid, text: "Hola" },
+    }] }],
+  });
+  return { firma: `sha256=${createHmac("sha256", secreto).update(cuerpo).digest("hex")}`, cuerpo };
+}

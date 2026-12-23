@@ -670,6 +670,18 @@ jobs:
       - name: WhatsApp desde el telefono, ediciones y mensajes eliminados
         run: pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts
 
+      # La base de Mis redes (20261228000000): cada paso lo da solo quien debe, una cuenta es de una sola tienda, la
+      # llave entra cifrada y se tira en cuanto sobra, y lo que el equipo ya conecto sigue igual.
+      - name: Conexiones de Mis redes
+        run: pnpm exec tsx scripts/test-redes-del-vendedor-sql.ts
+
+      # Las mismas conexiones cuando dos cosas pasan a la vez, que PGlite no puede ver. En el PostgreSQL que ya encendio
+      # el paso de metricas con dos conexiones, en su propia base.
+      - name: Conexiones de Mis redes con dos conexiones a la vez
+        run: |
+          createdb --template=template0 --encoding=UTF8 redes
+          PGDATABASE=redes pnpm exec tsx scripts/test-redes-dos-conexiones.ts
+
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos
       # scripts es node:test; cada uno sale distinto de 0 al primer fallo. Las
