@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type Ref } from "react";
 import Link from "next/link";
 import { AlertCircle, AlertTriangle, Check, ChevronDown, Loader2, MessageCircle, Pause, X } from "lucide-react";
 import { IconoRed } from "@/components/profile/iconos-redes";
@@ -26,16 +26,16 @@ import { PreguntaDesconectar } from "./pregunta-desconectar";
  * Alto mínimo y no fijo: con la letra del sistema al doble, el texto pasa a dos
  * renglones. Y `aria-disabled`, no `disabled`: mientras contesta, el foco se queda.
  */
-const BOTON =
+export const BOTON =
   "inline-flex min-h-12 w-full flex-wrap items-center justify-center gap-x-2 rounded-2xl px-2 py-3 text-center text-sm font-semibold " +
   "aria-disabled:cursor-not-allowed aria-disabled:opacity-60";
 /** El texto junto a un icono: si una palabra no cabe a su lado, baja de renglón en vez de partirse. */
 const JUNTO_A_UN_ICONO = "min-w-0 flex-1 basis-32";
 /** Lleno: a esa red le falta algo. De contorno: se puede dejar como está. */
-const LLENO = "bg-brand text-white";
-const DE_CONTORNO = "border border-[color:var(--border)] bg-[color:var(--card-2)] text-[color:var(--fg)]";
+export const LLENO = "bg-brand text-white";
+export const DE_CONTORNO = "border border-[color:var(--border)] bg-[color:var(--card-2)] text-[color:var(--fg)]";
 
-const GIRANDO = "shrink-0 animate-spin motion-reduce:animate-none";
+export const GIRANDO = "shrink-0 animate-spin motion-reduce:animate-none";
 
 const EN_CURSO: Record<AccionDeRed, string> = {
   conectar: "Conectando…",
@@ -66,6 +66,19 @@ function MarcaDeEstado({ tono }: { tono: TonoDeEstado }) {
     case "neutro":
       return null;
   }
+}
+
+/** Por qué no se pudo, junto a lo que se tocó. */
+export function AvisoDeRed({ texto, className, ref }: { texto: string; className?: string; ref?: Ref<HTMLDivElement> }) {
+  return (
+    <div ref={ref} role="alert" className={cn("scroll-mb-[calc(env(safe-area-inset-bottom)+0.5rem)] space-y-3 rounded-xl bg-[color:var(--card-2)] p-3", className)}>
+      <p className="flex flex-wrap items-start gap-x-2">
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--danger)]" aria-hidden />
+        <span className={JUNTO_A_UN_ICONO}>{texto}</span>
+      </p>
+      <BotonActualizar mensaje={texto} />
+    </div>
+  );
 }
 
 export function FilaDeRed({ conexion, acciones }: { conexion: ConexionDeRed; acciones: AccionesDeRedes }) {
@@ -128,6 +141,7 @@ export function FilaDeRed({ conexion, acciones }: { conexion: ConexionDeRed; acc
           setError(respuesta.error);
           return;
         }
+        if ("abierta" in respuesta) return;
         if (accion === "comprobar" && respuesta.conexion.estado === actual.estado) setNota(SIGUE_IGUAL);
         if (accion !== "comprobar") setAbiertas(false);
         cuidarFocoRef.current = true;
@@ -220,15 +234,7 @@ export function FilaDeRed({ conexion, acciones }: { conexion: ConexionDeRed; acc
         )}
       </div>
 
-      {error && (
-        <div ref={errorRef} role="alert" className="mt-3 scroll-mb-[calc(env(safe-area-inset-bottom)+0.5rem)] space-y-3 rounded-xl bg-[color:var(--card-2)] p-3">
-          <p className="flex flex-wrap items-start gap-x-2">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--danger)]" aria-hidden />
-            <span className={JUNTO_A_UN_ICONO}>{error}</span>
-          </p>
-          <BotonActualizar mensaje={error} />
-        </div>
-      )}
+      {error && <AvisoDeRed ref={errorRef} texto={error} className="mt-3" />}
       <div role="status">
         {enCurso && <span className="sr-only">{EN_CURSO[enCurso]} {nombre}</span>}
         {nota && <p className="mt-3">{nota}</p>}

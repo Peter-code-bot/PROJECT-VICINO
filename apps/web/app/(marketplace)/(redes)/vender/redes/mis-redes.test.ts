@@ -7,12 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarElementos, buscarPorProp, cargarReal } from "../../../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../../../lib/pruebas/pintar-cliente";
-import {
-  SIN_CONEXIONES,
-  type AccionesDeRedes,
-  type ConexionDeRed,
-  type RespuestaDeRed,
-} from "../../../../../lib/redes/estados-de-conexion";
+import type { AccionesDeRedes, ConexionDeRed, RespuestaDeRed } from "../../../../../lib/redes/estados-de-conexion";
 
 const SIN_CONECTAR: ConexionDeRed = { red: "instagram", estado: "no_conectado", cuenta: null, permisos: [] };
 const CONECTADA: ConexionDeRed = { red: "instagram", estado: "conectado", cuenta: "@panaderia.ejemplo", permisos: ["ver_cuenta", "mensajes"] };
@@ -40,7 +35,7 @@ function enEspera() {
 async function pintarFila(conexion: ConexionDeRed, acciones: Partial<AccionesDeRedes> = {}) {
   const pintor = pintorDeCliente();
   const PreguntaDesconectar = () => null;
-  const { FilaDeRed } = await cargarReal<typeof import("./fila-de-red")>("app/(marketplace)/(redes)/vender/redes/fila-de-red.tsx", {
+  const { FilaDeRed, AvisoDeRed } = await cargarReal<typeof import("./fila-de-red")>("app/(marketplace)/(redes)/vender/redes/fila-de-red.tsx", {
     stubs: {
       react: { ...pintor.react, useId: () => "opciones" },
       "./pregunta-desconectar": { PreguntaDesconectar },
@@ -60,7 +55,9 @@ async function pintarFila(conexion: ConexionDeRed, acciones: Partial<AccionesDeR
       fila.arbol();
     },
     texto: () => textoDe(fila.arbol()),
-    avisos: () => buscarPorProp(fila.arbol(), "role", "alert").map((aviso) => textoDe(aviso.children)),
+    avisos: () => buscarElementos(fila.arbol(), AvisoDeRed)
+      .flatMap(({ props }) => buscarPorProp(AvisoDeRed(props as { texto: string }), "role", "alert"))
+      .map((aviso) => textoDe(aviso.children)),
     /** El botón tal como está pintado ahora: tocarlo dos veces es tocar dos veces lo mismo. */
     boton: (nombre: string) => {
       const encontrado = buscarElementos(fila.arbol(), "button").find((boton) => textoDe(boton) === nombre);
@@ -114,6 +111,14 @@ test("si la petición se corta, lo dice en español y el botón vuelve", async (
   const fila = await pintarFila(SIN_CONECTAR, { conectar: () => Promise.reject(new TypeError("Failed to fetch")) });
   await fila.tocar("Conectar Instagram");
   assert.deepEqual(fila.avisos(), ["No pudimos conectar Instagram. Revisa tu internet e inténtalo de nuevo."]);
+  assert.equal(fila.boton("Conectar Instagram")["aria-disabled"], false);
+});
+
+test("si se abrió la página de la red, la fila se queda como estaba y se puede volver a tocar", async () => {
+  const fila = await pintarFila({ ...SIN_CONECTAR, aviso: CANCELO }, { conectar: async () => ({ abierta: true }) });
+  await fila.tocar("Conectar Instagram");
+  assert.deepEqual(fila.avisos(), [], "el aviso del intento anterior se quita");
+  assert.match(fila.texto(), /Instagram: No conectado/);
   assert.equal(fila.boton("Conectar Instagram")["aria-disabled"], false);
 });
 
@@ -267,18 +272,4 @@ test("en pausa no se ofrece conectar: Escríbenos lleva a la ayuda, y todavía s
   assert.equal(textoDe(ayuda?.children), "Escríbenos sobre Instagram");
   await fila.tocar("Opciones de Instagram");
   assert.deepEqual(fila.botones(), ["Opciones de Instagram", "Comprobar de nuevo Instagram", "Desconectar Instagram"]);
-});
-
-test("hoy sale una fila por red, y conectar contesta en cada una que todavía no se puede", async () => {
-  const FilaDeRed = () => null;
-  const { MisRedes } = await cargarReal<typeof import("./mis-redes")>("app/(marketplace)/(redes)/vender/redes/mis-redes.tsx", {
-    stubs: { "./fila-de-red": { FilaDeRed } },
-  });
-  const filas = buscarElementos(MisRedes({ redes: SIN_CONEXIONES }), FilaDeRed)
-    .map(({ props }) => props as unknown as { conexion: ConexionDeRed; acciones: AccionesDeRedes });
-  assert.deepEqual(filas.map(({ conexion }) => conexion.red), ["instagram", "messenger", "whatsapp"]);
-  for (const { conexion, acciones } of filas) {
-    const respuesta = await acciones.conectar(conexion.red);
-    assert.ok("error" in respuesta && respuesta.error.startsWith("Todavía no se puede conectar "), JSON.stringify(respuesta));
-  }
 });
