@@ -57,17 +57,19 @@ interface Lectura {
   ventas?: Fila[] | RespuestaFalsa;
   /** Lo que da la base de las publicaciones que ya no se pueden leer. Sin esto, todavia no tiene la funcion. */
   ocultas?: RespuestaFalsa;
+  /** true si hay un bloqueo entre las dos personas, en cualquier sentido. */
+  vetado?: RespuestaFalsa;
   /** Para mirar lo que se pidio y lo que se reporto. */
   peticiones?: Peticion[];
   sentry?: ReturnType<typeof sentryEspia>;
 }
 
-async function pintar(ruta: string, { filas = [], error, quien = COMPRADOR, ventas = [], ocultas, peticiones = [], sentry = sentryEspia() }: Lectura): Promise<string> {
+async function pintar(ruta: string, { filas = [], error, quien = COMPRADOR, ventas = [], ocultas, vetado = { status: 200, body: false }, peticiones = [], sentry = sentryEspia() }: Lectura): Promise<string> {
   const { cliente } = crearSupabaseFalso({
     usuario: quien,
     tablas: { appointments: filas, ...(Array.isArray(ventas) && { sale_confirmations: ventas }) },
     errores: { ...(error && { appointments: error }), ...(!Array.isArray(ventas) && { sale_confirmations: ventas }) },
-    ...(ocultas && { rpc: { publicaciones_de_mis_citas: () => ocultas } }),
+    rpc: { autor_vetado_para_mi: () => vetado, ...(ocultas && { publicaciones_de_mis_citas: () => ocultas }) },
     alPedir: (peticion) => { peticiones.push(peticion); return undefined; },
   });
   const { default: Pagina } = await cargarReal<{ default: (props: { params: Promise<{ id: string }> }) => Promise<ReactElement> }>(ruta, {
@@ -136,6 +138,28 @@ test("si la publicacion en pausa no tiene direccion, hay que preguntarla", async
   assert.match(html, /Corte de prueba/);
   assert.match(html, /Escríbele al vendedor para confirmar el lugar\./);
   assert.doesNotMatch(html, /Ubicación/);
+});
+
+test("con un bloqueo de por medio, no manda a escribirle a quien ya no puede escribirle", async () => {
+  a("09:00");
+  const bloqueo: RespuestaFalsa = { status: 200, body: true };
+  const peticiones: Peticion[] = [];
+  const html = await detalle({ filas: EN_PAUSA, vetado: bloqueo, peticiones });
+  assert.deepEqual(peticiones.filter(({ recurso }) => recurso === "rpc/autor_vetado_para_mi").map(({ cuerpo }) => cuerpo), [{ p_autor: VENDEDOR.id }]);
+  assert.doesNotMatch(html, /Escríbele/);
+  assert.match(html, /Si no sabes el lugar, puedes cancelar la cita\./);
+  // No dice que hay un bloqueo: podría ser de la otra persona.
+  assert.doesNotMatch(html, /bloque|suspend/i);
+  // Ya empezada no se puede cancelar.
+  a("17:30");
+  assert.doesNotMatch(await detalle({ filas: EN_PAUSA, vetado: bloqueo }), /Escríbele|cancelar/);
+});
+
+test("si no se sabe si hay bloqueo, dice lo de siempre y se reporta", async () => {
+  a("09:00");
+  const sentry = sentryEspia();
+  assert.match(await detalle({ filas: EN_PAUSA, vetado: FALLO, sentry }), /Escríbele al vendedor para confirmar el lugar\./);
+  assert.equal(sentry.captureException.llamadas.length, 1);
 });
 
 test("solo pregunta por las citas que llegaron sin publicacion", async () => {
