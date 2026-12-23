@@ -768,7 +768,12 @@ export async function deleteProduct(id: string) {
   redirect(RETORNO_PUBLICACION, RedirectType.replace);
 }
 
-export async function toggleProductStatus(id: string, newStatus: "disponible" | "pausado") {
+/** Los que se ponen con un toque. Borrar va por deleteProduct. */
+const ESTADOS_DE_UN_TOQUE = ["disponible", "pausado", "agotado"] as const;
+
+export async function toggleProductStatus(id: string, newStatus: (typeof ESTADOS_DE_UN_TOQUE)[number]) {
+  if (!ESTADOS_DE_UN_TOQUE.includes(newStatus)) return { error: "No se pudo cambiar la publicación. Intenta de nuevo." };
+
   const supabase = await createClient();
 
   const {
@@ -786,7 +791,7 @@ export async function toggleProductStatus(id: string, newStatus: "disponible" | 
   // (update_profile_and_pause_products) y el aviso promete que no se vuelven a
   // ver hasta reactivarlo, pero el menu de la ficha las mostraba igual con el
   // modo apagado. La base tambien lo exige (policy de UPDATE, migracion
-  // 20261108190000); esto da el motivo en palabras. Pausar no lo necesita.
+  // 20261108190000); esto da el motivo en palabras. Pausar o agotar no lo necesita.
   if (newStatus === "disponible") {
     const { data: perfil, error: errorPerfil } = await supabase
       .from("profiles")
