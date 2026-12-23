@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { cargarReal, espia } from "../../lib/pruebas/cargar-real";
+import { cargarReal, espia, sentryEspia } from "../../lib/pruebas/cargar-real";
 import { textoDe } from "../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso, type Fila, type RespuestaFalsa } from "../../lib/pruebas/supabase-falso";
 
@@ -44,8 +44,10 @@ async function resumen({ perfil = PERFIL, chats = [], porConfirmar = [], complet
       },
       errores,
     });
+    const sentry = sentryEspia();
     const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactElement> }>("app/seller/page.tsx", {
       stubs: {
+        "@sentry/nextjs": sentry,
         "next/navigation": { redirect: espia(), useRouter: () => ({}) },
         "@/lib/supabase/server": { createClient: async () => cliente },
       },
@@ -59,7 +61,8 @@ async function resumen({ perfil = PERFIL, chats = [], porConfirmar = [], complet
         .filter((filtros) => !estatus || filtros.get("status") === `eq.${estatus}`)
         .map((filtros) => filtros.get(columna))
         .find(Boolean);
-    return { html, pedido };
+    const reportes = sentry.captureException.llamadas.map(([, contexto]) => (contexto?.tags as { surface?: string }).surface);
+    return { html, pedido, reportes };
   } finally {
     mock.timers.reset();
   }
@@ -122,11 +125,18 @@ test("de noche en Puebla, cuando el servidor ya va en el día siguiente, hoy sig
   assert.match((await resumen({ ahora: noche, citas: [cita("a1", "2026-12-23", "09:00:00", "10:00:00")] })).html, /Cita mañana a las 9:00 a\.m\./);
 });
 
-for (const tabla of ["chats", "appointments", "sale_confirmations"]) {
-  test(`si no se puede leer ${tabla}, no se calla`, async () => {
-    await assert.rejects(resumen({ errores: { [tabla]: CAIDA } }), { code: "57014" });
-  });
-}
+test("si no se puede leer lo que espera, lo dice ahí y el resto del panel sigue", async () => {
+  for (const tabla of ["chats", "appointments"]) {
+    const { html, reportes } = await resumen({ errores: { [tabla]: CAIDA } });
+    assert.match(html, /No pudimos cargar lo que te espera/);
+    assert.match(html, /Mes Actual/);
+    assert.deepEqual(reportes, ["seller-te-esperan"]);
+  }
+});
+
+test("un fallo en las cifras del panel sigue siendo un fallo: no se enseñan ceros", async () => {
+  await assert.rejects(resumen({ errores: { sale_confirmations: CAIDA } }), { code: "57014" });
+});
 
 test("sin reseñas no enseña un cero como calificación", async () => {
   const { html } = await resumen();
@@ -145,6 +155,10 @@ test("las ventas sin calificar se cuentan en singular y en plural", async () => 
   assert.match((await resumen()).html, /Estás al día con tus calificaciones/);
   assert.match((await resumen({ completadas: [venta("v1")] })).html, /Tienes una venta sin calificar\./);
   assert.match((await resumen({ completadas: [venta("v1"), venta("v2")] })).html, /Tienes 2 ventas sin calificar\./);
+});
+
+test("no promete beneficios que la app no da", async () => {
+  assert.doesNotMatch((await resumen()).html, /beneficio/i);
 });
 
 test("explica cómo se ganan los puntos", async () => {

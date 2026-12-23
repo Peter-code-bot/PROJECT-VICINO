@@ -52,6 +52,8 @@ globalThis.AsyncLocalStorage ??= AsyncLocalStorage;
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = resolve(raiz, "apps/web");
 const req = createRequire(resolve(web, "package.json"));
+// next.config.ts lee public/offline.html desde la carpeta de la app, que es donde Next lo carga.
+process.chdir(web);
 const { unstable_getResponseFromNextConfig, getRedirectUrl } = req("next/experimental/testing/server");
 
 const APEX = "vicinomarket.com";

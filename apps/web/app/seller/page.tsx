@@ -1,5 +1,8 @@
+import * as Sentry from "@sentry/nextjs";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { CatalogQueryState } from "@/components/shared/catalog-query-state";
+import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { createClient } from "@/lib/supabase/server";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { periodoEnCdmx } from "@/lib/rankings/periodos";
@@ -67,7 +70,11 @@ export default async function SellerOverviewPage() {
       .throwOnError()
       .eq("reviewer_id", user.id)
       .eq("review_type", "seller_to_buyer"),
-    cargarPendientes(supabase, user.id),
+    // Es un añadido: si no se puede leer, se dice ahí y el resto del panel sigue.
+    cargarPendientes(supabase, user.id).catch((error: unknown) => {
+      Sentry.captureException(error, { tags: { surface: "seller-te-esperan" } });
+      return catalogFailure(error);
+    }),
   ]);
 
   const monthTotal = monthlySales?.reduce((sum, s) => sum + Number(s.precio_acordado), 0) ?? 0;
@@ -96,7 +103,9 @@ export default async function SellerOverviewPage() {
         <p className="text-sm text-[color:var(--fg-muted)] truncate">Resumen de tu actividad y métricas de ventas</p>
       </div>
 
-      <TeEsperan pendientes={pendientes} />
+      {Array.isArray(pendientes)
+        ? <TeEsperan pendientes={pendientes} />
+        : <CatalogQueryState failure={pendientes} section="lo que te espera" />}
 
       <SiguientePaso vendedorId={user.id} activas={activeListings ?? 0} sinVerse={inactiveListings ?? 0} />
 
@@ -164,7 +173,7 @@ export default async function SellerOverviewPage() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="font-heading font-bold text-base sm:text-lg text-[color:var(--fg)]">Nivel de Confianza</h2>
-            <p className="text-xs sm:text-sm text-[color:var(--fg-muted)]">Gana puntos para desbloquear beneficios</p>
+            <p className="text-xs sm:text-sm text-[color:var(--fg-muted)]">Gana puntos y sube de nivel</p>
           </div>
           <span className="shrink-0 text-xs sm:text-sm font-bold bg-transparent px-3.5 py-1 rounded-full border border-[color:var(--border)] text-[color:var(--fg)]">
             {profile?.trust_points ?? 0} pts
