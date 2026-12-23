@@ -11,6 +11,9 @@ import { Plus } from "lucide-react";
 
 export const metadata = { title: "Mis publicaciones" };
 
+/** Una disponible no necesita letrero. */
+const LETRERO: Record<string, string | undefined> = { pausado: "En pausa", agotado: "Agotada", borrador: "Borrador" };
+
 export default async function ListingsPage() {
   const supabase = await createClient();
   const {
@@ -23,7 +26,7 @@ export default async function ListingsPage() {
   // porque este listing no muestra label de categoria (solo el href).
   const { data: products, error: productsError } = await supabase
     .from("products_services")
-    .select("id, titulo, precio, modo_precio, estatus, categoria, slug, ventas_count, vistas_count, created_at, product_categories(is_primary, categories(slug))")
+    .select("id, titulo, precio, modo_precio, estatus, categoria, slug, ventas_count, created_at, product_categories(is_primary, categories(slug))")
     .eq("creador_id", user.id)
     .neq("estatus", "eliminado")
     .order("created_at", { ascending: false });
@@ -55,6 +58,7 @@ export default async function ListingsPage() {
           {products.map((p) => {
             const estatus = p.estatus;
             if (estatus === null) return null;
+            const vendidas = p.ventas_count ?? 0;
 
             return (
               <div
@@ -86,6 +90,16 @@ export default async function ListingsPage() {
                       </>
                     )}
                   </div>
+                  {(LETRERO[estatus] || vendidas > 0) && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[color:var(--fg-muted)]">
+                      {LETRERO[estatus] && (
+                        <span className="rounded-[var(--r-pill)] bg-[color:var(--bg-elev-2)] px-2 py-0.5 font-semibold text-[color:var(--fg)]">
+                          {LETRERO[estatus]}
+                        </span>
+                      )}
+                      {vendidas > 0 && <span>{vendidas === 1 ? "1 vendida" : `${vendidas} vendidas`}</span>}
+                    </div>
+                  )}
                 </div>
                 <div className="shrink-0 pl-2">
                   <ListingActions id={p.id} estatus={estatus} />
@@ -101,6 +115,12 @@ export default async function ListingsPage() {
           <p className="text-sm text-[color:var(--fg-muted)]">
             Publica tu primer producto o servicio
           </p>
+          <Link
+            href="/vender?from=%2Fseller%2Flistings"
+            className="mt-2 inline-flex min-h-11 items-center justify-center rounded-[var(--r-pill)] bg-[color:var(--fg)] px-5 text-sm font-semibold text-[color:var(--bg)] transition-opacity hover:opacity-90"
+          >
+            Publicar
+          </Link>
         </div>
       )}
     </div>
