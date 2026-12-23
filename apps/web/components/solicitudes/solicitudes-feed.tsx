@@ -165,6 +165,15 @@ export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId, esVend
   const openCollection = (category: Category | null) => { setFreshCollection(true); router.push(requestCollectionURL(pathname, new URLSearchParams(search.toString()), category?.slug ?? null), { scroll: false }); };
   const closeCollection = () => router.push(requestCollectionURL(pathname, new URLSearchParams(search.toString()), null, true), { scroll: false });
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Llega del buscador cuando no hubo resultados: abre la hoja con eso ya escrito.
+  const pedido = search.get("pedir");
+  const cerrarHoja = () => {
+    setDrawerOpen(false);
+    if (pedido === null) return;
+    const resto = new URLSearchParams(search.toString());
+    resto.delete("pedir");
+    window.history.replaceState(null, "", `${pathname}?${resto}`);
+  };
   const [revision, setRevision] = useSessionUI(`request-revision:${userId}`, 0);
   const hasLocation = userLat !== null && userLng !== null;
   const zoneKey = `${userId}:${userLat}:${userLng}:${radiusMeters}:${revision}`;
@@ -182,6 +191,6 @@ export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId, esVend
     </div>
     {/* FAB de vidrio de glisse: 56 px en el mismo sitio de siempre (globals.css, .boton-flotante-vidrio). */}
     {userId && <Button onClick={() => setDrawerOpen(true)} icon={<Plus aria-hidden="true" strokeWidth={2.5} />} aria-label="Crear solicitud" data-interaccion-control="abrir_crear_solicitud" className="boton-flotante-vidrio" />}
-    {drawerOpen && <CreateRequestDrawer onClose={() => setDrawerOpen(false)} onCreated={() => { setDrawerOpen(false); setRevision(revision+1); }} />}
+    {userId && (drawerOpen || pedido !== null) && <CreateRequestDrawer tituloInicial={pedido ?? ""} onClose={cerrarHoja} onCreated={() => { cerrarHoja(); setRevision(revision+1); }} />}
   </div>;
 }
