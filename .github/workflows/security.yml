@@ -660,6 +660,10 @@ jobs:
       - name: Etiquetas y recordatorio por cliente
         run: pnpm exec tsx scripts/test-fichas-de-cliente-sql.ts
 
+      # Avisos de una venta por confirmar (20261227000300): recordatorio a quien falta y aviso de vencida a las dos, una vez.
+      - name: Avisos de una venta por confirmar
+        run: pnpm exec tsx scripts/test-avisos-de-venta-por-confirmar-sql.ts
+
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos
       # scripts es node:test; cada uno sale distinto de 0 al primer fallo. Las

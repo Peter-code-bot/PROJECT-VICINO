@@ -3913,6 +3913,8 @@ export type Database = {
       }
       sale_confirmations: {
         Row: {
+          aviso_por_vencer_at: string | null
+          aviso_vencida_at: string | null
           buyer_confirmed: boolean | null
           buyer_confirmed_at: string | null
           buyer_id: string
@@ -3943,6 +3945,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          aviso_por_vencer_at?: string | null
+          aviso_vencida_at?: string | null
           buyer_confirmed?: boolean | null
           buyer_confirmed_at?: string | null
           buyer_id: string
@@ -3972,6 +3976,8 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          aviso_por_vencer_at?: string | null
+          aviso_vencida_at?: string | null
           buyer_confirmed?: boolean | null
           buyer_confirmed_at?: string | null
           buyer_id?: string
@@ -5096,6 +5102,10 @@ export type Database = {
       autor_vetado_para_mi: { Args: { p_autor: string }; Returns: boolean }
       avanzar_alta_vendedor: { Args: { p_paso?: string }; Returns: string }
       avisar_recordatorios_de_cliente: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      avisar_ventas_por_confirmar: {
         Args: Record<PropertyKey, never>
         Returns: number
       }
