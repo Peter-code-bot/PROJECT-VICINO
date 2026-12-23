@@ -81,7 +81,7 @@ async function abrirEstadisticas(behavior: ReportResult, ventas: Fila[]) {
 type Dia = { date: string; ventas: number };
 const diasConVentas = (graficas?: Record<string, unknown>) => (graficas?.dailyData as Dia[]).filter(({ ventas }) => ventas > 0);
 
-/** El reporte de una cuenta fuera del piloto: «disponible», con las ventas sin medir. */
+/** Un reporte «disponible» sin las ventas, como el que recibía quien vende fuera del piloto hasta 20261223120000. */
 function reporteSinVentas(): ReportResult {
   const report = syntheticBehaviorReport();
   return { estado: "disponible", report: { ...report, resumen: { ...report.resumen, ventas: { estado: "sin_medicion" } } } };
@@ -90,7 +90,7 @@ function reporteSinVentas(): ReportResult {
 const UNA_VENTA = [venta("2026-12-10T18:00:00+00:00", "Pan de muerto")];
 const SIN_VENTAS_EN_EL_REPORTE: Array<[string, ReportResult]> = [
   ["panel apagado", { estado: "desactivado" }],
-  ["cuenta fuera del piloto", reporteSinVentas()],
+  ["reporte sin las ventas", reporteSinVentas()],
   ["reporte con error", { estado: "error" }],
   ["reporte sin acceso", { estado: "sin_acceso" }],
 ];
