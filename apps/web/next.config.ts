@@ -396,13 +396,17 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   turbopack: {},
   // Vercel conserva la cache de webpack entre despliegues. Next la tira si cambia
-  // este archivo, pero no si cambia «browserslist» (package.json): sin esto se
-  // publica lo que ya estaba compilado para los navegadores de antes.
+  // este archivo, pero no si cambia «browserslist» (package.json) ni si una
+  // libreria se parcha sin cambiar de version (pnpm-lock.yaml guarda la huella de
+  // cada parche): sin esto se publica lo que ya estaba compilado.
   webpack: (config) => ({
     ...config,
     cache: config.cache && {
       ...config.cache,
-      buildDependencies: { ...config.cache.buildDependencies, navegadores: [path.join(process.cwd(), "package.json")] },
+      buildDependencies: {
+        ...config.cache.buildDependencies,
+        vicino: ["package.json", "../../pnpm-lock.yaml"].map((archivo) => path.join(process.cwd(), archivo)),
+      },
     },
   }),
   // VERCEL_GIT_COMMIT_SHA no es NEXT_PUBLIC_, asi que el navegador no la ve.
