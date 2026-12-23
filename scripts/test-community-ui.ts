@@ -21,6 +21,7 @@ async function main() {
     "@/lib/haptics": "export const hapticLight=async()=>{};export const hapticMedium=async()=>{};export const hapticSelection=async()=>{};",
     "@/lib/geo/location-storage": "export const readLocation=()=>null;",
     "@/hooks/useGeolocation": "export const useGeolocation=()=>({state:{status:'idle'},request:()=>{}});",
+    "@/components/home/hoja-de-zona": "export const ElegirZona=()=>null;",
     "./muro-comunidad": "export const MuroComunidad=()=>null;",
     "./post-card": `export function PostCard({post,onGuardada,onCambio}){return <article><p>{post.cuerpo}</p><button onClick={()=>{window.fixture.saved=window.fixture.saved.filter(item=>item.id!==post.id);onCambio(post.id,{guardada:false});onGuardada(post.id,false);}}>Quitar de guardadas</button></article>;}`,
     "@/app/(marketplace)/comunidades/acciones-muro": `export const cargarPublicacionesGuardadas=async({limit,cursor})=>{

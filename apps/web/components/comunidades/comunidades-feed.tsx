@@ -6,6 +6,7 @@ import { ArrowRight, Clock, LocateFixed, Loader2, Plus, Users, MapPin } from "lu
 import { Button } from "glisse";
 import { formatRelativeTime } from "@vicino/shared";
 import { useGeolocation } from "@/hooks/useGeolocation";
+import { ElegirZona } from "@/components/home/hoja-de-zona";
 import { cargarDescubrir, cancelarSolicitud } from "@/app/(marketplace)/comunidades/actions";
 import { tiempoQueFalta } from "@/lib/comunidades/errores";
 import { esFalloDeRed } from "@/lib/net/fallo-de-red";
@@ -372,18 +373,21 @@ export function ComunidadesFeed({
             {lat === null || lng === null ? (
               <EstadoVacio
                 icono={<MapPin className="h-7 w-7" />}
-                titulo="Activa tu ubicación"
-                texto="Las comunidades se ordenan por cercanía. Solo usamos tu zona aproximada."
+                titulo="Dinos dónde estás"
+                texto="Las comunidades se ordenan por cercanía. Usa tu ubicación o elige tu zona a mano; solo usamos tu zona aproximada."
               >
-                <button
-                  type="button"
-                  onClick={pedirGeo}
-                  disabled={geo.status === "loading"}
-                  className="inline-flex h-11 items-center gap-2 rounded-full bg-[color:var(--fg)] px-5 text-[14px] font-semibold text-[color:var(--bg)] transition-all hover:opacity-90 disabled:opacity-60"
-                >
-                  {geo.status === "loading" ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}
-                  Usar mi ubicación
-                </button>
+                <div className="flex flex-wrap justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={pedirGeo}
+                    disabled={geo.status === "loading"}
+                    className="inline-flex h-12 items-center gap-2 rounded-xl bg-[color:var(--fg)] px-6 text-base font-semibold text-[color:var(--bg)] transition-all hover:opacity-90 disabled:opacity-60"
+                  >
+                    {geo.status === "loading" ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}
+                    Usar mi ubicación
+                  </button>
+                  <ElegirZona />
+                </div>
                 {geo.status === "error" && <p className="mt-2 text-xs text-destructive">{geo.message}</p>}
               </EstadoVacio>
             ) : cargandoCercanas ? (

@@ -15,6 +15,7 @@ import { ChatUnreadProvider } from "@/components/layout/chat-unread-provider";
 import { NotificationUnreadProvider } from "@/components/layout/notification-unread-provider";
 import { FavoritesProvider } from "@/components/layout/favorites-provider";
 import { MuroSesionProvider } from "@/components/auth/muro-sesion";
+import { HojaDeZona } from "@/components/home/hoja-de-zona";
 import { RegistroCuentaActiva } from "@/components/cuentas/registro-cuenta-activa";
 import { createClient } from "@/lib/supabase/server";
 
@@ -257,6 +258,7 @@ export default async function MarketplaceLayout({
             <BottomNav isVendedor={isVendedor} />
           </div>
         </div>
+        <HojaDeZona />
         </MuroSesionProvider>
         </FavoritesProvider>
       </NotificationUnreadProvider>
