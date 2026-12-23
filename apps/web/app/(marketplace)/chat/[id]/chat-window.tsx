@@ -44,7 +44,9 @@ import { BotonActualizar } from "@/components/shared/boton-actualizar";
 // El Button de components/ui; el de glisse (arriba) es el de la cabecera.
 import { Button as UiButton } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { cortarTexto } from "@/lib/cortar-texto";
+import { leerConfianza } from "@/lib/perfil/confianza";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { rutaDeFicha } from "@/lib/navigation/ruta-de-ficha";
 import { posterUrl } from "@/lib/video-thumbnail";
@@ -108,7 +110,7 @@ export interface ChatWindowProps {
   inquiryProduct?: { id: string; titulo: string } | null;
   currentUserId: string;
   isBuyer: boolean;
-  otherUser: { id: string; nombre: string; foto: string | null; trust_level: string } | null;
+  otherUser: { id: string; nombre: string; foto: string | null; trust_level: string; is_verified?: boolean | null } | null;
   product: ProductoChat | null;
   productRevision: number;
   initialMessages: Message[];
@@ -918,15 +920,20 @@ export function ChatWindow({
     })();
   }
 
-  const etiquetaDelPerfil = publicProfileName(otherUser) ? `Ver perfil de ${nombreDelOtro}` : "Perfil de usuario";
+  const { verificada } = leerConfianza(otherUser);
+  // El nombre del enlace tapa lo que lleva dentro: el sello se dice aqui.
+  const etiquetaDelPerfil = publicProfileName(otherUser)
+    ? `Ver perfil ${verificada ? "verificado " : ""}de ${nombreDelOtro}`
+    : "Perfil de usuario";
   // El avatar, el nombre y el producto del encabezado. Con la cuenta activa son
   // el enlace al perfil; en el chat de otra cuenta, un boton que pide cambiar.
   const contacto = (
     <>
       <UserAvatar src={otherUser?.foto} name={nombreDelOtro} size="sm" />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-[color:var(--fg)]">
-          {nombreDelOtro}
+        <p className="flex items-center gap-1 text-sm font-semibold text-[color:var(--fg)]">
+          <span className="truncate">{nombreDelOtro}</span>
+          {verificada && <SelloVerificado className="h-3.5 w-3.5" nombre={null} />}
         </p>
         {product && (
           <p className="truncate text-xs text-[color:var(--fg-muted)]">
