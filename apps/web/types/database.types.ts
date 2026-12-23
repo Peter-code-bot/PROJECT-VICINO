@@ -6226,6 +6226,7 @@ export type Database = {
         }
         Returns: Json
       }
+      guardar_edicion_perfil: { Args: { p_cambios: Json }; Returns: Json }
       guardar_enlaces_negocio: { Args: { p_enlaces: Json }; Returns: Json }
       guardar_llave_de_red: {
         Args: {
@@ -8192,6 +8193,7 @@ export type Database = {
         }
         Returns: string
       }
+      tiene_confirmacion_visibilidad_vendedor: { Args: never; Returns: boolean }
       tiene_consentimiento_biometrico: {
         Args: { p_user_id: string }
         Returns: boolean

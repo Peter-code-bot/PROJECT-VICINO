@@ -78,7 +78,7 @@ test("un formulario abierto cuando vendía no vuelve a encender lo que se apagó
 test("quien apaga la casilla sí lo apaga, y quien sigue vendiendo guarda su negocio", async () => {
   const apagado = await guardar({ ...COMO_VENDEDOR, es_vendedor_al_abrir: "si" }, VENDE);
   assert.equal(apagado.perfil?.p_es_vendedor, false);
-  assert.equal(apagado.enlaces?.whatsapp_numero, null);
+  assert.equal(apagado.enlaces, undefined, "el mismo RPC apaga el modo, pausa las publicaciones y quita los enlaces");
 
   const encendido = await guardar({ ...COMO_VENDEDOR, nombre_negocio: "Panes de Ana", es_vendedor_al_abrir: "si", es_vendedor: "on" }, VENDE);
   assert.equal(encendido.perfil?.p_es_vendedor, true);

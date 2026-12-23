@@ -519,6 +519,36 @@ h1, h2, h3, h4, h5, h6 {
   .regresar:active { transform: none; }
 }
 
+/* Superficies opacas debajo de las filas y del texto de Editar perfil. */
+.editar-perfil {
+  --editar-perfil-separador: color-mix(in srgb, var(--fg) 14%, transparent);
+  --editar-perfil-borde-campo: color-mix(in srgb, var(--fg-muted) 75%, var(--card));
+  --editar-perfil-acento: var(--brand-base);
+  --editar-perfil-error: color-mix(in srgb, var(--danger) 70%, var(--fg));
+  color-scheme: light;
+}
+
+.dark .editar-perfil {
+  --editar-perfil-separador: color-mix(in srgb, var(--fg) 17%, transparent);
+  --editar-perfil-acento: color-mix(in srgb, var(--brand-light) 60%, var(--fg));
+  color-scheme: dark;
+}
+
+.editar-perfil :focus-visible { outline-color: var(--ring); }
+.editar-perfil .regresar:focus-visible { border-radius: var(--r-pill); }
+
+/* La cabecera de esta pantalla es opaca: el canto se ve sobre el fondo liso. */
+.editar-perfil .regresar-flotante {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.editar-perfil-campo:has(.campo-sin-anillo:focus) {
+  border-color: transparent;
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+}
+
 /* ─── LIQUID GLASS (glisse 0.5.0) ────────────────────────────
    Spec aprobada por Javier el 22-nov-2026 (Notion del equipo, pagina
    «2026-11-22-liquid-glass-web-glisse-para-pedro»). Es la receta unica del

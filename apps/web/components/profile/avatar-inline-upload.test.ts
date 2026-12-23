@@ -72,7 +72,7 @@ async function cargarFoto(auth: { data: { user: { id: string } | null }; error: 
           }),
         },
       },
-      aislarEntrada: { reales: ["@/lib/storage/cache", "@/lib/auth/falta-de-sesion", "@/lib/perfil/sin-sesion"] },
+      aislarEntrada: { reales: ["@/lib/storage/cache", "@/lib/auth/falta-de-sesion", "@/lib/perfil/sin-sesion", "@/lib/perfil/avatar-limits"] },
       globales: {
         // El reintento espera segundo y medio; aquí, nada.
         setTimeout: (seguir: () => void) => setImmediate(seguir),

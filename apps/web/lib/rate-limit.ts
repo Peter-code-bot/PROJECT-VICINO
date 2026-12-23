@@ -136,6 +136,10 @@ export const oauthCallbackRateLimit = makeLimiter("1 m", 20, "rl:oauth-cb");
 // scripted abuse.
 export const writeRateLimit = makeLimiter("1 m", 30, "rl:write");
 
+// Los cambios de perfil y las consultas de ID no guardan eventos de analítica.
+export const profileEditWriteRateLimit = makeLimiter("1 m", 30, "rl:profile-edit", false);
+export const profileUsernameLookupRateLimit = makeLimiter("1 m", 60, "rl:profile-username", false);
+
 // Read receipts are background acknowledgements, not sends. Sharing the write
 // quota would let incoming messages exhaust the user's ability to reply.
 export const chatReadRateLimit = makeLimiter("1 m", 60, "rl:chat-read");

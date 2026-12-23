@@ -329,6 +329,11 @@ jobs:
       - name: Topes de largo del perfil
         run: pnpm exec tsx scripts/test-perfiles-largo-de-textos-sql.ts
 
+      - name: Edición parcial del perfil, avatares y cuotas del ID
+        run: |
+          pnpm exec tsx scripts/test-editar-perfil-sql.ts
+          pnpm exec tsx --test scripts/test-edicion-foto-sql.test.ts
+
       # Una base armada desde el repo ya no lee email ni telefono de profiles
       # ni edita los contadores de una publicacion: los candados de columnas
       # de profiles, products_services y reviews quedan declarados como estan

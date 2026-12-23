@@ -92,6 +92,10 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     // Los metodos de pago salen de una lista fija de chips: no son de la persona.
     dejar: { p_user_id: ID_FILA, p_es_vendedor: true, p_seller_type: "business", p_metodos_pago_aceptados: "Efectivo, Transferencia" },
   },
+  guardar_edicion_perfil: {
+    tachar: { p_cambios: { nombre: NOMBRE, bio: BIO, foto: FOTO, nombre_negocio: NEGOCIO } },
+    dejar: {},
+  },
   guardar_enlaces_negocio: {
     tachar: { p_enlaces: { whatsapp_numero: "+52 000 000 0000", instagram_usuario: "cuenta_sintetica_ig", facebook_messenger: true } },
     dejar: {},

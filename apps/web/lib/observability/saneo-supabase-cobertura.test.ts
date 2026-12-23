@@ -38,6 +38,8 @@ const CARPETAS = ["app", "lib", "components", "hooks"] as const;
  * los radios los tacha la regla global de ubicacion en cualquier RPC.
  */
 const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
+  // Consulta el consentimiento del titular, sin argumentos.
+  "tiene_confirmacion_visibilidad_vendedor",
   // Comunidades: ids, banderas y cursores. La foto de la comunidad es la de un grupo.
   "aparecer_en_directorio_comunidad",
   "alternar_asistencia_evento",
