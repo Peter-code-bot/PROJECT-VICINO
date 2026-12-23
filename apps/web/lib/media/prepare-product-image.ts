@@ -144,14 +144,14 @@ export function canvasJpeg(canvas: HTMLCanvasElement, quality: number, signal?: 
 }
 
 /** Re-encoding strips EXIF; bounded quality/size attempts never return an oversized original. */
-export async function compressProductCanvas(canvas: HTMLCanvasElement, signal?: AbortSignal): Promise<Blob> {
+export async function compressProductCanvas(canvas: HTMLCanvasElement, signal?: AbortSignal, maxBytes?: number): Promise<Blob> {
   for (let sizeAttempt = 0; sizeAttempt < 4; sizeAttempt++) {
     let last: Blob | null = null;
     for (const quality of [0.9, 0.8, 0.7, 0.6]) {
       last = await canvasJpeg(canvas, quality, signal);
-      if (last.size <= IMAGE_TARGET_BYTES) return last;
+      if (last.size <= (maxBytes ?? IMAGE_TARGET_BYTES)) return last;
     }
-    if (last && last.size <= IMAGE_OUTPUT_MAX_BYTES) return last;
+    if (last && last.size <= (maxBytes ?? IMAGE_OUTPUT_MAX_BYTES)) return last;
     const smaller = document.createElement("canvas");
     smaller.width = Math.max(1, Math.floor(canvas.width * 0.8));
     smaller.height = Math.max(1, Math.floor(canvas.height * 0.8));
@@ -166,9 +166,14 @@ export async function compressProductCanvas(canvas: HTMLCanvasElement, signal?: 
   throw new Error("No pudimos reducir la foto a 2 MB. Elige otra imagen.");
 }
 
-/** One image at a time. Preview pixels are bounded before the crop modal mounts. */
-export async function prepareProductImage(file: File, options: { signal?: AbortSignal } = {}): Promise<Blob> {
-  const { signal } = options;
+/**
+ * One image at a time. Preview pixels are bounded before the crop modal mounts.
+ *
+ * Con `maxBytes` no sale una vista previa sino la foto que se sube: conserva 2400 px por
+ * su lado mayor y no pesa más que eso.
+ */
+export async function prepareProductImage(file: File, options: { signal?: AbortSignal; maxBytes?: number } = {}): Promise<Blob> {
+  const { signal, maxBytes } = options;
   abortImageWork(signal);
   if (!file.size || file.size > IMAGE_INPUT_MAX_BYTES) throw new Error("Elige una foto de hasta 150 MB.");
   const isHeic = /heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name);
@@ -181,7 +186,7 @@ export async function prepareProductImage(file: File, options: { signal?: AbortS
     } catch (error) {
       if (isStandardWebType || !normalizedType.startsWith("image/")) throw error;
     }
-    if (header && isStandardWebType && normalizedType !== header.type) {
+    if (!maxBytes && header && isStandardWebType && normalizedType !== header.type) {
       throw new Error("El formato de la foto no coincide con su contenido.");
     }
     if (!header && !normalizedType.startsWith("image/")) {
@@ -198,12 +203,19 @@ export async function prepareProductImage(file: File, options: { signal?: AbortS
     if (typeof createImageBitmap === "function") {
       // EXIF orientation is applied by the decoder; never use imageOrientation:none.
       let expired = false;
-      const bitmapOptions: ImageBitmapOptions | undefined = header
+      let bitmapOptions: ImageBitmapOptions | undefined = header
         ? {
             resizeWidth: Math.max(1, Math.round(Math.min(header.width, header.height) * Math.min(1, maxPreviewSide / Math.max(header.width, header.height)))),
             resizeQuality: "high",
           }
         : undefined;
+      // Ese ancho sale del lado corto, porque aún no se sabe si el EXIF gira la foto, y una
+      // horizontal baja de 2400 px. La que se sube los necesita para poder leerse: aquí solo
+      // se reduce si le sobran por los dos lados, y el resto lo hace el canvas.
+      if (header && maxBytes) {
+        const spare = Math.min(header.width, header.height) > maxPreviewSide;
+        bitmapOptions = spare ? { resizeWidth: maxPreviewSide, resizeQuality: "high" } : undefined;
+      }
       // Specify only one side to preserve aspect ratio after EXIF rotation.
       const decoding = createImageBitmap(file, bitmapOptions).then(value => {
         if (expired || signal?.aborted) { value.close(); throw new Error("Preparación cancelada o agotada."); }
@@ -233,8 +245,9 @@ export async function prepareProductImage(file: File, options: { signal?: AbortS
     if (!ctx) throw new Error("No pudimos preparar la foto.");
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (maxBytes) ctx.imageSmoothingQuality = "high";
     ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-    return await canvasJpeg(canvas, 0.94, signal);
+    return await (maxBytes ? compressProductCanvas(canvas, signal, maxBytes) : canvasJpeg(canvas, 0.94, signal));
   } catch (error) {
     if (signal?.aborted) throw error;
     if (isHeic) throw new Error("Esta foto es HEIC/HEIF. Expórtala como JPG para publicarla.");

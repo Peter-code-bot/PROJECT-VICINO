@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { prepararDocumento } from "../../../lib/verificacion/preparar-documento";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
@@ -47,6 +48,10 @@ type Solicitud = Partial<Fotos> & Record<string, unknown>;
 const fotosDe = ({ selfie_url = null, ine_front_url = null, ine_back_url = null }: Partial<Fotos>): Fotos =>
   ({ selfie_url, ine_front_url, ine_back_url });
 
+type Preparar = typeof prepararDocumento;
+const PREPARADOR = "@/lib/verificacion/preparar-documento";
+const PREPARADA = new Blob(["foto preparada"], { type: "image/jpeg" });
+
 interface Escritura {
   eq: (columna: string, valor: unknown) => Escritura;
   filter: (columna: string, operador: string, valor: unknown) => Escritura;
@@ -59,16 +64,26 @@ interface Escritura {
  *
  * `base` hace de base y de almacén. Empieza igual que la pantalla, y la prueba la
  * cambia para resolver la verificación con la pantalla abierta o para que falle.
+ *
+ * Con un `navegador`, el preparador de fotos es el de verdad.
  */
 async function montar(
   status: string,
   consentir: () => Promise<object> = async () => ({ success: true }),
   fila: Solicitud | null = {},
+  navegador?: Record<string, unknown>,
 ) {
   const pintor = pintorDeCliente();
+  const efectos: Array<() => unknown> = [];
+  /** Las direcciones `blob:` que nadie ha soltado. */
+  const temporales = new Set<string>();
   /** De qué ranura es cada subida; la ruta completa va en `rutas`. */
   const subidas = espia<[string]>();
   const rutas: string[] = [];
+  /** Lo que recibe el almacén en cada subida. */
+  const enviadas = espia<[cuerpo: Blob, opciones: object]>();
+  const preparadas = espia<Parameters<Preparar>>();
+  const reportes = espia<[error: unknown, contexto: { extra: object }]>();
   const lecturas = espia<[string, string, string]>();
   const guardados: Solicitud[] = [];
   const borradas = espia<[string[]]>();
@@ -85,6 +100,8 @@ async function montar(
     almacen: Object.values(fotos).filter((ruta): ruta is string => ruta !== null),
     contestar: async (): Promise<object> => ({ data: base.id && { status: base.status, ...base.fotos }, error: null }),
     solicitudes: async (): Promise<object> => ({ data: [...(base.id ? [base.fotos] : []), ...base.otras], error: null }),
+    /** Lo que hace el teléfono con la foto elegida, antes de subirla. */
+    preparar: (async () => PREPARADA) as Preparar,
     /** Lo que pasa en la base mientras la foto sube. */
     alSubir: () => {},
     /** Lo que contesta el almacén al subir; `llegar` deja ahí la foto. */
@@ -105,14 +122,15 @@ async function montar(
     "app/seller/verificacion/verification-upload.tsx",
     {
       stubs: {
-        react: pintor.react,
+        react: { ...pintor.react, useEffect: (efecto: () => unknown) => { efectos.push(efecto); } },
         "next/navigation": { useRouter: () => ({ refresh: refrescos }) },
         "@/lib/supabase/client": {
           createClient: () => ({
             storage: {
               from: () => ({
-                upload: async (ruta: string) => {
+                upload: async (ruta: string, cuerpo: Blob, opciones: object) => {
                   rutas.push(ruta);
+                  enviadas(cuerpo, opciones);
                   subidas(ruta.replace(SUFIJO, ""));
                   base.alSubir();
                   return base.subir(() => {
@@ -170,15 +188,27 @@ async function montar(
         "@/app/actions/verify-document": {
           verifyDocument: async () => { analisis(); return { success: true, status: "pending" }; },
         },
-        // El tope real espera 20 segundos.
-        "@/lib/auth/con-tope": {
-          esTope: () => true,
-          conTope: (promesa: Promise<unknown>) =>
-            Promise.race([promesa, new Promise((_, no) => { setTimeout(() => no(new Error("tope")), 20); })]),
-        },
+        "@/lib/observability/reportar": { reportarError: reportes },
+        ...(navegador ? {} : {
+          [PREPARADOR]: {
+            prepararDocumento: (...pedida: Parameters<Preparar>) => { preparadas(...pedida); return base.preparar(...pedida); },
+          },
+          // El tope real espera 20 segundos.
+          "@/lib/auth/con-tope": {
+            esTope: () => true,
+            conTope: (promesa: Promise<unknown>) =>
+              Promise.race([promesa, new Promise((_, no) => { setTimeout(() => no(new Error("tope")), 20); })]),
+          },
+        }),
       },
-      aislarEntrada: { reales: ["lucide-react", "@vicino/shared", "@/lib/utils"] },
-      globales: { URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} } },
+      aislarEntrada: { reales: ["lucide-react", "@vicino/shared", "@/lib/utils", "@/lib/errores/traducir", PREPARADOR, "@/lib/auth/con-tope"] },
+      globales: {
+        URL: {
+          createObjectURL: () => { temporales.add("blob:x"); return "blob:x"; },
+          revokeObjectURL: (url: string) => { temporales.delete(url); },
+        },
+        ...navegador,
+      },
     },
   );
   const props = {
@@ -196,6 +226,10 @@ async function montar(
     base,
     subidas,
     rutas,
+    enviadas,
+    preparadas,
+    reportes,
+    temporales,
     borradas,
     refrescos,
     analisis,
@@ -203,6 +237,10 @@ async function montar(
     guardados,
     casilla,
     campo,
+    /** Los controles de las fotos que todavía responden: elegir, tomar o eliminar. */
+    despiertos: () => [...buscarPorProp(arbol(), "type", "file"), ...buscarPorProp(arbol(), "title", "Eliminar")].filter(({ disabled }) => !disabled),
+    /** El pintor no corre los efectos: aquí corren y se limpian, como al cerrar la pantalla. */
+    salir: () => { for (const limpiar of efectos.map((efecto) => efecto())) if (typeof limpiar === "function") limpiar(); },
     /** Las fotos que quedan guardadas, en el orden en que llegaron. */
     enElAlmacen: () => base.almacen,
     marcar: () => (casilla().onChange as (evento: object) => Promise<void>)({ target: { checked: true } }),
@@ -547,6 +585,164 @@ test("dos toques seguidos suben una sola foto", async () => {
   const pantalla = await montar("pending");
   await Promise.all([pantalla.elegir(), pantalla.elegir(undefined, "file-camera-selfie")]);
   assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
+});
+
+// Lo que se sube no es el archivo del teléfono, sino la foto que él mismo vuelve a generar.
+
+const foto = (nombre: string, tipo = "image/jpeg") => new File(["foto de la cámara"], nombre, { type: tipo });
+
+/** Con el preparador de verdad, lo que tarda en leer el archivo no es fijo. */
+async function sinPreparar({ leer }: { leer: () => string }) {
+  for (let i = 0; i < 100 && /Preparando la foto…/.test(leer()); i += 1) await reposo();
+}
+
+test("se sube la foto preparada, no la que salió de la cámara", async () => {
+  const pantalla = await montar("pending");
+  const original = foto("IMG_0001.png", "image/png");
+  await pantalla.elegir(original);
+  assert.equal(pantalla.preparadas.llamadas[0]?.[0], original);
+  assert.equal(pantalla.enviadas.llamadas.length, 1);
+  assert.equal(pantalla.enviadas.llamadas[0]?.[0], PREPARADA);
+  assert.deepEqual(pantalla.enviadas.llamadas[0]?.[1], { contentType: "image/jpeg" });
+});
+
+test("una foto de más de 10 MB entra, y se sube a 2400 px y ya girada", async () => {
+  // Una vertical de teléfono: el archivo la guarda acostada y el navegador la abre ya girada.
+  const [ancho, alto] = [3024, 4032];
+  const cabecera = Uint8Array.of(0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, ancho >> 8, ancho & 255, alto >> 8, alto & 255);
+  const original = new File([cabecera, new Uint8Array(12 * 1024 * 1024)], "IMG_0001.jpg", { type: "image/jpeg" });
+  const pantalla = await montar("pending", undefined, {}, {
+    createImageBitmap: async (_foto: Blob, { resizeWidth = ancho } = {}) =>
+      ({ width: resizeWidth, height: Math.round((resizeWidth * alto) / ancho), close: () => {} }),
+    document: {
+      createElement: () => ({
+        getContext: () => ({ fillRect: () => {}, drawImage: () => {} }),
+        toBlob(this: { width: number; height: number }, listo: (foto: Blob) => void, type: string, calidad: number) {
+          listo(new Blob([`${this.width}x${this.height} a ${calidad}`], { type }));
+        },
+      }),
+    },
+  });
+  await pantalla.elegir(original);
+  await sinPreparar(pantalla);
+  assert.doesNotMatch(pantalla.leer(), /limite son|menos resoluci/);
+  assert.equal(await pantalla.enviadas.llamadas[0]?.[0].text(), "1800x2400 a 0.9");
+  assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
+});
+
+for (const [caso, peso, dice] of [
+  ["es demasiado grande", 51 * 1024 * 1024, "Esa foto es demasiado grande. Vuelve a tomarla con menos resolución o recórtala."],
+  ["no se puede leer", 1000, "No pudimos preparar esa foto, así que no la subimos. Vuelve a tomarla o elige otra en JPG o PNG."],
+] as const) {
+  test(`si la foto ${caso}, dice qué hacer sin nombrarla y no la sube`, async () => {
+    const pantalla = await montar("pending", undefined, {}, {});
+    await pantalla.elegir(Object.defineProperty(foto("mi-credencial.jpg"), "size", { value: peso }));
+    await sinPreparar(pantalla);
+    assert.ok(pantalla.leer().includes(dice), pantalla.leer());
+    assert.doesNotMatch(pantalla.leer(), /mi-credencial/);
+    assert.deepEqual(pantalla.subidas.llamadas, []);
+    assert.equal(pantalla.campo().disabled, false);
+  });
+}
+
+test("mientras prepara la foto lo dice y no deja tocar ninguna", async () => {
+  const pantalla = await montar("pending", undefined, CON_SELFIE);
+  let terminar: (foto: Blob) => void = () => {};
+  pantalla.base.preparar = () => new Promise((listo) => { terminar = listo; });
+  await pantalla.elegir(undefined, "file-upload-ine_front");
+  assert.match(pantalla.leer(), /INE \(frente\)Preparando la foto…/);
+  assert.deepEqual(pantalla.despiertos(), []);
+  assert.deepEqual([pantalla.lecturas.llamadas, pantalla.subidas.llamadas], [[], []], "todavía no hay nada que subir");
+
+  terminar(PREPARADA);
+  await reposo();
+  assert.doesNotMatch(pantalla.leer(), /Preparando la foto…/);
+  assert.deepEqual(pantalla.subidas.llamadas, [["u1/ine_front"]]);
+  assert.notDeepEqual(pantalla.despiertos(), []);
+});
+
+for (const [caso, orden] of [["antes", [0, 1]], ["después", [1, 0]]] as const) {
+  test(`si llega otra foto a media preparación y la primera termina ${caso}, solo se sube la última`, async () => {
+    const pantalla = await montar("pending");
+    const terminar: Array<(foto: Blob) => void> = [];
+    pantalla.base.preparar = () => new Promise((listo) => { terminar.push(listo); });
+    await pantalla.elegir(foto("primera.jpg"));
+    await pantalla.elegir(foto("segunda.jpg"), "file-camera-selfie");
+    assert.deepEqual(pantalla.preparadas.llamadas.map(([, senal]) => senal.aborted), [true, false], "la primera ya no se prepara");
+    const listas = [new Blob(["primera"], { type: "image/jpeg" }), new Blob(["segunda"], { type: "image/jpeg" })];
+    terminar[orden[0]]!(listas[orden[0]]!);
+    await reposo();
+    assert.equal(/Preparando la foto…/.test(pantalla.leer()), caso === "antes", "lo dice hasta que termina la última");
+    terminar[orden[1]]!(listas[orden[1]]!);
+    await reposo();
+    assert.equal(pantalla.enviadas.llamadas.length, 1);
+    assert.equal(pantalla.enviadas.llamadas[0]?.[0], listas[1]);
+    assert.match(pantalla.leer(), /Documento guardado/);
+  });
+}
+
+test("si se sale de la pantalla mientras se prepara, la foto se sube y no deja una dirección temporal", async () => {
+  const pantalla = await montar("pending");
+  let terminar: (foto: Blob) => void = () => {};
+  pantalla.base.preparar = () => new Promise((listo) => { terminar = listo; });
+  await pantalla.elegir();
+  pantalla.salir();
+  terminar(PREPARADA);
+  await reposo();
+  assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
+  assert.equal(pantalla.temporales.size, 0);
+});
+
+test("si lo último que se elige no es una foto, la que se preparaba tampoco se sube", async () => {
+  const pantalla = await montar("pending");
+  let terminar: (foto: Blob) => void = () => {};
+  pantalla.base.preparar = () => new Promise((listo) => { terminar = listo; });
+  await pantalla.elegir();
+  await pantalla.elegir({ type: "application/pdf", size: 1000 });
+  terminar(PREPARADA);
+  await reposo();
+  assert.deepEqual(pantalla.subidas.llamadas, []);
+  assert.match(pantalla.leer(), /no tiene un formato que podamos revisar/);
+  assert.equal(pantalla.campo().disabled, false);
+});
+
+test("si la foto no se puede preparar, lo dice sin preguntar, no la sube y se puede elegir otra", async () => {
+  const pantalla = await montar("approved");
+  const prepararBien = pantalla.base.preparar;
+  pantalla.base.preparar = async () => { throw new Error("Esta foto no se pudo. Elige otra."); };
+  await pantalla.elegir();
+  assert.match(pantalla.leer(), /Esta foto no se pudo\. Elige otra\./);
+  assert.equal(pantalla.aviso(), undefined);
+  assert.deepEqual(pantalla.subidas.llamadas, []);
+  assert.equal(pantalla.campo().disabled, false);
+
+  pantalla.base.preparar = async () => { throw new TypeError("undefined is not an object"); };
+  await pantalla.elegir();
+  assert.match(pantalla.leer(), /No pudimos preparar la foto/);
+  assert.doesNotMatch(pantalla.leer(), /undefined/);
+
+  pantalla.base.preparar = prepararBien;
+  await pantalla.elegir();
+  assert.doesNotMatch(pantalla.leer(), /Esta foto no se pudo/);
+  assert.ok(pantalla.aviso());
+});
+
+test("con la verificación aprobada, al confirmar se sube la foto que ya se había preparado", async () => {
+  const pantalla = await montar("approved");
+  await pantalla.elegir();
+  await pantalla.aviso()!.onConfirmar();
+  assert.equal(pantalla.preparadas.llamadas.length, 1);
+  assert.equal(pantalla.enviadas.llamadas[0]?.[0], PREPARADA);
+});
+
+test("si la subida falla, ni el aviso ni el reporte dicen nada de la foto original", async () => {
+  const pantalla = await montar("pending");
+  pantalla.base.subir = async () => ({ error: { message: "sintético" } });
+  await pantalla.elegir(foto("mi-credencial.png", "image/png"));
+  assert.deepEqual(pantalla.reportes.llamadas.map(([, contexto]) => contexto.extra), [
+    { ranura: "selfie", tipoDeArchivo: "image/jpeg", tamanoBytes: PREPARADA.size },
+  ]);
+  assert.doesNotMatch(JSON.stringify(pantalla.reportes.llamadas) + pantalla.leer(), /mi-credencial/);
 });
 
 // Eliminar una foto y cambiar de documento también devuelven la solicitud a revisión.
