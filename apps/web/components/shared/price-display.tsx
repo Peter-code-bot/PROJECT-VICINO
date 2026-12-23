@@ -30,7 +30,7 @@ export function PriceDisplay({ amount, size = "md", className, fallback, unidad,
         className
       )}
     >
-      {porQue ? <>{text}<span className="text-[0.75em] font-semibold">{porQue}</span></> : text}
+      {porQue ? <>{text}<span className={cn("text-[0.75em] font-semibold", corta && "inline-block")}>{porQue}</span></> : text}
     </span>
   );
 }

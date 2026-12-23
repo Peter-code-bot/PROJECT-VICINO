@@ -86,6 +86,11 @@ test("las publicaciones de las tiendas seguidas salen sin distancia", async () =
   assert.doesNotMatch(texto(html), DISTANCIA);
 });
 
+test("una publicación que se cobra por pieza lo dice junto al precio", async () => {
+  const html = await siguiendoCon({ followingPosts: [{ ...publicacion, unidad_precio: "pieza" }] });
+  assert.match(html, />\$40<span[^>]*> por pieza</);
+});
+
 /** Lo que pinta «Siguiendo» cuando las tiendas seguidas tienen ese número de publicaciones. */
 async function siguiendoTiendasCon(publicaciones: number): Promise<string> {
   const { cliente } = crearSupabaseFalso({

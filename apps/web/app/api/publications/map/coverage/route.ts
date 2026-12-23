@@ -8,6 +8,7 @@ import { enforce, getClientIp, readHeavyRateLimit } from "@/lib/rate-limit";
 import { frenoEnMemoria } from "@/lib/freno-en-memoria";
 import { isPublicationMapEnabled } from "@/lib/publication-map-feature";
 import { decimalesRejillaAproximada } from "@/lib/geo/ubicacion-publica";
+import { conUnidadDePrecio, leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 
 export const dynamic = "force-dynamic";
 const localQuota = frenoEnMemoria({ tope: 60, ventanaMs: 60_000 });
@@ -102,6 +103,8 @@ export async function POST(request: Request) {
     // Zod strips unknown fields at every output level, including private data.
     const result = mapCoverageResultSchema.safeParse(data);
     if (!result.success) return reply({ error: "No pudimos cargar las publicaciones. Intenta de nuevo." }, 503);
-    return reply(result.data, 200);
+    const { listings } = result.data;
+    const unidades = await leerUnidadesDePrecio(supabase, listings.map(({ id }) => id));
+    return reply({ ...result.data, listings: conUnidadDePrecio(listings, unidades) }, 200);
   } catch { return reply({ error: "No pudimos cargar las publicaciones. Intenta de nuevo." }, 503); }
 }

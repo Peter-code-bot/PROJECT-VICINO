@@ -55,6 +55,7 @@ export interface NearbyProduct {
   slug: string;
   precio: number | null;
   modo_precio: string | null;
+  unidad_precio?: string | null;
   imagen_principal: string | null;
   categoria: string;
   tipo_entrega: string;

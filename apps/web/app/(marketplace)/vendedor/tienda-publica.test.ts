@@ -36,7 +36,7 @@ async function tienda({ perfiles = [PERFIL], ...opciones }: Partial<OpcionesSupa
       "../../perfil/profile-header": { ProfileHeader },
       "../../perfil/profile-tabs": { ProfileTabs },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/perfil/resenas"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/perfil/resenas", "@/lib/precio/leer-unidades"] },
   });
   const arbol = await Tienda({ params: Promise.resolve({ id }) });
   const props = (tipo: unknown) => buscarElementos(arbol, tipo)[0]?.props as Record<string, unknown>;

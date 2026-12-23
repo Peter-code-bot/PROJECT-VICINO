@@ -7,6 +7,7 @@ import { EnlacesNegocio } from "@/components/profile/enlaces-negocio";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { leerResenasDelPerfil } from "@/lib/perfil/resenas";
+import { conUnidadDePrecio, leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 import { OfertaLealtad } from "@/components/lealtad/oferta-lealtad";
 import { membresiaPropiaEn, programaActivoDe } from "@/lib/lealtad/datos";
 import * as Sentry from "@sentry/nextjs";
@@ -117,7 +118,10 @@ export default async function VendedorPage({ params }: Props) {
       .eq("estatus", "disponible")
       // El orden que quien vende acomodo en su cuadricula, igual que en su perfil.
       .order("sort_order", { ascending: true })
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false })
+      .then(async ({ data, error }) => ({
+        error, data: data && conUnidadDePrecio(data, await leerUnidadesDePrecio(supabase, data.map((p) => p.id))),
+      })),
     leerResenasDelPerfil(supabase, id).catch((error: unknown) => ({
       reviewsAsSeller: [], reviewsAsBuyer: [], masResenas: undefined, fallo: falloDe(error, "reviews"),
     })),

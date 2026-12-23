@@ -107,6 +107,7 @@ export function LocationBar({
               titulo: p.titulo,
               precio: p.precio,
               modo_precio: p.modo_precio,
+              unidad_precio: p.unidad_precio,
               imagen_principal: p.imagen_principal,
               categoria: p.categoria,
               slug: p.slug,

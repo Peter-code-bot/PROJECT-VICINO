@@ -4,8 +4,10 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
-import { formatPrice, primaryCategorySlug } from "@vicino/shared";
+import { primaryCategorySlug } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
+import { leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
+import { precioConUnidad } from "@/lib/precio/unidad-del-precio";
 import { ListingActions } from "./listing-actions";
 import { Plus } from "lucide-react";
 
@@ -33,6 +35,7 @@ export default async function ListingsPage() {
 
   // Un fallo no es «Sin publicaciones»: quien vende creeria que las perdio.
   if (productsError) Sentry.captureException(productsError, { tags: { surface: "mis-publicaciones" } });
+  const unidades = await leerUnidadesDePrecio(supabase, (products ?? []).map((p) => p.id));
 
   return (
     <div className="space-y-6 min-w-0">
@@ -75,7 +78,7 @@ export default async function ListingsPage() {
                   </Link>
                   <div className="flex items-center gap-2 text-xs text-[color:var(--fg-muted)] font-medium">
                     <span className="font-semibold text-[color:var(--fg)]">
-                      {formatPrice(p.precio) ?? priceFallbackLabel(p.modo_precio)}
+                      {precioConUnidad(p.precio, unidades.get(p.id)) ?? priceFallbackLabel(p.modo_precio)}
                     </span>
                     {p.created_at && (
                       <>

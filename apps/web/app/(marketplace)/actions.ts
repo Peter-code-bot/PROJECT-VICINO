@@ -8,6 +8,7 @@ import { enforce, getClientIp, paginaRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
 import { headers, cookies } from "next/headers";
 import { parseRadiusCookie } from "@/lib/geo/radius";
+import { conUnidadDePrecio, leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 
 /**
  * A5.2: cursor-based load-more for the home "Mas productos" flat section.
@@ -174,5 +175,6 @@ export async function getMoreFeedProducts(
     items.length === safeLimit 
       ? makeFeedCursor(items[items.length - 1]!.created_at, items[items.length - 1]!.id)
       : null;
-  return { items, nextCursor };
+  const unidades = await leerUnidadesDePrecio(supabase, items.map(({ id }) => id));
+  return { items: conUnidadDePrecio(items, unidades), nextCursor };
 }

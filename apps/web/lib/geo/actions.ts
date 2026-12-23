@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { fuzzCoordinate } from "./fuzz";
+import { conUnidadDePrecio, leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 import { enforce, getClientIp, readHeavyRateLimit } from "@/lib/rate-limit";
 import {
   consultarProductosCercanos,
@@ -40,7 +41,9 @@ export async function getNearbyProducts(
   const rate = await enforce(readHeavyRateLimit, `read:${ip}`);
   if (!rate.ok) return { products: [], error: rate.error };
 
-  return consultarProductosCercanos(params);
+  const cercanos = await consultarProductosCercanos(params);
+  const unidades = await leerUnidadesDePrecio(await createClient(), cercanos.products.map(({ id }) => id));
+  return { ...cercanos, products: conUnidadDePrecio(cercanos.products, unidades) };
 }
 
 interface GetNearbyVendorCountParams {

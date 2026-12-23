@@ -25,6 +25,8 @@ const REALES: Record<string, string> = {
   '@/lib/geo/orden-por-cercania': path.join(web, 'lib/geo/orden-por-cercania.ts'),
   // Lee las resenas del perfil y lanza si la lectura falla: un stub diria que no hay.
   '@/lib/perfil/resenas': path.join(web, 'lib/perfil/resenas.ts'),
+  // Pone en cada fila por que se cobra su precio: un stub las dejaria sin publicaciones.
+  '@/lib/precio/leer-unidades': path.join(web, 'lib/precio/leer-unidades.ts'),
 };
 
 export async function load(file: string, client: object, overrides: Record<string, string> = {}) {

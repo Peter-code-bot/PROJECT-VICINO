@@ -616,6 +616,15 @@ test("una lista pegada se manda y se ve con sus saltos de renglon", async () => 
   assert.match(String(parrafo?.props?.className), /\bwhitespace-pre-wrap\b/);
 });
 
+test("junto al precio del producto va por que se cobra; sin precio no hay nada que preguntar", async () => {
+  const conPorQue = async (product: typeof MESA) => {
+    const chat = await abrirChat(rechazado, [SALUDO], undefined, product);
+    return buscarElementos(chat.pintar(), "p").filter((p) => buscarPorProp(p, "productoId", "p1").some(({ supabase }) => supabase)).map((p) => textoDe(p));
+  };
+  assert.deepEqual(await conPorQue(MESA), ["$900 MXN"]);
+  assert.deepEqual(await conPorQue({ ...MESA, precio: null, modo_precio: "cotizacion" }), []);
+});
+
 test("la caja mide lo que su texto, y vuelve a un renglon al mandarlo", async () => {
   const chat = await abrirChat(async () => ({ data: { id: "m9" } }), [SALUDO]);
   chat.caja.scrollHeight = 99;

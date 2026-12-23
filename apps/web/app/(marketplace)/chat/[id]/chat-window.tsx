@@ -38,6 +38,7 @@ import { forgetChatViewState, readChatViewState, saveChatDraft, saveChatViewStat
 import { ChatSalesHistoryDrawer } from "./chat-sales-history-drawer";
 import { SaleConfirmationForm } from "./sale-confirmation-form";
 import { ChatProductSelector } from "./chat-product-selector";
+import { UnidadEnElChat } from "./unidad-en-el-chat";
 import { productoElegible, reconciliarProducto, type ProductoActivoChat, type ProductoChat } from "@/lib/chat/producto-activo";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
@@ -1133,7 +1134,7 @@ export function ChatWindow({
               {(() => {
                 const precioFmt = formatPrice(product.precio);
                 return precioFmt
-                  ? `${precioFmt} MXN`
+                  ? <>{`${precioFmt} MXN`}<UnidadEnElChat key={product.id} supabase={supabase} productoId={product.id} /></>
                   : priceFallbackLabel(product.modo_precio);
               })()}
             </p>

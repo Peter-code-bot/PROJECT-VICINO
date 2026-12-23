@@ -124,6 +124,7 @@ export function ProductDetailDesktop({
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <PriceDisplay
                 amount={product.precio}
+                unidad={product.unidad_precio}
                 fallback={priceFallbackLabel(product.modo_precio)}
                 size="lg"
                 className="text-4xl"

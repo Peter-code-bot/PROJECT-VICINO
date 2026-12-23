@@ -52,6 +52,7 @@ interface MasProductosProduct {
   created_at: string;
   precio_negociable: boolean | null;
   modo_precio: string | null;
+  unidad_precio?: string | null;
   profiles: unknown;
   product_categories: unknown;
 }
@@ -200,6 +201,7 @@ export function MasProductos({ initialCursor, lat, lng }: MasProductosProps) {
                   reviewsCount={Number(profileShape?.reviews_count ?? 0)}
                   precioNegociable={p.precio_negociable ?? false}
                   modoPrecio={p.modo_precio}
+                  unidadPrecio={p.unidad_precio}
                   categories={normalizeCardCategories(p.product_categories)}
                 />
               );
