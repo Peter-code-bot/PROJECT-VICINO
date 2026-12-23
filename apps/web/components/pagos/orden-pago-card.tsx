@@ -6,6 +6,7 @@ import { CheckCircle2, CreditCard, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { accionesDeOrden, etiquetaDeEstado, rutaDePago } from "@/lib/pagos/acciones";
 import { crearClientePagos } from "@/lib/pagos/cliente";
+import { ENTREGA_COMPRADOR, ENTREGA_VENDEDOR } from "@/lib/pagos/entrega";
 import { mensajePagos } from "@/lib/pagos/errores";
 import { fechaAlFinal } from "@/lib/pagos/fechas";
 import { pagosHabilitado } from "@/lib/pagos/flag";
@@ -47,7 +48,7 @@ function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" |
       return (
         <>
           <p className="text-sm text-fg-muted">
-            {comprador ? "Tu banco aparta el monto; se cobra cuando das tu código." : "El comprador aún no termina el pago. No entregues hasta ver Cobrado."}
+            {comprador ? `Tu banco aparta el monto. ${ENTREGA_COMPRADOR}` : "El comprador aún no termina el pago. No entregues hasta ver Cobrado."}
           </p>
           {comprador && <p className="text-xs text-fg-muted">Si usas tarjeta de débito, tu banco puede mostrarlo como cargo; se libera si no hay entrega.</p>}
           <Plazo texto="Se cancela si no se paga antes del" valor={orden.pagar_antes_de} />
@@ -57,7 +58,7 @@ function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" |
       return (
         <>
           <p className="text-sm text-fg-muted">
-            {comprador ? "El banco apartó el monto. Se cobra cuando das tu código al recibir." : "El banco apartó el monto. Pide el código al comprador al entregar."}
+            El banco apartó el monto. {comprador ? ENTREGA_COMPRADOR : ENTREGA_VENDEDOR}
           </p>
           <Plazo texto="Si no hay entrega, se libera el" valor={orden.entregar_antes_de} />
         </>
@@ -65,7 +66,7 @@ function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" |
     case "captura_pendiente":
       return (
         <p className="text-sm text-fg-muted">
-          {comprador ? "Estamos cobrando el pago." : "Cobrando… No entregues hasta ver Cobrado."}
+          {comprador ? "Estamos cobrando el pago. Llévate el producto cuando diga Cobrado." : "Cobrando… No entregues hasta ver Cobrado."}
         </p>
       );
     case "captura_fallida":

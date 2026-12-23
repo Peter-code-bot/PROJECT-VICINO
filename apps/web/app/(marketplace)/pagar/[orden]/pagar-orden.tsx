@@ -169,7 +169,8 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
             Listo: el monto quedó apartado.
           </p>
           <p className="text-sm text-[color:var(--fg-muted)]">
-            Cuando estés con el vendedor, toca &quot;Ya estoy con el vendedor&quot; en el chat para ver tu código.
+            Cuando estés con el vendedor, revisa el producto y toca &quot;Ya estoy con el vendedor&quot; en el chat para ver tu código.
+            Llévatelo cuando diga Cobrado.
           </p>
           <Link href={i.rutaChat} className={cn(boton, "bg-brand text-white")}>
             Volver al chat

@@ -234,6 +234,11 @@ test("cancelada o vencida no prometen que el banco nunca aparto nada: pudo apart
   }
 });
 
+test("con el monto apartado dice que sigue: revisar el producto, el codigo y llevárselo cuando diga Cobrado", async () => {
+  const { html } = await abrir({ sincronizar: "autorizada" });
+  assert.match(html, /revisa el producto[^]*Ya estoy con el vendedor[^]*tu código[^]*Llévatelo cuando diga Cobrado/);
+});
+
 test("el recuadro de la tarjeta va en pestañas y sin el bloque de Link", async () => {
   const pantalla = await montar({ sincronizar: "pendiente_pago" });
   assert.match(pantalla.pintar(), FORMULARIO);
