@@ -48,6 +48,7 @@ async function abrirChat({ nuevos = [], vista }: { nuevos?: Mensaje[]; vista?: {
     movimientos.push({ como, a: queda });
   };
   const lista = {
+    style: {} as { scrollPaddingBottom?: string },
     scrollHeight: 2000,
     clientHeight: 500,
     get scrollTop() { return arriba; },
@@ -218,6 +219,8 @@ async function abrirChat({ nuevos = [], vista }: { nuevos?: Mensaje[]; vista?: {
     /** Dónde estaba la lista la primera vez que se vio. */
     alPintar,
     arriba: () => arriba,
+    /** Lo que se aparta abajo al traer algo a la vista. */
+    margenAbajo: () => lista.style.scrollPaddingBottom,
     /** Lo que falta por bajar para ver lo último. */
     falta: () => lista.scrollHeight - lista.clientHeight - arriba,
     /** Algo de la conversación termina de cargar. */
@@ -336,6 +339,11 @@ test("al volver de la publicación se queda donde estaba, aunque eso no quepa ha
   assert.equal(lejos.arriba(), 1700);
   lejos.crece(168);
   assert.equal(lejos.arriba(), 1700);
+});
+
+test("lo que se trae a la vista no queda debajo de la caja de texto, que flota sobre la lista", async () => {
+  const chat = await abrirChat();
+  assert.equal(chat.margenAbajo(), "64px");
 });
 
 test("al abrirse el teclado lo último queda encima de él; leyendo más arriba, nada se mueve", async () => {

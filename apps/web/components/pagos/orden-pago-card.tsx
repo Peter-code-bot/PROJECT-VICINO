@@ -11,7 +11,7 @@ import { mensajePagos } from "@/lib/pagos/errores";
 import { fechaAlFinal } from "@/lib/pagos/fechas";
 import { pagosHabilitado } from "@/lib/pagos/flag";
 import { formatearCentavos } from "@/lib/pagos/montos";
-import { MOTIVOS_CANCELACION, type MotivoCancelacion, type OrdenPagoVista, type ReclamoVista } from "@/lib/pagos/tipos";
+import { MOTIVOS_CANCELACION, type EstadoOrden, type MotivoCancelacion, type OrdenPagoVista, type ReclamoVista } from "@/lib/pagos/tipos";
 import { cn } from "@/lib/utils";
 import { CodigoEntrega } from "./codigo-entrega";
 import { ReclamoOrden } from "./reclamo-orden";
@@ -185,8 +185,12 @@ export function OrdenPagoCard(i: {
   chatCerrado?: boolean;
   onCambio: () => void;
 }) {
-  const { orden, reclamo, rol, onCambio } = i;
+  const { reclamo, rol, onCambio } = i;
   const [ahora, setAhora] = useState(() => Date.now());
+  // Lo que respondio el cobro vale desde ya, sin esperar a leer otra vez la orden. Una lectura que salio antes
+  // la trae todavia autorizada, y a ese estado nunca se regresa: cualquier otro que se lea es mas nuevo.
+  const [cobro, setCobro] = useState<EstadoOrden | null>(null);
+  const orden = cobro && i.orden.estado === "autorizada" ? { ...i.orden, estado: cobro } : i.orden;
 
   // Los plazos (reclamar, responder) cambian lo que se ofrece sin que cambie la orden.
   useEffect(() => {
@@ -221,14 +225,16 @@ export function OrdenPagoCard(i: {
         </span>
       </div>
       <p className="font-display font-semibold text-brand-texto">{formatearCentavos(orden.monto_autorizado)} MXN</p>
-      <Explicacion orden={orden} rol={rol} />
+      <div aria-live="polite" className="space-y-2">
+        <Explicacion orden={orden} rol={rol} />
+      </div>
       {tiene("pagar") && (
         <Link href={rutaDePago(orden.id)} className={cn(control, "w-full bg-brand text-white")}>
           Pagar ahora
         </Link>
       )}
       {tiene("revelar_codigo") && <CodigoEntrega ordenId={orden.id} onCambio={onCambio} />}
-      {tiene("teclear_codigo") && <TeclearCodigo ordenId={orden.id} onCambio={onCambio} />}
+      {tiene("teclear_codigo") && <TeclearCodigo ordenId={orden.id} alContestar={setCobro} onCambio={onCambio} />}
       {(reclamo || tiene("abrir_reclamo") || tiene("responder_reclamo")) && (
         <ReclamoOrden
           ordenId={orden.id}

@@ -292,7 +292,10 @@ export function ChatWindow({
     const hueco = messagesEndRef.current;
     if (!composerRef.current || !lista || !hueco) return;
     const abajo = enLoUltimo(lista);
-    hueco.style.height = `${Math.ceil(composerRef.current.getBoundingClientRect().height)}px`;
+    const alto = `${Math.ceil(composerRef.current.getBoundingClientRect().height)}px`;
+    hueco.style.height = alto;
+    // Lo que se trae a la vista (un error, el campo que recibe el cursor) queda encima de la caja, no debajo.
+    lista.style.scrollPaddingBottom = alto;
     if (abajo) lista.scrollTop = lista.scrollHeight;
   }, []);
   useEffect(() => {
