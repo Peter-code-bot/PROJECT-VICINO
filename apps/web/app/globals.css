@@ -987,7 +987,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .product-card-muted {
-  color: rgba(26, 26, 46, 0.6);
+  color: rgba(26, 26, 46, 0.7);
 }
 .dark .product-card-muted {
   color: #8E8E9A;

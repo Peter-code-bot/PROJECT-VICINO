@@ -116,10 +116,10 @@ async function main() {
     assert.equal(await page.evaluate(() => (window as any).f.requests.length), 1);
     pass("revisiting Home reuses the valid in-memory image");
     await page.evaluate(() => { (window as any).f.saved=null;(window as any).f.setCenter(null); });
-    await expect(page.getByRole("img",{name:"Mapa de México",exact:true})).toBeVisible();
+    await expect(page.getByRole("img",{name:"Mapa de Puebla y sus alrededores",exact:true})).toBeVisible();
     assert.equal(await page.evaluate(() => (window as any).f.requests.at(-1).center), null);
     await expect(page.getByRole("button",{name:"Activar ubicación",exact:true})).toBeVisible();
-    pass("without a saved zone the preview uses Mexico and keeps location activation");
+    pass("without a saved zone the preview uses Puebla and keeps location activation");
     await page.evaluate(() => { (window as any).f.viewer="another-viewer";(window as any).f.fail=true;(window as any).f.redraw(); });
     await expect(page.getByRole("button",{name:"Reintentar",exact:true})).toBeVisible();
     const failedCalls=await page.evaluate(()=>(window as any).f.requests.length);
@@ -128,7 +128,7 @@ async function main() {
     await page.evaluate(()=>(window as any).f.setMounted(true)); await expect(page.getByRole("button",{name:"Reintentar",exact:true})).toBeVisible();
     assert.equal(await page.evaluate(()=>(window as any).f.requests.length),failedCalls);
     await page.evaluate(()=>(window as any).f.fail=false); await page.getByRole("button",{name:"Reintentar",exact:true}).click();
-    await expect(page.getByRole("img",{name:"Mapa de México",exact:true})).toBeVisible();
+    await expect(page.getByRole("img",{name:"Mapa de Puebla y sus alrededores",exact:true})).toBeVisible();
     assert.equal(await page.evaluate(()=>(window as any).f.requests.length),failedCalls+1);
     assert.equal(await page.evaluate(()=>(window as any).f.navigations.length),1);
     pass("failed image is cached until an explicit independent retry; retry does not navigate");
