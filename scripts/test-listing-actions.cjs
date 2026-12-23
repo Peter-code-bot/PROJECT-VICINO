@@ -145,7 +145,7 @@ async function test() {
   for (const descripcion of [undefined, "", "ok"]) {
     await run(`crear con descripción ${JSON.stringify(descripcion)} y estado omitido`, async () => {
       const result = await invoke("createProduct", form({ ...base, ...(descripcion === undefined ? {} : { descripcion }) }));
-      assert.deepEqual(result, { redirect: "/comida/producto-prueba?from=publication", type: "replace" });
+      assert.deepEqual(result, { redirect: "/comida/producto-prueba?from=publication&nueva=1", type: "replace" });
       assert.deepEqual(state.revalidated, ["/perfil", "/", "/seller/listings"]);
       assert.equal(state.record.descripcion, descripcion ?? ""); assert.equal(state.record.estado, null);
     });

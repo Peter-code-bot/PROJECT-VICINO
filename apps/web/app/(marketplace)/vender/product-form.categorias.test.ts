@@ -1,0 +1,131 @@
+/**
+ * Encontrar la categoría escribiendo como se escribe en el teléfono: sin acentos y sin
+ * saber si lo suyo cuenta como producto o como servicio.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
+import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
+
+const VALORES = {
+  id: "p1", titulo: "Prueba", descripcion: "", precio: 25, tipo_entrega: "acordar_chat", ubicacion: "Zona de prueba",
+  ubicacion_lat: 19.04, ubicacion_lng: -98.21, galeria_imagenes: [], categories: [],
+};
+
+async function abrir(initialValues?: object, mode = "create") {
+  const pintor = pintorDeCliente();
+  const { ProductForm } = await cargarReal<{ ProductForm: (props: object) => unknown }>("app/(marketplace)/vender/product-form.tsx", {
+    stubs: {
+      react: { ...pintor.react, useId: () => "id", useSyncExternalStore: (_suscribir: unknown, leer: () => unknown) => leer() },
+      "next/dynamic": { default: () => () => null },
+      "./actions": {},
+    },
+    aislarEntrada: {
+      reales: ["@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
+    },
+  });
+  const pantalla = pintor.montar(ProductForm, { userId: "v1", mode, decimalesAproximada: 2, initialValues });
+  const campo = (nombre: string) => buscarElementos(pantalla.arbol(), "input").find(({ props }) => props?.name === nombre);
+  const opciones = () => pantalla.botones().filter((nombre) => !antes.includes(nombre));
+  let antes: string[] = [];
+  return {
+    ...pantalla,
+    opciones,
+    texto: () => textoDe(pantalla.arbol()),
+    tipo: () => buscarElementos(pantalla.arbol(), "input").find(({ props }) => props?.name === "tipo" && (props.checked || props.type === "hidden"))?.props?.value,
+    elegidas: () => JSON.parse(String(campo("categories")?.props?.value)) as { slug: string; is_primary: boolean }[],
+    modoPrecio: () => campo("modo_precio")?.props?.value,
+    citas: () => campo("allow_appointments")?.props?.value,
+    async buscar(texto: string) {
+      antes = pantalla.botones();
+      await pantalla.tocar(antes.find((nombre) => /categoría$/.test(nombre))!);
+      const buscador = buscarElementos(pantalla.arbol(), "input").find(({ props }) => props?.placeholder === "Buscar categoría...");
+      (buscador?.props?.onChange as (evento: object) => void)({ target: { value: texto } });
+    },
+  };
+}
+
+type Pantalla = Awaited<ReturnType<typeof abrir>>;
+const elegir = (pantalla: Pantalla, nombre: string) => pantalla.tocar(pantalla.opciones().find((opcion) => opcion.startsWith(nombre)) ?? nombre);
+
+for (const [escrito, nombre, slug, tipo] of [
+  ["joyeria", "Joyería", "joyeria", "producto"],
+  ["PLOMERIA", "Servicios del Hogar", "servicios-hogar", "servicio"],
+  ["renta", "Inmuebles", "inmuebles", "servicio"],
+  ["departamento", "Inmuebles", "inmuebles", "servicio"],
+  ["renta de departamento", "Inmuebles", "inmuebles", "servicio"],
+] as const) {
+  test(`«${escrito}» lleva a ${nombre} y deja la publicación como ${tipo}`, async () => {
+    const pantalla = await abrir();
+    await pantalla.buscar(escrito);
+    await elegir(pantalla, nombre);
+    assert.deepEqual(pantalla.elegidas(), [{ slug, is_primary: true }]);
+    assert.equal(pantalla.tipo(), tipo);
+  });
+}
+
+test("sin escribir nada, solo se ofrece lo del tipo elegido", async () => {
+  const pantalla = await abrir();
+  await pantalla.buscar("  ");
+  assert.ok(pantalla.opciones().some((opcion) => opcion.startsWith("Joyería")));
+  assert.ok(!pantalla.opciones().some((opcion) => opcion.startsWith("Inmuebles")));
+});
+
+test("pasar a servicio con el buscador quita las categorías de producto y conserva Empleos", async () => {
+  const pantalla = await abrir({
+    ...VALORES, tipo: "producto",
+    categories: [{ slug: "joyeria", is_primary: true }, { slug: "empleos", is_primary: false }],
+  });
+  await pantalla.buscar("plomeria");
+  assert.match(pantalla.texto(), /Tu publicación será un servicio/);
+  await elegir(pantalla, "Servicios del Hogar");
+  assert.deepEqual(pantalla.elegidas(), [{ slug: "empleos", is_primary: true }, { slug: "servicios-hogar", is_primary: false }]);
+});
+
+test("pasar a producto con el buscador suelta la reservación y el horario de citas", async () => {
+  const pantalla = await abrir({
+    ...VALORES, tipo: "servicio", modo_precio: "reservacion", allow_appointments: true,
+    // Un horario sin llenar: en un producto no se ve, así que no puede frenar el envío.
+    appointment_start_time: "09:00", appointment_end_time: "09:00",
+  });
+  await pantalla.buscar("joyeria");
+  await elegir(pantalla, "Joyería");
+  assert.equal(pantalla.tipo(), "producto");
+  assert.equal(pantalla.modoPrecio(), "precio");
+  assert.equal(pantalla.citas(), undefined);
+
+  const publicar = buscarElementos(pantalla.arbol(), "button").find(({ props }) => props?.["data-interaccion-control"] === "publicar");
+  const formulario = buscarElementos(pantalla.arbol(), "form")[0]?.props?.ref as { current: unknown };
+  formulario.current = { reportValidity: () => true };
+  // Pasada la revisión se lee el formulario, y este no es un formulario de verdad.
+  assert.throws(() => (publicar?.props?.onClick as () => void)());
+  assert.doesNotMatch(pantalla.texto(), /horario de citas/);
+});
+
+test("al editar solo busca en su tipo", async () => {
+  const pantalla = await abrir({ ...VALORES, tipo: "servicio", categories: [{ slug: "eventos", is_primary: true }] }, "edit");
+  await pantalla.buscar("joyeria");
+  assert.deepEqual(pantalla.opciones(), ["Elegir «Otros»"]);
+  await pantalla.tocar("Elegir «Otros»");
+  assert.equal(pantalla.tipo(), "servicio");
+  assert.deepEqual(pantalla.elegidas().map(({ slug }) => slug), ["eventos", "otros"]);
+});
+
+test("lo que no existe dice que no está y ofrece Otros una sola vez", async () => {
+  const pantalla = await abrir();
+  await pantalla.buscar("zzzz");
+  assert.match(pantalla.texto(), /No la encontramos/);
+  await pantalla.tocar("Elegir «Otros»");
+  assert.deepEqual(pantalla.elegidas(), [{ slug: "otros", is_primary: true }]);
+
+  await pantalla.buscar("zzzz");
+  assert.match(pantalla.texto(), /No la encontramos/);
+  assert.deepEqual(pantalla.opciones(), []);
+});
+
+test("la que ya está elegida no se da por perdida", async () => {
+  const pantalla = await abrir({ ...VALORES, tipo: "producto", categories: [{ slug: "joyeria", is_primary: true }] });
+  await pantalla.buscar("joyeria");
+  assert.match(pantalla.texto(), /Ya la elegiste/);
+  assert.doesNotMatch(pantalla.texto(), /No la encontramos/);
+});

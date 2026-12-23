@@ -944,7 +944,7 @@ export function ChatWindow({
       )}
       {missingPurchaseIntent && (
         <div role="status" className="mx-4 mb-2 shrink-0 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]">
-          Se abrió el chat sin avisar de una compra. Vuelve a la publicación y pulsa Quiero comprarlo para avisar al vendedor.
+          Se abrió el chat sin avisar de una compra. Vuelve a la publicación y toca «Quiero comprarlo» o «Me interesa» para avisar al vendedor.
         </div>
       )}
 

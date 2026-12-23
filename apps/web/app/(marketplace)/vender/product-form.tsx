@@ -11,7 +11,7 @@ import {
 import { mismoPunto, type AccionUbicacion } from "@/lib/geo/escritura-ubicacion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega, updateProductSchema } from "@vicino/shared";
+import { buscarCategorias, CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega, updateProductSchema } from "@vicino/shared";
 
 const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr: false });
 const ProductMediaCropper = dynamic(
@@ -104,6 +104,8 @@ export interface ProductInitialValues {
   galeria_imagenes: string[];
 }
 
+export interface UbicacionAnterior { lat: number; lng: number; etiqueta: string }
+
 interface ProductFormProps {
   userId: string;
   mode?: Mode;
@@ -111,6 +113,8 @@ interface ProductFormProps {
   sellerInactive?: boolean;
   /** Decimales de la rejilla aproximada que decide el servidor (VICINO_MAPA_RPC). */
   decimalesAproximada?: DecimalesRejilla;
+  /** La de su última publicación: se propone al publicar otra. */
+  ubicacionAnterior?: UbicacionAnterior;
 }
 
 /**
@@ -260,6 +264,8 @@ function SortableMediaItem({
   );
 }
 
+const OTROS = CATEGORIES.find((c) => c.slug === "otros")!;
+
 // El schema exige exactamente una primaria. Cuando desaparece la que lo era
 // —al quitarla a mano o al descartarla por cambio de tipo— hay que promover
 // otra. Recibe la lista YA filtrada; con lista vacia no hay nada que
@@ -338,7 +344,7 @@ const OTRA_VERSION = {
   editar: "VICINO se actualizó mientras editabas y estos cambios ya no se pueden guardar. Copia lo que escribiste, actualiza la página y vuelve a hacerlos.",
 } as const;
 
-export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2 }: ProductFormProps) {
+export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2, ubicacionAnterior }: ProductFormProps) {
   const navigationId = useId();
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const router = useRouter();
@@ -380,6 +386,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   // Solo una accion del vendedor sobre el mapa o el modo la enciende: abrir la
   // edicion y guardar el precio o las fotos deja la ubicacion como estaba.
   const [ubicacionTocada, setUbicacionTocada] = useState(false);
+  // Cuántas veces puso la anterior: el mapa solo lee su punto inicial al montarse.
+  const [vecesAnterior, setVecesAnterior] = useState(0);
+  const avisoUbicacionRef = useRef<HTMLParagraphElement>(null);
   const [precioNegociable, setPrecioNegociable] = useState(initialValues?.precio_negociable ?? false);
   const [modoPrecio, setModoPrecio] = useState(initialValues?.modo_precio ?? "precio");
   const [allowAppointments, setAllowAppointments] = useState(initialValues?.allow_appointments ?? false);
@@ -743,7 +752,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     // La ventana de disponibilidad tiene que dar para al menos una cita.
     // Sin esto se guarda un rango invalido (ej. 12:00 a.m. a 12:00 a.m.) y
     // el calendario resultante no ofrece ni un horario, sin avisar nada.
-    if (allowAppointments) {
+    if (tipoSeleccionado === "servicio" && allowAppointments) {
       const [startH = 0, startM = 0] = apptStart.split(":").map(Number);
       const [endH = 0, endM = 0] = apptEnd.split(":").map(Number);
       const startMinutes = startH * 60 + startM;
@@ -884,6 +893,32 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const entregaGuardada = initialValues?.tipo_entrega ?? "punto_encuentro";
   const conservarEntrega = isEdit && !opcionesDeEntrega.some((o) => o.value === entregaGuardada);
 
+  function cambiarTipo(tipo: "producto" | "servicio") {
+    setTipoSeleccionado(tipo);
+    // "Reservación" solo existe para servicios; al cambiar a
+    // producto la opcion desaparece del select y el estado
+    // quedaria apuntando a un value inexistente.
+    if (tipo === "producto" && modoPrecio === "reservacion") setModoPrecio("precio");
+    setCategories((prev) => filterCategoriesByTipo(prev, tipo));
+  }
+
+  const tipoFijo = isEdit || respuestaPerdida;
+  const otroTipo = tipoSeleccionado === "producto" ? "servicio" : "producto";
+  // Con algo escrito se busca en los dos tipos: quien renta un cuarto no sabe que cuenta como servicio.
+  const gruposDeCategorias = categorySearch.trim() && !tipoFijo
+    ? [tipoSeleccionado, otroTipo, "otro"]
+    : [tipoSeleccionado, "otro"];
+  const categoriasEncontradas = buscarCategorias(categorySearch).filter((c) => gruposDeCategorias.includes(c.type));
+  const yaElegida = (slug: string) => categories.some((sel) => sel.slug === slug);
+
+  function agregarCategoria({ slug, type }: (typeof CATEGORIES)[number]) {
+    if (type !== "otro" && type !== tipoSeleccionado) cambiarTipo(type);
+    // La primera categoria seleccionada se marca como principal.
+    setCategories((prev) => ensureOnePrimary([...prev, { slug, is_primary: false }]));
+    setCategoryOpen(false);
+    setCategorySearch("");
+  }
+
   function handleVolver() {
     const fromParam =
       typeof window !== "undefined"
@@ -931,7 +966,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             aria-label={isEdit ? "Volver a mis publicaciones" : "Volver"}
           />
           <h1 className="min-w-0 flex-1 font-heading text-xl font-bold text-[color:var(--fg)]">
-            {isEdit ? "Editar publicación" : "Publicar producto"}
+            {isEdit ? "Editar publicación" : "Nueva publicación"}
           </h1>
           <button
             type="button"
@@ -998,7 +1033,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             Tu perfil de vendedor está inactivo
           </p>
           <p className="text-[color:var(--fg-muted)]">
-            Para publicar productos, necesitas activar el modo vendedor en{" "}
+            Para publicar, necesitas activar el modo vendedor en{" "}
             <Link
               href="/perfil"
               className="font-semibold text-[color:var(--brand-hi)] underline transition-colors hover:text-[color:var(--brand)]"
@@ -1024,7 +1059,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         className="rounded-3xl product-card-custom p-6 md:p-8 space-y-6 animate-scale-in"
       >
       {/* Tipo Toggle / Locked Display */}
-      {isEdit || respuestaPerdida ? (
+      {tipoFijo ? (
         <div className="space-y-3 pb-4 border-b border-border/40">
           <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground/80">Tipo de publicación</label>
           <div className="flex items-center gap-3 rounded-2xl product-card-custom p-4">
@@ -1056,14 +1091,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 name="tipo"
                 value="producto"
                 checked={tipoSeleccionado === "producto"}
-                onChange={() => {
-                  setTipoSeleccionado("producto");
-                  // "Reservación" solo existe para servicios; al cambiar a
-                  // producto la opcion desaparece del select y el estado
-                  // quedaria apuntando a un value inexistente.
-                  if (modoPrecio === "reservacion") setModoPrecio("precio");
-                  setCategories((prev) => filterCategoriesByTipo(prev, "producto"));
-                }}
+                onChange={() => cambiarTipo("producto")}
                 className="peer sr-only"
               />
               <div className={cn(
@@ -1088,10 +1116,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 name="tipo"
                 value="servicio"
                 checked={tipoSeleccionado === "servicio"}
-                onChange={() => {
-                  setTipoSeleccionado("servicio");
-                  setCategories((prev) => filterCategoriesByTipo(prev, "servicio"));
-                }}
+                onChange={() => cambiarTipo("servicio")}
                 className="peer sr-only"
               />
               <div className={cn(
@@ -1381,38 +1406,21 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 </div>
               </div>
               <div className="overflow-y-auto max-h-48 p-1">
-                {[tipoSeleccionado, "otro"].map((type) => {
+                {gruposDeCategorias.map((type) => {
                   const label = type === "producto" ? "Productos" : type === "servicio" ? "Servicios" : "Otros";
-                  const cats = CATEGORIES.filter((c) =>
-                    c.type === type
-                    && !c.hidden_in_form
-                    && !categories.some((sel) => sel.slug === c.slug)
-                    && (
-                      // Se busca tambien en los ejemplos. Sin esto, teclear
-                      // "gomitas" no devolvia nada aunque "Dulces y Postres"
-                      // estuviera ahi: el vendedor no busca el nombre del
-                      // cajon, busca su producto.
-                      c.name.toLowerCase().includes(categorySearch.toLowerCase())
-                      || c.ejemplos.toLowerCase().includes(categorySearch.toLowerCase())
-                    )
-                  );
+                  const cats = categoriasEncontradas.filter((c) => c.type === type && !yaElegida(c.slug));
                   if (cats.length === 0) return null;
                   return (
                     <div key={type}>
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50 px-3 py-1.5">{label}</p>
+                      {type === otroTipo && (
+                        <p className="px-3 pb-1.5 text-xs text-muted-foreground">Tu publicación será un {otroTipo}.</p>
+                      )}
                       {cats.map(cat => (
                         <button
                           key={cat.slug}
                           type="button"
-                          onClick={() => {
-                            setCategories((prev) => {
-                              // La primera categoria seleccionada se marca como principal.
-                              const isFirst = prev.length === 0;
-                              return [...prev, { slug: cat.slug, is_primary: isFirst }];
-                            });
-                            setCategoryOpen(false);
-                            setCategorySearch("");
-                          }}
+                          onClick={() => agregarCategoria(cat)}
                           className="w-full text-left px-3 py-2 rounded-lg transition-colors hover:bg-[color:var(--bg-elev-2)]"
                         >
                           <span className="block text-sm">{cat.name}</span>
@@ -1424,6 +1432,22 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                     </div>
                   );
                 })}
+                {categoriasEncontradas.every((c) => yaElegida(c.slug)) && (
+                  <div className="px-3 py-2">
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {categoriasEncontradas.length > 0 ? "Ya la elegiste." : "No la encontramos."}
+                    </p>
+                    {categoriasEncontradas.length === 0 && !yaElegida(OTROS.slug) && (
+                      <button
+                        type="button"
+                        onClick={() => agregarCategoria(OTROS)}
+                        className="mt-1 min-h-11 text-sm font-semibold text-[color:var(--brand-hi)]"
+                      >
+                        Elegir «Otros»
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1513,12 +1537,36 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <input type="hidden" name="ubicacion" value={locationData.address} />
         <input type="hidden" name="ubicacion_lat" value={locationData.lat || ""} />
         <input type="hidden" name="ubicacion_lng" value={locationData.lng || ""} />
-        {!isEdit && <p className="text-xs text-muted-foreground">Elige en el mapa dónde realizarás la entrega.</p>}
+        {!isEdit && (
+          <p ref={avisoUbicacionRef} tabIndex={-1} className="text-xs text-muted-foreground" aria-live="polite">
+            {vecesAnterior > 0 && hayPunto && mismoPunto(puntoActual, ubicacionAnterior ?? null)
+              ? "Pusimos la ubicación de tu última publicación. Si esta es en otro lugar, cámbiala aquí."
+              : "Elige en el mapa dónde realizarás la entrega."}
+          </p>
+        )}
+        {/* Se ofrece en vez de ponerse sola: «Publicar» está siempre a la vista y el mapa no. */}
+        {!isEdit && ubicacionAnterior && !hayPunto && (
+          <button
+            type="button"
+            onClick={() => {
+              setLocationCleared(false);
+              setLocationData({ lat: ubicacionAnterior.lat, lng: ubicacionAnterior.lng, address: ubicacionAnterior.etiqueta });
+              setVecesAnterior((veces) => veces + 1);
+              // El botón se va al tocarlo: sin esto, el teclado volvía al principio de la página.
+              avisoUbicacionRef.current?.focus();
+            }}
+            className="min-h-11 w-full rounded-xl product-card-btn px-4 py-2 text-left text-sm font-medium text-foreground"
+          >
+            Usar la ubicación de tu última publicación
+            <span className="block text-xs font-normal text-muted-foreground"> {ubicacionAnterior.etiqueta}</span>
+          </button>
+        )}
         <DeliveryMap
+          key={vecesAnterior}
           showMapInitially
-          initialLat={initialValues?.ubicacion_lat ?? undefined}
-          initialLng={initialValues?.ubicacion_lng ?? undefined}
-          initialAddress={initialValues?.ubicacion ?? undefined}
+          initialLat={(vecesAnterior > 0 ? ubicacionAnterior?.lat : initialValues?.ubicacion_lat) ?? undefined}
+          initialLng={(vecesAnterior > 0 ? ubicacionAnterior?.lng : initialValues?.ubicacion_lng) ?? undefined}
+          initialAddress={(vecesAnterior > 0 ? ubicacionAnterior?.etiqueta : initialValues?.ubicacion) ?? undefined}
           precision={precision}
           decimalesAproximada={decimalesAproximada}
           controlEntreBuscadorYMapa={puedeConservarExacta ? (

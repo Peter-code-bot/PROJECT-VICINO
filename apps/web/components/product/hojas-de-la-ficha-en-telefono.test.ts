@@ -73,7 +73,7 @@ test("«Enlace y QR» se pinta en body, no dentro de la franja fija", async () =
 
 test("reportar, para quien visita, también", async () => {
   const ficha = await barra({ isOwner: false });
-  await ficha.elegir("Reportar producto");
+  await ficha.elegir("Reportar publicación");
   assert.deepEqual(ficha.hojas(Reporte), { enBody: [true], enLaBarra: 0 });
 });
 

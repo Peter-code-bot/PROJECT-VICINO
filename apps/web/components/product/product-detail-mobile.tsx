@@ -180,6 +180,7 @@ export function ProductDetailMobile({
         isOwner={isOwner}
         hasSession={!!user}
         estatus={product.estatus}
+        tipo={product.tipo}
       />
 
     </div>

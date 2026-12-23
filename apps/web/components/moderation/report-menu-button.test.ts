@@ -11,7 +11,7 @@ import { pintorDeCliente } from "../../lib/pruebas/pintar-cliente";
 type Menu = typeof import("./report-menu-button");
 
 const TEXTOS: Record<ReportTargetType, string> = {
-  listing: "Reportar este producto",
+  listing: "Reportar esta publicación",
   user: "Reportar usuario",
   message: "Reportar mensaje",
   review: "Reportar reseña",

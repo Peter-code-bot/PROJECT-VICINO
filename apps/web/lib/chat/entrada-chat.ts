@@ -70,6 +70,11 @@ export function enlaceAlChat({ vendedorId, productoId, claveCompra }: DestinoDeC
   };
 }
 
+/** El enlace de compra también sirve para un servicio, pero unas clases o un cuarto en renta no «se compran». */
+export function textoDeCompra(tipo?: string | null): string {
+  return tipo === "servicio" ? "Me interesa" : "Quiero comprarlo";
+}
+
 /** true si esta entrada viene de un botón de la app. Gasta el toque. */
 export function tomarToque({ sellerId, productId, clave }: { sellerId: string; productId?: string; clave?: string }): boolean {
   const toque = leerToque();
