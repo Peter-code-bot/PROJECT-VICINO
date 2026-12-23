@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import { verifyDocument } from "@/app/actions/verify-document";
 import { conTope, esTope } from "@/lib/auth/con-tope";
+import { traducirError } from "@/lib/errores/traducir";
+import { prepararDocumento } from "@/lib/verificacion/preparar-documento";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { AvisoPrivacidadModal } from "@/components/legal/aviso-privacidad-modal";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
@@ -40,10 +42,6 @@ import { UNIVERSITY_COLORS, getContrastYIQ } from "@/lib/utils";
  * nada util a la persona.
  */
 const ALLOWED_DOCUMENT_TYPES = ["image/jpeg", "image/png", "image/webp"];
-
-/** Una foto de credencial no necesita mas. Por encima, suele ser un video mal elegido. */
-const MAX_DOCUMENT_MB = 10;
-const MAX_DOCUMENT_BYTES = MAX_DOCUMENT_MB * 1024 * 1024;
 
 interface VerificationUploadProps {
   /** Si ya dejo constancia en una sesion anterior. El consentimiento no caduca al cerrar la pestana. */
@@ -233,10 +231,14 @@ export function VerificationUpload({
   // por defecto no lo es. Si ya consintio antes, no se le vuelve a pedir.
   const [consiente, setConsiente] = useState(yaConsintio);
   const [guardandoConsentimiento, setGuardandoConsentimiento] = useState(false);
+  /** La ranura cuya foto se esta preparando, antes de subirla. */
+  const [preparando, setPreparando] = useState<ClaveDocumento | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const montadoRef = useRef(true);
+  const preparacionRef = useRef<AbortController | null>(null);
   const uploadInFlightRef = useRef(false);
 
   /**
@@ -283,7 +285,7 @@ export function VerificationUpload({
     | { destino: "tipo"; tipo: TipoDocumento }
     | { destino: "universidad"; universidad: string }
     | { destino: "foto"; clave: ClaveDocumento; leido: SolicitudLeida }
-    | { destino: "subida"; clave: ClaveDocumento; file: File; leido: SolicitudLeida }
+    | { destino: "subida"; clave: ClaveDocumento; file: Blob; leido: SolicitudLeida }
     | null
   >(null);
   const [descartando, setDescartando] = useState(false);
@@ -396,13 +398,17 @@ export function VerificationUpload({
   // pantalla se llevaba consigo las fotos retenidas en memoria.
   useEffect(() => {
     const registro = urlsDeObjetoRef;
+    montadoRef.current = true;
     return () => {
+      montadoRef.current = false;
       for (const url of Object.values(registro.current)) URL.revokeObjectURL(url);
     };
   }, []);
 
   /** Pinta al instante lo que se acaba de subir, soltando el blob anterior de esa ranura. */
-  function mostrarVistaLocal(clave: ClaveDocumento, file: File) {
+  function mostrarVistaLocal(clave: ClaveDocumento, file: Blob) {
+    // Fuera de la pantalla ya no hay quien suelte el blob.
+    if (!montadoRef.current) return;
     const anterior = urlsDeObjetoRef.current[clave];
     if (anterior) URL.revokeObjectURL(anterior);
     const nueva = URL.createObjectURL(file);
@@ -532,7 +538,11 @@ export function VerificationUpload({
    * abierto delante.
    */
   const bloqueado =
-    uploading !== null || isAnalyzing || descartando || cambioPendiente !== null;
+    preparando !== null ||
+    uploading !== null ||
+    isAnalyzing ||
+    descartando ||
+    cambioPendiente !== null;
 
   /**
    * Un solo mensaje por operacion.
@@ -559,7 +569,7 @@ export function VerificationUpload({
    * Sube la foto. Si falla o pasa el tope, la retira cuando termine: ya no la
    * seguiria ningun guardado, asi que no la nombraria nadie.
    */
-  async function subirFoto(path: string, file: File) {
+  async function subirFoto(path: string, file: Blob) {
     const subiendo = supabase.storage
       .from("verification-documents")
       .upload(path, file, { contentType: file.type });
@@ -573,9 +583,17 @@ export function VerificationUpload({
     }
   }
 
-  /** `confirmado` es lo que se habia leido al preguntar, si la persona ya dijo que si. */
-  async function handleUpload(key: ClaveDocumento, file: File, confirmado?: SolicitudLeida) {
+  /**
+   * Prepara la foto elegida y la sube. Al bucket nunca va el archivo original.
+   *
+   * Se prepara antes de leer el estado y de preguntar por la insignia: una foto
+   * que no sirve se rechaza sin preguntar.
+   */
+  async function elegirFoto(key: ClaveDocumento, file: File) {
     if (uploadInFlightRef.current) return;
+    // Manda la ultima que se elige: la que se estuviera preparando se deja.
+    preparacionRef.current?.abort();
+    setPreparando(null);
     setError("");
     setNotice("");
 
@@ -604,14 +622,31 @@ export function VerificationUpload({
       return;
     }
 
-    if (file.size > MAX_DOCUMENT_BYTES) {
-      const mb = Math.round(file.size / (1024 * 1024));
-      setError(
-        `La imagen pesa ${mb} MB y el limite son ${MAX_DOCUMENT_MB} MB. Toma la foto con menos resolucion o recortala.`
-      );
-      return;
+    const turno = new AbortController();
+    preparacionRef.current = turno;
+    setPreparando(key);
+    let foto: Blob | null = null;
+    try {
+      foto = await prepararDocumento(file, turno.signal);
+    } catch (fallo) {
+      // No se reporta: el error sale de la foto de la persona.
+      if (!turno.signal.aborted) {
+        setError(traducirError(fallo, "No pudimos preparar la foto. Intenta de nuevo o elige otra."));
+      }
     }
+    if (turno.signal.aborted) return;
+    // Si se acabo el tiempo, que el telefono no siga abriendola.
+    turno.abort();
+    setPreparando(null);
+    if (foto) await handleUpload(key, foto);
+  }
 
+  /**
+   * Sube una foto ya preparada. `confirmado` es lo que se habia leido al
+   * preguntar, si la persona ya dijo que si.
+   */
+  async function handleUpload(key: ClaveDocumento, file: Blob, confirmado?: SolicitudLeida) {
+    if (uploadInFlightRef.current) return;
     uploadInFlightRef.current = true;
     setUploading(key);
     try {
@@ -1388,7 +1423,9 @@ export function VerificationUpload({
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-sm">{label}</p>
-                {uploading === key ? (
+                {preparando === key ? (
+                  <p className="text-xs text-indigo-400 animate-pulse">Preparando la foto…</p>
+                ) : uploading === key ? (
                   <p className="text-xs text-indigo-400 animate-pulse">Procesando...</p>
                 ) : subido ? (
                   <p className="text-xs text-[color:var(--fg)]">Subido correctamente</p>
@@ -1430,7 +1467,7 @@ export function VerificationUpload({
                       // pantalla se queda con el error y sin responder.
                       const file = e.target.files?.[0];
                       e.target.value = "";
-                      if (file) void handleUpload(key, file);
+                      if (file) void elegirFoto(key, file);
                     }}
                     disabled={bloqueado}
                   />
@@ -1451,7 +1488,7 @@ export function VerificationUpload({
                       // subir para que repetir la misma foto vuelva a disparar.
                       const file = e.target.files?.[0];
                       e.target.value = "";
-                      if (file) void handleUpload(key, file);
+                      if (file) void elegirFoto(key, file);
                     }}
                     disabled={bloqueado}
                   />

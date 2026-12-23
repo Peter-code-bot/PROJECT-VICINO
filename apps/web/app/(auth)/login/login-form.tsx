@@ -81,6 +81,9 @@ export function LoginForm() {
         } else if (result.requiereConfirmacion || msg.includes("email not confirmed")) {
           setSinConfirmar(true);
           setError("Te falta confirmar tu correo. Puedes pedir un código para continuar.");
+        } else if (result.error.startsWith("Demasiados intentos")) {
+          // Trae los minutos que faltan.
+          setError(result.error);
         } else if (msg.includes("too many requests") || msg.includes("demasiadas")) {
           setError("Demasiados intentos. Espera un momento e intenta de nuevo.");
         } else {

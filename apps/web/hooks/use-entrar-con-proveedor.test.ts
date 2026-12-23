@@ -12,6 +12,7 @@ import { buscarElementos, buscarPorProp, cargarReal, espia } from "../lib/prueba
 import { pintorDeCliente, textoDe } from "../lib/pruebas/pintar-cliente";
 
 type Entrar = (destino?: string) => Promise<{ error?: string }>;
+type Proveedores = typeof import("../components/auth/botones-de-proveedor");
 interface Opciones {
   archivo: string;
   exporta: string;
@@ -32,6 +33,7 @@ async function abrir({ archivo, exporta, app = false, direccion = "/login", goog
   const pintor = pintorDeCliente();
   const oyentes = new Map<string, (evento: { persisted: boolean }) => void>();
   let actual = new URL(direccion, "https://vicino.invalid");
+  const proveedores = await cargarReal<Proveedores>("components/auth/botones-de-proveedor.tsx");
   const modulo = await cargarReal<Record<string, () => unknown>>(archivo, {
     aislarEntrada: {
       reales: ["@/hooks/use-entrar-con-proveedor", "@/lib/auth/mensaje-error-login", "@/lib/auth/destino-seguro", "@/lib/auth/con-tope", "@/lib/cuentas/agregando-cuenta"],
@@ -46,6 +48,7 @@ async function abrir({ archivo, exporta, app = false, direccion = "/login", goog
         useRouter: () => ({ push: () => undefined, refresh: () => undefined }),
         useSearchParams: () => new URLSearchParams(actual.search),
       },
+      "@/components/auth/botones-de-proveedor": proveedores,
       "@capacitor/core": { Capacitor: { isNativePlatform: () => app } },
       "@/lib/auth/native-oauth": { signInWithGoogle: google, signInWithApple: apple },
       "@/lib/auth/contexto-temporal": {
@@ -65,7 +68,11 @@ async function abrir({ archivo, exporta, app = false, direccion = "/login", goog
   });
   const pantalla = pintor.montar(modulo[exporta] as () => unknown, undefined);
   const boton = (nombre: string) => {
-    const encontrado = buscarElementos(pantalla.arbol(), "button")
+    const arbol = pantalla.arbol();
+    // Al crear la cuenta, los dos botones los pinta un componente aparte.
+    const aparte = buscarElementos(arbol, proveedores.BotonesDeProveedor)
+      .map(({ props }) => proveedores.BotonesDeProveedor(props as never));
+    const encontrado = buscarElementos([arbol, aparte], "button")
       .find((b) => String(b.props?.["aria-label"] ?? textoDe(b)).trim() === nombre);
     assert.ok(encontrado, `falta el botón «${nombre}»`);
     return encontrado.props as { disabled?: boolean; onClick: () => unknown };

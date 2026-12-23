@@ -22,7 +22,7 @@ import { test, expect, type Browser, type BrowserContext, type BrowserContextOpt
  * escribir en la base a la que apunte .env.local). Los casos de lectura nunca
  * tocan una fila de la bandeja.
  *
- * Los inicios de sesion estan limitados (5 cada 15 min por IP): un solo
+ * Los inicios de sesion estan limitados (5 cada 15 min por IP y correo): un solo
  * contexto por corrida, que todos los casos comparten (serial). Entradas por
  * corrida: interruptor apagado 2 (seed de A + B); interruptor encendido sin
  * escritura 2; con escritura y tercera cuenta 3 (seed + B + C). Dos corridas

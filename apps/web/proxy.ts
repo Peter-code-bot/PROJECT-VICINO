@@ -1,9 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { paginaConLimite, type PrefijoDeLimite } from "@/lib/pagina-con-limite";
+import { paginaDeAviso } from "@/lib/pagina-de-aviso";
 import {
   oauthCallbackRateLimit,
-  readHeavyRateLimit,
+  paginaRateLimit,
   unirseRateLimit,
   check,
   getClientIp,
@@ -40,7 +41,7 @@ function tooManyRequests(request: NextRequest): NextResponse {
  * PrefijoDeLimite no compila sin el suyo.
  */
 const LIMITE_DEL_CUBO = {
-  pagina: readHeavyRateLimit,
+  pagina: paginaRateLimit,
   unirse: unirseRateLimit,
 } satisfies Record<PrefijoDeLimite, unknown>;
 
@@ -99,14 +100,13 @@ export async function proxy(request: NextRequest) {
   // es el prefijo y la IP, nunca el token. Que rutas cuentan y en que cubo lo
   // decide paginaConLimite (lib/pagina-con-limite.ts).
   //
-  // Cada cubo tiene su limitador (LIMITE_DEL_CUBO). El de `pagina:`, 60/min por
-  // IP, viene de readHeavyRateLimit. Es holgado a proposito: una IP
-  // no es una persona (Telcel e Izzi meten barrios enteros detras del mismo
-  // NAT), y 60 cargas de pagina por minuto desde una sola IP ya no es gente
-  // navegando. Si aparecieran falsos positivos, el arreglo es subir el tope,
-  // no volver a dejarlo pasar. La invitacion usa unirseRateLimit, 300/min por
-  // IP: en un evento la sala entera abre el mismo enlace detras de la misma
-  // Wi-Fi (el detalle esta junto al limitador, en lib/rate-limit.ts).
+  // Cada cubo tiene su limitador (LIMITE_DEL_CUBO), los dos de 300/min por IP.
+  // El de `pagina:` es paginaRateLimit. Es holgado a proposito: una IP no es
+  // una persona (Telcel e Izzi meten barrios enteros detras del mismo NAT). Si
+  // aparecieran falsos positivos, el arreglo es subir el tope, no volver a
+  // dejarlo pasar. La invitacion usa unirseRateLimit: en un evento la sala
+  // entera abre el mismo enlace detras de la misma Wi-Fi (el detalle de los
+  // dos esta junto a cada limitador, en lib/rate-limit.ts).
   //
   // Esto solo es un no-op si falta UPSTASH_REDIS_REST_URL o
   // UPSTASH_REDIS_REST_TOKEN: entonces los limitadores valen null y check()
@@ -118,7 +118,8 @@ export async function proxy(request: NextRequest) {
   if (prefijo) {
     const ip = getClientIp(request.headers);
     const { success } = await check(LIMITE_DEL_CUBO[prefijo], `${prefijo}:${ip}`);
-    if (!success) return demasiadasPaginas();
+    // La direccion de una invitacion lleva su token: esa pagina va sin boton.
+    if (!success) return demasiadasPaginas(prefijo === "pagina" ? path + request.nextUrl.search : undefined);
   }
 
   return await updateSession(request);
@@ -131,21 +132,15 @@ export async function proxy(request: NextRequest) {
  * el home no tiene ningun sentido, y para una persona seria peor todavia —
  * mandarla a iniciar sesion cuando lo que pasa es que hay que esperar un
  * minuto. Aqui se responde en el sitio, con Retry-After y una pagina minima
- * que se explica.
+ * que se explica: la misma del 503 de updateSession (lib/pagina-de-aviso.ts).
  */
-function demasiadasPaginas(): NextResponse {
+function demasiadasPaginas(reintentar?: string): NextResponse {
   return new NextResponse(
-    `<!doctype html><html lang="es"><head><meta charset="utf-8">` +
-      `<meta name="viewport" content="width=device-width,initial-scale=1">` +
-      `<title>Demasiadas solicitudes — VICINO</title>` +
-      `<style>body{margin:0;min-height:100dvh;display:grid;place-items:center;` +
-      `font:16px/1.5 system-ui,sans-serif;background:#faf9f7;color:#1b1b1b;padding:24px}` +
-      `main{max-width:28rem;text-align:center}h1{font-size:1.25rem;margin:0 0 .5rem}` +
-      `p{margin:0;color:#5b5b5b}</style></head><body><main>` +
-      `<h1>Demasiadas solicitudes</h1>` +
-      `<p>Hemos recibido muchas peticiones desde tu conexión. ` +
-      `Espera un minuto y vuelve a intentarlo.</p>` +
-      `</main></body></html>`,
+    paginaDeAviso({
+      titulo: "Demasiadas solicitudes",
+      texto: "Hemos recibido muchas peticiones desde tu conexión. Espera un minuto y vuelve a intentarlo.",
+      reintentar,
+    }),
     {
       status: 429,
       headers: {

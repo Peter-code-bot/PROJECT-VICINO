@@ -114,9 +114,10 @@ test("si Upstash rechaza la peticion, los logs dicen por que y no de quien era",
 
 /**
  * El freno con el SDK de verdad contra un Upstash local. `estado` dice con que
- * codigo contesta cada peticion. Devuelve las ordenes que llegaron.
+ * codigo contesta cada peticion, y `quedan`, cuantas caben todavia (-1: al tope).
+ * Devuelve las ordenes que llegaron.
  */
-async function conUpstashLocal(estado: (peticion: number) => number, fn: (rl: RateLimit) => Promise<void>) {
+async function conUpstashLocal(estado: (peticion: number) => number, fn: (rl: RateLimit) => Promise<void>, quedan = 4) {
   const recibidas: string[][] = [];
   let peticiones = 0;
   const servidor = createServer((peticion, respuesta) => {
@@ -126,7 +127,7 @@ async function conUpstashLocal(estado: (peticion: number) => number, fn: (rl: Ra
       peticiones += 1;
       const ordenes = JSON.parse(cuerpo) as string[][];
       recibidas.push(...ordenes);
-      const bien = ordenes.map(([orden]) => ({ result: orden === "evalsha" ? [4, 5] : 1 }));
+      const bien = ordenes.map(([orden]) => ({ result: orden === "evalsha" ? [quedan, 5] : 1 }));
       const codigo = estado(peticiones);
       respuesta.writeHead(codigo, { "content-type": "application/json" });
       respuesta.end(JSON.stringify(codigo === 200 ? bien : { error: "ERR service unavailable" }));
@@ -165,6 +166,18 @@ test("cada peticion mueve el contador de su ventana y no deja nada mas escrito",
   // El guion de la ventana, que es lo unico que les pone caducidad a sus claves.
   assert.deepEqual([...new Set(ordenes.map(([orden]) => orden))], ["evalsha"]);
   assert.equal(ordenes.length, frenos);
+});
+
+test("al tope, enforce y enforceStrict dicen cuantos segundos faltan para que acabe la ventana", async (t) => {
+  // Van cinco minutos de los quince.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 5, 18, 5) });
+  await conUpstashLocal(() => 200, async (rl) => {
+    for (const contar of [rl.enforce, rl.enforceStrict]) {
+      assert.deepEqual(await contar(rl.authRateLimit, `prueba:${contar.name}`), {
+        ok: false, error: "Demasiadas solicitudes. Espera un momento e intenta de nuevo.", segundos: 600,
+      });
+    }
+  }, -1);
 });
 
 test("el SDK junta las ordenes de varias cubetas en una peticion: los logs no dicen de quien era ninguna", async (t) => {

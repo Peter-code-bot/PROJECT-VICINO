@@ -26,7 +26,7 @@ export default async function ListingsPage() {
   // porque este listing no muestra label de categoria (solo el href).
   const { data: products, error: productsError } = await supabase
     .from("products_services")
-    .select("id, titulo, precio, modo_precio, estatus, categoria, slug, ventas_count, created_at, product_categories(is_primary, categories(slug))")
+    .select("id, titulo, tipo, precio, modo_precio, estatus, categoria, slug, ventas_count, created_at, product_categories(is_primary, categories(slug))")
     .eq("creador_id", user.id)
     .neq("estatus", "eliminado")
     .order("created_at", { ascending: false });
@@ -102,7 +102,7 @@ export default async function ListingsPage() {
                   )}
                 </div>
                 <div className="shrink-0 pl-2">
-                  <ListingActions id={p.id} estatus={estatus} />
+                  <ListingActions id={p.id} estatus={estatus} tipo={p.tipo} />
                 </div>
               </div>
             );

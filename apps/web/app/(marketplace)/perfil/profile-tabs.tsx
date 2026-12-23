@@ -11,7 +11,7 @@ import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
 import { formatPrice, formatDate, primaryCategorySlug } from "@vicino/shared";
-import { Grid3X3, Star, GripVertical, Check, X, Loader2, EyeOff } from "lucide-react";
+import { Grid3X3, Star, GripVertical, Check, X, Loader2, EyeOff, PackageX } from "lucide-react";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
@@ -45,8 +45,15 @@ import { RESENAS_POR_PAGINA, type CursorDeResena, type LadoDeResena, type MasRes
 // shape stays single-sourced with the parent's typed prop (no `any`).
 type SortableProduct = ProfileTabsProps["products"][number];
 
+/** Las que nadie mas ve: sin esta marca salen igual que las demas. */
+const MARCAS: Record<string, { texto: string; Icono: typeof EyeOff }> = {
+  pausado: { texto: "Publicación oculta", Icono: EyeOff },
+  agotado: { texto: "Publicación agotada", Icono: PackageX },
+};
+
 function SortableProductCard({ p, isEditing }: { p: SortableProduct; isEditing: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: p.id });
+  const marca = MARCAS[p.estatus ?? ""];
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -83,13 +90,13 @@ function SortableProductCard({ p, isEditing }: { p: SortableProduct; isEditing: 
         </div>
       )}
 
-      {p.estatus === "pausado" && (
+      {marca && (
         <div
           className="absolute left-1.5 top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-[#1E222E] text-white shadow-sm"
-          title="Publicación oculta"
-          aria-label="Publicación oculta"
+          title={marca.texto}
+          aria-label={marca.texto}
         >
-          <EyeOff className="h-3.5 w-3.5 text-white" />
+          <marca.Icono className="h-3.5 w-3.5 text-white" />
         </div>
       )}
 

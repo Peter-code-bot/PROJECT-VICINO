@@ -21,15 +21,21 @@ import {
   type ResultadoOtp,
 } from "@/lib/auth/otp-formato";
 import { cubetaPorCorreo } from "@/lib/cubeta-ip";
+import { frenoEnMemoria } from "@/lib/freno-en-memoria";
 import {
   authRateLimit,
   enforce,
   enforceStrict,
+  entrarIpRateLimit,
+  GASTO_DE_EXISTENTE,
   getClientIp,
   otpResendIpRateLimit,
   otpResendRateLimit,
   otpVerifyIpRateLimit,
   otpVerifyRateLimit,
+  recuperarIpRateLimit,
+  recuperarRateLimit,
+  registroIpRateLimit,
 } from "@/lib/rate-limit";
 
 // Auth-page forms (login, register, forgot-password) submit through these
@@ -40,36 +46,38 @@ import {
 // Routing the credential submission through a server action puts our
 // throttle in front of every actual attempt.
 
-/**
- * Freno de las acciones de credencial, con UNA CUBETA POR ACCION.
- *
- * Antes las tres compartian el identificador `auth:${ip}`, y en Upstash la
- * clave es prefijo + identificador: no eran tres cubetas de 5, era UNA de 5
- * repartida entre login, registro y recuperacion. El efecto practico, el dia
- * que se enciendan las credenciales de Upstash, es el peor posible: quien
- * falla cinco veces la contrasena NO PUEDE pedir recuperacion — que es
- * exactamente lo que la pantalla le va a sugerir a continuacion. Y en una IP
- * compartida (CGNAT movil, un cafe, una oficina) los cinco intentos se los
- * puede haber gastado otra persona.
- *
- * Separandolas, la fuerza bruta sigue cortada a los 5 intentos de LOGIN, que
- * es el unico flujo caro de adivinar, y recuperar la contrasena deja de estar
- * bloqueado por haberla fallado.
- *
- * El precio, dicho para que nadie lo descubra midiendo: el techo agregado de
- * una IP sube de 5 a 15 por cuarto de hora. Es el correcto — registrarse y
- * pedir recuperacion no son ataques de adivinanza.
- */
-async function throttleAuth(accion: "login" | "signup" | "reset") {
-  const ip = getClientIp(await headers());
-  return (accion === "signup" ? enforceStrict : enforce)(authRateLimit, `auth:${accion}:${ip}`);
+// CUBETAS PROPIAS POR ACCION. En Upstash la clave es prefijo + identificador: si
+// entrar, registrarse y recuperar compartieran la suya, quien falla cinco veces
+// la contrasena NO PODRIA pedir recuperacion — que es exactamente lo que la
+// pantalla le va a sugerir a continuacion.
+//
+// Cada una cuenta dos veces: por red, holgado, porque por una misma IP sale mucha
+// gente (CGNAT movil, una escuela, un tianguis), y por correo, estrecho. El
+// correo va resumido (cubetaPorCorreo), nunca en claro. Los numeros y su porque
+// estan en lib/rate-limit.ts.
+
+type AlTope = { error: string; segundos?: number };
+
+/** Los minutos que faltan, hacia arriba; si el contador no lo dijo, `siNo`. */
+function espera({ segundos }: AlTope, siNo: string): string {
+  if (!segundos) return siNo;
+  const minutos = Math.ceil(segundos / 60);
+  return minutos === 1 ? "1 minuto" : `${minutos} minutos`;
+}
+
+function textoDeTope(tope: AlTope): string {
+  const falta = espera(tope, "");
+  return falta ? `Demasiados intentos. Espera ${falta} e intenta de nuevo.` : tope.error;
 }
 
 export async function signInWithPassword(email: string, password: string) {
   const parsed = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1) }).safeParse({ email, password });
   if (!parsed.success) return { error: "Revisa tu correo y contraseña." };
-  const rate = await throttleAuth("login");
-  if (!rate.ok) return { error: rate.error };
+  const ip = getClientIp(await headers());
+  // La cuenta primero: quien insiste con una no gasta el cupo de toda su red.
+  const porCuenta = await enforce(authRateLimit, cubetaPorCorreo(`auth:login:${ip}`, parsed.data.email));
+  const rate = porCuenta.ok ? await enforce(entrarIpRateLimit, `auth:login:${ip}`) : porCuenta;
+  if (!rate.ok) return { error: textoDeTope(rate) };
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword(parsed.data);
@@ -77,9 +85,37 @@ export async function signInWithPassword(email: string, password: string) {
   return { success: true };
 }
 
+/**
+ * El registro se cierra ante la duda, y quien lo intenta solo lee que pruebe mas
+ * tarde: si no lo decimos aqui, no se entera nadie. Sin nada de la persona.
+ *
+ * Agrupar no ahorra cuota, cada evento cuenta: por eso, ademas, uno cada diez
+ * minutos por pieza y por proceso. En memoria, porque Upstash puede ser lo caido.
+ */
+const avisosDeRegistro = frenoEnMemoria({ tope: 1, ventanaMs: 10 * 60_000 });
+
+function avisarRegistroDetenido(pieza: "contador" | "reserva" | "correo"): void {
+  if (!avisosDeRegistro.permitir(`registro-detenido:${pieza}`)) return;
+  Sentry.captureMessage(`[signUp] El registro con correo no pudo seguir: ${pieza}`, {
+    level: "error",
+    fingerprint: ["registro-detenido", pieza],
+    tags: { action: "signUp", pieza },
+  });
+}
+
 export async function signUp(email: string, password: string, fullName: string, next?: unknown): Promise<ResultadoRegistro> {
-  const rate = await throttleAuth("signup");
-  if (!rate.ok) return { estado: "error", error: rate.error };
+  // Antes de contar: un correo mal escrito no gasta el cupo de nadie.
+  const parsed = signUpSchema.safeParse({ email, password, fullName });
+  if (!parsed.success) return { estado: "error", error: parsed.error.issues[0]?.message ?? "Revisa los datos de registro.", invalidInput: true };
+
+  // La red primero: quien ya llego a su tope no gasta el cupo de otros correos.
+  const red = `auth:signup:${getClientIp(await headers())}`;
+  const porIp = await enforceStrict(registroIpRateLimit, red);
+  const rate = porIp.ok ? await enforceStrict(authRateLimit, cubetaPorCorreo("auth:signup", parsed.data.email)) : porIp;
+  if (!rate.ok) {
+    if (rate.sinFreno) avisarRegistroDetenido("contador");
+    return { estado: "error", error: textoDeTope(rate) };
+  }
 
   // El camino normal ahora es el codigo de 6 digitos, pero el correo sigue
   // llevando un enlace de respaldo (para quien lo abre en el ordenador, o para
@@ -109,24 +145,31 @@ export async function signUp(email: string, password: string, fullName: string, 
     return { estado: "autenticado", hasSession: true, alreadyLoggedIn: true };
   }
 
-  const parsed = signUpSchema.safeParse({ email, password, fullName });
-  if (!parsed.success) return { estado: "error", error: parsed.error.issues[0]?.message ?? "Revisa los datos de registro.", invalidInput: true };
-
   const reserva = await reservarRegistro(parsed.data.email);
-  if (!reserva) return { estado: "error", error: "No pudimos comprobar el correo ahora. Espera un momento e intenta de nuevo." };
+  if (!reserva || reserva === "ocupada") {
+    if (!reserva) avisarRegistroDetenido("reserva");
+    return { estado: "error", error: "No pudimos comprobar el correo ahora. Espera un momento e intenta de nuevo." };
+  }
   let terminado = true;
   try {
     // Explicit disclosure approved on 2026-10-01, after throttling/reservation.
     // No account rows or metadata reach the client.
     try {
       const { data: existe, error: lookupError } = await createAdminClient().rpc("registration_email_exists", { p_email: parsed.data.email });
-      if (lookupError || typeof existe !== "boolean") return { estado: "error", error: "No pudimos comprobar el correo. Intenta de nuevo." };
-      if (existe) return { estado: "existente", hasSession: false };
+      if (lookupError || typeof existe !== "boolean") throw new Error("sin respuesta");
+      if (existe) {
+        await enforceStrict(registroIpRateLimit, red, GASTO_DE_EXISTENTE);
+        return { estado: "existente", hasSession: false };
+      }
     } catch {
+      avisarRegistroDetenido("correo");
       return { estado: "error", error: "No pudimos comprobar el correo. Intenta de nuevo." };
     }
 
-    if (!reserva.vigente()) return { estado: "error", error: "No pudimos completar el registro. Espera un momento e intenta de nuevo." };
+    if (!reserva.vigente()) {
+      avisarRegistroDetenido("reserva");
+      return { estado: "error", error: "No pudimos completar el registro. Espera un momento e intenta de nuevo." };
+    }
     terminado = false;
     const { data, error } = await supabase.auth.signUp({
       email: parsed.data.email,
@@ -186,12 +229,12 @@ export async function verificarCodigo(email: string, codigo: string): Promise<Re
     return {
       ok: false,
       motivo: "limite",
-      mensaje: "Demasiados intentos con este correo. Espera unos minutos y pide un código nuevo.",
+      mensaje: `Demasiados intentos con este correo. Espera ${espera(porCorreo, "unos minutos")} y pide un código nuevo.`,
     };
   }
   const porIp = await enforce(otpVerifyIpRateLimit, `otp:vip:${ip}`);
   if (!porIp.ok) {
-    return { ok: false, motivo: "limite", mensaje: "Demasiados intentos. Espera unos minutos." };
+    return { ok: false, motivo: "limite", mensaje: `Demasiados intentos. Espera ${espera(porIp, "unos minutos")}.` };
   }
 
   const supabase = await createClient();
@@ -266,12 +309,18 @@ export async function reenviarCodigo(email: string): Promise<ResultadoOtp> {
     return {
       ok: false,
       motivo: "limite",
-      mensaje: "Has solicitado varios códigos para este correo. Espera una hora o escríbenos.",
+      mensaje: `Has solicitado varios códigos para este correo. Espera ${espera(porCorreo, "una hora")} o escríbenos.`,
+      segundos: porCorreo.segundos,
     };
   }
   const porIp = await enforce(otpResendIpRateLimit, `otp:rip:${ip}`);
   if (!porIp.ok) {
-    return { ok: false, motivo: "limite", mensaje: "Demasiadas solicitudes. Espera un momento." };
+    return {
+      ok: false,
+      motivo: "limite",
+      mensaje: `Demasiadas solicitudes. Espera ${espera(porIp, "un momento")}.`,
+      segundos: porIp.segundos,
+    };
   }
 
   const supabase = await createClient();
@@ -323,8 +372,9 @@ export async function requestPasswordReset(email: string, redirectTo: string) {
     callback = new URL(redirectTo);
     if (callback.origin !== new URL(sitio).origin || callback.pathname !== "/auth/callback-server") throw new Error("invalid");
   } catch { return { error: "No pudimos preparar la recuperación. Intenta de nuevo." }; }
-  const rate = await throttleAuth("reset");
-  if (!rate.ok) return { error: rate.error };
+  const porIp = await enforce(recuperarIpRateLimit, `auth:reset:${getClientIp(await headers())}`);
+  const rate = porIp.ok ? await enforce(recuperarRateLimit, cubetaPorCorreo("auth:reset", parsed.data)) : porIp;
+  if (!rate.ok) return { error: textoDeTope(rate) };
 
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data, { redirectTo: callback.toString() });
@@ -343,8 +393,8 @@ export async function cambiarPasswordRecuperada(password: string, next: unknown)
   const supabase = await createClient();
   const user = await usuarioEnRecuperacion(supabase);
   if (!user) return { error: "El enlace venció. Solicita un nuevo enlace de recuperación." };
-  const rate = await throttleAuth("reset");
-  if (!rate.ok) return { error: rate.error };
+  const rate = await enforce(recuperarIpRateLimit, `auth:reset:${getClientIp(await headers())}`);
+  if (!rate.ok) return { error: textoDeTope(rate) };
   const { error } = await supabase.auth.updateUser({ password });
   if (error?.code === "same_password") return { error: "Esa ya es tu contraseña. Escribe una distinta o entra con ella." };
   if (error?.code === "weak_password") return { error: "Esa contraseña es muy débil. Prueba con una más larga." };

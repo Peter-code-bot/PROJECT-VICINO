@@ -2,14 +2,17 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { Button, Glass } from "glisse";
 import {
   ChevronLeft,
   MoreHorizontal,
+  PackageX,
   Pencil,
   Eye,
   EyeOff,
   Flag,
+  QrCode,
   Share2,
   Trash2,
 } from "lucide-react";
@@ -19,8 +22,14 @@ import { FavoriteButton } from "@/components/shared/favorite-button";
 import { useMuroSesion } from "@/components/auth/muro-sesion";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { toggleProductStatus } from "@/app/(marketplace)/vender/actions";
+import { AVISO_AGOTADA } from "@/lib/publicaciones/agotada";
 import { DeleteListingDialog } from "./delete-listing-dialog";
-import { esNavegacionDeNext } from "@/lib/next-navigation-error";
+import { sinLanzar } from "@/lib/sin-lanzar";
+
+type HojaDeEnlace = typeof import("./enlace-y-qr").EnlaceYQr;
+
+/** Lo que tarda en decir «Abriendo»: con buena red la hoja llega antes y el aviso no parpadea. */
+const ESPERA_ANTES_DE_AVISAR_MS = 300;
 
 interface GalleryTopBarProps {
   productId: string;
@@ -28,6 +37,7 @@ interface GalleryTopBarProps {
   isFavorite: boolean;
   isOwner: boolean;
   estatus: string;
+  tipo: string | null;
 }
 
 /** Como lo buscan la app iOS (CromoNativo.swift) y este componente. */
@@ -52,11 +62,16 @@ export function GalleryTopBar({
   isFavorite,
   isOwner,
   estatus,
+  tipo,
 }: GalleryTopBarProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [reportOpen, setReportOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // Solo la usa quien vende, y solo si la abre: su codigo se baja al tocarla, no con la ficha.
+  const [EnlaceYQr, setEnlaceYQr] = useState<HojaDeEnlace | null>(null);
+  const [enlaceAbierto, setEnlaceAbierto] = useState(false);
+  const bajandoEnlace = useRef(false);
   const [statusPending, startStatusTransition] = useTransition();
   const togglingStatus = useRef(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -69,23 +84,20 @@ export function GalleryTopBar({
       menuRef.current?.querySelector<HTMLButtonElement>(`button[aria-label="${ETIQUETA_OPCIONES}"]`) ?? null;
   });
 
-  const isPaused = estatus === "pausado";
+  const seVe = estatus === "disponible";
 
-  function handleToggleStatus() {
+  function cambiarEstado(nuevo: "disponible" | "pausado" | "agotado") {
     if (togglingStatus.current || statusPending) return;
     togglingStatus.current = true;
     startStatusTransition(async () => {
       try {
-        const nuevo = isPaused ? "disponible" : "pausado";
-        const res = await toggleProductStatus(productId, nuevo);
+        const res = await sinLanzar(toggleProductStatus(productId, nuevo));
         if (res && "error" in res && res.error) {
           window.alert(res.error);
           return;
         }
+        if (nuevo === "agotado") toast.success(AVISO_AGOTADA, { duration: 8000 });
         router.refresh();
-      } catch (err) {
-        if (esNavegacionDeNext(err)) throw err;
-        window.alert("No se pudo cambiar la visibilidad. Intenta de nuevo.");
       } finally {
         togglingStatus.current = false;
       }
@@ -109,6 +121,26 @@ export function GalleryTopBar({
       toast.success("Enlace copiado");
     } catch {
       toast.error("No se pudo copiar el enlace");
+    }
+  }
+
+  /** Con next/dynamic, si el archivo no llegaba se caia la ficha entera: aqui se dice, y se puede volver a tocar. */
+  async function abrirEnlaceYQr() {
+    if (bajandoEnlace.current) return;
+    if (EnlaceYQr) return setEnlaceAbierto(true);
+    bajandoEnlace.current = true;
+    let aviso: string | number | undefined;
+    const espera = setTimeout(() => { aviso = toast.loading("Abriendo enlace y QR…"); }, ESPERA_ANTES_DE_AVISAR_MS);
+    try {
+      const hoja = await import("./enlace-y-qr");
+      setEnlaceYQr(() => hoja.EnlaceYQr);
+      setEnlaceAbierto(true);
+      if (aviso !== undefined) toast.dismiss(aviso);
+    } catch {
+      toast.error("No se pudo abrir. Revisa tu conexión e inténtalo de nuevo.", { id: aviso });
+    } finally {
+      clearTimeout(espera);
+      bajandoEnlace.current = false;
     }
   }
 
@@ -143,15 +175,27 @@ export function GalleryTopBar({
           onSelect: () => router.push(`/vender/${productId}/editar`),
         },
         {
-          label: isPaused ? "Mostrar publicación" : "Ocultar publicación",
-          icon: isPaused ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />,
+          label: seVe ? "Ocultar publicación" : "Mostrar publicación",
+          icon: seVe ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />,
           disabled: statusPending,
-          onSelect: () => void handleToggleStatus(),
+          onSelect: () => cambiarEstado(seVe ? "pausado" : "disponible"),
         },
+        ...(seVe && tipo === "producto" ? [{
+          label: "Marcar como agotada",
+          icon: <PackageX aria-hidden="true" />,
+          disabled: statusPending,
+          onSelect: () => cambiarEstado("agotado"),
+        }] : []),
         {
           label: "Compartir",
           icon: <Share2 aria-hidden="true" />,
           onSelect: () => void handleShare(),
+        },
+        {
+          label: "Enlace y QR",
+          icon: <QrCode aria-hidden="true" />,
+          onSelect: () => void abrirEnlaceYQr(),
+          afterClose: true,
         },
         {
           label: "Eliminar publicación",
@@ -221,14 +265,22 @@ export function GalleryTopBar({
 
       {isOwner && <DeleteListingDialog productId={productId} open={deleteOpen} onOpenChange={setDeleteOpen} triggerRef={menuTriggerRef} />}
 
-      {isOwner ? null : (
+      {/* Las dos hojas se pintan en body: esta barra cuelga de la franja fija de la ficha (sticky z-30), que encierra
+          la capa de lo que lleva dentro, y los botones de abajo (sticky-cta) les quedaban encima. */}
+      {isOwner && EnlaceYQr && createPortal(
+        <EnlaceYQr open={enlaceAbierto} onClose={() => setEnlaceAbierto(false)} estatus={estatus} />,
+        document.body,
+      )}
+
+      {!isOwner && reportOpen && createPortal(
         <ReportModal
-          open={reportOpen}
+          open
           onClose={() => setReportOpen(false)}
           targetType="listing"
           targetId={productId}
           targetLabel={productTitle}
-        />
+        />,
+        document.body,
       )}
     </>
   );

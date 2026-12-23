@@ -66,6 +66,7 @@ export async function load(file: string, client: object, overrides: Record<strin
         if (name === 'rutaConfirmacionCuenta') value = '()=>"/confirmar-cuenta"';
         if (name === 'esCategoriaDeFicha') value = '(c)=>typeof c==="string"&&c.length>0';
         if (name === 'CATEGORIES') value = '[]';
+        if (name === 'cargarPendientes') value = 'async()=>[]';
         if (name === 'parseRadiusCookie') value = '()=>25000';
         // El resolutor de sesion de los cargadores de /api/session (lib/session-auth.ts):
         // aqui se reproduce su contrato real —usuario del cliente sintetico, o

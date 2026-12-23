@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
+import { crearSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
 
 type Actions = typeof import("./actions");
 const UID = "00000000-0000-4000-8000-000000000001";
@@ -12,10 +13,11 @@ const snapshot = { id: UID, username: "alice", nombre: "Alice", bio: null, foto:
 const RESPONSE = { status: "saved", revision: 1, paso: "nombre", camino: "explorar", snapshot };
 const CHECKPOINT = { expectedUserId: UID, operationId: OP, expectedRevision: 0, fromStep: "usuario", nextStep: "nombre", camino: "explorar" as const, fields: { username: "alice" } };
 
-async function load(options: { userId?: string | null; data?: unknown; error?: object } = {}) {
+async function load(options: { userId?: string | null; data?: unknown; error?: object; destinoTraido?: string } = {}) {
   const calls: Array<{ name: string; args: unknown }> = [];
   const paths: string[] = [];
   const cookieDeletes: string[] = [];
+  const cookieSets: Array<{ key: string; value: string; options: Record<string, unknown> }> = [];
   const sentry = sentryEspia();
   const actions = await cargarReal<Actions>("app/(onboarding)/completar-perfil/actions.ts", { stubs: {
     "@/lib/supabase/server": { createClient: async () => ({
@@ -24,10 +26,11 @@ async function load(options: { userId?: string | null; data?: unknown; error?: o
     }) },
     "@/lib/rate-limit": { writeRateLimit: null, enforce: async () => ({ ok: true }) },
     "@/lib/revalidate-session": { revalidatePath: async (path: string) => { paths.push(path); } },
-    "next/headers": { cookies: async () => ({ get: () => ({ value: "/buscar?q=mesa" }), delete: (key: string) => { cookieDeletes.push(key); } }) },
+    "next/headers": { cookies: async () => ({ get: () => ({ value: options.destinoTraido ?? "/buscar?q=mesa" }), delete: (key: string) => { cookieDeletes.push(key); },
+      set: (key: string, value: string, cookie: Record<string, unknown>) => { cookieSets.push({ key, value, options: cookie }); } }) },
     "@sentry/nextjs": sentry,
   } });
-  return { actions, calls, paths, cookieDeletes, sentry };
+  return { actions, calls, paths, cookieDeletes, cookieSets, sentry };
 }
 
 test("checkpoint de A enviado con sesión B no escribe aunque las revisiones coincidan", async () => {
@@ -139,4 +142,51 @@ test("final preserva retorno seguro durante RSC y sólo invalida una vez al fina
   const result = await f.actions.finalizarOnboarding({ expectedUserId: UID, operationId: OP, expectedRevision: 0, decision: "explorar" });
   assert.equal(result.success, true); assert.equal(result.destino, "/buscar?q=mesa");
   assert.deepEqual(f.cookieDeletes, []); assert.deepEqual(f.paths, ["/"]);
+});
+
+/** Termina el alta con lo que quedó guardado y el destino que se traía. */
+async function terminar(guardado: Partial<typeof snapshot>, destinoTraido: string) {
+  const final = { ...snapshot, ...guardado, has_seen_onboarding: true, onboarding_paso: null };
+  const f = await load({ destinoTraido, data: { ...RESPONSE, paso: null, camino: final.onboarding_camino, snapshot: final } });
+  const { destino } = await f.actions.finalizarOnboarding({ expectedUserId: UID, operationId: OP, expectedRevision: 0,
+    decision: final.es_vendedor ? "activar" : "explorar" });
+  return { destino, cookieSets: f.cookieSets };
+}
+/** A dónde manda el cargador del alta a quien ya la terminó, con esa cookie. */
+async function cargadorManda(cookie: string | undefined) {
+  const { loadOnboardingProfile } = await cargarReal<typeof import("./load-profile")>("app/(onboarding)/completar-perfil/load-profile.tsx", { stubs: {
+    "@/lib/supabase/server": { createClient: async () => crearSupabaseFalso({ usuario: { id: UID },
+      rpc: { mi_perfil: () => ({ status: 200, body: [{ ...snapshot, has_seen_onboarding: true }] }) } }).cliente },
+    "next/headers": { cookies: async () => ({ get: () => cookie === undefined ? undefined : { value: cookie } }) },
+    "next/navigation": { redirect: (destino: string) => { throw new Error(`redirige a ${destino}`); } },
+    "@/components/onboarding/onboarding-shell": { OnboardingShell: () => null },
+    "@sentry/nextjs": sentryEspia(),
+  } });
+  return loadOnboardingProfile().then(() => "se queda", (error: Error) => error.message);
+}
+const VENDE = { onboarding_camino: "vender", es_vendedor: true };
+
+test("quien termina para vender y no traía otro destino llega a Vender con su bienvenida", async () => {
+  // Inicio no es otro destino, tampoco con lo que le cuelga el enlace de una campaña.
+  for (const traido of ["/", "/?camp=volante-de-prueba", "/?utm_source=volante", "/vender"]) {
+    const { destino, cookieSets } = await terminar(VENDE, traido);
+    assert.equal(destino, "/vender?bienvenida=1", traido);
+    // El cargador del alta corre en la misma respuesta: si leyera otro destino, ganaría su redirección.
+    assert.deepEqual(cookieSets.map(({ key, value }) => [key, value]), [["vicino_onboarding_next", destino]]);
+    assert.equal(await cargadorManda(cookieSets[0]!.value), `redirige a ${destino}`);
+    // Dura solo esa respuesta: después, volver atrás al alta lleva a Inicio y no otra vez a Vender.
+    assert.ok(Number(cookieSets[0]!.options.maxAge) <= 10, "la cookie dura de más");
+    assert.equal(await cargadorManda(undefined), "redirige a /");
+  }
+});
+test("el destino que ya traía gana, aunque haya elegido vender", async () => {
+  // «Inicia sesión para fundar una comunidad» trae a la pestaña de Comunidades de Inicio.
+  for (const traido of ["/comida/pan-de-prueba?ref=enlace", "/vender?from=/perfil", "/?feed=comunidades&tab=descubrir", "/?cats=comida"]) {
+    assert.deepEqual(await terminar(VENDE, traido), { destino: traido, cookieSets: [] });
+  }
+});
+test("quien no activó la venta, o eligió explorar, termina en Inicio", async () => {
+  // A Vender no podría entrar: el proxy lo mandaría a activar lo que acaba de omitir.
+  assert.deepEqual(await terminar({ ...VENDE, es_vendedor: false }, "/"), { destino: "/", cookieSets: [] });
+  assert.deepEqual(await terminar({ onboarding_camino: "explorar", es_vendedor: true }, "/"), { destino: "/", cookieSets: [] });
 });

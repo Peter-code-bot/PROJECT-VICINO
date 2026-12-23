@@ -6,16 +6,19 @@ import { toggleProductStatus } from "@/app/(marketplace)/vender/actions";
 import { DeleteListingDialog } from "@/components/product/delete-listing-dialog";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { avisarError } from "@/lib/avisar-error";
+import { AVISO_AGOTADA } from "@/lib/publicaciones/agotada";
+import { toast } from "sonner";
 import { Pencil, Eye, EyeOff, Trash2 } from "lucide-react";
 
 interface ListingActionsProps {
   id: string;
   estatus: string;
+  tipo: string | null;
 }
 
-type ToggleArgs = { id: string; newStatus: "disponible" | "pausado" };
+type ToggleArgs = { id: string; newStatus: "disponible" | "pausado" | "agotado" };
 
-export function ListingActions({ id, estatus: initialEstatus }: ListingActionsProps) {
+export function ListingActions({ id, estatus: initialEstatus, tipo }: ListingActionsProps) {
   const [estatus, setEstatus] = useState(initialEstatus);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const deleteTriggerRef = useRef<HTMLButtonElement>(null);
@@ -28,6 +31,9 @@ export function ListingActions({ id, estatus: initialEstatus }: ListingActionsPr
         setEstatus(newStatus);
         return () => setEstatus(previous);
       },
+      onSuccess: (_, { newStatus }) => {
+        if (newStatus === "agotado") toast.success(AVISO_AGOTADA, { duration: 8000 });
+      },
       onError: (e) => avisarError(e instanceof Error ? e.message : "No se pudo completar"),
       // No reconciliation: the server confirms exactly the newStatus we
       // requested or returns { error }, which triggers the rollback above.
@@ -39,50 +45,63 @@ export function ListingActions({ id, estatus: initialEstatus }: ListingActionsPr
     await toggleStatus({ id, newStatus });
   }
 
-  const isPaused = estatus === "pausado";
+  const seVe = estatus === "disponible";
+  const agotada = estatus === "agotado";
   const busy = toggling || deleteOpen;
 
   return (
-    <div className="flex items-center gap-2 shrink-0">
-      {/* Editar (Lápiz) -> VERDE */}
-      <Link
-        href={`/vender/${id}/editar`}
-        className="flex items-center justify-center w-10 h-10 sm:w-11 sm:h-10 rounded-xl text-white bg-[#4A7970] hover:opacity-90 active:scale-95 transition-all shadow-xs shrink-0"
-        title="Editar"
-        aria-label="Editar publicación"
-      >
-        <Pencil className="h-4 w-4 shrink-0" />
-      </Link>
+    <div className="flex shrink-0 flex-col items-end gap-1">
+      <div className="flex items-center gap-2 shrink-0">
+        {/* Editar (Lápiz) -> VERDE */}
+        <Link
+          href={`/vender/${id}/editar`}
+          className="flex items-center justify-center w-10 h-10 sm:w-11 sm:h-10 rounded-xl text-white bg-[#4A7970] hover:opacity-90 active:scale-95 transition-all shadow-xs shrink-0"
+          title="Editar"
+          aria-label="Editar publicación"
+        >
+          <Pencil className="h-4 w-4 shrink-0" />
+        </Link>
 
-      {/* Ocultar (Ojito diagonal) -> NEGRO */}
-      <button
-        type="button"
-        onClick={handleToggle}
-        disabled={busy}
-        className="flex items-center justify-center w-10 h-10 sm:w-11 sm:h-10 rounded-xl text-white bg-[#1E222E] hover:opacity-90 active:scale-95 transition-all shadow-xs disabled:opacity-50 shrink-0"
-        title={isPaused ? "Publicación oculta (clic para mostrar)" : "Publicación visible (clic para ocultar)"}
-        aria-label={isPaused ? "Mostrar publicación" : "Ocultar publicación"}
-      >
-        {isPaused ? (
-          <EyeOff className="h-4 w-4 shrink-0" />
-        ) : (
-          <Eye className="h-4 w-4 shrink-0" />
-        )}
-      </button>
+        {/* Ocultar (Ojito diagonal) -> NEGRO */}
+        <button
+          type="button"
+          onClick={handleToggle}
+          disabled={busy}
+          className="flex items-center justify-center w-10 h-10 sm:w-11 sm:h-10 rounded-xl text-white bg-[#1E222E] hover:opacity-90 active:scale-95 transition-all shadow-xs disabled:opacity-50 shrink-0"
+          title={seVe ? "Publicación visible (clic para ocultar)" : "Publicación oculta (clic para mostrar)"}
+          aria-label={seVe ? "Ocultar publicación" : "Mostrar publicación"}
+        >
+          {seVe ? (
+            <Eye className="h-4 w-4 shrink-0" />
+          ) : (
+            <EyeOff className="h-4 w-4 shrink-0" />
+          )}
+        </button>
 
-      {/* Eliminar (Basurero) -> ROJO */}
-      <button
-        ref={deleteTriggerRef}
-        type="button"
-        onClick={() => setDeleteOpen(true)}
-        disabled={busy}
-        className="flex items-center justify-center w-10 h-10 sm:w-11 sm:h-10 rounded-xl text-white bg-[#D6544D] hover:opacity-90 active:scale-95 transition-all shadow-xs disabled:opacity-50 shrink-0"
-        title="Eliminar"
-        aria-label="Eliminar publicación"
-      >
-        <Trash2 className="h-4 w-4 shrink-0" />
-      </button>
-      <DeleteListingDialog productId={id} open={deleteOpen} onOpenChange={setDeleteOpen} triggerRef={deleteTriggerRef} />
+        {/* Eliminar (Basurero) -> ROJO */}
+        <button
+          ref={deleteTriggerRef}
+          type="button"
+          onClick={() => setDeleteOpen(true)}
+          disabled={busy}
+          className="flex items-center justify-center w-10 h-10 sm:w-11 sm:h-10 rounded-xl text-white bg-[#D6544D] hover:opacity-90 active:scale-95 transition-all shadow-xs disabled:opacity-50 shrink-0"
+          title="Eliminar"
+          aria-label="Eliminar publicación"
+        >
+          <Trash2 className="h-4 w-4 shrink-0" />
+        </button>
+        <DeleteListingDialog productId={id} open={deleteOpen} onOpenChange={setDeleteOpen} triggerRef={deleteTriggerRef} />
+      </div>
+      {tipo === "producto" && (seVe || agotada) && (
+        <button
+          type="button"
+          onClick={() => void toggleStatus({ id, newStatus: agotada ? "disponible" : "agotado" })}
+          disabled={busy}
+          className="min-h-11 px-1 text-xs font-semibold text-[color:var(--fg)] underline underline-offset-4 disabled:opacity-50"
+        >
+          {agotada ? "Volver a vender" : "Marcar agotada"}
+        </button>
+      )}
     </div>
   );
 }

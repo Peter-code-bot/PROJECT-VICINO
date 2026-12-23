@@ -33,6 +33,7 @@ import { marcarLeido } from "@/lib/chat/nucleos/marcar-leido";
 import { ocultarChat } from "@/lib/chat/nucleos/ocultar";
 import { mensajesAnteriores, type ResultadoAnteriores } from "@/lib/chat/nucleos/anteriores";
 import { contarNoLeidos, type ResultadoNoLeidos } from "@/lib/chat/nucleos/no-leidos";
+import { avisarSolicitudRechazada, avisarVentaCerrada } from "@/lib/chat/avisar-venta-cerrada";
 import type { ContextoChat } from "@/lib/chat/contexto";
 
 export async function getOrCreateChat(sellerId: string, productId?: string) {
@@ -484,7 +485,7 @@ export async function cancelSale(saleConfirmationId: string, reason?: string) {
     })
     .eq("id", parsed.data.sale_confirmation_id)
     .eq("status", "pending_confirmation")
-    .select("chat_id")
+    .select("id, chat_id, buyer_id, seller_id, initiated_by, terms_snapshot")
     .maybeSingle();
 
   if (error) {
@@ -497,7 +498,10 @@ export async function cancelSale(saleConfirmationId: string, reason?: string) {
     // This could be because the status is no longer pending, or RLS blocked it.
     return { error: "No se pudo cancelar: la confirmación ya fue modificada o no tienes permiso." };
   }
-  
+
+  // Solo llega aqui quien de verdad cambio la fila: un doble toque avisa una vez.
+  await avisarVentaCerrada({ supabase, userId: user.id }, cancelled);
+
   if (cancelled.chat_id) await revalidatePath(`/chat/${cancelled.chat_id}`);
   return { success: true };
 }
@@ -599,6 +603,11 @@ export async function respondPurchaseIntent(input: {
     } | null;
 
     if (!result?.success) return chatContractError(null);
+
+    // `repeated`: ya estaba rechazada, y quien la mando ya lo sabe.
+    if (result.status === "rejected" && !result.repeated) {
+      await avisarSolicitudRechazada({ supabase, userId: user.id }, parsed.data.messageId);
+    }
 
     if (result.chat_id) {
       await revalidatePath(`/chat/${result.chat_id}`);

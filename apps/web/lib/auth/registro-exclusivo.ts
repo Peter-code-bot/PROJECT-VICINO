@@ -6,6 +6,8 @@ import { Redis } from "@upstash/redis";
  * An uncertain transport result keeps the reservation until expiry: retrying
  * must not resend signup while the first request might still be in flight.
  * The Auth request is bounded to 20s; the reservation lasts five minutes.
+ *
+ * "ocupada": la tiene otro envio del mismo correo. null: no se pudo reservar.
  */
 export async function reservarRegistro(correo: string) {
   if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return null;
@@ -14,7 +16,7 @@ export async function reservarRegistro(correo: string) {
   const owner = randomUUID();
   const iniciado = Date.now();
   try {
-    if (await redis.set(key, owner, { nx: true, ex: 300 }) !== "OK") return null;
+    if (await redis.set(key, owner, { nx: true, ex: 300 }) !== "OK") return "ocupada" as const;
     if (Date.now() - iniciado > 10_000) return null;
   } catch { return null; }
   return {

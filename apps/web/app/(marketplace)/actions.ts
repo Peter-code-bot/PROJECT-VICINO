@@ -4,7 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import type { FeedProduct } from "@/types/feed";
 import { parseFeedCursor, makeFeedCursor } from "@/lib/feed-cursor";
-import { enforce, getClientIp, readHeavyRateLimit } from "@/lib/rate-limit";
+import { enforce, getClientIp, paginaRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
 import { headers, cookies } from "next/headers";
 import { parseRadiusCookie } from "@/lib/geo/radius";
@@ -55,16 +55,14 @@ export async function getMoreFeedProducts(
   // captureMessage y derecho a la consulta. Con eso el limitador era
   // decorativo. De los 49 guards de enforce() que hay en apps/web, este era
   // el UNICO que no cortaba; el hermano mas cercano, getNearbyProducts en
-  // lib/geo/actions.ts, usa este mismo limitador sobre otra lectura publica no
-  // autenticada y devuelve el error.
+  // lib/geo/actions.ts, frena otra lectura publica no autenticada y devuelve el
+  // error.
   //
-  // Ojo con lo que significa "el mismo limitador": readHeavyRateLimit es UN
-  // objeto Ratelimit, pero Upstash forma la clave con prefijo + identificador,
-  // y los identificadores son distintos -- aqui `feed:`, alli `read:`. O sea
-  // DOS cubetas independientes de 60/min por IP, no una compartida: una misma
-  // IP puede gastar 60 aqui y otras 60 en los cercanos. Es a proposito, para
-  // que raspar el feed no deje sin feed de proximidad a quien comparte salida
-  // NAT, pero el techo real de lecturas pesadas por IP es 120/min, no 60.
+  // El limitador es el de navegar (paginaRateLimit), el mismo de las paginas y
+  // de los datos de la sesion, pero Upstash forma la clave con prefijo +
+  // identificador, y el de aqui es `feed:`. O sea una cubeta propia de 300/min
+  // por IP, no una compartida. Es a proposito, para que raspar el feed no deje
+  // sin paginas ni sin feed de proximidad a quien comparte salida NAT.
   //
   // El "fail-open para no romper ventas" que justificaba dejar pasar ya lo
   // hace enforce() por dentro, y dos veces: sin credenciales de Upstash
@@ -94,19 +92,13 @@ export async function getMoreFeedProducts(
   // que este guard existe para frenar --un script raspando-- es exactamente
   // el que habria inundado Sentry.
   //
-  // LO QUE ESTO NO CUBRE: search_nearby_products_v4 es SECURITY DEFINER con
-  // GRANT EXECUTE a anon, y la anon key viaja en el bundle del cliente. Quien
-  // quiera raspar el catalogo llama a /rest/v1/rpc/search_nearby_products_v4
-  // contra Supabase y no pasa por aqui jamas. Esta cuota cierra la puerta de
-  // la aplicacion; la de PostgREST sigue abierta hasta que se revoque ese
-  // EXECUTE y el servidor llame con service_role.
-  //
-  // 60/min por IP (rl:read, en lib/rate-limit.ts) = 1.800 productos por minuto
-  // desde una sola IP. Ninguna persona se acerca; una IP compartida -- CGNAT
-  // movil, un cafe, una oficina -- si puede. Si aparecen falsos positivos, el
-  // arreglo es subir el tope de ese bucket, no volver a dejar pasar.
+  // 300/min por IP (rl:pagina, en lib/rate-limit.ts) = 9.000 productos por
+  // minuto desde una sola IP. Ninguna persona se acerca; una IP compartida --
+  // CGNAT movil, un cafe, una oficina -- si pasaba de los 60 de antes. Si
+  // aparecen falsos positivos, el arreglo es subir el tope de ese bucket, no
+  // volver a dejar pasar.
   const ip = getClientIp(await headers());
-  const rate = await enforce(readHeavyRateLimit, `feed:${ip}`);
+  const rate = await enforce(paginaRateLimit, `feed:${ip}`);
   if (!rate.ok) {
     return { items: [], nextCursor: null, error: rate.error };
   }
