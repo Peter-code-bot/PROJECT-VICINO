@@ -5095,7 +5095,10 @@ export type Database = {
       }
       autor_vetado_para_mi: { Args: { p_autor: string }; Returns: boolean }
       avanzar_alta_vendedor: { Args: { p_paso?: string }; Returns: string }
-      avisar_recordatorios_de_cliente: { Args: never; Returns: number }
+      avisar_recordatorios_de_cliente: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       avisos_legales_pendientes: {
         Args: Record<PropertyKey, never>
         Returns: {
