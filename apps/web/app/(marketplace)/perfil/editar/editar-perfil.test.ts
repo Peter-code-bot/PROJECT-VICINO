@@ -218,12 +218,16 @@ async function abrirPagina(lectura: { data: object | null; error: object | null 
   const Formulario = () => null;
   const sentry = sentryEspia();
   let columnas: string[] = [];
+  const filtros: Record<string, unknown> = {};
   const consulta = {
     select: (pedidas: string) => {
       columnas = [...columnas, ...pedidas.split(", ")];
       return consulta;
     },
-    eq: () => consulta,
+    eq: (columna: string, valor: unknown) => {
+      filtros[columna] = valor;
+      return consulta;
+    },
     single: async () => lectura,
     then: (seguir: (valor: object) => void) => seguir({ count: 3 }),
   };
@@ -243,7 +247,7 @@ async function abrirPagina(lectura: { data: object | null; error: object | null 
     globales: { console: { error: () => {} } },
   });
   const arbol = await Pagina({ searchParams: Promise.resolve({}) });
-  return { arbol, sentry, columnas, formularios: buscarElementos(arbol, Formulario) };
+  return { arbol, sentry, columnas, filtros, formularios: buscarElementos(arbol, Formulario) };
 }
 
 const CORTE = { code: "57014", message: "canceling statement due to statement timeout" };
@@ -261,6 +265,12 @@ for (const [caso, error] of [["falla", CORTE], ["no trae nada", null]] as const)
 test("la página pide si la identidad está verificada", async () => {
   const { columnas } = await abrirPagina({ data: VENDEDOR, error: null });
   assert.ok(columnas.includes("is_verified"));
+});
+
+test("las activas que cuenta el formulario son las que ve cualquiera: una en revisión no", async () => {
+  const { filtros } = await abrirPagina({ data: VENDEDOR, error: null });
+  assert.equal(filtros.estatus, "disponible");
+  assert.equal(filtros.is_hidden, false);
 });
 
 test("con el perfil leído, el formulario recibe lo guardado", async () => {
