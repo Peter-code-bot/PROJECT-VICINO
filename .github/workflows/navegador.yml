@@ -14,7 +14,8 @@ name: Pruebas de navegador
 #
 # Una prueba nueva entra sola si se agrega al testMatch de una de estas; en la de
 # phases hay que nombrarla abajo. Quedan fuera las que necesitan una app
-# compilada, un servidor o cuentas: phases-location y las de playwright.config.ts.
+# compilada, un servidor o cuentas: phases-location, que corre abajo con los guiones, y
+# las de playwright.config.ts.
 
 on:
   pull_request:
@@ -96,8 +97,8 @@ jobs:
   # corredor de Playwright, asi que no caben en las configuraciones de arriba.
   #
   # Uno nuevo se agrega al grupo que menos tarde. Quedan fuera los que necesitan la
-  # app corriendo o cuentas: home-guest-http, registro-http, onboarding-performance
-  # y verify-s01-browser.
+  # app corriendo o cuentas (home-guest-http, registro-http, onboarding-performance,
+  # verify-s01-browser) y test-browser-video, que pide ffmpeg.
   guiones:
     name: Guiones en Chrome (${{ matrix.grupo }})
     runs-on: ubuntu-latest
@@ -106,8 +107,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - grupo: filtros, inicio y registro
+          - grupo: filtros, inicio y publicar
             compilar: true
+            configuracion: playwright.s05.config.ts
             guiones: |
               scripts/test-s02a-browser.ts
               scripts/test-s04b-browser.ts
@@ -117,26 +119,25 @@ jobs:
               scripts/test-home-guest-browser.ts
               scripts/test-product-optional-browser.ts
               scripts/test-university.ts
-          - grupo: mapa, solicitudes y publicar
+              scripts/test-s05-map-browser.ts
+              scripts/test-s10-map-browser.ts
+              scripts/test-s11-preview-browser.ts
+              scripts/test-request-browser.ts
+              scripts/verify-publicacion-perfil.mjs
+          - grupo: mapa y vistas previas
             compilar: false
             guiones: |
               scripts/test-mapa-temprano-browser.ts
               scripts/test-mcs-geo-privacy-browser.ts
               scripts/test-preview-recarga-browser.ts
-              scripts/test-s05-map-browser.ts
-              scripts/test-s10-map-browser.ts
               scripts/test-s11-map-browser.ts
-              scripts/test-s11-preview-browser.ts
               scripts/test-s11-zone-sheet.ts
               scripts/test-s12-map-markers-browser.ts
               scripts/test-s12-preview-browser.ts
               scripts/test-location-fluidez.ts
-              scripts/test-request-browser.ts
               scripts/test-publication-options-ui.ts
               scripts/test-community-ui.ts
               scripts/test-sell-prefetch.mjs
-              scripts/verify-publicacion-perfil.mjs
-              apps/web/scripts/test-browser-video.mjs
               apps/web/scripts/test-product-media-image.mjs
           - grupo: chat, cuentas y alta
             compilar: true
@@ -173,6 +174,7 @@ jobs:
 
       # Varios miden texto con Inter y Outfit de verdad, y las saca next/font al compilar.
       - name: Compilar
+        id: compilar
         if: ${{ matrix.compilar }}
         working-directory: apps/web
         env:
@@ -195,3 +197,9 @@ jobs:
             echo "----- $estado $guion en $((SECONDS - inicio)) s"
           done <<< "$GUIONES"
           exit $rojo
+
+      # Dos de Playwright que tambien leen el CSS compilado.
+      - name: Selector de ubicacion y recuperacion del mapa
+        if: ${{ !cancelled() && matrix.configuracion && steps.compilar.outcome == 'success' }}
+        working-directory: apps/web
+        run: pnpm exec playwright test -c "${{ matrix.configuracion }}" --forbid-only --workers=3 --reporter=list,github
