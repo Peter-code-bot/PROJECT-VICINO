@@ -129,7 +129,7 @@ async function main() {
   // Task 18b.
   const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const ANTES_DE_8F = "5383bcfd";
-  const MASTER_FUSIONADO = "3df04e60";
+  const MASTER_FUSIONADO = "7433dbe1";
   const NO_CARGO = "No pudimos cargar esta página";
   const NO_CARGO_DETALLE = "Comprueba tu conexión e intenta de nuevo.";
   const VOLVER = "Volver a Chats";
