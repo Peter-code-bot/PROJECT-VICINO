@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { abrir } from "./lib/navegador.mjs";
 
 const web = path.resolve("apps/web");
 const req = createRequire(path.join(web, "package.json"));
@@ -62,7 +63,7 @@ async function main() {
   const postcss = createRequire(req.resolve("@tailwindcss/postcss"))("postcss");
   const cssFile = path.join(web, "app/globals.css");
   const { css } = await postcss([req("@tailwindcss/postcss")({ base: web })]).process(readFileSync(cssFile, "utf8"), { from: cssFile });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   let passed = 0;
   const pass = (name: string) => { passed++; console.log(`PASS ${name}`); };
   try {

@@ -5,6 +5,7 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import { abrir, motores } from './lib/navegador.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),web=resolve(root,'apps/web');
 const req=createRequire(resolve(web,'package.json'));
 const {build}=createRequire(createRequire(resolve(root,'package.json')).resolve('tsx/package.json'))('esbuild');
@@ -18,6 +19,7 @@ const mocks={
 "next/link":`import React from 'react';export default function Link({href,children,onNavigate,...props}){return React.createElement('a',{...props,href,onClick:e=>{e.preventDefault();onNavigate?.({preventDefault(){}});window.fixture.navigate(href);}},children);}`,
 "next/navigation":`const router={refresh(){},push:href=>window.fixture.navigate(href)};export const useRouter=()=>router;`,
 "@/lib/supabase/client":`export const createClient=()=>window.fixture.client;`,
+"@sentry/nextjs":`module.exports=new Proxy({},{get:()=>()=>{}});`,
 "@/lib/haptics":`export const hapticMedium=()=>{};export const hapticLight=()=>{};`,
 "@/hooks/use-visible-chat-read":`export const useVisibleChatRead=()=>{};`,
 "@/hooks/use-firmas-adjuntos":`export const useFirmasAdjuntos=()=>new Map();`,
@@ -48,7 +50,7 @@ const css=(await postcss([req('@tailwindcss/postcss')({base:web})]).process(sour
 const html='<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><body style="margin:0;background:var(--bg);color:var(--fg)"><div id="root"></div><script type="module" src="/bundle.js"></script></body></html>';
 const server=createServer((request,response)=>{const p=new URL(request.url,'http://localhost').pathname;response.setHeader('Content-Type',p==='/bundle.js'?'text/javascript':p==='/style.css'?'text/css':'text/html');response.end(p==='/bundle.js'?built.outputFiles[0].text:p==='/style.css'?css:html);});await new Promise(done=>server.listen(0,'127.0.0.1',done));
 const base='http://127.0.0.1:'+server.address().port;const results=[];
-try{for(const [engine,launcher] of [['chromium',chromium],['webkit',webkit]]){const browser=await launcher.launch({headless:true});try{for(const width of [375,1280])for(const theme of ['light','dark']){const page=await browser.newPage({viewport:{width,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(8000);await page.goto(base);await page.evaluate(t=>document.documentElement.classList.toggle('dark',t==='dark'),theme);
+try{for(const [engine,launcher] of motores({chromium,webkit})){const browser=await abrir(launcher);try{for(const width of [375,1280])for(const theme of ['light','dark']){const page=await browser.newPage({viewport:{width,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(8000);await page.goto(base);await page.evaluate(t=>document.documentElement.classList.toggle('dark',t==='dark'),theme);
 const card=page.getByRole('region',{name:/Operación: Guayabera/});try { await expect(card).toHaveCount(1); } catch(error) { console.error(JSON.stringify({errors,body:await page.locator("body").innerText()})); throw error; }await expect(card.getByRole('button',{name:'Confirmar venta',exact:true})).toBeEnabled();assert.equal(await page.getByRole('region').count(),2,'only structured messages have cards');
 await expect(page.getByText('Ana quiere comprar una guayabera por 30 MXN',{exact:true})).toHaveCount(0);await expect(page.getByText('Ana quiere comprar un producto por 999 MXN',{exact:true})).toBeVisible();await expect(page.getByText(/Alejandro E ha iniciado/)).toHaveCount(0);const manual=page.getByRole('region',{name:/Operación: Laptop Lenovo/});await expect(manual.getByText('Esperando al comprador.',{exact:true})).toBeVisible();await expect(manual.getByText('Pendiente',{exact:true})).toBeVisible();await page.screenshot({path:resolve(out,'copy-card-'+engine+'-'+width+'-'+theme+'.png'),fullPage:true});
 await expect(card.getByRole('link',{name:'Ver producto'})).toHaveAttribute('href','/ropa/guayabera-original');await card.getByRole('button',{name:'Ver detalles'}).click();await expect(card.getByText('Condiciones originales',{exact:false})).toBeVisible();

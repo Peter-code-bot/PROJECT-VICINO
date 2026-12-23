@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import vm from "node:vm";
+import { abrir } from "./lib/navegador.mjs";
 
 const web = fileURLToPath(new URL("../apps/web", import.meta.url));
 const require = createRequire(new URL("../apps/web/package.json", import.meta.url));
@@ -135,7 +136,7 @@ test("database internals never appear in the activation error", async () => {
 });
 
 test("seller UI: skip remains available with missing category and never activates", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mountSeller(page, {});
@@ -156,7 +157,7 @@ test("seller UI: skip remains available with missing category and never activate
 });
 
 test("seller UI: one datum per page, skipped edits stay out of review and final activation runs once", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mountSeller(page, { categoriaInicial: "comida", tipoInicial: "business", nombreNegocioInicial: "Tienda Ana", descripcionNegocioInicial: "Descripción guardada", metodosPagoIniciales: ["Efectivo"], fotoInicial: "https://fixture.invalid/avatar.jpg" }, { holdActivation: true });
@@ -209,7 +210,7 @@ test("seller UI: one datum per page, skipped edits stay out of review and final 
 });
 
 test("seller UI: skipping an edited business name preserves the accepted name", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mountSeller(page, { categoriaInicial: "comida", tipoInicial: "business", nombreNegocioInicial: "Tienda Ana" });
@@ -231,7 +232,7 @@ test("seller UI: skipping an edited business name preserves the accepted name", 
 });
 
 test("seller UI: missing business name can still finish exploring without activation", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mountSeller(page, { categoriaInicial: "comida", tipoInicial: "business" });
@@ -248,7 +249,7 @@ test("seller UI: missing business name can still finish exploring without activa
 });
 
 test("seller UI: an active seller enters publishing or home without reactivation", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     for (const [button, destination] of [["Crear publicación", "/vender"], ["Omitir", "/"]]) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

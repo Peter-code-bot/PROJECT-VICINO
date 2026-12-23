@@ -8,6 +8,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
+import { abrir } from './lib/navegador.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const web = resolve(root, 'apps/web');
@@ -111,7 +112,7 @@ const bundle = await build({
  window.addEventListener('popstate',window.__render);window.__render();
  `,resolveDir:web,loader:'tsx'},
  bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',
- define:{'process.env.NODE_ENV':'"production"'},
+ define:{'process.env': '{}', 'process.env.NODE_ENV':'"production"'},
  alias:{'@':web,'@vicino/shared':resolve(root,'packages/shared/src/index.ts')},
  plugins:[{name:'local-boundaries',setup(b){
   b.onLoad({filter:/[\\/]app[\\/]\((?:onboarding|marketplace)\)[\\/](?:completar-perfil|empezar-a-vender|perfil)[\\/]actions\.ts$/},()=>({loader:'tsx',resolveDir:web,contents:serverActions}));
@@ -168,7 +169,6 @@ const url=`http://127.0.0.1:${server.address().port}`;
 console.log(`Onboarding simulated local preview: ${url}`);
 if(process.argv[2]==='serve')await new Promise(()=>{});
 const results=[];
-const launchOptions=process.env.ONBOARDING_CHROME_CHANNEL?{channel:process.env.ONBOARDING_CHROME_CHANNEL}:{};
 let browser;
 
 async function metrics(page){
@@ -254,7 +254,7 @@ async function choosePath(page,label,heading){
  await page.getByRole('heading',{name:heading,exact:true}).waitFor();
 }
 try{
- browser=await chromium.launch(launchOptions);
+ browser=await abrir(chromium);
  if(!onlyCanonicalCaptures&&!onlyJourneys)for(const [step,label]of [['usuario','ID de usuario'],['nombre','Tu nombre'],['descripcion','Tu descripción']])await runCase(`keyboard-focus-${step}`,mobile,`/completar-perfil/${step}?camino=explorar`,async page=>{
   if(step==='usuario')await availableUsername(page);
   // A person cannot focus a disabled field during provider bootstrap. Let the

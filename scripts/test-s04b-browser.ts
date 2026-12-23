@@ -35,6 +35,8 @@ function contrastRatio(a: string, b: string) {
 async function main() {
   await mkdir(out, { recursive: true });
   const mocks: Record<string, string> = {
+    // El de verdad arrastra el router viejo de Next, que no se puede empaquetar para el navegador.
+    "@sentry/nextjs": "module.exports=new Proxy({},{get:()=>()=>{}});",
     "@/hooks/use-chat-operations": "export const useChatOperations=()=>({operations:[],history:[],ready:true,error:null,nextCursor:null,loadingMore:false,refresh:async()=>true,loadMore:async()=>{},mutate:async()=>false,isPending:()=>false,errorFor:()=>undefined});",
     "../actions": `
       export const sendMessage=async()=>({error:'Sending is outside this S04-B fixture'});
@@ -110,6 +112,8 @@ async function main() {
     bundle: true, platform: "browser", format: "iife", write: false, jsx: "automatic",
     outfile: path.join(out, "s04b.js"),
     tsconfig: path.join(web, "tsconfig.json"), define: {
+      // Sin esto, un modulo que lea otra variable truena en el navegador y la pantalla sale vacia.
+      "process.env": "{}",
       "process.env.NODE_ENV": '"development"',
       "process.env.NEXT_PUBLIC_VICINO_BEHAVIOR_ATTRIBUTION_ENABLED": '"false"',
       "process.env.NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA": '"false"',
@@ -357,8 +361,10 @@ async function main() {
   const matrices: object[] = [];
   const longTitle = "Laptop Lenovo ThinkPad T14 Gen 3 (Core i7, 16GB, 512GB SSD)";
   const thumbnail = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#1e5b4f"/><rect x="10" y="16" width="60" height="40" rx="3" fill="#a8b0ad"/><path d="M5 60h70l-6 8H11z" fill="#f4efe4"/></svg>');
-  for (const [engine, launcher] of [["chromium", chromium], ["webkit", webkit]] as const) {
-    const visualBrowser = await launcher.launch({ headless: true });
+  // GitHub solo trae Chrome. En una maquina con WebKit de Playwright: TEST_BROWSER=webkit.
+  const motores = process.env.TEST_BROWSER === "webkit" ? [["chromium", chromium], ["webkit", webkit]] as const : [["chromium", chromium]] as const;
+  for (const [engine, launcher] of motores) {
+    const visualBrowser = await launcher.launch(engine === "chromium" ? { channel: "chrome", headless: true } : { headless: true });
     try {
       for (const width of widths) for (const theme of ["light", "dark"]) {
         const context = await visualBrowser.newContext({ viewport: { width, height: 900 } });

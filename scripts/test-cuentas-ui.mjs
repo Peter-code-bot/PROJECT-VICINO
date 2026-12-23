@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { abrir, motores } from './lib/navegador.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const web = resolve(root, 'apps/web');
@@ -213,8 +214,8 @@ async function openWeb(page) {
   return sheet;
 }
 try {
-  for (const [engine, launcher] of [['chromium', chromium], ['webkit', webkit]]) {
-    browser = await launcher.launch({ headless: true });
+  for (const [engine, launcher] of motores({ chromium, webkit })) {
+    browser = await abrir(launcher);
     await run('native-profile-data', engine, async page => {
       const menu = await nativeMenu(page);
       assert.equal(menu.perfil.nombre, 'Persona 1', 'Native profile must keep name');

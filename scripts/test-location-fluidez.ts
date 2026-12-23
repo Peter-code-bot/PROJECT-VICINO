@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { abrir } from "./lib/navegador.mjs";
 
 const root = path.resolve(__dirname, ".."), web = path.join(root, "apps/web");
 const req = createRequire(path.join(web, "package.json"));
@@ -41,7 +42,7 @@ async function main() {
   } }] });
   const postcss = createRequire(req.resolve("@tailwindcss/postcss"))("postcss");
   const { css } = await postcss([req("@tailwindcss/postcss")({ base: web })]).process(readFileSync(path.join(web, "app/globals.css"), "utf8"), { from: path.join(web, "app/globals.css") });
-  const browser = await (engine === "webkit" ? webkit : chromium).launch({headless:true});
+  const browser = await abrir(engine === "webkit" ? webkit : chromium);
   const metrics: Record<string, unknown> = { engine, baseline, controlledTransport:true };
   try {
     const page = await browser.newPage({viewport:{width:390,height:844}});
