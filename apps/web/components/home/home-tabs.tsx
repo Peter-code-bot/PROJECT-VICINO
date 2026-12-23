@@ -40,11 +40,11 @@ export function HomeTabs({ active }: HomeTabsProps) {
                 "shrink-0 whitespace-nowrap font-heading text-[19px] font-extrabold tracking-tight transition-colors",
                 tab.brand
                   ? isActive
-                    ? "text-[color:var(--brand)]"
-                    : "text-[color:var(--brand)]/40 hover:text-[color:var(--brand)]/80"
+                    ? "text-[color:var(--brand)] dark:text-brand-hi"
+                    : "text-[color:var(--brand)]/70 hover:text-[color:var(--brand)]/90 dark:text-brand-hi/80 dark:hover:text-brand-hi"
                   : isActive
                     ? "text-[color:var(--fg)]"
-                    : "text-[color:var(--fg)]/30 hover:text-[color:var(--fg)]/60",
+                    : "text-[color:var(--fg)]/55 hover:text-[color:var(--fg)]/80",
               )}
             >
               {tab.label}

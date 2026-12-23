@@ -93,17 +93,17 @@ export function LocationMapPreview({ initialPosition = null, href = "/mapa", vie
 
   const unavailable = previewNoDisponible(status, presupuestoRecargas.restantes());
   return (
-    <section aria-label={center ? "Vista previa de tu zona" : "Vista previa de México"} className="relative">
+    <section aria-label={center ? "Vista previa de tu zona" : "Vista previa de Puebla"} className="relative">
       <Link href={href} prefetch={false} aria-label="Ver publicaciones en el mapa"
         className="relative block aspect-video w-full rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[color:var(--fg)]">
         {/* Keep the provider's complete 16:9 image, including its attribution. */}
         {/* Siempre montada: si el guion ya la pinto, React sigue con ese mismo elemento y no parpadea. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={image.url ?? undefined} hidden={!image.url} suppressHydrationWarning alt={center ? "Mapa de la ubicación elegida" : "Mapa de México"} width={640} height={360} className="block h-auto w-full rounded-3xl" />
+        <img src={image.url ?? undefined} hidden={!image.url} suppressHydrationWarning alt={center ? "Mapa de la ubicación elegida" : "Mapa de Puebla y sus alrededores"} width={640} height={360} className="block h-auto w-full rounded-3xl" />
         {!image.url && (
           <div suppressHydrationWarning className="absolute inset-0 rounded-3xl bg-[color:var(--card-2)] text-[color:var(--fg)]">
             <p role="status" className="absolute inset-x-4 top-1/2 -translate-y-1/2 text-center text-sm">
-            {unavailable ? "Vista previa no disponible" : center ? "Cargando tu zona…" : "México"}
+            {unavailable ? "Vista previa no disponible" : center ? "Cargando tu zona…" : "Puebla"}
             </p>
           </div>
         )}

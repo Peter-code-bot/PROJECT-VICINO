@@ -24,7 +24,7 @@ async function listasConEtiqueta(initialValues: object): Promise<Record<string, 
       "./actions": {},
     },
     aislarEntrada: {
-      reales: ["@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
+      reales: ["./use-respaldo", "@/lib/publicaciones/respaldo-de-publicar", "@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
     },
   });
   const arbol = pintor.montar(ProductForm, { userId: "v1", mode: "create", decimalesAproximada: 2, initialValues }).arbol();

@@ -39,7 +39,7 @@ async function montar([empieza, termina, minutos]: Horario) {
       "./actions": { createProduct: guardar, updateProductFull: guardar },
     },
     aislarEntrada: {
-      reales: ["@vicino/shared", "@/lib/auth/con-tope", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
+      reales: ["./use-respaldo", "@/lib/publicaciones/respaldo-de-publicar", "@vicino/shared", "@/lib/auth/con-tope", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
     },
     globales: { FormData: class { constructor() { return delNavegador(); } } },
   });

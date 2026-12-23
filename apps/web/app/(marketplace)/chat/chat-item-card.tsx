@@ -38,6 +38,8 @@ interface ChatItemCardProps {
     productoTitulo: string | null;
     /** Solo WhatsApp: el ultimo mensaje, ya convertido en texto para la persona. */
     vistaPrevia?: string | null;
+    /** Solo VICINO: el ultimo mensaje, en su propio renglon debajo de la publicacion. */
+    ultimoMensaje?: string | null;
   };
   /** En la bandeja unificada, la cuenta que recibio el chat: su mini avatar y «Para <cuenta> · ». */
   cuenta?: { nombre: string; foto: string | null };
@@ -211,6 +213,19 @@ export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, oculta
               </p>
             )}
           </div>
+          {/* Sin aria-label ni title: lo que escribio la otra persona no va en atributos, que los registros de clics si leen. */}
+          {chat.ultimoMensaje ? (
+            <p
+              className={`truncate text-sm ${
+                chat.unread > 0
+                  ? "font-medium text-[color:var(--fg)]"
+                  : "text-[color:var(--fg-muted)]"
+              }`}
+            >
+              <span className="sr-only">Último mensaje: </span>
+              {chat.ultimoMensaje}
+            </p>
+          ) : null}
         </div>
       </Link>
 

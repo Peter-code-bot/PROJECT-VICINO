@@ -83,6 +83,7 @@ async function abrir({ destino = null, falla, sinAccion = false, truena = false,
   const ConfirmacionCuenta = () => null;
   const { ContinuarComo } = await cargarReal<{ ContinuarComo: (props: PropsContinuar) => unknown }>("components/cuentas/continuar-como.tsx", {
     globales: {
+      localStorage: ventana.localStorage,
       document: { getElementById: (id: string) => ({ focus: () => pasos.push(`foco a ${id}`) }) },
       // Sin `unref`, los 10 s de espera retienen el proceso de pruebas.
       setTimeout: (tarea: () => void, ms: number) => setTimeout(tarea, ms).unref(),
@@ -199,6 +200,8 @@ test("sin conexión lo dice, conserva la cuenta y se puede repetir", async () =>
 });
 
 test("una cuenta se quita sin entrar en ella, y solo tras confirmarlo", async () => {
+  // Lo que cada una dejó a medias en Publicar.
+  for (const cuenta of [LUPE, TIENDA]) ventana.localStorage.setItem(`vicino:publicar:${cuenta}`, "{}");
   const { pantalla, pedirQuitar, confirmacion } = await abrir();
   pedirQuitar("Lupe");
   assert.equal(confirmacion()?.open, true);
@@ -210,6 +213,7 @@ test("una cuenta se quita sin entrar en ella, y solo tras confirmarlo", async ()
   await new Promise(setImmediate);
   assert.deepEqual(pasos, ["cierra refresco-a", "aviso: Lupe ya no está en este dispositivo"]);
   assert.deepEqual(ofrece(pantalla), ["Continuar como Tienda Lupe"]);
+  assert.deepEqual([LUPE, TIENDA].map((cuenta) => ventana.localStorage.getItem(`vicino:publicar:${cuenta}`)), [null, "{}"]);
   assert.equal(confirmacion()?.open, false);
 });
 

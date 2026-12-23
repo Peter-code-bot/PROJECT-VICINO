@@ -330,6 +330,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
             userLng={userLng}
             radiusMeters={validRadius}
             userId={user?.id ?? null}
+            esVendedor={viewerIsVendedor}
           />}
         </div>
       ) : feed === "comunidades" ? (

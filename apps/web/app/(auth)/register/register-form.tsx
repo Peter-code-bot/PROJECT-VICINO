@@ -369,7 +369,7 @@ export function RegisterForm() {
               <span className="w-full border-t border-border/50" />
             </div>
             <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-auth-card px-3 text-muted-foreground/60 font-medium tracking-wider">o continuar con</span>
+              <span className="bg-auth-card px-3 text-muted-foreground font-medium tracking-wider">o continuar con</span>
             </div>
           </div>
           {botonesDeProveedor}

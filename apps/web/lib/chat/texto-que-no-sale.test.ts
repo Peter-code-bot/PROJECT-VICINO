@@ -39,9 +39,19 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
   const enfocados: string[] = [];
   const avisos = espia<[string, object?]>();
   const servidor = { mensajes: [...iniciales], falla: false };
+  /** Los pedazos de la pantalla que se miden o se mueven. */
+  const caja = { style: { height: "" }, scrollHeight: 36 };
+  /** La conversacion, abierta en lo ultimo. */
+  const lista = { scrollHeight: 1000, clientHeight: 500, scrollTop: 500, querySelectorAll: () => [] };
+  const compositor = { alto: 64, getBoundingClientRect: () => ({ height: compositor.alto }) };
+  const hueco = { style: { height: "" }, scrollIntoView: () => { bajadas++; } };
+  let bajadas = 0;
+  let punteroFino = true;
   const oyentes: Array<{ evento: string; tabla: string; cb: (cambio: Cambio) => void }> = [];
   const memoria: unknown[] = [];
   let efectos: Array<() => unknown> = [];
+  /** Donde guarda `memoria` cada useLayoutEffect. */
+  const deEntrada = new Set<number>();
   let turno = 0;
   const recordar = (crear: () => unknown) => {
     const n = turno++;
@@ -68,8 +78,9 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       : { data: servidor.mensajes.filter((m) => Object.entries(filtros).every(([campo, valor]) => m[campo as keyof Mensaje] === valor)).reverse(), error: null },
   });
   const conOyentes = { addEventListener: nada, removeEventListener: nada };
+  const matchMedia = (consulta: string) => ({ matches: consulta === "(pointer: fine)" && punteroFino });
   const { ChatWindow } = await cargarReal<Modulo>("app/(marketplace)/chat/[id]/chat-window.tsx", {
-    globales: { window: conOyentes, document: { ...conOyentes, visibilityState: "visible" }, navigator: { onLine: true }, requestAnimationFrame: nada },
+    globales: { window: { ...conOyentes, matchMedia }, document: { ...conOyentes, visibilityState: "visible" }, navigator: { onLine: true }, requestAnimationFrame: nada },
     stubs: {
       react: {
         useState: (inicial: unknown) => {
@@ -84,10 +95,11 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
         // los mensajes que se ven para cuando un envio falle; otro repone lo escrito al entrar.
         useLayoutEffect: (efecto: () => unknown, deps?: unknown[]) => {
           const n = turno++;
-          const previas = memoria[n] as unknown[] | undefined;
-          if (deps && previas && deps.every((dep, i) => Object.is(dep, previas[i]))) return;
-          memoria[n] = deps;
-          efecto();
+          const previo = memoria[n] as { deps?: unknown[]; limpiar: unknown } | undefined;
+          if (deps && previo?.deps && deps.every((dep, i) => Object.is(dep, previo.deps?.[i]))) return;
+          if (typeof previo?.limpiar === "function") previo.limpiar();
+          memoria[n] = { deps, limpiar: efecto() };
+          deEntrada.add(n);
         },
         useTransition: () => [false, (fn: () => unknown) => void fn()],
       },
@@ -162,10 +174,17 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     efectos = [];
     return ChatWindow({ ...PROPS, product, initialMessages: iniciales });
   };
-  pintar();
+  const primera = pintar();
+  const ponerRef = (props: Record<string, unknown> | undefined, nodo: object) => { (props?.ref as { current: unknown }).current = nodo; };
+  ponerRef(buscarElementos(primera, "textarea")[0]?.props, caja);
+  const conRef = buscarElementos(primera, "div").filter((d) => d.props?.ref);
+  ponerRef(conRef.find((d) => d.props?.style)?.props, hueco);
+  ponerRef(conRef.find((d) => /overflow-y-auto/.test(String(d.props?.className)))?.props, lista);
+  ponerRef(conRef.find((d) => /bottom-0 z-10/.test(String(d.props?.className)))?.props, compositor);
   const limpiezas = efectos.map((efecto) => efecto());
   await asentar();
-  const campo = () => buscarElementos(pintar(), "input")[0]?.props as { value: string; onChange: (e: object) => void };
+  const campo = () => buscarElementos(pintar(), "textarea")[0]?.props as { value: string; onChange: (e: object) => void; onKeyDown: (e: object) => void };
+  const mandar = () => (buscarElementos(pintar(), "form")[0]?.props?.onSubmit as (e: object) => void)({ preventDefault: nada });
   const globos = () => {
     const arbol = pintar();
     return mensajes.map((m) => {
@@ -191,7 +210,24 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     sinSalir: () => globos().filter((g) => g.texto.includes("No se envió")).map((g) => g.texto),
     escribir: (value: string) => campo().onChange({ target: { value } }),
     elegir: (fotos: File[]) => (buscarPorProp(pintar(), "vidrio", true).find((p) => p.onElegir)?.onElegir as (f: File[]) => void)(fotos),
-    enviar: () => (buscarElementos(pintar(), "form")[0]?.props?.onSubmit as (e: object) => void)({ preventDefault: nada }),
+    enviar: mandar,
+    /** Enter en la caja. Devuelve si el navegador bajaria de renglon. */
+    enter: ({ puntero = "fino", ...tecla }: { puntero?: "fino" | "dedo"; shiftKey?: boolean; isComposing?: boolean; keyCode?: number } = {}) => {
+      punteroFino = puntero === "fino";
+      let baja = true;
+      campo().onKeyDown({
+        key: "Enter", shiftKey: false, keyCode: 13, ...tecla, nativeEvent: { isComposing: tecla.isComposing ?? false },
+        preventDefault: () => { baja = false; },
+        currentTarget: { form: { querySelector: (cual: string) => (cual === "[type=submit]" ? { click: mandar } : null) } },
+      });
+      return baja;
+    },
+    caja,
+    lista,
+    compositor,
+    hueco,
+    /** Las veces que la conversacion se fue al final. */
+    bajadas: () => bajadas,
     ver: () => ({ campo: campo().value, fotos: (buscarPorProp(pintar(), "ocupado", false)[0]?.fotos as File[]).length }),
     aviso: () => buscarElementos(pintar(), "p").filter((p) => String(p.props?.className).includes("--danger")).map((p) => p.props?.children).join(),
     /** Las fotos que se borraron del almacen, y las que se subieron. */
@@ -219,7 +255,8 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     irALaPublicacion: () => (buscarPorProp(pintar(), "href", "/muebles/mesa-de-pino")[0]?.onNavigate as () => void)(),
     salir: () => {
       pintar();
-      for (const limpiar of limpiezas) if (typeof limpiar === "function") limpiar();
+      const deLosDeEntrada = [...deEntrada].map((n) => (memoria[n] as { limpiar: unknown }).limpiar);
+      for (const limpiar of [...deLosDeEntrada, ...limpiezas]) if (typeof limpiar === "function") limpiar();
     },
   };
 }
@@ -556,9 +593,141 @@ const MESA = {
   id: "p1", titulo: "Mesa de pino", precio: 900, modo_precio: "precio", precio_negociable: false, imagen_principal: null,
   creador_id: "u2", estatus: "disponible", is_hidden: false, slug: "mesa-de-pino", categoria: "muebles",
 } as NonNullable<Props["product"]>;
+const LISTA = "Mesa $900\nSilla $300\n\nBanco $250";
+test("una lista pegada se manda y se ve con sus saltos de renglon", async () => {
+  const { chat, envios } = await enCamino([LISTA]);
+  assert.equal(envios[0]?.texto, LISTA);
+  const [parrafo] = buscarElementos(chat.pintar(), "p").filter((p) => p.props?.children === LISTA);
+  assert.match(String(parrafo?.props?.className), /\bwhitespace-pre-wrap\b/);
+});
+
+test("la caja mide lo que su texto, y vuelve a un renglon al mandarlo", async () => {
+  const chat = await abrirChat(async () => ({ data: { id: "m9" } }), [SALUDO]);
+  chat.caja.scrollHeight = 99;
+  chat.escribir(LISTA);
+  chat.pintar();
+  assert.equal(chat.caja.style.height, "99px");
+  chat.caja.scrollHeight = 36;
+  chat.enviar();
+  chat.pintar();
+  assert.equal(chat.caja.style.height, "36px");
+});
+
+for (const [caso, tecla, manda] of [
+  ["en computadora, Enter manda", {}, true],
+  ["en computadora, Mayus+Enter baja de renglon", { shiftKey: true }, false],
+  ["en el telefono, Enter baja de renglon", { puntero: "dedo" }, false],
+  ["mientras se compone texto, Enter solo lo acepta", { isComposing: true }, false],
+  ["en Safari, el Enter que cierra la composicion tampoco manda", { keyCode: 229 }, false],
+] as const) {
+  test(caso, async () => {
+    const { enviar, envios } = aMano();
+    const chat = await abrirChat(enviar, [SALUDO]);
+    chat.escribir(TEXTO);
+    assert.equal(chat.enter(tecla), !manda);
+    await asentar();
+    assert.deepEqual(envios.map((e) => e.texto), manda ? [TEXTO] : []);
+    assert.equal(chat.ver().campo, manda ? "" : TEXTO);
+  });
+}
+
+type Vista = typeof import("./view-state");
+/** Una memoria de verdad, compartida por todos los chats que se abran con ella. */
+async function conMemoria() {
+  const vista = await cargarReal<Vista>("lib/chat/view-state.ts", { globales: { window: {} } });
+  return { vista, abrir: (iniciales = [SALUDO]) => abrirChat(async () => ({ data: { id: "m9" } }), iniciales, undefined, MESA, vista) };
+}
+
+test("lo escrito a medias vuelve al volver al chat, y se ven los mensajes nuevos", async () => {
+  const { abrir } = await conMemoria();
+  const antes = await abrir();
+  antes.escribir(LISTA);
+  antes.salir();
+  const alVolver = await abrir([SALUDO, guardado("m1", "¿Sigues ahí?", { autor_id: "u2" })]);
+  assert.equal(alVolver.ver().campo, LISTA);
+  assert.equal(alVolver.bajadas(), 1, "se va al final, como al abrir cualquier chat");
+  alVolver.salir();
+  assert.equal((await abrir()).ver().campo, LISTA, "sin mandarlo, sigue ahi");
+});
+
+test("lo que ya se mando no vuelve a la caja, tampoco si se mando camino a la publicacion", async () => {
+  const { abrir } = await conMemoria();
+  for (const deCamino of [false, true]) {
+    const chat = await abrir();
+    chat.escribir(TEXTO);
+    if (deCamino) chat.irALaPublicacion();
+    chat.enviar();
+    await asentar();
+    chat.salir();
+    assert.equal((await abrir()).ver().campo, "");
+  }
+});
+
+test("al volver de la publicacion se queda donde estaba, con lo ultimo que se escribio", async () => {
+  const { abrir } = await conMemoria();
+  const antes = await abrir();
+  antes.escribir(TEXTO);
+  antes.irALaPublicacion();
+  antes.escribir(OTRO);
+  antes.salir();
+  const alVolver = await abrir();
+  assert.equal(alVolver.ver().campo, OTRO);
+  assert.equal(alVolver.bajadas(), 0);
+});
+
+test("lo que se borro de la caja camino a la publicacion no reaparece", async () => {
+  const { abrir } = await conMemoria();
+  const antes = await abrir();
+  antes.escribir(TEXTO);
+  antes.irALaPublicacion();
+  antes.escribir("");
+  antes.salir();
+  assert.equal((await abrir()).ver().campo, "");
+});
+
+test("si el mismo chat se rehace de golpe, como al cambiar de cuenta, lo escrito sigue en la caja", async () => {
+  const { vista, abrir } = await conMemoria();
+  vista.saveChatDraft("u1", "c1", TEXTO);
+  // React pinta el chat nuevo antes de limpiar el anterior: en ese momento aun no hay nada guardado.
+  let pintando = true;
+  const rehecho = await abrirChat(async () => ({ data: { id: "m9" } }), [SALUDO], undefined, MESA, {
+    ...vista,
+    readChatViewState: (cuenta: string, chat: string) => {
+      if (!pintando) return vista.readChatViewState(cuenta, chat);
+      pintando = false;
+      return undefined;
+    },
+  });
+  assert.equal(rehecho.ver().campo, TEXTO);
+  rehecho.salir();
+  assert.equal((await abrir()).ver().campo, TEXTO, "y tampoco se pierde despues");
+});
+
+for (const [caso, desde, queda] of [
+  ["estando en lo ultimo, la conversacion sube con ella", 500, 1000],
+  ["leyendo mas arriba, la conversacion no se mueve", 100, 100],
+] as const) {
+  test(`al crecer la caja, ${caso}`, async () => {
+    const chat = await abrirChat(async () => ({ data: { id: "m9" } }), [SALUDO]);
+    chat.lista.scrollTop = desde;
+    chat.compositor.alto = 120;
+    chat.escribir(LISTA);
+    chat.pintar();
+    assert.deepEqual([chat.hueco.style.height, chat.lista.scrollTop], ["120px", queda]);
+  });
+}
+
+test("si la cuenta sale del telefono con el chat abierto, lo escrito no se guarda", async () => {
+  const { abrir, vista } = await conMemoria();
+  const chat = await abrir();
+  chat.escribir(TEXTO);
+  vista.olvidarChatsDeCuenta("u1");
+  chat.salir();
+  assert.equal((await abrir()).ver().campo, "");
+});
+
 test("lo escrito antes de ir a la publicacion vuelve una sola vez: ya mandado, no sale otra vez en la caja", async () => {
-  const vista = await cargarReal<typeof import("./view-state")>("lib/chat/view-state.ts", { globales: { window: {} } });
-  const abrir = () => abrirChat(async () => ({ data: { id: "m9" } }), [SALUDO], undefined, MESA, vista);
+  const { abrir } = await conMemoria();
   const antes = await abrir();
   antes.escribir(TEXTO);
   antes.irALaPublicacion();
@@ -569,6 +738,18 @@ test("lo escrito antes de ir a la publicacion vuelve una sola vez: ya mandado, n
   await asentar();
   alVolver.salir();
   assert.equal((await abrir()).ver().campo, "");
+});
+
+test("un chat abierto con un texto listo lo trae en la caja, y nada sale solo", async () => {
+  const vista = await cargarReal<typeof import("./view-state")>("lib/chat/view-state.ts", { globales: { window: {} } });
+  vista.leaveChatDraft("u1", "c1", TEXTO);
+  const enviados: string[] = [];
+  const chat = await abrirChat(async (_chat, texto) => { enviados.push(texto); return { data: { id: "m9" } }; }, [SALUDO], undefined, null, vista);
+  assert.equal(chat.ver().campo, TEXTO);
+  assert.deepEqual(enviados, []);
+  chat.enviar();
+  await asentar();
+  assert.deepEqual(enviados, [TEXTO]);
 });
 
 for (const [caso, cambio, enlace] of [

@@ -105,6 +105,15 @@ test("enviar quita HTML", async () => {
   assert.deepEqual(prevalidarTexto("<b>hola</b>", []), { ok: true, texto: "hola" });
 });
 
+test("enviar guarda los saltos de renglon", async () => {
+  const peticiones: Peticion[] = [];
+  const lista = "Mesa $900\nSilla $300\n\nBanco $250";
+
+  await enviarMensaje({ supabase: clienteFalso(() => insertado(), peticiones), userId: A }, entrada({ texto: lista }));
+
+  assert.equal((peticiones[0]?.cuerpo as { texto?: string } | undefined)?.texto, lista);
+});
+
 test("enviar rechaza 2001 caracteres con «Mensaje inválido»", async () => {
   const peticiones: Peticion[] = [];
   const supabase = clienteFalso(() => insertado(), peticiones);

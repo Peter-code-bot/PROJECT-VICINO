@@ -24,13 +24,14 @@ const publicada = (...slugs: string[]): Fila => ({ product_categories: slugs.map
 
 interface Caso {
   publicadas?: Fila[]; solicitudes?: Fila[]; conOferta?: string[]; guardadas?: unknown;
-  errores?: Record<string, RespuestaFalsa>; rpc?: RespuestaFalsa;
+  errores?: Record<string, RespuestaFalsa>; rpc?: RespuestaFalsa; esVendedor?: boolean; seCorta?: boolean;
 }
-async function abrir({ publicadas = [publicada("ropa")], solicitudes = [], conOferta = [], guardadas = null, errores, rpc }: Caso) {
+async function abrir({ publicadas = [publicada("ropa")], solicitudes = [], conOferta = [], guardadas = null, errores, rpc, esVendedor, seCorta }: Caso) {
   const reportarError = espia<[unknown, object]>();
   const guardado: unknown[] = [];
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: { id: YO }, errores,
+    alPedir: () => { if (seCorta) throw new TypeError("Failed to fetch"); return undefined; },
     tablas: { products_services: publicadas, request_responses: conOferta.map((request_id) => ({ request_id })) },
     rpc: {
       // Como la base: lo que sigue del cursor, hasta el tope pedido.
@@ -52,13 +53,15 @@ async function abrir({ publicadas = [publicada("ropa")], solicitudes = [], conOf
       "./use-request-page": { useRefreshSignal: () => {} },
     },
   });
-  const vista = pintor.montar(() => useOportunidades(ZONA, YO), {});
-  vista.arbol();
+  const vista = pintor.montar(() => useOportunidades(ZONA, YO, esVendedor), {});
+  const ver = () => vista.arbol() as unknown as ReturnType<Gancho["useOportunidades"]>;
+  const respirar = async () => { for (let i = 0; i < 60; i++) await new Promise((listo) => setImmediate(listo)); };
+  const { cargando, reservada } = ver();
   efectos.splice(0).forEach((efecto) => efecto());
-  for (let i = 0; i < 60; i++) await new Promise((listo) => setImmediate(listo));
-  const { requests, error } = vista.arbol() as unknown as ReturnType<Gancho["useOportunidades"]>;
+  await respirar();
+  const { requests, error } = ver();
   const pedidas = (recurso: string) => peticiones.filter((peticion: Peticion) => peticion.recurso === recurso);
-  return { ids: requests?.map(({ id }) => id) ?? null, error, guardado, reportes: reportarError.llamadas.length, pedidas };
+  return { ids: requests?.map(({ id }) => id) ?? null, error, guardado, reportes: reportarError.llamadas.length, pedidas, ver, respirar, alAbrir: { cargando, reservada } };
 }
 
 test("salen las de sus categorías, la más nueva primero, sin las propias ni las ya ofertadas", async () => {
@@ -109,4 +112,40 @@ test("si no se sabe si vende, no sale un fallo que no le toca, y se reporta", as
 test("lo que ya se veía se queda si la vuelta falla", async () => {
   const { ids } = await abrir({ guardadas: [{ id: "s9" }], rpc: FALLO });
   assert.deepEqual(ids, ["s9"]);
+});
+
+test("a quien vende se le aparta el lugar desde que abre, y se queda aunque no haya nada", async () => {
+  const { alAbrir, ver } = await abrir({ esVendedor: true });
+  assert.deepEqual(alAbrir, { cargando: true, reservada: true });
+  const { requests, cargando, reservada } = ver();
+  assert.deepEqual([requests, cargando, reservada], [[], false, true], "quitarlo movería la lista igual que ponerlo tarde");
+  // Al volver ya se sabe que no hay nada: no se aparta un hueco.
+  assert.equal((await abrir({ esVendedor: true, guardadas: [] })).alAbrir.reservada, false);
+});
+
+test("si ya se sabía que no hay nada, un corte al volver no mete la fila de golpe", async () => {
+  const { alAbrir, error } = await abrir({ esVendedor: true, guardadas: [], seCorta: true });
+  assert.deepEqual([alAbrir.reservada, error], [false, false]);
+});
+
+test("a quien no vende no se le aparta nada", async () => {
+  const { alAbrir, ver } = await abrir({ publicadas: [] });
+  assert.deepEqual([alAbrir.reservada, ver().reservada], [false, false]);
+});
+
+test("reintentar enseña que carga, y si vuelve a fallar en otro paso la fila sigue ahí", async () => {
+  const errores: Record<string, RespuestaFalsa> = {};
+  const { error, ver, respirar } = await abrir({ rpc: FALLO, errores });
+  assert.equal(error, true);
+  // Ahora no contesta ni qué vende: ya se sabía que vende.
+  errores.products_services = FALLO;
+  ver().retry();
+  assert.equal(ver().cargando, true);
+  await respirar();
+  assert.deepEqual([ver().cargando, ver().error], [false, true]);
+});
+
+test("un corte de red se avisa a quien vende, pero no se reporta", async () => {
+  const { error, reportes } = await abrir({ esVendedor: true, seCorta: true });
+  assert.deepEqual([error, reportes], [true, 0]);
 });

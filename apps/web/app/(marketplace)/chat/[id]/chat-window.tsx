@@ -34,7 +34,7 @@ import { ChatOperationCard } from "./chat-operation-card";
 import { useChatOperations } from "@/hooks/use-chat-operations";
 import { operationForMessage } from "@/lib/chat/operations";
 import type { OperationCursor } from "@/lib/chat/operations";
-import { forgetChatViewState, readChatViewState, saveChatViewState } from "@/lib/chat/view-state";
+import { forgetChatViewState, readChatViewState, saveChatDraft, saveChatViewState } from "@/lib/chat/view-state";
 import { ChatSalesHistoryDrawer } from "./chat-sales-history-drawer";
 import { SaleConfirmationForm } from "./sale-confirmation-form";
 import { ChatProductSelector } from "./chat-product-selector";
@@ -120,6 +120,13 @@ export interface ChatWindowProps {
   hayProductosDisponibles?: boolean | null;
 }
 
+/** La caja de escribir mide lo que su texto; el tope de cinco renglones lo pone su clase. */
+function ajustarAlto(caja: HTMLTextAreaElement | null) {
+  if (!caja) return;
+  caja.style.height = "auto";
+  caja.style.height = `${caja.scrollHeight}px`;
+}
+
 export function ChatWindow({
   chatId,
   inquiryProduct = null,
@@ -193,7 +200,8 @@ export function ChatWindow({
   const [retryingSales, setRetryingSales] = useState(false);
   const lastIncomingId = messages.findLast((message) => message.autor_id !== currentUserId)?.id ?? "";
   useVisibleChatRead(chatId, currentUserId, lastIncomingId, cuenta?.leer);
-  const [input, setInput] = useState("");
+  // Lo que quedo a medias la ultima vez. En el servidor nunca hay nada guardado.
+  const [input, setInput] = useState(() => readChatViewState(currentUserId, chatId)?.draft ?? "");
   const [sendError, setSendError] = useState("");
   /** Fotos elegidas y aun sin mandar. Se vacia al enviar o al fallar. */
   const [fotos, setFotos] = useState<File[]>([]);
@@ -264,39 +272,66 @@ export function ChatWindow({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   // El composer flota sobre la lista (spec Liquid Glass, «iOS 26 Flotante»):
   // se mide para que el final de la lista deje su hueco. Si la lista estaba
-  // abajo del todo y el composer crece (llega la tira de fotos), se sigue
-  // abajo, o la ultima burbuja quedaria escondida detras.
+  // abajo del todo y el composer crece (llega la tira de fotos, o un renglon
+  // mas), se sigue abajo, o la ultima burbuja quedaria escondida detras. El
+  // hueco se cambia aqui mismo y no con estado: al abrir el chat con texto a
+  // medias, la bajada al final sale antes que otro repintado y se quedaria corta.
   const composerRef = useRef<HTMLDivElement>(null);
-  const [altoComposer, setAltoComposer] = useState(64);
-  useEffect(() => {
-    const composer = composerRef.current;
-    if (!composer || typeof ResizeObserver === "undefined") return;
-    const observador = new ResizeObserver(() => {
-      const lista = scrollContainerRef.current;
-      const abajo = !!lista && lista.scrollHeight - lista.scrollTop - lista.clientHeight < 24;
-      setAltoComposer(Math.ceil(composer.getBoundingClientRect().height));
-      if (abajo) requestAnimationFrame(() => { if (lista) lista.scrollTop = lista.scrollHeight; });
-    });
-    observador.observe(composer);
-    return () => observador.disconnect();
+  const campoRef = useRef<HTMLTextAreaElement>(null);
+  const medirComposer = useCallback(() => {
+    const lista = scrollContainerRef.current;
+    const hueco = messagesEndRef.current;
+    if (!composerRef.current || !lista || !hueco) return;
+    const abajo = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 24;
+    hueco.style.height = `${Math.ceil(composerRef.current.getBoundingClientRect().height)}px`;
+    if (!abajo) return;
+    lista.scrollTop = lista.scrollHeight;
+    // Otra vez en el cuadro que sigue: al abrir, las tarjetas de venta crecen justo entonces.
+    requestAnimationFrame(() => { lista.scrollTop = lista.scrollHeight; });
   }, []);
+  useEffect(() => {
+    // Al girar el telefono el mismo texto ocupa otros renglones.
+    const alCambiarAncho = () => ajustarAlto(campoRef.current);
+    window.addEventListener("resize", alCambiarAncho);
+    const observador = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(medirComposer);
+    if (composerRef.current) observador?.observe(composerRef.current);
+    return () => {
+      window.removeEventListener("resize", alCambiarAncho);
+      observador?.disconnect();
+    };
+  }, [medirComposer]);
+  const borradorRef = useRef(input);
+  useLayoutEffect(() => {
+    borradorRef.current = input;
+    ajustarAlto(campoRef.current);
+    medirComposer();
+  }, [input, medirComposer]);
+  // En la limpieza de layout: corre antes del efecto de abajo, tambien si el chat que sigue es este mismo
+  // que se rehace. Ahi el estado inicial llego antes de que esto se guardara, y lo repone ese efecto.
+  useLayoutEffect(() => () => saveChatDraft(currentUserId, chatId, borradorRef.current), [currentUserId, chatId]);
   const restoredViewRef = useRef(false);
   const saveView = () => saveChatViewState(currentUserId, chatId, {
-    draft: input, expanded: [...expandedOperations], scrollTop: scrollContainerRef.current?.scrollTop ?? 0,
-    historyOpen: showHistoryModal,
-    history: { ids: operations.history.map(op => op.intentMessageId ?? op.id), cursor: operations.nextCursor },
+    draft: input,
+    view: {
+      expanded: [...expandedOperations], scrollTop: scrollContainerRef.current?.scrollTop ?? 0,
+      historyOpen: showHistoryModal,
+      history: { ids: operations.history.map(op => op.intentMessageId ?? op.id), cursor: operations.nextCursor },
+    },
   });
   useLayoutEffect(() => {
     const saved = readChatViewState(currentUserId, chatId);
     if (!saved) return;
-    restoredViewRef.current = true;
+    const { view } = saved;
+    restoredViewRef.current = !!view;
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
       forgetChatViewState(currentUserId, chatId);
-      setInput(saved.draft); setExpandedOperations(new Set(saved.expanded)); setShowHistoryModal(saved.historyOpen);
-      setRestoredHistory(saved.history);
-      requestAnimationFrame(() => { if (active && scrollContainerRef.current) scrollContainerRef.current.scrollTop = saved.scrollTop; });
+      setInput(saved.draft);
+      if (!view) return;
+      setExpandedOperations(new Set(view.expanded)); setShowHistoryModal(view.historyOpen);
+      setRestoredHistory(view.history);
+      requestAnimationFrame(() => { if (active && scrollContainerRef.current) scrollContainerRef.current.scrollTop = view.scrollTop; });
     });
     return () => { active = false; };
   }, [currentUserId, chatId]);
@@ -784,6 +819,17 @@ export function ChatWindow({
     setSendError(aviso);
   }
 
+  /** Con raton o trackpad, Enter manda y Mayus+Enter baja de renglon; en el telefono solo manda el boton. */
+  function alTeclear(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    // 229: el Enter con que Safari cierra la composicion ya no trae isComposing.
+    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (!window.matchMedia("(pointer: fine)").matches) return;
+    e.preventDefault();
+    // Por el boton, como hace el navegador con un campo de un renglon: respeta si
+    // esta apagado y cuenta igual en las medidas de uso.
+    e.currentTarget.form?.querySelector<HTMLButtonElement>("[type=submit]")?.click();
+  }
+
   function handleSend(e: React.FormEvent) {
     e.preventDefault();
     if (recovery === "denied") return;
@@ -797,6 +843,8 @@ export function ChatWindow({
     const inquiryProductId = inquiryProduct?.id ?? null;
     const replyMessageId = replyTo?.id ?? null;
     const porSubir = fotos;
+    // Si ya iba a la publicacion, lo guardado lleva este texto: no debe volver.
+    forgetChatViewState(currentUserId, chatId);
     setInput("");
     setFotos([]);
     setSendError("");
@@ -1263,7 +1311,7 @@ export function ChatWindow({
         {/* El final de la lista mide lo que el composer flotante: al bajar
             del todo (y al llegar un mensaje), la ultima burbuja queda entera
             por encima de el y no detras. */}
-        <div ref={messagesEndRef} aria-hidden="true" style={{ height: altoComposer }} />
+        <div ref={messagesEndRef} aria-hidden="true" style={{ height: 64 }} />
       </div>
 
       {/* Composer flotante, «iOS 26 Flotante»: el boton de fotos en su
@@ -1303,25 +1351,31 @@ export function ChatWindow({
             vidrio
           />
           <Glass className="flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-[22px] py-1 pl-4 pr-1">
-            <input
-              type="text"
+            {/* Hasta cinco renglones (7.5em) y sin pasar del 40 % de la pantalla:
+                con el teclado abierto y el telefono acostado queda muy poca. */}
+            <textarea
+              ref={campoRef}
+              rows={1}
               value={input}
               disabled={recovery === "denied"}
               onChange={(e) => setInput(e.target.value)}
+              onKeyDown={alTeclear}
               maxLength={2000}
               placeholder={cuenta ? escribeComo(cuenta.nombre) : "Escribe un mensaje..."}
               // campo-sin-anillo: sin la linea verde del :focus-visible global
               // al escribir (pedido de Pedro, 22-nov; globals.css).
-              className="campo-sin-anillo min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[color:var(--fg)] outline-none placeholder:text-[color:var(--fg-muted)]"
+              className="campo-sin-anillo max-h-[min(7.5em+0.75rem,40vh)] min-w-0 flex-1 resize-none bg-transparent py-1.5 text-sm leading-normal text-[color:var(--fg)] outline-none placeholder:truncate placeholder:text-[color:var(--fg-muted)]"
             />
             <button
               type="submit"
               disabled={(!input.trim() && fotos.length === 0) || subiendo || recovery === "denied"}
               aria-label="Enviar mensaje"
               data-interaccion-control="enviar_mensaje"
+              // El foco sigue en la caja: si no, el teclado del telefono se cierra en cada envio.
+              onMouseDown={(e) => e.preventDefault()}
               // Tinta del vidrio, no el verde de marca: nada de verde dentro
               // de la capsula (guardrail de la spec).
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--vidrio-tinta)] text-[color:var(--bg)] transition-opacity active:opacity-80 disabled:opacity-30"
+              className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center self-end rounded-full bg-[color:var(--vidrio-tinta)] text-[color:var(--bg)] transition-opacity after:absolute after:-inset-1 after:content-[''] active:opacity-80 disabled:opacity-30"
             >
               {subiendo ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <ArrowUp className="h-[18px] w-[18px]" strokeWidth={2.6} aria-hidden="true" />}
             </button>
