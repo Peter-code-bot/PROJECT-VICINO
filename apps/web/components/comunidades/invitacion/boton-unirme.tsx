@@ -12,8 +12,10 @@ import { canjearInvitacion } from "@/app/(marketplace)/comunidades/acciones-invi
 import { copyDeResultado } from "@/lib/comunidades/copy-invitacion";
 
 interface BotonUnirmeProps {
-  /** El token ya normalizado. Es lo unico de la invitacion que cruza al cliente. */
+  /** El token ya normalizado. De la invitacion solo cruzan al cliente el y `pideAprobacion`. */
   token: string;
+  /** El enlace manda una solicitud en vez de dar la entrada. Solo cambia lo que dice el boton: decide la base. */
+  pideAprobacion: boolean;
 }
 
 interface EnEspera {
@@ -39,8 +41,8 @@ async function canjear(token: string): ReturnType<typeof canjearInvitacion> {
 }
 
 /**
- * "Unirme" de la pagina de una invitacion. Canjea SOLO con el toque: canjear
- * es una escritura y nunca corre al abrir la pagina.
+ * "Unirme" o "Pedir entrar" de la pagina de una invitacion. Canjea SOLO con el
+ * toque: canjear es una escritura y nunca corre al abrir la pagina.
  *
  * La base decide, aunque el enlace se vea caducado, revocado o agotado: quien
  * ya es miembro entra (ya_eras_miembro) y quien ya lo canjeo vuelve a pasar.
@@ -54,7 +56,7 @@ async function canjear(token: string): ReturnType<typeof canjearInvitacion> {
  * nativo de formulario sale con `Origin: null` y Next rechaza la accion; el
  * fetch del router conserva el Origin real.
  */
-export function BotonUnirme({ token }: BotonUnirmeProps) {
+export function BotonUnirme({ token, pideAprobacion }: BotonUnirmeProps) {
   const router = useRouter();
   const [navegando, setNavegando] = useState(false);
   const [enEspera, setEnEspera] = useState<EnEspera | null>(null);
@@ -104,7 +106,7 @@ export function BotonUnirme({ token }: BotonUnirmeProps) {
         }}
       >
         {ocupado ? null : <UserPlus className="h-5 w-5" aria-hidden="true" />}
-        Unirme
+        {pideAprobacion ? "Pedir entrar" : "Unirme"}
       </Button>
       {canje.error && !ocupado ? (
         <p role="alert" className="text-center text-sm font-medium text-[color:var(--danger)]">

@@ -64,10 +64,11 @@ export const COLUMNAS_REDACTADAS = {
   seller_verification: ["ai_analysis_raw", "university_name", "reviewer_note"],
   // El token de un enlace de invitacion abre la comunidad a quien lo tenga.
   // canjear responde P0002 a cada enlace caducado o revocado, y la integracion
-  // captura ese error con el cuerpo: sin estas dos lineas, el token iria en
+  // captura ese error con el cuerpo: sin estas tres lineas, el token iria en
   // contexts.supabase.body.
   canjear_invitacion_comunidad: ["p_token"],
   vista_invitacion_comunidad: ["p_token"],
+  invitacion_pide_aprobacion: ["p_token"],
   buscar_comunidades_admin: ["p_texto"],
   // El cursor del directorio de comercios es el nombre visible del ultimo
   // comercio de la pagina: nombra a una persona o a su negocio.

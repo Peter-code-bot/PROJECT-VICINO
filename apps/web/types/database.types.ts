@@ -6175,6 +6175,10 @@ export type Database = {
         Args: { p_publicacion_id: string; p_sesion_id?: string }
         Returns: Json
       }
+      invitacion_pide_aprobacion: {
+        Args: { p_token: string }
+        Returns: boolean
+      }
       invitaciones_de_comunidad: {
         Args: { p_community_id: string }
         Returns: {

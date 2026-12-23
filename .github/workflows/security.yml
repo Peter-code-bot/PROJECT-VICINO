@@ -459,6 +459,10 @@ jobs:
       # comunidades en PGlite, y las pruebas de comunidades que ya pasaban.
       # El glob incluye scripts/test-comunidades-invitaciones-vista-sql.ts
       # (vista previa del enlace y marca de moderacion del evento).
+      # Tambien scripts/test-comunidades-invitacion-pide-aprobacion-sql.ts
+      # (20261227000400: si el enlace entra directo o manda una solicitud) y
+      # scripts/test-comunidades-aviso-al-cerrar-corto-migracion-sql.ts
+      # (20261227000500: el aviso de eventos cancelados nombra dos y cuenta los demas).
       # La de contratos importa modulos de apps/web que usan su alias @/: sin
       # --tsconfig apps/web/tsconfig.json no los resuelve.
       - name: Comunidades para organizadores

@@ -620,6 +620,7 @@ test("el token de una invitacion no sale en el cuerpo de canjear ni de la vista 
   const token = "ab12".repeat(16);
   assert.equal(sanitizeBodySupabase("canjear_invitacion_comunidad", "p_token", token), REDACTADO);
   assert.equal(sanitizeBodySupabase("vista_invitacion_comunidad", "p_token", token), REDACTADO);
+  assert.equal(sanitizeBodySupabase("invitacion_pide_aprobacion", "p_token", token), REDACTADO);
   // Las otras RPC de comunidades siguen mandando su argumento, que sirve para diagnosticar.
   assert.equal(sanitizeBodySupabase("alternar_membresia_comunidad", "p_community_id", ID_FILA), ID_FILA);
 });
