@@ -3913,6 +3913,8 @@ export type Database = {
       }
       sale_confirmations: {
         Row: {
+          aviso_por_vencer_at: string | null
+          aviso_vencida_at: string | null
           buyer_confirmed: boolean | null
           buyer_confirmed_at: string | null
           buyer_id: string
@@ -3943,6 +3945,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          aviso_por_vencer_at?: string | null
+          aviso_vencida_at?: string | null
           buyer_confirmed?: boolean | null
           buyer_confirmed_at?: string | null
           buyer_id: string
@@ -3972,6 +3976,8 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          aviso_por_vencer_at?: string | null
+          aviso_vencida_at?: string | null
           buyer_confirmed?: boolean | null
           buyer_confirmed_at?: string | null
           buyer_id?: string
@@ -5071,6 +5077,10 @@ export type Database = {
         Args: { p_user_id: string; p_verification_id: string }
         Returns: Json
       }
+      aprobar_verificacion_con_fotos: {
+        Args: { p_fotos: Json; p_user_id: string; p_verification_id: string }
+        Returns: Json
+      }
       archivar_comunidad: { Args: { p_community_id: string }; Returns: Json }
       archivos_de_la_cuenta: {
         Args: { p_despues?: string; p_usuario: string }
@@ -5099,6 +5109,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      avisar_ventas_por_confirmar: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       avisos_legales_pendientes: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -5122,6 +5136,10 @@ export type Database = {
           verificada: boolean
           verificada_at: string
         }[]
+      }
+      cambiar_categorias_de_publicacion: {
+        Args: { p_categorias: string[]; p_publicacion: string }
+        Returns: undefined
       }
       cambiar_estado_canal_meta: {
         Args: { p_activo: boolean; p_canal_id: string }
@@ -6171,6 +6189,10 @@ export type Database = {
         Args: { p_publicacion_id: string; p_sesion_id?: string }
         Returns: Json
       }
+      invitacion_pide_aprobacion: {
+        Args: { p_token: string }
+        Returns: boolean
+      }
       invitaciones_de_comunidad: {
         Args: { p_community_id: string }
         Returns: {
@@ -7068,6 +7090,10 @@ export type Database = {
       }
       quitar_veto_comunidad: {
         Args: { p_community_id: string; p_user_id: string }
+        Returns: Json
+      }
+      rechazar_verificacion_con_fotos: {
+        Args: { p_fotos: Json; p_note: string; p_verification_id: string }
         Returns: Json
       }
       recompute_seller_rankings: { Args: { p_period: string }; Returns: number }

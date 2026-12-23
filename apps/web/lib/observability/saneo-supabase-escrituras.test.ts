@@ -274,7 +274,7 @@ const ESCRITURAS_CON_DATOS_DE_PERSONA: readonly Escritura[] = [
     dejar: { titulo_en: "Synthetic bread" },
   },
   {
-    // Hoy la escribe reject_verification_atomic, cuyo p_note ya sale tachado.
+    // Hoy la escribe rechazar_verificacion_con_fotos, cuyo p_note ya sale tachado.
     tabla: "seller_verification",
     metodo: "update",
     sitio: "escritura nueva de la nota del equipo",

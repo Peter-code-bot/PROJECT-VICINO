@@ -23,10 +23,11 @@ import {
  * /comunidades/unirse/[token]: la pagina de un enlace de invitacion, tambien
  * sin sesion (lib/auth/acceso-invitado.ts la deja publica).
  *
- * Solo LEE: vista_invitacion_comunidad es solo de service_role y no escribe
- * nada. Canjear es una escritura y corre unicamente con el toque de "Unirme"
- * (BotonUnirme), nunca al abrir la pagina: un abridor de vistas previas
- * (WhatsApp, un antivirus de correo) no debe gastar un uso del enlace.
+ * Solo LEE: vista_invitacion_comunidad e invitacion_pide_aprobacion son solo de
+ * service_role y no escriben nada. Canjear es una escritura y corre unicamente
+ * con el toque de "Unirme" (BotonUnirme), nunca al abrir la pagina: un abridor
+ * de vistas previas (WhatsApp, un antivirus de correo) no debe gastar un uso
+ * del enlace.
  *
  * El cliente de service_role vive solo aqui (archivo de servidor, con
  * server-only en lib/supabase/admin.ts). Al navegador cruzan el token, que ya
@@ -63,6 +64,7 @@ const ESTADOS: ReadonlySet<string> = new Set<EstadoVista>([
 ]);
 
 const TAGS = { action: "vista_invitacion_comunidad", area: "comunidades" } as const;
+const TAGS_APROBACION = { action: "invitacion_pide_aprobacion", area: "comunidades" } as const;
 const SIN_ACCESO: AccesoInvitacion = { tipo: "ninguno" };
 
 export default async function UnirseComunidadPage({ params }: Props) {
@@ -96,15 +98,28 @@ export default async function UnirseComunidadPage({ params }: Props) {
     Sentry.captureException(new Error("vista_invitacion_comunidad devolvio un estado desconocido"), { tags: TAGS });
   }
   const estado: EstadoPaginaInvitacion = fila && esEstadoVista(fila.estado) ? fila.estado : "no_existe";
-  const comunidad = fila && estado === "vigente" ? await comunidadInvitada(admin, fila) : null;
+  const [comunidad, conAprobacion] = fila && estado === "vigente"
+    ? await Promise.all([comunidadInvitada(admin, fila), fila.es_privada ? pideAprobacion(admin, token) : false])
+    : [null, false];
 
   return (
     <VistaInvitacion
-      aviso={copyDeEstado(estado)}
+      aviso={copyDeEstado(estado, conAprobacion)}
       comunidad={comunidad}
-      acceso={accesoPara(estado, token, sesion.data.user !== null)}
+      acceso={accesoPara(estado, token, sesion.data.user !== null, conAprobacion)}
     />
   );
+}
+
+/**
+ * Si el enlace manda una solicitud en vez de dar la entrada. Solo se pregunta de una privada: a una publica se entra
+ * directo. Sin respuesta (PGRST202: la base todavia no tiene la funcion) la pagina dice lo de siempre, y al tocar
+ * decide la base.
+ */
+async function pideAprobacion(admin: ReturnType<typeof createAdminClient>, token: string): Promise<boolean> {
+  const { data, error } = await admin.rpc("invitacion_pide_aprobacion", { p_token: token });
+  if (error && error.code !== "PGRST202") Sentry.captureException(error, { tags: TAGS_APROBACION });
+  return data === true;
 }
 
 function esEstadoVista(valor: string | null): valor is EstadoVista {
@@ -120,9 +135,14 @@ function esEstadoVista(valor: string | null): valor is EstadoVista {
  * cuenta recien creada no podria pasar. "Ya tengo cuenta" si, por si quien lo
  * abre ya estaba dentro.
  */
-function accesoPara(estado: EstadoPaginaInvitacion, token: string, conSesion: boolean): AccesoInvitacion {
+function accesoPara(
+  estado: EstadoPaginaInvitacion,
+  token: string,
+  conSesion: boolean,
+  pideAprobacion: boolean,
+): AccesoInvitacion {
   if (estado === "no_existe" || estado === "no_disponible") return SIN_ACCESO;
-  if (conSesion) return { tipo: "unirme", token };
+  if (conSesion) return { tipo: "unirme", token, pideAprobacion };
   const ruta = `/comunidades/unirse/${token}`;
   return {
     tipo: "cuenta",

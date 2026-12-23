@@ -104,8 +104,9 @@ test("los puntos que dice la pregunta son los que resta la base", () => {
   assert.deepEqual([resta("seller"), resta("buyer")], [-TRUST_POINTS.cancelSaleSeller, -TRUST_POINTS.cancelSaleBuyer]);
 });
 
-test("el plazo que dice la tarjeta es con el que la base cierra la venta", () => {
+test("el plazo que dice la tarjeta es con el que la base cierra la venta, y el que dicen sus avisos", () => {
   assert.match(vigente("expire_stale_confirmations"), new RegExp(`created_at < NOW\\(\\) - INTERVAL '${HORAS_PARA_CONFIRMAR} hours'`));
+  assert.match(vigente("avisar_ventas_por_confirmar"), new RegExp(`created_at \\+ interval '${HORAS_PARA_CONFIRMAR} hours'`));
 });
 
 const texto = async (op: ChatOperation, quien: string, ahora: string) => {

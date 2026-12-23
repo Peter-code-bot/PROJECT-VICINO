@@ -277,6 +277,8 @@ const SIN_SESION = () => { throw redireccion("/login"); };
 const CORTADA = () => { throw new TypeError("Failed to fetch"); };
 const DE_OTRA_VERSION = () => { throw Object.assign(new Error("no existe"), { name: "UnrecognizedActionError" }); };
 const RECHAZADA = () => ({ error: "Aviso sintético de la acción" });
+/** La publicación quedó y falta algo para terminarla. */
+const INCOMPLETA = () => ({ error: "Faltó algo", guardada: true });
 const NO_CONTESTA = () => new Promise<never>(() => {});
 
 /** Las props de los elementos que traen esa prop: hay botones y diálogos que no se ejecutan. */
@@ -592,6 +594,24 @@ test("si el servidor contestó que no, o ni corrió, no queda duda; la de un env
   }
 });
 
+test("si quedó y falta algo, sigue apuntada: otro toque la termina, y si sale antes, al volver se entera de que salió", async () => {
+  const formulario = await listoParaPublicar([INCOMPLETA, RECHAZADA, PUBLICADA]);
+  await formulario.enviar();
+  const id = formulario.recibidos[0]?.get("publicacion_id");
+  assert.match(formulario.error(), /Faltó algo$/);
+  assert.equal(formulario.guardado()?.enDuda, id);
+  const telefono = crearAlmacenFalso();
+  telefono.setItem(CLAVE, formulario.telefono.datos.get(CLAVE)!);
+  assert.match((await abrirPublicar(telefono, [], QUEDO())).aviso(), /^Lo último que mandaste sí se publicó\./);
+
+  // Un aviso posterior no la olvida: la publicación sigue ahí.
+  await formulario.enviar();
+  assert.equal(formulario.guardado()?.enDuda, id);
+  await formulario.enviar();
+  assert.deepEqual(formulario.recibidos.map((envio) => envio.get("publicacion_id")), [id, id, id]);
+  assert.equal(formulario.guardado(), null, "terminada, ya no queda nada");
+});
+
 test("«Empezar de nuevo» es otra publicación: ni el id, ni las fotos, ni el aviso de la anterior", async () => {
   const { telefono, id } = await cerradaAlMandar();
   const formulario = await abrirPublicar(telefono, [CORTADA, RECHAZADA]);
@@ -613,6 +633,23 @@ test("«Empezar de nuevo» es otra publicación: ni el id, ni las fotos, ni el a
   assert.notEqual(segundo.get("publicacion_id"), id);
   assert.equal(segundo.get("recuperado"), null);
   assert.deepEqual(formulario.quitadas, [formulario.subidas[1]], "la foto de la anterior no se borra: puede estar publicada");
+});
+
+test("«Empezar de nuevo» también olvida que la anterior salió: de la nueva no se sabe hasta que contesten", async () => {
+  const { telefono } = await cerradaAlMandar();
+  const formulario = await abrirPublicar(telefono, [INCOMPLETA, CORTADA], NO_QUEDO);
+  await formulario.ponerUbicacion();
+  await formulario.enviar();
+  assert.match(formulario.leer(), /No se puede cambiar después de publicar\./);
+
+  await formulario.empezarDeNuevo();
+  assert.equal(formulario.tipoFijo(), false);
+  formulario.escribir("titulo", "Atole");
+  formulario.escribir("precio", "20");
+  await formulario.elegirCategoria("Comida");
+  await formulario.enviar();
+  assert.equal(new Set(formulario.recibidos.map((envio) => envio.get("publicacion_id"))).size, 2);
+  assert.match(formulario.leer(), /Puede que ya se haya publicado así/);
 });
 
 test("una foto que termina de subir después de «Empezar de nuevo» no cuenta para la nueva", async () => {

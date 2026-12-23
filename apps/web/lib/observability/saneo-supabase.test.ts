@@ -35,6 +35,7 @@ const DESCRIPCION = "Descripcion sintetica: estamos en Calle Inventada 000";
 const IP = "192.0.2.123";
 const NOTA_PRIVADA = "Nota sintetica: nos vemos en Calle Inventada 000";
 const NOTA_DEL_EQUIPO = "Nota sintetica del equipo sobre la persona";
+const FOTOS_DE_IDENTIDAD = { selfie: { ruta: `${ID_FILA}/selfie-sintetica`, version: "2026-12-23T18:00:00.123Z" } };
 /** Lo que la gente escribe para otros, con un telefono y una calle inventados. */
 const TEXTO_LIBRE = "Texto sintetico: escribeme al 000 000 0000 o ven a Calle Inventada 000";
 
@@ -138,7 +139,15 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     dejar: { p_message_id: ID_FILA, p_accion: "aceptar", p_precio: 150, p_cantidad: 1 },
   },
   solicitar_union_comunidad: { tachar: { p_mensaje: NOTA_PRIVADA }, dejar: { p_community_id: ID_FILA } },
-  reject_verification_atomic: { tachar: { p_note: NOTA_DEL_EQUIPO }, dejar: { p_verification_id: ID_FILA } },
+  // Las rutas de las fotos de un documento de identidad.
+  aprobar_verificacion_con_fotos: {
+    tachar: { p_fotos: FOTOS_DE_IDENTIDAD },
+    dejar: { p_verification_id: ID_FILA, p_user_id: ID_FILA },
+  },
+  rechazar_verificacion_con_fotos: {
+    tachar: { p_note: NOTA_DEL_EQUIPO, p_fotos: FOTOS_DE_IDENTIDAD },
+    dejar: { p_verification_id: ID_FILA },
+  },
   moderate_resolve_report_atomic: {
     tachar: { p_notes: NOTA_DEL_EQUIPO },
     dejar: { p_report_id: ID_FILA, p_status: "resolved", p_hide_target: false },
@@ -620,6 +629,7 @@ test("el token de una invitacion no sale en el cuerpo de canjear ni de la vista 
   const token = "ab12".repeat(16);
   assert.equal(sanitizeBodySupabase("canjear_invitacion_comunidad", "p_token", token), REDACTADO);
   assert.equal(sanitizeBodySupabase("vista_invitacion_comunidad", "p_token", token), REDACTADO);
+  assert.equal(sanitizeBodySupabase("invitacion_pide_aprobacion", "p_token", token), REDACTADO);
   // Las otras RPC de comunidades siguen mandando su argumento, que sirve para diagnosticar.
   assert.equal(sanitizeBodySupabase("alternar_membresia_comunidad", "p_community_id", ID_FILA), ID_FILA);
 });

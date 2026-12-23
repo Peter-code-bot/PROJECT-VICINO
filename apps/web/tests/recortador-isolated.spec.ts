@@ -46,6 +46,8 @@ import {
 
 /** Lo que se espera a que la pagina termine algo antes de darlo por roto. */
 const ESPERA = 10_000;
+/** El primer video de la corrida tarda mas: el navegador todavia prepara con que leerlo. */
+const ESPERA_AL_ABRIR = 20_000;
 
 const dibujo = (ancho: number, alto: number, columnas: number, filas: number): Dibujo => ({
   ancho,
@@ -257,7 +259,7 @@ const texto = ({ x, y, width, height }: Area): string =>
  * pantalla hace despues de un gesto tarda algun cuadro: se vuelve a mirar hasta que se cumple, y si no llega, el
  * fallo dice que faltaba.
  */
-async function medirQuieto(page: Page, ademas: (vista: Vista) => void = () => {}): Promise<Vista> {
+async function medirQuieto(page: Page, ademas: (vista: Vista) => void = () => {}, espera = ESPERA): Promise<Vista> {
   let vista: Vista | undefined;
   await expect(async () => {
     const antes = await leer(page);
@@ -269,7 +271,7 @@ async function medirQuieto(page: Page, ademas: (vista: Vista) => void = () => {}
     expect(ahora, "nada se mueve de un cuadro al siguiente").toEqual(antes);
     ademas(ahora as Vista);
     vista = ahora as Vista;
-  }).toPass({ timeout: ESPERA });
+  }).toPass({ timeout: espera });
   if (!vista) throw new Error("no se llego a medir el recortador");
   return vista;
 }
@@ -444,7 +446,7 @@ async function abrir(page: Page, caso: Caso, telefono: boolean): Promise<{ dialo
   await caso.abrir(page, telefono);
   const dialogo = page.getByRole("dialog", { name: caso.dialogo, exact: true });
   await expect(dialogo.getByRole("heading", { name: caso.titulo, exact: true })).toBeVisible();
-  const vista = await medirQuieto(page);
+  const vista = await medirQuieto(page, undefined, ESPERA_AL_ABRIR);
   await expect(dialogo.getByRole("button", { name: caso.aceptar, exact: true }), "con el medio cargado ya se puede aceptar").toBeEnabled();
   // La rejilla cubre el medio de lado a lado: si llegara deformado, los colores no dirian donde cae cada pixel.
   expect(vista.natural.ancho / vista.natural.alto, "el medio llega al recortador con su proporcion").toBeCloseTo(

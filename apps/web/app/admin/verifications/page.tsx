@@ -1,4 +1,4 @@
-import { publicProfileName } from "@vicino/shared";
+import { publicProfileName, type FotosMostradas } from "@vicino/shared";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import * as Sentry from "@sentry/nextjs";
@@ -30,6 +30,9 @@ const SIGNED_URL_TTL_SECONDS = 60 * 30; // 30 min — long enough to review, sho
  * uploads, or a legacy public URL constructed before the signed-URL migration.
  * Strip any "/storage/v1/object/.../verification-documents/" prefix to get
  * the bucket-relative path.
+ *
+ * vicino_guard.verificacion_con_estas_fotos (20261226000200) hace la misma
+ * cuenta para comparar el archivo que se enseno: si cambia una, cambia la otra.
  */
 function extractStoragePath(stored: string): string {
   const marker = "/object/public/verification-documents/";
@@ -99,7 +102,8 @@ function motivoDeRechazo(bruto: unknown): string | null {
 /**
  * updated_at actual de cada foto guardada en la fila, o null si no se pudo
  * listar la carpeta. Es la mitad de la comparacion que decide si la nota de la
- * IA es sobre estas fotos (ver lib/verificacion/vigencia-analisis.ts).
+ * IA es sobre estas fotos (ver lib/verificacion/vigencia-analisis.ts), y viaja
+ * con la decision para que la base compruebe que siguen siendo las mismas.
  */
 async function versionesActuales(
   supabase: SupabaseClient,
@@ -236,10 +240,21 @@ export default async function VerificationsPage() {
         signOrNull(adminSupabase, v.selfie_url, v.user_id),
         signOrNull(adminSupabase, v.ine_front_url, v.user_id),
         signOrNull(adminSupabase, v.ine_back_url, v.user_id),
-        v.ai_analysis_raw
-          ? versionesActuales(adminSupabase, v.user_id, [v.selfie_url, v.ine_front_url, v.ine_back_url])
-          : Promise.resolve([]),
+        versionesActuales(adminSupabase, v.user_id, [v.selfie_url, v.ine_front_url, v.ine_back_url]),
       ]);
+      // Con lo que se decide: de cada foto, la ruta guardada y la version del
+      // archivo. Sin version va la que no se pudo ensenar o comprobar, y asi no
+      // se puede aprobar (20261226000200). La version se lee antes de que el
+      // navegador pida la imagen: si el archivo cambia despues, ya no cuadra.
+      const mostrada = (ruta: string | null, url: string | null, i: number) => {
+        const version = url ? versiones?.[i] : null;
+        return { ruta, version: version ? new Date(version).toISOString() : null };
+      };
+      const fotos: FotosMostradas = {
+        selfie: mostrada(v.selfie_url, selfieUrl, 0),
+        frente: mostrada(v.ine_front_url, ineFrontUrl, 1),
+        reverso: mostrada(v.ine_back_url, ineBackUrl, 2),
+      };
       const analisis = estadoDelAnalisis({
         hayAnalisis: !!v.ai_analysis_raw,
         vigente: v.ai_vigente,
@@ -260,7 +275,7 @@ export default async function VerificationsPage() {
         (f) => f.reviewed_at && (f.reviewer_note || f.status !== "approved"),
       );
       const resumen = resumenDeLaNota(v.ai_analysis_raw);
-      return { ...v, selfieUrl, ineFrontUrl, ineBackUrl, analisis, anteriores, revisionesPrevias, resumen };
+      return { ...v, selfieUrl, ineFrontUrl, ineBackUrl, fotos, analisis, anteriores, revisionesPrevias, resumen };
     })
   );
 
@@ -447,7 +462,7 @@ export default async function VerificationsPage() {
                     revisar otro administrador.
                   </p>
                 ) : (
-                  <VerificationActions id={v.id} userId={v.user_id} />
+                  <VerificationActions id={v.id} userId={v.user_id} fotos={v.fotos} />
                 )}
               </div>
             );

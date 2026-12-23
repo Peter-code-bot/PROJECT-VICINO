@@ -1,4 +1,6 @@
+import * as Sentry from "@sentry/nextjs";
 import { publicProfileName } from "@vicino/shared";
+import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { formatDate } from "@vicino/shared";
 import { DisputeActions } from "./dispute-actions";
@@ -16,7 +18,7 @@ function nombreDeParte(id: string | null, perfil: unknown): string {
 export default async function DisputesPage() {
   const { supabase } = await requireAdminPage();
 
-  const { data: disputes } = await supabase
+  const { data: disputes, error } = await supabase
     .from("disputes")
     .select(
       `
@@ -28,12 +30,17 @@ export default async function DisputesPage() {
     )
     .in("status", ["open", "under_review"])
     .order("created_at", { ascending: true });
+  if (error) {
+    Sentry.captureException(error, { tags: { action: "disputes@admin" } });
+  }
 
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
       <h1 className="text-xl font-bold">Disputas</h1>
 
-      {disputes && disputes.length > 0 ? (
+      {error ? (
+        <AvisoDeFallo>No se pudieron cargar las disputas</AvisoDeFallo>
+      ) : disputes && disputes.length > 0 ? (
         <div className="space-y-4">
           {disputes.map((d) => {
             const reporter = Array.isArray(d.reporter) ? d.reporter[0] : d.reporter;

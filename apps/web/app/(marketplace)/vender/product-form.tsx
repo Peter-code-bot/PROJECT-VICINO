@@ -440,6 +440,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const uncertainSavePathsRef = useRef(new Set<string>());
   // Un envio sin respuesta pudo quedar guardado, y el tipo no cambia despues de publicar.
   const [respuestaPerdida, setRespuestaPerdida] = useState(false);
+  // La accion contesto que la publicacion ya quedo y que falta algo para terminarla.
+  const [yaSalio, setYaSalio] = useState(false);
   // Se vuelve a mandar una que ya se habia mandado, y aqui faltan las fotos y otras cosas de aquel envio.
   const recuperadaRef = useRef(false);
   const respaldo = useRespaldo({
@@ -457,6 +459,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       idPublicacionRef.current = guardado.enDuda;
       recuperadaRef.current = guardado.enDuda !== null;
       setRespuestaPerdida(conDuda);
+      setYaSalio(false);
     },
   });
   useEffect(() => () => {
@@ -809,9 +812,28 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     return null;
   }
 
-  /** Este no quedo. Si uno anterior se quedo sin respuesta, la duda sigue. */
+  /** Este no quedo. Si uno anterior quedo, o se quedo sin respuesta, sigue apuntado. */
   function olvidarEsteEnvio() {
     if (!respuestaPerdida) respaldo.olvidarEnvio();
+  }
+
+  /** La publicacion quedo, o pudo quedar: lo que se subio es suyo y ningun intento posterior lo quita. */
+  function conservarLoSubido() {
+    newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
+    setRespuestaPerdida(true);
+  }
+
+  /** La accion contesto con un aviso: el formulario se queda abierto, con todo en su sitio. */
+  async function atenderAviso(aviso: string, guardada = false) {
+    if (guardada) {
+      conservarLoSubido();
+      setYaSalio(true);
+    } else {
+      olvidarEsteEnvio();
+      await cleanupNewUploads();
+    }
+    setError(aviso);
+    liberarEnvio();
   }
 
   /** Otra publicacion. Del almacen no se borra nada: lo subido puede ser de una que si salio. */
@@ -862,6 +884,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       setProgreso("Guardando…");
       formData.set("imagen_principal", finalUrls[0] ?? "");
       formData.set("galeria_imagenes", JSON.stringify(finalUrls));
+      // Si la publicacion queda y falta algo, este formulario se queda abierto y otro toque la termina.
+      formData.set("termina_lo_que_falte", "1");
 
       if (mode === "edit" && initialValues) {
         // Compute removed URLs = initial gallery minus surviving existing URLs.
@@ -875,11 +899,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
 
         saveStarted = true;
         const result = await conTope(updateProductFull(initialValues.id, formData), TOPE_GUARDAR_MS);
-        if (result?.error) {
-          await cleanupNewUploads();
-          setError(result.error);
-          liberarEnvio();
-        }
+        if (result?.error) await atenderAviso(result.error, result.guardada);
         // El guardado confirmado vuelve al perfil con la cuadricula visible.
       } else {
         const sesionInteracciones = idSesionParaPublicacion();
@@ -898,12 +918,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           if (yaSePublico(err) && idPublicacionRef.current === id) respaldo.terminar();
         });
         const result = await conTope(envio, TOPE_GUARDAR_MS);
-        if (result?.error) {
-          olvidarEsteEnvio();
-          await cleanupNewUploads();
-          setError(result.error);
-          liberarEnvio();
-        }
+        if (result?.error) await atenderAviso(result.error, result.guardada);
       }
     } catch (err) {
       if (esNavegacionDeNext(err)) {
@@ -919,8 +934,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           : respuestaPerdida ? OTRA_VERSION.crearConDuda : OTRA_VERSION.crear);
       } else if (saveStarted) {
         // A lost or late action response may hide a committed row. Preserve its files across later retries too.
-        newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
-        setRespuestaPerdida(true);
+        conservarLoSubido();
         setError(mode === "edit"
           ? "No pudimos confirmar si se guardó. Vuelve a tocar «Guardar»."
           : "No pudimos confirmar si se publicó. Vuelve a tocar «Publicar»: no saldrá repetida.");
@@ -1170,7 +1184,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 {tipoSeleccionado === "producto" ? "Producto físico" : "Servicio local"}
               </p>
               <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">
-                {isEdit
+                {isEdit || yaSalio
                   ? "No se puede cambiar después de publicar."
                   : `Puede que ya se haya publicado así, y después no se puede cambiar. Para elegir otro, ${respaldo.recuperado
                     ? "toca «Empezar de nuevo»."

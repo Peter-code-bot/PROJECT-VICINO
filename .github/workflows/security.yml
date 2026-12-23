@@ -266,6 +266,12 @@ jobs:
       - name: Una publicacion se elimina cambiando su estado
         run: pnpm exec tsx scripts/test-publicaciones-se-eliminan-por-estado-sql.ts
 
+      # La lista de categorias de una publicacion cambia de una vez (20261227000200): de una a
+      # tres, la primera es la principal, y si algo no vale se queda la que habia. Quien puede
+      # y quien no, lo que hace la web sin la funcion, y su reversion.
+      - name: Las categorias de una publicacion cambian de una vez
+        run: pnpm exec tsx scripts/test-categorias-de-publicacion-sql.ts
+
       # products_services.updated_at (20261214130000): una vista, una venta o un
       # favorito ya no lo mueven; una edicion si, y un updated_at puesto a mano
       # nunca se queda. Tambien prueba su reversion de docs/rollback.
@@ -453,6 +459,10 @@ jobs:
       # comunidades en PGlite, y las pruebas de comunidades que ya pasaban.
       # El glob incluye scripts/test-comunidades-invitaciones-vista-sql.ts
       # (vista previa del enlace y marca de moderacion del evento).
+      # Tambien scripts/test-comunidades-invitacion-pide-aprobacion-sql.ts
+      # (20261227000400: si el enlace entra directo o manda una solicitud) y
+      # scripts/test-comunidades-aviso-al-cerrar-corto-migracion-sql.ts
+      # (20261227000500: el aviso de eventos cancelados nombra dos y cuenta los demas).
       # La de contratos importa modulos de apps/web que usan su alias @/: sin
       # --tsconfig apps/web/tsconfig.json no los resuelve.
       - name: Comunidades para organizadores
@@ -489,11 +499,12 @@ jobs:
         run: pnpm exec tsx scripts/test-chat-bloqueo-y-permisos-sql.ts
 
       # Moderacion desde el panel (20261221201500, 20261221203500,
-      # 20261221203600, 20261221220500, 20261222160000, 20261222170000 y
-      # 20261223235930): quien modera no decide sobre su propio contenido, los
-      # reportes cambian de estado solo por los RPC, cada cambio de estado de una
-      # verificacion y cada aviso a la autoridad deja una sola fila en la
-      # bitacora, un evento de comunidad se reporta, se oculta y se
+      # 20261221203600, 20261221220500, 20261222160000, 20261222170000,
+      # 20261223235930, 20261226000200 y 20261226000300): quien modera no decide
+      # sobre su propio contenido, los reportes cambian de estado solo por los
+      # RPC, una verificacion se decide una vez y con las fotos que se ensenaron,
+      # cada cambio de su estado y cada aviso a la autoridad deja una sola fila en
+      # la bitacora, un evento de comunidad se reporta, se oculta y se
       # restaura por su id, se reporta lo que existe y es de otra persona, una
       # cuenta guarda por hora hasta 10 reportes y, aparte, 60 de seguridad
       # infantil, y lo oculto por ese motivo lo restaura y lo cierra un admin. Corren
@@ -504,6 +515,7 @@ jobs:
           pnpm exec tsx scripts/test-moderacion-de-eventos-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
           pnpm exec tsx scripts/test-bitacora-de-verificaciones-sql.ts
+          pnpm exec tsx scripts/test-decidir-verificacion-con-fotos-sql.ts
           pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
           pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
@@ -636,6 +648,16 @@ jobs:
       - name: Una cita se agenda de hoy a 180 dias
         run: pnpm exec tsx scripts/test-citas-hasta-seis-meses-sql.ts
 
+      # Una cita la leen sus dos personas y administracion (20261227001000): la regla ya corria en
+      # produccion y no estaba en las migraciones.
+      - name: Una cita la leen sus dos personas
+        run: pnpm exec tsx scripts/test-citas-las-ven-sus-dos-personas-sql.ts
+
+      # Los sistemas de coordenadas de PostGIS solo los escribe la base (20261227001200): quien entra
+      # por la API los lee, y la reparacion de cada hora sigue funcionando.
+      - name: Coordenadas de solo lectura
+        run: pnpm exec tsx scripts/test-coordenadas-solo-lectura-sql.ts
+
       # Fotos y videos de publicaciones eliminadas (20261224000000): la lista respeta el plazo de
       # 30 dias y lo que sigue en uso, la cuenta solo anota su renglon, nada quita un archivo, y
       # el guion de ensayo de staging lleva el mismo cuerpo y corre entero.
@@ -659,6 +681,10 @@ jobs:
       # Etiquetas y recordatorio por cliente (20261226000100): solo los ve quien vende, y el recordatorio avisa una vez.
       - name: Etiquetas y recordatorio por cliente
         run: pnpm exec tsx scripts/test-fichas-de-cliente-sql.ts
+
+      # Avisos de una venta por confirmar (20261227000300): recordatorio a quien falta y aviso de vencida a las dos, una vez.
+      - name: Avisos de una venta por confirmar
+        run: pnpm exec tsx scripts/test-avisos-de-venta-por-confirmar-sql.ts
 
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos

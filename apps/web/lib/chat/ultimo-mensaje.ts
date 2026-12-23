@@ -3,6 +3,7 @@ import { esAvisoDePago } from "@/lib/pagos/oferta";
 import { comparar } from "@/lib/realtime/reconciliar-chat";
 import type { Database } from "@/types/database.types";
 import { leerAdjuntos } from "./attachments";
+import { esAvisoDeVenta } from "./venta-vencida";
 
 export type UltimoMensaje = Pick<
   Database["public"]["Tables"]["messages"]["Row"],
@@ -22,6 +23,8 @@ const AVISOS: Readonly<Record<string, string>> = {
   purchase_intent: "Solicitud de compra",
   sale_proposed: "Propuesta de venta",
   sale_confirmed: "Venta confirmada",
+  venta_por_vencer: "Falta confirmar la venta",
+  venta_vencida: "Venta vencida",
   pago_apartado: "Pago apartado",
   pago_cobrado: "Pago cobrado",
   pago_cancelado_comprador: "Pago cancelado",
@@ -52,8 +55,9 @@ export function vistaDelUltimoMensaje(
   const contenido = AVISOS[tipo] ?? (texto || (leerAdjuntos(mensaje.attachments).length > 0 ? "Foto" : ""));
   if (!contenido) return null;
 
-  // La base firma la venta cerrada y los pagos con una de las dos personas, pero nadie los escribio.
-  const conAutor = tipo !== "sale_confirmed" && !esAvisoDePago(tipo);
+  // La base firma con una de las dos personas la venta cerrada, los pagos y los avisos de una venta por confirmar, pero
+  // nadie los escribio.
+  const conAutor = tipo !== "sale_confirmed" && !esAvisoDePago(tipo) && !esAvisoDeVenta(tipo);
   return cortarTexto(conAutor && mensaje.autor_id === userId ? `Tú: ${contenido}` : contenido, LARGO_MAXIMO);
 }
 
