@@ -31,7 +31,7 @@ export default async function RegisterPage({
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-12 relative overflow-hidden bg-auth-page-bg">
+    <main className="flex min-h-screen items-center justify-center px-4 py-12 relative overflow-hidden bg-auth-page-bg">
       {/* Background accents */}
       <div className="absolute inset-0 pointer-events-none">
         <div className="absolute -top-40 -left-40 w-96 h-96 rounded-full bg-primary/5 blur-3xl" />
@@ -62,6 +62,6 @@ export default async function RegisterPage({
           </Suspense>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
