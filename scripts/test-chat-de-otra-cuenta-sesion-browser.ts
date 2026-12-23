@@ -139,7 +139,7 @@ async function main() {
   // the same one the pages are served from. Never the .env.local project.
   const SUPABASE_FALSO = { "process.env.NEXT_PUBLIC_SUPABASE_URL": '"https://t16.invalid"', "process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY": '"anon-sintetica-t18b"' };
 
-  const producto = (creador) => ({ id: P, titulo: "Mesa sintética de madera", precio: 120, modo_precio: "precio", precio_negociable: false, imagen_principal: null, creador_id: creador, estatus: "disponible", is_hidden: false });
+  const producto = (creador) => ({ id: P, titulo: "Mesa sintética de madera", precio: 120, modo_precio: "precio", precio_negociable: false, imagen_principal: null, creador_id: creador, estatus: "disponible", is_hidden: false, slug: "mesa-sintetica", categoria: "muebles" });
   const mensaje = (i, autor, texto, extra = {}) => ({ id: "m" + i, chat_id: CHAT, autor_id: autor, texto, attachments: [], created_at: new Date(Date.UTC(2026, 10, 1, 10, 0, i)).toISOString(), leido_por_comprador: true, leido_por_vendedor: true, message_type: "user_text", ...extra });
   const filas = (yo) => [
     mensaje(1, OTRO, "Hola, ¿sigue disponible la mesa?"),
@@ -165,7 +165,7 @@ async function main() {
         push:(u)=>{f().nav.push({t:performance.now(),op:'push',url:u});},prefetch:()=>{},back:()=>{f().nav.push({t:performance.now(),op:'back'});},forward:()=>{}};
       export const useRouter=()=>router;export const usePathname=()=>'/chat/'+f().chatId;export const useSearchParams=()=>new URLSearchParams();
       export const notFound=()=>{throw new Error('notFound en el cliente');};export const redirect=(u)=>{throw new Error('redirect '+u);};`,
-    "next/link": "import React from 'react';export default function Link(p){return React.createElement('a',p,p.children);}",
+    "next/link": "import React from 'react';export default function Link({onNavigate,...p}){return React.createElement('a',p,p.children);}",
     "next/image": "import React from 'react';export default function Image({src,alt,fill,priority,...p}){return React.createElement('img',{src:typeof src==='string'?src:'',alt,...p});}",
     "@/lib/cuentas/puertos": `const f=()=>window.t16;
       export function clienteDeCuenta(userId){const t=f();t.events.push('cliente:'+userId);let c=t.clientes.get(userId);if(!c){c=t.crearCliente(userId);t.clientes.set(userId,c);}return c;}
@@ -654,7 +654,8 @@ async function main() {
   if (conE8) {
     const crudoBase = await domDe("base");
     const crudoActual = await domDe("actual");
-    const domBase = sinRuidoDeGlisse(crudoBase);
+    // The one wanted difference: the product bar opens the listing, not a search for its title.
+    const domBase = sinRuidoDeGlisse(crudoBase).replace(/href="\/buscar\?q=[^"]*"/, 'href="/muebles/mesa-sintetica"');
     const domActual = sinRuidoDeGlisse(crudoActual);
     assert.ok(domBase.length > 1000);
     assert.ok(domActual === domBase, "A's chat: the same DOM as master " + MASTER_FUSIONADO + "; " + primeraDiferencia(domActual, domBase));
