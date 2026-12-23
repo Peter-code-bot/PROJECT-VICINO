@@ -17,6 +17,10 @@ import { slugify } from "../utils/slugify";
  * (apps/web/lib/navigation/ruta-de-ficha.ts): una categoria que entre en la
  * tabla categories tiene que entrar aqui en el mismo cambio, o sus fichas
  * daran 404.
+ *
+ * Una nueva entra primero con `hidden_in_form: true` (la web ya abre sus fichas
+ * y todavia no la ofrece) y pasa a `false` en una publicacion posterior: una
+ * pestana abierta sigue navegando con la web que cargo, durante horas.
  */
 export const CATEGORIES = [
   // Productos
@@ -41,6 +45,10 @@ export const CATEGORIES = [
   { id: "herramientas", name: "Herramientas", slug: "herramientas", icon: "Hammer", type: "producto", hidden_in_form: false, ejemplos: "taladros, juegos de llaves, escaleras, equipo de jardín" },
   // Servicios
   { id: "servicios-hogar", name: "Servicios del Hogar", slug: "servicios-hogar", icon: "Wrench", type: "servicio", hidden_in_form: false, ejemplos: "plomería, electricidad, limpieza, pintura, jardinería" },
+  { id: "servicios-belleza", name: "Belleza y Cuidado Personal", slug: "servicios-belleza", icon: "Scissors", type: "servicio", hidden_in_form: true, ejemplos: "corte de cabello, barbería, uñas, maquillaje, tatuajes" },
+  { id: "servicios-automotriz", name: "Servicio Automotriz", slug: "servicios-automotriz", icon: "CarFront", type: "servicio", hidden_in_form: true, ejemplos: "mecánica, hojalatería, lavado de autos, afinación, frenos" },
+  { id: "servicios-mascotas", name: "Servicios para Mascotas", slug: "servicios-mascotas", icon: "Dog", type: "servicio", hidden_in_form: true, ejemplos: "paseo de perros, estética canina, veterinaria, adiestramiento" },
+  { id: "profesionistas", name: "Profesionistas", slug: "profesionistas", icon: "Scale", type: "servicio", hidden_in_form: true, ejemplos: "contadores, abogados, arquitectos, traductores, asesores" },
   { id: "educacion", name: "Educación y Clases", slug: "educacion", icon: "GraduationCap", type: "servicio", hidden_in_form: false, ejemplos: "clases particulares, regularización, idiomas, música, tutorías" },
   { id: "deportes-aventura", name: "Deportes y Aventura", slug: "deportes-aventura", icon: "Mountain", type: "servicio", hidden_in_form: false, ejemplos: "senderismo, escalada, ciclismo, tours, campamentos" },
   { id: "eventos", name: "Eventos", slug: "eventos", icon: "PartyPopper", type: "servicio", hidden_in_form: false, ejemplos: "banquetes, DJ, mobiliario, salones, meseros" },

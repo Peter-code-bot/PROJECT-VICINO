@@ -1,8 +1,8 @@
 import {
-  Armchair, Baby, BookOpen, Briefcase, Building, Cake, Camera, Car, Code,
-  Dumbbell, Gamepad2, Gem, Gift, GraduationCap, Hammer, HeartPulse, Home,
+  Armchair, Baby, BookOpen, Briefcase, Building, Cake, Camera, Car, CarFront, Code,
+  Dog, Dumbbell, Gamepad2, Gem, Gift, GraduationCap, Hammer, HeartPulse, Home,
   MoreHorizontal, Mountain, Package, Palette, PartyPopper, PawPrint,
-  Refrigerator, Shirt, Smartphone, Sparkles, Stethoscope, Ticket, Truck,
+  Refrigerator, Scale, Scissors, Shirt, Smartphone, Sparkles, Stethoscope, Ticket, Truck,
   UtensilsCrossed, Warehouse, Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -22,15 +22,15 @@ import { CATEGORIES } from "@vicino/shared";
  * El coste de anadir una categoria baja de cuatro sitios a uno, mas este si
  * el icono es nuevo.
  *
- * Se importan los 33 por nombre y NO con `import * as`: el comodin traeria la
+ * Se importan los 37 por nombre y NO con `import * as`: el comodin traeria la
  * libreria entera al paquete y anularia el optimizePackageImports que ya
  * configura next.config.ts para lucide-react.
  */
 const POR_NOMBRE: Record<string, LucideIcon> = {
-  Armchair, Baby, BookOpen, Briefcase, Building, Cake, Camera, Car, Code,
-  Dumbbell, Gamepad2, Gem, Gift, GraduationCap, Hammer, HeartPulse, Home,
+  Armchair, Baby, BookOpen, Briefcase, Building, Cake, Camera, Car, CarFront, Code,
+  Dog, Dumbbell, Gamepad2, Gem, Gift, GraduationCap, Hammer, HeartPulse, Home,
   MoreHorizontal, Mountain, Package, Palette, PartyPopper, PawPrint,
-  Refrigerator, Shirt, Smartphone, Sparkles, Stethoscope, Ticket, Truck,
+  Refrigerator, Scale, Scissors, Shirt, Smartphone, Sparkles, Stethoscope, Ticket, Truck,
   UtensilsCrossed, Warehouse, Wrench,
 };
 

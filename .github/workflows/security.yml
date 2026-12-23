@@ -272,6 +272,12 @@ jobs:
       - name: Las categorias de una publicacion cambian de una vez
         run: pnpm exec tsx scripts/test-categorias-de-publicacion-sql.ts
 
+      # Cuatro categorias de servicio (20261228000100): la base y la lista de la web dicen lo
+      # mismo, se publica en ellas, las comunidades las eligen, nadie las escribe desde la web,
+      # lo ya publicado no se mueve, y la reversion las esconde sin quitar nada.
+      - name: Cuatro categorias de servicio
+        run: pnpm exec tsx scripts/test-cuatro-categorias-de-servicio-sql.ts
+
       # products_services.updated_at (20261214130000): una vista, una venta o un
       # favorito ya no lo mueven; una edicion si, y un updated_at puesto a mano
       # nunca se queda. Tambien prueba su reversion de docs/rollback.
