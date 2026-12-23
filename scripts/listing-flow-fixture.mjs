@@ -90,7 +90,7 @@ function App(){
 createRoot(document.getElementById('root')).render(<App/>);
 ` },
   bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
-  tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"' },
+  tsconfig: path.join(web, "tsconfig.json"), define: { "process.env": "{}", "process.env.NODE_ENV": '"production"' },
   plugins: [{ name: "fixture", setup(build) {
     build.onResolve({ filter: /.*/ }, args => mocks[args.path] ? { path: args.path, namespace: "fixture" } : undefined);
     build.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ contents: mocks[args.path], loader: "jsx", resolveDir: web }));

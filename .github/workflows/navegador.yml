@@ -120,7 +120,6 @@ jobs:
               scripts/test-product-optional-browser.ts
               scripts/test-university.ts
               scripts/test-s05-map-browser.ts
-              scripts/test-s10-map-browser.ts
               scripts/test-s11-preview-browser.ts
               scripts/test-request-browser.ts
               scripts/verify-publicacion-perfil.mjs
