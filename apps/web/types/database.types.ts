@@ -5127,6 +5127,10 @@ export type Database = {
           verificada_at: string
         }[]
       }
+      cambiar_categorias_de_publicacion: {
+        Args: { p_categorias: string[]; p_publicacion: string }
+        Returns: undefined
+      }
       cambiar_estado_canal_meta: {
         Args: { p_activo: boolean; p_canal_id: string }
         Returns: boolean
@@ -6174,6 +6178,10 @@ export type Database = {
       iniciar_sesion_metricas: {
         Args: { p_publicacion_id: string; p_sesion_id?: string }
         Returns: Json
+      }
+      invitacion_pide_aprobacion: {
+        Args: { p_token: string }
+        Returns: boolean
       }
       invitaciones_de_comunidad: {
         Args: { p_community_id: string }

@@ -266,6 +266,12 @@ jobs:
       - name: Una publicacion se elimina cambiando su estado
         run: pnpm exec tsx scripts/test-publicaciones-se-eliminan-por-estado-sql.ts
 
+      # La lista de categorias de una publicacion cambia de una vez (20261227000200): de una a
+      # tres, la primera es la principal, y si algo no vale se queda la que habia. Quien puede
+      # y quien no, lo que hace la web sin la funcion, y su reversion.
+      - name: Las categorias de una publicacion cambian de una vez
+        run: pnpm exec tsx scripts/test-categorias-de-publicacion-sql.ts
+
       # products_services.updated_at (20261214130000): una vista, una venta o un
       # favorito ya no lo mueven; una edicion si, y un updated_at puesto a mano
       # nunca se queda. Tambien prueba su reversion de docs/rollback.
@@ -453,6 +459,10 @@ jobs:
       # comunidades en PGlite, y las pruebas de comunidades que ya pasaban.
       # El glob incluye scripts/test-comunidades-invitaciones-vista-sql.ts
       # (vista previa del enlace y marca de moderacion del evento).
+      # Tambien scripts/test-comunidades-invitacion-pide-aprobacion-sql.ts
+      # (20261227000400: si el enlace entra directo o manda una solicitud) y
+      # scripts/test-comunidades-aviso-al-cerrar-corto-migracion-sql.ts
+      # (20261227000500: el aviso de eventos cancelados nombra dos y cuenta los demas).
       # La de contratos importa modulos de apps/web que usan su alias @/: sin
       # --tsconfig apps/web/tsconfig.json no los resuelve.
       - name: Comunidades para organizadores
