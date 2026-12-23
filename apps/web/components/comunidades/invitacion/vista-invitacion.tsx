@@ -7,7 +7,7 @@ import { BotonUnirme } from "./boton-unirme";
 /**
  * Lo que pinta /comunidades/unirse/[token]. Componente de servidor: recibe
  * datos ya leidos y no importa nada de Supabase. Al cliente solo cruzan el
- * boton (con el token) y la foto (con su URL firmada).
+ * boton (con el token y si pide aprobacion) y la foto (con su URL firmada).
  */
 
 export interface EventoInvitacion {
@@ -32,7 +32,7 @@ export interface ComunidadInvitada {
 
 export type AccesoInvitacion =
   | { tipo: "ninguno" }
-  | { tipo: "unirme"; token: string }
+  | { tipo: "unirme"; token: string; pideAprobacion: boolean }
   | {
       tipo: "cuenta";
       /** null: con el enlace ya cerrado, una cuenta nueva no podria pasar. */
@@ -161,12 +161,12 @@ function CabeceraAviso({ aviso }: { aviso: CopyInvitacion }) {
 }
 
 /**
- * Con sesion, "Unirme" (la RPC decide). Sin sesion, crear cuenta o entrar:
+ * Con sesion, "Unirme" o "Pedir entrar" (la RPC decide). Sin sesion, crear cuenta o entrar:
  * los dos vuelven aqui por `next`. Sin enlace que canjear, a descubrir.
  * prefetch apagado: no hace falta pedir de antemano las paginas de acceso.
  */
 function Acciones({ acceso }: { acceso: AccesoInvitacion }) {
-  if (acceso.tipo === "unirme") return <BotonUnirme token={acceso.token} />;
+  if (acceso.tipo === "unirme") return <BotonUnirme token={acceso.token} pideAprobacion={acceso.pideAprobacion} />;
   if (acceso.tipo === "cuenta") {
     return (
       <div className="flex flex-col gap-2.5">

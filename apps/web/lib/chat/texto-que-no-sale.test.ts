@@ -52,7 +52,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
   /** Los pedazos de la pantalla que se miden o se mueven. */
   const caja = { style: { height: "" }, scrollHeight: 36 };
   /** La conversacion, abierta en lo ultimo. */
-  const lista = { scrollHeight: 1000, clientHeight: 500, scrollTop: 500, querySelectorAll: () => [] };
+  const lista = { style: {} as { scrollPaddingBottom?: string }, scrollHeight: 1000, clientHeight: 500, scrollTop: 500, querySelectorAll: () => [] };
   const compositor = { alto: 64, getBoundingClientRect: () => ({ height: compositor.alto }) };
   const hueco = { style: { height: "" }, scrollIntoView: () => { bajadas++; } };
   let bajadas = 0;
@@ -728,7 +728,7 @@ for (const [caso, desde, queda] of [
     chat.compositor.alto = 120;
     chat.escribir(LISTA);
     chat.pintar();
-    assert.deepEqual([chat.hueco.style.height, chat.lista.scrollTop], ["120px", queda]);
+    assert.deepEqual([chat.hueco.style.height, chat.lista.style.scrollPaddingBottom, chat.lista.scrollTop], ["120px", "120px", queda]);
   });
 }
 

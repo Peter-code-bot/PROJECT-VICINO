@@ -38,13 +38,19 @@ const COPY_POR_ESTADO: Readonly<Record<EstadoPaginaInvitacion, CopyInvitacion>> 
   },
 };
 
+/** El enlace vigente que manda una solicitud en vez de dar la entrada. */
+const VIGENTE_CON_APROBACION: CopyInvitacion = {
+  titulo: COPY_POR_ESTADO.vigente.titulo,
+  texto: "Para entrar, alguien de la comunidad revisa tu solicitud. Te avisaremos cuando te acepten.",
+};
+
 const COPY_POR_RESULTADO: Readonly<Record<ResultadoEnEspera, string>> = {
   solicitud: "Listo: enviamos tu solicitud. Te avisaremos cuando te acepten.",
   ya_habias_solicitado: "Ya habías pedido unirte. Te avisaremos cuando te acepten.",
 };
 
-export function copyDeEstado(estado: EstadoPaginaInvitacion): CopyInvitacion {
-  return COPY_POR_ESTADO[estado];
+export function copyDeEstado(estado: EstadoPaginaInvitacion, pideAprobacion = false): CopyInvitacion {
+  return estado === "vigente" && pideAprobacion ? VIGENTE_CON_APROBACION : COPY_POR_ESTADO[estado];
 }
 
 export function copyDeResultado(r: ResultadoEnEspera): string {

@@ -55,7 +55,7 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
   const pintor = pintorDeCliente();
   const escrito: Record<string, string> = { ...CAMPOS, ...campos };
   const recibidos: FormData[] = [];
-  const respuestas: Array<{ error: string } | undefined> = [];
+  const respuestas: Array<{ error: string; guardada?: true } | undefined> = [];
   const subidas: string[] = [];
   const quitadas: string[] = [];
   const envios: unknown[] = [];
@@ -513,6 +513,34 @@ test("un borrado sin confirmar no se lleva la foto del siguiente intento", async
     const publicadas = formulario.galeria(0).map((url) => url.split("/product-media/")[1] ?? "");
     assert.equal(publicadas.length, 2);
     assert.ok(publicadas.every((ruta) => !formulario.quitadas.includes(ruta)), "sale con una ruta que nadie mandó borrar");
+  }
+});
+
+test("si la publicación ya quedó y falta algo, sus fotos no se quitan y otro toque la termina", async () => {
+  for (const mode of ["create", "edit"] as const) {
+    const formulario = await montar({ mode });
+    formulario.agregarFoto("uno");
+    formulario.agregarVideo("clip");
+    formulario.respuestas.push({ error: "Faltó algo", guardada: true }, { error: "Aviso sintético de la acción" });
+    await formulario.enviar();
+    assert.deepEqual([formulario.aviso(), formulario.quitadas, formulario.listo(), formulario.cerrado()], ["Faltó algo", [], true, false], mode);
+    // El tipo ya no cambia. No dice que quizá salió: salió.
+    assert.match(formulario.leer(), /No se puede cambiar después de publicar\./, mode);
+    assert.doesNotMatch(formulario.leer(), /Puede que ya se haya publicado/, mode);
+
+    // Un rechazo posterior quita solo lo que se subió en ese intento: lo demás ya está publicado.
+    const publicadas = [...formulario.subidas];
+    formulario.agregarFoto("dos");
+    await formulario.enviar();
+    assert.equal(formulario.aviso(), "Aviso sintético de la acción", mode);
+    assert.deepEqual(formulario.quitadas, formulario.subidas.slice(publicadas.length), mode);
+    assert.equal(formulario.quitadas.length, 1, mode);
+
+    await formulario.enviar();
+    assert.equal(formulario.aviso(), "", mode);
+    assert.deepEqual(formulario.galeria(2).slice(0, 2), formulario.galeria(0), `${mode}: las publicadas siguen siendo las mismas`);
+    assert.deepEqual(formulario.recibidos.map((envio) => envio.get("termina_lo_que_falte")), ["1", "1", "1"], mode);
+    assert.equal(new Set(formulario.recibidos.map((envio) => envio.get("publicacion_id"))).size, 1, `${mode}: es la misma publicación`);
   }
 });
 

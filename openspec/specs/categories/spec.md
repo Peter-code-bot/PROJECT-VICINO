@@ -126,9 +126,9 @@ Anchored at `apps/web/app/(marketplace)/vender/actions.ts:504-512` (the block th
 
 ### Requirement: Pivot is dual-written on every CREATE
 
-WHEN a maintainer publishes a new product via `createProduct`, the system SHALL call `syncProductCategoriesForProduct(supabase, {productId, categories, mode: "create"})` which inserts N rows (1..3) into the pivot, primary row first (to satisfy the partial unique index against an empty state).
+WHEN a maintainer publishes a new product via `createProduct`, the system SHALL call `syncProductCategoriesForProduct(supabase, {productId, categories, mode: "create"})`, which sets the whole list (1..3, primary first) in one step with the database function `cambiar_categorias_de_publicacion(p_publicacion, p_categorias)`. IF the database does not have that function yet (`PGRST202`), THEN the helper inserts the N rows itself, primary row first (to satisfy the partial unique index against an empty state).
 
-Anchored at `apps/web/app/(marketplace)/vender/actions.ts:25-122` (the helper) and `:345` (the call inside `createProduct`).
+Anchored at `apps/web/app/(marketplace)/vender/actions.ts` (`syncProductCategoriesForProduct`, `escribirCategoriasAMano` and the call inside `createProduct`) and `supabase/migrations/20261227000200_categorias_de_publicacion_de_una_vez.sql`.
 
 #### Scenario: Three-category product creates three pivot rows
 
@@ -140,11 +140,11 @@ Anchored at `apps/web/app/(marketplace)/vender/actions.ts:25-122` (the helper) a
 
 ### Requirement: Pivot is replaced on UPDATE only when categories is present (tri-state)
 
-WHEN `updateProductFull` receives a `categories` field in its form input, the system SHALL call `syncProductCategoriesForProduct(supabase, {productId, categories, mode: "update"})` which DELETEs all pivot rows for the product and then INSERTs the new set (primary first).
+WHEN `updateProductFull` receives a `categories` field in its form input, the system SHALL call `syncProductCategoriesForProduct(supabase, {productId, categories, mode: "update"})`, which replaces the list in one step with `cambiar_categorias_de_publicacion`: either the new list is in place, or the previous one stays untouched. IF the database does not have that function yet (`PGRST202`), THEN the helper DELETEs the pivot rows of the product and INSERTs the new set (primary first).
 
 WHEN `updateProductFull` does NOT receive `categories` (field absent from the form), the system SHALL leave the pivot untouched.
 
-Anchored at `apps/web/app/(marketplace)/vender/actions.ts:608` (the call inside `if (parsed.data.categories !== undefined)`).
+Anchored at `apps/web/app/(marketplace)/vender/actions.ts` (the call inside `updateProductFull`).
 
 #### Scenario: Update without categories preserves pivot
 
@@ -159,20 +159,23 @@ Anchored at `apps/web/app/(marketplace)/vender/actions.ts:608` (the call inside 
 - WHEN `updateProductFull` receives `categories: [{slug:'hogar', is_primary:true}]`
 - THEN after the call, product P has exactly 1 pivot row: `{slug:'hogar', is_primary:true}`
 
-### Requirement: Pivot sync failures do not abort the user flow
+### Requirement: A saved listing whose categories failed is finished from the same form
 
-IF any step of `syncProductCategoriesForProduct` fails (delete error, category slug lookup error, insert error, orphan slug detection), THEN the system SHALL capture the failure to Sentry with `tags: {action: "syncProductCategories", step: <step>}` AND continue. The surrounding `createProduct` or `updateProductFull` SHALL return success because `categoria` TEXT placeholder is already saved for CREATE, and the prior state is preserved for UPDATE.
+IF `syncProductCategoriesForProduct` fails at any step, THEN the system SHALL capture the failure to Sentry with `tags: {action: "syncProductCategories", step: <step>}`, SHALL keep the listing (already saved, with its `categoria` TEXT) and SHALL finish everything else (revalidation, media cleanup, seller onboarding).
 
-Anchored at `apps/web/app/(marketplace)/vender/actions.ts:25-122` (every error branch calls `Sentry.captureException(...)` or `Sentry.captureMessage(...)` and `return`s without throwing).
+WHEN the form sent `termina_lo_que_falte=1`, `createProduct` and `updateProductFull` SHALL return `{error, guardada: true}` instead of redirecting: `error` says the listing is saved, what is missing and what to tap. The form SHALL stay open, SHALL NOT remove the files it uploaded, SHALL lock the listing type and SHALL send the same `publicacion_id` again, so the next tap finishes that listing instead of creating another. A form without that field is redirected to the listing.
 
-#### Scenario: Insert error is captured but createProduct succeeds
+Anchored at `apps/web/app/(marketplace)/vender/actions.ts` (`publicadaSinCategorias`) and `apps/web/app/(marketplace)/vender/product-form.tsx` (`atenderAviso`).
 
-- GIVEN a transient RLS or network error causes the pivot INSERT to fail
+#### Scenario: The listing is saved and its categories are not
+
+- GIVEN a network error makes `cambiar_categorias_de_publicacion` fail
 - WHEN `createProduct` completes
 - THEN `products_services` has the new row (with `categoria` TEXT placeholder)
-- AND `product_categories` has 0 rows for that product
-- AND a Sentry exception is recorded with `tags: {action: "syncProductCategories", step: "insert", mode: "create"}`
-- AND the user is redirected to the product detail page normally (the empty pivot is handled by the fallback path in the detail page)
+- AND a Sentry exception is recorded with `tags: {action: "syncProductCategories", step: "rpc", mode: "create"}`
+- AND the seller reads that the listing is out, that its categories are missing and that tapping «Publicar» again finishes it
+- WHEN the seller taps «Publicar» again and nothing fails
+- THEN the same listing gets its categories and its detail page opens as just published
 
 ### Requirement: normalizeCardCategories returns a primary-first array
 

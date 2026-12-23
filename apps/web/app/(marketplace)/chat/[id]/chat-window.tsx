@@ -21,7 +21,7 @@ import { formatPrice, formatRelativeTime, cleanDisplayName } from "@vicino/share
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { ArrowUp, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock, MoreVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { sendMessage, getMessagesBefore } from "../actions";
+import { sendMessage, getMessagesBefore, selectChatProduct } from "../actions";
 import { attributionCaptureEnabled } from "@/lib/atribucion/flags";
 import { hapticMedium } from "@/lib/haptics";
 import { sinLanzar } from "@/lib/sin-lanzar";
@@ -35,10 +35,12 @@ import { ChatOperationCard } from "./chat-operation-card";
 import { useChatOperations } from "@/hooks/use-chat-operations";
 import { operationForMessage } from "@/lib/chat/operations";
 import type { ChatOperation, OperationCursor } from "@/lib/chat/operations";
+import { esAvisoDeVenta, sePuedeVolverAPedir, type VentaAnterior } from "@/lib/chat/venta-vencida";
 import { forgetChatViewState, readChatViewState, saveChatDraft, saveChatViewState } from "@/lib/chat/view-state";
 import { ChatSalesHistoryDrawer } from "./chat-sales-history-drawer";
 import { SaleConfirmationForm } from "./sale-confirmation-form";
 import { ChatProductSelector } from "./chat-product-selector";
+import { AvisoDeVenta, BotonVolverAPedir } from "./venta-vencida";
 import { productoElegible, reconciliarProducto, type ProductoActivoChat, type ProductoChat } from "@/lib/chat/producto-activo";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
@@ -83,6 +85,8 @@ const ACCIONES_DE_LA_ACTIVA: AccionesDelChat = { enviar: sendMessage, anteriores
 
 // El aviso que el chat ya da cuando las fotos fallan sin un texto para la persona.
 const AVISO_FOTOS = "No se pudieron enviar las fotos";
+
+const NO_SE_ABRIO = "No pudimos abrir la confirmación. Revisa tu conexión e intenta de nuevo.";
 
 interface Message {
   id: string;
@@ -223,13 +227,13 @@ export function ChatWindow({
   }
   const product = activeProduct.product;
   const applyProduct = useCallback((next: ProductoActivoChat) => setActiveProduct(prev => reconciliarProducto(prev, next)), []);
-  const [saleDraft, setSaleDraft] = useState<{ productId: string; revision: number } | null>(null);
+  const [saleDraft, setSaleDraft] = useState<{ productId: string; revision: number; anterior?: VentaAnterior } | null>(null);
   const [showProductSelector, setShowProductSelector] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [restoredHistory, setRestoredHistory] = useState<{ ids: string[]; cursor: OperationCursor | null } | null>(null);
   const [operationsAllowed, setOperationsAllowed] = useState(true);
   const operations = useChatOperations(chatId, [
-    ...messages.filter(message => ["purchase_intent", "sale_proposed"].includes(message.message_type ?? "")).map(message => message.id),
+    ...messages.filter(message => ["purchase_intent", "sale_proposed", "venta_vencida"].includes(message.message_type ?? "")).map(message => message.id),
     ...saleConfirmations.map(sale => sale.id),
   ], restoredHistory, operationsAllowed && !otraCuenta);
   const refreshOperationsRef = useRef<() => void>(() => {});
@@ -265,6 +269,36 @@ export function ChatWindow({
   // saber (null) se muestran como antes.
   const hayQueVender = eligibleProduct || hayProductosDisponibles !== false;
   const showSaleForm = !otraCuenta && salesStatus === "ready" && !!saleDraft && saleDraft.revision === activeProduct.revision && saleDraft.productId === product?.id && eligibleProduct;
+
+  /** Abre el formulario con los datos de una venta que vencio; no manda nada. Devuelve por que no se pudo, o null. */
+  async function volverAPedir(op: ChatOperation & { productId: string }): Promise<string | null> {
+    if (salesStatus !== "ready") {
+      if (salesStatus === "error") retrySalesRef.current();
+      return "Todavía no cargan las confirmaciones de este chat. Intenta de nuevo en un momento.";
+    }
+    let { revision } = activeProduct;
+    // La venta se registra sobre el producto activo del chat.
+    if (product?.id !== op.productId) {
+      const elegido = await sinLanzar(selectChatProduct({ chatId, productId: op.productId, expectedRevision: revision }), NO_SE_ABRIO);
+      // Haya cambiado aqui o en el otro telefono, el siguiente toque va con el de ahora.
+      syncChatRef.current();
+      if ("error" in elegido) return "code" in elegido && elegido.code === "UNAVAILABLE" ? NO_SE_ABRIO : elegido.error;
+      applyProduct(elegido.data);
+      revision = elegido.data.revision;
+    }
+    setShowProductSelector(false);
+    setShowHistoryModal(false);
+    setSaleDraft({ productId: op.productId, revision, anterior: { id: op.id, total: op.price, cantidad: op.quantity, notas: op.notes } });
+    return null;
+  }
+
+  /** Lo que hace «Volver a pedir confirmacion» en esa venta, o undefined donde no se ofrece. */
+  function alVolverAPedir(op: ChatOperation): (() => Promise<string | null>) | undefined {
+    if (otraCuenta || (op.saleId && pagos.porVenta.get(op.saleId)?.orden)) return undefined;
+    // Si el producto es otro, la base dice al elegirlo si sigue disponible.
+    if (op.productId === product?.id && !eligibleProduct) return undefined;
+    return sePuedeVolverAPedir(op, operations.operations) ? () => volverAPedir(op) : undefined;
+  }
   const messagesEndRef = useRef<HTMLDivElement>(null);
   // A5.1: refs for the load-older flow.
   // scrollContainerRef -- the overflow-y-auto wrapper around the message
@@ -1076,11 +1110,12 @@ export function ChatWindow({
       {/* Sale confirmation form */}
       {showSaleForm && (
         <SaleConfirmationForm
-          key={`${activeProduct.revision}:${product?.id}`}
+          key={`${activeProduct.revision}:${product?.id}:${saleDraft.anterior?.id ?? ""}`}
           chatId={chatId}
           currentUserId={currentUserId}
           product={product}
           productRevision={activeProduct.revision}
+          anterior={saleDraft.anterior}
           onClose={() => setSaleDraft(null)}
           onCreated={() => { syncChatRef.current(); void operations.refresh(); }}
           onProductRefresh={() => { syncChatRef.current(); router.refresh(); }}
@@ -1196,6 +1231,18 @@ export function ChatWindow({
               </div>
             );
           }
+          // Igual con los de una venta por confirmar. El de la vencida lleva el boton: su tarjeta puede quedar muy arriba.
+          if (msg.message_type && esAvisoDeVenta(msg.message_type)) {
+            const vencida = msg.message_type === "venta_vencida" ? operationForMessage(operations.operations, msg) : undefined;
+            const pedir = vencida && alVolverAPedir(vencida);
+            return (
+              <div key={msg.id} data-message-id={msg.id} className="flex justify-center px-2">
+                <AvisoDeVenta texto={msg.texto} creadoAt={msg.created_at}>
+                  {pedir && <BotonVolverAPedir alPedir={pedir} disabled={!operations.ready} />}
+                </AvisoDeVenta>
+              </div>
+            );
+          }
           const isOwn = msg.autor_id === currentUserId;
           const sinGuardar = msg.id.startsWith("temp-");
           // En el chat de otra cuenta, las de intencion y venta van como texto
@@ -1250,6 +1297,7 @@ export function ChatWindow({
                     }}
                     accionesDeVentaOcultas={!!pago?.orden}
                     ofrecePago={ofrecePago(operation)}
+                    onVolverAPedir={alVolverAPedir(operation)}
                     pago={pago?.orden && rolPago
                       ? <OrdenPagoCard orden={pago.orden} reclamo={pago.reclamo} disputaDelBanco={pago.disputaDelBanco} rol={rolPago} chatId={chatId} userId={currentUserId} onCambio={refrescarPagos} />
                       : pago?.puedeOfrecer && operation.saleId
@@ -1442,9 +1490,14 @@ export function ChatWindow({
           expanded={expandedOperations}
           onToggle={toggleOperation}
           onBeforeProduct={saveView}
-          onRestoreFocus={() => (historyOpenerRef.current ?? historyTriggerRef.current)?.focus()}
+          onRestoreFocus={() => {
+            // Al volver a pedir una venta desde aqui, el foco ya esta en su formulario.
+            if (document.activeElement?.id === "sale-form-title") return;
+            (historyOpenerRef.current ?? historyTriggerRef.current)?.focus();
+          }}
           tienePago={(op) => !!op.saleId && !!pagos.porVenta.get(op.saleId)?.orden}
           ofrecePago={ofrecePago}
+          alVolverAPedir={alVolverAPedir}
         />
       )}
     </div>

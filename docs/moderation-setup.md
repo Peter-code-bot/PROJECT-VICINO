@@ -49,6 +49,11 @@ por email y flujo CSAM.
   Cada cambio de estado que una persona del equipo hace en la verificación de otra
   tiene su fila de `audit_log`, una sola y en la misma transacción. Una función nueva
   `SECURITY DEFINER` que cambie ese estado tiene que escribir la suya.
+- `supabase/migrations/20261226000200_decidir_verificacion_con_fotos.sql` y
+  `supabase/migrations/20261226000300_decidir_verificacion_permisos.sql`
+  La decisión sobre una verificación lleva las fotos que se enseñaron: la base las
+  compara con las que hay en ese momento y la toma una sola vez. La segunda se
+  aplica después de publicar la web que usa las funciones de la primera.
 - `supabase/migrations/20261222160000_reportes_comprobados.sql`
   Qué se puede reportar lo decide la base al guardar: lo que existe y no es
   propio, lo vea o no en ese momento quien reporta; un mensaje, solo quien está en

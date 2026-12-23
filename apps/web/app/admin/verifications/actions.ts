@@ -2,7 +2,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { approveVerificationSchema, rejectVerificationSchema } from "@vicino/shared";
+import { approveVerificationSchema, rejectVerificationSchema, type FotosMostradas } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 
 /**
@@ -11,7 +11,7 @@ import { enforce, writeRateLimit } from "@/lib/rate-limit";
  * `code` es lo unico en lo que se puede decidir: el `message` es texto del
  * motor, cambia de version en version y no se le ensena a nadie.
  */
-type ErrorDeRpc = { message?: string; code?: string; details?: string };
+type ErrorDeRpc = { message?: string; code?: string; details?: string; hint?: string };
 
 /**
  * impedir_revisar_verificacion_propia_trg (20260927110000): quien revisa es el
@@ -20,6 +20,24 @@ type ErrorDeRpc = { message?: string; code?: string; details?: string };
  * entrar», que no tiene nada que ver.
  */
 const CODIGO_REVISION_PROPIA = "VC403";
+
+/**
+ * La decision lleva las fotos que el panel enseno y la base las compara antes de
+ * decidir (20261226000200). Si algo ya no es igual no cambia nada y contesta este
+ * codigo, con el motivo en HINT. Tampoco es un fallo del sistema.
+ */
+const CODIGO_CONFLICTO = "PT409";
+
+const MENSAJE_DE_CONFLICTO: Record<string, string> = {
+  fotos_cambiaron: "Las fotos cambiaron. Recarga la página para verlas.",
+  foto_sin_mostrar:
+    "No se pudo comprobar alguna de las fotos. Recarga la página y míralas antes de aprobar.",
+  ya_decidida: "Esa verificación ya está decidida. Recarga la página.",
+};
+
+/** Lo que la base contesta como regla: se le dice a quien decide y no va a Sentry. */
+const esRegla = (error: ErrorDeRpc) =>
+  error.code === CODIGO_REVISION_PROPIA || error.code === CODIGO_CONFLICTO;
 
 /**
  * El mensaje que ve la persona, NO el de Postgres.
@@ -34,6 +52,8 @@ function mensajeDeVeredicto(error: ErrorDeRpc, verbo: "aprobar" | "rechazar"): s
   switch (error.code) {
     case CODIGO_REVISION_PROPIA:
       return "No puedes aprobar ni rechazar tu propia verificación. Pídesela a otro administrador: el panel es solo de administradores.";
+    case CODIGO_CONFLICTO:
+      return MENSAJE_DE_CONFLICTO[error.hint ?? ""] ?? "Esa verificación cambió. Recarga la página.";
     case "42501":
       return "Tu sesión no tiene permiso de revisión. Vuelve a entrar con tu cuenta de administrador.";
     case "P0002":
@@ -51,7 +71,12 @@ function mensajeDeVeredicto(error: ErrorDeRpc, verbo: "aprobar" | "rechazar"): s
   }
 }
 
-export async function approveVerification(verificationId: string, userId: string) {
+/** `fotos` son las que se ensenaron en la tarjeta: las arma page.tsx. */
+export async function approveVerification(
+  verificationId: string,
+  userId: string,
+  fotos: FotosMostradas,
+) {
   let supabase: Awaited<ReturnType<typeof requireAdmin>>["supabase"];
   let user: Awaited<ReturnType<typeof requireAdmin>>["user"];
   try {
@@ -68,28 +93,22 @@ export async function approveVerification(verificationId: string, userId: string
   const parsed = approveVerificationSchema.safeParse({
     verification_id: verificationId,
     user_id: userId,
+    fotos,
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
 
-  // MP#07 Fase 4 + MP#08 #6: atomic approve verification via RPC.
-  // Replaces the 3 separate writes (seller_verification UPDATE +
-  // profiles UPDATE + trust_level_verification upsert) with a single
-  // SECURITY DEFINER function that runs them in one implicit
-  // transaction. Migration: 20260528000003_rpc_approve_verification_atomic.
-  // Desde 20261221201500 la misma transaccion escribe tambien la fila de
-  // audit_log: aqui no se escribe otra.
-  const { error: rpcError } = await supabase.rpc(
-    "approve_verification_atomic",
-    {
-      p_verification_id: parsed.data.verification_id,
-      p_user_id: parsed.data.user_id,
-    },
-  );
+  // Una sola transaccion: compara las fotos y escribe el veredicto, la insignia,
+  // los puntos y la fila de audit_log. Aqui no se escribe otra.
+  const { error: rpcError } = await supabase.rpc("aprobar_verificacion_con_fotos", {
+    p_verification_id: parsed.data.verification_id,
+    p_user_id: parsed.data.user_id,
+    p_fotos: parsed.data.fotos,
+  });
 
   if (rpcError) {
-    if ((rpcError as ErrorDeRpc).code !== CODIGO_REVISION_PROPIA) {
+    if (!esRegla(rpcError)) {
       Sentry.captureException(rpcError, {
         tags: { action: "approveVerification", step: "rpc_call" },
         contexts: {
@@ -139,7 +158,12 @@ export async function approveVerification(verificationId: string, userId: string
   return { success: true };
 }
 
-export async function rejectVerification(verificationId: string, note: string) {
+/** `fotos` son las que se ensenaron en la tarjeta: las arma page.tsx. */
+export async function rejectVerification(
+  verificationId: string,
+  note: string,
+  fotos: FotosMostradas,
+) {
   let supabase: Awaited<ReturnType<typeof requireAdmin>>["supabase"];
   let user: Awaited<ReturnType<typeof requireAdmin>>["user"];
   try {
@@ -156,6 +180,7 @@ export async function rejectVerification(verificationId: string, note: string) {
   const parsed = rejectVerificationSchema.safeParse({
     verification_id: verificationId,
     note: note ?? "",
+    fotos,
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
@@ -172,32 +197,23 @@ export async function rejectVerification(verificationId: string, note: string) {
   // vendedor y lo que queda guardado dicen exactamente lo mismo.
   const nota = parsed.data.note.trim() || null;
 
-  // El UPDATE directo que habia aqui NO PODIA FUNCIONAR, y no era un caso
-  // borde: fallaba el 100% de los rechazos con
-  // «permission denied for table seller_verification».
-  //
-  // 20260826301000 revoco el UPDATE de tabla a `authenticated` y devolvio el
-  // privilegio solo a siete columnas. reviewed_at y reviewer_note no estan
-  // entre ellas, a proposito, porque son el veredicto. Y un admin es el rol
-  // `authenticated` ante Postgres: lo que le da poder es la policy «Admin can
-  // manage verifications», que es RLS, y un GRANT ausente se comprueba antes
-  // que cualquier policy.
-  //
-  // Por eso aprobar si funcionaba: pasa por approve_verification_atomic, que
-  // es SECURITY DEFINER. Rechazar ahora tiene su espejo, que tambien escribe su
-  // fila de audit_log (20261221201500).
+  // Va por la RPC y no con un UPDATE: reviewed_at y reviewer_note son el
+  // veredicto y `authenticated`, que tambien es el rol de un admin ante Postgres,
+  // no los puede escribir (20260826301000). Compara las fotos, rechaza y escribe
+  // su fila de audit_log en una sola transaccion.
   // `p_note` viaja como cadena y no como null porque el codegen de Supabase
   // NO declara nulables los argumentos de una RPC: el tipo generado dice
   // `p_note: string`. No cambia el dato guardado — la funcion hace
   // nullif(btrim(coalesce(p_note,'')),''), asi que la cadena vacia queda NULL
   // en reviewer_note igual que un null.
-  const { error: rpcError } = await supabase.rpc("reject_verification_atomic", {
+  const { error: rpcError } = await supabase.rpc("rechazar_verificacion_con_fotos", {
     p_verification_id: parsed.data.verification_id,
     p_note: nota ?? "",
+    p_fotos: parsed.data.fotos,
   });
 
   if (rpcError) {
-    if (rpcError.code !== CODIGO_REVISION_PROPIA) {
+    if (!esRegla(rpcError)) {
       Sentry.captureException(rpcError, {
         tags: { action: "rejectVerification", step: "rpc_call" },
         contexts: {

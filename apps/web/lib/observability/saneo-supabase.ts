@@ -60,14 +60,15 @@ export const COLUMNAS_REDACTADAS = {
   // ai_analysis_raw guarda la nota completa del modelo, con el nombre leido de
   // la INE y observaciones libres; university_name es la universidad declarada;
   // reviewer_note es la nota del equipo al rechazar (hoy la escribe
-  // reject_verification_atomic, cuyo p_note ya sale tachado).
+  // rechazar_verificacion_con_fotos, cuyo p_note ya sale tachado).
   seller_verification: ["ai_analysis_raw", "university_name", "reviewer_note"],
   // El token de un enlace de invitacion abre la comunidad a quien lo tenga.
   // canjear responde P0002 a cada enlace caducado o revocado, y la integracion
-  // captura ese error con el cuerpo: sin estas dos lineas, el token iria en
+  // captura ese error con el cuerpo: sin estas tres lineas, el token iria en
   // contexts.supabase.body.
   canjear_invitacion_comunidad: ["p_token"],
   vista_invitacion_comunidad: ["p_token"],
+  invitacion_pide_aprobacion: ["p_token"],
   buscar_comunidades_admin: ["p_texto"],
   // El cursor del directorio de comercios es el nombre visible del ultimo
   // comercio de la pagina: nombra a una persona o a su negocio.
@@ -159,7 +160,9 @@ export const COLUMNAS_REDACTADAS = {
   iniciar_confirmacion_venta: ["p_notas"],
   responder_intencion_compra: ["p_notas"],
   solicitar_union_comunidad: ["p_mensaje"],
-  reject_verification_atomic: ["p_note"],
+  // p_fotos lleva las rutas de las fotos de un documento de identidad.
+  aprobar_verificacion_con_fotos: ["p_fotos"],
+  rechazar_verificacion_con_fotos: ["p_note", "p_fotos"],
   moderate_resolve_report_atomic: ["p_notes"],
   // El aviso del rechazo repite la nota del equipo.
   notify_user_as_staff: ["p_mensaje"],
