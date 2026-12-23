@@ -1,6 +1,6 @@
 /**
- * send-push: globo real, a que telefonos se avisa y que pasa con los tokens que
- * FCM ya no conoce. Sin red: FCM, Google y la base son falsos.
+ * send-push: que dice cada aviso, globo real, a que telefonos se avisa y que pasa
+ * con los tokens que FCM ya no conoce. Sin red: FCM, Google y la base son falsos.
  *
  *   pnpm exec tsx --test scripts/test-send-push-avisos.ts
  */
@@ -11,6 +11,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { destinoSeguro } from "../apps/web/lib/auth/destino-seguro.ts";
 import { getNotificationHref } from "../apps/web/lib/notificaciones/destino.ts";
+import { nombreSinCorreo } from "../packages/shared/src/validators/profile.ts";
 import {
   AVISOS_DE_LA_CAMPANA,
   avisarTelefonos,
@@ -20,6 +21,7 @@ import {
   leerTelefonos,
   soltarTokenMuerto,
 } from "../supabase/functions/send-push/avisos.ts";
+import { nombrePublico } from "../supabase/functions/send-push/textos.ts";
 
 const require = createRequire(import.meta.url);
 const esbuild = require(require.resolve("esbuild", { paths: [require.resolve("tsx")] }));
@@ -45,7 +47,7 @@ function dbFalsa(respuestas: Record<string, Resp | ((filtros: string[]) => Resp)
         return filtros.some((f) => f.startsWith("comprador_id")) ? "chats:comprador" : "chats:vendedor";
       };
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "neq", "single"]) b[m] = (..._: unknown[]) => b;
+      for (const m of ["select", "neq", "single", "maybeSingle", "abortSignal"]) b[m] = (..._: unknown[]) => b;
       b.delete = () => { filtros.push("borrar"); return b; };
       b.order = (col: string, { ascending }: { ascending: boolean }) => { filtros.push(`${col} ${ascending ? "asc" : "desc"}`); return b; };
       b.limit = (filas: number) => { filtros.push(`${filas} filas`); return b; };
@@ -166,7 +168,7 @@ test("avisarTelefonos: un token muerto que no se pudo quitar cuenta como fallo",
 const MENSAJE = { table: "messages", record: { id: "m1", chat_id: "c1", autor_id: "comprador", texto: "hola" } };
 
 /** Un mensaje nuevo de "comprador" para "vendedor", o lo que mande el disparador, por la funcion entera. */
-async function mensajeNuevo(telefonos: Resp, fcm: (token: string) => Response, evento: object = MENSAJE, quiere = true) {
+async function mensajeNuevo(telefonos: Resp, fcm: (token: string) => Response, evento: object = MENSAJE, quiere = true, tablas: Parameters<typeof dbFalsa>[0] = {}) {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const entorno: Record<string, string> = {
     SB_SECRET_KEY: "secreto",
@@ -178,6 +180,7 @@ async function mensajeNuevo(telefonos: Resp, fcm: (token: string) => Response, e
     "chats:comprador": { data: [] },
     "chats:vendedor": { data: [{ no_leidos_vendedor: 3 }] },
     dispositivos_push: (filtros) => filtros.includes("borrar") ? { data: [{ token: "x" }] } : telefonos,
+    ...tablas,
   });
   db.quiere = quiere;
   const avisos: Record<string, any> = {};
@@ -274,6 +277,85 @@ test("un tipo de la campana que ya suena por otro lado no se manda aqui", async 
   for (const tipo of ["cita_agendada", "cita_cancelada", "message", "constructor"]) {
     const { status, avisos } = await mensajeNuevo(unTelefono, bien, campana(tipo, {}));
     assert.deepEqual([status, avisos], [400, {}], tipo);
+  }
+});
+
+/** Ana compra y Zafiro, la tienda de Marta, vende. */
+const PERFILES: Record<string, object> = {
+  comprador: { nombre: "Ana Pérez", es_vendedor: false, seller_type: "casual", nombre_negocio: null },
+  vendedor: { nombre: "Marta Prueba", es_vendedor: true, seller_type: "business", nombre_negocio: "Zafiro" },
+};
+const conNombres: Parameters<typeof dbFalsa>[0] = {
+  profiles: ([id]) => ({ data: PERFILES[id!.slice(3)] }),
+  products_services: ([id]) => ({ data: { titulo: id === "id=corte" ? "Corte de cabello" : "Mesa de madera" } }),
+};
+const CITA = {
+  table: "appointments",
+  record: { id: "a1", buyer_id: "comprador", seller_id: "vendedor", product_id: "corte", appointment_date: "2026-12-26", appointment_start: "16:00:00" },
+};
+const VENTA = {
+  table: "sale_confirmations",
+  record: { id: "s1", chat_id: "c1", buyer_id: "comprador", seller_id: "vendedor", initiated_by: "comprador", product_id: "mesa", terms_snapshot: { title: "Mesa de madera" } },
+};
+/** Lo que ensena el telefono, igual en Android y en iPhone, y lo que abre. */
+function pantalla(aviso: any) {
+  assert.deepEqual(aviso.apns.payload.aps.alert, aviso.notification);
+  return [aviso.notification.title, aviso.notification.body, aviso.data.url];
+}
+
+test("el aviso dice quien y que, le llega a quien toca y abre lo mismo", async () => {
+  const casos: Array<[string, object, string, string[]]> = [
+    ["mensaje", MENSAJE, "vendedor", ["Ana Pérez", "hola", "/chat/c1"]],
+    ["mensaje de la tienda", { ...MENSAJE, record: { ...MENSAJE.record, autor_id: "vendedor" } }, "comprador", ["Zafiro", "hola", "/chat/c1"]],
+    ["cita", CITA, "vendedor", ["Nueva cita: Corte de cabello", "Ana Pérez · sáb 26 dic, 4:00 p. m.", "/citas"]],
+    ["venta que pide quien compra", VENTA, "vendedor", ["Confirma una venta", "Ana Pérez · Mesa de madera", "/chat/c1"]],
+    ["venta que pide la tienda", { ...VENTA, record: { ...VENTA.record, initiated_by: "vendedor" } }, "comprador", ["Confirma una venta", "Zafiro · Mesa de madera", "/chat/c1"]],
+    ["venta sin chat", { ...VENTA, record: { ...VENTA.record, chat_id: null, terms_snapshot: null } }, "vendedor", ["Confirma una venta", "Ana Pérez · Mesa de madera", "/historial"]],
+  ];
+  for (const [caso, evento, quien, esperado] of casos) {
+    const { status, avisos, preguntas } = await mensajeNuevo(unTelefono, bien, evento, true, conNombres);
+    assert.equal(status, 200, caso);
+    assert.deepEqual(pantalla(avisos.t1), esperado, caso);
+    assert.deepEqual(preguntas.map((p) => p.p_user_id), [quien], caso);
+  }
+});
+
+test("un correo se reconoce en el nombre igual que en los formularios de la app", () => {
+  for (const nombre of [
+    "ana@correo.mx", "Ana (ana.perez@correo.com.mx)", "a@b.co", "ana@correo.", "ana@correo.m", "ana@correo.m1", "ana@ correo.mx",
+    "@anaperez", "Tacos @ Centro", "Ana @correo.mx", "ñandú@peñón.méxico", "Café 3.5", "Ana Pérez",
+  ]) {
+    assert.equal(nombrePublico({ nombre }), nombreSinCorreo(nombre) ? nombre : "", nombre);
+  }
+});
+
+test("un aviso no se pierde por no saber un nombre: sale con el texto general", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const casos: Array<[object, string[]]> = [
+    [MENSAJE, ["Nuevo mensaje en Vicino", "hola", "/chat/c1"]],
+    [CITA, ["¡Nueva solicitud de cita!", "Alguien ha solicitado reservar un servicio contigo.", "/citas"]],
+    [VENTA, ["Confirma una venta", "Un usuario quiere confirmar la venta de un producto.", "/chat/c1"]],
+  ];
+  const rotas: Array<Resp | (() => Resp)> = [{ data: null }, { error: { code: "57014" } }, () => { throw new TypeError("sin red"); }];
+  for (const rota of rotas) {
+    for (const [evento, esperado] of casos) {
+      const { status, cuerpo, avisos } = await mensajeNuevo(unTelefono, bien, evento, true, { profiles: rota, products_services: rota });
+      assert.deepEqual([status, cuerpo.success], [200, true]);
+      assert.deepEqual(pantalla(avisos.t1), esperado);
+    }
+  }
+});
+
+test("titulo y cuerpo van recortados, y el nombre solo se lee si el aviso va a salir", async () => {
+  const largo = { ...MENSAJE, record: { ...MENSAJE.record, texto: "¿Sigue disponible? ".repeat(200) } };
+  const { avisos } = await mensajeNuevo(unTelefono, bien, largo, true, { profiles: { data: { ...PERFILES.comprador, nombre: "Ana ".repeat(25) } } });
+  const [titulo, cuerpo] = pantalla(avisos.t1);
+  assert.ok(titulo.length <= 50 && titulo.endsWith("…"), titulo);
+  assert.ok(cuerpo.length <= 178 && cuerpo.startsWith("¿Sigue disponible?") && cuerpo.endsWith("…"), cuerpo);
+
+  for (const [telefonos, quiere] of [[unTelefono, false], [{ data: [] }, true]] as const) {
+    const { llamadas } = await mensajeNuevo(telefonos, bien, CITA, quiere, conNombres);
+    assert.deepEqual(llamadas.filter((l) => ["profiles", "products_services"].includes(l.tabla)), []);
   }
 });
 

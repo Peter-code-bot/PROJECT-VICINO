@@ -25,7 +25,7 @@ export const AVISOS_DE_LA_CAMPANA: ReadonlyMap<string, (data: Datos) => string> 
 
 // El cliente de supabase-js se usa solo por su forma: from().select()...
 // deno-lint-ignore no-explicit-any
-type Db = { from: (tabla: string) => any };
+export type Db = { from: (tabla: string) => any };
 
 type FilaChat = Record<string, number | null | undefined>;
 

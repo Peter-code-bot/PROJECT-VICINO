@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.6";
 import { AVISOS_DE_LA_CAMPANA, avisarTelefonos, construirAps, contarNoLeidos, leerTelefonos } from "./avisos.ts";
+import { textoDelAviso } from "./textos.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -124,9 +125,8 @@ serve(async (req) => {
     const supabaseKey = Deno.env.get("SB_SECRET_KEY") ?? "";
     const supabase = createClient(supabaseUrl, supabaseKey);
 
+    // Aqui, a quien le llega y que abre. Lo que dice lo arma textos.ts.
     let receiverId: string | null = null;
-    let pushTitle = "Nueva Notificación";
-    let pushBody = "Tienes una nueva actualización en Vicino.";
     let pushUrl = "/";
     let targetId = payload.record.id; // Just for logging/response
 
@@ -146,8 +146,6 @@ serve(async (req) => {
         if (!chat) throw new Error("Chat not found");
 
         receiverId = message.autor_id === chat.comprador_id ? chat.vendedor_id : chat.comprador_id;
-        pushTitle = "Nuevo mensaje en Vicino";
-        pushBody = message.texto || "Tienes un nuevo mensaje";
         pushUrl = `/chat/${message.chat_id}`;
 
     } else if (payload.table === "appointments") {
@@ -155,16 +153,12 @@ serve(async (req) => {
         // INSERT en appointments lo dispara el comprador desde
         // appointment-scheduler.tsx → notificar al vendedor (seller_id).
         receiverId = appointment.seller_id;
-        pushTitle = "¡Nueva solicitud de cita!";
-        pushBody = "Alguien ha solicitado reservar un servicio contigo.";
         pushUrl = `/citas`;
 
     } else if (payload.table === "sale_confirmations") {
         const sale = payload.record;
         // Notificamos al que NO inició la confirmación
         receiverId = sale.initiated_by === sale.buyer_id ? sale.seller_id : sale.buyer_id;
-        pushTitle = "Confirmación de Venta";
-        pushBody = "Un usuario quiere confirmar la venta de un producto.";
         if (sale.chat_id) {
             pushUrl = `/chat/${sale.chat_id}`;
         } else {
@@ -172,7 +166,7 @@ serve(async (req) => {
         }
 
     } else if (payload.table === "notifications") {
-        // La fila de la campana ya trae para quien es y que dice.
+        // La fila de la campana ya trae para quien es.
         const aviso = payload.record;
         const abrir = AVISOS_DE_LA_CAMPANA.get(aviso.tipo);
         if (!abrir) {
@@ -182,8 +176,6 @@ serve(async (req) => {
             });
         }
         receiverId = aviso.user_id;
-        pushTitle = aviso.titulo;
-        pushBody = aviso.mensaje;
         pushUrl = abrir(aviso.data ?? {});
     }
 
@@ -267,10 +259,12 @@ serve(async (req) => {
 
     const serviceAccount = JSON.parse(serviceAccountRaw);
     // El globo con los pendientes reales se cuenta en paralelo con el token de
-    // Google; si el conteo falla, null y el globo no se toca (avisos.ts).
-    const [token, badge] = await Promise.all([
+    // Google; si el conteo falla, null y el globo no se toca (avisos.ts). El
+    // nombre y el producto se leen aqui, cuando ya se sabe que el aviso sale.
+    const [token, badge, texto] = await Promise.all([
       getGoogleAccessToken(serviceAccount),
       contarNoLeidos(supabase, receiverId),
+      textoDelAviso(supabase, payload.table, payload.record),
     ]);
 
     const fcmUrl = `https://fcm.googleapis.com/v1/projects/${serviceAccount.project_id}/messages:send`;
@@ -279,8 +273,8 @@ serve(async (req) => {
       message: {
         token: telefono,
         notification: {
-          title: pushTitle,
-          body: pushBody,
+          title: texto.titulo,
+          body: texto.cuerpo,
         },
         data: {
           url: pushUrl,
@@ -299,7 +293,7 @@ serve(async (req) => {
           },
           payload: {
             // Antes badge: 1 fijo: el icono decia 1 aunque hubiera 5 pendientes.
-            aps: construirAps(pushTitle, pushBody, badge),
+            aps: construirAps(texto.titulo, texto.cuerpo, badge),
           },
         },
       }
