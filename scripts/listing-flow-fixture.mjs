@@ -50,6 +50,7 @@ const mocks = {
   "sonner": `export const toast={error:()=>{},success:()=>{}};`,
 };
 const result = await esbuild.build({
+  outdir: web, // hay componentes con su propio .css
   stdin: { loader: "tsx", resolveDir: web, contents: `
 import React,{useState,useEffect} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -89,7 +90,7 @@ function App(){
 createRoot(document.getElementById('root')).render(<App/>);
 ` },
   bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
-  tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"' },
+  tsconfig: path.join(web, "tsconfig.json"), define: { "process.env": "{}", "process.env.NODE_ENV": '"production"' },
   plugins: [{ name: "fixture", setup(build) {
     build.onResolve({ filter: /.*/ }, args => mocks[args.path] ? { path: args.path, namespace: "fixture" } : undefined);
     build.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ contents: mocks[args.path], loader: "jsx", resolveDir: web }));
@@ -99,6 +100,7 @@ function cssFiles(directory) {
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory,{withFileTypes:true}).flatMap(entry => entry.isDirectory()?cssFiles(path.join(directory,entry.name)):entry.name.endsWith('.css')?[path.join(directory,entry.name)]:[]);
 }
+const compilado = (extension) => result.outputFiles.find(({ path: archivo }) => archivo.endsWith(extension))?.text ?? '';
 const server=http.createServer(async(req,res)=>{
   try {
     if(req.method==='POST'){
@@ -116,8 +118,8 @@ const server=http.createServer(async(req,res)=>{
         res.setHeader('content-type','application/json');res.end(JSON.stringify({...outcome,state:summary()}));return;
       }
     }
-    if(req.url==='/bundle.js'){res.setHeader('content-type','text/javascript');res.end(result.outputFiles[0].text);return;}
-    if(req.url==='/styles.css'){res.setHeader('content-type','text/css');res.end(cssFiles(cssDirectory).map(file=>fs.readFileSync(file,'utf8')).join('\n'));return;}
+    if(req.url==='/bundle.js'){res.setHeader('content-type','text/javascript');res.end(compilado('.js'));return;}
+    if(req.url==='/styles.css'){res.setHeader('content-type','text/css');res.end([...cssFiles(cssDirectory).map(file=>fs.readFileSync(file,'utf8')),compilado('.css')].join('\n'));return;}
     res.setHeader('content-type','text/html');res.end('<!doctype html><html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles.css"></head><body><div id="root"></div><script>window.__fixtureInitialState='+JSON.stringify(summary()).replaceAll('<','\\u003c')+';</script><script src="/bundle.js"></script></body></html>');
   }catch(error){console.error(error);res.statusCode=500;res.end('Fixture error');}
 });

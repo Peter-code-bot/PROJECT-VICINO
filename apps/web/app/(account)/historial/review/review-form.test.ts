@@ -70,13 +70,20 @@ interface Opciones {
   navegador?: Record<string, unknown>;
   /** Corre mientras cada foto se sube. */
   alSubir?: () => void;
+  /** Lo que contesta la base al guardar la reseña. */
+  alPublicar?: { code: string; message: string };
+  /** La foto que el almacén rechaza, contando desde cero. */
+  fallaLaSubida?: number;
+  /** Se corta la red al retirar las fotos. */
+  sinRedAlRetirar?: boolean;
 }
 
 const Miniatura = () => null;
 
-async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubir }: Opciones = {}) {
+async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubir, alPublicar, fallaLaSubida, sinRedAlRetirar }: Opciones = {}) {
   const pintor = pintorDeCliente();
   const subidas = espia<[string, Blob]>();
+  const retiradas = espia<[string[]]>();
   const publicadas = espia<[Record<string, unknown>]>();
   const { ReviewForm } = await cargarReal<{ ReviewForm: (props: object) => unknown }>("app/(account)/historial/review/review-form.tsx", {
     stubs: {
@@ -88,11 +95,21 @@ async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubi
           auth: { getUser: async () => ({ data: { user: { id: USUARIO } } }) },
           storage: {
             from: (cubeta: string) => ({
-              upload: async (ruta: string, cuerpo: Blob) => { alSubir?.(); subidas(`${cubeta}/${ruta}`, cuerpo); return { error: null }; },
+              upload: async (ruta: string, cuerpo: Blob) => {
+                alSubir?.();
+                if (subidas.llamadas.length === fallaLaSubida) return { error: { message: "rechazada" } };
+                subidas(`${cubeta}/${ruta}`, cuerpo);
+                return { error: null };
+              },
+              remove: async (rutas: string[]) => {
+                if (sinRedAlRetirar) throw new TypeError("Failed to fetch");
+                retiradas(rutas.map((ruta) => `${cubeta}/${ruta}`));
+                return { error: null };
+              },
               getPublicUrl: (ruta: string) => ({ data: { publicUrl: `${PUBLICAS}/${cubeta}/${ruta}` } }),
             }),
           },
-          from: () => ({ insert: async (fila: Record<string, unknown>) => { publicadas(fila); return { error: null }; } }),
+          from: () => ({ insert: async (fila: Record<string, unknown>) => { publicadas(fila); return { error: alPublicar ?? null }; } }),
         }),
       },
     },
@@ -108,7 +125,8 @@ async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubi
     return elemento.props;
   };
   return {
-    selector, subidas, publicadas,
+    selector, subidas, publicadas, retiradas,
+    rutas: () => subidas.llamadas.map(([ruta]) => ruta),
     texto: () => textoDe(pintado.arbol()),
     miniaturas: () => buscarElementos(pintado.arbol(), Miniatura).map(({ props }) => String(props?.src)),
     desactivado: (nombre: string) => {
@@ -232,4 +250,50 @@ test("mientras se envía la reseña no se agregan fotos, que ya no irían en ell
   await pantalla.elegir(foto("IMG_0042.jpg"));
   await pantalla.enviar();
   assert.deepEqual(alSubirla, [true]);
+});
+
+test("si la base rechaza la reseña, sus fotos no se quedan guardadas", async () => {
+  const pantalla = await montar({
+    alPublicar: { code: "23505", message: 'duplicate key value violates unique constraint "unique_review_per_sale"' },
+  });
+  await pantalla.elegir(foto("una.jpg"), foto("dos.jpg"));
+  await pantalla.enviar();
+  assert.match(pantalla.texto(), /Ya publicaste tu reseña de esta venta\./);
+  assert.equal(pantalla.rutas().length, 2);
+  assert.deepEqual(pantalla.retiradas.llamadas, [[pantalla.rutas()]]);
+});
+
+test("si solo se perdió la respuesta, las fotos se dejan: la reseña pudo quedar publicada con ellas", async () => {
+  const pantalla = await montar({ alPublicar: { code: "", message: "TypeError: Failed to fetch" } });
+  await pantalla.elegir(foto("una.jpg"));
+  await pantalla.enviar();
+  assert.equal(pantalla.rutas().length, 1);
+  assert.deepEqual(pantalla.retiradas.llamadas, []);
+});
+
+test("si falla una foto a la mitad, se retiran las que ya subieron", async () => {
+  const pantalla = await montar({ fallaLaSubida: 1 });
+  await pantalla.elegir(foto("una.jpg"), foto("dos.jpg"));
+  await pantalla.enviar();
+  assert.match(pantalla.texto(), /No se pudo subir una de las fotos\. Intenta de nuevo\./);
+  assert.deepEqual(pantalla.retiradas.llamadas, [[pantalla.rutas()]]);
+  assert.deepEqual(pantalla.publicadas.llamadas, []);
+});
+
+test("que no se puedan retirar las fotos no tapa el motivo", async () => {
+  const pantalla = await montar({
+    sinRedAlRetirar: true,
+    alPublicar: { code: "23505", message: 'duplicate key value violates unique constraint "unique_review_per_sale"' },
+  });
+  await pantalla.elegir(foto("una.jpg"));
+  await pantalla.enviar();
+  assert.match(pantalla.texto(), /Ya publicaste tu reseña de esta venta\./);
+});
+
+test("con la reseña publicada, las fotos se quedan", async () => {
+  const pantalla = await montar();
+  await pantalla.elegir(foto("una.jpg"));
+  await pantalla.enviar();
+  assert.equal(pantalla.publicadas.llamadas.length, 1);
+  assert.deepEqual(pantalla.retiradas.llamadas, []);
 });

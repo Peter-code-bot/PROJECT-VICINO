@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 import withPWAInit from "@ducanh2912/next-pwa";
@@ -82,11 +85,40 @@ const withPWA = withPWAInit({
   reloadOnOnline: false,
   extendDefaultRuntimeCaching: true,
   workboxOptions: {
+      // Por adelantado se baja solo la pagina sin conexion, que trae todo adentro. Por defecto next-pwa
+      // bajaba el codigo de todas las pantallas y todo public/: 329 archivos y 3.1 MB en la primera visita,
+      // y los de la propia pagina por segunda vez, porque los pide sin el ?dpl=. Tampoco servian sin red:
+      // ninguna pantalla abre sin su HTML, que no se guarda. Lo que se usa se guarda al usarlo (regla
+      // "codigo-de-la-app"), asi que la segunda vez abre igual de rapido.
+      exclude: [() => true],
+      additionalManifestEntries: [{
+        url: "/offline.html",
+        revision: createHash("md5").update(readFileSync(path.join(process.cwd(), "public/offline.html"))).digest("hex"),
+      }],
       // Vercel pide cada archivo del codigo con ?dpl=<publicacion>, y su nombre ya lleva la huella del
       // contenido. Sin ignorarlo, cada publicacion bajaba otra vez lo que el telefono ya tenia.
       // Esta lista reemplaza la de workbox: por eso repite sus dos primeras.
       ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^dpl$/],
       runtimeCaching: [
+        {
+          // El codigo, los estilos y las tipografias. Su nombre lleva la huella del contenido, asi que lo
+          // guardado no caduca: se busca sin el ?dpl= para que otra publicacion no obligue a bajarlo otra vez.
+          urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/_next/static/"),
+          handler: "CacheFirst",
+          options: {
+            cacheName: "codigo-de-la-app",
+            expiration: { maxEntries: 300, maxAgeSeconds: 30 * 24 * 60 * 60, purgeOnQuotaError: true },
+            plugins: [
+              {
+                cacheKeyWillBeUsed: async ({ request }) => {
+                  const url = new URL(request.url);
+                  url.searchParams.delete("dpl");
+                  return url.href;
+                },
+              },
+            ],
+          },
+        },
         {
           // These POST responses contain private viewer context or buyer maps.
           urlPattern: ({ url, sameOrigin }) => sameOrigin &&
@@ -138,7 +170,7 @@ const withPWA = withPWAInit({
           plugins: [
             {
               // Navegacion que falla por red -> public/offline.html, del precache
-              // (next-pwa precachea todo public/). Solo actua cuando el fetch
+              // (es lo unico que hay ahi). Solo actua cuando el fetch
               // FALLA; un 404 o un 500 del servidor siguen llegando tal cual.
               // Es la UNICA HTML del precache, a proposito: autocontenida, sin
               // chunks de Next, asi que no le aplica lo del HTML viejo de arriba.

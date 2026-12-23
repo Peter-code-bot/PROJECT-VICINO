@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { abrir, motores } from './lib/navegador.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),web=resolve(root,'apps/web');
 const req=createRequire(resolve(web,'package.json'));
 const {chromium,webkit}=req('@playwright/test');
@@ -44,8 +45,8 @@ const port=4199,url='http://127.0.0.1:'+port,server=child(['start','-p',String(p
 const results=[];
 try{
  for(let i=0;i<60;i++){try{if((await fetch(url)).ok)break}catch{}await new Promise(r=>setTimeout(r,500));}
- for(const [engine,driver] of [['chromium',chromium],['webkit',webkit]]){
-  const browser=await driver.launch();
+ for(const [engine,driver] of motores({chromium,webkit})){
+  const browser=await abrir(driver);
   try{
    const page=await browser.newPage();page.setDefaultTimeout(15000);
    page.on('pageerror',error=>console.error('Browser error:',error.message));

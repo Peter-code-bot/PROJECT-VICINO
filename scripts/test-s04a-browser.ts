@@ -95,6 +95,7 @@ async function main() {
     "next/navigation": `const router={push:()=>{},refresh:()=>window.s04.refreshes++};export const useRouter=()=>router;`,
     "next/link": "import React from 'react';export default function Link(p){return React.createElement('a',p,p.children);}",
     "@/lib/haptics": "export const hapticMedium=()=>{};",
+    "@sentry/nextjs": "module.exports=new Proxy({},{get:()=>()=>{}});",
     "@/hooks/use-visible-chat-read": "export const useVisibleChatRead=()=>{};",
     "@/hooks/use-firmas-adjuntos": "export const useFirmasAdjuntos=()=>new Map();",
     // S04-A owns message/sales transport. The operation store and drawer have

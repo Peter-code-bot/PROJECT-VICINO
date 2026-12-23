@@ -115,12 +115,8 @@ export function CreateRequestDrawer({
         }
         attempt = { input: parsed.data, uploadedFilePath: null, uncertain: false };
         if (imageFile) {
-          const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-          const extension = extensions[imageFile.type];
-          if (!extension || imageFile.size > 5 * 1024 * 1024) {
-            setError("Usa una imagen JPG, PNG o WebP de hasta 5 MB"); return;
-          }
           // Se sube preparada como las fotos de una publicación: JPG de hasta 1200 px de lado.
+          // El tope del archivo elegido y los formatos que se aceptan los pone el preparador, los mismos de allá.
           // El preparador se carga aquí, al publicar con foto, para no sumarle peso al inicio.
           let foto: Blob;
           try {

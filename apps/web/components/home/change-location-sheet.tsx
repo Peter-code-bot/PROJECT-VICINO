@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useMemo, startTransition } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -138,7 +138,9 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
     previewPosition ?? PUEBLA_DEFAULT,
   );
   const [view, setView] = useState(center);
-  const [draft, setDraft] = useState<SavedLocation | null>(null);
+  // No se pinta. Va en un ref para que el radio y «Listo» usen el punto de este momento: con el del último dibujo,
+  // cambiar el radio justo al llegar el GPS regresaba a la ubicación anterior.
+  const draftRef = useRef<SavedLocation | null>(null);
   const [draftRadius, setDraftRadius] = useState(previewPosition?.radius ?? 10000);
   const [centerLabels, setCenterLabels] = useState<{
     zone: string | null;
@@ -236,24 +238,24 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
   // Reset state al abrir
   useEffect(() => {
     if (!open || draftTouchedRef.current) return;
-    startTransition(() => {
-      setRecents(readRecents());
-      setCenter(previewPosition ?? PUEBLA_DEFAULT);
-      setView(previewPosition ?? PUEBLA_DEFAULT);
-      const previous = previewPosition;
-      setDraft(previous ? { ...previous, name: previous.name ?? "Mi ubicación", fullName: previous.fullName ?? "Mi ubicación", timestamp: Date.now() } : null);
-      setDraftRadius(previous?.radius !== undefined && isValidRadius(previous.radius) ? previous.radius : 10000);
-      setQuery("");
-      setResults([]);
-      setSearching(false);
-      setGpsError(null);
-      setRequestingGps(false);
-      setSearchNotice(null);
-      setSearchFailed(false);
-      setResolvingGpsLabel(false);
-      setGpsLabelError(null);
-      setSelectionReady(true);
-    });
+    // Sin startTransition: con una página en camino (elegir la zona ya la pide), React deja en espera las demás
+    // transiciones, y «Listo» se quedaba apagado hasta que llegaba.
+    setRecents(readRecents());
+    setCenter(previewPosition ?? PUEBLA_DEFAULT);
+    setView(previewPosition ?? PUEBLA_DEFAULT);
+    const previous = previewPosition;
+    draftRef.current = previous ? { ...previous, name: previous.name ?? "Mi ubicación", fullName: previous.fullName ?? "Mi ubicación", timestamp: Date.now() } : null;
+    setDraftRadius(previous?.radius !== undefined && isValidRadius(previous.radius) ? previous.radius : 10000);
+    setQuery("");
+    setResults([]);
+    setSearching(false);
+    setGpsError(null);
+    setRequestingGps(false);
+    setSearchNotice(null);
+    setSearchFailed(false);
+    setResolvingGpsLabel(false);
+    setGpsLabelError(null);
+    setSelectionReady(true);
   }, [open, previewPosition]);
 
   // Reverse geocode del centro para overlays del mapa
@@ -350,7 +352,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
     const nextRecents = dedupAndPrepend(readRecents(), { ...candidate, timestamp: Date.now() });
     writeRecents(nextRecents);
     setRecents(nextRecents);
-    setDraft(candidate);
+    draftRef.current = candidate;
     setDraftRadius(radius);
     setSearchNotice(null);
     return true;
@@ -374,7 +376,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
   }, [cancelPending, applyLocation, draftRadius, invalidateGpsLabel]);
 
   const finish = () => {
-    if (draft && !applyLocation(draft, draftRadius)) return;
+    if (draftRef.current && !applyLocation(draftRef.current, draftRadius)) return;
     closeSheet();
   };
 
@@ -457,7 +459,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
             setGpsLabelError("Tu ubicación está aplicada, pero no pudimos guardar su dirección.");
             return;
           }
-          setDraft(previous => previous && mismoPunto(previous, pending) ? { ...previous, name: label.name, fullName: label.fullName } : previous);
+          if (draftRef.current && mismoPunto(draftRef.current, pending)) draftRef.current = { ...draftRef.current, name: label.name, fullName: label.fullName };
           const next = readRecents().map(location => mismoPunto(location, pending) ? { ...location, name: label.name, fullName: label.fullName } : location);
           writeRecents(next);
           setRecents(next);
@@ -648,7 +650,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                       cancelPending();
                       const newRadius = Number(e.target.value);
                       if (!isValidRadius(newRadius)) return;
-                      if (draft) applyLocation(draft, newRadius);
+                      if (draftRef.current) applyLocation(draftRef.current, newRadius);
                       else setDraftRadius(newRadius);
                     }}
                     className="w-full appearance-none rounded-2xl bg-[color:var(--card-2)] px-4 py-3.5 text-sm font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] outline-none transition-shadow focus:shadow-[inset_0_0_0_1px_var(--brand-hi)]"

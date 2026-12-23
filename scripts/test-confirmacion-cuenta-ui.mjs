@@ -1,13 +1,14 @@
 // Real /confirmar-cuenta page and client form in a local production React bundle.
 // Auth, RPC, Server Actions and Next navigation are controlled boundaries.
 // This is not a real Auth/RSC/native-device or remote database validation.
-// node scripts/test-confirmacion-cuenta-ui.mjs  (CANAL=msedge uses the installed Edge)
+// node scripts/test-confirmacion-cuenta-ui.mjs
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { abrir } from './lib/navegador.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const web = resolve(root, 'apps/web');
@@ -79,7 +80,7 @@ window.__render=async()=>{
 window.addEventListener('popstate',window.__render);window.__render();
 ` },
   bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },
   alias: { '@': web, '@vicino/shared': resolve(root, 'packages/shared/src/index.ts') },
   plugins: [{ name: 'explicit-local-boundaries', setup(b) {
     b.onLoad({ filter: /[\\/]app[\\/]actions[\\/]legal\.ts$/ }, () => ({ loader: 'tsx', resolveDir: web, contents: legal }));
@@ -157,7 +158,7 @@ async function assertContext(page) {
 }
 
 try {
-  browser = await chromium.launch({ channel: process.env.CANAL });
+  browser = await abrir(chromium);
   for (const [name, viewport, theme] of [['mobile-light-initial', { width: 375, height: 812 }, 'light'], ['desktop-dark-initial', { width: 1280, height: 800 }, 'dark']]) {
     await runCase(name, '', async page => {
       const boxes = page.getByRole('checkbox'); assert.equal(await boxes.count(), 2);

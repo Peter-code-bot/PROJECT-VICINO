@@ -270,6 +270,24 @@ test("si alguien aparta el horario mientras tanto, se dice y deja de ofrecerse",
   assert.equal(cal.confirmar(), false, "con otro horario, si");
 });
 
+test("al elegir otro horario se quita el aviso de que el anterior ya no está", async () => {
+  const cal = await agendador(DE_OTRA);
+  await cal.tocar("10:00 AM - 11:00 AM");
+  await cal.tocar("Confirmar y Agendar");
+  assert.match(cal.alerta(), /Ese horario acaba de ocuparse/);
+  await cal.tocar("11:00 AM - 12:00 PM");
+  assert.equal(cal.alerta(), "");
+});
+
+test("si no se sabe si quedó, elegir otro horario no quita el aviso de repetir el mismo", async () => {
+  const cal = await agendador(alGuardar(() => OCUPADO, cortada));
+  await cal.tocar("10:00 AM - 11:00 AM");
+  await cal.tocar("Confirmar y Agendar");
+  assert.match(cal.alerta(), /vuelve a intentarlo con el mismo horario/);
+  await cal.tocar("11:00 AM - 12:00 PM");
+  assert.match(cal.alerta(), /vuelve a intentarlo con el mismo horario/, "con otro podrían quedar dos citas");
+});
+
 test("cuando otra persona se adelanta, la lista se vuelve a pedir y el motivo sigue a la vista", async () => {
   // La otra cita es de dos horas: ocupa el turno que se toco y el siguiente.
   let lista: object[] = [];
@@ -292,7 +310,7 @@ test("si la cita se guardo y se perdio la respuesta, sale como agendada", async 
   const cal = await agendador({ ...alGuardar(cortada, () => SUYA), avisar: async (cita) => { avisos.push(cita); return {}; } });
   await cal.tocar("10:00 AM - 11:00 AM");
   await cal.tocar("Confirmar y Agendar");
-  assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00/);
+  assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00 AM/);
   assert.deepEqual([cal.alerta(), cal.citas(), avisos.length], ["", 1, 1]);
 });
 
@@ -310,7 +328,7 @@ test("sin red no se sabe si se guardo: pide repetir el mismo horario, y al volve
   hayRed = true;
   // Antes contestaba «Ese horario acaba de ocuparse. Elige otro», y era su propia cita.
   await cal.tocar("Confirmar y Agendar");
-  assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00/);
+  assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00 AM/);
   assert.equal(avisos.length, 1);
 });
 
@@ -394,7 +412,7 @@ test("mientras se guarda no se puede confirmar otra vez ni cambiar de dia ni de 
   assert.deepEqual([cal.confirmar(), cal.desactivado("16"), cal.desactivado("11:00 AM - 12:00 PM")], [true, true, true]);
   entrar();
   await enCurso;
-  assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00/);
+  assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00 AM/);
 });
 
 test("el exito sale en cuanto la cita queda guardada, sin esperar al mensaje del chat", async () => {
@@ -404,7 +422,7 @@ test("el exito sale en cuanto la cita queda guardada, sin esperar al mensaje del
   void cal.tocar("Confirmar y Agendar");
   for (let i = 0; i < 40; i++) await new Promise((listo) => setImmediate(listo));
   assert.equal(cal.agendo(), true);
-  assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00/);
+  assert.match(cal.texto(), /¡Cita agendada!.* a las 10:00 AM/);
 });
 
 test("despues de una cita la hoja se cierra sola y queda lista para otra", async () => {
@@ -481,7 +499,7 @@ test("al agendar otra el mismo dia, la que se acaba de guardar ya no se ofrece",
 test("si la hoja ya no esta a la vista cuando termina de guardar, el resultado se dice fuera de ella", async () => {
   for (const irse of ["cerrar", "desmontar"] as const) {
     for (const { base, sesion, sale } of [
-      { base: {}, sesion: { id: COMPRA }, sale: /^¡Cita agendada!\|\S+,? 15 a las 10:00$/ },
+      { base: {}, sesion: { id: COMPRA }, sale: /^¡Cita agendada!\|\S+,? 15 a las 10:00 AM$/ },
       { base: DE_OTRA, sesion: { id: COMPRA }, sale: /^Ese horario acaba de ocuparse/ },
       { base: {}, sesion: null, sale: /^No pudimos comprobar tu sesión/ },
     ]) {
@@ -551,7 +569,7 @@ test("la cita de madrugada se guarda en su dia y con horas que existen", async (
     await despues.tocar(madrugada);
     await despues.tocar("Confirmar y Agendar");
     assert.deepEqual(despues.guardada(), ["2027-01-01", "00:30", "01:30"]);
-    assert.match(despues.texto(), /¡Cita agendada!viernes,? 1 a las 00:30/);
+    assert.match(despues.texto(), /¡Cita agendada!viernes,? 1 a las 12:30 AM/);
     assert.deepEqual(
       avisos.map((cita) => { const { fecha, hora } = cita as { fecha: string; hora: string }; return [fecha, hora]; }),
       [["2026-12-31", "23:30"], ["2027-01-01", "00:30"]],

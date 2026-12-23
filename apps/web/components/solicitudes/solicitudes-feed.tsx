@@ -6,10 +6,11 @@ import { useSessionUI } from "@/components/layout/session-data-provider";
 import { useRequestReturnScroll } from "@/hooks/use-request-return-scroll";
 import { readRequestCollection, requestCollectionURL } from "@/lib/solicitudes/request-navigation";
 import { createClient } from "@/lib/supabase/client";
-import { RequestCard } from "./request-card";
+import { RequestCard, type RequestCardData } from "./request-card";
 import { RequestCarousel } from "./request-rows";
 import { CreateRequestDrawer } from "./create-request-drawer";
 import { FiltroCategoriasDrawer } from "@/components/shared/filtro-categorias-drawer";
+import { useOportunidades } from "@/hooks/use-oportunidades";
 import { useRefreshSignal, useRequestPage, type RequestZone } from "@/hooks/use-request-page";
 import { CATEGORIES } from "@vicino/shared";
 import { Plus, Inbox, ArrowLeft } from "lucide-react";
@@ -29,12 +30,16 @@ function CategoryRowContent({ zone, category, onNavigate }: { zone: RequestZone;
   if (page.loading) return <Skeleton />;
   if (page.error) return <Retry onRetry={page.retry} />;
   if (!page.requests.length) return <p className="py-4 text-sm text-fg-muted">No hay solicitudes vigentes en esta categoría.</p>;
+  return <RequestStrip requests={page.requests} category={category ?? undefined} scope={zone.cacheScope} onNavigate={onNavigate} />;
+}
+/** `accion`: lo que dice la tarjeta que se puede hacer al abrirla. */
+function RequestStrip({ requests, category, scope, onNavigate, accion }: { requests: RequestCardData[]; category?: Category; scope?: string; onNavigate: () => void; accion?: string }) {
   // Embla itself needs IntersectionObserver. Keep horizontal navigation usable
   // with native scrolling on the same browsers that need our proximity fallback.
   if (typeof IntersectionObserver === "undefined") return <div className="-mx-4 overflow-x-auto px-4" data-no-page-swipe>
-    <div className="flex gap-3">{page.requests.map(request => <div key={request.id} className="w-40 shrink-0 sm:w-48"><RequestCard data={request} category={category ?? undefined} onNavigate={onNavigate} /></div>)}</div>
+    <div className="flex gap-3">{requests.map(request => <div key={request.id} className="w-40 shrink-0 sm:w-48"><RequestCard data={request} category={category} onNavigate={onNavigate} accion={accion} /></div>)}</div>
   </div>;
-  return <RequestCarousel requests={page.requests} category={category ?? undefined} scope={zone.cacheScope} onNavigate={onNavigate} />;
+  return <RequestCarousel requests={requests} category={category} scope={scope} onNavigate={onNavigate} accion={accion} />;
 }
 function CategoryRow({ zone, category, eager = false, onViewMore, onNavigate }: { zone: RequestZone; category: Category | null; eager?: boolean; onViewMore: () => void; onNavigate: () => void }) {
   // Remember visited rows as well as their pages: a deep return has the same
@@ -85,7 +90,16 @@ function CategoryRow({ zone, category, eager = false, onViewMore, onNavigate }: 
     <div className="min-h-[19.65rem] sm:min-h-[21.65rem]">{active ? <CategoryRowContent zone={zone} category={category} onNavigate={onNavigate} /> : <Skeleton />}</div>
   </section>;
 }
-function RequestOverview({ zone, onViewMore }: { zone: RequestZone; onViewMore: (category: Category | null) => void }) {
+/** Para quien vende: lo que piden en su zona de las categorias que ya vende. A los demas no les sale. */
+function Oportunidades({ zone, userId, onNavigate }: { zone: RequestZone; userId: string; onNavigate: () => void }) {
+  const { requests, error, retry } = useOportunidades(zone, userId);
+  if (!requests?.length && !error) return null;
+  return <section data-request-row="oportunidades">
+    <h2 className="mb-3 flex min-h-10 items-center font-heading text-base font-bold text-fg">Oportunidades de venta</h2>
+    {requests?.length ? <RequestStrip requests={requests} scope={`${zone.cacheScope}:oportunidades`} onNavigate={onNavigate} accion="Ofrecer" /> : <Retry onRetry={() => void retry()} />}
+  </section>;
+}
+function RequestOverview({ zone, userId, onViewMore }: { zone: RequestZone; userId: string; onViewMore: (category: Category | null) => void }) {
   const saveY = useRequestReturnScroll(`${zone.cacheScope}:overview`);
   const [cachedCategories, saveCategories] = useSessionUI<Category[] | null>(`request-catalog:${zone.cacheScope}`, null);
   const saveCatalog = useRef(saveCategories);
@@ -109,6 +123,7 @@ function RequestOverview({ zone, onViewMore }: { zone: RequestZone; onViewMore: 
     return () => { cancelled = true; };
   }, [lat,lng,radius,retry]);
   return <div className="space-y-6">
+    <Oportunidades zone={zone} userId={userId} onNavigate={saveY} />
     <CategoryRow zone={zone} category={null} eager onViewMore={() => { saveY(); onViewMore(null); }} onNavigate={saveY} />
     {state === "loading" && <Skeleton />}
     {state === "error" && <Retry onRetry={() => { setState("loading"); setRetry(value => value+1); }} />}
@@ -151,7 +166,7 @@ export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId }: Soli
       {!userId ? <p className="py-16 text-center text-sm text-fg-muted">Inicia sesión para ver las solicitudes de tu zona.</p>
         : !hasLocation ? <p className="py-16 text-center text-sm text-fg-muted">Activa tu ubicación para ver solicitudes cerca de ti.</p>
         : collection ? <RequestCollection key={`${zoneKey}:${collection.category?.slug ?? "all"}`} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} category={collection.category} onBack={closeCollection} fresh={freshCollection} />
-        : <RequestOverview key={zoneKey} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} onViewMore={openCollection} />}
+        : <RequestOverview key={zoneKey} userId={userId} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} onViewMore={openCollection} />}
     </div>
     {/* FAB de vidrio de glisse: 56 px en el mismo sitio de siempre (globals.css, .boton-flotante-vidrio). */}
     {userId && <Button onClick={() => setDrawerOpen(true)} icon={<Plus aria-hidden="true" strokeWidth={2.5} />} aria-label="Crear solicitud" data-interaccion-control="abrir_crear_solicitud" className="boton-flotante-vidrio" />}

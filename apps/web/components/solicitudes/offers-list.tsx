@@ -296,7 +296,9 @@ export function OffersList({
                     setShowForm(false);
                     setError(null);
                   }}
-                  className="flex-1 rounded-xl border border-border py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted"
+                  // Ya enviándose no se cancela nada: solo escondía el aviso si fallaba.
+                  disabled={submitting}
+                  className="flex-1 rounded-xl border border-border py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Cancelar
                 </button>

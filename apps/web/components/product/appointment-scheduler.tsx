@@ -29,6 +29,15 @@ function fmt12(h: number, m: number) {
   return `${h12}:${String(m).padStart(2, "0")} ${p}`;
 }
 
+/** «20:00» como lo dice su botón: «8:00 PM». */
+function hora12(hora: string) {
+  const [h, m] = hora.split(":").map(Number);
+  return fmt12(h ?? 0, m ?? 0);
+}
+
+/** El único aviso que sigue valiendo al tocar otro horario: con otro podrían quedar dos citas. */
+const SIN_CONFIRMAR = "No pudimos confirmar tu cita. Revisa tu conexión y vuelve a intentarlo con el mismo horario.";
+
 const UN_DIA = 24 * 60;
 
 /** Los mismos que acepta la base (20261223235000), que deja uno mas por la madrugada del ultimo. */
@@ -286,7 +295,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       } else {
         // Nadie sabe si se guardo. Con otro horario podrian quedar dos citas; con
         // el mismo no: la base no lo repite, y ahi se ve si ya es suyo.
-        noSeAgendo("No pudimos confirmar tu cita. Revisa tu conexión y vuelve a intentarlo con el mismo horario.");
+        noSeAgendo(SIN_CONFIRMAR);
       }
       return;
     }
@@ -299,7 +308,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
 
     setLoading(false);
     setErrorMsg(null);
-    const cuando = `${nombreDelDia(elegido.fecha)} a las ${elegido.start}`;
+    const cuando = `${nombreDelDia(elegido.fecha)} a las ${hora12(elegido.start)}`;
     if (aLaVista.current) {
       setSuccess(cuando);
     } else {
@@ -485,7 +494,10 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                       const isSelected = slot === elegido;
                       return (
                         <button key={cuandoEmpieza(slot)} disabled={isBooked || loading}
-                          onClick={() => setSelectedSlot(cuandoEmpieza(slot))}
+                          onClick={() => {
+                            setSelectedSlot(cuandoEmpieza(slot));
+                            setErrorMsg((actual) => (actual === SIN_CONFIRMAR ? actual : null));
+                          }}
                           className={cn(
                             "rounded-full py-3 px-4 text-sm font-medium text-center border transition-all",
                             isBooked && "border-border bg-muted/60 text-muted-foreground cursor-not-allowed",

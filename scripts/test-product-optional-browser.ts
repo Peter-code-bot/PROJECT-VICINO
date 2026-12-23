@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DELIVERY_OPTIONS, textoDeEntrega } from '../packages/shared/src/validators/product';
+import { loadChatTestFonts } from './lib/venta-chat-test-fonts.mjs';
 const web=path.resolve(__dirname,'../apps/web');
 const req=createRequire(path.join(web,'package.json'));
 const esbuild=req(req.resolve('esbuild',{paths:[req.resolve('tsx')]}));
@@ -66,19 +67,27 @@ async function main(){
  const cssFile=path.join(web,'app/globals.css');
  // These wrapper classes belong to the synthetic host, outside Tailwind's app scan.
  const {css}=await postcss([req('@tailwindcss/postcss')({base:web})]).process(readFileSync(cssFile,'utf8')+'\n@source inline("hidden lg:block lg:hidden");',{from:cssFile});
+ // Los anchos se miden con las letras de la app: con las del sistema, una palabra que cabe sale partida.
+ const fonts=await loadChatTestFonts(web);
  const server=createServer(async(r,s)=>{try{
  if(r.url==='/fixture.js'){s.setHeader('Content-Type','text/javascript');s.end(bundle.outputFiles[0].text);return;}
- if(r.url==='/fixture.css'){s.setHeader('Content-Type','text/css');s.end(css);return;}
+ if(r.url==='/fixture.css'){s.setHeader('Content-Type','text/css');s.end(css+'\n'+fonts.css);return;}
  if(r.url==='/action'){let body='';for await(const part of r)body+=part;const data=JSON.parse(body);const state=actions.reset();const result=await actions.invoke(data.name,...(data.id?[data.id]:[]),actions.form(Object.fromEntries(data.entries)));s.setHeader('Content-Type','application/json');s.end(JSON.stringify({result,record:state.record,writes:state.writes}));return;}
  s.end(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><body><main id="root"></main><script>window.f={view:'detail',product:{},reports:[]}</script><script src="/fixture.js"></script></body></html>`);
  }catch(e){s.statusCode=500;s.end(String(e));}});
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
  const origin=`http://127.0.0.1:${(server.address() as any).port}`;
  let cases=0;const measurements:any[]=[];const failures:any[]=[];const pass=(name:string)=>{cases++;console.log('PASS '+cases+' '+name)};
- try{for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]] as const){
- const browser=await engine.launch({headless:true});
- try{const page=await browser.newPage();const errors:string[]=[];page.on('pageerror',(e:any)=>errors.push(String(e)));
+ // GitHub solo trae Chrome. En una maquina con WebKit de Playwright: TEST_BROWSER=webkit.
+ const motores=process.env.TEST_BROWSER==='webkit'?[['chromium',chromium],['webkit',webkit]] as const:[['chromium',chromium]] as const;
+ try{for(const [engineName,engine] of motores){
+ const browser=await engine.launch(engineName==='chromium'?{channel:'chrome',headless:true,args:['--font-render-hinting=none']}:{headless:true});
+ try{
+ // Como en un telefono: densidad 2x y letras sin ajustar a la reticula. Si no, Chrome en Linux redondea el ancho de cada
+ // letra, y «paquetería» (72.9 px con Inter) no entra en su celda de 75 px a 360 px.
+ const page=await browser.newPage({deviceScaleFactor:2});const errors:string[]=[];page.on('pageerror',(e:any)=>errors.push(String(e)));
  await page.goto(origin);await expect(page.locator('#mobile h1')).toHaveText('Producto de prueba');
+ await page.evaluate(families=>Promise.all(families.map(f=>document.fonts.load(`600 14px "${f}"`))),fonts.families);
  for(const [width,theme] of [[375,'light'],[375,'dark'],[390,'light'],[390,'dark'],[1280,'light'],[1280,'dark']] as const){
  await page.setViewportSize({width,height:900});
  for(let i=0;i<4;i++){
@@ -129,14 +138,18 @@ async function main(){
  }
  await page.evaluate(()=>{document.documentElement.style.fontSize='';});
  // ENTREGA shows the seller's option as is, next to condition and color: no word may break on a narrow phone.
+ // Un telefono pinta la barra de desplazamiento encima; aqui quitaba 10 px y las celdas de 360 quedaban de 72.5 en vez de 75.
+ await page.addStyleTag({content:'*{scrollbar-width:none!important}'});
  for(const width of [320,344,360,375]){
- await page.setViewportSize({width,height:900});const broken:string[]=[];
+ await page.setViewportSize({width,height:900});const broken:string[]=[];assert.equal(await page.evaluate(()=>document.documentElement.clientWidth),width);
  for(const label of [...DELIVERY_OPTIONS.map(o=>o.label),...['pickup','envio','ambos'].map(v=>textoDeEntrega(v)!)]){
  await page.evaluate(deliveryLabel=>(window as any).f.mount({view:'detail',deliveryLabel,product:{tipo:'producto',descripcion:'',estado:'como_nuevo',color:'Verde'}}),label);
  await expect(page.locator('#mobile').getByText(label,{exact:true})).toBeVisible();
+ await page.evaluate(()=>document.fonts.ready);
  broken.push(...await page.locator('#mobile .grid.product-card-custom').evaluate(brokenWords));
  }
- assert.deepEqual(broken,[],`${width}px`);pass(`${engineName} ${width}px delivery options keep their words whole`);
+ const cells=await page.locator('#mobile .grid.product-card-custom > div').evaluateAll(els=>els.map(e=>e.getBoundingClientRect().width));
+ assert.deepEqual(broken,[],`${width}px, celdas de ${cells.join(' y ')}`);pass(`${engineName} ${width}px delivery options keep their words whole`);
  }
  await page.evaluate(()=>{delete (window as any).f.deliveryLabel;});
  await page.setViewportSize({width:390,height:900});

@@ -152,6 +152,16 @@ test("formulario: la foto de referencia se sube ya preparada, en JPG", async () 
   assert.equal(formulario.creada.llamadas.length, 1);
 });
 
+test("formulario: una foto de más de 5 MB pasa, como en una publicación", async () => {
+  const deCelular = new File([new Uint8Array(6 * 1024 * 1024)], "IMG_0043.jpg", { type: "image/jpeg" });
+  const formulario = await abrirFormulario(async () => jpg(1200, 900));
+  await formulario.llenar(deCelular);
+  await formulario.publicar();
+  assert.doesNotMatch(textoDe(formulario.pantalla.arbol()), /5 MB/);
+  assert.equal(formulario.subidas.llamadas.length, 1);
+  assert.equal(formulario.creadas.llamadas.length, 1);
+});
+
 test("formulario: si la foto no se puede preparar no se sube nada y se dice por que", async () => {
   const formulario = await abrirFormulario(async () => { throw new Error("No pudimos decodificar esta foto. Prueba con otro JPG, PNG o WebP."); });
   await formulario.llenar(new File([new Uint8Array(8)], "rota.jpg", { type: "image/jpeg" }));

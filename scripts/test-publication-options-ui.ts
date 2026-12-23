@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { abrir, motores } from "./lib/navegador.mjs";
 
 const web = path.resolve("apps/web");
 const req = createRequire(path.join(web, "package.json"));
@@ -41,8 +42,8 @@ async function main() {
   const { css } = await postcss([req("@tailwindcss/postcss")({ base: web })]).process(readFileSync(cssFile, "utf8"), { from: cssFile });
   let passed=0;
   const screenshots = process.env.PUBLICATION_SCREENSHOTS;
-  for (const [name, engine] of [["chromium",chromium],["webkit",webkit]] as const) {
-    const browser = await engine.launch({headless:true});
+  for (const [name, engine] of motores({ chromium, webkit })) {
+    const browser = await abrir(engine);
     try {
       for (const width of [375,900]) for(const dark of [false,true]) {
         if(screenshots && (name!=='chromium'||width!==375)) continue;

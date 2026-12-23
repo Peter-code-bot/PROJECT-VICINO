@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { loadChatTestFonts } from "./lib/venta-chat-test-fonts.mjs";
+import { abrir, motor } from "./lib/navegador.mjs";
 const web=fileURLToPath(new URL("../apps/web",import.meta.url));
 const req=createRequire(path.join(web,"package.json"));
 const esbuild=req(req.resolve("esbuild",{paths:[req.resolve("tsx")]}));
@@ -27,7 +29,9 @@ const mocks:Record<string,string>={
 
  "@/components/shared/filtro-categorias-drawer":`import React from 'react';export function FiltroCategoriasDrawer({onAplicar}){return <div><button onClick={()=>onAplicar(['comida'])}>Filtro Comida</button><button onClick={()=>onAplicar(['hogar'])}>Filtro Hogar</button></div>}`,
  "@/components/layout/session-data-provider":`import React,{useState,useCallback} from 'react';export function useSessionUI(key,initial){const [value,setValue]=useState(()=>window.f.cache.get(key)??initial);return [value,useCallback(next=>{window.f.cache.set(key,next);setValue(next)},[key])]}`,
- "@/lib/supabase/client":`export function createClient(){return {auth:{getUser:async()=>({data:{user:{id:'30000000-0000-4000-8000-000000000001'}}})},storage:{from:()=>({upload:async()=>{window.f.uploads++;return {error:null}},remove:async()=>{window.f.removals++;return {error:null}},getPublicUrl:path=>({data:{publicUrl:'https://requests-fixture.invalid/storage/v1/object/public/product-media/'+path}})})},rpc:async(name,args)=>{
+ "@/lib/observability/reportar":"export const reportarError=()=>{};export const reportarMensaje=()=>{};",
+ // `from` solo lo usa la fila de oportunidades: esta cuenta no vende, asi que no sale.
+ "@/lib/supabase/client":`const vacia=new Proxy({},{get:(_,paso)=>paso==='then'?undefined:paso==='throwOnError'?async()=>({data:[],error:null}):()=>vacia});export function createClient(){return {from:()=>vacia,auth:{getUser:async()=>({data:{user:{id:'30000000-0000-4000-8000-000000000001'}}})},storage:{from:()=>({upload:async()=>{window.f.uploads++;return {error:null}},remove:async()=>{window.f.removals++;return {error:null}},getPublicUrl:path=>({data:{publicUrl:'https://requests-fixture.invalid/storage/v1/object/public/product-media/'+path}})})},rpc:async(name,args)=>{
   const call={name,args,settled:false};window.f.calls.push(call);const cat=args.cat_slug??null;
   const catalog=name==='nearby_request_categories';
   const fail=catalog?window.f.failCatalog:window.f.failCategory===cat;
@@ -47,8 +51,10 @@ const fixture=`import React,{useState} from 'react';import {createRoot} from 're
  window.f.router={push:(url,opts)=>{history.pushState(null,'',url);dispatchEvent(new Event('fixture-navigation'));if(opts?.scroll!==false)scrollTo(0,0)},replace:url=>{history.replaceState(null,'',url);dispatchEvent(new Event('fixture-navigation'))}};
  createRoot(document.getElementById('root')).render(<App/>);`;
 const bundle=await esbuild.build({stdin:{contents:fixture,loader:"tsx",resolveDir:web},bundle:true,write:false,platform:"browser",format:"iife",jsx:"automatic",tsconfig:path.join(web,"tsconfig.json"),define:{"process.env.NODE_ENV":'"production"',"process.env":"{}"},plugins:[{name:"request-fixtures",setup(b:any){b.onResolve({filter:/.*/},(a:any)=>Object.hasOwn(mocks,a.path)?{path:a.path,namespace:"mock"}:undefined);b.onLoad({filter:/.*/,namespace:"mock"},(a:any)=>({contents:mocks[a.path],loader:"tsx",resolveDir:web}));if(baseline)b.onLoad({filter:/solicitudes-feed\.tsx$/},()=>({contents:execFileSync('git',['show',baselineRef+':apps/web/components/solicitudes/solicitudes-feed.tsx'],{cwd:path.join(web,'../..'),encoding:'utf8'}),loader:'tsx',resolveDir:path.join(web,'components/solicitudes')}));}}]});
-const postcss=createRequire(req.resolve("@tailwindcss/postcss"))("postcss");const {css}=await postcss([req("@tailwindcss/postcss")({base:web})]).process(readFileSync(path.join(web,"app/globals.css"),"utf8"),{from:path.join(web,"app/globals.css")});
-const browser=await(process.env.TEST_BROWSER==='webkit'?webkit:chromium).launch({headless:true});
+const postcss=createRequire(req.resolve("@tailwindcss/postcss"))("postcss");const {css:appCss}=await postcss([req("@tailwindcss/postcss")({base:web})]).process(readFileSync(path.join(web,"app/globals.css"),"utf8"),{from:path.join(web,"app/globals.css")});
+// Con las letras de la app: con las del sistema, un precio largo no cabe en su tarjeta.
+const {css:fontCss}=await loadChatTestFonts(web);const css=appCss+"\n"+fontCss;
+const browser=await abrir(motor({ chromium, webkit }));
 try{for(const width of [375,1280]){
 const context=await browser.newContext({viewport:{width,height:812}});const page=await context.newPage();page.setDefaultTimeout(8000);const errors:string[]=[];page.on('pageerror',(e:Error)=>{errors.push(e.message);console.error('Browser error:',e.message)});
 await context.addInitScript(`window.__name=(target)=>target;const params=new URLSearchParams(location.search);const categories=[{slug:'comida',nombre:'Comida'},{slug:'hogar',nombre:'Hogar'},{slug:'tecnologia',nombre:'Tecnología'},...Array.from({length:5},(_,i)=>({slug:'extra-'+i,nombre:'Extra '+i}))];window.f={cache:new Map(),calls:[],pending:[],hold:params.has('holdZone')?{lat:17.99}:null,account:'fixture-user',categories,createCalls:[],createMode:'uncertain',uploads:0,removals:0,failCatalog:params.has('failCatalog'),failCategory:params.get('simulateFailure')??'never',rows:Array.from({length:30},(_,index)=>{const n=60-index;return {id:'30000000-0000-4000-8000-'+String(n).padStart(12,'0'),title:'Solicitud '+n,description:'Necesito ayuda para el hogar',budget_estimated:800,image_url:null,status:'open',buyer_id:'buyer',expires_at:'2099-01-01T00:00:00Z',created_at:'2026-10-01T00:00:00Z',distance_meters:400,buyer_profile:{nombre:'Vecino',avatar_url:null},response_count:0,categories:index===29?[categories[2]]:categories.filter(category=>category.slug!=='tecnologia')}})};if(params.has('noObserver'))window.IntersectionObserver=undefined;`);

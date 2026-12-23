@@ -109,7 +109,10 @@ export function ReviewTabs({ received, given, pending }: ReviewTabsProps) {
               );
             })
           ) : (
-            <p className="text-sm text-[color:var(--fg-muted)] py-8 text-center">Sin reseñas recibidas</p>
+            <div className="py-8 text-center text-sm text-[color:var(--fg-muted)]">
+              <p>Sin reseñas recibidas</p>
+              <p className="mt-1">Quien te compre podrá calificarte cuando confirmen una venta.</p>
+            </div>
           )}
         </div>
       )}

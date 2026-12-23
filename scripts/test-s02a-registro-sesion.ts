@@ -12,6 +12,8 @@ const require = createRequire(new URL("../apps/web/package.json", import.meta.ur
 const esbuild = require(require.resolve("esbuild", { paths: [require.resolve("tsx")] }));
 const { NextRequest } = require("next/server");
 const { AuthApiError } = require("@supabase/supabase-js");
+/** Fuera de una petición de Next, `after` lanza. Lo que se deja para después de contestar no cambia el destino ni las cookies. */
+const requerir = (id: string) => (id === "next/server" ? { ...require(id), after: () => {} } : require(id));
 const web = fileURLToPath(new URL("../apps/web", import.meta.url));
 const copies = new Map<string, string>();
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -37,7 +39,9 @@ function fixture(options: any = {}) {
     eval: async (_script: string, [key]: string[], [owner]: string[]) => leases.get(key) === owner ? Number(leases.delete(key)) : 0,
   };
   if (options.next) cookies.set("vicino_onboarding_next", options.next);
-  return { calls, rateKeys, authCalls, cookies, leases, lockRedis, onLookup: options.onLookup, rpcCalls: [] as unknown[], lookup: options.lookup ?? { data: false, error: null }, rate: options.rate ?? { ok: true }, client: { rpc: (name: string) => name === "mi_perfil"
+  return { calls, rateKeys, authCalls, cookies, leases, lockRedis, onLookup: options.onLookup, rpcCalls: [] as unknown[], lookup: options.lookup ?? { data: false, error: null }, rate: options.rate ?? { ok: true }, client: { rpc: (name: string) => name === "estado_confirmacion_legal"
+    ? Promise.resolve({ data: { confirmed: options.confirmada ?? true, documents: ["terminos", "aviso"].map(documento => ({ documento, version: "1", confirmada: options.confirmada ?? true })) }, error: null })
+    : name === "mi_perfil"
     ? { select: () => ({ maybeSingle: async () => ({ data: { es_vendedor: options.vendor ?? false, has_seen_onboarding: options.hasSeen ?? true }, error: null }) }) }
     : Promise.resolve(options.onboarding ?? { error: null }), auth: {
     getUser: async () => {
@@ -91,7 +95,7 @@ async function load(file: string, state: ReturnType<typeof fixture>) {
     copies.set(file, output.outputFiles[0].text);
   }
   const module = { exports: {} as any };
-  const context = vm.createContext({ module, exports: module.exports, require, state, URL, URLSearchParams, Headers, Request, Response, AbortSignal, atob, TextDecoder, Date: (state as any).clock ?? Date,
+  const context = vm.createContext({ module, exports: module.exports, require: requerir, state, URL, URLSearchParams, Headers, Request, Response, AbortSignal, atob, TextDecoder, Date: (state as any).clock ?? Date,
     process: { env: { UPSTASH_REDIS_REST_URL: "https://synthetic.invalid", UPSTASH_REDIS_REST_TOKEN: "synthetic", NEXT_PUBLIC_SUPABASE_URL: "https://synthetic.invalid", NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic", NEXT_PUBLIC_SITE_URL: "https://app.invalid" } },
     fetch: () => { throw new Error("NETWORK_FORBIDDEN"); }, console: { ...console, error: () => {} },
   });
@@ -304,6 +308,18 @@ test("callback real conserva recuperación y rechaza destinos externos/circulare
     assert.equal(response.status, 303); assert.equal(response.headers.get("location"), `https://app.invalid${expected}`);
     assert.equal(response.headers.get("cache-control"), "private, no-store");
   }
+});
+test("sin confirmar los documentos, el callback y el middleware pasan por /confirmar-cuenta sin perder el destino", async () => {
+  const sinConfirmar = () => fixture({ user: { id: "synthetic" }, confirmada: false });
+  const callback = await load("app/auth/callback-server/route.ts", sinConfirmar());
+  for (const [next, expected] of [["/buscar?q=mesa", "/confirmar-cuenta?next=%2Fbuscar%3Fq%3Dmesa"], ["//evil.invalid", "/confirmar-cuenta?next=%2F"], ["/reset-password?next=%2Fbuscar", "/reset-password?next=%2Fbuscar"]]) {
+    const response = await callback.GET(new Request(`https://app.invalid/auth/callback-server?code=synthetic&next=${encodeURIComponent(next)}`));
+    assert.equal(response.headers.get("location"), `https://app.invalid${expected}`);
+  }
+  const middleware = await load("lib/supabase/middleware.ts", sinConfirmar());
+  const response = await middleware.updateSession(new NextRequest("https://app.invalid/buscar?q=mesa"));
+  assert.equal(response.headers.get("location"), "https://app.invalid/confirmar-cuenta?next=%2Fbuscar%3Fq%3Dmesa");
+  assert.equal(response.cookies.get("synthetic-refresh")?.value, "refreshed");
 });
 test("enlace de registro nuevo conserva producto y descarta next externo", async () => {
   const f = fixture(); const action = await load("app/(auth)/actions.ts", f);

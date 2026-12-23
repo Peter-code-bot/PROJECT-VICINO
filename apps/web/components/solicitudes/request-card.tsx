@@ -32,11 +32,13 @@ export function formatRequestDistance(meters: number): string {
   return rounded < 1000 ? `${rounded} m` : `${(rounded / 1000).toFixed(1)} km`;
 }
 
-export function RequestCard({ data, category, onNavigate }: {
+export function RequestCard({ data, category, onNavigate, accion }: {
   data: RequestCardData | RequestCardPreviewData;
   /** The row's category is context, never an invented primary category. */
   category?: { slug: string; nombre: string };
   onNavigate?: () => void;
+  /** Lo que se puede hacer al abrirla, como boton al pie. Toda la tarjeta lleva al mismo sitio. */
+  accion?: string;
 }) {
   const pathname = usePathname();
   const search = useSearchParams();
@@ -81,6 +83,7 @@ export function RequestCard({ data, category, onNavigate }: {
           <span suppressHydrationWarning className="inline-flex min-w-0 items-center gap-1 truncate"><Clock className="h-3 w-3 shrink-0" aria-hidden="true" />{data.created_at ? formatRelativeTime(data.created_at) : "Reciente"}</span>
           {responses !== null && <span className="inline-flex shrink-0 items-center gap-1" aria-label={`${responses} ${responses === 1 ? "oferta" : "ofertas"}`}><MessageSquare className="h-3 w-3" aria-hidden="true" />{responses > 999 ? new Intl.NumberFormat("es-MX", { notation: "compact", maximumFractionDigits: 1 }).format(responses) : responses} {responses === 1 ? "oferta" : "ofertas"}</span>}
         </div>
+        {accion && <span className="mt-2.5 flex h-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{accion}</span>}
       </div>
     </Link>
   );
