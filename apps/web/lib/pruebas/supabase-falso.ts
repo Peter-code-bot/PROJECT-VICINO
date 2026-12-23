@@ -56,6 +56,11 @@ function respuesta(status: number, body: unknown, cabeceras: Record<string, stri
   });
 }
 
+/** El `rpc` de un cliente hecho a mano, en una base que todavia no tiene ninguna funcion. */
+export const sinFunciones = () => ({
+  single: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function in the schema cache" } }),
+});
+
 /** El error que manda PostgREST 12 cuando `.single()` no recibe exactamente una fila. */
 export function errorNoEsUnaFila(filas: number) {
   return {

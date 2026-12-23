@@ -54,6 +54,9 @@ export function noPudimosCargar(nombre: string): string {
   return `No pudimos cargar los chats de ${nombre}. Reintentando.`;
 }
 
+/** Al final de la lista, si no llego lo que sigue. Debajo va «Reintentar». */
+export const NO_LLEGARON_MAS_CHATS = "No pudimos cargar más chats. Inténtalo de nuevo.";
+
 /** La cuenta del chat abierto ya no esta en la boveda del telefono. */
 export const CUENTA_YA_NO_ESTA = "Esa cuenta ya no está en este dispositivo.";
 

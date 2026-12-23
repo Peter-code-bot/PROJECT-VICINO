@@ -11,7 +11,8 @@ import test from "node:test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { sendMessageSchema } from "@vicino/shared";
 import type { Database } from "@/types/database.types";
-import { cargarReal, sentryEspia } from "../../pruebas/cargar-real";
+import { buscarElementos, cargarReal, sentryEspia } from "../../pruebas/cargar-real";
+import { crearSupabaseFalso } from "../../pruebas/supabase-falso";
 import { enviarMensaje, prevalidarTexto, type EntradaEnviar } from "./enviar";
 import { ocultarChat } from "./ocultar";
 import { mensajesAnteriores } from "./anteriores";
@@ -433,13 +434,33 @@ test("anteriores: un chat que la RLS no deja ver devuelve «Chat no encontrado»
 
 // --- no leidos ----------------------------------------------------------------
 
+test("contarNoLeidos: la base suma los mensajes, en una sola consulta", async () => {
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(() => Response.json({ chats: 2, mensajes: 9 }), peticiones);
+
+  assert.deepEqual(await contarNoLeidos({ supabase, userId: A }), { count: 9, userId: A, error: null });
+  assert.deepEqual(rutas(peticiones), ["POST /rest/v1/rpc/mis_chats_sin_leer"]);
+});
+
+test("contarNoLeidos: si la base falla da 0 con el error fijo, sin preguntar otra vez", async () => {
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso(() => errorPostgrest(500, { code: "XX000", message: "sintetico: falla" }), peticiones);
+
+  assert.deepEqual(await contarNoLeidos({ supabase, userId: A }), { count: 0, userId: A, error: "No se pudo actualizar el contador" });
+  assert.equal(peticiones.length, 1);
+});
+
+/** La base que todavia no tiene la funcion que suma. */
+const sinLaFuncion = (responder: (url: URL) => Response) => (url: URL) =>
+  url.pathname.includes("/rpc/") ? errorPostgrest(404, { code: "PGRST202", message: "sintetico: no existe" }) : responder(url);
+
 test("contarNoLeidos: si falla cualquiera de los dos lados da 0 con el error fijo", async () => {
   for (const fallaEl of ["no_leidos_comprador", "no_leidos_vendedor"]) {
-    const supabase = clienteFalso((url) =>
+    const supabase = clienteFalso(sinLaFuncion((url) =>
       url.searchParams.get("select") === fallaEl
         ? errorPostgrest(500, { code: "XX000", message: "sintetico: falla" })
         : Response.json([{ no_leidos_comprador: 5, no_leidos_vendedor: 5 }]),
-    );
+    ));
 
     const resultado = await contarNoLeidos({ supabase, userId: A });
 
@@ -447,22 +468,50 @@ test("contarNoLeidos: si falla cualquiera de los dos lados da 0 con el error fij
   }
 });
 
-test("contarNoLeidos suma los dos lados", async () => {
+test("contarNoLeidos: si la base todavia no tiene la funcion, suma los dos lados", async () => {
   const peticiones: Peticion[] = [];
   const supabase = clienteFalso(
-    (url) =>
+    sinLaFuncion((url) =>
       url.searchParams.get("select") === "no_leidos_comprador"
         ? Response.json([{ no_leidos_comprador: 2 }, { no_leidos_comprador: null }, { no_leidos_comprador: 3 }])
-        : Response.json([{ no_leidos_vendedor: 4 }]),
+        : Response.json([{ no_leidos_vendedor: 4 }])),
     peticiones,
   );
 
   const resultado = await contarNoLeidos({ supabase, userId: A });
 
   assert.deepEqual(resultado, { count: 9, userId: A, error: null });
-  assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats", "GET /rest/v1/chats"]);
+  assert.deepEqual(rutas(peticiones), ["POST /rest/v1/rpc/mis_chats_sin_leer", "GET /rest/v1/chats", "GET /rest/v1/chats"]);
   const parametros = (select: string) =>
     Object.fromEntries(peticiones.find(({ url }) => url.searchParams.get("select") === select)?.url.searchParams ?? []);
   assert.deepEqual(parametros("no_leidos_comprador"), { select: "no_leidos_comprador", comprador_id: `eq.${A}` });
   assert.deepEqual(parametros("no_leidos_vendedor"), { select: "no_leidos_vendedor", vendedor_id: `eq.${A}` });
+});
+
+test("el globo con el que abre la app sale de contarNoLeidos, y si falla empieza en cero", async () => {
+  const ChatUnreadProvider = () => null;
+  for (const [contesta, esperado] of [[{ status: 200, body: [{ chats: 2, mensajes: 9 }] }, 9], [{ status: 500, body: { code: "XX000", message: "falla" } }, 0]] as const) {
+    const { cliente, peticiones } = crearSupabaseFalso({
+      usuario: { id: A },
+      rpc: {
+        mis_chats_sin_leer: () => contesta,
+        mi_perfil: () => ({ status: 200, body: [{ nombre: "Ana", has_seen_onboarding: true }] }),
+        avisos_legales_pendientes: () => ({ status: 200, body: [] }),
+      },
+    });
+    const { default: Marco } = await cargarReal<{ default: (p: { children: null }) => Promise<unknown> }>("app/(marketplace)/layout.tsx", {
+      stubs: {
+        "@sentry/nextjs": sentryEspia(),
+        "next/headers": { cookies: async () => ({ get: () => undefined }), headers: async () => new Headers({ "x-vicino-legal-confirmed": A }) },
+        "@/lib/supabase/server": { createClient: async () => cliente },
+        "@/components/layout/chat-unread-provider": { ChatUnreadProvider },
+      },
+      aislarEntrada: { reales: ["react", "@vicino/shared", "@/lib/navigation/rutas-legales", "@/lib/auth/confirmacion-legal", "@/lib/chat/nucleos/no-leidos"] },
+    });
+
+    const [globo] = buscarElementos(await Marco({ children: null }), ChatUnreadProvider);
+
+    assert.equal(globo?.props?.initialCount, esperado);
+    assert.ok(!peticiones.some(({ recurso }) => recurso === "chats"), "no lee la tabla de chats");
+  }
 });

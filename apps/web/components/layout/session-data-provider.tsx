@@ -178,7 +178,7 @@ export function useSessionData<T>(key: string, seed?: SessionSeed<T>) {
   const shown: Snapshot<T> = value.data === undefined && seed && cache.active
     ? { data: seed.value, updatedAt: 0, pending: false }
     : value;
-  return { ...shown, retry: () => cache.load(key, true), mutate: (update: (data: T) => T) => cache.mutate(key, update), userId: cache.userId };
+  return { ...shown, retry: () => cache.load(key, true), mutate: (update: (data: T) => T) => cache.mutate(key, update), extend: (base: T, value: T, url: string) => cache.extend(key, base, value, url), userId: cache.userId };
 }
 const subscribeLocation = (listener: () => void) => {
   window.addEventListener("vicino_location_updated", listener);

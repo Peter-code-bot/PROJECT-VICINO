@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
-import { listaDeChats } from "./lista-core";
+import { chatsDeClientes, listaDeChats, masChats, unirChats, type ChatDeLista } from "./lista-core";
 
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
@@ -26,13 +26,14 @@ const COLUMNAS_LISTA =
 interface Peticion {
   metodo: string;
   url: URL;
+  cuerpo?: unknown;
 }
 
 /** supabase-js real: cada peticion queda en `peticiones` y la contesta `responder`. */
 function clienteFalso(responder: (url: URL) => Response, peticiones: Peticion[] = []): SupabaseClient<Database> {
   const transporte: typeof fetch = async (entrada, init) => {
     const url = new URL(entrada instanceof Request ? entrada.url : entrada);
-    peticiones.push({ metodo: init?.method ?? "GET", url });
+    peticiones.push({ metodo: init?.method ?? "GET", url, cuerpo: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
     return responder(url);
   };
   return createClient<Database>("https://sintetico.supabase.invalid", "anon-sintetica", {
@@ -97,6 +98,7 @@ test("devuelve solo los visibles de su lado", async () => {
     lista.value.visibleChats.map((chat) => chat.id),
     ["compra-visible", "venta-visible"],
   );
+  assert.equal(lista.value.siguiente, null, "vino entera");
 });
 
 test("cada chat lleva su ultimo mensaje ya en texto, sin el que borro esta cuenta ni lo que no se pinta", async () => {
@@ -173,4 +175,114 @@ test("si la consulta falla, rechaza en vez de devolver una lista vacia", async (
   );
 
   await assert.rejects(listaDeChats({ supabase, userId: A }));
+});
+
+// --- por páginas (mis_chats, 20261227000600) ----------------------------------
+
+const CORTE = { fecha: "2026-12-01T00:00:00.123456+00:00", id: "10000000-0000-4000-8000-000000000030", desde: "2026-12-02T09:00:00.654321+00:00" };
+const MENSAJE = { autor_id: A, texto: "Va", attachments: [], message_type: "user_text", created_at: "2026-12-01T10:00:00+00:00" };
+
+/** Un chat como lo da mis_chats: sin las marcas de borrado, que se quedan en la base. */
+function deLaPagina(id: string, cambios: object = {}) {
+  const { deleted_at_comprador, deleted_at_vendedor, ...chat } = fila(id, A, false, false);
+  assert.deepEqual([deleted_at_comprador, deleted_at_vendedor], [null, null]);
+  return { ...chat, ...cambios };
+}
+const pagina = (cambios: object = {}) => () => Response.json({ de: A, chats: [deLaPagina("uno", { messages: [MENSAJE] }), deLaPagina("dos")], siguiente: CORTE, ...cambios });
+const pedidas = (peticiones: Peticion[]) => peticiones.map(({ metodo, url }) => `${metodo} ${url.pathname}`);
+
+test("por páginas: una sola consulta, con cuántos leídos se quieren", async () => {
+  const peticiones: Peticion[] = [];
+  const lista = await listaDeChats({ supabase: clienteFalso(pagina(), peticiones), userId: A }, 30);
+
+  assert.deepEqual(pedidas(peticiones), ["POST /rest/v1/rpc/mis_chats"]);
+  assert.deepEqual(peticiones[0]!.cuerpo, { p_limite: 30 });
+  assert.deepEqual([lista.userId, lista.value.userId], [A, A]);
+  assert.deepEqual(lista.value.visibleChats.map(({ id, ultimo_mensaje }) => [id, ultimo_mensaje]), [["uno", "Tú: Va"], ["dos", null]]);
+  assert.ok(!("messages" in lista.value.visibleChats[0]!));
+  assert.deepEqual(lista.value.siguiente, CORTE);
+});
+
+test("si la base todavía no tiene la función, sale la lista entera, igual que sin páginas", async () => {
+  const peticiones: Peticion[] = [];
+  const contestar = (url: URL) => url.pathname.includes("/rpc/") ? falla("PGRST202", 404) : Response.json([fila("uno", A, false, false), fila("oculto", A, true, false)]);
+  const supabase = clienteFalso(contestar, peticiones);
+
+  const lista = await listaDeChats({ supabase, userId: A }, 30);
+
+  assert.deepEqual(pedidas(peticiones), ["POST /rest/v1/rpc/mis_chats", "GET /rest/v1/chats"]);
+  assert.deepEqual(lista, await listaDeChats({ supabase, userId: A }));
+  assert.deepEqual([lista.value.visibleChats.map(({ id }) => id), lista.value.siguiente], [["uno"], null]);
+});
+
+for (const code of ["42501", "57014"]) {
+  test(`si la función no puede contestar (${code}), sale la lista entera sin el último mensaje, sin volver a pedirlo`, async () => {
+    const peticiones: Peticion[] = [];
+    const supabase = clienteFalso((url) => {
+      if (url.pathname.includes("/rpc/")) return falla(code);
+      const chat: Partial<ReturnType<typeof fila>> = fila("uno", A, false, false);
+      delete chat.messages;
+      return Response.json([chat]);
+    }, peticiones);
+
+    const { value } = await listaDeChats({ supabase, userId: A }, 30);
+
+    assert.deepEqual(value.visibleChats.map(({ id, ultimo_mensaje }) => [id, ultimo_mensaje]), [["uno", null]]);
+    assert.equal(value.siguiente, null);
+    assert.deepEqual(peticiones.slice(1).map(conMensajes), [false]);
+  });
+}
+
+for (const [motivo, contestar] of [
+  ["la red", () => { throw new TypeError("fetch failed"); }], ["la sesion", () => falla("PGRST301", 401)], ["la base", () => falla("XX000")],
+] as const) {
+  test(`por páginas, si falla ${motivo} rechaza: ni otra consulta ni una lista vacía`, async () => {
+    const peticiones: Peticion[] = [];
+    const ctx = { supabase: clienteFalso(contestar, peticiones), userId: A };
+    await assert.rejects(listaDeChats(ctx, 30));
+    await assert.rejects(masChats(ctx, CORTE));
+    assert.ok(peticiones.every(({ url }) => url.pathname === "/rest/v1/rpc/mis_chats"));
+  });
+}
+
+test("la que sigue se pide desde el corte que dio la base, sin tocarlo", async () => {
+  const peticiones: Peticion[] = [];
+  const siguiente = await masChats({ supabase: clienteFalso(pagina({ siguiente: null }), peticiones), userId: A }, CORTE);
+
+  assert.deepEqual(peticiones[0]!.cuerpo, { p_limite: 30, p_antes_de: CORTE.fecha, p_antes_de_id: CORTE.id, p_desde: CORTE.desde });
+  assert.deepEqual(siguiente.visibleChats.map(({ id, ultimo_mensaje }) => [id, ultimo_mensaje]), [["uno", "Tú: Va"], ["dos", null]]);
+  assert.equal(siguiente.siguiente, null);
+});
+
+test("si la base ya no tiene la función cuando se pide la que sigue, llega la lista entera", async () => {
+  const supabase = clienteFalso((url) => url.pathname.includes("/rpc/") ? falla("PGRST202", 404) : Response.json([fila("uno", A, false, false), fila("dos", A, false, false)]));
+  const { visibleChats, siguiente } = await masChats({ supabase, userId: A }, CORTE);
+  assert.deepEqual([visibleChats.map(({ id }) => id), siguiente], [["uno", "dos"], null]);
+});
+
+test("los de unos clientes se piden todos de una vez", async () => {
+  const peticiones: Peticion[] = [];
+  const chats = await chatsDeClientes({ supabase: clienteFalso(pagina(), peticiones), userId: A }, [B, C]);
+
+  assert.deepEqual(peticiones.map(({ cuerpo }) => cuerpo), [{ p_limite: 1000, p_clientes: [B, C] }]);
+  assert.deepEqual(chats.map(({ id }) => id), ["uno", "dos"]);
+});
+
+test("si en este navegador ya entró otra cuenta, su lista no se enseña como si fuera de esta", async () => {
+  for (const de of [B, null]) {
+    const ctx = { supabase: clienteFalso(pagina({ de })), userId: A };
+    for (const pedir of [listaDeChats(ctx, 30), masChats(ctx, CORTE), chatsDeClientes(ctx, [C])]) await assert.rejects(pedir, /otra cuenta/);
+  }
+});
+
+test("al unir dos páginas nadie sale dos veces, gana la copia que llegó y el orden es el de la base", () => {
+  const chat = (id: string, updated_at: string | null, ultimo_mensaje = "antes") => ({ id, updated_at, ultimo_mensaje }) as ChatDeLista;
+  const actuales = [chat("c", "2026-12-03T00:00:00+00:00"), chat("b", "2026-12-02T00:00:00.000002+00:00"), chat("a", "2026-12-01T00:00:00+00:00")];
+  const llegaron = [chat("a", "2026-12-04T00:00:00+00:00", "ahora"), chat("d", "2026-12-02T00:00:00.000001+00:00"), chat("e", "2026-12-02T00:00:00.000001+00:00"), chat("f", null)];
+
+  const juntos = unirChats(actuales, llegaron);
+
+  assert.deepEqual(juntos.map(({ id }) => id), ["f", "a", "c", "b", "e", "d"]);
+  assert.equal(juntos.find(({ id }) => id === "a")!.ultimo_mensaje, "ahora");
+  assert.deepEqual(actuales.map(({ id }) => id), ["c", "b", "a"], "sin tocar lo que ya habia");
 });

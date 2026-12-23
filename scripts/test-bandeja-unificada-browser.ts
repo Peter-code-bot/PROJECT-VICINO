@@ -52,7 +52,8 @@
  * WHAT IT DEPENDS ON. It bundles real sources from strings that tsc does not
  * check. Whoever changes any of these must run it:
  *   - components/chat/bandeja-unificada.tsx: props activa, chatsDeActiva,
- *     externasDeActiva, alOcultarDeActiva, alVencida and vacio; the texts «No pudimos cargar los
+ *     externasDeActiva, alOcultarDeActiva, alVencida and vacio (masDeActiva is optional:
+ *     here every list is complete); the texts «No pudimos cargar los
  *     chats de <cuenta>. Reintentando.», «Cargando tus chats», «Para <cuenta> · »,
  *     «Chat general»; the role=group aria-label «Filtrar por cuenta»;
  *   - app/(marketplace)/chat/chat-item-card.tsx (its ./actions import is replaced
@@ -62,7 +63,9 @@
  *     revision } (a Map of userId to a counter);
  *   - lib/cuentas (boveda key vicino_cuentas_v1, llavero, candado, puertos,
  *     sesion-aislada) and lib/chat/cargar-lista-de-cuenta.ts;
- *   - the endpoints it fakes: PostgREST /rest/v1/chats and /auth/v1/token;
+ *   - the endpoints it fakes: PostgREST /rest/v1/rpc/mis_chats (20261227000600) and
+ *     /auth/v1/token. A T18B_BASE older than that function asks for /rest/v1/chats,
+ *     which is no longer faked;
  *   - the module paths it replaces by string: next/navigation, next/link,
  *     next/image and @sentry/nextjs (captureException and captureMessage are kept
  *     in window.__sentry; getClient answers, or lib/observability/reportar would
@@ -223,8 +226,10 @@ async function main() {
     if (!condicion) fallos.push(`${caso}: ${detalle}`);
   }
 
-  const OK_B = () => ({ status: 200, contentType: "application/json", body: JSON.stringify(DE_B) });
-  const VACIA = () => ({ status: 200, contentType: "application/json", body: "[]" });
+  // Lo que contesta mis_chats: la lista entera de B, sin otra pagina.
+  const contesta = (chats) => ({ status: 200, contentType: "application/json", body: JSON.stringify({ de: B, chats, siguiente: null }) });
+  const OK_B = () => contesta(DE_B);
+  const VACIA = () => contesta([]);
   const CAIDA = () => ({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "XX000", details: null, hint: null, message: "fallo sintetico" }) });
 
   /**
@@ -264,7 +269,7 @@ async function main() {
         authPeticiones.push(url.pathname);
         return ruta.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "invalid_grant", error_description: "Invalid Refresh Token: Refresh Token Not Found" }) });
       }
-      if (url.origin === SUPABASE && url.pathname === "/rest/v1/chats") {
+      if (url.origin === SUPABASE && url.pathname === "/rest/v1/rpc/mis_chats") {
         peticiones.push({ tokenEnUrl: url.href.includes(TOKEN_B), deB: ruta.request().headers()["authorization"] === `Bearer ${TOKEN_B}` });
         if (postgrest === "retenida") return new Promise((soltar) => colgadas.push((respuesta) => soltar(ruta.fulfill(respuesta()))));
         return ruta.fulfill(postgrest());
