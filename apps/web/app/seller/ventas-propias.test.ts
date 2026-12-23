@@ -196,7 +196,9 @@ async function inicioDeMesActual(ahora: string): Promise<string> {
     const { default: SellerOverviewPage } = await cargarReal<{ default: () => Promise<unknown> }>("app/seller/page.tsx", {
       aislarEntrada: { reales: ["@vicino/shared", "@/lib/rankings/periodos"] },
       stubs: {
+        "@sentry/nextjs": sentryEspia(),
         "next/navigation": { redirect: espia() },
+        "./te-esperan": { cargarPendientes: async () => [], TeEsperan: () => null },
         "@/lib/supabase/server": { createClient: async () => cliente },
       },
     });
