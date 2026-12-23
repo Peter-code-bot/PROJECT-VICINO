@@ -610,9 +610,10 @@ const ERROR_IMAGENES = "No se pudieron adjuntar las imágenes. Vuelve a elegirla
  * dos veces es como acabaron divergiendo los mensajes de otros modulos.
  */
 function revisarEntradaDeMuro(
-  entrada: { community_id: string; parent_post_id: string | null; texto: string; imagenes?: string[] },
+  entrada: { community_id: string; parent_post_id: string | null; texto: string; imagenes?: string[]; clave?: string },
   userId: string,
 ): { error: string } | { texto: string; rutas: string[] } {
+  if (entrada.clave !== undefined && !uuid.safeParse(entrada.clave).success) return { error: "Datos inválidos" };
   const rutas = rutasPropias(entrada.imagenes, entrada.community_id, userId);
   if (rutas === null) return { error: ERROR_IMAGENES };
 
@@ -653,11 +654,13 @@ function argsPublicar(
   texto: string,
   rutas: string[],
   parentPostId: string | null,
+  clave: string | undefined,
 ): Database["public"]["Functions"]["publicar_en_comunidad"]["Args"] {
   const base: Database["public"]["Functions"]["publicar_en_comunidad"]["Args"] = {
     p_community_id: communityId,
     p_texto: texto,
     p_imagenes: rutas,
+    ...(clave === undefined ? {} : { p_clave: clave }),
   };
   // undefined omite el argumento y Postgres aplica su DEFAULT NULL, que es
   // exactamente "esto es una publicacion de muro, no un comentario".
@@ -669,12 +672,14 @@ export async function publicarEnComunidad(input: {
   texto: string;
   /** Rutas del bucket community-media, ya subidas por el cliente. */
   imagenes?: string[];
+  /** Repetir un envio con la misma no lo publica dos veces. Las paginas de antes no la mandan. */
+  clave?: string;
 }): Promise<{ error: string } | { data: { id: string; created_at: string } }> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
 
   const revisada = revisarEntradaDeMuro(
-    { community_id: input.community_id, parent_post_id: null, texto: input.texto, imagenes: input.imagenes },
+    { community_id: input.community_id, parent_post_id: null, texto: input.texto, imagenes: input.imagenes, clave: input.clave },
     s.userId,
   );
   if ("error" in revisada) {
@@ -688,7 +693,7 @@ export async function publicarEnComunidad(input: {
 
   const { data, error } = await s.supabase.rpc(
     "publicar_en_comunidad",
-    argsPublicar(input.community_id, revisada.texto, revisada.rutas, null),
+    argsPublicar(input.community_id, revisada.texto, revisada.rutas, null, input.clave),
   );
   if (error) {
     reportarSiInesperado(error, "publicar_en_comunidad");
@@ -708,6 +713,8 @@ export async function comentarPublicacion(input: {
   texto: string;
   /** Rutas del bucket community-media, ya subidas por el cliente. */
   imagenes?: string[];
+  /** Ver publicarEnComunidad. */
+  clave?: string;
 }): Promise<{ error: string } | { data: { id: string; created_at: string } }> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
@@ -718,6 +725,7 @@ export async function comentarPublicacion(input: {
       parent_post_id: input.parent_post_id,
       texto: input.texto,
       imagenes: input.imagenes,
+      clave: input.clave,
     },
     s.userId,
   );
@@ -730,7 +738,7 @@ export async function comentarPublicacion(input: {
 
   const { data, error } = await s.supabase.rpc(
     "publicar_en_comunidad",
-    argsPublicar(input.community_id, revisada.texto, revisada.rutas, input.parent_post_id),
+    argsPublicar(input.community_id, revisada.texto, revisada.rutas, input.parent_post_id, input.clave),
   );
   if (error) {
     reportarSiInesperado(error, "publicar_en_comunidad@comentar");

@@ -294,6 +294,13 @@ function filtrarPares(texto: string, profundidad: number): string {
   return cambio ? conservados.join("") : texto;
 }
 
+/**
+ * A quien se le pregunta el nombre en la API de Meta (lib/redes/graph.ts):
+ * graph.facebook.com/v27.0/<persona>. Solo el id con el que acaba la ruta: el de
+ * /<pagina>/messages es del negocio, y sirve para diagnosticar.
+ */
+const PERSONA_DE_GRAPH = /((?:^|[\\/])v\d+\.\d+[\\/]+)\d{5,32}$/i;
+
 function sanearUrlCon(url: string, sinQuery: boolean, profundidad: number): string {
   if (/^data:/i.test(url)) return url;
   const inicioFragmento = url.indexOf("#");
@@ -301,7 +308,7 @@ function sanearUrlCon(url: string, sinQuery: boolean, profundidad: number): stri
   const inicioQuery = sinFragmento.indexOf("?");
   const ruta = inicioQuery === -1 ? sinFragmento : sinFragmento.slice(0, inicioQuery);
   // La ruta se sanea siempre, tenga o no query: el dispositivo de Wallet va en ella.
-  const base = sanearRuta(ruta);
+  const base = sanearRuta(ruta).replace(PERSONA_DE_GRAPH, `$1${REDACTADO}`);
   if (inicioQuery === -1 && inicioFragmento === -1) return base;
   if (sinQuery || profundidad >= PROFUNDIDAD_MAXIMA || exigeSinQuery(base)) return base;
   const query = inicioQuery === -1 ? undefined : sinFragmento.slice(inicioQuery + 1);

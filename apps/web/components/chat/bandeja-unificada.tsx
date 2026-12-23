@@ -6,9 +6,9 @@
  * el interruptor encendido y al menos una cuenta dormida en la boveda.
  *
  * - La activa: sus filas llegan por props, del mismo
- *   useSessionData("/api/session/chats") de hoy. Las de WhatsApp (las
- *   conversaciones de su numero conectado) vienen de ahi tambien, y son solo
- *   suyas: el hilo de WhatsApp se abre con la sesion de la cookie.
+ *   useSessionData("/api/session/chats") de hoy. Las de WhatsApp, Instagram y
+ *   Messenger (las que tenga conectados) vienen de ahi tambien, y son solo
+ *   suyas: su hilo se abre con la sesion de la cookie.
  * - Cada dormida: cargarListaDeCuenta con su cliente (clienteDeCuenta) y el
  *   llavero, al montar, con cada `revision` de useNoLeidosPorCuenta (un cambio
  *   en la base de esa cuenta, o la app que vuelve a primer plano) y en cada
@@ -45,7 +45,7 @@ import {
 } from "@/lib/chat/bandeja";
 import { cargarListaDeCuenta, type EstadoLista } from "@/lib/chat/cargar-lista-de-cuenta";
 import { PRIMERA_CARGA, pasoDeCarga, type AccionDeCarga, type EventoDeCarga } from "@/lib/chat/ciclo-de-carga";
-import type { FilaDeWhatsApp } from "@/lib/chat/fila-de-whatsapp";
+import type { FilaExterna } from "@/lib/chat/fila-externa";
 import type { ChatDeLista } from "@/lib/chat/lista-core";
 import type { ResultadoOcultar } from "@/lib/chat/nucleos/ocultar";
 import { guardarPista } from "@/lib/chat/pista-de-cuenta";
@@ -76,8 +76,8 @@ type Listas = ReadonlyMap<string, ListaDeDormida>;
 interface BandejaUnificadaProps {
   activa: string;
   chatsDeActiva: readonly ChatDeLista[];
-  /** Las conversaciones de WhatsApp del numero de la activa; vacia si no tiene uno conectado. */
-  whatsappDeActiva: readonly FilaDeWhatsApp[];
+  /** Las conversaciones de WhatsApp, Instagram y Messenger de la activa; vacia si no tiene ninguno conectado. */
+  externasDeActiva: readonly FilaExterna[];
   alOcultarDeActiva(chatId: string): void;
   alVencida(cuenta: CuentaConNombre): void;
   /** Lo que se pinta cuando no hay filas que mostrar: el vacio de hoy. */
@@ -87,7 +87,7 @@ interface BandejaUnificadaProps {
 export function BandejaUnificada({
   activa,
   chatsDeActiva,
-  whatsappDeActiva,
+  externasDeActiva,
   alOcultarDeActiva,
   alVencida,
   vacio,
@@ -120,7 +120,7 @@ export function BandejaUnificada({
     listasPorCuenta(activa, chatsDeActiva, dormidas, listas),
     activa,
     cuentasDeBandeja,
-    whatsappDeActiva,
+    externasDeActiva,
   );
   // Si la cuenta del filtro ya no esta, vuelve a «Todas».
   const elegido = filtroVigente(

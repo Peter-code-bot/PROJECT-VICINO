@@ -4,6 +4,7 @@ import { cleanDisplayName, formatDate, publicProfileName } from "@vicino/shared"
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 import { AccionesCanal, ConectarCanalForm } from "./conectar-form";
+import { PestanasDeRedes } from "./pestanas-de-redes";
 
 export const metadata = { title: "WhatsApp" };
 
@@ -21,6 +22,7 @@ export default async function AdminWhatsAppPage() {
 
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
+      <PestanasDeRedes activa="/admin/whatsapp" />
       <h1 className="text-xl font-bold">WhatsApp</h1>
       <p className="text-sm text-[color:var(--fg-muted)]">
         Qué número de WhatsApp Business (Cloud API) está conectado a qué negocio. Los mensajes solo los

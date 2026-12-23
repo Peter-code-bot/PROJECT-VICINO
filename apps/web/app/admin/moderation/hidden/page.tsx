@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { formatDate, REPORT_REASON_LABELS, type ReportTargetType } from "@vicino/shared";
 import { leerOcultos, ULTIMOS_REPORTES, type LecturaDeOcultos, type Oculto } from "@/lib/admin/contenido-oculto";
+import { AVISO_DE_CONSERVADA } from "@/lib/admin/publicaciones-conservadas";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { RestaurarOculto } from "./restaurar-oculto";
 
@@ -81,7 +82,11 @@ function Lista({ tipo, lectura }: { tipo: ReportTargetType; lectura: LecturaDeOc
       {lectura.ocultos.map((oculto) => (
         <div key={oculto.id} className="rounded-lg border p-4 space-y-2 w-full">
           <Ficha oculto={oculto} />
-          <RestaurarOculto tipo={tipo} id={oculto.id} />
+          {oculto.conservada ? (
+            <p className="text-xs font-medium text-danger">{AVISO_DE_CONSERVADA}</p>
+          ) : (
+            <RestaurarOculto tipo={tipo} id={oculto.id} />
+          )}
         </div>
       ))}
       {lectura.reservados > 0 && (

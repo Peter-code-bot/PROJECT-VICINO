@@ -237,6 +237,26 @@ test("restaurar o cerrar lo reportado por seguridad infantil sin ser admin se ex
   assert.equal(sentry.captureException.llamadas.length, 0);
 });
 
+test("restaurar una publicacion que ya eliminaron se explica y no cuenta como fallo", async () => {
+  const { mod, sentry } = await cargarAcciones({
+    roles: [{ role: "admin" }],
+    rpcHandler: () => ({
+      status: 400,
+      body: {
+        code: "23514",
+        message:
+          'new row for relation "community_posts" violates check constraint "community_posts_eliminada_oculta"',
+        details: "Failing row contains (texto de la publicacion).",
+      },
+    }),
+  });
+  assert.deepEqual(await mod.unhideCommunityPost("00000000-0000-4000-8000-000000000088"), {
+    error:
+      "Esta publicación ya se eliminó: se conserva oculta mientras se revisa el reporte y no se puede restaurar. Si lo desestimas, se borra del todo.",
+  });
+  assert.equal(sentry.captureException.llamadas.length, 0);
+});
+
 test("moderar lo propio se explica con su motivo y no cuenta como fallo del sistema", async () => {
   const id = "00000000-0000-4000-8000-000000000088";
   const propio = await cargarAcciones({

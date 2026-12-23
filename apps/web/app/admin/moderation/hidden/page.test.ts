@@ -90,6 +90,8 @@ interface Escena {
   reportes?: Fila[];
   /** Lo reportado por seguridad infantil. */
   infantiles?: string[];
+  /** Las publicaciones de comunidad que ya se eliminaron y se conservan. */
+  conservadas?: string[] | RespuestaFalsa;
   /** Las cuentas de demo, del equipo y de prueba. */
   internas?: string[];
   fallan?: string[];
@@ -101,13 +103,17 @@ interface Escena {
 }
 
 async function abrir({
-  rol = "admin", ocultos = {}, reportes = [reporte(UNO)], infantiles = [], internas = [], fallan = [],
+  rol = "admin", ocultos = {}, reportes = [reporte(UNO)], infantiles = [], conservadas = [], internas = [], fallan = [],
   fallanEnElServidor = [], sinFirmas = false, sinSaberSiHayAbiertos = false,
 }: Escena = {}) {
   const cliente = (usuario: { id: string } | null, tablas: Record<string, Fila[]>, rotas = fallan) => {
     const firmadas: string[] = [];
     const falso = crearSupabaseFalso({
       usuario, tablas, errores: Object.fromEntries(rotas.map((tabla) => [tabla, FALLO])),
+      alPedir: ({ url }) => {
+        if (new URL(url).searchParams.get("eliminada_at") !== "not.is.null") return undefined;
+        return Array.isArray(conservadas) ? { status: 200, body: conservadas.map((id) => ({ id })) } : conservadas;
+      },
     });
     const storage = {
       from: () => ({
@@ -148,6 +154,7 @@ async function abrir({
         reales: [
           "@vicino/shared",
           "@/lib/admin/contenido-oculto",
+          "@/lib/admin/publicaciones-conservadas",
           "@/lib/auth/require-admin-or-moderator-page",
         ],
       },
@@ -349,6 +356,27 @@ test("un moderador sigue viendo y restaurando lo demas, y se le dice cuantos no"
   assert.doesNotMatch(html, /Esto no|Ni esto/);
   assert.match(html, /Hay 2 que, por seguridad infantil, solo ve y decide un admin\./);
   assert.deepEqual(firmadas, { sesion: [], servidor: [RUTA] });
+});
+
+test("una publicacion que ya se elimino y se conserva sale marcada y sin nada que restaurar", async () => {
+  const publicacion = (id: string, cuerpo: string) => ({ ...CASOS.community_post.fila, id, cuerpo });
+  const escena = {
+    ocultos: { community_posts: [publicacion(UNO, "La que se conserva"), publicacion(DOS, "Solo oculta")] },
+    reportes: [reporte(UNO), reporte(DOS)],
+    infantiles: [UNO],
+  };
+  const { html, avisados } = await abrir({ ...escena, conservadas: [UNO] });
+  assert.match(html, /La que se conserva/);
+  assert.equal(html.split("Ya se eliminó de la comunidad").length, 2);
+  assert.ok(!html.includes(`RESTAURAR community_post ${UNO}`));
+  assert.ok(html.includes(`RESTAURAR community_post ${DOS}`));
+  assert.deepEqual(avisados, []);
+
+  // Sin poder saber cuales son, no se ofrece restaurar ninguna.
+  const aCiegas = await abrir({ ...escena, conservadas: FALLO });
+  assert.match(aCiegas.html, /No se pudo leer esta lista/);
+  assert.doesNotMatch(aCiegas.html, /RESTAURAR|Solo oculta/);
+  assert.deepEqual(aCiegas.avisados, ["ocultos_community_post@moderation"]);
 });
 
 for (const tipo of TIPOS) {

@@ -9,9 +9,9 @@
  * que nombra tablas y columnas y no le dice nada a nadie.
  *
  * Es el UNICO sitio que sabe de codigos: los componentes reciben un string.
- * Como se reconoce un texto del motor vive en lib/errores/traducir.ts.
+ * Como se reconoce un texto nuestro vive en lib/errores/traducir.ts.
  */
-import { normalizarError as normalizar, pareceDelMotor } from "../errores/traducir";
+import { esTextoNuestro, normalizarError as normalizar } from "../errores/traducir";
 
 /** Codigos que las RPC usan a proposito (cabecera de cada migracion). */
 export const CODIGO_CUOTA = "23514";
@@ -57,6 +57,10 @@ export const MENSAJE_ENLACE_SIN_CONFIRMAR = "No sabemos si el enlace se creó. R
  * la palabra y solo una lleva tilde).
  */
 const ACENTUADO: Record<string, string> = {
+  // Publicar y comentar (20260916140000 y 20261223180000).
+  "Alguna imagen no se subio bien. Vuelve a intentarlo.": "Alguna imagen no se subió bien. Vuelve a intentarlo.",
+  "Ese envio ya se publico con otro contenido.": "Ese envío ya se publicó con otro contenido.",
+  "No se pudo leer la lista de imagenes.": "No se pudo leer la lista de imágenes.",
   // Comunidades para organizadores (20261214120000): enlaces, eventos, fijadas,
   // organizador y miembros. Las frases sin tilde ("Faltan datos.", "El cupo va
   // de 1 a 100000.") no entran: acentuar() las deja pasar tal cual.
@@ -111,6 +115,7 @@ const ACENTUADO_CON_NUMERO: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
     (m) => `Llegaste al límite de ${m[1]} ediciones de descripción en 24 horas.`,
   ],
   [/^Llegaste al limite de (\d+) ([a-z]+) en 24 horas\.$/, (m) => `Llegaste al límite de ${m[1]} ${m[2]} en 24 horas.`],
+  [/^Puedes adjuntar hasta (\d+) imagenes\.$/, (m) => `Puedes adjuntar hasta ${m[1]} imágenes.`],
   // Cupo de fundacion (20260916140000). Salia sin tildes en el boton y en el
   // error porque faltaba aqui (hallazgo de la e2e de S07, 27-sep).
   [
@@ -160,13 +165,13 @@ export function traducirErrorComunidad(error: unknown): string {
   const message = (e.message ?? "").trim();
 
   if (code in GENERICO_POR_CODIGO) {
-    if (message && !pareceDelMotor(message)) return acentuar(message);
+    if (esTextoNuestro(message)) return acentuar(message);
     return GENERICO_POR_CODIGO[code]!;
   }
 
   // Rate limit de la app (lib/rate-limit.ts) y errores que ya vienen
   // traducidos por una accion: llegan sin codigo y en espanol.
-  if (!code && message && !pareceDelMotor(message)) return acentuar(message);
+  if (!code && esTextoNuestro(message)) return acentuar(message);
 
   return MENSAJE_GENERICO;
 }

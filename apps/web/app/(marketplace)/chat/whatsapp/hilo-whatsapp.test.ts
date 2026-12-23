@@ -100,7 +100,7 @@ test("el hilo pide marcar leido lo que la pagina dice que falta por leer", async
   const { HiloWhatsApp } = await cargarHilo({}, { "@/hooks/use-visible-whatsapp-read": { useVisibleWhatsAppRead: leer } });
   HiloWhatsApp(props({ porLeer: ANTES }));
   HiloWhatsApp(props({ porLeer: null }));
-  assert.deepEqual(leer.llamadas, [[CONV, ANTES], [CONV, null]]);
+  assert.deepEqual(leer.llamadas.map(([conversacion, porLeer]) => [conversacion, porLeer]), [[CONV, ANTES], [CONV, null]]);
 });
 
 test("los mensajes anteriores dicen tambien el dia; en los recientes basta la hora", async () => {

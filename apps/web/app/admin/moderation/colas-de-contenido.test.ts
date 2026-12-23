@@ -52,6 +52,7 @@ async function marcas(cola: string, tabla: string, servidor: Record<string, Fila
         reales: [
           "@vicino/shared",
           "@/lib/auth/require-admin-or-moderator-page",
+          "@/lib/admin/publicaciones-conservadas",
           "@/lib/admin/reporteros",
           "@/lib/admin/seguridad-infantil",
         ],

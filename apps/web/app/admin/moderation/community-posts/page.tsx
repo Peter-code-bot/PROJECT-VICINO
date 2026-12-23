@@ -8,6 +8,7 @@ import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderat
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { ReportRowActions } from "../report-row-actions";
+import { AVISO_DE_CONSERVADA, publicacionesConservadas } from "@/lib/admin/publicaciones-conservadas";
 import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 
@@ -19,9 +20,13 @@ export const metadata = { title: "Admin — Publicaciones de comunidad reportada
  * El texto se lee con la sesion de quien modera: la policy del muro admite a
  * admin y moderator sin mirar pertenencia ni is_hidden, asi que una
  * publicacion de una comunidad privada, o ya ocultada por
- * auto_hide_on_threshold, sale igual. Si no sale, es que la borraron: el
- * trigger publicacion_cierra_sus_reportes cierra sus reportes como resolved,
- * asi que ese hueco solo se ve entre el borrado y el siguiente render.
+ * auto_hide_on_threshold, sale igual. Lo reportado por seguridad infantil lo
+ * ve un admin: a quien no lo es no se le pide, ni se le firman sus fotos.
+ *
+ * Si no sale, es que la borraron: el trigger publicacion_cierra_sus_reportes
+ * cierra sus reportes como resolved, asi que ese hueco solo se ve entre el
+ * borrado y el siguiente render. Lo eliminado con un reporte de seguridad
+ * infantil sin desestimar se conserva, con fecha en eliminada_at.
  */
 export default async function CommunityPostsModerationPage() {
   const { supabase, isAdmin } = await requireAdminOrModeratorPage();
@@ -40,9 +45,11 @@ export default async function CommunityPostsModerationPage() {
 
   const reporterById = await reporterosPorId(supabase, (reports ?? []).map((r) => r.reporter_id));
 
-  const targetIds = (reports ?? []).map((r) => r.target_id);
+  const targetIds = [...new Set((reports ?? []).map((r) => r.target_id))];
   const deSeguridadInfantil = await reportadosPorSeguridadInfantil("community_post", targetIds);
-  const { data: posts, error: errorPosts } = targetIds.length > 0
+  const reservadas = new Set(isAdmin ? [] : targetIds.filter((id) => deSeguridadInfantil.has(id)));
+  const legibles = targetIds.filter((id) => !reservadas.has(id));
+  const { data: posts, error: errorLectura } = legibles.length > 0
     ? await supabase
         .from("community_posts")
         .select(`
@@ -50,19 +57,41 @@ export default async function CommunityPostsModerationPage() {
           autor:profiles!author_id(nombre, user_id, es_vendedor, seller_type, nombre_negocio),
           comunidad:communities!community_id(nombre)
         `)
-        .in("id", targetIds)
+        .in("id", legibles)
     : { data: [], error: null };
-  if (errorPosts) {
-    Sentry.captureException(errorPosts, { tags: { action: "community_posts@moderation" } });
+  if (errorLectura) {
+    Sentry.captureException(errorLectura, { tags: { action: "community_posts@moderation" } });
   }
 
-  const postById = new Map((posts ?? []).map((p) => [p.id, p]));
+  // Desestimar el reporte de lo que se conserva lo borra: la fila tiene que saberlo.
+  const { conservadas, error: errorConservadas } = await publicacionesConservadas(supabase, isAdmin ? targetIds : []);
+  if (errorConservadas) {
+    Sentry.captureException(errorConservadas, { tags: { action: "community_posts@conservadas" } });
+  }
+
+  // De lo que no ve, quien no es admin solo puede ocultar lo que sigue a la
+  // vista. Se pregunta con el cliente de servidor, y nada mas que eso.
+  const { data: visibles, error: errorVisibles } = reservadas.size > 0
+    ? await createAdminClient()
+        .from("community_posts")
+        .select("id")
+        .in("id", [...reservadas])
+        .eq("is_hidden", false)
+    : { data: [], error: null };
+  if (errorVisibles) {
+    Sentry.captureException(errorVisibles, { tags: { action: "community_posts@a_la_vista" } });
+  }
+  const aLaVista = new Set((visibles ?? []).map(({ id }) => id));
+
+  const errorPosts = errorLectura ?? errorConservadas;
+  const leidas = errorPosts ? [] : posts ?? [];
+  const postById = new Map(leidas.map((p) => [p.id, p]));
 
   // Las fotos se firman con el cliente de servidor. La cola de mensajes firma
   // con la sesion, pero aqui no alcanza: la regla de community-media solo deja
   // leer lo de una comunidad privada a sus miembros, sin excepcion para quien
   // modera. El rol ya se comprobo arriba, y solo se firma lo reportado.
-  const fotosPorPost = new Map((posts ?? []).map((p) => [p.id, leerImagenes(p.imagenes)]));
+  const fotosPorPost = new Map(leidas.map((p) => [p.id, leerImagenes(p.imagenes)]));
   const firmas = await firmarImagenesComunidad(
     createAdminClient(),
     [...fotosPorPost.values()].flat(),
@@ -80,7 +109,8 @@ export default async function CommunityPostsModerationPage() {
       <h1 className="text-xl font-bold">Publicaciones de comunidad reportadas</h1>
       <p className="text-xs text-muted-foreground">
         A los 3 reportes activos la publicación se oculta sola. &ldquo;Restaurar&rdquo; deshace ese
-        ocultamiento; &ldquo;Desestimar&rdquo; solo cierra el reporte.
+        ocultamiento; &ldquo;Desestimar&rdquo; solo cierra el reporte, salvo que la publicación ya se
+        hubiera eliminado: entonces se borra del todo.
       </p>
 
       {errorReports ? (
@@ -94,6 +124,8 @@ export default async function CommunityPostsModerationPage() {
         <div className="space-y-3">
           {reports.map((rep) => {
             const post = postById.get(rep.target_id);
+            const reservada = reservadas.has(rep.target_id);
+            const conservada = conservadas.has(rep.target_id);
             const fotos = fotosPorPost.get(rep.target_id) ?? [];
             const autor = post && (Array.isArray(post.autor) ? post.autor[0] : post.autor);
             const comunidad =
@@ -115,6 +147,7 @@ export default async function CommunityPostsModerationPage() {
 
                 {post ? (
                   <div className="rounded-md bg-muted/40 p-3 space-y-1.5">
+                    {conservada && <p className="text-xs font-medium text-danger">{AVISO_DE_CONSERVADA}</p>}
                     {post.cuerpo.trim() !== "" && (
                       <p className="text-sm whitespace-pre-wrap break-words">{post.cuerpo}</p>
                     )}
@@ -173,21 +206,24 @@ export default async function CommunityPostsModerationPage() {
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground italic">
-                    {errorPosts
-                      ? "No se pudo leer la publicación. Recarga la página en un momento."
-                      : "Publicación no encontrada (borrada)"}
+                    {reservada
+                      ? "No se muestra aquí: lo que se reportó por seguridad infantil solo lo ve un admin."
+                      : errorPosts
+                        ? "No se pudo leer la publicación. Recarga la página en un momento."
+                        : "Publicación no encontrada (borrada)"}
                   </p>
                 )}
 
-                {/* Sin leerla no se sabe si ya está oculta: nada que decidir todavía. */}
+                {/* Sin leerla no se sabe si ya está oculta, ni si desestimar la borra: nada que decidir todavía. */}
                 {!errorPosts && (
                   <ReportRowActions
                     reportId={rep.id}
                     targetType="community_post"
                     targetId={rep.target_id}
-                    targetHidden={post?.is_hidden ?? false}
+                    targetHidden={reservada ? !aLaVista.has(rep.target_id) : (post?.is_hidden ?? false)}
                     isAdmin={isAdmin}
                     seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
+                    conservada={conservada}
                   />
                 )}
               </div>

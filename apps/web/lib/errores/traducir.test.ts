@@ -100,7 +100,7 @@ test("el cerrojo de la sesion que robo otra pestaña si se reporta: tambien se l
 });
 
 // Avisos nuestros sin ninguna de las palabras mas comunes: se perdian al traducirlos.
-for (const mensaje of ["Elige entre 1 y 5 intereses.", "Máximo 60 caracteres.", "Revisa cómo quieres entrar a VICINO.", "Consulta demasiado grande.", "Datos inválidos"]) {
+for (const mensaje of ["Faltan datos.", "Solo quien administra puede editar.", "Elige entre 1 y 5 intereses.", "Máximo 60 caracteres.", "Revisa cómo quieres entrar a VICINO.", "Consulta demasiado grande.", "Datos inválidos"]) {
   test(`se respeta «${mensaje}»`, () => {
     assert.equal(traducirError(new Error(mensaje), GENERICO), mensaje);
   });

@@ -8,6 +8,7 @@ import { AvisoDeCuenta, BandejaUnificada, useVencidas } from "@/components/chat/
 import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
 import { filaDeChat } from "@/lib/chat/fila-de-chat";
 import { filaDeWhatsApp } from "@/lib/chat/fila-de-whatsapp";
+import { filaDeRed } from "@/lib/chat/fila-externa";
 import { sesionVencida } from "@/lib/chat/textos-de-cuenta";
 import { cuentasParaVivo } from "@/lib/chat/vivo-de-cuenta";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
@@ -39,6 +40,7 @@ export function ChatList({ seed }: ChatListProps) {
   const { visibleChats } = data;
   // Una copia en memoria vieja (de antes de este cambio) no trae la clave.
   const whatsapp = data.whatsapp ?? null;
+  const redes = data.redes ?? null;
   const showSelfChatBanner = params.get("selfChatError") === "1";
   // Motivo real cuando la conversacion no se pudo abrir: vendedor o producto
   // ya no disponibles, cuenta suspendida, cuota diaria agotada. Viene ya
@@ -49,9 +51,10 @@ export function ChatList({ seed }: ChatListProps) {
   const unificada = unificable && cuentasParaVivo(cuentas, userId, true).length > 0;
   const quitarDeActiva = (chatId: string) =>
     mutate(current => ({ ...current, visibleChats: current.visibleChats.filter(item => item.id !== chatId) }));
+  const externas = [...(whatsapp?.conversaciones ?? []).map(filaDeWhatsApp), ...(redes?.conversaciones ?? []).map(filaDeRed)];
   // La lista de una sola cuenta: sus chats de VICINO y sus conversaciones de
-  // WhatsApp en una lista, la mas reciente arriba.
-  const filas = mezclarPorFecha(visibleChats, whatsapp?.conversaciones ?? []);
+  // otras redes en una lista, la mas reciente arriba.
+  const filas = mezclarPorFecha(visibleChats, externas);
   const vacio = (
     <div className="rounded-3xl product-card-custom px-4 py-20 text-center">
       <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-3xl product-card-btn">
@@ -75,6 +78,9 @@ export function ChatList({ seed }: ChatListProps) {
     <div data-navigation-kind="chat_list" data-navigation-ready={`chats:${userId}:${updatedAt}`} className="max-w-2xl mx-auto px-4 pt-2 pb-8 sm:pt-4">
       <SessionScroll route="/chat" />
       {whatsapp ? <WhatsAppEnVivo negocioId={userId} /> : null}
+      {redes ? (
+        <WhatsAppEnVivo negocioId={userId} tabla="conversaciones_meta" faltanNombres={redes.conversaciones.some((c) => !c.perfil_consultado_at)} />
+      ) : null}
       <DataRetry error={error} retry={retry} />
       {showSelfChatBanner && (
         <div className="mb-4 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]">
@@ -105,12 +111,17 @@ export function ChatList({ seed }: ChatListProps) {
           No se pudieron cargar tus conversaciones de WhatsApp. Se reintentará solo.
         </p>
       ) : null}
+      {redes?.error ? (
+        <p role="status" className="mb-4 text-sm text-[color:var(--fg-muted)]">
+          No se pudieron cargar tus conversaciones de Instagram y Messenger. Se reintentará solo.
+        </p>
+      ) : null}
 
       {unificada ? (
         <BandejaUnificada
           activa={userId}
           chatsDeActiva={visibleChats}
-          whatsappDeActiva={(whatsapp?.conversaciones ?? []).map(filaDeWhatsApp)}
+          externasDeActiva={externas}
           alOcultarDeActiva={quitarDeActiva}
           alVencida={avisar}
           vacio={vacio}
@@ -118,9 +129,9 @@ export function ChatList({ seed }: ChatListProps) {
       ) : filas.length > 0 ? (
         <div className="space-y-3 stagger">
           {filas.map((fila) => {
-            if (fila.tipo === "whatsapp") {
+            if (fila.tipo === "externa") {
               const conversacion = fila.conversacion;
-              return <ChatItemCard key={`wa:${conversacion.id}`} origen="whatsapp" chat={filaDeWhatsApp(conversacion)} />;
+              return <ChatItemCard key={`${conversacion.origen}:${conversacion.id}`} origen={conversacion.origen} chat={conversacion} />;
             }
             const chat = fila.chat;
             return (

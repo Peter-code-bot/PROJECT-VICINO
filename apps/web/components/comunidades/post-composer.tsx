@@ -7,9 +7,12 @@ import { ArrowUp, Camera, Send, Loader2, ImagePlus, X } from "lucide-react";
 import { Button, Glass } from "glisse";
 import { cn } from "@/lib/utils";
 import { COMMUNITY_POST_MAX } from "@vicino/shared";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { UserAvatar } from "@/components/ui/user-avatar";
-import { traducirError } from "@/lib/errores/traducir";
-import { reportarError } from "@/lib/observability/reportar";
+import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
+import { mensajeDeSubida, type TextosDeSubida } from "@/lib/comunidades/fallo-de-subida";
+import { nuevoUuid } from "@/lib/nuevo-uuid";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { createClient } from "@/lib/supabase/client";
 import {
   admitirImagenes,
@@ -23,6 +26,8 @@ export interface EnvioDeMuro {
   texto: string;
   /** Rutas del bucket community-media. Vacio si no se eligio ninguna imagen. */
   imagenes: string[];
+  /** La misma mientras se repita el mismo envio: la base no lo publica dos veces. */
+  clave: string;
 }
 
 interface PostComposerProps {
@@ -48,35 +53,23 @@ interface PostComposerProps {
 
 type Fase = "libre" | "subiendo" | "enviando";
 
-/**
- * Traduce el fallo de una subida a algo que diga QUE HACER.
- *
- * El mensaje crudo llegaba tal cual a la pantalla, y el del caso mas comun lo
- * escribe el navegador en ingles: "The source image could not be decoded"
- * cuando el archivo no es la imagen que dice ser (un .png renombrado, un HEIC
- * que ese navegador no abre, una descarga a medias). Comprobado en pantalla.
- * "No se pudieron subir las imagenes: The source image could not be decoded"
- * no le dice a nadie que la solucion es elegir otra foto.
- */
-function mensajeDeSubida(fallo: unknown): string {
-  const crudo = fallo instanceof Error ? fallo.message : "";
-  if (/could not be decoded|decode|source image/i.test(crudo)) {
-    return "Una de las imágenes no se pudo abrir. Puede estar dañada o no ser una imagen; elige otra.";
-  }
-  if (/network|fetch|timeout|aborted/i.test(crudo)) {
-    return "No se pudieron subir las imágenes: revisa tu conexión e inténtalo de nuevo.";
-  }
-  if (/exceeded the maximum allowed size|payload too large|413/i.test(crudo)) {
-    return "Una de las imágenes pesa demasiado para subirse. Elige otra más ligera.";
-  }
-  // Lo que no se reconoce va a Sentry y no a la pantalla: puede ser un texto de la base.
-  return traducirError(fallo, "No se pudieron subir las imágenes. Vuelve a intentarlo.", (e) => reportarError(e, { tags: { action: "subirFotosDelMuro" } }));
-}
+const SI_NO_SUBEN: TextosDeSubida = {
+  noAbre: "Una de las imágenes no se pudo abrir. Puede estar dañada o no ser una imagen; elige otra.",
+  sinRed: "No se pudieron subir las imágenes: revisa tu conexión e inténtalo de nuevo.",
+  pesa: "Una de las imágenes pesa demasiado para subirse. Elige otra más ligera.",
+  otro: "No se pudieron subir las imágenes. Vuelve a intentarlo.",
+};
+
+/** La llamada se corto: no se sabe si llego. Repetirla igual no hace daño; cambiarla publicaria otra. */
+const SIN_CONFIRMAR =
+  "No sabemos si se envió. Revisa tu conexión y vuelve a intentarlo sin cambiar nada: si ya se publicó, no saldrá dos veces.";
 
 /** Lo ya subido para ESTE conjunto de archivos, identificado por referencia. */
 interface SubidaHecha {
   files: File[];
   rutas: string[];
+  /** Se mandaron y no se sabe si se publicaron: borrarlas romperia una publicacion que quiza ya se ve. */
+  quizaPublicadas?: boolean;
 }
 
 /**
@@ -104,6 +97,8 @@ export function PostComposer({
   // Lo que se subio en un intento que luego fallo al publicar. Sin esto, cada
   // reintento sube otra copia de las mismas fotos y deja la anterior huerfana.
   const subidaRef = useRef<SubidaHecha | null>(null);
+  // El ultimo envio sin confirmar. Repetir el mismo contenido lleva la misma clave.
+  const intentoRef = useRef<{ contenido: string; clave: string } | null>(null);
   const enviandoRef = useRef(false);
 
   useEffect(() => {
@@ -125,14 +120,19 @@ export function PostComposer({
   /**
    * Cambiar la seleccion invalida lo que ya se hubiera subido en un intento
    * anterior: esas rutas ya no las va a referenciar nadie, asi que se borran en
-   * el momento en vez de quedarse en el bucket para siempre.
+   * el momento en vez de quedarse en el bucket para siempre. Salvo que quiza se
+   * publicaran.
    */
   function fijarImagenes(siguientes: File[], aviso: string) {
     const previa = subidaRef.current;
     subidaRef.current = null;
     setImagenes(siguientes);
     setError(aviso === "" ? null : aviso);
-    if (previa) void borrarImagenesComunidad(createClient(), previa.rutas);
+    if (previa && !previa.quizaPublicadas) void borrarImagenesComunidad(createClient(), previa.rutas);
+  }
+
+  function conservarSubida() {
+    if (subidaRef.current) subidaRef.current = { ...subidaRef.current, quizaPublicadas: true };
   }
 
   function elegir(nuevas: File[]) {
@@ -174,27 +174,31 @@ export function PostComposer({
             rutas = await subirImagenesComunidad(createClient(), communityId, autorId, elegidas);
             subidaRef.current = { files: elegidas, rutas };
           } catch (fallo) {
-            setError(mensajeDeSubida(fallo));
+            setError(mensajeDeSubida(fallo, SI_NO_SUBEN, { action: "subirFotosDelMuro" }));
             return;
           }
         }
       }
 
       setFase("enviando");
-      const fallo = await onEnviar({ texto: recortado, imagenes: rutas });
+      const contenido = JSON.stringify([recortado, rutas]);
+      if (intentoRef.current?.contenido !== contenido) intentoRef.current = { contenido, clave: nuevoUuid() };
+      const fallo = await onEnviar({ texto: recortado, imagenes: rutas, clave: intentoRef.current.clave });
       if (fallo) {
         // Ni el texto ni las imagenes se pierden: el siguiente toque reintenta
         // con las mismas rutas, sin volver a subir nada.
+        // El generico es lo que contesta la accion cuando ella tampoco lo sabe.
+        if (fallo === MENSAJE_GENERICO) conservarSubida();
         setError(fallo);
         return;
       }
+      intentoRef.current = null;
       subidaRef.current = null;
       setTexto("");
       setImagenes([]);
-    } catch {
-      // La llamada se corto y no se sabe si llego. Decir que fallo invita a
-      // repetir, y repetir puede dejar dos publicaciones iguales.
-      setError("No sabemos si se envió. Revisa tu conexión y mira si ya aparece antes de intentarlo de nuevo.");
+    } catch (error) {
+      conservarSubida();
+      setError(avisoDeCorte(error, SIN_CONFIRMAR));
     } finally {
       setFase("libre");
       enviandoRef.current = false;
@@ -319,9 +323,12 @@ export function PostComposer({
         </p>
       )}
       {error && (
-        <p role="status" aria-live="polite" className={cn("text-xs font-medium text-destructive", pastilla)}>
-          {error}
-        </p>
+        <div className={cn("space-y-2", pastilla)}>
+          <p role="status" aria-live="polite" className="text-xs font-medium text-destructive">
+            {error}
+          </p>
+          <BotonActualizar mensaje={error} />
+        </div>
       )}
     </>
   );

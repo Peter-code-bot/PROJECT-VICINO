@@ -76,7 +76,7 @@ export function HiloPublicacion({
     hasMore,
     error,
     loadMore,
-    appendLive,
+    setItems,
     removeItem,
   } = useInfiniteCursor<ComentarioComunidad, CursorComunidad>({
     action: ({ cursor: c, limit }) => cargarComentarios({ post_id: post.id, cursor: c, limit }),
@@ -88,10 +88,10 @@ export function HiloPublicacion({
     getKey: claveComentario,
   });
 
-  async function comentar({ texto, imagenes }: EnvioDeMuro): Promise<string | null> {
-    const r = await comentarPublicacion({ community_id: post.community_id, parent_post_id: post.id, texto, imagenes });
+  async function comentar({ texto, imagenes, clave }: EnvioDeMuro): Promise<string | null> {
+    const r = await comentarPublicacion({ community_id: post.community_id, parent_post_id: post.id, texto, imagenes, clave });
     if ("error" in r) return r.error;
-    appendLive({
+    const propio: ComentarioComunidad = {
       id: r.data.id,
       author_id: currentUser.id,
       author_nombre: currentUser.nombre,
@@ -101,7 +101,9 @@ export function HiloPublicacion({
       imagenes,
       created_at: r.data.created_at,
       puedo_borrar: true,
-    });
+    };
+    // Al repetir un envio que si se habia guardado, «Cargar mas» pudo traerlo ya.
+    setItems((prev) => (prev.some((c) => c.id === propio.id) ? prev : [...prev, propio]));
     setCabecera((prev) => ({ ...prev, comentarios_count: prev.comentarios_count + 1 }));
     return null;
   }
