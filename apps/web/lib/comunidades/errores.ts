@@ -19,6 +19,8 @@ export const CODIGO_PERMISO = "42501";
 export const CODIGO_NO_EXISTE = "P0002";
 export const CODIGO_ARGUMENTO = "22023";
 export const CODIGO_DUPLICADO = "23505";
+/** Lo que se queria guardar cambio en la base mientras se editaba (PostgREST contesta 409). */
+export const CODIGO_CAMBIO = "PT409";
 
 const GENERICO_POR_CODIGO: Record<string, string> = {
   [CODIGO_CUOTA]: "Llegaste a un límite por ahora. Intenta más tarde.",
@@ -26,6 +28,7 @@ const GENERICO_POR_CODIGO: Record<string, string> = {
   [CODIGO_NO_EXISTE]: "Eso ya no está disponible.",
   [CODIGO_ARGUMENTO]: "Revisa lo que escribiste e intenta de nuevo.",
   [CODIGO_DUPLICADO]: "Ya existe una comunidad con ese nombre por aquí.",
+  [CODIGO_CAMBIO]: "Alguien cambió esto mientras tanto. Vuelve a abrirlo.",
   // PostgREST: la funcion no existe o hay sobrecarga (300). Pasa cuando la
   // migracion no esta aplicada donde apunta el cliente.
   PGRST202: "Esta función todavía no está disponible. Intenta más tarde.",
@@ -64,6 +67,7 @@ const ACENTUADO: Record<string, string> = {
   // Comunidades para organizadores (20261214120000): enlaces, eventos, fijadas,
   // organizador y miembros. Las frases sin tilde ("Faltan datos.", "El cupo va
   // de 1 a 100000.") no entran: acentuar() las deja pasar tal cual.
+  "Alguien mas cambio este evento mientras lo editabas.": "Alguien más cambió este evento mientras lo editabas.",
   "Caducidad invalida: elige 7, 30, 90 o 365 dias.": "Caducidad inválida: elige 7, 30, 90 o 365 días.",
   "El evento no puede ser dentro de mas de un ano.": "El evento no puede ser dentro de más de un año.",
   "El fin debe ser despues del inicio y a lo mas 14 dias despues.":

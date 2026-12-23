@@ -74,6 +74,8 @@ export const COLUMNAS_REDACTADAS = {
   comercios_de_comunidad: ["p_despues_nombre"],
   crear_evento_comunidad: ["p_descripcion", "p_lugar_direccion"],
   editar_evento_comunidad: ["p_descripcion", "p_lugar_direccion"],
+  // p_abierto es el evento entero, con su descripcion y su direccion.
+  editar_evento_comunidad_v2: ["p_abierto", "p_descripcion", "p_lugar_direccion"],
   // fcm_token es la direccion con la que FCM entrega avisos a ese telefono; la
   // escribe usePushNotifications. El null del cierre de sesion pasa tal cual.
   // Lo demas identifica o contacta a la persona, como en los argumentos de las

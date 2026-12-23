@@ -11,6 +11,7 @@ for (const [error, visto] of [
   [{ code: "57014", message: "canceling statement due to statement timeout" }, "La operación tardó demasiado. Intenta de nuevo."],
   [{ code: "PGRST203", message: "Could not choose the best candidate function" }, "Esta función todavía no está disponible. Intenta más tarde."],
   [{ code: "42501", message: "forbidden: requiere admin o moderator" }, "No tienes permiso para hacer eso."],
+  [{ code: "PT409", message: "conflict" }, "Alguien cambió esto mientras tanto. Vuelve a abrirlo."],
 ] as const) {
   test(`nadie lee «${error.message}»`, () => {
     assert.equal(traducirErrorComunidad(error), visto);
