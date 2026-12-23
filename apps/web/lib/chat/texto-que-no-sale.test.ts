@@ -179,7 +179,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       reales: [
         "@vicino/shared", "@/lib/navigation/ruta-de-ficha", "@/hooks/use-optimistic-mutation", "@/lib/auth/con-tope", "@/lib/chat/envio-sin-confirmar",
         "@/lib/chat/producto-activo", "@/lib/chat/sin-texto-del-fallo", "@/lib/sin-lanzar", "@/lib/utils",
-        "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas", "@/lib/chat/bandera-fichas",
+        "@/hooks/use-respuestas-rapidas", "@/hooks/use-seguir-lo-ultimo", "@/lib/chat/respuestas-rapidas", "@/lib/chat/bandera-fichas",
       ],
     },
   });

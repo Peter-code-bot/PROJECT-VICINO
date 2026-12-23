@@ -87,7 +87,7 @@ async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | nu
       // La primera reconciliacion se queda en camino: aqui solo interesa lo que llega en vivo.
       "@/lib/realtime/reconciliar-chat": { reconciliarChat: () => new Promise(nada), recuperarVentasChat: async () => [], fusionarMensajes: (previos: unknown) => previos, ultimoConfirmado: () => null },
     },
-    aislarEntrada: { reales: ["@/lib/pagos/oferta", "@/lib/pagos/flag", "@/components/pagos/aviso-de-pago", "@/lib/chat/envio-sin-confirmar", "@/lib/utils"] },
+    aislarEntrada: { reales: ["@/hooks/use-seguir-lo-ultimo", "@/lib/pagos/oferta", "@/lib/pagos/flag", "@/components/pagos/aviso-de-pago", "@/lib/chat/envio-sin-confirmar", "@/lib/utils"] },
   });
   const pintar = () => {
     turno = 0;

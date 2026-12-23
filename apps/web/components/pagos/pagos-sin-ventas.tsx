@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { leerOrdenes, type OrdenConReclamo } from "@/lib/pagos/leer-ordenes";
 import { OrdenPagoCard } from "./orden-pago-card";
@@ -18,12 +18,11 @@ interface PagosSinVentasProps {
  * oculta cierran la conversacion, no el pago. Quien pago conserva su codigo, la
  * cancelacion y el reclamo, y quien vende puede teclear el codigo; la base no
  * mira el bloqueo en ninguna de esas acciones. Lo que no se ofrece es empezar a
- * pagar.
+ * pagar. Llegan despues que los mensajes: quien este en lo ultimo los ve, porque
+ * la lista del chat sigue ahi al crecer (useSeguirLoUltimo).
  */
 export function PagosSinVentas({ chatId, userId, vuelta, onCambio }: PagosSinVentasProps) {
   const [pagos, setPagos] = useState<readonly OrdenConReclamo[]>([]);
-  const caja = useRef<HTMLElement>(null);
-  const hay = pagos.length > 0;
 
   useEffect(() => {
     let vigente = true;
@@ -36,14 +35,9 @@ export function PagosSinVentas({ chatId, userId, vuelta, onCambio }: PagosSinVen
     };
   }, [chatId, vuelta]);
 
-  // Llegan despues que los mensajes, con el chat ya abajo: se traen a la vista.
-  useEffect(() => {
-    if (hay) caja.current?.scrollIntoView({ block: "end" });
-  }, [hay]);
-
-  if (!hay) return null;
+  if (pagos.length === 0) return null;
   return (
-    <section ref={caja} aria-label="Pagos de esta conversación" className="w-full max-w-sm scroll-mb-20 space-y-2">
+    <section aria-label="Pagos de esta conversación" className="w-full max-w-sm space-y-2">
       <p className="text-sm text-fg-muted">Tus pagos de esta conversación siguen aquí.</p>
       {pagos.map(({ orden, reclamo }) => (
         <OrdenPagoCard
