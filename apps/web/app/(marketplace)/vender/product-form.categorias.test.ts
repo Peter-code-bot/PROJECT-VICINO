@@ -54,6 +54,10 @@ for (const [escrito, nombre, slug, tipo] of [
   ["renta", "Inmuebles", "inmuebles", "servicio"],
   ["departamento", "Inmuebles", "inmuebles", "servicio"],
   ["renta de departamento", "Inmuebles", "inmuebles", "servicio"],
+  ["barbero", "Belleza y Cuidado Personal", "servicios-belleza", "servicio"],
+  ["mecanico", "Servicio Automotriz", "servicios-automotriz", "servicio"],
+  ["paseo de perros", "Servicios para Mascotas", "servicios-mascotas", "servicio"],
+  ["contador", "Profesionistas", "profesionistas", "servicio"],
 ] as const) {
   test(`«${escrito}» lleva a ${nombre} y deja la publicación como ${tipo}`, async () => {
     const pantalla = await abrir();

@@ -14,6 +14,8 @@ const fixtures = [
   ["24278f23-1e68-447a-b0e9-0df9dae01960", "Vecinos Tabasco 2000", "comunidad-vecinal"],
   ["7090ab5d-bb07-4f03-82b8-a85d909e1684", "Club Emprendedores Vhsa", "otros"],
 ] as const;
+/** Entraron despues, con su propia migracion: al crear el catalogo no estaban. */
+const DE_20261228 = ["servicios-belleza", "servicios-automotriz", "servicios-mascotas", "profesionistas"];
 const db = new PGlite();
 let passed = 0;
 async function test(name: string, fn: () => Promise<void>) { await fn(); passed++; console.log(`PASS ${name}`); }
@@ -38,7 +40,8 @@ try {
     CREATE FUNCTION public.ST_Y(public.geometry) RETURNS float8 IMMUTABLE LANGUAGE sql AS $$ SELECT ($1::point)[1] $$;
     CREATE FUNCTION public.ST_Distance(public.geography,public.geography) RETURNS float8 IMMUTABLE LANGUAGE sql AS $$ SELECT ($1::point <-> $2::point)*111000 $$;
     CREATE FUNCTION public.ST_DWithin(public.geography,public.geography,float8) RETURNS boolean IMMUTABLE LANGUAGE sql AS $$ SELECT public.ST_Distance($1,$2)<=$3 $$;
-    CREATE TABLE public.categories(id uuid PRIMARY KEY,slug text UNIQUE,nombre text,activo boolean DEFAULT true);
+    CREATE TABLE public.categories(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),slug text UNIQUE,nombre text,activo boolean DEFAULT true,
+      icono text,orden integer);
     CREATE TABLE public.profiles(id uuid PRIMARY KEY,is_hidden boolean DEFAULT false);
     CREATE TABLE public.communities(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),nombre text,descripcion text,
       owner_id uuid,fundador_id uuid,centro public.geography,es_privada boolean DEFAULT false,is_hidden boolean DEFAULT false,
@@ -65,19 +68,20 @@ try {
     CREATE POLICY unrelated_broad_anon_read ON storage.objects FOR SELECT TO anon USING(true);
     INSERT INTO public.profiles(id) VALUES('${uid(1)}'),('${uid(2)}'),('${uid(3)}');`);
   for (const [index, category] of COMMUNITY_CATEGORIES.entries()) {
-    if (category.sourceCategoryId) await db.query("INSERT INTO public.categories VALUES($1,$2,$3,true)", [uid(1000 + index), category.id, category.name]);
+    if (category.sourceCategoryId && !DE_20261228.includes(category.id)) await db.query("INSERT INTO public.categories VALUES($1,$2,$3,true)", [uid(1000 + index), category.id, category.name]);
   }
   for (const [id, nombre] of fixtures) await db.query("INSERT INTO public.communities(id,nombre,owner_id,centro) VALUES($1,$2,$3,point(-90,20))", [id, nombre, uid(2)]);
   await db.query("INSERT INTO public.communities(id,nombre,owner_id,centro) VALUES($1,'Comunidad previa conservada',$2,point(-90,20))", [uid(30), uid(2)]);
   const migration = await readFile("supabase/migrations/20261014054500_comunidades_categorias_foto.sql", "utf8");
   await db.exec(migration);
+  await db.exec(await readFile("supabase/migrations/20261228000100_cuatro_categorias_de_servicio.sql", "utf8"));
   await test("six_scoped_backfills_and_other_existing_groups_preserved", async () => {
     for (const [id, nombre, category] of fixtures) {
       assert.deepEqual((await db.query("SELECT nombre,categoria_id FROM public.communities WHERE id=$1", [id])).rows[0], { nombre, categoria_id: category });
     }
     assert.equal((await db.query("SELECT categoria_id FROM public.communities WHERE id=$1", [uid(30)])).rows[0].categoria_id, "otros");
   });
-  await test("catalog_33_options_separate_from_marketplace", async () => {
+  await test("catalog_same_options_as_the_web_separate_from_marketplace", async () => {
     assert.deepEqual((await db.query<{ id: string }>("SELECT id FROM public.community_categories ORDER BY id")).rows.map(row => row.id), COMMUNITY_CATEGORIES.map(category => category.id).sort());
     assert.equal((await db.query("SELECT * FROM public.categories WHERE slug='comunidad-vecinal'")).rows.length, 0);
     assert.equal((await db.query("SELECT to_regprocedure('public.fundar_comunidad(text,double precision,double precision,text)') AS legacy")).rows[0].legacy !== null, true);
