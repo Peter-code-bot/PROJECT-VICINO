@@ -389,25 +389,53 @@ async function main(): Promise<void> {
     });
   });
 
-  await test("el regreso la quita entera, las ventas siguen venciendo y se puede volver a aplicar", async () => {
-    const columnas = () => filas(`SELECT column_name FROM information_schema.columns
-      WHERE table_name = 'sale_confirmations' AND column_name LIKE 'aviso\\_%' ORDER BY column_name`);
-    const queda = async () => [(await columnas()).length, await scalar("SELECT to_regprocedure('public.avisar_ventas_por_confirmar()')::text"),
+  await test("el regreso quita la tarea y la función; las marcas se quedan y las ventas siguen venciendo", async () => {
+    const queda = async () => [
       await scalar("SELECT count(*)::int FROM cron.job WHERE jobname = 'ventas-por-confirmar'"),
-      await scalar("SELECT count(*)::int FROM supabase_migrations.schema_migrations")];
+      await scalar("SELECT to_regprocedure('public.avisar_ventas_por_confirmar()')::text"),
+      await scalar("SELECT count(*)::int FROM supabase_migrations.schema_migrations"),
+    ];
     await sinRastro(async () => {
       await db.exec("INSERT INTO supabase_migrations.schema_migrations VALUES ('20261227000300')");
       const venta = await ventaDeHace(50);
       assert.equal(await avisar(), 1);
-      assert.deepEqual(await queda(), [2, "avisar_ventas_por_confirmar()", 1, 1]);
+      assert.deepEqual(await queda(), [1, "avisar_ventas_por_confirmar()", 1]);
       await db.exec(regreso);
-      assert.deepEqual(await queda(), [0, null, 0, 0]);
+      assert.deepEqual(await queda(), [0, null, 0]);
       assert.deepEqual(await cuantos(venta), [1, 1], "lo que ya se avisó se queda");
+      assert.ok(await scalar("SELECT aviso_por_vencer_at FROM sale_confirmations WHERE id = $1", [venta]));
       await ponerHoras(venta, 73);
       await cerrarVencidas();
       assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id = $1", [venta]), "expired");
+    });
+  });
+
+  await test("al volver a aplicarla tras el regreso, nadie recibe otra vez lo mismo ni un aviso atrasado", async () => {
+    await sinRastro(async () => {
+      const vencioAntes = await ventaDeHace(100, { producto: pb });
+      await cerrarVencidas();
+      assert.equal(await avisar(), 1);
+      // La prueba corre en una sola transacción, donde now() no avanza: se le pone otra fecha para ver que se respeta.
+      const fecha = () => scalar("SELECT aviso_vencida_at::date::text FROM sale_confirmations WHERE id = $1", [vencioAntes]);
+      await db.query("UPDATE sale_confirmations SET aviso_vencida_at = '2026-01-02' WHERE id = $1", [vencioAntes]);
+
+      const recordada = await ventaDeHace(50);
+      const venceEnMedio = await ventaDeHace(60, { comprador: C });
+      const llegaEnMedio = await ventaDeHace(30, { comprador: E });
+      assert.equal(await avisar(), 2);
+      await db.exec(regreso);
+      await ponerHoras(venceEnMedio, 73);
+      await cerrarVencidas();
+      await ponerHoras(llegaEnMedio, 50);
       await db.exec(migracion);
-      assert.equal(await avisar(), 0);
+      assert.equal(await avisar(), 1);
+      assert.deepEqual(await Promise.all([vencioAntes, recordada, venceEnMedio, llegaEnMedio].map(cuantos)), [[2, 1], [1, 1], [1, 1], [1, 1]]);
+      assert.equal(await fecha(), "2026-01-02");
+      // Y desde ahí, como siempre.
+      await ponerHoras(recordada, 73);
+      await cerrarVencidas();
+      assert.equal(await avisar(), 1);
+      assert.deepEqual((await enElChat(recordada)).map((m) => m.message_type), ["venta_por_vencer", "venta_vencida"]);
     });
   });
 

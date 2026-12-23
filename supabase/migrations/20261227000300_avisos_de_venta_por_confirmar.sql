@@ -26,23 +26,24 @@ SET LOCAL lock_timeout = '5s';
 
 DO $marcas$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
-              WHERE attrelid = 'public.sale_confirmations'::regclass AND attname = 'aviso_vencida_at' AND NOT attisdropped) THEN
+  -- Con la función puesta, las marcas ya las lleva la tarea. Sin ella es la primera vez, o se vuelve a aplicar después
+  -- del regreso, que conserva las columnas: lo que venció entretanto tampoco se avisa con retraso.
+  IF to_regprocedure('public.avisar_ventas_por_confirmar()') IS NOT NULL THEN
     RETURN;
   END IF;
   ALTER TABLE public.sale_confirmations
-    ADD COLUMN aviso_por_vencer_at timestamptz,
-    ADD COLUMN aviso_vencida_at    timestamptz;
+    ADD COLUMN IF NOT EXISTS aviso_por_vencer_at timestamptz,
+    ADD COLUMN IF NOT EXISTS aviso_vencida_at    timestamptz;
   UPDATE public.sale_confirmations SET aviso_vencida_at = now()
    WHERE modo_cobro = 'directo' AND status IN ('pending_confirmation', 'expired')
-     AND created_at <= now() - interval '72 hours';
+     AND created_at <= now() - interval '72 hours' AND aviso_vencida_at IS NULL;
 END
 $marcas$;
 
 COMMENT ON COLUMN public.sale_confirmations.aviso_por_vencer_at IS
   'Cuándo se le recordó a quien falta por confirmar. La escribe avisar_ventas_por_confirmar().';
 COMMENT ON COLUMN public.sale_confirmations.aviso_vencida_at IS
-  'Cuándo se les dijo a las dos personas que venció. La escribe avisar_ventas_por_confirmar(). Las que ya habían pasado su plazo al crear la columna llevan esa fecha, sin aviso.';
+  'Cuándo se les dijo a las dos personas que venció. La escribe avisar_ventas_por_confirmar(). Las que ya habían pasado su plazo al aplicar la migración llevan esa fecha, sin aviso.';
 
 CREATE OR REPLACE FUNCTION public.avisar_ventas_por_confirmar()
 RETURNS integer
@@ -77,7 +78,7 @@ BEGIN
      ORDER BY s.created_at
      LIMIT 200
        -- El chat también: el mensaje cambia sus no leídos, y confirmar_venta toma el chat antes que la venta. Lo que
-       -- otra transacción tenga tomado se queda para la vuelta siguiente.
+       -- otra transacción tenga tomado se salta sin esperar, así que no hay interbloqueo, y va en la vuelta siguiente.
        FOR UPDATE OF c, s SKIP LOCKED
   LOOP
     -- La marca y los avisos de una venta van juntos: si algo falla se deshacen, se reintenta en la vuelta siguiente y
