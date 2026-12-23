@@ -11,11 +11,13 @@ export interface FeedProduct {
   profiles: {
     nombre: string;
     trust_level: string;
+    is_verified?: boolean | null;
     average_rating: number;
     reviews_count: number;
   } | {
     nombre: string;
     trust_level: string;
+    is_verified?: boolean | null;
     average_rating: number;
     reviews_count: number;
   }[] | null;

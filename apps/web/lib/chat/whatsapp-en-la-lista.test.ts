@@ -116,7 +116,22 @@ test("la lista trae los chats de VICINO y, aparte, las conversaciones de WhatsAp
   const lista = await modulo.getChatList();
   assert.equal(lista?.userId, NEGOCIO);
   assert.deepEqual(lista?.value.visibleChats.map((chat) => chat.id), ["c-1"]);
-  assert.deepEqual(lista?.value.whatsapp, { conversaciones: [CONVERSACION], error: false });
+  // La base de antes de 20261227000700 no trae el nombre de usuario: va en null.
+  assert.deepEqual(lista?.value.whatsapp, { conversaciones: [{ ...CONVERSACION, usuario_perfil: null }], error: false });
+});
+
+test("la lista no lleva el identificador del cliente ni la conversación que se juntó con otra", async () => {
+  const nuevas = { canal_id: "canal-1", bsuid: null, usuario_perfil: null, unida_a: null };
+  const sinNumero = { ...CONVERSACION, ...nuevas, id: "w-2", wa_id: null, bsuid: "MX.13491208655302741918", usuario_perfil: "juan.mx" };
+  const junta = { ...CONVERSACION, ...nuevas, id: "w-3", wa_id: null, nombre_perfil: null, ultimo_mensaje_at: null, unida_a: "w-1" };
+  const { modulo } = await cargarLista({
+    ...TODO_BIEN,
+    conversaciones_whatsapp: () => ok([{ ...CONVERSACION, ...nuevas }, sinNumero, junta]),
+  });
+  assert.deepEqual((await modulo.getChatList())?.value.whatsapp?.conversaciones, [
+    { ...CONVERSACION, usuario_perfil: null },
+    { ...CONVERSACION, id: "w-2", wa_id: null, usuario_perfil: "juan.mx" },
+  ]);
 });
 
 test("si WhatsApp falla, los chats de VICINO siguen y el fallo se avisa", async () => {

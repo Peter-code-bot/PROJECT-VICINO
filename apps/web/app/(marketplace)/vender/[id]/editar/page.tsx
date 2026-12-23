@@ -4,6 +4,8 @@ import { PostgrestError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { ProductForm, type CategorySelection } from "../../product-form";
 import { decimalesRejillaAproximada, esPrecisionUbicacion, type PrecisionUbicacion } from "@/lib/geo/ubicacion-publica";
+import { citasPorVenir } from "@/lib/citas/citas-por-venir";
+import { leerDiasDeAtencion } from "@/lib/citas/leer-dias-de-atencion";
 
 export const metadata = { title: "Editar publicación" };
 
@@ -40,6 +42,12 @@ export default async function EditarPublicacionPage({ params }: Props) {
   // y, al guardar, lo borraria. 22P02 es un id que no es uuid: no existe.
   if (error && error.code !== "22P02") throw new PostgrestError(error);
   if (!product) notFound();
+
+  // En paralelo con lo demas. Si fallan, el formulario abre igual y lo dice.
+  const agenda = product.tipo === "servicio" ? Promise.all([
+    leerDiasDeAtencion(supabase, id),
+    citasPorVenir(supabase, id, { empieza: product.appointment_start_time, termina: product.appointment_end_time }),
+  ]) : undefined;
 
   // Las coordenadas van por RPC y no en el SELECT de arriba: ubicacion_geo es
   // de tipo geography y PostgREST la devuelve en binario hexadecimal, que
@@ -102,11 +110,14 @@ export default async function EditarPublicacionPage({ params }: Props) {
     initialCategories = [{ slug: product.categoria, is_primary: true }];
   }
 
+  const [diasDeAtencion, citasPorDia] = (await agenda) ?? [];
+
   return (
     <div className="mx-auto max-w-2xl px-4 py-6 md:py-10">
       <ProductForm
         userId={user.id}
         mode="edit"
+        citasPorDia={citasPorDia}
         decimalesAproximada={decimalesRejillaAproximada(process.env.VICINO_MAPA_RPC)}
         initialValues={{
           id: product.id,
@@ -134,6 +145,7 @@ export default async function EditarPublicacionPage({ params }: Props) {
           appointment_start_time: product.appointment_start_time,
           appointment_end_time: product.appointment_end_time,
           appointment_duration_minutes: product.appointment_duration_minutes,
+          appointment_days: diasDeAtencion,
           imagen_principal: product.imagen_principal,
           galeria_imagenes: product.galeria_imagenes ?? [],
         }}

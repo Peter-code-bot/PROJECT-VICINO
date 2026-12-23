@@ -226,7 +226,7 @@ export function VerificarCodigo({
           <Check className="h-6 w-6 text-[#34C759]" aria-hidden="true" />
         </div>
         <div role="status">
-          <p className="font-heading text-xl font-bold">¡Cuenta verificada!</p>
+          <p className="font-heading text-xl font-bold">¡Correo confirmado!</p>
           <p className="mt-1 text-sm text-muted-foreground">Entrando a VICINO...</p>
         </div>
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />

@@ -16,10 +16,13 @@ import { primaryCategoryFull, primaryCategorySlug, textoDeEntrega } from "@vicin
 import { createClient } from "@/lib/supabase/server";
 import { ProductView } from "@/components/product/product-view";
 import { AvisoRecienPublicada } from "@/components/product/aviso-recien-publicada";
+import { AvisoEnRevision } from "@/components/shared/aviso-en-revision";
 import { ProductDetailMobile } from "@/components/product/product-detail-mobile";
 import { ProductDetailDesktop } from "@/components/product/product-detail-desktop";
+import { leerDiasDeAtencion } from "@/lib/citas/leer-dias-de-atencion";
 import { readSellerReviews } from "@/lib/reviews/read";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
+import { cuentaEnRevision } from "@/lib/perfil/cuenta-en-revision";
 import type {
   ProductDetailCoupon,
   ProductDetailData,
@@ -172,6 +175,10 @@ export default async function ProductDetailPage({ params }: Props) {
     ? product.profiles[0]
     : product.profiles;
 
+  const isOwner = user?.id === product.creador_id;
+  // Solo a quien publicó se le pregunta por su cuenta, y solo a esa persona se le dice.
+  const cuentaPromise = isOwner ? cuentaEnRevision(supabase, product.creador_id) : Promise.resolve(false);
+
   const reviewsQuery = readSellerReviews(supabase, product.creador_id);
 
   const couponsQuery = supabase
@@ -202,6 +209,9 @@ export default async function ProductDetailPage({ params }: Props) {
     }
   })();
 
+  // Los días de quien da citas, también en paralelo y aparte: si no se pueden leer, la ficha sale sin ellos.
+  const diasPromise = product.allow_appointments ? leerDiasDeAtencion(supabase, product.id) : undefined;
+
   // Start both queries now; only their local Suspense boundaries wait for them.
   const extras: Promise<ProductDetailExtras> = Promise.allSettled([reviewsQuery, couponsQuery])
     .then(([reviewResult, couponResult]) => ({
@@ -228,8 +238,6 @@ export default async function ProductDetailPage({ params }: Props) {
   // La entrega se dice con las palabras de la opcion que eligio quien vende,
   // aunque ya no se ofrezca. Una desconocida no se traduce a otra: la celda no sale.
   const deliveryLabel = textoDeEntrega(product.tipo_entrega) ?? "";
-
-  const isOwner = user?.id === product.creador_id;
 
   // MP#08 #4 Fase 1A: derive primary del pivote para breadcrumb + MetaRow.
   // Si el pivote esta vacio (edge improbable post-29ccefe pero defensivo
@@ -258,7 +266,8 @@ export default async function ProductDetailPage({ params }: Props) {
   // TTFB de cada ficha. Y si falla, el texto de ubicacion sigue siendo util;
   // el fallo queda en Sentry, porque un catch mudo aqui escondia una clave
   // ausente o rotada para siempre.
-  const location = await locationPromise;
+  const [location, todaLaCuenta] = await Promise.all([locationPromise, cuentaPromise]);
+  const enRevision = isOwner && (todaLaCuenta || product.is_hidden);
 
   const data: ProductDetailData = {
     // Una sola clave por render de la ficha, compartida por el detalle movil y
@@ -275,6 +284,7 @@ export default async function ProductDetailPage({ params }: Props) {
       location_precision: location.precision,
       location_revision: location.revision,
       location_decimales: location.decimales,
+      appointment_days: await diasPromise,
     },
     seller: seller as unknown as ProductDetailData["seller"],
     reviews: [],
@@ -291,8 +301,9 @@ export default async function ProductDetailPage({ params }: Props) {
     <div data-navigation-kind="product" data-navigation-ready={crypto.randomUUID()} className="max-w-4xl mx-auto md:py-8">
       <ProductView productId={product.id} />
       {isOwner && (
-        <AvisoRecienPublicada titulo={product.titulo} seVe={product.estatus === "disponible" && !product.is_hidden} />
+        <AvisoRecienPublicada titulo={product.titulo} seVe={product.estatus === "disponible" && !enRevision} />
       )}
+      {enRevision && <AvisoEnRevision de={todaLaCuenta ? "cuenta" : undefined} className="m-4 md:mt-0" />}
       <div className="hidden md:flex items-center gap-2 text-sm text-muted-foreground mb-6 px-4">
         <Link href="/" className="hover:text-brand-texto transition-colors">
           Inicio

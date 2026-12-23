@@ -10,6 +10,9 @@ import { tituloAcordado } from "@/lib/historial/titulo-acordado";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+import { leerConfianza } from "@/lib/perfil/confianza";
+import { SellerBadge } from "@/components/shared/seller-badge";
+import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { formatPrice, formatDate } from "@vicino/shared";
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
@@ -33,17 +36,6 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
     color:
       "bg-[color:var(--bg-elev-2)] text-[color:var(--fg-dim)] border border-[color:var(--border)] rounded-[var(--r-pill)] text-xs px-2 py-0.5 font-medium",
   },
-};
-
-const TRUST_BADGE_CLASSES: Record<string, string> = {
-  verificado:
-    "bg-[color:var(--brand-tint-strong)] text-brand-texto border border-[color:var(--brand-tint-strong)]",
-  confiable:
-    "bg-[color:var(--brand-tint-strong)] text-brand-texto border border-[color:var(--brand-tint-strong)]",
-  estrella:
-    "bg-[rgba(212,168,83,0.18)] text-[color:var(--trust-gold)] border border-[rgba(212,168,83,0.30)]",
-  elite:
-    "bg-[rgba(212,168,83,0.22)] text-[color:var(--trust-gold)] border border-[rgba(212,168,83,0.36)]",
 };
 
 export function HistorialTabs({ data }: { data: HistorialData }) {
@@ -160,11 +152,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
             const hasReviewed = reviewedSales.has(`${item.id}-${reviewType}`);
             const canReview = item.status === "completed" && !hasReviewed && !data.reviewsError;
             const status = STATUS_LABELS[item.status] ?? { label: item.status, color: "" };
-            const trustLevel = otherUser?.trust_level;
-            const trustBadgeClass =
-              trustLevel && trustLevel !== "nuevo"
-                ? TRUST_BADGE_CLASSES[trustLevel] ?? TRUST_BADGE_CLASSES.verificado
-                : null;
+            const { verificada, nivel } = leerConfianza(otherUser);
 
             return (
               <div
@@ -196,16 +184,8 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
                   <span className="min-w-0 flex-1 basis-28 text-sm text-[color:var(--fg)]">
                     {publicProfileName(otherUser, "Usuario")}
                   </span>
-                  {trustBadgeClass && (
-                    <span
-                      className={cn(
-                        "max-w-full rounded-[var(--r-pill)] px-2 py-0.5 text-[10px] font-semibold capitalize",
-                        trustBadgeClass
-                      )}
-                    >
-                      {trustLevel}
-                    </span>
-                  )}
+                  {verificada && <SelloVerificado />}
+                  {nivel !== "nuevo" && <SellerBadge level={nivel} />}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">

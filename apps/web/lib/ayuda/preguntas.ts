@@ -182,7 +182,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
       {
         id: "verificar-mi-identidad",
         pregunta: "¿Qué documentos pide la verificación de identidad?",
-        texto: "Tu INE o tu credencial universitaria, por los dos lados, y una selfie. El nombre de tu perfil debe ser el del documento. En el Aviso de Privacidad puedes leer para qué se usan y cómo pedir que se borren.",
+        texto: "Tu INE o tu credencial universitaria, por los dos lados, y una selfie. El nombre de tu perfil debe ser el del documento. Cuando el equipo de VICINO la aprueba, tu cuenta lleva el sello «Verificado». En el Aviso de Privacidad puedes leer para qué se usan y cómo pedir que se borren.",
         enlace: { href: "/seller/verificacion", texto: "Verificar mi identidad" },
       },
     ],
@@ -205,7 +205,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
       {
         id: "niveles-de-confianza",
         pregunta: "¿Qué son los niveles de confianza?",
-        texto: `Los puntos se ganan al completar ventas, recibir buenas reseñas, calificar a la otra persona y verificar tu identidad. Se pierden al cancelar ventas o con reseñas de 1 estrella. Los niveles son: ${nivelesConPuntos}. Ojo: se alcanzan por puntos. Tener el nivel Verificado no significa que VICINO haya revisado la identidad de esa persona.`,
+        texto: `Los puntos se ganan al completar ventas, recibir buenas reseñas, calificar a la otra persona y verificar tu identidad. Se pierden al cancelar ventas o con reseñas de 1 estrella. Los niveles son: ${nivelesConPuntos}. Un nivel habla de actividad, no de identidad. Quien mostró su identificación y el equipo de VICINO la aprobó lleva además el sello morado «Verificado».`,
       },
     ],
   },

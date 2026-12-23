@@ -19,6 +19,9 @@ const ProductMediaCropper = dynamic(
   { ssr: false },
 );
 import { createProduct, updateProductFull } from "./actions";
+import { DiasQueAtiende } from "./dias-que-atiende";
+import type { CitasPorDia } from "@/lib/citas/citas-por-venir";
+import type { DiasDeAtencion } from "@/lib/citas/dias-de-atencion";
 import { idSesionParaPublicacion } from "@/components/metricas/interacciones-sesion-capture";
 import { createClient } from "@/lib/supabase/client";
 import { hapticMedium } from "@/lib/haptics";
@@ -101,6 +104,8 @@ export interface ProductInitialValues {
   appointment_start_time?: string | null;
   appointment_end_time?: string | null;
   appointment_duration_minutes?: number | null;
+  /** Los días que atiende; null son todos. Sin valor, no se pudieron leer. */
+  appointment_days?: DiasDeAtencion;
   imagen_principal?: string | null;
   galeria_imagenes: string[];
 }
@@ -116,6 +121,8 @@ interface ProductFormProps {
   decimalesAproximada?: DecimalesRejilla;
   /** La de su última publicación: se propone al publicar otra. */
   ubicacionAnterior?: UbicacionAnterior;
+  /** Al editar, las citas por venir de cada día; null si no se pudieron contar. */
+  citasPorDia?: CitasPorDia | null;
 }
 
 /**
@@ -358,7 +365,7 @@ function yaSePublico(redireccion: unknown): boolean {
   return typeof digest === "string" && digest.includes("from=publication");
 }
 
-export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2, ubicacionAnterior }: ProductFormProps) {
+export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2, ubicacionAnterior, citasPorDia }: ProductFormProps) {
   const navigationId = useId();
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const router = useRouter();
@@ -417,6 +424,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       ? String(initialValues.appointment_duration_minutes)
       : "60",
   );
+  // Al editar, undefined mientras no se toquen: una pestaña abierta desde hace rato no pisa los de ahora.
+  const [diasElegidos, setDiasElegidos] = useState<DiasDeAtencion | undefined>(mode === "edit" ? undefined : null);
   const [media, setMedia] = useState<MediaItem[]>(
     (initialValues?.galeria_imagenes ?? []).map((url) => ({
       id: url,
@@ -846,6 +855,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     });
     setMedia([]);
     setMediaLimitExceeded(false);
+    setDiasElegidos(null);
     setError("");
     sinFotoRespondidaRef.current = false;
     for (const ref of [pendingThumbsRef, uploadPathsRef, uploadedRef, subidasTardiasRef, newPathsRef, uncertainSavePathsRef]) ref.current.clear();
@@ -1270,6 +1280,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
 
           {allowAppointments && (
             <div className="space-y-3 pt-3 border-t border-border/30">
+              <DiasQueAtiende guardados={initialValues?.appointment_days} elegidos={diasElegidos} onElegir={setDiasElegidos} citasPorDia={citasPorDia} />
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label htmlFor="appointment_start_time" className="text-xs text-muted-foreground">Mis citas empiezan a las:</label>

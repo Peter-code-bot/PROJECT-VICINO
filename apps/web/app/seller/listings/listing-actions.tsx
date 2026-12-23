@@ -18,6 +18,8 @@ const CLASE_DE_TEXTO =
 interface ListingActionsProps {
   id: string;
   estatus: string;
+  /** Aunque esté disponible, por ahora solo la ve su dueño. */
+  enRevision: boolean;
   tipo: string | null;
   /** La dirección de su ficha. */
   ruta: string;
@@ -25,7 +27,7 @@ interface ListingActionsProps {
 
 type ToggleArgs = { id: string; newStatus: "disponible" | "pausado" | "agotado" };
 
-export function ListingActions({ id, estatus: initialEstatus, tipo, ruta }: ListingActionsProps) {
+export function ListingActions({ id, estatus: initialEstatus, enRevision, tipo, ruta }: ListingActionsProps) {
   const [estatus, setEstatus] = useState(initialEstatus);
   const [deleteOpen, setDeleteOpen] = useState(false);
   // null: todavía no se abre. Después se queda montada, para que cierre con su animación.
@@ -77,7 +79,7 @@ export function ListingActions({ id, estatus: initialEstatus, tipo, ruta }: List
           onClick={handleToggle}
           disabled={busy}
           className="flex items-center justify-center w-10 h-10 sm:w-11 sm:h-10 rounded-xl text-white bg-[#1E222E] hover:opacity-90 active:scale-95 transition-all shadow-xs disabled:opacity-50 shrink-0"
-          title={seVe ? "Publicación visible (clic para ocultar)" : "Publicación oculta (clic para mostrar)"}
+          title={!seVe ? "Publicación oculta (clic para mostrar)" : enRevision ? "Ocultar publicación" : "Publicación visible (clic para ocultar)"}
           aria-label={seVe ? "Ocultar publicación" : "Mostrar publicación"}
         >
           {seVe ? (

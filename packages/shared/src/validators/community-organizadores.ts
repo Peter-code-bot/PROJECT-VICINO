@@ -169,9 +169,36 @@ export const crearEventoSchema = z
   .object({ communityId: uuid, ...camposEvento })
   .superRefine(refinarEvento);
 
-/** editar_evento_comunidad(p_event_id, ...): los mismos campos, con eventId. */
+const EVENTO_INVALIDO = "Evento inválido";
+const textoDelEvento = z.string({ error: EVENTO_INVALIDO });
+
+/**
+ * Lo que se edita de un evento, tal como lo dio la base al abrir el formulario:
+ * la RPC lo compara con lo guardado para saber si alguien lo cambio mientras
+ * tanto. No se recorta ni se rehace nada; lo demas de la fila se quita.
+ */
+const eventoAlAbrir = z.object(
+  {
+    titulo: textoDelEvento,
+    descripcion: textoDelEvento,
+    inicia_at: instante(EVENTO_INVALIDO),
+    termina_at: instante(EVENTO_INVALIDO).nullable(),
+    lugar_nombre: textoDelEvento,
+    lugar_direccion: textoDelEvento.nullable(),
+    lugar_lat: latitud.nullable(),
+    lugar_lng: longitud.nullable(),
+    foto_path: textoDelEvento.nullable(),
+    cupo: z.number({ error: EVENTO_INVALIDO }).int(EVENTO_INVALIDO).nullable(),
+  },
+  { error: EVENTO_INVALIDO },
+);
+
+/**
+ * editar_evento_comunidad_v2(p_event_id, ..., p_abierto): los mismos campos, con
+ * eventId y como estaba al abrirlo. Sin `abierto` guarda sin comparar.
+ */
 export const editarEventoSchema = z
-  .object({ eventId: uuid, ...camposEvento })
+  .object({ eventId: uuid, ...camposEvento, abierto: eventoAlAbrir.optional() })
   .superRefine(refinarEvento);
 
 /** alternar_asistencia_evento(p_event_id, p_asistir): el estado deseado, no un alternar. */

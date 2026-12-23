@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import type { PostgrestError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
 import { withCommunityPhotos } from "@/lib/comunidades/group-photo";
 import { DetalleCabecera } from "@/components/comunidades/detalle-cabecera";
 // import type: el modulo del drawer es "use client" y de ahi solo puede
@@ -240,7 +241,7 @@ async function leerOrganizador(supabase: ClienteServidor, id: string): Promise<L
 async function leerFijadas(supabase: ClienteServidor, id: string): Promise<Lectura<PublicacionFijada[]>> {
   const { data, error } = await supabase.rpc("publicaciones_fijadas_de_comunidad", { p_community_id: id });
   if (error) return { error };
-  return { data: data ?? [] };
+  return { data: await conAutoresVerificados(supabase, data ?? []) };
 }
 
 /**
@@ -301,5 +302,5 @@ async function cargarMuroInicial(supabase: Awaited<ReturnType<typeof createClien
     Sentry.captureException(error, { tags: { action: "feed_muro_comunidad" } });
     return { items: [], errorPermiso: false, error: traducirErrorComunidad(error) };
   }
-  return { items: data ?? [], errorPermiso: false, error: null };
+  return { items: await conAutoresVerificados(supabase, data ?? []), errorPermiso: false, error: null };
 }

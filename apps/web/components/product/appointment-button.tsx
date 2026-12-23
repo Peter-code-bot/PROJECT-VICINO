@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Calendar } from "lucide-react";
+import type { DiasDeAtencion } from "@/lib/citas/dias-de-atencion";
 import { AppointmentScheduler } from "./appointment-scheduler";
 
 interface AppointmentButtonProps {
@@ -12,6 +13,7 @@ interface AppointmentButtonProps {
     appointment_start_time: string;
     appointment_end_time: string;
     appointment_duration_minutes: number;
+    appointment_days?: DiasDeAtencion;
   };
 }
 

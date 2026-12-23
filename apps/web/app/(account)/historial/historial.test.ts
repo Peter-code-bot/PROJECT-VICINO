@@ -92,3 +92,26 @@ test("una compra de varias piezas dice que es el total", async () => {
   assert.doesNotMatch(html, /x2/);
   assert.match((await misCompras(compra())).html, />\$300<\/span>/);
 });
+
+const sinEtiquetas = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const conInsignias = async (seller: Fila) => misCompras(compra({ seller: { nombre: "Tienda de prueba", ...seller } }));
+
+test("quien tiene la identidad aprobada lleva el sello, y de sus ventas no se afirma nada", async () => {
+  const { html, columnas } = await conInsignias({ is_verified: true, trust_level: "verificado" });
+  assert.match(html, /aria-label="Verificado"/);
+  assert.doesNotMatch(sinEtiquetas(html), /Activo|verificado/i);
+  assert.equal(columnas.filter((columna) => columna === "is_verified").length, 2, "la consulta pide la identidad de quien compra y de quien vende");
+});
+
+test("el nivel ganado con ventas se llama «Activo» y no lleva el sello", async () => {
+  const { html } = await conInsignias({ is_verified: false, trust_level: "verificado" });
+  assert.match(sinEtiquetas(html), /Activo/);
+  assert.doesNotMatch(html, /verificado/i);
+});
+
+test("con sello y nivel se enseñan los dos; el nivel «Nuevo» no se anuncia", async () => {
+  const { html } = await conInsignias({ is_verified: true, trust_level: "confiable" });
+  assert.match(html, /aria-label="Verificado"/);
+  assert.match(sinEtiquetas(html), /Confiable/);
+  assert.doesNotMatch(sinEtiquetas((await conInsignias({ is_verified: false, trust_level: "nuevo" })).html), /Nuevo/);
+});

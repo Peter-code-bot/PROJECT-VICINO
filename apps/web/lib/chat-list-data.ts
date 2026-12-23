@@ -43,8 +43,10 @@ export async function getChatList(ctx?: ChatListContext): Promise<ListaDeChatsDe
 /** Lo que la lista de /chat necesita de cada conversacion de WhatsApp. */
 export interface WhatsAppChatItem {
   id: string;
-  wa_id: string;
+  /** null si el cliente escribe con su nombre de usuario y no ensena su numero. */
+  wa_id: string | null;
   nombre_perfil: string | null;
+  usuario_perfil: string | null;
   ultimo_mensaje_texto: string | null;
   ultimo_mensaje_at: string | null;
   no_leidos: number;
@@ -75,11 +77,12 @@ async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<EnL
   if (!BANDEJA_WHATSAPP_ACTIVA) return null;
   try {
     // La RLS ya limita ambas tablas al negocio con sesion; el filtro por
-    // negocio_id es para que el plan use el indice, no por seguridad.
+    // negocio_id es para que el plan use el indice, no por seguridad. Todas las
+    // columnas: pedir por su nombre las de 20261227000700 fallaria en la base de antes.
     const recientes = () =>
       supabase
         .from("conversaciones_whatsapp")
-        .select("id, wa_id, nombre_perfil, ultimo_mensaje_texto, ultimo_mensaje_at, no_leidos")
+        .select("*")
         .eq("negocio_id", userId)
         .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
         .limit(LIMITE_POR_RED);
@@ -90,7 +93,22 @@ async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<EnL
     if (canal.error || conversaciones.error) throw canal.error ?? conversaciones.error;
     if (!canal.data) return null;
     const vistas = await aLaVista(conversaciones.data ?? [], () => recientes().gt("no_leidos", 0).throwOnError());
-    return { conversaciones: vistas, error: false };
+    return {
+      // La lista va al navegador: el identificador del cliente se queda aqui. Y la que se
+      // junto con otra de la misma persona esta vacia: sus mensajes salen en la que quedo.
+      conversaciones: vistas
+        .filter((c) => !c.unida_a)
+        .map((c) => ({
+          id: c.id,
+          wa_id: c.wa_id,
+          nombre_perfil: c.nombre_perfil,
+          usuario_perfil: c.usuario_perfil ?? null,
+          ultimo_mensaje_texto: c.ultimo_mensaje_texto,
+          ultimo_mensaje_at: c.ultimo_mensaje_at,
+          no_leidos: c.no_leidos,
+        })),
+      error: false,
+    };
   } catch (error) {
     Sentry.captureException(error, { tags: { surface: "chat", query: "chat_list_whatsapp" } });
     return { conversaciones: [], error: true };

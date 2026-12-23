@@ -1,36 +1,32 @@
 import { cn } from "@/lib/utils";
-import type { TrustLevel } from "@vicino/shared";
-import { Shield, Check, Star, Crown } from "lucide-react";
-import { VerifiedBadgeIcon } from "@/components/profile/trust-levels-modal";
+import { TRUST_LEVELS, type TrustLevel } from "@vicino/shared";
+import { Shield, Check, Star, Crown, Zap } from "lucide-react";
 
-const BADGE_CONFIG: Record<
-  TrustLevel,
-  { label: string; classes: string; icon: React.ElementType | null }
-> = {
+/** `relleno`: el dibujo va macizo, para que en chico se reconozca por su forma. */
+const BADGE_CONFIG: Record<TrustLevel, { classes: string; icon: React.ElementType; relleno?: boolean }> = {
   nuevo: {
-    label: "NUEVO",
     classes: "bg-transparent shadow-[inset_0_0_0_1px_rgba(160,164,161,0.4)] text-[#A0A4A1]",
     icon: Shield,
   },
+  // El nivel «Activo» (ver leerConfianza): ni el morado ni la palomita, que son del sello de identidad.
   verificado: {
-    label: "VERIFICADO",
-    classes: "bg-[#7A4FCC] text-white",
-    icon: VerifiedBadgeIcon,
+    classes: "bg-[#B4530A] text-white",
+    icon: Zap,
+    relleno: true,
   },
   confiable: {
-    label: "CONFIABLE",
     classes: "bg-[#2E8773] text-white",
     icon: Check,
   },
   estrella: {
-    label: "ESTRELLA",
     classes: "bg-[#3D7FC9] text-white",
     icon: Star,
+    relleno: true,
   },
   elite: {
-    label: "ÉLITE",
     classes: "bg-gradient-to-br from-[#F5DCA0] to-[#C99A3C] text-[#3A2A06]",
     icon: Crown,
+    relleno: true,
   },
 };
 
@@ -41,6 +37,7 @@ interface SellerBadgeProps {
   className?: string;
 }
 
+/** El nivel que una cuenta ha ganado con actividad. La identidad va aparte, en SelloVerificado. */
 export function SellerBadge({
   level,
   showLabel = true,
@@ -59,16 +56,8 @@ export function SellerBadge({
         className
       )}
     >
-      {Icon && (
-        <Icon
-          className={cn(
-            iconSize,
-            "shrink-0",
-            level === "estrella" || level === "elite" ? "fill-current" : ""
-          )}
-        />
-      )}
-      {showLabel && config.label}
+      <Icon className={cn(iconSize, "shrink-0", config.relleno && "fill-current")} />
+      {showLabel && TRUST_LEVELS[level].label}
     </span>
   );
 }

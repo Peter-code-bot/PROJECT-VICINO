@@ -18,7 +18,8 @@ import {
   PinOff,
   X,
 } from "lucide-react";
-import { formatRelativeTime, TRUST_LEVELS, type TrustLevel } from "@vicino/shared";
+import { formatRelativeTime } from "@vicino/shared";
+import { esNivel } from "@/lib/perfil/confianza";
 import { cn } from "@/lib/utils";
 import { cortarTexto } from "@/lib/cortar-texto";
 import { hapticLight } from "@/lib/haptics";
@@ -26,7 +27,7 @@ import { enlaceAlChat } from "@/lib/chat/entrada-chat";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { PublicationOptionsSheet, type PublicationOption } from "@/components/shared/publication-options-sheet";
-import { SellerBadge } from "@/components/shared/seller-badge";
+import { InsigniasDeConfianza } from "@/components/shared/insignias-de-confianza";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { alternarLike, eliminarPublicacion } from "@/app/(marketplace)/comunidades/actions";
 import { fijarPublicacion, establecerPublicacionGuardada } from "@/app/(marketplace)/comunidades/acciones-muro";
@@ -40,10 +41,6 @@ import type { PostComunidad } from "@/lib/comunidades/tipos";
 import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { ConfirmarDialog } from "./confirmar-dialog";
 import { EventoTarjeta } from "./eventos/evento-tarjeta";
-
-function esTrustLevel(v: string | null | undefined): v is TrustLevel {
-  return typeof v === "string" && v in TRUST_LEVELS;
-}
 
 /** Identidad estable para el caso sin firmas: evita repintados por un Map nuevo. */
 const SIN_FIRMAS: ReadonlyMap<string, string> = new Map<string, string>();
@@ -422,8 +419,8 @@ export function PostCard({
             <Link href={`/vendedor/${local.author_id}`} className="truncate text-sm font-semibold text-[color:var(--fg)]">
               {local.author_nombre}
             </Link>
-            {esTrustLevel(local.author_trust_level) && (
-              <SellerBadge level={local.author_trust_level} size="sm" />
+            {(local.author_verificada || esNivel(local.author_trust_level)) && (
+              <InsigniasDeConfianza cuenta={{ is_verified: local.author_verificada, trust_level: local.author_trust_level }} />
             )}
           </div>
           {conComunidad && (

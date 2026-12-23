@@ -470,8 +470,9 @@ test("si se cierra mientras se guarda, al volver sigue ahi; ya guardada, la hoja
   assert.equal(cal.avisos().length, 1, "ya se dijo fuera de la hoja");
   // Antes, al abrirla volvia a decir «¡Cita agendada!» y a los dos segundos se cerraba sola.
   cal.abrir();
-  assert.doesNotMatch(cal.texto(), /¡Cita agendada!|Agendando|Franjas horarias/);
+  assert.doesNotMatch(cal.texto(), /¡Cita agendada!|Agendando/);
   assert.deepEqual([cal.horarios(), cal.confirmar(), cal.cierre(), cal.citas()], [[], true, undefined, 1]);
+  await cal.tocar("Mes siguiente");
   await cal.tocar("16");
   cal.asentar();
   await respirar();
@@ -491,6 +492,7 @@ test("al agendar otra el mismo dia, la que se acaba de guardar ya no se ofrece",
   apartadas = [apartado(dia, inicio, fin)];
   cal.cerrar();
   cal.abrir();
+  await cal.tocar("Mes siguiente");
   await cal.tocar("15");
   cal.asentar();
   assert.deepEqual(cal.horarios(), [], "la lista de antes no trae la cita nueva");

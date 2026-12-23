@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { PriceDisplay } from "@/components/shared/price-display";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { AppointmentButton } from "./appointment-button";
+import { CuandoAtiende } from "./cuando-atiende";
 import { ProductCoupons, ProductReviews } from "./product-extras";
 import { DescriptionBlock } from "./description-block";
 import { GalleryTopBar } from "./gallery-top-bar";
@@ -150,6 +151,8 @@ export function ProductDetailMobile({
           <ProductCoupons extras={extras} coupons={coupons} />
         </div>
 
+        <CuandoAtiende product={product} />
+
         {canShowAppointment ? (
           <div>
             <AppointmentButton
@@ -163,6 +166,7 @@ export function ProductDetailMobile({
                   product.appointment_end_time ?? "18:00",
                 appointment_duration_minutes:
                   product.appointment_duration_minutes ?? 60,
+                appointment_days: product.appointment_days,
               }}
             />
           </div>

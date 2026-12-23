@@ -1,6 +1,5 @@
 import Link from "@/components/auth/auth-link";
 import Image from "next/image";
-import { ShieldCheck } from "lucide-react";
 
 interface FooterProps {
   /** Phase 9: hides the "Vender" link when the user is not a seller. */
@@ -27,8 +26,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               </span>
             </div>
             <p className="text-xs text-white/35 leading-relaxed max-w-[200px]">
-              Tu mercado de confianza. Compra y vende localmente con
-              vendedores verificados.
+              Tu mercado de confianza. Compra y vende con gente de tu zona.
             </p>
           </div>
 
@@ -123,12 +121,6 @@ export function Footer({ isVendedor = false }: FooterProps) {
           <p className="text-[11px] text-white/25">
             © 2026 VICINO. Todos los derechos reservados.
           </p>
-          <div className="flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-trust" />
-            <span className="text-[11px] text-emerald-trust/70 font-medium">
-              VICINO Verificado
-            </span>
-          </div>
         </div>
       </div>
     </footer>

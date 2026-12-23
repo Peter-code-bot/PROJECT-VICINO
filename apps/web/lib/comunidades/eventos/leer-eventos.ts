@@ -2,6 +2,7 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 import type { PostgrestError } from "@supabase/supabase-js";
 import type { createClient } from "@/lib/supabase/server";
+import { conAutoresVerificados } from "../autores-verificados";
 import { esErrorDePermiso, esErrorNoDisponible } from "../errores";
 import { firmarImagenesComunidad } from "../media";
 import type { ComentarioComunidad, CursorComunidad, PostComunidad } from "../tipos";
@@ -111,7 +112,7 @@ export async function leerHiloDeEvento(
     Sentry.captureException(comentariosR.error, { tags: { action: "comentarios_de_publicacion@evento" } });
   }
 
-  const post = postR.data?.[0];
+  const [post] = await conAutoresVerificados(supabase, postR.data ?? []);
   if (!post || post.id !== postId) return null;
 
   const comentarios = comentariosR.data ?? [];

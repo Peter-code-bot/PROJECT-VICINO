@@ -9,6 +9,9 @@ const PHONE = "123456789012345";
 const WA_ID = "5215512345678";
 const WAMID = "wamid.HBgLNTIxNTUxMjM0NTY3OBUCABIYFjNFQjBDMUM3NkY4NkNBNjhBQjQ4RjMA";
 const ENVIO = { phoneNumberId: PHONE, waId: WA_ID, texto: "Hola", idPropio: "22222222-2222-4222-8222-222222222222" };
+/** Quien escribe sin ensenar su numero: Meta da este identificador. */
+const BSUID = "MX.13491208655302741918";
+const A_SU_IDENTIFICADOR = { phoneNumberId: PHONE, bsuid: BSUID, texto: "Hola", idPropio: ENVIO.idPropio };
 
 interface Llamada {
   url: string;
@@ -58,6 +61,21 @@ test("un texto se manda al endpoint de Meta con el Bearer, el + en el destino, s
     to: `+${WA_ID}`,
     type: "text",
     text: { preview_url: false, body: "Hola, sí hay pan." },
+    biz_opaque_callback_data: ENVIO.idPropio,
+  });
+});
+
+test("a quien no enseña su número se le manda a su identificador, en recipient y sin to", async () => {
+  const g = await cargar();
+  const { cliente, llamadas } = clienteFalso({ status: 200, json: { messages: [{ id: WAMID }] } });
+  assert.deepEqual(await g.enviarTextoWhatsApp(cliente, A_SU_IDENTIFICADOR), { ok: true, wamid: WAMID });
+  assert.equal(llamadas[0]?.url, `https://graph.test/v27.0/${PHONE}/messages`);
+  assert.deepEqual(llamadas[0]?.body, {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    recipient: BSUID,
+    type: "text",
+    text: { preview_url: false, body: "Hola" },
     biz_opaque_callback_data: ENVIO.idPropio,
   });
 });
@@ -129,6 +147,23 @@ test("si Meta cita el mensaje en su error, el detalle sale sin el wamid, que lle
   });
 });
 
+test("si Meta cita a la persona en su error, el detalle sale sin su identificador", async () => {
+  const g = await cargar();
+  for (const bsuid of [BSUID, "US.ENT.11815799212886844830"]) {
+    const { cliente } = clienteFalso({
+      status: 400,
+      json: { error: { message: "(#131062) Recipient not supported", code: 131062, error_data: { details: `Recipient ${bsuid} cannot receive it.` } } },
+    });
+    assert.deepEqual(await g.enviarTextoWhatsApp(cliente, { ...A_SU_IDENTIFICADOR, bsuid }), {
+      ok: false,
+      codigo: 131062,
+      detalle: "HTTP 400: (#131062) Recipient not supported | Recipient [persona] cannot receive it.",
+      mensajeUsuario: g.mensajeParaUsuario(131062),
+      sinConfirmar: false,
+    });
+  }
+});
+
 test("un 2xx sin identificador usable NO es un fallo reenviable: queda sin confirmar", async () => {
   const g = await cargar();
   for (const json of [{ messaging_product: "whatsapp" }, { messages: [{ id: "x".repeat(300) }] }, { messages: [{ id: "con espacios no" }] }]) {
@@ -187,7 +222,8 @@ test("datos invalidos no llegan a la red", async () => {
   const b = await g.enviarTextoWhatsApp(cliente, { ...ENVIO, phoneNumberId: "abc" });
   const c = await g.enviarTextoWhatsApp(cliente, { ...ENVIO, texto: "x".repeat(g.TEXTO_MAXIMO_WHATSAPP + 1) });
   const d = await g.enviarTextoWhatsApp(cliente, { ...ENVIO, texto: "   " });
-  for (const r of [a, b, c, d]) {
+  const e = await g.enviarTextoWhatsApp(cliente, { ...A_SU_IDENTIFICADOR, bsuid: "clara.mx" });
+  for (const r of [a, b, c, d, e]) {
     assert.equal(r.ok, false);
     if (!r.ok) assert.equal(r.sinConfirmar, false);
   }

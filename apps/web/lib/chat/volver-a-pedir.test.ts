@@ -291,7 +291,7 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
       },
     },
     aislarEntrada: {
-      reales: ["@/lib/auth/con-tope", "@/lib/chat/operations", "@/lib/chat/producto-activo", "@/lib/chat/venta-vencida", "@/lib/pagos/oferta", "@/lib/sin-lanzar", "@/lib/utils"],
+      reales: ["@/lib/auth/con-tope", "@/lib/chat/operations", "@/lib/chat/producto-activo", "@/lib/chat/venta-vencida", "@/lib/pagos/oferta", "@/lib/perfil/confianza", "@/lib/sin-lanzar", "@/lib/utils"],
     },
   });
   const props: PropsDelChat = {

@@ -460,9 +460,11 @@ jobs:
       # El glob incluye scripts/test-comunidades-invitaciones-vista-sql.ts
       # (vista previa del enlace y marca de moderacion del evento).
       # Tambien scripts/test-comunidades-invitacion-pide-aprobacion-sql.ts
-      # (20261227000400: si el enlace entra directo o manda una solicitud) y
+      # (20261227000400: si el enlace entra directo o manda una solicitud),
       # scripts/test-comunidades-aviso-al-cerrar-corto-migracion-sql.ts
-      # (20261227000500: el aviso de eventos cancelados nombra dos y cuenta los demas).
+      # (20261227000500: el aviso de eventos cancelados nombra dos y cuenta los demas)
+      # y scripts/test-comunidades-eventos-dos-organizadores-sql.ts (editar un
+      # evento que cambio mientras tanto, 20261227001100).
       # La de contratos importa modulos de apps/web que usan su alias @/: sin
       # --tsconfig apps/web/tsconfig.json no los resuelve.
       - name: Comunidades para organizadores
@@ -653,6 +655,11 @@ jobs:
       - name: Una cita la leen sus dos personas
         run: pnpm exec tsx scripts/test-citas-las-ven-sus-dos-personas-sql.ts
 
+      # Quien da citas elige que dias atiende (20261228000400): una cita nueva en otro dia no entra, lo
+      # publicado hasta hoy atiende todos, y la base y la web cuentan el mismo dia de la semana.
+      - name: Dias de atencion de quien da citas
+        run: pnpm exec tsx scripts/test-dias-de-atencion-sql.ts
+
       # Los sistemas de coordenadas de PostGIS solo los escribe la base (20261227001200): quien entra
       # por la API los lee, y la reparacion de cada hora sigue funcionando.
       - name: Coordenadas de solo lectura
@@ -685,6 +692,28 @@ jobs:
       # Avisos de una venta por confirmar (20261227000300): recordatorio a quien falta y aviso de vencida a las dos, una vez.
       - name: Avisos de una venta por confirmar
         run: pnpm exec tsx scripts/test-avisos-de-venta-por-confirmar-sql.ts
+
+      # Clientes de WhatsApp que no ensenan su numero (20261227000700): una conversacion por persona
+      # aunque cambie de numero o de identificador, sin mensajes repetidos ni perdidos, y se les contesta.
+      - name: Clientes de WhatsApp sin numero
+        run: pnpm exec tsx scripts/test-whatsapp-sin-numero-sql.ts
+
+      # Lo que el negocio contesta desde su telefono, y lo que se edita o se elimina en WhatsApp
+      # (20261227000800): sale una sola vez, lo eliminado no deja su texto, y un evento no tira a los demas.
+      - name: WhatsApp desde el telefono, ediciones y mensajes eliminados
+        run: pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts
+
+      # La base de Mis redes (20261228000000): cada paso lo da solo quien debe, una cuenta es de una sola tienda, la
+      # llave entra cifrada y se tira en cuanto sobra, y lo que el equipo ya conecto sigue igual.
+      - name: Conexiones de Mis redes
+        run: pnpm exec tsx scripts/test-redes-del-vendedor-sql.ts
+
+      # Las mismas conexiones cuando dos cosas pasan a la vez, que PGlite no puede ver. En el PostgreSQL que ya encendio
+      # el paso de metricas con dos conexiones, en su propia base.
+      - name: Conexiones de Mis redes con dos conexiones a la vez
+        run: |
+          createdb --template=template0 --encoding=UTF8 redes
+          PGDATABASE=redes pnpm exec tsx scripts/test-redes-dos-conexiones.ts
 
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos

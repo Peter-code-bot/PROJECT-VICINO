@@ -115,6 +115,8 @@ export default async function VendedorPage({ params }: Props) {
       .select("id, titulo, precio, modo_precio, imagen_principal, categoria, slug, estatus, ventas_count, product_categories(is_primary, categories(slug, nombre))")
       .eq("creador_id", id)
       .eq("estatus", "disponible")
+      // Quien vende ve su tienda como la ven los demas: a ellos la base ya les quita las que estan en revision.
+      .match(currentUserId === id ? { is_hidden: false } : {})
       // El orden que quien vende acomodo en su cuadricula, igual que en su perfil.
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: false }),

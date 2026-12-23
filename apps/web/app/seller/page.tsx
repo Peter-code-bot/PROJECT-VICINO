@@ -8,7 +8,9 @@ import { RatingStars } from "@/components/shared/rating-stars";
 import { periodoEnCdmx } from "@/lib/rankings/periodos";
 import { formatPrice } from "@vicino/shared";
 import { TRUST_LEVELS } from "@vicino/shared";
-import type { TrustLevel } from "@vicino/shared";
+import { leerConfianza } from "@/lib/perfil/confianza";
+import { AvisoEnRevision } from "@/components/shared/aviso-en-revision";
+import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { Star, ChevronRight } from "lucide-react";
 import { ComoGanoPuntos } from "./como-gano-puntos";
 import { SiguientePaso } from "./siguiente-paso";
@@ -25,12 +27,14 @@ export default async function SellerOverviewPage() {
 
   // Sales this month: el mes de Puebla (UTC-6 todo el año), no el del servidor, que va en UTC.
   const startOfMonth = `${periodoEnCdmx(new Date())}-01T00:00:00-06:00`;
-  const publicaciones = (...estatus: ("disponible" | "pausado" | "agotado" | "borrador")[]) =>
+  // Las que están en revisión solo las ve su dueño, tengan el estatus que tengan: se cuentan aparte.
+  const publicaciones = (enRevision: boolean, ...estatus: ("disponible" | "pausado" | "agotado" | "borrador")[]) =>
     supabase
       .from("products_services")
       .select("id", { count: "exact", head: true })
       .throwOnError()
       .eq("creador_id", user.id)
+      .eq("is_hidden", enRevision)
       .in("estatus", estatus);
 
   const [
@@ -38,13 +42,14 @@ export default async function SellerOverviewPage() {
     { data: monthlySales },
     { count: activeListings },
     { count: inactiveListings },
+    { count: listingsEnRevision },
     { data: completedSales },
     { data: sellerReviews },
     pendientes,
   ] = await Promise.all([
     supabase
       .from("profiles")
-      .select("trust_level, trust_points, average_rating, reviews_count, total_sales, is_verified")
+      .select("trust_level, trust_points, average_rating, reviews_count, total_sales, is_verified, is_hidden")
       .throwOnError()
       .eq("id", user.id)
       .single(),
@@ -55,8 +60,9 @@ export default async function SellerOverviewPage() {
       .eq("seller_id", user.id)
       .eq("status", "completed")
       .gte("completed_at", startOfMonth),
-    publicaciones("disponible"),
-    publicaciones("pausado", "agotado", "borrador"),
+    publicaciones(false, "disponible"),
+    publicaciones(false, "pausado", "agotado", "borrador"),
+    publicaciones(true, "disponible", "pausado", "agotado", "borrador"),
     // Pending reviews (completed sales without seller_to_buyer review)
     supabase
       .from("sale_confirmations")
@@ -82,8 +88,12 @@ export default async function SellerOverviewPage() {
   const pendingReviews = completedSales?.filter((s) => !reviewedIds.has(s.id)).length ?? 0;
   const sinResenas = !profile?.reviews_count;
 
-  const trustLevel = (profile?.trust_level as TrustLevel) ?? "nuevo";
-  const trustConfig = TRUST_LEVELS[trustLevel];
+  const cuentaEnRevision = profile?.is_hidden === true;
+  const enRevision = listingsEnRevision ?? 0;
+  const activas = cuentaEnRevision ? 0 : activeListings ?? 0;
+
+  const { verificada, nivel } = leerConfianza(profile);
+  const trustConfig = TRUST_LEVELS[nivel];
   const sortedLevels = Object.entries(TRUST_LEVELS).sort((a, b) => a[1].minPoints - b[1].minPoints);
   const nextLevel = sortedLevels.find(
     ([, v]) => v.minPoints > (profile?.trust_points ?? 0)
@@ -103,11 +113,16 @@ export default async function SellerOverviewPage() {
         <p className="text-sm text-[color:var(--fg-muted)] truncate">Resumen de tu actividad y métricas de ventas</p>
       </div>
 
+      {(cuentaEnRevision || enRevision > 0) && <AvisoEnRevision de={cuentaEnRevision ? "cuenta" : enRevision} />}
+
       {Array.isArray(pendientes)
         ? <TeEsperan pendientes={pendientes} />
         : <CatalogQueryState failure={pendientes} section="lo que te espera" />}
 
-      <SiguientePaso vendedorId={user.id} activas={activeListings ?? 0} sinVerse={inactiveListings ?? 0} />
+      {/* Con la cuenta en revisión, publicar o compartir la tienda no lleva a nadie a verla. */}
+      {!cuentaEnRevision && (
+        <SiguientePaso vendedorId={user.id} activas={activas} sinVerse={(inactiveListings ?? 0) + enRevision} />
+      )}
 
       {/* 4 Métricas en Grid 2x2 sin iconos con títulos grandes y números centrados */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 min-w-0">
@@ -129,7 +144,7 @@ export default async function SellerOverviewPage() {
             <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">Publicaciones activas</p>
           </div>
           <p className="text-3xl sm:text-4xl font-heading font-extrabold text-[color:var(--fg)] tabular-nums">
-            {activeListings ?? 0}
+            {activas}
           </p>
         </div>
 
@@ -189,7 +204,10 @@ export default async function SellerOverviewPage() {
           </div>
 
           <div className="flex items-center justify-between text-xs text-[color:var(--fg-muted)] font-medium">
-            <span className="capitalize">{trustLevel}</span>
+            <span className="inline-flex items-center gap-1">
+              {trustConfig.label}
+              {verificada && <> · <SelloVerificado className="h-3.5 w-3.5" nombre={null} /> Verificado</>}
+            </span>
             {nextLevel ? (
               <span>
                 Faltan <strong className="text-[color:var(--fg)]">{nextLevelPoints - (profile?.trust_points ?? 0)} pts</strong> para <span className="capitalize text-[color:var(--fg)]">{nextLevel[1].label}</span>
@@ -200,7 +218,7 @@ export default async function SellerOverviewPage() {
           </div>
         </div>
 
-        <ComoGanoPuntos verificada={profile?.is_verified === true} />
+        <ComoGanoPuntos verificada={verificada} />
       </div>
 
       {/* Acciones */}

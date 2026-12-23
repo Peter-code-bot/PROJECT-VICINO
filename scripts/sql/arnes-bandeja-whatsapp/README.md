@@ -24,10 +24,15 @@ todo esta en verde. No tiene nada que ver con produccion ni lee ningun `.env`.
 Las comprobaciones cubren: privilegios y RLS, firma valida/invalida/mal formada
 (P0401), cuerpo no JSON y con U+0000, duplicados por cuerpo y por wamid, contactos
 que no son array, timestamps del futuro, avisos fuera de orden, numero no conectado
-(evento recortado), aislamiento entre dos negocios y el admin, preparar/cerrar envio,
+(evento recortado), aislamiento entre dos negocios y el admin, quien no ensena su numero, lo que se contesta desde
+el telefono, lo editado y lo eliminado, preparar/cerrar envio,
 estados que no retroceden y estados huerfanos (carrera con cerrar_envio, y que los dos
 lados toman el mismo candado), ventana de 24 h, ritmo, cuenta suspendida, marcar leida, pausa (solo admin; sigue recibiendo, no responde),
 desconectar un canal (cascada), FK compuestas, las cuatro purgas y que borrar el
 perfil del negocio (lo que hace `delete_user_data` al final) no deja nada de su bandeja.
+
+Dos partes tienen ademas su propia prueba, con todos los casos: quien no ensena su numero
+(`pnpm exec tsx scripts/test-whatsapp-sin-numero-sql.ts`) y lo que se contesta desde el
+telefono, lo editado y lo eliminado (`pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts`).
 
 Hasta el 16-dic-2026 usaba `embedded-postgres` + `pg`, instalados aparte con npm.

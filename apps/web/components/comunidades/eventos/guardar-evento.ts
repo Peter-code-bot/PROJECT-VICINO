@@ -23,7 +23,10 @@ export type EnvioEvento =
   | { tipo: "crear"; datos: CrearEventoInput }
   | { tipo: "editar"; datos: EditarEventoInput };
 
-export type ResultadoEvento = { ok: true; avisoCambio: boolean } | { ok: false; error: string };
+export type ResultadoEvento =
+  | { ok: true; avisoCambio: boolean }
+  /** `comoQuedo`: no se guardo porque alguien mas lo cambio, y asi esta ahora. */
+  | { ok: false; error: string; comoQuedo?: EventoConFoto };
 
 export const TAGS_FORMULARIO_EVENTO = { action: "formulario_evento", area: "comunidades" } as const;
 
@@ -32,7 +35,8 @@ const REVISA_LOS_DATOS = "Revisa los datos del evento.";
 /**
  * Los campos validados con el esquema de la accion y la foto que ya hay (o
  * ninguna). Va ANTES de subir una foto nueva: un titulo corto no debe costar
- * una subida. `original` es null al crear.
+ * una subida. `original` es null al crear; al editar, tambien va: si el evento
+ * ya no esta asi, no se guarda.
  */
 export function validarEvento(
   valores: ValoresEvento,
@@ -44,7 +48,7 @@ export function validarEvento(
   if (!r.ok) return r;
   const base = { ...r.campos, fotoPath };
   if (original) {
-    const p = editarEventoSchema.safeParse({ ...base, eventId: original.id });
+    const p = editarEventoSchema.safeParse({ ...base, eventId: original.id, abierto: original });
     if (p.success) return { ok: true, envio: { tipo: "editar", datos: p.data } };
     return { ok: false, error: p.error.issues[0]?.message ?? REVISA_LOS_DATOS };
   }
@@ -87,7 +91,7 @@ export async function guardarEvento(envio: EnvioEvento, fotoPath: string | null)
     return "error" in r ? { ok: false, error: r.error } : { ok: true, avisoCambio: false };
   }
   const r = await editarEvento({ ...envio.datos, fotoPath });
-  return "error" in r ? { ok: false, error: r.error } : { ok: true, avisoCambio: r.data.avisoCambio };
+  return "error" in r ? { ok: false, ...r } : { ok: true, avisoCambio: r.data.avisoCambio };
 }
 
 /**

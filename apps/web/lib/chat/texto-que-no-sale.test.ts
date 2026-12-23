@@ -14,6 +14,7 @@ const nada = () => {};
 const Palomita = () => null;
 const HojaDeFicha = () => null;
 const BotonDeFicha = () => null;
+const SelloVerificado = () => null;
 /** El interruptor de las etiquetas mientras dura una prueba. */
 const conFichas = (contexto: { after: (fn: () => void) => void }, valor: string | undefined) => {
   const BANDERA = "NEXT_PUBLIC_VICINO_FICHAS_DE_CLIENTE";
@@ -117,6 +118,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       ...(vista ? { "@/lib/chat/view-state": vista } : {}),
       "lucide-react": { Check: Palomita, CheckCheck: Palomita },
       "./ficha-de-cliente": { BotonDeFicha, HojaDeFicha },
+      "@/components/shared/sello-verificado": { SelloVerificado },
       "../actions": { sendMessage: enviar, getMessagesBefore: nada },
       "@/hooks/use-infinite-cursor": {
         useInfiniteCursor: () => ({
@@ -179,7 +181,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       reales: [
         "@vicino/shared", "@/lib/navigation/ruta-de-ficha", "@/hooks/use-optimistic-mutation", "@/lib/auth/con-tope", "@/lib/chat/envio-sin-confirmar",
         "@/lib/chat/producto-activo", "@/lib/chat/sin-texto-del-fallo", "@/lib/sin-lanzar", "@/lib/utils",
-        "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas", "@/lib/chat/bandera-fichas",
+        "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas", "@/lib/chat/bandera-fichas", "@/lib/perfil/confianza",
       ],
     },
   });
@@ -826,6 +828,18 @@ for (const [caso, tecla, queda] of [
     assert.deepEqual(enviados, []);
   });
 }
+
+test("la cabecera dice si la otra persona tiene la identidad aprobada, y su nivel no cuenta como tal", async () => {
+  const cabecera = async (cambios: object) => {
+    const chat = await abrirChat(rechazado, [], undefined, null, undefined, [], { otherUser: { ...PROPS.otherUser!, ...cambios } });
+    const [enlace] = buscarPorProp(chat.pintar(), "href", "/vendedor/u2");
+    assert.ok(enlace, "el encabezado lleva a su perfil");
+    // El nombre del enlace tapa lo de dentro: el sello también se dice ahí.
+    return { nombre: enlace["aria-label"], sellos: buscarElementos(enlace.children, SelloVerificado).length };
+  };
+  assert.deepEqual(await cabecera({ is_verified: true }), { nombre: "Ver perfil verificado de Ana", sellos: 1 });
+  assert.deepEqual(await cabecera({ is_verified: false, trust_level: "verificado" }), { nombre: "Ver perfil de Ana", sellos: 0 });
+});
 
 test("la hoja de etiquetas nombra a quien compra como el chat: a una tienda, por su negocio", async (contexto) => {
   conFichas(contexto, "1");
