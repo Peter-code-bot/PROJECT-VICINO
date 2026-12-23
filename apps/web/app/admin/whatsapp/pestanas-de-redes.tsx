@@ -23,7 +23,7 @@ export function PestanasDeRedes({ activa }: { activa: (typeof PAGINAS)[number][0
           className={cn(
             "inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium transition-colors",
             href === activa
-              ? "bg-[color:var(--brand-tint-strong)] text-[color:var(--brand-hi)]"
+              ? "bg-[color:var(--brand-tint-strong)] text-brand-texto"
               : "text-[color:var(--fg-muted)] hover:bg-[color:var(--bg-elev-2)] hover:text-[color:var(--fg)]",
           )}
         >
