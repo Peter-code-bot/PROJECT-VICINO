@@ -56,7 +56,7 @@ export interface CanalDeHilo {
 export interface PropsDeHilo {
   conversacionId: string;
   nombre: string;
-  /** Lo que va debajo del nombre: el numero, o la red y su usuario. */
+  /** Lo que va debajo del nombre: el numero o el usuario, o la red y su usuario. */
   numero: string;
   ultimoEntranteAt: string | null;
   estadoCanal: EstadoCanal;

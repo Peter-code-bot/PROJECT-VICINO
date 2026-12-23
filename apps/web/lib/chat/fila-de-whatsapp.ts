@@ -1,6 +1,5 @@
-import { cleanDisplayName } from "@vicino/shared";
 import type { WhatsAppChatItem } from "@/lib/chat-list-data";
-import { etiquetaUltimoMensaje, numeroLegible } from "@/lib/whatsapp/presentacion";
+import { etiquetaUltimoMensaje, nombreDeCliente } from "@/lib/whatsapp/presentacion";
 import type { FilaExterna } from "./fila-externa";
 
 /**
@@ -13,11 +12,7 @@ export function filaDeWhatsApp(conversacion: WhatsAppChatItem): FilaExterna {
     id: conversacion.id,
     origen: "whatsapp",
     updated_at: conversacion.ultimo_mensaje_at,
-    otherUser: {
-      id: conversacion.wa_id,
-      nombre: conversacion.nombre_perfil ? cleanDisplayName(conversacion.nombre_perfil) : numeroLegible(conversacion.wa_id),
-      foto: null,
-    },
+    otherUser: { id: conversacion.id, nombre: nombreDeCliente(conversacion), foto: null },
     unread: conversacion.no_leidos ?? 0,
     productoTitulo: null,
     vistaPrevia: etiquetaUltimoMensaje(conversacion.ultimo_mensaje_texto),

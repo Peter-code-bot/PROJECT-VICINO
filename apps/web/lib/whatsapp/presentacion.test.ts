@@ -5,8 +5,10 @@ import {
   CODIGO_SIN_CONFIGURAR,
   etiquetaUltimoMensaje,
   mensajeParaUsuario,
+  nombreDeCliente,
   numeroLegible,
   textoDeMensaje,
+  usuarioONumero,
 } from "./presentacion";
 
 test("textoDeMensaje: texto plano tal cual, adjunto con pie precedido de su etiqueta, sin texto solo la etiqueta", () => {
@@ -34,6 +36,7 @@ test("mensajeParaUsuario: codigos propios, codigos de Meta, sin codigo y por def
   assert.match(mensajeParaUsuario(131047), /24 horas/);
   assert.match(mensajeParaUsuario(131030), /destinatarios de prueba/);
   assert.match(mensajeParaUsuario(190), /token/);
+  assert.match(mensajeParaUsuario(131062), /no muestra su número/);
   assert.match(mensajeParaUsuario(null), /Revisa tu conexión/);
   assert.match(mensajeParaUsuario(undefined), /Revisa tu conexión/);
   assert.equal(mensajeParaUsuario(999999), "WhatsApp no aceptó el mensaje (código 999999).");
@@ -45,4 +48,19 @@ test("mensajeParaUsuario: codigos propios, codigos de Meta, sin codigo y por def
 
 test("numeroLegible antepone el +", () => {
   assert.equal(numeroLegible("5215512345678"), "+5215512345678");
+});
+
+test("el cliente se ve por su nombre y su número; sin número, por su nombre de usuario", () => {
+  const cliente = { nombre_perfil: "Clara", wa_id: "5215512345678", usuario_perfil: "clara.mx" };
+  const casos = [
+    [cliente, "Clara", "+5215512345678"],
+    [{ ...cliente, nombre_perfil: null }, "+5215512345678", "+5215512345678"],
+    [{ ...cliente, wa_id: null }, "Clara", "@clara.mx"],
+    [{ ...cliente, wa_id: null, nombre_perfil: null }, "@clara.mx", "Sin número visible"],
+    [{ ...cliente, wa_id: null, usuario_perfil: null }, "Clara", "Sin número visible"],
+    [{ wa_id: null, nombre_perfil: null, usuario_perfil: null }, "Cliente de WhatsApp", "Sin número visible"],
+    // Con la base de antes de 20261227000700 no viene el nombre de usuario.
+    [{ nombre_perfil: "Clara", wa_id: "5215512345678" }, "Clara", "+5215512345678"],
+  ] as const;
+  for (const [de, nombre, debajo] of casos) assert.deepEqual([nombreDeCliente(de), usuarioONumero(de)], [nombre, debajo]);
 });

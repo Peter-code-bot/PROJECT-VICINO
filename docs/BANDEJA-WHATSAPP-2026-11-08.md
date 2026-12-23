@@ -43,7 +43,8 @@ Cliente escribe al numero del negocio
                     si no coincide → P0401 (la ruta lo reporta: los dos secretos divergen)
                  2. huella sha256 del cuerpo → eventos_webhook_whatsapp (idempotente)
                  3. por cada messages[]: busca el canal por phone_number_id (pausado o no),
-                    upsert conversaciones_whatsapp (canal, wa_id), insert mensajes_whatsapp
+                    upsert conversaciones_whatsapp (canal, cliente: wa_id, bsuid o los dos),
+                    insert mensajes_whatsapp
                     (unico por wamid), no_leidos+1, ultimo_entrante_at = ventana de 24 h
                  4. por cada statuses[]: avanza el estado del mensaje saliente (nunca
                     retrocede); si nadie tiene ese wamid, busca el envio pendiente por el id
@@ -72,7 +73,7 @@ Negocio abre /seller/bandeja
 | Pieza | Archivo |
 | --- | --- |
 | Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261217100000_bandeja_whatsapp.sql` |
-| Arnes que la ejecuta en un Postgres embebido (148 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
+| Arnes que la ejecuta en un Postgres embebido (159 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
 | Webhook (GET verificacion, POST avisos) | `apps/web/app/api/webhooks/whatsapp/route.ts` |
 | Revision diaria: avisa si Meta, o un numero, deja de mandar durante 24 h | `apps/web/app/api/cron/whatsapp-latido/route.ts` (Vercel Cron, `apps/web/vercel.json`) |
 | Cliente de Graph (enviar texto, marcar leido; `server-only`) | `apps/web/lib/whatsapp/graph.ts` |
@@ -113,7 +114,8 @@ Negocio abre /seller/bandeja
   `negocio_id`, atado al canal con FK compuestas para que no pueda divergir). El admin ve
   que numero esta conectado a que negocio, no los mensajes. `eventos_webhook_whatsapp` y
   `estados_huerfanos_whatsapp` no los lee ningun rol de cliente.
-- **Lo que se guarda del cliente**: su numero (`wa_id`), el nombre de perfil que tiene en
+- **Lo que se guarda del cliente**: su numero (`wa_id`) y, si Meta los da, el identificador
+  que tiene con ese negocio (`bsuid`) y su nombre de usuario; el nombre de perfil que tiene en
   WhatsApp, el texto del mensaje (o el pie de una foto/video, el nombre de archivo de un
   documento, el nombre/direccion de una ubicacion compartida), el tipo, el momento y los
   estados. Del negocio: que usuario de VICINO respondio cada mensaje y quien conecto el
@@ -145,9 +147,8 @@ Negocio abre /seller/bandeja
 - **Lo que llega al navegador de un envio fallido** es solo el codigo (`error_codigo`),
   traducido por `mensajeParaUsuario`; el detalle crudo de Meta (ingles, `fbtrace`) se
   queda en la base y en Sentry.
-- **Caso no atendido**: Meta puede omitir el numero del cliente (`from`) cuando este se
-  identifica solo por nombre de usuario (identificador BSUID). El piloto lo cuenta como
-  `ignorados` y no guarda el mensaje. Se revisa si aparece en la practica.
+- **Quien no ensena su numero** (escribe con nombre de usuario): Meta manda en su lugar un
+  identificador, y la conversacion funciona con el. Ver «Cambio 23-dic-2026».
 
 ## Lista de clics de Pedro (todo esto es humano: cuentas, terminos, documentos, tarjeta)
 
@@ -341,7 +342,7 @@ ejecuta la migracion completa en un **PostgreSQL embebido** (PGlite,
 `@electric-sql/pglite` con pgcrypto, devDependency de la raiz; hasta el 16-dic-2026 era
 `embedded-postgres`) imitando lo minimo de Supabase (roles
 anon/authenticated, `auth.uid()`, `vault.decrypted_secrets`, `has_role`, `profiles`,
-`user_roles`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (22-dic-2026) son 148
+`user_roles`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (23-dic-2026) son 159
 comprobaciones en verde, y CI las corre en el job de pruebas unitarias: privilegios y RLS, firma valida/invalida/mal formada (P0401),
 cuerpo no JSON, con U+0000 y con medio emoji, duplicados por cuerpo y por wamid, contactos que no son array,
 timestamps del futuro, avisos fuera de orden, numero no conectado (evento recortado),
@@ -379,7 +380,7 @@ El bloque VERIFY de la migracion reproduce lo esencial contra produccion.
 - **D6** Texto hasta 4096 caracteres (limite de WhatsApp); se manda `to` con `+`, como
   recomienda Meta para que no anteponga la lada del negocio.
 - **D7** Lo que no es texto se registra por tipo con su pie; `edit` y `revoke` se ignoran;
-  `from` ausente (usuario por nombre) se ignora.
+  un mensaje sin numero ni identificador de quien lo manda se ignora.
 - **D8** Retencion 7 dias (eventos y estados huerfanos), 180 dias (mensajes) y 180 dias sin
   actividad y sin mensajes (conversaciones). El evento que no dejo nada se recorta en el acto.
 - **D9** Version de Graph por defecto v27.0 (4-nov-2026), explicita en cada llamada y
@@ -492,3 +493,15 @@ A pedido de Pedro, las conversaciones de WhatsApp ya no tienen una sección prop
   ```sql
   SELECT count(*) FROM public.eventos_webhook_whatsapp WHERE cuerpo::text LIKE '%biz_opaque_callback_data%';
   ```
+
+## Cambio 23-dic-2026: clientes que no enseñan su número
+
+Quien usa un nombre de usuario de WhatsApp puede escribir sin enseñar su número. Meta manda en su lugar un identificador propio de cada negocio (BSUID, `US.1349…`) y, si lo hay, el nombre de usuario. Con el número a la vista llegan los dos.
+
+- **Se guarda y se contesta:** la conversación tiene número, identificador o los dos, siempre al menos uno. Se contesta al número si lo hay y, si no, al identificador (`recipient` en lugar de `to`). Las 24 horas cuentan igual.
+- **En pantalla:** su nombre y debajo `@usuario`, o «Sin número visible». El identificador nunca se enseña y no va a Sentry.
+- **Una conversación por persona y número del negocio.** Si alguien que escribía sin número aparece con él, sigue en la misma. Si el orden de los avisos dejó dos, se juntan en la del número en cuanto Meta dice que son la misma persona: pasan los mensajes, lo que falta por leer y las fechas. La otra fila no se borra: queda vacía, `unida_a` dice cuál quedó y se va con la limpieza de 180 días. Quien la tenía abierta pasa a la que quedó; lo que estuviera escribiendo sin mandar no pasa.
+- **Lo que no se junta:** dos conversaciones con identificadores distintos, aunque compartan número. Un número puede cambiar de dueño y juntar no tiene vuelta: el número pasa a quien lo usa ahora.
+- **Si cambia de número o de identificador**, Meta lo avisa y su conversación sigue, con «Cambió de número.» o «Actualizó su cuenta de WhatsApp.» anotado. Eso no abre las 24 horas ni cuenta como mensaje sin leer.
+- **Migración `20261227000700_whatsapp_sin_numero.sql`:** va **después** del código. El código nuevo funciona con la base de antes; el de antes no sabe enseñar ni contestar una conversación sin número. Para regresar, primero la base (`docs/rollback/`) y el código se queda.
+- **Pruebas:** `scripts/test-whatsapp-sin-numero-sql.ts` y el arnés.

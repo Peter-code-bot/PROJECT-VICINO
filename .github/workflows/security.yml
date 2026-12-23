@@ -660,6 +660,11 @@ jobs:
       - name: Etiquetas y recordatorio por cliente
         run: pnpm exec tsx scripts/test-fichas-de-cliente-sql.ts
 
+      # Clientes de WhatsApp que no ensenan su numero (20261227000700): una conversacion por persona
+      # aunque cambie de numero o de identificador, sin mensajes repetidos ni perdidos, y se les contesta.
+      - name: Clientes de WhatsApp sin numero
+        run: pnpm exec tsx scripts/test-whatsapp-sin-numero-sql.ts
+
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos
       # scripts es node:test; cada uno sale distinto de 0 al primer fallo. Las

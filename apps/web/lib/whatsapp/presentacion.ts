@@ -4,10 +4,32 @@
  * Es el unico modulo de lib/whatsapp que un componente de cliente puede
  * importar; graph.ts y config.ts llevan `server-only`.
  */
+import { cleanDisplayName } from "@vicino/shared";
 
 /** El wa_id de Meta son digitos con lada y sin "+"; para la persona se muestra con "+". */
 export function numeroLegible(waId: string): string {
   return `+${waId}`;
+}
+
+/** Con que se reconoce a un cliente. Quien escribe con su nombre de usuario no ensena su numero. */
+export interface ClienteDeWhatsApp {
+  nombre_perfil: string | null;
+  wa_id: string | null;
+  /** Falta en la base de antes de 20261227000700. */
+  usuario_perfil?: string | null;
+}
+
+export function nombreDeCliente({ nombre_perfil, wa_id, usuario_perfil }: ClienteDeWhatsApp): string {
+  if (nombre_perfil) return cleanDisplayName(nombre_perfil);
+  if (wa_id) return numeroLegible(wa_id);
+  return usuario_perfil ? `@${usuario_perfil}` : "Cliente de WhatsApp";
+}
+
+/** Lo que va debajo del nombre: su numero o, si no lo ensena, su nombre de usuario. */
+export function usuarioONumero({ nombre_perfil, wa_id, usuario_perfil }: ClienteDeWhatsApp): string {
+  if (wa_id) return numeroLegible(wa_id);
+  // Sin nombre de perfil, el nombre de usuario ya va arriba.
+  return nombre_perfil && usuario_perfil ? `@${usuario_perfil}` : "Sin número visible";
 }
 
 /** Tamano maximo de un aviso de Meta: lo documenta Meta (3 MB). La ruta y el RPC aplican el mismo tope. */
@@ -75,6 +97,8 @@ export function mensajeParaUsuario(codigo: number | null | undefined): string {
       return "Ese número no está en la lista de destinatarios de prueba de Meta (el número de prueba solo escribe a números autorizados).";
     case 131026:
       return "WhatsApp no pudo entregar el mensaje: el número no tiene WhatsApp o usa una versión muy antigua.";
+    case 131062:
+      return "WhatsApp no permite mandar este mensaje a un cliente que no muestra su número.";
     case 131056:
       return "WhatsApp limita a un mensaje cada pocos segundos por cliente. Espera un momento e intenta de nuevo.";
     case 130429:

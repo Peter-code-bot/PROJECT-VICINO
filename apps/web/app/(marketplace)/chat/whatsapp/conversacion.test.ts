@@ -21,15 +21,17 @@ interface Opciones {
   antes?: string | string[];
   /** La lectura de los mensajes falla. */
   sinMensajes?: boolean;
+  /** Lo que cambia en la fila de la conversacion. */
+  conversacion?: Record<string, unknown>;
 }
 
-async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false }: Opciones = {}) {
+async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, conversacion }: Opciones = {}) {
   process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP = "1";
   const pasos: Record<string, Paso[]> = {};
   const respuestas: Record<string, unknown> = {
     conversaciones_whatsapp: {
       id: CONV, canal_id: "c1", wa_id: "5215512345678", nombre_perfil: "Clara", ultimo_entrante_at: ACTUALIZADA,
-      no_leidos: noLeidos, updated_at: ACTUALIZADA,
+      no_leidos: noLeidos, updated_at: ACTUALIZADA, ...conversacion,
     },
     canales_whatsapp: { estado: "activo" },
     mensajes_whatsapp: mensajes(filas),
@@ -109,4 +111,27 @@ test("si los mensajes no cargaron no hay nada leido", async () => {
   const { props } = await abrir({ noLeidos: 1, sinMensajes: true });
   assert.equal(props.errorCarga, true);
   assert.equal(props.porLeer, null);
+});
+
+test("arriba van el nombre y el número; sin número, el nombre de usuario y nunca el identificador", async () => {
+  assert.deepEqual([(await abrir()).props.nombre, (await abrir()).props.numero], ["Clara", "+5215512345678"]);
+
+  const sinNumero = { wa_id: null, bsuid: "MX.13491208655302741918", usuario_perfil: "clara.mx" };
+  for (const [cambios, nombre, numero] of [
+    [{}, "Clara", "@clara.mx"],
+    [{ nombre_perfil: null }, "@clara.mx", "Sin número visible"],
+    [{ nombre_perfil: null, usuario_perfil: null }, "Cliente de WhatsApp", "Sin número visible"],
+  ] as const) {
+    const { props } = await abrir({ conversacion: { ...sinNumero, ...cambios } });
+    assert.deepEqual([props.nombre, props.numero], [nombre, numero]);
+    assert.ok(!JSON.stringify(props).includes("13491208655302741918"), "el hilo no recibe el identificador");
+  }
+});
+
+test("si se juntó con otra conversación de la misma persona, se abre la que quedó", async () => {
+  const otra = "33333333-3333-4333-8333-333333333333";
+  await assert.rejects(abrir({ conversacion: { unida_a: otra, wa_id: null } }), (error: { digest?: string }) => {
+    assert.match(String(error.digest), new RegExp(`^NEXT_REDIRECT;.*;/chat/whatsapp/${otra};`));
+    return true;
+  });
 });

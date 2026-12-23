@@ -1310,6 +1310,7 @@ export type Database = {
       }
       conversaciones_whatsapp: {
         Row: {
+          bsuid: string | null
           canal_id: string
           created_at: string
           id: string
@@ -1319,11 +1320,14 @@ export type Database = {
           ultimo_entrante_at: string | null
           ultimo_mensaje_at: string | null
           ultimo_mensaje_texto: string | null
+          unida_a: string | null
           updated_at: string
-          wa_id: string
+          usuario_perfil: string | null
+          wa_id: string | null
         }
         ComputedFields: never
         Insert: {
+          bsuid?: string | null
           canal_id: string
           created_at?: string
           id?: string
@@ -1333,10 +1337,13 @@ export type Database = {
           ultimo_entrante_at?: string | null
           ultimo_mensaje_at?: string | null
           ultimo_mensaje_texto?: string | null
+          unida_a?: string | null
           updated_at?: string
-          wa_id: string
+          usuario_perfil?: string | null
+          wa_id?: string | null
         }
         Update: {
+          bsuid?: string | null
           canal_id?: string
           created_at?: string
           id?: string
@@ -1346,8 +1353,10 @@ export type Database = {
           ultimo_entrante_at?: string | null
           ultimo_mensaje_at?: string | null
           ultimo_mensaje_texto?: string | null
+          unida_a?: string | null
           updated_at?: string
-          wa_id?: string
+          usuario_perfil?: string | null
+          wa_id?: string | null
         }
         Relationships: [
           {
@@ -1369,6 +1378,13 @@ export type Database = {
             columns: ["negocio_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "conversaciones_whatsapp_unida_a_fkey"
+            columns: ["unida_a"]
+            isOneToOne: false
+            referencedRelation: "conversaciones_whatsapp"
             referencedColumns: ["id"]
           },
         ]
@@ -8017,8 +8033,32 @@ export type Database = {
         Args: { p_membership_id: string }
         Returns: Json
       }
+      whatsapp_cambiar_identidad: {
+        Args: {
+          p_canal_id: string
+          p_momento: string
+          p_msg: Json
+          p_negocio_id: string
+        }
+        Returns: string
+      }
+      whatsapp_conversacion_de: {
+        Args: {
+          p_bsuid: string
+          p_canal_id: string
+          p_momento: string
+          p_negocio_id: string
+          p_wa_id: string
+        }
+        Returns: string
+      }
+      whatsapp_momento: { Args: { p_segundos: string }; Returns: string }
       whatsapp_rango_estado: { Args: { p_estado: string }; Returns: number }
       whatsapp_texto_de_mensaje: { Args: { p_msg: Json }; Returns: string }
+      whatsapp_unir_conversaciones: {
+        Args: { p_queda: string; p_sobra: string }
+        Returns: undefined
+      }
     }
     Enums: {
       app_role: "admin" | "moderator" | "user"

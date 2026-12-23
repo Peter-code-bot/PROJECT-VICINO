@@ -15,7 +15,8 @@ negocio y se escriben solo por RPC.
 
 - **Canal** — fila de `canales_whatsapp`: un `phone_number_id` de Meta conectado a un
   `negocio_id` (perfil vendedor). `activo` o `pausado`.
-- **Conversacion** — fila de `conversaciones_whatsapp`: (canal, `wa_id` del cliente).
+- **Conversacion** — fila de `conversaciones_whatsapp`: (canal, cliente). El cliente es su
+  numero (`wa_id`), el identificador que Meta le da para ese negocio (`bsuid`) o los dos.
 - **wamid** — identificador de mensaje de WhatsApp; unico en `mensajes_whatsapp`.
 - **Estado huerfano** — un `statuses[]` de Meta que llego antes de que el mensaje saliente
   tuviera wamid; vive en `estados_huerfanos_whatsapp` hasta que `cerrar_envio` lo aplica.
@@ -98,6 +99,25 @@ cambio como `sin_canal` y no crear conversaciones ni mensajes. WHEN corresponde 
 - THEN el mensaje se guarda y `preparar_envio_whatsapp` sigue rechazando con 55000 hasta que
   el admin reactive
 
+### Requirement: Una conversacion por cliente y canal, ensene o no su numero
+
+WHEN llega un mensaje, the system SHALL reconocer al cliente por su numero, por su
+identificador o por los dos, y SHALL ignorarlo si no trae ninguno valido. WHEN Meta dice que
+dos conversaciones de un canal son de la misma persona, the system SHALL pasar los mensajes y
+los no leidos a la que tiene el numero y dejar la otra vacia, con `unida_a` apuntando a ella,
+sin borrarla; dos conversaciones con identificadores distintos SHALL no juntarse. WHEN llega
+`user_changed_number` o `user_changed_user_id`, the system SHALL conservar la conversacion con
+los datos nuevos, sin cambiar `ultimo_entrante_at` ni `no_leidos`. La pantalla SHALL no
+mostrar nunca el identificador.
+
+Anclado en `supabase/migrations/20261227000700_whatsapp_sin_numero.sql` y
+`apps/web/lib/whatsapp/presentacion.ts` (`nombreDeCliente`, `usuarioONumero`).
+
+#### Scenario: Responder a quien no ensena su numero
+- GIVEN una conversacion con `bsuid` y sin `wa_id`, con la ventana de 24 h abierta
+- WHEN el negocio responde
+- THEN Graph recibe `recipient` con el identificador, sin `to`
+
 ### Requirement: Solo el negocio dueno ve sus conversaciones y mensajes
 
 WHEN un usuario autenticado consulta `conversaciones_whatsapp` o `mensajes_whatsapp`, the
@@ -117,7 +137,7 @@ rechazar con P0002 si la conversacion no es suya, con 55000 si el canal esta pau
 `ultimo_entrante_at` es nulo o anterior a `now() - 24 h`, o si lleva 30 salientes en el
 ultimo minuto, y con 22023 si el texto limpio no tiene entre 1 y 4096 caracteres; si todo
 pasa SHALL insertar el mensaje como `pendiente` y devolver `{mensaje_id, phone_number_id,
-wa_id, texto}`. Los mensajes de esos errores SHALL estar escritos para la persona, con
+wa_id, bsuid, texto}`, con `bsuid` solo si no hay `wa_id`. Los mensajes de esos errores SHALL estar escritos para la persona, con
 acentos.
 
 Anclado en la migracion, seccion 5, y en `app/seller/bandeja/actions.ts`

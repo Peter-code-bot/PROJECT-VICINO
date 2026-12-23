@@ -44,12 +44,17 @@ const responderSchema = z.strictObject({
     .max(TEXTO_MAXIMO_WHATSAPP, `El mensaje no puede pasar de ${TEXTO_MAXIMO_WHATSAPP} caracteres.`),
 });
 
-const preparadoSchema = z.looseObject({
+const envioPreparado = {
   mensaje_id: z.uuid(),
   phone_number_id: z.string().regex(/^[0-9]{5,32}$/),
-  wa_id: z.string().regex(/^[1-9][0-9]{6,15}$/),
   texto: z.string().min(1).max(TEXTO_MAXIMO_WHATSAPP),
-});
+};
+
+/** Se contesta al numero; solo sin el, al identificador que da Meta. */
+const preparadoSchema = z.union([
+  z.looseObject({ ...envioPreparado, wa_id: z.string().regex(/^[1-9][0-9]{6,15}$/) }),
+  z.looseObject({ ...envioPreparado, wa_id: z.null(), bsuid: z.string().regex(/^[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/) }),
+]);
 
 export type ResultadoResponder = { ok: true; mensajeId: string } | { ok: false; error: string };
 
@@ -153,7 +158,8 @@ export async function responderWhatsApp(input: unknown): Promise<ResultadoRespon
     }
     return { ok: false, error: mensajeParaUsuario(CODIGO_RESPUESTA_INESPERADA) };
   }
-  const { mensaje_id: mensajeId, phone_number_id: phoneNumberId, wa_id: waId, texto } = preparado.data;
+  const { mensaje_id: mensajeId, phone_number_id: phoneNumberId, texto } = preparado.data;
+  const destinatario = preparado.data.wa_id === null ? { bsuid: preparado.data.bsuid } : { waId: preparado.data.wa_id };
 
   const config = configuracionWhatsApp();
   if (!config) {
@@ -171,7 +177,7 @@ export async function responderWhatsApp(input: unknown): Promise<ResultadoRespon
     return { ok: false, error: mensajeParaUsuario(CODIGO_SIN_CONFIGURAR) };
   }
 
-  const envio = await enviarTextoWhatsApp(config, { phoneNumberId, waId, texto, idPropio: mensajeId });
+  const envio = await enviarTextoWhatsApp(config, { phoneNumberId, ...destinatario, texto, idPropio: mensajeId });
 
   if (!envio.ok && envio.sinConfirmar) {
     // No se sabe si salio: queda 'pendiente' (la bandeja lo pinta como
