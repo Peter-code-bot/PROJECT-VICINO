@@ -122,8 +122,7 @@ export function ReviewForm({
    * El id de la venta se conserva como segundo segmento para no perder la
    * asociacion entre el archivo y la resena a la que pertenece.
    */
-  async function uploadMedia(userId: string): Promise<string[]> {
-    if (media.length === 0) return [];
+  async function uploadMedia(userId: string): Promise<{ urls: string[]; subidas: string[] }> {
     const urls: string[] = [];
     const subidas: string[] = [];
     const ts = Date.now();
@@ -138,9 +137,7 @@ export function ReviewForm({
         // Retirar lo que ya subio. Sin esto, un fallo a mitad deja archivos en
         // el bucket que ninguna resena referencia y que nadie va a encontrar:
         // asi es como aparecieron los huerfanos que hay hoy en produccion.
-        if (subidas.length > 0) {
-          await supabase.storage.from("review-media").remove(subidas);
-        }
+        await retirarFotos(subidas);
         throw new Error("No se pudo subir una de las fotos. Intenta de nuevo.");
       }
 
@@ -148,7 +145,12 @@ export function ReviewForm({
       const { data } = supabase.storage.from("review-media").getPublicUrl(path);
       urls.push(data.publicUrl);
     }
-    return urls;
+    return { urls, subidas };
+  }
+
+  /** Es limpieza: si falla, no tapa el motivo por el que no se publico la resena. */
+  async function retirarFotos(rutas: string[]) {
+    if (rutas.length > 0) await supabase.storage.from("review-media").remove(rutas).catch(() => undefined);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -176,7 +178,7 @@ export function ReviewForm({
         return;
       }
 
-      const mediaUrls = await uploadMedia(user.id);
+      const { urls: mediaUrls, subidas } = await uploadMedia(user.id);
 
       const { error: insertError } = await supabase.from("reviews").insert({
         sale_confirmation_id: saleConfirmationId,
@@ -190,6 +192,10 @@ export function ReviewForm({
       });
 
       if (insertError) {
+        // Con codigo, la base contesto que no y ninguna resena usa estas fotos. Sin
+        // codigo se perdio la respuesta: pudo quedar publicada con ellas y se dejan.
+        // No se espera: con la red lenta, el motivo sale igual de rapido.
+        if (insertError.code) void retirarFotos(subidas);
         setError(textoDelFallo(insertError));
         setLoading(false);
         return;
