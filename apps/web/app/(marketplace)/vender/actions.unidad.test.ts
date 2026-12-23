@@ -1,6 +1,6 @@
 /**
  * Al publicar y al editar se guarda por qué se cobra el precio (por hora, por mes…). Es opcional, y una base que
- * todavía no tiene la columna no impide publicar ni guardar: queda el precio solo.
+ * todavía no tiene la columna no impide publicar ni guardar: queda el precio solo, y a quien eligió una se le dice.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -16,6 +16,8 @@ const YA_SALIO: RespuestaFalsa = {
 const sinColumna = (columna: string): RespuestaFalsa => ({
   status: 400, body: { code: "PGRST204", message: `Could not find the '${columna}' column of 'products_services' in the schema cache` },
 });
+
+const SIN_LA_COLUMNA: Caso["contesta"] = (_metodo, cuerpo) => ("unidad_precio" in cuerpo ? sinColumna("unidad_precio") : undefined);
 
 interface Caso {
   accion?: "publicar" | "guardar";
@@ -47,7 +49,7 @@ async function mandar({ accion = "publicar", campos = {}, contesta }: Caso) {
   for (const [nombre, valor] of Object.entries({
     titulo: "Cuarto amueblado", precio: "3500", modo_precio: "precio", tipo: "servicio", tipo_entrega: "acordar_chat",
     categories: JSON.stringify([{ slug: "inmuebles", is_primary: true }]), ubicacion_lat: "19.04", ubicacion_lng: "-98.21",
-    galeria_imagenes: "[]", ...(accion === "publicar" ? { publicacion_id: PID } : {}), ...campos,
+    galeria_imagenes: "[]", termina_lo_que_falte: "1", ...(accion === "publicar" ? { publicacion_id: PID } : {}), ...campos,
   })) formData.set(nombre, valor);
   let fin: unknown;
   try {
@@ -66,6 +68,10 @@ async function mandar({ accion = "publicar", campos = {}, contesta }: Caso) {
 
 const PUBLICADA = "redirect:/inmuebles/cuarto-a1b2?from=publication&nueva=1";
 const GUARDADA = "redirect:/inmuebles/cuarto-a1b2?from=publication";
+const FALTA = {
+  publicar: "Tu publicación ya salió, pero todavía no pudimos guardar por qué se cobra: el precio se ve solo. En unos minutos vuelve a tocar «Publicar» para terminar: no saldrá repetida.",
+  guardar: "Se guardó todo menos por qué se cobra el precio. En unos minutos vuelve a tocar «Guardar» para terminar.",
+};
 
 test("al publicar se guarda la que se eligió, con el precio como se escribió", async () => {
   const { fin, unidades, precios, avisos } = await mandar({ campos: { unidad_precio: "mes" } });
@@ -100,13 +106,15 @@ test("otra palabra no pasa, y se dice en español", async () => {
 });
 
 for (const [accion, fin, metodo] of [["publicar", PUBLICADA, "POST"], ["guardar", GUARDADA, "PATCH"]] as const) {
-  test(`al ${accion}, si la base todavía no tiene la columna, queda todo lo demás`, async () => {
-    const contesta: Caso["contesta"] = (_metodo, cuerpo) => ("unidad_precio" in cuerpo ? sinColumna("unidad_precio") : undefined);
-    const elegida = await mandar({ accion, contesta, campos: { unidad_precio: "mes" } });
-    assert.deepEqual([elegida.fin, elegida.metodos, elegida.unidades], [fin, [metodo, metodo], ["mes", "no va"]]);
-    assert.equal(elegida.avisos.length, 1, "se avisa: lo que eligió no quedó");
+  test(`al ${accion}, si la base todavía no tiene la columna, queda todo lo demás y se dice qué faltó`, async () => {
+    const elegida = await mandar({ accion, contesta: SIN_LA_COLUMNA, campos: { unidad_precio: "mes" } });
+    assert.deepEqual([elegida.fin, elegida.metodos, elegida.unidades], [{ error: FALTA[accion], guardada: true }, [metodo, metodo], ["mes", "no va"]]);
+    assert.equal(elegida.avisos.length, 1, "también a Sentry");
     assert.doesNotMatch(JSON.stringify(elegida.avisos), new RegExp(`${UID}|${PID}|Cuarto`));
-    const sinNombrarla = await mandar({ accion, contesta });
+    // Quien no eligió ninguna no pierde nada: termina como siempre.
+    const vacia = await mandar({ accion, contesta: SIN_LA_COLUMNA, campos: { unidad_precio: "" } });
+    assert.deepEqual([vacia.fin, vacia.unidades, vacia.avisos], [fin, accion === "guardar" ? [null, "no va"] : ["no va"], []]);
+    const sinNombrarla = await mandar({ accion, contesta: SIN_LA_COLUMNA });
     assert.deepEqual([sinNombrarla.fin, sinNombrarla.unidades, sinNombrarla.avisos], [fin, ["no va"], []]);
   });
 
@@ -118,6 +126,14 @@ for (const [accion, fin, metodo] of [["publicar", PUBLICADA, "POST"], ["guardar"
     }
   });
 }
+
+test("otro toque en «Publicar» la termina en cuanto la base la guarda; mientras no, lo vuelve a decir", async () => {
+  const yaSalio: Caso["contesta"] = (metodo) => (metodo === "POST" ? YA_SALIO : undefined);
+  const todavia = await mandar({ contesta: (metodo, cuerpo) => SIN_LA_COLUMNA(metodo, cuerpo) ?? yaSalio(metodo, cuerpo), campos: { unidad_precio: "mes" } });
+  assert.deepEqual([todavia.fin, todavia.metodos], [{ error: FALTA.publicar, guardada: true }, ["POST", "POST", "PATCH", "PATCH"]]);
+  const terminada = await mandar({ contesta: yaSalio, campos: { unidad_precio: "mes" } });
+  assert.deepEqual([terminada.fin, terminada.unidades.at(-1), terminada.avisos], [PUBLICADA, "mes", []]);
+});
 
 test("al repetir una que ya había salido queda la de este envío; si se recuperó sin ella, la guardada", async () => {
   const contesta: Caso["contesta"] = (metodo) => (metodo === "POST" ? YA_SALIO : undefined);

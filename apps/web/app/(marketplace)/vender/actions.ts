@@ -16,7 +16,7 @@ import type { MediaAssetInsert } from "@vicino/shared";
 import { parseProductGallery, validateProductGallery } from "@/lib/media/validate-product-gallery";
 import { cambiosAlEditar, leerEntradaUbicacion, ubicacionAlCrear, type UbicacionGuardada } from "@/lib/geo/escritura-ubicacion";
 import { uuidDeInteraccion } from "@/lib/metricas/interacciones-controles";
-import { guardarConUnidad, type UnidadPorGuardar } from "@/lib/precio/guardar-con-unidad";
+import { guardarConUnidad, publicadaSinUnidad, type UnidadPorGuardar } from "@/lib/precio/guardar-con-unidad";
 
 const RETORNO_PUBLICACION = "/perfil?tab=products";
 
@@ -397,7 +397,7 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
     })
     .select("id, slug, categoria")
     .single();
-  const { data, error } = await guardarConUnidad(unidadElegida ? { unidad_precio: unidadElegida } : {}, publicar);
+  const { data, error, faltaUnidad } = await guardarConUnidad(unidadElegida ? { unidad_precio: unidadElegida } : {}, publicar);
 
   if (error) {
     // El formulario repite el id en cada intento: si ya existe, el anterior se
@@ -519,6 +519,8 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
 
   const sinTerminar = publicadaSinCategorias(faltanCategorias, formData);
   if (sinTerminar) return sinTerminar;
+  const sinUnidad = publicadaSinUnidad(faltaUnidad, formData);
+  if (sinUnidad) return sinUnidad;
 
   // Sustituye el formulario completado; la ficha conserva un regreso explícito al perfil.
   // `nueva` abre ahí el aviso de recién publicada (AvisoRecienPublicada).
@@ -748,7 +750,7 @@ export async function updateProductFull(
     .select("id, tipo, categoria, slug")
     .maybeSingle();
   const unidadElegida = parsed.data.unidad_precio;
-  const { data: updated, error: updateErr } = await guardarConUnidad(unidadElegida === undefined ? {} : { unidad_precio: unidadElegida }, guardar);
+  const { data: updated, error: updateErr, faltaUnidad } = await guardarConUnidad(unidadElegida === undefined ? {} : { unidad_precio: unidadElegida }, guardar);
 
   if (updateErr) {
     // Sentry SIEMPRE primero: el 42501 solia salir por un return anterior y
@@ -809,6 +811,8 @@ export async function updateProductFull(
   await revalidatePath("/seller/listings");
   const sinTerminar = publicadaSinCategorias(faltanCategorias, formData);
   if (sinTerminar) return sinTerminar;
+  const sinUnidad = publicadaSinUnidad(faltaUnidad, formData);
+  if (sinUnidad) return sinUnidad;
   const categoria = primarySlug(parsed.data.categories ?? []) ?? updated.categoria;
   // Solo el alta manda `publicacion_id`: es el reintento de una publicación que sí se había guardado.
   const nueva = formData.has("publicacion_id") ? "&nueva=1" : "";

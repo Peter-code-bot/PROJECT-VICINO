@@ -12,7 +12,7 @@
 --
 -- ORDEN CON LA WEB: primero esta migración y después la web que la usa. La web anterior no nombra la columna: publica y
 -- edita igual, y no borra la que ya hubiera. La web nueva sin esta migración enseña los precios sin unidad y publica
--- sin ella.
+-- sin ella, y se lo dice a quien eligió una.
 -- Se puede repetir. Sin BEGIN/COMMIT: la transacción la pone quien la aplica.
 -- Reversión: docs/rollback/20261228000200_unidad_del_precio_rollback.sql
 -- Prueba: scripts/test-unidad-del-precio-sql.ts
