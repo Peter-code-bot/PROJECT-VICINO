@@ -4,7 +4,7 @@
 
 BEGIN;
 
-DROP FUNCTION public.editar_evento_comunidad_v2(uuid, text, timestamptz, text, text, timestamptz, text, double precision, double precision, text, integer, jsonb);
+DROP FUNCTION IF EXISTS public.editar_evento_comunidad_v2(uuid, text, timestamptz, text, text, timestamptz, text, double precision, double precision, text, integer, jsonb);
 DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261227001100';
 
 NOTIFY pgrst, 'reload schema';
