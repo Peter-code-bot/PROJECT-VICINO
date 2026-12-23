@@ -285,10 +285,12 @@ function FormularioEvento({
   const cortado = error === NO_SE_SABE_SI_SE_GUARDO;
 
   useEffect(() => {
+    // Mientras se ofrece lo de antes, lo que se escriba no lo pisa.
+    if (abierto && eligiendo) return;
     if ((abierto || cortado) && hayCambios) {
       const base = baseVieja ?? huellaDelEvento(original);
       recordarBorradorEvento(donde, { valores, sinFoto, conFoto, enDuda, base });
-    } else if (!abierto || !eligiendo) {
+    } else {
       recordarBorradorEvento(donde, null);
     }
   }, [abierto, baseVieja, conFoto, cortado, donde, eligiendo, enDuda, hayCambios, original, sinFoto, valores]);
@@ -358,6 +360,8 @@ function FormularioEvento({
     let r: ResultadoEvento;
     // Desde aqui, si la pagina se va, no se sabe si se guardo.
     setEnDuda(true);
+    // Guardar lo que esta en la pantalla es haberlo elegido.
+    setPorElegir(null);
     try {
       r = await guardarEvento(envio, fotoPath);
     } catch (error) {

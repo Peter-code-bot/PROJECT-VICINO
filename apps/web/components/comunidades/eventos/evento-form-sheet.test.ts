@@ -242,6 +242,19 @@ test("evento: al guardarlo no queda borrador", async () => {
   assert.equal(sessionStorage.guardado.size, 0);
 });
 
+test("evento: si se sale de la pantalla mientras se guarda, al guardarse tampoco queda borrador", async () => {
+  const sessionStorage = pestana();
+  let contestar: (r: unknown) => void = () => {};
+  const hoja = await abrir({ sessionStorage, guardar: () => new Promise((listo) => (contestar = listo)) });
+  hoja.llenar();
+  await hoja.tocar("Crear evento");
+  assert.equal(sessionStorage.guardado.size, 1, "mientras no se sabe, lo escrito sigue ahi");
+  // Desde aqui nadie vuelve a pintar el formulario.
+  contestar({ data: {} });
+  await reposo();
+  assert.equal(sessionStorage.guardado.size, 0);
+});
+
 test("evento: al cerrar la hoja no queda borrador, tampoco si el mapa contesta despues", async () => {
   const sessionStorage = pestana();
   const hoja = await abrir({ sessionStorage });
@@ -360,6 +373,27 @@ test("evento: si otra persona ya lo cambio, se ve como quedo y lo escrito solo v
   assert.equal(otraVez.campo("Nombre del lugar").valor, "Mercado");
   await otraVez.tocar(USAR);
   assert.equal(otraVez.campo("Título").valor, "Bazar de enero");
+});
+
+test("evento: si otra persona ya lo cambio, seguir escribiendo no pierde lo de antes hasta que se guarda", async () => {
+  const sessionStorage = pestana();
+  (await abrir({ sessionStorage, evento: EVENTO })).escribir("Título", "Bazar de enero");
+  const cambiado = { ...EVENTO, lugar_nombre: "Mercado" };
+  (await abrir({ sessionStorage, evento: cambiado })).escribir("Título", "B");
+
+  const hoja = await abrir({ sessionStorage, evento: cambiado, guardar: cortada });
+  assert.match(hoja.texto(), EVENTO_CAMBIO);
+  await hoja.tocar(USAR);
+  assert.equal(hoja.campo("Título").valor, "Bazar de enero");
+
+  // Guardar sin tocar «Usar…» es quedarse con lo que esta en la pantalla.
+  const otra = await abrir({ sessionStorage, evento: cambiado, guardar: cortada });
+  otra.escribir("Título", "Bazar de febrero");
+  await otra.tocar("Guardar cambios");
+  assert.doesNotMatch(otra.texto(), EVENTO_CAMBIO);
+  const despues = await abrir({ sessionStorage, evento: cambiado });
+  assert.equal(despues.campo("Título").valor, "Bazar de febrero");
+  assert.match(despues.texto(), RECUPERADO);
 });
 
 test("evento: que alguien mas marque Asistire no cuenta como un cambio del evento", async () => {
