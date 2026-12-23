@@ -82,7 +82,7 @@ async function leerFila(db: Db, tabla: string, columnas: string, id: unknown): P
     if (error) throw error;
     return data ?? null;
   } catch (error) {
-    console.warn("send-push: el aviso sale sin un dato", tabla, (error as { code?: unknown })?.code ?? "sin respuesta");
+    console.warn("send-push: el aviso sale sin un dato", tabla, (error as { code?: unknown })?.code || "sin respuesta");
     return null;
   }
 }

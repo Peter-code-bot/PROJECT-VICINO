@@ -108,16 +108,27 @@ const GENERALES: Array<[string, Fila, { titulo: string; cuerpo: string }]> = [
   ["sale_confirmations", VENTA, { titulo: "Confirma una venta", cuerpo: "Un usuario quiere confirmar la venta de un producto." }],
 ];
 
+/** Una base que a todo contesta lo mismo. */
+const rota = (respuesta: () => unknown) => ({
+  from: () => {
+    const consulta: Fila = {};
+    for (const paso of ["select", "eq", "abortSignal"]) consulta[paso] = () => consulta;
+    consulta.maybeSingle = respuesta;
+    return consulta;
+  },
+});
+
+test("lo que no se pudo leer queda anotado con su tabla y el motivo, sin datos de nadie", async (t) => {
+  const registro = t.mock.method(console, "warn", () => {});
+  // Sin respuesta, supabase-js contesta un error con el codigo vacio.
+  for (const [code, motivo] of [["57014", "57014"], ["", "sin respuesta"]]) {
+    await textoDelAviso(rota(async () => ({ data: null, error: { code, message: "de Ana Pérez" } })), "messages", { autor_id: "ana", texto: "hola" });
+    assert.deepEqual(registro.mock.calls.at(-1)?.arguments, ["send-push: el aviso sale sin un dato", "profiles", motivo]);
+  }
+});
+
 test("si un dato no se puede leer, el aviso sale con el texto general", async (t) => {
   t.mock.method(console, "warn", () => {});
-  const rota = (respuesta: () => unknown) => ({
-    from: () => {
-      const consulta: Fila = {};
-      for (const paso of ["select", "eq", "abortSignal"]) consulta[paso] = () => consulta;
-      consulta.maybeSingle = respuesta;
-      return consulta;
-    },
-  });
   const bases: Array<[string, { from: (tabla: string) => unknown }]> = [
     ["no existe", base({})],
     ["contesta un error", rota(async () => ({ data: null, error: { code: "57014" } }))],
