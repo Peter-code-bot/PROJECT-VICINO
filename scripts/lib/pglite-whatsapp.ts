@@ -1,0 +1,124 @@
+/**
+ * Lo que comparten las pruebas de base de la bandeja de WhatsApp: lo minimo de Supabase que tocan sus migraciones, el
+ * webhook firmado como lo firma Meta y las consultas hechas como las hace la app, con su rol y su sesion.
+ *
+ * Lo nuevo nace con los permisos que Supabase da por defecto, que son los que cada migracion tiene que quitar.
+ */
+import { createHmac, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+
+const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
+export const delRepo = async (ruta: string) => (await readFile(path.join(RAIZ, ruta), "utf8")).replaceAll("\r\n", "\n");
+export const migracion = (nombre: string) => delRepo(`supabase/migrations/${nombre}.sql`);
+export const reversion = (nombre: string) => delRepo(`docs/rollback/${nombre}_rollback.sql`);
+
+/** Las de la bandeja que ya existian antes de atender a quien no ensena su numero. */
+export const BASE = ["20261217100000_bandeja_whatsapp", "20261222003000_whatsapp_envio_y_cierre", "20261223235500_whatsapp_estado_por_id_propio"];
+
+export const ANA = "00000000-0000-4000-8000-00000000000a";
+export const BETO = "00000000-0000-4000-8000-00000000000b";
+/** El numero de cada negocio, como lo identifica Meta. */
+export const NUMERO_DE = { [ANA]: "123456789012345", [BETO]: "555000111222333" };
+
+const ENTORNO = `
+  CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
+  GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+  ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+  ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
+  CREATE SCHEMA auth; CREATE SCHEMA extensions; CREATE SCHEMA vault; CREATE SCHEMA vicino_guard; CREATE SCHEMA supabase_migrations;
+  GRANT USAGE ON SCHEMA auth, extensions, vicino_guard TO anon, authenticated, service_role;
+  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
+    $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  CREATE TABLE vault.decrypted_secrets (name text PRIMARY KEY, decrypted_secret text, created_at timestamptz DEFAULT now());
+  CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);
+  CREATE TYPE public.app_role AS ENUM ('admin', 'moderator', 'user');
+  CREATE TABLE public.profiles (id uuid PRIMARY KEY, nombre text, username text, nombre_negocio text, es_vendedor boolean DEFAULT true, is_hidden boolean NOT NULL DEFAULT false);
+  CREATE TABLE public.user_roles (user_id uuid REFERENCES public.profiles(id) ON DELETE CASCADE, role public.app_role);
+  CREATE FUNCTION public.has_role(_user_id uuid, _role public.app_role) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
+    $$ SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _user_id AND role = _role) $$;
+  CREATE PUBLICATION supabase_realtime;`;
+
+export type Fila = Record<string, unknown>;
+
+/** Quien escribe: con su numero, con el identificador que le da Meta, o con los dos. */
+export interface Persona {
+  numero?: string;
+  bsuid?: string;
+  usuario?: string;
+  nombre?: string;
+}
+
+/** Un wamid valido y facil de reconocer. */
+export const wamid = (nombre: string) => `wamid.${nombre.toUpperCase().replace(/[^A-Z0-9]/g, "").padEnd(24, "0")}`;
+/** La hora de Meta: segundos desde 1970, en texto. */
+export const haceMinutos = (minutos: number) => String(Math.floor(Date.now() / 1000) - minutos * 60);
+
+/** Lo que manda Meta cuando `de` escribe. Lo que no se sabe de la persona no viene, ni en null. */
+export const entrante = (de: Persona, mensaje: { id: string; timestamp?: string; type?: string; [clave: string]: unknown }) => ({
+  contacts: [{ profile: { name: de.nombre, username: de.usuario }, wa_id: de.numero, user_id: de.bsuid }],
+  messages: [{ from: de.numero, from_user_id: de.bsuid, timestamp: haceMinutos(1), type: "text", ...mensaje }],
+});
+export const texto = (body: string) => ({ text: { body } });
+
+export async function crearBandeja(migraciones: string[]) {
+  const db = await PGlite.create({ extensions: { pgcrypto } });
+  const secreto = randomUUID();
+  await db.exec(ENTORNO);
+  await db.query("INSERT INTO vault.decrypted_secrets (name, decrypted_secret) VALUES ('whatsapp_app_secret', $1)", [secreto]);
+  // La regla de cuenta que comparte el chat, tal cual esta en su migracion.
+  const suspendida = (await migracion("20260912120000_suspension_impide_escribir"))
+    .match(/create or replace function vicino_guard\.cuenta_suspendida\(\)[\s\S]*?\$function\$;/)?.[0];
+  await db.exec(suspendida ?? "falta vicino_guard.cuenta_suspendida()");
+  for (const nombre of migraciones) await db.exec(`BEGIN; ${await migracion(nombre)} COMMIT;`);
+
+  const filas = async (sql: string, params: unknown[] = []) => (await db.query<Fila>(sql, params)).rows;
+
+  /** Corre una consulta como la app. Devuelve las filas, o el codigo del error. */
+  async function como(persona: string | null, sql: string, params: unknown[] = [], rol = persona ? "authenticated" : "anon"): Promise<Fila[] | string> {
+    await db.exec(`BEGIN; SET LOCAL ROLE ${rol}; SELECT set_config('request.jwt.claim.sub', '${persona ?? ""}', true);`);
+    try {
+      const { rows } = await db.query<Fila>(sql, params);
+      await db.exec("COMMIT");
+      return rows;
+    } catch (error) {
+      await db.exec("ROLLBACK");
+      return (error as { code: string }).code;
+    }
+  }
+
+  /** Un aviso con todo lo que trae cada cambio, firmado. Devuelve el resumen del webhook. */
+  async function avisarCambios(cambios: Array<{ field?: string; value: object }>, negocio = ANA): Promise<Record<string, number | boolean>> {
+    const cuerpo = JSON.stringify({
+      object: "whatsapp_business_account",
+      entry: [{
+        id: "987654321098765",
+        changes: cambios.map(({ field = "messages", value }) => ({
+          field,
+          value: { messaging_product: "whatsapp", metadata: { phone_number_id: NUMERO_DE[negocio] }, ...value },
+        })),
+      }],
+      // Meta no lo manda: hace distinto cada aviso, para no chocar con el freno de «mismo cuerpo».
+      envio: randomUUID(),
+    });
+    const firma = `sha256=${createHmac("sha256", secreto).update(cuerpo, "utf8").digest("hex")}`;
+    const r = await como(null, "SELECT public.ingerir_webhook_whatsapp($1, $2) AS r", [firma, cuerpo]);
+    if (typeof r === "string") throw new Error(`el webhook fallo con ${r}`);
+    return r[0]!.r as Record<string, number | boolean>;
+  }
+  const avisar = (value: object, negocio = ANA) => avisarCambios([{ value }], negocio);
+
+  /** Deja a Ana y a Beto con su numero conectado y sin conversaciones. */
+  async function empezar(): Promise<void> {
+    await db.exec(`
+      DELETE FROM public.profiles; DELETE FROM public.eventos_webhook_whatsapp; DELETE FROM public.estados_huerfanos_whatsapp;
+      INSERT INTO public.profiles (id, nombre) VALUES ('${ANA}', 'Ana'), ('${BETO}', 'Beto');
+      INSERT INTO public.canales_whatsapp (negocio_id, phone_number_id, waba_id)
+        VALUES ('${ANA}', '${NUMERO_DE[ANA]}', '987654321098765'), ('${BETO}', '${NUMERO_DE[BETO]}', '987654321098765');`);
+  }
+
+  return { db, filas, como, avisar, avisarCambios, empezar };
+}

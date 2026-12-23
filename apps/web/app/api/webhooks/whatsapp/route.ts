@@ -4,7 +4,8 @@
  *   GET   verificacion del endpoint: Meta manda hub.mode=subscribe,
  *         hub.verify_token y hub.challenge; si el token coincide con
  *         WHATSAPP_VERIFY_TOKEN se responde 200 con el challenge tal cual.
- *   POST  un aviso (mensajes entrantes y estados de los nuestros), firmado con
+ *   POST  un aviso (mensajes entrantes, lo que el negocio contesta desde su
+ *         telefono, ediciones, retiros y estados de los nuestros), firmado con
  *         X-Hub-Signature-256 = sha256=HMAC(cuerpo, App Secret).
  *
  * DOS VERIFICACIONES DE LA MISMA FIRMA, A PROPOSITO:
@@ -33,7 +34,7 @@ import { check, getClientIp, webhookWhatsAppRateLimit } from "@/lib/rate-limit";
 import { cubetaPorIp } from "@/lib/cubeta-ip";
 import { secretoAppWhatsApp, tokenVerificacionWebhook } from "@/lib/whatsapp/config";
 import { firmaWebhookValida, igualesEnTiempoConstante } from "@/lib/whatsapp/firma";
-import { OBJETO_WHATSAPP, cuerpoWebhookMetaSchema, resumenIngestaSchema } from "@/lib/whatsapp/webhook-schema";
+import { OBJETO_WHATSAPP, cuerpoWebhookWhatsAppSchema, resumenIngestaSchema } from "@/lib/whatsapp/webhook-schema";
 import { LIMITE_CUERPO_WEBHOOK_BYTES as LIMITE_CUERPO_BYTES } from "@/lib/whatsapp/presentacion";
 
 export const runtime = "nodejs";
@@ -102,7 +103,7 @@ export async function POST(request: Request) {
   } catch {
     return json({ error: "JSON invalido" }, 400);
   }
-  const forma = cuerpoWebhookMetaSchema.safeParse(parseado);
+  const forma = cuerpoWebhookWhatsAppSchema.safeParse(parseado);
   if (!forma.success) return json({ error: "Forma invalida" }, 400);
 
   // Viene firmado por Meta: alguien pego aqui la direccion de otro producto. Se
@@ -154,6 +155,15 @@ export async function POST(request: Request) {
   if (!resumen.success) {
     Sentry.captureMessage("Webhook de WhatsApp: el RPC devolvio una forma inesperada", { level: "warning", tags: TAGS });
     return json({ ok: true }, 200);
+  }
+
+  // Los demas del aviso ya entraron, y Meta no lo repite despues de un 200: ese
+  // evento solo se recupera si alguien lo ve.
+  if (resumen.data.fallidos) {
+    Sentry.captureMessage("Webhook de WhatsApp: la base no pudo guardar un evento", {
+      level: "error",
+      tags: { ...TAGS, codigo: resumen.data.codigo ?? "sin-codigo" },
+    });
   }
 
   return json({ ok: true, ...resumen.data }, 200);

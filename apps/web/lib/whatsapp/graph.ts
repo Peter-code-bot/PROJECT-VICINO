@@ -10,6 +10,8 @@
  *   - Formato de `to`: Meta recomienda SIEMPRE el "+" y la lada; sin "+"
  *     puede anteponer la lada del numero del negocio y entregar a otro
  *     numero. Los webhooks traen wa_id SIN "+", asi que aqui se antepone.
+ *   - Quien no ensena su numero (consultado el 23-dic-2026): en lugar de `to`
+ *     va `recipient` con el identificador que da Meta (el BSUID, US.1349...).
  *   - Errores: {error: {message, type, code, error_subcode, error_data:
  *     {details}, fbtrace_id}}; Meta pide decidir por `code` y `details`.
  *
@@ -46,10 +48,14 @@ export type ResultadoEnvioWhatsApp =
       sinConfirmar: boolean;
     };
 
-export interface EnvioTexto {
+/**
+ * A quien va: su numero como lo da Meta (digitos con lada, sin "+") o, si no lo
+ * ensena, el identificador que da Meta en su lugar. Nunca los dos.
+ */
+type Destinatario = { waId: string; bsuid?: undefined } | { waId?: undefined; bsuid: string };
+
+export type EnvioTexto = Destinatario & {
   phoneNumberId: string;
-  /** Numero del cliente como lo da Meta (digitos con lada, sin "+"). */
-  waId: string;
   texto: string;
   /**
    * El id del mensaje en nuestra base. Meta lo repite en cada estado del envio, y con
@@ -58,10 +64,11 @@ export interface EnvioTexto {
   idPropio: string;
   /** wamid del mensaje al que se responde, si se quiere citar. */
   respondeA?: string | null;
-}
+};
 
 const RE_PHONE_NUMBER_ID = /^[0-9]{5,32}$/;
 const RE_WA_ID = /^[1-9][0-9]{6,15}$/;
+const RE_BSUID = /^[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/;
 const RE_WAMID = /^[A-Za-z0-9._+/=-]{10,200}$/;
 const TIMEOUT_POR_DEFECTO_MS = 15_000;
 
@@ -84,9 +91,10 @@ interface ErrorGraph {
 /**
  * El detalle va a Sentry y a la base. Meta puede repetir en su texto el token
  * («Malformed access token …», entero o cortado) y el wamid, que lleva codificado
- * el telefono del cliente: sale sin ninguno de los dos.
+ * el telefono del cliente: sale sin ninguno de los dos, y sin la `persona` a la
+ * que se escribia.
  */
-export function leerError(json: unknown, token: string): { codigo: number | null; subcodigo: number | null; detalle: string } {
+export function leerError(json: unknown, token: string, persona?: string): { codigo: number | null; subcodigo: number | null; detalle: string } {
   const error = (json as { error?: ErrorGraph } | null)?.error;
   const entero = (valor: unknown) => (typeof valor === "number" && Number.isInteger(valor) ? valor : null);
   const partes = [
@@ -94,7 +102,8 @@ export function leerError(json: unknown, token: string): { codigo: number | null
     typeof error?.error_data?.details === "string" ? error.error_data.details : null,
     typeof error?.fbtrace_id === "string" ? `fbtrace ${error.fbtrace_id}` : null,
   ].filter((p): p is string => Boolean(p));
-  const detalle = (partes.join(" | ") || "respuesta sin detalle")
+  const crudo = partes.join(" | ") || "respuesta sin detalle";
+  const detalle = (persona ? crudo.replaceAll(persona, "[persona]") : crudo)
     .replaceAll(token, "[token]")
     .replace(/wamid\.[A-Za-z0-9+/=_-]+/g, "[wamid]")
     .replace(/EAA[A-Za-z0-9]{20,}/g, "[token]");
@@ -149,8 +158,10 @@ export async function enviarTextoWhatsApp(cliente: ClienteGraph, envio: EnvioTex
   if (!RE_PHONE_NUMBER_ID.test(envio.phoneNumberId)) {
     return fallo(null, "phone_number_id invalido", "El número del negocio no está bien configurado.");
   }
-  if (!RE_WA_ID.test(envio.waId)) {
-    return fallo(null, "wa_id invalido", "El número del cliente no es válido.");
+  const sinNumero = envio.waId === undefined;
+  const persona = sinNumero ? envio.bsuid : envio.waId;
+  if (!(sinNumero ? RE_BSUID : RE_WA_ID).test(persona)) {
+    return fallo(null, "destinatario invalido", "Los datos de este cliente en WhatsApp no son válidos.");
   }
   if (texto.length === 0 || texto.length > TEXTO_MAXIMO_WHATSAPP) {
     return fallo(null, "texto fuera de rango", `El mensaje debe tener entre 1 y ${TEXTO_MAXIMO_WHATSAPP} caracteres.`);
@@ -159,7 +170,7 @@ export async function enviarTextoWhatsApp(cliente: ClienteGraph, envio: EnvioTex
   const cuerpo: Record<string, unknown> = {
     messaging_product: "whatsapp",
     recipient_type: "individual",
-    to: `+${envio.waId}`,
+    ...(sinNumero ? { recipient: persona } : { to: `+${persona}` }),
     type: "text",
     text: { preview_url: false, body: texto },
     biz_opaque_callback_data: envio.idPropio,
@@ -185,7 +196,7 @@ export async function enviarTextoWhatsApp(cliente: ClienteGraph, envio: EnvioTex
     return fallo(null, `HTTP ${r.status}: respuesta sin identificador de mensaje usable`, MENSAJE_SIN_CONFIRMAR, true);
   }
 
-  const { codigo, detalle } = leerError(r.json, cliente.token);
+  const { codigo, detalle } = leerError(r.json, cliente.token, persona);
   // Un 5xx puede llegar cuando Meta ya acepto el mensaje.
   if (r.status >= 500 && (codigo === null || CODIGOS_DE_FALLO_INTERNO.has(codigo))) {
     return fallo(codigo, `HTTP ${r.status}: ${detalle}`, MENSAJE_SIN_CONFIRMAR, true);
