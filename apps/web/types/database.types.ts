@@ -2381,6 +2381,8 @@ export type Database = {
           conversacion_id: string
           created_at: string
           direccion: string
+          editado_at: string | null
+          eliminado_at: string | null
           enviado_por: string | null
           error_codigo: number | null
           error_detalle: string | null
@@ -2398,6 +2400,8 @@ export type Database = {
           conversacion_id: string
           created_at?: string
           direccion: string
+          editado_at?: string | null
+          eliminado_at?: string | null
           enviado_por?: string | null
           error_codigo?: number | null
           error_detalle?: string | null
@@ -2414,6 +2418,8 @@ export type Database = {
           conversacion_id?: string
           created_at?: string
           direccion?: string
+          editado_at?: string | null
+          eliminado_at?: string | null
           enviado_por?: string | null
           error_codigo?: number | null
           error_detalle?: string | null
@@ -8033,6 +8039,7 @@ export type Database = {
         Args: { p_membership_id: string }
         Returns: Json
       }
+      whatsapp_aviso_recortado: { Args: { p_cuerpo: Json }; Returns: Json }
       whatsapp_cambiar_identidad: {
         Args: {
           p_canal_id: string
@@ -8052,8 +8059,30 @@ export type Database = {
         }
         Returns: string
       }
+      whatsapp_ingerir_estado: {
+        Args: { p_canal_id: string; p_negocio_id: string; p_st: Json }
+        Returns: string
+      }
+      whatsapp_ingerir_mensaje: {
+        Args: {
+          p_canal_id: string
+          p_contactos: Json
+          p_msg: Json
+          p_negocio_id: string
+          p_sale: boolean
+        }
+        Returns: string
+      }
+      whatsapp_juntar_envio: {
+        Args: { p_pendiente: string; p_wamid: string }
+        Returns: boolean
+      }
       whatsapp_momento: { Args: { p_segundos: string }; Returns: string }
       whatsapp_rango_estado: { Args: { p_estado: string }; Returns: number }
+      whatsapp_refrescar_conversacion: {
+        Args: { p_conversacion_id: string; p_entrante_at?: string }
+        Returns: undefined
+      }
       whatsapp_texto_de_mensaje: { Args: { p_msg: Json }; Returns: string }
       whatsapp_unir_conversaciones: {
         Args: { p_queda: string; p_sobra: string }

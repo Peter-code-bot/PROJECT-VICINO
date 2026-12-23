@@ -9,6 +9,8 @@ import { after, before, beforeEach, test } from "node:test";
 import { ANA, BASE, BETO, NUMERO_DE, crearBandeja, entrante, haceMinutos, migracion, reversion, texto, wamid, type Fila, type Persona } from "./lib/pglite-whatsapp";
 
 const VERSION = "20261227000700_whatsapp_sin_numero";
+/** Vuelven a escribir las mismas funciones: lo de aqui tiene que seguir valiendo con ellas puestas. */
+const POSTERIORES = ["20261227000800_whatsapp_telefono_y_ediciones"];
 
 const NUMERO = "5215512345678";
 const ID = "MX.13491208655302741918";
@@ -19,7 +21,7 @@ const CON_LOS_DOS: Persona = { ...SIN_NUMERO, numero: NUMERO };
 
 let b: Awaited<ReturnType<typeof crearBandeja>>;
 
-before(async () => { b = await crearBandeja([...BASE, VERSION]); });
+before(async () => { b = await crearBandeja([...BASE, VERSION, ...POSTERIORES]); });
 after(() => b.db.close());
 beforeEach(() => b.empezar());
 
@@ -394,11 +396,18 @@ test("pasar el numero a otro negocio o borrar la cuenta se lleva tambien las que
   assert.equal((await b.filas("SELECT 1 FROM public.conversaciones_whatsapp")).length, 0);
 });
 
+/** Repetirla y regresarla solo se puede mientras es la ultima. */
+const siendoLaUltima = async () => {
+  await b.db.close();
+  b = await crearBandeja([...BASE, VERSION]);
+  await b.empezar();
+};
 const HUELLA = "SELECT md5(replace(prosrc, chr(13), '')) AS h FROM pg_proc WHERE oid = to_regprocedure($1)";
 const huellas = async () => Promise.all(["public.ingerir_webhook_whatsapp(text,text)", "public.preparar_envio_whatsapp(uuid,text)"]
   .map(async (firma) => (await b.filas(HUELLA, [firma]))[0]!.h));
 
 test("se puede aplicar dos veces, y sobre una funcion que no es la conocida se detiene sin tocar nada", async () => {
+  await siendoLaUltima();
   await escribe(SIN_NUMERO, "hola");
   const sql = await migracion(VERSION);
   const antes = await huellas();
@@ -412,6 +421,7 @@ test("se puede aplicar dos veces, y sobre una funcion que no es la conocida se d
 });
 
 test("la reversion devuelve las funciones de antes, no pierde conversaciones y deja volver a aplicar", async () => {
+  await siendoLaUltima();
   await escribe(CON_NUMERO, "hola", { minutos: 5 });
   await escribe(SIN_NUMERO, "buenas", { minutos: 4 });
   await b.db.exec("INSERT INTO supabase_migrations.schema_migrations VALUES ('20261227000700')");

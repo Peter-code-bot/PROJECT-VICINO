@@ -23,9 +23,11 @@ interface Opciones {
   sinMensajes?: boolean;
   /** Lo que cambia en la fila de la conversacion. */
   conversacion?: Record<string, unknown>;
+  /** Lo que trae cada fila de los mensajes, ademas de su id y su hora. */
+  mensaje?: Record<string, unknown>;
 }
 
-async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, conversacion }: Opciones = {}) {
+async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, conversacion, mensaje: columnas }: Opciones = {}) {
   process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP = "1";
   const pasos: Record<string, Paso[]> = {};
   const respuestas: Record<string, unknown> = {
@@ -34,7 +36,7 @@ async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, conv
       no_leidos: noLeidos, updated_at: ACTUALIZADA, ...conversacion,
     },
     canales_whatsapp: { estado: "activo" },
-    mensajes_whatsapp: mensajes(filas),
+    mensajes_whatsapp: mensajes(filas).map((m) => ({ ...m, ...columnas })),
   };
   const from = (tabla: string) => {
     const propios: Paso[] = (pasos[tabla] = []);
@@ -126,6 +128,17 @@ test("arriba van el nombre y el número; sin número, el nombre de usuario y nun
     assert.deepEqual([props.nombre, props.numero], [nombre, numero]);
     assert.ok(!JSON.stringify(props).includes("13491208655302741918"), "el hilo no recibe el identificador");
   }
+});
+
+test("al hilo va lo que se pinta de cada mensaje, y nada más de lo que guarda la base", async () => {
+  const visible = { direccion: "saliente", tipo: "text", texto: "Buenas", estado: "enviado", error_codigo: null };
+  const reservado = { conversacion_id: CONV, negocio_id: "yo", wamid: "wamid.X", enviado_por: "yo", contexto_wamid: null, error_detalle: "fbtrace", created_at: ACTUALIZADA };
+  const deAhora = await abrir({ filas: 1, mensaje: { ...visible, ...reservado, editado_at: ACTUALIZADA, eliminado_at: null } });
+  assert.deepEqual(deAhora.props.mensajes, [{ ...mensaje(0), ...visible, editado_at: ACTUALIZADA, eliminado_at: null }]);
+  // Con la base de antes esas dos columnas no existen, y no se piden por su nombre.
+  const deAntes = await abrir({ filas: 1, mensaje: { ...visible, ...reservado } });
+  assert.deepEqual(deAntes.props.mensajes, [{ ...mensaje(0), ...visible, editado_at: null, eliminado_at: null }]);
+  assert.deepEqual(deAntes.pedido("select"), [["*"]]);
 });
 
 test("si se juntó con otra conversación de la misma persona, se abre la que quedó", async () => {

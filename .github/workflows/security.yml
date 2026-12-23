@@ -665,6 +665,11 @@ jobs:
       - name: Clientes de WhatsApp sin numero
         run: pnpm exec tsx scripts/test-whatsapp-sin-numero-sql.ts
 
+      # Lo que el negocio contesta desde su telefono, y lo que se edita o se elimina en WhatsApp
+      # (20261227000800): sale una sola vez, lo eliminado no deja su texto, y un evento no tira a los demas.
+      - name: WhatsApp desde el telefono, ediciones y mensajes eliminados
+        run: pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts
+
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos
       # scripts es node:test; cada uno sale distinto de 0 al primer fallo. Las

@@ -20,6 +20,14 @@ test("textoDeMensaje: texto plano tal cual, adjunto con pie precedido de su etiq
   assert.equal(textoDeMensaje({ tipo: "unsupported", texto: null }), "[Mensaje no compatible con la bandeja]");
 });
 
+test("un mensaje eliminado lo dice, sea del tipo que sea; uno que no, se lee como siempre", () => {
+  const cuando = "2026-12-21T18:00:00+00:00";
+  assert.equal(textoDeMensaje({ tipo: "unknown", texto: null, eliminado_at: cuando }), "Se eliminó este mensaje");
+  assert.equal(textoDeMensaje({ tipo: "image", texto: null, eliminado_at: cuando }), "Se eliminó este mensaje");
+  assert.equal(textoDeMensaje({ tipo: "text", texto: "hola", eliminado_at: null }), "hola");
+  assert.equal(etiquetaUltimoMensaje("Se eliminó este mensaje"), "Se eliminó este mensaje", "la lista recibe la frase ya escrita");
+});
+
 test("etiquetaUltimoMensaje traduce el tipo entre corchetes que guarda la base y deja el texto normal", () => {
   assert.equal(etiquetaUltimoMensaje("[image]"), "[Imagen]");
   assert.equal(etiquetaUltimoMensaje("[unknown]"), "[Mensaje no compatible con la bandeja]");

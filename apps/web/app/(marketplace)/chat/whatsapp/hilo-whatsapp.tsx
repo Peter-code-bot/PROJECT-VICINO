@@ -31,6 +31,10 @@ export interface MensajeHilo {
   /** Codigo de Meta (o propio, negativo) de un envio fallido. El detalle crudo no viaja al cliente. */
   error_codigo: number | null;
   marca_tiempo: string;
+  /** La hora de su ultima edicion: el texto ya es el nuevo. */
+  editado_at?: string | null;
+  /** Quien lo mando lo elimino para todos: ya no trae texto. */
+  eliminado_at?: string | null;
 }
 
 export type EstadoCanal = "activo" | "pausado" | "desconocido";
@@ -46,7 +50,7 @@ export interface CanalDeHilo {
   responder: (datos: { conversacionId: string; texto: string }) => Promise<ResultadoResponder>;
   marcarLeida: (datos: { conversacionId: string }) => Promise<{ ok: boolean }>;
   etiquetaVentana: (ventana: EstadoVentana) => string;
-  textoDeMensaje: (mensaje: { tipo: string; texto: string | null }) => string;
+  textoDeMensaje: (mensaje: Pick<MensajeHilo, "tipo" | "texto" | "eliminado_at">) => string;
   mensajeParaUsuario: (codigo: number | null) => string;
   avisos: Record<Exclude<EstadoCanal, "activo">, string>;
   /** El color de lo que manda el negocio. */
@@ -124,6 +128,9 @@ const WHATSAPP: CanalDeHilo = {
   },
   burbuja: "bg-emerald-600",
 };
+
+/** El negocio escribió primero, desde su teléfono. */
+const SIN_ESCRIBIR = "Este cliente todavía no te ha escrito. Cuando lo haga, podrás contestarle desde aquí.";
 
 const ENLACE = "inline-flex h-11 items-center self-center rounded-xl px-4 text-sm font-semibold text-brand-texto transition-colors hover:bg-[color:var(--brand-tint-strong)]";
 
@@ -313,7 +320,7 @@ export function HiloWhatsApp({
           )}
           suppressHydrationWarning
         >
-          {estadoCanal !== "activo" ? canal.avisos[estadoCanal] : canal.etiquetaVentana(ventana)}
+          {estadoCanal !== "activo" ? canal.avisos[estadoCanal] : ultimoEntranteAt ? canal.etiquetaVentana(ventana) : SIN_ESCRIBIR}
         </p>
       )}
 
@@ -340,10 +347,11 @@ export function HiloWhatsApp({
                     : "bg-[color:var(--sidebar-bg)] text-[color:var(--fg)] rounded-bl-sm",
                 )}
               >
-                <p>{canal.textoDeMensaje(m)}</p>
+                <p className={m.eliminado_at ? "italic" : undefined}>{canal.textoDeMensaje(m)}</p>
                 <p className={cn("mt-1 flex items-center justify-end gap-1 text-[10px]", saliente ? "text-white/80" : "text-[color:var(--fg-dim)]")}>
+                  {m.editado_at && !m.eliminado_at ? <span>Editado</span> : null}
                   <time dateTime={m.marca_tiempo}>{hidratado ? (viendoAnteriores ? diaYHoraFormatter : horaFormatter).format(new Date(m.marca_tiempo)) : " "}</time>
-                  {saliente ? <EstadoEnvio estado={m.estado} /> : null}
+                  {saliente && !m.eliminado_at ? <EstadoEnvio estado={m.estado} /> : null}
                 </p>
                 {saliente && m.estado === "fallido" ? (
                   <p className="mt-1 text-[11px] text-red-100">No se envió: {canal.mensajeParaUsuario(m.error_codigo)}</p>

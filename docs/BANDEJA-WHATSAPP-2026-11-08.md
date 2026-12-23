@@ -22,7 +22,8 @@ Lo que el piloto **no** hace, a proposito:
   mensaje del cliente) no se puede responder. La pantalla lo dice antes de escribir.
 - No descarga adjuntos: una foto o un audio aparece como `[Imagen]` o `[Audio]` (y su
   pie de foto, si trae). El negocio los ve en su telefono, como siempre.
-- No registra ediciones ni borrados de mensajes del cliente (se queda el original).
+- No edita ni elimina desde VICINO algo ya enviado. Si el negocio lo hace en su telefono, o
+  el cliente en el suyo, aqui se ve.
 - Un numero por negocio, y en el piloto lo conecta el equipo de VICINO desde
   `/admin/whatsapp`. El numero es el **de prueba que regala Meta**: solo escribe a
   hasta 5 numeros autorizados y no cobra. Para numeros reales hace falta la fase
@@ -45,12 +46,18 @@ Cliente escribe al numero del negocio
                  3. por cada messages[]: busca el canal por phone_number_id (pausado o no),
                     upsert conversaciones_whatsapp (canal, cliente: wa_id, bsuid o los dos),
                     insert mensajes_whatsapp
-                    (unico por wamid), no_leidos+1, ultimo_entrante_at = ventana de 24 h
+                    (unico por wamid), no_leidos+1, ultimo_entrante_at = ventana de 24 h.
+                    message_echoes[] (campo smb_message_echoes: lo que el negocio contesta en
+                    su telefono) entra igual, como saliente, sin tocar ventana ni no_leidos.
+                    type edit / revoke cambian el mensaje de original_message_id
                  4. por cada statuses[]: avanza el estado del mensaje saliente (nunca
                     retrocede); si nadie tiene ese wamid, busca el envio pendiente por el id
                     que mandamos con el; si tampoco, lo guarda como huerfano
                  5. si el aviso no dejo nada (numero sin conectar, ruido) recorta el evento
-            └─ 200 {ok, nuevos, estados, estados_sin_mensaje, sin_canal, ignorados, duplicado}
+                 Cada evento va por separado: el que no se conoce cuenta en ignorados y el que
+                 la base no admite en fallidos (la ruta avisa a Sentry); los demas entran
+            └─ 200 {ok, nuevos, ecos, editados, eliminados, estados, estados_sin_mensaje,
+                    sin_canal, ignorados, fallidos, duplicado}
 
 Negocio abre /seller/bandeja
   └─ SELECT conversaciones_whatsapp (RLS: negocio_id = auth.uid()) + realtime → router.refresh()
@@ -73,7 +80,8 @@ Negocio abre /seller/bandeja
 | Pieza | Archivo |
 | --- | --- |
 | Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261217100000_bandeja_whatsapp.sql` |
-| Arnes que la ejecuta en un Postgres embebido (159 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
+| Arnes que la ejecuta en un Postgres embebido (168 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
+| Pruebas de base de lo que vino despues | `scripts/test-whatsapp-sin-numero-sql.ts`, `scripts/test-whatsapp-telefono-sql.ts` |
 | Webhook (GET verificacion, POST avisos) | `apps/web/app/api/webhooks/whatsapp/route.ts` |
 | Revision diaria: avisa si Meta, o un numero, deja de mandar durante 24 h | `apps/web/app/api/cron/whatsapp-latido/route.ts` (Vercel Cron, `apps/web/vercel.json`) |
 | Cliente de Graph (enviar texto, marcar leido; `server-only`) | `apps/web/lib/whatsapp/graph.ts` |
@@ -121,7 +129,8 @@ Negocio abre /seller/bandeja
   estados. Del negocio: que usuario de VICINO respondio cada mensaje y quien conecto el
   numero. **No** se descargan adjuntos. El evento crudo de Meta se conserva 7 dias para
   depurar **solo si dejo algo en la bandeja**; el que no (numero sin conectar, ruido) se
-  recorta a su resumen y a los `phone_number_id` que traia. Ese evento crudo incluye los
+  recorta a su resumen y a los `phone_number_id` que traia. Tambien se recorta el que trajo
+  un mensaje que despues se edito o se elimino. Ese evento crudo incluye los
   campos `conversation`/`pricing` que Meta adjunta a los estados; no se usan para nada y se
   van con la purga.
 - **Retencion**: eventos y estados huerfanos 7 dias; mensajes 180 dias; conversaciones 180
@@ -315,6 +324,16 @@ se repite aunque siga caida: el problema abierto es lo que recuerda que falta ar
 Las advertencias se juntan en un problema por numero: al revisarlo hay que marcarlo como
 resuelto, o la siguiente de ese numero no avisa.
 
+### Si Sentry avisa «la base no pudo guardar un evento» (codigo)
+
+Lo demas del aviso entro; ese evento no, y Meta no lo repite. `codigo` es el SQLSTATE de la
+base. El aviso se conserva 7 dias, para ver que traia y corregirlo:
+
+```sql
+SELECT recibido_at, resultado, cuerpo FROM public.eventos_webhook_whatsapp
+ WHERE (resultado->>'fallidos')::int > 0 ORDER BY recibido_at DESC LIMIT 5;
+```
+
 ## Como probar sin Meta
 
 Con el App Secret en el entorno de la terminal (no en el repo):
@@ -323,7 +342,7 @@ Con el App Secret en el entorno de la terminal (no en el repo):
 node scripts/whatsapp-simular-webhook.mjs --url https://vicinomarket.com/api/webhooks/whatsapp
 ```
 
-Esperado: `HTTP 200 {"ok":true,"duplicado":false,"nuevos":0,"estados":0,"estados_sin_mensaje":0,"sin_canal":1,"ignorados":0}`.
+Esperado: `HTTP 200` con `"ok":true`, `"duplicado":false`, `"sin_canal":1` y las demas cuentas en 0.
 Con `--phone-number-id <el conectado>` el mensaje aparece en la bandeja de ese negocio
 (es un mensaje de prueba real para el). Con `--estado <wamid>:delivered` se simula un
 estado de un mensaje enviado.
@@ -342,7 +361,7 @@ ejecuta la migracion completa en un **PostgreSQL embebido** (PGlite,
 `@electric-sql/pglite` con pgcrypto, devDependency de la raiz; hasta el 16-dic-2026 era
 `embedded-postgres`) imitando lo minimo de Supabase (roles
 anon/authenticated, `auth.uid()`, `vault.decrypted_secrets`, `has_role`, `profiles`,
-`user_roles`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (23-dic-2026) son 159
+`user_roles`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (23-dic-2026) son 168
 comprobaciones en verde, y CI las corre en el job de pruebas unitarias: privilegios y RLS, firma valida/invalida/mal formada (P0401),
 cuerpo no JSON, con U+0000 y con medio emoji, duplicados por cuerpo y por wamid, contactos que no son array,
 timestamps del futuro, avisos fuera de orden, numero no conectado (evento recortado),
@@ -379,8 +398,9 @@ El bloque VERIFY de la migracion reproduce lo esencial contra produccion.
   ese id, se guarda huerfano y se aplica al cerrar.
 - **D6** Texto hasta 4096 caracteres (limite de WhatsApp); se manda `to` con `+`, como
   recomienda Meta para que no anteponga la lada del negocio.
-- **D7** Lo que no es texto se registra por tipo con su pie; `edit` y `revoke` se ignoran;
-  un mensaje sin numero ni identificador de quien lo manda se ignora.
+- **D7** Lo que no es texto se registra por tipo con su pie; un mensaje sin numero ni
+  identificador del cliente se ignora. `edit` cambia el texto y `revoke` lo quita, tambien de
+  los avisos guardados.
 - **D8** Retencion 7 dias (eventos y estados huerfanos), 180 dias (mensajes) y 180 dias sin
   actividad y sin mensajes (conversaciones). El evento que no dejo nada se recorta en el acto.
 - **D9** Version de Graph por defecto v27.0 (4-nov-2026), explicita en cada llamada y
@@ -505,3 +525,16 @@ Quien usa un nombre de usuario de WhatsApp puede escribir sin enseñar su númer
 - **Si cambia de número o de identificador**, Meta lo avisa y su conversación sigue, con «Cambió de número.» o «Actualizó su cuenta de WhatsApp.» anotado. Eso no abre las 24 horas ni cuenta como mensaje sin leer.
 - **Migración `20261227000700_whatsapp_sin_numero.sql`:** va **después** del código. El código nuevo funciona con la base de antes; el de antes no sabe enseñar ni contestar una conversación sin número. Para regresar, primero la base (`docs/rollback/`) y el código se queda.
 - **Pruebas:** `scripts/test-whatsapp-sin-numero-sql.ts` y el arnés.
+
+## Cambio 23-dic-2026: lo que se contesta desde el teléfono, lo editado y lo eliminado
+
+Quien conserva la app WhatsApp Business en su teléfono contesta también desde ahí. Meta lo avisa aparte, y la conversación queda completa en los dos lados.
+
+- **Lo contestado desde el teléfono** sale como propio, una sola vez: se reconoce por su id de WhatsApp, aunque el aviso se repita o VICINO también lo haya mandado. Dos respuestas con el mismo texto son dos mensajes. Un celular de México es la misma persona con el 1 o sin él (`521…` o `52…`). No abre las 24 horas, no deja nada sin leer y no cuenta para el límite de 30 respuestas por minuto.
+- **Si el negocio escribe primero** desde su teléfono, la conversación aparece; desde VICINO se puede contestar cuando el cliente escriba, y el hilo lo dice.
+- **Lo editado** cambia el texto y dice «Editado» junto a la hora. **Lo eliminado** deja «Se eliminó este mensaje». Vale para los dos lados, y cada quien cambia solo lo suyo. El texto anterior no se guarda en ningún lado, tampoco en los avisos.
+- **El orden de llegada no importa:** si la edición llega antes que su mensaje, entra ella y cuenta como el mensaje; si llega antes que se eliminó, queda el hueco. Cuando llega el original, solo pone su hora.
+- **Lo que no se conoce no estorba:** un campo nuevo de Meta se cuenta en `ignorados`, y un evento que la base no admite, en `fallidos` y avisa a Sentry con su código. Los demás del mismo aviso entran. Si la base se cae, Meta repite el aviso entero.
+- **Migración `20261227000800_whatsapp_telefono_y_ediciones.sql`:** va después de `20261227000700`. Con el código da igual el orden: cada uno funciona sin el otro. Para regresar las dos, primero esta.
+- **Para recibirlo**, la app de Meta tiene que estar suscrita al campo `smb_message_echoes`, junto a `messages` (paso de Pedro; este cambio no lo activa). Lo que edita o elimina el cliente llega por `messages`.
+- **Pruebas:** `scripts/test-whatsapp-telefono-sql.ts` y el arnés.

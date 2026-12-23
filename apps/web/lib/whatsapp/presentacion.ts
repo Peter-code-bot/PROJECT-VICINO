@@ -60,7 +60,8 @@ const ETIQUETA_TIPO: Record<string, string> = {
 };
 
 /** Texto que se pinta de un mensaje: el suyo, o el tipo cuando no trae texto. */
-export function textoDeMensaje(m: { tipo: string; texto: string | null }): string {
+export function textoDeMensaje(m: { tipo: string; texto: string | null; eliminado_at?: string | null }): string {
+  if (m.eliminado_at) return "Se eliminó este mensaje";
   if (m.texto) return m.tipo === "text" ? m.texto : `${ETIQUETA_TIPO[m.tipo] ?? "[Adjunto]"} ${m.texto}`;
   return ETIQUETA_TIPO[m.tipo] ?? "[Adjunto]";
 }
