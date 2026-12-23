@@ -71,6 +71,7 @@ export function ProductDetailMobile({
             isFavorite={isFavorite}
             isOwner={effectiveIsOwner}
             estatus={product.estatus ?? ""}
+            tipo={product.tipo}
           />
         </div>
       </div>

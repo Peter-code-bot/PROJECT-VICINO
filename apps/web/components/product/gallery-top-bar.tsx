@@ -6,6 +6,7 @@ import { Button, Glass } from "glisse";
 import {
   ChevronLeft,
   MoreHorizontal,
+  PackageX,
   Pencil,
   Eye,
   EyeOff,
@@ -19,8 +20,9 @@ import { FavoriteButton } from "@/components/shared/favorite-button";
 import { useMuroSesion } from "@/components/auth/muro-sesion";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { toggleProductStatus } from "@/app/(marketplace)/vender/actions";
+import { AVISO_AGOTADA } from "@/lib/publicaciones/agotada";
 import { DeleteListingDialog } from "./delete-listing-dialog";
-import { esNavegacionDeNext } from "@/lib/next-navigation-error";
+import { sinLanzar } from "@/lib/sin-lanzar";
 
 interface GalleryTopBarProps {
   productId: string;
@@ -28,6 +30,7 @@ interface GalleryTopBarProps {
   isFavorite: boolean;
   isOwner: boolean;
   estatus: string;
+  tipo: string | null;
 }
 
 /** Como lo buscan la app iOS (CromoNativo.swift) y este componente. */
@@ -52,6 +55,7 @@ export function GalleryTopBar({
   isFavorite,
   isOwner,
   estatus,
+  tipo,
 }: GalleryTopBarProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -69,23 +73,20 @@ export function GalleryTopBar({
       menuRef.current?.querySelector<HTMLButtonElement>(`button[aria-label="${ETIQUETA_OPCIONES}"]`) ?? null;
   });
 
-  const isPaused = estatus === "pausado";
+  const seVe = estatus === "disponible";
 
-  function handleToggleStatus() {
+  function cambiarEstado(nuevo: "disponible" | "pausado" | "agotado") {
     if (togglingStatus.current || statusPending) return;
     togglingStatus.current = true;
     startStatusTransition(async () => {
       try {
-        const nuevo = isPaused ? "disponible" : "pausado";
-        const res = await toggleProductStatus(productId, nuevo);
+        const res = await sinLanzar(toggleProductStatus(productId, nuevo));
         if (res && "error" in res && res.error) {
           window.alert(res.error);
           return;
         }
+        if (nuevo === "agotado") toast.success(AVISO_AGOTADA, { duration: 8000 });
         router.refresh();
-      } catch (err) {
-        if (esNavegacionDeNext(err)) throw err;
-        window.alert("No se pudo cambiar la visibilidad. Intenta de nuevo.");
       } finally {
         togglingStatus.current = false;
       }
@@ -143,11 +144,17 @@ export function GalleryTopBar({
           onSelect: () => router.push(`/vender/${productId}/editar`),
         },
         {
-          label: isPaused ? "Mostrar publicación" : "Ocultar publicación",
-          icon: isPaused ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />,
+          label: seVe ? "Ocultar publicación" : "Mostrar publicación",
+          icon: seVe ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />,
           disabled: statusPending,
-          onSelect: () => void handleToggleStatus(),
+          onSelect: () => cambiarEstado(seVe ? "pausado" : "disponible"),
         },
+        ...(seVe && tipo === "producto" ? [{
+          label: "Marcar como agotada",
+          icon: <PackageX aria-hidden="true" />,
+          disabled: statusPending,
+          onSelect: () => cambiarEstado("agotado"),
+        }] : []),
         {
           label: "Compartir",
           icon: <Share2 aria-hidden="true" />,
