@@ -87,6 +87,21 @@ test("al empezar el paso del chat a pagar se detiene, sin esperar a que se monte
   }
 });
 
+test("se detiene antes de avisar del paso a Sentry", async () => {
+  let avisos = () => -1;
+  let avisosAlDetenerse = -1;
+  const chat = await grabandoElChat({
+    stop: () => {
+      avisosAlDetenerse = avisos();
+      return Promise.resolve();
+    },
+  });
+  avisos = () => chat.avisoDeSentry.llamadas.length;
+  chat.ir(PAGAR, "push");
+  assert.equal(avisosAlDetenerse, 0);
+  assert.equal(avisos(), 1);
+});
+
 test("si la grabacion termina de bajar a mitad del paso, no arranca", async () => {
   const chat = await abrirElChat();
   chat.bajarGrabacion();
