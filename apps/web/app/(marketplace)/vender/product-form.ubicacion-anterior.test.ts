@@ -20,7 +20,7 @@ async function abrir(props: object) {
       "./actions": {},
     },
     aislarEntrada: {
-      reales: ["@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
+      reales: ["./use-respaldo", "@/lib/publicaciones/respaldo-de-publicar", "@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
     },
   });
   const pantalla = pintor.montar(ProductForm, { userId: "v1", ...props });

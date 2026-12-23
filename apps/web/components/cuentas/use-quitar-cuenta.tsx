@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import type { Cuenta } from "@/lib/cuentas/boveda";
 import { nombreVisible } from "@/lib/cuentas/cambio";
 import { reportarCuentas, revocarCuentaGuardada } from "@/lib/cuentas/puertos";
+import { borrarRespaldo } from "@/lib/publicaciones/respaldo-de-publicar";
 import { ConfirmacionCuenta } from "./confirmacion-cuenta";
 
 interface OpcionesQuitar {
@@ -65,6 +66,7 @@ export function useQuitarCuenta({ activa, enfocarSinFila }: OpcionesQuitar): Qui
         else toast.error(mensaje);
         return;
       }
+      borrarRespaldo(cuenta.userId);
       cerrar();
       toast.success(`${nombreVisible(cuenta)} ya no está en este dispositivo`);
     } finally {

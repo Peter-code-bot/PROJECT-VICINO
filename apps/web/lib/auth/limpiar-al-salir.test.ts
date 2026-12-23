@@ -10,6 +10,8 @@ import { crearAlmacenFalso } from "../cuentas/pruebas-entorno";
 const LOCALES = ["vicino_last_location", "vicino_recent_locations", "vicino:search-history"];
 const COOKIES = ["vicino_location", "vicino_radius"];
 const DE_LA_APP = "vicino:cuentas";
+/** Lo que dos cuentas de este teléfono dejaron a medias en Publicar. */
+const A_MEDIAS = ["vicino:publicar:ana", "vicino:publicar:beto"];
 
 interface Telefono {
   /** Safari puede negar las cookies o el almacenamiento, cada uno por su lado. */
@@ -20,7 +22,7 @@ interface Telefono {
 async function salir({ sinCookies = false, sinAlmacen = false }: Telefono = {}) {
   const cookies = new Map([["vicino_location", "19.040,-98.200"], ["vicino_radius", "10000"], ["tema", "oscuro"]]);
   const localStorage = crearAlmacenFalso();
-  for (const clave of [...LOCALES, DE_LA_APP]) localStorage.setItem(clave, "algo");
+  for (const clave of [...LOCALES, ...A_MEDIAS, DE_LA_APP]) localStorage.setItem(clave, "algo");
   localStorage.lanzar = sinAlmacen;
   const avisos: unknown[] = [];
   const { limpiarAlSalir } = await cargarReal<typeof import("./limpiar-al-salir")>("lib/auth/limpiar-al-salir.ts", {

@@ -46,7 +46,7 @@ async function montar(mode: "create" | "edit", fallos: Array<() => Error> = []) 
       "./actions": { createProduct: sinRespuesta, updateProductFull: (_id: string, formData: FormData) => sinRespuesta(formData) },
     },
     aislarEntrada: {
-      reales: ["@vicino/shared", "@/lib/accion-de-otra-version", "@/lib/auth/con-tope", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
+      reales: ["./use-respaldo", "@/lib/publicaciones/respaldo-de-publicar", "@vicino/shared", "@/lib/accion-de-otra-version", "@/lib/auth/con-tope", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
     },
     globales: {
       FormData: class { constructor() { return new FormData(); } },
@@ -108,7 +108,7 @@ test("si se perdió la respuesta, el tipo ya no se cambia: la publicación pudo 
   assert.deepEqual(formulario.tipos(), ["radio", "radio"], "ese envío no llegó a correr: no hay nada guardado");
   await formulario.enviar();
   assert.deepEqual(formulario.tipos(), ["hidden"]);
-  assert.match(formulario.leer(), /Producto físico\s*Puede que ya se haya publicado así, y después no se puede cambiar\. Para elegir otro, sal y vuelve a entrar a «Vender»; lo que escribiste no se guarda\./);
+  assert.match(formulario.leer(), /Producto físico\s*Puede que ya se haya publicado así, y después no se puede cambiar\. Para elegir otro, sal y vuelve a entrar a «Vender»; las fotos y la ubicación no se guardan\./);
 });
 
 test("si antes se perdió una respuesta, manda a revisar el perfil: esa pudo haber salido", async () => {
