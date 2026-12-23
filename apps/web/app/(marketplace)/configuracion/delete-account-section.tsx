@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { ConfirmarIdentidad } from "@/components/auth/confirmar-identidad";
@@ -127,7 +128,8 @@ export function DeleteAccountSection({
         </p>
         <p className="mb-4 text-xs text-[color:var(--fg-muted)]">
           Esta acción es irreversible. Se borrarán tu perfil, publicaciones,
-          chats, reseñas y todos tus datos.
+          chats y reseñas. Algunos datos se conservan sin tu nombre:{" "}
+          <Link href="/eliminar-cuenta" className="underline underline-offset-2">ver cuáles</Link>.
         </p>
         {correo && (
           <p className="mb-4 text-xs text-[color:var(--fg-muted)]">

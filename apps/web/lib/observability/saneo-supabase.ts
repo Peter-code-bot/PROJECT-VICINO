@@ -110,6 +110,8 @@ export const COLUMNAS_REDACTADAS = {
   // Lo que se escribe para otros: suele traer un telefono o una direccion.
   reviews: ["comentario", "respuesta"],
   request_responses: ["message_offer"],
+  // La app solo la cierra. Lo mismo que se tacha en create_purchase_request_v2.
+  purchase_requests: ["title", "description"],
   // Lo que se escriben comprador y vendedor al agendar y al cancelar una venta.
   appointments: ["notes"],
   sale_confirmations: ["cancel_reason", "notas"],

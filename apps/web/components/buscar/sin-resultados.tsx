@@ -4,9 +4,8 @@ import Link from "next/link";
 import AuthLink from "@/components/auth/auth-link";
 import { ElegirZona } from "@/components/home/hoja-de-zona";
 import { clasesDeBoton } from "@/components/ui/button";
-
-/** El largo del título de una solicitud. */
-const TITULO_MAXIMO = 100;
+import { cortarTexto } from "@/lib/cortar-texto";
+import { TITULO_DE_SOLICITUD_MAXIMO } from "@vicino/shared";
 
 export interface SinResultadosProps {
   /** Lo que escribió la persona; vacío si solo filtró. */
@@ -28,7 +27,7 @@ function titular(texto: string, sinFiltros: string | null): string {
 }
 
 export function SinResultados({ texto, radio, sinFiltros, primeraPagina, sePuedePedir, categorias }: SinResultadosProps) {
-  const pedir = `/?${new URLSearchParams({ feed: "solicitudes", pedir: Array.from(texto).slice(0, TITULO_MAXIMO).join("") })}`;
+  const pedir = `/?${new URLSearchParams({ feed: "solicitudes", pedir: cortarTexto(texto, TITULO_DE_SOLICITUD_MAXIMO) })}`;
 
   return (
     <div className="mx-auto max-w-md px-2 py-14 text-center">

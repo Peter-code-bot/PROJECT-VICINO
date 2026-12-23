@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Clock, ImageOff, MessageSquare } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
 import { FotoPublicacion } from "@/components/product/foto-publicacion";
+import { CerrarSolicitud } from "@/components/solicitudes/cerrar-solicitud";
 import { OffersList } from "@/components/solicitudes/offers-list";
 import { safeRequestReturn } from "@/lib/solicitudes/request-navigation";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
@@ -305,6 +306,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
             <MessageSquare className="h-5 w-5" />
             {responsesFailure ? "Ofertas" : `Ofertas (${responses?.length ?? 0})`}
           </h3>
+          {isOwner && isOpen && <CerrarSolicitud requestId={request.id} />}
         </div>
 
         {responsesFailure ? (

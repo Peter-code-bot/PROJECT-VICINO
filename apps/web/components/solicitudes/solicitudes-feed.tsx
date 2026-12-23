@@ -14,7 +14,8 @@ import { FiltroCategoriasDrawer } from "@/components/shared/filtro-categorias-dr
 import { useOportunidades } from "@/hooks/use-oportunidades";
 import { OPORTUNIDADES_MAX } from "@/lib/solicitudes/oportunidades";
 import { useRefreshSignal, useRequestPage, type RequestZone } from "@/hooks/use-request-page";
-import { CATEGORIES } from "@vicino/shared";
+import { cortarTexto } from "@/lib/cortar-texto";
+import { CATEGORIES, TITULO_DE_SOLICITUD_MAXIMO } from "@vicino/shared";
 import { Plus, Inbox, ArrowLeft } from "lucide-react";
 import { Button } from "glisse";
 
@@ -165,11 +166,16 @@ export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId, esVend
   const openCollection = (category: Category | null) => { setFreshCollection(true); router.push(requestCollectionURL(pathname, new URLSearchParams(search.toString()), category?.slug ?? null), { scroll: false }); };
   const closeCollection = () => router.push(requestCollectionURL(pathname, new URLSearchParams(search.toString()), null, true), { scroll: false });
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // Llega del buscador cuando no hubo resultados: abre la hoja con eso ya escrito.
+  // Llega del buscador cuando no hubo resultados: abre la hoja con eso ya escrito. Al cerrarla, Next tarda
+  // un momento en enterarse de la dirección nueva; `atendido` la quita en el acto.
   const pedido = search.get("pedir");
+  const [atendido, setAtendido] = useState<string | null>(null);
+  if (pedido === null && atendido !== null) setAtendido(null);
+  const porPedir = pedido !== null && pedido !== atendido;
   const cerrarHoja = () => {
     setDrawerOpen(false);
     if (pedido === null) return;
+    setAtendido(pedido);
     const resto = new URLSearchParams(search.toString());
     resto.delete("pedir");
     window.history.replaceState(null, "", `${pathname}?${resto}`);
@@ -191,6 +197,6 @@ export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId, esVend
     </div>
     {/* FAB de vidrio de glisse: 56 px en el mismo sitio de siempre (globals.css, .boton-flotante-vidrio). */}
     {userId && <Button onClick={() => setDrawerOpen(true)} icon={<Plus aria-hidden="true" strokeWidth={2.5} />} aria-label="Crear solicitud" data-interaccion-control="abrir_crear_solicitud" className="boton-flotante-vidrio" />}
-    {userId && (drawerOpen || pedido !== null) && <CreateRequestDrawer tituloInicial={pedido ?? ""} onClose={cerrarHoja} onCreated={() => { cerrarHoja(); setRevision(revision+1); }} />}
+    {userId && (drawerOpen || porPedir) && <CreateRequestDrawer tituloInicial={porPedir ? cortarTexto(pedido, TITULO_DE_SOLICITUD_MAXIMO) : ""} onClose={cerrarHoja} onCreated={() => { cerrarHoja(); setRevision(revision+1); }} />}
   </div>;
 }
