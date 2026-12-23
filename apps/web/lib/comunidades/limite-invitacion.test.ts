@@ -5,9 +5,9 @@
  * Se vigilan tres piezas: paginaConLimite (lib/pagina-con-limite.ts), que
  * decide que rutas cuentan y en que cubo; el proxy REAL, cargado con
  * cargarReal y con la sesion y el freno de Upstash sustituidos, que da a cada
- * cubo su limitador; y unirseRateLimit (lib/rate-limit.ts), que se construye
- * sin analitica y que sin credenciales no frena, como los demas. Vive en
- * lib/comunidades para que la corra el paso de CI de comunidades.
+ * cubo su limitador; y unirseRateLimit y paginaRateLimit (lib/rate-limit.ts),
+ * que se construyen sin analitica y que sin credenciales no frenan, como los
+ * demas. Vive en lib/comunidades para que la corra el paso de CI de comunidades.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -54,7 +54,7 @@ test("paginaConLimite: el home, /buscar y /comunidades van en el cubo pagina", (
 
 test("paginaConLimite: las paginas legales no gastan el cupo del home", () => {
   // El pie de cada pagina y la pantalla de entrar las piden por adelantado: con
-  // ellas dentro, abrir /login gastaria cuatro de las 60 cargas de esa IP.
+  // ellas dentro, abrir /login gastaria cuatro de las cargas de esa IP.
   for (const ruta of ["/terminos", "/privacidad", "/eliminar-cuenta"]) assert.equal(paginaConLimite(ruta), null, ruta);
 });
 
@@ -103,7 +103,7 @@ interface ModuloProxy {
 
 /** Lo que devuelve updateSession: la peticion siguio su camino. */
 const SESION = NextResponse.next();
-const LIMITE_DE_LECTURA = { limitador: "readHeavyRateLimit" };
+const LIMITE_DE_PAGINA = { limitador: "paginaRateLimit" };
 const LIMITE_DE_INVITACION = { limitador: "unirseRateLimit" };
 
 /** El proxy real con la sesion sustituida y un freno que responde `exito`. */
@@ -121,7 +121,7 @@ async function cargarProxy(exito: boolean) {
       "@/lib/rate-limit": {
         getClientIp,
         oauthCallbackRateLimit: { limitador: "oauthCallbackRateLimit" },
-        readHeavyRateLimit: LIMITE_DE_LECTURA,
+        paginaRateLimit: LIMITE_DE_PAGINA,
         unirseRateLimit: LIMITE_DE_INVITACION,
         check: async (limitador: unknown, clave: string) => {
           claves.push([limitador, clave]);
@@ -149,15 +149,15 @@ test("proxy: la invitacion se cuenta por IP con su propio limitador, y la clave 
   assert.equal(sesiones.length, 2);
 });
 
-test("proxy: el home, /buscar y /comunidades van con readHeavyRateLimit en su cubo, y lo que cuelga de /comunidades no se cuenta", async () => {
+test("proxy: el home, /buscar y /comunidades van con paginaRateLimit en su cubo, y lo que cuelga de /comunidades no se cuenta", async () => {
   const { proxy, claves, sesiones } = await cargarProxy(true);
   for (const ruta of ["/", "/buscar", "/comunidades", `/comunidades/${ID}`, `${INVITACION}/qr`, "/comunidades/unirse"]) {
     assert.equal(await proxy(peticion(ruta)), SESION, ruta);
   }
   assert.deepEqual(claves, [
-    [LIMITE_DE_LECTURA, `pagina:${IP}`],
-    [LIMITE_DE_LECTURA, `pagina:${IP}`],
-    [LIMITE_DE_LECTURA, `pagina:${IP}`],
+    [LIMITE_DE_PAGINA, `pagina:${IP}`],
+    [LIMITE_DE_PAGINA, `pagina:${IP}`],
+    [LIMITE_DE_PAGINA, `pagina:${IP}`],
   ]);
   assert.equal(sesiones.length, 6);
 });
@@ -221,7 +221,7 @@ class RatelimitDoble {
   }
 }
 
-test("unirseRateLimit: se construye sin analitica, para no guardar que IP abrio una invitacion", async () => {
+test("en la invitacion y al navegar caben 300 por minuto, y en lo demas que lee pesado 60; nada guarda que IP abrio que", async () => {
   // sinUpstash repone al final las variables que hubiera; aqui dentro son sinteticas.
   await sinUpstash(async () => {
     process.env.UPSTASH_REDIS_REST_URL = "https://sintetico.invalid";
@@ -232,10 +232,16 @@ test("unirseRateLimit: se construye sin analitica, para no guardar que IP abrio 
         "@upstash/redis": { Redis: { fromEnv: () => ({}) } },
       },
     });
-    const { opciones } = rl.unirseRateLimit as unknown as RatelimitDoble;
-    assert.equal(opciones.analytics, false);
-    assert.equal(opciones.prefix, "rl:unirse");
-    assert.deepEqual(opciones.limiter, { tope: 300, ventana: "1 m" });
+    for (const [nombre, prefijo, tope] of [
+      ["unirseRateLimit", "rl:unirse", 300],
+      ["paginaRateLimit", "rl:pagina", 300],
+      ["readHeavyRateLimit", "rl:read", 60],
+    ] as const) {
+      const { opciones } = rl[nombre] as unknown as RatelimitDoble;
+      assert.equal(opciones.analytics, false, nombre);
+      assert.equal(opciones.prefix, prefijo);
+      assert.deepEqual(opciones.limiter, { tope, ventana: "1 m" }, nombre);
+    }
   });
 });
 
@@ -244,6 +250,7 @@ test("unirseRateLimit: sin las variables de Upstash vale null y no frena, como l
     const rl = await cargarReal<RateLimit>("lib/rate-limit.ts");
     assert.ok("unirseRateLimit" in rl, "lib/rate-limit.ts no exporta unirseRateLimit");
     assert.equal(rl.unirseRateLimit, null);
+    assert.equal(rl.paginaRateLimit, null);
     assert.equal(rl.readHeavyRateLimit, null);
     assert.equal(rl.oauthCallbackRateLimit, null);
     // Una vuelta mas que su tope de 300 por minuto: sin credenciales no hay tope.

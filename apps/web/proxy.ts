@@ -3,7 +3,7 @@ import { updateSession } from "@/lib/supabase/middleware";
 import { paginaConLimite, type PrefijoDeLimite } from "@/lib/pagina-con-limite";
 import {
   oauthCallbackRateLimit,
-  readHeavyRateLimit,
+  paginaRateLimit,
   unirseRateLimit,
   check,
   getClientIp,
@@ -40,7 +40,7 @@ function tooManyRequests(request: NextRequest): NextResponse {
  * PrefijoDeLimite no compila sin el suyo.
  */
 const LIMITE_DEL_CUBO = {
-  pagina: readHeavyRateLimit,
+  pagina: paginaRateLimit,
   unirse: unirseRateLimit,
 } satisfies Record<PrefijoDeLimite, unknown>;
 
@@ -99,14 +99,13 @@ export async function proxy(request: NextRequest) {
   // es el prefijo y la IP, nunca el token. Que rutas cuentan y en que cubo lo
   // decide paginaConLimite (lib/pagina-con-limite.ts).
   //
-  // Cada cubo tiene su limitador (LIMITE_DEL_CUBO). El de `pagina:`, 60/min por
-  // IP, viene de readHeavyRateLimit. Es holgado a proposito: una IP
-  // no es una persona (Telcel e Izzi meten barrios enteros detras del mismo
-  // NAT), y 60 cargas de pagina por minuto desde una sola IP ya no es gente
-  // navegando. Si aparecieran falsos positivos, el arreglo es subir el tope,
-  // no volver a dejarlo pasar. La invitacion usa unirseRateLimit, 300/min por
-  // IP: en un evento la sala entera abre el mismo enlace detras de la misma
-  // Wi-Fi (el detalle esta junto al limitador, en lib/rate-limit.ts).
+  // Cada cubo tiene su limitador (LIMITE_DEL_CUBO), los dos de 300/min por IP.
+  // El de `pagina:` es paginaRateLimit. Es holgado a proposito: una IP no es
+  // una persona (Telcel e Izzi meten barrios enteros detras del mismo NAT). Si
+  // aparecieran falsos positivos, el arreglo es subir el tope, no volver a
+  // dejarlo pasar. La invitacion usa unirseRateLimit: en un evento la sala
+  // entera abre el mismo enlace detras de la misma Wi-Fi (el detalle de los
+  // dos esta junto a cada limitador, en lib/rate-limit.ts).
   //
   // Esto solo es un no-op si falta UPSTASH_REDIS_REST_URL o
   // UPSTASH_REDIS_REST_TOKEN: entonces los limitadores valen null y check()

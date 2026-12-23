@@ -42,7 +42,7 @@ function clienteCon(session: { access_token: string } | null) {
 
 const freno = async () => ({ ok: true });
 const limites = Object.fromEntries(
-  ["authRateLimit", "otpResendIpRateLimit", "otpResendRateLimit", "otpVerifyIpRateLimit", "otpVerifyRateLimit"].map(
+  ["authRateLimit", "otpResendIpRateLimit", "otpResendRateLimit", "otpVerifyIpRateLimit", "otpVerifyRateLimit", "recuperarIpRateLimit"].map(
     (nombre) => [nombre, {}],
   ),
 );

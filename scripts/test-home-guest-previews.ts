@@ -58,7 +58,7 @@ async function load(file: string, state: ReturnType<typeof fixture>) {
       "next/headers": "export const cookies=async()=>({get:name=>name==='vicino_location'?{value:'19.0414,-98.2063'}:undefined});",
       "@/lib/geo/consulta-cercanos": "export const consultarProductosCercanos=()=>{throw new Error('GUEST_GEO_FORBIDDEN');};",
       "@/lib/university-data": "export const getViewerUniversity=()=>{throw new Error('GUEST_UNIVERSITY_FORBIDDEN');};export const getUniversitySellerIds=()=>{throw new Error('GUEST_UNIVERSITY_FORBIDDEN');};",
-      "@/lib/rate-limit": "export const readHeavyRateLimit={};export const getClientIp=()=> 'synthetic';export const enforce=async()=>({ok:globalThis.state.rate!==false,error:'synthetic limit'});",
+      "@/lib/rate-limit": "export const paginaRateLimit={};export const getClientIp=()=> 'synthetic';export const enforce=async()=>({ok:globalThis.state.rate!==false,error:'synthetic limit'});",
     };
     const bundle = await esbuild.build({ entryPoints: [path.join(web, file)], bundle: true, platform: "node", packages: "external", format: "cjs", write: false,
       tsconfig: path.join(web, "tsconfig.json"), plugins: [{ name: "external-boundaries", setup(build: any) {

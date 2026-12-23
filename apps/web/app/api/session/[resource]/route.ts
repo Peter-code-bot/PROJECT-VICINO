@@ -7,7 +7,7 @@ import { getProfileSession } from "@/lib/profile-session-data";
 import { esAuthNoDisponible, usuarioOInvitado } from "@/lib/session-auth";
 import { createClient } from "@/lib/supabase/server";
 import { requiereSesion } from "@/lib/auth/acceso-invitado";
-import { enforce, getClientIp, readHeavyRateLimit } from "@/lib/rate-limit";
+import { enforce, getClientIp, paginaRateLimit } from "@/lib/rate-limit";
 import { avisarSesionSinPerfil, esPerfilInexistente } from "@/lib/sesion-sin-perfil";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +37,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ reso
   // (marketplace)/actions.ts -- raspar esta ruta no debe dejar sin home a
   // quien comparte NAT. Sin credenciales de Upstash enforce() es un no-op y
   // deja pasar; el codigo queda listo para el dia que existan.
-  const rate = await enforce(readHeavyRateLimit, `sesion:${getClientIp(request.headers)}`);
+  const rate = await enforce(paginaRateLimit, `sesion:${getClientIp(request.headers)}`);
   if (!rate.ok) {
     return NextResponse.json({ error: rate.error }, { status: 429, headers: { ...headers, "Retry-After": "60" } });
   }
