@@ -16,8 +16,8 @@
 -- madrugada. Si queda una hora o menos ya no se recuerda. Si la tarea estuvo parada, lo que se registró hace 7 días o
 -- más ya no se avisa. Las ventas que al aplicar esta migración ya pasaron su plazo se dan por avisadas.
 --
--- Orden con la web: cualquiera. La web de antes enseña los mensajes como cualquier otro; la nueva, sin aplicarla, no
--- tiene ninguno que enseñar.
+-- Orden: después de la web. La de antes enseña estos mensajes como si los hubiera escrito una de las dos personas; la
+-- nueva, sin aplicarla, no tiene ninguno que enseñar.
 -- Sin BEGIN/COMMIT: la transacción la pone quien la aplica. Se puede repetir.
 -- Reversión: docs/rollback/20261227000300_avisos_de_venta_por_confirmar_rollback.sql.
 -- Prueba: scripts/test-avisos-de-venta-por-confirmar-sql.ts.
@@ -96,11 +96,11 @@ BEGIN
         UPDATE public.sale_confirmations SET aviso_vencida_at = now() WHERE id = v_venta.id;
         INSERT INTO public.notifications (user_id, tipo, titulo, mensaje, data)
         SELECT persona, 'sale_confirmation', 'Venta vencida',
-               'La venta de "' || v_venta.titulo || '" venció sin confirmarse. Si el trato sigue en pie, vuelve a pedirla en el chat.', v_data
+               'La venta de "' || v_venta.titulo || '" venció sin confirmarse. Si el trato sigue en pie, háblenlo en el chat.', v_data
           FROM unnest(ARRAY[v_venta.falta, v_venta.espera]) AS persona;
         INSERT INTO public.messages (chat_id, autor_id, texto, sale_confirmation_id, message_type, es_aviso_automatico)
         VALUES (v_venta.chat_id, v_venta.falta,
-                'La venta de "' || v_venta.titulo || '" venció sin confirmarse. Si el trato sigue en pie, pueden volver a pedirla.',
+                'La venta de "' || v_venta.titulo || '" venció sin confirmarse.',
                 v_venta.id, 'venta_vencida', true);
       ELSE
         UPDATE public.sale_confirmations SET aviso_por_vencer_at = now() WHERE id = v_venta.id;

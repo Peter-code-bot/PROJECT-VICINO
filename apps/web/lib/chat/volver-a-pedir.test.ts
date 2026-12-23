@@ -217,7 +217,7 @@ const mensaje = (id: string, message_type: string, texto: string): Mensaje => ({
 });
 const PROPUESTA = mensaje("propuesta", "sale_proposed", "Propuse una venta.");
 const POR_VENCER = mensaje("por-vencer", "venta_por_vencer", 'Falta confirmar la venta de "Taza". Vence el 23/12 a las 9:00 AM.');
-const VENCIDA = mensaje("vencida", "venta_vencida", 'La venta de "Taza" venció sin confirmarse. Si el trato sigue en pie, pueden volver a pedirla.');
+const VENCIDA = mensaje("vencida", "venta_vencida", 'La venta de "Taza" venció sin confirmarse.');
 
 interface Escena {
   operaciones?: ChatOperation[];

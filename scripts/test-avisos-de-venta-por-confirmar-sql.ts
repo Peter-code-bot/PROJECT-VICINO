@@ -182,14 +182,14 @@ async function main(): Promise<void> {
         const avisos = await campana(venta);
         assert.deepEqual(avisos, [A, B].map((user_id) => ({
           user_id, tipo: "sale_confirmation", titulo: "Venta vencida",
-          mensaje: 'La venta de "Chamarra" venció sin confirmarse. Si el trato sigue en pie, vuelve a pedirla en el chat.',
+          mensaje: 'La venta de "Chamarra" venció sin confirmarse. Si el trato sigue en pie, háblenlo en el chat.',
           data: { sale_id: venta, product_id: pr, chat_id: chat },
         })));
         assert.equal(getNotificationHref("sale_confirmation", avisos[0]!.data as Fila), `/chat/${chat}`);
         // Le suena a quien estaba esperando.
         assert.deepEqual(await enElChat(venta), [{
           chat_id: chat, autor_id: falta, message_type: "venta_vencida",
-          texto: 'La venta de "Chamarra" venció sin confirmarse. Si el trato sigue en pie, pueden volver a pedirla.',
+          texto: 'La venta de "Chamarra" venció sin confirmarse.',
           es_aviso_automatico: true,
         }]);
         assert.deepEqual(await sinLeer(chat), falta === A ? { compra: 0, vende: 1 } : { compra: 1, vende: 0 });
