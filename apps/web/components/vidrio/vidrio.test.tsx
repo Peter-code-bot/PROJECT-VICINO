@@ -275,7 +275,7 @@ test("tarjeta de producto: el corazon de favoritos no desenfoca y se lee sobre c
         imagen={null}
         categoria="deportes"
         slug="bicicleta-de-montana"
-        vendedor={{ nombre: "Ana", trust_level: "nuevo" }}
+        vendedor={{ nombre: "Ana", trust_level: "nuevo", is_verified: false }}
         rating={0}
         reviewsCount={0}
         isFavorite={isFavorite}

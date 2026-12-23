@@ -6,6 +6,7 @@ import type { FeedProduct } from "@/types/feed";
 import { parseFeedCursor, makeFeedCursor } from "@/lib/feed-cursor";
 import { enforce, getClientIp, paginaRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
+import { conIdentidad, leerCuentas } from "@/lib/perfil/cuentas-de-publicaciones";
 import { headers, cookies } from "next/headers";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 
@@ -143,7 +144,7 @@ export async function getMoreFeedProducts(
       result_limit: safeLimit,
       sort_by_distance: false,
     });
-    data = res.data;
+    data = res.data && conIdentidad(res.data, await leerCuentas(supabase, res.data.map(({ id }) => id)));
     error = res.error;
   } else {
     // Fallback no-geo
@@ -151,7 +152,7 @@ export async function getMoreFeedProducts(
       .from("products_services")
       .select(`
         id, titulo, precio, imagen_principal, categoria, slug, created_at, precio_negociable, modo_precio,
-        profiles!inner(nombre, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
+        profiles!inner(nombre, trust_level, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
         product_categories(is_primary, categories(slug, nombre))
       `)
       .eq("estatus", "disponible")

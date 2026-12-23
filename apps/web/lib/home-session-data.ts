@@ -12,15 +12,17 @@ import { primaryCategorySlug } from "@vicino/shared";
 import type { FeedProduct } from "@/types/feed";
 import type { FollowedStore } from "@/components/home/following-rail";
 import { makeFeedCursor } from "@/lib/feed-cursor";
-import { consultarProductosCercanos, type ConsultaCercanosResult } from "@/lib/geo/consulta-cercanos";
+import { consultarProductosCercanos, marcarVerificadas, type ConsultaCercanosResult } from "@/lib/geo/consulta-cercanos";
 import { ordenarPorCercania } from "@/lib/geo/orden-por-cercania";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 import { cursorDeUltimo, leerEstadoCuota } from "@/lib/comunidades/tipos";
 import { traducirErrorComunidad } from "@/lib/comunidades/errores";
+import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
 import { withCommunityPhotos } from "@/lib/comunidades/group-photo";
 import type { SubTabComunidades } from "@/components/comunidades/sub-tabs";
 import { getGuestHomePreview } from "@/lib/home-guest-preview";
+import { conIdentidad, leerCuentas } from "@/lib/perfil/cuentas-de-publicaciones";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 /** Publicaciones que enseña «Cerca de ti». */
@@ -133,7 +135,8 @@ export async function getHomeSession(
           });
           return { products: null, failure: catalogFailure(error) };
         }
-        return { products: data as FeedProduct[], failure: null };
+        const cuentas = await leerCuentas(supabase, data.map(({ id }) => id));
+        return { products: conIdentidad(data as FeedProduct[], cuentas), failure: null };
       }
 
       const { data } = await supabase
@@ -149,7 +152,7 @@ export async function getHomeSession(
         created_at,
         precio_negociable,
         modo_precio,
-        profiles!inner(nombre, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
+        profiles!inner(nombre, trust_level, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
         product_categories(is_primary, categories(slug, nombre))
           `
         ).throwOnError()
@@ -195,13 +198,16 @@ export async function getHomeSession(
         limit: NEARBY_POOL_SIZE,
       }, NEARBY_POOL_SIZE)
     : Promise.resolve({ products: [] });
+  // Quién tiene la identidad aprobada solo se lee de las que se enseñan.
+  const cercaDeTiPromise = cercanasPromise.then(({ products }) => marcarVerificadas(supabase, products.slice(0, NEARBY_ROW_SIZE)));
 
-  const [feedSettled, perfilSettled, verificacionSettled, cercanasSettled] =
+  const [feedSettled, perfilSettled, verificacionSettled, cercanasSettled, cercaDeTiSettled] =
     await Promise.allSettled([
       feedPromise,
       perfilPromise,
       verificacionPromise,
       cercanasPromise,
+      cercaDeTiPromise,
     ]);
 
   const feedResultado = feedSettled.status === "fulfilled"
@@ -210,7 +216,7 @@ export async function getHomeSession(
   const verificacionResultado = verificacionSettled.status === "fulfilled" ? verificacionSettled.value : null;
   const cercanas: ConsultaCercanosResult = cercanasSettled.status === "fulfilled"
     ? cercanasSettled.value : { products: [], error: "No se pudo consultar cercanía" };
-  const cercaDeTiResultado: ConsultaCercanosResult = { ...cercanas, products: cercanas.products.slice(0, NEARBY_ROW_SIZE) };
+  const cercaDeTiResultado: ConsultaCercanosResult = { ...cercanas, products: cercaDeTiSettled.status === "fulfilled" ? cercaDeTiSettled.value : [] };
 
   const viewerIsVendedor = perfilResultado?.data?.es_vendedor ?? false;
   const viewerUniversity: string | null =
@@ -242,8 +248,9 @@ export async function getHomeSession(
         Sentry.captureException(error, { tags: { action: "feed_nearby_products", section: "university" } });
         rpcFailed = true;
       } else {
+        const cuentas = await leerCuentas(supabase, data.map(({ id }) => id));
         // La distancia ya hizo su trabajo, que es ordenar: ninguna tarjeta del campus la enseña.
-        uProducts = data.map((p) => ({ ...p, distance_meters: null })) as FeedProduct[];
+        uProducts = conIdentidad(data.map((p) => ({ ...p, distance_meters: null })) as FeedProduct[], cuentas);
       }
     }
     
@@ -260,7 +267,7 @@ export async function getHomeSession(
           created_at,
           precio_negociable,
           modo_precio,
-          profiles!inner(nombre, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
+          profiles!inner(nombre, trust_level, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
           product_categories(is_primary, categories(slug, nombre))
         `).throwOnError()
         .eq("estatus", "disponible")
@@ -390,7 +397,7 @@ export async function getHomeSession(
           created_at,
           precio_negociable,
           modo_precio,
-          profiles!inner(id, nombre, foto, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
+          profiles!inner(id, nombre, foto, trust_level, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
           product_categories(is_primary, categories(slug, nombre))
         `).throwOnError()
         .eq("estatus", "disponible")
@@ -469,8 +476,8 @@ export async function getHomeSession(
       if (r?.error) Sentry.captureException(r.error, { tags: { action: nombre, section: "comunidades" } });
     }
 
-    const posts = muroData?.data ?? [];
-    const [miasConFoto, cercanasConFoto] = await Promise.all([
+    const [posts, miasConFoto, cercanasConFoto] = await Promise.all([
+      conAutoresVerificados(supabase, muroData?.data ?? []),
       withCommunityPhotos(supabase, miasData?.data ?? []),
       withCommunityPhotos(supabase, cercanasData?.data ?? []),
     ]);

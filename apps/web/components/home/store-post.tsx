@@ -4,7 +4,7 @@ import { MessageCircle, Tag, ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { TrustLevel } from "@vicino/shared";
 import { FotoPublicacion } from "@/components/product/foto-publicacion";
-import { SellerBadge } from "@/components/shared/seller-badge";
+import { InsigniasDeConfianza } from "@/components/shared/insignias-de-confianza";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { FavoriteButton } from "@/components/shared/favorite-button";
 import { PriceDisplay } from "@/components/shared/price-display";
@@ -30,6 +30,8 @@ export interface StorePostProps {
   letter: string;
   storeAvatar?: string | null;
   tier: TrustLevel;
+  /** La cuenta tiene la identidad aprobada. */
+  verificada: boolean;
   cat: string;
   when: string;
   flag?: {
@@ -83,6 +85,7 @@ export function StorePost({
   store,
   storeAvatar,
   tier,
+  verificada,
   cat,
   when,
   flag,
@@ -114,7 +117,7 @@ export function StorePost({
             >
               {store}
             </Link>
-            <SellerBadge level={tier} showLabel={false} size="sm" />
+            <InsigniasDeConfianza cuenta={{ trust_level: tier, is_verified: verificada }} showLabel={false} />
           </div>
           <div className="text-[13px] product-card-muted flex items-center gap-1.5">
             <span className="truncate">{cat}</span>

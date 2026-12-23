@@ -476,6 +476,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                       storeAvatar={post.profiles.foto}
                       letter={inicialDeNombre(publicProfileName(post.profiles))}
                       tier={(post.profiles.trust_level as TrustLevel) ?? "nuevo"}
+                      verificada={post.profiles.is_verified === true}
                       cat={
                         // MP#08 #4 Fase 1A: nombre de la primary del pivote.
                         // Fallback al lookup legacy de CATEGORIES por slug TEXT

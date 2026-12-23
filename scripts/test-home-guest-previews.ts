@@ -56,7 +56,7 @@ async function load(file: string, state: ReturnType<typeof fixture>) {
       "@/lib/supabase/admin": "export const createAdminClient=()=>globalThis.state.admin;",
       "@sentry/nextjs": "export const captureException=()=>{};",
       "next/headers": "export const cookies=async()=>({get:name=>name==='vicino_location'?{value:'19.0414,-98.2063'}:undefined});",
-      "@/lib/geo/consulta-cercanos": "export const consultarProductosCercanos=()=>{throw new Error('GUEST_GEO_FORBIDDEN');};",
+      "@/lib/geo/consulta-cercanos": "export const consultarProductosCercanos=()=>{throw new Error('GUEST_GEO_FORBIDDEN');};export const marcarVerificadas=async(_client,products)=>products;",
       "@/lib/university-data": "export const getViewerUniversity=()=>{throw new Error('GUEST_UNIVERSITY_FORBIDDEN');};export const getUniversitySellerIds=()=>{throw new Error('GUEST_UNIVERSITY_FORBIDDEN');};",
       "@/lib/rate-limit": "export const paginaRateLimit={};export const getClientIp=()=> 'synthetic';export const enforce=async()=>({ok:globalThis.state.rate!==false,error:'synthetic limit'});",
     };

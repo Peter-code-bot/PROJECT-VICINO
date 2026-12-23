@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import Link from "@/components/auth/auth-link";
-import { SellerBadge } from "@/components/shared/seller-badge";
+import { InsigniasDeConfianza } from "@/components/shared/insignias-de-confianza";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { PriceDisplay } from "@/components/shared/price-display";
 import { NegociablePill } from "@/components/product/negociable-pill";
@@ -30,6 +30,8 @@ interface ProductCardProps {
   vendedor: {
     nombre: string;
     trust_level: TrustLevel;
+    // Obligatorio: una lista que no lo pida dejaría sin su sello a quien tiene la identidad aprobada.
+    is_verified: boolean | null | undefined;
     es_vendedor?: boolean | null;
     seller_type?: string | null;
     nombre_negocio?: string | null;
@@ -312,7 +314,7 @@ export function ProductCard({
           <span className="truncate">
             {publicProfileName(vendedor, "Vendedor")}
           </span>
-          <SellerBadge level={vendedor.trust_level} showLabel={false} size="sm" />
+          <InsigniasDeConfianza cuenta={vendedor} showLabel={false} />
         </div>
 
         {/* Rating */}

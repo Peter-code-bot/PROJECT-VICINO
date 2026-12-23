@@ -6,6 +6,7 @@ import { fuzzCoordinate } from "./fuzz";
 import { enforce, getClientIp, readHeavyRateLimit } from "@/lib/rate-limit";
 import {
   consultarProductosCercanos,
+  marcarVerificadas,
   type ConsultaCercanosParams,
   type ConsultaCercanosResult,
 } from "./consulta-cercanos";
@@ -40,7 +41,8 @@ export async function getNearbyProducts(
   const rate = await enforce(readHeavyRateLimit, `read:${ip}`);
   if (!rate.ok) return { products: [], error: rate.error };
 
-  return consultarProductosCercanos(params);
+  const cercanas = await consultarProductosCercanos(params);
+  return { ...cercanas, products: await marcarVerificadas(await createClient(), cercanas.products) };
 }
 
 interface GetNearbyVendorCountParams {

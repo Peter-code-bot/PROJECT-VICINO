@@ -32,7 +32,7 @@ export default async function FavoritosPage() {
       producto_id,
       products_services(
         id, titulo, precio, imagen_principal, categoria, slug, precio_negociable, modo_precio, estatus, is_hidden,
-        profiles(nombre, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
+        profiles(nombre, trust_level, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
         product_categories(is_primary, categories(slug, nombre))
       )
     `
@@ -97,6 +97,7 @@ export default async function FavoritosPage() {
                 vendedor={{
                   nombre: publicProfileName(profile, "Vendedor"),
                   trust_level: (profile?.trust_level as TrustLevel) ?? "nuevo",
+                  is_verified: profile?.is_verified,
                 }}
                 rating={Number(profile?.average_rating ?? 0)}
                 reviewsCount={Number(profile?.reviews_count ?? 0)}

@@ -177,6 +177,7 @@ export function MasProductos({ initialCursor, lat, lng }: MasProductosProps) {
                 | {
                     nombre?: string;
                     trust_level?: string;
+                    is_verified?: boolean | null;
                     average_rating?: number;
                     reviews_count?: number;
                   }
@@ -195,6 +196,7 @@ export function MasProductos({ initialCursor, lat, lng }: MasProductosProps) {
                   vendedor={{
                     nombre: publicProfileName(profileShape, "Vendedor"),
                     trust_level: (profileShape?.trust_level as TrustLevel) ?? "nuevo",
+                    is_verified: profileShape?.is_verified,
                   }}
                   rating={Number(profileShape?.average_rating ?? 0)}
                   reviewsCount={Number(profileShape?.reviews_count ?? 0)}

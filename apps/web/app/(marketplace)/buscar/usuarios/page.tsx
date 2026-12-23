@@ -7,7 +7,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
-import { ChevronLeft, ChevronRight, Star, ShieldCheck } from "lucide-react";
+import { SelloVerificado } from "@/components/shared/sello-verificado";
+import { ChevronLeft, ChevronRight, Star } from "lucide-react";
 import { SearchFilters } from "../search-filters";
 
 const PAGE_SIZE = 20;
@@ -31,7 +32,7 @@ export default async function UserSearchPage({ searchParams }: Props) {
 
   let query = supabase
     .from("profiles")
-    .select("id, nombre, avatar_url:foto, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio", { count: "exact" });
+    .select("id, nombre, avatar_url:foto, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio", { count: "exact" });
 
   if (params.q) {
     query = query.or(publicProfileSearchFilter(params.q));
@@ -125,9 +126,7 @@ export default async function UserSearchPage({ searchParams }: Props) {
                   <h2 className="font-semibold text-base text-[color:var(--fg)] group-hover:text-brand-texto transition-colors truncate">
                     {publicProfileName(user)}
                   </h2>
-                  {user.trust_level === "verificado" && (
-                    <ShieldCheck className="w-4 h-4 text-brand-texto flex-shrink-0" />
-                  )}
+                  {user.is_verified && <SelloVerificado />}
                 </div>
                 <div className="flex items-center gap-3 mt-1">
                   <div className="flex items-center gap-1 text-sm font-medium text-[color:var(--fg)]">
