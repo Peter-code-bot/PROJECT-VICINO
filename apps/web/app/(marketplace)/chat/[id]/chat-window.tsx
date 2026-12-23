@@ -34,7 +34,7 @@ import type { SaleConfirmation } from "./sale-confirmation-card";
 import { ChatOperationCard } from "./chat-operation-card";
 import { useChatOperations } from "@/hooks/use-chat-operations";
 import { operationForMessage } from "@/lib/chat/operations";
-import type { OperationCursor } from "@/lib/chat/operations";
+import type { ChatOperation, OperationCursor } from "@/lib/chat/operations";
 import { forgetChatViewState, readChatViewState, saveChatDraft, saveChatViewState } from "@/lib/chat/view-state";
 import { ChatSalesHistoryDrawer } from "./chat-sales-history-drawer";
 import { SaleConfirmationForm } from "./sale-confirmation-form";
@@ -64,7 +64,7 @@ import { FICHAS_DE_CLIENTE_ACTIVAS } from "@/lib/chat/bandera-fichas";
 import { MAX_ADJUNTOS_POR_MENSAJE, type ChatAttachment } from "@vicino/shared";
 import { usePagosDeOperaciones } from "@/hooks/use-pagos-de-operaciones";
 import { pagosHabilitado } from "@/lib/pagos/flag";
-import { esAvisoDePago } from "@/lib/pagos/oferta";
+import { esAvisoDePago, ventaCandidata } from "@/lib/pagos/oferta";
 import { AvisoDePago } from "@/components/pagos/aviso-de-pago";
 import { BotonPagarAlRecibir } from "@/components/pagos/boton-pagar-al-recibir";
 import { OrdenPagoCard } from "@/components/pagos/orden-pago-card";
@@ -245,6 +245,9 @@ export function ChatWindow({
   const refrescarPagosRef = useRef<() => void>(() => {});
   const { refrescar: refrescarPagos } = pagos;
   useEffect(() => { refrescarPagosRef.current = refrescarPagos; }, [refrescarPagos]);
+  /** Si quien compra puede pagar la venta con tarjeta al recibir; null mientras se le pregunta a la base. */
+  const ofrecePago = (op: ChatOperation) => op.saleId && pagosHabilitado() && ventaCandidata(op, currentUserId)
+    ? pagos.porVenta.get(op.saleId)?.puedeOfrecer ?? null : false;
   const [expandedOperations, setExpandedOperations] = useState<Set<string>>(new Set());
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
   const historyOpenerRef = useRef<HTMLButtonElement | null>(null);
@@ -1243,6 +1246,7 @@ export function ChatWindow({
                       return hecho;
                     }}
                     accionesDeVentaOcultas={!!pago?.orden}
+                    ofrecePago={ofrecePago(operation)}
                     pago={pago?.orden && rolPago
                       ? <OrdenPagoCard orden={pago.orden} reclamo={pago.reclamo} rol={rolPago} chatId={chatId} userId={currentUserId} onCambio={refrescarPagos} />
                       : pago?.puedeOfrecer && operation.saleId
@@ -1437,6 +1441,7 @@ export function ChatWindow({
           onBeforeProduct={saveView}
           onRestoreFocus={() => (historyOpenerRef.current ?? historyTriggerRef.current)?.focus()}
           tienePago={(op) => !!op.saleId && !!pagos.porVenta.get(op.saleId)?.orden}
+          ofrecePago={ofrecePago}
         />
       )}
     </div>
