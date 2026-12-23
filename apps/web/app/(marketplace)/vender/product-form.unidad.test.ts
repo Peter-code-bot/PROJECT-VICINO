@@ -50,11 +50,13 @@ test("al editar sale la guardada", async () => {
   }
 });
 
-test("al editar sin saber cuál tiene, ni se pregunta ni se manda: así no se le quita", async () => {
+test("al editar sin saber cuál tiene, se dice y no se manda: así no se le quita", async () => {
   const pantalla = await abrirFormulario(GUARDADA, "edit");
-  for (const modo of ["precio", "cotizacion"]) {
+  const seDice = () => pantalla.texto().includes("Ahora no podemos cambiar por qué se cobra. Se queda como está; inténtalo más tarde.");
+  for (const [modo, dicho] of [["precio", true], ["cotizacion", false]] as const) {
     pantalla.cambiar("modo_precio", modo);
-    assert.deepEqual([pantalla.lista("unidad_precio"), pantalla.campo("unidad_precio")], [undefined, undefined]);
+    assert.deepEqual([pantalla.lista("unidad_precio"), pantalla.campo("unidad_precio"), seDice()], [undefined, undefined, dicho]);
   }
-  assert.doesNotMatch(pantalla.texto(), /Se cobra/);
+  assert.doesNotMatch((await abrirFormulario({ ...GUARDADA, unidad_precio: null }, "edit")).texto(), /no podemos cambiar/);
+  assert.doesNotMatch((await abrirFormulario()).texto(), /no podemos cambiar/);
 });

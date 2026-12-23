@@ -6,8 +6,8 @@ import { textoDeUnidad } from "@/lib/precio/unidad-del-precio";
 const enLaLista = (unidad: string) => textoDeUnidad(unidad).replace(/^ p/, "P");
 
 /**
- * La unidad con la que abre el formulario; vacía si no tiene. `undefined` es que al editar no se pudo saber, porque
- * la base todavía no la guarda: ahí no se pregunta ni se manda, y así no se quita.
+ * La unidad con la que abre el formulario; vacía si no tiene. `undefined` es que al editar no se pudo saber: ahí se
+ * dice, y no se pregunta ni se manda, y así no se quita.
  */
 export function unidadAlAbrir(guardada: string | null | undefined, editando: boolean): string | undefined {
   return editando && guardada === undefined ? undefined : guardada ?? "";
@@ -18,7 +18,11 @@ export function unidadAlAbrir(guardada: string | null | undefined, editando: boo
  * vista no se pregunta y se manda vacía; la elegida sigue ahí si vuelve al precio.
  */
 export function campoDeUnidad(unidad: string | undefined, conPrecio: boolean, alElegir: (unidad: string) => void) {
-  if (unidad === undefined) return null;
+  if (unidad === undefined) {
+    return conPrecio && (
+      <p className="text-xs text-muted-foreground">Ahora no podemos cambiar por qué se cobra. Se queda como está; inténtalo más tarde.</p>
+    );
+  }
   return (
     <>
       {conPrecio && (
