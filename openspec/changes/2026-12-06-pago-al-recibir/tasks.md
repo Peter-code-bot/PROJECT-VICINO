@@ -1378,7 +1378,8 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   cancellation_reason === 'automatic'`. Contracargo: `warning_needs_response`,
   `warning_under_review`, `needs_response`, `under_review` -> `abierto`; `won`, `warning_closed` ->
   `ganado`; `lost` -> `perdido`. Cuenta: `charges_enabled` -> `activa`;
-  `requirements.disabled_reason` -> `restringida`; si no `pendiente`. Errores:
+  `requirements.disabled_reason` -> `restringida`, salvo que falte terminar el alta
+  (`details_submitted` en `false`) y no sea un rechazo (`rejected.*`); si no `pendiente`. Errores:
   `StripeCardError`, `StripeInvalidRequestError` -> `rechazo`; idempotencia o 409 ->
   `desconocido`/`clave_en_uso`; 401/403 -> `desconocido`/`llave_sin_permiso`; red, 429, 5xx y lo
   demas -> `desconocido`.
