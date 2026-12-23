@@ -1,5 +1,5 @@
 /** Una por cuenta: en un telefono con varias, cada quien recupera lo suyo. */
-export const PREFIJO_RESPALDO = "vicino:publicar:";
+const PREFIJO_RESPALDO = "vicino:publicar:";
 const DURA_MS = 24 * 60 * 60 * 1000;
 
 export interface TextosDePublicar { titulo: string; descripcion: string; precio: string }
@@ -70,6 +70,24 @@ export function borrarVencidos(): void {
     for (const clave of claves) if (clave?.startsWith(PREFIJO_RESPALDO)) leerRespaldo(clave.slice(PREFIJO_RESPALDO.length));
   } catch {
     // Sin almacen no hay nada que borrar.
+  }
+}
+
+let salidas = 0;
+/** Cuantas veces se salio de una cuenta en esta pagina: un formulario abierto desde antes ya no guarda nada. */
+export const salidasHastaAhora = (): number => salidas;
+
+/** Al salir: los de todas las cuentas de este telefono, y lo que quede por guardarse. */
+export function olvidarRespaldos(): void {
+  salidas += 1;
+  try {
+    // De atras para adelante: al quitar una, las siguientes se recorren.
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const clave = localStorage.key(i);
+      if (clave?.startsWith(PREFIJO_RESPALDO)) localStorage.removeItem(clave);
+    }
+  } catch {
+    // Vence solo en un dia.
   }
 }
 

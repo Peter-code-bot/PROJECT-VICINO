@@ -130,6 +130,43 @@ test("cada chat lleva su ultimo mensaje ya en texto, sin el que borro esta cuent
   }
 });
 
+const conMensajes = ({ url }: Peticion) => url.searchParams.get("select")!.includes("messages!");
+
+const falla = (code: string, status = 500) => Response.json({ code, details: null, hint: null, message: "sintetico" }, { status });
+
+for (const [motivo, contestar] of [
+  ["sin permiso", () => falla("42501", 403)], ["sin la relacion", () => falla("PGRST200", 400)], ["tardo de mas", () => falla("57014")],
+] as const) {
+  test(`si lo que falla es leer los mensajes (${motivo}), la lista sale sin ellos`, async () => {
+    const peticiones: Peticion[] = [];
+    const supabase = clienteFalso((url) => {
+      if (conMensajes({ metodo: "GET", url })) return contestar();
+      const chat: Partial<ReturnType<typeof fila>> = fila("compra-visible", A, false, false);
+      delete chat.messages;
+      return Response.json([chat, { ...chat, id: "compra-oculta", oculto_para_comprador: true }]);
+    }, peticiones);
+
+    const { visibleChats } = (await listaDeChats({ supabase, userId: A })).value;
+
+    assert.deepEqual(visibleChats.map(({ id, ultimo_mensaje }) => [id, ultimo_mensaje]), [["compra-visible", null]]);
+    const sin = peticiones.filter((peticion) => !conMensajes(peticion)).map(({ url }) => url.searchParams);
+    assert.equal(sin.length, 1);
+    const con = peticiones[0]!.url.searchParams;
+    assert.equal(con.get("select"), `${sin[0]!.get("select")},${COLUMNAS_LISTA.slice(COLUMNAS_LISTA.indexOf("messages!"))}`);
+    for (const cual of ["or", "order"]) assert.equal(sin[0]!.get(cual), con.get(cual), cual);
+  });
+}
+
+for (const [motivo, contestar] of [
+  ["la red", () => { throw new TypeError("fetch failed"); }], ["la sesion", () => falla("PGRST301", 401)], ["la base", () => falla("XX000")],
+] as const) {
+  test(`si lo que falla es ${motivo}, no se pide otra vez sin los mensajes`, async () => {
+    const peticiones: Peticion[] = [];
+    await assert.rejects(listaDeChats({ supabase: clienteFalso(contestar, peticiones), userId: A }));
+    assert.ok(peticiones.every(conMensajes));
+  });
+}
+
 test("si la consulta falla, rechaza en vez de devolver una lista vacia", async () => {
   const supabase = clienteFalso(() =>
     Response.json({ code: "PGRST000", details: null, hint: null, message: "sintetico: sin conexion" }, { status: 503 }),

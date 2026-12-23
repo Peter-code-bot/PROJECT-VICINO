@@ -1,5 +1,5 @@
 import { SEARCH_HISTORY_KEY } from "@/hooks/use-search-history";
-import { PREFIJO_RESPALDO } from "@/lib/publicaciones/respaldo-de-publicar";
+import { olvidarRespaldos } from "@/lib/publicaciones/respaldo-de-publicar";
 import { clearLocation, RECENT_LOCATIONS_KEY, STORAGE_KEY } from "@/lib/geo/location-storage";
 
 /**
@@ -24,13 +24,5 @@ export function limpiarAlSalir(): void {
       // Navegación privada o almacenamiento bloqueado.
     }
   }
-  try {
-    // De atrás para adelante: al quitar una, las siguientes se recorren.
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const clave = localStorage.key(i);
-      if (clave?.startsWith(PREFIJO_RESPALDO)) localStorage.removeItem(clave);
-    }
-  } catch {
-    // Igual: vence solo en un día.
-  }
+  olvidarRespaldos();
 }

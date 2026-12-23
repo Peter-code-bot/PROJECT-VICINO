@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { quedoPublicada } from "@/lib/publicaciones/quedo-publicada";
 import {
-  borrarRespaldo, borrarVencidos, guardarRespaldo, leerRespaldo, SIN_TEXTOS, type RespaldoDePublicar, type TextosDePublicar,
+  borrarRespaldo, borrarVencidos, guardarRespaldo, leerRespaldo, salidasHastaAhora, SIN_TEXTOS,
+  type RespaldoDePublicar, type TextosDePublicar,
 } from "@/lib/publicaciones/respaldo-de-publicar";
 
 /**
@@ -37,19 +38,23 @@ export function useRespaldo({ formRef, userId, activo, categories, tipo, modoPre
   const pintado = useRef<Elegido>({ categories, tipo, modoPrecio });
   const espera = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cerrado = useRef(!activo);
+  const salidas = useRef(salidasHastaAhora());
 
+  function guardar() {
+    if (!cerrado.current && salidas.current === salidasHastaAhora()) guardarRespaldo(userId, ultimo.current);
+  }
   function guardarYa() {
     if (espera.current === undefined) return;
     clearTimeout(espera.current);
     espera.current = undefined;
-    if (!cerrado.current) guardarRespaldo(userId, ultimo.current);
+    guardar();
   }
   function programar() {
     if (!cerrado.current) espera.current ??= setTimeout(guardarYa, ESPERA_MS);
   }
   function apuntarDuda(enDuda: string | null) {
     ultimo.current = { ...ultimo.current, enDuda };
-    if (!cerrado.current) guardarRespaldo(userId, ultimo.current);
+    guardar();
   }
   function campo(nombre: string) {
     return formRef.current?.elements.namedItem(nombre) as HTMLInputElement | HTMLTextAreaElement | null | undefined;
@@ -94,7 +99,7 @@ export function useRespaldo({ formRef, userId, activo, categories, tipo, modoPre
       escribir(SIN_TEXTOS);
       ultimo.current = { ...ultimo.current, ...SIN_TEXTOS };
     }
-    guardarRespaldo(userId, ultimo.current);
+    guardar();
     setRecuperado("publicada");
   }
 
@@ -102,6 +107,7 @@ export function useRespaldo({ formRef, userId, activo, categories, tipo, modoPre
   useEffect(() => {
     if (!activo) return;
     let abierto = true;
+    salidas.current = salidasHastaAhora();
     const alEsconder = () => { if (document.visibilityState === "hidden") guardarYa(); };
     document.addEventListener("visibilitychange", alEsconder);
     window.addEventListener("pagehide", guardarYa);

@@ -35,8 +35,6 @@ const PENDIENTES = new Set([
     `${theme} /?feed=solicitudes · toque 40 px · Ver más Comida y Bebidas`,
     `${theme} /?feed=comunidades&tab=descubrir · toque 36 px · A`,
   ]),
-  "claro /?feed=solicitudes · texto 3.89 · Solicitud pública",
-  "claro /?feed=solicitudes · texto 3.89 · 3 oct 2026",
   "claro /?feed=comunidades · texto 4.18 · Me gusta",
   "claro /?feed=comunidades · texto 4.18 · Comentar",
   "claro /?feed=comunidades&tab=descubrir · texto 2.68 · A",

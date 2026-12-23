@@ -12,6 +12,7 @@ import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 type Gancho = typeof import("./use-respaldo");
+type Respaldo = typeof import("../../../lib/publicaciones/respaldo-de-publicar");
 type Vuelta = ReturnType<Gancho["useRespaldo"]>;
 type Categorias = { slug: string; is_primary: boolean }[];
 type Elegido = Pick<Parameters<Gancho["useRespaldo"]>[0], "categories" | "tipo" | "modoPrecio">;
@@ -52,7 +53,7 @@ const QUEDO = (estatus = "disponible"): Consulta => ({ data: { estatus }, error:
 const llegar = async () => { for (let i = 0; i < 5; i++) await new Promise((listo) => setImmediate(listo)); };
 
 /** El formulario abierto en un teléfono: el gancho de verdad con los tres campos y el almacén de mentira. */
-async function abrir(telefono = crearAlmacenFalso(), { userId = "ana", activo = true, yaEscrito = "" } = {}) {
+async function abrir(telefono = crearAlmacenFalso(), { userId = "ana", activo = true, yaEscrito = "", laMismaPagina = undefined as Respaldo | undefined } = {}) {
   const campos: Record<string, { value: string; focus: () => void }> = {};
   for (const nombre of ["titulo", "descripcion", "precio"]) campos[nombre] = { value: "", focus: () => {} };
   campos.titulo!.value = yaEscrito;
@@ -61,12 +62,14 @@ async function abrir(telefono = crearAlmacenFalso(), { userId = "ana", activo = 
   const { pintor, react, correr, salir } = conEfectos();
   let guardados = 0;
   let pintadas = 0;
+  const globales = {
+    window: ventana, document: documento,
+    localStorage: Object.assign(Object.create(telefono), { setItem: (clave: string, valor: string) => { guardados += 1; telefono.setItem(clave, valor); } }),
+  };
+  const respaldo = laMismaPagina ?? await cargarReal<Respaldo>("lib/publicaciones/respaldo-de-publicar.ts", { globales });
   const { useRespaldo } = await cargarReal<Gancho>("app/(marketplace)/vender/use-respaldo.ts", {
-    stubs: { react },
-    globales: {
-      window: ventana, document: documento,
-      localStorage: Object.assign(Object.create(telefono), { setItem: (clave: string, valor: string) => { guardados += 1; telefono.setItem(clave, valor); } }),
-    },
+    stubs: { react, "@/lib/publicaciones/respaldo-de-publicar": respaldo },
+    globales,
   });
   let elegido: Elegido = { categories: [], tipo: "producto", modoPrecio: "precio" };
   const vista = pintor.montar(() => {
@@ -81,6 +84,7 @@ async function abrir(telefono = crearAlmacenFalso(), { userId = "ana", activo = 
   pintar();
   return {
     telefono,
+    respaldo,
     vuelta: pintar,
     escribir(nombre: string, value: string) {
       campos[nombre]!.value = value;
@@ -181,6 +185,25 @@ test("al publicar se borra, y salir no lo vuelve a guardar", async () => {
   formulario.salir();
   mock.timers.tick(5_000);
   assert.equal(formulario.telefono.datos.size, 0);
+});
+
+test("después de salir de la cuenta ya no se guarda nada de lo que estaba abierto", async () => {
+  const formulario = await abrir();
+  const { apuntarEnvio, olvidarEnvio } = formulario.vuelta();
+  formulario.escribir("titulo", "Pan de muerto");
+  apuntarEnvio("00000000-0000-4000-8000-0000000000aa");
+  formulario.escribir("precio", "45.50");
+  formulario.respaldo.olvidarRespaldos();
+  assert.equal(formulario.telefono.datos.size, 0);
+  // La respuesta del envío y lo que faltaba por guardar llegan cuando ya salió.
+  olvidarEnvio();
+  formulario.salir();
+  assert.equal(formulario.telefono.datos.size, 0);
+  // Quien entra después en la misma página sí tiene su respaldo.
+  const siguiente = await abrir(formulario.telefono, { userId: "beto", laMismaPagina: formulario.respaldo });
+  siguiente.escribir("titulo", "Tamales");
+  siguiente.salir();
+  assert.deepEqual([...formulario.telefono.datos.keys()], ["vicino:publicar:beto"]);
 });
 
 test("«Empezar de nuevo» deja todo vacío y olvida lo guardado", async () => {

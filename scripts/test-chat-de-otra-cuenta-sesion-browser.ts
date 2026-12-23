@@ -129,7 +129,7 @@ async function main() {
   // Task 18b.
   const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const ANTES_DE_8F = "5383bcfd";
-  const MASTER_FUSIONADO = "e287fff7";
+  const MASTER_FUSIONADO = "3df04e60";
   const NO_CARGO = "No pudimos cargar esta página";
   const NO_CARGO_DETALLE = "Comprueba tu conexión e intenta de nuevo.";
   const VOLVER = "Volver a Chats";
@@ -654,8 +654,7 @@ async function main() {
   if (conE8) {
     const crudoBase = await domDe("base");
     const crudoActual = await domDe("actual");
-    // The one wanted difference: the product bar opens the listing, not a search for its title.
-    const domBase = sinRuidoDeGlisse(crudoBase).replace(/href="\/buscar\?q=[^"]*"/, 'href="/muebles/mesa-sintetica"');
+    const domBase = sinRuidoDeGlisse(crudoBase);
     const domActual = sinRuidoDeGlisse(crudoActual);
     assert.ok(domBase.length > 1000);
     assert.ok(domActual === domBase, "A's chat: the same DOM as master " + MASTER_FUSIONADO + "; " + primeraDiferencia(domActual, domBase));

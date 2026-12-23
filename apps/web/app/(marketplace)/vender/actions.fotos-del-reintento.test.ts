@@ -78,6 +78,22 @@ test("sin fotos, las guardadas se quedan", async () => {
   for (const campo of ["estado", "color", "precio_negociable"]) assert.ok(!(campo in escrituras[0]!), campo);
 });
 
+test("las citas de la que ya salió se quedan: en un formulario recuperado salen apagadas sin que nadie las quite", async () => {
+  const CITAS = ["allow_appointments", "appointment_start_time", "appointment_end_time", "appointment_duration_minutes"];
+  const servicio = { galeria_imagenes: [], estatus: "disponible", tipo: "servicio" };
+  const campos = {
+    tipo: "servicio", categories: JSON.stringify([{ slug: "servicios-hogar", is_primary: true }]), galeria_imagenes: "[]",
+    allow_appointments: "false", appointment_start_time: "10:00", appointment_end_time: "18:00", appointment_duration_minutes: "30",
+  };
+  const recuperado = await reintentar(servicio, { ...campos, recuperado: "1" });
+  assert.equal(recuperado.escrituras.length, 1, JSON.stringify(recuperado.fin));
+  for (const campo of CITAS) assert.ok(!(campo in recuperado.escrituras[0]!), campo);
+  const encendidas = await reintentar(servicio, { ...campos, recuperado: "1", allow_appointments: "true" });
+  assert.deepEqual(CITAS.map((campo) => encendidas.escrituras[0]?.[campo]), [true, "10:00", "18:00", 30], "si las volvió a encender, valen las que puso");
+  const apagadas = await reintentar(servicio, campos);
+  assert.deepEqual(CITAS.map((campo) => apagadas.escrituras[0]?.[campo]), [false, null, null, null], "desde el mismo formulario, apagarlas sí las quita");
+});
+
 test("si volvió a poner sus fotos, quedan esas una sola vez: las mismas suben con otra dirección", async () => {
   const { fin, escrituras, borradas } = await reintentar(
     { galeria_imagenes: fotos(8), estatus: "disponible" },
