@@ -6,9 +6,11 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { buscarElementos, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
 import { textoDe } from "../../../lib/pruebas/pintar-cliente";
-import { crearSupabaseFalso, type Fila } from "../../../lib/pruebas/supabase-falso";
+import { crearSupabaseFalso, type Fila, type RespuestaFalsa } from "../../../lib/pruebas/supabase-falso";
 
 const PERFIL = { es_vendedor: false, seller_type: null, nombre_negocio: null };
 const DISPUTA: Fila = {
@@ -24,21 +26,33 @@ const DISPUTA: Fila = {
   sale_confirmations: { precio_acordado: 100, products_services: { titulo: "Bicicleta" } },
 };
 
-async function pintar(cambios: Fila = {}) {
+interface Lectura {
+  /** Lo que hay en la cola. Sin decirlo, una disputa. */
+  filas?: Fila[];
+  /** Con qué contesta la base cuando no se puede leer. */
+  fallo?: RespuestaFalsa;
+}
+
+async function pintar(cambios: Fila = {}, { filas = [{ ...DISPUTA, ...cambios }], fallo }: Lectura = {}) {
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: { id: "00000000-0000-4000-8000-000000000009" },
-    tablas: { user_roles: [{ role: "admin" }], disputes: [{ ...DISPUTA, ...cambios }] },
+    tablas: { user_roles: [{ role: "admin" }], disputes: filas },
+    errores: fallo ? { disputes: fallo } : {},
   });
+  const sentry = sentryEspia();
   const DisputeActions = () => null;
   const { default: Pagina } = await cargarReal<{ default: () => Promise<unknown> }>("app/admin/disputes/page.tsx", {
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/auth/require-admin-page"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/components/admin/aviso-de-fallo", "@/lib/auth/require-admin-page"] },
     stubs: {
+      "@sentry/nextjs": sentry,
       "@/lib/supabase/server": { createClient: async () => cliente },
       "./dispute-actions": { DisputeActions },
     },
   });
   const arbol = await Pagina();
   return {
+    html: renderToStaticMarkup(arbol as ReactNode),
+    avisados: sentry.captureException.llamadas.map(([, contexto]) => (contexto?.tags as { action: string }).action),
     texto: textoDe(arbol).replace(/\s+/g, " "),
     acciones: buscarElementos(arbol, DisputeActions).map((fila) => fila.props),
     columnas: new URL(peticiones.find((p) => p.recurso === "disputes")?.url ?? "").searchParams.get("select") ?? "",
@@ -72,4 +86,21 @@ test("si la cuenta existe y su perfil no llegó, no la da por eliminada", async 
   // Sin los dos ids no hay como distinguir un caso del otro.
   assert.match(columnas, /(^|,)reporter_id(,|$)/);
   assert.match(columnas, /(^|,)reported_id(,|$)/);
+});
+
+test("si la cola no se pudo leer, no dice que no hay disputas", async () => {
+  const { html, acciones, avisados } = await pintar({}, {
+    fallo: { status: 500, body: { code: "XX000", message: "fallo sintetico" } },
+  });
+  assert.match(html, /role="alert".*No se pudieron cargar las disputas/);
+  assert.doesNotMatch(html, /Sin disputas abiertas|fallo sintetico/);
+  assert.deepEqual(acciones, []);
+  assert.deepEqual(avisados, ["disputes@admin"]);
+});
+
+test("sin ninguna, lo dice", async () => {
+  const { html, avisados } = await pintar({}, { filas: [] });
+  assert.match(html, /Sin disputas abiertas/);
+  assert.doesNotMatch(html, /No se pud/);
+  assert.deepEqual(avisados, []);
 });
