@@ -114,18 +114,18 @@ async function test() {
   for (const descripcion of [undefined, "", "   ", "ok"]) {
     await run(`crear con descripción ${JSON.stringify(descripcion)} y estado omitido`, async () => {
       const result = await invoke("createProduct", form({ ...base, ...(descripcion === undefined ? {} : { descripcion }) }));
-      assert.equal(result.redirect, "/comida/producto-prueba?from=publication");
+      assert.equal(result.redirect, "/comida/producto-prueba?from=publication&nueva=1");
       assert.equal(state.record.descripcion, descripcion?.trim() ?? ""); assert.equal(state.record.estado, null);
     });
   }
   await run("crear ambos campos vacíos no inventa condición", async () => {
     const result = await invoke("createProduct", form({ ...base, descripcion: "", estado: "" }));
-    assert.equal(result.redirect, "/comida/producto-prueba?from=publication");
+    assert.equal(result.redirect, "/comida/producto-prueba?from=publication&nueva=1");
     assert.equal(state.record.descripcion, ""); assert.equal(state.record.estado, null);
   });
   await run("crear sólo con condición conserva descripción vacía", async () => {
     const result = await invoke("createProduct", form({ ...base, estado: "bueno" }));
-    assert.equal(result.redirect, "/comida/producto-prueba?from=publication");
+    assert.equal(result.redirect, "/comida/producto-prueba?from=publication&nueva=1");
     assert.equal(state.record.descripcion, ""); assert.equal(state.record.estado, "bueno");
   });
   const intento = { ...base, publicacion_id: "33333333-3333-4333-8333-333333333333" };
@@ -133,7 +133,7 @@ async function test() {
     const primero = await invoke("createProduct", form(intento));
     const segundo = await invoke("createProduct", form({ ...intento, precio: 80 }));
     assert.deepEqual(segundo, primero);
-    assert.equal(primero.redirect, "/comida/producto-prueba?from=publication");
+    assert.equal(primero.redirect, "/comida/producto-prueba?from=publication&nueva=1");
     assert.deepEqual(state.writes.map((fila) => fila.creador_id), [USER_ID, undefined], "un INSERT y un UPDATE");
     assert.equal(state.writes[0].id, intento.publicacion_id); assert.equal(state.record.precio, 80);
     assert.equal(state.reports.length, 0);
@@ -161,7 +161,7 @@ async function test() {
   });
   await run("servicio sin descripción ni condición", async () => {
     const result = await invoke("createProduct", form({ ...base, tipo: "servicio", categories: JSON.stringify([{ slug: "servicios-hogar", is_primary: true }]) }));
-    assert.equal(result.redirect, "/servicios-hogar/producto-prueba?from=publication");
+    assert.equal(result.redirect, "/servicios-hogar/producto-prueba?from=publication&nueva=1");
     assert.equal(state.record.descripcion, ""); assert.equal(state.record.estado, null);
   });
   await run("crear conserva descripción y condición válidas", async () => {
@@ -178,7 +178,7 @@ async function test() {
   const llena = "linea\n".repeat(10).padEnd(5000, "x");
   await run("crear guarda una descripción que llena su campo, con sus saltos de línea", async () => {
     const result = await invoke("createProduct", await recibido(form({ ...base, descripcion: llena })));
-    assert.equal(result.redirect, "/comida/producto-prueba?from=publication");
+    assert.equal(result.redirect, "/comida/producto-prueba?from=publication&nueva=1");
     assert.equal(state.record.descripcion, llena);
   });
   await run("editar guarda una descripción que llena su campo, con sus saltos de línea", async () => {
@@ -240,8 +240,9 @@ async function test() {
   });
   await run("sin sesión no crea ni edita", async () => {
     state.userId = null;
-    assert.equal((await invoke("createProduct", form(base))).redirect, "/login");
-    assert.equal((await invoke("updateProductFull", PRODUCT_ID, form({ descripcion: "", estado: "" }))).redirect, "/login");
+    // Al entrar se regresa a donde estaba, no al inicio.
+    assert.equal((await invoke("createProduct", form(base))).redirect, "/login?next=%2Fvender");
+    assert.equal((await invoke("updateProductFull", PRODUCT_ID, form({ descripcion: "", estado: "" }))).redirect, `/login?next=%2Fvender%2F${PRODUCT_ID}%2Feditar`);
     assert.equal(state.writes.length, 0);
   });
   // GEO-PUB-EXACT: precision de la ubicacion publica. La base deriva el punto

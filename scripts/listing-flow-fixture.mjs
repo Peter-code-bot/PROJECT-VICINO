@@ -55,6 +55,7 @@ const result = await esbuild.build({
 import React,{useState,useEffect} from 'react';
 import {createRoot} from 'react-dom/client';
 import {GalleryTopBar} from './components/product/gallery-top-bar';
+import {AvisoRecienPublicada} from './components/product/aviso-recien-publicada';
 import {ListingActions} from './app/seller/listings/listing-actions';
 import {ProductForm} from './app/(marketplace)/vender/product-form';
 import {DescriptionBlock} from './components/product/description-block';
@@ -83,7 +84,7 @@ function App(){
  {pathname==='/perfil'||pathname.startsWith('/vendedor/')?<><h1>Mi perfil</h1><p data-testid="profile-count">Publicaciones: {products.length}</p><ProfileTabs products={products} reviewsAsSeller={[]} reviewsAsBuyer={[]} isVendedor={true} currentUserId="fixture-user"/></>:
  pathname==='/seller/listings'?<><h1>Mi tienda</h1>{snapshot.record&&snapshot.record.estatus!=='eliminado'&&<ListingActions id="${PRODUCT_ID}" estatus={snapshot.record.estatus} tipo={snapshot.record.tipo||'producto'}/>}</>:
  pathname.startsWith('/vender')?<ProductForm key={route} userId="fixture-user" mode={pathname.endsWith('editar')?'edit':'create'} initialValues={pathname.endsWith('editar')?{...initial,descripcion:'Texto anterior',estado:'bueno'}:initial}/>:
- <><div className="relative" style={{height:240,background:'#1F5A4E',borderRadius:16}}><GalleryTopBar productId="${PRODUCT_ID}" productTitle="Producto de prueba" isFavorite={false} isOwner={!route.includes('visitor=1')} estatus={snapshot.record?.estatus||'disponible'} tipo={snapshot.record?.tipo||'producto'}/></div><h1>{snapshot.record?.titulo||'Producto de prueba'}</h1><SpecRow estado={snapshot.record?.estado} deliveryLabel="Punto de encuentro" createdAt="2026-10-14T12:00:00Z" tipo="producto"/><DescriptionBlock descripcion={snapshot.record?.descripcion}/></>}
+ <><div className="relative" style={{height:240,background:'#1F5A4E',borderRadius:16}}><GalleryTopBar productId="${PRODUCT_ID}" productTitle="Producto de prueba" isFavorite={false} isOwner={!route.includes('visitor=1')} estatus={snapshot.record?.estatus||'disponible'} tipo={snapshot.record?.tipo||'producto'}/></div>{!route.includes('visitor=1')&&<AvisoRecienPublicada titulo="Producto de prueba" seVe={(snapshot.record?.estatus||'disponible')==='disponible'}/>}<h1>{snapshot.record?.titulo||'Producto de prueba'}</h1><SpecRow estado={snapshot.record?.estado} deliveryLabel="Punto de encuentro" createdAt="2026-10-14T12:00:00Z" tipo="producto"/><DescriptionBlock descripcion={snapshot.record?.descripcion}/></>}
  </main><output id="fixture-state" style={{display:'block',padding:16,overflowWrap:'anywhere'}}>{JSON.stringify(snapshot)}</output>
  </SessionDataProvider>;
 }

@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { revalidatePath } from "@/lib/revalidate-session";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { loginPara } from "@/lib/auth/acceso-invitado";
 import { createProductSchema, updateProductSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
@@ -206,7 +207,7 @@ export async function createProduct(formData: FormData) {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect("/login");
+    redirect(loginPara("/vender"));
   }
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
@@ -440,7 +441,8 @@ export async function createProduct(formData: FormData) {
   }
 
   // Sustituye el formulario completado; la ficha conserva un regreso explícito al perfil.
-  redirect(`/${primaryCategoria}/${data.slug}?from=publication`, RedirectType.replace);
+  // `nueva` abre ahí el aviso de recién publicada (AvisoRecienPublicada).
+  redirect(`/${primaryCategoria}/${data.slug}?from=publication&nueva=1`, RedirectType.replace);
 }
 
 export async function updateProductFull(
@@ -454,7 +456,7 @@ export async function updateProductFull(
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect("/login");
+    redirect(loginPara(`/vender/${id}/editar`));
   }
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
@@ -725,7 +727,9 @@ export async function updateProductFull(
   await revalidatePath("/");
   await revalidatePath("/seller/listings");
   const categoria = primarySlug(parsed.data.categories ?? []) ?? updated.categoria;
-  redirect(`/${categoria}/${updated.slug}?from=publication`, RedirectType.replace);
+  // Solo el alta manda `publicacion_id`: es el reintento de una publicación que sí se había guardado.
+  const nueva = formData.has("publicacion_id") ? "&nueva=1" : "";
+  redirect(`/${categoria}/${updated.slug}?from=publication${nueva}`, RedirectType.replace);
 }
 
 export async function deleteProduct(id: string) {

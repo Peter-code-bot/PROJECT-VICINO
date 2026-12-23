@@ -15,6 +15,7 @@ import * as Sentry from "@sentry/nextjs";
 import { primaryCategoryFull, primaryCategorySlug, textoDeEntrega } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { ProductView } from "@/components/product/product-view";
+import { AvisoRecienPublicada } from "@/components/product/aviso-recien-publicada";
 import { ProductDetailMobile } from "@/components/product/product-detail-mobile";
 import { ProductDetailDesktop } from "@/components/product/product-detail-desktop";
 import { readSellerReviews } from "@/lib/reviews/read";
@@ -150,7 +151,7 @@ export default async function ProductDetailPage({ params }: Props) {
       color, modo_precio, sort_order,
       profiles!inner(
         id, nombre, foto, trust_level, metodos_pago_aceptados,
-        average_rating, reviews_count, total_sales, es_vendedor, seller_type, nombre_negocio),
+        average_rating, reviews_count, total_sales, es_vendedor, seller_type, nombre_negocio, is_verified),
       product_categories(is_primary, categories(slug, nombre))
     `
     )
@@ -289,6 +290,9 @@ export default async function ProductDetailPage({ params }: Props) {
   return (
     <div data-navigation-kind="product" data-navigation-ready={crypto.randomUUID()} className="max-w-4xl mx-auto md:py-8">
       <ProductView productId={product.id} />
+      {isOwner && (
+        <AvisoRecienPublicada titulo={product.titulo} seVe={product.estatus === "disponible" && !product.is_hidden} />
+      )}
       <div className="hidden md:flex items-center gap-2 text-sm text-muted-foreground mb-6 px-4">
         <Link href="/" className="hover:text-primary transition-colors">
           Inicio

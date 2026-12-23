@@ -39,11 +39,17 @@ async function profile(page, count = 1) {
   await expect(page.getByTestId("profile-count")).toHaveText(`Publicaciones: ${count}`);
   await expect(page.getByText("Sin reseñas aún")).not.toBeVisible();
 }
+const recienPublicada = page => page.getByRole("dialog", { name: "Tu publicación ya está en VICINO", exact: true });
 async function returnAfterSave(page, title = "Producto de prueba") {
   await expect(page).toHaveURL(`${origin}/comida/producto-prueba?from=publication`);
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Volver", exact: true }).click();
   await profile(page);
+}
+/** El formulario de prueba no trae fotos: antes de publicar, pregunta. */
+async function publicarSinFoto(page) {
+  await page.getByRole("button", { name: "Publicar", exact: true }).click();
+  await page.getByRole("button", { name: "Publicar así", exact: true }).click();
 }
 for (const [engine, browserType] of motores({ chromium, webkit })) {
   const browser = await abrir(browserType);
@@ -71,9 +77,11 @@ for (const [engine, browserType] of motores({ chromium, webkit })) {
         await setup(page, "success", true);
         await page.getByRole("button", { name: "Reseñas" }).click();
         await page.getByRole("button", { name: "Abrir formulario", exact: true }).click();
-        await page.getByRole("button", { name: "Publicar", exact: true }).click();
+        await publicarSinFoto(page);
+        await expect(recienPublicada(page)).toBeVisible();
         await expect(page).toHaveURL(`${origin}/comida/producto-prueba?from=publication`);
         await page.reload();
+        // El aviso sale una vez: con la hoja abierta, «Volver» no se podría tocar.
         await returnAfterSave(page);
         await expect(page.getByRole("img", { name: "Producto de prueba", exact: true })).toBeVisible();
         expect((await state(page)).writes).toHaveLength(1);
@@ -114,7 +122,7 @@ for (const [engine, browserType] of motores({ chromium, webkit })) {
           else await page.getByRole("button", { name: "Eliminar publicación", exact: true }).click();
           await page.getByRole("dialog", { name: "¿Eliminar esta publicación?", exact: true }).getByRole("button", { name: "Eliminar publicación", exact: true }).click();
           await profile(page, 0);
-          await expect(page.getByText("Sin productos publicados", { exact: true })).toBeVisible();
+          await expect(page.getByText("Sin publicaciones", { exact: true })).toBeVisible();
           await page.goBack();
           await expect(page).not.toHaveURL(/\/comida\/producto-prueba/);
         });
@@ -177,6 +185,8 @@ for (const [engine, browserType] of motores({ chromium, webkit })) {
         await setup(page, "slow", true);
         await page.getByRole("button", { name: "Abrir formulario", exact: true }).click();
         await page.getByRole("button", { name: "Publicar", exact: true }).evaluate(button => { button.click(); button.click(); });
+        await page.getByRole("button", { name: "Publicar así", exact: true }).evaluate(button => { button.click(); button.click(); });
+        await recienPublicada(page).getByRole("button", { name: "Cerrar", exact: true }).click();
         await returnAfterSave(page);
         expect((await state(page)).requests).toBe(1); expect((await state(page)).writes).toHaveLength(1);
       });
@@ -192,7 +202,7 @@ for (const [engine, browserType] of motores({ chromium, webkit })) {
       await run("atrás del navegador tras publicar no revive el formulario", async page => {
         await setup(page, "success", true);
         await page.getByRole("button", { name: "Abrir formulario", exact: true }).click();
-        await page.getByRole("button", { name: "Publicar", exact: true }).click();
+        await publicarSinFoto(page);
         await expect(page).toHaveURL(`${origin}/comida/producto-prueba?from=publication`);
         await page.goBack();
         await expect(page).toHaveURL(`${origin}/perfil`);

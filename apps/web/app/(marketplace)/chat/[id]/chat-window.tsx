@@ -2,20 +2,21 @@
 
 import { publicProfileName } from "@vicino/shared";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementType } from "react";
 import { Button, Glass } from "glisse";
 import { createClient } from "@/lib/supabase/client";
 import { useCuentaDelChat } from "@/components/chat/cuenta-del-chat";
 import type { AccionesDelChat } from "@/lib/chat/acciones-de-otra-cuenta";
 import { atributosDeNavegacion } from "@/lib/chat/navegacion-del-chat";
 import { nombreDeLaActiva } from "@/lib/chat/nombre-de-la-activa";
-import { AVISO_ENVIAR, sinTextoDelFallo } from "@/lib/chat/sin-texto-del-fallo";
-import { AVISO_SIN_CONFIRMAR, CAJA_VACIA, conDueno, devolver, retirarLosQueSalieron, type Caja, type Devuelto } from "@/lib/chat/texto-devuelto";
+import { sinTextoDelFallo } from "@/lib/chat/sin-texto-del-fallo";
+import { conTope } from "@/lib/auth/con-tope";
+import { SIN_CONFIRMAR, esElEnvio, idGuardado, motivoDelRechazo, sinLosQueSiSalieron, type Envio } from "@/lib/chat/envio-sin-confirmar";
 import { cambiarA, escribeComo, respondesComo, ventasSeManejanDesde } from "@/lib/chat/textos-de-cuenta";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { canalesGestionados, refrescoCoalescido } from "@/lib/realtime/canales-gestionados";
 import { recuperacionConexion } from "@/lib/realtime/recuperacion-conexion";
-import { reconciliarChat, recuperarVentasChat, fusionarMensajes, ultimoConfirmado, type Cursor, type Intervalo } from "@/lib/realtime/reconciliar-chat";
+import { reconciliarChat, recuperarVentasChat, fusionarMensajes, ultimoConfirmado, ultimosMensajesPropios, type Cursor, type Intervalo } from "@/lib/realtime/reconciliar-chat";
 import { formatPrice, formatRelativeTime, cleanDisplayName } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { ArrowUp, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock, MoreVertical } from "lucide-react";
@@ -33,19 +34,22 @@ import { ChatOperationCard } from "./chat-operation-card";
 import { useChatOperations } from "@/hooks/use-chat-operations";
 import { operationForMessage } from "@/lib/chat/operations";
 import type { OperationCursor } from "@/lib/chat/operations";
-import { readChatViewState, saveChatViewState } from "@/lib/chat/view-state";
+import { forgetChatViewState, readChatViewState, saveChatViewState } from "@/lib/chat/view-state";
 import { ChatSalesHistoryDrawer } from "./chat-sales-history-drawer";
 import { SaleConfirmationForm } from "./sale-confirmation-form";
 import { ChatProductSelector } from "./chat-product-selector";
 import { productoElegible, reconciliarProducto, type ProductoActivoChat, type ProductoChat } from "@/lib/chat/producto-activo";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 // El Button de components/ui; el de glisse (arriba) es el de la cabecera.
 import { Button as UiButton } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { cortarTexto } from "@/lib/cortar-texto";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+import { rutaDeFicha } from "@/lib/navigation/ruta-de-ficha";
 import { posterUrl } from "@/lib/video-thumbnail";
 import Link from "next/link";
+import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { CHAT_BUCKET, leerAdjuntos, subirAdjuntos } from "@/lib/chat/attachments";
 import { useFirmasAdjuntos } from "@/hooks/use-firmas-adjuntos";
@@ -89,6 +93,8 @@ interface Message {
   intent_status?: string | null;
   publicacion_id?: string | null;
   sale_confirmation_id?: string | null;
+  /** Solo en los globos que aun no son un mensaje guardado (id temp-). */
+  envio?: Envio;
 }
 
 
@@ -162,7 +168,6 @@ export function ChatWindow({
     error: loadOlderError,
     loadMore: loadOlder,
     appendLive: appendMessage,
-    removeItem: removeMessage,
     setItems: setMessages,
   } = useInfiniteCursor<Message, string>({
     action: async ({ cursor, limit }) => {
@@ -188,38 +193,13 @@ export function ChatWindow({
   const [retryingSales, setRetryingSales] = useState(false);
   const lastIncomingId = messages.findLast((message) => message.autor_id !== currentUserId)?.id ?? "";
   useVisibleChatRead(chatId, currentUserId, lastIncomingId, cuenta?.leer);
-  /** Lo que se escribe, con lo devuelto por los envios sin confirmar delante. */
-  const [caja, setCaja] = useState<Caja>(CAJA_VACIA);
-  const input = caja.texto;
-  const setInput = (texto: string) => setCaja((actual) => ({ ...actual, texto }));
+  const [input, setInput] = useState("");
   const [sendError, setSendError] = useState("");
   /** Fotos elegidas y aun sin mandar. Se vacia al enviar o al fallar. */
   const [fotos, setFotos] = useState<File[]>([]);
-  // Lo devuelto que ya se ve en la conversacion si habia salido.
-  const retirado = retirarLosQueSalieron(caja, messages, currentUserId);
-  if (retirado) {
-    setCaja(retirado.caja);
-    setFotos((previas) => previas.filter((foto) => !retirado.fotos.includes(foto)));
-    setSendError((aviso) => (retirado.avisos.includes(aviso) ? retirado.aviso : aviso));
-  }
-  /** Devuelve a la caja un envio que no salio, sin pisar lo que ya haya en ella. */
-  function devolverALaCaja(envio: Devuelto) {
-    if (envio.fotos.length > 0) setFotos((elegidas) => admitirFotos(envio.fotos, elegidas).fotos);
-    setSendError(envio.aviso);
-    setCaja((actual) => devolver(actual, envio));
-  }
   /** Subiendo al bucket. Estado aparte de "enviando" porque es la parte lenta
    *  y la unica que conviene bloquear. */
   const [subiendo, setSubiendo] = useState(false);
-  /**
-   * Fotos de cada envio en vuelo, por tempId.
-   *
-   * Hace falta porque el fallo del INSERT no llega como excepcion: mutate
-   * NUNCA rechaza (su unica salida es resolve() en el finally), asi que el
-   * try/catch de handleSend no lo ve y el error aterriza en onError. Y para
-   * ese momento la bandeja ya se vacio y los File originales se perdieron.
-   */
-  const fotosPorTempRef = useRef<Map<string, File[]>>(new Map());
   const [activeProduct, setActiveProduct] = useState<ProductoActivoChat>({ product: initialProduct, revision: productRevision });
   const [productSeed, setProductSeed] = useState({ product: initialProduct, revision: productRevision });
   if (productSeed.product !== initialProduct || productSeed.revision !== productRevision) {
@@ -259,6 +239,9 @@ export function ChatWindow({
     const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next;
   });
   const eligibleProduct = productoElegible(product, [currentUserId, otherUser?.id ?? ""]);
+  // La barra de arriba abre la publicacion; si ya no esta a la vista, solo se lee.
+  const fichaDelProducto = eligibleProduct && product?.slug && product.categoria ? rutaDeFicha(product.categoria, product.slug) : null;
+  const BarraDeProducto: ElementType = fichaDelProducto ? Link : "div";
   // Sin producto elegible y sin nada publicado por ninguno de los dos, no hay
   // venta posible: se ocultan "Confirmar Venta" y el selector, que solo
   // decian "Ningun participante tiene productos disponibles". Si no se pudo
@@ -310,7 +293,8 @@ export function ChatWindow({
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      setCaja({ texto: saved.draft, devueltos: [] }); setExpandedOperations(new Set(saved.expanded)); setShowHistoryModal(saved.historyOpen);
+      forgetChatViewState(currentUserId, chatId);
+      setInput(saved.draft); setExpandedOperations(new Set(saved.expanded)); setShowHistoryModal(saved.historyOpen);
       setRestoredHistory(saved.history);
       requestAnimationFrame(() => { if (active && scrollContainerRef.current) scrollContainerRef.current.scrollTop = saved.scrollTop; });
     });
@@ -338,29 +322,6 @@ export function ChatWindow({
   const clienteDeLaCuenta = cuenta?.supabase;
   const supabase = useMemo(() => clienteDeLaCuenta ?? createClient(), [clienteDeLaCuenta]);
 
-  // FIFO map of optimistic temp ids per texto for the current user.
-  // Key is the message texto; value is an array of in-flight tempIds in
-  // submit order. Used by the realtime INSERT handler to reclaim the
-  // correct tempId when two identical sends are in flight at the same
-  // time (test #6 of MP#07 item #1 Fase 5 used to collapse both into
-  // one because the proximity fallback matched the first temp it found).
-  // Maintained from onMutate (push), onSuccess (shift on real-id swap)
-  // and onError (shift on rollback) so a failed send does not leave a
-  // zombie entry that a future send of the same texto could reclaim.
-  const tempSendsByTextRef = useRef<Map<string, string[]>>(new Map());
-
-  function trackTempId(text: string, tempId: string) {
-    const current = tempSendsByTextRef.current.get(text) ?? [];
-    tempSendsByTextRef.current.set(text, [...current, tempId]);
-  }
-
-  function releaseTempId(text: string, tempId: string) {
-    const current = tempSendsByTextRef.current.get(text);
-    if (!current) return;
-    const next = current.filter((id) => id !== tempId);
-    if (next.length === 0) tempSendsByTextRef.current.delete(text);
-    else tempSendsByTextRef.current.set(text, next);
-  }
   const router = useRouter();
   const messagesRef = useRef(messages);
   const deletedAtRef = useRef(deletedAt);
@@ -377,99 +338,136 @@ export function ChatWindow({
   const [liveConnection, setLiveConnection] = useState<"connecting" | "connected" | "pending">("connecting");
   useLayoutEffect(() => { messagesRef.current = messages; }, [messages]);
 
+  /** Las llamadas de envio que aun no contestan, tambien las que ya pasaron el tope. */
+  const enCaminoRef = useRef(new Set<Promise<unknown>>());
+  const mandadosRef = useRef(0);
+  /** Que envio guardo cada mensaje: uno guardado no prueba que saliera otro igual. */
+  const guardadosRef = useRef(new Map<string, string>());
+
+  /** El globo pasa a ser el mensaje guardado. */
+  function confirmar(tempId: string, id: string) {
+    setMessages((prev) => {
+      const globo = prev.find((m) => m.id === tempId);
+      const guardado = prev.find((m) => m.id === id);
+      if (!globo) return prev;
+      if (!guardado) return prev.map((m) => (m === globo ? { ...m, id, envio: undefined } : m));
+      // El tiempo real lo trajo antes y ya quito un globo igual: este es el que falta.
+      if (globo.envio?.fallo && esElEnvio(guardado, globo)) return prev;
+      return prev.filter((m) => m !== globo);
+    });
+  }
+
+  function mandar({ id: tempId, texto, attachments, envio }: Message) {
+    mandadosRef.current++;
+    const llamada = sinLanzar(
+      acciones.enviar(chatId, texto, leerAdjuntos(attachments), envio?.inquiryProduct ?? null, envio?.replyMessageId ?? null),
+      SIN_CONFIRMAR,
+    ).then((resultado) => {
+      const id = idGuardado(resultado);
+      if (id) guardadosRef.current.set(id, tempId);
+      // Contesto despues del tope, con el globo ya en «No se envió».
+      if (id && !inFlightSendsRef.current.has(tempId)) confirmar(tempId, id);
+      return resultado;
+    });
+    const contesto = () => { enCaminoRef.current.delete(llamada); };
+    enCaminoRef.current.add(llamada);
+    void llamada.then(contesto, contesto);
+    return llamada;
+  }
+
+  /** El id con el que ya quedo guardado lo que se mando con este globo, si salio. */
+  async function buscarGuardado(globo: Message): Promise<string | null> {
+    const seVe = (id: string) => messagesRef.current.some((m) => m.id === id);
+    const [confirmado] = [...guardadosRef.current].find(([id, tempId]) => tempId === globo.id && !seVe(id)) ?? [];
+    if (confirmado) return confirmado;
+    const { data, error } = await ultimosMensajesPropios(supabase, chatId, currentUserId);
+    if (error) throw new Error(SIN_CONFIRMAR);
+    const suyo = data.findLast((m) => !seVe(m.id) && !guardadosRef.current.has(m.id) && esElEnvio(m, globo));
+    if (suyo) guardadosRef.current.set(suyo.id, globo.id);
+    return suyo?.id ?? null;
+  }
+
+  /**
+   * Manda otra vez un globo que fallo, solo despues de comprobar que no estaba
+   * guardado. Antes espera a lo que siga en camino (el tope no cancela nada) y,
+   * si mientras tanto se mando algo mas, vuelve a comprobar.
+   */
+  async function reintentar(globo: Message, sigue: () => boolean) {
+    for (;;) {
+      const mandados = mandadosRef.current;
+      await Promise.allSettled([...enCaminoRef.current]);
+      const id = await buscarGuardado(globo);
+      if (id) return { data: { id } };
+      if (!sigue()) throw new Error(SIN_CONFIRMAR);
+      if (mandados === mandadosRef.current) return mandar(globo);
+    }
+  }
+
+  function ponerFallo(tempId: string, fallo: Envio["fallo"]) {
+    setMessages((prev) => prev.map((m) => (m.id === tempId && m.envio ? { ...m, envio: { ...m.envio, fallo } } : m)));
+  }
+
+  const nombreDelOtro = cleanDisplayName(publicProfileName(otherUser));
+  // Los globos sin enviar se van con la pantalla y no se guardan en ningun lado:
+  // al salir se dice a quien no le llego. Uno que falle ya fuera, tambien.
+  const montadoRef = useRef(true);
+  const despedidaRef = useRef<(sinEnviar: Array<{ attachments: unknown; fallo: Envio["fallo"] }>) => void>(() => {});
+  useLayoutEffect(() => {
+    despedidaRef.current = (sinEnviar) => {
+      if (sinEnviar.length === 0) return;
+      const rechazados = sinEnviar.filter((m) => m.fallo?.motivo);
+      toast.error(rechazados.length > 0
+        ? `No se envió tu mensaje a ${nombreDelOtro}.`
+        : `No sabemos si le llegó tu mensaje a ${nombreDelOtro}. Míralo en el chat.`, { id: `sin-enviar-${chatId}`, duration: 10_000 });
+      // Sus fotos ya no las va a usar nadie. Sin motivo del servidor el mensaje
+      // pudo salir, y se quedaria sin ellas.
+      const fotosSueltas = rechazados.flatMap((m) => leerAdjuntos(m.attachments).map((a) => a.path));
+      if (fotosSueltas.length > 0) void supabase.storage.from(CHAT_BUCKET).remove(fotosSueltas).catch(() => {});
+    };
+  });
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+      despedidaRef.current(messagesRef.current.flatMap((m) => (m.envio?.fallo ? [{ attachments: m.attachments, fallo: m.envio.fallo }] : [])));
+    };
+  }, []);
+
   const sendMutation = useOptimisticMutation(
-    ({ text, attachments, inquiryProduct, replyMessageId }: { tempId: string; text: string; attachments: ChatAttachment[]; inquiryProduct: string | null; replyMessageId: string | null }) =>
-      sinLanzar(acciones.enviar(chatId, text, attachments, inquiryProduct, replyMessageId), AVISO_SIN_CONFIRMAR),
+    ({ globo, otraVez }: { globo: Message; otraVez: boolean }) => {
+      let sigue = true;
+      return sinLanzar(
+        conTope<unknown>(otraVez ? reintentar(globo, () => sigue) : mandar(globo)).finally(() => { sigue = false; }),
+        SIN_CONFIRMAR,
+      );
+    },
     {
-      onMutate: ({ tempId, text, attachments }) => {
-        inFlightSendsRef.current.add(tempId);
-        trackTempId(text, tempId);
-        const optimisticMsg: Message = {
-          id: tempId,
-          chat_id: chatId,
-          autor_id: currentUserId,
-          texto: text,
-          // El optimista lleva ya los adjuntos: si aqui fuera [], la foto
-          // desapareceria un instante y reapareceria al llegar el eco de
-          // realtime, que es justo el parpadeo que el optimista existe para
-          // evitar.
-          attachments,
-          created_at: new Date().toISOString(),
-          leido_por_comprador: isBuyer,
-          leido_por_vendedor: !isBuyer,
-        };
+      onMutate: ({ globo, otraVez }) => {
+        inFlightSendsRef.current.add(globo.id);
         // A5.1: appendLive does NOT consume the cursor (correct: this is
         // a NEW message arriving at the bottom, not an older-page item).
-        appendMessage(optimisticMsg);
-        return () => {
-          releaseTempId(text, tempId);
-          removeMessage((m) => m.id === tempId);
-        };
+        if (otraVez) ponerFallo(globo.id, null);
+        else appendMessage(globo);
       },
-      onSuccess: (result, { tempId, text, replyMessageId }) => {
-        // Replace the temp id with the server-generated UUID. When the
-        // realtime INSERT echo arrives next, the existing prev.some
-        // check matches by id and avoids the duplicate.
-        const realId =
-          result &&
-          typeof result === "object" &&
-          "data" in result &&
-          result.data &&
-          typeof result.data === "object" &&
-          "id" in result.data &&
-          typeof result.data.id === "string"
-            ? result.data.id
-            : null;
-        // Release the tempId from the FIFO tracker regardless of whether
-        // realId is available. The temp is no longer in flight.
-        releaseTempId(text, tempId);
-        fotosPorTempRef.current.delete(tempId);
-        inFlightSendsRef.current.delete(tempId);
+      onSuccess: (result, { globo }) => {
+        inFlightSendsRef.current.delete(globo.id);
         syncChatRef.current();
+        // Replace the temp id with the server-generated UUID. When the
+        // realtime INSERT echo arrives next, it matches by id and is not
+        // duplicated.
+        const realId = idGuardado(result);
         if (!realId) return;
-        setCaja((actual) => conDueno(actual, [realId]));
+        const replyMessageId = globo.envio?.replyMessageId;
         if (replyMessageId) setReplyTo(current => current?.id === replyMessageId ? null : current);
-        setMessages((prev) =>
-          prev.some((m) => m.id === realId)
-            ? prev.filter((m) => m.id !== tempId)
-            : prev.map((m) => (m.id === tempId ? { ...m, id: realId } : m)),
-        );
+        confirmar(globo.id, realId);
       },
-      onError: (err, { tempId, text, attachments }) => {
-        inFlightSendsRef.current.delete(tempId);
+      onError: (err, { globo }) => {
+        inFlightSendsRef.current.delete(globo.id);
+        const fallo = { motivo: motivoDelRechazo(err) };
+        // El globo se queda donde estaba, con sus fotos ya subidas, para reintentar.
+        if (montadoRef.current) ponerFallo(globo.id, fallo);
+        else despedidaRef.current([{ attachments: globo.attachments, fallo }]);
         retryRecoveryRef.current();
-        const message =
-          err instanceof Error && err.message
-            ? err.message
-            : AVISO_ENVIAR;
-        // Las fotos YA estan en el bucket y el mensaje no existe: sin esto se
-        // quedan ahi para siempre, que es como se juntaron los 31 huerfanos de
-        // esta manana en otros buckets. Best-effort: si la limpieza falla no
-        // hay nada mas que hacer desde aqui, y tapar el error original con el
-        // de la limpieza dejaria a la persona sin saber por que no se envio.
-        // Solo si el servidor dio su motivo: con un corte (el segundo aviso, en el
-        // chat de otra cuenta) el mensaje pudo salir, y se quedaria sin sus fotos.
-        if (attachments.length > 0 && message !== AVISO_SIN_CONFIRMAR && message !== AVISO_ENVIAR) {
-          void supabase.storage
-            .from(CHAT_BUCKET)
-            .remove(attachments.map((a) => a.path))
-            .catch(() => {});
-        }
-        // Y se devuelve lo escrito a la bandeja: reintentar tiene que costar un
-        // toque, no volver a escribirlo ni a buscar las fotos en la galeria. Si ya
-        // se estaba escribiendo otro mensaje, va delante y no se pierde ninguno.
-        const fotosDelEnvio = fotosPorTempRef.current.get(tempId) ?? [];
-        fotosPorTempRef.current.delete(tempId);
-
-        // Caveat-1 of item #14 firma: the rollback returned by onMutate
-        // already calls releaseTempId, so the FIFO tracker stays in sync
-        // with the visible messages list even on offline send failures.
-        // A subsequent retry of the same texto will not reclaim a zombie
-        // entry because the failed tempId was removed from the map.
-        devolverALaCaja({
-          id: tempId, texto: text, fotos: fotosDelEnvio, rutas: attachments.map((a) => a.path), aviso: message,
-          vistos: messagesRef.current.map((m) => m.id), desde: recoveredCursorRef.current,
-        });
       },
       // Chat must allow consecutive sends without blocking the second one
       // while the first is still in flight; idempotent-toggle pattern of
@@ -576,7 +574,7 @@ export function ChatWindow({
         const anchor = container && [...container.querySelectorAll<HTMLElement>("[data-message-id]")]
           .find((node) => node.getBoundingClientRect().bottom >= container.getBoundingClientRect().top);
         recoveryAnchorRef.current = anchor ? { id: anchor.dataset.messageId!, top: anchor.getBoundingClientRect().top } : null;
-        setMessages((prev) => fusionarMensajes(prev, recovered, changed, result.deletedAt));
+        setMessages((prev) => sinLosQueSiSalieron(prev, fusionarMensajes(prev, recovered, changed, result.deletedAt)));
         refreshSales.solicitar();
         if (!sending) {
           recoveredCursorRef.current = result.cursor;
@@ -609,7 +607,7 @@ export function ChatWindow({
           if (message.message_type && (esAvisoDePago(message.message_type) || message.message_type === "sale_confirmed")) refrescarPagosRef.current();
           changedMessages.set(message.id, message);
           if (message.autor_id === currentUserId && inFlightSendsRef.current.size > 0) return;
-          setMessages((prev) => fusionarMensajes(prev, [message], new Map(), deletedAtRef.current));
+          setMessages((prev) => sinLosQueSiSalieron(prev, fusionarMensajes(prev, [message], new Map(), deletedAtRef.current)));
         })
         .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages", filter: `chat_id=eq.${chatId}` }, (payload) => {
           if (!vigente() || !authorized) return;
@@ -700,7 +698,9 @@ export function ChatWindow({
   // id, so the user's reading position is preserved by the
   // useLayoutEffect above without a smooth-scroll override here.
   useEffect(() => {
-    const lastId = messages[messages.length - 1]?.id ?? null;
+    const ultimo = messages[messages.length - 1];
+    // Al fallar, el globo crece: cuenta como nuevo para que «Reintentar» no quede tras el composer.
+    const lastId = ultimo ? `${ultimo.id}${ultimo.envio?.fallo ? ":fallo" : ""}` : null;
     if (restoredViewRef.current) { restoredViewRef.current = false; lastMessageIdRef.current = lastId; return; }
     if (lastId === lastMessageIdRef.current) {
       preserveRecoveryScrollRef.current = false;
@@ -797,7 +797,7 @@ export function ChatWindow({
     const inquiryProductId = inquiryProduct?.id ?? null;
     const replyMessageId = replyTo?.id ?? null;
     const porSubir = fotos;
-    setCaja(CAJA_VACIA);
+    setInput("");
     setFotos([]);
     setSendError("");
 
@@ -806,8 +806,27 @@ export function ChatWindow({
     // multiple sends from a fast user.
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
+    const mandarCon = (attachments: ChatAttachment[]) => sendMutation.mutate({
+      otraVez: false,
+      globo: {
+        id: tempId,
+        chat_id: chatId,
+        autor_id: currentUserId,
+        texto: text,
+        // El optimista lleva ya los adjuntos: si aqui fuera [], la foto
+        // desapareceria un instante y reapareceria al llegar el eco de
+        // realtime, que es justo el parpadeo que el optimista existe para
+        // evitar.
+        attachments,
+        created_at: new Date().toISOString(),
+        leido_por_comprador: isBuyer,
+        leido_por_vendedor: !isBuyer,
+        envio: { desde: recoveredCursorRef.current, inquiryProduct: inquiryProductId, replyMessageId, fallo: null },
+      },
+    });
+
     if (porSubir.length === 0) {
-      void sendMutation.mutate({ tempId, text, attachments: [], inquiryProduct: inquiryProductId, replyMessageId });
+      void mandarCon([]);
       return;
     }
 
@@ -817,29 +836,24 @@ export function ChatWindow({
     void (async () => {
       setSubiendo(true);
       try {
-        const adjuntos = await subirAdjuntos(supabase, chatId, currentUserId, porSubir);
-        // Se anota ANTES de mandar: si el INSERT falla, onError es quien tiene
-        // que poder deshacer, y para entonces porSubir ya no esta a su alcance.
-        fotosPorTempRef.current.set(tempId, porSubir);
-        await sendMutation.mutate({ tempId, text, attachments: adjuntos, inquiryProduct: inquiryProductId, replyMessageId });
+        await mandarCon(await subirAdjuntos(supabase, chatId, currentUserId, porSubir));
       } catch (error) {
-        // Se devuelven las fotos a la tira para que reintentar sea un toque y
-        // no volver a buscarlas en la galeria.
-        devolverALaCaja({
-          id: tempId, texto: text, fotos: porSubir, rutas: null, vistos: [], desde: null,
-          // Con otra cuenta, el texto del fallo puede ser el del llavero (Storage
-          // lo copia del rechazo de su token): ahi solo el aviso.
-          aviso: !cuenta && error instanceof Error && error.message
-            ? `${AVISO_FOTOS}: ${error.message}`
-            : AVISO_FOTOS,
-        });
+        if (!montadoRef.current) return despedidaRef.current([{ attachments: [], fallo: { motivo: AVISO_FOTOS } }]);
+        // Vuelven el texto y las fotos para que reintentar sea un toque y no
+        // volver a buscarlas en la galeria. Si ya se escribia otra cosa, detras.
+        setFotos((elegidas) => admitirFotos(porSubir, elegidas).fotos);
+        setInput((escrito) => [text, escrito].filter(Boolean).join(" "));
+        // Con otra cuenta, el texto del fallo puede ser el del llavero (Storage
+        // lo copia del rechazo de su token): ahi solo el aviso.
+        setSendError(!cuenta && error instanceof Error && error.message
+          ? `${AVISO_FOTOS}: ${error.message}`
+          : AVISO_FOTOS);
       } finally {
         setSubiendo(false);
       }
     })();
   }
 
-  const nombreDelOtro = cleanDisplayName(publicProfileName(otherUser));
   const etiquetaDelPerfil = publicProfileName(otherUser) ? `Ver perfil de ${nombreDelOtro}` : "Perfil de usuario";
   // El avatar, el nombre y el producto del encabezado. Con la cuenta activa son
   // el enlace al perfil; en el chat de otra cuenta, un boton que pide cambiar.
@@ -944,7 +958,7 @@ export function ChatWindow({
       )}
       {missingPurchaseIntent && (
         <div role="status" className="mx-4 mb-2 shrink-0 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]">
-          Se abrió el chat sin avisar de una compra. Vuelve a la publicación y pulsa Quiero comprarlo para avisar al vendedor.
+          Se abrió el chat sin avisar de una compra. Vuelve a la publicación y toca «Quiero comprarlo» o «Me interesa» para avisar al vendedor.
         </div>
       )}
 
@@ -1031,9 +1045,12 @@ export function ChatWindow({
 
       {/* Product context — compact bar */}
       {product && (
-        <Link
-          href={`/buscar?q=${encodeURIComponent(product.titulo)}`}
-          className="mx-4 my-2 flex items-center gap-2.5 rounded-xl bg-[color:var(--bg-elev-2)] dark:bg-[color:var(--card-2)] px-3 py-2 shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand)]"
+        <BarraDeProducto
+          {...(fichaDelProducto ? { href: fichaDelProducto, onNavigate: saveView } : {})}
+          className={cn(
+            "mx-4 my-2 flex items-center gap-2.5 rounded-xl bg-[color:var(--bg-elev-2)] dark:bg-[color:var(--card-2)] px-3 py-2 shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]",
+            fichaDelProducto && "transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand)]",
+          )}
         >
           <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[color:var(--bg-elev-2)] shadow-[inset_0_0_0_1px_var(--border)]">
             {product.imagen_principal ? (
@@ -1056,7 +1073,7 @@ export function ChatWindow({
               })()}
             </p>
           </div>
-        </Link>
+        </BarraDeProducto>
       )}
 
       {!otraCuenta && operations.error && <div role="alert" className="mx-4 text-sm text-fg-muted">
@@ -1083,6 +1100,7 @@ export function ChatWindow({
             {loadOlderError}
           </p>
         )}
+        {loadOlderError && <BotonActualizar mensaje={loadOlderError} />}
         {messages.map((msg) => {
           // Avisos de Pago al recibir: centrados, sin responder ni reportar
           // (los escribe la base, no la otra persona).
@@ -1094,6 +1112,7 @@ export function ChatWindow({
             );
           }
           const isOwn = msg.autor_id === currentUserId;
+          const sinGuardar = msg.id.startsWith("temp-");
           // En el chat de otra cuenta, las de intencion y venta van como texto
           // de solo lectura (R8): sus operaciones no se consultan.
           const isOperation = !otraCuenta && ["purchase_intent", "sale_proposed"].includes(msg.message_type ?? "");
@@ -1106,6 +1125,7 @@ export function ChatWindow({
             <div
               key={msg.id}
               data-message-id={msg.id}
+              tabIndex={msg.envio ? -1 : undefined}
               className={cn(
                 "flex items-end gap-1 group",
                 isOwn ? "justify-end" : "justify-start"
@@ -1161,21 +1181,38 @@ export function ChatWindow({
                     Responder a este mensaje
                   </button>
                 )}
-                <div
-                  className={cn(
-                    "mt-1 flex items-center justify-end gap-1",
-                    isOwn && !isOperation ? "opacity-70" : "text-[color:var(--fg-muted)]"
-                  )}
-                >
-                  <span suppressHydrationWarning className="text-[10px]">
-                    {msg.created_at ? formatRelativeTime(msg.created_at) : null}
-                  </span>
-                  {isOwn && (
-                    isRead
-                      ? <CheckCheck className="w-3 h-3 text-[color:var(--trust-emerald)]" />
-                      : <Check className="w-3 h-3 opacity-60" />
-                  )}
-                </div>
+                {msg.envio?.fallo && (
+                  <div role="alert" className="mt-1 flex flex-wrap items-center justify-end gap-x-3 text-xs">
+                    {msg.envio.fallo.motivo && <p className="w-full">{msg.envio.fallo.motivo}</p>}
+                    <span className="font-semibold">No se envió</span>
+                    <button type="button" className="min-h-11 min-w-11 font-semibold underline underline-offset-2"
+                      onClick={(event) => {
+                        if (inFlightSendsRef.current.has(msg.id)) return;
+                        // El boton se va mientras sale: sin esto, el teclado volvia al principio de la pagina.
+                        event.currentTarget.closest<HTMLElement>("[data-message-id]")?.focus();
+                        void sendMutation.mutate({ globo: msg, otraVez: true });
+                      }}>
+                      Reintentar
+                    </button>
+                  </div>
+                )}
+                {!msg.envio?.fallo && (
+                  <div
+                    className={cn(
+                      "mt-1 flex items-center justify-end gap-1",
+                      isOwn && !isOperation ? "opacity-70" : "text-[color:var(--fg-muted)]"
+                    )}
+                  >
+                    <span suppressHydrationWarning className="text-[10px]">
+                      {sinGuardar ? "Enviando…" : msg.created_at ? formatRelativeTime(msg.created_at) : null}
+                    </span>
+                    {isOwn && !sinGuardar && (
+                      isRead
+                        ? <CheckCheck className="w-3 h-3 text-[color:var(--trust-emerald)]" />
+                        : <Check className="w-3 h-3 opacity-60" />
+                    )}
+                  </div>
+                )}
               </div>
               {!isOwn && (otraCuenta ? (
                 // Reportar escribe como la cuenta activa (/api/reports con su

@@ -12,6 +12,8 @@ import { loadSellerReviews } from "@/app/(marketplace)/reviews/actions";
 import type { ProductDetailReview } from "./types";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { cortarTexto } from "@/lib/cortar-texto";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 
 export type DrawerReview = ProductDetailReview;
 
@@ -75,7 +77,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
       setOffset(offset + next.reviews.length);
       setCount(next.summary.count); setAverage(next.summary.average);
       setExhausted(next.reviews.length === 0);
-    } catch { setError("No se pudieron cargar más reseñas. Inténtalo de nuevo."); }
+    } catch (causa) { setError(avisoDeCorte(causa, "No se pudieron cargar más reseñas. Inténtalo de nuevo.")); }
     finally { loadingRef.current = false; setLoading(false); }
   }
 
@@ -119,6 +121,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
           </article>;
         })}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+        {error ? <BotonActualizar mensaje={error} /> : null}
         {sellerId && offset < count && !exhausted ? <button type="button" onClick={loadMore} disabled={loading} className="min-h-12 w-full rounded-xl bg-card-2 px-4 text-sm font-semibold text-brand focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">{loading ? "Cargando…" : "Cargar más reseñas"}</button> : null}
       </div>
     </DialogContent>

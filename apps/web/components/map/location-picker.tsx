@@ -101,6 +101,7 @@ export default function LocationPicker({
   const [hasSearched, setHasSearched] = useState(false);
   const [outOfCoverage, setOutOfCoverage] = useState(false);
   const [outsideMexico, setOutsideMexico] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [showMap, setShowMap] = useState(hasInitial);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inversaRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -241,6 +242,7 @@ export default function LocationPicker({
           setSuggestions(results.results);
           setOutOfCoverage(results.outOfCoverage);
           setOutsideMexico(results.reason === "fuera-de-mexico");
+          setSearchFailed(Boolean(results.error));
           setHasSearched(true);
         }
       } catch {
@@ -248,6 +250,7 @@ export default function LocationPicker({
           setSuggestions([]);
           setOutOfCoverage(false);
           setOutsideMexico(false);
+          setSearchFailed(true);
           setHasSearched(true);
         }
       } finally {
@@ -278,6 +281,7 @@ export default function LocationPicker({
     if (resolved.needsResolution || !Number.isFinite(resolved.lat) || !Number.isFinite(resolved.lng)) {
       setOutOfCoverage(!!resolved.outOfCoverage);
       setOutsideMexico(resolved.rejectionReason === "fuera-de-mexico");
+      setSearchFailed(!resolved.rejectionReason);
       setHasSearched(true);
       return;
     }
@@ -401,7 +405,19 @@ export default function LocationPicker({
               ? "Ese lugar está fuera de México."
               : outOfCoverage
               ? "Encontramos ese lugar, pero está fuera de la zona donde VICINO opera por ahora."
+              : searchFailed
+              ? "No pudimos buscar. Intenta de nuevo."
               : "No se encontraron ubicaciones para esa búsqueda."}
+            {searchFailed && !outsideMexico && !outOfCoverage && (
+              <button
+                type="button"
+                aria-label="Reintentar búsqueda"
+                onClick={() => handleSearch(searchQuery)}
+                className="mx-auto mt-1 block min-h-11 px-3 font-semibold text-primary underline underline-offset-4"
+              >
+                Reintentar
+              </button>
+            )}
           </div>
         )}
 

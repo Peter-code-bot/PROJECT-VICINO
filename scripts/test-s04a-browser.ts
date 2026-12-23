@@ -329,8 +329,9 @@ async function main() {
       assert.equal(healthyIds.length, new Set(healthyIds).size);
       passed++;
 
-      // A send failure keeps its actual error and rolls back just that send;
-      // unlike healthy ACKs it opens a visible recovery until its read finishes.
+      // A send failure keeps its actual error and its bubble, with a retry that
+      // sends just that message; unlike healthy ACKs it opens a visible recovery
+      // until its read finishes.
       await mount();
       await send("Sobrevive al error");
       await send("Envío fallido");
@@ -338,13 +339,21 @@ async function main() {
       await blocked();
       await expect(page.getByRole("status")).toContainText("Actualizando mensajes\u2026");
       await expect(page.getByText("No se pudo enviar: fallo sintético", { exact: true })).toBeVisible();
-      await expect(page.getByText("Envío fallido", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("No se envió", { exact: true })).toHaveCount(1);
+      await expect(page.getByText("Enviando…", { exact: true })).toHaveCount(1);
+      await expect(page.getByText("Envío fallido", { exact: true })).toHaveCount(1);
       await expect(page.getByText("Sobrevive al error", { exact: true })).toHaveCount(1);
       await page.evaluate(() => { (window as any).s04.finishSend(0); });
       await releaseQueries();
       await synced();
-      await expect(page.locator('[data-message-id^="temp-"]')).toHaveCount(0);
+      await expect(page.locator('[data-message-id^="temp-"]')).toHaveCount(1);
       await expect(page.getByText("Sobrevive al error", { exact: true })).toHaveCount(1);
+      const retry = page.getByRole("button", { name: "Reintentar", exact: true });
+      await retry.click();
+      await expect.poll(() => page.evaluate(() => (window as any).s04.pendingSends.length)).toBe(3);
+      await page.evaluate(() => { (window as any).s04.finishSend(2); });
+      await expect(page.locator('[data-message-id^="temp-"]')).toHaveCount(0);
+      await expect(page.getByText("Envío fallido", { exact: true })).toHaveCount(1);
       passed++;
 
       // A healthy focus during silent work coalesces another HTTP pass without

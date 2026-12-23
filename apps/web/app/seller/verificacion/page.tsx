@@ -22,6 +22,23 @@ export const metadata = { title: "Verificación" };
  */
 export const maxDuration = 60;
 
+/**
+ * El motivo que escribio el equipo, solo si explica ESTE rechazo: la nota no se
+ * borra al volver a mandar las fotos, y despues puede rechazar la revision
+ * automatica, que no escribe ninguna.
+ */
+function motivoDelRechazo(solicitud: {
+  status: string | null;
+  reviewer_note: string | null;
+  reviewed_at: string | null;
+  ai_analizado_en: string | null;
+}): string | null {
+  const { status, reviewer_note, reviewed_at, ai_analizado_en } = solicitud;
+  if (status !== "rejected" || !reviewed_at) return null;
+  if (ai_analizado_en && Date.parse(ai_analizado_en) > Date.parse(reviewed_at)) return null;
+  return reviewer_note;
+}
+
 export default async function VerificacionPage() {
   const supabase = await createClient();
   const {
@@ -52,7 +69,7 @@ export default async function VerificacionPage() {
   const { data: sellerVerification, error: sellerVerificationError } = await supabase
     .from("seller_verification")
     .select(
-      "id, status, ine_front_url, ine_back_url, selfie_url, document_type, university_name",
+      "id, status, ine_front_url, ine_back_url, selfie_url, document_type, university_name, reviewer_note, reviewed_at, ai_analizado_en",
     )
     .eq("user_id", user.id)
     .order("created_at", { ascending: false })
@@ -79,7 +96,7 @@ export default async function VerificacionPage() {
       </div>
       <p className="text-sm text-muted-foreground">
         Sube tus documentos para verificar tu identidad y subir de nivel de
-        confianza. Los documentos serán revisados por un administrador.
+        confianza. Nuestro equipo revisa los documentos.
       </p>
 
       {readError ? (
@@ -90,7 +107,13 @@ export default async function VerificacionPage() {
           verification={verification}
           sellerVerification={
             sellerVerification && {
-              ...sellerVerification,
+              id: sellerVerification.id,
+              ine_front_url: sellerVerification.ine_front_url,
+              ine_back_url: sellerVerification.ine_back_url,
+              selfie_url: sellerVerification.selfie_url,
+              document_type: sellerVerification.document_type,
+              university_name: sellerVerification.university_name,
+              motivo_rechazo: motivoDelRechazo(sellerVerification),
               // La columna status admite NULL, y el hijo expresa "todavia no hay
               // dato" como ausente (luego lo traduce a "none"). Se traduce aqui
               // para que las dos representaciones digan lo mismo.

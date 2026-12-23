@@ -163,6 +163,7 @@ async function main(){
  if(i===0&&mode==='create')await page.screenshot({path:path.join(out,`${engineName}-form-optional.png`),fullPage:true});
  assert.equal(await page.locator('form').evaluate((f:HTMLFormElement)=>f.checkValidity()),true);
  await page.getByRole('button',{name:mode==='create'?'Publicar':'Guardar',exact:true}).click();
+ if(mode==='create')await page.getByRole('button',{name:'Publicar así',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).f.saved?.writes.length)).toBe(1);
  const saved=await page.evaluate(()=>(window as any).f.saved);assert.ok(!saved.result?.error,JSON.stringify(saved.result));assert.equal(saved.record.descripcion,descripcion);assert.equal(saved.record.estado,estado||null);
  // This uses the actual action output to render the real detail after create/edit.
@@ -183,7 +184,7 @@ async function main(){
  }
  await page.evaluate(()=>{(window as any).f.saved=null;(window as any).f.mount({view:'form',mode:'create',initial:{tipo:'servicio',descripcion:'',estado:'bueno',color:'Verde',categories:[{slug:'servicios-hogar',is_primary:true}]}})});
  await expect(page.locator('select[name=estado]')).toHaveCount(0);await expect(page.locator('[name=color]')).toHaveCount(0);
- await page.getByRole('button',{name:'Publicar',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as any).f.saved?.writes.length)).toBe(1);
+ await page.getByRole('button',{name:'Publicar',exact:true}).click();await page.getByRole('button',{name:'Publicar así',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as any).f.saved?.writes.length)).toBe(1);
  assert.equal(await page.evaluate(()=>(window as any).f.saved.record.tipo),'servicio');
  await page.evaluate(()=>(window as any).f.mount({view:'detail',product:{tipo:'servicio',descripcion:'   ',estado:'bueno',color:'Verde'}}));
  await expect(page.locator('#mobile .grid.product-card-custom > div')).toHaveCount(2);await expect(page.locator('#mobile section')).toHaveCount(0);

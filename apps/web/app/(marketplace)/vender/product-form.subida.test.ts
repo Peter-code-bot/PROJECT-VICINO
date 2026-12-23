@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
+import { MAX_PRODUCT_MEDIA, VIDEO_MAX_SECONDS } from "../../../lib/media/product-media-policy";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 const CAMPOS = {
@@ -38,9 +39,19 @@ interface Opciones {
   fallaLaSubida?: number;
   /** La primera subida no termina hasta soltarSubida(): red lenta. */
   subidaLenta?: boolean;
+  /** Lo que nunca contesta: la subida número n (desde 1), el primer guardado o la limpieza. */
+  seCuelga?: { subida?: number; guardar?: boolean; limpieza?: boolean };
+  /** La limpieza contesta con un error. */
+  fallaLaLimpieza?: boolean;
+  /** Qué subida contesta que ese archivo ya está, contando desde 1. */
+  yaEstaba?: number;
+  /** La primera vez, ese archivo no se puede leer para compararlo. */
+  noSePuedeComparar?: boolean;
 }
 
-async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta = false }: Opciones = {}) {
+const NUNCA = new Promise<never>(() => {});
+
+async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta = false, seCuelga = {}, fallaLaLimpieza = false, yaEstaba, noSePuedeComparar = false }: Opciones = {}) {
   const pintor = pintorDeCliente();
   const escrito: Record<string, string> = { ...CAMPOS, ...campos };
   const recibidos: FormData[] = [];
@@ -48,25 +59,34 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
   const subidas: string[] = [];
   const quitadas: string[] = [];
   const envios: unknown[] = [];
+  const progresos: string[] = [];
+  const plazosDeLectura: unknown[] = [];
+  let selecciones = 0;
   let falla = fallaLaSubida;
   let soltarSubida = () => {};
   const subidaSuelta = subidaLenta ? new Promise<void>((soltar) => { soltarSubida = soltar; }) : Promise.resolve();
 
   const accion = async (formData: FormData) => {
     recibidos.push(formData);
+    progresos.push(progreso());
+    if (seCuelga.guardar && recibidos.length === 1) await NUNCA;
     return respuestas.shift();
   };
   const almacen = {
     upload: async (ruta: string) => {
       subidas.push(ruta);
+      progresos.push(progreso());
+      if (subidas.length === seCuelga.subida) await NUNCA;
       if (subidas.length === 1) await subidaSuelta;
       if (subidas.length === falla) return { error: { message: "Failed to fetch" } };
+      if (subidas.length === yaEstaba) return { error: { statusCode: "409", message: "The resource already exists" } };
       return { error: null };
     },
     getPublicUrl: (ruta: string) => ({ data: { publicUrl: `https://proyecto.invalid/storage/v1/object/public/product-media/${ruta}` } }),
     remove: async (rutas: string[]) => {
       quitadas.push(...rutas);
-      return { error: null };
+      if (seCuelga.limpieza) await NUNCA;
+      return { error: fallaLaLimpieza ? { message: "Failed to fetch" } : null };
     },
   };
   const { ProductForm } = await cargarReal<{ ProductForm: (props: object) => unknown }>("app/(marketplace)/vender/product-form.tsx", {
@@ -79,12 +99,19 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
       },
       "next/dynamic": { default: () => () => null },
       "@/lib/supabase/client": { createClient: () => ({ storage: { from: () => almacen } }) },
+      "@/lib/media/read-stored-media": {
+        readStoredMedia: async (_url: string, _tope: number, _pedir: unknown, plazo: unknown) => {
+          plazosDeLectura.push(plazo);
+          if (noSePuedeComparar && plazosDeLectura.length === 1) throw new TypeError("Failed to fetch");
+          return new Blob(["uno"], { type: "image/jpeg" });
+        },
+      },
       "./actions": { createProduct: accion, updateProductFull: (_id: string, formData: FormData) => accion(formData) },
     },
     aislarEntrada: {
       reales: [
-        "@vicino/shared", "@/lib/accion-de-otra-version", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion",
-        "@/lib/media/product-media-policy", "@/lib/utils", "@/lib/errores/traducir", "@/lib/next-navigation-error", "@/lib/storage/cache",
+        "@vicino/shared", "@/lib/accion-de-otra-version", "@/lib/auth/con-tope", "@/lib/geo/ubicacion-publica",
+        "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils", "@/lib/errores/traducir", "@/lib/next-navigation-error", "@/lib/storage/cache",
       ],
     },
     globales: {
@@ -101,23 +128,49 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
     },
   });
   const pintado = pintor.montar(ProductForm, { userId: "v1", mode, decimalesAproximada: 2, initialValues: VALORES });
+  /** El renglón que se anuncia bajo el botón. */
+  function progreso(): string {
+    return textoDe(conProp(pintado.arbol(), "role").find((props) => props.role === "status")?.children);
+  }
   const enviar = () => {
     const [formulario] = buscarElementos(pintado.arbol(), "form");
     (formulario?.props?.onSubmit as (evento: object) => void)({ preventDefault: () => {}, currentTarget: null });
   };
   return {
-    escrito, recibidos, respuestas, subidas, quitadas,
+    escrito, recibidos, respuestas, subidas, quitadas, progresos, progreso, plazosDeLectura,
+    leer: () => textoDe(pintado.arbol()),
     /** Pasa una foto por el recortador, como al elegirla. */
     agregarFoto: (nombre: string) => {
       const [recortador] = conProp(pintado.arbol(), "onCropComplete");
       (recortador?.onCropComplete as (resultado: object) => void)({ type: "image", blob: new Blob([nombre], { type: "image/jpeg" }) });
     },
+    agregarVideo: (nombre: string) => {
+      const [recortador] = conProp(pintado.arbol(), "onCropComplete");
+      (recortador?.onCropComplete as (resultado: object) => void)({
+        type: "video", file: new File([nombre], `${nombre}.mp4`, { type: "video/mp4" }), portada: new Blob([nombre], { type: "image/jpeg" }),
+      });
+    },
+    /** La pregunta de publicar sin foto está a la vista. */
+    pregunta: () => conProp(pintado.arbol(), "onOpenChange").some((props) => props.open === true),
+    cerrarPregunta: () => (conProp(pintado.arbol(), "onOpenChange")[0]?.onOpenChange as (abierta: boolean) => void)(false),
+    responder: async (texto: string) => {
+      const archivos = buscarElementos(pintado.arbol(), "input").find((campo) => campo.props?.type === "file");
+      (archivos?.props?.ref as { current: unknown }).current = { click: () => { selecciones += 1; } };
+      const [formulario] = buscarElementos(pintado.arbol(), "form");
+      (formulario?.props?.ref as { current: unknown }).current = {};
+      const boton = conProp(pintado.arbol(), "onClick").find((props) => textoDe(props.children) === texto);
+      (boton?.onClick as () => void)();
+      await Promise.all(envios.splice(0));
+    },
+    /** Cuántas veces se abrió el selector de archivos. */
+    selecciones: () => selecciones,
     yaNoFalla: () => { falla = undefined; },
     soltarSubida: () => soltarSubida(),
+    enviarSinEsperar: enviar,
     /** Toca Publicar y vuelve sin esperar a que termine. */
     empezarAEnviar: async () => {
       enviar();
-      await new Promise((seguir) => setImmediate(seguir));
+      await seguir();
     },
     terminarDeEnviar: () => Promise.all(envios.splice(0)),
     /** Las fotos que se ven en el formulario; quitar(n) toca la X de la foto n. */
@@ -151,6 +204,8 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
     galeria: (envio: number) => JSON.parse(String(recibidos[envio]?.get("galeria_imagenes"))) as string[],
   };
 }
+
+const seguir = () => new Promise((listo) => setImmediate(listo));
 
 test("lo que la acción rechazaría por un campo se avisa antes de subir las fotos", async () => {
   const casos: Array<[Record<string, string>, RegExp]> = [
@@ -266,4 +321,239 @@ test("el botón de la cabecera envía también donde el navegador no tiene reque
   await conCampoInvalido.tocarBoton({ reportValidity: () => false, querySelector: () => null });
   assert.equal(conCampoInvalido.recibidos.length, 0);
   assert.ok(conCampoInvalido.listo());
+});
+
+test("mientras sube, dice qué va subiendo y después que está guardando", async () => {
+  const formulario = await montar();
+  formulario.agregarFoto("uno");
+  formulario.agregarVideo("clip");
+  formulario.agregarFoto("dos");
+  formulario.respuestas.push({ error: "Aviso sintético de la acción" });
+  formulario.enviarSinEsperar();
+  // React guarda hasta el final lo que cambia en la parte síncrona de una transición: puesto ahí, no se vería.
+  assert.equal(formulario.progreso(), "");
+  await formulario.terminarDeEnviar();
+  // La portada del video también es una subida.
+  assert.deepEqual(formulario.progresos, ["Subiendo foto 1 de 2", "Subiendo video", "Subiendo video", "Subiendo foto 2 de 2", "Guardando…"]);
+  assert.equal(formulario.progreso(), "", "al terminar no se queda el último renglón");
+});
+
+test("si una foto se cuelga, el formulario vuelve con todo en su sitio y se puede reintentar", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const formulario = await montar({ seCuelga: { subida: 2 } });
+  for (const foto of ["uno", "dos", "tres"]) formulario.agregarFoto(foto);
+  await formulario.empezarAEnviar();
+  t.mock.timers.tick(89_999);
+  await seguir();
+  assert.equal(formulario.cerrado(), true, "una foto en una red lenta todavía puede terminar");
+  t.mock.timers.tick(1);
+  await formulario.terminarDeEnviar();
+  assert.equal(formulario.aviso(), "Una foto tardó demasiado en subir. Revisa tu conexión y vuelve a tocar «Publicar»: lo que escribiste y tus fotos siguen aquí.");
+  assert.deepEqual([formulario.listo(), formulario.cerrado(), formulario.fotos(), formulario.recibidos.length], [true, false, 3, 0]);
+
+  // Lo que ya subió se queda: con mala señal, borrarlo haría que nunca se juntaran todas.
+  assert.deepEqual(formulario.quitadas, []);
+  await formulario.enviar();
+  assert.deepEqual([formulario.aviso(), formulario.recibidos.length, new Set(formulario.galeria(0)).size], ["", 1, 3]);
+  const [, segunda] = formulario.subidas;
+  assert.deepEqual([formulario.subidas.length, formulario.subidas[2]], [4, segunda], "la primera no se sube otra vez");
+});
+
+test("una foto que termina de subir después del tope ya no se vuelve a subir", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const formulario = await montar({ subidaLenta: true });
+  formulario.agregarFoto("uno");
+  formulario.agregarFoto("dos");
+  await formulario.empezarAEnviar();
+  t.mock.timers.tick(90_000);
+  await formulario.terminarDeEnviar();
+  assert.match(formulario.aviso(), /tardó demasiado en subir/);
+
+  formulario.soltarSubida();
+  await seguir();
+  await formulario.enviar();
+  assert.deepEqual([formulario.aviso(), formulario.recibidos.length, formulario.subidas.length], ["", 1, 2]);
+  assert.equal(new Set(formulario.galeria(0)).size, 2);
+});
+
+test("un video que termina de subir después del tope sale con su portada", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const formulario = await montar({ subidaLenta: true });
+  formulario.agregarVideo("clip");
+  await formulario.empezarAEnviar();
+  t.mock.timers.tick(240_000);
+  await formulario.terminarDeEnviar();
+  formulario.soltarSubida();
+  await seguir();
+  await formulario.enviar();
+  const [video, portada] = formulario.subidas;
+  assert.deepEqual([formulario.aviso(), formulario.recibidos.length, formulario.subidas.length], ["", 1, 2]);
+  assert.equal(portada, video?.replace(/\.[^.]+$/, "_thumb.jpg"));
+});
+
+test("si la subida lenta termina durante el reintento, se sigue con ella", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const formulario = await montar({ subidaLenta: true, seCuelga: { subida: 2 } });
+  formulario.agregarFoto("uno");
+  await formulario.empezarAEnviar();
+  t.mock.timers.tick(90_000);
+  await formulario.terminarDeEnviar();
+  await formulario.empezarAEnviar();
+  assert.equal(formulario.recibidos.length, 0);
+  formulario.soltarSubida();
+  await formulario.terminarDeEnviar();
+  assert.deepEqual([formulario.aviso(), formulario.recibidos.length, formulario.galeria(0).length], ["", 1, 1]);
+});
+
+test("una foto que se quitó del almacén se vuelve a subir, aunque antes haya terminado tarde", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const formulario = await montar({ subidaLenta: true });
+  formulario.agregarFoto("uno");
+  await formulario.empezarAEnviar();
+  t.mock.timers.tick(90_000);
+  await formulario.terminarDeEnviar();
+  formulario.soltarSubida();
+  await seguir();
+  formulario.respuestas.push({ error: "Aviso sintético de la acción" });
+  await formulario.enviar();
+  assert.deepEqual([formulario.quitadas.length, formulario.subidas.length], [1, 1]);
+
+  await formulario.enviar();
+  assert.deepEqual([formulario.aviso(), formulario.subidas.length], ["", 2]);
+});
+
+test("si el almacén dice que ya la tiene, se comprueba con el mismo plazo que la subida", async () => {
+  const formulario = await montar({ yaEstaba: 1 });
+  formulario.agregarFoto("uno");
+  await formulario.enviar();
+  assert.deepEqual([formulario.aviso(), formulario.recibidos.length, formulario.plazosDeLectura], ["", 1, [90_000]]);
+});
+
+test("si no se puede comparar la que ya estaba, lo que ya subió se queda para el reintento", async () => {
+  const formulario = await montar({ yaEstaba: 2, noSePuedeComparar: true });
+  formulario.agregarFoto("uno");
+  formulario.agregarFoto("dos");
+  await formulario.enviar();
+  assert.deepEqual([formulario.quitadas, formulario.recibidos.length, formulario.listo()], [[], 0, true]);
+  assert.notEqual(formulario.aviso(), "");
+  await formulario.enviar();
+  const [uno, dos] = formulario.subidas;
+  assert.deepEqual([formulario.subidas, formulario.recibidos.length], [[uno, dos, dos], 1]);
+});
+
+test("mientras se quita lo que ya no sirve, no sigue diciendo que sube", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const formulario = await montar({ fallaLaSubida: 2, seCuelga: { limpieza: true } });
+  formulario.agregarFoto("uno");
+  formulario.agregarFoto("dos");
+  await formulario.empezarAEnviar();
+  await seguir();
+  assert.deepEqual([formulario.cerrado(), formulario.progreso()], [true, ""]);
+  t.mock.timers.tick(10_000);
+  await formulario.terminarDeEnviar();
+});
+
+test("si la portada de un video se cuelga, se publica igual", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const formulario = await montar({ seCuelga: { subida: 2 } });
+  formulario.agregarVideo("clip");
+  await formulario.empezarAEnviar();
+  t.mock.timers.tick(20_000);
+  await formulario.terminarDeEnviar();
+  assert.deepEqual([formulario.aviso(), formulario.galeria(0).length], ["", 1]);
+});
+
+for (const mode of ["create", "edit"] as const) {
+  test(`si el guardado no contesta (${mode}), no se sabe si quedó: no se quita ninguna foto y el reintento es el mismo`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const formulario = await montar({ mode, seCuelga: { guardar: true } });
+    formulario.agregarFoto("uno");
+    await formulario.empezarAEnviar();
+    t.mock.timers.tick(59_999);
+    await seguir();
+    assert.equal(formulario.cerrado(), true);
+    t.mock.timers.tick(1);
+    await formulario.terminarDeEnviar();
+    assert.match(formulario.aviso(), mode === "edit" ? /^No pudimos confirmar si se guardó\. Vuelve a tocar «Guardar»/ : /^No pudimos confirmar si se publicó\. Vuelve a tocar «Publicar»: no saldrá repetida/);
+    assert.deepEqual([formulario.listo(), formulario.cerrado(), formulario.fotos()], [true, false, 1]);
+
+    // Aunque el reintento se rechace, la primera pudo quedar con esa foto.
+    formulario.respuestas.push({ error: "Aviso sintético de la acción" });
+    await formulario.enviar();
+    assert.deepEqual([formulario.quitadas, formulario.subidas.length], [[], 1]);
+    assert.deepEqual(formulario.galeria(1), formulario.galeria(0));
+    assert.equal(formulario.recibidos[1]?.get("publicacion_id"), formulario.recibidos[0]?.get("publicacion_id"));
+  });
+}
+
+test("si la limpieza se cuelga, el aviso de la acción sale igual", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const formulario = await montar({ seCuelga: { limpieza: true } });
+  formulario.agregarFoto("uno");
+  formulario.respuestas.push({ error: "Aviso sintético de la acción" });
+  await formulario.empezarAEnviar();
+  t.mock.timers.tick(10_000);
+  await formulario.terminarDeEnviar();
+  assert.deepEqual([formulario.aviso(), formulario.listo()], ["Aviso sintético de la acción", true]);
+});
+
+test("un borrado sin confirmar no se lleva la foto del siguiente intento", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const limpieza of [{ seCuelga: { limpieza: true } }, { fallaLaLimpieza: true }]) {
+    const formulario = await montar({ fallaLaSubida: 2, ...limpieza });
+    formulario.agregarFoto("uno");
+    formulario.agregarFoto("dos");
+    await formulario.empezarAEnviar();
+    t.mock.timers.tick(10_000);
+    await formulario.terminarDeEnviar();
+    assert.equal(formulario.aviso(), "No pudimos subir uno de los archivos. Inténtalo de nuevo.");
+
+    formulario.yaNoFalla();
+    await formulario.enviar();
+    const publicadas = formulario.galeria(0).map((url) => url.split("/product-media/")[1] ?? "");
+    assert.equal(publicadas.length, 2);
+    assert.ok(publicadas.every((ruta) => !formulario.quitadas.includes(ruta)), "sale con una ruta que nadie mandó borrar");
+  }
+});
+
+test("dice cuántos archivos caben y cuánto dura un video", async () => {
+  const formulario = await montar();
+  assert.ok(formulario.leer().includes(`Hasta ${MAX_PRODUCT_MEDIA} fotos y videos en total. Cada video, de máximo ${VIDEO_MAX_SECONDS} segundos.`));
+});
+
+test("al publicar sin foto se pregunta hasta que dice «Publicar así»", async () => {
+  const formulario = await montar();
+  await formulario.enviar();
+  assert.deepEqual([formulario.pregunta(), formulario.recibidos.length, formulario.listo()], [true, 0, true]);
+  await formulario.responder("Publicar así");
+  assert.deepEqual([formulario.pregunta(), formulario.recibidos.length], [false, 1]);
+
+  // «Agregar foto» abre el selector. Si lo cierra sin elegir, no quiso publicar sin foto.
+  const conDuda = await montar();
+  await conDuda.enviar();
+  await conDuda.responder("Agregar foto");
+  assert.deepEqual([conDuda.pregunta(), conDuda.selecciones(), conDuda.recibidos.length], [false, 1, 0]);
+  await conDuda.enviar();
+  assert.deepEqual([conDuda.pregunta(), conDuda.recibidos.length], [true, 0]);
+});
+
+test("cerrar la pregunta sin contestar, o tocar dos veces, no publica sin foto", async () => {
+  const formulario = await montar();
+  await formulario.enviarDosVeces();
+  assert.deepEqual([formulario.pregunta(), formulario.recibidos.length], [true, 0]);
+  formulario.cerrarPregunta();
+  assert.equal(formulario.pregunta(), false);
+  await formulario.enviar();
+  assert.deepEqual([formulario.pregunta(), formulario.recibidos.length], [true, 0]);
+});
+
+test("con una foto o un video, o al editar, no se pregunta", async () => {
+  const conFoto = await montar();
+  conFoto.agregarFoto("uno");
+  const conVideo = await montar();
+  conVideo.agregarVideo("clip");
+  for (const formulario of [conFoto, conVideo, await montar({ mode: "edit" })]) {
+    await formulario.enviar();
+    assert.deepEqual([formulario.pregunta(), formulario.recibidos.length], [false, 1]);
+  }
 });

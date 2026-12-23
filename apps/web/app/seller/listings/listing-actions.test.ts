@@ -4,11 +4,13 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cargarReal } from "../../../lib/pruebas/cargar-real";
+import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente } from "../../../lib/pruebas/pintar-cliente";
 
 type Modulo = typeof import("./listing-actions");
 type Props = Parameters<Modulo["ListingActions"]>[0];
+
+const Hoja = () => null;
 
 async function abrir(props: Partial<Props>, respuesta: unknown = { success: true }) {
   const pedidos: unknown[][] = [];
@@ -16,16 +18,19 @@ async function abrir(props: Partial<Props>, respuesta: unknown = { success: true
   const pintor = pintorDeCliente();
   const { ListingActions } = await cargarReal<Modulo>("app/seller/listings/listing-actions.tsx", {
     aislarEntrada: { reales: ["@/hooks/use-optimistic-mutation", "@/lib/sin-lanzar", "@/lib/publicaciones/agotada"] },
+    globales: { document: { body: "cuerpo" } },
     stubs: {
       react: pintor.react,
       sonner: { toast: { success: (texto: string) => avisos.push(texto) } },
+      "react-dom": { createPortal: (hijo: unknown, sitio: unknown) => (assert.equal(sitio, "cuerpo"), hijo) },
+      "@/components/product/enlace-y-qr": { EnlaceYQr: Hoja },
       "@/lib/avisar-error": { avisarError: (texto: string) => avisos.push(`mal: ${texto}`) },
       "@/app/(marketplace)/vender/actions": {
         toggleProductStatus: async (...datos: unknown[]) => { pedidos.push(datos); return respuesta; },
       },
     },
   });
-  const fila = pintor.montar(ListingActions, { id: "p1", estatus: "disponible", tipo: "producto", ...props });
+  const fila = pintor.montar(ListingActions, { id: "p1", estatus: "disponible", tipo: "producto", ruta: "/ropa/playera-1", ...props });
   return { fila, pedidos, avisos };
 }
 
@@ -51,6 +56,16 @@ test("el ojo de una agotada la muestra: no ofrece ocultar lo que nadie ve", asyn
   assert.ok(!fila.botones().includes("Ocultar publicación"));
   await fila.tocar("Mostrar publicación");
   assert.deepEqual(pedidos, [["p1", "disponible"]]);
+});
+
+test("desde el panel se saca el enlace y el QR de esa publicación", async () => {
+  const { fila } = await abrir({ estatus: "agotado" });
+  const hoja = () => buscarElementos(fila.arbol(), Hoja)[0]?.props as { open: boolean; ruta: string; estatus: string; onClose: () => void } | undefined;
+  assert.equal(hoja(), undefined);
+  await fila.tocar("Enlace y QR");
+  assert.deepEqual([hoja()?.open, hoja()?.ruta, hoja()?.estatus], [true, "/ropa/playera-1", "agotado"]);
+  hoja()?.onClose();
+  assert.equal(hoja()?.open, false);
 });
 
 test("un servicio no se agota, y una escondida tampoco lo ofrece", async () => {

@@ -53,6 +53,7 @@ export default function OnboardingLocationMap({
   const [hasSearched, setHasSearched] = useState(false);
   const [outOfCoverage, setOutOfCoverage] = useState(false);
   const [outsideMexico, setOutsideMexico] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [requestingGps, setRequestingGps] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
@@ -181,6 +182,7 @@ export default function OnboardingLocationMap({
           setSuggestions(results.results);
           setOutOfCoverage(results.outOfCoverage);
           setOutsideMexico(results.reason === "fuera-de-mexico");
+          setSearchFailed(Boolean(results.error));
           setHasSearched(true);
         }
       } catch {
@@ -188,6 +190,7 @@ export default function OnboardingLocationMap({
           setSuggestions([]);
           setOutOfCoverage(false);
           setOutsideMexico(false);
+          setSearchFailed(true);
           setHasSearched(true);
         }
       } finally {
@@ -219,6 +222,7 @@ export default function OnboardingLocationMap({
     if (resolved.needsResolution || !Number.isFinite(resolved.lat) || !Number.isFinite(resolved.lng)) {
       setOutOfCoverage(!!resolved.outOfCoverage);
       setOutsideMexico(resolved.rejectionReason === "fuera-de-mexico");
+      setSearchFailed(!resolved.rejectionReason);
       setHasSearched(true);
       return;
     }
@@ -326,8 +330,20 @@ export default function OnboardingLocationMap({
                 ? "Ese lugar está fuera de México."
                 : outOfCoverage
                 ? "Encontramos ese lugar, pero está fuera de la zona donde VICINO opera por ahora."
+                : searchFailed
+                ? "No pudimos buscar. Intenta de nuevo."
                 : "No encontramos lugares con ese nombre."}
             </p>
+            {searchFailed && !outOfCoverage && !outsideMexico && (
+              <button
+                type="button"
+                aria-label="Reintentar búsqueda"
+                onClick={() => handleSearch(searchQuery)}
+                className="block min-h-11 font-semibold text-[color:var(--brand-hi)] underline underline-offset-4"
+              >
+                Reintentar
+              </button>
+            )}
             {/* El escape usa el pin visible sin adjudicarle el texto no resuelto. */}
             {!outOfCoverage && !outsideMexico && (
               <button

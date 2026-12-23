@@ -141,9 +141,9 @@ async function comprobar(page: Page): Promise<Medida> {
 
 test("las dos graficas caben, van a escala y siguen a la ventana", async ({ page }) => {
   const { fechas } = await comprobar(page);
-  // Mes y dia, y ninguna fecha encima de la siguiente.
+  // Dia y mes, y ninguna fecha encima de la siguiente.
   expect(fechas.length).toBeGreaterThan(3);
-  for (const { texto } of fechas) expect(texto).toMatch(/^\d\d-\d\d$/);
+  for (const { texto } of fechas) expect(texto).toMatch(/^\d{1,2} (nov|dic)$/);
   for (const [lugar, fecha] of fechas.entries()) {
     if (lugar > 0) expect(fecha.left, `${fecha.texto} no pisa a la anterior`).toBeGreaterThanOrEqual(fechas[lugar - 1]!.right);
   }

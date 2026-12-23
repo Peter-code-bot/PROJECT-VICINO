@@ -11,7 +11,7 @@ import {
 import { mismoPunto, type AccionUbicacion } from "@/lib/geo/escritura-ubicacion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega, updateProductSchema } from "@vicino/shared";
+import { buscarCategorias, CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega, updateProductSchema } from "@vicino/shared";
 
 const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr: false });
 const ProductMediaCropper = dynamic(
@@ -39,7 +39,10 @@ import { generateVideoThumbnail } from "@/lib/video-thumbnail";
 import { prepareProductImage } from "@/lib/media/prepare-product-image";
 import { prepareProductVideo } from "@/lib/media/prepare-product-video";
 import { readStoredMedia } from "@/lib/media/read-stored-media";
-import { MAX_PRODUCT_MEDIA, IMAGE_OUTPUT_MAX_BYTES, VIDEO_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
+import { MAX_PRODUCT_MEDIA, IMAGE_OUTPUT_MAX_BYTES, VIDEO_MAX_SECONDS, VIDEO_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
+import { conTope, esTope } from "@/lib/auth/con-tope";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { reportarError } from "@/lib/observability/reportar";
 import { traducirError } from "@/lib/errores/traducir";
 import { toast } from "sonner";
@@ -101,6 +104,8 @@ export interface ProductInitialValues {
   galeria_imagenes: string[];
 }
 
+export interface UbicacionAnterior { lat: number; lng: number; etiqueta: string }
+
 interface ProductFormProps {
   userId: string;
   mode?: Mode;
@@ -108,6 +113,8 @@ interface ProductFormProps {
   sellerInactive?: boolean;
   /** Decimales de la rejilla aproximada que decide el servidor (VICINO_MAPA_RPC). */
   decimalesAproximada?: DecimalesRejilla;
+  /** La de su última publicación: se propone al publicar otra. */
+  ubicacionAnterior?: UbicacionAnterior;
 }
 
 /**
@@ -169,6 +176,19 @@ function laHora(hhmm: string): string {
 type ExistingMedia = { id: string; kind: "existing"; url: string; isVideo: boolean };
 type PendingMedia = { id: string; kind: "pending"; file: File; preview: string; isVideo: boolean; coverPreview?: string; };
 type MediaItem = ExistingMedia | PendingMedia;
+
+// Holgados para el archivo más pesado que se admite en una red lenta. Nada de esto se cancela: solo se deja de esperar.
+const TOPE_FOTO_MS = 90_000;
+const TOPE_VIDEO_MS = 240_000;
+const TOPE_GUARDAR_MS = 60_000;
+const TOPE_LIMPIEZA_MS = 10_000;
+
+/** Fotos y videos se cuentan aparte, y solo los que faltan por subir. */
+function avisoDeSubida(item: PendingMedia, porSubir: PendingMedia[]): string {
+  const nombre = item.isVideo ? "video" : "foto";
+  const iguales = porSubir.filter((otro) => otro.isVideo === item.isVideo);
+  return iguales.length > 1 ? `Subiendo ${nombre} ${iguales.indexOf(item) + 1} de ${iguales.length}` : `Subiendo ${nombre}`;
+}
 
 /** Item queued for cropping before being added to media[] */
 type CropQueueItem = { file: File; src: string; isVideo: boolean };
@@ -243,6 +263,8 @@ function SortableMediaItem({
     </div>
   );
 }
+
+const OTROS = CATEGORIES.find((c) => c.slug === "otros")!;
 
 // El schema exige exactamente una primaria. Cuando desaparece la que lo era
 // —al quitarla a mano o al descartarla por cambio de tipo— hay que promover
@@ -322,7 +344,7 @@ const OTRA_VERSION = {
   editar: "VICINO se actualizó mientras editabas y estos cambios ya no se pueden guardar. Copia lo que escribiste, actualiza la página y vuelve a hacerlos.",
 } as const;
 
-export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2 }: ProductFormProps) {
+export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2, ubicacionAnterior }: ProductFormProps) {
   const navigationId = useId();
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const router = useRouter();
@@ -331,6 +353,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const idPublicacionRef = useRef<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [progreso, setProgreso] = useState("");
+  const [preguntaSinFoto, setPreguntaSinFoto] = useState(false);
+  const sinFotoRespondidaRef = useRef(false);
   const [tipoSeleccionado, setTipoSeleccionado] = useState<"producto" | "servicio">(
     initialValues?.tipo ?? "producto",
   );
@@ -361,6 +386,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   // Solo una accion del vendedor sobre el mapa o el modo la enciende: abrir la
   // edicion y guardar el precio o las fotos deja la ubicacion como estaba.
   const [ubicacionTocada, setUbicacionTocada] = useState(false);
+  // Cuántas veces puso la anterior: el mapa solo lee su punto inicial al montarse.
+  const [vecesAnterior, setVecesAnterior] = useState(0);
+  const avisoUbicacionRef = useRef<HTMLParagraphElement>(null);
   const [precioNegociable, setPrecioNegociable] = useState(initialValues?.precio_negociable ?? false);
   const [modoPrecio, setModoPrecio] = useState(initialValues?.modo_precio ?? "precio");
   const [allowAppointments, setAllowAppointments] = useState(initialValues?.allow_appointments ?? false);
@@ -392,6 +420,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const objectUrlsRef = useRef(new Set<string>());
   const uploadPathsRef = useRef(new Map<File, string>());
   const uploadedRef = useRef(new Map<File, string>());
+  /** Por ruta: subidas que vencieron su tope y siguen vivas. Se cumplen solo si terminan bien. */
+  const subidasTardiasRef = useRef(new Map<string, Promise<{ error: null }>>());
   const newPathsRef = useRef(new Set<string>());
   const uncertainSavePathsRef = useRef(new Set<string>());
   // Un envio sin respuesta pudo quedar guardado, y el tipo no cambia despues de publicar.
@@ -582,25 +612,63 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   async function cleanupNewUploads() {
     const paths = [...newPathsRef.current].filter(path => !uncertainSavePathsRef.current.has(path));
     if (!paths.length) return;
-    const { error } = await createClient().storage.from("product-media").remove(paths);
-    if (error) { console.warn("Could not clean new media uploads", error.message); return; }
-    paths.forEach(path => newPathsRef.current.delete(path));
-    for (const file of uploadedRef.current.keys()) {
-      const path = uploadPathsRef.current.get(file);
-      if (path && paths.includes(path)) uploadedRef.current.delete(file);
+    let confirmada = false;
+    try {
+      const { error } = await conTope(createClient().storage.from("product-media").remove(paths), TOPE_LIMPIEZA_MS);
+      if (error) console.warn("Could not clean new media uploads", error.message);
+      else confirmada = true;
+    } catch (error) { console.warn("Could not clean new media uploads", error); }
+    if (confirmada) paths.forEach(path => newPathsRef.current.delete(path));
+    paths.forEach(path => subidasTardiasRef.current.delete(path));
+    for (const [file, path] of [...uploadPathsRef.current]) {
+      if (!paths.includes(path)) continue;
+      uploadedRef.current.delete(file);
+      // Un borrado sin confirmar puede llegar tarde: el siguiente intento sube a otra ruta,
+      // para que no se lleve la foto ya publicada.
+      if (!confirmada) uploadPathsRef.current.delete(file);
     }
+  }
+
+  /** Sin portada también se publica: un fallo aquí no detiene el envío. */
+  async function subirPortada(video: File) {
+    const path = uploadPathsRef.current.get(video);
+    if (!path) return;
+    const thumbPath = path.replace(/\.[^.]+$/, "_thumb.jpg");
+    if (newPathsRef.current.has(thumbPath)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const thumb = await Promise.race([
+        pendingThumbsRef.current.get(video) ?? Promise.resolve(null),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 8000); }),
+      ]);
+      if (thumb) {
+        const bucket = createClient().storage.from("product-media");
+        const { error: thumbError } = await conTope(bucket.upload(thumbPath, thumb, { contentType: "image/jpeg", cacheControl: CACHE_INMUTABLE }));
+        if (!thumbError) newPathsRef.current.add(thumbPath);
+        else console.warn("Video thumbnail upload failed", thumbError.message);
+      }
+    } catch (error) {
+      reportarError(error, { tags: { action: "productForm", step: "video_thumbnail" }, level: "warning" });
+    } finally { clearTimeout(timer); }
   }
 
   async function uploadMediaAndBuildGallery(): Promise<string[]> {
     setUploading(true);
     const bucket = createClient().storage.from("product-media");
     const finalUrls: string[] = [];
+    const porSubir = media.filter((item): item is PendingMedia => item.kind === "pending" && !uploadedRef.current.has(item.file));
+    let vencioUnaSubida = false;
     try {
       // Sequential upload bounds memory/network pressure and lets cleanup wait for every completed write.
       for (const item of media) {
         if (item.kind === "existing") { finalUrls.push(item.url); continue; }
         const cached = uploadedRef.current.get(item.file);
-        if (cached) { finalUrls.push(cached); continue; }
+        if (cached) {
+          // Si terminó después del tope, su portada quedó pendiente.
+          if (item.isVideo) await subirPortada(item.file);
+          finalUrls.push(cached);
+          continue;
+        }
         const limit = item.isVideo ? VIDEO_OUTPUT_MAX_BYTES : IMAGE_OUTPUT_MAX_BYTES;
         if (item.file.size > limit) throw new Error("El archivo preparado supera el límite de publicación. Vuelve a seleccionarlo.");
         let path = uploadPathsRef.current.get(item.file);
@@ -609,14 +677,35 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           path = `${userId}/${crypto.randomUUID()}.${extension}`;
           uploadPathsRef.current.set(item.file, path);
         }
+        setProgreso(avisoDeSubida(item, porSubir));
+        const tope = item.isVideo ? TOPE_VIDEO_MS : TOPE_FOTO_MS;
+        const { data } = bucket.getPublicUrl(path);
+        const anotar = () => {
+          newPathsRef.current.add(path);
+          uploadedRef.current.set(item.file, data.publicUrl);
+        };
         // Storage deliberately grants no UPDATE. Recover a lost response by
         // comparing bytes at this File's UUID; never overwrite an existing object.
-        const { error: uploadError } = await bucket.upload(path, item.file, { cacheControl: CACHE_INMUTABLE, contentType: item.file.type });
+        const subida = bucket.upload(path, item.file, { cacheControl: CACHE_INMUTABLE, contentType: item.file.type });
+        const tardia = subidasTardiasRef.current.get(path);
+        const { error: uploadError } = await conTope(tardia ? Promise.race([subida, tardia]) : subida, tope).catch((err: unknown) => {
+          if (!esTope(err)) throw err;
+          vencioUnaSubida = true;
+          // La petición no se puede cancelar. Si termina bien después, el reintento no la sube otra vez.
+          const termina = new Promise<{ error: null }>((bien) => {
+            void subida.then(({ error }) => { if (!error) { anotar(); bien({ error: null }); } }, () => {});
+          });
+          subidasTardiasRef.current.set(path, tardia ? Promise.race([tardia, termina]) : termina);
+          throw new Error(`${item.isVideo ? "Un video" : "Una foto"} tardó demasiado en subir. Revisa tu conexión y vuelve a tocar «${mode === "edit" ? "Guardar" : "Publicar"}»: lo que escribiste y tus fotos siguen aquí.`);
+        });
         if (uploadError) {
           const duplicate = uploadError.statusCode === "409" || uploadError.statusCode === "400" && /already exists/i.test(uploadError.message);
           if (!duplicate) throw new Error("No pudimos subir uno de los archivos. Inténtalo de nuevo.");
-          const { data: previous } = bucket.getPublicUrl(path);
-          const stored = await readStoredMedia(previous.publicUrl, limit);
+          const stored = await readStoredMedia(data.publicUrl, limit, fetch, tope).catch((err: unknown) => {
+            // Ya está en el almacén y no se pudo comparar: es la red, no el archivo.
+            vencioUnaSubida = true;
+            throw err;
+          });
           const [expected, actual] = await Promise.all([
             crypto.subtle.digest("SHA-256", await item.file.arrayBuffer()),
             crypto.subtle.digest("SHA-256", await stored.arrayBuffer()),
@@ -625,31 +714,15 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             throw new Error("El archivo guardado no coincide. Vuelve a seleccionar la foto o video.");
           }
         }
-        newPathsRef.current.add(path);
-        const { data } = bucket.getPublicUrl(path);
-        uploadedRef.current.set(item.file, data.publicUrl);
+        anotar();
         finalUrls.push(data.publicUrl);
-        if (item.isVideo) {
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          try {
-            const thumb = await Promise.race([
-              pendingThumbsRef.current.get(item.file) ?? Promise.resolve(null),
-              new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 8000); }),
-            ]);
-            if (thumb) {
-              const thumbPath = path.replace(/\.[^.]+$/, "_thumb.jpg");
-              const { error: thumbError } = await bucket.upload(thumbPath, thumb, { contentType: "image/jpeg", cacheControl: CACHE_INMUTABLE });
-              if (!thumbError) newPathsRef.current.add(thumbPath);
-              else console.warn("Video thumbnail upload failed", thumbError.message);
-            }
-          } catch (error) {
-            reportarError(error, { tags: { action: "productForm", step: "video_thumbnail" }, level: "warning" });
-          } finally { clearTimeout(timer); }
-        }
+        if (item.isVideo) await subirPortada(item.file);
       }
       return finalUrls;
     } catch (error) {
-      await cleanupNewUploads();
+      setProgreso("");
+      // Con una subida lenta, lo que ya llegó se queda: el reintento sigue desde ahí.
+      if (!vencioUnaSubida) await cleanupNewUploads();
       throw error;
     } finally { setUploading(false); }
   }
@@ -686,7 +759,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     // La ventana de disponibilidad tiene que dar para al menos una cita.
     // Sin esto se guarda un rango invalido (ej. 12:00 a.m. a 12:00 a.m.) y
     // el calendario resultante no ofrece ni un horario, sin avisar nada.
-    if (allowAppointments) {
+    if (tipoSeleccionado === "servicio" && allowAppointments) {
       const [startH = 0, startM = 0] = apptStart.split(":").map(Number);
       const [endH = 0, endM = 0] = apptEnd.split(":").map(Number);
       const startMinutes = startH * 60 + startM;
@@ -701,11 +774,22 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     return null;
   }
 
+  function liberarEnvio() {
+    setLoading(false);
+    setProgreso("");
+    submittingRef.current = false;
+  }
+
   async function handleSubmit(formData: FormData) {
     if (submittingRef.current || preparationRef.current || cropperOpen) return;
     const validationError = validarAntesDeEnviar() ?? rechazoDeLosCampos(formData, mode);
     if (validationError) {
       setError(validationError);
+      setLoading(false);
+      return;
+    }
+    if (mode === "create" && media.length === 0 && !sinFotoRespondidaRef.current) {
+      setPreguntaSinFoto(true);
       setLoading(false);
       return;
     }
@@ -719,6 +803,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     let saveStarted = false;
     try {
       const finalUrls = await uploadMediaAndBuildGallery();
+      setProgreso("Guardando…");
       formData.set("imagen_principal", finalUrls[0] ?? "");
       formData.set("galeria_imagenes", JSON.stringify(finalUrls));
 
@@ -733,12 +818,11 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         formData.set("removed_urls", JSON.stringify(removedUrls));
 
         saveStarted = true;
-        const result = await updateProductFull(initialValues.id, formData);
+        const result = await conTope(updateProductFull(initialValues.id, formData), TOPE_GUARDAR_MS);
         if (result?.error) {
           await cleanupNewUploads();
           setError(result.error);
-          setLoading(false);
-          submittingRef.current = false;
+          liberarEnvio();
         }
         // El guardado confirmado vuelve al perfil con la cuadricula visible.
       } else {
@@ -749,12 +833,11 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         idPublicacionRef.current ??= crypto.randomUUID();
         formData.set("publicacion_id", idPublicacionRef.current);
         saveStarted = true;
-        const result = await createProduct(formData);
+        const result = await conTope(createProduct(formData), TOPE_GUARDAR_MS);
         if (result?.error) {
           await cleanupNewUploads();
           setError(result.error);
-          setLoading(false);
-          submittingRef.current = false;
+          liberarEnvio();
         }
       }
     } catch (err) {
@@ -766,7 +849,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           ? OTRA_VERSION.editar
           : respuestaPerdida ? OTRA_VERSION.crearConDuda : OTRA_VERSION.crear);
       } else if (saveStarted) {
-        // A lost action response may hide a committed row. Preserve its files across later retries too.
+        // A lost or late action response may hide a committed row. Preserve its files across later retries too.
         newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
         setRespuestaPerdida(true);
         setError(mode === "edit"
@@ -775,8 +858,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       } else {
         setError(traducirError(err, "No se pudo guardar la publicación. Revisa tu conexión e intenta de nuevo.", (e) => reportarError(e, { tags: { action: "productForm", step: "submit" } })));
       }
-      setLoading(false);
-      submittingRef.current = false;
+      liberarEnvio();
     }
   }
 
@@ -790,7 +872,22 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
    */
   function enviarFormulario(form: HTMLFormElement) {
     const formData = new FormData(form);
-    startTransition(async () => { await handleSubmit(formData); });
+    startTransition(async () => {
+      // Lo que cambia antes del primer await no se pinta hasta que termina la transición entera.
+      await null;
+      await handleSubmit(formData);
+    });
+  }
+
+  function responderSinFoto(publicar: boolean) {
+    if (publicar) sinFotoRespondidaRef.current = true;
+    setPreguntaSinFoto(false);
+    if (!publicar) {
+      openMediaPicker();
+    } else if (formRef.current) {
+      setLoading(true);
+      enviarFormulario(formRef.current);
+    }
   }
 
   const isEdit = mode === "edit";
@@ -802,6 +899,32 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   // navegador elige la primera y guardar otro cambio la reescribe.
   const entregaGuardada = initialValues?.tipo_entrega ?? "punto_encuentro";
   const conservarEntrega = isEdit && !opcionesDeEntrega.some((o) => o.value === entregaGuardada);
+
+  function cambiarTipo(tipo: "producto" | "servicio") {
+    setTipoSeleccionado(tipo);
+    // "Reservación" solo existe para servicios; al cambiar a
+    // producto la opcion desaparece del select y el estado
+    // quedaria apuntando a un value inexistente.
+    if (tipo === "producto" && modoPrecio === "reservacion") setModoPrecio("precio");
+    setCategories((prev) => filterCategoriesByTipo(prev, tipo));
+  }
+
+  const tipoFijo = isEdit || respuestaPerdida;
+  const otroTipo = tipoSeleccionado === "producto" ? "servicio" : "producto";
+  // Con algo escrito se busca en los dos tipos: quien renta un cuarto no sabe que cuenta como servicio.
+  const gruposDeCategorias = categorySearch.trim() && !tipoFijo
+    ? [tipoSeleccionado, otroTipo, "otro"]
+    : [tipoSeleccionado, "otro"];
+  const categoriasEncontradas = buscarCategorias(categorySearch).filter((c) => gruposDeCategorias.includes(c.type));
+  const yaElegida = (slug: string) => categories.some((sel) => sel.slug === slug);
+
+  function agregarCategoria({ slug, type }: (typeof CATEGORIES)[number]) {
+    if (type !== "otro" && type !== tipoSeleccionado) cambiarTipo(type);
+    // La primera categoria seleccionada se marca como principal.
+    setCategories((prev) => ensureOnePrimary([...prev, { slug, is_primary: false }]));
+    setCategoryOpen(false);
+    setCategorySearch("");
+  }
 
   function handleVolver() {
     const fromParam =
@@ -850,7 +973,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             aria-label={isEdit ? "Volver a mis publicaciones" : "Volver"}
           />
           <h1 className="min-w-0 flex-1 font-heading text-xl font-bold text-[color:var(--fg)]">
-            {isEdit ? "Editar publicación" : "Publicar producto"}
+            {isEdit ? "Editar publicación" : "Nueva publicación"}
           </h1>
           <button
             type="button"
@@ -889,6 +1012,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             )}
           </button>
         </div>
+        {/* Al editar, el botón ya dice «Guardando…»: ahí solo se anuncia. */}
+        <p role="status" className={progreso && (uploading || !isEdit) ? "mt-2 text-right text-sm text-[color:var(--fg-muted)]" : "sr-only"}>
+          {progreso}
+        </p>
         {error && (
           <div role="alert" className="mt-3 rounded-xl bg-[rgba(255,59,48,0.10)] p-4 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.30)]">
             <p className="flex items-center gap-2 font-semibold">
@@ -913,7 +1040,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             Tu perfil de vendedor está inactivo
           </p>
           <p className="text-[color:var(--fg-muted)]">
-            Para publicar productos, necesitas activar el modo vendedor en{" "}
+            Para publicar, necesitas activar el modo vendedor en{" "}
             <Link
               href="/perfil"
               className="font-semibold text-[color:var(--brand-hi)] underline transition-colors hover:text-[color:var(--brand)]"
@@ -939,7 +1066,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         className="rounded-3xl product-card-custom p-6 md:p-8 space-y-6 animate-scale-in"
       >
       {/* Tipo Toggle / Locked Display */}
-      {isEdit || respuestaPerdida ? (
+      {tipoFijo ? (
         <div className="space-y-3 pb-4 border-b border-border/40">
           <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground/80">Tipo de publicación</label>
           <div className="flex items-center gap-3 rounded-2xl product-card-custom p-4">
@@ -971,14 +1098,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 name="tipo"
                 value="producto"
                 checked={tipoSeleccionado === "producto"}
-                onChange={() => {
-                  setTipoSeleccionado("producto");
-                  // "Reservación" solo existe para servicios; al cambiar a
-                  // producto la opcion desaparece del select y el estado
-                  // quedaria apuntando a un value inexistente.
-                  if (modoPrecio === "reservacion") setModoPrecio("precio");
-                  setCategories((prev) => filterCategoriesByTipo(prev, "producto"));
-                }}
+                onChange={() => cambiarTipo("producto")}
                 className="peer sr-only"
               />
               <div className={cn(
@@ -1003,10 +1123,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 name="tipo"
                 value="servicio"
                 checked={tipoSeleccionado === "servicio"}
-                onChange={() => {
-                  setTipoSeleccionado("servicio");
-                  setCategories((prev) => filterCategoriesByTipo(prev, "servicio"));
-                }}
+                onChange={() => cambiarTipo("servicio")}
                 className="peer sr-only"
               />
               <div className={cn(
@@ -1296,38 +1413,21 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 </div>
               </div>
               <div className="overflow-y-auto max-h-48 p-1">
-                {[tipoSeleccionado, "otro"].map((type) => {
+                {gruposDeCategorias.map((type) => {
                   const label = type === "producto" ? "Productos" : type === "servicio" ? "Servicios" : "Otros";
-                  const cats = CATEGORIES.filter((c) =>
-                    c.type === type
-                    && !c.hidden_in_form
-                    && !categories.some((sel) => sel.slug === c.slug)
-                    && (
-                      // Se busca tambien en los ejemplos. Sin esto, teclear
-                      // "gomitas" no devolvia nada aunque "Dulces y Postres"
-                      // estuviera ahi: el vendedor no busca el nombre del
-                      // cajon, busca su producto.
-                      c.name.toLowerCase().includes(categorySearch.toLowerCase())
-                      || c.ejemplos.toLowerCase().includes(categorySearch.toLowerCase())
-                    )
-                  );
+                  const cats = categoriasEncontradas.filter((c) => c.type === type && !yaElegida(c.slug));
                   if (cats.length === 0) return null;
                   return (
                     <div key={type}>
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50 px-3 py-1.5">{label}</p>
+                      {type === otroTipo && (
+                        <p className="px-3 pb-1.5 text-xs text-muted-foreground">Tu publicación será un {otroTipo}.</p>
+                      )}
                       {cats.map(cat => (
                         <button
                           key={cat.slug}
                           type="button"
-                          onClick={() => {
-                            setCategories((prev) => {
-                              // La primera categoria seleccionada se marca como principal.
-                              const isFirst = prev.length === 0;
-                              return [...prev, { slug: cat.slug, is_primary: isFirst }];
-                            });
-                            setCategoryOpen(false);
-                            setCategorySearch("");
-                          }}
+                          onClick={() => agregarCategoria(cat)}
                           className="w-full text-left px-3 py-2 rounded-lg transition-colors hover:bg-[color:var(--bg-elev-2)]"
                         >
                           <span className="block text-sm">{cat.name}</span>
@@ -1339,6 +1439,22 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                     </div>
                   );
                 })}
+                {categoriasEncontradas.every((c) => yaElegida(c.slug)) && (
+                  <div className="px-3 py-2">
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {categoriasEncontradas.length > 0 ? "Ya la elegiste." : "No la encontramos."}
+                    </p>
+                    {categoriasEncontradas.length === 0 && !yaElegida(OTROS.slug) && (
+                      <button
+                        type="button"
+                        onClick={() => agregarCategoria(OTROS)}
+                        className="mt-1 min-h-11 text-sm font-semibold text-[color:var(--brand-hi)]"
+                      >
+                        Elegir «Otros»
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1428,12 +1544,36 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <input type="hidden" name="ubicacion" value={locationData.address} />
         <input type="hidden" name="ubicacion_lat" value={locationData.lat || ""} />
         <input type="hidden" name="ubicacion_lng" value={locationData.lng || ""} />
-        {!isEdit && <p className="text-xs text-muted-foreground">Elige en el mapa dónde realizarás la entrega.</p>}
+        {!isEdit && (
+          <p ref={avisoUbicacionRef} tabIndex={-1} className="text-xs text-muted-foreground" aria-live="polite">
+            {vecesAnterior > 0 && hayPunto && mismoPunto(puntoActual, ubicacionAnterior ?? null)
+              ? "Pusimos la ubicación de tu última publicación. Si esta es en otro lugar, cámbiala aquí."
+              : "Elige en el mapa dónde realizarás la entrega."}
+          </p>
+        )}
+        {/* Se ofrece en vez de ponerse sola: «Publicar» está siempre a la vista y el mapa no. */}
+        {!isEdit && ubicacionAnterior && !hayPunto && (
+          <button
+            type="button"
+            onClick={() => {
+              setLocationCleared(false);
+              setLocationData({ lat: ubicacionAnterior.lat, lng: ubicacionAnterior.lng, address: ubicacionAnterior.etiqueta });
+              setVecesAnterior((veces) => veces + 1);
+              // El botón se va al tocarlo: sin esto, el teclado volvía al principio de la página.
+              avisoUbicacionRef.current?.focus();
+            }}
+            className="min-h-11 w-full rounded-xl product-card-btn px-4 py-2 text-left text-sm font-medium text-foreground"
+          >
+            Usar la ubicación de tu última publicación
+            <span className="block text-xs font-normal text-muted-foreground"> {ubicacionAnterior.etiqueta}</span>
+          </button>
+        )}
         <DeliveryMap
+          key={vecesAnterior}
           showMapInitially
-          initialLat={initialValues?.ubicacion_lat ?? undefined}
-          initialLng={initialValues?.ubicacion_lng ?? undefined}
-          initialAddress={initialValues?.ubicacion ?? undefined}
+          initialLat={(vecesAnterior > 0 ? ubicacionAnterior?.lat : initialValues?.ubicacion_lat) ?? undefined}
+          initialLng={(vecesAnterior > 0 ? ubicacionAnterior?.lng : initialValues?.ubicacion_lng) ?? undefined}
+          initialAddress={(vecesAnterior > 0 ? ubicacionAnterior?.etiqueta : initialValues?.ubicacion) ?? undefined}
           precision={precision}
           decimalesAproximada={decimalesAproximada}
           controlEntreBuscadorYMapa={puedeConservarExacta ? (
@@ -1491,6 +1631,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <label className="text-sm font-medium text-foreground/80">
           Fotos y videos
         </label>
+        <p className="text-xs text-muted-foreground">
+          {`Hasta ${MAX_PRODUCT_MEDIA} fotos y videos en total. Cada video, de máximo ${VIDEO_MAX_SECONDS} segundos.`}
+        </p>
         <p role="status" className={mediaLimitExceeded ? "text-sm text-muted-foreground" : "sr-only"}>
           {mediaLimitExceeded && `Máximo ${MAX_PRODUCT_MEDIA} archivos entre fotos y videos`}
         </p>
@@ -1546,6 +1689,19 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         onCropComplete={handleCropResult}
       />
     </form>
+
+      <Dialog open={preguntaSinFoto} onOpenChange={setPreguntaSinFoto}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-sm" showClose={false}>
+          <DialogHeader>
+            <DialogTitle>¿Publicar sin foto?</DialogTitle>
+            <DialogDescription>También puedes agregarla después, al editar tu publicación.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="secondary" size="lg" onClick={() => responderSinFoto(true)}>Publicar así</Button>
+            <Button type="button" size="lg" onClick={() => responderSinFoto(false)}>Agregar foto</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

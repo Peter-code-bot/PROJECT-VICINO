@@ -10,7 +10,7 @@ import { useBlockUser } from "@/lib/moderation/use-block-user";
 /** Lo que sigue a «Reportar» en el menu. */
 const PALABRA_DEL_MENU: Record<ReportTargetType, string> = {
   ...REPORT_TARGET_LABELS,
-  listing: "este producto",
+  listing: "esta publicación",
 };
 
 interface ReportMenuButtonProps {

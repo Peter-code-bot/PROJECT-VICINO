@@ -4,7 +4,7 @@ import Link from "@/components/auth/auth-link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Edit3, Eye, MessageCircle, ShoppingBag } from "lucide-react";
 import { registrarToqueCompra } from "@/lib/atribucion/compra-panel-captura";
-import { enlaceAlChat } from "@/lib/chat/entrada-chat";
+import { enlaceAlChat, textoDeCompra } from "@/lib/chat/entrada-chat";
 
 interface StickyCtaProps {
   /**
@@ -19,6 +19,7 @@ interface StickyCtaProps {
   isOwner: boolean;
   hasSession: boolean;
   estatus?: string | null;
+  tipo?: string | null;
 }
 
 const SHELL =
@@ -32,6 +33,7 @@ export function StickyCta({
   isOwner,
   hasSession,
   estatus,
+  tipo,
 }: StickyCtaProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -84,7 +86,7 @@ export function StickyCta({
           className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3 text-sm font-semibold text-white transition-transform active:scale-95"
         >
           <Edit3 className="h-4 w-4" />
-          Editar producto
+          Editar publicación
         </Link>
       </div>
     );
@@ -105,7 +107,7 @@ export function StickyCta({
           className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3 text-sm font-semibold text-white transition-transform active:scale-95"
         >
           <ShoppingBag className="h-4 w-4" />
-          Quiero comprarlo
+          {textoDeCompra(tipo)}
         </Link>
       </div>
     );
@@ -145,7 +147,7 @@ export function StickyCta({
         className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3 text-sm font-semibold text-white transition-transform active:scale-95"
       >
         <ShoppingBag className="h-4 w-4" />
-        Quiero comprarlo
+        {textoDeCompra(tipo)}
       </Link>
     </div>
   );

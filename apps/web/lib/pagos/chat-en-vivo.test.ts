@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buscarElementos, buscarPorProp, cargarReal } from "../pruebas/cargar-real";
+import { MENSAJE_OTRA_VERSION } from "../sin-lanzar";
 
 type Modulo = typeof import("../../app/(marketplace)/chat/[id]/chat-window");
 type Props = Parameters<Modulo["ChatWindow"]>[0];
@@ -25,7 +26,7 @@ const mensaje = (message_type: string, texto: string): Mensaje => ({
 });
 
 /** La pantalla real del chat con su suscripcion en vivo corriendo; `llega` hace de Supabase Realtime. */
-async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | null; operations?: object[] } = { error: null }, porVenta = new Map<string, object>()) {
+async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | null; operations?: object[] } = { error: null }, porVenta = new Map<string, object>(), anteriores: { error?: string } = {}) {
   const oyentes: Array<{ evento: string; tabla: string; cb: (cambio: Cambio) => void }> = [];
   const lecturas = { pagos: 0, operaciones: 0 };
   const memoria: unknown[] = [];
@@ -61,7 +62,7 @@ async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | nu
         useTransition: () => [false, (fn: () => unknown) => void fn()],
       },
       "next/navigation": { useRouter: () => ({ refresh: nada }) },
-      "@/hooks/use-infinite-cursor": { useInfiniteCursor: () => ({ items: iniciales, appendLive: nada, removeItem: nada, setItems: nada, loadMore: nada }) },
+      "@/hooks/use-infinite-cursor": { useInfiniteCursor: () => ({ items: iniciales, appendLive: nada, removeItem: nada, setItems: nada, loadMore: nada, ...anteriores }) },
       "@/hooks/use-deferred-sales": { useDeferredSales: () => ({ sales: [], status: "ready", updateLive: nada, applySnapshot: nada, failed: nada }) },
       "@/hooks/use-chat-operations": { useChatOperations: () => ({ operations: [], history: [], nextCursor: null, ...ventas, refresh: () => { lecturas.operaciones++; } }) },
       "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ porVenta, vuelta: 7, refrescar: () => { lecturas.pagos++; } }) },
@@ -85,7 +86,7 @@ async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | nu
       // La primera reconciliacion se queda en camino: aqui solo interesa lo que llega en vivo.
       "@/lib/realtime/reconciliar-chat": { reconciliarChat: () => new Promise(nada), recuperarVentasChat: async () => [], fusionarMensajes: (previos: unknown) => previos, ultimoConfirmado: () => null },
     },
-    aislarEntrada: { reales: ["@/lib/pagos/oferta", "@/lib/pagos/flag", "@/components/pagos/aviso-de-pago", "@/lib/chat/texto-devuelto", "@/lib/utils"] },
+    aislarEntrada: { reales: ["@/lib/pagos/oferta", "@/lib/pagos/flag", "@/components/pagos/aviso-de-pago", "@/lib/chat/envio-sin-confirmar", "@/lib/utils"] },
   });
   const pintar = () => {
     turno = 0;
@@ -112,6 +113,12 @@ test("cuando la venta cambia se vuelve a leer su pago: al crear la orden el vend
   const chat = await abrirChat();
   await chat.llega("sale_confirmations", "UPDATE", { new: { id: "v1", status: "pending_confirmation", modo_cobro: "protegido" } });
   assert.deepEqual(chat.lecturas, { pagos: 1, operaciones: 1 });
+});
+
+test("si los mensajes anteriores no cargan porque VICINO se actualizó, el chat ofrece actualizar", async () => {
+  const chat = await abrirChat([], { error: null }, new Map(), { error: MENSAJE_OTRA_VERSION });
+  assert.equal(buscarPorProp(chat.pintar(), "mensaje", MENSAJE_OTRA_VERSION).length, 1);
+  assert.deepEqual(buscarPorProp((await abrirChat()).pintar(), "mensaje", MENSAJE_OTRA_VERSION), []);
 });
 
 test("cualquier aviso de pago vuelve a leer la tarjeta; un mensaje de una persona no", async () => {

@@ -32,6 +32,9 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { toast } from "sonner";
+import { avisarError } from "@/lib/avisar-error";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
+import { conTope } from "@/lib/auth/con-tope";
 import { updateProductsOrder } from "./actions";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
@@ -265,8 +268,15 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
   const handleSaveOrder = async () => {
     setIsSaving(true);
     const updates = localProducts.map((p, index) => ({ id: p.id, sort_order: index }));
-    const res = await updateProductsOrder(updates);
-    setIsSaving(false);
+    let res: Awaited<ReturnType<typeof updateProductsOrder>>;
+    try {
+      res = await conTope(updateProductsOrder(updates));
+    } catch (error) {
+      avisarError(avisoDeCorte(error, "No pudimos confirmar si se guardó el orden. Revisa tu conexión y vuelve a tocar «Guardar»."));
+      return;
+    } finally {
+      setIsSaving(false);
+    }
     if (res?.error) {
       // Salir de edición aquí dejaba el orden arrastrado pintado en pantalla sin
       // haberse guardado: localProducts es estado local y no se re-sincroniza
@@ -345,13 +355,13 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
               <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl product-card-custom">
                 <span className="text-2xl">📦</span>
               </div>
-              <p className="text-sm text-[color:var(--fg-muted)]">Sin productos publicados</p>
+              <p className="text-sm text-[color:var(--fg-muted)]">Sin publicaciones</p>
               {isVendedor && (
                 <Link
                   href="/vender?from=/perfil"
                   className="mt-3 inline-block text-sm font-semibold text-[color:var(--fg)] hover:opacity-80"
                 >
-                  Publicar mi primer producto →
+                  Hacer mi primera publicación →
                 </Link>
               )}
             </div>

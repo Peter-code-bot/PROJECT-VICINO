@@ -40,6 +40,12 @@ const ENTER_BY_SIDE: Record<Side, { hidden: string; visible: string }> = {
   },
 };
 
+const ENFOCABLES =
+  'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]';
+
+/** Lo que puede quedar encima de la hoja: otra hoja, un dialogo o un menu. */
+const CAPAS = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-modal-open="true"]';
+
 export function BottomSheet({
   open,
   onClose,
@@ -53,6 +59,8 @@ export function BottomSheet({
   const [mounted, setMounted] = useState(open);
   const [entered, setEntered] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const cuerpoRef = useRef<HTMLDivElement>(null);
 
   useBodyScrollLock(mounted);
 
@@ -83,6 +91,35 @@ export function BottomSheet({
     };
   }, [mounted]);
 
+  // Tab da la vuelta dentro de la hoja. Las capas que ya estaban al montarla van
+  // debajo; si aparece otra, va encima y lleva su propio foco.
+  useEffect(() => {
+    if (!mounted) return;
+    const debajo = new Set(document.querySelectorAll(CAPAS));
+    function handleTab(e: KeyboardEvent) {
+      const panel = panelRef.current;
+      if (e.key !== "Tab" || e.defaultPrevented || !panel) return;
+      if (Array.from(document.querySelectorAll(CAPAS)).some((capa) => !debajo.has(capa))) return;
+      const enfocables = Array.from(panel.querySelectorAll<HTMLElement>(ENFOCABLES)).filter(
+        (elemento) => elemento.getClientRects().length > 0,
+      );
+      // Una lista larga sin botones tambien recibe el foco: es lo que deja recorrerla con las flechas.
+      const cuerpo = cuerpoRef.current;
+      if (enfocables.length === 1 && cuerpo && cuerpo.scrollHeight > cuerpo.clientHeight) {
+        e.preventDefault();
+        (document.activeElement === cuerpo ? enfocables[0] : cuerpo)?.focus();
+        return;
+      }
+      const orilla = e.shiftKey ? enfocables[0] : enfocables.at(-1);
+      const vuelta = e.shiftKey ? enfocables.at(-1) : enfocables[0];
+      if (document.activeElement !== orilla && panel.contains(document.activeElement)) return;
+      e.preventDefault();
+      vuelta?.focus();
+    }
+    document.addEventListener("keydown", handleTab);
+    return () => document.removeEventListener("keydown", handleTab);
+  }, [mounted]);
+
   useEffect(() => {
     if (!mounted) return;
     function handleEscape(e: KeyboardEvent) {
@@ -111,6 +148,7 @@ export function BottomSheet({
         )}
       />
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={ariaLabel ?? title ?? "Hoja modal"}
@@ -136,6 +174,7 @@ export function BottomSheet({
           </button>
         </div>
         <div
+          ref={cuerpoRef}
           className={cn(
             "flex-1 overflow-y-auto px-4 py-4",
             side === "bottom" && "pb-[calc(env(safe-area-inset-bottom)_+_1.5rem)]",
