@@ -27,6 +27,7 @@ import {
   enforce,
   enforceStrict,
   entrarIpRateLimit,
+  GASTO_DE_EXISTENTE,
   getClientIp,
   otpResendIpRateLimit,
   otpResendRateLimit,
@@ -108,7 +109,8 @@ export async function signUp(email: string, password: string, fullName: string, 
   if (!parsed.success) return { estado: "error", error: parsed.error.issues[0]?.message ?? "Revisa los datos de registro.", invalidInput: true };
 
   // La red primero: quien ya llego a su tope no gasta el cupo de otros correos.
-  const porIp = await enforceStrict(registroIpRateLimit, `auth:signup:${getClientIp(await headers())}`);
+  const red = `auth:signup:${getClientIp(await headers())}`;
+  const porIp = await enforceStrict(registroIpRateLimit, red);
   const rate = porIp.ok ? await enforceStrict(authRateLimit, cubetaPorCorreo("auth:signup", parsed.data.email)) : porIp;
   if (!rate.ok) {
     if (rate.sinFreno) avisarRegistroDetenido("contador");
@@ -155,7 +157,10 @@ export async function signUp(email: string, password: string, fullName: string, 
     try {
       const { data: existe, error: lookupError } = await createAdminClient().rpc("registration_email_exists", { p_email: parsed.data.email });
       if (lookupError || typeof existe !== "boolean") throw new Error("sin respuesta");
-      if (existe) return { estado: "existente", hasSession: false };
+      if (existe) {
+        await enforceStrict(registroIpRateLimit, red, GASTO_DE_EXISTENTE);
+        return { estado: "existente", hasSession: false };
+      }
     } catch {
       avisarRegistroDetenido("correo");
       return { estado: "error", error: "No pudimos comprobar el correo. Intenta de nuevo." };

@@ -115,8 +115,10 @@ export const authRateLimit = makeLimiter("15 m", 5, "rl:auth");
 // prueba una contraseña contra muchos correos.
 export const entrarIpRateLimit = makeLimiter("15 m", 40, "rl:entrar-ip");
 // Registrarse: 30 es un grupo entero haciendo su cuenta a la vez. Menos que
-// entrar porque cada alta manda un correo.
+// entrar porque cada alta manda un correo. Si la respuesta es que ese correo ya
+// tiene cuenta, el intento gasta GASTO_DE_EXISTENTE mas: caben cinco.
 export const registroIpRateLimit = makeLimiter("15 m", 30, "rl:registro-ip");
+export const GASTO_DE_EXISTENTE = 5;
 // Recuperar la contraseña: 20, contando pedir el enlace y poner la nueva. La
 // olvida menos gente de la que entra.
 export const recuperarIpRateLimit = makeLimiter("15 m", 20, "rl:recuperar-ip");
@@ -370,11 +372,11 @@ export async function enforce(
 }
 
 /** Duplicate-email lookup must never run without a working throttle. */
-export async function enforceStrict(limit: Ratelimit | null, identifier: string): Promise<EnforceResult> {
+export async function enforceStrict(limit: Ratelimit | null, identifier: string, gasto = 1): Promise<EnforceResult> {
   const cerrado = { ok: false, error: "No pudimos comprobar el correo. Intenta de nuevo más tarde.", sinFreno: true } as const;
   if (!limit) return cerrado;
   try {
-    const { success, reason, reset } = await limit.limit(identifier);
+    const { success, reason, reset } = await limit.limit(identifier, { rate: gasto });
     if (reason === "timeout") return cerrado;
     return success ? { ok: true } : alTope(reset);
   } catch {

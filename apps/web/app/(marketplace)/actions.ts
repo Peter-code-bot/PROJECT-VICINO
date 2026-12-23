@@ -92,13 +92,6 @@ export async function getMoreFeedProducts(
   // que este guard existe para frenar --un script raspando-- es exactamente
   // el que habria inundado Sentry.
   //
-  // LO QUE ESTO NO CUBRE: search_nearby_products_v4 es SECURITY DEFINER con
-  // GRANT EXECUTE a anon, y la anon key viaja en el bundle del cliente. Quien
-  // quiera raspar el catalogo llama a /rest/v1/rpc/search_nearby_products_v4
-  // contra Supabase y no pasa por aqui jamas. Esta cuota cierra la puerta de
-  // la aplicacion; la de PostgREST sigue abierta hasta que se revoque ese
-  // EXECUTE y el servidor llame con service_role.
-  //
   // 300/min por IP (rl:pagina, en lib/rate-limit.ts) = 9.000 productos por
   // minuto desde una sola IP. Ninguna persona se acerca; una IP compartida --
   // CGNAT movil, un cafe, una oficina -- si pasaba de los 60 de antes. Si

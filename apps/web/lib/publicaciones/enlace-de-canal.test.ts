@@ -52,6 +52,10 @@ test("la imagen que abre la app dibuja el mismo enlace", async () => {
   assert.deepEqual(new Uint8Array(await respuesta.arrayBuffer()), new Uint8Array(esperado));
 });
 
+test("una dirección que no puede ser de una publicación, por larga, no se dibuja", async () => {
+  assert.equal((await pedirQr(`/ropa/${"a".repeat(3000)}/qr?canal=impreso`)).status, 404);
+});
+
 test("sin un canal de la lista no dibuja nada, y tiene freno", async () => {
   assert.equal((await pedirQr(`${RUTA}/qr`)).status, 404);
   assert.equal((await pedirQr(`${RUTA}/qr?canal=https://ajeno.com`)).status, 404);

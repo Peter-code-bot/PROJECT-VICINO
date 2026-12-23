@@ -47,13 +47,13 @@ async function abrir(t: TestContext, { llaves = true, contador, reservar, buscar
     static slidingWindow(tope: number, ventana: string) {
       return { tope, dura: VENTANA[ventana] };
     }
-    async limit(cubeta: string) {
+    async limit(cubeta: string, { rate = 1 }: { rate?: number } = {}) {
       if (contador) return contador(cubeta);
       const { prefix, limiter: { tope, dura } } = this.opciones;
       const ventana = Math.floor(Date.now() / dura);
       const clave = `${prefix}:${cubeta}:${ventana}`;
       const van = cuentas.get(clave) ?? 0;
-      if (van < tope) cuentas.set(clave, van + 1);
+      if (van < tope) cuentas.set(clave, van + rate);
       return { success: van < tope, reset: (ventana + 1) * dura };
     }
   }
@@ -166,6 +166,16 @@ test("ninguna cuenta se llama con el correo de alguien", async (t) => {
   for (const tocar of Object.values(puertas)) await tocar(ANA);
   assert.equal(cuentas.size, 10, "dos por puerta, y «cambiar» comparte la de su red con «recuperar»");
   for (const clave of cuentas.keys()) assert.ok(!clave.includes("@"), clave);
+});
+
+test("registrarse: leer que un correo ya tiene cuenta cabe cinco veces por red, y después esa red espera", async (t) => {
+  const { puertas, pasa } = await abrir(t, { buscarCorreo: async () => ({ data: true, error: null }) });
+  const estados: string[] = [];
+  for (let i = 0; i < 6; i++) estados.push((await puertas.registrarse(`vecino${i}@example.invalid`)).estado);
+  assert.deepEqual(estados, ["existente", "existente", "existente", "existente", "existente", "error"]);
+
+  await pasa("registrarse", ANA, OTRA_RED);
+  assert.equal((await puertas.registrarse(BETO)).estado, "existente");
 });
 
 test("registrarse: lo que está mal escrito no gasta cupo", async (t) => {
