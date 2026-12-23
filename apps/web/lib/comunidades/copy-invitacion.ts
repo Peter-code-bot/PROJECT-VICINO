@@ -44,6 +44,12 @@ const VIGENTE_CON_APROBACION: CopyInvitacion = {
   texto: "Para entrar, alguien de la comunidad revisa tu solicitud. Te avisaremos cuando te acepten.",
 };
 
+/** Para quien ya está dentro, sin importar cómo esté el enlace: ya no lo necesita. */
+export const YA_ERES_PARTE: CopyInvitacion = {
+  titulo: "Ya eres parte de esta comunidad",
+  texto: "Entra para ver lo que comparten sus vecinos.",
+};
+
 const COPY_POR_RESULTADO: Readonly<Record<ResultadoEnEspera, string>> = {
   solicitud: "Listo: enviamos tu solicitud. Te avisaremos cuando te acepten.",
   ya_habias_solicitado: "Ya habías pedido unirte. Te avisaremos cuando te acepten.",
