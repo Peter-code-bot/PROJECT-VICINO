@@ -37,7 +37,11 @@ async function compilar(web: string): Promise<string> {
     entry: "./entrada.js",
     output: { path: path.join(web, "salida") },
     snapshot: { managedPaths: [/^(.+?[\\/]node_modules[\\/])/] },
-    cache: { type: "filesystem", cacheDirectory: path.join(web, "cache"), buildDependencies: { defaultWebpack: [] } },
+    cache: {
+      type: "filesystem",
+      cacheDirectory: path.join(web, "cache"),
+      buildDependencies: { config: [path.join(web, "next.config.ts")], defaultWebpack: [] },
+    },
   }, {} as never));
   const resultado = await new Promise<Parameters<Listo>[1]>((bien, mal) => compilador.run((error, stats) => (error ? mal(error) : bien(stats))));
   // La caché se guarda al cerrar.
@@ -46,7 +50,7 @@ async function compilar(web: string): Promise<string> {
   return readFileSync(path.join(web, "salida/main.js"), "utf8");
 }
 
-test("un parche a una librería, o cambiar los navegadores, compila todo de nuevo aunque quede la caché de antes", async (t) => {
+test("un parche, otros navegadores u otra configuración compilan todo de nuevo aunque quede la caché de antes", async (t) => {
   const raiz = mkdtempSync(path.join(tmpdir(), "vicino-cache-"));
   t.after(() => rmSync(raiz, { recursive: true, force: true }));
   const web = path.join(raiz, "apps/web");
@@ -57,6 +61,7 @@ test("un parche a una librería, o cambiar los navegadores, compila todo de nuev
   const libreria = (dice: string) => escribir("apps/web/node_modules/vidrio/index.js", `globalThis.vidrio = "${dice}";`);
   escribir("pnpm-lock.yaml", "patchedDependencies: {}");
   escribir("apps/web/package.json", "{}");
+  escribir("apps/web/next.config.ts", "export default {};");
   escribir("apps/web/entrada.js", 'import "vidrio";');
   escribir("apps/web/node_modules/vidrio/package.json", '{ "name": "vidrio", "version": "1.0.0" }');
 
@@ -64,13 +69,16 @@ test("un parche a una librería, o cambiar los navegadores, compila todo de nuev
   assert.match(await compilar(web), /original/);
 
   // La caché está puesta: con la misma versión, webpack ni mira la librería.
-  libreria("con parche");
+  libreria("cambiada");
   assert.match(await compilar(web), /original/);
 
-  escribir("pnpm-lock.yaml", "patchedDependencies: { vidrio@1.0.0: { hash: abc } }");
-  assert.match(await compilar(web), /con parche/);
-
-  libreria("para otros navegadores");
-  escribir("apps/web/package.json", '{ "browserslist": ["ios_saf 15.4"] }');
-  assert.match(await compilar(web), /para otros navegadores/);
+  for (const [archivo, texto] of [
+    ["pnpm-lock.yaml", "patchedDependencies: { vidrio@1.0.0: { hash: abc } }"],
+    ["apps/web/package.json", '{ "browserslist": ["ios_saf 15.4"] }'],
+    ["apps/web/next.config.ts", "export default { env: {} };"],
+  ] as const) {
+    libreria(`tras cambiar ${archivo}`);
+    escribir(archivo, texto);
+    assert.ok((await compilar(web)).includes(`tras cambiar ${archivo}`), `cambiar ${archivo} no tiró la caché`);
+  }
 });
