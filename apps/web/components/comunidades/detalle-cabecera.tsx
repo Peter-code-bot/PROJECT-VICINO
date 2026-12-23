@@ -27,10 +27,11 @@ interface DetalleCabeceraProps {
 /**
  * Misma forma que el boton de volver. El after: esta porque un circulo de
  * 40 px no llega a los 44 px de area tactil, y agrandar el circulo
- * descuadraria los cuatro iconos de la fila.
+ * descuadraria los botones de la fila.
  */
-const BOTON_ICONO =
-  "relative flex h-10 w-10 items-center justify-center rounded-full bg-[color:var(--card-2)] text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-[color:var(--border)]/20 after:absolute after:left-1/2 after:top-1/2 after:h-11 after:w-11 after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']";
+const BOTON =
+  "relative flex h-10 items-center justify-center rounded-full bg-[color:var(--card-2)] text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-[color:var(--border)]/20 after:absolute after:left-1/2 after:top-1/2 after:h-11 after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']";
+const BOTON_ICONO = `${BOTON} w-10 after:w-11`;
 
 /** El lector de pantalla no ve la burbuja: el numero tiene que estar en el nombre. */
 function etiquetaIntegrantes(pendientes: number, hayMas: boolean): string {
@@ -41,7 +42,7 @@ function etiquetaIntegrantes(pendientes: number, hayMas: boolean): string {
 
 /**
  * Cabecera de /comunidades/[id]: nombre (inmutable), descripcion, cuanta
- * gente, badge publica/privada y la triada de iconos (integrantes,
+ * gente, badge publica/privada y tres botones (integrantes,
  * administrar, salir). No hay "Fundada por X" (decision 11).
  *
  * El boton grande de relacion queda para quien NO es miembro (entrar,
@@ -91,8 +92,9 @@ export function DetalleCabecera({ detalle, solicitudes = null, organizador = nul
           </button>
 
           {mando && detalle.disponible && (
-            <Link href={`/comunidades/${detalle.id}/administrar`} aria-label="Administrar" className={BOTON_ICONO}>
+            <Link href={`/comunidades/${detalle.id}/administrar`} className={`${BOTON} gap-1.5 px-3.5 text-sm font-semibold after:w-full`}>
               <Settings className="h-5 w-5" aria-hidden="true" />
+              Administrar
             </Link>
           )}
 

@@ -29,7 +29,7 @@ export function publicDistance(a:{lat:number;lng:number},b:{lat:number;lng:numbe
 /**
  * El centro de los puntos que se piden para una vista; null pide el resumen de todo el país.
  * Una vista amplia necesita el resumen, no huecos fuera del círculo; una cercana solo vuelve a
- * pedir al salirse. Entre 70 y 85 km se queda como estaba, para no ir y venir.
+ * pedir al salirse de él. Se pasa al resumen arriba de 85 km y se sale debajo de 70, para no ir y venir.
  */
 export function centroDeCapa(vista: MapBounds, actual: {lat:number;lng:number}|null): {lat:number;lng:number}|null {
   const { south, west, north, east } = vista;
