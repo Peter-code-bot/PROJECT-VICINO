@@ -47,6 +47,11 @@ export function useMasChats<T extends PaginaDeChats>({ data, userId, extend, ret
   return { ...estado, verMas };
 }
 
+interface ChatsLeidos { userId: string; cuales: string; chats: ChatDeLista[]; error: string | null }
+/** Lo leido, si es de esa cuenta: lo de otra no cuenta, aunque los clientes sean los mismos. */
+const deLaCuenta = (leidos: ChatsLeidos, userId: string): ChatsLeidos =>
+  leidos.userId === userId ? leidos : { userId, cuales: "", chats: [], error: null };
+
 /**
  * Los chats donde `userId` les vende a esos clientes, esten o no en la lista: para el
  * filtro por etiqueta mientras la lista no este entera. Se vuelven a pedir con cada
@@ -54,17 +59,18 @@ export function useMasChats<T extends PaginaDeChats>({ data, userId, extend, ret
  */
 export function useChatsDeClientes(userId: string, clientes: readonly string[], lista: unknown) {
   const cuales = clientes.join();
-  const [leidos, setLeidos] = useState<{ cuales: string; chats: ChatDeLista[]; error: string | null }>({ cuales: "", chats: [], error: null });
+  const [ultimos, setLeidos] = useState<ChatsLeidos>({ userId, cuales: "", chats: [], error: null });
+  const leidos = deLaCuenta(ultimos, userId);
   const [intento, setIntento] = useState(0);
 
   useEffect(() => {
     if (cuales === "") return;
     let vigente = true;
     chatsDeClientes({ supabase: createClient(), userId }, cuales.split(",")).then(
-      (chats) => { if (vigente) setLeidos({ cuales, chats, error: null }); },
+      (chats) => { if (vigente) setLeidos({ userId, cuales, chats, error: null }); },
       (fallo: unknown) => {
         const error = textoDelFallo(fallo, "chats_de_una_etiqueta");
-        if (vigente) setLeidos((antes) => ({ ...antes, cuales, error }));
+        if (vigente) setLeidos((antes) => ({ ...deLaCuenta(antes, userId), cuales, error }));
       },
     );
     return () => { vigente = false; };
