@@ -83,7 +83,7 @@ async function cargarCore(supabase: Client, user: Usuario) {
 async function cargarProducts(supabase: Client, user: Usuario) {
   const result = await supabase
     .from("products_services")
-    .select("id, titulo, precio, modo_precio, imagen_principal, categoria, slug, estatus, ventas_count, sort_order, product_categories(is_primary, categories(slug, nombre))")
+    .select("id, titulo, precio, modo_precio, imagen_principal, categoria, slug, estatus, is_hidden, ventas_count, sort_order, product_categories(is_primary, categories(slug, nombre))")
     .eq("creador_id", user.id)
     .neq("estatus", "eliminado")
     .order("sort_order", { ascending: true })
@@ -94,7 +94,7 @@ async function cargarProducts(supabase: Client, user: Usuario) {
   // (20260825120000), para que la fila tenga la misma forma en los dos casos.
   if (result.error?.code === "42703") {
     const fallback = await supabase.from("products_services")
-      .select("id, titulo, precio, modo_precio, imagen_principal, categoria, slug, estatus, ventas_count, product_categories(is_primary, categories(slug, nombre))")
+      .select("id, titulo, precio, modo_precio, imagen_principal, categoria, slug, estatus, is_hidden, ventas_count, product_categories(is_primary, categories(slug, nombre))")
       .eq("creador_id", user.id).neq("estatus", "eliminado")
       .order("created_at", { ascending: false }).throwOnError();
     return (fallback.data ?? []).map(product => ({ ...product, sort_order: 0 }));

@@ -114,6 +114,7 @@ export function LocationBar({
               profiles: {
                 nombre: p.vendedor_nombre,
                 trust_level: p.vendedor_trust,
+                is_verified: p.vendedor_verificado,
                 average_rating: p.vendedor_rating,
                 reviews_count: p.vendedor_reviews,
               },

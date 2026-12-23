@@ -126,5 +126,7 @@ test("nearby SearchPage preserves canonical RPC identity and its location/filter
   assert.equal(query.input?.sin_limite, true);
   assert.deepEqual(query.range, [20, 39]);
   assert.ok(query.orders.some(([column]) => column === "precio"));
-  assert.ok(!result.calls.some(call => call.executed && call.table === "products_services"));
+  // The catalog itself only comes from the RPC; the page then asks whose identity is approved, by id.
+  const lookups = result.calls.filter(call => call.executed && call.table === "products_services");
+  assert.ok(lookups.every(call => !call.select.includes("titulo") && call.filters.some(([column]) => column === "id")));
 });

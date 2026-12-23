@@ -19,7 +19,8 @@ import { normalizeCardCategories, type TrustLevel } from "@vicino/shared";
  * Option C of the design: the carousels above stay frozen on the
  * initial 150 products (grouping is server-side, deterministic, never
  * re-shuffles under the user's finger). This component owns
- * everything BEYOND those 150, ordered strictly by created_at DESC,
+ * everything BEYOND those 150, newest first and without more than two
+ * in a row from the same account (the Server Action spreads each page),
  * in a flat responsive grid.
  *
  * Cursor boundary: page.tsx passes initialCursor = the OLDEST
@@ -177,6 +178,7 @@ export function MasProductos({ initialCursor, lat, lng }: MasProductosProps) {
                 | {
                     nombre?: string;
                     trust_level?: string;
+                    is_verified?: boolean | null;
                     average_rating?: number;
                     reviews_count?: number;
                   }
@@ -195,6 +197,7 @@ export function MasProductos({ initialCursor, lat, lng }: MasProductosProps) {
                   vendedor={{
                     nombre: publicProfileName(profileShape, "Vendedor"),
                     trust_level: (profileShape?.trust_level as TrustLevel) ?? "nuevo",
+                    is_verified: profileShape?.is_verified,
                   }}
                   rating={Number(profileShape?.average_rating ?? 0)}
                   reviewsCount={Number(profileShape?.reviews_count ?? 0)}

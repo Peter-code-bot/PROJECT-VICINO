@@ -102,8 +102,8 @@ export default async function VerificacionPage() {
         <h1 className="text-xl font-bold truncate">Verificación</h1>
       </div>
       <p className="text-sm text-muted-foreground">
-        Sube tus documentos para verificar tu identidad y subir de nivel de
-        confianza. Nuestro equipo revisa los documentos.
+        Sube tus documentos. Nuestro equipo los revisa y, si aprueba tu
+        identidad, tu cuenta lleva el sello «Verificado».
       </p>
 
       {readError ? (

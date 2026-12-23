@@ -239,7 +239,7 @@ async function inicioDeMesActual(ahora: string): Promise<string> {
       tablas: { profiles: [{ trust_level: "nuevo", trust_points: 0, average_rating: 0, reviews_count: 0, total_sales: 0 }] },
     });
     const { default: SellerOverviewPage } = await cargarReal<{ default: () => Promise<unknown> }>("app/seller/page.tsx", {
-      aislarEntrada: { reales: ["@vicino/shared", "@/lib/rankings/periodos"] },
+      aislarEntrada: { reales: ["@vicino/shared", "@/lib/rankings/periodos", "@/lib/perfil/confianza"] },
       stubs: {
         "@sentry/nextjs": sentryEspia(),
         "next/navigation": { redirect: espia() },

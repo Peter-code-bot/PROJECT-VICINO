@@ -54,12 +54,14 @@ export default async function EditarPerfilPage() {
   };
 
   // Phase 9: count active (disponible) products so the form can warn the user
-  // before turning seller mode off — those products will be auto-paused.
+  // before turning seller mode off — those products will be auto-paused. Una en
+  // revision no es activa: hoy no sale en las busquedas.
   const { count: activeProductCount } = await supabase
     .from("products_services")
     .select("id", { count: "exact", head: true })
     .eq("creador_id", user.id)
-    .eq("estatus", "disponible");
+    .eq("estatus", "disponible")
+    .eq("is_hidden", false);
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-6 pb-8 animate-fade-in-up">

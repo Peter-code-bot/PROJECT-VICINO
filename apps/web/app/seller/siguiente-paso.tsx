@@ -4,9 +4,9 @@ import { BotonCompartirTienda } from "./boton-compartir-tienda";
 
 interface SiguientePasoProps {
   vendedorId: string;
-  /** Publicaciones disponibles, las que no puso en pausa. */
+  /** Publicaciones disponibles, las que ve cualquiera. */
   activas: number;
-  /** En pausa, agotadas o en borrador. Solo cuentan cuando no hay ninguna activa. */
+  /** En pausa, agotadas, en borrador o en revisión. Solo cuentan cuando no hay ninguna activa. */
   sinVerse: number;
 }
 

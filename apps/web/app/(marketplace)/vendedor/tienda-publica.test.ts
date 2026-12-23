@@ -55,6 +55,18 @@ test("las publicaciones salen en el orden que eligió quien vende", async () => 
   assert.equal(new URL(lectura!.url).searchParams.get("order"), "sort_order.asc,created_at.desc");
 });
 
+test("quien vende ve su tienda como la ven los demás: sin lo que está en revisión", async () => {
+  const filtro = async (quien: string | null) => {
+    const { peticiones } = await tienda({ usuario: quien ? { id: quien } : null });
+    const lectura = peticiones.find(({ recurso }) => recurso === "products_services");
+    return new URL(lectura!.url).searchParams.get("is_hidden");
+  };
+  assert.equal(await filtro(TIENDA), "eq.false");
+  // A los demás ya se las quita la base; quien modera las sigue viendo.
+  assert.equal(await filtro("22222222-2222-4222-8222-222222222222"), null);
+  assert.equal(await filtro(null), null);
+});
+
 test("sin fallos no hay avisos y los conteos son los de la base", async () => {
   const { avisos, cabecera, pestanas, reportados } = await tienda();
   assert.deepEqual(avisos, [undefined, undefined]);

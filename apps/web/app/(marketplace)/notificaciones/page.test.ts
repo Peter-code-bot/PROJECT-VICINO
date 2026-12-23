@@ -37,7 +37,7 @@ async function abrir(opciones: Pick<OpcionesSupabaseFalso, "tablas" | "errores" 
         captureException: (error: { code?: string }, { tags }: { tags: { lectura: string } }) => { avisados.push(`${tags.lectura} ${error.code ?? ""}`.trim()); },
       },
     },
-    aislarEntrada: { reales: [] },
+    aislarEntrada: { reales: ["@/lib/notificaciones/mensaje"] },
   });
   const pantalla = await Notificaciones();
   const [lista] = buscarPorProp(pantalla, "esVendedor", false).concat(buscarPorProp(pantalla, "esVendedor", true));
@@ -45,6 +45,7 @@ async function abrir(opciones: Pick<OpcionesSupabaseFalso, "tablas" | "errores" 
     texto: textoDe(pantalla),
     enlaces: buscarPorProp(pantalla, "prefetch", false).map((props) => `${textoDe(props.children)} -> ${String(props.href)}`),
     lista: (lista?.notifications as Fila[] | undefined)?.map((fila) => fila.titulo) ?? null,
+    mensajes: (lista?.notifications as Fila[] | undefined)?.map((fila) => fila.mensaje) ?? null,
     avisados,
     peticiones,
   };
@@ -88,6 +89,27 @@ test("con avisos, pinta la lista y cuenta los que faltan por leer", async () => 
   assert.deepEqual(pantalla.lista, ["Aviso 1", "Aviso 2", "Aviso 3"]);
   assert.match(pantalla.texto, /2 sin leer/);
   assert.doesNotMatch(pantalla.texto, /No pudimos cargar/);
+});
+
+test("el aviso de subir de nivel dice el nombre que ese nivel tiene en pantalla; los demás quedan como están", async () => {
+  const deNivel = (new_level: string, mensaje: string): Fila => ({ ...aviso(1, true), tipo: "trust_upgrade", mensaje, data: { old_level: "nuevo", new_level } });
+  const pantalla = await abrir({
+    tablas: {
+      profiles: [{ es_vendedor: true }],
+      notifications: [
+        deNivel("verificado", "Ahora eres Verificado 🔵"),
+        deNivel("confiable", "Ahora eres Confiable 🟢"),
+        { ...aviso(3, true), tipo: "trust_upgrade", titulo: "¡Identidad verificada!", mensaje: "Tu identidad ha sido verificada. Ganaste 30 puntos de confianza.", data: { verification_id: "v1" } },
+        { ...aviso(4, true), data: null },
+      ],
+    },
+  });
+  assert.deepEqual(pantalla.mensajes, [
+    "Ahora eres Activo",
+    "Ahora eres Confiable 🟢",
+    "Tu identidad ha sido verificada. Ganaste 30 puntos de confianza.",
+    "Texto",
+  ]);
 });
 
 test("que falle la lectura del perfil no esconde los avisos", async () => {

@@ -9,15 +9,17 @@ import { SearchFilters } from "./search-filters";
 import { SinResultados } from "@/components/buscar/sin-resultados";
 import { buscarCategorias, CATEGORIES, normalizeCardCategories } from "@vicino/shared";
 import type { TrustLevel } from "@vicino/shared";
-import { ChevronLeft, ChevronRight, Star, ShieldCheck } from "lucide-react";
+import { ChevronLeft, ChevronRight, Star } from "lucide-react";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 import { parseCoordinates } from "@/lib/geo/location-storage";
 import { ordenDeBusqueda } from "@/lib/geo/orden-por-cercania";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
+import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { UNIVERSITY_CATEGORY } from "@/lib/university";
 import { getViewerUniversity, getUniversitySellerIds } from "@/lib/university-data";
 import { usuarioOInvitado } from "@/lib/session-auth";
+import { conIdentidad, leerCuentas } from "@/lib/perfil/cuentas-de-publicaciones";
 
 const PAGE_SIZE = 20;
 /** Los vendedores que se enseñan arriba de los resultados. */
@@ -127,7 +129,7 @@ export default async function SearchPage({ searchParams }: Props) {
   const selectFields = `
       id, titulo, precio, imagen_principal, categoria, slug, precio_negociable, modo_precio,
       created_at, ventas_count,
-      profiles!inner(nombre, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
+      profiles!inner(nombre, trust_level, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
       product_categories(is_primary, categories(slug, nombre))
     `;
 
@@ -145,7 +147,7 @@ export default async function SearchPage({ searchParams }: Props) {
   const consultaSellers = () =>
     supabase
       .from("profiles")
-      .select("id, nombre, avatar_url:foto, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio")
+      .select("id, nombre, avatar_url:foto, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio")
       .throwOnError();
   type Seller = NonNullable<Awaited<ReturnType<typeof consultaSellers>>["data"]>[number];
 
@@ -467,6 +469,8 @@ export default async function SearchPage({ searchParams }: Props) {
       Sentry.captureException(error, { tags: { surface: "buscar", query: "products" } });
     }
   }
+  // La búsqueda por zona no dice quién tiene la identidad aprobada.
+  if (userLocation && products) products = conIdentidad(products, await leerCuentas(supabase, products.map(({ id }) => id)));
 
   const totalPages = searchFailure ? 0 : Math.ceil((totalCount ?? 0) / PAGE_SIZE);
   const categoryName = universityOnly
@@ -563,9 +567,7 @@ export default async function SearchPage({ searchParams }: Props) {
                     <h3 className="font-semibold text-sm text-[color:var(--fg)] group-hover:text-brand-texto transition-colors truncate">
                       {publicProfileName(user)}
                     </h3>
-                    {user.trust_level === "verificado" && (
-                      <ShieldCheck className="w-3.5 h-3.5 text-brand-texto flex-shrink-0" />
-                    )}
+                    {user.is_verified && <SelloVerificado className="h-3.5 w-3.5 shrink-0" />}
                   </div>
                   <div className="flex items-center gap-1 mt-0.5 text-xs font-medium text-[color:var(--fg)]">
                     <Star className="w-3 h-3 fill-brand-texto text-brand-texto" />
@@ -606,6 +608,7 @@ export default async function SearchPage({ searchParams }: Props) {
                 vendedor={{
                   nombre: publicProfileName(profile, "Vendedor"),
                   trust_level: (profile?.trust_level as TrustLevel) ?? "nuevo",
+                  is_verified: profile?.is_verified,
                 }}
                 rating={Number(profile?.average_rating ?? 0)}
                 reviewsCount={Number(profile?.reviews_count ?? 0)}

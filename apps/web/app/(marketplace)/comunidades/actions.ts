@@ -59,6 +59,7 @@ import {
   type CursorComunidad,
 } from "@/lib/comunidades/tipos";
 import { z } from "zod";
+import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
 import { isCommunityPhotoPath, withCommunityPhotos } from "@/lib/comunidades/group-photo";
 
 const uuid = z.string().uuid();
@@ -816,7 +817,7 @@ export async function cargarMuro(input: {
     reportarSiInesperado(error, "feed_muro_comunidad");
     return { items: [], nextCursor: null, error: traducirErrorComunidad(error) };
   }
-  const items = data ?? [];
+  const items = await conAutoresVerificados(supabase, data ?? []);
   const ultima = items[items.length - 1];
   return {
     items,
@@ -844,7 +845,7 @@ export async function cargarMuroUnificado(input: {
     reportarSiInesperado(error, "feed_comunidades_explorar");
     return { items: [], nextCursor: null, error: traducirErrorComunidad(error) };
   }
-  const items = data ?? [];
+  const items = await conAutoresVerificados(supabase, data ?? []);
   const ultima = items[items.length - 1];
   return {
     items,

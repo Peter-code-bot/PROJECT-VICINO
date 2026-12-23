@@ -19,7 +19,7 @@ type Rol = Database["public"]["Enums"]["app_role"];
  * servicio lo puede leer.
  */
 const COLUMNAS =
-  "id, nombre, user_id, username, es_vendedor, trust_level, total_sales, created_at, seller_type, nombre_negocio, email";
+  "id, nombre, user_id, username, es_vendedor, trust_level, trust_points, is_verified, total_sales, created_at, seller_type, nombre_negocio, email";
 
 /** Lo que PostgREST entrega como maximo por respuesta (max_rows de Supabase). */
 const TRAMO = 1000;
@@ -34,6 +34,8 @@ export type UsuarioDelPanel = {
   username: string | null;
   es_vendedor: boolean | null;
   trust_level: Database["public"]["Tables"]["profiles"]["Row"]["trust_level"];
+  trust_points: number | null;
+  is_verified: boolean | null;
   total_sales: number | null;
   created_at: string | null;
   seller_type: string | null;

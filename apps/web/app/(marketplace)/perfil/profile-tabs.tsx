@@ -11,7 +11,7 @@ import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
 import { formatPrice, formatDate, primaryCategorySlug } from "@vicino/shared";
-import { Grid3X3, Star, GripVertical, Check, X, Loader2, EyeOff, PackageX } from "lucide-react";
+import { Grid3X3, Star, GripVertical, Check, X, Loader2, EyeOff, PackageX, Hourglass } from "lucide-react";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
@@ -53,10 +53,11 @@ const MARCAS: Record<string, { texto: string; Icono: typeof EyeOff }> = {
   pausado: { texto: "Publicación oculta", Icono: EyeOff },
   agotado: { texto: "Publicación agotada", Icono: PackageX },
 };
+const EN_REVISION = { texto: "Publicación en revisión", Icono: Hourglass };
 
 function SortableProductCard({ p, isEditing }: { p: SortableProduct; isEditing: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: p.id });
-  const marca = MARCAS[p.estatus ?? ""];
+  const marca = p.is_hidden ? EN_REVISION : MARCAS[p.estatus ?? ""];
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -133,6 +134,8 @@ export interface ProfileTabsProps {
     // la tarjeta se pinta sin envolver en Link (ver el map de abajo).
     slug: string | null;
     estatus: string | null;
+    /** En revisión: por ahora solo la ve su dueño. En una tienda ajena no llega. */
+    is_hidden?: boolean;
     ventas_count: number | null;
     product_categories?: unknown;
   }>;

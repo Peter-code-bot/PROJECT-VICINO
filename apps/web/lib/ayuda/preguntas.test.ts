@@ -66,9 +66,11 @@ test("los topes salen de donde la app los aplica", () => {
   }
 });
 
-test("no promete lo que todavía no está abierto ni da por revisada a una persona", () => {
+test("no promete lo que todavía no está abierto ni da por revisada a una persona por su nivel", () => {
   assert.doesNotMatch(TODO, /stripe|pag\w+ (dentro de|en) la app|pago protegido|conectar? (mis|tus) redes/i);
-  assert.match(respuesta("niveles-de-confianza"), /no significa que VICINO haya revisado/);
+  assert.match(respuesta("niveles-de-confianza"), /Un nivel habla de actividad, no de identidad/);
+  assert.match(respuesta("niveles-de-confianza"), /mostró su identificación y el equipo de VICINO la aprobó lleva .*«Verificado»/);
+  assert.match(respuesta("verificar-mi-identidad"), /«Verificado»/);
   assert.match(respuesta("como-se-paga"), /VICINO no procesa pagos ni cobra comisión/);
 });
 

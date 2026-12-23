@@ -4,8 +4,10 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import type { FeedProduct } from "@/types/feed";
 import { parseFeedCursor, makeFeedCursor } from "@/lib/feed-cursor";
+import { repartirPorCuenta } from "@/lib/publicaciones/repartir-por-cuenta";
 import { enforce, getClientIp, paginaRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
+import { apartarCuentas, conIdentidad, leerCuentas } from "@/lib/perfil/cuentas-de-publicaciones";
 import { headers, cookies } from "next/headers";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 
@@ -14,9 +16,13 @@ import { parseRadiusCookie } from "@/lib/geo/radius";
  *
  * Returns products strictly OLDER than `cursor` (ISO timestamp of the
  * boundary item -- typically the oldest of the initial 150 fetched by
- * the home Server Component), ordered DESC so the call-site can append
- * directly. `nextCursor` is the OLDEST returned `created_at` (the last
- * item, since DESC) when the page filled; null otherwise.
+ * the home Server Component). `nextCursor` is the OLDEST returned
+ * `created_at` when the page filled; null otherwise.
+ *
+ * Cada pagina son las siguientes por fecha, repartidas para que no salgan mas
+ * de dos seguidas de la misma cuenta: el call-site las pone al final tal cual
+ * llegan. El cursor sigue el orden de la base y no el de la pantalla, asi que
+ * repartir no repite ni se salta ninguna.
  *
  * The SELECT shape mirrors the initial 150 fetch in
  * apps/web/app/(marketplace)/page.tsx so the result feeds ProductCard
@@ -112,6 +118,7 @@ export async function getMoreFeedProducts(
 
   let data = null;
   let error = null;
+  let cuentas: ReadonlyMap<string, { id: string }> = new Map();
 
   if (lat !== undefined && lng !== undefined) {
     if (
@@ -143,15 +150,17 @@ export async function getMoreFeedProducts(
       result_limit: safeLimit,
       sort_by_distance: false,
     });
-    data = res.data;
+    const leidas = await leerCuentas(supabase, (res.data ?? []).map(({ id }) => id));
+    data = res.data && conIdentidad(res.data, leidas);
+    cuentas = leidas;
     error = res.error;
   } else {
     // Fallback no-geo
     const res = await supabase
       .from("products_services")
       .select(`
-        id, titulo, precio, imagen_principal, categoria, slug, created_at, precio_negociable, modo_precio,
-        profiles!inner(nombre, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
+        id, creador_id, titulo, precio, imagen_principal, categoria, slug, created_at, precio_negociable, modo_precio,
+        profiles!inner(nombre, trust_level, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
         product_categories(is_primary, categories(slug, nombre))
       `)
       .eq("estatus", "disponible")
@@ -159,7 +168,7 @@ export async function getMoreFeedProducts(
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(safeLimit);
-    data = res.data;
+    ({ publicaciones: data, cuentas } = apartarCuentas(res.data ?? []));
     error = res.error;
   }
 
@@ -168,11 +177,12 @@ export async function getMoreFeedProducts(
     return { items: [], nextCursor: null, error: aviso };
   }
 
-  const items = (data ?? []) as FeedProduct[];
+  const porFecha = (data ?? []) as FeedProduct[];
+  const { publicaciones: items, racha } = repartirPorCuenta(porFecha, ({ id }) => cuentas.get(id)?.id, { racha: parsedCursor.cursor.racha });
 
   const nextCursor =
-    items.length === safeLimit 
-      ? makeFeedCursor(items[items.length - 1]!.created_at, items[items.length - 1]!.id)
+    porFecha.length === safeLimit
+      ? makeFeedCursor(porFecha[porFecha.length - 1]!.created_at, porFecha[porFecha.length - 1]!.id, racha)
       : null;
   return { items, nextCursor };
 }

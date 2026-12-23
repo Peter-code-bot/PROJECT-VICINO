@@ -57,7 +57,7 @@ for (const { archivo, componente, props, enlaces } of BOTONES) {
     const Link = () => null;
     const modulo = await cargarReal<Record<string, (props: object) => unknown>>(archivo, {
       globales,
-      aislarEntrada: { reales: ["@/lib/chat/entrada-chat", "@/lib/comunidades/media", "@/lib/cortar-texto", "@/lib/utils", "@vicino/shared"] },
+      aislarEntrada: { reales: ["@/lib/chat/entrada-chat", "@/lib/comunidades/media", "@/lib/cortar-texto", "@/lib/perfil/confianza", "@/lib/utils", "@vicino/shared"] },
       stubs: {
         react: {
           useState: (inicial: unknown) => [inicial, () => {}],
