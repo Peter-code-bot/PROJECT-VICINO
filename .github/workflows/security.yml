@@ -696,6 +696,11 @@ jobs:
       - name: WhatsApp desde el telefono, ediciones y mensajes eliminados
         run: pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts
 
+      # Cuando un cliente escribe por WhatsApp, Instagram o Messenger suena el telefono de esa tienda (20261228000800):
+      # una vez por conversacion mientras no la lea, sin el texto ni quien escribio. Vault y pg_net son de mentira.
+      - name: Avisos de las redes al telefono
+        run: pnpm exec tsx scripts/test-avisos-de-las-redes-al-telefono-sql.ts
+
       # La base de Mis redes (20261228000000): cada paso lo da solo quien debe, una cuenta es de una sola tienda, la
       # llave entra cifrada y se tira en cuanto sobra, y lo que el equipo ya conecto sigue igual.
       - name: Conexiones de Mis redes
