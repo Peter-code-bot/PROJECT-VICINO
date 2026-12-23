@@ -17,6 +17,7 @@ const CHAT = {
   id: "c-1", updated_at: "2026-12-22T10:00:00Z", no_leidos_comprador: 1, no_leidos_vendedor: 1,
   oculto_para_comprador: false, oculto_para_vendedor: false,
   comprador: perfil("dddddddd-0000-4000-8000-000000000004"), vendedor: perfil(NEGOCIO), ultimo_producto: null,
+  deleted_at_comprador: null, deleted_at_vendedor: null, messages: [],
 };
 const CONVERSACION = {
   id: "r-1", plataforma: "instagram", nombre_perfil: "Ana", usuario_perfil: "ana", perfil_consultado_at: "2026-12-22T09:00:00Z",
