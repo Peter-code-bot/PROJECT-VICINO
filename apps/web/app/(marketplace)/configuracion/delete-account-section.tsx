@@ -8,6 +8,7 @@ import type { Credencial, MetodosDeIdentidad } from "@/lib/auth/identidad-recien
 import { cn } from "@/lib/utils";
 import { quitarCuenta } from "@/lib/cuentas/boveda";
 import { limpiarAlSalir } from "@/lib/auth/limpiar-al-salir";
+import { borrarPistasDeCuenta } from "@/lib/chat/pista-de-cuenta";
 
 const CONFIRM_WORD = "ELIMINAR";
 
@@ -69,6 +70,7 @@ export function DeleteAccountSection({
 
       // La cuenta ya no existe: su refresh token guardado no vale para nada.
       quitarCuenta(userId);
+      borrarPistasDeCuenta(userId);
       limpiarAlSalir();
       router.push("/cuenta-eliminada");
       router.refresh();

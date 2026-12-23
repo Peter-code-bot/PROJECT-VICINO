@@ -97,8 +97,8 @@ test("el texto es de ese toque: otro botón hacia la misma persona abre la caja 
 
 test("lo que ya estaba a medias en ese chat no se pisa", async () => {
   const { boton, vista, entrar } = await pestana();
-  vista.saveChatViewState(YO, CHAT, { draft: "¿A qué hora", expanded: ["v1"], scrollTop: 40, historyOpen: false, history: { ids: [], cursor: null } });
+  vista.saveChatViewState(YO, CHAT, { draft: "¿A qué hora", view: { expanded: ["v1"], scrollTop: 40, historyOpen: false, history: { ids: [], cursor: null } } });
   boton().onClick();
   assert.equal(await entrar(), "¿A qué hora");
-  assert.equal(vista.readChatViewState(YO, CHAT)?.scrollTop, 40);
+  assert.equal(vista.readChatViewState(YO, CHAT)?.view?.scrollTop, 40);
 });
