@@ -16,16 +16,16 @@
  * previa (las dos direcciones contestan 200 sin cookies).
  */
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
-import type * as TS from "typescript";
 import type { MetadataRoute } from "next";
 import robots from "../../app/robots";
 import sitemap from "../../app/sitemap";
 import { requiereSesion } from "../auth/acceso-invitado";
 import { WEB } from "../pruebas/cargar-real";
+import { correElProxy } from "../pruebas/matcher-de-proxy";
 import { PAGINAS_DEL_MAPA, PATRON_DE_EVENTOS, RECURSOS, ROBOTS_DE_TARJETA } from "./paginas-para-buscadores";
 
 const requireWeb = createRequire(path.join(WEB, "package.json"));
@@ -35,47 +35,14 @@ const COMUNIDAD = "00000000-0000-4000-8000-0000000000c1";
 const EVENTO = "00000000-0000-4000-8000-0000000000e1";
 const TOKEN_INVITACION = "ab".repeat(32);
 
-// ---------------------------------------------------------------------------
-// El matcher de proxy.ts, compilado como lo compila Next (igual que en
-// lib/navigation/ruta-de-ficha.test.ts).
-function matcherDeProxy(): string[] {
-  const ts = requireWeb("typescript") as typeof TS;
-  const archivo = path.join(WEB, "proxy.ts");
-  const fuente = ts.createSourceFile(archivo, readFileSync(archivo, "utf8"), ts.ScriptTarget.Latest, true);
-  for (const sentencia of fuente.statements) {
-    if (!ts.isVariableStatement(sentencia)) continue;
-    for (const declaracion of sentencia.declarationList.declarations) {
-      const valor = declaracion.initializer;
-      if (!ts.isIdentifier(declaracion.name) || declaracion.name.text !== "config") continue;
-      if (!valor || !ts.isObjectLiteralExpression(valor)) continue;
-      for (const propiedad of valor.properties) {
-        if (!ts.isPropertyAssignment(propiedad) || !ts.isIdentifier(propiedad.name)) continue;
-        if (propiedad.name.text !== "matcher" || !ts.isArrayLiteralExpression(propiedad.initializer)) continue;
-        return propiedad.initializer.elements.map((elemento) => {
-          if (!ts.isStringLiteral(elemento)) throw new Error("config.matcher tiene que ser una lista de cadenas literales");
-          return elemento.text;
-        });
-      }
-    }
-  }
-  throw new Error("proxy.ts no exporta config.matcher");
-}
-
 // Internos de Next, no API publica. Si una version los mueve, esto falla al
 // cargar: es la señal para buscar el reemplazo, no para borrar la prueba.
-const { getMiddlewareMatchers } = requireWeb("next/dist/build/analysis/get-page-static-info.js") as {
-  getMiddlewareMatchers(matcher: string[], nextConfig: object): unknown[];
-};
-const { getMiddlewareRouteMatcher } = requireWeb("next/dist/shared/lib/router/utils/middleware-route-matcher.js") as {
-  getMiddlewareRouteMatcher(matchers: unknown[]): (ruta: string, req: object, query: object) => boolean;
-};
 const { resolveRobots, resolveSitemap } = requireWeb("next/dist/build/webpack/loaders/metadata/resolve-route-data.js") as {
   resolveRobots(datos: MetadataRoute.Robots): string;
   resolveSitemap(datos: MetadataRoute.Sitemap): string;
 };
 
-const correElProxy = getMiddlewareRouteMatcher(getMiddlewareMatchers(matcherDeProxy(), {}));
-const pasaPorElProxy = (ruta: string) => correElProxy(ruta, { headers: {} }, {});
+const pasaPorElProxy = (ruta: string) => correElProxy(ruta);
 
 // ---------------------------------------------------------------------------
 // robots.txt tal como lo escribe Next, y leido como lo lee un buscador
