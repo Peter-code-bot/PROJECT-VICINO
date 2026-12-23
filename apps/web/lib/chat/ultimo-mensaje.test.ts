@@ -64,6 +64,13 @@ test("los automaticos llevan un texto corto en vez del que escribe la base", () 
   }
 });
 
+test("los avisos de una venta por confirmar van en corto y sin «Tú: »: los escribe la base", () => {
+  for (const autor_id of [YO, OTRA]) {
+    assert.equal(vista({ message_type: "venta_por_vencer", texto: 'Falta confirmar la venta de "Taza". Vence el 24/12 a las 4:00 PM.', autor_id }), "Falta confirmar la venta");
+    assert.equal(vista({ message_type: "venta_vencida", texto: 'La venta de "Taza" venció sin confirmarse.', autor_id }), "Venta vencida");
+  }
+});
+
 test("un aviso de pago nuevo ensena su propio texto, sin «Tú: »", () => {
   assert.equal(vista({ message_type: "pago_nuevo", texto: "Pago al recibir: algo.", autor_id: YO }), "Pago al recibir: algo.");
 });
