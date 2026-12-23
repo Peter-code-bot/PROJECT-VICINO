@@ -189,9 +189,8 @@ export async function editarIdentidad(input: { community_id: string; categoria_i
  * DECISION DEL IDENTIFICADOR, que hay que tomarla y no heredarla: se usa
  * `read:` — el MISMO que lib/geo/actions.ts — y no uno nuevo tipo `com:`. En
  * Upstash la clave es prefijo + identificador, asi que un identificador propio
- * habria sido una cubeta MAS: el techo agregado de lectura pesada por IP
- * habria pasado de 120/min a 180/min sin que nadie lo decidiera. Compartir
- * cubeta mantiene el techo donde esta.
+ * habria sido una cubeta MAS: otras 60/min de lectura pesada por IP sin que
+ * nadie lo decidiera. Compartir cubeta mantiene el techo donde esta.
  *
  * Por IP y no por usuario: estas lecturas las hace tambien quien no ha entrado.
  *

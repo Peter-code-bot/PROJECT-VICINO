@@ -77,6 +77,7 @@ async function load(file: string, state: ReturnType<typeof fixture>) {
       "next/navigation": "export const redirect=(destination)=>{const e=new Error('REDIRECT');e.destination=destination;throw e;};",
       "@sentry/nextjs": "export const captureException=()=>{};export const captureMessage=()=>{};",
       "@/lib/rate-limit": `export const authRateLimit={};export const writeRateLimit={};export const otpResendIpRateLimit={};export const otpResendRateLimit={};
+        export const entrarIpRateLimit={};export const registroIpRateLimit={};export const recuperarIpRateLimit={};export const recuperarRateLimit={};
         export const otpVerifyIpRateLimit={};export const otpVerifyRateLimit={};export const getClientIp=()=> 'synthetic-ip';
         export const enforceStrict=async(_limit,key)=>{globalThis.state.rateKeys.push(key);return globalThis.state.strictRateCheck ? globalThis.state.strictRateCheck(key) : globalThis.state.rate;};export const enforce=async(_limiter,key)=>{globalThis.state.rateKeys.push(key);return globalThis.state.rate;};`,
       "./register-form": "export const RegisterForm=()=>null;",

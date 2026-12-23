@@ -3,10 +3,10 @@
  * cada una. Cada prefijo es un cubo propio, y proxy.ts le da su limitador.
  *
  * - `pagina`: el home y /buscar, las dos superficies mas caras del sitio, y
- *   /comunidades, que se abre sin cuenta y manda al home (readHeavyRateLimit).
+ *   /comunidades, que se abre sin cuenta y manda al home (paginaRateLimit).
  * - `unirse`: la pagina de un enlace de invitacion, /comunidades/unirse/<token>.
  *   Es publica, y cada carga con un token de forma valida lee la base
- *   (unirseRateLimit, mas holgado: en un evento la abre una sala entera).
+ *   (unirseRateLimit: en un evento la abre una sala entera).
  *
  * Las paginas legales no van aqui: el pie de cada pagina y la pantalla de
  * entrar las piden por adelantado, y gastarian el cupo de toda una conexion.

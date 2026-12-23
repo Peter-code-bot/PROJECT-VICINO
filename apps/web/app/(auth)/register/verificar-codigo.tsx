@@ -14,7 +14,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { guardarCorreoAuth } from "@/lib/auth/contexto-temporal";
 import { ArrowLeft, Check, Loader2 } from "lucide-react";
+import { BotonesDeProveedor } from "@/components/auth/botones-de-proveedor";
 import { CodigoInput } from "@/components/auth/codigo-input";
+import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entrar-con-proveedor";
 import { LARGO_CODIGO } from "@/lib/auth/otp-formato";
 import { conTope, esTope } from "@/lib/auth/con-tope";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
@@ -73,6 +75,10 @@ export function VerificarCodigo({
   const [exito, setExito] = useState(false);
   // Inicializador perezoso: el store se lee una sola vez, al montar.
   const [segundos, setSegundos] = useState(esperaRestante);
+  // El código no llegó o no se pudo comprobar: desde ahí se ofrecen Google y
+  // Apple, y ya no se quitan aunque la espera vuelva a empezar.
+  const [atorado, setAtorado] = useState(false);
+  const proveedor = useEntrarConProveedor(destino, setError);
   const router = useRouter();
 
   const safeDestino = destinoAutenticadoSeguro(destino);
@@ -117,6 +123,7 @@ export function VerificarCodigo({
 
         if (!res.ok) {
           setError(res.mensaje);
+          if (res.motivo === "limite" || res.motivo === "desconocido") setAtorado(true);
           // Se vacían las casillas para que la siguiente pulsación escriba un
           // código nuevo y no acabe empujando dígitos sobre el que falló.
           setCodigo("");
@@ -169,6 +176,7 @@ export function VerificarCodigo({
     if (reenvioEnVueloRef.current || segundos > 0) return;
     reenvioEnVueloRef.current = true;
     setReenviando(true);
+    setAtorado(true);
     setError("");
     setAviso("");
 
@@ -202,6 +210,11 @@ export function VerificarCodigo({
       reenvioEnVueloRef.current = false;
       setReenviando(false);
     }
+  }
+
+  function entrarCon(cual: ProveedorDeEntrada) {
+    setError("");
+    return proveedor.entrar(cual);
   }
 
   // Acuse de salida: se queda puesto mientras la navegación viaja. Antes, en
@@ -292,6 +305,13 @@ export function VerificarCodigo({
             <p className="text-xs text-muted-foreground/80">
               Revisa también tu carpeta de spam o no deseados.
             </p>
+          </div>
+        )}
+
+        {(atorado || segundos <= 0) && (
+          <div className="space-y-3">
+            <p className="text-muted-foreground">También puedes entrar con Google o con Apple.</p>
+            <BotonesDeProveedor alElegir={entrarCon} desactivados={proveedor.ocupado || verificando || reenviando} />
           </div>
         )}
 
