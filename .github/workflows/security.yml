@@ -201,13 +201,16 @@ jobs:
       # funcion que encuentra los archivos de la cuenta por dueno. La prueba de
       # rutas tambien falla si una migracion crea un bucket que el barrido no
       # conoce, o si una subida de archivos aparece o cambia de ruta sin que el
-      # barrido la cubra. Las dos ultimas: que la funcion exige haberse
-      # identificado hace poco, con la misma regla que la web.
+      # barrido la cubra. Las dos siguientes: que la funcion exige haberse
+      # identificado hace poco, con la misma regla que la web. Y lo que la baja
+      # conserva sin la persona: sus reportes (20261221204500) y las disputas en
+      # las que estuvo (20261223233000).
       - name: Borrado de cuenta sin archivos huerfanos
         run: |
           pnpm exec tsx --test scripts/test-delete-account-rutas.ts scripts/test-delete-account-barrido.ts scripts/test-delete-account-funcion.ts scripts/test-delete-account-identidad.ts
           pnpm exec tsx scripts/test-delete-account-sql.ts
           pnpm exec tsx --test scripts/test-baja-conserva-reportes-sql.ts
+          pnpm exec tsx --test scripts/test-baja-conserva-disputas-sql.ts
 
       # Pago al recibir (openspec/changes/2026-12-06-pago-al-recibir): el contrato
       # SQL en PGlite (estados, RPC, topes, codigo, baja y cron), la logica pura
