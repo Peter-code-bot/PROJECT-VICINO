@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ImagePlus, Loader2 } from "lucide-react";
 import { MessagePhotos } from "@/app/(marketplace)/chat/[id]/message-photos";
 import { useFirmasAdjuntos } from "@/hooks/use-firmas-adjuntos";
 import { conTope, esTope } from "@/lib/auth/con-tope";
@@ -197,19 +197,28 @@ function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; 
         />
         <span className="block text-right text-xs text-fg-muted">{descripcion.trim().length}/1000</span>
       </label>
-      <div className="space-y-1 text-sm">
-        <label className="block">
-          Fotos (opcional, hasta {MAX_FOTOS})
-          <input
-            ref={inputFotos}
-            type="file"
-            accept="image/*"
-            multiple
-            disabled={enviando || fotos.length >= MAX_FOTOS}
-            onChange={(e) => elegirFotos(e.target.files)}
-            className="mt-1 block w-full text-sm"
-          />
-        </label>
+      <div className="relative space-y-1 text-sm">
+        <p>Fotos (opcional)</p>
+        <button
+          type="button"
+          disabled={enviando || fotos.length >= MAX_FOTOS}
+          onClick={() => inputFotos.current?.click()}
+          className={cn(control, "w-full border border-border bg-card")}
+        >
+          <ImagePlus size={16} aria-hidden />
+          Elegir fotos ({fotos.length} de {MAX_FOTOS})
+        </button>
+        {/* El control es el boton de arriba; este campo solo abre las fotos del telefono. */}
+        <input
+          ref={inputFotos}
+          type="file"
+          accept="image/*"
+          multiple
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(e) => elegirFotos(e.target.files)}
+          className="sr-only"
+        />
         {fotos.length > 0 && (
           <ul className="space-y-1">
             {fotos.map((foto, indice) => (
