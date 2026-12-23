@@ -40,6 +40,7 @@ import { SkeletonRejilla } from "@/components/shared/loading-skeletons";
 // Solo el tipo: el modulo es server-only y este componente es de cliente.
 import type { HomeSessionValue } from "@/lib/home-session-data";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+import { RECIENTES_A_LA_VISTA } from "@/lib/publicaciones/repartir-por-cuenta";
 
 /**
  * La misma tabla que aplica getHomeSession en el servidor: cualquier valor
@@ -245,7 +246,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                     Es el candidato LCP del feed Para ti -- las cards arriba
                     (ZoneCard + Categories + RankingsStrip + ...) son texto/SVG.
                     Cero costo si el LCP termina siendo otro elemento. */}
-                <ProductCarousel metricSurface="inicio" products={all.slice(0, 20)} priorityFirstItem={!firstSelectedCategory} />
+                <ProductCarousel metricSurface="inicio" products={all.slice(0, RECIENTES_A_LA_VISTA)} priorityFirstItem={!firstSelectedCategory} />
               </section>
 
             </>}

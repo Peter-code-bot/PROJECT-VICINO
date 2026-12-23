@@ -22,8 +22,9 @@ import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
 import { withCommunityPhotos } from "@/lib/comunidades/group-photo";
 import type { SubTabComunidades } from "@/components/comunidades/sub-tabs";
 import { getGuestHomePreview } from "@/lib/home-guest-preview";
-import { conIdentidad, leerCuentas } from "@/lib/perfil/cuentas-de-publicaciones";
+import { apartarCuentas, conIdentidad, leerCuentas } from "@/lib/perfil/cuentas-de-publicaciones";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+import { RECIENTES_A_LA_VISTA, repartirPorCuenta } from "@/lib/publicaciones/repartir-por-cuenta";
 
 /** Publicaciones que enseña «Cerca de ti». */
 const NEARBY_ROW_SIZE = 20;
@@ -119,6 +120,8 @@ export async function getHomeSession(
   const feedPromise = (async (): Promise<{
     products: FeedProduct[] | null;
     failure: CatalogFailure | null;
+    /** De quién es cada una: sirve para repartirlas y se queda en el servidor. */
+    cuentas?: ReadonlyMap<string, { id: string }>;
   }> => {
     if (feed !== "parati") return { products: [], failure: null };
     try {
@@ -136,7 +139,7 @@ export async function getHomeSession(
           return { products: null, failure: catalogFailure(error) };
         }
         const cuentas = await leerCuentas(supabase, data.map(({ id }) => id));
-        return { products: conIdentidad(data as FeedProduct[], cuentas), failure: null };
+        return { products: conIdentidad(data as FeedProduct[], cuentas), failure: null, cuentas };
       }
 
       const { data } = await supabase
@@ -144,6 +147,7 @@ export async function getHomeSession(
         .select(
           `
         id,
+        creador_id,
         titulo,
         precio,
         imagen_principal,
@@ -157,9 +161,12 @@ export async function getHomeSession(
           `
         ).throwOnError()
         .eq("estatus", "disponible")
+        // El id desempata las de la misma hora, igual que al pedir mas paginas.
         .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(150);
-      return { products: data as FeedProduct[] | null, failure: null };
+      const { publicaciones, cuentas } = apartarCuentas(data);
+      return { products: publicaciones as FeedProduct[], failure: null, cuentas };
     } catch (error) {
       Sentry.captureException(error, { tags: { action: "feed_initial", section: "para_ti" } });
       return { products: null, failure: catalogFailure(error) };
@@ -210,8 +217,8 @@ export async function getHomeSession(
       cercaDeTiPromise,
     ]);
 
-  const feedResultado = feedSettled.status === "fulfilled"
-    ? feedSettled.value : { products: null, failure: catalogFailure(feedSettled.reason) };
+  const { cuentas: cuentasDelFeed, ...feedResultado } = feedSettled.status === "fulfilled"
+    ? feedSettled.value : { products: null, failure: catalogFailure(feedSettled.reason), cuentas: undefined };
   const perfilResultado = perfilSettled.status === "fulfilled" ? perfilSettled.value : null;
   const verificacionResultado = verificacionSettled.status === "fulfilled" ? verificacionSettled.value : null;
   const cercanas: ConsultaCercanosResult = cercanasSettled.status === "fulfilled"
@@ -305,7 +312,10 @@ export async function getHomeSession(
 
   const showGeoEmptyState = hasLocation;
 
-  const all = products ?? [];
+  // Como las da la base, de la mas nueva a la mas vieja: de aqui salen el cursor y las filas de categoria.
+  const porFecha = products ?? [];
+  // Lo que enseña «Recientes»: las mismas, sin mas de dos seguidas de la misma cuenta.
+  const { publicaciones: all } = repartirPorCuenta(porFecha, ({ id }) => cuentasDelFeed?.get(id)?.id, { visibles: RECIENTES_A_LA_VISTA });
 
   // A5.2: cursor for <MasProductos>. The DESC fetch above puts the
   // OLDEST of the initial 150 at the end of the array; getMoreFeedProducts
@@ -315,8 +325,8 @@ export async function getHomeSession(
   // to load -> initialCursor null -> the section renders nothing.
   const INITIAL_HOME_PAGE_SIZE = 150;
   const masProductosInitialCursor =
-    all.length === INITIAL_HOME_PAGE_SIZE && all[all.length - 1]
-      ? makeFeedCursor(all[all.length - 1]!.created_at as string, all[all.length - 1]!.id)
+    porFecha.length === INITIAL_HOME_PAGE_SIZE && porFecha[porFecha.length - 1]
+      ? makeFeedCursor(porFecha[porFecha.length - 1]!.created_at as string, porFecha[porFecha.length - 1]!.id)
       : null;
 
   // MP#08 #4 Fase 1A: agrupamos por la PRIMARY del pivote en vez de por
@@ -325,7 +335,7 @@ export async function getHomeSession(
   // graceful; el writer-stop es 1C). Productos sin primary NI TEXT caen a
   // "sin-categoria" y NO desaparecen del grouping (filter de carousels los
   // descartara despues si <1 productos comparten ese bucket).
-  const byCategory = all.reduce<Record<string, typeof all>>((acc, p) => {
+  const byCategory = porFecha.reduce<Record<string, typeof porFecha>>((acc, p) => {
     const key = primaryCategorySlug((p as { product_categories?: unknown }).product_categories)
       ?? p.categoria
       ?? "sin-categoria";
@@ -337,7 +347,7 @@ export async function getHomeSession(
     .filter(([, ps]) => ps.length >= 1)
     .sort((a, b) => b[1].length - a[1].length)
     .slice(0, 15)
-    .map(([slug, ps]): [string, typeof all] => [slug, ordenarPorCercania(ps, cercanas.products)]);
+    .map(([slug, ps]): [string, typeof porFecha] => [slug, ordenarPorCercania(ps, cercanas.products)]);
 
   const firstSelectedCategory = (typeof catsParam === "string" ? catsParam : "")
     .split(",").find(slug => categoryCarousels.some(([available]) => available === slug));
