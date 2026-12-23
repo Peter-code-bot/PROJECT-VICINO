@@ -2,7 +2,7 @@ import { publicProfileName, type FotosMostradas } from "@vicino/shared";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import * as Sentry from "@sentry/nextjs";
-import { VerificationActions } from "./verification-actions";
+import { RevisarSolicitud } from "./revisar-solicitud";
 import {
   VisorDeImagenes,
   type DocumentoDeVerificacion,
@@ -299,6 +299,37 @@ export default async function VerificationsPage() {
               { etiqueta: "Frente", url: v.ineFrontUrl },
               { etiqueta: "Reverso", url: v.ineBackUrl },
             ].filter((doc): doc is DocumentoDeVerificacion => doc.url !== null);
+            const avisosDeImagenes = (
+              <>
+                {/* Una firma que no se pudo generar se nombra aparte y no
+                    entra al visor: no es un fallo de carga que un reintento
+                    arregle, es la ruta guardada o el permiso del bucket, y el
+                    revisor tiene que ver que ese documento falta. */}
+                {v.selfie_url && !v.selfieUrl && (
+                  <p className="text-xs text-red-500 break-words">
+                    Selfie: no se pudo generar URL firmada
+                  </p>
+                )}
+                {v.ine_front_url && !v.ineFrontUrl && (
+                  <p className="text-xs text-red-500 break-words">
+                    Frente: no se pudo generar URL firmada
+                  </p>
+                )}
+                {v.ine_back_url && !v.ineBackUrl && (
+                  <p className="text-xs text-red-500 break-words">
+                    Reverso: no se pudo generar URL firmada
+                  </p>
+                )}
+                {documentos.length === 0 &&
+                  !v.selfie_url &&
+                  !v.ine_front_url &&
+                  !v.ine_back_url && (
+                    <p className="text-xs text-muted-foreground">
+                      Esta solicitud no trae documentos.
+                    </p>
+                  )}
+              </>
+            );
             return (
               <div key={v.id} className="rounded-lg border p-4 space-y-3 w-full">
                 <div className="flex items-start justify-between gap-4">
@@ -428,44 +459,21 @@ export default async function VerificationsPage() {
                     es exactamente lo que antes viajaba en el href del enlace.
                     El bucket es privado y el navegador del revisor es el unico
                     que tiene por que pedir el documento. */}
-                <div className="space-y-2">
-                  <VisorDeImagenes documentos={documentos} />
-                  {/* Una firma que no se pudo generar se nombra aparte y no
-                      entra al visor: no es un fallo de carga que un reintento
-                      arregle, es la ruta guardada o el permiso del bucket, y el
-                      revisor tiene que ver que ese documento falta. */}
-                  {v.selfie_url && !v.selfieUrl && (
-                    <p className="text-xs text-red-500 break-words">
-                      Selfie: no se pudo generar URL firmada
-                    </p>
-                  )}
-                  {v.ine_front_url && !v.ineFrontUrl && (
-                    <p className="text-xs text-red-500 break-words">
-                      Frente: no se pudo generar URL firmada
-                    </p>
-                  )}
-                  {v.ine_back_url && !v.ineBackUrl && (
-                    <p className="text-xs text-red-500 break-words">
-                      Reverso: no se pudo generar URL firmada
-                    </p>
-                  )}
-                  {documentos.length === 0 &&
-                    !v.selfie_url &&
-                    !v.ine_front_url &&
-                    !v.ine_back_url && (
-                      <p className="text-xs text-muted-foreground">
-                        Esta solicitud no trae documentos.
-                      </p>
-                    )}
-                </div>
-
                 {revisor && v.user_id === revisor.id ? (
-                  <p className="text-xs text-muted-foreground">
-                    <span className="font-medium text-foreground">Tu solicitud.</span> La tiene que
-                    revisar otro administrador.
-                  </p>
+                  <>
+                    <div className="space-y-2">
+                      <VisorDeImagenes documentos={documentos} />
+                      {avisosDeImagenes}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">Tu solicitud.</span> La tiene que
+                      revisar otro administrador.
+                    </p>
+                  </>
                 ) : (
-                  <VerificationActions id={v.id} userId={v.user_id} fotos={v.fotos} />
+                  <RevisarSolicitud id={v.id} userId={v.user_id} fotos={v.fotos} documentos={documentos}>
+                    {avisosDeImagenes}
+                  </RevisarSolicitud>
                 )}
               </div>
             );

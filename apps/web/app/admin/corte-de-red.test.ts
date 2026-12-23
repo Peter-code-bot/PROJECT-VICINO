@@ -152,7 +152,7 @@ const CANAL = { canalId: "canal", activo: true, etiqueta: "Ana" };
 const foto = (nombre: string) => ({ ruta: `u/${nombre}`, version: "2026-12-23T18:00:00.123Z" });
 const DATOS = { tipo: "INE", universidad: null };
 const VERIFICACION = {
-  id: "v", userId: "u",
+  id: "v", userId: "u", falta: null,
   fotos: { selfie: foto("selfie"), frente: foto("frente"), reverso: foto("reverso"), ...DATOS },
 };
 for (const [boton, archivo, componente, props, accion] of [

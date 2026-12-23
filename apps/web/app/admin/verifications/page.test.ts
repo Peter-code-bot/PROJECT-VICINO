@@ -32,7 +32,7 @@ const COMPLETAS: FotosMostradas = {
   universidad: null,
 };
 
-const VerificationActions = () => null;
+const RevisarSolicitud = () => null;
 const VisorDeImagenes = () => null;
 
 interface Escena {
@@ -86,14 +86,14 @@ async function pintarCola({ fila = {}, sinFirma = [], sinListar = [], fechas = {
       "@/lib/auth/require-admin-page": { requireAdminPage: async () => ({ user: { id: ADMIN } }) },
       "@/lib/supabase/admin": { createAdminClient: () => ({ ...falso.cliente, storage }) },
       "@/components/admin/visor-de-imagenes": { VisorDeImagenes },
-      "./verification-actions": { VerificationActions },
+      "./revisar-solicitud": { RevisarSolicitud },
     },
   });
   return Pagina();
 }
 
 async function fotosDeLaTarjeta(escena?: Escena): Promise<FotosMostradas> {
-  const [props, ...resto] = buscarElementos(await pintarCola(escena), VerificationActions).map((tarjeta) => tarjeta.props);
+  const [props, ...resto] = buscarElementos(await pintarCola(escena), RevisarSolicitud).map((tarjeta) => tarjeta.props);
   assert.deepEqual(resto, []);
   assert.deepEqual([props?.id, props?.userId], [VERIFICACION, VENDEDOR]);
   // Lo que arma la pagina es lo que acepta la accion.
@@ -117,6 +117,19 @@ test("con las fotos van el tipo de documento y la universidad que la tarjeta ens
     { ...COMPLETAS, tipo: null },
     "va lo guardado, aunque la insignia diga INE",
   );
+});
+
+test("la tarjeta recibe las imagenes que se pudieron firmar, y nombra la que no", async () => {
+  const documentos = async (escena?: Escena) =>
+    buscarElementos(await pintarCola(escena), RevisarSolicitud)[0]?.props?.documentos;
+  const todas = [
+    { etiqueta: "Selfie", url: `https://firmadas.invalid/${RUTAS.selfie_url}` },
+    { etiqueta: "Frente", url: `https://firmadas.invalid/${RUTAS.ine_front_url}` },
+    { etiqueta: "Reverso", url: `https://firmadas.invalid/${RUTAS.ine_back_url}` },
+  ];
+  assert.deepEqual(await documentos(), todas);
+  assert.deepEqual(await documentos({ sinFirma: [NOMBRES.frente] }), [todas[0], todas[2]]);
+  assert.match(textoDe(await pintarCola({ sinFirma: [NOMBRES.frente] })), /Frente: no se pudo generar URL firmada/);
 });
 
 test("una ruta guardada como enlace completo viaja tal cual, con la version de su archivo", async () => {
@@ -176,7 +189,7 @@ test("si no se pueden listar los archivos, ninguna lleva version", async () => {
 
 test("en la solicitud propia se ven las imagenes, sin botones para decidir", async () => {
   const cola = await pintarCola({ fila: { user_id: ADMIN, selfie_url: `${ADMIN}/${NOMBRES.selfie}` } });
-  assert.deepEqual(buscarElementos(cola, VerificationActions), []);
+  assert.deepEqual(buscarElementos(cola, RevisarSolicitud), []);
   assert.deepEqual(buscarElementos(cola, VisorDeImagenes).map((visor) => visor.props), [
     { documentos: [{ etiqueta: "Selfie", url: `https://firmadas.invalid/${ADMIN}/${NOMBRES.selfie}` }] },
   ]);
