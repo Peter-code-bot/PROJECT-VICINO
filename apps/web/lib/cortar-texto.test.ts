@@ -120,10 +120,8 @@ const RESENA_DE_ANA = {
 
 async function resenaDelPerfil(comentario: string | null): Promise<unknown> {
   const { montar } = await pantalla("app/(marketplace)/perfil/profile-tabs.tsx");
-  const lista = montar("ProfileReviews", {
-    reviewsAsSeller: [{ ...RESENA_DE_ANA, comentario }], reviewsAsBuyer: [], currentUserId: "yo",
-  });
-  return etiqueta(lista.arbol(), "review");
+  const tarjeta = montar("TarjetaDeResena", { r: { ...RESENA_DE_ANA, comentario }, currentUserId: "yo" });
+  return etiqueta(tarjeta.arbol(), "review");
 }
 
 async function resenaDelLocal(comentario: string | null): Promise<unknown> {

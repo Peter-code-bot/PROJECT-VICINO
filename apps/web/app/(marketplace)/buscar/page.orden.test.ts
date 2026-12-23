@@ -76,7 +76,7 @@ const DE_LA_ZONA = {
 const DE_TODO_MEXICO = {
   recurso: "products_services",
   opciones: { sort_by_distance: undefined, result_limit: undefined, sin_limite: undefined },
-  orden: "created_at.desc.nullslast",
+  orden: "created_at.desc.nullslast,id.desc",
   tarjetas: [],
 };
 
@@ -89,8 +89,8 @@ test("con la ubicación en la dirección de la página, también", async () => {
 });
 
 test("«Más recientes» y los precios se respetan con ubicación", async () => {
-  assert.deepEqual(await buscar({ sort: "newest" }, { ubicacion: CENTRO }), { ...DE_LA_ZONA, orden: "created_at.desc.nullslast" });
-  assert.deepEqual(await buscar({ sort: "price_asc" }, { ubicacion: CENTRO }), { ...DE_LA_ZONA, orden: "precio.asc.nullslast" });
+  assert.deepEqual(await buscar({ sort: "newest" }, { ubicacion: CENTRO }), { ...DE_LA_ZONA, orden: "created_at.desc.nullslast,id.desc" });
+  assert.deepEqual(await buscar({ sort: "price_asc" }, { ubicacion: CENTRO }), { ...DE_LA_ZONA, orden: "precio.asc.nullslast,created_at.desc.nullslast,id.desc" });
 });
 
 test("sin ubicación, primero lo más nuevo, aunque el enlace pida lo más cercano", async () => {
