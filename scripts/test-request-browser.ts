@@ -29,7 +29,9 @@ const mocks:Record<string,string>={
 
  "@/components/shared/filtro-categorias-drawer":`import React from 'react';export function FiltroCategoriasDrawer({onAplicar}){return <div><button onClick={()=>onAplicar(['comida'])}>Filtro Comida</button><button onClick={()=>onAplicar(['hogar'])}>Filtro Hogar</button></div>}`,
  "@/components/layout/session-data-provider":`import React,{useState,useCallback} from 'react';export function useSessionUI(key,initial){const [value,setValue]=useState(()=>window.f.cache.get(key)??initial);return [value,useCallback(next=>{window.f.cache.set(key,next);setValue(next)},[key])]}`,
- "@/lib/supabase/client":`export function createClient(){return {auth:{getUser:async()=>({data:{user:{id:'30000000-0000-4000-8000-000000000001'}}})},storage:{from:()=>({upload:async()=>{window.f.uploads++;return {error:null}},remove:async()=>{window.f.removals++;return {error:null}},getPublicUrl:path=>({data:{publicUrl:'https://requests-fixture.invalid/storage/v1/object/public/product-media/'+path}})})},rpc:async(name,args)=>{
+ "@/lib/observability/reportar":"export const reportarError=()=>{};export const reportarMensaje=()=>{};",
+ // `from` solo lo usa la fila de oportunidades: esta cuenta no vende, asi que no sale.
+ "@/lib/supabase/client":`const vacia=new Proxy({},{get:(_,paso)=>paso==='then'?undefined:paso==='throwOnError'?async()=>({data:[],error:null}):()=>vacia});export function createClient(){return {from:()=>vacia,auth:{getUser:async()=>({data:{user:{id:'30000000-0000-4000-8000-000000000001'}}})},storage:{from:()=>({upload:async()=>{window.f.uploads++;return {error:null}},remove:async()=>{window.f.removals++;return {error:null}},getPublicUrl:path=>({data:{publicUrl:'https://requests-fixture.invalid/storage/v1/object/public/product-media/'+path}})})},rpc:async(name,args)=>{
   const call={name,args,settled:false};window.f.calls.push(call);const cat=args.cat_slug??null;
   const catalog=name==='nearby_request_categories';
   const fail=catalog?window.f.failCatalog:window.f.failCategory===cat;
