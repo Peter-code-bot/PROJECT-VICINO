@@ -184,6 +184,7 @@ const NUEVOS: ReadonlyArray<readonly [string, string]> = [
     "Este enlace ya se usó todas las veces permitidas. Pide uno nuevo a quien te lo compartió.",
   ],
   ["Foto invalida.", "Foto inválida."],
+  ["Ese envio ya se publico con otro contenido.", "Ese envío ya se publicó con otro contenido."],
   ["La descripcion no puede pasar de 2000 caracteres.", "La descripción no puede pasar de 2000 caracteres."],
   ["La direccion no puede pasar de 200 caracteres.", "La dirección no puede pasar de 200 caracteres."],
   ["Unete a la comunidad para asistir.", "Únete a la comunidad para asistir."],
@@ -223,6 +224,10 @@ const SIN_ACENTO: readonly string[] = [
   "Un moderador solo puede sacar a miembros.",
   "Esa persona no es miembro de la comunidad.",
   "No puedes unirte a esa comunidad.",
+  "Falta la comunidad.",
+  "El texto no puede pasar de 1500 caracteres.",
+  "Escribe algo o adjunta una imagen.",
+  "No se puede responder a un comentario.",
 ];
 
 /** Mensajes internos de las migraciones (comprobaciones y guardas): nadie los lee en la app. */
@@ -233,8 +238,10 @@ const MIGRACIONES: readonly string[] = [
   "supabase/migrations/20261214120000_comunidades_organizadores.sql",
   "supabase/migrations/20261221234500_comunidades_indices_y_cursores.sql",
 ];
-const leerMigraciones = (): string =>
-  MIGRACIONES.map((ruta) => readFileSync(resolve(process.cwd(), ruta), "utf8")).join("\n");
+/** Vuelve a crear publicar_en_comunidad, que no es de organizadores: aqui solo se miran sus mensajes. */
+const PUBLICAR_UNA_VEZ = "supabase/migrations/20261223180000_comunidades_publicar_una_vez.sql";
+const leerMigraciones = (rutas: readonly string[] = MIGRACIONES): string =>
+  rutas.map((ruta) => readFileSync(resolve(process.cwd(), ruta), "utf8")).join("\n");
 
 test("traducirErrorComunidad acentua cada mensaje nuevo", () => {
   for (const [crudo, esperado] of NUEVOS) {
@@ -244,7 +251,10 @@ test("traducirErrorComunidad acentua cada mensaje nuevo", () => {
       assert.equal(traducirErrorComunidad({ code, message: crudo }), esperado, `${code}: ${crudo}`);
     }
   }
-  for (const frase of SIN_ACENTO) assert.equal(acentuar(frase), frase);
+  for (const frase of SIN_ACENTO) {
+    assert.equal(acentuar(frase), frase);
+    assert.equal(traducirErrorComunidad({ code: "22023", message: frase }), frase, "le llega a la persona, no se cambia por el generico");
+  }
 });
 
 const TIPO_TS: Record<string, string> = {
@@ -318,7 +328,7 @@ test("database.types.ts lleva los argumentos de las 22 RPC como su ultima defini
 });
 
 test("ningun mensaje de las migraciones se queda sin su version acentuada", () => {
-  const sql = leerMigraciones();
+  const sql = leerMigraciones([...MIGRACIONES, PUBLICAR_UNA_VEZ]);
   const literales = [...sql.matchAll(/raise\s+exception\s+'((?:[^']|'')*)'/gi)].map((m) =>
     // '' es la comilla escapada y % el hueco del numero.
     m[1]!.replace(/''/g, "'").replace(/%/g, "5"),

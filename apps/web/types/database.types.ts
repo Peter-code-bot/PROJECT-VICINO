@@ -1047,21 +1047,27 @@ export type Database = {
       }
       community_post_quota: {
         Row: {
+          clave: string | null
           created_at: string
           id: number
+          post_id: string | null
           tipo: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          clave?: string | null
           created_at?: string
           id?: never
+          post_id?: string | null
           tipo: string
           user_id: string
         }
         Update: {
+          clave?: string | null
           created_at?: string
           id?: never
+          post_id?: string | null
           tipo?: string
           user_id?: string
         }
@@ -6654,6 +6660,7 @@ export type Database = {
       }
       publicar_en_comunidad: {
         Args: {
+          p_clave?: string
           p_community_id: string
           p_imagenes?: string[]
           p_parent_post_id?: string
