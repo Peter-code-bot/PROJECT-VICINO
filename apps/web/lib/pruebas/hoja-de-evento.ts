@@ -57,11 +57,13 @@ export const EVENTO = {
   post_id: null,
 };
 
+export type Evento = typeof EVENTO & { foto_url?: string | null };
+
 export interface Opciones {
   sessionStorage?: object;
   miUserId?: string;
   communityId?: string;
-  evento?: typeof EVENTO | null;
+  evento?: Evento | null;
   guardar?: (datos: unknown) => Promise<unknown>;
 }
 
@@ -78,6 +80,9 @@ export async function abrir({
   let enUso = pintorHoja;
   let llave: string | null = null;
   const hook = (nombre: string) => (...args: unknown[]) => enUso.react[nombre]!(...args);
+  /** Lo que paso con las fotos del almacen, en orden. */
+  const fotos: string[] = [];
+  let subidas = 0;
   const { EventoFormSheet } = await cargarReal<{ EventoFormSheet: (p: unknown) => unknown }>(
     "components/comunidades/eventos/evento-form-sheet.tsx",
     {
@@ -103,15 +108,35 @@ export async function abrir({
         },
         sonner: { toast: { success() {}, error() {} } },
         "@sentry/nextjs": { captureException() {} },
-        "@/lib/supabase/client": { createClient: () => ({}) },
-        "@/lib/comunidades/media": {},
+        "@/lib/supabase/client": {
+          createClient: () => ({ auth: { getUser: async () => ({ data: { user: { id: miUserId } } }) } }),
+        },
+        "@/lib/comunidades/media": {
+          subirImagenesComunidad: async () => {
+            const ruta = `${communityId}/${miUserId}/${++subidas}.webp`;
+            fotos.push(`sube ${ruta}`);
+            return [ruta];
+          },
+          borrarImagenesComunidad: async (_: unknown, rutas: string[]) => {
+            fotos.push(...rutas.map((ruta) => `borra ${ruta}`));
+          },
+          esRutaDeAutor: (ruta: string) => ruta.startsWith(`${communityId}/${miUserId}/`),
+        },
         [ACCIONES_EVENTOS]: { crearEvento: guardar, editarEvento: guardar },
       },
     },
   );
 
   let open = true;
-  const props = () => ({ communityId, miUserId, evento, open, onClose: () => { open = false; } });
+  let listasPedidas = 0;
+  const props = () => ({
+    communityId,
+    miUserId,
+    evento,
+    open,
+    onClose: () => { open = false; },
+    onGuardado: () => { listasPedidas += 1; },
+  });
 
   /** Dos veces: lo que cambia al pintar, o en un efecto, se ve en la segunda. */
   function pintarHoja(): unknown {
@@ -154,17 +179,22 @@ export async function abrir({
       initialLng?: number;
       onChange: (punto: { lat: number; lng: number; address: string } | null) => void;
     };
+  const boton = (nombre: string) =>
+    uno(`«${nombre}»`, (e) => e.type === "button" && textoDe(e).trim() === nombre);
   const tocar = async (nombre: string) => {
-    const boton = uno(`«${nombre}»`, (e) => e.type === "button" && textoDe(e).trim() === nombre);
-    (boton.onClick as () => void)();
+    (boton(nombre).onClick as () => void)();
     await reposo();
     pintar();
   };
 
   return {
     campo,
+    descripcion: () => uno("la descripción", (e) => e.type === "textarea").value,
     inicio,
     mapa,
+    boton,
+    /** Lo que dice cada boton, en orden. */
+    botones: () => elementos(pintar()).filter((e) => e.type === "button").map((e) => textoDe(e).trim()),
     tocar,
     escribir: (etiqueta: string, texto: string) => {
       campo(etiqueta).onCambio(texto);
@@ -178,6 +208,11 @@ export async function abrir({
       (uno("la foto", llamado("Vacio(EventoFotoCampo)")).onQuitar as () => void)();
       pintar();
     },
+    /** Lo que se ve en el campo de la foto. */
+    foto: () => uno("la foto", llamado("Vacio(EventoFotoCampo)")).vista,
+    fotos,
+    /** Cuantas veces se volvio a pedir la lista de eventos. */
+    listasPedidas: () => listasPedidas,
     /** La X, el fondo o Escape: la hoja los trata igual. */
     cerrar: () => {
       (elementos(pintarHoja())[0]!.props.onClose as () => void)();
