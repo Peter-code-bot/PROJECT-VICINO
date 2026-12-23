@@ -32,8 +32,8 @@ export function nivelPorPuntos(puntos: number): TrustLevel {
  * web que compara el valor `verificado` de `trust_level`: ahí es el nivel
  * «Activo», y no dice nada de la identidad.
  *
- * Aprobar una identidad también deja ese valor guardado, tenga la cuenta los
- * puntos que tenga. Por eso, si es el que hay, mandan los puntos; y si no se
+ * Aprobar una identidad también puede dejar ese valor guardado, tenga la cuenta
+ * los puntos que tenga. Por eso, si es el que hay, mandan los puntos; y si no se
  * leyeron, de una cuenta con la identidad aprobada no se afirma que ya vendió.
  */
 export function leerConfianza(cuenta: CuentaConConfianza | null | undefined): Confianza {
