@@ -141,7 +141,6 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "mi_perfil",
   // Verificacion, roles y moderacion: ids, roles y banderas.
   "admin_set_user_role_secure",
-  "approve_verification_atomic",
   "consumir_cuota_verificacion_ia",
   "moderate_dismiss_reports_for_target_atomic",
   "moderate_review",

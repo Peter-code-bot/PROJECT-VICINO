@@ -149,8 +149,10 @@ for (const { nombre, archivo, componente, accion, rechazo, motivo, exito, hecho 
 }
 
 const CANAL = { canalId: "canal", activo: true, etiqueta: "Ana" };
+const foto = (nombre: string) => ({ ruta: `u/${nombre}`, version: "2026-12-23T18:00:00.123Z" });
+const VERIFICACION = { id: "v", userId: "u", fotos: { selfie: foto("selfie"), frente: foto("frente"), reverso: foto("reverso") } };
 for (const [boton, archivo, componente, props, accion] of [
-  ["Aprobar", "verifications/verification-actions.tsx", "VerificationActions", { id: "v", userId: "u" }, "approveVerification"],
+  ["Aprobar", "verifications/verification-actions.tsx", "VerificationActions", VERIFICACION, "approveVerification"],
   ["Verificar organizador", "comunidades/verificar-boton.tsx", "VerificarBoton", { communityId: "c", verificada: false }, "verificarComunidad"],
   ["Pausar", "whatsapp/conectar-form.tsx", "AccionesCanal", CANAL, "cambiarEstadoCanalWhatsApp"],
   ["Desconectar", "whatsapp/conectar-form.tsx", "AccionesCanal", CANAL, "eliminarCanalWhatsApp"],
@@ -176,14 +178,81 @@ for (const [boton, archivo, componente, props, accion] of [
 }
 
 test("rechazar una verificacion: si la llamada se corta, el motivo escrito sigue ahi", async () => {
-  const pantalla = await abrir("verifications/verification-actions.tsx", "VerificationActions", { id: "v", userId: "u" }, {
+  const pantalla = await abrir("verifications/verification-actions.tsx", "VerificationActions", VERIFICACION, {
     rejectVerification: cortada,
   });
   await pantalla.tocar("Rechazar");
   pantalla.campos()[0]?.onChange({ target: { value: "La foto no se lee" } });
   await pantalla.tocar("Confirmar rechazo");
-  assert.deepEqual(pantalla.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  assert.ok(pantalla.texto().includes(MENSAJE_SIN_RESPUESTA));
   assert.deepEqual(pantalla.campos().map((campo) => campo.value), ["La foto no se lee"]);
+});
+
+test("decidir una verificacion: van las fotos de la tarjeta y, si ya son otras, lo dice ahi con que recargar", async () => {
+  const motivo = "Las fotos cambiaron. Recarga la página para verlas.";
+  const pedidas: unknown[][] = [];
+  const respuestas: object[] = [{ error: motivo }, { error: motivo }, { success: true }];
+  const decidir = async (...datos: unknown[]) => respuestas[pedidas.push(datos) - 1];
+  const pantalla = await abrir("verifications/verification-actions.tsx", "VerificationActions", VERIFICACION, {
+    approveVerification: decidir, rejectVerification: decidir,
+  });
+  const boton = () => buscarElementos(pantalla.arbol(), BotonActualizar)[0]?.props?.mensaje;
+
+  await pantalla.tocar("Aprobar");
+  assert.ok(pantalla.texto().includes(motivo));
+  assert.equal(boton(), motivo, "trae con qué recargar");
+
+  await pantalla.tocar("Rechazar");
+  pantalla.campos()[0]?.onChange({ target: { value: "La foto no se lee" } });
+  await pantalla.tocar("Confirmar rechazo");
+  assert.ok(pantalla.texto().includes(motivo));
+  assert.deepEqual(pantalla.campos().map((campo) => campo.value), ["La foto no se lee"]);
+  assert.deepEqual([pantalla.avisos, pantalla.refrescos], [[], []], "nada se da por hecho");
+
+  await pantalla.tocar("Confirmar rechazo");
+  assert.deepEqual(pedidas, [
+    ["v", "u", VERIFICACION.fotos],
+    ["v", "La foto no se lee", VERIFICACION.fotos],
+    ["v", "La foto no se lee", VERIFICACION.fotos],
+  ]);
+  assert.deepEqual([pantalla.avisos, pantalla.refrescos], [[["bien", "Verificación rechazada"]], [true]]);
+  assert.ok(!pantalla.texto().includes(motivo), "el aviso de antes se quita");
+});
+
+test("decidir una verificacion: si la pagina se refresca con otras fotos, van las que la tarjeta enseno al abrirse", async () => {
+  const pedidas: unknown[][] = [];
+  const decidir = async (...datos: unknown[]) => {
+    pedidas.push(datos);
+    return { error: "Las fotos cambiaron. Recarga la página para verlas." };
+  };
+  const props = { ...VERIFICACION };
+  const pantalla = await abrir("verifications/verification-actions.tsx", "VerificationActions", props, {
+    approveVerification: decidir, rejectVerification: decidir,
+  });
+  props.fotos = { selfie: foto("otra-selfie"), frente: foto("otro-frente"), reverso: foto("otro-reverso") };
+
+  await pantalla.tocar("Aprobar");
+  await pantalla.tocar("Rechazar");
+  await pantalla.tocar("Confirmar rechazo");
+  assert.deepEqual(pedidas, [["v", "u", VERIFICACION.fotos], ["v", "", VERIFICACION.fotos]]);
+});
+
+test("decidir una verificacion: mientras se guarda, un segundo toque no manda otra", async () => {
+  let llamadas = 0;
+  let contestar: (respuesta: object) => void = () => {};
+  const pantalla = await abrir("verifications/verification-actions.tsx", "VerificationActions", VERIFICACION, {
+    approveVerification: () => {
+      llamadas += 1;
+      return new Promise<object>((listo) => { contestar = listo; });
+    },
+  });
+  const primero = pantalla.tocar("Aprobar");
+  await assert.rejects(pantalla.tocar("Aprobar"), /desactivado/);
+  await assert.rejects(pantalla.tocar("Rechazar"), /desactivado/);
+  contestar({ success: true });
+  await primero;
+  assert.equal(llamadas, 1);
+  assert.deepEqual(pantalla.avisos, [["bien", "Verificación aprobada"]]);
 });
 
 test("resolver una disputa: si se pierde la respuesta, la nota sigue ahi y repetirlo dice que ya se resolvio", async () => {
