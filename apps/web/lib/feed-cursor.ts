@@ -4,7 +4,10 @@ import type { Racha } from "@/lib/publicaciones/repartir-por-cuenta";
 export interface FeedCursor {
   createdAt: string;
   id: string;
-  /** Cómo terminó la página anterior, para no juntar aquí más de la misma cuenta. */
+  /**
+   * Cómo terminó la página anterior, para no juntar aquí más de la misma cuenta. El id de la
+   * cuenta viaja en el cursor: es el mismo que está en la dirección pública de su tienda.
+   */
   racha?: Racha;
 }
 
