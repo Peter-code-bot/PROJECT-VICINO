@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ElegirZona } from "@/components/home/hoja-de-zona";
 import { useGeolocation } from "@/hooks/useGeolocation";
 
 /** `para`: lo que se podra ver con la ubicacion; completa «Para …, necesitamos saber dónde estás». */
@@ -71,16 +72,17 @@ export function ActivateLocationCard({ para = "ver el ranking de los mejores ven
         Guardamos tu ubicación en este dispositivo para
         mostrarte lo que tienes cerca. Puedes cambiarla cuando quieras.
       </p>
-      <div className="mt-5">
+      <div className="mt-5 flex flex-wrap justify-center gap-3">
         <Button
           type="button"
           onClick={activar}
           loading={isLoading}
           variant="primary"
-          size="md"
+          size="lg"
         >
           {isLoading ? "Detectando…" : "Activar ubicación"}
         </Button>
+        <ElegirZona />
       </div>
       {errorMessage ? (
         <p className="mt-3 text-xs text-destructive">{errorMessage}</p>
