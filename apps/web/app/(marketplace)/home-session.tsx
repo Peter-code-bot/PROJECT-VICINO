@@ -312,7 +312,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                       id="cta-publish"
                       className="inline-flex items-center gap-2 rounded-xl bg-[color:var(--brand)] px-6 py-3 font-semibold text-white shadow-[var(--shadow-glow)] transition-all duration-200 hover:bg-[color:var(--brand-dark)] active:scale-[0.97]"
                     >
-                      Publicar producto
+                      Publicar
                       <ArrowRight className="h-4 w-4" />
                     </Link>
                   )}

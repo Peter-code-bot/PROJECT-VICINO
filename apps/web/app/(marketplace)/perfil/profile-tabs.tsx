@@ -345,13 +345,13 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
               <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl product-card-custom">
                 <span className="text-2xl">📦</span>
               </div>
-              <p className="text-sm text-[color:var(--fg-muted)]">Sin productos publicados</p>
+              <p className="text-sm text-[color:var(--fg-muted)]">Sin publicaciones</p>
               {isVendedor && (
                 <Link
                   href="/vender?from=/perfil"
                   className="mt-3 inline-block text-sm font-semibold text-[color:var(--fg)] hover:opacity-80"
                 >
-                  Publicar mi primer producto →
+                  Hacer mi primera publicación →
                 </Link>
               )}
             </div>

@@ -10,7 +10,7 @@ import { PriceDisplay } from "@/components/shared/price-display";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { registrarToqueCompra } from "@/lib/atribucion/compra-panel-captura";
-import { enlaceAlChat } from "@/lib/chat/entrada-chat";
+import { enlaceAlChat, textoDeCompra } from "@/lib/chat/entrada-chat";
 import { AppointmentButton } from "./appointment-button";
 import { ProductCoupons, ProductReviews } from "./product-extras";
 import { DescriptionBlock } from "./description-block";
@@ -117,7 +117,7 @@ export function ProductDetailDesktop({
                   targetType="listing"
                   targetId={product.id}
                   targetLabel={product.titulo}
-                  ariaLabel="Reportar este producto"
+                  ariaLabel="Reportar esta publicación"
                 />
               ) : null}
             </div>
@@ -186,7 +186,7 @@ export function ProductDetailDesktop({
                     className="inline-flex items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-4 text-base font-semibold text-white transition-transform active:scale-95"
                   >
                     <Edit3 className="h-5 w-5" />
-                    Editar producto
+                    Editar publicación
                   </Link>
                 </>
               ) : product.estatus && product.estatus !== "disponible" ? (
@@ -232,7 +232,7 @@ export function ProductDetailDesktop({
                   className="inline-flex items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-4 text-base font-semibold text-white transition-transform active:scale-95"
                 >
                   <ShoppingBag className="h-5 w-5" />
-                  Quiero comprarlo
+                  {textoDeCompra(product.tipo)}
                 </Link>
               ) : (
                 <>
@@ -253,7 +253,7 @@ export function ProductDetailDesktop({
                     className="inline-flex items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-4 text-base font-semibold text-white transition-transform active:scale-95"
                   >
                     <ShoppingBag className="h-5 w-5" />
-                    Quiero comprarlo
+                    {textoDeCompra(product.tipo)}
                   </Link>
                   {canShowAppointment ? (
                     <AppointmentButton

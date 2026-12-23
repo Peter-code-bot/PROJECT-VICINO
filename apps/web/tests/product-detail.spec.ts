@@ -41,7 +41,7 @@ test.describe("Producto detalle - matriz visitor/owner", () => {
       // El sticky-cta anonimo renderiza /login?next=<pathname>; verificar
       // el atributo href es la prueba directa de la decision de render (mas
       // robusto que click + navegacion runtime, que dependeria de la session).
-      const cta = anonPage.getByRole("link", { name: /quiero comprarlo/i }).first();
+      const cta = anonPage.getByRole("link", { name: /quiero comprarlo|me interesa/i }).first();
       await expect(cta).toBeVisible();
       const href = await cta.getAttribute("href");
       // Antes esta prueba exigia ?redirect=, que no lo leia nadie: fijaba el
@@ -61,7 +61,7 @@ test.describe("Producto detalle - matriz visitor/owner", () => {
     const slug = await findVisitorProductSlug(page);
     await page.goto(slug);
 
-    const buyCta = page.getByRole("link", { name: /quiero comprarlo/i }).first();
+    const buyCta = page.getByRole("link", { name: /quiero comprarlo|me interesa/i }).first();
     await expect(buyCta).toBeVisible();
     const buyHref = await buyCta.getAttribute("href");
     expect(buyHref).toMatch(/intent=buy/);
@@ -77,7 +77,7 @@ test.describe("Producto detalle - matriz visitor/owner", () => {
     // vendedor por una sola ficha. Es el bug que el contrato cierra, y este es
     // el unico sitio donde se puede vigilar desde fuera.
     const todosLosBuy = await page
-      .getByRole("link", { name: /quiero comprarlo/i })
+      .getByRole("link", { name: /quiero comprarlo|me interesa/i })
       .evaluateAll((els) =>
         els.map((el) => new URL((el as HTMLAnchorElement).href).searchParams.get("k")),
       );
@@ -95,7 +95,7 @@ test.describe("Producto detalle - matriz visitor/owner", () => {
 
   // #3 Owner sin preview: navega a un producto propio (descubierto
   //    via /seller/listings). El sticky owner debe mostrar "Ver como
-  //    visitante" + "Editar producto" y NO debe aparecer "Quiero
+  //    visitante" + "Editar publicación" y NO debe aparecer "Quiero
   //    comprarlo".
   test("#3 owner sin preview ve botones de owner y NO ve CTA compra", async ({
     page,
@@ -107,10 +107,10 @@ test.describe("Producto detalle - matriz visitor/owner", () => {
       page.getByRole("link", { name: /ver como visitante/i }).first(),
     ).toBeVisible();
     await expect(
-      page.getByRole("link", { name: /editar producto/i }).first(),
+      page.getByRole("link", { name: /editar publicación/i }).first(),
     ).toBeVisible();
     await expect(
-      page.getByRole("link", { name: /quiero comprarlo/i }),
+      page.getByRole("link", { name: /quiero comprarlo|me interesa/i }),
     ).toHaveCount(0);
   });
 
@@ -135,7 +135,7 @@ test.describe("Producto detalle - matriz visitor/owner", () => {
         .first(),
     ).toBeVisible();
     await expect(
-      page.getByRole("link", { name: /quiero comprarlo/i }).first(),
+      page.getByRole("link", { name: /quiero comprarlo|me interesa/i }).first(),
     ).toBeVisible();
   });
 

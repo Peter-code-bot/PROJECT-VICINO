@@ -122,11 +122,11 @@ async function main() {
         await trigger.click();await action('Borrar publicación').click();await confirmation.getByRole('button',{name:'Borrar',exact:true}).click();await expect(confirmation).toHaveCount(0);
         assert.deepEqual(await page.evaluate(()=>(window as any).fixture.deleted),['post-id']);
         await mount('product-owner');const productTrigger=page.getByRole('button',{name:'Mas opciones',exact:true});
-        await productTrigger.dispatchEvent('pointerdown');await expect(sheet).toBeVisible();await expect(action('Editar producto')).toBeVisible();await expect(action('Ocultar publicación')).toBeVisible();await expect(action('Marcar como agotada')).toBeVisible();await expect(action('Eliminar publicación')).toBeVisible();
+        await productTrigger.dispatchEvent('pointerdown');await expect(sheet).toBeVisible();await expect(action('Editar publicación')).toBeVisible();await expect(action('Ocultar publicación')).toBeVisible();await expect(action('Marcar como agotada')).toBeVisible();await expect(action('Eliminar publicación')).toBeVisible();
         await action('Compartir').click();await expect(sheet).toHaveCount(0);assert.deepEqual(await page.evaluate(()=>(window as any).fixture.shared),[{title:'Producto',url:`${origin}/tecnologia/producto-fixture`}]);
         await productTrigger.click();await action('Eliminar publicación').click();const productConfirm=page.getByRole('dialog',{name:'¿Eliminar esta publicación?'});await expect(productConfirm).toBeVisible();await productConfirm.getByRole('button',{name:'Eliminar publicación'}).click();await expect(productConfirm.getByRole('alert')).toContainText('fixture');assert.deepEqual(await page.evaluate(()=>(window as any).fixture.deleted),['post-id','product-id']);
         await productConfirm.getByRole('button',{name:'Cancelar'}).click();await expect(productConfirm).toHaveCount(0);
-        await mount('product-visitor');await productTrigger.click();await expect(action('Eliminar publicación')).toHaveCount(0);await expect(action('Reportar producto')).toBeVisible();
+        await mount('product-visitor');await productTrigger.click();await expect(action('Eliminar publicación')).toHaveCount(0);await expect(action('Reportar publicación')).toBeVisible();
         assert.deepEqual(errors,[]);console.log(`PASS ${name} ${width}px ${dark?'dark':'light'}`);passed++;await page.close();
       }
     } finally {await browser.close();}

@@ -1,3 +1,5 @@
+import { slugify } from "../utils/slugify";
+
 /**
  * `ejemplos` es la palabra del vendedor, no la del catalogo.
  *
@@ -47,7 +49,7 @@ export const CATEGORIES = [
   { id: "diseno-tech", name: "Diseño y Tech", slug: "diseno-tech", icon: "Code", type: "servicio", hidden_in_form: false, ejemplos: "páginas web, logotipos, redes sociales, reparación de equipos" },
   { id: "salud-terapias", name: "Salud y Terapias", slug: "salud-terapias", icon: "Stethoscope", type: "servicio", hidden_in_form: false, ejemplos: "masajes, fisioterapia, nutrición, psicología, dentista" },
   { id: "fotografia", name: "Fotografía y Video", slug: "fotografia", icon: "Camera", type: "servicio", hidden_in_form: false, ejemplos: "sesiones, bodas, XV años, video, edición" },
-  { id: "inmuebles", name: "Inmuebles", slug: "inmuebles", icon: "Building", type: "servicio", hidden_in_form: false, ejemplos: "renta de casa, cuartos, locales, terrenos, oficinas" },
+  { id: "inmuebles", name: "Inmuebles", slug: "inmuebles", icon: "Building", type: "servicio", hidden_in_form: false, ejemplos: "renta de casa, departamentos, cuartos, locales, terrenos, oficinas" },
   // Mayoreo
   { id: "proveedores-mayoreo", name: "Proveedores y Mayoreo", slug: "proveedores-mayoreo", icon: "Warehouse", type: "producto", hidden_in_form: false, ejemplos: "venta al mayoreo, medio mayoreo, insumos a granel" },
   // Subcategorias de Proveedores y Mayoreo (parent_id = proveedores-mayoreo en DB).
@@ -72,3 +74,75 @@ export const CATEGORIES = [
 
 export type CategoryId = (typeof CATEGORIES)[number]["id"];
 export type CategorySlug = (typeof CATEGORIES)[number]["slug"];
+
+/**
+ * Lo que la gente escribe y no está en el nombre ni en los ejemplos que se ven. Solo sirve
+ * para buscar.
+ */
+const TAMBIEN: Partial<Record<CategorySlug, string>> = {
+  comida: "tamales, cemitas, tacos, quesadillas, chalupas, molotes, pizzas, hamburguesas, mole, salsas, carnes, pollo, pescado, quesos, verduras, frutas, huevos, tortillas, pan, aguas, refrescos, miel, botanas, semillas, abarrotes, despensas, desayunos",
+  postres: "pan de dulce, brownies, galletas, donas, cupcakes, helados, nieves, paletas, flanes, roscas, repostería, mesas de dulces",
+  ropa: "zapatos, sandalias, botas, pantalones, sudaderas, chamarras, suéteres, blusas, faldas, trajes típicos, uniformes, disfraces, gorras, cinturones, lentes, lencería, pijamas, calcetines, ropa usada",
+  joyeria: "relojes, collares, cadenas, dijes, oro",
+  tecnologia: "teléfonos, fundas, micas, cargadores, computadoras, tabletas, pantallas, televisiones, teles, bocinas, cámaras, impresoras, videojuegos",
+  hogar: "flores, velas, lámparas, cobijas, colchas, sábanas, almohadas, toallas, tapetes, trastes, loza, vajillas, ollas, talavera, árboles",
+  electrodomesticos: "estufas, hornos, ventiladores, aspiradoras, planchas, batidoras, cafeteras, calentadores",
+  belleza: "esmaltes, labiales, pestañas, shampoo, jabones, cosméticos, extensiones, pelucas, uñas acrílicas",
+  salud: "medicinas, proteínas, hierbas, aceites esenciales, sillas de ruedas",
+  deportes: "patinetas, guantes, casas de campaña, aparatos de gimnasio",
+  mascotas: "perros, gatos, alimento, correas, jaulas, peceras, estética canina, paseo de perros, veterinarios",
+  bebes: "ropa de niño, biberones, andaderas, sillas para auto",
+  vehiculos: "coches, carros, camionetas, motocicletas, cascos, rines, baterías, mecánicos, hojalatería, lavado de autos",
+  libros: "útiles escolares, libretas, novelas, revistas, lápices",
+  juguetes: "muñecas, rompecabezas, carritos",
+  arte: "pinturas, bordados, tejidos, barro, talavera, velas, instrumentos musicales, guitarras",
+  regalos: "flores, ramos, arreglos florales, tazas, sublimación, piñatas, recuerdos, invitaciones, llaveros",
+  muebles: "salas, comedores, camas, colchones, libreros, escritorios, roperos, cocinas integrales",
+  herramientas: "pinzas, martillos, desarmadores, compresores, soldadoras, podadoras",
+  "servicios-hogar": "plomeros, fontaneros, electricistas, albañiles, albañilería, pintores, carpinteros, carpintería, herreros, herrería, jardineros, cerrajeros, impermeabilización, fumigación, remodelación, tapicería, limpieza de casas, lavandería, costura, costureras, sastres, reparación de lavadoras, reparación de refrigeradores, aire acondicionado, niñeras, cuidado de niños, cocineras",
+  educacion: "clases de inglés, clases de baile, clases de guitarra, clases de natación, clases de manejo, tareas, asesorías, cursos, talleres, maestros, matemáticas",
+  "deportes-aventura": "entrenadores, gimnasios, yoga, zumba, natación, futbol, excursiones",
+  eventos: "salón, bodas, bautizos, renta de sillas, renta de mesas, inflables, brincolines, carpas, lonas, sonido, luces, taquizas, decoración con globos, invitaciones",
+  entretenimiento: "payasos, magos, mariachis, grupos musicales, cuentacuentos",
+  transporte: "choferes, taxis, acarreos, mensajería, envíos, traslados",
+  "diseno-tech": "diseño gráfico, diseñadores, reparación de celulares, reparación de computadoras, programación, impresiones, lonas, tarjetas de presentación, publicidad",
+  "salud-terapias": "psicólogos, nutriólogos, médicos, doctores, enfermeras, cuidado de adultos mayores, acupuntura, spa, faciales, depilación, uñas acrílicas, manicure, pedicure, pestañas, cejas, corte de cabello, corte de pelo, peinados, maquillaje, barberos, barberías, tatuajes",
+  fotografia: "fotógrafos, camarógrafos, drones, retratos",
+  inmuebles: "casas en venta, departamentos en renta, locales comerciales, bodegas, habitaciones, hospedaje, traspasos",
+  empleos: "empleos, busco trabajo, contratación",
+  otros: "contadores, abogados, trámites, gestoría, seguros",
+};
+
+/** «Vendo clases de música» es «clases» y «música»: lo demás no dice qué se vende. */
+const SIN_PISTA = new Set(["a", "al", "con", "de", "del", "el", "en", "la", "las", "los", "para", "por", "se", "servicio", "un", "una", "vende", "vendo", "venta", "y"]);
+
+/** Sin acentos, mayúsculas ni signos, que en el teléfono casi nadie pone, y en singular. */
+function enSingular(texto: string): string[] {
+  return slugify(texto).split("-").filter(Boolean).map((palabra) => (palabra.length > 3 ? palabra.replace(/s$/, "") : palabra));
+}
+
+/**
+ * Las categorías del formulario donde va lo escrito: quien vende no busca el nombre del
+ * cajón, busca su producto. Primero las que tienen todas las palabras enteras; si no hay, las
+ * que las tienen empezadas, porque se busca mientras se escribe; y si no, las que tienen
+ * alguna. Sin nada escrito, todas.
+ */
+export function buscarCategorias(texto: string) {
+  const visibles = CATEGORIES.filter((c) => !c.hidden_in_form);
+  if (!texto.trim()) return visibles;
+  const escritas = enSingular(texto);
+  if (escritas.length === 0) return [];
+  const conPista = escritas.filter((palabra) => !SIN_PISTA.has(palabra));
+  const buscadas = conPista.length > 0 ? conPista : escritas;
+  const conDonde = visibles.map((categoria) => ({
+    categoria,
+    donde: `-${enSingular(`${categoria.name} ${categoria.ejemplos} ${TAMBIEN[categoria.slug] ?? ""}`).join("-")}-`,
+  }));
+  const quienes = (cumple: (donde: string) => boolean) =>
+    conDonde.filter(({ donde }) => cumple(donde)).map(({ categoria }) => categoria);
+  const enteras = quienes((donde) => buscadas.every((palabra) => donde.includes(`-${palabra}-`)));
+  if (enteras.length > 0) return enteras;
+  const empezadas = quienes((donde) => buscadas.every((palabra) => donde.includes(`-${palabra}`)));
+  if (empezadas.length > 0) return empezadas;
+  return quienes((donde) => buscadas.some((palabra) => palabra.length > 2 && donde.includes(`-${palabra}`)));
+}

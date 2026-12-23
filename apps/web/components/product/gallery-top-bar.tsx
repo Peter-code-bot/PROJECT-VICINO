@@ -170,7 +170,7 @@ export function GalleryTopBar({
   const opciones: PublicationOption[] = isOwner
     ? [
         {
-          label: "Editar producto",
+          label: "Editar publicación",
           icon: <Pencil aria-hidden="true" />,
           onSelect: () => router.push(`/vender/${productId}/editar`),
         },
@@ -213,7 +213,7 @@ export function GalleryTopBar({
           onSelect: () => void handleShare(),
         },
         {
-          label: "Reportar producto",
+          label: "Reportar publicación",
           afterClose: true,
           icon: <Flag aria-hidden="true" />,
           onSelect: () => {
