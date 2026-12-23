@@ -39,6 +39,7 @@ import { SaleConfirmationForm } from "./sale-confirmation-form";
 import { ChatProductSelector } from "./chat-product-selector";
 import { productoElegible, reconciliarProducto, type ProductoActivoChat, type ProductoChat } from "@/lib/chat/producto-activo";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 // El Button de components/ui; el de glisse (arriba) es el de la cabecera.
 import { Button as UiButton } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
@@ -1083,6 +1084,7 @@ export function ChatWindow({
             {loadOlderError}
           </p>
         )}
+        {loadOlderError && <BotonActualizar mensaje={loadOlderError} />}
         {messages.map((msg) => {
           // Avisos de Pago al recibir: centrados, sin responder ni reportar
           // (los escribe la base, no la otra persona).

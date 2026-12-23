@@ -75,6 +75,7 @@ export async function pantalla<P>(
       react: {
         ...pintor.react,
         useCallback: (fn: unknown) => fn,
+        useMemo: (crear: () => unknown) => crear(),
         useId: () => "id",
         startTransition: (fn: () => void) => fn(),
         useEffect: (efecto: () => unknown) => {

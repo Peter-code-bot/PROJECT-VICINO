@@ -150,7 +150,7 @@ export default async function ProductDetailPage({ params }: Props) {
       color, modo_precio, sort_order,
       profiles!inner(
         id, nombre, foto, trust_level, metodos_pago_aceptados,
-        average_rating, reviews_count, total_sales, es_vendedor, seller_type, nombre_negocio),
+        average_rating, reviews_count, total_sales, es_vendedor, seller_type, nombre_negocio, is_verified),
       product_categories(is_primary, categories(slug, nombre))
     `
     )

@@ -396,7 +396,7 @@ test("las tres fotos seguidas van a la misma solicitud, y con la tercera se pide
   }
   assert.deepEqual(Object.values(pantalla.base.fotos), pantalla.rutas);
   assert.deepEqual(pantalla.enElAlmacen(), pantalla.rutas, "no sobra ni falta ninguna");
-  assert.match(pantalla.leer(), /pendiente de revisión manual/);
+  assert.match(pantalla.leer(), /Nuestro equipo la va a revisar/);
 });
 
 test("si sigue en revisión, la foto se sube directo", async () => {

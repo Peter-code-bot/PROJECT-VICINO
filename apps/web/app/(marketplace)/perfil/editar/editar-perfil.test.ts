@@ -79,6 +79,15 @@ test("quien ya vende conserva la casilla para apagarlo", async () => {
   assert.deepEqual(buscarPorProp(arbol(), "href", "/empezar-a-vender"), []);
 });
 
+test("a quien ya comprobó su identidad no se le vuelve a pedir", async () => {
+  const enlace = async (is_verified: boolean) => {
+    const { arbol } = await montarFormulario({ ...VENDEDOR, is_verified });
+    return textoDe(buscarPorProp(arbol(), "href", "/seller/verificacion")[0]?.children);
+  };
+  assert.match(await enlace(true), /^Identidad verificada$/);
+  assert.match(await enlace(false), /Verifica tu identidad/);
+});
+
 test("si guardar falla, sale el motivo y el formulario no se vacía", async () => {
   const formulario = await montarFormulario(COMPRADOR, { error: "Ese nombre no se puede usar" });
   await formulario.enviar({ username: "ana", nombre: "Ana", bio: "La bio nueva" });
@@ -208,8 +217,12 @@ test("cancelar el aviso de desactivar tampoco vacía el formulario ni guarda", a
 async function abrirPagina(lectura: { data: object | null; error: object | null }) {
   const Formulario = () => null;
   const sentry = sentryEspia();
+  let columnas: string[] = [];
   const consulta = {
-    select: () => consulta,
+    select: (pedidas: string) => {
+      columnas = [...columnas, ...pedidas.split(", ")];
+      return consulta;
+    },
     eq: () => consulta,
     single: async () => lectura,
     then: (seguir: (valor: object) => void) => seguir({ count: 3 }),
@@ -230,7 +243,7 @@ async function abrirPagina(lectura: { data: object | null; error: object | null 
     globales: { console: { error: () => {} } },
   });
   const arbol = await Pagina({ searchParams: Promise.resolve({}) });
-  return { arbol, sentry, formularios: buscarElementos(arbol, Formulario) };
+  return { arbol, sentry, columnas, formularios: buscarElementos(arbol, Formulario) };
 }
 
 const CORTE = { code: "57014", message: "canceling statement due to statement timeout" };
@@ -244,6 +257,11 @@ for (const [caso, error] of [["falla", CORTE], ["no trae nada", null]] as const)
     assert.equal(sentry.captureException.llamadas.length, 1);
   });
 }
+
+test("la página pide si la identidad está verificada", async () => {
+  const { columnas } = await abrirPagina({ data: VENDEDOR, error: null });
+  assert.ok(columnas.includes("is_verified"));
+});
 
 test("con el perfil leído, el formulario recibe lo guardado", async () => {
   const { sentry, formularios } = await abrirPagina({ data: VENDEDOR, error: null });
