@@ -116,7 +116,8 @@ test("sin cuentas conectadas, o con la bandeja apagada, la lista no las lleva", 
 test("el globo suma los no leidos de Instagram y Messenger; si su lectura falla, cuenta los de VICINO", async () => {
   const bien = await cargarAcciones();
   assert.equal((await bien.modulo.getTotalUnreadChats()).count, 7);
-  assert.deepEqual(bien.filtros(), A_LA_VISTA, "cuenta las que se pueden abrir desde la lista: otra dejaria el globo encendido");
+  const sinLeer = A_LA_VISTA.toSpliced(1, 0, ["conversaciones_meta", "gt", "no_leidos", 0]);
+  assert.deepEqual(bien.filtros(), sinLeer, "cuenta las que se pueden abrir desde la lista: otra dejaria el globo encendido");
   const f = await cargarAcciones({ conversaciones_meta: CAIDA });
   assert.deepEqual(await f.modulo.getTotalUnreadChats(), { userId: NEGOCIO, count: 2, error: null });
   assert.deepEqual(f.sentry.captureException.llamadas.map(([, contexto]) => contexto), [{ tags: { action: "getTotalUnreadChats", paso: "redes" } }]);
