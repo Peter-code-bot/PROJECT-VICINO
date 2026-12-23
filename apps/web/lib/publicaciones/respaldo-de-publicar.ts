@@ -1,3 +1,4 @@
+import type { UnidadPrecio } from "@vicino/shared";
 import { borrarPorPrefijo } from "@/lib/borrar-por-prefijo";
 
 /** Una por cuenta: en un telefono con varias, cada quien recupera lo suyo. */
@@ -12,6 +13,8 @@ export interface RespaldoDePublicar extends TextosDePublicar {
   /** null: no se guardo, o es un valor que esta version no conoce. */
   tipo: "producto" | "servicio" | null;
   modoPrecio: string | null;
+  /** Por que se cobra el precio. null: sin elegir, o el respaldo es de antes de que se preguntara. */
+  unidad: string | null;
   /** El id con el que se mando sin saber si quedo: volver a mandarlo no crea otra. */
   enDuda: string | null;
 }
@@ -19,6 +22,7 @@ export interface RespaldoDePublicar extends TextosDePublicar {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TIPOS = ["producto", "servicio"] as const;
 const MODOS_PRECIO = ["precio", "cotizacion", "reservacion"] as const;
+const UNIDADES: readonly UnidadPrecio[] = ["hora", "dia", "noche", "mes", "pieza", "kilo"];
 
 const objeto = (valor: unknown): valor is Record<string, unknown> => typeof valor === "object" && valor !== null;
 const texto = (valor: unknown) => (typeof valor === "string" ? valor : "");
@@ -41,6 +45,7 @@ export function leerRespaldo(userId: string): RespaldoDePublicar | null {
       categories,
       tipo: TIPOS.find((tipo) => tipo === guardado.tipo) ?? null,
       modoPrecio: MODOS_PRECIO.find((modo) => modo === guardado.modoPrecio) ?? null,
+      unidad: UNIDADES.find((unidad) => unidad === guardado.unidad) ?? null,
       enDuda: UUID.test(texto(guardado.enDuda)) ? texto(guardado.enDuda) : null,
     };
   } catch {

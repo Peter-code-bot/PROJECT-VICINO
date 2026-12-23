@@ -55,6 +55,7 @@ const baseProductSchema = z.object({
   descripcion: z.string().overwrite(unificarSaltosDeLinea).trim().max(5000).default(""),
   precio: z.number().positive("El precio debe ser mayor a 0").max(99999999).nullable().optional(),
   modo_precio: z.enum(["precio", "cotizacion", "reservacion"]).default("precio"),
+  unidad_precio: z.enum(UNIDADES_PRECIO, { error: "Elige de la lista por qué se cobra" }).nullish(),
   tipo: z.enum(["producto", "servicio"]),
   categories: z
     .array(

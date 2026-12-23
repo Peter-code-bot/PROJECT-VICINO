@@ -134,7 +134,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
       {
         id: "tipos-de-precio",
         pregunta: "¿Qué diferencia hay entre precio fijo, cotización y reservación?",
-        texto: "Con «Precio fijo» tu publicación enseña el precio; si aceptas ofertas, marca «Precio negociable». Con «Cotización» no se ve precio y te preguntan por el chat. «Reservación» es para servicios: tampoco enseña precio y deja agendar citas.",
+        texto: "Con «Precio fijo» tu publicación enseña el precio, y puedes decir si es por hora, día, noche, mes, pieza o kilo; si aceptas ofertas, marca «Precio negociable». Con «Cotización» no se ve precio y te preguntan por el chat. «Reservación» es para servicios: tampoco enseña precio y deja agendar citas.",
       },
       {
         id: "editar-una-publicacion",

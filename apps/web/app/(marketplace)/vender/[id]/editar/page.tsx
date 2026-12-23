@@ -4,6 +4,7 @@ import { PostgrestError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { ProductForm, type CategorySelection } from "../../product-form";
 import { decimalesRejillaAproximada, esPrecisionUbicacion, type PrecisionUbicacion } from "@/lib/geo/ubicacion-publica";
+import { leerUnidadDePrecio } from "@/lib/precio/leer-unidades";
 
 export const metadata = { title: "Editar publicación" };
 
@@ -58,7 +59,10 @@ export default async function EditarPublicacionPage({ params }: Props) {
   // a aproximada si el vendedor mueve un punto exacto). Si la funcion aun no existe
   // (migracion pendiente), se cae a get_product_location y la publicacion se
   // trata como aproximada, que es lo que es.
-  const ubicacion = await leerMiUbicacion(supabase, id);
+  //
+  // La unidad del precio tampoco va en el SELECT: si la base todavia no tiene
+  // la columna, no se podria editar nada.
+  const [ubicacion, unidadPrecio] = await Promise.all([leerMiUbicacion(supabase, id), leerUnidadDePrecio(supabase, id)]);
 
   // MP#08 #5c-2: leemos las categorias del pivote (joineamos categories.slug)
   // para pre-poblar el form multi-select. Tras el backfill de 5c-1 cada
@@ -114,6 +118,7 @@ export default async function EditarPublicacionPage({ params }: Props) {
           descripcion: product.descripcion,
           precio: product.precio == null ? null : Number(product.precio),
           modo_precio: product.modo_precio ?? "precio",
+          unidad_precio: unidadPrecio,
           tipo: product.tipo,
           categories: initialCategories,
           ubicacion: product.ubicacion,

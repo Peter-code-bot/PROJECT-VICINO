@@ -37,6 +37,7 @@ import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
 import { useRespaldo } from "./use-respaldo";
 import { conInmuebles, esRentaOInmueble, IconoDeRenta, opcionDeRenta, sinInmuebles, TEXTOS_DE_RENTA } from "./renta-o-inmueble";
+import { campoDeUnidad, unidadAlAbrir } from "./por-que-se-cobra";
 import { generateVideoThumbnail } from "@/lib/video-thumbnail";
 import { prepareProductImage } from "@/lib/media/prepare-product-image";
 import { prepareProductVideo } from "@/lib/media/prepare-product-video";
@@ -82,6 +83,8 @@ export interface ProductInitialValues {
   descripcion: string;
   precio: number | null;
   modo_precio?: string | null;
+  /** null: no tiene. Sin ella, no se pudo saber. */
+  unidad_precio?: string | null;
   tipo: "producto" | "servicio";
   // MP#08 #5c-2: editar page lee el pivote y envia el array de 1..3 categorias
   // con la primary marcada. Para productos pre-5c-1 sin filas en el pivote
@@ -408,6 +411,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const avisoUbicacionRef = useRef<HTMLParagraphElement>(null);
   const [precioNegociable, setPrecioNegociable] = useState(initialValues?.precio_negociable ?? false);
   const [modoPrecio, setModoPrecio] = useState(initialValues?.modo_precio ?? "precio");
+  const [unidad, setUnidad] = useState(unidadAlAbrir(initialValues?.unidad_precio, mode === "edit"));
   const [allowAppointments, setAllowAppointments] = useState(initialValues?.allow_appointments ?? false);
   const [apptStart, setApptStart] = useState(
     toHHMM(initialValues?.appointment_start_time, "09:00"),
@@ -448,7 +452,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   // Se vuelve a mandar una que ya se habia mandado, y aqui faltan las fotos y otras cosas de aquel envio.
   const recuperadaRef = useRef(false);
   const respaldo = useRespaldo({
-    formRef, userId, activo: mode === "create", categories, tipo: tipoSeleccionado, modoPrecio,
+    formRef, userId, activo: mode === "create", categories, tipo: tipoSeleccionado, modoPrecio, unidad: unidad || null,
     poner: (guardado, conDuda) => {
       // Sin tipo guardado lo dicen las categorias: las de un servicio se descartarian.
       const deServicio = guardado.categories.some(({ slug }) => CATEGORIES.find((c) => c.slug === slug)?.type === "servicio");
@@ -457,6 +461,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       setTipoSeleccionado(tipo);
       setCategories(filterCategoriesByTipo(guardado.categories, tipo).slice(0, 3));
       setModoPrecio(guardado.modoPrecio === "reservacion" && !conReservacion ? "precio" : guardado.modoPrecio ?? "precio");
+      setUnidad(guardado.unidad ?? "");
       // Como al elegirla a mano: una reservacion pide citas.
       setAllowAppointments(conReservacion);
       idPublicacionRef.current = guardado.enDuda;
@@ -1423,6 +1428,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           ) : (
             <p className="text-xs text-muted-foreground">{esRenta ? TEXTOS_DE_RENTA.sinPrecio : "No se mostrará precio. El comprador te contactará."}</p>
           )}
+          {campoDeUnidad(unidad, modoPrecio === "precio", setUnidad)}
         </div>
 
         {/* Precio negociable */}
