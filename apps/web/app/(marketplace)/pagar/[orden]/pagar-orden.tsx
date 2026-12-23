@@ -51,7 +51,7 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
   const [fase, setFase] = useState<Fase>({ tipo: "cargando" });
 
   useEffect(() => {
-    // Si Replay venia cargado de otra ruta, se detiene aqui (rutaSinReplay solo evita cargarlo).
+    // Si Replay venia cargado de otra ruta, se detiene aqui (rutaSinReplay solo evita que arranque).
     void Sentry.getReplay()?.stop();
   }, []);
 
