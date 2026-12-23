@@ -13,7 +13,8 @@
  *   E8      With one account on the phone, A's chat renders the same DOM as master's
  *           chat-window.tsx (the chat every user sees, with the flag on or off), glisse
  *           ids and rim images normalized. The base is MASTER_FUSIONADO, the last commit
- *           of master merged here: move it with every merge that changes that file.
+ *           of master merged here, or the one of the branch that changes that markup on
+ *           purpose: move it with every merge that changes that file.
  *   E9-E10b «Comprobando la cuenta» and its 6 s fallbacks («Reintentar», «ya no está»).
  *   E11     Quick replies: they are B's, the chosen one waits in the box with the focus,
  *           and the arrows keep the marked one in sight.
@@ -131,7 +132,7 @@ async function main() {
   // Task 18b.
   const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const ANTES_DE_8F = "5383bcfd";
-  const MASTER_FUSIONADO = "c887cce3";
+  const MASTER_FUSIONADO = "405c0c2c";
   const NO_CARGO = "No pudimos cargar esta página";
   const NO_CARGO_DETALLE = "Comprueba tu conexión e intenta de nuevo.";
   const VOLVER = "Volver a Chats";
