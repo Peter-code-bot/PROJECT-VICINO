@@ -251,7 +251,23 @@ export async function finalizarOnboarding(input: FinalizarOnboardingInput): Prom
   const result = canonicalResult(data, user.id);
   if (!result.success) return result;
   const store = await cookies();
-  const destino = destinoAutenticadoSeguro(store.get(COOKIE_DESTINO_ONBOARDING)?.value);
+  const traido = destinoAutenticadoSeguro(store.get(COOKIE_DESTINO_ONBOARDING)?.value);
+  // Quien termina para vender y no traía otro destino va a publicar. Sin activar
+  // la venta no: el proxy lo sacaría de /vender hacia lo que acaba de omitir.
+  // Inicio solo es otro destino con una pestaña o un filtro suyos, no con los
+  // parámetros de una campaña.
+  const { onboarding_camino, es_vendedor } = result.data.snapshot;
+  const { pathname, searchParams } = new URL(traido, "https://vicino.invalid");
+  const traiaOtro = traido !== "/vender" && (pathname !== "/" || ["feed", "tab", "cats"].some((clave) => searchParams.has(clave)));
+  const aVender = onboarding_camino === "vender" && es_vendedor && !traiaOtro;
+  const destino = aVender ? "/vender?bienvenida=1" : traido;
+  if (aVender) {
+    // Dura lo justo para el refresco de esta acción: con los 1800 s de la otra,
+    // volver atrás desde Vender traería a la persona otra vez a Vender.
+    store.set(COOKIE_DESTINO_ONBOARDING, destino, {
+      httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 5,
+    });
+  }
   // Retain the existing 1800s return cookie through the action's RSC refresh.
   // The completed loader uses it too, so its redirect cannot eclipse this ACK.
   await revalidatePath("/");
