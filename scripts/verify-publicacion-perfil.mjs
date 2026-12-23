@@ -1,5 +1,5 @@
 // Componentes/acciones reales; router y Auth/DB/Storage simulados en el fixture.
-// Primero: node scripts/listing-flow-fixture.mjs
+// Enciende solo el banco (listing-flow-fixture.mjs) si nadie lo encendio antes. Pide la app compilada.
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -8,10 +8,15 @@ import { abrir, motores } from "./lib/navegador.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const requireWeb = createRequire(path.join(root, "apps/web/package.json"));
 const { chromium, webkit, expect } = requireWeb("@playwright/test");
-const output = path.resolve(root, "../../../reports/pub-ficha-20261022");
+const output = path.join(root, "apps/web/test-results/publicacion-perfil");
 await fs.mkdir(output, { recursive: true });
 const results = [];
 const origin = "http://127.0.0.1:4318";
+const contesta = () => fetch(origin).then(() => true, () => false);
+if (!(await contesta())) {
+  await import("./listing-flow-fixture.mjs");
+  await expect.poll(contesta).toBe(true);
+}
 const state = page => page.locator("#fixture-state").evaluate(el => JSON.parse(el.textContent));
 const menu = page => page.getByRole("button", { name: "Mas opciones", exact: true }).click();
 async function setup(page, scenario = "success", empty = false) {
@@ -211,4 +216,4 @@ for (const [engine, browserType] of motores({ chromium, webkit })) {
 await fs.writeFile(path.join(output, "results.json"), JSON.stringify({ testedAt: new Date().toISOString(), scope: "Componentes y acciones reales, Auth/DB/router simulados", results }, null, 2));
 const failed = results.filter(result => result.status === "failed");
 console.log(`${results.length - failed.length}/${results.length} recorridos pasan. Evidencia: ${output}`);
-if (failed.length) process.exitCode = 1;
+process.exit(failed.length ? 1 : 0);

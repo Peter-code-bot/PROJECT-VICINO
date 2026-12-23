@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { loadChatTestFonts } from "./lib/venta-chat-test-fonts.mjs";
 import { abrir, motor } from "./lib/navegador.mjs";
 const web=fileURLToPath(new URL("../apps/web",import.meta.url));
 const req=createRequire(path.join(web,"package.json"));
@@ -48,7 +49,9 @@ const fixture=`import React,{useState} from 'react';import {createRoot} from 're
  window.f.router={push:(url,opts)=>{history.pushState(null,'',url);dispatchEvent(new Event('fixture-navigation'));if(opts?.scroll!==false)scrollTo(0,0)},replace:url=>{history.replaceState(null,'',url);dispatchEvent(new Event('fixture-navigation'))}};
  createRoot(document.getElementById('root')).render(<App/>);`;
 const bundle=await esbuild.build({stdin:{contents:fixture,loader:"tsx",resolveDir:web},bundle:true,write:false,platform:"browser",format:"iife",jsx:"automatic",tsconfig:path.join(web,"tsconfig.json"),define:{"process.env.NODE_ENV":'"production"',"process.env":"{}"},plugins:[{name:"request-fixtures",setup(b:any){b.onResolve({filter:/.*/},(a:any)=>Object.hasOwn(mocks,a.path)?{path:a.path,namespace:"mock"}:undefined);b.onLoad({filter:/.*/,namespace:"mock"},(a:any)=>({contents:mocks[a.path],loader:"tsx",resolveDir:web}));if(baseline)b.onLoad({filter:/solicitudes-feed\.tsx$/},()=>({contents:execFileSync('git',['show',baselineRef+':apps/web/components/solicitudes/solicitudes-feed.tsx'],{cwd:path.join(web,'../..'),encoding:'utf8'}),loader:'tsx',resolveDir:path.join(web,'components/solicitudes')}));}}]});
-const postcss=createRequire(req.resolve("@tailwindcss/postcss"))("postcss");const {css}=await postcss([req("@tailwindcss/postcss")({base:web})]).process(readFileSync(path.join(web,"app/globals.css"),"utf8"),{from:path.join(web,"app/globals.css")});
+const postcss=createRequire(req.resolve("@tailwindcss/postcss"))("postcss");const {css:appCss}=await postcss([req("@tailwindcss/postcss")({base:web})]).process(readFileSync(path.join(web,"app/globals.css"),"utf8"),{from:path.join(web,"app/globals.css")});
+// Con las letras de la app: con las del sistema, un precio largo no cabe en su tarjeta.
+const {css:fontCss}=await loadChatTestFonts(web);const css=appCss+"\n"+fontCss;
 const browser=await abrir(motor({ chromium, webkit }));
 try{for(const width of [375,1280]){
 const context=await browser.newContext({viewport:{width,height:812}});const page=await context.newPage();page.setDefaultTimeout(8000);const errors:string[]=[];page.on('pageerror',(e:Error)=>{errors.push(e.message);console.error('Browser error:',e.message)});

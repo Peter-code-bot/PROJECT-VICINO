@@ -160,7 +160,9 @@ async function main() {
       await page.evaluate(()=>{const f=(window as any).f;f.holdCoverage=true;f.viewer='account-2';f.redraw();});await expect(page.locator('[data-marker]')).toHaveCount(0);await expect.poll(()=>page.evaluate(()=>(window as any).f.held?.length??0)).toBe(1);await page.evaluate(()=>{const f=(window as any).f;f.holdCoverage=false;f.held.splice(0).forEach((resolve:any)=>resolve());});await expect(page.locator('[data-marker]')).toHaveCount(1);pass('viewer changes cannot display retained points from the previous scope');
       await mount(); await expect(page.locator('[data-marker]')).toHaveCount(1);
       await page.evaluate(() => { const f = (window as any).f; f.failCoverage = true; f.camera(19.05, -98.22, 2); });
-      await expect(page.getByRole('alert')).toContainText('Fallo sintético recuperable');
+      await expect(page.getByRole('alert')).toContainText('No pudimos cargar el mapa.');
+      // El texto crudo del servidor no se le enseña a nadie.
+      await expect(page.getByText('Fallo sintético recuperable')).toHaveCount(0);
       await expect(page.getByText('35 publicaciones · 3 vendedores', { exact: true })).toBeVisible();
       await expect(page.locator('[data-marker]')).toHaveCount(1);
       await page.locator('[data-marker]').click(); await expect(page.locator('article')).toHaveCount(30);
