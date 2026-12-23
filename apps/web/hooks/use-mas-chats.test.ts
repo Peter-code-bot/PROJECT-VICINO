@@ -46,12 +46,14 @@ async function abrir() {
   const vista = pintor.montar(() => useChatsDeClientes(cuenta, CLIENTES, lista), {});
   const pintar = () => vista.arbol() as unknown as ReturnType<Gancho["useChatsDeClientes"]>;
   const respirar = async () => { for (let i = 0; i < 20; i++) await new Promise((listo) => setImmediate(listo)); };
+  /** La base contesta lo último que pidió esa cuenta. */
   const contesta = async (de: string, respuesta: RespuestaFalsa) => {
     await respirar();
-    bases[de]!.enCamino.shift()!(respuesta);
+    bases[de]!.enCamino.pop()!(respuesta);
     await respirar();
   };
   return {
+    respirar,
     /** Lo que se ve en esa pintada; después corren sus efectos, como en React. */
     ver: () => {
       const { chats, cargando, error } = pintar();
@@ -85,6 +87,17 @@ test("si entra otra cuenta con los mismos clientes, no sale nada de la anterior:
   assert.deepEqual(pantalla.ver(), { chats: [], cargando: true, error: null }, "al reintentar");
   await pantalla.llegan(OTRA, "suyo");
   assert.deepEqual(pantalla.ver(), { chats: ["suyo"], cargando: false, error: null });
+});
+
+test("una lectura que llega tarde no pisa a la más nueva", async () => {
+  const pantalla = await abrir();
+  pantalla.ver();
+  await pantalla.respirar();
+  pantalla.seRelee();
+  pantalla.ver();
+  await pantalla.llegan(YO, "nuevo");
+  await pantalla.llegan(YO, "viejo");
+  assert.deepEqual(pantalla.ver(), { chats: ["nuevo"], cargando: false, error: null });
 });
 
 test("con la misma cuenta, si una lectura nueva falla se queda lo que ya se veía", async () => {
