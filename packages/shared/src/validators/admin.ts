@@ -45,14 +45,34 @@ export const markAuthorityNotifiedSchema = z.object({
   notes: z.string().trim().max(2000, "Las notas no pueden superar 2000 caracteres").optional(),
 });
 
+const FALTAN_LAS_FOTOS = "Faltan las fotos de la solicitud. Recarga la página.";
+
+const fotoMostradaSchema = z.object(
+  {
+    /** La ruta tal como está guardada en la solicitud; null si no trae esa foto. */
+    ruta: z.string(FALTAN_LAS_FOTOS).nullable(),
+    /** updated_at del archivo en Storage; null si no se pudo enseñar o comprobar. */
+    version: z.iso.datetime({ offset: true, error: FALTAN_LAS_FOTOS }).nullable(),
+  },
+  FALTAN_LAS_FOTOS,
+);
+
+/** Las tres fotos que el panel enseñó de una verificación. La base las compara antes de decidir. */
+const fotosMostradasSchema = z.object(
+  { selfie: fotoMostradaSchema, frente: fotoMostradaSchema, reverso: fotoMostradaSchema },
+  FALTAN_LAS_FOTOS,
+);
+
 export const approveVerificationSchema = z.object({
   verification_id: z.string().uuid(),
   user_id: z.string().uuid(),
+  fotos: fotosMostradasSchema,
 });
 
 export const rejectVerificationSchema = z.object({
   verification_id: z.string().uuid(),
   note: z.string().max(1000).default(""),
+  fotos: fotosMostradasSchema,
 });
 
 export const disputeDecisionEnum = z.enum([
@@ -81,6 +101,7 @@ export type ResolveReportInput = z.infer<typeof resolveReportSchema>;
 export type DismissReportInput = z.infer<typeof dismissReportSchema>;
 export type DismissReportsForTargetInput = z.infer<typeof dismissReportsForTargetSchema>;
 export type MarkAuthorityNotifiedInput = z.infer<typeof markAuthorityNotifiedSchema>;
+export type FotosMostradas = z.infer<typeof fotosMostradasSchema>;
 export type ApproveVerificationInput = z.infer<typeof approveVerificationSchema>;
 export type RejectVerificationInput = z.infer<typeof rejectVerificationSchema>;
 export type ResolveDisputeInput = z.infer<typeof resolveDisputeSchema>;

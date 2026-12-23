@@ -1,28 +1,39 @@
 /**
- * El rastro de un veredicto lo deja la base: approve_verification_atomic y
- * reject_verification_atomic escriben su fila de audit_log en la misma
- * transaccion que el veredicto. La app no escribe otra por su cuenta.
+ * El veredicto lleva las fotos que el panel enseno. La base las compara, decide y
+ * deja el rastro en audit_log, todo en la misma transaccion: si no cuadran no cambia
+ * nada, y la app lo dice sin avisar a quien vende ni escribir otra fila por su cuenta.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pideActualizar } from "../../../lib/avisar-error";
 import { cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
-import { crearSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
+import { crearSupabaseFalso, type OpcionesSupabaseFalso, type RespuestaFalsa } from "../../../lib/pruebas/supabase-falso";
 
 type Verificaciones = typeof import("./actions");
 
 const ADMIN = "00000000-0000-4000-8000-000000000001";
 const VENDEDOR = "00000000-0000-4000-8000-000000000002";
 const VERIFICACION = "00000000-0000-4000-8000-000000000003";
+const foto = (nombre: string) => ({ ruta: `${VENDEDOR}/${nombre}-1`, version: "2026-12-23T18:00:00.123Z" });
+const FOTOS = { selfie: foto("selfie"), frente: foto("ine_front"), reverso: foto("ine_back") };
 
-async function cargarVeredictos() {
+const bien = () => ({ status: 200, body: null });
+const DECIDEN = ["aprobar_verificacion_con_fotos", "rechazar_verificacion_con_fotos"];
+
+async function cargarVeredictos({
+  veredicto = bien,
+  esAdmin = true,
+}: { veredicto?: (() => RespuestaFalsa) | null; esAdmin?: boolean } = {}) {
+  const rpc: NonNullable<OpcionesSupabaseFalso["rpc"]> = {
+    approve_verification_atomic: bien,
+    reject_verification_atomic: bien,
+    notify_user_as_staff: bien,
+    ...(veredicto && Object.fromEntries(DECIDEN.map((nombre) => [nombre, veredicto]))),
+  };
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: { id: ADMIN },
-    tablas: { user_roles: [{ role: "admin" }], seller_verification: [{ user_id: VENDEDOR }] },
-    rpc: {
-      approve_verification_atomic: () => ({ status: 200, body: null }),
-      reject_verification_atomic: () => ({ status: 200, body: null }),
-      notify_user_as_staff: () => ({ status: 200, body: null }),
-    },
+    tablas: { user_roles: esAdmin ? [{ role: "admin" }] : [], seller_verification: [{ user_id: VENDEDOR }] },
+    rpc,
   });
   const sentry = sentryEspia();
   const mod = await cargarReal<Verificaciones>("app/admin/verifications/actions.ts", {
@@ -37,31 +48,118 @@ async function cargarVeredictos() {
   return { mod, escrituras, sentry };
 }
 
-test("aprobar: el veredicto y el aviso, sin una segunda fila en la bitacora", async () => {
+/** Las dos decisiones, con la RPC que le toca a cada una. */
+const DECISIONES = [
+  {
+    nombre: "aprobar",
+    rpc: "rpc/aprobar_verificacion_con_fotos",
+    decidir: (mod: Verificaciones, fotos: unknown) =>
+      mod.approveVerification(VERIFICACION, VENDEDOR, fotos as typeof FOTOS),
+  },
+  {
+    nombre: "rechazar",
+    rpc: "rpc/rechazar_verificacion_con_fotos",
+    decidir: (mod: Verificaciones, fotos: unknown) =>
+      mod.rejectVerification(VERIFICACION, "La foto sale borrosa", fotos as typeof FOTOS),
+  },
+];
+
+test("aprobar: el veredicto con sus fotos y el aviso, sin una segunda fila en la bitacora", async () => {
   const { mod, escrituras, sentry } = await cargarVeredictos();
-  assert.deepEqual(await mod.approveVerification(VERIFICACION, VENDEDOR), { success: true });
+  assert.deepEqual(await mod.approveVerification(VERIFICACION, VENDEDOR, FOTOS), { success: true });
 
   const [veredicto, aviso, ...resto] = escrituras();
   assert.deepEqual(veredicto, {
-    recurso: "rpc/approve_verification_atomic",
-    cuerpo: { p_verification_id: VERIFICACION, p_user_id: VENDEDOR },
+    recurso: "rpc/aprobar_verificacion_con_fotos",
+    cuerpo: { p_verification_id: VERIFICACION, p_user_id: VENDEDOR, p_fotos: FOTOS },
   });
   assert.equal(aviso?.recurso, "rpc/notify_user_as_staff");
   assert.deepEqual(resto, []);
   assert.equal(sentry.captureException.llamadas.length, 0);
 });
 
-test("rechazar: la nota limpia, el aviso a quien vende y ninguna fila de mas", async () => {
+test("rechazar: la nota limpia, las fotos, el aviso a quien vende y ninguna fila de mas", async () => {
   const { mod, escrituras, sentry } = await cargarVeredictos();
-  assert.deepEqual(await mod.rejectVerification(VERIFICACION, "  La foto sale borrosa  "), { success: true });
+  assert.deepEqual(await mod.rejectVerification(VERIFICACION, "  La foto sale borrosa  ", FOTOS), { success: true });
 
   const [veredicto, aviso, ...resto] = escrituras();
   assert.deepEqual(veredicto, {
-    recurso: "rpc/reject_verification_atomic",
-    cuerpo: { p_verification_id: VERIFICACION, p_note: "La foto sale borrosa" },
+    recurso: "rpc/rechazar_verificacion_con_fotos",
+    cuerpo: { p_verification_id: VERIFICACION, p_note: "La foto sale borrosa", p_fotos: FOTOS },
   });
   assert.equal(aviso?.recurso, "rpc/notify_user_as_staff");
   assert.equal((aviso?.cuerpo as { p_user_id?: string }).p_user_id, VENDEDOR);
   assert.deepEqual(resto, []);
   assert.equal(sentry.captureException.llamadas.length, 0);
 });
+
+for (const { nombre, rpc, decidir } of DECISIONES) {
+  for (const [motivo, mensaje] of [
+    ["fotos_cambiaron", "Las fotos cambiaron. Recarga la página para verlas."],
+    ["foto_sin_mostrar", "No se pudo comprobar alguna de las fotos. Recarga la página y míralas antes de aprobar."],
+    ["ya_decidida", "Esa verificación ya está decidida. Recarga la página."],
+    ["un_motivo_nuevo", "Esa verificación cambió. Recarga la página."],
+  ] as const) {
+    test(`${nombre}: ${motivo} se dice con que recargar, sin avisar a quien vende ni a Sentry`, async () => {
+      const { mod, escrituras, sentry } = await cargarVeredictos({
+        veredicto: () => ({ status: 409, body: { code: "PT409", details: null, hint: motivo, message: "texto del motor" } }),
+      });
+      assert.deepEqual(await decidir(mod, FOTOS), { error: mensaje });
+      assert.ok(pideActualizar(mensaje), "sale el boton para recargar");
+      assert.deepEqual(escrituras().map(({ recurso }) => recurso), [rpc]);
+      assert.equal(sentry.captureException.llamadas.length, 0);
+    });
+  }
+
+  test(`${nombre}: lo que la base no deja se dice igual que siempre`, async () => {
+    for (const [status, code, dice, enSentry] of [
+      [403, "VC403", /tu propia verificación/, 0],
+      [400, "23514", /le faltan documentos/, 1],
+      [403, "42501", /no tiene permiso de revisión/, 1],
+      [404, "P0002", /ya no está en la cola/, 1],
+    ] as const) {
+      const { mod, escrituras, sentry } = await cargarVeredictos({
+        veredicto: () => ({ status, body: { code, details: null, hint: null, message: "texto del motor" } }),
+      });
+      assert.match((await decidir(mod, FOTOS)).error ?? "", dice);
+      assert.deepEqual(escrituras().map(({ recurso }) => recurso), [rpc], code);
+      assert.equal(sentry.captureException.llamadas.length, enSentry, code);
+    }
+  });
+
+  test(`${nombre}: si la base todavia no tiene la funcion, lo dice y no usa otra`, async () => {
+    const { mod, escrituras, sentry } = await cargarVeredictos({ veredicto: null });
+    assert.match((await decidir(mod, FOTOS)).error ?? "", /falta una actualización del servidor/);
+    assert.deepEqual(escrituras().map(({ recurso }) => recurso), [rpc]);
+    assert.equal(sentry.captureException.llamadas.length, 1);
+  });
+
+  test(`${nombre}: sin las tres fotos no se le pregunta a la base`, async () => {
+    const { mod, escrituras } = await cargarVeredictos();
+    for (const fotos of [
+      undefined,
+      null,
+      {},
+      { selfie: FOTOS.selfie, frente: FOTOS.frente },
+      { ...FOTOS, reverso: "ruta" },
+      { ...FOTOS, reverso: { ruta: FOTOS.reverso.ruta } },
+      { ...FOTOS, reverso: { ruta: FOTOS.reverso.ruta, version: "ayer" } },
+    ]) {
+      assert.deepEqual(await decidir(mod, fotos), { error: "Faltan las fotos de la solicitud. Recarga la página." }, JSON.stringify(fotos));
+    }
+    assert.deepEqual(escrituras(), []);
+  });
+
+  test(`${nombre}: una foto que falta o que no se pudo ensenar viaja sin version, y decide la base`, async () => {
+    const { mod, escrituras } = await cargarVeredictos();
+    const fotos = { ...FOTOS, frente: { ruta: FOTOS.frente.ruta, version: null }, reverso: { ruta: null, version: null } };
+    assert.deepEqual(await decidir(mod, fotos), { success: true });
+    assert.deepEqual((escrituras()[0]?.cuerpo as { p_fotos?: unknown }).p_fotos, fotos);
+  });
+
+  test(`${nombre}: quien no es admin no llega a la base`, async () => {
+    const { mod, escrituras } = await cargarVeredictos({ esAdmin: false });
+    assert.deepEqual(await decidir(mod, FOTOS), { error: "No autorizado" });
+    assert.deepEqual(escrituras(), []);
+  });
+}

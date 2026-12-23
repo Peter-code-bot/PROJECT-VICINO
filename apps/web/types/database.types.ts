@@ -5071,6 +5071,10 @@ export type Database = {
         Args: { p_user_id: string; p_verification_id: string }
         Returns: Json
       }
+      aprobar_verificacion_con_fotos: {
+        Args: { p_fotos: Json; p_user_id: string; p_verification_id: string }
+        Returns: Json
+      }
       archivar_comunidad: { Args: { p_community_id: string }; Returns: Json }
       archivos_de_la_cuenta: {
         Args: { p_despues?: string; p_usuario: string }
@@ -7068,6 +7072,10 @@ export type Database = {
       }
       quitar_veto_comunidad: {
         Args: { p_community_id: string; p_user_id: string }
+        Returns: Json
+      }
+      rechazar_verificacion_con_fotos: {
+        Args: { p_fotos: Json; p_note: string; p_verification_id: string }
         Returns: Json
       }
       recompute_seller_rankings: { Args: { p_period: string }; Returns: number }
