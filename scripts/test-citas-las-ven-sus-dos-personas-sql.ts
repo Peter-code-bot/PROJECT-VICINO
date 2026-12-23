@@ -105,6 +105,27 @@ async function main() {
     await db.close();
   });
 
+  await check("una regla con el mismo nombre y otro contenido termina siendo esta", async () => {
+    const db = await abrirBase({ comoProduccion: true });
+    const esperadas = await reglas(db);
+    await db.exec(`ALTER POLICY "Participants view appointments" ON public.appointments TO public USING (true)`);
+    assert.equal((await leenTodas(db)).sinCuenta, 1);
+    await db.exec(`BEGIN; ${migracion} COMMIT;`);
+    assert.deepEqual(await reglas(db), esperadas);
+    assert.deepEqual(await leenTodas(db), SOLO_LAS_SUYAS);
+    await db.close();
+  });
+
+  await check("con otra regla de lectura que no conoce, se detiene sin cambiar nada", async () => {
+    const db = await abrirBase({ comoProduccion: false });
+    await db.exec(`CREATE POLICY otra ON public.appointments FOR ALL TO authenticated USING (true)`);
+    const antes = await reglas(db);
+    await assert.rejects(db.exec(`BEGIN; ${migracion} COMMIT;`), /otra regla de lectura/);
+    await db.exec("ROLLBACK");
+    assert.deepEqual(await reglas(db), antes);
+    await db.close();
+  });
+
   await check("la reversion quita el renglon y deja la regla", async () => {
     const db = await abrirBase({ comoProduccion: true });
     await db.exec(`BEGIN; ${migracion} COMMIT;

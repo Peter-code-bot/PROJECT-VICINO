@@ -12,7 +12,7 @@ SET LOCAL lock_timeout = '5s';
 
 DROP POLICY IF EXISTS "Anyone can view appointments" ON public.appointments;
 
-DO $do$
+DO $crea$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_policies
@@ -20,12 +20,28 @@ BEGIN
        AND policyname = 'Participants view appointments'
   ) THEN
     CREATE POLICY "Participants view appointments" ON public.appointments
-      FOR SELECT TO authenticated
-      USING (
-        (SELECT auth.uid()) = buyer_id
-        OR (SELECT auth.uid()) = seller_id
-        OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role)
-      );
+      FOR SELECT TO authenticated USING (false);
   END IF;
 END
-$do$;
+$crea$;
+
+ALTER POLICY "Participants view appointments" ON public.appointments
+  TO authenticated
+  USING (
+    (SELECT auth.uid()) = buyer_id
+    OR (SELECT auth.uid()) = seller_id
+    OR public.has_role((SELECT auth.uid()), 'admin'::public.app_role)
+  );
+
+DO $verifica$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+     WHERE schemaname = 'public' AND tablename = 'appointments'
+       AND permissive = 'PERMISSIVE' AND cmd IN ('SELECT', 'ALL')
+       AND (policyname <> 'Participants view appointments' OR cmd <> 'SELECT')
+  ) THEN
+    RAISE EXCEPTION 'appointments: hay otra regla de lectura. No se aplica nada.';
+  END IF;
+END
+$verifica$;
