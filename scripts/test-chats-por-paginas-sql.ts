@@ -2,8 +2,8 @@
 //
 // 20261227000600_chats_por_paginas: la lista de chats de treinta en treinta y la cuenta de lo que falta por leer. Que lo
 // que está sin leer vaya siempre en la primera página, que entre dos páginas no se repita ni se salte un chat aunque
-// llegue un mensaje en medio, y que cada quien reciba solo lo suyo. Y que la web (lib/chat/lista-core.ts) enseñe la misma
-// lista con las funciones que sin ellas.
+// llegue un mensaje en medio, y que cada quien reciba solo lo suyo. Que la web (lib/chat/lista-core.ts) enseñe la misma
+// lista con las funciones que sin ellas. Y que el globo de la app diga lo que suman los renglones de esa lista.
 //
 //   pnpm exec tsx --tsconfig apps/web/tsconfig.json scripts/test-chats-por-paginas-sql.ts
 import assert from "node:assert/strict";
@@ -13,8 +13,10 @@ import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PGlite, type Transaction } from "@electric-sql/pglite";
+import { filaDeChat } from "../apps/web/lib/chat/fila-de-chat";
 import { listaDeChats, masChats, unirChats } from "../apps/web/lib/chat/lista-core";
 import { contarNoLeidos } from "../apps/web/lib/chat/nucleos/no-leidos";
+import { ocultarChat } from "../apps/web/lib/chat/nucleos/ocultar";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const leer = async (ruta: string) => (await readFile(path.join(root, ruta), "utf8")).replaceAll("\r\n", "\n");
@@ -139,8 +141,10 @@ before(async () => {
   const moderacion = await migracion("20261215200000_permisos_admin_moderador_y_bitacora");
   await db.exec(tramo(moderacion, "CREATE OR REPLACE FUNCTION vicino_guard.mensaje_tiene_reporte_activo(", "$function$;"));
   await db.exec(tramo(moderacion, 'ALTER POLICY "block_aware_messages_select"', "\n  );"));
-  // Privilegios como en la base de verdad: messages se lee por columnas.
+  // Privilegios como en la base de verdad: messages se lee por columnas, y de chats cada quien cambia solo sus marcas.
   await db.exec(`BEGIN; ${await migracion("20261223235900_mensajes_lectura_por_columnas")} COMMIT;`);
+  await db.exec(tramo(await migracion("20261206200000_chat_bloqueo_y_permisos"),
+    "REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER\n  ON public.chats", "ON public.chats TO authenticated;"));
   await aplicar();
 });
 after(() => db.close());
@@ -328,13 +332,17 @@ test("un tamaño raro no rompe ni abre la puerta a pedirlo todo", async () => {
   }
 });
 
-test("cuenta los chats y los mensajes que faltan por leer, de los dos lados", async () => {
-  await clientes(40, { 1: 2, 39: 3 });
-  await db.exec(`INSERT INTO public.chats (id, comprador_id, vendedor_id, no_leidos_comprador, no_leidos_vendedor) VALUES
-    ('${chat(901)}', '${VENDE}', '${BETO}', 4, 9), ('${chat(902)}', '${VENDE}', '${CARLA}', NULL, NULL)`);
+test("cuenta los chats que se ven y sus mensajes sin leer, de los dos lados", async () => {
+  await clientes(40, { 1: 2, 39: 3, 40: 6 });
+  await db.exec(`INSERT INTO public.chats (id, comprador_id, vendedor_id, no_leidos_comprador, no_leidos_vendedor, oculto_para_comprador, oculto_para_vendedor) VALUES
+    ('${chat(901)}', '${VENDE}', '${BETO}', 4, 9, NULL, NULL), ('${chat(902)}', '${VENDE}', '${CARLA}', NULL, NULL, false, false),
+    -- Vende quitó de su lista este, donde compra, y el 40, donde vende.
+    ('${chat(903)}', '${VENDE}', '${ANA}', 8, 7, true, false);
+    UPDATE public.chats SET oculto_para_vendedor = true WHERE id = '${chat(40)}'`);
   const cuenta = async (quien: string) => (await como(quien, (tx) => tx.query("SELECT * FROM public.mis_chats_sin_leer()"))).rows;
   assert.deepEqual(await cuenta(VENDE), [{ chats: 3, mensajes: 9 }]);
   assert.deepEqual(await cuenta(BETO), [{ chats: 1, mensajes: 9 }]);
+  assert.deepEqual(await cuenta(ANA), [{ chats: 1, mensajes: 7 }], "a la otra persona le sigue contando el suyo");
   assert.deepEqual(await cuenta(EXTRANO), [{ chats: 0, mensajes: 0 }], "sin nada pendiente dice cero, no nada");
 });
 
@@ -372,10 +380,19 @@ function web(quien: string, conFunciones: boolean) {
       return Response.json((await como(quien, (tx) => tx.query("SELECT * FROM public.mis_chats_sin_leer()"))).rows[0]);
     }
     const pide = Object.fromEntries(url.searchParams);
+    if (pide.id) {
+      // Quitar un chat de la lista: de quién es y, después, sus marcas.
+      const cual = pide.id.replace("eq.", "");
+      if (!cuerpo) return Response.json((await como(quien, (tx) => tx.query(`SELECT ${pide.select} FROM public.chats WHERE id = $1`, [cual]))).rows[0]);
+      const marcas = Object.keys(JSON.parse(cuerpo)).join();
+      await como(quien, (tx) => tx.query(`UPDATE public.chats SET (${marcas}) = (SELECT ${marcas} FROM json_populate_record(NULL::public.chats, $1::json)) WHERE id = $2`, [cuerpo, cual]));
+      return new Response(null, { status: 204 });
+    }
     if (pide.select!.startsWith("no_leidos_")) {
-      const lado = pide.select!.replace("no_leidos_", "") + "_id";
-      assert.deepEqual(pide, { select: pide.select, [lado]: `eq.${quien}` });
-      return Response.json((await como(quien, (tx) => tx.query(`SELECT ${pide.select} FROM public.chats WHERE ${lado} = $1`, [quien]))).rows);
+      const lado = pide.select!.replace("no_leidos_", "");
+      assert.deepEqual(pide, { select: pide.select, [`${lado}_id`]: `eq.${quien}`, [`oculto_para_${lado}`]: "not.is.true" });
+      return Response.json((await como(quien, (tx) => tx.query(
+        `SELECT ${pide.select} FROM public.chats WHERE ${lado}_id = $1 AND NOT (oculto_para_${lado} IS TRUE)`, [quien]))).rows);
     }
     assert.deepEqual(pide, {
       select: LISTA_DE_LA_TABLA.select, or: `(comprador_id.eq.${quien},vendedor_id.eq.${quien})`, order: "updated_at.desc",
@@ -390,8 +407,8 @@ function web(quien: string, conFunciones: boolean) {
   return { ctx: { supabase, userId: quien }, pedidas };
 }
 
-test("por los dos caminos la web enseña la misma lista, renglón por renglón, y la misma cuenta", async () => {
-  await clientes(75, { 5: 2, 9: 1, 66: 1 });
+test("por los dos caminos la web enseña la misma lista, renglón por renglón, y el globo dice lo que suman", async () => {
+  await clientes(75, { 5: 2, 9: 1, 66: 1, 14: 3 });
   const producto = (n: number) => id(9000 + n);
   const foto = JSON.stringify([{ path: "a/b.webp", tipo: "image", w: 10, h: 10 }]);
   const lista = (...cuales: string[]) => cuales.map((uno) => `'${uno}'`).join();
@@ -436,8 +453,9 @@ test("por los dos caminos la web enseña la misma lista, renglón por renglón, 
     UPDATE public.profiles SET is_hidden = true WHERE id = '${persona(4)}';
     INSERT INTO public.user_blocks VALUES ('${VENDE}', '${persona(6)}'), ('${persona(7)}', '${VENDE}');
     DELETE FROM public.profiles WHERE id = '${persona(13)}';
+    -- Quitados de la lista con mensajes sin leer: el 14 de la de Vende y el 15 de la de su cliente.
     UPDATE public.chats SET oculto_para_vendedor = true WHERE id = '${chat(14)}';
-    UPDATE public.chats SET oculto_para_comprador = true WHERE id = '${chat(15)}';
+    UPDATE public.chats SET oculto_para_comprador = true, no_leidos_comprador = 4 WHERE id = '${chat(15)}';
     UPDATE public.chats SET updated_at = NULL WHERE id = '${chat(16)}';
     UPDATE public.chats SET no_leidos_comprador = NULL, no_leidos_vendedor = NULL, oculto_para_comprador = NULL, oculto_para_vendedor = NULL WHERE id = '${chat(17)}';
     INSERT INTO public.user_roles VALUES ('${CARLA}', 'admin'), ('${BETO}', 'moderator');`);
@@ -454,10 +472,13 @@ test("por los dos caminos la web enseña la misma lista, renglón por renglón, 
     }
     assert.deepEqual(visibleChats, entera.visibleChats, quien);
     assert.deepEqual(primera.visibleChats, entera.visibleChats.filter(({ id: uno }) => primera.visibleChats.some((otro) => otro.id === uno)), "y cada página, en ese orden");
-    assert.deepEqual(await contarNoLeidos(ahora.ctx), await contarNoLeidos(antes.ctx), quien);
+    const cuenta = await contarNoLeidos(ahora.ctx);
+    assert.deepEqual(cuenta, await contarNoLeidos(antes.ctx), quien);
+    assert.equal(cuenta.count, visibleChats.reduce((suma, uno) => suma + filaDeChat(uno, quien).unread, 0), "el globo es la suma de los renglones");
 
     if (quien !== VENDE) continue;
     // Que la comparación sea sobre lo que dice ser.
+    assert.equal(cuenta.count, 6, "cuatro donde vende y dos donde compra");
     assert.deepEqual([entera.visibleChats.length, primera.visibleChats.length], [77, 35], "sin el 13 ni el 14; con los treinta leidos, los cuatro sin leer y el que no tiene fecha");
     assert.deepEqual(antes.pedidas, ["rpc/mis_chats", "chats", "rpc/mis_chats_sin_leer", "chats", "chats"]);
     assert.deepEqual(ahora.pedidas, [...Array(3).fill("rpc/mis_chats"), "rpc/mis_chats_sin_leer"]);
@@ -467,6 +488,35 @@ test("por los dos caminos la web enseña la misma lista, renglón por renglón, 
     assert.deepEqual([4, 5, 6, 7].map((n) => uno(chat(n)).comprador?.nombre), [undefined, "Cliente 5", undefined, undefined], "suspendida y bloqueadas no tienen nombre");
     assert.deepEqual([chat(1), chat(2), chat(5), chat(801), chat(802), chat(803)].map((cual) => uno(cual).ultimo_producto?.titulo), ["Bici", "Mesa", undefined, "Café", undefined, undefined]);
     assert.equal(uno(chat(801)).vendedor?.nombre_negocio, "Café de Ana");
+  }
+});
+
+test("al quitar un chat de la lista el globo deja de contarlo; si le escriben, vuelve y cuenta solo lo nuevo", async () => {
+  const globo = async (quien: string) => {
+    const cuenta = await contarNoLeidos(web(quien, true).ctx);
+    assert.deepEqual(await contarNoLeidos(web(quien, false).ctx), cuenta, "por los dos caminos");
+    return cuenta.count;
+  };
+  await clientes(3);
+  // En el 2, Vende es quien compra.
+  await db.exec(`UPDATE public.chats SET comprador_id = vendedor_id, vendedor_id = comprador_id WHERE id = '${chat(2)}'`);
+
+  for (const [n, lado] of [[1, "vendedor"], [2, "comprador"]] as const) {
+    for (let veces = 0; veces < 3; veces++) await llega(chat(n), persona(n), "Lo de antes");
+    await llega(chat(n), VENDE, "Te contesto al rato");
+    assert.equal(await globo(VENDE), 3, lado);
+
+    assert.deepEqual(await ocultarChat(web(VENDE, true).ctx, chat(n)), { success: true });
+    assert.ok(!ids(await pedir(VENDE)).includes(chat(n)), lado);
+    assert.equal(await globo(VENDE), 0, lado);
+    assert.deepEqual([ids(await pedir(persona(n))), await globo(persona(n))], [[chat(n)], 1], "a la otra persona no se le mueve nada");
+
+    await llega(chat(n), persona(n), "Lo nuevo");
+    const vuelve = (await pedir(VENDE)).chats[0]!;
+    assert.deepEqual([vuelve.id, vuelve[`no_leidos_${lado}`], (vuelve.messages as Fila[])[0]!.texto], [chat(n), 1, "Lo nuevo"]);
+    assert.equal(await globo(VENDE), 1, lado);
+    await como(VENDE, (tx) => tx.query("SELECT public.mark_messages_as_read($1, $2)", [chat(n), VENDE]));
+    assert.equal(await globo(VENDE), 0, "al abrirlo se apaga");
   }
 });
 

@@ -313,23 +313,24 @@ test("marcarLeido: si la consulta de membresia falla da 503 sin RPC", async () =
 
 // --- ocultar ----------------------------------------------------------------
 
-test("ocultar como comprador solo toca oculto_para_comprador y deleted_at_comprador", async () => {
-  const peticiones: Peticion[] = [];
-  const supabase = clienteFalso(
-    (_url, metodo) => (metodo === "GET" ? Response.json(chatEntre(A, B)) : sinContenido()),
-    peticiones,
-  );
+test("ocultar solo toca lo de su lado: la marca, la fecha y sus pendientes, que quedan en cero", async () => {
+  for (const [lado, chat] of [["comprador", chatEntre(A, B)], ["vendedor", chatEntre(B, A)]] as const) {
+    const peticiones: Peticion[] = [];
+    const supabase = clienteFalso(
+      (_url, metodo) => (metodo === "GET" ? Response.json(chat) : sinContenido()),
+      peticiones,
+    );
 
-  const resultado = await ocultarChat({ supabase, userId: A }, CHAT);
+    const resultado = await ocultarChat({ supabase, userId: A }, CHAT);
 
-  assert.deepEqual(resultado, { success: true });
-  assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats", "PATCH /rest/v1/chats"]);
-  const patch = peticiones[1];
-  assert.deepEqual(Object.fromEntries(patch?.url.searchParams ?? []), { id: `eq.${CHAT}` });
-  const cuerpo = patch?.cuerpo as Record<string, unknown>;
-  assert.deepEqual(Object.keys(cuerpo).sort(), ["deleted_at_comprador", "oculto_para_comprador"]);
-  assert.equal(cuerpo.oculto_para_comprador, true);
-  assert.ok(!Number.isNaN(Date.parse(String(cuerpo.deleted_at_comprador))), "deleted_at_comprador es una fecha");
+    assert.deepEqual(resultado, { success: true });
+    assert.deepEqual(rutas(peticiones), ["GET /rest/v1/chats", "PATCH /rest/v1/chats"]);
+    const patch = peticiones[1];
+    assert.deepEqual(Object.fromEntries(patch?.url.searchParams ?? []), { id: `eq.${CHAT}` });
+    const { [`deleted_at_${lado}`]: borrado, ...marcas } = patch?.cuerpo as Record<string, unknown>;
+    assert.deepEqual(marcas, { [`oculto_para_${lado}`]: true, [`no_leidos_${lado}`]: 0 });
+    assert.ok(!Number.isNaN(Date.parse(String(borrado))), `deleted_at_${lado} es una fecha`);
+  }
 });
 
 test("ocultar no participante: «Sin permiso» sin PATCH", async () => {
@@ -468,7 +469,7 @@ test("contarNoLeidos: si falla cualquiera de los dos lados da 0 con el error fij
   }
 });
 
-test("contarNoLeidos: si la base todavia no tiene la funcion, suma los dos lados", async () => {
+test("contarNoLeidos: si la base todavia no tiene la funcion, suma los dos lados de los chats que se ven", async () => {
   const peticiones: Peticion[] = [];
   const supabase = clienteFalso(
     sinLaFuncion((url) =>
@@ -484,8 +485,8 @@ test("contarNoLeidos: si la base todavia no tiene la funcion, suma los dos lados
   assert.deepEqual(rutas(peticiones), ["POST /rest/v1/rpc/mis_chats_sin_leer", "GET /rest/v1/chats", "GET /rest/v1/chats"]);
   const parametros = (select: string) =>
     Object.fromEntries(peticiones.find(({ url }) => url.searchParams.get("select") === select)?.url.searchParams ?? []);
-  assert.deepEqual(parametros("no_leidos_comprador"), { select: "no_leidos_comprador", comprador_id: `eq.${A}` });
-  assert.deepEqual(parametros("no_leidos_vendedor"), { select: "no_leidos_vendedor", vendedor_id: `eq.${A}` });
+  assert.deepEqual(parametros("no_leidos_comprador"), { select: "no_leidos_comprador", comprador_id: `eq.${A}`, oculto_para_comprador: "not.is.true" });
+  assert.deepEqual(parametros("no_leidos_vendedor"), { select: "no_leidos_vendedor", vendedor_id: `eq.${A}`, oculto_para_vendedor: "not.is.true" });
 });
 
 test("el globo con el que abre la app sale de contarNoLeidos, y si falla empieza en cero", async () => {

@@ -4,7 +4,8 @@
 --                       personas, la publicación y el último mensaje. La primera página trae los treinta leídos más
 --                       recientes y, además, todo lo que está sin leer, por viejo que sea. `siguiente` dice desde dónde
 --                       sigue la otra; es null cuando ya no hay más.
---   mis_chats_sin_leer  cuántos chats y cuántos mensajes le faltan por leer, para el globo.
+--   mis_chats_sin_leer  de los chats que se ven en esa lista, cuántos tienen algo sin leer y cuántos mensajes son, para
+--                       el globo: es la suma de los números de los renglones.
 --
 -- Entre una página y otra puede llegar un mensaje, y su chat pasa a ser el más nuevo. Por eso la siguiente no se pide por
 -- número: se pide desde el último chat que salió (su fecha y su id) y trae también los que se movieron desde entonces. Así
@@ -28,7 +29,7 @@ BEGIN
     FROM pg_catalog.pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('mis_chats', 'mis_chats_sin_leer')
      AND (p.proname, md5(replace(p.prosrc, chr(13), ''))) NOT IN (
-       ('mis_chats', '1f943a4fc88c007fad900717cb31defc'), ('mis_chats_sin_leer', '57281a840caea951fb1b7a11d4f4db8e'))
+       ('mis_chats', '1f943a4fc88c007fad900717cb31defc'), ('mis_chats_sin_leer', '46964790fb27f013b302f6cb1f34fead'))
    LIMIT 1;
   IF v_otra IS NOT NULL THEN
     RAISE EXCEPTION 'chats por páginas: % ya existe y no es la de esta migración. No se aplica nada.', v_otra;
@@ -147,15 +148,15 @@ AS $sin_leer$
   SELECT count(*)::integer, coalesce(sum(s.mensajes), 0)::integer
     FROM (
       SELECT c.no_leidos_comprador AS mensajes FROM public.chats c
-       WHERE c.comprador_id = (SELECT auth.uid()) AND c.no_leidos_comprador > 0
+       WHERE c.comprador_id = (SELECT auth.uid()) AND c.oculto_para_comprador IS NOT TRUE AND c.no_leidos_comprador > 0
       UNION ALL
       SELECT c.no_leidos_vendedor FROM public.chats c
-       WHERE c.vendedor_id = (SELECT auth.uid()) AND c.no_leidos_vendedor > 0
+       WHERE c.vendedor_id = (SELECT auth.uid()) AND c.oculto_para_vendedor IS NOT TRUE AND c.no_leidos_vendedor > 0
     ) s;
 $sin_leer$;
 
 COMMENT ON FUNCTION public.mis_chats_sin_leer() IS
-  'Cuántos chats y cuántos mensajes le faltan por leer a quien pregunta, sumando donde compra y donde vende.';
+  'De los chats que ve en su lista quien pregunta, cuántos tienen algo sin leer y cuántos mensajes son, sumando donde compra y donde vende.';
 
 REVOKE ALL ON FUNCTION public.mis_chats(integer, timestamptz, uuid, timestamptz, uuid[]) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.mis_chats_sin_leer() FROM PUBLIC, anon, authenticated, service_role;

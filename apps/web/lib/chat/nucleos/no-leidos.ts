@@ -6,10 +6,10 @@ const fallo = (userId: string): ResultadoNoLeidos => ({ count: 0, userId, error:
 
 /**
  * Los mensajes no leidos de la cuenta de `ctx`, sumando los chats donde compra
- * y donde vende. Los suma la base (mis_chats_sin_leer, 20261227000600). En el
- * servidor lo llaman el marco de la app y getTotalUnreadChats
- * (app/(marketplace)/chat/actions.ts) con la cookie; en el navegador, el
- * contador de cada cuenta guardada. Isomorfo: ver contexto.ts.
+ * y donde vende que se ven en su lista. Los suma la base (mis_chats_sin_leer,
+ * 20261227000600). En el servidor lo llaman el marco de la app y
+ * getTotalUnreadChats (app/(marketplace)/chat/actions.ts) con la cookie; en el
+ * navegador, el contador de cada cuenta guardada. Isomorfo: ver contexto.ts.
  */
 export async function contarNoLeidos(ctx: ContextoChat): Promise<ResultadoNoLeidos> {
   const { supabase, userId } = ctx;
@@ -21,8 +21,8 @@ export async function contarNoLeidos(ctx: ContextoChat): Promise<ResultadoNoLeid
 
 async function sumarLosDosLados({ supabase, userId }: ContextoChat): Promise<ResultadoNoLeidos> {
   const [{ data: buyerChats, error: buyerError }, { data: sellerChats, error: sellerError }] = await Promise.all([
-    supabase.from("chats").select("no_leidos_comprador").eq("comprador_id", userId),
-    supabase.from("chats").select("no_leidos_vendedor").eq("vendedor_id", userId),
+    supabase.from("chats").select("no_leidos_comprador").eq("comprador_id", userId).not("oculto_para_comprador", "is", true),
+    supabase.from("chats").select("no_leidos_vendedor").eq("vendedor_id", userId).not("oculto_para_vendedor", "is", true),
   ]);
 
   if (buyerError || sellerError) return fallo(userId);

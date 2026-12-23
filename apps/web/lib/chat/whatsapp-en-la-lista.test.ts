@@ -83,7 +83,7 @@ function clienteFalso(respuestas: Respuestas) {
           return Promise.resolve(contesta(columnas)).then(alCumplir, alFallar);
         },
       };
-      for (const metodo of ["eq", "gt", "or", "order", "limit", "maybeSingle", "throwOnError"]) cadena[metodo] = () => cadena;
+      for (const metodo of ["eq", "gt", "not", "or", "order", "limit", "maybeSingle", "throwOnError"]) cadena[metodo] = () => cadena;
       return cadena;
     },
   };

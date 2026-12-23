@@ -482,7 +482,7 @@ async function main() {
       "oculto_para_comprador", "oculto_para_vendedor", "deleted_at_comprador", "deleted_at_vendedor"]);
   });
   await caso("control: ocultar el chat (hideChat) sigue funcionando", async () => {
-    aceptado(await como(A, "UPDATE chats SET oculto_para_comprador=true, deleted_at_comprador=now() WHERE id=$1 RETURNING id", [chat]), "A oculta su chat");
+    aceptado(await como(A, "UPDATE chats SET oculto_para_comprador=true, deleted_at_comprador=now(), no_leidos_comprador=0 WHERE id=$1 RETURNING id", [chat]), "A oculta su chat");
   });
   await caso("control: marcar como leido sigue funcionando", async () => {
     await db.query("UPDATE chats SET no_leidos_comprador=3 WHERE id=$1", [chat]);
