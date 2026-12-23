@@ -81,11 +81,13 @@ async function main(){
  // GitHub solo trae Chrome. En una maquina con WebKit de Playwright: TEST_BROWSER=webkit.
  const motores=process.env.TEST_BROWSER==='webkit'?[['chromium',chromium],['webkit',webkit]] as const:[['chromium',chromium]] as const;
  try{for(const [engineName,engine] of motores){
- const browser=await engine.launch(engineName==='chromium'?{channel:'chrome',headless:true}:{headless:true});
+ const browser=await engine.launch(engineName==='chromium'?{channel:'chrome',headless:true,args:['--font-render-hinting=none']}:{headless:true});
  try{
- // Con la densidad de un telefono: a 1x, Chrome redondea el ancho de cada letra y «paquetería» sale partida a 360 px.
+ // Como en un telefono: densidad 2x y letras sin ajustar a la reticula. Si no, Chrome en Linux redondea el ancho de cada
+ // letra, y «paquetería» (72.9 px con Inter) no entra en su celda de 75 px a 360 px.
  const page=await browser.newPage({deviceScaleFactor:2});const errors:string[]=[];page.on('pageerror',(e:any)=>errors.push(String(e)));
  await page.goto(origin);await expect(page.locator('#mobile h1')).toHaveText('Producto de prueba');
+ await page.evaluate(families=>Promise.all(families.map(f=>document.fonts.load(`600 14px "${f}"`))),fonts.families);
  for(const [width,theme] of [[375,'light'],[375,'dark'],[390,'light'],[390,'dark'],[1280,'light'],[1280,'dark']] as const){
  await page.setViewportSize({width,height:900});
  for(let i=0;i<4;i++){
@@ -144,7 +146,8 @@ async function main(){
  await page.evaluate(()=>document.fonts.ready);
  broken.push(...await page.locator('#mobile .grid.product-card-custom').evaluate(brokenWords));
  }
- assert.deepEqual(broken,[],`${width}px`);pass(`${engineName} ${width}px delivery options keep their words whole`);
+ const cells=await page.locator('#mobile .grid.product-card-custom > div').evaluateAll(els=>els.map(e=>e.getBoundingClientRect().width));
+ assert.deepEqual(broken,[],`${width}px, celdas de ${cells.join(' y ')}`);pass(`${engineName} ${width}px delivery options keep their words whole`);
  }
  await page.evaluate(()=>{delete (window as any).f.deliveryLabel;});
  await page.setViewportSize({width:390,height:900});

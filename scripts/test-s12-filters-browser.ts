@@ -238,6 +238,9 @@ async function main() {
       await page.getByRole("button", { name: "Elegir punto de prueba", exact: true }).click();
       await page.getByRole("button", { name: "Listo", exact: true }).click();
       await expect(page.getByRole("dialog", { name: "Filtros", exact: true })).toBeVisible();
+      // Otra zona es otra lista: vuelve a la primera pagina.
+      assert.deepEqual(await page.evaluate(() => (window as any).f.requested), ["/buscar?q=cafe"]);
+      await page.evaluate(() => (window as any).f.confirm(0));
       await page.getByRole("button", { name: "Cancelar", exact: true }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await openFilters();
@@ -245,7 +248,7 @@ async function main() {
       await openLocation();
       await expect(page.getByTestId("location-center")).toHaveText("19.072,-98.224");
       assert.equal(await page.evaluate(() => (window as any).f.locationEvents), 1);
-      assert.deepEqual(await page.evaluate(() => (window as any).f.requested), []);
+      assert.equal(await page.evaluate(() => (window as any).f.requested.length), 1);
       await returnWithEscape();
       pass("Cancel discards only the filter draft after a separately confirmed zone; saved zone immediately seeds reopening");
 

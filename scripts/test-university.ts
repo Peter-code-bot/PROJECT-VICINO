@@ -88,7 +88,7 @@ async function main() {
     import {HomeCategoryOrder} from './components/home/home-category-order';
     import {SearchFilters} from './app/(marketplace)/buscar/search-filters';
     const root=createRoot(document.getElementById('root'));
-    window.paint=(uni)=>root.render(<><HomeCategoryOrder viewerUniversity={uni} rows={[{slug:'comida',name:'Comida',content:<div data-slot="food">Comida</div>}]} intro={<div data-slot="ranking">Ranking</div>} university={<div data-slot="university">Comunidad universitaria</div>} afterIntro={<div data-slot="nearby">Cerca de ti</div>} recent={null} tail={null} empty={null}/><SearchFilters viewerUniversity={uni} initialQuery="mesa"/></>);
+    window.paint=(uni)=>root.render(<><HomeCategoryOrder viewerUniversity={uni} rows={[{slug:'comida',name:'Comida',content:<div data-slot="food">Comida</div>}]} intro={<div data-slot="ranking">Ranking</div>} university={<div data-slot="university">Comunidad universitaria</div>} afterIntro={<div data-slot="nearby">Cerca de ti</div>} recent={null} tail={null} empty={null}/><SearchFilters viewerUniversity={uni} initialQuery="mesa" initialSort="price_asc"/></>);
   `, {
     "next/link": "export default function Link({children,...props}){return <a {...props}>{children}</a>;}",
     "next/navigation": "import {useSyncExternalStore} from 'react';const push=history.pushState.bind(history);history.pushState=(...args)=>{push(...args);dispatchEvent(new Event('popstate'));};const subscribe=cb=>{addEventListener('popstate',cb);return()=>removeEventListener('popstate',cb);};export const useSearchParams=()=>new URLSearchParams(useSyncExternalStore(subscribe,()=>location.search));export const useRouter=()=>({push:url=>window.pushed=url});",

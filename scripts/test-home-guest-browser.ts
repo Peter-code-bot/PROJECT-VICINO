@@ -183,8 +183,15 @@ async function main() {
       if (process.env.TEST_BROWSER === "webkit") await expect(popup).toHaveURL(destinoDelPopup);
       else {
         // Chrome abre esa pestaña por su cuenta y su primera carga no pasa por la ruta simulada: se mira a donde iba.
-        const cdp = await context.newCDPSession(popup);
-        await expect.poll(async () => { const { entries } = await cdp.send("Page.getNavigationHistory"); return entries.at(-1)?.url; }).toBe(destinoDelPopup);
+        // Mientras carga, la pestaña cambia de proceso y la sesion se corta: se abre una en cada intento.
+        await expect.poll(async () => {
+          try {
+            const cdp = await context.newCDPSession(popup);
+            const { entries } = await cdp.send("Page.getNavigationHistory");
+            await cdp.detach();
+            return entries.at(-1)?.url;
+          } catch { return null; }
+        }).toBe(destinoDelPopup);
       }
       await popup.close(); assert.equal(await page.evaluate(() => (window as any).f.mutations), 0); pass("new-tab uses actual guest anchor URL, never private detail");
 
