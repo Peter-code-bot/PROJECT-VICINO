@@ -345,14 +345,25 @@ export async function createProduct(formData: FormData) {
       // la base lo permite. Sin esto quedaba un producto en una categoria de servicios.
       const { data: guardada } = await supabase
         .from("products_services")
-        .select("tipo")
+        .select("tipo, estatus, galeria_imagenes")
         .eq("id", publicacionId)
         .eq("creador_id", user.id)
         .maybeSingle();
       if (guardada && guardada.tipo !== result.data.tipo) {
         return {
-          error: `Tu publicación ya salió como ${guardada.tipo} y el tipo no se puede cambiar. Si la querías de otro tipo, elimínala en tu perfil y vuelve a entrar a «Vender» para publicarla.`,
+          error: `Tu publicación ya salió como ${guardada.tipo} y el tipo no se puede cambiar. Si la querías de otro tipo, elimínala en tu perfil y vuelve a entrar a «Vender».`,
         };
+      }
+      // Un formulario recuperado no trae todo lo del primer envio: lo que falta no es que se haya quitado.
+      if (formData.get("recuperado") === "1") {
+        if (!guardada) return { error: "No pudimos revisar si ya se había publicado. Inténtalo de nuevo." };
+        if (guardada.estatus === "eliminado") {
+          return { error: "Esa publicación ya había salido y la eliminaste. Para publicarla otra vez, toca «Empezar de nuevo»." };
+        }
+        // Si volvio a poner fotos, quedan esas: las mismas suben con otra direccion y sumarlas las repetiria.
+        if (galeriaImagenes.length === 0) formData.set("galeria_imagenes", JSON.stringify(guardada.galeria_imagenes ?? []));
+        for (const campo of ["estado", "color"]) if (!formData.get(campo)) formData.delete(campo);
+        if (formData.get("precio_negociable") !== "true") formData.delete("precio_negociable");
       }
       return updateProductFull(publicacionId, formData);
     }

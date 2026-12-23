@@ -35,6 +35,7 @@ import {
 import { cn } from "@/lib/utils";
 import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
+import { useRespaldo } from "./use-respaldo";
 import { generateVideoThumbnail } from "@/lib/video-thumbnail";
 import { prepareProductImage } from "@/lib/media/prepare-product-image";
 import { prepareProductVideo } from "@/lib/media/prepare-product-video";
@@ -344,6 +345,19 @@ const OTRA_VERSION = {
   editar: "VICINO se actualizó mientras editabas y estos cambios ya no se pueden guardar. Copia lo que escribiste, actualiza la página y vuelve a hacerlos.",
 } as const;
 
+const AVISO_DEL_RESPALDO = {
+  buscando: "Un momento: vemos si lo último que mandaste se publicó.",
+  publicada: "Lo último que mandaste sí se publicó. Aquí puedes hacer otra publicación.",
+  repuesto: "Recuperamos lo que habías escrito. Vuelve a poner las fotos y la ubicación, y revisa la entrega y las citas.",
+  "con duda": "Recuperamos lo que habías escrito, pero no pudimos ver si ya se publicó. Revisa tus publicaciones: si ya está, toca «Empezar de nuevo». Si no, vuelve a poner las fotos y la ubicación, y revisa la entrega y las citas.",
+} as const;
+
+/** Publicada: la accion redirige a su ficha. A /login tambien redirige, y ahi no se guardo nada. */
+function yaSePublico(redireccion: unknown): boolean {
+  const { digest } = redireccion as { digest?: unknown };
+  return typeof digest === "string" && digest.includes("from=publication");
+}
+
 export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2, ubicacionAnterior }: ProductFormProps) {
   const navigationId = useId();
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
@@ -426,6 +440,25 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const uncertainSavePathsRef = useRef(new Set<string>());
   // Un envio sin respuesta pudo quedar guardado, y el tipo no cambia despues de publicar.
   const [respuestaPerdida, setRespuestaPerdida] = useState(false);
+  // Se vuelve a mandar una que ya se habia mandado, y aqui faltan las fotos y otras cosas de aquel envio.
+  const recuperadaRef = useRef(false);
+  const respaldo = useRespaldo({
+    formRef, userId, activo: mode === "create", categories, tipo: tipoSeleccionado, modoPrecio,
+    poner: (guardado, conDuda) => {
+      // Sin tipo guardado lo dicen las categorias: las de un servicio se descartarian.
+      const deServicio = guardado.categories.some(({ slug }) => CATEGORIES.find((c) => c.slug === slug)?.type === "servicio");
+      const tipo = guardado.tipo ?? (deServicio ? "servicio" : "producto");
+      const conReservacion = tipo === "servicio" && guardado.modoPrecio === "reservacion";
+      setTipoSeleccionado(tipo);
+      setCategories(filterCategoriesByTipo(guardado.categories, tipo).slice(0, 3));
+      setModoPrecio(guardado.modoPrecio === "reservacion" && !conReservacion ? "precio" : guardado.modoPrecio ?? "precio");
+      // Como al elegirla a mano: una reservacion pide citas.
+      setAllowAppointments(conReservacion);
+      idPublicacionRef.current = guardado.enDuda;
+      recuperadaRef.current = guardado.enDuda !== null;
+      setRespuestaPerdida(conDuda);
+    },
+  });
   useEffect(() => () => {
     preparationRef.current?.abort();
     objectUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
@@ -678,6 +711,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         const tope = item.isVideo ? TOPE_VIDEO_MS : TOPE_FOTO_MS;
         const { data } = bucket.getPublicUrl(path);
         const anotar = () => {
+          // Tras «Empezar de nuevo» ya no es de esta publicacion.
+          if (uploadPathsRef.current.get(item.file) !== path) return;
           newPathsRef.current.add(path);
           uploadedRef.current.set(item.file, data.publicUrl);
         };
@@ -767,6 +802,27 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     return null;
   }
 
+  /** Este no quedo. Si uno anterior se quedo sin respuesta, la duda sigue. */
+  function olvidarEsteEnvio() {
+    if (!respuestaPerdida) respaldo.olvidarEnvio();
+  }
+
+  /** Otra publicacion. Del almacen no se borra nada: lo subido puede ser de una que si salio. */
+  function empezarDeNuevo() {
+    if (submittingRef.current) return;
+    media.forEach((item) => {
+      if (item.kind !== "pending") return;
+      releasePreview(item.preview);
+      if (item.coverPreview) releasePreview(item.coverPreview);
+    });
+    setMedia([]);
+    setMediaLimitExceeded(false);
+    setError("");
+    sinFotoRespondidaRef.current = false;
+    for (const ref of [pendingThumbsRef, uploadPathsRef, uploadedRef, subidasTardiasRef, newPathsRef, uncertainSavePathsRef]) ref.current.clear();
+    respaldo.empezarDeNuevo();
+  }
+
   function liberarEnvio() {
     setLoading(false);
     setProgreso("");
@@ -823,20 +879,33 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         if (sesionInteracciones) formData.set("sesion_interacciones", sesionInteracciones);
         // El mismo id en cada intento: si el anterior si se guardo, la accion
         // encuentra esa publicacion en vez de crear otra igual.
-        idPublicacionRef.current ??= crypto.randomUUID();
-        formData.set("publicacion_id", idPublicacionRef.current);
+        const id = idPublicacionRef.current ??= crypto.randomUUID();
+        formData.set("publicacion_id", id);
+        // Lo que falta no es que se haya quitado: la accion conserva lo que ya estaba.
+        if (recuperadaRef.current) formData.set("recuperado", "1");
         saveStarted = true;
-        const result = await conTope(createProduct(formData), TOPE_GUARDAR_MS);
+        respaldo.apuntarEnvio(id);
+        const envio = createProduct(formData);
+        // Aparte del tope: la respuesta puede llegar despues.
+        envio.catch((err: unknown) => {
+          if (yaSePublico(err) && idPublicacionRef.current === id) respaldo.terminar();
+        });
+        const result = await conTope(envio, TOPE_GUARDAR_MS);
         if (result?.error) {
+          olvidarEsteEnvio();
           await cleanupNewUploads();
           setError(result.error);
           liberarEnvio();
         }
       }
     } catch (err) {
-      if (esNavegacionDeNext(err)) throw err;
+      if (esNavegacionDeNext(err)) {
+        if (!yaSePublico(err)) olvidarEsteEnvio();
+        throw err;
+      }
       if (esAccionDeOtraVersion(err)) {
         // La accion no llego a correr: lo que se subio en este intento no lo usa nadie.
+        olvidarEsteEnvio();
         await cleanupNewUploads().catch(() => undefined);
         setError(mode === "edit"
           ? OTRA_VERSION.editar
@@ -903,6 +972,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   }
 
   const tipoFijo = isEdit || respuestaPerdida;
+  const ocupado = loading || uploading || !!preparing || cropperOpen;
   const otroTipo = tipoSeleccionado === "producto" ? "servicio" : "producto";
   // Con algo escrito se busca en los dos tipos: quien renta un cuarto no sabe que cuenta como servicio.
   const gruposDeCategorias = categorySearch.trim() && !tipoFijo
@@ -990,7 +1060,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               setLoading(true);
               enviarFormulario(form);
             }}
-            disabled={loading || uploading || !!preparing || cropperOpen}
+            disabled={ocupado}
             className="min-h-12 min-w-[8rem] justify-center shrink-0 inline-flex items-center gap-2 rounded-full bg-[color:var(--brand)] px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-[color:var(--brand-dark)] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-[color:var(--brand-tint-strong)]"
           >
             {loading || uploading ? (
@@ -1045,6 +1115,22 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         </div>
       )}
 
+      {respaldo.recuperado && (
+        <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-[color:var(--card-2)] p-4 text-sm text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)]">
+          <p className="min-w-0 flex-1 basis-48">{AVISO_DEL_RESPALDO[respaldo.recuperado]}</p>
+          {(respaldo.recuperado === "con duda" || respaldo.recuperado === "publicada") && (
+            <Link href="/perfil?tab=products" className="inline-flex min-h-11 shrink-0 items-center rounded-full px-3 font-semibold text-[color:var(--brand-hi)] underline underline-offset-4">
+              Ver mis publicaciones
+            </Link>
+          )}
+          {(respaldo.recuperado === "con duda" || respaldo.recuperado === "repuesto") && (
+            <button type="button" onClick={empezarDeNuevo} disabled={ocupado} className="min-h-11 shrink-0 rounded-full px-3 font-semibold text-[color:var(--brand-hi)] underline underline-offset-4 disabled:opacity-40">
+              Empezar de nuevo
+            </button>
+          )}
+        </div>
+      )}
+
       <form
         data-navigation-ready={hydrated && !isEdit ? navigationId : undefined}
         data-navigation-kind="sell"
@@ -1052,6 +1138,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         // Lo que se manda se leyo al tocar el boton: un cambio hecho mientras sube no saldria.
         // El boton y el aviso van fuera del formulario y siguen vivos.
         inert={loading}
+        onInput={respaldo.alEscribir}
         onSubmit={(event) => {
           event.preventDefault();
           enviarFormulario(event.currentTarget);
@@ -1075,7 +1162,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">
                 {isEdit
                   ? "No se puede cambiar después de publicar."
-                  : "Puede que ya se haya publicado así, y después no se puede cambiar. Para elegir otro, sal y vuelve a entrar a «Vender»; lo que escribiste no se guarda."}
+                  : `Puede que ya se haya publicado así, y después no se puede cambiar. Para elegir otro, ${respaldo.recuperado
+                    ? "toca «Empezar de nuevo»."
+                    : "sal y vuelve a entrar a «Vender»; las fotos y la ubicación no se guardan."}`}
               </p>
             </div>
           </div>
