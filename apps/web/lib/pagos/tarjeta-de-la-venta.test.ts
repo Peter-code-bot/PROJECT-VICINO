@@ -134,14 +134,17 @@ test("sin pago con tarjeta, confirmar la recepción es un toque, como siempre", 
 });
 
 test("si la venta se puede pagar con tarjeta, confirmar la recepción va sin relleno y pregunta antes", async () => {
-  const { hechas, relleno, pregunta } = await tocarConfirmar("Confirmar recepción", { ofrecePago: true });
-  assert.equal(relleno, false, "el verde es para pagar");
-  assert.deepEqual(hechas, [], "el primer toque no cierra nada");
-  assert.match(pregunta()?.titulo ?? "", /recibiste/);
-  assert.match(pregunta()?.descripcion ?? "", /tarjeta/);
-  pregunta()?.onClose();
-  assert.equal(pregunta(), undefined);
-  assert.deepEqual(hechas, [], "echarse para atrás tampoco");
+  // La que nació de una solicitud, y la que se volvió a pedir después de vencer.
+  for (const operation of [operacion(), operacion({ status: "pending_confirmation", source: "manual", intentMessageId: null })]) {
+    const { hechas, relleno, pregunta } = await tocarConfirmar("Confirmar recepción", { operation, ofrecePago: true });
+    assert.equal(relleno, false, "el verde es para pagar");
+    assert.deepEqual(hechas, [], "el primer toque no cierra nada");
+    assert.match(pregunta()?.titulo ?? "", /recibiste/);
+    assert.match(pregunta()?.descripcion ?? "", /tarjeta/);
+    pregunta()?.onClose();
+    assert.equal(pregunta(), undefined);
+    assert.deepEqual(hechas, [], "echarse para atrás tampoco");
+  }
 
   const otra = await tocarConfirmar("Confirmar recepción", { ofrecePago: true });
   otra.pregunta()?.onConfirmar();

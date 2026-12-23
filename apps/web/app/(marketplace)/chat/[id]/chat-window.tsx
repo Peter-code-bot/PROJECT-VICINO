@@ -294,7 +294,9 @@ export function ChatWindow({
 
   /** Lo que hace «Volver a pedir confirmacion» en esa venta, o undefined donde no se ofrece. */
   function alVolverAPedir(op: ChatOperation): (() => Promise<string | null>) | undefined {
-    if (otraCuenta || (op.saleId && pagos.porVenta.get(op.saleId)?.orden)) return undefined;
+    const pago = op.saleId ? pagos.porVenta.get(op.saleId) : undefined;
+    // Una venta con Pago al recibir no se vuelve a pedir. Mientras no se sepa si lo lleva, tampoco se ofrece.
+    if (otraCuenta || pago?.orden || (leerPagos && op.saleId && !pago)) return undefined;
     // Si el producto es otro, la base dice al elegirlo si sigue disponible.
     if (op.productId === product?.id && !eligibleProduct) return undefined;
     return sePuedeVolverAPedir(op, operations.operations) ? () => volverAPedir(op) : undefined;

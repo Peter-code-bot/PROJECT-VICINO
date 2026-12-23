@@ -15,6 +15,7 @@ type Efecto = { n: number; efecto: () => unknown; deps?: unknown[] };
 type Nodo = { type?: unknown; props?: Record<string, unknown> & { ref?: { current: unknown }; className?: string; style?: object } };
 
 const nada = () => {};
+const BotonVolverAPedir = () => null;
 const asentar = async () => {
   for (let n = 0; n < 5; n++) await new Promise((listo) => setImmediate(listo));
 };
@@ -29,9 +30,11 @@ const PROPS: Props = {
 const ROUTER = { refresh: nada, push: nada };
 
 /** `nuevos`: lo que llegó entre que el servidor armó la página y se abrió. `vista`: donde se quedó al ir a la publicación. */
-async function abrirChat({ nuevos = [], vista }: { nuevos?: Mensaje[]; vista?: { scrollTop: number } } = {}) {
-  const servidor = { mensajes: [...PROPS.initialMessages, ...nuevos] };
-  let mensajes = PROPS.initialMessages;
+async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], nuevos = [], vista }: {
+  iniciales?: Mensaje[]; operaciones?: object[]; nuevos?: Mensaje[]; vista?: { scrollTop: number };
+} = {}) {
+  const servidor = { mensajes: [...iniciales, ...nuevos] };
+  let mensajes = iniciales;
   const oyentes: Array<{ evento: string; tabla: string; cb: (cambio: Cambio) => void }> = [];
 
   // La conversación, más alta que su caja. Como en el navegador: no se pasa del final, bajar con animación toma un
@@ -127,7 +130,7 @@ async function abrirChat({ nuevos = [], vista }: { nuevos?: Mensaje[]; vista?: {
       "@/hooks/use-respuestas-rapidas": { useRespuestasRapidas: () => ({ sugeridas: [], indice: 0 }) },
       "@/hooks/use-infinite-cursor": { useInfiniteCursor: () => ({ items: mensajes, appendLive: nada, removeItem: nada, setItems: ponerMensajes, loadMore: nada }) },
       "@/hooks/use-deferred-sales": { useDeferredSales: () => ({ sales: [], status: "ready", updateLive: nada, applySnapshot: nada, failed: nada }) },
-      "@/hooks/use-chat-operations": { useChatOperations: () => ({ operations: [], history: [], nextCursor: null, error: null, refresh: nada }) },
+      "@/hooks/use-chat-operations": { useChatOperations: () => ({ operations: operaciones, history: [], nextCursor: null, error: null, refresh: nada }) },
       "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ porVenta: new Map(), refrescar: nada }) },
       "@/lib/supabase/client": { createClient: () => ({ channel: () => canal }) },
       "@/lib/realtime/canales-gestionados": {
@@ -149,8 +152,9 @@ async function abrirChat({ nuevos = [], vista }: { nuevos?: Mensaje[]; vista?: {
         }),
       },
       "@/lib/chat/attachments": { CHAT_BUCKET: "chat", leerAdjuntos: () => [], subirAdjuntos: nada },
+      "./venta-vencida": { AvisoDeVenta: () => null, BotonVolverAPedir },
     },
-    aislarEntrada: { reales: ["@/hooks/use-seguir-lo-ultimo", "@/lib/chat/envio-sin-confirmar", "@/lib/chat/producto-activo", "@/lib/utils"] },
+    aislarEntrada: { reales: ["@/hooks/use-seguir-lo-ultimo", "@/lib/chat/envio-sin-confirmar", "@/lib/chat/operations", "@/lib/chat/producto-activo", "@/lib/chat/venta-vencida", "@/lib/utils"] },
   });
 
   const correr = (cola: Efecto[]) => {
@@ -162,6 +166,8 @@ async function abrirChat({ nuevos = [], vista }: { nuevos?: Mensaje[]; vista?: {
     }
   };
   const cajaDeLaLista = (arbol: unknown) => (buscarElementos(arbol, "div") as Nodo[]).find((d) => /overflow-y-auto/.test(String(d.props?.className)));
+  /** Lo que se mide de la lista: sus mensajes. */
+  const loQueSeMide = (arbol: unknown) => (buscarElementos(cajaDeLaLista(arbol)?.props?.children, "div") as Nodo[]).find((d) => d.props?.ref && !d.props.style);
   let alPintar: number | null = null;
   /** Una vuelta de React: pinta, pone cada pedazo en su ref y corre los efectos que cambiaron. */
   const pintar = () => {
@@ -171,9 +177,8 @@ async function abrirChat({ nuevos = [], vista }: { nuevos?: Mensaje[]; vista?: {
     const arbol = ChatWindow({ ...PROPS });
     const poner = (d: Nodo | undefined, cosa: object) => { if (d?.props?.ref) d.props.ref.current = cosa; };
     const conRef = (buscarElementos(arbol, "div") as Nodo[]).filter((d) => d.props?.ref);
-    const caja = cajaDeLaLista(arbol);
-    poner(caja, lista);
-    poner((buscarElementos(caja?.props?.children, "div") as Nodo[]).find((d) => d.props?.ref && !d.props.style), contenido);
+    poner(cajaDeLaLista(arbol), lista);
+    poner(loQueSeMide(arbol), contenido);
     poner(conRef.find((d) => d.props?.style), hueco);
     poner(conRef.find((d) => /bottom-0 z-10/.test(String(d.props?.className))), compositor);
     correr(deEntrada);
@@ -223,6 +228,8 @@ async function abrirChat({ nuevos = [], vista }: { nuevos?: Mensaje[]; vista?: {
     margenAbajo: () => lista.style.scrollPaddingBottom,
     /** Lo que falta por bajar para ver lo último. */
     falta: () => lista.scrollHeight - lista.clientHeight - arriba,
+    /** La fila de un mensaje, si es parte de lo que se mide. */
+    medida: (id: string) => buscarPorProp(loQueSeMide(pintar())?.props?.children, "data-message-id", id)[0],
     /** Algo de la conversación termina de cargar. */
     crece: (cuanto: number) => { lista.scrollHeight += cuanto; pintar(); cuadro(); },
     /** Se abre el teclado del teléfono, o se cierra. */
@@ -282,6 +289,19 @@ test("lo que se abre con un toque se despliega donde se tocó; tocar un mensaje 
   chat.tocar("button");
   chat.crece(500);
   assert.equal(chat.falta(), 500, "un formulario largo se empieza a leer por arriba");
+});
+
+test("el aviso de una venta vencida y su botón también son de la conversación: al cargar, se sigue en lo último", async () => {
+  const vencida: Mensaje = { ...mensaje("vencida", 1), message_type: "venta_vencida", sale_confirmation_id: "v1" };
+  const venta = { id: "v1", saleId: "v1", intentMessageId: null, status: "expired", productId: "taza", product: { id: "taza" }, createdAt: "2026-12-20T10:00:00.000Z" };
+  const chat = await abrirChat({ iniciales: [mensaje("m0", 0), vencida], operaciones: [venta] });
+  const conBoton = buscarElementos(chat.medida("vencida")?.children, BotonVolverAPedir);
+  assert.equal(conBoton.length, 1, "el aviso con su botón está dentro de lo que se mide");
+  chat.crece(56);
+  assert.equal(chat.falta(), 0);
+  chat.tocar("button");
+  chat.crece(90);
+  assert.equal(chat.falta(), 90, "si dice por qué no se pudo, se lee donde se tocó");
 });
 
 test("un mensaje nuevo baja con su animación, y lo que cargue detrás de él no lo deja a medias", async () => {

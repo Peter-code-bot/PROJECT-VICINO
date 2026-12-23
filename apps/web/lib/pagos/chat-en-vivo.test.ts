@@ -90,7 +90,7 @@ async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | nu
       // La primera reconciliacion se queda en camino: aqui solo interesa lo que llega en vivo.
       "@/lib/realtime/reconciliar-chat": { reconciliarChat: () => new Promise(nada), recuperarVentasChat: async () => [], fusionarMensajes: (previos: unknown) => previos, ultimoConfirmado: () => null },
     },
-    aislarEntrada: { reales: ["@/hooks/use-seguir-lo-ultimo", "@/lib/pagos/oferta", "@/components/pagos/aviso-de-pago", "@/lib/chat/envio-sin-confirmar", "@/lib/chat/operations", "@/lib/utils"] },
+    aislarEntrada: { reales: ["@/hooks/use-seguir-lo-ultimo", "@/lib/pagos/oferta", "@/components/pagos/aviso-de-pago", "@/lib/chat/envio-sin-confirmar", "@/lib/chat/operations", "@/lib/chat/venta-vencida", "@/lib/utils"] },
   });
   const pintar = () => {
     turno = 0;
@@ -206,4 +206,24 @@ test("la tarjeta y el historial saben qué venta se puede pagar con tarjeta, y c
   };
   assert.deepEqual(await enPantalla(true), [true, false, null, false]);
   assert.deepEqual(await enPantalla(false), [false, false, false, false], "con los pagos apagados, como siempre");
+});
+
+test("la venta que se volvió a pedir también sabe que se puede pagar con tarjeta, y la que venció ya no se ofrece", async () => {
+  const venta = (saleId: string, status: string, createdAt: string) => ({
+    id: saleId, intentMessageId: `propuesta-${saleId}`, saleId, status, createdAt, source: "manual", kind: "product",
+    productId: "taza", product: { id: "taza" }, buyerId: "u1", sellerId: "u2", sellerConfirmed: true, buyerConfirmed: false,
+  });
+  const vencida = venta("vencida", "expired", "2026-12-20T15:00:00.000Z");
+  const nueva = venta("nueva", "pending_confirmation", "2026-12-23T15:00:00.000Z");
+  const enPantalla = async (...ventas: Array<typeof nueva>) => {
+    const mensajes = ventas.map((op) => ({ ...mensaje("sale_proposed", "Propuse una venta."), id: op.intentMessageId }));
+    const porVenta = new Map(ventas.map((op) => [op.saleId, { orden: null, puedeOfrecer: op === nueva }]));
+    const chat = await abrirChat(mensajes, { error: null, operations: ventas }, porVenta, {}, true);
+    return buscarElementos(chat.pintar(), Tarjeta).map((t) => {
+      const { ofrecePago, onVolverAPedir } = t.props as { ofrecePago: boolean | null; onVolverAPedir?: () => unknown };
+      return [ofrecePago, typeof onVolverAPedir];
+    });
+  };
+  assert.deepEqual(await enPantalla(vencida), [[false, "function"]]);
+  assert.deepEqual(await enPantalla(vencida, nueva), [[false, "undefined"], [true, "undefined"]]);
 });
