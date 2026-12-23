@@ -40,15 +40,19 @@ export function recortar(texto: string, tope: number): string {
 const enUnRenglon = (valor: unknown): string =>
   typeof valor === "string" ? valor.replace(/\s+/g, " ").trim() : "";
 
+/** Lo que no va en la pantalla de bloqueo: un correo (misma regla que nombreSinCorreo) y lo que se lea como la app. */
+const noVaEnPantalla = (nombre: string): boolean =>
+  /[^\s@]@[^\s@]+\.\p{L}{2}/u.test(nombre) || /vicino/i.test(nombre.normalize("NFKD").replace(/\P{L}/gu, ""));
+
 /**
- * El nombre que la app enseña de una cuenta, o "" si no hay uno. Con tienda es el del negocio, nunca
- * el de la persona. Gemela de publicProfileName(perfil, "") (packages/shared), que a su vez lo es de
- * profile_public_name (20261003213000). Un correo tampoco sale: misma regla que nombreSinCorreo.
+ * El nombre que la app enseña de una cuenta, o "" si no hay uno que sirva. Con tienda es el del negocio,
+ * nunca el de la persona. Gemela de publicProfileName(perfil, "") (packages/shared), que a su vez lo es
+ * de profile_public_name (20261003213000).
  */
 export function nombrePublico(perfil: Datos | null): string {
   const esTienda = perfil?.es_vendedor === true && perfil.seller_type === "business";
   const nombre = esTienda ? enUnRenglon(perfil.nombre_negocio) || "Tienda" : enUnRenglon(perfil?.nombre);
-  return /[^\s@]@[^\s@]+\.\p{L}{2}/u.test(nombre) ? "" : nombre;
+  return noVaEnPantalla(nombre) ? "" : nombre;
 }
 
 /**

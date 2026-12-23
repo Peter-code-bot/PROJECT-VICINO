@@ -174,6 +174,16 @@ test("un correo nunca sale como nombre", () => {
   assert.equal(nombrePublico({ ...ANA, nombre: "Tacos @ Centro" }), "Tacos @ Centro");
 });
 
+test("un nombre que se lee como el de la app no sale: ese aviso lleva el texto general", async () => {
+  for (const nombre of ["VICINO", "Equipo Vicino", "V.I.C.I.N.O", "vícino ✅", "ＶＩＣＩＮＯ soporte"]) {
+    assert.equal(nombrePublico({ ...ANA, nombre }), "", nombre);
+    assert.equal(nombrePublico({ ...TIENDA, nombre_negocio: nombre }), "", `tienda: ${nombre}`);
+    const db = base({ profiles: { ana: { ...ANA, nombre } } });
+    assert.equal((await textoDelAviso(db, "messages", { autor_id: "ana", texto: "hola" })).titulo, "Nuevo mensaje en Vicino");
+  }
+  for (const nombre of ["Vicente Nolasco", "Servicio No. 1", "Vecino"]) assert.equal(nombrePublico({ ...ANA, nombre }), nombre);
+});
+
 test("la fecha y la hora de la cita, que ya vienen en Puebla, se escriben tal cual", () => {
   const casos: Array<[unknown, unknown, string]> = [
     ["2026-12-26", "16:00:00", "sáb 26 dic, 4:00 p. m."],
