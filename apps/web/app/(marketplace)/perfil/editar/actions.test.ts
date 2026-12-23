@@ -91,6 +91,15 @@ test("persiste solo los campos válidos y distingue borrar de omitir", async () 
   }]);
 });
 
+test("editar un nombre con correo conserva la validación de master y guarda los datos válidos", async () => {
+  const app = await fixture();
+  const response = await app.save({ nombre: "Ana (ana@example.invalid)", nombre_negocio: "ventas@example.invalid", bio: "Nueva bio" });
+  assert.match(response.fieldErrors.nombre ?? "", /correo/);
+  assert.match(response.fieldErrors.nombre_negocio ?? "", /correo/);
+  assert.deepEqual(response.saved, { bio: "Nueva bio" });
+  assert.deepEqual(app.writes, [{ rpc: "guardar_edicion_perfil", args: { p_cambios: { bio: "Nueva bio" } } }]);
+});
+
 async function photo() {
   const jpeg = await sharp({ create: { width: 12, height: 12, channels: 3, background: "#14532d" } })
     .withMetadata({ orientation: 1 }).jpeg().toBuffer();
