@@ -124,9 +124,17 @@ function delMensaje({ message_type, texto }: Datos): string {
   return message_type === "purchase_intent" ? dice.replace(/^(\S+ ).*? quiere comprar: /s, "$1Quiere comprar: ") : dice;
 }
 
+/** Ni quién escribió ni qué dice: es alguien de fuera de la app y esto sale con la pantalla bloqueada. */
+const deOtraRed = (red: string): Texto => ({
+  titulo: `Te escribieron por ${red}`,
+  cuerpo: "Toca para leer y contestar.",
+});
+
 function delAviso(db: Db, tabla: string, fila: Datos): Promise<Texto> | Texto {
   if (tabla === "appointments") return deLaCita(db, fila);
   if (tabla === "sale_confirmations") return deLaVenta(db, fila);
+  if (tabla === "conversaciones_whatsapp") return deOtraRed("WhatsApp");
+  if (tabla === "conversaciones_meta") return deOtraRed(fila.plataforma === "instagram" ? "Instagram" : "Messenger");
   // La fila de la campana ya trae qué dice.
   if (tabla === "notifications") return { titulo: String(fila.titulo ?? ""), cuerpo: String(fila.mensaje ?? "") };
   return nombreDe(db, fila.autor_id).then((nombre) => ({
