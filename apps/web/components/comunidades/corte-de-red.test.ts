@@ -15,7 +15,7 @@ import {
   MENSAJE_SE_PUEDE_REPETIR,
 } from "../../lib/comunidades/errores";
 import { MENSAJE_OTRA_VERSION } from "../../lib/sin-lanzar";
-import { buscarPorProp } from "../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp } from "../../lib/pruebas/cargar-real";
 import {
   ACCIONES_EVENTOS,
   ACCIONES_INVITACIONES,
@@ -386,6 +386,90 @@ test("borrar un comentario: si se corta, el comentario sigue ahi y el dialogo se
   dialogo().onOpenChange(false);
   assert.equal(dialogo().open, false);
 });
+
+const ACCIONES_MURO = "@/app/(marketplace)/comunidades/acciones-muro";
+const CURSOR = { created_at: "2026-12-22T08:00:00Z", id: "p1" };
+const VECINA = { id: "yo", nombre: "Yo", foto: null };
+
+/** Las listas que piden otra pagina, con esa pagina ya pedida. */
+const LISTAS: Record<string, (pedir: () => Promise<never>) => ReturnType<typeof pantalla>> = {
+  "los comentarios": async (pedir) => {
+    const hilo = await pantalla(
+      "hilo-publicacion.tsx",
+      "HiloPublicacion",
+      {
+        post: { id: "p1", community_id: COMUNIDAD, community_nombre: "Vecinos", comentarios_count: 1 },
+        comentarios: [], cursor: CURSOR, currentUser: VECINA, puedoComentar: false, puedoModerar: false,
+      },
+      { cargarComentarios: pedir },
+    );
+    await hilo.tocar("Cargar más comentarios");
+    return hilo;
+  },
+  "las guardadas, al abrirlas": async (pedir) => pantalla(
+    "publicaciones-guardadas.tsx",
+    "PublicacionesGuardadas",
+    { userId: "yo" },
+    {},
+    { primerEfecto: true, stubs: { [ACCIONES_MURO]: { cargarPublicacionesGuardadas: pedir } } },
+  ),
+};
+
+for (const [lista, abrir] of Object.entries(LISTAS)) {
+  test(`${lista}: desde una version anterior ofrece actualizar en vez de reintentar; sin red, reintentar`, async () => {
+    const vieja = await abrir(deOtraVersion);
+    await reposo();
+    vieja.uno("mensaje", MENSAJE_OTRA_VERSION);
+    assert.ok(!vieja.botones().includes("Reintentar"));
+
+    const sinRed = await abrir(cortada);
+    await reposo();
+    assert.ok(sinRed.botones().includes("Reintentar"));
+  });
+}
+
+test("las demas guardadas: desde una version anterior ofrece actualizar en vez de reintentar", async () => {
+  const primera = { items: [], nextCursor: CURSOR, total: 1 };
+  let pedidas = 0;
+  const guardadas = await pantalla(
+    "publicaciones-guardadas.tsx",
+    "PublicacionesGuardadas",
+    { userId: "yo" },
+    {},
+    {
+      primerEfecto: true,
+      stubs: { [ACCIONES_MURO]: { cargarPublicacionesGuardadas: async () => (pedidas++ === 0 ? primera : deOtraVersion()) } },
+    },
+  );
+  await reposo();
+  /** El listado va dentro de la pantalla: se pinta detras de ella, con sus propias casillas. */
+  const listado = () => {
+    const [, elemento] = (guardadas.arbol() as { props: { children: Array<{ type: (props: unknown) => unknown; props: { inicial?: object } }> } }).props.children;
+    assert.equal(elemento?.props.inicial, primera, "con la primera pagina se pinta el listado");
+    return elemento?.type(elemento.props);
+  };
+  const boton = () => buscarElementos(listado(), "button")[0]?.props as Props | undefined;
+  boton()?.onClick?.();
+  await reposo();
+  assert.equal(pedidas, 2);
+  assert.equal(buscarPorProp(listado(), "mensaje", MENSAJE_OTRA_VERSION).length, 1);
+  assert.equal(boton(), undefined);
+});
+
+for (const [error, ofrece] of [[MENSAJE_OTRA_VERSION, []], ["No se pudo cargar más contenido", ["Reintentar"]]] as const) {
+  test(`el muro: con «${error.slice(0, 21)}…» ofrece ${ofrece[0] ?? "Actualizar"}`, async () => {
+    const lista = { items: [], isLoading: false, hasMore: true, error };
+    const muro = await pantalla(
+      "muro-comunidad.tsx",
+      "MuroComunidad",
+      { communityId: null, currentUser: VECINA, initialPosts: [], initialCursor: CURSOR, puedoPublicar: false },
+      {},
+      { stubs: { "@/hooks/use-infinite-cursor": { useInfiniteCursor: () => lista } } },
+    );
+    muro.uno("mensaje", error);
+    assert.deepEqual(muro.botones(), ofrece);
+  });
+}
 
 for (const [etiqueta, compacto] of [["Publicar", false], ["Comentar", true]] as const) {
   test(`«${etiqueta}»: si se corta, lo dice, no da por hecho que fallo y conserva el texto`, async () => {

@@ -74,6 +74,8 @@ interface VerificationUploadProps {
     selfie_url?: string | null;
     document_type?: string | null;
     university_name?: string | null;
+    /** Lo que escribio el equipo al rechazarla; null si no dejo motivo. */
+    motivo_rechazo?: string | null;
   } | null;
 }
 
@@ -784,7 +786,7 @@ export function VerificationUpload({
       // falta, porque el trigger de aprobacion exige las tres URLs.
       setNotice("Documento guardado. Sube las fotos que faltan y revisaremos tu identidad.");
     } else if (result.success && (result.fallback || result.status === "pending")) {
-      setNotice("Documento recibido. Tu identidad quedó pendiente de revisión manual.");
+      setNotice("Recibimos tu identificación. Nuestro equipo la va a revisar.");
     } else if (result.success) {
       setNotice("Análisis terminado. Actualizando el estado de tu verificación.");
     }
@@ -1239,13 +1241,25 @@ export function VerificationUpload({
       {status !== "none" && !isAnalyzing && (
         <div className="flex items-start sm:items-center gap-2 rounded-[var(--r-lg)] bg-[color:var(--sidebar-bg)] p-2 sm:p-3">
           <div className="shrink-0 mt-0.5 sm:mt-0">{statusIcon}</div>
-          <span className="text-xs sm:text-sm font-medium">
+          <span className="min-w-0 text-xs sm:text-sm font-medium">
             {status === "approved" && "Verificación aprobada"}
             {status === "pending" &&
               (fotosQueFaltan.length > 0
                 ? `Falta subir: ${fotosQueFaltan.join(", ")}. La revisión empieza cuando estén las 3 fotos.`
-                : "En revisión manual — espera la aprobación del admin")}
-            {status === "rejected" && "Verificación rechazada — documento no válido"}
+                : "Recibimos tu verificación. Nuestro equipo la está revisando.")}
+            {status === "rejected" && (
+              <>
+                Verificación rechazada
+                <span className="mt-1 block whitespace-pre-line break-words font-normal">
+                  {sellerVerification?.motivo_rechazo
+                    ? `Motivo: ${sellerVerification.motivo_rechazo}`
+                    : "No pudimos comprobar tu identidad con las fotos que enviaste."}
+                </span>
+                <span className="mt-1 block font-normal">
+                  Vuelve a subir las fotos que haya que corregir y la revisamos otra vez.
+                </span>
+              </>
+            )}
           </span>
         </div>
       )}

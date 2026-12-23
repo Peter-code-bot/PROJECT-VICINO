@@ -9,7 +9,7 @@ import Link from "next/link";
 import { updateProfile, setUsername } from "./actions";
 import { invalidateSessionData } from "@/lib/session-events";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
-import { ChevronRight, Loader2, ShieldAlert, User, Store } from "lucide-react";
+import { ChevronRight, Loader2, ShieldAlert, ShieldCheck, User, Store } from "lucide-react";
 import { MetodosPagoSelector } from "@/components/profile/metodos-pago-selector";
 import { AvatarInlineUpload } from "@/components/profile/avatar-inline-upload";
 import { CampoWhatsApp } from "@/components/profile/campo-whatsapp";
@@ -29,6 +29,7 @@ interface ProfileFormProps {
     descripcion_negocio: string | null;
     metodos_pago_aceptados: string | null;
     trust_level: string;
+    is_verified?: boolean | null;
     user_id: string | null;
     username?: string | null;
     instagram_usuario?: string | null;
@@ -469,10 +470,14 @@ export function ProfileForm({
                 className="flex items-center gap-3 bg-primary/[0.06] rounded-xl px-3 py-2.5 group"
               >
                 <div className="w-5 h-5 rounded-full bg-primary/10 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
-                  <ShieldAlert className="w-3 h-3 text-primary" />
+                  {profile?.is_verified ? (
+                    <ShieldCheck className="w-3 h-3 text-primary" />
+                  ) : (
+                    <ShieldAlert className="w-3 h-3 text-primary" />
+                  )}
                 </div>
                 <span className="text-[12px] font-medium text-primary flex-1">
-                  Verifica tu identidad para más confianza →
+                  {profile?.is_verified ? "Identidad verificada" : "Verifica tu identidad para más confianza →"}
                 </span>
               </Link>
             </div>

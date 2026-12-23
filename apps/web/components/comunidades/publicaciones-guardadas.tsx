@@ -3,8 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bookmark, ChevronRight, Loader2 } from "lucide-react";
 import { cargarPublicacionesGuardadas } from "@/app/(marketplace)/comunidades/acciones-muro";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
+import { pideActualizar } from "@/lib/avisar-error";
 import type { CursorComunidad, PostComunidad } from "@/lib/comunidades/tipos";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { PostCard } from "./post-card";
 
 type Pagina = Awaited<ReturnType<typeof cargarPublicacionesGuardadas>>;
@@ -17,8 +20,8 @@ function usePrimeraPagina(limit: number) {
     let vigente = true;
     cargarPublicacionesGuardadas({ cursor: null, limit }).then(
       (resultado) => { if (vigente) setPagina(resultado); },
-      () => {
-        if (vigente) setPagina({ items: [], nextCursor: null, total: 0, error: "No se pudieron cargar las publicaciones guardadas." });
+      (fallo: unknown) => {
+        if (vigente) setPagina({ items: [], nextCursor: null, total: 0, error: avisoDeCorte(fallo, "No se pudieron cargar las publicaciones guardadas.") });
       },
     );
     return () => { vigente = false; };
@@ -87,7 +90,10 @@ export function PublicacionesGuardadas({ userId, onVolver, onGuardada, onBorrada
       ) : pagina.error ? (
         <div className="space-y-3 py-10 text-center">
           <p role="alert" className="text-sm text-fg-muted">{pagina.error}</p>
-          <button type="button" onClick={reintentar} className="min-h-12 px-4 text-sm font-semibold text-fg underline">Reintentar</button>
+          <BotonActualizar mensaje={pagina.error} />
+          {!pideActualizar(pagina.error) && (
+            <button type="button" onClick={reintentar} className="min-h-12 px-4 text-sm font-semibold text-fg underline">Reintentar</button>
+          )}
         </div>
       ) : (
         <ListadoGuardadas inicial={pagina} userId={userId} onGuardada={onGuardada} onBorrada={onBorrada} />
@@ -146,7 +152,8 @@ function ListadoGuardadas({ inicial, userId, onGuardada, onBorrada }: {
         />
       ))}
       {error && <p role="alert" className="text-center text-sm text-fg-muted">{error}</p>}
-      {hasMore && (
+      {error && <BotonActualizar mensaje={error} />}
+      {hasMore && !(error && pideActualizar(error)) && (
         <button type="button" disabled={isLoading} onClick={() => void loadMore()} className="flex min-h-12 w-full items-center justify-center gap-2 text-sm font-semibold text-fg">
           {isLoading ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Cargando…</> : error ? "Reintentar" : "Cargar más publicaciones"}
         </button>

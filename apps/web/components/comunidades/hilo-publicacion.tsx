@@ -7,7 +7,9 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Flag, Loader2, Lock, Trash2 } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
+import { pideActualizar } from "@/lib/avisar-error";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { cargarComentarios, comentarPublicacion, eliminarPublicacion } from "@/app/(marketplace)/comunidades/actions";
@@ -227,11 +229,14 @@ export function HiloPublicacion({
         {error && (
           <p className="py-3 text-center text-xs text-[color:var(--fg-muted)]">
             {error}{" "}
-            <button type="button" onClick={() => void loadMore()} className="font-semibold text-[color:var(--brand-hi)] hover:underline">
-              Reintentar
-            </button>
+            {!pideActualizar(error) && (
+              <button type="button" onClick={() => void loadMore()} className="font-semibold text-[color:var(--brand-hi)] hover:underline">
+                Reintentar
+              </button>
+            )}
           </p>
         )}
+        {error && <BotonActualizar mensaje={error} />}
       </section>
 
       {puedoComentar ? (

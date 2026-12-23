@@ -68,7 +68,18 @@ async function estadisticas(behavior: ReportResult, ventas: Fila[], errores: Rec
   };
 }
 
-const abrirEstadisticas = async (behavior: ReportResult, ventas: Fila[]) => (await estadisticas(behavior, ventas)).graficas;
+/** Las gráficas vistas el 21-dic a las 20:00 en Puebla; en UTC ya es 22-dic. */
+async function abrirEstadisticas(behavior: ReportResult, ventas: Fila[]) {
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T02:00:00Z") });
+  try {
+    return (await estadisticas(behavior, ventas)).graficas;
+  } finally {
+    mock.timers.reset();
+  }
+}
+
+type Dia = { date: string; ventas: number };
+const diasConVentas = (graficas?: Record<string, unknown>) => (graficas?.dailyData as Dia[]).filter(({ ventas }) => ventas > 0);
 
 /** El reporte de una cuenta fuera del piloto: «disponible», con las ventas sin medir. */
 function reporteSinVentas(): ReportResult {
@@ -86,9 +97,10 @@ const SIN_VENTAS_EN_EL_REPORTE: Array<[string, ReportResult]> = [
 
 for (const [caso, behavior] of SIN_VENTAS_EN_EL_REPORTE) {
   test(`${caso}: el vendedor conserva las gráficas de sus ventas`, async () => {
-    assert.deepEqual(await abrirEstadisticas(behavior, UNA_VENTA), [
-      { dailyData: [{ date: "2026-12-10", ventas: 1 }], topProducts: [{ id: "Pan de muerto", name: "Pan de muerto", ventas: 1 }] },
-    ]);
+    const [graficas, ...otras] = await abrirEstadisticas(behavior, UNA_VENTA);
+    assert.deepEqual(diasConVentas(graficas), [{ date: "2026-12-10", ventas: 1 }]);
+    assert.deepEqual(graficas?.topProducts, [{ id: "Pan de muerto", name: "Pan de muerto", ventas: 1 }]);
+    assert.deepEqual(otras, []);
   });
 }
 
@@ -102,7 +114,21 @@ test("las ventas se agrupan por día de Puebla, no por día UTC", async () => {
     venta("2026-12-10T03:00:00+00:00", "Pan"), // 9-dic, 21:00
     venta("2026-12-10T06:00:00+00:00", "Pan"), // 10-dic, 00:00
   ]);
-  assert.deepEqual(graficas?.dailyData, [{ date: "2026-12-09", ventas: 2 }, { date: "2026-12-10", ventas: 1 }]);
+  assert.deepEqual(diasConVentas(graficas), [{ date: "2026-12-09", ventas: 2 }, { date: "2026-12-10", ventas: 1 }]);
+});
+
+test("los días sin ventas salen en cero: la línea no une solo los días con ventas", async () => {
+  const [graficas] = await abrirEstadisticas({ estado: "desactivado" }, UNA_VENTA);
+  const dias = graficas?.dailyData as Dia[];
+  assert.equal(dias.length, 30);
+  assert.deepEqual([dias[0], dias.at(-1)], [{ date: "2026-11-22", ventas: 0 }, { date: "2026-12-21", ventas: 0 }]);
+  assert.deepEqual(dias.map(({ date }) => date), dias.map(({ date }) => date).sort());
+  assert.equal(new Set(dias.map(({ date }) => date)).size, 30);
+});
+
+test("sin ninguna venta no sale una línea en cero: la pantalla dice que no hubo", async () => {
+  const [graficas] = await abrirEstadisticas({ estado: "desactivado" }, []);
+  assert.deepEqual(graficas?.dailyData, []);
 });
 
 test("dos publicaciones con el mismo título no se suman como una", async () => {
@@ -117,13 +143,32 @@ test("dos publicaciones con el mismo título no se suman como una", async () => 
   ]);
 });
 
-test("la gráfica no confunde dos productos con el mismo título", async () => {
+async function cargarGraficas() {
   const piezas = ["LineChart", "Line", "BarChart", "Bar", "XAxis", "YAxis", "CartesianGrid", "Tooltip", "ResponsiveContainer"];
   const recharts = Object.fromEntries(piezas.map((pieza) => [pieza, () => null]));
   const { AnalyticsCharts } = await cargarReal<{ AnalyticsCharts: (props: object) => ReactElement }>(
     "app/seller/analytics/analytics-charts.tsx",
     { stubs: { recharts } },
   );
+  return { recharts, AnalyticsCharts };
+}
+
+test("las fechas se leen «22 dic», también en un equipo con hora de Puebla", async () => {
+  process.env.TZ = "America/Mexico_City";
+  try {
+    const { recharts, AnalyticsCharts } = await cargarGraficas();
+    const arbol = AnalyticsCharts({ dailyData: [{ date: "2026-12-22", ventas: 1 }], topProducts: [] });
+    const eje = buscarElementos(arbol, recharts.XAxis)[0]?.props;
+    const recuadro = buscarElementos(arbol, recharts.Tooltip)[0]?.props;
+    assert.equal((eje?.tickFormatter as (valor: unknown) => string)("2026-12-22"), "22 dic");
+    assert.equal((recuadro?.labelFormatter as (valor: unknown) => string)("2026-12-01"), "1 dic");
+  } finally {
+    process.env.TZ = "UTC";
+  }
+});
+
+test("la gráfica no confunde dos productos con el mismo título", async () => {
+  const { recharts, AnalyticsCharts } = await cargarGraficas();
   const productos: Array<Record<string, unknown>> = [
     { id: "pan-de-hoy", name: "Pan", ventas: 2 },
     { id: "pan-de-ayer", name: "Pan", ventas: 1 },

@@ -5,8 +5,10 @@ import { publicProfileName } from "@vicino/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { ProductCard } from "@/components/product/product-card";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { getMoreFeedProducts } from "@/app/(marketplace)/actions";
+import { pideActualizar } from "@/lib/avisar-error";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { normalizeCardCategories, type TrustLevel } from "@vicino/shared";
 
@@ -219,7 +221,8 @@ export function MasProductos({ initialCursor, lat, lng }: MasProductosProps) {
 
         {error && <div role="alert" className="px-2 py-3 text-center text-xs text-[color:var(--danger)]">
           <p>{rateLimited ? "Demasiadas solicitudes. Espera antes de cargar más productos." : error}</p>
-          {hasMore && <button type="button" onClick={() => void retry()} disabled={isLoading || (retryUntil !== null && retryUntil > now)}>
+          <BotonActualizar mensaje={error} />
+          {hasMore && !pideActualizar(error) && <button type="button" onClick={() => void retry()} disabled={isLoading || (retryUntil !== null && retryUntil > now)}>
             {retryUntil !== null && retryUntil > now
               ? `Reintentar en ${Math.ceil((retryUntil - now) / 1000)} s`
               : "Reintentar"}
