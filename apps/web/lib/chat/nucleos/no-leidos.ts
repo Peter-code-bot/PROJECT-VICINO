@@ -10,6 +10,7 @@ const fallo = (userId: string): ResultadoNoLeidos => ({ count: 0, userId, error:
  * 20261227000600). En el servidor lo llaman el marco de la app y
  * getTotalUnreadChats (app/(marketplace)/chat/actions.ts) con la cookie; en el
  * navegador, el contador de cada cuenta guardada. Isomorfo: ver contexto.ts.
+ * send-push cuenta los mismos chats para el icono del telefono.
  */
 export async function contarNoLeidos(ctx: ContextoChat): Promise<ResultadoNoLeidos> {
   const { supabase, userId } = ctx;

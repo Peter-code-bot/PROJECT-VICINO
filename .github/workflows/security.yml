@@ -658,7 +658,7 @@ jobs:
 
       # La lista de chats por paginas (20261227000600): lo que esta sin leer va siempre en la primera, ningun chat
       # se repite ni se salta entre dos paginas, la web ensena la misma lista con las funciones que sin ellas, y el
-      # globo dice lo que suman sus renglones.
+      # globo y el icono del telefono dicen lo que suman sus renglones.
       # Importa la lista de apps/web, que usa el alias @/: por eso --tsconfig.
       - name: La lista de chats por paginas
         run: pnpm exec tsx --tsconfig apps/web/tsconfig.json scripts/test-chats-por-paginas-sql.ts

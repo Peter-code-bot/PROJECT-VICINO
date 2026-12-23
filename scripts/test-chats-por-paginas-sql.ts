@@ -3,7 +3,8 @@
 // 20261227000600_chats_por_paginas: la lista de chats de treinta en treinta y la cuenta de lo que falta por leer. Que lo
 // que está sin leer vaya siempre en la primera página, que entre dos páginas no se repita ni se salte un chat aunque
 // llegue un mensaje en medio, y que cada quien reciba solo lo suyo. Que la web (lib/chat/lista-core.ts) enseñe la misma
-// lista con las funciones que sin ellas. Y que el globo de la app diga lo que suman los renglones de esa lista.
+// lista con las funciones que sin ellas. Y que el globo de la app y el ícono del teléfono (send-push) digan lo que suman
+// los renglones de esa lista.
 //
 //   pnpm exec tsx --tsconfig apps/web/tsconfig.json scripts/test-chats-por-paginas-sql.ts
 import assert from "node:assert/strict";
@@ -17,6 +18,7 @@ import { filaDeChat } from "../apps/web/lib/chat/fila-de-chat";
 import { listaDeChats, masChats, unirChats } from "../apps/web/lib/chat/lista-core";
 import { contarNoLeidos } from "../apps/web/lib/chat/nucleos/no-leidos";
 import { ocultarChat } from "../apps/web/lib/chat/nucleos/ocultar";
+import { contarNoLeidos as contarEnElIcono } from "../supabase/functions/send-push/avisos";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const leer = async (ruta: string) => (await readFile(path.join(root, ruta), "utf8")).replaceAll("\r\n", "\n");
@@ -379,6 +381,8 @@ function web(quien: string, conFunciones: boolean) {
       if (recurso === "rpc/mis_chats") return Response.json(await pedir(quien, JSON.parse(cuerpo!)));
       return Response.json((await como(quien, (tx) => tx.query("SELECT * FROM public.mis_chats_sin_leer()"))).rows[0]);
     }
+    // El ícono suma además la campana y otras redes: aquí no hay nada pendiente en ellas.
+    if (recurso !== "chats") return Response.json([], { headers: { "Content-Range": "*/0" } });
     const pide = Object.fromEntries(url.searchParams);
     if (pide.id) {
       // Quitar un chat de la lista: de quién es y, después, sus marcas.
@@ -475,6 +479,7 @@ test("por los dos caminos la web enseña la misma lista, renglón por renglón, 
     const cuenta = await contarNoLeidos(ahora.ctx);
     assert.deepEqual(cuenta, await contarNoLeidos(antes.ctx), quien);
     assert.equal(cuenta.count, visibleChats.reduce((suma, uno) => suma + filaDeChat(uno, quien).unread, 0), "el globo es la suma de los renglones");
+    assert.equal(await contarEnElIcono(web(quien, false).ctx.supabase, quien), cuenta.count, "y el ícono del teléfono dice lo mismo");
 
     if (quien !== VENDE) continue;
     // Que la comparación sea sobre lo que dice ser.
