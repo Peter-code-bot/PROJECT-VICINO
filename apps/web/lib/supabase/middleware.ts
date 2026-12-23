@@ -9,6 +9,7 @@ import { requiereSesion, loginPara, COOKIE_DESTINO_ONBOARDING } from "../auth/ac
 import { exentaDeConfirmacionLegal, legalStateSchema, rutaConfirmacionCuenta } from "../auth/confirmacion-legal";
 import { COOKIE_AGREGANDO_CUENTA, expulsarDePantallaDeEntrada } from "../cuentas/agregando-cuenta";
 import { marcarVistoHoy } from "../actividad/marcar-visto";
+import { paginaDeAviso } from "../pagina-de-aviso";
 
 export async function updateSession(request: NextRequest, nonce?: string) {
   // Forward nonce to Server Components via request headers
@@ -52,17 +53,30 @@ export async function updateSession(request: NextRequest, nonce?: string) {
     }
   );
 
+  // Sin poder comprobar algo no se deja pasar ni se redirige: 503 con las cookies
+  // renovadas y una pagina para reintentar en la misma direccion.
+  const noDisponible = (titulo: string): NextResponse => {
+    const res = new NextResponse(
+      paginaDeAviso({
+        titulo,
+        texto: "El problema está de nuestro lado, no en tu conexión. Espera unos segundos y vuelve a intentarlo.",
+        reintentar: request.nextUrl.pathname + request.nextUrl.search,
+      }),
+      {
+        status: 503,
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "5" },
+      },
+    );
+    for (const cookie of supabaseResponse.cookies.getAll()) res.cookies.set(cookie);
+    return res;
+  };
+
   // Refresh session — important for Server Components
   let user;
   try {
     user = await usuarioOInvitado(supabase);
   } catch {
-    const unavailable = new NextResponse("No pudimos comprobar tu sesión. Intenta de nuevo.", {
-      status: 503,
-      headers: { "Cache-Control": "no-store", "Retry-After": "5" },
-    });
-    for (const cookie of supabaseResponse.cookies.getAll()) unavailable.cookies.set(cookie);
-    return unavailable;
+    return noDisponible("No pudimos comprobar tu sesión");
   }
 
   const pathname = request.nextUrl.pathname;
@@ -79,14 +93,7 @@ export async function updateSession(request: NextRequest, nonce?: string) {
 
   if (user && !exentaDeConfirmacionLegal(pathname)) {
     const { data: legalData, error: legalError } = await supabase.rpc("estado_confirmacion_legal");
-    if (legalError) {
-      const unavailable = new NextResponse("No pudimos comprobar el estado legal de tu cuenta. Intenta de nuevo.", {
-        status: 503,
-        headers: { "Cache-Control": "no-store", "Retry-After": "5" },
-      });
-      for (const cookie of supabaseResponse.cookies.getAll()) unavailable.cookies.set(cookie);
-      return unavailable;
-    }
+    if (legalError) return noDisponible("No pudimos comprobar tu cuenta");
     const legal = legalStateSchema.safeParse(legalData);
     if (!legal.success || !legal.data.confirmed) {
       const destino = destinoAutenticadoSeguro(pathname + request.nextUrl.search);
@@ -159,14 +166,7 @@ export async function updateSession(request: NextRequest, nonce?: string) {
       .rpc("mi_perfil")
       .select("es_vendedor, has_seen_onboarding")
       .maybeSingle();
-    if (gateError) {
-      const unavailable = new NextResponse("No se pudo verificar el acceso. Intenta de nuevo.", {
-        status: 503,
-        headers: { "Cache-Control": "no-store", "Retry-After": "5" },
-      });
-      for (const cookie of supabaseResponse.cookies.getAll()) unavailable.cookies.set(cookie);
-      return unavailable;
-    }
+    if (gateError) return noDisponible("No pudimos comprobar tu perfil de vendedor");
     if (gateProfile?.has_seen_onboarding === false) {
       const url = request.nextUrl.clone();
       const destino = destinoAutenticadoSeguro(url.pathname + url.search);

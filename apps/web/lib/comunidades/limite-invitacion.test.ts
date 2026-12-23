@@ -15,6 +15,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cargarReal } from "../pruebas/cargar-real";
 import { getClientIp } from "../rate-limit";
 import { paginaConLimite } from "../pagina-con-limite";
+import { paginaDeAviso } from "../pagina-de-aviso";
 
 type RateLimit = typeof import("../rate-limit");
 
@@ -171,6 +172,22 @@ test("proxy: con el cupo agotado la invitacion recibe el 429 de las paginas y no
   assert.match(respuesta.headers.get("content-type") ?? "", /^text\/html/);
   assert.ok(!(await respuesta.text()).toLowerCase().includes(TOKEN));
   assert.deepEqual(claves, [[LIMITE_DE_INVITACION, `unirse:${IP}`]]);
+  assert.equal(sesiones.length, 0);
+});
+
+test("proxy: en el home, /buscar y /comunidades el 429 es la misma pagina que el 503 y deja reintentar ahi mismo", async () => {
+  const { proxy, sesiones } = await cargarProxy(false);
+  for (const ruta of ["/", "/buscar?q=mesa&orden=precio", "/comunidades"]) {
+    const respuesta = await proxy(peticion(ruta));
+    assert.equal(respuesta.status, 429, ruta);
+    assert.equal(respuesta.headers.get("retry-after"), "60", ruta);
+    assert.equal(respuesta.headers.get("cache-control"), "private, no-store", ruta);
+    assert.equal(await respuesta.text(), paginaDeAviso({
+      titulo: "Demasiadas solicitudes",
+      texto: "Hemos recibido muchas peticiones desde tu conexión. Espera un minuto y vuelve a intentarlo.",
+      reintentar: ruta,
+    }), ruta);
+  }
   assert.equal(sesiones.length, 0);
 });
 
