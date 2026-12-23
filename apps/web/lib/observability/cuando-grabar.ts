@@ -1,4 +1,7 @@
-/** Chrome dice cuanta memoria hay; Safari y Firefox no, y ahi cuenta como suficiente. */
+/**
+ * Chrome dice cuanta memoria hay, redondeada: con 4 contesta tambien un equipo de 6 GB.
+ * Safari y Firefox no la dicen, y ahi cuenta como suficiente.
+ */
 export function telefonoModesto(navegador: object): boolean {
   const { deviceMemory = 8 } = navegador as { deviceMemory?: number };
   return deviceMemory <= 4;

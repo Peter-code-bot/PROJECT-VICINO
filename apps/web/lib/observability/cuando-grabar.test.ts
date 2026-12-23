@@ -9,7 +9,7 @@ import { setImmediate as turno } from "node:timers/promises";
 import { cargarReal, espia } from "../pruebas/cargar-real";
 
 interface Visita {
-  /** Lo que el navegador dice tener, en GB. Safari y Firefox no lo dicen. */
+  /** Lo que el navegador dice tener, en GB: un equipo de 6 contesta 4. Safari y Firefox no lo dicen. */
   deviceMemory?: number;
   ruta?: string;
   avisaCuandoEstaLibre?: boolean;
@@ -69,7 +69,7 @@ test("en Safari, que no dice su memoria ni avisa cuándo está libre, también g
   assert.equal(await visita.graba(), true);
 });
 
-test("con 4 GB de memoria o menos no graba", async () => {
+test("si el navegador dice 4 GB o menos, no graba", async () => {
   for (const deviceMemory of [2, 4]) {
     const visita = await abrir({ deviceMemory });
     visita.cargar();
@@ -80,11 +80,11 @@ test("con 4 GB de memoria o menos no graba", async () => {
   }
 });
 
-test("si para entonces la persona ya está pagando, no graba", async () => {
+test("si mientras bajaba la grabación la persona llegó a pagar, no graba", async () => {
   const visita = await abrir({ deviceMemory: 8, ruta: "/chat/1" });
   visita.cargar();
   mock.timers.tick(3_000);
-  visita.window.location.pathname = "/pagar/1";
   visita.desocupar();
+  visita.window.location.pathname = "/pagar/1";
   assert.equal(await visita.graba(), false);
 });
