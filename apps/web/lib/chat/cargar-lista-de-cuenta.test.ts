@@ -123,6 +123,9 @@ function fila(id: string, ocultoParaB: boolean) {
     comprador: { id: B, nombre: "Tacos Lupe", foto: null, es_vendedor: true, seller_type: null, nombre_negocio: null },
     vendedor: { id: OTRA, nombre: "Ana", foto: null, es_vendedor: false, seller_type: null, nombre_negocio: null },
     ultimo_producto: null,
+    deleted_at_comprador: null,
+    deleted_at_vendedor: null,
+    messages: [],
   };
 }
 

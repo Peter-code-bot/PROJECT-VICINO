@@ -14,6 +14,7 @@
  *       It also checks that the fake clock moves performance.now(), which the
  *       component and the lock use as their monotonic clock (item 17a).
  *   7   a product with an empty title, and a chat without product: «Chat general».
+ *       The last message goes below, in one line; a chat without messages has none.
  *   8   the skeleton while the dormant account has not answered; the empty state of
  *       today when nobody has chats.
  *   4   the skeleton and the rows share their left and right edges.
@@ -114,14 +115,17 @@ async function main() {
   const LUPE = perfil(B, "Tacos Lupe");
   const ANA = perfil(C, "Ana López");
   const JUAN = perfil(D, "Juan Pérez");
-  const chat = (id, comprador, vendedor, updated_at, noComprador, noVendedor, producto) => ({
+  const chat = (id, comprador, vendedor, updated_at, noComprador, noVendedor, producto, messages = []) => ({
     id, updated_at, no_leidos_comprador: noComprador, no_leidos_vendedor: noVendedor,
     oculto_para_comprador: false, oculto_para_vendedor: false, comprador, vendedor,
-    ultimo_producto: producto,
+    ultimo_producto: producto, deleted_at_comprador: null, deleted_at_vendedor: null, messages,
   });
+  // Mas largo que el renglon a 375 px: se recorta con puntos, no baja a otro.
+  const MENSAJE_LARGO = "¿Siguen abiertos? Quiero dos órdenes para llevar, una sin cebolla y la otra con todo";
   const DE_A = [chat("c1", PEDRO, ANA, "2026-12-06T10:42:00Z", 2, 0, { titulo: "Bicicleta de montaña" })];
   const DE_B = [
-    chat("c2", JUAN, LUPE, "2026-12-06T11:00:00Z", 0, 3, { titulo: "Orden de tacos al pastor" }),
+    chat("c2", JUAN, LUPE, "2026-12-06T11:00:00Z", 0, 3, { titulo: "Orden de tacos al pastor" },
+      [{ autor_id: D, texto: MENSAJE_LARGO, attachments: [], message_type: "user_text", created_at: "2026-12-06T11:00:00Z" }]),
     // Item 7: un producto con titulo vacio.
     chat("c3", ANA, LUPE, "2026-12-06T09:30:00Z", 0, 1, { titulo: "" }),
     // Y uno sin producto.
@@ -403,11 +407,19 @@ async function main() {
       const lineas = await pagina.evaluate(() =>
         Object.fromEntries([...document.querySelectorAll("#lista a")].map((a) => [a.getAttribute("href"), a.querySelector("p")?.textContent ?? null])),
       );
+      const mensajes = await pagina.evaluate(() =>
+        Object.fromEntries([...document.querySelectorAll("#lista a")].map((a) => {
+          const p = a.querySelectorAll("p")[1];
+          return [a.getAttribute("href"), p ? { texto: p.textContent, renglones: Math.round(p.offsetHeight / parseFloat(getComputedStyle(p).lineHeight)) } : null];
+        })),
+      );
       await pagina.screenshot({ path: path.join(salida, `item7-titulo-vacio-${nombre}.png`), scale: "css" });
-      informe[caso] = { lineas, consola, fuera };
+      informe[caso] = { lineas, mensajes, consola, fuera };
       comprobar(caso, lineas["/chat/c3"] === "Para Tacos Lupe · Chat general", `titulo vacio: «${lineas["/chat/c3"]}»`);
       comprobar(caso, lineas["/chat/c4"] === "Para Tacos Lupe · Chat general", `sin producto: «${lineas["/chat/c4"]}»`);
       comprobar(caso, lineas["/chat/c2"] === "Para Tacos Lupe · Orden de tacos al pastor", `con producto: «${lineas["/chat/c2"]}»`);
+      comprobar(caso, mensajes["/chat/c2"]?.texto === `Último mensaje: ${MENSAJE_LARGO}` && mensajes["/chat/c2"].renglones === 1, `ultimo mensaje: ${JSON.stringify(mensajes["/chat/c2"])}`);
+      comprobar(caso, mensajes["/chat/c3"] === null && mensajes["/chat/c4"] === null, `sin mensajes: ${JSON.stringify(mensajes)}`);
       comprobar(caso, consola.length === 0, `consola: ${consola.join(" | ")}`);
       comprobar(caso, fuera.length === 0, `salieron peticiones: ${fuera.join(" | ")}`);
       await contexto.close();

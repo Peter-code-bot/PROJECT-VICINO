@@ -94,22 +94,36 @@ function aceptado(intento: Intento, queHizo: string) {
 }
 
 /** Lo que cada pantalla pide a messages, sacado del codigo de la web: asi se
- *  prueban sus consultas de verdad. Un select vacio pide todas las columnas. */
+ *  prueban sus consultas de verdad. Un select vacio pide todas las columnas.
+ *  Tambien cuenta lo que se pide incrustado en otra tabla, como el ultimo
+ *  mensaje de cada chat: messages!llave(columnas). */
 async function consultasDeLaWeb(): Promise<Array<{ archivo: string; columnas: string }>> {
   const consultas: Array<{ archivo: string; columnas: string }> = [];
+  const archivos: Array<{ nombre: string; codigo: string }> = [];
   for (const carpeta of ["app", "components", "hooks", "lib"]) {
     const base = path.join(root, "apps/web", carpeta);
     for (const nombre of await readdir(base, { recursive: true })) {
       if (!/\.tsx?$/.test(nombre) || /\.(test|spec)\.tsx?$/.test(nombre)) continue;
-      const codigo = await readFile(path.join(base, nombre), "utf8");
-      const pedidos = codigo.matchAll(/\.from\(\s*["'`]messages["'`]\s*\)([\s\S]{0,400}?)\.select\(\s*(?:(["'`])([\s\S]*?)\2|(\w+))?/g);
-      for (const [, medio = "", , literal, constante] of pedidos) {
-        if (medio.includes(".from(")) continue;
-        const lista = constante ? codigo.match(new RegExp(`const ${constante} = "([^"]+)"`))?.[1] : literal ?? "*";
-        if (!lista) throw new Error(`${nombre}: no encuentro la lista de columnas ${constante}`);
-        // Lo incrustado, como autor:profiles!autor_id(nombre), sale de otra tabla.
-        const columnas = lista.replace(/[\w:!]+\([^)]*\)/g, "").split(",").map((c) => c.trim()).filter(Boolean).join(", ");
-        consultas.push({ archivo: `${carpeta}/${nombre}`, columnas });
+      archivos.push({ nombre: `${carpeta}/${nombre}`.replaceAll("\\", "/"), codigo: await readFile(path.join(base, nombre), "utf8") });
+    }
+  }
+  for (const { nombre, codigo } of archivos) {
+    const pedidos = codigo.matchAll(/\.from\(\s*["'`]messages["'`]\s*\)([\s\S]{0,400}?)\.select\(\s*(?:(["'`])([\s\S]*?)\2|(\w+))?/g);
+    for (const [, medio = "", , literal, constante] of pedidos) {
+      if (medio.includes(".from(")) continue;
+      // La constante puede venir importada: primero en su archivo y luego en los demas.
+      const definicion = new RegExp(`const ${constante} = "([^"]+)"`);
+      const lista = constante
+        ? codigo.match(definicion)?.[1] ?? archivos.map((otro) => otro.codigo.match(definicion)?.[1]).find(Boolean)
+        : literal ?? "*";
+      if (!lista) throw new Error(`${nombre}: no encuentro la lista de columnas ${constante}`);
+      // Lo incrustado, como autor:profiles!autor_id(nombre), sale de otra tabla.
+      const columnas = lista.replace(/[\w:!]+\([^)]*\)/g, "").split(",").map((c) => c.trim()).filter(Boolean).join(", ");
+      consultas.push({ archivo: nombre, columnas });
+    }
+    for (const [, , seleccion = ""] of codigo.matchAll(/\.select\(\s*(["'`])([\s\S]*?)\1/g)) {
+      for (const [, columnas = ""] of seleccion.matchAll(/\bmessages(?:!\w+)*\(([^)]*)\)/g)) {
+        consultas.push({ archivo: nombre, columnas: columnas.trim() });
       }
     }
   }
@@ -549,6 +563,8 @@ async function main() {
     aceptado(await enviar(A), "A envia");
     const consultas = await consultasDeLaWeb();
     assert.ok(consultas.length >= 6, `solo encontre ${consultas.length} consultas`);
+    // La lista de chats lee messages incrustado en chats: que siga a la vista de esta prueba.
+    assert.ok(consultas.some(({ archivo }) => archivo === "lib/chat/lista-core.ts"), "no encontre el ultimo mensaje de la lista de chats");
     for (const { archivo, columnas } of consultas) {
       aceptado(await como(B, `SELECT ${columnas} FROM messages WHERE chat_id=$1`, [chat]), `${archivo} pide ${columnas}`);
     }
