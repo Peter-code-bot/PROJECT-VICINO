@@ -1,6 +1,6 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
-// Comprueba 20261224010000_fotos_de_resenas_solo_en_su_carpeta sobre las dos formas que tiene review-media:
+// Comprueba 20261225000200_fotos_de_resenas_solo_en_su_carpeta sobre las dos formas que tiene review-media:
 // la del repo (cualquier sesión sube donde quiera, nadie borra) y la de producción. Al final, las dos iguales.
 //
 //   pnpm exec tsx scripts/test-fotos-de-resenas-en-su-carpeta-sql.ts
@@ -12,7 +12,7 @@ import { PGlite } from "@electric-sql/pglite";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const leer = (archivo: string) => readFile(path.join(root, archivo), "utf8");
-const NOMBRE = "20261224010000_fotos_de_resenas_solo_en_su_carpeta";
+const NOMBRE = "20261225000200_fotos_de_resenas_solo_en_su_carpeta";
 const ana = "00000000-0000-4000-8000-0000000000a1";
 const beto = "00000000-0000-4000-8000-0000000000b2";
 
@@ -122,7 +122,7 @@ async function main() {
       bien(`${forma}: la migración se detiene si otra política abre la cubeta`);
 
       finales.push(await politicas(db));
-      await db.exec(`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261224010000')`);
+      await db.exec(`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261225000200')`);
       await db.exec(reversion);
       assert.deepEqual(await politicas(db), finales.at(-1));
       assert.equal((await db.query("SELECT 1 FROM supabase_migrations.schema_migrations")).rows.length, 0);

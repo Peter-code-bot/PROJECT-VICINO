@@ -9,7 +9,7 @@
 -- solo lectura). La lectura (20261206234923) no se toca, y las fotos se siguen viendo por su URL pública.
 --
 -- Se puede repetir. Sin BEGIN/COMMIT: la transacción la pone quien la aplica.
--- Reversión: docs/rollback/20261224010000_fotos_de_resenas_solo_en_su_carpeta_rollback.sql.
+-- Reversión: docs/rollback/20261225000200_fotos_de_resenas_solo_en_su_carpeta_rollback.sql.
 
 SET LOCAL lock_timeout = '5s';
 
