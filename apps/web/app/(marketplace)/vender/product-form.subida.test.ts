@@ -45,11 +45,13 @@ interface Opciones {
   fallaLaLimpieza?: boolean;
   /** Qué subida contesta que ese archivo ya está, contando desde 1. */
   yaEstaba?: number;
+  /** La primera vez, ese archivo no se puede leer para compararlo. */
+  noSePuedeComparar?: boolean;
 }
 
 const NUNCA = new Promise<never>(() => {});
 
-async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta = false, seCuelga = {}, fallaLaLimpieza = false, yaEstaba }: Opciones = {}) {
+async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta = false, seCuelga = {}, fallaLaLimpieza = false, yaEstaba, noSePuedeComparar = false }: Opciones = {}) {
   const pintor = pintorDeCliente();
   const escrito: Record<string, string> = { ...CAMPOS, ...campos };
   const recibidos: FormData[] = [];
@@ -100,6 +102,7 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
       "@/lib/media/read-stored-media": {
         readStoredMedia: async (_url: string, _tope: number, _pedir: unknown, plazo: unknown) => {
           plazosDeLectura.push(plazo);
+          if (noSePuedeComparar && plazosDeLectura.length === 1) throw new TypeError("Failed to fetch");
           return new Blob(["uno"], { type: "image/jpeg" });
         },
       },
@@ -426,6 +429,18 @@ test("si el almacén dice que ya la tiene, se comprueba con el mismo plazo que l
   assert.deepEqual([formulario.aviso(), formulario.recibidos.length, formulario.plazosDeLectura], ["", 1, [90_000]]);
 });
 
+test("si no se puede comparar la que ya estaba, lo que ya subió se queda para el reintento", async () => {
+  const formulario = await montar({ yaEstaba: 2, noSePuedeComparar: true });
+  formulario.agregarFoto("uno");
+  formulario.agregarFoto("dos");
+  await formulario.enviar();
+  assert.deepEqual([formulario.quitadas, formulario.recibidos.length, formulario.listo()], [[], 0, true]);
+  assert.notEqual(formulario.aviso(), "");
+  await formulario.enviar();
+  const [uno, dos] = formulario.subidas;
+  assert.deepEqual([formulario.subidas, formulario.recibidos.length], [[uno, dos, dos], 1]);
+});
+
 test("mientras se quita lo que ya no sirve, no sigue diciendo que sube", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const formulario = await montar({ fallaLaSubida: 2, seCuelga: { limpieza: true } });
@@ -506,20 +521,20 @@ test("dice cuántos archivos caben y cuánto dura un video", async () => {
   assert.ok(formulario.leer().includes(`Hasta ${MAX_PRODUCT_MEDIA} fotos y videos en total. Cada video, de máximo ${VIDEO_MAX_SECONDS} segundos.`));
 });
 
-test("al publicar sin foto se pregunta una sola vez", async () => {
+test("al publicar sin foto se pregunta hasta que dice «Publicar así»", async () => {
   const formulario = await montar();
   await formulario.enviar();
   assert.deepEqual([formulario.pregunta(), formulario.recibidos.length, formulario.listo()], [true, 0, true]);
   await formulario.responder("Publicar así");
   assert.deepEqual([formulario.pregunta(), formulario.recibidos.length], [false, 1]);
 
-  // «Agregar foto» abre el selector. Si aun así no agrega ninguna, ya no se insiste.
+  // «Agregar foto» abre el selector. Si lo cierra sin elegir, no quiso publicar sin foto.
   const conDuda = await montar();
   await conDuda.enviar();
   await conDuda.responder("Agregar foto");
   assert.deepEqual([conDuda.pregunta(), conDuda.selecciones(), conDuda.recibidos.length], [false, 1, 0]);
   await conDuda.enviar();
-  assert.deepEqual([conDuda.pregunta(), conDuda.recibidos.length], [false, 1]);
+  assert.deepEqual([conDuda.pregunta(), conDuda.recibidos.length], [true, 0]);
 });
 
 test("cerrar la pregunta sin contestar, o tocar dos veces, no publica sin foto", async () => {

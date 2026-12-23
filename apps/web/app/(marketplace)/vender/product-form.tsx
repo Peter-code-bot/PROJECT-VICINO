@@ -631,8 +631,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
 
   /** Sin portada también se publica: un fallo aquí no detiene el envío. */
   async function subirPortada(video: File) {
-    const thumbPath = uploadPathsRef.current.get(video)?.replace(/\.[^.]+$/, "_thumb.jpg");
-    if (!thumbPath || newPathsRef.current.has(thumbPath)) return;
+    const path = uploadPathsRef.current.get(video);
+    if (!path) return;
+    const thumbPath = path.replace(/\.[^.]+$/, "_thumb.jpg");
+    if (newPathsRef.current.has(thumbPath)) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const thumb = await Promise.race([
@@ -640,7 +642,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 8000); }),
       ]);
       if (thumb) {
-        const { error: thumbError } = await conTope(createClient().storage.from("product-media").upload(thumbPath, thumb, { contentType: "image/jpeg", cacheControl: CACHE_INMUTABLE }));
+        const bucket = createClient().storage.from("product-media");
+        const { error: thumbError } = await conTope(bucket.upload(thumbPath, thumb, { contentType: "image/jpeg", cacheControl: CACHE_INMUTABLE }));
         if (!thumbError) newPathsRef.current.add(thumbPath);
         else console.warn("Video thumbnail upload failed", thumbError.message);
       }
@@ -698,7 +701,11 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         if (uploadError) {
           const duplicate = uploadError.statusCode === "409" || uploadError.statusCode === "400" && /already exists/i.test(uploadError.message);
           if (!duplicate) throw new Error("No pudimos subir uno de los archivos. Inténtalo de nuevo.");
-          const stored = await readStoredMedia(data.publicUrl, limit, fetch, tope);
+          const stored = await readStoredMedia(data.publicUrl, limit, fetch, tope).catch((err: unknown) => {
+            // Ya está en el almacén y no se pudo comparar: es la red, no el archivo.
+            vencioUnaSubida = true;
+            throw err;
+          });
           const [expected, actual] = await Promise.all([
             crypto.subtle.digest("SHA-256", await item.file.arrayBuffer()),
             crypto.subtle.digest("SHA-256", await stored.arrayBuffer()),
@@ -873,7 +880,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   }
 
   function responderSinFoto(publicar: boolean) {
-    sinFotoRespondidaRef.current = true;
+    if (publicar) sinFotoRespondidaRef.current = true;
     setPreguntaSinFoto(false);
     if (!publicar) {
       openMediaPicker();

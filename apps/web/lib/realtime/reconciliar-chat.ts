@@ -29,6 +29,13 @@ export function ultimoConfirmado(messages: Array<{ id: string; created_at: strin
   }, null);
 }
 
+/** Los ultimos que mando esa persona a este chat, del mas nuevo al mas viejo. */
+export function ultimosMensajesPropios(client: SupabaseClient<Database>, chatId: string, autorId: string) {
+  return client.from("messages").select(CAMPOS_MENSAJE)
+    .eq("chat_id", chatId).eq("autor_id", autorId)
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(50);
+}
+
 /** Lecturas solamente. La marca se devuelve, no se muta: una generacion
  * cancelada o un fallo de acuses no pueden adelantar el intervalo confirmado.
  */

@@ -76,6 +76,13 @@ test("la zona que se propone no lleva calle ni número", async () => {
   assert.equal((anterior as { etiqueta: string }).etiqueta, "Zona seleccionada en el mapa");
 });
 
+test("la dirección de un local no se copia a otra publicación, aunque sea corta", async () => {
+  const { anterior } = await abrir({
+    publicaciones: [{ ...ULTIMA, ubicacion: "Av. Juárez 123, Puebla" }], punto: { status: 200, body: { ...PUNTO, precision: "exacta" } },
+  });
+  assert.deepEqual(anterior, { lat: PUNTO.lat, lng: PUNTO.lng, etiqueta: "Zona seleccionada en el mapa" });
+});
+
 test("sin publicaciones o sin punto no propone nada", async () => {
   assert.equal((await abrir()).anterior, undefined);
   assert.equal((await abrir({ publicaciones: [ULTIMA], punto: { status: 200, body: null } })).anterior, undefined);

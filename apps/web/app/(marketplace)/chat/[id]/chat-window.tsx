@@ -16,7 +16,7 @@ import { cambiarA, escribeComo, respondesComo, ventasSeManejanDesde } from "@/li
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { canalesGestionados, refrescoCoalescido } from "@/lib/realtime/canales-gestionados";
 import { recuperacionConexion } from "@/lib/realtime/recuperacion-conexion";
-import { reconciliarChat, recuperarVentasChat, fusionarMensajes, ultimoConfirmado, CAMPOS_MENSAJE, type Cursor, type Intervalo } from "@/lib/realtime/reconciliar-chat";
+import { reconciliarChat, recuperarVentasChat, fusionarMensajes, ultimoConfirmado, ultimosMensajesPropios, type Cursor, type Intervalo } from "@/lib/realtime/reconciliar-chat";
 import { formatPrice, formatRelativeTime, cleanDisplayName } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { ArrowUp, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock, MoreVertical } from "lucide-react";
@@ -322,29 +322,6 @@ export function ChatWindow({
   const clienteDeLaCuenta = cuenta?.supabase;
   const supabase = useMemo(() => clienteDeLaCuenta ?? createClient(), [clienteDeLaCuenta]);
 
-  // FIFO map of optimistic temp ids per texto for the current user.
-  // Key is the message texto; value is an array of in-flight tempIds in
-  // submit order. Used by the realtime INSERT handler to reclaim the
-  // correct tempId when two identical sends are in flight at the same
-  // time (test #6 of MP#07 item #1 Fase 5 used to collapse both into
-  // one because the proximity fallback matched the first temp it found).
-  // Maintained from onMutate (push), onSuccess (shift on real-id swap)
-  // and onError (shift on failure) so a failed send does not leave a
-  // zombie entry that a future send of the same texto could reclaim.
-  const tempSendsByTextRef = useRef<Map<string, string[]>>(new Map());
-
-  function trackTempId(text: string, tempId: string) {
-    const current = tempSendsByTextRef.current.get(text) ?? [];
-    tempSendsByTextRef.current.set(text, [...current, tempId]);
-  }
-
-  function releaseTempId(text: string, tempId: string) {
-    const current = tempSendsByTextRef.current.get(text);
-    if (!current) return;
-    const next = current.filter((id) => id !== tempId);
-    if (next.length === 0) tempSendsByTextRef.current.delete(text);
-    else tempSendsByTextRef.current.set(text, next);
-  }
   const router = useRouter();
   const messagesRef = useRef(messages);
   const deletedAtRef = useRef(deletedAt);
@@ -403,9 +380,7 @@ export function ChatWindow({
     const seVe = (id: string) => messagesRef.current.some((m) => m.id === id);
     const [confirmado] = [...guardadosRef.current].find(([id, tempId]) => tempId === globo.id && !seVe(id)) ?? [];
     if (confirmado) return confirmado;
-    const { data, error } = await supabase.from("messages").select(CAMPOS_MENSAJE)
-      .eq("chat_id", chatId).eq("autor_id", currentUserId)
-      .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(50);
+    const { data, error } = await ultimosMensajesPropios(supabase, chatId, currentUserId);
     if (error) throw new Error(SIN_CONFIRMAR);
     const suyo = data.findLast((m) => !seVe(m.id) && !guardadosRef.current.has(m.id) && esElEnvio(m, globo));
     if (suyo) guardadosRef.current.set(suyo.id, globo.id);
@@ -469,14 +444,12 @@ export function ChatWindow({
     {
       onMutate: ({ globo, otraVez }) => {
         inFlightSendsRef.current.add(globo.id);
-        trackTempId(globo.texto, globo.id);
         // A5.1: appendLive does NOT consume the cursor (correct: this is
         // a NEW message arriving at the bottom, not an older-page item).
         if (otraVez) ponerFallo(globo.id, null);
         else appendMessage(globo);
       },
       onSuccess: (result, { globo }) => {
-        releaseTempId(globo.texto, globo.id);
         inFlightSendsRef.current.delete(globo.id);
         syncChatRef.current();
         // Replace the temp id with the server-generated UUID. When the
@@ -490,7 +463,6 @@ export function ChatWindow({
       },
       onError: (err, { globo }) => {
         inFlightSendsRef.current.delete(globo.id);
-        releaseTempId(globo.texto, globo.id);
         const fallo = { motivo: motivoDelRechazo(err) };
         // El globo se queda donde estaba, con sus fotos ya subidas, para reintentar.
         if (montadoRef.current) ponerFallo(globo.id, fallo);

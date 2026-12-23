@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { PUBLIC_LOCATION_FALLBACK } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { ProductForm, type UbicacionAnterior } from "./product-form";
 import { etiquetaPublicaAproximada } from "@/lib/geo/escritura-ubicacion";
@@ -64,8 +65,9 @@ async function leerUbicacionAnterior(
 
   const { data, error: sinPunto } = await supabase.rpc("ubicacion_de_mi_publicacion", { p_product_id: ultima.id });
   if (sinPunto) reportarError(sinPunto, { tags: { action: "vender", step: "ubicacion_anterior" } });
-  const punto = data as { lat?: unknown; lng?: unknown } | null;
+  const punto = data as { lat?: unknown; lng?: unknown; precision?: unknown } | null;
   if (typeof punto?.lat !== "number" || typeof punto.lng !== "number") return undefined;
-  // La de un local revisado puede llevar la calle; la que se propone se publica como zona.
-  return { lat: punto.lat, lng: punto.lng, etiqueta: etiquetaPublicaAproximada(ultima.ubicacion) ?? "" };
+  // La de un local puede llevar la calle; la que se propone se publica como zona.
+  const etiqueta = punto.precision === "aproximada" ? etiquetaPublicaAproximada(ultima.ubicacion) : PUBLIC_LOCATION_FALLBACK;
+  return { lat: punto.lat, lng: punto.lng, etiqueta: etiqueta ?? "" };
 }
