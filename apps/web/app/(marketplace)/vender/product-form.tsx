@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
 import { useRespaldo } from "./use-respaldo";
+import { conInmuebles, esRentaOInmueble, IconoDeRenta, opcionDeRenta, sinInmuebles, TEXTOS_DE_RENTA } from "./renta-o-inmueble";
 import { generateVideoThumbnail } from "@/lib/video-thumbnail";
 import { prepareProductImage } from "@/lib/media/prepare-product-image";
 import { prepareProductVideo } from "@/lib/media/prepare-product-video";
@@ -381,6 +382,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   );
   const [estado, setEstado] = useState<string>(initialValues?.estado ?? "");
   const [color, setColor] = useState<string>(initialValues?.color ?? "");
+  // null: nadie la ha elegido y sale la que toca a esa opcion.
+  const [entrega, setEntrega] = useState<string | null>(null);
   const [categorySearch, setCategorySearch] = useState("");
   const [categoryOpen, setCategoryOpen] = useState(false);
   // lat/lng nacen de lo guardado cuando se edita. Antes arrancaban en 0,0
@@ -974,14 +977,16 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   }
 
   const isEdit = mode === "edit";
+  const esRenta = esRentaOInmueble(tipoSeleccionado, categories);
   // El aviso pide actualizar la pagina y dentro de la app no hay con que.
   const pideActualizar = (Object.values(OTRA_VERSION) as string[]).includes(error);
   const opcionesDeEntrega = DELIVERY_OPTIONS.filter((o) => (o.for as readonly string[]).includes(tipoSeleccionado));
   // Una entrega que ya no se ofrece se queda como esta mientras no se elija
   // otra: su opcion va sin valor y la accion no toca la columna. Sin ella el
   // navegador elige la primera y guardar otro cambio la reescribe.
-  const entregaGuardada = initialValues?.tipo_entrega ?? "punto_encuentro";
+  const entregaGuardada = initialValues?.tipo_entrega ?? (esRenta ? "acordar_chat" : "punto_encuentro");
   const conservarEntrega = isEdit && !opcionesDeEntrega.some((o) => o.value === entregaGuardada);
+  const entregaALaVista = opcionesDeEntrega.find((o) => o.value === entrega)?.value ?? (conservarEntrega ? "" : entregaGuardada);
 
   function cambiarTipo(tipo: "producto" | "servicio") {
     setTipoSeleccionado(tipo);
@@ -992,6 +997,18 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     setCategories((prev) => filterCategoriesByTipo(prev, tipo));
   }
 
+  function elegirServicio() {
+    cambiarTipo("servicio");
+    // Con Inmuebles de principal seguiria marcada «Renta o inmueble».
+    if (esRenta) setCategories((prev) => ensureOnePrimary(sinInmuebles(prev)));
+  }
+
+  function elegirRenta() {
+    cambiarTipo("servicio");
+    setCategories(conInmuebles);
+  }
+
+  const esServicio = tipoSeleccionado === "servicio" && !esRenta;
   const tipoFijo = isEdit || respuestaPerdida;
   const ocupado = loading || uploading || !!preparing || cropperOpen;
   const otroTipo = tipoSeleccionado === "producto" ? "servicio" : "producto";
@@ -1176,12 +1193,14 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           <div className="flex items-center gap-3 rounded-2xl product-card-custom p-4">
             {tipoSeleccionado === "producto" ? (
               <PackageOpen className="h-5 w-5 text-[color:var(--fg)]" />
+            ) : esRenta ? (
+              <IconoDeRenta className="h-5 w-5 text-[color:var(--fg)]" />
             ) : (
               <Store className="h-5 w-5 text-[color:var(--fg)]" />
             )}
             <div className="flex-1">
               <p className="text-sm font-semibold text-[color:var(--fg)]">
-                {tipoSeleccionado === "producto" ? "Producto físico" : "Servicio local"}
+                {tipoSeleccionado === "producto" ? "Producto físico" : esRenta ? TEXTOS_DE_RENTA.nombre : "Servicio local"}
               </p>
               <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">
                 {isEdit || yaSalio
@@ -1228,25 +1247,26 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 type="radio"
                 name="tipo"
                 value="servicio"
-                checked={tipoSeleccionado === "servicio"}
-                onChange={() => cambiarTipo("servicio")}
+                checked={esServicio}
+                onChange={elegirServicio}
                 className="peer sr-only"
               />
               <div className={cn(
                 "flex flex-col items-center justify-center rounded-2xl p-4 transition-all duration-200",
-                tipoSeleccionado === "servicio"
+                esServicio
                   ? "bg-white text-black"
                   : "product-card-custom text-[color:var(--fg-muted)] hover:opacity-90"
               )}>
-                <Store className={cn("mb-2 h-6 w-6 transition-colors", tipoSeleccionado === "servicio" ? "text-black" : "text-[color:var(--fg-muted)]")} />
+                <Store className={cn("mb-2 h-6 w-6 transition-colors", esServicio ? "text-black" : "text-[color:var(--fg-muted)]")} />
                 <span className="text-sm font-semibold">Servicio local</span>
               </div>
-              {tipoSeleccionado === "servicio" && (
+              {esServicio && (
                 <div className="absolute right-3 top-3 text-black">
                   <CheckCircle2 className="h-4 w-4" />
                 </div>
               )}
             </label>
+            {opcionDeRenta(esRenta, elegirRenta)}
           </div>
         </div>
       )}
@@ -1257,7 +1277,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           <div className="flex items-center justify-between">
             <div>
               <p id={`${navigationId}-citas`} className="text-sm font-medium text-foreground">Permitir agendar citas</p>
-              <p id={`${navigationId}-citas-ayuda`} className="text-xs text-muted-foreground mt-0.5">Los compradores podrán reservar horarios</p>
+              <p id={`${navigationId}-citas-ayuda`} className="text-xs text-muted-foreground mt-0.5">{esRenta ? TEXTOS_DE_RENTA.citas : "Los compradores podrán reservar horarios"}</p>
             </div>
             <InterruptorFormulario
               activo={allowAppointments}
@@ -1341,7 +1361,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             minLength={3}
             maxLength={120}
             defaultValue={initialValues?.titulo ?? ""}
-            placeholder={tipoSeleccionado === "producto" ? "Ej: iPhone 13 Pro Max - Como nuevo" : "Ej: Clases de regularización de matemáticas"}
+            placeholder={esRenta ? TEXTOS_DE_RENTA.titulo : tipoSeleccionado === "producto" ? "Ej: iPhone 13 Pro Max - Como nuevo" : "Ej: Clases de regularización de matemáticas"}
             className="w-full rounded-xl product-card-btn px-4 py-3 text-sm outline-none transition-all focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground/50"
           />
         </div>
@@ -1401,7 +1421,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               </div>
             </>
           ) : (
-            <p className="text-xs text-muted-foreground">No se mostrará precio. El comprador te contactará.</p>
+            <p className="text-xs text-muted-foreground">{esRenta ? TEXTOS_DE_RENTA.sinPrecio : "No se mostrará precio. El comprador te contactará."}</p>
           )}
         </div>
 
@@ -1411,7 +1431,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           <div className="flex items-center justify-between">
             <div>
               <p id={`${navigationId}-negociable`} className="text-sm font-medium text-foreground">Precio negociable</p>
-              <p id={`${navigationId}-negociable-ayuda`} className="text-xs text-muted-foreground mt-0.5">El comprador puede proponer otro precio</p>
+              <p id={`${navigationId}-negociable-ayuda`} className="text-xs text-muted-foreground mt-0.5">{esRenta ? TEXTOS_DE_RENTA.negociable : "El comprador puede proponer otro precio"}</p>
             </div>
             <InterruptorFormulario
               activo={precioNegociable}
@@ -1578,7 +1598,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           maxLength={5000}
           rows={5}
           defaultValue={initialValues?.descripcion ?? ""}
-          placeholder="Describe los detalles, condición, medidas, o lo que incluye tu servicio..."
+          placeholder={esRenta ? TEXTOS_DE_RENTA.descripcion : "Describe los detalles, condición, medidas, o lo que incluye tu servicio..."}
           className="w-full rounded-xl product-card-btn px-4 py-3 text-sm outline-none transition-all focus:ring-2 focus:ring-primary/20 resize-y placeholder:text-muted-foreground/50"
         />
       </div>
@@ -1654,7 +1674,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           <p ref={avisoUbicacionRef} tabIndex={-1} className="text-xs text-muted-foreground" aria-live="polite">
             {vecesAnterior > 0 && hayPunto && mismoPunto(puntoActual, ubicacionAnterior ?? null)
               ? "Pusimos la ubicación de tu última publicación. Si esta es en otro lugar, cámbiala aquí."
-              : "Elige en el mapa dónde realizarás la entrega."}
+              : esRenta ? TEXTOS_DE_RENTA.ubicacion : "Elige en el mapa dónde realizarás la entrega."}
           </p>
         )}
         {/* Se ofrece en vez de ponerse sola: «Publicar» está siempre a la vista y el mapa no. */}
@@ -1716,11 +1736,12 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
 
         {/* Tipo de entrega */}
         <div className="space-y-2">
-          <label htmlFor="tipo_entrega" className="text-sm font-medium text-foreground/80">Opciones de entrega</label>
+          <label htmlFor="tipo_entrega" className="text-sm font-medium text-foreground/80">{esRenta ? TEXTOS_DE_RENTA.entrega : "Opciones de entrega"}</label>
           <select
             name="tipo_entrega"
             id="tipo_entrega"
-            defaultValue={conservarEntrega ? "" : entregaGuardada}
+            value={entregaALaVista}
+            onChange={(e) => setEntrega(e.target.value)}
             className="w-full rounded-xl product-card-btn px-4 py-3 text-sm outline-none transition-all focus:ring-2 focus:ring-primary/20 appearance-none"
             style={{ backgroundImage: `url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23666666%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E')`, backgroundRepeat: 'no-repeat', backgroundPosition: 'right .7em top 50%', backgroundSize: '.65em auto' }}
           >

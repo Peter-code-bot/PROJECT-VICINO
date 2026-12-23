@@ -330,7 +330,7 @@ async function abrirPublicar(telefono = crearAlmacenFalso(), respuestas: Array<(
         },
       },
     },
-    aislarEntrada: { reales: ["./use-respaldo", "@/lib/publicaciones/quedo-publicada", "@vicino/shared", "@/lib/accion-de-otra-version", "@/lib/auth/con-tope", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/next-navigation-error", "@/lib/utils"] },
+    aislarEntrada: { reales: ["./renta-o-inmueble", "./use-respaldo", "@/lib/publicaciones/quedo-publicada", "@vicino/shared", "@/lib/accion-de-otra-version", "@/lib/auth/con-tope", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/next-navigation-error", "@/lib/utils"] },
     globales: {
       localStorage: telefono, document: Object.assign(new EventTarget(), { visibilityState: "visible" }),
       window: Object.assign(new EventTarget(), { location: {} }),
@@ -463,6 +463,30 @@ test("las categorías de un servicio vuelven con su tipo aunque el tipo no se ha
   telefono.setItem(CLAVE, JSON.stringify({ titulo: "Clases", categories: guardadas, cuando: Date.now() }));
   const formulario = await abrirPublicar(telefono);
   assert.deepEqual([formulario.campo("tipo"), formulario.campo("categories")], ["servicio", JSON.stringify(guardadas)]);
+});
+
+test("un borrador de Inmuebles, también uno de antes, abre en «Renta o inmueble»; lo que se guarda no cambió", async () => {
+  /** El texto de la opción marcada. */
+  const marcada = (formulario: Awaited<ReturnType<typeof abrirPublicar>>) => buscarElementos(formulario.pintar(), "label")
+    .filter((etiqueta) => buscarElementos(etiqueta, "input").some(({ props }) => props?.name === "tipo" && props.checked)).map(textoDe).join();
+  const inmueble = [{ slug: "inmuebles", is_primary: true }];
+  for (const tipo of ["servicio", undefined]) {
+    const telefono = crearAlmacenFalso();
+    telefono.setItem(CLAVE, JSON.stringify({ titulo: "Cuarto", categories: inmueble, tipo, cuando: Date.now() }));
+    const formulario = await abrirPublicar(telefono);
+    assert.match(marcada(formulario), /^Renta o inmueble/);
+    assert.equal(formulario.textos.titulo?.value, "Cuarto");
+  }
+
+  // La web anterior tiene que poder abrir el que se guarda ahora.
+  const formulario = await abrirPublicar();
+  const opciones = buscarElementos(formulario.pintar(), "label").filter((etiqueta) => textoDe(etiqueta).startsWith("Renta o inmueble"));
+  (buscarElementos(opciones, "input")[0]?.props?.onChange as () => void)();
+  formulario.pintar();
+  formulario.salir();
+  const { cuando, ...guardado } = formulario.guardado()!;
+  assert.equal(typeof cuando, "number");
+  assert.deepEqual(guardado, { titulo: "", descripcion: "", precio: "", categories: inmueble, tipo: "servicio", modoPrecio: "precio", enDuda: null });
 });
 
 test("un servicio en «Otros» y una cotización vuelven como estaban, y el aviso dice qué falta", async () => {

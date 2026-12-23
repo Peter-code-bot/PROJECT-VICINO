@@ -120,7 +120,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
         pregunta: "¿Cómo publico algo?",
         pasos: [
           "Toca «Vender». La primera vez te pide activar tu perfil de vendedor.",
-          "Elige «Producto físico» o «Servicio local».",
+          "Elige «Producto físico», «Servicio local» o «Renta o inmueble».",
           "Pon título, precio, de 1 a 3 categorías, tu zona en el mapa y cómo lo entregas.",
           "Agrega fotos o videos y toca «Publicar». Puedes publicar sin foto y agregarla después.",
         ],
