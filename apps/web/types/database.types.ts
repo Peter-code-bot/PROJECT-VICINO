@@ -5123,6 +5123,10 @@ export type Database = {
           verificada_at: string
         }[]
       }
+      cambiar_categorias_de_publicacion: {
+        Args: { p_categorias: string[]; p_publicacion: string }
+        Returns: undefined
+      }
       cambiar_estado_canal_meta: {
         Args: { p_activo: boolean; p_canal_id: string }
         Returns: boolean

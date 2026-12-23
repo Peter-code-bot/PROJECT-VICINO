@@ -96,6 +96,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "increment_product_view",
   "nearby_request_categories",
   "autor_vetado_para_mi",
+  "cambiar_categorias_de_publicacion",
   "publicaciones_de_mis_citas",
   "recompute_seller_rankings",
   "search_map_publications_v1",
