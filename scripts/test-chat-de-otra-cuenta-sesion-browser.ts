@@ -129,7 +129,7 @@ async function main() {
   // Task 18b.
   const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const ANTES_DE_8F = "5383bcfd";
-  const MASTER_FUSIONADO = "7433dbe1";
+  const MASTER_FUSIONADO = "c887cce3";
   const NO_CARGO = "No pudimos cargar esta página";
   const NO_CARGO_DETALLE = "Comprueba tu conexión e intenta de nuevo.";
   const VOLVER = "Volver a Chats";
@@ -208,7 +208,10 @@ async function main() {
       const realtime={accessTokenValue:null,setAuth:async(...args)=>{f.events.push('setAuth:'+userId+(args.length?':con-argumento':''));realtime.accessTokenValue=cfg().realtimeToken??null;}};
       const q={select(){return q;},eq(){return q;},maybeSingle:async()=>{f.events.push('participa:'+userId);const p=cfg().participa??'no';
         if(p==='error')return {data:null,error:{message:'synthetic'},status:0};return {data:p==='participa'?{id:f.chatId}:null,error:null};}};
-      return {from(){return q;},realtime,marca:userId,channel(){const c={on(){return c;},subscribe(){return c;}};return c;},removeChannel:async()=>'ok',storage:{from:()=>({remove:async()=>({data:[],error:null})})}};};
+      // What the account wrote for itself: no client labels, and the quick replies of cfg.
+      const propias=(tabla)=>{const p={select(){return p;},eq(){return p;},maybeSingle:async()=>{f.events.push('etiquetas:'+userId);return {data:null,error:null};},
+        then:(ok,mal)=>{f.events.push(tabla+':'+userId);return Promise.resolve({data:tabla==='respuestas_rapidas'?cfg().rapidas??[]:[],error:null}).then(ok,mal);}};return p;};
+      return {from(tabla){return tabla==='chats'?q:propias(tabla);},realtime,marca:userId,channel(){const c={on(){return c;},subscribe(){return c;}};return c;},removeChannel:async()=>'ok',storage:{from:()=>({remove:async()=>({data:[],error:null})})}};};
     f.cargar=async(userId)=>{const cfg=f.cfg[userId]||{};const r=(cfg.cargar||[]).length?cfg.cargar.shift():cfg.cargarSiempre;
       if(r==='ok')return {estado:'ok',datos:f.datosDe(userId)};
       if(r==='error')return {estado:'error',motivo:'chat'};return {estado:'no_encontrado'};};
@@ -526,6 +529,7 @@ async function main() {
       assert.deepEqual(s.nav, [], "no navigation");
       assert.deepEqual(s.fetches, [], "fetch spy: nothing, so no /api/reports");
       assert.equal(s.leerHook.conCuenta, true, "B's own read receipt");
+      assert.ok(s.events.includes("etiquetas:" + B), "the client's labels are B's own");
       assert.equal(s.createClientCalls, 0, "the cookie client is not used by the chat");
       assert.ok(!s.events.some((e) => e.endsWith(":" + A)), "the active account is never asked");
     });

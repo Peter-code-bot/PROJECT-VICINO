@@ -77,6 +77,7 @@ async function main() {
       const channels=[];fixture.client={
         from(table){
           const query=new Proxy({}, {get(_object,key){
+            if(key==='maybeSingle'&&table==='fichas_de_cliente')return async()=>({error:null,data:null});
             if(key==='then')return (resolve,reject)=>Promise.resolve({error:null,data:table==='chats'?{
               comprador_id:'buyer',vendedor_id:'seller',deleted_at_comprador:null,deleted_at_vendedor:null,
               ultimo_producto:fixture.serverActive.product,ultimo_producto_id:fixture.serverActive.product?.id,
