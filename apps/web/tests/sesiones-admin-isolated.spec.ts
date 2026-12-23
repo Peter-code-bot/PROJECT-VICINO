@@ -114,7 +114,7 @@ test.beforeAll(async () => {
         {href === '/' && <button type="button" data-interaccion-control="ir_solicitudes">Ir a Solicitudes</button>}
         {href === '/?feed=solicitudes' && <>
           <button data-interaccion-control="publicar_solicitud">Publicar solicitud</button>
-          <a href="/chat?seller=1" onClick={e => e.preventDefault()} data-interaccion-control="aceptar_y_chatear">Aceptar y Chatear</a>
+          <a href="/chat?seller=1" onClick={e => e.preventDefault()} data-interaccion-control="aceptar_y_chatear">Escribirle</a>
         </>}
         {href === '/comunidades/campus' && <>
           <button data-interaccion-control="publicar_comunidad">Publicar en comunidad</button>
@@ -354,7 +354,7 @@ test("Datos muestra Respuesta en 24 h, resultados de dominio en Solicitudes y ca
   await page.evaluate(() => (window as Ensayo).montarRuta("/"));
   await page.getByRole("button", { name: "Ir a Solicitudes" }).click();
   await page.evaluate(() => (window as Ensayo).montarRuta("/?feed=solicitudes"));
-  await page.getByRole("link", { name: "Aceptar y Chatear" }).click();
+  await page.getByRole("link", { name: "Escribirle" }).click();
   await page.evaluate(() => (window as Ensayo).montarRuta("/comunidades/campus"));
   await page.getByRole("button", { name: "Asistiré" }).click();
   await expect.poll(() => page.evaluate(() => (window as Ensayo).llamadas.map(({ args }) => args.p_evento))).toEqual([

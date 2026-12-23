@@ -1,6 +1,6 @@
 /**
  * En Solicitudes, la fila «Oportunidades de venta» va antes que las demás y cada tarjeta dice «Ofrecer».
- * Sin nada que ofrecer no ocupa lugar; si falló, deja volver a intentar.
+ * A quien vende se le aparta su lugar desde el principio; si falló, deja volver a intentar.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -16,14 +16,14 @@ const SOLICITUD = {
 const navegacion = { usePathname: () => "/", useSearchParams: () => new URLSearchParams("feed=solicitudes"), useRouter: () => ({}) };
 const Enlace = ({ href, children }: { href: string; children?: never }) => createElement("a", { href }, children);
 
-async function pantalla(oportunidades: { requests: object[] | null; error: boolean }) {
+async function pantalla(oportunidades: { requests: object[] | null; error: boolean; cargando?: boolean; reservada?: boolean }) {
   const { SolicitudesFeed } = await cargarReal<typeof import("./solicitudes-feed")>("components/solicitudes/solicitudes-feed.tsx", {
     stubs: {
       "next/navigation": navegacion,
       "@/components/auth/auth-link": { default: Enlace },
       "@/components/layout/session-data-provider": { useSessionUI: (_: string, inicial: unknown) => [inicial, () => {}] },
       "@/components/shared/filtro-categorias-drawer": { FiltroCategoriasDrawer: () => null },
-      "@/hooks/use-oportunidades": { useOportunidades: () => ({ ...oportunidades, retry: () => {} }) },
+      "@/hooks/use-oportunidades": { useOportunidades: () => ({ cargando: false, reservada: false, ...oportunidades, retry: () => {} }) },
       "@/hooks/use-request-page": { useRefreshSignal: () => {}, useRequestPage: () => ({ requests: [], loading: false, error: false, hasMore: false }) },
       "@/hooks/use-request-return-scroll": { useRequestReturnScroll: () => () => {} },
       glisse: { Button: () => null },
@@ -43,6 +43,32 @@ test("sin nada que ofrecer, o sin saber si vende, la fila no sale", async () => 
   for (const requests of [[], null]) {
     assert.doesNotMatch(await pantalla({ requests, error: false }), /Oportunidades de venta|Ofrecer/);
   }
+});
+
+/** Solo la fila de oportunidades. */
+const fila = (html: string) => /<section data-request-row="oportunidades">.*?<\/section>/.exec(html)?.[0] ?? "";
+
+test("a quien vende se le aparta el lugar mientras carga, con el alto de sus tarjetas", async () => {
+  const cargando = fila(await pantalla({ requests: null, error: false, cargando: true, reservada: true }));
+  assert.match(cargando, /Oportunidades de venta.*aria-label="Cargando solicitudes"/);
+  // El botón «Ofrecer» las hace más altas que las de las otras filas.
+  const alto = /min-h-\[22\.275rem\] sm:min-h-\[24\.275rem\]/;
+  assert.match(cargando, alto);
+  const vacia = fila(await pantalla({ requests: [], error: false, reservada: true }));
+  assert.match(vacia, /Por ahora nadie cerca de ti pide lo que vendes\./);
+  assert.match(vacia, alto);
+});
+
+test("al reintentar enseña que carga, no el fallo anterior", async () => {
+  const html = fila(await pantalla({ requests: null, error: true, cargando: true }));
+  assert.match(html, /Cargando solicitudes/);
+  assert.doesNotMatch(html, /No pudimos cargar/);
+});
+
+test("si solo se enseñan 12, lo dice", async () => {
+  const varias = (cuantas: number) => Array.from({ length: cuantas }, (_, n) => ({ ...SOLICITUD, id: `s${n}` }));
+  assert.match(fila(await pantalla({ requests: varias(12), error: false })), /Las 12 más nuevas/);
+  assert.doesNotMatch(fila(await pantalla({ requests: varias(11), error: false })), /más nuevas/);
 });
 
 test("si falló, lo dice y deja volver a intentar", async () => {

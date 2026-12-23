@@ -304,6 +304,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
           <CatalogQueryState failure={responsesFailure} section="las ofertas" />
         ) : <OffersList
           requestId={id}
+          requestTitle={request.title}
           responses={
             (responses ?? []).map((r) => ({
               ...r,

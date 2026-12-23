@@ -289,14 +289,17 @@ export function ChatWindow({
   useLayoutEffect(() => {
     const saved = readChatViewState(currentUserId, chatId);
     if (!saved) return;
-    restoredViewRef.current = true;
+    // Con solo un borrador, el chat se abre abajo, como siempre.
+    restoredViewRef.current = saved.scrollTop !== undefined;
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
       forgetChatViewState(currentUserId, chatId);
       setInput(saved.draft); setExpandedOperations(new Set(saved.expanded)); setShowHistoryModal(saved.historyOpen);
-      setRestoredHistory(saved.history);
-      requestAnimationFrame(() => { if (active && scrollContainerRef.current) scrollContainerRef.current.scrollTop = saved.scrollTop; });
+      setRestoredHistory(saved.history ?? null);
+      const { scrollTop } = saved;
+      if (scrollTop === undefined) return;
+      requestAnimationFrame(() => { if (active && scrollContainerRef.current) scrollContainerRef.current.scrollTop = scrollTop; });
     });
     return () => { active = false; };
   }, [currentUserId, chatId]);

@@ -33,7 +33,7 @@ export default async function ChatPage({ searchParams }: Props) {
   // GET, prefetch and server rendering remain read-only. Only the mounted,
   // visible entry invokes the authenticated mutation with the original key.
   if (params.seller) {
-    return <ChatEntry key={`${params.seller}:${params.product}:${params.intent}:${params.k}`} sellerId={params.seller}
+    return <ChatEntry key={`${params.seller}:${params.product}:${params.intent}:${params.k}`} sellerId={params.seller} userId={user.id}
       productId={params.product} intent={params.intent} purchaseKey={params.k} />;
   }
 
