@@ -52,6 +52,9 @@ patchedDependencies:
   '@next/eslint-plugin-next@16.3.6':
     hash: z5bfs3z73yt6u6ayovcoyhgs7y
     path: patches/@next__eslint-plugin-next@16.3.6.patch
+  motion-dom@12.43.0:
+    hash: pmiw2tchnqlvqofgmj2x26zn5y
+    path: patches/motion-dom@12.43.0.patch
 
 importers:
 
@@ -9763,7 +9766,7 @@ snapshots:
 
   framer-motion@12.43.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4):
     dependencies:
-      motion-dom: 12.43.0
+      motion-dom: 12.43.0(patch_hash=pmiw2tchnqlvqofgmj2x26zn5y)
       motion-utils: 12.39.0
       tslib: 2.8.1
     optionalDependencies:
@@ -10460,7 +10463,7 @@ snapshots:
 
   module-details-from-path@1.0.4: {}
 
-  motion-dom@12.43.0:
+  motion-dom@12.43.0(patch_hash=pmiw2tchnqlvqofgmj2x26zn5y):
     dependencies:
       motion-utils: 12.39.0
 
