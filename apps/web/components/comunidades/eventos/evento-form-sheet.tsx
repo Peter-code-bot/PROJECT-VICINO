@@ -21,6 +21,7 @@ import {
   huellaDelEvento,
   mismosValores,
   recordarBorradorEvento,
+  type BorradorEvento,
   type DondeBorrador,
 } from "@/lib/comunidades/borrador-evento";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
@@ -55,7 +56,7 @@ interface EventoFormSheetProps {
   evento?: EventoConFoto | null;
   open: boolean;
   onClose: () => void;
-  /** Despues de guardar, o si no se pudo confirmar que se guardo: para volver a pedir la lista. */
+  /** Despues de guardar, si no se pudo confirmar que se guardo o si alguien mas lo cambio: para volver a pedir la lista. */
   onGuardado?: () => void;
 }
 
@@ -65,6 +66,25 @@ interface FotoNueva {
   file: File;
   /** object URL de la vista previa; se revoca al cambiarla y al cerrar. */
   url: string;
+}
+
+interface FotoSubida {
+  file: File;
+  ruta: string;
+  userId: string;
+}
+
+/** Lo escrito sobre un evento que cambio, para volver a ponerlo si se pide. */
+interface LoEscrito extends BorradorEvento {
+  /** La foto elegida. En el borrador no cabe; sin recargar la pagina no hay que elegirla otra vez. */
+  foto?: File;
+}
+
+/** El formulario empieza otra vez, con el evento como lo dejo alguien mas. */
+interface Recarga {
+  evento: EventoConFoto;
+  /** null si no se habia cambiado nada. */
+  escrito: LoEscrito | null;
 }
 
 const AVISO_LUGAR = "El lugar debe ser público: quien vea el evento verá el punto exacto.";
@@ -84,6 +104,10 @@ const CLASE_NOTA =
   "space-y-2 rounded-xl bg-[color:var(--card-2)] px-3 py-2.5 text-sm text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)]";
 const CLASE_ENLACE =
   "inline-flex items-center gap-1 text-xs font-semibold text-brand-texto hover:underline";
+const CLASE_PRINCIPAL =
+  "inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[color:var(--fg)] px-4 text-[13px] font-semibold text-[color:var(--bg)] transition-opacity disabled:opacity-40";
+const CLASE_SECUNDARIO =
+  "inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full bg-[color:var(--card-2)] px-4 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-opacity disabled:opacity-50";
 
 function textoYaVan(asistentes: number): string {
   return asistentes === 1
@@ -164,17 +188,24 @@ function CamposFechaHora({ leyenda, fecha, hora, onFecha, onHora, children }: Ca
  * valor actual (editar_evento_comunidad reemplaza todo) y las horas que no se
  * tocaron con la cadena original de la base. Lo escrito sobrevive a que la
  * pagina se recargue (borrador-evento.ts); guardar o cerrar la hoja lo borra,
- * salvo que no se sepa si se guardo.
+ * salvo que no se sepa si se guardo. Si alguien mas cambio el evento mientras
+ * tanto no se guarda nada: se elige entre ver los cambios o guardar lo propio.
  */
 export function EventoFormSheet({ communityId, miUserId, evento, open, onClose, onGuardado }: EventoFormSheetProps) {
   const [ocupado, setOcupado] = useState(false);
   // Cada apertura empieza de cero: la hoja sigue montada 220 ms despues de
   // cerrarse, y reabrirla en ese lapso conservaria lo escrito antes.
   const [apertura, setApertura] = useState(0);
+  // Ver los cambios de alguien mas es empezar de cero con el evento como quedo.
+  const [recarga, setRecarga] = useState<Recarga | null>(null);
   const [abiertaAntes, setAbiertaAntes] = useState(open);
+  function empezar(con: Recarga | null) {
+    setRecarga(con);
+    setApertura((n) => n + 1);
+  }
   if (open !== abiertaAntes) {
     setAbiertaAntes(open);
-    if (open) setApertura((n) => n + 1);
+    if (open) empezar(null);
   }
 
   // Mientras sube o guarda, la hoja no se cierra: cerrarla no detiene la
@@ -194,10 +225,12 @@ export function EventoFormSheet({ communityId, miUserId, evento, open, onClose, 
         key={apertura}
         communityId={communityId}
         miUserId={miUserId}
-        evento={evento ?? null}
+        evento={recarga?.evento ?? evento ?? null}
+        recarga={recarga}
         abierto={open}
         onOcupado={setOcupado}
         onGuardado={() => onGuardado?.()}
+        onRecargar={empezar}
         onCerrar={onClose}
       />
     </BottomSheet>
@@ -208,10 +241,13 @@ interface FormularioEventoProps {
   communityId: string;
   miUserId: string;
   evento: EventoConFoto | null;
+  /** Si se llego aqui por ver los cambios de alguien mas: `evento` es el de `recarga`. */
+  recarga: Recarga | null;
   /** false mientras la hoja baja: ya se cerro, y no queda nada pendiente. */
   abierto: boolean;
   onOcupado: (ocupado: boolean) => void;
   onGuardado: () => void;
+  onRecargar: (recarga: Recarga) => void;
   onCerrar: () => void;
 }
 
@@ -219,23 +255,27 @@ function FormularioEvento({
   communityId,
   miUserId,
   evento,
+  recarga,
   abierto,
   onOcupado,
   onGuardado,
+  onRecargar,
   onCerrar,
 }: FormularioEventoProps) {
   const id = useId();
-  // La fila con que se abrio, fija mientras el formulario vive: de ella salen
-  // las horas originales que vuelven sin tocar y la foto que se conserva.
+  // La fila con que se abrio, fija mientras el formulario vive: con ella se
+  // sabe que se ha cambiado aqui.
   const [original] = useState(evento);
   const [inicial] = useState(() => valoresIniciales(evento ?? undefined));
   const [donde] = useState<DondeBorrador>({ communityId, userId: miUserId, eventId: evento?.id ?? null });
   // Se lee al pintar: la hoja solo se monta en el navegador, y el mapa toma su
   // punto al montarse.
-  const [borrador] = useState(() => borradorPorOfrecer(donde, evento));
+  const [borrador] = useState(() => (recarga ? null : borradorPorOfrecer(donde, evento)));
   const recuperado = borrador?.alDia ? borrador : null;
   // El evento cambio mientras tanto: se ofrece, y no se pone solo.
-  const [porElegir, setPorElegir] = useState(borrador && !borrador.alDia ? borrador : null);
+  const [porElegir, setPorElegir] = useState<LoEscrito | null>(
+    recarga?.escrito ?? (borrador && !borrador.alDia ? borrador : null),
+  );
   // Como estaba el evento cuando se escribio lo que se eligio poner encima: el
   // borrador la conserva, y si se recarga sin guardar se vuelve a avisar.
   const [baseVieja, setBaseVieja] = useState<string | null>(null);
@@ -250,7 +290,12 @@ function FormularioEvento({
   const [error, setError] = useState<string | null>(null);
   // Al ultimo intento le falto algo: el aviso sigue a lo que falte ahora, y se quita al corregirlo.
   const [porCorregir, setPorCorregir] = useState(false);
+  // Al guardar resulto que alguien mas lo cambio: como esta ahora, y como se dice.
+  const [cambio, setCambio] = useState<{ evento: EventoConFoto; motivo: string } | null>(null);
   const enviandoRef = useRef(false);
+  // La foto que subio un guardado que se corto: quiza el evento ya la tiene.
+  const subidaRef = useRef<FotoSubida | null>(null);
+  const arribaRef = useRef<HTMLDivElement>(null);
   // El ultimo punto que mando el mapa. El guardado con el evento no cuenta, y su
   // direccion vale como escrita a mano: no se sabe quien la puso, y el
   // formulario no la borra solo.
@@ -258,16 +303,19 @@ function FormularioEvento({
 
   const ocupado = fase !== "libre";
   const urlNueva = fotoNueva?.url ?? null;
-  const rutaActual = original?.foto_path ? original.foto_path : null;
+  // Lo ultimo que se sabe del evento, que es contra lo que se guarda: de aqui
+  // salen las horas que vuelven sin tocar y la foto que se conserva.
+  const actual = cambio?.evento ?? original;
+  const rutaActual = actual?.foto_path ? actual.foto_path : null;
   // La ruta que el evento conserva si no se elige otra foto.
   const fotoQueQueda = sinFotoActual ? null : rutaActual;
   const vistaFoto: VistaFotoEvento = urlNueva
     ? { tipo: "nueva", url: urlNueva }
     : fotoQueQueda
-      ? { tipo: "actual", url: original?.foto_url ?? null }
+      ? { tipo: "actual", url: actual?.foto_url ?? null }
       : { tipo: "ninguna" };
-  const asistentes = original && Number.isFinite(original.asistentes_count) ? original.asistentes_count : 0;
-  const revision = porCorregir ? validarEvento(valores, original, fotoQueQueda, communityId) : null;
+  const asistentes = actual && Number.isFinite(actual.asistentes_count) ? actual.asistentes_count : 0;
+  const revision = porCorregir ? validarEvento(valores, actual, fotoQueQueda, communityId) : null;
   const aviso = revision && !revision.ok ? revision.error : error;
 
   // Cada object URL retiene el archivo en memoria hasta que se revoca.
@@ -295,6 +343,25 @@ function FormularioEvento({
     }
   }, [abierto, baseVieja, conFoto, cortado, donde, eligiendo, enDuda, hayCambios, original, sinFoto, valores]);
 
+  // Lo nuevo se lee desde arriba; el boton que se toco estaba abajo y ya no esta.
+  useEffect(() => {
+    if (!recarga) return;
+    arribaRef.current?.scrollIntoView({ block: "start" });
+    arribaRef.current?.focus({ preventScroll: true });
+  }, [recarga]);
+
+  function verLosCambios() {
+    if (!cambio) return;
+    const base = baseVieja ?? huellaDelEvento(original);
+    const escrito = hayCambios ? { valores, sinFoto, conFoto, enDuda, base, foto: fotoNueva?.file } : null;
+    onRecargar({ evento: cambio.evento, escrito });
+  }
+
+  function elegirFoto(file: File) {
+    setFotoNueva({ file, url: URL.createObjectURL(file) });
+    setFaltaFoto(false);
+  }
+
   /** Lo escrito antes de que el evento cambiara, puesto a proposito. */
   function usarLoEscrito() {
     if (!porElegir) return;
@@ -302,7 +369,11 @@ function FormularioEvento({
     setValores(porElegir.valores);
     setMapa((m) => ({ vez: m.vez + 1, lat: porElegir.valores.lat, lng: porElegir.valores.lng }));
     setSinFotoActual(porElegir.sinFoto);
-    setFaltaFoto(porElegir.conFoto && fotoNueva === null);
+    // Si ya se eligio otra, esa se queda.
+    if (fotoNueva === null) {
+      if (porElegir.foto) elegirFoto(porElegir.foto);
+      else setFaltaFoto(porElegir.conFoto);
+    }
     setBaseVieja(porElegir.base);
     setPorElegir(null);
   }
@@ -342,21 +413,19 @@ function FormularioEvento({
 
   async function enviar(envio: EnvioEvento): Promise<void> {
     const supabase = createClient();
-    let rutaNueva: string | null = null;
-    let userId: string | null = null;
-    if (fotoNueva) {
+    let foto = fotoNueva && subidaRef.current?.file === fotoNueva.file ? subidaRef.current : null;
+    if (fotoNueva && !foto) {
       setFase("subiendo");
       const subida = await subirFotoEvento(supabase, communityId, fotoNueva.file);
       if (!subida.ok) {
         setError(subida.error);
         return;
       }
-      rutaNueva = subida.ruta;
-      userId = subida.userId;
+      foto = { file: fotoNueva.file, ruta: subida.ruta, userId: subida.userId };
     }
 
     setFase("guardando");
-    const fotoPath = rutaNueva ?? fotoQueQueda;
+    const fotoPath = foto?.ruta ?? fotoQueQueda;
     let r: ResultadoEvento;
     // Desde aqui, si la pagina se va, no se sabe si se guardo.
     setEnDuda(true);
@@ -367,7 +436,10 @@ function FormularioEvento({
     } catch (error) {
       if (!esAccionDeOtraVersion(error)) {
         // La peticion pudo llegar y guardarse: la foto subida no se borra
-        // (quiza ya la usa el evento) y la lista se vuelve a pedir.
+        // (quiza ya la usa el evento) y la lista se vuelve a pedir. Volver a
+        // intentarlo manda la misma foto, y si ya se guardo no parece un cambio
+        // de alguien mas. Al crear no: serian dos eventos con el mismo archivo.
+        if (original) subidaRef.current = foto;
         setError(NO_SE_SABE_SI_SE_GUARDO);
         onGuardado();
         return;
@@ -377,16 +449,23 @@ function FormularioEvento({
     }
     if (!r.ok) {
       // Rechazo seguro: la foto recien subida no la usa nadie.
-      if (rutaNueva) void borrarImagenesComunidad(supabase, [rutaNueva]);
+      if (foto && foto !== subidaRef.current) void borrarImagenesComunidad(supabase, [foto.ruta]);
       // Vuelve a lo de antes: este no, pero un intento anterior pudo guardarse.
       setEnDuda(enDuda);
-      setError(r.error);
+      if (!r.comoQuedo) {
+        setError(r.error);
+        return;
+      }
+      setCambio({ evento: r.comoQuedo, motivo: r.error });
+      onGuardado();
       return;
     }
 
     // Tambien aqui: si ya se salio de la pantalla, el efecto no corre.
     recordarBorradorEvento(donde, null);
-    if (rutaActual && rutaActual !== fotoPath) void limpiarFotoAnterior(supabase, communityId, rutaActual, userId);
+    if (rutaActual && rutaActual !== fotoPath) {
+      void limpiarFotoAnterior(supabase, communityId, rutaActual, foto?.userId ?? null);
+    }
     if (!original) toast.success("Evento creado");
     else toast.success(r.avisoCambio ? "Cambios guardados. Avisamos a quienes marcaron Asistiré." : "Cambios guardados");
     onGuardado();
@@ -400,7 +479,7 @@ function FormularioEvento({
     enviandoRef.current = true;
     setError(null);
     try {
-      const validado = validarEvento(valores, original, fotoQueQueda, communityId);
+      const validado = validarEvento(valores, actual, fotoQueQueda, communityId);
       setPorCorregir(!validado.ok);
       if (!validado.ok) return;
       onOcupado(true);
@@ -420,9 +499,11 @@ function FormularioEvento({
       ? "Subiendo foto…"
       : fase === "guardando"
         ? "Guardando…"
-        : original
-          ? "Guardar cambios"
-          : "Crear evento";
+        : cambio
+          ? "Guardar lo mío de todos modos"
+          : original
+            ? "Guardar cambios"
+            : "Crear evento";
 
   // Mientras se guarda, o si el error de abajo ya lo dice, la nota no lo repite.
   const comoQuedo =
@@ -438,7 +519,7 @@ function FormularioEvento({
       : null;
 
   return (
-    <div className="space-y-5">
+    <div ref={arribaRef} tabIndex={recarga ? -1 : undefined} className="space-y-5 outline-none">
       {recuperacion && (
         <div role="status" className={CLASE_NOTA}>
           <p>{recuperacion}</p>
@@ -559,14 +640,12 @@ function FormularioEvento({
         <EventoFotoCampo
           vista={vistaFoto}
           deshabilitado={ocupado}
-          onElegir={(file) => {
-            setFotoNueva({ file, url: URL.createObjectURL(file) });
-            setFaltaFoto(false);
-          }}
+          onElegir={elegirFoto}
           onQuitar={() => {
             setFotoNueva(null);
             setFaltaFoto(false);
-            setSinFotoActual(true);
+            // Si el evento no tenia, no hay nada que quitarle: la que le ponga alguien mas se queda.
+            setSinFotoActual(rutaActual !== null);
           }}
         />
 
@@ -583,17 +662,34 @@ function FormularioEvento({
       </fieldset>
 
       <div className="space-y-2">
+        {cambio && !ocupado && (
+          <p role="alert" className="text-xs text-[color:var(--danger,#dc2626)]">
+            {cambio.motivo}
+          </p>
+        )}
         {aviso && (
           <p role="alert" className="text-xs text-[color:var(--danger,#dc2626)]">
             {aviso}
           </p>
         )}
         {aviso && <BotonActualizar mensaje={aviso} />}
+        {/* Primero, y con el foco: es la que no quita nada. */}
+        {cambio && (
+          <button
+            type="button"
+            autoFocus
+            onClick={verLosCambios}
+            disabled={ocupado}
+            className={`${CLASE_PRINCIPAL} min-h-11`}
+          >
+            Ver los cambios
+          </button>
+        )}
         <button
           type="button"
           onClick={() => void guardar()}
           disabled={ocupado}
-          className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[color:var(--fg)] px-4 text-[13px] font-semibold text-[color:var(--bg)] transition-opacity disabled:opacity-40"
+          className={cambio ? CLASE_SECUNDARIO : CLASE_PRINCIPAL}
         >
           {ocupado && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
           {textoBoton}

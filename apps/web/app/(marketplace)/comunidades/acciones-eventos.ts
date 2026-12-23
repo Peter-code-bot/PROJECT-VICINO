@@ -31,18 +31,19 @@ import {
   CODIGO_PERMISO,
   CODIGO_NO_EXISTE,
   CODIGO_ARGUMENTO,
+  CODIGO_CAMBIO,
   CODIGO_DUPLICADO,
 } from "@/lib/comunidades/errores";
 import { leerBooleano, leerNumero, leerTexto } from "@/lib/comunidades/tipos";
 import { esRutaDeAutor } from "@/lib/comunidades/media";
 import { argumentosDeCursor, siguienteCursorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
-import { leerEventosConFoto } from "@/lib/comunidades/eventos/leer-eventos";
+import { conFotosFirmadas, leerEventosConFoto } from "@/lib/comunidades/eventos/leer-eventos";
 import type { AsistenteLeido, EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 
 /**
  * Sin lugares (23514), no miembro o cuenta suspendida (42501), evento que no
- * se ve (P0002), cancelado o ya paso (22023): el sistema funcionando, no un
- * incidente.
+ * se ve (P0002), cancelado o ya paso (22023), cambiado por alguien mas mientras
+ * se editaba (PT409): el sistema funcionando, no un incidente.
  */
 const CODIGOS_ESPERADOS = new Set([
   CODIGO_CUOTA,
@@ -50,12 +51,14 @@ const CODIGOS_ESPERADOS = new Set([
   CODIGO_NO_EXISTE,
   CODIGO_ARGUMENTO,
   CODIGO_DUPLICADO,
+  CODIGO_CAMBIO,
 ]);
 
 const TAGS_ASISTENCIA = { action: "alternar_asistencia_evento", area: "comunidades" } as const;
 const TAGS_LISTA = { action: "eventos_de_comunidad", area: "comunidades" } as const;
 const TAGS_CREAR = { action: "crear_evento_comunidad", area: "comunidades" } as const;
 const TAGS_EDITAR = { action: "editar_evento_comunidad", area: "comunidades" } as const;
+const TAGS_COMO_QUEDO = { action: "detalle_evento@editar", area: "comunidades" } as const;
 const TAGS_CANCELAR = { action: "cancelar_evento_comunidad", area: "comunidades" } as const;
 const TAGS_ASISTENTES = { action: "asistentes_de_evento", area: "comunidades" } as const;
 
@@ -227,16 +230,27 @@ export async function crearEvento(
   return { data: { eventId: idValido ? eventId : null } };
 }
 
+/** El evento como esta ahora, con su foto firmada; null si no se pudo leer o ya no se ve. */
+async function leerComoQuedo(supabase: ClienteServidor, eventId: string): Promise<EventoConFoto | null> {
+  const { data, error } = await supabase.rpc("detalle_evento", { p_event_id: eventId });
+  if (error) reportarSiInesperado(error, TAGS_COMO_QUEDO);
+  const [evento] = await conFotosFirmadas(supabase, data ?? []);
+  return evento ?? null;
+}
+
 /**
- * El mando corrige un evento. editar_evento_comunidad REEMPLAZA todo: el
- * formulario manda cada campo con su valor actual y lo que llega vacio se
- * borra. Las fechas que no cambiaron llegan con la cadena original de la
- * base, y el validador no las transforma. La foto no se revisa aqui: la que
- * subio otro moderador se queda, y la base solo valida la foto si cambia.
+ * El mando corrige un evento. La base REEMPLAZA todo: el formulario manda cada
+ * campo con su valor actual y lo que llega vacio se borra. Las fechas que no
+ * cambiaron llegan con la cadena original de la base, y el validador no las
+ * transforma. La foto no se revisa aqui: la que subio otro moderador se queda,
+ * y la base solo valida la foto si cambia.
+ *
+ * `abierto` es como estaba el evento al abrir el formulario. Si alguien mas lo
+ * cambio desde entonces no se guarda nada, y `comoQuedo` es el evento de ahora.
  */
 export async function editarEvento(
   input: EditarEventoInput,
-): Promise<{ data: { avisoCambio: boolean } } | { error: string }> {
+): Promise<{ data: { avisoCambio: boolean } } | { error: string; comoQuedo?: EventoConFoto }> {
   const s = await sesionYFrenoDeEscritura();
   if (!s.ok) return { error: s.error };
 
@@ -244,7 +258,7 @@ export async function editarEvento(
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   const v = parsed.data;
 
-  const { data, error } = await s.supabase.rpc("editar_evento_comunidad", {
+  const campos = {
     p_event_id: v.eventId,
     p_titulo: v.titulo,
     p_inicia_at: v.inicio,
@@ -257,10 +271,17 @@ export async function editarEvento(
     p_lugar_lng: v.lng ?? undefined,
     p_foto_path: v.fotoPath ?? undefined,
     p_cupo: v.cupo ?? undefined,
-  });
+  };
+  let r = await s.supabase.rpc("editar_evento_comunidad_v2", { ...campos, p_abierto: v.abierto });
+  // PGRST202: la base todavia no tiene la que compara. Se guarda con la de siempre.
+  if (r.error?.code === "PGRST202") r = await s.supabase.rpc("editar_evento_comunidad", campos);
+  const { data, error } = r;
   if (error) {
     reportarSiInesperado(error, TAGS_EDITAR);
-    return { error: traducirErrorComunidad(error) };
+    const motivo = traducirErrorComunidad(error);
+    if (error.code !== CODIGO_CAMBIO) return { error: motivo };
+    const comoQuedo = await leerComoQuedo(s.supabase, v.eventId);
+    return comoQuedo ? { error: motivo, comoQuedo } : { error: motivo };
   }
 
   await revalidarComunidad();
