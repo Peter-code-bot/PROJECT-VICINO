@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -342,6 +342,7 @@ test("el aviso dice quien y que, le llega a quien toca y abre lo mismo", async (
   const casos: Array<[string, object, string, string[]]> = [
     ["mensaje", MENSAJE, "vendedor", ["Ana Pérez", "hola", "/chat/c1"]],
     ["mensaje de la tienda", { ...MENSAJE, record: { ...MENSAJE.record, autor_id: "vendedor" } }, "comprador", ["Zafiro", "hola", "/chat/c1"]],
+    ["solicitud de compra", mensajeDe("comprador", { message_type: "purchase_intent", texto: "🛒 Ana Pérez quiere comprar: Mesa de madera por $1,500 MXN" }), "vendedor", ["Ana Pérez", "🛒 Quiere comprar: Mesa de madera por $1,500 MXN", "/chat/c1"]],
     ["cita", CITA, "vendedor", ["Nueva cita: Corte de cabello", "Ana Pérez · sáb 26 dic, 4:00 p. m.", "/citas"]],
     ["venta que pide quien compra", VENTA, "vendedor", ["Confirma una venta", "Ana Pérez · Mesa de madera", "/chat/c1"]],
     ["venta que pide la tienda", { ...VENTA, record: { ...VENTA.record, initiated_by: "vendedor" } }, "comprador", ["Confirma una venta", "Zafiro · Mesa de madera", "/chat/c1"]],
@@ -475,6 +476,13 @@ test("el mensaje de la cita nueva se reconoce por el texto que compone la app", 
   const avisar = acciones.slice(acciones.indexOf("export async function avisarCitaEnChat("), acciones.indexOf("export async function markAsRead("));
   assert.ok(avisar.includes(`\`${CITA_EN_EL_CHAT}\${params.tituloProducto}"`), "cambio el texto de avisarCitaEnChat");
   assert.match(avisar, /guardarMensaje\(\{[^}]*\btexto, avisoAutomatico: true \}\)/);
+});
+
+test("la solicitud de compra se reconoce por el texto que compone la base", () => {
+  const migraciones = new URL("../supabase/migrations/", import.meta.url);
+  const ultima = readdirSync(migraciones).sort().map((archivo) => readFileSync(new URL(archivo, migraciones), "utf8"))
+    .filter((sql) => /CREATE OR REPLACE FUNCTION public\.iniciar_conversacion\s*\(/i.test(sql)).at(-1);
+  assert.match(ultima ?? "", /v_texto := chr\(128722\) \|\| ' ' \|\| [^;]*?\|\| ' quiere comprar: ' \|\| v_prod\.titulo/, "cambio el texto de iniciar_conversacion");
 });
 
 const caido = (status: number) => new Response("{}", { status });

@@ -52,6 +52,23 @@ test("un mensaje lleva el nombre de quien lo escribe y lo que escribió", async 
   assert.equal((await textoDelAviso(db, "messages", { autor_id: "ana", texto: "" })).cuerpo, "Tienes un nuevo mensaje");
 });
 
+test("una solicitud de compra dice quién en el título y qué en el cuerpo, sin otro nombre", async () => {
+  const solicitud = (autor_id: string, texto: string) =>
+    textoDelAviso(base(FILAS), "messages", { autor_id, message_type: "purchase_intent", texto });
+  assert.deepEqual(await solicitud("ana", "🛒 Ana Pérez quiere comprar: Mesa de madera por $1,500 MXN"), {
+    titulo: "Ana Pérez",
+    cuerpo: "🛒 Quiere comprar: Mesa de madera por $1,500 MXN",
+  });
+  assert.deepEqual(await solicitud("marta", "🛒 Marta\nPrueba quiere comprar: Lo que quiere comprar: todo (Cotización)"), {
+    titulo: "Zafiro",
+    cuerpo: "🛒 Quiere comprar: Lo que quiere comprar: todo (Cotización)",
+  });
+  assert.equal((await solicitud("ana", "Una solicitud nueva")).cuerpo, "Una solicitud nueva", "otro texto sale tal cual");
+  // Lo que escribe una persona no se toca.
+  const suyo = "🛒 Mi hermana quiere comprar: dos";
+  assert.equal((await textoDelAviso(base(FILAS), "messages", { autor_id: "ana", message_type: "user_text", texto: suyo })).cuerpo, suyo);
+});
+
 test("una cita nueva dice qué, quién y cuándo", async () => {
   assert.deepEqual(await textoDelAviso(base(FILAS), "appointments", CITA), {
     titulo: "Nueva cita: Corte de cabello",

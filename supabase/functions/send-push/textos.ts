@@ -111,6 +111,15 @@ async function deLaVenta(db: Db, venta: Datos): Promise<Texto> {
   };
 }
 
+/**
+ * Lo que dice un mensaje. La solicitud de compra la escribe la base (iniciar_conversacion) y empieza
+ * con un nombre: aquí se quita, porque quién es lo dice el título.
+ */
+function delMensaje({ message_type, texto }: Datos): string {
+  const dice = String(texto || "Tienes un nuevo mensaje");
+  return message_type === "purchase_intent" ? dice.replace(/^(\S+ ).*? quiere comprar: /s, "$1Quiere comprar: ") : dice;
+}
+
 function delAviso(db: Db, tabla: string, fila: Datos): Promise<Texto> | Texto {
   if (tabla === "appointments") return deLaCita(db, fila);
   if (tabla === "sale_confirmations") return deLaVenta(db, fila);
@@ -118,7 +127,7 @@ function delAviso(db: Db, tabla: string, fila: Datos): Promise<Texto> | Texto {
   if (tabla === "notifications") return { titulo: String(fila.titulo ?? ""), cuerpo: String(fila.mensaje ?? "") };
   return nombreDe(db, fila.autor_id).then((nombre) => ({
     titulo: nombre || "Nuevo mensaje en Vicino",
-    cuerpo: String(fila.texto || "Tienes un nuevo mensaje"),
+    cuerpo: delMensaje(fila),
   }));
 }
 
