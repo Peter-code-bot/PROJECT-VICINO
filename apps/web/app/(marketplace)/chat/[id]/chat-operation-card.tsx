@@ -1,9 +1,10 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Check, ChevronDown, Clock, X } from "lucide-react";
-import { formatPrice } from "@vicino/shared";
+import { formatPrice, TRUST_POINTS } from "@vicino/shared";
+import { ConfirmacionCuenta } from "@/components/cuentas/confirmacion-cuenta";
 import { operacionCerrada, type ChatOperation, type OperationAction, type OperationProposal } from "@/lib/chat/operations";
 import { cn } from "@/lib/utils";
 
@@ -24,12 +25,29 @@ const labels: Record<ChatOperation["status"], string> = {
 const CERRADA_POR_SU_PAGO = "pago_al_recibir";
 const control = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
 
+/** Lo que se pregunta antes de cerrarla. Los puntos los resta handle_sale_cancellation, y solo si ya hay venta. */
+function preguntaDeCierre(op: ChatOperation, currentUserId: string) {
+  const isBuyer = currentUserId === op.buyerId;
+  const cancela = op.saleId !== null && currentUserId === op.initiatedBy;
+  const verbo = cancela ? "Cancelar" : "Rechazar";
+  const puntos = -(isBuyer ? TRUST_POINTS.cancelSaleBuyer : TRUST_POINTS.cancelSaleSeller);
+  return {
+    boton: cancela ? "Cancelar confirmación" : "Rechazar venta",
+    titulo: `¿${verbo} la venta?`,
+    descripcion: `Se cierra y le avisamos ${isBuyer ? "al vendedor" : "al comprador"}. No se puede deshacer.${op.saleId ? ` ${verbo} resta ${puntos} puntos de confianza.` : ""}`,
+    confirmar: `Sí, ${verbo.toLowerCase()}`,
+  };
+}
+
 export function ChatOperationCard({ operation: op, currentUserId, expanded, onToggle, busy, disabled, error, onAction, onBeforeProduct, pago, accionesDeVentaOcultas = false }: ChatOperationCardProps) {
   const detailId = useId();
   const [proposing, setProposing] = useState(false);
   const [price, setPrice] = useState(op.price?.toString() ?? "");
   const [quantity, setQuantity] = useState(op.quantity.toString());
   const [notes, setNotes] = useState(op.notes ?? "");
+  const [closing, setClosing] = useState(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const detailsRef = useRef<HTMLButtonElement>(null);
   const isBuyer = currentUserId === op.buyerId;
   const terminal = operacionCerrada(op.status);
   const canRespond = op.canRespond && !accionesDeVentaOcultas;
@@ -38,6 +56,7 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
   const cerradaPorSuPago = op.cancelReason === CERRADA_POR_SU_PAGO;
   const detailTitle = op.kind === "service" ? "Servicio" : "Producto";
   const confirmLabel = isBuyer ? (op.kind === "service" ? "Confirmar servicio recibido" : "Confirmar recepción") : "Confirmar venta";
+  const cierre = preguntaDeCierre(op, currentUserId);
   const productHref = op.product?.slug ? `/${encodeURIComponent(op.product.categoria)}/${encodeURIComponent(op.product.slug)}` : null;
   async function submitProposal(event: React.FormEvent) {
     event.preventDefault();
@@ -65,7 +84,7 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
       </p>}
       {!terminal && accionesDeVentaOcultas && !pago && <p className="text-sm text-fg-muted">Se paga con tarjeta: sigue el pago en la conversación.</p>}
       <div className="flex flex-wrap items-center justify-between gap-1">
-        <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={detailId} className={cn(control, "text-brand-hi")}>
+        <button ref={detailsRef} type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={detailId} className={cn(control, "text-brand-hi")}>
           {expanded ? "Ocultar detalles" : "Ver detalles"}<ChevronDown size={16} aria-hidden className={cn("transition-transform", expanded && "rotate-180")} />
         </button>
         {productHref ? <Link href={productHref} onNavigate={onBeforeProduct} className={cn(control, "text-brand-hi")}>
@@ -105,10 +124,14 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         {canConfirm && <button type="button" onClick={() => void onAction("confirm")} disabled={busy || disabled}
           data-interaccion-control={isBuyer ? "confirmar_comprador" : "confirmar_vendedor"}
           className={cn(control, "flex-1 bg-brand text-white")}>{confirmLabel}</button>}
-        {canReject && <button type="button" onClick={() => void onAction("reject")} disabled={busy || disabled}
+        {canReject && <button ref={closeRef} type="button" onClick={() => setClosing(true)} disabled={busy || disabled}
           data-interaccion-control={op.saleId ? "cancelar_operacion" : "rechazar_intencion_compra"}
-          className={cn(control, "flex-1 border border-border bg-card-2")}>{op.saleId && currentUserId === op.initiatedBy ? "Cancelar confirmación" : "Rechazar venta"}</button>}
+          className={cn(control, "flex-1 border border-border bg-card-2")}>{cierre.boton}</button>}
       </div>}
+      <ConfirmacionCuenta open={closing && canReject} onClose={() => setClosing(false)} pendiente={false}
+        titulo={cierre.titulo} descripcion={cierre.descripcion} confirmar={cierre.confirmar} cancelar="No, volver" botones="lg"
+        onConfirmar={() => { setClosing(false); void onAction("reject"); }}
+        restaurarFoco={() => { (closeRef.current?.disabled === false ? closeRef : detailsRef).current?.focus(); }} />
       {pago}
       {op.status === "completed" && op.saleId && op.productId && <Link href={`/historial/review?sale=${op.saleId}&type=${isBuyer ? "buyer_to_seller" : "seller_to_buyer"}&product=${op.productId}`} onNavigate={onBeforeProduct} className={cn(control, "w-full text-brand-hi")}>Escribir reseña verificada</Link>}
     </section>

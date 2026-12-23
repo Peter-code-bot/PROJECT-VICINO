@@ -5,12 +5,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 
 /** Confirmación deliberada: foco inicial en Cancelar, Escape y retorno del foco. */
-export function ConfirmacionCuenta({ open, onClose, titulo, descripcion, confirmar, pendiente, onConfirmar, children, restaurarFoco }: {
+export function ConfirmacionCuenta({ open, onClose, titulo, descripcion, confirmar, cancelar = "Cancelar", botones = "md", pendiente, onConfirmar, children, restaurarFoco }: {
   open: boolean;
   onClose: () => void;
   titulo: string;
   descripcion: string;
   confirmar: string;
+  /** Lo que dice el botón de echarse para atrás, si «Cancelar» se confunde con lo que se confirma. */
+  cancelar?: string;
+  botones?: "md" | "lg";
   pendiente: boolean;
   onConfirmar: () => void;
   children?: ReactNode;
@@ -36,8 +39,8 @@ export function ConfirmacionCuenta({ open, onClose, titulo, descripcion, confirm
         </DialogHeader>
         {children}
         <DialogFooter>
-          <Button ref={cancelarRef} type="button" variant="secondary" disabled={pendiente} onClick={onClose}>Cancelar</Button>
-          <Button type="button" variant="danger" loading={pendiente} disabled={pendiente} onClick={onConfirmar}>{confirmar}</Button>
+          <Button ref={cancelarRef} type="button" variant="secondary" size={botones} disabled={pendiente} onClick={onClose}>{cancelar}</Button>
+          <Button type="button" variant="danger" size={botones} loading={pendiente} disabled={pendiente} onClick={onConfirmar}>{confirmar}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
