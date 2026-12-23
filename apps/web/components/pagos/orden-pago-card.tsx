@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, CreditCard, Loader2 } from "lucide-react";
+import { CheckCircle2, CreditCard, ExternalLink, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { accionesDeOrden, etiquetaDeEstado, rutaDePago } from "@/lib/pagos/acciones";
 import { crearClientePagos } from "@/lib/pagos/cliente";
@@ -24,6 +24,12 @@ const control =
 /** Cada cuanto se vuelve a leer una orden que espera al proveedor (no hay aviso si la captura falla). */
 const SONDEO_CAPTURA_MS = 15_000;
 
+/**
+ * Entrada publica de Stripe a la cuenta de quien vende (docs.stripe.com/connect/express-dashboard, «Direct access»).
+ * Pide un navegador: en la app lo abre el sistema, porque ese host no esta en allowNavigation.
+ */
+const PANEL_DE_STRIPE = "https://connect.stripe.com/express_login";
+
 const MOTIVOS_CANCELAR: Readonly<Record<MotivoCancelacion, string>> = {
   cambio_de_planes: "Cambio de planes",
   no_se_presento: "La otra persona no se presentó",
@@ -39,8 +45,24 @@ function Plazo({ texto, valor }: { texto: string; valor: string | null }) {
   );
 }
 
+/** La disputa la abrio el banco de quien compro y se contesta en Stripe: la fecha limite y la tarifa estan alli. */
+function DisputaDelBanco({ comprador }: { comprador: boolean }) {
+  if (comprador) return <p className="text-sm text-fg-muted">Tu banco está revisando la disputa de este pago.</p>;
+  return (
+    <>
+      <p className="text-sm text-fg-muted">
+        El banco del comprador abrió una disputa por este pago. Contéstala en tu panel de Stripe antes de la fecha límite que marca ahí. Stripe cobra una tarifa por ella.
+      </p>
+      <a href={PANEL_DE_STRIPE} target="_blank" rel="noopener noreferrer" className={cn(control, "w-full border border-border bg-card-2")}>
+        <ExternalLink size={16} aria-hidden />
+        Abrir mi panel de Stripe
+      </a>
+    </>
+  );
+}
+
 /** Lo que dice la tarjeta en cada estado, segun quien la mira. */
-function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" | "vendedor" }) {
+function Explicacion({ orden, rol, disputaDelBanco }: { orden: OrdenPagoVista; rol: "comprador" | "vendedor"; disputaDelBanco: boolean }) {
   const comprador = rol === "comprador";
   const reembolsado = <p className="text-sm text-fg-muted">Se reembolsaron {formatearCentavos(orden.monto_reembolsado)}.</p>;
   switch (orden.estado) {
@@ -92,7 +114,7 @@ function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" |
     case "en_disputa":
       return (
         <>
-          <p className="text-sm text-fg-muted">Este pago está en revisión.</p>
+          {disputaDelBanco ? <DisputaDelBanco comprador={comprador} /> : <p className="text-sm text-fg-muted">Este pago está en revisión.</p>}
           {orden.monto_reembolsado > 0 && reembolsado}
         </>
       );
@@ -178,6 +200,8 @@ function CancelarOrden({ ordenId, estado, onCambio }: { ordenId: string; estado:
 export function OrdenPagoCard(i: {
   orden: OrdenPagoVista;
   reclamo: ReclamoVista | null;
+  /** La revision la abrio el banco de quien compro, no un reclamo. */
+  disputaDelBanco: boolean;
   rol: "comprador" | "vendedor";
   chatId: string;
   userId: string;
@@ -226,7 +250,7 @@ export function OrdenPagoCard(i: {
       </div>
       <p className="font-display font-semibold text-brand-texto">{formatearCentavos(orden.monto_autorizado)} MXN</p>
       <div aria-live="polite" className="space-y-2">
-        <Explicacion orden={orden} rol={rol} />
+        <Explicacion orden={orden} rol={rol} disputaDelBanco={i.disputaDelBanco} />
       </div>
       {tiene("pagar") && (
         <Link href={rutaDePago(orden.id)} className={cn(control, "w-full bg-brand text-white")}>

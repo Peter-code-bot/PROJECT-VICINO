@@ -169,6 +169,17 @@ test("apagar la bandera de la web no le esconde al vendedor un pago en curso, ni
   assert.equal(buscarElementos((await abrirChat()).pintar(), PagosSinVentas).length, 0);
 });
 
+test("la tarjeta del pago recibe si la revision la abrio el banco", async () => {
+  const op = { id: "v1", intentMessageId: "m1", saleId: "v1", status: "accepted", kind: "product", buyerId: "u1", sellerId: "u2" };
+  const orden = { id: "o1", buyer_id: "u1" };
+  for (const disputaDelBanco of [true, false]) {
+    const chat = await abrirChat([mensaje("purchase_intent", "Quiere comprar")], { error: null, operations: [op] }, new Map([["v1", { orden, disputaDelBanco }]]));
+    const [tarjeta] = buscarElementos(chat.pintar(), Tarjeta);
+    const { pago } = tarjeta?.props as unknown as { pago: { props: { orden: object; disputaDelBanco: boolean } } };
+    assert.deepEqual([pago.props.orden, pago.props.disputaDelBanco], [orden, disputaDelBanco]);
+  }
+});
+
 test("el historial sabe que ventas llevan un pago: en esas no se confirma ni se rechaza por el camino de siempre", async () => {
   const chat = await abrirChat([], undefined, new Map([["con-orden", { orden: {} }], ["sin-orden", { orden: null }]]));
   const [historial] = buscarElementos(chat.pintar(), Historial);

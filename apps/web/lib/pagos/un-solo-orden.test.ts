@@ -48,7 +48,7 @@ async function tarjeta(estado: EstadoOrden, rol: "comprador" | "vendedor") {
     },
   });
   return legible(renderToStaticMarkup(createElement(OrdenPagoCard, {
-    orden, reclamo: null, rol, chatId: "c1", userId: rol === "comprador" ? COMPRADOR : VENDEDOR, onCambio: () => {},
+    orden, reclamo: null, disputaDelBanco: false, rol, chatId: "c1", userId: rol === "comprador" ? COMPRADOR : VENDEDOR, onCambio: () => {},
   })));
 }
 

@@ -39,11 +39,12 @@ export function PagosSinVentas({ chatId, userId, vuelta, onCambio }: PagosSinVen
   return (
     <section aria-label="Pagos de esta conversación" className="w-full max-w-sm space-y-2">
       <p className="text-sm text-fg-muted">Tus pagos de esta conversación siguen aquí.</p>
-      {pagos.map(({ orden, reclamo }) => (
+      {pagos.map(({ orden, reclamo, disputaDelBanco }) => (
         <OrdenPagoCard
           key={orden.id}
           orden={orden}
           reclamo={reclamo}
+          disputaDelBanco={disputaDelBanco}
           rol={orden.buyer_id === userId ? "comprador" : "vendedor"}
           chatId={chatId}
           userId={userId}

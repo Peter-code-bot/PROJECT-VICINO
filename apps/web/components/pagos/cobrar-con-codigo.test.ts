@@ -83,7 +83,7 @@ async function tarjetaPorCobrar() {
       monto_autorizado: 10_000, monto_capturado: 0, monto_reembolsado: 0, pagar_antes_de: FECHA, autorizada_at: FECHA,
       entregar_antes_de: FECHA, cobrada_at: null, reclamo_hasta: null, creada_at: FECHA, actualizada_at: "2099-12-23T02:21:00.000Z",
     } as OrdenPagoVista,
-    reclamo: null, rol: "vendedor" as const, chatId: "c1", userId: "s", onCambio: nada,
+    reclamo: null, disputaDelBanco: false, rol: "vendedor" as const, chatId: "c1", userId: "s", onCambio: nada,
   };
   const pantalla = pintor.montar(OrdenPagoCard, props);
   const adentro = () => (buscarElementos(pantalla.arbol(), "section")[0]?.props?.children as unknown[]).flat() as Array<{ type?: { name?: string }; props?: Record<string, unknown> } | false>;

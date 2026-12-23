@@ -1251,7 +1251,7 @@ export function ChatWindow({
                     accionesDeVentaOcultas={!!pago?.orden}
                     ofrecePago={ofrecePago(operation)}
                     pago={pago?.orden && rolPago
-                      ? <OrdenPagoCard orden={pago.orden} reclamo={pago.reclamo} rol={rolPago} chatId={chatId} userId={currentUserId} onCambio={refrescarPagos} />
+                      ? <OrdenPagoCard orden={pago.orden} reclamo={pago.reclamo} disputaDelBanco={pago.disputaDelBanco} rol={rolPago} chatId={chatId} userId={currentUserId} onCambio={refrescarPagos} />
                       : pago?.puedeOfrecer && operation.saleId
                         ? <BotonPagarAlRecibir saleId={operation.saleId} disabled={operations.isPending(operation) || !operations.ready} onCambio={refrescarPagos} />
                         : undefined} />;
