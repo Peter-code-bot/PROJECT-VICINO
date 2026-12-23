@@ -45,6 +45,11 @@ async function returnAfterSave(page, title = "Producto de prueba") {
   await page.getByRole("button", { name: "Volver", exact: true }).click();
   await profile(page);
 }
+/** El formulario de prueba no trae fotos: antes de publicar, pregunta. */
+async function publicarSinFoto(page) {
+  await page.getByRole("button", { name: "Publicar", exact: true }).click();
+  await page.getByRole("button", { name: "Publicar así", exact: true }).click();
+}
 for (const [engine, browserType] of motores({ chromium, webkit })) {
   const browser = await abrir(browserType);
   try {
@@ -71,7 +76,7 @@ for (const [engine, browserType] of motores({ chromium, webkit })) {
         await setup(page, "success", true);
         await page.getByRole("button", { name: "Reseñas" }).click();
         await page.getByRole("button", { name: "Abrir formulario", exact: true }).click();
-        await page.getByRole("button", { name: "Publicar", exact: true }).click();
+        await publicarSinFoto(page);
         await expect(page).toHaveURL(`${origin}/comida/producto-prueba?from=publication`);
         await page.reload();
         await returnAfterSave(page);
@@ -177,6 +182,7 @@ for (const [engine, browserType] of motores({ chromium, webkit })) {
         await setup(page, "slow", true);
         await page.getByRole("button", { name: "Abrir formulario", exact: true }).click();
         await page.getByRole("button", { name: "Publicar", exact: true }).evaluate(button => { button.click(); button.click(); });
+        await page.getByRole("button", { name: "Publicar así", exact: true }).evaluate(button => { button.click(); button.click(); });
         await returnAfterSave(page);
         expect((await state(page)).requests).toBe(1); expect((await state(page)).writes).toHaveLength(1);
       });
@@ -192,7 +198,7 @@ for (const [engine, browserType] of motores({ chromium, webkit })) {
       await run("atrás del navegador tras publicar no revive el formulario", async page => {
         await setup(page, "success", true);
         await page.getByRole("button", { name: "Abrir formulario", exact: true }).click();
-        await page.getByRole("button", { name: "Publicar", exact: true }).click();
+        await publicarSinFoto(page);
         await expect(page).toHaveURL(`${origin}/comida/producto-prueba?from=publication`);
         await page.goBack();
         await expect(page).toHaveURL(`${origin}/perfil`);

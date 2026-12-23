@@ -240,8 +240,9 @@ async function test() {
   });
   await run("sin sesión no crea ni edita", async () => {
     state.userId = null;
-    assert.equal((await invoke("createProduct", form(base))).redirect, "/login");
-    assert.equal((await invoke("updateProductFull", PRODUCT_ID, form({ descripcion: "", estado: "" }))).redirect, "/login");
+    // Al entrar se regresa a donde estaba, no al inicio.
+    assert.equal((await invoke("createProduct", form(base))).redirect, "/login?next=%2Fvender");
+    assert.equal((await invoke("updateProductFull", PRODUCT_ID, form({ descripcion: "", estado: "" }))).redirect, `/login?next=%2Fvender%2F${PRODUCT_ID}%2Feditar`);
     assert.equal(state.writes.length, 0);
   });
   // GEO-PUB-EXACT: precision de la ubicacion publica. La base deriva el punto

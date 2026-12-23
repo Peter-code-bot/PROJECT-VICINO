@@ -39,7 +39,10 @@ import { generateVideoThumbnail } from "@/lib/video-thumbnail";
 import { prepareProductImage } from "@/lib/media/prepare-product-image";
 import { prepareProductVideo } from "@/lib/media/prepare-product-video";
 import { readStoredMedia } from "@/lib/media/read-stored-media";
-import { MAX_PRODUCT_MEDIA, IMAGE_OUTPUT_MAX_BYTES, VIDEO_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
+import { MAX_PRODUCT_MEDIA, IMAGE_OUTPUT_MAX_BYTES, VIDEO_MAX_SECONDS, VIDEO_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
+import { conTope, esTope } from "@/lib/auth/con-tope";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { reportarError } from "@/lib/observability/reportar";
 import { traducirError } from "@/lib/errores/traducir";
 import { toast } from "sonner";
@@ -169,6 +172,19 @@ function laHora(hhmm: string): string {
 type ExistingMedia = { id: string; kind: "existing"; url: string; isVideo: boolean };
 type PendingMedia = { id: string; kind: "pending"; file: File; preview: string; isVideo: boolean; coverPreview?: string; };
 type MediaItem = ExistingMedia | PendingMedia;
+
+// Holgados para el archivo más pesado que se admite en una red lenta. Nada de esto se cancela: solo se deja de esperar.
+const TOPE_FOTO_MS = 90_000;
+const TOPE_VIDEO_MS = 240_000;
+const TOPE_GUARDAR_MS = 60_000;
+const TOPE_LIMPIEZA_MS = 10_000;
+
+/** Fotos y videos se cuentan aparte, y solo los que faltan por subir. */
+function avisoDeSubida(item: PendingMedia, porSubir: PendingMedia[]): string {
+  const nombre = item.isVideo ? "video" : "foto";
+  const iguales = porSubir.filter((otro) => otro.isVideo === item.isVideo);
+  return iguales.length > 1 ? `Subiendo ${nombre} ${iguales.indexOf(item) + 1} de ${iguales.length}` : `Subiendo ${nombre}`;
+}
 
 /** Item queued for cropping before being added to media[] */
 type CropQueueItem = { file: File; src: string; isVideo: boolean };
@@ -331,6 +347,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const idPublicacionRef = useRef<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [progreso, setProgreso] = useState("");
+  const [preguntaSinFoto, setPreguntaSinFoto] = useState(false);
+  const sinFotoRespondidaRef = useRef(false);
   const [tipoSeleccionado, setTipoSeleccionado] = useState<"producto" | "servicio">(
     initialValues?.tipo ?? "producto",
   );
@@ -392,6 +411,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const objectUrlsRef = useRef(new Set<string>());
   const uploadPathsRef = useRef(new Map<File, string>());
   const uploadedRef = useRef(new Map<File, string>());
+  /** Por ruta: subidas que vencieron su tope y siguen vivas. Se cumplen solo si terminan bien. */
+  const subidasTardiasRef = useRef(new Map<string, Promise<{ error: null }>>());
   const newPathsRef = useRef(new Set<string>());
   const uncertainSavePathsRef = useRef(new Set<string>());
   // Un envio sin respuesta pudo quedar guardado, y el tipo no cambia despues de publicar.
@@ -582,25 +603,60 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   async function cleanupNewUploads() {
     const paths = [...newPathsRef.current].filter(path => !uncertainSavePathsRef.current.has(path));
     if (!paths.length) return;
-    const { error } = await createClient().storage.from("product-media").remove(paths);
-    if (error) { console.warn("Could not clean new media uploads", error.message); return; }
-    paths.forEach(path => newPathsRef.current.delete(path));
-    for (const file of uploadedRef.current.keys()) {
-      const path = uploadPathsRef.current.get(file);
-      if (path && paths.includes(path)) uploadedRef.current.delete(file);
+    let confirmada = false;
+    try {
+      const { error } = await conTope(createClient().storage.from("product-media").remove(paths), TOPE_LIMPIEZA_MS);
+      if (error) console.warn("Could not clean new media uploads", error.message);
+      else confirmada = true;
+    } catch (error) { console.warn("Could not clean new media uploads", error); }
+    if (confirmada) paths.forEach(path => newPathsRef.current.delete(path));
+    paths.forEach(path => subidasTardiasRef.current.delete(path));
+    for (const [file, path] of [...uploadPathsRef.current]) {
+      if (!paths.includes(path)) continue;
+      uploadedRef.current.delete(file);
+      // Un borrado sin confirmar puede llegar tarde: el siguiente intento sube a otra ruta,
+      // para que no se lleve la foto ya publicada.
+      if (!confirmada) uploadPathsRef.current.delete(file);
     }
+  }
+
+  /** Sin portada también se publica: un fallo aquí no detiene el envío. */
+  async function subirPortada(video: File) {
+    const thumbPath = uploadPathsRef.current.get(video)?.replace(/\.[^.]+$/, "_thumb.jpg");
+    if (!thumbPath || newPathsRef.current.has(thumbPath)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const thumb = await Promise.race([
+        pendingThumbsRef.current.get(video) ?? Promise.resolve(null),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 8000); }),
+      ]);
+      if (thumb) {
+        const { error: thumbError } = await conTope(createClient().storage.from("product-media").upload(thumbPath, thumb, { contentType: "image/jpeg", cacheControl: CACHE_INMUTABLE }));
+        if (!thumbError) newPathsRef.current.add(thumbPath);
+        else console.warn("Video thumbnail upload failed", thumbError.message);
+      }
+    } catch (error) {
+      reportarError(error, { tags: { action: "productForm", step: "video_thumbnail" }, level: "warning" });
+    } finally { clearTimeout(timer); }
   }
 
   async function uploadMediaAndBuildGallery(): Promise<string[]> {
     setUploading(true);
     const bucket = createClient().storage.from("product-media");
     const finalUrls: string[] = [];
+    const porSubir = media.filter((item): item is PendingMedia => item.kind === "pending" && !uploadedRef.current.has(item.file));
+    let vencioUnaSubida = false;
     try {
       // Sequential upload bounds memory/network pressure and lets cleanup wait for every completed write.
       for (const item of media) {
         if (item.kind === "existing") { finalUrls.push(item.url); continue; }
         const cached = uploadedRef.current.get(item.file);
-        if (cached) { finalUrls.push(cached); continue; }
+        if (cached) {
+          // Si terminó después del tope, su portada quedó pendiente.
+          if (item.isVideo) await subirPortada(item.file);
+          finalUrls.push(cached);
+          continue;
+        }
         const limit = item.isVideo ? VIDEO_OUTPUT_MAX_BYTES : IMAGE_OUTPUT_MAX_BYTES;
         if (item.file.size > limit) throw new Error("El archivo preparado supera el límite de publicación. Vuelve a seleccionarlo.");
         let path = uploadPathsRef.current.get(item.file);
@@ -609,14 +665,31 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           path = `${userId}/${crypto.randomUUID()}.${extension}`;
           uploadPathsRef.current.set(item.file, path);
         }
+        setProgreso(avisoDeSubida(item, porSubir));
+        const tope = item.isVideo ? TOPE_VIDEO_MS : TOPE_FOTO_MS;
+        const { data } = bucket.getPublicUrl(path);
+        const anotar = () => {
+          newPathsRef.current.add(path);
+          uploadedRef.current.set(item.file, data.publicUrl);
+        };
         // Storage deliberately grants no UPDATE. Recover a lost response by
         // comparing bytes at this File's UUID; never overwrite an existing object.
-        const { error: uploadError } = await bucket.upload(path, item.file, { cacheControl: CACHE_INMUTABLE, contentType: item.file.type });
+        const subida = bucket.upload(path, item.file, { cacheControl: CACHE_INMUTABLE, contentType: item.file.type });
+        const tardia = subidasTardiasRef.current.get(path);
+        const { error: uploadError } = await conTope(tardia ? Promise.race([subida, tardia]) : subida, tope).catch((err: unknown) => {
+          if (!esTope(err)) throw err;
+          vencioUnaSubida = true;
+          // La petición no se puede cancelar. Si termina bien después, el reintento no la sube otra vez.
+          const termina = new Promise<{ error: null }>((bien) => {
+            void subida.then(({ error }) => { if (!error) { anotar(); bien({ error: null }); } }, () => {});
+          });
+          subidasTardiasRef.current.set(path, tardia ? Promise.race([tardia, termina]) : termina);
+          throw new Error(`${item.isVideo ? "Un video" : "Una foto"} tardó demasiado en subir. Revisa tu conexión y vuelve a tocar «${mode === "edit" ? "Guardar" : "Publicar"}»: lo que escribiste y tus fotos siguen aquí.`);
+        });
         if (uploadError) {
           const duplicate = uploadError.statusCode === "409" || uploadError.statusCode === "400" && /already exists/i.test(uploadError.message);
           if (!duplicate) throw new Error("No pudimos subir uno de los archivos. Inténtalo de nuevo.");
-          const { data: previous } = bucket.getPublicUrl(path);
-          const stored = await readStoredMedia(previous.publicUrl, limit);
+          const stored = await readStoredMedia(data.publicUrl, limit, fetch, tope);
           const [expected, actual] = await Promise.all([
             crypto.subtle.digest("SHA-256", await item.file.arrayBuffer()),
             crypto.subtle.digest("SHA-256", await stored.arrayBuffer()),
@@ -625,31 +698,15 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             throw new Error("El archivo guardado no coincide. Vuelve a seleccionar la foto o video.");
           }
         }
-        newPathsRef.current.add(path);
-        const { data } = bucket.getPublicUrl(path);
-        uploadedRef.current.set(item.file, data.publicUrl);
+        anotar();
         finalUrls.push(data.publicUrl);
-        if (item.isVideo) {
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          try {
-            const thumb = await Promise.race([
-              pendingThumbsRef.current.get(item.file) ?? Promise.resolve(null),
-              new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 8000); }),
-            ]);
-            if (thumb) {
-              const thumbPath = path.replace(/\.[^.]+$/, "_thumb.jpg");
-              const { error: thumbError } = await bucket.upload(thumbPath, thumb, { contentType: "image/jpeg", cacheControl: CACHE_INMUTABLE });
-              if (!thumbError) newPathsRef.current.add(thumbPath);
-              else console.warn("Video thumbnail upload failed", thumbError.message);
-            }
-          } catch (error) {
-            reportarError(error, { tags: { action: "productForm", step: "video_thumbnail" }, level: "warning" });
-          } finally { clearTimeout(timer); }
-        }
+        if (item.isVideo) await subirPortada(item.file);
       }
       return finalUrls;
     } catch (error) {
-      await cleanupNewUploads();
+      setProgreso("");
+      // Con una subida lenta, lo que ya llegó se queda: el reintento sigue desde ahí.
+      if (!vencioUnaSubida) await cleanupNewUploads();
       throw error;
     } finally { setUploading(false); }
   }
@@ -701,11 +758,22 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     return null;
   }
 
+  function liberarEnvio() {
+    setLoading(false);
+    setProgreso("");
+    submittingRef.current = false;
+  }
+
   async function handleSubmit(formData: FormData) {
     if (submittingRef.current || preparationRef.current || cropperOpen) return;
     const validationError = validarAntesDeEnviar() ?? rechazoDeLosCampos(formData, mode);
     if (validationError) {
       setError(validationError);
+      setLoading(false);
+      return;
+    }
+    if (mode === "create" && media.length === 0 && !sinFotoRespondidaRef.current) {
+      setPreguntaSinFoto(true);
       setLoading(false);
       return;
     }
@@ -719,6 +787,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     let saveStarted = false;
     try {
       const finalUrls = await uploadMediaAndBuildGallery();
+      setProgreso("Guardando…");
       formData.set("imagen_principal", finalUrls[0] ?? "");
       formData.set("galeria_imagenes", JSON.stringify(finalUrls));
 
@@ -733,12 +802,11 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         formData.set("removed_urls", JSON.stringify(removedUrls));
 
         saveStarted = true;
-        const result = await updateProductFull(initialValues.id, formData);
+        const result = await conTope(updateProductFull(initialValues.id, formData), TOPE_GUARDAR_MS);
         if (result?.error) {
           await cleanupNewUploads();
           setError(result.error);
-          setLoading(false);
-          submittingRef.current = false;
+          liberarEnvio();
         }
         // El guardado confirmado vuelve al perfil con la cuadricula visible.
       } else {
@@ -749,12 +817,11 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         idPublicacionRef.current ??= crypto.randomUUID();
         formData.set("publicacion_id", idPublicacionRef.current);
         saveStarted = true;
-        const result = await createProduct(formData);
+        const result = await conTope(createProduct(formData), TOPE_GUARDAR_MS);
         if (result?.error) {
           await cleanupNewUploads();
           setError(result.error);
-          setLoading(false);
-          submittingRef.current = false;
+          liberarEnvio();
         }
       }
     } catch (err) {
@@ -766,7 +833,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           ? OTRA_VERSION.editar
           : respuestaPerdida ? OTRA_VERSION.crearConDuda : OTRA_VERSION.crear);
       } else if (saveStarted) {
-        // A lost action response may hide a committed row. Preserve its files across later retries too.
+        // A lost or late action response may hide a committed row. Preserve its files across later retries too.
         newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
         setRespuestaPerdida(true);
         setError(mode === "edit"
@@ -775,8 +842,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       } else {
         setError(traducirError(err, "No se pudo guardar la publicación. Revisa tu conexión e intenta de nuevo.", (e) => reportarError(e, { tags: { action: "productForm", step: "submit" } })));
       }
-      setLoading(false);
-      submittingRef.current = false;
+      liberarEnvio();
     }
   }
 
@@ -790,7 +856,22 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
    */
   function enviarFormulario(form: HTMLFormElement) {
     const formData = new FormData(form);
-    startTransition(async () => { await handleSubmit(formData); });
+    startTransition(async () => {
+      // Lo que cambia antes del primer await no se pinta hasta que termina la transición entera.
+      await null;
+      await handleSubmit(formData);
+    });
+  }
+
+  function responderSinFoto(publicar: boolean) {
+    sinFotoRespondidaRef.current = true;
+    setPreguntaSinFoto(false);
+    if (!publicar) {
+      openMediaPicker();
+    } else if (formRef.current) {
+      setLoading(true);
+      enviarFormulario(formRef.current);
+    }
   }
 
   const isEdit = mode === "edit";
@@ -889,6 +970,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             )}
           </button>
         </div>
+        {/* Al editar, el botón ya dice «Guardando…»: ahí solo se anuncia. */}
+        <p role="status" className={progreso && (uploading || !isEdit) ? "mt-2 text-right text-sm text-[color:var(--fg-muted)]" : "sr-only"}>
+          {progreso}
+        </p>
         {error && (
           <div role="alert" className="mt-3 rounded-xl bg-[rgba(255,59,48,0.10)] p-4 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.30)]">
             <p className="flex items-center gap-2 font-semibold">
@@ -1491,6 +1576,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <label className="text-sm font-medium text-foreground/80">
           Fotos y videos
         </label>
+        <p className="text-xs text-muted-foreground">
+          {`Hasta ${MAX_PRODUCT_MEDIA} fotos y videos en total. Cada video, de máximo ${VIDEO_MAX_SECONDS} segundos.`}
+        </p>
         <p role="status" className={mediaLimitExceeded ? "text-sm text-muted-foreground" : "sr-only"}>
           {mediaLimitExceeded && `Máximo ${MAX_PRODUCT_MEDIA} archivos entre fotos y videos`}
         </p>
@@ -1546,6 +1634,19 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         onCropComplete={handleCropResult}
       />
     </form>
+
+      <Dialog open={preguntaSinFoto} onOpenChange={setPreguntaSinFoto}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-sm" showClose={false}>
+          <DialogHeader>
+            <DialogTitle>¿Publicar sin foto?</DialogTitle>
+            <DialogDescription>También puedes agregarla después, al editar tu publicación.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="secondary" size="lg" onClick={() => responderSinFoto(true)}>Publicar así</Button>
+            <Button type="button" size="lg" onClick={() => responderSinFoto(false)}>Agregar foto</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

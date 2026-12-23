@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { revalidatePath } from "@/lib/revalidate-session";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { loginPara } from "@/lib/auth/acceso-invitado";
 import { createProductSchema, updateProductSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
@@ -206,7 +207,7 @@ export async function createProduct(formData: FormData) {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect("/login");
+    redirect(loginPara("/vender"));
   }
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
@@ -454,7 +455,7 @@ export async function updateProductFull(
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect("/login");
+    redirect(loginPara(`/vender/${id}/editar`));
   }
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);

@@ -14,7 +14,8 @@ import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 const VALORES = {
   id: "p1", titulo: "Pan de prueba", descripcion: "", precio: 25, tipo: "producto", tipo_entrega: "punto_encuentro",
   categories: [{ slug: "comida", is_primary: true }], ubicacion: "Zona de prueba", ubicacion_lat: 19.04, ubicacion_lng: -98.21,
-  galeria_imagenes: [],
+  // Con una foto: sin ninguna, antes de publicar se pregunta.
+  galeria_imagenes: ["https://proyecto.invalid/pan.jpg"],
 };
 
 const cortada = () => new TypeError("Failed to fetch");
@@ -45,7 +46,7 @@ async function montar(mode: "create" | "edit", fallos: Array<() => Error> = []) 
       "./actions": { createProduct: sinRespuesta, updateProductFull: (_id: string, formData: FormData) => sinRespuesta(formData) },
     },
     aislarEntrada: {
-      reales: ["@vicino/shared", "@/lib/accion-de-otra-version", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
+      reales: ["@vicino/shared", "@/lib/accion-de-otra-version", "@/lib/auth/con-tope", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
     },
     globales: {
       FormData: class { constructor() { return new FormData(); } },
