@@ -3,7 +3,7 @@
 import { CACHE_INMUTABLE } from "@/lib/storage/cache";
 import { useState, useEffect, useRef, startTransition } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { CATEGORIES, createPurchaseRequestSchema, type CreatePurchaseRequestInput } from "@vicino/shared";
+import { buscarCategorias, CATEGORIES, createPurchaseRequestSchema, TITULO_DE_SOLICITUD_MAXIMO, type CreatePurchaseRequestInput } from "@vicino/shared";
 import { createPurchaseRequest } from "@/app/actions/purchase-request";
 import {
   X,
@@ -25,6 +25,8 @@ const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr
 interface CreateRequestDrawerProps {
   onClose: () => void;
   onCreated: () => void;
+  /** Lo que se buscó y no se encontró. */
+  tituloInicial?: string;
 }
 
 interface CategorySelection {
@@ -51,15 +53,22 @@ function readPendingRequest(userId: string): PendingRequest | null {
   } catch { return null; }
 }
 
+/** La categoría de lo escrito, si cae en una sola. Con varias, o con ninguna, la elige la persona. */
+function categoriaUnica(texto: string): CategorySelection[] {
+  const halladas = texto.trim() ? buscarCategorias(texto) : [];
+  return halladas.length === 1 ? halladas.map(({ slug, name }) => ({ slug, nombre: name })) : [];
+}
+
 export function CreateRequestDrawer({
   onClose,
   onCreated,
+  tituloInicial = "",
 }: CreateRequestDrawerProps) {
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(tituloInicial);
   const [description, setDescription] = useState("");
   const [budget, setBudget] = useState("");
   const [expiryHours, setExpiryHours] = useState<number>(72);
-  const [categories, setCategories] = useState<CategorySelection[]>([]);
+  const [categories, setCategories] = useState<CategorySelection[]>(() => categoriaUnica(tituloInicial));
   const [categorySearch, setCategorySearch] = useState("");
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -216,7 +225,8 @@ export function CreateRequestDrawer({
 
   if (!mounted) return null;
 
-  const visibleCategories = CATEGORIES.filter((c) => !c.hidden_in_form);
+  // El mismo buscador que el formulario de publicar: quien pide algo tampoco escribe el nombre del cajon.
+  const categoriasEncontradas = buscarCategorias(categorySearch);
 
   return createPortal(
     // El cromo nativo de iOS (CromoNativo.swift) se oculta solo con [data-modal-open="true"] o aria-modal; sin marca, la tab bar de vidrio quedaba encima (P0 26-sep).
@@ -263,7 +273,7 @@ export function CreateRequestDrawer({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ej: Busco técnico para lavadora"
-              maxLength={100}
+              maxLength={TITULO_DE_SOLICITUD_MAXIMO}
               className="w-full rounded-xl bg-background border border-input px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-2 focus:ring-primary/20 transition-all"
             />
           </div>
@@ -370,19 +380,8 @@ export function CreateRequestDrawer({
                         : type === "servicio"
                           ? "Servicios"
                           : "Otros";
-                    const cats = visibleCategories.filter(
-                      (c) =>
-                        c.type === type &&
-                        !categories.some((sel) => sel.slug === c.slug) &&
-                        // Mismo criterio que el formulario de publicar: se
-                        // busca en el nombre Y en los ejemplos, porque quien
-                        // pide algo tampoco escribe el nombre del cajon.
-                        (c.name
-                          .toLowerCase()
-                          .includes(categorySearch.toLowerCase()) ||
-                          c.ejemplos
-                            .toLowerCase()
-                            .includes(categorySearch.toLowerCase()))
+                    const cats = categoriasEncontradas.filter(
+                      (c) => c.type === type && !categories.some((sel) => sel.slug === c.slug),
                     );
                     if (cats.length === 0) return null;
                     return (

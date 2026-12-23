@@ -3,6 +3,7 @@
 import { useRef, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { BotonDeConfirmar } from "@/components/ui/boton-de-confirmar";
 
 /** Confirmación deliberada: foco inicial en Cancelar, Escape y retorno del foco. */
 export function ConfirmacionCuenta({ open, onClose, titulo, descripcion, confirmar, cancelar = "Cancelar", botones = "md", pendiente, onConfirmar, children, restaurarFoco }: {
@@ -40,7 +41,7 @@ export function ConfirmacionCuenta({ open, onClose, titulo, descripcion, confirm
         {children}
         <DialogFooter>
           <Button ref={cancelarRef} type="button" variant="secondary" size={botones} disabled={pendiente} onClick={onClose}>{cancelar}</Button>
-          <Button type="button" variant="danger" size={botones} loading={pendiente} disabled={pendiente} onClick={onConfirmar}>{confirmar}</Button>
+          <BotonDeConfirmar size={botones} loading={pendiente} onClick={onConfirmar}>{confirmar}</BotonDeConfirmar>
         </DialogFooter>
       </DialogContent>
     </Dialog>

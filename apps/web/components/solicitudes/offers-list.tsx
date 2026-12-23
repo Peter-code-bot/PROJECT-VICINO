@@ -373,8 +373,8 @@ export function OffersList({
                     {offer.message_offer}
                   </p>
 
-                  {/* Owner action: chat con el mensaje ya escrito */}
-                  {isOwner && isOpen && (
+                  {/* Owner action: chat con el mensaje ya escrito. También cerrada: cerrarla no se deshace. */}
+                  {isOwner && (
                     <Link
                       {...enlaceAlChat({ vendedorId: offer.seller_id, texto: mensajeSobreLaOferta(requestTitle, offer) })}
                       data-interaccion-control="aceptar_y_chatear"

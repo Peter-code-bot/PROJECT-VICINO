@@ -21,8 +21,8 @@ export function requiereSesion(ruta: string): boolean {
       const feeds = url.searchParams.getAll("feed");
       const tabs = url.searchParams.getAll("tab");
       // Solicitudes y comunidades tienen previews nacionales propios. Los
-      // filtros, Siguiendo y Mis comunidades siguen siendo de la cuenta.
-      return url.searchParams.getAll("cats").some(Boolean) || feeds.length > 1 || tabs.length > 1 ||
+      // filtros, Siguiendo, Mis comunidades y pedir algo siguen siendo de la cuenta.
+      return url.searchParams.getAll("cats").some(Boolean) || url.searchParams.has("pedir") || feeds.length > 1 || tabs.length > 1 ||
         feeds.some(feed => !["", "parati", "solicitudes", "comunidades"].includes(feed)) ||
         tabs.some(tab => !["", "muro", "descubrir"].includes(tab));
     }

@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { cookies } from "next/headers";
 import { ProductCard } from "@/components/product/product-card";
 import { SearchFilters } from "./search-filters";
-import { CATEGORIES, normalizeCardCategories } from "@vicino/shared";
+import { SinResultados } from "@/components/buscar/sin-resultados";
+import { buscarCategorias, CATEGORIES, normalizeCardCategories } from "@vicino/shared";
 import type { TrustLevel } from "@vicino/shared";
 import { ChevronLeft, ChevronRight, Star, ShieldCheck } from "lucide-react";
 import { parseRadiusCookie } from "@/lib/geo/radius";
@@ -476,6 +477,9 @@ export default async function SearchPage({ searchParams }: Props) {
     ? CATEGORIES.find((c) => c.slug === params.category)?.name
     : null;
 
+  const escrito = typeof params.q === "string" ? params.q.trim() : "";
+  const conFiltros = Boolean(params.category || params.tipo || params.price_min || params.price_max || ubicacionDeUrl);
+
   // Build pagination URL helper
   function pageUrl(page: number) {
     const p = new URLSearchParams();
@@ -616,17 +620,14 @@ export default async function SearchPage({ searchParams }: Props) {
           })}
         </div>
       ) : (
-        <div role="status" aria-live="polite" className="space-y-2 py-16 text-center">
-          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-[color:var(--brand-tint)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
-            <span className="text-3xl">🔍</span>
-          </div>
-          <p className="font-heading text-base font-semibold text-[color:var(--fg)]">
-            No se encontraron resultados
-          </p>
-          <p className="text-sm text-[color:var(--fg-muted)]">
-            Intenta con otros términos o filtros
-          </p>
-        </div>
+        <SinResultados
+          texto={escrito}
+          radio={userLocation ? validRadius : null}
+          sinFiltros={conFiltros ? (escrito ? `/buscar?${new URLSearchParams({ q: escrito })}` : "/buscar") : null}
+          primeraPagina={currentPage > 1 ? pageUrl(1) : null}
+          sePuedePedir={escrito.length >= 3 && topUsers.length === 0}
+          categorias={escrito ? buscarCategorias(escrito).slice(0, 2).map(({ slug, name }) => ({ slug, nombre: name })) : []}
+        />
       )}
 
       {/* Pagination */}

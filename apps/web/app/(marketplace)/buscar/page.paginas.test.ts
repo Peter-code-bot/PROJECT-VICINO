@@ -7,8 +7,11 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
 import { crearSupabaseFalso, type Fila, type OpcionesSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
+
+/** Lo que se enseña cuando no salió nada: aquí solo importa qué recibe; lo que pinta está en sin-resultados.test.ts. */
+const SinResultados = () => null;
 
 type Pagina = { default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
 
@@ -31,6 +34,7 @@ async function buscar(params: Record<string, string>, base: Omit<OpcionesSupabas
       "next/headers": { cookies: async () => ({ get: (n: string) => (conUbicacion && n === "vicino_location" ? { value: "19.0437,-98.1987" } : undefined) }) },
       "@/lib/supabase/server": { createClient: async () => cliente },
       "@/lib/session-auth": { usuarioOInvitado: async () => null },
+      "@/components/buscar/sin-resultados": { SinResultados },
       "@/lib/university-data": { getViewerUniversity: async () => null, getUniversitySellerIds: async () => [] },
     },
     aislarEntrada: { reales: REALES },
@@ -48,7 +52,7 @@ async function buscar(params: Record<string, string>, base: Omit<OpcionesSupabas
     fallos: buscarPorProp(pantalla, "section", "los resultados de búsqueda").length,
     tarjetas: buscarPorProp(pantalla, "metricSurface", params.category ? "categoria" : "buscar").map(({ id }) => id),
     vendedores: buscarPorProp(pantalla, "size", "md").map(({ name }) => name),
-    pantalla: JSON.stringify(pantalla),
+    vacio: buscarElementos(pantalla, SinResultados)[0]?.props,
   };
 }
 
@@ -98,9 +102,34 @@ test("los vendedores que coinciden salen siempre en el mismo orden, primero quie
 const MAS_ALLA = { status: 416, body: { code: "PGRST103", details: "An offset of 180 was requested, but there are only 5 rows.", hint: null, message: "Requested range not satisfiable" } };
 
 test("una página más allá del total dice que no hay resultados, no que algo falló", async () => {
-  const { fallos, avisos, pantalla } = await buscar({ page: "10" }, { errores: { products_services: MAS_ALLA } });
+  const { fallos, avisos, vacio } = await buscar({ page: "10", q: "pan" }, { errores: { products_services: MAS_ALLA } });
   assert.deepEqual({ fallos, avisos }, { fallos: 0, avisos: 0 });
-  assert.match(pantalla, /No se encontraron resultados/);
+  assert.equal(vacio?.primeraPagina, "/buscar?q=pan");
+});
+
+test("sin resultados se puede pedir, y se dice dónde suele estar", async () => {
+  const { vacio } = await buscar({ q: " plomero " }, { tablas: { products_services: [], profiles: [] } });
+  assert.deepEqual(vacio, {
+    texto: "plomero", radio: null, sinFiltros: null, primeraPagina: null, sePuedePedir: true,
+    categorias: [{ slug: "servicios-hogar", nombre: "Servicios del Hogar" }],
+  });
+});
+
+test("sin resultados con zona y filtros: dice hasta dónde se buscó, y quitar los filtros conserva lo escrito", async () => {
+  const { vacio } = await buscar({ q: "a & b", tipo: "servicio", price_max: "100" },
+    { tablas: { products_services: [], profiles: [] }, rpc: { search_nearby_products_v4: () => ({ status: 200, body: [] }) } }, true);
+  assert.equal(vacio?.radio, 10_000);
+  assert.equal(vacio?.sinFiltros, "/buscar?q=a+%26+b");
+});
+
+test("el nombre de alguien, o una o dos letras, no se ofrecen para pedir", async () => {
+  assert.equal((await buscar({ q: "ana" }, { tablas: { products_services: [], profiles: [vendedor("ana-1")] } })).vacio?.sePuedePedir, false);
+  assert.equal((await buscar({ q: "tv" }, { tablas: { products_services: [], profiles: [] } })).vacio?.sePuedePedir, false);
+});
+
+test("una categoría vacía sin nada escrito no propone buscar otra vez", async () => {
+  const { vacio } = await buscar({ category: "comida" }, { tablas: { products_services: [], categories: [{ id: "c1", activo: true }], product_categories: [] } });
+  assert.deepEqual(vacio, { texto: "", radio: null, sinFiltros: "/buscar", primeraPagina: null, sePuedePedir: false, categorias: [] });
 });
 
 test("un fallo de verdad se sigue diciendo", async () => {

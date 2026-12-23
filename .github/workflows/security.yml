@@ -647,6 +647,11 @@ jobs:
       - name: Editar una oferta pide lo mismo que hacerla
         run: pnpm exec tsx scripts/test-editar-oferta-sql.ts
 
+      # Cerrar una solicitud no trae migracion: se apoya en las reglas que ya habia. Solo su
+      # duena la cierra, deja de recibir ofertas y de salir en Inicio, y las recibidas se quedan.
+      - name: Solo su duena cierra una solicitud
+        run: pnpm exec tsx scripts/test-cerrar-solicitud-sql.ts
+
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos
       # scripts es node:test; cada uno sale distinto de 0 al primer fallo. Las

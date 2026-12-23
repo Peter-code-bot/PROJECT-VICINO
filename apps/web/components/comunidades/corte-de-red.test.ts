@@ -542,10 +542,10 @@ async function miembros(acciones: Record<string, unknown>) {
 test("miembros: si se corta «Sacar», nadie sale de la lista y el dialogo se puede cerrar", async () => {
   const seccion = await miembros({ expulsarMiembro: cortada });
   await seccion.tocar("Sacar a Ana");
-  seccion.uno("variant", "danger").onClick?.();
+  seccion.uno("children", "Sacar").onClick?.();
   await reposo();
   assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SE_PUEDE_REPETIR]]);
-  assert.equal(seccion.uno("variant", "danger").loading, false);
+  assert.equal(seccion.uno("children", "Sacar").loading, false);
   assert.equal(seccion.uno("variant", "secondary").disabled, false, "«Cancelar» vuelve a servir");
   assert.deepEqual(seccion.quitadas, []);
 });
@@ -566,7 +566,7 @@ for (const [caso, vetar, aviso] of [
     });
     await seccion.tocar("Sacar a Ana");
     if (!vetar) (seccion.uno("type", "checkbox") as { onChange: (e: unknown) => void }).onChange({ target: { checked: false } });
-    seccion.uno("variant", "danger").onClick?.();
+    seccion.uno("children", "Sacar").onClick?.();
     await reposo();
     assert.deepEqual(seccion.quitadas, ["ana"]);
     assert.deepEqual(seccion.avisos, [["nota", aviso]]);
@@ -579,7 +579,7 @@ test("miembros: cualquier otro motivo al sacar se queda en el dialogo y no quita
   const motivo = "Un moderador solo puede sacar a miembros.";
   const seccion = await miembros({ expulsarMiembro: async () => ({ error: motivo }) });
   await seccion.tocar("Sacar a Ana");
-  seccion.uno("variant", "danger").onClick?.();
+  seccion.uno("children", "Sacar").onClick?.();
   await reposo();
   assert.deepEqual(seccion.quitadas, []);
   assert.deepEqual(seccion.avisos, [["mal", motivo]]);
@@ -675,7 +675,7 @@ test("miembros e invitar: desde una pagina de la version anterior, el aviso no i
   await conMiembros.tocar("Quitar veto a Beto");
   await reposo();
   await conMiembros.tocar("Sacar a Ana");
-  conMiembros.uno("variant", "danger").onClick?.();
+  conMiembros.uno("children", "Sacar").onClick?.();
   await reposo();
   assert.deepEqual(conMiembros.avisos, [AVISO_DE_OTRA_VERSION, AVISO_DE_OTRA_VERSION]);
 

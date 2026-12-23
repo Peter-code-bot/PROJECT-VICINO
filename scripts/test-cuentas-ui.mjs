@@ -399,6 +399,29 @@ try {
         assert.equal(await page.evaluate(() => window.__read().length), 0);
         assert.deepEqual(api.filter(r => r.path.endsWith('/logout')).map(r => [r.user, r.scope]), [[sessions[1].user.id, 'local'], [sessions[0].user.id, 'global']]);
       });
+      await run('double-tap-never-confirms', engine, async (page, api) => {
+        await openSettings(page);
+        const trigger = page.getByRole('button', { name: 'Salir de todas las cuentas', exact: true });
+        const dialog = page.getByRole('dialog', { name: '¿Salir de todas las cuentas?', exact: true });
+        const confirm = dialog.getByRole('button', { name: 'Confirmar salir de todas las cuentas', exact: true });
+        const middle = async locator => { const box = await locator.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
+        await trigger.click(); await expect(dialog).toBeVisible();
+        const red = await middle(confirm);
+        await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click(); await expect(dialog).toBeHidden();
+        for (const gap of [80, 200, 350]) {
+          await trigger.scrollIntoViewIfNeeded();
+          const start = await middle(trigger);
+          await page.touchscreen.tap(...start); await page.waitForTimeout(gap); await page.touchscreen.tap(...red);
+          await page.waitForTimeout(250);
+          assert.equal(api.some(r => r.path.endsWith('/logout')), false, 'confirmed ' + gap + ' ms after opening');
+          await expect(dialog).toBeVisible();
+          await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click(); await expect(dialog).toBeHidden();
+        }
+        // Read first, then a tap in the same place does confirm.
+        await page.touchscreen.tap(...await middle(trigger)); await expect(confirm).toBeEnabled();
+        await page.touchscreen.tap(...red);
+        await expect(page).toHaveURL(/\/login$/);
+      });
       await run('logout-partial-failure', engine, async (page, api) => {
         await openSettings(page);
         await page.getByRole('button', { name: 'Salir de todas las cuentas', exact: true }).click();
