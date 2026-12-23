@@ -4,8 +4,9 @@ import * as Sentry from "@sentry/nextjs";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/server";
-import { Clock, MessageSquare } from "lucide-react";
+import { Clock, ImageOff, MessageSquare } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { OffersList } from "@/components/solicitudes/offers-list";
 import { safeRequestReturn } from "@/lib/solicitudes/request-navigation";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
@@ -249,12 +250,18 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
         {request.image_url ? (
           <div className="relative mb-6">
             <div className="relative w-full aspect-video rounded-2xl overflow-hidden">
-              <Image
+              <FotoPublicacion
                 src={request.image_url}
                 alt={request.title}
                 fill
                 className="object-cover"
                 sizes="(max-width: 768px) 100vw, 672px"
+                hueco={
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted text-muted-foreground">
+                    <ImageOff className="h-8 w-8 opacity-60" aria-hidden />
+                    <span className="text-sm">Foto no disponible</span>
+                  </div>
+                }
               />
             </div>
             {catList.length > 0 && (

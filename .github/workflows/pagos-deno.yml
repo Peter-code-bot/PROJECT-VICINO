@@ -1,0 +1,46 @@
+name: Pruebas de pagos en Deno
+
+# Las Edge Functions corren en Deno. Aqui sus pruebas corren en ese mismo motor,
+# y no solo en Node: la del proveedor de pagos importa su SDK con `npm:` y en
+# Node no carga. Todo es falso: sin red, sin base y sin secretos.
+#
+# Deno va fijo en la version con la que se prueba en local:
+#   deno test --no-lock --node-modules-dir=none --allow-env --allow-read supabase/functions/
+#
+# De recordatorios.test.ts aqui solo corre la primera parte: la que arma index.ts
+# necesita Node, y corre completa en security.yml.
+#
+# Una prueba nueva entra sola si su nombre termina en .test.ts.
+
+on:
+  pull_request:
+    branches: [master, design]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pagos-deno-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  deno:
+    name: Edge Functions en Deno
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.9.8
+
+      # Las funciones corren en UTC, y una de las pruebas lo exige.
+      - name: Pruebas de supabase/functions
+        env:
+          TZ: UTC
+        run: deno test --no-lock --node-modules-dir=none --allow-env --allow-read supabase/functions/

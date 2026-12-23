@@ -10,7 +10,7 @@ import {
   transporteConSaneoDeReplay,
 } from "./lib/observability/saneo-replay";
 import { alQuedarLibre, telefonoModesto } from "./lib/observability/cuando-grabar";
-import { rutaSinReplay } from "./lib/observability/rutas-sin-replay";
+import { frenarReplayHacia, recordarGrabacion, sePuedeGrabar } from "./lib/observability/freno-de-replay";
 import { sanitizeBodySupabase } from "./lib/observability/saneo-supabase";
 import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./lib/observability/saneo-ubicacion";
 
@@ -149,6 +149,8 @@ export function onRouterTransitionStart(url: string, navigationType: "push" | "r
   if (isCapacitor) {
     empezarRutaNativa(url, window.location.pathname);
   } else {
+    // Antes que nada: hacia /pagar la grabacion se detiene aqui, no al pintar esa pagina.
+    frenarReplayHacia(url);
     Sentry.captureRouterTransitionStart(url, navigationType);
   }
 }
@@ -168,14 +170,16 @@ export function onRouterTransitionStart(url: string, navigationType: "push" | "r
 async function cargarReplay(): Promise<void> {
   try {
     const { replayIntegration } = await import("@sentry/nextjs");
-    // Pago al recibir, B15. Va aqui y no antes: mientras tanto pudo cambiar de pantalla.
-    if (rutaSinReplay(window.location.pathname)) return;
+    // Pago al recibir, B15. Va aqui y no antes: mientras tanto pudo cambiar de pantalla, o ir a medio camino.
+    if (!sePuedeGrabar()) return;
     // Marketplace data is PII-heavy (names, addresses, prices, messages).
     // Keep aggressive defaults — D4 in the integration plan. Ademas:
     // beforeAddRecordingEvent limpia los spans y migas propios de Replay, sin
     // cabeceras ni cuerpos de red, y sin compresion del SDK para que el
     // transporte pueda limpiar la grabacion (opcionesDeReplay).
-    Sentry.addIntegration(replayIntegration(opcionesDeReplay()));
+    const grabacion = replayIntegration(opcionesDeReplay());
+    recordarGrabacion(grabacion);
+    Sentry.addIntegration(grabacion);
   } catch {
     // Sin Replay los errores se siguen reportando; no vale la pena tirar nada.
   }

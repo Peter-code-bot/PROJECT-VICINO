@@ -349,12 +349,19 @@ async function main() {
   {
     const caso = "6b espera larga con revisiones";
     const { contexto, pagina, consola, peticiones, fuera } = await abrir({ postgrest: CAIDA, reloj: true });
-    await hasta(async () => peticiones.length >= 1);
+    // El reloj no se adelanta hasta que la pagina leyo el fallo (sale en la consola)
+    // y programo su reintento. Con que la peticion haya salido no basta: en una
+    // maquina lenta el adelanto no alcanza ese reintento, y el siguiente lo dispara
+    // y en el mismo salto le vence su limite de tiempo, sin llegar a pedir nada.
+    const falloLeido = async (cuantos) => {
+      await hasta(async () => consola.length >= cuantos);
+      await espera(300);
+    };
+    await falloLeido(1);
     for (const [paso, ms] of [[2, 30_000], [3, 60_000], [4, 120_000]]) {
       await pagina.clock.runFor(ms + 50);
-      await hasta(async () => peticiones.length >= paso);
+      await falloLeido(paso);
     }
-    await espera(300);
     const antes = peticiones.length; // 4; la siguiente espera es de 5 min
     await pagina.clock.runFor(100_000); // quedan ~200 s: espera larga
     await subirRevision(pagina, 3);
