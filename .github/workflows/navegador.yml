@@ -144,6 +144,7 @@ jobs:
               scripts/test-cuentas-ui.mjs
               scripts/test-borrar-cuenta-ui.mjs
               scripts/test-confirmacion-cuenta-ui.mjs
+              scripts/test-mis-redes-ui.mjs
               scripts/test-onboarding-vendedor.ts
               scripts/test-onboarding-next-navigation.mjs
               scripts/test-challenger2-adversarial.mjs

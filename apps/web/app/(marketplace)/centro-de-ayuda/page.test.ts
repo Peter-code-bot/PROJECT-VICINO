@@ -58,7 +58,7 @@ test("también se llega desde Configuración", async () => {
       "next/navigation": { redirect: (a: string) => assert.fail(`no debería redirigir a ${a}`) },
       "@/lib/supabase/server": { createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "u1", email: "u1@example.com" } } }) } }) },
     },
-    aislarEntrada: { reales: ["lucide-react", "@/lib/pagos/flag"] },
+    aislarEntrada: { reales: ["lucide-react", "@/lib/pagos/flag", "@/lib/redes/bandera-conectar"] },
   });
   const html = renderToStaticMarkup((await Pagina({ searchParams: Promise.resolve({}) })) as never);
   assert.match(html, /<a href="\/centro-de-ayuda"[^>]*>[\s\S]*?Centro de ayuda[\s\S]*?<\/a>/);

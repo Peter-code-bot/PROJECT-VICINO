@@ -66,8 +66,12 @@ test("mientras se guarda sigue sin poder tocarse", async () => {
 });
 
 test("ninguna pregunta confirma con un botón rojo sin espera", () => {
-  /** Estos dos no: uno solo abre la pregunta y el otro pide escribir el nombre antes. */
-  const SIN_ESPERA = ["app/admin/whatsapp/conectar-form.tsx", "components/comunidades/admin/eliminar-comunidad.tsx"];
+  /** Estos no: uno trae su propia pausa, otro solo abre la pregunta y otro pide escribir el nombre antes. */
+  const SIN_ESPERA = [
+    "app/(marketplace)/(redes)/vender/redes/pregunta-desconectar.tsx",
+    "app/admin/whatsapp/conectar-form.tsx",
+    "components/comunidades/admin/eliminar-comunidad.tsx",
+  ];
   const raiz = process.cwd();
   const rojos = ["app", "components"].flatMap((carpeta) =>
     readdirSync(join(raiz, carpeta), { recursive: true, encoding: "utf8" })

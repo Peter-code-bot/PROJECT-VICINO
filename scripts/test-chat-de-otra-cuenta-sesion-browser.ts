@@ -1,6 +1,6 @@
 // @ts-nocheck  (plain JS inside a .ts file: tsx strips it, nothing type-checks it)
 /** The shell of a chat opened as another account, in Chrome: Task 16's scenarios
- * (E1-E10b) and Task 18b's (F1, F2, G0-G2). It supersedes the former t16-check.
+ * (E1-E10b), Task 18b's (F1, F2, G0-G2) and E11. It supersedes the former t16-check.
  *
  *   E1      B's chat: profile, sale, product, report and the notice open the sheet;
  *           nothing runs as A; touch targets, contrast and overflow, in four views.
@@ -15,6 +15,8 @@
  *           ids and rim images normalized. The base is MASTER_FUSIONADO, the last commit
  *           of master merged here: move it with every merge that changes that file.
  *   E9-E10b «Comprobando la cuenta» and its 6 s fallbacks («Reintentar», «ya no está»).
+ *   E11     Quick replies: they are B's, the chosen one waits in the box with the focus,
+ *           and the arrows keep the marked one in sight.
  *   F1, F2  Item 8f. «Volver a Chats» in the shell's two notices (the chat could
  *           not open; «Esa cuenta ya no está en este dispositivo.»). The shell of
  *           commit 5383bcfd (before 8f) and the one on disk are painted with the
@@ -129,7 +131,7 @@ async function main() {
   // Task 18b.
   const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const ANTES_DE_8F = "5383bcfd";
-  const MASTER_FUSIONADO = "7433dbe1";
+  const MASTER_FUSIONADO = "c887cce3";
   const NO_CARGO = "No pudimos cargar esta página";
   const NO_CARGO_DETALLE = "Comprueba tu conexión e intenta de nuevo.";
   const VOLVER = "Volver a Chats";
@@ -208,7 +210,10 @@ async function main() {
       const realtime={accessTokenValue:null,setAuth:async(...args)=>{f.events.push('setAuth:'+userId+(args.length?':con-argumento':''));realtime.accessTokenValue=cfg().realtimeToken??null;}};
       const q={select(){return q;},eq(){return q;},maybeSingle:async()=>{f.events.push('participa:'+userId);const p=cfg().participa??'no';
         if(p==='error')return {data:null,error:{message:'synthetic'},status:0};return {data:p==='participa'?{id:f.chatId}:null,error:null};}};
-      return {from(){return q;},realtime,marca:userId,channel(){const c={on(){return c;},subscribe(){return c;}};return c;},removeChannel:async()=>'ok',storage:{from:()=>({remove:async()=>({data:[],error:null})})}};};
+      // What the account wrote for itself: no client labels, and the quick replies of cfg.
+      const propias=(tabla)=>{const p={select(){return p;},eq(){return p;},maybeSingle:async()=>{f.events.push('etiquetas:'+userId);return {data:null,error:null};},
+        then:(ok,mal)=>{f.events.push(tabla+':'+userId);return Promise.resolve({data:tabla==='respuestas_rapidas'?cfg().rapidas??[]:[],error:null}).then(ok,mal);}};return p;};
+      return {from(tabla){return tabla==='chats'?q:propias(tabla);},realtime,marca:userId,channel(){const c={on(){return c;},subscribe(){return c;}};return c;},removeChannel:async()=>'ok',storage:{from:()=>({remove:async()=>({data:[],error:null})})}};};
     f.cargar=async(userId)=>{const cfg=f.cfg[userId]||{};const r=(cfg.cargar||[]).length?cfg.cargar.shift():cfg.cargarSiempre;
       if(r==='ok')return {estado:'ok',datos:f.datosDe(userId)};
       if(r==='error')return {estado:'error',motivo:'chat'};return {estado:'no_encontrado'};};
@@ -288,6 +293,8 @@ async function main() {
         "process.env.NODE_ENV": '"development"',
         "process.env.NEXT_PUBLIC_VICINO_BEHAVIOR_ATTRIBUTION_ENABLED": '"false"',
         "process.env.NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA": '"1"',
+        // The client labels are off by default; this script checks whose they are.
+        "process.env.NEXT_PUBLIC_VICINO_FICHAS_DE_CLIENTE": '"1"',
         ...extra,
       },
       logLevel: "error",
@@ -526,6 +533,7 @@ async function main() {
       assert.deepEqual(s.nav, [], "no navigation");
       assert.deepEqual(s.fetches, [], "fetch spy: nothing, so no /api/reports");
       assert.equal(s.leerHook.conCuenta, true, "B's own read receipt");
+      assert.ok(s.events.includes("etiquetas:" + B), "the client's labels are B's own");
       assert.equal(s.createClientCalls, 0, "the cookie client is not used by the chat");
       assert.ok(!s.events.some((e) => e.endsWith(":" + A)), "the active account is never asked");
     });
@@ -717,6 +725,38 @@ async function main() {
     await expect(page.getByRole("status").filter({ hasText: YA_NO_ESTA })).toBeVisible();
     assert.deepEqual((await state()).nav, []);
   });
+
+  const RAPIDAS = ["Entregas", "Garantía", "Horario", "Mayoreo", "Pagos", "Tallas", "Ubicación"].map((nombre, i) => ({ id: "r" + i, nombre, texto: "Texto de " + nombre + "." }));
+  for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 }]) {
+    await scenario("E11 quick replies: B's own; the chosen one waits in the box with the focus; the arrows keep the marked one in sight", { viewport, cfg: { [B]: { ...CFG_B_OK[B], rapidas: RAPIDAS } } }, async ({ page, state }) => {
+      const caja = page.getByPlaceholder("Escribe como Tacos Lupe");
+      const lista = page.getByRole("dialog", { name: "Respuestas rápidas" });
+      await page.getByRole("button", { name: "Respuestas rápidas", exact: true }).click();
+      await lista.getByRole("button", { name: /^Horario/ }).click();
+      await expect(lista).toHaveCount(0);
+      await expect(caja).toHaveValue("Texto de Horario.");
+      // The sheet gives the focus back to its button when it leaves the page; the box takes it after that.
+      await expect(caja).toBeFocused();
+
+      await caja.fill("/");
+      const marcada = page.getByRole("option", { selected: true });
+      await expect(marcada).toContainText("Entregas");
+      for (let i = 1; i < RAPIDAS.length; i++) await caja.press("ArrowDown");
+      await expect(marcada).toContainText("Ubicación");
+      const cabe = await marcada.evaluate((opcion) => {
+        const [o, l] = [opcion, opcion.parentElement].map((e) => e.getBoundingClientRect());
+        return o.top >= l.top && o.bottom <= l.bottom;
+      });
+      assert.equal(cabe, true, "the marked reply is in sight");
+      await caja.press("Enter");
+      await expect(caja).toHaveValue("Texto de Ubicación.");
+
+      const s = await state();
+      assert.deepEqual(s.acciones, [], "nothing was sent");
+      assert.ok(s.events.includes("respuestas_rapidas:" + B), "asked as B");
+      assert.ok(!s.events.some((e) => e.endsWith(":" + A)), "the active account is never asked");
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // Task 18b, item 8f. «Volver a Chats» takes its classes from
