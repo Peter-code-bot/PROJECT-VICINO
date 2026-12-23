@@ -17,10 +17,14 @@ import { AsistentesSheet } from "./asistentes-sheet";
 
 interface EventosSeccionProps {
   communityId: string;
+  /** Mi id: para el borrador del formulario. */
+  miUserId: string;
   /** Los proximos, cancelados incluidos, como los leyo la pagina. */
   iniciales: EventoConFoto[];
   /** Si la primera lectura fallo, ya traducido. */
   error?: string;
+  /** Se guardo o se cancelo un evento, o pudo pasar: los numeros se vuelven a leer. */
+  onCambio?: () => void;
 }
 
 const CLASE_BOTON =
@@ -39,7 +43,7 @@ function esCancelado(evento: EventoConFoto): boolean {
  * termino no esta en la lista. Los botones van FUERA de la tarjeta, que es un
  * enlace entero a la pagina del evento.
  */
-export function EventosSeccion({ communityId, iniciales, error }: EventosSeccionProps) {
+export function EventosSeccion({ communityId, miUserId, iniciales, error, onCambio }: EventosSeccionProps) {
   const [eventos, setEventos] = useState<EventoConFoto[]>(iniciales);
   const [errorLista, setErrorLista] = useState<string | undefined>(error);
   const [recargando, setRecargando] = useState(false);
@@ -92,7 +96,10 @@ export function EventosSeccion({ communityId, iniciales, error }: EventosSeccion
 
   const cerrarFormulario = useCallback(() => setFormAbierto(false), []);
   const cerrarAsistentes = useCallback(() => setAsistentesAbierto(false), []);
-  const alGuardar = useCallback(() => void recargarYAvisar(), [recargarYAvisar]);
+  const alGuardar = useCallback(() => {
+    void recargarYAvisar();
+    onCambio?.();
+  }, [recargarYAvisar, onCambio]);
 
   function abrirFormulario(evento: EventoConFoto | null) {
     setEditando(evento);
@@ -120,11 +127,13 @@ export function EventosSeccion({ communityId, iniciales, error }: EventosSeccion
       setEventos((lista) =>
         lista.map((e) => (e.id === objetivo.id ? { ...e, cancelado_at: e.cancelado_at ?? ahoraIso } : e)),
       );
+      onCambio?.();
       toast.success("Evento cancelado");
     } catch (error) {
       // No se sabe si se cancelo: la lista dira la verdad, y cancelar otra vez no falla.
       avisarError(avisoDeCorte(error, MENSAJE_SE_PUEDE_REPETIR));
       void recargar();
+      onCambio?.();
     } finally {
       setCancelando(false);
     }
@@ -209,6 +218,7 @@ export function EventosSeccion({ communityId, iniciales, error }: EventosSeccion
 
       <EventoFormSheet
         communityId={communityId}
+        miUserId={miUserId}
         evento={editando}
         open={formAbierto}
         onClose={cerrarFormulario}

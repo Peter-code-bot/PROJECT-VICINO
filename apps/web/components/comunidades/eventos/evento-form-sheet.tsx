@@ -16,6 +16,13 @@ import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
 import { MENSAJE_OTRA_VERSION } from "@/lib/sin-lanzar";
 import { createClient } from "@/lib/supabase/client";
+import {
+  borradorPorOfrecer,
+  huellaDelEvento,
+  mismosValores,
+  recordarBorradorEvento,
+  type DondeBorrador,
+} from "@/lib/comunidades/borrador-evento";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import { borrarImagenesComunidad } from "@/lib/comunidades/media";
 import {
@@ -42,6 +49,8 @@ import {
 
 interface EventoFormSheetProps {
   communityId: string;
+  /** Mi id: lo que queda a medio escribir es de esta cuenta. */
+  miUserId: string;
   /** El evento a editar; sin el, el formulario crea uno nuevo. */
   evento?: EventoConFoto | null;
   open: boolean;
@@ -62,10 +71,17 @@ const AVISO_LUGAR = "El lugar debe ser público: quien vea el evento verá el pu
 const NO_SE_SABE_SI_SE_GUARDO =
   "No se pudo confirmar si se guardó. Revisa la lista de eventos antes de volver a intentarlo.";
 
+const RECUPERADO = "Recuperamos lo que estabas escribiendo.";
+const EVENTO_CAMBIO = "Este evento cambió después de que empezaste a editarlo. Abajo está como quedó.";
+const REEMPLAZA_LO_NUEVO = "Si lo guardas, reemplaza los cambios más recientes del evento.";
+const FOTO_PERDIDA = "La foto no se recupera: elígela de nuevo.";
+
 const CLASE_ETIQUETA = "text-xs font-semibold text-[color:var(--fg-muted)]";
 const CLASE_AYUDA = "text-xs text-[color:var(--fg-dim)]";
 const CLASE_CAMPO =
   "h-10 w-full min-w-0 rounded-xl bg-[color:var(--card-2)] px-3 text-sm text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] outline-none placeholder:text-[color:var(--fg-dim)] focus:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-60";
+const CLASE_NOTA =
+  "space-y-2 rounded-xl bg-[color:var(--card-2)] px-3 py-2.5 text-sm text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)]";
 const CLASE_ENLACE =
   "inline-flex items-center gap-1 text-xs font-semibold text-brand-texto hover:underline";
 
@@ -146,9 +162,11 @@ function CamposFechaHora({ leyenda, fecha, hora, onFecha, onHora, children }: Ca
 /**
  * Crear o editar un evento, en una hoja. Al editar manda cada campo con su
  * valor actual (editar_evento_comunidad reemplaza todo) y las horas que no se
- * tocaron con la cadena original de la base.
+ * tocaron con la cadena original de la base. Lo escrito sobrevive a que la
+ * pagina se recargue (borrador-evento.ts); guardar o cerrar la hoja lo borra,
+ * salvo que no se sepa si se guardo.
  */
-export function EventoFormSheet({ communityId, evento, open, onClose, onGuardado }: EventoFormSheetProps) {
+export function EventoFormSheet({ communityId, miUserId, evento, open, onClose, onGuardado }: EventoFormSheetProps) {
   const [ocupado, setOcupado] = useState(false);
   // Cada apertura empieza de cero: la hoja sigue montada 220 ms despues de
   // cerrarse, y reabrirla en ese lapso conservaria lo escrito antes.
@@ -175,7 +193,9 @@ export function EventoFormSheet({ communityId, evento, open, onClose, onGuardado
       <FormularioEvento
         key={apertura}
         communityId={communityId}
+        miUserId={miUserId}
         evento={evento ?? null}
+        abierto={open}
         onOcupado={setOcupado}
         onGuardado={() => onGuardado?.()}
         onCerrar={onClose}
@@ -186,21 +206,45 @@ export function EventoFormSheet({ communityId, evento, open, onClose, onGuardado
 
 interface FormularioEventoProps {
   communityId: string;
+  miUserId: string;
   evento: EventoConFoto | null;
+  /** false mientras la hoja baja: ya se cerro, y no queda nada pendiente. */
+  abierto: boolean;
   onOcupado: (ocupado: boolean) => void;
   onGuardado: () => void;
   onCerrar: () => void;
 }
 
-function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar }: FormularioEventoProps) {
+function FormularioEvento({
+  communityId,
+  miUserId,
+  evento,
+  abierto,
+  onOcupado,
+  onGuardado,
+  onCerrar,
+}: FormularioEventoProps) {
   const id = useId();
   // La fila con que se abrio, fija mientras el formulario vive: de ella salen
   // las horas originales que vuelven sin tocar y la foto que se conserva.
   const [original] = useState(evento);
   const [inicial] = useState(() => valoresIniciales(evento ?? undefined));
-  const [valores, setValores] = useState<ValoresEvento>(inicial);
+  const [donde] = useState<DondeBorrador>({ communityId, userId: miUserId, eventId: evento?.id ?? null });
+  // Se lee al pintar: la hoja solo se monta en el navegador, y el mapa toma su
+  // punto al montarse.
+  const [borrador] = useState(() => borradorPorOfrecer(donde, evento));
+  const recuperado = borrador?.alDia ? borrador : null;
+  // El evento cambio mientras tanto: se ofrece, y no se pone solo.
+  const [porElegir, setPorElegir] = useState(borrador && !borrador.alDia ? borrador : null);
+  // Como estaba el evento cuando se escribio lo que se eligio poner encima: el
+  // borrador la conserva, y si se recarga sin guardar se vuelve a avisar.
+  const [baseVieja, setBaseVieja] = useState<string | null>(null);
+  const [valores, setValores] = useState<ValoresEvento>(recuperado?.valores ?? inicial);
+  const [mapa, setMapa] = useState({ vez: 0, lat: valores.lat, lng: valores.lng });
   const [fotoNueva, setFotoNueva] = useState<FotoNueva | null>(null);
-  const [sinFotoActual, setSinFotoActual] = useState(false);
+  const [faltaFoto, setFaltaFoto] = useState(recuperado?.conFoto ?? false);
+  const [sinFotoActual, setSinFotoActual] = useState(recuperado?.sinFoto ?? false);
+  const [enDuda, setEnDuda] = useState(recuperado?.enDuda ?? false);
   const [fase, setFase] = useState<Fase>("libre");
   // Lo que paso al guardar: se queda hasta el siguiente intento.
   const [error, setError] = useState<string | null>(null);
@@ -231,6 +275,35 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
     if (!urlNueva) return;
     return () => URL.revokeObjectURL(urlNueva);
   }, [urlNueva]);
+
+  const conFoto = fotoNueva !== null || faltaFoto;
+  const sinFoto = sinFotoActual && rutaActual !== null;
+  const hayCambios = conFoto || sinFoto || !mismosValores(valores, inicial);
+  const eligiendo = porElegir !== null;
+  // El aviso del corte manda a revisar la lista, y para verla hay que cerrar la
+  // hoja: esa vez lo escrito se queda, y se ofrece al volver a abrirla.
+  const cortado = error === NO_SE_SABE_SI_SE_GUARDO;
+
+  useEffect(() => {
+    if ((abierto || cortado) && hayCambios) {
+      const base = baseVieja ?? huellaDelEvento(original);
+      recordarBorradorEvento(donde, { valores, sinFoto, conFoto, enDuda, base });
+    } else if (!abierto || !eligiendo) {
+      recordarBorradorEvento(donde, null);
+    }
+  }, [abierto, baseVieja, conFoto, cortado, donde, eligiendo, enDuda, hayCambios, original, sinFoto, valores]);
+
+  /** Lo escrito antes de que el evento cambiara, puesto a proposito. */
+  function usarLoEscrito() {
+    if (!porElegir) return;
+    ultimoPuntoRef.current = SIN_PUNTO;
+    setValores(porElegir.valores);
+    setMapa((m) => ({ vez: m.vez + 1, lat: porElegir.valores.lat, lng: porElegir.valores.lng }));
+    setSinFotoActual(porElegir.sinFoto);
+    setFaltaFoto(porElegir.conFoto && fotoNueva === null);
+    setBaseVieja(porElegir.base);
+    setPorElegir(null);
+  }
 
   function cambiar<K extends keyof ValoresEvento>(campo: K, valor: ValoresEvento[K]) {
     setValores((v) => ({ ...v, [campo]: valor }));
@@ -283,6 +356,8 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
     setFase("guardando");
     const fotoPath = rutaNueva ?? fotoQueQueda;
     let r: ResultadoEvento;
+    // Desde aqui, si la pagina se va, no se sabe si se guardo.
+    setEnDuda(true);
     try {
       r = await guardarEvento(envio, fotoPath);
     } catch (error) {
@@ -299,10 +374,14 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
     if (!r.ok) {
       // Rechazo seguro: la foto recien subida no la usa nadie.
       if (rutaNueva) void borrarImagenesComunidad(supabase, [rutaNueva]);
+      // Vuelve a lo de antes: este no, pero un intento anterior pudo guardarse.
+      setEnDuda(enDuda);
       setError(r.error);
       return;
     }
 
+    // Tambien aqui: si ya se salio de la pantalla, el efecto no corre.
+    recordarBorradorEvento(donde, null);
     if (rutaActual && rutaActual !== fotoPath) void limpiarFotoAnterior(supabase, communityId, rutaActual, userId);
     if (!original) toast.success("Evento creado");
     else toast.success(r.avisoCambio ? "Cambios guardados. Avisamos a quienes marcaron Asistiré." : "Cambios guardados");
@@ -341,8 +420,40 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
           ? "Guardar cambios"
           : "Crear evento";
 
+  // Mientras se guarda, o si el error de abajo ya lo dice, la nota no lo repite.
+  const comoQuedo =
+    ocupado || cortado
+      ? ""
+      : enDuda && !original
+        ? NO_SE_SABE_SI_SE_GUARDO
+        : "Falta guardarlo.";
+  const recuperacion = recuperado
+    ? `${RECUPERADO} ${comoQuedo}`
+    : baseVieja !== null
+      ? `${RECUPERADO} ${REEMPLAZA_LO_NUEVO}`
+      : null;
+
   return (
     <div className="space-y-5">
+      {recuperacion && (
+        <div role="status" className={CLASE_NOTA}>
+          <p>{recuperacion}</p>
+          {faltaFoto && <p className="font-semibold">{FOTO_PERDIDA}</p>}
+        </div>
+      )}
+      {porElegir && (
+        <div role="status" className={CLASE_NOTA}>
+          <p>{EVENTO_CAMBIO}</p>
+          <button
+            type="button"
+            onClick={usarLoEscrito}
+            disabled={ocupado}
+            className="min-h-11 w-full rounded-full bg-[color:var(--card)] px-4 text-sm font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-50"
+          >
+            Usar lo que yo escribí
+          </button>
+        </div>
+      )}
       {/* Sin <form>: Enter en el buscador de lugares lo enviaria. */}
       <fieldset disabled={ocupado} className="min-w-0 space-y-5">
         <CampoTexto
@@ -414,13 +525,14 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
             {AVISO_LUGAR}
           </p>
           <LocationPicker
+            key={mapa.vez}
             onChange={alCambiarLugar}
             placeholder="Busca el lugar del evento"
             allowGeolocation
             showRadiusControl={false}
             showRadiusPreview={false}
-            initialLat={inicial.lat ?? undefined}
-            initialLng={inicial.lng ?? undefined}
+            initialLat={mapa.lat ?? undefined}
+            initialLng={mapa.lng ?? undefined}
           />
           <CampoTexto
             id={`${id}-lugar`}
@@ -443,9 +555,13 @@ function FormularioEvento({ communityId, evento, onOcupado, onGuardado, onCerrar
         <EventoFotoCampo
           vista={vistaFoto}
           deshabilitado={ocupado}
-          onElegir={(file) => setFotoNueva({ file, url: URL.createObjectURL(file) })}
+          onElegir={(file) => {
+            setFotoNueva({ file, url: URL.createObjectURL(file) });
+            setFaltaFoto(false);
+          }}
           onQuitar={() => {
             setFotoNueva(null);
+            setFaltaFoto(false);
             setSinFotoActual(true);
           }}
         />

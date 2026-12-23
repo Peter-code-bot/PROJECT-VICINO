@@ -9,6 +9,8 @@ import type { NumerosDeComunidad } from "@/lib/comunidades/tipos";
 
 interface NumerosSeccionProps {
   communityId: string;
+  /** Cambia cuando algo de Administrar pudo cambiar los conteos: se vuelven a leer. */
+  version?: number;
 }
 
 /** Un item de `ultimos_eventos` (jsonb), con las claves que arma la RPC. */
@@ -19,9 +21,10 @@ interface UltimoEvento {
   asistentes_count: number;
 }
 
+/** `motivo` = por que no se pudieron volver a leer; los numeros son los de antes. */
 type Estado =
   | { fase: "cargando" }
-  | { fase: "listo"; numeros: NumerosDeComunidad }
+  | { fase: "listo"; numeros: NumerosDeComunidad; motivo?: string }
   | { fase: "error"; mensaje: string };
 
 /** El jsonb viene como Json: se comprueba cada item y se descarta el que no encaje. */
@@ -59,25 +62,31 @@ function Cifra({ etiqueta, valor }: { etiqueta: string; valor: number }) {
  * Administrar > Numeros: solo conteos (nunca nada por persona), tal como los
  * devuelve numeros_de_mi_comunidad.
  */
-export function NumerosSeccion({ communityId }: NumerosSeccionProps) {
+export function NumerosSeccion({ communityId, version = 0 }: NumerosSeccionProps) {
   const [estado, setEstado] = useState<Estado>({ fase: "cargando" });
 
+  // Al volver a leer no se pinta «Cargando»: los de antes siguen a la vista, y
+  // se quedan si la lectura falla.
   useEffect(() => {
+    // Falso en cuanto se pide otra vez: solo vale la respuesta del ultimo pedido.
     let vivo = true;
+    const fallar = (mensaje: string) =>
+      setEstado((e) => (e.fase === "listo" ? { ...e, motivo: mensaje } : { fase: "error", mensaje }));
     void (async () => {
       try {
         const r = await cargarNumeros(communityId);
         if (!vivo) return;
-        setEstado("error" in r ? { fase: "error", mensaje: r.error } : { fase: "listo", numeros: r.data });
+        if ("error" in r) fallar(r.error);
+        else setEstado({ fase: "listo", numeros: r.data });
       } catch (error) {
         const mensaje = avisoDeCorte(error, "No se pudieron leer los números. Revisa tu conexión.");
-        if (vivo) setEstado({ fase: "error", mensaje });
+        if (vivo) fallar(mensaje);
       }
     })();
     return () => {
       vivo = false;
     };
-  }, [communityId]);
+  }, [communityId, version]);
 
   if (estado.fase === "cargando") {
     return (
@@ -101,6 +110,14 @@ export function NumerosSeccion({ communityId }: NumerosSeccionProps) {
 
   return (
     <div className="space-y-4">
+      {estado.motivo && (
+        <div className="space-y-2">
+          <p role="status" className="px-1 text-sm text-[color:var(--fg-muted)]">
+            {estado.motivo} Estos son los de antes.
+          </p>
+          <BotonActualizar mensaje={estado.motivo} />
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2.5">
         <Cifra etiqueta="Miembros activos" valor={n.miembros_activos ?? 0} />
         <Cifra etiqueta="Eventos próximos" valor={n.eventos_proximos ?? 0} />

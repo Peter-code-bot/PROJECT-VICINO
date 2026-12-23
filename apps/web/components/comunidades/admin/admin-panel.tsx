@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CommunityBackButton } from "../community-back-button";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -41,7 +41,7 @@ interface AdminPanelProps {
   solicitudes: { items: SolicitudEnCola[]; cursor: CursorComunidad | null; error?: string };
   /** Primera pagina del padron (50), para el mando. */
   miembros: { items: MiembroComunidad[]; cursor: CursorPadron | null; error?: string };
-  /** Mi id: nadie se saca a si mismo. */
+  /** Mi id: nadie se saca a si mismo, y lo que queda a medio escribir es de cada cuenta. */
   miUserId: string;
   topeModeradores: number;
   /** Enlaces de invitacion (owner y moderador). */
@@ -98,6 +98,9 @@ export function AdminPanel({
   const [moverAbierto, setMoverAbierto] = useState(false);
   // Un solo padron para Miembros y Moderadores.
   const padron = usePadron(detalle.id, miembros);
+  // Sube cuando una seccion cambia algo que Numeros cuenta.
+  const [versionNumeros, setVersionNumeros] = useState(0);
+  const releerNumeros = useCallback(() => setVersionNumeros((n) => n + 1), []);
 
   const descGuardada = (detalle.descripcion ?? "").trim();
   const descCambiada = descripcion.trim() !== descGuardada;
@@ -192,6 +195,7 @@ export function AdminPanel({
             iniciales={solicitudes.items}
             cursor={solicitudes.cursor}
             error={solicitudes.error}
+            onCambio={releerNumeros}
           />
         </Seccion>
       )}
@@ -212,7 +216,13 @@ export function AdminPanel({
         titulo="Eventos"
         texto="Crea y corrige los eventos de la comunidad. Avisamos a los miembros de cada evento nuevo."
       >
-        <EventosSeccion communityId={detalle.id} iniciales={eventos.items} error={eventos.error} />
+        <EventosSeccion
+          communityId={detalle.id}
+          miUserId={miUserId}
+          iniciales={eventos.items}
+          error={eventos.error}
+          onCambio={releerNumeros}
+        />
       </Seccion>
 
       <Seccion titulo="Miembros" texto="Quién está en la comunidad. Puedes sacar a quien no deba estar y vetarlo.">
@@ -221,11 +231,12 @@ export function AdminPanel({
           miRol={esOwner ? "owner" : "moderator"}
           miUserId={miUserId}
           padron={padron}
+          onCambio={releerNumeros}
         />
       </Seccion>
 
       <Seccion titulo="Números" texto="Cuánta gente entra y cuántos van a tus eventos. Solo conteos.">
-        <NumerosSeccion communityId={detalle.id} />
+        <NumerosSeccion communityId={detalle.id} version={versionNumeros} />
       </Seccion>
 
       {esOwner && (

@@ -34,6 +34,8 @@ interface MiembrosSeccionProps {
   miUserId: string;
   /** El padron compartido con Moderadores (vive en el panel). */
   padron: PadronCompartido;
+  /** Alguien salio, o pudo salir: los numeros se vuelven a leer. */
+  onCambio?: () => void;
 }
 
 /**
@@ -63,7 +65,7 @@ const CLASE_CARGAR_MAS =
  * fuera del padron y, si quedo vetada, la pasa a la lista de vetados sin
  * recargar.
  */
-export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: MiembrosSeccionProps) {
+export function MiembrosSeccion({ communityId, miRol, miUserId, padron, onCambio }: MiembrosSeccionProps) {
   const { miembros, hayMas, cargandoMas, error: errorPadron, cargarMas, quitar } = padron;
   const [vetados, setVetados] = useState<Vetados>({ fase: "cargando" });
   const [cargandoMasVetados, setCargandoMasVetados] = useState(false);
@@ -151,6 +153,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
         // Ya estaba hecho. El veto no se da por hecho: solo se veta a quien es miembro.
         setPorSacar(null);
         quitar(objetivo.user_id);
+        onCambio?.();
         toast.info(
           `${objetivo.nombre} ya no estaba en la comunidad.${tambienVetar ? " Mira en Vetados si el veto quedó puesto." : ""}`,
         );
@@ -163,6 +166,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
       }
       setPorSacar(null);
       quitar(objetivo.user_id);
+      onCambio?.();
       if (r.data.vetado) {
         const nuevo: VetadoDeComunidad = {
           user_id: objetivo.user_id,
@@ -180,10 +184,11 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
       }
       toast.success(r.data.vetado ? `${objetivo.nombre} salió y no podrá volver a entrar` : `${objetivo.nombre} salió de la comunidad`);
     } catch (error) {
-      // No se sabe si salio: los vetados se vuelven a pedir, y sacar otra vez
-      // da la respuesta del servidor.
+      // No se sabe si salio: los vetados y los numeros se vuelven a pedir, y
+      // sacar otra vez da la respuesta del servidor.
       avisarError(avisoDeCorte(error, MENSAJE_SE_PUEDE_REPETIR));
       void cargarPrimeraPagina();
+      onCambio?.();
     } finally {
       setSacando(false);
     }
