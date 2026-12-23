@@ -3308,6 +3308,7 @@ export type Database = {
           ubicacion_precision: string
           ubicacion_publica: unknown
           ubicacion_revision: number
+          unidad_precio: string | null
           updated_at: string | null
           ventas_count: number | null
           vistas_count: number | null
@@ -3352,6 +3353,7 @@ export type Database = {
           ubicacion_precision?: string
           ubicacion_publica?: never
           ubicacion_revision?: number
+          unidad_precio?: string | null
           updated_at?: string | null
           ventas_count?: number | null
           vistas_count?: number | null
@@ -3395,6 +3397,7 @@ export type Database = {
           ubicacion_precision?: string
           ubicacion_publica?: never
           ubicacion_revision?: number
+          unidad_precio?: string | null
           updated_at?: string | null
           ventas_count?: number | null
           vistas_count?: number | null
@@ -7906,6 +7909,13 @@ export type Database = {
           p_precision: string
         }
         Returns: unknown
+      }
+      unidades_de_precio: {
+        Args: { p_ids: string[] }
+        Returns: {
+          id: string
+          unidad_precio: string
+        }[]
       }
       unlockrows: { Args: { "": string }; Returns: number }
       update_profile_and_pause_products: {

@@ -46,6 +46,10 @@ export const PRODUCT_CONDITION_VALUES = [
   "para_piezas",
 ] as const;
 
+/** Por qué se cobra el precio. Las mismas que acepta la base (20261228000200). */
+export const UNIDADES_PRECIO = ["hora", "dia", "noche", "mes", "pieza", "kilo"] as const;
+export type UnidadPrecio = (typeof UNIDADES_PRECIO)[number];
+
 const baseProductSchema = z.object({
   titulo: z.string().trim().min(3, "Mínimo 3 caracteres").max(120),
   descripcion: z.string().overwrite(unificarSaltosDeLinea).trim().max(5000).default(""),
