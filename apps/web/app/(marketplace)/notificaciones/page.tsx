@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { mensajeDelAviso } from "@/lib/notificaciones/mensaje";
 import { NotificationList } from "./notification-list";
 import { WeeklyAppointmentsWidget } from "@/components/appointments/weekly-widget";
 import { Bell } from "lucide-react";
@@ -95,13 +96,13 @@ export default async function NotificacionesPage() {
   // NULL, no solo un diccionario. La lista lee claves sueltas (chat_id,
   // appointment_id) para armar el enlace, asi que la forma se comprueba aqui,
   // en la frontera, y lo que no sea diccionario entra como vacio.
-  const items = todas.map((n) => ({
-    ...n,
-    data:
+  const items = todas.map((n) => {
+    const data =
       n.data !== null && typeof n.data === "object" && !Array.isArray(n.data)
         ? n.data
-        : SIN_DATOS,
-  }));
+        : SIN_DATOS;
+    return { ...n, data, mensaje: mensajeDelAviso(n, data) };
+  });
 
   return (
     <div className="flex gap-6 max-w-7xl mx-auto px-4 py-6">

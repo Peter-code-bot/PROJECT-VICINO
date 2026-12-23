@@ -8,7 +8,8 @@ import { RatingStars } from "@/components/shared/rating-stars";
 import { periodoEnCdmx } from "@/lib/rankings/periodos";
 import { formatPrice } from "@vicino/shared";
 import { TRUST_LEVELS } from "@vicino/shared";
-import type { TrustLevel } from "@vicino/shared";
+import { leerConfianza } from "@/lib/perfil/confianza";
+import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { Star, ChevronRight } from "lucide-react";
 import { ComoGanoPuntos } from "./como-gano-puntos";
 import { SiguientePaso } from "./siguiente-paso";
@@ -82,8 +83,8 @@ export default async function SellerOverviewPage() {
   const pendingReviews = completedSales?.filter((s) => !reviewedIds.has(s.id)).length ?? 0;
   const sinResenas = !profile?.reviews_count;
 
-  const trustLevel = (profile?.trust_level as TrustLevel) ?? "nuevo";
-  const trustConfig = TRUST_LEVELS[trustLevel];
+  const { verificada, nivel } = leerConfianza(profile);
+  const trustConfig = TRUST_LEVELS[nivel];
   const sortedLevels = Object.entries(TRUST_LEVELS).sort((a, b) => a[1].minPoints - b[1].minPoints);
   const nextLevel = sortedLevels.find(
     ([, v]) => v.minPoints > (profile?.trust_points ?? 0)
@@ -189,7 +190,10 @@ export default async function SellerOverviewPage() {
           </div>
 
           <div className="flex items-center justify-between text-xs text-[color:var(--fg-muted)] font-medium">
-            <span className="capitalize">{trustLevel}</span>
+            <span className="inline-flex items-center gap-1">
+              {trustConfig.label}
+              {verificada && <> · <SelloVerificado className="h-3.5 w-3.5" nombre={null} /> Verificado</>}
+            </span>
             {nextLevel ? (
               <span>
                 Faltan <strong className="text-[color:var(--fg)]">{nextLevelPoints - (profile?.trust_points ?? 0)} pts</strong> para <span className="capitalize text-[color:var(--fg)]">{nextLevel[1].label}</span>
@@ -200,7 +204,7 @@ export default async function SellerOverviewPage() {
           </div>
         </div>
 
-        <ComoGanoPuntos verificada={profile?.is_verified === true} />
+        <ComoGanoPuntos verificada={verificada} />
       </div>
 
       {/* Acciones */}
