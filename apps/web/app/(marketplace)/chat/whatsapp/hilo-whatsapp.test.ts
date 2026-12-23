@@ -115,6 +115,10 @@ test("lo editado lo dice junto a su hora; lo eliminado deja su hueco, sin palomi
     assert.match(burbuja, /<p class="[^"]*italic[^"]*">Se eliminó este mensaje<.*<time/);
     assert.doesNotMatch(burbuja, /Editado|aria-label|no compatible/);
   }
+
+  const fallo = { estado: "fallido", tipo: "unknown", texto: null };
+  assert.match((await pinta(fallo))[1]!, /No se envió/);
+  assert.doesNotMatch((await pinta({ ...fallo, eliminado_at: ANTES }))[1]!, /No se envió/);
 });
 
 test("mientras Meta contesta, un envio normal no dice que quiza no llego", async () => {

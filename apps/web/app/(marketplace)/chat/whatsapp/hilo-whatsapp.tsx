@@ -353,7 +353,7 @@ export function HiloWhatsApp({
                   <time dateTime={m.marca_tiempo}>{hidratado ? (viendoAnteriores ? diaYHoraFormatter : horaFormatter).format(new Date(m.marca_tiempo)) : " "}</time>
                   {saliente && !m.eliminado_at ? <EstadoEnvio estado={m.estado} /> : null}
                 </p>
-                {saliente && m.estado === "fallido" ? (
+                {saliente && m.estado === "fallido" && !m.eliminado_at ? (
                   <p className="mt-1 text-[11px] text-red-100">No se envió: {canal.mensajeParaUsuario(m.error_codigo)}</p>
                 ) : null}
                 {saliente && m.estado === "pendiente" && hidratado && ahora - Date.parse(m.marca_tiempo) > ENVIO_NORMAL_MS ? (
