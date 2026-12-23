@@ -135,7 +135,7 @@ async function sacarAAna(panel: Panel, expulsarMiembro: () => Promise<unknown>) 
     stubs: { [ACCIONES_MIEMBROS]: { cargarVetados: async () => ({ data: { items: [], cursor: null } }), expulsarMiembro } },
   });
   await seccion.tocar("Sacar a Ana");
-  seccion.uno("variant", "danger").onClick?.();
+  seccion.uno("children", "Sacar").onClick?.();
 }
 
 async function responderAEva(panel: Panel, boton: string, resolverSolicitud: () => Promise<unknown>) {

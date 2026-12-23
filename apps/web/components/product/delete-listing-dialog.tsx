@@ -4,6 +4,7 @@ import { useRef, useState, useTransition, type RefObject } from "react";
 import { deleteProduct } from "@/app/(marketplace)/vender/actions";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
 import { Button } from "@/components/ui/button";
+import { BotonDeConfirmar } from "@/components/ui/boton-de-confirmar";
 import {
   Dialog,
   DialogContent,
@@ -71,9 +72,9 @@ export function DeleteListingDialog({ productId, open, onOpenChange, triggerRef 
           <Button type="button" variant="secondary" size="lg" disabled={pending} onClick={() => changeOpen(false)}>
             Cancelar
           </Button>
-          <Button type="button" variant="danger" size="lg" loading={pending} onClick={confirmDelete}>
+          <BotonDeConfirmar size="lg" loading={pending} onClick={confirmDelete}>
             {pending ? "Eliminando…" : "Eliminar publicación"}
-          </Button>
+          </BotonDeConfirmar>
         </DialogFooter>
       </DialogContent>
     </Dialog>
