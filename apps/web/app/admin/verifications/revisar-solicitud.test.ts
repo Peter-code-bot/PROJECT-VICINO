@@ -312,6 +312,14 @@ test("en el visor grande tambien cuenta: si ahi se ve o falla, los botones lo sa
   assert.match(tarjeta.motivo(), /^No se pudo cargar: Frente\./);
 });
 
+test("a la <img> se le pregunta solo mientras carga: despues manda lo ultimo que aviso", async () => {
+  const tarjeta = await abrirTarjeta();
+  const rota = { complete: true, currentSrc: firmada("frente"), naturalWidth: 0 };
+  tarjeta.cargan(...TODAS);
+  tarjeta.visor().imagen("Frente")?.ref(rota);
+  dejaAprobar(tarjeta);
+});
+
 test("con teclado: Enter en «Aprobar» apagado no decide y lleva al motivo; lo siguiente es «Reintentar»", async () => {
   const tarjeta = await abrirTarjeta();
   const enfocados: string[] = [];
