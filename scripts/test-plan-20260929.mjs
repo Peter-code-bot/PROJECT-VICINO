@@ -20,6 +20,7 @@ await file('app/shell.tsx',`'use client';import {useEffect,useRef} from 'react';
 import {createCommunityNavigationObserver} from ${imp('lib/navigation/retorno-comunidad.ts')};
 import {NavigationPrefetch} from ${imp('components/layout/navigation-prefetch.tsx')};
 import {SellLink} from ${imp('components/layout/sell-link.tsx')};
+import { abrir, motores } from './lib/navegador.mjs';
 export function Shell({children}){const path=usePathname(),search=useSearchParams().toString(),observer=useRef(null);useEffect(()=>{const value=createCommunityNavigationObserver();observer.current=value;return()=>{observer.current=null;value.dispose();}},[]);useEffect(()=>{observer.current?.observe();},[path,search]);return <><NavigationPrefetch authenticated isVendedor/><Link href="/">Inicio</Link><SellLink id="nav-vender">Vender</SellLink>{children}</>}`);
 await file('app/page.tsx',`import Link from 'next/link';export default function Page(){return <><h1>Origen</h1><Link href="/comunidades/one">Comunidad uno</Link><Link href="/comunidades/two">Comunidad dos</Link><Link href="/chat">Selector</Link></>}`);
 await file('app/community-filter.tsx',`'use client';import {useState} from 'react';import {notifyCommunityNavigationReplacement} from ${imp('lib/navigation/retorno-comunidad.ts')};export function CommunityFilter(){const [active,setActive]=useState(false);return <><button onClick={()=>{setActive(true);const url=new URL(location.href);url.searchParams.set('tab','descubrir');history.replaceState(history.state,'',url.toString());notifyCommunityNavigationReplacement();}}>Filtrar comunidad</button>{active&&<p>Filtros aplicados</p>}</>}`);
@@ -44,8 +45,8 @@ const port=4199,url='http://127.0.0.1:'+port,server=child(['start','-p',String(p
 const results=[];
 try{
  for(let i=0;i<60;i++){try{if((await fetch(url)).ok)break}catch{}await new Promise(r=>setTimeout(r,500));}
- for(const [engine,driver] of [['chromium',chromium],['webkit',webkit]]){
-  const browser=await driver.launch();
+ for(const [engine,driver] of motores({chromium,webkit})){
+  const browser=await abrir(driver);
   try{
    const page=await browser.newPage();page.setDefaultTimeout(15000);
    page.on('pageerror',error=>console.error('Browser error:',error.message));

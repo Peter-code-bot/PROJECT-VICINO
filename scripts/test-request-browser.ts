@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { abrir, motor } from "./lib/navegador.mjs";
 const web=fileURLToPath(new URL("../apps/web",import.meta.url));
 const req=createRequire(path.join(web,"package.json"));
 const esbuild=req(req.resolve("esbuild",{paths:[req.resolve("tsx")]}));
@@ -48,7 +49,7 @@ const fixture=`import React,{useState} from 'react';import {createRoot} from 're
  createRoot(document.getElementById('root')).render(<App/>);`;
 const bundle=await esbuild.build({stdin:{contents:fixture,loader:"tsx",resolveDir:web},bundle:true,write:false,platform:"browser",format:"iife",jsx:"automatic",tsconfig:path.join(web,"tsconfig.json"),define:{"process.env.NODE_ENV":'"production"',"process.env":"{}"},plugins:[{name:"request-fixtures",setup(b:any){b.onResolve({filter:/.*/},(a:any)=>Object.hasOwn(mocks,a.path)?{path:a.path,namespace:"mock"}:undefined);b.onLoad({filter:/.*/,namespace:"mock"},(a:any)=>({contents:mocks[a.path],loader:"tsx",resolveDir:web}));if(baseline)b.onLoad({filter:/solicitudes-feed\.tsx$/},()=>({contents:execFileSync('git',['show',baselineRef+':apps/web/components/solicitudes/solicitudes-feed.tsx'],{cwd:path.join(web,'../..'),encoding:'utf8'}),loader:'tsx',resolveDir:path.join(web,'components/solicitudes')}));}}]});
 const postcss=createRequire(req.resolve("@tailwindcss/postcss"))("postcss");const {css}=await postcss([req("@tailwindcss/postcss")({base:web})]).process(readFileSync(path.join(web,"app/globals.css"),"utf8"),{from:path.join(web,"app/globals.css")});
-const browser=await(process.env.TEST_BROWSER==='webkit'?webkit:chromium).launch({headless:true});
+const browser=await abrir(motor({ chromium, webkit }));
 try{for(const width of [375,1280]){
 const context=await browser.newContext({viewport:{width,height:812}});const page=await context.newPage();page.setDefaultTimeout(8000);const errors:string[]=[];page.on('pageerror',(e:Error)=>{errors.push(e.message);console.error('Browser error:',e.message)});
 await context.addInitScript(`window.__name=(target)=>target;const params=new URLSearchParams(location.search);const categories=[{slug:'comida',nombre:'Comida'},{slug:'hogar',nombre:'Hogar'},{slug:'tecnologia',nombre:'Tecnología'},...Array.from({length:5},(_,i)=>({slug:'extra-'+i,nombre:'Extra '+i}))];window.f={cache:new Map(),calls:[],pending:[],hold:params.has('holdZone')?{lat:17.99}:null,account:'fixture-user',categories,createCalls:[],createMode:'uncertain',uploads:0,removals:0,failCatalog:params.has('failCatalog'),failCategory:params.get('simulateFailure')??'never',rows:Array.from({length:30},(_,index)=>{const n=60-index;return {id:'30000000-0000-4000-8000-'+String(n).padStart(12,'0'),title:'Solicitud '+n,description:'Necesito ayuda para el hogar',budget_estimated:800,image_url:null,status:'open',buyer_id:'buyer',expires_at:'2099-01-01T00:00:00Z',created_at:'2026-10-01T00:00:00Z',distance_meters:400,buyer_profile:{nombre:'Vecino',avatar_url:null},response_count:0,categories:index===29?[categories[2]]:categories.filter(category=>category.slug!=='tecnologia')}})};if(params.has('noObserver'))window.IntersectionObserver=undefined;`);

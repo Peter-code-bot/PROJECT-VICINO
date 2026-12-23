@@ -4,8 +4,7 @@
 // No comprueba Auth ni el borrado: eso lo cubren las pruebas de las rutas y de
 // la Edge Function.
 //
-//   node scripts/test-borrar-cuenta-ui.mjs            (Chromium de Playwright)
-//   CANAL=msedge node scripts/test-borrar-cuenta-ui.mjs   (el Edge instalado)
+//   node scripts/test-borrar-cuenta-ui.mjs
 //
 // Deja una captura por caso en apps/web/test-results/borrar-cuenta.
 import assert from 'node:assert/strict';
@@ -14,6 +13,7 @@ import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { abrir } from './lib/navegador.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const web = resolve(root, 'apps/web');
@@ -72,7 +72,7 @@ const paquete = await build({
     createRoot(document.getElementById('raiz')).render(<main>{contenido}</main>);
   ` },
   bundle: true, write: false, format: 'esm', platform: 'browser', jsx: 'automatic',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },
   alias: { '@vicino/shared': resolve(root, 'packages/shared/src/index.ts') },
   tsconfig: resolve(web, 'tsconfig.json'),
   plugins: [{ name: 'dobles', setup(b) {
@@ -323,7 +323,7 @@ const pantallas = [
   { nombre: 'movil-oscuro', viewport: { width: 375, height: 812 }, tema: 'dark' },
   { nombre: 'escritorio', viewport: { width: 1280, height: 800 }, tema: 'light' },
 ];
-const navegador = await chromium.launch({ channel: process.env.CANAL });
+const navegador = await abrir(chromium);
 let fallos = 0;
 try {
   for (const { nombre: pantalla, viewport, tema } of pantallas) {

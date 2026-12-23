@@ -94,10 +94,69 @@ jobs:
 
   # Los guiones que arman su propia pagina con componentes reales. No usan el
   # corredor de Playwright, asi que no caben en las configuraciones de arriba.
+  #
+  # Uno nuevo se agrega al grupo que menos tarde. Quedan fuera los que necesitan la
+  # app corriendo o cuentas: home-guest-http, registro-http, onboarding-performance
+  # y verify-s01-browser.
   guiones:
-    name: Guiones en Chrome
+    name: Guiones en Chrome (${{ matrix.grupo }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - grupo: filtros, inicio y registro
+            compilar: true
+            guiones: |
+              scripts/test-s02a-browser.ts
+              scripts/test-s04b-browser.ts
+              scripts/test-s11-filters-browser.ts
+              scripts/test-s12-filters-browser.ts
+              scripts/test-location-home-refresh.ts
+              scripts/test-home-guest-browser.ts
+              scripts/test-product-optional-browser.ts
+              scripts/test-university.ts
+          - grupo: mapa, solicitudes y publicar
+            compilar: false
+            guiones: |
+              scripts/test-mapa-temprano-browser.ts
+              scripts/test-mcs-geo-privacy-browser.ts
+              scripts/test-preview-recarga-browser.ts
+              scripts/test-s05-map-browser.ts
+              scripts/test-s10-map-browser.ts
+              scripts/test-s11-map-browser.ts
+              scripts/test-s11-preview-browser.ts
+              scripts/test-s11-zone-sheet.ts
+              scripts/test-s12-map-markers-browser.ts
+              scripts/test-s12-preview-browser.ts
+              scripts/test-location-fluidez.ts
+              scripts/test-request-browser.ts
+              scripts/test-publication-options-ui.ts
+              scripts/test-community-ui.ts
+              scripts/test-sell-prefetch.mjs
+              scripts/verify-publicacion-perfil.mjs
+              apps/web/scripts/test-browser-video.mjs
+              apps/web/scripts/test-product-media-image.mjs
+          - grupo: chat, cuentas y alta
+            compilar: true
+            guiones: |
+              scripts/test-bandeja-unificada-browser.ts
+              scripts/test-chat-de-otra-cuenta-browser.ts
+              scripts/test-chat-de-otra-cuenta-sesion-browser.ts
+              scripts/test-s04a-browser.ts
+              scripts/test-visible-chat-read-browser.ts
+              scripts/test-venta-chat-ui.mjs
+              scripts/test-cuentas-ui.mjs
+              scripts/test-borrar-cuenta-ui.mjs
+              scripts/test-confirmacion-cuenta-ui.mjs
+              scripts/test-historial-responsive.mjs
+              scripts/test-onboarding-ui.mjs
+              scripts/test-onboarding-vendedor.ts
+              scripts/test-onboarding-next-navigation.mjs
+              scripts/test-challenger2-adversarial.mjs
+              scripts/test-plan-20260929.mjs
+              scripts/test-challenger2-next-integration.mjs
     steps:
       - uses: actions/checkout@v4
 
@@ -112,8 +171,9 @@ jobs:
       - name: Instalar dependencias
         run: pnpm install --frozen-lockfile
 
-      # Dos miden texto con Inter y Outfit de verdad, y las saca next/font al compilar.
+      # Varios miden texto con Inter y Outfit de verdad, y las saca next/font al compilar.
       - name: Compilar
+        if: ${{ matrix.compilar }}
         working-directory: apps/web
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://supabase-falso.invalid
@@ -123,11 +183,15 @@ jobs:
 
       # Corren todos aunque falle uno, para ver todos los rojos de una vez.
       - name: Pintar y probar
+        env:
+          GUIONES: ${{ matrix.guiones }}
         run: |
           rojo=0
-          for guion in s02a-browser s04b-browser s11-filters-browser s12-filters-browser \
-            location-home-refresh home-guest-browser product-optional-browser university; do
+          while read -r guion; do
+            [ -n "$guion" ] || continue
             echo "##### $guion"
-            timeout 240 pnpm exec tsx "scripts/test-$guion.ts" || { rojo=1; echo "::error title=Guion en rojo::test-$guion.ts"; }
-          done
+            inicio=$SECONDS
+            if timeout 240 pnpm exec tsx "$guion" < /dev/null; then estado=PASA; else estado=ROJO; rojo=1; echo "::error title=Guion en rojo::$guion"; fi
+            echo "----- $estado $guion en $((SECONDS - inicio)) s"
+          done <<< "$GUIONES"
           exit $rojo

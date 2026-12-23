@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import fs from "node:fs/promises";
+import { abrir, motores } from "./lib/navegador.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const requireWeb = createRequire(path.join(root, "apps/web/package.json"));
 const { chromium, webkit, expect } = requireWeb("@playwright/test");
@@ -37,8 +38,8 @@ async function returnAfterSave(page, title = "Producto de prueba") {
   await page.getByRole("button", { name: "Volver", exact: true }).click();
   await profile(page);
 }
-for (const [engine, browserType] of [["chromium", chromium], ["webkit", webkit]]) {
-  const browser = await browserType.launch({ headless: true });
+for (const [engine, browserType] of motores({ chromium, webkit })) {
+  const browser = await abrir(browserType);
   try {
     for (const width of [375, 1280]) {
       async function run(name, check) {
