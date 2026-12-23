@@ -258,6 +258,11 @@ jobs:
       - name: Topes de largo de las publicaciones
         run: pnpm exec tsx scripts/test-publicaciones-largo-de-textos-sql.ts
 
+      # Una publicacion se elimina cambiando su estado (20261223130000): su fila se queda, la
+      # baja de la cuenta se la sigue llevando, y publicar o editar no cambian.
+      - name: Una publicacion se elimina cambiando su estado
+        run: pnpm exec tsx scripts/test-publicaciones-se-eliminan-por-estado-sql.ts
+
       # products_services.updated_at (20261214130000): una vista, una venta o un
       # favorito ya no lo mueven; una edicion si, y un updated_at puesto a mano
       # nunca se queda. Tambien prueba su reversion de docs/rollback.
