@@ -16,13 +16,14 @@ interface EnlaceYQrProps {
   open: boolean;
   onClose: () => void;
   estatus: string;
+  /** La de la publicación. Sin ella, la página abierta: en la ficha es la misma. */
+  ruta?: string;
 }
 
 /** Para quien vende: el enlace de su publicación y su QR, según dónde los va a poner. */
-export function EnlaceYQr({ open, onClose, estatus }: EnlaceYQrProps) {
+export function EnlaceYQr({ open, onClose, estatus, ruta = window.location.pathname }: EnlaceYQrProps) {
   const [canal, setCanal] = useState<Canal>("instagram");
   const [qr, setQr] = useState<{ enlace: string; imagen: string | null } | null>(null);
-  const ruta = window.location.pathname;
   const enlace = enlaceDeCanal(ruta, canal);
 
   useEffect(() => {

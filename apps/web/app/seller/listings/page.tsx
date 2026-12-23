@@ -59,6 +59,7 @@ export default async function ListingsPage() {
             const estatus = p.estatus;
             if (estatus === null) return null;
             const vendidas = p.ventas_count ?? 0;
+            const ruta = `/${primaryCategorySlug(p.product_categories) ?? p.categoria}/${p.slug}`;
 
             return (
               <div
@@ -67,7 +68,7 @@ export default async function ListingsPage() {
               >
                 <div className="flex flex-col min-w-0 space-y-1">
                   <Link
-                    href={`/${primaryCategorySlug(p.product_categories) ?? p.categoria}/${p.slug}`}
+                    href={ruta}
                     className="font-bold text-sm sm:text-base text-[color:var(--fg)] hover:underline truncate uppercase tracking-wide"
                   >
                     {p.titulo}
@@ -102,7 +103,7 @@ export default async function ListingsPage() {
                   )}
                 </div>
                 <div className="shrink-0 pl-2">
-                  <ListingActions id={p.id} estatus={estatus} tipo={p.tipo} />
+                  <ListingActions id={p.id} estatus={estatus} tipo={p.tipo} ruta={ruta} />
                 </div>
               </div>
             );

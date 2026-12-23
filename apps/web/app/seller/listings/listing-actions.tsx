@@ -1,26 +1,35 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { toggleProductStatus } from "@/app/(marketplace)/vender/actions";
 import { DeleteListingDialog } from "@/components/product/delete-listing-dialog";
+import { EnlaceYQr } from "@/components/product/enlace-y-qr";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { avisarError } from "@/lib/avisar-error";
 import { AVISO_AGOTADA } from "@/lib/publicaciones/agotada";
 import { toast } from "sonner";
 import { Pencil, Eye, EyeOff, Trash2 } from "lucide-react";
 
+const CLASE_DE_TEXTO =
+  "min-h-11 px-1 text-xs font-semibold text-[color:var(--fg)] underline underline-offset-4 disabled:opacity-50";
+
 interface ListingActionsProps {
   id: string;
   estatus: string;
   tipo: string | null;
+  /** La dirección de su ficha. */
+  ruta: string;
 }
 
 type ToggleArgs = { id: string; newStatus: "disponible" | "pausado" | "agotado" };
 
-export function ListingActions({ id, estatus: initialEstatus, tipo }: ListingActionsProps) {
+export function ListingActions({ id, estatus: initialEstatus, tipo, ruta }: ListingActionsProps) {
   const [estatus, setEstatus] = useState(initialEstatus);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // null: todavía no se abre. Después se queda montada, para que cierre con su animación.
+  const [enlaceAbierto, setEnlaceAbierto] = useState<boolean | null>(null);
   const deleteTriggerRef = useRef<HTMLButtonElement>(null);
 
   const { mutate: toggleStatus, isPending: toggling } = useOptimisticMutation(
@@ -92,15 +101,25 @@ export function ListingActions({ id, estatus: initialEstatus, tipo }: ListingAct
         </button>
         <DeleteListingDialog productId={id} open={deleteOpen} onOpenChange={setDeleteOpen} triggerRef={deleteTriggerRef} />
       </div>
-      {tipo === "producto" && (seVe || agotada) && (
-        <button
-          type="button"
-          onClick={() => void toggleStatus({ id, newStatus: agotada ? "disponible" : "agotado" })}
-          disabled={busy}
-          className="min-h-11 px-1 text-xs font-semibold text-[color:var(--fg)] underline underline-offset-4 disabled:opacity-50"
-        >
-          {agotada ? "Volver a vender" : "Marcar agotada"}
+      <div className="flex items-center gap-3">
+        {/* En el teléfono está en el menú de la ficha; la ficha de computadora no tiene ese menú. */}
+        <button type="button" onClick={() => setEnlaceAbierto(true)} className={`hidden sm:block ${CLASE_DE_TEXTO}`}>
+          Enlace y QR
         </button>
+        {tipo === "producto" && (seVe || agotada) && (
+          <button
+            type="button"
+            onClick={() => void toggleStatus({ id, newStatus: agotada ? "disponible" : "agotado" })}
+            disabled={busy}
+            className={CLASE_DE_TEXTO}
+          >
+            {agotada ? "Volver a vender" : "Marcar agotada"}
+          </button>
+        )}
+      </div>
+      {enlaceAbierto !== null && createPortal(
+        <EnlaceYQr open={enlaceAbierto} onClose={() => setEnlaceAbierto(false)} estatus={estatus} ruta={ruta} />,
+        document.body,
       )}
     </div>
   );
