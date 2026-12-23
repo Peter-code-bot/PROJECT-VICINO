@@ -1123,18 +1123,21 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       )}
 
       {respaldo.recuperado && (
-        <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-[color:var(--card-2)] p-4 text-sm text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)]">
-          <p className="min-w-0 flex-1 basis-48">{AVISO_DEL_RESPALDO[respaldo.recuperado]}</p>
-          {(respaldo.recuperado === "con duda" || respaldo.recuperado === "publicada") && (
-            <Link href="/perfil?tab=products" className="inline-flex min-h-11 shrink-0 items-center rounded-full px-3 font-semibold text-[color:var(--brand-hi)] underline underline-offset-4">
-              Ver mis publicaciones
-            </Link>
-          )}
-          {(respaldo.recuperado === "con duda" || respaldo.recuperado === "repuesto") && (
-            <button type="button" onClick={empezarDeNuevo} disabled={ocupado} className="min-h-11 shrink-0 rounded-full px-3 font-semibold text-[color:var(--brand-hi)] underline underline-offset-4 disabled:opacity-40">
-              Empezar de nuevo
-            </button>
-          )}
+        <div role="status" className="mb-6 rounded-2xl bg-[color:var(--card-2)] p-4 text-sm text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)]">
+          <p>{AVISO_DEL_RESPALDO[respaldo.recuperado]}</p>
+          {/* El margen se come el relleno de los enlaces: así empiezan donde empieza el texto. */}
+          <div className="-mx-3 -mb-2 mt-1 flex flex-wrap empty:hidden">
+            {(respaldo.recuperado === "con duda" || respaldo.recuperado === "publicada") && (
+              <Link href="/perfil?tab=products" className="inline-flex min-h-11 items-center rounded-full px-3 font-semibold underline underline-offset-4">
+                Ver mis publicaciones
+              </Link>
+            )}
+            {(respaldo.recuperado === "con duda" || respaldo.recuperado === "repuesto") && (
+              <button type="button" onClick={empezarDeNuevo} disabled={ocupado} className="min-h-11 rounded-full px-3 font-semibold underline underline-offset-4 disabled:opacity-40">
+                Empezar de nuevo
+              </button>
+            )}
+          </div>
         </div>
       )}
 

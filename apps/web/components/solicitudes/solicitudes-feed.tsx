@@ -101,8 +101,8 @@ function Oportunidades({ zone, userId, esVendedor, onNavigate }: { zone: Request
       <h2 className="font-heading text-base font-bold text-fg">Oportunidades de venta</h2>
       {requests?.length === OPORTUNIDADES_MAX && <p className="text-sm text-fg-muted">Las {OPORTUNIDADES_MAX} más nuevas</p>}
     </div>
-    {/* Más alto que las otras filas: estas tarjetas llevan el botón «Ofrecer». */}
-    <div className="min-h-[22.275rem] sm:min-h-[24.275rem]">
+    {/* Más alto que las otras filas: estas tarjetas llevan el botón «Ofrecer». Sin nada que enseñar, el lugar se cierra. */}
+    <div className={`transition-[min-height] duration-300 motion-reduce:transition-none ${cargando || requests?.length ? "min-h-[22.275rem] sm:min-h-[24.275rem]" : "min-h-0"}`}>
       {requests?.length ? <RequestStrip requests={requests} scope={`${zone.cacheScope}:oportunidades`} onNavigate={onNavigate} accion="Ofrecer" />
         : cargando ? <Skeleton alto="h-[22.275rem] sm:h-[24.275rem]" />
         : error ? <Retry onRetry={retry} />

@@ -48,7 +48,7 @@ test("sin nada que ofrecer, o sin saber si vende, la fila no sale", async () => 
 /** Solo la fila de oportunidades. */
 const fila = (html: string) => /<section data-request-row="oportunidades">.*?<\/section>/.exec(html)?.[0] ?? "";
 
-test("a quien vende se le aparta el lugar mientras carga, con el alto de sus tarjetas", async () => {
+test("a quien vende se le aparta el lugar mientras carga, y si no hay nada se cierra: no deja un hueco", async () => {
   const cargando = fila(await pantalla({ requests: null, error: false, cargando: true, reservada: true }));
   assert.match(cargando, /Oportunidades de venta.*aria-label="Cargando solicitudes"/);
   // El botón «Ofrecer» las hace más altas que las de las otras filas.
@@ -56,7 +56,9 @@ test("a quien vende se le aparta el lugar mientras carga, con el alto de sus tar
   assert.match(cargando, alto);
   const vacia = fila(await pantalla({ requests: [], error: false, reservada: true }));
   assert.match(vacia, /Por ahora nadie cerca de ti pide lo que vendes\./);
-  assert.match(vacia, alto);
+  assert.doesNotMatch(vacia, alto);
+  assert.match(vacia, /transition-\[min-height\][^"]*min-h-0/, "poco a poco, no de golpe");
+  assert.match(fila(await pantalla({ requests: [SOLICITUD], error: false })), alto);
 });
 
 test("al reintentar enseña que carga, no el fallo anterior", async () => {
