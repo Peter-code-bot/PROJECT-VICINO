@@ -306,7 +306,7 @@ test("mientras se publica, el formulario no admite cambios que ya no saldrían",
 });
 
 test("el botón de la cabecera envía también donde el navegador no tiene requestSubmit", async () => {
-  // El Safari de iOS 15, que la app admite (IPHONEOS_DEPLOYMENT_TARGET = 15.0), no lo trae:
+  // El Safari de iOS 15, que la app admite (desde el 15.4), no lo trae:
   // llegó en el 16. Ahí tocar Publicar lanzaba un TypeError y el botón se quedaba en «Publicando…».
   const camposValidos = { reportValidity: () => true };
   for (const mode of ["create", "edit"] as const) {

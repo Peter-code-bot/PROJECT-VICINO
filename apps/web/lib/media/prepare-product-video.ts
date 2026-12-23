@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { juntarSenales } from "./juntar-senales";
 import { compressNativeVideo } from "./native-video";
 import { VIDEO_INPUT_MAX_BYTES, VIDEO_OUTPUT_MAX_BYTES } from "./product-media-policy";
 import { readProductVideoMetadata } from "./video-metadata";
@@ -30,7 +31,15 @@ export async function uploadVideoResumable(file: File, path: string, options: Op
   const headers = { Authorization: `Bearer ${session.data.session.access_token}`, apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, "Tus-Resumable": "1.0.0" };
   const metadata = Object.entries({ bucketName: "media-processing", objectName: path, contentType: file.type, cacheControl: "0" })
     .map(([key, value]) => `${key} ${btoa(value)}`).join(",");
-  const request = (url: URL, init: RequestInit) => fetch(url, { ...init, redirect: "error", signal: AbortSignal.any([AbortSignal.timeout(120_000), ...(options.signal ? [options.signal] : [])]) });
+  const request = async (url: URL, init: RequestInit) => {
+    const tope = new AbortController();
+    const reloj = setTimeout(() => tope.abort(new DOMException("La subida tardó demasiado", "TimeoutError")), 120_000);
+    try {
+      return await fetch(url, { ...init, redirect: "error", signal: juntarSenales([options.signal, tope.signal]) });
+    } finally {
+      clearTimeout(reloj);
+    }
+  };
   let location = uploadLocations.get(path);
   if (!location) {
     const created = await request(endpoint, { method: "POST", headers: { ...headers, "Upload-Length": String(file.size), "Upload-Metadata": metadata } });
@@ -134,7 +143,7 @@ export async function prepareProductVideo(file: File, options: Options = {}): Pr
         const { readStoredMedia } = await import("./read-stored-media");
         const blob = await readStoredMedia(status.job.url, VIDEO_OUTPUT_MAX_BYTES, (url, init) => fetch(url, {
           ...init,
-          signal: options.signal && init?.signal ? AbortSignal.any([options.signal, init.signal]) : options.signal ?? init?.signal,
+          signal: juntarSenales([options.signal, init?.signal]),
         }));
         await readProductVideoMetadata(blob);
         uploadLocations.delete(job.path);
