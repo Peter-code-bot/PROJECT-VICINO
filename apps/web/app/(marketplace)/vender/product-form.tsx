@@ -855,6 +855,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     });
     setMedia([]);
     setMediaLimitExceeded(false);
+    setDiasElegidos(null);
     setError("");
     sinFotoRespondidaRef.current = false;
     for (const ref of [pendingThumbsRef, uploadPathsRef, uploadedRef, subidasTardiasRef, newPathsRef, uncertainSavePathsRef]) ref.current.clear();

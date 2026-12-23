@@ -426,6 +426,8 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
         if (galeriaImagenes.length === 0) formData.set("galeria_imagenes", JSON.stringify(guardada.galeria_imagenes ?? []));
         for (const campo of ["estado", "color"]) if (!formData.get(campo)) formData.delete(campo);
         if (formData.get("precio_negociable") !== "true") formData.delete("precio_negociable");
+        // Nace con los siete dias encendidos: eso no dice que los haya elegido.
+        if (dias.columna.appointment_days === null) formData.delete("appointment_days");
         if (formData.get("allow_appointments") !== "true") {
           for (const campo of ["allow_appointments", "appointment_start_time", "appointment_end_time", "appointment_duration_minutes"]) formData.delete(campo);
         }

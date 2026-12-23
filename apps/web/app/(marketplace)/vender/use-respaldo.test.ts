@@ -388,6 +388,7 @@ async function abrirPublicar(telefono = crearAlmacenFalso(), respuestas: Array<(
       (recortador?.onCropComplete as (resultado: object) => void)({ type: "image", blob: new Blob(["foto"], { type: "image/jpeg" }) });
     },
     fotos: () => conProp(pintado.arbol(), "onRemove").length,
+    dias: () => conProp(pintado.arbol(), "onElegir")[0] as { elegidos: number[] | null; onElegir(dias: number[] | null): void } | undefined,
     subirLento: () => { let soltar = () => {}; subidaLenta = new Promise((listo) => { soltar = listo; }); return () => { subidaLenta = undefined; soltar(); }; },
     campo: (nombre: string) => buscarElementos(pintado.arbol(), "input").filter(({ props }) => props?.name === nombre && (props.type !== "radio" || props.checked)).map(({ props }) => props?.value)[0],
     tipoFijo: () => buscarElementos(pintado.arbol(), "input").some(({ props }) => props?.name === "tipo" && props.type === "hidden"),
@@ -650,6 +651,24 @@ test("«Empezar de nuevo» también olvida que la anterior salió: de la nueva n
   await formulario.enviar();
   assert.equal(new Set(formulario.recibidos.map((envio) => envio.get("publicacion_id"))).size, 2);
   assert.match(formulario.leer(), /Puede que ya se haya publicado así/);
+});
+
+test("«Empezar de nuevo» vuelve a encender los días que se habían apagado", async () => {
+  const conCitas = (formulario: Awaited<ReturnType<typeof abrirPublicar>>) => {
+    formulario.escribir("titulo", "Corte de pelo");
+    formulario.elegirTipo("servicio");
+    formulario.cambiarPrecio("reservacion");
+  };
+  const anterior = await abrirPublicar();
+  conCitas(anterior);
+  anterior.salir();
+  const formulario = await abrirPublicar(anterior.telefono);
+  formulario.dias()!.onElegir([1, 2, 3, 4, 5]);
+  assert.deepEqual(formulario.dias()!.elegidos, [1, 2, 3, 4, 5]);
+  await formulario.empezarDeNuevo();
+  assert.equal(formulario.dias(), undefined, "sin citas no se preguntan");
+  conCitas(formulario);
+  assert.equal(formulario.dias()!.elegidos, null);
 });
 
 test("una foto que termina de subir después de «Empezar de nuevo» no cuenta para la nueva", async () => {

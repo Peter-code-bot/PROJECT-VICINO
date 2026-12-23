@@ -148,3 +148,14 @@ test("un formulario recuperado con las citas apagadas deja los días como estaba
   const [, cambio] = escrituras.find(([metodo]) => metodo === "PATCH")!;
   assert.deepEqual(Object.keys(cambio).filter((columna) => columna.startsWith("appointment_") || columna === "allow_appointments"), []);
 });
+
+test("un formulario recuperado nace con los siete días: así no cambia los de la que ya salió, y si apagó alguno, sí", async () => {
+  const cambio = async (appointment_days: string) => {
+    const { fin, escrituras } = await guardar({ accion: "publicar", yaSalio: true, campos: { recuperado: "1", appointment_days } });
+    assert.equal(fin, A_LA_FICHA.publicar);
+    return escrituras.find(([metodo]) => metodo === "PATCH")![1];
+  };
+  const comoNace = await cambio("1,2,3,4,5,6,7");
+  assert.deepEqual([comoNace.allow_appointments, "appointment_days" in comoNace], [true, false]);
+  assert.deepEqual((await cambio("1,2,3")).appointment_days, [1, 2, 3]);
+});
