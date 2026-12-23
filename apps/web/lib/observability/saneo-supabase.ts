@@ -101,6 +101,10 @@ export const COLUMNAS_REDACTADAS = {
   // montos y rutas de imagenes.
   // El texto del chat, lo mas privado de la app. Los adjuntos son rutas con ids.
   messages: ["texto"],
+  // Las respuestas rapidas del chat: suelen traer un telefono, una direccion o una cuenta para pagar.
+  respuestas_rapidas: ["nombre", "texto"],
+  // Lo que quien vende apunta de un cliente.
+  fichas_de_cliente: ["etiquetas", "recordar_que"],
   // metadata lleva la nota del equipo al rechazar una verificacion y el folio de
   // la denuncia ante la autoridad. Quedan action, target_type y target_id.
   audit_log: ["metadata"],

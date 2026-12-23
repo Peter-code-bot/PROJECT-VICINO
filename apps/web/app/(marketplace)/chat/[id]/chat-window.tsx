@@ -55,6 +55,10 @@ import { CHAT_BUCKET, leerAdjuntos, subirAdjuntos } from "@/lib/chat/attachments
 import { useFirmasAdjuntos } from "@/hooks/use-firmas-adjuntos";
 import { MessagePhotos } from "./message-photos";
 import { PhotoPickerButton, PhotoTray, admitirFotos } from "./photo-tray";
+import { BotonDeRespuestas, HojaDeRespuestas, SugerenciasDeRespuestas } from "./respuestas-rapidas";
+import { useRespuestasRapidas } from "@/hooks/use-respuestas-rapidas";
+import { BotonDeFicha, HojaDeFicha } from "./ficha-de-cliente";
+import { useFichaDeCliente } from "@/hooks/use-ficha-de-cliente";
 import { MAX_ADJUNTOS_POR_MENSAJE, type ChatAttachment } from "@vicino/shared";
 import { usePagosDeOperaciones } from "@/hooks/use-pagos-de-operaciones";
 import { pagosHabilitado } from "@/lib/pagos/flag";
@@ -356,6 +360,12 @@ export function ChatWindow({
   // createClient() devuelve el singleton del navegador; otra cuenta trae el suyo.
   const clienteDeLaCuenta = cuenta?.supabase;
   const supabase = useMemo(() => clienteDeLaCuenta ?? createClient(), [clienteDeLaCuenta]);
+  // Las respuestas rapidas son de la cuenta que escribe en este chat, no de la activa.
+  const respuestas = useRespuestasRapidas({ supabase, userId: currentUserId, caja: input, escribir: setInput, cajaRef: campoRef });
+  const haySugeridas = respuestas.sugeridas.length > 0;
+  // Las etiquetas y el recordatorio son de quien vende en este chat.
+  const clienteId = isBuyer ? null : otherUser?.id ?? null;
+  const ficha = useFichaDeCliente({ supabase, userId: currentUserId, clienteId });
 
   const router = useRouter();
   const messagesRef = useRef(messages);
@@ -821,6 +831,9 @@ export function ChatWindow({
 
   /** Con raton o trackpad, Enter manda y Mayus+Enter baja de renglon; en el telefono solo manda el boton. */
   function alTeclear(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    // Primero la lista de «/»: el Enter que pone una respuesta no la manda.
+    respuestas.alTeclear(e);
+    if (e.defaultPrevented) return;
     // 229: el Enter con que Safari cierra la composicion ya no trae isComposing.
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (!window.matchMedia("(pointer: fine)").matches) return;
@@ -1071,6 +1084,7 @@ export function ChatWindow({
             <span className="text-muted-foreground">Este producto ya no está disponible para confirmar una venta.</span>
           )}
         </div>
+        {clienteId && <BotonDeFicha ficha={ficha} />}
         {!otraCuenta && (
           <button
             ref={historyTriggerRef}
@@ -1340,6 +1354,7 @@ export function ChatWindow({
             ocupado={subiendo}
           />
         </div>
+        <SugerenciasDeRespuestas respuestas={respuestas} id="respuestas-sugeridas" />
         <form
           onSubmit={handleSend}
           className="pointer-events-auto flex items-end gap-2 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] [.keyboard-open_&]:!pb-2"
@@ -1358,14 +1373,21 @@ export function ChatWindow({
               rows={1}
               value={input}
               disabled={recovery === "denied"}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => respuestas.alEscribir(e.target.value)}
               onKeyDown={alTeclear}
+              // Con «/» la caja elige de una lista, y asi lo anuncian los lectores de
+              // pantalla. Sin role="combobox": un campo de varios renglones no lo admite.
+              aria-autocomplete={haySugeridas ? "list" : undefined}
+              aria-haspopup={haySugeridas ? "listbox" : undefined}
+              aria-controls={haySugeridas ? "respuestas-sugeridas" : undefined}
+              aria-activedescendant={haySugeridas ? `respuestas-sugeridas-${respuestas.indice}` : undefined}
               maxLength={2000}
               placeholder={cuenta ? escribeComo(cuenta.nombre) : "Escribe un mensaje..."}
               // campo-sin-anillo: sin la linea verde del :focus-visible global
               // al escribir (pedido de Pedro, 22-nov; globals.css).
               className="campo-sin-anillo max-h-[min(7.5em+0.75rem,40vh)] min-w-0 flex-1 resize-none bg-transparent py-1.5 text-sm leading-normal text-[color:var(--fg)] outline-none placeholder:truncate placeholder:text-[color:var(--fg-muted)]"
             />
+            <BotonDeRespuestas respuestas={respuestas} disabled={recovery === "denied"} />
             <button
               type="submit"
               disabled={(!input.trim() && fotos.length === 0) || subiendo || recovery === "denied"}
@@ -1383,6 +1405,8 @@ export function ChatWindow({
         </form>
       </div>
       </div>
+      <HojaDeRespuestas respuestas={respuestas} />
+      {clienteId && <HojaDeFicha ficha={ficha} nombre={otherUser?.nombre ?? "este cliente"} />}
       {!otraCuenta && (
         <ChatSalesHistoryDrawer
           open={showHistoryModal}

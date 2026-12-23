@@ -1698,6 +1698,46 @@ export type Database = {
           },
         ]
       }
+      fichas_de_cliente: {
+        Row: {
+          cliente_id: string
+          etiquetas: string[]
+          recordar_el: string | null
+          recordar_que: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          cliente_id: string
+          etiquetas?: string[]
+          recordar_el?: string | null
+          recordar_que?: string | null
+          user_id?: string
+        }
+        Update: {
+          cliente_id?: string
+          etiquetas?: string[]
+          recordar_el?: string | null
+          recordar_que?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fichas_de_cliente_cliente_id_fkey"
+            columns: ["cliente_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fichas_de_cliente_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       legal_acceptances: {
         Row: {
           aceptado_en: string
@@ -3739,6 +3779,39 @@ export type Database = {
           },
         ]
       }
+      respuestas_rapidas: {
+        Row: {
+          created_at: string
+          id: string
+          nombre: string
+          texto: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          nombre: string
+          texto: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          nombre?: string
+          texto?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "respuestas_rapidas_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       reviews: {
         Row: {
           anonymized_at: string | null
@@ -5019,6 +5092,7 @@ export type Database = {
       }
       autor_vetado_para_mi: { Args: { p_autor: string }; Returns: boolean }
       avanzar_alta_vendedor: { Args: { p_paso?: string }; Returns: string }
+      avisar_recordatorios_de_cliente: { Args: never; Returns: number }
       avisos_legales_pendientes: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -5484,6 +5558,10 @@ export type Database = {
           puedo_aparecer: boolean
           total: number
         }[]
+      }
+      etiquetas_de_cliente_validas: {
+        Args: { p_etiquetas: string[] }
+        Returns: boolean
       }
       eventos_de_comunidad: {
         Args: { p_community_id: string; p_limite?: number; p_pasados?: boolean }
