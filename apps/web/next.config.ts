@@ -395,6 +395,16 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   turbopack: {},
+  // Vercel conserva la cache de webpack entre despliegues. Next la tira si cambia
+  // este archivo, pero no si cambia «browserslist» (package.json): sin esto se
+  // publica lo que ya estaba compilado para los navegadores de antes.
+  webpack: (config) => ({
+    ...config,
+    cache: config.cache && {
+      ...config.cache,
+      buildDependencies: { ...config.cache.buildDependencies, navegadores: [path.join(process.cwd(), "package.json")] },
+    },
+  }),
   // VERCEL_GIT_COMMIT_SHA no es NEXT_PUBLIC_, asi que el navegador no la ve.
   // Aqui se expone con nombre propio para que la Sentry.init del cliente pueda
   // etiquetar sus eventos con el mismo release que el servidor. La app no usa
