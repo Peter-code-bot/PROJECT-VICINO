@@ -389,6 +389,21 @@ async function main(): Promise<void> {
     });
   });
 
+  await test("se detiene si un aviso al teléfono corre con cualquier cambio de la venta: marcarla lo haría sonar", async () => {
+    const aplicarCon = (cuando: string) => sinRastro(async () => {
+      await ventaDeHace(100);
+      await db.exec(regreso);
+      await db.exec(`
+        CREATE FUNCTION public.aviso_de_prueba() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN PERFORM net.http_post(); RETURN NEW; END $f$;
+        CREATE TRIGGER aviso_de_prueba AFTER ${cuando} ON public.sale_confirmations FOR EACH ROW EXECUTE FUNCTION public.aviso_de_prueba();`);
+      await db.exec(migracion);
+    });
+    // Si alguno de estos dos corriera al marcar, la prueba tronaría: aquí no hay net.http_post.
+    await aplicarCon("INSERT");
+    await aplicarCon("INSERT OR UPDATE OF status");
+    await assert.rejects(aplicarCon("INSERT OR UPDATE"), /corre con cualquier cambio de la venta/);
+  });
+
   await test("el regreso quita la tarea y la función; las marcas se quedan y las ventas siguen venciendo", async () => {
     const queda = async () => [
       await scalar("SELECT count(*)::int FROM cron.job WHERE jobname = 'ventas-por-confirmar'"),
