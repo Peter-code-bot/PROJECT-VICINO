@@ -2,7 +2,8 @@
 --
 -- Apaga los dos disparadores: lo que escriban los clientes por WhatsApp, Instagram y Messenger
 -- entra igual a la bandeja, sin sonar en el telefono. No borra nada y no hace falta tocar la
--- web ni send-push. Para regresar tambien send-push, esto va primero.
+-- web ni send-push. Para regresar tambien send-push, esto va primero. El permiso de lectura
+-- de service_role se queda: send-push lo usa para el numero del icono.
 --
 -- Volver a aplicar la migracion los enciende otra vez.
 -- Sin BEGIN/COMMIT: la transaccion la pone quien la corre. Se puede repetir.

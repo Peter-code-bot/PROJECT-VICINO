@@ -94,9 +94,15 @@ CREATE OR REPLACE TRIGGER push_on_unread_meta_pgnet
   WHEN (OLD.no_leidos = 0 AND NEW.no_leidos > 0)
   EXECUTE FUNCTION public.call_send_push_on_unread_conversation();
 
+-- send-push suma lo que falta por leer de estas dos tablas al numero del icono, y las lee
+-- como service_role. Dicho aqui para no depender de los permisos por defecto del proyecto.
+GRANT SELECT (negocio_id, no_leidos) ON public.conversaciones_whatsapp TO service_role;
+GRANT SELECT (negocio_id, no_leidos) ON public.conversaciones_meta     TO service_role;
+
 -- VERIFY (solo lectura):
 --   SELECT t.tgrelid::regclass, t.tgname, t.tgenabled, p.prosecdef,
---          has_function_privilege('authenticated', p.oid, 'EXECUTE') AS la_llama_el_cliente
+--          has_function_privilege('authenticated', p.oid, 'EXECUTE') AS la_llama_el_cliente,
+--          has_column_privilege('service_role', t.tgrelid, 'no_leidos', 'SELECT') AS send_push_la_cuenta
 --     FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
 --    WHERE p.proname = 'call_send_push_on_unread_conversation' ORDER BY 1;
---   -- esperado: una fila por tabla, con O, true, false
+--   -- esperado: una fila por tabla, con O, true, false, true

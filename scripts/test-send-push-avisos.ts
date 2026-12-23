@@ -58,6 +58,7 @@ function dbFalsa(respuestas: Record<string, Resp | ((filtros: string[]) => Resp)
       b.order = (col: string, { ascending }: { ascending: boolean }) => { filtros.push(`${col} ${ascending ? "asc" : "desc"}`); return b; };
       b.limit = (filas: number) => { filtros.push(`${filas} filas`); return b; };
       b.eq = (col: string, val: unknown) => { filtros.push(`${col}=${String(val)}`); return b; };
+      b.gt = (col: string, val: unknown) => { filtros.push(`${col}>${String(val)}`); return b; };
       b.then = (ok: (r: Resp) => unknown, ko: (e: unknown) => unknown) => {
         const r = respuestas[clave()];
         const valor = typeof r === "function" ? r(filtros) : r ?? {};
@@ -87,15 +88,20 @@ test("esTokenMuerto: solo 404 con UNREGISTERED", () => {
   assert.equal(esTokenMuerto(404, ""), false, "cuerpo vacio");
 });
 
-test("contarNoLeidos: notificaciones + comprador + vendedor", async () => {
+test("contarNoLeidos: notificaciones + comprador + vendedor + lo que le escriben de otras redes", async () => {
   const db = dbFalsa({
     notifications: { count: 2 },
     "chats:comprador": { data: [{ no_leidos_comprador: 1 }] },
     "chats:vendedor": { data: [{ no_leidos_vendedor: 3 }, { no_leidos_vendedor: 1 }] },
+    conversaciones_whatsapp: { data: [{ no_leidos: 10 }, { no_leidos: 20 }] },
+    conversaciones_meta: { data: [{ no_leidos: 100 }] },
   });
-  assert.equal(await contarNoLeidos(db, "u1"), 7);
-  const n = db.llamadas.find((l) => l.tabla === "notifications")!;
-  assert.deepEqual(n.filtros, ["user_id=u1", "leida=false"]);
+  assert.equal(await contarNoLeidos(db, "u1"), 137);
+  assert.deepEqual(db.llamadas.filter((l) => l.tabla !== "chats"), [
+    { tabla: "notifications", filtros: ["user_id=u1", "leida=false"] },
+    { tabla: "conversaciones_whatsapp", filtros: ["negocio_id=u1", "no_leidos>0"] },
+    { tabla: "conversaciones_meta", filtros: ["negocio_id=u1", "no_leidos>0"] },
+  ]);
 });
 
 test("contarNoLeidos: sin filas da 0 y los null cuentan 0", async () => {
@@ -108,7 +114,7 @@ test("contarNoLeidos: sin filas da 0 y los null cuentan 0", async () => {
 });
 
 test("contarNoLeidos: un error en cualquier consulta da null", async () => {
-  for (const rota of ["notifications", "chats:comprador", "chats:vendedor"]) {
+  for (const rota of ["notifications", "chats:comprador", "chats:vendedor", "conversaciones_whatsapp", "conversaciones_meta"]) {
     const base: Record<string, Resp> = {
       notifications: { count: 1 },
       "chats:comprador": { data: [] },

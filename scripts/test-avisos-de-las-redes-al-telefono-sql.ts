@@ -334,6 +334,18 @@ test("la funcion corre como su dueno, con la ruta cerrada, y no se puede llamar 
   assert.deepEqual(filas, ["anon", "authenticated"].map((rol) => ({ prosecdef: true, proconfig: ['search_path=""'], rol, puede: false })));
 });
 
+test("send-push puede contar lo que falta por leer aunque el proyecto no se lo de por defecto", async () => {
+  const tablas = "public.conversaciones_whatsapp, public.conversaciones_meta";
+  await escribe(CLARA, "hola");
+  await avisarMeta("messenger", { message: { mid: mid("hola"), text: "hola" } });
+  const cuenta = async (tabla: string) => b.como(null, `SELECT no_leidos FROM public.${tabla} WHERE negocio_id = $1 AND no_leidos > 0`, [ANA], "service_role");
+  await b.db.exec(`REVOKE ALL ON ${tablas} FROM service_role`);
+  assert.equal(await cuenta("conversaciones_whatsapp"), "42501");
+  await aplicar();
+  for (const tabla of ["conversaciones_whatsapp", "conversaciones_meta"]) assert.deepEqual(await cuenta(tabla), [{ no_leidos: 1 }], tabla);
+  await b.db.exec(`GRANT ALL ON ${tablas} TO service_role`);
+});
+
 test("aplicarla otra vez no hace sonar lo que ya estaba sin leer ni duplica los avisos", async () => {
   await escribe(CLARA, "hola");
   assert.equal((await sonaron()).length, 1);

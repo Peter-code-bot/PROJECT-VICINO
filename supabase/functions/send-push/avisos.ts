@@ -56,13 +56,15 @@ const sumar = (filas: FilaChat[] | null | undefined, columna: string) =>
 /**
  * Pendientes del destinatario, con la MISMA semantica que la web
  * (apps/web/app/(marketplace)/layout.tsx): notificaciones sin leer que no son
- * de chat + mensajes sin leer como comprador + como vendedor. Devuelve null si
- * cualquiera de las tres consultas falla: un numero inventado en el globo es
- * peor que dejarlo como esta.
+ * de chat + mensajes sin leer como comprador + como vendedor + los que le
+ * escriben por WhatsApp, Instagram y Messenger. Devuelve null si cualquiera de
+ * las consultas falla: un numero inventado en el globo es peor que dejarlo como
+ * esta.
  */
 export async function contarNoLeidos(db: Db, userId: string): Promise<number | null> {
+  const deOtraRed = (tabla: string) => db.from(tabla).select("no_leidos").eq("negocio_id", userId).gt("no_leidos", 0);
   try {
-    const [notificaciones, comoComprador, comoVendedor] = await Promise.all([
+    const [notificaciones, comoComprador, comoVendedor, whatsapp, meta] = await Promise.all([
       db.from("notifications")
         .select("id", { count: "exact", head: true })
         .eq("user_id", userId)
@@ -70,11 +72,15 @@ export async function contarNoLeidos(db: Db, userId: string): Promise<number | n
         .neq("tipo", "message"),
       db.from("chats").select("no_leidos_comprador").eq("comprador_id", userId),
       db.from("chats").select("no_leidos_vendedor").eq("vendedor_id", userId),
+      deOtraRed("conversaciones_whatsapp"),
+      deOtraRed("conversaciones_meta"),
     ]);
-    if (notificaciones.error || comoComprador.error || comoVendedor.error) return null;
+    if ([notificaciones, comoComprador, comoVendedor, whatsapp, meta].some(({ error }) => error)) return null;
     return (notificaciones.count ?? 0) +
       sumar(comoComprador.data, "no_leidos_comprador") +
-      sumar(comoVendedor.data, "no_leidos_vendedor");
+      sumar(comoVendedor.data, "no_leidos_vendedor") +
+      sumar(whatsapp.data, "no_leidos") +
+      sumar(meta.data, "no_leidos");
   } catch {
     return null;
   }
