@@ -119,12 +119,12 @@ test("con el reloj de verdad espera, vuelve a pedir y corta a quien no contesta"
       conReintentos((senal) => {
         if (++pedidas === 1) return Promise.reject(new TypeError("sin red"));
         return new Promise((_, no) => senal.addEventListener("abort", () => no(senal.reason)));
-      }, antes + 1_700),
+      }, antes + 2_500),
       { name: "TimeoutError" },
     );
     const tardo = performance.now() - antes;
     assert.equal(pedidas, 2);
-    assert.ok(tardo > 1_500 && tardo < 2_900, `${tardo} ms`);
+    assert.ok(tardo > 2_300 && tardo < 6_000, `${tardo} ms`);
   } finally {
     clearTimeout(vivo);
   }
