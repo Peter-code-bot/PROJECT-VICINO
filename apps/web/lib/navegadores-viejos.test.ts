@@ -7,14 +7,32 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import type { NextConfig } from "next";
 import { getSupportedBrowsers } from "next/dist/build/get-supported-browsers";
-import { WEB } from "./pruebas/cargar-real";
+import { WEB, cargarReal } from "./pruebas/cargar-real";
 
 test("la compilación llega hasta el Safari de iOS 15.4, que es también el mínimo de la app", () => {
   const navegadores = getSupportedBrowsers(WEB, false);
   for (const navegador of ["ios_saf 15.4", "safari 15.4"]) assert.ok(navegadores.includes(navegador), `${navegador} no está en ${navegadores}`);
   const minimos = readFileSync(path.join(WEB, "ios/App/App.xcodeproj/project.pbxproj"), "utf8").match(/IPHONEOS_DEPLOYMENT_TARGET = [\d.]+/g);
   assert.deepEqual([...new Set(minimos)], ["IPHONEOS_DEPLOYMENT_TARGET = 15.4"], "antes de 15.4, Safari no lee los estilos y la página sale en blanco y negro");
+});
+
+test("al cambiar los navegadores se vuelve a compilar todo, aunque Vercel conserve la caché", async () => {
+  const sinCambios = () => (config: unknown) => config;
+  const { default: config } = await cargarReal<{ default: NextConfig }>("next.config.ts", {
+    stubs: {
+      "@sentry/nextjs": { withSentryConfig: (recibida: unknown) => recibida },
+      "@ducanh2912/next-pwa": { default: sinCambios },
+      "@next/bundle-analyzer": { default: sinCambios },
+    },
+  });
+  const deNext = { config: ["/vicino/next.config.ts"], defaultWebpack: [] };
+  const armada = config.webpack?.({ name: "client", cache: { type: "filesystem", buildDependencies: deNext } }, {} as never);
+  assert.deepEqual(armada, {
+    name: "client",
+    cache: { type: "filesystem", buildDependencies: { ...deNext, navegadores: [path.join(WEB, "package.json")] } },
+  });
 });
 
 /** Con la versión de iOS en que llegó cada una. */
