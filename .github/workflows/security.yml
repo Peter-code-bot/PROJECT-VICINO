@@ -636,6 +636,11 @@ jobs:
       - name: Una cita se agenda de hoy a 180 dias
         run: pnpm exec tsx scripts/test-citas-hasta-seis-meses-sql.ts
 
+      # Una cita la leen sus dos personas y administracion (20261227001000): la regla ya corria en
+      # produccion y no estaba en las migraciones.
+      - name: Una cita la leen sus dos personas
+        run: pnpm exec tsx scripts/test-citas-las-ven-sus-dos-personas-sql.ts
+
       # Fotos y videos de publicaciones eliminadas (20261224000000): la lista respeta el plazo de
       # 30 dias y lo que sigue en uso, la cuenta solo anota su renglon, nada quita un archivo, y
       # el guion de ensayo de staging lleva el mismo cuerpo y corre entero.
