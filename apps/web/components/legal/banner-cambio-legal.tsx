@@ -84,7 +84,7 @@ export function BannerCambioLegal({ avisos }: { avisos: AvisoLegal[] }) {
           className="flex items-start gap-3 rounded-2xl bg-[color:var(--card-2)] p-3 shadow-[inset_0_0_0_1px_var(--border)]"
         >
           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand)]/10">
-            <ScrollText className="h-4 w-4 text-[color:var(--brand)]" />
+            <ScrollText className="h-4 w-4 text-brand-texto" />
           </span>
           <div className="min-w-0 flex-1 text-sm">
             <p className="font-semibold text-[color:var(--fg)]">
@@ -104,7 +104,7 @@ export function BannerCambioLegal({ avisos }: { avisos: AvisoLegal[] }) {
               .{" "}
               <Link
                 href={RUTA[a.documento] ?? "/privacidad"}
-                className="font-semibold text-[color:var(--brand)] underline"
+                className="font-semibold text-brand-texto underline"
               >
                 Leer el documento
               </Link>

@@ -192,7 +192,7 @@ export default async function CitaDetailPage({ params }: PageProps) {
                 className="text-sm font-normal text-muted-foreground"
                 fallback={priceFallbackLabel(product.modo_precio)}
               />
-              <p className="text-xs text-primary mt-0.5">Ver publicación →</p>
+              <p className="text-xs text-brand-texto mt-0.5">Ver publicación →</p>
             </div>
           </Link>
         ) : (
@@ -321,7 +321,7 @@ function StatusBadge({ status, isPast }: { status: string | null; isPast: boolea
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/15 text-primary text-xs font-semibold">
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/15 text-brand-texto text-xs font-semibold">
       <Calendar size={12} />
       Próxima
     </span>

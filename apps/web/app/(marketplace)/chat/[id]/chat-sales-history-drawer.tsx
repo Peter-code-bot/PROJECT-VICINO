@@ -38,14 +38,14 @@ export function ChatSalesHistoryDrawer({ open, onClose, currentUserId, model, st
         {([["all", "Todas"], ["pending", "Pendientes"], ["completed", "Completadas"], ["closed", "Rechazadas y cerradas"]] as const).map(([id, label]) => <button type="button" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)} className={`min-h-12 rounded-xl px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand ${filter === id ? "bg-brand text-white" : "bg-card-2 text-fg"}`}>{label}</button>)}
       </div>
       <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto">
-        {model.error && <div role="alert" className="text-sm"><p>{model.error}</p><button type="button" onClick={() => void model.refresh()} className="min-h-12 text-brand-hi font-semibold">Reintentar</button></div>}
+        {model.error && <div role="alert" className="text-sm"><p>{model.error}</p><button type="button" onClick={() => void model.refresh()} className="min-h-12 text-brand-texto font-semibold">Reintentar</button></div>}
         {!model.ready && !model.error && <p role="status">Cargando operaciones…</p>}
         {model.ready && filtered.length === 0 && <p className="text-sm text-fg-muted">{model.nextCursor ? "No hay coincidencias en las páginas cargadas. Puedes cargar más operaciones." : "No hay operaciones para este filtro."}</p>}
         {filtered.map(op => <ChatOperationCard key={op.id} operation={op} currentUserId={currentUserId}
           expanded={expanded.has(op.intentMessageId ?? op.id)} onToggle={() => onToggle(op.intentMessageId ?? op.id)}
           busy={model.isPending(op)} disabled={!model.ready} error={model.errorFor(op)} onBeforeProduct={() => { remember(); onBeforeProduct(); }}
           onAction={(action, proposal) => model.mutate(op, action, proposal)} accionesDeVentaOcultas={tienePago?.(op) ?? false} />)}
-        {model.nextCursor && <button type="button" onClick={() => void model.loadMore()} disabled={model.loadingMore} className="min-h-12 w-full rounded-xl border border-border text-sm font-semibold text-brand-hi">{model.loadingMore ? "Cargando…" : "Cargar más operaciones"}</button>}
+        {model.nextCursor && <button type="button" onClick={() => void model.loadMore()} disabled={model.loadingMore} className="min-h-12 w-full rounded-xl border border-border text-sm font-semibold text-brand-texto">{model.loadingMore ? "Cargando…" : "Cargar más operaciones"}</button>}
       </div>
     </DialogContent>
   </Dialog>;

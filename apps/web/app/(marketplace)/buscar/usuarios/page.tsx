@@ -94,7 +94,7 @@ export default async function UserSearchPage({ searchParams }: Props) {
           {params.q && (
             <>
               {" "}para{" "}
-              <span className="text-[color:var(--brand-hi)]">
+              <span className="text-brand-texto">
                 &ldquo;{params.q}&rdquo;
               </span>
             </>
@@ -122,16 +122,16 @@ export default async function UserSearchPage({ searchParams }: Props) {
               <UserAvatar src={user.avatar_url} name={publicProfileName(user, "Usuario")} size="lg" />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="font-semibold text-base text-[color:var(--fg)] group-hover:text-[color:var(--brand-hi)] transition-colors truncate">
+                  <h2 className="font-semibold text-base text-[color:var(--fg)] group-hover:text-brand-texto transition-colors truncate">
                     {publicProfileName(user)}
                   </h2>
                   {user.trust_level === "verificado" && (
-                    <ShieldCheck className="w-4 h-4 text-[color:var(--brand)] flex-shrink-0" />
+                    <ShieldCheck className="w-4 h-4 text-brand-texto flex-shrink-0" />
                   )}
                 </div>
                 <div className="flex items-center gap-3 mt-1">
                   <div className="flex items-center gap-1 text-sm font-medium text-[color:var(--fg)]">
-                    <Star className="w-3.5 h-3.5 fill-[color:var(--brand)] text-[color:var(--brand)]" />
+                    <Star className="w-3.5 h-3.5 fill-brand-texto text-brand-texto" />
                     <span>{Number(user.average_rating || 0).toFixed(1)}</span>
                     <span className="text-[color:var(--fg-muted)] font-normal">
                       ({user.reviews_count || 0})
@@ -146,7 +146,7 @@ export default async function UserSearchPage({ searchParams }: Props) {
       ) : (
         <div className="space-y-2 py-16 text-center bg-[color:var(--card-2)] rounded-2xl border border-[color:var(--border)]">
           <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-[color:var(--brand-tint)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
-            <UsersIcon className="w-8 h-8 text-[color:var(--brand-hi)]" />
+            <UsersIcon className="w-8 h-8 text-brand-texto" />
           </div>
           <p className="font-heading text-base font-semibold text-[color:var(--fg)]">
             No se encontraron usuarios

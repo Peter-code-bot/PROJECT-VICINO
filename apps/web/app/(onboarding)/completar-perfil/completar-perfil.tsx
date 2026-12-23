@@ -217,7 +217,7 @@ export function CompletarPerfil() {
           return <button key={category.slug} type="button" aria-pressed={selected} disabled={!selected && draft.intereses.length >= 5}
             onClick={() => update("intereses", selected ? draft.intereses.filter((value) => value !== category.slug) : [...draft.intereses, category.slug])}
             className={`flex min-h-12 w-full items-center gap-3 rounded-xl border px-4 py-3 text-left disabled:opacity-50 ${selected ? "border-brand bg-brand-tint dark:border-brand-hi" : "border-border"}`}>
-            <Icon className="h-5 w-5 shrink-0 text-fg-muted" aria-hidden="true" /><span className="min-w-0 flex-1">{category.name}</span>{selected && <Check className="h-5 w-5 text-brand dark:text-brand-hi" aria-hidden="true" />}</button>;
+            <Icon className="h-5 w-5 shrink-0 text-fg-muted" aria-hidden="true" /><span className="min-w-0 flex-1">{category.name}</span>{selected && <Check className="h-5 w-5 text-brand-texto" aria-hidden="true" />}</button>;
         })}<p role="status" className="text-sm text-fg-muted">{draft.intereses.length} de 5 seleccionados</p></div>}
         {paso === "ubicacion" && <div className="space-y-4"><p className="text-sm text-fg-muted">Tu zona no publica tu dirección exacta. La ubicación de cada publicación la eliges al publicar.</p>
           <OnboardingLocationMap initialSelection={locationDraft} onSelectionChange={(lat, lng, address) => setLocationDraft({ lat, lng, address })} />
@@ -226,7 +226,7 @@ export function CompletarPerfil() {
           <Activar nombre={negocio ? profile.nombre_negocio ?? "" : profile.nombre} categoria={profile.categoria_negocio} tipo={context.tipo}
             username={profile.username} foto={profile.foto} descripcion={negocio ? profile.descripcion_negocio : profile.bio} pagos={profile.metodos_pago_aceptados} activo={!!profile.es_vendedor} />
           {!puedeActivar && !profile.es_vendedor && <p className="text-sm text-fg-muted">Para activar necesitas una categoría{negocio ? " y el nombre de tu negocio" : ""}. Puedes regresar para completarlo o entrar por ahora y seguir explorando.</p>}
-        </div> : <div className="space-y-4"><div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-tint text-brand dark:text-brand-hi"><Check className="h-8 w-8" aria-hidden="true" /></div>
+        </div> : <div className="space-y-4"><div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-tint text-brand-texto"><Check className="h-8 w-8" aria-hidden="true" /></div>
           <p className="font-medium">@{profile.username}</p><p className="text-base text-fg-muted">Puedes completar o cambiar tus datos cuando quieras desde tu perfil.</p></div>)}
       </fieldset>
     </form>

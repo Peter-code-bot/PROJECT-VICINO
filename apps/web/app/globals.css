@@ -95,6 +95,8 @@
   /* Aliases used inline in the V2 reference */
   --brand:    var(--brand-base);
   --brand-hi: var(--brand-light);
+  /* El verde cuando es texto o icono. --brand y --brand-hi son para rellenos, bordes y anillos: en oscuro no se leen. */
+  --brand-texto: var(--brand-base);
   --brand-tint:        rgba(46, 135, 115, 0.10);
   --brand-tint-strong: rgba(46, 135, 115, 0.18);
 
@@ -178,6 +180,7 @@
   --fg:            #F4F1EB;
   --fg-muted:      #A8B0AD;
   --fg-dim:        #5C6360;
+  --brand-texto:   #4AB59F;
   --border:        #FFF8F0;
   --border-strong: #FFF8F0;
   --auth-card: #0D0D1A;
@@ -246,6 +249,7 @@
 
   --color-brand:        var(--brand-base);
   --color-brand-hi:     var(--brand-light);
+  --color-brand-texto:  var(--brand-texto);
   --color-brand-dark:   var(--brand-dark);
   --color-brand-tint:   var(--brand-tint);
   --color-brand-tint-strong: var(--brand-tint-strong);

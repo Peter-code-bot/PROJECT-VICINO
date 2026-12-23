@@ -93,7 +93,7 @@ export default async function ComerciosPage({ params }: Props) {
       <div className="flex items-center gap-3 px-4 pt-3 pb-2">
         <BotonRegresar href={rutaComunidad} aria-label="Volver a la comunidad" />
         <div className="min-w-0">
-          <h1 className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">Comercios</h1>
+          <h1 className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">Comercios</h1>
           <Link
             href={rutaComunidad}
             className="flex items-center gap-1 truncate font-heading text-[15px] font-bold text-[color:var(--fg)] hover:underline"
@@ -109,7 +109,7 @@ export default async function ComerciosPage({ params }: Props) {
           <p className="text-sm text-[color:var(--fg)]">{aviso}</p>
           <Link
             href={rutaComunidad}
-            className="mt-3 inline-flex h-11 items-center rounded-full px-4 text-sm font-semibold text-[color:var(--brand-hi)] hover:underline"
+            className="mt-3 inline-flex h-11 items-center rounded-full px-4 text-sm font-semibold text-brand-texto hover:underline"
           >
             Ir a la comunidad
           </Link>

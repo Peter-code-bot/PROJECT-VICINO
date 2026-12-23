@@ -81,13 +81,13 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
     <section aria-label={`Operación: ${op.title}`} className="min-w-0 space-y-2 rounded-2xl border border-border bg-card p-3 text-fg font-sans">
       <div className="flex flex-wrap items-start gap-2">
         <h3 className="min-w-0 flex-1 line-clamp-2 break-words font-display text-base font-semibold leading-snug">{op.title}</h3>
-        <span className={cn("inline-flex max-w-full items-center gap-1 rounded-full bg-card-2 px-2 py-1 text-xs font-medium", op.status === "completed" && "bg-brand-tint text-brand-hi")}>
+        <span className={cn("inline-flex max-w-full items-center gap-1 rounded-full bg-card-2 px-2 py-1 text-xs font-medium", op.status === "completed" && "bg-brand-tint text-brand-texto")}>
           {op.status === "completed" ? <Check size={14} aria-hidden /> : terminal ? <X size={14} aria-hidden /> : <Clock size={14} aria-hidden />}
           {labels[cerradaPorSuPago && op.status === "rejected" ? "cancelled" : op.status]}
         </span>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
-        <span className="font-display font-semibold text-brand-hi">{op.price === null ? "Por acordar" : `${formatPrice(op.price)} MXN total`}</span>
+        <span className="font-display font-semibold text-brand-texto">{op.price === null ? "Por acordar" : `${formatPrice(op.price)} MXN total`}</span>
         <span>{op.quantity} {op.quantity === 1 ? "unidad" : "unidades"}</span>
       </div>
       {op.status === "legacy" && <p className="text-sm text-fg-muted">Solicitud anterior sin condiciones verificables.</p>}
@@ -100,10 +100,10 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
       </p>}
       {!terminal && accionesDeVentaOcultas && !pago && <p className="text-sm text-fg-muted">Se paga con tarjeta: sigue el pago en la conversación.</p>}
       <div className="flex flex-wrap items-center justify-between gap-1">
-        <button ref={detailsRef} type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={detailId} className={cn(control, "text-brand-hi")}>
+        <button ref={detailsRef} type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={detailId} className={cn(control, "text-brand-texto")}>
           {expanded ? "Ocultar detalles" : "Ver detalles"}<ChevronDown size={16} aria-hidden className={cn("transition-transform", expanded && "rotate-180")} />
         </button>
-        {productHref ? <Link href={productHref} onNavigate={onBeforeProduct} className={cn(control, "text-brand-hi")}>
+        {productHref ? <Link href={productHref} onNavigate={onBeforeProduct} className={cn(control, "text-brand-texto")}>
           Ver producto <ArrowUpRight size={16} aria-hidden />
         </Link> : <span className="text-sm text-fg-muted">Producto no disponible</span>}
       </div>
@@ -149,7 +149,7 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         onConfirmar={() => { setClosing(false); void onAction("reject"); }}
         restaurarFoco={() => { (closeRef.current?.disabled === false ? closeRef : detailsRef).current?.focus(); }} />
       {pago}
-      {op.status === "completed" && op.saleId && op.productId && <Link href={`/historial/review?sale=${op.saleId}&type=${isBuyer ? "buyer_to_seller" : "seller_to_buyer"}&product=${op.productId}`} onNavigate={onBeforeProduct} className={cn(control, "w-full text-brand-hi")}>Escribir reseña verificada</Link>}
+      {op.status === "completed" && op.saleId && op.productId && <Link href={`/historial/review?sale=${op.saleId}&type=${isBuyer ? "buyer_to_seller" : "seller_to_buyer"}&product=${op.productId}`} onNavigate={onBeforeProduct} className={cn(control, "w-full text-brand-texto")}>Escribir reseña verificada</Link>}
     </section>
   );
 }

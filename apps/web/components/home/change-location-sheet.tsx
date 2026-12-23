@@ -24,7 +24,7 @@ const ChangeLocationMap = dynamic(() => import("./change-location-map"), {
   ssr: false,
   loading: () => (
     <div className="mx-5 flex h-[200px] items-center justify-center rounded-2xl bg-[color:var(--card-2)]">
-      <Loader2 className="h-5 w-5 animate-spin text-[color:var(--brand-hi)]" />
+      <Loader2 className="h-5 w-5 animate-spin text-brand-texto" />
     </div>
   ),
 });
@@ -600,7 +600,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                     className="mt-2 rounded-xl bg-[color:var(--card-2)] px-3 py-2 text-xs leading-snug text-[color:var(--fg-dim)]"
                   >
                     <span>{searchNotice}</span>
-                    {searchFailed && <button type="button" aria-label="Reintentar búsqueda" onClick={() => handleSearchChange(query)} className="mt-1 block min-h-12 font-semibold text-[color:var(--brand-hi)] underline underline-offset-4">Reintentar</button>}
+                    {searchFailed && <button type="button" aria-label="Reintentar búsqueda" onClick={() => handleSearchChange(query)} className="mt-1 block min-h-12 font-semibold text-brand-texto underline underline-offset-4">Reintentar</button>}
                   </div>
                 )}
 
@@ -615,7 +615,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                       >
                         <MapPin
                           size={16}
-                          className="mt-0.5 flex-shrink-0 text-[color:var(--brand-hi)]"
+                          className="mt-0.5 flex-shrink-0 text-brand-texto"
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
@@ -684,12 +684,12 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                   {requestingGps ? (
                     <Loader2
                       size={18}
-                      className="animate-spin text-[color:var(--brand-hi)]"
+                      className="animate-spin text-brand-texto"
                     />
                   ) : (
                     <LocateFixed
                       size={18}
-                      className="text-[color:var(--brand-hi)]"
+                      className="text-brand-texto"
                     />
                   )}
                 </span>
@@ -739,7 +739,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                                 {loc.fullName}
                               </span>
                               {active && (
-                                <span className="text-xs text-[color:var(--brand-hi)]">
+                                <span className="text-xs text-brand-texto">
                                   Ubicación actual
                                 </span>
                               )}
@@ -747,7 +747,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                             {active && (
                               <Check
                                 size={16}
-                                className="flex-shrink-0 text-[color:var(--brand-hi)]"
+                                className="flex-shrink-0 text-brand-texto"
                               />
                             )}
                           </button>

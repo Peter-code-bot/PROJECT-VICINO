@@ -32,7 +32,7 @@ export function ComercioTarjeta({ comercio }: { comercio: ComercioDelDirectorio 
           <span className="truncate font-heading text-[15px] font-bold text-[color:var(--fg)]">{comercio.nombre}</span>
           {categoria && <span className="truncate text-xs text-[color:var(--fg-muted)]">{categoria}</span>}
         </span>
-        <span className="inline-flex shrink-0 items-center gap-0.5 text-[13px] font-semibold text-[color:var(--brand-hi)]">
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-[13px] font-semibold text-brand-texto">
           Ver tienda
           <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
         </span>

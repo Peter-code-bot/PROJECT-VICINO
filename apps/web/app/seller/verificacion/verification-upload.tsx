@@ -1321,7 +1321,7 @@ export function VerificationUpload({
                   e.stopPropagation();
                   setAvisoAbierto(true);
                 }}
-                className="underline text-[color:var(--brand-hi)]"
+                className="underline text-brand-texto"
               >
                 Aviso de Privacidad
               </button>{" "}
@@ -1345,7 +1345,7 @@ export function VerificationUpload({
           <button
             type="button"
             onClick={() => setAvisoAbierto(true)}
-            className="underline text-[color:var(--brand-hi)]"
+            className="underline text-brand-texto"
           >
             Aviso de Privacidad
           </button>{" "}

@@ -121,7 +121,7 @@ export function SearchFilters({
             blurTimer.current = setTimeout(() => setIsInputFocused(false), 150);
           }}
         >
-          <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[color:var(--brand-hi)]" />
+          <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-brand-texto" />
           <input
             type="search"
             aria-label="Buscar en VICINO"

@@ -108,7 +108,7 @@ export default async function NotificacionesPage() {
       <main className="min-w-0 flex-1">
         <div className="mb-6 flex items-center justify-between">
           <div>
-            <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">
+            <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">
               Actividad
             </div>
             <h1 className="font-heading text-2xl font-bold text-[color:var(--fg)]">

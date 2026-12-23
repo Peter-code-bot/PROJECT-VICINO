@@ -57,7 +57,7 @@ export function UsernameField({
         <button
           type="button"
           onClick={() => setEditando(true)}
-          className="text-xs text-primary hover:underline"
+          className="text-xs text-brand-texto hover:underline"
         >
           Cambiar
         </button>
@@ -87,7 +87,7 @@ export function UsernameField({
           type="button"
           onClick={guardar}
           disabled={guardando || sinCambios}
-          className="text-xs text-primary hover:underline disabled:opacity-40"
+          className="text-xs text-brand-texto hover:underline disabled:opacity-40"
         >
           {guardando ? "Guardando…" : "Guardar"}
         </button>

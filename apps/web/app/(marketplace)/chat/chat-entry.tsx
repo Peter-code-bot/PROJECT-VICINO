@@ -58,6 +58,6 @@ export function ChatEntry({ sellerId, userId, productId, intent, purchaseKey }: 
     />;
   }
   return <div className="p-6 text-center" role="status">{failed
-    ? <><p>No se pudo abrir la conversación. Revisa tu conexión.</p><Link href="/chat" className="text-primary underline">Volver a conversaciones</Link></>
+    ? <><p>No se pudo abrir la conversación. Revisa tu conexión.</p><Link href="/chat" className="text-brand-texto underline">Volver a conversaciones</Link></>
     : "Abriendo conversación…"}</div>;
 }

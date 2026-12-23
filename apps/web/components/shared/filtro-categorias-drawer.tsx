@@ -190,7 +190,7 @@ export function FiltroCategoriasDrawer({
           className,
         )}
       >
-        <IconoDelBoton className={cn("h-4 w-4 shrink-0", seleccionadas.length === 0 && "text-[color:var(--brand-hi)]")} />
+        <IconoDelBoton className={cn("h-4 w-4 shrink-0", seleccionadas.length === 0 && "text-brand-texto")} />
         <span className="truncate">{etiqueta}</span>
         {seleccionadas.length > 0 ? (
           <span

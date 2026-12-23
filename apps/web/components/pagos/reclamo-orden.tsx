@@ -215,7 +215,7 @@ function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; 
             {fotos.map((foto, indice) => (
               <li key={`${foto.name}-${indice}`} className="flex items-center justify-between gap-2">
                 <span className="min-w-0 truncate">{foto.name}</span>
-                <button type="button" disabled={enviando} onClick={() => setFotos((actuales) => actuales.filter((_, j) => j !== indice))} className={cn(control, "text-brand-hi")}>
+                <button type="button" disabled={enviando} onClick={() => setFotos((actuales) => actuales.filter((_, j) => j !== indice))} className={cn(control, "text-brand-texto")}>
                   Quitar
                 </button>
               </li>

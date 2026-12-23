@@ -296,7 +296,7 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
                 }}
                 className="flex w-full items-center gap-3 rounded-2xl bg-[color:var(--sidebar-bg)] px-4 py-3 text-left transition-shadow shadow-[inset_0_0_0_1px_var(--border)] hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-70"
               >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
                   {guardando ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
@@ -443,7 +443,7 @@ function AvisoDePermiso({ permiso, pidiendo, onActivar }: AvisoDePermisoProps) {
   return (
     <div className="space-y-3 rounded-2xl bg-[color:var(--brand-tint)] p-4">
       <div className="flex items-start gap-3">
-        <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-[color:var(--brand-hi)]" />
+        <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-brand-texto" />
         <div className="space-y-1 text-sm">
           <p className="font-semibold text-[color:var(--fg)]">
             Falta el permiso de tu teléfono

@@ -16,7 +16,7 @@ function RetryExtras({ message }: { message: string }) {
   return (
     <div className="text-sm text-fg-muted">
       <p>{message}</p>
-      <button type="button" onClick={() => router.refresh()} className="min-h-11 font-semibold text-brand">
+      <button type="button" onClick={() => router.refresh()} className="min-h-11 font-semibold text-brand-texto">
         Reintentar
       </button>
     </div>

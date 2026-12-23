@@ -39,11 +39,9 @@ const PENDIENTES = new Set([
   "claro /?feed=solicitudes · texto 3.89 · 3 oct 2026",
   "claro /?feed=comunidades · texto 4.18 · Me gusta",
   "claro /?feed=comunidades · texto 4.18 · Comentar",
-  "claro /?feed=comunidades&tab=descubrir · texto 2.68 · A",
   "claro /?feed=comunidades&tab=descubrir · texto 4.18 · 3 personas",
   "claro /?feed=comunidades&tab=descubrir · texto 4.18 · 1 publicaciones",
   "claro /?feed=comunidades&tab=descubrir · texto 4.18 · Activa 3 oct 2026",
-  "oscuro /?feed=comunidades&tab=descubrir · texto 3.91 · A",
 ]);
 
 async function main() {

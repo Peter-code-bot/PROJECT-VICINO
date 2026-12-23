@@ -132,7 +132,7 @@ export function Sidebar({ user, profile, isAdmin }: SidebarProps) {
 
         {categoriesOpen && (
           <div className="ml-4 pl-4 border-l border-border/30 space-y-0.5 py-1">
-            <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">Productos</p>
+            <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-brand-texto">Productos</p>
             {productCategories.map((cat) => {
               const Icon = iconoDeCategoria(cat.slug);
               return (
@@ -143,7 +143,7 @@ export function Sidebar({ user, profile, isAdmin }: SidebarProps) {
                 </Link>
               );
             })}
-            <p className="mt-2 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">Servicios</p>
+            <p className="mt-2 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-brand-texto">Servicios</p>
             {serviceCategories.map((cat) => {
               const Icon = iconoDeCategoria(cat.slug);
               return (
@@ -283,7 +283,7 @@ function NavItem({
         active
           ? "category-tile-selected font-semibold"
           : highlight
-            ? "text-[color:var(--brand-hi)] hover:bg-[color:var(--brand-tint)]"
+            ? "text-brand-texto hover:bg-[color:var(--brand-tint)]"
             : "text-[color:var(--fg)] hover:bg-[color:var(--bg-elev-2)]"
       )}
     >

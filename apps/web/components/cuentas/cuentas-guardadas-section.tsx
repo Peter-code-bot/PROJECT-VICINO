@@ -29,7 +29,7 @@ export function CuentasGuardadasSection({ userId }: { userId: string }) {
             <div className="min-w-0">
               <p className="truncate font-display text-sm font-semibold text-foreground">{nombreVisible(cuenta)}</p>
               <p className="truncate text-xs text-muted-foreground">{cuenta.email}</p>
-              {cuenta.userId === userId && <p className="text-xs font-medium text-[color:var(--brand)]">Cuenta activa</p>}
+              {cuenta.userId === userId && <p className="text-xs font-medium text-brand-texto">Cuenta activa</p>}
             </div>
             {cuenta.userId !== userId && (
               <button type="button" disabled={pendiente} aria-label={`Quitar ${nombreVisible(cuenta)} de este dispositivo`}

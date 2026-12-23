@@ -80,7 +80,7 @@ function CabeceraComunidad({ aviso, comunidad }: { aviso: CopyInvitacion; comuni
   const { miembros } = comunidad;
   return (
     <header>
-      <p className="text-[13px] font-semibold text-brand-hi">{aviso.titulo}</p>
+      <p className="text-[13px] font-semibold text-brand-texto">{aviso.titulo}</p>
       <div className="mt-3 flex items-center gap-3">
         <CommunityPhoto nombre={comunidad.nombre} url={comunidad.fotoUrl} className="h-20 w-20 shrink-0 rounded-xl" />
         <div className="min-w-0">

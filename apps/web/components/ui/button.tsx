@@ -18,7 +18,7 @@ const variants: Record<Variant, string> = {
   secondary:
     "bg-card-2 text-fg shadow-[inset_0_0_0_1px_var(--border)] hover:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]",
   ghost:
-    "bg-transparent text-fg-muted hover:bg-brand-tint hover:text-brand-hi",
+    "bg-transparent text-fg-muted hover:bg-brand-tint hover:text-brand-texto",
   danger:
     "bg-danger text-white hover:opacity-90 active:scale-[0.98]",
 };

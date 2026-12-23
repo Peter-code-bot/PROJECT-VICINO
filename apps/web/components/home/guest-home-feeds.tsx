@@ -36,7 +36,7 @@ export function GuestRequestsFeed({ preview }: {
     <p className="px-4 pb-3 text-sm leading-relaxed text-fg-muted">Publica lo que necesitas y recibe ofertas de personas cercanas.</p>
     <div className="flex items-center justify-between gap-3 px-4 pb-3">
       <AuthLink href={loginPara(context)} aria-label="Filtrar solicitudes" className="product-card-custom inline-flex min-h-12 items-center gap-2 rounded-xl px-3.5 text-sm font-medium text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg!">
-        <LayoutGrid className="h-4 w-4 text-brand-hi" aria-hidden="true" />Categorías<ChevronDown className="h-3.5 w-3.5 text-fg-muted" aria-hidden="true" />
+        <LayoutGrid className="h-4 w-4 text-brand-texto" aria-hidden="true" />Categorías<ChevronDown className="h-3.5 w-3.5 text-fg-muted" aria-hidden="true" />
       </AuthLink>
       <AuthLink href={loginPara(context)} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg!">
         <Plus className="h-4 w-4" aria-hidden="true" />Publicar solicitud
@@ -54,7 +54,7 @@ function GuestPostCard({ post }: { post: GuestPostPreview }) {
   const { pedirSesion } = useMuroSesion();
   const href = `/comunidades/${post.community_id}/publicacion/${post.id}`;
   return <article className="rounded-2xl bg-[color:var(--sidebar-bg)] p-4 shadow-[0_3px_9px_rgba(26,26,46,.13)]">
-    <AuthLink href={`/comunidades/${post.community_id}`} className="inline-flex min-h-12 min-w-12 items-center text-sm font-semibold text-brand dark:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg!">
+    <AuthLink href={`/comunidades/${post.community_id}`} className="inline-flex min-h-12 min-w-12 items-center text-sm font-semibold text-brand-texto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg!">
       {post.community_nombre}
     </AuthLink>
     <AuthLink href={href} className="block min-h-12 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg!">

@@ -130,7 +130,7 @@ export function HiloPublicacion({
           <div className="flex items-center gap-3 px-4 pt-3 pb-2">
             <BotonRegresar onClick={() => router.back()} aria-label="Volver" />
             <div className="min-w-0">
-              <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">Publicación</p>
+              <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">Publicación</p>
               <Link href={`/comunidades/${post.community_id}`} className="flex items-center gap-1 truncate font-heading text-[15px] font-bold text-[color:var(--fg)] hover:underline">
                 {post.community_es_privada && <Lock className="h-3.5 w-3.5 shrink-0" />}
                 {post.community_nombre}
@@ -230,7 +230,7 @@ export function HiloPublicacion({
           <p className="py-3 text-center text-xs text-[color:var(--fg-muted)]">
             {error}{" "}
             {!pideActualizar(error) && (
-              <button type="button" onClick={() => void loadMore()} className="font-semibold text-[color:var(--brand-hi)] hover:underline">
+              <button type="button" onClick={() => void loadMore()} className="font-semibold text-brand-texto hover:underline">
                 Reintentar
               </button>
             )}

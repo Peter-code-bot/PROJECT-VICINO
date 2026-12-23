@@ -67,7 +67,7 @@ const CLASE_AYUDA = "text-xs text-[color:var(--fg-dim)]";
 const CLASE_CAMPO =
   "h-10 w-full min-w-0 rounded-xl bg-[color:var(--card-2)] px-3 text-sm text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] outline-none placeholder:text-[color:var(--fg-dim)] focus:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-60";
 const CLASE_ENLACE =
-  "inline-flex items-center gap-1 text-xs font-semibold text-[color:var(--brand-hi)] hover:underline";
+  "inline-flex items-center gap-1 text-xs font-semibold text-brand-texto hover:underline";
 
 function textoYaVan(asistentes: number): string {
   return asistentes === 1

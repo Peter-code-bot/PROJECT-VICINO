@@ -250,7 +250,7 @@ function Section({ label, children }: { label: string; children: React.ReactNode
 function GalonOSpinner() {
   const { pending } = useLinkStatus();
   return pending ? (
-    <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[color:var(--brand)]" aria-hidden="true" />
+    <Loader2 className="w-4 h-4 shrink-0 animate-spin text-brand-texto" aria-hidden="true" />
   ) : (
     <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
   );

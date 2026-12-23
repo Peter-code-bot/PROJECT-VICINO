@@ -294,7 +294,7 @@ export default async function ProductDetailPage({ params }: Props) {
         <AvisoRecienPublicada titulo={product.titulo} seVe={product.estatus === "disponible" && !product.is_hidden} />
       )}
       <div className="hidden md:flex items-center gap-2 text-sm text-muted-foreground mb-6 px-4">
-        <Link href="/" className="hover:text-primary transition-colors">
+        <Link href="/" className="hover:text-brand-texto transition-colors">
           Inicio
         </Link>
         <ChevronRight className="w-4 h-4" />
@@ -304,7 +304,7 @@ export default async function ProductDetailPage({ params }: Props) {
           // label-del-pivote/href-del-TEXT de 1A. Fallback TEXT activo
           // mientras 1C no corra. label + href = misma fuente.
           href={`/buscar?category=${primaryCat?.slug ?? product.categoria}`}
-          className="hover:text-primary transition-colors capitalize"
+          className="hover:text-brand-texto transition-colors capitalize"
         >
           {categoryName ?? product.categoria.replaceAll("-", " ")}
         </Link>

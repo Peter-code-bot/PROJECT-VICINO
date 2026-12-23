@@ -16,7 +16,7 @@ export function RespondForm({ reviewId }: { reviewId: string }) {
     return (
       <button
         onClick={() => setOpen(true)}
-        className="text-xs text-[color:var(--brand-hi)] hover:underline"
+        className="text-xs text-brand-texto hover:underline"
       >
         Responder
       </button>

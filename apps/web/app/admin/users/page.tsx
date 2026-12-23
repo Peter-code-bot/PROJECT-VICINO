@@ -217,7 +217,7 @@ export default async function AdminUsersPage({ searchParams }: Props) {
               {roleFilter && (
                 <Link
                   href={hrefDePagina("/admin/users", { q: q || undefined }, 1)}
-                  className="text-sm font-medium text-primary hover:underline"
+                  className="text-sm font-medium text-brand-texto hover:underline"
                 >
                   {buscando ? "Buscar en todos los roles" : "Ver todas las cuentas"}
                 </Link>

@@ -92,7 +92,7 @@ export function HomeCategoryOrder({ rows, intro, afterIntro, university, univers
     const names = others.map(slug => rows.find(row => row.slug === slug)?.name ?? slug).join(", ");
     if (universityTruncated) {
       // Texto provisional y neutro; la redaccion final es de Javier.
-      return [{ key: "university-empty", content: <section className="px-4 pb-8"><p role="status" className="text-sm text-fg-muted">No aparecen publicaciones recientes de {names} en {viewerUniversity}. <Link href={universitySearchUrl(others[0])} className="font-semibold text-brand-hi">Buscar todas</Link></p></section> }];
+      return [{ key: "university-empty", content: <section className="px-4 pb-8"><p role="status" className="text-sm text-fg-muted">No aparecen publicaciones recientes de {names} en {viewerUniversity}. <Link href={universitySearchUrl(others[0])} className="font-semibold text-brand-texto">Buscar todas</Link></p></section> }];
     }
     return [{ key: "university-empty", content: <section className="px-4 pb-8"><p role="status" className="text-sm text-fg-muted">No hay publicaciones de {names} en {viewerUniversity}.</p></section> }];
   };
@@ -112,7 +112,7 @@ export function HomeCategoryOrder({ rows, intro, afterIntro, university, univers
       <div className="max-w-7xl mx-auto">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-heading text-lg font-semibold text-fg">Categorías</h2>
-          <Link href="/buscar" id="home-see-all-categories" className="inline-flex items-center gap-1 text-xs font-semibold text-brand-hi">Ver todas<ArrowRight className="h-3 w-3" /></Link>
+          <Link href="/buscar" id="home-see-all-categories" className="inline-flex items-center gap-1 text-xs font-semibold text-brand-texto">Ver todas<ArrowRight className="h-3 w-3" /></Link>
         </div>
         {(rows.length > 0 || viewerUniversity) && <div className="-mx-4 -my-3 flex gap-3 overflow-x-auto px-4 py-3 scrollbar-hide">
           {viewerUniversity && <button type="button" id="cat-universidad" data-interaccion="inicio_categoria" aria-label={`Comunidad Universitaria: ${viewerUniversity}`} aria-pressed={universitySelected} onClick={() => toggle(UNIVERSITY_CATEGORY)} className="group flex min-w-[72px] flex-col items-center gap-1.5 text-center">

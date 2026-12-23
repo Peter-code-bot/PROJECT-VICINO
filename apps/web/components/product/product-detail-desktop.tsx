@@ -206,7 +206,7 @@ export function ProductDetailDesktop({
                         {...contacto}
                         data-interaccion-control="mensaje"
                         data-interaccion-publicacion={product.id}
-                        className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-card-2 px-4 py-3 text-sm font-semibold text-brand-hi shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint"
+                        className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-card-2 px-4 py-3 text-sm font-semibold text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint"
                       >
                         <MessageCircle className="h-4 w-4" />
                         Contactar Vendedor
@@ -275,7 +275,7 @@ export function ProductDetailDesktop({
                       {...contacto}
                       data-interaccion-control="mensaje"
                       data-interaccion-publicacion={product.id}
-                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-card-2 px-4 py-3 text-sm font-semibold text-brand-hi shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint"
+                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-card-2 px-4 py-3 text-sm font-semibold text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint"
                     >
                       <MessageCircle className="h-4 w-4" />
                       Contactar Vendedor

@@ -129,7 +129,7 @@ export function UsernameStep({ value, onChange, onFeedbackChange, refreshToken =
           {formatError ? <span>{formatError}</span>
             : checking ? <span className="inline-flex items-center gap-2 text-fg-muted"><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Comprobando disponibilidad…</span>
             : error ? <span>{error}</span>
-              : available ? <span className="inline-flex items-center gap-2 text-brand dark:text-fg"><Check className="h-4 w-4" aria-hidden="true" />{message}</span>
+              : available ? <span className="inline-flex items-center gap-2 text-brand-texto"><Check className="h-4 w-4" aria-hidden="true" />{message}</span>
                 : message}
         </div>
       </div>
@@ -143,10 +143,10 @@ export function UsernameStep({ value, onChange, onFeedbackChange, refreshToken =
             onChange(suggestion);
             if (value === suggestion) setRetry((count) => count + 1);
           }}
-            className="min-h-12 max-w-full break-all rounded-xl border border-brand-tint-strong bg-brand-tint px-3 py-2 text-left text-sm font-medium text-brand dark:border-brand-hi dark:text-fg">@{suggestion}</button>)}
+            className="min-h-12 max-w-full break-all rounded-xl border border-brand-tint-strong bg-brand-tint px-3 py-2 text-left text-sm font-medium text-brand-texto dark:border-brand-hi">@{suggestion}</button>)}
         </div>
         <button type="button" disabled={checking || suggesting} onClick={() => { invalidate(value); if (!validFormat) setSuggestions([]); setRetry((count) => count + 1); }}
-          className="inline-flex min-h-12 items-center gap-2 rounded-xl px-2 text-sm font-medium text-brand disabled:opacity-50 dark:text-fg">
+          className="inline-flex min-h-12 items-center gap-2 rounded-xl px-2 text-sm font-medium text-brand-texto disabled:opacity-50">
           <RefreshCw className="h-4 w-4" aria-hidden="true" />{error || suggestionsError ? "Reintentar" : "Ver otras opciones"}
         </button>
       </div>

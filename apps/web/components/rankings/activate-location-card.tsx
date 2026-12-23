@@ -55,7 +55,7 @@ export function ActivateLocationCard() {
 
   return (
     <section className="mx-4 mt-8 rounded-xl border border-border bg-card p-6 text-center">
-      <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+      <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-brand-texto">
         <MapPin className="h-6 w-6" aria-hidden />
       </div>
       <h2 className="mt-4 font-display text-xl font-semibold text-foreground">

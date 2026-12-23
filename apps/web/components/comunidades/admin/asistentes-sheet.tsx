@@ -137,7 +137,7 @@ function ListaAsistentes({ eventId }: { eventId: string }) {
           <button
             type="button"
             onClick={() => void reintentar()}
-            className="font-semibold text-[color:var(--brand-hi)] hover:underline"
+            className="font-semibold text-brand-texto hover:underline"
           >
             Reintentar
           </button>

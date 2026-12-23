@@ -137,7 +137,7 @@ export function InvitacionFilaItem({ invitacion, nombreComunidad, esPrivada, aho
           className={cn(
             "shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold",
             vigente
-              ? "bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]"
+              ? "bg-[color:var(--brand-tint)] text-brand-texto"
               : "bg-[color:var(--card-2)] text-[color:var(--fg-muted)]",
           )}
         >
