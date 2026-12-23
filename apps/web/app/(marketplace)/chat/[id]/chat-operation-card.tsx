@@ -1,11 +1,13 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Check, ChevronDown, Clock, X } from "lucide-react";
 import { formatPrice, TRUST_POINTS } from "@vicino/shared";
 import { ConfirmacionCuenta } from "@/components/cuentas/confirmacion-cuenta";
 import { operacionCerrada, type ChatOperation, type OperationAction, type OperationProposal } from "@/lib/chat/operations";
+import { diaYHora } from "@/lib/citas/dia-y-hora";
+import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { cn } from "@/lib/utils";
 
 export interface ChatOperationCardProps {
@@ -24,6 +26,19 @@ const labels: Record<ChatOperation["status"], string> = {
 /** Lo que apunta la base al cerrar una venta porque su pago se cancelo. Es para ella: a la persona se le dice «cancelada». */
 const CERRADA_POR_SU_PAGO = "pago_al_recibir";
 const control = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
+
+/** Va despues de lo que se espera. La base cierra la venta hasta unas horas despues de vencida. */
+function PlazoParaConfirmar({ hasta, meToca }: { hasta: string; meToca: boolean }) {
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => {
+    const intervalo = setInterval(() => setAhora(Date.now()), 30_000);
+    return () => clearInterval(intervalo);
+  }, []);
+  const { fecha, hora } = partesEnPuebla(hasta);
+  const cuando = diaYHora(fecha, hora);
+  if (ahora >= Date.parse(hasta)) return ` El plazo para confirmar terminó el ${cuando}.`;
+  return meToca ? ` Tienes hasta el ${cuando}.` : ` Tiene hasta el ${cuando} para confirmar.`;
+}
 
 /** Lo que se pregunta antes de cerrarla. Los puntos los resta handle_sale_cancellation, y solo si ya hay venta. */
 function preguntaDeCierre(op: ChatOperation, currentUserId: string) {
@@ -81,6 +96,7 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
           : op.status === "requested" ? "Esperando respuesta del vendedor."
             : op.canConfirm ? isBuyer ? "Confirma tras recibir y revisar lo acordado." : "Confirma tras entregar el producto o servicio."
             : isBuyer ? "Esperando al vendedor." : "Esperando al comprador."}
+        {op.confirmBy && <PlazoParaConfirmar hasta={op.confirmBy} meToca={op.canConfirm} />}
       </p>}
       {!terminal && accionesDeVentaOcultas && !pago && <p className="text-sm text-fg-muted">Se paga con tarjeta: sigue el pago en la conversación.</p>}
       <div className="flex flex-wrap items-center justify-between gap-1">

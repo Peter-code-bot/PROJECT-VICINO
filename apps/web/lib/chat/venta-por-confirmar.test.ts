@@ -1,20 +1,26 @@
 /**
  * La tarjeta de una venta que falta confirmar, en los archivos reales: antes de cerrarla pregunta y dice lo que
- * cuesta.
+ * cuesta, y mientras tanto dice hasta cuándo hay para confirmarla.
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { TRUST_POINTS } from "@vicino/shared";
-import { buscarPorProp, cargarReal, WEB } from "../pruebas/cargar-real";
+import { buscarPorProp, cargarReal, sentryEspia, WEB } from "../pruebas/cargar-real";
 import { pintorDeCliente } from "../pruebas/pintar-cliente";
+import { crearSupabaseFalso, type Fila, type RespuestaFalsa } from "../pruebas/supabase-falso";
 import type { ChatOperation } from "./operations";
+import { HORAS_PARA_CONFIRMAR } from "./plazo-de-confirmacion";
 
 const COMPRA = "00000000-0000-4000-8000-00000000000a";
 const VENDE = "00000000-0000-4000-8000-00000000000b";
+const CHAT = "00000000-0000-4000-8000-00000000000c";
 const VENTA = "00000000-0000-4000-8000-00000000000d";
 const SOLICITUD = "00000000-0000-4000-8000-00000000000e";
+const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fallo de prueba" } };
 
 type Tarjeta = typeof import("../../app/(marketplace)/chat/[id]/chat-operation-card");
 const nada = () => {};
@@ -96,4 +102,64 @@ test("los puntos que dice la pregunta son los que resta la base", () => {
   const puntos = vigente("handle_sale_cancellation");
   const resta = (lado: string) => Number(new RegExp(`trust_points - (\\d+)\\) WHERE id = NEW\\.${lado}_id`).exec(puntos)?.[1]);
   assert.deepEqual([resta("seller"), resta("buyer")], [-TRUST_POINTS.cancelSaleSeller, -TRUST_POINTS.cancelSaleBuyer]);
+});
+
+test("el plazo que dice la tarjeta es con el que la base cierra la venta", () => {
+  assert.match(vigente("expire_stale_confirmations"), new RegExp(`created_at < NOW\\(\\) - INTERVAL '${HORAS_PARA_CONFIRMAR} hours'`));
+});
+
+const texto = async (op: ChatOperation, quien: string, ahora: string) => {
+  const { ChatOperationCard } = await cargarReal<Tarjeta>("app/(marketplace)/chat/[id]/chat-operation-card.tsx", {
+    globales: { Date: class extends Date { static now() { return Date.parse(ahora); } } },
+  });
+  const html = renderToStaticMarkup(createElement(ChatOperationCard, {
+    operation: op, currentUserId: quien, expanded: false, onToggle: nada, busy: false, onAction: async () => true,
+  }));
+  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+};
+
+test("la tarjeta dice hasta cuándo hay para confirmar, en hora de Puebla", async () => {
+  const op = operacion({ confirmBy: "2026-12-26T02:30:00.000Z" });
+  const antes = "2026-12-24T18:00:00.000Z";
+  assert.match(await texto(op, VENDE, antes), /Esperando al comprador\. Tiene hasta el 25\/12 a las 8:30 PM para confirmar\./);
+  assert.match(await texto({ ...op, canConfirm: true }, COMPRA, antes), /Confirma tras recibir y revisar lo acordado\. Tienes hasta el 25\/12 a las 8:30 PM\./);
+  // La base la cierra unas horas después de vencida: mientras tanto no promete un plazo que ya pasó.
+  for (const quien of [VENDE, COMPRA]) {
+    const vencida = await texto({ ...op, canConfirm: quien === COMPRA }, quien, "2026-12-26T02:30:00.000Z");
+    assert.match(vencida, /El plazo para confirmar terminó el 25\/12 a las 8:30 PM\./);
+    assert.doesNotMatch(vencida, /Tienes? hasta/);
+  }
+  // Una venta con Pago al recibir no vence así.
+  assert.doesNotMatch(await texto(operacion(), VENDE, antes), /hasta el|plazo/);
+});
+
+test("el plazo corre desde que se propuso la venta, no desde que se pidió la compra", async () => {
+  const leer = async (ventas: Fila[] | RespuestaFalsa) => {
+    const items = [operacion(), operacion({ id: SOLICITUD, saleId: null, status: "requested" })];
+    const base = crearSupabaseFalso({
+      usuario: { id: COMPRA },
+      rpc: { get_chat_operations: () => ({ status: 200, body: { items, nextCursor: null } }) },
+      ...(Array.isArray(ventas) ? { tablas: { sale_confirmations: ventas } } : { errores: { sale_confirmations: ventas } }),
+    });
+    const sentry = sentryEspia();
+    const { getChatOperations } = await cargarReal<typeof import("../../app/(marketplace)/chat/sales-actions")>("app/(marketplace)/chat/sales-actions.ts", {
+      stubs: {
+        "@sentry/nextjs": sentry,
+        "@/lib/supabase/server": { createClient: async () => base.cliente },
+        "@/lib/rate-limit": { enforce: async () => ({ ok: true }), chatReadRateLimit: {} },
+      },
+    });
+    return { pagina: await getChatOperations({ chatId: CHAT }), sentry, pedida: base.peticiones.find(({ recurso }) => recurso === "sale_confirmations")?.url ?? "" };
+  };
+  // La solicitud es del 1 de diciembre; la venta se propuso semanas después.
+  const { pagina, pedida } = await leer([{ id: VENTA, created_at: "2026-12-23T02:30:00.123456+00:00" }]);
+  assert.deepEqual(pagina.items.map((op) => op.confirmBy), ["2026-12-26T02:30:00.123Z", undefined]);
+  const filtros = new URL(pedida).searchParams;
+  assert.deepEqual([filtros.get("id"), filtros.get("modo_cobro")], [`in.(${VENTA})`, "eq.directo"]);
+
+  // Sin el plazo, el chat sigue enseñando sus ventas.
+  const sinPlazo = await leer(FALLO);
+  assert.equal(sinPlazo.pagina.error, undefined);
+  assert.deepEqual(sinPlazo.pagina.items.map((op) => op.confirmBy), [undefined, undefined]);
+  assert.equal(sinPlazo.sentry.captureException.llamadas.length, 1);
 });
