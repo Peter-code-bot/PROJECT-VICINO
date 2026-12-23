@@ -127,7 +127,7 @@ test("si los mensajes anteriores no cargan porque VICINO se actualizó, el chat 
 
 test("cualquier aviso de pago vuelve a leer la tarjeta; un mensaje de una persona no", async () => {
   const chat = await abrirChat();
-  for (const tipo of ["pago_apartado", "pago_cobrado", "pago_cancelado"]) {
+  for (const tipo of ["pago_apartado", "pago_cobrado", "pago_cancelado", "pago_reclamo_respondido"]) {
     const antes = chat.lecturas.pagos;
     await chat.llega("messages", "INSERT", { new: mensaje(tipo, "Pago al recibir.") });
     assert.equal(chat.lecturas.pagos, antes + 1, tipo);

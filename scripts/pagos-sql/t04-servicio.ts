@@ -830,8 +830,9 @@ export async function pruebasServicio(): Promise<void> {
         { estado: "anulado", capturable: 0, porVencimiento: true })), "pago_cancelado A"],
       ["cobrada", async (o) => {
         const reclamo = await actorDentro(A, "SELECT abrir_reclamo_orden($1,'no_recibido','no llego el producto','{}')", [o]);
+        await actorDentro(B, "SELECT responder_reclamo_orden($1,'lo entregue en la mano')", [reclamo]);
         await servicioDentro("SELECT resolver_reclamo_orden($1,$2,'sin_efecto','nota de la prueba',NULL)", [D, reclamo]);
-      }, "pago_reclamo A, pago_resuelto B"],
+      }, "pago_reclamo A, pago_reclamo_respondido B, pago_resuelto B"],
       ["cobrada", async (o) => {
         await contra(o, "dp_aviso", "abierto");
         await contra(o, "dp_aviso", "ganado");

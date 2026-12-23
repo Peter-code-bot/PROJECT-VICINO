@@ -29,6 +29,7 @@ const AVISOS: Readonly<Record<string, string>> = {
   pago_cancelado: "Pago cancelado",
   pago_vencido: "Se acabó el plazo de entrega",
   pago_reclamo: "Problema reportado con el pago",
+  pago_reclamo_respondido: "El vendedor respondió al reclamo",
   pago_contracargo_abierto: "Pago en revisión",
   pago_en_revision: "Pago en revisión",
   pago_resuelto: "Terminó la revisión del pago",
