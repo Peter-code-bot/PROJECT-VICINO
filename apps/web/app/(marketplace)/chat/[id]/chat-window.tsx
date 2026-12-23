@@ -59,6 +59,7 @@ import { BotonDeRespuestas, HojaDeRespuestas, SugerenciasDeRespuestas } from "./
 import { useRespuestasRapidas } from "@/hooks/use-respuestas-rapidas";
 import { BotonDeFicha, HojaDeFicha } from "./ficha-de-cliente";
 import { useFichaDeCliente } from "@/hooks/use-ficha-de-cliente";
+import { FICHAS_DE_CLIENTE_ACTIVAS } from "@/lib/chat/bandera-fichas";
 import { MAX_ADJUNTOS_POR_MENSAJE, type ChatAttachment } from "@vicino/shared";
 import { usePagosDeOperaciones } from "@/hooks/use-pagos-de-operaciones";
 import { pagosHabilitado } from "@/lib/pagos/flag";
@@ -364,7 +365,7 @@ export function ChatWindow({
   const respuestas = useRespuestasRapidas({ supabase, userId: currentUserId, caja: input, escribir: setInput, cajaRef: campoRef });
   const haySugeridas = respuestas.sugeridas.length > 0;
   // Las etiquetas y el recordatorio son de quien vende en este chat.
-  const clienteId = isBuyer ? null : otherUser?.id ?? null;
+  const clienteId = isBuyer || !FICHAS_DE_CLIENTE_ACTIVAS ? null : otherUser?.id ?? null;
   const ficha = useFichaDeCliente({ supabase, userId: currentUserId, clienteId });
 
   const router = useRouter();

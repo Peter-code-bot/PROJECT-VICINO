@@ -19,6 +19,7 @@ import type { getChatList } from "@/lib/chat-list-data";
 import { mezclarPorFecha } from "@/lib/chat/mezclar-whatsapp";
 import { conEsaEtiqueta, etiquetasSugeridas } from "@/lib/chat/ficha-de-cliente";
 import { useFichasDeClientes } from "@/hooks/use-fichas-de-clientes";
+import { FICHAS_DE_CLIENTE_ACTIVAS } from "@/lib/chat/bandera-fichas";
 type Data = NonNullable<Awaited<ReturnType<typeof getChatList>>>["value"];
 export interface ChatListProps {
   /** Lo que trajo el render del servidor; sin ella (loading.tsx) se pide a la memoria de sesion. */
@@ -33,7 +34,7 @@ export function ChatList({ seed }: ChatListProps) {
   const cuentas = useCuentas();
   const { vencidas, avisar } = useVencidas(unificable, cuentas);
   // Las etiquetas que quien vende les pone a sus clientes, y por cual se esta filtrando.
-  const vende = data?.visibleChats.some((chat) => clienteDelChat(chat, userId) !== null) ?? false;
+  const vende = FICHAS_DE_CLIENTE_ACTIVAS && (data?.visibleChats.some((chat) => clienteDelChat(chat, userId) !== null) ?? false);
   const fichas = useFichasDeClientes(userId, vende);
   const [etiqueta, setEtiqueta] = useState<string | null>(null);
   if (!data) {

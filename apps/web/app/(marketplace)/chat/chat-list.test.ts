@@ -29,8 +29,11 @@ const DATOS = {
   redes: { conversaciones: [deRed("i1", "instagram", 1), deRed("m1", "messenger", 3)], error: false },
 };
 
-async function pintar(cambios: Partial<Record<"redes" | "whatsapp", object | null>> = {}) {
+const FICHAS = new Map([["ana", { etiquetas: ["Mayoreo"], recordarEl: null, recordarQue: "" }]]);
+
+async function pintar(cambios: Partial<Record<"redes" | "whatsapp" | "visibleChats", object | null>> = {}) {
   const enVivo: unknown[] = [];
+  const pideFichas: boolean[] = [];
   const { ChatList } = await cargarReal<{ ChatList: (props: object) => ReturnType<typeof createElement> }>("app/(marketplace)/chat/chat-list.tsx", {
     stubs: {
       "next/navigation": { useRouter: () => ({}), useSearchParams: () => new URLSearchParams(), usePathname: () => "/chat" },
@@ -40,13 +43,14 @@ async function pintar(cambios: Partial<Record<"redes" | "whatsapp", object | nul
         useSessionData: () => ({ data: { ...DATOS, ...cambios }, userId: "yo", updatedAt: 1 }),
       },
       "@/lib/cuentas/use-cuentas": { useCuentas: () => [] },
+      "@/hooks/use-fichas-de-clientes": { useFichasDeClientes: (_quien: string, vende: boolean) => (pideFichas.push(vende), vende ? FICHAS : new Map()) },
       "./actions": {},
       "@/app/(marketplace)/chat/actions": {},
       "./whatsapp/whatsapp-en-vivo": { WhatsAppEnVivo: (props: object) => (enVivo.push(props), null) },
     },
   });
   const html = renderToStaticMarkup(createElement(ChatList, {}));
-  return { html, enVivo, hilos: [...html.matchAll(/href="(\/chat\/[^"]+)"/g)].map((enlace) => enlace[1]) };
+  return { html, enVivo, pideFichas, hilos: [...html.matchAll(/href="(\/chat\/[^"]+)"/g)].map((enlace) => enlace[1]) };
 }
 
 test("las de cada red salen entre los chats, la mas reciente arriba, y cada una abre su hilo", async () => {
@@ -69,3 +73,18 @@ test("si no se pudieron leer se dice, y lo demas sigue", async () => {
 test("sin una cuenta conectada no se escucha nada de esas redes", async () => {
   assert.deepEqual((await pintar({ redes: null })).enVivo, [{ negocioId: "yo" }]);
 });
+
+const VENDO = [{ ...DATOS.visibleChats[0], comprador: { id: "ana", nombre: "Ana", foto: null }, vendedor: { id: "yo", nombre: "Yo", foto: null } }];
+for (const [valor, encendidas] of [["1", true], [undefined, false]] as const) {
+  test(`las etiquetas de los clientes, ${encendidas ? "encendidas: quien vende las ve y filtra por ellas" : "apagadas: ni se piden ni se ven"}`, async (contexto) => {
+    const BANDERA = "NEXT_PUBLIC_VICINO_FICHAS_DE_CLIENTE";
+    const antes = process.env[BANDERA];
+    const poner = (v: string | undefined) => { if (v === undefined) delete process.env[BANDERA]; else process.env[BANDERA] = v; };
+    poner(valor);
+    contexto.after(() => poner(antes));
+    const { html, pideFichas } = await pintar({ visibleChats: VENDO });
+    assert.deepEqual([...new Set(pideFichas)], [encendidas]);
+    assert.equal(html.includes("Filtrar por etiqueta"), encendidas);
+    assert.equal(html.includes("Mayoreo"), encendidas);
+  });
+}

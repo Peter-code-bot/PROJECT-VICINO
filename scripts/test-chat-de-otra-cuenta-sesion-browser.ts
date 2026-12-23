@@ -293,6 +293,8 @@ async function main() {
         "process.env.NODE_ENV": '"development"',
         "process.env.NEXT_PUBLIC_VICINO_BEHAVIOR_ATTRIBUTION_ENABLED": '"false"',
         "process.env.NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA": '"1"',
+        // The client labels are off by default; this script checks whose they are.
+        "process.env.NEXT_PUBLIC_VICINO_FICHAS_DE_CLIENTE": '"1"',
         ...extra,
       },
       logLevel: "error",

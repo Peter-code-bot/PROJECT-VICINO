@@ -13,6 +13,15 @@ type Cambio = { eventType: string; new: object };
 const nada = () => {};
 const Palomita = () => null;
 const HojaDeFicha = () => null;
+const BotonDeFicha = () => null;
+/** El interruptor de las etiquetas mientras dura una prueba. */
+const conFichas = (contexto: { after: (fn: () => void) => void }, valor: string | undefined) => {
+  const BANDERA = "NEXT_PUBLIC_VICINO_FICHAS_DE_CLIENTE";
+  const antes = process.env[BANDERA];
+  const poner = (v: string | undefined) => { if (v === undefined) delete process.env[BANDERA]; else process.env[BANDERA] = v; };
+  poner(valor);
+  contexto.after(() => poner(antes));
+};
 const PROPS: Props = {
   chatId: "c1",
   currentUserId: "u1",
@@ -107,7 +116,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       sonner: { toast: { error: avisos } },
       ...(vista ? { "@/lib/chat/view-state": vista } : {}),
       "lucide-react": { Check: Palomita, CheckCheck: Palomita },
-      "./ficha-de-cliente": { BotonDeFicha: nada, HojaDeFicha },
+      "./ficha-de-cliente": { BotonDeFicha, HojaDeFicha },
       "../actions": { sendMessage: enviar, getMessagesBefore: nada },
       "@/hooks/use-infinite-cursor": {
         useInfiniteCursor: () => ({
@@ -170,7 +179,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       reales: [
         "@vicino/shared", "@/lib/navigation/ruta-de-ficha", "@/hooks/use-optimistic-mutation", "@/lib/auth/con-tope", "@/lib/chat/envio-sin-confirmar",
         "@/lib/chat/producto-activo", "@/lib/chat/sin-texto-del-fallo", "@/lib/sin-lanzar", "@/lib/utils",
-        "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas",
+        "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas", "@/lib/chat/bandera-fichas",
       ],
     },
   });
@@ -809,7 +818,8 @@ for (const [caso, tecla, queda] of [
   });
 }
 
-test("la hoja de etiquetas nombra a quien compra como el chat: a una tienda, por su negocio", async () => {
+test("la hoja de etiquetas nombra a quien compra como el chat: a una tienda, por su negocio", async (contexto) => {
+  conFichas(contexto, "1");
   const tienda = { ...PROPS.otherUser!, es_vendedor: true, seller_type: "business", nombre_negocio: "Pan de Lupe" };
   for (const [otherUser, nombre] of [[tienda, "Pan de Lupe"], [PROPS.otherUser, "Ana"]] as const) {
     const chat = await abrirChat(rechazado, [], undefined, null, undefined, [], { isBuyer: false, otherUser });
@@ -817,4 +827,11 @@ test("la hoja de etiquetas nombra a quien compra como el chat: a una tienda, por
   }
   const comprando = await abrirChat(rechazado);
   assert.equal(buscarElementos(comprando.pintar(), HojaDeFicha).length, 0, "quien compra no tiene esa hoja");
+});
+
+test("con las etiquetas apagadas, quien vende abre su chat sin el boton, sin la hoja y sin pedirlas", async (contexto) => {
+  conFichas(contexto, undefined);
+  const chat = await abrirChat(rechazado, [], undefined, null, undefined, [], { isBuyer: false, otherUser: PROPS.otherUser });
+  assert.equal(buscarElementos(chat.pintar(), HojaDeFicha).length, 0);
+  assert.equal(buscarElementos(chat.pintar(), BotonDeFicha).length, 0);
 });
