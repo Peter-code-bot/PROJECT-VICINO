@@ -231,7 +231,7 @@ export function DiscoveryFilters({
                   </span>
                   <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0" />
                 </button>
-                <p className="text-xs text-[color:var(--fg-muted)]">Confirma la zona con Aplicar ubicación. Tus filtros se conservan al volver.</p>
+                <p className="text-xs text-[color:var(--fg-muted)]">Elige la zona y toca la palomita. Tus filtros se conservan al volver.</p>
               </section>
             )}
             <fieldset>

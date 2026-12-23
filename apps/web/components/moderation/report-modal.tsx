@@ -73,7 +73,7 @@ export function ReportModal({
       });
 
       if (res.status === 201) {
-        toast.success("Gracias. Tu reporte fue enviado y será revisado en 48 horas.");
+        toast.success("Gracias. Tu reporte fue enviado y será revisado en 48 horas hábiles.");
         reset();
         onClose();
         return;

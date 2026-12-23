@@ -87,8 +87,8 @@ export function CouponBlock({ coupons }: CouponBlockProps) {
           ))}
         </ul>
         <p className="mt-4 text-xs text-fg-dim">
-          Aplica el cupón directamente con el vendedor al confirmar la compra
-          en el chat de VICINO.
+          El descuento no se aplica solo: acuérdalo con quien vende, en el chat,
+          antes de confirmar la compra.
         </p>
       </BottomSheet>
     </>

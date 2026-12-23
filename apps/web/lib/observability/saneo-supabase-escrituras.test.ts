@@ -191,6 +191,15 @@ const ESCRITURAS_CON_DATOS_DE_PERSONA: readonly Escritura[] = [
     dejar: { request_id: ID_FILA, seller_id: ID_PERSONA, price_offer: 250 },
   },
   {
+    // La app solo la cierra (closePurchaseRequest); el texto lo escribe
+    // create_purchase_request_v2, que ya lo tacha.
+    tabla: "purchase_requests",
+    metodo: "update",
+    sitio: "escritura nueva del texto de la solicitud",
+    tachar: { title: TEXTO_LIBRE, description: TEXTO_LIBRE },
+    dejar: { status: "closed" },
+  },
+  {
     // La nota que quien compra deja al agendar: es para el vendedor.
     tabla: "appointments",
     metodo: "insert",

@@ -7,6 +7,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { BotonDeConfirmar } from "@/components/ui/boton-de-confirmar";
 import { Button } from "@/components/ui/button";
 
 interface ConfirmarDialogProps {
@@ -57,14 +58,9 @@ export function ConfirmarDialog({
           >
             {cancelar}
           </Button>
-          <Button
-            type="button"
-            variant={peligroso ? "danger" : "primary"}
-            onClick={onConfirmar}
-            loading={pendiente}
-          >
+          <BotonDeConfirmar variant={peligroso ? "danger" : "primary"} onClick={onConfirmar} loading={pendiente}>
             {confirmar}
-          </Button>
+          </BotonDeConfirmar>
         </div>
       </DialogContent>
     </Dialog>
