@@ -1,6 +1,14 @@
 import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.6";
-import { AVISOS_DE_LA_CAMPANA, avisarTelefonos, construirAps, contarNoLeidos, leerTelefonos } from "./avisos.ts";
+import {
+  AVISOS_DE_LA_CAMPANA,
+  avisarTelefonos,
+  construirAps,
+  contarNoLeidos,
+  interruptorDelMensaje,
+  leerTelefonos,
+  yaSuenaPorOtroLado,
+} from "./avisos.ts";
 import { textoDelAviso } from "./textos.ts";
 
 const corsHeaders = {
@@ -35,7 +43,8 @@ function igualEnTiempoConstante(a: string, b: string): boolean {
 }
 
 /**
- * De que tabla sale cada grupo de preferencia.
+ * De que tabla sale cada grupo de preferencia. Los mensajes no estan: el suyo
+ * depende de quien los escribe (interruptorDelMensaje, en avisos.ts).
  *
  * Los grupos son los del catalogo de la app
  * (apps/web/lib/notificaciones/claves.ts). Esta es la TERCERA copia de esas
@@ -50,7 +59,6 @@ function igualEnTiempoConstante(a: string, b: string): boolean {
  * emisor (docs/AUDITORIA-push-2026-09-16.md, secciones 3 y 6).
  */
 const GRUPOS_DE_PREFERENCIA: Record<string, string> = {
-  messages: "chat",
   appointments: "ventas",
   sale_confirmations: "ventas",
   notifications: "ventas",
@@ -137,6 +145,11 @@ serve(async (req) => {
                 headers: { ...corsHeaders, "Content-Type": "application/json" },
             });
         }
+        if (yaSuenaPorOtroLado(message)) {
+            return new Response(JSON.stringify({ ignored: true, reason: "Rings with its own row" }), {
+                headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+        }
         const { data: chat } = await supabase
           .from("chats")
           .select("comprador_id, vendedor_id")
@@ -197,9 +210,11 @@ serve(async (req) => {
     //
     // Se pregunta ANTES de leer sus telefonos: si la persona lo tiene apagado
     // no hacen falta.
-    const grupo = GRUPOS_DE_PREFERENCIA[payload.table];
+    const grupo = payload.table === "messages"
+      ? interruptorDelMensaje(payload.record)
+      : GRUPOS_DE_PREFERENCIA[payload.table];
     if (!grupo) {
-      // Hoy no puede pasar: las tablas de allowedTables estan en el mapa.
+      // Hoy no puede pasar: las demas tablas de allowedTables estan en el mapa.
       // Si alguien anade otra y se olvida del mapa, el push sale sin
       // consultar la preferencia — y que eso no sea silencioso es justo la
       // leccion de esta area.

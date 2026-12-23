@@ -23,6 +23,27 @@ export const AVISOS_DE_LA_CAMPANA: ReadonlyMap<string, (data: Datos) => string> 
   ["solicitud_oferta", (data: Datos) => ruta("/solicitudes", data.request_id, "/?feed=solicitudes")],
 ]);
 
+/**
+ * El interruptor de un mensaje. «Mensajes de chat» es lo que escribe una persona; lo que una
+ * venta, una cita o un pago dejan escrito en el chat es de «Ventas y citas», y un tipo nuevo
+ * tambien: los escribe la base.
+ */
+export const interruptorDelMensaje = (mensaje: Datos): "chat" | "ventas" =>
+  mensaje.es_aviso_automatico !== true && (mensaje.message_type ?? "user_text") === "user_text" ? "chat" : "ventas";
+
+/** Como empieza el mensaje que deja una cita nueva: avisarCitaEnChat (apps/web/app/(marketplace)/chat/actions.ts). */
+export const CITA_EN_EL_CHAT = 'Agende una cita para "';
+
+/**
+ * Los mensajes de un hecho que ya suena con su propia fila, que dice mas: la venta por confirmar
+ * (iniciar_confirmacion_venta escribe las dos cosas a la vez) y la cita nueva. En el chat se
+ * quedan; en el telefono suena uno. scripts/test-send-push-avisos.ts falla si la app cambia el
+ * texto de la cita, que es lo unico que la distingue de una cancelada.
+ */
+export const yaSuenaPorOtroLado = ({ message_type, es_aviso_automatico, texto }: Datos): boolean =>
+  message_type === "sale_proposed" ||
+  (message_type === "user_text" && es_aviso_automatico === true && String(texto).startsWith(CITA_EN_EL_CHAT));
+
 // El cliente de supabase-js se usa solo por su forma: from().select()...
 // deno-lint-ignore no-explicit-any
 export type Db = { from: (tabla: string) => any };

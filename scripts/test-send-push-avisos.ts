@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -14,12 +15,15 @@ import { getNotificationHref } from "../apps/web/lib/notificaciones/destino.ts";
 import { nombreSinCorreo } from "../packages/shared/src/validators/profile.ts";
 import {
   AVISOS_DE_LA_CAMPANA,
+  CITA_EN_EL_CHAT,
   avisarTelefonos,
   construirAps,
   contarNoLeidos,
   esTokenMuerto,
+  interruptorDelMensaje,
   leerTelefonos,
   soltarTokenMuerto,
+  yaSuenaPorOtroLado,
 } from "../supabase/functions/send-push/avisos.ts";
 import { nombrePublico } from "../supabase/functions/send-push/textos.ts";
 
@@ -28,16 +32,18 @@ const esbuild = require(require.resolve("esbuild", { paths: [require.resolve("ts
 
 // Base de datos falsa: registra lo que se le pide y devuelve lo que diga cada tabla.
 type Resp = { data?: unknown; error?: unknown; count?: number | null };
+/** Si quien recibe quiere el aviso de ese interruptor. */
+type Quiere = (interruptor: string) => boolean;
 function dbFalsa(respuestas: Record<string, Resp | ((filtros: string[]) => Resp)>) {
   const llamadas: { tabla: string; filtros: string[] }[] = [];
   return {
     llamadas,
     preguntas: [] as { p_user_id: string; p_tipo: string }[],
-    quiere: true,
-    async rpc(this: { preguntas: unknown[]; quiere: boolean }, nombre: string, args: unknown) {
+    quiere: (() => true) as Quiere,
+    async rpc(this: { preguntas: unknown[]; quiere: Quiere }, nombre: string, args: { p_tipo: string }) {
       assert.equal(nombre, "acepta_notificacion");
       this.preguntas.push(args);
-      return { data: this.quiere, error: null };
+      return { data: this.quiere(args.p_tipo), error: null };
     },
     from(tabla: string) {
       const filtros: string[] = [];
@@ -167,8 +173,20 @@ test("avisarTelefonos: un token muerto que no se pudo quitar cuenta como fallo",
 
 const MENSAJE = { table: "messages", record: { id: "m1", chat_id: "c1", autor_id: "comprador", texto: "hola" } };
 
+/** La funcion que se sube, con sus archivos dentro. */
+const empaquetada: Promise<string> = esbuild.build({
+  entryPoints: [fileURLToPath(new URL("../supabase/functions/send-push/index.ts", import.meta.url))],
+  bundle: true, platform: "node", format: "cjs", write: false,
+}).then(({ outputFiles: [{ text }] }: { outputFiles: { text: string }[] }) => text);
+
 /** Un mensaje nuevo de "comprador" para "vendedor", o lo que mande el disparador, por la funcion entera. */
-async function mensajeNuevo(telefonos: Resp, fcm: (token: string) => Response, evento: object = MENSAJE, quiere = true, tablas: Parameters<typeof dbFalsa>[0] = {}) {
+async function mensajeNuevo(
+  telefonos: Resp,
+  fcm: (token: string) => Response,
+  evento: object = MENSAJE,
+  quiere: Quiere = () => true,
+  tablas: Parameters<typeof dbFalsa>[0] = {},
+) {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const entorno: Record<string, string> = {
     SB_SECRET_KEY: "secreto",
@@ -190,13 +208,9 @@ async function mensajeNuevo(telefonos: Resp, fcm: (token: string) => Response, e
     avisos[message.token] = message;
     return fcm(message.token);
   };
-  const { outputFiles: [{ text }] } = await esbuild.build({
-    entryPoints: [fileURLToPath(new URL("../supabase/functions/send-push/index.ts", import.meta.url))],
-    bundle: true, platform: "node", format: "cjs", write: false,
-  });
   let atender = async (_: Request): Promise<Response> => { throw new Error("la funcion no llamo a serve()"); };
   const remotos = { serve: (fn: typeof atender) => { atender = fn; }, createClient: () => db };
-  new Function("require", "module", "Deno", "fetch", text)(
+  new Function("require", "module", "Deno", "fetch", await empaquetada)(
     () => remotos, { exports: {} }, { env: { get: (nombre: string) => entorno[nombre] } }, fetch);
   const respuesta = await atender(new Request("https://x.test", {
     method: "POST",
@@ -268,7 +282,7 @@ test("la campana sin id en sus datos abre la misma lista que al tocarla", async 
 
 test("quien apago «Ventas y citas» no recibe en el telefono ni el recordatorio ni la oferta", async () => {
   for (const tipo of AVISOS_DE_LA_CAMPANA.keys()) {
-    const { status, cuerpo, avisos } = await mensajeNuevo(unTelefono, bien, campana(tipo, {}), false);
+    const { status, cuerpo, avisos } = await mensajeNuevo(unTelefono, bien, campana(tipo, {}), () => false);
     assert.deepEqual([status, cuerpo.ignored, avisos], [200, true, {}], tipo);
   }
 });
@@ -313,7 +327,7 @@ test("el aviso dice quien y que, le llega a quien toca y abre lo mismo", async (
     ["venta sin chat", { ...VENTA, record: { ...VENTA.record, chat_id: null, terms_snapshot: null } }, "vendedor", ["Confirma una venta", "Ana Pérez · Mesa de madera", "/historial"]],
   ];
   for (const [caso, evento, quien, esperado] of casos) {
-    const { status, avisos, preguntas } = await mensajeNuevo(unTelefono, bien, evento, true, conNombres);
+    const { status, avisos, preguntas } = await mensajeNuevo(unTelefono, bien, evento, undefined, conNombres);
     assert.equal(status, 200, caso);
     assert.deepEqual(pantalla(avisos.t1), esperado, caso);
     assert.deepEqual(preguntas.map((p) => p.p_user_id), [quien], caso);
@@ -339,7 +353,7 @@ test("un aviso no se pierde por no saber un nombre: sale con el texto general", 
   const rotas: Array<Resp | (() => Resp)> = [{ data: null }, { error: { code: "57014" } }, () => { throw new TypeError("sin red"); }];
   for (const rota of rotas) {
     for (const [evento, esperado] of casos) {
-      const { status, cuerpo, avisos } = await mensajeNuevo(unTelefono, bien, evento, true, { profiles: rota, products_services: rota });
+      const { status, cuerpo, avisos } = await mensajeNuevo(unTelefono, bien, evento, undefined, { profiles: rota, products_services: rota });
       assert.deepEqual([status, cuerpo.success], [200, true]);
       assert.deepEqual(pantalla(avisos.t1), esperado);
     }
@@ -348,15 +362,98 @@ test("un aviso no se pierde por no saber un nombre: sale con el texto general", 
 
 test("titulo y cuerpo van recortados, y el nombre solo se lee si el aviso va a salir", async () => {
   const largo = { ...MENSAJE, record: { ...MENSAJE.record, texto: "¿Sigue disponible? ".repeat(200) } };
-  const { avisos } = await mensajeNuevo(unTelefono, bien, largo, true, { profiles: { data: { ...PERFILES.comprador, nombre: "Ana ".repeat(25) } } });
+  const { avisos } = await mensajeNuevo(unTelefono, bien, largo, undefined, { profiles: { data: { ...PERFILES.comprador, nombre: "Ana ".repeat(25) } } });
   const [titulo, cuerpo] = pantalla(avisos.t1);
   assert.ok(titulo.length <= 50 && titulo.endsWith("…"), titulo);
   assert.ok(cuerpo.length <= 178 && cuerpo.startsWith("¿Sigue disponible?") && cuerpo.endsWith("…"), cuerpo);
 
-  for (const [telefonos, quiere] of [[unTelefono, false], [{ data: [] }, true]] as const) {
+  for (const [telefonos, quiere] of [[unTelefono, () => false], [{ data: [] }, () => true]] as const) {
     const { llamadas } = await mensajeNuevo(telefonos, bien, CITA, quiere, conNombres);
     assert.deepEqual(llamadas.filter((l) => ["profiles", "products_services"].includes(l.tabla)), []);
   }
+});
+
+const mensajeDe = (autor_id: string, campos: object = {}) =>
+  ({ table: "messages", record: { ...MENSAJE.record, autor_id, message_type: "user_text", es_aviso_automatico: false, ...campos } });
+/** Lo que una cita o una venta dejan escrito en el chat con las palabras de quien la agenda o la cierra. */
+const constancia = (autor_id: string, texto: string) => mensajeDe(autor_id, { texto, es_aviso_automatico: true });
+const deLaBase = (autor_id: string, message_type: string) => mensajeDe(autor_id, { message_type });
+const ventaDe = (initiated_by: string) => ({ ...VENTA, record: { ...VENTA.record, initiated_by } });
+
+/** Las filas que inserta cada hecho y su unico aviso: a quien, con que interruptor y que abre. */
+const HECHOS: Array<[hecho: string, filas: object[], aviso: [quien: string, interruptor: string, abre: string]]> = [
+  ["alguien escribe", [mensajeDe("comprador")], ["vendedor", "chat", "/chat/c1"]],
+  ["alguien manda una foto", [mensajeDe("vendedor", { texto: "" })], ["comprador", "chat", "/chat/c1"]],
+  ["solicitud de compra", [deLaBase("comprador", "purchase_intent")], ["vendedor", "ventas", "/chat/c1"]],
+  ["quien vende acepta la solicitud", [ventaDe("vendedor")], ["comprador", "ventas", "/chat/c1"]],
+  ["quien vende rechaza la solicitud", [constancia("vendedor", 'Rechacé tu solicitud de compra de "Mesa de madera".')], ["comprador", "ventas", "/chat/c1"]],
+  ["quien compra pide confirmar la venta", [ventaDe("comprador"), deLaBase("comprador", "sale_proposed")], ["vendedor", "ventas", "/chat/c1"]],
+  ["quien vende pide confirmar la venta", [ventaDe("vendedor"), deLaBase("vendedor", "sale_proposed")], ["comprador", "ventas", "/chat/c1"]],
+  ["venta confirmada", [deLaBase("vendedor", "sale_confirmed")], ["comprador", "ventas", "/chat/c1"]],
+  ["venta cancelada", [constancia("comprador", 'Cancelé la venta de "Mesa de madera".')], ["vendedor", "ventas", "/chat/c1"]],
+  ["venta por vencer", [mensajeDe("comprador", { message_type: "venta_por_vencer", es_aviso_automatico: true })], ["vendedor", "ventas", "/chat/c1"]],
+  ["venta vencida", [mensajeDe("vendedor", { message_type: "venta_vencida", es_aviso_automatico: true })], ["comprador", "ventas", "/chat/c1"]],
+  ["pago apartado", [deLaBase("comprador", "pago_apartado")], ["vendedor", "ventas", "/chat/c1"]],
+  ["pago cobrado", [deLaBase("vendedor", "pago_cobrado")], ["comprador", "ventas", "/chat/c1"]],
+  ["cita nueva", [CITA, constancia("comprador", 'Agende una cita para "Corte de cabello" el 26/12 a las 16:00.')], ["vendedor", "ventas", "/citas"]],
+  ["cita cancelada", [constancia("vendedor", 'Cancelé la cita para "Corte de cabello" del sáb 26 dic a las 4:00 p. m..')], ["comprador", "ventas", "/chat/c1"]],
+  ["recordatorio de una cita", [campana("recordatorio_cita_1h", {})], ["clara", "ventas", "/citas"]],
+  ["oferta a una solicitud", [campana("solicitud_oferta", {})], ["clara", "ventas", "/?feed=solicitudes"]],
+];
+
+/** Los avisos que suenan con esas filas, una por una como las manda la base. */
+async function loQueSuena(filas: object[], quiere?: Quiere) {
+  const suenan: string[][] = [];
+  for (const fila of filas) {
+    const { status, cuerpo, avisos, preguntas } = await mensajeNuevo(unTelefono, bien, fila, quiere, conNombres);
+    assert.equal(status, 200);
+    if (avisos.t1) suenan.push([preguntas[0].p_user_id, preguntas[0].p_tipo, avisos.t1.data.url]);
+    else assert.equal(cuerpo.ignored, true);
+  }
+  return suenan;
+}
+
+test("cada hecho suena una sola vez, a quien toca y con su interruptor", async () => {
+  for (const [hecho, filas, aviso] of HECHOS) assert.deepEqual(await loQueSuena(filas), [aviso], hecho);
+});
+
+test("apagar un interruptor calla lo suyo y nada mas", async () => {
+  for (const apagado of ["chat", "ventas"]) {
+    for (const [hecho, filas, aviso] of HECHOS) {
+      const esperado = aviso[1] === apagado ? [] : [aviso];
+      assert.deepEqual(await loQueSuena(filas, (interruptor) => interruptor !== apagado), esperado, `${hecho}, sin «${apagado}»`);
+    }
+  }
+});
+
+test("solo lo que escribe una persona es «Mensajes de chat»", () => {
+  for (const suyo of [{}, { message_type: null }, { message_type: "user_text" }, { message_type: "user_text", es_aviso_automatico: null }]) {
+    assert.equal(interruptorDelMensaje(suyo), "chat", JSON.stringify(suyo));
+  }
+  for (const solo of [{ message_type: "user_text", es_aviso_automatico: true }, { message_type: "pago_vencido" }, { message_type: "un_tipo_que_aun_no_existe" }]) {
+    assert.equal(interruptorDelMensaje(solo), "ventas", JSON.stringify(solo));
+  }
+});
+
+test("en el chat solo se calla lo que ya suena con su propia fila", () => {
+  const texto = `${CITA_EN_EL_CHAT}Corte" el 26/12 a las 16:00.`;
+  assert.equal(yaSuenaPorOtroLado({ message_type: "sale_proposed" }), true);
+  assert.equal(yaSuenaPorOtroLado({ message_type: "user_text", es_aviso_automatico: true, texto }), true);
+  for (const suena of [
+    { message_type: "user_text", es_aviso_automatico: false, texto }, // lo tecleo alguien
+    { message_type: "user_text", texto },
+    { message_type: "user_text", es_aviso_automatico: true, texto: `Cancelé. ${texto}` },
+    { message_type: "user_text", es_aviso_automatico: true, texto: null },
+    { message_type: "sale_confirmed", es_aviso_automatico: true, texto },
+    {},
+  ]) assert.equal(yaSuenaPorOtroLado(suena), false, JSON.stringify(suena));
+});
+
+test("el mensaje de la cita nueva se reconoce por el texto que compone la app", () => {
+  const acciones = readFileSync(new URL("../apps/web/app/(marketplace)/chat/actions.ts", import.meta.url), "utf8");
+  const avisar = acciones.slice(acciones.indexOf("export async function avisarCitaEnChat("), acciones.indexOf("export async function markAsRead("));
+  assert.ok(avisar.includes(`\`${CITA_EN_EL_CHAT}\${params.tituloProducto}"`), "cambio el texto de avisarCitaEnChat");
+  assert.match(avisar, /guardarMensaje\(\{[^}]*\btexto, avisoAutomatico: true \}\)/);
 });
 
 test("ningun token llega a los registros", async (t) => {
