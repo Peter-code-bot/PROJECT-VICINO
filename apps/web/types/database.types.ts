@@ -269,12 +269,15 @@ export type Database = {
       canales_meta: {
         Row: {
           conectado_por: string | null
+          conexion: string
+          conexion_at: string | null
           created_at: string
           cuenta_id: string
           estado: string
           id: string
           negocio_id: string
           nombre_mostrado: string | null
+          origen: string
           pagina_id: string
           plataforma: string
           updated_at: string
@@ -282,24 +285,30 @@ export type Database = {
         ComputedFields: never
         Insert: {
           conectado_por?: string | null
+          conexion?: string
+          conexion_at?: string | null
           created_at?: string
           cuenta_id: string
           estado?: string
           id?: string
           negocio_id: string
           nombre_mostrado?: string | null
+          origen?: string
           pagina_id: string
           plataforma: string
           updated_at?: string
         }
         Update: {
           conectado_por?: string | null
+          conexion?: string
+          conexion_at?: string | null
           created_at?: string
           cuenta_id?: string
           estado?: string
           id?: string
           negocio_id?: string
           nombre_mostrado?: string | null
+          origen?: string
           pagina_id?: string
           plataforma?: string
           updated_at?: string
@@ -324,11 +333,15 @@ export type Database = {
       canales_whatsapp: {
         Row: {
           conectado_por: string | null
+          conexion: string
+          conexion_at: string | null
+          convive_con_telefono: boolean
           created_at: string
           estado: string
           id: string
           negocio_id: string
           numero_mostrado: string | null
+          origen: string
           phone_number_id: string
           updated_at: string
           waba_id: string
@@ -336,22 +349,30 @@ export type Database = {
         ComputedFields: never
         Insert: {
           conectado_por?: string | null
+          conexion?: string
+          conexion_at?: string | null
+          convive_con_telefono?: boolean
           created_at?: string
           estado?: string
           id?: string
           negocio_id: string
           numero_mostrado?: string | null
+          origen?: string
           phone_number_id: string
           updated_at?: string
           waba_id: string
         }
         Update: {
           conectado_por?: string | null
+          conexion?: string
+          conexion_at?: string | null
+          convive_con_telefono?: boolean
           created_at?: string
           estado?: string
           id?: string
           negocio_id?: string
           numero_mostrado?: string | null
+          origen?: string
           phone_number_id?: string
           updated_at?: string
           waba_id?: string
@@ -4821,6 +4842,14 @@ export type Database = {
         Returns: unknown
       }
       _st_within: { Args: { geom1: unknown; geom2: unknown }; Returns: boolean }
+      abrir_conexion_de_red: {
+        Args: {
+          p_estado_hash: string
+          p_inicio_hash?: string
+          p_navegador_hash: string
+        }
+        Returns: Json
+      }
       abrir_reclamo_orden: {
         Args: {
           p_descripcion: string
@@ -5062,6 +5091,10 @@ export type Database = {
         Args: { p_community_id: string }
         Returns: Json
       }
+      anotar_conexion_de_red: {
+        Args: { p_conexion: string; p_llave_id: string }
+        Returns: boolean
+      }
       aparecer_en_directorio_comunidad: {
         Args: { p_aparecer: boolean; p_community_id: string }
         Returns: Json
@@ -5132,6 +5165,10 @@ export type Database = {
         Returns: boolean
       }
       cancel_product_video_job: { Args: { p_job_id: string }; Returns: Json }
+      cancelar_conexion_de_red: {
+        Args: { p_navegador_hash: string }
+        Returns: boolean
+      }
       cancelar_evento_comunidad: { Args: { p_event_id: string }; Returns: Json }
       cancelar_orden: {
         Args: { p_motivo?: string; p_orden_id: string }
@@ -5383,6 +5420,10 @@ export type Database = {
         Args: { p_lat: number; p_lng: number }
         Returns: boolean
       }
+      desconectar_mi_red: {
+        Args: { p_canal_id: string; p_red: string }
+        Returns: boolean
+      }
       descubrir_comunidades: {
         Args: { p_lat: number; p_lng: number; result_limit?: number }
         Returns: {
@@ -5528,6 +5569,16 @@ export type Database = {
         Args: { p_post_id: string }
         Returns: Json
       }
+      empezar_conexion_de_red: {
+        Args: {
+          p_estado_hash: string
+          p_inicio_hash?: string
+          p_negocio_id: string
+          p_red: string
+          p_superficie: string
+        }
+        Returns: string
+      }
       enablelongtransactions: {
         Args: Record<PropertyKey, never>
         Returns: string
@@ -5630,6 +5681,10 @@ export type Database = {
       expulsar_miembro_comunidad: {
         Args: { p_community_id: string; p_user_id: string; p_vetar?: boolean }
         Returns: Json
+      }
+      fallar_conexion_de_red: {
+        Args: { p_intento_id: string; p_motivo: string }
+        Returns: undefined
       }
       feed_comunidades_explorar: {
         Args: {
@@ -6025,6 +6080,20 @@ export type Database = {
         Returns: Json
       }
       guardar_enlaces_negocio: { Args: { p_enlaces: Json }; Returns: Json }
+      guardar_llave_de_red: {
+        Args: {
+          p_comprobante_hash: string
+          p_configuracion_id?: string
+          p_intento_id: string
+          p_llave_cifrada: string
+          p_llave_id: string
+          p_negocio_meta_id?: string
+          p_opciones: Json
+          p_permisos: string[]
+          p_vence_at?: string
+        }
+        Returns: undefined
+      }
       guardar_paso_onboarding: {
         Args: {
           p_bio?: string
@@ -6081,6 +6150,10 @@ export type Database = {
       guardar_preferencias_notificaciones: {
         Args: { p_preferencias: Json }
         Returns: Json
+      }
+      habilitar_redes_de_vendedor: {
+        Args: { p_habilitado: boolean; p_negocio_id: string }
+        Returns: undefined
       }
       has_role: {
         Args: {
@@ -6184,9 +6257,23 @@ export type Database = {
           usos: number
         }[]
       }
+      leer_llave_de_red: {
+        Args: { p_canal_id: string; p_negocio_id: string; p_red: string }
+        Returns: Json
+      }
       leer_resenas_local: {
         Args: { p_limit?: number; p_offset?: number; p_reviewed_id: string }
         Returns: Json
+      }
+      llaves_de_red_por_revisar: {
+        Args: { p_limite: number }
+        Returns: {
+          canal_id: string
+          llave_cifrada: string
+          llave_id: string
+          negocio_id: string
+          red: string
+        }[]
       }
       longtransactionsenabled: {
         Args: Record<PropertyKey, never>
@@ -6571,6 +6658,10 @@ export type Database = {
           >
         }
         Returns: Json
+      }
+      otra_tienda_usa_la_cuenta_de_whatsapp: {
+        Args: { p_negocio_id: string; p_waba_id: string }
+        Returns: boolean
       }
       pagos_actualizar_cuenta: {
         Args: {
@@ -7053,6 +7144,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      puedo_conectar_redes: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       puedo_ver_media_de_comunidad: {
         Args: { p_ruta: string }
         Returns: boolean
@@ -7069,6 +7164,14 @@ export type Database = {
       quitar_veto_comunidad: {
         Args: { p_community_id: string; p_user_id: string }
         Returns: Json
+      }
+      recibir_vuelta_de_red: {
+        Args: { p_estado_hash: string; p_navegador_hash: string }
+        Returns: Json
+      }
+      recifrar_llave_de_red: {
+        Args: { p_anterior: string; p_llave_id: string; p_nueva: string }
+        Returns: boolean
       }
       recompute_seller_rankings: { Args: { p_period: string }; Returns: number }
       recompute_seller_rankings_for_category: {
@@ -7866,6 +7969,14 @@ export type Database = {
         Args: { geom: unknown; move: number; wrap: number }
         Returns: unknown
       }
+      terminar_conexion_de_red: {
+        Args: {
+          p_comprobante_hash: string
+          p_cuenta_id: string
+          p_negocio_id: string
+        }
+        Returns: string
+      }
       tiene_consentimiento_biometrico: {
         Args: { p_user_id: string }
         Returns: boolean
@@ -7940,7 +8051,15 @@ export type Database = {
         Args: { p_codigo: string; p_orden_id: string }
         Returns: Json
       }
+      vencer_conexiones_de_red: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       vencer_ordenes: { Args: Record<PropertyKey, never>; Returns: Json }
+      ver_conexion_de_red: {
+        Args: { p_comprobante_hash: string }
+        Returns: Json
+      }
       verificar_comunidad_organizador: {
         Args: { p_community_id: string; p_verificar: boolean }
         Returns: Json

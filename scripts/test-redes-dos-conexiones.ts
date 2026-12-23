@@ -1,0 +1,179 @@
+// Las conexiones de «Mis redes» (20261228000000) cuando dos cosas pasan a la vez: abrir, confirmar, cancelar, desconectar,
+// revisar y vencer. La primera hace lo suyo y todavia no guarda; la segunda tiene que esperarla y decidir con lo que quedo.
+//
+// Corre en un PostgreSQL de verdad. Con un servidor encendido, una base vacia y las variables PG* puestas:
+//   pnpm exec tsx scripts/test-redes-dos-conexiones.ts
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { Conexion, correrGuion } from "./lib/conexion-psql";
+import {
+  MIGRACION, TEXTOS, cargarCofre, leerMigracion, nuevaTienda, pagina, pasosDeLaBase, pasosEn, rechaza, telefono,
+  type Cofre, type Cuenta, type Red,
+} from "./lib/pglite-redes";
+
+type Pasos = ReturnType<typeof pasosEn>;
+
+let cofre: Cofre;
+let vigia: Conexion;
+let una: Conexion;
+let otra: Conexion;
+let r: Pasos;
+
+before(async () => {
+  correrGuion([...(await pasosDeLaBase()), await leerMigracion(MIGRACION)].join("\n"));
+  cofre = await cargarCofre();
+  [vigia, una, otra] = [new Conexion("vigia"), new Conexion("una"), new Conexion("otra")];
+  r = pasosEn(vigia, cofre);
+});
+after(() => [vigia, una, otra].forEach((conexion) => conexion?.cerrar()));
+
+/** Devuelve lo que contesto la primera y la promesa de la segunda, que ya puede seguir. */
+async function aLaVez<A, B>(primera: (r: Pasos) => Promise<A>, segunda: (r: Pasos) => Promise<B>): Promise<[A, Promise<B>]> {
+  const { lista, soltar } = una.detener();
+  const hecha = primera(pasosEn(una, cofre));
+  await Promise.race([lista, hecha]);
+  const despues = segunda(pasosEn(otra, cofre));
+  despues.catch(() => {}); // Cada prueba revisa como termina: aqui solo se evita que cuente como un fallo suelto.
+  await otra.esperaAOtra(vigia);
+  soltar();
+  return [await hecha, despues];
+}
+
+/** Las cuentas de una tienda, como van y cual es su llave en uso. */
+const quedo = async (tienda: string) => (await vigia.query(`
+  select c.cuenta, c.conexion, l.id as llave
+    from (select id, negocio_id, cuenta_id as cuenta, conexion from public.canales_meta
+          union all select id, negocio_id, phone_number_id, conexion from public.canales_whatsapp) c
+    left join redes_privadas.llaves l on l.estado = 'activa' and c.id = coalesce(l.canal_meta_id, l.canal_whatsapp_id)
+   where c.negocio_id = $1`, [tienda])).rows;
+const llave = async (id: string) =>
+  (await vigia.query("select estado, retirada_por, llave_cifrada from redes_privadas.llaves where id = $1", [id])).rows[0];
+const CANCELADA = { estado: "retirada", retirada_por: "cancelada", llave_cifrada: null };
+
+/** Una cuenta de cada tipo: WhatsApp y las de Meta se guardan por caminos distintos. */
+const POR_RED: ReadonlyArray<[red: Red, cuenta: () => Cuenta]> = [["whatsapp", telefono], ["messenger", pagina]];
+
+test("un boleto lo abre un solo navegador, y su vuelta entra una sola vez", async () => {
+  const viaje = await r.empezar(await nuevaTienda(vigia), "messenger");
+  const [abierto, segundo] = await aLaVez((r) => r.abrir(viaje), (r) => r.abrir({ ...viaje, navegador: cofre.generarPase() }));
+  assert.ok(abierto);
+  assert.equal(await segundo, null);
+  const [vuelta, repetida] = await aLaVez((r) => r.volver(viaje), (r) => r.volver(viaje));
+  assert.equal(vuelta?.intento_id, viaje.intento);
+  assert.equal(await repetida, null);
+});
+
+test("quince viajes pedidos a la vez: empiezan diez", async () => {
+  const tienda = await nuevaTienda(vigia);
+  const conexiones = Array.from({ length: 15 }, (_, i) => new Conexion(`viaje-${i}`));
+  const viajes = await Promise.allSettled(conexiones.map((conexion) => pasosEn(conexion, cofre).empezar(tienda, "messenger")));
+  conexiones.forEach((conexion) => conexion.cerrar());
+  const rechazados = viajes.filter((viaje) => viaje.status === "rejected").map(({ reason }) => (reason as Error).message);
+  assert.deepEqual(rechazados, Array.from({ length: 5 }, () => TEXTOS.muchosIntentos));
+});
+
+test("el mismo comprobante confirmado dos veces conecta una sola cuenta", async () => {
+  for (const [red, cuenta] of POR_RED) {
+    const [tienda, a, b] = [await nuevaTienda(vigia), cuenta(), cuenta()];
+    const { viaje, llave: suya } = await r.hastaConfirmar(tienda, red, [a, b]);
+    const [, segunda] = await aLaVez((r) => r.terminar(viaje, a.cuenta_id), (r) => r.terminar(viaje, b.cuenta_id));
+    await rechaza(segunda, "55000", TEXTOS.yaNoVale);
+    assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: suya.id }]);
+  }
+});
+
+test("dos cuentas de la misma red para una tienda: entra la primera, y a la segunda se le dice por que no", async () => {
+  for (const [red, cuenta] of POR_RED) {
+    const [tienda, a, b] = [await nuevaTienda(vigia), cuenta(), cuenta()];
+    const { viaje: primero, llave: suya } = await r.hastaConfirmar(tienda, red, [a]);
+    const { viaje: segundo } = await r.hastaConfirmar(tienda, red, [b]);
+    const [, segunda] = await aLaVez((r) => r.terminar(primero, a.cuenta_id), (r) => r.terminar(segundo, b.cuenta_id));
+    await rechaza(segunda, "23505", red === "whatsapp" ? TEXTOS.yaTienesNumero : TEXTOS.yaTienesCuenta);
+    assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: suya.id }]);
+  }
+});
+
+test("la misma cuenta para dos tiendas: se queda con la primera", async () => {
+  for (const [red, cuenta] of POR_RED) {
+    const [tienda, vecina, a] = [await nuevaTienda(vigia), await nuevaTienda(vigia), cuenta()];
+    const { viaje: primero } = await r.hastaConfirmar(tienda, red, [a]);
+    const { viaje: segundo } = await r.hastaConfirmar(vecina, red, [a]);
+    const [, segunda] = await aLaVez((r) => r.terminar(primero, a.cuenta_id), (r) => r.terminar(segundo, a.cuenta_id));
+    await rechaza(segunda, "23505", TEXTOS.deOtraTienda);
+    assert.deepEqual([(await quedo(tienda)).length, (await quedo(vecina)).length], [1, 0]);
+  }
+});
+
+test("cancelar mientras se guarda la llave no la deja guardada, y a lo cancelado no le entra una", async () => {
+  const tienda = await nuevaTienda(vigia);
+  const primero = await r.deVuelta(tienda, "messenger");
+  const [guardada, cancelado] = await aLaVez((r) => r.guardar(primero, [pagina()]), (r) => r.cancelar(primero.navegador));
+  assert.equal(await cancelado, true);
+  assert.deepEqual(await llave(guardada.id), CANCELADA);
+
+  const segundo = await r.deVuelta(tienda, "messenger");
+  const [cerrado, guardar] = await aLaVez((r) => r.cancelar(segundo.navegador), (r) => r.guardar(segundo, [pagina()]));
+  assert.equal(cerrado, true);
+  await rechaza(guardar, "55000", TEXTOS.noEsperaLlave);
+});
+
+test("entre confirmar y cancelar manda quien llego primero", async () => {
+  const [tienda, a] = [await nuevaTienda(vigia), pagina()];
+  const { viaje: cancelado, llave: tirada } = await r.hastaConfirmar(tienda, "messenger", [a]);
+  const [cerrado, confirmar] = await aLaVez((r) => r.cancelar(cancelado.navegador), (r) => r.terminar(cancelado, a.cuenta_id));
+  assert.equal(cerrado, true);
+  await rechaza(confirmar, "55000", TEXTOS.yaNoVale);
+  assert.deepEqual([await llave(tirada.id), await quedo(tienda)], [CANCELADA, []]);
+
+  const { viaje: confirmado, llave: suya } = await r.hastaConfirmar(tienda, "messenger", [a]);
+  const [, cancelar] = await aLaVez((r) => r.terminar(confirmado, a.cuenta_id), (r) => r.cancelar(confirmado.navegador));
+  assert.equal(await cancelar, false);
+  assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: suya.id }]);
+});
+
+test("entre desconectar y volver a conectar manda la ultima, y la llave en uso va con ella", async () => {
+  for (const [red, cuenta] of POR_RED) {
+    const [tienda, a] = [await nuevaTienda(vigia), cuenta()];
+    const { canal } = await r.conectar(tienda, red, a);
+    const { viaje: primero } = await r.hastaConfirmar(tienda, red, [a]);
+    const [, desconectar] = await aLaVez((r) => r.terminar(primero, a.cuenta_id), (r) => r.desconectar(tienda, red, canal));
+    assert.equal(await desconectar, true);
+    assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "desconectada", llave: null }]);
+
+    const { viaje: segundo, llave: suya } = await r.hastaConfirmar(tienda, red, [a]);
+    const [, volver] = await aLaVez((r) => r.desconectar(tienda, red, canal), (r) => r.terminar(segundo, a.cuenta_id));
+    assert.equal(await volver, canal);
+    assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: suya.id }]);
+  }
+});
+
+test("lo que Meta diga de la llave vieja mientras se vuelve a conectar no toca a la nueva", async () => {
+  for (const [red, cuenta] of POR_RED) {
+    const [tienda, a] = [await nuevaTienda(vigia), cuenta()];
+    const { llave: vieja } = await r.conectar(tienda, red, a);
+    const { viaje: primero, llave: nueva } = await r.hastaConfirmar(tienda, red, [a]);
+    const [, anotar] = await aLaVez((r) => r.terminar(primero, a.cuenta_id), (r) => r.anotar(vieja.id, "reconectar"));
+    assert.equal(await anotar, false);
+    assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: nueva.id }]);
+
+    const { viaje: segundo, llave: ultima } = await r.hastaConfirmar(tienda, red, [a]);
+    const [anotada, volver] = await aLaVez((r) => r.anotar(nueva.id, "reconectar"), (r) => r.terminar(segundo, a.cuenta_id));
+    assert.equal(anotada, true);
+    await volver;
+    assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: ultima.id }]);
+  }
+});
+
+test("el viaje que se confirma justo antes de vencer no lo cierra la limpieza", async () => {
+  const [tienda, a] = [await nuevaTienda(vigia), pagina()];
+  const { viaje, llave: suya } = await r.hastaConfirmar(tienda, "messenger", [a]);
+  // La hora de una transaccion es la de su inicio: vence despues de que esta empezo y antes de que empiece la limpieza.
+  await una.exec("begin");
+  await vigia.query("update redes_privadas.intentos set vence_at = clock_timestamp() where id = $1", [viaje.intento]);
+  await una.query("select public.terminar_conexion_de_red($1, $2, $3)", [tienda, cofre.huellaDePase(viaje.comprobante), a.cuenta_id]);
+  const limpieza = pasosEn(otra, cofre).vencer();
+  await otra.esperaAOtra(vigia);
+  await una.exec("commit");
+  await limpieza;
+  assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: suya.id }]);
+});
