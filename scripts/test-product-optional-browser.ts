@@ -138,8 +138,10 @@ async function main(){
  }
  await page.evaluate(()=>{document.documentElement.style.fontSize='';});
  // ENTREGA shows the seller's option as is, next to condition and color: no word may break on a narrow phone.
+ // Un telefono pinta la barra de desplazamiento encima; aqui quitaba 10 px y las celdas de 360 quedaban de 72.5 en vez de 75.
+ await page.addStyleTag({content:'*{scrollbar-width:none!important}'});
  for(const width of [320,344,360,375]){
- await page.setViewportSize({width,height:900});const broken:string[]=[];
+ await page.setViewportSize({width,height:900});const broken:string[]=[];assert.equal(await page.evaluate(()=>document.documentElement.clientWidth),width);
  for(const label of [...DELIVERY_OPTIONS.map(o=>o.label),...['pickup','envio','ambos'].map(v=>textoDeEntrega(v)!)]){
  await page.evaluate(deliveryLabel=>(window as any).f.mount({view:'detail',deliveryLabel,product:{tipo:'producto',descripcion:'',estado:'como_nuevo',color:'Verde'}}),label);
  await expect(page.locator('#mobile').getByText(label,{exact:true})).toBeVisible();
