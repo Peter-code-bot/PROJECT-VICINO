@@ -11,6 +11,13 @@ export interface FilaDeChat {
   productoTitulo: string | null;
 }
 
+/** El id de quien compra, si en ese chat vende `userId`; si no, null. */
+export function clienteDelChat(chat: Pick<ChatDeLista, "comprador" | "vendedor">, userId: string): string | null {
+  const vendedor = Array.isArray(chat.vendedor) ? chat.vendedor[0] : chat.vendedor;
+  const comprador = Array.isArray(chat.comprador) ? chat.comprador[0] : chat.comprador;
+  return vendedor?.id === userId ? comprador?.id ?? null : null;
+}
+
 /**
  * La fila de un chat vista por `userId`: quien es el otro lado, cuantos no
  * leidos hay para este usuario y el titulo del ultimo producto. Es lo que

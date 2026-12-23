@@ -45,9 +45,11 @@ interface ChatItemCardProps {
   ocultar?: (chatId: string) => Promise<ResultadoAlOcultar>;
   /** Corre antes de navegar: la fila de una cuenta dormida guarda ahi su pista de cuenta. */
   alAbrir?: () => void;
+  /** Las que quien vende le puso a este cliente; solo las ve esa persona. */
+  etiquetas?: string[];
 }
 
-export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, ocultar = hideChat, alAbrir }: ChatItemCardProps) {
+export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, ocultar = hideChat, alAbrir, etiquetas = [] }: ChatItemCardProps) {
   const esWhatsApp = origen === "whatsapp";
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -211,6 +213,18 @@ export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, oculta
               </p>
             )}
           </div>
+          {etiquetas.length > 0 && (
+            <p className="mt-1.5 flex min-w-0 gap-1.5" aria-label={`Etiquetas: ${etiquetas.join(", ")}`}>
+              {etiquetas.slice(0, 2).map((etiqueta) => (
+                <span key={etiqueta} className="truncate rounded-full border border-[color:var(--border)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--fg-muted)]">
+                  {etiqueta}
+                </span>
+              ))}
+              {etiquetas.length > 2 && (
+                <span className="shrink-0 py-0.5 text-[11px] font-semibold text-[color:var(--fg-muted)]">+{etiquetas.length - 2}</span>
+              )}
+            </p>
+          )}
         </div>
       </Link>
 

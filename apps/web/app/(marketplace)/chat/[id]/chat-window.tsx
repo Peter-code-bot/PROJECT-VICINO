@@ -53,6 +53,8 @@ import { MessagePhotos } from "./message-photos";
 import { PhotoPickerButton, PhotoTray, admitirFotos } from "./photo-tray";
 import { BotonDeRespuestas, HojaDeRespuestas, SugerenciasDeRespuestas } from "./respuestas-rapidas";
 import { useRespuestasRapidas } from "@/hooks/use-respuestas-rapidas";
+import { BotonDeFicha, HojaDeFicha } from "./ficha-de-cliente";
+import { useFichaDeCliente } from "@/hooks/use-ficha-de-cliente";
 import { MAX_ADJUNTOS_POR_MENSAJE, type ChatAttachment } from "@vicino/shared";
 import { usePagosDeOperaciones } from "@/hooks/use-pagos-de-operaciones";
 import { pagosHabilitado } from "@/lib/pagos/flag";
@@ -343,6 +345,9 @@ export function ChatWindow({
   const cajaRef = useRef<HTMLInputElement>(null);
   const respuestas = useRespuestasRapidas({ supabase, userId: currentUserId, caja: input, escribir: setInput, cajaRef });
   const haySugeridas = respuestas.sugeridas.length > 0;
+  // Las etiquetas y el recordatorio son de quien vende en este chat.
+  const clienteId = isBuyer ? null : otherUser?.id ?? null;
+  const ficha = useFichaDeCliente({ supabase, userId: currentUserId, clienteId });
 
   // FIFO map of optimistic temp ids per texto for the current user.
   // Key is the message texto; value is an array of in-flight tempIds in
@@ -1015,6 +1020,7 @@ export function ChatWindow({
             <span className="text-muted-foreground">Este producto ya no está disponible para confirmar una venta.</span>
           )}
         </div>
+        {clienteId && <BotonDeFicha ficha={ficha} />}
         {!otraCuenta && (
           <button
             ref={historyTriggerRef}
@@ -1310,6 +1316,7 @@ export function ChatWindow({
       </div>
       </div>
       <HojaDeRespuestas respuestas={respuestas} />
+      {clienteId && <HojaDeFicha ficha={ficha} nombre={otherUser?.nombre ?? "este cliente"} />}
       {!otraCuenta && (
         <ChatSalesHistoryDrawer
           open={showHistoryModal}

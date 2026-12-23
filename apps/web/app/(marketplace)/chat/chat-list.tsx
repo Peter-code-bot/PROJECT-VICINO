@@ -1,12 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ChatItemCard } from "./chat-item-card";
 import { WhatsAppEnVivo } from "./whatsapp/whatsapp-en-vivo";
 import { AvisoDeCuenta, BandejaUnificada, useVencidas } from "@/components/chat/bandeja-unificada";
 import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
-import { filaDeChat } from "@/lib/chat/fila-de-chat";
+import { clienteDelChat, filaDeChat } from "@/lib/chat/fila-de-chat";
 import { filaDeWhatsApp } from "@/lib/chat/fila-de-whatsapp";
 import { sesionVencida } from "@/lib/chat/textos-de-cuenta";
 import { cuentasParaVivo } from "@/lib/chat/vivo-de-cuenta";
@@ -15,6 +16,8 @@ import { SessionScroll, useSessionData, DataRetry, type SessionSeed } from "@/co
 import { SkeletonLista } from "@/components/shared/loading-skeletons";
 import type { getChatList } from "@/lib/chat-list-data";
 import { mezclarPorFecha } from "@/lib/chat/mezclar-whatsapp";
+import { conEsaEtiqueta, etiquetasSugeridas } from "@/lib/chat/ficha-de-cliente";
+import { useFichasDeClientes } from "@/hooks/use-fichas-de-clientes";
 type Data = NonNullable<Awaited<ReturnType<typeof getChatList>>>["value"];
 export interface ChatListProps {
   /** Lo que trajo el render del servidor; sin ella (loading.tsx) se pide a la memoria de sesion. */
@@ -28,6 +31,10 @@ export function ChatList({ seed }: ChatListProps) {
   const unificable = bandejaUnificadaActiva();
   const cuentas = useCuentas();
   const { vencidas, avisar } = useVencidas(unificable, cuentas);
+  // Las etiquetas que quien vende les pone a sus clientes, y por cual se esta filtrando.
+  const vende = data?.visibleChats.some((chat) => clienteDelChat(chat, userId) !== null) ?? false;
+  const fichas = useFichasDeClientes(userId, vende);
+  const [etiqueta, setEtiqueta] = useState<string | null>(null);
   if (!data) {
     // Sin datos utilizables ni error se pinta la FORMA de la lista, no una
     // frase: es el mismo esqueleto que master pintaba desde loading.tsx y lo
@@ -52,6 +59,12 @@ export function ChatList({ seed }: ChatListProps) {
   // La lista de una sola cuenta: sus chats de VICINO y sus conversaciones de
   // WhatsApp en una lista, la mas reciente arriba.
   const filas = mezclarPorFecha(visibleChats, whatsapp?.conversaciones ?? []);
+  const etiquetasDe = (fila: (typeof filas)[number]) =>
+    fila.tipo === "whatsapp" ? [] : fichas.get(clienteDelChat(fila.chat, userId) ?? "")?.etiquetas ?? [];
+  const usadas = etiquetasSugeridas(filas.map(etiquetasDe), []);
+  // Si se quito la ultima con esa etiqueta, vuelven todas.
+  const filtro = etiqueta !== null && usadas.includes(etiqueta) ? etiqueta : null;
+  const filasVisibles = conEsaEtiqueta(filas, filtro, etiquetasDe);
   const vacio = (
     <div className="rounded-3xl product-card-custom px-4 py-20 text-center">
       <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-3xl product-card-btn">
@@ -116,8 +129,24 @@ export function ChatList({ seed }: ChatListProps) {
           vacio={vacio}
         />
       ) : filas.length > 0 ? (
+        <>
+        {usadas.length > 0 && (
+          <div role="group" aria-label="Filtrar por etiqueta" className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4">
+            {[null, ...usadas].map((opcion) => (
+              <button
+                key={opcion ?? ""}
+                type="button"
+                aria-pressed={filtro === opcion}
+                onClick={() => setEtiqueta(opcion)}
+                className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-[color:var(--border)] px-3 text-xs font-semibold text-[color:var(--fg-muted)] aria-pressed:bg-[color:var(--fg)] aria-pressed:text-[color:var(--bg)]"
+              >
+                {opcion ?? "Todos"}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="space-y-3 stagger">
-          {filas.map((fila) => {
+          {filasVisibles.map((fila) => {
             if (fila.tipo === "whatsapp") {
               const conversacion = fila.conversacion;
               return <ChatItemCard key={`wa:${conversacion.id}`} origen="whatsapp" chat={filaDeWhatsApp(conversacion)} />;
@@ -128,10 +157,12 @@ export function ChatList({ seed }: ChatListProps) {
                 key={chat.id}
                 onHidden={() => quitarDeActiva(chat.id)}
                 chat={filaDeChat(chat, userId)}
+                etiquetas={etiquetasDe(fila)}
               />
             );
           })}
         </div>
+        </>
       ) : (
         vacio
       )}

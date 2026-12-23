@@ -76,6 +76,15 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tagColor: "text-[color:var(--fg)]",
     accent: true,
   },
+  recordatorio_cliente: {
+    icon: BellRing,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: "Recordatorio",
+    tagBg: "bg-[color:var(--bg)]",
+    tagColor: "text-[color:var(--fg)]",
+    accent: true,
+  },
   message: {
     icon: MessageCircle,
     iconBg: "bg-[color:var(--fg)]",
