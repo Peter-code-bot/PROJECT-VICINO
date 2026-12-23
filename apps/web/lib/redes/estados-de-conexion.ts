@@ -1,0 +1,222 @@
+/**
+ * Los estados de «Mis redes»: cómo se llama cada uno, qué significa para quien
+ * vende y qué puede hacer. Todo el texto de la pantalla que depende del estado
+ * está aquí; la pantalla solo lo pinta.
+ */
+
+export const REDES_CONECTABLES = ["instagram", "messenger", "whatsapp"] as const;
+export type RedConectable = (typeof REDES_CONECTABLES)[number];
+
+export const ESTADOS_DE_CONEXION = [
+  "no_conectado",
+  "conectando",
+  "conectado",
+  "falta_permiso",
+  "mensajes_apagados",
+  "reconectar",
+  "desconectado",
+  "en_pausa",
+] as const;
+export type EstadoDeConexion = (typeof ESTADOS_DE_CONEXION)[number];
+
+export type PermisoDeRed = "ver_cuenta" | "mensajes";
+
+export interface ConexionDeRed {
+  red: RedConectable;
+  estado: EstadoDeConexion;
+  /** Cómo la reconoce su dueño: el @usuario, el nombre de la página o el número. */
+  cuenta: string | null;
+  /** Los que dio de verdad, no los que se le pidieron. Ya se saben desde «Conectando…». */
+  permisos: readonly PermisoDeRed[];
+  /** Qué pasó al volver de la red: canceló, se venció… Sale debajo de ella cada vez que llega: se manda una sola vez. */
+  aviso?: string;
+}
+
+/** Lo que la pantalla le pide al servidor. */
+export type AccionDeRed = "conectar" | "comprobar" | "desconectar";
+
+/** Cómo quedó esa red, o por qué no se pudo. El motivo se lee tal cual debajo de la red. */
+export type RespuestaDeRed = { conexion: ConexionDeRed } | { error: string };
+
+/**
+ * `conectar` contesta en cuanto abre la página de la red, sin esperar a que la
+ * persona termine ahí: la pantalla deja de esperar una respuesta a los 20 segundos.
+ */
+export type AccionesDeRedes = Record<AccionDeRed, (red: RedConectable) => Promise<RespuestaDeRed>>;
+
+export type TonoDeEstado = "neutro" | "en_curso" | "bien" | "atencion" | "pausa";
+
+interface AccionPrincipal {
+  /** `abrir_opciones` y `escribir` no le piden nada al servidor. */
+  hace: Exclude<AccionDeRed, "desconectar"> | "abrir_opciones" | "escribir";
+  texto: string;
+  /** Lo que se le agrega a `texto` para quien lo oye: hay un «Conectar» por red. */
+  complemento: string;
+}
+
+export interface VistaDeConexion {
+  etiqueta: string;
+  tono: TonoDeEstado;
+  explicacion: string;
+  /** El camino en la app de la red. `nombre` es lo que la persona tiene que encontrar ahí. */
+  pasos: ReadonlyArray<{ haz: string; nombre: string }>;
+  principal: AccionPrincipal;
+  /** Hay una cuenta enlazada: se pueden ver sus permisos y desconectarla. */
+  conOpciones: boolean;
+}
+
+export const NOMBRE_DE_RED: Record<RedConectable, string> = {
+  instagram: "Instagram",
+  messenger: "Messenger",
+  whatsapp: "WhatsApp",
+};
+
+/** Lo que pide cada red, dicho antes de empezar y no cuando ya falló. */
+const QUE_CONECTAR: Record<RedConectable, string> = {
+  instagram: "Conecta la cuenta de tu negocio. Tiene que ser profesional, no personal.",
+  messenger: "Conecta la página de Facebook de tu negocio.",
+  whatsapp: "Conecta el número que tu negocio usa en la app WhatsApp Business.",
+};
+
+const PASOS_PARA_PRENDER_MENSAJES: Record<RedConectable, VistaDeConexion["pasos"]> = {
+  instagram: [
+    { haz: "En Instagram, abre", nombre: "Configuración" },
+    { haz: "Entra a", nombre: "Mensajes y respuestas a historias" },
+    { haz: "Entra a", nombre: "Controles de mensajes" },
+    { haz: "Entra a", nombre: "Herramientas conectadas" },
+    { haz: "Prende", nombre: "Permitir acceso a mensajes" },
+  ],
+  messenger: [],
+  whatsapp: [],
+};
+
+const TEXTO_DE_PERMISO: Record<PermisoDeRed, string> = {
+  ver_cuenta: "Ver el nombre de tu cuenta",
+  mensajes: "Leer y contestar tus mensajes",
+};
+
+/** Hoy no hay de dónde leer conexiones: la página enseña las tres sin conectar. */
+export const SIN_CONEXIONES: readonly ConexionDeRed[] = REDES_CONECTABLES.map((red) => ({
+  red,
+  estado: "no_conectado",
+  cuenta: null,
+  permisos: [],
+}));
+
+export const SIGUE_IGUAL = "Acabamos de comprobarlo: sigue igual.";
+
+export function vistaDeConexion(red: RedConectable, estado: EstadoDeConexion): VistaDeConexion {
+  const nombre = NOMBRE_DE_RED[red];
+  const volverAConectar: AccionPrincipal = { hace: "conectar", texto: "Volver a conectar", complemento: nombre };
+  switch (estado) {
+    case "no_conectado":
+      return {
+        etiqueta: "No conectado",
+        tono: "neutro",
+        explicacion: QUE_CONECTAR[red],
+        pasos: [],
+        principal: { hace: "conectar", texto: "Conectar", complemento: nombre },
+        conOpciones: false,
+      };
+    case "conectando":
+      return {
+        etiqueta: "Conectando…",
+        tono: "en_curso",
+        explicacion: `Falta la confirmación de ${nombre}. Toca Reintentar para volver a preguntar.`,
+        pasos: [],
+        principal: { hace: "comprobar", texto: "Reintentar", complemento: `con ${nombre}` },
+        conOpciones: true,
+      };
+    case "conectado":
+      return {
+        etiqueta: "Conectado",
+        tono: "bien",
+        explicacion: `Lo que te escriban por ${nombre} llega a Mensajes, y ahí lo contestas.`,
+        pasos: [],
+        principal: { hace: "abrir_opciones", texto: "Opciones", complemento: `de ${nombre}` },
+        conOpciones: true,
+      };
+    case "falta_permiso":
+      return {
+        etiqueta: "Falta un permiso",
+        tono: "atencion",
+        explicacion: "Falta el permiso para leer y contestar mensajes. Vuelve a conectar y déjalo prendido.",
+        pasos: [],
+        principal: volverAConectar,
+        conOpciones: true,
+      };
+    case "mensajes_apagados":
+      return {
+        etiqueta: `Mensajes apagados en ${nombre}`,
+        tono: "atencion",
+        explicacion: `Tu cuenta está conectada, pero ${nombre} tiene apagado el acceso a mensajes. Préndelo en su app.`,
+        pasos: PASOS_PARA_PRENDER_MENSAJES[red],
+        principal: { hace: "comprobar", texto: "Comprobar de nuevo", complemento: nombre },
+        conOpciones: true,
+      };
+    case "reconectar":
+      return {
+        etiqueta: "Hay que volver a conectarlo",
+        tono: "atencion",
+        explicacion: "Mientras tanto no puedes contestar desde VICINO. Tus conversaciones siguen en Mensajes.",
+        pasos: [],
+        principal: volverAConectar,
+        conOpciones: true,
+      };
+    case "desconectado":
+      return {
+        etiqueta: "Desconectado",
+        tono: "neutro",
+        explicacion: `VICINO ya no recibe tus mensajes de ${nombre}. Tus conversaciones siguen en Mensajes.`,
+        pasos: [],
+        principal: volverAConectar,
+        conOpciones: false,
+      };
+    case "en_pausa":
+      return {
+        etiqueta: "En pausa por el equipo de VICINO",
+        tono: "pausa",
+        explicacion: "Sigues recibiendo mensajes, pero por ahora no puedes contestarlos. Volver a conectar no quita la pausa.",
+        pasos: [],
+        principal: { hace: "escribir", texto: "Escríbenos", complemento: `sobre ${nombre}` },
+        conOpciones: true,
+      };
+  }
+}
+
+/** Todos los permisos que hacen falta, y cuáles dio. */
+export function permisosDeRed(dados: readonly PermisoDeRed[]): ReadonlyArray<{ permiso: PermisoDeRed; texto: string; dado: boolean }> {
+  return (["ver_cuenta", "mensajes"] as const).map((permiso) => ({
+    permiso,
+    texto: TEXTO_DE_PERMISO[permiso],
+    dado: dados.includes(permiso),
+  }));
+}
+
+export function confirmacionDeDesconectar(red: RedConectable): { titulo: string; descripcion: string } {
+  const nombre = NOMBRE_DE_RED[red];
+  return {
+    titulo: `¿Desconectar ${nombre}?`,
+    descripcion: `Dejarás de recibir y contestar en VICINO los mensajes de ${nombre}. Tus conversaciones se quedan en Mensajes.`,
+  };
+}
+
+/**
+ * Cuando la petición se corta o no contesta. Dice «internet» y no «conexión», como
+ * el resto de la app, porque aquí la conexión es la de la red.
+ */
+export function textoDeFallo(accion: AccionDeRed, red: RedConectable): string {
+  const nombre = NOMBRE_DE_RED[red];
+  const QUE_PASO: Record<AccionDeRed, string> = {
+    conectar: `No pudimos conectar ${nombre}.`,
+    comprobar: `No pudimos comprobar ${nombre}.`,
+    // La baja pudo hacerse y perderse solo la respuesta. Repetirla no hace daño.
+    desconectar: `No sabemos si ${nombre} se desconectó.`,
+  };
+  return `${QUE_PASO[accion]} Revisa tu internet e inténtalo de nuevo.`;
+}
+
+export function todaviaNoSePuede(red: RedConectable): string {
+  const nombre = NOMBRE_DE_RED[red];
+  return `Todavía no se puede conectar ${nombre}. Por ahora, contesta a tus clientes en la app de ${nombre}.`;
+}

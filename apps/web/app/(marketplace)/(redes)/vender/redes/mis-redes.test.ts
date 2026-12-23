@@ -1,0 +1,284 @@
+/**
+ * «Mis redes» en la mano de quien vende: qué pasa al tocar cada botón, qué se lee
+ * mientras contesta y dónde sale lo que falló. Las acciones son dobles: la pantalla
+ * las recibe como propiedades.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buscarElementos, buscarPorProp, cargarReal } from "../../../../../lib/pruebas/cargar-real";
+import { pintorDeCliente, textoDe } from "../../../../../lib/pruebas/pintar-cliente";
+import {
+  SIN_CONEXIONES,
+  type AccionesDeRedes,
+  type ConexionDeRed,
+  type RespuestaDeRed,
+} from "../../../../../lib/redes/estados-de-conexion";
+
+const SIN_CONECTAR: ConexionDeRed = { red: "instagram", estado: "no_conectado", cuenta: null, permisos: [] };
+const CONECTADA: ConexionDeRed = { red: "instagram", estado: "conectado", cuenta: "@panaderia.ejemplo", permisos: ["ver_cuenta", "mensajes"] };
+const CANCELO = "No se conectó nada. Puedes intentarlo cuando quieras.";
+
+const turno = () => new Promise((listo) => setImmediate(listo));
+
+/** Una acción que contesta cuando la prueba quiere. */
+function enEspera() {
+  const llamadas: string[] = [];
+  let contestar: (respuesta: RespuestaDeRed) => void = () => {};
+  return {
+    llamadas,
+    accion: (red: string) => {
+      llamadas.push(red);
+      return new Promise<RespuestaDeRed>((listo) => { contestar = listo; });
+    },
+    contestar: async (respuesta: RespuestaDeRed) => {
+      contestar(respuesta);
+      await turno();
+    },
+  };
+}
+
+async function pintarFila(conexion: ConexionDeRed, acciones: Partial<AccionesDeRedes> = {}) {
+  const pintor = pintorDeCliente();
+  const PreguntaDesconectar = () => null;
+  const { FilaDeRed } = await cargarReal<typeof import("./fila-de-red")>("app/(marketplace)/(redes)/vender/redes/fila-de-red.tsx", {
+    stubs: {
+      react: { ...pintor.react, useId: () => "opciones" },
+      "./pregunta-desconectar": { PreguntaDesconectar },
+    },
+  });
+  const sobra = (nombre: string) => async () => assert.fail(`no tocaba ${nombre}`);
+  let props = {
+    conexion,
+    acciones: { conectar: sobra("conectar"), comprobar: sobra("comprobar"), desconectar: sobra("desconectar"), ...acciones },
+  };
+  const fila = pintor.montar(() => FilaDeRed(props), null);
+  return {
+    ...fila,
+    /** La página se vuelve a pintar con lo que dice el servidor. */
+    llega: (nueva: ConexionDeRed) => {
+      props = { ...props, conexion: nueva };
+      fila.arbol();
+    },
+    texto: () => textoDe(fila.arbol()),
+    avisos: () => buscarPorProp(fila.arbol(), "role", "alert").map((aviso) => textoDe(aviso.children)),
+    /** El botón tal como está pintado ahora: tocarlo dos veces es tocar dos veces lo mismo. */
+    boton: (nombre: string) => {
+      const encontrado = buscarElementos(fila.arbol(), "button").find((boton) => textoDe(boton) === nombre);
+      assert.ok(encontrado, `no sale «${nombre}»: ${fila.botones().join(", ")}`);
+      return encontrado.props as { onClick: () => void; "aria-disabled"?: boolean };
+    },
+    pregunta: () => {
+      const [dialogo] = buscarElementos(fila.arbol(), PreguntaDesconectar);
+      return dialogo?.props as undefined | { red: string; abierta: boolean; onCerrar: () => void; onConfirmar: () => void };
+    },
+  };
+}
+
+test("dos toques seguidos en Conectar cuentan uno; con la respuesta se puede volver a tocar", async () => {
+  const { llamadas, accion, contestar } = enEspera();
+  const fila = await pintarFila(SIN_CONECTAR, { conectar: accion });
+  const conectar = fila.boton("Conectar Instagram");
+  conectar.onClick();
+  conectar.onClick();
+  assert.deepEqual(llamadas, ["instagram"]);
+
+  // Mientras contesta se ve, y otro toque en el botón ya repintado tampoco cuenta.
+  const ocupado = fila.boton("Conectando… Instagram");
+  assert.equal(ocupado["aria-disabled"], true);
+  ocupado.onClick();
+  assert.deepEqual(llamadas, ["instagram"]);
+
+  await contestar({ error: "Meta no contestó. No se conectó nada." });
+  assert.equal(fila.boton("Conectar Instagram")["aria-disabled"], false);
+  fila.boton("Conectar Instagram").onClick();
+  assert.deepEqual(llamadas, ["instagram", "instagram"]);
+});
+
+test("lo que falló se lee debajo de esa red, y se quita al volver a intentar", async () => {
+  const { accion, contestar } = enEspera();
+  const fila = await pintarFila(SIN_CONECTAR, { conectar: accion });
+  assert.deepEqual(fila.avisos(), []);
+  fila.boton("Conectar Instagram").onClick();
+  await contestar({ error: "Meta no contestó. No se conectó nada." });
+  assert.deepEqual(fila.avisos(), ["Meta no contestó. No se conectó nada."]);
+
+  fila.boton("Conectar Instagram").onClick();
+  assert.deepEqual(fila.avisos(), []);
+  await contestar({ conexion: CONECTADA });
+  assert.deepEqual(fila.avisos(), []);
+  assert.match(fila.texto(), /@panaderia\.ejemplo/);
+  assert.match(fila.texto(), /Instagram: Conectado/);
+});
+
+test("si la petición se corta, lo dice en español y el botón vuelve", async () => {
+  const fila = await pintarFila(SIN_CONECTAR, { conectar: () => Promise.reject(new TypeError("Failed to fetch")) });
+  await fila.tocar("Conectar Instagram");
+  assert.deepEqual(fila.avisos(), ["No pudimos conectar Instagram. Revisa tu internet e inténtalo de nuevo."]);
+  assert.equal(fila.boton("Conectar Instagram")["aria-disabled"], false);
+});
+
+test("en Opciones están los permisos, Comprobar de nuevo y Desconectar", async () => {
+  const fila = await pintarFila(CONECTADA);
+  assert.deepEqual(fila.botones(), ["Opciones de Instagram"]);
+  assert.doesNotMatch(fila.texto(), /Permisos/);
+
+  await fila.tocar("Opciones de Instagram");
+  assert.deepEqual(fila.botones(), ["Opciones de Instagram", "Comprobar de nuevo Instagram", "Desconectar Instagram"]);
+  assert.match(fila.texto(), /Permisos que diste/);
+  assert.match(fila.texto(), /Leer y contestar tus mensajes/);
+  assert.doesNotMatch(fila.texto(), /\(falta\)/);
+
+  await fila.tocar("Opciones de Instagram");
+  assert.deepEqual(fila.botones(), ["Opciones de Instagram"]);
+});
+
+test("si ya se ofrece Comprobar de nuevo, Opciones no lo repite; el permiso que falta se dice", async () => {
+  const apagados = await pintarFila({ ...CONECTADA, estado: "mensajes_apagados" });
+  await apagados.tocar("Opciones de Instagram");
+  assert.deepEqual(apagados.botones(), ["Comprobar de nuevo Instagram", "Opciones de Instagram", "Desconectar Instagram"]);
+
+  const incompleta = await pintarFila({ ...CONECTADA, estado: "falta_permiso", permisos: ["ver_cuenta"] });
+  await incompleta.tocar("Opciones de Instagram");
+  assert.match(incompleta.texto(), /Leer y contestar tus mensajes \(falta\)/);
+});
+
+test("conectando ya hay una cuenta enlazada: se puede desconectar sin esperar la confirmación", async () => {
+  const fila = await pintarFila({ ...CONECTADA, estado: "conectando" });
+  assert.deepEqual(fila.botones(), ["Reintentar con Instagram", "Opciones de Instagram"]);
+  await fila.tocar("Opciones de Instagram");
+  // Reintentar ya es comprobar de nuevo: no sale dos veces.
+  assert.deepEqual(fila.botones(), ["Reintentar con Instagram", "Opciones de Instagram", "Desconectar Instagram"]);
+  await fila.tocar("Desconectar Instagram");
+  assert.equal(fila.pregunta()?.abierta, true);
+});
+
+test("Desconectar pregunta antes, y solo desconecta quien confirma", async () => {
+  const { llamadas, accion, contestar } = enEspera();
+  const fila = await pintarFila(CONECTADA, { desconectar: accion });
+  await fila.tocar("Opciones de Instagram");
+  assert.equal(fila.pregunta()?.abierta, false);
+
+  await fila.tocar("Desconectar Instagram");
+  assert.equal(fila.pregunta()?.abierta, true);
+  assert.equal(fila.pregunta()?.red, "instagram");
+  fila.pregunta()?.onCerrar();
+  assert.equal(fila.pregunta()?.abierta, false);
+  assert.deepEqual(llamadas, []);
+
+  await fila.tocar("Desconectar Instagram");
+  const pregunta = fila.pregunta()!;
+  pregunta.onConfirmar();
+  pregunta.onConfirmar();
+  assert.deepEqual(llamadas, ["instagram"]);
+  await contestar({ conexion: { ...CONECTADA, estado: "desconectado", permisos: [] } });
+  assert.match(fila.texto(), /Instagram: Desconectado/);
+  assert.deepEqual(fila.botones(), ["Volver a conectar Instagram"]);
+});
+
+test("si no se pudo desconectar, se cierra la pregunta y el motivo queda en la fila", async () => {
+  const fila = await pintarFila(CONECTADA, { desconectar: async () => ({ error: "Meta no contestó. Instagram sigue conectado." }) });
+  await fila.tocar("Opciones de Instagram");
+  await fila.tocar("Desconectar Instagram");
+  fila.pregunta()?.onConfirmar();
+  await turno();
+  assert.equal(fila.pregunta()?.abierta, false);
+  assert.deepEqual(fila.avisos(), ["Meta no contestó. Instagram sigue conectado."]);
+  assert.match(fila.texto(), /Instagram: Conectado/);
+});
+
+test("comprobar y seguir igual también se dice: sin eso parece que el botón no hizo nada", async () => {
+  const apagados: ConexionDeRed = { ...CONECTADA, estado: "mensajes_apagados" };
+  const respuestas: ConexionDeRed[] = [apagados, CONECTADA];
+  const fila = await pintarFila(apagados, { comprobar: async () => ({ conexion: respuestas.shift()! }) });
+  assert.doesNotMatch(fila.texto(), /sigue igual/);
+  await fila.tocar("Comprobar de nuevo Instagram");
+  assert.match(fila.texto(), /sigue igual/);
+  await fila.tocar("Comprobar de nuevo Instagram");
+  assert.doesNotMatch(fila.texto(), /sigue igual/);
+  assert.match(fila.texto(), /Instagram: Conectado/);
+});
+
+test("al volver a conectar, Opciones se cierra: lo que decía ya no es", async () => {
+  const fila = await pintarFila(
+    { ...CONECTADA, estado: "falta_permiso", permisos: ["ver_cuenta"] },
+    { conectar: async () => ({ conexion: CONECTADA }) },
+  );
+  await fila.tocar("Opciones de Instagram");
+  await fila.tocar("Volver a conectar Instagram");
+  assert.deepEqual(fila.botones(), ["Opciones de Instagram"]);
+});
+
+test("lo que manda el servidor gana a lo que la fila ya sabía, y se lleva el error si cambió el estado", async () => {
+  const fila = await pintarFila(SIN_CONECTAR, { conectar: async () => ({ error: "Meta no contestó. No se conectó nada." }) });
+  await fila.tocar("Conectar Instagram");
+  fila.llega({ ...SIN_CONECTAR });
+  assert.deepEqual(fila.avisos(), ["Meta no contestó. No se conectó nada."], "sigue sin conectar: el motivo se queda");
+
+  fila.llega(CONECTADA);
+  assert.deepEqual(fila.avisos(), []);
+  assert.match(fila.texto(), /Instagram: Conectado/);
+});
+
+test("al volver de la red la página es nueva: lo que pasó allá se lee debajo de esa red hasta volver a intentar", async () => {
+  const { accion, contestar } = enEspera();
+  const fila = await pintarFila({ ...SIN_CONECTAR, aviso: CANCELO }, { conectar: accion });
+  assert.deepEqual(fila.avisos(), [CANCELO]);
+  assert.match(fila.texto(), /Instagram: No conectado/);
+
+  fila.boton("Conectar Instagram").onClick();
+  assert.deepEqual(fila.avisos(), []);
+  await contestar({ conexion: CONECTADA });
+  assert.deepEqual(fila.avisos(), []);
+});
+
+test("si la página no se fue, el aviso llega con los datos nuevos: gana al anterior y sale también cuando se repite", async () => {
+  const fila = await pintarFila(SIN_CONECTAR, { conectar: async () => ({ error: "Meta no contestó. No se conectó nada." }) });
+  await fila.tocar("Conectar Instagram");
+  fila.llega({ ...SIN_CONECTAR, aviso: CANCELO });
+  assert.deepEqual(fila.avisos(), [CANCELO]);
+
+  await fila.tocar("Conectar Instagram");
+  fila.llega({ ...SIN_CONECTAR, aviso: CANCELO });
+  assert.deepEqual(fila.avisos(), [CANCELO]);
+
+  fila.llega({ ...CONECTADA, aviso: "Falta el permiso para leer y contestar mensajes." });
+  assert.deepEqual(fila.avisos(), ["Falta el permiso para leer y contestar mensajes."], "también si cambió el estado");
+  fila.llega({ ...CONECTADA, estado: "desconectado" });
+  assert.deepEqual(fila.avisos(), []);
+});
+
+test("el aviso tampoco se pierde si viene en lo que contesta la acción, ni si llegó mientras contestaba", async () => {
+  const { accion, contestar } = enEspera();
+  const fila = await pintarFila(SIN_CONECTAR, { conectar: accion });
+  fila.boton("Conectar Instagram").onClick();
+  await contestar({ conexion: { ...SIN_CONECTAR, aviso: CANCELO } });
+  assert.deepEqual(fila.avisos(), [CANCELO]);
+
+  fila.boton("Conectar Instagram").onClick();
+  assert.deepEqual(fila.avisos(), []);
+  fila.llega({ ...SIN_CONECTAR, aviso: CANCELO });
+  await contestar({ conexion: SIN_CONECTAR });
+  assert.deepEqual(fila.avisos(), [CANCELO]);
+});
+
+test("en pausa no se ofrece conectar: Escríbenos lleva a la ayuda, y todavía se puede desconectar", async () => {
+  const fila = await pintarFila({ ...CONECTADA, estado: "en_pausa" });
+  const [ayuda] = buscarPorProp(fila.arbol(), "href", "/centro-de-ayuda");
+  assert.equal(textoDe(ayuda?.children), "Escríbenos sobre Instagram");
+  await fila.tocar("Opciones de Instagram");
+  assert.deepEqual(fila.botones(), ["Opciones de Instagram", "Comprobar de nuevo Instagram", "Desconectar Instagram"]);
+});
+
+test("hoy sale una fila por red, y conectar contesta en cada una que todavía no se puede", async () => {
+  const FilaDeRed = () => null;
+  const { MisRedes } = await cargarReal<typeof import("./mis-redes")>("app/(marketplace)/(redes)/vender/redes/mis-redes.tsx", {
+    stubs: { "./fila-de-red": { FilaDeRed } },
+  });
+  const filas = buscarElementos(MisRedes({ redes: SIN_CONEXIONES }), FilaDeRed)
+    .map(({ props }) => props as unknown as { conexion: ConexionDeRed; acciones: AccionesDeRedes });
+  assert.deepEqual(filas.map(({ conexion }) => conexion.red), ["instagram", "messenger", "whatsapp"]);
+  for (const { conexion, acciones } of filas) {
+    const respuesta = await acciones.conectar(conexion.red);
+    assert.ok("error" in respuesta && respuesta.error.startsWith("Todavía no se puede conectar "), JSON.stringify(respuesta));
+  }
+});
