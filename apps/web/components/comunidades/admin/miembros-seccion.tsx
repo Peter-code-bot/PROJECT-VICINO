@@ -7,6 +7,7 @@ import { Crown, Loader2, Shield, UserX } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { Button } from "@/components/ui/button";
+import { BotonDeConfirmar } from "@/components/ui/boton-de-confirmar";
 import {
   Dialog,
   DialogContent,
@@ -369,9 +370,9 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron, onCambio
             <Button type="button" variant="secondary" onClick={() => setPorSacar(null)} disabled={sacando}>
               Cancelar
             </Button>
-            <Button type="button" variant="danger" onClick={() => void sacar()} loading={sacando}>
+            <BotonDeConfirmar onClick={() => void sacar()} loading={sacando}>
               Sacar
-            </Button>
+            </BotonDeConfirmar>
           </div>
         </DialogContent>
       </Dialog>
