@@ -68,7 +68,7 @@ export function AdminSidebar({ esAdmin = false }: { esAdmin?: boolean }) {
               className={cn(
                 "group relative flex items-center justify-between overflow-hidden rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-200",
                 isActive
-                  ? "bg-[color:var(--brand-tint-strong)] font-semibold text-[color:var(--brand-hi)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
+                  ? "bg-[color:var(--brand-tint-strong)] font-semibold text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
                   : "text-[color:var(--fg-muted)] hover:bg-[color:var(--bg-elev-2)] hover:text-[color:var(--fg)]"
               )}
             >

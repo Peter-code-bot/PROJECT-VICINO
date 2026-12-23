@@ -57,7 +57,7 @@ export default async function AdminComunidadesPage({ searchParams }: Props) {
                 <div className="flex min-w-0 items-center gap-1.5">
                   <p className="truncate text-sm font-medium">{c.nombre}</p>
                   {c.verificada && (
-                    <BadgeCheck className="h-4 w-4 shrink-0 text-[color:var(--brand)]" aria-label="Verificada" />
+                    <BadgeCheck className="h-4 w-4 shrink-0 text-brand-texto" aria-label="Verificada" />
                   )}
                 </div>
                 <p className="truncate text-xs text-muted-foreground">Dueño: {c.dueno_nombre}</p>

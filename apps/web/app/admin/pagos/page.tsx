@@ -211,7 +211,7 @@ export default async function AdminPagosPage() {
                     <p className="flex flex-wrap gap-3">
                       {(r.evidencia ?? []).map((ruta, i) =>
                         firmas.get(ruta) ? (
-                          <a key={ruta} href={firmas.get(ruta)} target="_blank" rel="noopener noreferrer" className="text-brand-hi underline">
+                          <a key={ruta} href={firmas.get(ruta)} target="_blank" rel="noopener noreferrer" className="text-brand-texto underline">
                             Foto {i + 1}
                           </a>
                         ) : (

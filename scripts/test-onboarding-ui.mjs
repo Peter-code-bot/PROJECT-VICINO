@@ -78,7 +78,7 @@ export const PushNotifications={
 `;
 const geo = `export function useGeolocation(){return {state:{status:'idle'},setManualPosition:position=>window.__fixture.trace.push({action:'location',position})};}`;
 const map = `export default function Map({onSelectionChange}){return <button type='button' className='min-h-12 w-full rounded-xl border border-border p-4' onClick={()=>onSelectionChange(19,-99,'Zona de prueba')}>Elegir zona de prueba</button>;}`;
-const avatar = `export function AvatarInlineUpload({onUploadSuccess,onBusyChange}){return <button type='button' className='min-h-12 rounded-xl border border-border p-4' onClick={()=>{onBusyChange?.(true);setTimeout(()=>{onUploadSuccess('/fixture-avatar.png');onBusyChange?.(false);},300);}}>Elegir foto de prueba</button>;}`;
+const avatar = `export function AvatarInlineUpload({onUploadSuccess,onBusyChange}){return <button type='button' className='min-h-12 rounded-xl border border-border p-4' onClick={()=>{onBusyChange?.(true);setTimeout(()=>{onUploadSuccess('/fixture-avatar.png',()=>{});onBusyChange?.(false);},300);}}>Elegir foto de prueba</button>;}`;
 const bundle = await build({
  stdin:{contents:`
  import {createRoot} from 'react-dom/client';

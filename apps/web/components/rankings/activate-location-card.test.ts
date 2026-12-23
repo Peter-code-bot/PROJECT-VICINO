@@ -65,12 +65,12 @@ function montaje() {
     startTransition: (accion: () => void) => accion(),
   };
   /** Pinta, corre los efectos y repite mientras alguno haya cambiado el estado. */
-  const pintar = (componente: () => unknown) => {
+  const pintar = (componente: (props: Record<string, never>) => unknown) => {
     let arbol: unknown;
     do {
       cambio = false;
       turno = 0;
-      arbol = componente();
+      arbol = componente({});
       const porCorrer = efectos;
       efectos = [];
       porCorrer.forEach((correr) => correr());

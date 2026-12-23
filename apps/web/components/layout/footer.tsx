@@ -41,7 +41,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               <li>
                 <Link
                   href="/buscar"
-                  className="text-xs hover:text-primary transition-colors"
+                  className="text-xs hover:text-white transition-colors"
                 >
                   Explorar
                 </Link>
@@ -49,7 +49,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               <li>
                 <Link
                   href="/buscar"
-                  className="text-xs hover:text-primary transition-colors"
+                  className="text-xs hover:text-white transition-colors"
                 >
                   Buscar
                 </Link>
@@ -58,7 +58,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
                 <li>
                   <Link
                     href="/vender"
-                    className="text-xs hover:text-primary transition-colors"
+                    className="text-xs hover:text-white transition-colors"
                   >
                     Vender
                   </Link>
@@ -76,7 +76,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               <li>
                 <Link
                   href="/centro-de-ayuda"
-                  className="text-xs hover:text-primary transition-colors"
+                  className="text-xs hover:text-white transition-colors"
                 >
                   Centro de Ayuda
                 </Link>
@@ -84,7 +84,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               <li>
                 <Link
                   href="/perfil"
-                  className="text-xs hover:text-primary transition-colors"
+                  className="text-xs hover:text-white transition-colors"
                 >
                   Mi Cuenta
                 </Link>
@@ -101,7 +101,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               <li>
                 <Link
                   href="/terminos"
-                  className="text-xs hover:text-primary transition-colors"
+                  className="text-xs hover:text-white transition-colors"
                 >
                   Términos
                 </Link>
@@ -109,7 +109,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               <li>
                 <Link
                   href="/privacidad"
-                  className="text-xs hover:text-primary transition-colors"
+                  className="text-xs hover:text-white transition-colors"
                 >
                   Privacidad
                 </Link>

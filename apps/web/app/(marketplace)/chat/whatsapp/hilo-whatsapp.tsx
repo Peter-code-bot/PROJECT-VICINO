@@ -87,7 +87,7 @@ const TEXTO_CANAL: Record<Exclude<EstadoCanal, "activo">, string> = {
   desconocido: "No se pudo comprobar el estado de tu número. Recarga la página; si sigue así, avisa al equipo de VICINO.",
 };
 
-const ENLACE = "inline-flex h-11 items-center self-center rounded-xl px-4 text-sm font-semibold text-[color:var(--brand-hi)] transition-colors hover:bg-[color:var(--brand-tint-strong)]";
+const ENLACE = "inline-flex h-11 items-center self-center rounded-xl px-4 text-sm font-semibold text-brand-texto transition-colors hover:bg-[color:var(--brand-tint-strong)]";
 
 export function HiloWhatsApp({
   conversacionId,

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useSessionUI } from "@/components/layout/session-data-provider";
+import { ActivateLocationCard } from "@/components/rankings/activate-location-card";
 import { useRequestReturnScroll } from "@/hooks/use-request-return-scroll";
 import { readRequestCollection, requestCollectionURL } from "@/lib/solicitudes/request-navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -175,7 +176,7 @@ export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId, esVend
     }} /></div>
     <div className="space-y-6 px-4 pb-28">
       {!userId ? <p className="py-16 text-center text-sm text-fg-muted">Inicia sesión para ver las solicitudes de tu zona.</p>
-        : !hasLocation ? <p className="py-16 text-center text-sm text-fg-muted">Activa tu ubicación para ver solicitudes cerca de ti.</p>
+        : !hasLocation ? <ActivateLocationCard para="ver lo que piden cerca de ti" />
         : collection ? <RequestCollection key={`${zoneKey}:${collection.category?.slug ?? "all"}`} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} category={collection.category} onBack={closeCollection} fresh={freshCollection} />
         : <RequestOverview key={zoneKey} userId={userId} esVendedor={esVendedor} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} onViewMore={openCollection} />}
     </div>

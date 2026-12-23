@@ -199,7 +199,7 @@ export function HojaCuentas({ open, onClose, userId, onNavegar, side = "bottom" 
             >
               <UserAvatar src={activa.foto} name={nombreVisible(activa)} size="md" />
               <FilaTexto cuenta={activa} />
-              <Check className="h-5 w-5 shrink-0 text-[color:var(--brand)]" aria-hidden="true" />
+              <Check className="h-5 w-5 shrink-0 text-brand-texto" aria-hidden="true" />
             </button>
           </li>
         )}
@@ -225,7 +225,7 @@ export function HojaCuentas({ open, onClose, userId, onNavegar, side = "bottom" 
                   className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
                 >
                   {cambiando ? (
-                    <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2 text-[color:var(--brand)]" aria-hidden="true" />
+                    <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2 text-brand-texto" aria-hidden="true" />
                   ) : (
                     <UserAvatar src={cuenta.foto} name={nombre} size="md" />
                   )}
@@ -254,7 +254,7 @@ export function HojaCuentas({ open, onClose, userId, onNavegar, side = "bottom" 
             aria-label="Agregar cuenta"
             className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
           >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand)]">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
               {ocupado?.tipo === "agregar" ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Plus className="h-5 w-5" aria-hidden="true" />}
             </span>
             <span className="min-w-0 flex-1">
@@ -268,7 +268,7 @@ export function HojaCuentas({ open, onClose, userId, onNavegar, side = "bottom" 
       </ul>
       {llena && (
         <Link href="/configuracion#cuentas-guardadas" prefetch={false} onClick={onNavegar}
-          className="mt-3 inline-flex min-h-12 items-center text-sm font-semibold text-[color:var(--brand)] underline underline-offset-4">
+          className="mt-3 inline-flex min-h-12 items-center text-sm font-semibold text-brand-texto underline underline-offset-4">
           Gestionar cuentas en Configuración
         </Link>
       )}

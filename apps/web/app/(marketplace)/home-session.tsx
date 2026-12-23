@@ -116,7 +116,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
               content: (
                   <section key={slug}>
                     <div className="mb-3">
-                      <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">
+                      <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">
                         {viewerUniversity}
                       </div>
                       <div className="mt-0.5 flex items-center justify-between">
@@ -125,7 +125,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                         </h2>
                         <Link
                           href={universitySearchUrl(slug)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[color:var(--brand-hi)] transition-colors hover:text-[color:var(--brand)]"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-brand-texto transition-colors hover:underline"
                         >
                           Ver todo
                           <ArrowRight className="h-3 w-3" />
@@ -155,7 +155,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                       </h2>
                       <Link
                         href={`/buscar?category=${slug}`}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[color:var(--brand-hi)] transition-colors hover:text-[color:var(--brand)]"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-brand-texto transition-colors hover:underline"
                       >
                         Ver más
                         <ArrowRight className="h-3 w-3" />
@@ -233,7 +233,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                     <Link
                       href="/buscar?sort=newest"
                       id="home-see-all-products"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[color:var(--brand-hi)] transition-colors hover:text-[color:var(--brand)]"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-texto transition-colors hover:underline"
                     >
                       Ver más
                       <ArrowRight className="h-3 w-3" />
@@ -359,7 +359,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                 <div className="relative mx-auto mb-6 h-20 w-20">
                   <div className="absolute inset-0 rotate-6 rounded-[20px] bg-[color:var(--brand-tint)]" />
                   <div className="absolute inset-0 -rotate-3 rounded-[20px] bg-[color:var(--brand-tint)]" />
-                  <div className="relative flex h-20 w-20 items-center justify-center rounded-[20px] bg-[color:var(--brand-tint-strong)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] text-[color:var(--brand-hi)]">
+                  <div className="relative flex h-20 w-20 items-center justify-center rounded-[20px] bg-[color:var(--brand-tint-strong)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] text-brand-texto">
                     <Store className="w-8 h-8" />
                   </div>
                 </div>
@@ -389,7 +389,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                 </div>
                 <Link
                   href="/"
-                  className="inline-block mt-6 text-sm font-medium text-[color:var(--brand-hi)] hover:text-[color:var(--brand)] transition-colors"
+                  className="inline-block mt-6 text-sm font-medium text-brand-texto hover:underline transition-colors"
                 >
                   Explorar sin cuenta <ArrowRight className="w-3.5 h-3.5 inline ml-1 -mt-0.5" />
                 </Link>
@@ -400,7 +400,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
               <div className="text-center mb-10">
                 <div className="relative mx-auto mb-5 h-16 w-16">
                   <div className="absolute inset-0 rotate-[10deg] rounded-[18px] bg-[color:var(--brand-tint)]" />
-                  <div className="relative flex h-16 w-16 items-center justify-center rounded-[18px] bg-[color:var(--brand-tint-strong)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] text-[color:var(--brand-hi)]">
+                  <div className="relative flex h-16 w-16 items-center justify-center rounded-[18px] bg-[color:var(--brand-tint-strong)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] text-brand-texto">
                     <Heart className="w-7 h-7" />
                   </div>
                 </div>

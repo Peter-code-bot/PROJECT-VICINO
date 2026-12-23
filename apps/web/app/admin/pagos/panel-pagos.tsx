@@ -59,7 +59,7 @@ function FormularioAdmin({
         <input id={idClave} name="clave" type="password" autoComplete="off" required disabled={pendiente} className={campo} />
       </label>
       {estado.error && <p role="alert" className="text-sm text-danger">{estado.error}</p>}
-      {estado.ok && !pendiente && <p role="status" className="text-sm text-brand-hi">{hecho}</p>}
+      {estado.ok && !pendiente && <p role="status" className="text-sm text-brand-texto">{hecho}</p>}
       <button type="submit" disabled={pendiente} className={cn(control, "w-full", peligroso ? "border border-border bg-card text-danger" : "bg-brand text-white")}>
         {pendiente && <Loader2 size={16} aria-hidden className="animate-spin" />}
         {boton}

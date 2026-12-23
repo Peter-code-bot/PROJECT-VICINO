@@ -240,7 +240,7 @@ export function ProductMediaCropper({
         {/* Header */}
         <div className="px-6 pt-5 pb-3 border-b border-border/60 acostado:col-start-2 acostado:pt-3">
           <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-            <Crop className="w-5 h-5 text-[color:var(--brand-hi)]" />
+            <Crop className="w-5 h-5 text-brand-texto" />
             {title}
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>

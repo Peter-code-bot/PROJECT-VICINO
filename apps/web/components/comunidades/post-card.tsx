@@ -408,7 +408,7 @@ export function PostCard({
   return (
     <article className="rounded-2xl bg-[color:var(--sidebar-bg)] p-4 shadow-[0_3px_9px_rgba(26,26,46,.13)]">
       {fijada && (
-        <p className="mb-2 flex items-center gap-1 text-[11px] font-bold text-[color:var(--brand-hi)]">
+        <p className="mb-2 flex items-center gap-1 text-[11px] font-bold text-brand-texto">
           <Pin className="h-3 w-3" aria-hidden="true" />
           Fijada
         </p>
@@ -496,7 +496,7 @@ export function PostCard({
           <Link
             {...enlaceAlChat({ vendedorId: local.author_id })}
             aria-label={`Escribirle a ${local.author_nombre} por chat`}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-[color:var(--brand-hi)] transition-colors hover:bg-[color:var(--brand-tint-strong)]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-brand-texto transition-colors hover:bg-[color:var(--brand-tint-strong)]"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
             Mensaje

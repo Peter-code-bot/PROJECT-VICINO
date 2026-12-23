@@ -259,7 +259,7 @@ export function AvatarInlineUpload({
         />
         <button type="button" disabled={avatarUploading || preparing || !!recorteSrc}
           onClick={() => fileInput.current?.click()}
-          className="min-h-12 rounded-xl px-4 py-3 text-sm font-medium text-primary hover:underline disabled:opacity-50 dark:text-fg">
+          className="min-h-12 rounded-xl px-4 py-3 text-sm font-medium text-brand-texto hover:underline disabled:opacity-50">
           {avatarUrl ? "Cambiar foto" : "Subir foto"}
         </button>
       </div>

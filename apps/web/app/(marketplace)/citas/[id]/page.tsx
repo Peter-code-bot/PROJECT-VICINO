@@ -55,8 +55,8 @@ export default async function CitaDetailPage({ params }: PageProps) {
   // (solo slug) para derivar el href via primaryCategorySlug. nombre no
   // necesario porque citas no muestra label de categoria.
   // La resena NO cuelga de la cita, cuelga de una VENTA CONFIRMADA: la pagina
-  // /historial/review exige un sale_confirmation en estado completed y sin
-  // resena previa (historial/review/page.tsx:35-56). Una cita no lo es.
+  // /historial/review exige un sale_confirmation en estado completed. Una cita
+  // no lo es.
   //
   // Por eso hay que buscar si existe esa venta antes de ofrecer el boton. El
   // enlace anterior iba a /resenar/<producto>, una ruta que NO EXISTE en todo
@@ -125,8 +125,8 @@ export default async function CitaDetailPage({ params }: PageProps) {
   // Si NO hay venta confirmada, hrefResena queda null y el boton NO se pinta.
   // Es lo honesto: sin venta, /historial/review rebota al historial, asi que
   // ensenar el boton seria prometer algo que no ocurre. El caso normal es real
-  // — se agenda una cita y la venta se confirma en el chat despues. Tambien
-  // rebota si esa venta ya tiene su resena: se busca la mas nueva que no.
+  // — se agenda una cita y la venta se confirma en el chat despues. Una venta
+  // que ya tiene su resena no sirve: se busca la mas nueva que no la tenga.
   let hrefResena: string | null = null;
   if (cita.status === "completed" || (cita.status !== "cancelled" && isPast)) {
     const tipoResena = isBuyer ? "buyer_to_seller" : "seller_to_buyer";
@@ -192,7 +192,7 @@ export default async function CitaDetailPage({ params }: PageProps) {
                 className="text-sm font-normal text-muted-foreground"
                 fallback={priceFallbackLabel(product.modo_precio)}
               />
-              <p className="text-xs text-primary mt-0.5">Ver publicación →</p>
+              <p className="text-xs text-brand-texto mt-0.5">Ver publicación →</p>
             </div>
           </Link>
         ) : (
@@ -321,7 +321,7 @@ function StatusBadge({ status, isPast }: { status: string | null; isPast: boolea
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/15 text-primary text-xs font-semibold">
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/15 text-brand-texto text-xs font-semibold">
       <Calendar size={12} />
       Próxima
     </span>

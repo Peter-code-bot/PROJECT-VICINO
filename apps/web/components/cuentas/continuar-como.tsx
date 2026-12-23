@@ -91,7 +91,7 @@ export function ContinuarComo({ destino, entrando, setEntrando, bloqueado, setEr
                 className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
               >
                 {entrando === cuenta.userId ? (
-                  <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2 text-[color:var(--brand)]" aria-hidden="true" />
+                  <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2 text-brand-texto" aria-hidden="true" />
                 ) : (
                   <UserAvatar src={cuenta.foto} name={nombre} size="md" />
                 )}

@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { resolveObjectURL } from "node:buffer";
 import { test } from "node:test";
 import { readProductImageMetadata } from "../../../../lib/media/prepare-product-image";
-import { buscarElementos, cargarReal, espia } from "../../../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../../lib/pruebas/pintar-cliente";
 
 /** Los del almacén: supabase/migrations/20260320000017_storage_buckets.sql. */
@@ -79,6 +79,7 @@ interface Opciones {
 }
 
 const Miniatura = () => null;
+const clasesDe = (props?: Record<string, unknown>) => String(props?.className).split(/\s+/);
 
 async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubir, alPublicar, fallaLaSubida, sinRedAlRetirar }: Opciones = {}) {
   const pintor = pintorDeCliente();
@@ -133,6 +134,16 @@ async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubi
       const boton = buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b).trim() === nombre);
       assert.ok(boton?.props, `no hay un botón «${nombre}»: ${pintado.botones().join(" · ")}`);
       return boton.props.disabled === true;
+    },
+    /** Las clases de cada botón de quitar y las del recuadro que lleva solo ese botón. */
+    botonesDeQuitar: () => buscarElementos(pintado.arbol(), "div").flatMap((div) => {
+      const botones = buscarPorProp(div, "aria-label", "Quitar foto");
+      return botones.length === 1 ? [{ clases: clasesDe(botones[0]), deLaMiniatura: clasesDe(div.props) }] : [];
+    }),
+    quitarDesactivado: () => buscarPorProp(pintado.arbol(), "aria-label", "Quitar foto").map(({ disabled }) => disabled === true),
+    quitar: async (i: number) => {
+      const boton = buscarPorProp(pintado.arbol(), "aria-label", "Quitar foto")[i];
+      await (boton?.onClick as () => unknown)();
     },
     calificar: () => pintado.tocar("5 estrellas"),
     /** Elige esas fotos y devuelve el campo tal como queda. */
@@ -244,12 +255,13 @@ test("mientras se prepara una foto, la reseña no se puede enviar sin ella", asy
   assert.equal(pantalla.desactivado("Agregar"), false);
 });
 
-test("mientras se envía la reseña no se agregan fotos, que ya no irían en ella", async () => {
-  const alSubirla: boolean[] = [];
-  const pantalla = await montar({ alSubir: () => { alSubirla.push(pantalla.desactivado("Agregar")); } });
+test("mientras se envía la reseña no se agregan ni se quitan fotos: ya van las que había", async () => {
+  const alSubirla: boolean[][] = [];
+  const pantalla = await montar({ alSubir: () => { alSubirla.push([pantalla.desactivado("Agregar"), ...pantalla.quitarDesactivado()]); } });
   await pantalla.elegir(foto("IMG_0042.jpg"));
+  assert.deepEqual(pantalla.quitarDesactivado(), [false]);
   await pantalla.enviar();
-  assert.deepEqual(alSubirla, [true]);
+  assert.deepEqual(alSubirla, [[true, true]]);
 });
 
 test("si la base rechaza la reseña, sus fotos no se quedan guardadas", async () => {
@@ -296,4 +308,18 @@ test("con la reseña publicada, las fotos se quedan", async () => {
   await pantalla.enviar();
   assert.equal(pantalla.publicadas.llamadas.length, 1);
   assert.deepEqual(pantalla.retiradas.llamadas, []);
+});
+
+test("cada foto se puede quitar sin ratón: el botón siempre se ve, mide 44 px y no se sale de su miniatura", async () => {
+  const pantalla = await montar();
+  await pantalla.elegir(foto("una.jpg"), foto("dos.jpg"));
+  const quitar = pantalla.botonesDeQuitar();
+  assert.equal(quitar.length, 2, "cada miniatura lleva su botón, con nombre");
+  for (const { clases, deLaMiniatura } of quitar) {
+    assert.ok(["h-11", "w-11", "top-0", "right-0"].every((clase) => clases.includes(clase)), clases.join(" "));
+    assert.ok(!clases.some((clase) => clase.startsWith("opacity-0")), "solo aparecía al pasar el ratón");
+    assert.ok(deLaMiniatura.includes("overflow-hidden"), "se saldría sobre la foto de al lado");
+  }
+  await pantalla.quitar(0);
+  assert.equal(pantalla.miniaturas().length, 1);
 });

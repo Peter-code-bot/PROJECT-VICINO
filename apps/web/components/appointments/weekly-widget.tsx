@@ -107,7 +107,7 @@ export function WeeklyAppointmentsWidget() {
         )}
         <Link
           href="/citas"
-          className="flex items-center justify-center gap-1 mt-3 pt-3 border-t border-border text-xs font-medium text-primary hover:text-primary/80 transition-colors"
+          className="flex items-center justify-center gap-1 mt-3 pt-3 border-t border-border text-xs font-medium text-brand-texto hover:underline transition-colors"
         >
           Ver todas mis citas
           <ChevronRight className="w-3.5 h-3.5" />

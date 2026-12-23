@@ -90,7 +90,7 @@ function ForgotPasswordForm() {
               Si este correo puede recibir recuperación, encontrarás un enlace en <strong>{email}</strong>.
               Revisa tu bandeja de entrada. Si pediste varios, solo sirve el más reciente.
             </p>
-            <Link href={hrefAuth("/login", destino)} className="text-sm text-primary hover:underline">
+            <Link href={hrefAuth("/login", destino)} className="text-sm text-brand-texto hover:underline">
               Volver a iniciar sesión
             </Link>
           </div>
@@ -133,7 +133,7 @@ function ForgotPasswordForm() {
             </button>
 
             <p className="text-center text-sm text-muted-foreground">
-              <Link href={hrefAuth("/login", destino)} className="text-primary hover:underline">
+              <Link href={hrefAuth("/login", destino)} className="text-brand-texto hover:underline">
                 Volver a iniciar sesión
               </Link>
             </p>

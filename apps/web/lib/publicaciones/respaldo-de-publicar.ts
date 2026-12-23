@@ -1,3 +1,5 @@
+import { borrarPorPrefijo } from "@/lib/borrar-por-prefijo";
+
 /** Una por cuenta: en un telefono con varias, cada quien recupera lo suyo. */
 const PREFIJO_RESPALDO = "vicino:publicar:";
 const DURA_MS = 24 * 60 * 60 * 1000;
@@ -80,15 +82,7 @@ export const salidasHastaAhora = (): number => salidas;
 /** Al salir: los de todas las cuentas de este telefono, y lo que quede por guardarse. */
 export function olvidarRespaldos(): void {
   salidas += 1;
-  try {
-    // De atras para adelante: al quitar una, las siguientes se recorren.
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const clave = localStorage.key(i);
-      if (clave?.startsWith(PREFIJO_RESPALDO)) localStorage.removeItem(clave);
-    }
-  } catch {
-    // Vence solo en un dia.
-  }
+  borrarPorPrefijo(PREFIJO_RESPALDO);
 }
 
 export function borrarRespaldo(userId: string): void {

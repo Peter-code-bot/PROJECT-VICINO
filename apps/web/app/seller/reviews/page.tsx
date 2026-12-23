@@ -16,35 +16,40 @@ export default async function ReviewsPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  // Reviews received as seller
-  const { data: received, error: receivedError } = await supabase
-    .from("reviews")
-    .select("id, rating, comentario, respuesta, respuesta_fecha, created_at, profiles!reviewer_id(nombre, es_vendedor, seller_type, nombre_negocio), products_services!product_id(id, titulo, categoria, slug, imagen_principal, product_categories(is_primary, categories(slug)))")
-    .eq("reviewed_id", user.id)
-    .eq("review_type", "buyer_to_seller")
-    .eq("visible", true)
-    .order("created_at", { ascending: false });
-
-  // Reviews given as seller
-  const { data: given, error: givenError } = await supabase
-    .from("reviews")
-    .select("id, rating, comentario, created_at, profiles!reviewed_id(nombre, es_vendedor, seller_type, nombre_negocio), products_services!product_id(id, titulo, categoria, slug, imagen_principal, product_categories(is_primary, categories(slug)))")
-    .eq("reviewer_id", user.id)
-    .eq("review_type", "seller_to_buyer")
-    .order("created_at", { ascending: false });
-
-  // Pending: completed sales without seller_to_buyer review
-  const { data: completedSales, error: salesError } = await supabase
-    .from("sale_confirmations")
-    .select("id, products_services(id, titulo), buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio)")
-    .eq("seller_id", user.id)
-    .eq("status", "completed");
-
-  const { data: givenBySale, error: givenBySaleError } = await supabase
-    .from("reviews")
-    .select("sale_confirmation_id")
-    .eq("reviewer_id", user.id)
-    .eq("review_type", "seller_to_buyer");
+  // Ninguna depende de otra: se piden a la vez.
+  const [
+    { data: received, error: receivedError },
+    { data: given, error: givenError },
+    { data: completedSales, error: salesError },
+    { data: givenBySale, error: givenBySaleError },
+  ] = await Promise.all([
+    // Reviews received as seller
+    supabase
+      .from("reviews")
+      .select("id, rating, comentario, respuesta, respuesta_fecha, created_at, profiles!reviewer_id(nombre, es_vendedor, seller_type, nombre_negocio), products_services!product_id(id, titulo, categoria, slug, imagen_principal, product_categories(is_primary, categories(slug)))")
+      .eq("reviewed_id", user.id)
+      .eq("review_type", "buyer_to_seller")
+      .eq("visible", true)
+      .order("created_at", { ascending: false }),
+    // Reviews given as seller
+    supabase
+      .from("reviews")
+      .select("id, rating, comentario, created_at, profiles!reviewed_id(nombre, es_vendedor, seller_type, nombre_negocio), products_services!product_id(id, titulo, categoria, slug, imagen_principal, product_categories(is_primary, categories(slug)))")
+      .eq("reviewer_id", user.id)
+      .eq("review_type", "seller_to_buyer")
+      .order("created_at", { ascending: false }),
+    // Pending: completed sales without seller_to_buyer review
+    supabase
+      .from("sale_confirmations")
+      .select("id, products_services(id, titulo), buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio)")
+      .eq("seller_id", user.id)
+      .eq("status", "completed"),
+    supabase
+      .from("reviews")
+      .select("sale_confirmation_id")
+      .eq("reviewer_id", user.id)
+      .eq("review_type", "seller_to_buyer"),
+  ]);
   const reviewedSaleIds = new Set(givenBySale?.map((r) => r.sale_confirmation_id) ?? []);
 
   const pending = completedSales?.filter((s) => !reviewedSaleIds.has(s.id)) ?? [];

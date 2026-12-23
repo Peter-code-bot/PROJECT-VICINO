@@ -40,7 +40,7 @@ export function HomeTabs({ active }: HomeTabsProps) {
                 "shrink-0 whitespace-nowrap font-heading text-[19px] font-extrabold tracking-tight transition-colors",
                 tab.brand
                   ? isActive
-                    ? "text-[color:var(--brand)] dark:text-brand-hi"
+                    ? "text-brand-texto"
                     : "text-[color:var(--brand)]/70 hover:text-[color:var(--brand)]/90 dark:text-brand-hi/80 dark:hover:text-brand-hi"
                   : isActive
                     ? "text-[color:var(--fg)]"

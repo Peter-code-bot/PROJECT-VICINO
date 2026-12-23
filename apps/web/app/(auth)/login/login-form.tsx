@@ -141,7 +141,7 @@ export function LoginForm() {
           {errorMostrado}
         </div>
       )}
-      {sinConfirmar && <button type="button" disabled={ocupado} onClick={() => void confirmarCorreo()} className="min-h-12 w-full rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-primary">Enviar código de confirmación</button>}
+      {sinConfirmar && <button type="button" disabled={ocupado} onClick={() => void confirmarCorreo()} className="min-h-12 w-full rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-brand-texto">Enviar código de confirmación</button>}
 
       <div className="space-y-2">
         <label htmlFor="email" className="text-sm font-medium text-foreground/80">
@@ -166,7 +166,7 @@ export function LoginForm() {
           <Link
             href={hrefAuth("/forgot-password", destino)}
             onClick={() => guardarCorreoAuth(email)}
-            className="text-xs font-medium text-primary hover:text-primary/80 transition-colors"
+            className="text-xs font-medium text-brand-texto hover:underline transition-colors"
           >
             ¿Olvidaste?
           </Link>
@@ -239,7 +239,7 @@ export function LoginForm() {
       <p className="text-center text-sm text-muted-foreground pt-2">
         ¿No tienes cuenta?{" "}
         {/* Conserva el destino al saltar a registro. */}
-        <Link href={hrefRegistro} className="font-semibold text-primary hover:underline">
+        <Link href={hrefRegistro} className="font-semibold text-brand-texto hover:underline">
           Regístrate gratis
         </Link>
       </p>

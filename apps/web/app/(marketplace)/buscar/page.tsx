@@ -522,7 +522,7 @@ export default async function SearchPage({ searchParams }: Props) {
           {params.q && (
             <>
               {" "}para{" "}
-              <span className="text-[color:var(--brand-hi)]">
+              <span className="text-brand-texto">
                 &ldquo;{params.q}&rdquo;
               </span>
             </>
@@ -556,15 +556,15 @@ export default async function SearchPage({ searchParams }: Props) {
                 <UserAvatar src={user.avatar_url} name={publicProfileName(user, "Usuario")} size="md" className="w-12 h-12" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <h3 className="font-semibold text-sm text-[color:var(--fg)] group-hover:text-[color:var(--brand-hi)] transition-colors truncate">
+                    <h3 className="font-semibold text-sm text-[color:var(--fg)] group-hover:text-brand-texto transition-colors truncate">
                       {publicProfileName(user)}
                     </h3>
                     {user.trust_level === "verificado" && (
-                      <ShieldCheck className="w-3.5 h-3.5 text-[color:var(--brand)] flex-shrink-0" />
+                      <ShieldCheck className="w-3.5 h-3.5 text-brand-texto flex-shrink-0" />
                     )}
                   </div>
                   <div className="flex items-center gap-1 mt-0.5 text-xs font-medium text-[color:var(--fg)]">
-                    <Star className="w-3 h-3 fill-[color:var(--brand)] text-[color:var(--brand)]" />
+                    <Star className="w-3 h-3 fill-brand-texto text-brand-texto" />
                     <span>{Number(user.average_rating || 0).toFixed(1)}</span>
                     <span className="text-[color:var(--fg-muted)] font-normal">
                       ({user.reviews_count || 0})
@@ -666,7 +666,7 @@ export default async function SearchPage({ searchParams }: Props) {
                   className={`flex h-9 w-9 items-center justify-center rounded-lg text-sm font-semibold transition-colors ${
                     page === currentPage
                       ? "bg-[color:var(--brand)] text-white shadow-[var(--shadow-glow)]"
-                      : "text-[color:var(--fg-muted)] hover:bg-[color:var(--brand-tint)] hover:text-[color:var(--brand-hi)]"
+                      : "text-[color:var(--fg-muted)] hover:bg-[color:var(--brand-tint)] hover:text-brand-texto"
                   }`}
                   aria-current={page === currentPage ? "page" : undefined}
                 >

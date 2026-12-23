@@ -260,7 +260,7 @@ export function RegisterForm() {
           <p className="text-sm text-muted-foreground">Inicia sesión o recupera tu contraseña para continuar.</p>
         </div>
         <Link href={hrefLogin} onClick={() => guardarCorreoAuth(email)} className="flex min-h-12 items-center justify-center rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground">Iniciar sesión</Link>
-        <Link href={hrefAuth("/forgot-password", destino)} onClick={() => guardarCorreoAuth(email)} className="flex min-h-12 items-center justify-center rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-primary">Recuperar contraseña</Link>
+        <Link href={hrefAuth("/forgot-password", destino)} onClick={() => guardarCorreoAuth(email)} className="flex min-h-12 items-center justify-center rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-brand-texto">Recuperar contraseña</Link>
         <button type="button" onClick={() => { limpiarCorreoAuth(); setExistente(false); setEmail(""); setError(""); }} className="min-h-12 w-full text-sm text-muted-foreground">Cambiar correo</button>
       </div>
     );
@@ -382,7 +382,7 @@ export function RegisterForm() {
         ¿Ya tienes cuenta?{" "}
         {/* Conserva el destino al saltar a iniciar sesion: sin esto, quien se
             equivoca de pestana pierde a donde iba. */}
-        <Link href={hrefLogin} className="font-semibold text-primary hover:underline">
+        <Link href={hrefLogin} className="font-semibold text-brand-texto hover:underline">
           Inicia sesión
         </Link>
       </p>

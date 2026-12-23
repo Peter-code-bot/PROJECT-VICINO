@@ -240,7 +240,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
                         <Crown className="h-3.5 w-3.5 shrink-0 text-[color:var(--gold,#D4A853)]" aria-label="Administra" />
                       )}
                       {rol === "moderator" && (
-                        <Shield className="h-3.5 w-3.5 shrink-0 text-[color:var(--brand-hi)]" aria-label="Modera" />
+                        <Shield className="h-3.5 w-3.5 shrink-0 text-brand-texto" aria-label="Modera" />
                       )}
                     </div>
                     <p suppressHydrationWarning className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
@@ -287,7 +287,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
                 type="button"
                 onClick={() => void reintentarVetados()}
                 disabled={reintentando}
-                className="font-semibold text-[color:var(--brand-hi)] hover:underline disabled:opacity-50"
+                className="font-semibold text-brand-texto hover:underline disabled:opacity-50"
               >
                 Reintentar
               </button>

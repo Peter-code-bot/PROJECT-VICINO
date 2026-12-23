@@ -1,0 +1,68 @@
+/**
+ * El verde de la marca, cuando es texto o icono, se lee en los dos temas.
+ *
+ * --brand y --brand-hi son para rellenos, bordes y anillos: como texto no llegan a 4.5 de contraste
+ * (WCAG 1.4.3) en alguno de los dos temas. Para texto está --brand-texto.
+ */
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+import { color, conTinte, contraste } from "@/lib/pruebas/contraste";
+
+const FONDOS = ["bg", "card", "card-2", "sidebar-bg", "bg-elev-1", "bg-elev-2"];
+const TINTES = ["", "brand-tint", "brand-tint-strong"];
+
+for (const oscuro of [false, true]) {
+  for (const fondo of FONDOS) {
+    test(`--brand-texto se lee sobre --${fondo} (${oscuro ? "oscuro" : "claro"})`, () => {
+      for (const tinte of TINTES) {
+        const debajo = color(fondo, oscuro);
+        const medida = contraste(color("brand-texto", oscuro), tinte ? conTinte(tinte, debajo, oscuro) : debajo);
+        assert.ok(medida >= 4.5, `${tinte ? `con --${tinte} encima` : "sin tinte"}: ${medida.toFixed(2)}`);
+      }
+    });
+  }
+}
+
+/** Clases que sí llevan el verde de siempre. Cada una dice por qué; si ya no está en su archivo, se quita de aquí. */
+const EXCEPCIONES: Record<string, string[]> = {
+  // Las pestañas sin abrir van apagadas a propósito y son texto grande (pide 3): las mide home-tabs.contraste.test.ts.
+  "components/home/home-tabs.tsx": [
+    "text-[color:var(--brand)]/70", "hover:text-[color:var(--brand)]/90", "dark:text-brand-hi/80", "dark:hover:text-brand-hi",
+  ],
+  // La palomita del nivel «Confiable» lleva el color de su insignia; es un icono (pide 3).
+  "components/profile/trust-levels-modal.tsx": ["text-[#2E8773]"],
+  "components/profile/trust-progress-badge.tsx": ["text-[#2E8773]"],
+  // El pin va relleno sobre la imagen del mapa, no sobre un fondo de la app.
+  "components/product/location-banner.tsx": ["fill-[var(--brand-hi)]"],
+  "components/comunidades/eventos/evento-mapa.tsx": ["fill-brand"],
+};
+
+const VERDE = "(?:color-)?(?:brand|brand-hi|brand-base|brand-light|primary|accent)";
+const CLASE = new RegExp(`[^\\s"'\`]*(?<![\\w-])(?:text|fill)-(?:\\[(?:color:)?var\\(--${VERDE}\\)\\]|\\[#(?:1F5A4E|2E8773)\\]|\\((?:color:)?--${VERDE}\\)|(?:brand|brand-hi|primary|accent)(?![\\w-]))[^\\s"'\`]*`, "gi");
+const PROPIEDAD = new RegExp(`(?<![\\w[-])color["']?:\\s*["'\`]?var\\(--${VERDE}\\)`, "g");
+
+/** Una variable propia que trae ese verde y se usa de color: `--acento: var(--brand)` y después `color: var(--acento)`. */
+const porVariable = (codigo: string) => [...codigo.matchAll(new RegExp(`(--[\\w-]+):\\s*var\\(--${VERDE}\\)`, "g"))]
+  .filter(([, nombre]) => new RegExp(`(?<![\\w-])color:\\s*var\\(${nombre}\\)`).test(codigo));
+
+const archivos = ["app", "components"].flatMap((carpeta) => readdirSync(carpeta, { recursive: true, encoding: "utf8" })
+  .filter((ruta) => /\.(tsx?|css)$/.test(ruta) && !/\.test\.tsx?$/.test(ruta))
+  .map((ruta) => `${carpeta}/${ruta.replaceAll("\\", "/")}`));
+
+test("ningún texto vuelve a llevar el verde de los rellenos", () => {
+  assert.ok(archivos.length > 300, `solo se recorrieron ${archivos.length} archivos`);
+  const sueltos = archivos.flatMap((ruta) => {
+    const codigo = readFileSync(ruta, "utf8");
+    return [...codigo.matchAll(CLASE), ...codigo.matchAll(PROPIEDAD), ...porVariable(codigo)].map(([hallado]) => hallado)
+      .filter((hallado) => !EXCEPCIONES[ruta]?.includes(hallado)).map((hallado) => `${ruta}: ${hallado}`);
+  });
+  assert.deepEqual(sueltos, [], "Para texto e iconos se usa text-brand-texto");
+});
+
+test("las excepciones siguen haciendo falta", () => {
+  for (const [ruta, clases] of Object.entries(EXCEPCIONES)) {
+    const codigo = readFileSync(ruta, "utf8");
+    for (const clase of clases) assert.ok(codigo.includes(clase), `${ruta} ya no usa ${clase}`);
+  }
+});

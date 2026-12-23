@@ -8,12 +8,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { COMMUNITY_CATEGORIES } from "@vicino/shared";
 import type { EstadoCuotaFundacion } from "../../lib/comunidades/tipos";
+import { crearAlmacenFalso } from "../../lib/cuentas/pruebas-entorno";
 import { buscarElementos, buscarPorProp, cargarReal } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 import { MENSAJE_OTRA_VERSION } from "../../lib/sin-lanzar";
 
 type Modulo = typeof import("./fundar-drawer");
-type Datos = { nombre: string; creation_id: string; es_privada: boolean };
+type Datos = { nombre: string; categoria_id: string; creation_id: string; descripcion: string; lat: number; lng: number; es_privada: boolean };
 
 const CUOTA: EstadoCuotaFundacion = {
   puede_fundar: true,
@@ -24,7 +25,10 @@ const CUOTA: EstadoCuotaFundacion = {
 };
 const COMPLETO = { nombre: "Vecinos Torre B", categoria: COMMUNITY_CATEGORIES[0].id as string, centro: true, cuota: CUOTA };
 
-async function abrirCajon(respuestas: Array<() => Promise<unknown>>, opciones: Partial<typeof COMPLETO> = {}) {
+/** El teléfono, que sigue igual al cerrar y volver a abrir. `llenar: false` deja el cajón como abrió. */
+interface Donde { telefono?: ReturnType<typeof crearAlmacenFalso>; userId?: string; llenar?: boolean }
+
+async function abrirCajon(respuestas: Array<() => Promise<unknown>>, opciones: Partial<typeof COMPLETO> = {}, donde: Donde = {}) {
   const { nombre, categoria, centro, cuota } = { ...COMPLETO, ...opciones };
   const enviados: Datos[] = [];
   const avisos: Array<[string, string]> = [];
@@ -32,8 +36,8 @@ async function abrirCajon(respuestas: Array<() => Promise<unknown>>, opciones: P
   const avisar = (tipo: string) => (texto: string) => void avisos.push([tipo, texto]);
   const pintor = pintorDeCliente();
   const { FundarDrawer } = await cargarReal<Modulo>("components/comunidades/fundar-drawer.tsx", {
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/comunidades/errores", "@/lib/sin-lanzar"] },
-    globales: { document: { body: null, addEventListener() {}, removeEventListener() {} } },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/comunidades/errores", "@/lib/comunidades/fundacion-en-duda", "@/lib/cortar-texto", "@/lib/sin-lanzar", "@/lib/accion-de-otra-version"] },
+    globales: { localStorage: donde.telefono ?? crearAlmacenFalso(), document: { body: null, addEventListener() {}, removeEventListener() {} } },
     stubs: {
       react: { ...pintor.react, useId: () => "id", useEffect: (efecto: () => unknown) => void efecto() },
       "react-dom": { createPortal: (nodo: unknown) => nodo },
@@ -50,6 +54,7 @@ async function abrirCajon(respuestas: Array<() => Promise<unknown>>, opciones: P
     },
   });
   const cajon = pintor.montar(FundarDrawer, {
+    userId: donde.userId ?? "ana",
     onClose: () => void rutas.push("cerrar"),
     lat: centro ? 19.04 : null,
     lng: centro ? -98.2 : null,
@@ -60,13 +65,19 @@ async function abrirCajon(respuestas: Array<() => Promise<unknown>>, opciones: P
     const campo = buscarElementos(cajon.arbol(), tipo)[0]?.props as { onChange: (evento: unknown) => void };
     campo.onChange({ target: { value } });
   };
-  cambiar("input", nombre);
-  cambiar("select", categoria);
+  if (donde.llenar !== false) {
+    cambiar("input", nombre);
+    cambiar("select", categoria);
+  }
   return {
     ...cajon,
     enviados,
     avisos,
     rutas,
+    escribirDescripcion: (value: string) => {
+      const campo = buscarElementos(cajon.arbol(), "textarea")[0]?.props as { onChange: (evento: unknown) => void };
+      campo.onChange({ target: { value } });
+    },
     escribirNombre: (nuevo: string) => cambiar("input", nuevo),
     hacerPrivada: () => {
       const [interruptor] = buscarPorProp(cajon.arbol(), "aria-label", "Comunidad privada");
@@ -199,4 +210,105 @@ test("si no puede fundar por el tope, manda el motivo del tope", async () => {
   const cajon = await abrirCajon([], { nombre: "", categoria: "", cuota });
   assert.ok(textoDe(cajon.arbol()).includes(motivo));
   assert.doesNotMatch(textoDe(cajon.arbol()), FALTA);
+});
+
+const SE_CORTO = "Tu último intento se cortó y no sabemos si la comunidad se creó.";
+const creada = async () => ({ data: { id: "c1", nombre: COMPLETO.nombre, es_privada: true } });
+const rechazada = async () => ({ error: "Vas muy rápido. Espera un momento." });
+
+/** Un primer envío que se queda sin respuesta, y el cajón que se cierra. */
+async function envioCortado(telefono: ReturnType<typeof crearAlmacenFalso>) {
+  const cajon = await abrirCajon([cortada], {}, { telefono });
+  cajon.escribirDescripcion("Avisos del edificio");
+  cajon.hacerPrivada();
+  await cajon.tocar("Fundar comunidad");
+  return cajon.enviados[0]!;
+}
+const reabrir = (telefono: ReturnType<typeof crearAlmacenFalso>, respuestas: Array<() => Promise<unknown>> = [], mas: Donde = {}, opciones: Partial<typeof COMPLETO> = {}) =>
+  abrirCajon(respuestas, opciones, { telefono, llenar: false, ...mas });
+
+test("si se cortó y se cierra, al volver a abrir está lo escrito, lo dice, y se manda el mismo intento", async () => {
+  const telefono = crearAlmacenFalso();
+  const primero = await envioCortado(telefono);
+  // El feed ya puede traer otra zona: el centro es el que se mandó.
+  const cajon = await reabrir(telefono, [creada], {}, { centro: false });
+  assert.ok(textoDe(cajon.arbol()).includes(SE_CORTO), textoDe(cajon.arbol()));
+  await cajon.tocar("Fundar comunidad");
+  assert.deepEqual(cajon.enviados, [primero]);
+  assert.equal(telefono.length, 0, "ya se sabe que se creó");
+});
+
+test("si la app se cierra antes de que contesten, el intento también se conserva", async () => {
+  const telefono = crearAlmacenFalso();
+  const cajon = await abrirCajon([() => new Promise(() => {})], {}, { telefono });
+  void cajon.tocar("Fundar comunidad");
+  const otro = await reabrir(telefono, [creada]);
+  await otro.tocar("Fundar comunidad");
+  assert.equal(otro.enviados[0]?.creation_id, cajon.enviados[0]?.creation_id);
+});
+
+for (const [caso, respuesta] of [["creada", creada], ["ya creada con otros datos", yaGuardada({})], ["rechazada", rechazada], ["la página era de otra versión", deOtraVersion]] as const) {
+  test(`cuando se sabe qué pasó no queda nada guardado: ${caso}`, async () => {
+    const telefono = crearAlmacenFalso();
+    const cajon = await abrirCajon([respuesta], {}, { telefono });
+    await cajon.tocar("Fundar comunidad");
+    assert.equal(telefono.length, 0);
+    const otro = await reabrir(telefono, [creada], { llenar: true });
+    assert.ok(!textoDe(otro.arbol()).includes(SE_CORTO));
+    await otro.tocar("Fundar comunidad");
+    assert.notEqual(otro.enviados[0]?.creation_id, cajon.enviados[0]?.creation_id);
+  });
+}
+
+for (const [caso, respuesta] of [["un rechazo", rechazada], ["otra versión", deOtraVersion]] as const) {
+  test(`${caso} al repetir no dice qué pasó con el intento cortado: la duda sigue`, async () => {
+    const telefono = crearAlmacenFalso();
+    const primero = await envioCortado(telefono);
+    await (await reabrir(telefono, [respuesta])).tocar("Fundar comunidad");
+    const cajon = await reabrir(telefono, [creada]);
+    await cajon.tocar("Fundar comunidad");
+    assert.equal(cajon.enviados[0]?.creation_id, primero.creation_id);
+  });
+}
+
+test("con la duda, el tope no apaga el botón: la comunidad que lo llenó puede ser esa", async () => {
+  const telefono = crearAlmacenFalso();
+  await envioCortado(telefono);
+  const cuota = { ...CUOTA, puede_fundar: false, motivo: "Ya tienes 3 comunidades activas." };
+  const cajon = await reabrir(telefono, [creada], {}, { cuota });
+  assert.equal(botonDeFundar(cajon.arbol()).disabled, false);
+});
+
+test("otra cuenta del mismo teléfono abre el cajón en blanco y con otro intento", async () => {
+  const telefono = crearAlmacenFalso();
+  const primero = await envioCortado(telefono);
+  const cajon = await reabrir(telefono, [creada], { userId: "beto" });
+  assert.equal((buscarElementos(cajon.arbol(), "input")[0]?.props as { value: string }).value, "");
+  assert.ok(!textoDe(cajon.arbol()).includes(SE_CORTO));
+  cajon.escribirNombre(COMPLETO.nombre);
+  const [categoria] = buscarElementos(cajon.arbol(), "select");
+  (categoria!.props as { onChange: (evento: unknown) => void }).onChange({ target: { value: COMPLETO.categoria } });
+  await cajon.tocar("Fundar comunidad");
+  assert.notEqual(cajon.enviados[0]?.creation_id, primero.creation_id);
+  assert.deepEqual([...telefono.datos.keys()], ["vicino:fundar:ana"], "lo de la otra cuenta sigue ahí");
+});
+
+test("lo guardado hace más de un día, o que no se entiende, no se recupera", async () => {
+  const telefono = crearAlmacenFalso();
+  await envioCortado(telefono);
+  const guardado = JSON.parse(telefono.getItem("vicino:fundar:ana") ?? "{}");
+  for (const raro of [JSON.stringify({ ...guardado, cuando: guardado.cuando - 24 * 60 * 60 * 1000 }), JSON.stringify({ ...guardado, id: "x" }), "null", "{mal"]) {
+    telefono.setItem("vicino:fundar:ana", raro);
+    assert.ok(!textoDe((await reabrir(telefono)).arbol()).includes(SE_CORTO), raro);
+  }
+});
+
+test("sin almacenamiento, el cajón funciona igual", async () => {
+  const telefono = crearAlmacenFalso();
+  telefono.lanzar = true;
+  const cajon = await abrirCajon([cortada, creada], {}, { telefono });
+  await cajon.tocar("Fundar comunidad");
+  await cajon.tocar("Fundar comunidad");
+  assert.equal(cajon.enviados[1]?.creation_id, cajon.enviados[0]?.creation_id);
+  assert.deepEqual(cajon.rutas, ["cerrar", "/comunidades/c1"]);
 });

@@ -298,7 +298,7 @@ export function VerificarCodigo({
               type="button"
               onClick={alReenviar}
               disabled={reenviando || verificando}
-              className="font-semibold text-primary transition-colors hover:text-primary/80 disabled:opacity-50"
+              className="font-semibold text-brand-texto transition-colors hover:underline disabled:opacity-50"
             >
               {reenviando ? "Enviando..." : "Enviar otro código"}
             </button>
@@ -320,11 +320,11 @@ export function VerificarCodigo({
             ¿Ya tienes cuenta o prefieres otra opción?
           </p>
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs">
-            <Link href={hrefLogin} onClick={() => guardarCorreoAuth(email)} className="font-medium text-primary hover:underline">
+            <Link href={hrefLogin} onClick={() => guardarCorreoAuth(email)} className="font-medium text-brand-texto hover:underline">
               Iniciar sesión
             </Link>
             <span className="text-muted-foreground/40" aria-hidden="true">•</span>
-            <Link href={hrefForgot} onClick={() => guardarCorreoAuth(email)} className="font-medium text-primary hover:underline">
+            <Link href={hrefForgot} onClick={() => guardarCorreoAuth(email)} className="font-medium text-brand-texto hover:underline">
               Recuperar contraseña
             </Link>
             <span className="text-muted-foreground/40" aria-hidden="true">•</span>
