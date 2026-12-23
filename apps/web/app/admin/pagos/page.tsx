@@ -3,6 +3,7 @@ import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CHAT_BUCKET } from "@/lib/chat/attachments";
 import { etiquetaDeEstado } from "@/lib/pagos/acciones";
+import { datosDeAlerta, textoDeAlerta } from "@/lib/pagos/alertas";
 import { formatearCentavos } from "@/lib/pagos/montos";
 import { estadoOrdenSchema } from "@/lib/pagos/tipos";
 import {
@@ -19,6 +20,9 @@ export const metadata = { title: "Admin — Pagos" };
 
 /** Las fotos de un reclamo se firman por poco tiempo: la pagina se lee y se decide. */
 const FIRMA_EVIDENCIA_SEGUNDOS = 10 * 60;
+
+/** Cuantas alertas se ensenan. Si hay mas, la pagina lo dice. */
+const TOPE_ALERTAS = 100;
 
 // Un solo literal (no concatenado) para que el cliente tipado lea las columnas.
 const COLUMNAS_ORDEN =
@@ -92,10 +96,10 @@ export default async function AdminPagosPage() {
       .limit(200),
     admin
       .from("pagos_alertas")
-      .select("id, tipo, orden_id, cuenta_id, creada_at")
+      .select("id, tipo, orden_id, cuenta_id, detalle, creada_at", { count: "exact" })
       .is("atendida_at", null)
       .order("creada_at", { ascending: true })
-      .limit(100),
+      .limit(TOPE_ALERTAS),
     admin
       .from("ordenes_reclamos")
       .select("id, orden_id, motivo, descripcion, evidencia, codigo_en_chat, respuesta, responder_hasta, abierto_at")
@@ -176,19 +180,41 @@ export default async function AdminPagosPage() {
         {alertas.error ? (
           <ErrorDeLectura que="las alertas" />
         ) : (
-          <ul className="space-y-3">
-            {(alertas.data ?? []).map((a) => (
-              <li key={a.id} className="space-y-2 rounded-lg border p-4 text-sm">
-                <p>
-                  <strong>{a.tipo}</strong> · {fecha(a.creada_at)}
-                </p>
-                <p className="font-mono text-xs text-muted-foreground">
-                  {a.orden_id && `Orden ${a.orden_id}`} {a.cuenta_id && `Cuenta ${a.cuenta_id}`}
-                </p>
-                <FormAtenderAlerta alertaId={a.id} />
-              </li>
-            ))}
-          </ul>
+          <>
+            {(alertas.count ?? 0) > TOPE_ALERTAS && (
+              <p role="status" className="text-sm font-semibold">
+                {`Hay ${alertas.count} alertas abiertas. Aquí ves las ${TOPE_ALERTAS} más antiguas. Atiende estas para ver las demás.`}
+              </p>
+            )}
+            <ul className="space-y-3">
+              {(alertas.data ?? []).map((a) => {
+                const texto = textoDeAlerta(a.tipo, a.detalle);
+                const datos = datosDeAlerta(a.detalle);
+                return (
+                  <li key={a.id} className="space-y-2 rounded-lg border p-4 text-sm break-words">
+                    <p>
+                      <strong>{texto.titulo}</strong> · {fecha(a.creada_at)}
+                    </p>
+                    <p>{texto.paso}</p>
+                    <p>
+                      <strong>Qué hacer:</strong> {texto.hacer}
+                    </p>
+                    {datos.length > 0 && (
+                      <ul className="text-muted-foreground">
+                        {datos.map((dato) => (
+                          <li key={dato}>{dato}</li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {a.orden_id && `Orden ${a.orden_id}`} {a.cuenta_id && `Cuenta ${a.cuenta_id}`}
+                    </p>
+                    <FormAtenderAlerta alertaId={a.id} />
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
       </Seccion>
 
@@ -282,6 +308,7 @@ export default async function AdminPagosPage() {
                   {c.suspendida_motivo && ` · motivo: ${c.suspendida_motivo}`}
                 </p>
                 {c.user_id && <p className="font-mono text-xs text-muted-foreground">Usuario {c.user_id}</p>}
+                <p className="font-mono text-xs text-muted-foreground">Cuenta {c.id}</p>
                 {c.user_id && c.estado === "suspendida" && <FormReactivarCuenta userId={c.user_id} />}
                 {c.user_id && c.cuenta_externa_id && <FormDesvincularCuenta userId={c.user_id} />}
               </li>
