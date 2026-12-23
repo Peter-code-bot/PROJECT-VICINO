@@ -839,6 +839,8 @@ export function ChatWindow({
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (!window.matchMedia("(pointer: fine)").matches) return;
     e.preventDefault();
+    // Con la tecla sostenida, la primera pulsacion pone una respuesta rapida y la repeticion la mandaria sin leerla.
+    if (e.repeat) return;
     // Por el boton, como hace el navegador con un campo de un renglon: respeta si
     // esta apagado y cuenta igual en las medidas de uso.
     e.currentTarget.form?.querySelector<HTMLButtonElement>("[type=submit]")?.click();

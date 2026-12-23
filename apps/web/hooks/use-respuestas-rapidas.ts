@@ -84,7 +84,8 @@ export function useRespuestasRapidas({ supabase, userId, caja, escribir, cajaRef
   function alEscribir(texto: string) {
     escribir(texto);
     if (descartado !== null && texto !== descartado) setDescartado(null);
-    if (busquedaConBarra(texto) !== null && lista === null) void cargar();
+    // Si fallaron, no se piden otra vez con cada letra: solo al empezar otra busqueda.
+    if (busquedaConBarra(texto) !== null && lista === null && (!error || texto === "/")) void cargar();
   }
 
   function alTeclear(evento: KeyboardEvent<HTMLTextAreaElement>) {

@@ -226,7 +226,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     elegir: (fotos: File[]) => (buscarPorProp(pintar(), "vidrio", true).find((p) => p.onElegir)?.onElegir as (f: File[]) => void)(fotos),
     enviar: mandar,
     /** Enter en la caja. Devuelve si el navegador bajaria de renglon. */
-    enter: ({ puntero = "fino", ...tecla }: { puntero?: "fino" | "dedo"; shiftKey?: boolean; isComposing?: boolean; keyCode?: number } = {}) => {
+    enter: ({ puntero = "fino", ...tecla }: { puntero?: "fino" | "dedo"; repeat?: boolean; shiftKey?: boolean; isComposing?: boolean; keyCode?: number } = {}) => {
       punteroFino = puntero === "fino";
       const evento = {
         key: "Enter", shiftKey: false, keyCode: 13, ...tecla, nativeEvent: { isComposing: tecla.isComposing ?? false },
@@ -801,6 +801,15 @@ test("una respuesta rapida entra en la caja sin enviarse; se envia hasta el sigu
   await asentar();
   assert.deepEqual(enviados, [HORARIO.texto]);
   assert.equal(chat.ver().campo, "");
+});
+
+test("con Enter sostenido la respuesta se queda en la caja: la repeticion de la tecla no la manda", async () => {
+  const { chat, enviados } = await conRespuestaRapida();
+  chat.enter();
+  for (let i = 0; i < 3; i++) assert.equal(chat.enter({ repeat: true }), false, "tampoco baja de renglon");
+  await asentar();
+  assert.equal(chat.ver().campo, HORARIO.texto);
+  assert.deepEqual(enviados, []);
 });
 
 for (const [caso, tecla, queda] of [

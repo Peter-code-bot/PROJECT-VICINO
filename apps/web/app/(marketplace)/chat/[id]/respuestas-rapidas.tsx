@@ -8,6 +8,7 @@
 import { useId, useState } from "react";
 import { ChevronRight, Loader2, Pencil, Plus, Zap } from "lucide-react";
 import { BottomSheet } from "@/components/product/bottom-sheet";
+import { BotonDeConfirmar } from "@/components/ui/boton-de-confirmar";
 import { Button } from "@/components/ui/button";
 import type { RespuestasDelChat } from "@/hooks/use-respuestas-rapidas";
 import {
@@ -187,7 +188,10 @@ function Formulario({ respuestas, id, borrador, onCambio, onListo }: {
         <textarea id={`${campo}-texto`} value={borrador.texto} maxLength={MAX_TEXTO} disabled={ocupado} rows={4}
           placeholder="Abrimos de lunes a sábado, de 9 a 6." className={`${CAMPO} resize-none`}
           onChange={(e) => onCambio({ ...borrador, texto: e.target.value })} />
-        <p className="text-right text-xs text-[color:var(--fg-muted)]">{borrador.texto.length} de {MAX_TEXTO}</p>
+        <p className="flex justify-between gap-3 text-xs text-[color:var(--fg-muted)]">
+          <span>Se guarda en un solo renglón.</span>
+          <span className="shrink-0">{borrador.texto.length} de {MAX_TEXTO}</span>
+        </p>
       </div>
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}
       {confirmando ? (
@@ -195,8 +199,8 @@ function Formulario({ respuestas, id, borrador, onCambio, onListo }: {
           <p className="text-sm text-fg">¿Borrar esta respuesta? No se puede recuperar.</p>
           <div className="flex gap-2">
             <Button type="button" variant="secondary" className="flex-1" disabled={ocupado} onClick={() => setConfirmando(false)}>No, dejarla</Button>
-            <Button type="button" variant="danger" className="flex-1" loading={ocupado}
-              onClick={() => { if (id) void respuestas.borrar(id).then((ok) => { if (ok) onListo(); }); }}>Sí, borrar</Button>
+            <BotonDeConfirmar className="flex-1" loading={ocupado}
+              onClick={() => { if (id) void respuestas.borrar(id).then((ok) => { if (ok) onListo(); }); }}>Sí, borrar</BotonDeConfirmar>
           </div>
         </div>
       ) : (

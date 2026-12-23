@@ -210,6 +210,20 @@ test("borrar la quita solo cuando la base dice que si", async () => {
   assert.deepEqual(c.ver().lista?.map((r) => r.id), ["2"]);
 });
 
+test("si fallan, no se vuelven a pedir con cada letra: solo al empezar otra busqueda", async () => {
+  const c = await chat({ alPedir: () => ({ status: 500, body: { code: "XX000", message: "x", details: null, hint: null } }) });
+  for (const texto of ["/", "/h", "/ho", "/hor"]) {
+    c.ver().alEscribir(texto);
+    await c.reposo();
+  }
+  assert.equal(c.pedidas.length, 1);
+  assert.equal(c.reportes.length, 1);
+  c.ver().alEscribir("");
+  c.ver().alEscribir("/");
+  await c.reposo();
+  assert.equal(c.pedidas.length, 2);
+});
+
 test("si no cargan, la hoja lo dice y deja reintentar", async () => {
   let falla = true;
   const c = await chat({ alPedir: () => (falla ? { status: 500, body: { code: "XX000", message: "x", details: null, hint: null } } : undefined) });
@@ -225,7 +239,12 @@ test("si no cargan, la hoja lo dice y deja reintentar", async () => {
 
 test("la hoja pone la que se toca, y al llegar a 20 no deja agregar", async () => {
   const pantallas = await cargarReal<Record<string, (p: unknown) => unknown>>("app/(marketplace)/chat/[id]/respuestas-rapidas.tsx", {
-    stubs: { react: { ...pintorDeCliente().react, useId: () => "x" }, "@/components/product/bottom-sheet": { BottomSheet: "BottomSheet" }, "@/components/ui/button": { Button: "boton" } },
+    stubs: {
+      react: { ...pintorDeCliente().react, useId: () => "x" },
+      "@/components/product/bottom-sheet": { BottomSheet: "BottomSheet" },
+      "@/components/ui/button": { Button: "boton" },
+      "@/components/ui/boton-de-confirmar": { BotonDeConfirmar: "confirmar" },
+    },
   });
   const puestas: string[] = [];
   const respuestas = (cuantas: number) => ({
