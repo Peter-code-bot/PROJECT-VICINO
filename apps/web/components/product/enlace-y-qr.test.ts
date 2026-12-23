@@ -100,7 +100,7 @@ test("solo se le ofrece a quien vende", async () => {
     aislarEntrada: { reales: [] },
   });
   const ofrece = (isOwner: boolean) => {
-    const arbol = pintorDeCliente().montar(GalleryTopBar, { productId: "p1", productTitle: "Playera", isFavorite: false, isOwner, estatus: "disponible" }).arbol();
+    const arbol = pintorDeCliente().montar(GalleryTopBar, { productId: "p1", productTitle: "Playera", isFavorite: false, isOwner, estatus: "disponible", tipo: "producto" }).arbol();
     return (buscarElementos(arbol, Opciones)[0]?.props?.options as { label: string }[]).map(({ label }) => label);
   };
   assert.ok(ofrece(true).includes("Enlace y QR"));

@@ -45,7 +45,7 @@ async function barra({ isOwner = true, llega = true, lenta = false } = {}) {
       clearTimeout: () => {},
     },
   });
-  const pintada = pintor.montar(GalleryTopBar, { productId: "p1", productTitle: "Playera", isFavorite: false, isOwner, estatus: "disponible" });
+  const pintada = pintor.montar(GalleryTopBar, { productId: "p1", productTitle: "Playera", isFavorite: false, isOwner, estatus: "disponible", tipo: "producto" });
   const pintar = () => { enBody.length = 0; return pintada.arbol(); };
   return {
     avisos,
