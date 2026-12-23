@@ -55,6 +55,7 @@ function chat(
     comprador: perfil(comprador),
     vendedor: perfil(vendedor),
     ultimo_producto: null,
+    ultimo_mensaje: null,
   } as unknown as ChatDeLista;
 }
 

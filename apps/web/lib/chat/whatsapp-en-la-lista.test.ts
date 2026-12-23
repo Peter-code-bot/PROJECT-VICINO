@@ -36,6 +36,9 @@ const CHAT = {
   comprador: perfil(CLIENTE),
   vendedor: perfil(NEGOCIO),
   ultimo_producto: null,
+  deleted_at_comprador: null,
+  deleted_at_vendedor: null,
+  messages: [],
 };
 const CONVERSACION = {
   id: "w-1",

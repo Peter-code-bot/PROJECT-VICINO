@@ -45,7 +45,7 @@ const perfil = (id: string, nombre: string) => ({
 });
 
 /** Un chat de Juan (comprador) con Lupe (vendedora), como lo devuelve PostgREST. */
-function chatCon(ultimo_producto: { titulo: string } | null): ChatDeLista {
+function chatCon(ultimo_producto: { titulo: string } | null, ultimo_mensaje: string | null = null): ChatDeLista {
   return {
     id: "c-1",
     // Sin fecha: la hora relativa no entra en la vista previa.
@@ -57,14 +57,23 @@ function chatCon(ultimo_producto: { titulo: string } | null): ChatDeLista {
     comprador: perfil(JUAN, "Juan Perez"),
     vendedor: perfil(LUPE, "Tacos Lupe"),
     ultimo_producto,
+    ultimo_mensaje,
   } as unknown as ChatDeLista;
 }
 
-/** El texto de la vista previa, el unico <p> de la tarjeta, de la fila vista por Lupe. */
-function vistaPrevia(producto: { titulo: string } | null, cuenta?: { nombre: string; foto: string | null }): string {
-  const tarjeta = createElement(ChatItemCard, { chat: filaDeChat(chatCon(producto), LUPE), cuenta });
-  const html = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: ROUTER }, tarjeta));
-  const parrafos = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g)];
+type Cuenta = { nombre: string; foto: string | null };
+
+/** La fila vista por Lupe. */
+function pintar(chat: ChatDeLista, cuenta?: Cuenta): string {
+  const tarjeta = createElement(ChatItemCard, { chat: filaDeChat(chat, LUPE), cuenta });
+  return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: ROUTER }, tarjeta));
+}
+
+const parrafosDe = (html: string) => [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g)];
+
+/** El texto de la vista previa, el unico <p> de la tarjeta sin mensajes. */
+function vistaPrevia(producto: { titulo: string } | null, cuenta?: Cuenta): string {
+  const parrafos = parrafosDe(pintar(chatCon(producto), cuenta));
   assert.equal(parrafos.length, 1, "la tarjeta tiene un solo <p>: la vista previa");
   return parrafos[0]![1]!.replace(/<[^>]+>/g, "");
 }
@@ -82,4 +91,23 @@ test("sin cuenta rige la misma regla: titulo vacio o sin producto es «Chat gene
   assert.equal(vistaPrevia({ titulo: "" }), "Chat general");
   assert.equal(vistaPrevia(null), "Chat general");
   assert.equal(vistaPrevia({ titulo: "Orden de tacos al pastor" }), "Orden de tacos al pastor");
+});
+
+test("el ultimo mensaje va en su propio renglon, recortado, debajo de la publicacion", () => {
+  for (const cuenta of [undefined, CUENTA]) {
+    const html = pintar(chatCon({ titulo: "Orden de tacos" }, "¿Siguen abiertos?"), cuenta);
+    const parrafos = parrafosDe(html);
+    assert.deepEqual(
+      parrafos.map(([, dentro]) => dentro!.replace(/<[^>]+>/g, "")),
+      [cuenta ? "Para Tacos Lupe · Orden de tacos" : "Orden de tacos", "Último mensaje: ¿Siguen abiertos?"],
+    );
+    assert.match(parrafos[1]![0], /class="truncate /);
+    assert.match(parrafos[1]![0], /<span class="sr-only">Último mensaje: <\/span>/);
+  }
+});
+
+test("el mensaje sale una sola vez y nunca en un atributo, que si llega a los registros de clics", () => {
+  const html = pintar(chatCon({ titulo: "Orden de tacos" }, "¿Siguen abiertos?"));
+  assert.equal(html.split("¿Siguen abiertos?").length, 2);
+  assert.doesNotMatch(html, /<[^>]*Siguen abiertos[^>]*>/);
 });
