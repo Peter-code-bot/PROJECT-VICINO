@@ -1,7 +1,8 @@
 /**
- * El veredicto lleva las fotos que el panel enseno. La base las compara, decide y
- * deja el rastro en audit_log, todo en la misma transaccion: si no cuadran no cambia
- * nada, y la app lo dice sin avisar a quien vende ni escribir otra fila por su cuenta.
+ * El veredicto lleva lo que el panel enseno: las fotos, el tipo de documento y la
+ * universidad. La base lo compara, decide y deja el rastro en audit_log, todo en la
+ * misma transaccion: si no cuadra no cambia nada, y la app lo dice sin avisar a quien
+ * vende ni escribir otra fila por su cuenta.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -15,7 +16,10 @@ const ADMIN = "00000000-0000-4000-8000-000000000001";
 const VENDEDOR = "00000000-0000-4000-8000-000000000002";
 const VERIFICACION = "00000000-0000-4000-8000-000000000003";
 const foto = (nombre: string) => ({ ruta: `${VENDEDOR}/${nombre}-1`, version: "2026-12-23T18:00:00.123Z" });
-const FOTOS = { selfie: foto("selfie"), frente: foto("ine_front"), reverso: foto("ine_back") };
+const FOTOS = {
+  selfie: foto("selfie"), frente: foto("ine_front"), reverso: foto("ine_back"),
+  tipo: "Credencial Universitaria", universidad: "BUAP" as string | null,
+};
 
 const bien = () => ({ status: 200, body: null });
 const DECIDEN = ["aprobar_verificacion_con_fotos", "rechazar_verificacion_con_fotos"];
@@ -95,7 +99,7 @@ test("rechazar: la nota limpia, las fotos, el aviso a quien vende y ninguna fila
 
 for (const { nombre, rpc, decidir } of DECISIONES) {
   for (const [motivo, mensaje] of [
-    ["fotos_cambiaron", "Las fotos cambiaron. Recarga la página para verlas."],
+    ["fotos_cambiaron", "Los datos de esta solicitud cambiaron. Recarga la página para ver los nuevos."],
     ["foto_sin_mostrar", "No se pudo comprobar alguna de las fotos. Recarga la página y míralas antes de aprobar."],
     ["ya_decidida", "Esa verificación ya está decidida. Recarga la página."],
     ["un_motivo_nuevo", "Esa verificación cambió. Recarga la página."],
@@ -148,6 +152,37 @@ for (const { nombre, rpc, decidir } of DECISIONES) {
       assert.deepEqual(await decidir(mod, fotos), { error: "Faltan las fotos de la solicitud. Recarga la página." }, JSON.stringify(fotos));
     }
     assert.deepEqual(escrituras(), []);
+  });
+
+  test(`${nombre}: sin el tipo de documento o la universidad que se ensenaron, tampoco`, async () => {
+    const { mod, escrituras } = await cargarVeredictos();
+    const error = "Faltan datos de la solicitud. Recarga la página.";
+    assert.ok(pideActualizar(error), "sale el boton para recargar");
+    for (const cambio of [{ tipo: undefined }, { universidad: undefined }, { tipo: 1 }, { universidad: {} }]) {
+      assert.deepEqual(await decidir(mod, { ...FOTOS, ...cambio }), { error }, JSON.stringify(cambio));
+    }
+    assert.deepEqual(escrituras(), []);
+  });
+
+  test(`${nombre}: una solicitud sin tipo o sin universidad viaja asi, y decide la base`, async () => {
+    const { mod, escrituras } = await cargarVeredictos();
+    const fotos = { ...FOTOS, tipo: null, universidad: null };
+    assert.deepEqual(await decidir(mod, fotos), { success: true });
+    assert.deepEqual((escrituras()[0]?.cuerpo as { p_fotos?: unknown }).p_fotos, fotos);
+  });
+
+  test(`${nombre}: cada texto cabe hasta 2048 letras, y si pasa lo dice`, async () => {
+    const conTexto = (texto: string) => [
+      ...(["selfie", "frente", "reverso"] as const).map((cual) => ({ ...FOTOS, [cual]: { ...FOTOS[cual], ruta: texto } })),
+      { ...FOTOS, tipo: texto },
+      { ...FOTOS, universidad: texto },
+    ];
+    const { mod, escrituras } = await cargarVeredictos();
+    for (const fotos of conTexto("a".repeat(2049))) {
+      assert.match((await decidir(mod, fotos)).error ?? "", /^Esa solicitud trae un dato demasiado largo/);
+    }
+    assert.deepEqual(escrituras(), []);
+    for (const fotos of conTexto("a".repeat(2048))) assert.deepEqual(await decidir(mod, fotos), { success: true });
   });
 
   test(`${nombre}: una foto que falta o que no se pudo ensenar viaja sin version, y decide la base`, async () => {

@@ -31,7 +31,7 @@ const SIGNED_URL_TTL_SECONDS = 60 * 30; // 30 min — long enough to review, sho
  * Strip any "/storage/v1/object/.../verification-documents/" prefix to get
  * the bucket-relative path.
  *
- * vicino_guard.verificacion_con_estas_fotos (20261226000200) hace la misma
+ * vicino_guard.verificacion_con_estas_fotos (20261228000600) hace la misma
  * cuenta para comparar el archivo que se enseno: si cambia una, cambia la otra.
  */
 function extractStoragePath(stored: string): string {
@@ -245,7 +245,8 @@ export default async function VerificationsPage() {
       // Con lo que se decide: de cada foto, la ruta guardada y la version del
       // archivo. Sin version va la que no se pudo ensenar o comprobar, y asi no
       // se puede aprobar (20261226000200). La version se lee antes de que el
-      // navegador pida la imagen: si el archivo cambia despues, ya no cuadra.
+      // navegador pida la imagen: si el archivo cambia despues, ya no cuadra. El
+      // tipo y la universidad van como estan guardados (20261228000600).
       const mostrada = (ruta: string | null, url: string | null, i: number) => {
         const version = url ? versiones?.[i] : null;
         return { ruta, version: version ? new Date(version).toISOString() : null };
@@ -254,6 +255,8 @@ export default async function VerificationsPage() {
         selfie: mostrada(v.selfie_url, selfieUrl, 0),
         frente: mostrada(v.ine_front_url, ineFrontUrl, 1),
         reverso: mostrada(v.ine_back_url, ineBackUrl, 2),
+        tipo: v.document_type,
+        universidad: v.university_name,
       };
       const analisis = estadoDelAnalisis({
         hayAnalisis: !!v.ai_analysis_raw,

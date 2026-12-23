@@ -12,7 +12,7 @@
 //   pnpm exec tsx scripts/test-decidir-verificacion-con-fotos-sql.ts
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { approveVerificationSchema, type FotosMostradas } from "../packages/shared/src/validators/admin";
+import { approveVerificationSchema } from "../packages/shared/src/validators/admin";
 import { comoUsuario, darRol, nuevoPerfil } from "./lib/pglite-comunidades";
 import {
   aplicar, bitacora, crearBaseModeracion, crearMarcador, deshaciendo, estado, rechaza, revertir,
@@ -39,7 +39,7 @@ const SUBIDA = "2026-12-23T18:00:00.123999Z";
 const VERSION = "2026-12-23T18:00:00.123Z";
 
 const COLUMNA = { selfie: "selfie_url", frente: "ine_front_url", reverso: "ine_back_url" } as const;
-type Ranura = keyof FotosMostradas;
+type Ranura = keyof typeof COLUMNA;
 const RANURAS = Object.keys(COLUMNA) as Ranura[];
 
 async function main() {
@@ -69,8 +69,10 @@ async function main() {
     /** Una solicitud con sus tres archivos, y sus fotos con la forma que acepta la accion del panel. */
     const nueva = async (dueno: string, status: string | null = "pending") => {
       const foto = (ranura: Ranura) => ({ ruta: `${dueno}/${ranura}-${randomUUID()}`, version: VERSION });
-      const fotos = approveVerificationSchema.shape.fotos.parse(Object.fromEntries(RANURAS.map((r) => [r, foto(r)])));
-      for (const { ruta } of Object.values(fotos)) await subir(String(ruta));
+      const fotos = approveVerificationSchema.shape.fotos.parse({
+        ...Object.fromEntries(RANURAS.map((r) => [r, foto(r)])), tipo: "INE", universidad: null,
+      });
+      for (const ranura of RANURAS) await subir(String(fotos[ranura].ruta));
       const { rows } = await db.query<{ id: string }>(
         `insert into public.seller_verification (user_id, status, document_type, selfie_url, ine_front_url, ine_back_url, submitted_at)
          values ($1, $2::public.verification_status, 'INE', $3, $4, $5, now()) returning id`,

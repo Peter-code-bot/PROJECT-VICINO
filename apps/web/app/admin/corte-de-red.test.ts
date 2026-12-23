@@ -150,7 +150,11 @@ for (const { nombre, archivo, componente, accion, rechazo, motivo, exito, hecho 
 
 const CANAL = { canalId: "canal", activo: true, etiqueta: "Ana" };
 const foto = (nombre: string) => ({ ruta: `u/${nombre}`, version: "2026-12-23T18:00:00.123Z" });
-const VERIFICACION = { id: "v", userId: "u", fotos: { selfie: foto("selfie"), frente: foto("frente"), reverso: foto("reverso") } };
+const DATOS = { tipo: "INE", universidad: null };
+const VERIFICACION = {
+  id: "v", userId: "u",
+  fotos: { selfie: foto("selfie"), frente: foto("frente"), reverso: foto("reverso"), ...DATOS },
+};
 for (const [boton, archivo, componente, props, accion] of [
   ["Aprobar", "verifications/verification-actions.tsx", "VerificationActions", VERIFICACION, "approveVerification"],
   ["Verificar organizador", "comunidades/verificar-boton.tsx", "VerificarBoton", { communityId: "c", verificada: false }, "verificarComunidad"],
@@ -188,8 +192,8 @@ test("rechazar una verificacion: si la llamada se corta, el motivo escrito sigue
   assert.deepEqual(pantalla.campos().map((campo) => campo.value), ["La foto no se lee"]);
 });
 
-test("decidir una verificacion: van las fotos de la tarjeta y, si ya son otras, lo dice ahi con que recargar", async () => {
-  const motivo = "Las fotos cambiaron. Recarga la página para verlas.";
+test("decidir una verificacion: va lo que ensena la tarjeta y, si ya es otra cosa, lo dice ahi con que recargar", async () => {
+  const motivo = "Los datos de esta solicitud cambiaron. Recarga la página para ver los nuevos.";
   const pedidas: unknown[][] = [];
   const respuestas: object[] = [{ error: motivo }, { error: motivo }, { success: true }];
   const decidir = async (...datos: unknown[]) => respuestas[pedidas.push(datos) - 1];
@@ -219,17 +223,17 @@ test("decidir una verificacion: van las fotos de la tarjeta y, si ya son otras, 
   assert.ok(!pantalla.texto().includes(motivo), "el aviso de antes se quita");
 });
 
-test("decidir una verificacion: si la pagina se refresca con otras fotos, van las que la tarjeta enseno al abrirse", async () => {
+test("decidir una verificacion: si la pagina se refresca con otros datos, van los que la tarjeta enseno al abrirse", async () => {
   const pedidas: unknown[][] = [];
   const decidir = async (...datos: unknown[]) => {
     pedidas.push(datos);
-    return { error: "Las fotos cambiaron. Recarga la página para verlas." };
+    return { error: "Los datos de esta solicitud cambiaron. Recarga la página para ver los nuevos." };
   };
   const props = { ...VERIFICACION };
   const pantalla = await abrir("verifications/verification-actions.tsx", "VerificationActions", props, {
     approveVerification: decidir, rejectVerification: decidir,
   });
-  props.fotos = { selfie: foto("otra-selfie"), frente: foto("otro-frente"), reverso: foto("otro-reverso") };
+  props.fotos = { selfie: foto("otra-selfie"), frente: foto("otro-frente"), reverso: foto("otro-reverso"), ...DATOS };
 
   await pantalla.tocar("Aprobar");
   await pantalla.tocar("Rechazar");

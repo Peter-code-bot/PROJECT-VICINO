@@ -46,20 +46,41 @@ export const markAuthorityNotifiedSchema = z.object({
 });
 
 const FALTAN_LAS_FOTOS = "Faltan las fotos de la solicitud. Recarga la página.";
+const FALTAN_LOS_DATOS = "Faltan datos de la solicitud. Recarga la página.";
+const DATO_DEMASIADO_LARGO =
+  "Esa solicitud trae un dato demasiado largo y no se puede decidir desde aquí. Hay que corregirla en la base.";
+
+/**
+ * El tope que la base pone a cada texto de una solicitud pendiente (20261228000600). Allá
+ * son bytes y aquí letras, que nunca son más: lo que la base guarda se puede decidir.
+ */
+const LARGO_MAXIMO = 2048;
+
+/** Un texto tal como está guardado en la solicitud; null si no lo trae. */
+const textoGuardado = (siFalta: string) =>
+  z.string(siFalta).max(LARGO_MAXIMO, DATO_DEMASIADO_LARGO).nullable();
 
 const fotoMostradaSchema = z.object(
   {
-    /** La ruta tal como está guardada en la solicitud; null si no trae esa foto. */
-    ruta: z.string(FALTAN_LAS_FOTOS).nullable(),
+    ruta: textoGuardado(FALTAN_LAS_FOTOS),
     /** updated_at del archivo en Storage; null si no se pudo enseñar o comprobar. */
     version: z.iso.datetime({ offset: true, error: FALTAN_LAS_FOTOS }).nullable(),
   },
   FALTAN_LAS_FOTOS,
 );
 
-/** Las tres fotos que el panel enseñó de una verificación. La base las compara antes de decidir. */
+/**
+ * Lo que el panel enseñó de una verificación: las tres fotos, el tipo de documento y la
+ * universidad. La base lo compara antes de decidir.
+ */
 const fotosMostradasSchema = z.object(
-  { selfie: fotoMostradaSchema, frente: fotoMostradaSchema, reverso: fotoMostradaSchema },
+  {
+    selfie: fotoMostradaSchema,
+    frente: fotoMostradaSchema,
+    reverso: fotoMostradaSchema,
+    tipo: textoGuardado(FALTAN_LOS_DATOS),
+    universidad: textoGuardado(FALTAN_LOS_DATOS),
+  },
   FALTAN_LAS_FOTOS,
 );
 
