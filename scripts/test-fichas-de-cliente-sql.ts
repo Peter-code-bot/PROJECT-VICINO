@@ -16,6 +16,13 @@ const leer = async (ruta: string) => (await readFile(path.join(root, ruta), "utf
 const sinTransaccion = (sql: string) => sql.replace(/^\s*(BEGIN|COMMIT);\s*$/gm, "");
 const MIGRACION = "supabase/migrations/20261226000100_fichas_de_cliente.sql";
 const REVERSION = "docs/rollback/20261226000100_fichas_de_cliente_rollback.sql";
+const NOMBRE_PUBLICO = "supabase/migrations/20261003213000_identidad_publica_modo_tienda.sql";
+const tramo = (texto: string, desde: string, hasta: string) => {
+  const i = texto.indexOf(desde);
+  const j = texto.indexOf(hasta, i);
+  assert.ok(i >= 0 && j >= 0, `no esta en la migracion: ${desde}`);
+  return texto.slice(i, j + hasta.length);
+};
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const VENDE = id(1), CLIENTE = id(2), OTRO_CLIENTE = id(3), EXTRANO = id(4);
@@ -60,13 +67,14 @@ before(async () => {
     CREATE SCHEMA cron; CREATE TABLE cron.job (jobname text PRIMARY KEY, schedule text, command text);
     CREATE FUNCTION cron.schedule(a text, b text, c text) RETURNS bigint LANGUAGE sql AS $$ INSERT INTO cron.job VALUES (a, b, c); SELECT 1::bigint $$;
     CREATE FUNCTION cron.unschedule(a text) RETURNS boolean LANGUAGE sql AS $$ DELETE FROM cron.job WHERE jobname = a; SELECT true $$;
-    CREATE TABLE public.profiles (id uuid PRIMARY KEY, nombre text);
+    CREATE TABLE public.profiles (id uuid PRIMARY KEY, nombre text, es_vendedor boolean, seller_type text, nombre_negocio text);
     CREATE TABLE public.chats (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       comprador_id uuid REFERENCES public.profiles ON DELETE CASCADE, vendedor_id uuid REFERENCES public.profiles ON DELETE CASCADE);
     ALTER TABLE public.chats ENABLE ROW LEVEL SECURITY;
     CREATE POLICY participantes ON public.chats FOR SELECT USING (auth.uid() IN (comprador_id, vendedor_id));
     CREATE TABLE public.user_blocks (blocker_id uuid, blocked_id uuid);
     CREATE TABLE public.notifications (user_id uuid REFERENCES public.profiles ON DELETE CASCADE, tipo text, titulo text, mensaje text, data jsonb);`);
+  await db.exec(tramo(await leer(NOMBRE_PUBLICO), "CREATE OR REPLACE FUNCTION public.profile_public_name(", "TO anon, authenticated, service_role;"));
   await db.exec(`BEGIN; ${await leer(MIGRACION)} COMMIT;`);
 });
 after(() => db.close());
@@ -116,11 +124,19 @@ test("el recordatorio vencido avisa una sola vez, a quien vende, y se quita; las
   assert.equal(await avisar(), 2);
   assert.deepEqual(await avisos(), [
     { user_id: VENDE, tipo: "recordatorio_cliente", titulo: "Recordatorio: Ana", mensaje: "Preguntarle por el pedido", data: { chat_id: id(21) } },
-    { user_id: VENDE, tipo: "recordatorio_cliente", titulo: "Recordatorio: un cliente", mensaje: "Pediste que te recordáramos escribirle.", data: { chat_id: id(22) } },
+    { user_id: VENDE, tipo: "recordatorio_cliente", titulo: "Recordatorio: Usuario", mensaje: "Pediste que te recordáramos escribirle.", data: { chat_id: id(22) } },
   ]);
   assert.equal(await avisar(), 0);
   assert.deepEqual(await como(VENDE, `SELECT etiquetas, recordar_el, recordar_que FROM public.fichas_de_cliente WHERE cliente_id = '${CLIENTE}'`),
     [{ etiquetas: ["Mayoreo"], recordar_el: null, recordar_que: null }]);
+});
+
+test("el aviso nombra a quien compra como se ve en la app: a una tienda por su negocio, nunca por quien la lleva", async () => {
+  await db.exec(`UPDATE public.profiles SET es_vendedor = true, seller_type = 'business', nombre_negocio = 'Pan de Lupe' WHERE id = '${CLIENTE}'`);
+  await db.exec(`UPDATE public.profiles SET nombre = 'Beto', es_vendedor = true, seller_type = 'business', nombre_negocio = ' ' WHERE id = '${OTRO_CLIENTE}'`);
+  for (const cliente of [CLIENTE, OTRO_CLIENTE]) await guardar(VENDE, cliente, { el: "now()" });
+  assert.equal(await avisar(), 2);
+  assert.deepEqual((await avisos()).map((a) => a.titulo), ["Recordatorio: Pan de Lupe", "Recordatorio: Tienda"]);
 });
 
 test("el que falta por llegar no avisa, y con un bloqueo tampoco", async () => {

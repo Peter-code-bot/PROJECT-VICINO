@@ -12,6 +12,7 @@ type Cambio = { eventType: string; new: object };
 
 const nada = () => {};
 const Palomita = () => null;
+const HojaDeFicha = () => null;
 const PROPS: Props = {
   chatId: "c1",
   currentUserId: "u1",
@@ -32,7 +33,7 @@ const asentar = async () => {
  * La pantalla del chat con su envio y su tiempo real de verdad, y memoria entre una
  * vuelta y otra. `servidor` es lo que hay guardado: lo que trae cualquier relectura.
  */
-async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}, product: Props["product"] = null, vista?: object, rapidas: object[] = []) {
+async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}, product: Props["product"] = null, vista?: object, rapidas: object[] = [], quien: Partial<Props> = {}) {
   const borradas: string[] = [];
   const subidas: string[] = [];
   /** El id del mensaje al que se fue el foco. */
@@ -106,6 +107,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       sonner: { toast: { error: avisos } },
       ...(vista ? { "@/lib/chat/view-state": vista } : {}),
       "lucide-react": { Check: Palomita, CheckCheck: Palomita },
+      "./ficha-de-cliente": { BotonDeFicha: nada, HojaDeFicha },
       "../actions": { sendMessage: enviar, getMessagesBefore: nada },
       "@/hooks/use-infinite-cursor": {
         useInfiniteCursor: () => ({
@@ -175,7 +177,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
   const pintar = () => {
     turno = 0;
     efectos = [];
-    return ChatWindow({ ...PROPS, product, initialMessages: iniciales });
+    return ChatWindow({ ...PROPS, ...quien, product, initialMessages: iniciales });
   };
   const primera = pintar();
   const ponerRef = (props: Record<string, unknown> | undefined, nodo: object) => { (props?.ref as { current: unknown }).current = nodo; };
@@ -806,3 +808,13 @@ for (const [caso, tecla, queda] of [
     assert.deepEqual(enviados, []);
   });
 }
+
+test("la hoja de etiquetas nombra a quien compra como el chat: a una tienda, por su negocio", async () => {
+  const tienda = { ...PROPS.otherUser!, es_vendedor: true, seller_type: "business", nombre_negocio: "Pan de Lupe" };
+  for (const [otherUser, nombre] of [[tienda, "Pan de Lupe"], [PROPS.otherUser, "Ana"]] as const) {
+    const chat = await abrirChat(rechazado, [], undefined, null, undefined, [], { isBuyer: false, otherUser });
+    assert.deepEqual(buscarElementos(chat.pintar(), HojaDeFicha).map((hoja) => hoja.props?.nombre), [nombre]);
+  }
+  const comprando = await abrirChat(rechazado);
+  assert.equal(buscarElementos(comprando.pintar(), HojaDeFicha).length, 0, "quien compra no tiene esa hoja");
+});

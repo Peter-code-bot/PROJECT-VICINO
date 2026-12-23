@@ -84,7 +84,9 @@ DECLARE
   v_n     integer := 0;
 BEGIN
   FOR v_ficha IN
-    SELECT f.user_id, f.cliente_id, f.recordar_que, p.nombre
+    -- El nombre que esa persona muestra en la app: a una tienda se le nombra por su negocio, no por quien la lleva.
+    SELECT f.user_id, f.cliente_id, f.recordar_que,
+           public.profile_public_name(p.nombre, p.es_vendedor, p.seller_type, p.nombre_negocio) AS nombre
       FROM public.fichas_de_cliente f JOIN public.profiles p ON p.id = f.cliente_id
      WHERE f.recordar_el <= now()
      ORDER BY f.recordar_el
@@ -105,7 +107,7 @@ BEGIN
 
     INSERT INTO public.notifications (user_id, tipo, titulo, mensaje, data)
     VALUES (v_ficha.user_id, 'recordatorio_cliente',
-            'Recordatorio: ' || coalesce(nullif(left(btrim(v_ficha.nombre), 60), ''), 'un cliente'),
+            'Recordatorio: ' || left(v_ficha.nombre, 60),
             coalesce(v_ficha.recordar_que, 'Pediste que te recordáramos escribirle.'),
             jsonb_build_object('chat_id', v_chat));
     v_n := v_n + 1;

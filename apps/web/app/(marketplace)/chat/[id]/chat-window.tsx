@@ -1406,7 +1406,7 @@ export function ChatWindow({
       </div>
       </div>
       <HojaDeRespuestas respuestas={respuestas} />
-      {clienteId && <HojaDeFicha ficha={ficha} nombre={otherUser?.nombre ?? "este cliente"} />}
+      {clienteId && <HojaDeFicha ficha={ficha} nombre={nombreDelOtro} />}
       {!otraCuenta && (
         <ChatSalesHistoryDrawer
           open={showHistoryModal}
