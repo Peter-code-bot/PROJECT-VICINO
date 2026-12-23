@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { Button, Glass } from "glisse";
 import {
   ChevronLeft,
@@ -10,6 +11,7 @@ import {
   Eye,
   EyeOff,
   Flag,
+  QrCode,
   Share2,
   Trash2,
 } from "lucide-react";
@@ -21,6 +23,11 @@ import { ReportModal } from "@/components/moderation/report-modal";
 import { toggleProductStatus } from "@/app/(marketplace)/vender/actions";
 import { DeleteListingDialog } from "./delete-listing-dialog";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
+
+type HojaDeEnlace = typeof import("./enlace-y-qr").EnlaceYQr;
+
+/** Lo que tarda en decir «Abriendo»: con buena red la hoja llega antes y el aviso no parpadea. */
+const ESPERA_ANTES_DE_AVISAR_MS = 300;
 
 interface GalleryTopBarProps {
   productId: string;
@@ -57,6 +64,10 @@ export function GalleryTopBar({
   const searchParams = useSearchParams();
   const [reportOpen, setReportOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // Solo la usa quien vende, y solo si la abre: su codigo se baja al tocarla, no con la ficha.
+  const [EnlaceYQr, setEnlaceYQr] = useState<HojaDeEnlace | null>(null);
+  const [enlaceAbierto, setEnlaceAbierto] = useState(false);
+  const bajandoEnlace = useRef(false);
   const [statusPending, startStatusTransition] = useTransition();
   const togglingStatus = useRef(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -112,6 +123,26 @@ export function GalleryTopBar({
     }
   }
 
+  /** Con next/dynamic, si el archivo no llegaba se caia la ficha entera: aqui se dice, y se puede volver a tocar. */
+  async function abrirEnlaceYQr() {
+    if (bajandoEnlace.current) return;
+    if (EnlaceYQr) return setEnlaceAbierto(true);
+    bajandoEnlace.current = true;
+    let aviso: string | number | undefined;
+    const espera = setTimeout(() => { aviso = toast.loading("Abriendo enlace y QR…"); }, ESPERA_ANTES_DE_AVISAR_MS);
+    try {
+      const hoja = await import("./enlace-y-qr");
+      setEnlaceYQr(() => hoja.EnlaceYQr);
+      setEnlaceAbierto(true);
+      if (aviso !== undefined) toast.dismiss(aviso);
+    } catch {
+      toast.error("No se pudo abrir. Revisa tu conexión e inténtalo de nuevo.", { id: aviso });
+    } finally {
+      clearTimeout(espera);
+      bajandoEnlace.current = false;
+    }
+  }
+
   function volver() {
     if (isOwner && searchParams.get("from") === "publication") {
       router.replace("/perfil?tab=products");
@@ -152,6 +183,12 @@ export function GalleryTopBar({
           label: "Compartir",
           icon: <Share2 aria-hidden="true" />,
           onSelect: () => void handleShare(),
+        },
+        {
+          label: "Enlace y QR",
+          icon: <QrCode aria-hidden="true" />,
+          onSelect: () => void abrirEnlaceYQr(),
+          afterClose: true,
         },
         {
           label: "Eliminar publicación",
@@ -221,14 +258,22 @@ export function GalleryTopBar({
 
       {isOwner && <DeleteListingDialog productId={productId} open={deleteOpen} onOpenChange={setDeleteOpen} triggerRef={menuTriggerRef} />}
 
-      {isOwner ? null : (
+      {/* Las dos hojas se pintan en body: esta barra cuelga de la franja fija de la ficha (sticky z-30), que encierra
+          la capa de lo que lleva dentro, y los botones de abajo (sticky-cta) les quedaban encima. */}
+      {isOwner && EnlaceYQr && createPortal(
+        <EnlaceYQr open={enlaceAbierto} onClose={() => setEnlaceAbierto(false)} estatus={estatus} />,
+        document.body,
+      )}
+
+      {!isOwner && reportOpen && createPortal(
         <ReportModal
-          open={reportOpen}
+          open
           onClose={() => setReportOpen(false)}
           targetType="listing"
           targetId={productId}
           targetLabel={productTitle}
-        />
+        />,
+        document.body,
       )}
     </>
   );
