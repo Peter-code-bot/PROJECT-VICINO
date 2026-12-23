@@ -131,9 +131,10 @@ const sellLinkBundle = await esbuild.build({
               };
 
               const handleClick = (e) => {
-                e.preventDefault();
                 window.__linkClickEvents = (window.__linkClickEvents || 0) + 1;
+                // Como Next: primero el onClick de quien lo usa y despues se cancela.
                 if (onClick) onClick(e);
+                e.preventDefault();
 
                 let prevented = false;
                 const fakeNavEvent = {

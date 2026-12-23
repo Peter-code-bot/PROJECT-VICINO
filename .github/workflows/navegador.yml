@@ -124,7 +124,7 @@ jobs:
               scripts/test-s11-preview-browser.ts
               scripts/test-request-browser.ts
               scripts/verify-publicacion-perfil.mjs
-          - grupo: mapa y vistas previas
+          - grupo: mapa, cuentas y bandeja
             compilar: false
             guiones: |
               scripts/test-mapa-temprano-browser.ts
@@ -139,27 +139,31 @@ jobs:
               scripts/test-community-ui.ts
               scripts/test-sell-prefetch.mjs
               apps/web/scripts/test-product-media-image.mjs
-          - grupo: chat, cuentas y alta
-            compilar: true
-            guiones: |
               scripts/test-bandeja-unificada-browser.ts
-              scripts/test-chat-de-otra-cuenta-browser.ts
-              scripts/test-chat-de-otra-cuenta-sesion-browser.ts
-              scripts/test-s04a-browser.ts
               scripts/test-visible-chat-read-browser.ts
               scripts/test-venta-chat-ui.mjs
               scripts/test-cuentas-ui.mjs
               scripts/test-borrar-cuenta-ui.mjs
               scripts/test-confirmacion-cuenta-ui.mjs
-              scripts/test-historial-responsive.mjs
-              scripts/test-onboarding-ui.mjs
               scripts/test-onboarding-vendedor.ts
               scripts/test-onboarding-next-navigation.mjs
               scripts/test-challenger2-adversarial.mjs
+          - grupo: chat, compras y alta
+            compilar: true
+            historia: true
+            guiones: |
+              scripts/test-chat-de-otra-cuenta-browser.ts
+              scripts/test-chat-de-otra-cuenta-sesion-browser.ts
+              scripts/test-s04a-browser.ts
+              scripts/test-historial-responsive.mjs
+              scripts/test-onboarding-ui.mjs
               scripts/test-plan-20260929.mjs
               scripts/test-challenger2-next-integration.mjs
     steps:
+      # Un guion compara el chat con dos versiones viejas, y las lee de la historia.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ matrix.historia && '0' || '1' }}
 
       - uses: pnpm/action-setup@v4
 
