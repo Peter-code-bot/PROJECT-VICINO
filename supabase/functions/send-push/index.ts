@@ -9,6 +9,7 @@ import {
   leerTelefonos,
   yaSuenaPorOtroLado,
 } from "./avisos.ts";
+import { conReintentos } from "./reintentos.ts";
 import { textoDelAviso } from "./textos.ts";
 
 const corsHeaders = {
@@ -63,6 +64,10 @@ const GRUPOS_DE_PREFERENCIA: Record<string, string> = {
   sale_confirmations: "ventas",
   notifications: "ventas",
 };
+
+/** Lo mas que tarda el envio con sus reintentos, y lo que se le guarda a FCM si Google se atora. */
+const TOPE_DE_ENVIO_MS = 10_000;
+const RESERVA_PARA_FCM_MS = 3_000;
 
 serve(async (req) => {
   // Manejar solicitudes CORS (preflight)
@@ -276,8 +281,9 @@ serve(async (req) => {
     // El globo con los pendientes reales se cuenta en paralelo con el token de
     // Google; si el conteo falla, null y el globo no se toca (avisos.ts). El
     // nombre y el producto se leen aqui, cuando ya se sabe que el aviso sale.
+    const limite = performance.now() + TOPE_DE_ENVIO_MS;
     const [token, badge, texto] = await Promise.all([
-      getGoogleAccessToken(serviceAccount),
+      getGoogleAccessToken(serviceAccount, limite - RESERVA_PARA_FCM_MS),
       contarNoLeidos(supabase, receiverId),
       textoDelAviso(supabase, payload.table, payload.record),
     ]);
@@ -295,16 +301,20 @@ serve(async (req) => {
           url: pushUrl,
           recordId: targetId
         },
+        // El id del hecho como etiqueta: si FCM recibio el primero pero no
+        // contesto, el reenvio ocupa su lugar en la pantalla, no se suma.
         android: {
           priority: 'high',
           notification: {
             channel_id: 'default',
+            tag: targetId,
           },
         },
         apns: {
           headers: {
             'apns-priority': '10',
             'apns-push-type': 'alert',
+            'apns-collapse-id': targetId,
           },
           payload: {
             // Antes badge: 1 fijo: el icono decia 1 aunque hubiera 5 pendientes.
@@ -314,14 +324,17 @@ serve(async (req) => {
       }
     });
 
-    const envios = await avisarTelefonos(supabase, receiverId, telefonos, (telefono) => fetch(fcmUrl, {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(fcmPayload(telefono)),
-    }));
+    // Cada telefono reintenta por su cuenta: al que ya le entro no se le repite.
+    const envios = await avisarTelefonos(supabase, receiverId, telefonos, (telefono) =>
+      conReintentos((signal) => fetch(fcmUrl, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(fcmPayload(telefono)),
+        signal,
+      }), limite));
 
     // Un 500 no repite el aviso (pg_net llama una sola vez): deja el fallo a la vista.
     if (envios.includes("fallo")) throw new Error("FCM request failed");
@@ -346,7 +359,7 @@ serve(async (req) => {
 });
 
 // Helper para generar el Access Token OAuth2 para Firebase en Deno
-async function getGoogleAccessToken(serviceAccount: any) {
+async function getGoogleAccessToken(serviceAccount: any, limite: number) {
     // Implementación usando Web Crypto API pura en Deno para crear el JWT de Google
     const header = {
         alg: "RS256",
@@ -404,13 +417,14 @@ async function getGoogleAccessToken(serviceAccount: any) {
     const jwt = `${unsignedToken}.${signedBase64}`;
     
     // Solicitar el access_token
-    const res = await fetch("https://oauth2.googleapis.com/token", {
+    const res = await conReintentos((signal) => fetch("https://oauth2.googleapis.com/token", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`
-    });
+        body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`,
+        signal,
+    }), limite);
     
     const data = await res.json();
-    if (data.error) throw new Error(data.error_description || data.error);
+    if (!data.access_token) throw new Error(data.error_description || data.error || `Google token: ${res.status}`);
     return data.access_token;
 }

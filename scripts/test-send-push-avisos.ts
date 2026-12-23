@@ -179,13 +179,17 @@ const empaquetada: Promise<string> = esbuild.build({
   bundle: true, platform: "node", format: "cjs", write: false,
 }).then(({ outputFiles: [{ text }] }: { outputFiles: { text: string }[] }) => text);
 
+/** Lo que contesta un servicio la primera vez, la segunda...; null es que no contesta. */
+type Contesta = (vez: number) => Response | null;
+
 /** Un mensaje nuevo de "comprador" para "vendedor", o lo que mande el disparador, por la funcion entera. */
 async function mensajeNuevo(
   telefonos: Resp,
-  fcm: (token: string) => Response,
+  fcm: (token: string, vez: number) => Response | null,
   evento: object = MENSAJE,
   quiere: Quiere = () => true,
   tablas: Parameters<typeof dbFalsa>[0] = {},
+  google: Contesta = () => Response.json({ access_token: "a" }),
 ) {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const entorno: Record<string, string> = {
@@ -202,22 +206,39 @@ async function mensajeNuevo(
   });
   db.quiere = quiere;
   const avisos: Record<string, any> = {};
-  const fetch = async (url: string, { body }: { body: string }) => {
-    if (url.startsWith("https://oauth2.googleapis.com/")) return Response.json({ access_token: "a" });
-    const { message } = JSON.parse(body);
-    avisos[message.token] = message;
-    return fcm(message.token);
+  /** Cada peticion que sale, en orden: "google" o el telefono, y lo que se le mando. */
+  const pedidas: { a: string; mensaje?: unknown }[] = [];
+  // El reloj solo avanza con las esperas y con quien no contesta, que se corta al cumplirse su plazo.
+  let ahora = 0;
+  const reloj = {
+    performance: { now: () => ahora },
+    AbortSignal: { timeout: (plazo: number) => ({ plazo }) },
+    setTimeout: (listo: () => void, ms: number) => { ahora += ms; queueMicrotask(listo); },
+  };
+  const fetch = async (url: string, { body, signal }: { body: string; signal?: { plazo: number } }) => {
+    const mensaje = url.startsWith("https://oauth2.googleapis.com/") ? undefined : JSON.parse(body).message;
+    const a = mensaje?.token ?? "google";
+    pedidas.push({ a, mensaje });
+    const vez = pedidas.filter((p) => p.a === a).length;
+    if (mensaje) avisos[a] = mensaje;
+    const respuesta = mensaje ? fcm(a, vez) : google(vez);
+    if (respuesta) return respuesta;
+    assert.ok(signal, "una peticion sin plazo se queda esperando para siempre");
+    ahora += signal.plazo;
+    throw new DOMException("no contesto", "TimeoutError");
   };
   let atender = async (_: Request): Promise<Response> => { throw new Error("la funcion no llamo a serve()"); };
   const remotos = { serve: (fn: typeof atender) => { atender = fn; }, createClient: () => db };
-  new Function("require", "module", "Deno", "fetch", await empaquetada)(
-    () => remotos, { exports: {} }, { env: { get: (nombre: string) => entorno[nombre] } }, fetch);
+  new Function("require", "module", "Deno", "fetch", ...Object.keys(reloj), await empaquetada)(
+    () => remotos, { exports: {} }, { env: { get: (nombre: string) => entorno[nombre] } }, fetch, ...Object.values(reloj));
   const respuesta = await atender(new Request("https://x.test", {
     method: "POST",
     headers: { authorization: "Bearer secreto" },
     body: JSON.stringify({ type: "INSERT", ...evento }),
   }));
-  return { status: respuesta.status, cuerpo: await respuesta.json(), avisos, llamadas: db.llamadas, preguntas: db.preguntas };
+  return {
+    status: respuesta.status, cuerpo: await respuesta.json(), avisos, pedidas, tardo: ahora, llamadas: db.llamadas, preguntas: db.preguntas,
+  };
 }
 
 test("la funcion avisa a todos los telefonos de quien recibe y quita el que ya no existe", async () => {
@@ -454,6 +475,78 @@ test("el mensaje de la cita nueva se reconoce por el texto que compone la app", 
   const avisar = acciones.slice(acciones.indexOf("export async function avisarCitaEnChat("), acciones.indexOf("export async function markAsRead("));
   assert.ok(avisar.includes(`\`${CITA_EN_EL_CHAT}\${params.tituloProducto}"`), "cambio el texto de avisarCitaEnChat");
   assert.match(avisar, /guardarMensaje\(\{[^}]*\btexto, avisoAutomatico: true \}\)/);
+});
+
+const caido = (status: number) => new Response("{}", { status });
+/** Cuantas veces se le pidio a cada uno. */
+const veces = (pedidas: { a: string }[]) => pedidas.reduce<Record<string, number>>((n, { a }) => ({ ...n, [a]: (n[a] ?? 0) + 1 }), {});
+
+test("un fallo pasajero se reintenta, y solo en el telefono que fallo", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { status, cuerpo, pedidas } = await mensajeNuevo(
+    { data: ["bien", "mudo", "saturado", "tropieza"].map((token) => ({ token })) },
+    (token, vez) => {
+      if (token === "mudo" && vez === 1) return null;
+      if (token === "saturado" && vez === 1) return caido(429);
+      if (token === "tropieza" && vez <= 2) return caido(vez === 1 ? 500 : 503);
+      return bien();
+    },
+  );
+  assert.deepEqual([status, cuerpo.success], [200, true]);
+  assert.deepEqual(veces(pedidas), { google: 1, bien: 1, mudo: 2, saturado: 2, tropieza: 3 });
+});
+
+test("el reenvio es el mismo aviso: si el primero si entro, el telefono lo cambia por el segundo", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { pedidas } = await mensajeNuevo(unTelefono, (_, vez) => vez === 1 ? null : bien());
+  const [primero, segundo] = pedidas.filter((p) => p.a === "t1").map((p) => p.mensaje as any);
+  assert.deepEqual(segundo, primero);
+  assert.equal(primero.android.notification.tag, "m1");
+  assert.equal(primero.apns.headers["apns-collapse-id"], "m1");
+  // Dos avisos distintos no se tapan.
+  const otro = await mensajeNuevo(unTelefono, bien, { ...MENSAJE, record: { ...MENSAJE.record, id: "m2" } });
+  assert.deepEqual([otro.avisos.t1.android.notification.tag, otro.avisos.t1.apns.headers["apns-collapse-id"]], ["m2", "m2"]);
+});
+
+test("tras dos reintentos el fallo se ve; lo que no es pasajero no se repite", async (t) => {
+  for (const metodo of ["warn", "error"] as const) t.mock.method(console, metodo, () => {});
+  for (const [fcm, status, cuantas] of [
+    [() => caido(503), 500, 3],
+    [() => null, 500, 3],
+    [() => caido(400), 500, 1],
+    [() => new Response(FCM_UNREGISTERED, { status: 404 }), 200, 1],
+    [(_: string, vez: number) => vez === 1 ? caido(503) : new Response(FCM_UNREGISTERED, { status: 404 }), 200, 2],
+  ] as const) {
+    const { pedidas, llamadas, ...respuesta } = await mensajeNuevo(unTelefono, fcm);
+    assert.deepEqual([respuesta.status, veces(pedidas).t1], [status, cuantas]);
+    const quitados = llamadas.filter((l) => l.filtros[0] === "borrar");
+    assert.equal(quitados.length, status === 200 ? 1 : 0, "solo se quita el telefono que ya no existe");
+  }
+});
+
+test("el permiso de Google tambien se reintenta, y sin el no se manda nada", async (t) => {
+  for (const metodo of ["warn", "error"] as const) t.mock.method(console, metodo, () => {});
+  const permiso = () => Response.json({ access_token: "a" });
+  const casos: Array<[Contesta, number, Record<string, number>]> = [
+    [(vez) => vez === 1 ? caido(503) : permiso(), 200, { google: 2, t1: 1 }],
+    [(vez) => vez <= 2 ? null : permiso(), 500, { google: 2 }], // el tercero ya no cabe
+    [() => caido(500), 500, { google: 3 }],
+    [() => Response.json({ error: "invalid_grant" }, { status: 400 }), 500, { google: 1 }],
+  ];
+  for (const [google, status, cuantas] of casos) {
+    const respuesta = await mensajeNuevo(unTelefono, bien, MENSAJE, undefined, {}, google);
+    assert.deepEqual([respuesta.status, veces(respuesta.pedidas)], [status, cuantas]);
+  }
+});
+
+test("con los servicios colgados todo termina antes de 10 segundos", async (t) => {
+  for (const metodo of ["warn", "error"] as const) t.mock.method(console, metodo, () => {});
+  const permiso = () => Response.json({ access_token: "a" });
+  for (const google of [() => null, (vez: number) => vez === 1 ? null : permiso(), (vez: number) => vez === 1 ? caido(503) : permiso(), permiso] as Contesta[]) {
+    const { status, tardo } = await mensajeNuevo(unTelefono, () => null, MENSAJE, undefined, {}, google);
+    assert.equal(status, 500);
+    assert.ok(tardo > 0 && tardo <= 10_000, `${tardo} ms`);
+  }
 });
 
 test("ningun token llega a los registros", async (t) => {
