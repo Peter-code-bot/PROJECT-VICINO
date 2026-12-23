@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { User, Shield, Bell, Stamp, CreditCard } from "lucide-react";
+import { User, UserX, Shield, Bell, Stamp, CreditCard } from "lucide-react";
 import { pagosHabilitado } from "@/lib/pagos/flag";
 import { LogoutSection } from "./logout-section";
 import { DeleteAccountSection } from "./delete-account-section";
@@ -81,6 +81,13 @@ export default async function ConfiguracionPage({ searchParams }: ConfiguracionP
               <span className="flex-1">Cobros con tarjeta</span>
             </Link>
           )}
+          <Link
+            href="/configuracion/bloqueados"
+            className="flex items-center gap-3 px-4 py-3 text-sm text-[color:var(--fg)] transition-colors shadow-[inset_0_-1px_0_0_var(--border)] hover:bg-[color:var(--bg-elev-2)]/60"
+          >
+            <UserX className="h-4 w-4 shrink-0 text-[color:var(--fg)]" />
+            <span className="flex-1">Personas bloqueadas</span>
+          </Link>
           <Link
             href="/privacidad"
             className="flex items-center gap-3 px-4 py-3 text-sm text-[color:var(--fg)] transition-colors hover:bg-[color:var(--bg-elev-2)]/60"

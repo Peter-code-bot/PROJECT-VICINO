@@ -50,13 +50,14 @@ async function pestana() {
       "./confirmar-entrada": { ConfirmarEntrada: () => null },
     },
   });
+  const botones = (cambios: object = {}, solicitud: object = {}) => buscarPorProp(OffersList({
+    requestId: "s1", requestTitle: "Busco una bici", responses: [oferta(cambios)], isOwner: true, isOpen: true, userHasOffer: false, userId: YO, ...solicitud,
+  }), "data-interaccion-control", "aceptar_y_chatear");
   return {
-    entrada, vista, guardado, destinos,
+    entrada, vista, guardado, destinos, botones,
     /** El botón de la oferta, como lo ve quien publicó la solicitud. */
-    boton: (cambios: object = {}) => {
-      const [enlace] = buscarPorProp(OffersList({
-        requestId: "s1", requestTitle: "Busco una bici", responses: [oferta(cambios)], isOwner: true, isOpen: true, userHasOffer: false, userId: YO,
-      }), "data-interaccion-control", "aceptar_y_chatear");
+    boton: (cambios?: object, solicitud?: object) => {
+      const [enlace] = botones(cambios, solicitud);
       assert.ok(enlace, "la oferta tiene su botón");
       return enlace as unknown as { href: string; onClick: () => void; children: unknown; className: string };
     },
@@ -78,6 +79,12 @@ test("«Escribirle» abre el chat con la solicitud y la oferta ya escritas en la
   assert.doesNotMatch([...guardado.values()].join(), /bici/, "ni se guarda en el teléfono");
   assert.equal(await entrar(), "Hola, vi tu oferta de $1,250 MXN en mi solicitud «Busco una bici» y me interesa.");
   assert.deepEqual(destinos, [`/chat/${CHAT}`]);
+});
+
+test("«Escribirle» le sale a quien publicó la solicitud, también ya cerrada, y a nadie más", async () => {
+  const { boton, botones } = await pestana();
+  assert.equal(boton({}, { isOpen: false }).href, `/chat?seller=${QUIEN_OFERTA}`);
+  assert.deepEqual(botones({}, { isOwner: false }), []);
 });
 
 test("sin precio, la oferta se nombra por lo que dice, en una línea y recortado", async () => {
