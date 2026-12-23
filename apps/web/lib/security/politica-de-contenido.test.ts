@@ -60,15 +60,17 @@ async function cabeceras(nextConfig: NextConfig, ruta: string) {
   return (await unstable_getResponseFromNextConfig({ url: `${SITIO}${ruta}`, nextConfig })).headers;
 }
 
-async function politicaDe(...despliegue: Parameters<typeof configuracion>): Promise<Politica> {
-  const { nextConfig } = await configuracion(...despliegue);
-  const texto = (await cabeceras(nextConfig, "/")).get("content-security-policy") ?? "";
-  return new Map(
-    texto.split(";").map((trozo) => {
+const leerPolitica = (texto: string | null): Politica =>
+  new Map(
+    (texto ?? "").split(";").map((trozo) => {
       const [directiva = "", ...fuentes] = trozo.trim().split(/\s+/);
       return [directiva, fuentes];
     }),
   );
+
+async function politicaDe(...despliegue: Parameters<typeof configuracion>): Promise<Politica> {
+  const { nextConfig } = await configuracion(...despliegue);
+  return leerPolitica((await cabeceras(nextConfig, "/")).get("content-security-policy"));
 }
 
 /** No heredan de default-src: si faltan, el navegador no limita nada. */
@@ -97,6 +99,34 @@ test("la politica bloquea en toda ruta, sin que ninguna regla la pise", async ()
     const recibidas = await cabeceras(nextConfig, ruta);
     assert.equal(recibidas.get("content-security-policy"), esperada, ruta);
     assert.equal(recibidas.get("content-security-policy-report-only"), null, ruta);
+  }
+});
+
+test("las paginas de conectar. llevan una mas cerrada: su guion, su formulario y nada de otro sitio", async () => {
+  const { nextConfig } = await configuracion("production");
+  const CONECTAR = "https://conectar.vicinomarket.com";
+  for (const ruta of ["/conectar/instagram", "/conectar/messenger", "/conectar/whatsapp", "/conectar/listo", "/conectar/viaje.js"]) {
+    const recibidas = await cabeceras(nextConfig, ruta);
+    const politica = leerPolitica(recibidas.get("content-security-policy"));
+    assert.deepEqual(politica.get("default-src"), ["'none'"], ruta);
+    // Un guion escrito en la pagina, o por quien la abre, no corre.
+    assert.deepEqual(politica.get("script-src"), ["'self'"], ruta);
+    assert.deepEqual([politica.get("connect-src"), politica.get("form-action")], [["'self'"], ["'self'"]], ruta);
+    assert.deepEqual([politica.get("frame-ancestors"), politica.get("base-uri")], [["'none'"], ["'none'"]], ruta);
+    for (const [directiva, fuentes] of politica) {
+      for (const fuente of fuentes) assert.match(fuente, /^(?:'none'|'self'|data:|'unsafe-inline')$/, `${ruta}: ${directiva} ${fuente}`);
+    }
+    assert.equal(cabe(politica, "img-src", `${CONECTAR}/icons/icon-128.png`), false, ruta);
+    assert.equal(recibidas.get("x-robots-tag"), "noindex, nofollow", ruta);
+    assert.equal(recibidas.get("x-frame-options"), "DENY", ruta);
+    assert.match(recibidas.get("strict-transport-security") ?? "", /includeSubDomains/, ruta);
+  }
+  // Sin decir de donde viene. «Listo» si se lo dice a si misma: Safari 15 no tiene
+  // otra forma de saber que su formulario sale de esa pagina.
+  assert.equal((await cabeceras(nextConfig, "/conectar/instagram")).get("referrer-policy"), "no-referrer");
+  assert.equal((await cabeceras(nextConfig, "/conectar/listo")).get("referrer-policy"), "same-origin");
+  for (const ruta of ["/", "/conectarte", "/vender/redes", "/api/redes/meta/borrado"]) {
+    assert.match((await cabeceras(nextConfig, ruta)).get("content-security-policy") ?? "", /^default-src 'self'; /, ruta);
   }
 });
 

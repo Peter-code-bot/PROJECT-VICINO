@@ -195,6 +195,17 @@ export const COLUMNAS_REDACTADAS = {
   pagos_resolver_disputa: ["p_nota"],
   pagos_atender_alerta: ["p_nota"],
 
+  // Conectar una red desde «Mis redes». Los pases no llegan a la base, solo sus
+  // huellas; aun asi salen, porque con una se sigue un intento de punta a punta (y
+  // la del estado es la que va y vuelve de Meta). p_cuenta_id es la cuenta que la
+  // persona eligio, sin confirmar. Quedan la tienda, la red y donde empezo.
+  empezar_conexion_de_red: ["p_estado_hash", "p_inicio_hash"],
+  abrir_conexion_de_red: ["p_estado_hash", "p_navegador_hash", "p_inicio_hash"],
+  recibir_vuelta_de_red: ["p_estado_hash", "p_navegador_hash"],
+  cancelar_conexion_de_red: ["p_navegador_hash"],
+  ver_conexion_de_red: ["p_comprobante_hash"],
+  terminar_conexion_de_red: ["p_comprobante_hash", "p_cuenta_id"],
+
   // Bandeja de WhatsApp (PR #98). El cuerpo del webhook trae los mensajes, los
   // numeros y los nombres de perfil de los clientes del negocio; p_texto es lo
   // que el negocio les responde. El wamid de WhatsApp lleva codificado el numero

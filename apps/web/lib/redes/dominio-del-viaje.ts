@@ -73,6 +73,11 @@ export function origenDeVicino(host: string | null): string | null {
   return dominio === PREFIJO + LOCAL ? `http://${LOCAL}${puerto}` : null;
 }
 
+/** El dominio de una cookie que reciben los dos sitios. Undefined si no se puede: localhost y conectar.localhost no comparten. */
+export function dominioDeLosDos(host: string | null): string | undefined {
+  return partesDe(host).dominio === SITIO ? SITIO : undefined;
+}
+
 const ESCRIBE: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 function hostDelOrigen(origen: string | null): string | null {
@@ -102,4 +107,16 @@ export function escribeDesdeOtroSubdominio(
   if (suyo === null || suyo === host?.trim().toLowerCase()) return false;
   const { dominio } = partesDe(suyo);
   return dominio.endsWith(`.${SITIO}`) || dominio.endsWith(`.${LOCAL}`);
+}
+
+/**
+ * Una escritura que sale de una página del mismo dominio que la recibe. Aquí, al
+ * revés que arriba, lo que no dice de dónde viene no pasa: a las rutas del viaje
+ * solo las llama un navegador.
+ */
+export function vieneDeSuPagina(cabeceras: Headers): boolean {
+  const sitio = cabeceras.get("sec-fetch-site");
+  if (sitio) return sitio === "same-origin";
+  const suyo = hostDelOrigen(cabeceras.get("origin"));
+  return suyo !== null && suyo === cabeceras.get("host")?.trim().toLowerCase();
 }

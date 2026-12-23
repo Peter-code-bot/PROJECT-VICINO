@@ -25,6 +25,7 @@ import {
   origenDelViaje,
   origenDeVicino,
   RUTAS_DEL_VIAJE,
+  vieneDeSuPagina,
 } from "./dominio-del-viaje";
 
 const VICINO = "vicinomarket.com";
@@ -174,6 +175,28 @@ test("una escritura que viene de otro subdominio se frena, con cualquiera de las
     for (const metodo of ["POST", "PUT", "PATCH", "DELETE"]) assert.equal(seRechaza(caso, metodo), true, `${metodo} ${nombreDe(caso)}`);
     for (const metodo of ["GET", "HEAD", "OPTIONS"]) assert.equal(seRechaza(caso, metodo), false, `${metodo} ${nombreDe(caso)}`);
   }
+});
+
+test("en conectar. solo escribe su propia página, y tiene que decirlo", () => {
+  const enUnSafariViejo = { host: CONECTAR, origin: `https://${CONECTAR}` };
+  const propia = { ...enUnSafariViejo, "sec-fetch-site": "same-origin" };
+  for (const suya of [
+    propia,
+    enUnSafariViejo,
+    // Un formulario puede no decir de dónde sale aunque sea de la misma página.
+    { ...propia, origin: "null" },
+    { host: CONECTAR, "sec-fetch-site": "same-origin" },
+    { host: "conectar.localhost:3000", origin: "http://conectar.localhost:3000" },
+  ]) assert.equal(vieneDeSuPagina(new Headers(suya)), true, JSON.stringify(suya));
+  const ajenas: Array<Record<string, string>> = [
+    { host: CONECTAR },
+    { host: CONECTAR, origin: "null" },
+    { host: CONECTAR, origin: `https://${VICINO}` },
+    { host: CONECTAR, origin: "https://otro.example" },
+    { host: CONECTAR, origin: `https://${CONECTAR}:8443` },
+    ...["same-site", "cross-site", "none"].map((sitio) => ({ ...propia, "sec-fetch-site": sitio })),
+  ];
+  for (const ajena of ajenas) assert.equal(vieneDeSuPagina(new Headers(ajena)), false, JSON.stringify(ajena));
 });
 
 // ---------------------------------------------------------------------------

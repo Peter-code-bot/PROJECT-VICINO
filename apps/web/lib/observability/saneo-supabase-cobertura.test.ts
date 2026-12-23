@@ -191,6 +191,9 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "cambiar_estado_canal_meta",
   "eliminar_canal_meta",
   "marcar_leida_conversacion_meta",
+  // Conectar una red: el id del intento y un motivo de una lista cerrada. Las
+  // demas de «Mis redes» llevan huellas de pases y tienen su linea.
+  "fallar_conexion_de_red",
 ]);
 
 /**
