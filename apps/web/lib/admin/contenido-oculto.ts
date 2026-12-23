@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { publicProfileName, type ReportReason, type ReportTargetType } from "@vicino/shared";
 import { leerCuentasInternas } from "@/lib/admin/cuentas-internas";
+import { publicacionesConservadas } from "@/lib/admin/publicaciones-conservadas";
 import { otrasMitades, reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
 import { firmarAdjuntos, leerAdjuntos } from "@/lib/chat/attachments";
 import { textoHorario } from "@/lib/comunidades/eventos/vista-evento";
@@ -22,6 +23,8 @@ interface Leido {
   detalle: string;
   /** Tal como estan en la base. */
   fotos: string[];
+  /** Ya se elimino y se conserva: no se restaura. */
+  conservada?: boolean;
 }
 
 export interface Oculto extends Omit<Leido, "dueno" | "fotos"> {
@@ -152,6 +155,7 @@ const LECTORES: Record<ReportTargetType, Lector> = {
         `)
         .in("id", ids)
         .eq("is_hidden", true);
+      const { conservadas, error: errorConservadas } = await publicacionesConservadas(sesion, ids);
       const leidos = (data ?? []).map(({ id, author_id, cuerpo, imagenes, parent_post_id, autor, comunidad }) => ({
         id,
         dueno: author_id,
@@ -162,8 +166,9 @@ const LECTORES: Record<ReportTargetType, Lector> = {
           `Comunidad: ${comunidad?.nombre ?? "?"}`,
         ),
         fotos: leerImagenes(imagenes),
+        conservada: conservadas.has(id),
       }));
-      return { leidos, error };
+      return { leidos, error: error ?? errorConservadas };
     },
     firmar: firmarDeComunidad,
   },
@@ -272,12 +277,13 @@ export async function leerOcultos(
     fallo: false,
     alTope,
     reservados: cerrados.length - suyos.length,
-    ocultos: suyos.map(({ id, titulo, texto, detalle, fotos, motivos, cerradoAt }) => ({
+    ocultos: suyos.map(({ id, titulo, texto, detalle, fotos, conservada, motivos, cerradoAt }) => ({
       id,
       titulo,
       texto,
       detalle,
       fotos: fotos.map((foto) => (firmas ? (firmas.get(foto) ?? null) : foto)),
+      conservada,
       motivos,
       cerradoAt,
       seguridadInfantil: infantiles.has(id),

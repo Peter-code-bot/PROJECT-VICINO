@@ -132,6 +132,7 @@ async function cargarPagina(
       reales: [
         "@/lib/auth/require-admin-page",
         "@/lib/auth/require-admin-or-moderator-page",
+        "@/lib/admin/publicaciones-conservadas",
         "@/lib/admin/seguridad-infantil",
       ],
     },

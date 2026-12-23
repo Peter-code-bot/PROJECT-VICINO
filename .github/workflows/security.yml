@@ -506,6 +506,13 @@ jobs:
           pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
 
+      # Al eliminar una publicacion o un comentario de comunidad, lo que esta en
+      # revision por seguridad infantil se conserva oculto, y se termina de
+      # quitar al desestimar el ultimo de esos reportes. Corre sobre las
+      # migraciones reales, con su reversion.
+      - name: Eliminar una publicacion de comunidad en revision
+        run: pnpm exec tsx scripts/test-publicacion-de-comunidad-al-eliminar-sql.ts
+
       # PostgREST carga safeupdate: un UPDATE o DELETE sin WHERE dentro de una
       # funcion o trigger falla con 21000 para toda escritura que la dispare,
       # y el SQL Editor no lo ve. Lee la ultima definicion de cada funcion de

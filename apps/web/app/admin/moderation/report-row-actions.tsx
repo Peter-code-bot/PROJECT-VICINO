@@ -16,6 +16,7 @@ import {
   unhideCommunityPost,
   unhideCommunityEvent,
 } from "./actions";
+import { ConfirmarDialog } from "@/components/comunidades/confirmar-dialog";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import type { ReportTargetType } from "@vicino/shared";
 
@@ -27,8 +28,10 @@ interface ReportRowActionsProps {
   targetHidden?: boolean;
   /** Solo se muestra cuando targetType === 'user' y el actor es admin */
   isAdmin?: boolean;
-  /** Ese contenido tiene un reporte de seguridad infantil: oculto, solo lo restaura un admin */
+  /** Ese contenido tiene un reporte de seguridad infantil: lo decide un admin */
   seguridadInfantil?: boolean;
+  /** Ya se eliminó y se conserva por ese reporte: no se restaura, y desestimarlo lo borra */
+  conservada?: boolean;
 }
 
 type AccionSeguridad = "suspend" | "unsuspend" | null;
@@ -64,10 +67,12 @@ export function ReportRowActions({
   targetHidden = false,
   isAdmin = false,
   seguridadInfantil = false,
+  conservada = false,
 }: ReportRowActionsProps) {
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
   const [modalAccion, setModalAccion] = useState<AccionSeguridad>(null);
   const [clave, setClave] = useState("");
   const [claveError, setClaveError] = useState<string | null>(null);
@@ -128,9 +133,12 @@ export function ReportRowActions({
   const puedeOcultarAlResolver = !targetHidden && !(targetType === "user" && !isAdmin);
 
   const oculto = targetType !== "user" && targetHidden ? RESTAURAR[targetType] : null;
-  // Un moderador no lo restaura: la base no se lo permite. Tampoco lo cierra,
-  // ni resuelto ni desestimado: quedaria oculto algo que ya nadie va a revisar.
-  const loDecideUnAdmin = oculto !== null && seguridadInfantil && !isAdmin;
+  // Lo de seguridad infantil lo decide un admin. Quien no lo es solo puede ocultar
+  // lo que sigue a la vista: oculto, ni lo restaura ni lo cierra, porque quedaria
+  // oculto algo que ya nadie va a revisar.
+  const loDecideUnAdmin = targetType !== "user" && seguridadInfantil && !isAdmin;
+
+  const desestimar = () => handle(() => dismissReport(reportId), "Reporte desestimado");
 
   // Primero el contenido: si no se pudo restaurar, el reporte sigue abierto y
   // no se queda oculto algo que ya nadie va a revisar.
@@ -152,7 +160,7 @@ export function ReportRowActions({
             puedeOcultarAlResolver ? "Resuelto y ocultado" : "Reporte marcado como resuelto",
           )
         }
-        disabled={busy || pending || loDecideUnAdmin}
+        disabled={busy || pending || (loDecideUnAdmin && targetHidden)}
         className="px-2 py-1 rounded-md text-red-600 hover:bg-red-500/10 disabled:opacity-50"
       >
         {puedeOcultarAlResolver ? "Resolver y ocultar" : "Marcar resuelto"}
@@ -160,7 +168,7 @@ export function ReportRowActions({
 
       {/* Los reportes ocultan contenido solos (a los 3, o al primero de
           seguridad infantil); sin estos botones no se podria deshacer. */}
-      {oculto && !loDecideUnAdmin && (
+      {oculto && !loDecideUnAdmin && !conservada && (
         <>
           <button
             onClick={() => handle(() => oculto.restaurar(targetId), oculto.aviso)}
@@ -183,16 +191,33 @@ export function ReportRowActions({
 
       {loDecideUnAdmin ? (
         <span className="px-2 py-1 text-muted-foreground">
-          Reportado por seguridad infantil: lo decide un admin.
+          {targetHidden
+            ? "Reportado por seguridad infantil: lo decide un admin."
+            : "Reportado por seguridad infantil: puedes ocultarlo; lo demás lo decide un admin."}
         </span>
       ) : (
         <button
-          onClick={() => handle(() => dismissReport(reportId), "Reporte desestimado")}
+          onClick={() => (conservada ? setConfirmando(true) : desestimar())}
           disabled={busy || pending}
           className="px-2 py-1 rounded-md text-muted-foreground hover:bg-muted disabled:opacity-50"
         >
           Desestimar
         </button>
+      )}
+
+      {conservada && (
+        <ConfirmarDialog
+          open={confirmando}
+          onOpenChange={setConfirmando}
+          titulo="Desestimar el reporte"
+          cuerpo="Esto ya se eliminó de la comunidad y se conserva por el reporte. Si no le queda otro de seguridad infantil, se borra del todo y no se puede recuperar."
+          confirmar="Desestimar"
+          peligroso
+          onConfirmar={() => {
+            setConfirmando(false);
+            desestimar();
+          }}
+        />
       )}
 
       {targetType === "user" && isAdmin && (

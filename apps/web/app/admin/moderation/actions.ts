@@ -51,6 +51,10 @@ function mensajeErrorModeracion(
   if (error.message?.includes("seguridad infantil")) {
     return "Se reportó por seguridad infantil: lo decide un admin.";
   }
+  // Tampoco es un fallo: la publicación ya se eliminó y solo se conserva (20261223140000).
+  if (error.message?.includes("community_posts_eliminada_oculta")) {
+    return "Esta publicación ya se eliminó: se conserva oculta mientras se revisa el reporte y no se puede restaurar. Si lo desestimas, se borra del todo.";
+  }
 
   Sentry.captureException(error, {
     tags: { action: accion },

@@ -75,7 +75,13 @@ async function abrir(
       },
     }),
   };
-  const conFotos = (usuario: { id: string } | null) => ({ ...crearSupabaseFalso({ usuario, ...base }).cliente, storage });
+  // De los reportes, el servidor solo pide los de seguridad infantil.
+  const infantiles = reportes.filter(({ reason }) => reason === "child_safety");
+  const servidor = { ...base, tablas: { ...base.tablas, reports: infantiles } };
+  const conFotos = (usuario: { id: string } | null) => ({
+    ...crearSupabaseFalso({ usuario, ...(usuario ? base : servidor) }).cliente,
+    storage,
+  });
   const sentry = sentryEspia();
   const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactNode> }>(
     `app/admin/moderation/${pagina}`,
@@ -86,6 +92,7 @@ async function abrir(
           "@/components/admin/aviso-de-fallo",
           "@/lib/auth/require-admin-page",
           "@/lib/auth/require-admin-or-moderator-page",
+          "@/lib/admin/publicaciones-conservadas",
           "@/lib/admin/reporteros",
           "@/lib/admin/seguridad-infantil",
           "@/lib/chat/attachments",
