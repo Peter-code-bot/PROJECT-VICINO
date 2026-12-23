@@ -266,6 +266,61 @@ export type Database = {
           },
         ]
       }
+      canales_meta: {
+        Row: {
+          conectado_por: string | null
+          created_at: string
+          cuenta_id: string
+          estado: string
+          id: string
+          negocio_id: string
+          nombre_mostrado: string | null
+          pagina_id: string
+          plataforma: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          conectado_por?: string | null
+          created_at?: string
+          cuenta_id: string
+          estado?: string
+          id?: string
+          negocio_id: string
+          nombre_mostrado?: string | null
+          pagina_id: string
+          plataforma: string
+          updated_at?: string
+        }
+        Update: {
+          conectado_por?: string | null
+          created_at?: string
+          cuenta_id?: string
+          estado?: string
+          id?: string
+          negocio_id?: string
+          nombre_mostrado?: string | null
+          pagina_id?: string
+          plataforma?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "canales_meta_conectado_por_fkey"
+            columns: ["conectado_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "canales_meta_negocio_id_fkey"
+            columns: ["negocio_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       canales_whatsapp: {
         Row: {
           conectado_por: string | null
@@ -1177,6 +1232,79 @@ export type Database = {
           },
         ]
       }
+      conversaciones_meta: {
+        Row: {
+          canal_id: string
+          contacto_id: string
+          created_at: string
+          entregado_hasta: string | null
+          id: string
+          leido_hasta: string | null
+          negocio_id: string
+          no_leidos: number
+          nombre_perfil: string | null
+          perfil_consultado_at: string | null
+          plataforma: string
+          ultimo_entrante_at: string | null
+          ultimo_mensaje_at: string | null
+          ultimo_mensaje_texto: string | null
+          updated_at: string
+          usuario_perfil: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          canal_id: string
+          contacto_id: string
+          created_at?: string
+          entregado_hasta?: string | null
+          id?: string
+          leido_hasta?: string | null
+          negocio_id: string
+          no_leidos?: number
+          nombre_perfil?: string | null
+          perfil_consultado_at?: string | null
+          plataforma: string
+          ultimo_entrante_at?: string | null
+          ultimo_mensaje_at?: string | null
+          ultimo_mensaje_texto?: string | null
+          updated_at?: string
+          usuario_perfil?: string | null
+        }
+        Update: {
+          canal_id?: string
+          contacto_id?: string
+          created_at?: string
+          entregado_hasta?: string | null
+          id?: string
+          leido_hasta?: string | null
+          negocio_id?: string
+          no_leidos?: number
+          nombre_perfil?: string | null
+          perfil_consultado_at?: string | null
+          plataforma?: string
+          ultimo_entrante_at?: string | null
+          ultimo_mensaje_at?: string | null
+          ultimo_mensaje_texto?: string | null
+          updated_at?: string
+          usuario_perfil?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conversaciones_meta_canal_id_negocio_id_plataforma_fkey"
+            columns: ["canal_id", "negocio_id", "plataforma"]
+            isOneToOne: false
+            referencedRelation: "canales_meta"
+            referencedColumns: ["id", "negocio_id", "plataforma"]
+          },
+          {
+            foreignKeyName: "conversaciones_meta_negocio_id_fkey"
+            columns: ["negocio_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       conversaciones_whatsapp: {
         Row: {
           canal_id: string
@@ -1492,6 +1620,28 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      eventos_webhook_meta: {
+        Row: {
+          huella: string
+          plataforma: string
+          recibido_at: string
+          resultado: Json | null
+        }
+        ComputedFields: never
+        Insert: {
+          huella: string
+          plataforma: string
+          recibido_at?: string
+          resultado?: Json | null
+        }
+        Update: {
+          huella?: string
+          plataforma?: string
+          recibido_at?: string
+          resultado?: Json | null
+        }
+        Relationships: []
       }
       eventos_webhook_whatsapp: {
         Row: {
@@ -2091,6 +2241,80 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      mensajes_meta: {
+        Row: {
+          conversacion_id: string
+          created_at: string
+          direccion: string
+          ediciones: number
+          enviado_por: string | null
+          error_codigo: number | null
+          error_detalle: string | null
+          estado: string
+          id: string
+          marca_tiempo: string
+          mid: string | null
+          negocio_id: string
+          texto: string | null
+          tipo: string
+        }
+        ComputedFields: never
+        Insert: {
+          conversacion_id: string
+          created_at?: string
+          direccion: string
+          ediciones?: number
+          enviado_por?: string | null
+          error_codigo?: number | null
+          error_detalle?: string | null
+          estado: string
+          id?: string
+          marca_tiempo: string
+          mid?: string | null
+          negocio_id: string
+          texto?: string | null
+          tipo: string
+        }
+        Update: {
+          conversacion_id?: string
+          created_at?: string
+          direccion?: string
+          ediciones?: number
+          enviado_por?: string | null
+          error_codigo?: number | null
+          error_detalle?: string | null
+          estado?: string
+          id?: string
+          marca_tiempo?: string
+          mid?: string | null
+          negocio_id?: string
+          texto?: string | null
+          tipo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mensajes_meta_conversacion_id_negocio_id_fkey"
+            columns: ["conversacion_id", "negocio_id"]
+            isOneToOne: false
+            referencedRelation: "conversaciones_meta"
+            referencedColumns: ["id", "negocio_id"]
+          },
+          {
+            foreignKeyName: "mensajes_meta_enviado_por_fkey"
+            columns: ["enviado_por"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mensajes_meta_negocio_id_fkey"
+            columns: ["negocio_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       mensajes_whatsapp: {
         Row: {
@@ -4819,6 +5043,10 @@ export type Database = {
           verificada_at: string
         }[]
       }
+      cambiar_estado_canal_meta: {
+        Args: { p_activo: boolean; p_canal_id: string }
+        Returns: boolean
+      }
       cambiar_estado_canal_whatsapp: {
         Args: { p_activo: boolean; p_canal_id: string }
         Returns: boolean
@@ -4845,6 +5073,15 @@ export type Database = {
           movimientos_restantes_24h: number
           radio_metros: number
         }[]
+      }
+      cerrar_envio_meta: {
+        Args: {
+          p_error_codigo?: number
+          p_error_detalle?: string
+          p_mensaje_id: string
+          p_mid?: string
+        }
+        Returns: boolean
       }
       cerrar_envio_whatsapp: {
         Args: {
@@ -4965,6 +5202,16 @@ export type Database = {
       comunidades_publicas_ids: {
         Args: Record<PropertyKey, never>
         Returns: string[]
+      }
+      conectar_canal_meta: {
+        Args: {
+          p_cuenta_id: string
+          p_negocio_id: string
+          p_nombre_mostrado?: string
+          p_pagina_id: string
+          p_plataforma: string
+        }
+        Returns: string
       }
       conectar_canal_whatsapp: {
         Args: {
@@ -5192,6 +5439,7 @@ export type Database = {
         Args: { p_community_id: string; p_privada: boolean }
         Returns: Json
       }
+      eliminar_canal_meta: { Args: { p_canal_id: string }; Returns: Json }
       eliminar_canal_whatsapp: {
         Args: { p_canal_id: string }
         Returns: boolean
@@ -5738,6 +5986,14 @@ export type Database = {
         }
         Returns: Json
       }
+      guardar_perfil_conversacion_meta: {
+        Args: {
+          p_conversacion_id: string
+          p_nombre?: string
+          p_usuario?: string
+        }
+        Returns: boolean
+      }
       guardar_preferencias_notificaciones: {
         Args: { p_preferencias: Json }
         Returns: Json
@@ -5796,6 +6052,10 @@ export type Database = {
         }[]
       }
       increment_product_view: { Args: { p_id: string }; Returns: undefined }
+      ingerir_webhook_meta: {
+        Args: { p_cuerpo: string; p_firma: string }
+        Returns: Json
+      }
       ingerir_webhook_whatsapp: {
         Args: { p_cuerpo: string; p_firma: string }
         Returns: Json
@@ -5948,6 +6208,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      marcar_leida_conversacion_meta: {
+        Args: { p_conversacion_id: string }
+        Returns: Json
+      }
       marcar_leida_conversacion_whatsapp: {
         Args: { p_conversacion_id: string }
         Returns: string
@@ -5966,6 +6230,31 @@ export type Database = {
         Returns: boolean
       }
       mark_product_video_uploaded: { Args: { p_job_id: string }; Returns: Json }
+      meta_anotar_saliente: {
+        Args: {
+          p_conversacion_id: string
+          p_mid: string
+          p_momento: string
+          p_texto: string
+          p_tipo: string
+        }
+        Returns: boolean
+      }
+      meta_aplicar_marcas: {
+        Args: { p_conversacion_id: string }
+        Returns: undefined
+      }
+      meta_ingerir_evento: {
+        Args: { p_entrada: string; p_evento: Json; p_plataforma: string }
+        Returns: string
+      }
+      meta_momento: { Args: { p_marca: string }; Returns: string }
+      meta_refrescar_conversacion: {
+        Args: { p_conversacion_id: string; p_entrante_at?: string }
+        Returns: undefined
+      }
+      meta_texto: { Args: { p_texto: string }; Returns: string }
+      meta_tipo_de_mensaje: { Args: { p_msg: Json }; Returns: string }
       metricas_resumen_externas: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -6569,6 +6858,10 @@ export type Database = {
       postgis_wagyu_version: {
         Args: Record<PropertyKey, never>
         Returns: string
+      }
+      preparar_envio_meta: {
+        Args: { p_conversacion_id: string; p_texto: string }
+        Returns: Json
       }
       preparar_envio_whatsapp: {
         Args: { p_conversacion_id: string; p_texto: string }

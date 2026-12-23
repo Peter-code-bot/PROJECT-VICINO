@@ -1,22 +1,17 @@
 import { cleanDisplayName } from "@vicino/shared";
 import type { WhatsAppChatItem } from "@/lib/chat-list-data";
 import { etiquetaUltimoMensaje, numeroLegible } from "@/lib/whatsapp/presentacion";
-import type { FilaDeChat } from "./fila-de-chat";
-
-/** La fila de una conversacion de WhatsApp: la de un chat mas su ultimo mensaje. */
-export interface FilaDeWhatsApp extends FilaDeChat {
-  /** El ultimo mensaje, ya convertido en texto para la persona. */
-  vistaPrevia: string;
-}
+import type { FilaExterna } from "./fila-externa";
 
 /**
  * La fila de una conversacion de WhatsApp del negocio con sesion. Es lo que
  * armaba chat-list.tsx a mano; ahora lo comparten la lista de una cuenta y la
  * bandeja de varias.
  */
-export function filaDeWhatsApp(conversacion: WhatsAppChatItem): FilaDeWhatsApp {
+export function filaDeWhatsApp(conversacion: WhatsAppChatItem): FilaExterna {
   return {
     id: conversacion.id,
+    origen: "whatsapp",
     updated_at: conversacion.ultimo_mensaje_at,
     otherUser: {
       id: conversacion.wa_id,

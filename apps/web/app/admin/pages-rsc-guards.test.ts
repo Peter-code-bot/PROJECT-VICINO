@@ -154,6 +154,8 @@ const ADMIN_ONLY_PAGES = [
   "app/admin/verifications/page.tsx",
   "app/admin/comunidades/page.tsx",
   "app/admin/disputes/page.tsx",
+  "app/admin/whatsapp/page.tsx",
+  "app/admin/redes/page.tsx",
   "app/admin/moderation/critical/page.tsx",
 ] as const;
 

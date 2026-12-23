@@ -76,6 +76,7 @@ const CODIGOS_DE_FALLO_INTERNO = new Set([1, 2, 131000, 131016]);
 interface ErrorGraph {
   message?: unknown;
   code?: unknown;
+  error_subcode?: unknown;
   error_data?: { details?: unknown } | null;
   fbtrace_id?: unknown;
 }
@@ -85,9 +86,9 @@ interface ErrorGraph {
  * («Malformed access token …», entero o cortado) y el wamid, que lleva codificado
  * el telefono del cliente: sale sin ninguno de los dos.
  */
-function leerError(json: unknown, token: string): { codigo: number | null; detalle: string } {
+export function leerError(json: unknown, token: string): { codigo: number | null; subcodigo: number | null; detalle: string } {
   const error = (json as { error?: ErrorGraph } | null)?.error;
-  const codigo = typeof error?.code === "number" && Number.isInteger(error.code) ? error.code : null;
+  const entero = (valor: unknown) => (typeof valor === "number" && Number.isInteger(valor) ? valor : null);
   const partes = [
     typeof error?.message === "string" ? error.message : null,
     typeof error?.error_data?.details === "string" ? error.error_data.details : null,
@@ -97,23 +98,32 @@ function leerError(json: unknown, token: string): { codigo: number | null; detal
     .replaceAll(token, "[token]")
     .replace(/wamid\.[A-Za-z0-9+/=_-]+/g, "[wamid]")
     .replace(/EAA[A-Za-z0-9]{20,}/g, "[token]");
-  return { codigo, detalle: detalle.slice(0, 500) };
+  return { codigo: entero(error?.code), subcodigo: entero(error?.error_subcode), detalle: detalle.slice(0, 500) };
 }
 
-type RespuestaGraph = { status: number; json: unknown; red?: undefined } | { status: 0; json: null; red: string };
+/** `red` = no hubo respuesta: la peticion pudo haber llegado o no. */
+export type RespuestaGraph = { status: number; json: unknown; red?: undefined } | { status: 0; json: null; red: string };
 
-async function llamar(cliente: ClienteGraph, phoneNumberId: string, cuerpo: Record<string, unknown>): Promise<RespuestaGraph> {
+export interface PeticionGraph {
+  metodo: "GET" | "POST" | "DELETE";
+  /** Lo que va despues de la version, sin barra al principio. */
+  ruta: string;
+  cuerpo?: Record<string, unknown>;
+}
+
+/** Una llamada a Graph. La usan tambien Instagram y Messenger (lib/redes/graph.ts). */
+export async function pedirAGraph(cliente: ClienteGraph, { metodo, ruta, cuerpo }: PeticionGraph): Promise<RespuestaGraph> {
   const hacerFetch = cliente.fetch ?? fetch;
-  const url = `${cliente.baseUrl}/${cliente.version}/${phoneNumberId}/messages`;
+  const url = `${cliente.baseUrl}/${cliente.version}/${ruta}`;
   try {
     const respuesta = await hacerFetch(url, {
-      method: "POST",
+      method: metodo,
       headers: {
         Authorization: `Bearer ${cliente.token}`,
-        "Content-Type": "application/json",
         Accept: "application/json",
+        ...(cuerpo ? { "Content-Type": "application/json" } : {}),
       },
-      body: JSON.stringify(cuerpo),
+      body: cuerpo ? JSON.stringify(cuerpo) : undefined,
       signal: AbortSignal.timeout(cliente.timeoutMs ?? TIMEOUT_POR_DEFECTO_MS),
       cache: "no-store",
     });
@@ -158,7 +168,7 @@ export async function enviarTextoWhatsApp(cliente: ClienteGraph, envio: EnvioTex
     cuerpo.context = { message_id: envio.respondeA };
   }
 
-  const r = await llamar(cliente, envio.phoneNumberId, cuerpo);
+  const r = await pedirAGraph(cliente, { metodo: "POST", ruta: `${envio.phoneNumberId}/messages`, cuerpo });
 
   // Sin respuesta o tiempo agotado: la peticion pudo haber llegado a Meta.
   if (r.red !== undefined) {
@@ -191,10 +201,10 @@ export async function marcarLeidoWhatsApp(
   if (!RE_PHONE_NUMBER_ID.test(datos.phoneNumberId) || !RE_WAMID.test(datos.wamid)) {
     return { ok: false, codigo: null, detalle: "datos invalidos" };
   }
-  const r = await llamar(cliente, datos.phoneNumberId, {
-    messaging_product: "whatsapp",
-    status: "read",
-    message_id: datos.wamid,
+  const r = await pedirAGraph(cliente, {
+    metodo: "POST",
+    ruta: `${datos.phoneNumberId}/messages`,
+    cuerpo: { messaging_product: "whatsapp", status: "read", message_id: datos.wamid },
   });
   if (r.red !== undefined) return { ok: false, codigo: null, detalle: r.red };
   if (r.status >= 200 && r.status < 300) return { ok: true, codigo: null, detalle: null };

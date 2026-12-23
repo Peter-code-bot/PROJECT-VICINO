@@ -850,3 +850,6 @@ jobs:
 
       - name: Arnes SQL de la bandeja de WhatsApp (PGlite)
         run: node scripts/sql/arnes-bandeja-whatsapp/arnes.mjs
+
+      - name: Arnes SQL de la bandeja de Instagram y Messenger (PGlite)
+        run: node scripts/sql/arnes-bandeja-meta/arnes.mjs

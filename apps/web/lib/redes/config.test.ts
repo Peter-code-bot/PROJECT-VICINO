@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { cargarReal } from "../pruebas/cargar-real";
+
+type Config = typeof import("./config");
+const cargar = () => cargarReal<Config>("lib/redes/config.ts");
+
+const WHATSAPP = {
+  WHATSAPP_ACCESS_TOKEN: "TOKEN-WA",
+  WHATSAPP_GRAPH_VERSION: "v28.0",
+  WHATSAPP_VERIFY_TOKEN: "verificacion-de-whatsapp",
+  WHATSAPP_APP_SECRET: "secreto-de-whatsapp-0123",
+};
+
+test("es la misma app de Meta: sin valores propios valen los de WhatsApp", async () => {
+  const c = await cargar();
+  assert.deepEqual(c.configuracionMeta(WHATSAPP), { token: "TOKEN-WA", version: "v28.0", baseUrl: "https://graph.facebook.com" });
+  assert.equal(c.tokenVerificacionMeta(WHATSAPP), "verificacion-de-whatsapp");
+  assert.equal(c.secretoAppMeta(WHATSAPP), "secreto-de-whatsapp-0123");
+});
+
+test("con valores propios mandan los propios", async () => {
+  const c = await cargar();
+  const env = {
+    ...WHATSAPP,
+    META_ACCESS_TOKEN: " TOKEN-META ",
+    META_GRAPH_VERSION: "v29.0",
+    META_VERIFY_TOKEN: "verificacion-de-las-redes",
+    META_APP_SECRET: "otro-secreto-de-prueba",
+  };
+  assert.deepEqual(c.configuracionMeta(env), { token: "TOKEN-META", version: "v29.0", baseUrl: "https://graph.facebook.com" });
+  assert.equal(c.tokenVerificacionMeta(env), "verificacion-de-las-redes");
+  assert.equal(c.secretoAppMeta(env), "otro-secreto-de-prueba");
+});
+
+test("una variable propia vacia no tapa la de WhatsApp, y sin ninguna no hay configuracion", async () => {
+  const c = await cargar();
+  assert.equal(c.configuracionMeta({ ...WHATSAPP, META_ACCESS_TOKEN: "  " })?.token, "TOKEN-WA");
+  assert.equal(c.configuracionMeta({}), null);
+  assert.equal(c.tokenVerificacionMeta({}), null);
+  assert.equal(c.secretoAppMeta({}), null);
+});

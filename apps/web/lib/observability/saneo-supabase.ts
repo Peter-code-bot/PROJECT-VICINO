@@ -198,6 +198,14 @@ export const COLUMNAS_REDACTADAS = {
   preparar_envio_whatsapp: ["p_texto"],
   cerrar_envio_whatsapp: ["p_wamid", "p_error_detalle"],
   conectar_canal_whatsapp: ["p_numero_mostrado"],
+  // Bandeja de Instagram y Messenger: lo mismo. El mid lleva dentro ids de la
+  // platica, y p_nombre y p_usuario son los del cliente. Quedan los ids de la
+  // cuenta y de la pagina del negocio, que son publicos.
+  ingerir_webhook_meta: ["p_cuerpo"],
+  preparar_envio_meta: ["p_texto"],
+  cerrar_envio_meta: ["p_mid", "p_error_detalle"],
+  guardar_perfil_conversacion_meta: ["p_nombre", "p_usuario"],
+  conectar_canal_meta: ["p_nombre_mostrado"],
 } as const satisfies ReglasDeRedaccion;
 
 /**

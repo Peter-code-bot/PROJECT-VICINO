@@ -110,6 +110,8 @@ export function mensajeParaUsuario(codigo: number | null | undefined): string {
   }
 }
 
+export const MENSAJE_DEMASIADO_LARGO = "El mensaje es demasiado largo. Divídelo en dos.";
+
 /**
  * Para un envio que no se pudo CONFIRMAR (red, tiempo agotado, falla de Meta). Si
  * llego, el aviso de Meta lo confirma y esta frase se quita sola; no promete una

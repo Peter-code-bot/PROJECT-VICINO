@@ -15,8 +15,9 @@ const WHATSAPP = `chat-unread-whatsapp:${YO}`;
 const esperar = (ms: number) => new Promise((listo) => setTimeout(listo, ms));
 
 /** El hook y el gestor de canales reales; solo Supabase, React y el conteo son dobles. */
-async function montar(bandera: string) {
+async function montar(bandera: string, redes = "0") {
   process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP = bandera;
+  process.env.NEXT_PUBLIC_VICINO_BANDEJA_META = redes;
   const canales = new Map<string, Canal>();
   const estados: { count: number; pending: boolean }[] = [];
   let conteos = 0;
@@ -83,6 +84,17 @@ test("si el canal de WhatsApp falla, el globo del chat sigue como estaba", async
   assert.equal(f.estados.length, 0);
   f.canales.get(COMPRADOR)?.estado("CHANNEL_ERROR");
   assert.equal(f.estados.at(-1)?.pending, true, "el del chat si lo deja pendiente");
+});
+
+test("los de Instagram y Messenger se escuchan aparte, y un fallo suyo tampoco deja el globo pendiente", async () => {
+  const f = await montar("0", "1");
+  const canal = [...f.canales.values()].find((c) => c.escucha.table === "conversaciones_meta");
+  assert.equal(canal?.escucha.filter, `negocio_id=eq.${YO}`);
+  canal?.estado("CHANNEL_ERROR");
+  assert.equal(f.estados.length, 0);
+  canal?.cambio();
+  await esperar(350);
+  assert.equal(f.conteos(), 1);
 });
 
 test("con la bandeja apagada solo se escuchan los chats", async () => {
