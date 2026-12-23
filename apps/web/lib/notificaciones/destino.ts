@@ -16,6 +16,7 @@ export function getNotificationHref(
     case "message":
       return data.chat_id ? `/chat/${data.chat_id}` : "/chat";
     case "sale_confirmation":
+    case "venta_cancelada":
       return data.chat_id ? `/chat/${data.chat_id}` : "/chat";
     case "sale_completed":
       return "/historial";

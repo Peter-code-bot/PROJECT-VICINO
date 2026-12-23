@@ -90,6 +90,14 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tag: null,
     accent: false,
   },
+  // La otra persona cancelo o rechazo la venta (lib/chat/avisar-venta-cerrada.ts).
+  venta_cancelada: {
+    icon: Handshake,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: null,
+    accent: false,
+  },
   sale_completed: {
     icon: Handshake,
     iconBg: "bg-[color:var(--fg)]",
