@@ -46,7 +46,7 @@ const LLAVE_DEL_PASE = "llave-sintetica-del-pase-0000000000000000";
 
 type Escritura = {
   tabla: string;
-  metodo: "insert" | "update";
+  metodo: "insert" | "update" | "upsert";
   /** Donde la hace la app: el inventario del 6-dic-2026. */
   sitio: string;
   tachar: Readonly<Record<string, unknown>>;
@@ -73,6 +73,21 @@ const ESCRITURAS_CON_DATOS_DE_PERSONA: readonly Escritura[] = [
       attachments: [{ path: `${ID_CHAT}/${ID_PERSONA}/${ID_FILA}.webp`, tipo: "image", w: 1080, h: 1350 }],
       metricas_contexto_id: ID_FILA,
     },
+  },
+  {
+    tabla: "respuestas_rapidas",
+    metodo: "insert",
+    sitio: "lib/chat/respuestas-rapidas.ts (guardarRespuesta)",
+    tachar: { nombre: "Respuesta sintetica", texto: TEXTO_LIBRE },
+    dejar: {},
+  },
+  {
+    // Lo que quien vende apunta de un cliente: ni el cliente ni nadie mas lo ve.
+    tabla: "fichas_de_cliente",
+    metodo: "upsert",
+    sitio: "lib/chat/ficha-de-cliente.ts (guardarFicha)",
+    tachar: { etiquetas: ["Etiqueta sintetica"], recordar_que: NOTA_PRIVADA },
+    dejar: { cliente_id: ID_OTRA_PERSONA, recordar_el: FECHA },
   },
   {
     tabla: "profiles",
@@ -356,6 +371,7 @@ test("la integracion real manda cada escritura del inventario sin sus datos de p
       const antes = grabacion.contextos.length;
       const cuerpo = { ...tachar, ...dejar };
       if (metodo === "insert") await cliente.from(tabla).insert(cuerpo);
+      else if (metodo === "upsert") await cliente.from(tabla).upsert(cuerpo);
       else await cliente.from(tabla).update(cuerpo).eq("id", ID_FILA);
       assert.equal(grabacion.contextos.length, antes + 1, `${tabla} (${sitio}): sin error capturado`);
       const esperado = { ...Object.fromEntries(Object.keys(tachar).map((columna) => [columna, REDACTADO])), ...dejar };
