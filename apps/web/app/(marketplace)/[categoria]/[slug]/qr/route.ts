@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { frenoEnMemoria } from "@/lib/freno-en-memoria";
+import { esCategoriaDeFicha } from "@/lib/navigation/ruta-de-ficha";
 import { respuestaQrDeCanal } from "@/lib/publicaciones/qr-de-canal";
 import { enforce, getClientIp, readHeavyRateLimit } from "@/lib/rate-limit";
 
@@ -23,7 +24,9 @@ export async function GET(request: Request): Promise<Response> {
   }
   try {
     const { pathname, searchParams } = new URL(request.url);
-    return await respuestaQrDeCanal(pathname.replace(/\/qr$/, ""), searchParams.get("canal"));
+    // Se abre sin sesion: solo dibuja direcciones que pueden ser de una publicacion.
+    const canal = esCategoriaDeFicha(pathname.split("/")[1] ?? "") ? searchParams.get("canal") : null;
+    return await respuestaQrDeCanal(pathname.replace(/\/qr$/, ""), canal);
   } catch (error) {
     Sentry.captureException(error, { tags: { action: "qr_publicacion" } });
     return noDisponible(503, "temporarily_unavailable", "5");

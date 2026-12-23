@@ -84,6 +84,10 @@ test("con la publicación pausada avisa que nadie la va a ver", async () => {
   assert.doesNotMatch((await abrir()).texto(), /no la va a ver/);
 });
 
+test("dice que para ver la publicación hay que entrar", async () => {
+  assert.match((await abrir()).texto(), /Para verla hay que entrar a VICINO\./);
+});
+
 test("solo se le ofrece a quien vende", async () => {
   const Opciones = () => null;
   const { GalleryTopBar } = await cargarReal<Barra>("components/product/gallery-top-bar.tsx", {

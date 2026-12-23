@@ -78,7 +78,10 @@ export function EnlaceYQr({ open, onClose, estatus }: EnlaceYQrProps) {
           </div>
         </div>
 
-        <p className="select-all break-all rounded-xl bg-[color:var(--card-2)] px-3 py-2.5 text-xs text-[color:var(--fg)]">{enlace}</p>
+        <div className="space-y-1.5">
+          <p className="select-all break-all rounded-xl bg-[color:var(--card-2)] px-3 py-2.5 text-xs text-[color:var(--fg)]">{enlace}</p>
+          <p className="text-xs text-[color:var(--fg-muted)]">Para verla hay que entrar a VICINO.</p>
+        </div>
 
         <div className="flex min-h-56 items-center justify-center" aria-live="polite">
           {alDia?.imagen ? (
