@@ -12,6 +12,8 @@
  * fila con el cliente de cada cuenta guardada.
  */
 
+import { olvidarChatsDeCuenta } from "./view-state";
+
 export const PREFIJO_PISTA = "vicino_chat_cuenta:";
 
 /** El sessionStorage de la pestaña, o null en el servidor. Tocarlo puede lanzar. */
@@ -45,11 +47,12 @@ export function borrarPista(chatId: string): void {
 }
 
 /**
- * Borra de esta pestaña todas las pistas que apuntan a `userId`: la cuenta
- * salio del telefono (Quitar, Salir de todas o su cierre de sesion). Las de
- * otras pestañas mueren con ellas.
+ * Borra de esta pestaña todas las pistas que apuntan a `userId`, y lo que dejo a
+ * medio escribir en sus chats: la cuenta salio del telefono (Quitar, Salir de
+ * todas, su cierre de sesion o su baja). Las de otras pestañas mueren con ellas.
  */
 export function borrarPistasDeCuenta(userId: string): void {
+  olvidarChatsDeCuenta(userId);
   try {
     const sesion = almacen();
     if (!sesion) return;

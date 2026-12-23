@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { instalarWindowFalso, type WindowFalso } from "@/lib/cuentas/pruebas-entorno";
 import { PREFIJO_PISTA, borrarPista, borrarPistasDeCuenta, guardarPista, leerPista } from "./pista-de-cuenta";
+import { readChatViewState, saveChatDraft } from "./view-state";
 
 const B = "00000000-0000-4000-8000-00000000000b";
 const C = "00000000-0000-4000-8000-00000000000c";
@@ -92,3 +93,15 @@ test("borrarPistasDeCuenta con almacenamiento que lanza no lanza", () => {
   ventana.sessionStorage.lanzar = true;
   assert.doesNotThrow(() => borrarPistasDeCuenta(B));
 });
+
+for (const bloqueado of [false, true]) {
+  test(`borrarPistasDeCuenta olvida lo que esa cuenta dejó a medio escribir, y nada más${bloqueado ? ": también sin almacenamiento" : ""}`, () => {
+    for (const cuenta of [B, C]) for (const chat of [CHAT_1, CHAT_2]) saveChatDraft(cuenta, chat, "¿Lo tienes en azul?");
+    ventana.sessionStorage.lanzar = bloqueado;
+    borrarPistasDeCuenta(B);
+    assert.deepEqual([B, C].map((cuenta) => [CHAT_1, CHAT_2].map((chat) => readChatViewState(cuenta, chat)?.draft)), [
+      [undefined, undefined],
+      ["¿Lo tienes en azul?", "¿Lo tienes en azul?"],
+    ]);
+  });
+}
