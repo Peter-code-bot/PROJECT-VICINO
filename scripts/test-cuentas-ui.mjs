@@ -340,7 +340,7 @@ try {
         await trigger.click(); await expect(dialog).toBeVisible(); await page.keyboard.press('Escape');
         await expect(dialog).toBeHidden(); await expect(trigger).toBeFocused();
         assert.equal(api.some(r => r.path.endsWith('/logout')), false);
-        await trigger.click(); await dialog.getByRole('button', { name: 'Confirmar quitar Persona 2', exact: true }).click();
+        await trigger.click(); await dialog.getByRole('button', { name: 'Quitar', exact: true }).click();
         await expect(trigger).toHaveCount(0);
         await expect(settings.getByRole('heading')).toBeFocused();
         assert.deepEqual(api.filter(r => r.path.endsWith('/logout')).map(r => [r.user, r.scope]), [[sessions[1].user.id, 'local']]);
@@ -352,7 +352,7 @@ try {
         await settings.getByRole('button', { name: 'Quitar Persona 2 de este dispositivo', exact: true }).click();
         await page.evaluate(() => { window.__mode='pending-logout'; window.__releaseLogout=false; });
         const dialog = page.getByRole('dialog', { name: '¿Quitar Persona 2?', exact: true });
-        await dialog.getByRole('button', { name: 'Confirmar quitar Persona 2', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Quitar', exact: true }).click();
         await expect.poll(() => api.filter(r => r.path.endsWith('/logout')).length).toBe(1);
         await expect(dialog.getByRole('button', { name: 'Cancelar', exact: true })).toBeDisabled();
         await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
@@ -366,7 +366,7 @@ try {
         await settings.getByRole('button', { name: 'Quitar Persona 2 de este dispositivo', exact: true }).click();
         await page.evaluate(() => { window.__mode = 'logout-failure'; });
         const dialog = page.getByRole('dialog', { name: '¿Quitar Persona 2?', exact: true });
-        await dialog.getByRole('button', { name: 'Confirmar quitar Persona 2', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Quitar', exact: true }).click();
         await expect(dialog.getByRole('alert')).toContainText('No se pudo quitar');
         assert.equal(await page.evaluate(() => window.__read().length), 2);
         assert.equal(api.some(r => r.path.endsWith('/logout') && r.user === sessions[0].user.id), false);
@@ -471,11 +471,11 @@ try {
         await page.keyboard.press('Escape'); await expect(dialog).toBeHidden(); await expect(remove('Persona 1')).toBeFocused();
         assert.deepEqual(logouts(api),[]);
         await remove('Persona 1').click();
-        await dialog.getByRole('button', {name:'Confirmar quitar Persona 1',exact:true}).click();
+        await dialog.getByRole('button', {name:'Quitar',exact:true}).click();
         await expect(remove('Persona 1')).toHaveCount(0);
         await expect(page.getByText('Continuar como', {exact:true})).toBeFocused();
         await remove('Persona 2').click();
-        await page.getByRole('button', {name:'Confirmar quitar Persona 2',exact:true}).click();
+        await page.getByRole('dialog', {name:'¿Quitar Persona 2?',exact:true}).getByRole('button', {name:'Quitar',exact:true}).click();
         await expect(list).toHaveCount(0);
         await expect(page.getByLabel('Email', {exact:true})).toBeFocused();
         assert.deepEqual(logouts(api),[[sessions[0].user.id,'local'],[sessions[1].user.id,'local']]);
@@ -509,7 +509,7 @@ try {
         await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
         const settings = page.getByRole('region', { name: 'Cuentas guardadas en este dispositivo' });
         await settings.getByRole('button', { name: 'Quitar Persona 2 de este dispositivo', exact: true }).click();
-        await page.getByRole('button', { name: 'Confirmar quitar Persona 2', exact: true }).click();
+        await page.getByRole('dialog', { name: '¿Quitar Persona 2?', exact: true }).getByRole('button', { name: 'Quitar', exact: true }).click();
         await expect(settings.getByText('Persona 2', { exact: true })).toHaveCount(0);
         const again = await openWeb(page); await again.getByRole('button', { name: 'Agregar cuenta', exact: true }).click();
         await expect(page).toHaveURL(/\/login\?.*agregar=1/);

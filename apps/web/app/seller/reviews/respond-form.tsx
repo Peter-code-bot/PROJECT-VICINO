@@ -1,22 +1,51 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { avisarError } from "@/lib/avisar-error";
 import { respondToReview } from "./actions";
 
-export function RespondForm({ reviewId }: { reviewId: string }) {
+const BOTON_DE_TEXTO = "min-h-11 min-w-11 text-xs";
+
+export function RespondForm({ reviewId, respuestaActual }: { reviewId: string; respuestaActual: string | null }) {
   const [open, setOpen] = useState(false);
+  // Al cerrar la caja, el foco vuelve al boton que la abrio. Al cargar la pagina no se mueve.
+  const [seAbrio, setSeAbrio] = useState(false);
   const [respuesta, setRespuesta] = useState("");
   const [loading, setLoading] = useState(false);
+  // Lo guardado se enseña sin esperar a que la pagina se refresque. Vale mientras no llegue otra del servidor.
+  const [guardada, setGuardada] = useState<{ sobre: string | null; texto: string } | null>(null);
+  const enviando = useRef(false);
   const router = useRouter();
+  const publicada = guardada?.sobre === respuestaActual ? guardada.texto : respuestaActual;
+
+  function abrir() {
+    if (publicada) setRespuesta(publicada);
+    setSeAbrio(true);
+    setOpen(true);
+  }
 
   if (!open) {
-    return (
+    return publicada ? (
+      <div className="ml-4 pl-3 border-l border-[color:var(--border)] text-sm">
+        <span className="font-medium">Tu respuesta:</span>{" "}
+        <span className="text-[color:var(--fg-muted)] whitespace-pre-wrap break-words">{publicada}</span>
+        <button
+          type="button"
+          autoFocus={seAbrio}
+          onClick={abrir}
+          className={`${BOTON_DE_TEXTO} block text-left text-[color:var(--brand-hi)] hover:underline`}
+        >
+          Editar
+        </button>
+      </div>
+    ) : (
       <button
-        onClick={() => setOpen(true)}
-        className="text-xs text-[color:var(--brand-hi)] hover:underline"
+        type="button"
+        autoFocus={seAbrio}
+        onClick={abrir}
+        className={`${BOTON_DE_TEXTO} text-left text-[color:var(--brand-hi)] hover:underline`}
       >
         Responder
       </button>
@@ -25,10 +54,12 @@ export function RespondForm({ reviewId }: { reviewId: string }) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!respuesta.trim()) return;
+    const texto = respuesta.trim();
+    if (!texto || enviando.current) return;
+    enviando.current = true;
     setLoading(true);
     try {
-      const res = await respondToReview(reviewId, respuesta.trim());
+      const res = await respondToReview(reviewId, texto);
       // Antes se descartaba el retorno y el formulario se cerraba igual: sesion
       // expirada, limite de escritura, texto invalido o un UPDATE de 0 filas
       // pasaban como exito y el vendedor creia publicada una respuesta que no
@@ -38,39 +69,45 @@ export function RespondForm({ reviewId }: { reviewId: string }) {
         avisarError(res.error ?? "No se pudo publicar tu respuesta. Intenta de nuevo.");
         return;
       }
-      toast.success("Respuesta publicada");
+      toast.success(publicada ? "Respuesta actualizada" : "Respuesta publicada");
+      setGuardada({ sobre: respuestaActual, texto });
       setRespuesta("");
       setOpen(false);
       router.refresh();
     } catch {
-      // Si la llamada al Server Action revienta (red caida), sin este catch la
-      // excepcion escapaba de handleSubmit y el boton se quedaba en "...".
-      toast.error("No se pudo enviar tu respuesta. Revisa tu conexión e intenta de nuevo.");
+      // Se corto la red: pudo guardarse y perderse solo la contestacion. No se refresca:
+      // sin red, router.refresh() recarga la pagina entera y borra lo escrito.
+      toast.error("No sabemos si tu respuesta se guardó. Revisa tu conexión e inténtalo otra vez.");
     } finally {
+      enviando.current = false;
       setLoading(false);
     }
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-wrap gap-2 mt-2 min-w-0">
-      <input
+      <textarea
+        autoFocus
         value={respuesta}
         onChange={(e) => setRespuesta(e.target.value)}
+        aria-label="Tu respuesta"
         placeholder="Tu respuesta..."
         maxLength={1000}
-        className="flex-1 min-w-0 basis-full sm:basis-auto rounded-[var(--r-lg)] border border-[color:var(--border)] bg-[color:var(--card-2)] px-2 py-1.5 text-xs text-[color:var(--fg)] placeholder:text-[color:var(--fg-dim)] outline-none focus:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
+        rows={3}
+        className="min-w-0 basis-full resize-none rounded-[var(--r-lg)] border border-[color:var(--border)] bg-[color:var(--card-2)] px-3 py-2 text-sm text-[color:var(--fg)] placeholder:text-[color:var(--fg-dim)] outline-none focus:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
       />
       <button
         type="submit"
         disabled={loading || !respuesta.trim()}
-        className="rounded-[var(--r-pill)] bg-[color:var(--brand)] px-3 py-1.5 text-xs text-white hover:bg-[color:var(--brand-dark)] disabled:opacity-50 shrink-0 whitespace-nowrap"
+        className="rounded-[var(--r-pill)] bg-[color:var(--brand)] min-h-11 px-4 text-xs text-white hover:bg-[color:var(--brand-dark)] disabled:opacity-50 shrink-0 whitespace-nowrap"
       >
-        {loading ? "..." : "Enviar"}
+        {loading ? "..." : publicada ? "Guardar" : "Enviar"}
       </button>
       <button
         type="button"
         onClick={() => setOpen(false)}
-        className="text-xs text-[color:var(--fg-muted)] hover:text-[color:var(--fg)] shrink-0 whitespace-nowrap"
+        disabled={loading}
+        className={`${BOTON_DE_TEXTO} text-[color:var(--fg-muted)] hover:text-[color:var(--fg)] disabled:opacity-50 shrink-0 whitespace-nowrap`}
       >
         Cancelar
       </button>

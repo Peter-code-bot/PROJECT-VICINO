@@ -10,8 +10,8 @@ import { crearAlmacenFalso } from "../cuentas/pruebas-entorno";
 const LOCALES = ["vicino_last_location", "vicino_recent_locations", "vicino:search-history"];
 const COOKIES = ["vicino_location", "vicino_radius"];
 const DE_LA_APP = "vicino:cuentas";
-/** Lo que dos cuentas de este teléfono dejaron a medias en Publicar. */
-const A_MEDIAS = ["vicino:publicar:ana", "vicino:publicar:beto"];
+/** Lo que dos cuentas de este teléfono dejaron a medias en Publicar y al fundar una comunidad. */
+const A_MEDIAS = ["vicino:publicar:ana", "vicino:publicar:beto", "vicino:fundar:ana", "vicino:fundar:beto"];
 
 interface Telefono {
   /** Safari puede negar las cookies o el almacenamiento, cada uno por su lado. */

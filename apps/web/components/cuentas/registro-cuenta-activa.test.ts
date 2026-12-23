@@ -11,10 +11,12 @@ import { desmarcarCambioEnCurso, marcarCambioEnCurso } from "../../lib/cuentas/c
 import { cerrarSesionConCuentas } from "../../lib/cuentas/cierre";
 import { instalarWindowFalso, type WindowFalso } from "../../lib/cuentas/pruebas-entorno";
 import { cargarReal } from "../../lib/pruebas/cargar-real";
+import { cookieConSesion } from "../../lib/pruebas/cookie-con-sesion";
 
 const LUPE = "00000000-0000-4000-8000-00000000000a";
 const TIENDA = "00000000-0000-4000-8000-00000000000b";
-const CON_SESION = "vicino_radio=5; sb-proyecto-auth-token.0=base64-eyJ";
+const CON_SESION = `vicino_radio=5; ${cookieConSesion(LUPE, 2)}`;
+const CON_OTRA_SESION = `vicino_radio=5; ${cookieConSesion(TIENDA, 2)}`;
 const SIN_SESION = "sb-proyecto-auth-token-code-verifier=abc; sb-proyecto-auth-token=; vicino_radio=5";
 
 /** Un token de esa sesión de Auth: dos entradas a la misma cuenta son dos sesiones. */
@@ -87,12 +89,24 @@ test("si su sesión ya no está en el navegador, un aviso tardío de Auth no la 
   }
 });
 
-test("ni cambia o cierra la que había guardada", async () => {
-  const { avisar, pasos } = await montar(SIN_SESION);
-  await avisar("TOKEN_REFRESHED");
-  assert.equal(buscarCuenta(LUPE)?.refreshToken, "refresco-de-antes");
-  assert.deepEqual(pasos, []);
+test("si en otra pestaña ya se entró con otra cuenta, el aviso tardío tampoco la devuelve a la lista", async () => {
+  for (const evento of ["INITIAL_SESSION", "SIGNED_IN", "TOKEN_REFRESHED"]) {
+    quitarCuenta(LUPE);
+    const { avisar } = await montar(CON_OTRA_SESION);
+    await avisar(evento);
+    assert.equal(buscarCuenta(LUPE), null, evento);
+    assert.equal(buscarCuenta(TIENDA)?.refreshToken, "refresco-de-la-tienda");
+  }
 });
+
+for (const [caso, cookie] of [["sin sesión", SIN_SESION], ["con la sesión de otra cuenta", CON_OTRA_SESION]] as const) {
+  test(`${caso} en el navegador, ni cambia o cierra la que había guardada`, async () => {
+    const { avisar, pasos } = await montar(cookie);
+    await avisar("TOKEN_REFRESHED");
+    assert.equal(buscarCuenta(LUPE)?.refreshToken, "refresco-de-antes");
+    assert.deepEqual(pasos, []);
+  });
+}
 
 test("si la página se recarga antes de que Auth cierre la sesión, la persona sigue en su cuenta y no pasa sola a otra", async () => {
   const sinRespuesta = () => new Promise<never>(() => undefined);
