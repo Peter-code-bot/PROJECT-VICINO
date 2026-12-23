@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  CODIGO_HAY_QUE_RECONECTAR,
+  CODIGO_LLAVE_EN_DUDA,
   CODIGO_RESPUESTA_INESPERADA,
   CODIGO_SIN_CONFIGURAR,
   etiquetaUltimoMensaje,
@@ -41,6 +43,8 @@ test("etiquetaUltimoMensaje traduce el tipo entre corchetes que guarda la base y
 test("mensajeParaUsuario: codigos propios, codigos de Meta, sin codigo y por defecto; nunca ingles ni internos", () => {
   assert.match(mensajeParaUsuario(CODIGO_SIN_CONFIGURAR), /no está configurado/);
   assert.match(mensajeParaUsuario(CODIGO_RESPUESTA_INESPERADA), /error interno/);
+  assert.equal(mensajeParaUsuario(CODIGO_HAY_QUE_RECONECTAR), "Hay que volver a conectar tu WhatsApp. Hazlo en Mis redes.");
+  assert.equal(mensajeParaUsuario(CODIGO_LLAVE_EN_DUDA), "WhatsApp no reconoció tu conexión esta vez. Intenta de nuevo en un momento.");
   assert.match(mensajeParaUsuario(131047), /24 horas/);
   assert.match(mensajeParaUsuario(131030), /destinatarios de prueba/);
   assert.match(mensajeParaUsuario(190), /token/);
@@ -48,7 +52,9 @@ test("mensajeParaUsuario: codigos propios, codigos de Meta, sin codigo y por def
   assert.match(mensajeParaUsuario(null), /Revisa tu conexión/);
   assert.match(mensajeParaUsuario(undefined), /Revisa tu conexión/);
   assert.equal(mensajeParaUsuario(999999), "WhatsApp no aceptó el mensaje (código 999999).");
-  for (const codigo of [CODIGO_SIN_CONFIGURAR, CODIGO_RESPUESTA_INESPERADA, 131047, 190, null, 999999]) {
+  const propios = [CODIGO_SIN_CONFIGURAR, CODIGO_RESPUESTA_INESPERADA, CODIGO_HAY_QUE_RECONECTAR, CODIGO_LLAVE_EN_DUDA];
+  assert.equal(new Set(propios).size, 4, "la base guarda el codigo: dos iguales se leerian igual");
+  for (const codigo of [...propios, 131047, 190, null, 999999]) {
     const m = mensajeParaUsuario(codigo);
     assert.ok(!/HTTP|fbtrace|WHATSAPP_/.test(m), m);
   }

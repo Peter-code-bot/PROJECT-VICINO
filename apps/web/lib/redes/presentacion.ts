@@ -5,7 +5,12 @@
  */
 import { cleanDisplayName } from "@vicino/shared";
 
-import { CODIGO_RESPUESTA_INESPERADA, CODIGO_SIN_CONFIGURAR } from "@/lib/whatsapp/presentacion";
+import {
+  CODIGO_HAY_QUE_RECONECTAR,
+  CODIGO_LLAVE_EN_DUDA,
+  CODIGO_RESPUESTA_INESPERADA,
+  CODIGO_SIN_CONFIGURAR,
+} from "@/lib/whatsapp/presentacion";
 import { duracionCorta, type EstadoVentana } from "@/lib/whatsapp/ventana";
 
 export type Red = "instagram" | "messenger";
@@ -96,6 +101,8 @@ export function mensajeParaUsuarioDeRed(red: Red, codigo: number | null): string
   const nombre = NOMBRE_DE_RED[red];
   if (codigo === CODIGO_SIN_CONFIGURAR) return `Contestar por ${nombre} aún no está configurado en el servidor. Avisa al equipo de VICINO.`;
   if (codigo === CODIGO_RESPUESTA_INESPERADA) return "No se pudo enviar por un error interno de VICINO. Avisa al equipo.";
+  if (codigo === CODIGO_HAY_QUE_RECONECTAR) return `Hay que volver a conectar tu ${nombre}. Hazlo en Mis redes.`;
+  if (codigo === CODIGO_LLAVE_EN_DUDA) return `${nombre} no reconoció tu conexión esta vez. Intenta de nuevo en un momento.`;
   switch (motivoDeMeta(codigo)) {
     case "ventana":
       return `Pasaron más de 24 horas desde el último mensaje del cliente; ${nombre} ya no permite responder.`;

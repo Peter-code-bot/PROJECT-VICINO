@@ -33,6 +33,15 @@ test("con valores propios mandan los propios", async () => {
   assert.equal(c.secretoAppMeta(env), "otro-secreto-de-prueba");
 });
 
+test("a donde se llama con la llave de una tienda: manda la version propia y no hace falta ningun token", async () => {
+  const c = await cargar();
+  assert.deepEqual(c.direccionDeMeta({ META_GRAPH_VERSION: "v29.0", WHATSAPP_GRAPH_VERSION: "v28.0" }), {
+    version: "v29.0",
+    baseUrl: "https://graph.facebook.com",
+  });
+  assert.equal(c.direccionDeMeta({ WHATSAPP_GRAPH_VERSION: "v28.0" }).version, "v28.0");
+});
+
 test("una variable propia vacia no tapa la de WhatsApp, y sin ninguna no hay configuracion", async () => {
   const c = await cargar();
   assert.equal(c.configuracionMeta({ ...WHATSAPP, META_ACCESS_TOKEN: "  " })?.token, "TOKEN-WA");

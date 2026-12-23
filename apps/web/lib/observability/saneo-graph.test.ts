@@ -4,6 +4,7 @@
  * esa direccion en el span de cada peticion, y Next ademas nombra uno con ella.
  */
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import test from "node:test";
 
 import { cargarReal } from "../pruebas/cargar-real";
@@ -11,6 +12,7 @@ import { sanearEvento, sanearUrl } from "./saneo-ubicacion";
 
 type Graph = typeof import("../redes/graph");
 type Config = typeof import("../redes/config");
+type Cofre = typeof import("../redes/cofre");
 
 const PERSONA = "8000000000000001";
 const PAGINA = "100200300400500";
@@ -48,4 +50,27 @@ test("la direccion con la que se pregunta a Meta por una persona va sin su id", 
   for (const igual of [envio, "/v2/8000000000000001", "https://vicinomarket.com/v27.0/abc", "/pedidos/8000000000000001"]) {
     assert.equal(sanearUrl(igual), igual);
   }
+});
+
+test("la prueba que acompaña a la llave de una tienda sale tapada, y la llave no va en la direccion", async () => {
+  const { leerPerfilDeRed } = await cargarReal<Graph>("lib/redes/graph.ts");
+  const { Llave, pruebaDelAppSecret } = await cargarReal<Cofre>("lib/redes/cofre.ts");
+  const valor = randomBytes(24).toString("hex");
+  const prueba = pruebaDelAppSecret(new Llave(valor), randomBytes(16).toString("hex"));
+  let pedida = "";
+  const cliente = {
+    version: "v27.0",
+    baseUrl: "https://graph.facebook.com",
+    token: new Llave(valor),
+    tienda: { prueba: () => prueba, rechazada: async () => 0 },
+    fetch: (async (url) => {
+      pedida = String(url);
+      return Response.json({});
+    }) as typeof fetch,
+  };
+  await leerPerfilDeRed(cliente, { red: "instagram", paginaId: PAGINA, contactoId: PERSONA });
+  assert.ok(pedida.includes(prueba) && !pedida.includes(valor), pedida);
+  const enviado = sanearUrl(pedida);
+  assert.ok(!enviado.includes(prueba) && !enviado.includes(PERSONA), enviado);
+  assert.ok(enviado.includes("fields=name,username"), "lo demas se queda, para diagnosticar");
 });

@@ -45,6 +45,14 @@ type CasoRpc = { tachar: Readonly<Record<string, unknown>>; dejar: Readonly<Reco
  * con lo que se tacha y lo que se deja para diagnosticar. Valores sinteticos.
  */
 const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
+  leer_llave_de_red: {
+    tachar: { p_negocio_id: "00000000-0000-4000-8000-0000000000a1" },
+    dejar: { p_red: "instagram", p_canal_id: ID_FILA },
+  },
+  anotar_conexion_de_red: {
+    tachar: { p_llave_id: "00000000-0000-4000-8000-0000000000a2" },
+    dejar: { p_conexion: "reconectar" },
+  },
   registration_email_exists: { tachar: { p_email: CORREO }, dejar: {} },
   update_profile_and_pause_products: {
     tachar: {
