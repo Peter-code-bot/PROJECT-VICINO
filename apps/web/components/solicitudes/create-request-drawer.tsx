@@ -79,13 +79,16 @@ export function CreateRequestDrawer({
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setImageFile(file);
-      const reader = new FileReader();
-      reader.onload = () => setImagePreview(reader.result as string);
-      reader.readAsDataURL(file);
-    }
+    if (file) setImageFile(file);
   };
+
+  useEffect(() => {
+    if (!imageFile) return;
+    const url = URL.createObjectURL(imageFile);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- la URL exige el archivo en mano y soltarse al quitarlo, cambiarlo o cerrar
+    setImagePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
 
   const submitRequest = async () => {
     if (inFlight.current) return;
@@ -481,7 +484,7 @@ export function CreateRequestDrawer({
                   height={96}
                   unoptimized
                   src={imagePreview}
-                  alt="Preview"
+                  alt="Foto de referencia"
                   className="w-full h-full object-cover"
                 />
                 <button
@@ -490,9 +493,12 @@ export function CreateRequestDrawer({
                     setImageFile(null);
                     setImagePreview(null);
                   }}
-                  className="absolute top-1 right-1 h-6 w-6 rounded-full bg-black/60 flex items-center justify-center"
+                  aria-label="Quitar foto"
+                  className="absolute top-0 right-0 flex h-11 w-11 items-start justify-end p-1"
                 >
-                  <X className="h-3 w-3 text-white" />
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-black/60">
+                    <X className="h-3 w-3 text-white" />
+                  </span>
                 </button>
               </div>
             ) : (
@@ -524,7 +530,7 @@ export function CreateRequestDrawer({
         {/* Fixed bottom — Submit button (outside scroll area) */}
         <div className="shrink-0 px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+1rem)] border-t border-border/30 bg-card md:rounded-b-3xl">
           {error && (
-            <p className="text-sm text-destructive font-medium mb-2">{error}</p>
+            <p role="alert" className="text-sm text-destructive font-medium mb-2">{error}</p>
           )}
           <button
             type="button"

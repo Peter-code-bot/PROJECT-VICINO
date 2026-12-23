@@ -128,7 +128,7 @@ export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
         medida("Abrir formulario de oferta", "solicitudes:abrir_oferta"),
         medida("Pulsar Enviar oferta", "solicitudes:enviar_oferta"),
         resultadoDominio("Ofertas enviadas", "ofertas_enviadas"),
-        medida("Aceptar y Chatear", "solicitudes:aceptar_y_chatear"),
+        medida("Escribirle a quien ofertó", "solicitudes:aceptar_y_chatear"),
       ] },
     ],
   },

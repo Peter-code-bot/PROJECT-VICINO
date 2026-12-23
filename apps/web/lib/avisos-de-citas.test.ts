@@ -279,13 +279,15 @@ test("al elegir otro horario se quita el aviso de que el anterior ya no está", 
   assert.equal(cal.alerta(), "");
 });
 
-test("si no se sabe si quedó, elegir otro horario no quita el aviso de repetir el mismo", async () => {
+test("si no se sabe si quedó, elegir otro horario u otro día no quita el aviso de repetir el mismo", async () => {
   const cal = await agendador(alGuardar(() => OCUPADO, cortada));
   await cal.tocar("10:00 AM - 11:00 AM");
   await cal.tocar("Confirmar y Agendar");
   assert.match(cal.alerta(), /vuelve a intentarlo con el mismo horario/);
   await cal.tocar("11:00 AM - 12:00 PM");
   assert.match(cal.alerta(), /vuelve a intentarlo con el mismo horario/, "con otro podrían quedar dos citas");
+  await cal.tocar("16");
+  assert.match(cal.alerta(), /vuelve a intentarlo con el mismo horario/, "y en otro día también");
 });
 
 test("cuando otra persona se adelanta, la lista se vuelve a pedir y el motivo sigue a la vista", async () => {

@@ -571,6 +571,18 @@ test("lo escrito antes de ir a la publicacion vuelve una sola vez: ya mandado, n
   assert.equal((await abrir()).ver().campo, "");
 });
 
+test("un chat abierto con un texto listo lo trae en la caja, y nada sale solo", async () => {
+  const vista = await cargarReal<typeof import("./view-state")>("lib/chat/view-state.ts", { globales: { window: {} } });
+  vista.leaveChatDraft("u1", "c1", TEXTO);
+  const enviados: string[] = [];
+  const chat = await abrirChat(async (_chat, texto) => { enviados.push(texto); return { data: { id: "m9" } }; }, [SALUDO], undefined, null, vista);
+  assert.equal(chat.ver().campo, TEXTO);
+  assert.deepEqual(enviados, []);
+  chat.enviar();
+  await asentar();
+  assert.deepEqual(enviados, [TEXTO]);
+});
+
 for (const [caso, cambio, enlace] of [
   ["a la vista, abre la publicacion", {}, true],
   ["agotada", { estatus: "agotado" }, false],

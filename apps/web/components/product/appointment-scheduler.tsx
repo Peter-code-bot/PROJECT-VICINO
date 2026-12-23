@@ -35,8 +35,10 @@ function hora12(hora: string) {
   return fmt12(h ?? 0, m ?? 0);
 }
 
-/** El único aviso que sigue valiendo al tocar otro horario: con otro podrían quedar dos citas. */
+/** El único aviso que sigue valiendo al tocar otra hora u otro día: con otra podrían quedar dos citas. */
 const SIN_CONFIRMAR = "No pudimos confirmar tu cita. Revisa tu conexión y vuelve a intentarlo con el mismo horario.";
+
+const siSigueValiendo = (aviso: string | null) => (aviso === SIN_CONFIRMAR ? aviso : null);
 
 const UN_DIA = 24 * 60;
 
@@ -431,7 +433,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                   const isToday = dateStr === today;
                   return (
                     <button key={day} disabled={noSeOfrece || loading}
-                      onClick={() => { setSelectedDate(dateStr); setSelectedSlot(null); setErrorMsg(null); }}
+                      onClick={() => { setSelectedDate(dateStr); setSelectedSlot(null); setErrorMsg(siSigueValiendo); }}
                       className={cn(
                         "w-full aspect-square rounded-xl text-sm font-medium transition-all",
                         noSeOfrece && "text-muted-foreground/30 cursor-not-allowed",
@@ -496,7 +498,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                         <button key={cuandoEmpieza(slot)} disabled={isBooked || loading}
                           onClick={() => {
                             setSelectedSlot(cuandoEmpieza(slot));
-                            setErrorMsg((actual) => (actual === SIN_CONFIRMAR ? actual : null));
+                            setErrorMsg(siSigueValiendo);
                           }}
                           className={cn(
                             "rounded-full py-3 px-4 text-sm font-medium text-center border transition-all",

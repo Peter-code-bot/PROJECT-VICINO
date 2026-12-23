@@ -13,6 +13,9 @@ const VIGENCIA_MS = 5 * 60_000;
 /** Solo si el navegador bloquea localStorage: alcanza para la misma pestaña. */
 let enMemoria: string | null = null;
 
+/** El texto con que se abre la caja. Solo en memoria: ni en la dirección ni en el almacén. */
+let textoListo: { destino: string; texto: string } | null = null;
+
 const conversacion = (vendedorId: string, productoId?: string, clave?: string): string =>
   [vendedorId, productoId ?? "", clave ?? ""].join("|");
 
@@ -48,6 +51,8 @@ interface DestinoDeChat {
   productoId?: string;
   /** La clave de la ficha. Con ella el enlace es de compra; sin ella, solo para escribir. */
   claveCompra?: string;
+  /** Lo que la caja del chat trae ya escrito. No se envía solo. */
+  texto?: string;
 }
 
 interface EnlaceAlChat {
@@ -58,14 +63,18 @@ interface EnlaceAlChat {
 }
 
 /** Props del enlace con el que un botón de la app abre una conversación. */
-export function enlaceAlChat({ vendedorId, productoId, claveCompra }: DestinoDeChat): EnlaceAlChat {
+export function enlaceAlChat({ vendedorId, productoId, claveCompra, texto }: DestinoDeChat): EnlaceAlChat {
   const producto = productoId ? `&product=${productoId}` : "";
   const compra = claveCompra ? `&intent=buy&k=${claveCompra}` : "";
-  const anotar = () => anotarToque(conversacion(vendedorId, productoId, claveCompra));
+  const destino = conversacion(vendedorId, productoId, claveCompra);
+  const anotar = () => anotarToque(destino);
   return {
     href: `/chat?seller=${vendedorId}${producto}${compra}`,
     prefetch: false,
-    onClick: anotar,
+    onClick: () => {
+      anotar();
+      textoListo = texto ? { destino, texto } : null;
+    },
     onAuxClick: ({ button }) => { if (button === 1) anotar(); },
   };
 }
@@ -73,6 +82,14 @@ export function enlaceAlChat({ vendedorId, productoId, claveCompra }: DestinoDeC
 /** El enlace de compra también sirve para un servicio, pero unas clases o un cuarto en renta no «se compran». */
 export function textoDeCompra(tipo?: string | null): string {
   return tipo === "servicio" ? "Me interesa" : "Quiero comprarlo";
+}
+
+/** El texto que dejó el botón con el que se entró a esta conversación. Vale una vez. */
+export function tomarTexto({ sellerId, productId, clave }: { sellerId: string; productId?: string; clave?: string }): string | null {
+  if (textoListo?.destino !== conversacion(sellerId, productId, clave)) return null;
+  const { texto } = textoListo;
+  textoListo = null;
+  return texto;
 }
 
 /** true si esta entrada viene de un botón de la app. Gasta el toque. */
