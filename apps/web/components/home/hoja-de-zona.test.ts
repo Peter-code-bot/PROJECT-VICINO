@@ -19,6 +19,7 @@ const Hoja = () => null;
 async function abrir(haySesion = true) {
   const memoria: unknown[] = [];
   let turno = 0;
+  let ruta = "/rankings";
   const window = new EventTarget();
   const pedidos: string[] = [];
   const modulo = await cargarReal<Modulo>("components/home/hoja-de-zona.tsx", {
@@ -27,15 +28,17 @@ async function abrir(haySesion = true) {
         useState: (inicial: unknown) => {
           const n = turno++;
           if (!(n in memoria)) memoria[n] = inicial;
-          return [memoria[n], (valor: unknown) => { memoria[n] = valor; }];
+          return [memoria[n], (valor: unknown) => { memoria[n] = typeof valor === "function" ? valor(memoria[n]) : valor; }];
         },
-        useEffect: (efecto: () => void) => {
+        useEffect: (efecto: () => void | (() => void), depende: unknown[]) => {
           const n = turno++;
-          if (n in memoria) return;
-          memoria[n] = true;
-          efecto();
+          const antes = memoria[n] as { depende: unknown[]; limpiar: void | (() => void) } | undefined;
+          if (antes && antes.depende.every((valor, i) => valor === depende[i])) return;
+          antes?.limpiar?.();
+          memoria[n] = { depende, limpiar: efecto() };
         },
       },
+      "next/navigation": { usePathname: () => ruta },
       "next/dynamic": { default: () => Hoja },
       "@/components/auth/muro-sesion": { useMuroSesion: () => ({ haySesion, pedirSesion: (motivo: string) => { pedidos.push(motivo); return haySesion; } }) },
       "@/components/ui/button": { Button: "button" },
@@ -49,6 +52,7 @@ async function abrir(haySesion = true) {
     pedidos,
     nombre: textoDe(boton),
     tocar: () => (boton.props?.onClick as () => void)(),
+    ir: (otra: string) => { ruta = otra; pintar(); },
     hoja: () => buscarElementos(pintar(), Hoja)[0]?.props as { open: boolean; onClose: () => void } | undefined,
   };
 }
@@ -69,6 +73,17 @@ test("al cerrarla sigue puesta, para que se vea cómo se va, y se puede volver a
   assert.equal(pantalla.hoja()?.open, false);
   pantalla.tocar();
   assert.equal(pantalla.hoja()?.open, true);
+});
+
+test("al cambiar de pantalla se cierra: el marco sigue puesto y se quedaba encima de la otra", async () => {
+  const pantalla = await abrir();
+  pantalla.hoja();
+  pantalla.ir("/comunidades");
+  assert.equal(pantalla.hoja(), undefined, "si nadie la pidió, cambiar de pantalla no la descarga");
+  pantalla.tocar();
+  assert.equal(pantalla.hoja()?.open, true);
+  pantalla.ir("/rankings");
+  assert.equal(pantalla.hoja()?.open, false);
 });
 
 test("sin cuenta manda a iniciar sesión, como el selector de Inicio, y no abre nada", async () => {

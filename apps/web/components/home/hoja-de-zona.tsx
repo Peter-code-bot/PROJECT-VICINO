@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { useMuroSesion } from "@/components/auth/muro-sesion";
 
@@ -16,12 +17,16 @@ const PEDIDA = "vicino:elegir-zona";
  */
 export function HojaDeZona() {
   const [abierta, setAbierta] = useState<boolean | null>(null);
+  const ruta = usePathname();
 
   useEffect(() => {
     const abrir = () => setAbierta(true);
     window.addEventListener(PEDIDA, abrir);
     return () => window.removeEventListener(PEDIDA, abrir);
   }, []);
+
+  // El marco no se va al cambiar de pantalla: con Atrás, la hoja se quedaba encima de la anterior.
+  useEffect(() => () => setAbierta((antes) => (antes === null ? null : false)), [ruta]);
 
   return abierta === null ? null : <ChangeLocationSheet open={abierta} onClose={() => setAbierta(false)} />;
 }

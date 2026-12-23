@@ -37,6 +37,8 @@ test("lo escrito viaja entero en la dirección aunque lleve signos, y no pasa de
   assert.equal(new URL(enlaces[0]?.[1] ?? "", "https://x.invalid").searchParams.get("pedir"), "taxi & mudanza #1 «ya»");
   const largo = await pintar({ texto: "á".repeat(140) });
   assert.equal(new URL(largo.enlaces[0]?.[1] ?? "", "https://x.invalid").searchParams.get("pedir"), "á".repeat(100));
+  const dibujos = await pintar({ texto: "😀".repeat(80) });
+  assert.equal(new URL(dibujos.enlaces[0]?.[1] ?? "", "https://x.invalid").searchParams.get("pedir"), "😀".repeat(50), "el título se mide como lo mide la base");
 });
 
 test("con zona dice hasta dónde se buscó y deja cambiarla; con filtros, quitarlos", async () => {
@@ -45,6 +47,10 @@ test("con zona dice hasta dónde se buscó y deja cambiarla; con filtros, quitar
   assert.deepEqual(botones, ["Cambiar zona o distancia"]);
   assert.deepEqual(enlaces.at(-1), ["Quitar filtros", "/buscar?q=plomero"]);
   assert.doesNotMatch((await pintar()).html, /km de tu zona/);
+});
+
+test("sin zona no ofrece cambiarla: se buscó en todos lados", async () => {
+  assert.deepEqual((await pintar({ sinFiltros: "/buscar?q=plomero" })).botones, []);
 });
 
 test("enseña las categorías donde suele estar", async () => {

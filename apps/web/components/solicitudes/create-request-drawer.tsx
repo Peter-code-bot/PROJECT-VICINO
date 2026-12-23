@@ -3,7 +3,7 @@
 import { CACHE_INMUTABLE } from "@/lib/storage/cache";
 import { useState, useEffect, useRef, startTransition } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { buscarCategorias, CATEGORIES, createPurchaseRequestSchema, type CreatePurchaseRequestInput } from "@vicino/shared";
+import { buscarCategorias, CATEGORIES, createPurchaseRequestSchema, TITULO_DE_SOLICITUD_MAXIMO, type CreatePurchaseRequestInput } from "@vicino/shared";
 import { createPurchaseRequest } from "@/app/actions/purchase-request";
 import {
   X,
@@ -273,7 +273,7 @@ export function CreateRequestDrawer({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ej: Busco técnico para lavadora"
-              maxLength={100}
+              maxLength={TITULO_DE_SOLICITUD_MAXIMO}
               className="w-full rounded-xl bg-background border border-input px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-2 focus:ring-primary/20 transition-all"
             />
           </div>
