@@ -13,8 +13,9 @@ name: Pruebas de navegador
 # `channel: "chrome"`. No se baja ningun navegador.
 #
 # Una prueba nueva entra sola si se agrega al testMatch de una de estas; en la de
-# phases hay que nombrarla abajo. Quedan fuera las que necesitan una app
-# compilada, un servidor o cuentas: phases-location y las de playwright.config.ts.
+# phases hay que nombrarla abajo. Quedan fuera las que necesitan un servidor o
+# cuentas: phases-location y las de playwright.config.ts. La unica con la app
+# compilada es la de la primera visita, en su propio trabajo.
 
 on:
   pull_request:
@@ -91,3 +92,37 @@ jobs:
           path: ${{ runner.temp }}/capturas
           if-no-files-found: ignore
           retention-days: 3
+
+  # La app compilada, sin base ni cuentas: cuanto baja la primera visita, que la
+  # pagina sin conexion abra y que otra publicacion no obligue a bajar lo mismo.
+  primera-visita:
+    name: Primera visita en Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://supabase-falso.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: falsa
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Pone en cada archivo el ?dpl= que pone Vercel.
+      NEXT_DEPLOYMENT_ID: dpl_uno
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Compilar
+        working-directory: apps/web
+        run: pnpm exec next build --webpack
+
+      - name: Medir y probar
+        working-directory: apps/web
+        run: pnpm exec playwright test -c playwright.primera-visita.config.ts --forbid-only --reporter=list,github
