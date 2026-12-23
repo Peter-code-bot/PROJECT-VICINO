@@ -26,6 +26,19 @@ export function publicDistance(a:{lat:number;lng:number},b:{lat:number;lng:numbe
   const h=Math.sin(dlat/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dlng/2)**2;
   return 6371008.8*2*Math.atan2(Math.sqrt(h),Math.sqrt(Math.max(0,1-h)));
 }
+/**
+ * El centro de los puntos que se piden para una vista; null pide el resumen de todo el país.
+ * Una vista amplia necesita el resumen, no huecos fuera del círculo; una cercana solo vuelve a
+ * pedir al salirse. Entre 70 y 85 km se queda como estaba, para no ir y venir.
+ */
+export function centroDeCapa(vista: MapBounds, actual: {lat:number;lng:number}|null): {lat:number;lng:number}|null {
+  const { south, west, north, east } = vista;
+  const diagonal = publicDistance({ lat: south, lng: west }, { lat: north, lng: east });
+  if (diagonal > (actual ? 85_000 : 70_000)) return null;
+  const cubierta = actual !== null && [[south, west], [south, east], [north, west], [north, east]]
+    .every(([lat, lng]) => publicDistance(actual, { lat: lat!, lng: lng! }) <= COVERAGE_RADIUS);
+  return cubierta ? actual : { lat: (north + south) / 2, lng: (east + west) / 2 };
+}
 export interface MapCellLayer { features: MapFeature[]; stride: number }
 /** Frame whole public cells (never a more precise seller location), with a
  * margin and a readable minimum span. `units` is the response's cell size
