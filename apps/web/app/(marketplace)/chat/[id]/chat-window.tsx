@@ -1224,21 +1224,23 @@ export function ChatWindow({
                     </button>
                   </div>
                 )}
-                <div
-                  className={cn(
-                    "mt-1 flex items-center justify-end gap-1",
-                    isOwn && !isOperation ? "opacity-70" : "text-[color:var(--fg-muted)]"
-                  )}
-                >
-                  <span suppressHydrationWarning className="text-[10px]">
-                    {sinGuardar ? !msg.envio?.fallo && "Enviando…" : msg.created_at ? formatRelativeTime(msg.created_at) : null}
-                  </span>
-                  {isOwn && !sinGuardar && (
-                    isRead
-                      ? <CheckCheck className="w-3 h-3 text-[color:var(--trust-emerald)]" />
-                      : <Check className="w-3 h-3 opacity-60" />
-                  )}
-                </div>
+                {!msg.envio?.fallo && (
+                  <div
+                    className={cn(
+                      "mt-1 flex items-center justify-end gap-1",
+                      isOwn && !isOperation ? "opacity-70" : "text-[color:var(--fg-muted)]"
+                    )}
+                  >
+                    <span suppressHydrationWarning className="text-[10px]">
+                      {sinGuardar ? "Enviando…" : msg.created_at ? formatRelativeTime(msg.created_at) : null}
+                    </span>
+                    {isOwn && !sinGuardar && (
+                      isRead
+                        ? <CheckCheck className="w-3 h-3 text-[color:var(--trust-emerald)]" />
+                        : <Check className="w-3 h-3 opacity-60" />
+                    )}
+                  </div>
+                )}
               </div>
               {!isOwn && (otraCuenta ? (
                 // Reportar escribe como la cuenta activa (/api/reports con su
