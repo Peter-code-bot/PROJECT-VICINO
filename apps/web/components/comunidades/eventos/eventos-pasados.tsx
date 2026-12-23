@@ -65,7 +65,7 @@ export function EventosPasados({ communityId }: { communityId: string }) {
         ) : error ? (
           <p className="py-6 text-center text-sm text-[color:var(--fg-muted)]">
             {error}{" "}
-            <button type="button" onClick={cargar} className="font-semibold text-[color:var(--brand-hi)] hover:underline">
+            <button type="button" onClick={cargar} className="font-semibold text-brand-texto hover:underline">
               Reintentar
             </button>
           </p>

@@ -187,13 +187,13 @@ export function PedirPermiso({
       }
     >
       {status}
-      <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-tint text-brand dark:text-brand-hi">
+      <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-tint text-brand-texto">
         <Bell className="h-8 w-8" aria-hidden="true" />
       </div>
       <ul className="space-y-5">
         {MOTIVOS.map(({ Icono, texto }) => (
           <li key={texto} className="flex items-start gap-3">
-            <Icono className="mt-0.5 h-5 w-5 shrink-0 text-brand dark:text-brand-hi" aria-hidden="true" />
+            <Icono className="mt-0.5 h-5 w-5 shrink-0 text-brand-texto" aria-hidden="true" />
             <span className="text-base leading-relaxed text-fg">{texto}</span>
           </li>
         ))}

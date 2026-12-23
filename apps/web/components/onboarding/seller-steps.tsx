@@ -41,7 +41,7 @@ export function Categoria({
               <span className="block font-medium">{categoria.name}</span>
               <span className="mt-0.5 block text-sm text-muted-foreground">{categoria.ejemplos}</span>
             </span>
-            {selected && <Check className="h-5 w-5 shrink-0 text-primary dark:text-brand-hi" aria-hidden="true" />}
+            {selected && <Check className="h-5 w-5 shrink-0 text-brand-texto" aria-hidden="true" />}
           </label>
         );
       })}
@@ -81,12 +81,12 @@ export function Tipo({
             onChange={() => onChange(optionValue)}
             className="sr-only"
           />
-          <Icono className="mt-0.5 h-5 w-5 shrink-0 text-primary dark:text-brand-hi" aria-hidden="true" />
+          <Icono className="mt-0.5 h-5 w-5 shrink-0 text-brand-texto" aria-hidden="true" />
           <span className="min-w-0 flex-1">
             <span className="block font-heading font-semibold">{title}</span>
             <span className="mt-1 block text-sm text-muted-foreground">{description}</span>
           </span>
-          {value === optionValue && <Check className="h-5 w-5 shrink-0 text-primary dark:text-brand-hi" aria-hidden="true" />}
+          {value === optionValue && <Check className="h-5 w-5 shrink-0 text-brand-texto" aria-hidden="true" />}
         </label>
       ))}
       <p className="pt-1 text-sm text-muted-foreground">Puedes cambiar de tipo después.</p>

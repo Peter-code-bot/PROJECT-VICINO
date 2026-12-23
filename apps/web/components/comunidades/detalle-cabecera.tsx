@@ -124,7 +124,7 @@ export function DetalleCabecera({ detalle, solicitudes = null, organizador = nul
       </div>
       {organizador && (
         <p className="mt-2 flex min-w-0 items-center gap-1.5 text-[13px] text-[color:var(--fg-muted)]">
-          <BadgeCheck className="h-4 w-4 shrink-0 text-[color:var(--brand)]" aria-label="Organizador verificado" />
+          <BadgeCheck className="h-4 w-4 shrink-0 text-brand-texto" aria-label="Organizador verificado" />
           <span className="shrink-0">Organiza:</span>
           <Link
             href={`/vendedor/${organizador.organizador_id}`}

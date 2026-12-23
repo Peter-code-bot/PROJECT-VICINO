@@ -14,8 +14,8 @@ export default function ReviewError({ retry }: ErrorInfo) {
   return (
     <div role="alert" className="w-full min-w-0 max-w-lg mx-auto px-4 py-6 space-y-4">
       <p>No pudimos cargar los datos de la reseña. Intenta de nuevo.</p>
-      <button type="button" onClick={() => retry()} className="min-h-11 text-[color:var(--brand-hi)]">Reintentar</button>
-      <Link href={historialHref(location)} className="min-h-11 flex items-center text-[color:var(--brand-hi)]">Volver al historial</Link>
+      <button type="button" onClick={() => retry()} className="min-h-11 text-brand-texto">Reintentar</button>
+      <Link href={historialHref(location)} className="min-h-11 flex items-center text-brand-texto">Volver al historial</Link>
     </div>
   );
 }

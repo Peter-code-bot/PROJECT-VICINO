@@ -245,7 +245,7 @@ export function JoinButton({
   if (local.solicitud_pendiente && !entraDirecto) {
     return (
       <div className={cn("inline-flex items-center gap-1.5", className)}>
-        <span className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[color:var(--brand-tint)] px-3 text-[13px] font-semibold text-[color:var(--brand-hi)]">
+        <span className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[color:var(--brand-tint)] px-3 text-[13px] font-semibold text-brand-texto">
           <Clock className="h-4 w-4" />
           Solicitud enviada
         </span>

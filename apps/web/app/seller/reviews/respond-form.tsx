@@ -35,7 +35,7 @@ export function RespondForm({ reviewId, respuestaActual }: { reviewId: string; r
           type="button"
           autoFocus={seAbrio}
           onClick={abrir}
-          className={`${BOTON_DE_TEXTO} block text-left text-[color:var(--brand-hi)] hover:underline`}
+          className={`${BOTON_DE_TEXTO} block text-left text-brand-texto hover:underline`}
         >
           Editar
         </button>
@@ -45,7 +45,7 @@ export function RespondForm({ reviewId, respuestaActual }: { reviewId: string; r
         type="button"
         autoFocus={seAbrio}
         onClick={abrir}
-        className={`${BOTON_DE_TEXTO} text-left text-[color:var(--brand-hi)] hover:underline`}
+        className={`${BOTON_DE_TEXTO} text-left text-brand-texto hover:underline`}
       >
         Responder
       </button>

@@ -174,7 +174,7 @@ export function AdminPanel({
       <div className="flex items-center gap-3">
         <CommunityBackButton id={detalle.id} admin />
         <div className="min-w-0">
-          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">Administrar</p>
+          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">Administrar</p>
           <h1 className="truncate font-heading text-xl font-bold text-[color:var(--fg)]">{detalle.nombre}</h1>
         </div>
       </div>
@@ -275,7 +275,7 @@ export function AdminPanel({
               disabled={cambiandoVis}
               className="flex w-full items-center gap-3 rounded-2xl bg-[color:var(--card-2)] px-4 py-3 text-left shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-70"
             >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
                 {privada ? <Lock className="h-4 w-4" /> : <Globe className="h-4 w-4" />}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
@@ -298,7 +298,7 @@ export function AdminPanel({
           >
             {centro ? (
               <div className="flex items-center gap-3 rounded-2xl bg-[color:var(--card-2)] px-4 py-3 shadow-[inset_0_0_0_1px_var(--border)]">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
                   <MapPin className="h-4 w-4" />
                 </span>
                 <div className="min-w-0 flex-1">

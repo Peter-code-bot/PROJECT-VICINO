@@ -318,7 +318,7 @@ export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: Fundar
               sostenerlo o arrastrarlo (spec Liquid Glass, elemento 8). */}
           <div className="flex w-full items-center gap-3 rounded-2xl bg-[color:var(--card-2)] px-4 py-3 shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)]">
             <label htmlFor={idPrivada} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
                 {privada ? <Lock className="h-4 w-4" aria-hidden="true" /> : <Globe className="h-4 w-4" aria-hidden="true" />}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">

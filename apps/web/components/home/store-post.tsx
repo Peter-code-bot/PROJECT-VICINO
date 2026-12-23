@@ -133,7 +133,7 @@ export function StorePost({
               "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold tracking-wide uppercase",
               flag.tone === "gold"
                 ? "bg-[rgba(212,168,83,0.18)] text-[color:var(--gold)]"
-                : "bg-[var(--brand-tint-strong)] text-[var(--brand-hi)]"
+                : "bg-[var(--brand-tint-strong)] text-brand-texto"
             )}
           >
             {flag.icon === "tag" && <Tag className="w-3 h-3 mr-1" />}

@@ -176,7 +176,7 @@ export function VisorDeImagenes({ documentos }: VisorDeImagenesProps): ReactElem
                 <span className="text-[10px] leading-tight text-fg-muted">
                   No se pudo cargar la imagen
                 </span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-medium text-primary">
+                <span className="inline-flex items-center gap-1 text-[10px] font-medium text-brand-texto">
                   <RotateCcw className="h-3 w-3" aria-hidden="true" />
                   Reintentar
                 </span>

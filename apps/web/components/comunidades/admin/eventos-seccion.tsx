@@ -151,7 +151,7 @@ export function EventosSeccion({ communityId, iniciales, error }: EventosSeccion
             type="button"
             onClick={() => void recargarYAvisar()}
             disabled={recargando}
-            className="font-semibold text-[color:var(--brand-hi)] hover:underline disabled:opacity-50"
+            className="font-semibold text-brand-texto hover:underline disabled:opacity-50"
           >
             Reintentar
           </button>

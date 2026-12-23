@@ -166,7 +166,7 @@ export function TrustLevelsModal({
                       {level.label}
                     </h3>
                     {isCurrent && (
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-[color:var(--brand)]/15 text-[color:var(--brand)] px-2 py-0.5 rounded-full">
+                      <span className="text-[10px] font-bold uppercase tracking-wider bg-[color:var(--brand)]/15 text-brand-texto px-2 py-0.5 rounded-full">
                         Nivel actual
                       </span>
                     )}

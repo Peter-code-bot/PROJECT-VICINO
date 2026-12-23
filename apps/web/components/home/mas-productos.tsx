@@ -161,7 +161,7 @@ export function MasProductos({ initialCursor, lat, lng }: MasProductosProps) {
     <section className="px-4 pb-8">
       <div className="max-w-7xl mx-auto">
         <div className="mb-3">
-          <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">
+          <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">
             Sigue explorando
           </div>
           <h2 className="font-heading text-xl font-bold text-[color:var(--fg)]">

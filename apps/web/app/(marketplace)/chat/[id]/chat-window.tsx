@@ -1033,7 +1033,7 @@ export function ChatWindow({
 
       {!otraCuenta && salesStatus !== "ready" && <div className="mx-4 shrink-0 text-xs text-fg-muted" role="status">
         {salesStatus === "loading" ? "Cargando confirmaciones…" : <>
-          No se pudieron actualizar las confirmaciones. <button type="button" className="min-h-12 font-semibold text-brand"
+          No se pudieron actualizar las confirmaciones. <button type="button" className="min-h-12 font-semibold text-brand-texto"
             disabled={retryingSales || recovery === "denied"} onClick={() => retrySalesRef.current()}>{retryingSales ? "Reintentando…" : "Reintentar"}</button>
         </>}
       </div>}
@@ -1056,7 +1056,7 @@ export function ChatWindow({
           {(hayQueVender || showProductSelector) && (
             <button
               type="button"
-              className="min-h-12 rounded-lg px-2 font-semibold text-brand"
+              className="min-h-12 rounded-lg px-2 font-semibold text-brand-texto"
               aria-haspopup={otraCuenta ? "dialog" : undefined}
               onClick={() => {
                 // El selector lee y elige como la cuenta activa: aqui pide cambiar.
@@ -1112,7 +1112,7 @@ export function ChatWindow({
             {/* precio es nullable (modo cotizacion/reservacion). Llamar
                 .toLocaleString() directo sobre null reventaba el detalle del
                 chat entero con un TypeError. */}
-            <p className="text-[10px] text-[color:var(--brand-hi)]">
+            <p className="text-[10px] text-brand-texto">
               {(() => {
                 const precioFmt = formatPrice(product.precio);
                 return precioFmt
@@ -1125,7 +1125,7 @@ export function ChatWindow({
       )}
 
       {!otraCuenta && operations.error && <div role="alert" className="mx-4 text-sm text-fg-muted">
-        {operations.error} <button type="button" className="min-h-12 font-semibold text-brand-hi" onClick={() => void operations.refresh()}>Actualizar operaciones</button>
+        {operations.error} <button type="button" className="min-h-12 font-semibold text-brand-texto" onClick={() => void operations.refresh()}>Actualizar operaciones</button>
       </div>}
       {/* Mensajes y composer flotante. Las burbujas pasan por detras del
           composer (vidrio que si desenfoca); el hueco final las deja asomar
@@ -1223,7 +1223,7 @@ export function ChatWindow({
                 )}
                 {attributionCaptureEnabled() && !isOwn && !msg.id.startsWith("temp-") &&
                   ["user_text", "purchase_intent"].includes(msg.message_type ?? "user_text") && (
-                  <button type="button" className="mt-1 min-h-12 rounded-xl border border-border px-3 text-xs text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                  <button type="button" className="mt-1 min-h-12 rounded-xl border border-border px-3 text-xs text-brand-texto focus-visible:outline-2 focus-visible:outline-primary"
                     aria-pressed={replyTo?.id === msg.id}
                     onClick={() => setReplyTo({ id: msg.id, label: cortarTexto(msg.texto.trim(), 80) || "Mensaje con foto" })}>
                     Responder a este mensaje
@@ -1324,7 +1324,7 @@ export function ChatWindow({
         {replyTo && (
           <div className="pointer-events-auto mx-3 flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 text-sm">
             <p className="min-w-0 truncate" role="status">Respondiendo: {replyTo.label}</p>
-            <button type="button" className="min-h-12 shrink-0 rounded-xl px-3 text-primary focus-visible:outline-2 focus-visible:outline-primary"
+            <button type="button" className="min-h-12 shrink-0 rounded-xl px-3 text-brand-texto focus-visible:outline-2 focus-visible:outline-primary"
               onClick={() => setReplyTo(null)}>Quitar selección</button>
           </div>
         )}

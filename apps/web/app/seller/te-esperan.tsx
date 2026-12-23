@@ -88,7 +88,7 @@ export function TeEsperan({ pendientes }: { pendientes: Pendiente[] }) {
         {pendientes.map(({ href, texto, Icono }) => (
           <li key={texto}>
             <Link href={href} className="flex min-h-14 items-center gap-3 px-4 py-3 transition-opacity hover:opacity-80 sm:px-5">
-              <Icono className="h-5 w-5 shrink-0 text-[color:var(--brand)]" aria-hidden />
+              <Icono className="h-5 w-5 shrink-0 text-brand-texto" aria-hidden />
               <span className="min-w-0 flex-1 text-sm font-semibold text-[color:var(--fg)]">{texto}</span>
               <ChevronRight className="h-5 w-5 shrink-0 text-[color:var(--fg-muted)]" aria-hidden />
             </Link>

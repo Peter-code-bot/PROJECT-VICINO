@@ -477,7 +477,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                     <div className="text-sm text-muted-foreground">
                       <p role="alert">No pudimos revisar los horarios ocupados.</p>
                       <button type="button" onClick={() => { setLista(null); setIntento((n) => n + 1); }}
-                        className="min-h-11 font-semibold text-brand">
+                        className="min-h-11 font-semibold text-brand-texto">
                         Reintentar
                       </button>
                     </div>

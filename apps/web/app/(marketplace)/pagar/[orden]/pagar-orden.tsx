@@ -129,7 +129,7 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
       {fase.tipo !== "cerrada" && (
         <section className="space-y-2 rounded-2xl border border-border bg-card p-4">
           <p className="text-sm text-[color:var(--fg-muted)]">Monto a apartar</p>
-          <p className="font-display text-2xl font-semibold text-brand-hi">{formatearCentavos(i.montoCentavos)} MXN</p>
+          <p className="font-display text-2xl font-semibold text-brand-texto">{formatearCentavos(i.montoCentavos)} MXN</p>
           <p className="text-sm text-[color:var(--fg)]">{TEXTO_APARTADO}</p>
           <p className="text-sm text-[color:var(--fg-muted)]">{TEXTO_DEBITO}</p>
         </section>
@@ -165,7 +165,7 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
       {fase.tipo === "apartado" && (
         <div className="space-y-3" role="status">
           <p className="inline-flex items-center gap-2 font-semibold text-[color:var(--fg)]">
-            <CheckCircle2 className="h-5 w-5 text-brand-hi" aria-hidden />
+            <CheckCircle2 className="h-5 w-5 text-brand-texto" aria-hidden />
             Listo: el monto quedó apartado.
           </p>
           <p className="text-sm text-[color:var(--fg-muted)]">

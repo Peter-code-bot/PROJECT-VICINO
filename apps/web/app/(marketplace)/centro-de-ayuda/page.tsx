@@ -10,12 +10,12 @@ export default function CentroDeAyudaPage() {
 
       <div className="prose prose-neutral dark:prose-invert prose-sm max-w-none space-y-6">
         <section className="bg-muted/50 p-6 rounded-xl border border-border flex flex-col items-center text-center">
-          <div className="w-12 h-12 bg-primary/10 text-primary rounded-full flex items-center justify-center mb-4">
+          <div className="w-12 h-12 bg-primary/10 text-brand-texto rounded-full flex items-center justify-center mb-4">
             <Mail className="w-6 h-6" />
           </div>
           <h2 className="text-lg font-heading font-bold mt-0 mb-2">Contáctanos por correo</h2>
           <p className="mb-4">Si tienes alguna duda, problema o sugerencia, no dudes en escribirnos a nuestro correo de soporte. Te responderemos lo antes posible.</p>
-          <a href="mailto:admin@vicinomarket.com" className="text-primary font-medium hover:underline text-lg">
+          <a href="mailto:admin@vicinomarket.com" className="text-brand-texto font-medium hover:underline text-lg">
             admin@vicinomarket.com
           </a>
         </section>

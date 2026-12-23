@@ -80,7 +80,7 @@ function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" |
           {comprador ? (
             <Plazo texto="Si algo salió mal, puedes reportarlo hasta el" valor={orden.reclamo_hasta} />
           ) : (
-            <p className="flex items-center gap-2 font-display text-lg font-semibold text-brand-hi">
+            <p className="flex items-center gap-2 font-display text-lg font-semibold text-brand-texto">
               <CheckCircle2 size={20} aria-hidden />
               Cobrado
             </p>
@@ -215,11 +215,11 @@ export function OrdenPagoCard(i: {
           <CreditCard size={16} aria-hidden />
           Pago al recibir
         </h4>
-        <span className={cn("rounded-full bg-card-2 px-2 py-1 text-xs font-medium", orden.estado === "cobrada" && "bg-brand-tint text-brand-hi")}>
+        <span className={cn("rounded-full bg-card-2 px-2 py-1 text-xs font-medium", orden.estado === "cobrada" && "bg-brand-tint text-brand-texto")}>
           {etiquetaDeEstado(orden.estado)}
         </span>
       </div>
-      <p className="font-display font-semibold text-brand-hi">{formatearCentavos(orden.monto_autorizado)} MXN</p>
+      <p className="font-display font-semibold text-brand-texto">{formatearCentavos(orden.monto_autorizado)} MXN</p>
       <Explicacion orden={orden} rol={rol} />
       {tiene("pagar") && (
         <Link href={rutaDePago(orden.id)} className={cn(control, "w-full bg-brand text-white")}>

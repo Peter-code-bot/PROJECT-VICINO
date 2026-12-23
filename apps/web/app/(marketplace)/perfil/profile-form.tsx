@@ -242,7 +242,7 @@ export function ProfileForm({
         <button
           type="submit"
           disabled={loading || pendingDeactivation}
-          className="pointer-events-auto min-h-11 shrink-0 rounded-full bg-[color:var(--bg)] px-3 text-[15px] font-semibold text-primary shadow-sm transition-opacity disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40 dark:text-accent"
+          className="pointer-events-auto min-h-11 shrink-0 rounded-full bg-[color:var(--bg)] px-3 text-[15px] font-semibold text-brand-texto shadow-sm transition-opacity disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           {loading ? (
             <span className="inline-flex items-center gap-1.5">
@@ -289,7 +289,7 @@ export function ProfileForm({
         {initialEsVendedor ? (
         <label className="flex items-center justify-between cursor-pointer group mb-1">
           <div>
-            <h3 className="font-heading font-semibold text-[15px] group-hover:text-primary transition-colors">
+            <h3 className="font-heading font-semibold text-[15px] group-hover:text-brand-texto transition-colors">
               Modo Vendedor
             </h3>
             <p className="text-[13px] text-muted-foreground mt-0.5">
@@ -320,7 +320,7 @@ export function ProfileForm({
         ) : (
           <Link href="/empezar-a-vender" className="flex min-h-11 items-center justify-between gap-3 group">
             <span>
-              <span className="block font-heading font-semibold text-[15px] group-hover:text-primary transition-colors">
+              <span className="block font-heading font-semibold text-[15px] group-hover:text-brand-texto transition-colors">
                 Empieza a vender
               </span>
               <span className="block text-[13px] text-muted-foreground mt-0.5">
@@ -471,12 +471,12 @@ export function ProfileForm({
               >
                 <div className="w-5 h-5 rounded-full bg-primary/10 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
                   {profile?.is_verified ? (
-                    <ShieldCheck className="w-3 h-3 text-primary" />
+                    <ShieldCheck className="w-3 h-3 text-brand-texto" />
                   ) : (
-                    <ShieldAlert className="w-3 h-3 text-primary" />
+                    <ShieldAlert className="w-3 h-3 text-brand-texto" />
                   )}
                 </div>
-                <span className="text-[12px] font-medium text-primary flex-1">
+                <span className="text-[12px] font-medium text-brand-texto flex-1">
                   {profile?.is_verified ? "Identidad verificada" : "Verifica tu identidad para más confianza →"}
                 </span>
               </Link>

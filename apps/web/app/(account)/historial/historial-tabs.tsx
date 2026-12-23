@@ -37,9 +37,9 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
 
 const TRUST_BADGE_CLASSES: Record<string, string> = {
   verificado:
-    "bg-[color:var(--brand-tint-strong)] text-[color:var(--brand-hi)] border border-[color:var(--brand-tint-strong)]",
+    "bg-[color:var(--brand-tint-strong)] text-brand-texto border border-[color:var(--brand-tint-strong)]",
   confiable:
-    "bg-[color:var(--brand-tint-strong)] text-[color:var(--brand-hi)] border border-[color:var(--brand-tint-strong)]",
+    "bg-[color:var(--brand-tint-strong)] text-brand-texto border border-[color:var(--brand-tint-strong)]",
   estrella:
     "bg-[rgba(212,168,83,0.18)] text-[color:var(--trust-gold)] border border-[rgba(212,168,83,0.30)]",
   elite:
@@ -65,7 +65,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
   const errorMessage = (message: string) => (
     <div role="alert" className="rounded-[var(--r-xl)] border border-[color:var(--border)] p-4 text-sm space-y-2">
       <p>{message}</p>
-      <button type="button" onClick={retry} disabled={retrying} className="min-h-11 font-medium text-[color:var(--brand-hi)] disabled:opacity-50">
+      <button type="button" onClick={retry} disabled={retrying} className="min-h-11 font-medium text-brand-texto disabled:opacity-50">
         {retrying ? "Reintentando…" : "Reintentar"}
       </button>
     </div>
@@ -187,7 +187,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
                 )}
 
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="w-7 h-7 rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)] text-xs font-bold flex items-center justify-center shrink-0">
+                  <span className="w-7 h-7 rounded-full bg-[color:var(--brand-tint)] text-brand-texto text-xs font-bold flex items-center justify-center shrink-0">
                     {inicialDeNombre(publicProfileName(otherUser))}
                   </span>
                   <span className="text-xs text-[color:var(--fg-dim)]">
@@ -218,7 +218,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
                   {canReview && (
                     <Link
                       href={reviewHref(item.id, location)}
-                      className="min-h-11 max-w-full inline-flex items-center rounded-lg text-xs font-medium text-[color:var(--brand-hi)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--brand-hi)]"
+                      className="min-h-11 max-w-full inline-flex items-center rounded-lg text-xs font-medium text-brand-texto hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--brand-hi)]"
                     >
                       Dejar reseña →
                     </Link>
@@ -242,9 +242,9 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
       )}
       {!current.error && current.total !== null && current.total > HISTORIAL_PAGE_SIZE && (
         <nav aria-label={`Páginas de ${tab}`} className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          {current.page > 1 && <Link href={pageHref(current.page - 1)} className="min-h-11 inline-flex items-center text-[color:var(--brand-hi)]">Anterior</Link>}
+          {current.page > 1 && <Link href={pageHref(current.page - 1)} className="min-h-11 inline-flex items-center text-brand-texto">Anterior</Link>}
           <span>Página {current.page} de {Math.ceil(current.total / HISTORIAL_PAGE_SIZE)}</span>
-          {current.page * HISTORIAL_PAGE_SIZE < current.total && <Link href={pageHref(current.page + 1)} className="min-h-11 inline-flex items-center text-[color:var(--brand-hi)]">Siguiente</Link>}
+          {current.page * HISTORIAL_PAGE_SIZE < current.total && <Link href={pageHref(current.page + 1)} className="min-h-11 inline-flex items-center text-brand-texto">Siguiente</Link>}
         </nav>
       )}
     </div>

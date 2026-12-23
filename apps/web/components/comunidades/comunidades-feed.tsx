@@ -194,7 +194,7 @@ export function ComunidadesFeed({
           <div className="relative mx-auto mb-6 h-20 w-20">
             <div className="absolute inset-0 rotate-6 rounded-[20px] bg-[color:var(--brand-tint)]" />
             <div className="absolute inset-0 -rotate-3 rounded-[20px] bg-[color:var(--brand-tint)]" />
-            <div className="relative flex h-20 w-20 items-center justify-center rounded-[20px] bg-[color:var(--brand-tint-strong)] text-[color:var(--brand-hi)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
+            <div className="relative flex h-20 w-20 items-center justify-center rounded-[20px] bg-[color:var(--brand-tint-strong)] text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
               <Users className="h-8 w-8" />
             </div>
           </div>
@@ -320,13 +320,13 @@ export function ComunidadesFeed({
             <AccesoPublicacionesGuardadas onAbrir={() => setVerGuardadas(true)} recuperarFoco={volverDeGuardadas} />
             {pendientes.length > 0 && (
               <section className="space-y-2">
-                <h3 className="px-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">
+                <h3 className="px-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">
                   Solicitudes pendientes
                 </h3>
                 <div className="divide-y divide-[color:var(--border)]/20 overflow-hidden rounded-2xl bg-[color:var(--sidebar-bg)]">
                   {pendientes.map((s) => (
                     <div key={s.id} className="flex items-center gap-3 p-4">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color:var(--brand-tint)] text-brand-texto">
                         <Clock className="h-5 w-5" />
                       </div>
                       <div className="min-w-0 flex-1">
@@ -469,7 +469,7 @@ function EstadoVacio({
   return (
     <div className="px-2 py-14 text-center">
       <div className="mx-auto max-w-sm">
-        {icono && <div className="mx-auto mb-4 inline-flex h-16 w-16 items-center justify-center rounded-[18px] bg-[color:var(--brand-tint-strong)] text-[color:var(--brand-hi)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
+        {icono && <div className="mx-auto mb-4 inline-flex h-16 w-16 items-center justify-center rounded-[18px] bg-[color:var(--brand-tint-strong)] text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
           {icono}
         </div>}
         <h3 className="mb-2 font-heading text-[20px] font-bold text-[color:var(--fg)]">{titulo}</h3>

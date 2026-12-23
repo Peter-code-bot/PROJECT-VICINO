@@ -74,7 +74,7 @@ export function BotonUnirme({ token }: BotonUnirmeProps) {
 
   if (enEspera) {
     return (
-      <div role="status" className="rounded-2xl bg-brand-tint p-4 text-brand-hi">
+      <div role="status" className="rounded-2xl bg-brand-tint p-4 text-brand-texto">
         <p className="flex items-start gap-2 text-[14.5px] font-semibold leading-snug">
           <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {enEspera.aviso}

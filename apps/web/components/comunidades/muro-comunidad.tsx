@@ -296,7 +296,7 @@ export function MuroComunidad({
             <button
               type="button"
               onClick={() => void loadMore()}
-              className="text-xs font-semibold text-[color:var(--brand-hi)] hover:underline"
+              className="text-xs font-semibold text-brand-texto hover:underline"
             >
               Reintentar
             </button>

@@ -222,7 +222,7 @@ export function ReviewForm({
             router.replace(returnHref);
             router.refresh();
           }}
-          className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
+          className="inline-flex items-center gap-2 text-sm font-medium text-brand-texto hover:underline"
         >
           ← Volver al historial
         </button>
@@ -238,7 +238,7 @@ export function ReviewForm({
         </div>
       )}
 
-      <button type="button" onClick={() => router.push(returnHref)} disabled={loading} className="min-h-11 text-sm text-[color:var(--brand-hi)] disabled:opacity-50">Cancelar y volver al historial</button>
+      <button type="button" onClick={() => router.push(returnHref)} disabled={loading} className="min-h-11 text-sm text-brand-texto disabled:opacity-50">Cancelar y volver al historial</button>
       {/* Star rating */}
       <div className="space-y-2">
         <label className="text-sm font-medium">Calificación</label>
@@ -329,7 +329,7 @@ export function ReviewForm({
               type="button"
               onClick={() => fileRef.current?.click()}
               disabled={loading || preparando}
-              className="w-20 h-20 rounded-xl border-2 border-dashed border-border/50 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors disabled:opacity-50"
+              className="w-20 h-20 rounded-xl border-2 border-dashed border-border/50 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/40 hover:text-brand-texto transition-colors disabled:opacity-50"
             >
               <ImagePlus className="w-5 h-5" />
               <span className="text-[10px] mt-0.5">{preparando ? "Preparando…" : "Agregar"}</span>

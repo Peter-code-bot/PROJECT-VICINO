@@ -142,7 +142,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Comunidad",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
   comunidad_solicitud: {
@@ -151,7 +151,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Solicitud",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: true,
   },
   comunidad_solicitud_resuelta: {
@@ -160,7 +160,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Comunidad",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
   comunidad_moderador: {
@@ -169,7 +169,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Comunidad",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
   comunidad_evento: {
@@ -178,7 +178,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Evento",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
 };

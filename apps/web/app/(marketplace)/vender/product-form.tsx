@@ -1113,7 +1113,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             Para publicar, necesitas activar el modo vendedor en{" "}
             <Link
               href="/perfil"
-              className="font-semibold text-[color:var(--brand-hi)] underline transition-colors hover:text-[color:var(--brand)]"
+              className="font-semibold text-brand-texto underline transition-colors hover:decoration-2"
             >
               tu perfil
             </Link>
@@ -1540,7 +1540,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                       <button
                         type="button"
                         onClick={() => agregarCategoria(OTROS)}
-                        className="mt-1 min-h-11 text-sm font-semibold text-[color:var(--brand-hi)]"
+                        className="mt-1 min-h-11 text-sm font-semibold text-brand-texto"
                       >
                         Elegir «Otros»
                       </button>
@@ -1623,7 +1623,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       {/* Ubicación con mapa */}
       <div className="space-y-2 pt-2">
         <label className="text-sm font-medium text-foreground/80">
-          Ubicación {!isEdit && <span className="text-[color:var(--brand)] font-medium text-xs ml-1">* obligatorio</span>}
+          Ubicación {!isEdit && <span className="text-brand-texto font-medium text-xs ml-1">* obligatorio</span>}
         </label>
         {isEdit && (
           <p className="text-xs text-muted-foreground">
@@ -1753,7 +1753,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               type="button"
               disabled={!!preparing || cropperOpen || loading || uploading}
               onClick={openMediaPicker}
-              className="w-20 h-20 rounded-xl border-2 border-dashed border-border/50 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors"
+              className="w-20 h-20 rounded-xl border-2 border-dashed border-border/50 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/40 hover:text-brand-texto transition-colors"
             >
               <ImagePlus className="w-5 h-5" />
               <span className="text-[10px] mt-0.5">Agregar</span>

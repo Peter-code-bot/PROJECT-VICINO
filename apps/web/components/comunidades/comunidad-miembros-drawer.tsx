@@ -257,7 +257,7 @@ export function ComunidadMiembrosDrawer({
                           />
                         )}
                         {m.role === "moderator" && (
-                          <Shield className="h-3.5 w-3.5 shrink-0 text-[color:var(--brand-hi)]" aria-label="Modera" />
+                          <Shield className="h-3.5 w-3.5 shrink-0 text-brand-texto" aria-label="Modera" />
                         )}
                       </div>
                       <p suppressHydrationWarning className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>

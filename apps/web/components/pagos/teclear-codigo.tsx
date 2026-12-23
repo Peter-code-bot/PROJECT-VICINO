@@ -60,7 +60,7 @@ export function TeclearCodigo({ ordenId, onCambio }: { ordenId: string; onCambio
 
   if (resultado === "cobrada") {
     return (
-      <p role="status" className="flex items-center justify-center gap-2 rounded-xl bg-brand-tint p-3 font-display text-lg font-semibold text-brand-hi">
+      <p role="status" className="flex items-center justify-center gap-2 rounded-xl bg-brand-tint p-3 font-display text-lg font-semibold text-brand-texto">
         <CheckCircle2 size={22} aria-hidden />
         Cobrado
       </p>
