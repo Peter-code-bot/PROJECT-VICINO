@@ -34,7 +34,7 @@ export function ConfirmacionCuenta({ open, onClose, titulo, descripcion, confirm
           restaurarFoco();
         }}>
         <DialogHeader>
-          <DialogTitle className="pr-6">{titulo}</DialogTitle>
+          <DialogTitle className="pr-6 [overflow-wrap:anywhere]">{titulo}</DialogTitle>
           <DialogDescription>{descripcion}</DialogDescription>
         </DialogHeader>
         {children}

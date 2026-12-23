@@ -57,8 +57,13 @@ export async function runHistorialFlows(browser, url, results) {
     assert.equal(saved.at(-1).product_id,'synthetic-product');
     assert.equal(new URL(page.url()).searchParams.get('tab'),role);
     await page.getByText('Página 2 de 3',{exact:true}).waitFor();
-    // Reopening an already reviewed sale follows the same safe return URL.
-    await page.goto(url+reviewUrl);await page.waitForURL(u=>u.pathname==='/historial');
+    // Reopening an already reviewed sale shows that review; leaving follows the same safe return URL.
+    await page.goto(url+reviewUrl);
+    await page.getByRole('heading',{name:'Ya escribiste esta reseña',exact:true}).waitFor();
+    await page.getByRole('img',{name:'5 de 5 estrellas',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Enviar reseña',exact:true}).count(),0);
+    await page.getByRole('link',{name:'Volver al historial',exact:true}).click();
+    await page.waitForURL(u=>u.pathname==='/historial');
     assert.equal(new URL(page.url()).searchParams.get('tab'),role);
   });
   await scenario('invalid role and return URL cannot escape history',async page=>{

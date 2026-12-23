@@ -53,7 +53,7 @@ async function main() {
       <button onClick={()=>setFeedPayload(1)}>Nueva zona del servidor</button><button onClick={()=>setFeedPayload(2)}>Membresía fresca del servidor</button>
       <div data-testid='feed-fixture'><ComunidadesFeed user={{id:id(1),nombre:'Persona',foto:null}} userLat={feedPayload===1?18:17.99} userLng={-92.94} initialTab='descubrir' muro={{posts:[],cursor:null}} mias={[{...common,id:id(40),nombre:'Mi comunidad lejana',categoria_id:'otros',soy_miembro:true}]} misSolicitudes={[]}
         cercanas={feedPayload===2?[]:[{...common,id:id(feedPayload===1?42:41),nombre:feedPayload===1?'Descubrir zona B':'Descubrir zona A',categoria_id:'tecnologia'}]} cuota={{puede_fundar:true,siguiente_en:null,motivo:null}}/></div>
-      {open&&<FundarDrawer lat={17.99} lng={-92.94} cuotaInicial={{puede_fundar:true,siguiente_en:null,motivo:null}} onClose={()=>setOpen(false)}/>}</main></MuroSesionProvider>;}
+      {open&&<FundarDrawer userId={id(1)} lat={17.99} lng={-92.94} cuotaInicial={{puede_fundar:true,siguiente_en:null,motivo:null}} onClose={()=>setOpen(false)}/>}</main></MuroSesionProvider>;}
     window.fixture={creations:[],routes:[],saved:[{id:id(80),cuerpo:'Publicación privada de prueba',guardada:true}],savedError:true,router:{push:route=>window.fixture.routes.push(route),refresh:()=>{}}};createRoot(document.getElementById('root')).render(<App/>);`;
   const bundle = await esbuild.build({ stdin: { contents: fixture, loader: "tsx", resolveDir: web }, bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"),
     define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" }, plugins: [{ name: "app-boundaries", setup(build: any) {

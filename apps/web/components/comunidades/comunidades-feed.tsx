@@ -449,7 +449,7 @@ export function ComunidadesFeed({
       </Button>}
 
       {fundar && (
-        <FundarDrawer onClose={() => setFundar(false)} lat={lat} lng={lng} cuotaInicial={cuota} />
+        <FundarDrawer userId={user.id} onClose={() => setFundar(false)} lat={lat} lng={lng} cuotaInicial={cuota} />
       )}
     </div>
   );

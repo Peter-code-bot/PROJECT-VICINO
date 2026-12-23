@@ -423,7 +423,7 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
       await gestion.getByRole("button", { name: `Quitar ${nombreB} de este dispositivo`, exact: true }).click();
       await otra
         .getByRole("dialog", { name: `¿Quitar ${nombreB}?`, exact: true })
-        .getByRole("button", { name: `Confirmar quitar ${nombreB}`, exact: true })
+        .getByRole("button", { name: "Quitar", exact: true })
         .click();
       await expect(gestion.getByRole("button", { name: `Quitar ${nombreB} de este dispositivo`, exact: true })).toHaveCount(0, { timeout: 30_000 });
       await otra.close();

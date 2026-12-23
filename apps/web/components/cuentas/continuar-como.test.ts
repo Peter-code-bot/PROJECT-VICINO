@@ -200,8 +200,9 @@ test("sin conexión lo dice, conserva la cuenta y se puede repetir", async () =>
 });
 
 test("una cuenta se quita sin entrar en ella, y solo tras confirmarlo", async () => {
-  // Lo que cada una dejó a medias en Publicar.
-  for (const cuenta of [LUPE, TIENDA]) ventana.localStorage.setItem(`vicino:publicar:${cuenta}`, "{}");
+  // Lo que cada una dejó a medias en Publicar y al fundar una comunidad.
+  const aMedias = [LUPE, TIENDA].flatMap((cuenta) => [`vicino:publicar:${cuenta}`, `vicino:fundar:${cuenta}`]);
+  for (const clave of aMedias) ventana.localStorage.setItem(clave, "{}");
   const { pantalla, pedirQuitar, confirmacion } = await abrir();
   pedirQuitar("Lupe");
   assert.equal(confirmacion()?.open, true);
@@ -213,7 +214,7 @@ test("una cuenta se quita sin entrar en ella, y solo tras confirmarlo", async ()
   await new Promise(setImmediate);
   assert.deepEqual(pasos, ["cierra refresco-a", "aviso: Lupe ya no está en este dispositivo"]);
   assert.deepEqual(ofrece(pantalla), ["Continuar como Tienda Lupe"]);
-  assert.deepEqual([LUPE, TIENDA].map((cuenta) => ventana.localStorage.getItem(`vicino:publicar:${cuenta}`)), [null, "{}"]);
+  assert.deepEqual(aMedias.map((clave) => ventana.localStorage.getItem(clave)), [null, null, "{}", "{}"]);
   assert.equal(confirmacion()?.open, false);
 });
 

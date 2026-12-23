@@ -6,7 +6,8 @@ import { MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useGeolocation } from "@/hooks/useGeolocation";
 
-export function ActivateLocationCard() {
+/** `para`: lo que se podra ver con la ubicacion; completa «Para …, necesitamos saber dónde estás». */
+export function ActivateLocationCard({ para = "ver el ranking de los mejores vendedores cerca de ti" }: { para?: string }) {
   const router = useRouter();
   const { state, request } = useGeolocation();
   // Solo el toque de esta tarjeta vuelve a pintar la ruta. useGeolocation
@@ -66,8 +67,8 @@ export function ActivateLocationCard() {
             de zona y en el almacenamiento del navegador. Tampoco promete «zona
             aproximada, no tu ubicación exacta»: ese almacenamiento guarda mas
             precision que la cookie (lib/geo/location-storage.ts). */}
-        Para ver el ranking de los mejores vendedores cerca de ti, necesitamos
-        saber dónde estás. Guardamos tu ubicación en este dispositivo para
+        Para {para}, necesitamos saber dónde estás.{" "}
+        Guardamos tu ubicación en este dispositivo para
         mostrarte lo que tienes cerca. Puedes cambiarla cuando quieras.
       </p>
       <div className="mt-5">

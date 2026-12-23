@@ -94,14 +94,7 @@ export function ReviewTabs({ received, given, pending }: ReviewTabsProps) {
                     <span className="text-xs text-[color:var(--fg-muted)] ml-auto shrink-0 whitespace-nowrap">{r.created_at ? new Date(r.created_at).toLocaleDateString('es-MX', {day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'America/Mexico_City'}) : null}</span>
                   </div>
                   {r.comentario && <p className="text-sm text-[color:var(--fg-muted)] break-words">{r.comentario}</p>}
-                  {r.respuesta ? (
-                    <div className="ml-4 pl-3 border-l border-[color:var(--border)] text-sm">
-                      <span className="font-medium">Tu respuesta:</span>{" "}
-                      <span className="text-[color:var(--fg-muted)]">{r.respuesta}</span>
-                    </div>
-                  ) : (
-                    <RespondForm reviewId={r.id} />
-                  )}
+                  <RespondForm reviewId={r.id} respuestaActual={r.respuesta} />
                   <div className="pt-2 border-t border-[color:var(--border)]">
                     <ReviewProductLink product={reviewedProduct ?? null} />
                   </div>
