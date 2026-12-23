@@ -10,12 +10,11 @@ import { revalidatePath } from "next/cache";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 
+import { quitarAvisos } from "@/lib/redes/avisos";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { configuracionMeta } from "@/lib/redes/config";
 import {
-  clienteDePagina,
   leerPagina,
-  quitarSuscripcion,
   suscribirPagina,
   type FalloDeMeta,
   type PaginaDeFacebook,
@@ -129,13 +128,4 @@ export async function eliminarCanalMeta(canalId: string): Promise<EstadoConexion
     extra: { paginaId, detalle: fallo.detalle },
   });
   return { ok: true, mensaje: `${hecho} Meta no quitó los avisos de su página: seguirán llegando, pero no se guardan.` };
-}
-
-/** `null` si Meta deja de avisar de esa pagina. */
-async function quitarAvisos(paginaId: string): Promise<FalloDeMeta | null> {
-  const config = configuracionMeta();
-  if (!config) return { ok: false, codigo: null, detalle: "Servidor sin token de Meta" };
-  const pagina = await clienteDePagina(config, paginaId);
-  const quitada = pagina.ok ? await quitarSuscripcion(pagina.cliente, paginaId) : pagina;
-  return quitada.ok ? null : quitada;
 }

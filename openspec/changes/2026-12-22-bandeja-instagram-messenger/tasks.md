@@ -24,7 +24,7 @@
 
 ## 5. Para encenderla (Pedro; pasos en la guía)
 
-- [ ] 5.1 Aplicar la migración en producción.
+- [ ] 5.1 Aplicar en producción las dos migraciones, en orden: `20261222235500` y `20261223235800`.
 - [ ] 5.2 Meta: casos de uso, app publicada, token propio de estas redes y webhooks.
 - [ ] 5.3 Vercel: `META_ACCESS_TOKEN` (el de WhatsApp no se toca) y `NEXT_PUBLIC_VICINO_BANDEJA_META=1`.
 - [ ] 5.4 Conectar una página propia y probar el paso 15 de la guía (que nada salga repetido).
@@ -39,6 +39,6 @@
 Antes de abrirla a negocios de verdad:
 
 - [ ] 6.3 Borrar la conversación de una persona sin desconectar al negocio (solo administradores).
-- [ ] 6.4 Al darse de baja un negocio, quitar la suscripción de su página en Meta.
-- [ ] 6.5 Guardar una edición que llega antes que su mensaje.
-- [ ] 6.6 Que una cuenta suspendida no mande el «visto».
+- [x] 6.4 Al darse de baja un negocio, quitar la suscripción de su página en Meta (`lib/redes/avisos.ts`).
+- [x] 6.5 Guardar una edición que llega antes que su mensaje (`20261223235800_redes_edicion_y_visto.sql`).
+- [x] 6.6 Que una cuenta suspendida no mande el «visto» (la misma migración).

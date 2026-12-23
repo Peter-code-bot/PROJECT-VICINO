@@ -30,6 +30,7 @@ lista de chats de VICINO, junto a los de WhatsApp, y lo contesta desde ahí.
 | Pieza | Sitio |
 | --- | --- |
 | Migración y cómo se revierte | `supabase/migrations/20261222235500_bandeja_meta.sql`, `docs/rollback/20261222235500_bandeja_meta_rollback.sql` |
+| La segunda, que corrige dos funciones de la primera | `supabase/migrations/20261223235800_redes_edicion_y_visto.sql`, `docs/rollback/20261223235800_redes_edicion_y_visto_rollback.sql` |
 | Prueba de la migración, en un Postgres embebido | `node scripts/sql/arnes-bandeja-meta/arnes.mjs` |
 | Por donde entran los mensajes | `/api/webhooks/meta`, una sola dirección para las dos redes |
 | Lista y conversación | `/chat` y `/chat/redes/<id>` |
@@ -72,7 +73,8 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
 
 **D. Supabase y Vercel**
 
-8. Aplicar la migración `20261222235500_bandeja_meta.sql`. Va **antes** de encender la bandera.
+8. Aplicar las migraciones `20261222235500_bandeja_meta.sql` y
+   `20261223235800_redes_edicion_y_visto.sql`, en ese orden. Van **antes** de encender la bandera.
 9. En Vercel: `META_ACCESS_TOKEN` con el token nuevo y `NEXT_PUBLIC_VICINO_BANDEJA_META` = `1`.
    `WHATSAPP_ACCESS_TOKEN` **no se reemplaza**: es el que usan los negocios que contestan por
    WhatsApp. Después, **Redeploy**.
@@ -144,6 +146,10 @@ un administrador ve qué cuenta es de qué negocio, no los mensajes.
 Se borra solo: los avisos a los 7 días; los mensajes a los 180; las conversaciones, a los 180 sin
 actividad. También al desconectar la cuenta o al darse de baja el negocio.
 
+En esos dos casos se le pide a Meta que deje de avisar de la página. Si Meta no lo hace, la cuenta se
+borra igual y Sentry recibe el identificador de la página, para quitar los avisos a mano. También lo
+recibe si una baja se corta sin saberse si terminó. Lo que siga llegando no se guarda.
+
 ## Antes de abrirla a negocios de verdad
 
 - El aviso de privacidad tiene que nombrar los datos que llegan de WhatsApp, Instagram y Messenger, y
@@ -152,9 +158,6 @@ actividad. También al desconectar la cuenta o al darse de baja el negocio.
   tiene y solo escribió por Instagram o Messenger.
 - Falta una forma de borrar la conversación de **una** persona sin desconectar al negocio: una función
   solo para administradores, en otra migración. Hoy solo se borra al desconectar la cuenta entera.
-- Cuando un negocio se da de baja, sus conversaciones se borran, pero Meta sigue avisando de su página.
-  Hay que quitar esa suscripción en ese momento, como ya hace «Desconectar». Lo que siga llegando no se
-  guarda.
 - `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp.
 - El paso 15 es también la prueba de algo que no se pudo confirmar sin Meta: que en Instagram el
   identificador del envío sea el mismo que trae su copia. Si no lo fuera, lo enviado desde VICINO

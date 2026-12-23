@@ -19,6 +19,9 @@ const MIGRACIONES = path.join(RAIZ, "supabase", "migrations");
 const leerMigracion = (n) => fs.readFileSync(path.join(MIGRACIONES, n), "utf8");
 const MIGRACION = "20261222235500_bandeja_meta.sql";
 const REVERSION = path.join(RAIZ, "docs", "rollback", "20261222235500_bandeja_meta_rollback.sql");
+// La segunda: cambia dos funciones de la primera.
+const SEGUNDA = "20261223235800_redes_edicion_y_visto.sql";
+const REVERSION_SEGUNDA = path.join(RAIZ, "docs", "rollback", "20261223235800_redes_edicion_y_visto_rollback.sql");
 // La regla de cuenta que comparte el chat, tal cual esta en su migracion.
 const CUENTA_SUSPENDIDA = leerMigracion("20260912120000_suspension_impide_escribir.sql").match(
   /create or replace function vicino_guard\.cuenta_suspendida\(\)[\s\S]*?\$function\$;/,
@@ -134,11 +137,32 @@ async function principal() {
 
   console.log("== aplicando las migraciones");
   await db.exec(`BEGIN;\n${leerMigracion("20261217100000_bandeja_whatsapp.sql")}\nCOMMIT;`);
+  const segunda = leerMigracion(SEGUNDA);
+  let antesDeTiempo;
+  try {
+    await db.exec(`BEGIN;\n${segunda}\nCOMMIT;`);
+  } catch (e) {
+    antesDeTiempo = e;
+    await db.exec("ROLLBACK");
+  }
+  ok(/20261222235500/.test(antesDeTiempo?.message ?? ""), "la segunda no entra sin la primera, y dice cual falta", antesDeTiempo?.message);
   const sql = leerMigracion(MIGRACION);
   ok(!/[^\x00-\x7f]/.test(sql), "la migracion es ASCII puro");
   await db.exec(`BEGIN;\n${sql}\nCOMMIT;`);
   await db.exec(`BEGIN;\n${sql}\nCOMMIT;`);
   ok(true, "se aplica, y se puede repetir");
+  const cuerpos = async () =>
+    JSON.stringify(await q(`SELECT p.oid::regprocedure::text f, md5(p.prosrc) h, p.prosecdef, p.proconfig, p.proacl::text FROM pg_proc p
+       WHERE p.proname LIKE '%\\_meta' OR p.proname LIKE 'meta\\_%' ORDER BY 1`));
+  const deLaPrimera = await cuerpos();
+  ok(!/[^\x00-\x7f]/.test(segunda), "la segunda tambien es ASCII puro");
+  await db.exec(`BEGIN;\n${segunda}\nCOMMIT;`);
+  await db.exec(`BEGIN;\n${segunda}\nCOMMIT;`);
+  const sinCuerpo = (lista) => JSON.stringify(JSON.parse(lista).map(({ h, ...resto }) => resto));
+  const deLaSegunda = await cuerpos();
+  const cambiadas = JSON.parse(deLaSegunda).filter((f, i) => f.h !== JSON.parse(deLaPrimera)[i].h).map((f) => f.f);
+  ok(JSON.stringify(cambiadas) === JSON.stringify(["marcar_leida_conversacion_meta(uuid)", "meta_ingerir_evento(text,text,jsonb)"]), "la segunda cambia el cuerpo de dos funciones", cambiadas);
+  ok(sinCuerpo(deLaSegunda) === sinCuerpo(deLaPrimera), "y ni sus permisos ni como se ejecutan");
 
   console.log("== privilegios y forma");
   const priv = await q(`SELECT grantee, table_name, string_agg(privilege_type, ',' ORDER BY privilege_type) p
@@ -485,6 +509,30 @@ async function principal() {
   await editar("4 conchas", 1);
   ok((await porMid(editado)).texto === "5 conchas", "gana la ultima edicion aunque lleguen al reves");
   ok((await conv(CLIENTE_MS)).ultimo_mensaje_texto === "5 conchas", "y la lista la dice");
+  const edicion = (mid, text, num_edit, resto = {}) =>
+    aviso("instagram", [{ ...lados("instagram", resto), timestamp: Date.now() + 6000, message_edit: { mid, text, num_edit } }]);
+  const adelantada = nuevoMid("ig");
+  const sinLeer = (await conv(CLIENTE_IG)).no_leidos;
+  ok((await ingerir(edicion(adelantada, "a las 6, no a las 5", 1))).nuevos === 1, "una edicion que llega antes que su mensaje entra como mensaje");
+  r = await ingerir(aviso("instagram", [mensaje("instagram", { mid: adelantada, text: "a las 5" }, { ts: Date.now() + 5000 })]));
+  fila = await porMid(adelantada);
+  ok(r.ignorados === 1 && fila.texto === "a las 6, no a las 5" && fila.direccion === "entrante" && fila.ediciones === 1, "y el original que llega despues no la pisa", { r, fila });
+  cIg = await conv(CLIENTE_IG);
+  ok(cIg.no_leidos === sinLeer + 1 && cIg.ultimo_mensaje_texto === "a las 6, no a las 5", "cuenta un solo mensaje sin leer", cIg);
+  await ingerir(edicion(adelantada, "mejor a las 7", 2));
+  ok((await porMid(adelantada)).texto === "mejor a las 7" && (await conv(CLIENTE_IG)).no_leidos === sinLeer + 1, "y otra edicion la corrige, sin contar otro mensaje");
+  await ingerir(edicion(nuevoMid("ig"), "Hola, soy nueva", 1, { contacto: "8000000000000077" }));
+  ok((await conv("8000000000000077"))?.no_leidos === 1, "tambien si es lo primero que escribe esa persona");
+  const delNegocio = nuevoMid("ig");
+  r = await ingerir(edicion(delNegocio, "lo corregi desde mi telefono", 1, { eco: true }));
+  ok(r.ignorados === 1 && !(await porMid(delNegocio)), "lo que corrige el negocio en su telefono no entra como si le escribieran", r);
+  r = await ingerir(edicion(nuevoMid("ig"), undefined, 1));
+  ok(r.ignorados === 1, "una edicion sin texto no deja un mensaje vacio", r);
+  const sinNumero = nuevoMid("ig");
+  r = await ingerir(edicion(sinNumero, "hola", "dos"));
+  ok(r.ignorados === 1 && !(await porMid(sinNumero)), "ni una sin un numero de edicion valido", r);
+  r = await ingerir(edicion(alReves, "sigo aqui", 3));
+  ok(r.ignorados === 1 && (await porMid(alReves)).texto === null, "y lo borrado sigue borrado", r);
 
   console.log("== leer y nombres");
   const leer = async (quien, id) => (await como("authenticated", quien, `SELECT public.marcar_leida_conversacion_meta($1) r`, [id]))[0].r;
@@ -492,6 +540,11 @@ async function principal() {
   r = await leer(A, cIg.id);
   ok(r.plataforma === "instagram" && r.pagina_id === PAGINA && r.contacto_id === CLIENTE_IG, "leerla dice a quien avisarle", r);
   ok((await conv(CLIENTE_IG)).no_leidos === 0 && (await leer(A, cIg.id)) === null, "y solo una vez");
+  await ingerir(aviso("instagram", [mensaje("instagram", { mid: nuevoMid("ig"), text: "¿siguen abiertos?" })]));
+  await q(`UPDATE public.profiles SET is_hidden = true WHERE id = $1`, [A]);
+  ok((await conv(CLIENTE_IG)).no_leidos === 1 && (await leer(A, cIg.id)) === null, "con la cuenta suspendida no se le avisa a quien escribio");
+  ok((await conv(CLIENTE_IG)).no_leidos === 0, "aunque aqui si queda leida");
+  await q(`UPDATE public.profiles SET is_hidden = false WHERE id = $1`, [A]);
   const nombrar = `SELECT public.guardar_perfil_conversacion_meta($1,$2,$3) r`;
   ok((await como("authenticated", B, nombrar, [cIg.id, "Otro", null]))[0].r === false, "otro negocio no le pone nombre");
   await como("authenticated", A, nombrar, [cIg.id, "  Clara  ", "clara.pan"]);
@@ -549,7 +602,11 @@ async function principal() {
   await q(`DELETE FROM public.profiles WHERE id = $1`, [B]);
   ok((await q(`SELECT (SELECT count(*) FROM public.canales_meta) + (SELECT count(*) FROM public.conversaciones_meta) + (SELECT count(*) FROM public.mensajes_meta) AS n`))[0].n == 0, "al borrar la cuenta no queda nada suyo");
   await db.exec(`CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);
-    INSERT INTO supabase_migrations.schema_migrations VALUES ('20261222210000'), ('20261222235500');`);
+    INSERT INTO supabase_migrations.schema_migrations VALUES ('20261222210000'), ('20261222235500'), ('20261223235800');`);
+  const reversionSegunda = fs.readFileSync(REVERSION_SEGUNDA, "utf8");
+  await db.exec(reversionSegunda);
+  await db.exec(reversionSegunda);
+  ok((await cuerpos()) === deLaPrimera, "la reversion de la segunda deja las funciones como las puso la primera, y se puede repetir");
   const reversion = fs.readFileSync(REVERSION, "utf8");
   await db.exec(reversion);
   await db.exec(reversion);
