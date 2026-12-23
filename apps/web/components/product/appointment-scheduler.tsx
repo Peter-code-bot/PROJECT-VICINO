@@ -9,6 +9,11 @@ import { avisarCitaEnChat } from "@/app/(marketplace)/chat/actions";
 import { X, ChevronLeft, ChevronRight, Check, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { diaAnterior, diaSiguiente, partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
+import {
+  atiendeEl, DIAS_DE_LA_SEMANA, diaDeLaSemana, diaDelTurno, enPlural, REGLA_DE_DIAS, type DiasDeAtencion,
+} from "@/lib/citas/dias-de-atencion";
+import { leerDiasDeAtencion } from "@/lib/citas/leer-dias-de-atencion";
+import { primerDiaConLugar } from "@/lib/citas/primer-dia-con-lugar";
 
 interface AppointmentSchedulerProps {
   product: {
@@ -18,6 +23,8 @@ interface AppointmentSchedulerProps {
     appointment_start_time: string;
     appointment_end_time: string;
     appointment_duration_minutes: number;
+    /** Sin valor, no se pudieron leer: se ofrecen todos y la base decide. */
+    appointment_days?: DiasDeAtencion;
   };
   open: boolean;
   onClose: () => void;
@@ -40,11 +47,14 @@ const SIN_CONFIRMAR = "No pudimos confirmar tu cita. Revisa tu conexión y vuelv
 
 const siSigueValiendo = (aviso: string | null) => (aviso === SIN_CONFIRMAR ? aviso : null);
 
+const SIN_HORARIO = "Este servicio todavía no tiene horarios configurados. Escríbele al vendedor para acordar una hora.";
+
 const UN_DIA = 24 * 60;
 
 /** Los mismos que acepta la base (20261223235000), que deja uno mas por la madrugada del ultimo. */
 const DIAS_PARA_AGENDAR = 180;
 
+/** En minutos desde 1970, para comparar horas de dias distintos. */
 interface Rato { desde: number; hasta: number }
 interface Turno extends Rato { fecha: string; start: string; end: string; label: string }
 
@@ -53,8 +63,20 @@ const cuandoEmpieza = (turno: Turno) => `${turno.fecha} ${turno.start}`;
 
 const enMinutos = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5));
 
+/** Las 0:00 de ese dia, en los minutos de un rato. */
+const ceroHoras = (fecha: string) => Date.parse(fecha) / 60_000;
+
+/** Tambien si solo comparten una parte: pasa cuando cambian la duracion. */
+const seEncima = (turno: Rato, citas: readonly Rato[]) => citas.some((cita) => cita.desde < turno.hasta && cita.hasta > turno.desde);
+
+const masDias = (fecha: string, cuantos: number) => new Date(Date.parse(fecha) + cuantos * 86_400_000).toISOString().slice(0, 10);
+
 const nombreDelDia = (fecha: string) =>
   new Date(fecha + "T12:00:00").toLocaleDateString("es-MX", { weekday: "long", day: "numeric" });
+
+/** Con su mes: la hoja se abre sola en un dia, y puede ser de otro mes. */
+const fechaCompleta = (fecha: string) =>
+  new Date(fecha + "T12:00:00").toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
 
 const ESPERA_MS = 10_000;
 
@@ -68,10 +90,15 @@ function aTiempo<T>(peticion: PromiseLike<T>): Promise<T> {
 }
 
 export function AppointmentScheduler({ product, open, onClose }: AppointmentSchedulerProps) {
+  // El dia que se toco. Mientras no se toque ninguno, se ve el primero con lugar.
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
-  // Los ratos ya apartados, en minutos desde las 0:00 de `dia`; null si no se pudieron leer.
+  // Los ratos ya apartados de `dia`, el anterior y el siguiente; null si no se pudieron leer.
   const [lista, setLista] = useState<{ dia: string; ratos: Rato[] | null } | null>(null);
+  // Si el dia mas proximo esta lleno, el siguiente con lugar: null si no hay ninguno, y sin `dia` si no se pudo buscar.
+  const [busqueda, setBusqueda] = useState<{ dia?: string | null } | null>(null);
+  // Los dias que atiende, si se supo que cambiaron con la hoja abierta.
+  const [diasNuevos, setDiasNuevos] = useState<DiasDeAtencion | undefined>(undefined);
   // Cambia con cada «Reintentar», para volver a pedirla.
   const [intento, setIntento] = useState(0);
   const [notes, setNotes] = useState("");
@@ -79,8 +106,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   // Dia y hora de la cita recien guardada; vacio si no hay.
   const [success, setSuccess] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  // El mes de Puebla, no el del telefono: el 31 en la noche, en otro huso ya es el siguiente.
-  const [month, setMonth] = useState(() => new Date(`${partesEnPuebla(new Date().toISOString()).fecha}T12:00:00`));
+  // El mes al que se movio el calendario; null si no se ha movido.
+  const [mesElegido, setMonth] = useState<Date | null>(null);
   const supabase = createClient();
 
   // Genera los horarios disponibles a partir de la ventana del vendedor.
@@ -119,6 +146,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     let cur = start;
     const end = rawEnd < start ? rawEnd + UN_DIA : rawEnd;
     const siguiente = diaSiguiente(dia);
+    const cero = ceroHoras(dia);
 
     while (cur + dur <= end) {
       // El %24 es lo que hace utilizable el cruce de medianoche: pasada la
@@ -136,8 +164,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
         fecha: deMadrugada ? siguiente : dia,
         start: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`,
         end: `${String(eH).padStart(2, "0")}:${String(eM).padStart(2, "0")}`,
-        desde: cur,
-        hasta: endMin,
+        desde: cero + cur,
+        hasta: cero + endMin,
         label: `${fmt12(h, m)} - ${fmt12(eH, eM)}`,
       });
       cur += dur;
@@ -145,25 +173,60 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     return result;
   }
 
+  const dias = diasNuevos === undefined ? (product.appointment_days ?? null) : diasNuevos;
+
+  /** Los de la jornada que empieza ese dia; ninguno si no se atiende. */
+  const jornadaDe = (dia: string) => (atiendeEl(dias, dia) ? getSlots(dia) : []);
+
   // Los turnos que se ofrecen al elegir `dia`. Primero los de su madrugada: son
-  // del horario de la noche anterior, que a esas horas ya no se puede elegir, y
-  // traen los minutos contados desde las 0:00 de ese otro dia. Al final, los de
-  // la madrugada siguiente, que dicen su dia en el boton.
+  // del horario de la noche anterior, que a esas horas ya no se puede elegir. Al
+  // final, los de la madrugada siguiente.
   function turnosDe(dia: string): Turno[] {
-    const deAnoche = getSlots(diaAnterior(dia))
-      .filter((turno) => turno.fecha === dia)
-      .map((turno) => ({ ...turno, desde: turno.desde - UN_DIA, hasta: turno.hasta - UN_DIA }));
-    return [...deAnoche, ...getSlots(dia)].map((turno) =>
-      turno.fecha === dia ? turno : { ...turno, label: `${turno.label} (${nombreDelDia(turno.fecha)})` });
+    return [...jornadaDe(diaAnterior(dia)).filter((turno) => turno.fecha === dia), ...jornadaDe(dia)];
+  }
+
+  const ahora = partesEnPuebla(new Date().toISOString());
+  const today = ahora.fecha;
+  const proximos = Array.from({ length: DIAS_PARA_AGENDAR + 1 }, (_, i) => masDias(today, i));
+  const ultimoDia = masDias(today, DIAS_PARA_AGENDAR);
+  // De hoy, solo las horas que faltan.
+  const porVenir = (turno: Turno) => cuandoEmpieza(turno) > `${ahora.fecha} ${ahora.hora}`;
+  const masProximo = proximos.find((fecha) => turnosDe(fecha).some(porVenir));
+  // El dia a la vista.
+  const dia = selectedDate ?? (busqueda?.dia === undefined ? masProximo : busqueda.dia);
+  // Los de la madrugada siguiente dicen su dia en el boton. Solo aqui: escribir una fecha es lento para cada dia del mes.
+  const slots = !dia ? [] : turnosDe(dia).map((turno) =>
+    turno.fecha === dia ? turno : { ...turno, label: `${turno.label} (${nombreDelDia(turno.fecha)})` });
+  const disponibles = slots.filter(porVenir);
+  // Los de ese dia, no los del que se vio antes: undefined mientras llegan, null si fallaron.
+  const apartados = lista && lista.dia === dia ? lista.ratos : undefined;
+  const revisando = apartados === undefined && disponibles.length > 0;
+  // Sin saber que hay apartado, ninguno cuenta como libre.
+  const ocupado = (slot: Rato) => !apartados || seEncima(slot, apartados);
+  const elegido = slots.find((slot) => cuandoEmpieza(slot) === selectedSlot && !ocupado(slot));
+  const buscando = open && !selectedDate && !busqueda && !!apartados && disponibles.length > 0 && disponibles.every(ocupado);
+  const noSeBusco = !selectedDate && !!busqueda && busqueda.dia === undefined;
+
+  // La RLS de appointments solo deja leer las citas propias: leyendo la tabla,
+  // lo que aparto otra persona salia libre. get_booked_ranges da los ratos
+  // apartados por todos, sin decir de quien son, de ese dia, el anterior y el siguiente.
+  async function leerApartados(fecha: string): Promise<Rato[]> {
+    const { data, error } = await supabase.rpc("get_booked_ranges", { p_product_id: product.id, p_date: fecha });
+    if (!data) throw error;
+    return data.map((a) => {
+      const desde = ceroHoras(a.appointment_date) + enMinutos(a.appointment_start);
+      const hasta = ceroHoras(a.appointment_date) + enMinutos(a.appointment_end);
+      return { desde, hasta: hasta > desde ? hasta : hasta + UN_DIA };
+    });
   }
 
   useEffect(() => {
-    if (!selectedDate) return;
+    if (!open || !dia) return;
     let vigente = true;
     const terminar = (ratos: Rato[] | null) => {
       clearTimeout(plazo);
-      // Si ya se eligio otro dia, esta respuesta no es la suya.
-      if (vigente) setLista({ dia: selectedDate, ratos });
+      // Si ya se ve otro dia, esta respuesta no es la suya.
+      if (vigente) setLista({ dia, ratos });
     };
     // Un fallo no es «nada apartado»: se ofrecerian como libres los ya ocupados.
     const fallo = (motivo: unknown) => {
@@ -172,25 +235,34 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     };
     // Si la lista llega despues del plazo, sirve igual.
     const plazo = setTimeout(() => fallo("sin respuesta"), ESPERA_MS);
-    // La RLS de appointments solo deja leer las citas propias: leyendo la tabla,
-    // lo que aparto otra persona salia libre. get_booked_ranges da los ratos
-    // apartados por todos, sin decir de quien son, de ese dia, el anterior y el siguiente.
-    supabase
-      .rpc("get_booked_ranges", { p_product_id: product.id, p_date: selectedDate })
-      .then(({ data, error }) => {
-        if (!data) return fallo(error);
-        terminar(data.map((a) => {
-          const dia = Math.round((Date.parse(a.appointment_date) - Date.parse(selectedDate)) / 86_400_000);
-          const desde = dia * UN_DIA + enMinutos(a.appointment_start);
-          const hasta = dia * UN_DIA + enMinutos(a.appointment_end);
-          return { desde, hasta: hasta > desde ? hasta : hasta + UN_DIA };
-        }));
-      }, fallo);
+    leerApartados(dia).then(terminar, fallo);
     return () => {
       vigente = false;
       clearTimeout(plazo);
     };
-  }, [selectedDate, product.id, intento]);
+  }, [open, dia, product.id, intento]);
+
+  // Nadie ha tocado un dia y el mas proximo esta lleno: se busca el siguiente con lugar.
+  useEffect(() => {
+    if (!buscando || !dia) return;
+    let vigente = true;
+    primerDiaConLugar(
+      proximos.filter((fecha) => fecha > dia),
+      (fecha) => aTiempo(leerApartados(fecha)),
+      (fecha, citas) => turnosDe(fecha).some((turno) => porVenir(turno) && !seEncima(turno, citas)),
+    ).then((encontrado) => {
+      if (vigente) setBusqueda({ dia: encontrado });
+    }, (motivo: unknown) => {
+      if (!vigente) return;
+      console.error("[citas] no se pudo buscar otro día con lugar:", motivo);
+      setBusqueda({});
+    });
+    return () => {
+      vigente = false;
+    };
+    // Lo demas sale de estos: con las funciones aqui, buscaria otra vez en cada pintada.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buscando, dia, product.id]);
 
   // Los ocupados tambien se olvidan: a esa lista le falta la cita recien guardada.
   function vaciar() {
@@ -198,6 +270,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     setSelectedSlot(null);
     setNotes("");
     setLista(null);
+    setMonth(null);
   }
 
   // Con la cita guardada, la hoja queda lista para otra. A medias no se vacia:
@@ -207,6 +280,9 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       setSuccess("");
       vaciar();
     }
+    // Sin un dia elegido, al volver se abre otra vez en el primero con lugar, que pudo cambiar.
+    if (!selectedDate) setMonth(null);
+    setBusqueda(null);
     onClose();
   }
 
@@ -232,6 +308,20 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     setLoading(false);
     setErrorMsg(mensaje);
     if (!aLaVista.current) toast.error(mensaje);
+  }
+
+  // Quien vende dejo de atender ese dia con la hoja abierta: el calendario lo apaga desde ya.
+  function yaNoAtiende(turno: Turno) {
+    const quitado = diaDelTurno(turno.fecha, turno.start, {
+      empieza: product.appointment_start_time, termina: product.appointment_end_time,
+    });
+    noSeAgendo(`Ya no atiende los ${enPlural(quitado)}. Elige otro día.`);
+    setSelectedSlot(null);
+    setDiasNuevos((dias ?? DIAS_DE_LA_SEMANA.map((uno) => uno.dia)).filter((uno) => uno !== quitado));
+    // Pudo quitar mas de uno. Si no se pueden leer, queda apagado al menos ese.
+    void leerDiasDeAtencion(supabase, product.id).then((leidos) => {
+      if (leidos !== undefined) setDiasNuevos(leidos);
+    });
   }
 
   async function handleConfirm() {
@@ -292,6 +382,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
         // Sale ocupado desde ya, y se vuelve a pedir la lista: pudo ocuparse mas de uno.
         setLista((actual) => (actual?.ratos ? { ...actual, ratos: [...actual.ratos, elegido] } : actual));
         setIntento((n) => n + 1);
+      } else if ("message" in error && error.message.includes(REGLA_DE_DIAS)) {
+        yaNoAtiende(elegido);
       } else if (error.code && error.code !== "23505") {
         noSeAgendo("No se pudo agendar la cita. Intenta de nuevo.");
       } else {
@@ -339,27 +431,14 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     }, sinAviso);
   }
 
+  // Los horarios de quien vende, sin mirar los dias: ninguno si le falta llenarlos.
+  const sinHorario = getSlots(today).length === 0;
+  const month = mesElegido ?? new Date(`${dia ?? today}T12:00:00`);
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const firstDayOfWeek = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
   // Adjust so Monday=0
   const startPad = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
-  const ahora = partesEnPuebla(new Date().toISOString());
-  const today = ahora.fecha;
-  const ultimoDia = new Date(Date.parse(today) + DIAS_PARA_AGENDAR * 86_400_000).toISOString().slice(0, 10);
   const mesALaVista = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
-  const slots = selectedDate ? turnosDe(selectedDate) : [];
-  // De hoy, solo las horas que faltan.
-  const disponibles = slots.filter((slot) => cuandoEmpieza(slot) > `${ahora.fecha} ${ahora.hora}`);
-  // Los de ese dia, no los del que se vio antes: undefined mientras llegan, null si fallaron.
-  const apartados = lista?.dia === selectedDate ? lista.ratos : undefined;
-  const revisando = apartados === undefined && disponibles.length > 0;
-  // Tambien si solo comparten una parte: pasa cuando cambian la duracion. Sin
-  // saber que hay apartado, ninguno cuenta como libre.
-  const ocupado = (slot: Rato) => !apartados || apartados.some((cita) => cita.desde < slot.hasta && cita.hasta > slot.desde);
-  const elegido = slots.find((slot) => cuandoEmpieza(slot) === selectedSlot && !ocupado(slot));
-
-  // Selected day label
-  const selectedDayLabel = selectedDate ? nombreDelDia(selectedDate) : "";
 
   // Fija el scroll (y con el, el swipe de pestana de gestures.ts) mientras
   // esta abierto. Va antes del return temprano: es un hook.
@@ -429,43 +508,58 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                   const day = i + 1;
                   const dateStr = `${mesALaVista}-${String(day).padStart(2, "0")}`;
                   const noSeOfrece = dateStr < today || dateStr > ultimoDia;
-                  const isSelected = dateStr === selectedDate;
+                  // Un dia que no atiende puede tener todavia horas de la noche anterior.
+                  const noAtiende = !noSeOfrece && !atiendeEl(dias, dateStr) && !turnosDe(dateStr).some(porVenir);
+                  const isSelected = dateStr === dia && !noAtiende;
                   const isToday = dateStr === today;
                   return (
-                    <button key={day} disabled={noSeOfrece || loading}
+                    <button key={day} disabled={noSeOfrece || noAtiende || loading}
+                      aria-label={noAtiende ? `${day}, no atiende` : undefined}
                       onClick={() => { setSelectedDate(dateStr); setSelectedSlot(null); setErrorMsg(siSigueValiendo); }}
                       className={cn(
                         "w-full aspect-square rounded-xl text-sm font-medium transition-all",
                         noSeOfrece && "text-muted-foreground/30 cursor-not-allowed",
+                        noAtiende && "text-muted-foreground line-through cursor-not-allowed",
                         isSelected && "bg-primary text-primary-foreground shadow-lg shadow-primary/30",
                         isToday && !isSelected && "ring-1 ring-primary/40",
-                        !noSeOfrece && !isSelected && "hover:bg-muted active:scale-95"
+                        !noSeOfrece && !noAtiende && !isSelected && "hover:bg-muted active:scale-95"
                       )}>
                       {day}
                     </button>
                   );
                 })}
               </div>
+              {dias && (
+                <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span aria-hidden="true" className="font-medium line-through">31</span> No atiende
+                </p>
+              )}
             </div>
 
             {/* Time slots */}
-            {selectedDate && (
+            {!dia && (
+              <p role="status" className="mx-5 border-t border-border py-4 text-sm text-muted-foreground">
+                {sinHorario ? SIN_HORARIO : `No hay lugar en los próximos ${DIAS_PARA_AGENDAR} días. Escríbele al vendedor para acordar una fecha.`}
+              </p>
+            )}
+            {dia && (
               <>
                 <div className="border-t border-border mx-5 my-1" />
                 <div className="px-5 py-4">
                   <h3 className="font-bold text-foreground mb-1">Franjas horarias disponibles</h3>
                   <p className="text-xs text-muted-foreground mb-4">
-                    <span className="capitalize">({selectedDayLabel})</span>
-                    <span role="status">{revisando && " Revisando los horarios…"}</span>
+                    <span>({fechaCompleta(dia)})</span>
+                    <span role="status">
+                      {buscando ? " Buscando el siguiente día con lugar…" : revisando && " Revisando los horarios…"}
+                    </span>
                   </p>
                   {slots.length === 0 && (
                     // Antes esto era un hueco mudo: la rejilla quedaba vacia sin
                     // explicar nada. Pasa cuando el vendedor no dejo configurado
                     // su horario (inicio == fin), que hoy le ocurre a un servicio
-                    // real en produccion.
+                    // real en produccion. Tambien si ese dia no atiende.
                     <p className="text-sm text-muted-foreground">
-                      Este servicio todavía no tiene horarios configurados. Escríbele al
-                      vendedor para acordar una hora.
+                      {sinHorario ? SIN_HORARIO : `No atiende los ${enPlural(diaDeLaSemana(dia))}. Elige otro día.`}
                     </p>
                   )}
                   {slots.length > 0 && disponibles.length === 0 && (
@@ -473,10 +567,12 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                       Ya no quedan horarios para hoy. Elige otro día.
                     </p>
                   )}
-                  {apartados === null && disponibles.length > 0 && (
+                  {(apartados === null || noSeBusco) && disponibles.length > 0 && (
                     <div className="text-sm text-muted-foreground">
-                      <p role="alert">No pudimos revisar los horarios ocupados.</p>
-                      <button type="button" onClick={() => { setLista(null); setIntento((n) => n + 1); }}
+                      <p role="alert">
+                        {apartados === null ? "No pudimos revisar los horarios ocupados." : "Este día ya está lleno y no pudimos buscar otro."}
+                      </p>
+                      <button type="button" onClick={() => { setLista(null); setBusqueda(null); setIntento((n) => n + 1); }}
                         className="min-h-11 font-semibold text-brand-texto">
                         Reintentar
                       </button>
@@ -485,18 +581,20 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                   <div className="grid grid-cols-2 gap-2.5">
                     {/* Huecos del tamaño de cada horario: la hoja crece desde abajo, y sin
                         ellos el calendario se moveria bajo el dedo al llegar la lista. */}
-                    {revisando && disponibles.map((slot) => (
+                    {(revisando || buscando) && disponibles.map((slot) => (
                       <div key={cuandoEmpieza(slot)} aria-hidden="true"
                         className="rounded-full border border-transparent bg-muted/60 py-3 px-4 text-sm font-medium text-center motion-safe:animate-pulse">
                         <span className="invisible">{slot.label}</span>
                       </div>
                     ))}
-                    {apartados && disponibles.map((slot) => {
+                    {apartados && !buscando && disponibles.map((slot) => {
                       const isBooked = ocupado(slot);
                       const isSelected = slot === elegido;
                       return (
                         <button key={cuandoEmpieza(slot)} disabled={isBooked || loading}
                           onClick={() => {
+                            // Con la hora ya elegida, el dia no se mueve solo.
+                            setSelectedDate(dia);
                             setSelectedSlot(cuandoEmpieza(slot));
                             setErrorMsg(siSigueValiendo);
                           }}

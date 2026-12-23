@@ -653,6 +653,11 @@ jobs:
       - name: Una cita la leen sus dos personas
         run: pnpm exec tsx scripts/test-citas-las-ven-sus-dos-personas-sql.ts
 
+      # Quien da citas elige que dias atiende (20261228000400): una cita nueva en otro dia no entra, lo
+      # publicado hasta hoy atiende todos, y la base y la web cuentan el mismo dia de la semana.
+      - name: Dias de atencion de quien da citas
+        run: pnpm exec tsx scripts/test-dias-de-atencion-sql.ts
+
       # Los sistemas de coordenadas de PostGIS solo los escribe la base (20261227001200): quien entra
       # por la API los lee, y la reparacion de cada hora sigue funcionando.
       - name: Coordenadas de solo lectura

@@ -16,6 +16,7 @@ import type { MediaAssetInsert } from "@vicino/shared";
 import { parseProductGallery, validateProductGallery } from "@/lib/media/validate-product-gallery";
 import { cambiosAlEditar, leerEntradaUbicacion, ubicacionAlCrear, type UbicacionGuardada } from "@/lib/geo/escritura-ubicacion";
 import { uuidDeInteraccion } from "@/lib/metricas/interacciones-controles";
+import { diasPorGuardar, guardarConDias, publicadaSinDias } from "./dias-al-guardar";
 
 const RETORNO_PUBLICACION = "/perfil?tab=products";
 
@@ -341,6 +342,8 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
   const appointmentStartTime = (formData.get("appointment_start_time") as string) || "09:00";
   const appointmentEndTime = (formData.get("appointment_end_time") as string) || "18:00";
   const appointmentDurationMinutes = formData.get("appointment_duration_minutes") ? Number(formData.get("appointment_duration_minutes")) : 60;
+  const dias = diasPorGuardar(formData);
+  if ("error" in dias) return dias;
 
   let galeriaImagenes: string[] = [];
   try {
@@ -356,7 +359,7 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
   const imagenPrincipal = galeriaImagenes[0] ?? null;
   const publicacionId = z.uuid().safeParse(formData.get("publicacion_id")).data;
 
-  const { data, error } = await supabase
+  const { data, error, faltanDias } = await guardarConDias(dias.columna, (columna) => supabase
     .from("products_services")
     .insert({
       ...(publicacionId ? { id: publicacionId } : {}),
@@ -387,12 +390,13 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
       appointment_start_time: allowAppointments ? appointmentStartTime : null,
       appointment_end_time: allowAppointments ? appointmentEndTime : null,
       appointment_duration_minutes: allowAppointments ? appointmentDurationMinutes : null,
+      ...columna,
       // El punto publico exacto y la revision los deriva la base de estos dos.
       ubicacion_geo: ubicacionNueva.valor.ubicacion_geo,
       ubicacion_precision: ubicacionNueva.valor.ubicacion_precision,
     })
     .select("id, slug, categoria")
-    .single();
+    .single());
 
   if (error) {
     // El formulario repite el id en cada intento: si ya existe, el anterior se
@@ -512,7 +516,7 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
     });
   }
 
-  const sinTerminar = publicadaSinCategorias(faltanCategorias, formData);
+  const sinTerminar = publicadaSinCategorias(faltanCategorias, formData) ?? publicadaSinDias(faltanDias, formData);
   if (sinTerminar) return sinTerminar;
 
   // Sustituye el formulario completado; la ficha conserva un regreso explícito al perfil.
@@ -620,6 +624,8 @@ export async function updateProductFull(
   const apptEnd = formData.get("appointment_end_time");
   const apptDurationRaw = formData.get("appointment_duration_minutes");
   const apptDuration = apptDurationRaw ? Number(apptDurationRaw) : null;
+  const dias = diasPorGuardar(formData);
+  if ("error" in dias) return dias;
 
   // ASIMETRIA INTENCIONAL: galeria_imagenes ALWAYS writes (empty array == remove
   // all photos; never confused with "leave alone"). Every other field follows
@@ -732,14 +738,14 @@ export async function updateProductFull(
   // las viejas URLs siguen vivas. Si confirma, recien ahi cleanup best-effort.
   // .eq creador_id es defense-in-depth con RLS. .neq estatus impide editar
   // soft-deleted. .select detecta el 0-row case (race con delete).
-  const { data: updated, error: updateErr } = await supabase
+  const { data: updated, error: updateErr, faltanDias } = await guardarConDias(dias.columna, (columna) => supabase
     .from("products_services")
-    .update(updateObj)
+    .update({ ...updateObj, ...columna })
     .eq("id", id)
     .eq("creador_id", user.id)
     .neq("estatus", "eliminado")
     .select("id, tipo, categoria, slug")
-    .maybeSingle();
+    .maybeSingle());
 
   if (updateErr) {
     // Sentry SIEMPRE primero: el 42501 solia salir por un return anterior y
@@ -798,7 +804,7 @@ export async function updateProductFull(
   await revalidatePath("/perfil");
   await revalidatePath("/");
   await revalidatePath("/seller/listings");
-  const sinTerminar = publicadaSinCategorias(faltanCategorias, formData);
+  const sinTerminar = publicadaSinCategorias(faltanCategorias, formData) ?? publicadaSinDias(faltanDias, formData);
   if (sinTerminar) return sinTerminar;
   const categoria = primarySlug(parsed.data.categories ?? []) ?? updated.categoria;
   // Solo el alta manda `publicacion_id`: es el reintento de una publicación que sí se había guardado.

@@ -12,6 +12,7 @@ import { priceFallbackLabel } from "@/lib/price-mode";
 import { registrarToqueCompra } from "@/lib/atribucion/compra-panel-captura";
 import { enlaceAlChat, textoDeCompra } from "@/lib/chat/entrada-chat";
 import { AppointmentButton } from "./appointment-button";
+import { CuandoAtiende } from "./cuando-atiende";
 import { ProductCoupons, ProductReviews } from "./product-extras";
 import { DescriptionBlock } from "./description-block";
 import { ListingStatusBanner } from "./listing-status-banner";
@@ -170,6 +171,8 @@ export function ProductDetailDesktop({
             <ProductCoupons extras={extras} coupons={coupons} />
           </div>
 
+          <CuandoAtiende product={product} />
+
           <div>
             <div className="flex flex-col gap-2 pt-2">
               {effectiveIsOwner ? (
@@ -267,6 +270,7 @@ export function ProductDetailDesktop({
                           product.appointment_end_time ?? "18:00",
                         appointment_duration_minutes:
                           product.appointment_duration_minutes ?? 60,
+                        appointment_days: product.appointment_days,
                       }}
                     />
                   ) : null}

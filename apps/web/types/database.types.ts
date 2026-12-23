@@ -3314,6 +3314,7 @@ export type Database = {
       products_services: {
         Row: {
           allow_appointments: boolean | null
+          appointment_days: number[] | null
           appointment_duration_minutes: number | null
           appointment_end_time: string | null
           appointment_start_time: string | null
@@ -3358,6 +3359,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           allow_appointments?: boolean | null
+          appointment_days?: number[] | null
           appointment_duration_minutes?: number | null
           appointment_end_time?: string | null
           appointment_start_time?: string | null
@@ -3401,6 +3403,7 @@ export type Database = {
         }
         Update: {
           allow_appointments?: boolean | null
+          appointment_days?: number[] | null
           appointment_duration_minutes?: number | null
           appointment_end_time?: string | null
           appointment_start_time?: string | null

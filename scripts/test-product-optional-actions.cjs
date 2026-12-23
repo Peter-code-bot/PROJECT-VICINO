@@ -21,7 +21,7 @@ function reset(overrides = {}) {
 // Las columnas que producción deja cambiar a quien publica (20261206233711 y
 // 20261108210000). Escribir otra da 42501 y ninguna edición se guarda: pasó con
 // modo_precio. Una columna nueva entra aquí con el GRANT de su migración.
-const SE_PUEDEN_CAMBIAR = new Set(["allow_appointments", "appointment_duration_minutes", "appointment_end_time", "appointment_start_time",
+const SE_PUEDEN_CAMBIAR = new Set(["allow_appointments", "appointment_days", "appointment_duration_minutes", "appointment_end_time", "appointment_start_time",
   "color", "delivery_radius_km", "descripcion", "descripcion_en", "estado", "estatus", "galeria_imagenes", "gallery_layout", "gallery_sizes",
   "imagen_principal", "modo_precio", "precio", "precio_negociable", "slug", "sort_order", "tipo_entrega", "titulo", "titulo_en",
   "ubicacion", "ubicacion_geo", "ubicacion_precision", "updated_at"]);

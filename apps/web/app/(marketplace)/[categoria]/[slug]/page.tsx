@@ -18,6 +18,7 @@ import { ProductView } from "@/components/product/product-view";
 import { AvisoRecienPublicada } from "@/components/product/aviso-recien-publicada";
 import { ProductDetailMobile } from "@/components/product/product-detail-mobile";
 import { ProductDetailDesktop } from "@/components/product/product-detail-desktop";
+import { leerDiasDeAtencion } from "@/lib/citas/leer-dias-de-atencion";
 import { readSellerReviews } from "@/lib/reviews/read";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import type {
@@ -202,6 +203,9 @@ export default async function ProductDetailPage({ params }: Props) {
     }
   })();
 
+  // Los días de quien da citas, también en paralelo y aparte: si no se pueden leer, la ficha sale sin ellos.
+  const diasPromise = product.allow_appointments ? leerDiasDeAtencion(supabase, product.id) : undefined;
+
   // Start both queries now; only their local Suspense boundaries wait for them.
   const extras: Promise<ProductDetailExtras> = Promise.allSettled([reviewsQuery, couponsQuery])
     .then(([reviewResult, couponResult]) => ({
@@ -275,6 +279,7 @@ export default async function ProductDetailPage({ params }: Props) {
       location_precision: location.precision,
       location_revision: location.revision,
       location_decimales: location.decimales,
+      appointment_days: await diasPromise,
     },
     seller: seller as unknown as ProductDetailData["seller"],
     reviews: [],

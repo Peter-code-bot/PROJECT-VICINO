@@ -1,4 +1,5 @@
 import type { PublicProfileIdentity, TrustLevel } from "@vicino/shared";
+import type { DiasDeAtencion } from "@/lib/citas/dias-de-atencion";
 import type { OwnLocalReview, SellerReviewSummary } from "@/lib/reviews/contracts";
 
 export interface ProductDetailProduct {
@@ -31,6 +32,8 @@ export interface ProductDetailProduct {
   appointment_start_time: string | null;
   appointment_end_time: string | null;
   appointment_duration_minutes: number | null;
+  /** Los días que da citas. Sin valor, no se pudieron leer. */
+  appointment_days?: DiasDeAtencion;
   created_at: string;
 }
 
