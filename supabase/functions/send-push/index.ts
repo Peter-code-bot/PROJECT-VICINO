@@ -1,6 +1,16 @@
 import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.6";
-import { AVISOS_DE_LA_CAMPANA, avisarTelefonos, construirAps, contarNoLeidos, leerTelefonos } from "./avisos.ts";
+import {
+  AVISOS_DE_LA_CAMPANA,
+  avisarTelefonos,
+  construirAps,
+  contarNoLeidos,
+  interruptorDelMensaje,
+  leerTelefonos,
+  yaSuenaPorOtroLado,
+} from "./avisos.ts";
+import { conReintentos } from "./reintentos.ts";
+import { textoDelAviso } from "./textos.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -34,7 +44,8 @@ function igualEnTiempoConstante(a: string, b: string): boolean {
 }
 
 /**
- * De que tabla sale cada grupo de preferencia.
+ * De que tabla sale cada grupo de preferencia. Los mensajes no estan: el suyo
+ * depende de quien los escribe (interruptorDelMensaje, en avisos.ts).
  *
  * Los grupos son los del catalogo de la app
  * (apps/web/lib/notificaciones/claves.ts). Esta es la TERCERA copia de esas
@@ -49,11 +60,14 @@ function igualEnTiempoConstante(a: string, b: string): boolean {
  * emisor (docs/AUDITORIA-push-2026-09-16.md, secciones 3 y 6).
  */
 const GRUPOS_DE_PREFERENCIA: Record<string, string> = {
-  messages: "chat",
   appointments: "ventas",
   sale_confirmations: "ventas",
   notifications: "ventas",
 };
+
+/** Lo mas que tarda el envio con sus reintentos, y lo que se le guarda a FCM si Google se atora. */
+const TOPE_DE_ENVIO_MS = 10_000;
+const RESERVA_PARA_FCM_MS = 3_000;
 
 serve(async (req) => {
   // Manejar solicitudes CORS (preflight)
@@ -124,9 +138,8 @@ serve(async (req) => {
     const supabaseKey = Deno.env.get("SB_SECRET_KEY") ?? "";
     const supabase = createClient(supabaseUrl, supabaseKey);
 
+    // Aqui, a quien le llega y que abre. Lo que dice lo arma textos.ts.
     let receiverId: string | null = null;
-    let pushTitle = "Nueva Notificación";
-    let pushBody = "Tienes una nueva actualización en Vicino.";
     let pushUrl = "/";
     let targetId = payload.record.id; // Just for logging/response
 
@@ -134,6 +147,11 @@ serve(async (req) => {
         const message = payload.record;
         if (!message.autor_id) {
             return new Response(JSON.stringify({ ignored: true, reason: "System message" }), {
+                headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+        }
+        if (yaSuenaPorOtroLado(message)) {
+            return new Response(JSON.stringify({ ignored: true, reason: "Rings with its own row" }), {
                 headers: { ...corsHeaders, "Content-Type": "application/json" },
             });
         }
@@ -146,8 +164,6 @@ serve(async (req) => {
         if (!chat) throw new Error("Chat not found");
 
         receiverId = message.autor_id === chat.comprador_id ? chat.vendedor_id : chat.comprador_id;
-        pushTitle = "Nuevo mensaje en Vicino";
-        pushBody = message.texto || "Tienes un nuevo mensaje";
         pushUrl = `/chat/${message.chat_id}`;
 
     } else if (payload.table === "appointments") {
@@ -155,16 +171,12 @@ serve(async (req) => {
         // INSERT en appointments lo dispara el comprador desde
         // appointment-scheduler.tsx → notificar al vendedor (seller_id).
         receiverId = appointment.seller_id;
-        pushTitle = "¡Nueva solicitud de cita!";
-        pushBody = "Alguien ha solicitado reservar un servicio contigo.";
         pushUrl = `/citas`;
 
     } else if (payload.table === "sale_confirmations") {
         const sale = payload.record;
         // Notificamos al que NO inició la confirmación
         receiverId = sale.initiated_by === sale.buyer_id ? sale.seller_id : sale.buyer_id;
-        pushTitle = "Confirmación de Venta";
-        pushBody = "Un usuario quiere confirmar la venta de un producto.";
         if (sale.chat_id) {
             pushUrl = `/chat/${sale.chat_id}`;
         } else {
@@ -172,7 +184,7 @@ serve(async (req) => {
         }
 
     } else if (payload.table === "notifications") {
-        // La fila de la campana ya trae para quien es y que dice.
+        // La fila de la campana ya trae para quien es.
         const aviso = payload.record;
         const abrir = AVISOS_DE_LA_CAMPANA.get(aviso.tipo);
         if (!abrir) {
@@ -182,8 +194,6 @@ serve(async (req) => {
             });
         }
         receiverId = aviso.user_id;
-        pushTitle = aviso.titulo;
-        pushBody = aviso.mensaje;
         pushUrl = abrir(aviso.data ?? {});
     }
 
@@ -205,9 +215,11 @@ serve(async (req) => {
     //
     // Se pregunta ANTES de leer sus telefonos: si la persona lo tiene apagado
     // no hacen falta.
-    const grupo = GRUPOS_DE_PREFERENCIA[payload.table];
+    const grupo = payload.table === "messages"
+      ? interruptorDelMensaje(payload.record)
+      : GRUPOS_DE_PREFERENCIA[payload.table];
     if (!grupo) {
-      // Hoy no puede pasar: las tablas de allowedTables estan en el mapa.
+      // Hoy no puede pasar: las demas tablas de allowedTables estan en el mapa.
       // Si alguien anade otra y se olvida del mapa, el push sale sin
       // consultar la preferencia — y que eso no sea silencioso es justo la
       // leccion de esta area.
@@ -267,10 +279,13 @@ serve(async (req) => {
 
     const serviceAccount = JSON.parse(serviceAccountRaw);
     // El globo con los pendientes reales se cuenta en paralelo con el token de
-    // Google; si el conteo falla, null y el globo no se toca (avisos.ts).
-    const [token, badge] = await Promise.all([
-      getGoogleAccessToken(serviceAccount),
+    // Google; si el conteo falla, null y el globo no se toca (avisos.ts). El
+    // nombre y el producto se leen aqui, cuando ya se sabe que el aviso sale.
+    const limite = performance.now() + TOPE_DE_ENVIO_MS;
+    const [token, badge, texto] = await Promise.all([
+      getGoogleAccessToken(serviceAccount, limite - RESERVA_PARA_FCM_MS),
       contarNoLeidos(supabase, receiverId),
+      textoDelAviso(supabase, payload.table, payload.record),
     ]);
 
     const fcmUrl = `https://fcm.googleapis.com/v1/projects/${serviceAccount.project_id}/messages:send`;
@@ -279,40 +294,47 @@ serve(async (req) => {
       message: {
         token: telefono,
         notification: {
-          title: pushTitle,
-          body: pushBody,
+          title: texto.titulo,
+          body: texto.cuerpo,
         },
         data: {
           url: pushUrl,
           recordId: targetId
         },
+        // El id del hecho como etiqueta: si FCM recibio el primero pero no
+        // contesto, el reenvio ocupa su lugar en la pantalla, no se suma.
         android: {
           priority: 'high',
           notification: {
             channel_id: 'default',
+            tag: targetId,
           },
         },
         apns: {
           headers: {
             'apns-priority': '10',
             'apns-push-type': 'alert',
+            'apns-collapse-id': targetId,
           },
           payload: {
             // Antes badge: 1 fijo: el icono decia 1 aunque hubiera 5 pendientes.
-            aps: construirAps(pushTitle, pushBody, badge),
+            aps: construirAps(texto.titulo, texto.cuerpo, badge),
           },
         },
       }
     });
 
-    const envios = await avisarTelefonos(supabase, receiverId, telefonos, (telefono) => fetch(fcmUrl, {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(fcmPayload(telefono)),
-    }));
+    // Cada telefono reintenta por su cuenta: al que ya le entro no se le repite.
+    const envios = await avisarTelefonos(supabase, receiverId, telefonos, (telefono) =>
+      conReintentos((signal) => fetch(fcmUrl, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(fcmPayload(telefono)),
+        signal,
+      }), limite));
 
     // Un 500 no repite el aviso (pg_net llama una sola vez): deja el fallo a la vista.
     if (envios.includes("fallo")) throw new Error("FCM request failed");
@@ -337,7 +359,7 @@ serve(async (req) => {
 });
 
 // Helper para generar el Access Token OAuth2 para Firebase en Deno
-async function getGoogleAccessToken(serviceAccount: any) {
+async function getGoogleAccessToken(serviceAccount: any, limite: number) {
     // Implementación usando Web Crypto API pura en Deno para crear el JWT de Google
     const header = {
         alg: "RS256",
@@ -395,13 +417,14 @@ async function getGoogleAccessToken(serviceAccount: any) {
     const jwt = `${unsignedToken}.${signedBase64}`;
     
     // Solicitar el access_token
-    const res = await fetch("https://oauth2.googleapis.com/token", {
+    const res = await conReintentos((signal) => fetch("https://oauth2.googleapis.com/token", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`
-    });
+        body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`,
+        signal,
+    }), limite);
     
     const data = await res.json();
-    if (data.error) throw new Error(data.error_description || data.error);
+    if (!data.access_token) throw new Error(data.error_description || data.error || `Google token: ${res.status}`);
     return data.access_token;
 }
