@@ -237,6 +237,11 @@ jobs:
         working-directory: apps/web
         run: pnpm exec next build --webpack
 
+      # Un iPhone 6s o 7 no pasa de iOS 15.8: con una sintaxis que no lee, la pagina
+      # se ve y ningun boton responde.
+      - name: Se puede leer en un iPhone viejo
+        run: node scripts/test-navegadores-viejos.mjs
+
       - name: Medir y probar
         working-directory: apps/web
         run: pnpm exec playwright test -c playwright.primera-visita.config.ts --forbid-only --reporter=list,github

@@ -2,6 +2,13 @@
   "name": "web",
   "version": "0.1.0",
   "private": true,
+  "browserslist": [
+    "chrome 111",
+    "edge 111",
+    "firefox 111",
+    "safari 15.4",
+    "ios_saf 15.4"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "node scripts/check-no-todo.mjs && node scripts/check-rate-limit-env.mjs && node ../../scripts/check-rutas.mjs && next build --webpack",
