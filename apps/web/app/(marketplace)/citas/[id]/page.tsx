@@ -22,6 +22,7 @@ import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { CancelAppointmentButton } from "@/components/appointments/cancel-appointment-button";
+import { EscribirButton } from "@/components/appointments/escribir-button";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -111,12 +112,10 @@ export default async function CitaDetailPage({ params }: PageProps) {
   // Con un bloqueo de por medio el chat no acepta mensajes, y una cuenta suspendida
   // no contesta. No se dice cual es: quien bloquea no tiene que quedar expuesto.
   const hayQuePreguntar = isBuyer && isUpcoming && !product && !ubicacion;
-  let sinChat = false;
-  if (hayQuePreguntar) {
-    const { data, error: errorVeto } = await supabase.rpc("autor_vetado_para_mi", { p_autor: cita.seller_id });
-    if (errorVeto) Sentry.captureException(errorVeto, { tags: { surface: "cita", query: "autor_vetado_para_mi" } });
-    sinChat = data === true;
-  }
+  const otraPersona = isBuyer ? cita.seller_id : cita.buyer_id;
+  const { data: vetado, error: errorVeto } = await supabase.rpc("autor_vetado_para_mi", { p_autor: otraPersona });
+  if (errorVeto) Sentry.captureException(errorVeto, { tags: { surface: "cita", query: "autor_vetado_para_mi" } });
+  const sinChat = vetado === true;
 
   // El destino de "Dejar resena", si es que existe algo que resenar.
   //
@@ -276,6 +275,7 @@ export default async function CitaDetailPage({ params }: PageProps) {
 
       {/* Acciones */}
       <div className="space-y-3">
+        {!sinChat && <EscribirButton personaId={otraPersona} />}
         {sePuedeCancelar && <CancelAppointmentButton appointmentId={cita.id} />}
 
         {hrefResena && (

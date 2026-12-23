@@ -1,32 +1,47 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { buscarElementos, buscarPorProp, cargarReal } from "../pruebas/cargar-real";
+import test, { type TestContext } from "node:test";
+import { buscarElementos, buscarPorProp, cargarReal, espia } from "../pruebas/cargar-real";
+import { textoDe } from "../pruebas/pintar-cliente";
+import * as reconciliar from "../realtime/reconciliar-chat";
 
 type Modulo = typeof import("../../app/(marketplace)/chat/[id]/chat-window");
 type Props = Parameters<Modulo["ChatWindow"]>[0];
 type Mensaje = Props["initialMessages"][number];
-type Enviar = (chatId: string, texto: string) => Promise<object>;
+type Enviar = (chatId: string, texto: string, adjuntos: Array<{ path: string }>) => Promise<object>;
+type Cambio = { eventType: string; new: object };
 
 const nada = () => {};
+const Palomita = () => null;
 const PROPS: Props = {
   chatId: "c1",
   currentUserId: "u1",
   isBuyer: true,
-  otherUser: null,
+  otherUser: { id: "u2", nombre: "Ana", foto: null, trust_level: "nuevo" },
   product: null,
   productRevision: 0,
   initialMessages: [],
   initialSaleConfirmations: [],
   deletedAt: null,
 };
+// Con setImmediate: el reloj de los envios se para en algunas pruebas.
+const asentar = async () => {
+  for (let n = 0; n < 5; n++) await new Promise((listo) => setImmediate(listo));
+};
 
 /**
- * La pantalla del chat con su envio real y memoria entre una vuelta y otra: lo que
- * se guarda al escribir, al enviar o al fallar se ve la siguiente vez que se pinta.
+ * La pantalla del chat con su envio y su tiempo real de verdad, y memoria entre una
+ * vuelta y otra. `servidor` es lo que hay guardado: lo que trae cualquier relectura.
  */
-async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}) {
+async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}, product: Props["product"] = null, vista?: object) {
   const borradas: string[] = [];
+  const subidas: string[] = [];
+  /** El id del mensaje al que se fue el foco. */
+  const enfocados: string[] = [];
+  const avisos = espia<[string, object?]>();
+  const servidor = { mensajes: [...iniciales], falla: false };
+  const oyentes: Array<{ evento: string; tabla: string; cb: (cambio: Cambio) => void }> = [];
   const memoria: unknown[] = [];
+  let efectos: Array<() => unknown> = [];
   let turno = 0;
   const recordar = (crear: () => unknown) => {
     const n = turno++;
@@ -36,7 +51,25 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
   const valorDe = (v: unknown, previo?: unknown) => (typeof v === "function" ? v(previo) : v);
   let mensajes = iniciales;
   const ponerMensajes = (v: unknown) => { mensajes = valorDe(v, mensajes); };
+  const canal = {
+    on: (_tipo: string, filtro: { event: string; table: string }, cb: (cambio: Cambio) => void) => {
+      oyentes.push({ evento: filtro.event, tabla: filtro.table, cb });
+      return canal;
+    },
+    subscribe: () => canal,
+  };
+  /** La relectura de los ultimos mensajes propios, con los filtros que se le pidan. */
+  const consulta = (filtros: Record<string, unknown> = {}) => ({
+    select: () => consulta(filtros),
+    eq: (campo: string, valor: unknown) => consulta({ ...filtros, [campo]: valor }),
+    order: () => consulta(filtros),
+    limit: async () => servidor.falla
+      ? { data: null, error: { message: "TypeError: Failed to fetch" } }
+      : { data: servidor.mensajes.filter((m) => Object.entries(filtros).every(([campo, valor]) => m[campo as keyof Mensaje] === valor)).reverse(), error: null },
+  });
+  const conOyentes = { addEventListener: nada, removeEventListener: nada };
   const { ChatWindow } = await cargarReal<Modulo>("app/(marketplace)/chat/[id]/chat-window.tsx", {
+    globales: { window: conOyentes, document: { ...conOyentes, visibilityState: "visible" }, navigator: { onLine: true }, requestAnimationFrame: nada },
     stubs: {
       react: {
         useState: (inicial: unknown) => {
@@ -46,11 +79,21 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
         useRef: (inicial: unknown) => memoria[recordar(() => ({ current: inicial }))],
         useMemo: (crear: () => unknown) => crear(),
         useCallback: (fn: unknown) => fn,
-        useEffect: nada,
-        // Corren de verdad: uno guarda los mensajes que se ven para cuando un envio falle.
-        useLayoutEffect: (efecto: () => unknown) => void efecto(),
+        useEffect: (efecto: () => unknown) => void efectos.push(efecto),
+        // Corren de verdad, y como en React solo si cambio algo de lo que miran: uno guarda
+        // los mensajes que se ven para cuando un envio falle; otro repone lo escrito al entrar.
+        useLayoutEffect: (efecto: () => unknown, deps?: unknown[]) => {
+          const n = turno++;
+          const previas = memoria[n] as unknown[] | undefined;
+          if (deps && previas && deps.every((dep, i) => Object.is(dep, previas[i]))) return;
+          memoria[n] = deps;
+          efecto();
+        },
         useTransition: () => [false, (fn: () => unknown) => void fn()],
       },
+      sonner: { toast: { error: avisos } },
+      ...(vista ? { "@/lib/chat/view-state": vista } : {}),
+      "lucide-react": { Check: Palomita, CheckCheck: Palomita },
       "../actions": { sendMessage: enviar, getMessagesBefore: nada },
       "@/hooks/use-infinite-cursor": {
         useInfiniteCursor: () => ({
@@ -61,15 +104,47 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
           loadMore: nada,
         }),
       },
-      "@/hooks/use-deferred-sales": { useDeferredSales: () => ({ sales: [], status: "ready", updateLive: nada, applySnapshot: nada, failed: false }) },
+      "@/hooks/use-deferred-sales": { useDeferredSales: () => ({ sales: [], status: "ready", updateLive: nada, applySnapshot: nada, failed: nada }) },
       "@/hooks/use-chat-operations": { useChatOperations: () => ({ operations: [], history: [], nextCursor: null, refresh: nada }) },
-      "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ refrescar: nada }) },
-      "@/lib/supabase/client": { createClient: () => ({ storage: { from: () => ({ remove: async (rutas: string[]) => borradas.push(...rutas) }) } }) },
+      "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ porVenta: new Map(), refrescar: nada }) },
+      "@/lib/supabase/client": {
+        createClient: () => ({
+          channel: () => canal,
+          from: () => consulta(),
+          storage: { from: () => ({ remove: async (rutas: string[]) => borradas.push(...rutas) }) },
+        }),
+      },
+      "@/lib/realtime/canales-gestionados": {
+        canalesGestionados: () => ({
+          registrar: (_nombre: string, crear: (i: { vigente: () => boolean }) => unknown) => {
+            crear({ vigente: () => true });
+            return nada;
+          },
+          reintentar: nada,
+        }),
+        refrescoCoalescido: (leer: () => Promise<void>, alFallar: () => void) => ({ solicitar: () => void leer().catch(alFallar), cancelar: nada }),
+      },
+      // Las relecturas de la recuperacion las pide la prueba con `recuperar`.
+      "@/lib/realtime/recuperacion-conexion": {
+        recuperacionConexion: () => ({ esperando: nada, estado: nada, pausar: nada, reintentar: nada, confirmada: nada, falloConsulta: nada, cancelar: nada }),
+      },
+      "@/lib/realtime/reconciliar-chat": {
+        ...reconciliar,
+        recuperarVentasChat: async () => [],
+        reconciliarChat: async () => {
+          if (servidor.falla) throw new Error("sin red");
+          return {
+            denied: false, messages: servidor.mensajes, cursor: reconciliar.ultimoConfirmado(servidor.mensajes),
+            intervalo: null, deletedAt: null, activeProduct: { product, revision: 0 },
+          };
+        },
+      },
       "@/lib/chat/attachments": {
         CHAT_BUCKET: "chat",
         leerAdjuntos: (adjuntos: unknown) => adjuntos,
         subirAdjuntos: async (_cliente: unknown, _chat: unknown, _cuenta: unknown, fotos: File[]) => {
           await subir();
+          subidas.push(...fotos.map((f) => f.name));
           return fotos.map((f) => ({ path: f.name, tipo: "image" }));
         },
       },
@@ -77,37 +152,83 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     },
     aislarEntrada: {
       reales: [
-        "@/hooks/use-optimistic-mutation", "@/lib/chat/sin-texto-del-fallo", "@/lib/chat/texto-devuelto",
-        "@/lib/realtime/reconciliar-chat", "@/lib/sin-lanzar", "@/lib/utils",
+        "@vicino/shared", "@/lib/navigation/ruta-de-ficha", "@/hooks/use-optimistic-mutation", "@/lib/auth/con-tope", "@/lib/chat/envio-sin-confirmar",
+        "@/lib/chat/producto-activo", "@/lib/chat/sin-texto-del-fallo", "@/lib/sin-lanzar", "@/lib/utils",
       ],
     },
   });
   const pintar = () => {
     turno = 0;
-    return ChatWindow({ ...PROPS, initialMessages: iniciales });
+    efectos = [];
+    return ChatWindow({ ...PROPS, product, initialMessages: iniciales });
   };
+  pintar();
+  const limpiezas = efectos.map((efecto) => efecto());
+  await asentar();
   const campo = () => buscarElementos(pintar(), "input")[0]?.props as { value: string; onChange: (e: object) => void };
+  const globos = () => {
+    const arbol = pintar();
+    return mensajes.map((m) => {
+      const [fila] = buscarPorProp(arbol, "data-message-id", m.id);
+      assert.ok(fila, `no se pinta ${m.id}`);
+      const boton = buscarElementos(fila.children, "button").find((b) => textoDe(b) === "Reintentar");
+      const alGlobo = { currentTarget: { closest: () => ({ focus: () => { if (fila.tabIndex === -1) enfocados.push(m.id); } }) } };
+      return {
+        id: m.id,
+        texto: textoDe(fila.children),
+        palomita: buscarElementos(fila.children, Palomita).length > 0,
+        reintentar: boton && (() => (boton.props?.onClick as (e: object) => void)(alGlobo)),
+      };
+    });
+  };
   return {
+    pintar,
+    servidor,
+    enfocados,
+    avisos: avisos.llamadas,
+    globos,
+    /** Los globos que no salieron, por el texto con el que empiezan. */
+    sinSalir: () => globos().filter((g) => g.texto.includes("No se envió")).map((g) => g.texto),
     escribir: (value: string) => campo().onChange({ target: { value } }),
     elegir: (fotos: File[]) => (buscarPorProp(pintar(), "vidrio", true).find((p) => p.onElegir)?.onElegir as (f: File[]) => void)(fotos),
     enviar: () => (buscarElementos(pintar(), "form")[0]?.props?.onSubmit as (e: object) => void)({ preventDefault: nada }),
     ver: () => ({ campo: campo().value, fotos: (buscarPorProp(pintar(), "ocupado", false)[0]?.fotos as File[]).length }),
     aviso: () => buscarElementos(pintar(), "p").filter((p) => String(p.props?.className).includes("--danger")).map((p) => p.props?.children).join(),
-    /** Las fotos que se borraron del almacen. */
+    /** Las fotos que se borraron del almacen, y las que se subieron. */
     borradas,
-    /** Lo que trae la recuperacion de la conversacion, o subir a ver los de antes. */
-    aparecen: (...nuevos: readonly Mensaje[]) => {
-      ponerMensajes([...mensajes, ...nuevos]);
+    subidas,
+    /** Toca «Reintentar» en el primer globo que no salio (o en el que se diga). */
+    reintentar: async (cual = 0) => {
+      const boton = globos().flatMap((g) => g.reintentar ?? [])[cual];
+      assert.ok(boton, "no hay ningun «Reintentar»");
+      boton();
+      await asentar();
+    },
+    /** Supabase Realtime trae un mensaje guardado. */
+    llega: async (m: Mensaje) => {
+      servidor.mensajes.push(m);
+      oyentes.find((o) => o.tabla === "messages" && o.evento === "INSERT")?.cb({ eventType: "INSERT", new: m });
+      await asentar();
+    },
+    /** La conversacion se vuelve a leer entera, como al recuperar la conexion. */
+    recuperar: async () => {
+      oyentes.find((o) => o.tabla === "chats")?.cb({ eventType: "UPDATE", new: {} });
+      await asentar();
+    },
+    /** Toca la barra de la publicacion. */
+    irALaPublicacion: () => (buscarPorProp(pintar(), "href", "/muebles/mesa-de-pino")[0]?.onNavigate as () => void)(),
+    salir: () => {
       pintar();
+      for (const limpiar of limpiezas) if (typeof limpiar === "function") limpiar();
     },
   };
 }
 
 const TEXTO = "Hola, ¿todavía lo tienes? Paso por él hoy.";
 const OTRO = "¿Aceptas transferencia?";
-const AVISO = "No sabemos si tu mensaje salió. Míralo en la conversación antes de mandarlo otra vez.";
+const NO_SALIO = `${TEXTO}No se envióReintentar`;
 const FOTO = new File(["x"], "foto.jpg");
-const asentar = () => new Promise((listo) => setTimeout(listo, 5));
+const ADJUNTO = { path: "foto.jpg", tipo: "image" };
 const rechazado: Enviar = async () => ({ error: "Demasiados mensajes" });
 const sinRed: Enviar = async () => {
   throw new TypeError("Failed to fetch");
@@ -122,215 +243,250 @@ const SALUDO = guardado("m0", "Buenas", { autor_id: "u2", created_at: "2026-12-2
 
 /** Envios que contestan cuando la prueba quiere y en el orden que quiera. */
 function aMano() {
-  const envios: Array<{ sale: (id: string) => void; rechaza: () => void; seCorta: () => void }> = [];
-  const enviar: Enviar = () => new Promise((si, no) => {
+  const envios: Array<{ texto: string; adjuntos: unknown; sale: (id: string) => Promise<void>; rechaza: () => Promise<void>; seCorta: () => Promise<void> }> = [];
+  const enviar: Enviar = (_chat, texto, adjuntos) => new Promise((si, no) => {
     envios.push({
-      sale: (id) => si({ data: { id } }),
-      rechaza: () => si({ error: "Demasiados mensajes" }),
-      seCorta: () => no(new TypeError("Failed to fetch")),
+      texto,
+      adjuntos,
+      sale: (id) => { si({ data: { id } }); return asentar(); },
+      rechaza: () => { si({ error: "Demasiados mensajes" }); return asentar(); },
+      seCorta: () => { no(new TypeError("Failed to fetch")); return asentar(); },
     });
   });
   return { enviar, envios };
 }
 
-for (const [caso, fallar] of [["el servidor lo rechaza", rechazado], ["se corta la red", sinRed]] as const) {
-  test(`si un mensaje de solo texto no sale, vuelve al campo: ${caso}`, async () => {
-    const chat = await abrirChat(fallar);
-    chat.escribir(TEXTO);
+/** El chat con uno o mas mensajes mandados y todavia sin respuesta. */
+async function enCamino(textos: string[], iniciales = [SALUDO], fotos: File[] = []) {
+  const { enviar, envios } = aMano();
+  const chat = await abrirChat(enviar, iniciales);
+  for (const texto of textos) {
+    if (fotos.length > 0) chat.elegir(fotos);
+    chat.escribir(texto);
     chat.enviar();
-    assert.equal(chat.ver().campo, "", "el campo se vacia al enviar");
     await asentar();
-    assert.deepEqual(chat.ver(), { campo: TEXTO, fotos: 0 });
-  });
+  }
+  assert.equal(envios.length, textos.length);
+  return { chat, envios, uno: envios[0]!, dos: envios[1]! };
 }
 
-test("si el mensaje no sale y ya se estaba escribiendo otro, no se pierde ninguno", async () => {
-  const chat = await abrirChat(rechazado);
-  chat.escribir(TEXTO);
-  chat.enviar();
-  chat.escribir(OTRO);
-  await asentar();
-  assert.equal(chat.ver().campo, `${TEXTO} ${OTRO}`);
-});
+const pararReloj = (t: TestContext) => t.mock.timers.enable({ apis: ["setTimeout"] });
 
-test("si no sale un mensaje con foto, vuelven la foto y el texto", async () => {
-  const chat = await abrirChat(rechazado);
-  chat.elegir([FOTO]);
-  chat.escribir(TEXTO);
-  chat.enviar();
-  await asentar();
-  assert.deepEqual(chat.ver(), { campo: TEXTO, fotos: 1 });
-});
-
-test("si no sale una foto sola, lo que ya se estaba escribiendo se queda", async () => {
-  const chat = await abrirChat(rechazado);
-  chat.elegir([FOTO]);
-  chat.enviar();
-  chat.escribir(TEXTO);
-  await asentar();
-  assert.deepEqual(chat.ver(), { campo: TEXTO, fotos: 1 });
-});
-
-test("si el mensaje sale, el campo queda vacio", async () => {
-  const chat = await abrirChat(async () => ({ data: { id: "m1" } }));
-  chat.escribir(TEXTO);
-  chat.enviar();
-  await asentar();
+test("mientras no sale dice «Enviando…» y no lleva palomita; al salir, si", async () => {
+  const { chat, uno } = await enCamino([TEXTO]);
+  const [, enviando] = chat.globos();
+  assert.equal(enviando?.texto, `${TEXTO}Enviando…`);
+  assert.equal(enviando?.palomita, false);
+  await uno.sale("m1");
+  const [, salio] = chat.globos();
+  assert.equal(salio?.id, "m1");
+  assert.equal(salio?.palomita, true);
+  assert.doesNotMatch(salio?.texto ?? "", /Enviando|No se envió/);
   assert.deepEqual(chat.ver(), { campo: "", fotos: 0 });
 });
 
-test("si se corta, el aviso manda a mirar la conversacion y no a recargar; un rechazo dice su motivo", async () => {
-  for (const [fallar, aviso] of [[sinRed, AVISO], [rechazado, "Demasiados mensajes"]] as const) {
-    const chat = await abrirChat(fallar);
+for (const [caso, fallar, visto] of [
+  ["el servidor lo rechaza y dice por que", rechazado, `${TEXTO}Demasiados mensajesNo se envióReintentar`],
+  ["se corta la red", sinRed, NO_SALIO],
+] as const) {
+  test(`si no sale, el globo se queda en su sitio con «Reintentar» y no toca lo que se escribe: ${caso}`, async () => {
+    const chat = await abrirChat(fallar, [SALUDO]);
     chat.escribir(TEXTO);
-    chat.enviar();
-    await asentar();
-    assert.equal(chat.aviso(), aviso);
-  }
-});
-
-test("si el mensaje si salio, al verlo en la conversacion se vacia la caja y se quita el aviso", async () => {
-  const chat = await abrirChat(sinRed, [SALUDO]);
-  chat.escribir(TEXTO);
-  chat.enviar();
-  await asentar();
-  assert.equal(chat.ver().campo, TEXTO, "mientras no se ve, el texto sigue en la caja");
-  chat.aparecen(guardado("m1", TEXTO));
-  assert.deepEqual(chat.ver(), { campo: "", fotos: 0 });
-  assert.equal(chat.aviso(), "");
-});
-
-for (const texto of [TEXTO, ""]) {
-  test(`si el mensaje con foto si salio, se van la foto y su texto, y lo que se escribia se queda: «${texto}»`, async () => {
-    const chat = await abrirChat(sinRed, [SALUDO]);
-    chat.elegir([FOTO]);
-    chat.escribir(texto);
     chat.enviar();
     chat.escribir(OTRO);
     await asentar();
-    assert.deepEqual(chat.ver(), { campo: [texto, OTRO].filter(Boolean).join(" "), fotos: 1 });
-    chat.aparecen(guardado("m1", texto, { attachments: [{ path: "otra.jpg", tipo: "image" }] }));
-    assert.equal(chat.ver().fotos, 1, "otra foto no prueba que esta saliera");
-    chat.aparecen(guardado("m2", texto, { attachments: [{ path: "foto.jpg", tipo: "image" }] }));
-    assert.deepEqual(chat.ver(), { campo: OTRO, fotos: 0 });
-    assert.equal(chat.aviso(), "");
+    const [, globo] = chat.globos();
+    assert.equal(globo?.texto, visto);
+    assert.equal(globo?.palomita, false);
+    assert.equal(chat.ver().campo, OTRO);
+    assert.equal(chat.aviso(), "", "el fallo se dice en el globo");
   });
 }
+
+test("a los 20 segundos sin respuesta deja de decir «Enviando…»; si al final sale, el globo se corrige solo", async (t) => {
+  pararReloj(t);
+  const { chat, uno } = await enCamino([TEXTO]);
+  t.mock.timers.tick(19_999);
+  await asentar();
+  assert.deepEqual(chat.sinSalir(), []);
+  t.mock.timers.tick(1);
+  await asentar();
+  assert.deepEqual(chat.sinSalir(), [NO_SALIO]);
+  await uno.sale("m1");
+  assert.deepEqual(chat.globos().map((g) => [g.id, g.palomita]), [["m0", false], ["m1", true]]);
+});
+
+test("Reintentar manda lo mismo una sola vez, aunque se toque dos, y el globo no cambia de sitio", async () => {
+  const { chat, envios, uno, dos } = await enCamino([TEXTO, OTRO]);
+  await uno.rechaza();
+  await dos.sale("m2");
+  const [, globo] = chat.globos();
+  globo?.reintentar?.();
+  globo?.reintentar?.();
+  await asentar();
+  assert.deepEqual(envios.map((e) => e.texto), [TEXTO, OTRO, TEXTO]);
+  assert.equal(chat.globos()[1]?.texto, `${TEXTO}Enviando…`);
+  await envios[2]!.sale("m3");
+  assert.deepEqual(chat.globos().map((g) => g.id), ["m0", "m3", "m2"]);
+});
+
+test("con el teclado no se pierde el lugar: al reintentar, el foco pasa al globo", async () => {
+  const chat = await abrirChat(rechazado, [SALUDO]);
+  chat.escribir(TEXTO);
+  chat.enviar();
+  await asentar();
+  const globo = chat.globos()[1]?.id;
+  await chat.reintentar();
+  assert.deepEqual(chat.enfocados, [globo]);
+});
+
+test("si se corto pero si habia salido, Reintentar lo encuentra guardado y no lo manda otra vez", async () => {
+  const { chat, envios, uno } = await enCamino([TEXTO]);
+  await uno.seCorta();
+  chat.servidor.mensajes.push(guardado("m1", TEXTO));
+  await chat.reintentar();
+  assert.equal(envios.length, 1);
+  assert.deepEqual(chat.globos().map((g) => [g.id, g.palomita]), [["m0", false], ["m1", true]]);
+});
+
+test("tambien lo encuentra si el servidor le quito algo parecido a una etiqueta", async () => {
+  const { chat, envios, uno } = await enCamino(["Mándalo a <ana@example.invalid> hoy"]);
+  await uno.seCorta();
+  chat.servidor.mensajes.push(guardado("m1", "Mándalo a  hoy"));
+  await chat.reintentar();
+  assert.equal(envios.length, 1);
+  assert.deepEqual(chat.sinSalir(), []);
+});
+
+test("si no se puede comprobar, no se manda: el globo sigue ahi para otro intento", async () => {
+  const { chat, envios, uno } = await enCamino([TEXTO]);
+  await uno.seCorta();
+  chat.servidor.falla = true;
+  await chat.reintentar();
+  assert.equal(envios.length, 1);
+  assert.deepEqual(chat.sinSalir(), [NO_SALIO]);
+  chat.servidor.falla = false;
+  await chat.reintentar();
+  assert.equal(envios.length, 2);
+});
 
 const NO_LO_PRUEBAN: ReadonlyArray<readonly [string, Mensaje[], Mensaje[]]> = [
   ["uno propio que ya se veia", [SALUDO, guardado("m1", TEXTO)], []],
-  ["uno propio de otro dia, al subir por la conversacion", [SALUDO], [guardado("m1", TEXTO, { created_at: "2026-12-20T10:00:00+00:00" })]],
+  ["uno propio de otro dia", [SALUDO], [guardado("m1", TEXTO, { created_at: "2026-12-20T10:00:00+00:00" })]],
   ["uno igual de la otra persona", [SALUDO], [guardado("m1", TEXTO, { autor_id: "u2" })]],
 ];
 for (const [caso, iniciales, nuevos] of NO_LO_PRUEBAN) {
-  test(`un mensaje igual no borra la caja si no es el que se mando: ${caso}`, async () => {
-    const chat = await abrirChat(sinRed, iniciales);
-    chat.escribir(TEXTO);
-    chat.enviar();
-    await asentar();
-    chat.aparecen(...nuevos);
-    assert.equal(chat.ver().campo, TEXTO);
-    assert.equal(chat.aviso(), AVISO);
+  test(`un mensaje igual que no es el que se mando no impide reintentar: ${caso}`, async () => {
+    const { chat, envios, uno } = await enCamino([TEXTO], iniciales);
+    await uno.seCorta();
+    for (const m of nuevos) await chat.llega(m);
+    assert.deepEqual(chat.sinSalir(), [NO_SALIO]);
+    await chat.reintentar();
+    assert.equal(envios.length, 2);
   });
 }
 
-test("si la persona ya cambio el texto devuelto, no se le borra; el aviso si se quita", async () => {
-  const chat = await abrirChat(sinRed);
-  chat.escribir(TEXTO);
-  chat.enviar();
+for (const alFinal of ["sale", "no sale"] as const) {
+  test(`vencido el tope, Reintentar espera al envio que sigue en camino antes de decidir: al final ${alFinal}`, async (t) => {
+    pararReloj(t);
+    const { chat, envios, uno } = await enCamino([TEXTO]);
+    t.mock.timers.tick(20_000);
+    await asentar();
+    await chat.reintentar();
+    assert.equal(envios.length, 1, "el primero todavia puede salir");
+    assert.equal(chat.globos()[1]?.texto, `${TEXTO}Enviando…`);
+    if (alFinal === "sale") {
+      await uno.sale("m1");
+      assert.equal(envios.length, 1);
+      assert.deepEqual(chat.globos().map((g) => g.id), ["m0", "m1"]);
+    } else {
+      await uno.seCorta();
+      assert.equal(envios.length, 2);
+      await envios[1]!.sale("m2");
+      assert.deepEqual(chat.globos().map((g) => g.id), ["m0", "m2"]);
+    }
+  });
+}
+
+test("si el tope vence mientras Reintentar espera, no manda nada despues", async (t) => {
+  pararReloj(t);
+  const { chat, envios, uno } = await enCamino([TEXTO]);
+  t.mock.timers.tick(20_000);
   await asentar();
-  chat.escribir(`${TEXTO}..`);
-  chat.aparecen(guardado("m1", TEXTO));
-  assert.equal(chat.ver().campo, `${TEXTO}..`);
-  assert.equal(chat.aviso(), "");
+  await chat.reintentar();
+  t.mock.timers.tick(20_000);
+  await asentar();
+  assert.deepEqual(chat.sinSalir(), [NO_SALIO]);
+  await uno.seCorta();
+  assert.equal(envios.length, 1, "la persona ya leyo que no se envio");
 });
 
-test("lo que se vuelve a mandar desde la caja deja de estar devuelto", async () => {
-  const { enviar, envios } = aMano();
-  const chat = await abrirChat(enviar);
-  chat.escribir(TEXTO);
-  chat.enviar();
-  envios[0]?.seCorta();
-  await asentar();
-  chat.escribir(`${TEXTO} ${OTRO}`);
-  chat.enviar();
-  chat.escribir(TEXTO);
-  chat.aparecen(guardado("m1", TEXTO));
-  assert.equal(chat.ver().campo, TEXTO, "esto lo escribio la persona despues");
+for (const via of ["llega", "recuperar"] as const) {
+  test(`si se ve que si salio, el globo que fallo se quita y no queda doble: ${via === "llega" ? "por el tiempo real" : "al releer la conversacion"}`, async () => {
+    const { chat, uno } = await enCamino([TEXTO]);
+    await uno.seCorta();
+    if (via === "llega") await chat.llega(guardado("m1", TEXTO));
+    else {
+      chat.servidor.mensajes.push(guardado("m1", TEXTO));
+      await chat.recuperar();
+    }
+    assert.deepEqual(chat.globos().map((g) => g.id), ["m0", "m1"]);
+  });
+}
+
+test("de dos iguales que fallaron, el que aparece guardado solo quita uno", async () => {
+  const { chat, envios, uno, dos } = await enCamino(["Hola", "Hola"]);
+  await uno.seCorta();
+  await dos.seCorta();
+  await chat.llega(guardado("m1", "Hola"));
+  assert.equal(chat.sinSalir().length, 1);
+  await chat.recuperar();
+  assert.equal(chat.sinSalir().length, 1, "releer el mismo no quita el otro");
+  await chat.reintentar();
+  assert.equal(envios.length, 3);
 });
 
-/** Dos envios seguidos, TEXTO (o el que se diga) y luego otro, todavia sin respuesta. */
-async function dosEnCamino(primero = TEXTO, segundo = OTRO) {
-  const { enviar, envios } = aMano();
-  const chat = await abrirChat(enviar, [SALUDO]);
-  for (const texto of [primero, segundo]) {
-    chat.escribir(texto);
-    chat.enviar();
-    await asentar();
-  }
-  const [uno, dos] = envios;
-  assert.ok(uno && dos);
-  return { chat, uno, dos };
-}
-
-for (const alReves of [false, true]) {
-  test(`fallan dos seguidos: primero el primero y al final lo que se escribe${alReves ? ", aunque el segundo falle antes" : ""}`, async () => {
-    const { chat, uno, dos } = await dosEnCamino();
-    chat.escribir("Gracias");
-    for (const envio of alReves ? [dos, uno] : [uno, dos]) {
-      envio.rechaza();
-      await asentar();
-    }
-    assert.equal(chat.ver().campo, `${TEXTO} ${OTRO} Gracias`);
-  });
-}
-
-for (const [salio, queda] of [[TEXTO, OTRO], [OTRO, TEXTO], ["Hola", "Hola"]] as const) {
-  test(`de dos devueltos solo se retira el que salio: «${salio}» y queda «${queda}»`, async () => {
-    const { chat, uno, dos } = await dosEnCamino(...(salio === OTRO ? [queda, salio] as const : [salio, queda] as const));
-    uno.seCorta();
-    dos.seCorta();
-    await asentar();
-    chat.aparecen(guardado("m1", salio));
-    chat.aparecen();
-    assert.equal(chat.ver().campo, queda);
-    assert.equal(chat.aviso(), AVISO, "del que queda todavia no se sabe");
-  });
-}
-
-for (const alReves of [false, true]) {
-  test(`dos iguales: el que si se confirmo no prueba que el otro saliera${alReves ? ", aunque se confirme despues" : ""}`, async () => {
-    const { chat, uno, dos } = await dosEnCamino("Hola", "Hola");
-    for (const terminar of alReves ? [dos.seCorta, () => uno.sale("m1")] : [() => uno.sale("m1"), dos.seCorta]) {
-      terminar();
-      await asentar();
-      chat.ver();
-    }
-    assert.equal(chat.ver().campo, "Hola");
-    assert.equal(chat.aviso(), AVISO);
-  });
-}
-
-for (const alReves of [false, true]) {
-  test(`al ver salir uno queda el motivo del que el servidor rechazo${alReves ? ", aunque el corte llegara despues" : ""}`, async () => {
-    const { chat, uno, dos } = await dosEnCamino();
-    for (const terminar of alReves ? [uno.rechaza, dos.seCorta] : [uno.seCorta, dos.rechaza]) {
-      terminar();
-      await asentar();
-    }
-    chat.aparecen(guardado("m1", alReves ? OTRO : TEXTO));
-    assert.equal(chat.ver().campo, alReves ? TEXTO : OTRO);
-    assert.equal(chat.aviso(), "Demasiados mensajes");
-  });
-}
-
-test("si salio, tambien se reconoce cuando el servidor le quito algo parecido a una etiqueta", async () => {
-  const chat = await abrirChat(sinRed, [SALUDO]);
-  chat.escribir("Mándalo a <ana@example.invalid> hoy");
-  chat.enviar();
+test("dos iguales reintentados a la vez: el guardado es de uno y el otro se manda", async () => {
+  const { chat, envios, uno, dos } = await enCamino(["Hola", "Hola"]);
+  await uno.seCorta();
+  await dos.seCorta();
+  chat.servidor.mensajes.push(guardado("m1", "Hola"));
+  const [, primero, segundo] = chat.globos();
+  primero?.reintentar?.();
+  segundo?.reintentar?.();
   await asentar();
-  chat.aparecen(guardado("m1", "Mándalo a  hoy"));
-  assert.equal(chat.ver().campo, "");
+  assert.equal(envios.length, 3);
+  await envios[2]!.sale("m2");
+  assert.deepEqual(chat.globos().map((g) => g.id), ["m0", "m1", "m2"]);
+});
+
+test("Reintentar no toma por suyo otro mensaje igual que todavia esta saliendo", async () => {
+  const { chat, envios, uno, dos } = await enCamino(["Hola", "Hola"]);
+  await uno.rechaza();
+  chat.servidor.mensajes.push(guardado("m2", "Hola"));
+  await chat.reintentar();
+  assert.equal(envios.length, 2, "primero se sabe de quien es el guardado");
+  await dos.sale("m2");
+  assert.equal(envios.length, 3);
+});
+
+test("un mensaje con foto que no salio se reintenta con la foto ya subida", async () => {
+  const { chat, envios, uno } = await enCamino([TEXTO], [SALUDO], [FOTO]);
+  await uno.rechaza();
+  assert.deepEqual(chat.ver(), { campo: "", fotos: 0 });
+  assert.deepEqual(chat.borradas, [], "Reintentar la va a necesitar");
+  await chat.reintentar();
+  assert.deepEqual(chat.subidas, ["foto.jpg"], "no se sube dos veces");
+  assert.deepEqual(envios[1]?.adjuntos, [ADJUNTO]);
+});
+
+test("un mensaje con otra foto no prueba que este saliera; con la suya, si", async () => {
+  const { chat, uno } = await enCamino([""], [SALUDO], [FOTO]);
+  await uno.seCorta();
+  await chat.llega(guardado("m1", "", { attachments: [{ path: "otra.jpg", tipo: "image" }] }));
+  assert.equal(chat.sinSalir().length, 1);
+  await chat.llega(guardado("m2", "", { attachments: [ADJUNTO] }));
+  assert.equal(chat.sinSalir().length, 0);
 });
 
 const noSube = async () => {
@@ -346,49 +502,86 @@ test("si la foto no llega a subir, vuelve con su texto y no pisa lo que se escri
   await asentar();
   assert.deepEqual(chat.ver(), { campo: `${TEXTO} ${OTRO}`, fotos: 1 });
   assert.match(chat.aviso(), /no se pudo subir una de ellas/);
+  assert.equal(chat.globos().length, 1, "sin globo: no se llego a mandar");
 });
 
-test("si la foto no llega a subir, no pisa el envio que volvio antes, y ver salir ese no se la lleva", async () => {
-  const { enviar, envios } = aMano();
-  const subida: { falla: () => void } = { falla: nada };
-  const chat = await abrirChat(enviar, [SALUDO], () => new Promise((_, no) => { subida.falla = () => no(new Error("no se pudo subir una de ellas.")); }));
-  chat.escribir("Hola");
-  chat.enviar();
-  chat.elegir([FOTO]);
-  chat.escribir("Hola");
-  chat.enviar();
-  envios[0]?.seCorta();
-  await asentar();
-  subida.falla();
-  await asentar();
-  assert.deepEqual(chat.ver(), { campo: "Hola Hola", fotos: 1 });
-  chat.aparecen(guardado("m1", "Hola"));
-  chat.aparecen(guardado("m2", "Hola"));
-  assert.deepEqual(chat.ver(), { campo: "Hola", fotos: 1 }, "la foto nunca salio: ningun mensaje lo prueba");
-  assert.match(chat.aviso(), /no se pudo subir una de ellas/);
-});
-
-test("si una foto no sale y ya se habia elegido otra, no se pierde ninguna", async () => {
-  const { enviar, envios } = aMano();
-  const chat = await abrirChat(enviar);
-  chat.elegir([FOTO]);
-  chat.enviar();
-  await asentar();
-  chat.elegir([new File(["y"], "otra.jpg")]);
-  envios[0]?.rechaza();
-  await asentar();
-  assert.equal(chat.ver().fotos, 2);
-});
-
-test("las fotos solo se borran del almacen si el servidor dijo que no: tras un corte el mensaje pudo salir con ellas", async () => {
-  // Con otra cuenta, un corte llega como el aviso generico (sin-texto-del-fallo.ts).
-  const sinMotivo: Enviar = async () => ({ error: "No se pudo enviar el mensaje" });
-  for (const [fallar, borradas] of [[rechazado, ["foto.jpg"]], [sinRed, []], [sinMotivo, []]] as const) {
-    const chat = await abrirChat(fallar);
+// Con otra cuenta, un corte llega como el aviso generico (sin-texto-del-fallo.ts).
+const sinMotivo: Enviar = async () => ({ error: "No se pudo enviar el mensaje" });
+for (const [caso, fallar, aviso, borradas] of [
+  ["el servidor dijo que no", rechazado, "No se envió tu mensaje a Ana.", ["foto.jpg"]],
+  ["se corto", sinRed, "No sabemos si le llegó tu mensaje a Ana. Míralo en el chat.", []],
+  ["se corto con otra cuenta", sinMotivo, "No sabemos si le llegó tu mensaje a Ana. Míralo en el chat.", []],
+] as const) {
+  test(`al salir con un mensaje sin enviar se dice a quien; la foto solo se borra si es seguro que no salio: ${caso}`, async () => {
+    const chat = await abrirChat(fallar, [SALUDO]);
     chat.elegir([FOTO]);
+    chat.escribir(TEXTO);
     chat.enviar();
     await asentar();
-    assert.equal(chat.ver().fotos, 1);
+    assert.equal(chat.avisos.length, 0, "dentro del chat ya lo dice el globo");
+    assert.deepEqual(chat.borradas, []);
+    chat.salir();
+    assert.deepEqual(chat.avisos.map(([texto]) => texto), [aviso]);
     assert.deepEqual(chat.borradas, borradas);
-  }
+  });
+}
+
+test("si falla despues de salir del chat, tambien se dice", async () => {
+  const { chat, uno } = await enCamino([TEXTO]);
+  chat.salir();
+  assert.equal(chat.avisos.length, 0, "todavia puede salir");
+  await uno.rechaza();
+  assert.deepEqual(chat.avisos.map(([texto]) => texto), ["No se envió tu mensaje a Ana."]);
 });
+
+test("si la foto no sube y la persona ya salio del chat, tambien se dice", async () => {
+  const chat = await abrirChat(rechazado, [SALUDO], noSube);
+  chat.elegir([FOTO]);
+  chat.enviar();
+  chat.salir();
+  await asentar();
+  assert.deepEqual(chat.avisos.map(([texto]) => texto), ["No se envió tu mensaje a Ana."]);
+});
+
+test("al salir sin nada pendiente no se dice nada", async () => {
+  const { chat, uno, envios } = await enCamino([TEXTO]);
+  await uno.rechaza();
+  await chat.reintentar();
+  await envios[1]!.sale("m1");
+  chat.salir();
+  assert.equal(chat.avisos.length, 0);
+});
+
+const MESA = {
+  id: "p1", titulo: "Mesa de pino", precio: 900, modo_precio: "precio", precio_negociable: false, imagen_principal: null,
+  creador_id: "u2", estatus: "disponible", is_hidden: false, slug: "mesa-de-pino", categoria: "muebles",
+} as NonNullable<Props["product"]>;
+test("lo escrito antes de ir a la publicacion vuelve una sola vez: ya mandado, no sale otra vez en la caja", async () => {
+  const vista = await cargarReal<typeof import("./view-state")>("lib/chat/view-state.ts", { globales: { window: {} } });
+  const abrir = () => abrirChat(async () => ({ data: { id: "m9" } }), [SALUDO], undefined, MESA, vista);
+  const antes = await abrir();
+  antes.escribir(TEXTO);
+  antes.irALaPublicacion();
+  antes.salir();
+  const alVolver = await abrir();
+  assert.equal(alVolver.ver().campo, TEXTO);
+  alVolver.enviar();
+  await asentar();
+  alVolver.salir();
+  assert.equal((await abrir()).ver().campo, "");
+});
+
+for (const [caso, cambio, enlace] of [
+  ["a la vista, abre la publicacion", {}, true],
+  ["agotada", { estatus: "agotado" }, false],
+  ["oculta", { is_hidden: true }, false],
+  ["recien elegida, todavia sin su direccion", { slug: undefined, categoria: undefined }, false],
+] as const) {
+  test(`la publicacion de arriba del chat: ${caso}`, async () => {
+    const chat = await abrirChat(rechazado, [SALUDO], undefined, { ...MESA, ...cambio } as typeof MESA);
+    const arbol = chat.pintar();
+    assert.equal(buscarPorProp(arbol, "href", "/muebles/mesa-de-pino").length, enlace ? 1 : 0);
+    assert.equal(buscarPorProp(arbol, "href", "/buscar?q=Mesa%20de%20pino").length, 0);
+    assert.match(textoDe(arbol), /Mesa de pino.*900/, "el titulo y el precio se siguen leyendo");
+  });
+}

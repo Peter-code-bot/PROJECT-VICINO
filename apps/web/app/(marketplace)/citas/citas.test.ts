@@ -155,6 +155,23 @@ test("con un bloqueo de por medio, no manda a escribirle a quien ya no puede esc
   assert.doesNotMatch(await detalle({ filas: EN_PAUSA, vetado: bloqueo }), /Escríbele|cancelar/);
 });
 
+/** A donde lleva «Escribir», si sale. */
+const escribir = async (lectura: Lectura) => /<a href="([^"]+)">Escribir<\/a>/.exec(await detalle(lectura))?.[1];
+
+test("desde la cita, cada quien puede escribirle a la otra persona", async () => {
+  a("09:00");
+  for (const [quien, otra] of [[COMPRADOR, VENDEDOR], [VENDEDOR, COMPRADOR]] as const) {
+    for (const filas of [[cita()], EN_PAUSA, [cita({ status: "cancelled" })]]) {
+      const peticiones: Peticion[] = [];
+      assert.equal(await escribir({ filas, quien, peticiones }), `/chat?seller=${otra.id}`);
+      assert.deepEqual(peticiones.filter(({ recurso }) => recurso === "rpc/autor_vetado_para_mi").map(({ cuerpo }) => cuerpo), [{ p_autor: otra.id }]);
+      assert.equal(await escribir({ filas, quien, vetado: { status: 200, body: true } }), undefined);
+      // Sin saberlo se ofrece: si no se puede, lo dice el chat.
+      assert.equal(await escribir({ filas, quien, vetado: FALLO }), `/chat?seller=${otra.id}`);
+    }
+  }
+});
+
 test("si no se sabe si hay bloqueo, dice lo de siempre y se reporta", async () => {
   a("09:00");
   const sentry = sentryEspia();
