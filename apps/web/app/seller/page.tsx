@@ -7,6 +7,9 @@ import { formatPrice } from "@vicino/shared";
 import { TRUST_LEVELS } from "@vicino/shared";
 import type { TrustLevel } from "@vicino/shared";
 import { Star, ChevronRight } from "lucide-react";
+import { ComoGanoPuntos } from "./como-gano-puntos";
+import { SiguientePaso } from "./siguiente-paso";
+import { cargarPendientes, TeEsperan } from "./te-esperan";
 
 export const metadata = { title: "Dashboard Vendedor" };
 
@@ -17,51 +20,60 @@ export default async function SellerOverviewPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("trust_level, trust_points, average_rating, reviews_count, total_sales")
-    .throwOnError()
-    .eq("id", user.id)
-    .single();
-
   // Sales this month: el mes de Puebla (UTC-6 todo el año), no el del servidor, que va en UTC.
   const startOfMonth = `${periodoEnCdmx(new Date())}-01T00:00:00-06:00`;
+  const publicaciones = (...estatus: ("disponible" | "pausado" | "agotado" | "borrador")[]) =>
+    supabase
+      .from("products_services")
+      .select("id", { count: "exact", head: true })
+      .throwOnError()
+      .eq("creador_id", user.id)
+      .in("estatus", estatus);
 
-  const { data: monthlySales } = await supabase
-    .from("sale_confirmations")
-    .select("precio_acordado")
-    .throwOnError()
-    .eq("seller_id", user.id)
-    .eq("status", "completed")
-    .gte("completed_at", startOfMonth);
+  const [
+    { data: profile },
+    { data: monthlySales },
+    { count: activeListings },
+    { count: inactiveListings },
+    { data: completedSales },
+    { data: sellerReviews },
+    pendientes,
+  ] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("trust_level, trust_points, average_rating, reviews_count, total_sales, is_verified")
+      .throwOnError()
+      .eq("id", user.id)
+      .single(),
+    supabase
+      .from("sale_confirmations")
+      .select("precio_acordado")
+      .throwOnError()
+      .eq("seller_id", user.id)
+      .eq("status", "completed")
+      .gte("completed_at", startOfMonth),
+    publicaciones("disponible"),
+    publicaciones("pausado", "agotado", "borrador"),
+    // Pending reviews (completed sales without seller_to_buyer review)
+    supabase
+      .from("sale_confirmations")
+      .select("id")
+      .throwOnError()
+      .eq("seller_id", user.id)
+      .eq("status", "completed"),
+    supabase
+      .from("reviews")
+      .select("sale_confirmation_id")
+      .throwOnError()
+      .eq("reviewer_id", user.id)
+      .eq("review_type", "seller_to_buyer"),
+    cargarPendientes(supabase, user.id),
+  ]);
 
   const monthTotal = monthlySales?.reduce((sum, s) => sum + Number(s.precio_acordado), 0) ?? 0;
-
-  // Active listings
-  const { count: activeListings } = await supabase
-    .from("products_services")
-    .select("id", { count: "exact", head: true })
-    .throwOnError()
-    .eq("creador_id", user.id)
-    .eq("estatus", "disponible");
-
-  // Pending reviews (completed sales without seller_to_buyer review)
-  const { data: completedSales } = await supabase
-    .from("sale_confirmations")
-    .select("id")
-    .throwOnError()
-    .eq("seller_id", user.id)
-    .eq("status", "completed");
-
-  const { data: sellerReviews } = await supabase
-    .from("reviews")
-    .select("sale_confirmation_id")
-    .throwOnError()
-    .eq("reviewer_id", user.id)
-    .eq("review_type", "seller_to_buyer");
-
   const reviewedIds = new Set(sellerReviews?.map((r) => r.sale_confirmation_id) ?? []);
   const pendingReviews = completedSales?.filter((s) => !reviewedIds.has(s.id)).length ?? 0;
+  const sinResenas = !profile?.reviews_count;
 
   const trustLevel = (profile?.trust_level as TrustLevel) ?? "nuevo";
   const trustConfig = TRUST_LEVELS[trustLevel];
@@ -84,11 +96,18 @@ export default async function SellerOverviewPage() {
         <p className="text-sm text-[color:var(--fg-muted)] truncate">Resumen de tu actividad y métricas de ventas</p>
       </div>
 
+      <TeEsperan pendientes={pendientes} />
+
+      <SiguientePaso vendedorId={user.id} activas={activeListings ?? 0} sinVerse={inactiveListings ?? 0} />
+
       {/* 4 Métricas en Grid 2x2 sin iconos con títulos grandes y números centrados */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 min-w-0">
         {/* Card 1: Mes Actual */}
         <div className="flex flex-col justify-center rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-4 sm:p-5 min-w-0 min-h-[135px] sm:min-h-[155px] gap-2">
-          <h3 className="font-bold text-xl text-[color:var(--fg)]">Mes Actual</h3>
+          <div>
+            <h3 className="font-bold text-xl text-[color:var(--fg)]">Mes Actual</h3>
+            <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">Vendido y confirmado</p>
+          </div>
           <p className="text-3xl sm:text-4xl font-heading font-extrabold text-[color:var(--fg)] tabular-nums">
             {formatPrice(monthTotal)}
           </p>
@@ -98,7 +117,7 @@ export default async function SellerOverviewPage() {
         <div className="flex flex-col justify-center rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-4 sm:p-5 min-w-0 min-h-[135px] sm:min-h-[155px] gap-2">
           <div>
             <h3 className="font-bold text-xl text-[color:var(--fg)]">Inventario</h3>
-            <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">Publicaciones</p>
+            <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">Publicaciones activas</p>
           </div>
           <p className="text-3xl sm:text-4xl font-heading font-extrabold text-[color:var(--fg)] tabular-nums">
             {activeListings ?? 0}
@@ -109,19 +128,23 @@ export default async function SellerOverviewPage() {
         <div className="flex flex-col justify-center rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-4 sm:p-5 min-w-0 min-h-[135px] sm:min-h-[155px] gap-2">
           <div>
             <h3 className="font-bold text-xl text-[color:var(--fg)]">Reputación</h3>
-            <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">Aprobación</p>
+            <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">Reseñas que has recibido</p>
           </div>
-          <div className="space-y-1">
-            <p className="text-3xl sm:text-4xl font-heading font-extrabold text-[color:var(--fg)] tabular-nums leading-none">
-              {Number(profile?.average_rating ?? 0).toFixed(1)}
-            </p>
-            <RatingStars
-              rating={Number(profile?.average_rating ?? 0)}
-              count={Number(profile?.reviews_count ?? 0)}
-              size="sm"
-              emptyStarClassName="fill-[color:var(--bg-elev-2)] text-[color:var(--bg-elev-2)]"
-            />
-          </div>
+          {sinResenas ? (
+            <p className="text-sm font-semibold text-[color:var(--fg)]">Aún sin reseñas</p>
+          ) : (
+            <div className="space-y-1">
+              <p className="text-3xl sm:text-4xl font-heading font-extrabold text-[color:var(--fg)] tabular-nums leading-none">
+                {Number(profile?.average_rating ?? 0).toFixed(1)}
+              </p>
+              <RatingStars
+                rating={Number(profile?.average_rating ?? 0)}
+                count={Number(profile?.reviews_count ?? 0)}
+                size="sm"
+                emptyStarClassName="fill-[color:var(--bg-elev-2)] text-[color:var(--bg-elev-2)]"
+              />
+            </div>
+          )}
         </div>
 
         {/* Card 4: Histórico */}
@@ -167,6 +190,8 @@ export default async function SellerOverviewPage() {
             )}
           </div>
         </div>
+
+        <ComoGanoPuntos verificada={profile?.is_verified === true} />
       </div>
 
       {/* Acciones */}
@@ -185,9 +210,11 @@ export default async function SellerOverviewPage() {
                 Califica a tus compradores
               </h3>
               <p className="text-xs text-[color:var(--fg-muted)] truncate mt-0.5">
-                {pendingReviews > 0
-                  ? `Tienes ${pendingReviews} ventas completadas sin calificar.`
-                  : "Estás al día con tus calificaciones."}
+                {pendingReviews === 0
+                  ? "Estás al día con tus calificaciones."
+                  : pendingReviews === 1
+                    ? "Tienes una venta sin calificar."
+                    : `Tienes ${pendingReviews} ventas sin calificar.`}
               </p>
             </div>
           </div>

@@ -30,7 +30,8 @@ export interface RespuestaFalsa {
 export interface OpcionesSupabaseFalso {
   /** null = invitado (auth.getUser devuelve AuthSessionMissingError). */
   usuario: { id: string; email?: string } | null;
-  tablas?: Record<string, Fila[]>;
+  /** Tabla -> sus filas, o cuales segun la consulta. */
+  tablas?: Record<string, Fila[] | ((url: URL) => Fila[])>;
   /** Tabla -> respuesta de error de PostgREST (p. ej. un 42501 sin GRANT), o cual segun la consulta. */
   errores?: Record<string, RespuestaFalsa | ((url: URL) => RespuestaFalsa | undefined)>;
   rpc?: Record<string, (cuerpo: unknown) => RespuestaFalsa>;
@@ -107,7 +108,8 @@ export function crearSupabaseFalso(opciones: OpcionesSupabaseFalso) {
     const fallo = typeof error === "function" ? error(url) : error;
     if (fallo) return respuesta(fallo.status, metodo === "HEAD" ? undefined : fallo.body);
 
-    const todas = opciones.tablas?.[recurso] ?? [];
+    const tabla = opciones.tablas?.[recurso] ?? [];
+    const todas = typeof tabla === "function" ? tabla(url) : tabla;
     const limite = Number(url.searchParams.get("limit") ?? Number.NaN);
     const filas = Number.isInteger(limite) ? todas.slice(0, limite) : todas;
     // El total es de todas: `limit` recorta las filas, no el recuento.

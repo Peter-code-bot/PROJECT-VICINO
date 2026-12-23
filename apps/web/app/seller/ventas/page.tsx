@@ -6,6 +6,9 @@ import { formatPrice, formatDate } from "@vicino/shared";
 
 export const metadata = { title: "Mis ventas" };
 
+/** Las que caben en la lista. Se pide una más para saber si quedaron fuera. */
+const TOPE = 50;
+
 export default async function VentasPage() {
   const supabase = await createClient();
   const {
@@ -13,11 +16,11 @@ export default async function VentasPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const { data: sales } = await supabase
+  const { data: encontradas } = await supabase
     .from("sale_confirmations")
     .select(
       `
-      id, product_id, precio_acordado, cantidad, status, created_at, completed_at,
+      id, product_id, chat_id, precio_acordado, cantidad, status, seller_confirmed, created_at, completed_at,
       products_services(titulo),
       buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio)
     `
@@ -25,7 +28,8 @@ export default async function VentasPage() {
     .throwOnError()
     .eq("seller_id", user.id)
     .order("created_at", { ascending: false })
-    .limit(50);
+    .limit(TOPE + 1);
+  const sales = encontradas?.slice(0, TOPE);
 
   // Check which sales have seller reviews
   const { data: myReviews } = await supabase
@@ -93,12 +97,22 @@ export default async function VentasPage() {
                         // traia products_services.id, el enlace salia con product= vacio
                         // y /historial/review redirigia a /historial (S08 H1).
                         href={`/historial/review?sale=${s.id}&type=seller_to_buyer&product=${s.product_id}`}
-                        className="text-[color:var(--fg)] hover:opacity-80 underline shrink-0 font-medium"
+                        className="text-[color:var(--fg)] hover:opacity-80 underline shrink-0 py-1 font-medium"
                       >
                         Evaluar
                       </Link>
                     )}
+                    {s.chat_id && (
+                      <Link href={`/chat/${s.chat_id}`} className="text-[color:var(--fg)] hover:opacity-80 underline shrink-0 py-1 font-medium">
+                        Abrir chat
+                      </Link>
+                    )}
                   </div>
+                  {s.status === "pending_confirmation" && (
+                    <p className="text-xs font-medium text-[color:var(--fg)]">
+                      {s.seller_confirmed ? "Falta que confirme tu comprador." : "Falta que la confirmes: hazlo en el chat."}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-col items-end shrink-0 pl-2 space-y-1">
                   <span className={`shrink-0 ${status.color}`}>
@@ -113,14 +127,23 @@ export default async function VentasPage() {
               </div>
             );
           })}
+          {encontradas && encontradas.length > TOPE && (
+            <p className="text-center text-xs text-[color:var(--fg-muted)]">Aquí están tus {TOPE} ventas más recientes.</p>
+          )}
         </div>
       ) : (
         <div className="text-center py-12 space-y-2">
           <p className="text-4xl">🤝</p>
           <p className="font-medium">Sin ventas aún</p>
           <p className="text-sm text-[color:var(--fg-muted)]">
-            Tus ventas confirmadas aparecerán aquí
+            Cuando cierres un trato, toca «Confirmar venta» en el chat con tu comprador y aparecerá aquí.
           </p>
+          <Link
+            href="/chat"
+            className="mt-2 inline-flex min-h-11 items-center justify-center rounded-[var(--r-pill)] bg-[color:var(--fg)] px-5 text-sm font-semibold text-[color:var(--bg)] transition-opacity hover:opacity-90"
+          >
+            Ir a mis chats
+          </Link>
         </div>
       )}
     </div>
