@@ -1177,6 +1177,7 @@ export type Database = {
           community_id: string
           created_at: string
           cuerpo: string
+          eliminada_at: string | null
           id: string
           imagenes: string[]
           is_hidden: boolean
@@ -1190,6 +1191,7 @@ export type Database = {
           community_id: string
           created_at?: string
           cuerpo: string
+          eliminada_at?: string | null
           id?: string
           imagenes?: string[]
           is_hidden?: boolean
@@ -1202,6 +1204,7 @@ export type Database = {
           community_id?: string
           created_at?: string
           cuerpo?: string
+          eliminada_at?: string | null
           id?: string
           imagenes?: string[]
           is_hidden?: boolean
