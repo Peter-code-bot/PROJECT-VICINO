@@ -206,6 +206,7 @@ const main = async () => {
       // El mapa llega por next/dynamic: se espera a que pinte el marcador.
       await esperar(() => pinDelMapa(page), (p) => p && cerca(p[0], VILLAHERMOSA.lat) && cerca(p[1], VILLAHERMOSA.lng), 30_000, 'pin de Villahermosa en el mapa');
       await page.getByRole('button', { name: 'Publicar', exact: true }).click();
+      await page.getByRole('button', { name: 'Publicar así', exact: true }).click();
       await page.waitForURL((u) => /^\/libros\/[^/]+$/.test(u.pathname), { timeout: 90_000 }).catch(async () => {
         throw new Error(`no redirigio a la ficha (sigue en ${new URL(page.url()).pathname}; error: ${await errorDelFormulario(page)})`);
       });

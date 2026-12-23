@@ -1,6 +1,6 @@
-export async function readStoredMedia(url: string, maxBytes: number, request: typeof fetch = fetch): Promise<Blob> {
+export async function readStoredMedia(url: string, maxBytes: number, request: typeof fetch = fetch, plazoMs = 15_000): Promise<Blob> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
+  const timer = setTimeout(() => controller.abort(), plazoMs);
   try {
     const response = await request(url, { redirect: "error", cache: "no-store", signal: controller.signal });
     if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error("No se encontró uno de los archivos. Intenta subirlo otra vez."); }

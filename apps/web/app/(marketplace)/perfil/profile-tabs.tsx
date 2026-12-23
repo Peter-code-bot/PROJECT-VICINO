@@ -32,6 +32,9 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { toast } from "sonner";
+import { avisarError } from "@/lib/avisar-error";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
+import { conTope } from "@/lib/auth/con-tope";
 import { updateProductsOrder } from "./actions";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
@@ -265,8 +268,15 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
   const handleSaveOrder = async () => {
     setIsSaving(true);
     const updates = localProducts.map((p, index) => ({ id: p.id, sort_order: index }));
-    const res = await updateProductsOrder(updates);
-    setIsSaving(false);
+    let res: Awaited<ReturnType<typeof updateProductsOrder>>;
+    try {
+      res = await conTope(updateProductsOrder(updates));
+    } catch (error) {
+      avisarError(avisoDeCorte(error, "No pudimos confirmar si se guardó el orden. Revisa tu conexión y vuelve a tocar «Guardar»."));
+      return;
+    } finally {
+      setIsSaving(false);
+    }
     if (res?.error) {
       // Salir de edición aquí dejaba el orden arrastrado pintado en pantalla sin
       // haberse guardado: localProducts es estado local y no se re-sincroniza
