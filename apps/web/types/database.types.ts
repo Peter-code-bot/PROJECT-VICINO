@@ -5507,6 +5507,23 @@ export type Database = {
         }
         Returns: Json
       }
+      editar_evento_comunidad_v2: {
+        Args: {
+          p_abierto?: Json
+          p_cupo?: number
+          p_descripcion?: string
+          p_event_id: string
+          p_foto_path?: string
+          p_inicia_at: string
+          p_lugar_direccion?: string
+          p_lugar_lat?: number
+          p_lugar_lng?: number
+          p_lugar_nombre: string
+          p_termina_at?: string
+          p_titulo: string
+        }
+        Returns: Json
+      }
       editar_identidad_comunidad: {
         Args: {
           p_categoria_id: string

@@ -452,7 +452,9 @@ jobs:
       # fijadas, organizador, expulsion y veto, con las funciones reales de
       # comunidades en PGlite, y las pruebas de comunidades que ya pasaban.
       # El glob incluye scripts/test-comunidades-invitaciones-vista-sql.ts
-      # (vista previa del enlace y marca de moderacion del evento).
+      # (vista previa del enlace y marca de moderacion del evento) y
+      # scripts/test-comunidades-eventos-dos-organizadores-sql.ts (editar un
+      # evento que cambio mientras tanto, 20261227001100).
       # La de contratos importa modulos de apps/web que usan su alias @/: sin
       # --tsconfig apps/web/tsconfig.json no los resuelve.
       - name: Comunidades para organizadores

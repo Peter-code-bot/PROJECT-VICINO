@@ -125,6 +125,8 @@ export const MIGRACION_PUBLICAR_UNA_VEZ =
   "supabase/migrations/20261223180000_comunidades_publicar_una_vez.sql";
 export const MIGRACION_EVENTOS_AL_CERRAR =
   "supabase/migrations/20261223190000_comunidades_eventos_al_cerrar.sql";
+export const MIGRACION_EVENTOS_DOS_ORGANIZADORES =
+  "supabase/migrations/20261227001100_comunidades_eventos_dos_organizadores.sql";
 
 type RolDeSesion = "authenticated" | "anon" | "service_role";
 const ROLES_DE_SESION: readonly RolDeSesion[] = ["authenticated", "anon", "service_role"];
@@ -717,11 +719,19 @@ export function crearBaseConAlEliminar(): Promise<PGlite> {
   return crearBaseCon([MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES, MIGRACION_AL_ELIMINAR]);
 }
 
+/** La anterior + esas dos: la base sobre la que se aplica MIGRACION_EVENTOS_DOS_ORGANIZADORES. */
+export function crearBaseConEventosAlCerrar(): Promise<PGlite> {
+  return crearBaseCon([
+    MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES, MIGRACION_AL_ELIMINAR, MIGRACION_PUBLICAR_UNA_VEZ,
+    MIGRACION_EVENTOS_AL_CERRAR,
+  ]);
+}
+
 /** Todas las migraciones de comunidades: la base de hoy. */
 export function crearBaseConOrganizadores(): Promise<PGlite> {
   return crearBaseCon([
     MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES, MIGRACION_AL_ELIMINAR, MIGRACION_PUBLICAR_UNA_VEZ,
-    MIGRACION_EVENTOS_AL_CERRAR,
+    MIGRACION_EVENTOS_AL_CERRAR, MIGRACION_EVENTOS_DOS_ORGANIZADORES,
   ]);
 }
 
