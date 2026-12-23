@@ -9,6 +9,7 @@ import {
   opcionesDeReplay,
   transporteConSaneoDeReplay,
 } from "./lib/observability/saneo-replay";
+import { alQuedarLibre, telefonoModesto } from "./lib/observability/cuando-grabar";
 import { rutaSinReplay } from "./lib/observability/rutas-sin-replay";
 import { sanitizeBodySupabase } from "./lib/observability/saneo-supabase";
 import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./lib/observability/saneo-ubicacion";
@@ -138,8 +139,7 @@ if (!isCapacitor) {
     // Es el mismo beforeSend de la app nativa (lib/observability/ruido-conocido.ts).
     beforeSend: antesDeEnviarError,
   });
-  // En /pagar Replay no se carga (Pago al recibir, B15); la pantalla lo detiene si ya venia cargado.
-  if (typeof window === "undefined" || !rutaSinReplay(window.location.pathname)) void cargarReplay();
+  if (typeof window !== "undefined" && !telefonoModesto(navigator)) alQuedarLibre(cargarReplay);
 } else {
   // Arranca imports del SDK antes de hidratar; el componente es fallback.
   void iniciarSentryNativo().catch(() => {});
@@ -160,10 +160,16 @@ export function onRouterTransitionStart(url: string, navigationType: "push" | "r
  * Android, que ni siquiera usa Replay (alli Sentry lo inicia @sentry/capacitor).
  * Patron de la guia de Replay de Sentry para Next.js: import dinamico +
  * addIntegration. Plan Android 3-oct-2026, Fase 3.1.
+ *
+ * Al arrancar copia la pantalla entera, y otra vez cada minuto. A un cuarto de la
+ * velocidad de una laptop son 0.4 de los 1.9 s que Inicio pasa sin responder al
+ * abrir (23-dic-2026): por eso espera, y en un telefono modesto no graba.
  */
 async function cargarReplay(): Promise<void> {
   try {
     const { replayIntegration } = await import("@sentry/nextjs");
+    // Pago al recibir, B15. Va aqui y no antes: mientras tanto pudo cambiar de pantalla.
+    if (rutaSinReplay(window.location.pathname)) return;
     // Marketplace data is PII-heavy (names, addresses, prices, messages).
     // Keep aggressive defaults — D4 in the integration plan. Ademas:
     // beforeAddRecordingEvent limpia los spans y migas propios de Replay, sin
