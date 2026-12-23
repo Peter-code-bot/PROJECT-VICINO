@@ -73,7 +73,7 @@ test("ninguna pregunta confirma con un botón rojo sin espera", () => {
     readdirSync(join(raiz, carpeta), { recursive: true, encoding: "utf8" })
       .filter((ruta) => ruta.endsWith(".tsx"))
       .map((ruta) => join(raiz, carpeta, ruta))
-      .filter((ruta) => readFileSync(ruta, "utf8").includes('variant="danger"'))
+      .filter((ruta) => readFileSync(ruta, "utf8").split("<").some((etiqueta) => /^Button\b[^]*"danger"/.test(etiqueta)))
       .map((ruta) => relative(raiz, ruta).replaceAll("\\", "/")));
-  assert.deepEqual(rojos.sort(), [...SIN_ESPERA, "components/ui/boton-de-confirmar.tsx"].sort());
+  assert.deepEqual(rojos.sort(), SIN_ESPERA);
 });

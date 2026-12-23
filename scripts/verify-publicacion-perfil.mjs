@@ -176,6 +176,7 @@ for (const [engine, browserType] of motores({ chromium, webkit })) {
         await setup(page, "slow"); await detail(page); await menu(page);
         await opciones(page).getByRole("button", { name: "Eliminar publicación", exact: true }).click();
         const confirm = page.getByRole("dialog", { name: "¿Eliminar esta publicación?", exact: true }).getByRole("button", { name: "Eliminar publicación", exact: true });
+        await expect(confirm).toBeEnabled();
         await confirm.evaluate(button => { button.click(); button.click(); });
         await expect(page.getByRole("button", { name: "Cancelar", exact: true })).toBeDisabled();
         await profile(page, 0);
