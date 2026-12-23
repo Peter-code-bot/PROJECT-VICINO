@@ -26,6 +26,13 @@ SET LOCAL lock_timeout = '5s';
 
 DO $marcas$
 BEGIN
+  -- Marcar una venta es cambiarla. Si un aviso al teléfono corriera con cualquier cambio, y no solo al registrarla,
+  -- sonaría sin motivo: aquí se detiene.
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+              WHERE t.tgrelid = 'public.sale_confirmations'::regclass AND NOT t.tgisinternal
+                AND t.tgtype & 16 <> 0 AND t.tgattr::text = '' AND p.prosrc LIKE '%http_post%') THEN
+    RAISE EXCEPTION 'avisar_ventas_por_confirmar: un aviso al teléfono corre con cualquier cambio de la venta';
+  END IF;
   -- Con la función puesta, las marcas ya las lleva la tarea. Sin ella es la primera vez, o se vuelve a aplicar después
   -- del regreso, que conserva las columnas: lo que venció entretanto tampoco se avisa con retraso.
   IF to_regprocedure('public.avisar_ventas_por_confirmar()') IS NOT NULL THEN
