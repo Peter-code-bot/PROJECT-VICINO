@@ -100,6 +100,20 @@ test("evento: si alguien mas lo cambio no se guarda nada: se dice, y lo escrito 
   assert.equal(sessionStorage.guardado.size, 1);
 });
 
+test("evento: los botones de abajo miden 44 px, uno solo o los dos", async () => {
+  const { hoja } = await conCambioAjeno();
+  const botones = [
+    (await abrir()).boton("Crear evento"),
+    (await abrir({ evento: EVENTO })).boton("Guardar cambios"),
+    hoja.boton(VER),
+    hoja.boton(LO_MIO),
+  ];
+  for (const { className, children } of botones) {
+    const alto = String(className).split(" ").filter((clase) => /^(min-)?h-/.test(clase));
+    assert.deepEqual(alto, ["min-h-11"], String(children));
+  }
+});
+
 for (const [caso, sessionStorage] of [
   ["", undefined],
   [", tambien sin almacenamiento", BLOQUEADO],
