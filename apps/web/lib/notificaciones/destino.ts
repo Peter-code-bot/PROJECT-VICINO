@@ -13,6 +13,7 @@ export function getNotificationHref(
     case "recordatorio_cita_1d":
     case "recordatorio_cita_1h":
       return data.appointment_id ? `/citas/${data.appointment_id}` : "/citas";
+    case "recordatorio_cliente":
     case "message":
       return data.chat_id ? `/chat/${data.chat_id}` : "/chat";
     case "sale_confirmation":

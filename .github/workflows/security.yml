@@ -652,6 +652,14 @@ jobs:
       - name: Solo su duena cierra una solicitud
         run: pnpm exec tsx scripts/test-cerrar-solicitud-sql.ts
 
+      # Las respuestas rapidas del chat (20261226000000): cada quien ve y cambia solo las suyas, hasta 20.
+      - name: Respuestas rapidas del chat
+        run: pnpm exec tsx scripts/test-respuestas-rapidas-sql.ts
+
+      # Etiquetas y recordatorio por cliente (20261226000100): solo los ve quien vende, y el recordatorio avisa una vez.
+      - name: Etiquetas y recordatorio por cliente
+        run: pnpm exec tsx scripts/test-fichas-de-cliente-sql.ts
+
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos
       # scripts es node:test; cada uno sale distinto de 0 al primer fallo. Las

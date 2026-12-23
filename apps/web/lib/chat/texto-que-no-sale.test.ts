@@ -12,6 +12,7 @@ type Cambio = { eventType: string; new: object };
 
 const nada = () => {};
 const Palomita = () => null;
+const HojaDeFicha = () => null;
 const PROPS: Props = {
   chatId: "c1",
   currentUserId: "u1",
@@ -32,7 +33,7 @@ const asentar = async () => {
  * La pantalla del chat con su envio y su tiempo real de verdad, y memoria entre una
  * vuelta y otra. `servidor` es lo que hay guardado: lo que trae cualquier relectura.
  */
-async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}, product: Props["product"] = null, vista?: object) {
+async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}, product: Props["product"] = null, vista?: object, rapidas: object[] = [], quien: Partial<Props> = {}) {
   const borradas: string[] = [];
   const subidas: string[] = [];
   /** El id del mensaje al que se fue el foco. */
@@ -106,6 +107,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       sonner: { toast: { error: avisos } },
       ...(vista ? { "@/lib/chat/view-state": vista } : {}),
       "lucide-react": { Check: Palomita, CheckCheck: Palomita },
+      "./ficha-de-cliente": { BotonDeFicha: nada, HojaDeFicha },
       "../actions": { sendMessage: enviar, getMessagesBefore: nada },
       "@/hooks/use-infinite-cursor": {
         useInfiniteCursor: () => ({
@@ -122,7 +124,9 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       "@/lib/supabase/client": {
         createClient: () => ({
           channel: () => canal,
-          from: () => consulta(),
+          from: (tabla: string) => tabla === "respuestas_rapidas"
+            ? { select: () => ({ eq: async () => ({ data: rapidas, error: null }) }) }
+            : consulta(),
           storage: { from: () => ({ remove: async (rutas: string[]) => borradas.push(...rutas) }) },
         }),
       },
@@ -166,13 +170,14 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       reales: [
         "@vicino/shared", "@/lib/navigation/ruta-de-ficha", "@/hooks/use-optimistic-mutation", "@/lib/auth/con-tope", "@/lib/chat/envio-sin-confirmar",
         "@/lib/chat/producto-activo", "@/lib/chat/sin-texto-del-fallo", "@/lib/sin-lanzar", "@/lib/utils",
+        "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas",
       ],
     },
   });
   const pintar = () => {
     turno = 0;
     efectos = [];
-    return ChatWindow({ ...PROPS, product, initialMessages: iniciales });
+    return ChatWindow({ ...PROPS, ...quien, product, initialMessages: iniciales });
   };
   const primera = pintar();
   const ponerRef = (props: Record<string, unknown> | undefined, nodo: object) => { (props?.ref as { current: unknown }).current = nodo; };
@@ -214,13 +219,14 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     /** Enter en la caja. Devuelve si el navegador bajaria de renglon. */
     enter: ({ puntero = "fino", ...tecla }: { puntero?: "fino" | "dedo"; shiftKey?: boolean; isComposing?: boolean; keyCode?: number } = {}) => {
       punteroFino = puntero === "fino";
-      let baja = true;
-      campo().onKeyDown({
+      const evento = {
         key: "Enter", shiftKey: false, keyCode: 13, ...tecla, nativeEvent: { isComposing: tecla.isComposing ?? false },
-        preventDefault: () => { baja = false; },
+        defaultPrevented: false,
+        preventDefault: () => { evento.defaultPrevented = true; },
         currentTarget: { form: { querySelector: (cual: string) => (cual === "[type=submit]" ? { click: mandar } : null) } },
-      });
-      return baja;
+      };
+      campo().onKeyDown(evento);
+      return !evento.defaultPrevented;
     },
     caja,
     lista,
@@ -766,3 +772,49 @@ for (const [caso, cambio, enlace] of [
     assert.match(textoDe(arbol), /Mesa de pino.*900/, "el titulo y el precio se siguen leyendo");
   });
 }
+
+const HORARIO = { id: "r1", nombre: "Horario", texto: "Abrimos de 9 a 6." };
+/** El chat de alguien con una respuesta rapida guardada, y los textos que se mandan. */
+async function conRespuestaRapida() {
+  const enviados: string[] = [];
+  const chat = await abrirChat(async (_chat, texto) => { enviados.push(texto); return { data: { id: "m9" } }; }, [SALUDO], undefined, null, undefined, [HORARIO]);
+  chat.escribir("/hor");
+  await asentar();
+  return { chat, enviados };
+}
+
+test("una respuesta rapida entra en la caja sin enviarse; se envia hasta el siguiente Enter", async () => {
+  const { chat, enviados } = await conRespuestaRapida();
+  chat.enter();
+  assert.equal(chat.ver().campo, HORARIO.texto);
+  assert.deepEqual(enviados, []);
+  chat.enter();
+  await asentar();
+  assert.deepEqual(enviados, [HORARIO.texto]);
+  assert.equal(chat.ver().campo, "");
+});
+
+for (const [caso, tecla, queda] of [
+  ["en el telefono, Enter tambien pone la marcada", { puntero: "dedo" }, HORARIO.texto],
+  ["Mayus+Enter baja de renglon, como siempre", { shiftKey: true }, "/hor"],
+  ["el Enter que cierra la composicion no la pone", { isComposing: true }, "/hor"],
+  ["el de Safari tampoco", { keyCode: 229 }, "/hor"],
+] as const) {
+  test(`con la lista de «/» abierta, ${caso}`, async () => {
+    const { chat, enviados } = await conRespuestaRapida();
+    assert.equal(chat.enter(tecla), queda === "/hor");
+    await asentar();
+    assert.equal(chat.ver().campo, queda);
+    assert.deepEqual(enviados, []);
+  });
+}
+
+test("la hoja de etiquetas nombra a quien compra como el chat: a una tienda, por su negocio", async () => {
+  const tienda = { ...PROPS.otherUser!, es_vendedor: true, seller_type: "business", nombre_negocio: "Pan de Lupe" };
+  for (const [otherUser, nombre] of [[tienda, "Pan de Lupe"], [PROPS.otherUser, "Ana"]] as const) {
+    const chat = await abrirChat(rechazado, [], undefined, null, undefined, [], { isBuyer: false, otherUser });
+    assert.deepEqual(buscarElementos(chat.pintar(), HojaDeFicha).map((hoja) => hoja.props?.nombre), [nombre]);
+  }
+  const comprando = await abrirChat(rechazado);
+  assert.equal(buscarElementos(comprando.pintar(), HojaDeFicha).length, 0, "quien compra no tiene esa hoja");
+});
