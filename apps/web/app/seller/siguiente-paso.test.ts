@@ -23,6 +23,8 @@ async function abrir(archivo: string, estatus: string[] = []): Promise<string> {
     tablas: {
       profiles: [PERFIL],
       products_services: (url) => {
+        // Ninguna está en revisión: eso lo mira en-revision.test.ts.
+        if (url.searchParams.get("is_hidden") === "eq.true") return [];
         const pedidos = (url.searchParams.get("estatus") ?? "").replace(/^(eq\.|in\.\()|\)$/g, "").split(",");
         return estatus.filter((uno) => pedidos.includes(uno)).map((uno, i) => ({ id: `${uno}-${i}` }));
       },

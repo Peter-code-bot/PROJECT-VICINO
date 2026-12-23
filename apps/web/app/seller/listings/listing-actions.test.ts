@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente } from "../../../lib/pruebas/pintar-cliente";
 
 type Modulo = typeof import("./listing-actions");
@@ -30,7 +30,7 @@ async function abrir(props: Partial<Props>, respuesta: unknown = { success: true
       },
     },
   });
-  const fila = pintor.montar(ListingActions, { id: "p1", estatus: "disponible", tipo: "producto", ruta: "/ropa/playera-1", ...props });
+  const fila = pintor.montar(ListingActions, { id: "p1", estatus: "disponible", enRevision: false, tipo: "producto", ruta: "/ropa/playera-1", ...props });
   return { fila, pedidos, avisos };
 }
 
@@ -56,6 +56,13 @@ test("el ojo de una agotada la muestra: no ofrece ocultar lo que nadie ve", asyn
   assert.ok(!fila.botones().includes("Ocultar publicación"));
   await fila.tocar("Mostrar publicación");
   assert.deepEqual(pedidos, [["p1", "disponible"]]);
+});
+
+test("solo de la que ven los demás se dice que está visible", async () => {
+  const letrero = async (props: Partial<Props>) =>
+    buscarPorProp((await abrir(props)).fila.arbol(), "aria-label", "Ocultar publicación")[0]?.title;
+  assert.equal(await letrero({}), "Publicación visible (clic para ocultar)");
+  assert.equal(await letrero({ enRevision: true }), "Ocultar publicación");
 });
 
 test("desde el panel se saca el enlace y el QR de esa publicación", async () => {

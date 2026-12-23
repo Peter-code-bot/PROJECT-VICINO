@@ -3,7 +3,9 @@ import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { AvisoEnRevision } from "@/components/shared/aviso-en-revision";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
+import { cuentaEnRevision } from "@/lib/perfil/cuenta-en-revision";
 import { formatPrice, primaryCategorySlug } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { ListingActions } from "./listing-actions";
@@ -24,12 +26,15 @@ export default async function ListingsPage() {
   // MP#08 #4 Fase 1B: SELECT incluye product_categories embed (solo slug)
   // para derivar el segmento de href via primaryCategorySlug. Sin nombre
   // porque este listing no muestra label de categoria (solo el href).
-  const { data: products, error: productsError } = await supabase
-    .from("products_services")
-    .select("id, titulo, tipo, precio, modo_precio, estatus, categoria, slug, ventas_count, created_at, product_categories(is_primary, categories(slug))")
-    .eq("creador_id", user.id)
-    .neq("estatus", "eliminado")
-    .order("created_at", { ascending: false });
+  const [{ data: products, error: productsError }, todaLaCuenta] = await Promise.all([
+    supabase
+      .from("products_services")
+      .select("id, titulo, tipo, precio, modo_precio, estatus, is_hidden, categoria, slug, ventas_count, created_at, product_categories(is_primary, categories(slug))")
+      .eq("creador_id", user.id)
+      .neq("estatus", "eliminado")
+      .order("created_at", { ascending: false }),
+    cuentaEnRevision(supabase, user.id),
+  ]);
 
   // Un fallo no es «Sin publicaciones»: quien vende creeria que las perdio.
   if (productsError) Sentry.captureException(productsError, { tags: { surface: "mis-publicaciones" } });
@@ -51,6 +56,8 @@ export default async function ListingsPage() {
         </Link>
       </div>
 
+      {todaLaCuenta && <AvisoEnRevision de="cuenta" />}
+
       {productsError ? (
         <CatalogQueryState failure={catalogFailure(productsError)} section="tus publicaciones" />
       ) : products && products.length > 0 ? (
@@ -64,9 +71,9 @@ export default async function ListingsPage() {
             return (
               <div
                 key={p.id}
-                className="rounded-2xl bg-[color:var(--sidebar-bg)] p-4 sm:p-5 flex flex-row items-center justify-between gap-4 overflow-hidden min-w-0 shadow-[0_8px_24px_rgba(0,0,0,0.07),0_2px_6px_rgba(0,0,0,0.04)] transition-shadow"
+                className="rounded-2xl bg-[color:var(--sidebar-bg)] p-4 sm:p-5 flex flex-row flex-wrap items-center justify-between gap-4 overflow-hidden min-w-0 shadow-[0_8px_24px_rgba(0,0,0,0.07),0_2px_6px_rgba(0,0,0,0.04)] transition-shadow"
               >
-                <div className="flex flex-col min-w-0 space-y-1">
+                <div className="flex flex-1 flex-col min-w-0 space-y-1">
                   <Link
                     href={ruta}
                     className="font-bold text-sm sm:text-base text-[color:var(--fg)] hover:underline truncate uppercase tracking-wide"
@@ -103,8 +110,9 @@ export default async function ListingsPage() {
                   )}
                 </div>
                 <div className="shrink-0 pl-2">
-                  <ListingActions id={p.id} estatus={estatus} tipo={p.tipo} ruta={ruta} />
+                  <ListingActions id={p.id} estatus={estatus} enRevision={todaLaCuenta || p.is_hidden} tipo={p.tipo} ruta={ruta} />
                 </div>
+                {p.is_hidden && !todaLaCuenta && <AvisoEnRevision className="basis-full" />}
               </div>
             );
           })}
