@@ -643,6 +643,11 @@ jobs:
       - name: Una cita la leen sus dos personas
         run: pnpm exec tsx scripts/test-citas-las-ven-sus-dos-personas-sql.ts
 
+      # Los sistemas de coordenadas de PostGIS solo los escribe la base (20261227001200): quien entra
+      # por la API los lee, y la reparacion de cada hora sigue funcionando.
+      - name: Coordenadas de solo lectura
+        run: pnpm exec tsx scripts/test-coordenadas-solo-lectura-sql.ts
+
       # Fotos y videos de publicaciones eliminadas (20261224000000): la lista respeta el plazo de
       # 30 dias y lo que sigue en uso, la cuenta solo anota su renglon, nada quita un archivo, y
       # el guion de ensayo de staging lleva el mismo cuerpo y corre entero.
