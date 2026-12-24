@@ -99,7 +99,7 @@ const FOTO_PERDIDA = "La foto no se recupera: elígela de nuevo.";
 const CLASE_ETIQUETA = "text-xs font-semibold text-[color:var(--fg-muted)]";
 const CLASE_AYUDA = "text-xs text-[color:var(--fg-dim)]";
 const CLASE_CAMPO =
-  "h-10 w-full min-w-0 rounded-xl bg-[color:var(--card-2)] px-3 text-sm text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] outline-none placeholder:text-[color:var(--fg-dim)] focus:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-60";
+  "h-11 w-full min-w-0 rounded-xl bg-[color:var(--card-2)] px-3 text-sm text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] outline-none placeholder:text-[color:var(--fg-dim)] focus:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-60";
 const CLASE_NOTA =
   "space-y-2 rounded-xl bg-[color:var(--card-2)] px-3 py-2.5 text-sm text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)]";
 const CLASE_ENLACE =

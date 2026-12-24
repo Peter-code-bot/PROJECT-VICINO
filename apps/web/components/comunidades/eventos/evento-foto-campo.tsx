@@ -20,7 +20,7 @@ interface EventoFotoCampoProps {
 }
 
 const CLASE_BOTON =
-  "inline-flex h-9 items-center gap-1.5 rounded-full bg-[color:var(--card-2)] px-3.5 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-50";
+  "inline-flex h-11 items-center gap-1.5 rounded-full bg-[color:var(--card-2)] px-3.5 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-50";
 
 /** Por que un archivo no sirve como foto del evento; null si sirve. */
 function motivoDeRechazo(file: File): string | null {

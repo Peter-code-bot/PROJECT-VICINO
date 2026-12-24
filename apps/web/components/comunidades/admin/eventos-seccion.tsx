@@ -28,7 +28,7 @@ interface EventosSeccionProps {
 }
 
 const CLASE_BOTON =
-  "inline-flex h-9 items-center gap-1.5 rounded-full bg-[color:var(--card-2)] px-3.5 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-50";
+  "inline-flex h-11 items-center gap-1.5 rounded-full bg-[color:var(--card-2)] px-3.5 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-50";
 
 /** Un minuto: un evento que termina con la pagina abierta sale solo de la lista. */
 const REFRESCO_MS = 60_000;
@@ -147,7 +147,7 @@ export function EventosSeccion({ communityId, miUserId, iniciales, error, onCamb
         type="button"
         onClick={() => abrirFormulario(null)}
         data-interaccion-control="crear_evento"
-        className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[color:var(--fg)] px-4 text-[13px] font-semibold text-[color:var(--bg)] transition-opacity disabled:opacity-40"
+        className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-full bg-[color:var(--fg)] px-4 text-[13px] font-semibold text-[color:var(--bg)] transition-opacity disabled:opacity-40"
       >
         <Plus className="h-4 w-4" aria-hidden="true" />
         Crear evento
